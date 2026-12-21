@@ -942,6 +942,20 @@ static const struct config_setting config_settings[] =
 		"How much of the rear touch pad's edges a press must stay off to count,\n"
 		"so that the hands holding the Vita don't press its buttons: \"off\",\n"
 		"\"light\", \"normal\" or \"strong\"." },
+	{ "input.touch_top_left", _config_string, "\"off\"", "HALO_TOUCH_TOP_LEFT", _environment_value, _platform_desktop,
+		"What touching the screen's top left corner presses in a game, an Xbox\n"
+		"controller's button: \"a\", \"b\", \"x\", \"y\", \"black\", \"white\", \"lt\",\n"
+		"\"rt\", \"ls\" or \"rs\" (the sticks' clicks), \"back\" or \"off\"." },
+	{ "input.touch_top_right", _config_string, "\"off\"", "HALO_TOUCH_TOP_RIGHT", _environment_value,
+		_platform_desktop, "The same for its top right corner." },
+	{ "input.touch_left_edge", _config_string, "\"off\"", "HALO_TOUCH_LEFT_EDGE", _environment_value,
+		_platform_desktop, "The same for its left edge." },
+	{ "input.touch_right_edge", _config_string, "\"off\"", "HALO_TOUCH_RIGHT_EDGE", _environment_value,
+		_platform_desktop, "The same for its right edge." },
+	{ "input.touch_rear_left", _config_string, "\"off\"", "HALO_TOUCH_REAR_LEFT", _environment_value,
+		_platform_desktop, "The same for the rear touch pad's left half." },
+	{ "input.touch_rear_right", _config_string, "\"off\"", "HALO_TOUCH_REAR_RIGHT", _environment_value,
+		_platform_desktop, "The same for the rear touch pad's right half." },
 	{ "input.paired_controllers", _config_string, "\"first\"", "HALO_PAIRED_CONTROLLERS", _environment_value,
 		_platform_desktop,
 		"Who plays with a controller paired with the Vita: \"first\", the first\n"

@@ -77,8 +77,8 @@ int vita_rear_guard_named(const char *value)
 }
 
 const char *const vita_touch_variables[VITA_ZONE_COUNT] = {
-	"HALO_TOUCH_TOP_LEFT", "HALO_TOUCH_TOP_RIGHT", "HALO_TOUCH_LEFT_EDGE", "HALO_TOUCH_RIGHT_EDGE",
-	"HALO_TOUCH_REAR_LEFT", "HALO_TOUCH_REAR_RIGHT",
+	"input.touch_top_left", "input.touch_top_right", "input.touch_left_edge", "input.touch_right_edge",
+	"input.touch_rear_left", "input.touch_rear_right",
 };
 
 const char *const vita_xbox_variables[VITA_XBOX_COUNT] = {
@@ -238,7 +238,7 @@ void vita_controls_config_load(struct vita_controls_config *config)
 	int index;
 
 	for (index = 0; index < VITA_ZONE_COUNT; index++)
-		config->zone_xbox[index] = vita_xbox_named(getenv(vita_touch_variables[index]));
+		config->zone_xbox[index] = vita_xbox_named(config_string(vita_touch_variables[index]));
 	for (index = 0; index < VITA_XBOX_COUNT; index++)
 		config->xbox_button[index] = vita_xbox_variables[index] ?
 			vita_button_named(getenv(vita_xbox_variables[index]), vita_xbox_defaults[index]) :

@@ -26,15 +26,15 @@ replaces one, as on every platform.
   game's own convolution draws it. The pages place rows whose widgets the
   PC version's screen files define, so Video Setup's file
   (ce/...video_settings.xml) is written too.
-- Controls Setup's controller gets a second page under SHOW, TOUCH AND
-  GYRO: the touch controls on or off (input.touch_controls), the rear touch
-  pad's guard (input.rear_touch_guard), whose the paired controllers are
-  (input.paired_controllers), gyro aim always, only on zoom or off
-  (input.gyro_aim), its sensitivity and its vertical invert (port/vita/host/
-  vita_input.c and vita_controls.c read them). It is the list's second view,
-  the one the desktop's button rows are in (menu_functions.c's
-  controls_page_view: the page after the first), which the consoles leave
-  empty (HALO_CONSOLE_NO_CONTROLS). VIBRATION is left out: the Vita has no
+- Controls Setup's controller gets a row of its own on its first page, whose
+  the paired controllers are (input.paired_controllers), and two more pages
+  under SHOW (port/vita/host/vita_input.c and vita_controls.c read their
+  settings). TOUCH: the touch controls on or off, what each touch zone
+  presses (input.touch_*) and the rear touch pad's guard, in the view the
+  desktop's button rows have, which the consoles leave empty
+  (HALO_CONSOLE_NO_CONTROLS). GYRO: gyro aim always, only on zoom or off,
+  its sensitivity and its vertical invert, in the desktop's view of that name
+  (menu_functions.c's controls_page_view). VIBRATION is left out: the Vita has no
   motor. The pages place rows whose widgets the PC version's Controls Setup
   file defines, so that file (ce/...controls_setup.xml) is written too.
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
@@ -72,18 +72,42 @@ VITA_VIDEO_ROWS = [
     ("DYNAMIC RESOLUTION:", "display.dynamic_resolution", port_settings.ON_OFF,
      "Draw fewer pixels when the graphics chip falls\nbehind, and more again once it keeps up.", None),
 ]
-# the controller's second page, TOUCH AND GYRO (the gyro rows' widgets named
-# apart from the desktop's GYRO page's, which the file defines too)
+# (the gyro rows' widgets named apart from the desktop's GYRO page's, which
+# the file defines too)
 GYRO_SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in
                       (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10)]
-VITA_CONTROLLER_ROWS = [
+# what a touch zone presses, the Xbox buttons by what they do in the default
+# layout (vita_controls.h's VITA_XBOX_VALUES)
+TOUCH_BUTTONS = [("OFF", "off"), ("JUMP", "a"), ("MELEE", "b"), ("RELOAD", "x"), ("SWAP WEAPON", "y"),
+                 ("GRENADE TYPE", "black"), ("FLASHLIGHT", "white"), ("GRENADE", "lt"), ("FIRE", "rt"),
+                 ("CROUCH", "ls"), ("ZOOM", "rs"), ("SCORES", "back")]
+
+
+def touch_row(label: str, key: str, where: str) -> tuple:
+    return (label, f"input.{key}", TOUCH_BUTTONS, f"What {where} does in a game.", None)
+
+
+# the controller's first page, after the rows every platform has
+VITA_GAMEPAD_ROWS = [
+    ("PAIRED CONTROLLERS:", "input.paired_controllers", [("PLAYER 1", "first"), ("OWN PLAYER", "own")],
+     "Play with one as Player 1, or give each\nto another player for split screen.", None),
+]
+# the second, TOUCH
+VITA_TOUCH_ROWS = [
     ("TOUCH CONTROLS:", "input.touch_controls", [("ON", "on"), ("OFF", "off")],
      "The touch screen's and the rear touch pad's buttons.", None),
+    touch_row("TOP LEFT:", "touch_top_left", "the screen's top left corner"),
+    touch_row("TOP RIGHT:", "touch_top_right", "the screen's top right corner"),
+    touch_row("LEFT EDGE:", "touch_left_edge", "the screen's left edge"),
+    touch_row("RIGHT EDGE:", "touch_right_edge", "the screen's right edge"),
+    touch_row("REAR LEFT:", "touch_rear_left", "the rear pad's left half"),
+    touch_row("REAR RIGHT:", "touch_rear_right", "the rear pad's right half"),
     ("REAR TOUCH GUARD:", "input.rear_touch_guard",
      [("OFF", "off"), ("LIGHT", "light"), ("NORMAL", "normal"), ("STRONG", "strong")],
      "Ignore the rear pad's edges, where your\nfingers rest while you hold the Vita.", None),
-    ("PAIRED CONTROLLERS:", "input.paired_controllers", [("PLAYER 1", "first"), ("OWN PLAYER", "own")],
-     "Play with one as Player 1, or give each\nto another player for split screen.", None),
+]
+# and the third, GYRO
+VITA_GYRO_ROWS = [
     ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom")],
      "Turn the view by turning the Vita,\nalways, or only while zoomed in.", None, "vita_gyro_aim"),
     ("GYRO SENSITIVITY:", "input.gyro_sensitivity_horizontal", GYRO_SENSITIVITIES,
@@ -91,7 +115,8 @@ VITA_CONTROLLER_ROWS = [
     ("GYRO INVERT VERTICAL:", "input.gyro_invert_vertical", port_settings.YES_NO,
      "Tilting the Vita up looks down.", None, "vita_gyro_invert"),
 ]
-VITA_PAGES = ["SETTINGS", "TOUCH AND GYRO"]
+# (the generator adds GYRO, the desktop's third page, to the two)
+VITA_PAGES = ["SETTINGS", "TOUCH"]
 # rows of every platform's or every console's the Vita leaves out: no shadow
 # map to size, no per-pixel lighting, no rumble (the module's text)
 ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "profile.vibration"}
@@ -129,36 +154,37 @@ def vita_spec(spec: dict, extra_rows: list) -> dict:
 
 
 def controls_rows_for_vita(original):
-    """Controls Setup's rows and widgets for the Vita: SHOW with its two
+    """Controls Setup's rows and widgets for the Vita: SHOW with its three
     pages at the top, the controller's settings below it (BUTTON LAYOUT and
-    the rows every platform has) on the first, TOUCH AND GYRO's rows on the
-    second, in the view the desktop's button rows have. The keyboard's and
-    the mouse's rows, and DEVICE, are left out, as on every console"""
+    the rows every platform has) on the first, TOUCH's and GYRO's on the
+    others. The keyboard's and the
+    mouse's rows, and DEVICE, are left out, as on every console"""
     def rows_and_extra():
         base = f"{port_settings.PE}/{port_settings.CONTROLS_SCREEN}"
         rows, extra = original()
         gamepad = [f"{base}/op_layout"] + [f"{base}/op_{port_settings._row_key(row)}"
                                            for row in port_settings.GAMEPAD_ROWS]
-        packed = [(f"{base}/view_gamepad_buttons", None, 0), (f"{base}/op_page", None, 0),
+        packed = [(f"{base}/view_gamepad_buttons_gyro", None, 0), (f"{base}/op_page", None, 0),
                   (f"{base}/view_gamepad", None, 0)]
         packed += [(widget, None, place) for place, widget in enumerate(gamepad, 1)]
         packed.append((f"{base}/view_buttons", None, 0))
-        added = port_settings._mark(base, "gamepad_buttons")
+        added = []
         start = extra.index(f'\t<strings name="{base}/labels">')
         end = extra.index("\t</strings>", start)
         first_label = end - start - 1
-        for place, row in enumerate(VITA_CONTROLLER_ROWS, 1):
-            key = port_settings._row_key(row)
-            packed.append((f"{base}/op_{key}", None, place))
-            added += port_settings._setting_row(base, row, key, first_label + place - 1)
-        # (SHOW's two pages: the generator's chooser also names the
-        # desktop's GYRO page, which the Vita has not)
-        shown = "|".join(port_settings.CONTROLLER_PAGES)
-        extra = [line.replace(f'strings="{shown}|GYRO"', f'strings="{shown}"') for line in extra]
+        label = first_label
+        for page in (VITA_TOUCH_ROWS, VITA_GYRO_ROWS):
+            if page is VITA_GYRO_ROWS:
+                packed.append((f"{base}/view_gyro", None, 0))
+            for place, row in enumerate(page, 1):
+                key = port_settings._row_key(row)
+                packed.append((f"{base}/op_{key}", None, place))
+                added += port_settings._setting_row(base, row, key, label)
+                label += 1
         labels_at = extra.index(f'\t<strings name="{base}/labels">')
         extra = extra[:labels_at] + added + extra[labels_at:]
-        for name, texts in (("labels", [label for label, *_ in VITA_CONTROLLER_ROWS]),
-                            ("help_strings", [row[3].replace("\n", "\\n") for row in VITA_CONTROLLER_ROWS])):
+        for name, texts in (("labels", [label for label, *_ in VITA_TOUCH_ROWS + VITA_GYRO_ROWS]),
+                            ("help_strings", [row[3].replace("\n", "\\n") for row in VITA_TOUCH_ROWS + VITA_GYRO_ROWS])):
             start = extra.index(f'\t<strings name="{base}/{name}">')
             end = extra.index("\t</strings>", start)
             extra[end:end] = [f"\t\t<string{port_settings.attributes([('text', text)])}/>" for text in texts]
@@ -182,7 +208,7 @@ def main_menu_for_vita() -> list:
 def files() -> dict:
     """the files, by their paths below the menus folder"""
     port_settings.CONTROLLER_PAGES = list(VITA_PAGES)
-    port_settings.GAMEPAD_ROWS = vita_rows(port_settings.GAMEPAD_ROWS)
+    port_settings.GAMEPAD_ROWS = vita_rows(port_settings.GAMEPAD_ROWS) + VITA_GAMEPAD_ROWS
     port_settings._controls_rows = controls_rows_for_vita(port_settings._controls_rows)
     for folder, spec in port_settings.SCREENS.items():
         port_settings.SCREENS[folder] = vita_spec(spec, VITA_VIDEO_ROWS if folder == "video_settings" else [])

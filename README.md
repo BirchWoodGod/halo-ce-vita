@@ -53,9 +53,12 @@ build count: 0.9.2 (build 1).
 - Chupathingy's high-resolution HUD and sharp text.
 - The Delta Guide (friends, party, settings) from the main menu, or with
   Select and D-pad down anywhere.
+- Touch buttons: Settings, Controls Setup, TOUCH gives the screen's corners
+  and edges and the rear pad's halves a button each (all off at first), and
+  GYRO turns on aiming by turning the Vita.
 - The system keyboard for text boxes: names, passwords and searches.
 - Split screen and co-op with controllers paired with the Vita: set PAIRED
-  CONTROLLERS to OWN PLAYER (Settings, Controls Setup, TOUCH AND GYRO), and
+  CONTROLLERS to OWN PLAYER (Settings, Controls Setup), and
   the first one is Player 2's. Otherwise a paired controller plays as
   Player 1.
 - **Not yet:**
