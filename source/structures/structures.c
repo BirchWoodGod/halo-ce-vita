@@ -1092,6 +1092,10 @@ void structure_get_planar_fog(
 
 				fog->plane.d += offset;
 				scale_vector3d(&fog->plane.n, offset, &vector_offset);
+				/* port: (Halo 2 mode) not while a movie plays: the frame draws no
+				structure then, which is what takes the offset back, and the next
+				frame halted on it (the main menu under its intro movie) */
+				HALO2(boolean bink_playback_in_progress(void); if (!bink_playback_in_progress()))
 				structure_render_set_fog_offset(&vector_offset);
 			}
 

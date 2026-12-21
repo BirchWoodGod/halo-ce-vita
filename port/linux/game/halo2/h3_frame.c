@@ -81,6 +81,7 @@ boolean h3_level_direct_loaded(void);
 
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
+int (*halo_h3_frame_device)(void);
 void (*halo_h3_frame_effects_mark)(void);
 /* (rfix3; d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
 void (*halo_h3_frame_particles_mark)(void);
@@ -245,6 +246,18 @@ int h3_frame_enabled(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return FALSE;
 #else
+	/* (a renderer that cannot run the pass - bgfx where its programs were not made or it has no float back buffer -
+	draws the level as a build without the pass does: its atmosphere made into the level's fog and the sky's maps, the
+	sky's own setting on the sky. HALO_H3_FRAME_DEVICE=0: the level made for the pass whatever the device says) */
+	if (frame_state.on && halo_h3_frame_device && !halo_h3_frame_device())
+	{
+		static int by_device = -1;
+
+		if (by_device < 0)
+			by_device = setting_on("HALO_H3_FRAME_DEVICE", TRUE);
+		if (by_device)
+			return FALSE;
+	}
 	return frame_state.on;
 #endif
 }

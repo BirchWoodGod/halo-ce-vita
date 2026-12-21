@@ -1823,7 +1823,7 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 	on its hatch and nothing happened); HALO_H3_HULL_BLOW=0: none, as before) */
 	if (damage_index == NONE && !(getenv("HALO_H3_HULL_BLOW") && !atoi(getenv("HALO_H3_HULL_BLOW"))))
 	{
-		extern boolean h3_gameplay_boarding_seats_skipped(void) __attribute__((weak));
+		extern boolean h3_gameplay_boarding_seats_skipped(void);
 		long weapon_index = VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 		short w;
@@ -1832,7 +1832,7 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 		for (w = 0; w < MAXIMUM_WEAPONS_PER_UNIT && weapon_index == NONE; w++)
 			weapon_index = unit->unit.weapon_object_indices[w];
 
-		if (weapon_index != NONE && h3_gameplay_boarding_seats_skipped && h3_gameplay_boarding_seats_skipped())
+		if (weapon_index != NONE && h3_gameplay_boarding_seats_skipped())
 			damage_index = weapon_definition_get(object_get(weapon_index)->definition_index)->weapon.melee_attack_damage.index;
 	}
 	if (damage_index == NONE)

@@ -24,4 +24,13 @@ points of its column (its marker's line inside it) */
 long h2_phantoms_lift_slots(void);
 boolean h2_phantoms_lift_get(long slot, real_point3d *bottom, real_point3d *top);
 
+/* (ragdolls_props.c) a physics prop awake: the phantoms its middle is in
+push its velocity (world units a second), the pull to the centre to rest
+when given (where the level placed that point); TRUE: in one,
+*negates_gravity whether one gives gravity back, alignment what they turn it
+level by (a spring's value, an acceleration and a most speed, radians; zeros:
+none) */
+boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, real_point3d const *rest, real_vector3d *velocity,
+	boolean *negates_gravity, real alignment[3]);
+
 #endif

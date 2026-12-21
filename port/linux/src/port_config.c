@@ -119,7 +119,8 @@ enum
 	_platform_when_used = 256,
 	/* read and written (config_write adds its line, and its section), but
 	never listed in a new file nor added to an older one: Halo 2 and Halo 3
-	modes' own controls, which a Halo player's file need not show */
+	modes' own controls, which a Halo player's file need not show, and test
+	switches set through their environment variable */
 	_platform_unlisted = 512,
 };
 
@@ -2483,7 +2484,7 @@ static const struct config_setting config_settings[] =
 		"An automated test host kills its last player every this many seconds.\n"
 		"0 never does." },
 	{ "debug.network_test_leave", _config_real, "0.0", "HALO_NETWORK_TEST_LEAVE", _environment_value,
-		_platform_all,
+		_platform_all | _platform_unlisted,
 		"An automated test client leaves its game this many seconds in, as\n"
 		"LEAVE GAME does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,

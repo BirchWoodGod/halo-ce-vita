@@ -240,6 +240,9 @@ struct h2w_marker
 	short node;
 	float translation[3];
 	float rotation[4];          /* (Halo 2's) */
+	/* (a Halo 3 player's model, h3_players.inc) the permutation of the first region it is found in, plus one - the
+	kit model's own instance's; 0: any, as before */
+	unsigned char permutation_plus1;
 };
 
 /* a model made of Halo 2 render models, with nodes */
@@ -406,7 +409,9 @@ struct h2w_weapon
 	its most while held, and its fall, in seconds - the plasma rifle's spin) */
 	float rate_times[2];
 	short burst_shots;
-	float burst_recovery;
+	/* (the barrel's @20 and @24: its fire recovery, seconds, and the soft
+	part of it - the carbine's 0.8, the plasma pistol's all of it) */
+	float burst_recovery, soft_recovery_fraction;
 	unsigned long barrel_flags;
 	/* its trigger's primary barrel (the trigger's @8: the carbine's the
 	second - its first, two shots a pull, a stand-by the trigger never
@@ -3430,7 +3435,7 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 			done++;
 			region_at(r, o)[0] = 0;
 			/* (any permutation of it: models.c; rfix3: the second copy its first permutation's) */
-			region_at(r, o)[1] = copy ? 0 : 0xFF;
+			region_at(r, o)[1] = mk->permutation_plus1 ? (unsigned char)(mk->permutation_plus1 - 1) : copy ? 0 : 0xFF;
 			region_at(r, o)[2] = (unsigned char)mk->node;
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, o + offsetof(struct model_marker_instance, translation) + 4 * c), mk->translation[c]);
@@ -4684,45 +4689,6 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 	}
 }
 
-#if defined(HALO_H2_DECOMP)
-H2_ALIGN static void h2w_barrels_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w);
-
-/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
-this with libh2d's; no rule is taken from it) a projectile's (its proj at
-address) response for a global material, as h2w_responses_read finds it: the
-element of its responses (H2W_RESPONSE_NONE: the zero response;
-H2W_RESPONSE_STAND_IN: no globals) */
-H2_ALIGN short h2_weapons_oracle_response(struct h2_cache *cache, unsigned long address, short material)
-{
-	static struct h2w_responses responses;
-	unsigned long materials;
-	long material_count;
-
-	h2w_responses_read(cache, address, &responses);
-	if (!h2w_material_stand_ins(cache, &materials, &material_count))
-		return H2W_RESPONSE_STAND_IN;
-	return h2w_response_of_material(cache, &responses, materials, material_count, material);
-}
-
-/* (the oracle) the barrel a weapon's (its weap at address) fields are read
-from (h2w_barrels_read: its primary trigger's) and that barrel's fire
-recovery time (@20), which items/weapons.c's rules read as the barrel's
-recovery (h2_weapon_fields.fire_recovery_time); FALSE: no barrel */
-H2_ALIGN boolean h2_weapons_oracle_barrel(struct h2_cache *cache, unsigned long address, short *barrel_index,
-	float *recovery, float *soft_fraction)
-{
-	static struct h2w_weapon w;
-
-	memset(&w, 0, sizeof(w));
-	h2w_barrels_read(cache, address, &w);
-	if (!w.barrel)
-		return FALSE;
-	*barrel_index = w.barrel_index;
-	*recovery = h2w_read_real(cache, w.barrel + 0x20);
-	*soft_fraction = h2w_read_real(cache, w.barrel + 0x24);
-	return TRUE;
-}
-#endif
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
 as a dud, fizzle with a ricochet - WPN-3) as this
@@ -4979,6 +4945,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		w->rate_times[1] = h2w_read_real(cache, block + 0x10);
 		w->burst_shots = h2w_read_short(cache, block + 0x1C);
 		w->burst_recovery = h2w_read_real(cache, block + 0x20);
+		w->soft_recovery_fraction = h2w_read_real(cache, block + 0x24);
 		w->error_angle[0] = h2w_read_real(cache, block + 0x74);
 		w->error_angle[1] = h2w_read_real(cache, block + 0x78);
 		w->error_times[0] = h2w_read_real(cache, block + 0x38);
@@ -7760,6 +7727,7 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->recoil_fall = h2w_per_tick(w->recoil_times[1]);
 	f->recoil_function = w->recoil_function;
 	f->fire_recovery_time = w->burst_recovery > 0.0f ? w->burst_recovery : 0.0f;
+	f->fire_soft_recovery_fraction = w->soft_recovery_fraction > 0.0f && w->soft_recovery_fraction <= 1.0f ? w->soft_recovery_fraction : 0.0f;
 	/* (a single-shot weapon's rate was made from its recovery, h2w's "no rate, the shot's recovery its time") */
 	f->paced_by_rounds_per_second = w->rounds_per_second > 0.0f &&
 		!(w->burst_recovery > 0.0f && fabsf(w->rounds_per_second * w->burst_recovery - 1.0f) < 0.01f);

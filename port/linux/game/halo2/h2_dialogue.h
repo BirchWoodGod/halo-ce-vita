@@ -189,7 +189,7 @@ void h2_dialogue_squad_order(long unit_index, short ending_dialogue_type);
 /* an involuntary vocalization of a unit (flee, cower, surprise, panic...) */
 boolean h2_dialogue_involuntary(long unit_index, short involuntary_type);
 /* (h2_ai.c h2_ai_behaviour_voice) a vocalization a Halo 2 behaviour makes
-by name (the cower behaviour's "cower", retail 0x1adff0): the unit's
+by name (the cower behaviour's "cower"): the unit's
 involuntary vocalization when the involuntary table names it (Halo 2's cower
 update speaks involuntary type 13), else the named vocalization - either way
 through this file's rules (priority, repeat delay, skip fraction); TRUE: spoken */

@@ -30,6 +30,12 @@ when the data root has none) */
 #define HALO3_MODE_PACK_ID "halo3"
 #define HALO3_MODE_FOLDER "maps_halo3"
 #define HALO3_MODE_MAPS_PATH "d:\\" HALO3_MODE_FOLDER "\\"
+/* Halo 3: ODST, hidden (game.pack_menus = "halo3odst" only; no Play pick,
+no list): Halo 3 mode on ODST's maps, which are Halo 3's engine's. Its
+maps keep the mode's maps_halo3 paths and "@halo3" names (halo2_files.c
+gives ODST's folder for them). Offline only */
+#define HALO3ODST_MODE_PACK_ID "halo3odst"
+#define HALO3ODST_MODE_FOLDER "maps_halo3odst"
 /* which of Project Ark's games' modes is on: 2 Halo 2's, 3 Halo 3's, 0 none
 (picked, in this build, with the player's files here) */
 int halo2_mode_game(void);
@@ -40,6 +46,8 @@ void halo2_mode_controls_changed(void);
 offline rules and its fixed tick); halo3_mode_active: Halo 3's */
 boolean halo2_mode_active(void);
 boolean halo3_mode_active(void);
+/* whether Halo 3 mode plays ODST's maps (ODST's id picked, with its files here) */
+boolean halo3odst_mode_active(void);
 /* (render.c, models.c) Halo 3 mode: the sky model drawn depth-tested - its parts hide one another
 by distance (a level's backdrop mountains in front of its cloud layers and dome) - before the scene,
 the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */

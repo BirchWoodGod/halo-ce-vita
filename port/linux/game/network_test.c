@@ -236,6 +236,9 @@ static struct
 	boolean checked;
 	/* "local:": a local (split screen) game, not a system link one */
 	boolean local;
+#ifdef HALO_HALO2
+	boolean request_local;  /* (Halo 2's menu's Split Screen, hosted without a lobby screen) */
+#endif
 	short mode;
 	char map_name[64];
 	char variant_name[64];
@@ -2416,7 +2419,12 @@ static boolean network_test_server_without_lobby(
 	dispose_global_network_game_client();
 	game_connection_set(_game_connection_local);
 	game_engine_playlist_initialize();
+#ifdef HALO_HALO2
+	/* (Halo 2's menu's Split Screen: this machine's players alone) */
+	network_game_accept_remote_connections(!network_test.request_local);
+#else
 	network_game_accept_remote_connections(TRUE);
+#endif
 	if (create_global_network_game_server() && create_global_network_game_client())
 	{
 		game_engine_playlist_begin();
@@ -3398,6 +3406,7 @@ void network_test_request(char const *map, char const *variant, int local)
 	network_test.player_added = FALSE;
 	network_test.game_over = FALSE;
 	network_test.start_delay = 1.0e9f;
+	network_test.request_local = local != 0;
 	network_test.variant_index = 0;
 	network_test.map_entry = 0;
 	if (network_test.local_players < 1)

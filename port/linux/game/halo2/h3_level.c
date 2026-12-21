@@ -18619,7 +18619,12 @@ H3_ALIGN static void props_find(struct build *build)
 			off and 520 up, as the 360's captures show it: the inner ring's hole 14 degrees up and 9 wide
 			from the tracks' start). The scenery and machine placements only; the sky at the origin.
 			HALO_H3_MENU_SKY_MARKERS=0: where placed, rounds 1-9) */
-			if (menu_level && (blocks[b].placements == H3_SCNR_SCENERY || blocks[b].placements == H3_SCNR_MACHINES) &&
+			/* (the same on a campaign level: The Storm's Ark, storm, portal and clouds are placed beside the mission's
+			start and name the sky and its markers too. Left where placed, the Ark's disc - 680 units across - hung 40
+			units over the start and hid the whole sky; at its marker it is a far backdrop.
+			HALO_H3_SKY_MARKERS=0: the main menu's alone, as before) */
+			if ((menu_level || env_float("HALO_H3_SKY_MARKERS", 1.0f) != 0.0f) &&
+				(blocks[b].placements == H3_SCNR_SCENERY || blocks[b].placements == H3_SCNR_MACHINES) &&
 				env_float("HALO_H3_MENU_SKY_MARKERS", 1.0f) != 0.0f)
 			{
 				unsigned char parent[8];
@@ -18641,8 +18646,11 @@ H3_ALIGN static void props_find(struct build *build)
 					for (a = 0; a < 3; a++)
 						pose_turn(place + 3, axes[a], placement->basis + 3 * a);
 					placement->basis_set = TRUE;
-					h3_menu_scene_held(object_name, placement->position, placement->basis);
-					h3_menu_actor_held(object_name, placement->position);
+					if (menu_level)
+					{
+						h3_menu_scene_held(object_name, placement->position, placement->basis);
+						h3_menu_actor_held(object_name, placement->position);
+					}
 				}
 			}
 			/* (a weapon the menu's script puts in a hand: at its holder's marker in the holder's pose) */
@@ -20011,7 +20019,12 @@ H3_ALIGN static boolean level_read(struct build *build)
 		units above the ground, over most of the haze, so the sky dome came out
 		at its plain albedo: white. From the player's first starting location
 		now. HALO_ODST_VIEW_MIDDLE=1: as before) */
-		if (h3_odst && build->start_known && !(getenv("HALO_ODST_VIEW_MIDDLE") && atoi(getenv("HALO_ODST_VIEW_MIDDLE"))))
+		/* (Halo 3 too where no frame pass draws the atmosphere a pixel from the eye - bgfx, or the pass switched off -
+		and the sky's maps hold it: Valhalla's bounds' middle is 938 units up, over all of its haze (height scales 150
+		and 5), so its dome - a near-black albedo lit by the inscatter alone - was made black, the dark sky looking up.
+		HALO_H3_VIEW_MIDDLE=1: as before) */
+		if ((h3_odst ? !(getenv("HALO_ODST_VIEW_MIDDLE") && atoi(getenv("HALO_ODST_VIEW_MIDDLE"))) :
+			!h3_frame_atmosphere_enabled() && !build->menu_level && env_float("HALO_H3_VIEW_MIDDLE", 0.0f) == 0.0f) && build->start_known)
 		{
 			platform_log("h3 level: the atmosphere's view point the player's start %.1f %.1f %.1f (the bounds' middle %.1f %.1f %.1f)",
 				build->start_point[0], build->start_point[1], build->start_point[2] + 0.6f, build->view_point[0], build->view_point[1], build->view_point[2]);
@@ -21125,6 +21138,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 	alone mixed between corners. HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE=0: as
 	before) */
 	boolean texel_atmosphere = env_float("HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE", 1.0f) != 0.0f;
+	/* (the dome's light before its atmosphere is its albedo x its vertex colour x k, k 1.8 measured on The Storm's
+	dome in the original, where the factor comes from not known; before, 1: The Storm's zenith and the bright
+	area round its sun were under by it. Not on the main menu, whose sky is fitted to captures as it was.
+	HALO_H3_SKY_DOME_COLOUR_SCALE: the k) */
+	float colour_scale = env_float("HALO_H3_SKY_DOME_COLOUR_SCALE", build->menu_level ? 1.0f : 1.8f);
 
 	if (!s->colours || !build->atmosphere_sky.on || env_float("HALO_H3_SKY_DOME", 1.0f) == 0.0f || count < 3)
 		return FALSE;
@@ -21146,7 +21164,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 		sky_vertex_scatter(build, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 		{
-			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k];
+			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * colour_scale;
 			lit[3 * v + k] = albedo[3 * v + k] * extinction[k] + inscatter[k];
 		}
 		if (getenv("HALO_H3_SKY_DEBUG") && v % 61 == 0)
@@ -22536,6 +22554,11 @@ H3_ALIGN static boolean level_gather(struct build *build)
 #endif
 				if (h3_frame_enabled())
 					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", h3_odst ? 0.5f : 0.25f);
+				/* (with no frame pass the sky's maps were made at the lightmap's exposure - The Storm's 4.1, its sky a
+				white-blue sheet. At the camera fx's least now, where the pass holds the frame under an open sky.
+				HALO_H3_SKY_BAKE_PLAIN=0: the lightmap's, as before) */
+				else if (!h3_odst && !build->menu_level && env_float("HALO_H3_SKY_BAKE_PLAIN", 1.0f) != 0.0f)
+					build->sky_exposure = exp2f(f->exposure_minimum);
 				platform_log("h3 level: camera fx: exposure flags %x, %.2f stops (%.2f..%.2f, change %.3f, blend %.3f, delay %.3f), sensitivity %.2f, anti-bloom %.2f; bloom point %.2f, inherent %.2f, intensity %.2f, small %.2f %.2f %.2f, medium %.2f %.2f %.2f, large %.2f %.2f %.2f",
 					f->exposure_flags, f->exposure_stops, f->exposure_minimum, f->exposure_maximum, f->exposure_maximum_change, f->exposure_blend_speed,
 					f->exposure_delay, f->sensitivity, f->anti_bloom, f->bloom_point, f->bloom_inherent, f->bloom_intensity,
@@ -24828,6 +24851,7 @@ enum
 	NETGAME_MAXIMUM_PATHS = 192,
 	NETGAME_MAXIMUM_KEYS = 96,
 	NETGAME_PATH_SIZE = 128,
+	NETGAME_MAXIMUM_ZONES = 32,
 };
 
 /* a collection the level places: the sandbox's Halo 3 weapon or vehicle
@@ -24845,14 +24869,18 @@ struct netgame_key
 struct netgame
 {
 	boolean multiplayer;
-	long start_count, item_count, vehicle_count, left_out;
+	boolean menu;           /* the main menu's level: nobody plays on it */
+	long start_count, item_count, vehicle_count, left_out, equipment_count;
 	struct netgame_placement starts[NETGAME_MAXIMUM_STARTS];
 	/* the game types' flags (this engine's netgame flags: type, team -
 	a teleporter's channel), from Halo 3's multiplayer objects */
 	struct netgame_flag { float position[3]; float yaw; short type; short team; } flags[NETGAME_MAXIMUM_STARTS];
 	long flag_count;
-	short hill_count;
+	short hill_count, ball_count;
 	short start_team[NETGAME_MAXIMUM_STARTS];
+	/* (CTF's respawn zones: the starts inside are their team's first choice) */
+	struct netgame_zone { float position[3]; float radius, above, below; short team; } zones[NETGAME_MAXIMUM_ZONES];
+	long zone_count;
 	struct netgame_placement items[NETGAME_MAXIMUM_ITEMS];
 	struct netgame_placement vehicles[NETGAME_MAXIMUM_ITEMS];
 	long kit[H3_STAND_IN_COUNT];     /* the kit's tag index of each stand-in (NONE: not in the kit) */
@@ -24902,6 +24930,23 @@ H3_ALIGN static short h3_spawn_game_type(char const *path)
 	if (strstr(path, "koth_initial_spawn_point"))
 		return 4;
 	return NONE;
+}
+
+/* the teams (a bit each) whose CTF respawn zones a place is in */
+H3_ALIGN static unsigned char netgame_start_zones(struct netgame const *ng, float const position[3])
+{
+	unsigned char teams = 0;
+	long i;
+
+	for (i = 0; i < ng->zone_count; i++)
+	{
+		struct netgame_zone const *zone = &ng->zones[i];
+		float dx = position[0] - zone->position[0], dy = position[1] - zone->position[1], dz = position[2] - zone->position[2];
+
+		if (dx * dx + dy * dy <= zone->radius * zone->radius && dz <= zone->above && dz >= -zone->below)
+			teams |= (unsigned char)(1 << zone->team);
+	}
+	return teams;
 }
 
 /* a palette's path kept (once), its index; NONE if there is no room */
@@ -25132,8 +25177,29 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
 				{
-					ng->start_team[ng->start_count] = (short)(team >= 0 && team < 8 ? team & 1 : 0);
+					/* (most of a map's respawn points are no team's: Halo 3's
+					neutral team, any player's to use) */
+					ng->start_team[ng->start_count] = (short)(team >= 0 && team < H3_NEUTRAL_TEAM ? team & 1 : H3_NEUTRAL_TEAM);
 					ng->starts[ng->start_count++] = p;
+					continue;
+				}
+				/* CTF's respawn zones, by team: a cylinder at the placement
+				(its radius at +0x1C, heights above and below +0x24, +0x28) */
+				if (path && strstr(path, "\\multi\\ctf\\ctf_respawn_zone") && team >= 0 && team < H3_NEUTRAL_TEAM &&
+					ng->zone_count < NETGAME_MAXIMUM_ZONES)
+				{
+					struct netgame_zone *zone = &ng->zones[ng->zone_count];
+					float radius = readf(mp + 0x1C);
+
+					if (radius > 0.1f && radius < 500.0f)
+					{
+						memcpy(zone->position, p.position, sizeof(zone->position));
+						zone->radius = radius;
+						zone->above = readf(mp + 0x24);
+						zone->below = readf(mp + 0x28);
+						zone->team = team & 1;
+						ng->zone_count++;
+					}
 					continue;
 				}
 				/* CTF's flags 0, oddball's balls 2, teleporters' senders 6 and
@@ -25161,6 +25227,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					f->yaw = p.yaw;
 					f->type = flag_type;
 					f->team = flag_type == 0 ? (short)(team >= 0 && team < 8 ? team & 1 : 0) : team;
+					/* (a ball spawn: Halo 3's are neutral - team 8 on each -, and
+					this engine finds ball k's spawn by number, 0 and 1 at least:
+					numbered in the map's order) */
+					if (flag_type == 2)
+						f->team = ng->ball_count++;
 					if (flag_type == 0)
 						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
 							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
@@ -25284,6 +25355,13 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			if (h3_sandbox_weapon(sandbox, ng->start_profile[i]) != NONE)
 				wanted = ng->start_profile[i];
 		}
+		/* (the main menu: nobody spawns there, and its map holds no
+		first-person weapons to start with) */
+		if (ng->menu)
+		{
+			ng->start_key[i] = NONE;
+			continue;
+		}
 		memset(&p, 0, sizeof(p));
 		p.stand_in = (short)h3_stand_in(wanted);
 		p.path = netgame_path(ng, wanted);
@@ -25305,6 +25383,15 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			char const *path = p->path != NONE ? ng->paths[p->path] : "?";
 
 			p->key = netgame_key(ng, sandbox, p, kind != 0);
+			/* (equipment to carry and deploy is not an item collection: the
+			level's props make its pickup and what it deploys, h3_equipment.c) */
+			if (p->key == NONE && kind == 0 && h3_equipment_pickup_known(tag_short_name(path)))
+			{
+				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f (equipment: picked up and deployed)", path, p->position[0],
+					p->position[1], p->position[2]);
+				ng->equipment_count++;
+				continue;
+			}
 			if (p->key == NONE)
 			{
 				ng->left_out++;
@@ -25314,15 +25401,21 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			}
 			if (ng->keys[p->key].sandbox != NONE)
 				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f", path, p->position[0], p->position[1], p->position[2]);
+			/* (a frag or plasma grenade, a powerup: this engine's own item
+			of the kind, the grenade wearing Halo 3's model and values, the
+			powerup its model) */
+			else if (kind == 0 && h3_sandbox_item_fitted(sandbox, path))
+				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f (its %s on the engine's %s)", path, p->position[0],
+					p->position[1], p->position[2], strstr(path, "grenade") ? "model and values" : "model", h3_stand_ins[p->stand_in].ce);
 			else
-				platform_log("h3 level: netgame: STAND-IN %s -> %s at %.1f %.1f %.1f", path, h3_stand_ins[p->stand_in].ce, p->position[0],
-					p->position[1], p->position[2]);
+				platform_log("h3 level: netgame: STAND-IN %s -> %s at %.1f %.1f %.1f%s", path, h3_stand_ins[p->stand_in].ce, p->position[0],
+					p->position[1], p->position[2], ng->menu ? " (the main menu's scene: its map holds no first-person weapons, and nobody plays there)" : "");
 			list[kept++] = *p;
 		}
 		*count = kept;
 	}
-	platform_log("h3 level: netgame: %ld spawns, %ld items (%ld collections), %ld vehicles (%ld kinds), %ld placements left out",
-		ng->start_count, ng->item_count, ng->itmc_count, ng->vehicle_count, ng->vehicle_kinds, ng->left_out);
+	platform_log("h3 level: netgame: %ld spawns, %ld items (%ld collections), %ld equipment pickups, %ld vehicles (%ld kinds), %ld placements left out",
+		ng->start_count, ng->item_count, ng->itmc_count, ng->equipment_count, ng->vehicle_count, ng->vehicle_kinds, ng->left_out);
 }
 
 /* a key's tag id: the sandbox's tag's (from sandbox_first) or the kit's
@@ -25407,6 +25500,9 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		writef(o + 12, ng->starts[i].yaw);
 		write16(o + 0x10, ng->start_team[i]);
 		write16(o + 0x14, ng->starts[i].stand_in);
+		/* (this engine's unused bytes: the teams whose CTF respawn zones the
+		start is in, a bit each - h3_gameplay_spawn_rating reads them) */
+		o[H3_START_ZONES_OFFSET] = netgame_start_zones(ng, ng->starts[i].position);
 	}
 	/* the netgame flags (148 bytes: position, facing, type, team) */
 	{
@@ -25918,7 +26014,11 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 					writef(o + 0x70, fog[4]);
 					writef(o + 0x74, fog[5]);
 				}
-				if (fog[3] >= 0.99f && atmosphere_sky_hidden(build))
+				/* (only where the frame pass draws that haze: a renderer with no pass - bgfx - was left a sky of nothing,
+				Guardian's background black. There the sky model is kept, its maps made through the sky's atmosphere.
+				HALO_H3_SKY_HAZE_ALONE=1: no model there either, as before) */
+				if (fog[3] >= 0.99f && (h3_frame_atmosphere_enabled() || env_float("HALO_H3_SKY_HAZE_ALONE", 0.0f) != 0.0f) &&
+					atmosphere_sky_hidden(build))
 				{
 					sky_model = FALSE;
 					make_frame->sky_inscatter = TRUE;
@@ -27240,6 +27340,7 @@ part_things_done:
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
+	ng->menu = build->menu_level;
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
 part_sandbox_done:
@@ -27760,6 +27861,8 @@ part_sandbox_done:
 		}
 		/* the player's Halo 3 damage rules (gameplay round 1) */
 		player_rules_write(build, &tags, instances, cyborg_mp);
+		if (sandbox)
+			h3_sandbox_players_graph(sandbox, &tags, instances, sandbox_first);
 
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))

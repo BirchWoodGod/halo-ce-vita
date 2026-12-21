@@ -7317,6 +7317,17 @@ void h3_menu_update(void)
 	h3m_load();
 	if (!h3m.loaded)
 		return;
+	/* (a game joined by its invite from outside the menu - another title's game list, a link opened: h3_net.c -: the
+	custom games lobby, the joined game's, over the main menu, as SYSTEM LINK GAMES' Join Game leaves it) */
+	if (h3_net_outside_join_take())
+	{
+		h3m.depth = 1;
+		h3o_defaults();
+		h3o.network = H3_NET_SYSTEM_LINK;
+		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
+		h3m.leaving = NONE;
+		platform_log("h3 menu: the custom games lobby for a game joined by its invite");
+	}
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	h3o_update(screen);

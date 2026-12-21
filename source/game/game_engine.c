@@ -3928,7 +3928,7 @@ static real default_starting_location_rate_function(
 		game_engine_test_flag(0) &&
 		player->team_index != starting_location->team_index)
 	{
-		rating = 0.0f;
+		rating = 0.0f; HALO2({ real h3_gameplay_neutral_start_rating(struct player_starting_location const *, long); /* port: a Halo 3 level's neutral starts serve either team (h3_gameplay.c) */ rating = h3_gameplay_neutral_start_rating(starting_location, player->team_index); })
 	}
 
 	if (rating > 0.0f)
@@ -9720,6 +9720,7 @@ static void game_engine_verify_current_map(
 		_netgame_flag_oddball_ball_spawn,
 		1,
 		"NETGAME MAP FAILURE: missing oddball flag [team %d]");
+	HALO2(if (!__extension__ ({ extern boolean h3_level_direct_loaded(void) __attribute__((weak)); h3_level_direct_loaded && h3_level_direct_loaded(); })) /* port: Halo 3 has no Race game type, so its maps have no race track to miss (h3_level.c) */) {
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		0,
@@ -9727,7 +9728,7 @@ static void game_engine_verify_current_map(
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		1,
-		"NETGAME MAP FAILURE: missing race flag [team %d]");
+		"NETGAME MAP FAILURE: missing race flag [team %d]"); }
 
 	netgame_flag_verify_no_team_duplicates(
 		_netgame_flag_race_track,
@@ -10545,7 +10546,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
-					shadowrun_item_spawn_made(equipment_index, object_index);
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);

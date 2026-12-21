@@ -2894,6 +2894,29 @@ int h2_hud_motion_sensor_player_speed(real *per_tick)
 	return TRUE;
 }
 
+/* (motion_sensor.c) whether a unit moves fast enough to show on a Halo 2
+level's motion sensor, as Halo 2 decides it (Kirk's Halo 2 decompilation's
+motion sensor): its speed a tick, a climb or fall counted a third, against
+1.05 times the sneak speed for a player's unit (a crouched walk shows not)
+and the HUD globals' slowest speed for others. FALSE: not a Halo 2 level
+(this engine's test then) */
+int h2_hud_motion_sensor_moving(long unit_index, real_vector3d const *velocity, boolean *moving)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index) ? unit_get(unit_index) : NULL;
+	real minimum, speed;
+	real_vector3d v;
+
+	if (!unit || !h2_hud_motion_sensor(NULL, &minimum))
+		return FALSE;
+	if (unit->unit.player_index != NONE)
+		h2_hud_motion_sensor_player_speed(&minimum);
+	v = *velocity;
+	v.k *= 0.33f;
+	speed = magnitude3d(&v);
+	*moving = (boolean)(speed >= minimum);
+	return TRUE;
+}
+
 /* (game_engine.c) the line of one of Halo 2's events for one audience
 (H2_HUD_AUDIENCE_...) - the game types' events this engine's own game
 engines raise as their messages (a flag taken, a hill moved, the ball

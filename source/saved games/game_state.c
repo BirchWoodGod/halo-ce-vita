@@ -208,7 +208,7 @@ static game_state_before_load_proc before_load_procs[] =
 	being loaded does not hold */
 	cluster_partitions_port_forget,
 	/* port: (the objects are put back: object_bounds_cache.c) */
-	object_bounds_cache_invalidate,
+	object_bounds_cache_invalidate, HALO2(/* port: a Halo 2 level's physics props found again: their bodies are not these (ragdolls_props.c) */ ragdolls_props_reset,)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls let go: their bodies are not these
 	(port/linux/game/ragdolls.c) */

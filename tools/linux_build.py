@@ -216,56 +216,28 @@ def ark_sources() -> List[Path]:
     return manifest().units("ark")
 
 
-# libh2d (port/third_party/halo2-decompiled; tools/h2d_vendor.py writes it): Halo
-# 2's own decompiled code (halo2-decompiled, GPL-3.0-or-later), Halo 2 mode's leaf
-# functions (port/linux/game/halo2/h2d_api.h), only in the 32-bit Linux build with
-# HALO_HALO2 (HALO_H2_DECOMP). Its units build with its own flags (the MSVC
-# layouts, 16-bit wide characters and C++ of the decompilation; tools/h2d_vendor.py
-# H2D_CXX_FLAGS) and are joined into one object whose only global names are the
-# h2d_* functions: nothing of it is visible to the game's units, nor theirs to it.
-H2D_DIR = Path("port/third_party/halo2-decompiled")
-H2D_DEFINES = ["-DHALO_H2_DECOMP"]
-
-
-def h2d_sources() -> List[Path]:
-    """libh2d's units (PIN.txt's list; a unit with an API wrapper is built as
-    glue/<unit>_api.cpp, which includes it), its glue and its traps"""
-    pin = (H2D_DIR / "PIN.txt").read_text(encoding="utf-8")
-    units = pin.split("units (src/):", 1)[1].split("\n", 1)[0].split()
-    sources = []
-    for unit in units:
-        wrapper = H2D_DIR / "glue" / (Path(unit).stem + "_api.cpp")
-        sources.append(wrapper if wrapper.exists() else H2D_DIR / "src" / unit)
-    return [*sources, H2D_DIR / "glue" / "h2d_api.cpp", H2D_DIR / "glue" / "h2d_traps.S"]
-
-
-def h2d_cflags(target: Sequence[str]) -> str:
-    """the flags libh2d's units build with"""
-    from .h2d_vendor import H2D_CXX_FLAGS
-    return " ".join([*target, *H2D_CXX_FLAGS, "-include", str(H2D_DIR / "glue/h2d_prefix.h"),
-                     f"-I{H2D_DIR / 'platform/include/crt'}", f"-I{H2D_DIR / 'platform/include'}",
-                     f"-I{H2D_DIR / 'include'}", f"-I{H2D_DIR / 'src'}", f"-I{HALO2_DIR}"])
-
-
 def halo2_sources() -> List[Path]:
     """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2)"""
     return manifest().units("halo2")
 
 
-def jolt_sources() -> List[Path]:
+def jolt_sources(halo2: bool = False) -> List[Path]:
     """Jolt's units as its own build lists them (Jolt/Jolt.cmake's
-    JOLT_PHYSICS_SRC_FILES), and the C face"""
+    JOLT_PHYSICS_SRC_FILES), and the C face; halo2: and Halo 2 mode's own
+    (the manifest's halo2-jolt set)"""
     text = (JOLT_DIR / "Jolt" / "Jolt.cmake").read_text(encoding="utf-8")
     block = text[text.index("set(JOLT_PHYSICS_SRC_FILES"):]
     block = block[:block.index("\n)")]
     units = [line.strip().replace("${JOLT_PHYSICS_ROOT}/", "") for line in block.splitlines()
              if line.strip().endswith(".cpp")]
-    return [JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+    return ([JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+            + (manifest().units("halo2-jolt") if halo2 else []))
 
 
-def jolt_cflags(target: Sequence[str]) -> str:
-    """the flags Jolt and its C face build with, for the target's flags"""
-    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, f"-I{JOLT_DIR}"])
+def jolt_cflags(target: Sequence[str], halo2: bool = False) -> str:
+    """the flags Jolt and its C face build with, for the target's flags (halo2:
+    Halo 2 mode's build, whose physics has a world of its own)"""
+    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, *(HALO2_DEFINES if halo2 else []), f"-I{JOLT_DIR}"])
 
 
 # internet play's UPnP (port/linux/src/posix_upnp.c)
@@ -720,9 +692,6 @@ class Linux32Units:
     ark: bool = False
     # Halo 2 mode (HALO2_DEFINES, halo2_sources): only with configure.py --halo2
     halo2: bool = False
-    # libh2d (H2D_DIR, H2D_DEFINES) with Halo 2 mode: only with configure.py
-    # --h2-decomp (its rules and oracle are opt-in at run time too)
-    h2_decomp: bool = False
 
 
 # the ABI flags only x86 has, which clang rejects for another target: the
@@ -762,8 +731,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
                    + units.ffmpeg[0]
                    + ([*LUA_DEFINES, LUA_INCLUDE] if units.lua else [])
                    + (["-DHALO_JOLT"] if units.jolt else [])
-                   + (HALO2_DEFINES if units.halo2 else [])
-                   + (H2D_DEFINES if units.halo2 and units.h2_decomp else []))
+                   + (HALO2_DEFINES if units.halo2 else []))
     port_include = PORT_DIR / "include"
     sdk_flags = f"-idirafter {XDK_INCLUDE}"
     posix_flags = _retarget(POSIX_FLAGS, units.target_flags)
@@ -822,21 +790,6 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         for source in halo2_sources():
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
-    # libh2d (H2D_DIR), joined into one object (linux_h2d_join) after the units
-    # (configure.py --h2-decomp)
-    if units.halo2 and units.h2_decomp:
-        h2d_flags = h2d_cflags([*units.target_flags, *target])
-        h2d_objects: List[Path] = []
-        for source in h2d_sources():
-            h2d_objects.append(obj_dir / source.with_suffix(".o"))
-            # (the traps are assembly: the target's flags alone)
-            flags = (" ".join([*units.target_flags, *target]) if source.suffix == ".S"
-                     else f"{h2d_flags} {posix_extra}")
-            n.build(outputs=h2d_objects[-1], rule=units.rule, inputs=source,
-                    implicit=[*implicit_inputs, H2D_DIR / "PIN.txt"], variables={"cflags": flags})
-        joined = obj_dir / H2D_DIR / "libh2d.o"
-        n.build(outputs=joined, rule="linux_h2d_join", inputs=h2d_objects)
-        objects.append(joined)
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():
@@ -955,8 +908,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # -malign-double, no short wchar_t): the C face takes no double, long or
     # structure by value (physics_jolt.h)
     if units.jolt:
-        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"])
-        for source in jolt_sources():
+        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"], units.halo2)
+        for source in jolt_sources(units.halo2):
             add_object(source, jolt_flags, posix=True)
     return objects
 
@@ -1008,13 +961,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
         description="LINUX CC $out",
         depfile="$out.d",
         deps="gcc",
-    )
-    # libh2d's units in one object, only its h2d_* functions global (H2D_DIR)
-    n.rule(
-        name="linux_h2d_join",
-        command="ld -m elf_i386 -r -o $out.all $in && objcopy --wildcard --keep-global-symbol='h2d_*' $out.all $out"
-                " && rm -f $out.all",
-        description="LINUX LIBH2D $out",
     )
     n.rule(
         name="linux_link",
@@ -1086,7 +1032,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          jolt=getattr(sln, "with_ragdolls", True),
                          ark=getattr(sln, "ark", False),
                          halo2=getattr(sln, "halo2", False),
-                         h2_decomp=getattr(sln, "h2_decomp", False),
                          # configure.py --window-rebase: the memory window wherever
                          # HALO_WINDOW_BASE puts it (source/cseries/xbox_address.h), to
                          # test on the desktop what the Switch needs; never a build to ship

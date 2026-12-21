@@ -81,7 +81,7 @@ enum h2_map_subsystem
 	_h2_map_subsystem_decorators,     /* the BSP's decorators (h2_level.c) */
 	_h2_map_subsystem_loading,        /* the loading screen's picture (h2_loading.c) */
 	_h2_map_subsystem_script_text,    /* the scripts' text (h2_script_text.c) */
-	_h2_map_subsystem_tag_window,     /* tags read on demand during play (h2_tag_window.c) */
+	_h2_map_subsystem_tag_window,     /* tags read on demand during play (no reader in this tree) */
 	_h2_map_subsystem_emblems,        /* the players' emblems from shared.map (h2_emblem.c) */
 	_h2_map_subsystem_bump_sidecar,   /* bump maps at the PC tier's size (h2_texture_sidecar.c) */
 	_h2_map_subsystem_texture_sidecar,/* the PC tier's big textures beside the level */

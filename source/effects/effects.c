@@ -510,7 +510,7 @@ static void effect_generate_part(
 
 // effect_generate_parts: effect is passed in ebx
 static void effect_generate_parts(
-	struct effect_datum *effect); HALO2(static boolean h2_effect_emission_shape( short shape, real_vector3d const *direction, real radius, real_vector3d *offset) { real_vector3d forward = *direction, side, up; real angle, along, across; if (shape != H2_EMISSION_SHAPE_LINE && shape != H2_EMISSION_SHAPE_DISC && shape != H2_EMISSION_SHAPE_TUBE && shape != H2_EMISSION_SHAPE_HALO) { return FALSE; } if (normalize3d(&forward) < 0.0001f) set_real_vector3d(&forward, 1.0f, 0.0f, 0.0f); if (shape == H2_EMISSION_SHAPE_LINE) { along = real_seed_random_range(get_global_local_random_seed_address(), -radius, radius); scale_vector3d(&forward, along, offset); return TRUE; } perpendicular3d(&forward, &side); normalize3d(&side); cross_product3d(&forward, &side, &up); angle = real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 2.0f * _pi); across = shape == H2_EMISSION_SHAPE_HALO ? radius : radius * square_root(real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f)); offset->i = (side.i * cosine(angle) + up.i * sine(angle)) * across; offset->j = (side.j * cosine(angle) + up.j * sine(angle)) * across; offset->k = (side.k * cosine(angle) + up.k * sine(angle)) * across; return TRUE; })
+	struct effect_datum *effect); HALO2(boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);) HALO2(static boolean h2_effect_emission_shape( short shape, real_vector3d const *direction, real radius, real_vector3d *offset) { real_vector3d forward = *direction, side, up; real angle, along, across; if (shape != H2_EMISSION_SHAPE_LINE && shape != H2_EMISSION_SHAPE_DISC && shape != H2_EMISSION_SHAPE_TUBE && shape != H2_EMISSION_SHAPE_HALO) { return FALSE; } if (normalize3d(&forward) < 0.0001f) set_real_vector3d(&forward, 1.0f, 0.0f, 0.0f); if (shape == H2_EMISSION_SHAPE_LINE) { along = real_seed_random_range(get_global_local_random_seed_address(), -radius, radius); scale_vector3d(&forward, along, offset); return TRUE; } perpendicular3d(&forward, &side); normalize3d(&side); cross_product3d(&forward, &side, &up); angle = real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 2.0f * _pi); across = shape == H2_EMISSION_SHAPE_HALO ? radius : radius * square_root(real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f)); offset->i = (side.i * cosine(angle) + up.i * sine(angle)) * across; offset->j = (side.j * cosine(angle) + up.j * sine(angle)) * across; offset->k = (side.k * cosine(angle) + up.k * sine(angle)) * across; return TRUE; })
 
 // effect_generate_particles: effect is passed in edi
 static void effect_generate_particles(
@@ -2124,7 +2124,7 @@ static void effect_generate_particles(
 				if (effect_allowed_by_environment(
 					particles->environment,
 					&effect->location,
-					&world_point))
+					&world_point) HALO2(&& h2_effect_particle_in_distance(particles->unused078, particles->unused0d0, &world_point)))
 				{
 					data.definition_index = particles->particle.index;
 

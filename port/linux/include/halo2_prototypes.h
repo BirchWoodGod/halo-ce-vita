@@ -13,6 +13,7 @@ boolean/byte unsigned char). Included by halo2_hooks.h with the mode only.
 #ifndef HALO2_PROTOTYPES_H
 #define HALO2_PROTOTYPES_H
 
+struct damage_data;
 struct mass_point_datum;
 struct scenario_object_datum;
 struct sound_location;
@@ -167,6 +168,12 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 unsigned short h2_dual_wield_network_entry_size(void);
 void h2_emblem_net_host_tick(void);
 void h2_emblem_net_send_all(long machine_index);
+/* (Halo 3 mode: halo2/h3_appearance.c) */
+unsigned short h3_appearance_net_entry_size(void);
+void h3_appearance_net_host_tick(void);
+void h3_appearance_net_client_tick(void);
+void h3_appearance_net_send_all(long machine_index);
+void h3_appearance_net_handle(void const *entries, short count, long machine_index);
 void h2_hud_nav_point_tint(long rgb);
 void h2_lighting_object_type(short type);
 unsigned short h2_medals_network_entry_size(void);
@@ -188,6 +195,23 @@ void menu_scene_spartan_hide(void);
 int menu_scene_spartan_show(char const *camera, char const *placement, short color_index);
 unsigned char network_game_server_send_game_data_pregame(struct network_game_server *server);
 unsigned char *physical_memory_tag_cache_relocation_bits(void);
+/* (ragdolls_props.c, h2_jolt_hull.c: a Halo 2 level's physics props and rigid hulls) */
+void h2_jolt_hulls_tick(void);
+long ragdolls_props_made_by_name(long object_index);
+void ragdolls_props_map_left(void);
+void ragdolls_props_map_loaded(char const *map_name);
+unsigned short ragdolls_props_network_entry_size(void);
+void ragdolls_props_network_handle_states(void const *entries, short count);
+void ragdolls_props_network_host_tick(void);
+void ragdolls_props_note_area_damage(long object_index, struct damage_data const *damage);
+void ragdolls_props_note_damage(long object_index, struct damage_data const *damage);
+void ragdolls_props_note_struck_node(long object_index, short node_index);
+void ragdolls_props_note_surface_broken(union real_point3d const *centre, float radius);
+void ragdolls_props_reset(void);
+void ragdolls_props_swing_nodes_apply(long object_index);
+void ragdolls_props_tick(void);
+void physics_hull_move(long object_index, union real_point3d const *to, union real_vector3d const *to_forward,
+	union real_vector3d const *to_up, union real_vector3d *velocity, union real_vector3d *angular_velocity);
 void physics_hull_state(long object_index, struct mass_point_datum *mass_points, unsigned long passive_mass_points,
 	unsigned long touching_mass_points, union real_vector3d const *last_velocity,
 	union real_vector3d const *last_angular_velocity, union real_vector3d *force, union real_vector3d *torque);

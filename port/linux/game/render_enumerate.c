@@ -292,6 +292,10 @@ static void effect_sprite(long bitmap_group_index, struct shader_effect_definiti
 
 	if (bitmap_group_index == NONE)
 		return;
+	/* (a Halo 3 level makes more particles than a frame has dynamic vertex
+	buffers, one a sprite here: those past the frame's room are left for
+	their first use, some kept back for the rest of the frame) */
+	HALO2(if (rasterizer_dynamic_vertex_buffer_free_count() < 64) return;)
 	origin.x = render.camera.position.x + render.camera.forward.i * 2.0f;
 	origin.y = render.camera.position.y + render.camera.forward.j * 2.0f;
 	origin.z = render.camera.position.z + render.camera.forward.k * 2.0f;

@@ -54,6 +54,7 @@ vent's flash and contrail, h2_effects.c - scale by it. HALO_H2_NO_BOOST: none.
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "sound/sound_manager.h"
 #include "h2_sound.h"
 #include "h2_vehicle_physics.h"
@@ -96,6 +97,7 @@ static struct
 {
 	long scenario;
 	boolean halo2;
+	boolean halo3;     /* (a Halo 3 level: no boosts here, its canopies and hatches alone) */
 	struct
 	{
 		long vehicle;
@@ -114,6 +116,13 @@ static struct
 	{
 		long vehicle;
 		real open;
+		/* (a Halo 3 vehicle's, has_hatch 3: whether its closing plays, not
+		its opening, and the frame of the one playing; NONE not begun) */
+		boolean shut;
+		short frame;
+		/* (the rider that shuts it, and whether he was killed there: it stays shut) */
+		long rider;
+		boolean rider_killed;
 	} hatches[H2VB_MAXIMUM_VEHICLES];
 	/* (each vehicle definition's boost, read as it is first seen: Halo 2's
 	vehi 0x1D0..0x1E0, through its force model's values,
@@ -156,6 +165,12 @@ static void h2vb_level(void)
 	h2vb.generation = halo_map_generation;
 	name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : "";
 	h2vb.halo2 = name && !strncmp(name, "h2\\", 3) && !HALO_ENV_ONCE("HALO_H2_NO_BOOST");
+	{
+		boolean halo3_mode_active(void);
+
+		/* (a Halo 3 level: its vehicles' canopies and hatches alone, h2_vehicle_hatches_update_halo3) */
+		h2vb.halo3 = !(name && !strncmp(name, "h2\\", 3)) && global_scenario_index != NONE && halo3_mode_active();
+	}
 	h2_vehicle_boost_seen_scenario = h2vb.scenario;
 	h2_vehicle_boost_seen_generation = h2vb.generation;
 	h2_vehicle_boost_halo2 = h2vb.halo2;
@@ -478,6 +493,10 @@ static long h2vb_hatch_slot(long vehicle_index, boolean create)
 		return NONE;
 	h2vb.hatches[free_slot].vehicle = vehicle_index;
 	h2vb.hatches[free_slot].open = 0.0f;
+	h2vb.hatches[free_slot].shut = FALSE;
+	h2vb.hatches[free_slot].frame = NONE;
+	h2vb.hatches[free_slot].rider = NONE;
+	h2vb.hatches[free_slot].rider_killed = FALSE;
 	return free_slot;
 }
 
@@ -489,6 +508,8 @@ back to 0 over the other's. has_hatch 1 (the Scorpion's, the Spectre's: shut
 at rest): toward 1 while any rider is entering or leaving its seat. has_hatch
 2 (the Banshee's canopy: open at rest): toward 1 - shut - once a rider is
 seated, back open while one gets in or out and while it is empty */
+static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit);
+
 static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 {
 	struct h2vp_definition const *definition = h2_vehicle_physics_definition(unit->definition_index);
@@ -498,6 +519,11 @@ static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 
 	if (!definition || !definition->has_hatch || (slot = h2vb_hatch_slot(unit_index, TRUE)) == NONE)
 		return;
+	if (definition->has_hatch == 3)
+	{
+		h2vb_hatch_update_halo3(definition, slot, unit_index, unit);
+		return;
+	}
 	for (rider = unit->object.first_child_object_index; rider != NONE; )
 	{
 		struct object_datum *child = object_get(rider);
@@ -528,12 +554,115 @@ static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 	}
 }
 
+/* (a Halo 3 vehicle's, has_hatch 3; h3_vehicles.c h3v_poses_make) Halo 3
+holds an empty vehicle at the end of its "opening", plays "closing" from its
+start when a seat that controls it is taken and "opening" from its start
+when it is left. A seat controls it by its own flags (the made seat's
+unused[1], Halo 3's): bit 15 "controls open and close" - shut from the end of
+the rider's getting in to the start of his getting out -, and bit 25, which
+closes it early and opens it late: shut from the start of his getting in
+until he is out (the Mongoose's passenger). A rider killed in the seat falls
+out of it at once and never gets out: the vehicle stays shut until another has
+been in and out. The hatch function's value is the overlay's frame: the
+closing's frames, then the opening's */
+static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit)
+{
+	struct unit_definition *vehicle_definition = unit_definition_get(unit->definition_index);
+	long closing_frames = MAX(1, (long)(definition->hatch_seconds[0] * 30.0f + 0.5f));
+	long opening_frames = MAX(1, (long)(definition->hatch_seconds[1] * 30.0f + 0.5f));
+	long rider, frames, shut_by = NONE;
+	boolean shut = FALSE;
+
+	for (rider = unit->object.first_child_object_index; rider != NONE; )
+	{
+		struct object_datum *child = object_get(rider);
+
+		if (TEST_FLAG(_object_mask_unit, child->object.type))
+		{
+			struct unit_datum *child_unit = (struct unit_datum *)child;
+			short seat_index = child_unit->unit.parent_seat_index;
+
+			if (seat_index >= 0 && seat_index < vehicle_definition->unit.seats.count)
+			{
+				struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&vehicle_definition->unit.seats, seat_index, struct unit_seat);
+				unsigned long flags = (unsigned long)seat->unused[2] == UNIT_SEAT_H2_FLAGS_MAGIC ? (unsigned long)seat->unused[1] : 0;
+
+				if (!(flags & (1UL << 15)))
+					;
+				else if (child_unit->unit.animation.state == _unit_state_entering_seat ||
+					child_unit->unit.animation.state == _unit_state_exiting_seat)
+				{
+					if (flags & (1UL << 25))
+						shut = TRUE, shut_by = rider;
+				}
+				else
+					shut = TRUE, shut_by = rider;
+			}
+		}
+		rider = child->object.next_object_index;
+	}
+	if (h2vb.hatches[slot].frame == NONE)
+	{
+		/* (first seen: open, its opening over) */
+		h2vb.hatches[slot].shut = FALSE;
+		h2vb.hatches[slot].frame = (short)(opening_frames - 1);
+	}
+	if (shut)
+	{
+		h2vb.hatches[slot].rider = shut_by;
+		h2vb.hatches[slot].rider_killed = FALSE;
+	}
+	else if (h2vb.hatches[slot].shut)
+	{
+		struct object_datum *last = h2vb.hatches[slot].rider != NONE ? object_try_and_get(h2vb.hatches[slot].rider) : NULL;
+
+		if (last && last->object.parent_object_index != unit_index && TEST_FLAG(last->object.damage_flags, _object_dead_bit))
+			h2vb.hatches[slot].rider_killed = TRUE;
+		shut = h2vb.hatches[slot].rider_killed;
+	}
+	if (shut != h2vb.hatches[slot].shut)
+	{
+		h2vb.hatches[slot].shut = shut;
+		h2vb.hatches[slot].frame = 0;
+		if (HALO_ENV_ONCE("HALO_H2_VEHICLE_LOG"))
+			platform_log("h2 hatch: %ld vehicle %08lx %s", (long)game_time_get(), (unsigned long)unit_index, shut ? "closing" : "opening");
+	}
+	else if (h2vb.hatches[slot].frame < (shut ? closing_frames : opening_frames) - 1)
+		h2vb.hatches[slot].frame++;
+	frames = closing_frames + opening_frames;
+	h2vb.hatches[slot].open = (real)((shut ? 0 : closing_frames) + h2vb.hatches[slot].frame) / (real)(frames - 1);
+}
+
+/* (each tick of a Halo 3 level, h3_gameplay.c) every vehicle's canopy or
+hatch: a Halo 3 level has none of this file's boosts, and its units' updates
+do not come here. HALO_H3_VEHICLE_POSES=0: none (each stays as its closing
+starts: open) */
+void h2_vehicle_hatches_update_halo3(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	char const *setting;
+
+	h2vb_level();
+	if (!h2vb.halo3 || ((setting = HALO_ENV_ONCE("HALO_H3_VEHICLE_POSES")) != NULL && !atoi(setting)))
+		return;
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct h2vp_definition const *definition = h2_vehicle_physics_definition_made(object->definition_index);
+		long slot;
+
+		if (definition && definition->has_hatch == 3 && (slot = h2vb_hatch_slot(iterator.index, TRUE)) != NONE)
+			h2vb_hatch_update_halo3(definition, slot, iterator.index, (struct unit_datum *)object);
+	}
+}
+
 /* (vehicles.c, its hatch function) how open the vehicle's hatch is */
 real h2_vehicle_hatch_value(long vehicle_index)
 {
 	long slot;
 
-	if (!h2vb.halo2 || h2vb.scenario != global_scenario_index || (slot = h2vb_hatch_slot(vehicle_index, FALSE)) == NONE)
+	if ((!h2vb.halo2 && !h2vb.halo3) || h2vb.scenario != global_scenario_index || (slot = h2vb_hatch_slot(vehicle_index, FALSE)) == NONE)
 		return 0.0f;
 	return h2vb.hatches[slot].open;
 }

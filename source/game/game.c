@@ -783,7 +783,7 @@ void game_initialize_for_new_map(
 	(the flags of capture the flag, game_engine_initialize_for_new_map), at
 	the host's indices, not its own objects' of the last game's */
 	network_distributed_new_game();
-	render_interpolation_reset();
+	render_interpolation_reset(); HALO2(/* port: the last map's physics props let go (ragdolls_props.c) */ ragdolls_props_reset();)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the last map's ragdolls let go, and its level's mesh
 	(port/linux/game/ragdolls.c) */

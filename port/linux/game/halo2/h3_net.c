@@ -42,6 +42,8 @@ void h3_net_leave(char const *why) { (void)why; }
 void h3_net_search(boolean on) { (void)on; }
 long h3_net_games(struct h3_net_listed *games, long maximum) { (void)games; (void)maximum; return 0; }
 boolean h3_net_join(long row) { (void)row; return FALSE; }
+boolean h3_net_join_invite(char const *invite, int open) { (void)invite; (void)open; return FALSE; }
+boolean h3_net_outside_join_take(void) { return FALSE; }
 long h3_net_players(struct h3_net_player *players, long maximum) { (void)players; (void)maximum; return 0; }
 boolean h3_net_change_team(void) { return FALSE; }
 boolean h3_net_is_host(void) { return FALSE; }
@@ -83,8 +85,10 @@ void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_scene(void);
+boolean h3_menu_basic_active(void);
 boolean main_menu_is_active(void);
 void forge_variant_build(struct game_variant *variant);
+long network_game_client_join_invite_host(char const *invite);
 
 /* the client's list of the games it hears (network_client_manager.c's struct
 network_advertised_game, 0xE4 bytes; as h2_menu.c's AVAILABLE GAMES reads it -
@@ -117,7 +121,21 @@ enum
 {
 	H3_NET_ADVERTISED_GAMES = 9,    /* (the client's list: MAXIMUM_NETWORK_ADVERTISED_GAMES) */
 	H3_NET_JOIN_MS = 20000,
+	/* (an invite's game: its host reached over the internet first, as Halo 2 mode's invite join waits) */
+	H3_NET_INVITE_JOIN_MS = 45000,
+	H3_NET_INVITE_DIGITS = 64,
 };
+
+/* a game joined by its invite from outside the front end (another title's game list, a link opened: h3_net_join_invite),
+kept until the front end's level is up - a network connection set before that level loads keeps it from loading -;
+then the lobby the front end opens for it (h3_net_outside_join_take) */
+static struct
+{
+	char invite[H3_NET_INVITE_DIGITS + 1];
+	int open;
+	boolean pending;            /* (asked for, not begun yet: the front end not up) */
+	boolean lobby_wanted;       /* (begun: the front end opens the custom games lobby) */
+} h3_invite;
 
 static struct
 {
@@ -138,6 +156,9 @@ static struct
 	unsigned long join_time;
 	unsigned char join_id[20];
 	char join_name[H3_NET_NAME];
+	/* a join by an invite (h3_net_join_invite): its digits, joined once its host advertises the game through the
+	tunnel (network_game_client_join_invite_host) */
+	char invite[H3_NET_INVITE_DIGITS + 1];
 	/* the rows of SYSTEM LINK GAMES: each one's game in the client's list */
 	short listed[H3_NET_ADVERTISED_GAMES];
 	long listed_count;
@@ -539,6 +560,97 @@ boolean h3_net_join(long row)
 	return TRUE;
 }
 
+/* whether Halo 3's front end is up: its own level (h3_menu.c), or, with no mainmenu.map in the player's files, this
+engine's main menu under the basic front end (h3_menu_basic.c) */
+#if defined(HALO_GAME_BROWSER)
+static boolean front_end_up(void)
+{
+	return h3_menu_scene() || (h3_menu_basic_active() && main_menu_is_active());
+}
+#endif
+
+/* a game joined by its invite from outside the front end - a game of Halo 3 picked in another title's game list (this
+copy started again in Halo 3 mode for it: HALO_TITLE_JOIN, p2p.c), an invite link opened -, as Halo 2 mode's front end
+takes one (halo2_mode.c's halo2_mode_join_invite): kept until the front end's level is up, then the network searching,
+the invite's host reached through the internet play's tunnel (browser_join), and its game joined once the host
+advertises it there - as SYSTEM LINK GAMES' rows are joined, the lobby the host's (H3_NET_JOINED: its player added, its
+map loaded at the host's start or at once for a game under way) */
+boolean h3_net_join_invite(char const *invite, int open)
+{
+	long length = 0;
+
+#if !defined(HALO_GAME_BROWSER)
+	(void)open;
+	(void)length;
+	(void)invite;
+	return FALSE;
+#else
+	if (!invite || !halo3_mode_active())
+		return FALSE;
+	while (length < H3_NET_INVITE_DIGITS && ((invite[length] >= '0' && invite[length] <= '9') ||
+		((invite[length] | 0x20) >= 'a' && (invite[length] | 0x20) <= 'f')))
+	{
+		h3_invite.invite[length] = (char)(invite[length] | 0x20);
+		length++;
+	}
+	h3_invite.invite[length] = 0;
+	/* (at least the host's identifier, an invite's first 12 digits; the join needs the whole invite) */
+	if (length < 12)
+		return FALSE;
+	h3_invite.open = open;
+	h3_invite.pending = TRUE;
+	h3_invite.lobby_wanted = FALSE;
+	platform_log("h3 net: an invite to join (%.8s...): joined once the front end is up", h3_invite.invite);
+	return TRUE;
+#endif
+}
+
+#if defined(HALO_GAME_BROWSER)
+/* (h3_net_update) the invite's join begun: the front end's level is up */
+static void invite_begin(void)
+{
+	int browser_join(const char *invite, int open);
+
+	h3_invite.pending = FALSE;
+	if (h3n.mode != H3_NET_NONE)
+		h3_net_leave("an invite joined");
+	/* (a client searching, as FIND GAME... makes one: the tunnel's host advertises its game to it) */
+	let_go();
+	if (!create_global_network_game_client())
+	{
+		platform_log("h3 net: the invite's game not joined: no network client");
+		return;
+	}
+	game_connection_set(_game_connection_network_client);
+	if (!browser_join(h3_invite.invite, h3_invite.open))
+	{
+		platform_log("h3 net: the invite's game not joined (internet play is off, or the invite is cut short)");
+		let_go();
+		return;
+	}
+	memset(&h3n, 0, sizeof(h3n));
+	snprintf(h3n.invite, sizeof(h3n.invite), "%s", h3_invite.invite);
+	snprintf(h3n.join_name, sizeof(h3n.join_name), "%.12s", h3_invite.invite);
+	/* (this machine's player joined to multiplayer first, as a player picking their profile) */
+	player_ui_local_player_joined_multiplayer_game(0);
+	h3n.mode = H3_NET_JOINED;
+	h3n.connection = _game_connection_network_client;
+	h3n.join_time = h3n.since = system_milliseconds();
+	h3n.said_count = h3n.said_players = NONE;
+	h3_invite.lobby_wanted = TRUE;
+	platform_log("h3 net: joining an invite's game (%.8s...) from Halo 3's front end", h3n.invite);
+}
+#endif
+
+/* (h3_menu.c, each frame) TRUE once, as an invite's join has begun: the front end opens the custom games lobby */
+boolean h3_net_outside_join_take(void)
+{
+	if (!h3_invite.lobby_wanted || h3n.mode != H3_NET_JOINED)
+		return FALSE;
+	h3_invite.lobby_wanted = FALSE;
+	return TRUE;
+}
+
 static struct network_game *lobby_game(void)
 {
 	struct network_game_client *client = global_network_game_client_get();
@@ -713,6 +825,15 @@ void h3_net_update(void)
 	struct network_game_client *client = global_network_game_client_get();
 	struct network_game_server *server = global_network_game_server_get();
 
+#if defined(HALO_GAME_BROWSER)
+	/* (an invite to join: begun once the front end's level is up and plays as the local game) */
+	if (h3_invite.pending && front_end_up() && game_in_progress() && game_connection() == _game_connection_local)
+	{
+		/* (its client followed from the next frame) */
+		invite_begin();
+		return;
+	}
+#endif
 	if (h3n.mode == H3_NET_NONE)
 		return;
 	/* (the lobby's game gone - the host left, the connection lost, a game ended with B -: this machine's own again) */
@@ -733,9 +854,13 @@ void h3_net_update(void)
 	/* (the front end's level up again after a game: the lobby's connection back; the host's game set on its server
 	again - this engine's main menu, which the machines pass through after a game, sets up its own net game, its map
 	the engine's default, carousel -, so that the lobby advertises and starts the game it shows) */
-	if (h3_menu_scene() && game_in_progress() && game_connection() == _game_connection_local && h3n.connection != _game_connection_local)
+	/* (the front end without a level of its own, h3_menu_basic.c: back at this engine's main menu, the connection the
+	lobby's all along) */
+	if ((h3_menu_scene() && game_in_progress() && game_connection() == _game_connection_local && h3n.connection != _game_connection_local) ||
+		(h3_menu_basic_active() && h3n.away && main_menu_is_active() && game_in_progress()))
 	{
-		game_connection_set(h3n.connection);
+		if (game_connection() == _game_connection_local)
+			game_connection_set(h3n.connection);
 		if (h3n.loading || h3n.away)
 		{
 			platform_log("h3 net: the front end is up: the %s lobby again", mode_name(h3n.mode));
@@ -821,6 +946,29 @@ void h3_net_update(void)
 	{
 		short state = network_game_client_get_state(client, NULL);
 
+#if defined(HALO_GAME_BROWSER)
+		/* (an invite's game: joined once its host advertises it through the tunnel - by the host's identifier, the
+		invite's first digits -; refused, another version: given up) */
+		if (h3n.invite[0] && !h3n.join_initiated && state < 1)
+		{
+			long joined = network_game_client_join_invite_host(h3n.invite);
+
+			if (joined > 0)
+			{
+				h3n.join_initiated = TRUE;
+				platform_log("h3 net: the invite's game heard through the tunnel: joining it (%lu ms)", now - h3n.join_time);
+			}
+			else if (joined < 0)
+			{
+				platform_log("h3 net: the invite's game can't be joined (%s)", network_game_client_refusal()[0] ?
+					network_game_client_refusal() : "refused");
+				let_go();
+				h3n.mode = H3_NET_NONE;
+				return;
+			}
+		}
+		else
+#endif
 		if (!h3n.join_initiated && state < 1)
 		{
 			h3n.join_initiated = join_chosen(client);
@@ -836,9 +984,9 @@ void h3_net_update(void)
 				platform_log("h3 net: joined: this machine's player is in the host's lobby");
 		}
 		/* (not reached in time: SYSTEM LINK GAMES again - h3_menu.c sees the mode) */
-		if (state < 2 && now - h3n.join_time > H3_NET_JOIN_MS)
+		if (state < 2 && now - h3n.join_time > (unsigned long)(h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS))
 		{
-			platform_log("h3 net: the game was not reached in %d s", H3_NET_JOIN_MS / 1000);
+			platform_log("h3 net: the game was not reached in %d s", (h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS) / 1000);
 			let_go();
 			h3n.mode = H3_NET_NONE;
 			return;

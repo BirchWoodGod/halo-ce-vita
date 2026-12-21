@@ -2723,9 +2723,13 @@ H3_ALIGN static boolean classic_permutation(char const *name)
 }
 
 /* whether a permutation is a choice of the catalog's */
+/* (a level's own map's model, h3_spartan_read_from: every permutation with a mesh is the game's own) */
+static __thread boolean catalog_every;
+
 H3_ALIGN static boolean catalog_offers(char const *name, short first_mesh)
 {
-	return permutation_real(name, first_mesh) && strlen(name) < H3_CATALOG_NAME_SIZE && catalog_name_valid(name) && classic_permutation(name);
+	return permutation_real(name, first_mesh) && strlen(name) < H3_CATALOG_NAME_SIZE && catalog_name_valid(name) &&
+		strcmp(name, "base") && (catalog_every ? !strncmp(name, "mp_", 3) : classic_permutation(name));
 }
 
 /* ---------- public code */
@@ -3622,6 +3626,27 @@ H3_ALIGN struct h3_spartan *h3_spartan_read(struct h3_spartan_skeleton const *sk
 	return spartan;
 }
 
+H3_ALIGN struct h3_spartan *h3_spartan_read_from(struct h3_cache *cache, struct h3_spartan_skeleton const *skeleton, char const *look,
+	char *why, long why_size)
+{
+	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	long tag = cache ? h3_cache_find_tag(cache, 'mode', mode_tag) : NONE;
+
+	if (tag == NONE)
+	{
+		why_set(why, why_size, "the map has no %s", mode_tag);
+		return NULL;
+	}
+	{
+		struct h3_spartan *spartan;
+
+		catalog_every = TRUE;
+		spartan = model_read(cache, tag, skeleton, look, TRUE, NULL, why, why_size);
+		catalog_every = FALSE;
+		return spartan;
+	}
+}
+
 H3_ALIGN struct h3_spartan *h3_model_read(struct h3_cache *cache, long mode_tag, char const *look,
 	struct h3_cache_read_control const *control, char *why, long why_size)
 {
@@ -3784,11 +3809,36 @@ H3_ALIGN void h3_spartan_free(struct h3_spartan *spartan)
 	free(spartan);
 }
 
+H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog);
+
 H3_ALIGN boolean h3_model_catalog_read(short model, struct h3_model_catalog *catalog)
 {
 	char directory[1100], why[H3_SPARTAN_WHY_SIZE];
 	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
 	struct h3_cache *cache = spartan_cache(why, sizeof(why), directory, sizeof(directory), mode_tag);
+	boolean read;
+
+	memset(catalog, 0, sizeof(*catalog));
+	if (!cache)
+		return FALSE;
+	read = catalog_read(cache, model, catalog);
+	h3_cache_close(cache);
+	return read;
+}
+
+H3_ALIGN boolean h3_model_catalog_read_from(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
+{
+	boolean read;
+
+	catalog_every = TRUE;
+	read = catalog_read(cache, model, catalog);
+	catalog_every = FALSE;
+	return read;
+}
+
+H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
+{
+	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
 	struct h3_cache_tag mode;
 	long region_count = 0, i, j, count;
 	unsigned long regions, permutations, hash = 2166136261UL;
@@ -3831,7 +3881,6 @@ H3_ALIGN boolean h3_model_catalog_read(short model, struct h3_model_catalog *cat
 	}
 	catalog->identity = hash;
 	catalog->read = catalog->region_count > 0;
-	h3_cache_close(cache);
 	return catalog->read;
 }
 

@@ -65,6 +65,11 @@ enum
 	/* every player's ping as the host measures it, every two seconds, for
 	the scoreboard (unreliable) */
 	_distributed_message_pings,
+	/* (Halo 2 mode) where the host's physics props are (a Halo 2 level's
+	crates: drums, tires, fusion coils), as they move and every two seconds
+	(ragdolls_props.c, unreliable; 50 as Project Ark's). Kept whatever the
+	build, as the ones below */
+	_distributed_message_props_states = 50,
 	/* (Halo 2 mode, port/linux/game/halo2) a Halo 2 level's medals and
 	post-game counts, the host's, to its joiners as they change and once a
 	second (h2_medals.c, unreliable; 52 as Project Ark's); each machine's
@@ -81,6 +86,12 @@ enum
 	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
 	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
 	_distributed_message_h2_dual_wield = 55,
+	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
+	armour, colours -, a joiner's to the host and the host's table to every
+	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	whatever the build, as the three above. (56 is left free: the Halo 2
+	lobby's server card uses it on the connection streams) */
+	_distributed_message_h3_appearance = 60,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
