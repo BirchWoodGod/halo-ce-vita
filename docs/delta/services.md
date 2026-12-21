@@ -105,12 +105,12 @@ does; new members may be added and readers skip what they don't know.
 
 ## Game files (proposed)
 
-The game files service is not built in the game or on any node yet. This
-is the format the game will read, written down so a node can serve it
-first. It follows the signed legacy table: one signed document, checked
-against the network's published keys, a serial that only goes up.
+The game files service is not built in the game yet; nodes serve it
+first. This is the format the game will read. It follows the signed
+legacy table: one signed document, checked against the network's keys,
+a serial that only goes up.
 
-Per title and language, a manifest and its signature:
+Per title and language, a manifest, its signature and its files:
 
     GET /v1/files/<title>/<language>/manifest.json
     GET /v1/files/<title>/<language>/manifest.json.sig
@@ -123,29 +123,45 @@ back to `en`). The manifest:
 ```json
 {"version": 1, "title": "halo2", "language": "en", "serial": 42,
  "files": [{"kind": "motd", "name": "motd.txt", "size": 812,
-            "sha256": "<64 hex digits>"}]}
+            "sha256": "<64 lowercase hex digits>"}]}
 ```
 
-- `serial`: a whole number, higher with every change; a copy keeps the
-  last manifest it verified and takes a new one only with a higher serial.
-- `manifest.json.sig`: the Ed25519 signature (64 bytes, raw) of the
-  manifest's exact bytes, by the network's primary or recovery key (the
-  keys the legacy table is signed with). The files themselves aren't
-  signed: each is checked against its `size` and `sha256` in the verified
-  manifest.
-- `kind`: `motd` (the message of the day, plain UTF-8 text, first line its
-  title), `tips` (UTF-8 text, a tip a line), `network` (network settings,
-  JSON), `playlists` (JSON), `playlist_descriptions` (JSON),
-  `game_sets` (JSON), `ban_texts` (JSON: reason number to text). A kind a
-  copy doesn't know is skipped. The JSON kinds' contents are each
-  title's own and are written down when that title's reader is built.
-- A file missing, a size or digest that doesn't match, or no verified
-  manifest at all: the copy uses what it had (the last verified files),
-  else its built-in defaults. Nothing it can't verify is ever used.
+- **Signature.** `manifest.json.sig` is the legacy table's `.sig` format:
+  the Ed25519 signature as 128 lowercase hexadecimal digits and a line
+  feed. The signed message is `chupathingy-game-files 1\n` followed by the
+  manifest's exact bytes (a prefix of its own, as playlist map sets have,
+  so a signature for one kind of document is never taken for another).
+  The keys are the legacy table's: primary and recovery.
+- **Serial and epochs.** `serial` is a whole number that goes up with
+  every change; a copy keeps the last manifest it verified and takes a new
+  one only with a higher serial. Its top byte is the epoch, with the
+  table's rule ([versioning.md](versioning.md#epochs)): each key signs
+  epochs up to its own last one, the primary key's 0 and the recovery
+  key's 255; a manifest past its key's last epoch is dropped whole.
+- **Names.** Each kind has one name: `motd` is `motd.txt` (the message of
+  the day, first line its title), `tips` is `tips.txt` (a tip a line),
+  `network` is `network.json` (network settings), `playlists` is
+  `playlists.json`, `playlist_descriptions` is
+  `playlist_descriptions.json`, `game_sets` is `game_sets.json`,
+  `ban_texts` is `ban_texts.json` (reason number to text). A kind a copy
+  doesn't know is skipped. The JSON kinds' contents are each title's own
+  and are written down when that title's reader is built.
+- **Text.** Every file and the manifest are UTF-8, lines ending in a line
+  feed, no byte order mark.
+- **Limits.** The manifest at most 16 KiB, at most 32 files, a file at
+  most 256 KiB, a set (one title and language) at most 1 MiB in all.
+  Anything past a limit is refused, not cut.
+- **Checks.** The files themselves aren't signed: each is checked against
+  its `size` and `sha256` in the verified manifest. Signatures and digests
+  are checked over the bytes as fetched; nothing is parsed and written
+  out again before it is checked.
+- **Falling back.** A file missing or not matching, or no verified
+  manifest at all: the copy uses the last verified files it has, else its
+  built-in defaults. Nothing it can't verify is ever used.
 - The per-player and per-machine standing files are not in the manifest:
   they need the player's sign-in and come with the bans service.
 
-Until a node serves these, `/v1/files` answers 501 as above.
+A node that doesn't serve these answers 501 at `/v1/files`, as above.
 
 ## On the wire
 
