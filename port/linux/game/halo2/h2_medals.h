@@ -1,9 +1,10 @@
 /*
 H2_MEDALS.H
 
-A Halo 2 level's medals and post-game counts (h2_medals.c): Halo 2 shows no
-medal in the game - the announcer and the kill lines are the game's -, the
-medals are counted at each kill and shown in the postgame carnage report.
+A Halo 2 level's medals and post-game counts (h2_medals.c): counted at each
+kill and shown in the postgame carnage report; a kill's medals show on the
+killer's HUD too, at the end of the kill's line, as MCC shows them
+(h2_hud.c, with the kill feed's medal icons: medal_hud.c).
 Counted on the host (and in a local game) by Halo 2's rules; a joiner of
 this project's builds is sent the host's counts in the distributed netcode
 (h2_medals_protocol.h), never on the crossplay wire. The report reads them
@@ -26,6 +27,10 @@ last damage category (units.c's marks: the category in the low byte, bit 8
 a stuck grenade's detonation, bit 9 a melee from behind) */
 void h2_medals_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire,
 	short multiple_kills, short kills_in_a_row, short marks);
+/* (damage.c, units.c) a unit's damage as the marks above (a Halo 1
+level's: category as it is) */
+struct damage_data;
+short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, short category);
 /* (game_engine_ctf.c) a flag taken from its stand or returned */
 void h2_medals_flag_grabbed(long player_index);
 void h2_medals_flag_returned(long player_index);

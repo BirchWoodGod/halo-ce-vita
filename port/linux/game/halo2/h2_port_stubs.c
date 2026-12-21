@@ -418,8 +418,31 @@ carnage_report_read - menu round 3) */
 #include "carnage_report.h"
 void carnage_report_log(struct carnage_report const *report, char const *why)
 {
-	(void)report;
-	(void)why;
+	/* (a line a row, said again only when it changes: the loopback tests
+	compare the host's and the joiners' lines) */
+	static char said[CARNAGE_REPORT_MAXIMUM_ROWS][160];
+	static long said_count = -1;
+	long k;
+
+	if (report->row_count != said_count)
+	{
+		said_count = report->row_count;
+		platform_log("h2 pcr: %s: %ld rows", why, report->row_count);
+	}
+	for (k = 0; k < report->row_count && k < CARNAGE_REPORT_MAXIMUM_ROWS; k++)
+	{
+		struct carnage_report_row const *row = &report->rows[k];
+		char line[160];
+
+		snprintf(line, sizeof(line), "%s: score %s (%ld) kills %ld deaths %ld assists %ld best spree %u medals %ld%s",
+			row->name, row->score, row->score_value, row->kills, row->deaths, row->assists, (unsigned)row->h2.best_spree,
+			row->h2_medal_total, row->h2_known ? "" : " (no medal record)");
+		if (strcmp(line, said[k]))
+		{
+			snprintf(said[k], sizeof(said[k]), "%s", line);
+			platform_log("h2 pcr: row %ld: %s", k, line);
+		}
+	}
 }
 
 /* (Ark's port_config.c, as Halo 2's settings screen asks: this engine's

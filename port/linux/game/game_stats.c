@@ -383,6 +383,8 @@ static void stats_medal_popup(
 
 	if (!player || player->local_player_index == NONE || !config_boolean("display.medals"))
 		return;
+	/* (a Halo 2 level's medals are Halo 2's, h2_hud.c: not these too) */
+	HALO2({ boolean h2_rules_level(void); if (h2_rules_level()) return; })
 #ifdef HALO_MEDAL_ICONS
 	if (ui_overlay_medals_available())
 	{

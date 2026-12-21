@@ -86,7 +86,10 @@ static unsigned long medal_hud_test_time;
 static boolean medal_hud_on(
 	void)
 {
-	return config_boolean("display.medals") && ui_overlay_medals_available();
+	/* (a Halo 2 level's: its medals as MCC shows them, h2_hud.c - whatever
+	display.medals, which is Halo 1's) */
+	return (config_boolean("display.medals") || HALO2_ELSE(__extension__ ({ boolean h2_rules_level(void); h2_rules_level(); }), FALSE)) &&
+		ui_overlay_medals_available();
 }
 
 /* leftovers (medals no line of their tick took): a line of their own */

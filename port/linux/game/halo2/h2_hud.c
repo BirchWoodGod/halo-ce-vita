@@ -75,6 +75,7 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_build_heap.h"
 #include "cutscene/cinematics.h"
 #include "interface/hud_messaging.h"
+#include "../medal_hud.h"
 
 #include <math.h>
 #include <wchar.h>
@@ -3036,6 +3037,54 @@ a melee's, a vehicle's (a splatter), a sniper's, a stick's, a fall's, no
 one's. Then each flavor that applies - the chain's, the spree's, the dead
 player's spree of 5 or more broken - in that order; the announcer queues
 their lines. */
+/* (h2_hud_player_killed) a kill's medals on the killer's own HUD, when he
+plays on this machine: by the rules h2_medals.c counts them by (the chain,
+the spree, the kill's kind from its marks, a spree of five or more broken),
+each as the medal icons' nearest (medal_icons.h, the kill feed's icons:
+medal_hud.c) - Halo 2's MCC shows them as they come. Each machine its own
+players' (a joiner's from the host's kill as it is replayed here: the same
+damage, the same marks, the host's chain and spree). Called before the
+kill's line is printed: they go at its end */
+static void h2_hud_kill_medals(long killing_player_index, short marks, short multiple_kills, short kills_in_a_row,
+	short victim_kills_in_a_row)
+{
+#ifdef HALO_MEDAL_ICONS
+	static char const *const chain[] = { "double_kill", "triple_kill", "killtacular", "multikill", "killtrocity", "killimanjaro" };
+	struct player_datum *killer = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
+	short local = killer ? killer->local_player_index : NONE;
+	short category = (short)(marks & 0xFF);
+
+	if (local == NONE || local < 0)
+		return;
+	if (multiple_kills >= 2)
+		medal_hud_earned(local, chain[MIN(multiple_kills, 7) - 2]);
+	switch (kills_in_a_row)
+	{
+		case 5: medal_hud_earned(local, "killing_spree"); break;
+		case 10: medal_hud_earned(local, "running_riot"); break;
+		case 15: medal_hud_earned(local, "rampage"); break;
+		case 20: medal_hud_earned(local, "untouchable"); break;
+		case 25: medal_hud_earned(local, "unfriggenbelievable"); break;
+		default: break;
+	}
+	if (category == H2_HUD_DAMAGE_SNIPER)
+		medal_hud_earned(local, "sniper_kill");
+	if (category == H2_HUD_DAMAGE_VEHICLE)
+		medal_hud_earned(local, "splatter");
+	if (marks & 0x100)
+		medal_hud_earned(local, "grenade_stick");
+	if (category == H2_HUD_DAMAGE_MELEE)
+		medal_hud_earned(local, (marks & 0x200) ? "assassin" : "beat_down");
+	if (victim_kills_in_a_row >= 5)
+		medal_hud_earned(local, "killjoy");
+	if (getenv("HALO_H2_MEDAL_LOG"))
+		platform_log("h2 medals: local player %d's kill: chain %d spree %d marks %x on the HUD", (int)local, (int)multiple_kills,
+			(int)kills_in_a_row, (unsigned)marks);
+#else
+	(void)killing_player_index; (void)marks; (void)multiple_kills; (void)kills_in_a_row; (void)victim_kills_in_a_row;
+#endif
+}
+
 void h2_hud_player_killed(long killing_player_index, long killing_object_index, long dead_player_index, int friendly_fire,
 	short multiple_kills, short kills_in_a_row, short victim_kills_in_a_row)
 {
@@ -3064,6 +3113,7 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, H2_HUD_GENERAL_KILL_TEAMMATE, killing_player_index, dead_player_index);
 		return;
 	}
+	h2_hud_kill_medals(killing_player_index, marks, multiple_kills, kills_in_a_row, victim_kills_in_a_row);
 	if (marks & 0x100)
 		event = H2_HUD_GENERAL_KILL_STICKY;
 	else if (category == H2_HUD_DAMAGE_MELEE)
