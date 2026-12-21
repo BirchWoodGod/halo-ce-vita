@@ -306,6 +306,13 @@ HALO_CONSOLE_HANDHELD_DETAIL
 	loses a transparent part: models.c), and display.object_shadows, the
 	objects' shadows on the level (render_objects.c). Drawing only; the port
 	declares both settings and their defaults (port_config.c)
+HALO_CONSOLE_HANDHELD_BUTTONS
+	a handheld's own buttons, a PlayStation Vita's: the overlay's prompts
+	name L, R, START and SELECT, and SELECT held with L or R where a pad has
+	its triggers (ui_overlay.c), and the Guide's SETTINGS leave out what the
+	handheld has not: a key and a Guide button to open it with, rumble, and a
+	folder opened in a file manager (settings_rows.c, guide_logs.c). The port
+	reads the buttons that way (platform_guide_held)
 HALO_CONSOLE_HUD_ON_DEMAND
 	the high-res HUD's pictures decoded each when first drawn, as Android's
 	are, rather than a map's all at its load (hud_hires.c): about 40 MB less

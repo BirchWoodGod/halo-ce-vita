@@ -70,7 +70,7 @@ static struct
 
 static boolean folder_offered(void)
 {
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(HALO_CONSOLE_HANDHELD_BUTTONS)
 	return FALSE;
 #else
 	return !updater_gamescope();

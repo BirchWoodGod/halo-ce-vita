@@ -1643,9 +1643,27 @@ static void settings_keep_on_page(void)
 		guide.row[SOCIAL_SECTION_SETTINGS] = lines[at].row;
 }
 
-/* another page (step -1 or 1, LT or RT; it wraps), on its first row */
+/* whether a page has any line in this build: one without has no tab */
+static boolean settings_page_shown(short page)
+{
+	struct settings_line lines[MAXIMUM_SETTINGS_LINES];
+
+	return settings_lines(page, lines) > 0;
+}
+
+/* another page (one on from this one, LT or RT, or its tab's; it wraps, past
+the pages without a line), on its first row */
 static void settings_page_go(short page)
 {
+	short step = page < guide.settings_page ? -1 : 1;
+	short tries;
+
+	for (tries = 0; tries < NUMBER_OF_SETTINGS_PAGES; tries++, page += step)
+	{
+		page = (short)((page + NUMBER_OF_SETTINGS_PAGES) % NUMBER_OF_SETTINGS_PAGES);
+		if (settings_page_shown(page))
+			break;
+	}
 	guide.settings_page = (short)((page + NUMBER_OF_SETTINGS_PAGES) % NUMBER_OF_SETTINGS_PAGES);
 	guide.settings_first = 0;
 	guide.row[SOCIAL_SECTION_SETTINGS] = NONE;
@@ -4831,6 +4849,9 @@ static void render_settings(void)
 	int kinds[MAXIMUM_SETTINGS_LINES];
 	float heights[MAXIMUM_SETTINGS_LINES];
 	float starts[NUMBER_OF_SETTINGS_PAGES], ends[NUMBER_OF_SETTINGS_PAGES];
+	char const *names[NUMBER_OF_SETTINGS_PAGES];
+	short pages[NUMBER_OF_SETTINGS_PAGES];
+	short page, tabs = 0, tab = 0;
 	short count, line, chosen_line, shown, first;
 	short chosen;
 	float top = BODY_Y + SETTINGS_PAGE_TABS_HEIGHT + 8, y;
@@ -4839,10 +4860,22 @@ static void render_settings(void)
 
 	/* (its pages, LT and RT) */
 	ui_style_tabs_buttons(UI_BUTTON_LEFT_TRIGGER, UI_BUTTON_RIGHT_TRIGGER);
-	ui_style_tabs(CONTENT_LEFT, CONTENT_RIGHT, BODY_Y, SETTINGS_PAGE_TABS_HEIGHT, settings_page_names(),
-		NUMBER_OF_SETTINGS_PAGES, guide.settings_page, "PGUP", "PGDN", starts, ends);
-	for (line = 0; line < NUMBER_OF_SETTINGS_PAGES; line++)
-		target_add(starts[line], BODY_Y, ends[line], BODY_Y + SETTINGS_PAGE_TABS_HEIGHT, _target_settings_page, line);
+	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
+	{
+		if (!settings_page_shown(page))
+			continue;
+		if (page == guide.settings_page)
+			tab = tabs;
+		names[tabs] = settings_page_names()[page];
+		pages[tabs++] = page;
+	}
+	ui_style_tabs(CONTENT_LEFT, CONTENT_RIGHT, BODY_Y, SETTINGS_PAGE_TABS_HEIGHT, names, tabs, tab, "PGUP", "PGDN",
+		starts, ends);
+	for (line = 0; line < tabs; line++)
+	{
+		target_add(starts[line], BODY_Y, ends[line], BODY_Y + SETTINGS_PAGE_TABS_HEIGHT, _target_settings_page,
+			pages[line]);
+	}
 	settings_keep_on_page();
 	chosen = guide.row[SOCIAL_SECTION_SETTINGS];
 	count = settings_lines(guide.settings_page, lines);

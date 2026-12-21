@@ -776,7 +776,12 @@ static const char *const pill_labels[NUMBER_OF_PROMPT_SCHEMES][NUMBER_OF_UI_BUTT
 	Profile, F1 Back, F2 Start) */
 	{ "ENTER", "BKSP", "E", "TAB", "F2", "Q", "X", "Q", "C", "\xE2\x86\x90", "\xE2\x86\x92", "F1" },
 	{ "A", "B", "X", "Y", "START", "LT", "RT", "LB", "RB", "\xE2\x80\xB9", "\xE2\x80\xBA", "BACK" },
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+	/* (the PlayStation Vita's: it has no L2 or R2) */
+	{ "", "", "", "", "START", "SELECT+L", "SELECT+R", "L", "R", "\xE2\x80\xB9", "\xE2\x80\xBA", "SELECT" },
+#else
 	{ "", "", "", "", "OPTIONS", "L2", "R2", "L1", "R1", "\xE2\x80\xB9", "\xE2\x80\xBA", "SHARE" },
+#endif
 	/* (Nintendo's south and east are B and A where the Xbox's are A and B,
 	its west and north Y and X) */
 	{ "B", "A", "Y", "X", "+", "ZL", "ZR", "L", "R", "\xE2\x80\xB9", "\xE2\x80\xBA", "\xE2\x88\x92" },

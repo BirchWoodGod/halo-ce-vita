@@ -286,7 +286,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "JOINED GAME STATS", "network.report_joined_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
 	/* (the Guide's own, then the one it shares with Network) */
+#ifndef HALO_CONSOLE_HANDHELD_BUTTONS
 	{ _in_guide, "OPEN KEY", "controls.delta", _kind_choices, guide_key_choices, NULL, 0, 0 },
+#endif
 	/* (the Workshop's: Steam's link, where items go, a join's missing map) */
 	{ _in_network | _in_guide, "STEAM ACCOUNT", "game.workshop_steam", _kind_steam_link, NULL, NULL, 0, 0 },
 	{ _in_guide, "WORKSHOP FOLDER", "paths.steam_downloads", _kind_folder, NULL, NULL, 0, 0 },
@@ -301,9 +303,13 @@ static const struct settings_row settings_rows[] =
 	  _restart_in_game, 0 },
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
+#ifndef HALO_CONSOLE_HANDHELD_BUTTONS
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
+#endif
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
+#ifndef HALO_CONSOLE_HANDHELD_BUTTONS
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
+#endif
 	{ _in_guide, "SHOW IN MENUS", "delta.menu_item", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "NOTIFICATIONS IN GAME", "delta.notify_in_game", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FRIEND ONLINE ALERTS", "delta.notify_online", _kind_toggle, NULL, NULL, 0, 0 },
@@ -641,7 +647,7 @@ static const char *const display_lines[] =
 };
 static const char *const sound_lines[] =
 {
-	"audio.hit_sounds",
+	"audio.loudness", "audio.hit_sounds",
 	"#VOICE", "audio.voice_chat", "audio.voice_channel", "audio.voice_positional", "display.voice_speakers",
 	"#VOLUME", "audio.voice_volume", "audio.voice_volume_party", "audio.voice_volume_team",
 	"audio.voice_volume_proximity", "audio.voice_volume_everyone",
