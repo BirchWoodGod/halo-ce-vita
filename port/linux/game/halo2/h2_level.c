@@ -9964,7 +9964,7 @@ plasma_done:;
 			s->detail_bitmap[1] != NONE ? build->bitmaps[s->detail_bitmap[1]].path : "-", s->detail_scale[1],
 			s->environment_type == 1 ? " (blended by the base's alpha)" : "");
 	if (getenv("HALO_H2_DEBUG") && s->group != 'senv')
-		fprintf(stderr, "h2 level: shader %s: %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag),
+		fprintf(stderr, "h2 level: shader %s (%s): %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag), template_name,
 			(int)(s->group >> 24), (int)(s->group >> 16 & 255), (int)(s->group >> 8 & 255), (int)(s->group & 255), s->blend,
 			s->bitmap, s->bitmap != NONE ? build->bitmaps[s->bitmap].path : "-");
 	snprintf(s->path, sizeof(s->path), "h2\\shaders\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
@@ -11890,6 +11890,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 					position[k] = s->positions[3 * n + k];
 					packed[k] = s->packed[3 * n + k];
 				}
+				if (n == 0 && !matrix && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+					fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f\n", build->shaders[shader].path, position[0], position[1], position[2]);
 				if (matrix)
 				{
 					float world[3], vector[3], turned[3];
@@ -11901,6 +11903,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 							(position[0] * matrix[k] + position[1] * matrix[3 + k] + position[2] * matrix[6 + k]);
 					}
 					memcpy(position, world, sizeof(world));
+					if (n == 0 && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+						fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f (instance)\n", build->shaders[shader].path, position[0], position[1], position[2]);
 					for (axis = 0; axis < 3; axis++)
 					{
 						unpack_vector(packed[axis], vector);
