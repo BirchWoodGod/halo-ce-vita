@@ -469,14 +469,36 @@ def rows(c, all_weapons=False):
     return out
 
 
+def print_materials(c):
+    """the globals' materials block (0x150, 0xB4 each: name 0, parent 4, old type 0xC, armors 0x10/0x14) and its
+    damage table (0xD0: groups of 0xC - name, modifiers of 8 - armor, multiplier)"""
+    g = c.find("matg", "globals\\globals")
+    print("# %s (%s)" % (os.path.basename(c.path), c.kind))
+    n, mats = c.block(g.address + 0x150)
+    for i in range(n):
+        at = mats + 0xB4 * i
+        print("material %-44s parent %-32s old type %2d  armor %s / %s" % (
+            c.string(c.r32(at)), c.string(c.r32(at + 4)) or "-", c.r16(at + 0xC),
+            c.string(c.r32(at + 0x10)) or "-", c.string(c.r32(at + 0x14)) or "-"))
+    _, groups = globals_tables(c)
+    for gid, mods in groups.items():
+        print("group %-20s %s" % (c.string(gid) or "-", " ".join("%s=%g" % (c.string(a), v) for a, v in mods.items())))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("maps", nargs="+", help="one map, or an MCC map and an Xbox map to compare")
     parser.add_argument("--all", action="store_true", help="every weapon, not the multiplayer ones only")
     parser.add_argument("--markdown", action="store_true", help="a Markdown table")
     parser.add_argument("--differences", action="store_true", help="(two maps) the differing rows only")
+    parser.add_argument("--materials", action="store_true",
+                        help="the globals' materials (name, parent, old type, armors) and damage table, per map")
     args = parser.parse_args()
     caches = [Cache(p) for p in args.maps[:2]]
+    if args.materials:
+        for c in caches:
+            print_materials(c)
+        return
     tables = [rows(c, args.all) for c in caches]
     heads = ["%s %s%s" % (os.path.basename(c.path), c.kind, (" " + c.build) if c.build else "") for c in caches]
     lines = []
