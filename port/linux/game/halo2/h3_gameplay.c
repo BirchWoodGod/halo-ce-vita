@@ -2660,6 +2660,40 @@ static boolean gp_test_command(char const *command)
 			platform_log("gp %ld vehlift: %.2f to z %.3f", (long)game_time_get(), (double)atof(command + 8), at.z);
 		}
 	}
+	else if (!strncmp(command, "vehdrop ", 8))
+	{
+		/* ("vehdrop DZ [PITCH]", mp-gaps: the vehicle the player left last put DZ wu over where he stands, at rest, its
+		nose PITCH degrees up, and let go - an empty vehicle coming down on a standing player) */
+		long vehicle_index = unit->object.parent_object_index == NONE ? unit->unit.last_vehicle_index : NONE;
+		struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+		float dz = 0.0f, pitch = 0.0f;
+
+		sscanf(command + 8, "%f %f", &dz, &pitch);
+		if (vehicle && vehicle->object.parent_object_index == NONE)
+		{
+			void h2_vehicle_physics_forget(long vehicle_index);
+			real_point3d at = unit->object.position;
+			real_vector3d forward = vehicle->object.forward, up;
+			float c = cosf(pitch * 0.0174533f), s = sinf(pitch * 0.0174533f);
+
+			forward.k = 0.0f;
+			if (normalize3d(&forward) < 0.01f)
+				forward.i = 1.0f, forward.j = 0.0f;
+			up.i = -forward.i * s, up.j = -forward.j * s, up.k = c;
+			forward.i *= c, forward.j *= c, forward.k = s;
+			at.z += dz;
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("gp %ld vehdrop: %s %.2f over the player (z %.3f), pitch %.1f, %ld ticks after he left it", (long)game_time_get(),
+				tag_get_name(vehicle->definition_index), (double)dz, at.z, (double)pitch,
+				(long)game_time_get() - (long)unit->unit.game_time_at_last_vehicle_exit);
+		}
+		else
+			platform_log("gp %ld vehdrop: no vehicle left", (long)game_time_get());
+	}
 	else if (!strncmp(command, "vehyaw ", 7))
 	{
 		/* ("vehyaw DEGREES", round 4: the vehicle the player sits in turned to

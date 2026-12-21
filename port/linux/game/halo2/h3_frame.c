@@ -1016,6 +1016,7 @@ zoomed, seated and third-person views as before. HALO_H3_FOV_ACROSS_WIDTH=0, HAL
 HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
 static float h3_fp_view_pitch[4];
 static float h3_fp_view_half_height_tangent[4];
+static float h3_fp_view_weapon_ratio[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   /* (the unzoomed view's tangent over rfix2's) */
 
 static float h3_fp_env(char const *name, float fallback)
 {
@@ -1063,13 +1064,29 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 	if (!eligible || h3_menu_scene() || !(aspect > 0.0f) || !vertical_field_of_view || !forward || !up)
 		return;
 	half = tanf(0.5f * *vertical_field_of_view);
+	h3_fp_view_weapon_ratio[local_player_index] = 1.0f;
 	if (h3_fp_env("HALO_H3_FOV_ACROSS_WIDTH", 1.0f) != 0.0f)
 	{
-		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture: the same
-		0.85 x the unit's tangent across the width instead. Measured: the disc's frames are 1.32x this engine's Hor+
-		view, 1.16x a plain 70 degrees across the width = 1 / 0.85; 61.5 degrees across 16:9) */
+		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture. rfix2 drew the
+		same 0.85 x the unit's tangent across the width: 61.5 degrees across 16:9, 37.0 high) */
 		float across = half / 0.75f / (aspect > 16.0f / 9.0f ? 16.0f / 9.0f : aspect);
 
+		if (h3_fp_env("HALO_H3_FOV_MEASURED", 1.0f) != 0.0f)
+		{
+			/* (mp-gaps, spec h3/hud-zoom.md HZ-2, HZ-6: the unzoomed view as measured from the frame's projection -
+			43.50 degrees high, 70.69 across at 16:9 (half tangent 0.3989); a screen narrower than 16:9 the
+			non-widescreen picture's, measured at 5:4: 47 degrees high (half tangent 0.4348) - the two bases
+			hud1_zoom.c's levels divide. The engine's own tangent over its default (a 70 degree unit) carries the
+			player's field of view setting. A view wider than 16:9 keeps 16:9's height, as before.
+			The first-person weapon keeps the size on screen it had (rfix2's 1.12 on the 37 degree view: no spec rule
+			for the weapon's own view yet, Q-R9-5 / Q-MPG-1): its projection scaled by the views' ratio.
+			HALO_H3_FOV_MEASURED=0: rfix2's view) */
+			float setting = half / (0.75f * 0.85f * 0.7002075f);
+			float measured = (aspect >= 1.7f ? 0.3989f : 0.4348f) * setting;
+
+			h3_fp_view_weapon_ratio[local_player_index] = measured / across;
+			across = measured;
+		}
 		*vertical_field_of_view = 2.0f * atanf(across);
 		half = across;
 	}
@@ -1092,7 +1109,9 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 			return;
 		}
 	}
-	fraction = h3_fp_env("HALO_H3_RETICLE", 7.0f / 32.0f);
+	/* (HZ-4: unzoomed the aim sits 0.112 of the height under the middle - the camera 5.10 degrees over the aim on the
+	measured view; rfix2's 7/32 with its view) */
+	fraction = h3_fp_env("HALO_H3_RETICLE", h3_fp_view_weapon_ratio[local_player_index] != 1.0f ? 0.224f : 7.0f / 32.0f);
 	if (fraction > 0.0f && fraction < 1.0f)
 	{
 		real_vector3d left, turned_forward, turned_up;
@@ -1155,7 +1174,7 @@ float h3_first_person_weapon_scale(short local_player_index)
 	}
 	if (local_player_index < 0 || local_player_index >= 4 || h3_fp_view_half_height_tangent[local_player_index] <= 0.0f)
 		return 1.0f;
-	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f);
+	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f) * h3_fp_view_weapon_ratio[local_player_index];
 }
 
 /* ---------- (rfix2) the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)

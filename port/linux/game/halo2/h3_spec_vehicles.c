@@ -1028,10 +1028,15 @@ void h3_spec_vehicle_died(long vehicle_index)
 /* (physics.c, a vehicle running a biped down) spec h3/vehicles.md V2-K1: the first contact does k x (speed - v0)
 points to the biped, shield first then body (a direct hit of the game's vehicle collision damage, its amount set to
 those points); none below v0 (V2-K2). The Wraith's k from its one point with the others' v0 (INFERRED), the Prowler's
-from its lethal speed 4.53 (INFERRED), the Elephant's from its one point; the flyers' not measured (stock).
-TRUE: handled here. Round 4 (the Fable h3-build3 audit's B9 / low finding): OFF by default - no run reached it and the
-stock damage kills at the same speeds - HALO_H3_SPEC_SPLATTER=1 on; the first contact alone does the formula's points (a
-pair struck again within SP_LATCH_TICKS takes nothing: before, a contact every tick did the points every tick) */
+from its lethal speed 4.53 (INFERRED), the Elephant's from its one point.
+TRUE: handled here. Round 4 (the Fable h3-build3 audit's B9 / low finding) had it OFF by default - no run reached it
+and the stock damage was taken to kill at the same speeds. It does not at the low ones: the stock rule does its whole
+(lethal) damage from 1 wu/s of closing speed, where V2-K1 gives 4 points and kills from ~4 wu/s - an empty Banshee
+settling on the player who had just left it killed him (Valhalla, the sweep's Banshee #1; "gp vehdrop" repeats it).
+mp-gaps: ON by default, HALO_H3_SPEC_SPLATTER=0 the stock rule. The flyers (Banshee, Hornet) are not measured: the
+light vehicles' mean, k 40 and v0 0.90, stands in for them (INFERRED, Q-MPG-2). The first contact alone does the
+formula's points (a pair struck again within SP_LATCH_TICKS takes nothing: before, a contact every tick did the
+points every tick) */
 #define SP_LATCH_TICKS 15
 boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
 {
@@ -1039,6 +1044,7 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	{
 		{ "warthog", 40.5f, 0.90f }, { "mongoose", 32.8f, 1.34f }, { "ghost", 35.2f, 0.93f }, { "chopper", 39.6f, 0.86f },
 		{ "scorpion", 41.3f, 0.94f }, { "wraith", 40.4f, 0.90f }, { "mauler", 40.6f, 1.70f }, { "behemoth", 34.8f, 0.90f },
+		{ "banshee", 40.0f, 0.90f }, { "hornet", 40.0f, 0.90f },
 	};
 	static int off = -1;
 	struct object_datum *vehicle = object_try_and_get(vehicle_index), *biped = object_try_and_get(biped_index);
@@ -1053,7 +1059,7 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	long tick = (long)game_time_get(), k;
 
 	if (off < 0)
-		off = !(getenv("HALO_H3_SPEC_SPLATTER") && atoi(getenv("HALO_H3_SPEC_SPLATTER")));
+		off = getenv("HALO_H3_SPEC_SPLATTER") && !atoi(getenv("HALO_H3_SPEC_SPLATTER"));
 	if (off || !h3_spec_rules() || !vehicle || !biped || effect_index == NONE || !(name = tag_get_name(vehicle->definition_index)))
 		return FALSE;
 	for (i = 0; i < (long)NUMBEROF(ks) && !strstr(name, ks[i].name); i++)
@@ -1076,8 +1082,9 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	points = ks[i].k * (speed - ks[i].v0);
 	if (points <= 0.0f)
 		return TRUE;
-	definition = (struct damage_definition const *)tag_get('jpt!', effect_index);
-	if (!definition || definition->damage_upper_bound <= 0.0f)
+	/* (mp-gaps: the effect's damage part - the tag's root was read as it, so its bound read 0 and the stock rule ran) */
+	definition = &damage_effect_definition_get(effect_index)->damage;
+	if (definition->damage_upper_bound <= 0.0f)
 		return FALSE;
 	{
 		struct unit_datum *rammer = (struct unit_datum *)vehicle;
@@ -1095,7 +1102,16 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 		damage.epicenter = vehicle->object.bounding_sphere_center;
 		damage.direction = closing;
 		normalize3d(&damage.direction);
-		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		/* (mp-gaps: as the stock rule's hit - area damage under the ram's mark, so the ram carries the biped with the
+		vehicle: spec h3/physics.md P-11b, h3_spec_physics.c) */
+		SET_FLAG(damage.flags, _damage_area_of_effect_bit, TRUE);
+		{
+			void h3_phys_ram(long vehicle_index);
+
+			h3_phys_ram(vehicle_index);
+			object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+			h3_phys_ram(NONE);
+		}
 		if (sv.log)
 			platform_log("h3 spec splatter %ld: %s at %.2f wu/s: %.1f points to %08lx", (long)game_time_get(), ks[i].name, speed, points,
 				(unsigned long)biped_index);

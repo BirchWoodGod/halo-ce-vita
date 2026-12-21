@@ -17375,6 +17375,23 @@ H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 	return h3_cache_read16(build->cache, build->scenario) == 1 && config_boolean("game.forge") != 0;
 }
 
+/* (mp-gaps) whether a multiplayer map's Map Variant weapon palette's kinds are made whether Forge is on or not: the
+weapons the map holds for its game types and variants beside the ones its own placements name (the beam rifle on
+ten of the eleven disc maps). Not on the Vita (its memory: Forge's rule stays). HALO_H3_MAP_VARIANT_WEAPONS=0: as
+before (Forge's rule alone) */
+H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
+{
+	char const *setting = getenv("HALO_H3_MAP_VARIANT_WEAPONS");
+
+	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
+		return FALSE;
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	if (!setting)
+		return FALSE;
+#endif
+	return h3_cache_read16(build->cache, build->scenario) == 1 && !(setting && !atoi(setting));
+}
+
 /* the main menu's characters posed. Its script makes them when their lobby opens and holds each in
 an idle of its graph (custom_animation_loop: the Chief's objects\characters\masterchief\masterchief
 "ui:rifle:idle:var2" and the Arbiter's objects\characters\elite\elite "ui:pistol:idle:var1" in the
@@ -24970,7 +24987,10 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 		/* (multiplayer round 12, Halo 3 Forge: the Map Variant weapon and
 		equipment palettes' kinds made too, before the vehicles', and the
 		vehicle palette's after them - for Forge to spawn) */
-		if (b == 3 && h3_forge_kinds_wanted(build))
+		/* (mp-gaps: the weapon palette's kinds on every multiplayer map, Forge on or not - the beam rifle is in no
+		placement palette but Snowbound's, so no game type, start or test could hand it out on the other maps:
+		h3_map_variant_weapons_wanted) */
+		if (b == 3 && (h3_forge_kinds_wanted(build) || h3_map_variant_weapons_wanted(build)))
 		{
 			long mv_count;
 			unsigned long mv;
