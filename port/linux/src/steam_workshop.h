@@ -111,7 +111,7 @@ weren't found this run: the Workshop tab then offers them */
 int steam_workshop_shared_missing(void);
 
 /* the which-th Steam library's MCC install folder (0 first): 1 and its host path, read in place and never
-written (Project Ark's finder, ark_files.c); 0 past the last */
+written (Project Ark's finders, ark_files.c and halo2_files.c); 0 past the last */
 int steam_workshop_mcc_install(int which, char *path, unsigned long size);
 /* a folder of MCC's own install ("halo2/h2_maps_win64_dx11": '/' separators, each part found case-blind) in the
 first Steam library that has it: 1 and its host path, read in place and never written (halo2_files.c) */

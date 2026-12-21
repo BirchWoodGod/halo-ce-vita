@@ -10,6 +10,7 @@
 #include "map_loaders.h"
 #include "h2_level.h"
 #include "h3_level.h"
+#include "../content_map_header.h"
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -24,17 +25,10 @@
 
 enum
 {
-	HEADER_SIGNATURE = 0x68656164,  /* 'head' */
-	FOOTER_SIGNATURE = 0x666F6F74,  /* 'foot' */
-	HEADER_BYTES = 0x4000,
+	HEADER_BYTES = CONTENT_MAP_KIND_HEADER_SIZE,
 };
 
 /* ---------- private code */
-
-static unsigned long le32(unsigned char const *p)
-{
-	return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned long)p[3] << 24);
-}
 
 /* the file's first bytes (up to HEADER_BYTES), how many */
 LOADER_ALIGN static long header_read(char const *path, unsigned char *header)
@@ -49,28 +43,29 @@ LOADER_ALIGN static long header_read(char const *path, unsigned char *header)
 	return n;
 }
 
+/* the file's format: the header's kind, content_map_kind_of's (a Chimera
+compressed Halo 1 map is none of these loaders') */
 LOADER_ALIGN static short format_of_header(unsigned char const *h, long n)
 {
-	unsigned long version;
+	struct content_map_info info;
 
-	/* (the Xbox 360's Halo 3: 'head' and version 11 big-endian, 'foot' at 0x2FFC) */
-	if (n >= 0x3000 && h[0] == 'h' && h[1] == 'e' && h[2] == 'a' && h[3] == 'd' && h[4] == 0 && h[5] == 0 && h[6] == 0 &&
-		h[7] == 11 && h[0x2FFC] == 'f' && h[0x2FFD] == 'o' && h[0x2FFE] == 'o' && h[0x2FFF] == 't')
-	{
-		return _map_format_halo3_xbox360;
-	}
-	if (n < 0x800 || le32(h) != HEADER_SIGNATURE)
+	if (n <= 0)
 		return _map_format_unknown;
-	version = le32(h + 4);
-	if (version == 8 && le32(h + 0x7FC) == FOOTER_SIGNATURE)
+	switch (content_map_kind_of(h, (size_t)n, &info))
+	{
+	case CONTENT_MAP_KIND_HALO1:
+		return info.compressed ? _map_format_unknown : _map_format_halo1;
+	case CONTENT_MAP_KIND_HALO2_XBOX:
 		return _map_format_halo2_xbox;
-	if ((version == 5 || version == 7 || version == 609 || version == 13) && le32(h + 0x7FC) == FOOTER_SIGNATURE)
-		return _map_format_halo1;
-	if (version == 13 && le32(h + 0x37C) == FOOTER_SIGNATURE)
+	case CONTENT_MAP_KIND_HALO2_MCC:
 		return _map_format_halo2_mcc;
-	if (version == 13 && n >= HEADER_BYTES && le32(h + 0x3FFC) == FOOTER_SIGNATURE)
+	case CONTENT_MAP_KIND_HALO3_MCC:
 		return _map_format_halo3_mcc;
-	return _map_format_unknown;
+	case CONTENT_MAP_KIND_HALO3_X360:
+		return _map_format_halo3_xbox360;
+	default:
+		return _map_format_unknown;
+	}
 }
 
 /* a string field of the header, its own copy */

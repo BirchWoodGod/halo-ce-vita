@@ -10,6 +10,15 @@ its tags are linked, its 'foot' and OpenSauce's 'yelo' block, from the
 file's bytes, little-endian on every processor. It only says what the header
 is; each loader still reads the rest its own way, and what a map is played
 as (SPV3, Stubbs, a pack's) is map_kind.h's. C89 too (map_report.c).
+
+Which game's cache a header is (content_map_kind_of): Halo 1's (Xbox 5, PC
+7, Custom Edition 609, MCC 13, 'foot' at 0x7FC), the Xbox's Halo 2 (8,
+'foot' at 0x7FC), MCC's Halo 2 (13, a 0x380 byte header: 'foot' at 0x37C),
+MCC's Halo 3 (13, a 0x4000 byte header: 'foot' at 0x3FFC) and the Xbox
+360's Halo 3 (11, big-endian, 'foot' at 0x2FFC). All three MCC games share
+version 13 and differ only in where the header ends (checked on MCC's own
+files); MCC's other games (Reach, Halo 2 Anniversary's multiplayer) have
+none of these.
 */
 
 #ifndef CONTENT_MAP_HEADER_H
@@ -20,11 +29,16 @@ as (SPV3, Stubbs, a pack's) is map_kind.h's. C89 too (map_report.c).
 /* ---------- constants */
 
 #define CONTENT_MAP_HEADER_SIZE 0x800
+/* the most of a file content_map_kind_of reads: MCC's Halo 3 header */
+#define CONTENT_MAP_KIND_HEADER_SIZE 0x4000
 
 #define CONTENT_MAP_VERSION_XBOX 5
 #define CONTENT_MAP_VERSION_HALO_PC 7
 #define CONTENT_MAP_VERSION_MCC 13
 #define CONTENT_MAP_VERSION_CUSTOM_EDITION 609
+/* (the other games' caches: content_map_kind_of) */
+#define CONTENT_MAP_VERSION_HALO2_XBOX 8
+#define CONTENT_MAP_VERSION_HALO3_X360 11 /* big-endian */
 /* (Chimera's chimera-compress: the real version in the low half) */
 #define CONTENT_MAP_COMPRESSED_MARK 0x861A0000UL
 
@@ -43,6 +57,10 @@ as (SPV3, Stubbs, a pack's) is map_kind.h's. C89 too (map_report.c).
 #define CONTENT_MAP_TYPE_OFFSET 0x60
 #define CONTENT_MAP_OPENSAUCE_OFFSET 0x70
 #define CONTENT_MAP_FOOTER_OFFSET 0x7FC
+/* where the other games' headers end ('foot' 4 bytes before) */
+#define CONTENT_MAP_FOOTER_OFFSET_MCC_HALO2 0x37C
+#define CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3 0x3FFC
+#define CONTENT_MAP_FOOTER_OFFSET_X360_HALO3 0x2FFC
 
 /* its scenario type (a short at 0x60) */
 #define CONTENT_MAP_TYPE_CAMPAIGN 0
@@ -64,6 +82,17 @@ enum content_map_family
 	CONTENT_MAP_FAMILY_HALO_PC,        /* 7: Halo PC retail's (HaloMD's) */
 	CONTENT_MAP_FAMILY_CUSTOM_EDITION, /* 609 */
 	CONTENT_MAP_FAMILY_MCC             /* 13 */
+};
+
+/* which game's cache a header is (content_map_kind_of) */
+enum content_map_kind
+{
+	CONTENT_MAP_KIND_UNKNOWN = 0, /* none of these, or the bytes stop short */
+	CONTENT_MAP_KIND_HALO1,       /* Xbox 5, PC 7, CE 609, MCC 13: 'foot' at 0x7FC */
+	CONTENT_MAP_KIND_HALO2_XBOX,  /* 8: 'foot' at 0x7FC */
+	CONTENT_MAP_KIND_HALO2_MCC,   /* 13: 'foot' at 0x37C */
+	CONTENT_MAP_KIND_HALO3_MCC,   /* 13: 'foot' at 0x3FFC */
+	CONTENT_MAP_KIND_HALO3_X360   /* 11, big-endian: 'foot' at 0x2FFC */
 };
 
 /* a header's build (the string at 0x40), as this game knows it */
@@ -106,6 +135,9 @@ struct content_map_info
 	uint32_t file_length;
 	uint32_t tag_data_offset;
 	uint32_t tag_data_size;
+	/* which game's cache it is (content_map_kind), as far as the bytes
+	given show it: MCC's Halo 3 needs CONTENT_MAP_KIND_HEADER_SIZE of them */
+	int kind;
 };
 
 /* the builds this game knows, and the region of the ones that play
@@ -206,6 +238,41 @@ CONTENT_BYTES_INLINE int content_map_has_opensauce(const void *header)
 	return content_map_opensauce_block((const unsigned char *)header + CONTENT_MAP_OPENSAUCE_OFFSET);
 }
 
+/* a little-endian header's kind (content_map_kind), from its version
+(a compressed map's as its own) and where its 'foot' is; size bytes of it */
+CONTENT_BYTES_INLINE int content_map_kind_of_little_endian(const unsigned char *header, size_t size,
+	uint32_t cache_version)
+{
+	int foot_0x7fc = size >= CONTENT_MAP_FOOTER_OFFSET + 4 &&
+		content_u32le(header + CONTENT_MAP_FOOTER_OFFSET) == CONTENT_MAP_FOOTER_SIGNATURE;
+
+	switch (cache_version)
+	{
+	case CONTENT_MAP_VERSION_XBOX:
+	case CONTENT_MAP_VERSION_HALO_PC:
+	case CONTENT_MAP_VERSION_CUSTOM_EDITION:
+		return foot_0x7fc ? CONTENT_MAP_KIND_HALO1 : CONTENT_MAP_KIND_UNKNOWN;
+	case CONTENT_MAP_VERSION_HALO2_XBOX:
+		return foot_0x7fc ? CONTENT_MAP_KIND_HALO2_XBOX : CONTENT_MAP_KIND_UNKNOWN;
+	case CONTENT_MAP_VERSION_MCC:
+		if (foot_0x7fc)
+			return CONTENT_MAP_KIND_HALO1;
+		if (size >= CONTENT_MAP_FOOTER_OFFSET_MCC_HALO2 + 4 &&
+			content_u32le(header + CONTENT_MAP_FOOTER_OFFSET_MCC_HALO2) == CONTENT_MAP_FOOTER_SIGNATURE)
+		{
+			return CONTENT_MAP_KIND_HALO2_MCC;
+		}
+		if (size >= CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3 + 4 &&
+			content_u32le(header + CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3) == CONTENT_MAP_FOOTER_SIGNATURE)
+		{
+			return CONTENT_MAP_KIND_HALO3_MCC;
+		}
+		return CONTENT_MAP_KIND_UNKNOWN;
+	default:
+		return CONTENT_MAP_KIND_UNKNOWN;
+	}
+}
+
 /* whether bytes (size of them) start as a cache file's header does: 'head'
 and its version (8 bytes at least); info says what else of it is there */
 CONTENT_BYTES_INLINE int content_map_probe(const void *bytes, size_t size, struct content_map_info *info)
@@ -249,9 +316,61 @@ CONTENT_BYTES_INLINE int content_map_probe(const void *bytes, size_t size, struc
 		found.tag_data_offset = content_u32le(header + CONTENT_MAP_TAG_DATA_OFFSET_OFFSET);
 		found.tag_data_size = content_u32le(header + CONTENT_MAP_TAG_DATA_SIZE_OFFSET);
 	}
+	found.kind = content_map_kind_of_little_endian(header, size, found.cache_version);
 	if (info)
 		*info = found;
 	return 1;
+}
+
+/* which game's cache bytes (size of them, CONTENT_MAP_KIND_HEADER_SIZE to
+tell every kind) start, content_map_kind (UNKNOWN: none, or not enough of
+them read); info, when not NULL, what content_map_probe says of a
+little-endian one (zeroed for the Xbox 360's) */
+CONTENT_BYTES_INLINE int content_map_kind_of(const void *bytes, size_t size, struct content_map_info *info)
+{
+	const unsigned char *header = (const unsigned char *)bytes;
+	struct content_map_info found;
+
+	if (content_map_probe(bytes, size, &found))
+	{
+		if (info)
+			*info = found;
+		return found.kind;
+	}
+	if (info)
+	{
+		size_t at;
+
+		for (at = 0; at < sizeof(*info); at++)
+			((unsigned char *)info)[at] = 0;
+	}
+	/* (the Xbox 360's: 'head' and its version stored big-endian) */
+	if (header && size >= CONTENT_MAP_FOOTER_OFFSET_X360_HALO3 + 4 &&
+		content_u32be(header) == CONTENT_MAP_HEADER_SIGNATURE &&
+		content_u32be(header + CONTENT_MAP_VERSION_OFFSET) == CONTENT_MAP_VERSION_HALO3_X360 &&
+		content_u32be(header + CONTENT_MAP_FOOTER_OFFSET_X360_HALO3) == CONTENT_MAP_FOOTER_SIGNATURE)
+	{
+		return CONTENT_MAP_KIND_HALO3_X360;
+	}
+	return CONTENT_MAP_KIND_UNKNOWN;
+}
+
+/* a kind's game, as the player knows it */
+CONTENT_BYTES_INLINE const char *content_map_kind_game(int kind)
+{
+	switch (kind)
+	{
+	case CONTENT_MAP_KIND_HALO1:
+		return "Halo";
+	case CONTENT_MAP_KIND_HALO2_XBOX:
+	case CONTENT_MAP_KIND_HALO2_MCC:
+		return "Halo 2";
+	case CONTENT_MAP_KIND_HALO3_MCC:
+	case CONTENT_MAP_KIND_HALO3_X360:
+		return "Halo 3";
+	default:
+		return 0;
+	}
 }
 
 #endif

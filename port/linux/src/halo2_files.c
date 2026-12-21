@@ -10,13 +10,21 @@ Two places, in this order:
 - MCC's install in a Steam library, found as the Workshop maps' shared files
   are (steam_workshop.c), and read in place: nothing is copied.
 
-A folder counts once it holds shared.map, which every Halo 2 map needs.
+A folder counts once it holds shared.map, which every Halo 2 map needs, and
+that shared.map is the game's own (content_map_kind_of: all three MCC
+games' maps are version 13, told apart by where the header ends); a Halo 3
+folder also holds one of Halo 3's own levels. In MCC's install, when its
+usual folder isn't the game's, a game folder or one below it that is.
+What a found folder lacks that the game uses (mainmenu.map; textures.dat
+for MCC's Halo 2) is logged and asked of halo2_files_missing; a place
+passed over is logged with why.
 */
 
 #include "halo2_files.h"
 #include "platform.h"
 #include "posix.h"
 #include "steam_workshop.h"
+#include "../game/content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -29,36 +37,213 @@ static struct
 	int searched;
 	int found_local;
 	char found[STEAM_WORKSHOP_PATH_SIZE];
+	/* what the found folder lacks that the game's maps use, by file name
+	(", " between): mainmenu.map, textures.dat */
+	char missing[64];
 } games[2];
 static const char *const game_folders[2] = {HALO2_FILES_FOLDER, HALO3_FILES_FOLDER};
 static const char *const game_mcc_folders[2] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER};
 static const char *const game_names[2] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3"};
+static const char *const game_titles[2] = {"Halo 2", "Halo 3"};
 
-static int holds_maps(const char *folder)
+/* Halo 3's own levels by their files' names, its campaign's and its
+multiplayer maps': none is the name of a level of Halo 2, ODST, Reach or
+Halo 4 (Halo 2's zanzibar, lockout and midship, which Halo 3 reused, are
+left out). MCC's Halo 3 and ODST headers may be alike, so a Halo 3 folder
+also holds one of these (Project Ark's ark_files.c) */
+static const char *const halo3_levels[] =
+{
+	"010_jungle.map", "020_base.map", "030_outskirts.map", "040_voi.map", "050_floodvoi.map",
+	"070_waste.map", "100_citadel.map", "110_hc.map", "120_halo.map",
+	"armory.map", "bunkerworld.map", "chill.map", "chillout.map", "construct.map", "cyberdyne.map",
+	"deadlock.map", "descent.map", "docks.map", "fortress.map", "ghosttown.map", "guardian.map",
+	"isolation.map", "riverworld.map", "salvation.map", "sandbox.map", "shrine.map", "sidewinder.map",
+	"snowbound.map", "spacecamp.map", "warehouse.map"
+};
+
+static int has_file(const char *folder, const char *name)
 {
 	char on_disk[256];
 
-	return posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk));
+	return posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk));
 }
 
+static int holds_halo3_level(const char *folder)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(halo3_levels) / sizeof(*halo3_levels); index++)
+	{
+		if (has_file(folder, halo3_levels[index]))
+			return 1;
+	}
+	return 0;
+}
+
+static int is_folder(const char *path)
+{
+	struct posix_file_information information;
+
+	return posix_stat(path, &information) == 0 && (information.flags & _posix_file_is_directory);
+}
+
+/* the kind (content_map_kind_of) of the folder's shared.map, or
+CONTENT_MAP_KIND_UNKNOWN when it has none or it is no cache file */
+static int shared_map_kind(const char *folder)
+{
+	static unsigned char header[CONTENT_MAP_KIND_HEADER_SIZE];
+	char on_disk[256], path[STEAM_WORKSHOP_PATH_SIZE];
+	FILE *file;
+	size_t got;
+
+	if (!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
+		snprintf(path, sizeof(path), "%s/%s", folder, on_disk) >= (int)sizeof(path) || !(file = fopen(path, "rb")))
+	{
+		return CONTENT_MAP_KIND_UNKNOWN;
+	}
+	got = fread(header, 1, sizeof(header), file);
+	fclose(file);
+	return content_map_kind_of(header, got, NULL);
+}
+
+/* whether a folder holds the game's maps: its shared.map is that game's
+(Halo 2's from MCC or the Xbox; Halo 3's from MCC or the Xbox 360, with one
+of Halo 3's own levels beside it); why not in why (why_size bytes) */
+static int holds_maps(int game, const char *folder, char *why, size_t why_size)
+{
+	int kind, ok;
+	const char *other;
+
+	if (!has_file(folder, "shared.map"))
+	{
+		snprintf(why, why_size, "no shared.map");
+		return 0;
+	}
+	kind = shared_map_kind(folder);
+	ok = game == 0 ? kind == CONTENT_MAP_KIND_HALO2_MCC || kind == CONTENT_MAP_KIND_HALO2_XBOX :
+		kind == CONTENT_MAP_KIND_HALO3_MCC || kind == CONTENT_MAP_KIND_HALO3_X360;
+	if (!ok)
+	{
+		other = content_map_kind_game(kind);
+		if (other)
+			snprintf(why, why_size, "its shared.map is %s's", other);
+		else
+			snprintf(why, why_size, "its shared.map is not %s's", game_titles[game]);
+		return 0;
+	}
+	if (game == 1 && !holds_halo3_level(folder))
+	{
+		snprintf(why, why_size, "none of Halo 3's own levels");
+		return 0;
+	}
+	return 1;
+}
+
+/* what the folder lacks that the game's maps use, into missing (", "
+between, "" for nothing): mainmenu.map (Halo 2's and Halo 3's front end;
+MCC's Halo 3 has none), textures.dat (MCC's Halo 2 keeps its levels'
+textures there; the Xbox's maps carry their own) */
+static void missing_of(int game, const char *folder, char *missing, size_t size)
+{
+	missing[0] = 0;
+	if (!has_file(folder, "mainmenu.map"))
+		snprintf(missing, size, "mainmenu.map");
+	if (game == 0 && shared_map_kind(folder) == CONTENT_MAP_KIND_HALO2_MCC && !has_file(folder, "textures.dat"))
+	{
+		size_t used = strlen(missing);
+
+		snprintf(missing + used, size - used, "%stextures.dat", used ? ", " : "");
+	}
+}
+
+/* a folder below an MCC install (a game's folder, or one below it) holding
+the game's maps: 1 and its path in found */
+static int search_install(int game, const char *install, char *found, size_t size)
+{
+	void *folders = posix_directory_open(install);
+	char name[256], below[256], path[STEAM_WORKSHOP_PATH_SIZE], inner[STEAM_WORKSHOP_PATH_SIZE], why[96];
+	int result = 0;
+
+	while (folders && !result && posix_directory_next(folders, name, sizeof(name)))
+	{
+		void *inside;
+
+		if (snprintf(path, sizeof(path), "%s/%s", install, name) >= (int)sizeof(path) || !is_folder(path))
+			continue;
+		if (holds_maps(game, path, why, sizeof(why)))
+		{
+			snprintf(found, size, "%s", path);
+			result = 1;
+			break;
+		}
+		inside = posix_directory_open(path);
+		while (inside && !result && posix_directory_next(inside, below, sizeof(below)))
+		{
+			if (snprintf(inner, sizeof(inner), "%s/%s", path, below) < (int)sizeof(inner) && is_folder(inner) &&
+				holds_maps(game, inner, why, sizeof(why)))
+			{
+				snprintf(found, size, "%s", inner);
+				result = 1;
+			}
+		}
+		if (inside)
+			posix_directory_close(inside);
+	}
+	if (folders)
+		posix_directory_close(folders);
+	return result;
+}
+
+/* the game's maps: the data root's own folder, else MCC's folder for them
+in a Steam library, else a folder below any MCC install that holds them.
+Each place that doesn't is logged with why, and the found folder with what
+it lacks */
 static void search(int game)
 {
-	char on_disk[256], path[STEAM_WORKSHOP_PATH_SIZE];
+	char on_disk[256], path[STEAM_WORKSHOP_PATH_SIZE], why[96], tried[320];
 	const char *root = platform_data_root();
+	int which;
 
 	games[game].searched = 1;
 	games[game].found[0] = 0;
 	games[game].found_local = 0;
+	games[game].missing[0] = 0;
+	tried[0] = 0;
 	if (root && root[0] && posix_find_entry_case_insensitive(root, game_folders[game], on_disk, sizeof(on_disk)) &&
-		snprintf(path, sizeof(path), "%s/%s", root, on_disk) < (int)sizeof(path) && holds_maps(path))
+		snprintf(path, sizeof(path), "%s/%s", root, on_disk) < (int)sizeof(path))
 	{
-		snprintf(games[game].found, sizeof(games[game].found), "%s", path);
-		games[game].found_local = 1;
+		if (holds_maps(game, path, why, sizeof(why)))
+		{
+			snprintf(games[game].found, sizeof(games[game].found), "%s", path);
+			games[game].found_local = 1;
+		}
+		else
+			snprintf(tried, sizeof(tried), "%s: %s", game_folders[game], why);
 	}
-	else if (steam_workshop_mcc_folder(game_mcc_folders[game], path, sizeof(path)) && holds_maps(path))
-		snprintf(games[game].found, sizeof(games[game].found), "%s", path);
+	if (!games[game].found[0] && steam_workshop_mcc_folder(game_mcc_folders[game], path, sizeof(path)))
+	{
+		if (holds_maps(game, path, why, sizeof(why)))
+			snprintf(games[game].found, sizeof(games[game].found), "%s", path);
+		else
+		{
+			size_t used = strlen(tried);
+
+			snprintf(tried + used, sizeof(tried) - used, "%sMCC's %s: %s", used ? "; " : "", game_mcc_folders[game], why);
+		}
+	}
+	for (which = 0; !games[game].found[0] && steam_workshop_mcc_install(which, path, sizeof(path)); which++)
+		search_install(game, path, games[game].found, sizeof(games[game].found));
 	if (games[game].found[0])
-		platform_log("%s files are in %s", game_names[game], games[game].found_local ? game_folders[game] : "MCC's install");
+	{
+		missing_of(game, games[game].found, games[game].missing, sizeof(games[game].missing));
+		platform_log("%s files are in %s%s%s", game_names[game],
+			games[game].found_local ? game_folders[game] : "MCC's install",
+			games[game].missing[0] ? "; missing: " : "", games[game].missing);
+	}
+	else
+		platform_log("%s files: none found%s%s%s", game_names[game], tried[0] ? " (" : "", tried, tried[0] ? ")" : "");
+	if (tried[0] && games[game].found[0])
+		platform_log("%s files: passed over %s", game_names[game], tried);
 }
 
 static int folder_of(int game, char *path, unsigned long size)
@@ -77,6 +262,23 @@ static int local_of(int game)
 	if (!games[game].searched)
 		search(game);
 	return games[game].found_local;
+}
+
+static const char *missing_from(int game)
+{
+	if (!games[game].searched)
+		search(game);
+	return games[game].missing;
+}
+
+const char *halo2_files_missing(void)
+{
+	return missing_from(0);
+}
+
+const char *halo3_files_missing(void)
+{
+	return missing_from(1);
 }
 
 int halo2_files_folder(char *path, unsigned long size)
@@ -197,6 +399,16 @@ int halo3_files_folder(char *path, unsigned long size)
 int halo3_files_local(void)
 {
 	return 0;
+}
+
+const char *halo2_files_missing(void)
+{
+	return "";
+}
+
+const char *halo3_files_missing(void)
+{
+	return "";
 }
 
 #endif
