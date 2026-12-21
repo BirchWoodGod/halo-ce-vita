@@ -3544,6 +3544,20 @@ static void queue_keystroke(const SDL_KeyboardEvent *event)
 	keystroke_count++;
 }
 
+void platform_test_key(int scancode, int modifiers, int down)
+{
+	SDL_KeyboardEvent event;
+
+	memset(&event, 0, sizeof(event));
+	event.scancode = (SDL_Scancode)scancode;
+	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
+	event.mod = (SDL_Keymod)modifiers;
+	event.down = down != 0;
+	pthread_mutex_lock(&input_lock);
+	queue_keystroke(&event);
+	pthread_mutex_unlock(&input_lock);
+}
+
 void platform_test_keystroke(int scancode, int modifiers)
 {
 	SDL_KeyboardEvent event;
