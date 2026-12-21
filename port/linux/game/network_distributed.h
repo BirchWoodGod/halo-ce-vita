@@ -65,6 +65,11 @@ enum
 	/* every player's ping as the host measures it, every two seconds, for
 	the scoreboard (unreliable) */
 	_distributed_message_pings,
+	/* (Halo 2 mode) where the host's physics props are (a Halo 2 level's
+	crates: drums, tires, fusion coils), as they move and every two seconds
+	(ragdolls_props.c, unreliable; 50 as Project Ark's). Kept whatever the
+	build, as the ones below */
+	_distributed_message_props_states = 50,
 	/* (Halo 2 mode, port/linux/game/halo2) a Halo 2 level's medals and
 	post-game counts, the host's, to its joiners as they change and once a
 	second (h2_medals.c, unreliable; 52 as Project Ark's); each machine's

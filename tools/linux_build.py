@@ -252,20 +252,23 @@ def halo2_sources() -> List[Path]:
     return manifest().units("halo2")
 
 
-def jolt_sources() -> List[Path]:
+def jolt_sources(halo2: bool = False) -> List[Path]:
     """Jolt's units as its own build lists them (Jolt/Jolt.cmake's
-    JOLT_PHYSICS_SRC_FILES), and the C face"""
+    JOLT_PHYSICS_SRC_FILES), and the C face; halo2: and Halo 2 mode's own
+    (the manifest's halo2-jolt set)"""
     text = (JOLT_DIR / "Jolt" / "Jolt.cmake").read_text(encoding="utf-8")
     block = text[text.index("set(JOLT_PHYSICS_SRC_FILES"):]
     block = block[:block.index("\n)")]
     units = [line.strip().replace("${JOLT_PHYSICS_ROOT}/", "") for line in block.splitlines()
              if line.strip().endswith(".cpp")]
-    return [JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+    return ([JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+            + (manifest().units("halo2-jolt") if halo2 else []))
 
 
-def jolt_cflags(target: Sequence[str]) -> str:
-    """the flags Jolt and its C face build with, for the target's flags"""
-    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, f"-I{JOLT_DIR}"])
+def jolt_cflags(target: Sequence[str], halo2: bool = False) -> str:
+    """the flags Jolt and its C face build with, for the target's flags (halo2:
+    Halo 2 mode's build, whose physics has a world of its own)"""
+    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, *(HALO2_DEFINES if halo2 else []), f"-I{JOLT_DIR}"])
 
 
 # internet play's UPnP (port/linux/src/posix_upnp.c)
@@ -955,8 +958,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # -malign-double, no short wchar_t): the C face takes no double, long or
     # structure by value (physics_jolt.h)
     if units.jolt:
-        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"])
-        for source in jolt_sources():
+        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"], units.halo2)
+        for source in jolt_sources(units.halo2):
             add_object(source, jolt_flags, posix=True)
     return objects
 

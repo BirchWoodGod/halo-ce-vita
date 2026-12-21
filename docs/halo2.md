@@ -50,6 +50,18 @@ ship: bring your own copy of MCC.
 - Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
   for now: their tags come out of the level maker damaged, and the game says
   so instead of loading them.
+- A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
+  its crates, drums, tires, pallets, fusion coils and power modules are
+  rigid bodies with their physics models' shapes, masses and inertia, on
+  Jolt Physics (`port/third_party/jolt`, the copy the ragdolls use; a world
+  of its own, `h2_physics_jolt.cpp`). Shots, explosions, players and
+  vehicles knock them; they come to rest and sleep. Hinged ones (Zanzibar's
+  crane, the hanging lights, the awnings) swing. Midship's platform floats
+  in its phantom volume: struck, it dips and tilts, and comes back to where
+  the level has it. The machine that runs the game moves them and tells its
+  clients where they are. A build without Jolt moves them with a small
+  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  the level placed it.
 - Campaign levels load (Cairo Station) when the 32-bit game has the memory
   for their make; they play without their AI and scripts.
 - Offline and split screen only. Halo 2 mode joins no online games and hosts
@@ -114,6 +126,13 @@ mission to its scripts' `game_won`.
   `HALO_H2_OUTSIDE_COLLISION=0` (objects outside the level's BSP leaves -
   03b's Scarab at the end of its walk - collide only through clusters, as
   before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`.
+- The physics props: `HALO_H2_PHYSICS=full|reduced|off`,
+  `HALO_PHYSICS_ENGINE=particles` (the particle solver in a build with
+  Jolt), `HALO_H2_PHYSICS_LOG=1..3`, and the tests' `@props list`, `@props
+  boom NAME [n]`, `@props shoot NAME [n]`, `@props push NAME n vx vy vz`,
+  `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
+  rigid hulls on Jolt (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
+  off unless `HALO_H2_JOLT_HULLS=1`.
 - The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
   the perception entry (0x1e51a0) and the animation codecs' channel
   decoders (0x28c470..0x28d840). Its oracle,

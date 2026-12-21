@@ -66,7 +66,7 @@ WIDE_FUNCTION = re.compile(r"(wcs|wmem|[a-z]*wprintf|towlower|towupper|isw)")
 
 # the objects built with the host's ABI (a 32-bit wchar_t): Jolt's units and
 # its C face (tools/linux_build.py, jolt_sources)
-HOST_ABI_OBJECT = re.compile(r"(^|/)(port/third_party/jolt/.*|port/linux/game/physics_jolt)\.o$")
+HOST_ABI_OBJECT = re.compile(r"(^|/)(port/third_party/jolt/.*|port/linux/game/physics_jolt|port/linux/game/halo2/h2_physics_jolt)\.o$")
 
 
 def wide_callers(objects: List[str]) -> Dict[str, Set[str]]:

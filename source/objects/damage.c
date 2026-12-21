@@ -1104,7 +1104,7 @@ static void object_damage_aftermath(
 		damage_effect_definition_get(damage->definition_index);
 
 	/* port: (a client's replay of the host's nonlethal damage too) */
-	damage_data_validate_owner(damage);
+	damage_data_validate_owner(damage); HALO2(/* port: a blow to a Halo 2 level's physics prop (ragdolls_props.c) */ ragdolls_props_note_damage(object_index, damage);)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the blow, for the ragdoll of a death it brings or one it strikes
 	(port/linux/game/ragdolls.c; only the picture) */
@@ -1650,7 +1650,7 @@ void object_cause_damage(
 	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: spec h3/ai-jackal.md J-8, ai-hunter.md H-7: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
 
 	/* port: a player who is gone is credited with nothing */
-	damage_data_validate_owner(damage); HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
+	damage_data_validate_owner(damage); HALO2(/* port: the node a direct blow to a Halo 2 prop is on (ragdolls_props.c) */ ragdolls_props_note_struck_node(object_index, node_index);) HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
 
 	damage_effect = damage_effect_definition_get(damage->definition_index);
 	damage_definition = &damage_effect->damage;
@@ -2845,7 +2845,7 @@ static void area_of_effect_cause_damage_to_object(
 		}
 	}
 
-	SET_FLAG(damage->flags, _damage_area_of_effect_bit, TRUE);
+	SET_FLAG(damage->flags, _damage_area_of_effect_bit, TRUE); HALO2(/* port: a Halo 2 prop held by a section: its indirect damage measured from its parts (ragdolls_props.c) */ ragdolls_props_note_area_damage(object_index, damage);)
 	if (can_damage)
 	{
 		real distance;

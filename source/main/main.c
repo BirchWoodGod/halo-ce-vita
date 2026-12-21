@@ -8708,7 +8708,7 @@ static void halo2_test_commands_service(
 			extern boolean h3_equipment_test_command(char const *command);
 
 			h3_equipment_test_command(command);
-		}
+		} else if (!strncmp(command, "@props", 6)) { extern void ragdolls_props_test_command(char const *arguments); /* (port: the physics props' tests, ragdolls_props.c) */ ragdolls_props_test_command(command + 6); }
 #endif
 		else
 			hs_compile_and_evaluate(command);

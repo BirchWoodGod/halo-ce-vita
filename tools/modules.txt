@@ -230,6 +230,7 @@ port/linux/game/halo2/h2_damage.c                                   modes/halo2 
 port/linux/game/halo2/h2_dialogue.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_dual_fp.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_dual_wield.c                               modes/halo2       halo2
+port/linux/game/halo2/h2_physics_jolt.cpp                           modes/halo2       halo2-jolt
 port/linux/game/halo2/h2_sword.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_effects.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_emblem.c                                   modes/halo2       halo2
@@ -242,6 +243,8 @@ port/linux/game/halo2/h2_host_compat.c                              modes/halo2 
 port/linux/game/halo2/h2_hud.c                                      modes/halo2       halo2
 port/linux/game/halo2/h2_hud_make.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_item_physics.c                             modes/halo2       halo2
+port/linux/game/halo2/h2_jolt_hull.c                                modes/halo2       halo2
+port/linux/game/halo2/h2_jolt_ragdoll.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_left_out.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_level.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_lighting.c                                 modes/halo2       halo2
@@ -347,6 +350,8 @@ port/linux/game/halo2/mcc_sound.c                                   modes/halo2 
 port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2
 port/linux/game/halo2/mt_pool.c                                     modes/halo2       halo2
 port/linux/game/halo2/player_models.c                               modes/halo2       halo2
+port/linux/game/halo2/ragdolls_props.c                              modes/halo2       halo2
+port/linux/game/halo2/ragdolls_solver.c                             modes/halo2       halo2
 port/linux/game/halo2/scene_pack.c                                  modes/halo2       halo2
 port/linux/game/halo2/scene_pack_blocks.c                           modes/halo2       halo2
 port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2       halo2

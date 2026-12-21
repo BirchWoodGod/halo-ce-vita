@@ -153,6 +153,9 @@ struct phantom_type
 	real center_acceleration, center_maximum;
 	real axis_acceleration, axis_maximum;
 	real direction_acceleration, direction_maximum;
+	/* (0x54, 0x58, 0x5C) its alignment - what it turns a body in it back by:
+	a spring's value, an acceleration and a most speed, radians */
+	real alignment_hookes_law, alignment_acceleration, alignment_maximum;
 	/* the marker in the object's space: its place, its forward */
 	real_point3d marker_position;
 	real_vector3d marker_forward;
@@ -386,6 +389,9 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		type->axis_maximum = h2_phantoms_read_real(cache, t + 0x2C);
 		type->direction_acceleration = h2_phantoms_read_real(cache, t + 0x30);
 		type->direction_maximum = h2_phantoms_read_real(cache, t + 0x34);
+		type->alignment_hookes_law = h2_phantoms_read_real(cache, t + 0x54);
+		type->alignment_acceleration = h2_phantoms_read_real(cache, t + 0x58);
+		type->alignment_maximum = h2_phantoms_read_real(cache, t + 0x5C);
 		type->marker_forward = *global_up3d;
 		type->marker_found = type->marker[0] && render.address &&
 			h2_phantoms_marker(cache, render.address, type->marker, &type->marker_position, &type->marker_forward);
@@ -1998,4 +2004,83 @@ void h2_phantoms_tick(
 	h2_phantoms.rider_count = rider_count;
 	if (sorted_on == 2 && sorted_checked && (game_time_get() % 900) == 0)
 		platform_log("h2 phantoms: HALO_PHANTOM_SORTED=2: %lu objects checked, %lu volumes missed", sorted_checked, sorted_missed);
+}
+
+/* (ragdolls_props.c) a physics prop awake - a rigid body the props move, not
+this file's tick, which pushes units and items by their own velocities -: the
+phantoms its middle is in push its velocity (world units a second) as they
+push those, their own object left out. rest (NULL: none): where the level
+placed that point - the pull to the centre is to there, not to the marker
+(Midship's platform floats in such a volume where the level has it). TRUE: in
+one; *negates_gravity: one of them gives gravity back; alignment: the
+strongest alignment of them - its spring, acceleration and most speed */
+boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, real_point3d const *rest, real_vector3d *velocity,
+	boolean *negates_gravity, real alignment[3])
+{
+	struct object_datum const *object = object_try_and_get(object_index);
+	boolean in = FALSE;
+	short o, s;
+
+	if (negates_gravity)
+		*negates_gravity = FALSE;
+	if (!h2_phantoms.kind_count || !object || h2_phantoms.objects_found_at == NONE)
+		return FALSE;
+	for (o = 0; o < h2_phantoms.object_count + h2_phantoms.placement_count; o++)
+	{
+		struct phantom_frame frame;
+		struct phantom_kind const *kind;
+
+		if (o < h2_phantoms.object_count)
+		{
+			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
+
+			if (h2_phantoms.objects[o] == object_index || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
+				continue;
+			kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+			h2_phantoms_owner_frame(owner_object, kind, &frame);
+		}
+		else
+		{
+			short p = (short)(o - h2_phantoms.object_count);
+
+			if (!h2_phantoms.placement_static[p])
+				continue;
+			frame = h2_phantoms.placements[p];
+			kind = &h2_phantoms.kinds[h2_phantoms.placement_kinds[p]];
+		}
+		for (s = 0; s < kind->shape_count; s++)
+		{
+			struct phantom_shape const *shape = &kind->shapes[s];
+			struct phantom_type const *type = &kind->types[shape->type];
+			real_point3d marker;
+			real_vector3d direction, offset, axis_offset;
+			real along;
+
+			if (h2_phantoms_ignores(type->flags, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+				continue;
+			in = TRUE;
+			if (negates_gravity && (type->flags & FLAG(_h2_phantom_negates_gravity_bit)))
+				*negates_gravity = TRUE;
+			if (alignment && type->alignment_acceleration > alignment[1])
+			{
+				alignment[0] = type->alignment_hookes_law;
+				alignment[1] = type->alignment_acceleration;
+				alignment[2] = type->alignment_maximum;
+			}
+			h2_phantoms_to_world(&frame, &type->marker_position, &marker);
+			h2_phantoms_direction_to_world(&frame, &type->marker_forward, &direction);
+			normalize3d(&direction);
+			vector_from_points3d(middle, &marker, &offset);
+			along = dot_product3d(&offset, &direction);
+			axis_offset.i = offset.i - direction.i * along;
+			axis_offset.j = offset.j - direction.j * along;
+			axis_offset.k = offset.k - direction.k * along;
+			if (rest)
+				vector_from_points3d(middle, rest, &offset);
+			h2_phantoms_pull(velocity, &offset, type->center_acceleration, type->center_maximum, type->dead_radius);
+			h2_phantoms_pull(velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
+			h2_phantoms_accelerate(velocity, &direction, type->direction_acceleration, type->direction_maximum);
+		}
+	}
+	return in;
 }
