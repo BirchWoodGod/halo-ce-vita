@@ -247,6 +247,11 @@ static struct
 	/* (whether OpenCE machines may chat; set: a dedicated server's) */
 	boolean host_legacy_set;
 	boolean host_legacy;
+	/* the host repeats the announcer's multi-kills and sprees in the chat
+	(set: a dedicated server's chat_announcer; else a player's host's
+	network.chat_announcer) */
+	boolean host_announcer_set;
+	boolean host_announcer;
 	/* (seconds a player's chat pauses past the rate; set: a dedicated
 	server's) */
 	boolean host_cooldown_set;
@@ -1237,6 +1242,23 @@ int chat_host_legacy(void)
 #endif
 }
 
+void chat_host_set_announcer(int on)
+{
+	chat.host_announcer_set = TRUE;
+	chat.host_announcer = on != 0;
+}
+
+int chat_host_announcer(void)
+{
+	if (chat.host_announcer_set)
+		return chat.host_announcer;
+#ifndef HALO_SERVER
+	return config_boolean("network.chat_announcer");
+#else
+	return FALSE;
+#endif
+}
+
 int chat_host_mode(void)
 {
 	return chat.host_set || delta_peer_game_role() == 2 ? chat.host_mode : _delta_chat_mode_on;
@@ -1315,10 +1337,56 @@ int chat_host_notice(int machine_index, char const *text)
 	return 0;
 }
 
+/* (the host) the server's line to every Chupathingy machine of the game
+and this one's own player, and the host's notice to each OpenCE machine
+with a player in it (once a machine). 1 if anyone was told */
+int chat_host_say_everyone(char const *text)
+{
+	boolean told[MACHINES];
+	struct data_iterator iterator;
+	struct player_datum *player;
+	int said;
+
+	if (!text || game_connection() != _game_connection_network_server || !player_data)
+		return 0;
+	said = chat_server_say(text);
+	csmemset(told, 0, sizeof(told));
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		short machine = player->network_player_data.machine_index;
+
+		if (machine >= 0 && machine < MACHINES && !told[machine])
+		{
+			told[machine] = TRUE;
+			if (chat_host_notice_to_machine(machine, text))
+				said = 1;
+		}
+	}
+	return said;
+}
+
+int chat_host_announce(char const *text)
+{
+	return chat_host_announcer() ? chat_host_say_everyone(text) : 0;
+}
+
 #else
 /* (a console never hosts on Delta: its lines go to the host, and a
 dedicated server's settings are not its) */
 int chat_server_say(char const *text)
+{
+	(void)text;
+	return 0;
+}
+
+int chat_host_say_everyone(char const *text)
+{
+	(void)text;
+	return 0;
+}
+
+int chat_host_announce(char const *text)
 {
 	(void)text;
 	return 0;

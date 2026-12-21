@@ -2123,6 +2123,8 @@ static const struct
 	{ "network.chat_filter", "MY GAMES' FILTER", "Block lines with blocked words in games you host.", NULL, NULL,
 	  NULL },
 	{ "network.chat_legacy", "LEGACY CHAT", "Legacy players chat in games you host.", NULL, NULL, NULL },
+	{ "network.chat_announcer", "ANNOUNCER CHAT", "Multi-kills and sprees in the chat of games you host.", NULL,
+	  NULL, NULL },
 	{ "network.opence_welcome", "LEGACY WELCOME", "Tell Legacy players once that this is Chupathingy.", NULL, NULL,
 	  NULL },
 	{ "network.keep_parties_together", "KEEP PARTIES", "A party on one team in games you host.", NULL, NULL,
