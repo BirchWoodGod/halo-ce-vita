@@ -102,6 +102,7 @@ def environment(folder, data, renderer, extra, pack="halo2"):
         "HALO_NET_BROWSER": "http://127.0.0.1:9",
         "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9",
         "HALO_NET_MAPS_URL": "",
+        "HALO_DUMP_URL": "http://127.0.0.1:9",
         "HALO_UPDATE_AUTO": "false",
         "HALO_DISCORD_APPLICATION": "",
         "HALO_NET_LIST_GAMES": "false",
