@@ -1445,6 +1445,8 @@ struct h2_sound_classes
 	short per_object[SOUND_CLASS_COUNT];
 	long preemption[SOUND_CLASS_COUNT];
 	short priority[SOUND_CLASS_COUNT];
+	/* its sounds' send to the reverb (dB, +16) */
+	float reverb_db[SOUND_CLASS_COUNT];
 	boolean read;
 };
 
@@ -1501,6 +1503,8 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->preemption[k] = (long)((unsigned long)p[4] | (unsigned long)p[5] << 8 | (unsigned long)p[6] << 16 |
 							(unsigned long)p[7] << 24);
 						classes->priority[k] = (short)(p[12] | p[13] << 8);
+						u.bits = (unsigned long)p[16] | (unsigned long)p[17] << 8 | (unsigned long)p[18] << 16 | (unsigned long)p[19] << 24;
+						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
 					}
 					classes->read = TRUE;
 					return;
@@ -5200,6 +5204,15 @@ static void h2_sound_classes_halo2(boolean halo2)
 				if (classes.preemption[i] >= 0 && classes.preemption[i] < 10000)
 					definition->preemption_time = classes.preemption[i];
 				definition->priority = classes.priority[i];
+				/* the class's reverb send: this engine's channels send
+				(1 - wet_gain) halved, so at most -6 dB; Halo 2's are
+				decibels (HALO_H2_SOUND_REVERB_SEND=0 keeps Halo 1's) */
+				if (setting("HALO_H2_SOUND_REVERB_SEND", 1))
+				{
+					float send = classes.reverb_db[i] <= -64.f ? 0.f : (float)pow(10.0, classes.reverb_db[i] / 20.0);
+
+					definition->wet_gain = send >= 0.5f ? 0.f : 1.f - 2.f * send;
+				}
 			}
 		}
 		else
