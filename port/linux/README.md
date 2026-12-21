@@ -1280,6 +1280,11 @@ LINK, Ctrl+V), or when `network.join_from_clipboard` is `"ask"` or
 versions of the game (44 digits) do not operate. The game writes a message
 when it gets one.
 
+The site's Play page opens `halo://find/<playlist>` (the playlist's ID as
+`/v1/match` lists it: 1 to 32 of `a-z`, `0-9` and `_`). The game opens
+FIND GAME once its menus are up, with that playlist chosen, and searches
+only when you press A.
+
 To join a game, do one of these steps:
 
 - Open the link. The game is the handler of `halo://` links: at start it
@@ -1288,8 +1293,8 @@ To join a game, do one of these steps:
   applications folder, made the default with `xdg-mime`; on macOS, the
   bundle's `Info.plist`). It never replaces another program's handler; the
   log says when it leaves one (`src/link_register.h`). If the game already
-  operates, the new copy gives the link (an invite, or a party's
-  `halo://party/` link) to it and stops. A key in a
+  operates, the new copy gives the link (an invite, a party's
+  `halo://party/` link, or a `halo://find/` link) to it and stops. A key in a
   file that only the user can read (`halo-ce-universal.key` in
   `$XDG_RUNTIME_DIR`, else `~/.halo-ce-universal.key`; on Windows in
   `%LOCALAPPDATA%`) encrypts the link, so the programs of other users cannot
