@@ -3203,8 +3203,9 @@ H2_ALIGN void h2_range_command(char const *text)
 				}
 				else
 				{
-					platform_log("range: object %08lx %s: body %.3f shield %.3f damage flags %lx flags %lx, colour A %.2f %.2f %.2f, function A %.3f",
-						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality, object->object.shield_vitality,
+					platform_log("range: object %08lx %s at %.2f %.2f %.2f: body %.3f shield %.3f damage flags %lx flags %lx, colour A %.2f %.2f %.2f, function A %.3f",
+						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.position.x, object->object.position.y,
+						object->object.position.z, object->object.body_vitality, object->object.shield_vitality,
 						(unsigned long)object->object.damage_flags, (unsigned long)object->object.flags,
 						object->object.outgoing_change_colors[0].red, object->object.outgoing_change_colors[0].green,
 						object->object.outgoing_change_colors[0].blue, object->object.incoming_function_values[0]);
