@@ -266,6 +266,19 @@ void opence_wire_lobby_message(long machine_index, int type, void const *entry, 
 short opence_wire_lobby_ping(long machine_index);
 int opence_wire_lobby_enemies(int *percent, int *multiplier);
 
+/* OpenCE's shield look permission (message 113, their 46 from 1.1.0c on):
+whether a player may draw their own shield look rather than the stock one.
+- (network_distributed.c, a client) what a host's message 113 says (1 or 0),
+  and a new game, which takes it back to "not allowed" until the host says;
+- whether this machine's player may: always in co-op and with no network
+  game; a client of a network game as its host last said (an older host, and
+  ours, which send none, allow none). Our hosts send no 113 yet: their own
+  players keep the stock look, as OpenCE's clients on them do. This build
+  draws only the stock look, so nothing reads this before enhanced shields */
+void opence_wire_shield_look_heard(int allowed);
+void opence_wire_shield_look_new_game(void);
+int opence_wire_shield_look_allowed(void);
+
 /* (a client, as the host's settings come) logs the optional rules the host
 turned on for the round when they change: "OpenCE's enemy vehicle entry is on
 for this round" */
