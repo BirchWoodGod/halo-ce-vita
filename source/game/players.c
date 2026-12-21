@@ -4650,7 +4650,7 @@ static void player_examine_nearby_objects(
 					break;
 
 				case _object_type_weapon:
-				case _object_type_equipment:
+				case _object_type_equipment: HALO2({ void h3_gameplay_item_reached(long, long); /* port: a Halo 3 level's loose item stays while a player is at it (h3_gameplay.c) */ h3_gameplay_item_reached(player->unit_index, object_indices[object_number]); })
 					player_examine_nearby_item(player_index, object_indices[object_number]);
 					break;
 

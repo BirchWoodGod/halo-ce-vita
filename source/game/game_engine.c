@@ -10546,7 +10546,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
-					shadowrun_item_spawn_made(equipment_index, object_index);
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);

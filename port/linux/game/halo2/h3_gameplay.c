@@ -367,6 +367,8 @@ void h3_gameplay_map_loaded(void)
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "items/items.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
@@ -3344,6 +3346,60 @@ static void pk_update(void)
 
 static volatile long gp_tick_now;
 
+/* ---------- loose items */
+
+/* (players.c, each item in a player's reach each tick) Halo 3 takes a loose
+weapon away 30 seconds after a player last held it or stood at it: one a
+player stands over stays, and its 30 seconds start as they leave. This engine
+counts from when it was last held (game_engine.c's game_engine_update_purge).
+At it: 0.75 world units kept a gun on the disc and 0.82 did not, whichever
+gun. A flag, a ball or a bomb keeps its own time: its return counts from it.
+A weapon the map itself made and nobody has held yet is left alone: this engine
+takes it away as it makes the next one in its place, so one kept would lie
+under the new one */
+#define ITEM_KEPT_REACH 0.78f
+#define ITEM_SPAWNS_KNOWN 512
+
+static struct
+{
+	long item_index;
+	/* (its time as it was made: another one, and it has been held since) */
+	long owned_time;
+} item_spawns[ITEM_SPAWNS_KNOWN];
+static long item_spawn_next;
+
+/* (game_engine.c, each item the map's own placements make) */
+void h3_gameplay_item_spawned(long item_index)
+{
+	item_spawns[item_spawn_next].item_index = item_index;
+	item_spawns[item_spawn_next].owned_time = item_get(item_index)->item.last_owned_time;
+	item_spawn_next = (item_spawn_next + 1) % ITEM_SPAWNS_KNOWN;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	struct item_datum *item;
+	struct object_datum *unit;
+	real dx, dy;
+	long spawn;
+
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return;
+	item = item_get(item_index);
+	if (item->object.parent_object_index != NONE || (weapon_try_and_get(item_index) && weapon_is_flag(item_index)))
+		return;
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return;
+	}
+	unit = object_get(unit_index);
+	dx = item->object.position.x - unit->object.position.x;
+	dy = item->object.position.y - unit->object.position.y;
+	if (dx * dx + dy * dy <= ITEM_KEPT_REACH * ITEM_KEPT_REACH)
+		item->item.last_owned_time = game_time_get();
+}
+
 void h3_gameplay_update(void)
 {
 	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
@@ -3492,6 +3548,17 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	(void)fragmentation;
 	(void)plasma;
 	return FALSE;
+}
+
+void h3_gameplay_item_spawned(long item_index)
+{
+	(void)item_index;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	(void)unit_index;
+	(void)item_index;
 }
 
 /* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
