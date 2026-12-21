@@ -70,8 +70,11 @@ enum
 #define PAGE_TEXT_SIZE 21.2f
 #define PAGE_SMALL_SIZE 15.6f
 #define PAGE_HELP_Y 368.0f
+/* (the prompts where SETTINGS and SELECT PROFILE have theirs: B's, A's) */
 #define PAGE_PROMPT_Y 418.0f
-#define PAGE_PROMPT_TEXT 19.0f
+#define PAGE_PROMPT_TEXT 20.7f
+#define PAGE_PROMPT_B_X 335.0f
+#define PAGE_PROMPT_A_X 473.0f
 #define PAGE_COLOR_LABEL 0x2E8BFFFF
 #define PAGE_COLOR_LABEL_GLOW 0x2E8BFF50
 #define PAGE_COLOR_LABEL_OFF 0x4A6A9AFF
@@ -454,6 +457,23 @@ static void prompts_render(
 	}
 }
 
+/* a prompt on the Chupathingy menus' page, as SETTINGS has it: the
+button, then "=WORD", from x; its target added */
+static void page_prompt(
+	int glyph,
+	short press,
+	char const *word,
+	float x)
+{
+	float width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE, x, PAGE_PROMPT_Y + 1.0f, 0xFFFFFFFF) + 2.0f;
+
+	width += ui_overlay_text_glow(UI_FONT_MENU, PAGE_PROMPT_TEXT, x + width, PAGE_PROMPT_Y - 1.0f, UI_ALIGN_LEFT,
+		PAGE_COLOR_LABEL, PAGE_COLOR_LABEL_GLOW, "=") - 2.5f;
+	width += ui_overlay_text_glow(UI_FONT_MENU, PAGE_PROMPT_TEXT, x + width, PAGE_PROMPT_Y - 1.0f, UI_ALIGN_LEFT,
+		PAGE_COLOR_LABEL, PAGE_COLOR_LABEL_GLOW, word);
+	target_add(x - 2.0f, PAGE_PROMPT_Y - 4.0f, x + width + 2.0f, PAGE_PROMPT_Y + 20.0f, NONE, press);
+}
+
 /* the Chupathingy menus' page */
 static void page_render(
 	void)
@@ -512,7 +532,9 @@ static void page_render(
 		wrapped_text(UI_FONT_MENU, PAGE_SMALL_SIZE, help, PAGE_ROW_X + PAGE_LABEL_X, MAX(y + 8.0f, PAGE_HELP_Y),
 			PAGE_ROW_WIDTH - 2.0f * PAGE_LABEL_X, 20.0f, note ? PAGE_COLOR_NOTE : PAGE_COLOR_HELP, TRUE);
 	}
-	prompts_render("BACK", count ? (rows_cancel() ? "CANCEL" : "SEARCH") : NULL, PAGE_PROMPT_Y, 600.0f);
+	page_prompt(UI_BUTTON_B, _gamepad_analog_button_b, "BACK", PAGE_PROMPT_B_X);
+	if (count)
+		page_prompt(UI_BUTTON_A, _gamepad_analog_button_a, rows_cancel() ? "CANCEL" : "SEARCH", PAGE_PROMPT_A_X);
 }
 
 /* the Xbox menus' question box, over the Multiplayer menu */
