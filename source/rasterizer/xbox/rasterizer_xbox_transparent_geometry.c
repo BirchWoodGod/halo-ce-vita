@@ -3555,6 +3555,8 @@ void rasterizer_transparent_geometry_group_draw(
 									flash_extension = group->animation->values[
 										meter->flash_extension_source-1];
 							}
+							/* port: a Halo 2 weapon's meter, filled to its weapon's heat or rounds (h2_weapon_counter.c) */
+							HALO2({ real h2_weapon_meter_value(void const *, long, real); meter_value = h2_weapon_meter_value(meter, group->object_index, meter_value); })
 
 							if (rasterizer_debug_options.debug_meter_shader_enabled)
 							{
