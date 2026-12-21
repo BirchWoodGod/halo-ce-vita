@@ -295,6 +295,8 @@ long network_distributed_banned(void);
 long network_distributed_banned(void) { return 0; }
 long network_distributed_host_notice(void);
 long network_distributed_host_notice(void) { return 0; }
+long network_distributed_is_chat_line(void);
+long network_distributed_is_chat_line(void) { return 0; }
 long network_distributed_kick(void);
 long network_distributed_kick(void) { return 0; }
 long network_distributed_kick_reason(void);
