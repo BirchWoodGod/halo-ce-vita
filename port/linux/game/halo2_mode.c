@@ -2201,11 +2201,6 @@ int halo2_mode_menu_pause_open(void)
 }
 
 #ifdef HALO_HALO2
-/* (the same layout as the Delta content service's, delta_content.h) */
-typedef char identity_layout_check[DELTA_CONTENT_KIND_SHIFT == 28 && DELTA_CONTENT_MAP_SHIFT == 12 &&
-	DELTA_CONTENT_MAP_MASK == 0xFFFF && DELTA_CONTENT_SHARED_MASK == 0xFFF && DELTA_CONTENT_KIND_MCC == 2 &&
-	DELTA_CONTENT_KIND_XBOX == 1 && DELTA_CONTENT_KIND_XBOX360 == 3 ? 1 : -1];
-
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum
 {
@@ -2222,6 +2217,12 @@ enum
 	it, and its ends, read in a moment) */
 	IDENTITY_SAMPLE = 0x10000,
 };
+
+/* (the same layout as the Delta content service's, delta_content.h) */
+typedef char identity_layout_check[DELTA_CONTENT_KIND_SHIFT == IDENTITY_KIND_SHIFT &&
+	DELTA_CONTENT_MAP_SHIFT == IDENTITY_MAP_SHIFT && DELTA_CONTENT_MAP_MASK == IDENTITY_MAP_MASK &&
+	DELTA_CONTENT_SHARED_MASK == IDENTITY_SHARED_MASK && DELTA_CONTENT_KIND_XBOX == IDENTITY_KIND_XBOX &&
+	DELTA_CONTENT_KIND_MCC == IDENTITY_KIND_MCC && DELTA_CONTENT_KIND_XBOX360 == IDENTITY_KIND_XBOX360 ? 1 : -1];
 
 /* a file's sample (above) added to context; FALSE if it can't be read */
 static boolean identity_add_file(

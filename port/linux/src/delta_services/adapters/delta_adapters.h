@@ -29,8 +29,6 @@ struct delta_social_friend;
 
 /* a backend of today's calls */
 void delta_adapter_live_backend(struct delta_services_backend *backend);
-/* the services on today's calls (once a run; again does nothing) */
-void delta_adapter_halo_ce_start(void);
 /* Halo CE's activity (delta_presence.h) by where the player is */
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players);
 
