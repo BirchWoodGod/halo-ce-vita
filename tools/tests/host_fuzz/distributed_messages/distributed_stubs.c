@@ -90,6 +90,8 @@ long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
 long chat_host_notice_to_machine(void) { return 0; }
+long chat_host_announce(void);
+long chat_host_announce(void) { return 0; }
 long cinematic_can_be_skipped(void);
 long cinematic_can_be_skipped(void) { return 0; }
 long cinematic_in_progress(void);
