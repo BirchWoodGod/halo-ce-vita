@@ -297,6 +297,10 @@ static void render_site(float x, float y, float width)
 	}
 	if (!message && guide_record.status.has_profile && !site->linked)
 		message = "Not signed in. Sign in under FRIENDS.";
+	/* (Internet play off: said as FRIENDS says it, where it has no record
+	of Delta's to show; there is no signing in under FRIENDS then) */
+	if (!config_boolean("network.online") && !(guide_record.status.has_profile && site->linked))
+		message = "Internet play is off.";
 	if (message)
 	{
 		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, message);
