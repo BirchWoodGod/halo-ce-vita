@@ -347,6 +347,7 @@ long h2_bugfix1_time_limit_minutes(void)
 
 /* ---------- FP_VIEW: the first-person view's field of view and view pitch (spec h2/render.md RV-1..RV-4) */
 
+#include "render/render.h"
 #include "h2_level_fast.h"
 
 boolean main_menu_is_active(void);
@@ -357,7 +358,7 @@ static float h2bf_view_half_tangent[4];
 /* (main.c set_window_camera_values, after this engine set the view; its Halo 3 twin is h3_frame.c's) a Halo 2 level's
 first-person view as retail draws it: RV-1/RV-2 the world 50.29 deg high at any width (64.08 x 50.29 at 4:3, 79.68 at
 16:9 - this engine's Hor+ view of the units' 70 deg x CE's 0.85 was 48.1 deg high: the world and weapon 1.05x too big); RV-3 the arms and
-weapon at the same field of view and eye (this engine draws them with the view's own projection: the same rule);
+weapon at the same eye in a narrower view (h2_first_person_weapon_view);
 RV-4 the view pitched 4.95 deg above the aim - the reticle 0.092 of the height under the middle -, on foot and
 unzoomed (zoomed and seated views: not measured, the pitch left out, INFERRED). The field of view's scale is applied
 on a first-person view only (cutscene cameras keep their own). HALO_H2_FP_VIEW=0: as before */
@@ -437,6 +438,37 @@ float halo2_first_person_view_pitch(short local_player_index)
 	if (halo3_mode_active())
 		return h3_first_person_view_pitch(local_player_index);
 	return 0.0f;
+}
+
+/* (first_person_weapons.c halo2_first_person_offset) Halo 2 draws the arms and weapon in a narrower view than the
+world's: 1.123 times the size, by the battle rifle, sniper rifle and shotgun of an Xbox at 640x480 (points matched on
+each within 2 pixels). This engine has one view for both, so the pose is drawn in along the camera's forward by as much:
+the same picture, the muzzle and its effects with it. A Halo 3 level's is left as it is */
+void h2_first_person_weapon_view(struct real_matrix4x3 *matrices, long count)
+{
+	static real const narrower = 1.123f;
+	real_vector3d const *forward = &render.camera.forward;
+	real back;
+	long n;
+	short k;
+
+	if (!h2_rules_level_fast() || halo3_mode_active())
+		return;
+	for (n = 0; n < count; n++)
+	{
+		struct real_matrix4x3 *m = &matrices[n];
+		real_vector3d *axes[3];
+
+		axes[0] = &m->forward, axes[1] = &m->left, axes[2] = &m->up;
+		for (k = 0; k < 3; k++)
+		{
+			back = dot_product3d(axes[k], forward) * (1.0f / narrower - 1.0f);
+			axes[k]->i += forward->i * back, axes[k]->j += forward->j * back, axes[k]->k += forward->k * back;
+		}
+		back = ((m->position.x - render.camera.position.x) * forward->i + (m->position.y - render.camera.position.y) * forward->j +
+			(m->position.z - render.camera.position.z) * forward->k) * (1.0f / narrower - 1.0f);
+		m->position.x += forward->i * back, m->position.y += forward->j * back, m->position.z += forward->k * back;
+	}
 }
 
 /* (h2_hud.c) the reticle's drop in pixels for a view half_height pixels high: where the aim falls under the pitched

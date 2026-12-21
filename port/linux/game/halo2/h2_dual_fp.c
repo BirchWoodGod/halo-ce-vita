@@ -26,9 +26,11 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include "cseries.h"
 #include "units/dual_wield.h"
 
+#include "camera/director.h"
 #include "game/game.h"
 #include "game/players.h"
 #include "items/weapon_definitions.h"
+#include "interface/first_person_weapons.h"
 #include "items/weapons.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -37,6 +39,8 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include "rasterizer/rasterizer_model_types.h"
 #include "render/render.h"
 #include "units/units.h"
+#include <xtl.h>
+#include "rasterizer/xbox/rasterizer_xbox.h"
 #include "h2_level_fast.h"
 
 #include <math.h>
@@ -90,6 +94,8 @@ static struct
 	short remap[MAXIMUM_NODES_PER_ANIMATION];
 	boolean remap_valid;
 	long remap_model, remap_graph;
+	boolean posed;           /* the matrices below are this weapon's, of the last frame it was shown in */
+	struct real_matrix4x3 matrices[MAXIMUM_NODES_PER_ANIMATION];     /* by the graph's nodes, in the world */
 } dual_fp[DUAL_FP_PLAYERS];
 
 static boolean dual_fp_on(void)
@@ -361,13 +367,34 @@ static void dual_fp_mirror(struct real_matrix4x3 *matrices, short count)
 			along = 2.0f * dot_product3d(vectors[k], &left);
 			vectors[k]->i -= left.i * along, vectors[k]->j -= left.j * along, vectors[k]->k -= left.k * along;
 		}
-		/* (the left axis negated back: each node's frame stays right-handed, so the faces keep their winding - this
-		engine's model pass culls by winding, and a reflected frame drew the weapon inside out. Halo 2 reflects the
-		model itself; here a symmetric weapon looks the same, its parts on their own sides) */
+		/* (the left axis negated back: a right-handed frame, as the left arm's own mesh wants. The gun's are turned
+		back into reflections after: dual_fp_reflect_gun) */
 		m->left.i = -m->left.i, m->left.j = -m->left.j, m->left.k = -m->left.k;
 		along = 2.0f * ((m->position.x - render.camera.position.x) * left.i + (m->position.y - render.camera.position.y) * left.j +
 			(m->position.z - render.camera.position.z) * left.k);
 		m->position.x -= left.i * along, m->position.y -= left.j * along, m->position.z -= left.k * along;
+	}
+}
+
+/* a graph node of either arm, by its name */
+static boolean dual_fp_arm_node(struct animation_graph *graph, short g)
+{
+	char const *name = TAG_BLOCK_GET_ELEMENT(&graph->nodes, g, struct dual_fp_graph_node)->name;
+
+	return (name[0] == 'l' || name[0] == 'r') && name[1] == ' ';
+}
+
+/* the gun's nodes as true reflections: the left gun is the right one seen in a mirror, its right side turned to the
+player, as Halo 2 shows it. Its faces wind the other way round: h2_reflected_draw_begin */
+static void dual_fp_reflect_gun(long graph_index, struct real_matrix4x3 *matrices, short count)
+{
+	struct animation_graph *graph = animation_graph_definition_get(graph_index);
+	short g;
+
+	for (g = 0; g < count; g++)
+	{
+		if (!dual_fp_arm_node(graph, g))
+			negate_vector3d(&matrices[g].left, &matrices[g].left);
 	}
 }
 
@@ -443,7 +470,9 @@ void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct rea
 		dual_fp_hide_arm(graph_index, matrices, count, 'l');
 }
 
-void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, struct render_model_effect const *model_effect)
+/* (first_person_weapons.c, once a frame with the right weapon's pose) the left weapon posed for the frame: what is drawn
+of it, and its lights' and effects' markers, by these matrices */
+void h2_dual_fp_pose(long unit_index)
 {
 	short local = render.local_player_index;
 	long left;
@@ -451,12 +480,16 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 	struct weapon_definition *definition;
 	struct animation_graph *graph;
 	long model_index, graph_index;
-	short animation_index, node_count, n;
+	short animation_index, node_count;
 	real_orientation orientations[MAXIMUM_NODES_PER_ANIMATION];
-	struct real_matrix4x3 matrices[MAXIMUM_NODES_PER_ANIMATION], model_matrices[MAXIMUM_NODES_PER_ANIMATION];
+	struct real_matrix4x3 *matrices;
 
-	if (local < 0 || local >= DUAL_FP_PLAYERS || !dual_fp_on())
+	if (local < 0 || local >= DUAL_FP_PLAYERS)
 		return;
+	dual_fp[local].posed = FALSE;
+	if (!dual_fp_on())
+		return;
+	matrices = dual_fp[local].matrices;
 	left = dual_wield_left_weapon(unit_index);
 	if (left == NONE || !(weapon = weapon_try_and_get(left)))
 	{
@@ -535,12 +568,142 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 		dual_fp_hide_arm(graph_index, matrices, node_count, 'r');
 	else
 		dual_fp_hide_arm(graph_index, matrices, node_count, 'l');
-	{
-		struct model *model = model_definition_get(model_index);
+	dual_fp_reflect_gun(graph_index, matrices, node_count);
+	dual_fp[local].posed = TRUE;
+}
 
-		for (n = 0; n < MIN(model->nodes.count, MAXIMUM_NODES_PER_ANIMATION); n++)
-			model_matrices[n] = matrices[dual_fp[local].remap[n]];
+/* the local player's left weapon if it was posed and is still held, NULL otherwise */
+static struct weapon_definition *dual_fp_posed(short local, long unit_index)
+{
+	long left;
+
+	if (local < 0 || local >= DUAL_FP_PLAYERS || !dual_fp[local].posed || !dual_fp[local].remap_valid || unit_index == NONE ||
+		(left = dual_wield_left_weapon(unit_index)) == NONE || left != dual_fp[local].weapon_index || !weapon_try_and_get(left))
+	{
+		return NULL;
 	}
-	render_model(model_index, 0.0f, model_matrices, NULL, object_get_change_colors(unit_index), object_get_function_values(left),
-		lighting, &render.camera.position, 0.0f, model_effect, left, 0, FLAG(DUAL_FP_RENDER_FIRST_PERSON_BIT));
+	return weapon_definition_get(weapon_get(left)->definition_index);
+}
+
+void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, struct render_model_effect const *model_effect)
+{
+	short local = render.local_player_index, n, part;
+	struct weapon_definition *definition = dual_fp_posed(local, unit_index);
+	struct animation_graph *graph;
+	struct real_matrix4x3 model_matrices[MAXIMUM_NODES_PER_ANIMATION];
+	struct model *model;
+	long model_index;
+
+	if (!definition || (model_index = h2_fp_model(definition, unit_index)) != dual_fp[local].remap_model)
+		return;
+	model = model_definition_get(model_index);
+	graph = animation_graph_definition_get(dual_fp[local].remap_graph);
+	/* the reflected gun, then the arm: a draw's faces all wind one way */
+	for (part = 0; part < 2; part++)
+	{
+		for (n = 0; n < MIN(model->nodes.count, MAXIMUM_NODES_PER_ANIMATION); n++)
+		{
+			model_matrices[n] = dual_fp[local].matrices[dual_fp[local].remap[n]];
+			if (dual_fp_arm_node(graph, dual_fp[local].remap[n]) != (part == 1))
+				model_matrices[n].scale = 0.0f;
+		}
+		render_model(model_index, 0.0f, model_matrices, NULL, object_get_change_colors(unit_index),
+			object_get_function_values(dual_fp[local].weapon_index), lighting, &render.camera.position, 0.0f, model_effect,
+			dual_fp[local].weapon_index, 0, FLAG(DUAL_FP_RENDER_FIRST_PERSON_BIT));
+	}
+}
+
+/* (rasterizer_xbox.c) whether the skinning now set is a reflected model's: its first shown node's frame left-handed */
+static boolean dual_fp_skinning_reflected;
+
+void h2_reflected_skinning(struct real_matrix4x3 const *matrices, short count)
+{
+	short n;
+
+	dual_fp_skinning_reflected = FALSE;
+	if (!dual_wield_units_ever)
+		return;
+	for (n = 0; n < count && matrices[n].scale == 0.0f; n++)
+		;
+	if (n < count)
+	{
+		real_vector3d up;
+
+		cross_product3d(&matrices[n].forward, &matrices[n].left, &up);
+		dual_fp_skinning_reflected = dot_product3d(&up, &matrices[n].up) < 0.0f;
+	}
+}
+
+/* (rasterizer_xbox_draw_primitives.c) a reflected model's triangles wind the other way round: drawn with the culling the
+other way round too. The culling to put back after the draw, 0 for none */
+unsigned long h2_reflected_draw_begin(boolean model_vertices)
+{
+	DWORD cull = D3DCULL_NONE;
+
+	if (!dual_fp_skinning_reflected || !model_vertices)
+		return 0;
+	IDirect3DDevice8_GetRenderState(global_d3d_device, D3DRS_CULLMODE, &cull);
+	if (cull != D3DCULL_CW && cull != D3DCULL_CCW)
+		return 0;
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, cull == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW);
+	return cull;
+}
+
+void h2_reflected_draw_end(unsigned long cull)
+{
+	if (cull)
+		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, cull);
+}
+
+/* (first_person_weapons.c) whether the weapon is the one shown in the local player's left hand */
+boolean h2_dual_fp_is_left(short local, long weapon_index)
+{
+	long player_index;
+
+	if (!dual_wield_units_ever || weapon_index == NONE || local < 0 || local >= DUAL_FP_PLAYERS ||
+		dual_fp[local].weapon_index != weapon_index || (player_index = local_player_get_player_index(local)) == NONE)
+	{
+		return FALSE;
+	}
+	return dual_fp_posed(local, player_get(player_index)->unit_index) != NULL;
+}
+
+/* (first_person_weapons.c) the markers of a weapon shown in a local player's left hand, their nodes numbered from
+MAXIMUM_NODES_PER_ANIMATION up (h2_dual_fp_node_matrix); 0 for any other weapon */
+short h2_dual_fp_markers(long weapon_index, char const *name, struct object_marker *markers, short maximum_marker_count)
+{
+	short local, count, n;
+
+	for (local = 0; local < DUAL_FP_PLAYERS; local++)
+	{
+		if (!h2_dual_fp_is_left(local, weapon_index) ||
+			director_get_perspective(local) != _director_perspective_first_person)
+		{
+			continue;
+		}
+		count = model_get_marker_by_name(dual_fp[local].remap_model, name, NULL, dual_fp[local].remap,
+			(short)MIN(animation_graph_definition_get(dual_fp[local].remap_graph)->nodes.count, MAXIMUM_NODES_PER_ANIMATION),
+			dual_fp[local].matrices, FALSE, markers, maximum_marker_count);
+		for (n = 0; n < count; n++)
+			markers[n].node_index += MAXIMUM_NODES_PER_ANIMATION;
+		return count;
+	}
+	return 0;
+}
+
+/* (first_person_weapons.c) the matrix of a node h2_dual_fp_markers numbered: the last one made if the weapon has gone */
+struct real_matrix4x3 *h2_dual_fp_node_matrix(short local, short node_index)
+{
+	return &dual_fp[PIN(local, 0, DUAL_FP_PLAYERS - 1)].matrices[(node_index - MAXIMUM_NODES_PER_ANIMATION) & (MAXIMUM_NODES_PER_ANIMATION - 1)];
+}
+
+/* (object_lights.c) a Halo 2 lens flare its tag keeps off first-person weapons (the level builder's mark, its flags' top
+bit: the plasma weapons' heat flares), on a weapon a local player holds and sees in first person */
+boolean h2_flare_hidden(void const *lens_flare, long object_index)
+{
+	boolean halo3_mode_active(void);
+
+	return (*(word const *)((byte const *)lens_flare + 0x30) & 0x8000) != 0 && h2_rules_level_fast() && !halo3_mode_active() &&
+		object_index != NONE && object_try_and_get_and_verify_type(object_index, _object_mask_weapon) &&
+		first_person_weapon_get_local_index(object_index) != NONE;
 }

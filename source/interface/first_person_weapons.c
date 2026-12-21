@@ -480,7 +480,7 @@ long first_person_weapon_get_local_index(
 	{
 		struct first_person_weapon *first_person_weapon= first_person_weapon_get(local_player_index);
 
-		if (first_person_weapon->weapon_index==weapon_index && first_person_weapon->visible)
+		if ((first_person_weapon->weapon_index==weapon_index HALO2(|| __extension__ ({ boolean h2_dual_fp_is_left(short, long); /* port: a dual wielder's left weapon (h2_dual_fp.c) */ h2_dual_fp_is_left(local_player_index, weapon_index); }))) && first_person_weapon->visible)
 		{
 			break;
 		}
@@ -814,6 +814,7 @@ short first_person_weapon_get_marker_by_name(
 					maximum_marker_count);
 			}
 		}
+		HALO2(else if (local_player_index==NONE) { short h2_dual_fp_markers(long, char const *, struct object_marker *, short); /* port: a dual wielder's left weapon (h2_dual_fp.c) */ marker_count= h2_dual_fp_markers(weapon_index, name, markers, maximum_marker_count); })
 	}
 
 	return marker_count;
@@ -837,6 +838,7 @@ void first_person_weapon_render_update(
 			if (first_person_weapon->visible)
 			{
 				first_person_weapon_build_node_matrices(render.local_player_index);
+				HALO2({ void h2_dual_fp_pose(long); /* port: a dual wielder's left weapon with it (h2_dual_fp.c) */ h2_dual_fp_pose(first_person_weapon->unit_index); })
 			}
 		}
 	}
@@ -850,7 +852,7 @@ short first_person_weapon_get_marker_by_name_render(
 	struct object_marker *markers,
 	short maximum_marker_count)
 {
-	if (render.local_player_index==first_person_weapon_index_from_weapon_index(weapon_index))
+	if (render.local_player_index==first_person_weapon_index_from_weapon_index(weapon_index) HALO2(|| __extension__ ({ boolean h2_dual_fp_is_left(short, long); /* port: a dual wielder's left weapon (h2_dual_fp.c) */ h2_dual_fp_is_left(render.local_player_index, weapon_index); })))
 	{
 		return first_person_weapon_get_marker_by_name(
 			weapon_index,
@@ -982,6 +984,7 @@ struct real_matrix4x3 *first_person_weapon_get_node_matrix(
 		"c:\\halo\\SOURCE\\interface\\first_person_weapons.c",
 		1433,
 		local_player_index>=0 && local_player_index<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS);
+	HALO2(if (node_index>=MAXIMUM_NODES_PER_ANIMATION) { struct real_matrix4x3 *h2_dual_fp_node_matrix(short, short); /* port: a dual wielder's left weapon's (h2_dual_fp.c) */ return h2_dual_fp_node_matrix(local_player_index, node_index); })
 	first_person_weapon = &first_person_weapons[local_player_index];
 	/* port: the last matrices built when the weapon is gone (an effect or
 	particle on it asking before first_person_weapon_forget_weapon stopped
@@ -2810,8 +2813,6 @@ void halo2_first_person_offset(
 		}
 	}
 
-	if (o[0]==0.0f && o[1]==0.0f && o[2]==0.0f)
-		return;
 	cross_product3d(&render.camera.up, &render.camera.forward, &left);
 	for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
 	{
@@ -2820,6 +2821,11 @@ void halo2_first_person_offset(
 		matrix->position.x+= o[0]*render.camera.forward.i+o[1]*left.i+o[2]*render.camera.up.i;
 		matrix->position.y+= o[0]*render.camera.forward.j+o[1]*left.j+o[2]*render.camera.up.j;
 		matrix->position.z+= o[0]*render.camera.forward.k+o[1]*left.k+o[2]*render.camera.up.k;
+	}
+	{
+		void h2_first_person_weapon_view(struct real_matrix4x3 *matrices, long count);   /* (h2_bugfix1.c) */
+
+		h2_first_person_weapon_view(node_matrices, MIN(node_count, MAXIMUM_NODES_PER_ANIMATION));
 	}
 }
 #endif
