@@ -34,6 +34,7 @@ to the Xbox ADPCM encoder.
 /* ---------- headers */
 
 #include "h2_sound_codec.h"
+#include "../content_audio.h"
 
 #include <math.h>
 #include <string.h>
@@ -141,18 +142,6 @@ struct output
 
 /* ---------- private code */
 
-static uint32_t gcd(uint32_t a, uint32_t b)
-{
-	while (b)
-	{
-		uint32_t t = a % b;
-
-		a = b;
-		b = t;
-	}
-	return a;
-}
-
 static int rates_ok(long input_rate, long output_rate)
 {
 	return input_rate >= MINIMUM_RATE && input_rate <= MAXIMUM_SOURCE_RATE && output_rate >= MINIMUM_RATE &&
@@ -182,53 +171,24 @@ static uint8_t const *reader_get(struct reader *reader, uint32_t offset, uint32_
 	return reader->work->input + (offset - reader->window);
 }
 
+/* (the kernels are content_audio.c's converter's, shared with MCC's Halo 1
+sounds: the history and its streaming stay here) */
 static int converter_begin(struct work *work, long input_rate, long output_rate)
 {
 	struct converter *converter = &work->converter;
-	uint32_t g = gcd((uint32_t)input_rate, (uint32_t)output_rate);
-	double cutoff;
-	double half_width;
-	uint32_t phase;
-	int k;
+	struct content_resample resample;
 
 	memset(converter, 0, sizeof(*converter));
-	converter->in = (uint32_t)input_rate / g;
-	converter->out = (uint32_t)output_rate / g;
-	converter->step_whole = converter->in / converter->out;
-	converter->step_phase = converter->in % converter->out;
-	if (converter->in == converter->out)
-	{
-		converter->pass_through = 1;
-		return 1;
-	}
-	/* (the cutoff as a fraction of the input's Nyquist) */
-	cutoff = converter->out < converter->in ? 0.9 * (double)converter->out / (double)converter->in : 0.95;
-	half_width = 8.0 / cutoff;
-	converter->half = (int)ceil(half_width);
-	converter->taps = 2 * converter->half;
-	if (converter->taps > MAXIMUM_TAPS || (uint64_t)converter->out * (uint64_t)converter->taps > TABLE_FLOATS)
+	if (!content_resample_begin(&resample, input_rate, output_rate, work->table, TABLE_FLOATS))
 		return 0;
-	for (phase = 0; phase < converter->out; phase++)
-	{
-		double fraction = (double)phase / (double)converter->out;
-		double sum = 0.0;
-		float *kernel = work->table + (size_t)phase * (size_t)converter->taps;
-
-		for (k = 0; k < converter->taps; k++)
-		{
-			double x = (double)(k - converter->half + 1) - fraction;
-			double t = x / (double)converter->half;
-			double window = fabs(t) < 1.0 ? 0.42 + 0.5 * cos(3.14159265358979323846 * t) + 0.08 * cos(2.0 * 3.14159265358979323846 * t) : 0.0;
-			double sinc = fabs(x) < 1e-9 ? 1.0 : sin(3.14159265358979323846 * cutoff * x) / (3.14159265358979323846 * cutoff * x);
-			double weight = cutoff * sinc * window;
-
-			kernel[k] = (float)weight;
-			sum += weight;
-		}
-		for (k = 0; k < converter->taps; k++)
-			kernel[k] = (float)((double)kernel[k] / sum);
-	}
-	return 1;
+	converter->in = resample.in;
+	converter->out = resample.out;
+	converter->step_whole = resample.step_whole;
+	converter->step_phase = resample.step_phase;
+	converter->pass_through = resample.pass_through;
+	converter->half = resample.half;
+	converter->taps = resample.taps;
+	return converter->taps <= MAXIMUM_TAPS;
 }
 
 static int clamp16(int value)
