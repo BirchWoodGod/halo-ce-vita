@@ -266,6 +266,14 @@ boolean h2_material_read(
 	char const *template_name,
 	struct h2_material *material);
 
+/* (HALO_H2_DUMP=<part of a shader name>) the shader's maps and constants
+printed as its tag keeps them; debug output only */
+void h2_material_dump(
+	struct h2_cache *cache,
+	unsigned long shader_address,
+	char const *shader_name,
+	char const *template_name);
+
 /* the extension and the fields it changes written into a shader_environment
 being made (shader its first byte): the type (blended), the bump map's
 runtime scale, the extension block */

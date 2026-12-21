@@ -9673,6 +9673,9 @@ plasma_done:;
 		h2_materials.c; HALO_H2_MATERIALS_OLD keeps the guesses below) */
 		if (!getenv("HALO_H2_MATERIALS_OLD"))
 			h2_material_read(build->cache, t.address, template_name, &s->material);
+		h2_material_dump(build->cache, t.address, h2_cache_tag_name(build->cache, tag), template_name);
+		if (getenv("HALO_H2_DEBUG") && !s->material.known)
+			fprintf(stderr, "h2 materials: %s: template %s has no row\n", h2_cache_tag_name(build->cache, tag), template_name);
 		if (!getenv("HALO_H2_NO_DETAIL") && !s->material.known)
 		{
 			/* (the template's maps in its order - bump, base, detail, secondary
