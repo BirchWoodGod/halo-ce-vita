@@ -119,7 +119,7 @@ application on the dev Vita 14 s after it started.
 - Each checkpoint stops the picture for about 1.3 s: the game state the
   Vita builds with is the desktop's 20 MB, and the game writes all of it to
   the memory card at once (the Xbox wrote 3.3 MB).
-- Not yet: Link Profile and the Online Games screen (the Delta Guide is not
-  built for consoles), movies, Custom Edition maps, an updater. Text chat
-  has no keyboard yet (nothing opens it from the pad).
+- Not yet: movies, Custom Edition maps, an updater. Online Games, Link
+  Profile and the Delta Guide are in the build but little tested online.
+  Text chat has no keyboard yet (nothing opens it from the pad).
 - "failed to change bitmap hardware format" lines in debug.txt at start.

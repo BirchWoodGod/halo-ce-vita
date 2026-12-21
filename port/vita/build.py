@@ -202,6 +202,9 @@ CONSOLE_FEATURES = [
     # (display.object_shadows), with 4 lights (port_config.c's
     # DEFAULT_DYNAMIC_LIGHT_LIMIT); all three still settings
     "-DHALO_CONSOLE_HANDHELD_DETAIL",
+    # the Vita's own buttons in the prompts (START, SELECT, L, R), and no
+    # settings for a keyboard, a Guide button or rumble in the Guide
+    "-DHALO_CONSOLE_HANDHELD_BUTTONS",
     # the render's hottest math in NEON and done once where the game did it
     # twice, the same bytes either way, each off unless env.txt's
     # HALO_FAST_PATHS turns it on (platform/vita_fast_paths.c)

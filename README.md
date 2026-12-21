@@ -51,12 +51,15 @@ build count: 0.9.2 (build 1).
   resolution, objects too small to see left out, and its touch, rear touch
   guard and gyro settings, on rows of the Chupathingy menus.
 - Chupathingy's high-resolution HUD and sharp text.
+- The Delta Guide (friends, party, settings) from the main menu, or with
+  Select and D-pad down anywhere.
+- The system keyboard for text boxes: names, passwords and searches.
 - **Not yet:**
   - Online play through Delta: Online Games, Link Profile, friends and
-    parties.
-  - The system keyboard for text boxes. The game's on-screen keyboard works.
+    parties are in the build, but not tested enough to count on.
   - The intro and the cutscene movies.
-  - Custom Edition maps.
+  - Custom Edition maps and Halo PC's maps: the first start says so when a
+    disc image or a folder has them.
   - Updates from inside the game.
   - Most of the speed Halo CE Vita had.
 
@@ -136,6 +139,7 @@ Everything is in `ux0:data/warthog-vita/`:
 | D-pad right | White |
 | Start | Start |
 | Select | Back |
+| Select + D-pad down | The Delta Guide (opens and closes it) |
 
 In the menus the D-pad moves the selection. Touching the front screen moves it too.
 
