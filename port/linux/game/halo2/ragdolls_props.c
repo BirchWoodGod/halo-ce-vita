@@ -7218,7 +7218,7 @@ named NAME, each and whether an object of it stands there) */
 		for (index = 0; scenario && index < scenario->scenery.count; index++)
 		{
 			struct scenario_object_datum const *placed = (struct scenario_object_datum const *)
-				((byte const *)TAG_BLOCK_ADDRESS(&scenario->scenery) + 72 * index);
+				tag_block_get_element_with_size(&scenario->scenery, index, 72);
 			long definition = VALID_INDEX(placed->palette_entry_index, scenario->scenery_palette.count) ?
 				TAG_BLOCK_GET_ELEMENT(&scenario->scenery_palette, placed->palette_entry_index,
 					struct scenario_object_palette_entry)->reference.index : NONE;
