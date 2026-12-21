@@ -3449,24 +3449,27 @@ static void draw_bar(void)
 	boolean on[4];
 	short count = 0, index;
 	float width = 0, x;
+	/* (a dialog up: its own prompts are the ones that count, so the bar's
+	are dimmed under it) */
+	boolean free = lobby.dialog == _dialog_none;
 
 	/* (the bar to the screen's bottom, its prompts in its middle) */
 	ui_overlay_prompt_bar(layout->bar.x, layout->bar.x + layout->bar.width, LOBBY_LAYOUT_BAR_TOP, LOBBY_LAYOUT_HEIGHT);
 	buttons[count] = UI_BUTTON_Y;
 	words[count] = lobby.state == _lobby_preview ? "=PLAYER" : "=PLAYER DETAILS";
-	on[count++] = lobby.count > 0;
+	on[count++] = free && lobby.count > 0;
 	if (lobby.teams && lobby.state != _lobby_preview)
 	{
 		buttons[count] = UI_BUTTON_X;
 		words[count] = "=CHANGE TEAM";
-		on[count++] = TRUE;
+		on[count++] = free;
 	}
 	buttons[count] = UI_BUTTON_B;
 	words[count] = lobby.state == _lobby_preview ? "=BACK" : "=LEAVE";
-	on[count++] = TRUE;
+	on[count++] = free;
 	buttons[count] = UI_BUTTON_A;
 	words[count] = "=SELECT";
-	on[count++] = TRUE;
+	on[count++] = free;
 	for (index = 0; index < count; index++)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
