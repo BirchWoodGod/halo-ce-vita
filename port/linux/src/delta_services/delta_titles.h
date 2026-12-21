@@ -20,11 +20,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "titles.h"
 
-/* reserved, hidden: no mode plays them yet (docs/delta/registry.json) */
+/* hidden: ODST is titles.h's (Halo 3 mode on ODST's maps, offline); Reach
+is reserved, no mode plays it yet (docs/delta/registry.json) */
 enum
 {
-	DELTA_TITLE_ODST = 6,
-	DELTA_TITLE_REACH = 7,
+	DELTA_TITLE_ODST = TITLE_HALO3ODST,
+	DELTA_TITLE_REACH = NUMBER_OF_TITLES,
 	DELTA_TITLE_ROWS
 };
 

@@ -1119,7 +1119,7 @@ static void bomb_send_home(long player_index, short count)
 		real distance;
 		short place;
 
-		if (location->team_index != player->team_index ||
+		if ((location->team_index != player->team_index HALO2(&& !__extension__ ({ boolean h3_gameplay_neutral_start(struct player_starting_location const *); /* port: a Halo 3 level's neutral start is either team's (h3_gameplay.c) */ h3_gameplay_neutral_start(location); }))) ||
 			!match_game_type(game_engine_bomb, NUMBEROF(location->game_types), location->game_types))
 		{
 			continue;

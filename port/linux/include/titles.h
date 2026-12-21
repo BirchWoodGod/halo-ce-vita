@@ -39,6 +39,9 @@ enum
 	TITLE_HALO3 = 3,
 	TITLE_STUBBS = 4,
 	TITLE_SHADOWRUN = 5,
+	/* (hidden: Halo 3 mode on ODST's maps, offline, picked only by its id;
+	never listed, reported or shown) */
+	TITLE_HALO3ODST = 6,
 	NUMBER_OF_TITLES
 };
 
@@ -72,6 +75,7 @@ static inline const struct title_row *titles_row(int title)
 		{ "halo3", "Project Ark (Halo 3)", "H3" },
 		{ "stubbs", "Stubbs the Zombie", "STUB" },
 		{ "shadowrun", "Shadowrun", "SR" },
+		{ "halo3odst", "Project Ark (Halo 3: ODST)", "ODST" },
 	};
 
 	return &rows[title > TITLE_UNKNOWN && title < NUMBER_OF_TITLES ? title : TITLE_HALO1];

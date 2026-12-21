@@ -3928,7 +3928,7 @@ static real default_starting_location_rate_function(
 		game_engine_test_flag(0) &&
 		player->team_index != starting_location->team_index)
 	{
-		rating = 0.0f;
+		rating = 0.0f; HALO2({ real h3_gameplay_neutral_start_rating(struct player_starting_location const *, long); /* port: a Halo 3 level's neutral starts serve either team (h3_gameplay.c) */ rating = h3_gameplay_neutral_start_rating(starting_location, player->team_index); })
 	}
 
 	if (rating > 0.0f)
@@ -10546,7 +10546,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
-					shadowrun_item_spawn_made(equipment_index, object_index);
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);

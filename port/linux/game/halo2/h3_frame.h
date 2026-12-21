@@ -4,8 +4,9 @@ H3_FRAME.H
 A Halo 3 level's frame (h3_frame.c): what Halo 3 does to every frame after
 its surfaces are lit - its atmosphere between the eye and each surface, its
 exposure, its bloom and its tone curve -, the one pass between the game's
-frame and the PC's GL (d3d8_gl.c). NULL on the Vita and the null build: no
-pass there, the level drawn as before.
+frame and the PC's renderer (OpenGL: d3d8_gl.c; bgfx: h3_frame_bgfx.inl).
+NULL on the Vita and the null build: no pass there, the level drawn as
+before.
 */
 #ifndef H3_FRAME_H
 #define H3_FRAME_H
@@ -80,8 +81,8 @@ level's frame pass is on: its sun-lit surfaces past 1 are the bloom's */
 extern void (*halo_h3_frame_float)(int on);
 /* (round 12: the frame's colour copied as it stands; the pass's sky_ground[3] says to read it) */
 extern void (*halo_h3_frame_keep)(void);
-/* whether the device that set the pass can run it now (OpenGL's: its context is there; another renderer drawing
-the frame - bgfx - cannot). NULL: as halo_h3_frame_pass says */
+/* whether the device that set the pass can run it now (OpenGL's: its context is there; bgfx's: its programs are made
+and it has a float back buffer). NULL: as halo_h3_frame_pass says */
 extern int (*halo_h3_frame_device)(void);
 
 /* (render.c, after the frame's 3D and before its interface) */

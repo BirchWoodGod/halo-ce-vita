@@ -66,8 +66,12 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+int halo3odst_files_folder(char *path, unsigned long size);
 void h3_memory_mode_started(void);
 int platform_gamepad_describe(int index, char *name, size_t size);
+
+/* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
+static boolean halo2_mode_odst;
 
 int halo2_mode_game(
 	void)
@@ -112,6 +116,24 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
+		/* (Halo 3: ODST, hidden: picked only by its id, never listed; Halo 3
+		mode on ODST's maps, offline) */
+		else if (value && (!_stricmp(value, HALO3ODST_MODE_PACK_ID) || !_stricmp(value, HALO3ODST_MODE_FOLDER)))
+		{
+			game = 3;
+			if (!halo3odst_files_folder(NULL, 1024))
+			{
+				platform_log("halo3odst: the mode is picked, but no ODST files are here (a " HALO3ODST_MODE_FOLDER
+					" folder, or MCC's install): playing Halo");
+				game = 0;
+			}
+			else
+			{
+				halo2_mode_odst = TRUE;
+				platform_log("halo3odst: Halo 3 mode on ODST's maps (an early look: offline)");
+				h3_memory_mode_started();
+			}
+		}
 		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
 		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
@@ -132,6 +154,12 @@ boolean halo3_mode_active(
 	void)
 {
 	return halo2_mode_game() == 3;
+}
+
+boolean halo3odst_mode_active(
+	void)
+{
+	return halo2_mode_game() == 3 && halo2_mode_odst;
 }
 
 #ifdef HALO_HALO2
@@ -510,15 +538,6 @@ void halo2_mode_level_loaded(
 		h2_weapon_fields_map_loaded(name);
 		h2_bipeds_overshields_map_loaded();
 		h2_bipeds_globals_map_loaded(name);
-#if defined(HALO_H2_DECOMP)
-		/* (HALO_H2_DECOMP_LEAVES=1: the decompilation's own leaf rules,
-		halo2/h2d_leaves.c, the level's map in the tag window) */
-		{
-			void h2d_leaves_map_loaded(char const *map_name);
-
-			h2d_leaves_map_loaded(name);
-		}
-#endif
 		h2_cache_keep_end();
 	}
 	halo2_mode_sources_open = TRUE;
@@ -576,14 +595,6 @@ void halo2_mode_level_unloaded(
 		h2_dialogue_dispose();
 		h2_cache_keep_end();
 	}
-#if defined(HALO_H2_DECOMP)
-	{
-		void h2d_leaves_level_unloaded(void);
-
-		/* (the decompilation's rules' tag window goes with the level) */
-		h2d_leaves_level_unloaded();
-	}
-#endif
 	h2_texture_sidecar_unloaded();
 	h2_texture_source_unloaded();
 	halo2_mode_sources_open = FALSE;
@@ -792,11 +803,12 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	}
 	if (title == 3)
 	{
-		/* (Halo 3's multiplayer levels are under levels\multi; its campaign's
-		under levels\solo, its front end's under levels\ui) */
+		/* (Halo 3's multiplayer levels are under levels\multi, its map packs'
+		under levels\dlc; its campaign's under levels\solo, its front end's
+		under levels\ui) */
 		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
 			return FALSE;
-		return entry.scenario[0] && strstr(entry.scenario, "\\multi\\") != NULL;
+		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{
@@ -1028,6 +1040,9 @@ int h2_menu_draw(void);
 void h2_menu_main_menu_update(void);
 int h2_menu_lobby_shown(void);
 boolean h2_menu_shell_standing_in(void);
+boolean h3_menu_basic_active(void);
+boolean h3_menu_basic_shown(void);
+int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
 boolean h2_menu_pause_open(void);
@@ -1153,6 +1168,14 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	char const *start;
 	long length = 0;
 
+	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
+	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
+	{
+		boolean h3_menu_wanted(void);
+		boolean h3_net_join_invite(char const *invite, int open);
+
+		return h3_menu_wanted() && h3_net_join_invite(p2p_invite_link_digits(link) ? p2p_invite_link_digits(link) : link, open);
+	}
 	if (!link || !halo2_mode_shell_active())
 		return FALSE;
 	start = p2p_invite_link_digits(link) ? p2p_invite_link_digits(link) : link;
@@ -1888,16 +1911,6 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 3)
 			h3_appearance_update();
 	}
-#if defined(HALO_H2_DECOMP)
-	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
-	halo2/h2d_oracle.c; once, at the first frame) */
-	{
-		extern void h2d_oracle_update(void);
-
-		if (halo2_mode_game() == 2)
-			h2d_oracle_update();
-	}
-#endif
 	/* (an automated test's game - debug.network_test, set for the run - is
 	played without the front end: the tests host their own) */
 	static int testing = -1;
@@ -1984,6 +1997,8 @@ void halo2_mode_menu_update(void)
 		extern void main_set_map_name(char const *map_name);
 		void h3_menu_update(void);
 		boolean h3_menu_wanted(void);
+		boolean h3_menu_basic_active(void);
+		void h3_menu_basic_update(void);
 		unsigned long system_milliseconds(void);
 		static boolean started, menu_asked;
 		static unsigned long menu_since;
@@ -2010,7 +2025,14 @@ void halo2_mode_menu_update(void)
 
 			menu_ready = menu_since && system_milliseconds() - menu_since >= wait;
 		}
-		if (!main_menu_is_active())
+		/* (no mainmenu.map in the player's Halo 3 files, MCC's: no level to ask for - the basic front end over this
+		engine's main menu, halo2/h3_menu_basic.c) */
+		if (h3_menu_basic_active())
+		{
+			started = TRUE;
+			h3_menu_basic_update();
+		}
+		else if (!main_menu_is_active())
 			menu_asked = FALSE;
 		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted())
 		{
@@ -2076,7 +2098,10 @@ int halo2_mode_menu_lobby_shown(void)
 {
 #ifdef HALO_HALO2
 	/* (and this engine's main menu as Halo 2's front end's stand-in: hidden
-	under the same dark quad, h2_menu_shell_standing_in) */
+	under the same dark quad, h2_menu_shell_standing_in; Halo 3 mode's basic
+	front end likewise, halo2/h3_menu_basic.c) */
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_shown() || h2_menu_shell_standing_in());
 #else
 	return 0;
@@ -2096,6 +2121,13 @@ char const *halo2_mode_movie_path(short movie)
 	static char path[1100];
 	char folder[1024];
 
+	/* (Halo 3 mode's basic front end stands over this engine's main menu -
+	halo2/h3_menu_basic.c -: Halo's attract and credits movies never over it) */
+	if (halo2_mode_game() == 3 && movie != _bink_intro_movie && h3_menu_basic_active())
+	{
+		path[0] = 0;
+		return path;
+	}
 	if (halo2_mode_game() != 2)
 		return NULL;
 	path[0] = 0;
@@ -2163,9 +2195,21 @@ int halo2_mode_version_shown(void)
 	return -1;
 }
 
+/* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu
+is Halo 2's front end's stand-in, never heard; Halo 3 mode's basic front end
+stands over it likewise (halo2/h3_menu_basic.c) */
+#ifdef HALO_HALO2
+int halo2_mode_menu_music_off(void)
+{
+	return halo2_mode_game() == 2 || (halo2_mode_game() == 3 && h3_menu_basic_active());
+}
+#endif
+
 int halo2_mode_shell_hidden(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && h2_menu_shell_standing_in();
 #else
 	return 0;
@@ -2175,6 +2219,8 @@ int halo2_mode_shell_hidden(void)
 int halo2_mode_menu_lobby_draw(void const *bounds)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_draw(bounds);
 	return halo2_mode_game() == 2 && h2_menu_lobby_draw(bounds);
 #else
 	(void)bounds;
@@ -2185,6 +2231,8 @@ int halo2_mode_menu_lobby_draw(void const *bounds)
 int halo2_mode_menu_lobby_holds_input(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_holds_input() || h2_menu_shell_standing_in());
 #else
 	return 0;
@@ -2363,6 +2411,12 @@ boolean halo2_mode_join_refused(
 
 	if (!halo2_mode_active())
 		return FALSE;
+	/* (Halo 3: ODST joins no game, not even on this network) */
+	if (halo3odst_mode_active())
+	{
+		platform_log("halo3odst: not joining the game on %s: ODST plays offline", map_name ? map_name : "?");
+		return TRUE;
+	}
 	/* (the host's files not this machine's - MCC's and the Xbox's, or
 	another version of the map: refused before the game starts, which would
 	never load the level) */
@@ -2381,9 +2435,10 @@ boolean halo2_mode_join_refused(
 #endif
 	/* (Halo 2 mode: any host's game, a dedicated server's on the internet
 	too, on a map the player's Halo 2 files have; never one asked of the
-	host or a map repository, which have no Halo 2 maps to give) */
+	host or a map repository, which have no Halo 2 maps to give. Halo 3
+	mode likewise, on a map its Halo 3 files have) */
 #ifdef HALO_HALO2
-	if (halo2_mode_game() == 2)
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 	{
 		char file[64];
 
@@ -2392,9 +2447,13 @@ boolean halo2_mode_join_refused(
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
-			snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
-				"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
-			platform_log("halo2: not joining the game on %s: no such Halo 2 multiplayer map here", map_name);
+			if (halo2_mode_game() == 3)
+				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 3 files. Halo 3 "
+					"plays the maps of your own copy of Halo 3.", name ? name : map_name);
+			else
+				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
+					"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
+			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, halo2_mode_game());
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
@@ -2417,11 +2476,17 @@ boolean halo2_mode_remote_machine_refused(
 {
 	if (!halo2_mode_active())
 		return FALSE;
-	/* (Halo 2 mode hosts any machine: one of another title is told apart by
-	the closed bit its lists read, and, with the Delta wire's titles, by its
-	HELLO) */
-	if (halo2_mode_game() == 2)
+	/* (Halo 2 and Halo 3 modes host any machine: one of another title is
+	told apart by the closed bit its lists read, and, with the Delta wire's
+	titles, by its HELLO) */
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 		return FALSE;
+	/* (Halo 3: ODST hosts no machine) */
+	if (halo3odst_mode_active())
+	{
+		platform_log("halo3odst: refusing a machine: ODST plays offline");
+		return TRUE;
+	}
 	/* (system link: a machine on this network) */
 	if (network_rules_address_is_local((uint32_t)address))
 		return FALSE;

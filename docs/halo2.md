@@ -101,11 +101,7 @@ mission to its scripts' `game_won`.
   [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
-  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does,
-  and its library is vendored at commit 84bef2f1
-  (`port/third_party/halo2-decompiled`, GPL-3.0, off unless a build asks
-  for it with `configure.py --h2-decomp`; its leaf rules then with
-  `HALO_H2_DECOMP_LEAVES=1`).
+  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does.
 
 ## For developers
 
@@ -133,13 +129,4 @@ mission to its scripts' `game_won`.
   `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
   rigid hulls on Jolt (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
   off unless `HALO_H2_JOLT_HULLS=1`.
-- The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
-  the perception entry (0x1e51a0) and the animation codecs' channel
-  decoders (0x28c470..0x28d840). Its oracle,
-  `HALO_H2_DECOMP_ORACLE=<file.tsv>` (`h2d_oracle.c`; with
-  `HALO_H2_DECOMP_ORACLE_JMAD=all` every graph), compares this port's rules
-  with the decompilation's on every MCC map; the tag window
-  (`h2_tag_window.c`) relocates a tag below the lowest mappable address
-  alone (`HALO_H2_TAG_WINDOW_RELOCATE=0` refuses such maps, `=all` relocates
-  every map's globals, a test of the rewrite).
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.

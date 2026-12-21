@@ -6676,7 +6676,7 @@ static void ui_main_menu_music_missing(
 
 void ui_start_main_menu_music(
 	void)
-{ HALO2(extern int halo2_mode_game(void); if (halo2_mode_game() == 2) return;)
+{ HALO2(extern int halo2_mode_menu_music_off(void); if (halo2_mode_menu_music_off()) return;)
 	if (!widget_globals.main_menu_music_active && !main_menu_fade_active())
 	{
 		long sound_definition_index = tag_loaded(LOOPING_SOUND_DEFINITION_TAG, "sound\\music\\title1\\title1");

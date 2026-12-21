@@ -22,12 +22,12 @@ static const struct delta_title rows[DELTA_TITLE_ROWS] =
 	{ TITLE_HALO3, "halo3", "Project Ark (Halo 3)", "H3", 0x4D5307E6ul, 0, 0, 16, 4, 15, "halo3" },
 	{ TITLE_STUBBS, "stubbs", "Stubbs the Zombie", "STUB", 0, 0, 0, 4, 2, 15, "stubbs" },
 	{ TITLE_SHADOWRUN, "shadowrun", "Shadowrun", "SR", 0, 0, 1, 16, 1, 15, "s" },
-	{ DELTA_TITLE_ODST, "odst", "Halo 3: ODST", "ODST", 0x4D530877ul, 1, 0, 4, 4, 15, "" },
+	{ DELTA_TITLE_ODST, "halo3odst", "Project Ark (Halo 3: ODST)", "ODST", 0x4D530877ul, 1, 0, 4, 4, 15, "halo3" },
 	{ DELTA_TITLE_REACH, "reach", "Halo: Reach", "REACH", 0x4D53085Bul, 1, 0, 16, 4, 15, "" },
 };
 
-/* (titles.h's numbers are this table's first rows) */
-typedef char delta_titles_rows_check[NUMBER_OF_TITLES == DELTA_TITLE_ODST ? 1 : -1];
+/* (titles.h's numbers are this table's first rows; Reach the one past) */
+typedef char delta_titles_rows_check[NUMBER_OF_TITLES == DELTA_TITLE_REACH && DELTA_TITLE_REACH == 7 ? 1 : -1];
 
 const struct delta_title *delta_title(int title)
 {

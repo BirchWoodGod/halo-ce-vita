@@ -603,7 +603,7 @@ static boolean ctf_engine_initialize_for_new_map(
 		starting_location_index++)
 	{
 		struct player_starting_location *starting_location =
-			player_get_starting_location(starting_location_index);
+			player_get_starting_location(starting_location_index); HALO2({ boolean h3_gameplay_neutral_start(struct player_starting_location const *); /* port: a Halo 3 level's neutral start is no team's (h3_gameplay.c) */ if (h3_gameplay_neutral_start(starting_location)) continue; })
 
 		if (starting_location->team_index != _team_red &&
 			starting_location->team_index != _team_blue)

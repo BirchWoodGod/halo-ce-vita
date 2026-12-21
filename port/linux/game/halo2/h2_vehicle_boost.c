@@ -120,6 +120,9 @@ static struct
 		its opening, and the frame of the one playing; NONE not begun) */
 		boolean shut;
 		short frame;
+		/* (the rider that shuts it, and whether he was killed there: it stays shut) */
+		long rider;
+		boolean rider_killed;
 	} hatches[H2VB_MAXIMUM_VEHICLES];
 	/* (each vehicle definition's boost, read as it is first seen: Halo 2's
 	vehi 0x1D0..0x1E0, through its force model's values,
@@ -492,6 +495,8 @@ static long h2vb_hatch_slot(long vehicle_index, boolean create)
 	h2vb.hatches[free_slot].open = 0.0f;
 	h2vb.hatches[free_slot].shut = FALSE;
 	h2vb.hatches[free_slot].frame = NONE;
+	h2vb.hatches[free_slot].rider = NONE;
+	h2vb.hatches[free_slot].rider_killed = FALSE;
 	return free_slot;
 }
 
@@ -556,14 +561,16 @@ when it is left. A seat controls it by its own flags (the made seat's
 unused[1], Halo 3's): bit 15 "controls open and close" - shut from the end of
 the rider's getting in to the start of his getting out -, and bit 25, which
 closes it early and opens it late: shut from the start of his getting in
-until he is out (the Mongoose's passenger). The hatch function's value is the
-overlay's frame: the closing's frames, then the opening's */
+until he is out (the Mongoose's passenger). A rider killed in the seat falls
+out of it at once and never gets out: the vehicle stays shut until another has
+been in and out. The hatch function's value is the overlay's frame: the
+closing's frames, then the opening's */
 static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit)
 {
 	struct unit_definition *vehicle_definition = unit_definition_get(unit->definition_index);
 	long closing_frames = MAX(1, (long)(definition->hatch_seconds[0] * 30.0f + 0.5f));
 	long opening_frames = MAX(1, (long)(definition->hatch_seconds[1] * 30.0f + 0.5f));
-	long rider, frames;
+	long rider, frames, shut_by = NONE;
 	boolean shut = FALSE;
 
 	for (rider = unit->object.first_child_object_index; rider != NONE; )
@@ -585,10 +592,11 @@ static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, lo
 				else if (child_unit->unit.animation.state == _unit_state_entering_seat ||
 					child_unit->unit.animation.state == _unit_state_exiting_seat)
 				{
-					shut = shut || (flags & (1UL << 25)) != 0;
+					if (flags & (1UL << 25))
+						shut = TRUE, shut_by = rider;
 				}
 				else
-					shut = TRUE;
+					shut = TRUE, shut_by = rider;
 			}
 		}
 		rider = child->object.next_object_index;
@@ -598,6 +606,19 @@ static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, lo
 		/* (first seen: open, its opening over) */
 		h2vb.hatches[slot].shut = FALSE;
 		h2vb.hatches[slot].frame = (short)(opening_frames - 1);
+	}
+	if (shut)
+	{
+		h2vb.hatches[slot].rider = shut_by;
+		h2vb.hatches[slot].rider_killed = FALSE;
+	}
+	else if (h2vb.hatches[slot].shut)
+	{
+		struct object_datum *last = h2vb.hatches[slot].rider != NONE ? object_try_and_get(h2vb.hatches[slot].rider) : NULL;
+
+		if (last && last->object.parent_object_index != unit_index && TEST_FLAG(last->object.damage_flags, _object_dead_bit))
+			h2vb.hatches[slot].rider_killed = TRUE;
+		shut = h2vb.hatches[slot].rider_killed;
 	}
 	if (shut != h2vb.hatches[slot].shut)
 	{

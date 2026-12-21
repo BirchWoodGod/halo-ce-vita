@@ -146,7 +146,7 @@ int main(void)
 		/* (titles.h reads 0 as Halo 1's row) */
 		CHECK(row && (n == 0 || (!strcmp(row->key, titles_key(n)) && !strcmp(row->tag, titles_tag(n)) &&
 			!strcmp(row->name, titles_name(n)))), "the table is titles.h's");
-		CHECK(n == 0 || !row->hidden, "every mode's title shows");
+		CHECK(n == 0 || n == DELTA_TITLE_ODST || !row->hidden, "every mode's title shows (ODST's hidden)");
 	}
 	CHECK(delta_title(DELTA_TITLE_ODST)->hidden && delta_title(DELTA_TITLE_REACH)->hidden, "ODST and Reach hidden");
 	for (n = 0; delta_title_at(n, 0); n++)

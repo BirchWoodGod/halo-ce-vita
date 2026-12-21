@@ -112,9 +112,8 @@ def build_variant(build, output_dir, flags, link_flags, jobs, clean=False):
                 if not item.startswith("|"):
                     listed.append(item)
             prefix = f"build/{build}/obj/"
-            # (an object the build makes otherwise than by compiling it - the
-            # 32-bit Linux build's libh2d.o, a relocatable link - is linked as
-            # the build made it, without the sanitizers)
+            # (an object the build makes otherwise than by compiling it is
+            # linked as the build made it, without the sanitizers)
             objects = [str(output_dir / "obj" / item[len(prefix):])
                        if item.startswith(prefix) and (ROOT / output_dir / "obj" / item[len(prefix):]).exists()
                        else item for item in listed]

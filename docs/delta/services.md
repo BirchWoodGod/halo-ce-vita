@@ -25,7 +25,7 @@ menu shows nothing rather than something made up.
 | 3 | `halo3` | Project Ark (Halo 3) | System Link | yes |
 | 4 | `stubbs` | Stubbs the Zombie | no | yes |
 | 5 | `shadowrun` | the Shadowrun prototype | yes (its own list) | yes |
-| 6 | `odst` | Halo 3: ODST | no | hidden |
+| 6 | `halo3odst` | Project Ark (Halo 3: ODST) | no | hidden, offline |
 | 7 | `reach` | Halo: Reach | no | hidden |
 
 Numbers are kept forever and never reused (the registry's `titles`).

@@ -35,7 +35,7 @@ int title_current(
 	case 2:
 		return TITLE_HALO2;
 	case 3:
-		return TITLE_HALO3;
+		return halo3odst_mode_active() ? TITLE_HALO3ODST : TITLE_HALO3;
 	}
 	switch (ark_mode_game())
 	{

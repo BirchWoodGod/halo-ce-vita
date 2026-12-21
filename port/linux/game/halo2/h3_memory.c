@@ -141,7 +141,9 @@ __attribute__((constructor)) static void h3m_start(void)
 	}
 	for (i = 0; i < length; i += strlen(line + i) + 1)
 	{
-		if ((mode_next && !strcmp(line + i, "halo3")) || !strcmp(line + i, "--mode=halo3"))
+		/* (ODST's id too: Halo 3 mode on its maps) */
+		if ((mode_next && (!strcmp(line + i, "halo3") || !strcmp(line + i, "halo3odst"))) ||
+			!strcmp(line + i, "--mode=halo3") || !strcmp(line + i, "--mode=halo3odst"))
 		{
 			h3m_arenas_set();
 			h3m_stack_set();
