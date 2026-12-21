@@ -9,9 +9,9 @@
  *   +8   payload bytes    +12  payload CRC32
  *   +16  cache checksum   +20  campaign bytes in the payload
  *   +24  map name: 64 bytes up to version 3, 60 bytes from version 4
- *   +84  skulls (version 4: snapshot version 7, mcc_skulls.c)
- *   +88  model ambient (versions 3 and 4: snapshot version 6)
- *   +92  footer CRC32 (versions 3 and 4)
+ *   +84  skulls (versions 4 and 5: snapshot version 7, mcc_skulls.c)
+ *   +88  model ambient (versions 3 to 5: snapshot version 6)
+ *   +92  footer CRC32 (versions 3 to 5)
  *
  * Version 5 is version 4's footer for a map past the native squad or
  * platoon arrays (mcc_checkpoint_prepare_encounters): its payload CRC32 also
