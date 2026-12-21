@@ -1495,7 +1495,7 @@ static void projectile_detonate(
 		NULL,
 		TRUE);
 
-	if (projectile->object.parent_object_index != NONE &&
+	if (HALO2(!h2_attached_first &&) projectile->object.parent_object_index != NONE &&
 		definition->projectile.attached_detonation_damage.index != NONE)
 	{
 		struct damage_data damage;
