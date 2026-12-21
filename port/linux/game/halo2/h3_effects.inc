@@ -997,6 +997,55 @@ H2_ALIGN static short h3fx_model_sheet_for(struct build *build, long pmdf, long 
 
 /* ---------- private code: emitters */
 
+/* a particle model's mesh read for the particles that are drawn as it (h2fx.made_meshes' index plus one; 0 if it
+cannot be read): an energy shell, a blast's ring. Its texture coordinates are its base map's own. Read once a model */
+H2_ALIGN static short h3fx_made_mesh_for(long pmdf)
+{
+	struct h2fx_made_mesh *mesh;
+	long i;
+
+	for (i = 0; i < h2fx.made_mesh_count; i++)
+	{
+		if (h2fx.made_meshes[i].key == pmdf)
+			return h2fx.made_meshes[i].triangle_count > 0 ? (short)(i + 1) : 0;
+	}
+	if (h2fx.made_mesh_count >= (long)NUMBEROF(h2fx.made_meshes))
+		return 0;
+	mesh = &h2fx.made_meshes[h2fx.made_mesh_count++];
+	memset(mesh, 0, sizeof(*mesh));
+	mesh->key = pmdf;
+	/* (a mesh past what one draw's vertices hold - four a triangle - is not drawn as itself) */
+	if (!h3_particle_model_read(h3fx.cache, pmdf, &mesh->vertices, &mesh->vertex_count, &mesh->triangles, &mesh->triangle_count) ||
+		mesh->triangle_count > 2048)
+	{
+		free(mesh->vertices);
+		free(mesh->triangles);
+		mesh->vertices = NULL, mesh->triangles = NULL;
+		mesh->vertex_count = mesh->triangle_count = 0;
+		return 0;
+	}
+	if (h3fx.debug)
+	{
+		float low[5] = { 1e30f, 1e30f, 1e30f, 1e30f, 1e30f }, high[5] = { -1e30f, -1e30f, -1e30f, -1e30f, -1e30f };
+		long k;
+
+		for (i = 0; i < mesh->vertex_count; i++)
+		{
+			for (k = 0; k < 5; k++)
+			{
+				float v = mesh->vertices[5 * i + k];
+
+				low[k] = v < low[k] ? v : low[k];
+				high[k] = v > high[k] ? v : high[k];
+			}
+		}
+		platform_log("h3 effects: model %s read: %ld vertices, %ld triangles, x %.3f..%.3f y %.3f..%.3f z %.3f..%.3f, u %.3f..%.3f v %.3f..%.3f",
+			h3_cache_tag_name(h3fx.cache, pmdf), mesh->vertex_count, mesh->triangle_count, low[0], high[0], low[1], high[1], low[2], high[2],
+			low[3], high[3], low[4], high[4]);
+	}
+	return (short)h2fx.made_mesh_count;
+}
+
 /* this engine's framebuffer blend of Halo 3's blend mode (0 alpha blend, 1
 multiply, 2 double multiply, 3 add, 6 component max, 7 alpha multiply add),
 NONE: not drawn */
@@ -1140,6 +1189,19 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	/* (the emitter's and the particle's fields and properties: h3_fx_tags.c) */
 	h3fxt_emitter_read(cache, emitter, &read_emitter);
 	h3fxt_particle_read(cache, prt3, &read_particle);
+	if (h3fx.debug && pmdf != NONE)
+	{
+		struct h3fxt_function const *f[6] = { &read_emitter.start, &read_emitter.maximum, &read_emitter.rate, &read_emitter.life,
+			&read_emitter.alpha, &read_particle.alpha };
+		static char const *const names[6] = { "start", "maximum", "rate", "life", "alpha", "particle alpha" };
+		int k;
+
+		for (k = 0; k < 6; k++)
+			platform_log("h3 effects: model particle %s: %s: present %d input %d range %d modifier %d of %d, type %d flags %x, %.3f..%.3f, "
+				"constant %.3f, %ld words", h3_cache_tag_name(cache, prt3), names[k], (int)f[k]->present, (int)f[k]->input, (int)f[k]->range,
+				(int)f[k]->modifier, (int)f[k]->modifier_input, (int)f[k]->type, (unsigned)f[k]->flags, f[k]->minimum, f[k]->maximum,
+				f[k]->constant, f[k]->word_count);
+	}
 	h3fx_function_made(&read_emitter.start, &start);
 	h3fx_function_made(&read_emitter.rate, &rate);
 	h3fx_function_made(&read_emitter.life, &life);
@@ -1166,7 +1228,26 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	}
 	/* its sheet: its base map in Halo 3's look (a model's: its silhouette,
 	alpha blended) */
-	if (pmdf != NONE)
+	/* (a blended model - an energy shell, a ring - is drawn as its own mesh in its base map, as a sprite is in its
+	sheet: its size then the model's scale. HALO_H3_FX_MESHES=0: its silhouette, as before) */
+	if (pmdf != NONE && blend_mode != H3FX_BLEND_OPAQUE && h3fx_knob("HALO_H3_FX_MESHES") &&
+		h3fx_parameter_bitmap(p.address, "base_map") != NONE && (m->made_mesh = h3fx_made_mesh_for(pmdf)) != 0)
+	{
+		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
+			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
+		if (m->sheet == NONE)
+			m->made_mesh = 0;
+	}
+	if (h3fx.debug && pmdf != NONE && !m->made_mesh)
+		platform_log("h3 effects: model particle %s is not drawn as its mesh: blend %d, base map %s, palette %s, alpha map %s, albedo %d",
+			h3_cache_tag_name(cache, prt3), (int)blend_mode,
+			h3fx_parameter_bitmap(p.address, "base_map") != NONE ? h3_cache_tag_name(cache, h3fx_parameter_bitmap(p.address, "base_map")) : "-",
+			h3fx_parameter_bitmap(p.address, "palette") != NONE ? h3_cache_tag_name(cache, h3fx_parameter_bitmap(p.address, "palette")) : "-",
+			h3fx_parameter_bitmap(p.address, "alpha_map") != NONE ? h3_cache_tag_name(cache, h3fx_parameter_bitmap(p.address, "alpha_map")) : "-",
+			(int)albedo);
+	if (m->made_mesh)
+		model_length = 1.0f;
+	else if (pmdf != NONE)
 	{
 		m->sheet = h3fx_model_sheet_for(build, pmdf, h3fx_parameter_bitmap(p.address, "base_map"), &model_length, &model_aspect);
 		if (m->sheet == NONE)
@@ -1210,6 +1291,17 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	}
 	if (m->sheet == NONE)
 		return h3fx_emitter_refused = 5, FALSE;
+	/* (a model that lasts its whole event - a shell held to one - whose alpha follows the system's age: the
+	system's age is then the model's own, so the alpha is taken over the model's life; made with the alpha of
+	its birth it stayed at the curve's first value, nothing. HALO_H3_FX_MODEL_AGE=0: as before) */
+	if (m->made_mesh && alpha.present && alpha.type != 1 && alpha.input == 4 && h3fx_knob("HALO_H3_FX_MODEL_AGE"))
+	{
+		float lived[2];
+
+		h2fx_bounds(&life, 1.0f, lived);
+		if (lived[1] >= 0.9f * event_duration)
+			alpha.input = 0;
+	}
 	m->shape = read_emitter.shape <= 10 ? read_emitter.shape : 0;
 	/* its billboard: screen or camera facing 0, parallel to its direction 1,
 	perpendicular 2 (the rest: screen facing) */
@@ -1242,6 +1334,21 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			n[i] = start_bounds[i] + bounds[i] * seconds;
 			if (n[i] < 0.0f)
 				n[i] = 0.0f;
+		}
+		/* (the emitter's own most particles alive holds a model's count: a shell that lasts the event is one
+		model, whatever its rate says over twenty seconds. HALO_H3_FX_MODEL_MOST=0: as before) */
+		if (m->made_mesh && read_emitter.maximum.present && h3fx_knob("HALO_H3_FX_MODEL_MOST"))
+		{
+			struct h2fx_function held;
+			float held_bounds[2];
+
+			h3fx_function_made(&read_emitter.maximum, &held);
+			h2fx_bounds(&held, 0.0f, held_bounds);
+			for (i = 0; i < 2; i++)
+			{
+				if (held_bounds[1] >= 1.0f && n[i] > held_bounds[1])
+					n[i] = held_bounds[1];
+			}
 		}
 		m->repeat = (short)(n[1] > H2FX_ENTRY_COUNT ? (long)(n[1] / H2FX_ENTRY_COUNT) + 1 : 1);
 		if (m->repeat > most)
@@ -1332,7 +1439,9 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		adds the colour alone, so the alpha over its life - the fade - was
 		lost and the flash drew at its peak for its whole life: the alpha
 		folded into the colour. HALO_H3_GREN1_FLASH=0: as before) */
-		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH"))
+		/* (not a model's: its alpha reaches the frame once, through its entry's tint and its fade - folded in
+		here too, a shell of alpha 0.2 was drawn at 0.04) */
+		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH") && !m->made_mesh)
 		{
 			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 				for (i = 0; i < 3; i++)

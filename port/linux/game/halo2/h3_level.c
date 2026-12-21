@@ -5876,13 +5876,23 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	(bubbleshield_physical: self-illumination 0.52 0.35 0.11 at intensity 0,
 	edge fade tints 0 and 0.004 - near black as stored). Its stand-in base was
 	added whole, 50% grey through the level's exposure: a solid white dome.
-	Drawn now as its self-illumination colour at HALO_H3_HALOGRAM_GLOW (0.25;
-	0: the old look), added: a faint gold sphere one sees through */
+	Drawn as its self-illumination colour, added, as strong as the tag says:
+	its intensity (0 here) plus its edge fade's centre tint (0.004) - next to
+	nothing, as the original draws it: the shell one sees is its effect's
+	sphere particles (h3_effects.inc draws their meshes).
+	HALO_H3_HALOGRAM_GLOW=x: that strength instead (0.25 was the gold sphere
+	drawn before those meshes were) */
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
-		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) > 0.0f)
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 1.0f) > 0.0f)
 	{
-		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = env_float("HALO_H3_HALOGRAM_GLOW", 0.25f);
+		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = 0.0f;
+		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", strength);
+		shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre);
+		k = getenv("HALO_H3_HALOGRAM_GLOW") ? env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) :
+			strength[0] + (centre[0] + centre[1] + centre[2]) / 3.0f;
 
 		if ((illum_tag == NONE || !bitmap_is_real(build, illum_tag)) &&
 			shader_constant(build, postprocess, template_tag, "self_illum_color", colour) && colour[0] + colour[1] + colour[2] > 0.05f)
@@ -6154,6 +6164,52 @@ flash_done:
 					illum == 3 ? "plasma" : illum == 5 ? "detail" : "simple", tag_short_name(h3_cache_tag_name(cache, map)), tint[0], tint[1],
 					tint[2]);
 			}
+		}
+	}
+	/* An added (blend 1) render method whose albedo is its base map and whose self-illumination is plasma -
+	Construct's lift beam, purple_beam_lift: its base a white-cored mask. Halo 3 adds the albedo as the level's
+	light falls on it, and the plasma's bands over it; drawn here as its base added whole it was a solid white
+	column. Drawn as its base times the plasma's colours, each times the intensity over its thinness, as the
+	added plasma above: still, a beam in the plasma's colour. The albedo's own share is left out - this engine
+	does not light an added sheet, and any fixed share of it drew the beam white again (HALO_H3_ADDED_LIGHT=x:
+	that share of the albedo colour added, a test's). HALO_H3_ADDED_PLASMA_BASE=0: its base added whole, as
+	before */
+	if (t.group_tag == 'rmsh' && blend_mode == 1 && base_tag != NONE && bitmap_is_real(build, base_tag) && s->bitmap == NONE && !s->water &&
+		!h3_odst && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
+		count > 0 && template_option(build, template_tag, 6) == 3 && env_float("HALO_H3_ADDED_PLASMA_BASE", 1.0f) != 0.0f)
+	{
+		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+		static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+		float map_scale[2] = { 1.0f, 1.0f }, tint[3], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long map = shader_texture(build, postprocess, template_tag, "base_map", map_scale), product;
+		int j, c;
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+		for (c = 0; c < 3; c++)
+			tint[c] = albedo[c] * env_float("HALO_H3_ADDED_LIGHT", 0.0f);
+		for (j = 0; j < 3; j++)
+		{
+			float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			shader_constant(build, postprocess, template_tag, colours[j], colour);
+			shader_constant(build, postprocess, template_tag, thinness[j], thin);
+			for (c = 0; c < 3; c++)
+				tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
+		}
+		product = map != NONE && bitmap_is_real(build, map) ? bitmap_product(build, 101, map, map_scale, NONE, map_scale, NONE, NULL) : NONE;
+		s = &build->shaders[build->shader_count];
+		if (product != NONE)
+		{
+			for (c = 0; c < 3; c++)
+				build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
+			s->bitmap = product;
+			base_tag = map;
+			base_scale[0] = map_scale[0];
+			base_scale[1] = map_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: added, its base and a plasma: drawn as its base in %.2f %.2f %.2f (%s)", name, tint[0], tint[1], tint[2],
+				tag_short_name(h3_cache_tag_name(cache, map)));
 		}
 	}
 	/* (ODST) a sky layer that is its self-illumination alone. ODST's skies are

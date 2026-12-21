@@ -290,6 +290,17 @@ struct h3_spartan *h3_model_read(
 	char *why,
 	long why_size);
 
+/* a particle model's ('pmdf') first mesh: each vertex's position and texture
+coordinates (five floats) and its triangles (three indices each); FALSE if it
+cannot be read. The caller frees both with free */
+boolean h3_particle_model_read(
+	struct h3_cache *cache,
+	long tag,
+	float **vertices,
+	long *vertex_count,
+	unsigned short **triangles,
+	long *triangle_count);
+
 /* every region's permutations, written to the log (h3_spartan_command) */
 void h3_spartan_log_permutations(
 	void);

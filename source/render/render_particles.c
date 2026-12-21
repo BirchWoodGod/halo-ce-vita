@@ -31,6 +31,10 @@ symbols in this file:
 #include "units/units.h"
 #include "rasterizer/rasterizer.h" /* port: (render_particles_cut_run) */
 #include "bitmaps/bitmap_group.h" /* port: (render_particles_part_group_bound) */
+#ifdef HALO_HALO2
+#include "bitmaps/bitmap_color_conversion.h" /* port: (render_particle_model) */
+#include "cache/texture_cache.h"
+#endif
 
 /* ---------- constants */
 
@@ -426,6 +430,150 @@ static long render_particles_part_group_bound(
 	return bound;
 }
 
+#ifdef HALO_HALO2
+/* port: (Halo 2 and Halo 3 modes) a particle whose tag holds a particle
+model's mesh (h2_particle_styles.h: an energy shell, a blast's ring) drawn as
+that mesh about its position, in its bitmap, where its sprite would be: the
+model's units times size, the level's axes. Its triangles go out as the
+sprites' quadrilaterals do, each a quadrilateral of a doubled corner, so the
+particle's shader draws them as it draws a sprite. FALSE if it has no mesh
+or it cannot be drawn: its sprite then */
+static boolean render_particle_model(
+	struct particle_definition *definition,
+	struct particle_datum const *particle,
+	real_point3d const *position,
+	real size,
+	real_argb_color const *color,
+	real fade,
+	boolean first_person)
+{
+	struct model_vertex { real_point3d point; real_point2d texture_coordinates; pixel32 color; };
+	extern void const *h2_particle_style_mesh(void const *definition);
+	unsigned short const *header = (unsigned short const *)h2_particle_style_mesh(definition);
+	struct bitmap_group *bitmap_group;
+	struct bitmap_group_sequence *sequence;
+	struct bitmap_group_sprite *sprite;
+	struct bitmap_data *bitmap;
+	float const *vertices;
+	unsigned short const *indices;
+	struct model_vertex *out;
+	long vertex_buffer_index;
+	long triangle_count, triangle;
+	pixel32 pixel;
+	real alpha;
+
+	if (!header || definition->bitmap.index == NONE || header[0] < 1 || header[1] < 3)
+		return FALSE;
+	{
+		/* (tests: HALO_H2_PARTICLE_MODEL_LOG=1 - each model drawn, a line every 30 frames) */
+		static int log = -1;
+
+		if (log < 0)
+			log = getenv("HALO_H2_PARTICLE_MODEL_LOG") != NULL;
+		if (log && (render.frame_index % 30) == 0)
+			platform_log("particle model: %ld triangles at %.2f %.2f %.2f, size %.3f, fade %.2f, colour %.2f %.2f %.2f %.2f, blend %d, age %.2f of %.2f; "
+				"object %lx node %d flags %x, its own place %.2f %.2f %.2f",
+				(long)(header[5] / 3), position->x, position->y, position->z, size, fade, color ? color->alpha : 1.0f, color ? color->red : 1.0f,
+				color ? color->green : 1.0f, color ? color->blue : 1.0f, (int)definition->shader.framebuffer_blend_function, particle->age,
+				particle->lifespan, (unsigned long)particle->object_index, (int)particle->node_index, (unsigned)particle->flags,
+				particle->position.x, particle->position.y, particle->position.z);
+	}
+	bitmap_group = bitmap_group_get(definition->bitmap.index);
+	if (particle->sequence_index < 0 || particle->sequence_index >= bitmap_group->sequences.count)
+		return FALSE;
+	sequence = TAG_BLOCK_GET_ELEMENT(&bitmap_group->sequences, particle->sequence_index, struct bitmap_group_sequence);
+	if (sequence->first_bitmap_index == NONE || sequence->sprites.count < 1)
+		return FALSE;
+	sprite = TAG_BLOCK_GET_ELEMENT(&sequence->sprites,
+		particle->frame_index >= 0 && particle->frame_index < sequence->sprites.count ? particle->frame_index : 0, struct bitmap_group_sprite);
+	if (sprite->bitmap_index == NONE)
+		return FALSE;
+	bitmap = TAG_BLOCK_GET_ELEMENT(&bitmap_group->bitmaps, sprite->bitmap_index, struct bitmap_data);
+	/* (its first model's triangles: at most a vertex buffer's) */
+	vertices = (float const *)(header + 4 + 2 * header[0]);
+	indices = (unsigned short const *)(vertices + 5 * header[1]);
+	indices += header[4];
+	triangle_count = header[5] / 3;
+	if (triangle_count < 1 || triangle_count * NUMBER_OF_VERTICES_PER_QUADRILATERAL > RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES / 2 ||
+		!_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
+	{
+		return TRUE;
+	}
+	vertex_buffer_index = rasterizer_dynamic_vertices_new(6, NUMBER_OF_VERTICES_PER_QUADRILATERAL * triangle_count);
+	if (vertex_buffer_index == NONE)
+		return TRUE;
+	out = (struct model_vertex *)rasterizer_dynamic_vertices_lock(vertex_buffer_index);
+	if (!out)
+	{
+		rasterizer_dynamic_vertices_delete(vertex_buffer_index);
+		return TRUE;
+	}
+	if (!color)
+		color = global_real_argb_white;
+	pixel = real_argb_color_to_pixel32(color);
+	alpha = definition->shader.framebuffer_blend_function && !TEST_FLAG(definition->shader.flags, 1) ?
+		fade * 255.0f : (real)(pixel >> 24) * fade;
+	pixel = (pixel & 0x00ffffff) | ((unsigned long)(byte)PIN(alpha, 0.0f, 255.0f) << 24);
+	{
+		/* (the faces turned to the viewer are drawn, as a model's are: a shell of an outer and an inner
+		skin shows its outer one from outside and its inner one from within, not both over each other.
+		HALO_H2_PARTICLE_MODEL_FACES=0: both, -1: those turned away) */
+		static int faces = 2;
+
+		if (faces == 2)
+			faces = getenv("HALO_H2_PARTICLE_MODEL_FACES") ? atoi(getenv("HALO_H2_PARTICLE_MODEL_FACES")) : 1;
+		for (triangle = 0; triangle < triangle_count; triangle++)
+		{
+			struct model_vertex *first = out;
+			short corner;
+
+			for (corner = 0; corner < NUMBER_OF_VERTICES_PER_QUADRILATERAL; corner++)
+			{
+				unsigned short index = indices[3 * triangle + (corner < 3 ? corner : 2)];
+				float const *v = vertices + 5 * (index < header[1] ? index : 0);
+				real_point3d point;
+
+				point.x = position->x + v[0] * size;
+				point.y = position->y + v[1] * size;
+				point.z = position->z + v[2] * size;
+				matrix4x3_transform_point(&render.frustum.world_to_view, &point, &out->point);
+				out->texture_coordinates.x = sprite->bounds.x0 + v[3] * (sprite->bounds.x1 - sprite->bounds.x0);
+				out->texture_coordinates.y = sprite->bounds.y0 + v[4] * (sprite->bounds.y1 - sprite->bounds.y0);
+				out->color = pixel;
+				out++;
+			}
+			if (faces)
+			{
+				/* (the viewer is the view's origin: a face is turned to it when its normal points back along the way to it) */
+				real_vector3d ab, ac, normal;
+				real facing;
+
+				ab.i = first[1].point.x - first[0].point.x, ab.j = first[1].point.y - first[0].point.y, ab.k = first[1].point.z - first[0].point.z;
+				ac.i = first[2].point.x - first[0].point.x, ac.j = first[2].point.y - first[0].point.y, ac.k = first[2].point.z - first[0].point.z;
+				cross_product3d(&ab, &ac, &normal);
+				facing = normal.i * first[0].point.x + normal.j * first[0].point.y + normal.k * first[0].point.z;
+				if ((faces > 0) == (facing > 0.0f))
+					first[1].point = first[2].point = first[3].point = first[0].point;
+			}
+		}
+	}
+	rasterizer_dynamic_vertices_unlock(vertex_buffer_index);
+	rasterizer_dynamic_unlit_geometry_draw(
+		(struct shader const *)&definition->shader,
+		bitmap,
+		NULL,
+		-NUMBER_OF_VERTICES_PER_QUADRILATERAL,
+		vertex_buffer_index,
+		2 * triangle_count,
+		position,
+		/* (render_sprite.c's: the vertices are the view's, and the first-person weapon's) */
+		FLAG(5) | (first_person ? FLAG(7) : 0));
+	rasterizer_dynamic_vertices_delete(vertex_buffer_index);
+
+	return TRUE;
+}
+#endif
+
 void render_particles(
 	void)
 {
@@ -712,6 +860,7 @@ void render_particles(
 											rendered_particle[particle_run_index].particle_index,
 											thinning))
 									{
+										HALO2(if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
 										build_sprite(
 											&sprite_data,
 											definition->sprite_orientation,

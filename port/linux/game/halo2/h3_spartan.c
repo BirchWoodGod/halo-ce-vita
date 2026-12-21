@@ -3916,6 +3916,175 @@ H3_ALIGN void h3_spartan_log_permutations(void)
 	h3_cache_close(cache);
 }
 
+/* ---------- public code: a particle model's mesh (h3_effects.inc)
+
+A particle model ('pmdf') holds a render geometry as a model does, at other
+offsets: its meshes at 4, its compression at 0x10, its resource at 0x7C. Its
+first mesh is read: each vertex's position and texture coordinates (five
+floats), its triangles as a list. Its resource may hold no index buffer:
+the vertices are then in drawing order, a list or a strip as the mesh's
+index buffer kind (a byte at 0x30) says. FALSE if it cannot be; the caller
+frees both with free */
+H3_ALIGN boolean h3_particle_model_read(struct h3_cache *cache, long tag, float **vertices_out, long *vertex_count_out,
+	unsigned short **triangles_out, long *triangle_count_out)
+{
+	enum { PMDF_MESHES = 0x04, PMDF_COMPRESSION = 0x10, PMDF_RESOURCE = 0x7C, INDEX_TRIANGLE_LIST = 3 };
+	struct h3_cache_tag t;
+	struct h3_resource geometry;
+	struct h3_page_request requests[2];
+	unsigned char mesh[MODE_MESH_SIZE];
+	unsigned char *vertex_bytes = NULL, *index_bytes = NULL;
+	unsigned long meshes = 0, compression = 0, parts = 0, kind, at, definition, data;
+	unsigned long vertex_offset = 0, vertex_size = 0, index_offset = 0, index_size = 0;
+	long mesh_count = 0, compression_count = 0, part_count = 0, vertex_count = 0, index_count = 0, request_count = 0, p, v, added = 0;
+	short stride = 0, vertex_buffer, index_buffer;
+	int index_kind = 0;
+	float bounds[10], *vertices = NULL;
+	unsigned short *triangles = NULL;
+	char why[128] = "";
+	boolean ok = FALSE;
+
+	*vertices_out = NULL, *triangles_out = NULL;
+	*vertex_count_out = *triangle_count_out = 0;
+	memset(&geometry, 0, sizeof(geometry));
+	memset(mesh, 0, sizeof(mesh));
+	if (!h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'pmdf' ||
+		!h3_cache_block(cache, t.address + PMDF_MESHES, MODE_MESH_SIZE, &mesh_count, &meshes) || mesh_count < 1 ||
+		!h3_cache_block(cache, t.address + PMDF_COMPRESSION, MODE_COMPRESSION_SIZE, &compression_count, &compression) || compression_count < 1 ||
+		!h3_cache_read(cache, compression + 4, sizeof(bounds), bounds) ||
+		!h3_cache_read(cache, meshes, MODE_MESH_SIZE, mesh) ||
+		!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, t.address + PMDF_RESOURCE) & 0xFFFF), &geometry))
+	{
+		return FALSE;
+	}
+	vertex_buffer = read16(mesh + 0x18);
+	index_buffer = read16(mesh + 0x28);
+	index_kind = mesh[0x30];
+	if (geometry.page[0] == NONE || vertex_buffer < 0 || (unsigned long)vertex_buffer >= h3_resource_read32(&geometry, geometry.root + 0x18) ||
+		!h3_resource_pointer(&geometry, geometry.root + 0x1C, &kind, &at) || kind != 2 ||
+		!h3_resource_pointer(&geometry, at + 12 * (unsigned long)vertex_buffer, &kind, &definition) || kind != 2 ||
+		!h3_resource_pointer(&geometry, definition + 0x14, &kind, &data) || kind != 4)
+	{
+		snprintf(why, sizeof(why), "no vertex buffer %d", (int)vertex_buffer);
+		goto done;
+	}
+	vertex_count = (long)h3_resource_read32(&geometry, definition);
+	stride = (short)(h3_resource_read32(&geometry, definition + 4) >> 16);
+	vertex_size = h3_resource_read32(&geometry, definition + 8);
+	vertex_offset = data;
+	/* (a particle model's own vertex is 16 bytes on the 360: the position's four shorts and the texture
+	coordinates' two, as a model's begin, then a packed normal; a model's 24 to 44 bytes are read too) */
+	if (vertex_count < 3 || vertex_count > 0xFFFF || (stride != 16 && stride != 20 && stride != 24 && stride != 32 && stride != 36 && stride != 44) ||
+		(unsigned long)vertex_count * (unsigned long)stride > vertex_size || vertex_offset > geometry.size[0] ||
+		vertex_size > geometry.size[0] - vertex_offset)
+	{
+		snprintf(why, sizeof(why), "its vertices are not a model's");
+		goto done;
+	}
+	if (index_buffer >= 0 && (unsigned long)index_buffer < h3_resource_read32(&geometry, geometry.root + 0x24) &&
+		h3_resource_pointer(&geometry, geometry.root + 0x28, &kind, &at) && kind == 2 &&
+		h3_resource_pointer(&geometry, at + 12 * (unsigned long)index_buffer, &kind, &definition) && kind == 2 &&
+		h3_resource_pointer(&geometry, definition + 0x10, &kind, &data) && kind == 4)
+	{
+		index_kind = (int)h3_resource_read32(&geometry, definition);
+		index_size = h3_resource_read32(&geometry, definition + 4);
+		index_offset = data;
+		if (index_offset > geometry.size[0] || index_size > geometry.size[0] - index_offset)
+			index_size = 0;
+	}
+	vertex_bytes = malloc(vertex_size);
+	index_bytes = index_size ? malloc(index_size) : NULL;
+	if (!vertex_bytes || (index_size && !index_bytes))
+		goto done;
+	memset(requests, 0, sizeof(requests));
+	requests[request_count].page = geometry.page[0];
+	requests[request_count].offset = geometry.offset[0] + vertex_offset;
+	requests[request_count].size = vertex_size;
+	requests[request_count++].out = vertex_bytes;
+	if (index_size)
+	{
+		requests[request_count].page = geometry.page[0];
+		requests[request_count].offset = geometry.offset[0] + index_offset;
+		requests[request_count].size = index_size;
+		requests[request_count++].out = index_bytes;
+	}
+	if (!h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL))
+		goto done;
+	if (h3_cache_is_x360(cache))
+	{
+		/* (the position and texture coordinates' six shorts made little-endian, each vertex) */
+		for (v = 0; v < vertex_count; v++)
+			h3x_swap16(vertex_bytes + (unsigned long)stride * (unsigned long)v, 12);
+		if (index_bytes)
+			h3x_swap16(index_bytes, index_size);
+	}
+	index_count = index_size ? (long)(index_size / 2) : vertex_count;
+	vertices = malloc((unsigned long)vertex_count * 5 * sizeof(float));
+	triangles = malloc((unsigned long)index_count * 3 * sizeof(unsigned short));
+	if (!vertices || !triangles)
+		goto done;
+	for (v = 0; v < vertex_count; v++)
+	{
+		unsigned char const *in = vertex_bytes + (unsigned long)stride * (unsigned long)v;
+		int k;
+
+		for (k = 0; k < 3; k++)
+			vertices[5 * v + k] = bounds[2 * k] + (float)(unsigned short)read16(in + 2 * k) / 65535.0f * (bounds[2 * k + 1] - bounds[2 * k]);
+		for (k = 0; k < 2; k++)
+			vertices[5 * v + 3 + k] = bounds[6 + 2 * k] + (float)(unsigned short)read16(in + 8 + 2 * k) / 65535.0f * (bounds[6 + 2 * k + 1] - bounds[6 + 2 * k]);
+	}
+	/* (a mesh with no parts is all of its indices) */
+	if (!h3_cache_block(cache, meshes, MODE_PART_SIZE, &part_count, &parts))
+		part_count = 0;
+	for (p = 0; p < (part_count > 0 ? part_count : 1); p++)
+	{
+		unsigned char const *e = part_count > 0 ? h3_cache_at(cache, parts + MODE_PART_SIZE * (unsigned long)p, MODE_PART_SIZE) : NULL;
+		long first = e ? (unsigned short)read16(e + 4) : 0, count = e ? (unsigned short)read16(e + 6) : part_count > 0 ? 0 : index_count, k;
+
+		if (first > index_count || count > index_count - first)
+			continue;
+		for (k = 0; k + 2 < count; k += index_kind == INDEX_TRIANGLE_LIST ? 3 : 1)
+		{
+			unsigned short corner[3];
+			int c;
+
+			for (c = 0; c < 3; c++)
+				corner[c] = index_bytes ? ((unsigned short const *)index_bytes)[first + k + c] : (unsigned short)(first + k + c);
+			if (corner[0] == corner[1] || corner[1] == corner[2] || corner[0] == corner[2] || corner[0] >= vertex_count ||
+				corner[1] >= vertex_count || corner[2] >= vertex_count)
+			{
+				continue;
+			}
+			triangles[3 * added] = corner[0];
+			triangles[3 * added + 1] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[2] : corner[1];
+			triangles[3 * added + 2] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[1] : corner[2];
+			added++;
+		}
+	}
+	ok = added > 0;
+done:
+	if (getenv("HALO_H3_FX_DEBUG"))
+		platform_log("h3 spartan: particle model %s: %ld vertices (stride %d, buffer %d of %lu), indices %ld (buffer %d of %lu, kind %d, "
+			"vertex kind %d), %ld parts, %ld triangles%s%s", h3_cache_tag_name(cache, tag), vertex_count, (int)stride, (int)vertex_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x18), index_count, (int)index_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x24), index_kind, (int)mesh[0x2E], part_count, added, ok ? "" : ": not read: ",
+			ok ? "" : why);
+	free(vertex_bytes);
+	free(index_bytes);
+	h3_resource_free(&geometry);
+	if (!ok)
+	{
+		free(vertices);
+		free(triangles);
+		return FALSE;
+	}
+	*vertices_out = vertices;
+	*vertex_count_out = vertex_count;
+	*triangles_out = triangles;
+	*triangle_count_out = added;
+	return TRUE;
+}
+
 /* ---------- public code: bitmaps read whole (h3_hud.c)
 
 A bitmap tag's first image's top level as RGBA, for the HUD's sprite sheets
