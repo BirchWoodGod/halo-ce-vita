@@ -10318,6 +10318,7 @@ extern void (*halo_h3_frame_float)(int on);
 extern void (*halo_h3_frame_effects_mark)(void);
 extern void (*halo_h3_frame_particles_mark)(void);
 extern void (*halo_h3_frame_keep)(void);
+extern int (*halo_h3_frame_device)(void);
 
 enum
 {
@@ -10339,6 +10340,7 @@ static struct
 	GLsizei width, height;
 	GLuint float_texture;
 	GLsizei float_width, float_height;
+	int float_samples;
 	BOOL float_on, failed;
 	/* (the frame before its effects, h3_frame_effects_mark: kept this frame) */
 	GLuint before;
@@ -10381,6 +10383,18 @@ static GLuint h3_frame_program_make(const char *vertex, const char *fragment, co
 
 static BOOL h3_frame_ready(GLsizei width, GLsizei height);
 
+
+/* (display.anti_aliasing's multisampling - the default on the 64-bit builds: the frame and its depth are drawn into
+multisampled renderbuffers, and their textures hold nothing drawn since the last resolve. The pass and its copies read
+the textures: resolved first; and the pass's result goes where the frame is drawn, the renderbuffer, or the display
+shows the frame as it was before the pass - no exposure, no atmosphere, a sky dome lit by its inscatter alone black) */
+static GLuint h3_frame_scene_framebuffer(struct render_target_entry *back_buffer, struct render_target_entry *depth)
+{
+	if (back_buffer->target.samples)
+		return framebuffer_find(back_buffer->target.multisample, depth && depth->target.samples ? depth->target.multisample : 0, TRUE);
+	return framebuffer_get(back_buffer->target.texture, depth ? depth->target.texture : 0);
+}
+
 /* (h3_frame_effects_begin, before the effects) the float frame as it stands
 copied: the pass exposes it and adds what was drawn after as it is */
 static void h3_frame_effects_mark(void)
@@ -10404,6 +10418,7 @@ static void h3_frame_effects_mark(void)
 
 		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+		render_target_resolve(&back_buffer->target);
 		glDisable(GL_SCISSOR_TEST);
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.before, 0));
@@ -10451,6 +10466,7 @@ static void h3_frame_particles_mark(void)
 	scissor = glIsEnabled(GL_SCISSOR_TEST);
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+	render_target_resolve(&back_buffer->target);
 	glDisable(GL_SCISSOR_TEST);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.particles, 0));
@@ -10473,7 +10489,8 @@ static void h3_frame_float(int on)
 	if (!back_buffer)
 		return;
 	if ((on != 0) == (h3_frame_state.float_on != 0) && (!on || (h3_frame_state.float_texture == back_buffer->target.texture &&
-		h3_frame_state.float_width == (GLsizei)back_buffer->target.gl_width && h3_frame_state.float_height == (GLsizei)back_buffer->target.gl_height)))
+		h3_frame_state.float_width == (GLsizei)back_buffer->target.gl_width && h3_frame_state.float_height == (GLsizei)back_buffer->target.gl_height &&
+		h3_frame_state.float_samples == back_buffer->target.samples)))
 	{
 		return;
 	}
@@ -10484,6 +10501,16 @@ static void h3_frame_float(int on)
 	else
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height,
 			0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+	/* (and the multisampled renderbuffer the frame is drawn into, when there is one: the same room above white) */
+	if (back_buffer->target.samples && back_buffer->target.multisample)
+	{
+		glBindRenderbuffer(GL_RENDERBUFFER, back_buffer->target.multisample);
+		glRenderbufferStorageMultisample(GL_RENDERBUFFER, back_buffer->target.samples, on ? GL_RGBA16F : GL_RGBA8,
+			(GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height);
+		glBindRenderbuffer(GL_RENDERBUFFER, 0);
+		back_buffer->target.unresolved = FALSE;
+	}
+	h3_frame_state.float_samples = back_buffer->target.samples;
 	h3_frame_state.float_on = on != 0;
 	h3_frame_state.float_texture = back_buffer->target.texture;
 	h3_frame_state.float_width = (GLsizei)back_buffer->target.gl_width;
@@ -10907,12 +10934,13 @@ static void h3_frame_keep(void)
 		h3_frame_state.kept_width = width;
 		h3_frame_state.kept_height = height;
 	}
+	render_target_resolve(&back_buffer->target);
 	glDisable(GL_SCISSOR_TEST);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.kept, 0));
 	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, depth ? depth->target.texture : 0));
+	glBindFramebuffer(GL_FRAMEBUFFER, h3_frame_scene_framebuffer(back_buffer, depth));
 	xgpu_gl_state_invalidate();
 }
 
@@ -10941,6 +10969,8 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	scale_x = back_buffer->target.scale[0];
 	scale_y = back_buffer->target.scale[1];
+	render_target_resolve(&back_buffer->target);
+	render_target_resolve(&depth->target);
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_STENCIL_TEST);
 	glDisable(GL_CULL_FACE);
@@ -11133,7 +11163,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 
 	/* the composite, into the frame */
 	program = h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM];
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	if (back_buffer->target.samples)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_find(back_buffer->target.multisample, 0, TRUE));
+		back_buffer->target.unresolved = TRUE;
+	}
+	else
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glViewport(0, 0, width, height);
 	glUseProgram(program);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -11181,13 +11217,20 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, depth->target.texture));
+	glBindFramebuffer(GL_FRAMEBUFFER, h3_frame_scene_framebuffer(back_buffer, depth));
 	xgpu_gl_state_invalidate();
 }
 
 
+/* (h3_frame.c: whether this device can run the pass - not while another renderer draws the frame) */
+static int h3_frame_device(void)
+{
+	return device.gl_ready != 0;
+}
+
 __attribute__((constructor)) static void halo3_frame_install(void)
 {
+	halo_h3_frame_device = h3_frame_device;
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
 	halo_h3_frame_effects_mark = h3_frame_effects_mark;
