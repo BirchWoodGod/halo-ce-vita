@@ -29,7 +29,9 @@ Clients use the windowed game (--renderer gl) unless --null-clients.
 
 Addresses: the server's game listens at UDP/TCP 5150 (5160 for Delta), so
 only one match runs on a machine at a time (wrap the command
-in lockf/flock on a shared lock file if others test there too). On Linux the
+in lockf/flock on a shared lock file if others test there too), unless
+--port-base N moves every copy's game ports to N on (HALO_TEST_PORT_BASE:
+5150 at N, 5160 at N + 10), when matches on other bases run side by side. On Linux the
 server is at 127.0.0.2 and clients use 127.0.0.<10 + n> (the whole 127/8 is
 loopback); on macOS all use 127.0.0.1, where the server tells them apart by their ports (a server takes one
 machine per address from elsewhere, but any number from loopback). Nothing
@@ -88,6 +90,10 @@ def data_folder(folder, halo_maps, title_maps, playlist):
     return data
 
 
+# (--port-base: every copy's game ports moved there, HALO_TEST_PORT_BASE)
+PORT_BASE = 0
+
+
 def environment(folder, data, renderer, extra, pack="halo2"):
     for name in ("home", "save", "logs", "shots"):
         (folder / name).mkdir(parents=True, exist_ok=True)
@@ -96,6 +102,9 @@ def environment(folder, data, renderer, extra, pack="halo2"):
         "HOME": str(folder / "home"),
         "HALO_DATA_ROOT": str(data),
         "HALO_SAVE_ROOT": str(folder / "save"),
+        # (its own settings: on Linux config.toml is otherwise beside the
+        # executable, shared by every copy of the build)
+        "HALO_CONFIG_PATH": str(folder / "save" / "config.toml"),
         "HALO_LOG_ROOT": str(folder / "logs"),
         "HALO_SCREENSHOT_DIR": str(folder / "shots"),
         "HALO_NET_ONLINE": "false",
@@ -119,6 +128,8 @@ def environment(folder, data, renderer, extra, pack="halo2"):
     for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "LD_LIBRARY_PATH"):
         if name in os.environ:
             env[name] = os.environ[name]
+    if PORT_BASE:
+        env["HALO_TEST_PORT_BASE"] = str(PORT_BASE)
     env.update(extra)
     return env
 
@@ -207,12 +218,16 @@ def main():
                         help="with --game-list: the clients start in Halo 2 mode with the server's invite, as a "
                         "copy started again for a game of another title's list does (HALO_TITLE_JOIN), its menus "
                         "up (no network test)")
+    parser.add_argument("--port-base", type=int, default=0, metavar="N",
+                        help="every copy's game ports moved to N on (HALO_TEST_PORT_BASE; 0: 5150)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
     parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client (@N:NAME=VALUE for "
                         "client N alone)")
     args = parser.parse_args()
+    global PORT_BASE
+    PORT_BASE = args.port_base
     title_maps = args.h3_maps if args.title == 3 else args.h2_maps
     if not title_maps:
         parser.error(f"--title {args.title} needs --h{args.title}-maps")

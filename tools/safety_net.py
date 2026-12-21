@@ -676,9 +676,15 @@ def main():
                         help="an argument configure.py builds the head with (--head-configure=--halo2: Halo 1 "
                              "unchanged in a build with Halo 2 mode)")
     parser.add_argument("--xvfb", help="Linux: an Xvfb display for the games (:96)")
+    parser.add_argument("--port-base", type=int, default=0, metavar="N",
+                        help="the games' ports moved to N on (HALO_TEST_PORT_BASE; 0: 5150), so runs on other "
+                        "bases go side by side")
     parser.add_argument("--keep", action="store_true", help="keep the scratch folder (the games' logs)")
     parser.add_argument("--forget", action="store_true", help="throw away what earlier runs kept, and the clone")
     arguments = parser.parse_args()
+    if arguments.port_base:
+        # (read by test_determinism.py and renderer_gate.py, imported below)
+        os.environ["HALO_TEST_PORT_BASE"] = str(arguments.port_base)
 
     run = Run(arguments)
     # (a --work folder is only ever one this tool made: it holds the marker,

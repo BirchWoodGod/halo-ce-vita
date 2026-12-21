@@ -3502,6 +3502,19 @@ static void config_path(char *path, size_t size)
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 	char folder[1024];
 #endif
+#if !defined(HALO_RELEASE) && !defined(HALO_XBOX_CONSOLE)
+	/* (tests: HALO_CONFIG_PATH, a test copy's own config.toml, wherever
+	the rest would look; on Linux the settings are beside the executable
+	when that folder can be written, so test copies of one build would
+	share them otherwise) */
+	const char *test_path = getenv("HALO_CONFIG_PATH");
+
+	if (test_path && *test_path)
+	{
+		snprintf(path, size, "%s", test_path);
+		return;
+	}
+#endif
 #if defined(__APPLE__) && !defined(HALO_XBOX_CONSOLE)
 	const char *save_root = getenv("HALO_SAVE_ROOT");
 
