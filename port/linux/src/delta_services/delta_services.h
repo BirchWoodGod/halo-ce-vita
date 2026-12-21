@@ -1,7 +1,7 @@
 /*
 DELTA_SERVICES.H
 
-Delta 2.0's shape: one network for every title the engine plays. Each
+Delta's shape: one network for every title the engine plays. Each
 online feature is one Delta service, and each title reaches it through a
 thin adapter (adapters/): Halo CE through today's calls, Project Ark's Halo 2
 and Halo 3 menus through their menu data providers, and the native cores'

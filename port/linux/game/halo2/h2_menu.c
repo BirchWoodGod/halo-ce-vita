@@ -4359,9 +4359,17 @@ static void h2_menu_campaign_refresh(short screen)
 	if (h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		struct ark_menu_live live;
 		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), rows = found > 0 ? found : 1;
 
 		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("FRIENDS"));
+		/* (the player first: their name, and Delta's line for them -
+		signed in or not, friends on, the playlist - beside it) */
+		ark_halo2_menu_live(player_models_first_profile(), &live);
+		snprintf(shown->items[count], sizeof(shown->items[0]), "%s", live.player.name);
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
+		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
+		count++;
 		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
 		{
 			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
@@ -5665,23 +5673,23 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad.states[0][0] = 0;
 		rows = 1;
 	}
-	/* (Delta: the profile's FRIENDS last, how many are on in its state's
-	column; ark_halo2.c) */
+	/* (Delta: the profile's FRIENDS last, how many are on in its name;
+	ark_halo2.c) */
 	if (rows < H2_MENU_MAXIMUM_ITEMS)
 	{
 		struct delta_social_summary summary;
 
 		delta_social_summarize(&summary);
-		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
+		if (summary.state == DELTA_SERVICE_OK && summary.friends)
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s (%d ONLINE)", h2_menu_words("FRIENDS"), summary.online);
+		else
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
 		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
 		h2_menu_squad.games[rows] = NONE;
 		h2_menu_squad.maps[rows][0] = 0;
 		h2_menu_squad.type_words[rows][0] = 0;
-		if (summary.state == DELTA_SERVICE_OK)
-			snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d", summary.online, summary.friends);
-		else
-			h2_menu_squad.states[rows][0] = 0;
+		h2_menu_squad.states[rows][0] = 0;
 		rows++;
 	}
 	return rows;
