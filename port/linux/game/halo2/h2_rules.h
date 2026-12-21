@@ -22,6 +22,9 @@ void h2_rules_map_loaded(char const *map_name);
 
 /* a Halo 2 level is loaded (its scenario named "h2\...") */
 boolean h2_rules_level(void);
+/* (game_engine_slayer.c) whether a kill changes the killer's and the dead
+player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
+boolean h2_rules_speed_for_score(void);
 
 /* (game_engine_king.c) King counts the hill's time for its only holder: a
 Halo 2 level's */

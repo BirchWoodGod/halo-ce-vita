@@ -2321,6 +2321,26 @@ short h2_rules_time_limit(
 	return options_time_limit;
 }
 
+/* (game_engine_slayer.c, a kill) whether a kill changes the players' speeds:
+Halo CE's Slayer makes a player who dies 0.1 faster, up to 1.5 times, and one
+who kills slower, down to 0.9, and with its stock variants never brings them
+back. Halo 2 and Halo 3 have no such rule: a player runs at his game type's
+speed all game. On their levels it made a player who died a few times run
+far too fast (five deaths: 3.4 world units a second, not 2.25).
+HALO_H2_SPEED_FOR_SCORE=1: as Halo CE */
+boolean h2_rules_speed_for_score(
+	void)
+{
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_SPEED_FOR_SCORE") && atoi(getenv("HALO_H2_SPEED_FOR_SCORE")) != 0;
+	if (kept)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+}
+
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
