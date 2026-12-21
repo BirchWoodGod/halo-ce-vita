@@ -1149,6 +1149,16 @@ static void server_list_menu_update(
 			widget->parameters.list.number_of_items = (word)(displayed_server_count + 1);
 			if (direct_ip_chosen || displayed_server_count == 0)
 				widget->parameters.list.selected_list_item_index = (short)displayed_server_count;
+			/* the highlight goes with it: a game found moves DIRECT IP down a
+			row, and the row left highlighted would not be the one A opens */
+			if (widget->focused_child && widget->parameters.list.selected_list_item_index >= 0)
+			{
+				struct widget_instance *chosen = widget_instance_get_nth_child(
+					widget, widget->parameters.list.selected_list_item_index);
+
+				if (chosen)
+					widget->focused_child = chosen;
+			}
 		}
 
 		for (item = widget->child, item_index = 0;
