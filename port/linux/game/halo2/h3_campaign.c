@@ -9576,12 +9576,109 @@ static struct
 	long kills, taken;
 	/* (h3-play round 2: a mission's - the player killed in an enabled kill trigger or below the made BSP's world) */
 	long campaign_kills, campaign_put_back, campaign_unplaced;
+	/* (a multiplayer level's add_recycling_volume: the volume, how many things it may keep) */
+	struct h3s_volume recycling;
+	short recycling_most;
+	boolean recycling_set;
+	long recycled, recycling_tick;
 } h3k;
 
 /* (h3-camp5, the play harness) the put-backs so far */
 static long campaign_put_backs(void)
 {
 	return h3k.campaign_put_back;
+}
+
+/* a trigger volume of the scenario's, read */
+static boolean kill_volume_read(struct h3_cache *cache, unsigned long volumes, long volume_count, long index, struct h3s_volume *o)
+{
+	unsigned char const *v;
+	int k;
+
+	if (index < 0 || index >= volume_count ||
+		!(v = h3_cache_at(cache, volumes + H3S_VOLUME_SIZE * (unsigned long)index, H3S_VOLUME_SIZE)))
+	{
+		return FALSE;
+	}
+	snprintf(o->name, sizeof(o->name), "%s", h3_cache_string(cache, get32(v)));
+	for (k = 0; k < 3; k++)
+	{
+		o->forward[k] = getf(v + 0xC + 4 * k);
+		o->up[k] = getf(v + 0x18 + 4 * k);
+		o->corner[k] = getf(v + 0x24 + 4 * k);
+		o->extents[k] = getf(v + 0x30 + 4 * k);
+		if (!(o->extents[k] >= 0.0f && o->extents[k] < 1e6f))
+			o->extents[k] = 0.0f;
+	}
+	o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
+	o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
+	o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
+	return TRUE;
+}
+
+/* A multiplayer level's scripts are not run here (h3_level.c gathers a
+mission's alone). Construct's, Guardian's, Narrows' and Epitaph's do one
+thing, every ten seconds for as long as the level is played:
+(add_recycling_volume garbage 0 5), a trigger volume far under the level
+that keeps none of what falls in. That call is looked for and done here
+(recycling_update). HALO_H3_RECYCLING=0: not, what falls stays */
+static void recycling_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long count = 0, volume_count = 0, i;
+	unsigned long elements = 0, volumes = 0, size = 0, bytes = 0;
+	unsigned char *expressions = NULL;
+	char *strings = NULL;
+
+	if (getenv("HALO_H3_RECYCLING") && !atoi(getenv("HALO_H3_RECYCLING")))
+		return;
+	/* (a level with no scripts keeps an empty table of expressions) */
+	if (!h3_cache_block(cache, scenario + H3S_SCNR_SCRIPTS, H3S_SCRIPT_SIZE, &count, &elements) || count < 1 ||
+		!h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &volume_count, &volumes) ||
+		!h3_cache_block(cache, scenario + H3S_SCNR_EXPRESSIONS, H3S_EXPRESSION_SIZE, &count, &elements) || count < 1 ||
+		count > H3S_MAXIMUM_EXPRESSIONS || !h3_cache_data(cache, scenario + H3S_SCNR_STRINGS, &size, &bytes) || size < 1 || size > 0x400000)
+	{
+		return;
+	}
+	expressions = malloc((size_t)count * H3S_EXPRESSION_SIZE);
+	strings = malloc(size + 1);
+	if (expressions && strings && h3_cache_read(cache, elements, (unsigned long)count * H3S_EXPRESSION_SIZE, expressions) &&
+		h3_cache_read(cache, bytes, size, strings))
+	{
+		strings[size] = 0;
+		for (i = 0; i < count && !h3k.recycling_set; i++)
+		{
+			unsigned char const *e = expressions + H3S_EXPRESSION_SIZE * i;
+			unsigned long at, words[2];
+			int k;
+
+			if (get16(e) == 0 || (get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP)
+				continue;
+			/* (the function's name, then its volume and how many it keeps) */
+			at = get32(e + 0x10) & 0xFFFF;
+			if (at >= (unsigned long)count || get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC) >= size ||
+				strcmp(strings + get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC), "add_recycling_volume"))
+			{
+				continue;
+			}
+			for (k = 0; k < 2; k++)
+			{
+				at = get32(expressions + H3S_EXPRESSION_SIZE * at + 8) & 0xFFFF;
+				if (at >= (unsigned long)count)
+					break;
+				words[k] = get16(expressions + H3S_EXPRESSION_SIZE * at + 0x10);
+			}
+			if (k == 2 && kill_volume_read(cache, volumes, volume_count, (short)words[0], &h3k.recycling))
+			{
+				h3k.recycling_most = (short)words[1];
+				h3k.recycling_set = TRUE;
+				platform_log("h3 level: recycling volume %s: keeps %d, corner %.1f %.1f %.1f, extents %.1f %.1f %.1f", h3k.recycling.name,
+					(int)h3k.recycling_most, h3k.recycling.corner[0], h3k.recycling.corner[1], h3k.recycling.corner[2],
+					h3k.recycling.extents[0], h3k.recycling.extents[1], h3k.recycling.extents[2]);
+			}
+		}
+	}
+	free(expressions);
+	free(strings);
 }
 
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
@@ -9594,6 +9691,9 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	h3k.count = 0;
 	h3k.map[0] = 0;
 	h3k.multiplayer = FALSE;
+	h3k.recycling_set = FALSE;
+	h3k.recycled = 0;
+	h3k.recycling_tick = 0;
 	if (!cache || odst)
 		return;
 	/* (a multiplayer level's alone: a mission's are its scripts' to enable
@@ -9623,6 +9723,8 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 			return;
 	}
 	snprintf(h3k.map, sizeof(h3k.map), "%s", h3_cache_name(cache));
+	if (h3k.multiplayer)
+		recycling_gather(cache, scenario);
 	if (!h3_cache_block(cache, scenario + H3K_SCNR_KILL_TRIGGERS, 2, &count, &elements) || count <= 0 ||
 		!h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &volume_count, &volumes))
 	{
@@ -9631,30 +9733,11 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	for (i = 0; i < count && h3k.count < H3K_MAXIMUM; i++)
 	{
 		short index = h3_cache_read16(cache, elements + 2 * (unsigned long)i);
-		unsigned char const *v;
-		struct h3s_volume *o;
-		int k;
+		struct h3s_volume *o = &h3k.volumes[h3k.count];
 
-		if (index < 0 || index >= volume_count ||
-			!(v = h3_cache_at(cache, volumes + H3S_VOLUME_SIZE * (unsigned long)index, H3S_VOLUME_SIZE)))
-		{
+		if (!kill_volume_read(cache, volumes, volume_count, index, o))
 			continue;
-		}
-		h3k.index[h3k.count] = index;
-		o = &h3k.volumes[h3k.count++];
-		snprintf(o->name, sizeof(o->name), "%s", h3_cache_string(cache, get32(v)));
-		for (k = 0; k < 3; k++)
-		{
-			o->forward[k] = getf(v + 0xC + 4 * k);
-			o->up[k] = getf(v + 0x18 + 4 * k);
-			o->corner[k] = getf(v + 0x24 + 4 * k);
-			o->extents[k] = getf(v + 0x30 + 4 * k);
-			if (!(o->extents[k] >= 0.0f && o->extents[k] < 1e6f))
-				o->extents[k] = 0.0f;
-		}
-		o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
-		o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
-		o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
+		h3k.index[h3k.count++] = index;
 		platform_log("h3 level: kill trigger %s (volume %d): corner %.1f %.1f %.1f, extents %.1f %.1f %.1f, forward %.2f %.2f %.2f, up %.2f %.2f %.2f",
 			o->name, (int)index, o->corner[0], o->corner[1], o->corner[2], o->extents[0], o->extents[1], o->extents[2], o->forward[0],
 			o->forward[1], o->forward[2], o->up[0], o->up[1], o->up[2]);
@@ -9899,6 +9982,44 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+/* what lies in the level's recycling volume past the number it keeps -
+loose weapons and equipment, bodies no player watches - taken, every ten
+seconds as the level's script asks. Vehicles are not: one past the edge
+falls on (above) */
+static void recycling_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long tick = (long)game_time_get(), found = 0;
+
+	if (!h3k.recycling_set || (tick >= h3k.recycling_tick && tick < h3k.recycling_tick + 300))
+		return;
+	h3k.recycling_tick = tick;
+	object_iterator_new(&iterator, _object_mask_biped | _object_mask_item, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		if (object->object.parent_object_index != NONE || !kill_volume_holds(&h3k.recycling, &object->object.bounding_sphere_center))
+			continue;
+		if (object->object.type == _object_type_biped)
+		{
+			long player_index = ((struct unit_datum *)object)->unit.player_index;
+
+			if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				(player_index != NONE && player_get(player_index)->unit_index == iterator.index))
+			{
+				continue;
+			}
+		}
+		if (found++ < h3k.recycling_most)
+			continue;
+		platform_log("h3 level: recycling volume %s took %s %08lx at %.1f %.1f %.1f", h3k.recycling.name,
+			tag_get_name(object->definition_index), (unsigned long)iterator.index, object->object.bounding_sphere_center.x,
+			object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z);
+		object_delete(iterator.index);
+		h3k.recycled++;
+	}
+}
+
 void h3_kill_volumes_update(void)
 {
 	enum { PLAYERS = 16 };
@@ -9918,6 +10039,7 @@ void h3_kill_volumes_update(void)
 		campaign_kills_update();
 		return;
 	}
+	recycling_update();
 	if (!h3k.count && !floor_rule)
 		return;
 	bsp = global_structure_bsp_get();
