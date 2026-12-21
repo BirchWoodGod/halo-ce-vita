@@ -75,7 +75,9 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_build_heap.h"
 #include "cutscene/cinematics.h"
 #include "interface/hud_messaging.h"
-#include "../medal_hud.h"
+#include "h2_font.h"
+#include "h2_rules.h"
+#include "h2_heap.h"
 
 #include <math.h>
 #include <wchar.h>
@@ -273,8 +275,11 @@ static void h2_hud_loaded_discard(void)
 it, not held until the next Halo 2 level's HUD is made: their user RAM (the
 side blocks) the next level's make's (an insider.5 tester's Vita: Turf's
 held into Zanzibar's make, which ran the system out of user RAM) */
+static void h2_hud_pictures_let_go(void);
+
 void h2_hud_map_unloaded(void)
 {
+	h2_hud_pictures_let_go();
 	if (h2_hud_loaded.count)
 		platform_log("h2 hud: %ld textures (%lu KB) let go with the map", h2_hud_loaded.count, h2_hud_loaded.bytes / 1024);
 	h2_hud_loaded_discard();
@@ -894,6 +899,36 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 	point->x = (short)(x + widget->offset[0] * s);
 	point->y = (short)(y + widget->offset[1] * s);
 	*scale = s;
+}
+
+/* (hud_messaging.c) a Halo 2 level's printed lines (the kill feed, the
+pickups) as Halo 2 writes them, Kirk's Halo 2 decompilation's HUD
+messages: from its HUD's top left (this HUD's corner, h2_hud_point), 60 of
+the Xbox's pixels down (35 split), in its HUD globals' light blue, solid
+(the line's alpha the player's HUD's), kept for its up time and faded
+over its fade time, each line its spacing times a line's height below the
+last; FALSE on a Halo CE level or with no HUD globals read */
+boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_parameters_definition *style, point2d *point)
+{
+	real_argb_color color;
+	real up, fade, spacing;
+	real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	real s = h2_hud_view_scale(height), margin = 0.05f * height;
+
+	(void)local_player_index;
+	if (!h2_rules_hud_message_style(&color, &up, &fade, &spacing))
+		return FALSE;
+	style->text_color.alpha = 1.0f;
+	style->text_color.red = color.red;
+	style->text_color.green = color.green;
+	style->text_color.blue = color.blue;
+	style->up_time = up;
+	style->fade_time = fade;
+	style->spacing = spacing;
+	/* (Halo 2's units twice the Xbox's pixels: h2_hud_view_scale) */
+	point->x = (short)h2_hud_floor(margin + 0.5f);
+	point->y = (short)h2_hud_floor(margin + (local_player_count() > 1 ? 70.0f : 120.0f) * s + 0.5f);
+	return TRUE;
 }
 
 /* a bitmap's rectangle (texture coordinates u0..u1, v0..v1: reversed ones
@@ -2681,7 +2716,8 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 		{
 			if (h2_hud_mp.events[k].string_id == id && !h2_hud_mp.events[k].text[0])
 			{
-				h2_hud_mp_text(words, h2_hud_mp.events[k].text, H2_HUD_MP_EVENT_TEXT);
+				/* (its picture kept: drawn at the line's start, the pictures above) */
+				h2_hud_mp_text_glyphs(words, h2_hud_mp.events[k].text, H2_HUD_MP_EVENT_TEXT);
 				left--;
 			}
 		}
@@ -2767,12 +2803,14 @@ static void h2_hud_mp_load(void)
 		for (k = 0; k < h2_hud_mp.count; k++)
 		{
 			struct h2_hud_mp_event const *event = &h2_hud_mp.events[k];
-			char text[H2_HUD_MP_EVENT_TEXT];
-			long i;
+			char text[6 * H2_HUD_MP_EVENT_TEXT];
+			long i, n = 0;
 
-			for (i = 0; i < H2_HUD_MP_EVENT_TEXT - 1 && event->text[i]; i++)
-				text[i] = event->text[i] < 0x80 ? (char)event->text[i] : '?';
-			text[i] = 0;
+			/* (other than ASCII as \uXXXX: the font's private-use glyphs seen) */
+			for (i = 0; i < H2_HUD_MP_EVENT_TEXT && event->text[i]; i++)
+				n += event->text[i] < 0x80 ? snprintf(text + n, sizeof(text) - n, "%c", (char)event->text[i]) :
+					snprintf(text + n, sizeof(text) - n, "\\u%04X", (unsigned)event->text[i]);
+			text[n] = 0;
 			platform_log("h2 hud: event kind %d event %d audience %d: \"%s\" sound %s", event->kind, event->event, event->audience, text,
 				event->sound[0] ? event->sound : "-");
 		}
@@ -3037,52 +3075,163 @@ a melee's, a vehicle's (a splatter), a sniper's, a stick's, a fall's, no
 one's. Then each flavor that applies - the chain's, the spree's, the dead
 player's spree of 5 or more broken - in that order; the announcer queues
 their lines. */
-/* (h2_hud_player_killed) a kill's medals on the killer's own HUD, when he
-plays on this machine: by the rules h2_medals.c counts them by (the chain,
-the spree, the kill's kind from its marks, a spree of five or more broken),
-each as the medal icons' nearest (medal_icons.h, the kill feed's icons:
-medal_hud.c) - Halo 2's MCC shows them as they come. Each machine its own
-players' (a joiner's from the host's kill as it is replayed here: the same
-damage, the same marks, the host's chain and spree). Called before the
-kill's line is printed: they go at its end */
-static void h2_hud_kill_medals(long killing_player_index, short marks, short multiple_kills, short kills_in_a_row,
-	short victim_kills_in_a_row)
-{
-#ifdef HALO_MEDAL_ICONS
-	static char const *const chain[] = { "double_kill", "triple_kill", "killtacular", "multikill", "killtrocity", "killimanjaro" };
-	struct player_datum *killer = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
-	short local = killer ? killer->local_player_index : NONE;
-	short category = (short)(marks & 0xFF);
+/* ---------- the pictures at the start of the lines
 
-	if (local == NONE || local < 0)
-		return;
-	if (multiple_kills >= 2)
-		medal_hud_earned(local, chain[MIN(multiple_kills, 7) - 2]);
-	switch (kills_in_a_row)
+Halo 2's kill and flavor lines start with a picture: its multiplayer
+globals' strings do (the text of "You stuck #effect_player" its first
+character U+E048, "Double kill!" U+E038, a beat down U+E046...: the
+private-use characters of its HUD font file from U+E030, each medal's
+own picture in its colours). Kirk's Halo 2 decompilation's HUD draws no
+medals of its own: the messages' line is where they are seen, the line's
+picture then its words. Each drawn here from the font file in its own
+colours at the line's size (hud_messaging.c, before the words); a line's
+picture with no font file is left out. */
+enum
+{
+	H2_HUD_PICTURE_FIRST = 0xE030,
+	H2_HUD_PICTURES = 0x80,
+	H2_HUD_PICTURE_PAGE = 512,
+};
+
+static struct
+{
+	char level[64];                     /* (the level the page was made for) */
+	boolean tried;
+	struct bitmap_data *page;
+	unsigned short page_height;
+	short units;
+	short x[H2_HUD_PICTURES], y[H2_HUD_PICTURES], width[H2_HUD_PICTURES], height[H2_HUD_PICTURES];
+} h2_hud_pictures;
+
+static void h2_hud_pictures_let_go(void)
+{
+	if (h2_hud_pictures.page)
 	{
-		case 5: medal_hud_earned(local, "killing_spree"); break;
-		case 10: medal_hud_earned(local, "running_riot"); break;
-		case 15: medal_hud_earned(local, "rampage"); break;
-		case 20: medal_hud_earned(local, "untouchable"); break;
-		case 25: medal_hud_earned(local, "unfriggenbelievable"); break;
-		default: break;
+		rasterizer_bitmap_delete(h2_hud_pictures.page);
+		free(h2_hud_pictures.page);
 	}
-	if (category == H2_HUD_DAMAGE_SNIPER)
-		medal_hud_earned(local, "sniper_kill");
-	if (category == H2_HUD_DAMAGE_VEHICLE)
-		medal_hud_earned(local, "splatter");
-	if (marks & 0x100)
-		medal_hud_earned(local, "grenade_stick");
-	if (category == H2_HUD_DAMAGE_MELEE)
-		medal_hud_earned(local, (marks & 0x200) ? "assassin" : "beat_down");
-	if (victim_kills_in_a_row >= 5)
-		medal_hud_earned(local, "killjoy");
-	if (getenv("HALO_H2_MEDAL_LOG"))
-		platform_log("h2 medals: local player %d's kill: chain %d spree %d marks %x on the HUD", (int)local, (int)multiple_kills,
-			(int)kills_in_a_row, (unsigned)marks);
-#else
-	(void)killing_player_index; (void)marks; (void)multiple_kills; (void)kills_in_a_row; (void)victim_kills_in_a_row;
-#endif
+	h2_hud_pictures.page = NULL;
+	h2_hud_pictures.tried = FALSE;
+	h2_hud_pictures.level[0] = 0;
+}
+
+/* the pictures on one page (made once a level): FALSE none */
+static boolean h2_hud_pictures_page(void)
+{
+	unsigned char *page;
+	long k, x = 1, y = 1, row = 0, made = 0;
+	unsigned short height;
+
+	if (strcmp(h2_hud_pictures.level, h2_hud.level))
+		h2_hud_pictures_let_go();
+	if (h2_hud_pictures.tried)
+		return h2_hud_pictures.page != NULL;
+	h2_hud_pictures.tried = TRUE;
+	snprintf(h2_hud_pictures.level, sizeof(h2_hud_pictures.level), "%s", h2_hud.level);
+	if (!(page = calloc((size_t)H2_HUD_PICTURE_PAGE * H2_HUD_PICTURE_PAGE, 4)))
+		return FALSE;
+	for (k = 0; k < H2_HUD_PICTURES; k++)
+	{
+		short w = 0, h = 0, units = 1, line;
+		unsigned char *glyph = h2_font_glyph_bgra(H2_HUD_PICTURE_FIRST + k, &w, &h, &units);
+
+		h2_hud_pictures.width[k] = 0;
+		if (!glyph)
+			continue;
+		if (x + w + 1 > H2_HUD_PICTURE_PAGE)
+		{
+			x = 1;
+			y += row + 1;
+			row = 0;
+		}
+		if (y + h + 1 > H2_HUD_PICTURE_PAGE)
+		{
+			free(glyph);
+			continue;
+		}
+		for (line = 0; line < h; line++)
+			memcpy(page + 4 * ((y + line) * H2_HUD_PICTURE_PAGE + x), glyph + 4 * line * w, (size_t)w * 4);
+		free(glyph);
+		h2_hud_pictures.x[k] = (short)x;
+		h2_hud_pictures.y[k] = (short)y;
+		h2_hud_pictures.width[k] = w;
+		h2_hud_pictures.height[k] = h;
+		h2_hud_pictures.units = units;
+		x += w + 1;
+		row = h > row ? h : row;
+		made++;
+	}
+	for (height = 1; height < y + row + 1; height *= 2)
+		;
+	if (made)
+	{
+		struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+		void *copy = NULL;
+		boolean ok = FALSE;
+
+		if (bitmap)
+		{
+			memset(bitmap, 0, sizeof(*bitmap));
+			bitmap->signature = BITMAP_GROUP_TAG;
+			bitmap->width = H2_HUD_PICTURE_PAGE;
+			bitmap->height = (short)height;
+			bitmap->depth = 1;
+			bitmap->type = 0;
+			bitmap->format = 11;                /* (A8R8G8B8, linear) */
+			bitmap->flags = FLAG(0);            /* (power of two) */
+			bitmap->tag_index = NONE;
+			bitmap->cache_block_index = NONE;
+			bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(page, (size_t)H2_HUD_PICTURE_PAGE * height * 4, &copy);
+			platform_contiguous_side_begin();
+			ok = bitmap->base_address && rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+			if (ok)
+				rasterizer_bitmap_changed(bitmap);
+			platform_contiguous_side_end();
+			bitmap->base_address = XBOX_NULL;
+			if (copy)
+				h2_heap_free(copy);
+			if (!ok)
+				free(bitmap);
+			else
+			{
+				h2_hud_pictures.page = bitmap;
+				h2_hud_pictures.page_height = height;
+			}
+		}
+	}
+	free(page);
+	platform_log("h2 hud: %s: %ld of the lines' pictures made from Halo 2's font file (%s)", h2_hud.level, made,
+		h2_hud_pictures.page ? "drawn at the lines' starts" : "none drawn");
+	return h2_hud_pictures.page != NULL;
+}
+
+/* (hud_messaging.c) a line's picture (c: its first character) drawn from
+x, its line's top `top`, in font `font_index`, at alpha: the pixels it
+takes across (the words go on after them); 0 if c is no picture or none is
+drawn (-1: c a picture with none to draw - left out) */
+short h2_hud_message_picture(wchar_t c, long font_index, short x, short top, short line_height, real alpha)
+{
+	long k = (long)c - H2_HUD_PICTURE_FIRST;
+	real scale, w, h, y0;
+
+	if (c < 0xE000 || c > 0xF8FF)
+		return 0;
+	if (k < 0 || k >= H2_HUD_PICTURES || !h2_hud_pictures_page() || !h2_hud_pictures.width[k] ||
+		(scale = h2_font_file_scale(font_index)) <= 0.0f)
+	{
+		return -1;
+	}
+	/* (the font file's pixels at the words' size) */
+	w = (real)h2_hud_pictures.width[k] * scale;
+	h = (real)h2_hud_pictures.height[k] * scale;
+	y0 = (real)top + 0.5f * ((real)line_height - h);
+	h2_hud_quad_blend(h2_hud_pictures.page, h2_hud_floor((real)x + 0.5f), h2_hud_floor(y0 + 0.5f), h2_hud_floor((real)x + w + 0.5f),
+		h2_hud_floor(y0 + h + 0.5f), (real)h2_hud_pictures.x[k] / (real)H2_HUD_PICTURE_PAGE,
+		(real)h2_hud_pictures.y[k] / (real)h2_hud_pictures.page_height,
+		(real)(h2_hud_pictures.x[k] + h2_hud_pictures.width[k]) / (real)H2_HUD_PICTURE_PAGE,
+		(real)(h2_hud_pictures.y[k] + h2_hud_pictures.height[k]) / (real)h2_hud_pictures.page_height,
+		(pixel32)((unsigned long)(PIN(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24 | 0xFFFFFFUL), 0);
+	return (short)(w + 0.5f);
 }
 
 void h2_hud_player_killed(long killing_player_index, long killing_object_index, long dead_player_index, int friendly_fire,
@@ -3113,7 +3262,6 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, H2_HUD_GENERAL_KILL_TEAMMATE, killing_player_index, dead_player_index);
 		return;
 	}
-	h2_hud_kill_medals(killing_player_index, marks, multiple_kills, kills_in_a_row, victim_kills_in_a_row);
 	if (marks & 0x100)
 		event = H2_HUD_GENERAL_KILL_STICKY;
 	else if (category == H2_HUD_DAMAGE_MELEE)
@@ -3127,24 +3275,31 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		platform_log("h2 hud: kill by %08lx of %08lx: category %d marks %x -> event %d, chain %d streak %d victim's %d",
 			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, (unsigned)marks, event,
 			(int)multiple_kills, (int)kills_in_a_row, (int)victim_kills_in_a_row);
-	if (multiple_kills >= 2)
+	/* (one flavor a kill, as Kirk's Halo 2 decompilation has its kill tell
+	one: the chain's if there is one, else the spree's - 5, 10, 15, 20 and
+	every 5 after -, else the dead player's broken spree) */
 	{
 		static int const chain[] = { H2_HUD_FLAVOR_DOUBLE_KILL, H2_HUD_FLAVOR_TRIPLE_KILL, H2_HUD_FLAVOR_KILLTACULAR,
 			H2_HUD_FLAVOR_KILL_FRENZY, H2_HUD_FLAVOR_KILLTROCITY, H2_HUD_FLAVOR_KILLIMANJARO };
+		int flavor = NONE;
 
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, chain[MIN(multiple_kills, 7) - 2], killing_player_index, dead_player_index);
+		if (multiple_kills >= 2)
+			flavor = chain[MIN(multiple_kills, 7) - 2];
+		else if (kills_in_a_row == 5)
+			flavor = H2_HUD_FLAVOR_KILLING_SPREE;
+		else if (kills_in_a_row == 10)
+			flavor = H2_HUD_FLAVOR_RUNNING_RIOT;
+		else if (kills_in_a_row == 15)
+			flavor = H2_HUD_FLAVOR_15_IN_A_ROW;
+		else if (kills_in_a_row == 20)
+			flavor = H2_HUD_FLAVOR_20_IN_A_ROW;
+		else if (kills_in_a_row > 20 && kills_in_a_row % 5 == 0)
+			flavor = H2_HUD_FLAVOR_25_IN_A_ROW;
+		else if (victim_kills_in_a_row >= 5)
+			flavor = H2_HUD_FLAVOR_BROKE_SPREE;
+		if (flavor != NONE)
+			h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, flavor, killing_player_index, dead_player_index);
 	}
-	switch (kills_in_a_row)
-	{
-		case 5: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_KILLING_SPREE, killing_player_index, dead_player_index); break;
-		case 10: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_RUNNING_RIOT, killing_player_index, dead_player_index); break;
-		case 15: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_15_IN_A_ROW, killing_player_index, dead_player_index); break;
-		case 20: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_20_IN_A_ROW, killing_player_index, dead_player_index); break;
-		case 25: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_25_IN_A_ROW, killing_player_index, dead_player_index); break;
-		default: break;
-	}
-	if (victim_kills_in_a_row >= 5)
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_BROKE_SPREE, killing_player_index, dead_player_index);
 }
 
 /* (game_engine.c game_engine_player_killed) a player's death on a Halo 2

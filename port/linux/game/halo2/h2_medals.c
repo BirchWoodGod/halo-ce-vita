@@ -355,6 +355,21 @@ short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, 
 	{
 		marks |= 0x200;
 	}
+	/* (a test's kills of every kind in turn, HALO_H2_TEST_KINDS=1: a plain
+	kill, a stick, a beat down, an assassination, a splatter, a snipe - the
+	kill's marks as each would leave them, so its line and medals are told
+	as for that kind; every machine counts the kills it sees the same) */
+	{
+		static long test_kills;
+		static short const kinds[] = { 0, 0x100, H2_HUD_DAMAGE_MELEE, H2_HUD_DAMAGE_MELEE | 0x200, H2_HUD_DAMAGE_VEHICLE, H2_HUD_DAMAGE_SNIPER };
+		char const *test = getenv("HALO_H2_TEST_KINDS");
+
+		if (test && test[0] == '1')
+		{
+			marks = kinds[test_kills++ % (long)NUMBEROF(kinds)];
+			platform_log("h2 medals: the test's kill %ld: marks %x", test_kills, (unsigned)marks);
+		}
+	}
 	return marks;
 }
 

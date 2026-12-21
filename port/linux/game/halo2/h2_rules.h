@@ -80,10 +80,10 @@ long h2_rules_vehicle_respawn_ticks(long definition_index, real_point3d const *h
 /* (h2_vehicle_wrecks.c) whether Halo 2 keeps the dead vehicle a second
 longer as its timer runs out: someone sits in it, or a player stands near */
 boolean h2_rules_vehicle_respawn_held(long vehicle_index);
-/* (hud_messaging.c) a Halo 2 level's printed HUD messages' colour and
-up and fade times, its HUD globals' messaging parameters; FALSE where
-none are known */
-boolean h2_rules_hud_message_style(real_argb_color *color, real *up_seconds, real *fade_seconds);
+/* (hud_messaging.c) a Halo 2 level's printed HUD messages' colour, up
+and fade times and line spacing, its HUD globals' messaging parameters;
+FALSE where none are known */
+boolean h2_rules_hud_message_style(real_argb_color *color, real *up_seconds, real *fade_seconds, real *spacing);
 
 /* (bots.c) the tick a Halo 2 level's netgame item (by its index in the
 scenario's netgame equipment) next comes: its timer's (started when the
