@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "effects.h"
 #include "projectiles.h"
 #include "tag_files.h"
+#include "saved games/game_state.h"
 #include "stubbs_mode.h"
 #include "stubbs_engine.h"
 #include "content_bytes.h"
@@ -135,9 +136,6 @@ struct stubbs_local_player
 	long hand_unit_index;
 	short thrown_attack;
 	long possessed_unit_index;
-	boolean hand_button_down;
-	/* the attack buttons held last tick (unit control flags) */
-	unsigned long attack_buttons_down;
 	/* a throw begun: its attack (NONE for none), the unit throwing and the
 	ticks until the object leaves */
 	short throw_attack;
@@ -147,13 +145,37 @@ struct stubbs_local_player
 	long grenade_index;
 };
 
+/* a local player's buttons held at his last input (the hand's, and the
+attack buttons among the unit control flags): the pad's state, not the
+game's, so not in the game state */
+struct stubbs_local_input
+{
+	boolean hand_button_down;
+	unsigned long attack_buttons_down;
+};
+
+/* what a checkpoint or a saved game must bring back: every unit's special
+attack counts (the scripts lock an attack by setting its count to none)
+and each local player's body, hand and throw. In the game state, Stubbs
+mode only (stubbs_engine_state_initialize) */
+struct stubbs_engine_state
+{
+	struct stubbs_unit_count unit_counts[MAXIMUM_STUBBS_UNIT_COUNTS];
+	struct stubbs_local_player local_players[MAXIMUM_STUBBS_LOCAL_PLAYERS];
+};
+typedef char stubbs_engine_state_size_assert[!(sizeof(struct stubbs_engine_state) & 3) ? 1 : -1];
+
 /* ---------- globals */
 
 static struct stubbs_unit_definition stubbs_unit_definitions[MAXIMUM_STUBBS_UNIT_DEFINITIONS];
 static short stubbs_unit_definition_count;
 static boolean stubbs_unit_definitions_noted;
-static struct stubbs_unit_count stubbs_unit_counts[MAXIMUM_STUBBS_UNIT_COUNTS];
-static struct stubbs_local_player stubbs_local_players[MAXIMUM_STUBBS_LOCAL_PLAYERS];
+/* (the game state's, once the game has made it; until then, and in a build
+that never does, the lists outside it) */
+static struct stubbs_engine_state stubbs_engine_state_outside;
+static struct stubbs_unit_count *stubbs_unit_counts = stubbs_engine_state_outside.unit_counts;
+static struct stubbs_local_player *stubbs_local_players = stubbs_engine_state_outside.local_players;
+static struct stubbs_local_input stubbs_local_inputs[MAXIMUM_STUBBS_LOCAL_PLAYERS];
 /* every biped definition noted at the map's load (already rewritten in
 Halo's layout), and the thrown bipeds a player will drive */
 static struct
@@ -819,11 +841,11 @@ void stubbs_engine_note_unit_definition(
 	if (!stubbs_unit_definitions_noted)
 	{
 		/* (stubbs_mode.c converts a map's tags once, at its load: the last
-		map's units and players are gone) */
+		map's units are gone. Its players and counts go with the game state:
+		stubbs_engine_state_initialize_for_new_map) */
 		stubbs_unit_definition_count = 0;
 		stubbs_biped_noted_count = 0;
 		stubbs_driven_biped_count = 0;
-		stubbs_engine_forget_players();
 	}
 	stubbs_unit_definitions_noted = TRUE;
 	{
@@ -892,6 +914,30 @@ void stubbs_engine_note_unit_definition(
 	stubbs_mode_log("unit tag %08lX has %ld special attacks", (unsigned long)noted->definition_index, count);
 }
 
+void stubbs_engine_state_initialize(
+	void)
+{
+	struct stubbs_engine_state *state;
+
+	if (!stubbs_mode_active())
+		return;
+	state = game_state_malloc("stubbs special attacks", "state", sizeof(*state));
+	stubbs_unit_counts = state->unit_counts;
+	stubbs_local_players = state->local_players;
+	stubbs_engine_state_initialize_for_new_map();
+	stubbs_mode_log("the special attack counts and the players' hands: in the game state");
+}
+
+void stubbs_engine_state_initialize_for_new_map(
+	void)
+{
+	/* (a new game of a map: nobody has thrown anything, and every unit's
+	counts are its definition's until a script or a throw changes them. A
+	saved game loaded puts its own back over this) */
+	stubbs_engine_forget_players();
+	csmemset(stubbs_local_inputs, 0, sizeof(stubbs_local_inputs));
+}
+
 void stubbs_engine_tags_new_map(void)
 {
 	/* (the map's tags noted afresh: stubbs_mode_convert_tags) */
@@ -906,6 +952,7 @@ void stubbs_engine_player_input(
 	real_vector2d const *throttle)
 {
 	struct stubbs_local_player *local;
+	struct stubbs_local_input *held;
 	long player_index;
 	long unit_index;
 	boolean hand_pressed;
@@ -916,11 +963,12 @@ void stubbs_engine_player_input(
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_STUBBS_LOCAL_PLAYERS)
 		return;
 	local = &stubbs_local_players[local_player_index];
-	hand_pressed = (*player_control_flags & hand_button) && !local->hand_button_down;
-	local->hand_button_down = (*player_control_flags & hand_button) != 0;
+	held = &stubbs_local_inputs[local_player_index];
+	hand_pressed = (*player_control_flags & hand_button) && !held->hand_button_down;
+	held->hand_button_down = (*player_control_flags & hand_button) != 0;
 	*player_control_flags &= ~hand_button;
-	attack_pressed = attack_buttons & ~local->attack_buttons_down;
-	local->attack_buttons_down = attack_buttons;
+	attack_pressed = attack_buttons & ~held->attack_buttons_down;
+	held->attack_buttons_down = attack_buttons;
 
 	player_index = local_player_get_player_index(local_player_index);
 	if (player_index == NONE)
