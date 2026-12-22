@@ -1689,6 +1689,11 @@ static const struct config_setting config_settings[] =
 		"player on each team. false waits for a second player, as on the Xbox." },
 	{ "game.unlock_all_levels", _config_boolean, "false", "HALO_UNLOCK_ALL_LEVELS", _environment_value, _platform_all | _platform_xbox,
 		"New profiles start with every campaign level unlocked." },
+	{ "game.weapon_tracking_fix", _config_boolean, "false", "HALO_WEAPON_TRACKING_FIX", _environment_value,
+		_platform_all | _platform_xbox,
+		"true: a new weapon starts with no tracked object. false (the default):\n"
+		"it starts tied to whatever object is in the first slot until a tracking\n"
+		"trigger finishes, as on the Xbox. No stock weapon has a tracking trigger." },
 	{ "game.language", _config_string, "\"\"", "HALO_LANGUAGE", _environment_value, _platform_all,
 		"The game's language: \"ja\", \"de\", \"fr\", \"es\" or \"it\". Leave it\n"
 		"empty for English." },

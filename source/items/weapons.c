@@ -875,6 +875,26 @@ void weapon_melee_attack(
 	return;
 }
 
+/* (the platform layer's: port/linux/src/port_config.c) */
+int config_boolean(const char *name);
+unsigned long config_changes(void);
+
+/* port: game.weapon_tracking_fix, read once per change of the settings */
+static boolean weapon_tracking_fix(
+	void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean fix;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		fix = config_boolean("game.weapon_tracking_fix") != 0;
+	}
+
+	return fix;
+}
+
 boolean weapon_new(
 	long weapon_index)
 {
@@ -885,6 +905,14 @@ boolean weapon_new(
 
 	weapon->weapon.state = _weapon_state_idle;
 	weapon->weapon.overheated_effect_index = NONE;
+	/* port: a new weapon's memory is zeroed, so its tracked object reads as
+	object 0 with no salt, which matches whatever object is in the first slot
+	until a tracking trigger finishes. The Xbox game leaves it so, and so
+	does the default; game.weapon_tracking_fix starts it at nothing */
+	if (weapon_tracking_fix())
+	{
+		weapon->weapon.tracked_object_index = NONE;
+	}
 
 	for (magazine_index = 0; magazine_index<weapon_magazine_count(weapon_definition); ++magazine_index)
 	{

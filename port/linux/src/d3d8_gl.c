@@ -5994,13 +5994,14 @@ static void draw_list_finish(BOOL empty)
 /* Mesa's GL thread queues a glBufferSubData of up to 8 KB; a larger one
 first waits for everything queued before it to have run. The same bytes in
 pieces are queued (all but the largest, as a map loads, which would be
-thousands; Android's GL has no such thread). */
+thousands; Android's GL has no such thread, and neither has a console's
+GL layer, where every piece is a flush of its own). */
 #define BUFFER_UPLOAD_PIECE 4096
 #define BUFFER_UPLOAD_PIECES_MAXIMUM 16
 
 static void buffer_upload(GLenum target, unsigned long offset, unsigned long size, const void *data)
 {
-#ifndef HALO_GL_ES
+#if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2)
 	if (size <= BUFFER_UPLOAD_PIECE * BUFFER_UPLOAD_PIECES_MAXIMUM)
 	{
 		const unsigned char *bytes = data;
@@ -7615,15 +7616,22 @@ static void write_screenshot_from(const char *name, unsigned long width, unsigne
 	file = fopen(path, "wb");
 	if (file)
 	{
-		*(unsigned int *)(header + 2) = (unsigned int)(54 + image_size);
-		*(unsigned int *)(header + 10) = 54;
-		*(unsigned int *)(header + 14) = 40;
-		*(int *)(header + 18) = (int)width;
-		/* (rows in the order read: negative from the top) */
-		*(int *)(header + 22) = top_down ? -(int)height : (int)height;
-		*(unsigned short *)(header + 26) = 1;
-		*(unsigned short *)(header + 28) = 32;
-		*(unsigned int *)(header + 34) = (unsigned int)image_size;
+		/* (the file's words are little-endian on every machine, so each is
+		stored a byte at a time) */
+		unsigned int words[][2] = {
+			{ 2, (unsigned int)(54 + image_size) }, { 10, 54 }, { 14, 40 }, { 18, (unsigned int)width },
+			/* (rows in the order read: negative from the top) */
+			{ 22, top_down ? 0u - (unsigned int)height : (unsigned int)height },
+			{ 26, 1 | 32u << 16 }, { 34, (unsigned int)image_size } };
+		size_t word;
+
+		for (word = 0; word < sizeof(words) / sizeof(words[0]); word++)
+		{
+			header[words[word][0]] = (unsigned char)words[word][1];
+			header[words[word][0] + 1] = (unsigned char)(words[word][1] >> 8);
+			header[words[word][0] + 2] = (unsigned char)(words[word][1] >> 16);
+			header[words[word][0] + 3] = (unsigned char)(words[word][1] >> 24);
+		}
 		fwrite(header, 1, sizeof(header), file);
 		for (row = 0; row < height; row++)
 			fwrite(pixels + row * width * 4, 1, width * 4, file);

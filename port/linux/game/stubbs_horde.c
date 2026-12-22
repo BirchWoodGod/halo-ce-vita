@@ -24,10 +24,10 @@ runs outside it). Written from how the retail game plays and from its tags
   his brains then. Losing a limb stuns a human for a while too.
   When the time is up the victim dies, else he gets back up.
 
-Nothing of the brains and the horde is in the game state: a saved game
-loaded mid-eat forgets the eat and the bodies waiting to rise (the zombies
-already up are objects and actors, which the state keeps). The knocked out
-are in it, as in the retail game.
+The eats, the bodies waiting to rise, the zombies risen and the scripts'
+resurrection group are in the game state (Stubbs mode only), with the
+knocked out: a checkpoint put back or a saved game loaded has them as they
+were, so a body still rises and the horde still follows.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -189,13 +189,25 @@ struct horde_body
 	long rise_tick;
 };
 
-static struct horde_eat eats[MAXIMUM_EATS];
-static struct horde_body bodies[MAXIMUM_BODIES];
-static long zombies[MAXIMUM_ZOMBIES];
-static long resurrection_ai_reference = NONE;
+/* what a checkpoint or a saved game must bring back (in the game state:
+stubbs_horde_knockout_initialize) */
+struct stubbs_horde_state
+{
+	struct horde_eat eats[MAXIMUM_EATS];
+	struct horde_body bodies[MAXIMUM_BODIES];
+	long zombies[MAXIMUM_ZOMBIES];
+	long resurrection_ai_reference;
+};
+typedef char stubbs_horde_state_size_assert[!(sizeof(struct stubbs_horde_state) & 3) ? 1 : -1];
+
+/* (the game state's, once the game has made it; until then the lists
+outside it) */
+static struct stubbs_horde_state horde_state_outside;
+static struct stubbs_horde_state *horde_state = &horde_state_outside;
+static struct horde_eat *eats = horde_state_outside.eats;
+static struct horde_body *bodies = horde_state_outside.bodies;
+static long *zombies = horde_state_outside.zombies;
 static boolean horde_ready;
-static struct scenario *horde_scenario;
-static long horde_last_tick;
 static boolean logged_no_zombie_encounter;
 
 /* ---------- housekeeping */
@@ -211,30 +223,25 @@ static void horde_reset(
 		bodies[index].unit_index = NONE;
 	for (index = 0; index < MAXIMUM_ZOMBIES; index++)
 		zombies[index] = NONE;
-	resurrection_ai_reference = NONE;
+	horde_state->resurrection_ai_reference = NONE;
 	logged_no_zombie_encounter = FALSE;
 	horde_ready = TRUE;
 }
 
-/* a new map, or a game state put back, forgets the eats and the bodies */
+/* (a new map starts the lists over: stubbs_horde_knockout_initialize_for_new_map.
+A game state put back brings its own) */
 static boolean horde_begin(
 	void)
 {
 	struct scenario *scenario;
-	long tick;
 
 	if (!stubbs_mode_active())
 		return FALSE;
 	scenario = global_scenario_try_and_get();
 	if (!scenario || !ai_globals || !ai_globals->ai_initialized_for_map)
 		return FALSE;
-	tick = game_time_get();
-	if (!horde_ready || scenario != horde_scenario || tick < horde_last_tick)
-	{
+	if (!horde_ready)
 		horde_reset();
-		horde_scenario = scenario;
-	}
-	horde_last_tick = tick;
 	return TRUE;
 }
 
@@ -414,8 +421,9 @@ static void horde_choose_squad(
 	*squad_index = 0;
 	if (!scenario)
 		return;
-	if (resurrection_ai_reference != NONE)
+	if (horde_state->resurrection_ai_reference != NONE)
 	{
+		long resurrection_ai_reference = horde_state->resurrection_ai_reference;
 		long encounter = resurrection_ai_reference & UNSIGNED_SHORT_MAX;
 
 		if (VALID_INDEX(encounter, scenario->ai_encounters.count))
@@ -797,35 +805,57 @@ static long horde_nearest_player_unit(
 	return best;
 }
 
+/* a zombie follows its nearest player when it has nothing else to do: the
+ones risen here, and the ones the map placed or a script attached (a10's
+spare zombies for the whistle lesson), which are on the zombies' team too.
+Not one a script is driving (a command list, a recording, a custom
+animation), nor one asleep, fighting, charging, obeying, in a vehicle or
+talking */
 static void horde_zombies_update(
 	long tick)
 {
+	struct data_iterator iterator;
+	struct actor_datum *actor;
 	long index;
 
+	/* (the risen list: the dead and the deleted out of it) */
 	for (index = 0; index < MAXIMUM_ZOMBIES; index++)
 	{
+		if (zombies[index] != NONE && !horde_living_biped(zombies[index]))
+			zombies[index] = NONE;
+	}
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = data_iterator_next(&iterator)) != NULL)
+	{
 		struct biped_datum *zombie;
-		struct actor_datum *actor;
+		long actor_index = iterator.datum_index;
 		long player_unit_index;
 		real distance_squared = 0.f;
 
-		if (zombies[index] == NONE)
+		if ((tick + iterator.absolute_index) % FOLLOW_CHECK_TICKS != 0)
 			continue;
-		zombie = horde_living_biped(zombies[index]);
-		if (!zombie)
+		if (actor->meta.swarm || actor->meta.unit_index == NONE)
+			continue;
+		zombie = horde_living_biped(actor->meta.unit_index);
+		if (!zombie || zombie->unit.actor_index != actor_index || zombie->unit.player_index != NONE ||
+			zombie->object.parent_object_index != NONE)
 		{
-			zombies[index] = NONE;
 			continue;
 		}
-		if ((tick + index) % FOLLOW_CHECK_TICKS != 0)
+		if (actor->meta.team_index != STUBBS_TEAM_ZOMBIE && zombie->object.owner_team_index != STUBBS_TEAM_ZOMBIE &&
+			!stubbs_horde_unit_is_zombie(actor->meta.unit_index))
+		{
 			continue;
-		if (zombie->unit.actor_index == NONE || zombie->object.parent_object_index != NONE)
+		}
+		if (actor->state.command_list_index != NONE ||
+			TEST_FLAG(zombie->unit.flags, _unit_possessed_by_recording_bit) ||
+			zombie->unit.animation.state == _unit_state_user_animation)
+		{
 			continue;
-		actor = actor_try_and_get(zombie->unit.actor_index);
-		if (!actor)
-			continue;
+		}
 		switch (actor->state.action)
 		{
+		case _actor_action_sleep:
 		case _actor_action_fight:
 		case _actor_action_charge:
 		case _actor_action_obey:
@@ -833,7 +863,7 @@ static void horde_zombies_update(
 		case _actor_action_converse:
 			continue;
 		}
-		if (actor_target_unit_index(zombie->unit.actor_index) != NONE)
+		if (actor_target_unit_index(actor_index) != NONE)
 			continue;
 		player_unit_index = horde_nearest_player_unit(&zombie->object.position, &distance_squared);
 		if (player_unit_index == NONE)
@@ -842,12 +872,12 @@ static void horde_zombies_update(
 		{
 			struct unit_datum *player_unit = unit_get(player_unit_index);
 
-			actor_move_to_point(zombie->unit.actor_index, &player_unit->object.position, NONE, player_unit_index);
+			actor_move_to_point(actor_index, &player_unit->object.position, NONE, player_unit_index);
 		}
 		else if (distance_squared < FOLLOW_STOP_DISTANCE * FOLLOW_STOP_DISTANCE &&
 			actor->control.path.destination_orders.destination_type == _destination_raw_location)
 		{
-			actor_move_halt(zombie->unit.actor_index);
+			actor_move_halt(actor_index);
 		}
 	}
 }
@@ -943,6 +973,11 @@ void stubbs_horde_knockout_initialize(
 	if (!stubbs_mode_active())
 		return;
 	knockouts = game_state_malloc("stubbs knockouts", "list", sizeof(*knockouts));
+	/* (and the eats, the bodies and the horde) */
+	horde_state = game_state_malloc("stubbs horde", "state", sizeof(*horde_state));
+	eats = horde_state->eats;
+	bodies = horde_state->bodies;
+	zombies = horde_state->zombies;
 	stubbs_horde_knockout_initialize_for_new_map();
 }
 
@@ -951,6 +986,7 @@ void stubbs_horde_knockout_initialize_for_new_map(
 {
 	long index;
 
+	horde_reset();
 	if (!knockouts)
 		return;
 	for (index = 0; index < MAXIMUM_KNOCKOUTS; index++)
@@ -1865,7 +1901,7 @@ void stubbs_horde_set_resurrection_group(
 {
 	if (!horde_begin())
 		return;
-	resurrection_ai_reference = ai_reference;
+	horde_state->resurrection_ai_reference = ai_reference;
 }
 
 #endif

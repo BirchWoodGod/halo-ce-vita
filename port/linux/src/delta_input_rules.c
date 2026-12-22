@@ -165,7 +165,7 @@ void delta_hint_text(char *text, int size, int pad, const char *key, int guide_b
 	if (pad && hold_back)
 		snprintf(text, (size_t)size, "Hold %s for the Delta Guide", delta_pad_back_name(pad));
 	else if (pad && guide_button)
-		snprintf(text, (size_t)size, "Press %s", delta_pad_guide_name(pad));
+		snprintf(text, (size_t)size, "Press %s for the Delta Guide", delta_pad_guide_name(pad));
 	else
 		snprintf(text, (size_t)size, "Press %s for the Delta Guide", key && key[0] ? key : "F3");
 }

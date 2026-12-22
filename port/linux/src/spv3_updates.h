@@ -34,4 +34,10 @@ have newer ones (count), the news line (news, "" for none) and the page
 SPV3's files are got from (page), any of them NULL when not wanted */
 int spv3_updates_state(int *count, char *news, int news_size, char *page, int page_size);
 
+/* when the last look is done and found the player's files to be the release
+ADD SPV3 installs while news.json lists a newer one: that one's name ("3.4"),
+else NULL. The count is 0 then: the files are right for their release, and
+ADD SPV3 doesn't take the newer one yet */
+const char *spv3_updates_newer_release(void);
+
 #endif

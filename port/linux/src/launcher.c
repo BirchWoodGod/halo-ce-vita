@@ -44,6 +44,7 @@ upload, which have threads of their own.
 #include "log_send.h"
 #include "map_pack_folders.h"
 #include "spv3_updates.h"
+#include "spv3_installer.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
 #include "../game/content_sha256.h"
@@ -203,6 +204,8 @@ enum
 	_action_send_without_settings,
 	_action_ask_each_time,
 	_action_always_play,
+	_action_spv3_keep_files,
+	_action_spv3_replace_files,
 	_action_close_dialog,
 };
 
@@ -330,6 +333,7 @@ enum
 	_dialog_sending,
 	_dialog_sent,
 	_dialog_mode_question,
+	_dialog_spv3_replace,
 };
 
 /* the file chooser's answer (SDL's dialogs answer through a callback, on
@@ -419,6 +423,8 @@ static struct
 	int chooser_purpose;
 
 	int import_kind;
+	/* (what was picked: SPV3's install runs again from it on a yes) */
+	char import_path[PATH_SIZE];
 	char import_file[256];
 	unsigned long long import_done, import_total;
 
@@ -1333,7 +1339,7 @@ static void modes_find(void)
 		else if (!SDL_strcasecmp(suffix, "stubbs"))
 		{
 #if !defined(HALO_CONSOLE_NO_STUBBS)
-			mode_add("stubbs", "Stubbs the Zombie (early)", "STUB", name, 1);
+			mode_add("stubbs", "Stubbs the Zombie (Beta)", "STUB", name, 1);
 #endif
 		}
 		else
@@ -1844,7 +1850,16 @@ static void spv3_update_rows(void)
 	switch (state)
 	{
 	case SPV3_UPDATES_DONE:
-		if (count)
+		if (spv3_updates_newer_release())
+		{
+			/* (a 3.3.0 install held against the newer release's list: no
+			count of files, which are right for 3.3.0) */
+			snprintf(row->value, sizeof(row->value), "SPV3 %s is out", spv3_updates_newer_release());
+			row->value_color = COLOR_GREY;
+			snprintf(row->help, sizeof(row->help), "Yours is SPV3 %s, the version this game plays for now.",
+				spv3_installer_release_name());
+		}
+		else if (count)
 		{
 			snprintf(row->value, sizeof(row->value), "%d file%s", count, count == 1 ? "" : "s");
 			row->value_color = COLOR_AMBER;
@@ -1927,7 +1942,7 @@ static void build_rows(void)
 			row->cycles = 1;
 			row->gap = 1;
 			if (mode_asks())
-				snprintf(row->value, sizeof(row->value), "ALWAYS ASK");
+				snprintf(row->value, sizeof(row->value), "ASK EACH TIME");
 			else
 				snprintf(row->value, sizeof(row->value), "%s", launcher.modes[mode_default()].name);
 		}
@@ -2609,6 +2624,12 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "LATER", 1, _button_b);
 		return;
 	}
+	if (launcher.dialog == _dialog_spv3_replace)
+	{
+		prompt_add(UI_BUTTON_A, "SELECT", 1, _button_a);
+		prompt_add(UI_BUTTON_B, "KEEP", 1, _button_b);
+		return;
+	}
 	if (launcher.dialog == _dialog_message)
 	{
 		prompt_add(UI_BUTTON_A, "OK", 1, _button_a);
@@ -3086,6 +3107,7 @@ static void import_file(const char *path)
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "Halo PC CD image" : kind == PLATFORM_IMPORT_SPV3 ? "SPV3's release" :
 		"Custom Edition installer");
 	launcher.import_kind = kind;
+	snprintf(launcher.import_path, sizeof(launcher.import_path), "%s", path);
 	launcher.import_file[0] = '\0';
 	launcher.import_done = launcher.import_total = 0;
 	launcher.dialog = _dialog_import;
@@ -3093,6 +3115,29 @@ static void import_file(const char *path)
 		kind == PLATFORM_IMPORT_XBOX_DISC ? "COPYING YOUR XBOX MAPS" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "COPYING YOUR HALO PC MAPS" :
 		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : "COPYING THE CE MAPS");
+}
+
+/* SPV3's install found files in its folder that aren't the release's own
+(another version's the player copied in, or changed ones) and kept them:
+the question before any is written over */
+static void spv3_replace_question(int kept, const char *names)
+{
+	launcher.dialog = _dialog_spv3_replace;
+	/* (KEEP first: nothing is lost by Enter) */
+	launcher.dialog_selected = 0;
+	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), kept == 1 ? "REPLACE THIS FILE?" :
+		"REPLACE THESE FILES?");
+	snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), kept == 1 ?
+		"%s isn't SPV3 %s's. It was kept as it is." : "%s aren't SPV3 %s's. They were kept as they are.", names,
+		spv3_installer_release_name());
+	launcher.dialog_text_color = COLOR_WHITE;
+	launcher.dialog_row_count = 2;
+	memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
+	launcher.dialog_rows[0].action = _action_spv3_keep_files;
+	snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), kept == 1 ? "KEEP IT" : "KEEP THEM");
+	launcher.dialog_rows[1].action = _action_spv3_replace_files;
+	snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "REPLACE WITH SPV3 %s",
+		spv3_installer_release_name());
 }
 
 static void import_finished(int succeeded, const char *error)
@@ -3121,7 +3166,15 @@ static void import_finished(int succeeded, const char *error)
 	}
 	if (launcher.import_kind == PLATFORM_IMPORT_SPV3)
 	{
+		char names[200];
+		int kept = spv3_installer_kept(names, sizeof(names));
+
 		set_status(COLOR_GREEN, "SPV3 is in. Pick it in Play.");
+		if (kept)
+		{
+			platform_log("launcher: SPV3's install kept %d files that aren't its release's; asking", kept);
+			spv3_replace_question(kept, names);
+		}
 		return;
 	}
 	if (!launcher.import_done)
@@ -3278,6 +3331,63 @@ static int restart_with(const char *mode)
 	return 1;
 }
 
+#if defined(HALO_BGFX_DEFAULT) && defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+#define SPV3_RENDERER_ENVIRONMENT "HALO_SPV3_RENDERER_PREFERRED"
+
+/* whether a run in a mode (game.pack_menus) starts again on the build's
+bgfx renderer: SPV3 mode, drawing with OpenGL, when the player never chose a
+renderer (chosen: config.toml or HALO_RENDERER names one) and it wasn't
+tried already this run (tried). OpenGL draws SPV3's post-processing but not
+OpenSauce's shader extensions (model normal and specular maps) or
+directional lightmaps, which the bgfx renderers alone draw (d3d8_gl.c) */
+static int spv3_renderer_preferred(const char *mode, const char *renderer, int chosen, int tried)
+{
+	return mode && renderer && !SDL_strcasecmp(mode, "spv3") && !strcmp(renderer, "gl") && !chosen && !tried;
+}
+
+/* SPV3 mode prefers bgfx, for this run alone: 1 when the game was started
+again for it (the caller exits). A config.toml from before 0.9.3 whose
+renderer follows the default still draws with OpenGL until the new defaults
+are answered (config_find_new_defaults), which a run that can't ask never
+is (Steam Deck's Game Mode). Such a run in SPV3 mode starts again with
+HALO_RENDERER at the build's default, as an environment variable sets any
+setting for a run: config.toml is not changed, and a renderer the player
+chose is kept (OpenGL then, with a line in the log saying what it leaves
+out). If bgfx can't start, the game draws with OpenGL as ever and doesn't
+try again */
+static int spv3_renderer_preference(void)
+{
+	const char *mode = config_string("game.pack_menus");
+	const char *renderer = config_string("display.renderer");
+	int chosen = config_chosen("display.renderer");
+	char preferred[32] = "";
+
+	if (!mode || SDL_strcasecmp(mode, "spv3") || strcmp(renderer, "gl"))
+		return 0;
+	config_default("display.renderer", preferred, sizeof(preferred));
+	if (spv3_renderer_preferred(mode, renderer, chosen, getenv(SPV3_RENDERER_ENVIRONMENT) != NULL) && preferred[0] &&
+		strcmp(preferred, "gl"))
+	{
+		platform_log("launcher: SPV3 mode prefers the %s renderer, and none was chosen: starting again with it for "
+			"this run (config.toml is not changed)", preferred);
+		SDL_setenv_unsafe("HALO_RENDERER", preferred, 1);
+		SDL_setenv_unsafe(SPV3_RENDERER_ENVIRONMENT, "1", 1);
+		if (restart_with("spv3"))
+			return 1;
+		SDL_unsetenv_unsafe("HALO_RENDERER");
+	}
+	platform_log("launcher: SPV3 mode on OpenGL%s: OpenSauce's shader extensions (model normal and specular maps) "
+		"and directional lightmaps are not drawn; the %s renderer draws them", chosen ? ", the renderer chosen" : "",
+		preferred[0] && strcmp(preferred, "gl") ? preferred : "bgfx");
+	return 0;
+}
+#else
+static int spv3_renderer_preference(void)
+{
+	return 0;
+}
+#endif
+
 static void command_line(int *setup, int *play, char *mode, size_t mode_size, int *joining);
 
 int launcher_restart_to_setup(void)
@@ -3341,8 +3451,10 @@ static void play(void)
 	}
 	platform_log("launcher: play");
 	mode_apply(launcher.mode, 1);
-	if ((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
-		launcher.modes[launcher.mode].id : "vanilla"))
+	/* (SPV3 mode on bgfx when no renderer was chosen: spv3_renderer_preference) */
+	if (spv3_renderer_preference() ||
+		((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
+		launcher.modes[launcher.mode].id : "vanilla")))
 	{
 		platform_release_window();
 		exit(EXIT_SUCCESS);
@@ -3425,15 +3537,14 @@ static void act(const struct row *row)
 		launcher.dialog_selected = 1;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SEND MY LOGS");
 		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
-			"Send your logs to the Chupathingy team? Your computer's account name and network addresses are removed. "
-			"Send your settings too?");
+			"Send your logs to the Chupathingy team? Your account name and network addresses are removed.");
 		launcher.dialog_text_color = COLOR_WHITE;
 		launcher.dialog_row_count = 2;
 		memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
 		launcher.dialog_rows[0].action = _action_send_with_settings;
-		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "YES, WITH CONFIG.TOML");
+		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "LOGS AND SETTINGS");
 		launcher.dialog_rows[1].action = _action_send_without_settings;
-		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "NO, JUST THE LOGS");
+		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "LOGS ONLY");
 		break;
 	case _action_open_logs:
 		logs_folder(path, sizeof(path));
@@ -3671,8 +3782,11 @@ static void dialog_input(int button)
 		}
 		return;
 	}
-	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question)
+	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question &&
+		launcher.dialog != _dialog_spv3_replace)
+	{
 		return;
+	}
 	switch (button)
 	{
 	case _button_up:
@@ -3695,6 +3809,16 @@ static void dialog_input(int button)
 		{
 			config_launcher_mode_choose("ask");
 			platform_log("launcher: the player picks a mode each time");
+		}
+		else if (action == _action_spv3_keep_files)
+			platform_log("launcher: the player keeps the files that aren't SPV3's release's");
+		else if (action == _action_spv3_replace_files)
+		{
+			/* (the install again from what was picked, this once writing
+			over them) */
+			platform_log("launcher: the player replaces the files that aren't SPV3's release's");
+			spv3_installer_replace_others(1);
+			import_file(launcher.import_path);
 		}
 		else if (action == _action_always_play)
 		{
@@ -4849,7 +4973,8 @@ void launcher_at_start(void)
 #endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
-		if (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id))
+		/* (whatever mode the run is in, HALO_PACK_MENUS's too) */
+		if (spv3_renderer_preference() || (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id)))
 		{
 			platform_release_window();
 			exit(EXIT_SUCCESS);

@@ -74,6 +74,7 @@ enum content_map_build
 	CONTENT_MAP_BUILD_NTSC,        /* the Xbox's NTSC releases' */
 	CONTENT_MAP_BUILD_PAL,         /* its PAL release's */
 	CONTENT_MAP_BUILD_JAPANESE,    /* its Japanese release's */
+	CONTENT_MAP_BUILD_ASIA,        /* its Asia release's (English and Chinese) */
 	CONTENT_MAP_BUILD_STUBBS,      /* Stubbs the Zombie's ("400") */
 	CONTENT_MAP_BUILD_SHADOWRUN,   /* port: the Shadowrun prototype's (2004) */
 	CONTENT_MAP_BUILD_SHADOWRUN_2005 /* port: its 2005 build's (The Artifact) */
@@ -162,6 +163,8 @@ CONTENT_BYTES_INLINE const struct content_map_known_build *content_map_known_bui
 		{ "01.08.15.1749", CONTENT_MAP_BUILD_NTSC, "NTSC" },
 		/* (its executable made the tag cache 0x48000 larger) */
 		{ "01.03.14.0009", CONTENT_MAP_BUILD_JAPANESE, 0 },
+		/* (and its Asia release's, 0x7D000 larger: its maps and maps_tw both) */
+		{ "01.12.09.0135", CONTENT_MAP_BUILD_ASIA, 0 },
 		{ "400", CONTENT_MAP_BUILD_STUBBS, 0 },
 		/* port: the Shadowrun prototype (its executable made the tag cache
 		0x197D000 bytes, its tags 0xA000 above Halo's) */

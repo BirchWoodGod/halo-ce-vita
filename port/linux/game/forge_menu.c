@@ -1698,7 +1698,7 @@ static void render_sky(void)
 
 static void render_game(void)
 {
-	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECT BROWSER", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
+	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECTS", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
 	struct ui_style_prompt prompts[5];
 	float starts[5], ends[5], tab_starts[NUMBER_OF_GAME_TABS], tab_ends[NUMBER_OF_GAME_TABS];
 	short prompt_count = 0, index;

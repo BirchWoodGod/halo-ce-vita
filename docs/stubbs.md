@@ -2,7 +2,7 @@
 
 Wideload's Stubbs the Zombie (2005) was built on Halo's engine too.
 Chupathingy plays its campaign as a game of its own, listed as **Stubbs the
-Zombie (early)**. It's early: some things don't work yet, and we want your
+Zombie (Beta)**. It's a beta: some things don't work yet, and we want your
 bug reports.
 
 ![Stubbs the Zombie in Chupathingy](screenshots/game-stubbs.jpg)
