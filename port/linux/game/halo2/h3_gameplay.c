@@ -4382,6 +4382,22 @@ short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
 	return 30 * TICKS_PER_SECOND;
 }
 
+/* (game_statistics.c, a kill being counted) whether a player's death that nobody is credited with is his own - a suicide.
+On a Halo 3 level, as in Halo 3: a player who falls out of the level, into a kill volume or below the world, is killed by
+damage of his own. Slayer takes a point from him (0 to -1), as it does when his own grenade kills him, and he waits the
+suicide penalty. A blast that nobody owns stays nobody's: the score does not change. A death an enemy's recent damage is
+credited with stays that enemy's kill. HALO_H3_FALL_SUICIDE=0: nobody's, as before */
+boolean h3_gameplay_death_is_own(long dead_unit_index)
+{
+	char const *off = getenv("HALO_H3_FALL_SUICIDE");
+	struct object_datum *unit;
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || !(unit = object_try_and_get(dead_unit_index)))
+		return FALSE;
+	return TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit);
+}
+
 #else
 
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
@@ -4483,6 +4499,12 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 {
 	(void)unit_index;
 	(void)item_index;
+}
+
+boolean h3_gameplay_death_is_own(long dead_unit_index)
+{
+	(void)dead_unit_index;
+	return FALSE;
 }
 
 /* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
