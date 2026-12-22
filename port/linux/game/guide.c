@@ -5467,7 +5467,7 @@ static void render_friends(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	friends_scroll();
@@ -5688,7 +5688,7 @@ static void render_clan(void)
 	if (!guide.clan_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach the site" : "Loading");
+			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!guide.clan_count)
@@ -5775,7 +5775,7 @@ static void render_recent(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, (BODY_Y + BODY_BOTTOM) * 0.5f - 6,
-			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!count)

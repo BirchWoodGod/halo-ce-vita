@@ -883,7 +883,7 @@ char const *guide_workshop_link_note(void)
 {
 	/* (linked, with no keyring or Keychain to take the sign-in: said) */
 	if (steam_link_linked(NULL, 0) && !steam_link_store_secure())
-		return "Your Steam sign-in is kept in a private file, not encrypted";
+		return "Steam sign-in saved on this device";
 	return NULL;
 }
 
