@@ -5955,7 +5955,10 @@ main menu is up, else as it next comes up */
 void h2_menu_join_refused(char const *text)
 {
 	snprintf(h2_menu_keyboard.error, sizeof(h2_menu_keyboard.error), "%s", text);
-	if (h2_menu.loaded && !h2_menu.lobby_loading)
+	/* (refused in a game - the host's build another, h2_net_stamp.c -: the
+	dialog when the main menu is back, as the main menu's load would close
+	one opened now) */
+	if (h2_menu.loaded && !h2_menu.lobby_loading && main_menu_is_active())
 	{
 		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
 		h2_menu.stack[1] = H2_MENU_SCREEN_LIVE;
