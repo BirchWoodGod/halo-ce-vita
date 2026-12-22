@@ -288,6 +288,8 @@ static struct
 	{ "gravity_hammer", "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer" },
 	{ "flamethrower", "objects\\weapons\\turret\\flamethrower\\flamethrower" },
 	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod" },
+	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret" },
+	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
 	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
 	ai_only row: Halo 2's Hunter weapon of the same name): no world or
@@ -2334,6 +2336,12 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	hammer classes have no weapon type of their own) */
 	snprintf(h3->label, sizeof(h3->label), "%s",
 		h2w_kinds[w->kind].sword ? h3->class_name : h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_LABEL)));
+	/* (the machine gun turret torn off its stand, "mgt": the player graph's
+	turret class has the plasma cannon's, the flamethrower's and the missile
+	pod's types and not its own; held as the plasma cannon is, the other gun
+	carried at the hip in both hands. Without it no seat takes it) */
+	if (!strcmp(h3->class_name, "turret") && !strcmp(h3->label, "mgt"))
+		snprintf(h3->label, sizeof(h3->label), "pgt");
 }
 
 /* a multiplayer map's Elite's first-person arms (its render model's tag), NONE: the map has none, or its players' models
