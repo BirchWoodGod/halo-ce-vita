@@ -15405,6 +15405,24 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			sum /= (double)n * (exposure > 0.0f ? exposure : 1.0f);
 			/* (as it is seen, through its own air: Sidewinder's sunlit ice fields, 4.8 as made, lie far off in haze, and
 			held the whole sky three stops down, its dome black) */
+			/* (a dome drawn with a base map is lit by its vertices' colours (sky_layer_lights_add): its light as drawn,
+			not its map's - its map alone held Sandtrap's sky ceiling 0.7 stops under its own sky) */
+			{
+				long m;
+
+				for (m = 0; m < build->shader_count; m++)
+				{
+					struct shader const *sh = &build->shaders[m];
+
+					if (sh->bitmap == i && sh->sky_light_index > 0 && !sh->dome && sh->sky_light_sum[3] > 0.0f &&
+						sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, sh->h3_tag))))
+					{
+						sum *= (0.2126f * sh->sky_light_sum[0] + 0.7152f * sh->sky_light_sum[1] + 0.0722f * sh->sky_light_sum[2]) /
+							sh->sky_light_sum[3] * env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
+						break;
+					}
+				}
+			}
 			if (sky_layers_own(build))
 				sum = sum * b->air_sum[0] / b->haze_sum[6] + b->air_sum[1] / b->haze_sum[6];
 			platform_log("h3 level: sky layer %s: mean light %.4f (%.0f vertices)", b->path, sum, b->haze_sum[6]);
@@ -22123,6 +22141,7 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 		struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
 		float least[3] = { 1e9f, 1e9f, 1e9f }, most[3] = { 0.0f, 0.0f, 0.0f };
 		int k, illumination;
+		boolean dome_map;
 
 		if (!sh || sh->dome || !s->parts[p].count)
 			continue;
@@ -22144,7 +22163,14 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 				sh->sky_light_sum[0] / sh->sky_light_sum[3], sh->sky_light_sum[1] / sh->sky_light_sum[3], sh->sky_light_sum[2] / sh->sky_light_sum[3],
 				least[0], least[1], least[2], most[0], most[1], most[2], sky_part_opaque(build, shader) ? " opaque" : "",
 				b && b->cloud ? " cloud" : "", illumination);
-		if (sky_part_opaque(build, shader) || (b && b->cloud) || illumination != 0 || sh->sky_light_index)
+		/* (a sky dome drawn with a base map - Sandtrap's skydome, gray_50_percent - is not sky_dome_draw's: it was drawn as
+		its map alone, about ten times the original's dome (albedo x vertex colour x 1.8, 0.13..0.16 linear there), a white
+		wash over the whole sky through the haze's extinction. It is lit by its vertices' colours as the blended layers are.
+		HALO_H3_SKY_DOME_MAP_LIGHT=0: its map alone, as before) */
+		dome_map = sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, sh->h3_tag))) &&
+			env_float("HALO_H3_SKY_DOME_MAP_LIGHT", 1.0f) != 0.0f;
+
+		if ((sky_part_opaque(build, shader) && !dome_map) || (b && b->cloud) || illumination != 0 || sh->sky_light_index)
 			continue;
 		if (build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
 			sh->sky_light_index = ++build->sky_light_count;
