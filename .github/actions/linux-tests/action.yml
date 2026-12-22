@@ -26,7 +26,7 @@ runs:
           tools/test_client_ready_budget.py tools/test_spv3_known_lua.py tools/test_tag_swap_revisits.py \
           tools/test_pinned_fetches.py tools/test_crash_thread_stack.py tools/test_save_folder_whole.py \
           tools/test_worker_pool_start.py tools/test_voice_mix_chunk.py tools/test_map_share_spv3.py \
-          tools/test_spv3_updates_release.py
+          tools/test_spv3_updates_release.py tools/test_spv3_updates_hashes.py
     # (the small tests of single fixes: each reads the code or builds a few of
     # its functions into a harness, none plays the game, and together they
     # take well under a minute. The ones that need a played game, maps or
