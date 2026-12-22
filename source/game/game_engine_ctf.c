@@ -1325,7 +1325,7 @@ static void ctf_award_capture(
 		NONE != team_index);
 
 	ctf_globals.scores[team_index]++;
-	player->statistics.multiplayer_statistics.ctf_statistics.flag_scores++;
+	player->statistics.multiplayer_statistics.ctf_statistics.flag_scores++; HALO2({ extern void h3_medals_flag_captured(long player_index); h3_medals_flag_captured(player_index); })
 	ctf_show_capture(player_index, player->team_index);
 	if (VALID_INDEX(team_index, NUMBER_OF_CTF_TEAMS))
 	{

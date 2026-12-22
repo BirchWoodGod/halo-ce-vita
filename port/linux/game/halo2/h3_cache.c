@@ -127,6 +127,16 @@ struct h3_cache
 	unsigned long strings_size;
 	long *string_offsets;
 	long string_count;
+
+	/* (h3_cache_locale_text) the English strings of the localization section,
+	read at the first one asked for: each entry's string id and its text's
+	offset in the data */
+	boolean locale_tried;
+	long locale_count;
+	unsigned long *locale_ids;
+	unsigned long *locale_offsets;
+	char *locale_data;
+	unsigned long locale_size;
 	unsigned long string_sets[H3_STRING_SET_MAXIMUM];
 	long string_set_count;
 
@@ -937,6 +947,9 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 	free(cache->name_offsets);
 	free(cache->strings);
 	free(cache->string_offsets);
+	free(cache->locale_ids);
+	free(cache->locale_offsets);
+	free(cache->locale_data);
 	for (i = 0; i < cache->access_count; i++)
 	{
 		long k;
@@ -1158,6 +1171,121 @@ H3_ALIGN boolean h3_cache_block(struct h3_cache *cache, unsigned long address, u
 H3_ALIGN long h3_cache_reference(struct h3_cache *cache, unsigned long address)
 {
 	return h3_cache_tag_from_datum(cache, h3_cache_read32(cache, address + 0xC));
+}
+
+/* the English strings: the globals' (matg) English table in MCC's layout
+(the 360's the same once translated) - the number of strings at 0x18, their
+data's size at 0x1C, the index's and the data's offsets in the localization
+section at 0x20 and 0x24; the index eight bytes a string (its string id, its
+text's offset in the data), the data UTF-8 */
+H3_ALIGN static void locale_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'matg', NULL), i;
+	struct h3_cache_tag matg;
+	unsigned char table[16], *index = NULL;
+	unsigned long count, size, index_offset, data_offset;
+
+	cache->locale_tried = TRUE;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &matg) || !matg.address || !h3_cache_read(cache, matg.address + 0x18, 16, table))
+		return;
+	count = le32(table);
+	size = le32(table + 4);
+	index_offset = (le32(table + 8) + cache->map.masks[3]) & 0xFFFFFFFFUL;
+	data_offset = (le32(table + 12) + cache->map.masks[3]) & 0xFFFFFFFFUL;
+	if (count < 1 || count > 65536 || size < 1 || size > (8UL << 20) || index_offset > cache->map.file_size ||
+		count * 8 > cache->map.file_size - index_offset || data_offset > cache->map.file_size || size > cache->map.file_size - data_offset)
+	{
+		return;
+	}
+	index = malloc(count * 8);
+	cache->locale_ids = malloc(count * sizeof(unsigned long));
+	cache->locale_offsets = malloc(count * sizeof(unsigned long));
+	cache->locale_data = malloc(size + 1);
+	if (!index || !cache->locale_ids || !cache->locale_offsets || !cache->locale_data ||
+		!file_read_at(cache->map.file, index_offset, index, count * 8) ||
+		!file_read_at(cache->map.file, data_offset, cache->locale_data, size))
+	{
+		free(index);
+		free(cache->locale_ids);
+		free(cache->locale_offsets);
+		free(cache->locale_data);
+		cache->locale_ids = cache->locale_offsets = NULL;
+		cache->locale_data = NULL;
+		return;
+	}
+	cache->locale_data[size] = 0;
+	cache->locale_size = size;
+	for (i = 0; i < (long)count; i++)
+	{
+		cache->locale_ids[i] = cache->x360 ? be32(index + 8 * i) : le32(index + 8 * i);
+		cache->locale_offsets[i] = cache->x360 ? be32(index + 8 * i + 4) : le32(index + 8 * i + 4);
+	}
+	cache->locale_count = (long)count;
+	free(index);
+}
+
+H3_ALIGN boolean h3_cache_unic_range(struct h3_cache *cache, long tag, long *first, long *count)
+{
+	struct h3_cache_tag unic;
+	unsigned char range[4];
+
+	*first = *count = 0;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &unic) || unic.group_tag != 'unic' || !unic.address)
+		return FALSE;
+	if (cache->x360)
+	{
+		/* (the translation leaves a string list's ranges out: read from the
+		file's own tag - the header's index address at 0x10 and virtual base
+		at 0x2E8, the index's tags at its 0xC, eight bytes a tag with its
+		address at 4; big-endian) */
+		unsigned char header[4], word[4];
+		unsigned long base, index, tags, address;
+
+		if (tag >= cache->x.map_tag_count || !file_read_at(cache->map.file, 0x2E8, header, 4))
+			return FALSE;
+		base = be32(header);
+		if (!file_read_at(cache->map.file, 0x10, header, 4))
+			return FALSE;
+		index = be32(header) - base;
+		if (index > cache->map.section_size[2] - 16 || !file_read_at(cache->map.file, cache->map.section_offset[2] + index + 12, word, 4))
+			return FALSE;
+		tags = be32(word) - base;
+		if (tags > cache->map.section_size[2] || 8 * (unsigned long)tag + 8 > cache->map.section_size[2] - tags ||
+			!file_read_at(cache->map.file, cache->map.section_offset[2] + tags + 8 * (unsigned long)tag + 4, word, 4))
+		{
+			return FALSE;
+		}
+		address = be32(word) - base;
+		if (address > cache->map.section_size[2] - 0x24 || !file_read_at(cache->map.file, cache->map.section_offset[2] + address + 0x20, range, 4))
+			return FALSE;
+		*first = (long)((unsigned long)range[0] << 8 | range[1]);
+		*count = (long)((unsigned long)range[2] << 8 | range[3]);
+		return TRUE;
+	}
+	if (!h3_cache_read(cache, unic.address + 0x20, 4, range))
+		return FALSE;
+	*first = (long)(range[0] | (unsigned long)range[1] << 8);
+	*count = (long)(range[2] | (unsigned long)range[3] << 8);
+	return TRUE;
+}
+
+H3_ALIGN char const *h3_cache_locale_text(struct h3_cache *cache, unsigned long string_id, long first, long count)
+{
+	long i, end;
+
+	if (!cache->locale_tried)
+		locale_read(cache);
+	if (!cache->locale_count || !string_id || string_id == 0xFFFFFFFFUL)
+		return NULL;
+	if (count <= 0 || first < 0 || first >= cache->locale_count)
+		first = 0, count = cache->locale_count;
+	end = first + count < cache->locale_count ? first + count : cache->locale_count;
+	for (i = first; i < end; i++)
+	{
+		if (cache->locale_ids[i] == string_id && cache->locale_offsets[i] < cache->locale_size)
+			return cache->locale_data + cache->locale_offsets[i];
+	}
+	return NULL;
 }
 
 H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long string_id)

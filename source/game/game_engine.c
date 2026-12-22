@@ -5500,7 +5500,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn();
 
 		{
-			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update();)
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update();)
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))

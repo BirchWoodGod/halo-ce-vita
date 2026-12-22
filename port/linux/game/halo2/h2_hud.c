@@ -3660,6 +3660,14 @@ boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, l
 	long dead_absolute = dead_player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_player_index) : NONE;
 	short victim_spree = dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last) ? h2_hud_spree_last[dead_absolute] : 0;
 
+	/* (a Halo 3 level's: its own events, medals and announcer, h3_medals.c) */
+	{
+		extern boolean h3_medals_level(void);
+		extern boolean h3_medals_kill_told(long, long, long, boolean);
+
+		if (game_engine && !h2_rules_level() && h3_medals_level())
+			return h3_medals_kill_told(killing_player_index, killing_object_index, dead_player_index, friendly_fire);
+	}
 	if (!h2_rules_level() || !game_engine)
 		return FALSE;
 	if (dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last))

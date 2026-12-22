@@ -313,6 +313,7 @@ port/linux/game/halo2/h3_cache.c                                    modes/halo2 
 port/linux/game/halo2/h3_campaign.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_characters.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_forge_ui.c                                 modes/halo2       halo2
