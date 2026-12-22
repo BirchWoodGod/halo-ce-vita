@@ -6982,7 +6982,8 @@ static void h3o_update(short screen)
 				}
 			}
 			game = !strcmp(joined.variant, "slayer") ? 0 : !strcmp(joined.variant, "ctf") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
-				!strcmp(joined.variant, "king") ? 3 : !strcmp(joined.variant, "bomb") ? 4 : NONE;
+				!strcmp(joined.variant, "king") ? 3 : !strcmp(joined.variant, "bomb") ? 4 : !strcmp(joined.variant, "territories") ? 5 :
+				!strcmp(joined.variant, "juggernaut") ? 6 : !strcmp(joined.variant, "infection") ? 7 : !strcmp(joined.variant, "vip") ? 8 : NONE;
 			if (game != NONE && (h3m.game != game || h3o.teams[game] != joined.teams))
 			{
 				h3m.game = game;
