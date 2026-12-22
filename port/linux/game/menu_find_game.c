@@ -17,6 +17,14 @@ CANCEL for the party's leader. When it can't search (no playlists heard,
 or a party member's copy, whose leader searches) the row's description
 says why in a line, and A on it plays the error sound.
 
+A FIND GAME link (halo://find/<playlist>, the site's Play page: browser.c
+holds it, from the command line, a second copy, or macOS's open event)
+opens the screen once the menus are up, with that playlist chosen; only
+the player's A searches it. One the site doesn't list (or this copy can't
+play, or that doesn't read) opens it with a short line saying so. The
+playlists are waited for a few seconds first, as a copy started for the
+link hears them after its menus come up.
+
 The Chupathingy menus draw it as their pages are drawn (the gradient, the
 title and the band, the rows of the profile settings' pictures, the
 prompts in the bar); the Xbox menus as their question box, over the
@@ -43,6 +51,8 @@ Multiplayer menu. The pointer picks a row, a click is A, a right click B.
 boolean pc_menus_chupathingy(void);
 long ui_widget_port_active_screen_tag(void);
 void platform_log(char const *format, ...);
+boolean main_menu_is_active(void);
+boolean virtual_keyboard_active(void);
 
 enum
 {
@@ -56,6 +66,9 @@ enum
 
 	MAXIMUM_ROWS = 8,
 	MAXIMUM_TARGETS = 12,
+
+	/* a link's playlists waited for this long, once the menus are up */
+	LINK_WAIT = 8000,
 };
 
 /* the Chupathingy menus' look: their pages' places (640 by 480) */
@@ -70,8 +83,11 @@ enum
 #define PAGE_TEXT_SIZE 21.2f
 #define PAGE_SMALL_SIZE 15.6f
 #define PAGE_HELP_Y 368.0f
+/* (the prompts where SETTINGS and SELECT PROFILE have theirs: B's, A's) */
 #define PAGE_PROMPT_Y 418.0f
-#define PAGE_PROMPT_TEXT 19.0f
+#define PAGE_PROMPT_TEXT 20.7f
+#define PAGE_PROMPT_B_X 335.0f
+#define PAGE_PROMPT_A_X 473.0f
 #define PAGE_COLOR_LABEL 0x2E8BFFFF
 #define PAGE_COLOR_LABEL_GLOW 0x2E8BFF50
 #define PAGE_COLOR_LABEL_OFF 0x4A6A9AFF
@@ -125,7 +141,23 @@ static struct
 		short button;
 	} targets[MAXIMUM_TARGETS];
 	short target_count;
+	/* a link's line (NULL: none), until a search */
+	char const *link_note;
 } menu_find_game;
+
+/* a FIND GAME link taken, until the screen opens for it: 1 with its
+playlist's ID, -1 one that didn't read; when the menus were first up for
+it (0: not yet) */
+static struct
+{
+	short state;
+	char key[48];
+	unsigned long ready_time;
+	/* for find_game_open: the row, the line */
+	short choice;
+	char const *note;
+	boolean opening;
+} find_link;
 
 /* ---------- what it shows */
 
@@ -170,6 +202,8 @@ static char const *help_line(
 	*note = TRUE;
 	if (message[0])
 		return message;
+	if (menu_find_game.link_note && guide_match_access() == _guide_match_open)
+		return menu_find_game.link_note;
 	*note = FALSE;
 	return access_reason(guide_match_access());
 }
@@ -205,6 +239,13 @@ static void find_game_open(
 	menu_find_game.under_tag = ui_widget_port_active_screen_tag();
 	/* (the map sets found again, the playlists asked for: as PARTY's pick) */
 	guide_match_refresh();
+	/* (opened for a link: its playlist chosen, or its line) */
+	if (find_link.opening)
+	{
+		menu_find_game.choice = (short)MAX(0, find_link.choice);
+		menu_find_game.link_note = find_link.note;
+		find_link.opening = FALSE;
+	}
 }
 
 static void find_game_back(
@@ -237,6 +278,7 @@ static void find_game_accept(
 		platform_log("Matchmaking: a search from the menus");
 		ui_play_audio_feedback_sound(SOUND_FORWARD);
 		menu_find_game.choice = 0;
+		menu_find_game.link_note = NULL;
 	}
 	else
 		ui_play_audio_feedback_sound(SOUND_ERROR);
@@ -454,6 +496,23 @@ static void prompts_render(
 	}
 }
 
+/* a prompt on the Chupathingy menus' page, as SETTINGS has it: the
+button, then "=WORD", from x; its target added */
+static void page_prompt(
+	int glyph,
+	short press,
+	char const *word,
+	float x)
+{
+	float width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE, x, PAGE_PROMPT_Y + 1.0f, 0xFFFFFFFF) + 2.0f;
+
+	width += ui_overlay_text_glow(UI_FONT_MENU, PAGE_PROMPT_TEXT, x + width, PAGE_PROMPT_Y - 1.0f, UI_ALIGN_LEFT,
+		PAGE_COLOR_LABEL, PAGE_COLOR_LABEL_GLOW, "=") - 2.5f;
+	width += ui_overlay_text_glow(UI_FONT_MENU, PAGE_PROMPT_TEXT, x + width, PAGE_PROMPT_Y - 1.0f, UI_ALIGN_LEFT,
+		PAGE_COLOR_LABEL, PAGE_COLOR_LABEL_GLOW, word);
+	target_add(x - 2.0f, PAGE_PROMPT_Y - 4.0f, x + width + 2.0f, PAGE_PROMPT_Y + 20.0f, NONE, press);
+}
+
 /* the Chupathingy menus' page */
 static void page_render(
 	void)
@@ -512,7 +571,9 @@ static void page_render(
 		wrapped_text(UI_FONT_MENU, PAGE_SMALL_SIZE, help, PAGE_ROW_X + PAGE_LABEL_X, MAX(y + 8.0f, PAGE_HELP_Y),
 			PAGE_ROW_WIDTH - 2.0f * PAGE_LABEL_X, 20.0f, note ? PAGE_COLOR_NOTE : PAGE_COLOR_HELP, TRUE);
 	}
-	prompts_render("BACK", count ? (rows_cancel() ? "CANCEL" : "SEARCH") : NULL, PAGE_PROMPT_Y, 600.0f);
+	page_prompt(UI_BUTTON_B, _gamepad_analog_button_b, "BACK", PAGE_PROMPT_B_X);
+	if (count)
+		page_prompt(UI_BUTTON_A, _gamepad_analog_button_a, rows_cancel() ? "CANCEL" : "SEARCH", PAGE_PROMPT_A_X);
 }
 
 /* the Xbox menus' question box, over the Multiplayer menu */
@@ -637,6 +698,59 @@ boolean menu_find_game_open(
 		return FALSE;
 	}
 	return menu_screens_open_class(pc_menus_chupathingy() ? &menu_find_game_page : &menu_find_game_box);
+}
+
+void menu_find_game_link_update(
+	boolean menu_open)
+{
+	struct menu_screen_class const *class = pc_menus_chupathingy() ? &menu_find_game_page : &menu_find_game_box;
+	char key[sizeof(find_link.key)];
+	short taken = guide_match_take_link(key, (int)sizeof(key));
+	unsigned long now = system_milliseconds();
+	boolean up;
+	short access;
+
+	if (taken)
+	{
+		find_link.state = taken;
+		snprintf(find_link.key, sizeof(find_link.key), "%s", taken > 0 ? key : "");
+		find_link.ready_time = 0;
+	}
+	if (!find_link.state)
+		return;
+	/* (the menus, not a game; nothing of the overlay's up but the main
+	menu, or FIND GAME itself) */
+	up = menu_screens_class_up(&menu_find_game_page) || menu_screens_class_up(&menu_find_game_box);
+	if (!menu_open || !main_menu_is_active() || virtual_keyboard_active() ||
+		(menu_screens_active() && !menu_screens_main_menu_up() && !up))
+	{
+		return;
+	}
+	if (!find_link.ready_time)
+	{
+		find_link.ready_time = now ? now : 1;
+		guide_match_refresh();
+	}
+	access = guide_match_access();
+	if (find_link.state > 0 && access == _guide_match_not_answering && now - find_link.ready_time < LINK_WAIT)
+		return;
+	find_link.choice = find_link.state > 0 ? guide_match_playlist_find(find_link.key) : NONE;
+	if (find_link.choice >= MAXIMUM_ROWS)
+		find_link.choice = NONE;
+	find_link.note = NULL;
+	if (access == _guide_match_open && find_link.choice == NONE)
+		find_link.note = find_link.state > 0 ? "That playlist isn't available right now." : "That link isn't a playlist.";
+	if (find_link.state > 0)
+		platform_log("menus: FIND GAME: opened for the link to %s (%s)", find_link.key,
+			find_link.choice != NONE ? "chosen" : "not listed");
+	else
+		platform_log("menus: FIND GAME: opened for a link that doesn't read");
+	find_link.state = 0;
+	find_link.opening = TRUE;
+	if (up)
+		find_game_open();
+	else if (!menu_screens_open_class(class))
+		find_link.opening = FALSE;
 }
 
 /* the Multiplayer menu's description of FIND GAME (its text box's lines, as

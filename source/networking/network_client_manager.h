@@ -90,6 +90,17 @@ advertisement; 0: not advertised yet; -1: not an invite */
 long network_game_client_invite_host_advertisement(
 	char const *invite,
 	struct network_invite_advertisement *advertisement);
+/* the roster preview of the game under way the invite's host advertises,
+from the host (an OpenCE host of 46, or one of ours, that says it answers
+previews): asked for while this is called each frame, written to roster;
+FALSE while none is known (opence_wire.h) */
+struct opence_wire_preview_roster;
+boolean network_game_client_invite_host_preview(
+	char const *invite,
+	struct opence_wire_preview_roster *roster);
+/* ... of the first game heard (the network test's) */
+boolean network_game_client_first_game_preview(
+	struct opence_wire_preview_roster *roster);
 /* a game of the game list (network.browser_url) picked: joins its invite,
 TRUE; FALSE for any other game (network_client_manager.c) */
 boolean network_game_client_browser_join(

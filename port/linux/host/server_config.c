@@ -330,6 +330,8 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
 		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
 		"opence_welcome_text take its place for theirs when set)" },
+	{ "chat_announcer", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_CHAT_ANNOUNCER",
+		"The chat repeats the announcer's multi-kills and sprees (\"Player1 got a Double Kill!\")" },
 	{ "join_history", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_JOIN_HISTORY",
 		"Keep each join (name, hardware id, address, client) in join_history.txt, for sv_history" },
 	{ "join_history_days", SERVER_FIELD_INTEGER, 1, 365, "HALO_DEDICATED_JOIN_HISTORY_DAYS",

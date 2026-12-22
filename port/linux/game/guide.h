@@ -110,6 +110,12 @@ char const *guide_match_message(void);
 /* whether the game found is being joined (FIND GAME's screen goes for
 the join's) */
 boolean guide_match_joining(void);
+/* FIND GAME's link (halo://find/<playlist>, browser.c holds it), taken: 1
+with its playlist's ID in key, -1 for one that didn't read, 0 for none */
+short guide_match_take_link(char *key, int size);
+/* the index of the playlist of that ID among guide_match_playlist's, or
+NONE (not listed, or not playable on this copy) */
+short guide_match_playlist_find(char const *id);
 
 #endif
 
