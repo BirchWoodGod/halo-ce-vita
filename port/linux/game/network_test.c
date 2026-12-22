@@ -2385,7 +2385,7 @@ void network_test_update(
 			else if (network_test.download_started && browser_screen_active() &&
 				(long)(network_test.menu_seconds / 5.0f) != (long)((network_test.menu_seconds - seconds) / 5.0f))
 			{
-				static char const *const states[] = { "answered", "waiting", "offline", "none" };
+				static char const *const states[] = { "answered", "waiting", "offline", "none", "off" };
 				static struct browser_game games[BROWSER_MAXIMUM_GAMES];
 				int count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
 				int status = browser_list_status();
