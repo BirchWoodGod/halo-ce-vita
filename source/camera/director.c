@@ -880,17 +880,29 @@ static void director_choose_camera_game(
 				alive; in multiplayer, one with a long wait to respawn follows a
 				living player once the death camera is done
 				(port/linux/game/follow_camera.c) */
-				long watched_unit_index = coop_spectating() ? coop_spectate_unit(local_player_index) :
+				boolean coop = coop_spectating();
+				long watched_unit_index = coop ? coop_spectate_unit(local_player_index) :
 					follow_camera_unit(local_player_index);
+				/* port: NONE asks dead_camera_new for the body. A respawn and
+				another death can fall between frames, leaving the camera on
+				the last teammate. In co-op, compare the actual target in
+				either case. */
+				long target_unit_index = watched_unit_index != NONE ? watched_unit_index : player->dead_unit_index;
 
 				if (director->camera_proc != (director_camera_update_proc)dead_camera_update ||
-					(watched_unit_index != NONE &&
+					(coop && ((struct dead_camera *)director->camera_data)->unit_index != target_unit_index) ||
+					(!coop && watched_unit_index != NONE &&
 						((struct dead_camera *)director->camera_data)->unit_index != watched_unit_index))
 				{
 					dead_camera_new(
 						(struct dead_camera *)director->camera_data,
 						local_player_index,
 						watched_unit_index);
+					/* port: and in network co-op the camera stays on the body until
+					coop_spectate_unit moves it to a teammate, rather than going round
+					the living itself */
+					if (coop)
+						((struct dead_camera *)director->camera_data)->switch_timer = FLT_MAX;
 					director_set_camera(
 						local_player_index,
 						(director_camera_update_proc)dead_camera_update,

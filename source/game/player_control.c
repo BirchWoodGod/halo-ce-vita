@@ -2013,7 +2013,12 @@ static boolean player_control_skip_press_new(
 	boolean accept)
 {
 	unsigned long reverts = game_state_port_revert_count();
+	extern boolean determinism_check_active(void);
 
+	/* port: a determinism check's game plays its cutscenes through
+	(port/linux/game/determinism_check.c) */
+	if (determinism_check_active())
+		return FALSE;
 	if (!accept && !player_control_skip_button_down())
 	{
 		player_control_skip_up_reverts = reverts;

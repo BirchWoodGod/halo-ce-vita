@@ -501,6 +501,24 @@ int network_rules_shield_effects_read(uint8_t const *message, int size, int from
 	return 1;
 }
 
+int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed)
+{
+	unsigned header;
+
+	if (from_datagram || size != NETWORK_RULES_SHIELD_LOOK_SIZE)
+		return 0;
+	header = content_u16le(message);
+	if ((header >> 4) != NETWORK_RULES_SHIELD_LOOK_SIZE || ((header >> 2) & 3) != NETWORK_RULES_MESSAGE_TYPE_DATA ||
+		message[2] != NETWORK_RULES_SHIELD_LOOK_KIND || message[3] != 1)
+	{
+		return 0;
+	}
+	if (content_u16le(message + 8) > 1 || content_u16le(message + 10) != 0)
+		return 0;
+	*allowed = (int)content_u16le(message + 8);
+	return 1;
+}
+
 float network_rules_static_event_reach(int area, float cutoff_radius)
 {
 	float reach = NETWORK_RULES_STATIC_EVENT_REACH;
@@ -1054,6 +1072,38 @@ int network_rules_lobby_budget_take(struct network_rules_lobby_budget *budget, u
 		else
 		{
 			budget->tokens += elapsed * NETWORK_RULES_LOBBY_PER_SECOND;
+			if (budget->tokens > full)
+				budget->tokens = full;
+		}
+	}
+	budget->time = now;
+	if (budget->tokens < 1000u)
+		return 0;
+	budget->tokens -= 1000u;
+	return 1;
+}
+
+int network_rules_ready_budget_take(struct network_rules_lobby_budget *budget, uint32_t now)
+{
+	const uint32_t full = NETWORK_RULES_READY_BURST * 1000u;
+
+	if (!budget->started)
+	{
+		budget->started = 1;
+		budget->tokens = full;
+	}
+	else
+	{
+		/* (the time since, wrapping; a clock that went back adds none) */
+		uint32_t elapsed = now - budget->time;
+
+		if (elapsed > 0x7FFFFFFFu)
+			elapsed = 0;
+		if (elapsed >= full / NETWORK_RULES_READY_PER_SECOND)
+			budget->tokens = full;
+		else
+		{
+			budget->tokens += elapsed * NETWORK_RULES_READY_PER_SECOND;
 			if (budget->tokens > full)
 				budget->tokens = full;
 		}

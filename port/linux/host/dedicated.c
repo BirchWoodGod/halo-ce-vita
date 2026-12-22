@@ -103,6 +103,7 @@ void chat_host_set_welcome(char const *text);
 void chat_host_set_opence_welcome(int on, char const *text);
 char const *chat_host_opence_welcome_text(void);
 void chat_host_set_welcome_everyone(int everyone);
+void chat_host_set_announcer(int on);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -704,6 +705,15 @@ static void initialize(
 		chat_host_set_welcome_everyone(everyone);
 		if (everyone)
 			error(_error_silent, "dedicated: the welcome reaches every player");
+	}
+	/* the announcer's multi-kills and sprees in the chat: off unless set */
+	{
+		boolean announcer = setting_flag("HALO_DEDICATED_CHAT_ANNOUNCER", &settings, SERVER_SETTING_CHAT_ANNOUNCER,
+			FALSE);
+
+		chat_host_set_announcer(announcer);
+		if (announcer)
+			error(_error_silent, "dedicated: the chat repeats the announcer's multi-kills and sprees");
 	}
 #endif
 	/* players changing teams during a game: off (the Xbox's) unless set;

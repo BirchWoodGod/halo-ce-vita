@@ -3777,7 +3777,9 @@ void main_rasterizer_throttle(
 		entry_index,
 		main_globals.rasterizer_target_index,
 		description,
-		elapsed_index);
+		/* port: %2d takes an int; a 64-bit one in its place printed its high
+		half on a 32-bit big-endian console */
+		(int)elapsed_index);
 	main_globals.vblank_interval_held =
 		main_globals.vblank_interval_current > 0 && lapsed_frames == 0;
 	profile_lapsed_frames(

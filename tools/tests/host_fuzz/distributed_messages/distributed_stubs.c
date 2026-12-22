@@ -86,10 +86,20 @@ long chat_bridge_lobby_message(void);
 long chat_bridge_lobby_message(void) { return 0; }
 long opence_wire_lobby_message(void);
 long opence_wire_lobby_message(void) { return 0; }
+long network_game_is_active(void);
+long network_game_is_active(void) { return 0; }
+long network_game_is_splitscreen_local(void);
+long network_game_is_splitscreen_local(void) { return 0; }
+void opence_wire_shield_look_heard(int allowed);
+void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
+void opence_wire_shield_look_new_game(void);
+void opence_wire_shield_look_new_game(void) { }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
 long chat_host_notice_to_machine(void) { return 0; }
+long chat_host_announce(void);
+long chat_host_announce(void) { return 0; }
 long cinematic_can_be_skipped(void);
 long cinematic_can_be_skipped(void) { return 0; }
 long cinematic_in_progress(void);
@@ -126,6 +136,8 @@ long coop_enemies_update(void);
 long coop_enemies_update(void) { return 0; }
 long coop_spectate_nothing_to_watch(void);
 long coop_spectate_nothing_to_watch(void) { return 0; }
+long coop_spectate_reset(void);
+long coop_spectate_reset(void) { return 0; }
 long coop_spectate_watching_rider(void);
 long coop_spectate_watching_rider(void) { return 0; }
 long damage_data_new(void);
@@ -144,6 +156,11 @@ long damage_replay_static(void);
 long damage_replay_static(void) { return 0; }
 long damage_set_network_state(void);
 long damage_set_network_state(void) { return 0; }
+/* (network_coop.c's play-once sounds: a host that draws, not a dedicated
+server, so they are resent as before) */
+unsigned char debug_no_drawing;
+long dedicated_server_active(void);
+long dedicated_server_active(void) { return 0; }
 long delta_legacy_announce(void);
 long delta_legacy_announce(void) { return 0; }
 long delta_peer_game_machine_identity_text(void);
@@ -444,6 +461,8 @@ long player_input_enable(void);
 long player_input_enable(void) { return 0; }
 long player_input_enabled(void);
 long player_input_enabled(void) { return 0; }
+long player_name_character_ascii(void);
+long player_name_character_ascii(void) { return 0; }
 long players_show_telefragged(void);
 long players_show_telefragged(void) { return 0; }
 long points_interpolate(void);

@@ -138,10 +138,21 @@ struct xiso_list
 	int damaged;
 };
 
-/* sets the player's reason and returns 0 */
+/* sets the player's reason and returns 0. A file is named without its
+folders: the log has the whole path */
 static int fail(struct xiso_image *image, const char *format, const char *detail)
 {
-	snprintf(image->error, (size_t)image->error_size, format, detail ? detail : "");
+	const char *name = detail ? detail : "";
+	const char *at;
+
+	if (detail && detail[0])
+		platform_log("the disc image: %s", detail);
+	for (at = name; *at; at++)
+	{
+		if ((*at == '/' || *at == '\\') && at[1])
+			name = at + 1;
+	}
+	snprintf(image->error, (size_t)image->error_size, format, name);
 	return 0;
 }
 
@@ -612,7 +623,8 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	leaves: sdl_platform.c) */
 	if (rename(partial, final) != 0 && (rmdir(final) != 0 || rename(partial, final) != 0))
 	{
-		fail(&image, "Could not create %s. Move the maps folder there aside.", final);
+		platform_log("the disc image: could not make %s", final);
+		fail(&image, "Could not make the maps folder. Move the old one aside.%s", NULL);
 		goto done;
 	}
 	result = 1;

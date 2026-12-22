@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "game/game.h"
+#include "saved games/game_state.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 #include "text/draw_string.h"
@@ -414,6 +415,43 @@ boolean stubbs_player_never_crouches(
 	return unit && unit->unit.player_index != NONE;
 }
 
+/* ---------- the buttons a HUD message names
+
+Stubbs's maps' HUD messages use three of Halo's icons for buttons of his
+own, by what their words say: a10's "Press [21] to unleash your
+flatulence", a40's "Use [21] to holster/unholster your gun" (possessed)
+and "Use [24] to throw your hand", a50's "Use [25] to bowl your head".
+Halo's names for them are the flashlight (21), switch weapons (24) and
+switch grenades (25). Stubbs's buttons are Halo's in the places
+stubbs_functions.c lists: his flatulence is Halo's jump (A), his hand
+Halo's switch grenades (black) and his head Halo's flashlight (white).
+Halo's icon types: 21 the flashlight, 22 jump, 24 switch weapons, 25
+switch grenades (hud_messaging.c's hud_icon_type) */
+
+enum
+{
+	HALO_ICON_INTEGRATED_LIGHT = 21,
+	HALO_ICON_JUMP = 22,
+	HALO_ICON_ROTATE_WEAPONS = 24,
+	HALO_ICON_ROTATE_GRENADES = 25,
+};
+
+short stubbs_player_hud_message_icon(
+	short icon)
+{
+	switch (icon)
+	{
+	case HALO_ICON_INTEGRATED_LIGHT: /* flatulence (or a gun holstered) */
+		return HALO_ICON_JUMP;
+	case HALO_ICON_ROTATE_WEAPONS: /* the hand */
+		return HALO_ICON_ROTATE_GRENADES;
+	case HALO_ICON_ROTATE_GRENADES: /* the head */
+		return HALO_ICON_INTEGRATED_LIGHT;
+	default:
+		return icon;
+	}
+}
+
 /* ---------- the HUD
 
 Stubbs's own HUD is not Halo's unit HUD (its unhi tags are laid out
@@ -504,7 +542,17 @@ static pixel32 stubbs_hud_color(
 		(pixel32)(PIN(blue, 0.0f, 1.0f) * 255.0f);
 }
 
-static unsigned long stubbs_hud_special_attacks_shown;
+/* which special attacks the scripts have shown (hud_show_special_attack):
+in the game state, Stubbs mode only, so a saved game loaded in the middle
+of a level names the attacks its scripts had shown by then */
+struct stubbs_player_hud_state
+{
+	unsigned long special_attacks_shown;
+};
+typedef char stubbs_player_hud_state_size_assert[!(sizeof(struct stubbs_player_hud_state) & 3) ? 1 : -1];
+
+static struct stubbs_player_hud_state stubbs_hud_state_outside;
+static struct stubbs_player_hud_state *stubbs_hud_state = &stubbs_hud_state_outside;
 
 void stubbs_player_hud_draw(
 	short local_player_index,
@@ -595,7 +643,7 @@ void stubbs_player_hud_draw(
 
 				/* (as the retail HUD: only an attack the scripts showed and
 				the unit can hold at all, its most above none) */
-				if (!TEST_FLAG(stubbs_hud_special_attacks_shown, index) ||
+				if (!TEST_FLAG(stubbs_hud_state->special_attacks_shown, index) ||
 					stubbs_engine_special_attack_get_maximum(origin_unit_index, index) <= 0)
 				{
 					continue;
@@ -634,16 +682,33 @@ void stubbs_player_hud_show_special_attack(
 	boolean show)
 {
 	if (special_attack >= 0 && special_attack < 32)
-		SET_FLAG(stubbs_hud_special_attacks_shown, special_attack, show);
+		SET_FLAG(stubbs_hud_state->special_attacks_shown, special_attack, show);
+}
+
+void stubbs_player_hud_state_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	stubbs_hud_state = game_state_malloc("stubbs hud", "state", sizeof(*stubbs_hud_state));
+	stubbs_player_hud_state_initialize_for_new_map();
+}
+
+void stubbs_player_hud_state_initialize_for_new_map(
+	void)
+{
+	/* (the last level's shown attacks are not this one's: a10 shows the gut
+	grenade only once its tutorial reaches it. A saved game loaded puts its
+	own back over this) */
+	stubbs_hud_state->special_attacks_shown = 0;
 }
 
 void stubbs_player_tags_new_map(
 	void)
 {
-	/* (the last level's shown attacks are not this one's: a10 shows the gut
-	grenade only once its tutorial reaches it) */
-	stubbs_hud_special_attacks_shown = 0;
-	/* (nor its units and their blows) */
+	/* (the last level's units and their blows are not this one's; the
+	shown attacks start over with the game state:
+	stubbs_player_hud_state_initialize_for_new_map) */
 	stubbs_melee_definition_count = 0;
 	csmemset(stubbs_melee_players, 0, sizeof(stubbs_melee_players));
 }

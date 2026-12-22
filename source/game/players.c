@@ -4997,6 +4997,7 @@ void players_update_before_game(
 						unit->object.parent_object_index == NONE &&
 						!stubbs_horde_player_action(iterator.datum_index) && /* port: Stubbs mode only */
 						!player_handle_action(iterator.datum_index) &&
+						!stubbs_horde_player_whistle(iterator.datum_index) && /* port: Stubbs mode only */
 						!TEST_FLAG(action->control_flags, UNIT_CONTROL_PORT_ACTION_ONLY_BIT))
 					{
 						SET_FLAG(action->control_flags, _unit_control_weapon_reload_bit, TRUE);

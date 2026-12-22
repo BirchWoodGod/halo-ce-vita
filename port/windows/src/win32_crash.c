@@ -894,6 +894,13 @@ static void crash_reporter(DWORD process_id, DWORD thread_id, ULONG_PTR exceptio
 	CloseHandle(process);
 	platform_log("crash report: wrote %ls", dump);
 
+	/* (internet play off, network.online: it waits for a run with it on, and
+	nobody is asked) */
+	if (!config_boolean("network.online"))
+	{
+		platform_log("crash report: waiting (internet play is off)");
+		return;
+	}
 	if (strcmp(consent, "yes"))
 	{
 		answer = crash_ask();
@@ -935,7 +942,9 @@ static void crash_uploader(void)
 			break;
 		if (!strcmp(consent, "yes"))
 		{
-			crash_upload_pending(folders[folder]);
+			/* (internet play off: they wait) */
+			if (config_boolean("network.online"))
+				crash_upload_pending(folders[folder]);
 		}
 		else if (!strcmp(consent, "no"))
 		{
