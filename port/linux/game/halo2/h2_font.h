@@ -81,6 +81,9 @@ the display's pixels (*pixels of them a unit of the 480 lines), its page
 *page. NULL: the tag's own characters drawn (no font files, or
 HALO_H2_SHARP_FONTS=0) */
 struct h2_font_atlas const *h2_font_tag_atlas(long font_index, struct bitmap_data **page, real *pixels);
+/* (h2_hud.c) whether the font files last found are the Xbox disc's (their
+units 2), not MCC's */
+boolean h2_font_files_xbox(void);
 /* font `table_index`'s capitals' height (its H's) in MCC's pixels; 0 none */
 real h2_font_cap_height(long table_index);
 

@@ -1869,18 +1869,22 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 	struct h2_font_atlas const *atlas;
 	char const *c;
 	real width = 0.0f, pen, line;
+	boolean origin_steps;
 
 	if (!(pixels > 0.0f && pixels < 16.0f))
 		pixels = 1.0f;
 	unit = 1.0f / pixels;
 	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
 		return FALSE;
+	/* (the Xbox disc's Conduit: a glyph steps on by its origin too, as the
+	menus' words do - h2_menu.c's line, h2_menu_make.c's font) */
+	origin_steps = h2_font_files_xbox() && !strncmp(atlas->file, "conduit", 7);
 	for (c = text; *c; c++)
 	{
 		long k = (long)(unsigned char)*c - 32;
 
 		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
-			width += atlas->glyphs[k].advance;
+			width += atlas->glyphs[k].advance + (origin_steps && atlas->glyphs[k].origin_x > 0.0f ? atlas->glyphs[k].origin_x : 0.0f);
 	}
 	/* (the display's pixels from here on) */
 	x *= pixels;
@@ -1907,7 +1911,7 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
 				(real)(g->y + g->height) / (real)atlas->height, color, 0);
 		}
-		pen += g->advance;
+		pen += g->advance + (origin_steps && g->origin_x > 0.0f ? g->origin_x : 0.0f);
 	}
 	return TRUE;
 }

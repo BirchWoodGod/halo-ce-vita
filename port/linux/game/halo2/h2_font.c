@@ -550,6 +550,11 @@ boolean h2_font_is_halo2(long font_index)
 	return FALSE;
 }
 
+boolean h2_font_files_xbox(void)
+{
+	return h2f_fonts_units >= 2;
+}
+
 /* (h2_hud.c) the screen's pixels a pixel of Halo 2's font file is drawn
 at in font `font_index` (made from the file here); 0 where it is not */
 real h2_font_file_scale(long font_index)
