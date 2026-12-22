@@ -5622,13 +5622,21 @@ static struct
 	boolean logged;
 } distributed_lobby_budgets[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 
+/* (the host's) each client machine's budget for saying it is ready
+(network_rules.h: each one has the host send it the game's state again),
+full again when the machine joins or comes back to the lobby */
+static struct network_rules_lobby_budget distributed_ready_budgets[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+
 /* (the host: network_server_manager.c) a machine joined the game, or came
 back to its lobby from the carnage report: its budget full again */
 void network_distributed_machine_gone(
 	long machine_index)
 {
 	if (machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+	{
 		distributed_machine_ready[machine_index] = FALSE;
+		network_rules_lobby_budget_reset(&distributed_ready_budgets[machine_index]);
+	}
 }
 
 void network_distributed_lobby_budget_reset(
@@ -6749,7 +6757,16 @@ static void distributed_handle_message(
 	}
 	case _distributed_message_client_ready:
 	{
-		boolean loaded = distributed_machine_loaded(machine_index);
+		boolean loaded;
+
+		/* (over its budget: dropped, before anything is sent for it. A
+		client that still needs the objects asks again by itself) */
+		if (machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+			!network_rules_ready_budget_take(&distributed_ready_budgets[machine_index], (uint32_t)system_milliseconds()))
+		{
+			break;
+		}
+		loaded = distributed_machine_loaded(machine_index);
 
 		/* (a layout with a checkpoint epoch: the boundary first, before the
 		host's objects; a revert's goes to it from now on) */
