@@ -7260,6 +7260,53 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_seen = FALSE;
 }
 
+/* the multiplayer pause's list for this game: Change Teams is on it in a
+team game alone, as Halo 2 builds its list (the row is kept past the list's
+end meanwhile, and put back after Settings for a team game) */
+static void h2_menu_pause_team_row(void)
+{
+	struct h2_menu_file_screen *screen = &h2_menu.file->screens[H2_MENU_SCREEN_MP_PAUSE];
+	struct game_variant *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	boolean teams = variant && variant->universal_variant.teams;
+	/* (the row left out last time is the one past the list's end) */
+	long full = screen->item_count + (screen->item_count < H2_MENU_MAXIMUM_ITEMS &&
+		!strcmp(screen->item_ids[screen->item_count], "change_teams"));
+	long at, to, k;
+
+	for (at = 0; at < full && strcmp(screen->item_ids[at], "change_teams"); at++)
+		;
+	if (at >= full)
+		return;
+	/* (its place: after Settings, or the last, out of the list) */
+	to = full - 1;
+	if (teams)
+	{
+		for (to = 0; to < full && strcmp(screen->item_ids[to], "settings"); to++)
+			;
+		to = to < full ? (to < at ? to + 1 : to) : at;
+	}
+	while (at != to)
+	{
+		long next = at < to ? at + 1 : at - 1;
+		char words[sizeof(screen->items[0])], id[sizeof(screen->item_ids[0])], description[sizeof(screen->descriptions[0])];
+
+		memcpy(words, screen->items[at], sizeof(words));
+		memcpy(id, screen->item_ids[at], sizeof(id));
+		memcpy(description, screen->descriptions[at], sizeof(description));
+		memcpy(screen->items[at], screen->items[next], sizeof(words));
+		memcpy(screen->item_ids[at], screen->item_ids[next], sizeof(id));
+		memcpy(screen->descriptions[at], screen->descriptions[next], sizeof(description));
+		memcpy(screen->items[next], words, sizeof(words));
+		memcpy(screen->item_ids[next], id, sizeof(id));
+		memcpy(screen->descriptions[next], description, sizeof(description));
+		at = next;
+	}
+	k = teams ? full : full - 1;
+	if (screen->item_count != k)
+		platform_log("h2 pause: change teams %s (%s)", teams ? "listed" : "left out", teams ? "a team game" : "not a team game");
+	screen->item_count = k;
+}
+
 boolean h2_menu_pause_open(void)
 {
 	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
@@ -7278,6 +7325,8 @@ boolean h2_menu_pause_open(void)
 		h2_menu.file->screens[H2_MENU_SCREEN_SP_PAUSE].item_count > 0 ? H2_MENU_SCREEN_SP_PAUSE : NONE;
 	if (screen == NONE)
 		return FALSE;
+	if (screen == H2_MENU_SCREEN_MP_PAUSE)
+		h2_menu_pause_team_row();
 	h2_menu.pause = TRUE;
 	h2_menu.leaving = FALSE;
 	h2_menu.depth = 1;
