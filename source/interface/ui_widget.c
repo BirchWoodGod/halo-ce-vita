@@ -9865,6 +9865,7 @@ static boolean ui_mouse_menus_active(
 	if (forge_menu_active())
 		return TRUE;
 #endif
+	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -10054,6 +10055,7 @@ static void ui_widgets_process_mouse(
 		if (ui_debug_targets_enabled())
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
+	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);

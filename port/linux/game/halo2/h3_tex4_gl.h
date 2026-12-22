@@ -1,8 +1,9 @@
 /*
-H3_TEX4_GL.H (rfix4) - what h3_tex4.inc hands d3d8_gl.c to make and bind its textures (the PC's GL device sets the
-pointers; NULL on a device without them - the store is then not made at all). A device that sets the make and the bind
-but not halo_h3t4_stage_set (bgfx) draws none of the material passes: the store then holds only the textures a draw of
-the device's own reads, a decorator set's, and the bind says whether such a texture is made.
+H3_TEX4_GL.H (rfix4) - what h3_tex4.inc hands the PC's renderer to make and bind its textures (OpenGL: d3d8_gl.c; bgfx:
+h3_foliage_bgfx.inl, h3_materials_bgfx.inl). The renderer sets the pointers; NULL on a device without them - the store is
+then not made at all. A device that sets the make and the bind but not halo_h3t4_stage_set draws none of the material
+passes: the store then holds only the textures a draw of the device's own reads, a decorator set's, and the bind says
+whether such a texture is made.
 */
 
 #ifndef H3_TEX4_GL_H
@@ -54,6 +55,12 @@ extern void (*halo_h3t4_release)(unsigned long keep_generation);
 extern void (*halo_h3t4_release_id)(int id);
 /* (review M7) the video memory the driver reports free, MB (-1: not reported) */
 extern long (*halo_h3t4_vram_mb)(void);
+/* 1 on a device whose textures have no channel swizzle (bgfx): a format read through one is then made as 8-bit texels
+with every channel already where it is read, and its upload's swizzle is 0 */
+extern int halo_h3t4_no_swizzle;
+/* whether the device can draw the material passes - their programs compile for it. NULL: it can. 0: the level is made
+and drawn without them (HALO_H3_TEX_ROUND4=0's level) */
+extern int (*halo_h3t4_passes)(void);
 /* (tests) the textures made and their bytes in GL (mips included) */
 extern void (*halo_h3t4_texture_stats)(long *count, unsigned long long *bytes);
 

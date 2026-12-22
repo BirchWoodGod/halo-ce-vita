@@ -901,6 +901,10 @@ static const char *const binding_settings[NUMBER_OF_HALO_KEYBOARD_ACTIONS] =
 	"controls.flashlight", "controls.scoreboard", "controls.pause", "controls.chat_all", "controls.chat_team",
 	"controls.chat_log", "controls.push_to_talk", "controls.voice_channel", "controls.vehicle_secondary_fire",
 	"controls.walk",
+#ifdef HALO_HALO2
+	/* (Halo 2 and Halo 3 modes' own: binding_setting names each game's) */
+	NULL, NULL, NULL,
+#endif
 };
 
 static const struct
@@ -949,6 +953,30 @@ static const char *const forge_binding_settings[NUMBER_OF_HALO_FORGE_KEYS] =
 };
 static int forge_bindings[NUMBER_OF_HALO_FORGE_KEYS][MAXIMUM_BINDINGS];
 static unsigned long forge_keys_held;
+
+/* the setting that names an action's keys: [controls]', and for the actions
+only Halo 2 and Halo 3 modes have, the game's own table's (NULL: no such
+action in the game being played, Halo's own among them) */
+static const char *binding_setting(int action)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_game(void);
+	int game = action >= HALO_KEYBOARD_DUAL_WIELD ? halo2_mode_game() : 0;
+
+	switch (action)
+	{
+	case HALO_KEYBOARD_DUAL_WIELD:
+		return game == 3 ? "controls_halo3.dual_wield" : game ? "controls_halo2.dual_wield" : NULL;
+	case HALO_KEYBOARD_FIRE_LEFT:
+		return game == 3 ? "controls_halo3.fire_left" : game ? "controls_halo2.fire_left" : NULL;
+	case HALO_KEYBOARD_EQUIPMENT:
+		return game == 3 ? "controls_halo3.equipment" : NULL;
+	default:
+		break;
+	}
+#endif
+	return binding_settings[action];
+}
 
 /* (the C library's case: SDL's string functions are not the Android
 guest's) */
@@ -1053,7 +1081,9 @@ int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 
 	if (action < 0 || action >= NUMBER_OF_HALO_KEYBOARD_ACTIONS || !size)
 		return 0;
-	text = config_string(binding_settings[action]);
+	if (!binding_setting(action))
+		return 0;
+	text = config_string(binding_setting(action));
 	text += strspn(text, " ");
 	length = strcspn(text, ",");
 	while (length && text[length - 1] == ' ')
@@ -1080,7 +1110,7 @@ int halo_keyboard_prompts(void)
 /* a setting's keys ("Left Ctrl, C") as inputs, -1 for none */
 static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 {
-	const char *text = config_string(setting);
+	const char *text = setting ? config_string(setting) : "";
 	int slot;
 
 	for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
@@ -1112,7 +1142,7 @@ static void bindings_read(void)
 		return;
 	bindings_read_at = config_changes();
 	for (action = 0; action < NUMBER_OF_HALO_KEYBOARD_ACTIONS; action++)
-		binding_read(binding_settings[action], bindings[action]);
+		binding_read(binding_setting(action), bindings[action]);
 	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
 		binding_read(forge_binding_settings[action], forge_bindings[action]);
 }

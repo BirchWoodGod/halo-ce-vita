@@ -1092,7 +1092,7 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 	}
 	else if (!strncmp(command, "keys ", 5))
 	{
-		/* ("keys w+d N": the keyboard's W A S D held N game ticks, as a player's keys - KB/M tests) */
+		/* ("keys w+d N": the keyboard's actions held N game ticks, as a player's keys - KB/M tests) */
 		char names[32] = "";
 		long n = 0;
 		char const *c;
@@ -1105,6 +1105,16 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 			if (*c == 's') halo2_test_keys |= 1UL << HALO_KEYBOARD_MOVE_BACKWARD;
 			if (*c == 'a') halo2_test_keys |= 1UL << HALO_KEYBOARD_STRAFE_LEFT;
 			if (*c == 'd') halo2_test_keys |= 1UL << HALO_KEYBOARD_STRAFE_RIGHT;
+			/* (the weapons' keys: fire, grenade, action, switch weapon, flashlight; the modes' own - left hand,
+			left fire, equipment) */
+			if (*c == 'f') halo2_test_keys |= 1UL << HALO_KEYBOARD_FIRE;
+			if (*c == 'g') halo2_test_keys |= 1UL << HALO_KEYBOARD_THROW_GRENADE;
+			if (*c == 'e') halo2_test_keys |= 1UL << HALO_KEYBOARD_ACTION;
+			if (*c == 'y') halo2_test_keys |= 1UL << HALO_KEYBOARD_SWITCH_WEAPON;
+			if (*c == 't') halo2_test_keys |= 1UL << HALO_KEYBOARD_FLASHLIGHT;
+			if (*c == 'k') halo2_test_keys |= 1UL << HALO_KEYBOARD_DUAL_WIELD;
+			if (*c == 'l') halo2_test_keys |= 1UL << HALO_KEYBOARD_FIRE_LEFT;
+			if (*c == 'q') halo2_test_keys |= 1UL << HALO_KEYBOARD_EQUIPMENT;
 		}
 		ph_probe.keys_ticks = n;
 		if (n <= 0)

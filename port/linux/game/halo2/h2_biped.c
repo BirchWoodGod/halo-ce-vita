@@ -406,6 +406,9 @@ H2_ALIGN static unsigned long read32(void const *p)
 {
 	unsigned char const *b = p;
 
+	/* (a place the map does not have, h2_cache_at's NULL, reads 0) */
+	if (!b)
+		return 0;
 	return (unsigned long)b[0] | ((unsigned long)b[1] << 8) | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
@@ -413,6 +416,8 @@ H2_ALIGN static short read16(void const *p)
 {
 	unsigned char const *b = p;
 
+	if (!b)
+		return 0;
 	return (short)(b[0] | (b[1] << 8));
 }
 
@@ -420,6 +425,8 @@ H2_ALIGN static float readf(void const *p)
 {
 	float f;
 
+	if (!p)
+		return 0.0f;
 	memcpy(&f, p, 4);
 	return f;
 }

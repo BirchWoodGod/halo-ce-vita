@@ -262,6 +262,14 @@ detail maps: scaled along v apart from u, three of them blended */
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants) \
 	{ extern void halo2_mode_material_detail_aspect(void const *, float *, float *); \
 	halo2_mode_material_detail_aspect((shader_environment), &(constants)[0].j, &(constants)[0].l); }
+/* (rasterizer_xbox_environment.c, a surface's specular lightmap pass) a
+Halo 2 material's own lightmap specular drawn in its place (the end of that
+file; h2_render_port.c) */
+#define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices) \
+	{ boolean rasterizer_environment_halo2_specular_lightmap_draw(struct shader const *, short, long, long, long, \
+	struct vertex_buffer const *); if (rasterizer_environment_halo2_specular_lightmap_draw((shader), (bitmap_index), \
+	(dynamic_triangles), (first_triangle), (count), (vertices))) return; }
+
 #define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode) \
 	{ extern void halo2_mode_material_texture_pass(void const *, void *, int); \
 	halo2_mode_material_texture_pass((shader_environment), (pixel_shader), (normal_mode)); }
@@ -556,6 +564,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_DRAW_LABEL(pass, shader)
+#define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
 #define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)

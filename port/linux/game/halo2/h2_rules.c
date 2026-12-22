@@ -2381,6 +2381,39 @@ boolean h2_rules_speed_for_score(
 	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
+/* (game_engine.c) Halo CE has fewer grenades in a big game: with 5 or more
+players a grenade about to be made is left out 45 times in 100 and a player
+carries 2 of a kind at most; with 9 or more it is left out 70 times in 100
+and he carries 1 - which also cut a Halo 2 player's 2 starting frags
+(h2_rules_starting_grenades) to 1. These are Halo CE's own numbers; nothing
+of the kind was found for Halo 2 (its globals give 4 of each kind as the
+most a player carries, whatever the game's size), so a Halo 2 level's
+grenades do not depend on the number of players.
+HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
+boolean h2_rules_grenades_by_player_count(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
+	return old || !h2_rules_level();
+}
+
+long h2_rules_test_player_count(
+	long player_count)
+{
+#if !defined(HALO_RELEASE)
+	static long count = -1;
+
+	if (count < 0)
+		count = getenv("HALO_H2_TEST_PLAYER_COUNT") ? atol(getenv("HALO_H2_TEST_PLAYER_COUNT")) : 0;
+	if (count > 0)
+		return count;
+#endif
+	return player_count;
+}
+
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {

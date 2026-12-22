@@ -832,6 +832,18 @@ int h3_obj8_wanted(void const *shader, int environment)
 	return h3o8_record_of(shader, environment) != NULL;
 }
 
+/* (an area table's two functions, written out for each table's sampler: a program for bgfx may not hand a sampler to a
+function) */
+#define H3O8_TABLE_SOURCE(n) \
+	"vec3 table" #n "_texel(ivec2 p) { return (texelFetch(tex" #n ", p, 0).rgb * 65280.0 + texelFetch(tex" #n ", p + ivec2(0, 32), 0).rgb * 255.0) / 65535.0 * 32.0 - 1.0; }\n" \
+	"vec3 table" #n "_at(vec2 uv)\n" \
+	"{\n" \
+	"	vec2 p = clamp(uv * 32.0 - 0.5, 0.0, 31.0);\n" \
+	"	ivec2 i = ivec2(floor(p)), j = min(i + 1, ivec2(31));\n" \
+	"	vec2 f = p - vec2(i);\n" \
+	"	return mix(mix(table" #n "_texel(i), table" #n "_texel(ivec2(j.x, i.y)), f.x), mix(table" #n "_texel(ivec2(i.x, j.y)), table" #n "_texel(j), f.x), f.y);\n" \
+	"}\n"
+
 static char const h3o8_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -900,14 +912,8 @@ static char const h3o8_source[] =
 	"}\n"
 	/* (an area table's texel - 16 bits a value over two rows, h3_cube.inc - and the table at a point: the four texels
 	round it blended, the edges clamped; texel (column, row) sits at ((column + 0.5) / 32, (row + 0.5) / 32)) */
-	"vec3 table_texel(sampler2D t, ivec2 p) { return (texelFetch(t, p, 0).rgb * 65280.0 + texelFetch(t, p + ivec2(0, 32), 0).rgb * 255.0) / 65535.0 * 32.0 - 1.0; }\n"
-	"vec3 table_at(sampler2D t, vec2 uv)\n"
-	"{\n"
-	"	vec2 p = clamp(uv * 32.0 - 0.5, 0.0, 31.0);\n"
-	"	ivec2 i = ivec2(floor(p)), j = min(i + 1, ivec2(31));\n"
-	"	vec2 f = p - vec2(i);\n"
-	"	return mix(mix(table_texel(t, i), table_texel(t, ivec2(j.x, i.y)), f.x), mix(table_texel(t, ivec2(i.x, j.y)), table_texel(t, j), f.x), f.y);\n"
-	"}\n"
+	H3O8_TABLE_SOURCE(13)
+	H3O8_TABLE_SOURCE(14)
 	"vec3 lin(vec3 v, int i)\n"
 	"{\n"
 	"	float c = curve_of(i);\n"
@@ -1154,7 +1160,7 @@ static char const h3o8_source[] =
 	"		{\n"
 	"			float sv = sqrt(max(1.0 - nv * nv, 0.0));\n"
 	"			vec2 tuv = vec2(sv + 1.0 / 64.0, max(h2u[12].y, 0.05));\n"
-	"			vec3 Tc = table_at(tex13, tuv), Td = table_at(tex14, tuv);\n"
+	"			vec3 Tc = table13_at(tuv), Td = table14_at(tuv);\n"
 	"			vec3 tg = v - n * dot(n, v); tg = dot(tg, tg) > 1e-8 ? normalize(tg) : vec3(0.0);\n"
 	"			vec3 ln = -(n.x * Lx + n.y * Ly + n.z * Lz), lt = -(tg.x * Lx + tg.y * Ly + tg.z * Lz);\n"
 	"			vec3 Sc = max(Tc.x * h2u[47].rgb + ww * (Tc.y * ln + Tc.z * lt), vec3(0.0));\n"
@@ -1248,6 +1254,13 @@ static char const h3o8_source[] =
 
 /* (h3_object_light.c: the view's rays for a camera and frustum; a render_lighting's ambient, first distant light's
 travel and colour, second's) */
+/* (the device's: its shader check, and a renderer that compiles them before a level is made) the material passes'
+fragment programs - 0 the level's texture pass, 1 its lightmap pass's relief, 2 an object material; NULL past them */
+char const *h3_material_pass_source(int index)
+{
+	return index == 0 ? h3t4_texture_source : index == 1 ? h3t4_lightmap_source : index == 2 ? h3o8_source : NULL;
+}
+
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]);
 void h3_obj8_lighting(void const *lighting, float out[5][3]);
 

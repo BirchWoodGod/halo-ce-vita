@@ -736,6 +736,17 @@ from one tick to the next since the listener's is taken over the ticks it
 was made in (observer.c), so the steps are small. */
 #define DOPPLER_SPEED_OF_SOUND 343.0f
 #define DOPPLER_MAXIMUM 2.0f
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c). The Xbox's Halo 2 leaves DirectSound's Doppler out and bends
+a moving sound's pitch itself: by (c + vl) / (c - vs), the speed of sound
+111.548553 of the game's units a second, the shift held between three
+octaves down and two up) */
+int dsound_sdl_doppler_halo2;
+#define DOPPLER_HALO2_SPEED_OF_SOUND 111.548553f
+#define DOPPLER_HALO2_MINIMUM 0.125f
+#define DOPPLER_HALO2_MAXIMUM 4.0f
+#endif
 
 static float doppler_ratio(const struct sdl_stream *stream)
 {
@@ -757,6 +768,15 @@ static float doppler_ratio(const struct sdl_stream *stream)
 	source_speed = dot3(stream->velocity, to_listener) / length * listener.distance_factor;
 	if (stream->mode != DS3DMODE_HEADRELATIVE)
 		listener_speed = -dot3(listener.velocity, to_listener) / length * listener.distance_factor;
+#ifdef HALO_HALO2
+	if (dsound_sdl_doppler_halo2)
+	{
+		float away = DOPPLER_HALO2_SPEED_OF_SOUND - source_speed / listener.distance_factor;
+
+		ratio = (DOPPLER_HALO2_SPEED_OF_SOUND + listener_speed / listener.distance_factor) / (away > 0.001f ? away : 0.001f);
+		return clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+	}
+#endif
 	source_speed = clamp_real(source_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
 	listener_speed = clamp_real(listener_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
 	ratio = 1.0f + (listener_speed + source_speed) / DOPPLER_SPEED_OF_SOUND;

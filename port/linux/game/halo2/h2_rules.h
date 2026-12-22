@@ -26,6 +26,13 @@ boolean h2_rules_level(void);
 player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
 boolean h2_rules_speed_for_score(void);
 
+/* (game_engine.c) whether a game of 5 or more players has fewer grenades
+(fewer lying about, fewer carried), as Halo CE's: not on a Halo 2 level */
+boolean h2_rules_grenades_by_player_count(void);
+/* (game_engine.c, test builds) the number of players the game's rules take
+it to have: HALO_H2_TEST_PLAYER_COUNT, else as given */
+long h2_rules_test_player_count(long player_count);
+
 /* (game_engine_king.c) King counts the hill's time for its only holder: a
 Halo 2 level's team King (MCC's Team King's "uncontested hill") */
 boolean h2_rules_king_uncontested(void);
