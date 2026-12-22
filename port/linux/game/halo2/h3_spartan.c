@@ -4427,7 +4427,16 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 				pixels[k] = out;
 			}
 			else
+			{
 				pixels[k] = dxt_rgba(requests[i].out, requests[i].size, w, h, formats[k]);
+				/* (MCC's alpha-only maps are A8 where the Xbox 360's are DXT5A: the interface's black layers and the
+				scopes' masks. They sample black there and here; read white, the pause menu was washed out) */
+				if (pixels[k] && formats[k] == H3_FORMAT_A8 && !h3_cache_is_x360(cache))
+				{
+					for (n = 0; n < w * h; n++)
+						pixels[k][4 * n] = pixels[k][4 * n + 1] = pixels[k][4 * n + 2] = 0;
+				}
+			}
 		}
 		free(requests[i].out);
 		if (pixels[k] && swapped[k])
