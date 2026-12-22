@@ -342,6 +342,11 @@ static void upload_finished(void)
 		snprintf(log_send.failed, sizeof(log_send.failed), "The site couldn't take them right now. Try again in a while.");
 }
 
+int log_send_available(void)
+{
+	return 1;
+}
+
 int log_send_start(const char *logs_folder, int with_settings, char *error, int error_size)
 {
 	static const char boundary[] = "chupathingy-launcher-logs-5f3a";
@@ -475,6 +480,11 @@ void log_send_folder_url(const char *path, char *url, int size)
 /* (a build without the game browser's HTTP, the consoles: nothing is sent,
 and the player is told so if a screen asks) */
 #include <string.h>
+
+int log_send_available(void)
+{
+	return 0;
+}
 
 int log_send_start(const char *logs_folder, int with_settings, char *error, int error_size)
 {
