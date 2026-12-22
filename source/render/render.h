@@ -25,9 +25,10 @@ enum
 	MAXIMUM_RENDERED_ENVIRONMENT_SURFACES = HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES,
 	MAXIMUM_RENDERED_CLUSTERS = 128,
 	/* port: (Halo 2 and Halo 3 modes) a Halo 3 level's own surfaces pass 0x20000 - Longshore's clusters hold
-	135892 before any instance -: twice the room in a build with the modes */
+	135892 before any instance, about 361000 with them -: three times the room in a build with the modes
+	(HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD) */
 #ifdef HALO_HALO2
-	MAXIMUM_SURFACES_PER_STRUCTURE = 0x40000,
+	MAXIMUM_SURFACES_PER_STRUCTURE = 0x60000,
 #else
 	MAXIMUM_SURFACES_PER_STRUCTURE = 0x20000,
 #endif
