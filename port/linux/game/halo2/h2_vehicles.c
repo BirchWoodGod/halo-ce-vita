@@ -678,6 +678,7 @@ struct h2v_vehicle
 	float gun_error[2];         /* (its barrel's error angles, radians) */
 	float gun_error_times[2], gun_error_minimum;   /* (its barrel's error rise and fall times, seconds, and least error, radians) */
 	float gun_velocity;
+	float gun_tag_range;        /* (its projectile's maximum range, Halo 2's proj @E0, world units) */
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
 	/* (its second barrel's - the Banshee's fuel rod bomb, on the melee
 	button: its shots a second - one each fire recovery time -, its
@@ -3445,6 +3446,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 				if (damage == NONE)
 					damage = v->gun_detonation_tag;
 				v->gun_velocity = h2w_read_real(cache, projectile_tag.address + 0x17C);
+				v->gun_tag_range = h2w_read_real(cache, projectile_tag.address + 0xE0);
 				v->gun_gravity = h2w_read_real(cache, projectile_tag.address + 0x164);
 				if (damage != NONE && h2_cache_tag_get(cache, damage, &damage_tag))
 				{
@@ -6311,6 +6313,15 @@ Halo 2's is) */
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.air_gravity_scale)),
 							h2v_kinds[v->kind].gun_arc ? v->gun_gravity : 0.0f);
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.guided_angular_velocity)), 0.0f);
+					}
+					/* (its range: the tag's, not the stand-in's - how far
+					its rounds fly before they are gone; an auto turret's
+					below) */
+					if (v->gun_tag_range > 0.0f && v->gun_range <= 0.0f && !getenv("HALO_H2_GUN_RANGE_OLD"))
+					{
+						platform_log("h2 vehicles: %s: its gun's range %.1f (the stand-in's %.1f)", v->name, v->gun_tag_range,
+							readf(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.maximum_range))));
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun_tag_range);
 					}
 					if (v->gun_velocity > 0.0f)
 					{
