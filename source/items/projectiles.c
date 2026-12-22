@@ -1391,9 +1391,9 @@ static void projectile_detonate(
 {
 	struct projectile_datum *projectile;
 	struct projectile_definition const *definition;
-	char const *marker_names[2];
-	real_point3d marker_points[2];
-	real_vector3d marker_forwards[2];
+	char const *marker_names[2 HALO2(+ 1)];
+	real_point3d marker_points[2 HALO2(+ 1)];
+	real_vector3d marker_forwards[2 HALO2(+ 1)];
 	real_vector3d up;
 	long effect_definition_index; HALO2(boolean h2_attached_first; void projectile_attached_detonation_damage(long, struct projectile_definition *);)
 
@@ -1401,7 +1401,7 @@ static void projectile_detonate(
 	definition = projectile_definition_get(projectile->definition_index);
 
 	marker_names[0] = "";
-	marker_names[1] = "gravity";
+	marker_names[1] = "gravity"; HALO2(marker_names[2] = "normal";)
 	effect_definition_index = definition->projectile.effect.index;
 
 	if (TEST_FLAG(definition->projectile.flags, _projectile_super_combining_explosion_bit) &&
@@ -1480,7 +1480,7 @@ static void projectile_detonate(
 
 	object_get_origin(projectile_index, &marker_points[0]);
 	object_get_orientation(projectile_index, &marker_forwards[0], &up);
-	marker_points[1] = marker_points[0];
+	marker_points[1] = marker_points[0]; HALO2(marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0];)
 	marker_forwards[1] = *global_down3d; HALO2({ extern boolean h2_damage_rules(void); h2_attached_first = h2_damage_rules_fast(); } if (h2_attached_first) projectile_attached_detonation_damage(projectile_index, definition);)
 	effect_new_unattached_from_markers(
 		effect_definition_index,
@@ -1521,7 +1521,7 @@ static void projectile_detonate(
 				&definition->projectile.material_responses,
 				projectile->projectile.hit_material_type,
 				struct projectile_material_response_definition) :
-			&default_projectile_material_response;
+			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 
 		effect_new_unattached_from_markers(
 			material_response->detonation_effect.index,
@@ -1805,7 +1805,7 @@ static void projectile_collision(
 		scale_vector3d(&direction, -1.0f, &marker_forwards[_effect_vector_incident]);
 		marker_forwards[_effect_vector_negative_incident] = direction;
 		marker_forwards[_effect_vector_gravity] = *global_down3d;
-		marker_forwards[_effect_vector_normal] = collision->plane.n;
+		marker_forwards[_effect_vector_normal] = collision->plane.n; HALO2({ void h2_projectile_surface_hit(long projectile_index, real_vector3d const *normal); h2_projectile_surface_hit(projectile_index, &collision->plane.n); })
 		reflect_vector3d(&direction, &collision->plane.n, &marker_forwards[_effect_vector_reflected]);
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
