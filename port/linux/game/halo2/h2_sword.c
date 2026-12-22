@@ -2,7 +2,8 @@
 H2_SWORD.C
 
 port: Halo 2 mode, the energy sword (a weapon whose melee lunges,
-_weapon_melee_lunges_bit, h2_weapons.c). It has no triggers of its own:
+_weapon_melee_lunges_bit, h2_weapons.c), and on a Halo 3 level its energy
+sword and gravity hammer. It has no triggers of its own:
 - its fire button swings it, as the melee button does;
 - a swing with an enemy in its lunge's reach (port_lunge_range, within
   port_lunge_angle of the aim) and farther than a strike reaches carries
@@ -39,6 +40,7 @@ button, no lunge). HALO_H2_SWORD_LOG=1: a line per swing, lunge and strike.
 #include <string.h>
 
 void platform_log(char const *format, ...);
+boolean h3_level_direct_loaded(void);
 boolean network_game_distributed_client(void);
 
 enum
@@ -67,7 +69,9 @@ static boolean sword_switch_on(void)
 
 	if (answer < 0)
 		answer = getenv("HALO_H2_SWORD") && !atoi(getenv("HALO_H2_SWORD")) ? 0 : 1;
-	return answer == 1 && h2_player_physics_level_fast();
+	/* (a Halo 3 level's energy sword and gravity hammer are made with the same lunge values, h3_weapons.c: without
+	this their fire button did nothing there, and neither lunged) */
+	return answer == 1 && (h2_player_physics_level_fast() || h3_level_direct_loaded());
 }
 
 static boolean sword_logging(void)
