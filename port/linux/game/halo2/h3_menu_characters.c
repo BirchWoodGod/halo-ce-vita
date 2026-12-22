@@ -97,6 +97,7 @@ void h3_menu_character_held(char const *holder, int node, float const *own, floa
 }
 void h3_menu_characters_update(unsigned long milliseconds, short scene) { (void)milliseconds; (void)scene; }
 void h3_menu_characters_draw(void) {}
+unsigned char h3_menu_character_program(char const *source) { (void)source; return FALSE; }
 void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species) { (void)x0; (void)y0; (void)x1; (void)y1; (void)species; }
 void h3_menu_appearance_card_matte(struct bitmap_data *bitmap, float across, float down, float aspect) { (void)bitmap; (void)across; (void)down; (void)aspect; }
 
@@ -1093,6 +1094,15 @@ static char const character_fragment_source[] =
 	"	fragment_color = vec4(encode(light), 1.0);\n"
 	"}\n";
 
+/* (d3d8_bgfx.inl) whether source is the characters' program: it reads the draw's own four textures and
+its uniforms alone, so a device without the extra textures runs it too */
+unsigned char h3_menu_character_program(char const *source)
+{
+	return source == character_fragment_source;
+}
+
+int halo_ml_renderer_bgfx(void);
+
 static float pixel_setting(char const *name, float fallback)
 {
 	char const *value = getenv(name);
@@ -1265,7 +1275,8 @@ static void pixel_uniforms_view(float (*u)[4], struct render_camera const *camer
 	}
 	u[0][0] = pixel_setting("HALO_H3_MENU_PIXEL_DEBUG", 0.0f);
 	u[0][1] = display ? 1.0f : 0.0f;
-	u[0][2] = pixel_setting("HALO_H3_MENU_PL_FLIP", 0.0f);
+	/* (bgfx's rows are top down: the view ray's way up the other way round) */
+	u[0][2] = pixel_setting("HALO_H3_MENU_PL_FLIP", halo_ml_renderer_bgfx() ? 1.0f : 0.0f);
 	/* (the look's colours; till one is chosen Halo 3's default steel, or the make's test colours) */
 	primary = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
 	secondary = getenv("HALO_H3_PLAYER_COLOR2") ? strtoul(getenv("HALO_H3_PLAYER_COLOR2"), NULL, 16) : 0x5E6A73UL;

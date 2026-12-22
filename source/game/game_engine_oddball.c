@@ -732,7 +732,7 @@ static boolean oddball_engine_initialize_for_new_map(
 
 		for (ball_index = 0; ball_index < ball_spawn_count; ball_index++)
 		{
-			spawn_delay += ODDBALL_SPAWN_DELAY_TICKS;
+			spawn_delay += ODDBALL_SPAWN_DELAY_TICKS; HALO2({ extern long h3_spec_oddball_ticks(long ticks, long halo3_seconds); spawn_delay += h3_spec_oddball_ticks(ODDBALL_SPAWN_DELAY_TICKS, 3) - ODDBALL_SPAWN_DELAY_TICKS; /* port: Halo 3's ball spawn delay is 3 s, not Halo CE's 15 (h3_spec_rules.c) */ })
 			oddball_globals.ball_spawn_timer[ball_index] = spawn_delay;
 		}
 	}
@@ -785,7 +785,7 @@ static void oddball_engine_player_update(
 			player->speed_multiplier = 1.25f;
 			break;
 		default:
-			player->speed_multiplier = 0.75f;
+			player->speed_multiplier = 0.75f; HALO2({ extern real h3_spec_oddball_carrier_speed(real speed); player->speed_multiplier = h3_spec_oddball_carrier_speed(player->speed_multiplier); /* port: Halo 3's ball carrier runs at 90 %, not Halo CE's 75 % (h3_spec_rules.c) */ })
 			break;
 		}
 	}
@@ -871,7 +871,7 @@ static void oddball_engine_weapon_update(
 	/* (a client of the distributed netcode has the ball where the host
 	puts it) */
 	if (!network_game_distributed_client() &&
-		(unsigned long)(game_time_get() - weapon->item.last_owned_time) > ODDBALL_UNTOUCHED_RESET_TICKS &&
+		(unsigned long)(game_time_get() - weapon->item.last_owned_time) > HALO2((unsigned long)__extension__ ({ extern long h3_spec_oddball_ticks(long ticks, long halo3_seconds); h3_spec_oddball_ticks(ODDBALL_UNTOUCHED_RESET_TICKS, 30); /* port: Halo 3 puts a ball nobody holds back after 30 s, not Halo CE's 40 (h3_spec_rules.c) */ }) + 0 *) ODDBALL_UNTOUCHED_RESET_TICKS &&
 		weapon_is_flag(weapon_index))
 	{
 		boolean connected_to_map = TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit);

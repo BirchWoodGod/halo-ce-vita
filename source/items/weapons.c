@@ -2667,6 +2667,7 @@ static void trigger_create_projectiles(
 						trigger->error;
 
 					error= (1.0f-fraction)*trigger_definition->projectile_error_angle_lower_bound + fraction*trigger_definition->projectile_error_angle_upper_bound;
+					HALO2({ real h2_spec_dual_error(long, long, real, real, real, real); /* port: Halo 2's wider cone while both hands fire (h2_spec_play.c) */ error= h2_spec_dual_error(weapon_index, owner_object_index, fraction, trigger_definition->projectile_error_angle_lower_bound, trigger_definition->projectile_error_angle_upper_bound, error); })
 				}
 
 				/* port: Shadowrun's Smartlink (2004's 0x1642D0: the weapon's
@@ -2679,7 +2680,7 @@ static void trigger_create_projectiles(
 				if (!TEST_FLAG(trigger_definition->flags, _weapon_trigger_use_error_when_unzoomed_bit) ||
 					!TEST_FLAG(weapon->weapon.control_flags, _weapon_control_zoomed_bit))
 				{
-					random_vector_in_cone3d(&data.forward, trigger_definition->projectile_error_inner_cone_angle, error, &data.forward);
+					random_vector_in_cone3d(&data.forward, HALO2_ELSE(__extension__ ({ real h2_spec_dual_minimum(long, long, real); h2_spec_dual_minimum(weapon_index, owner_object_index, trigger_definition->projectile_error_inner_cone_angle); }), trigger_definition->projectile_error_inner_cone_angle), error, &data.forward);
 				}
 
 				if (projectile_index==0)
@@ -2722,6 +2723,7 @@ static void trigger_create_projectiles(
 				projectile_object_index= object_new(&data);
 				if (projectile_object_index!=NONE)
 				{
+					HALO2({ void h2_spec_dual_projectile(long, long, long); /* port: Halo 2's lesser damage while both hands fire (h2_spec_play.c) */ h2_spec_dual_projectile(weapon_index, owner_object_index, projectile_object_index); })
 					if (inside_bsp)
 					{
 						real_point3d camera_position;
@@ -3035,7 +3037,7 @@ static void weapon_trigger_fire(
 		}
 	}
 
-	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
+	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); extern void h2_spec_dual_fired(long); if (fired && !misfired) h2_spec_dual_fired(weapon_index); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
 	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error); HALO2({ extern void h3_sound1_weapon_round(long, short, short); /* port: a Halo 3 weapon's own round sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_weapon_round(weapon_index, trigger_index, (short)(!fired ? 2 : misfired ? 1 : 0)); })
 
 	return;

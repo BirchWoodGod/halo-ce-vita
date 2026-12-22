@@ -49,6 +49,12 @@ void ragdolls_props_note_struck_node(long object_index, short node_index);
 section holds it: Halo 2's indirect damage, measured from its parts */
 void ragdolls_props_note_area_damage(long object_index, struct damage_data const *damage);
 
+/* (h2_scripts.c's thrown crates, the approximation from before the props)
+the props move this level's crates, as rigid bodies of their physics models:
+a blast throws the loose ones there, and one whose body is fixed (Midship's
+unseen volume that holds its platform up) stays where the level placed it */
+boolean ragdolls_props_move_crates(void);
+
 /* the render's: the object is a prop that moves now (its poses copied each
 tick, ragdolls_object_has_pose) */
 boolean ragdolls_props_object_moving(long object_index);

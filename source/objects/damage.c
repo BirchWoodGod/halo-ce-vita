@@ -1188,7 +1188,7 @@ static void object_damage_aftermath(
 	/* port: a Halo 2 level's kill is told from the dead unit's marks
 	(h2_medals.c): the killing blow's, before its kill is counted below
 	(unit_damage_aftermath's come after it) */
-	HALO2({ boolean h2_rules_level(void); short h2_medals_damage_marks(long, struct damage_data const *, short); if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit) && h2_rules_level()) unit_get(object_index)->unit.last_damage_category = h2_medals_damage_marks(object_index, damage, damage_effect->damage.category); })
+	HALO2({ boolean h2_rules_level(void); short h2_medals_damage_marks(long, struct damage_data const *, short); if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit) && h2_rules_level()) unit_get(object_index)->unit.last_damage_category = h2_medals_damage_marks(object_index, damage, damage_effect->damage.category); else if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit)) { boolean h3_medals_level(void); short h3_medals_damage_marks(long, struct damage_data const *, short); if (h3_medals_level()) unit_get(object_index)->unit.last_damage_category = h3_medals_damage_marks(object_index, damage, damage_effect->damage.category); } })
 	if (game_engine_can_score() &&
 		!TEST_FLAG(damage->flags, _damage_no_statistics_bit))
 	{
@@ -2882,7 +2882,7 @@ static void area_of_effect_cause_damage_to_object(
 
 		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); } { real h3_spec_laser_beam(long object_index, struct damage_data const *damage); /* port: spec h3/weapons.md section 1: the Halo 3 laser's beam, 57 a Spartan an update (h3_spec_weapons.c) */ damage->multiplier *= h3_spec_laser_beam(object_index, damage); })
+		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); } { real h3_spec_laser_beam(long object_index, struct damage_data const *damage); /* port: spec h3/weapons.md section 1: the Halo 3 laser's beam, 57 a Spartan an update (h3_spec_weapons.c) */ damage->multiplier *= h3_spec_laser_beam(object_index, damage);  { extern void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicenter); /* port: whether the blast burst on a Halo 3 vehicle itself (h3_spec_vehicles.c) */ h3_spec_vehicle_blast_begin(object_index, epicenter); } })
 			object_cause_damage(
 				damage,
 				object_index,
@@ -2890,7 +2890,7 @@ static void area_of_effect_cause_damage_to_object(
 				NONE,
 				NONE,
 				NULL);
-				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier; { void h3_spec_explosion_spike_done(void); h3_spec_explosion_spike_done(); })
+				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier; { void h3_spec_explosion_spike_done(void); h3_spec_explosion_spike_done(); } { extern void h3_spec_vehicle_blast_end(void); h3_spec_vehicle_blast_end(); })
 		}
 
 		if (object_definition->object.collision_model.index != NONE)

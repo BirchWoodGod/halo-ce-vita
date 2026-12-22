@@ -772,6 +772,9 @@ boolean sound_mono_44k_enabled;
 /* (and its stereo sounds: placed in the world on the stereo 3D channels,
 played unplaced (a local player's own: h2_sound_local) on the stereo ones) */
 boolean sound_stereo_3d_enabled;
+/* (and, of a sound's like ones at its class's limit, the one that has played
+longest gives its channel up, as in Halo 2: sound_find_like_channel) */
+boolean sound_like_channel_oldest;
 #endif
 
 /* ---------- public code */
@@ -2450,6 +2453,31 @@ static short sound_find_like_channel(
 		sound->listener_index,
 		&sound->source);
 	short index;
+
+	HALO2({
+		/* (port, a Halo 2 level's sounds: h2_sound.c) Halo 2's choice: of
+		the like sounds that have played their class's preemption time, the
+		one that has played longest */
+		if (sound_like_channel_oldest)
+		{
+			long oldest_age = 0;
+			short oldest_channel_index = NONE;
+
+			for (index = 0; index < channel_count; index++)
+			{
+				long age = (long)(sound_manager_globals.render_time -
+					sound_get(channel_get(channel_indices[index])->sound_index)->start_time);
+
+				if (age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age)
+				{
+					oldest_age = age;
+					oldest_channel_index = channel_indices[index];
+				}
+			}
+
+			return oldest_channel_index;
+		}
+	})
 
 	for (index = 0; index < channel_count; index++)
 	{

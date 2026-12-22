@@ -17,7 +17,9 @@ alone are offered:
   as the file gives them, English);
 - the games heard on the local network, one joined with A;
 - the game list's games of Halo 3 (ONLINE GAMES, where the build has the
-  game list), one joined by its invite.
+  game list), one joined by its invite;
+- CONTROLS: this engine's controls page on Halo 3's keys and layout
+  (menu_controls.c), where the build has it.
 
 A game picked in another title's game list, or an invite link opened, opens
 the lobby on that game (h3_net.c's invite join).
@@ -30,6 +32,8 @@ Drawn with the overlay's text where there is one, else in this engine's
 interface font.
 */
 
+#include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "h3_level.h"
 #include "h3_net.h"
@@ -96,6 +100,7 @@ enum
 	_basic_main_host = 0,
 	_basic_main_find,
 	_basic_main_online,
+	_basic_main_controls,
 	NUMBER_OF_BASIC_MAIN_ROWS,
 
 	_basic_lobby_game = 0,
@@ -239,6 +244,15 @@ static void map_found(char const *file_name)
 	if (!halo2_mode_multiplayer_map(map->file))
 		return;
 	snprintf(map->title, sizeof(map->title), "%s", map->file);
+	{
+		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows) */
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+		short n;
+
+		for (n = 0; n < (short)NUMBEROF(named); n++)
+			if (!_stricmp(named[n][0], map->file))
+				snprintf(map->title, sizeof(map->title), "%s", named[n][1]);
+	}
 	snprintf(path, sizeof(path), "%sinfo\\%s.mapinfo", H3_MAPS_FOLDER, map->file);
 	if ((file = fopen(path, "rb")) != NULL)
 	{
@@ -399,11 +413,26 @@ static void screen_open(short screen)
 		basic.focus[screen] = 0;
 }
 
+/* this engine's controls page (menu_controls.c), where the build has it: Halo 3's keys and layout */
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+#define BASIC_CONTROLS_PAGE 1
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+boolean menu_controls_up(void);
+#else
+#define BASIC_CONTROLS_PAGE 0
+#endif
+
+/* the main screen's row at a place: ONLINE GAMES only where it is offered, CONTROLS after it */
+static short main_row(short place)
+{
+	return (short)(place >= _basic_main_online && !online_offered() ? place + 1 : place);
+}
+
 static short row_count(void)
 {
 	switch (basic.screen)
 	{
-	case _basic_screen_main: return (short)(online_offered() ? NUMBER_OF_BASIC_MAIN_ROWS : _basic_main_online);
+	case _basic_screen_main: return (short)(_basic_main_online + (online_offered() ? 1 : 0) + BASIC_CONTROLS_PAGE);
 	case _basic_screen_lobby: return h3_net_mode() == H3_NET_JOINED ? 0 : NUMBER_OF_BASIC_LOBBY_ROWS;
 	case _basic_screen_maps: return basic.map_count;
 	case _basic_screen_browser: return (short)basic.listed_count;
@@ -420,6 +449,15 @@ static void accept(void)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
+		focus = main_row(focus);
+#if BASIC_CONTROLS_PAGE
+		if (focus == _basic_main_controls)
+		{
+			platform_log("h3 menu: basic: CONTROLS: the controls page, Halo 3's (%s)",
+				menu_controls_open(3, -1, FALSE) ? "opened" : "not available");
+			break;
+		}
+#endif
 		if (focus == _basic_main_host)
 		{
 			if (!basic.map_count)
@@ -970,6 +1008,14 @@ void h3_menu_basic_update(void)
 	rows = row_count();
 	if (basic.focus[basic.screen] >= rows)
 		basic.focus[basic.screen] = (short)(rows > 0 ? rows - 1 : 0);
+#if BASIC_CONTROLS_PAGE
+	/* (the controls page over this screen takes the presses; those held as it closes are not this screen's) */
+	if (menu_controls_up())
+	{
+		memset(basic.held, TRUE, sizeof(basic.held));
+		return;
+	}
+#endif
 	scripted = test_press();
 	for (input = 0; input < NUMBER_OF_BASIC_INPUTS; input++)
 	{
@@ -1036,8 +1082,11 @@ int h3_menu_basic_draw(void const *bounds)
 		row_draw(x, y + 22.0f, 260.0f, focus == _basic_main_find, TRUE, "FIND GAME", NULL);
 		if (online_offered())
 			row_draw(x, y + 44.0f, 260.0f, focus == _basic_main_online, TRUE, "ONLINE GAMES", NULL);
+#if BASIC_CONTROLS_PAGE
+		row_draw(x, y + (online_offered() ? 66.0f : 44.0f), 260.0f, main_row(focus) == _basic_main_controls, TRUE, "CONTROLS", NULL);
+#endif
 		snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
-		text_draw(FALSE, 10.0f, x + 8.0f, y + 82.0f, UI_ALIGN_LEFT, BASIC_DIM, line);
+		text_draw(FALSE, 10.0f, x + 8.0f, y + (BASIC_CONTROLS_PAGE ? 104.0f : 82.0f), UI_ALIGN_LEFT, BASIC_DIM, line);
 		break;
 	case _basic_screen_lobby:
 	{

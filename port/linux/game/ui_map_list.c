@@ -3190,8 +3190,7 @@ static void add_halo2_entry(
 		return;
 	memcpy(file, map_name, length);
 	file[length] = 0;
-	snprintf(text, sizeof(text), "Halo 2's %s\r\n\r\n%s.map, read from your own Halo 2 files (MCC)",
-		halo2_mode_map_title(file), file);
+	snprintf(text, sizeof(text), "A Halo 2 map");
 	wide_from_text(wide, NUMBEROF(wide), halo2_mode_map_title(file));
 	wide_from_text(description, NUMBEROF(description), text);
 	wide_copy(lobby_name, DISPLAY_NAME_LENGTH, wide);

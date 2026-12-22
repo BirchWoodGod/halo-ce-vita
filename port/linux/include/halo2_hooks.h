@@ -346,6 +346,13 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	|| ((first_person_weapon)->weapon_node_remapping_table_valid && __extension__ ({ boolean halo2_mode_active(void); \
 	halo2_mode_active() && TEST_FLAG((weapon_definition)->weapon.flags, _weapon_first_person_model_has_hands_bit); }))
 
+/* (first_person_weapons.c) a weapon's first-person model and animation graph for the unit that holds it: an Elite's own
+set on a Halo 2 level (h2_dual_fp.c) */
+#define HALO2_FP_MODEL(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_model(struct weapon_definition const *, long); h2_fp_model((weapon_definition), (unit_index)); }))
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_animations(struct weapon_definition const *, long); h2_fp_animations((weapon_definition), (unit_index)); }))
+
 /* (first_person_weapons.c) a Halo 2 weapon's first-person offset */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
@@ -458,6 +465,9 @@ NULL: the button's bitmap, as Halo draws it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* whether this game is a Halo 2 or Halo 3 one (halo2_mode.c): a hook in shared code that can change a Halo 1
+game's state asks it, so that a Halo 1 game plays bit for bit as in a build without the modes */
+#define HALO2_MODE() (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }))
 /* the Halo 2 test range's hooks (h2_range.c: test builds only - not release,
 not the Vita), on an engine file's own line as HALO2's */
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -539,6 +549,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_MODE() 0
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
 #define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
@@ -568,6 +579,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
+#define HALO2_FP_MODEL(weapon_definition, unit_index) 0
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) 0
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)

@@ -20,8 +20,8 @@ joint types and limits come from the animation graph's limp body nodes,
 knees and elbows bending as far as its hinges let them (150 and 145
 degrees), a body thrown by the blow that killed it. None of its code or rig
 files is used: each rig here is made at run time from the dying body's own
-model, collision model and animation graph, and the physics is Jolt Physics
-(port/third_party/jolt, MIT; physics_jolt.cpp).
+model, collision model and animation graph, and the physics is Rukus (Jolt)
+(port/third_party/rukus, MIT; physics_jolt.cpp).
 
 Which bodies: those the game itself lays limp, by their biped's own flag
 (uses limp body physics): the marines, crewmen, the Master Chief and the

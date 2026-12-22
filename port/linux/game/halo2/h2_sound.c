@@ -5415,13 +5415,27 @@ static void h2_sound_classes_halo2(boolean halo2)
 		}
 	}
 	h2_sound_class_limits_set = halo2;
-	/* (and a sound that takes a playing one's channel fades it out, not
-	cuts it: a battle rifle's burst's tail ends smoothly under the next;
-	HALO_SOUND_STEAL_FADE_MS another length, 0 cut - a test's) */
+	/* (and a sound stopped while it plays - its channel taken by another, or
+	stopped by the game - fades out over a tenth of a second, as Halo 2's
+	voices' envelopes let them, where this mixer's own fade is 5 ms: a battle
+	rifle's burst's tail ends smoothly under the next;
+	HALO_SOUND_STEAL_FADE_MS another length, 0 the mixer's own - a test's) */
 	{
 		extern long sound_steal_fade_milliseconds;
+		extern unsigned long dsound_sdl_cut_fade_frames;
 
-		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 80) : 0;
+		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 100) : 0;
+		dsound_sdl_cut_fade_frames = sound_steal_fade_milliseconds > 0 ? (unsigned long)sound_steal_fade_milliseconds * 48 : 0;
+	}
+	/* (and of a sound's like ones at its class's limit - an SMG's shots, two
+	an object -, the one that has played longest gives its channel to the
+	next, as in Halo 2, where this engine takes the first it finds: every
+	shot then plays as long as the others, not one whole and the rest a
+	shot's length; HALO_H2_SOUND_STEAL_OLDEST=0 this engine's - a test's) */
+	{
+		extern boolean sound_like_channel_oldest;
+
+		sound_like_channel_oldest = halo2 && setting("HALO_H2_SOUND_STEAL_OLDEST", 1);
 	}
 	/* (and Halo 2's distance falloff - inverse distance to nothing at the
 	maximum distance, its sound_get_distance_gain - in the sound manager and

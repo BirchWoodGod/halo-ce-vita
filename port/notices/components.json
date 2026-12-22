@@ -389,21 +389,22 @@
       ]
     },
     {
-      "name": "Jolt Physics",
-      "use": "The ragdolls' physics (display.ragdolls).",
-      "source": "https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
+      "name": "Rukus (with Jolt Physics)",
+      "use": "The physics of the ragdolls (display.ragdolls) and of Halo 2 mode's loose objects and vehicle hulls.",
+      "source": "Rukus, Chupathingy's physics module, built on https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
       "copyright": [
+        "Copyright 2026 Milenko x Horrible Dev",
         "Copyright 2021 Jorrit Rouwe"
       ],
       "license": "MIT",
       "files": [
-        "port/third_party/jolt/LICENSE"
+        "port/third_party/rukus/LICENSE"
       ],
       "packages": [
         "game"
       ],
       "covers": [
-        "port/third_party/jolt"
+        "port/third_party/rukus"
       ]
     },
     {

@@ -317,6 +317,12 @@ programs and its render states):
            + cover x alpha blend map x alpha blend colour) x tint colour x brightness
   alpha = cover x brightness; blended one, 1 - alpha; no depth write; one side (a pane seen from both sides is two
   surfaces back to back in the level - drawn two-sided each was drawn twice over).
+The facing term is the surface's normal against the direction to the eye. The engine's flat reflection vertex
+program hands on the normal (xT2) and the eye vector mirrored in the surface (xT3), whose share along the normal is
+the eye vector's own, so N.E = N.xT3 with both made unit vectors. (Its xT1 is not the eye vector: it is a view axis
+in the surface's own frame. Taken for the eye vector, a window seen head on came out glancing - Zanzibar's base
+windows and Headlong's high-rise windows drew in their glancing tint and brightness, darker - and Lockout's floor
+one flat value from every side. HALO_H2_GLASS_FACING=0: that term again, a test.)
 Nothing in it is lit: no lightmap, no vertex light. The level's writer (h2_weapons.c, h2w_shell_shader_write) makes
 the glass this engine's glass shader, and that drew it in two passes of its own: the reflection added, then the
 alpha blend map as a diffuse map times a detail map - the slot the specular map was kept in - times the lightmap.
@@ -326,10 +332,11 @@ alpha) came out black. Here the pass is drawn as Halo 2's, from the fields the w
 detail map (halo2_glass_detail_map). HALO_H2_GLASS_PASS=0: the two passes as before, detail map and all. */
 
 /* tex0 the alpha blend map, tex1 the specular map, tex2 the illumination map, tex3 the cube; xT0 the surface's
-coordinates, xT1 the eye vector, xT2 the normal, xT3 the reflection vector (the engine's flat glass reflection
+coordinates, xT2 the normal, xT3 the eye vector mirrored in the surface (the engine's flat glass reflection
 vertex program). h2u[1] environment colour, opacity; h2u[2] alpha blend colour, a debug view; h2u[3] tint and
 brightness facing, h2u[4] glancing; h2u[5] the specular map's and the alpha blend map's scales; h2u[6] the
-illumination colour; h2u[7] the illumination map's scale, a fade (active camouflage) */
+illumination colour, whether the facing term is the earlier one (a test); h2u[7] the illumination map's scale, a
+fade (active camouflage) */
 static char const h2bf_glass_fragment_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -352,7 +359,7 @@ static char const h2bf_glass_fragment_source[] =
 	"	vec3 specular = texture(tex1, xT0.xy * h2u[5].xy * texture_scale[1].xy).rgb;\n"
 	"	vec3 glow = texture(tex2, xT0.xy * h2u[7].xy * texture_scale[2].xy).rgb * h2u[6].rgb;\n"
 	"	vec3 cube = clamp(texture(tex3, xT3.xyz).rgb * h2u[1].rgb, 0.0, 1.0);\n"
-	"	float facing = clamp(dot(normalize(xT1.xyz), normalize(xT2.xyz)), 0.0, 1.0);\n"
+	"	float facing = clamp(dot(normalize(h2u[6].a > 0.5 ? xT1.xyz : xT3.xyz), normalize(xT2.xyz)), 0.0, 1.0);\n"
 	"	vec4 tint = clamp(mix(h2u[4], h2u[3], facing), 0.0, 1.0);\n"
 	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0);\n"
 	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
@@ -393,6 +400,15 @@ static boolean h2bf_glass_marked(void const *glass)
 		!memcmp((unsigned char const *)glass + GLASS_MARK, "H2GL", 4) && !memcmp((unsigned char const *)glass + GLASS_MARK_2, "H2G2", 4);
 }
 
+static boolean h2bf_glass_facing_earlier(void)
+{
+	static int earlier = -1;
+
+	if (earlier < 0)
+		earlier = getenv("HALO_H2_GLASS_FACING") != NULL && atoi(getenv("HALO_H2_GLASS_FACING")) == 0;
+	return earlier != 0;
+}
+
 /* (rasterizer_xbox_transparent_geometry.c, a glass shader about to be drawn) Halo 2's pass set for it: TRUE where
 the device draws it - the caller makes the one draw and clears it -, FALSE: the engine's own passes */
 boolean halo2_glass_pass_set(void const *glass, float fade)
@@ -418,6 +434,7 @@ boolean halo2_glass_pass_set(void const *glass, float fade)
 	}
 	memcpy(&uniforms[4][0], g + GLASS_SCALES, 4 * sizeof(float));
 	memcpy(&uniforms[5][0], g + GLASS_ILLUMINATION, 3 * sizeof(float));
+	uniforms[5][3] = h2bf_glass_facing_earlier() ? 1.0f : 0.0f;
 	memcpy(&uniforms[6][0], g + GLASS_SCALES + 16, 2 * sizeof(float));
 	uniforms[6][2] = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
 	halo_custom_fragment_program(h2bf_glass_fragment_source, &uniforms[0][0], 7);
@@ -509,6 +526,7 @@ long h2_bugfix1_time_limit_minutes(void)
 
 /* ---------- FP_VIEW: the first-person view's field of view and view pitch (spec h2/render.md RV-1..RV-4) */
 
+#include "render/render.h"
 #include "h2_level_fast.h"
 
 boolean main_menu_is_active(void);
@@ -519,7 +537,7 @@ static float h2bf_view_half_tangent[4];
 /* (main.c set_window_camera_values, after this engine set the view; its Halo 3 twin is h3_frame.c's) a Halo 2 level's
 first-person view as retail draws it: RV-1/RV-2 the world 50.29 deg high at any width (64.08 x 50.29 at 4:3, 79.68 at
 16:9 - this engine's Hor+ view of the units' 70 deg x CE's 0.85 was 48.1 deg high: the world and weapon 1.05x too big); RV-3 the arms and
-weapon at the same field of view and eye (this engine draws them with the view's own projection: the same rule);
+weapon at the same eye in a narrower view (h2_first_person_weapon_view);
 RV-4 the view pitched 4.95 deg above the aim - the reticle 0.092 of the height under the middle -, on foot and
 unzoomed (zoomed and seated views: not measured, the pitch left out, INFERRED). The field of view's scale is applied
 on a first-person view only (cutscene cameras keep their own). HALO_H2_FP_VIEW=0: as before */
@@ -599,6 +617,37 @@ float halo2_first_person_view_pitch(short local_player_index)
 	if (halo3_mode_active())
 		return h3_first_person_view_pitch(local_player_index);
 	return 0.0f;
+}
+
+/* (first_person_weapons.c halo2_first_person_offset) Halo 2 draws the arms and weapon in a narrower view than the
+world's: 1.123 times the size, by the battle rifle, sniper rifle and shotgun of an Xbox at 640x480 (points matched on
+each within 2 pixels). This engine has one view for both, so the pose is drawn in along the camera's forward by as much:
+the same picture, the muzzle and its effects with it. A Halo 3 level's is left as it is */
+void h2_first_person_weapon_view(struct real_matrix4x3 *matrices, long count)
+{
+	static real const narrower = 1.123f;
+	real_vector3d const *forward = &render.camera.forward;
+	real back;
+	long n;
+	short k;
+
+	if (!h2_rules_level_fast() || halo3_mode_active())
+		return;
+	for (n = 0; n < count; n++)
+	{
+		struct real_matrix4x3 *m = &matrices[n];
+		real_vector3d *axes[3];
+
+		axes[0] = &m->forward, axes[1] = &m->left, axes[2] = &m->up;
+		for (k = 0; k < 3; k++)
+		{
+			back = dot_product3d(axes[k], forward) * (1.0f / narrower - 1.0f);
+			axes[k]->i += forward->i * back, axes[k]->j += forward->j * back, axes[k]->k += forward->k * back;
+		}
+		back = ((m->position.x - render.camera.position.x) * forward->i + (m->position.y - render.camera.position.y) * forward->j +
+			(m->position.z - render.camera.position.z) * forward->k) * (1.0f / narrower - 1.0f);
+		m->position.x += forward->i * back, m->position.y += forward->j * back, m->position.z += forward->k * back;
+	}
 }
 
 /* (h2_hud.c) the reticle's drop in pixels for a view half_height pixels high: where the aim falls under the pitched

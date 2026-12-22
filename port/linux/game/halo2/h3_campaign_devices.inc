@@ -237,6 +237,10 @@ done:
 	return ok;
 }
 
+/* (ODST: its scenario's blocks lie higher - H3S_AT. Read there in Firefight alone, whose closets' doors must open for a
+wave; ODST's campaign is left as it was) */
+#define H3D_AT(h3) (h3s_odst && h3_survival_asked() ? H3S_AT(h3) : (unsigned long)(h3))
+
 /* the machines read (objects_gather) */
 static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 {
@@ -249,8 +253,8 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 	memset(&h3d, 0, sizeof(h3d));
 	h3d.on = !(getenv("HALO_H3_DEVICES") && !atoi(getenv("HALO_H3_DEVICES")));
 	h3d.log = getenv("HALO_H3_DEVICE_LOG") && atoi(getenv("HALO_H3_DEVICE_LOG"));
-	if (!h3d.on || !h3_cache_block(cache, scenario + 0x138, 0x88, &count, &placements) ||
-		!h3_cache_block(cache, scenario + 0x144, 0x10, &palette_count, &palette))
+	if (!h3d.on || !h3_cache_block(cache, scenario + H3D_AT(0x138), 0x88, &count, &placements) ||
+		!h3_cache_block(cache, scenario + H3D_AT(0x144), 0x10, &palette_count, &palette))
 		return;
 	for (i = 0; i < count && h3d.count < H3D_MAXIMUM_MACHINES; i++)
 	{
@@ -346,7 +350,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 	platform_log("h3 devices: %ld machines the level places (%ld doors, %ld of them automatic; %ld platforms; %ld named)", h3d.count, doors,
 		automatic, platforms, named);
 	memset(&h3dk, 0, sizeof(h3dk));
-	if (!(getenv("HALO_H3_CONTROLS") && !atoi(getenv("HALO_H3_CONTROLS"))) && h3_cache_block(cache, scenario + 0x168, 0x78, &count, &placements))
+	if (!(getenv("HALO_H3_CONTROLS") && !atoi(getenv("HALO_H3_CONTROLS"))) && h3_cache_block(cache, scenario + H3D_AT(0x168), 0x78, &count, &placements))
 	{
 		for (i = 0; i < count && h3dk.count < H3D_MAXIMUM_CONTROLS; i++)
 		{
@@ -2015,7 +2019,7 @@ static void groups_gather(struct h3_cache *cache, unsigned long scenario)
 
 	memset(h3s.group_initial_known, 0, sizeof(h3s.group_initial_known));
 	h3s.group_initial_count = 0;
-	if (!h3_cache_block(cache, scenario + 0x12C, 0x28, &count, &elements))
+	if (!h3_cache_block(cache, scenario + H3D_AT(0x12C), 0x28, &count, &elements))
 		return;
 	for (i = 0; i < count && i < H3S_MAXIMUM_DEVICE_GROUPS; i++)
 	{

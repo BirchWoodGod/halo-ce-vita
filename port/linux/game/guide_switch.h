@@ -14,6 +14,8 @@ DELTA's SWITCH GAME section (guide_switch.c), the last of the Guide's
 
 /* whether it is listed (the setup screen offered: launcher.menu_entry) */
 boolean guide_switch_shown(void);
+/* (debug.delta_open) the title's own front end is up, or a game */
+boolean guide_switch_front_end_up(void);
 /* the section came into view, or left it: a first press forgotten */
 void guide_switch_open(void);
 /* its rows (one: SWITCH GAME), A on it (in a game, pressed twice: that

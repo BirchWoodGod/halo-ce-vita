@@ -53,6 +53,8 @@ HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
 this front end alone, never to this engine's menus or its Guide).
 */
 
+#include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "h3_cache.h"
 #include "h3_level.h"
@@ -274,6 +276,16 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 };
 
+/* this engine's controls page (menu_controls.c), where the build has it */
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+#define H3M_CONTROLS_PAGE 1
+#define H3M_CONTROLS_PAGE_ROW 7
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+boolean menu_controls_up(void);
+#else
+#define H3M_CONTROLS_PAGE 0
+#endif
+
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
 static char const *const h3m_settings[][2] =
 {
@@ -289,6 +301,11 @@ static char const *const h3m_settings_controls[][2] =
 	{ "button_layout", "button_layout_description" }, { "joystick_layout", "joystick_layout_description" },
 	{ "look_centering", "look_centering_description" }, { "crouch_lock", "crouch_lock_description" },
 	{ "camera_settings", "camera_description" },
+#if H3M_CONTROLS_PAGE
+	/* (this engine's own row, after the disc's: its controls page on Halo 3's keys and the mouse - menu_controls.c;
+	no string of the disc's has these names, and a row with none shows its name) */
+	{ "KEYBOARD / MOUSE", "Change Halo 3's keys and the mouse's settings." },
+#endif
 };
 static char const *const h3m_settings_appearance[][2] =
 {
@@ -462,10 +479,15 @@ static boolean h3m_forge_start(char const *level)
 	return FALSE;
 }
 
+/* (the disc's eleven, then the map packs' sixteen: a map pack level is listed where its map is in the
+folder - map_installed) */
 static char const *const h3m_maps[] =
 {
 	"construct", "riverworld", "deadlock", "guardian", "isolation", "salvation", "shrine", "snowbound", "zanzibar", "chill", "cyberdyne",
+	"armory", "bunkerworld", "chillout", "descent", "docks", "fortress", "ghosttown", "lockout", "midship", "sandbox", "sidewinder",
+	"spacecamp", "warehouse", "s3d_edge", "s3d_turf", "s3d_waterfall",
 };
+enum { H3M_DISC_MAPS = 11 };
 /* (name, this engine's variant, description - none here: Halo 3's are in its variants' files, not
 the map's strings -, the game's sprite in gametypes_large_ui: Halo 3's game engine index) */
 static char const *const h3m_games[][4] =
@@ -1721,6 +1743,17 @@ static void mapinfo_read(char const *name, wchar_t *title, long title_size, wcha
 		description[k] = 0;
 	}
 	fclose(file);
+	/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows, no description) */
+	if (title[0] == '$')
+	{
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+
+		wide_from_ascii(title, title_size, name);
+		for (k = 0; k < (long)NUMBEROF(named); k++)
+			if (!_stricmp(named[k][0], name))
+				wide_from_ascii(title, title_size, named[k][1]);
+		description[0] = 0;
+	}
 }
 
 /* ---------- private code: the gui animations (wacd, wgan, wclr, wpos: Assembly's plugins'
@@ -2665,6 +2698,39 @@ static void game_settings_apply(void)
 }
 
 static void profile_read(void);
+static void profile_save(void);
+
+/* Halo 3's BUTTON LAYOUT for the controls page of this engine's menus (menu_controls.c): the
+layout chosen (controller_layout.c's number), and with set 0 or more that one chosen, kept with
+Halo 3's settings and in force. FALSE while Halo 3 is not the game being played: its settings
+are its own menus' then */
+boolean h3_menu_button_layout(int set, int *preset)
+{
+	struct h3m_spinner const *spinner = &h3m_spinners[_h3m_slot_controls][2];
+	short option;
+
+	if (halo2_mode_game() != 3)
+		return FALSE;
+	if (!h3p.read)
+		profile_read();
+	if (set >= 0 && set != button_layout_preset(h3p.options[_h3m_slot_controls][2]))
+	{
+		short chosen = (short)set;
+
+		/* (the option of that name on the disc's list; before the list is read, its place) */
+		for (option = 0; option < spinner->count; option++)
+		{
+			if (button_layout_preset(option) == set)
+				chosen = option;
+		}
+		h3p.options[_h3m_slot_controls][2] = chosen;
+		profile_save();
+		button_layout_apply();
+	}
+	if (preset)
+		*preset = button_layout_preset(h3p.options[_h3m_slot_controls][2]);
+	return TRUE;
+}
 
 boolean h3_menu_subtitles_shown(void)
 {
@@ -3838,17 +3904,36 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 }
 
 static short map_order[NUMBEROF(h3m_maps)];
+static short map_order_count;
 static boolean map_order_made;
 
-static short map_of_row(short row)
+/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+static boolean map_installed(short map)
+{
+	char path[512];
+	FILE *file;
+
+	if (map < H3M_DISC_MAPS)
+		return TRUE;
+	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fclose(file);
+	return TRUE;
+}
+
+/* the maps listed, in their names' order */
+static short map_rows(void)
 {
 	short k, j;
 
 	if (!map_order_made)
 	{
+		map_order_count = 0;
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
-			map_order[k] = k;
-		for (k = 1; k < (short)NUMBEROF(h3m_maps); k++)
+			if (map_installed(k))
+				map_order[map_order_count++] = k;
+		for (k = 1; k < map_order_count; k++)
 			for (j = k; j > 0 && wide_compare(h3m.map_names[map_order[j - 1]], h3m.map_names[map_order[j]]) > 0; j--)
 			{
 				short t = map_order[j];
@@ -3857,15 +3942,24 @@ static short map_of_row(short row)
 				map_order[j - 1] = t;
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
+		if (map_order_made)
+			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
 	}
-	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps) ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
+	return map_order_count;
+}
+
+static short map_of_row(short row)
+{
+	short count = map_rows();
+
+	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + count ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
 }
 
 static short row_of_map(short map)
 {
-	short row;
+	short row, count = map_rows();
 
-	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps); row++)
+	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + count; row++)
 		if (map_of_row(row) == map)
 			return row;
 	return H3M_LIST_HEADERS;
@@ -3895,7 +3989,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_settings_model: return 5;
 	case _h3m_screen_settings_colors: return 6;
 	case _h3m_screen_settings_emblem: return (short)(emblem_lists_on() ? 2 : 3);
-	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + NUMBEROF(h3m_maps));
+	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + map_rows());
 	}
 	{
 		short count;
@@ -6480,6 +6574,14 @@ static boolean pressed(short input, unsigned long now)
 {
 	boolean down = input_down(input), result = FALSE;
 
+#if H3M_CONTROLS_PAGE
+	/* (this engine's controls page over the menu takes the presses, and those held as it closes) */
+	if (menu_controls_up())
+	{
+		h3m.held[input] = TRUE;
+		return FALSE;
+	}
+#endif
 	if (down && !h3m.held[input])
 	{
 		result = TRUE;
@@ -7059,6 +7161,15 @@ static boolean accept(void)
 			profile_changed(slot, *option_of(slot, focus) != h3m.edit_before);
 			break;
 		}
+#if H3M_CONTROLS_PAGE
+		/* (KEYBOARD / MOUSE: this engine's controls page, on Halo 3's keys) */
+		if (slot == _h3m_slot_controls && focus == H3M_CONTROLS_PAGE_ROW)
+		{
+			platform_log("h3 menu: KEYBOARD / MOUSE: the controls page, Halo 3's (%s)",
+				menu_controls_open(3, 0, FALSE) ? "opened" : "not available");
+			break;
+		}
+#endif
 		/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: their screens - the controller's
 		picture, the layout picked between the spinner's arrows) */
 		if (slot == _h3m_slot_controls && focus == 2 && h3m.screens[_h3m_screen_settings_button].read)

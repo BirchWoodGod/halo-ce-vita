@@ -253,6 +253,7 @@ enum
 	tag_validate.c) */
 	MAXIMUM_MACHINE_PALETTE_MORE = 500,
 	MAXIMUM_OBJECT_SLOTS = 3 * MAXIMUM_OBJECT_PALETTE + MAXIMUM_MACHINE_PALETTE_MORE,
+	SCALE_KEY_UNIT = 10000,               /* a kind's scale is kept in ten-thousandths */
 	MAXIMUM_PARTS_PER_GEOMETRY = 32,      /* a model geometry's parts, a model's shaders and regions */
 	/* the H3 lightprobe atlas, kept at its size: 8 slices (two for each of
 	the four spherical harmonics' coefficients), its intensity's 2 */
@@ -11817,11 +11818,11 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 						worst = fabsf(made[k] - x[k]);
 				det = x[0] * (x[4] * x[8] - x[5] * x[7]) - x[1] * (x[3] * x[8] - x[5] * x[6]) + x[2] * (x[3] * x[7] - x[4] * x[6]);
 				platform_log("h3 level: collision piece %ld: definition %d centre %.3f %.3f %.3f radius %.3f, %ld surfaces, %s%s; "
-					"scale %.3f (kind's %.2f), axes' determinant %.3f, turn off by %.3f", i,
+					"scale %.3f (kind's %.4f), axes' determinant %.3f, turn off by %.3f", i,
 					key->definition, centre[0], centre[1], centre[2],
 					build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f), piece->counts[5],
 					group == 'scen' ? "scenery" : group == 'mach' ? "machine" : group == 'lifi' ? "light fixture" : "no kind",
-					instance->placed ? "" : ", not placed", x[12], key->scale / 100.0f, det, worst);
+					instance->placed ? "" : ", not placed", x[12], key->scale / (float)SCALE_KEY_UNIT, det, worst);
 			}
 		}
 	}
@@ -21325,12 +21326,31 @@ H3_ALIGN static void model_free(struct model_made *model)
 	memset(model, 0, sizeof(*model));
 }
 
-/* an instance's scale as a key's (hundredths) */
+/* an instance's scale as a key's (SCALE_KEY_UNIT: ten-thousandths), kept to
+the hundredth */
 H3_ALIGN static long scale_key(float scale)
 {
 	long key = (long)floorf(scale * 100.0f + 0.5f);
 
-	return key < 1 ? 100 : key;
+	return (key < 1 ? 100 : key) * (SCALE_KEY_UNIT / 100);
+}
+
+/* (and of a definition that has collision, kept to the ten-thousandth: an
+object's collision is made at its kind's scale, about the placement's
+origin, so a kind's scale a hundredth off puts every surface of a piece off
+by that share of its distance from the origin. Guardian's trees are scaled
+copies, 0.025 to 0.8, of definitions up to 26 units across: at 0.025 kept as
+0.03 the trunk was a fifth too wide, at 0.525 kept as 0.52 its far branches
+lay 0.14 from where the map has them. Few placements share a hundredth and
+not the scale itself - 2 kinds more on Guardian, 12 on High Ground.
+HALO_H3_COLLISION_SCALE=0: the hundredth, as before) */
+H3_ALIGN static long scale_key_collision(float scale)
+{
+	long key = (long)floorf(scale * (float)SCALE_KEY_UNIT + 0.5f);
+
+	if (key < 1 || (getenv("HALO_H3_COLLISION_SCALE") && !atoi(getenv("HALO_H3_COLLISION_SCALE"))))
+		return scale_key(scale);
+	return key;
 }
 
 /* the object (key) of a definition at a scale: found or added (NONE: none) */
@@ -22193,8 +22213,9 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 	struct object_key *key = &build->keys[key_index];
 	struct collision_bsp const *b = key_collision(build, key);
 	static float const fronts[3] = { 0.1f, 0.3f, 0.6f };
-	float scale = key->scale / 100.0f, old[3], best[3], best_distance = 1e30f;
-	long *needing, needing_count = 0, best_count = 0, i, step;
+	float scale = key->scale / (float)SCALE_KEY_UNIT, old[3], best[3], best_distance = 1e30f;
+	long *needing, needing_count = 0, best_count = 0, best_open = 0, i, step;
+	boolean centre_open = !(getenv("HALO_H3_COLLISION_CENTRE_OPEN") && !atoi(getenv("HALO_H3_COLLISION_CENTRE_OPEN")));
 	int k, f;
 
 	*left = 0;
@@ -22254,7 +22275,7 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 		for (f = 0; f < 3; f++)
 		{
 			float distance = 0.0f;
-			long count = 0, n;
+			long count = 0, open = 0, n;
 
 			for (k = 0; k < 3; k++)
 			{
@@ -22264,9 +22285,28 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 			}
 			for (n = 0; n < needing_count; n++)
 				count += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
-			if (count > best_count || (count == best_count && count && distance < best_distance))
+			/* (of the points that bring in as many, one with open space before
+			it first: a point a unit farther from the surface is in a leaf too.
+			A point in a pocket - the gap under a slab that lies on the ground -
+			is in a leaf, but one of another cluster than the space the piece
+			stands in, and tests beside the piece do not find it there.
+			HALO_H3_COLLISION_CENTRE_OPEN=0: the nearest, as before) */
+			if (count && count >= best_count && centre_open)
+			{
+				float at[3];
+
+				memcpy(at, key->centre, sizeof(at));
+				for (k = 0; k < 3; k++)
+					key->centre[k] = at[k] + readf(b->arrays[1] + 16 * plane + 4 * k) * (flipped ? -1.0f : 1.0f);
+				for (n = 0; n < needing_count; n++)
+					open += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
+				memcpy(key->centre, at, sizeof(at));
+			}
+			if (count > best_count || (count == best_count && count &&
+				(open > best_open || (open == best_open && distance < best_distance))))
 			{
 				best_count = count;
+				best_open = open;
 				best_distance = distance;
 				memcpy(best, key->centre, sizeof(best));
 			}
@@ -23182,7 +23222,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		struct instance *instance = &build->instances[i];
 
 		instance->key = instance->definition >= 0 && instance->definition < build->bsp_geometry.mesh_count ?
-			object_key(build, instance->definition, scale_key(instance->matrix[12])) : NONE;
+			object_key(build, instance->definition, instance->definition < build->definition_count &&
+				build->definition_collision[instance->definition].counts[5] > 0 ? scale_key_collision(instance->matrix[12]) :
+				scale_key(instance->matrix[12])) : NONE;
 		if (instance->key != NONE)
 			build->keys[instance->key].uses++;
 	}
@@ -23755,7 +23797,7 @@ of Halo 3's angles, which instance_angles gives back) */
 	{
 		struct object_key *key = &build->keys[i];
 		struct section const *s;
-		float scale = key->scale / 100.0f;
+		float scale = key->scale / (float)SCALE_KEY_UNIT;
 		int k;
 
 		if (key->prop != NONE)
@@ -24595,7 +24637,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 				struct prop const *kp = &build->props[key->prop];
 
 				field = region_block(tags, nodes + 0x34, 1, 0x60);
-				if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1, key->scale / 100.0f))
+				if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1, key->scale / (float)SCALE_KEY_UNIT))
 				{
 					build_fail(build, "an instance's collision BSP is damaged");
 					return;
@@ -24603,7 +24645,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 				for (j = 0; j < extra; j++)
 				{
 					field = region_block(tags, nodes + 64 * (unsigned long)(j + 1) + 0x34, 1, 0x60);
-					if (tags->b.failed || !collision_convert(tags, field, &kp->more_collision[j], 0, 1, key->scale / 100.0f))
+					if (tags->b.failed || !collision_convert(tags, field, &kp->more_collision[j], 0, 1, key->scale / (float)SCALE_KEY_UNIT))
 					{
 						build_fail(build, "a machine's collision BSP is damaged");
 						return;
@@ -24619,7 +24661,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 
 			field = region_block(tags, nodes + 0x34, 1 + more, 0x60);
 			if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1,
-				key->scale / 100.0f))
+				key->scale / (float)SCALE_KEY_UNIT))
 			{
 				build_fail(build, "an instance's collision BSP is damaged");
 				return;
@@ -24627,7 +24669,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 			for (j = 0; j < more; j++)
 			{
 				if (tags->b.failed || !collision_convert(tags, field + 0x60 * (unsigned long)(j + 1), &kp->more_collision[j], 0, 1,
-					key->scale / 100.0f))
+					key->scale / (float)SCALE_KEY_UNIT))
 				{
 					build_fail(build, "a giant's collision BSP is damaged");
 					return;
@@ -25753,10 +25795,35 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					flag_type = 0;
 				else if (path && strstr(path, "\\multi\\oddball\\oddball_ball_spawn_point"))
 					flag_type = 2;
-				else if (path && strstr(path, "\\multi\\teleporter") && strstr(path, "sender"))
+				/* (objects\multi\teleporter_sender and _reciever, and a level's own under its folder: Cold Storage's
+				objects\levels\dlc\chillout\teleporter_sender, _reciever) */
+				else if (path && strstr(path, "\\teleporter_sender\\"))
 					flag_type = 6, team = mp[0xE];
-				else if (path && strstr(path, "\\multi\\teleporter") && (strstr(path, "reciever") || strstr(path, "receiver")))
+				else if (path && (strstr(path, "\\teleporter_reciever\\") || strstr(path, "\\teleporter_receiver\\")))
 					flag_type = 7, team = mp[0xE];
+				/* (a two-way teleporter - objects\multi\teleporter_2way, Avalanche's - both sends and receives:
+				a sender and a receiver here, joined to the other two-way ones of its channel below) */
+				else if (path && strstr(path, "teleporter_2way") && ng->flag_count + 2 <= NETGAME_MAXIMUM_STARTS &&
+					!(getenv("HALO_H3_TELEPORTER_2WAY") && !atoi(getenv("HALO_H3_TELEPORTER_2WAY"))))
+				{
+					int side;
+
+					for (side = 0; side < 2; side++)
+					{
+						struct netgame_flag *f = &ng->flags[ng->flag_count++];
+
+						memcpy(f->position, p.position, sizeof(f->position));
+						f->yaw = p.yaw;
+						f->type = (short)(side ? 7 : 6);
+						f->team = (short)(-1 - mp[0xE]);
+					}
+					platform_log("h3 level: netgame: two-way teleporter of channel %d at %.1f %.1f %.1f", (int)mp[0xE],
+						p.position[0], p.position[1], p.position[2]);
+					continue;
+				}
+				if (flag_type == NONE && path && strstr(path, "teleporter"))
+					platform_log("h3 level: netgame: %s at %.1f %.1f %.1f not made (a teleporter of no known kind)", path,
+						p.position[0], p.position[1], p.position[2]);
 				if (flag_type != NONE && ng->flag_count < NETGAME_MAXIMUM_STARTS)
 				{
 					struct netgame_flag *f = &ng->flags[ng->flag_count++];
@@ -25795,6 +25862,32 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			else if (ng->item_count < NETGAME_MAXIMUM_ITEMS)
 				ng->items[ng->item_count++] = p;
+		}
+	}
+	/* the two-way teleporters (their flags' team -1 - channel), each channel's in a ring: each one's sender leads to
+	the next one's receiver (two of a channel: each to the other), by a number of their own past the one-way
+	teleporters' channels (0..255) */
+	{
+		long a, c, link = 256;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			short channel = ng->flags[a].team;
+			long ring[16], count = 0;
+
+			if (ng->flags[a].type != 6 || channel >= 0)
+				continue;
+			for (c = a; c < ng->flag_count && count < 16; c++)
+				if (ng->flags[c].type == 6 && ng->flags[c].team == channel)
+					ring[count++] = c;
+			for (c = 0; c < count; c++)
+			{
+				/* (a sender's receiver is the flag after it) */
+				ng->flags[ring[c]].team = (short)link;
+				ng->flags[ring[(c + 1) % count] + 1].team = (short)(count > 1 ? link : -1);
+				link++;
+			}
+			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
 	}
 	ng->multiplayer = ng->start_count > 0;
@@ -27428,7 +27521,11 @@ H3_ALIGN static boolean level_make(
 					unsigned char e[0x18];
 
 					/* (ODST: the first insertion point's first start) */
-					if (h3_cache_read(build->cache, starts + H3_PLAYER_START_SIZE * i, sizeof(e), e) && read16(e + (h3_odst ? 0x14 : 0x16)) == 0)
+					/* (Firefight: the first start marked for it - the word after the insertion point's, bit 0: sc110's nineteen
+					survival starts carry it, with the insertion point its scripts wake the survival script on) */
+					if (h3_cache_read(build->cache, starts + H3_PLAYER_START_SIZE * i, sizeof(e), e) &&
+						(h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }) ? (read16(e + 0x16) & 1) != 0 :
+						read16(e + (h3_odst ? 0x14 : 0x16)) == 0))
 					{
 						memcpy(p, e, 12);
 						have = TRUE;
@@ -28195,8 +28292,15 @@ part_sandbox_done:
 				{
 					if (h3_cache_read(build->cache, h3_starts + H3_PLAYER_START_SIZE * count, 0x18, h[kept]))
 					{
+						if (h3_odst && getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+							platform_log("odst player start %ld: %.2f %.2f %.2f, words %04x %04x %04x %04x", count, readf(h[kept]), readf(h[kept] + 4),
+								readf(h[kept] + 8), (unsigned)read16(h[kept] + 0x10), (unsigned)read16(h[kept] + 0x12), (unsigned)read16(h[kept] + 0x14),
+								(unsigned)read16(h[kept] + 0x16));
 						/* (ODST: the starts of the first insertion point the level's) */
-						if (h3_odst)
+						/* (Firefight: the starts marked for it, as above) */
+						if (h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
+							write16(h[kept] + 0x16, (read16(h[kept] + 0x16) & 1) ? 0 : 1);
+						else if (h3_odst)
 							write16(h[kept] + 0x16, read16(h[kept] + 0x14));
 						if (read16(h[kept] + 0x16) == 0)
 							chiefs++;

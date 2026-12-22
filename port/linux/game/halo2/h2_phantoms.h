@@ -32,5 +32,9 @@ level by (a spring's value, an acceleration and a most speed, radians; zeros:
 none) */
 boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, real_point3d const *rest, real_vector3d *velocity,
 	boolean *negates_gravity, real alignment[3]);
+/* the phantom that holds a rigid body: its marker's place, its centre's
+acceleration and most speed, gravity given back, its alignment; FALSE: none */
+boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d *marker, real centre[2],
+	boolean *negates_gravity, real alignment[3]);
 
 #endif

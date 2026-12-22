@@ -32,6 +32,7 @@ Xenia:
   @equip gp stats          the player's rules as made (once)
   @equip gp hurt POINTS    POINTS of plain damage on the player (no effect, no direction)
   @equip gp heal           shields and body full
+  @equip gp put X Y Z YAW  the player put at X Y Z exactly, facing YAW degrees
   @equip gp line           one line now
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
@@ -2141,7 +2142,7 @@ static boolean gp_test_command(char const *command)
 				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
 				&from, &down, NONE, &hit))
 			{
-				object = hit.object_index != NONE ? object_get(hit.object_index) : NULL;
+				object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
 				platform_log("gp near: down from %.2f over it: met %s at z %.2f", 1.5f, object ? tag_get_name(object->definition_index) : "the level",
 					hit.point.z);
 			}
@@ -2173,7 +2174,7 @@ static boolean gp_test_command(char const *command)
 			count++;
 			if (collision_test_vector(_collision_test_for_bipeds_living_flags, &from, &along, unit_index, &hit))
 			{
-				struct object_datum *object = hit.object_index != NONE ? object_get(hit.object_index) : NULL;
+				struct object_datum *object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
 
 				hits++;
 				platform_log("gp ray %s: hit at %.3f %.3f %.3f (t %.4f) type %d surface %ld flags %x breakable %d %s", label, hit.point.x,
@@ -2186,6 +2187,35 @@ static boolean gp_test_command(char const *command)
 		if (file)
 			fclose(file);
 		platform_log("gp %ld: rays %s: %ld tests, %ld hits", (long)game_time_get(), command + 5, count, hits);
+	}
+	else if (!strncmp(command, "put ", 4))
+	{
+		/* ("put X Y Z YAW": the player put at X Y Z as given, facing YAW
+		degrees - "tp" puts him on the level's own ground under the point,
+		which is not where a floor made of an object is) */
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+		real_point3d at;
+		real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+		if (sscanf(command + 4, "%f %f %f %f", &x, &y, &z, &yaw) >= 3)
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(gp_local_player);
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (!(turned >= 0.0f))
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
+			at.x = x, at.y = y, at.z = z;
+			forward.i = (real)cos(turned);
+			forward.j = (real)sin(turned);
+			forward.k = 0.0f;
+			object_set_position(unit_index, &at, &forward, &up);
+			if (control)
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
+			platform_log("gp %ld: put %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		}
 	}
 	else if (!strncmp(command, "tp ", 3))
 	{
@@ -3379,6 +3409,17 @@ static boolean gp_test_command(char const *command)
 			dummy->object.shield_stun_ticks = 150;
 		}
 	}
+	else if (!strcmp(command, "dummyenemy"))
+	{
+		/* ("dummyenemy": the dummy put on a team that is not the player's - a made dummy is on none, and a sword's or a
+		hammer's lunge goes only at an enemy) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.owner_team_index = (short)(unit->object.owner_team_index == 1 ? 0 : 1);
+		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
+			(int)unit->object.owner_team_index);
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
@@ -3398,12 +3439,69 @@ static boolean gp_test_command(char const *command)
 		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
 		platform_log("gp: drop %.2f from z %.3f", h, unit->object.position.z - h);
 	}
+	else if (!strncmp(command, "flagdrop", 8))
+	{
+		/* ("flagdrop D": the player's team's flag put D world units in front of the player as a flag dropped away from
+		its stand - a capture the flag game's touch return and reset can then be timed; "flagdrop" alone: where it is) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		float d = -1.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (!weapon_is_flag(weapons.index) || weapon->object.owner_team_index != unit->object.owner_team_index)
+				continue;
+			if (d >= 0.0f && weapon->object.parent_object_index == NONE)
+			{
+				real_point3d at = unit->object.position;
+
+				at.x += unit->object.forward.i * d;
+				at.y += unit->object.forward.j * d;
+				at.z += 0.3f;
+				object_set_position(weapons.index, &at, NULL, NULL);
+				/* (game_engine_ctf.c's "handled" bit: away from its stand) */
+				SET_FLAG(weapon->weapon.flags, 6, TRUE);
+				weapon->item.last_owned_time = game_time_get();
+			}
+			platform_log("gp %ld flag: team %d's at %.2f %.2f %.2f, %s, %.2f from the player", (long)game_time_get(),
+				(int)weapon->object.owner_team_index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+				TEST_FLAG(weapon->weapon.flags, 6) ? "away" : "home", (real)sqrt(distance_squared3d(&weapon->object.position, &unit->object.position)));
+		}
+	}
 	else if (!strncmp(command, "act ", 4))
 	{
 		gp_act.flags = 0;
 		gp_act.ticks = 0;
 		sscanf(command + 4, "%lx %ld", &gp_act.flags, &gp_act.ticks);
 		gp_act.first_tick = NONE;
+	}
+	else if (!strcmp(command, "ball"))
+	{
+		/* ("ball": the player put on the nearest oddball lying in the level, to pick it up - the carrier's speed and score
+		can then be read) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			real d = distance_squared3d(&weapon->object.position, &unit->object.position);
+
+			if (weapon_is_flag(weapons.index) && weapon->object.parent_object_index == NONE && d < best)
+				best = d, nearest = weapons.index;
+		}
+		if (nearest != NONE)
+		{
+			real_point3d at = object_get(nearest)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
 	else if (!strncmp(command, "grenades ", 9))
 	{

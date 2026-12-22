@@ -26,6 +26,13 @@ boolean h2_rules_level(void);
 player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
 boolean h2_rules_speed_for_score(void);
 
+/* (bipeds.c) a Halo 2 level's player jumps on a press: `test`, whether the
+jump button's hold is fresh enough to start a jump; else the update's count
+of how long he has held it (once an update, after the test) */
+boolean h2_rules_jump_pressed(long player_index, boolean test);
+/* (bipeds.c) the player jumped: his hold starts no other jump */
+void h2_rules_jumped(long player_index);
+
 /* (weapons.c) walking over a weapon like one's own takes its loaded rounds
 as well as its spare ones: a Halo 2 level's */
 boolean h2_rules_ammo_from_loaded(void);

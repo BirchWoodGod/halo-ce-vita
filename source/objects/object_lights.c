@@ -690,7 +690,7 @@ void sample_diffuse_texture(
 		&texcoord);
 	pixel32_to_real_rgb_color(
 		bitmap_2d_get_pixel(bitmap, &texcoord, 0.3f),
-		color);
+		color); HALO2({ void halo3_lightmap_sample_ground(real const *rgb); halo3_lightmap_sample_ground(color->n); })
 
 	return;
 }
@@ -1642,7 +1642,7 @@ void lights_preprocess_scene(
 				lights_port.radius_writes++;
 			}
 
-			if (definition->lens_flare.index != NONE)
+			if (definition->lens_flare.index != NONE HALO2(&& !__extension__ ({ boolean h2_flare_hidden(void const *, long); /* port: a Halo 2 flare not shown on a first-person weapon (h2_dual_fp.c) */ h2_flare_hidden(lens_flare_definition_get(definition->lens_flare.index), light->object_index); })))
 			{
 				struct rasterizer_lens_flare_submit_parameters lens_flare_parameters;
 
@@ -3726,7 +3726,17 @@ static struct
 	boolean valid;
 	short bitmap;
 	float u, v;
+	/* (the ground's own colour at that place: its base map's texel as the level holds it) */
+	float ground[3];
 } halo3_lightmap_sample;
+
+void halo3_lightmap_sample_ground(
+	real const *rgb)
+{
+	halo3_lightmap_sample.ground[0] = rgb[0];
+	halo3_lightmap_sample.ground[1] = rgb[1];
+	halo3_lightmap_sample.ground[2] = rgb[2];
+}
 
 void halo3_lightmap_sample_at(
 	real u,
@@ -3773,11 +3783,11 @@ void halo3_object_light_after(
 {
 	boolean h3_level_direct_loaded(void);
 	boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-		float u, float v);
+		float u, float v, float const ground[3]);
 
 	if (h3_level_direct_loaded())
 		h3_object_light(object_index, lighting, halo3_lightmap_sample.valid, halo3_lightmap_sample.bitmap,
-			halo3_lightmap_sample.u, halo3_lightmap_sample.v);
+			halo3_lightmap_sample.u, halo3_lightmap_sample.v, halo3_lightmap_sample.ground);
 	halo3_lightmap_sample.valid = FALSE;
 }
 

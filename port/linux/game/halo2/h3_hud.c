@@ -65,6 +65,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_cache.h"
 #include "h3_spartan.h"
 #include "h3_equipment.h"
+#include "h3_medals.h"
 #include "h3_forge_ui.h"
 #include "render_epoch.h"
 #include "game/game.h"
@@ -1945,6 +1946,103 @@ static void rectangle_draw(float x0, float y0, float x1, float y1, pixel32 color
 	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color, FALSE);
 }
 
+/* ---------- the medals (h3_medals.c)
+
+The medals a kill earned, in a row from the left: each the map's own picture
+(its sprite of the HUD globals' medal sheet), the newest first, held four
+seconds and faded over the last of them. Their size and spacing are the HUD
+globals' medal scale and width; where the row sits is this engine's choice
+(the left edge, under the middle - INFERRED: no measurement of Halo 3's
+medal anchor here). */
+static struct
+{
+	unsigned long serial;
+	struct bitmap_data *textures[H3_MEDALS_MAXIMUM];
+	boolean tried[H3_MEDALS_MAXIMUM];
+} h3_hud_medals;
+
+static void medals_discard(void)
+{
+	long k;
+
+	for (k = 0; k < H3_MEDALS_MAXIMUM; k++)
+	{
+		texture_free(h3_hud_medals.textures[k]);
+		h3_hud_medals.textures[k] = NULL;
+		h3_hud_medals.tried[k] = FALSE;
+	}
+}
+
+static struct bitmap_data *medal_texture(long medal)
+{
+	unsigned char const *rgba;
+	unsigned char *bgra;
+	long width, height, side = 16, x, y;
+
+	if (medal < 0 || medal >= H3_MEDALS_MAXIMUM)
+		return NULL;
+	if (h3_hud_medals.tried[medal])
+		return h3_hud_medals.textures[medal];
+	h3_hud_medals.tried[medal] = TRUE;
+	if (!h3_medals_sprite(medal, &rgba, &width, &height))
+		return NULL;
+	/* (a square power of two: the sprite in its middle) */
+	while (side < width || side < height)
+		side *= 2;
+	if (side > 512 || !(bgra = calloc((size_t)side * (size_t)side, 4)))
+		return NULL;
+	for (y = 0; y < height; y++)
+	{
+		for (x = 0; x < width; x++)
+		{
+			unsigned char const *in = rgba + 4 * (y * width + x);
+			unsigned char *out = bgra + 4 * ((y + (side - height) / 2) * side + x + (side - width) / 2);
+
+			out[0] = in[2];
+			out[1] = in[1];
+			out[2] = in[0];
+			out[3] = in[3];
+		}
+	}
+	h3_hud_medals.textures[medal] = texture_new(side, side, bgra);
+	free(bgra);
+	return h3_hud_medals.textures[medal];
+}
+
+static void medals_draw(short local_player_index)
+{
+	long medals[H3_MEDALS_SHOWN], count, k;
+	float seconds[H3_MEDALS_SHOWN], scale = 1.0f, spacing = 64.0f, size, x, y;
+
+	if (h3_hud_medals.serial != h3_hud_load_serial)
+	{
+		medals_discard();
+		h3_hud_medals.serial = h3_hud_load_serial;
+	}
+	count = h3_medals_shown(local_player_index, medals, seconds, H3_MEDALS_SHOWN);
+	if (count <= 0)
+		return;
+	h3_medals_layout(&scale, &spacing);
+	size = spacing;
+	x = 0.5f * h3_hud.view_width - 0.5f * h3_hud.scale[0] * h3_hud.view_width + 16.0f;
+	y = 0.62f * h3_hud.view_height;
+	for (k = 0; k < count; k++)
+	{
+		struct bitmap_data *texture = medal_texture(medals[k]);
+		float alpha = seconds[k] > 3.5f ? (4.0f - seconds[k]) * 2.0f : seconds[k] < 0.1f ? seconds[k] * 10.0f : 1.0f;
+		float corners[4][2], x0 = x + (float)k * spacing * scale, s = size * scale;
+
+		if (!texture)
+			continue;
+		alpha = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha;
+		h3_hud_warp(x0, y, &corners[0][0], &corners[0][1]);
+		h3_hud_warp(x0 + s, y, &corners[1][0], &corners[1][1]);
+		h3_hud_warp(x0 + s, y + s, &corners[2][0], &corners[2][1]);
+		h3_hud_warp(x0, y + s, &corners[3][0], &corners[3][1]);
+		quad_draw(texture, (float const (*)[2])corners, 0.0f, 0.0f, 1.0f, 1.0f, ((pixel32)(255.0f * alpha + 0.5f) << 24) | 0xFFFFFFUL, FALSE);
+	}
+}
+
 /* whether any player still in the game is on the team (game_engine.c's
 team_has_players answers for the first player's team alone) */
 static boolean score_meter_team_present(long team_index)
@@ -2528,6 +2626,8 @@ int h3_hud_draw(
 	}
 	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
 		score_meter_draw(local_player_index);
+	if (!campaign && !h3_hud.odst)
+		medals_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
 	{
 		char const *carried = h3_equipment_carried(local_player_index);

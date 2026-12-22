@@ -1182,6 +1182,11 @@ static void h2a_plant(long slot, long carrier, long plate)
 	if (absolute_index != NONE && h2a.armed[absolute_index] < 255)
 		h2a.armed[absolute_index]++;
 	h2_medals_bomb_planted(carrier);
+	{
+		extern void h3_medals_bomb_planted(long player_index);
+
+		h3_medals_bomb_planted(carrier);
+	}
 	platform_log("assault: bomb %ld planted on plate %ld by player %ld (team %ld)", slot, plate, absolute_index, h2a_team(carrier));
 	h2a_event(H2A_EVENT_PLANTED, carrier, NONE, h2a.plates[plate].team, plate);
 }

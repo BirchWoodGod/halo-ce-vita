@@ -19,6 +19,13 @@ coefficients come from:
   (the two nearest, by distance). Which of these Halo 3 picks for a moving
   object is its engine's, not in the spec: assumed (INFERRED).
 
+An object lit from the lightprobe texture gets more than the texel
+(measured on the 360's object constants, see object_probe_light below):
+the dominant light enters as a light from its direction in all three
+bands, and the ground under the object sends its own light back up - the
+texel's light on a surface facing up, times the ground's albedo at that
+place, times pi - as a light from straight below.
+
 This engine lights an object by an ambient color and two distant lights
 that multiply its maps as they are on the screen, so the probe's light E(n)
 is fitted in that space, as the level's lightmap texels are
@@ -129,6 +136,36 @@ static void order_3_light(float const terms[9][3], float const n[3], float light
 		float x3 = (n[1] * n[1] - n[0] * n[0]) * terms[8][k] + (1.0f / 3.0f - n[2] * n[2]) * 1.73205080756f * terms[6][k];
 
 		light[k] = (c4 * terms[0][k] - 2.0f * c2 * x1 - 2.0f * c1 * x2 - c1 * x3) / 3.1415926535f;
+	}
+}
+
+/* an object's light at a normal from the lightprobe texel under it, as the
+360's object constants hold it: the texel's constant and linear terms (the
+ground's light from below already added to them, ground_light), and in the
+quadratic band the dominant light and the light from below, each a light from
+one direction: colour / (4 pi) x (1 + 2 c + 5/8 (3 c c - 1)), c the cosine
+between the normal and the light. Read on the 360: the quadratic constants of
+an object over a lightmapped floor are the dominant light's own (colour x the
+band's functions at its direction) plus a term about the up axis alone, whose
+size goes with the same object's constant and vertical linear terms as a light
+from straight below does (1 : -1.732 : 2.236) */
+static void object_probe_light(float const sh[4][3], float const direction[3], float const intensity[3], float const bounce[3],
+	float const n[3], float light[3])
+{
+	float c = direction[0] * n[0] + direction[1] * n[1] + direction[2] * n[2];
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		float lx = sh[3][k] + 0.4886025f * direction[0] * intensity[k];
+		float ly = sh[1][k] + 0.4886025f * direction[1] * intensity[k];
+		float lz = -sh[2][k] + 0.4886025f * direction[2] * intensity[k];
+		float constant = sh[0][k] - 0.2820948f * intensity[k];
+		float rest = (0.886227f * constant - 2.0f * 0.511664f * (n[0] * lx + n[1] * ly + n[2] * lz)) / 3.1415926535f +
+			bounce[k] * 0.625f * (3.0f * n[2] * n[2] - 1.0f) / (4.0f * 3.1415926535f);
+		float lobe = intensity[k] * (1.0f + 2.0f * c + 0.625f * (3.0f * c * c - 1.0f)) / (4.0f * 3.1415926535f);
+
+		light[k] = (rest > 0.0f ? rest : 0.0f) + (lobe > 0.0f ? lobe : 0.0f);
 	}
 }
 
@@ -291,9 +328,14 @@ static struct h3_dominant
 	boolean has_sh;
 	float sh[4][3];
 	float scale;            /* (what the probe's light was multiplied by: the exposure and the gains) */
+	/* (an object over a lightmapped surface: the light the ground sends up, x the exposure; object_form: the probe is
+	such an object's - the dominant light and the ground's light in all three bands, object_probe_light) */
+	boolean object_form;
+	float bounce[3];
 } dominants[H3_DOMINANT_SLOTS], dominant_first_person;
 
-static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3])
+static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3],
+	float const *bounce)
 {
 	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
 	int i, c;
@@ -306,6 +348,9 @@ static void dominant_keep(long object_index, float const d[3], float const inten
 	}
 	k->has_sh = sh != NULL;
 	k->scale = exposure;
+	k->object_form = sh != NULL && bounce != NULL;
+	for (i = 0; i < 3; i++)
+		k->bounce[i] = k->object_form && bounce[i] > 0.0f ? bounce[i] * exposure : 0.0f;
 	for (c = 0; sh && c < 4; c++)
 		for (i = 0; i < 3; i++)
 			k->sh[c][i] = sh[c][i] * exposure;
@@ -348,6 +393,24 @@ int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
 	memcpy(sh, k->sh, sizeof(k->sh));
 	memcpy(direction, k->direction, sizeof(k->direction));
 	memcpy(intensity, k->intensity, sizeof(k->intensity));
+	return 1;
+}
+
+/* (h3_obj8.inc) whether the probe of the model being drawn is an object's over a lightmapped surface (object_probe_light),
+and the ground's light from below (x the exposure, light units) */
+int h3_obj8_probe_bounce(float bounce[3])
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 0;
+	if (k->object != (model_first_person ? -2 : model_object) || !k->has_sh || !k->object_form)
+		return 0;
+	memcpy(bounce, k->bounce, sizeof(k->bounce));
 	return 1;
 }
 
@@ -761,16 +824,49 @@ void h3_model_scale_draw(int on)
 	halo_h3_model_scale_draw = model_scale_active && on;
 }
 
+/* the light the ground under an object sends back up, from the lightprobe texel there (sh, intensity) and the ground's
+own colour at that place (its base map's texel as the level holds it: the square root of its albedo): the texel's light
+on a level surface facing up x the albedo, x pi - a floor of that brightness all round below the object, gathered into
+one light from straight below. It joins the texel's terms as such a light - the constant term gains 0.2821 x it, the
+vertical linear term loses 0.4886 x it - and d is the dominant light's direction as the texel alone gives it.
+Measured on the 360: an object's constants over a lightmapped floor hold exactly such a light (what is left of its
+quadratic band after the dominant light's is about the up axis alone, and matches the constant and vertical terms'
+excess over the texel's), and it is the upward light x a colour that changes from floor to floor: 1.03 on Sandtrap's
+sand, 0.9 on The Pit's concrete, 0.2 on Guardian's dark floor. The x pi is INFERRED (those three read 0.8, 0.4 and 0.3
+with it: which of the floor's maps the 360 takes its colour from is not known).
+HALO_H3_OBJECT_GROUND_LIGHT=0: none, the texel alone lit as a level surface (as before) */
+static boolean ground_light(float sh[4][3], float const intensity[3], float const ground[3], float d[3], float bounce[3])
+{
+	static int on = -1;
+	static const float up[3] = { 0.0f, 0.0f, 1.0f };
+	float light[3];
+	int k;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_OBJECT_GROUND_LIGHT") && !atoi(getenv("HALO_H3_OBJECT_GROUND_LIGHT")));
+	if (!on || !ground)
+		return FALSE;
+	dominant_direction(sh, d);
+	order_2_dominant_light(sh, d, intensity, up, light);
+	for (k = 0; k < 3; k++)
+	{
+		bounce[k] = light[k] > 0.0f && ground[k] > 0.0f ? 3.1415926535f * light[k] * ground[k] * ground[k] : 0.0f;
+		sh[0][k] += 0.2820948f * bounce[k];
+		sh[2][k] -= 0.4886025f * bounce[k];
+	}
+	return TRUE;
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-	float u, float v)
+	float u, float v, float const ground[3])
 {
 	static int on = -1, log_on, test_on;
 	static float gain, test;
 	struct object_datum *object;
 	struct probe blended;
-	float sh[4][3], intensity[3], d[3], side[2][3], drawn[6][3];
+	float sh[4][3], intensity[3], d[3], side[2][3], drawn[6][3], bounce[3] = { 0.0f, 0.0f, 0.0f }, ground_d[3];
 	char const *source = NULL;
-	boolean order_3 = TRUE;
+	boolean order_3 = TRUE, object_form = FALSE;
 	long i, nearest[2] = { NONE, NONE };
 	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
@@ -946,6 +1042,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	{
 		order_3 = FALSE;
 		source = "lightprobe under it";
+		object_form = ground_light(sh, intensity, ground, ground_d, bounce);
 	}
 	/* the air probes nearest it */
 	if (!source)
@@ -1031,35 +1128,13 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 				lighting->distant_lights[1].color.green, lighting->distant_lights[1].color.blue);
 		return FALSE;
 	}
-	/* (rfix2) the first-person weapon's and arms' constant term: the original's probe L0 constant on the
-	first-person assault rifle is 1.83x the L0 this probe gives at the same spot (render-frame.md RF-6,
-	Valhalla's spawn by the river base: 0.251 0.270 0.342 against 0.137 0.146 0.190; the dominant light's
-	direction and intensity the same). Where the factor comes from is not found (the Lbsp ranges, the decode
-	and a dominant-light share were checked; The Ark's one pair is not a constant factor - possibly another
-	sample place for a moving object). OFF by default (1): applied here it made the weapon BRIGHTER than the
-	original's at that very spot (weapon block median +0.50 -> +0.92 stops over the referee's, near-black
-	share 59 -> 39 % against its 69 %): the original's constant feeds its PRT shader, which multiplies it by
-	each vertex's precomputed transfer (an occlusion share - 1 / 1.83 = 0.55 would square the two), a term
-	this model path does not have. HALO_H3_FP_L0_SCALE=x: try a factor. The 0.35 ambient floor below stays
-	(Guardian's spawn without it: the weapon block 79 % black against the original's 16 %) */
-	if (h3_first_person_light_pass)
-	{
-		static float scale = -1.0f;
-
-
-		if (scale < 0.0f)
-			scale = env_value("HALO_H3_FP_L0_SCALE", 1.0f);
-		for (k = 0; k < 3; k++)
-		{
-			sh[0][k] *= scale;
-			blended.terms[0][k] *= scale;
-		}
-	}
 	/* the directions fitted: the dominant light's, behind it, four square to it */
 	if (order_3)
 	{
 		dominant_direction(blended.terms, d);
 	}
+	else if (object_form)
+		memcpy(d, ground_d, sizeof(d));
 	else
 		dominant_direction(sh, d);
 	{
@@ -1088,6 +1163,8 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			n[k] = s == 0 ? d[k] : s == 1 ? -d[k] : s == 2 ? side[0][k] : s == 3 ? -side[0][k] : s == 4 ? side[1][k] : -side[1][k];
 		if (order_3)
 			order_3_light(blended.terms, n, light);
+		else if (object_form)
+			object_probe_light(sh, d, intensity, bounce, n, light);
 		else
 			order_2_dominant_light(sh, d, intensity, n, light);
 		for (k = 0; k < 3; k++)
@@ -1096,7 +1173,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	/* (rfix9, M4: the dominant light kept for RT-8's analytic specular - the probe's own intensity: the scenery and air
 	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
 	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
-		order_3 ? NULL : (float const (*)[3])sh);
+		order_3 ? NULL : (float const (*)[3])sh, object_form ? bounce : NULL);
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)
 	{
@@ -1126,8 +1203,11 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->distant_lights[1].color.blue, globals.exposure, scenery_nearest < 1e29f ? sqrtf(scenery_nearest) : -1.0f);
 		/* (round 23: the probe as read - L00 and the dominant light's intensity - to set beside the 360's object constants) */
 		if (!order_3)
-			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f",
-				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2]);
+			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f; linear y %.4f %.4f %.4f z %.4f %.4f %.4f x %.4f %.4f %.4f; ground %.3f %.3f %.3f, its light from below %.4f %.4f %.4f%s; at %.3f %.3f%s",
+				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2],
+				sh[1][0], sh[1][1], sh[1][2], sh[2][0], sh[2][1], sh[2][2], sh[3][0], sh[3][1], sh[3][2],
+				ground ? ground[0] : 0.0f, ground ? ground[1] : 0.0f, ground ? ground[2] : 0.0f, bounce[0], bounce[1], bounce[2],
+				object_form ? "" : " (none)", u, v, h3_first_person_light_pass ? ", first person" : "");
 	}
 	return TRUE;
 }
@@ -1151,7 +1231,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 
 struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached) { (void)unit_index; return cached; }
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-	float u, float v)
+	float u, float v, float const ground[3])
 {
 	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
 	return FALSE;
@@ -1162,6 +1242,7 @@ int h3_model_obj8_is_active(void) { return 0; }
 int h3_model_first_person(void) { return 0; }
 int h3_obj8_dominant(float direction[3], float intensity[3]) { (void)direction; (void)intensity; return 0; }
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (void)sh; (void)direction; (void)intensity; return 0; }
+int h3_obj8_probe_bounce(float bounce[3]) { (void)bounce; return 0; }
 float h3_obj8_light_scale(void) { return 1.0f; }
 void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }

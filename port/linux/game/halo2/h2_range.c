@@ -3197,9 +3197,10 @@ H2_ALIGN void h2_range_command(char const *text)
 				{
 					struct device_datum *device = (struct device_datum *)object;
 
-					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f",
+					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f, flags %lx at %.2f %.2f %.2f",
 						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality,
-						(unsigned long)object->object.damage_flags, device->device.power, device->device.position);
+						(unsigned long)object->object.damage_flags, device->device.power, device->device.position,
+						(unsigned long)object->object.flags, object->object.position.x, object->object.position.y, object->object.position.z);
 				}
 				else
 				{

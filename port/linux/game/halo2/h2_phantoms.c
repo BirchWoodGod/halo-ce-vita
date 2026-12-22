@@ -142,11 +142,29 @@ objects: 01b's bulkhead blasts throw the trashcan and a chair, xemu) */
 static struct { short count; char names[96][48]; } h2_crate_names;
 static unsigned long const h2_scenario_placements[][2] = { { 0x50, 0x5C }, { 0x328, 0x4C }, { 0xA8, 0x48 } };
 
+/* the sizes of the map's objects' bodies, by their tags' short names: the
+largest size (a rigid body's, 0x1E of its 0xA0) in each object's physics
+model, those of none or of size 0 left out; and the definitions last asked */
+static struct
+{
+	short count;
+	char names[512][40];
+	unsigned char sizes[512];
+	long asked[64];
+	short asked_size[64];
+	boolean asked_valid[64];
+} h2_body_sizes;
+
 /* ---------- structures */
 
 struct phantom_type
 {
 	unsigned long flags;
+	/* (0x04, 0x05) the sizes of body it acts on, least and most: a body's
+	size is its physics model's rigid body's (0x1E; an object of several: the
+	largest; of none: 0). Every lift's is 0..6 - all of them; Midship's
+	holding volume's 6..6: its platform, not the shotgun beside it */
+	unsigned char minimum_size, maximum_size;
 	char marker[32];
 	real hookes_law;
 	real dead_radius;
@@ -380,6 +398,10 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		struct phantom_type *type = &kind->types[k];
 
 		type->flags = h2_cache_read32(cache, t);
+		type->minimum_size = (unsigned char)(h2_cache_read32(cache, t + 0x04) & 0xFF);
+		type->maximum_size = (unsigned char)((h2_cache_read32(cache, t + 0x04) >> 8) & 0xFF);
+		if (h2_phantoms_log_level() >= 1)
+			platform_log("h2 phantoms: %s type %ld: bodies of size %d..%d", kind->name, k, (int)type->minimum_size, (int)type->maximum_size);
 		h2_cache_string(cache, h2_cache_read32(cache, t + 0x08), type->marker, sizeof(type->marker));
 		type->hookes_law = h2_phantoms_read_real(cache, t + 0x18);
 		type->dead_radius = h2_phantoms_read_real(cache, t + 0x1C);
@@ -816,6 +838,62 @@ static void h2_phantoms_pull(real_vector3d *velocity, real_vector3d const *offse
 	velocity->k += toward.k * (wanted - along);
 }
 
+/* (HALO_H2_PHANTOM_SIZES=0: a type's sizes not asked, as before) */
+static boolean h2_phantoms_sizes_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H2_PHANTOM_SIZES");
+
+		on = !setting || atoi(setting) != 0;
+	}
+	return on != 0;
+}
+
+/* the size of an object's body: its kind's in the map's table, by its
+definition's short name (the level's objects are named by their tags' last
+part); 0 for one of no physics model */
+static short h2_phantoms_object_size(struct object_datum const *object)
+{
+	long definition_index = object->definition_index;
+	short slot = (short)((unsigned long)definition_index % NUMBEROF(h2_body_sizes.asked));
+	char const *name, *leaf;
+	short k, size = 0;
+
+	if (!h2_body_sizes.count)
+		return 0;
+	if (h2_body_sizes.asked[slot] == definition_index && h2_body_sizes.asked_valid[slot])
+		return h2_body_sizes.asked_size[slot];
+	name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+	leaf = name ? strrchr(name, '\\') : NULL;
+	leaf = leaf ? leaf + 1 : name;
+	for (k = 0; leaf && k < h2_body_sizes.count; k++)
+	{
+		if (!strcmp(leaf, h2_body_sizes.names[k]))
+		{
+			size = h2_body_sizes.sizes[k];
+			break;
+		}
+	}
+	h2_body_sizes.asked[slot] = definition_index;
+	h2_body_sizes.asked_size[slot] = size;
+	h2_body_sizes.asked_valid[slot] = TRUE;
+	return size;
+}
+
+/* whether the object's body is too small or too large for a phantom type */
+static boolean h2_phantoms_size_outside(struct phantom_type const *type, struct object_datum const *object)
+{
+	short size;
+
+	if (!h2_phantoms_sizes_on() || (type->minimum_size == 0 && type->maximum_size >= 6))
+		return FALSE;
+	size = h2_phantoms_object_size(object);
+	return size < (short)type->minimum_size || size > (short)type->maximum_size;
+}
+
 /* whether a phantom type's flags leave the object alone */
 static boolean h2_phantoms_ignores(unsigned long flags, struct object_datum const *object)
 {
@@ -1049,6 +1127,9 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		long group_count = 0, marker_count = 0, g;
 
 		type->flags = h3_cache_read32(cache, at);
+		/* (its sizes not read: every size) */
+		type->minimum_size = 0;
+		type->maximum_size = 0xFF;
 		snprintf(type->marker, sizeof(type->marker), "%s", marker ? marker : "");
 		type->hookes_law = h3_cache_readf(cache, at + 0x18);
 		type->dead_radius = h3_cache_readf(cache, at + 0x1C);
@@ -1328,6 +1409,7 @@ void h3_phantoms_level_loaded(
 	char const *map_name)
 {
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	memset(&h2_body_sizes, 0, sizeof(h2_body_sizes));
 	h2_phantoms.objects_found_at = NONE;
 	/* (on: Guardian's holy light lift, man cannons and minilift;
 	HALO_H3_PHANTOMS=0 off) */
@@ -1335,6 +1417,56 @@ void h3_phantoms_level_loaded(
 		return;
 	h3_phantoms_own_type = getenv("HALO_H3_PHANTOM_OWN_TYPE") && atoi(getenv("HALO_H3_PHANTOM_OWN_TYPE"));
 	h3_phantoms_map_loaded(map_name);
+}
+
+/* the map's objects' body sizes (h2_body_sizes) */
+static void h2_phantoms_body_sizes_read(struct h2_cache *cache)
+{
+	long count = h2_cache_tag_count(cache), index;
+
+	for (index = 0; index < count; index++)
+	{
+		struct h2_cache_tag object, model, physics;
+		unsigned long bodies;
+		long body_count = 0, b;
+		char const *name, *leaf;
+		short size = 0, k;
+
+		if (!h2_cache_tag_get(cache, index, &object) || !object.address ||
+			(object.group_tag != 'bipd' && object.group_tag != 'vehi' && object.group_tag != 'weap' && object.group_tag != 'eqip' &&
+			object.group_tag != 'garb' && object.group_tag != 'bloc' && object.group_tag != 'scen' && object.group_tag != 'mach' &&
+			object.group_tag != 'ctrl' && object.group_tag != 'crea') ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, object.address + H2_OBJECT_MODEL), &model) || !model.address ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, model.address + H2_MODEL_PHYSICS_MODEL), &physics) || !physics.address ||
+			!h2_cache_block(cache, physics.address + 0x38, 0xA0, &body_count, &bodies))
+		{
+			continue;
+		}
+		for (b = 0; b < body_count && b < 256; b++)
+		{
+			short body_size = h2_phantoms_read_short(cache, bodies + 0xA0 * (unsigned long)b + 0x1E);
+
+			if (body_size > size)
+				size = body_size;
+		}
+		name = h2_cache_tag_name(cache, index);
+		leaf = name ? strrchr(name, '\\') : NULL;
+		leaf = leaf ? leaf + 1 : name;
+		if (size < 1 || size > 0xFF || !leaf || !leaf[0])
+			continue;
+		for (k = 0; k < h2_body_sizes.count && strcmp(h2_body_sizes.names[k], leaf); k++)
+			;
+		if (k < h2_body_sizes.count)
+		{
+			if (size > (short)h2_body_sizes.sizes[k])
+				h2_body_sizes.sizes[k] = (unsigned char)size;
+			continue;
+		}
+		if (h2_body_sizes.count >= (short)NUMBEROF(h2_body_sizes.names))
+			break;
+		snprintf(h2_body_sizes.names[h2_body_sizes.count], sizeof(h2_body_sizes.names[0]), "%s", leaf);
+		h2_body_sizes.sizes[h2_body_sizes.count++] = (unsigned char)size;
+	}
 }
 
 void h2_phantoms_map_loaded(
@@ -1347,6 +1479,7 @@ void h2_phantoms_map_loaded(
 	short p;
 
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	memset(&h2_body_sizes, 0, sizeof(h2_body_sizes));
 	h2_crate_names.count = 0;
 	h2_phantoms.objects_found_at = NONE;
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name) ||
@@ -1357,6 +1490,7 @@ void h2_phantoms_map_loaded(
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
 	if (!cache)
 		return;
+	h2_phantoms_body_sizes_read(cache);
 	if (h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 	{
 		for (p = 0; p < (short)NUMBEROF(h2_scenario_palettes); p++)
@@ -1900,7 +2034,7 @@ void h2_phantoms_tick(
 				real_vector3d direction, offset, axis_offset;
 				real along;
 
-				if (h2_phantoms_ignores(type->flags, object))
+				if (h2_phantoms_ignores(type->flags, object) || h2_phantoms_size_outside(type, object))
 					continue;
 				/* (its middle in the shape, or a biped's feet - the bottom of its
 				capsule: Havok's phantom finds the whole of it, and Gemini's
@@ -2056,7 +2190,8 @@ boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, rea
 			real_vector3d direction, offset, axis_offset;
 			real along;
 
-			if (h2_phantoms_ignores(type->flags, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+			if (h2_phantoms_ignores(type->flags, object) || h2_phantoms_size_outside(type, object) ||
+				!h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
 				continue;
 			in = TRUE;
 			if (negates_gravity && (type->flags & FLAG(_h2_phantom_negates_gravity_bit)))
@@ -2084,3 +2219,65 @@ boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, rea
 	}
 	return in;
 }
+
+/* (ragdolls_props.c) the phantom that holds a rigid body: the first of them
+its middle is in that pulls to its centre - the marker's place in the world,
+the centre's acceleration and most speed (world units a second), whether it
+gives gravity back, its alignment (spring, acceleration, most speed). The
+velocity is the props' to change: Halo 2 holds a body in such a volume by
+another rule than it pushes a unit by (ragdolls_props.c, props_jolt_phantom).
+FALSE: in none that pulls */
+boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d *marker, real centre[2],
+	boolean *negates_gravity, real alignment[3])
+{
+	struct object_datum const *object = object_try_and_get(object_index);
+	short o, s;
+
+	if (!h2_phantoms.kind_count || !object || h2_phantoms.objects_found_at == NONE)
+		return FALSE;
+	for (o = 0; o < h2_phantoms.object_count + h2_phantoms.placement_count; o++)
+	{
+		struct phantom_frame frame;
+		struct phantom_kind const *kind;
+
+		if (o < h2_phantoms.object_count)
+		{
+			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
+
+			if (h2_phantoms.objects[o] == object_index || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
+				continue;
+			kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+			h2_phantoms_owner_frame(owner_object, kind, &frame);
+		}
+		else
+		{
+			short p = (short)(o - h2_phantoms.object_count);
+
+			if (!h2_phantoms.placement_static[p])
+				continue;
+			frame = h2_phantoms.placements[p];
+			kind = &h2_phantoms.kinds[h2_phantoms.placement_kinds[p]];
+		}
+		for (s = 0; s < kind->shape_count; s++)
+		{
+			struct phantom_shape const *shape = &kind->shapes[s];
+			struct phantom_type const *type = &kind->types[shape->type];
+
+			if (type->center_acceleration <= 0.f || type->center_maximum <= 0.f || h2_phantoms_ignores(type->flags, object) ||
+				h2_phantoms_size_outside(type, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+			{
+				continue;
+			}
+			h2_phantoms_to_world(&frame, &type->marker_position, marker);
+			centre[0] = type->center_acceleration;
+			centre[1] = type->center_maximum;
+			*negates_gravity = (type->flags & FLAG(_h2_phantom_negates_gravity_bit)) != 0;
+			alignment[0] = type->alignment_hookes_law;
+			alignment[1] = type->alignment_acceleration;
+			alignment[2] = type->alignment_maximum;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
