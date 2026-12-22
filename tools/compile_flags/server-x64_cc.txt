@@ -1,5 +1,5 @@
 # server-x64_cc: $server-x64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1117 units, 19 sets of flags (tools/compile_flags.py)
+# 1130 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
@@ -41,6 +41,18 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/delta_peer.c -> build/server-x64/obj/port/linux/src/delta_peer.o
   build/server-x64/lp64/port/linux/src/delta_peer_game.c -> build/server-x64/obj/port/linux/src/delta_peer_game.o
   build/server-x64/lp64/port/linux/src/delta_profile.c -> build/server-x64/obj/port/linux/src/delta_profile.o
+  build/server-x64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
+  build/server-x64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
+  build/server-x64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_content.c -> build/server-x64/obj/port/linux/src/delta_services/delta_content.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_identity.c -> build/server-x64/obj/port/linux/src/delta_services/delta_identity.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_planned.c -> build/server-x64/obj/port/linux/src/delta_services/delta_planned.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_playlists.c -> build/server-x64/obj/port/linux/src/delta_services/delta_playlists.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_presence.c -> build/server-x64/obj/port/linux/src/delta_services/delta_presence.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_services.c -> build/server-x64/obj/port/linux/src/delta_services/delta_services.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_sessions.c -> build/server-x64/obj/port/linux/src/delta_services/delta_sessions.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_social.c -> build/server-x64/obj/port/linux/src/delta_services/delta_social.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_titles.c -> build/server-x64/obj/port/linux/src/delta_services/delta_titles.o
   build/server-x64/lp64/port/linux/src/delta_wire.c -> build/server-x64/obj/port/linux/src/delta_wire.o
   build/server-x64/lp64/port/linux/src/direct_join_platform.c -> build/server-x64/obj/port/linux/src/direct_join_platform.o
   build/server-x64/lp64/port/linux/src/discord_activity.c -> build/server-x64/obj/port/linux/src/discord_activity.o
