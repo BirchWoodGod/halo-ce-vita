@@ -971,6 +971,8 @@ static const char *binding_setting(int action)
 		return game == 3 ? "controls_halo3.fire_left" : game ? "controls_halo2.fire_left" : NULL;
 	case HALO_KEYBOARD_EQUIPMENT:
 		return game == 3 ? "controls_halo3.equipment" : NULL;
+	case HALO_KEYBOARD_RELOAD_LEFT:
+		return game == 3 ? "controls_halo3.reload_left" : game ? "controls_halo2.reload_left" : NULL;
 	default:
 		break;
 	}

@@ -2620,6 +2620,10 @@ given to the controls the game reads them from, here and nowhere else:
 - the left weapon's trigger, when it has a key, is the grenade control while
   two weapons are held, in place of the grenade key (which throws nothing
   then); with no key the grenade key fires it, as before;
+- the left weapon's reload, when it has a key, reloads the left weapon alone
+  while two are held, and the reload key then reloads the right one alone
+  (h2_dual_wield_reload_keys); with no key the reload key reloads both, as
+  before;
 - Halo 3's equipment key is the flashlight control, which deploys what is
   carried (h3_equipment.c).
 Halo's own game has none of them. pad_switch: the controller's own switch
@@ -2640,7 +2644,8 @@ unsigned long halo2_mode_controls_keyboard(
 	struct player_datum *player;
 	boolean dual = FALSE;
 
-	held &= ~(FLAG(HALO_KEYBOARD_DUAL_WIELD) | FLAG(HALO_KEYBOARD_FIRE_LEFT) | FLAG(HALO_KEYBOARD_EQUIPMENT));
+	held &= ~(FLAG(HALO_KEYBOARD_DUAL_WIELD) | FLAG(HALO_KEYBOARD_FIRE_LEFT) | FLAG(HALO_KEYBOARD_EQUIPMENT) |
+		FLAG(HALO_KEYBOARD_RELOAD_LEFT));
 	if (game == 0 || controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
 		return held;
 	halo2_controls_dual_key[controller_index] = FALSE;
@@ -2657,6 +2662,18 @@ unsigned long halo2_mode_controls_keyboard(
 		if (dual)
 			SET_FLAG(held, HALO_KEYBOARD_THROW_GRENADE, TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT));
 	}
+	if (halo_keyboard_action_bound(HALO_KEYBOARD_RELOAD_LEFT))
+	{
+		void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right);
+
+		player_index = controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ? local_player_get_player_index(controller_index) : NONE;
+		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		if (player && player->unit_index != NONE && dual_wield_left_weapon(player->unit_index) != NONE &&
+			(TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT) || TEST_FLAG(keys, HALO_KEYBOARD_RELOAD)))
+		{
+			h2_dual_wield_reload_keys(player->unit_index, TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT), TEST_FLAG(keys, HALO_KEYBOARD_RELOAD));
+		}
+	}
 	if (game == 3 && TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT))
 		held |= FLAG(HALO_KEYBOARD_FLASHLIGHT);
 	if (logging < 0)
@@ -2665,9 +2682,10 @@ unsigned long halo2_mode_controls_keyboard(
 	{
 		logged[controller_index][0] = keys;
 		logged[controller_index][1] = held;
-		platform_log("controls %ld: player %d keys %06lx%s%s%s -> game %06lx%s%s%s%s", (long)game_time_get(), (int)controller_index, keys,
+		platform_log("controls %ld: player %d keys %06lx%s%s%s%s -> game %06lx%s%s%s%s", (long)game_time_get(), (int)controller_index, keys,
 			TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD) ? " dual_wield" : "",
 			TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT) ? " fire_left" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT) ? " reload_left" : "",
 			TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT) ? " equipment" : "", held,
 			TEST_FLAG(held, HALO_KEYBOARD_SWITCH_WEAPON) ? " switch_weapon" : "",
 			TEST_FLAG(held, HALO_KEYBOARD_THROW_GRENADE) ? " throw_grenade" : "",

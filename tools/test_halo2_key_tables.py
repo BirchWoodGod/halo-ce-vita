@@ -122,5 +122,6 @@ def test_the_keys_are_read_through_the_fallback():
     direct = re.findall(r"config_string\(binding_settings\[|binding_read\(binding_settings\[", text)
     assert not direct
     # (the games' own actions keep their own settings)
-    for name in ("controls_halo2.dual_wield", "controls_halo3.dual_wield", "controls_halo3.equipment"):
+    for name in ("controls_halo2.dual_wield", "controls_halo3.dual_wield", "controls_halo3.equipment",
+                 "controls_halo2.reload_left", "controls_halo3.reload_left"):
         assert f'"{name}"' in text and f'"{name}"' in CONFIG.read_text(encoding="latin-1")
