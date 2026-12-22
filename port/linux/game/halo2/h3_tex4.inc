@@ -474,6 +474,20 @@ H3_ALIGN static long h3t4_texture(struct build *build, long tag, boolean normal)
 	return i;
 }
 
+/* MCC's DXN normal maps are signed blocks, the Xbox 360's unsigned (dxn_unsigned's note), and the GPU's format and
+image_decode read them unsigned: a signed block's two end points with their top bits turned are the same block unsigned
+(their order, so the block's mode, is kept, and the six value mode's -1 and 1 are 0 and 255) */
+H3_ALIGN static void h3t4_dxn_make_unsigned(unsigned char *raw, unsigned long size)
+{
+	unsigned long i;
+
+	for (i = 0; i + 8 <= size; i += 8)
+	{
+		raw[i] ^= 0x80;
+		raw[i + 1] ^= 0x80;
+	}
+}
+
 /* (REQUEST_T4: a store texture's top level as read) untiled and kept */
 H3_ALIGN static void h3t4_texture_read(long index, unsigned char *p)
 {
@@ -499,6 +513,8 @@ H3_ALIGN static void h3t4_texture_read(long index, unsigned char *p)
 			return;
 		}
 		memcpy(raw, p, size);
+		if (b->format == 33 && !dxn_unsigned)
+			h3t4_dxn_make_unsigned(raw, size);
 		pthread_mutex_lock(&h3t4.lock);
 		t->format = b->format;
 		t->width = b->width;
