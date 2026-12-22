@@ -1123,7 +1123,7 @@ static boolean ui_widget_port_map_hostable(
 
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
-	platform_show_message("Halo: map blocked", message);
+	platform_show_message("Map blocked", message);
 	return FALSE;
 }
 

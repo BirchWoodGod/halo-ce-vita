@@ -1655,7 +1655,7 @@ void cache_files_show_multiplayer_unavailable(
 		platform_show_message("Shadowrun: multiplayer unavailable", message);
 		return;
 	}
-	platform_show_message("Halo: multiplayer unavailable", message);
+	platform_show_message("Multiplayer unavailable", message);
 
 	return;
 }

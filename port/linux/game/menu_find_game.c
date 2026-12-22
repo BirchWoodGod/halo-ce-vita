@@ -169,7 +169,7 @@ static char const *access_reason(
 	switch (access)
 	{
 	case _guide_match_not_answering: return "Matchmaking isn't answering right now.";
-	case _guide_match_leader_searches: return "Your party leader searches for the party.";
+	case _guide_match_leader_searches: return "Your party leader picks the game.";
 	default: return NULL;
 	}
 }
@@ -774,7 +774,7 @@ wchar_t const *menu_find_game_description(
 {
 	switch (guide_match_access())
 	{
-	case _guide_match_busy: return L"Searching for a game. \r\nOpen it to see how it's \r\ngoing.";
+	case _guide_match_busy: return L"Searching for a game.";
 	case _guide_match_not_answering: return L"Matchmaking isn't \r\nanswering right now.";
 	case _guide_match_leader_searches: return L"Your party leader \r\nsearches for the party.";
 	default: return L"Pick a playlist and play \r\nwith people online.";

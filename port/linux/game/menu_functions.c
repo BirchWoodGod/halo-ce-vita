@@ -5008,7 +5008,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_password:
 		return L"Required to join from the game list.";
 	case _host_row_port:
-		return host_help_with_status(L"The UDP port for hosting. Forward it if friends can't join.",
+		return host_help_with_status(L"The port your game uses.",
 			with_status, NUMBEROF(with_status));
 	case _host_row_game_type:
 		if (hosting_cooperative())
@@ -5781,7 +5781,7 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 	}
 	if (gametype_files_save(&host_setup.gametype, NULL, 0) == NONE)
 	{
-		host_message(L"Could not save the game type. See debug.txt.");
+		host_message(L"Could not save the game type.");
 		return FALSE;
 	}
 	server_gametype_variant_build(&host_setup.gametype, &variant, &options);
