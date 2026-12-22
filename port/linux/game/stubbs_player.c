@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "game/game.h"
+#include "saved games/game_state.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 #include "text/draw_string.h"
@@ -504,7 +505,17 @@ static pixel32 stubbs_hud_color(
 		(pixel32)(PIN(blue, 0.0f, 1.0f) * 255.0f);
 }
 
-static unsigned long stubbs_hud_special_attacks_shown;
+/* which special attacks the scripts have shown (hud_show_special_attack):
+in the game state, Stubbs mode only, so a saved game loaded in the middle
+of a level names the attacks its scripts had shown by then */
+struct stubbs_player_hud_state
+{
+	unsigned long special_attacks_shown;
+};
+typedef char stubbs_player_hud_state_size_assert[!(sizeof(struct stubbs_player_hud_state) & 3) ? 1 : -1];
+
+static struct stubbs_player_hud_state stubbs_hud_state_outside;
+static struct stubbs_player_hud_state *stubbs_hud_state = &stubbs_hud_state_outside;
 
 void stubbs_player_hud_draw(
 	short local_player_index,
@@ -595,7 +606,7 @@ void stubbs_player_hud_draw(
 
 				/* (as the retail HUD: only an attack the scripts showed and
 				the unit can hold at all, its most above none) */
-				if (!TEST_FLAG(stubbs_hud_special_attacks_shown, index) ||
+				if (!TEST_FLAG(stubbs_hud_state->special_attacks_shown, index) ||
 					stubbs_engine_special_attack_get_maximum(origin_unit_index, index) <= 0)
 				{
 					continue;
@@ -634,16 +645,33 @@ void stubbs_player_hud_show_special_attack(
 	boolean show)
 {
 	if (special_attack >= 0 && special_attack < 32)
-		SET_FLAG(stubbs_hud_special_attacks_shown, special_attack, show);
+		SET_FLAG(stubbs_hud_state->special_attacks_shown, special_attack, show);
+}
+
+void stubbs_player_hud_state_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	stubbs_hud_state = game_state_malloc("stubbs hud", "state", sizeof(*stubbs_hud_state));
+	stubbs_player_hud_state_initialize_for_new_map();
+}
+
+void stubbs_player_hud_state_initialize_for_new_map(
+	void)
+{
+	/* (the last level's shown attacks are not this one's: a10 shows the gut
+	grenade only once its tutorial reaches it. A saved game loaded puts its
+	own back over this) */
+	stubbs_hud_state->special_attacks_shown = 0;
 }
 
 void stubbs_player_tags_new_map(
 	void)
 {
-	/* (the last level's shown attacks are not this one's: a10 shows the gut
-	grenade only once its tutorial reaches it) */
-	stubbs_hud_special_attacks_shown = 0;
-	/* (nor its units and their blows) */
+	/* (the last level's units and their blows are not this one's; the
+	shown attacks start over with the game state:
+	stubbs_player_hud_state_initialize_for_new_map) */
 	stubbs_melee_definition_count = 0;
 	csmemset(stubbs_melee_players, 0, sizeof(stubbs_melee_players));
 }
