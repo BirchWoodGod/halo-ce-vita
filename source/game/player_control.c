@@ -1607,7 +1607,7 @@ static void get_local_player_input_blob(
 				SET_FLAG(
 					input->unit_control_flags,
 					_unit_control_action_bit,
-					effective_buttons[_button_action_reload]);
+					effective_buttons[_button_action_reload]); HALO2({ extern void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags); h3_spec_seat_hold(player->unit_index, effective_buttons[_button_action_reload], input_abstraction_port_action_only(gamepad_index), &input->unit_control_flags); /* port: Halo 3 takes a seat once the button has been held, not at its press (h3_spec_rules.c) */ })
 				/* port: the keyboard's reload key (port/linux/include/
 				halo_keyboard.h), which the controller's X shares with the
 				action */

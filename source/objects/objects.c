@@ -6009,7 +6009,7 @@ static void object_compute_change_colors(
 				/* port: Halo 2 mode: a function value outside 0..1 here (a
 				fusion coil's as it blows up, -18) is held to it, as the
 				Xbox's release build, with no assert, kept the color sane */
-				HALO2({ static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
+				HALO2(if (HALO2_MODE()) { static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
 				rgb_colors_interpolate(
 					&object->object.outgoing_change_colors[cc_index],
 					change_color->scale_flags,

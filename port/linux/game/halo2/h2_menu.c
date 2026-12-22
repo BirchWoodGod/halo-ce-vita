@@ -1616,6 +1616,10 @@ static boolean h2_menu_shell_screen(short index)
 {
 	if (h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index)))
 		return FALSE;
+	/* (a level's pause and the screens over it: dialogs over the game, no
+	shell behind them) */
+	if (h2_menu.pause)
+		return FALSE;
 	return H2_MENU_SHELL_SCREEN(index);
 }
 
@@ -2144,8 +2148,8 @@ static real h2_menu_item_alpha(struct h2_menu_file_skin const *skin, boolean foc
 
 		return t >= 1.0f ? in->alpha[1] : in->alpha[0] + (in->alpha[1] - in->alpha[0]) * t;
 	}
-	/* (no brighter than 0.6: the default skin's third animation, past
-	its keyframes' block, reads as 1 - every item lit as the focused one) */
+	/* (no brighter than 0.6: a skin without a third animation's keyframes
+	reads as 1 - every item lit as the focused one) */
 	{
 		real alpha = skin->animations[2].alpha[1];
 
@@ -3920,8 +3924,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (the Xbox's popup: inside its dialog, at its top left) */
 				if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index))
 					header.bounds[0] = 194, header.bounds[2] = 146, header.bounds[1] = -244, header.bounds[3] = 400;
-				if (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE)))
+				if (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
+					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)))
 				{
 					short font;
 
@@ -3982,8 +3986,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	h2_menu_buttons_shown) */
 	char const *button_words = index == H2_MENU_SCREEN_PCR && h2_menu_buttons_shown ? h2_menu_buttons_shown : screen->buttons;
 
-	if (button_words[0] && skin && !h2_menu_motion_out && (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE))))
+	if (button_words[0] && skin && !h2_menu_motion_out && (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
+		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))))
 	{
 		for (k = 0; k < f->text_count; k++)
 		{
@@ -4009,11 +4013,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (menu round 2, the Xbox's pause: inside its dialog, at its
 				bottom right - the retail game's capture: its right end 555
 				pixels in, 331 down) */
-				else if (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE)
+				else if (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)
 				{
 					buttons.bounds[0] = -158, buttons.bounds[2] = -206, buttons.bounds[1] = -400, buttons.bounds[3] = 470;
-					/* (the multiplayer GAME MENU's dialog is the narrower) */
-					if (index == H2_MENU_SCREEN_MP_PAUSE)
+					/* (the multiplayer GAME MENU's dialog is the narrower, and
+					the settings over either pause are its size) */
+					if (index != H2_MENU_SCREEN_SP_PAUSE)
 						buttons.bounds[3] = 250;
 					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
@@ -5147,15 +5152,25 @@ static void h2_menu_change_teams(void)
 	platform_log("h2 pause: change teams: the player to team %ld", team);
 }
 
+static void h2_menu_open(short screen);
+
 /* an item of Halo 2's pause chosen: what this engine's pause does for it
-(Settings: this engine's own pause screen, its settings there) */
+(Settings: Halo 2's controller settings; this engine's own pause screen
+where the level's map has none) */
 static void h2_menu_pause_choose(short screen, char const *id)
 {
 	if (!strcmp(id, "continue"))
 		h2_menu_pause_close("continue");
+	else if ((!strcmp(id, "settings") || !strcmp(id, "controller_settings")) &&
+		h2_menu.file->screens[H2_MENU_SCREEN_CONTROLLER].item_count > 0)
+	{
+		/* (Halo 2's own in-game controller settings, over the pause, where
+		the level's map has them) */
+		h2_menu_open(H2_MENU_SCREEN_CONTROLLER);
+	}
 	else if (!strcmp(id, "controller_settings") && h2_menu_controls_page(1, FALSE))
 	{
-		/* (Controller: Halo 2's pause has no screen of its own for it - the
+		/* (Controller: where the level's map has no controller screen - the
 		controls page, on Halo 2's controller) */
 		h2_menu_pause_close("controller: the controls page");
 	}

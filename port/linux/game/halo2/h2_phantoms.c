@@ -2219,3 +2219,65 @@ boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, rea
 	}
 	return in;
 }
+
+/* (ragdolls_props.c) the phantom that holds a rigid body: the first of them
+its middle is in that pulls to its centre - the marker's place in the world,
+the centre's acceleration and most speed (world units a second), whether it
+gives gravity back, its alignment (spring, acceleration, most speed). The
+velocity is the props' to change: Halo 2 holds a body in such a volume by
+another rule than it pushes a unit by (ragdolls_props.c, props_jolt_phantom).
+FALSE: in none that pulls */
+boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d *marker, real centre[2],
+	boolean *negates_gravity, real alignment[3])
+{
+	struct object_datum const *object = object_try_and_get(object_index);
+	short o, s;
+
+	if (!h2_phantoms.kind_count || !object || h2_phantoms.objects_found_at == NONE)
+		return FALSE;
+	for (o = 0; o < h2_phantoms.object_count + h2_phantoms.placement_count; o++)
+	{
+		struct phantom_frame frame;
+		struct phantom_kind const *kind;
+
+		if (o < h2_phantoms.object_count)
+		{
+			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
+
+			if (h2_phantoms.objects[o] == object_index || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
+				continue;
+			kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+			h2_phantoms_owner_frame(owner_object, kind, &frame);
+		}
+		else
+		{
+			short p = (short)(o - h2_phantoms.object_count);
+
+			if (!h2_phantoms.placement_static[p])
+				continue;
+			frame = h2_phantoms.placements[p];
+			kind = &h2_phantoms.kinds[h2_phantoms.placement_kinds[p]];
+		}
+		for (s = 0; s < kind->shape_count; s++)
+		{
+			struct phantom_shape const *shape = &kind->shapes[s];
+			struct phantom_type const *type = &kind->types[shape->type];
+
+			if (type->center_acceleration <= 0.f || type->center_maximum <= 0.f || h2_phantoms_ignores(type->flags, object) ||
+				h2_phantoms_size_outside(type, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+			{
+				continue;
+			}
+			h2_phantoms_to_world(&frame, &type->marker_position, marker);
+			centre[0] = type->center_acceleration;
+			centre[1] = type->center_maximum;
+			*negates_gravity = (type->flags & FLAG(_h2_phantom_negates_gravity_bit)) != 0;
+			alignment[0] = type->alignment_hookes_law;
+			alignment[1] = type->alignment_acceleration;
+			alignment[2] = type->alignment_maximum;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+

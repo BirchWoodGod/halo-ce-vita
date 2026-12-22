@@ -479,10 +479,15 @@ static boolean h3m_forge_start(char const *level)
 	return FALSE;
 }
 
+/* (the disc's eleven, then the map packs' sixteen: a map pack level is listed where its map is in the
+folder - map_installed) */
 static char const *const h3m_maps[] =
 {
 	"construct", "riverworld", "deadlock", "guardian", "isolation", "salvation", "shrine", "snowbound", "zanzibar", "chill", "cyberdyne",
+	"armory", "bunkerworld", "chillout", "descent", "docks", "fortress", "ghosttown", "lockout", "midship", "sandbox", "sidewinder",
+	"spacecamp", "warehouse", "s3d_edge", "s3d_turf", "s3d_waterfall",
 };
+enum { H3M_DISC_MAPS = 11 };
 /* (name, this engine's variant, description - none here: Halo 3's are in its variants' files, not
 the map's strings -, the game's sprite in gametypes_large_ui: Halo 3's game engine index) */
 static char const *const h3m_games[][4] =
@@ -1738,6 +1743,17 @@ static void mapinfo_read(char const *name, wchar_t *title, long title_size, wcha
 		description[k] = 0;
 	}
 	fclose(file);
+	/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows, no description) */
+	if (title[0] == '$')
+	{
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+
+		wide_from_ascii(title, title_size, name);
+		for (k = 0; k < (long)NUMBEROF(named); k++)
+			if (!_stricmp(named[k][0], name))
+				wide_from_ascii(title, title_size, named[k][1]);
+		description[0] = 0;
+	}
 }
 
 /* ---------- private code: the gui animations (wacd, wgan, wclr, wpos: Assembly's plugins'
@@ -3888,17 +3904,36 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 }
 
 static short map_order[NUMBEROF(h3m_maps)];
+static short map_order_count;
 static boolean map_order_made;
 
-static short map_of_row(short row)
+/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+static boolean map_installed(short map)
+{
+	char path[512];
+	FILE *file;
+
+	if (map < H3M_DISC_MAPS)
+		return TRUE;
+	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fclose(file);
+	return TRUE;
+}
+
+/* the maps listed, in their names' order */
+static short map_rows(void)
 {
 	short k, j;
 
 	if (!map_order_made)
 	{
+		map_order_count = 0;
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
-			map_order[k] = k;
-		for (k = 1; k < (short)NUMBEROF(h3m_maps); k++)
+			if (map_installed(k))
+				map_order[map_order_count++] = k;
+		for (k = 1; k < map_order_count; k++)
 			for (j = k; j > 0 && wide_compare(h3m.map_names[map_order[j - 1]], h3m.map_names[map_order[j]]) > 0; j--)
 			{
 				short t = map_order[j];
@@ -3907,15 +3942,24 @@ static short map_of_row(short row)
 				map_order[j - 1] = t;
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
+		if (map_order_made)
+			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
 	}
-	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps) ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
+	return map_order_count;
+}
+
+static short map_of_row(short row)
+{
+	short count = map_rows();
+
+	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + count ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
 }
 
 static short row_of_map(short map)
 {
-	short row;
+	short row, count = map_rows();
 
-	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps); row++)
+	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + count; row++)
 		if (map_of_row(row) == map)
 			return row;
 	return H3M_LIST_HEADERS;
@@ -3945,7 +3989,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_settings_model: return 5;
 	case _h3m_screen_settings_colors: return 6;
 	case _h3m_screen_settings_emblem: return (short)(emblem_lists_on() ? 2 : 3);
-	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + NUMBEROF(h3m_maps));
+	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + map_rows());
 	}
 	{
 		short count;

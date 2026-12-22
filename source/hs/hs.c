@@ -3702,6 +3702,9 @@ holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
 #define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
+/* port: the scripts a scenario may have in this game (Halo 1 games keep 512 in every build; the bit vector has
+room for the modes' 1024) */
+#define HS_SCRIPTS_LIMIT HALO2_ELSE((HALO2_MODE() ? 1024 : 512), 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum
@@ -15449,7 +15452,7 @@ boolean hs_scenario_script_disabled(
 	short script_index)
 {
 	return script_index>=0 &&
-		script_index<MAXIMUM_HS_SCRIPTS_PER_SCENARIO &&
+		script_index<HS_SCRIPTS_LIMIT &&
 		BIT_VECTOR_TEST_FLAG(hs_scenario_disabled_scripts, script_index);
 }
 
@@ -17950,11 +17953,11 @@ boolean hs_scenario_postprocess(
 	hs_scenario_functions_check marks them by has room for). The shipped
 	maps' most is d40's 297 */
 	if (scenario->hs_scripts.count<0 ||
-		scenario->hs_scripts.count>MAXIMUM_HS_SCRIPTS_PER_SCENARIO)
+		scenario->hs_scripts.count>HS_SCRIPTS_LIMIT)
 	{
 		error(_error_log, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
 			scenario->hs_scripts.count,
-			MAXIMUM_HS_SCRIPTS_PER_SCENARIO);
+			HS_SCRIPTS_LIMIT);
 		hs_scenario_scripts_disable(scenario);
 	}
 #ifdef HALO_ADDRESS_TRANSLATED

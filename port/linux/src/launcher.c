@@ -1282,7 +1282,7 @@ struct launcher_title
 static const struct launcher_title launcher_titles[] =
 {
 	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder },
-	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (early)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
+	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)

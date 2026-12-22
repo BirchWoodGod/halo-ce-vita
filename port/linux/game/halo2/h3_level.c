@@ -25795,10 +25795,35 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					flag_type = 0;
 				else if (path && strstr(path, "\\multi\\oddball\\oddball_ball_spawn_point"))
 					flag_type = 2;
-				else if (path && strstr(path, "\\multi\\teleporter") && strstr(path, "sender"))
+				/* (objects\multi\teleporter_sender and _reciever, and a level's own under its folder: Cold Storage's
+				objects\levels\dlc\chillout\teleporter_sender, _reciever) */
+				else if (path && strstr(path, "\\teleporter_sender\\"))
 					flag_type = 6, team = mp[0xE];
-				else if (path && strstr(path, "\\multi\\teleporter") && (strstr(path, "reciever") || strstr(path, "receiver")))
+				else if (path && (strstr(path, "\\teleporter_reciever\\") || strstr(path, "\\teleporter_receiver\\")))
 					flag_type = 7, team = mp[0xE];
+				/* (a two-way teleporter - objects\multi\teleporter_2way, Avalanche's - both sends and receives:
+				a sender and a receiver here, joined to the other two-way ones of its channel below) */
+				else if (path && strstr(path, "teleporter_2way") && ng->flag_count + 2 <= NETGAME_MAXIMUM_STARTS &&
+					!(getenv("HALO_H3_TELEPORTER_2WAY") && !atoi(getenv("HALO_H3_TELEPORTER_2WAY"))))
+				{
+					int side;
+
+					for (side = 0; side < 2; side++)
+					{
+						struct netgame_flag *f = &ng->flags[ng->flag_count++];
+
+						memcpy(f->position, p.position, sizeof(f->position));
+						f->yaw = p.yaw;
+						f->type = (short)(side ? 7 : 6);
+						f->team = (short)(-1 - mp[0xE]);
+					}
+					platform_log("h3 level: netgame: two-way teleporter of channel %d at %.1f %.1f %.1f", (int)mp[0xE],
+						p.position[0], p.position[1], p.position[2]);
+					continue;
+				}
+				if (flag_type == NONE && path && strstr(path, "teleporter"))
+					platform_log("h3 level: netgame: %s at %.1f %.1f %.1f not made (a teleporter of no known kind)", path,
+						p.position[0], p.position[1], p.position[2]);
 				if (flag_type != NONE && ng->flag_count < NETGAME_MAXIMUM_STARTS)
 				{
 					struct netgame_flag *f = &ng->flags[ng->flag_count++];
@@ -25837,6 +25862,32 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			else if (ng->item_count < NETGAME_MAXIMUM_ITEMS)
 				ng->items[ng->item_count++] = p;
+		}
+	}
+	/* the two-way teleporters (their flags' team -1 - channel), each channel's in a ring: each one's sender leads to
+	the next one's receiver (two of a channel: each to the other), by a number of their own past the one-way
+	teleporters' channels (0..255) */
+	{
+		long a, c, link = 256;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			short channel = ng->flags[a].team;
+			long ring[16], count = 0;
+
+			if (ng->flags[a].type != 6 || channel >= 0)
+				continue;
+			for (c = a; c < ng->flag_count && count < 16; c++)
+				if (ng->flags[c].type == 6 && ng->flags[c].team == channel)
+					ring[count++] = c;
+			for (c = 0; c < count; c++)
+			{
+				/* (a sender's receiver is the flag after it) */
+				ng->flags[ring[c]].team = (short)link;
+				ng->flags[ring[(c + 1) % count] + 1].team = (short)(count > 1 ? link : -1);
+				link++;
+			}
+			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
 	}
 	ng->multiplayer = ng->start_count > 0;

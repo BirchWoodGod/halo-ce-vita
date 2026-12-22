@@ -7144,7 +7144,12 @@ void guide_update(boolean menu_open)
 		guide.toast_time = system_milliseconds();
 	/* (debug.delta_open and debug.delta_toast: for screenshots and tests,
 	once a run) */
-	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded()))
+	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded())
+#ifdef HALO_GUIDE_SWITCH
+		/* (Halo 2's and Halo 3's own main menus load after this engine's) */
+		&& guide_switch_front_end_up()
+#endif
+		)
 	{
 		char const *wanted = config_string("debug.delta_section");
 		short section;
