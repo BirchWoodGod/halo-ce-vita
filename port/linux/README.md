@@ -1691,6 +1691,9 @@ What the host serves, and to whom:
   (`custom_maps\<name>`), and only the map file. Halo PC's own maps and the
   Xbox maps are never shared, nor a map whose file changed since the game
   started;
+- never a file of SPV3's folder (`assets_halo/spv3`), and nothing at all in
+  SPV3 mode: SPV3's files are each player's own copy, so the answer is
+  "unavailable";
 - only to machines in its game: port 5153 takes connections only from
   their addresses, 15 at once at most, 4 from one address;
 - from the host alone: the list of other sources it sends is empty, so no
