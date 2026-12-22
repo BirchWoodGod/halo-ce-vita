@@ -3127,7 +3127,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	else
 		h2_menu_lobby_line(frame, body, 0, H2_MENU_LOBBY_PROTOCOL, -35, -635, -75, -46, 1.0f, 1.0f, 1.0f,
 			h2_menu.game_kind == 0 ? "Split Screen: Custom Game" : h2_menu.game_kind == 1 ? "System Link: Custom Game" :
-			"Xbox Live: Custom Game");
+			"Online: Custom Game");
 	/* (hosted online: the code others join it with - the settings panel's
 	Join by code - once the host chose SHOW CODE, or the server browser if
 	it is public) */
@@ -3216,7 +3216,8 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				lines[k]);
 	}
 	/* (the party: its count, a row each - its team's colour in a team game) */
-	snprintf(text, sizeof(text), server_game ? "%d player(s) in game" : "%d player(s) in party", (int)game->player_count);
+	snprintf(text, sizeof(text), server_game ? "%d player%s in game" : "%d player%s in party", (int)game->player_count,
+		game->player_count == 1 ? "" : "s");
 	h2_menu_lobby_line(frame, body, 2, H2_MENU_LOBBY_PLAYER_COUNT, 540, 220, 500, 570, light[0], light[1], light[2], text);
 	for (row = 0; row < game->player_count && row < H2_MENU_LOBBY_ROWS && row < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; row++)
 	{
@@ -5344,7 +5345,7 @@ static void h2_menu_keyboard_type(char c)
 	c = h2_menu_code_character(c);
 	if (!c)
 	{
-		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "A code has no 0, 1, I or O");
+		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Codes don't use 0, 1, I or O");
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
@@ -5424,7 +5425,7 @@ static void h2_menu_keyboard_done(void)
 			h2_menu_keyboard.code[--length] = 0;
 		if (!h2_menu_keyboard.code[0])
 		{
-			snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "A name has a letter at least");
+			snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Enter a name");
 			h2_menu_sound(_h2_menu_sound_error);
 			return;
 		}
@@ -5445,7 +5446,7 @@ static void h2_menu_keyboard_done(void)
 	}
 	if (strlen(h2_menu_keyboard.code) != 8)
 	{
-		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "A code has 8 letters and digits");
+		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Codes are 8 characters");
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
@@ -5659,9 +5660,9 @@ static void h2_menu_code_watch(void)
 		h2_menu_keyboard.looking_up = FALSE;
 		network_test_request_cancel();
 		snprintf(h2_menu_keyboard.error, sizeof(h2_menu_keyboard.error), "%s",
-			lost && !h2_menu_keyboard.code[0] ? "That game has gone: its host stopped hosting." :
-			lost && strstr(status, "no game has code") ? "No game has that code. Check it with the host: it may have stopped hosting." :
-				"The online servers can't be reached, so the code could not be looked up. Check your connection and try again.");
+			lost && !h2_menu_keyboard.code[0] ? "That game has ended." :
+			lost && strstr(status, "no game has code") ? "No game has that code." :
+				"Can't reach the online servers.");
 		platform_log("h2 menu: the code joined from Halo 2's menu: %s", status[0] ? status : "no answer");
 		/* (Halo 2's menu again, at its error dialog over Xbox Live) */
 		h2_menu.returning = h2_menu.away = FALSE;
@@ -5705,7 +5706,7 @@ static void h2_menu_browser_fill(unsigned long now)
 			continue;
 		h2_menu_browser.entries[count] = entry;
 		snprintf(screen->items[count], H2_MENU_WORDS, "%.22s  %.18s  %d/%d%s", entry.name, entry.map, entry.players, entry.maximum,
-			!entry.compatible ? "  (can't join)" : entry.locked ? "  (password)" : "");
+			!entry.compatible ? "  Can't join" : entry.locked ? "  Password" : "");
 		snprintf(screen->item_ids[count], sizeof(screen->item_ids[count]), "%s", entry.id);
 		snprintf(screen->descriptions[count], H2_MENU_DESCRIPTION, "%s. %s", entry.rules, entry.players_line);
 		count++;
@@ -5721,7 +5722,7 @@ static void h2_menu_browser_fill(unsigned long now)
 	h2_menu_browser.listed = count;
 	if (!count)
 	{
-		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO HALO 2 GAMES FOUND");
+		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO GAMES FOUND");
 		snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "none");
 		screen->descriptions[0][0] = 0;
 		count = 1;
@@ -5784,7 +5785,7 @@ static void h2_menu_browser_choose(long item)
 	}
 	if (entry->locked)
 	{
-		h2_menu_error_open("That game has a password: ask its host for its code, then press Y on Xbox Live to type it.");
+		h2_menu_error_open("This game has a password.");
 		return;
 	}
 	platform_log("h2 menu: joining the listed game \"%s\"", entry->name);
@@ -5874,12 +5875,12 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		snprintf(h2_menu_squad.maps[rows], sizeof(h2_menu_squad.maps[rows]), "%s", entry->map);
 		snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : h2_menu_squad.unknown);
 		snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d%s", entry->players, entry->maximum,
-			!entry->compatible ? "  closed" : entry->locked ? "  password" : "");
+			!entry->compatible ? "  Can't join" : entry->locked ? "  Password" : "");
 		rows++;
 	}
 	if (!rows)
 	{
-		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO HALO 2 GAMES FOUND");
+		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO GAMES FOUND");
 		snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "none");
 		screen->descriptions[0][0] = 0;
 		h2_menu_squad.games[0] = NONE;
@@ -6064,7 +6065,7 @@ static void h2_menu_squad_choose(long item)
 		if (!entry->compatible || entry->locked)
 		{
 			h2_menu_error_open(!entry->compatible ? entry->rules :
-				"That game has a password: ask its host for its code, then press Y on Xbox Live to type it.");
+				"This game has a password.");
 			return;
 		}
 		platform_log("h2 menu: available games: joining the listed game \"%s\"", entry->name);
