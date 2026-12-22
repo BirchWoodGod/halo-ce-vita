@@ -9708,3 +9708,40 @@ short h2_menu_pointer_update(struct halo_ui_pointer const *pointer)
 		h2_menu_pointer_press(pointer->wheel_steps > 0 ? _h2_menu_up : _h2_menu_down, now);
 	return button;
 }
+
+/* (ui_widget.c, each frame) the pointer handed to this menu while it is what
+is on the screen - not under the Guide, the Forge menu or an invite's
+question, which are drawn over it and take the pointer themselves. TRUE:
+taken; what is left in it is for this engine's lobby under Halo 2's (a right
+click, its B) */
+boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer)
+{
+	extern boolean invite_prompt_active(void);
+	short button;
+
+	if (!h2_menu_pointer_wanted() || invite_prompt_active())
+		return FALSE;
+#ifdef HALO_GUIDE
+	{
+		extern boolean guide_active(void);
+
+		if (guide_active())
+			return FALSE;
+	}
+#endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+	{
+		extern boolean forge_menu_active(void);
+
+		if (forge_menu_active())
+			return FALSE;
+	}
+#endif
+	button = h2_menu_pointer_update(pointer);
+	pointer->moved = 0;
+	pointer->left_clicks = 0;
+	pointer->wheel_steps = 0;
+	if (button == NONE)
+		pointer->right_clicks = 0;
+	return TRUE;
+}
