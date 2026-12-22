@@ -10,7 +10,7 @@ Found something that isn't here? Post it in #bug-reports on the
 ## Halo 2
 
 - The campaign is early and off by default. Its levels load and play, but
-  scripts, AI and checkpoints still have gaps
+  scripts, enemies and checkpoints still have gaps
   ([#3388](https://github.com/ChupathingyCE/chupathingyce/issues/3388)).
 - Some effects don't look like the Xbox game yet: the first moments of a
   frag grenade's blast, the needler's glow, the plasma weapons' heat meter
