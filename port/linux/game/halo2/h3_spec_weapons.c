@@ -54,6 +54,7 @@ and after, in points) logged - the probes of this round.
 #include "units/biped_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "h3_spec_rules.h"
 #include "game/aim_assist.h"
 
@@ -900,7 +901,6 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	return s;
 }
 
-/* (h3_spec_rules.c h3_spec_level_update, each update of a Halo 3 level) */
 /* ---------- aim assist: the distances Halo 3's falls off from
 
 A Halo 3 weapon gives its autoaim and its magnetism each two distances: it
@@ -1022,6 +1022,88 @@ void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real dis
 			sw_aim_by_angle(angle, parameters->magnetism_angle);
 }
 
+/* (the point nearest an aim's line within radius of center) */
+static void sw_aim_pull(real_point3d const *center, real radius, real_point3d const *from, real_vector3d const *direction, real_point3d *point)
+{
+	real_vector3d offset;
+
+	vector_from_points3d(from, center, &offset);
+	point_from_line3d((real_point3d const *)&offset, direction, -dot_product3d(&offset, direction), (real_point3d *)&offset);
+	limit3d(&offset, radius);
+	point_from_line3d(center, &offset, -1.0f, point);
+}
+
+/* (aim_assist.c player_aim_projectile) where a Halo 3 weapon's autoaim pulls a round to on a Spartan or an Elite, and how hard.
+The engine's target is all of the line from the pelvis to the head; Halo 3's are two small spots on its two ends. Measured in
+the game with the spike rifle (autoaim 5 degrees) at a Spartan 6 and 3 units away: from aims 0.4 and more over his feet a spike
+goes to 0.59 to 0.66 over them, from 0.3 and less to 0.33, and its pull falls from all of it 3.3 degrees above the head to
+none at 5.9 (6 units), 4 to 6.3 (3 units): by the weapon's angle, from a point a little over the spot. Of the two the one
+that pulls harder, the head's where they are equal. FITTED: the spots' sizes and places. HALO_H3_SPEC_AIM=0: the engine's */
+#define SW_AIM_SPOT 0.035f       /* (the radius of the spot a round is pulled into) */
+#define SW_AIM_REACH 0.045f      /* (that of the one the angle is taken to) */
+#define SW_AIM_REACH_OVER 0.07f  /* (and how far it is over the first) */
+/* (the head's spot over the head's node, 0.586 over the feet: 0.03 under the game's, as this engine's Spartan stands with his
+head that much lower, and a bolt pulled to the game's height went by it) */
+#define SW_AIM_HEAD 0.01f
+#define SW_AIM_PELVIS (-0.02f)   /* (the other over the pelvis's, 0.38) */
+
+void h3_spec_aim_point(long unit_index, long target_object_index, real_point3d const *from, real_vector3d const *direction,
+	real_point3d *point, real *autoaim_level)
+{
+	boolean aim_assist_clear_line_of_sight(real_point3d const *point0, real_point3d const *point1, long ignore_object_index,
+		long target_object_index);
+	struct object_datum *object = object_try_and_get(target_object_index);
+	char const *name = object && object->object.type == _object_type_biped ? tag_get_name(object->definition_index) : NULL;
+	real_point3d base;
+	real_vector3d height, up;
+	real width, best = 0.0f;
+	short i;
+
+	if (!sw_aim.current || !sw_aim_on() || sw_aim.autoaim_start <= 0.0f || sw_aim.autoaim_start > sw_aim.parameters.autoaim_distance ||
+		!name || !(strstr(name, "cyborg") || strstr(name, "masterchief") || strstr(name, "spartan") || strstr(name, "elite")))
+	{
+		return;
+	}
+	biped_get_autoaim_pill(target_object_index, &base, &height, &width);
+	up = height;
+	if (normalize3d(&up) == 0.0f)
+		return;
+	for (i = 0; i < 2; i++)
+	{
+		real_point3d center = base, reach;
+		real_vector3d to;
+		real distance, level;
+
+		if (i == 0)
+			point_from_line3d(&base, &height, 1.0f, &center);
+		point_from_line3d(&center, &up, i == 0 ? SW_AIM_HEAD : SW_AIM_PELVIS, &center);
+		point_from_line3d(&center, &up, SW_AIM_REACH_OVER, &reach);
+		sw_aim_pull(&reach, SW_AIM_REACH, from, direction, &reach);
+		vector_from_points3d(from, &reach, &to);
+		distance = normalize3d(&to);
+		level = sw_aim_by_distance(distance, sw_aim.autoaim_start, sw_aim.parameters.autoaim_distance) *
+			sw_aim_by_angle(arccosine(PIN(dot_product3d(direction, &to), -1.0f, 1.0f)), sw_aim.parameters.autoaim_angle);
+		if (getenv("HALO_H3_AIM_LOG"))
+			platform_log("h3 spec aim: spot %d at %.3f over the feet, distance %.2f, level %.2f (the engine's %.2f)", (int)i,
+				center.z - object->object.position.z, distance, level, *autoaim_level);
+		if (level > best && aim_assist_clear_line_of_sight(from, &center, unit_index, target_object_index))
+		{
+			best = level;
+			sw_aim_pull(&center, SW_AIM_SPOT, from, direction, point);
+		}
+	}
+	*autoaim_level = best;
+}
+
+/* (aim_assist.c player_aim_projectile) what a player's round is guided to: the target, where the weapon's autoaim reaches it.
+The engine's is any target inside the wider magnetism angle, whose needles turned back to a Spartan they were aimed clear
+over; Halo 3's, aimed 4.7 degrees up past an autoaim of 4, fly dead straight */
+long h3_spec_aim_target(long target_object_index, real autoaim_level)
+{
+	return sw_aim.current && sw_aim_on() && autoaim_level <= 0.0f ? NONE : target_object_index;
+}
+
+/* (h3_spec_rules.c h3_spec_level_update, each update of a Halo 3 level) */
 void h3_spec_weapons_update(void)
 {
 	if (sw_on(_sw_pellets))

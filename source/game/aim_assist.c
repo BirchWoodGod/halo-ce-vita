@@ -636,6 +636,7 @@ long player_aim_projectile(
 
 			if (aim_assist(&parameters, &camera_position, &camera_direction, player->unit_index, player->team_index, &target))
 			{
+				HALO2({ extern void h3_spec_aim_point(long unit_index, long target_object_index, real_point3d const *from, real_vector3d const *direction, real_point3d *point, real *autoaim_level); /* port: a Halo 3 weapon's autoaim pulls to the target's head or pelvis (h3_spec_weapons.c) */ h3_spec_aim_point(player->unit_index, target.object_index, &camera_position, &camera_direction, &target.position, &target.autoaim_level); })
 				vector_from_points3d(position, &target.position, &target_direction);
 				if (normalize3d(&target_direction)==0.f)
 				{
@@ -643,7 +644,7 @@ long player_aim_projectile(
 				}
 
 				autoaim_level= target.autoaim_level;
-				target_object_index= target.object_index;
+				target_object_index= target.object_index; HALO2({ long h3_spec_aim_target(long target_object_index, real autoaim_level); /* port: a Halo 3 weapon's round is guided to what its autoaim reaches only (h3_spec_weapons.c) */ target_object_index= h3_spec_aim_target(target_object_index, autoaim_level); })
 			}
 		}
 
