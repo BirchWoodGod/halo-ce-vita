@@ -2011,6 +2011,7 @@ static void first_person_weapon_next_state(
 			break;
 
 		case _first_person_weapon_state_put_away:
+			HALO2(if (!HALO2_SCRIPTS_LEVEL()) /* port: Halo 2 holds the last frame, the weapon at its lowest (first_person_weapon_update) */)
 			first_person_weapon->state_animation.frame_index--;
 			HALO2(if (__extension__ ({ boolean h2_spec_lowering_dropped(long); /* port: a Halo 2 weapon switch that was not made: the weapon is drawn again (h2_spec_play.c) */ h2_spec_lowering_dropped(first_person_weapon->weapon_index); })) new_state= _first_person_weapon_state_ready;)
 			break;
@@ -2117,6 +2118,8 @@ static void first_person_weapon_update(
 					TRUE);
 			}
 		}
+
+		HALO2(if (HALO2_SCRIPTS_LEVEL() && first_person_weapon->state==_first_person_weapon_state_put_away && first_person_weapon->state_animation.index!=NONE && first_person_weapon->state_animation.frame_index>0 && first_person_weapon->state_animation.frame_index+1>=TAG_BLOCK_GET_ELEMENT(&animation_graph_definition_get(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index))->animations, first_person_weapon->state_animation.index, struct animation)->frame_count) first_person_weapon->state_animation.frame_index--; /* port: a Halo 2 weapon put away holds its last frame: the update below plays it again */)
 
 #ifndef HALO_XBOX_CONSOLE
 		/* port: a PAL map's first-person animation at the NTSC maps' pace,
