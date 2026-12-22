@@ -392,6 +392,7 @@ void game_tick(
 		network_actors_drive();
 	HALO_PERF_END(_halo_perf_tick_ai);
 	stubbs_horde_update(); /* port: Stubbs mode only (port/linux/game/stubbs_horde.c) */
+	stubbs_engine_update(); /* port: Stubbs mode only (port/linux/game/stubbs_engine.c) */
 	HALO_PERF_BEGIN(_halo_perf_tick_units);
 	players_update_before_game();
 	HALO_PERF_END(_halo_perf_tick_units);
