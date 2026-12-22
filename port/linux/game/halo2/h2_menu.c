@@ -3234,7 +3234,16 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	char const *button_key = server_game ? "button_key_peon_teams_disabled" : seconds > 0 ?
 		(host ? "button_key_countdown_in_progress_cancel" : "button_key_countdown_in_progress") :
 		host ? "button_key_squad_leader_teams_disabled" : "button_key_peon_teams_disabled";
+	char const *button_words = h2_menu_lobby_words(button_key);
+	char hurry_words[160];
 
+	/* (a dedicated server's game counting down: A starts it sooner,
+	h2_menu_lobby_update) */
+	if (server_game && seconds > 1)
+	{
+		snprintf(hurry_words, sizeof(hurry_words), "%c START SOONER  %s", (char)H2_MENU_FIRST_ICON, button_words);
+		button_words = hurry_words;
+	}
 	name[0] = 0;
 	h2_menu_lobby_game_name(game, server_name, sizeof(server_name));
 	/* (its header, its buttons) */
@@ -3243,7 +3252,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		h2_menu.file->screens[H2_MENU_SCREEN_LOBBY].header);
 	h2_menu_lobby_text(bars, body, 2, (short)(h2_menu_bar_y(FALSE) + 24), (short)(h2_menu_bar_x(bars, FALSE) - 900),
 		(short)(h2_menu_bar_y(FALSE) - 24), (short)h2_menu_bar_x(bars, FALSE), 1.0f, 1.0f, 1.0f,
-		h2_menu_lobby_words(button_key));
+		button_words);
 	{
 		struct h2_menu_file_text key;
 
@@ -3251,7 +3260,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		key.font = body;
 		key.bounds[0] = (short)(h2_menu_bar_y(FALSE) + 24), key.bounds[2] = (short)(h2_menu_bar_y(FALSE) - 24);
 		key.bounds[1] = (short)(h2_menu_bar_x(bars, FALSE) - 900), key.bounds[3] = (short)h2_menu_bar_x(bars, FALSE);
-		h2_menu_button_key_targets(bars, &key, h2_menu_lobby_words(button_key));
+		h2_menu_button_key_targets(bars, &key, button_words);
 	}
 	/* (its buttons - START GAME, GAME SETUP, FIND GAMES, PLAYERS and the
 	chat's panel -: the files' button widgets, their own bitmap - its first
