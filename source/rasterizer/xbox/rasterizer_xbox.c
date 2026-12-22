@@ -1363,7 +1363,7 @@ void rasterizer_set_model_skinning(
 	D3DDevice_SetVertexShaderConstant(
 		-36,
 		vsh_constants__nodematrices,
-		skinning->node_matrix_count * 3);
+		skinning->node_matrix_count * 3); HALO2({ void h2_reflected_skinning(real_matrix4x3 const *, short); /* port: a left hand's reflected gun (h2_dual_fp.c) */ h2_reflected_skinning(skinning->node_matrices, skinning->node_matrix_count); })
 	if (rasterizer_debug_options.statistics_mode)
 		rasterizer_frame_statistics.vertex_shader_skinning_constant_bytes +=
 			skinning->node_matrix_count * sizeof(vsh_constants__nodematrices[0]);

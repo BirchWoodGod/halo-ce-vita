@@ -1650,7 +1650,7 @@ void rasterizer_draw(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 		1150,
 		!vertex_buffer || dynamic_vertex_buffer_index==NONE);
-
+	HALO2(unsigned long h2_reflected_draw_begin(boolean); void h2_reflected_draw_end(unsigned long); unsigned long h2_cull = h2_reflected_draw_begin(vertex_buffer && (vertex_buffer->type==_rasterizer_vertex_type_model_compressed || vertex_buffer->type==_rasterizer_vertex_type_model_uncompressed)); /* port: a left hand's reflected gun (h2_dual_fp.c) */)
 	if (triangle_buffer)
 	{
 		if (vertex_buffer)
@@ -1690,6 +1690,7 @@ void rasterizer_draw(
 		}
 	}
 
+	HALO2(h2_reflected_draw_end(h2_cull);)
 	return;
 }
 

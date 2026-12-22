@@ -1642,7 +1642,7 @@ void lights_preprocess_scene(
 				lights_port.radius_writes++;
 			}
 
-			if (definition->lens_flare.index != NONE)
+			if (definition->lens_flare.index != NONE HALO2(&& !__extension__ ({ boolean h2_flare_hidden(void const *, long); /* port: a Halo 2 flare not shown on a first-person weapon (h2_dual_fp.c) */ h2_flare_hidden(lens_flare_definition_get(definition->lens_flare.index), light->object_index); })))
 			{
 				struct rasterizer_lens_flare_submit_parameters lens_flare_parameters;
 

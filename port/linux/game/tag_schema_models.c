@@ -1159,7 +1159,7 @@ static struct tag_schema_definition const animation_graph_device_animations_sche
 static struct tag_schema_field const animation_graph_first_person_weapon_animations_fields[] =
 {
 	TAG_SCHEMA_BLOCK(struct animation_graph_weapon_animations, animations, animation_index_schema,
-		NUMBER_OF_FIRST_PERSON_WEAPON_ANIMATIONS),
+		NUMBER_OF_FIRST_PERSON_WEAPON_ANIMATIONS HALO2(+ 1 /* Halo 2's pitch_and_turn (h2_weapons.c) */)),
 	TAG_SCHEMA_END
 };
 
@@ -1235,7 +1235,7 @@ static struct tag_schema_field const animation_graph_fields[] =
 	TAG_SCHEMA_BLOCK(struct animation_graph, unit_damage_animations, animation_index_schema,
 		NUMBER_OF_UNIT_DAMAGE_ANIMATIONS_PER_GRAPH),
 	TAG_SCHEMA_BLOCK(struct animation_graph, first_person_weapon_animations,
-		animation_graph_first_person_weapon_animations_schema, 1),
+		animation_graph_first_person_weapon_animations_schema, HALO2_ELSE(2 /* and Halo 2's dual wielded set (h2_weapons.c) */, 1)),
 	TAG_SCHEMA_PC_BLOCK(struct animation_graph, sound_references, animation_graph_sound_reference_schema,
 		MAXIMUM_SOUND_REFERENCES_PER_ANIMATION_GRAPH, MAXIMUM_PC_SOUND_REFERENCES_PER_ANIMATION_GRAPH),
 	TAG_SCHEMA_BLOCK(struct animation_graph, nodes, animation_graph_node_schema, MAXIMUM_NODES_PER_ANIMATION),
