@@ -1648,6 +1648,7 @@ void object_cause_damage(
 		return;
 	}
 	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: spec h3/ai-jackal.md J-8, ai-hunter.md H-7: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
+	HALO2({ void h3_vehicle_stall_damage(long, struct damage_data const *); /* port: a Halo 3 vehicle an EMP damage effect reaches is stalled (h3_vehicle_stall.c) */ h3_vehicle_stall_damage(object_index, damage); })
 
 	/* port: a player who is gone is credited with nothing */
 	damage_data_validate_owner(damage); HALO2(/* port: the node a direct blow to a Halo 2 prop is on (ragdolls_props.c) */ ragdolls_props_note_struck_node(object_index, node_index);) HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
@@ -3038,6 +3039,7 @@ void damage_replay_aftermath(
 	the player's suicide: the damage it records the host's statistics
 	overwrite, and no kill, without the body depleted) */
 	SET_FLAG(damage->flags, _damage_no_statistics_bit, FALSE);
+	HALO2({ void h3_vehicle_stall_damage(long, struct damage_data const *); /* port: the host's EMP damage to a Halo 3 vehicle stalls it here too (h3_vehicle_stall.c) */ h3_vehicle_stall_damage(object_index, damage); })
 	object_damage_aftermath(object_index, damage, being_damaged_flags & ~FLAG(_object_being_damaged_body_depleted_bit),
 		shield_damage, body_damage, body_damage_multiplier, body_part);
 }

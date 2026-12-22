@@ -626,6 +626,19 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	}
 	else if (!parked)
 		coast_acceleration = drive->coast;
+	if (halo3)
+	{
+		/* (a stalled Halo 3 vehicle, h3_vehicle_stall.c: no drive; it rolls on, then slows at its measured rate) */
+		boolean h3_vehicle_stall_slowing(long vehicle_index, real *deceleration);
+		real slowing;
+
+		if (h3_vehicle_stall_slowing(vehicle_index, &slowing))
+		{
+			drive_acceleration = 0.0f;
+			if (!braking)
+				coast_acceleration = parked ? 0.0f : slowing;
+		}
+	}
 
 	s->vp1_depth = MAX(d->ground_depth, 0.05f);
 	damping = d->ground_damp > 0.5f && d->ground_damp < 3.0f ? VP1_DAMPING_PER_DAMP2 * d->ground_damp * d->ground_damp :
@@ -925,7 +938,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	stick_forward = vehicle->unit.throttle.i * cosine - vehicle->unit.throttle.j * sine;
 	stick_left = vehicle->unit.throttle.i * sine + vehicle->unit.throttle.j * cosine;
 	boost = h2_vehicle_boost_scale(vehicle->unit.driver_object_index != NONE ? vehicle_index : NONE);
-	if (halo3 && vehicle->unit.driver_object_index != NONE)
+	if (halo3 && vehicle->unit.driver_object_index != NONE && !__extension__ ({ boolean h3_vehicle_stalled(long); h3_vehicle_stalled(vehicle_index); }))
 	{
 		struct unit_datum *driver = (struct unit_datum *)object_try_and_get(vehicle->unit.driver_object_index);
 

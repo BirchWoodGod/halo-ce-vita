@@ -3991,7 +3991,9 @@ void h3_gameplay_update(void)
 
 boolean h3_gameplay_test_command(char const *command)
 {
-	return gp_test_command(command);
+	boolean h3_vehicle_stall_test_command(char const *command);
+
+	return gp_test_command(command) || h3_vehicle_stall_test_command(command);
 }
 
 /* (hud1, tests only: Halo 2 mode's tick - "gp hold"'s count and the virtual

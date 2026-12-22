@@ -2665,6 +2665,7 @@ void halo3_mode_update(
 	void h3_equipment_update(void);
 	void h3_kill_volumes_update(void);
 	void h3_auto_turrets_update(void);
+	void h3_vehicle_stall_update(void);
 	void h3_water_update(void);
 
 	/* (hud1: each local player's zoom followed, both modes - hud1_zoom.c) */
@@ -2689,6 +2690,7 @@ void halo3_mode_update(
 	h3_equipment_update();
 	h3_kill_volumes_update();
 	h3_auto_turrets_update();
+	h3_vehicle_stall_update();
 	h3_water_update();
 #endif
 }

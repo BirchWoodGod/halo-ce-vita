@@ -85,8 +85,8 @@ What each deployed object does, and where its numbers are from:
 Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
 roll: Halo 3's is a rigid body); it stands upright; it cannot be shot or
-destroyed; its sounds are not made; the power drainer does not stall
-vehicles; AI does not use equipment. (Round 15: its model's animations are
+destroyed; its sounds are not made; AI does not use equipment. (The power
+drainer's field stalls the vehicles in it: h3_vehicle_stall.c.) (Round 15: its model's animations are
 played - h3e_animate -: shut while it flies, its deploy as it lands - the
 bubble's legs and arms open, the grav lift unfolds -, then its emitting
 loop. Round 16: the bubble's dome - its model's "physical" region, on a node
@@ -153,6 +153,7 @@ nothing followed (as before).
 #include "game/game_engine.h"
 #include "h3_level.h"
 #include "network_distributed.h"
+#include "h3_vehicle_stall.h"
 #include "h3_frame.h"
 
 #include <math.h>
@@ -1812,6 +1813,13 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 				platform_log("h3 equipment: regenerator: unit %08lx shields %.2f, stun %d ticks cleared", (unsigned long)iterator.index,
 					unit->object.shield_vitality, (int)unit->object.shield_stun_ticks);
 			unit->object.shield_stun_ticks = 0;
+		}
+		/* the power drainer: a vehicle whose hull is within its field's EMP radius (3; to the hull: half its bounding
+		sphere in from the middle) has no power (h3_vehicle_stall.c) */
+		if (kind->field.valid && kind->field.emp_radius > 0.0f && vehicle && seconds >= H3E_FIELD_BEGINS && !d->exploded &&
+			h3e_distance(at, NULL, &middle) - 0.5f * unit->object.bounding_sphere_radius <= kind->field.emp_radius)
+		{
+			h3_vehicle_stall_begin(iterator.index);
 		}
 		/* the power drainer: its field's damage off the shields */
 		if (kind->field.valid && seconds >= H3E_FIELD_BEGINS && !d->exploded && unit->object.maximum_shield_vitality > 0.0f)

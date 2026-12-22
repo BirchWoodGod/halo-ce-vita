@@ -5790,6 +5790,16 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		platform_log("h3 effects: auto turret effect %s: %s", h3_cache_tag_name(cache, h3_auto_turrets_effect(i)),
 			effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
 	}
+	/* (what shows a stalled vehicle, h3_vehicle_stall.c, played by name) */
+	for (i = 0; h3_vehicle_stall_effect(i) != NONE; i++)
+	{
+		short effect = h3fx_effect_made(build, h3_vehicle_stall_effect(i));
+
+		if (effect != NONE)
+			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+		platform_log("h3 effects: stalled vehicle effect %s: %s", h3_cache_tag_name(cache, h3_vehicle_stall_effect(i)),
+			effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+	}
 	h3fx.build = NULL;
 	h3fx_equipment_purposes(build);
 	h3fx_scenery_purposes(build);

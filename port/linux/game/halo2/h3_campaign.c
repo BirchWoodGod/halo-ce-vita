@@ -31,6 +31,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_campaign.h"
 #include "h3_survival.h"
 #include "h3_auto_turret.h"
+#include "h3_vehicle_stall.h"
 boolean h3_spec_rules(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -10155,8 +10156,10 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	h3k.recycled = 0;
 	h3k.recycling_tick = 0;
 	h3_auto_turrets_clear();
+	h3_vehicle_stall_clear();
 	if (!cache || odst)
 		return;
+	h3_vehicle_stall_gather(cache);
 	/* (a multiplayer level's alone: a mission's are its scripts' to enable
 	and disable - kill_volume_enable / kill_volume_disable, The Ark's
 	f3_manage_kill_volumes - and taken as always on they killed the squads

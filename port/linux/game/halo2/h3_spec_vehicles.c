@@ -72,6 +72,7 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "units/vehicles.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
+#include "h3_vehicle_stall.h"
 #include "game/players.h"
 #include "units/unit_definitions.h"
 #include "physics/collisions.h"
@@ -539,6 +540,9 @@ real h3_spec_vehicle_boost_scale(long vehicle_index)
 	{
 		return 1.0f;
 	}
+	/* (stalled: no boost, h3_vehicle_stall.c) */
+	if (h3_vehicle_stalled(vehicle_index))
+		return 1.0f;
 	return TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
 		TEST_FLAG(driver->unit.control_flags, _unit_control_throw_grenade_bit) ? rule->boost_top / 5.0f : 1.0f;
 }
@@ -625,6 +629,32 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		grade = 0.0f;
 	}
 	v = dot_product3d(&vehicle->object.translational_velocity, &forward) * TICKS_PER_SECOND;
+	{
+		/* (stalled, h3_vehicle_stall.c: no stick, no boost, no push - on the ground its speed comes down at its measured
+		rate from what it was given last tick; an aircraft is left to fall) */
+		real slowing;
+
+		if (h3_vehicle_stall_slowing(vehicle_index, &slowing))
+		{
+			if (apply && !aircraft && grounded && slowing > 0.0f)
+			{
+				real from = sv.tick[slot] == tick - 1 && fabs(sv.speed[slot]) < fabs(v) ? sv.speed[slot] : v;
+				real to = from > 0.0f ? MAX(from - slowing / TICKS_PER_SECOND, 0.0f) : MIN(from + slowing / TICKS_PER_SECOND, 0.0f);
+
+				vehicle->object.translational_velocity.i += forward.i * (to - v) / TICKS_PER_SECOND;
+				vehicle->object.translational_velocity.j += forward.j * (to - v) / TICKS_PER_SECOND;
+				v = to;
+			}
+			sv.speed[slot] = v;
+			sv.tick[slot] = tick;
+			sv.capping[slot] = FALSE;
+			sv.bias[slot] = 0.0f;
+			sv.yaw_tick[slot] = -1;
+			if (sv.log)
+				platform_log("h3 spec vehicle %ld %s: stalled: %.2f", tick, rule->name, v);
+			return;
+		}
+	}
 	/* (the world took speed from it - a wall, a rock, another vehicle: no push for a while) */
 	if (sv.tick[slot] == tick - 1 && fabs(sv.speed[slot]) > 0.5f && fabs(v) < fabs(sv.speed[slot]) - SV_WALL_LOSS)
 		sv.wall_until[slot] = tick + SV_WALL_TICKS;

@@ -60,6 +60,16 @@ void h3_sound1_unit_event(
 	long object_index,
 	short sound_class);
 
+/* (h3_vehicle_stall.c) a looping sound whose tag's name ends in name begun
+on an object: its loop (NONE: no such sound, or nothing plays here); and
+that loop stopped (its out played), if it is still that object's */
+long h3_sound1_object_loop_start(
+	char const *name,
+	long object_index);
+void h3_sound1_object_loop_stop(
+	long loop,
+	long object_index);
+
 /* ---------- the mission scripts (h3_campaign.c) */
 
 /* (h3_campaign.c's checkpoint_take / checkpoint_restore / campaign_start)

@@ -430,6 +430,7 @@ source/objects/damage.c 2833182799f1a914
 source/objects/damage.c 3115e70ff714d534
 source/objects/damage.c 3fcce3e5e109d629
 source/objects/damage.c 4027d7ae32462f7e
+source/objects/damage.c 413720f0953fd202
 source/objects/damage.c 46de8751be2ccfbd
 source/objects/damage.c 49d125de817638a4
 source/objects/damage.c 49e8bc919fbe071f
@@ -463,6 +464,7 @@ source/objects/damage.c cf53e7461aab1f12
 source/objects/damage.c d4314420f2cf34eb
 source/objects/damage.c db82c15bbecdb209
 source/objects/damage.c e48b91f9c510a65c
+source/objects/damage.c e61be1b95f9d150d
 source/objects/damage.c ecb05e41b2d6657f
 source/objects/damage.c f1dee2d9e1acbff7
 source/objects/object_lights.c 042c99fe75a23ba3
@@ -714,6 +716,7 @@ source/units/units.c 3da5c6fdb8824ece
 source/units/units.c 3e2640951f048a5c
 source/units/units.c 42490e9bd81c4745
 source/units/units.c 44d61c2a15f2017d
+source/units/units.c 4555da94670e07cc
 source/units/units.c 4c2c350a3f05771a
 source/units/units.c 4f40175efc8c1e29
 source/units/units.c 4f995f5171e68e65
@@ -723,6 +726,7 @@ source/units/units.c 54aa3d4a09a6a939
 source/units/units.c 5526ddf0cc1935a6
 source/units/units.c 56bb946672872efa
 source/units/units.c 57fe235b88373608
+source/units/units.c 5b197ef9c26b108e
 source/units/units.c 5b261ede9b8117a4
 source/units/units.c 618137916144da45
 source/units/units.c 6992fc1f559abcd2

@@ -5781,7 +5781,7 @@ boolean unit_update(
 					);
 					unit->unit.control_flags |= driver_unit->unit.control_flags&UNIT_CONTROL_DRIVER_MASK;
 					unit->unit.desired_facing_vector = driver_unit->unit.desired_facing_vector;
-					unit->unit.throttle = driver_unit->unit.throttle;
+					unit->unit.throttle = driver_unit->unit.throttle; HALO2({ boolean h3_vehicle_stalled(long vehicle_index); /* port: a stalled Halo 3 vehicle takes no stick and no boost from its driver (h3_vehicle_stall.c) */ if (h3_vehicle_stalled(unit_index)) { unit->unit.throttle = *global_zero_vector3d; unit->unit.control_flags &= ~(unsigned long)FLAG(_unit_control_crouch_modifier_bit); } })
 				}
 			}
 
@@ -6306,6 +6306,7 @@ boolean unit_update(
 			{
 				v96 = unit->unit.gunner_object_index!=NONE && unit->unit.gunner_object_index!=unit->unit.driver_object_index;
 			}
+			HALO2({ boolean h3_vehicle_stalled(long vehicle_index); /* port: a stalled Halo 3 vehicle has no power, at once (h3_vehicle_stall.c) */ if (seat_index==0 && h3_vehicle_stalled(unit_index)) { v96 = FALSE; unit->unit.seat_power[0] = 0.f; } })
 
 			if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || !v96)
 			{
