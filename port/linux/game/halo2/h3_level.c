@@ -4552,6 +4552,107 @@ H3_ALIGN static float be_float(unsigned char const *p)
 	return v.f;
 }
 
+/* a render method's parameter driven by a function of its object - a curve of straight pieces over one of the
+object's values, such as its shield's strength (the function's input, a string at 4 of its entry) -, taken where
+that value is input: kind 0 a value (between its range's ends at 4 and 8), 1 a colour (along its two, three or four
+colours at 4, A R G B a byte each, as the float constants hold them: not squared). The curve: its pieces' count at
+0x20, a piece 16 bytes from 0x24 - its kind at 0 (4 a line, else its offset held), the end of its span, the line's
+slope and offset. FALSE when no such function drives it, or its input is not the one named */
+H3_ALIGN static boolean shader_object_function_at(struct build *build, unsigned long postprocess, long template_tag, char const *wanted,
+	long kind, char const *input_name, float input, float value[4])
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag template_info;
+	long name_count, function_count, route_count, i;
+	unsigned long names, functions, routes;
+
+	if (!h3_cache_tag_get(cache, template_tag, &template_info) ||
+		!h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) ||
+		!h3_cache_block(cache, postprocess + 0x5C, 0x24, &function_count, &functions) ||
+		!h3_cache_block(cache, postprocess + 0x50, 4, &route_count, &routes))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < function_count; i++)
+	{
+		unsigned char e[0x24], d[0x24 + 16 * 8];
+		unsigned long size = 0, at = 0, pieces, k;
+		long r, parameter = NONE;
+		float v = 0.0f;
+		char const *input_string;
+
+		if (!h3_cache_read(cache, functions + 0x24 * i, sizeof(e), e) || (long)read32(e) != kind ||
+			!h3_cache_data(cache, functions + 0x24 * i + 0x10, &size, &at) || size < 0x34)
+		{
+			continue;
+		}
+		for (r = 0; r < route_count && parameter == NONE; r++)
+		{
+			unsigned char route[4];
+
+			if (h3_cache_read(cache, routes + 4 * r, 4, route) && route[2] == i)
+				parameter = route[3];
+		}
+		if (parameter == NONE || parameter >= name_count ||
+			strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * parameter)), wanted))
+		{
+			continue;
+		}
+		input_string = h3_cache_string(cache, read32(e + 4));
+		if (!input_string || strcmp(input_string, input_name))
+			continue;
+		if (size > sizeof(d))
+			size = sizeof(d);
+		if (!h3_cache_read(cache, at, size, d) || d[0] != 8)
+			continue;
+		pieces = (unsigned long)d[0x20] << 24 | (unsigned long)d[0x21] << 16 | (unsigned long)d[0x22] << 8 | d[0x23];
+		if (pieces < 1 || pieces > 8 || 0x24 + 16 * pieces > size)
+			continue;
+		for (k = 0; k < pieces; k++)
+		{
+			unsigned char const *piece = d + 0x24 + 16 * k;
+
+			if (input <= be_float(piece + 4) || k == pieces - 1)
+			{
+				v = piece[0] == 4 ? be_float(piece + 8) * input + be_float(piece + 12) : be_float(piece + 12);
+				break;
+			}
+		}
+		v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+		if (kind == 1)
+		{
+			int colours = d[2] < 2 ? 2 : d[2] > 4 ? 4 : d[2], c, a, b;
+			float t;
+
+			if (colours == 2)
+				a = 0, b = 3, t = v;
+			else if (colours == 3)
+				a = v < 0.5f ? 0 : 1, b = v < 0.5f ? 1 : 3, t = v < 0.5f ? v * 2.0f : v * 2.0f - 1.0f;
+			else
+			{
+				a = v >= 1.0f ? 2 : (int)(v * 3.0f);
+				b = a + 1;
+				t = v * 3.0f - (float)a;
+			}
+			for (c = 0; c < 3; c++)
+			{
+				float x = (float)d[4 + 4 * a + 1 + c] / 255.0f, y = (float)d[4 + 4 * b + 1 + c] / 255.0f;
+
+				value[c] = x + (y - x) * t;
+			}
+			value[3] = 1.0f;
+		}
+		else
+		{
+			float low = be_float(d + 4), high = be_float(d + 8);
+
+			value[0] = value[1] = value[2] = value[3] = low + v * (high - low);
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* a render method's parameter's periodic function (a function's bytes: its type at 0 - 3, periodic
 -, its colours' count at 2 and the colours at 4 (A R G B a byte each; two colours are the first
 and the last, three the first, second and last), or a value's range at 4 and 8; then at 0x20 the
@@ -5987,6 +6088,65 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			platform_log("h3 level: %s: a multilayer halogram drawn by its illumination (%s to %.2f, x %.2f, %.0f layers%s)", name,
 				tag_short_name(h3_cache_tag_name(cache, illum_tag)), contrast[0], intensity[0], layers[0] * 4.0f,
 				s->edge_fade ? ", faded edge-on" : "");
+		}
+	}
+	/* An additive halogram whose self-illumination is plasma (option 3) over a real base map - the deployable
+	cover's dome, instantcover_mainglow and _frontglow: base jackal_shield_mask, two noise maps meeting, an alpha
+	mask. Its plasma's three colours and its intensity are functions of the object's shield strength: blue (sharp
+	0.13 0.25 1, wide 0.11 0.08 0.35, medium 0.03 0.01 0.05) at intensity 2 while the shield is full, red-orange as
+	it breaks; the tag's constants hold the broken shield's. Drawn before as its base map added whole: a white
+	dome. Drawn now as the plasma over its alpha mask, the colours and intensity its functions give at a full
+	shield (shader_object_function_at; a still moment of it), added, faded edge-on. Only such a halogram whose
+	look its shield drives is taken. HALO_H3_HALOGRAM_PLASMA=0: as
+	before */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && template_option(build, template_tag, 1) == 3 &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_PLASMA", 1.0f) != 0.0f)
+	{
+		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+		float mask_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, colour[3][4];
+		long mask = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
+		long product = NONE;
+		boolean driven;
+		int j, c;
+
+		/* (only one whose look its shield drives: another plasma halogram - a teleporter's, its intensity 0 in the
+		tag and driven by other values - is left as it was) */
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		driven = shader_object_function_at(build, postprocess, template_tag, "self_illum_intensity", 0, "shield_vitality", 1.0f, intensity);
+		for (j = 0; j < 3; j++)
+		{
+			if (shader_object_function_at(build, postprocess, template_tag, colours[j], 1, "shield_vitality", 1.0f, colour[j]))
+				driven = TRUE;
+			else if (!shader_constant(build, postprocess, template_tag, colours[j], colour[j]))
+				colour[j][0] = colour[j][1] = colour[j][2] = 0.0f;
+		}
+		if (mask == NONE || !bitmap_is_real(build, mask))
+			mask = shader_texture(build, postprocess, template_tag, "base_map", mask_scale);
+		if (driven && mask != NONE && bitmap_is_real(build, mask))
+			product = bitmap_plasma(build, postprocess, template_tag, mask, mask_scale);
+		s = &build->shaders[build->shader_count];
+		if (product != NONE)
+		{
+			float edge[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, centre[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			for (j = 0; j < 3; j++)
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].plasma_colours[j][c] = colour[j][c] * intensity[0];
+			s->bitmap = product;
+			base_tag = mask;
+			base_scale[0] = mask_scale[0];
+			base_scale[1] = mask_scale[1];
+			detail_tag = NONE;
+			if (template_option(build, template_tag, 6) == 1 &&
+				shader_constant(build, postprocess, template_tag, "edge_fade_edge_tint", edge) &&
+				shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre) &&
+				edge[0] + edge[1] + edge[2] < centre[0] + centre[1] + centre[2])
+			{
+				s->edge_fade = TRUE;
+			}
+			platform_log("h3 level: %s: a plasma halogram at a full shield (%s, intensity %.2f; sharp %.3f %.3f %.3f%s)", name,
+				tag_short_name(h3_cache_tag_name(cache, mask)), intensity[0], build->bitmaps[product].plasma_colours[2][0],
+				build->bitmaps[product].plasma_colours[2][1], build->bitmaps[product].plasma_colours[2][2], s->edge_fade ? ", faded edge-on" : "");
 		}
 	}
 	/* An additive halogram with no texture of its own (its base and
