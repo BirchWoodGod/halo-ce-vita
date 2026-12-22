@@ -73,6 +73,7 @@ the screen in four mirrored quarters, dim, red).
 #include "render/render_cameras_internal.h"
 #include "h2_projectiles.h"
 #include "h2_territories.h"
+#include "h2_assault.h"
 #include "h2_cache.h"
 #include "h2_build_heap.h"
 #include "cutscene/cinematics.h"
@@ -1938,6 +1939,8 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 			text[i] = c < 0x80 ? (char)c : '?';
 		}
 		text[i] = 0;
+		/* (Assault's: its mode's whole name, the variant's cut short) */
+		h2_assault_display_name(&global_variant, text, sizeof(text));
 		/* (a variant without a name: its game's, as Halo 2 names them) */
 		if (!text[0])
 		{
@@ -3195,6 +3198,23 @@ int h2_hud_mp_event_line(int kind, int event, int audience, long cause_player_in
 		}
 	}
 	return FALSE;
+}
+
+/* (h2_assault.c) the announcer's line of one of Halo 2's events for one
+audience (NULL: none) */
+char const *h2_hud_mp_event_audience_sound(int kind, int event, int audience)
+{
+	long k;
+
+	h2_hud_mp_load();
+	for (k = 0; k < h2_hud_mp.count; k++)
+	{
+		struct h2_hud_mp_event const *e = &h2_hud_mp.events[k];
+
+		if (e->kind == kind && e->event == event && e->audience == audience)
+			return e->sound[0] ? e->sound : NULL;
+	}
+	return NULL;
 }
 
 /* (game_engine_multiplayer_sounds.c) the announcer's line of one of Halo
@@ -4571,12 +4591,14 @@ int h2_hud_draw(
 		neutral, its contender's - team colour; a free for all's one default
 		colour, not read: the HUD's own mark colour here; a player taking
 		a territory has a charge, and the "player is arming bomb" flag's meter
-		shows it - there is no Assault here to arm a bomb in) */
+		shows it - as it shows an Assault carrier's arming, h2_assault.c) */
 		{
 			long holders[8], contenders[8], k;
 			real fractions[8], charge = 0.0f;
 
 			state.zone_count = h2_territories_hud(player_index, holders, contenders, fractions, 8, &charge);
+			if (charge <= 0.0f)
+				h2_assault_hud_charge(player_index, &charge);
 			for (k = 0; k < state.zone_count; k++)
 			{
 				long owner = holders[k] != NONE ? holders[k] : contenders[k];

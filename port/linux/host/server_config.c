@@ -43,10 +43,14 @@ const struct server_builtin server_builtins[] =
 	{ "headhunter", SERVER_ENGINE_KING },
 	{ "team_headhunter", SERVER_ENGINE_KING },
 #ifdef HALO_HALO2
-	/* (Halo 2 mode: its Territories, a King variant, and Juggernaut) */
+	/* (Halo 2 mode: its Territories, a King variant, Juggernaut and Assault) */
 	{ "territories", SERVER_ENGINE_KING },
 	{ "ffa_territories", SERVER_ENGINE_KING },
 	{ "juggernaut", SERVER_ENGINE_ODDBALL },
+	/* (its Assault, a CTF variant: h2_assault.c) */
+	{ "assault", SERVER_ENGINE_CTF },
+	{ "single_bomb", SERVER_ENGINE_CTF },
+	{ "neutral_bomb", SERVER_ENGINE_CTF },
 #endif
 };
 
@@ -66,6 +70,7 @@ static const struct server_choice base_choices[] =
 	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
 #ifdef HALO_HALO2
 	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
+	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
 #endif
 };
 

@@ -2057,13 +2057,14 @@ static char const *h2_menu_squad_focused(short what)
 	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
 }
 
-/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Bomb is
-Halo 2's Assault here, Territories a King of the Hill variant
-(h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
+/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Assault
+is a CTF variant (h2_assault.c), as is Bomb's icon, Territories a King of the
+Hill variant (h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
 and Stalker Oddball's with the ball a player */
 static short h2_menu_game_icon(void)
 {
 	boolean territories_variant(struct game_variant const *variant);
+	boolean assault_variant(struct game_variant const *variant);
 	struct network_game *game = network_game_get_game();
 	struct game_variant const *variant = game ? &game->variant : NULL;
 
@@ -2072,7 +2073,7 @@ static short h2_menu_game_icon(void)
 	case game_engine_slayer:
 		return H2_MENU_GAME_ICON_SLAYER;
 	case game_engine_ctf:
-		return H2_MENU_GAME_ICON_CTF;
+		return assault_variant(variant) ? H2_MENU_GAME_ICON_ASSAULT : H2_MENU_GAME_ICON_CTF;
 	case game_engine_oddball:
 		return variant->game_engine_variant.oddball.oddball_ball_type != 0 ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
 	case game_engine_king:
@@ -2572,7 +2573,7 @@ static char const *h2_menu_item_value(short screen, char const *id)
 /* the rows this engine has nothing behind - Halo 2 Vista's variant and
 playlist editors, its network adapter, keyboard and appearance screens, the
 video options this engine sets elsewhere or not at all, Xbox Live's profile
-and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
+and clan -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
@@ -3122,6 +3123,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
+		{
+			void h2_assault_display_name(struct game_variant const *variant, char *text, long size);
+
+			h2_assault_display_name(&game->variant, game_type, sizeof(game_type));
+		}
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : h2_menu_game_name());
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
@@ -4610,8 +4616,8 @@ static char const *h2_menu_variant(char const *game)
 		{ "ctf", "ctf" },
 		/* (h2_territories.c: MCC's "3 Plots", a team game) */
 		{ "territories", "territories" },
-		/* (Assault is not offered: the name is no variant of this engine's - it started a game
-		with no game engine, nothing to score) */
+		/* (h2_assault.c: MCC's Multi Bomb, Halo 2's default Assault) */
+		{ "assault", "assault" },
 	};
 	long k;
 
@@ -8358,6 +8364,13 @@ static void h2_pcr_type_columns(struct carnage_report const *report, char const 
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		/* (Assault's: its medals' names, Bomb Planted and Bomb Carrier Kill) */
+		if (assault_active())
+		{
+			*first = h2_medals_words(H2_MEDAL_BOMB_PLANT);
+			*second = h2_medals_words(H2_MEDAL_BOMB_CARRIER_KILL);
+			break;
+		}
 		*first = h2_medals_word("flag_saves", "Flag Saves");
 		*second = h2_medals_word("flag_assists", "Flag Grabs");
 		break;
@@ -8390,6 +8403,12 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		if (assault_active())
+		{
+			snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_PLANT]);
+			snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_CARRIER_KILL]);
+			break;
+		}
 		snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_CARRIER_KILL]);
 		snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_GRAB]);
 		break;

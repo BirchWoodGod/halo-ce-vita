@@ -3139,6 +3139,7 @@ boolean unit_can_enter_seat(
 	{
 		result = FALSE;
 	}
+	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
 	child_object_index = target_unit->object.first_child_object_index;
 

@@ -149,6 +149,7 @@ does not read them yet (PLAN-next: texture streaming) */
 /* (Ark's game_engine.h: Halo 2's Territories, h2_territories.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
+unsigned char assault_active(void); /* (boolean): h2_assault.c */
 /* (64-bit) a pointer into the Xbox address space as the 32-bit address the
 data hold, and back (cseries/xbox_address.h; the same value on a 32-bit
 build). Expanded where used, after cseries.h */
