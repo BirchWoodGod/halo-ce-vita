@@ -1179,19 +1179,37 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 		dir.k = object->object.bounding_sphere_center.z + OP_AIM_ABOVE - damage->epicenter.z;
 		if (TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit))
 		{
-			/* (the killing blast, P-12 / PO-10: 1.0-1.6 wu/s sideways (the living rule's 0.5 x scale x acceleration along
-			the ground) and a lift. The measured 2.4-2.9 up of the first update is the ragdoll's origin; a game body here is
-			one point, and 2.65 up would lift it 0.84 wu where retail's origin rises 0.11-0.18: the lift is 1.15 wu/s, the
-			rise 0.16 - INFERRED, questions.md Q-OP-3) */
-			h = sqrtf(dir.i * dir.i + dir.j * dir.j);
+			/* (the killing blast, thirteen of them in retail: the push a living unit gets, along the line from the blast to
+			1.07 above the origin - 1.4 from a blast 1.5 away or more -: a frag half a unit off throws the body 1.2 wu/s up
+			and 0.6 along, one 1.3 off 0.9 and 1.0. The disc's body falls from its middle, about 0.19 above where this
+			engine's single point starts: the lift is raised to keep it up as long - 21 updates and 18 in those two.
+			HALO_H3_BODY_THROW=0: 1.15 up whatever the blast, all of the push along the ground, down again in 16) */
+			static int thrown = -1;
+			real along = sqrtf(dir.i * dir.i + dir.j * dir.j), speed = 0.5f * scale * a, up = 1.15f;
+
+			if (thrown < 0)
+				thrown = !(getenv("HALO_H3_BODY_THROW") && !atoi(getenv("HALO_H3_BODY_THROW")));
+			h = along;
 			if (h > 1e-4f)
 				dir.i /= h, dir.j /= h;
 			else
 				dir.i = 1.0f, dir.j = 0.0f;
-			h = 0.5f * scale * a;
-			acceleration->i = dir.i * h / TICKS_PER_SECOND;
-			acceleration->j = dir.j * h / TICKS_PER_SECOND;
-			acceleration->k = 1.15f / TICKS_PER_SECOND;
+			if (thrown)
+			{
+				real x = object->object.position.x - damage->epicenter.x, y = object->object.position.y - damage->epicenter.y;
+				real across = sqrtf(x * x + y * y);
+				real height = object->object.position.z + (across >= 1.5f ? 1.4f : across <= 0.75f ? 1.07f :
+					1.07f + 0.33f * (across - 0.75f) / 0.75f) - damage->epicenter.z;
+				real length = sqrtf(across * across + height * height);
+
+				up = length > 1e-4f ? speed * height / length : speed;
+				speed = length > 1e-4f ? speed * across / length : 0.0f;
+				/* (4.2 wu/s2: a body's fall) */
+				up = 0.5f * (up + sqrtf(up * up + 2.0f * 4.2f * 0.19f));
+			}
+			acceleration->i = dir.i * speed / TICKS_PER_SECOND;
+			acceleration->j = dir.j * speed / TICKS_PER_SECOND;
+			acceleration->k = up / TICKS_PER_SECOND;
 		}
 		else
 		{

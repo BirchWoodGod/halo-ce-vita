@@ -2067,7 +2067,7 @@ static void biped_update_dead(
 		return;
 	}
 
-	if (biped->biped.airborne_ticks>=3 &&
+	if ((biped->biped.airborne_ticks>=3 HALO2(|| __extension__ ({ boolean h3_level_direct_loaded(void); /* port: a Halo 3 body thrown as it dies is in the air from the first tick, not on the ground until the third */ biped->biped.airborne_ticks>=1 && biped->unit.animation.state==_unit_state_dying_airborne && h3_level_direct_loaded(); }))) &&
 		!TEST_FLAG(definition->biped.flags, _biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(biped_index); })))
 	{
 		/* (port, Halo 3: not without the seat's airborne_dead - units.c
