@@ -127,9 +127,14 @@ may fall behind (world units) */
 #define FOLLOW_DISTANCE 3.0f
 #define FOLLOW_STOP_DISTANCE 1.8f
 /* how far his whistle carries, how close past the two bounding spheres a
-zombie must be to shove, and how far the shove sends it (world units) */
+zombie must be to shove, and how far the shove sends it (world units). A
+zombie following him stops FOLLOW_STOP_DISTANCE away (and waits up to
+FOLLOW_DISTANCE away): the shove reaches one that stopped by him without
+walking into it. a10's people's bounding spheres are 0.3 (their biped
+tags), so one at 2.4 between centers is in reach (it was 1.5: he had to
+touch it, and one that stopped by him was out of reach) */
 #define WHISTLE_RADIUS 15.0f
-#define SHOVE_REACH 0.9f
+#define SHOVE_REACH FOLLOW_STOP_DISTANCE
 #define SHOVE_DISTANCE 6.0f
 /* how much of his health a brain gives Stubbs (1 fills it) */
 #define BRAIN_HEALTH 1.0f
