@@ -17981,3 +17981,37 @@ boolean h2_seat_blocks_avoidance(long actor_index)
 
 	return halo2_mode_active() && actor_get(actor_index)->input.vehicle_passenger;
 }
+
+/* (source/ai, actor_types.c) Halo 2's riders of Halo 1 types that never ride: 06b's Flood drive and ride Warthogs and
+Ghosts (veh_int_flood_d/bk), and Halo 1's flood type has no case for the vehicle action in its choice of action (no
+Halo 1 Flood ever boards). Once the actor was in or turned away the action never ended: "actor-type flood vehicle
+internal logic error" and the AI's recovery, again and again. Such an actor now leaves the vehicle action as every
+Halo 1 type that rides does: by its combat status once it is in or turned away (as Stubbs mode does for its riders of
+such types, #1928); it stays in its seat and drives on */
+H2_ALIGN void h2_ai_vehicle_action_done(
+	long actor_index)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+
+	if (actor->state.action != _actor_action_vehicle ||
+		!(actor->state.action_data.vehicle.vehicle_entry_done || actor->state.action_data.vehicle.vehicle_entry_failed))
+	{
+		return;
+	}
+	switch (actor->meta.type)
+	{
+	case _actor_elite:
+	case _actor_grunt:
+	case _actor_engineer:
+	case _actor_assassin:
+	case _actor_marine:
+	case _actor_player:
+	case _actor_crew:
+	case _actor_none:
+		/* (their own choice handles it) */
+		return;
+	default:
+		actor_action_handle_combat_status(actor_index, TRUE, TRUE);
+		return;
+	}
+}

@@ -61,6 +61,7 @@ source/ai/actor_stimulus.c 77694ec0ab4e8a60
 source/ai/actor_stimulus.c ef5ffd2649ecc8c7
 source/ai/actor_type_grunt.c 036f8c6e93f6f150
 source/ai/actor_type_grunt.c 36f7f4313a7d9264
+source/ai/actor_types.c b781db368887db16
 source/ai/actors.c 06c2f90e44da0d36
 source/ai/actors.c 4be28ec5a0bf3945
 source/ai/actors.c 54b3127c2d6a4199
