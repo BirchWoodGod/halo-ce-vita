@@ -94,4 +94,22 @@ struct h3_cache;
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario);
 void h3_kill_volumes_update(void);
 
+/* what a multiplayer level's scripts ask for, read without running them: a
+function's calls with their constant arguments, and a trigger volume (its
+forward, left and up axes, its corner, its size along each axis) */
+enum
+{
+	H3_SCRIPT_CALL_ARGUMENTS = 8
+};
+
+struct h3_trigger_box
+{
+	char name[48];
+	float axis[3][3], corner[3], extents[3];
+};
+
+long h3_script_calls_find(struct h3_cache *cache, unsigned long scenario, char const *function, long argument_count,
+	unsigned long (*arguments)[H3_SCRIPT_CALL_ARGUMENTS], long maximum);
+boolean h3_trigger_box_read(struct h3_cache *cache, unsigned long scenario, long index, struct h3_trigger_box *box);
+
 #endif

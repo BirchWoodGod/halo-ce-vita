@@ -22,15 +22,22 @@ void h2_rules_map_loaded(char const *map_name);
 
 /* a Halo 2 level is loaded (its scenario named "h2\...") */
 boolean h2_rules_level(void);
+/* (game_engine_slayer.c) whether a kill changes the killer's and the dead
+player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
+boolean h2_rules_speed_for_score(void);
 
 /* (game_engine_king.c) King counts the hill's time for its only holder: a
-Halo 2 level's */
+Halo 2 level's team King (MCC's Team King's "uncontested hill") */
 boolean h2_rules_king_uncontested(void);
 /* (game_engine_oddball.c) Juggernaut by Halo 2's rules (the juggernaut's
 kills alone score; never without a juggernaut): a Halo 2 level's; and the
 living player who becomes one, at random (NONE: nobody lives) */
 boolean h2_rules_juggernaut(void);
 long h2_rules_juggernaut_pick(long dead_player_index);
+/* (game_engine_oddball.c) the points Juggernaut gives a player who is not
+the juggernaut for killing another who is not: -1 on a Halo 2 level (they
+are allies), else 0 */
+long h2_rules_juggernaut_ally_kill_points(void);
 /* (perf/ce-floor-2) h2_rules_level_fast: h2_level_fast.h */
 #include "h2_level_fast.h"
 
@@ -75,6 +82,14 @@ short h2_rules_time_limit(short options_time_limit);
 /* (game_engine_ctf.c) the ticks a dropped CTF flag lies before it goes
 home: a Halo 2 level's MCC flag reset time (30 s), else ticks */
 long h2_rules_ctf_flag_return_ticks(long ticks);
+/* (game_engine_ctf.c, game_engine_oddball.c) a Halo 2 level's carriers:
+the speed Halo 2 moves a player toward his target speed (down at once, up
+by 0.15 a second; else the target), the flag carrier's speed (0.75 times),
+and the damage a carrier of a flag or of Oddball's ball deals other
+players (1.5 times, else 1.0) */
+real h2_rules_speed_toward(real current, real target);
+void h2_rules_flag_carrier_speed(long player_index, boolean carrying);
+real h2_rules_carrier_damage_scale(long damaging_player_index);
 
 /* (h2_vehicle_wrecks.c) the ticks after a vehicle of this definition at
 its home died that a new one comes: its placement's Halo 2 spawn time,

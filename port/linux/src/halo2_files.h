@@ -70,4 +70,7 @@ none), textures.dat (MCC's Halo 2's level textures). Logged as it is found */
 const char *halo2_files_missing(void);
 const char *halo3_files_missing(void);
 
+/* the next ask looks again (a download of MCC's files just put them in) */
+void halo2_files_forget(void);
+
 #endif

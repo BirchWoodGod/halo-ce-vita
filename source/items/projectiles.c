@@ -609,6 +609,7 @@ boolean projectile_new(
 	projectile->object.translational_velocity.k =
 		projectile->object.forward.k * initial_velocity +
 		projectile->object.translational_velocity.k;
+	HALO2({ extern void h2_projectile_owner_speed(long, real); /* port: Halo 2's bolts at the difficulty's speed when not a player's (h2_projectiles.c) */ h2_projectile_owner_speed(projectile_index, initial_velocity); })
 
 	underwater = scenario_location_underwater(
 		&projectile->object.location,

@@ -92,6 +92,9 @@ skin's words' height below the one before.
 #include "game/game_modes.h"
 #include "network_rules.h"
 #include "../../src/p2p.h"
+#include "../../src/delta_services/delta_services.h"
+#include "../../src/delta_services/delta_social.h"
+#include "../../src/delta_services/adapters/delta_adapters.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
@@ -1053,9 +1056,13 @@ enum
 	_h2_menu_dialog_campaign = 0,
 	_h2_menu_dialog_media,
 	_h2_menu_dialog_modes,
+	/* (Xbox Live's FRIENDS: the Delta profile's friends, ark_halo2.c) */
+	_h2_menu_dialog_friends,
 };
 static short h2_menu_dialog;
 static char h2_menu_target[32];
+/* (the friends count last logged) */
+static int h2_menu_friends_said = -100;
 /* (the words of Halo 2's own menu are its map's language - MCC's English -:
 these rows and dialogs in that language too, never a mix; T's otherwise) */
 static boolean h2_menu_words_english;
@@ -1087,6 +1094,42 @@ static struct
 	{ _h2_menu_dialog_modes, "ark_firefight", N_("Firefight"),
 		N_("Hold out against waves of the Covenant with your friends."), "firefight" },
 };
+
+static boolean h2_menu_item_unavailable(short screen, char const *id);
+
+/* (a menu file's load) the rows with nothing behind them here are taken off
+their lists: a row that only plays the error sound is no row. Appearance
+stays - whether it opens can change while the menu is up. */
+static void h2_menu_hide_unavailable(struct h2_menu_file *f)
+{
+	static short const screens[] = { H2_MENU_SCREEN_MAIN, H2_MENU_SCREEN_SETTINGS, H2_MENU_SCREEN_PLAYER, H2_MENU_SCREEN_VIDEO,
+		H2_MENU_SCREEN_AUDIO, H2_MENU_SCREEN_LIVE, H2_MENU_SCREEN_GAME_SELECT };
+	long s, k, kept, hidden = 0;
+
+	for (s = 0; s < (long)NUMBEROF(screens); s++)
+	{
+		struct h2_menu_file_screen *screen = &f->screens[screens[s]];
+
+		for (k = 0, kept = 0; k < screen->item_count; k++)
+		{
+			if (strcmp(screen->item_ids[k], "appearance_settings") && h2_menu_item_unavailable(screens[s], screen->item_ids[k]))
+			{
+				hidden++;
+				continue;
+			}
+			if (kept != k)
+			{
+				memcpy(screen->items[kept], screen->items[k], sizeof(screen->items[0]));
+				memcpy(screen->item_ids[kept], screen->item_ids[k], sizeof(screen->item_ids[0]));
+				memcpy(screen->descriptions[kept], screen->descriptions[k], sizeof(screen->descriptions[0]));
+			}
+			kept++;
+		}
+		screen->item_count = kept;
+	}
+	if (hidden)
+		platform_log("h2 menu: %ld rows with nothing behind them left off the lists", hidden);
+}
 
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
@@ -1327,6 +1370,7 @@ static void h2_menu_load(void)
 		h2_menu.loaded = TRUE;
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
+		h2_menu_hide_unavailable(f);
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
 		{
@@ -2050,13 +2094,14 @@ static char const *h2_menu_squad_focused(short what)
 	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
 }
 
-/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Bomb is
-Halo 2's Assault here, Territories a King of the Hill variant
-(h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
+/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Assault
+is a CTF variant (h2_assault.c), as is Bomb's icon, Territories a King of the
+Hill variant (h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
 and Stalker Oddball's with the ball a player */
 static short h2_menu_game_icon(void)
 {
 	boolean territories_variant(struct game_variant const *variant);
+	boolean assault_variant(struct game_variant const *variant);
 	struct network_game *game = network_game_get_game();
 	struct game_variant const *variant = game ? &game->variant : NULL;
 
@@ -2065,7 +2110,7 @@ static short h2_menu_game_icon(void)
 	case game_engine_slayer:
 		return H2_MENU_GAME_ICON_SLAYER;
 	case game_engine_ctf:
-		return H2_MENU_GAME_ICON_CTF;
+		return assault_variant(variant) ? H2_MENU_GAME_ICON_ASSAULT : H2_MENU_GAME_ICON_CTF;
 	case game_engine_oddball:
 		return variant->game_engine_variant.oddball.oddball_ball_type != 0 ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
 	case game_engine_king:
@@ -2565,7 +2610,7 @@ static char const *h2_menu_item_value(short screen, char const *id)
 /* the rows this engine has nothing behind - Halo 2 Vista's variant and
 playlist editors, its network adapter, keyboard and appearance screens, the
 video options this engine sets elsewhere or not at all, Xbox Live's profile
-and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
+and clan -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
@@ -3115,6 +3160,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
+		{
+			void h2_assault_display_name(struct game_variant const *variant, char *text, long size);
+
+			h2_assault_display_name(&game->variant, game_type, sizeof(game_type));
+		}
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : h2_menu_game_name());
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
@@ -4434,6 +4484,37 @@ static void h2_menu_campaign_refresh(short screen)
 	shown->item_count = 0;
 	/* (MEDIA's and EXTRAS' dialogs: CAMPAIGN OPTIONS' look, their own
 	header and items) */
+	/* (Xbox Live's FRIENDS: a row a friend - their Delta Tag, what they're
+	doing below it -, or one row saying why there are none) */
+	if (h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		struct ark_menu_live live;
+		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), rows = found > 0 ? found : 1;
+
+		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("FRIENDS"));
+		/* (the player first: their name, and Delta's line for them -
+		signed in or not, friends on, the playlist - beside it) */
+		ark_halo2_menu_live(player_models_first_profile(), &live);
+		snprintf(shown->items[count], sizeof(shown->items[0]), "%s", live.player.name);
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
+		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
+		count++;
+		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
+		{
+			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
+			snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "friend:%s", found > 0 ? friends[k].handle : "");
+			snprintf(shown->descriptions[count], sizeof(shown->descriptions[0]), "%s", friends[k].status);
+			count++;
+		}
+		shown->item_count = count;
+		if (found != h2_menu_friends_said)
+		{
+			h2_menu_friends_said = found;
+			platform_log("h2 menu: friends: %d (%s)", found, found >= 0 ? "Delta" : delta_service_result_text(found));
+		}
+		return;
+	}
 	if (h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		snprintf(shown->header, sizeof(shown->header), "%s",
@@ -4572,8 +4653,8 @@ static char const *h2_menu_variant(char const *game)
 		{ "ctf", "ctf" },
 		/* (h2_territories.c: MCC's "3 Plots", a team game) */
 		{ "territories", "territories" },
-		/* (Assault is not offered: the name is no variant of this engine's - it started a game
-		with no game engine, nothing to score) */
+		/* (h2_assault.c: MCC's Multi Bomb, Halo 2's default Assault) */
+		{ "assault", "assault" },
 	};
 	long k;
 
@@ -4707,6 +4788,80 @@ static void h2_menu_choose_rename(void)
 		;
 }
 
+/* (Xbox Live's FRIENDS) A on a friend's row: their game joined the way an
+invite is - the site hands out its invite, Halo 2 mode's invite join takes
+it, the host's map files checked as for any invite (halo2_mode.c) -, or a
+plain line why not: the title they play ("Playing Halo 3"),
+"They're offline.", the site's reason (delta_social.h) */
+static struct
+{
+	boolean on;
+	unsigned long since;
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+} h2_menu_friend_join;
+
+static void h2_menu_error_open(char const *text);
+
+/* (the site's answer, not heard in this long: a plain line) */
+#define H2_MENU_FRIEND_JOIN_WAIT 15000
+
+static void h2_menu_friend_choose(char const *id)
+{
+	char line[H2_MENU_DESCRIPTION];
+	char const *handle = !strncmp(id, "friend:", 7) ? id + 7 : "";
+	int answer;
+
+	/* (the placeholder row - none yet, loading, not signed in -, or a
+	join already asked) */
+	if (!handle[0] || h2_menu_friend_join.on)
+	{
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
+	answer = ark_halo2_menu_join(handle, line, sizeof(line));
+	platform_log("h2 menu: friends: %s chosen: %s%s%s", handle, delta_service_result_text(answer), line[0] ? ": " : "",
+		line);
+	if (answer != DELTA_SERVICE_WAITING)
+	{
+		h2_menu_error_open(line[0] ? line : "Can't join right now.");
+		return;
+	}
+	h2_menu_friend_join.on = TRUE;
+	h2_menu_friend_join.since = system_milliseconds();
+	snprintf(h2_menu_friend_join.handle, sizeof(h2_menu_friend_join.handle), "%s", handle);
+	h2_menu_sound(_h2_menu_sound_forward);
+}
+
+/* (each frame) that join's answer: the invite joined, or the line why */
+static void h2_menu_friend_join_update(void)
+{
+	boolean halo2_mode_join_invite(char const *link, int open);
+	char link[192], line[H2_MENU_DESCRIPTION];
+	int answer;
+
+	if (!h2_menu_friend_join.on)
+		return;
+	answer = ark_halo2_menu_join_answer(link, sizeof(link), line, sizeof(line));
+	if (answer == DELTA_SERVICE_WAITING && system_milliseconds() - h2_menu_friend_join.since < H2_MENU_FRIEND_JOIN_WAIT)
+		return;
+	h2_menu_friend_join.on = FALSE;
+	if (answer != DELTA_SERVICE_OK)
+	{
+		platform_log("h2 menu: friends: %s's game not joined: %s", h2_menu_friend_join.handle,
+			line[0] ? line : "no answer");
+		h2_menu_error_open(answer == DELTA_SERVICE_WAITING || !line[0] ? "Can't join right now." : line);
+		return;
+	}
+	/* (Halo 2 mode's invite join, as an invite opened from outside) */
+	if (!halo2_mode_join_invite(link, 0))
+	{
+		platform_log("h2 menu: friends: %s's game: the invite join didn't start", h2_menu_friend_join.handle);
+		h2_menu_error_open("Can't join right now.");
+		return;
+	}
+	platform_log("h2 menu: friends: joining %s's game", h2_menu_friend_join.handle);
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4735,6 +4890,11 @@ static void h2_menu_choose(short screen, long item)
 	}
 	/* (a dialog's item: Halo 2's menu left for this engine's main menu, that
 	screen opened over it) */
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		h2_menu_friend_choose(id);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2_menu_dialog_items); k++)
@@ -4752,6 +4912,17 @@ static void h2_menu_choose(short screen, long item)
 	menu's B does) */
 	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))
 	{
+		boolean halo2_mode_shell_active(void);
+		void platform_request_quit(void);
+
+		/* (Halo 2 mode's shell: this is the main menu, with no hub behind
+		it - QUIT quits) */
+		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
+		{
+			platform_log("h2 menu: quit");
+			platform_request_quit();
+			return;
+		}
 		h2_menu_leave_for_hub("quit");
 		return;
 	}
@@ -5714,6 +5885,25 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad.states[0][0] = 0;
 		rows = 1;
 	}
+	/* (Delta: the profile's FRIENDS last, how many are on in its name;
+	ark_halo2.c) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS)
+	{
+		struct delta_social_summary summary;
+
+		delta_social_summarize(&summary);
+		if (summary.state == DELTA_SERVICE_OK && summary.friends)
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s (%d ONLINE)", h2_menu_words("FRIENDS"), summary.online);
+		else
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
+		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
+		h2_menu_squad.games[rows] = NONE;
+		h2_menu_squad.maps[rows][0] = 0;
+		h2_menu_squad.type_words[rows][0] = 0;
+		h2_menu_squad.states[rows][0] = 0;
+		rows++;
+	}
 	return rows;
 }
 
@@ -5856,6 +6046,14 @@ static void h2_menu_squad_choose(long item)
 	{
 		struct p2p_lobby_entry const *entry;
 
+		/* (FRIENDS: the Delta friends, in CAMPAIGN OPTIONS' look) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_friends"))
+		{
+			h2_menu_dialog = _h2_menu_dialog_friends;
+			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+			return;
+		}
 		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 		{
 			h2_menu_sound(_h2_menu_sound_error);
@@ -6041,6 +6239,8 @@ static void h2_menu_update(unsigned long now)
 
 	if (h2_menu.leaving)
 		return;
+	/* (FRIENDS: a friend's join, its answer) */
+	h2_menu_friend_join_update();
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)
@@ -6080,6 +6280,52 @@ static void h2_menu_update(unsigned long now)
 		{
 			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
 				h2_menu.focus[screen] = k;
+		}
+	}
+	/* (Delta on the main menu: XBOX LIVE's line says who plays, their
+	friends and the playlist, from the Delta services - ark_halo2.c -, a
+	few times a second) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta())
+	{
+		static unsigned long said;
+
+		if (!said || now - said >= 500)
+		{
+			struct ark_menu_live live;
+			long k;
+
+			said = now | 1;
+			for (k = 0; k < s->item_count; k++)
+			{
+				if (!strcmp(s->item_ids[k], "xbox_live"))
+				{
+					static char logged[H2_MENU_DESCRIPTION];
+
+					ark_halo2_menu_live(player_models_first_profile(), &live);
+					ark_halo2_menu_live_line(&live, s->descriptions[k], H2_MENU_DESCRIPTION);
+					if (strcmp(logged, s->descriptions[k]))
+					{
+						snprintf(logged, sizeof(logged), "%s", s->descriptions[k]);
+						platform_log("h2 menu: xbox live: %s", logged);
+					}
+				}
+			}
+		}
+	}
+	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
+made again as the Delta state comes) */
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		static unsigned long made;
+
+		if (!made || now - made >= 500)
+		{
+			made = now | 1;
+			h2_menu_campaign_refresh(screen);
+			count = s->item_count;
+			if (*focus >= count)
+				*focus = count - 1;
 		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
@@ -7014,6 +7260,53 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_seen = FALSE;
 }
 
+/* the multiplayer pause's list for this game: Change Teams is on it in a
+team game alone, as Halo 2 builds its list (the row is kept past the list's
+end meanwhile, and put back after Settings for a team game) */
+static void h2_menu_pause_team_row(void)
+{
+	struct h2_menu_file_screen *screen = &h2_menu.file->screens[H2_MENU_SCREEN_MP_PAUSE];
+	struct game_variant *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	boolean teams = variant && variant->universal_variant.teams;
+	/* (the row left out last time is the one past the list's end) */
+	long full = screen->item_count + (screen->item_count < H2_MENU_MAXIMUM_ITEMS &&
+		!strcmp(screen->item_ids[screen->item_count], "change_teams"));
+	long at, to, k;
+
+	for (at = 0; at < full && strcmp(screen->item_ids[at], "change_teams"); at++)
+		;
+	if (at >= full)
+		return;
+	/* (its place: after Settings, or the last, out of the list) */
+	to = full - 1;
+	if (teams)
+	{
+		for (to = 0; to < full && strcmp(screen->item_ids[to], "settings"); to++)
+			;
+		to = to < full ? (to < at ? to + 1 : to) : at;
+	}
+	while (at != to)
+	{
+		long next = at < to ? at + 1 : at - 1;
+		char words[sizeof(screen->items[0])], id[sizeof(screen->item_ids[0])], description[sizeof(screen->descriptions[0])];
+
+		memcpy(words, screen->items[at], sizeof(words));
+		memcpy(id, screen->item_ids[at], sizeof(id));
+		memcpy(description, screen->descriptions[at], sizeof(description));
+		memcpy(screen->items[at], screen->items[next], sizeof(words));
+		memcpy(screen->item_ids[at], screen->item_ids[next], sizeof(id));
+		memcpy(screen->descriptions[at], screen->descriptions[next], sizeof(description));
+		memcpy(screen->items[next], words, sizeof(words));
+		memcpy(screen->item_ids[next], id, sizeof(id));
+		memcpy(screen->descriptions[next], description, sizeof(description));
+		at = next;
+	}
+	k = teams ? full : full - 1;
+	if (screen->item_count != k)
+		platform_log("h2 pause: change teams %s (%s)", teams ? "listed" : "left out", teams ? "a team game" : "not a team game");
+	screen->item_count = k;
+}
+
 boolean h2_menu_pause_open(void)
 {
 	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
@@ -7032,6 +7325,8 @@ boolean h2_menu_pause_open(void)
 		h2_menu.file->screens[H2_MENU_SCREEN_SP_PAUSE].item_count > 0 ? H2_MENU_SCREEN_SP_PAUSE : NONE;
 	if (screen == NONE)
 		return FALSE;
+	if (screen == H2_MENU_SCREEN_MP_PAUSE)
+		h2_menu_pause_team_row();
 	h2_menu.pause = TRUE;
 	h2_menu.leaving = FALSE;
 	h2_menu.depth = 1;
@@ -8166,6 +8461,13 @@ static void h2_pcr_type_columns(struct carnage_report const *report, char const 
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		/* (Assault's: its medals' names, Bomb Planted and Bomb Carrier Kill) */
+		if (assault_active())
+		{
+			*first = h2_medals_words(H2_MEDAL_BOMB_PLANT);
+			*second = h2_medals_words(H2_MEDAL_BOMB_CARRIER_KILL);
+			break;
+		}
 		*first = h2_medals_word("flag_saves", "Flag Saves");
 		*second = h2_medals_word("flag_assists", "Flag Grabs");
 		break;
@@ -8198,6 +8500,12 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		if (assault_active())
+		{
+			snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_PLANT]);
+			snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_CARRIER_KILL]);
+			break;
+		}
 		snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_CARRIER_KILL]);
 		snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_GRAB]);
 		break;

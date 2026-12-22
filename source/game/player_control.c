@@ -1642,7 +1642,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_weapons_bit,
 					effective_buttons[_button_switch_weapon] == TRUE);
-				HALO2({ boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotate); boolean h3_rotate = FALSE; /* port: spec h3/animation.md AN-9: Halo 3's switch begins on Y's release */ if (h3_anim_switch_on_release((short)gamepad_index, effective_buttons[_button_switch_weapon], &h3_rotate)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h3_rotate); }) HALO2({ boolean h2_dual_wield_switch_button(long, short, byte, boolean *, boolean *); boolean h2_rotate = FALSE, h2_take = FALSE; /* port: h2-build9, spec h2/animation.md AN-D: Y does nothing while dual wielding; Y held over a weapon that pairs asks the take in the action (INFERRED, h2_dual_wield.c) */ if (h2_dual_wield_switch_button(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_weapon], &h2_rotate, &h2_take)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h2_rotate); SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, h2_take); })
+				HALO2({ boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotate); boolean h3_rotate = FALSE; /* port: spec h3/animation.md AN-9: Halo 3's switch begins on Y's release */ if (h3_anim_switch_on_release((short)gamepad_index, effective_buttons[_button_switch_weapon], &h3_rotate)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h3_rotate); }) HALO2({ boolean h2_dual_wield_switch_button(long, short, byte, boolean *, boolean *, boolean *); boolean h2_rotate = FALSE, h2_take = FALSE, h2_drop = FALSE; /* port: Halo 2's Y while dual wielding: held over a weapon that pairs it asks the take in the action, else it drops the left weapon on its release (h2_dual_wield.c) */ if (h2_dual_wield_switch_button(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_weapon], &h2_rotate, &h2_take, &h2_drop)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h2_rotate); SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, h2_take); SET_FLAG(input->unit_control_flags, _unit_control_drop_left_bit, h2_drop); })
 				SET_FLAG(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,
@@ -2523,13 +2523,22 @@ void player_control_aim_test_command(
 				if (enemy)
 					enemy_count++;
 			}
+			/* ("face ally": the nearest friend instead, the friendly reticle's test) */
 			if (iterator.index == player->unit_index || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				!enemy ||
+				(strstr(arguments, " ally") ? enemy : !enemy) ||
 				(iterator.index == aim_test_ignored && game_time_get() < aim_test_ignored_until))
 			{
 				continue;
 			}
 			vector_from_points3d(&camera->position, &object->object.bounding_sphere_center, &direction);
+			/* ("face ... head": at his head, the headshot reticle's test) */
+			if (strstr(arguments, " head"))
+			{
+				real_point3d head;
+
+				unit_get_head_position(iterator.index, &head);
+				vector_from_points3d(&camera->position, &head, &direction);
+			}
 			/* ("face visible": only an enemy the level's structure does not
 			hide, the campaign playthroughs' scripted fights) */
 			if (strstr(arguments, "visible"))

@@ -6199,6 +6199,21 @@ static char *bg_h2_vertex_staged(const char *source)
 	return text.buffer;
 }
 
+/* a pass's fragment program as bgfx makes it: H2_PASS_HELD defined, each
+pass's output held in 0..1 as Halo 2's combiners hold it
+(h2_materials_render.c's model pass; OpenGL's is made without it) */
+static char *bg_h2_fragment_held(const char *source)
+{
+	static const char version[] = "#version 450 core\n";
+	struct xgpu_text text = { 0 };
+
+	if (!strncmp(source, version, sizeof(version) - 1))
+		xgpu_text_append(&text, "%s#define H2_PASS_HELD 1\n%s", version, source + sizeof(version) - 1);
+	else
+		xgpu_text_append(&text, "%s", source);
+	return text.buffer;
+}
+
 static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int flags)
 {
 	struct bg_shader *shader;
@@ -6210,7 +6225,12 @@ static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int fla
 			return bg_h2.made[index].shader;
 	}
 	if (fragment)
-		shader = bg_shader_get(source, TRUE, flags, "Halo 2 pass fragment", FALSE);
+	{
+		char *held = bg_h2_fragment_held(source);
+
+		shader = held ? bg_shader_get(held, TRUE, flags, "Halo 2 pass fragment", FALSE) : &bg_failed_shader;
+		free(held);
+	}
 	else
 	{
 		char *staged = bg_h2_vertex_staged(source);

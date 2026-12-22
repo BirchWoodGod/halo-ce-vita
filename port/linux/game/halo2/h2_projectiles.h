@@ -59,6 +59,11 @@ enum
 	magnum's, sniper rifle's, carbine's, beam rifle's rounds - moved one
 	tick's way the moment they are fired, weapons.c) */
 	_h2_projectile_travels_instantaneously_bit,
+	/* (Halo 2's "faster when owned by player", its flag 10: the plasma
+	pistol's, plasma rifle's and Brute plasma rifle's bolts - the tag's
+	speed is a player's, 1.5 times Halo 2's; another's shot is slowed to
+	the difficulty's, h2_projectile_owner_speed) */
+	_h2_projectile_difficulty_scaled_bit,
 };
 
 enum
@@ -106,6 +111,7 @@ struct weapon_trigger_definition;
 
 /* a projectile definition's Halo 2 data (NULL: none, a Halo CE one) */
 struct h2_projectile_port const *h2_projectile_port(struct projectile_definition const *definition);
+void h2_projectile_owner_speed(long projectile_index, real initial_velocity);
 /* its guided angular velocity for one projectile */
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index);
 

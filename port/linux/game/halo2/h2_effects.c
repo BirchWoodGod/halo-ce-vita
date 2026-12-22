@@ -496,6 +496,7 @@ struct h2fx_emitter
 	/* the particle */
 	long prt3;
 	long mesh;                  /* (a particle model, PRTM: the prt3 field's tag; its mesh drawn - render_sprite.c) NONE */
+	short made_mesh;            /* (a particle model read by its maker - Halo 3's: h2fx.made_meshes' index plus one, 0 none) */
 	char name[48];              /* (its tag's: Halo 2's particle's) */
 	short sheet;
 	short blend;                /* this engine's framebuffer blend function */
@@ -618,6 +619,18 @@ static struct
 	long mesh_count;                /* (h2_effects_write) the particle models' meshes written */
 	long mesh_tags[64];
 	unsigned long mesh_roots[64];
+	/* (particle models their maker read - Halo 3's, h3_effects.inc: each vertex five floats, position and
+	texture coordinates; triangles three indices each - written as h2fx_mesh_write's) */
+	struct h2fx_made_mesh
+	{
+		long key;
+		float *vertices;
+		long vertex_count;
+		unsigned short *triangles;
+		long triangle_count;
+		unsigned long root;
+	} made_meshes[48];
+	long made_mesh_count;
 	long child_count, left_out_children;   /* (attached particle systems made; the systems and emitters past the first) */
 	long contrail_count, contrail_capacity;
 	long left_out_boost;
@@ -644,6 +657,19 @@ static struct
 	struct h2fx_sky_light sky_lights[16];   /* (the scenario's skies' suns) */
 	long left_out_parts;
 } h2fx;
+
+/* the made particle models' meshes let go */
+H2_ALIGN static void h2fx_made_meshes_free(void)
+{
+	long i;
+
+	for (i = 0; i < h2fx.made_mesh_count; i++)
+	{
+		free(h2fx.made_meshes[i].vertices);
+		free(h2fx.made_meshes[i].triangles);
+	}
+	h2fx.made_mesh_count = 0;
+}
 
 /* (h2_effects_write: the sheets' first bitmap tag - the weather's plates) */
 static long h2fx_bitmap_first;
@@ -1778,6 +1804,40 @@ H2_ALIGN static boolean h2fx_mesh_model(struct build *build, struct h2fx_emitter
 		}
 	}
 	return TRUE;
+}
+
+/* a made particle model's mesh (h2fx.made_meshes) written once into the tag
+data, as h2fx_mesh_write's: one model of all its triangles; its offset in r,
+0 none */
+H2_ALIGN static unsigned long h2fx_made_mesh_write(struct region *r, short made)
+{
+	struct h2fx_made_mesh *mesh;
+	unsigned long root, at;
+	long i;
+
+	if (made < 1 || made > h2fx.made_mesh_count)
+		return 0;
+	mesh = &h2fx.made_meshes[made - 1];
+	if (mesh->root)
+		return mesh->root;
+	if (mesh->vertex_count < 3 || mesh->vertex_count > 0xFFFF || mesh->triangle_count < 1 || 3 * mesh->triangle_count > 0xFFFF)
+		return 0;
+	root = region_alloc(r, 8 + 4 + 20 * (unsigned long)mesh->vertex_count + 6 * (unsigned long)mesh->triangle_count + 4);
+	if (r->b.failed)
+		return 0;
+	write16(region_at(r, root), 1);
+	write16(region_at(r, root + 2), (unsigned short)mesh->vertex_count);
+	write16(region_at(r, root + 4), (unsigned short)(3 * mesh->triangle_count));
+	write16(region_at(r, root + 6), 0);
+	write16(region_at(r, root + 8), 0);
+	write16(region_at(r, root + 10), (unsigned short)(3 * mesh->triangle_count));
+	at = root + 12;
+	for (i = 0; i < 5 * mesh->vertex_count; i++, at += 4)
+		writef(region_at(r, at), mesh->vertices[i]);
+	for (i = 0; i < 3 * mesh->triangle_count; i++, at += 2)
+		write16(region_at(r, at), mesh->triangles[i]);
+	mesh->root = root;
+	return root;
 }
 
 /* a particle model's mesh written (once a model) into the tag data: a
@@ -5056,6 +5116,7 @@ H2_ALIGN static void h2_effects_gather(struct build *build)
 	free(h2fx.lenses);
 	free(h2fx.volumes);
 	free(h2fx.parts);
+	h2fx_made_meshes_free();
 	memset(&h2fx, 0, sizeof(h2fx));
 	h2fx.tier = h2_particle_style_tier();
 	h2fx_weather_tag_count = 0;
@@ -6756,6 +6817,8 @@ H2_ALIGN static void h2_effects_write(struct build *build, struct region *r, uns
 	/* the particles */
 	h2fx_bitmap_first = bitmap_first;
 	h2fx.mesh_count = 0;
+	for (i = 0; i < h2fx.made_mesh_count; i++)
+		h2fx.made_meshes[i].root = 0;
 	for (i = 0; i < h2fx.emitter_count && !r->b.failed; i++)
 	{
 		struct h2fx_emitter const *m = &h2fx.emitters[i];
@@ -6767,6 +6830,12 @@ H2_ALIGN static void h2_effects_write(struct build *build, struct region *r, uns
 		if (m->mesh != NONE)
 		{
 			unsigned long mesh = h2fx_mesh_write(build->cache, r, m->mesh);
+
+			write32(region_at(r, root + PART_MESH), mesh ? r->link + mesh : 0);
+		}
+		else if (m->made_mesh)
+		{
+			unsigned long mesh = h2fx_made_mesh_write(r, m->made_mesh);
 
 			write32(region_at(r, root + PART_MESH), mesh ? r->link + mesh : 0);
 		}
@@ -7021,6 +7090,7 @@ H2_ALIGN static void h2_effects_dispose(void)
 	free(h2fx.lenses);
 	free(h2fx.volumes);
 	free(h2fx.parts);
+	h2fx_made_meshes_free();
 	memset(&h2fx, 0, sizeof(h2fx));
 }
 

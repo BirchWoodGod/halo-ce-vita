@@ -32,6 +32,9 @@ the left and its middle 190 down.
 #include "render/render.h"
 #include "interface/interface.h"
 #include "cseries_windows.h"
+#include "rasterizer/rasterizer.h"
+#include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#include "bitmaps/bitmap_group.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -714,6 +717,395 @@ unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, s
 	*width = (short)w;
 	*height = (short)h;
 	return bgra;
+}
+
+/* ---------- a font of the table at a screen's size (h2_font.h's atlas)
+
+Halo 2's fonts come in sizes, each drawn for its own (conduit-9, 12 and 13,
+handel_gothic-11, 13 and 24...; the Xbox's at half MCC's pixels). A text is
+made here from the size of the font's family nearest above what the screen
+wants (or the largest there is), its glyphs resampled once by their areas to
+the screen's pixels, so drawn a texel a pixel at whole pixels: a size made
+smaller stays sharp, and one made a little bigger is not smeared. */
+
+/* a font file's ascent (0: no such file) */
+static short h2f_file_ascent(char const *directory, char const *name)
+{
+	char path[1200];
+	unsigned char head[12];
+	FILE *file;
+	short ascent = 0;
+
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return 0;
+	if (fseek(file, H2F_FONT_HEADER, SEEK_SET) == 0 && fread(head, 1, sizeof(head), file) == sizeof(head))
+		ascent = (short)h2f_read16(head + 4);
+	fclose(file);
+	return ascent;
+}
+
+/* the family's file for `wanted` screen pixels of ascent: the smallest of
+the family's sizes at least that tall (within 3%), else its tallest; FALSE
+none */
+static boolean h2f_family_file(char const *directory, char const *name, real wanted, char *out, long out_size, short *out_ascent)
+{
+	char family[64], candidate[80];
+	char const *dash = strrchr(name, '-');
+	short best_ascent = 0, ascent;
+	boolean best_fits = FALSE;
+	long size;
+
+	snprintf(out, (size_t)out_size, "%s", name);
+	*out_ascent = h2f_file_ascent(directory, name);
+	if (!dash || dash == name || (size_t)(dash - name) >= sizeof(family) || HALO_ENV_ONCE("HALO_H2_FONT_ONE_SIZE"))
+		return *out_ascent > 0;
+	memcpy(family, name, (size_t)(dash - name));
+	family[dash - name] = 0;
+	for (size = 6; size <= 48; size++)
+	{
+		boolean fits;
+
+		snprintf(candidate, sizeof(candidate), "%s-%ld", family, size);
+		if ((ascent = h2f_file_ascent(directory, candidate)) <= 0)
+			continue;
+		fits = (real)ascent >= wanted * 0.97f;
+		if (!best_ascent || (fits && (!best_fits || ascent < best_ascent)) || (!fits && !best_fits && ascent > best_ascent))
+		{
+			best_ascent = ascent;
+			best_fits = fits;
+			snprintf(out, (size_t)out_size, "%s", candidate);
+		}
+	}
+	if (best_ascent)
+		*out_ascent = best_ascent;
+	return *out_ascent > 0;
+}
+
+/* a glyph's coverage (w x h bytes) resampled by area to `scale` times its
+size: sw x sh bytes */
+static void h2f_area_resample(unsigned char const *source, long w, long h, real scale, unsigned char *out, long sw, long sh)
+{
+	long x, y, i, j;
+	real step = 1.0f / scale;
+
+	for (y = 0; y < sh; y++)
+	{
+		real y0 = (real)y * step, y1 = y0 + step;
+		long j0 = (long)floor(y0), j1 = (long)ceil(y1);
+
+		for (x = 0; x < sw; x++)
+		{
+			real x0 = (real)x * step, x1 = x0 + step, sum = 0.0f;
+			long i0 = (long)floor(x0), i1 = (long)ceil(x1);
+
+			for (j = j0; j < j1 && j < h; j++)
+			{
+				real cy = (y1 < (real)(j + 1) ? y1 : (real)(j + 1)) - (y0 > (real)j ? y0 : (real)j);
+
+				if (j < 0 || cy <= 0.0f)
+					continue;
+				for (i = i0; i < i1 && i < w; i++)
+				{
+					real cx = (x1 < (real)(i + 1) ? x1 : (real)(i + 1)) - (x0 > (real)i ? x0 : (real)i);
+
+					if (i >= 0 && cx > 0.0f)
+						sum += cx * cy * (real)source[j * w + i];
+				}
+			}
+			sum *= scale * scale;
+			out[y * sw + x] = (unsigned char)(sum > 255.0f ? 255 : sum + 0.5f);
+		}
+	}
+}
+
+real h2_font_cap_height(long table_index)
+{
+	char directory[1024], name[64], path[1200];
+	unsigned char raw[4], record[16], *source = NULL;
+	unsigned short *texels = NULL;
+	unsigned long index, offset, size;
+	long w, h, y, x, first = -1, last = -1;
+	FILE *file;
+
+	if (!h2f_fonts_directory(directory, sizeof(directory)) || !h2f_font_file(directory, table_index, name, sizeof(name)))
+		return 0.0f;
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return 0.0f;
+	if (fseek(file, (long)(H2F_FONT_INDEX + 4 * 'H'), SEEK_SET) != 0 || fread(raw, 1, 4, file) != 4 ||
+		fseek(file, (long)(H2F_FONT_GLYPHS + 16UL * h2f_read32(raw)), SEEK_SET) != 0 || fread(record, 1, 16, file) != 16)
+	{
+		fclose(file);
+		return 0.0f;
+	}
+	w = (long)h2f_read16(record + 4);
+	h = (long)h2f_read16(record + 6);
+	size = h2f_read16(record + 2);
+	offset = h2f_read32(record + 12);
+	if (w && h && w <= 256 && h <= 256 && size && (texels = calloc((size_t)(w * h), 2)) && (source = malloc(size)) &&
+		fseek(file, (long)offset, SEEK_SET) == 0 && fread(source, 1, size, file) == size)
+	{
+		h2f_font_decode(source, (long)size, texels, w * h);
+		for (y = 0; y < h; y++)
+		{
+			for (x = 0; x < w; x++)
+			{
+				if (((texels[y * w + x] >> 12) & 0xF) > 7)
+				{
+					if (first < 0)
+						first = y;
+					last = y;
+					break;
+				}
+			}
+		}
+	}
+	fclose(file);
+	free(texels);
+	free(source);
+	return first < 0 ? 0.0f : (real)(last - first + 1) * (real)h2f_fonts_units;
+}
+
+boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *atlas)
+{
+	char directory[1024], name[64], chosen[80], path[1200];
+	unsigned char *data = NULL, *page = NULL;
+	long size, k, x = 1, y = 1, row = 0, page_height;
+	short base_ascent, chosen_ascent;
+	real s;
+	FILE *file;
+
+	memset(atlas, 0, sizeof(*atlas));
+	if (scale <= 0.0f || !h2f_fonts_directory(directory, sizeof(directory)) || !h2f_font_file(directory, table_index, name, sizeof(name)) ||
+		(base_ascent = h2f_file_ascent(directory, name)) <= 0)
+	{
+		return FALSE;
+	}
+	/* (the file's pixels at its units, h2f_fonts_units) */
+	scale *= (real)h2f_fonts_units;
+	if (!h2f_family_file(directory, name, (real)base_ascent * scale, chosen, sizeof(chosen), &chosen_ascent))
+		return FALSE;
+	s = (real)base_ascent * scale / (real)chosen_ascent;
+	snprintf(path, sizeof(path), "%s/%s", directory, chosen);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fseek(file, 0, SEEK_END);
+	size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	if (size <= H2F_FONT_GLYPHS || !(data = malloc((size_t)size)) || fread(data, 1, (size_t)size, file) != (size_t)size)
+	{
+		fclose(file);
+		free(data);
+		return FALSE;
+	}
+	fclose(file);
+	atlas->width = H2_FONT_ATLAS_WIDTH;
+	atlas->scale = s;
+	atlas->ascent = (real)(short)h2f_read16(data + H2F_FONT_HEADER + 4) * s;
+	atlas->descent = (real)(short)h2f_read16(data + H2F_FONT_HEADER + 6) * s;
+	snprintf(atlas->file, sizeof(atlas->file), "%s", chosen);
+	/* (placed in rows first, at their resampled sizes) */
+	for (k = 0; k < H2_FONT_ATLAS_GLYPHS; k++)
+	{
+		struct h2_font_atlas_glyph *g = &atlas->glyphs[k];
+		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * (H2F_FIRST_GLYPH + k));
+		unsigned char const *r;
+		long w, h, sw, sh;
+
+		if (H2F_FONT_GLYPHS + 16UL * index + 16 > (unsigned long)size)
+			continue;
+		r = data + H2F_FONT_GLYPHS + 16 * index;
+		w = (long)h2f_read16(r + 4);
+		h = (long)h2f_read16(r + 6);
+		g->advance = (real)(short)h2f_read16(r) * s;
+		g->origin_x = (real)(short)h2f_read16(r + 8) * s;
+		g->origin_y = (real)(short)h2f_read16(r + 10) * s;
+		if (!w || !h || w > 256 || h > 256)
+			continue;
+		sw = (long)ceil((real)w * s - 0.01f);
+		sh = (long)ceil((real)h * s - 0.01f);
+		sw = sw < 1 ? 1 : sw;
+		sh = sh < 1 ? 1 : sh;
+		if (x + sw + 1 > H2_FONT_ATLAS_WIDTH)
+		{
+			x = 1;
+			y += row + 1;
+			row = 0;
+		}
+		g->x = (short)x;
+		g->y = (short)y;
+		g->width = (short)sw;
+		g->height = (short)sh;
+		x += sw + 1;
+		row = sh > row ? sh : row;
+	}
+	for (page_height = 1; page_height < y + row + 1; page_height *= 2)
+		;
+	if (page_height > 1024 || !(page = calloc((size_t)(H2_FONT_ATLAS_WIDTH * page_height), 4)))
+	{
+		free(data);
+		return FALSE;
+	}
+	for (k = 0; k < H2_FONT_ATLAS_GLYPHS; k++)
+	{
+		struct h2_font_atlas_glyph const *g = &atlas->glyphs[k];
+		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * (H2F_FIRST_GLYPH + k));
+		unsigned char const *r = data + H2F_FONT_GLYPHS + 16 * index;
+		unsigned long pixels_size, offset;
+		unsigned short *texels;
+		unsigned char *alpha, *out;
+		long w, h, i, line;
+
+		if (!g->width)
+			continue;
+		w = (long)h2f_read16(r + 4);
+		h = (long)h2f_read16(r + 6);
+		pixels_size = h2f_read16(r + 2);
+		offset = h2f_read32(r + 12);
+		if (offset + pixels_size > (unsigned long)size)
+			continue;
+		texels = calloc((size_t)(w * h), 2);
+		alpha = malloc((size_t)(w * h));
+		out = malloc((size_t)(g->width * g->height));
+		if (texels && alpha && out)
+		{
+			h2f_font_decode(data + offset, (long)pixels_size, texels, w * h);
+			for (i = 0; i < w * h; i++)
+				alpha[i] = (unsigned char)(((texels[i] >> 12) & 0xF) * 17);
+			h2f_area_resample(alpha, w, h, s, out, g->width, g->height);
+			/* (white, the coverage its alpha: no dark edges blended) */
+			for (line = 0; line < g->height; line++)
+			{
+				unsigned char *p = page + 4 * ((g->y + line) * H2_FONT_ATLAS_WIDTH + g->x);
+
+				for (i = 0; i < g->width; i++, p += 4)
+				{
+					p[0] = p[1] = p[2] = 255;
+					p[3] = out[line * g->width + i];
+				}
+			}
+		}
+		free(texels);
+		free(alpha);
+		free(out);
+	}
+	free(data);
+	atlas->height = (short)page_height;
+	atlas->bgra = page;
+	platform_log("h2 font: table font %ld (%s) at %.3f: made from %s at %.3f, %dx%ld", table_index, name, scale, chosen, s,
+		H2_FONT_ATLAS_WIDTH, page_height);
+	return TRUE;
+}
+
+/* (the fonts made so far, each on its page: the HUD's and the menus' - a few
+fonts at a size or two) */
+void platform_contiguous_side_begin(void);
+void platform_contiguous_side_end(void);
+
+enum
+{
+	H2F_ATLASES = 16,
+};
+
+static struct
+{
+	long table_index;
+	long scale_key;                     /* (the scale in 64ths) */
+	unsigned long used;
+	struct bitmap_data *page;           /* (NULL: tried, none made) */
+	struct h2_font_atlas atlas;
+} h2f_atlases[H2F_ATLASES];
+static unsigned long h2f_atlases_clock;
+
+void h2_font_atlases_let_go(void)
+{
+	long k;
+
+	for (k = 0; k < H2F_ATLASES; k++)
+	{
+		if (h2f_atlases[k].page)
+		{
+			rasterizer_bitmap_delete(h2f_atlases[k].page);
+			free(h2f_atlases[k].page);
+		}
+		memset(&h2f_atlases[k], 0, sizeof(h2f_atlases[k]));
+	}
+}
+
+static struct bitmap_data *h2f_atlas_page(unsigned char *bgra, short width, short height)
+{
+	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+	void *copy = NULL;
+	boolean ok;
+
+	if (!bitmap)
+		return NULL;
+	memset(bitmap, 0, sizeof(*bitmap));
+	bitmap->signature = BITMAP_GROUP_TAG;
+	bitmap->width = width;
+	bitmap->height = height;
+	bitmap->depth = 1;
+	bitmap->type = 0;
+	bitmap->format = 11;                /* (A8R8G8B8, linear) */
+	bitmap->flags = FLAG(0);            /* (power of two) */
+	bitmap->tag_index = NONE;
+	bitmap->cache_block_index = NONE;
+	bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(bgra, (size_t)width * height * 4, &copy);
+	platform_contiguous_side_begin();
+	ok = bitmap->base_address && rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+	if (ok)
+		rasterizer_bitmap_changed(bitmap);
+	platform_contiguous_side_end();
+	bitmap->base_address = XBOX_NULL;
+	if (copy)
+		h2_heap_free(copy);
+	if (!ok)
+	{
+		free(bitmap);
+		return NULL;
+	}
+	return bitmap;
+}
+
+/* font `table_index` at the HUD's scale (made the first time; the least
+used let go for a new one): NULL none */
+struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, struct bitmap_data **page)
+{
+	long key = (long)floor(scale * 64.0f + 0.5f), k, slot = 0;
+
+	if (table_index < 0 || key <= 0 || (HALO_ENV_ONCE("HALO_H2_SHARP_FONTS") && !strcmp(HALO_ENV_ONCE("HALO_H2_SHARP_FONTS"), "0")))
+		return NULL;
+	h2f_atlases_clock++;
+	for (k = 0; k < H2F_ATLASES; k++)
+	{
+		if (h2f_atlases[k].used && h2f_atlases[k].table_index == table_index && h2f_atlases[k].scale_key == key)
+		{
+			h2f_atlases[k].used = h2f_atlases_clock;
+			*page = h2f_atlases[k].page;
+			return *page ? &h2f_atlases[k].atlas : NULL;
+		}
+		if (h2f_atlases[k].used < h2f_atlases[slot].used)
+			slot = k;
+	}
+	if (h2f_atlases[slot].page)
+	{
+		rasterizer_bitmap_delete(h2f_atlases[slot].page);
+		free(h2f_atlases[slot].page);
+	}
+	memset(&h2f_atlases[slot], 0, sizeof(h2f_atlases[slot]));
+	h2f_atlases[slot].table_index = table_index;
+	h2f_atlases[slot].scale_key = key;
+	h2f_atlases[slot].used = h2f_atlases_clock;
+	if (h2_font_atlas_make(table_index, (real)key / 64.0f, &h2f_atlases[slot].atlas))
+	{
+		h2f_atlases[slot].page = h2f_atlas_page(h2f_atlases[slot].atlas.bgra, h2f_atlases[slot].atlas.width,
+			h2f_atlases[slot].atlas.height);
+		free(h2f_atlases[slot].atlas.bgra);
+		h2f_atlases[slot].atlas.bgra = NULL;
+	}
+	*page = h2f_atlases[slot].page;
+	return *page ? &h2f_atlases[slot].atlas : NULL;
 }
 
 #pragma pop_macro("fopen")

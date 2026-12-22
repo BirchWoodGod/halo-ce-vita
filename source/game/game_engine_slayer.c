@@ -352,7 +352,7 @@ void update_speed_for_score(
 	long killing_player_index)
 {
 	struct player_datum *killing_player = player_get(killing_player_index);
-	struct player_datum *dead_player = player_get(dead_player_index);
+	struct player_datum *dead_player = player_get(dead_player_index); HALO2({ extern boolean h2_rules_speed_for_score(void); /* port: no speed for a kill or a death on a Halo 2 or Halo 3 level (h2_rules.c) */ if (!h2_rules_speed_for_score()) return; })
 
 	if (!game_engine_get_variant()->game_engine_variant.slayer.no_kill_penalty)
 	{

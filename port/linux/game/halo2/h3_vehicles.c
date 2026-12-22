@@ -679,6 +679,12 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 			}
 		}
 	}
+	/* (a level's own turret has no health: nothing breaks it) */
+	if (h2v_auto_turret(v))
+	{
+		writef(region_at(r, coll + offsetof(struct collision_model, resistance.maximum_body_vitality)), 0.0f);
+		writef(region_at(r, coll + offsetof(struct collision_model, resistance.maximum_shield_vitality)), 0.0f);
+	}
 	field = coll + offsetof(struct collision_model, pathfinding_spheres);
 	memset(region_at(r, field), 0, 12);
 	if (h3_cache_block(cache, t.address + H3V_COLL_SPHERES, 0x14, &sphere_count, &h3_spheres) && sphere_count > 0)
@@ -1167,6 +1173,16 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 				v->gun_damage[0] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE);
 				v->gun_damage[1] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 4);
 				v->gun_damage[2] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 8);
+			}
+			/* (a gun of its own, h2v_kinds: the damage table's multipliers) */
+			if (h2v_kinds[v->kind].gun)
+			{
+				struct h3w_jpt j;
+
+				v->gun_range = h3_cache_readf(cache, pt.address + H3W_PROJ_MAXIMUM_RANGE);
+				v->gun_collision_radius = h3_cache_readf(cache, pt.address + H3W_PROJ_COLLISION_RADIUS);
+				if (h3w_jpt_read(cache, damage, &j))
+					v->gun_spartan[0] = j.spartan[0], v->gun_spartan[1] = j.spartan[1];
 			}
 			platform_log("h3 vehicles: %s: gun %s: %.2f..%.2f a second (spin %.2f/%.2f s), error %.2f..%.2f deg, %s at %.1f wu/s gravity %.2f, "
 				"%s %s damage %.1f..%.1f radius %.2f..%.2f",
@@ -1923,7 +1939,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 
 		v->h3_collision = h3_cache_reference(cache, ht.address + H3V_HLMT_COLLISION);
 		v->has_h3_collision = v->h3_collision != NONE && h3w_level.cache == cache && !(setting && !strcmp(setting, "0")) &&
-			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose"));
+			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender"));
 	}
 	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
 	/* its vitality (the hlmt's damage info) */
@@ -2029,6 +2045,8 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		{
 			continue;
 		}
+		if (getenv("HALO_H3_AUTO_TURRETS") && !atoi(getenv("HALO_H3_AUTO_TURRETS")) && h2v_kinds[k].seat_names == h3v_auto_turret_seats)
+			continue;
 		if (getenv("HALO_H3_VEHICLES_MORE") && !atoi(getenv("HALO_H3_VEHICLES_MORE")) && (!strcmp(h2v_kinds[k].collection, "mauler") ||
 			!strcmp(h2v_kinds[k].collection, "behemoth") || !strcmp(h2v_kinds[k].collection, "warthog_troop")))
 		{

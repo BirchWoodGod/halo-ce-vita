@@ -5,8 +5,7 @@ port (h2-build9, rewritten after the audit work/review-fable/h2-build9-review.md
 Halo 2 level. Written from the clean-room spec only:
 - animation.md AN-D: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
   left weapon and the right one strikes (AN-M3: the drop in the same update); held RT+LT, the two guns fire one update
-  apart. Y switches to the holstered weapon, which lets the left weapon fall, as Halo 2's does (the spec's AN-D had Y
-  do nothing).
+  apart. Y drops the left weapon and keeps the right one in hand, as measured on Halo 2 (it does not switch).
 - data-weapons.md DW-13: the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
 - answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
 - answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
@@ -89,7 +88,7 @@ asked, 3 held while dual wielding */
 static unsigned char dw_pad_state[DW_PADS];
 
 static void dw_net_reset(void);
-static void dw_network_ask(long player_index);
+static void dw_network_ask(long player_index, boolean drop);
 static void dw_network_ask_again(long player_index);
 static void dw_client_table_hold(long unit_index);
 static void dw_client_hold(long unit_index, long left);
@@ -262,6 +261,87 @@ boolean h2_dual_wield_starting_pair(long primary_definition, long secondary_defi
 		dw_definition_is_dual(secondary_definition);
 }
 
+/* (Halo 2) one hand's weapon is about to be dropped while the other hand holds one of its kind: the one kept takes
+its rounds into its reserve - its reserve first, then its loaded magazine - until that reserve is full, and the fuller
+of the two batteries */
+static void dw_pool(long kept_index, long dropped_index)
+{
+	struct weapon_datum *kept = kept_index != NONE ? weapon_try_and_get(kept_index) : NULL;
+	struct weapon_datum *dropped = dropped_index != NONE ? weapon_try_and_get(dropped_index) : NULL;
+	struct weapon_definition *definition;
+	long m;
+
+	if (!kept || !dropped || kept == dropped || kept->definition_index != dropped->definition_index)
+		return;
+	definition = weapon_definition_get(kept->definition_index);
+	for (m = 0; m < definition->weapon.magazines.count && m < 2; m++)
+	{
+		long maximum = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, m, struct weapon_magazine_definition)->rounds_total_maximum;
+		long moved = MIN(maximum - kept->weapon.magazines[m].rounds_total, (long)dropped->weapon.magazines[m].rounds_total);
+
+		if (moved > 0)
+		{
+			kept->weapon.magazines[m].rounds_total += (short)moved;
+			dropped->weapon.magazines[m].rounds_total -= (short)moved;
+		}
+		moved = MIN(maximum - kept->weapon.magazines[m].rounds_total, (long)dropped->weapon.magazines[m].rounds_loaded);
+		if (moved > 0)
+		{
+			kept->weapon.magazines[m].rounds_total += (short)moved;
+			dropped->weapon.magazines[m].rounds_loaded -= (short)moved;
+		}
+	}
+	if (kept->weapon.age > dropped->weapon.age)
+	{
+		real age = kept->weapon.age;
+
+		kept->weapon.age = dropped->weapon.age;
+		dropped->weapon.age = age;
+	}
+}
+
+/* (Halo 2) a battery weapon with nothing left is gone once swapped out; one that only ran out of rounds stays there.
+The host's: a client's copy goes when the host's does */
+static void dw_worn_out(long weapon_index)
+{
+	if (weapon_get(weapon_index)->weapon.age >= 1.0f && !network_game_distributed_client())
+	{
+		dw_note("worn out: gone", NONE, weapon_index);
+		object_delete(weapon_index);
+	}
+}
+
+/* (units.c, a weapon swapped out) the same for a weapon of a single wielder: TRUE keeps an empty one there */
+boolean h2_dual_wield_stays_dropped(long weapon_index)
+{
+	return dw_active() && dual_wield_weapon_pairs(weapon_index) && weapon_get(weapon_index)->weapon.age < 1.0f;
+}
+
+/* the left weapon put away with the unit's other weapons; FALSE: no slot for it */
+static boolean dw_holster_left(long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	long left = dual_wield_left_weapon(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && unit->unit.weapon_object_indices[slot] != NONE; slot++)
+		;
+	if (left == NONE || slot == MAXIMUM_WEAPONS_PER_UNIT)
+		return FALSE;
+	dw_forget(unit_index);
+	weapon_owner_update(left, 0, 0.0f);
+	weapon_put_away(left, TRUE);
+	object_detach(left);
+	if (TEST_FLAG(object_get(left)->object.flags, _object_connected_to_map_bit))
+		object_disconnect_from_map(left);
+	object_set_visibility(left, FALSE);
+	item_in_unit_inventory(left, unit_index);
+	unit->unit.weapon_object_indices[slot] = left;
+	unit->unit.weapon_last_used_at_game_time[slot] = game_time_get();
+	dw_note("puts away its left weapon", unit_index, left);
+	return TRUE;
+}
+
 static void dw_let_go(long unit_index, char const *why)
 {
 	long left = dual_wield_left_weapon(unit_index);
@@ -273,6 +353,18 @@ static void dw_let_go(long unit_index, char const *why)
 	object_set_visibility(left, TRUE);
 	unit_drop_item_h2(unit_index, left);
 	dw_note(why, unit_index, left);
+}
+
+/* the left weapon dropped by a living unit's own doing: the right one of its kind takes its rounds first */
+static void dw_drop_left(long unit_index, char const *why)
+{
+	long left = dual_wield_left_weapon(unit_index);
+
+	if (left == NONE)
+		return;
+	dw_pool(dw_right_weapon(unit_get(unit_index), unit_index), left);
+	dw_let_go(unit_index, why);
+	dw_worn_out(left);
 }
 
 /* (R7-8, R8-8 / animation.md AN-D) before the left weapon drops on seat entry: if it is the same weapon as the right,
@@ -443,7 +535,7 @@ static void dw_test_ask(long unit_index)
 	{
 		return;
 	}
-	dw_network_ask(unit->unit.player_index);
+	dw_network_ask(unit->unit.player_index, FALSE);
 }
 
 static void dw_test_gift(long unit_index)
@@ -535,7 +627,7 @@ void h2_dual_wield_unit_update(long unit_index)
 			platform_log("h2 dual wield %ld: unit %08lx right %08lx (%s) slot %d desired %d body %.2f shield %.2f", (long)game_time_get(),
 				(unsigned long)unit_index, (unsigned long)right, right != NONE ? tag_get_name(weapon_get(right)->definition_index) : "-",
 				(int)unit->unit.current_weapon_index, (int)unit->unit.desired_weapon_index, unit->object.body_vitality, unit->object.shield_vitality);
-		dw_let_go(unit_index, "no pairing weapon in the right hand: dropped its left weapon (INFERRED)");
+		dw_drop_left(unit_index, "no pairing weapon in the right hand: dropped its left weapon (INFERRED)");
 		dw_animation_type(unit_index, FALSE);
 		return;
 	}
@@ -548,7 +640,7 @@ void h2_dual_wield_unit_update(long unit_index)
 		if (dw_logging())
 			platform_log("h2 dual wield %ld: unit %08lx controls %04x at the strike", (long)game_time_get(), (unsigned long)unit_index,
 				(unsigned)unit->unit.control_flags);
-		dw_let_go(unit_index, "B: dropped its left weapon to strike");
+		dw_drop_left(unit_index, "B: dropped its left weapon to strike");
 		dw_animation_type(unit_index, FALSE);
 		return;
 	}
@@ -752,6 +844,9 @@ static boolean dw_hand_modes(long unit_index, long weapon_index, boolean modes[4
 			count++;
 		}
 	}
+	/* (the left weapon counts too, against a weapon that can't share the hands) */
+	if (!dual_wieldable && held[1] != NONE)
+		count++;
 	if (count >= 2)
 	{
 		if (held[1] != NONE &&
@@ -783,6 +878,39 @@ int h2_dual_wield_approve_swap(long unit_index, long weapon_index)
 		return -1;
 	dw_hand_modes(unit_index, weapon_index, modes);
 	return modes[DW_PICK_RIGHT] || modes[DW_SWAP_RIGHT];
+}
+
+/* (players.c) a dual wielder's right hand is about to take the weapon lying there: its hands made ready for it as in
+Halo 2. A weapon that pairs replaces the right one alone, which is put away, or dropped if another is put away
+already; the left hand keeps its own. One that does not pair takes both hands: the left weapon is dropped, then the
+right one put away or dropped the same way. TRUE: ready, the caller adds the weapon; FALSE: not a dual wielder */
+boolean h2_dual_wield_ready_right(long unit_index, long weapon_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	boolean modes[4], pairs = dual_wield_weapon_pairs(weapon_index);
+	long right, other = NONE;
+	short slot;
+
+	if (!dual_wield_units_ever || !unit || dual_wield_left_weapon(unit_index) == NONE ||
+		(right = dw_right_weapon(unit, unit_index)) == NONE || !dw_hand_modes(unit_index, weapon_index, modes) ||
+		(!modes[DW_PICK_RIGHT] && !modes[DW_SWAP_RIGHT]))
+	{
+		return FALSE;
+	}
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		if (slot != unit->unit.current_weapon_index && unit->unit.weapon_object_indices[slot] != NONE)
+			other = unit->unit.weapon_object_indices[slot];
+	if (!pairs)
+		dw_drop_left(unit_index, "takes a two-handed weapon: dropped its left weapon");
+	if (pairs ? !modes[DW_PICK_RIGHT] : other != NONE)
+	{
+		dw_pool(dual_wield_left_weapon(unit_index), right);
+		weapon_put_away(right, TRUE);
+		unit_drop_weapon(unit_index, right);
+		dw_note("swaps its right weapon: dropped", unit_index, right);
+		dw_worn_out(right);
+	}
+	return TRUE;
 }
 
 /* a dual-wieldable weapon lying within ~0.54 wu of the unit's origin (R7-8) that its left hand may take or swap for
@@ -825,10 +953,11 @@ static long dw_weapon_to_take(long unit_index)
 }
 
 /* the weapon nearby taken in the unit's left hand, if the game type lets it pick it up (the host's, or a game with no
-network); a left weapon held already is dropped for it (retail's swap of the left hand) */
+network). As in Halo 2, a left weapon held already is put away for it, or dropped if another is put away already */
 static boolean dw_take(long unit_index)
 {
 	long weapon = dw_weapon_to_take(unit_index);
+	boolean modes[4];
 
 	/* (audit L-6: the game type's rules for a pick-up asked too) */
 	if (weapon == NONE || !game_engine_picking_up(unit_index, weapon) || !dw_has_left_hand(unit_index))
@@ -836,8 +965,9 @@ static boolean dw_take(long unit_index)
 		dw_note("asked to take a left weapon: none taken", unit_index, weapon);
 		return FALSE;
 	}
-	if (dual_wield_left_weapon(unit_index) != NONE)
-		dw_let_go(unit_index, "swaps its left weapon: dropped");
+	if (dual_wield_left_weapon(unit_index) != NONE &&
+		!(dw_hand_modes(unit_index, weapon, modes) && modes[DW_PICK_LEFT] && dw_holster_left(unit_index)))
+		dw_drop_left(unit_index, "swaps its left weapon: dropped");
 	if (!dual_wield_give_left(unit_index, weapon))
 	{
 		dw_note("asked to take a left weapon: none taken", unit_index, weapon);
@@ -852,7 +982,7 @@ Entries of 12 bytes, little endian: kind (1), the player's controller on its mac
 reserved (1), the unit (4: its datum index, which a client's copy shares) and its left weapon (4). The host's: a
 table (kind 1) first, then a held (kind 2) entry for each unit holding a left weapon, the whole of it each time; a
 client's: a take (kind 3) for one of its players, numbered, sent in several updates, its unit and the weapon it saw
-(the host finds its own, and takes each number once). A kind
+(the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike. A kind
 not known is passed over. */
 
 enum
@@ -860,6 +990,7 @@ enum
 	DW_NET_TABLE = 1,
 	DW_NET_HELD = 2,
 	DW_NET_TAKE = 3,
+	DW_NET_DROP = 4,
 	DW_NET_ENTRY_SIZE = 12,
 	DW_NET_ENTRIES = 32,
 	/* a client's take sent in this many updates (with its input, unreliably: the host takes each number once) */
@@ -884,6 +1015,8 @@ static struct
 	unsigned char asked[DW_NET_PLAYERS];
 	/* (a client) the updates each player's last take is still sent in */
 	unsigned char asking[DW_NET_PLAYERS];
+	/* (that ask is to drop the left weapon, not a take) */
+	boolean dropping[DW_NET_PLAYERS];
 	/* (a client) the host's last table: a unit whose weapon it hadn't yet is given it when it has */
 	long table_units[DW_NET_ENTRIES];
 	long table_lefts[DW_NET_ENTRIES];
@@ -950,8 +1083,8 @@ static void dw_net_send(struct dw_net_message *message, short count, short desti
 		(word)(sizeof(message->header) + (size_t)count * DW_NET_ENTRY_SIZE), destination);
 }
 
-/* (a client) the host asked to give the player's unit the weapon nearby */
-static void dw_network_ask(long player_index)
+/* (a client) the host asked to give the player's unit the weapon nearby, or to let its left weapon drop */
+static void dw_network_ask(long player_index, boolean drop)
 {
 	struct dw_net_message message;
 	struct player_datum *player;
@@ -964,12 +1097,13 @@ static void dw_network_ask(long player_index)
 	}
 	dw_net.asked[absolute]++;
 	dw_net.asking[absolute] = DW_NET_ASK_UPDATES;
-	dw_net_put(message.entries[0], DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
-		player->unit_index, dw_weapon_to_take(player->unit_index));
+	dw_net.dropping[absolute] = drop;
+	dw_net_put(message.entries[0], drop ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
+		player->unit_index, drop ? NONE : dw_weapon_to_take(player->unit_index));
 	dw_net_send(&message, 1, _distributed_to_host);
 	if (dw_logging())
-		platform_log("h2 dual wield %ld: player %ld asks the host for the weapon nearby (take %d)", (long)game_time_get(),
-			absolute, (int)dw_net.asked[absolute]);
+		platform_log("h2 dual wield %ld: player %ld asks the host %s (ask %d)", (long)game_time_get(),
+			absolute, drop ? "to drop its left weapon" : "for the weapon nearby", (int)dw_net.asked[absolute]);
 }
 
 /* (a client, each update of its player's unit) the player's last take again, while it is still sent */
@@ -985,8 +1119,8 @@ static void dw_network_ask_again(long player_index)
 		return;
 	}
 	dw_net.asking[absolute]--;
-	dw_net_put(message.entries[0], DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
-		player->unit_index, NONE);
+	dw_net_put(message.entries[0], dw_net.dropping[absolute] ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index,
+		dw_net.asked[absolute], player->unit_index, NONE);
 	dw_net_send(&message, 1, _distributed_to_host);
 }
 
@@ -1148,7 +1282,7 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 		long player_index;
 		struct player_datum *player;
 
-		if (entry[0] != DW_NET_TAKE)
+		if (entry[0] != DW_NET_TAKE && entry[0] != DW_NET_DROP)
 			continue;
 		player_index = dw_net_player_index(machine_index, entry[1]);
 		absolute = player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : 0;
@@ -1167,6 +1301,11 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 		if (dw_logging())
 			platform_log("h2 dual wield %ld: machine %ld's player %ld asks for the weapon nearby (take %d)", (long)game_time_get(),
 				machine_index, absolute, (int)entry[2]);
+		if (entry[0] == DW_NET_DROP)
+		{
+			dw_drop_left(player->unit_index, "Y: dropped its left weapon");
+			continue;
+		}
 		/* (tests: HALO_H2_DUAL_WIELD_TEST=4, a copy of its right weapon at its feet first) */
 		if (dw_test_mode() == 4 && dual_wield_left_weapon(player->unit_index) == NONE && dw_weapon_to_take(player->unit_index) == NONE)
 			dw_test_place(player->unit_index);
@@ -1180,11 +1319,11 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 the ground takes it (*take: the action's _unit_control_dual_wield_bit, recorded and replayed with the other buttons,
 done in players.c's update); walking up with Y held works. A press that took nothing switches on its release (with one
 weapon carried this engine's switch does nothing, as R7-8). Holding a left weapon, Y held within reach of a weapon the left hand
-may take swaps the left weapon for it (retail's left-hand swap); a shorter press switches to the holstered weapon on its
-release (the left one falls). Another
+may take swaps the left weapon for it (Halo 2's left-hand swap); any other press drops the left weapon on its
+release and keeps the right one in hand (*drop, passed on as the take is), whatever is holstered. Another
 weapon in the right hand: Y as before (AN-W1, the switch from the press). Reads the game only. Not on a network client
 (audit M-2: the host decides; its remote players' actions carry a word of buttons, so they cannot ask - not handled) */
-boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boolean *rotate, boolean *take)
+boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boolean *rotate, boolean *take, boolean *drop)
 {
 	struct unit_datum *unit;
 	long right;
@@ -1192,17 +1331,24 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 
 	*rotate = FALSE;
 	*take = FALSE;
+	*drop = FALSE;
 	if (pad < 0 || pad >= DW_PADS || !dw_active())
 		return FALSE;
 	state = dw_pad_state[pad];
 	if (held == 0)
 	{
 		dw_pad_state[pad] = 0;
-		/* (released without a take: the switch now; dual wielding, the switch to the holstered weapon, which lets
-		the left weapon fall - h2_dual_wield_unit_update - as Halo 2's Y does) */
-		*rotate = state == 1 || state == 3;
-		if (state == 3 && dw_logging())
-			platform_log("h2 dual wield %ld: Y while dual wielding: the switch asked (the left weapon falls)", (long)game_time_get());
+		/* (released without a take: the switch now; dual wielding, the left weapon dropped and the right one kept) */
+		*rotate = state == 1;
+		if (state == 3 && dual_wield_left_weapon(unit_index) != NONE)
+		{
+			if (network_game_distributed_client())
+				dw_network_ask(unit_get(unit_index)->unit.player_index, TRUE);
+			else
+				*drop = TRUE;
+			if (dw_logging())
+				platform_log("h2 dual wield %ld: Y while dual wielding: the left weapon's drop asked", (long)game_time_get());
+		}
 		return state != 0;
 	}
 	if (unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
@@ -1212,12 +1358,12 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 		if (state == 0 || state == 3)
 			dw_pad_state[pad] = state = 3;
 		/* (retail's left-hand swap: Y held over a weapon the left hand may take swaps it for the left weapon; a
-		shorter press switches on its release as before) */
+		shorter press drops the left weapon on its release) */
 		if (state == 3 && held >= DW_TAKE_HOLD && dw_weapon_to_take(unit_index) != NONE)
 		{
 			dw_pad_state[pad] = 2;
 			if (network_game_distributed_client())
-				dw_network_ask(unit->unit.player_index);
+				dw_network_ask(unit->unit.player_index, FALSE);
 			else
 				*take = TRUE;
 			if (dw_logging())
@@ -1238,7 +1384,7 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 		dw_pad_state[pad] = 2;
 		/* (a network client asks its host: the action's word has no room for the bit) */
 		if (network_game_distributed_client())
-			dw_network_ask(unit->unit.player_index);
+			dw_network_ask(unit->unit.player_index, FALSE);
 		else
 			*take = TRUE;
 		if (dw_logging())
@@ -1256,15 +1402,16 @@ long h2_dual_wield_candidate(long unit_index)
 	return dw_weapon_to_take(unit_index);
 }
 
-/* (players.c, a player's action applied in the game's update) the take asked by the action's dual wield bit */
+/* (players.c, a player's action applied in the game's update) the take or the drop of the left weapon the action asks */
 void h2_dual_wield_player_action(long player_index, long unit_index, unsigned long control_flags)
 {
-	long weapon;
-
 	(void)player_index;
-	if (!(control_flags & FLAG(_unit_control_dual_wield_bit)) || !dw_active() || network_game_distributed_client())
+	if (!dw_active() || network_game_distributed_client())
 		return;
-	dw_take(unit_index);
+	if (control_flags & FLAG(_unit_control_drop_left_bit))
+		dw_drop_left(unit_index, "Y: dropped its left weapon");
+	if (control_flags & FLAG(_unit_control_dual_wield_bit))
+		dw_take(unit_index);
 }
 
 /* ---------- after a load or a revert */

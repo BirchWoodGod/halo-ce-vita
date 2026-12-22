@@ -544,7 +544,7 @@ static boolean king_engine_initialize_for_new_map(
 	}
 
 	king_globals.hill_id = 0;
-	king_globals.hill_timer = HILL_MOVE_TIME;
+	king_globals.hill_timer = HILL_MOVE_TIME; HALO2({ extern long h3_gameplay_hill_move_ticks(long ticks); king_globals.hill_timer = h3_gameplay_hill_move_ticks(king_globals.hill_timer); /* port: a Halo 3 level's hill moves at Halo 3's times (h3_gameplay.c) */ })
 	king_globals.hill_previous_controller = NONE;
 	king_globals.hill_state = king_hill_uncontrolled;
 	find_hill();
@@ -953,7 +953,7 @@ static void king_engine_update(
 		/* port: the hill in play before it moves (Headhunter's word of it) */
 		long previous_hill_id = king_globals.hill_id;
 
-		king_globals.hill_timer = HILL_MOVE_TIME;
+		king_globals.hill_timer = HILL_MOVE_TIME; HALO2({ extern long h3_gameplay_hill_move_ticks(long ticks); king_globals.hill_timer = h3_gameplay_hill_move_ticks(king_globals.hill_timer); /* port: a Halo 3 level's hill moves at Halo 3's times (h3_gameplay.c) */ })
 		king_globals.hill_id = find_next_hill(king_globals.hill_id);
 		find_hill();
 		game_engine_play_multiplayer_sound(_multiplayer_sound_hill_move);

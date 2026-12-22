@@ -417,7 +417,16 @@ int halo3_files_local(void)
 	return halo3odst_files_picked() ? 0 : local_of(1);
 }
 
+void halo2_files_forget(void)
+{
+	games[0].searched = games[1].searched = 0;
+}
+
 #else
+
+void halo2_files_forget(void)
+{
+}
 
 int halo2_files_folder(char *path, unsigned long size)
 {

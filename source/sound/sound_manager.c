@@ -3179,6 +3179,7 @@ static void update_channel_for_looping_sound(
 			definition->one_gain_modifier,
 			scale) *
 		sound->source.gain * fade;
+	HALO2({ extern real h2_sound_pitch_range_gain(long, short, real); /* port: a Halo 2 level's loop whose ranges Halo 2 crossfades by pitch (the Warthog's engines), at its range's gain for the pitch (h2_sound.c) */ properties.gain *= h2_sound_pitch_range_gain(sound->definition_index, sound->pitch_range_index, pitch); })
 
 	if (sound->playing_channel_index == NONE)
 	{
@@ -3775,6 +3776,29 @@ static void update_channels(
 				switch (sound->source.spatialization_mode)
 				{
 				case _sound_spatialization_mode_none:
+#ifdef HALO_HALO2
+					/* (port, Halo 2 mode: a loop that became a local
+					player's own while it played - game_sound.c, its
+					player got in - plays at the listener until its
+					sound is started again on a channel without 3D;
+					sound_mono_44k_enabled: a Halo 2 level is loaded) */
+					if (sound_mono_44k_enabled)
+					{
+						struct sound_location location;
+
+						location.position = *global_origin3d;
+						location.forward = *global_forward3d;
+						location.translational_velocity = *global_zero_vector3d;
+						sound_manager_globals.platform_definition->set_channel_location(
+							channel_index,
+							TRUE,
+							&location,
+							0.f,
+							0.f,
+							FALSE);
+						break;
+					}
+#endif
 					match_vassert(
 						"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 						0x7D4,

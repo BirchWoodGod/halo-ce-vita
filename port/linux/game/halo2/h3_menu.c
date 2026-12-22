@@ -179,7 +179,7 @@ enum
 	H3M_MAXIMUM_COLLECTIONS = 64,
 	H3M_MAXIMUM_KEYS = 8,
 	H3M_MAXIMUM_PICTURES = 24,
-	H3M_TEXT = 128,
+	H3M_TEXT = 256,
 	H3M_REPEAT_FIRST_MS = 400,
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
@@ -6764,6 +6764,16 @@ static void h3o_update(short screen)
 	}
 }
 
+/* the emblem icon's second colour on or off ("Toggle Icon") */
+static void emblem_icon_toggle(void)
+{
+	h3p.options[_h3m_slot_emblem][2] = (short)!h3p.options[_h3m_slot_emblem][2];
+	h3p.appearance_chosen = TRUE;
+	h3m_emblem_changed = TRUE;
+	appearance_apply();
+	textures_reload();
+}
+
 static boolean accept(void)
 {
 	short screen = h3m.stack[h3m.depth - 1], focus = h3m.focus[h3m.depth - 1];
@@ -6944,14 +6954,10 @@ static boolean accept(void)
 		short slot = pane_slot(screen);
 
 		/* (the EMBLEM pane's lists: A turns the icon's second colour on or off - the 360's X, "Toggle
-		Icon"; this front end's keys have no X) */
+		Icon") */
 		if (screen == _h3m_screen_settings_emblem && emblem_lists_on())
 		{
-			h3p.options[_h3m_slot_emblem][2] = (short)!h3p.options[_h3m_slot_emblem][2];
-			h3p.appearance_chosen = TRUE;
-			h3m_emblem_changed = TRUE;
-			appearance_apply();
-			textures_reload();
+			emblem_icon_toggle();
 			break;
 		}
 		/* (a row being changed: A keeps its new value - saved with the profile) */
@@ -7498,8 +7504,8 @@ void h3_menu_update(void)
 			sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
 			return;
 		case _h3m_start:
-			/* (Start on the main menu: Halo 3's settings, as its legend says; on a pane: closed) */
-			if (screen == _h3m_screen_main)
+			/* (Start on the main menu or in a lobby: Halo 3's settings, as their legends say; on a pane: closed) */
+			if (screen == _h3m_screen_main || H3M_IS_LOBBY(screen))
 			{
 				sound_play(H3_MENU_SOUND_START);
 				screen_open(_h3m_screen_settings, 0);
@@ -7533,6 +7539,12 @@ void h3_menu_update(void)
 			}
 			if (screen == _h3m_screen_lobby)
 				sound_play(H3_MENU_SOUND_ERROR);
+			/* (COLORS: "Toggle Icon", its legend's - the emblem icon's second colour on or off) */
+			if (screen == _h3m_screen_settings_colors && !h3m.editing)
+			{
+				emblem_icon_toggle();
+				sound_play(H3_MENU_SOUND_ACCEPT);
+			}
 			break;
 		/* (LB / RB: Change Teams, a team game's) */
 		case _h3m_change_teams:

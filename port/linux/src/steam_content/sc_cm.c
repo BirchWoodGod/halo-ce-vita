@@ -22,6 +22,7 @@ SPDX-License-Identifier: MIT
 #include <string.h>
 
 #include "zlib.h"
+#include "mbedtls/sha1.h"
 
 #define PROTO_MASK 0x80000000u
 /* individual account, desktop instance, public universe, account 0: the steamid before a logon */
@@ -453,6 +454,45 @@ int sc_cm_logon(struct sc_cm *cm, const char *account, const char *refresh_token
 	}
 }
 
+int sc_cm_logon_anonymous(struct sc_cm *cm)
+{
+	unsigned char body[64];
+	struct pb_writer writer;
+	struct sc_message message;
+	long long end;
+
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_varint(&writer, 1, SC_PROTOCOL_VERSION);
+	pb_put_varint(&writer, 3, 0);
+	pb_put_string(&writer, 6, "english");
+	pb_put_varint(&writer, 7, 20);
+	/* (an anonymous user, public universe) */
+	cm->steamid = (1ULL << 56) | (10ULL << 52);
+	if (writer.failed || !sc_cm_send(cm, SC_EMSG_LOGON, body, writer.length, NULL, 0))
+		return 0;
+	end = sc_milliseconds() + CALL_TIMEOUT;
+	for (;;)
+	{
+		long long left = end - sc_milliseconds();
+		int result, eresult;
+
+		if (left <= 0)
+			return 0;
+		result = sc_cm_receive(cm, &message, (int)left);
+		if (result < 0)
+			return cm->logged_off;
+		if (result == 0 || message.emsg != SC_EMSG_LOGON_RESPONSE)
+			continue;
+		eresult = pb_int32(pb_get_number(message.body, message.body_length, 1, SC_RESULT_FAIL));
+		if (eresult != SC_RESULT_OK)
+			return eresult;
+		cm->steamid = pb_get_number(message.header, message.header_length, HEADER_STEAMID, 0);
+		cm->session = pb_int32(pb_get_number(message.header, message.header_length, HEADER_SESSION, 0));
+		cm->heartbeat_seconds = 9;
+		return SC_RESULT_OK;
+	}
+}
+
 int sc_cm_depot_key(struct sc_cm *cm, uint32_t depot, uint32_t app, unsigned char key[32])
 {
 	unsigned char body[32];
@@ -488,5 +528,338 @@ int sc_cm_depot_key(struct sc_cm *cm, uint32_t depot, uint32_t app, unsigned cha
 		memcpy(key, bytes, 32);
 		return SC_RESULT_OK;
 	}
+}
+/* ---------- an app's depot's manifest id, from its product info (PICS) */
+
+/* a KeyValues text's next token: 1 a quoted or bare string (into out), '{'
+or '}' as themselves, 0 at the end. Comments (//) passed over */
+static int kv_token(const char **at, const char *end, char *out, size_t size)
+{
+	const char *p = *at;
+	size_t used = 0;
+
+	for (;;)
+	{
+		while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
+			p++;
+		if (p + 1 < end && p[0] == '/' && p[1] == '/')
+		{
+			while (p < end && *p != '\n')
+				p++;
+			continue;
+		}
+		break;
+	}
+	if (p >= end || !*p)
+	{
+		*at = p;
+		return 0;
+	}
+	if (*p == '{' || *p == '}')
+	{
+		*at = p + 1;
+		return *p;
+	}
+	if (*p == '"')
+	{
+		for (p++; p < end && *p && *p != '"'; p++)
+		{
+			char c = *p;
+
+			if (c == '\\' && p + 1 < end)
+			{
+				c = *++p;
+				c = c == 'n' ? '\n' : c == 't' ? '\t' : c;
+			}
+			if (used + 1 < size)
+				out[used++] = c;
+		}
+		if (p < end && *p == '"')
+			p++;
+	}
+	else
+	{
+		for (; p < end && *p && !strchr(" \t\r\n{}\"", *p); p++)
+		{
+			if (used + 1 < size)
+				out[used++] = *p;
+		}
+	}
+	out[used] = 0;
+	*at = p;
+	return 1;
+}
+
+int sc_appinfo_manifest(const char *text, size_t length, uint32_t depot, const char *branch, uint64_t *manifest)
+{
+	/* (the keys down to here; the depots' place: right under the root, or the root itself) */
+	enum { DEPTH = 16 };
+	char keys[DEPTH][64], key[64], value[64], depot_name[16];
+	const char *at = text, *end = text + length;
+	int depth = 0, kind, encrypted = 0;
+
+	snprintf(depot_name, sizeof(depot_name), "%u", depot);
+	*manifest = 0;
+	while ((kind = kv_token(&at, end, key, sizeof(key))) != 0)
+	{
+		if (kind == '}')
+		{
+			if (depth > 0)
+				depth--;
+			continue;
+		}
+		if (kind == '{')
+			return 0;
+		kind = kv_token(&at, end, value, sizeof(value));
+		if (kind == '{')
+		{
+			if (depth < DEPTH)
+				snprintf(keys[depth], sizeof(keys[0]), "%s", key);
+			depth++;
+			continue;
+		}
+		if (kind != 1)
+			return 0;
+		/* (depots/<depot>/manifests/<branch>/gid; an older text: manifests/<branch> "<gid>") */
+		if (depth >= 3 && depth <= DEPTH && depth - 3 <= 1 && !strcmp(keys[depth - 3], "depots") &&
+			!strcmp(keys[depth - 2], depot_name) && !strcmp(keys[depth - 1], "manifests") && !strcmp(key, branch))
+		{
+			*manifest = strtoull(value, NULL, 10);
+			return *manifest ? 1 : 0;
+		}
+		if (depth >= 4 && depth <= DEPTH && depth - 4 <= 1 && !strcmp(keys[depth - 4], "depots") &&
+			!strcmp(keys[depth - 3], depot_name) && !strcmp(keys[depth - 1], branch) && !strcmp(key, "gid"))
+		{
+			if (!strcmp(keys[depth - 2], "manifests"))
+			{
+				*manifest = strtoull(value, NULL, 10);
+				return *manifest ? 1 : 0;
+			}
+			if (!strcmp(keys[depth - 2], "encryptedmanifests"))
+				encrypted = 1;
+		}
+	}
+	return encrypted ? 2 : 0;
+}
+
+/* a gzipped body unpacked (NUL after it): malloc'ed, or NULL */
+static char *gunzip(const unsigned char *data, size_t length, size_t *out_length, size_t maximum)
+{
+	z_stream stream;
+	size_t capacity = length * 4 + 4096;
+	char *out = NULL;
+	int result = Z_OK;
+
+	memset(&stream, 0, sizeof(stream));
+	if (inflateInit2(&stream, 16 + MAX_WBITS) != Z_OK)
+		return NULL;
+	stream.next_in = (Bytef *)data;
+	stream.avail_in = (uInt)length;
+	while (result != Z_STREAM_END)
+	{
+		char *grown;
+
+		if (capacity > maximum)
+			capacity = maximum;
+		if (stream.total_out + 1 >= capacity && capacity >= maximum)
+			break;
+		grown = (char *)realloc(out, capacity + 1);
+		if (!grown)
+			break;
+		out = grown;
+		stream.next_out = (Bytef *)out + stream.total_out;
+		stream.avail_out = (uInt)(capacity - stream.total_out);
+		result = inflate(&stream, Z_NO_FLUSH);
+		if (result != Z_OK && result != Z_STREAM_END && result != Z_BUF_ERROR)
+			break;
+		if (result == Z_BUF_ERROR && stream.avail_in == 0)
+			break;
+		capacity *= 2;
+	}
+	*out_length = (size_t)stream.total_out;
+	inflateEnd(&stream);
+	if (result != Z_STREAM_END)
+	{
+		free(out);
+		return NULL;
+	}
+	out[*out_length] = 0;
+	return out;
+}
+
+/* whether app info text has the SHA-1 Steam gave for it: Steam's is of the
+text without the closing NUL the answer carries */
+static int text_matches(const unsigned char *text, size_t length, const unsigned char sha[20])
+{
+	unsigned char digest[20];
+
+	if (length && !text[length - 1])
+		length--;
+	return mbedtls_sha1(text, length, digest) == 0 && !memcmp(digest, sha, 20);
+}
+
+/* the next answer of emsg to job within CALL_TIMEOUT: 1 with it in message, 0 none */
+static int wait_for(struct sc_cm *cm, unsigned emsg, uint64_t job, struct sc_message *message)
+{
+	long long end = sc_milliseconds() + CALL_TIMEOUT;
+
+	for (;;)
+	{
+		long long left = end - sc_milliseconds();
+		int result;
+
+		if (left <= 0)
+			return 0;
+		result = sc_cm_receive(cm, message, (int)left);
+		if (result < 0)
+			return 0;
+		if (result == 0 || message->emsg != emsg)
+			continue;
+		{
+			uint64_t target = pb_get_number(message->header, message->header_length, HEADER_JOB_TARGET, 0);
+
+			if (target && target != (uint64_t)-1 && target != job)
+				continue;
+		}
+		return 1;
+	}
+}
+
+int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const char *branch, uint64_t *manifest,
+	char *why, size_t why_size)
+{
+	unsigned char body[64], inner[32];
+	struct pb_writer writer, app_info;
+	struct pb_reader reader;
+	struct pb_field field;
+	struct sc_message message;
+	uint64_t job, token = 0;
+	unsigned char *buffer = NULL, sha[20];
+	size_t buffer_length = 0, sha_length = 0;
+	char host[256] = "";
+	int found;
+
+	*manifest = 0;
+	/* (the app's access token: none needed for most, given to owners for the rest) */
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_varint(&writer, 2, app);
+	job = ++cm->next_job;
+	if (!sc_cm_send(cm, SC_EMSG_PICS_ACCESS_TOKEN, body, writer.length, NULL, job) ||
+		!wait_for(cm, SC_EMSG_PICS_ACCESS_TOKEN_RESPONSE, job, &message))
+	{
+		snprintf(why, why_size, "Steam gave no access token answer");
+		return STEAM_CONTENT_OFFLINE;
+	}
+	pb_reader_init(&reader, message.body, message.body_length);
+	while (pb_next(&reader, &field) == 1)
+	{
+		if (field.number == 3 && field.wire == PB_BYTES &&
+			pb_get_number(field.data, field.length, 1, 0) == app)
+			token = pb_get_number(field.data, field.length, 2, 0);
+	}
+	/* (the app's info: one app, its whole text, one answer) */
+	pb_writer_init(&app_info, inner, sizeof(inner));
+	pb_put_varint(&app_info, 1, app);
+	if (token)
+		pb_put_varint(&app_info, 2, token);
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_bytes(&writer, 2, app_info.data, app_info.length);
+	pb_put_varint(&writer, 3, 0);
+	pb_put_varint(&writer, 7, 1);
+	job = ++cm->next_job;
+	if (writer.failed || app_info.failed || !sc_cm_send(cm, SC_EMSG_PICS_PRODUCT_INFO, body, writer.length, NULL, job))
+	{
+		snprintf(why, why_size, "the app info request could not be sent");
+		return STEAM_CONTENT_OFFLINE;
+	}
+	for (;;)
+	{
+		if (!wait_for(cm, SC_EMSG_PICS_PRODUCT_INFO_RESPONSE, job, &message))
+		{
+			free(buffer);
+			snprintf(why, why_size, "Steam gave no app info");
+			return STEAM_CONTENT_OFFLINE;
+		}
+		pb_get_string(message.body, message.body_length, 8, host, sizeof(host));
+		pb_reader_init(&reader, message.body, message.body_length);
+		while (pb_next(&reader, &field) == 1)
+		{
+			const unsigned char *bytes;
+			size_t length;
+
+			if (field.number != 1 || field.wire != PB_BYTES || pb_get_number(field.data, field.length, 1, 0) != app)
+				continue;
+			if (pb_get_bytes(field.data, field.length, 5, &bytes, &length) && length && !buffer)
+			{
+				buffer = (unsigned char *)malloc(length + 1);
+				if (buffer)
+				{
+					memcpy(buffer, bytes, length);
+					buffer[length] = 0;
+					buffer_length = length;
+				}
+			}
+			if (pb_get_bytes(field.data, field.length, 4, &bytes, &length) && length == 20)
+			{
+				memcpy(sha, bytes, 20);
+				sha_length = 20;
+			}
+		}
+		if (!pb_get_number(message.body, message.body_length, 6, 0))
+			break;
+	}
+	/* (the text checked against the SHA-1 Steam gave for it) */
+	if (buffer && sha_length && !text_matches(buffer, buffer_length, sha))
+	{
+		free(buffer);
+		snprintf(why, why_size, "the app info for app %u does not match its SHA-1", app);
+		return STEAM_CONTENT_FAILED;
+	}
+	/* (too big for the answer: its text from the HTTP host Steam named, gzipped) */
+	if (!buffer && sha_length && host[0] && !strchr(host, '/'))
+	{
+		struct sc_http http;
+		char path[128], error[160];
+		unsigned char *gz = NULL;
+		size_t gz_length = 0;
+		int status, at;
+
+		at = snprintf(path, sizeof(path), "/appinfo/%u/sha/", app);
+		for (sha_length = 0; sha_length < 20; sha_length++)
+			at += snprintf(path + at, sizeof(path) - (size_t)at, "%02x", sha[sha_length]);
+		snprintf(path + at, sizeof(path) - (size_t)at, ".txt.gz");
+		memset(&http, 0, sizeof(http));
+		http.cancel = cm->cancel;
+		status = sc_http_request(&http, host, 1, "GET", path, NULL, NULL, 0, &gz, &gz_length, 16u << 20, error,
+			sizeof(error));
+		sc_http_close(&http);
+		if (status == 200)
+		{
+			buffer = (unsigned char *)gunzip(gz, gz_length, &buffer_length, 64u << 20);
+			if (buffer && !text_matches(buffer, buffer_length, sha))
+			{
+				sc_log("Steam: the app info from %s does not match its SHA-1", host);
+				free(buffer);
+				buffer = NULL;
+			}
+		}
+		else
+			sc_log("Steam: the app info from %s: %s%d", host, status ? "HTTP " : "", status);
+		free(gz);
+	}
+	if (!buffer)
+	{
+		snprintf(why, why_size, "Steam gave no app info for app %u", app);
+		return STEAM_CONTENT_FAILED;
+	}
+	found = sc_appinfo_manifest((const char *)buffer, buffer_length, depot, branch, manifest);
+	free(buffer);
+	if (found != 1)
+	{
+		snprintf(why, why_size, found == 2 ? "depot %u's manifest on %s is encrypted" :
+			"the app info names no manifest for depot %u on %s", depot, branch);
+		return STEAM_CONTENT_FAILED;
+	}
+	return STEAM_CONTENT_OK;
 }
 #endif /* HALO_MCC */

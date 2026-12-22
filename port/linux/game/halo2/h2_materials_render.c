@@ -571,7 +571,19 @@ static char const model_pass_fragment_source[] =
 	"			lm = (h2u[4].w < 1.5 ? rl8 : h2u[4].w < 2.5 ? rl2 : clamp(4.0 * (rl8 - 0.7529), 0.0, 1.0)) *\n"
 	"				h2u[5].w * alpha * clamp(8.0 * dot(n, ls), 0.0, 1.0);\n"
 	"		}\n"
+	/* (bgfx: as Halo 2's combiners hold it - its light colour a combiner
+	constant, 0..1 each channel, and each pass's output held in 0..1 before
+	the framebuffer adds it. Unheld, the sun's light (above 1 on a sunlit
+	level) times the first-person lightmap specular's brightness (up to 6)
+	drew every face of the SMG, battle rifle, magnum and shotgun turned to
+	the camera flat white in the sun. OpenGL keeps the sum as it was) */
+	"#ifdef H2_PASS_HELD\n"
+	"		vec3 held = clamp(cs, 0.0, 1.0) * tint;\n"
+	"		fragment_color = vec4(clamp(held * clamp(s * mask * h2u[6].a, 0.0, 1.0), 0.0, 1.0) +\n"
+	"			clamp(held * clamp(lm, 0.0, 1.0), 0.0, 1.0), 1.0);\n"
+	"#else\n"
 	"		fragment_color = vec4(cs * tint * (s * mask * h2u[6].a + lm), 1.0);\n"
+	"#endif\n"
 	"	}\n"
 	"}\n";
 

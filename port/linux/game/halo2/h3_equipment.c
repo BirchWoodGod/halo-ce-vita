@@ -1092,14 +1092,32 @@ static long h3e_effect_play(struct h3e_deployed const *d, long tag)
 {
 	struct h3e_kind const *kind = &h3e.kinds[d->kind];
 	char const *names[H3E_MAXIMUM_MARKERS];
+	real_point3d points[H3E_MAXIMUM_MARKERS];
+	real_vector3d forwards[H3E_MAXIMUM_MARKERS];
+	real_matrix4x3 const *node;
 	int k;
 
 	if (tag == NONE || !object_try_and_get(d->object_index))
 		return NONE;
+	/* (the markers are the model's own, about its root; an attached effect takes them where they are in the
+	level and keeps them on the node from there. Handed over as the model's they put the effect at the
+	level's origin: none of it was seen. HALO_H3_EQUIPMENT_FX_PLACE=0: as before) */
+	node = h3e_setting_off("HALO_H3_EQUIPMENT_FX_PLACE") ? NULL : object_get_node_matrix(d->object_index, 0);
 	for (k = 0; k < kind->marker_count; k++)
+	{
 		names[k] = kind->marker_name[k];
-	return effect_new_attached_from_markers(tag, d->object_index, d->object_index, 0, kind->marker_count, names, kind->marker_point,
-		kind->marker_forward, 1.0f, 1.0f, NULL, NULL);
+		points[k] = kind->marker_point[k];
+		forwards[k] = kind->marker_forward[k];
+		if (node)
+		{
+			matrix4x3_transform_point(node, &kind->marker_point[k], &points[k]);
+			matrix4x3_transform_normal(node, &kind->marker_forward[k], &forwards[k]);
+			if (normalize3d(&forwards[k]) == 0.0f)
+				forwards[k] = kind->marker_forward[k];
+		}
+	}
+	return effect_new_attached_from_markers(tag, d->object_index, d->object_index, 0, kind->marker_count, names, points, forwards, 1.0f, 1.0f,
+		NULL, NULL);
 }
 
 /* its own effects started on it (h3_effects.inc's made of its attachments

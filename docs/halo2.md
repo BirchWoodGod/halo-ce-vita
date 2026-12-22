@@ -33,10 +33,10 @@ ship: bring your own copy of MCC.
 
 - The 32-bit Linux build and the 64-bit macOS and Linux builds
   (`configure.py --halo2`). Windows doesn't yet.
-- Zanzibar, Ascension, Coagulation and the other multiplayer maps with
-  vehicles play: the level at its lightmaps' full light, its scenery,
-  weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
-  `textures.dat`, with Halo 2's own HUD.
+- Zanzibar, Ascension, Coagulation, Beaver Creek, Midship, Lockout and the
+  other multiplayer maps play: the level at its lightmaps' full light, its
+  scenery, weapons, items and vehicles by Halo 2's rules, its bitmaps read
+  from your `textures.dat`, with Halo 2's own HUD.
 - A multiplayer map has every weapon and vehicle it holds, not only those
   its level places: Coagulation's carbine, beam rifle, energy sword, Brute
   plasma rifle, Scorpion, Wraith and Spectre. Its Scorpion, Wraith and
@@ -47,9 +47,6 @@ ship: bring your own copy of MCC.
   `"gun_turret"` or `"custom"` with counts give those alone.
 - Players wear their Halo 2 emblem on their armour, the Spartan and the
   Elite, and in split screen each player has their own profile's model.
-- Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
-  for now: their tags come out of the level maker damaged, and the game says
-  so instead of loading them.
 - A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
   its crates, drums, tires, pallets, fusion coils and power modules are
   rigid bodies with their physics models' shapes, masses and inertia, on

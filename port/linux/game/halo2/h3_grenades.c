@@ -97,12 +97,6 @@ enum
 
 /* ---------- structures */
 
-struct h3g_damage
-{
-	boolean valid;
-	float radius[2], core, lower, upper, acceleration;
-};
-
 struct h3g_kind
 {
 	short count;
@@ -891,6 +885,24 @@ static void h3g_thrown_update(void)
 }
 
 /* ---------- public code: the game */
+
+void h3_grenades_damage_read(struct h3_cache *cache, long tag, struct h3g_damage *damage)
+{
+	h3g_damage_read(cache, tag, damage);
+}
+
+void h3_grenades_blast(struct h3g_damage const *damage, long base_damage_tag, real_point3d const *at)
+{
+	struct h3g_thrown nobody;
+	long saved = h3g.base_damage_tag;
+
+	memset(&nobody, 0, sizeof(nobody));
+	nobody.owner_object_index = nobody.owner_player_index = NONE;
+	nobody.owner_team_index = NONE;
+	h3g.base_damage_tag = base_damage_tag;
+	h3g_damage(damage, at, &nobody, 0.0f);
+	h3g.base_damage_tag = saved;
+}
 
 /* (a test's "@equip throw <spike|firebomb> [speed]": the made grenade
 thrown from the first local player's head along its aim) */

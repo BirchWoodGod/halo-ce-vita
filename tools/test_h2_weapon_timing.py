@@ -34,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BURST = ROOT / "port" / "linux" / "game" / "halo2" / "h2_burst.c"
 WEAPONS = ROOT / "source" / "items" / "weapons.c"
+PROJECTILES = ROOT / "source" / "items" / "projectiles.c"
+H2_PROJECTILES = ROOT / "port" / "linux" / "game" / "halo2" / "h2_projectiles.c"
 
 
 def read(path):
@@ -70,15 +72,46 @@ def test_the_source_has_the_rule():
 
 
 def test_the_heat_hook_is_a_halo2_hook():
-    lines = [line for line in read(WEAPONS).splitlines() if "h2_weapon_heat_loss" in line]
-    assert lines, "items/weapons.c does not ask for Halo 2's heat loss"
-    for line in lines:
-        assert line.index("HALO2(") < line.index("h2_weapon_heat_loss"), line
+    for name in ("h2_weapon_heat_loss", "h2_burst_trigger_note"):
+        lines = [line for line in read(WEAPONS).splitlines() if name in line]
+        assert lines, f"items/weapons.c does not call {name}"
+        for line in lines:
+            assert line.index("HALO2(") < line.index(name), line
+
+
+def soft_window(recovery, soft, owed=0):
+    """the ticks after the last round in which a press is kept (Halo 2's
+    trigger hands it to a barrel in its soft recovery)"""
+    total = recovery * 30.0
+    hard = math.floor((1.0 - soft) * total) + owed
+    start = 2 + max(hard, 1)
+    return range(start, recovery_interval(recovery, soft, owed))
+
+
+def test_a_press_in_the_soft_recovery_is_kept():
+    assert list(soft_window(0.14, 0.8)) == [3, 4, 5, 6]   # carbine
+    assert list(soft_window(0.05, 1.0)) == [3]            # plasma pistol
+    assert list(soft_window(0.10, 0.0)) == []             # magnum: none
+    text = read(BURST)
+    assert "void h2_burst_trigger_note(long weapon_index, short trigger_index, boolean down)" in text
+    assert "H2_RECOVERY_PENDING_BIT" in text
 
 
 # ---------- the game run
 
 PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+)")
+
+
+def test_a_bolt_not_a_players_is_slower():
+    # ("faster when owned by player": 1.5 times for a player's shot, the
+    # difficulty's rate of fire value for anyone else's)
+    lines = [line for line in read(PROJECTILES).splitlines() if "h2_projectile_owner_speed" in line]
+    assert lines, "items/projectiles.c does not call h2_projectile_owner_speed"
+    for line in lines:
+        assert line.index("HALO2(") < line.index("h2_projectile_owner_speed"), line
+    text = read(H2_PROJECTILES)
+    assert "game_difficulty_get_value(_game_difficulty_value_rate_of_fire) / 1.5f" in text
+    assert "unit.player_index != NONE" in text
 
 
 def probe_script(path):
@@ -95,10 +128,23 @@ def probe_script(path):
                 lines.append(f"{tick} hold 1 {period - 1}")
                 tick += period
             tick += 40
+    tap_start = tick
+    # (two one-tick taps, the second 3..7 ticks after the first: the carbine
+    # keeps it and fires 7 after its first shot)
+    lines.append(f"{tick} cmd @weapon 0 covenant_carbine")
+    tick += 40
+    for gap in range(3, 8):
+        lines.append(f"{tick} hold 1 1")
+        lines.append(f"{tick + gap} hold 1 1")
+        tick += 40
     lines.append(f"{tick} cmd @weapon 0 plasma_rifle")
     lines.append(f"{tick + 60} hold 1 150")
+    # (a plasma rifle bolt the player's, then no one's: 1.5 times Halo 2's
+    # speed, then the difficulty's)
+    lines.append(f"{tick + 400} fire weapons\\plasma_rifle+bullet+2 1")
+    lines.append(f"{tick + 420} fire weapons\\plasma_rifle+bullet+2 0")
     path.write_text("\n".join(lines) + "\n")
-    return tick + 500
+    return tick + 500, tap_start
 
 
 def run(args):
@@ -109,7 +155,7 @@ def run(args):
     for link, target in (("maps", args.halo_maps), ("maps_halo2", args.h2_maps)):
         if not (data / link).exists():
             os.symlink(target, data / link)
-    end = probe_script(work / "probe.txt")
+    end, tap_start = probe_script(work / "probe.txt")
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work / "home"),
         "HALO_DATA_ROOT": str(data), "HALO_SAVE_ROOT": str(work / "save"),
@@ -124,7 +170,8 @@ def run(args):
     }
     subprocess.run([args.game], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    timeout=args.timeout, check=False)
-    rows = [PROBE_LINE.search(line) for line in (work / "logs" / "debug.txt").read_text(errors="replace").splitlines()]
+    log = (work / "logs" / "debug.txt").read_text(errors="replace")
+    rows = [PROBE_LINE.search(line) for line in log.splitlines()]
     rows = [(int(m[1]), m[2], int(m[3]), float(m[5]), int(m[6])) for m in rows if m]
     shots = {}
     previous = None
@@ -150,11 +197,18 @@ def run(args):
                          ("sniper_rifle", recovery_interval(0.50))):
         g = [x for x in gaps(weapon) if x < 40]
         expect(f"{weapon}: fewest ticks between shots", min(g) if g else None, want, want)
+    taps = [t for t in shots.get("covenant_carbine", []) if t > tap_start]
+    pairs = [b - a for a, b in zip(taps, taps[1:]) if b - a < 20]
+    expect("carbine: quick taps kept, shots of a pair apart", sorted(set(pairs)) if pairs else None, [7], [7])
+    expect("carbine: pairs fired", len(pairs), 5, 5)
     hot = [(tick, overheated) for tick, weapon, _, _, overheated in rows if weapon == "plasma_rifle"]
     began = next((t for t, o in hot if o == 1), None)
     ended = next((t for t, o in hot if began is not None and t > began and o == 0), None)
     # (from at most 1.0 to below 0.1 at 0.35 a second: 77 ticks, not 32 at 0.85)
     expect("plasma rifle: ticks overheated", ended - began if began and ended else None, 74, 80)
+    fired = {int(m[1]): float(m[2]) for m in re.finditer(r"h2 probe: fire \S+ \S+ \S+ owned (\d): speed ([0-9.]+)", log)}
+    expect("plasma rifle bolt: a player's, world units a second", fired.get(1), 20.9, 21.1)
+    expect("plasma rifle bolt: no one's, at the difficulty's", fired.get(0), 13.9, 14.1)
     return 1 if failures else 0
 
 

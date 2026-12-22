@@ -58,6 +58,7 @@ enum
 	br-reload-1/2/3) */
 	H2_BURST_RELOAD_WAIT_TICKS = 13,
 	H2_RECOVERY_OWED_BIT = 21,
+	H2_RECOVERY_PENDING_BIT = 22,
 	H2_RECOVERY_CARRY_SHIFT = 24,
 	H2_RECOVERY_CARRY_MASK = 0xF,
 };
@@ -102,19 +103,37 @@ round, then waits its hard recovery, floor((1 - soft) x 30 x recovery)
 ticks and the carried tick when it is owed (at least one tick), then its
 soft recovery, the rest of floor(30 x recovery), and fires the tick after.
 (HALO_H2_RECOVERY_OLD=1: the recovery's own ticks, as before) */
-static real h2_recovery_ticks(long weapon_index, struct weapon_trigger const *trigger, real recovery)
+static real h2_recovery_parts(long weapon_index, struct weapon_trigger const *trigger, real recovery, long *soft_from)
 {
 	struct h2_weapon_fields const *fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
 	real soft = fields ? fields->fire_soft_recovery_fraction : 0.0f;
 	real total = recovery * TICKS_PER_SECOND;
 	long hard, rest;
 
-	if (HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
-		return total;
 	hard = (long)floorf((1.0f - soft) * total);
 	rest = (long)floorf(total) - hard;
 	hard += (long)((trigger->flags >> H2_RECOVERY_OWED_BIT) & 1);
+	/* (the hard part ends 1 + its ticks after the last round; from the
+	tick after, a press is taken and kept - h2_burst_trigger_note) */
+	if (soft_from)
+		*soft_from = 2 + MAX(hard, 1);
 	return (real)(2 + MAX(hard, 1) + rest);
+}
+
+static real h2_recovery_ticks(long weapon_index, struct weapon_trigger const *trigger, real recovery)
+{
+	if (HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
+		return recovery * TICKS_PER_SECOND;
+	return h2_recovery_parts(weapon_index, trigger, recovery, NULL);
+}
+
+/* the trigger's fire recovery, seconds (0: none): its burst's, or a single
+shot weapon's */
+static real h2_recovery_time(long weapon_index, short trigger_index)
+{
+	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
+
+	return definition ? definition->burst_recovery_time : h2_recovery_single_time(weapon_index, trigger_index);
 }
 
 /* (the last round before a recovery) Halo 2's carried fraction: the
@@ -208,6 +227,25 @@ H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
 	struct weapon_datum *weapon;
 	short magazine_index;
 
+	/* (a press kept from the soft recovery: fired once the recovery is
+	over, the trigger let go or not - h2_burst_trigger_note) */
+	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
+	{
+		struct weapon_trigger *trigger;
+
+		weapon = weapon_get(weapon_index);
+		trigger = &weapon->weapon.triggers[trigger_index];
+		if (trigger->flags & ((unsigned long)1 << H2_RECOVERY_PENDING_BIT))
+		{
+			if (weapon->object.parent_object_index == NONE || weapon->weapon.state_timer > 0 ||
+				TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+			{
+				trigger->flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
+			}
+			else if (!definition || !h2_burst_left(trigger))
+				return TRUE;
+		}
+	}
 	if (!definition)
 		return FALSE;
 	weapon = weapon_get(weapon_index);
@@ -234,6 +272,8 @@ H2_ALIGN void h2_burst_fired(long weapon_index, short trigger_index)
 	struct weapon_trigger *trigger;
 	unsigned long left;
 
+	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
+		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
 	if (!definition)
 	{
 		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
@@ -255,8 +295,42 @@ H2_ALIGN void h2_burst_fired(long weapon_index, short trigger_index)
 the weapon cannot go on with) the rounds left are forgotten */
 H2_ALIGN void h2_burst_stop(long weapon_index, short trigger_index)
 {
+	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
+		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
 	if (h2_burst_definition(weapon_index, trigger_index))
 		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)H2_BURST_LEFT_MASK << H2_BURST_LEFT_SHIFT);
+}
+
+/* (weapons.c, every tick, the trigger read) a press during the soft part
+of the recovery is kept and fired once the recovery is over, however short
+the press: Halo 2's trigger hands its press to the barrel whenever the
+barrel is not in its hard recovery (state 2), and the barrel fires it the
+tick after it is idle again (Kirk's Halo 2 decompilation, the weapon
+update). A press in the hard part is not kept: a held one fires when the
+recovery is over, as before. The carbine (soft 0.8) and the plasma pistol
+(all soft) have such a part; the battle rifle, magnum and sniper rifle
+none. HALO_H2_RECOVERY_OLD=1: no press kept */
+H2_ALIGN void h2_burst_trigger_note(long weapon_index, short trigger_index, boolean down)
+{
+	struct weapon_trigger *trigger;
+	real recovery, interval, since;
+	long soft_from;
+
+	if (!down || trigger_index < 0 || trigger_index > 1 || !h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
+		return;
+	recovery = h2_recovery_time(weapon_index, trigger_index);
+	if (recovery <= 0.0f)
+		return;
+	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
+	if (trigger->state != 0 || !(trigger->flags & 1) /* (released since its last shot: weapons.c's bit 0) */ ||
+		(trigger->flags & ((unsigned long)1 << H2_RECOVERY_PENDING_BIT)) || h2_burst_left(trigger))
+	{
+		return;
+	}
+	interval = h2_recovery_parts(weapon_index, trigger, recovery, &soft_from);
+	since = (real)trigger->idle_ticks + 1.0f;
+	if (since >= (real)soft_from && since < interval)
+		trigger->flags |= (unsigned long)1 << H2_RECOVERY_PENDING_BIT;
 }
 
 /* (weapons.c, the idle trigger: an empty magazine's reload) whether the
