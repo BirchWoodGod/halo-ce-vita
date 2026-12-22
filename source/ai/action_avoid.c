@@ -51,7 +51,7 @@ boolean action_avoid_setup(
 {
 	match_assert("c:\\halo\\SOURCE\\ai\\action_avoid.c", 30, state_data);
 	/* port: MCC passengers cannot select independent movement destinations. */
-	if (mcc_seat_blocks_avoidance(actor_index))
+	if (mcc_seat_blocks_avoidance(actor_index) HALO2(|| (HALO2_MODE() && __extension__ ({ boolean h2_seat_blocks_avoidance(long); h2_seat_blocks_avoidance(actor_index); }))))
 		return FALSE;
 	memset(state_data, 0, sizeof(*state_data));
 	return TRUE;
@@ -83,7 +83,7 @@ boolean action_avoid_perform(
 	struct actor_datum *actor = actor_get(actor_index);
 
 	/* port: a script may have seated this MCC actor since avoidance began. */
-	if (mcc_seat_blocks_avoidance(actor_index))
+	if (mcc_seat_blocks_avoidance(actor_index) HALO2(|| (HALO2_MODE() && __extension__ ({ boolean h2_seat_blocks_avoidance(long); h2_seat_blocks_avoidance(actor_index); }))))
 		return TRUE;
 	match_assert("c:\\halo\\SOURCE\\ai\\action_avoid.c", 55, !actor->meta.swarm);
 	if (actor->meta.timeslice)

@@ -660,6 +660,25 @@ static boolean h2_hud_reticle_on_head(short local_player_index, long unit_index,
 	return across_squared < 0.12f * 0.12f;
 }
 
+/* whether the unit's weapon tracks its target as plasma does: its first
+trigger's tracking, Halo 2's weapon tag's, and a biped aimed at (a vehicle
+is not tracked by plasma, h2_projectiles.c) */
+static boolean h2_hud_plasma_tracks(long unit_index, long target_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	struct weapon_definition const *definition;
+
+	if (weapon_index == NONE || !object_try_and_get(weapon_index) || target_index == NONE ||
+		!object_try_and_get_and_verify_type(target_index, _object_mask_biped))
+	{
+		return FALSE;
+	}
+	definition = weapon_definition_get(object_get(weapon_index)->definition_index);
+	return definition->weapon.triggers.count > 0 &&
+		h2_trigger_tracking(TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition)) == _h2_tracking_plasma;
+}
+
 /* whether a friendly unit is under the local player's reticle: in his weapon's
 autoaim range and angle (this engine's aim assist parameters, Halo 2's
 weapon tag's) and in sight. Aim assist itself looks for enemies only. */
@@ -696,7 +715,8 @@ static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_inde
 			continue;
 		}
 		other = unit_get(index);
-		/* (a vehicle by its driver's side; an empty one is no one's friend) */
+		/* (a vehicle by its driver's side; an empty one is no one's friend. The aim test is the driver's: it takes a
+		biped's aim pill, and a vehicle given to it halts the game - 03b's opening, a Warthog driven by a Marine) */
 		if (object_get_type(index) == _object_type_vehicle)
 		{
 			long driver = other->unit.driver_object_index;
@@ -704,7 +724,10 @@ static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_inde
 			if (driver == NONE || driver == unit_index)
 				continue;
 			other = unit_get(driver);
+			index = driver;
 		}
+		if (object_get_type(index) != _object_type_biped)
+			continue;
 		if (game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index) ||
 			(other->unit.player_index == NONE && other->unit.actor_index == NONE))
 		{
@@ -1846,18 +1869,22 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 	struct h2_font_atlas const *atlas;
 	char const *c;
 	real width = 0.0f, pen, line;
+	boolean origin_steps;
 
 	if (!(pixels > 0.0f && pixels < 16.0f))
 		pixels = 1.0f;
 	unit = 1.0f / pixels;
 	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
 		return FALSE;
+	/* (the Xbox disc's Conduit: a glyph steps on by its origin too, as the
+	menus' words do - h2_menu.c's line, h2_menu_make.c's font) */
+	origin_steps = h2_font_files_xbox() && !strncmp(atlas->file, "conduit", 7);
 	for (c = text; *c; c++)
 	{
 		long k = (long)(unsigned char)*c - 32;
 
 		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
-			width += atlas->glyphs[k].advance;
+			width += atlas->glyphs[k].advance + (origin_steps && atlas->glyphs[k].origin_x > 0.0f ? atlas->glyphs[k].origin_x : 0.0f);
 	}
 	/* (the display's pixels from here on) */
 	x *= pixels;
@@ -1884,7 +1911,7 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
 				(real)(g->y + g->height) / (real)atlas->height, color, 0);
 		}
-		pen += g->advance;
+		pen += g->advance + (origin_steps && g->origin_x > 0.0f ? g->origin_x : 0.0f);
 	}
 	return TRUE;
 }
@@ -4365,6 +4392,83 @@ long h2_hud_nav_point_tint_get(void)
 	return h2_hud_nav_tint;
 }
 
+/* (game_engine_render_nav_points) the next nav points a multiplayer
+game's: the player they are drawn for, and the player the goal is about (a
+carrier, the ball's holder; NONE none) */
+static struct
+{
+	boolean on;
+	long viewer_player_index;
+	long subject_player_index;
+} h2_hud_nav_goal;
+
+void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index)
+{
+	h2_hud_nav_goal.on = viewer_player_index != NONE;
+	h2_hud_nav_goal.viewer_player_index = viewer_player_index;
+	h2_hud_nav_goal.subject_player_index = subject_player_index;
+}
+
+/* whether the goal's player is the viewer's enemy: on another team, or
+anyone else in a free for all */
+static boolean h2_hud_nav_goal_hostile(void)
+{
+	struct player_datum *viewer, *subject;
+
+	if (!h2_hud_nav_goal.on || h2_hud_nav_goal.subject_player_index == NONE ||
+		h2_hud_nav_goal.subject_player_index == h2_hud_nav_goal.viewer_player_index ||
+		!(viewer = player_try_and_get(h2_hud_nav_goal.viewer_player_index)) ||
+		!(subject = player_try_and_get(h2_hud_nav_goal.subject_player_index)))
+	{
+		return FALSE;
+	}
+	return !game_engine_has_teams() || viewer->team_index != subject->team_index;
+}
+
+/* (hud_nav_points.c) the level's Halo 2 waypoint arrow for a nav point
+this engine names (its HUD globals' arrow's name: "flag_blue", "ball_blue",
+"target_blue", "crown_blue", "default"): NONE on a level with no Halo 2
+HUD. Halo 2's HUD globals have each kind twice - "_blue" in the HUD's own
+blue, the colour of its campaign's nav points, and "_red" -, and kinds of
+its own (bomb, territories); a goal is drawn red when it is the enemy's:
+the flag a CTF goal shows (only the other team sees it), a carrier or ball
+holder of another team (anyone else in a free for all) */
+short h2_hud_nav_point_arrow(char const *name)
+{
+	extern boolean assault_active(void);
+	char kind[32], arrow[40];
+	char const *end;
+	boolean hostile;
+	short index;
+
+	h2_hud_load();
+	if (!name || !h2_hud.loaded || !h2_hud.waypoint_count)
+		return NONE;
+	/* (a campaign script's: the level's own arrow, by its index) */
+	if (!h2_hud_nav_goal.on)
+		return NONE;
+	end = strrchr(name, '_');
+	snprintf(kind, sizeof(kind), "%.*s", end && (!strcmp(end, "_blue") || !strcmp(end, "_red")) ? (int)(end - name) : (int)strlen(name),
+		name);
+	hostile = h2_hud_nav_goal_hostile();
+	if (h2_hud_nav_tint != NONE)
+		snprintf(kind, sizeof(kind), "%s", "territories");
+	else if (assault_active() && (!strcmp(kind, "flag") || !strcmp(kind, "target")))
+		snprintf(kind, sizeof(kind), "%s", "bomb");
+	else if (!strcmp(kind, "flag"))
+		hostile = TRUE;
+	if (!strcmp(kind, "territories"))
+		snprintf(arrow, sizeof(arrow), "%s", kind);
+	else if (!strcmp(kind, "default"))
+		snprintf(arrow, sizeof(arrow), "%s", hostile ? "default_red" : "default");
+	else
+		snprintf(arrow, sizeof(arrow), "%s_%s", kind, hostile ? "red" : "blue");
+	index = h2_hud_waypoint_index(arrow);
+	if (index == NONE)
+		index = h2_hud_waypoint_index(name);
+	return index;
+}
+
 /* (h2_hud_ally_nav_points) the ally whose emblem the next nav point is */
 static long h2_hud_nav_emblem_player = NONE;
 
@@ -4581,6 +4685,11 @@ int h2_hud_draw(
 	it is red for; only a precision weapon's HUD has a widget for it) */
 	if (state.target && h2_hud_reticle_on_head(local_player_index, unit_index, player_control_get_target_object_index(local_player_index)))
 		state.extra |= 1 << 2;
+	/* (flag 1, "autoaim - plasma": a weapon whose shots track as plasma
+	does - the plasma pistol's - with the enemy it is red for one they can
+	track, a biped: its HUD's tracking reticle then) */
+	if (state.target && h2_hud_plasma_tracks(unit_index, player_control_get_target_object_index(local_player_index)))
+		state.extra |= 1 << 1;
 	/* (Halo 2's engine flags: 0 the campaign alone, 1 the campaign in
 	co-op, 2 a free for all, 3 a team game) */
 	state.engine = game_engine_running() ? (game_engine_has_teams() ? 1 << 3 : 1 << 2) : game_is_cooperative() ? 1 << 1 : 1 << 0;

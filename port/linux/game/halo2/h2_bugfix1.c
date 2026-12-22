@@ -323,6 +323,11 @@ the eye vector's own, so N.E = N.xT3 with both made unit vectors. (Its xT1 is no
 in the surface's own frame. Taken for the eye vector, a window seen head on came out glancing - Zanzibar's base
 windows and Headlong's high-rise windows drew in their glancing tint and brightness, darker - and Lockout's floor
 one flat value from every side. HALO_H2_GLASS_FACING=0: that term again, a test.)
+The pass takes the vertex program's fog term - what is left of the surface through the fog, 1 where there is
+none - into both halves: the reflection and glow times it, and the cover times it. Glass deep in fog thins away to
+what is behind it, which has its fog already; without the term a far pane shone through the haze at full strength.
+The engine's flat reflection vertex program gives that term in its colour's alpha (xD0.a: one less the atmospheric
+density, times one less the planar). HALO_H2_GLASS_FOG=0: without it, a test.
 Nothing in it is lit: no lightmap, no vertex light. The level's writer (h2_weapons.c, h2w_shell_shader_write) makes
 the glass this engine's glass shader, and that drew it in two passes of its own: the reflection added, then the
 alpha blend map as a diffuse map times a detail map - the slot the specular map was kept in - times the lightmap.
@@ -336,7 +341,7 @@ coordinates, xT2 the normal, xT3 the eye vector mirrored in the surface (the eng
 vertex program). h2u[1] environment colour, opacity; h2u[2] alpha blend colour, a debug view; h2u[3] tint and
 brightness facing, h2u[4] glancing; h2u[5] the specular map's and the alpha blend map's scales; h2u[6] the
 illumination colour, whether the facing term is the earlier one (a test); h2u[7] the illumination map's scale, a
-fade (active camouflage) */
+fade (active camouflage), whether the fog term is taken */
 static char const h2bf_glass_fragment_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -361,9 +366,11 @@ static char const h2bf_glass_fragment_source[] =
 	"	vec3 cube = clamp(texture(tex3, xT3.xyz).rgb * h2u[1].rgb, 0.0, 1.0);\n"
 	"	float facing = clamp(dot(normalize(h2u[6].a > 0.5 ? xT1.xyz : xT3.xyz), normalize(xT2.xyz)), 0.0, 1.0);\n"
 	"	vec4 tint = clamp(mix(h2u[4], h2u[3], facing), 0.0, 1.0);\n"
-	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0);\n"
-	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
+	"	float fog = mix(1.0, clamp(xD0.a, 0.0, 1.0), h2u[7].w);\n"
+	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0) * fog;\n"
+	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) * fog + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
 	"	float brightness = tint.a * h2u[7].z;\n"
+	"	if (h2u[2].a > 5.5) { fragment_color = vec4(vec3(clamp(xD0.a, 0.0, 1.0)), 1.0); return; }\n"
 	"	if (h2u[2].a > 4.5) { fragment_color = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); return; }\n"
 	"	if (h2u[2].a > 3.5) { fragment_color = vec4(vec3(facing), 1.0); return; }\n"
 	"	if (h2u[2].a > 2.5) { fragment_color = vec4(cube, 1.0); return; }\n"
@@ -398,6 +405,15 @@ static boolean h2bf_glass_marked(void const *glass)
 		on = h2_bugfix1_switch("GLASS_PASS");
 	return on && glass && halo2_mode_active() && !halo3_mode_active() &&
 		!memcmp((unsigned char const *)glass + GLASS_MARK, "H2GL", 4) && !memcmp((unsigned char const *)glass + GLASS_MARK_2, "H2G2", 4);
+}
+
+static boolean h2bf_glass_fog(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !getenv("HALO_H2_GLASS_FOG") || atoi(getenv("HALO_H2_GLASS_FOG")) != 0;
+	return on != 0;
 }
 
 static boolean h2bf_glass_facing_earlier(void)
@@ -437,6 +453,7 @@ boolean halo2_glass_pass_set(void const *glass, float fade)
 	uniforms[5][3] = h2bf_glass_facing_earlier() ? 1.0f : 0.0f;
 	memcpy(&uniforms[6][0], g + GLASS_SCALES + 16, 2 * sizeof(float));
 	uniforms[6][2] = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
+	uniforms[6][3] = h2bf_glass_fog() ? 1.0f : 0.0f;
 	halo_custom_fragment_program(h2bf_glass_fragment_source, &uniforms[0][0], 7);
 	h2bf_glass_program_set = TRUE;
 	return TRUE;

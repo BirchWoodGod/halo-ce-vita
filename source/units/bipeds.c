@@ -4011,7 +4011,7 @@ static void biped_update_moving(
 				if (biped->unit.player_index != NONE)
 				{
 					body_stun_scale =
-						player_get(biped->unit.player_index)->speed_multiplier;
+						player_get(biped->unit.player_index)->speed_multiplier; HALO2({ real h3_gameplay_powerup_speed(long, long); /* port: a Halo 3 level's custom powerup (h3_gameplay.c) */ body_stun_scale *= h3_gameplay_powerup_speed(biped->unit.player_index, biped_index); })
 				}
 
 				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })

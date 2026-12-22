@@ -743,6 +743,13 @@ real h2_vehicle_boost_value(long vehicle_index)
 	/* (a test's: HALO_H2_BOOST_SHOW 0..1 the glow's power whatever the driver does) */
 	if (HALO_ENV_ONCE("HALO_H2_BOOST_SHOW"))
 		return (real)atof(HALO_ENV_ONCE("HALO_H2_BOOST_SHOW"));
+	/* (a Halo 3 level's boosts are h3_spec_vehicles.c's) */
+	if (h2vb.halo3)
+	{
+		extern boolean h3_spec_vehicle_boosting(long vehicle_index);
+
+		return h3_spec_vehicle_boosting(vehicle_index) ? 1.0f : 0.0f;
+	}
 	if (!h2vb.halo2 || h2vb.scenario != global_scenario_index || (slot = h2vb_slot(vehicle_index, FALSE)) == NONE)
 		return 0.0f;
 	return h2vb.vehicles[slot].power;

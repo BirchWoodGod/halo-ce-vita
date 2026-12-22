@@ -670,7 +670,7 @@ void first_person_weapon_draw(
 							model_node_matrices,
 							HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index),
 							first_person_weapon->node_matrices,
-							first_person_weapon->hands_node_remapping_table);
+							first_person_weapon->hands_node_remapping_table); HALO2({ extern void const *h3_gameplay_shield_hands(long, real const **, real const **); real const *hand_colours, *hand_values; void const *hand_shader = h3_gameplay_shield_hands(unit_index, &hand_colours, &hand_values); /* port: Halo 3's shield over the hands (h3_gameplay.c) */ if (hand_shader) { model_effect.modifier_shader= (void *)hand_shader; model_effect.modifier_animation.colors= (void *)hand_colours; model_effect.modifier_animation.values= (void *)hand_values; } })
 						render_model(
 							first_person_interface->hands.index,
 							0.0f,
@@ -686,7 +686,7 @@ void first_person_weapon_draw(
 							0,
 							FLAG(_render_model_first_person_bit));
 					}
-					HALO2({ void h2_dual_fp_draw(long, struct render_lighting const *, struct render_model_effect const *); /* port: a dual wielder's left weapon in first person (h2_dual_fp.c) */ h2_dual_fp_draw(unit_index, lighting, &model_effect); })
+					HALO2(model_effect.modifier_shader= NULL;) HALO2({ void h2_dual_fp_draw(long, struct render_lighting const *, struct render_model_effect const *); /* port: a dual wielder's left weapon in first person (h2_dual_fp.c) */ h2_dual_fp_draw(unit_index, lighting, &model_effect); })
 				}
 			}
 		}

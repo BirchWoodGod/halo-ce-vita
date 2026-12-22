@@ -59,10 +59,14 @@ enum halo_keyboard_action
 	it takes it, pressed it drops the one held (it never switches weapons, as
 	the switch weapon key held does); the left weapon's trigger, in place of
 	the grenade key's while two weapons are held (with no key, the grenade
-	key's, as before); Halo 3's equipment, with the flashlight key's */
+	key's, as before); Halo 3's equipment, with the flashlight key's; the left
+	weapon's reload, which when it has a key leaves the reload key the right
+	weapon's alone while two are held (with no key, the reload key reloads
+	both, as before) */
 	HALO_KEYBOARD_DUAL_WIELD,
 	HALO_KEYBOARD_FIRE_LEFT,
 	HALO_KEYBOARD_EQUIPMENT,
+	HALO_KEYBOARD_RELOAD_LEFT,
 #endif
 	NUMBER_OF_HALO_KEYBOARD_ACTIONS
 };

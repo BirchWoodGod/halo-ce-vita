@@ -6830,7 +6830,7 @@ void game_engine_render_nav_points(
 							local_player_index,
 							&head_position,
 							&global_goal[goal_index].position,
-							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ })
+							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ h2_hud_nav_point_goal(player_index, global_goal[goal_index].ignore_player_index); /* port: Halo 2's arrow of its kind, red an enemy's (h2_hud.c) */ })
 
 						/* port: nav points in view only have no arrow at the
 						screen's edge, and Headhunter's skull falls back to
@@ -6841,7 +6841,7 @@ void game_engine_render_nav_points(
 							global_goal[goal_index].nav_index,
 							render_type,
 							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
-							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE);)
+							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE); h2_hud_nav_point_goal(NONE, NONE);)
 					}
 				}
 			}

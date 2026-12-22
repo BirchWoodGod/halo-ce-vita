@@ -61,6 +61,7 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 		h2w.grenade_scale[k] = 0.0f;
 		memset(&h2w.grenade_data[k], 0, sizeof(h2w.grenade_data[k]));
 	}
+	h2w_model_begin(&h2w.custom_powerup);
 	for (k = 0; k < H2W_POWERUP_COUNT; k++)
 	{
 		h2w_model_begin(&h2w.powerups[k]);
@@ -502,6 +503,9 @@ long h3_sandbox_grenade(struct h3_sandbox const *sandbox, char const *h3_path)
 		if (!strcmp(slash ? slash + 1 : h3_path, h2w.extra_grenade[k].name))
 			return sandbox->weapons_first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k;
 	}
+	/* (the custom powerup: an equipment of the sandbox's too) */
+	if (h2w.custom_powerup.model != NONE && !strcmp(h3_path, H3W_CUSTOM_POWERUP))
+		return sandbox->weapons_first + h2w_custom_powerup_first();
 	return NONE;
 }
 

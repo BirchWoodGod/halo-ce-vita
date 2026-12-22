@@ -447,12 +447,19 @@ H2_ALIGN static long material_bitmap(struct h2_cache *cache, long const *bitmaps
 	return bitmaps[index];
 }
 
-/* a vertex constant as a map's scale: x y positive, z w 0 (else 1 1) */
+/* a vertex constant as a map's scale: x y positive (else 1 1). Its z w are
+the map's offset, which a template adds after the scale - Midship's
+cov_machine_a's base 1 by 2 has 1 1 there, and was read as 1 by 1. The
+offset is not taken. HALO_H2_SCALE_OLD=1: z w 0 only, as before */
 H2_ALIGN static void material_scale(float const (*constants)[4], long count, int index, float scale[2])
 {
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SCALE_OLD") != NULL;
 	scale[0] = scale[1] = 1.0f;
 	if (index >= 0 && index < count && constants[index][0] > 0.0f && constants[index][1] > 0.0f &&
-		constants[index][3] == 0.0f)
+		(!old || constants[index][3] == 0.0f))
 	{
 		scale[0] = constants[index][0];
 		scale[1] = constants[index][1];

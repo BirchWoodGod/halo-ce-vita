@@ -1115,6 +1115,9 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 			if (*c == 't') halo2_test_keys |= 1UL << HALO_KEYBOARD_FLASHLIGHT;
 			if (*c == 'k') halo2_test_keys |= 1UL << HALO_KEYBOARD_DUAL_WIELD;
 			if (*c == 'l') halo2_test_keys |= 1UL << HALO_KEYBOARD_FIRE_LEFT;
+			/* (reload, and the left weapon's reload) */
+			if (*c == 'r') halo2_test_keys |= 1UL << HALO_KEYBOARD_RELOAD;
+			if (*c == 'o') halo2_test_keys |= 1UL << HALO_KEYBOARD_RELOAD_LEFT;
 			if (*c == 'q') halo2_test_keys |= 1UL << HALO_KEYBOARD_EQUIPMENT;
 		}
 		ph_probe.keys_ticks = n;

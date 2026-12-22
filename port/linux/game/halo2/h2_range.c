@@ -2257,6 +2257,33 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	if (!strcmp(word, "roll"))
+	{
+		/* "roll NAME DEG": a layout thing turned DEG degrees about its forward and stilled (180: on its roof, 90: on its side) */
+		char name[32];
+		float degrees;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f", name, &degrees) == 2 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real_vector3d forward = object->object.forward, up = object->object.up;
+			real_point3d at = object->object.position;
+			real angle = degrees * (real)(3.14159265358979 / 180.0);
+
+			rotate_vector_about_axis(&up, &forward, (real)sin(angle), (real)cos(angle));
+			normalize3d(&up);
+			at.z += 1.0f;
+			object_set_position(thing->object_index, &at, &forward, &up);
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+			/* (woken, so it falls to the ground) */
+			object->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("range: roll %s %.0f: up %.3f %.3f %.3f", name, degrees, (double)up.i, (double)up.j, (double)up.k);
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "blast"))
 	{
 		char what[160] = "";
@@ -2480,6 +2507,42 @@ static boolean line_start(char const *line)
 			TR.object_index = thing->object_index;
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
+	}
+	if (!strcmp(word, "shot"))
+	{
+		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
+		char name[64], command[80];
+
+		if (sscanf(line, "%*s %63s", name) == 1)
+		{
+			snprintf(command, sizeof(command), "@shot %s", name);
+			h2_range_inject(command, 1);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "standby"))
+	{
+		/* "standby NAME D BEARING": the player put on the ground D wu from a layout thing's centre, BEARING degrees left
+		of its heading, facing it */
+		char name[32];
+		float d, bearing;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f", name, &d, &bearing) == 3 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index) && player_unit_get())
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real heading = (real)atan2(object->object.forward.j, object->object.forward.i) + bearing * (real)(3.14159265358979 / 180.0);
+			real_point3d at = object->object.bounding_sphere_center;
+
+			at.x += d * (real)cos(heading);
+			at.y += d * (real)sin(heading);
+			if (!ground_at(&at, 2.0f))
+				at.z = object->object.position.z;
+			player_stand(&at, heading + (real)3.14159265358979);
+			platform_log("range: standby %s %.2f %.0f: at %.3f %.3f %.3f", name, d, bearing, (double)at.x, (double)at.y, (double)at.z);
+		}
+		return FALSE;
 	}
 	if (!strcmp(word, "stand"))
 	{
@@ -2958,7 +3021,9 @@ static boolean line_update(void)
 			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
 			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; round 1's
 			test_input_hold_melee alone never reached the unit) */
-			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0) |
+			/* (action: the action button - a seat, a pick up, a flip) */
+			(trace_press_now(t, "action") ? FLAG(_unit_control_action_bit) : 0);
 		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
 		{
 			extern void test_input_hold_melee(int hold);
@@ -2996,6 +3061,10 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		/* (a vehicle's up and spin: a flip back over, a roll) */
+		if (o->object.type == _object_type_vehicle)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " up %.3f spin %.3f", (double)o->object.up.k,
+				(double)magnitude3d(&o->object.angular_velocity) * RANGE_TICKS_PER_SECOND);
 		if (TR.also[0])
 		{
 			struct range_thing *also = thing_find(TR.also);

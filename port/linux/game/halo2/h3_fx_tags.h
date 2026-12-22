@@ -96,6 +96,7 @@ enum
 	H3FXT_PRT3_DEFINITION = 0x3C,           /* (its render method) */
 	H3FXT_PRT3_OPTIONS = 0x4C,
 	H3FXT_PRT3_PARAMETERS = 0x58,
+	H3FXT_PRT3_ASPECT = 0x7C,
 	H3FXT_PRT3_COLOR = 0x9C,
 	H3FXT_PRT3_INTENSITY = 0xBC,
 	H3FXT_PRT3_ALPHA = 0xDC,
@@ -259,9 +260,10 @@ struct h3fxt_particle
 	unsigned long address;
 	unsigned long appearance;
 	short billboard, first_sequence, sequence_count;
+	float edge_fade[2];   /* (appearance bit 12) its angle fade: range, cutoff, degrees */
 	float center[2];
 	long model;                 /* (its particle model, NONE) */
-	struct h3fxt_function color, intensity, alpha, frame, palette;
+	struct h3fxt_function color, intensity, alpha, frame, palette, aspect;
 };
 boolean h3fxt_particle_read(struct h3_cache *cache, long prt3, struct h3fxt_particle *p);
 
