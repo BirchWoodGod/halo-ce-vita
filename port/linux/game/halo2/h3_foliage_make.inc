@@ -124,12 +124,12 @@ H3_ALIGN static void foliage_forget(void)
 
 /* (rfix10, the rfix9 audit's M2) whether the make keeps the decorators for the instanced draw - else rfix6's baked sets:
 the round on, the draw able to run (h3_foliage_draw_possible: the GL side there with a 4.5 context, the frame pass
-switched on) and a 360 map (the placement layout read). The instanced plants' slots (RF-4,
+switched on), on a 360 map or an MCC one (foliage_placement_read reads both layouts). The instanced plants' slots (RF-4,
 foliage_keys_alias) follow foliage_wanted alone, so the level's object kinds do not depend on the window count */
 H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
 {
 	static int logged = -1;
-	boolean wanted = foliage_wanted(build) && h3_cache_is_x360(build->cache) && h3_foliage_draw_possible();
+	boolean wanted = foliage_wanted(build) && h3_foliage_draw_possible();
 
 	if (foliage_wanted(build) && logged != (int)wanted)
 	{
@@ -243,20 +243,23 @@ minimum); the variant = the 4th 16-bit word's high byte (stored 6 = turned 5), t
 turned 4: the wind sets' sway, the sun sets' sun share); the quaternion x y z w = stored 11, 10, 9, 8 = turned 8, 9, 10,
 11, signed bytes / 127, not normalised (|q|^2 is the size, A1); the light: red, green, blue = stored 15, 14, 13 = turned
 12, 13, 14, the shared exponent e = stored 12 = turned 15, light = 2^((e - 127) / 4) x RGB / 255 (A1, A3: the bytes are
-the light itself). rfix9 read the colour bytes the other way round (B G R), took e as the size (s / 128) and multiplied
-the colour by the lightmap's light under the placement: all withdrawn by the spec */
-H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned char const *group, struct foliage_placement *p)
+the light itself). MCC's record (little-endian, measured against the disc's Valhalla, the same placements record for
+record): x, y, z at 0, 2, 4, the weight at 6, the variant at 7, the quaternion x y z w at 8..11 unsigned, (b - 127.5) /
+127.5, the light and its exponent at 12..15 as the turned 360 record has them. rfix9 read the colour bytes the other
+way round (B G R), took e as the size (s / 128) and multiplied the colour by the lightmap's light under the placement:
+all withdrawn by the spec */
+H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned char const *group, boolean x360, struct foliage_placement *p)
 {
 	float scale = exp2f((x[15] - 127) / 4.0f) / 255.0f;
 	int c;
 
-	p->position[0] = readf(group + 8) + (unsigned short)read16(x + 2) * readf(group + 0x18);
-	p->position[1] = readf(group + 12) + (unsigned short)read16(x) * readf(group + 0x1C);
-	p->position[2] = readf(group + 16) + (unsigned short)read16(x + 6) * readf(group + 0x20);
-	p->variant = x[5];
-	p->weight = x[4] / 256.0f;
+	p->position[0] = readf(group + 8) + (unsigned short)read16(x + (x360 ? 2 : 0)) * readf(group + 0x18);
+	p->position[1] = readf(group + 12) + (unsigned short)read16(x + (x360 ? 0 : 2)) * readf(group + 0x1C);
+	p->position[2] = readf(group + 16) + (unsigned short)read16(x + (x360 ? 6 : 4)) * readf(group + 0x20);
+	p->variant = x[x360 ? 5 : 7];
+	p->weight = x[x360 ? 4 : 6] / 256.0f;
 	for (c = 0; c < 4; c++)
-		p->q[c] = (signed char)x[8 + c] / 127.0f;
+		p->q[c] = x360 ? (signed char)x[8 + c] / 127.0f : (x[8 + c] - 127.5f) / 127.5f;
 	for (c = 0; c < 3; c++)
 		p->light[c] = x[12 + c] * scale;
 }
@@ -291,7 +294,7 @@ struct foliage_dump
 	double exponent_sum;
 };
 
-H3_ALIGN static void foliage_dump_add(struct foliage_dump *d, unsigned char const *x)
+H3_ALIGN static void foliage_dump_add(struct foliage_dump *d, unsigned char const *x, boolean x360)
 {
 	int b, way, order;
 
@@ -305,7 +308,11 @@ H3_ALIGN static void foliage_dump_add(struct foliage_dump *d, unsigned char cons
 		double q2 = 0.0;
 
 		for (b = 8; b < 12; b++)
-			q2 += ((signed char)x[b] / 127.0) * ((signed char)x[b] / 127.0);
+		{
+			double v = x360 ? (signed char)x[b] / 127.0 : (x[b] - 127.5) / 127.5;
+
+			q2 += v * v;
+		}
 		d->size_sum += q2;
 		if (q2 < d->size_lo)
 			d->size_lo = q2;
@@ -508,9 +515,20 @@ H3_ALIGN static void foliage_collect(struct build *build)
 						corner[c][3 + e] = bounds[6 + 2 * e] + (unsigned short)read16(x + o[3 + e]) / 65535.0f * (bounds[7 + 2 * e] - bounds[6 + 2 * e]);
 					/* (render11, render-foliage RF-6a: the normal - bytes 12..15 one big-endian word (the 360's buffer is held
 					word-swapped here, so read as it reads): x bits 0..9 signed, y 10..20, z 21..31 signed, normalised. The
-					non-360 layout's is not known: 0, no sun term) */
+					MCC's: three signed 16-bit words at 12, 14, 16 over 32767, measured against the disc's) */
 					corner[c][5] = corner[c][6] = corner[c][7] = 0.0f;
-					if (x360 && vb->stride >= 16)
+					if (!x360 && vb->stride >= 18)
+					{
+						float n[3], len;
+
+						for (e = 0; e < 3; e++)
+							n[e] = read16(x + 12 + 2 * e) / 32767.0f;
+						len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+						if (len > 1e-6f)
+							for (e = 0; e < 3; e++)
+								corner[c][5 + e] = n[e] / len;
+					}
+					else if (x360 && vb->stride >= 16)
 					{
 						unsigned long word = (unsigned long)read32(x + 12);
 						long nx = (long)(word & 0x3FF), ny = (long)((word >> 10) & 0x7FF), nz = (long)((word >> 21) & 0x7FF);
@@ -595,8 +613,8 @@ H3_ALIGN static void foliage_collect(struct build *build)
 				int c;
 
 				if (dumps)
-					foliage_dump_add(&dumps[set_of], x);
-				foliage_placement_read(x, e, &p);
+					foliage_dump_add(&dumps[set_of], x, x360);
+				foliage_placement_read(x, e, x360, &p);
 				/* (A1: the mesh turned by the quaternion as stored, so sized by its squared length; the program is
 				given it of unit length and the size apart) */
 				for (c = 0; c < 4; c++)
