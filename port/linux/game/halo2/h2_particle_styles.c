@@ -31,6 +31,7 @@ enum
 	STYLE_ALPHA = 0x150,
 	STYLE_GRAVITY = 0x7C,   /* (reserved7C) */
 	STYLE_DRAG = 0x94,      /* (reserved94) */
+	STYLE_BEAM = 0xAE,      /* (padAE) 1 a piece of a beam: the flags' byte is full */
 	STYLE_MESH = 0x34,      /* (reserved34) a particle model's mesh's address, 0 none */
 	/* an attached particle system (h2_particle_child): the child's tag
 	index after the colour samples; its rate a tick after the distortion
@@ -106,6 +107,7 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 		p[STYLE_FLAGS + 2] = (unsigned char)(signed char)(bias < 0.0f ? bias - 0.5f : bias + 0.5f);
 	}
 	p[STYLE_FLAGS + 3] = 0;
+	p[STYLE_BEAM] = (style->flags & H2_PARTICLE_STYLE_BEAM) != 0;
 	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
 	if (style->edge_fade[0] > 0.0f)
 	{
@@ -218,6 +220,19 @@ int h2_particle_style_vertical(void const *definition)
 
 	memcpy(&mark, p + STYLE_MARK, 4);
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) && !HALO_ENV_ONCE("HALO_H2_NO_VERTICAL");
+}
+
+int h2_particle_style_beam(void const *definition, float *along)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_BEAM])
+		return 0;
+	if (along)
+		memcpy(along, p + STYLE_DRAG, 4);
+	return 1;
 }
 
 float h2_particle_style_sort_bias(void const *definition)

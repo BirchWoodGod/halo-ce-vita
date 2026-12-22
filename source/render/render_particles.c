@@ -266,6 +266,7 @@ static boolean render_particle_place(
 			node_matrix,
 			&particle->direction,
 			direction);
+		HALO2(if (TEST_FLAG(particle->flags, _particle_datum_attached_to_local_player_bit)) { extern void h3_beam_first_person_aim(void const *definition, long object_index, real_point3d const *eye, real_vector3d const *forward, real_vector3d const *up, real_point3d *position, real_vector3d *direction); /* port: a Halo 3 beam's pieces, from the muzzle to what the crosshair is on */ h3_beam_first_person_aim(particle_definition_get(particle->definition_index), particle->object_index, &render.camera.position, &render.camera.forward, &render.camera.up, position, direction); })
 	}
 	else
 	{
@@ -707,7 +708,7 @@ void render_particles(
 					owned_by_local_player &&
 					TEST_FLAG(
 						particle->flags,
-						_particle_datum_dont_draw_third_person_bit);
+						_particle_datum_dont_draw_third_person_bit) HALO2(&& __extension__ ({ int h2_particle_style_beam(void const *definition, float *along); /* port: a Halo 3 beam's pieces in the level's depth: a wall ends them */ !h2_particle_style_beam(particle_definition_get(particle->definition_index), NULL); }));
 				if (!rendered_particle->attached_to_first_person_weapon &&
 					particle->object_index == NONE)
 				{

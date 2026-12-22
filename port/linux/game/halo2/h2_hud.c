@@ -39,6 +39,7 @@ the screen in four mirrored quarters, dim, red).
 */
 
 #include "cseries.h"
+#include "h3_forge_ui.h"
 #include "h2_hud.h"
 #include "h2_medals.h"
 #include "render_epoch.h"
@@ -3774,7 +3775,12 @@ int h2_hud_weapon_pickup_text(long definition_index, long count, int ammunition,
 {
 	long k = h2_hud_weapon_entry(definition_index);
 	wchar_t const *pack;
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
 
+	/* (a Halo 3 level's weapon: the map's own line for it, not its
+	stand-in's) */
+	if (name && !strncmp(name, "h2\\weapons\\h3_", 14))
+		return h3_forge_ui_weapon_line(name + 14, count, ammunition != 0, out, (int)out_count);
 	if (k == NONE || out_count < 2)
 		return FALSE;
 	/* (the map's own lines first: picked up, the singular and plural

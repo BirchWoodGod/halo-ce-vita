@@ -70,6 +70,7 @@ boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if
 boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
 boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret, struct h3_forge_ui_keyboard const *keyboard) { (void)title; (void)description; (void)name; (void)caret; (void)keyboard; return FALSE; }
+boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size) { (void)weapon; (void)count; (void)ammunition; (void)out; (void)size; return FALSE; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
 boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
@@ -206,6 +207,14 @@ struct h3fu_string
 	unsigned long offset;
 };
 
+enum { H3FU_MAXIMUM_WEAPONS = 64 };
+
+struct h3fu_weapon
+{
+	char name[40];
+	unsigned long picked_up;     /* (a string id) */
+};
+
 struct h3fu_category
 {
 	char name[32];               /* (its datasource name: "weapons") */
@@ -246,6 +255,8 @@ static struct
 	long string_count;
 	char *string_data;
 	unsigned long string_data_size;
+	struct h3fu_weapon weapons[H3FU_MAXIMUM_WEAPONS];
+	long weapon_count;
 } h3fs_sets[2], *h3fs_set = &h3fs_sets[0];
 
 /* (the level's; the second mainmenu.map's, for the carnage report) */
@@ -487,6 +498,44 @@ static char const *string_raw(struct h3fu_screen const *screen, unsigned long id
 		if (h3fs.strings[i].id == id)
 			return h3fs.string_data + h3fs.strings[i].offset;
 	return NULL;
+}
+
+/* the weapons' "picked up" message string ids (weap 0x118, among its item
+messages; 0x10 on in an ODST map), by the last part of their tags' names */
+static void weapon_lines_read(struct h3fu_raw *raw)
+{
+	long i;
+
+	for (i = 0; i < raw->tag_count && i < raw->name_count && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
+	{
+		unsigned short g = be16(raw->tags + 8 * i);
+		unsigned char ids[0x14];
+		unsigned long at, k;
+		char const *name, *slash;
+
+		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != 'weap' ||
+			raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+			continue;
+		at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
+		if (at >= raw->debug_size || !memchr(raw->debug + at, 0, raw->debug_size - at) ||
+			!raw_at(raw, raw_v2f(raw, be32(raw->tags + 8 * i + 4)) + 0x118, sizeof(ids), ids))
+			continue;
+		name = (char const *)raw->debug + at;
+		slash = strrchr(name, '\\');
+		for (k = 0; k <= 0x10; k += 0x10)
+		{
+			char const *text = string_raw(NULL, be32(ids + k));
+
+			if (text && !strncmp(text, "Picked up ", 10))
+			{
+				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
+
+				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : name);
+				w->picked_up = be32(ids + k);
+				break;
+			}
+		}
+	}
 }
 
 /* (a string with a token this does not fill - <budget-spent/> -: FALSE) */
@@ -1205,8 +1254,9 @@ static void h3fs_load(void)
 	if (!level_map_name(name, sizeof(name)) || !raw_open(&raw, name))
 		return;
 	strings_read(&raw);
+	weapon_lines_read(&raw);
 	raw_close(&raw);
-	platform_log("h3 forge ui: %s: %ld English strings", name, h3fs.string_count);
+	platform_log("h3 forge ui: %s: %ld English strings, %ld weapons' pickup lines", name, h3fs.string_count, h3fs.weapon_count);
 }
 
 static void h3fu_load(void)
@@ -1964,6 +2014,67 @@ boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_
 	h3fs.string_data = kept_data;
 	h3fs.string_data_size = kept_size;
 	return done;
+}
+
+/* a string's words with its count token (a private-use letter) the count */
+static boolean weapon_line_wide(char const *raw, long count, wchar_t *out, int size)
+{
+	wchar_t text[H3FU_TEXT];
+	char number[16];
+	long k, d, n = 0;
+
+	wide_from_utf8(text, H3FU_TEXT, raw);
+	snprintf(number, sizeof(number), "%ld", count);
+	for (k = 0; text[k]; k++)
+	{
+		if (n + (long)sizeof(number) >= size)
+			return FALSE;
+		if (text[k] >= 0xE000 && text[k] < 0xF900)
+		{
+			for (d = 0; number[d]; d++)
+				out[n++] = (wchar_t)number[d];
+		}
+		else
+			out[n++] = text[k];
+	}
+	out[n] = 0;
+	return n > 0;
+}
+
+boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
+{
+	char const *line = NULL, *name, *found = NULL;
+	long i;
+
+	if (!weapon || size < 32)
+		return FALSE;
+	h3fs_load();
+	for (i = 0; i < h3fs.weapon_count && !line; i++)
+	{
+		if (!strcmp(h3fs.weapons[i].name, weapon))
+			line = string_raw(NULL, h3fs.weapons[i].picked_up);
+	}
+	if (!line)
+		return FALSE;
+	if (!ammunition)
+		return weapon_line_wide(line, count, out, size);
+	/* (its rounds' lines, one and several, name it at their end: "Picked up
+	<count> shells for Shotgun", after the article of its own line) */
+	name = line + 10;
+	name += !strncmp(name, "a ", 2) ? 2 : !strncmp(name, "an ", 3) ? 3 : !strncmp(name, "the ", 4) ? 4 : 0;
+	for (i = 0; i < h3fs.string_count; i++)
+	{
+		char const *text = h3fs.string_data + h3fs.strings[i].offset;
+		size_t length = strlen(text), tail = strlen(name);
+
+		if (length <= tail + 15 || strncmp(text, "Picked up ", 10) || (unsigned char)text[10] < 0xE0 || strcmp(text + length - tail, name) ||
+			strncmp(text + length - tail - 5, " for ", 5))
+			continue;
+		/* (the shorter is the one round's) */
+		if (!found || (count == 1) == (length < strlen(found)))
+			found = text;
+	}
+	return found && weapon_line_wide(found, count, out, size);
 }
 
 boolean h3_forge_ui_hints_draw(wchar_t const *line)

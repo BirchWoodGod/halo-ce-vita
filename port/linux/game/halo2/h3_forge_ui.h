@@ -81,6 +81,15 @@ boolean h3_forge_ui_pickup_text(
 	int one_size,
 	wchar_t *many,
 	int many_size);
+/* the HUD's line for a weapon picked up (its tag's last part, "sentinel_gun":
+"Picked up a Sentinel Beam"), or for count rounds of it ("Picked up 8 shells
+for Shotgun"), the level's map's own; FALSE when the map has none */
+boolean h3_forge_ui_weapon_line(
+	char const *weapon,
+	long count,
+	boolean ammunition,
+	wchar_t *out,
+	int size);
 /* (round 15) the map's English words for text, as stored (case aside; text ending in "...": the first
 string starting with it); FALSE when the map has none */
 boolean h3_forge_ui_words(

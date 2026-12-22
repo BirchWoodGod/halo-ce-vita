@@ -116,6 +116,8 @@ void h3_gameplay_player_rules_apply(
 	}
 }
 
+#include "physics/collisions.h"
+#include "render/render.h"
 #include <stdlib.h>
 
 /* (rfix3) a Halo 3 character's held weapon drawn in its hand. A Halo 3 character's markers are written on "every
@@ -133,6 +135,67 @@ int h3_held_weapon_hand_on(void)
 	if (on < 0)
 		on = getenv("HALO_H3_HELD_WEAPON_HAND") ? atoi(getenv("HALO_H3_HELD_WEAPON_HAND")) : 1;
 	return on;
+}
+
+/* (render_particles.c, drawing only) a piece of a beam fired in first person,
+placed on the line from the muzzle to what the crosshair is on. The gun in
+hand does not point there itself: along the muzzle's own forward the beam ran
+up and to the left of the crosshair. The camera is turned up over the aim
+(h3_first_person_view_pitch), and the piece is drawn in the first-person
+weapon's projection, scaled about the middle of the view: the target is taken
+back into it. HALO_H3_FX_BEAM_AIM=0: as before */
+void h3_beam_first_person_aim(void const *definition, long object_index, real_point3d const *eye, real_vector3d const *forward,
+	real_vector3d const *up, real_point3d *position, real_vector3d *direction)
+{
+	int h2_particle_style_beam(void const *particle, float *along);
+	float h3_first_person_view_pitch(short local_player_index);
+	real first_person_weapon_projection_scale(void);
+	struct object_datum *object;
+	struct collision_result collision;
+	real_vector3d look, left, reach, seen, aim;
+	real_point3d muzzle;
+	float along, c, s, scale, ahead, across, above;
+
+	if (!h2_particle_style_beam(definition, &along) || (getenv("HALO_H3_FX_BEAM_AIM") && !atoi(getenv("HALO_H3_FX_BEAM_AIM"))) ||
+		!(object = object_try_and_get(object_index)))
+	{
+		return;
+	}
+	if (object->object.type == _object_type_weapon && object->object.parent_object_index != NONE)
+		object_index = object->object.parent_object_index;
+	muzzle.x = position->x - direction->i * along;
+	muzzle.y = position->y - direction->j * along;
+	muzzle.z = position->z - direction->k * along;
+	c = cosf(h3_first_person_view_pitch(render.local_player_index));
+	s = sinf(h3_first_person_view_pitch(render.local_player_index));
+	look.i = forward->i * c - up->i * s;
+	look.j = forward->j * c - up->j * s;
+	look.k = forward->k * c - up->k * s;
+	reach.i = look.i * 100.0f, reach.j = look.j * 100.0f, reach.k = look.k * 100.0f;
+	seen = reach;
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_bipeds_bit) | _collision_test_objects_sight_blocking_flags,
+		eye, &reach, object_index, &collision))
+	{
+		seen.i = collision.point.x - eye->x, seen.j = collision.point.y - eye->y, seen.k = collision.point.z - eye->z;
+	}
+	scale = first_person_weapon_projection_scale();
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	cross_product3d(up, forward, &left);
+	ahead = seen.i * forward->i + seen.j * forward->j + seen.k * forward->k;
+	across = (seen.i * left.i + seen.j * left.j + seen.k * left.k) / scale;
+	above = (seen.i * up->i + seen.j * up->j + seen.k * up->k) / scale;
+	aim.i = eye->x + forward->i * ahead + left.i * across + up->i * above - muzzle.x;
+	aim.j = eye->y + forward->j * ahead + left.j * across + up->j * above - muzzle.y;
+	aim.k = eye->z + forward->k * ahead + left.k * across + up->k * above - muzzle.z;
+	/* (against a wall, the muzzle in it: the way the player looks) */
+	if (aim.i * look.i + aim.j * look.j + aim.k * look.k < 0.05f || normalize3d(&aim) <= 0.0f)
+		aim = look;
+	*direction = aim;
+	position->x = muzzle.x + aim.i * along;
+	position->y = muzzle.y + aim.j * along;
+	position->z = muzzle.z + aim.k * along;
 }
 
 /* (render_objects.c, the matrices an object is drawn with) a weapon held at a Halo 3 character's first node: its

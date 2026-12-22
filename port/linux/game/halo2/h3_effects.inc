@@ -3035,6 +3035,19 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	return m;
 }
 
+/* a piece of a beam: marked, so that in first person too it is drawn in the
+level's depth and ends at what it hits. HALO_H3_FX_BEAM_DEPTH=0: not, over
+the level with the weapon in hand, as before */
+H2_ALIGN static void h3fx_beam_piece(struct h2fx_emitter *m)
+{
+	if (h3fx_knob("HALO_H3_FX_BEAM_DEPTH"))
+	{
+		m->style.flags |= H2_PARTICLE_STYLE_BEAM;
+		/* (how far along the beam its middle is, for h3_beam_first_person_aim) */
+		m->style.drag = m->offset[0];
+	}
+}
+
 /* an event's beam, contrail and light volume parts made emitters of the
 effect being made (h2fx.effect_count's); those not made counted left out */
 H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigned long parts, long count, short const *location_map,
@@ -3177,6 +3190,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 							m->velocity[0] = m->velocity[1] = 0.001f;
 							m->radius[0] = m->radius[1] = 0.5f * length / (float)pieces;
 							m->attached = TRUE;
+							h3fx_beam_piece(m);
 							if (beam_view && m->camera_mode == 1)
 								m->camera_mode = 3;
 							for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
@@ -3252,6 +3266,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					m->velocity[0] = m->velocity[1] = 0.001f;
 					m->radius[0] = m->radius[1] = piece < 0 ? 0.5f * near : 0.5f * rest / (float)pieces;
 					m->attached = TRUE;
+					h3fx_beam_piece(m);
 					if (beam_view && m->camera_mode == 1)
 						m->camera_mode = 3;
 					if (piece + 1 < pieces)
