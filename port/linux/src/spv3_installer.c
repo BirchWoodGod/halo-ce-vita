@@ -32,7 +32,12 @@ streamed (stored or deflated, inside an outer entry stored or deflated)
 straight to <target>.part, its size and CRC-32 checked against the list as
 it is written, then renamed over the target, so an install that stops never
 leaves a bad file under a real name. A target already there with the right
-size and CRC-32 is kept, so running it again resumes or repairs. A target,
+size and CRC-32 is kept, so running it again resumes or repairs. A target
+that is there whole under its real name but isn't this release's (another
+version's file the player copied in, or one changed) is kept too, and
+counted: the setup screen asks, and only the player's yes
+(spv3_installer_replace_others) has the next run write the release's over
+it. A target,
 or a folder on the way to it, that is a link is refused: on POSIX systems each
 folder is opened from the one before it without following a link, and every
 file is opened, made and renamed in its folder from there, so a folder swapped
@@ -337,6 +342,13 @@ static const struct spv3_file spv3_files[] =
 
 /* (spv3_installer_cancel: set from the game's thread, read by the import's) */
 static volatile int spv3_installer_cancelled;
+/* (spv3_installer_replace_others: the player's yes, for the next install
+alone) */
+static volatile int spv3_installer_replace;
+/* (the last install's: the files there that aren't the release's and were
+kept, and the first few's names) */
+static int spv3_installer_kept_count;
+static char spv3_installer_kept_names[3][64];
 
 #define STOPPED_MESSAGE "Stopped. Add SPV3 again to carry on where it stopped."
 
@@ -1003,6 +1015,18 @@ static int target_folder_rename(const struct target_folder *folder, const char *
 #endif
 }
 
+/* whether a file is at the target's name (not a link, which is refused
+when it is written) */
+static int target_folder_has(const struct target_folder *folder, const char *name)
+{
+	int descriptor = target_folder_file(folder, name, O_RDONLY);
+
+	if (descriptor < 0)
+		return 0;
+	close(descriptor);
+	return 1;
+}
+
 /* whether the target is there with the size and CRC-32 listed (not when
 the player stopped it while it was read) */
 static int file_is_right(const struct target_folder *folder, const struct spv3_file *file, unsigned char *buffer,
@@ -1273,6 +1297,36 @@ void spv3_installer_cancel(void)
 	spv3_installer_cancelled = 1;
 }
 
+void spv3_installer_replace_others(int replace)
+{
+	spv3_installer_replace = replace ? 1 : 0;
+}
+
+int spv3_installer_kept(char *names, int names_size)
+{
+	int index, shown = spv3_installer_kept_count < 3 ? spv3_installer_kept_count : 3;
+	/* (three names at most; two and a count when there are more) */
+	int listed = spv3_installer_kept_count > 3 ? 2 : shown;
+
+	if (names && names_size > 0)
+	{
+		size_t length = 0;
+
+		names[0] = 0;
+		for (index = 0; index < listed && length < (size_t)names_size; index++)
+		{
+			const char *between = !index ? "" : index + 1 == listed && listed == spv3_installer_kept_count ? " and " :
+				", ";
+
+			snprintf(names + length, (size_t)names_size - length, "%s%s", between, spv3_installer_kept_names[index]);
+			length = strlen(names);
+		}
+		if (listed < spv3_installer_kept_count && length < (size_t)names_size)
+			snprintf(names + length, (size_t)names_size - length, " and %d more", spv3_installer_kept_count - listed);
+	}
+	return spv3_installer_kept_count;
+}
+
 int spv3_installer_is_release(const char *path)
 {
 	struct release release;
@@ -1292,7 +1346,11 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 	posix_ulong free_low = 0, free_high = 0, total_low = 0, total_high = 0;
 	size_t index;
 	int ok = 1;
+	/* (the player's yes counts once: the run after it asks again) */
+	int replace = spv3_installer_replace;
 
+	spv3_installer_replace = 0;
+	spv3_installer_kept_count = 0;
 	spv3_installer_cancelled = 0;
 	if (!release_open(&release, release_path))
 		return refuse(error, error_size, "That isn't SPV3's release zip or the folder it was unpacked to.");
@@ -1318,7 +1376,10 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 
 		total += spv3_files[index].size;
 		snprintf(path, sizeof(path), "%s/%s", destination, spv3_files[index].target);
-		if (posix_stat(path, &information) != 0 ||
+		/* (one there at another size is written only with the player's yes) */
+		if (posix_stat(path, &information) != 0)
+			needed += spv3_files[index].size;
+		else if (replace &&
 			(((unsigned long long)information.size_high << 32) | information.size_low) != spv3_files[index].size)
 		{
 			needed += spv3_files[index].size;
@@ -1371,6 +1432,18 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 		{
 			ok = refuse(error, error_size, STOPPED_MESSAGE);
 		}
+		else if (!replace && target_folder_has(&folder, folder.name))
+		{
+			/* (there under its real name, and not this release's: never
+			rewritten without the player's yes) */
+			if (spv3_installer_kept_count < (int)(sizeof(spv3_installer_kept_names) / sizeof(*spv3_installer_kept_names)))
+			{
+				snprintf(spv3_installer_kept_names[spv3_installer_kept_count],
+					sizeof(spv3_installer_kept_names[0]), "%s", base_name(file->target));
+			}
+			spv3_installer_kept_count++;
+			platform_log("spv3 installer: %s is there and isn't SPV3 " RELEASE_NAME "'s: kept", file->target);
+		}
 		else
 		{
 			ok = install_file(&release, destination, &folder, file, buffer, progress, context, done, total, error,
@@ -1385,7 +1458,12 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 	}
 	free(buffer);
 	release_close(&release);
-	if (ok)
+	if (!ok)
+		spv3_installer_kept_count = 0;
+	if (ok && spv3_installer_kept_count)
+		platform_log("spv3 installer: SPV3 " RELEASE_NAME " is in " GAME_ASSETS_SHOWN_SPV3 " and lua/spv3, but for "
+			"%d files that aren't its own, kept as they are", spv3_installer_kept_count);
+	else if (ok)
 		platform_log("spv3 installer: SPV3 " RELEASE_NAME " is in " GAME_ASSETS_SHOWN_SPV3 " and lua/spv3");
 	else
 		platform_log("spv3 installer: stopped: %s", error);

@@ -32,7 +32,9 @@ The game checks that it's SPV3 3.3.0, then copies what it uses into
 `.exe` or `.dll`. You need about 12 GB free.
 
 Press **B** to stop it. Pick **ADD SPV3** again and it carries on where it
-stopped. Running it again also repairs a file that's damaged or missing.
+stopped. Running it again also puts back a file that's missing. If a file
+is there but isn't SPV3 3.3.0's, such as one you copied in from another
+version, it's kept, and the game asks before replacing it.
 
 If you only have an SPV3 install and no release zip, copy the files by hand
 instead.
