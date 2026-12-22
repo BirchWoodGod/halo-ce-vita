@@ -7726,6 +7726,26 @@ static void h2_menu_lobby_update(void)
 			network_game_client_request_immediate_start();
 			return;
 		}
+		/* (a dedicated server's game, its countdown running: A takes time
+		off it, as Halo 2's leader's START does in its own lobby - the server
+		is the leader here, so each of its players may) */
+		if (h2_menu_lobby_server_game(game, global_network_game_server_get() != NULL))
+		{
+			struct network_game_client *client = global_network_game_client_get();
+			boolean test_hurry = step && !strcmp(step, "hurry");
+
+			if (client && network_game_client_get_seconds_to_game_start(client) > 1 &&
+				(test_hurry || h2_menu_pressed(_h2_menu_accept, now)))
+			{
+				if (test_hurry)
+					h2_menu_test_step_done(now);
+				h2_menu_sound(_h2_menu_sound_forward);
+				platform_log("h2 lobby: the countdown hurried (%d seconds left)",
+					(int)network_game_client_get_seconds_to_game_start(client));
+				if (!network_game_client_request_start_time_change(client, TRUE))
+					platform_log("h2 lobby: the countdown's hurry was not sent");
+			}
+		}
 		/* (Halo 2's own lobby over its main menu level: its player asked
 		into the game - no screen of this engine's asks for them -, and its
 		B leaves the game, as Halo 2's does) */
