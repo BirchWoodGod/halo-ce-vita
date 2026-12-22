@@ -181,6 +181,9 @@ struct rukus_contact
 	/* the speed a's and b's points at point close along normal (> 0 toward
 	each other) */
 	float closing_speed;
+	/* how far the two are inside each other along normal at their deepest
+	point (> 0 overlapping, < 0 a gap still open) */
+	float depth;
 };
 
 struct rukus_world_desc

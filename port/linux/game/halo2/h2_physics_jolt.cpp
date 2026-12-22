@@ -46,6 +46,8 @@ enum
 	LAYER_UNIT = 2,
 	/* (a prop's hanging part: meets nothing) */
 	LAYER_SWING = 3,
+	/* a player's pill (h2_player_body.c): meets the level alone */
+	LAYER_PLAYER = 4,
 };
 
 /* (the hulls' contact notes, one step's; a hull body's user value is its
@@ -148,8 +150,49 @@ void hull_contact(struct rukus_contact const *c, float *friction, float *restitu
 	}
 }
 
+/* (a player's pill's user value: this bit and its slot) */
+const unsigned int PLAYER_BODY = 0x40000000u;
+
+struct h2_physics_jolt_player_contacts player_contacts[H2_PHYSICS_JOLT_PLAYER_SLOTS];
+
+/* a player's pill on the level: kept for the game to read, no friction and
+no bounce */
+bool player_contact(struct rukus_contact const *c, float *friction, float *restitution)
+{
+	bool a_pill = c->a.layer == LAYER_PLAYER, b_pill = c->b.layer == LAYER_PLAYER;
+
+	if (!a_pill && !b_pill)
+		return false;
+	struct rukus_body_info const &pill = a_pill ? c->a : c->b;
+	int slot = (int)(pill.user & ~PLAYER_BODY);
+
+	*friction = 0.f;
+	*restitution = 0.f;
+	if ((pill.user & PLAYER_BODY) && slot >= 0 && slot < H2_PHYSICS_JOLT_PLAYER_SLOTS)
+	{
+		struct h2_physics_jolt_player_contacts &kept = player_contacts[slot];
+		int at = kept.count++;
+
+		if (at < H2_PHYSICS_JOLT_PLAYER_CONTACTS)
+		{
+			/* (normal: from a toward b; out of the level is toward the pill) */
+			float sign = a_pill ? -1.f : 1.f;
+
+			kept.depth[at] = c->depth;
+			for (int k = 0; k < 3; k++)
+			{
+				kept.normal[at][k] = sign * c->normal[k];
+				kept.point[at][k] = c->point[k];
+			}
+		}
+	}
+	return true;
+}
+
 void contact(void *, struct rukus_contact const *c, float *friction, float *restitution)
 {
+	if (player_contact(c, friction, restitution))
+		return;
 	prop_contact(c, friction, restitution);
 	hull_contact(c, friction, restitution);
 }
@@ -298,10 +341,11 @@ int h2_physics_jolt_create(int maximum_bodies, float const gravity[3])
 	memcpy(desc.gravity, gravity, sizeof(desc.gravity));
 	/* (the props and hulls meet everything; the level and the units only
 	those) */
-	desc.collides[LAYER_STATIC] = 1 << LAYER_MOVING;
+	desc.collides[LAYER_STATIC] = (1 << LAYER_MOVING) | (1 << LAYER_PLAYER);
+	desc.collides[LAYER_PLAYER] = 1 << LAYER_STATIC;
 	desc.collides[LAYER_UNIT] = 1 << LAYER_MOVING;
 	desc.collides[LAYER_MOVING] = (1 << LAYER_STATIC) | (1 << LAYER_MOVING) | (1 << LAYER_UNIT);
-	desc.broad[LAYER_MOVING] = desc.broad[LAYER_UNIT] = desc.broad[LAYER_SWING] = 1;
+	desc.broad[LAYER_MOVING] = desc.broad[LAYER_UNIT] = desc.broad[LAYER_SWING] = desc.broad[LAYER_PLAYER] = 1;
 	desc.velocity_steps = knob.velocity_steps;
 	desc.position_steps = knob.position_steps;
 	desc.sleep_velocity = knob.sleep_velocity;
@@ -671,6 +715,53 @@ int h2_physics_jolt_add_swing_body(float const centre[3], float mass, float iner
 	body.mass = mass;
 	body.inertia[0] = body.inertia[4] = body.inertia[8] = inertia;
 	return add(&body, shape, "swing ");
+}
+
+int h2_physics_jolt_add_player_body(int slot, float radius, float half_height, float mass, float const centre[3], int seams)
+{
+	if (!the_world || slot < 0 || slot >= H2_PHYSICS_JOLT_PLAYER_SLOTS || radius <= 0.f)
+		return -1;
+	/* (a capsule upright: along Z, the game's up; a ball when it has no middle) */
+	float x[3] = { 1.f, 0.f, 0.f }, none[3] = { 0.f, 0.f, 0.f }, turn[4];
+	rukus_shape *inner = half_height > 1e-3f ? rukus_shape_capsule(half_height, radius, nullptr) :
+		rukus_shape_sphere(radius, nullptr);
+
+	if (!inner)
+		return -1;
+	rukus_quat_rotation(x, 1.5707963f, turn);
+	rukus_shape *shape = rukus_shape_transformed(inner, none, turn);
+	rukus_shape_release(inner);
+	if (!shape)
+		return -1;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.shape = shape;
+	memcpy(body.position, centre, sizeof(body.position));
+	body.motion = RUKUS_DYNAMIC;
+	body.layer = LAYER_PLAYER;
+	body.flags = RUKUS_BODY_NEVER_SLEEP | RUKUS_BODY_START_ACTIVE | (seams ? 0 : RUKUS_BODY_EDGE_REMOVAL);
+	body.friction = 0.f;
+	body.restitution = 0.f;
+	body.linear_damping = 0.f;
+	body.angular_damping = 0.f;
+	body.gravity_factor = 0.f;
+	body.mass_mode = RUKUS_MASS_GIVEN;
+	body.mass = mass;
+	body.user = PLAYER_BODY | (unsigned int)slot;
+	memset(&player_contacts[slot], 0, sizeof(player_contacts[slot]));
+	return add(&body, shape, "player ");
+}
+
+void h2_physics_jolt_take_player_contacts(int slot, struct h2_physics_jolt_player_contacts *contacts)
+{
+	if (slot < 0 || slot >= H2_PHYSICS_JOLT_PLAYER_SLOTS)
+	{
+		memset(contacts, 0, sizeof(*contacts));
+		return;
+	}
+	*contacts = player_contacts[slot];
+	memset(&player_contacts[slot], 0, sizeof(player_contacts[slot]));
 }
 
 /* a point (a direction: point 0) of the world in a body's frame */

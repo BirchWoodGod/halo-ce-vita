@@ -60,6 +60,7 @@ void platform_log(char const *format, ...);
 long h2_cinematics_object_time(long object_index);
 
 #include "h2_physics_jolt.h"
+#include "h2_player_body.h"
 
 #define H2JH_METRES 3.048f
 #define H2JH_DT (1.0f / 30.0f)
@@ -643,6 +644,7 @@ void h2_jolt_hulls_tick(void)
 {
 	if (h2jh_enabled())
 		ragdolls_props_hull_step();
+	h2_player_bodies_tick();
 }
 
 #else // HALO_JOLT

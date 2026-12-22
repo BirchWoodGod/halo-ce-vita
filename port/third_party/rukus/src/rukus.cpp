@@ -364,6 +364,7 @@ void contacts::report(const Body &a, const Body &b, const ContactManifold &manif
 	store(manifold.mWorldSpaceNormal, contact.normal);
 	store(-manifold.mWorldSpaceNormal, contact.reversed_normal);
 	contact.closing_speed = (a.GetPointVelocity(at) - b.GetPointVelocity(at)).Dot(manifold.mWorldSpaceNormal);
+	contact.depth = manifold.mPenetrationDepth;
 	world->callback(world->callback_context, &contact, &settings.mCombinedFriction, &settings.mCombinedRestitution);
 }
 
