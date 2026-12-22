@@ -2852,6 +2852,22 @@ static boolean h2_menu_beta(void)
 /* (the level whose main menu the beta's focus was set in) */
 static long h2_menu_beta_focus_scenario = NONE;
 
+/* CAMPAIGN on the beta's main menu: greyed like the other rows that do not
+play end to end yet, unless the campaign's own switch asks for it
+(HALO_H2_CAMPAIGN=1, off by default) */
+static boolean h2_menu_campaign_asked(void)
+{
+	static int asked = -1;
+
+	if (asked < 0)
+	{
+		char const *setting = getenv("HALO_H2_CAMPAIGN");
+
+		asked = setting && !strcmp(setting, "1");
+	}
+	return asked != 0;
+}
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2884,7 +2900,7 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
-	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && (!strcmp(id, "campaign") || !strcmp(id, "splitscreen") ||
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && ((!strcmp(id, "campaign") && !h2_menu_campaign_asked()) || !strcmp(id, "splitscreen") ||
 		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
 	{
 		return TRUE;

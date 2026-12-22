@@ -31,7 +31,10 @@ kills or damages anything for him. HALO_H2_PLAY_DEATHLESS=1 gives him
 cheat_deathless_player (off by default: he dies and the game reverts);
 HALO_H2_PLAY_AMMO=0 takes away the infinite ammo he has by default (he picks
 up nothing). HALO_H2_PLAY_NAV_ASSIST=1 (off): a trigger volume he made no
-headway to for 25 s he is put in - counted apart as an assist.
+headway to for 25 s he is put in - counted apart as an assist; only a
+numbered encounter's ("eN_..."), unless =2: any mission's (01b names its
+threads by area - 1st_mission, atr2_mission - and the walker's mesh routes
+do not reach every doorway there).
 
 The log (h2run lines, kind "play"): goal, stuck (no headway for 25 s: where,
 the goal, what a ray ahead meets and how high), stall (no beat for
@@ -94,6 +97,7 @@ long hs_runtime_play_waits(void (*callback)(char const *script, char const *cond
 long hs_runtime_play_device_calls(void (*callback)(char const *function, short name_index, void *data), void *data);
 short h2_ai_play_living(long ai_index, real_point3d const *from, long *nearest_unit, real_point3d *at, char *squad_name, size_t name_size);
 short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds);
+long h2_ai_play_sector_at(real_point3d const *point, real *floor_z);
 long h2_ai_play_sector(real_point3d const *point);
 long object_index_from_name_index(short name_index);
 extern unsigned long h2_run_beats;
@@ -2362,6 +2366,15 @@ static void probe_log(long unit)
 		if (sscanf(setting, " %f %f %f %f", &point.x, &point.y, &point.z, &r) != 4)
 			break;
 		probe_floor(unit, &point, "point");
+		{
+			real floor_z = 0.0f;
+			long sector = h2_ai_play_sector_at(&point, &floor_z);
+
+			if (sector != NONE)
+				h2_run_log("play", "probe: point %.1f %.1f %.1f: mesh sector %ld, its floor at z %.2f", point.x, point.y, point.z, sector, floor_z);
+			else
+				h2_run_log("play", "probe: point %.1f %.1f %.1f: no mesh sector", point.x, point.y, point.z);
+		}
 		object_iterator_new(&iterator, 0xFFFFFFFFUL, 0);
 		while ((object = object_iterator_next(&iterator)) != NULL && listed < 24)
 		{
@@ -2596,10 +2609,11 @@ static void devices_census_update(void)
 		hd.centre[1] = object->object.bounding_sphere_center;
 		census_position_set(device, hd.start_position);
 		h2_run_log("play", "device: machine %s %s at %.1f %.1f %.1f, radius %.1f%s; starts at %.2f, power %.2f, can change %d; at 0: rays forward %d/20 "
-			"side %d/20; at 1: forward %d/20 side %d/20; middle moved %.2f; read %.2f and %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
+			"side %d/20; at 1: forward %d/20 side %d/20; middle moved %.2f; read %.2f and %.2f; machine flags %x, forward %.2f %.2f %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
 			object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius, named, hd.start_position, hd.power,
 			(int)hd.could_change, hd.rays[0][0], hd.rays[0][1], hd.rays[1][0], hd.rays[1][1], sqrtf(distance_squared3d(&hd.centre[0], &hd.centre[1])),
-			hd.position[0], hd.position[1]);
+			hd.position[0], hd.position[1], (unsigned)((struct machine_datum *)object)->machine.flags, object->object.forward.i, object->object.forward.j,
+			object->object.forward.k);
 		hd.index++;
 		hd.phase = 0;
 	}
@@ -3587,7 +3601,8 @@ void h2_play_update(void)
 						volume ? volume->up.i : 0.0f, volume ? volume->up.j : 0.0f, volume ? volume->up.k : 0.0f);
 				}
 				if (hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
-					hp.goal_wait_age < 180 * 30 && hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play)
+					hp.goal_wait_age < 180 * 30 && ((hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play) ||
+					atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2))
 				{
 					real_point3d middle;
 
