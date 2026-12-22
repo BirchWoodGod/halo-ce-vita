@@ -13212,7 +13212,7 @@ static boolean curve_tables_made;
 
 H3_ALIGN static unsigned char const *curve_table(unsigned char curve)
 {
-	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
+	if (HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")))
 		return NULL;
 	if (curve != 3 && curve != 5)
 		return NULL;
@@ -13240,7 +13240,7 @@ H3_ALIGN static float detail_multiplier_drawn(void)
 {
 	float multiplier = env_float("HALO_H3_DETAIL_MULTIPLIER", 4.59479f);
 
-	return getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
+	return HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
 }
 
 H3_ALIGN static float bitmap_scale_mean(struct build const *build, struct bitmap const *b)

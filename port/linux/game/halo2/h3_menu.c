@@ -7456,7 +7456,7 @@ boolean h3_menu_scene(void)
 	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	static char logged[128];
 
-	if (name && strncmp(logged, name, sizeof(logged) - 1) && getenv("HALO_H3_MENU_LOG"))
+	if (name && strncmp(logged, name, sizeof(logged) - 1) && HALO_ENV_TICK("HALO_H3_MENU_LOG"))
 	{
 		snprintf(logged, sizeof(logged), "%s", name);
 		platform_log("h3 menu: the scenario is %s", name);

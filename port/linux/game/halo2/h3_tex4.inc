@@ -912,7 +912,7 @@ H3_ALIGN static float h3t4_curve(long index)
 {
 	unsigned char curve = index >= 0 && index < h3t4.texture_count ? h3t4.textures[index].curve : 0;
 
-	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
+	if (HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")))
 		return 0.0f;
 	return curve == 3 || curve == 5 ? 1.0f : 0.0f;
 }

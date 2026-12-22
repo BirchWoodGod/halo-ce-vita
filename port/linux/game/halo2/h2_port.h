@@ -126,6 +126,22 @@ int h2_host_fclose(FILE *stream);
 	} \
 	halo_env_value_; }))
 
+/* a switch's value from the environment for code that runs every tick or
+frame, or in a loop: read once, then again only when the settings change
+(halo_settings_generation), as the HUD's are (h2_hud.c). getenv walks the
+whole environment, and a Halo 3 campaign tick asked it thousands of times */
+extern volatile unsigned long halo_settings_generation;
+#define HALO_ENV_TICK(name) (__extension__ ({ \
+	static unsigned long halo_env_generation_; \
+	static char const *halo_env_value_; \
+	unsigned long halo_env_now_ = __atomic_load_n(&halo_settings_generation, __ATOMIC_ACQUIRE); \
+	if (__atomic_load_n(&halo_env_generation_, __ATOMIC_ACQUIRE) != halo_env_now_) \
+	{ \
+		__atomic_store_n(&halo_env_value_, getenv(name), __ATOMIC_RELAXED); \
+		__atomic_store_n(&halo_env_generation_, halo_env_now_, __ATOMIC_RELEASE); \
+	} \
+	__atomic_load_n(&halo_env_value_, __ATOMIC_RELAXED); }))
+
 /* changes with every map loaded (halo2_mode.c) */
 extern unsigned long halo_map_generation;
 

@@ -1429,7 +1429,7 @@ boolean h2_lighting_object_terms(
 	}
 	if (h2_lighting_object_halo2())
 		h2_lighting_halo2_terms(light, a, diffuse, ambient, direct, bounce);
-	if (getenv("HALO_H2_OBJECT_LIGHT_LOG2"))
+	if (HALO_ENV_TICK("HALO_H2_OBJECT_LIGHT_LOG2"))
 	{
 		static int count;
 
@@ -1444,7 +1444,7 @@ boolean h2_lighting_object_terms(
 		platform_log("h2 trace: terms: L %.3f %.3f %.3f s %.3f albedo %.3f %.3f %.3f -> ambient %.3f %.3f %.3f direct %.3f %.3f %.3f bounce %.3f %.3f %.3f (halo2 %d, env %.3f)",
 			light[0], light[1], light[2], a, diffuse[0], diffuse[1], diffuse[2], ambient[0], ambient[1], ambient[2],
 			direct[0], direct[1], direct[2], bounce[0], bounce[1], bounce[2], (int)h2_lighting_object_halo2(), h2_lighting_env_brightness);
-	if (getenv("HALO_H2_OBJECT_LIGHT_LOG"))
+	if (HALO_ENV_TICK("HALO_H2_OBJECT_LIGHT_LOG"))
 	{
 		static int count;
 

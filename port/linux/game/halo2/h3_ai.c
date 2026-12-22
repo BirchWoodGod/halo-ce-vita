@@ -290,7 +290,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 		/* (h3-camp3, Fable AC6: only the player's enemies - Halo 3's Brutes and Grunts; its marines and Elites have no
 		berserk in their graphs here (STAND-IN: the graphs' modes are not read, the team decides). HALO_H3_BERSERK_ALLIES=1: as before) */
 		if (player_object && !game_team_is_enemy(unit->object.owner_team_index, player_object->object.owner_team_index) &&
-			!(getenv("HALO_H3_BERSERK_ALLIES") && atoi(getenv("HALO_H3_BERSERK_ALLIES"))))
+			!(HALO_ENV_TICK("HALO_H3_BERSERK_ALLIES") && atoi(HALO_ENV_TICK("HALO_H3_BERSERK_ALLIES"))))
 		{
 			continue;
 		}
@@ -917,7 +917,7 @@ static struct
 
 H2_ALIGN static boolean h3a_allies_on(void)
 {
-	char const *setting = getenv("HALO_H3_ALLY_FOLLOW");
+	char const *setting = HALO_ENV_TICK("HALO_H3_ALLY_FOLLOW");
 
 	boolean h3_ai3_allies_follow_mission(void);
 
@@ -1294,7 +1294,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 			/* (h3-camp4, Fable R11: round 3's was a latch - once shot, the 2.5 s gate stayed open for good. Now the LATEST
 			provocation: a new hit (shield or body lower than last seen) or a squadmate lost since, the gate open from 2.5 s to
 			7.5 s after it. HALO_H3_LEDGE_LATCH=1: the latch, as round 3) */
-			if (getenv("HALO_H3_LEDGE_LATCH") && atoi(getenv("HALO_H3_LEDGE_LATCH")))
+			if (HALO_ENV_TICK("HALO_H3_LEDGE_LATCH") && atoi(HALO_ENV_TICK("HALO_H3_LEDGE_LATCH")))
 			{
 				if (h3l.provoked[absolute] == NONE &&
 					((unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 0.999f) || unit->object.body_vitality < 0.999f ||
@@ -1364,9 +1364,9 @@ H2_ALIGN static void h3a_ledge_update(void)
 		{
 			continue;
 		}
-		if (!(getenv("HALO_H3_LEDGE_PROVOKED") && !atoi(getenv("HALO_H3_LEDGE_PROVOKED"))) &&
+		if (!(HALO_ENV_TICK("HALO_H3_LEDGE_PROVOKED") && !atoi(HALO_ENV_TICK("HALO_H3_LEDGE_PROVOKED"))) &&
 			(h3l.provoked[absolute] == NONE || tick - h3l.provoked[absolute] < 75 ||
-			(tick - h3l.provoked[absolute] > 225 && !(getenv("HALO_H3_LEDGE_LATCH") && atoi(getenv("HALO_H3_LEDGE_LATCH"))))))
+			(tick - h3l.provoked[absolute] > 225 && !(HALO_ENV_TICK("HALO_H3_LEDGE_LATCH") && atoi(HALO_ENV_TICK("HALO_H3_LEDGE_LATCH"))))))
 		{
 			continue;
 		}

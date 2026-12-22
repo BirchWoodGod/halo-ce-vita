@@ -8577,7 +8577,7 @@ void h2_menu_main_menu_update(void)
 	/* (port: in Halo 2 mode too, once this engine's main menu's game runs) */
 	if ((system_milliseconds() - main_menu_since < 2500 && !h2_menu.hub_now) || (halo2_mode_active() && !game_in_progress()))
 		return;
-	if (getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0] && !h2_menu.hub_now)
+	if (HALO_ENV_TICK("HALO_TEST_PAD") && HALO_ENV_TICK("HALO_TEST_PAD")[0] && !h2_menu.hub_now)
 	{
 		int test_input_main_menu_ready(void);
 
@@ -8610,7 +8610,7 @@ boolean h2_menu_shell_standing_in(void)
 {
 	if (halo2_mode_game() != 2 || !h2_menu_wanted() || h2_menu_scene() || h2_menu_lobby_shown() || h2_menu.lobby)
 		return FALSE;
-	if (getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0])
+	if (HALO_ENV_TICK("HALO_TEST_PAD") && HALO_ENV_TICK("HALO_TEST_PAD")[0])
 		return FALSE;
 	return main_menu_is_active();
 }
