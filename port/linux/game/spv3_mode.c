@@ -246,30 +246,34 @@ static void spv3_level_missing(
 	main_goto_main_menu();
 }
 
-boolean spv3_mode_level_name(
-	char const *file,
-	char *name,
-	long size)
+/* (a level's name: letters, digits and underscores, which no path,
+family or pack suffix is made of; not the menus') */
+static boolean spv3_level_name_valid(
+	char const *file)
 {
-	static char dropped[16][32];
-	static long dropped_count;
-	char path[256];
 	size_t length = file ? strlen(file) : 0;
 	size_t index;
-	boolean valid = length > 0 && length < sizeof(dropped[0]) && _stricmp(file, "ui");
-	long logged;
+	boolean valid = length > 0 && length < 32 && _stricmp(file, "ui");
 
-	if (size > 0)
-		name[0] = 0;
-	/* (a level's name: letters, digits and underscores, which no path,
-	family or pack suffix is made of) */
 	for (index = 0; valid && index < length; index++)
 	{
 		char c = file[index];
 
 		valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 	}
-	if (valid && spv3_mode_active() &&
+	return valid;
+}
+
+boolean spv3_mode_level_find(
+	char const *file,
+	char *name,
+	long size)
+{
+	char path[256];
+
+	if (size > 0)
+		name[0] = 0;
+	if (spv3_level_name_valid(file) && spv3_mode_active() &&
 		snprintf(path, sizeof(path), "d:\\%s\\%s.yelo", SPV3_MODE_FOLDER, file) < (int)sizeof(path) &&
 		spv3_file_exists(path) &&
 		snprintf(name, (size_t)size, "%s@ce", file) < (int)size)
@@ -278,8 +282,22 @@ boolean spv3_mode_level_name(
 	}
 	if (size > 0)
 		name[0] = 0;
+	return FALSE;
+}
+
+boolean spv3_mode_level_name(
+	char const *file,
+	char *name,
+	long size)
+{
+	static char dropped[16][32];
+	static long dropped_count;
+	long logged;
+
+	if (spv3_mode_level_find(file, name, size))
+		return TRUE;
 	/* (a level's name with no file: the player is told, each time) */
-	if (valid && spv3_mode_active())
+	if (spv3_level_name_valid(file) && spv3_mode_active())
 		spv3_level_missing(file);
 	/* (each name dropped is said once in the log) */
 	for (logged = 0; logged < dropped_count; logged++)
