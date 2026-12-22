@@ -212,6 +212,7 @@ source/game/player_control.c ccefccca864028d5
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
+source/game/players.c 0e35da8875e7453c
 source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
@@ -688,9 +689,9 @@ source/units/bipeds.c d9e690130aef4d54
 source/units/bipeds.c ddccca9cd6d6ba92
 source/units/bipeds.c e20a233e91d20703
 source/units/bipeds.c f1dee2d9e1acbff7
+source/units/bipeds.c f76ac109e61a4571
 source/units/bipeds.c f849db280eed0f34
 source/units/bipeds.c fc378ddb84186f89
-source/units/bipeds.c fd21d9647aa22e90
 source/units/bipeds.c fff672f0c948f808
 source/units/unit_dialogue.c 1be8313e722cc814
 source/units/unit_dialogue.c 1f9ba2ba44f8fca0
@@ -709,6 +710,7 @@ source/units/units.c 25289b5d901f25f7
 source/units/units.c 2568dc9c47c16a0c
 source/units/units.c 2cd5d1534aa82937
 source/units/units.c 329b2cda837bc1ae
+source/units/units.c 36fa81e59b108cd8
 source/units/units.c 37641841f95b02cb
 source/units/units.c 3b725aa5ff8ee92f
 source/units/units.c 3bb51ebd11c6e737

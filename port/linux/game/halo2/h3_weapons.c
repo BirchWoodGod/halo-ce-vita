@@ -98,6 +98,8 @@ enum
 	H3W_WEAP_ZOOM_LEVELS_H3 = 0x31E,
 	H3W_WEAP_ZOOM_H3 = 0x320,
 	H3W_WEAP_AUTOAIM_H3 = 0x328,
+	/* how much of a camouflaged holder's camouflage a round fired takes, and how fast it comes back (0: the usual) */
+	H3W_WEAP_CAMO_DING_H3 = 0x3D0,
 	H3W_WEAP_CLASS_H3 = 0x3DC,
 	H3W_WEAP_LABEL_H3 = 0x3E0,
 	H3W_WEAP_FIRST_PERSON_H3 = 0x3FC,
@@ -222,6 +224,7 @@ H2_ALIGN static unsigned long h3w_object_shift(struct h3_cache *cache)
 #define H3W_WEAP_AUTOAIM (H3W_WEAP_AUTOAIM_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_CLASS (H3W_WEAP_CLASS_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_LABEL (H3W_WEAP_LABEL_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_CAMO_DING (H3W_WEAP_CAMO_DING_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_FIRST_PERSON (H3W_WEAP_FIRST_PERSON_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_MAGAZINES (H3W_WEAP_MAGAZINES_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_TRIGGERS (H3W_WEAP_TRIGGERS_H3 + h3w_object_shift(cache))
@@ -333,6 +336,7 @@ struct h3w_weapon
 	char class_name[32];        /* its weapon class sid (rifle, pistol, missile, support, sword, hammer, turret) */
 	char h3_name[64];
 	unsigned long flags;        /* the weap's flags (H3W_WEAP_FLAGS) */
+	float camo_ding, camo_regrowth; /* (H3W_WEAP_CAMO_DING) */
 	/* its melee's [0] and its lunge's [1] damage on the Spartan: the damage
 	table's multipliers for the shield and the body (h3w_spartan_multipliers);
 	-1: none read */
@@ -2173,6 +2177,8 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	short primary = 0, secondary = NONE;
 
 	h3->flags = h3_cache_read32(cache, address + H3W_WEAP_FLAGS);
+	h3->camo_ding = h3_cache_readf(cache, address + H3W_WEAP_CAMO_DING);
+	h3->camo_regrowth = h3_cache_readf(cache, address + H3W_WEAP_CAMO_DING + 4);
 	/* (Halo 2's "can be dual wielded" is bit 22: h2_weapons_write reads it
 	there, with the graph's dual set) */
 	w->h2_flags = (h3->flags & (1UL << H3W_WEAP_DUAL_WIELD_BIT)) ? 1UL << 22 : 0;
@@ -3383,6 +3389,18 @@ H2_ALIGN static void h3_weapons_melee_area_write(struct region *r, unsigned long
 	struct h3w_weapon const *h3 = w->h3;
 	long slot = weapon_index + H2W_SLOT_DETONATION_DAMAGE;
 
+	/* (every weapon: Halo 3's own camouflage ding - a round fired takes that much of its holder's active camouflage, an
+	assault rifle's 0.2, a magnum's 0.4, a sniper rifle's all of it - in place of the stand-in's; the original's
+	camouflaged player loses 0.2 a rifle round, never below 0.05, and has it back at a 120th an update.
+	HALO_H3_CAMO_DING=0: the stand-in's) */
+	if (h3 && !r->b.failed && h3->camo_ding >= 0.0f && h3->camo_ding <= 1.0f && h3->camo_regrowth >= 0.0f && h3->camo_regrowth <= 1.0f &&
+		!(getenv("HALO_H3_CAMO_DING") && !atoi(getenv("HALO_H3_CAMO_DING"))))
+	{
+		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.active_camo_ding)), h3->camo_ding);
+		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.active_camo_regrowth_rate)), h3->camo_regrowth);
+		if (getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 weapons: %s: camouflage ding %.2f, regrowth %.4f", w->name, h3->camo_ding, h3->camo_regrowth);
+	}
 	if (!h3 || !h3->area.valid || r->b.failed || !h2w_kinds[w->kind].sword)
 		return;
 	if (!h3w_damage_slot_make(r, instances, slot, weapon_index + H2W_TAG_MELEE, &h3->area))

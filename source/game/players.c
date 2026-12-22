@@ -4506,7 +4506,7 @@ static void player_handle_powerup_equipment(
 	player = player_get(player_index);
 	equipment = equipment_get(equipment_index);
 	equipment_definition = equipment_definition_get(equipment->definition_index);
-	duration = (short)(equipment_definition->equipment.powerup_time * 30.f);
+	duration = (short)(equipment_definition->equipment.powerup_time * 30.f); HALO2({ extern short h3_gameplay_powerup_ticks(short, short) __attribute__((weak)); if (h3_gameplay_powerup_ticks) duration = h3_gameplay_powerup_ticks(equipment_definition->equipment.powerup_type, duration); /* port: a Halo 3 level's camouflage lasts Halo 3's time (h3_gameplay.c) */ })
 	if (duration <= 0)
 		return;
 

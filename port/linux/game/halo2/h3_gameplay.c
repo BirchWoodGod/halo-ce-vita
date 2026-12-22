@@ -374,6 +374,7 @@ void h3_gameplay_map_loaded(void)
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
+#include "items/equipment_definitions.h"
 #include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
@@ -3656,6 +3657,22 @@ static boolean gp_test_command(char const *command)
 		unit->object.shield_vitality = 1.0f;
 		unit->object.body_vitality = 1.0f;
 	}
+	else if (!strcmp(command, "camo") || !strncmp(command, "camo ", 5))
+	{
+		/* ("camo [X Y Z]": the player's active camouflage logged - whether he has it and how much of it is on; with a
+		point, he is put there first, on a powerup say) */
+		float x, y, z;
+
+		if (sscanf(command + 4, "%f %f %f", &x, &y, &z) == 3)
+		{
+			real_point3d at;
+
+			at.x = x, at.y = y, at.z = z;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld camo: %s, %.3f", (long)game_time_get(), TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? "on" : "off",
+			unit->unit.active_camouflage);
+	}
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
 	else if (__extension__ ({ boolean h3_phys_test_command(char const *, long, struct unit_datum *); /* (build round 7: h3_spec_physics.c's probes) */ h3_phys_test_command(command, unit_index, unit); }))
@@ -4212,6 +4229,39 @@ boolean h3_gameplay_ctf_flag_reset(long *ticks)
 	return TRUE;
 }
 
+/* (units.c's melee and grenade throw) on a Halo 3 level a camouflaged player's melee costs him 0.6 of his camouflage and a
+grenade thrown all of it down to the least, 0.05 - as a round fired costs its weapon's own amount (game_engine_weapon_fired) -,
+and it grows back as after a shot, a 120th an update. kind 0: a melee begun, 1: a grenade let go. HALO_H3_CAMO_DING=0: none */
+void h3_gameplay_camo_ding(long unit_index, int kind)
+{
+	struct unit_datum *unit;
+	char const *off = getenv("HALO_H3_CAMO_DING");
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || !game_engine_running() || unit_index == NONE)
+		return;
+	unit = unit_get(unit_index);
+	if (unit->unit.player_index == NONE || !TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) || unit->unit.active_camouflage < 0.05f)
+		return;
+	unit->unit.active_camouflage = MAX(0.05f, unit->unit.active_camouflage - (kind ? 1.0f : 0.6f));
+	unit->unit.cause_for_camo_regrowth = cause_for_camo_regrowth_default;
+	if (getenv("HALO_H3_SPEC_LOG"))
+		platform_log("h3 gameplay: %ld: camouflage after a %s: %.3f", (long)game_time_get(), kind ? "grenade" : "melee", unit->unit.active_camouflage);
+}
+
+
+/* (players.c's powerup pick-up) on a Halo 3 level the blue powerup's camouflage lasts 900 updates (30 s) from the pick-up, then
+fades out in 120 as this engine's does; the engine's own powerup lasted its tag's time. HALO_H3_CAMO_DING=0: the tag's */
+short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
+{
+	char const *off = getenv("HALO_H3_CAMO_DING");
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || powerup_type != _equipment_powerup_active_camouflage || ticks <= 0)
+		return ticks;
+	if (getenv("HALO_H3_SPEC_LOG"))
+		platform_log("h3 gameplay: %ld: camouflage for %d updates (the powerup's own %d)", (long)game_time_get(), 30 * TICKS_PER_SECOND, (int)ticks);
+	return 30 * TICKS_PER_SECOND;
+}
+
 #else
 
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
@@ -4320,5 +4370,6 @@ long test_virtual_pad_game_tick(void)
 {
 	return -1;
 }
+
 
 #endif
