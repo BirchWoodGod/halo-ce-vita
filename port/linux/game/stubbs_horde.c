@@ -77,17 +77,22 @@ boolean tag_index_is_group(long tag_index, long group_tag);
 
 enum
 {
-	/* the retail game's teams (its globals' enum): default, player, civilian,
-	militia, robot, zombie, security, possessed, scientist, sheep */
+	/* the retail game's teams, as its scripts name them (hs_compile.c) and
+	its units' default teams have them in the twelve levels: default, player,
+	civilian (Ted, Judy), cop, militia (the farmers), robot (the pumpbot),
+	zombie (Stubbs and every zombie), security, army, possessed, scientist,
+	sheep */
 	STUBBS_TEAM_PLAYER = 1,
 	STUBBS_TEAM_CIVILIAN = 2,
-	STUBBS_TEAM_MILITIA = 3,
-	STUBBS_TEAM_ROBOT = 4,
-	STUBBS_TEAM_ZOMBIE = 5,
-	STUBBS_TEAM_SECURITY = 6,
-	STUBBS_TEAM_POSSESSED = 7,
-	STUBBS_TEAM_SCIENTIST = 8,
-	STUBBS_TEAM_SHEEP = 9,
+	STUBBS_TEAM_COP = 3,
+	STUBBS_TEAM_MILITIA = 4,
+	STUBBS_TEAM_ROBOT = 5,
+	STUBBS_TEAM_ZOMBIE = 6,
+	STUBBS_TEAM_SECURITY = 7,
+	STUBBS_TEAM_ARMY = 8,
+	STUBBS_TEAM_POSSESSED = 9,
+	STUBBS_TEAM_SCIENTIST = 10,
+	STUBBS_TEAM_SHEEP = 11,
 
 	/* an eat: the swing, the bite that kills and heals, the rest of the
 	animation before the player acts again */
@@ -251,8 +256,9 @@ static struct biped_datum *horde_living_biped(
 static boolean horde_team_is_human(
 	short team_index)
 {
-	return team_index == STUBBS_TEAM_CIVILIAN || team_index == STUBBS_TEAM_MILITIA ||
-		team_index == STUBBS_TEAM_SECURITY || team_index == STUBBS_TEAM_SCIENTIST;
+	return team_index == STUBBS_TEAM_CIVILIAN || team_index == STUBBS_TEAM_COP ||
+		team_index == STUBBS_TEAM_MILITIA || team_index == STUBBS_TEAM_SECURITY ||
+		team_index == STUBBS_TEAM_ARMY || team_index == STUBBS_TEAM_SCIENTIST;
 }
 
 /* the zombie an actor variant's human rises as: the tag reference the
