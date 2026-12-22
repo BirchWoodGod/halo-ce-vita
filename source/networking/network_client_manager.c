@@ -4130,6 +4130,24 @@ boolean network_game_client_advertised_game_in_progress(
 		(network_game_client_advertised_versions[game_index].flags & HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG) != 0;
 }
 
+/* port: whether the advertised game is of this copy's own title (titles.h:
+Halo 1's, Halo 2's, ...), by its engine, map and network version as it was
+advertised: each title's System Link list shows its own games alone, as
+its game lists do */
+boolean network_game_client_advertised_game_own_title(
+	struct network_game_client *client,
+	struct network_advertised_game const *game)
+{
+	long game_index = client ? game - client->available_games : NONE;
+	unsigned int advertised;
+
+	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES)
+		return FALSE;
+	advertised = (unsigned int)(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
+		(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8));
+	return title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name) == title_current();
+}
+
 boolean network_game_client_join_first_available_game(
 	void)
 {

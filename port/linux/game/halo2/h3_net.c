@@ -417,6 +417,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		its host sets it up within a second) */
 		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
 			continue;
+		/* (Halo 3's games alone: each title its own list, titles.h) */
+		if (!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
+			continue;
 		memset(row, 0, sizeof(*row));
 		ascii_of(game->game_name, row->leader, sizeof(row->leader), 16);
 		name = strrchr(game->map_name, '\\');

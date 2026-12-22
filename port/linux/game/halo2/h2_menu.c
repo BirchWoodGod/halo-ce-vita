@@ -6541,7 +6541,9 @@ static void h2_menu_squad_fill(void)
 			char const *name;
 			boolean playing;
 
-			if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game))
+			/* (Halo 2's games alone: each title its own list, titles.h) */
+			if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) ||
+				!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
 				continue;
 			playing = network_game_client_advertised_game_in_progress(client, (struct network_advertised_game const *)game);
 			h2_menu_squad_ascii(game->game_name, screen->items[rows], H2_MENU_WORDS);

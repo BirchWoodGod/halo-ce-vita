@@ -366,7 +366,7 @@ void h2_menu_offline_browse(int on)
 	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
 	for (k = 0; k < count; k++)
 	{
-		if (games[k].title || (games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
+		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
 			continue;
 		games[h2_menu_listed.count++] = games[k];
 	}
