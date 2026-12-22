@@ -36,6 +36,7 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "h3_forge_ui.h"
 #include "h3_pause.h"
 #include "h3_report.h"
+#include "h3_medals.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "input/input.h"
