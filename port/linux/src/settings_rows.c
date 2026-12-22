@@ -2056,6 +2056,7 @@ static const struct
 	/* ---- game */
 	{ "game.start_with_one_player", "START ALONE", "A game you host starts with only you.", NULL, NULL, NULL },
 	{ "game.unlock_all_levels", "UNLOCK LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
+	{ "game.weapon_tracking_fix", "WEAPON TRACKING FIX", "A new weapon starts with nothing tracked.", NULL, NULL, NULL },
 	{ "game.language", "LANGUAGE", "The game's language.", "|ja|de|fr|es|it",
 	  "=ENGLISH|ja=JAPANESE|de=GERMAN|fr=FRENCH|es=SPANISH|it=ITALIAN", NULL },
 	{ "game.console_log", "CONSOLE SHOWS", "What the console shows on screen.", NULL, NULL, NULL },
