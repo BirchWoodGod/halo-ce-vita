@@ -897,6 +897,69 @@ static struct sd_vehicle const *sd_vehicle_of(long object_index)
 	return NULL;
 }
 
+/* (damage.c, a blast about to be dealt to an object) whether the blast's centre is on the vehicle: within the spike
+zone of its collision surface, found by a ray from just outside the centre toward the middle of the vehicle. A turret
+or other part riding on the vehicle counts as its surface. Kept until the blast's damage on that object is done */
+#define SD_BLAST_SPIKE_RADIUS 0.15f
+#define SD_BLAST_RAY_BACK 0.3f
+
+static struct
+{
+	long object_index;
+	boolean direct;
+} sd_blast = { NONE, FALSE };
+
+void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicenter)
+{
+	struct object_datum *object;
+	struct collision_result collision;
+	real_vector3d toward, ray;
+	real_point3d start;
+	real length;
+
+	sd_blast.object_index = NONE;
+	sd_blast.direct = FALSE;
+	if (!h3_spec_rules() || !sd_vehicle_of(object_index))
+		return;
+	object = object_get(object_index);
+	vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &toward);
+	length = normalize3d(&toward);
+	sd_blast.object_index = object_index;
+	if (length < 0.01f)
+	{
+		sd_blast.direct = TRUE;
+		return;
+	}
+	start.x = epicenter->x - toward.i * SD_BLAST_RAY_BACK;
+	start.y = epicenter->y - toward.j * SD_BLAST_RAY_BACK;
+	start.z = epicenter->z - toward.k * SD_BLAST_RAY_BACK;
+	ray.i = toward.i * (length + SD_BLAST_RAY_BACK);
+	ray.j = toward.j * (length + SD_BLAST_RAY_BACK);
+	ray.k = toward.k * (length + SD_BLAST_RAY_BACK);
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+		FLAG(_collision_test_objects_vehicles_bit), &start, &ray, NONE, &collision) && collision.object_index != NONE)
+	{
+		long hit = collision.object_index;
+		struct object_datum *part;
+
+		while (hit != object_index && hit != NONE && (part = object_try_and_get(hit)) != NULL)
+			hit = part->object.parent_object_index;
+		if (hit == object_index)
+		{
+			real_vector3d to_hit;
+
+			vector_from_points3d(&start, &collision.point, &to_hit);
+			sd_blast.direct = magnitude3d(&to_hit) - SD_BLAST_RAY_BACK <= SD_BLAST_SPIKE_RADIUS;
+		}
+	}
+}
+
+void h3_spec_vehicle_blast_end(void)
+{
+	sd_blast.object_index = NONE;
+	sd_blast.direct = FALSE;
+}
+
 /* (damage.c object_damage_body, after the materials) the body fraction a direct hit takes; DAMAGE the engine's; ENGINE_SCALE
 what the engine scaled the hit by before the materials (round 4, audit F8: friendly-fire resistance, the difficulty, the
 vitality's difficulty scale, "only hurt while occupied" - the spec's points are an unscaled multiplayer hit's) */
@@ -948,7 +1011,31 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 			return points / v->vitality * engine_scale;
 		}
 	}
-	if (area || damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)))
+	/* (a blast: the explosion's own value in points at the vehicle's distance, of the vehicle's Halo 3 body - a rocket's 240,
+	a frag's 160, a plasma grenade's 240 where it reaches fully. The tanks take a quarter of the hand grenades', the brute
+	shot's and the Gauss round's. A rocket that bursts on the vehicle itself is its direct hit: 440, or the vehicle's whole
+	body where that is less. Before, a blast took its share of the stand-in's body instead: a rocket did 96 of the stand-in
+	tank's 10000. HALO_H3_VEHICLE_BLAST_POINTS=0: as before) */
+	if (area)
+	{
+		static int blast_off = -1;
+
+		if (blast_off < 0)
+			blast_off = getenv("HALO_H3_VEHICLE_BLAST_POINTS") && !atoi(getenv("HALO_H3_VEHICLE_BLAST_POINTS"));
+		if (blast_off || damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)) || spartan_points <= 0.0f)
+			return damage;
+		points = spartan_points;
+		if (v->tank && (strstr(name, "frag grenade") || strstr(name, "plasma grenade") || strstr(name, "h3_brute_shot") || strstr(name, "gauss")))
+			points *= 0.25f;
+		if (sd_blast.direct && sd_blast.object_index == object_index && strstr(name, "h3_rocket_launcher"))
+			points = v->rocket;
+		if (sv.log || getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 spec vehicle damage %ld: %s in the blast of %s: %.2f points of %.0f%s (the blast's %.2f; the engine's %.4f of its body)",
+				(long)game_time_get(), v->name, name, points, v->vitality, sd_blast.direct && sd_blast.object_index == object_index ?
+				", burst on it" : "", spartan_points, damage);
+		return points / v->vitality * engine_scale;
+	}
+	if (damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)))
 		return damage;
 	if (strstr(name, "h3_spartan_laser"))
 		points = v->tank ? spartan_points : 2.0f * spartan_points;
@@ -2284,6 +2371,15 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 {
 	(void)object_index, (void)damage_definition_index, (void)area, (void)spartan_points, (void)engine_scale;
 	return damage;
+}
+
+void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicenter)
+{
+	(void)object_index, (void)epicenter;
+}
+
+void h3_spec_vehicle_blast_end(void)
+{
 }
 
 int h3_spec_vehicle_riders_die(long vehicle_index)
