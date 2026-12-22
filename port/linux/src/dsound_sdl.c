@@ -2326,6 +2326,19 @@ static void mix_cost_say(void)
 		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
 }
 
+/* a stream's part of a mix: what it plays, and the fade of what Flush cut
+off. A stream being flushed plays nothing: Flush gives its packets back one
+at a time and lets the lock go around the game's callback for each, and a
+mix that came in between played the start of the next packet at full gain
+over the fade (a click, whenever a sound with more than one packet queued
+was cut: music, the long sounds) */
+static void mix_stream(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
+{
+	if (!stream->flushing)
+		mix_voice(stream, output, send, frames);
+	voice_cut_tail_mix(stream, output, send, frames);
+}
+
 static void mix(float *output, unsigned long frames)
 {
 	unsigned long started = mix_clock();
@@ -2344,8 +2357,7 @@ static void mix(float *output, unsigned long frames)
 	/* (a voice at a time, the game let in between them: mixer_lock_wanted) */
 	for (stream = streams; stream; stream = mix_cursor)
 	{
-		mix_voice(stream, output, reverb.send, frames);
-		voice_cut_tail_mix(stream, output, reverb.send, frames);
+		mix_stream(stream, output, reverb.send, frames);
 		mix_cursor = stream->next;
 		if (mix_cursor && __atomic_load_n(&mixer_lock_wanted, __ATOMIC_RELAXED))
 		{
