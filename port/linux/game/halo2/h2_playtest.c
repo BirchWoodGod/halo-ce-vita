@@ -1429,6 +1429,10 @@ static boolean point_assist(long unit, real_point3d const *here)
 				continue;
 			at = collision.point;
 			at.z += 0.2f;
+			/* (a spot in the level only: 01b's elevator room has a floor found outside it - a balcony's far side, by its
+			Covenant -, and he was put there, outside the BSP, and the life ended: a revert twice in two runs) */
+			if (scenario_leaf_index_from_point(&at) == NONE)
+				continue;
 			hp.nav_assists++;
 			if (hp.first_assist == NONE)
 				hp.first_assist = now_tick();
@@ -3940,8 +3944,10 @@ void h2_play_update(void)
 				if ((hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
 					(hp.goal_wait_age < 180 * 30 || (hp.encounter_in_play >= 1000 && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3)) &&
 					((hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play) ||
-					(atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2 && !hp.goal_mission && !closed_script_door_near(unit, &here)))) ||
-					/* (=3: a BSP switch volume too - 01b's hangar catwalk, no way down found to the switch toward the armory) */
+					(atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2 && (!hp.goal_mission || atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3) &&
+					!closed_script_door_near(unit, &here)))) ||
+					/* (=3: the mission thread's own volumes too - 06b's tv_vehicle_int, past a drop the walker will not step
+					off - and a BSP switch volume - 01b's hangar catwalk, no way down found to the switch toward the armory) */
 					(hp.goal_kind == GOAL_SWITCH && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3))
 				{
 					real_point3d middle;
