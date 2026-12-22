@@ -2375,14 +2375,14 @@ HALO_H2_SPEED_FOR_SCORE=1: as Halo CE */
 boolean h2_rules_speed_for_score(
 	void)
 {
-	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	extern boolean h3_level_direct_loaded(void);
 	static int kept = -1;
 
 	if (kept < 0)
 		kept = getenv("HALO_H2_SPEED_FOR_SCORE") && atoi(getenv("HALO_H2_SPEED_FOR_SCORE")) != 0;
 	if (kept)
 		return TRUE;
-	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+	return !h2_rules_level() && !h3_level_direct_loaded();
 }
 
 /* (bipeds.c, a biped's jump) Halo CE jumps for as long as the jump button is
@@ -2472,14 +2472,14 @@ HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
 boolean h2_rules_grenades_by_player_count(
 	void)
 {
-	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	extern boolean h3_level_direct_loaded(void);
 	static int old = -1;
 
 	if (old < 0)
 		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
 	if (old)
 		return TRUE;
-	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+	return !h2_rules_level() && !h3_level_direct_loaded();
 }
 
 long h2_rules_test_player_count(

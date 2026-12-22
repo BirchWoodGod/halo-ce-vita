@@ -2628,9 +2628,16 @@ int platform_audio_device_names(char const **names, int maximum)
 }
 
 /* the microphones' names (for Audio Setup's Microphone: voice.c opens the
-one audio.voice_input_device names), at most maximum; 0 without SDL's audio */
+one audio.voice_input_device names), at most maximum; 0 without SDL's audio,
+and on a dedicated server, which has no microphone (HALO_PORT_VOICE_AUDIO,
+halo_port_features.h) and whose Windows SDL lists no recording devices */
 int platform_audio_input_device_names(char const **names, int maximum)
 {
+#ifdef HALO_SERVER
+	(void)names;
+	(void)maximum;
+	return 0;
+#else
 	static char stored[32][256];
 	SDL_AudioDeviceID *devices;
 	int count = 0, index, written = 0;
@@ -2650,6 +2657,7 @@ int platform_audio_input_device_names(char const **names, int maximum)
 	}
 	SDL_free(devices);
 	return written;
+#endif
 }
 
 static void audio_silent_clock_start(void)
