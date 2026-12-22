@@ -99,6 +99,9 @@ LOOPS = {
         "local deep = string.rep('d/', 20) .. 'x.txt'\n"
         "console_out('quota: deep ' .. tostring(io.open(deep, 'w')))\n"
         "console_out('quota: shallow ' .. tostring(io.open('a/b/ok.txt', 'w') ~= nil))\n"
+        "console_out('quota: names ' .. tostring(io.open('nul', 'w')) .. ' ' .. tostring(io.open('a/COM1.txt', 'w')) ..\n"
+        "  ' ' .. tostring(io.open('Aux.log', 'r')) .. ' ' .. tostring(io.open('trail. ', 'w')) .. ' ' ..\n"
+        "  tostring(io.open('console.txt', 'w') ~= nil))\n"
     ),
     "c_loops.lua": (
         "clua_version = 2.056\n"
@@ -457,6 +460,8 @@ def check_all(run, report):
     check("pattern: gmatch false" in log and "pattern: gsub false" in log, "pattern: gmatch and gsub stop")
     check("pattern: plain 5" in log, "pattern: plain patterns work")
     check("quota: deep nil" in log and "quota: shallow true" in log, "quota: a path too deep is refused")
+    check("quota: names nil nil nil nil true" in log and "has a name a file cannot have on every system" in log,
+        "quota: a Windows device's name, or one ending in a dot or a space, is refused; console.txt is a file")
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 

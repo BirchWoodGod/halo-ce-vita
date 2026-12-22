@@ -1096,6 +1096,19 @@ static int lua_jailed_open(
 		snprintf(folder, sizeof(folder), "%s\\profile", data_folder);
 		relative = given + profile + 1;
 	}
+	/* (a name Windows keeps for a device, or cannot have, is refused on
+	every system: a script and its files play the same on each) */
+	if (!lua_portable_names(relative))
+	{
+		char key[LUA_PATH_LENGTH + 16];
+
+		snprintf(key, sizeof(key), "open name %s", given);
+		lua_log_once(key, "%s: io.open: %s has a name a file cannot have on every system: refused", script->name,
+			given);
+		lua_pushnil(state);
+		lua_pushfstring(state, "%s: not a file name every system can have", given);
+		return 2;
+	}
 	if (!lua_jail_path(folder, relative, path, sizeof(path)) || lua_path_depth(relative) > LUA_DATA_FOLDER_DEPTH)
 	{
 		char key[LUA_PATH_LENGTH + 16];
