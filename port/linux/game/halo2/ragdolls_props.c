@@ -185,7 +185,8 @@ enum
 	PROPS_RING_FULL = 24,
 	PROPS_RING_REDUCED = 12,
 	/* the network: a prop come to rest sent this many times, this far apart;
-	every prop ever moved every this often, so many a message */
+	every prop ever moved every this often (each at its own tick of it), so
+	many a message */
 	PROPS_REST_REPEATS = 3,
 	PROPS_REST_REPEAT_TICKS = 10,
 	PROPS_REFRESH_TICKS = 2 * TICKS_PER_SECOND,
@@ -5747,7 +5748,9 @@ void ragdolls_props_network_host_tick(
 
 		if (prop->state == _prop_free || !prop->ever_moved)
 			continue;
-		due = prop->moved || refresh ||
+		/* (the refresh of every prop ever moved: each at its own tick of the
+		two seconds, not all of them in one tick's datagrams) */
+		due = prop->moved || (game_time_get() + index) % PROPS_REFRESH_TICKS == 0 ||
 			(prop->rest_ticks != NONE && prop->rest_ticks <= PROPS_REST_REPEATS * PROPS_REST_REPEAT_TICKS &&
 				prop->rest_ticks % PROPS_REST_REPEAT_TICKS == 0);
 		if (!due || !(object = object_try_and_get(prop->object_index)))

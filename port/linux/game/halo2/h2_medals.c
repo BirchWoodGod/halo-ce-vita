@@ -109,6 +109,8 @@ static struct
 	unsigned long sent[H2_MEDALS_PLAYERS];
 	short cursor;
 	boolean due;
+	/* (the game has ended and every record went once more, for the report) */
+	boolean ended_told;
 	/* a joiner's table of the host's */
 	struct h2_medals_table taken;
 	boolean any_taken;
@@ -201,13 +203,19 @@ static boolean h2_medals_vehicle_dead(long vehicle_index)
 	return vehicle && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit);
 }
 
+/* (of what a change is sent for at once: everything but the ticks alive,
+which count up every tick of every living player and are read only by the
+report after the game - they go with the once-a-second refresh, to a
+machine as it loads, and with every record once as the game ends) */
 static unsigned long h2_medals_checksum(struct h2_medal_record const *record)
 {
-	unsigned char const *bytes = (unsigned char const *)record;
+	struct h2_medal_record counted = *record;
+	unsigned char const *bytes = (unsigned char const *)&counted;
 	unsigned long checksum = 2166136261UL;
 	size_t index;
 
-	for (index = 0; index < sizeof(*record); index++)
+	counted.life_ticks = 0;
+	for (index = 0; index < sizeof(counted); index++)
 		checksum = (checksum ^ bytes[index]) * 16777619UL;
 	return checksum;
 }
@@ -669,17 +677,22 @@ void h2_medals_network_send(boolean refresh)
 	struct h2_medals_message message;
 	short count = 0, refreshed = 0, step;
 	long game_time = game_time_get();
+	boolean ended;
 
 	if (!h2_medals_network_wanted())
 		return;
-	if (!h2_medals.due && game_time % H2_MEDALS_SEND_TICKS != 0)
+	/* (the game's end: every record once, with its ticks alive as they ended) */
+	ended = game_engine_postgame_mode() != 0 && !h2_medals.ended_told;
+	if (!h2_medals.due && !ended && game_time % H2_MEDALS_SEND_TICKS != 0)
 		return;
 	h2_medals.due = FALSE;
+	if (ended)
+		h2_medals.ended_told = TRUE;
 	for (step = 0; step < H2_MEDALS_PLAYERS; step++)
 	{
 		short player_index = (short)((h2_medals.cursor + step) % H2_MEDALS_PLAYERS);
 		unsigned long checksum;
-		boolean force = refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS;
+		boolean force = ended || (refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS);
 
 		if (!h2_medals.present[player_index] || !distributed_player(player_index))
 			continue;
