@@ -548,7 +548,8 @@ enum
 	H3V_COLL_NODES = 0x38,
 };
 
-boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address, long material_count);
+boolean h3_level_collision_bsp_write_turned(void *region, unsigned long field, struct h3_cache *cache, unsigned long address, long material_count,
+	float const *turn);
 
 static struct h3_cache *h3v_level_cache;    /* (the level's own map, open from the gather through the write: the sandbox's) */
 
@@ -650,11 +651,14 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 				unsigned long bsp = bsps + 0x64 * (unsigned long)b, node, out;
 				short h3_node = h3_cache_read16(cache, bsp), n;
 				float const *inv;
+				boolean turned;
 
 				n = h3_node >= 0 && h3_node < node_count ? coll_node[h3_node] : NONE;
 				/* (vehphys2: a node turned in its bind pose by its bind turn, the rig unturned or not) */
 				inv = n != NONE ? (v->unturned_all ? v->native[n].W : model->nodes[n].inverse) : NULL;
-				if (n == NONE || fabsf(inv[0] - 1.0f) > 1e-3f || fabsf(inv[4] - 1.0f) > 1e-3f || fabsf(inv[8] - 1.0f) > 1e-3f)
+				turned = n != NONE && (fabsf(inv[0] - 1.0f) > 1e-3f || fabsf(inv[4] - 1.0f) > 1e-3f || fabsf(inv[8] - 1.0f) > 1e-3f);
+				/* (a turret somebody mounts: the piece turned as its node is - the Shade's seat, ring and guns) */
+				if (n == NONE || (turned && !(v->unturned_all && h2v_turret(v) && !h2v_auto_turret(v))))
 				{
 					left_out++;
 					continue;
@@ -668,7 +672,7 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 				out = region_block(r, node + 0x34, 1, 0x60);
 				if (r->b.failed)
 					return FALSE;
-				if (!h3_level_collision_bsp_write(r, out, cache, bsp + 4, material_count))
+				if (!h3_level_collision_bsp_write_turned(r, out, cache, bsp + 4, material_count, turned ? inv : NULL))
 				{
 					memset(region_at(r, node + 0x34), 0, 12);
 					left_out++;
@@ -1959,13 +1963,15 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		}
 	}
 	/* (vehicles round 2) its own collision model, the disc's: the Mongoose
-	(on the Warthog's), HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
+	(on the Warthog's) and the turrets, HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
 	{
 		char const *setting = getenv("HALO_H3_OWN_COLLISION");
 
 		v->h3_collision = h3_cache_reference(cache, ht.address + H3V_HLMT_COLLISION);
 		v->has_h3_collision = v->h3_collision != NONE && h3w_level.cache == cache && !(setting && !strcmp(setting, "0")) &&
-			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender"));
+			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender") ||
+			/* (the turrets somebody mounts: solid, and broken by damage) */
+			!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade"));
 	}
 	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
 	/* its vitality (the hlmt's damage info) */

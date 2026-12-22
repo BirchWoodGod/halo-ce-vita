@@ -25998,8 +25998,106 @@ region - the level's tag data being laid out) from a Halo 3 one in the
 map's tag data (a collision model's: its eight blocks at address), its
 surfaces keeping their materials (below material_count); FALSE if it
 cannot be read or made */
+static void collision_bsp_turn(struct collision_bsp *bsp, float const *turn);
+
+boolean h3_level_collision_bsp_write_turned(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
+	long material_count, float const *turn);
+
 boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
 	long material_count)
+{
+	return h3_level_collision_bsp_write_turned(region, field, cache, address, material_count, NULL);
+}
+
+/* a collision BSP turned about its origin (turn: a rotation, its rows the new axes' - new[c] = turn[3 * c + i] * old[i]).
+The planes and vertices turn; the 3D nodes, leaves, surfaces and edges stay. A 2D BSP's lines are written in two of the
+three axes, picked by its reference's plane: each is taken as a function in space, turned, and written again in the two
+axes the turned plane has, the third put out by the plane itself */
+static void collision_bsp_turn(struct collision_bsp *bsp, float const *turn)
+{
+	unsigned char *planes = bsp->arrays[1], *done = calloc(bsp->counts[4] > 0 ? bsp->counts[4] : 1, 1);
+	long *stack = malloc(sizeof(long) * (bsp->counts[4] > 0 ? bsp->counts[4] : 1)), i;
+	int c;
+
+	for (i = 0; done && stack && i < bsp->counts[3]; i++)
+	{
+		unsigned short designator = read16(bsp->arrays[3] + 4 * i), root = read16(bsp->arrays[3] + 4 * i + 2);
+		long plane = designator & 0x7FFF, depth = 0;
+		float n[3], m[3], d;
+		short from, to;
+		boolean from_sign, to_sign;
+		short const *a, *b;
+
+		if (plane >= bsp->counts[1] || (root & 0x8000) || root >= bsp->counts[4] || done[root])
+			continue;
+		for (c = 0; c < 3; c++)
+			n[c] = readf(planes + 16 * plane + 4 * c);
+		d = readf(planes + 16 * plane + 12);
+		for (c = 0; c < 3; c++)
+			m[c] = turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2];
+		from = fabsf(n[2]) >= fabsf(n[1]) && fabsf(n[2]) >= fabsf(n[0]) ? 2 : fabsf(n[1]) >= fabsf(n[0]) ? 1 : 0;
+		to = fabsf(m[2]) >= fabsf(m[1]) && fabsf(m[2]) >= fabsf(m[0]) ? 2 : fabsf(m[1]) >= fabsf(m[0]) ? 1 : 0;
+		from_sign = (n[from] > 0.0f) != ((designator & 0x8000) != 0);
+		to_sign = (m[to] > 0.0f) != ((designator & 0x8000) != 0);
+		a = global_projection3d_mappings[from][from_sign];
+		b = global_projection3d_mappings[to][to_sign];
+		stack[depth++] = root;
+		done[root] = 1;
+		while (depth > 0)
+		{
+			unsigned char *node = bsp->arrays[4] + 16 * stack[--depth];
+			float u = readf(node), w = readf(node + 4), e = readf(node + 8), g[3], out[2], length;
+
+			for (c = 0; c < 3; c++)
+				g[c] = u * turn[3 * c + a[0]] + w * turn[3 * c + a[1]];
+			out[0] = g[b[0]] - g[to] * m[b[0]] / m[to];
+			out[1] = g[b[1]] - g[to] * m[b[1]] / m[to];
+			e -= g[to] * d / m[to];
+			length = sqrtf(out[0] * out[0] + out[1] * out[1]);
+			if (length > 0.0f)
+			{
+				writef(node, out[0] / length);
+				writef(node + 4, out[1] / length);
+				writef(node + 8, e / length);
+			}
+			for (c = 0; c < 2; c++)
+			{
+				unsigned short child = read16(node + 12 + 2 * c);
+
+				if (!(child & 0x8000) && child < bsp->counts[4] && !done[child])
+				{
+					done[child] = 1;
+					stack[depth++] = child;
+				}
+			}
+		}
+	}
+	for (i = 0; i < bsp->counts[1]; i++)
+	{
+		float n[3];
+
+		for (c = 0; c < 3; c++)
+			n[c] = readf(planes + 16 * i + 4 * c);
+		for (c = 0; c < 3; c++)
+			writef(planes + 16 * i + 4 * c, turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2]);
+	}
+	for (i = 0; i < bsp->counts[7]; i++)
+	{
+		unsigned char *at = bsp->arrays[7] + 16 * i;
+		float n[3];
+
+		for (c = 0; c < 3; c++)
+			n[c] = readf(at + 4 * c);
+		for (c = 0; c < 3; c++)
+			writef(at + 4 * c, turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2]);
+	}
+	free(done);
+	free(stack);
+}
+
+/* (turn: NULL, or the turn of the node it is on: collision_bsp_turn) */
+boolean h3_level_collision_bsp_write_turned(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
+	long material_count, float const *turn)
 {
 	struct collision_bsp bsp;
 	boolean made = TRUE;
@@ -26019,6 +26117,8 @@ boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h
 		bsp.arrays[k] = malloc((unsigned long)count * h3_collision_sizes[k]);
 		made = bsp.arrays[k] && h3_cache_read(cache, elements, (unsigned long)count * h3_collision_sizes[k], bsp.arrays[k]);
 	}
+	if (made && turn)
+		collision_bsp_turn(&bsp, turn);
 	made = made && bsp.counts[0] > 0 && bsp.counts[5] > 0 &&
 		collision_convert(region, field, &bsp, NONE, material_count > 0 ? material_count : 1, 1.0f);
 	collision_free(&bsp);

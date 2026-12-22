@@ -928,17 +928,38 @@ static struct sd_vehicle const sd_vehicles[] =
 	{ "hornet", 350.0f, FALSE, 350.0f },
 };
 
+/* the turrets somebody mounts, by the end of their tags' names (a vehicle's own gun is not one) */
+static struct sd_vehicle const sd_turrets[] =
+{
+	{ "\\machinegun_turret", 175.0f, FALSE, 440.0f }, { "\\plasma_cannon", 175.0f, FALSE, 440.0f }, { "\\shade", 250.0f, FALSE, 440.0f },
+};
+
+static struct sd_vehicle const *sd_turret_of(char const *name)
+{
+	size_t length = strlen(name), end;
+	long i;
+
+	for (i = 0; i < (long)NUMBEROF(sd_turrets); i++)
+	{
+		end = strlen(sd_turrets[i].name);
+		if (length >= end && !strcmp(name + length - end, sd_turrets[i].name))
+			return &sd_turrets[i];
+	}
+	return NULL;
+}
+
 static struct sd_vehicle const *sd_vehicle_of(long object_index)
 {
 	struct object_datum *object = object_try_and_get(object_index);
 	char const *name;
 	long i;
 
-	if (!object || object->object.type != _object_type_vehicle || !(name = tag_get_name(object->definition_index)) ||
-		strstr(name, "turret") || strstr(name, "cannon"))
-	{
+	if (!object || object->object.type != _object_type_vehicle || !(name = tag_get_name(object->definition_index)))
 		return NULL;
-	}
+	if (sd_turret_of(name))
+		return sd_turret_of(name);
+	if (strstr(name, "turret") || strstr(name, "cannon"))
+		return NULL;
 	for (i = 0; i < (long)NUMBEROF(sd_vehicles); i++)
 	{
 		if (strstr(name, sd_vehicles[i].name))
@@ -1025,6 +1046,8 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 		off = getenv("HALO_H3_SPEC_VEHICLE_DAMAGE") && !atoi(getenv("HALO_H3_SPEC_VEHICLE_DAMAGE"));
 	if (off || !h3_spec_rules() || !(v = sd_vehicle_of(object_index)))
 		return damage;
+	/* (the log's setting is read with the vehicles' rules') */
+	(void)sv_on();
 	if (v->vitality <= 0.0f)
 		return 0.0f;
 	/* (an empty vehicle is nobody's teammate: this engine counts a hit on an unoccupied one as friendly - x0.9 on a parked
@@ -1117,6 +1140,28 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 	return points / v->vitality * engine_scale;
 }
 
+/* (damage.c, a direct hit on a vehicle, for its riders) a mounted turret's: the machine gun's and the plasma cannon's
+gunner takes the whole hit too - the gun in front of him is no cover -, the Shade's none of it. TRUE: a mounted turret,
+its rider seen to here */
+boolean h3_spec_turret_rider_hit(struct damage_data *damage, long vehicle_index)
+{
+	struct object_datum *vehicle = object_try_and_get(vehicle_index);
+	char const *name = vehicle ? tag_get_name(vehicle->definition_index) : NULL;
+	struct sd_vehicle const *v = name && h3_spec_rules() ? sd_turret_of(name) : NULL;
+	long child, next;
+
+	if (!v)
+		return FALSE;
+	damage->multiplier = 1.0f;
+	for (child = vehicle->object.first_child_object_index; child != NONE && !strstr(v->name, "shade"); child = next)
+	{
+		next = object_get(child)->object.next_object_index;
+		if (object_get(child)->object.type == _object_type_biped)
+			object_cause_damage(damage, child, NONE, NONE, NONE, NULL);
+	}
+	return TRUE;
+}
+
 /* (units.c, a vehicle destroyed) spec h3/vehicles.md V2-H5: whether its riders die with it (Warthog, Ghost,
 Prowler, Scorpion, Wraith, Hornet, Elephant) or are thrown out alive (Chopper, Banshee); -1 not a rule's */
 int h3_spec_vehicle_riders_die(long vehicle_index)
@@ -1129,6 +1174,9 @@ int h3_spec_vehicle_riders_die(long vehicle_index)
 		return 0;
 	if (!strcmp(v->name, "mongoose"))
 		return -1;
+	/* (a mounted turret: its gunner dies of what broke it, or gets off) */
+	if (v->name[0] == '\\')
+		return 0;
 	return 1;
 }
 
@@ -1137,11 +1185,12 @@ or thrown out alive */
 void h3_spec_vehicle_died(long vehicle_index)
 {
 	int die = h3_spec_vehicle_riders_die(vehicle_index);
+	struct sd_vehicle const *v = sd_vehicle_of(vehicle_index);
 	struct object_iterator iterator;
 	struct object_datum *object;
 	long riders[16], count = 0, i;
 
-	if (die < 0)
+	if (die < 0 || !v)
 		return;
 	object_iterator_new(&iterator, _object_mask_biped, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL && count < 16)
@@ -1165,6 +1214,13 @@ void h3_spec_vehicle_died(long vehicle_index)
 		if (sv.log)
 			platform_log("h3 spec vehicle %ld: %s destroyed: rider %08lx %s", (long)game_time_get(), tag_get_name(object_get(vehicle_index)->definition_index),
 				(unsigned long)riders[i], die ? "killed" : "thrown out alive");
+	}
+	/* (the machine gun and the plasma cannon go when they break: nothing is left standing, seen or run into, until the
+	level puts another there. The Shade's wreck stays) */
+	if (v->name[0] == '\\' && strcmp(v->name, "\\shade"))
+	{
+		object_set_visibility(vehicle_index, FALSE);
+		SET_FLAG(object_get(vehicle_index)->object.flags, _object_no_collisions_bit, TRUE);
 	}
 }
 

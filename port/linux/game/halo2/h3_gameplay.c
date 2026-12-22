@@ -1249,8 +1249,8 @@ static void gp3_trace(long tick)
 					best = distance, nearest = object;
 			}
 			if (nearest)
-				platform_log("gp %ld near: %s up %.3f at %.2f wu, player %.2f %.2f %.2f action %d", tick, gp_short_name(nearest->definition_index),
-					nearest->object.up.k, best, unit->object.position.x, unit->object.position.y, unit->object.position.z,
+				platform_log("gp %ld near: %s body %.4f up %.3f at %.2f wu, player %.2f %.2f %.2f action %d", tick,
+					gp_short_name(nearest->definition_index), nearest->object.body_vitality, nearest->object.up.k, best, unit->object.position.x, unit->object.position.y, unit->object.position.z,
 					(int)player_get(unit->unit.player_index)->action_result);
 		}
 		if (gp3.cam_every > 0 && tick % gp3.cam_every == 0 && unit)

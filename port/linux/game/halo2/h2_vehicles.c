@@ -3852,6 +3852,16 @@ H2_ALIGN static boolean h2v_own_collision(struct h2v_vehicle const *v)
 	return h2v_kinds[v->kind].own_collision && v->h2_collision != NONE && v->h2_render_model != NONE && v->camera_point_count > 0;
 }
 
+/* whether a Halo 3 turret somebody mounts - the machine gun, the plasma
+cannon, the Shade - keeps its own collision model: it stops who walks into it
+and what is shot at it, and breaks. HALO_H3_TURRET_SOLID=0: none, walked and
+shot through */
+H2_ALIGN static boolean h3v_turret_solid(struct h2v_vehicle const *v)
+{
+	return h2v_kinds[v->kind].h3 && h2v_turret(v) && !h2v_auto_turret(v) && v->has_h3_collision &&
+		!(getenv("HALO_H3_TURRET_SOLID") && !atoi(getenv("HALO_H3_TURRET_SOLID")));
+}
+
 H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v);
 
 H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
@@ -5865,7 +5875,7 @@ and its vitality the Warthog's shared copy's */
 		explosion as its damaged and destroyed effects */
 		{
 			/* (the turret's is none: the stand-in's is the Warthog's) */
-			long coll = h2v_own_collision(v) ? first + h2v_physics_tag(v) + 1 : !h2v_turret(v) ?
+			long coll = h2v_own_collision(v) ? first + h2v_physics_tag(v) + 1 : !h2v_turret(v) || h3v_turret_solid(v) ?
 				(short)read16(region_at(r, root + offsetof(struct unit_definition, object.collision_model) + 12)) : NONE;
 			unsigned long coll_root = coll >= 0 ? h2w_root(r, instances, coll) : 0;
 
@@ -6146,7 +6156,7 @@ Halo 2's is) */
 			/* (Halo 2's own collision model: it is hit and destroyed) */
 			if (h2v_own_collision(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(first + h2v_physics_tag(v) + 1));
-			else if (!(v->has_h3_collision && h2v_auto_turret(v)))
+			else if (!(v->has_h3_collision && h2v_auto_turret(v)) && !h3v_turret_solid(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
 		}
 		/* (one nobody rides: its aim turns as fast as Halo 3's - a second and
