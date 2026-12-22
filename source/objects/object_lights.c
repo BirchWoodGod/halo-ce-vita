@@ -1687,7 +1687,7 @@ void lights_preprocess_scene(
 						{
 							lens_flare_parameters.compressed_window_index |=
 								LENS_FLARE_FIRST_PERSON_MARKER_FLAG;
-							lights_port_first_person_flare_positions(markers, marker_count);
+							lights_port_first_person_flare_positions(markers, marker_count); HALO2(if (h2_lens_flare_not_first_person(lens_flare_parameters.definition)) marker_count = NONE; /* (none, here or at the unseen weapon) */)
 						}
 					}
 					if (!marker_count)

@@ -271,6 +271,14 @@ enum
 /* (object_lights.c) the colour of the light's lens flare at an intensity,
 scaled (its unit's camouflage); color itself for a light without its own */
 float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color);
+/* a made lens flare's flag for Halo 2's "not on a first-person weapon" (the plasma weapons' idle glint), in its flags;
+(object_lights.c) whether it is one */
+enum
+{
+	H2_LENS_FLARE_FLAGS_OFFSET = 0x30,
+	H2_LENS_FLARE_THIRD_PERSON_FLAG = 0x8000,
+};
+unsigned char h2_lens_flare_not_first_person(void const *lens_flare_definition);
 /* (rasterizer_lights.c) a reflection's colour by its light's (packed, red
 high); the animation's place between its colours, Halo 2's function's range
 past 0..1 cut off */

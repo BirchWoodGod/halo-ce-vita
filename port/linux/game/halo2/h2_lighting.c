@@ -1882,6 +1882,14 @@ float const *h2_light_flare_color(void const *light_definition, float intensity,
 	return result;
 }
 
+unsigned char h2_lens_flare_not_first_person(void const *lens_flare_definition)
+{
+	unsigned short flags;
+
+	memcpy(&flags, (unsigned char const *)lens_flare_definition + H2_LENS_FLARE_FLAGS_OFFSET, sizeof(flags));
+	return (flags & H2_LENS_FLARE_THIRD_PERSON_FLAG) != 0 && h2_lighting_overbright();
+}
+
 void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3])
 {
 	int k;
