@@ -3610,7 +3610,7 @@ boolean weapon_update(
 			break;
 		}
 
-		if (triggers_down[trigger_index])
+		if (triggers_down[trigger_index] HALO2(|| __extension__ ({ boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index); /* port: a Halo 3 automatic weapon's next round, set, comes as a held trigger's (h3_spec_weapons.c) */ h3_spec_weapon_next_round_set(weapon_index, trigger_index); })))
 		{
 			trigger->rate_of_fire+= trigger_definition->runtime_rate_of_fire_acceleration_time;
 			if (trigger->rate_of_fire>1.0f)
