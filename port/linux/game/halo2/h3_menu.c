@@ -4711,7 +4711,7 @@ static wchar_t const *legend_keys(wchar_t const *text, wchar_t *out, long size, 
 the widget's (flags: justification, uppercase, drop shadow, wrapping), argb its colour */
 static void text_draw(wchar_t const *source, short const *bounds, float const *offset, float const *argb, unsigned long flags, short font_id)
 {
-	wchar_t text[256];
+	wchar_t text[256], keyed[256];
 	short font;
 	float right = bounds[3] > bounds[1] ? (float)bounds[3] : (float)bounds[1] + 600.0f;
 	float bottom = bounds[2] > bounds[0] ? (float)bounds[2] : (float)bounds[0] + 40.0f;
@@ -4748,6 +4748,20 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	extra_reset();
 	if (argb[0] <= 0.0f || !source[0])
 		return;
+	/* (a text with a button's picture in it, the lobby's "X Edit Game Options": the key that presses the
+	button while the prompts show the keyboard's, as the legend's - in the font the pictures' text is drawn in) */
+	for (n = 0; source[n] && !((source[n] >= 0xE100 && source[n] <= 0xE103) || source[n] == 0xE10C); n++)
+		;
+	if (source[n])
+	{
+		short shown_font = text_font(font_id, source);
+
+		if (shown_font == NONE)
+			shown_font = font_id;
+		source = legend_keys(source, keyed, NUMBEROF(keyed), shown_font);
+		if (source == keyed)
+			font_id = shown_font;
+	}
 	if (transformed)
 		h3_font_transform(matrix);
 	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
@@ -6561,9 +6575,10 @@ static boolean input_down(short input)
 		return (pad && pad->buttons[_gamepad_binary_button_start]) || input_key_is_down(_key_tab);
 	case _h3m_back:
 		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_back])) || input_key_is_down(_key_escape);
-	/* (X: the 360's X - Edit Game Options; LB and RB: Change Teams - the pad's, or X and Q on the keyboard) */
+	/* (X: the 360's X - Edit Game Options; LB and RB: Change Teams - the pad's, or X and Q on the keyboard; E too,
+	the menus' key for X everywhere else and the one "[E] Edit Game Options" names) */
 	case _h3m_x:
-		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x);
+		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x) || input_key_is_down(_key_e);
 	case _h3m_change_teams:
 		return (pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_analog_button_white])) || input_key_is_down(_key_q);
 	}
