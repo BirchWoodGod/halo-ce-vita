@@ -8,8 +8,8 @@ tag (h2_particle_styles.h); a particle without one is the engine's own:
 - its own gravity and drag: a burst's smoke stops within a tick or two of
   where it was thrown, a spark falls;
 - its attached particle system: a rocket's sparks shed flint, debris smoke;
-- its sprite's size: twice the particle's along the sprite's longer side,
-  whatever share of its sheet the sprite has;
+- its sprite's size: twice the particle's along the longer of the sprite's
+  two shares of its sheet, its width then stretched by the sheet's shape;
 - its sort bias: an explosion's fire drawn over its own smoke;
 - its particle model: debris as solid pieces, a blast's ring and dome.
 On a Halo 2 level only: a Halo 3 one's particles are as before.
@@ -150,19 +150,20 @@ void h2_particle_shed(long particle_index, real dt)
 
 /* ---------- drawing */
 
-/* a sprite's corner from its origin, in its sheet's widths, made a share of the sprite's longer side */
+/* a sprite's corner from its origin, in shares of its sheet, made a share of its size: the longer of the sprite's two shares
+is the whole size, and its width is then stretched by the sheet's shape. A stick filling a sheet four times as wide as it
+is high is four sizes long, one size high */
 void h2_sprite_true_aspect(struct bitmap_group_sprite const *sprite, struct bitmap_data const *bitmap, real *x, real *y)
 {
-	real aspect = bitmap->width > 0 ? (real)bitmap->height / (real)bitmap->width : 1.0f;
-	real across = sprite->bounds.x1 - sprite->bounds.x0, down = (sprite->bounds.y1 - sprite->bounds.y0) * aspect;
-	real longest = MAX(across, down);
+	real longest = MAX(sprite->bounds.x1 - sprite->bounds.x0, sprite->bounds.y1 - sprite->bounds.y0);
 
-	*y *= aspect;
 	if (longest > 0.0f)
 	{
 		*x /= longest;
 		*y /= longest;
 	}
+	if (bitmap->height > 0)
+		*x *= (real)bitmap->width / (real)bitmap->height;
 }
 
 /* a quarter turn for an oriented sprite authored upright: its height along the particle's way, not its width */

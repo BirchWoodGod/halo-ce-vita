@@ -66,6 +66,13 @@ boolean h2_play_distance_allows(long effect_definition_index, struct collision_r
 void h2_play_distance_note_visible(short local_player_index, unsigned long const *cluster_flags, long cluster_count);
 void h2_play_distance_tick_begin(void);
 boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);
+boolean h2_effect_emission(short shape, real_euler_angles2d const *angles, real radius, real cone_angle,
+	real_vector3d *offset, real_vector3d *direction);
+boolean h2_effect_marker_forward(char const *name, short count, char const *const *names, real_vector3d const *forwards,
+	real_vector3d *forward);
+void h2_projectile_surface_hit(long projectile_index, real_vector3d const *normal);
+void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal);
+int h2_particle_rules(void);   /* (h2_particle_draw.c) */
 
 /* ---------- globals */
 
@@ -288,4 +295,142 @@ boolean h2_effect_particle_in_distance(
 	else
 		return TRUE;
 	return real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f) < fade;
+}
+
+/* where a Halo 2 emitter makes a particle and which way it flies, both in
+its marker's space. The shape gives the two
+together, in the emitter's own frame (x its direction, y left, z up):
+- a sprayer: at the emitter itself, its radius unused, within its angle;
+- a disc: on a ring across the direction, straight out from its centre;
+- a globe: on a sphere, straight out; an implosion: straight in;
+- a tube: on the ring, leaning out by the whole of its angle;
+- a halo: anywhere on a sphere, within its angle;
+- debris: over the disc, straight up;
+- a line: along y, within its angle.
+An impact's contour and area take the size of what was hit, which this
+engine's effects do not carry: none, as Halo 2 without one. FALSE: a shape
+placed as Halo CE's particles are. */
+boolean h2_effect_emission(
+	short shape,
+	real_euler_angles2d const *angles,
+	real radius,
+	real cone_angle,
+	real_vector3d *offset,
+	real_vector3d *direction)
+{
+	unsigned long *seed = get_global_local_random_seed_address();
+	real_vector3d place, way, forward, left, up;
+	real around, off, y, z;
+
+	if (shape < H2_EMISSION_SHAPE_SPRAYER || shape > H2_EMISSION_SHAPE_LINE)
+		return FALSE;
+	around = real_seed_random_range(seed, 0.0f, 2.0f * _pi);
+	y = sine(around);
+	z = cosine(around);
+	off = shape == H2_EMISSION_SHAPE_TUBE || shape == H2_EMISSION_SHAPE_IMPACT_CONTOUR ? cone_angle :
+		real_seed_random_range(seed, 0.0f, 1.0f) * cone_angle;
+	set_real_vector3d(&place, 0.0f, 0.0f, 0.0f);
+	set_real_vector3d(&way, cosine(off), y * sine(off), z * sine(off));
+
+	switch (shape)
+	{
+	case H2_EMISSION_SHAPE_DISC:
+		set_real_vector3d(&place, 0.0f, y * radius, z * radius);
+		set_real_vector3d(&way, 0.0f, y, z);
+		break;
+	case H2_EMISSION_SHAPE_GLOBE:
+		seed_random_direction3d(seed, &way);
+		scale_vector3d(&way, radius, &place);
+		break;
+	case H2_EMISSION_SHAPE_IMPLODE:
+		seed_random_direction3d(seed, &way);
+		scale_vector3d(&way, radius, &place);
+		scale_vector3d(&way, -1.0f, &way);
+		break;
+	case H2_EMISSION_SHAPE_TUBE:
+		set_real_vector3d(&place, 0.0f, y * radius, z * radius);
+		break;
+	case H2_EMISSION_SHAPE_HALO:
+		seed_random_direction3d(seed, &place);
+		scale_vector3d(&place, radius, &place);
+		break;
+	case H2_EMISSION_SHAPE_DEBRIS:
+		radius *= real_seed_random_range(seed, 0.0f, 1.0f);
+		set_real_vector3d(&place, 0.0f, y * radius, z * radius);
+		set_real_vector3d(&way, 0.0f, 0.0f, 1.0f);
+		break;
+	case H2_EMISSION_SHAPE_LINE:
+		place.j = real_seed_random_range(seed, -radius, radius);
+		break;
+	}
+
+	set_real_vector3d(&forward, cosine(angles->yaw) * cosine(angles->pitch), sine(angles->yaw) * cosine(angles->pitch), sine(angles->pitch));
+	set_real_vector3d(&left, -sine(angles->yaw), cosine(angles->yaw), 0.0f);
+	cross_product3d(&forward, &left, &up);
+	offset->i = forward.i * place.i + left.i * place.j + up.i * place.k;
+	offset->j = forward.j * place.i + left.j * place.j + up.j * place.k;
+	offset->k = forward.k * place.i + left.k * place.j + up.k * place.k;
+	direction->i = forward.i * way.i + left.i * way.j + up.i * way.k;
+	direction->j = forward.j * way.i + left.j * way.j + up.j * way.k;
+	direction->k = forward.k * way.i + left.k * way.j + up.k * way.k;
+	return TRUE;
+}
+
+/* the way of a marker a Halo 2 effect names and the effect's maker did not
+give. Halo 2's impacts and detonations always have "up", the world's, and
+"backward", against the projectile's way; this engine's have neither, and
+took the first marker's: a grenade's blast, all of it at "up", went the way
+the grenade lay, into the floor as often as not, where its particles are
+not made. FALSE: another name, or no Halo 2 level */
+boolean h2_effect_marker_forward(
+	char const *name,
+	short count,
+	char const *const *names,
+	real_vector3d const *forwards,
+	real_vector3d *forward)
+{
+	short marker_index;
+
+	if (!names || count < 1 || !h2_particle_rules())
+		return FALSE;
+	if (!strcmp(name, "up"))
+	{
+		*forward = *global_up3d;
+		return TRUE;
+	}
+	if (strcmp(name, "backward"))
+		return FALSE;
+	/* (an impact's first is its surface's normal: the projectile's way is
+	its "negative incident") */
+	for (marker_index = count - 1; marker_index > 0 && strcmp(names[marker_index], "negative incident"); marker_index--)
+		;
+	scale_vector3d(&forwards[marker_index], -1.0f, forward);
+	return TRUE;
+}
+
+/* the surface each projectile last hit, for its detonation's material
+effect: "normal" there is that surface's, straight up before any (Halo 2
+keeps it in the projectile). For effects alone: the newest hits, by slot */
+static struct
+{
+	long projectile_index;
+	real_vector3d normal;
+} h2_surface_hits[256];
+
+void h2_projectile_surface_hit(
+	long projectile_index,
+	real_vector3d const *normal)
+{
+	h2_surface_hits[projectile_index & 255].projectile_index = projectile_index;
+	h2_surface_hits[projectile_index & 255].normal = *normal;
+}
+
+void h2_projectile_surface_normal(
+	long projectile_index,
+	real_vector3d *normal)
+{
+	if (!h2_particle_rules())
+		return;
+	*normal = h2_surface_hits[projectile_index & 255].projectile_index == projectile_index ?
+		h2_surface_hits[projectile_index & 255].normal : *global_up3d;
 }

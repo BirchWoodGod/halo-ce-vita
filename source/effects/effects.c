@@ -510,7 +510,7 @@ static void effect_generate_part(
 
 // effect_generate_parts: effect is passed in ebx
 static void effect_generate_parts(
-	struct effect_datum *effect); HALO2(boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);) HALO2(static boolean h2_effect_emission_shape( short shape, real_vector3d const *direction, real radius, real_vector3d *offset) { real_vector3d forward = *direction, side, up; real angle, along, across; if (shape != H2_EMISSION_SHAPE_LINE && shape != H2_EMISSION_SHAPE_DISC && shape != H2_EMISSION_SHAPE_TUBE && shape != H2_EMISSION_SHAPE_HALO) { return FALSE; } if (normalize3d(&forward) < 0.0001f) set_real_vector3d(&forward, 1.0f, 0.0f, 0.0f); if (shape == H2_EMISSION_SHAPE_LINE) { along = real_seed_random_range(get_global_local_random_seed_address(), -radius, radius); scale_vector3d(&forward, along, offset); return TRUE; } perpendicular3d(&forward, &side); normalize3d(&side); cross_product3d(&forward, &side, &up); angle = real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 2.0f * _pi); across = shape == H2_EMISSION_SHAPE_HALO ? radius : radius * square_root(real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f)); offset->i = (side.i * cosine(angle) + up.i * sine(angle)) * across; offset->j = (side.j * cosine(angle) + up.j * sine(angle)) * across; offset->k = (side.k * cosine(angle) + up.k * sine(angle)) * across; return TRUE; })
+	struct effect_datum *effect); HALO2(boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);) HALO2(boolean h2_effect_emission(short shape, real_euler_angles2d const *angles, real radius, real cone_angle, real_vector3d *offset, real_vector3d *direction);)
 
 // effect_generate_particles: effect is passed in edi
 static void effect_generate_particles(
@@ -1530,7 +1530,7 @@ static short effect_marker_list_get_markers_by_name(
 
 	if (marker_count == 0)
 	{
-		effect_marker_list_get_marker(markers, global_effect_marker_list, 0);
+		effect_marker_list_get_marker(markers, global_effect_marker_list, 0); HALO2({ /* port: a Halo 2 effect's own marker names, not the first marker's way */ boolean h2_effect_marker_forward(char const *name, short count, char const *const *names, real_vector3d const *forwards, real_vector3d *forward); struct effect_marker_list h2_list= *global_effect_marker_list; real_vector3d h2_forward; if (h2_effect_marker_forward(name, h2_list.count, h2_list.names, h2_list.forwards, &h2_forward)) { h2_list.forwards= &h2_forward; effect_marker_list_get_marker(markers, &h2_list, 0); } })
 		marker_count = 1;
 	}
 
@@ -2061,7 +2061,7 @@ static void effect_generate_particles(
 					particles->scale_b_flags,
 					_effect_particle_distribution_radius_bit);
 
-				local_random_direction3d(&random_offset); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); }) && h2_effect_emission_shape(particles->unused06a, &particles->runtime_direction, emission_radius, &random_offset)) { real_vector3d h2_offset= random_offset; /* port: a Halo 2 emitter's emission shape - a line, a disc, a ring - in place of the sphere (h2_particle_styles.h) */ matrix4x3_transform_vector(&instance->matrix, &h2_offset, &random_offset); emission_radius= 1.0f; })
+				local_random_direction3d(&random_offset);
 				matrix4x3_transform_vector(
 					&instance->matrix,
 					&particles->offset,
@@ -2084,7 +2084,7 @@ static void effect_generate_particles(
 					particles->velocity_upper_bound,
 					particles->velocity_cone_angle,
 					particles->scale_a_flags,
-					particles->scale_b_flags);
+					particles->scale_b_flags); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { /* port: a Halo 2 emitter's shape gives its particle's place and way together */ real h2_speed= dot_product3d(&data.velocity, &data.direction); real_vector3d h2_offset; if (h2_effect_emission(particles->unused06a, &particles->direction, emission_radius, particles->velocity_cone_angle, &h2_offset, &data.direction)) { matrix4x3_transform_vector(&instance->matrix, &h2_offset, &h2_offset); scale_vector3d(&data.direction, h2_speed, &data.velocity); data.position.x= instance->matrix.position.x + h2_offset.i + relative_offset.i; data.position.y= instance->matrix.position.y + h2_offset.j + relative_offset.j; data.position.z= instance->matrix.position.z + h2_offset.k + relative_offset.k; } })
 
 				matrix4x3_transform_normal(
 					&instance->matrix,
