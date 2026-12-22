@@ -91,7 +91,10 @@ def test_a_hash_is_kept_for_the_file_as_it_was(tmp_path):
         MAIN,
     ]
     (tmp_path / "test.c").write_text("\n".join(pieces), encoding="utf-8")
-    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", "-o", str(tmp_path / "test"),
+    # (GCC's -Wall takes a bounded snprintf's cut for a fault; the code cuts on purpose)
+    quiet = ["-Wno-format-truncation"] if "Free Software" in subprocess.run([compiler, "--version"],
+        capture_output=True, text=True).stdout else []
+    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", *quiet, "-o", str(tmp_path / "test"),
         str(tmp_path / "test.c")], check=True)
     output = subprocess.run([str(tmp_path / "test")], check=True, capture_output=True, text=True).stdout.splitlines()
     line = f"{B} 5 1700000009 0 bitmaps.map"
