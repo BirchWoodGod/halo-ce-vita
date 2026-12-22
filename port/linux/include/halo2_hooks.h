@@ -560,8 +560,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
-#define HALO2_FP_MODEL(weapon_definition, unit_index) weapon_definition->weapon.interface_definition.first_person_model.index
-#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) weapon_definition->weapon.interface_definition.first_person_animations.index
+#define HALO2_FP_MODEL(weapon_definition, unit_index) 0
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) 0
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
