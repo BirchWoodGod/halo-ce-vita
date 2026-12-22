@@ -2144,8 +2144,8 @@ static real h2_menu_item_alpha(struct h2_menu_file_skin const *skin, boolean foc
 
 		return t >= 1.0f ? in->alpha[1] : in->alpha[0] + (in->alpha[1] - in->alpha[0]) * t;
 	}
-	/* (no brighter than 0.6: the default skin's third animation, past
-	its keyframes' block, reads as 1 - every item lit as the focused one) */
+	/* (no brighter than 0.6: a skin without a third animation's keyframes
+	reads as 1 - every item lit as the focused one) */
 	{
 		real alpha = skin->animations[2].alpha[1];
 
