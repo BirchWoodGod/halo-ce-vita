@@ -3235,7 +3235,7 @@ static char const *match_map_name(char const *map)
 		{ "hangemhigh", "Hang 'Em High" }, { "sidewinder", "Sidewinder" }, { "chillout", "Chill Out" },
 		{ "boardingaction", "Boarding Action" }, { "wizard", "Wizard" }, { "ratrace", "Rat Race" },
 		{ "longest", "Longest" }, { "beavercreek", "Battle Creek" }, { "carousel", "Derelict" },
-		{ "putput", "Chiron TL-34" },
+		{ "putput", "Chiron TL34" },
 	};
 	short index;
 
@@ -3587,7 +3587,7 @@ static short match_status_lines(struct match_line *lines, short maximum)
 			match_game_type_name(guide.match.game_type));
 		match_line_add(lines, &count, maximum, _match_line_text, line);
 		if (guide.match.team == 0 || guide.match.team == 1)
-			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue team" : "Red team");
+			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue Team" : "Red Team");
 		match_line_add(lines, &count, maximum, _match_line_label, guide.match_joined ? "Joined" : "Joining");
 	}
 	else if (match_state() == SOCIAL_MATCH_NO_GAME)

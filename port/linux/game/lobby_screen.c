@@ -999,7 +999,7 @@ static void sort_rows(void)
 crown beside the name) */
 static void row_sub_line(struct lobby_row *row)
 {
-	char const *team = lobby.teams ? (row->team ? "Blue team" : "Red team") : "";
+	char const *team = lobby.teams ? (row->team ? "Blue Team" : "Red Team") : "";
 	char tag[32] = "";
 
 	/* (split screen: each player here said by their controller; the others
@@ -1788,7 +1788,7 @@ static void debug_sample(char const *spec)
 		else
 			copy_text(row->name, sizeof(row->name), names[index % NUMBEROF(names)]);
 		{
-			char const *team = teams ? (row->team ? "Blue team" : "Red team") : "";
+			char const *team = teams ? (row->team ? "Blue Team" : "Red Team") : "";
 			char player[16];
 			char const *tag = row->you ? "You" : index == 1 ? "Party" : index == 3 ? "Friend" :
 				!row->delta && !row->host ? "Legacy" : "";
