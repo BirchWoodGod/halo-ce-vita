@@ -821,7 +821,13 @@ static struct
 	boolean nades;
 	real shield_value;          /* (build round 4: "shield F N": the player's shield held at F for N ticks - D-17d's trials) */
 	long shield_ticks;
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, NONE, 1.0f, 1.0f, FALSE, 0.0f, 0 };
+} gp =
+{
+	.last_tick = -1, .last_shield = -1.0f, .last_body = -1.0f, .last_unit = NONE,
+	.watch_last_parent = NONE, .watch_last_result = -1, .watch_last_seat = -1,
+	.rider = NONE, .freeze_vehicle = NONE,
+	.dummy = NONE, .dummy_shield = 1.0f, .dummy_body = 1.0f,
+};
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
