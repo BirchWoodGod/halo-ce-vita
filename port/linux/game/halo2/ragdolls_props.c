@@ -374,6 +374,9 @@ struct props_kind
 	(kg world units^2 about its centre of mass, its own axes) */
 	short shape_first, shape_count;
 	real inertia_tensor[9];
+	/* where the body's node rests in the object's frame (added to the
+	shapes, the hull and the centre of mass as they were read) */
+	real_vector3d node_offset;
 };
 
 /* what every tick's walks over all the props read
@@ -421,10 +424,14 @@ struct props_prop
 	/* placed in the air, nothing under it for 3 wu: one a phantom may hold
 	up (Midship's platform) */
 	boolean hung;
-	/* ... and has been in such a phantom since it last woke: where it was
-	when the phantom first held it */
+	/* ... and was in such a phantom at its last tick awake */
 	boolean held;
-	real_point3d held_at;
+	/* (Jolt, one a phantom holds) the ticks it has been nearly still; the
+	bipeds on it this tick - how many, and the sum of where they stand from
+	its origin - and those as it was last awake */
+	short hold_still_ticks;
+	short ride_count, rest_ride_count;
+	real_point3d ride_sum, rest_ride_sum;
 	short particle_count;
 	short still_ticks;
 	long awake_ticks;
@@ -1510,6 +1517,66 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 		props_kind_shapes_read(cache, physics.address, bodies, body_count, kind);
 		props_kind_body_node_apply(cache, bodies, nodes, node_count, render_nodes, render_node_count, kind);
 	}
+	/* (the body's node: Halo 2 gives the body's shapes and its centre of mass
+	in the frame of the node it hangs on - the render model's node of the
+	name -, which rests away from the object's origin for Midship's platform
+	(its second node, a unit under and beside the root). Where that node
+	rests, through its parents, is added here, so that all below is in the
+	object's frame. A node that rests turned is left as it was) */
+	if (body_count == 1)
+	{
+		short node = props_read_short(cache, bodies), guard;
+		real_vector3d offset = { 0.f, 0.f, 0.f };
+		boolean turned = FALSE;
+		long r = NONE;
+
+		if (node >= 0 && node < node_count)
+		{
+			unsigned long sid = h2_cache_read32(cache, nodes + H2_PHMO_NODE_SIZE * (unsigned long)node);
+
+			for (r = 0; r < render_node_count && h2_cache_read32(cache, render_nodes + 0x60 * (unsigned long)r) != sid; r++)
+				;
+		}
+		for (guard = 0; r >= 0 && r < render_node_count && guard < 64; guard++)
+		{
+			unsigned long at = render_nodes + 0x60 * (unsigned long)r;
+			real translation[3];
+
+			props_read_vector(cache, at + 0x0C, translation);
+			if (fabsf(props_read_real(cache, at + 0x24)) < 0.99999f)
+				turned = TRUE;
+			offset.i += translation[0], offset.j += translation[1], offset.k += translation[2];
+			r = props_read_short(cache, at + 4);
+		}
+		if (turned && props_log_level())
+			platform_log("h2 physics: %s: its body's node rests turned: its offset %.3f %.3f %.3f not applied", kind->name,
+				(double)offset.i, (double)offset.j, (double)offset.k);
+		else if (!turned && props_finite((real_point3d const *)&offset) && (offset.i != 0.f || offset.j != 0.f || offset.k != 0.f))
+		{
+			short k;
+			long point;
+
+			kind->center_of_mass.x += offset.i, kind->center_of_mass.y += offset.j, kind->center_of_mass.z += offset.k;
+			for (k = 0; k < kind->shape_count; k++)
+			{
+				struct props_shape *shape = &props_shapes.shapes[kind->shape_first + k];
+
+				shape->a[0] += offset.i, shape->a[1] += offset.j, shape->a[2] += offset.k;
+				shape->b[0] += offset.i, shape->b[1] += offset.j, shape->b[2] += offset.k;
+				shape->centre[0] += offset.i, shape->centre[1] += offset.j, shape->centre[2] += offset.k;
+				for (point = 0; shape->type == H2_PHYSICS_JOLT_SHAPE_HULL && point < shape->point_count; point++)
+				{
+					real *at = &props_shapes.points[3 * (shape->first_point + point)];
+
+					at[0] += offset.i, at[1] += offset.j, at[2] += offset.k;
+				}
+			}
+			kind->node_offset = offset;
+			if (props_log_level())
+				platform_log("h2 physics: %s: its body hangs on node %d, %.3f %.3f %.3f from the object's origin", kind->name,
+					(int)node, (double)offset.i, (double)offset.j, (double)offset.k);
+		}
+	}
 	/* (its shape: Halo 2's convex hull - its one polyhedron's vertices,
 	four to a four-vector, inline in the polyhedron up to three of them, else
 	in the four-vectors block -, when its body is one polyhedron and no box) */
@@ -1536,9 +1603,9 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 				{
 					unsigned long lane = at + H2_PHMO_FOUR_VECTOR_SIZE * (k / 4) + 4 * (k % 4);
 
-					kind->hull[k].x = props_read_real(cache, lane);
-					kind->hull[k].y = props_read_real(cache, lane + 0x10);
-					kind->hull[k].z = props_read_real(cache, lane + 0x20);
+					kind->hull[k].x = props_read_real(cache, lane) + kind->node_offset.i;
+					kind->hull[k].y = props_read_real(cache, lane + 0x10) + kind->node_offset.j;
+					kind->hull[k].z = props_read_real(cache, lane + 0x20) + kind->node_offset.k;
 				}
 				kind->hull_count = (short)vertices;
 			}
@@ -3599,6 +3666,12 @@ static void props_unit_contacts(
 			{
 				continue;
 			}
+#ifdef HALO_JOLT
+			/* (one a phantom holds takes the bipeds on it by their weight
+			and their landings: props_jolt_riders) */
+			if (prop->hung && prop->jolt_body != NONE && props_jolt_on())
+				continue;
+#endif
 			middle = prop_object->object.bounding_sphere_center;
 			props_between(&object->object.bounding_sphere_center, &middle, &to);
 			if (props_length(&to) > prop_object->object.bounding_sphere_radius + reach + unit_radius ||
@@ -4867,6 +4940,50 @@ static int props_jolt_add_tag_body(struct props_prop const *prop, struct props_k
 	desc.linear_damping = kind->linear_damping;
 	desc.angular_damping = kind->angular_damping;
 	body = h2_physics_jolt_add_prop(&desc);
+	/* (HALO_H2_PHYSICS_LOG=4: each shape's place in the object's frame, and
+	the box around the object's collision model there - the two agree when
+	the body is where the players' collision is) */
+	if (props_log_level() >= 4)
+	{
+		static float model_points[3 * 256];
+		int count = props_jolt_model_points(prop->object_index, model_points, 256), k;
+		float low[3] = { 1.e9f, 1.e9f, 1.e9f }, high[3] = { -1.e9f, -1.e9f, -1.e9f };
+
+		for (k = 0; k < 3 * count; k++)
+		{
+			low[k % 3] = MIN(low[k % 3], model_points[k] / PROPS_JOLT_METRES);
+			high[k % 3] = MAX(high[k % 3], model_points[k] / PROPS_JOLT_METRES);
+		}
+		platform_log("h2 physics: jolt: %s collision model %d points: %.3f..%.3f %.3f..%.3f %.3f..%.3f", kind->name, count,
+			(double)low[0], (double)high[0], (double)low[1], (double)high[1], (double)low[2], (double)high[2]);
+		for (index = 0; index < kind->shape_count; index++)
+		{
+			struct props_shape const *in = &props_shapes.shapes[kind->shape_first + index];
+
+			if (in->type == H2_PHYSICS_JOLT_SHAPE_HULL)
+			{
+				float l[3] = { 1.e9f, 1.e9f, 1.e9f }, h[3] = { -1.e9f, -1.e9f, -1.e9f };
+
+				for (k = 0; k < 3 * in->point_count; k++)
+				{
+					l[k % 3] = MIN(l[k % 3], props_shapes.points[3 * in->first_point + k]);
+					h[k % 3] = MAX(h[k % 3], props_shapes.points[3 * in->first_point + k]);
+				}
+				platform_log("h2 physics: jolt:   shape %d hull %d points radius %.3f: %.3f..%.3f %.3f..%.3f %.3f..%.3f", (int)index,
+					(int)in->point_count, (double)in->radius, (double)l[0], (double)h[0], (double)l[1], (double)h[1], (double)l[2],
+					(double)h[2]);
+			}
+			else
+			{
+				platform_log("h2 physics: jolt:   shape %d type %d radius %.3f a %.3f %.3f %.3f b %.3f %.3f %.3f centre %.3f %.3f %.3f half %.3f %.3f %.3f "
+					"axes %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f", (int)index, (int)in->type, (double)in->radius,
+					(double)in->a[0], (double)in->a[1], (double)in->a[2], (double)in->b[0], (double)in->b[1], (double)in->b[2],
+					(double)in->centre[0], (double)in->centre[1], (double)in->centre[2], (double)in->half[0], (double)in->half[1],
+					(double)in->half[2], (double)in->axes[0], (double)in->axes[1], (double)in->axes[2], (double)in->axes[3],
+					(double)in->axes[4], (double)in->axes[5], (double)in->axes[6], (double)in->axes[7], (double)in->axes[8]);
+			}
+		}
+	}
 	if (body == NONE || props_log_level() >= 2)
 	{
 		platform_log("h2 physics: jolt: %s %08lx: body %d of Halo 2's %d shapes (first %s), mass %.1f, centre %.3f %.3f %.3f, "
@@ -5009,6 +5126,7 @@ static boolean props_jolt_wake(
 	h2_physics_jolt_activate(prop->jolt_body);
 	prop->state = _prop_awake;
 	prop->still_ticks = 0;
+	prop->hold_still_ticks = 0;
 	h2_object_sleep_wake(prop->object_index); /* (Halo 2's object sleep: a body moving wakes its object, 0x1c4a20) */
 	prop->awake_ticks = 0;
 	prop->rest_ticks = NONE;
@@ -5180,85 +5298,182 @@ static void props_jolt_stats_log(
 		stats.steps ? (double)stats.step_ms_total / stats.steps : 0.0);
 }
 
-/* a tick (the machine that runs the game): another's moves taken, the
-vehicles placed, a step, the props put where Jolt has them */
-/* a prop a phantom turns back to how the level placed it (the phantom type's
-alignment: its spring, its acceleration and most speed, radians): how many
-times the spring's value its turn away is undone a second, squared, and the
-share of its spin it loses a second there. Our own two numbers, the tag's
-limits: the platform comes level again in about a second, with a wobble */
-#define PROPS_ALIGN_SPRING 12.f
-#define PROPS_ALIGN_SPIN_LOSS 1.5f
+/* ---------- a prop a phantom holds, and the bipeds on it
 
-/* a prop the level placed in the air, awake in a phantom (h2_phantoms.c):
-pushed as a unit in one is - Midship's platform, a body with nothing under
-it, floats in a volume that gives gravity back and pulls what is in it to its
-centre: a blow or a landing player sets it moving and it comes back to where
-the level placed it; the volume's alignment turns it back level. Only such a
-prop: one that stands on the floor in a volume is left to the floor */
+Midship's platform: a body the level placed in the air, in a volume that
+gives gravity back, pulls to its centre and aligns. How Halo 2 holds such a
+body was measured on the Xbox (the platform alone, and with one and two
+players standing, jumping and landing on it, its place and axes read each
+tick); the numbers below that are not the tags' are those measurements.
+
+- Its centre of mass is brought to the volume's marker - not to where the
+  level placed it: the first touch moves Midship's platform a third of a
+  world unit across - and it rests PROPS_HOLD_RISE over the marker. Each
+  tick its velocity is made the one that closes PROPS_HOLD_RATE of the way
+  a second, changed by no more than the centre's acceleration and kept
+  under its most speed. No spring: it comes to its place without swinging,
+  most of the way in a second.
+- Gravity is given back.
+- It is turned level by an angular acceleration, for each radian it is
+  turned away, of the alignment's acceleration times its spring (Midship:
+  34.9 rad/s^2 a radian, a swing of 1.06 s), never more than that
+  acceleration nor faster than the alignment's most speed. Nothing slows
+  the swing but the body's own angular damping (the tag's 0.3): it rocks
+  for seconds.
+- A biped standing on it presses where it stands with its weight each
+  tick, after the pull, so the body rests lower under it (0.016 world units
+  a player) and tipped toward it (0.85 degrees for one player a world unit
+  out); one that comes down on it gives it the blow of a body of its mass
+  meeting the platform's mass there and sticking. Any number of bipeds,
+  each its own.
+- It goes still as Halo 2's bodies do, once it has turned and moved slowly
+  for a while, wherever its swing then is, and stays so under those who
+  stand still on it; a biped stepping on or off, walking or landing wakes
+  it. */
+
+/* (the share of its way to its place it closes a second, and how far over
+the marker it rests, world units) */
+#define PROPS_HOLD_RATE 2.1f
+#define PROPS_HOLD_RISE 0.0361f
+/* (still: turning slower than this, radians a second, and moving slower
+than this, world units a second, for this many ticks) */
+#define PROPS_HOLD_STILL_SPIN 0.04f
+#define PROPS_HOLD_STILL_SPEED 0.02f
+#define PROPS_HOLD_STILL_TICKS 45
+/* (the vector under a biped's feet that finds what it stands on: from this
+far over them to this far under; a landing slower than this is none; the
+mass a biped presses and lands with, kilograms - a standing player's weight
+on the platform was measured as 650 kg world units a second squared, 156 kg
+under Halo 2's gravity, and its landings fit the same mass -; how far those
+on a sleeping one move before they wake it) */
+#define PROPS_RIDER_LIFT 0.1f
+#define PROPS_RIDER_REACH 0.08f
+#define PROPS_RIDER_LANDING_SPEED PROPS_SPEED(0.5f)
+#define PROPS_RIDER_MASS 156.f
+#define PROPS_RIDER_MOVED 0.03f
+#define PROPS_RIDERS 16
+
+static struct props_rider
+{
+	long unit_index;
+	short prop;                 /* the prop it stood on at the last tick, NONE none */
+	real_vector3d velocity;     /* its velocity at the last tick, world units a tick */
+	long tick;
+} props_riders[PROPS_RIDERS];
+
+/* the centre of mass of a prop's body in the world */
+static void props_jolt_centre(
+	struct props_prop const *prop,
+	struct object_datum const *object,
+	real_point3d *centre)
+{
+	real_vector3d axes[3];
+
+	props_object_axes(&object->object.forward, &object->object.up, axes);
+	props_local_to_world(&object->object.position, axes, props_object_scale(object), &props.kinds[prop->kind].center_of_mass,
+		centre);
+}
+
+/* the mass a blow along n at a point of a prop's body meets: its mass, and
+its inertia about its centre of mass (the kind's, its own axes) as the
+point is off it */
+static real props_jolt_point_mass(
+	struct props_prop const *prop,
+	struct object_datum const *object,
+	real_point3d const *point,
+	real_vector3d const *n)
+{
+	struct props_kind const *kind = &props.kinds[prop->kind];
+	real scale = props_object_scale(object);
+	real_vector3d axes[3], arm, r, d, c, w, turned;
+	real_point3d centre;
+	real const *t = kind->inertia_tensor;
+	real determinant, inverse;
+
+	if (kind->mass <= 0.f)
+		return 0.f;
+	props_jolt_centre(prop, object, &centre);
+	props_object_axes(&object->object.forward, &object->object.up, axes);
+	props_between(&centre, point, &arm);
+	r.i = props_dot(&arm, &axes[0]), r.j = props_dot(&arm, &axes[1]), r.k = props_dot(&arm, &axes[2]);
+	d.i = props_dot(n, &axes[0]), d.j = props_dot(n, &axes[1]), d.k = props_dot(n, &axes[2]);
+	props_cross(&r, &d, &c);
+	determinant = t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6]);
+	if (!(fabsf(determinant) > 1.e-6f))
+		return kind->mass;
+	/* (the turn the blow's moment gives: the inertia's inverse times it;
+	the tensor is for the kind's own size) */
+	w.i = (c.i * (t[4] * t[8] - t[5] * t[7]) - c.j * (t[1] * t[8] - t[2] * t[7]) + c.k * (t[1] * t[5] - t[2] * t[4])) / determinant;
+	w.j = (-c.i * (t[3] * t[8] - t[5] * t[6]) + c.j * (t[0] * t[8] - t[2] * t[6]) - c.k * (t[0] * t[5] - t[2] * t[3])) / determinant;
+	w.k = (c.i * (t[3] * t[7] - t[4] * t[6]) - c.j * (t[0] * t[7] - t[1] * t[6]) + c.k * (t[0] * t[4] - t[1] * t[3])) / determinant;
+	props_cross(&w, &r, &turned);
+	inverse = 1.f / kind->mass + props_dot(&turned, &d) / (scale * scale);
+	return inverse > 1.e-9f ? 1.f / inverse : kind->mass;
+}
+
+/* the pull, the gravity given back and the turn back level of the phantom
+that holds a prop, on its body's velocity */
 static void props_jolt_phantom(
 	struct props_prop *prop,
 	struct object_datum const *object)
 {
 	float linear[3], angular[3];
-	real_vector3d velocity, left;
+	real_vector3d velocity, wanted, change, left;
+	real_point3d centre, marker;
 	boolean negates = FALSE;
-	real alignment[3] = { 0.f, 0.f, 0.f };
+	real hold[2] = { 0.f, 0.f }, alignment[3] = { 0.f, 0.f, 0.f };
+	real length;
 
-	props_cross(&object->object.up, &object->object.forward, &left);
+	props_jolt_centre(prop, object, &centre);
+	if (!h2_phantoms_body_hold(prop->object_index, &centre, &marker, hold, &negates, alignment))
+	{
+		if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
+			platform_log("h2 physics: %08lx hung, in no phantom at %.3f %.3f %.3f (object at z %.3f)",
+				(unsigned long)prop->object_index, (double)centre.x, (double)centre.y, (double)centre.z,
+				(double)object->object.position.z);
+		prop->held = FALSE;
+		return;
+	}
+	prop->held = TRUE;
 	h2_physics_jolt_get_velocity(prop->jolt_body, linear, angular);
 	velocity.i = linear[0] / PROPS_JOLT_METRES;
 	velocity.j = linear[1] / PROPS_JOLT_METRES;
 	velocity.k = linear[2] / PROPS_JOLT_METRES;
-	/* (asked at its centre of mass, as a body is; held from the first tick it
-	is in the volume, and from then as if it stood there, so that it is not
-	held and let go in turn at the volume's edge. The pull is from where it
-	is now to where the level placed it) */
+	/* (to its place: the velocity that closes its share of the way) */
+	marker.z += PROPS_HOLD_RISE;
+	props_between(&centre, &marker, &wanted);
+	wanted.i *= PROPS_HOLD_RATE, wanted.j *= PROPS_HOLD_RATE, wanted.k *= PROPS_HOLD_RATE;
+	length = props_length(&wanted);
+	if (length > hold[1])
+		wanted.i *= hold[1] / length, wanted.j *= hold[1] / length, wanted.k *= hold[1] / length;
+	change.i = wanted.i - velocity.i, change.j = wanted.j - velocity.j, change.k = wanted.k - velocity.k;
+	length = props_length(&change);
+	if (length > hold[0] / TICKS_PER_SECOND)
 	{
-		struct props_kind const *kind = &props.kinds[prop->kind];
-		real scale = props_object_scale(object);
-		real_point3d from = object->object.position, rest;
+		real most = hold[0] / TICKS_PER_SECOND / length;
 
-		props_move(&from, &object->object.forward, kind->center_of_mass.x * scale);
-		props_move(&from, &left, kind->center_of_mass.y * scale);
-		props_move(&from, &object->object.up, kind->center_of_mass.z * scale);
-		if (prop->held)
-			from = prop->held_at;
-		rest.x = from.x + prop->placed.x - object->object.position.x;
-		rest.y = from.y + prop->placed.y - object->object.position.y;
-		rest.z = from.z + prop->placed.z - object->object.position.z;
-		if (!h2_phantoms_push_body(prop->object_index, &from, &rest, &velocity, &negates, alignment))
-		{
-			if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
-				platform_log("h2 physics: %08lx hung, in no phantom at %.3f %.3f %.3f (object at z %.3f)",
-					(unsigned long)prop->object_index, (double)from.x, (double)from.y, (double)from.z,
-					(double)object->object.position.z);
-			return;
-		}
-		if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
-		{
-			platform_log("h2 physics: %08lx held by a phantom%s: object at z %.3f, %.3f under its place; velocity up %.3f -> %.3f wu/s",
-				(unsigned long)prop->object_index, negates ? " that gives gravity back" : "", (double)object->object.position.z,
-				(double)(prop->placed.z - object->object.position.z), (double)(linear[2] / PROPS_JOLT_METRES), (double)velocity.k);
-		}
-		if (!prop->held)
-		{
-			prop->held = TRUE;
-			prop->held_at = from;
-		}
+		change.i *= most, change.j *= most, change.k *= most;
+	}
+	velocity.i += change.i, velocity.j += change.j, velocity.k += change.k;
+	if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
+	{
+		platform_log("h2 physics: %08lx held by a phantom%s: centre %.3f %.3f %.3f, %.3f %.3f %.3f from its place; velocity %.3f %.3f %.3f wu/s",
+			(unsigned long)prop->object_index, negates ? " that gives gravity back" : "", (double)centre.x, (double)centre.y,
+			(double)centre.z, (double)(marker.x - centre.x), (double)(marker.y - centre.y), (double)(marker.z - centre.z),
+			(double)velocity.i, (double)velocity.j, (double)velocity.k);
 	}
 	/* (the step's gravity given back before it is taken) */
 	if (negates)
 		velocity.k += global_gravity * TICKS_PER_SECOND;
-	if (alignment[1] > 0.f && alignment[2] > 0.f)
+	if (alignment[0] > 0.f && alignment[1] > 0.f && alignment[2] > 0.f)
 	{
-		real_vector3d placed_left, turn, part, spin;
-		real keep = 1.f - PROPS_ALIGN_SPIN_LOSS / TICKS_PER_SECOND;
+		real_vector3d placed_left, turn, part;
 		real pull, speed;
 
 		/* (the turn that takes its axes to the placed ones: half the sum of
 		each axis crossed with its placed one - the turn's axis, by the
 		angle's sine) */
+		props_cross(&object->object.up, &object->object.forward, &left);
 		props_cross(&prop->placed_up, &prop->placed_forward, &placed_left);
 		props_cross(&object->object.forward, &prop->placed_forward, &turn);
 		props_cross(&left, &placed_left, &part);
@@ -5266,26 +5481,19 @@ static void props_jolt_phantom(
 		props_cross(&object->object.up, &prop->placed_up, &part);
 		turn.i += part.i, turn.j += part.j, turn.k += part.k;
 		turn.i *= 0.5f, turn.j *= 0.5f, turn.k *= 0.5f;
-		pull = props_length(&turn) * PROPS_ALIGN_SPRING * MAX(alignment[0], 0.f);
-		if (pull > alignment[1])
-		{
-			real held = alignment[1] / pull;
-
-			turn.i *= held, turn.j *= held, turn.k *= held;
-		}
-		spin.i = angular[0] * keep + turn.i * PROPS_ALIGN_SPRING * MAX(alignment[0], 0.f) / TICKS_PER_SECOND;
-		spin.j = angular[1] * keep + turn.j * PROPS_ALIGN_SPRING * MAX(alignment[0], 0.f) / TICKS_PER_SECOND;
-		spin.k = angular[2] * keep + turn.k * PROPS_ALIGN_SPRING * MAX(alignment[0], 0.f) / TICKS_PER_SECOND;
-		speed = props_length(&spin);
+		pull = alignment[0] * alignment[1];
+		if (props_length(&turn) > 1.f / alignment[0])
+			pull = alignment[1] / props_length(&turn);
+		angular[0] += turn.i * pull / TICKS_PER_SECOND;
+		angular[1] += turn.j * pull / TICKS_PER_SECOND;
+		angular[2] += turn.k * pull / TICKS_PER_SECOND;
+		speed = sqrtf(angular[0] * angular[0] + angular[1] * angular[1] + angular[2] * angular[2]);
 		if (speed > alignment[2])
 		{
-			spin.i *= alignment[2] / speed;
-			spin.j *= alignment[2] / speed;
-			spin.k *= alignment[2] / speed;
+			angular[0] *= alignment[2] / speed;
+			angular[1] *= alignment[2] / speed;
+			angular[2] *= alignment[2] / speed;
 		}
-		angular[0] = spin.i;
-		angular[1] = spin.j;
-		angular[2] = spin.k;
 	}
 	linear[0] = velocity.i * PROPS_JOLT_METRES;
 	linear[1] = velocity.j * PROPS_JOLT_METRES;
@@ -5293,6 +5501,190 @@ static void props_jolt_phantom(
 	h2_physics_jolt_set_velocity(prop->jolt_body, linear, angular);
 }
 
+/* the bipeds on the props phantoms hold: found by a short vector down from
+each living biped's feet; those on a prop asleep wake it when one has come or
+gone or they have moved; on one awake each presses with its weight and, come
+down on it since the last tick, with its landing */
+static void props_jolt_riders(
+	void)
+{
+	static struct
+	{
+		short prop;
+		real_point3d point;
+		real_vector3d normal;
+		real into;              /* the speed it came down on the surface at (world units a tick); 0: it stood there already */
+		long unit_index;
+	} contacts[PROPS_RIDERS];
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short index, hung = 0, count = 0, k;
+
+	for (index = 0; index < props.count; index++)
+	{
+		struct props_prop *prop = &props.props[index];
+
+		if (prop->state == _prop_free || !prop->hung || prop->jolt_body == NONE)
+			continue;
+		hung++;
+		prop->ride_count = 0;
+		prop->ride_sum = *global_origin3d;
+	}
+	if (!hung)
+		return;
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct props_rider *rider = NULL, *spare = NULL;
+		struct collision_result collision;
+		real_point3d feet = object->object.position;
+		boolean near = FALSE;
+		short on = NONE, r;
+
+		if (object->object.parent_object_index != NONE || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		for (index = 0; index < props.count && on == NONE; index++)
+		{
+			struct props_prop *prop = &props.props[index];
+			struct object_datum const *prop_object;
+			real_point3d start = feet;
+			real_vector3d down = { 0.f, 0.f, -(PROPS_RIDER_REACH + PROPS_RIDER_LIFT) }, to;
+
+			if (prop->state == _prop_free || !prop->hung || prop->jolt_body == NONE ||
+				!(prop_object = object_try_and_get(prop->object_index)))
+			{
+				continue;
+			}
+			props_between(&feet, &prop_object->object.bounding_sphere_center, &to);
+			if (props_length(&to) > prop_object->object.bounding_sphere_radius + 2.f)
+				continue;
+			near = TRUE;
+			start.z += PROPS_RIDER_LIFT;
+			props_stats.rays++;
+			if (collision_test_vector(PROPS_CONTACT_FLAGS, &start, &down, iterator.index, &collision) &&
+				collision.object_index == prop->object_index)
+			{
+				on = index;
+			}
+		}
+		/* (only those near one are kept track of) */
+		if (!near)
+			continue;
+		for (r = 0; r < PROPS_RIDERS; r++)
+		{
+			if (props_riders[r].unit_index == iterator.index && props_riders[r].tick == props.ticks - 1)
+				rider = &props_riders[r];
+			else if (!spare && props_riders[r].tick != props.ticks - 1 && props_riders[r].tick != props.ticks)
+				spare = &props_riders[r];
+		}
+		if (on != NONE && count < PROPS_RIDERS)
+		{
+			struct props_prop *prop = &props.props[on];
+			struct object_datum const *prop_object = object_get(prop->object_index);
+
+			contacts[count].prop = on;
+			contacts[count].point = collision.point;
+			contacts[count].normal = collision.plane.n;
+			contacts[count].into = 0.f;
+			contacts[count].unit_index = iterator.index;
+			/* (come down on it since the last tick: the speed it closed on
+			the surface at, the surface's own there taken off) */
+			if (rider && rider->prop != on)
+			{
+				float linear[3], angular[3];
+				real_point3d centre;
+				real_vector3d arm, surface, closing;
+
+				h2_physics_jolt_get_velocity(prop->jolt_body, linear, angular);
+				props_jolt_centre(prop, prop_object, &centre);
+				props_between(&centre, &collision.point, &arm);
+				surface.i = (linear[0] / PROPS_JOLT_METRES + angular[1] * arm.k - angular[2] * arm.j) / TICKS_PER_SECOND;
+				surface.j = (linear[1] / PROPS_JOLT_METRES + angular[2] * arm.i - angular[0] * arm.k) / TICKS_PER_SECOND;
+				surface.k = (linear[2] / PROPS_JOLT_METRES + angular[0] * arm.j - angular[1] * arm.i) / TICKS_PER_SECOND;
+				if (prop->state != _prop_awake)
+					surface = *global_zero_vector3d;
+				closing.i = rider->velocity.i - surface.i;
+				closing.j = rider->velocity.j - surface.j;
+				closing.k = rider->velocity.k - surface.k;
+				contacts[count].into = MAX(0.f, -props_dot(&closing, &collision.plane.n));
+			}
+			prop->ride_count++;
+			prop->ride_sum.x += feet.x - prop_object->object.position.x;
+			prop->ride_sum.y += feet.y - prop_object->object.position.y;
+			prop->ride_sum.z += feet.z - prop_object->object.position.z;
+			count++;
+		}
+		if (!rider)
+			rider = spare;
+		if (rider)
+		{
+			rider->unit_index = iterator.index;
+			rider->prop = on;
+			rider->velocity = object->object.translational_velocity;
+			rider->tick = props.ticks;
+		}
+	}
+	for (index = 0; index < props.count; index++)
+	{
+		struct props_prop *prop = &props.props[index];
+		struct object_datum const *prop_object;
+
+		if (prop->state == _prop_free || !prop->hung || prop->jolt_body == NONE ||
+			!(prop_object = object_try_and_get(prop->object_index)))
+		{
+			continue;
+		}
+		/* (asleep: woken when one has come or gone, or those on it moved) */
+		if (prop->state != _prop_awake)
+		{
+			if (prop->ride_count == prop->rest_ride_count &&
+				props_distance(&prop->ride_sum, &prop->rest_ride_sum) < PROPS_RIDER_MOVED)
+			{
+				continue;
+			}
+			if (!props_jolt_wake(prop, prop->ride_count > prop->rest_ride_count ? "a biped on it" :
+				prop->ride_count < prop->rest_ride_count ? "a biped off it" : "the bipeds on it moved"))
+			{
+				continue;
+			}
+		}
+		prop->rest_ride_count = prop->ride_count;
+		prop->rest_ride_sum = prop->ride_sum;
+		for (k = 0; k < count; k++)
+		{
+			real_vector3d impulse = { 0.f, 0.f, -PROPS_RIDER_MASS * global_gravity };
+			float jolt_impulse[3], at[3];
+
+			if (contacts[k].prop != index)
+				continue;
+			if (contacts[k].into > PROPS_RIDER_LANDING_SPEED)
+			{
+				real met = props_jolt_point_mass(prop, prop_object, &contacts[k].point, &contacts[k].normal);
+				real blow = contacts[k].into * PROPS_RIDER_MASS * met / (PROPS_RIDER_MASS + met);
+
+				impulse.i -= contacts[k].normal.i * blow;
+				impulse.j -= contacts[k].normal.j * blow;
+				impulse.k -= contacts[k].normal.k * blow;
+				if (props_log_level() >= 2)
+					platform_log("h2 physics: biped %08lx came down on %08lx at %.3f wu/s, %.3f %.3f %.3f: it meets %.0f kg there",
+						(unsigned long)contacts[k].unit_index, (unsigned long)prop->object_index,
+						(double)(contacts[k].into * TICKS_PER_SECOND), (double)contacts[k].point.x, (double)contacts[k].point.y,
+						(double)contacts[k].point.z, (double)met);
+			}
+			jolt_impulse[0] = impulse.i * PROPS_JOLT_METRES * TICKS_PER_SECOND;
+			jolt_impulse[1] = impulse.j * PROPS_JOLT_METRES * TICKS_PER_SECOND;
+			jolt_impulse[2] = impulse.k * PROPS_JOLT_METRES * TICKS_PER_SECOND;
+			props_jolt_metres(&contacts[k].point, at);
+			h2_physics_jolt_activate(prop->jolt_body);
+			h2_physics_jolt_add_impulse(prop->jolt_body, jolt_impulse, at);
+			prop->still_ticks = 0;
+		}
+	}
+}
+
+/* a tick (the machine that runs the game): another's moves taken, the
+vehicles placed, the phantoms' holds and what stands on them, a step, the
+props put where Jolt has them */
 static void props_jolt_tick(
 	void)
 {
@@ -5349,6 +5741,8 @@ static void props_jolt_tick(
 			props_jolt_phantom(prop, object);
 		}
 	}
+	/* (... and after it, the weight and the landings of the bipeds on them) */
+	props_jolt_riders();
 	props_jolt_vehicles();
 	h2_jolt_hulls_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
@@ -5414,8 +5808,25 @@ static void props_jolt_tick(
 		/* (Jolt puts a body to sleep when it comes to rest: no
 		limit of its own, which would leave one hanging; a body still moving
 		after a minute - wedged, rocking - is put to sleep where it is) */
-		if (prop->awake_ticks >= 60 * TICKS_PER_SECOND)
+		if (prop->awake_ticks >= 60 * TICKS_PER_SECOND && !(prop->held && prop->ride_count))
 			props_sleep(prop, "awake too long");
+		/* (held by a phantom: still once it has turned and moved slowly a
+		while, wherever its swing is then) */
+		else if (prop->held)
+		{
+			float linear[3], spin[3];
+
+			h2_physics_jolt_get_velocity(prop->jolt_body, linear, spin);
+			if (sqrtf(spin[0] * spin[0] + spin[1] * spin[1] + spin[2] * spin[2]) < PROPS_HOLD_STILL_SPIN &&
+				sqrtf(linear[0] * linear[0] + linear[1] * linear[1] + linear[2] * linear[2]) <
+					PROPS_HOLD_STILL_SPEED * PROPS_JOLT_METRES)
+			{
+				if (++prop->hold_still_ticks >= PROPS_HOLD_STILL_TICKS)
+					props_sleep(prop, "still in its phantom");
+			}
+			else
+				prop->hold_still_ticks = 0;
+		}
 	}
 	if (props_log_level() && props.ticks % (10 * TICKS_PER_SECOND) == 0)
 		props_jolt_stats_log("10 s");
@@ -5564,6 +5975,8 @@ void ragdolls_props_reset(
 	props_swings_reset();
 }
 
+static void props_test_trace_tick(void);
+
 void ragdolls_props_tick(
 	void)
 {
@@ -5571,6 +5984,7 @@ void ragdolls_props_tick(
 	short index, awake = 0;
 
 	props.ticks++;
+	props_test_trace_tick();
 	if (!props.kind_count)
 		return;
 	if (!props.found || props.map_generation != halo_map_generation)
@@ -7423,6 +7837,48 @@ static struct player_datum *props_test_player(
 	return NULL;
 }
 
+/* (a test's trace of one prop, each tick) */
+static struct
+{
+	short prop;
+	long ticks;
+} props_test_trace = { NONE, 0 };
+
+static void props_test_trace_tick(
+	void)
+{
+	struct props_prop const *prop;
+	struct object_datum const *object;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	char units[256] = "";
+
+	if (props_test_trace.ticks <= 0 || props_test_trace.prop < 0 || props_test_trace.prop >= props.count)
+		return;
+	props_test_trace.ticks--;
+	prop = &props.props[props_test_trace.prop];
+	if (prop->state == _prop_free || !(object = object_try_and_get(prop->object_index)))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum const *unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+		size_t used = strlen(units);
+
+		if (unit)
+		{
+			snprintf(units + used, sizeof(units) - used, " | %.4f %.4f %.4f %.4f", (double)unit->object.position.x,
+				(double)unit->object.position.y, (double)unit->object.position.z,
+				(double)unit->object.translational_velocity.k);
+		}
+	}
+	platform_log("props trace: %ld %s %.4f %.4f %.4f forward %.4f %.4f %.4f up %.4f %.4f %.4f%s", (long)game_time_get(),
+		prop->state == _prop_awake ? "awake" : "asleep", (double)object->object.position.x, (double)object->object.position.y,
+		(double)object->object.position.z, (double)object->object.forward.i, (double)object->object.forward.j,
+		(double)object->object.forward.k, (double)object->object.up.i, (double)object->object.up.j, (double)object->object.up.k,
+		units);
+}
+
 void ragdolls_props_test_command(
 	char const *arguments)
 {
@@ -7867,6 +8323,41 @@ gel and duration) */
 				object_cause_damage(&damage, player->unit_index, NONE, NONE, NONE, NULL);
 			}
 		}
+		return;
+	}
+	/* (stand p x y z: player p's unit (-1: every player's) put there, still;
+	trace NAME n ticks: the prop's place, axes and the players on it logged
+	each tick for so many ticks) */
+	if (!strcmp(word, "stand"))
+	{
+		int which = -1, seen = 0;
+		float x = 0.f, y = 0.f, z = 0.f;
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		sscanf(arguments, " %31s %d %f %f %f", word, &which, &x, &y, &z);
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+			real_point3d at;
+
+			if ((which >= 0 && seen++ != which) || !unit)
+				continue;
+			at.x = x, at.y = y, at.z = z;
+			object_set_position(player->unit_index, &at, NULL, NULL);
+			unit->object.translational_velocity = *global_zero_vector3d;
+			platform_log("props test: player unit %08lx stood at %.3f %.3f %.3f", (unsigned long)player->unit_index, (double)x,
+				(double)y, (double)z);
+		}
+		return;
+	}
+	if (!strcmp(word, "trace"))
+	{
+		struct props_prop const *prop = props_test_find(name, nth);
+
+		props_test_trace.prop = prop ? (short)(prop - props.props) : NONE;
+		props_test_trace.ticks = (long)a;
 		return;
 	}
 	/* (ground x0 y0 x1 y1: the ground's height at ten points along a line) */
