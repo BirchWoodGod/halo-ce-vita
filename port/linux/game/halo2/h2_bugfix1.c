@@ -1,8 +1,8 @@
 /*
 h2_bugfix1.c
 
-port: Halo 2 mode - the B.2 bug hunt's Halo 2 fixes (work/bughunt/bugs.md; round h2-bugfix1, 2026-12-12).
-Each fix has its own switch, HALO_H2_<NAME>=0 turns it off; HALO_H2_BUGFIX1=0 turns the round off (every
+port: Halo 2 mode - fixes for bugs found in Halo 2 levels.
+Each fix has its own switch, HALO_H2_<NAME>=0 turns it off; HALO_H2_BUGFIX1=0 turns them all off (every
 switch below, unless its own variable says otherwise). Halo 2 levels only; Halo CE never reaches this file
 (the engine's hooks are HALO2(...) lines, nothing without the mode).
 */
@@ -44,10 +44,10 @@ with. Halo 2's first-person model carries the player's arms (h2_weapons.c joins 
 _weapon_first_person_model_has_hands_bit) and the arms' shader is a change colour one (masterchief\fp\fp_arms:
 tex_bump_env_two_change_color; the dervish's arms tex_bump_env_clamped, none) - drawn with the weapon's colours
 they were white (the weapon object's are), so the arms showed the base map's pale grey-white camouflage where the
-real game shows the armour's colour (bugs.md R-03, sbs/h2-05a-a.png, sbs/h2-zanzibar-s0.png: olive armour in the
+real game shows the armour's colour (olive armour in the
 campaign, the player's colours in multiplayer). The unit's colours (its armour's: C the primary, D the secondary,
 h2_biped.c / h2_player_models.c) are used for the whole model; the weapons' own first-person shaders are not change
-colour ones except the Sentinel beam's (sentinel_gun_two) - INFERRED that it takes the holder's too (no picture).
+colour ones except the Sentinel beam's (sentinel_gun_two) - inferred that it takes the holder's too (no picture).
 HALO_H2_FP_ARMS_COLOUR=0: the weapon's, as before */
 long halo2_first_person_colour_object(long weapon_index, long unit_index)
 {
@@ -66,18 +66,18 @@ long halo2_first_person_colour_object(long weapon_index, long unit_index)
 	return unit_index;
 }
 
-/* ---------- PLASMA: Halo 2's plasma passes on the PC's GL device (bugs.md R-04: the energy sword's blade)
+/* ---------- PLASMA: Halo 2's plasma passes on the PC's GL device (the energy sword's blade)
 
 h2_level.c makes each Halo 2 plasma shader a transparent chicago shader flagged for "the PC's program that draws the pass
 itself" (extra flag 14 plasma_alpha, 15 plasma_mask_offset; plasma_shader_write's layout in the maps' padding), but the
 device's side of it was never in this tree: the chicago's combiner multiplied the maps and the blade came to nothing.
-- plasma_mask_offset (the sword's blade): spec h2/render.md PL-1..PL-7 (spec round 8, measured in the Xbox referee),
-  h2bf_plasma_mask_offset_fragment_source below. (h2-bugfix1's first version, an MCC/H2EK-derived stand-in taken from
-  Project Ark, is gone.) Not switchable on its own: HALO_H2_BUGFIX1=0 leaves the multiplied maps, as B.2.
-- plasma_alpha (Midship's lift beam grav_beam, the plasma rifle / pistol / needler / beam rifle glows): render.md
-  section 3 - not measured yet; the port's rule (H2EK pass text, through Project Ark's code) kept, INFERRED, its own
-  switch HALO_H2_PLASMA_ALPHA (=0 the multiplied maps), question 20. It is a different pass from the blade's (three
-  maps, the alpha map's coverage) - PL-1's layering applies to it too (added, depth write off, both faces). */
+- plasma_mask_offset (the sword's blade): measured in the Xbox game,
+  h2bf_plasma_mask_offset_fragment_source below. (this file's first version, an MCC/H2EK-derived stand-in taken from
+  Project Ark, is gone.) Not switchable on its own: HALO_H2_BUGFIX1=0 leaves the multiplied maps, as before.
+- plasma_alpha (Midship's lift beam grav_beam, the plasma rifle / pistol / needler / beam rifle glows): its
+  look is not measured yet; the port's rule (H2EK pass text, through Project Ark's code) kept, inferred, its own
+  switch HALO_H2_PLASMA_ALPHA (=0 the multiplied maps), not yet confirmed. It is a different pass from the blade's (three
+  maps, the alpha map's coverage) - the blade's layering applies to it too (added, depth write off, both faces). */
 
 #include "math/periodic_functions.h"
 #include "rasterizer/rasterizer.h"
@@ -142,13 +142,13 @@ static char const h2bf_plasma_fragment_source[] =
 	"	fragment_color = vec4(c * a, 0.0);\n"
 	"}\n";
 
-/* (plasma_mask_offset, spec h2/render.md PL-2..PL-4) tex0 A = energy_blade_noise1 (alpha), tex1 B = rasterizer\plasma_noise
+/* (plasma_mask_offset) tex0 A = energy_blade_noise1 (alpha), tex1 B = rasterizer\plasma_noise
 (alpha), tex2 C = the offset map (alpha: the threshold's offset), tex3 D = the mask (alpha: 1 outside the strokes; colour:
 the tint gradient). C and D at the mesh's own coordinates (xT2, xT3, unanimated); A and B at the mesh's coordinates
-(xT3's) plus their PL-5 offsets, h2u[4].xy and .zw. h2u[1] = k1, k2, I, debug view; h2u[2] = C0; h2u[3] = C1.
+(xT3's) plus their scrolling offsets, h2u[4].xy and .zw. h2u[1] = k1, k2, I, debug view; h2u[2] = C0; h2u[3] = C1.
   g = lerp(C.a, A.a, k1); h = lerp(0.5, B.a, k2); g' = lerp(g, 0.5, D.a); h' = lerp(h, 0.5, D.a); x = g' - h' + 0.5;
   e = min(1, 4 m^2), m = min(x, 1 - x); f = (2e - 1)^2 where e >= 0.5, else 0; s = f (2 - f);
-  out = (s D.rgb C0 + (1 - D.a) C1) I, added (PL-1). */
+  out = (s D.rgb C0 + (1 - D.a) C1) I, added. */
 static char const h2bf_plasma_mask_offset_fragment_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -254,7 +254,7 @@ void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_blo
 	memset(uniforms, 0, sizeof(uniforms));
 	if (mask_offset)
 	{
-		/* (PL-5, time in updates) */
+		/* (the offsets' scroll, time in updates) */
 		static float const t_steps[14] = { 0.58f, 0.32f, 0.07f, 0.05f, 0.76f, 0.22f, 0.98f, 0.85f, 0.86f, 1.00f, 0.42f, 0.03f, 0.00f, 0.81f };
 		double updates = (double)time * 30.0;
 		long update = (long)floor(updates);
@@ -275,7 +275,7 @@ void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_blo
 		mask_uniforms[2][0] = 0.082f + (0.008f - 0.082f) * t;
 		mask_uniforms[2][1] = 0.024f + (0.133f - 0.024f) * t;
 		mask_uniforms[2][2] = 0.102f + (0.188f - 0.102f) * t;
-		/* A: u a new value each update (INFERRED: a hash of the update), v 0.247 / 0.749 alternating; B: u -0.2008, v
+		/* A: u a new value each update (inferred: a hash of the update), v 0.247 / 0.749 alternating; B: u -0.2008, v
 		-0.1004 a second, wrapped */
 		mask_uniforms[3][0] = (float)((hash >> 8) & 0xFFFF) / 65536.0f;
 		mask_uniforms[3][1] = (update & 1) ? 0.749f : 0.247f;
@@ -516,8 +516,8 @@ char const *halo2_plasma_chicago_program_source(int index)
 counts a button, a trigger or the move stick past 16000 - a player who only turns with the look stick, after the mouse
 was nudged (8 counts of motion: a gamescope or Steam Deck touch, a desk bump) or a key pressed, kept the keyboard's
 prompts ("Press [E] to drive Ghost", "Hold [E] to swap for") with the pad in the hands. The
-look stick past the same 16000 counts too - Halo 2 mode only (its audit M-2: not Halo 3, whose round this is not).
-Unproven: the hunt's pad runs never showed a prompt. HALO_H2_PAD_LOOK_PROMPTS=0: as before */
+look stick past the same 16000 counts too - Halo 2 mode only (not Halo 3).
+Unproven: no test with a pad has shown a prompt yet. HALO_H2_PAD_LOOK_PROMPTS=0: as before */
 int h2_bugfix1_pad_look_used(int x, int y)
 {
 	static int on = -1;
@@ -529,7 +529,7 @@ int h2_bugfix1_pad_look_used(int x, int y)
 	return x > 16000 || x < -16000 || y > 16000 || y < -16000;
 }
 
-/* ---------- GAME_CLOCK (bugs.md H-06) */
+/* ---------- GAME_CLOCK */
 
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -547,7 +547,7 @@ long h2_bugfix1_time_limit_minutes(void)
 	return (long)game_variant_options_get()->time_limit;
 }
 
-/* ---------- FP_VIEW: the first-person view's field of view and view pitch (spec h2/render.md RV-1..RV-4) */
+/* ---------- FP_VIEW: the first-person view's field of view and view pitch */
 
 #include "render/render.h"
 #include "h2_level_fast.h"
@@ -584,7 +584,7 @@ void h2_first_person_view(short local_player_index, boolean first_person, boolea
 	/* (the vertical tangent 0.46947 = tan(25.145 deg) where this engine's is 0.75 x 0.85 x tan(35 deg) = 0.44638 -
 	the CE adjustment of the units' 70 deg; display.field_of_view and zoom scale it as before) */
 	half = tanf(0.5f * *vertical_field_of_view) * (0.46947f / 0.44638f);
-	/* (hud1, spec h2/render.md RZ-2, RZ-3, RZ-8: a zoom's view - its own field of view per level, moved over the
+	/* (a zoom's view - its own field of view per level, moved over the
 	update after the press, the aim kept 0.092 of the height under the middle; hud1_zoom.c. HALO_H2_HUD1=0: as before,
 	the engine's zoom unpitched) */
 	{
@@ -641,8 +641,8 @@ float halo2_first_person_view_pitch(short local_player_index)
 	float h3_first_person_view_pitch(short local_player_index);
 
 	/* (Halo 2: 0 - the weapon goes with the pitched view, as a camera-relative pose: with the pose turned back down
-	along the aim every RV-5 box came out 0.06-0.12 of the height too low; drawn with the view they land within
-	~0.03 of retail's - work/h2-bugfix1/notes.md, runs/fpb-*) */
+	along the aim every measured box came out 0.06-0.12 of the height too low; drawn with the view they land within
+	~0.03 of retail's) */
 	if (halo3_mode_active())
 		return h3_first_person_view_pitch(local_player_index);
 	return 0.0f;
@@ -680,7 +680,7 @@ void h2_first_person_weapon_view(struct real_matrix4x3 *matrices, long count)
 }
 
 /* (h2_hud.c) the reticle's drop in pixels for a view half_height pixels high: where the aim falls under the pitched
-view's middle (RV-4: 44 of 480 lines at 4:3) */
+view's middle (44 of 480 lines at 4:3) */
 short h2_first_person_reticle_pixels(short local_player_index, short half_height)
 {
 	float pitch = local_player_index >= 0 && local_player_index < 4 ? h2bf_view_pitch[local_player_index] : 0.0f;
@@ -691,13 +691,13 @@ short h2_first_person_reticle_pixels(short local_player_index, short half_height
 	return (short)floorf(half_height * tanf(pitch) / half + 0.5f);
 }
 
-/* ---------- CINEMATIC_SKIP (spec h2/answers.md R8-5) */
+/* ---------- CINEMATIC_SKIP */
 
-/* (player_control.c, a new A press while a cinematic can be skipped) whether Halo 2 lets it skip. R8-5: a new A press
+/* (player_control.c, a new A press while a cinematic can be skipped) whether Halo 2 lets it skip. Measured: a new A press
 skips the level openings that allow it (01b, 04a's first part, 06a, 06b) - this engine's rule, kept -, but 04a's second
 cinematic (c04_intro, the drop, after x04) did not answer A presses every 300 updates for 2000 updates. Built as
 measured: on 04a one skip a load (the opening's first part); the drop then plays. How retail tells them apart is not
-known (INFERRED, question 21). HALO_H2_SKIP_04A_ONCE=0: every skip window answers, as before */
+known (inferred, not yet confirmed). HALO_H2_SKIP_04A_ONCE=0: every skip window answers, as before */
 boolean h2_bugfix1_cinematic_skip_allowed(void)
 {
 	extern unsigned long halo_map_generation;

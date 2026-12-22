@@ -55,13 +55,15 @@ with it under the lock.
 #ifdef HALO_DELTA_PEER_IDENTITY
 #include "identity.h"
 #include "networks_game.h"
+#endif
+/* (every build with the game list: the list's games are read by this copy's
+title with or without Delta Peer's identity) */
 #include "titles.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/adapters/delta_adapters.h"
 #ifdef HALO_HALO2
 /* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
 int halo2_mode_title_playable(int title);
-#endif
 #endif
 
 #include <stdarg.h>
@@ -3534,7 +3536,12 @@ static long time_anchor(const struct browser_ping_anchor *anchor)
 		posix_socket_set_nonblocking(socket, 1);
 		memset(&to, 0, sizeof(to));
 		to.sin_family = AF_INET;
+#ifdef HALO_BIG_ENDIAN
+		/* (network byte order is a big-endian console's own) */
+		to.sin_port = anchor->port;
+#else
 		to.sin_port = (unsigned short)(anchor->port << 8 | anchor->port >> 8);
+#endif
 		to.sin_addr.s_addr = address;
 		start = p2p_now();
 		write[0] = socket;
@@ -4603,40 +4610,66 @@ static void update_names(void)
 	free(list);
 }
 
+/* whether the site may be asked of this copy's own accord: internet play is
+on (network.online), or the site is on this computer (a test's). Off, only
+what the player asks for there and then is sent (a profile opened, a sign-in
+or a device approved, a clip uploaded); the rest waits, and the list shows
+none */
+static int site_allowed(void)
+{
+	return config_boolean("network.online") || http_url_on_this_computer(config_string("network.browser_url"));
+}
+
 static void *browser_thread(void *unused)
 {
 	(void)unused;
 	for (;;)
 	{
+		int allowed = site_allowed();
+
 		if (config_string("network.browser_url")[0])
 		{
 #ifdef HALO_DELTA_IDENTITY
-			update_identity();
+			if (allowed)
+				update_identity();
 #endif
 #ifdef HALO_DELTA_PEER_IDENTITY
-			update_revoked();
+			if (allowed)
+				update_revoked();
 #endif
-			update_hosting();
-			send_report();
-			send_client_report();
-			send_claims();
+			if (allowed)
+			{
+				update_hosting();
+				send_report();
+				send_client_report();
+				send_claims();
+			}
 			open_profile();
 			update_connect();
-			check_profile();
-			update_game_profile();
+			if (allowed)
+			{
+				check_profile();
+				update_game_profile();
+			}
 #ifdef HALO_DELTA_IDENTITY
 			update_approve();
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
-			update_presence();
-			update_social();
-			update_party();
-			update_match();
+			if (allowed)
+			{
+				update_presence();
+				update_social();
+				update_party();
+				update_match();
+			}
 #endif
-			update_cards();
-			update_names();
-			update_list();
-			update_anchors();
+			if (allowed)
+			{
+				update_cards();
+				update_names();
+				update_list();
+				update_anchors();
+			}
 			update_clip_upload();
 			/* (Delta's game files: the message of the day, tips) */
 			delta_adapter_game_files_poll();
@@ -5700,6 +5733,9 @@ int browser_list_status(void)
 
 	if (!config_string("network.browser_url")[0])
 		return BROWSER_LIST_NONE;
+	/* (internet play off: no list is asked for) */
+	if (!site_allowed())
+		return BROWSER_LIST_OFF;
 	pthread_mutex_lock(&browser_lock);
 	status = browser.list_failed ? BROWSER_LIST_FAILED : !browser.list_time && !browser.game_count ?
 		BROWSER_LIST_WAITING : BROWSER_LIST_ANSWERED;
@@ -5917,6 +5953,59 @@ int browser_party_take_link(char *code, int size)
 	if (taken)
 		snprintf(code, (size_t)size, "%s", party_link_code);
 	party_link_code[0] = 0;
+	pthread_mutex_unlock(&party_link_lock);
+	return taken;
+}
+
+/* FIND GAME's link waiting for the menus (menu_find_game.c opens it),
+under the party link's lock: its playlist's ID, and whether it read */
+static char find_link_key[SOCIAL_MATCH_ID_SIZE];
+static int find_link_state;
+
+int browser_find_link(const char *text)
+{
+	char key[SOCIAL_MATCH_ID_SIZE];
+	int read = social_find_link_key(text, key, sizeof(key));
+
+	if (!read)
+		return 0;
+	if (read > 0)
+		platform_log("Matchmaking: a FIND GAME link for %s, opened once the menus are up", key);
+	else
+		platform_log("Matchmaking: a FIND GAME link with no playlist that reads");
+	pthread_mutex_lock(&party_link_lock);
+	snprintf(find_link_key, sizeof(find_link_key), "%s", key);
+	find_link_state = read;
+	pthread_mutex_unlock(&party_link_lock);
+	return 1;
+}
+
+int browser_find_take_link(char *key, int size)
+{
+	static int command_line_checked;
+	int taken;
+
+	/* (a copy started for the link: Windows' and Linux's handlers give it
+	on the command line) */
+	if (!command_line_checked)
+	{
+		char argument[256];
+		int index;
+
+		command_line_checked = 1;
+		for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+		{
+			if (browser_find_link(argument))
+				break;
+		}
+	}
+	if (size <= 0)
+		return 0;
+	pthread_mutex_lock(&party_link_lock);
+	taken = find_link_state;
+	snprintf(key, (size_t)size, "%s", taken > 0 ? find_link_key : "");
+	find_link_state = 0;
+	find_link_key[0] = 0;
 	pthread_mutex_unlock(&party_link_lock);
 	return taken;
 }

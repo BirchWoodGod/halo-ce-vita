@@ -180,10 +180,7 @@ symbols in this file:
 #include "physics/collision_usage.h"
 #include "props.h"
 #include "units/units.h"
-#ifdef HALO_64BIT
-#include "game/game.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#endif
 
 
 /* ---------- constants */

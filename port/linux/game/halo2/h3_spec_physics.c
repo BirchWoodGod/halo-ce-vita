@@ -2,39 +2,39 @@
 H3_SPEC_PHYSICS.C
 
 port: Halo 3's movement and flight physics from the written Halo 3 behaviour
-specs ("spec h3/physics.md P-n", "spec h3/animation.md AN-n"), built in the
-clean-room builder round 7 from the spec files only. On a Halo 3 level only
+notes (movement physics and animation), written clean-room from those
+notes only, not from the game's code. On a Halo 3 level only
 (h3_spec_rules(): HALO_H3_SPEC_RULES=0 turns every rule here off too).
 
 Each rule group has its own switch: HALO_H3_PHYS_<GROUP>=0 off, =1 on;
-HALO_H3_SPEC_PHYSICS=0 turns the whole round off; HALO_H3_PHYS_LOG=1 logs.
+HALO_H3_SPEC_PHYSICS=0 turns all of these rules off; HALO_H3_PHYS_LOG=1 logs.
 Groups and defaults are in ph_groups below (ON by default only when its
-proof passed on the round's committed binary: work notes, not the spec):
-stick (P-6), steps (P-7, h3_anim.c's cycles), landing (P-5, AN-43), blast
-(P-10, P-11), bodies (P-12, OFF), nadegrav (P-20), flight (P-21), bounce
-and fuse (P-23), cannon (P-15), deaths (AN-46, AN-47's h_kill).
+rule passed its check in a test run of this port):
+stick, steps (h3_anim.c's cycles), landing, blast
+(living units), bodies (OFF), nadegrav, flight (speed by distance), bounce
+and fuse, cannon, deaths (h_kill as the blast death).
 
-Round 8 (the Fable h3-build7 audit, H-1 and M-1..M-7): the tables here
+Later fixes: the tables here
 forget everything on a revert or a new map (ph_tables_check); the blast
 push only for explosions; the stick read round from the raw stick, the
 keys and vehicles kept off its steps (h3_phys_throttle); landings by speed
-alone, with the engine's footstep and AN-43's animation offsets
+alone, with the engine's footstep and the landing animation's offsets
 (h3_phys_landing, h3_phys_landing_animation); the man cannons on the
-disc's values, their launch running on to the top speed (h2_phantoms.c);
-the rest fuse limited to 12 updates after the first contact (L-1).
+retail game's values, their launch running on to the top speed (h2_phantoms.c);
+the rest fuse limited to 12 updates after the first contact.
 
-Round 10 (spec round 6, physics.md section 8): the stick by P-6's 5-step
-rule (per axis, fifteenths per axis, stepped heading); landings by P-5's
-round-6 edges and animation from +1, P-5b's crouch-release land_hard; a
-melee pushes along the blow (P-10b), a ram carries the victim (P-11b), and
+Then: the stick by a 5-step
+rule (per axis, fifteenths per axis, stepped heading); landings by the
+measured speed edges and animation from +1, a crouch-release land_hard; a
+melee pushes along the blow, a ram carries the victim, and
 neither counts as a blast death; the man cannons push while overlapping
 only (no run-on).
 
-Already true before this round (measured, nothing changed): P-1 gravity
-4.1712594 for units (h3_gameplay.c), P-2 the jump (3.08, apex 1.085 after
-22 updates), P-3 air control (0.035 wu/s per update toward the stick's
-target), P-4 crouch in the air (+0.225 over 6 updates, apex 1.31), P-15's
-main cannons (the disc's phantom: 5 updates to 11.0 at 48 deg).
+Already true before these rules (measured, nothing changed): gravity
+4.1712594 for units (h3_gameplay.c), the jump (3.08, apex 1.085 after
+22 updates), air control (0.035 wu/s per update toward the stick's
+target), crouch in the air (+0.225 over 6 updates, apex 1.31), the
+main cannons (the retail phantom: 5 updates to 11.0 at 48 deg).
 Tests only: "@equip gp phys place|ledge|keys|revertland|otrace|object|unitset".
 */
 
@@ -68,17 +68,17 @@ boolean h3_level_direct_loaded(void);
 
 enum
 {
-	PH_STICK,       /* P-6: the stick in fifteenths, dead zone 7849 */
-	PH_STEPS,       /* P-7: walk share / rate per stick step (h3_anim.c's cycles) */
-	PH_LANDING,     /* P-5, AN-43: the landing after a fall */
-	PH_BLAST,       /* P-10, P-11: blasts on living units */
-	PH_BODIES,      /* P-12: dead bodies thrown by blasts */
-	PH_NADEGRAV,    /* P-20: thrown grenades fall at 0.9 x gravity (3.754) */
-	PH_FLIGHT,      /* P-21: speed by distance along the flight */
-	PH_BOUNCE,      /* P-23: a grenade's contact keeps 35-50 % along the surface */
-	PH_FUSE,        /* P-23: plasma / spike grenades count from rest */
-	PH_CANNON,      /* P-15: man cannons */
-	PH_DEATHS,      /* AN-46 / AN-47: a Spartan's death by the side hit, h_kill = blast death */
+	PH_STICK,       /* the stick in fifteenths, dead zone 7849 */
+	PH_STEPS,       /* walk share / rate per stick step (h3_anim.c's cycles) */
+	PH_LANDING,     /* the landing after a fall */
+	PH_BLAST,       /* blasts on living units */
+	PH_BODIES,      /* dead bodies thrown by blasts */
+	PH_NADEGRAV,    /* thrown grenades fall at 0.9 x gravity (3.754) */
+	PH_FLIGHT,      /* speed by distance along the flight */
+	PH_BOUNCE,      /* a grenade's contact keeps 35-50 % along the surface */
+	PH_FUSE,        /* plasma / spike grenades count from rest */
+	PH_CANNON,      /* man cannons */
+	PH_DEATHS,      /* a Spartan's death by the side hit, h_kill = blast death */
 	NUMBER_OF_PH_GROUPS
 };
 
@@ -132,15 +132,15 @@ static boolean ph_on(int group)
 	return all && state[group] && h3_spec_rules();
 }
 
-/* (h3_anim.c) whether the per-step walk/run table P-7 drives the cycles */
+/* (h3_anim.c) whether the per-step walk/run table drives the cycles */
 boolean h3_phys_steps(void)
 {
 	return ph_on(PH_STEPS);
 }
 
-/* ---------- P-6: the stick */
+/* ---------- the stick */
 
-/* spec h3/physics.md P-6: the dead zone d = 7849 of 32767 (fixed on each
+/* Halo 3's stick: the dead zone d = 7849 of 32767 (fixed on each
 axis by input_xbox.c's dead range; this game's own was 9000) */
 #define PH_DEAD 7849
 #define PH_DEAD_FRACTION (7849.0f / 32767.0f)
@@ -179,7 +179,7 @@ static boolean ph_seated(long unit_index)
 		unit->unit.parent_seat_index != NONE;
 }
 
-/* spec h3/physics.md P-6 (round 6): the stick per axis -> fifteenths -> a
+/* Halo 3's stick rule: the stick per axis -> fifteenths -> a
 heading in steps. A (forward, side) pair of per-axis deflections past the
 dead zone (0..1) -> the throttle that gives that speed in bipeds.c's
 player block (2.25 forward, 2 back and sideways: an ellipse) */
@@ -223,9 +223,9 @@ static void ph_stepped_throttle(real a_forward, real a_side, real forward_sign, 
 
 /* (player_control.c, a gamepad player's throttle: i forward, j left, as
 input_abstraction.c made it from the stick, the d-pad or the keys; the
-player's gamepad and unit) spec h3/physics.md P-6, round 6 (physics round
-10 here; it replaces rounds 7-9's round stick and diagonal row - the
-spec's rule reproduces all 76 measured sticks):
+player's gamepad and unit) Halo 3's stick rule (it replaces
+an earlier round-stick model and diagonal row - the
+rule reproduces all 76 measured sticks):
 1. each axis on its own past the dead zone 7849 (per axis: a side value up
    to 8600 walks straight); 2. both scaled by |a| / max(a) (round to
    square); 3. each to whole fifteenths; 4. length in steps / 15, 14 steps
@@ -234,7 +234,7 @@ spec's rule reproduces all 76 measured sticks):
 - A stick on the default layout: from the raw stick.
 - Keys, the d-pad, other layouts: each axis's share of the throttle as the
   deflection (a key diagonal = both axes full: the full diagonal).
-- Seated in a vehicle: the engine's own throttle (the vehicles' V3-1 curve
+- Seated in a vehicle: the engine's own throttle (the vehicles' throttle curve
   was measured on it) */
 void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_index)
 {
@@ -276,9 +276,9 @@ void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_in
 	}
 }
 
-/* (player_control.c: a throttle longer than this is cut to 1, squared) P-6's
+/* (player_control.c: a throttle longer than this is cut to 1, squared) the stick's
 full-speed steps between 45 and 47 deg need up to 1.07 of the throttle
-(the forward speed on the side part too, P-6 round 6): 1.08. A seated
+(the forward speed on the side part too): 1.08. A seated
 player: 1 */
 real h3_phys_throttle_most(long unit_index)
 {
@@ -286,7 +286,7 @@ real h3_phys_throttle_most(long unit_index)
 }
 
 /* (bipeds.c: a throttle under 0.1 is no throttle) the first fifteenth (0.067) moves a
-Halo 3 player (P-6: stick 9000 -> 0.146 wu/s) */
+Halo 3 player (measured: stick 9000 -> 0.146 wu/s) */
 boolean h3_phys_small_throttle(long biped_index, real magnitude)
 {
 	struct unit_datum *unit;
@@ -314,15 +314,15 @@ enum { PH_UNITS = 64 };
 static struct
 {
 	long unit[PH_UNITS];
-	short lock[PH_UNITS];            /* P-5: updates the stick is still ignored */
+	short lock[PH_UNITS];            /* updates the stick is still ignored */
 	long lock_tick[PH_UNITS];
-	long soft_tick[PH_UNITS];        /* AN-10: a landing with no lock - its footstep, then idle */
-	boolean crouch_landing[PH_UNITS]; /* P-5b: a crouch let go just before the touch-down - land_hard for an update */
+	long soft_tick[PH_UNITS];        /* a landing with no lock - its footstep, then idle */
+	boolean crouch_landing[PH_UNITS]; /* a crouch let go just before the touch-down - land_hard for an update */
 } ph_units;
 
 static void ph_nades_forget(void);
 
-/* (build round 8, the Fable h3-build7 audit's H-1) the tables here are keyed
+/* the tables here are keyed
 by object index: a checkpoint revert or a new round restores the same
 indices, so a revert (game time going back) or a new map forgets them all -
 as h3_spec_rules.c's fuse table does. Called by every entry that reads them */
@@ -345,7 +345,7 @@ static void ph_tables_check(void)
 			ph_units.soft_tick[k] = NONE;
 		}
 		ph_nades_forget();
-		/* (tests: keys held by "phys keys" let go on a new map - audit L-h) */
+		/* (tests: keys held by "phys keys" let go on a new map) */
 		if (generation != halo_map_generation)
 			halo2_test_keys = 0, ph_probe.keys_ticks = 0;
 		if (ph_log() && last_tick >= 0)
@@ -373,8 +373,8 @@ static long ph_slot(long unit_index)
 
 /* (bipeds.c, each biped's physics update before its landing: the
 crouch's change of the feet this update, wu a tick - the engine adds it to
-the velocity its landing speed is taken from) round 9, the Fable h3-build8
-audit's N-2: P-5's impact speed is the body's fall; a crouch let go in the
+the velocity its landing speed is taken from): the
+landing's impact speed is the body's fall; a crouch let go in the
 air lowers the feet 1.125 wu/s on top of it (a crouch-jump on level ground
 read 4.40 for a 3.18 fall and locked the stick) */
 static struct { long unit[64]; long tick[64]; real velocity[64]; } ph_crouch;
@@ -398,9 +398,9 @@ static real ph_crouch_share(long biped_index, real ground_k)
 	return -ph_crouch.velocity[slot] * ground_k;
 }
 
-/* (bipeds.c biped_jump, a jump made) kept for the hook; build round 8 (audit
-M-6): a landing is judged by its speed alone - P-2's jump lands at 3.2 wu/s,
-already under P-5's 3.8, and a jump onto a man cannon pad landing at 7 wu/s
+/* (bipeds.c biped_jump, a jump made) kept for the hook; a
+landing is judged by its speed alone - a jump lands at 3.2 wu/s,
+already under the hard landing's 3.8, and a jump onto a man cannon pad landing at 7 wu/s
 is a fall's landing too */
 void h3_phys_jumped(long biped_index)
 {
@@ -419,19 +419,19 @@ static long ph_landing_age(long slot)
 }
 
 /* (bipeds.c biped_start_landing, its landing speed in wu a tick - which
-the caller's own landing then uses) spec h3/physics.md P-5 / animation.md
-AN-43: a player landing at 3.8 wu/s or more has the stick ignored for 1
-update (4.0 wu/s measured), 2 (4.4) or 3 (5.2 and up) - the disc's hard
+the caller's own landing then uses) Halo 3's landing:
+a player landing at 3.8 wu/s or more has the stick ignored for 1
+update (4.0 wu/s measured), 2 (4.4) or 3 (5.2 and up) - the retail game's hard
 landing from 3.8, 0.1 s; the edges between the measured speeds INFERRED:
-3.8 / 4.2 / 4.8. By the speed alone (build round 8, audit M-6: no "its own
+3.8 / 4.2 / 4.8. By the speed alone (no "its own
 jump" exception). Ground friction 0.32 a update meanwhile
 (h3_phys_movement); the engine's hard landing state runs to the lock's
 last update (its footstep at its counter's 2, h3_phys_landing_animation
-the animation). Under 3.8 (audit M-4): the engine's soft landing state for
-one update - its landing footstep (round 7 had none: the Guardian replay's
-tick-9 random number) - with nothing slowed (P-2 / P-5) and no landing
-animation: animation.md AN-10, straight to idle, then the move cycle (the
-disc's Spartan soft landing recovery 0 s). TRUE: the engine's own landing
+the animation). Under 3.8: the engine's soft landing state for
+one update - its landing footstep (without it a Guardian replay's
+tick-9 random number differed) - with nothing slowed and no landing
+animation: straight to idle, then the move cycle (the
+retail Spartan's soft landing recovery 0 s). TRUE: the engine's own landing
 is not started */
 boolean h3_phys_landing(long biped_index, real *landing_velocity)
 {
@@ -446,21 +446,21 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 	/* (the ground's own contacts call again every update: a landing's lock runs out first) */
 	if (ph_landing_age(slot) != NONE)
 		return TRUE;
-	/* (the body's fall, the crouch's change taken out: round 9, N-2) */
+	/* (the body's fall, the crouch's change taken out) */
 	v = (*landing_velocity - ph_crouch_share(biped_index, biped->biped.ground_plane.n.k)) * TICKS_PER_SECOND;
 	if (ph_log() && fabsf(*landing_velocity * TICKS_PER_SECOND - v) > 0.01f)
 		platform_log("h3 phys %ld: %lx landing speed %.2f wu/s of which the crouch %.2f: fall %.2f", (long)game_time_get(),
 			(unsigned long)biped_index, *landing_velocity * TICKS_PER_SECOND, *landing_velocity * TICKS_PER_SECOND - v, v);
-	/* (round 10, P-5 round 6: 3.18 -> 0, 4.01 -> 1, 4.15-4.98 -> 2, 5.26 and more -> 3 by the downward speed; the edges
-	between the measured speeds INFERRED: 3.8 (the disc's hard landing; 3.2-4.0 not settled), 4.08, 5.12) */
-	/* (P-5 round 6 judges the downward speed in the update before the touch-down: the engine's figure is taken after
+	/* (measured: 3.18 -> 0, 4.01 -> 1, 4.15-4.98 -> 2, 5.26 and more -> 3 by the downward speed; the edges
+	between the measured speeds INFERRED: 3.8 (the retail hard landing; 3.2-4.0 not settled), 4.08, 5.12) */
+	/* (the original game judges the downward speed in the update before the touch-down: the engine's figure is taken after
 	that update's gravity - one update of 4.1712594 wu/s^2, 0.139 wu/s, less) */
 	{
 		real before = v - 4.1712594f / TICKS_PER_SECOND;
 
 		lock = before < 3.8f ? 0 : before < 4.08f ? 1 : before < 5.12f ? 2 : 3;
 	}
-	/* (P-5b: a crouch let go 0-6 updates before the touch-down - its stand-up still running - plays land_hard for one
+	/* (a crouch let go 0-6 updates before the touch-down - its stand-up still running - plays land_hard for one
 	update and slows the run: the stick off for one update here (retail's lowest 1.74-1.85 from 2.25; one update gives
 	1.93 - the nearest of this rule's steps)) */
 	ph_units.crouch_landing[slot] = FALSE;
@@ -493,7 +493,7 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 #if !defined(HALO_RELEASE)
 	if (lock > 0 && ph_probe.revert_landing)
 	{
-		/* (tests, "phys revertland": the game reverted the update after a locked landing - the Fable h3-build7 audit's H-1) */
+		/* (tests, "phys revertland": the game reverted the update after a locked landing) */
 		void h2_range_inject(char const *command, long delay);
 
 		ph_probe.revert_landing = FALSE;
@@ -508,11 +508,11 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 }
 
 /* (bipeds.c biped_update_landing, after its counter moved: the animation
-state it asks) AN-43: on a landing with a lock of L updates the base plays
+state it asks) on a landing with a lock of L updates the base plays
 land_hard up to update L - 1 after the touch-down, idle at L, the move
 cycle from L + 1 (the stick is ignored to L). Retail's 3-update landing
 plays land_hard at +1 and +2 only: its touch-down update keeps what was
-playing (the evidence's +1 / +2 per the audit; P-5's "+0 only" for the
+playing (measured +1 / +2; "+0 only" was measured for the
 1-update one; the 2-update one +0 and +1 - INFERRED). TRUE: the state set */
 boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 {
@@ -524,13 +524,13 @@ boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 	slot = ph_slot(biped_index);
 	if (ph_units.soft_tick[slot] != NONE && (long)game_time_get() - ph_units.soft_tick[slot] <= 1)
 	{
-		/* (AN-10: no landing animation - idle, the move cycle next) */
+		/* (no landing animation - idle, the move cycle next) */
 		*state_desired = _unit_state_idle;
 		return TRUE;
 	}
 	if ((age = ph_landing_age(slot)) == NONE)
 		return FALSE;
-	/* (round 10, P-5 round 6: the touch-down update keeps the airborne animation; land_hard from +1 for N - 1 updates,
+	/* (the touch-down update keeps the airborne animation; land_hard from +1 for N - 1 updates,
 	idle at +N, the move cycle at +N + 1; a crouch let go just before: land_hard at +1) */
 	if (age == 0)
 		*state_desired = biped->unit.animation.state;
@@ -543,7 +543,7 @@ boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 
 /* (bipeds.c biped_update_moving, a player's movement before the physics:
 wu a tick) the landing's updates with the stick ignored, the ground's own
-0.32 wu/s a update slowing him (P-5, P-9: 9.6 wu/s^2) */
+0.32 wu/s a update slowing him (9.6 wu/s^2) */
 void h3_phys_movement(long biped_index, real_vector3d *movement_desired, real *acceleration_maximum)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
@@ -566,9 +566,9 @@ void h3_phys_movement(long biped_index, real_vector3d *movement_desired, real *a
 	*acceleration_maximum = 9.6f / (TICKS_PER_SECOND * TICKS_PER_SECOND);
 }
 
-/* ---------- P-10, P-11: blasts on living units */
+/* ---------- blasts on living units */
 
-/* spec h3/physics.md P-T3: the disc's instantaneous acceleration of the
+/* the retail game's instantaneous acceleration of the
 blasts this game's Halo 3 levels make (by the made tag's name) */
 static real ph_effect_acceleration(long definition_index, real fallback)
 {
@@ -599,7 +599,7 @@ static real ph_effect_acceleration(long definition_index, real fallback)
 	return fallback;
 }
 
-/* spec h3/physics.md P-T2: a biped's acceleration scale (pushes), by its kind */
+/* a biped's acceleration scale (pushes), by its kind */
 static real ph_biped_scale(long definition_index, real fallback)
 {
 	static struct
@@ -623,7 +623,7 @@ static real ph_biped_scale(long definition_index, real fallback)
 	return fallback;
 }
 
-/* (h3_objphys.c: a corpse's push, spec h3/physics-objects.md PO-10) the biped's acceleration scale */
+/* (h3_objphys.c: a corpse's push) the biped's acceleration scale */
 real h3_phys_biped_scale(long definition_index, real fallback)
 {
 	return ph_biped_scale(definition_index, fallback);
@@ -638,13 +638,13 @@ void h3_phys_ram(long vehicle_index)
 	ph_ram_vehicle = vehicle_index;
 }
 
-/* (h3_anim.c's hit record) a melee blow or a ram under way: no blast (audit L-e: no h_kill for them) */
+/* (h3_anim.c's hit record) a melee blow or a ram under way: no blast (no h_kill for them) */
 boolean h3_phys_in_not_blast(void)
 {
 	return ph_not_blast_depth > 0 || ph_ram_vehicle != NONE;
 }
 
-/* (h3_spec_ai3.c, around the Brute's blow - B-23d's melee made as area
+/* (h3_spec_ai3.c, around the Brute's blow - its melee made as area
 damage, origin and epicentre alike) not a blast: the engine's push */
 void h3_phys_not_blast(boolean begin)
 {
@@ -654,20 +654,20 @@ void h3_phys_not_blast(boolean begin)
 }
 
 /* (damage.c object_damage_aftermath, a biped hit by area damage, before
-bipeds.c's biped_accelerate halves it for a living one: wu a tick) spec
-h3/physics.md P-10: a blast pushes a living unit by 0.5 x its acceleration
+bipeds.c's biped_accelerate halves it for a living one: wu a tick) a
+blast pushes a living unit by 0.5 x its acceleration
 scale x the effect's instantaneous acceleration, wherever it stands inside
-the damage radius (outside: none - only damaged units come here); P-11:
+the damage radius (outside: none - only damaged units come here); it pushes
 away from the blast, aimed at a point 1.4 wu above the feet (1.07 for a
 blast 0.75 away: between them by the distance - INFERRED). Dead bodies
-(P-12) keep the engine's push unless "bodies" is on.
-Explosions only (build round 8, the Fable h3-build7 audit's M-1): an
+keep the engine's push unless "bodies" is on.
+Explosions only: an
 explosion's damage starts at its epicentre (effects.c, the kamikaze
 blast, the grenades' own: origin = epicentre); a player's melee
 (units.c: origin the swing's ray, epicentre his centre), a vehicle running
 into a biped (physics.c: origin the biped, epicentre the vehicle) and the
 Brute's blow (h3_phys_not_blast) also carry the area bit but keep the
-engine's push - P-10 measured blasts only (spec question: melee / bumps) */
+engine's push - only blasts were measured (not melee / bumps) */
 void h3_phys_blast_push(long object_index, struct damage_data const *damage, real_vector3d *acceleration)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(object_index);
@@ -691,7 +691,7 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 			return;
 		if (vehicle)
 		{
-			/* (round 10, P-11b: a ram carries the victim with the vehicle - along its travel at about its speed, no
+			/* (a ram carries the victim with the vehicle - along its travel at about its speed, no
 			upward kick: the victim's horizontal velocity becomes the vehicle's (x2: biped_accelerate halves a living
 			one's), its vertical one is left alone) */
 			acceleration->i = 2.0f * (vehicle->object.translational_velocity.i - biped->object.translational_velocity.i);
@@ -700,7 +700,7 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 		}
 		else
 		{
-			/* (round 10, P-10b: a melee pushes by the effect's instantaneous acceleration itself (x1), along the blow's
+			/* (a melee pushes by the effect's instantaneous acceleration itself (x1), along the blow's
 			direction, the part into the ground lost) */
 			effect = damage_effect_definition_get(definition_index);
 			direction = damage->direction;
@@ -746,8 +746,8 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 		ph_effect_acceleration(definition_index, effect->damage.instantaneous_acceleration);
 	if (dead)
 	{
-		/* (P-12: a body leaves at 1.0-1.6 wu/s sideways and 2.4-2.9 up and moves 0.4-0.85 wu in all: a
-		fixed 1.3 sideways / 1.15 up here - the origin rises only 0.11-0.18 wu in P-12, which 2.4-2.9 up would not give a free body - INFERRED from the measured range, every blast alike) */
+		/* (a body leaves at 1.0-1.6 wu/s sideways and 2.4-2.9 up and moves 0.4-0.85 wu in all: a
+		fixed 1.3 sideways / 1.15 up here - the origin rises only 0.11-0.18 wu as measured, which 2.4-2.9 up would not give a free body - INFERRED from the measured range, every blast alike) */
 		horizontal = sqrtf(direction.i * direction.i + direction.j * direction.j);
 		if (horizontal > 1e-4f)
 			direction.i /= horizontal, direction.j /= horizontal;
@@ -765,7 +765,7 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 			dead ? magnitude3d(acceleration) * TICKS_PER_SECOND : 0.5f * magnitude, asinf(PIN(direction.k, -1.0f, 1.0f)) * 57.29578f, horizontal);
 }
 
-/* ---------- P-21: speed by distance along the flight */
+/* ---------- speed by distance along the flight */
 
 static struct
 {
@@ -773,7 +773,7 @@ static struct
 	real initial, final, start, end;
 } const ph_bands[] =
 {
-	/* spec h3/physics.md P-21 / P-T1 (disc speeds, bands measured) */
+	/* (retail speeds, bands measured) */
 	{ "h3_rocket_launcher", 8.0f, 16.0f, 0.0f, 30.0f },
 	{ "h3_brute_shot", 16.0f, 7.0f, 6.0f, 15.0f },
 	{ "h3_missile_pod", 10.0f, 15.0f, 3.0f, 10.0f },
@@ -823,8 +823,8 @@ static int ph_band_of(long definition_index)
 }
 
 /* (projectiles.c, a projectile's move, before its own deceleration: speeds
-in wu a tick, time_remaining the tick's share left) spec h3/physics.md
-P-21: the speed is the initial speed until the band's start, then changes
+in wu a tick, time_remaining the tick's share left) Halo 3's flight:
+the speed is the initial speed until the band's start, then changes
 linearly with the distance flown to the final speed at the band's end.
 TRUE: the speed is set here (the engine's deceleration is skipped) */
 boolean h3_phys_projectile_speed(long projectile_index, real time_remaining, real_vector3d *new_velocity,
@@ -852,21 +852,21 @@ boolean h3_phys_projectile_speed(long projectile_index, real time_remaining, rea
 	return TRUE;
 }
 
-/* ---------- P-20: grenades' gravity */
+/* ---------- grenades' gravity */
 
-/* (h3_spec_rules.c's grenade gravity, wu/s^2) spec h3/physics.md P-20: 4.171
-x the grenade's air gravity scale 0.9 = 3.754 (round 1's 3.64 a coarse fit) */
+/* (h3_spec_rules.c's grenade gravity, wu/s^2) 4.171
+x the grenade's air gravity scale 0.9 = 3.754 (an earlier 3.64 was a coarse fit) */
 real h3_phys_grenade_gravity(real fallback)
 {
 	return ph_on(PH_NADEGRAV) ? 4.1712594f * 0.9f : fallback;
 }
 
-/* ---------- P-23: plasma / spike grenades from rest */
+/* ---------- plasma / spike grenades from rest */
 
 /* (h3_spec_rules.c) the plasma grenade's fuse on the ground and the spike
-grenade's: counted from the update it comes to rest, 27 (plasma, disc 0.9 s)
-and 20 (spike, 0.65 s) - spec h3/physics.md P-23, answering grenades.md
-X-9/X-10's open cause. FALSE: not this rule (the caller keeps its own) */
+grenade's: counted from the update it comes to rest, 27 (plasma, retail 0.9 s)
+and 20 (spike, 0.65 s) - which explains the grenades'
+fuse timing on the ground. FALSE: not this rule (the caller keeps its own) */
 boolean h3_phys_grenade_at_rest(long projectile_index, short kind, long *detonate_tick)
 {
 	struct object_datum *projectile = object_try_and_get(projectile_index);
@@ -888,10 +888,10 @@ boolean h3_phys_grenade_at_rest(long projectile_index, short kind, long *detonat
 	return TRUE;
 }
 
-/* ---------- P-15: man cannons */
+/* ---------- man cannons */
 
 /* (h2_phantoms.c, a Halo 3 phantom type read: wu/s^2 and wu/s along its
-direction) spec h3/physics.md P-15 (round 6): the disc's values stand (main
+direction) the retail game's values stand (main
 60 wu/s^2 to 11, mini 30 to 9, vehicles' boxes 20 to 8 / 15 to 6) */
 void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum)
 {
@@ -900,7 +900,7 @@ void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximu
 	platform_log("h3 phys: %s: direction push %.1f wu/s^2 up to %.1f (the disc's)", kind_name, *acceleration, *maximum);
 }
 
-/* (h2_phantoms.c, a Halo 3 phantom kind read) P-15 round 6: a man cannon
+/* (h2_phantoms.c, a Halo 3 phantom kind read) a man cannon
 pushes whatever overlaps it each update, nothing after - the overlap taken
 where the update's move started too (the engine's order) */
 boolean h3_phys_cannon_kind(char const *kind_name)
@@ -908,7 +908,7 @@ boolean h3_phys_cannon_kind(char const *kind_name)
 	return kind_name && strstr(kind_name, "man_cannon") && ph_on(PH_CANNON);
 }
 
-/* ---------- P-23: a grenade's contacts */
+/* ---------- a grenade's contacts */
 
 enum { PH_NADES = 64 };
 
@@ -930,13 +930,13 @@ static void ph_nades_forget(void)
 }
 
 /* (h3_spec_rules.c, each thrown frag / plasma grenade each tick after the
-projectiles moved) spec h3/physics.md P-23: at its first contact the
+projectiles moved) at its first contact the
 grenade keeps 35-50 % of its speed along the surface (0.4 here) and bounces
 up at most 0.5 wu/s (0.15 x its fall here, at most 0.5); it is at rest 1-12
 updates after the first contact (grass: 3.5 wu/s on, rest 12 updates later,
 0.9 wu) - after the first contact it loses 0.35 wu/s along the ground a
 update (10.5 wu/s^2) and rests below 0.3. One rule for every material
-(INFERRED: sand stops sooner, rock and metal differ - P-23's per-material
+(INFERRED: sand stops sooner, rock and metal differ - the per-material
 numbers are single trials). A contact: the engine turned its fall upward or
 cut its speed by more than a quarter this update */
 void h3_phys_grenade_contact(long projectile_index, boolean attached)
@@ -1016,7 +1016,7 @@ void h3_phys_grenade_contact(long projectile_index, boolean attached)
 	ph_nades.velocity[slot] = *v;
 }
 
-/* ---------- AN-46 / AN-47: deaths */
+/* ---------- deaths */
 
 static boolean ph_spartan(long unit_index)
 {
@@ -1030,7 +1030,7 @@ static boolean ph_spartan(long unit_index)
 	return name && (strstr(name, "cyborg") || strstr(name, "spartan") || strstr(name, "masterchief") || strstr(name, "mp_elite"));
 }
 
-/* (units.c unit_ping_animation) spec h3/animation.md AN-46: a Spartan's
+/* (units.c unit_ping_animation) a Spartan's
 death is chosen by the side hit, head hits included - multiplayer's own
 "a head-shot kill falls left" is not Halo 3's. TRUE: that rule skipped */
 boolean h3_phys_deaths_by_side(long unit_index)
@@ -1038,7 +1038,7 @@ boolean h3_phys_deaths_by_side(long unit_index)
 	return ph_on(PH_DEATHS) && ph_spartan(unit_index);
 }
 
-/* (units.c, after h3_anim.c's ping rules) AN-46 / AN-47: no separate
+/* (units.c, after h3_anim.c's ping rules) no separate
 head-shot death; h_kill (the engine's hard kill) is the blast death - a
 Spartan killed by a round plays s_kill, by a blast h_kill */
 void h3_phys_death_rules(long unit_index, boolean killed, boolean *hard_ping)
@@ -1187,7 +1187,7 @@ void h3_phys_probe_update(void)
 	struct object_datum *object;
 	long tick = (long)game_time_get();
 
-	/* (round 9, the Fable h3-build8 audit's L-a: a revert or a new map is seen every tick, not only inside a rule) */
+	/* (a revert or a new map is seen every tick, not only inside a rule) */
 	ph_tables_check();
 	if (ph_probe.keys_ticks > 0 && --ph_probe.keys_ticks == 0)
 	{

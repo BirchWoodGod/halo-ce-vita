@@ -6,7 +6,8 @@ may send a secret to: a token or key goes only to an https:// server, or
 to a plain http:// one on this computer (127.0.0.1, localhost or [::1],
 for tests), the host compared exactly, so that no other host whose name
 merely starts the same way gets it. And which redirects a download follows:
-one that started on https:// stays on https://.
+one that started on https:// stays on https://. And which are on this
+computer (allowed with internet play off).
 
 Header only, so that every build that has the requests has it.
 */
@@ -62,6 +63,35 @@ static inline int http_url_safe_for_secret(const char *url)
 				return 0;
 		}
 		return !*rest || *rest == '/';
+	}
+	return 0;
+}
+
+/* whether url's host is this computer: http:// or https://, then exactly
+127.0.0.1, localhost or [::1], then nothing, a port or a path (what a
+test's own server is reached at, which internet play off still allows) */
+static inline int http_url_on_this_computer(const char *url)
+{
+	static const char *const local_hosts[] = { "127.0.0.1", "localhost", "[::1]" };
+	size_t index;
+
+	if (!url)
+		return 0;
+	if (http_url_starts_with(url, "https://"))
+		url += 8;
+	else if (http_url_starts_with(url, "http://"))
+		url += 7;
+	else
+		return 0;
+	for (index = 0; index < sizeof(local_hosts) / sizeof(local_hosts[0]); index++)
+	{
+		size_t length = strlen(local_hosts[index]);
+
+		if (http_url_starts_with(url, local_hosts[index]) &&
+			(!url[length] || url[length] == ':' || url[length] == '/'))
+		{
+			return 1;
+		}
 	}
 	return 0;
 }

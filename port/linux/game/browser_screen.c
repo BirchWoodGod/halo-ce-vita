@@ -97,6 +97,7 @@ presses that button, and the right button is B.
 #include "text/draw_string.h"
 #include "bitmaps/bitmap_group.h"
 #include "interface/ui_widget.h"
+#include "interface/virtual_keyboard.h"
 #include "tag_files/tag_groups.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -191,7 +192,7 @@ enum
 
 /* OpenCE's bare name of a map this machine has neither as a Custom Edition
 nor as an MCC map (ce_map_ask_host): the list's words for it */
-#define ASK_HOST_TEXT "Map not installed. Join to see if it's Custom Edition or MCC."
+#define ASK_HOST_TEXT "Map not installed."
 #define ASK_HOST_TITLE "Custom Edition or MCC map"
 
 /* whether a game's map can be played here (ce_map_state) */
@@ -249,7 +250,7 @@ static char const *const map_names[][2] =
 	{ "beavercreek", "Battle Creek" }, { "bloodgulch", "Blood Gulch" }, { "boardingaction", "Boarding Action" },
 	{ "carousel", "Derelict" }, { "chillout", "Chill Out" }, { "damnation", "Damnation" },
 	{ "hangemhigh", "Hang 'Em High" }, { "longest", "Longest" }, { "prisoner", "Prisoner" },
-	{ "putput", "Chiron TL-34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
+	{ "putput", "Chiron TL34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
 };
 
 /* the list's orders, after the players (RT steps through them, LT back;
@@ -408,6 +409,9 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 		short view;
 	} targets[MAXIMUM_TARGETS];
 	short drawn_first;
+	/* where the pointer was last (a game under it is chosen when it
+	moves) */
+	short pointer_x, pointer_y;
 	/* a playlist's map set (_playlist_*): the game's invite it is offered
 	for, the playlist answered last (its offer not made again this run),
 	"Don't ask again" ticked, and what the check and download say */
@@ -432,6 +436,10 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	int switch_title;
 	char switch_link[16 + BROWSER_INVITE_LENGTH];
 	unsigned long switch_time;
+	/* the on-screen keyboard up for it (a controller's A on the empty
+	box), and what it types */
+	boolean password_keyboard;
+	wchar_t password_keyboard_text[PASSWORD_LENGTH + 1];
 } browser_screen;
 
 /* ---------- private code */
@@ -998,8 +1006,9 @@ static void workshop_why_open(
 static void rejoin_given_up(
 	char const *why)
 {
-	static wchar_t message[256];
-	char text[256];
+	/* (room for a Workshop item's whole title: the dialog wraps it) */
+	static wchar_t message[384];
+	char text[384];
 	long index;
 	/* (what a failed download failed on: a map you can't copy in yourself
 	is never told to be copied) */
@@ -1021,11 +1030,11 @@ static void rejoin_given_up(
 	failed is in the log, the dialog having no room for more) */
 	if (browser_screen.offer_workshop && why)
 	{
-		snprintf(text, sizeof(text), "Couldn't get %.40s. %.160s", browser_screen.offer_display,
+		snprintf(text, sizeof(text), "Couldn't get %s. %.160s", browser_screen.offer_display,
 			workshop_why_sentence(why));
 	}
 	else if (browser_screen.offer_workshop)
-		snprintf(text, sizeof(text), "You don't have %.40s. Get it in the Delta Guide's Workshop.",
+		snprintf(text, sizeof(text), "You don't have %s. Get it in the Delta Guide's Workshop.",
 			browser_screen.offer_display);
 	else if (refusal == MAP_DOWNLOAD_REFUSAL_BLOCKED || refusal == MAP_DOWNLOAD_REFUSAL_MISMATCH ||
 		refusal == MAP_DOWNLOAD_REFUSAL_DAMAGED)
@@ -1328,7 +1337,12 @@ static void offer_given_up(
 	/* (a Workshop item offered from the list: where to get it later) */
 	else if (browser_screen.offer_workshop)
 	{
-		snprintf(text, sizeof(text), "Get %.40s in the Delta Guide's Workshop.", browser_screen.offer_display);
+		/* (the status line is one line: a title too long for it isn't cut,
+		it is left out) */
+		if (strlen(browser_screen.offer_display) <= 40)
+			snprintf(text, sizeof(text), "Get %s in the Delta Guide's Workshop.", browser_screen.offer_display);
+		else
+			snprintf(text, sizeof(text), "Get the map in the Delta Guide's Workshop.");
 		set_status(text);
 		browser_screen.offer_workshop = FALSE;
 	}
@@ -1919,7 +1933,8 @@ static void join_invite(
 /* ---------- a game's password: typed on the keyboard (Ctrl+V pastes) into
 a panel over the list, shown as stars, as the Server Browser's password
 screen (menu_functions.c) takes it; A (or Enter) joins with it, B (or
-Escape) gives up */
+Escape) gives up. A controller's A on the empty box brings up the game's
+on-screen keyboard, whose Done joins with what it typed */
 
 static void password_open(
 	struct browser_game const *game)
@@ -1945,6 +1960,8 @@ static void password_close(
 	if (!browser_screen.password_open)
 		return;
 	csmemset(browser_screen.password_text, 0, sizeof(browser_screen.password_text));
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+	browser_screen.password_keyboard = FALSE;
 	browser_screen.password_open = FALSE;
 	platform_text_field(FALSE);
 }
@@ -2020,6 +2037,47 @@ static void password_join(
 	csmemset(browser_screen.password_text, 0, sizeof(browser_screen.password_text));
 }
 
+/* the on-screen keyboard for it, over the menus: TRUE once it is up */
+static boolean password_keyboard_open(
+	void)
+{
+#if defined(HALO_CONSOLE_MAP_BROWSER) || defined(HALO_MAP_LIST)
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+	browser_screen.password_keyboard = virtual_keyboard_launch_plain(browser_screen.password_keyboard_text,
+		sizeof(browser_screen.password_keyboard_text), L"Enter the password.");
+	return browser_screen.password_keyboard;
+#else
+	return FALSE;
+#endif
+}
+
+/* the on-screen keyboard done: its Done joins with what it typed; given up
+(B), the box is as it was */
+static void password_keyboard_follow(
+	void)
+{
+	short index;
+
+	if (!browser_screen.password_keyboard || virtual_keyboard_active())
+		return;
+	browser_screen.password_keyboard = FALSE;
+	browser_screen.password_time = system_milliseconds();
+	if (browser_screen.password_open && virtual_keyboard_last_exit_saved_text())
+	{
+		for (index = 0; index < PASSWORD_LENGTH && browser_screen.password_keyboard_text[index]; index++)
+		{
+			wchar_t character = browser_screen.password_keyboard_text[index];
+
+			browser_screen.password_text[index] = character >= ' ' && character <= '~' ? (char)character : '?';
+		}
+		browser_screen.password_text[index] = 0;
+		browser_screen.password_wrong = FALSE;
+		if (index)
+			password_join();
+	}
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+}
+
 static void password_button(
 	short button)
 {
@@ -2027,6 +2085,9 @@ static void password_button(
 	{
 	case _gamepad_analog_button_a:
 	case _gamepad_binary_button_start:
+		/* (nothing typed, and a controller in hand: the on-screen keyboard) */
+		if (!browser_screen.password_text[0] && !ui_overlay_keyboard() && password_keyboard_open())
+			break;
 		password_join();
 		break;
 	case _gamepad_analog_button_b:
@@ -2122,7 +2183,8 @@ static void wait_for_host(
 				listed = &browser_screen.games[index];
 		}
 		browser_screen.connecting_previewed = TRUE;
-		if (lobby_screen_preview_open(listed, &browser_screen.connecting_advertisement))
+		if (lobby_screen_preview_open(listed, &browser_screen.connecting_advertisement,
+			browser_screen.connecting_invite))
 			return;
 	}
 	if (lobby_screen_preview_active())
@@ -3330,6 +3392,7 @@ void browser_screen_process(
 		wait_for_host();
 	if (browser_screen.connect_open)
 		browser_connect_get(&browser_screen.connect);
+	password_keyboard_follow();
 	if (browser_screen.password_open)
 		password_type();
 	/* (the lobby's preview of a game under way takes the buttons while it
@@ -4720,12 +4783,12 @@ static void draw_password(
 	if (browser_screen.password_wrong)
 	{
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, field_y + 40, UI_ALIGN_CENTER, COLOR_WARN,
-			"That password is not this game's. Try again.");
+			"Wrong password. Try again.");
 	}
 	else
 	{
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, field_y + 40, UI_ALIGN_CENTER, COLOR_DIM,
-			"Type it on the keyboard (Ctrl+V pastes).");
+			"Enter the password.");
 	}
 	dialog_prompts(NUMBEROF(buttons), buttons, words);
 }
@@ -5146,8 +5209,12 @@ static void draw_empty_list(
 	switch (browser_list_status())
 	{
 	case BROWSER_LIST_NONE:
-		title = "No game list.";
-		line = "Set network.browser_url in config.toml.";
+		title = "The game list is off.";
+		line = NULL;
+		break;
+	case BROWSER_LIST_OFF:
+		title = "Internet play is off.";
+		line = "Turn on Internet Play in Settings.";
 		break;
 	case BROWSER_LIST_FAILED:
 		title = "The game list is offline.";
@@ -5633,6 +5700,17 @@ void browser_screen_debug_join_screen(
 	debug_join_done = TRUE;
 	browser_screen_open();
 	colon = strchr(preview, ':');
+	/* ("password": the password's panel for a game that is not listed) */
+	if (!strncmp(preview, "password", 8))
+	{
+		struct browser_game game;
+
+		csmemset(&game, 0, sizeof(game));
+		password_open(&game);
+		snprintf(browser_screen.password_name, sizeof(browser_screen.password_name), "%s",
+			colon ? colon + 1 : "Blood Gulch Bash");
+		return;
+	}
 	browser_screen.join_preview = !strncmp(preview, "downloading", 11) ? _join_screen_downloading :
 		_join_screen_connecting;
 	browser_screen.join_preview_time = system_milliseconds();
@@ -5742,6 +5820,10 @@ void browser_screen_render(
 	browser_screen.drawn_first = NONE;
 	if (!ui_overlay_available() || browser_screen_hidden())
 		return;
+	/* (the password's on-screen keyboard: the menus' own, with nothing of
+	this screen over it) */
+	if (browser_screen.password_keyboard && virtual_keyboard_active())
+		return;
 	/* (the lobby's preview of a game under way, in the list's place) */
 	if (lobby_screen_preview_active())
 	{
@@ -5843,6 +5925,16 @@ the menus' 640x480: a click presses the button whose prompt it is on, or
 picks the game it is on, or joins that game if it is the one picked; the
 wheel steps through the pages of games (a drag on the touchscreen through
 the games); the right button is B */
+/* whether the list's games take the pointer: drawn, and no panel of a game
+being joined or offer over them */
+static boolean list_open_to_pointer(
+	void)
+{
+	return browser_screen.drawn_first != NONE && !browser_screen.connect_open && !browser_screen.connecting &&
+		!browser_screen.join_preview && browser_screen.offer == _offer_none &&
+		browser_screen.playlist_offer == _playlist_none;
+}
+
 void browser_screen_pointer(
 	struct halo_ui_pointer const *pointer)
 {
@@ -5863,6 +5955,22 @@ void browser_screen_pointer(
 	if (pointer->wheel_steps && !browser_screen.connect_open && browser_screen.offer == _offer_none &&
 		browser_screen.playlist_offer == _playlist_none)
 		step((short)(-pointer->wheel_steps * (pointer->touch ? 1 : ROWS_PER_PAGE)));
+	/* (the mouse moved over a game: chosen, as the menus' rows are; not
+	through the panel of a game being joined, and not a touch) */
+	if (pointer->moved && !pointer->touch &&
+		(pointer->x != browser_screen.pointer_x || pointer->y != browser_screen.pointer_y))
+	{
+		browser_screen.pointer_x = pointer->x;
+		browser_screen.pointer_y = pointer->y;
+		if (list_open_to_pointer() && pointer->x >= LIST_X && pointer->x < LIST_X + LIST_WIDTH &&
+			pointer->y >= LIST_Y + LIST_HEAD && pointer->y < LIST_Y + LIST_HEAD + ROWS_PER_PAGE * LIST_ROW)
+		{
+			short game = (short)(browser_screen.drawn_first + (pointer->y - LIST_Y - LIST_HEAD) / LIST_ROW);
+
+			if (game < browser_screen.count)
+				browser_screen.selected = game;
+		}
+	}
 	if (!pointer->left_clicks || !browser_screen.active)
 		return;
 	/* (debug.touch_targets: each tap, as the menus' are logged) */
@@ -5906,9 +6014,7 @@ void browser_screen_pointer(
 		}
 	}
 	/* (not through the panel of a game being joined) */
-	if (browser_screen.drawn_first != NONE && !browser_screen.connect_open && !browser_screen.connecting &&
-		!browser_screen.join_preview &&
-		browser_screen.offer == _offer_none && browser_screen.playlist_offer == _playlist_none &&
+	if (list_open_to_pointer() &&
 		pointer->click_x >= LIST_X && pointer->click_x < LIST_X + LIST_WIDTH &&
 		pointer->click_y >= LIST_Y + LIST_HEAD && pointer->click_y < LIST_Y + LIST_HEAD + ROWS_PER_PAGE * LIST_ROW)
 	{

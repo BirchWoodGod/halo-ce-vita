@@ -48,7 +48,7 @@ It plays like the Xbox game. Everything extra is a setting. You need your own co
 
 ## Get it
 
-1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds).
+1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds). Windows may warn that the app isn't recognized, because the build isn't signed yet. Choose More info, then Run anyway.
 2. Start it and add your Xbox disc image.
 3. Play. For online games, pick **MULTIPLAYER**, then **ONLINE GAMES**.
 
@@ -100,7 +100,7 @@ You need your own copy of each game. Chupathingy doesn't include their files.
 <img src="docs/screenshots/game-project-ark-halo-3.jpg" width="49%" alt="Halo 3 in Project Ark">
 </p>
 
-- **Halo 2 and Halo 3, with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine, from your own copy. It's in progress and will come as a mode. Screenshots by Lord BirchWood. Many of its Halo 2 rules come from [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) (GPL-3.0).
+- **Halo 2 (beta) and Halo 3 (early), with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine. Multiplayer, online, in the same game list as everything else. Off until you pick one: bring your own copy (MCC on Steam, or the Xbox and Xbox 360 maps), then pick it in PLAY. Many of the Halo 2 rules were written from what [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) shows Halo 2 does. Screenshots by Lord BirchWood. [How](docs/halo2.md).
 
 ## Help
 

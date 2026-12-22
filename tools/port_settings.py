@@ -363,7 +363,7 @@ SCREENS = {
             # where ALWAYS can be picked)
             ("MAPS FROM HOSTS:", "network.map_downloads_from_host",
              [("OFF", "off"), ("ASK", "ask"), ("ALWAYS", "always")],
-             "From the host, not us, and we haven't checked them.", "desktop android"),
+             "Maps sent by the host. Not checked.", "desktop android"),
             ("JOIN FROM CLIPBOARD:", "network.join_from_clipboard",
              [("ASK", "ask"), ("ALWAYS", "always"), ("NEVER", "never")],
              "Join a game from an invite link on the clipboard.", NOT_CONSOLE),

@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 28,   /* (28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
+	H2_MENU_FILE_VERSION = 28,   /* (28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -55,7 +55,7 @@ enum
 	H2_MENU_LOBBY_PLAYER_COUNT = H2_MENU_LOBBY_OPTION + 6,   /* ("player_count2") */
 	H2_MENU_LOBBY_TEXTS,
 	H2_MENU_MOTION_KEYFRAMES = 6,
-	H2_MENU_MAXIMUM_SKINS = 32,   /* (32: menu round 3, the postgame report's pages' lists) */
+	H2_MENU_MAXIMUM_SKINS = 32,   /* (32: the postgame report's pages' lists) */
 	/* (the glyphs kept: characters 32..127, then the button icons U+E100..
 	U+E103 - A, B, X, Y - as the bytes 0x80..0x83) */
 	H2_MENU_FIRST_GLYPH = 32,
@@ -109,8 +109,8 @@ enum
 	/* (the attract screen before the main menu: Halo 2 Vista's "PRESS ANY
 	KEY TO CONTINUE", start_screen) */
 	H2_MENU_SCREEN_START,
-	/* (the settings' choice lists this menu reached in round 3 of the
-	120menu lane: the controller's vibration, thumbstick and button
+	/* (the settings' choice lists this menu reached with the
+	1.2.0 menu: the controller's vibration, thumbstick and button
 	layouts and its restore defaults, the video options' brightness, HUD
 	size and restore defaults, the audio options' restore defaults, and
 	the ABOUT dialog) */
@@ -123,11 +123,11 @@ enum
 	H2_MENU_SCREEN_RESTORE_VIDEO,
 	H2_MENU_SCREEN_RESTORE_AUDIO,
 	H2_MENU_SCREEN_ABOUT,
-	/* (menu round 1, the Xbox's own: Automatic Look Centering's popup, and
+	/* (the Xbox's own: Automatic Look Centering's popup, and
 	APPEARANCE) */
 	H2_MENU_SCREEN_AUTO_CENTER,
 	H2_MENU_SCREEN_APPEARANCE,
-	/* (menu round 2, the Xbox's own: System Link's AVAILABLE GAMES - the
+	/* (the Xbox's own: System Link's AVAILABLE GAMES - the
 	LAN's games listed, one joined, Create New Game -; APPEARANCE's choosers
 	- CHOOSE COLOR, CHOOSE PLAYER EMBLEM, CHOOSE EMBLEM BACKGROUND, PLAYER
 	MODEL -; the postgame carnage report; the profile picker; handicap; the
@@ -310,7 +310,7 @@ struct h2_menu_file_screen
 	Vista's) moved, h2_menu.c keeping MCC's own where none is set) */
 	unsigned short lobby_set, lobby_unused;   /* (bit n: lobby_text[n] set) */
 	short lobby_text[H2_MENU_LOBBY_TEXTS][4];
-	/* (menu round 3, a screen of many panes whose lists differ - the
+	/* (a screen of many panes whose lists differ - the
 	postgame report's pages -: each pane's list skin, the file's; NONE none) */
 	short pane_skin[H2_MENU_MAXIMUM_PANE_SKINS];
 };
@@ -417,7 +417,7 @@ menu at once (h2_menu_main_menu_update); its B then wants the hub again
 void h2_menu_hub_request(void);
 void h2_menu_hub_release(void);
 boolean h2_menu_hub_return_take(void);
-/* (1.2.0 menu round 3) the screen the main menu's MEDIA or EXTRAS
+/* (1.2.0) the screen the main menu's MEDIA or EXTRAS
 dialog left Halo 2's menu for, once ("forge", "command", "firefight",
 "fileshare", "friends", "mods"; NULL none): menu_functions.c opens it over
 this engine's main menu, and Halo 2's menu again once it is closed */

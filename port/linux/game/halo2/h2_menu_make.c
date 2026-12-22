@@ -1,7 +1,7 @@
-/* Provenance (birchwood-h2 round 10): the font files' run-length glyph
+/* Provenance: the font files' run-length glyph
 code below was first written with a decompilation as a guide; it is
-re-cited to observation - every glyph of the owner's Xbox and MCC font
-files decodes to the text every menu and HUD draws (rounds 4-9). */
+checked against observation - every glyph of the retail Xbox and MCC font
+files decodes to the text every menu and HUD draws. */
 
 /*
 H2_MENU_MAKE.C
@@ -39,8 +39,8 @@ same tags):
   leading), each character's glyph's index at 0x400 (4 bytes, 65536 of
   them), the glyphs at 0x40400 (16 bytes: advance, its pixels' size, width,
   height, origin x and y, the pixels' file offset), the pixels run-length
-  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the owner's
-  Xbox and MCC font files decodes to the text every menu draws, rounds 4-9).
+  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the retail
+  Xbox and MCC font files decodes to the text every menu draws).
 */
 
 #ifdef H2_LEVEL_INTERNAL
@@ -118,7 +118,7 @@ static struct
 
 /* (a menu made at load, h2_menu_make_loaded) each bitmap handed to the
 caller as it is made - made a texture there - and its pixels let go here at
-once: no image is held past its own texture (feat/h2-direct-hud-menu) */
+once: no image is held past its own texture */
 static struct
 {
 	h2_menu_texture_proc proc;
@@ -489,7 +489,7 @@ H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, 
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
-counted only) - the font files' run-length code, read off the owner's
+counted only) - the font files' run-length code, read off the retail
 files */
 static unsigned short h2m_font_pixel(long alpha, long color)
 {
@@ -613,7 +613,7 @@ H2_ALIGN static boolean h2m_font_make(struct build *build, char const *directory
 			continue;
 		glyph->advance = read16(g);
 		glyph->origin_x = (short)read16(g + 8);
-		/* (menu round 1, the Xbox's files: the retail game's Conduit words
+		/* (the Xbox's files: the retail game's Conduit words
 		are wider than their glyphs' advances by the sum of the glyphs' x
 		origins - measured on native 640x480 captures, three strings of
 		Conduit 12 and 13 within a pixel; its Handel Gothic headers are not -:
@@ -893,7 +893,7 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 			dialog's "..._help") */
 			text->description = !h2m_pane_literal &&
 				((n > 12 && !strcmp(name + n - 12, "_description")) || (n > 5 && !strcmp(name + n - 5, "_help")));
-			/* (menu round 5: the SUBTITLES popup's "subtitle_description" is
+			/* (the SUBTITLES popup's "subtitle_description" is
 			its own words - "Automatically display subtitles when needed or
 			force them on or off." -, its subheader as the other popups'
 			"subheader": its items have none of their own) */
@@ -1043,7 +1043,7 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 
 		made->item_height = height > made->item_height ? height : made->item_height;
 	}
-	/* (menu round 1, the Xbox's files: an item's height as the retail game
+	/* (the Xbox's files: an item's height as the retail game
 	spaces its lists - measured on native 640x480 captures: 22 pixels the
 	default skin's, 26 the setting lists', 28 the main menu's and
 	APPEARANCE's -: the span of the skin's words' bounds and its item
@@ -1285,9 +1285,9 @@ static struct
 	{ H2_MENU_SCREEN_RESTORE_AUDIO, "use_current_audio_settings", NULL },
 };
 
-/* (menu round 1) the Xbox's own items, its files' alone - MCC's lists stay
+/* the Xbox's own items, its files' alone - MCC's lists stay
 as they were -, and its lists' order as the retail Xbox game shows them
-(public captures, work/h2-xbox/refs-web/menu; a screen of a pane an item
+(public captures of its menus; a screen of a pane an item
 has its panes in this order): Edit Profile's Controls, Appearance, Voice
 Output, Voice Masking, Online Status, Subtitles (Rename Profile, this
 port's, after them); Controls' Thumbstick Layout, Button Layout, Look
@@ -1305,7 +1305,7 @@ static struct
 	{ H2_MENU_SCREEN_CONTROLLER, "auto_center", "autocenter_description" },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "enable", NULL },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "disable", NULL },
-	/* (menu round 2: AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
+	/* (AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "create_new_game", NULL },
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "unknown", NULL },
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "idle_open", NULL },
@@ -1866,7 +1866,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 			screen->tab_count++;
 		}
 	}
-	/* (menu round 1, the Xbox's files: a screen of a pane a focused item -
+	/* (the Xbox's files: a screen of a pane a focused item -
 	Settings, Edit Profile, the layouts, the difficulty: its picture, its
 	callouts, the layout's labels - keeps every pane's bitmaps and texts,
 	each marked with its pane, its texts' own strings their words) */
@@ -1894,7 +1894,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 				menu->bitmaps[k].unused = (short)(pane + 1);
 			for (k = first_text; k < menu->text_count; k++)
 				menu->texts[k].pane = (short)(pane + 1);
-			/* (menu round 3, the postgame report: each page's own list - its
+			/* (the postgame report: each page's own list - its
 			rows' bar and columns, its skin -, the first's the screen's) */
 			if (index == H2_MENU_SCREEN_PCR)
 			{
@@ -2011,7 +2011,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		screen->item_count++;
 	}
-	/* (menu round 1, the Xbox's files: its own items, then its lists in the
+	/* (the Xbox's files: its own items, then its lists in the
 	retail game's order - an item the order does not name left out. MCC's
 	files: APPEARANCE's rows too - its screen has their words under the
 	same names but no list of them, MCC drawing that screen its own way -
@@ -2398,7 +2398,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_START);
 	for (k = H2_MENU_SCREEN_VIBRATION; k < H2_MENU_SCREENS; k++)
 	{
-		/* (menu round 3: the postgame report's images kept with the lobby's
+		/* (the postgame report's images kept with the lobby's
 		art - it is drawn over a game's end, as the lobby is) */
 		h2m.keep = k == H2_MENU_SCREEN_PCR;
 		h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);

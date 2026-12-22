@@ -457,6 +457,53 @@ static void menu_text_fallback(
 	}
 }
 
+/* the text with a line break in place of each space a line runs out at, as
+wide as width in the font (a word wider than a line stays whole, for the
+game's wrap to cut); a buffer of its own, until the next call */
+static char const *menu_text_wrapped(
+	char const *font,
+	float width,
+	char const *text)
+{
+	static char wrapped[MENU_TEXT_LENGTH * 2];
+	char line[MENU_TEXT_LENGTH * 2];
+	size_t length = strlen(text), line_start = 0, index;
+	long space = -1;
+
+	if (length >= sizeof(wrapped) || width <= 0.0f)
+		return text;
+	memcpy(wrapped, text, length + 1);
+	for (index = 0; index <= length; index++)
+	{
+		char character = wrapped[index];
+
+		if (character == '\n' || character == '\r')
+		{
+			line_start = index + 1;
+			space = -1;
+			continue;
+		}
+		if (character != ' ' && character != 0)
+			continue;
+		/* (the line so far, to this word's end: past the width, it breaks at
+		the space before the word) */
+		memcpy(line, wrapped + line_start, index - line_start);
+		line[index - line_start] = 0;
+		if (space >= 0 && menu_text_width(font, line) > width)
+		{
+			wrapped[space] = '\n';
+			line_start = (size_t)space + 1;
+			space = -1;
+			/* (the word again, from the new line's start) */
+			index = line_start - 1;
+			continue;
+		}
+		if (character == ' ')
+			space = (long)index;
+	}
+	return wrapped;
+}
+
 boolean menu_text(
 	char const *font,
 	float x0,
@@ -475,6 +522,10 @@ boolean menu_text(
 
 	if (font_index == NONE || !text || !*text)
 		return FALSE;
+	/* (wrapped at the spaces: the game's own wrap of a wide string breaks
+	where the line runs out, in the middle of a word) */
+	if (wrap)
+		text = menu_text_wrapped(font, x1 - x0 - 2.0f, text);
 	/* (white is the menus' white, as ui_widget.c draws a text box's) */
 	if ((color & 0xFFFFFF00) == 0xFFFFFF00)
 	{
@@ -532,9 +583,12 @@ boolean menu_text_at(
 		(short)(align == UI_ALIGN_RIGHT ? 1 : align == UI_ALIGN_CENTER ? 2 : 0), FALSE, color, text);
 }
 
-float menu_text_width(
+/* where the text's characters start and end, from where it is drawn */
+static boolean menu_text_extent(
 	char const *font,
-	char const *text)
+	char const *text,
+	float *left,
+	float *right)
 {
 	long font_index = font ? tag_loaded(FONT_GROUP_TAG, font) : NONE;
 	real_argb_color white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -542,7 +596,7 @@ float menu_text_width(
 	wchar_t wide[MENU_TEXT_LENGTH];
 
 	if (font_index == NONE || !text || !*text)
-		return 0.0f;
+		return FALSE;
 	menu_text_wide(text, wide, MENU_TEXT_LENGTH);
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &white);
 	menu_text_drawn.measuring = TRUE;
@@ -552,10 +606,30 @@ float menu_text_width(
 		&menu_text_drawn.large) || menu_text_drawn.right < menu_text_drawn.left)
 	{
 		menu_text_drawn.measuring = FALSE;
-		return 0.0f;
+		return FALSE;
 	}
 	menu_text_drawn.measuring = FALSE;
-	return menu_text_drawn.right - menu_text_drawn.left;
+	*left = menu_text_drawn.left;
+	*right = menu_text_drawn.right;
+	return TRUE;
+}
+
+float menu_text_width(
+	char const *font,
+	char const *text)
+{
+	float left, right;
+
+	return menu_text_extent(font, text, &left, &right) ? right - left : 0.0f;
+}
+
+float menu_text_end(
+	char const *font,
+	char const *text)
+{
+	float left, right;
+
+	return menu_text_extent(font, text, &left, &right) ? right : 0.0f;
 }
 
 /* ---------- a widget's pictures and text, as ui_widget.c draws them */

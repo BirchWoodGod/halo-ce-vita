@@ -1,5 +1,5 @@
 /* forge_menu_halo3.inc: a part of forge_menu.c (included at its end).
-Halo 3's own Forge screens (multiplayer round 13, halo2/h3_forge_ui.c): on a
+Halo 3's own Forge screens (halo2/h3_forge_ui.c): on a
 Halo 3 multiplayer map the Forge menu's OBJECTS and PROPERTIES are drawn
 with the map's sandbox screens (the object creation menu, the object
 properties menu) - filled from the same state this menu keeps and driven by
@@ -42,45 +42,45 @@ static struct
 	short category;
 	boolean summary;
 	short summary_row;
-	/* (round 15) the budget summary of one object (X on it: Halo 3's PLACED ON MAP ... TOTAL COST), its
+	/* the budget summary of one object (X on it: Halo 3's PLACED ON MAP ... TOTAL COST), its
 	category and row */
 	boolean item_summary;
 	short item_category, item_row;
-	/* (round 15) the FORGE pane's own row (its rows: GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
+	/* the FORGE pane's own row (its rows: GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
 	START NEW ROUND, END GAME, then the layouts - LAYOUTS' rows from its second) */
 	short editor_row;
-	/* (round 15) SAVE AS NEW MAP...'s name screen up, the name typed */
+	/* SAVE AS NEW MAP...'s name screen up, the name typed */
 	boolean naming;
 	char name[FORGE_FILE_TITLE_SIZE];
-	/* (round 16) the name screen's keyboard: its focused key, capitals or not */
+	/* the name screen's keyboard: its focused key, capitals or not */
 	short key_row, key_column;
 	boolean capitals;
-	/* (round 16) CHANGE GAME TYPE's choice for the next round (forge_halo3.inc's types), if one is chosen */
+	/* CHANGE GAME TYPE's choice for the next round (forge_halo3.inc's types), if one is chosen */
 	short game_type;
 	boolean game_type_chosen;
-	/* (round 22) Privacy's choice while this machine hosts an internet game: invite only (not listed) */
+	/* Privacy's choice while this machine hosts an internet game: invite only (not listed) */
 	boolean invite_only, invite_only_read;
 } forge_menu_halo3;
 
-/* (round 22, h3_menu.c) the front end opens on the Forge lobby when its level is loaded next (Halo 3's END
+/* (h3_menu.c) the front end opens on the Forge lobby when its level is loaded next (Halo 3's END
 GAME goes back to the lobby; LEAVE GAME to the main menu) */
 void h3_menu_return_to_forge_lobby(boolean wanted);
 
-/* (round 16, forge_halo3.inc's) the game types and teams */
+/* (forge_halo3.inc's) the game types and teams */
 short forge_halo3_game_type_count(void);
 char const *forge_halo3_game_type_words(short type);
 short forge_halo3_game_type_now(void);
 boolean forge_halo3_new_round_as(short type);
 short forge_halo3_team_now(void);
 boolean forge_halo3_team_set(short team);
-/* (round 22, forge_halo3.inc's) a kind's run-time counts, and a step of its minimum or maximum */
+/* (forge_halo3.inc's) a kind's run-time counts, and a step of its minimum or maximum */
 boolean forge_halo3_run_time(short category, short item_index, short *placed, short *minimum, short *maximum, short *in_play);
 boolean forge_halo3_run_time_step(short category, short item_index, boolean maximum, short step);
 
 /* the FORGE pane's rows before the layouts, and LAYOUTS' row of a pane row */
 enum
 {
-	/* (round 22) Halo 3's order (game_editor\sidebar_items): Privacy first, LEAVE GAME before END GAME */
+	/* Halo 3's order (game_editor\sidebar_items): Privacy first, LEAVE GAME before END GAME */
 	_h3_editor_privacy = 0,
 	_h3_editor_player_mode,
 	_h3_editor_save,
@@ -93,11 +93,11 @@ enum
 	NUMBER_OF_H3_EDITOR_ACTIONS
 };
 
-/* (round 16) the name screen's on-screen keyboard, for a controller: Halo 3 named a map variant on the
+/* the name screen's on-screen keyboard, for a controller: Halo 3 named a map variant on the
 Xbox 360's own keyboard (the system's, not on the disc): this one is the nearest in the screen's look -
 the letters in order, the digits, a few marks, then SPACE, DELETE, ABC (capitals on and off) and DONE across the last row;
 the d-pad moves, A types the key, X deletes, Y a space, B cancels, Start (Enter) is done; the keyboard
-types too. HALO_H3_FORGE_KEYBOARD=0: round 15's screen (the keyboard alone) */
+types too. HALO_H3_FORGE_KEYBOARD=0: the older screen (the keyboard alone) */
 static char const *const forge_menu_halo3_key_rows[] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-'.!", "1234567890" };
 enum
 {
@@ -120,7 +120,7 @@ static boolean forge_menu_halo3_keyboard(
 	return !(setting && !atoi(setting));
 }
 
-/* (round 16) whether the pane has CHANGE GAME TYPE and CHANGE TEAMS (HALO_H3_FORGE_GAME_TYPES=0: not -
+/* whether the pane has CHANGE GAME TYPE and CHANGE TEAMS (HALO_H3_FORGE_GAME_TYPES=0: not -
 their rows say so and do nothing) */
 static boolean forge_menu_halo3_game_types(
 	void)
@@ -170,7 +170,7 @@ static boolean forge_menu_halo3_name_add(
 
 static void forge_menu_halo3_naming_end(boolean keep);
 
-/* (round 16) the name screen's controls: the keyboard's, B cancels, Start is done */
+/* the name screen's controls: the keyboard's, B cancels, Start is done */
 static void forge_menu_halo3_keyboard_handle(
 	unsigned int pressed)
 {
@@ -258,7 +258,7 @@ static void forge_menu_halo3_keyboard_handle(
 	}
 }
 
-/* (round 16) the keyboard as h3_forge_ui.c draws it */
+/* the keyboard as h3_forge_ui.c draws it */
 static void forge_menu_halo3_keyboard_view(
 	struct h3_forge_ui_keyboard *keyboard)
 {
@@ -301,7 +301,7 @@ static void forge_menu_halo3_keyboard_view(
 #define H3_EDITOR_END_GAME_ARMED 30000
 #define H3_EDITOR_LEAVE_ARMED 30001
 
-/* (round 22) Privacy's value, as Halo 3's start menu words it (<lobby-privacy/>: "Offline", "System link",
+/* Privacy's value, as Halo 3's start menu words it (<lobby-privacy/>: "Offline", "System link",
 "Open", "Invite only" - the pane's strings) and whether it may be changed here: a local game is Offline (no
 one can join it), a game on the LAN System link (anyone on the LAN can, as Halo 3's), only the host of an
 internet game chooses between Open (listed in the server browser) and Invite only (reached by its invite) -
@@ -333,7 +333,7 @@ static short forge_menu_halo3_layouts_row(
 		(short)(row - NUMBER_OF_H3_EDITOR_ACTIONS + NUMBER_OF_LAYOUTS_ACTIONS);
 }
 
-/* (round 15) the name screen's typing: the keys typed since the last frame (forge_menu_update) */
+/* the name screen's typing: the keys typed since the last frame (forge_menu_update) */
 static void forge_menu_halo3_type(
 	void)
 {
@@ -364,7 +364,7 @@ static void forge_menu_halo3_type(
 	}
 }
 
-/* (round 15) the menu closed: its name screen with it (the text field given up) */
+/* the menu closed: its name screen with it (the text field given up) */
 static void forge_menu_halo3_closed(
 	void)
 {
@@ -373,7 +373,7 @@ static void forge_menu_halo3_closed(
 	forge_menu_halo3.naming = FALSE;
 }
 
-/* (round 15) the name screen closed: the name saved as a new layout (keep) or not */
+/* the name screen closed: the name saved as a new layout (keep) or not */
 static void forge_menu_halo3_naming_end(
 	boolean keep)
 {
@@ -393,7 +393,7 @@ static void forge_menu_halo3_naming_end(
 		sound(SOUND_BACK);
 }
 
-/* (round 15) the FORGE pane's controls: its own rows (player mode, save, save as - its name screen -, new
+/* the FORGE pane's controls: its own rows (player mode, save, save as - its name screen -, new
 round, end game - pressed twice) and the layouts' (A load, Y delete, as LAYOUTS'); TRUE when taken */
 static boolean forge_menu_halo3_editor_handle(
 	unsigned int pressed)
@@ -434,7 +434,7 @@ static boolean forge_menu_halo3_editor_handle(
 		}
 		return TRUE;
 	}
-	/* (round 22: Privacy - left, right and A change it where it may be changed) */
+	/* (Privacy - left, right and A change it where it may be changed) */
 	if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT | GUIDE_INPUT_A)) && *row == _h3_editor_privacy)
 	{
 		char words[32];
@@ -452,7 +452,7 @@ static boolean forge_menu_halo3_editor_handle(
 		sound(SOUND_CURSOR);
 		return TRUE;
 	}
-	/* (round 16: CHANGE GAME TYPE and CHANGE TEAMS are spinners, Halo 3's: left and right change them) */
+	/* (CHANGE GAME TYPE and CHANGE TEAMS are spinners, Halo 3's: left and right change them) */
 	if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT)) && (*row == _h3_editor_game_type || *row == _h3_editor_teams))
 	{
 		short step = (short)((pressed & GUIDE_INPUT_LEFT) ? -1 : 1);
@@ -526,7 +526,7 @@ static boolean forge_menu_halo3_editor_handle(
 		}
 		case _h3_editor_new_round:
 			platform_log("forge: Halo 3's START NEW ROUND");
-			/* (round 16: the game type CHANGE GAME TYPE chose, if another) */
+			/* (the game type CHANGE GAME TYPE chose, if another) */
 			if (forge_menu_halo3_game_types() && forge_menu_halo3.game_type_chosen &&
 				forge_menu_halo3.game_type != forge_halo3_game_type_now())
 			{
@@ -553,14 +553,14 @@ static boolean forge_menu_halo3_editor_handle(
 			}
 			disarm();
 			platform_log("forge: Halo 3's END GAME: to the Forge lobby");
-			/* (round 22: Halo 3's END GAME ends the round for everyone and goes back to the lobby) */
+			/* (Halo 3's END GAME ends the round for everyone and goes back to the lobby) */
 			h3_menu_return_to_forge_lobby(TRUE);
 			forge_menu_ask(_forge_menu_ask_end_game, 0, 0, NULL);
 			sound(SOUND_FORWARD);
 			close_screen();
 			return TRUE;
 		case _h3_editor_leave:
-			/* (round 22: LEAVE GAME, pressed twice as END GAME - this player leaves the game and the party,
+			/* (LEAVE GAME, pressed twice as END GAME - this player leaves the game and the party,
 			to the main menu; a local game ends with it) */
 			if (!armed(H3_EDITOR_LEAVE_ARMED, GUIDE_INPUT_A))
 			{
@@ -691,7 +691,7 @@ static int forge_menu_halo3_category_spent(
 	return spent;
 }
 
-/* (round 15) whether the FORGE pane has its own rows (HALO_H3_FORGE_PANE_ROWS=0: round 14's pane) */
+/* whether the FORGE pane has its own rows (HALO_H3_FORGE_PANE_ROWS=0: the older pane) */
 static boolean forge_menu_halo3_pane_rows(
 	void)
 {
@@ -700,7 +700,7 @@ static boolean forge_menu_halo3_pane_rows(
 	return !(setting && !atoi(setting));
 }
 
-/* (round 15) an object's own budget summary: Halo 3's rows (the map's words; what each says, its help) */
+/* an object's own budget summary: Halo 3's rows (the map's words; what each says, its help) */
 enum
 {
 	_h3_item_budget_placed = 0,
@@ -745,7 +745,7 @@ static boolean forge_menu_halo3_handle(
 		return FALSE;
 	}
 	/* (LAYOUTS: Halo 3's FORGE pane - its own rows, then the layouts driven as this menu's LAYOUTS: A
-	saves or loads, Y deletes. HALO_H3_FORGE_PANE_ROWS=0: round 14's, the save rows and the layouts alone) */
+	saves or loads, Y deletes. HALO_H3_FORGE_PANE_ROWS=0: the older pane, the save rows and the layouts alone) */
 	if (forge_menu.tab == _game_tab_layouts)
 	{
 		forge_menu_halo3.summary = FALSE;
@@ -771,7 +771,7 @@ static boolean forge_menu_halo3_handle(
 		}
 		else if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT)) && forge_menu_halo3.item_summary)
 		{
-			/* (round 22: RUN-TIME MINIMUM and MAXIMUM are spinners, Halo 3's: left and right change them) */
+			/* (RUN-TIME MINIMUM and MAXIMUM are spinners, Halo 3's: left and right change them) */
 			boolean changed = FALSE;
 
 			if (forge_menu_halo3.summary_row == _h3_item_budget_minimum || forge_menu_halo3.summary_row == _h3_item_budget_maximum)
@@ -796,7 +796,7 @@ static boolean forge_menu_halo3_handle(
 	{
 		forge_menu_halo3.summary = TRUE;
 		forge_menu_halo3.summary_row = 0;
-		/* (round 15: X on an object of the creation menu - its own budget, as Halo 3's; else the categories'.
+		/* (X on an object of the creation menu - its own budget, as Halo 3's; else the categories'.
 		HALO_H3_FORGE_ITEM_BUDGET=0: the categories' always) */
 		forge_menu_halo3.item_summary = forge_menu.tab == _game_tab_objects && forge_menu.pane &&
 			forge_menu.pane_row < forge_category_item_count(forge_menu.list_row[_game_tab_objects]) &&
@@ -858,7 +858,7 @@ boolean forge_menu_halo3_draw(
 	}
 	if (forge_menu_halo3.summary && forge_menu_halo3.item_summary)
 	{
-		/* (round 15: an object's own budget - Halo 3's rows: placed on the map, the run-time minimum (0: none
+		/* (an object's own budget - Halo 3's rows: placed on the map, the run-time minimum (0: none
 		kept spawning) and maximum (as many as placed: this port's Forge keeps no run-time counts), the most
 		allowed and what they cost; the box its name and the focused row's help) */
 		struct forge_item item;
@@ -877,7 +877,7 @@ boolean forge_menu_halo3_draw(
 		values[_h3_item_budget_maximum] = item.placed;
 		values[_h3_item_budget_allowed] = left >= 0 ? left + item.placed : item.placed;
 		values[_h3_item_budget_cost] = price * item.placed;
-		/* (round 22: the run-time counts, forge_halo3.inc's - read each frame, so they follow what is placed
+		/* (the run-time counts, forge_halo3.inc's - read each frame, so they follow what is placed
 		and deleted; the cost is the run-time maximum's) */
 		{
 			short placed, minimum, maximum, in_play;
@@ -944,8 +944,8 @@ boolean forge_menu_halo3_draw(
 		char name[48], text[96];
 
 		boolean own = forge_menu_halo3_pane_rows();
-		/* (round 15: its own rows, Halo 3's order - (round 22) Privacy, GO TO PLAYER MODE, SAVE CHANGES, SAVE AS
-		NEW MAP..., START NEW ROUND, (round 16) CHANGE GAME TYPE, CHANGE TEAMS, (round 22) LEAVE GAME, END GAME;
+		/* (its own rows, Halo 3's order - Privacy, GO TO PLAYER MODE, SAVE CHANGES, SAVE AS
+		NEW MAP..., START NEW ROUND, CHANGE GAME TYPE, CHANGE TEAMS, LEAVE GAME, END GAME;
 		the names game_editor\sidebar_items gives them) */
 		static struct { char const *name, *words; } const own_rows[NUMBER_OF_H3_EDITOR_ACTIONS] =
 		{
@@ -998,7 +998,7 @@ boolean forge_menu_halo3_draw(
 				if (!strcmp(name, own_rows[j].name))
 					snprintf(view.rows[j], sizeof(view.rows[0]), "%s", text);
 		}
-		/* (round 16: the spinners' values after their words - the game type the next round's, the team the
+		/* (the spinners' values after their words - the game type the next round's, the team the
 		player's; between arrows while focused) */
 		if (own && forge_menu_halo3_game_types())
 		{
@@ -1025,7 +1025,7 @@ boolean forge_menu_halo3_draw(
 					snprintf(view.rows[j], sizeof(view.rows[0]), "%s: %s", words, value);
 			}
 		}
-		/* (round 22: Privacy's token, its value) */
+		/* (Privacy's token, its value) */
 		if (own)
 		{
 			char state[32], value[32], words[H3_FORGE_UI_NAME], *token;

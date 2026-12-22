@@ -1,5 +1,5 @@
 /* forge_halo3.inc: a part of forge.c (included at its end, as the other
-forge_*.inc). Halo 3 Forge (multiplayer round 12): on a Halo 3 multiplayer
+forge_*.inc). Halo 3 Forge: on a Halo 3 multiplayer
 map (Halo 3 mode, forge_maps' halo3 entries) the palette is the map's own -
 its Map Variant palettes' vehicles, weapons, equipment, scenery and
 teleporters, by Halo 3's display names (h3_forge.h, kept as the level was
@@ -24,7 +24,7 @@ static struct
 	long entry_of_palette[MAXIMUM_FORGE_PALETTE_TAGS];
 } forge_halo3;
 
-/* (round 22) Halo 3's run-time counts of each palette kind (the creation menu's X on an object: its
+/* Halo 3's run-time counts of each palette kind (the creation menu's X on an object: its
 help, the map's - "The item will automatically spawn if the number of this type of item ever falls below
 the minimum.", "This sets the maximum number of this type of item that can be on the map. This counts
 towards your budget."): the minimum, and the maximum reserved over the placed count - the maximum is
@@ -110,7 +110,7 @@ static boolean forge_halo3_palette_build(
 		entry->tag_index = tag_index;
 		entry->category = forge_halo3_category(h3->palette);
 		snprintf(entry->name, sizeof(entry->name), "%s", h3->display);
-		/* (round 13: its display name's words in the map's own strings - "Bubble Shield" -, where the
+		/* (its display name's words in the map's own strings - "Bubble Shield" -, where the
 		locale has them; else the string id made words, as before) */
 		{
 			char words[FORGE_NAME_SIZE];
@@ -123,7 +123,7 @@ static boolean forge_halo3_palette_build(
 		}
 	}
 	forge_halo3.built = TRUE;
-	/* (round 22: the run-time counts kept while the map is the same) */
+	/* (the run-time counts kept while the map is the same) */
 	if (_stricmp(forge_halo3_run.map, h3_forge_map()))
 	{
 		short k;
@@ -191,7 +191,7 @@ static struct h3_forge_entry const *forge_halo3_entry_of_tag(
 	return NULL;
 }
 
-/* (round 22) a tag's palette index while the palette is Halo 3's, else NONE */
+/* a tag's palette index while the palette is Halo 3's, else NONE */
 static short forge_halo3_palette_of_tag(
 	long tag_index)
 {
@@ -207,7 +207,7 @@ static short forge_halo3_palette_of_tag(
 	return NONE;
 }
 
-/* (round 22) how many of a tag the layout places */
+/* how many of a tag the layout places */
 static short forge_halo3_placed_of(
 	long tag_index)
 {
@@ -221,7 +221,7 @@ static short forge_halo3_placed_of(
 	return count;
 }
 
-/* (round 22) a palette kind's run-time maximum: its placed count, or more where more were reserved (never
+/* a palette kind's run-time maximum: its placed count, or more where more were reserved (never
 over the map's most) */
 static short forge_halo3_run_maximum(
 	short palette,
@@ -238,7 +238,7 @@ static short forge_halo3_run_maximum(
 
 /* what the layout's objects cost (a kind not in the map's palettes, one of
 the map's own objects taken into the layout, costs nothing), and how many
-of a tag it holds. (Round 22: each kind at its run-time maximum - its placed
+of a tag it holds. (Each kind at its run-time maximum - its placed
 count, or what more is reserved -, as Halo 3's budget counts it) */
 static float forge_halo3_spent(
 	long tag_index,
@@ -264,7 +264,7 @@ static float forge_halo3_spent(
 	return spent;
 }
 
-/* (round 22) how many of the layout's objects of a tag are in play now: placed and still there - on its spot
+/* how many of the layout's objects of a tag are in play now: placed and still there - on its spot
 or carried off (a weapon held stays the layout's until it is gone); not the map's own objects of the kind (the
 layout's palette budget is the layout's), not one gone (a grenade picked up, a weapon purged) */
 static short forge_halo3_in_play(
@@ -282,7 +282,7 @@ static short forge_halo3_in_play(
 	return count;
 }
 
-/* (round 22) a category's item's tag (forge_category_item's), else NONE */
+/* a category's item's tag (forge_category_item's), else NONE */
 static long forge_halo3_category_item_tag(
 	short category,
 	short item_index)
@@ -295,7 +295,7 @@ static long forge_halo3_category_item_tag(
 	return forge_globals.palette[forge_globals.palette_first[category] + item_index].tag_index;
 }
 
-/* (round 22, forge_menu_halo3.inc's item budget) a kind's (a category's item's) run-time numbers: placed
+/* (forge_menu_halo3.inc's item budget) a kind's (a category's item's) run-time numbers: placed
 on the map, the run-time minimum and maximum, how many are in play now; FALSE when the kind is not Halo 3's */
 boolean forge_halo3_run_time(
 	short category,
@@ -317,7 +317,7 @@ boolean forge_halo3_run_time(
 	return TRUE;
 }
 
-/* (round 22) a kind's run-time minimum (maximum FALSE) or maximum stepped: the minimum 0 to the maximum,
+/* a kind's run-time minimum (maximum FALSE) or maximum stepped: the minimum 0 to the maximum,
 the maximum the placed count to the map's most (within the budget: a step up costs the kind's price);
 FALSE (with the notice said) when it can't go further */
 boolean forge_halo3_run_time_step(
@@ -365,7 +365,7 @@ boolean forge_halo3_run_time_step(
 	return TRUE;
 }
 
-/* (round 22, forge_item_life_update) a placed item gone from its spot, by its kind's run-time counts:
+/* (forge_item_life_update) a placed item gone from its spot, by its kind's run-time counts:
 1 when it comes back now (fewer of its kind in play than the run-time minimum), -1 when it waits (as
 many in play as the run-time maximum), 0 when its own respawn time says */
 static short forge_halo3_run_time_respawn(
@@ -410,7 +410,7 @@ static boolean forge_halo3_room(
 			forge_notice("No more %s: the map allows %ld.", h3->display, h3->maximum);
 		return FALSE;
 	}
-	/* (round 22: one more within the run-time maximum reserved costs nothing more) */
+	/* (one more within the run-time maximum reserved costs nothing more) */
 	{
 		short palette = forge_halo3_palette_of_tag(tag_index);
 
@@ -458,11 +458,11 @@ static boolean forge_halo3_item_words(
 	return TRUE;
 }
 
-/* (round 13, forge_netgame.inc) the layout's Halo 3 teleporter pads - the
+/* (forge_netgame.inc) the layout's Halo 3 teleporter pads - the
 map's Teleporter palette's sender, receiver and two-way node - as working
 teleporters: each one placed gives the engine's netgame teleporter flags
 (game_engine_update_teleporter's rule, as the layout's teleporter markers
-do), on channels of their own after the markers'. (Round 14: paired by their
+do), on channels of their own after the markers'. (Paired by their
 Channel, forge_halo3_teleporter_flags.) */
 /* a pad's flag on its top: the engine teleports a unit whose position
 (its feet) is within half a unit of the flag, and a pad is stood on, its
@@ -605,7 +605,7 @@ static boolean forge_halo3_hud_draw(
 	return h3_hud_sandbox_draw(local_player_index, state, forge_halo3_spent(NONE, NULL), h3_forge_budget()) != 0;
 }
 
-/* (round 16) the FORGE pane's CHANGE GAME TYPE and CHANGE TEAMS (forge_menu_halo3.inc). Halo 3's Forge
+/* the FORGE pane's CHANGE GAME TYPE and CHANGE TEAMS (forge_menu_halo3.inc). Halo 3's Forge
 game is a game type of its own whose type can be changed - Slayer, Capture the Flag... - for the next
 round; this port's Forge game is its "Forge" variant (forge_variant_build: free for all slayer, no
 score reached), and the types are the engine's that a layout is played as (forge_play_types), each

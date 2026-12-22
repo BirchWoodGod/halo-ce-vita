@@ -14,7 +14,7 @@ H2_SOUND_PERMUTATION_COMPRESSION, its made bytes in sample_buffer_size) and
 its sound cache hooks; xbox_adpcm_encoder.c (Ark's) for the rate and the
 encoding; h3_cache.c's resources and page reads.
 
-What the 360's sound is (the owner's maps, a local extractor checked with
+What the 360's sound is (the retail maps, a local extractor checked with
 FFmpeg; Assembly's Halo 3 ugh! plugin and Blamite's SoundPitchRange.cs for
 the names and the packed counts): every codec of the gestalt is XMA v2
 (compression 7) at 44.1 kHz, mono or stereo. A snd! tag (MCC's layout, as
@@ -368,12 +368,12 @@ void h3_sounds_map_loaded(char const *map_name)
 	if (!map_name || (setting && !atoi(setting)))
 		return;
 #if !defined(HALO_BINK_FFMPEG)
-	/* (h3-sound2, the h3-sound1 audit M3: a build without FFmpeg decodes no
+	/* (a build without FFmpeg decodes no
 	XMA2 - a stand-in given Halo 3's samples would play silence -: a level's
 	stand-ins keep their own sounds, as HALO_H3_SOUND=0. Not the main menu:
 	its rows carry the menu's music, interface sounds and lightning on kit
 	weapon sounds, so they keep Halo 3's (silent here, as before) rather than
-	play a pistol's dry fire for the cursor - the h3-sound2 review's M2) */
+	play a pistol's dry fire for the cursor) */
 	if (strcmp(map_name, "mainmenu"))
 	{
 		platform_log("h3 sound: %s: this build has no FFmpeg (no XMA2 decoder): the stand-in sounds play as they are", map_name);
@@ -392,13 +392,13 @@ void h3_sounds_map_loaded(char const *map_name)
 		h3_sounds_unloaded();
 		return;
 	}
-	/* (h3-sound1: a Halo 3 level's own sound played natively - h3_sound1.c -,
-	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: B.3) */
+	/* (a Halo 3 level's own sound played natively - h3_sound1.c -,
+	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: the stand-ins given Halo 3's samples) */
 	if (strcmp(map_name, "mainmenu") && h3_sound1_wanted())
 	{
 		/* (but the vehicles' engine loops: the engine's looping sounds keep
-		B.3's Halo 3 samples until h3_sound1 plays the engines' left/right
-		pairs itself - spec S-7, the next round) */
+		the stand-ins' Halo 3 samples until h3_sound1 plays the engines' left/right
+		pairs itself, as Halo 3 does - not done yet) */
 		for (row = 0; h3_sound_rows[row].stand_in; row++)
 		{
 			char const *stand_in = h3_sound_rows[row].stand_in;

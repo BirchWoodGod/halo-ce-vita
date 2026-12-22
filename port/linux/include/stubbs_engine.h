@@ -91,9 +91,18 @@ unit definition starts the lists afresh. Each map's, even with no player's
 input between them (the menus' map, then a level) */
 void stubbs_engine_tags_new_map(void);
 
-/* a local player's input of a tick (player_control.c's
-handle_one_player_input): the hand thrown, recalled or put on a human's
-head. hand_button is the hand's bit among the player control flags (Halo's
+/* the special attack counts and each local player's body, hand and throw
+live in the game state, so a checkpoint put back or a saved game loaded has
+them as they were (game.c: game_initialize makes the room, Stubbs mode
+only; each new map starts them over) */
+void stubbs_engine_state_initialize(void);
+void stubbs_engine_state_initialize_for_new_map(void);
+
+/* a local player's input of a frame (player_control.c's
+handle_one_player_input) is only noted; stubbs_engine_update, once a game
+tick (game.c), acts on what was pressed since the last one: the hand
+thrown, recalled or put on a human's head, a throw leaving at its key frame
+and the head steered. So none of it depends on the frame rate. hand_button is the hand's bit among the player control flags (Halo's
 switch grenades, black), taken out of them. The other attacks come from
 the unit control flags: flatulence on Halo's jump (A), the gut grenade on
 its grenade (left trigger; again sets it off) and the head on its
@@ -102,6 +111,13 @@ jump: A is his flatulence, taken out of his body's unit control flags.
 The head rolls by the stick (throttle) the way the camera faces */
 void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
 	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle);
+void stubbs_engine_update(void);
+
+/* one of a unit's animations by its weapon class slot, played over its legs
+(stubbs_mode.c puts Stubbs's own moves in slots Halo's bipeds have but never
+play on their own): the ticks to its key frame, or NONE when the unit has
+no such animation (stubbs_horde.c's whistle and shove) */
+short stubbs_engine_unit_play_class_animation(long unit_index, short slot);
 
 /* a player's unit died (units.c): TRUE when it was the hand or a body the
 hand rides, and the player is back in Stubbs's body (the player doesn't
@@ -110,9 +126,12 @@ boolean stubbs_engine_player_unit_died(long unit_index, long player_index);
 
 /* for the script functions (stubbs_functions.c): a player's body
 (player_origin), (unit_special_attack <unit> <index>), the special
-attack counts and (player_move_origin <from> <to>) */
+attack counts and (player_move_origin <from> <to>). A script's special
+attack is any of the four: at once, or animated (unit_special_attack_animated:
+the unit's own animation plays and a thrown one leaves at its key frame, as
+when the player presses the button). The count does not hold it back */
 long stubbs_engine_player_origin_unit(long player_index);
-boolean stubbs_engine_special_attack(long unit_index, short special_attack);
+boolean stubbs_engine_special_attack(long unit_index, short special_attack, boolean animated);
 short stubbs_engine_special_attack_get_count(long unit_index, short special_attack);
 
 /* the most of one a unit can hold (0 for an attack it never has) */
@@ -141,13 +160,18 @@ static __inline void stubbs_engine_note_unit_definition(void const *tag_instance
 	void const *tag_cache, unsigned long tag_data_size)
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline void stubbs_engine_tags_new_map(void) { }
+static __inline void stubbs_engine_state_initialize(void) { }
+static __inline void stubbs_engine_state_initialize_for_new_map(void) { }
 static __inline void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
 	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle)
 { (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; (void)throttle; }
+static __inline void stubbs_engine_update(void) { }
+static __inline short stubbs_engine_unit_play_class_animation(long unit_index, short slot)
+{ (void)unit_index; (void)slot; return NONE; }
 static __inline boolean stubbs_engine_player_unit_died(long unit_index, long player_index)
 { (void)unit_index; (void)player_index; return FALSE; }
-static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack)
-{ (void)unit_index; (void)special_attack; return FALSE; }
+static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack, boolean animated)
+{ (void)unit_index; (void)special_attack; (void)animated; return FALSE; }
 static __inline short stubbs_engine_special_attack_get_count(long unit_index, short special_attack)
 { (void)unit_index; (void)special_attack; return 0; }
 static __inline void stubbs_engine_special_attack_set_count(long unit_index, short special_attack, short count)

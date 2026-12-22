@@ -547,7 +547,7 @@ static short row_count(void)
 	return 0;
 }
 
-static void accept(void)
+static void basic_accept(void)
 {
 	short focus = basic.focus[basic.screen];
 	struct h3_net_game game;
@@ -1141,7 +1141,7 @@ void h3_menu_basic_update(void)
 				option_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
 			break;
 		case _basic_accept:
-			accept();
+			basic_accept();
 			break;
 		case _basic_back:
 			back();

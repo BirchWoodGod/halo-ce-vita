@@ -710,6 +710,7 @@ static void *thread_main(void *context)
 	it starts: the game's threads do not see thread_stop.h's signal) */
 	snprintf(name, sizeof(name), "game thread at %p", (void *)thread->start);
 	stop_slot = thread_stop_enter(name, 0);
+	thread_stop_started();
 	exit_code = thread->start(thread->parameter);
 	thread_stop_leave(stop_slot);
 

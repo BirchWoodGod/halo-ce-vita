@@ -123,7 +123,7 @@ enum
 	H3C_MAXIMUM_VARIANTS = 64,
 	H3C_MAXIMUM_SQUADS = 120,
 	H3C_MAXIMUM_LOCATIONS = 24,
-	H3C_MAXIMUM_POSITIONS = 512,    /* (h3-ai: this engine's most an encounter takes; round 3 kept 128) */
+	H3C_MAXIMUM_POSITIONS = 512,    /* (this engine's most an encounter takes; it was 128 before) */
 	H3C_MAXIMUM_CHAIN = 8,
 	H3C_MAXIMUM_WEAPON_PATHS = 32,
 
@@ -226,9 +226,9 @@ static struct
 	struct h3c_squad *squads;
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
-	long crews;                 /* (round 4: vehicle cells whose crews are made) */
-	long pilots;                /* (round 5: dropship cells whose pilots are made) */
-	long spares;                /* (round 4: named squads past the limit kept for a finished squad's encounter) */
+	long crews;                 /* (vehicle cells whose crews are made) */
+	long pilots;                /* (dropship cells whose pilots are made) */
+	long spares;                /* (named squads past the limit kept for a finished squad's encounter) */
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
 	long kit_globals;               /* the kit's game globals (NONE) */
 	/* (models that could not be made: not tried again) */
@@ -244,7 +244,7 @@ H2_ALIGN static void h3p_free(void);
 
 /* ---------- private code: whether */
 
-/* Halo 3: ODST (round 2). An ODST mission's squads go through this same
+/* Halo 3: ODST. An ODST mission's squads go through this same
 path; what differs in its maps (the kit's own layouts, each offset checked
 in sc100.map and sc110.map):
 - the scenario's blocks lie higher (h3_level.c's H3_SCNR: weapon palette
@@ -345,7 +345,7 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 				return TRUE;
 		}
 	}
-	/* (campaign round 6) the story's own: Sergeant Johnson's bipeds (120's
+	/* the story's own: Sergeant Johnson's bipeds (120's
 	johnson and johnson_boss_squad: a Marine's model and graph with his own
 	variants) and 343 Guilty Spark (the monitor: a flier, as the Sentinels).
 	Before, 120's squads of them were never made. HALO_H3_AI_HEROES=0: not these */
@@ -361,9 +361,9 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 				return TRUE;
 		}
 	}
-	/* (h3-ai2, Q-AI1-11 answered: The Ark's landing-zone ODSTs ride the
+	/* (The Ark's landing-zone ODSTs ride the
 	opening Pelicans - on a Halo 3 map the ODST unit made too, as on an ODST
-	map (the Marine's graph). HALO_H3_AI2_UNLOAD=0: not, as h3-ai1) */
+	map (the Marine's graph). HALO_H3_AI2_UNLOAD=0: not, as before) */
 	if (!h3c_odst() && __extension__ ({ boolean h3_ai2_make_odsts(void); h3_ai2_make_odsts(); }))
 	{
 		size_t length = strlen(path), suffix = strlen("\\odst\\odst");
@@ -422,7 +422,7 @@ H2_ALIGN static unsigned long h3c_property(struct h3_cache *cache, struct h3c_ch
 	return 0;
 }
 
-/* (h3-gren1) a character's grenades block element (0x3C each, its type at 4)
+/* a character's grenades block element (0x3C each, its type at 4)
 of grenade type wanted up its parents, else the first one h3c_property gives */
 H2_ALIGN static unsigned long h3c_grenades_of_type(struct h3_cache *cache, struct h3c_character const *c, short wanted)
 {
@@ -1294,7 +1294,7 @@ H2_ALIGN static short h3c_variant_for(struct h3_cache *cache, short character, l
 }
 
 /* a palette's entry's tag (NONE) */
-/* (round 5) whether a vehicle tag is a dropship's (h3_campaign_vehicles.inc's
+/* whether a vehicle tag is a dropship's (h3_campaign_vehicles.inc's
 Phantom and Pelican: its name's last part) */
 H2_ALIGN static boolean h3c_dropship_name(char const *name)
 {
@@ -1648,7 +1648,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.squads_unnamed++;
 			continue;
 		}
-		/* (tests, builder round 2: HALO_H3_SQUADS_ONLY=prefix,prefix..: only
+		/* (tests: HALO_H3_SQUADS_ONLY=prefix,prefix..: only
 		the squads whose names begin so are made - a test range's squads when
 		the mission has more than the encounters' limit) */
 		if (getenv("HALO_H3_SQUADS_ONLY") && !h3_spec_squad_wanted(name)) /* (h3_spec_ai.c) */
@@ -1656,7 +1656,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.squads_unnamed++;
 			continue;
 		}
-		/* (round 4: past the encounters' limit, a named squad is gathered as
+		/* (past the encounters' limit, a named squad is gathered as
 		a spare - its starting locations and variants kept by h3_campaign.c,
 		which places it in a finished squad's encounter when the scripts
 		place it: 100's trickled Elites. HALO_H3_SPARE_SQUADS=0: none) */
@@ -1682,7 +1682,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			short cell_character = h3_cache_read16(cache, cell + 8), cell_weapon = h3_cache_read16(cache, cell + 0xA);
 
 			/* (a cell in a vehicle - a Phantom's pilot, a Banshee's -: not here;
-			round 4: a crew of a vehicle this engine makes - a Ghost's, a
+			a crew of a vehicle this engine makes - a Ghost's, a
 			Warthog's, a Wraith's - made, the scripts' vehicle seats it once it
 			is there (h3_campaign_vehicles.inc): it drives, flies and guns it.
 			HALO_H3_CREWS=0: none, as before) */
@@ -1693,7 +1693,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 				long vehicle = h3c_palette(cache, palettes->scenario, 0xF0, h3_cache_read16(cache, cell + 0x12));
 
 				vehicle_cells++;
-				/* (round 5: a dropship's - a Phantom's, a Pelican's - pilots made,
+				/* (a dropship's - a Phantom's, a Pelican's - pilots made,
 				one a starting location (the scripts place them one at a time):
 				h3_campaign_vehicles.inc holds each in its dropship's driver's
 				seat. HALO_H3_DROPSHIP_PILOTS=0: none, as before) */
@@ -1778,7 +1778,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.spares++;
 			continue;
 		}
-		/* (round 5: a made squad's places kept too - its encounter lent while
+		/* (a made squad's places kept too - its encounter lent while
 		it is not in play: h3_campaign_squad_places. HALO_H3_LEND_ENCOUNTERS=0: not) */
 		if (squad_count > H3C_MAXIMUM_SQUADS && !(getenv("HALO_H3_LEND_ENCOUNTERS") && !atoi(getenv("HALO_H3_LEND_ENCOUNTERS"))))
 		{
@@ -1994,7 +1994,7 @@ H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long inst
 
 			*m = kit[name && strstr(name, "head") ? 0 : 1];
 			snprintf(m->name, sizeof(m->name), "%s", name && name[0] ? name : "body");
-			/* (build round 6, spec h3/data-characters.md DC-2: its armor class -
+			/* (its armor class -
 			the global material's general armor - for the damage table,
 			h3_weapons.c h3w_armor_classes; a shield's below keeps none) */
 			{
@@ -2184,7 +2184,7 @@ shield; a headshotable section's region the head node's */
 /* an actor's behaviour values that Halo 3's character has a field for (the
 blocks' first elements; the fields this engine's actors read as Halo 2's
 characters' are put on them by h2_ai.c's actor_write - the layouts are the
-same but for the cover block's order). HALO_H3_AI_TAGS_OLD=1: round 3's
+same but for the cover block's order). HALO_H3_AI_TAGS_OLD=1: the earlier
 fixed values. */
 H2_ALIGN static void h3c_actor_behaviour(struct h3c_character const *c, struct actor_definition *a)
 {
@@ -2620,22 +2620,22 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 	if (!getenv("HALO_H3_AI_TAGS_OLD"))
 	{
 		unsigned long g = c->grenades;
-		/* (h3-gren1, ai-model.md AM-11 / data-characters DC-5: the kind an AI
+		/* (the kind an AI
 		throws is the one it carries - a Grunt plasma, a Brute spike grenades -,
 		not its grenades block's first (the Brute's reads the frag): its
 		general block's default grenade type (0x18: 0 none, then 1 frag .. 4
-		firebomb - read off the disc's characters: Grunt 2, Brute 3, Jackal 0,
+		firebomb - read off the retail characters: Grunt 2, Brute 3, Jackal 0,
 		Brute stalker 4 -, so one less is the grenade type of the grenades
 		blocks and the globals), and the grenades block element of that type for
-		its chance, delay and ranges (AIB-10f: the Brute's spike block, 12 s),
+		its chance, delay and ranges (the Brute's spike block, 12 s),
 		else the first as before. STAND-IN: the squad's own grenade setting
-		(DC-5 says the squad decides) is not read. HALO_H3_GREN1_AI_TYPES=0:
+		(in Halo 3 the squad decides) is not read. HALO_H3_GREN1_AI_TYPES=0:
 		the first block's) */
 		short carried = c->general ? (short)((short)h3_cache_read16(cache, c->general + 0x18) - 1) : -1;
 
 		if (g && h3_gren1_on("AI_TYPES") && carried >= 0 && carried <= 3)
 			g = h3c_grenades_of_type(cache, c, carried);
-		/* (h3-gren1 audit H1: a character whose disc default is "none" - Jackals,
+		/* (a character whose retail default is "none" - Jackals,
 		Hunters, Drones, the Flood, Johnson, the Monitor, Sentinels - carries and
 		throws none, whatever grenades block its parents hold) */
 		if (c->general && carried < 0 && h3_gren1_on("AI_TYPES"))
@@ -2659,7 +2659,7 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 		engine's: thrown at a target it sees, the velocity a tick's, each actor
 		its own delay). Halo 3's types: 0 frag, 1 plasma, 2 spike, 3 firebomb -
 		this engine has the first two; the others are thrown as plasma grenades.
-		HALO_H3_AI_GRENADES=0: none thrown (round 3) */
+		HALO_H3_AI_GRENADES=0: none thrown (as before) */
 		if (g && (!getenv("HALO_H3_AI_GRENADES") || atoi(getenv("HALO_H3_AI_GRENADES"))))
 		{
 			struct actor_grenade_combat_properties *n = &v->grenade_combat;
@@ -2668,10 +2668,10 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 
 			if (lower >= 0 && upper >= lower && upper > 0 && upper <= 8 && h3c_real(cache, g + 0x24, 0.0f) > 0.0f)
 			{
-				/* (h3-gren1, ai-model.md AM-11: a Brute throws spike grenades - Halo 3's
+				/* (a Brute throws spike grenades - Halo 3's
 				type 2, the firebomb 3 - when the level made them (h3_weapons.c); else
 				plasma as before. HALO_H3_GREN1_AI_TYPES=0: the block's type, as before.
-				Audit H1: the carried type chosen before the engine's type is set) */
+				The carried type is chosen before the engine's type is set) */
 				if (h3_gren1_on("AI_TYPES") && carried >= 0 && carried <= 3)
 					type = carried;
 				n->grenade_type = type == 0 ? 0 : 1;
@@ -2695,7 +2695,7 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 				v->items.grenades_lower_bound = lower;
 				v->items.grenades_upper_bound = upper;
 				v->items.dont_drop_grenades_chance = h3c_real(cache, g + 0x38, 0.5f);
-				/* (h3-camp10, the bug hunt's A-04 "almost no grenades": what each character throws by, once) */
+				/* (for "almost no grenades": what each character throws by, once) */
 				platform_log("h3 characters: %s grenades: type %d, chance %.2f, delay %.1f s, range %.1f..%.1f, at least %d enemies within %.1f wu of "
 					"the target, carries %d..%d", c->name, (int)type, (double)n->throw_grenade_chance, (double)n->throw_grenade_delay,
 					(double)n->grenade_range_lower_bound, (double)n->grenade_range_upper_bound, (int)n->minimum_enemy_count, (double)n->enemy_radius,
@@ -2973,7 +2973,7 @@ H2_ALIGN static void h3c_difficulty_write(struct region *r, unsigned long instan
 take theirs (h2_biped.c globals_write). Halo 3's globals (Assembly's Halo3MCC
 matg plugin: falling damage 0x458, 0x78 each: harmful distance 0x0..0x4,
 maximum distance 0x58, maximum falling velocity 0x6C, damage velocity bounds
-0x70/0x74, all a second) - the owner's disc: harmful 6..10, deadly at 14, speeds
+0x70/0x74, all a second) - the retail game: harmful 6..10, deadly at 14, speeds
 6.2/8.0/9.5. With the kit's, a short drop on Construct (the bot stepping off
 its spawn ledge) killed the player outright. HALO_H3_FALLING_OLD=1 keeps the kit's */
 struct h3c_ce_falling_damage
@@ -3084,8 +3084,8 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		struct h3c_biped *biped = h3c.bipeds[i];
 		int h3_held_weapon_hand_on(void);
 
-		/* (rfix3: its "right hand" found where it holds its weapon - Halo 3's units hold theirs in hand
-		(render-scenes.md RS-3: the Ark camp's Brutes hold their spikers); a marker written on every permutation
+		/* (its "right hand" found where it holds its weapon - Halo 3's units hold theirs in hand
+		(the original game: the Ark camp's Brutes hold their spikers); a marker written on every permutation
 		was found by no lookup and the weapon taken in hand was put at the unit's pelvis, inside its body: every
 		Brute's spiker, every Grunt's pistol was drawn there) */
 		biped->model.hand_on_first_permutation = h3_held_weapon_hand_on() == 2;
@@ -3258,10 +3258,10 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		unsigned long encounter = encounters + sizeof(struct encounter_definition) * (unsigned long)i, squad, locations;
 		struct encounter_definition *e;
 		struct squad_definition *d;
-		/* (h3-ai) up to 512 of its zone's firing positions, nearest its start first (this engine's most for an
+		/* up to 512 of its zone's firing positions, nearest its start first (this engine's most for an
 		encounter): with 128 a squad's area ended about its start and it never came at a player outside it - the
-		disc's jungle walk grunts came to 13 units of the player at tv_jw_04 and fired (xenia x010-e), ours held at
-		16+ units, beyond their 14-unit firing range, for 100 s (r5b). HALO_H3_AI_POSITIONS=n: n at most (128 as before) */
+		retail game's jungle walk grunts came to 13 units of the player at tv_jw_04 and fired (in Xenia), this port's held at
+		16+ units, beyond their 14-unit firing range, for 100 s. HALO_H3_AI_POSITIONS=n: n at most (128 as before) */
 		long room = getenv("HALO_H3_AI_POSITIONS") ? atol(getenv("HALO_H3_AI_POSITIONS")) : H3C_MAXIMUM_POSITIONS;
 		long count, k;
 

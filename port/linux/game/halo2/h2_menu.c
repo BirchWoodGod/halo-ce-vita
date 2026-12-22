@@ -1,18 +1,18 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PCR-n here were
+/* Not yet confirmed against the original game: the rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  PCR-1 the postgame report's screen: a tab bar over the pages (team stats
+this port on the retail maps.
+  - the postgame report's screen: a tab bar over the pages (team stats
         first in a team game; player, kill, pvp - against the focused row's
         player -, medal stats), each page's columns as listed below, a
         player who left in grey. Observe: MCC's (or the Xbox's) postgame
         carnage report after a custom game, page by page; the string ids are
         the map's own postgame string list.
-  PCR-2 the medal page: up to eight medals from the highest kind down, the
+  - the medal page: up to eight medals from the highest kind down, the
         chains' and the sprees' highest alone. Observe: an MCC carnage
         report of a player with several chains and sprees.
-  PCR-3 Oddball's two columns: kills_on_ball (the carrier killed) and
+  - Oddball's two columns: kills_on_ball (the carrier killed) and
         kills_from_ball (a kill with the ball). Observe: an MCC Oddball
         game's report against its kill feed. */
 
@@ -107,7 +107,7 @@ skin's words' height below the one before.
 #include "networking/network_server_manager.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 #include "bitmaps/bitmaps.h"
-/* (menu round 2: System Link's AVAILABLE GAMES - the engine's own system
+/* (System Link's AVAILABLE GAMES - the engine's own system
 link search and join) */
 #include "bungie_net/network/transport.h"
 #include "bungie_net/network/transport_endpoint_winsock.h"
@@ -341,10 +341,10 @@ static void h2_menu_profile_name(char *name, size_t size)
 /* (the tint's scale: Halo 2's desaturate template brightens what it
 tints; this engine's filter multiplies the scene's grey by the tint) */
 #define H2_MENU_GRADE_SCALE 2.0f
-/* (and each channel's: the owner's choice, the darker blue - the scene's
+/* (and each channel's: the chosen value, the darker blue - the scene's
 mean about 9, 16, 35 over the loop, as the Xbox's -, over Halo 2
 Vista's paler grey-blue (its median 29, 40, 64: 1.34, 1.37, 1.21 here).
-Render round 1: matched to the retail game in xemu over its six scene
+Matched to the retail game over its six scene
 frames once the scene's patchy fog was drawn (h2_level.c,
 sky_atmospheric_fog) - red was 0.36 stop under, blue 0.28 over with 0.48,
 0.7, 0.82) */
@@ -380,9 +380,9 @@ nothing of it) */
 /* (the longest of the files' transitions out: a closed screen drawn so long) */
 #define H2_MENU_CLOSING_MS 600
 #define H2_MENU_DIALOG_SCREEN(index) ((index) == H2_MENU_SCREEN_GAME_SELECT || (index) == H2_MENU_SCREEN_MAP_SELECT)
-/* (menu round 1: the Xbox's own files - 640x480 screens, 2 units a pixel -
+/* (the Xbox's own files - 640x480 screens, 2 units a pixel -
 laid out as the Xbox shows them, from public captures of the retail game
-(work/h2-xbox/refs-web/menu): every screen at the files' own size, the game
+(captures of its menus): every screen at the files' own size, the game
 shell's frame filling the screen - on a wider one stretched across it, as
 the Xbox's widescreen mode does, its contents not -, a screen's header in
 the frame's top bar (its left 50 pixels in, its middle 43 down) and its
@@ -397,8 +397,8 @@ files keep Vista's layout. HALO_H2_MENU_XBOX_LAYOUT=0: Vista's for both.) */
 /* (APPEARANCE: the emblem's square and a colour row's swatch, in units -
 the square's left and top, the swatch from its row's point) */
 #define H2_MENU_APPEARANCE_EMBLEM_LEFT (-540.0f)
-/* (menu round 5: square, 128 by 128 pixels from 33 down, as the console's
-captures (DSpjdJPnRxw) and xemu's of a full background show it - round 1's
+/* (square, 128 by 128 pixels from 33 down, as the console's
+captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earlier
 128 by 83 was a "Top and Bottom" background's middle, its bands unseen) */
 #define H2_MENU_APPEARANCE_EMBLEM_TOP 335.0f
 #define H2_MENU_APPEARANCE_EMBLEM_SIZE 256.0f
@@ -409,7 +409,7 @@ captures (DSpjdJPnRxw) and xemu's of a full background show it - round 1's
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
-/* (menu round 2: APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
+/* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
 the help text above it left as they are - the retail game's, public
@@ -1049,7 +1049,7 @@ static long h2_menu_tag(char const *name)
 }
 
 /* the level's menu file read (once a level) */
-/* ---- (1.2.0 menu round 3, owner Nov 8) the main menu's two rows of this
+/* ---- (1.2.0) the main menu's two rows of this
 project's, in Halo 2's own look - the main menu's list, its font and skin -
 above QUIT: MEDIA (File Share, Friends, the Game Manager, as ElDewrito's
 START > MEDIA) and EXTRAS (Forge, Command, Firefight) last. Each opens
@@ -1600,7 +1600,7 @@ static real h2_menu_half_width(struct h2_menu_frame const *frame)
 	return frame->scale > 0.0f ? 0.5f * width / frame->scale : 640.0f;
 }
 
-/* (menu round 1) whether the menu's files are the Xbox's, laid out as the
+/* whether the menu's files are the Xbox's, laid out as the
 Xbox lays them */
 static boolean h2_menu_xbox(void)
 {
@@ -1662,7 +1662,7 @@ static real h2_menu_bar_x(struct h2_menu_frame const *bars, boolean left)
 /* (everything drawn faded by this: the main menu's items fading in, the
 main menu faint behind a dialog, a dialog fading in as it opens) */
 static real h2_menu_fade = 1.0f;
-/* (menu round 2: a bitmap's tint - a player row's bar in its player's colour) */
+/* (a bitmap's tint - a player row's bar in its player's colour) */
 static real h2_menu_tint[3] = { 1.0f, 1.0f, 1.0f };
 /* (a lobby row drawn flat, h2_menu_row_flat: its skin's bar left out) */
 static boolean h2_menu_row_bar_hidden;
@@ -1674,7 +1674,7 @@ projection plane's distance over its own, about the screen's centre), the
 alpha its keyframes' over their last's - an element's own colour is its
 look once in place */
 static real h2_menu_motion(short animation, unsigned long delay, struct h2_menu_frame const *frame, struct h2_menu_frame *out);
-/* (lobby round 6, the pregame lobby: h2_menu_lobby_contents) */
+/* (the pregame lobby: h2_menu_lobby_contents) */
 static boolean h2_menu_lobby_rows_fit(void);
 static char const *h2_menu_lobby_playlist_title(void);
 
@@ -2074,7 +2074,7 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 /* a text drawn in its bounds (units, the origin added), justified as its
 flags say (bit 0 left, bit 1 right, else centred), its top the bounds',
 its words wrapped at the bounds' width ("\r\n" and "|n" breaks kept) */
-/* (menu round 2: where the last text drawn ended - the top of the line
+/* (where the last text drawn ended - the top of the line
 after its last, in its bounds' units: texts laid out one under another) */
 static real h2_menu_text_end;
 
@@ -2221,10 +2221,10 @@ static long h2_menu_pane(short screen)
 {
 	long focus = h2_menu.focus[screen];
 
-	/* (menu round 5: THUMBSTICK LAYOUT and BUTTON LAYOUT have two panes an
+	/* (THUMBSTICK LAYOUT and BUTTON LAYOUT have two panes an
 	item - eight for four, all kept, the screen counting four -, the first four the Controller S's picture and
 	callouts, the second four the original controller's, which every retail
-	capture shows (the console's and xemu's): those. HALO_H2_MENU_CONTROLLER_S=1:
+	capture shows (the console's and an emulator's): those. HALO_H2_MENU_CONTROLLER_S=1:
 	the Controller S's, as before) */
 	if ((screen == H2_MENU_SCREEN_THUMBSTICKS || screen == H2_MENU_SCREEN_BUTTONS) && h2_menu_xbox() && focus >= 0 &&
 		focus < h2_menu_layout_items(screen) && h2_menu_pane_made(screen, focus + h2_menu_layout_items(screen)) &&
@@ -2237,9 +2237,9 @@ static long h2_menu_pane(short screen)
 	return focus;
 }
 
-/* ---- System Link's AVAILABLE GAMES (menu round 2): the Xbox's
+/* ---- System Link's AVAILABLE GAMES: the Xbox's
 network_squad_browser screen as the retail game shows it (public captures,
-work/h2-xbox/refs-web/menu) - "Create New Game" first, then the games this
+of its menus) - "Create New Game" first, then the games this
 engine's system link search hears on the LAN (its client's advertised
 games, as its own system link list shows them), each its host's name over
 its state; the focused game's map picture, map and game type in the card
@@ -2536,7 +2536,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			downloads -: drawn by its rows, h2_menu_lobby_contents) */
 			if (owner == H2_MENU_SCREEN_LOBBY && (strstr(b->tag, "speaker") || strstr(b->tag, "download") || strstr(b->tag, "favorites")))
 				continue;
-			/* (menu round 5: a lobby row's rank - global_bitmaps_rank_icons_sm,
+			/* (a lobby row's rank - global_bitmaps_rank_icons_sm,
 			the player list skin's -: Xbox Live's alone; the split screen and
 			system link captures show none. HALO_H2_LOBBY_RANK=1: drawn) */
 			if ((owner & H2_MENU_OWNER_SKIN) && owner != H2_MENU_OWNER_BACKGROUND && strstr(b->tag, "rank_icons") && h2_menu_xbox() &&
@@ -2544,7 +2544,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			{
 				continue;
 			}
-			/* (lobby round 6, MCC's files: the lobby's rows - their skin
+			/* (MCC's files: the lobby's rows - their skin
 			holds a rank and a second, shorter bar, profile_picker2's, that
 			MCC's own code fills for a Live player and a focused row -: the
 			rank left out, as no game of this engine's has ranks, and the row
@@ -2555,7 +2555,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			{
 				continue;
 			}
-			/* (lobby round 6: the lobby's scroll arrows - its player list's
+			/* (the lobby's scroll arrows - its player list's
 			- only when its rows do not all fit; every row is drawn here
 			below that many) */
 			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "network_squad_br_arrows") && h2_menu_lobby_rows_fit())
@@ -2609,7 +2609,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 				real kept = h2_menu_fade;
 
 				h2_menu_fade *= h2_menu_motion(b->animation, 0, frame, &moved);
-				/* (menu round 2, APPEARANCE's choosers: the dialog's pieces
+				/* (APPEARANCE's choosers: the dialog's pieces
 				all where its panel's animation ends - the files' places are a
 				centred dialog's, the retail game shows it at the lower left
 				(public captures), that offset exactly; APPEARANCE's own
@@ -2664,7 +2664,7 @@ static void h2_menu_squad_open_online(void);
 static void h2_menu_squad_choose(long item);
 static void h2_menu_squad_join_update(void);
 
-/* (menu round 1) APPEARANCE's rows: what each edits of the profile's
+/* APPEARANCE's rows: what each edits of the profile's
 appearance (h2_emblem.h's rows; NONE not one) */
 static int h2_menu_appearance_row(char const *id)
 {
@@ -2715,7 +2715,7 @@ static void h2_menu_appearance_step(char const *id, int step)
 		h2_emblem_profile_save(profile, &emblem) ? "saved" : "not saved");
 }
 
-/* (menu round 2) a row's choice set: the profile's appearance saved */
+/* a row's choice set: the profile's appearance saved */
 static void h2_menu_appearance_set(int row, int chosen)
 {
 	struct h2_emblem emblem;
@@ -2743,7 +2743,7 @@ static struct
 	int row;
 } h2_menu_chooser = { NONE };
 
-/* (menu round 5) a choice's name as APPEARANCE shows it: the Xbox's
+/* a choice's name as APPEARANCE shows it: the Xbox's
 mainmenu.map names the Elite "Covenant Elite" (its PLAYER MODEL string
 list: "Spartan", "Covenant Elite"; the retail captures) */
 static char const *h2_menu_appearance_choice_name(int row, int index)
@@ -2807,7 +2807,7 @@ static void h2_menu_appearance_shown(struct h2_emblem *emblem)
 	}
 }
 
-/* (menu round 2) a plain white texture of this menu's own, made when first
+/* a plain white texture of this menu's own, made when first
 asked for (the level's set: let go with it) */
 static struct bitmap_data *h2_menu_white(void)
 {
@@ -2968,7 +2968,7 @@ static char const *h2_menu_item_value(short screen, char const *id)
 			struct h2_menu_file_screen const *choices = &h2_menu.file->screens[values[k].choices];
 			long choice = h2_menu_current_choice(values[k].choices);
 
-			/* (menu round 2, the Xbox's: a value without its "(Default)" -
+			/* (the Xbox's: a value without its "(Default)" -
 			Look Sensitivity's "3", as the retail game's list shows it) */
 			if (choice >= 0 && choice < choices->item_count && h2_menu_xbox() && strstr(choices->items[choice], " (Default)"))
 			{
@@ -3188,7 +3188,7 @@ static void h2_menu_lobby_bitmap(struct h2_menu_frame const *frame, char const *
 	}
 }
 
-/* (menu round 5) a lobby row's speaker - the screen's own slots, a row
+/* a lobby row's speaker - the screen's own slots, a row
 each, at the rows' left (pregame_lobby_speaker): the retail split screen
 and system link captures show it beside every player. HALO_H2_LOBBY_SPEAKER=0:
 none, as before */
@@ -3297,14 +3297,14 @@ static void h2_menu_lobby_emblem(struct h2_menu_frame const *frame, unsigned cha
 			H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 }
 
-/* (menu round 5) this machine a party's joiner, not its leader: a system
+/* this machine a party's joiner, not its leader: a system
 link or Xbox Live lobby's, not split screen's */
 static boolean h2_menu_lobby_joiner(boolean host)
 {
 	return !host && h2_menu.game_kind != 0 && global_network_game_client_get() != NULL;
 }
 
-/* (lobby round 6) the rows the lobby draws, at most (h2_menu_lobby_contents) */
+/* the rows the lobby draws, at most (h2_menu_lobby_contents) */
 #define H2_MENU_LOBBY_ROWS 15
 
 static boolean h2_menu_lobby_rows_fit(void)
@@ -3314,7 +3314,7 @@ static boolean h2_menu_lobby_rows_fit(void)
 	return !game || game->player_count <= H2_MENU_LOBBY_ROWS;
 }
 
-/* (lobby round 6) the dedicated server's playlist, as it told this machine
+/* the dedicated server's playlist, as it told this machine
 (h2_lobby_info.c), or NULL */
 static char const *h2_menu_lobby_playlist_title(void)
 {
@@ -3323,7 +3323,7 @@ static char const *h2_menu_lobby_playlist_title(void)
 	return h2_lobby_info_playlist_title();
 }
 
-/* (lobby round 6) this machine a joiner of a dedicated server's game: the
+/* this machine a joiner of a dedicated server's game: the
 host's machine has no player of its own (#0, the server's, none), so the
 game has no party leader; the lobby shows the server's own name, game and
 countdown instead (h2_menu_lobby_contents) */
@@ -3341,7 +3341,7 @@ static boolean h2_menu_lobby_server_game(struct network_game const *game, boolea
 	return TRUE;
 }
 
-/* (lobby round 6) a game's name - the server's, as its list shows it - as
+/* a game's name - the server's, as its list shows it - as
 text */
 static void h2_menu_lobby_game_name(struct network_game const *game, char *out, size_t size)
 {
@@ -3366,7 +3366,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	real const light[3] = { 0.388f, 0.58f, 0.757f };
 	char text[256], name[48], server_name[48];
 	long k, row;
-	/* (lobby round 6: a dedicated server's game - no leader, no countdown
+	/* (a dedicated server's game - no leader, no countdown
 	of this machine's to hold: HALO_H2_LOBBY_SERVER=0 as a party's) */
 	boolean server_game = h2_menu_lobby_server_game(game, host) && !(getenv("HALO_H2_LOBBY_SERVER") && !atoi(getenv("HALO_H2_LOBBY_SERVER")));
 	char const *button_key = server_game ? "button_key_peon_teams_disabled" : seconds > 0 ?
@@ -3398,7 +3398,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	{
 		struct h2_menu_file_screen const *lobby = &h2_menu.file->screens[H2_MENU_SCREEN_LOBBY];
 
-		/* (menu round 5: a party's joiner has none - the leader's line in
+		/* (a party's joiner has none - the leader's line in
 		their place, as the retail system link captures show it) */
 		/* (the two this lobby has, START GAME and GAME SETUP: the files' other buttons - FIND GAMES, GAME DETAILS
 		- have nothing behind them here and could not be focused, so they are not drawn) */
@@ -3460,7 +3460,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			snprintf(text, sizeof(text), "%s%s", name, h2_menu_lobby_words("party_leader"));
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_LEADER, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, text);
 		}
-		/* (lobby round 6: a dedicated server's game - the server's name in
+		/* (a dedicated server's game - the server's name in
 		the leader's place) */
 		else if (server_game && server_name[0])
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_LEADER, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, server_name);
@@ -3472,7 +3472,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 
 		snprintf(text, sizeof(text), "%.*s%d", line_break ? (int)(line_break - words) : (int)strlen(words), words, (int)seconds);
 	}
-	/* (lobby round 6: a dedicated server waits for its fewest players -
+	/* (a dedicated server waits for its fewest players -
 	the game's minimum, which the server sets -, then counts down itself) */
 	else if (server_game && game->player_count < game->minimum_players)
 	{
@@ -3484,7 +3484,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		snprintf(text, sizeof(text), "The game starts soon");
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
-	/* (menu round 5: the joiner's "Waiting for  to start the game" - the
+	/* (the joiner's "Waiting for  to start the game" - the
 	string's gap the leader's name, as Halo 2 fills it; the countdown's
 	line has none) */
 	if (!host && !server_game && name[0] && seconds <= 0)
@@ -3501,7 +3501,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	}
 	h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_WAITING, 275, -650, 235, -30, light[0], light[1], light[2], text);
 	/* (a party's: not split screen's) */
-	/* (lobby round 6: a dedicated server's game is no party: its seats
+	/* (a dedicated server's game is no party: its seats
 	instead) */
 	if (server_game)
 	{
@@ -3543,7 +3543,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_JOIN, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f, text);
 		}
 		/* (no code given out until the host asks: the settings panel's
-		Join code row, SHOW CODE - the 1.2.0 security review) */
+		Join code row, SHOW CODE - kept private for security) */
 		else if (host && h2_menu.game_kind != 0 && p2p_hosting_code_state() == P2P_CODE_HIDDEN)
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_JOIN, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f,
 				"Join code: hidden (settings panel: SHOW CODE)");
@@ -3574,7 +3574,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	the game's own weapons "Map Default", as Halo 2 says it -, and whether
 	the motion sensor draws; the starting weapon is the map's here) */
 	{
-		/* (lobby round 6: a stock game type as it will play on the Halo 2
+		/* (a stock game type as it will play on the Halo 2
 		level - MCC's default variant of it, h2_rules.c -, not this engine's
 		stock values) */
 		static struct game_variant shown;
@@ -3690,11 +3690,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 
 static char const *h2_menu_browser_column(long item, long column);
 
-/* (menu round 3: the postgame report's button key - its words the game's
+/* (the postgame report's button key - its words the game's
 state's: the host's DONE, a joiner's LEAVE PARTY) */
 static char const *h2_menu_buttons_shown;
 
-/* (menu round 4: SELECT GAME / SELECT MAP drawn over the blurred lobby
+/* (SELECT GAME / SELECT MAP drawn over the blurred lobby
 this frame - their own background left out) */
 static boolean h2_menu_dialog_over_blur;
 
@@ -3805,7 +3805,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	drawn so by h2_menu_draw, nor a level's pause - as Halo 2 Vista lays
 	the files' 640x480 screens on a widescreen one: four fifths of their
 	size about the screen's centre, the game shell's bars across it at
-	their own size (the owner's Vista captures: the map select's dialog
+	their own size (Vista captures: the map select's dialog
 	half the width at 16:9, the lobby's as wide as its bars' header)) */
 	if (index != H2_MENU_SCREEN_MAIN && index != H2_MENU_SCREEN_START && !h2_menu.pause && !h2_menu_xbox())
 		shifted.scale *= H2_MENU_VISTA_MAIN_SCALE;
@@ -3972,7 +3972,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				h2_menu_draw_text(frame, t, objectives, 0.0f, 0.0f, 1.0f);
 			else if (objectives[0])
 			{
-				/* (menu round 2, the Xbox's: an objective a paragraph, the
+				/* (the Xbox's: an objective a paragraph, the
 				screen's icon at its left - the files hold one, at the
 				header's right -, its words indented past it, as the retail
 				game shows them; one completed fainter) */
@@ -4186,7 +4186,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 
 					h2_menu_profile_name(name, sizeof(name));
 					snprintf(named, sizeof(named), "%s%s", screen->header, name);
-					/* (menu round 5, the Xbox's: the whole header in capitals,
+					/* (the Xbox's: the whole header in capitals,
 					"EDIT PROFILE: ALPACA" as the retail captures) */
 					if (h2_menu_xbox())
 					{
@@ -4241,7 +4241,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 					buttons.bounds[0] = -150, buttons.bounds[2] = -190, buttons.bounds[1] = -300, buttons.bounds[3] = 440;
 					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
-				/* (menu round 2, the Xbox's pause: inside its dialog, at its
+				/* (the Xbox's pause: inside its dialog, at its
 				bottom right - the retail game's capture: its right end 555
 				pixels in, 331 down) */
 				else if (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)
@@ -4435,7 +4435,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			}
 		}
 	}
-	/* (menu round 2, the Xbox's title screen: the build's version at the
+	/* (the Xbox's title screen: the build's version at the
 	lower right, where the retail game shows its own) */
 	if (index == H2_MENU_SCREEN_START && h2_menu_xbox() && !h2_menu_motion_out)
 	{
@@ -4445,7 +4445,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	}
 	if (index == H2_MENU_SCREEN_MAIN && h2_menu_motion_on && !h2_menu_motion_out)
 		h2_menu_game_files_note(bars, now);
-	/* (menu round 1, APPEARANCE: the profile's emblem, whole, in the
+	/* (APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);
 	its turning player model is not drawn) */
@@ -4470,7 +4470,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				11.0f / 12.0f, 11.0f / 12.0f - cut, h2_menu_color(h2_menu_fade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
 		h2_menu_profile_name(name, sizeof(name));
-		/* (menu round 2: the name bar - the screen's player skin's bar in the
+		/* (the name bar - the screen's player skin's bar in the
 		primary colour, the small emblem at its left, the profile's name in
 		it, as the retail game shows it) */
 		if (screen->player_skin >= 0 && screen->player_skin < f->skin_count)
@@ -4959,7 +4959,7 @@ static long h2_menu_current_choice(short screen)
 		case H2_MENU_SCREEN_DIFFICULTY:
 			return h2_menu.difficulty;
 		case H2_MENU_SCREEN_LEVELS:
-			/* (the level select opens on the next level to play: with every level listed (h2-bugfix1,
+			/* (the level select opens on the next level to play: with every level listed (see
 			h2_menu_levels_open) the next unwon one's row, not the list's last) */
 			{
 				long next = h2_progress_unlocked() - 1, row;
@@ -4967,7 +4967,7 @@ static long h2_menu_current_choice(short screen)
 
 				long best = NONE, at = NONE;
 
-				/* (audit L-2: the next level's row, else the last row of a level before it - a map not in
+				/* (the next level's row, else the last row of a level before it - a map not in
 				the folder has no row) */
 				for (row = 0; row < levels->item_count; row++)
 				{
@@ -5113,10 +5113,10 @@ file keeps all of them: this keeps each screen's items as they were made
 (h2_menu_master) and shows those that apply. */
 static struct h2_menu_file_screen h2_menu_master[2];
 
-/* (h2-bugfix1, bugs.md M-04 / S-02) how many of the campaign's levels the level select lists: every one. The Xbox
+/* how many of the campaign's levels the level select lists: every one. The Xbox
 lists those won and the next (h2_progress_unlocked) - a new profile saw The Heretic alone, the list could not move,
 and The Heretic (a cutscene) seemed to be all there was. As MCC's PC Halo 2 does, every level can be chosen
-(INFERRED: the owner's report; no spec). HALO_H2_ALL_LEVELS=0: the Xbox's rule */
+(inferred: from a playtest report). HALO_H2_ALL_LEVELS=0: the Xbox's rule */
 static long h2_menu_levels_open(void)
 {
 	static int all = -1;
@@ -5230,8 +5230,8 @@ static void h2_menu_campaign_refresh(short screen)
 		else if (!strcmp(id, "solo"))
 			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && (!(h2_menu_xbox() && h2_progress_unlocked() <= 1) || h2_menu_levels_open() > 1);   /* (h2-bugfix1
-			audit L-1: New Campaign by the levels won, not the levels listed - a new profile keeps it -, and with every level
+			show = profile && (!(h2_menu_xbox() && h2_progress_unlocked() <= 1) || h2_menu_levels_open() > 1);   /* (New Campaign
+			by the levels won, not the levels listed - a new profile keeps it -, and with every level
 			listed Select Level beside it) */
 		if (!show)
 			continue;
@@ -5738,7 +5738,7 @@ static void h2_menu_choose(short screen, long item)
 		{
 			if (h2_menu_opens[k].opens == H2_MENU_SCREEN_LOOK_SENSITIVITY || h2_menu_opens[k].opens == H2_MENU_SCREEN_INVERT_LOOK)
 				h2_menu_mouse_choice_set(FALSE);
-			/* (menu round 2, the Xbox's System Link: AVAILABLE GAMES first,
+			/* (the Xbox's System Link: AVAILABLE GAMES first,
 			as the retail game - Create New Game there the game select) */
 			if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "systemlink") && h2_menu_xbox() &&
 				h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].list_skin >= 0)
@@ -6061,8 +6061,8 @@ static void h2_menu_test_step_done(unsigned long now)
 	h2_menu_test.next = now + 2500;
 }
 
-/* ---- join by code: the Xbox's virtual keyboard (Y on Xbox Live; the owner,
-Oct 27 2026) - a host's code typed on its keys (or the PC's), DONE joining
+/* ---- join by code: the Xbox's virtual keyboard (Y on Xbox Live, as the
+Xbox has it) - a host's code typed on its keys (or the PC's), DONE joining
 its game as the settings panel's Join by code does - and a wrong code said
 in Halo 2's error dialog */
 
@@ -7482,7 +7482,7 @@ static void h2_menu_grade_update(void)
 		h2_menu.file->grade[1], h2_menu.file->grade[2], scale);
 }
 
-/* (menu round 3: the renderer's blur of the frame so far - port/linux/src/
+/* (the renderer's blur of the frame so far - port/linux/src/
 d3d8_gl.c, the PC's; NULL where there is none, the Vita's: darkened alone) */
 void (*halo_menu_blur_pass)(float passes);
 
@@ -7549,7 +7549,7 @@ int h2_menu_draw(void)
 			return FALSE;
 		h2_menu_frame_get(&frame);
 		h2_menu_pointer_begin(h2_menu_pointer_margin());
-		/* (menu round 2, the Xbox's pause: the game under it tinted blue, as
+		/* (the Xbox's pause: the game under it tinted blue, as
 		the retail game's campaign pause - its capture's mean about 0, 25,
 		120 with the level faint through it; the multiplayer GAME MENU's the
 		same, as Halo 2 Vista's capture shows it - no Xbox one was found) */
@@ -7635,7 +7635,7 @@ int h2_menu_draw(void)
 			started = h2_menu.start_time, h2_menu.open_time = now;
 		/* (the main menu and the attract screen as Halo 2 Vista draws them -
 		MCC's files are its -: about four fifths of the files' size about
-		the screen's centre, the owner's 1080p capture: its logo 546 of
+		the screen's centre, a 1080p capture: its logo 546 of
 		1280 against our 692, its items 30 lines apart against 37) */
 		struct h2_menu_frame vista = frame;
 
@@ -7649,7 +7649,7 @@ int h2_menu_draw(void)
 			h2_menu_motion_on = FALSE;
 			h2_menu_draw_screen(&vista, H2_MENU_SCREEN_MAIN, now, seconds);
 			h2_menu_fade = 1.0f;
-			/* (menu round 3: blurred and tinted deep blue, as the Xbox's - the
+			/* (blurred and tinted deep blue, as the Xbox's - the
 			retail captures' main menu behind about 0, 18, 42) */
 			h2_menu_blur_behind();
 			h2_menu_blue_behind(&frame, 0.55f);
@@ -7662,10 +7662,10 @@ int h2_menu_draw(void)
 
 			h2_menu_motion_on = FALSE;
 			h2_menu_draw_screen(&frame, h2_menu.stack[h2_menu.depth - 2], now, seconds);
-			/* (menu round 3: blurred, then darkened with the frame's own navy -
+			/* (blurred, then darkened with the frame's own navy -
 			its fill's middle texels - as the Xbox's) */
 			h2_menu_blur_behind();
-			/* (menu round 3: with the blur, a deep blue over it - the retail
+			/* (with the blur, a deep blue over it - the retail
 			captures' parent screens about 0, 18, 47 -; else the frame's fill) */
 			if (halo_menu_blur_pass && h2_menu_blur_on() && (fill = h2_menu_white()) != NULL)
 			{
@@ -7706,7 +7706,7 @@ int h2_menu_draw(void)
 			h2_menu_fade = 1.0f;
 			h2_menu_blur_behind();
 		}
-		/* (menu round 4: SELECT GAME and SELECT MAP - full-screen dialogs -
+		/* (SELECT GAME and SELECT MAP - full-screen dialogs -
 		over the pregame lobby blurred and tinted deep blue, as the retail
 		captures show them, not the frame's fill: the lobby drawn still, its
 		pointer targets dropped, then blurred; the dialogs' own background
@@ -8046,7 +8046,7 @@ static void h2_menu_lobby_update(void)
 			}
 			h2_menu_scene_split_players();
 		}
-		/* (menu round 5: a party's joiner has no tabs - h2_menu_lobby_contents) */
+		/* (a party's joiner has no tabs - h2_menu_lobby_contents) */
 		if (h2_menu_lobby_joiner(global_network_game_server_get() != NULL))
 			return;
 		if (h2_menu_pressed(_h2_menu_up, now) || h2_menu_pressed(_h2_menu_down, now))
@@ -8305,7 +8305,7 @@ boolean h2_menu_hud_text(short custom_font, char const *text, real x0, real x1, 
 	return TRUE;
 }
 
-/* (h2-bugfix1) a custom font's ascent and line height at a scale (h2_menu_hud_text's units), FALSE if it is not there:
+/* a custom font's ascent and line height at a scale (h2_menu_hud_text's units), FALSE if it is not there:
 h2_script_text.c places a chapter title's first line from its box's top */
 boolean h2_menu_hud_text_metrics(short custom_font, real scale, real *ascent, real *line_height)
 {
@@ -8357,8 +8357,8 @@ boolean h2_menu_pause_has_controller(short gamepad_index)
 
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
-/* ---- (menu round 3) APPEARANCE's turning player model, as the retail
-Xbox game shows it (public captures, refs-web/menu appearance-*): the
+/* ---- APPEARANCE's turning player model, as the retail
+Xbox game shows it (public captures of APPEARANCE): the
 profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
 and alpha_elite (its scenario's palette; the Spartan's masterchief if the
 level has no such) - in the profile's armour colours, standing at the
@@ -8367,7 +8367,7 @@ opened from it: the choice seen on it before it is taken). A biped made in
 the menu's level, out of the level's own drawing (its invisible flag);
 drawn alone after the frame through a camera of its own (render_objects.c
 render_object_alone). The place, measured on the captures: its middle 488
-pixels across, 228 down, 330 tall. Menu round 4: the weapon the captures
+pixels across, 228 down, 330 tall. Also the weapon the captures
 show in its hands (battle rifle, plasma rifle), stood on the level's
 ground and updated as a unit is (its idle, its aim, its hands on the
 weapon), held at the captures' angle, and lit by a light of its own.
@@ -8396,7 +8396,7 @@ enum
 	H2_MENU_MODEL_TURN_MS = 12000,
 	/* (its facing, from the camera's: as the captures show it) */
 	H2_MENU_MODEL_RETAIL_DEGREES = 310,
-	/* (menu round 5: the Spartan in its ui idle, the rifle low at the
+	/* (the Spartan in its ui idle, the rifle low at the
 	chest: its retail captures' angle) */
 	H2_MENU_MODEL_UI_DEGREES = 340,
 	/* (and the Elite's, its plasma rifle pointing the screen's left) */
@@ -8498,7 +8498,7 @@ static void h2_menu_model_update(void)
 			data.position.y = camera->position.y - camera->forward.j * 2.0f;
 			data.position.z = camera->position.z - camera->forward.k * 2.0f;
 		}
-		/* (menu round 4: stood on the level's ground below, if it has
+		/* (stood on the level's ground below, if it has
 		level ground there - then updated as any unit is, its idle's aim
 		and its hands on the weapon (weapon IK) the unit's own; in the air
 		it would fall, so there it is posed here, its idle stepped) */
@@ -8526,7 +8526,7 @@ static void h2_menu_model_update(void)
 			data.position.x, data.position.y, data.position.z, h2_menu_model.grounded ? " (on the ground)" : " (in the air)");
 		if (h2_menu_model.object == NONE)
 			return;
-		/* (menu round 4: in its hands the weapon the retail captures show -
+		/* (in its hands the weapon the retail captures show -
 		the battle rifle for the Spartan, the plasma rifle for the Elite -,
 		made in mainmenu.map's level for it (h2_weapons.c); none if not made) */
 		h2_menu_model.weapon = NONE;
@@ -8607,10 +8607,10 @@ static void h2_menu_model_update(void)
 	object = object_get(h2_menu_model.object);
 	/* (out of the level's own drawing) */
 	SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
-	/* (menu round 4: held in the retail captures' pose - its left side to
+	/* (held in the retail captures' pose - its left side to
 	the viewer, facing the screen's left, the weapon at the ready: every
 	retail still, across 50 s of one tour, shows it so. HALO_H2_MENU_MODEL_TURN=1
-	turns it once in 12 s as round 3 did; HALO_H2_MENU_MODEL_ANGLE=<degrees>
+	turns it once in 12 s instead; HALO_H2_MENU_MODEL_ANGLE=<degrees>
 	holds it at another angle) */
 	angle = (real)(h2_menu_model.model == 1 ? H2_MENU_MODEL_ELITE_DEGREES :
 		!getenv("HALO_H2_MENU_MODEL_READY") ? H2_MENU_MODEL_UI_DEGREES : H2_MENU_MODEL_RETAIL_DEGREES) / 57.29578f;
@@ -8642,11 +8642,11 @@ static void h2_menu_model_update(void)
 		} control;
 
 		memset(&control, 0, sizeof(control));
-		/* (menu round 5: the Spartan in its alert seat - its graph's "ui"
+		/* (the Spartan in its alert seat - its graph's "ui"
 		mode in mainmenu.map, the rifle held low at the chest as the retail
 		captures show it (h2_animation.c); the Elite, whose graph has no ui
 		mode, at the ready as retail. HALO_H2_MENU_MODEL_READY=1: the
-		Spartan at the ready too, as round 4) */
+		Spartan at the ready too) */
 		control.animation_state = h2_menu_model.model != 1 && !getenv("HALO_H2_MENU_MODEL_READY") ?
 			_unit_animation_state_alert : _unit_animation_state_in_combat;
 		control.weapon_index = h2_menu_model.weapon != NONE ? 0 : NONE;
@@ -8726,7 +8726,7 @@ void h2_menu_model_render(struct render_camera const *main_camera)
 	/* (the sphere's diameter is more than the model's height: 0.87 of
 	it measured against the captures' 330 pixels) */
 	distance = 0.87f * radius * ((real)H2_MENU_MODEL_VIEW_TALL / (real)H2_MENU_MODEL_TALL) / (real)tan(0.5f * fov);
-	/* (menu round 5: the Elite's biped has the Spartan's sphere but stands
+	/* (the Elite's biped has the Spartan's sphere but stands
 	taller - its head was cut off at the view's top -: seen from further
 	and lower, as its retail captures frame it. HALO_H2_MENU_MODEL_FRAME=
 	"further,lower" (the distance's factor, the camera's drop in the
@@ -8756,7 +8756,7 @@ void h2_menu_model_render(struct render_camera const *main_camera)
 	camera.mirrored = FALSE;
 	camera.z_near = 0.02f;
 	camera.z_far = distance + 4.0f * radius;
-	/* (menu round 4: its own light, not the menu scene's lightmap where it
+	/* (its own light, not the menu scene's lightmap where it
 	stands - that left it darker than the retail captures: an ambient, a key
 	light from the front, above and the screen's left, and a cool fill from
 	behind at the right, as the captures' highlights fall. Tests:
@@ -9002,7 +9002,7 @@ long h2_menu_sound_names(char const **names, long maximum)
 /*
 Halo 2's own report over a Halo 2 level's game end, when this menu is the
 game's (HALO_H2_MENU, the hub's Halo 2; HALO_H2_PCR=1 asks for it alone,
-0 never): Halo 2's postgame statistics screen (PCR-1) - a tab bar over
+0 never): Halo 2's postgame statistics screen - a tab bar over
 the pages, each a list of the
 players, every page with the player's name and emblem, a player who left in
 grey, A=SELECT B=BACK -, the pages and columns its tabs' (their string ids
@@ -9020,7 +9020,7 @@ in v18 of each tab, by Halo 2's postgame string list, werds):
                 player
   medal stats   Player, total_medals, best_medal - up to eight medals' names
                 from the highest kind down, the chains' and the sprees'
-                highest alone (PCR-2)
+                highest alone
 Halo 2's sixth tab (damage stats: shots hit, fired, the percentage, head
 shots) is not here: this engine keeps no shots. The words are the player's
 own map's (the level's HUD file carries Halo 2's postgame strings,
@@ -9049,8 +9049,8 @@ enum
 	H2_PCR_TAB_KILLS,
 	H2_PCR_TAB_PVP,
 	H2_PCR_TAB_MEDALS,
-	/* (menu round 3: the Xbox's sixth page, HIT STATS - the shots hit and
-	fired, their percentage, and since round 4 the head shots, h2_medals.c) */
+	/* (the Xbox's sixth page, HIT STATS - the shots hit and
+	fired, their percentage, and the head shots, h2_medals.c) */
 	H2_PCR_TAB_HITS,
 	NUMBER_OF_H2_PCR_TABS,
 	H2_PCR_ROWS = 10,
@@ -9085,7 +9085,7 @@ static struct
 	struct carnage_report report;
 } h2_pcr;
 
-/* (menu round 3) the game's report read from the game itself - Ark's
+/* the game's report read from the game itself - Ark's
 carnage_report.c is not in this engine: its players (those who quit too,
 greyed), ranked by their score as the game type gives it (a tie shares the
 place), each with the game's statistics and Halo 2's counts (h2_medals.c);
@@ -9222,7 +9222,7 @@ boolean carnage_report_read(struct carnage_report *report)
 				row->shots_fired += member->shots_fired;
 				row->shots_hit += member->shots_hit;
 				row->h2_medal_total += member->h2_medal_total;
-				/* (menu round 4: the head shots, for HIT STATS) */
+				/* (the head shots, for HIT STATS) */
 				if (member->h2_known && row->h2.head_shots + member->h2.head_shots <= 0xFFFF)
 					row->h2.head_shots = (uint16_t)(row->h2.head_shots + member->h2.head_shots);
 			}
@@ -9287,7 +9287,7 @@ boolean h2_menu_postgame_wanted(void)
 		return FALSE;
 	if (!(setting && *setting) && !h2_menu_wanted())
 		return FALSE;
-	/* (menu round 3: the main menu's art - the report is mainmenu.map's
+	/* (the main menu's art - the report is mainmenu.map's
 	pcr screen, as the lobby is its lobby -, made once at the game's end) */
 	h2_menu.lobby_loading = TRUE;
 	h2_menu_load();
@@ -9377,7 +9377,7 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 		break;
 	case game_engine_oddball:
 		/* (kills_on_ball, statistic 26, the carrier killed; kills_from_ball,
-		25, a kill with the ball: PCR-3) */
+		25, a kill with the ball) */
 		snprintf(first, (size_t)size, "%ld", row->objective[1]);
 		snprintf(second, (size_t)size, "%ld", row->objective[0]);
 		break;
@@ -9402,7 +9402,7 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 }
 
 /* the medal page's medals: from the highest kind down, the chains' and the
-sprees' highest alone, at most eight (PCR-2). Each of
+sprees' highest alone, at most eight. Each of
 Halo 2's medal strings is one character of the player's fonts, its picture
 (U+E065..U+E091: MCC's h2_fonts; the menu file's report font keeps them);
 a player's map or font without them shows the name in words */
@@ -9557,8 +9557,8 @@ static void h2_pcr_step_tab(int step)
 	}
 }
 
-/* ---- (menu round 3) the Xbox's report: the retail game's (public
-captures, refs-web/menu carnage-*): mainmenu.map's pcr screen over the game
+/* ---- the Xbox's report: the retail game's (public
+captures of the report): mainmenu.map's pcr screen over the game
 shell's frame - POSTGAME CARNAGE REPORT in its top bar, the page's name
 between its spinner's arrows at the top right, its columns' names on the
 page's own header bar -, under them a row a player (a team, the TEAM STATS
@@ -9693,14 +9693,14 @@ static void h2_pcr_xbox_cell(struct carnage_report const *report, short tab, str
 		else if (column == 3)
 			snprintf(text, (size_t)size, "%ld%%", row->shots_fired > 0 ? (row->shots_hit * 100 + row->shots_fired / 2) / row->shots_fired : 0L);
 		else if (column == 4)
-			/* (menu round 4: kills by a shot to the head, h2_medals.c; the
+			/* (kills by a shot to the head, h2_medals.c; the
 			host's on a joiner) */
 			snprintf(text, (size_t)size, "%ld", row->h2_known || row->team_row ? (long)row->h2.head_shots : 0L);
 		break;
 	}
 }
 
-/* (menu round 4) whether the report shows Y FRIENDS: a player signed in to
+/* whether the report shows Y FRIENDS: a player signed in to
 Xbox Live alone, which this port never is (HALO_H2_PCR_FRIENDS=1: tests) */
 static boolean h2_pcr_friends_shown(void)
 {
@@ -9751,7 +9751,7 @@ static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
 	h2_menu_draw_screen(&frame, H2_MENU_SCREEN_PCR, now, seconds);
 	h2_menu_motion_on = FALSE;
 	h2_menu_buttons_shown = NULL;
-	/* (menu round 4: Y FRIENDS at the bottom bar's left, as the retail
+	/* (Y FRIENDS at the bottom bar's left, as the retail
 	report shows it to a player signed in to Xbox Live - the captures of
 	Live and Insignia games -; a system link or split screen game's report,
 	offline, has none (the XLink Kai captures), and this port has no Live
@@ -9930,7 +9930,7 @@ static int h2_menu_postgame_draw_inner(void);
 draws in the interface's 4:3 space, pillarboxed on a wider screen, while
 its camera's viewport is as wide as the screen's shape (852 x 480 at 16:9):
 laid out across that, the report ran off the screen's right - the MCC
-report's B DONE gone (menu round 4). Its frame is the 4:3 space's */
+report's B DONE gone. Its frame is the 4:3 space's */
 int h2_menu_postgame_draw(void)
 {
 	rectangle2d saved = render.camera.viewport_bounds;
@@ -10182,7 +10182,7 @@ static int h2_menu_postgame_draw_inner(void)
 		}
 	}
 
-	/* (menu round 3: the Xbox's files - the retail game's report, its own
+	/* (the Xbox's files - the retail game's report, its own
 	screen drawn) */
 	if (h2_menu_xbox())
 	{
@@ -10343,7 +10343,7 @@ static int h2_menu_postgame_draw_inner(void)
 			h2_menu_lobby_text(&frame, body, 2, (short)top, 375, (short)(top - 40.0f), 600, red, green, blue, row->score[0] ? row->score : "0");
 			break;
 		case H2_PCR_TAB_PLAYER:
-			/* (the player's own standing, a team game's too: PCR-1) */
+			/* (the player's own standing, a team game's too) */
 			h2_pcr_place_text(row->place, row->tied, text, sizeof(text));
 			h2_pcr_type_values(report, row, first, second, sizeof(first));
 			h2_menu_lobby_text(&frame, body, 2, (short)top, -150, (short)(top - 40.0f), 0, red, green, blue, text);

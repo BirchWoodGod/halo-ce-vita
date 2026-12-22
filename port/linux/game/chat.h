@@ -15,6 +15,10 @@ void chat_update(void);
 /* over the HUD of a local player (hud.c): the recent lines, the line
 being typed, the log */
 void chat_draw(short local_player_index);
+/* ... over the carnage report, which covers the players' views
+(render.c's render_nonplayer_frame, after the report is drawn): the same
+lines below its rule, left of its prompt */
+void chat_draw_report(void);
 
 /* the same lines in the overlay, in the area left to right, top to bottom
 (the menus' 640x480 units, the lines up from its bottom), for the lobby
@@ -36,6 +40,21 @@ int chat_host_notice_to_machine(short machine, char const *text);
 chat line, an OpenCE game's host notice (while its chat is bridged); 0 if
 that game cannot be told */
 int chat_host_notice(int machine_index, char const *text);
+
+/* (the host: a dedicated server's OPs, server_commands.c) what a player's
+line is to the OPs, asked as the host hears it, before anything else sees it
+(the player's slot in the network game's list): plain, taken (the line is
+said to nobody: "!op <code>" or an OP's command), tagged (an OP's line,
+"[OP] " before its text) or refused (one claiming "[OP]" from a player who
+is none). NULL for none */
+enum
+{
+	CHAT_OP_LINE_PLAIN,
+	CHAT_OP_LINE_TAKEN,
+	CHAT_OP_LINE_TAGGED,
+	CHAT_OP_LINE_REFUSED
+};
+void chat_set_op_check(int (*check)(int machine_index, int slot, char const *text, int length));
 
 /* a note of this machine's own in the chat (as its refusals are): what
 came of the player's ask to change teams (team_change.c) */
@@ -73,6 +92,20 @@ chat, bridged), while its chat is on: a dedicated server's chat_legacy, or
 a player's host's network.chat_legacy */
 void chat_host_set_legacy(int legacy);
 int chat_host_legacy(void);
+
+/* whether the host repeats the announcer's multi-kills and sprees in the
+chat (network_distributed.c): a dedicated server's chat_announcer, a
+player's host's network.chat_announcer. Off unless set, as retail had none */
+void chat_host_set_announcer(int on);
+int chat_host_announcer(void);
+
+/* (the host) a line to everyone of the game: the server's line to every
+Chupathingy machine and this one's own player, the host's notice to each
+OpenCE machine with a player in it; 1 if anyone was told */
+int chat_host_say_everyone(char const *text);
+/* ... the announcer's line (a multi-kill, a spree), only while
+chat_host_announcer() is on: 0 when off */
+int chat_host_announce(char const *text);
 
 /* (a dedicated server's) the seconds a player's chat pauses once they say
 too much too fast (0: none; 5 unless set), and the welcome each Chupathingy

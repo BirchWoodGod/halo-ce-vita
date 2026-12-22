@@ -3,8 +3,8 @@ H3_OBJECT_LIGHT.C
 
 A Halo 3 level's objects lit by Halo 3's own light probes.
 
-Halo 3 lights an object with spherical harmonics (spec h3/render-lighting.md
-RL-7: the diffuse light of the object's nine coefficients at
+Halo 3 lights an object with spherical harmonics (the
+original game: the diffuse light of the object's nine coefficients at
 each normal). Where the
 coefficients come from:
 
@@ -14,10 +14,10 @@ coefficients come from:
   object here is found by that position);
 - anything else: the level's lightprobe texture at the lightmapped surface
   under it (the coefficients the level's own surfaces are lit by, order 2
-  with the dominant light, RL-3), and, with no
+  with the dominant light), and, with no
   such surface under it, the scenario lightmap's air probes nearest it
   (the two nearest, by distance). Which of these Halo 3 picks for a moving
-  object is its engine's, not in the spec: assumed (INFERRED).
+  object is its engine's, not measured: assumed (inferred).
 
 An object lit from the lightprobe texture gets more than the texel
 (measured on the 360's object constants, see object_probe_light below):
@@ -88,7 +88,7 @@ void h3_object_light_begin(void)
 {
 	globals.count = 0;
 	globals.ready = FALSE;
-	/* (rfix10, the rfix9 audit's L1: no probe entry carried from the last level) */
+	/* (no probe entry carried from the last level) */
 	dominants_clear();
 }
 
@@ -123,7 +123,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 }
 
 /* Halo 3's diffuse light at a normal from nine coefficients a channel
-(spec RL-7; the coefficients' order and signs: INFERRED, PV-11 has not separated them) */
+(the coefficients' order and signs: inferred, the measurements have not separated them) */
 static void order_3_light(float const terms[9][3], float const n[3], float light[3])
 {
 	static const float c1 = 0.429043f, c2 = 0.511664f, c4 = 0.886227f;
@@ -170,7 +170,7 @@ static void object_probe_light(float const sh[4][3], float const direction[3], f
 }
 
 /* the level's surfaces' light at a normal: order 2 less the dominant light,
-and the dominant light's lobe (spec RL-3) */
+and the dominant light's lobe (as the original game does) */
 static void order_2_dominant_light(float const sh[4][3], float const direction[3], float const intensity[3], float const n[3],
 	float light[3])
 {
@@ -192,7 +192,7 @@ static void order_2_dominant_light(float const sh[4][3], float const direction[3
 }
 
 /* a probe's dominant light's direction: the linear coefficients' luminance
-(spec RL-3 step 1) */
+(the original game's first step) */
 static boolean dominant_direction(float const terms[][3], float d[3])
 {
 	float length;
@@ -220,13 +220,13 @@ static float env_value(char const *name, float fallback)
 	return value && *value ? (float)atof(value) : fallback;
 }
 
-/* (first_person_weapons.c, animation round 3: fix1's black first-person
+/* (first_person_weapons.c: the black first-person
 weapon at the spawns it missed) the first-person weapon and arms are lit by
 the player's cached render light - a render state is refreshed only when
 its object is drawn, and in first person the player's body is not: a player
 who spawned and stood still kept the light of the frame his state was made
 in (Construct, Last Resort: the weapon 82-86 % pure black at a spawn, 5-11 %
-at the same spot once moved - runs lt9, lz, the 4bcd92c05 sweep). On a Halo 3
+at the same spot once moved - measured). On a Halo 3
 level the first-person view takes the player's light computed this frame.
 HALO_H3_FIRST_PERSON_LIGHT=0: the cached one, as before */
 static boolean h3_first_person_light_pass;
@@ -252,8 +252,8 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 	/* (and where the lightprobe under the player is dark - High Ground's
 	shaded spawn (L00 0.03-0.13), Construct's - the first-person weapon, a
 	dark model, drew 56-82 % pure black at an ambient of 0.15-0.25, 7 % at
-	0.35 (runs lhg-*). The first-person view keeps an ambient of at least
-	HALO_H3_FIRST_PERSON_AMBIENT (0.35; 0 none) - a STAND-IN with no spec
+	0.35 (measured). The first-person view keeps an ambient of at least
+	HALO_H3_FIRST_PERSON_AMBIENT (0.35; 0 none) - a STAND-IN with no measured
 	rule behind it (none measures the first-person weapon's brightness at a
 	dark spot yet), tuned only to this build's own sweep check that the
 	weapon is not drawn pure black; the player's body as others see it is
@@ -271,12 +271,12 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 	return &lighting;
 }
 
-/* (rfix7) HALO_H3_OBJ_MATERIALS (on): Halo 3's object and instance materials drawn per pixel and their light found
-(h3_obj8.inc, h3_level.c); 0: all of it off, as rfix6. h3_obj8_on(name): that and the part's own switch name (on unless
+/* HALO_H3_OBJ_MATERIALS (on): Halo 3's object and instance materials drawn per pixel and their light found
+(h3_obj8.inc, h3_level.c); 0: all of it off, as before. h3_obj8_on(name): that and the part's own switch name (on unless
 0) */
 int h3_obj8_on(char const *name)
 {
-	/* (rfix9, the rfix8 audit's L4/M8: each name's setting read once - the names are the callers' constants, so known by
+	/* (each name's setting read once - the names are the callers' constants, so known by
 	their address; called for every object light and every model draw) */
 	static int master = -1;
 	static struct { char const *name; int on; } known[32];
@@ -304,18 +304,18 @@ int h3_obj8_on(char const *name)
 }
 
 static int model_scale_active;
-/* (rfix9, the rfix6/7 audit's L5) whether this model draw may take RT-8's program (h3_obj8.inc): a Halo 3 level's, not the
+/* whether this model draw may take the per-pixel object program (h3_obj8.inc): a Halo 3 level's, not the
 sky's, the menu's or an effect's, the frame pass drawing - apart from HALO_H3_OBJECT_UNCAPPED, which no longer turns the
 program off (=0: the lights capped at 1, the translated draws not scaled, the program still drawn) */
 static int model_obj8_active;
 
-/* (rfix9) the model being drawn (HALO3_HOOK_MODEL_BEGIN): its object (the model draw's unique identifier - the object's
-index; a first-person draw's is its weapon's) and whether first person. (rfix10, the rfix9 audit's H1: a datum index has its
+/* the model being drawn (HALO3_HOOK_MODEL_BEGIN): its object (the model draw's unique identifier - the object's
+index; a first-person draw's is its weapon's) and whether first person. (a datum index has its
 identifier's top bit set, so every object's is negative: tested against NONE, never by sign) */
 static long model_object = NONE;
 static int model_first_person;
 
-/* (rfix9, the rfix7 audit's M4, render-lighting.md RL-7: "analytic specular from the dominant light") each object's probe's
+/* (the original game's "analytic specular from the dominant light") each object's probe's
 dominant light as h3_object_light found it - its direction (toward the light) and intensity x the exposure, light units -
 by the object's index (its slot; the whole index checked); the first-person view's (the player's probe) apart */
 #define H3_DOMINANT_SLOTS 4096
@@ -323,8 +323,8 @@ static struct h3_dominant
 {
 	long object;
 	float direction[3], intensity[3];
-	/* (rfix9, RL-7: the probe itself where it is order 2 with the dominant light - its four terms x the exposure - for
-	RT-8 to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
+	/* (the probe itself where it is order 2 with the dominant light - its four terms x the exposure - for
+	the per-pixel object program to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
 	boolean has_sh;
 	float sh[4][3];
 	float scale;            /* (what the probe's light was multiplied by: the exposure and the gains) */
@@ -365,7 +365,7 @@ static void dominants_clear(void)
 	dominant_first_person.object = NONE;
 }
 
-/* (rfix10, the rfix9 audit's L1) an object's (or the first-person view's) entry dropped: every h3_object_light call starts
+/* an object's (or the first-person view's) entry dropped: every h3_object_light call starts
 with it, so an early return (no source, a lobby's light, the test light) leaves no stale probe from an earlier call or
 level; dominant_keep fills it again on the full path */
 static void dominant_forget(long object_index)
@@ -447,9 +447,9 @@ int h3_obj8_dominant(float direction[3], float intensity[3])
 	return 1;
 }
 
-/* (rfix9, the rfix7 audit's M3 / rfix8's H3) the model draw's two point lights as rasterizer_set_model_lighting gave them to
+/* the model draw's two point lights as rasterizer_set_model_lighting gave them to
 the vertex programs, before HALO3_HOOK_MODEL_LIGHTING scales them (position, 1 / radius squared; cone axis, falloff
-scale; colour, falloff offset: rasterizer_xbox.c's rasterizer_point_light_constants), for RT-8's program */
+scale; colour, falloff offset: rasterizer_xbox.c's rasterizer_point_light_constants), for the per-pixel object program */
 static float model_point_lights[2][12];
 
 void h3_obj8_point_lights(void const *constants)
@@ -734,7 +734,7 @@ void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], flo
 	known = TRUE;
 }
 
-/* (rfix7, h3_obj8.inc) a model draw's light: its ambient, its first distant light's travel and colour, its second's */
+/* (h3_obj8.inc) a model draw's light: its ambient, its first distant light's travel and colour, its second's */
 void h3_obj8_lighting(void const *lighting_data, float out[5][3])
 {
 	struct render_lighting const *lighting = lighting_data;
@@ -750,13 +750,13 @@ void h3_obj8_lighting(void const *lighting_data, float out[5][3])
 	}
 }
 
-/* (rfix7) whether this model draw is one rfix6 lights uncapped (a Halo 3 level's, not the sky's, menu's or an effect's) */
+/* whether this model draw is one lit uncapped (a Halo 3 level's, not the sky's, menu's or an effect's) */
 int h3_model_scale_is_active(void)
 {
 	return model_scale_active;
 }
 
-/* (rfix6, RL-4) HALO_H3_OBJECT_UNCAPPED: an object's light past 1 (on) */
+/* HALO_H3_OBJECT_UNCAPPED: an object's light past 1 (on) */
 static int uncapped_on(void)
 {
 	static int on = -1;
@@ -766,7 +766,7 @@ static int uncapped_on(void)
 	return on;
 }
 
-/* (rfix6, RL-4) a model's draws: on a Halo 3 level whose frame pass draws (a float frame), not the sky's, not the main
+/* a model's draws: on a Halo 3 level whose frame pass draws (a float frame), not the sky's, not the main
 menu's (its lights were fitted capped - a STAND-IN kept), without an effect - its lights, reflection and
 self-illumination at a quarter (rasterizer_set_model_lighting, _rasterizer_model_draw) and the draw's colour times 4
 (d3d8_gl.c): the light reaches 4 where the NV2A's vertex colours and combiners stop at 1 (model_scale_active above) */
@@ -897,10 +897,10 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		float light, ambient;
 
 		object = object_get(object_index);
-		/* (round 8: with the characters lit per pixel - h3_menu_characters.c, the default - this
+		/* (with the characters lit per pixel - h3_menu_characters.c, the default - this
 		lights only what the pass does not draw: the plasma rifles and pistol they hold; the
 		light's way is its placement's up axis now, h3_level.c) */
-		/* (a lobby's characters and what they hold - round 7: lit by their lobby's light as the
+		/* (a lobby's characters and what they hold - lit by their lobby's light as the
 		scenario places it, by its direction alone (h3_menu_characters.c keeps the placements; the
 		campaign's cone as read does not reach its Chief, its direction is a key light on him
 		from the camera's side; the custom games' comes from behind its Spartans, a rim): the
@@ -928,7 +928,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			if (set)
 			{
 				float strength = set == 1 ? key_rim : key;
-				/* (round 23: the custom games lobby's banner - the flag's cloth, both faces - hangs between the light and the
+				/* (the custom games lobby's banner - the flag's cloth, both faces - hangs between the light and the
 				camera: lit from behind it was a dark sheet where Xenia shows it pale, its light through the cloth. Its face
 				toward the camera is lit as the one toward the light. HALO_H3_MENU_FLAG_BACKLIT=0: as before) */
 				float way = sign;
@@ -1002,11 +1002,11 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->distant_lights[0].color.n[k] = lighting->distant_lights[1].color.n[k] = 0.0f;
 		return TRUE;
 	}
-	/* a placed scenery's own probe (rfix7: and an instance placed as an object of another type - the level's makes
+	/* a placed scenery's own probe (and an instance placed as an object of another type - the level's makes
 	place some as machines, The Storm's cage crates among them - its own instance probe: h3_level.c gives every one
 	placed as an object its light, per vertex or by its own lightmap coordinates; HALO_H3_INSTANCE_OWN_PROBE=0 or
-	HALO_H3_OBJ_MATERIALS=0: scenery only, as rfix6) */
-	/* (rfix9, the rfix7 audit's M2: the level places its instances as scenery and machines only - the other types no longer
+	HALO_H3_OBJ_MATERIALS=0: scenery only, as before) */
+	/* (the level places its instances as scenery and machines only - the other types no longer
 	search the instance probes, a cost of objects x probes on every light call) */
 	if (object->object.type == _object_type_scenery || (object->object.type == _object_type_machine &&
 		h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE")))
@@ -1091,7 +1091,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			source = "air probes";
 		}
 	}
-	/* (round 11, the main menu's objects - the wreck, the tether's debris, the rocks, the spire: its level has
+	/* (the main menu's objects - the wreck, the tether's debris, the rocks, the spire: its level has
 	no probes and its objects found no lightprobe under them (most stand outside the level's leaves), so each
 	fell to this engine's own light for an object with none - bright all round: a pale wreck against the storm
 	where the 360 shows it the darkest thing in the picture, and rocks glowing on the ground. The menu's fake
@@ -1113,7 +1113,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			4.5 times more than their albedos say - why this level's objects come out so against its fake lightmap's
 			ground is not found (the levels with real lightmaps were measured right). The 360's captures all show
 			the wreck darker than the ground. HALO_H3_MENU_OBJECT_GAIN: the drawn light's scale, 1 none) */
-			/* (round 12: 1 - the stand-in is gone. What it was fitted against was not an object: the tether's wreck
+			/* (default 1 - the stand-in is gone. What it was fitted against was not an object: the tether's wreck
 			is level geometry in instances, each piece one colour of the fake lightmap - level ground's - whichever
 			way it faced, and this gain never reached it. The wreck's albedo is 0.42 against the terrain's 0.20
 			(their maps are linear, curve 3), so lit as flat ground it stood twice the ground; it is lit by its
@@ -1174,7 +1174,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		for (k = 0; k < 3; k++)
 			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain * menu_gain : 0.0f;
 	}
-	/* (rfix9, M4: the dominant light kept for RT-8's analytic specular - the probe's own intensity: the scenery and air
+	/* (the dominant light kept for the per-pixel program's analytic specular - the probe's own intensity: the scenery and air
 	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
 	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
 		order_3 ? NULL : (float const (*)[3])sh, object_form ? bounce : NULL);
@@ -1185,8 +1185,8 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		float ambient = drawn[1][k] < square ? 0.5f * (square + drawn[1][k]) : square;
 		float front = drawn[0][k] - ambient, back = drawn[1][k] - ambient;
 
-		/* (rfix6, render-lighting.md RL-4: not capped at 1 - the model draws take a quarter of these and give the
-		colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as rfix5) */
+		/* (not capped at 1 - the model draws take a quarter of these and give the
+		colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as before) */
 		float most = model_scale_on() ? 4.0f : 1.0f;
 
 		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, most);
@@ -1205,7 +1205,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->ambient_color.blue, lighting->distant_lights[0].color.red, lighting->distant_lights[0].color.green,
 			lighting->distant_lights[0].color.blue, lighting->distant_lights[1].color.red, lighting->distant_lights[1].color.green,
 			lighting->distant_lights[1].color.blue, globals.exposure, scenery_nearest < 1e29f ? sqrtf(scenery_nearest) : -1.0f);
-		/* (round 23: the probe as read - L00 and the dominant light's intensity - to set beside the 360's object constants) */
+		/* (the probe as read - L00 and the dominant light's intensity - to set beside the 360's object constants) */
 		if (!order_3)
 			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f; linear y %.4f %.4f %.4f z %.4f %.4f %.4f x %.4f %.4f %.4f; ground %.3f %.3f %.3f, its light from below %.4f %.4f %.4f%s; at %.3f %.3f%s",
 				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2],

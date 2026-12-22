@@ -54,7 +54,7 @@ one() {   # RUN DISP
     m-forge) NO_INIT=1 DISP=$d $T/run.sh "" 160 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,a "${MENU[@]}" ;;
     smoke-*) DISP=$d $T/run.sh ${r#smoke-} 200 $N "${SE[@]}" HALO_TEST_INPUT=bot:7 ;;
     menu)    DISP=$d $T/run.sh "" 200 $N "${SE[@]}" HALO_H2_MENU_PATH=splitscreen,!,! HALO_TEST_H2_MENU=start:1 HALO_TEST_INPUT=bot:2 ;;
-    sl)   # two machines on one private network: host through the front end, joiner lists and joins (menu round 2's syslink.sh)
+    sl)   # two machines on one private network: host through the front end, joiner lists and joins (as syslink.sh does)
           unshare -rn sh -c 'ip link set lo up; exec sleep 100000' & local H=$!; sleep 1
           local C2=(HALO_RESOLUTION=1280x960 HALO_TEST_FRONT_END=1)
           NSPID=$H DISP=$d $T/run.sh "" $SL $N-host "${SE[@]}" "${C2[@]}" HALO_NET_ADDRESS=127.0.0.2 HALO_NET_BROADCAST=127.0.0.3 \
