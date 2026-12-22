@@ -2508,6 +2508,16 @@ static boolean line_start(char const *line)
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
 	}
+	if (!strcmp(word, "cmd"))
+	{
+		/* "cmd COMMAND...": a harness or console command (@board 0 warthog 0) */
+		char const *rest = line + strspn(line, " \t") + 3;
+
+		rest += strspn(rest, " \t");
+		if (*rest)
+			h2_range_inject(rest, 1);
+		return FALSE;
+	}
 	if (!strcmp(word, "shot"))
 	{
 		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
@@ -3061,6 +3071,9 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		/* (a biped's seat: riding or not) */
+		if (o->object.type == _object_type_biped)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " riding %s", o->object.parent_object_index != NONE ? "yes" : "no");
 		/* (a vehicle's up and spin: a flip back over, a roll) */
 		if (o->object.type == _object_type_vehicle)
 			snprintf(line + strlen(line), sizeof(line) - strlen(line), " up %.3f spin %.3f", (double)o->object.up.k,
