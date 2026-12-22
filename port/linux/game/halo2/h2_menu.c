@@ -8056,6 +8056,16 @@ boolean h2_menu_pause_has_controller(short gamepad_index)
 	return FALSE;
 }
 
+/* (chat.c, through halo2_mode_menu_takes_pad) whether one of Halo 2's own
+menus has the first controller - its main menu level, its pause and the
+screens and dialogs under it, its lobby, a join on its way in, its postgame
+report -: the d-pad moves through it, so the quick chat lines wait */
+boolean h2_menu_takes_pad(void)
+{
+	return h2_menu_scene() || h2_menu.pause || h2_menu.pause_release || h2_menu.lobby || h2_menu_lobby_shown() ||
+		h2_menu_join_holds_input() || h2_menu_postgame_up();
+}
+
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
 /* ---- APPEARANCE's turning player model, as the retail
