@@ -3163,6 +3163,45 @@ static uint64_t bg_blend_operation(DWORD operation)
 	}
 }
 
+/* whether either factor is the constant's alpha, or its color */
+static BOOL bg_blend_constant_alpha(DWORD source, DWORD destination)
+{
+	return source == 0x8003 || source == 0x8004 || destination == 0x8003 || destination == 0x8004;
+}
+
+static BOOL bg_blend_constant_color(DWORD source, DWORD destination)
+{
+	return source == 0x8001 || source == 0x8002 || destination == 0x8001 || destination == 0x8002;
+}
+
+/* a blend that adds with the constant's alpha on one side and its color on
+the other (a meter's: source x alpha + destination x tint): bgfx has one
+constant for both, so the draw goes twice, the destination's factor first
+and then the source added, each with its own constant. The first pass's
+state and constant, and the second's, from the draw's state; FALSE for any
+other blend */
+static BOOL bg_blend_two_constants(uint64_t state, uint64_t passes[2], uint32_t constants[2])
+{
+	DWORD *rs = D3D__RenderState;
+	DWORD source = rs[D3DRS_SRCBLEND], destination = rs[D3DRS_DESTBLEND];
+	uint32_t color = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	uint32_t alpha = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	uint64_t rest = state & ~(uint64_t)(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
+
+	if (!rs[D3DRS_ALPHABLENDENABLE] || bg_blend_operation(rs[D3DRS_BLENDOP]) != BGFX_STATE_BLEND_EQUATION_ADD ||
+		!bg_blend_constant_alpha(source, destination) || !bg_blend_constant_color(source, destination) ||
+		bg_blend_constant_alpha(source, source) == bg_blend_constant_alpha(destination, destination))
+	{
+		return FALSE;
+	}
+	/* (the destination scaled, its depth left for the second pass to write) */
+	passes[0] = (rest & ~(uint64_t)BGFX_STATE_WRITE_Z) | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, bg_blend_factor(destination));
+	constants[0] = bg_blend_constant_alpha(destination, destination) ? alpha : color;
+	passes[1] = rest | BGFX_STATE_BLEND_FUNC(bg_blend_factor(source), BGFX_STATE_BLEND_ONE);
+	constants[1] = bg_blend_constant_alpha(source, source) ? alpha : color;
+	return TRUE;
+}
+
 /* the draw's state from the render states (apply_raster_state's), and its
 stencil (the back's read mask carries the write mask, bgfx's convention); the blend
 constant in *rgba */
@@ -3213,6 +3252,13 @@ static uint64_t bg_state(BOOL has_depth, uint32_t *stencil, uint32_t *back_stenc
 	}
 	/* (D3DCOLOR's ARGB as bgfx's RGBA) */
 	*rgba = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	/* (bgfx's one constant is a color: where the blend asks for the constant
+	alpha alone, the alpha goes in every channel of it) */
+	if (rs[D3DRS_ALPHABLENDENABLE] && bg_blend_constant_alpha(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]) &&
+		!bg_blend_constant_color(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]))
+	{
+		*rgba = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	}
 	/* the cull mode names the winding to discard (GL_CW, GL_CCW), in the
 	target's rows from the top, as Metal's are */
 	if (rs[D3DRS_CULLMODE] == 0x900)
@@ -6363,6 +6409,16 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
+		uint64_t passes[2];
+		uint32_t constants[2];
+
+		/* (a constant alpha beside a constant color: twice, bg_blend_two_constants) */
+		if (bg_blend_two_constants(state, passes, constants))
+		{
+			bgfx_set_state(passes[0], constants[0]);
+			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
+			bgfx_set_state(passes[1], constants[1]);
+		}
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
 #ifdef HALO_SHADER_PREP
