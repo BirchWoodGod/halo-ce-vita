@@ -4022,12 +4022,10 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shown.color[0] = 1.0f;
 			if (h2_menu_squad_columns())
 			{
-				/* (Vista's: its first the focused game's map's name, and under
-				it the map's description; its second - the help box - the
-				game's variant and settings, a line each (Create New Game's
-				and FRIENDS' their own words); the screen's line saying no
-				games are listed only while none are, under the rows there
-				are; the column heads as they are) */
+				/* (Vista's: its first the map card's title, the focused game's
+				lines under it; its second the help box; the screen's line
+				saying no games are listed only while none are, under the rows
+				there are; the column heads as they are) */
 				long row = focus, game = row >= 0 && row < h2_menu_squad.rows && h2_menu_squad.games[row] != NONE;
 
 				if (nth == 0 && game)
