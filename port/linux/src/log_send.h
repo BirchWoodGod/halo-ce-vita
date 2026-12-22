@@ -26,6 +26,9 @@ enum
 	LOG_SEND_NOTHING,
 };
 
+/* whether this build can send logs at all (0 on a build without the game
+browser's HTTP, the consoles: SEND MY LOGS is left off its screens) */
+int log_send_available(void);
 /* the logs in logs_folder (and the newest of its crashes/) sent, with
 config.toml when with_settings: LOG_SEND_SENDING once begun, else
 LOG_SEND_NOTHING or LOG_SEND_FAILED with why for the player in error. One

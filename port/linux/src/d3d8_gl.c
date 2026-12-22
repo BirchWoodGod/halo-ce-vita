@@ -37,6 +37,7 @@ through functions only that stand-in has) */
 #include "halo_ui_pointer.h"
 #include "ui_point.h"
 #include "port_config.h"
+#include "title_overrides.h"
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
@@ -77,6 +78,7 @@ static BOOL bg_initialize(void);
 /* (HALO_BGFX_SHADER_CHECK: d3d8_bgfx_check.inl) */
 static void bg_shader_check_if_asked(void);
 static BOOL bg_active(void);
+static const char *bg_backend_folder(void);
 static BOOL bg_anti_alias_prepare(BOOL smaa);
 static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1);
 static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigned long count);
@@ -3019,6 +3021,27 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	return 1;
 }
 
+const char *xgpu_renderer_word(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		const char *backend = bg_backend_folder();
+
+		return !strcmp(backend, "gl") ? "bgfx-gl" : backend;
+	}
+#endif
+#ifdef HALO_VULKAN
+	if (vk_active())
+		return "native-vulkan";
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return "native";
+#endif
+	return "opengl";
+}
+
 /* takes up the display's shape and resolution, or the window's, if they
 have changed; between frames, since the game's layout and the targets must
 agree for a whole frame. Returns the width the game draws. */
@@ -3027,6 +3050,9 @@ long halo_screen_commit(void)
 	long width;
 	float scale[2];
 
+	/* (the settings a title needs different on this renderer, for the
+	session: title_overrides.c's table, read below as the player's are) */
+	title_overrides_update(xgpu_renderer_word());
 	/* (display.anti_aliasing, as Settings or config.toml has it now:
 	supersampling changes the scale below) */
 	anti_aliasing_read();

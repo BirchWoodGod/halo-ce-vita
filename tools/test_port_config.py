@@ -2319,6 +2319,36 @@ def test_rows_clips(program, directory, kind):
 	check(row_values(output)["clips.enabled"][0] == "ON", f"rows/clips: {output}")
 
 
+def test_rows_title_override(program, directory, kind):
+	"""A setting a title holds for the session (title_overrides.c's table,
+	config_override): ANTI-ALIASING shows the value in effect, can't be
+	stepped, chosen, accepted or reset meanwhile, says why in its note, and
+	config.toml is never written; cleared, the player's value is back."""
+	case = Case(program, directory / "rows_title_override")
+	fresh_file(case, kind)
+	case.path.write_text(case.text().replace('# anti_aliasing = ', 'anti_aliasing = "msaa4x"\n# anti_aliasing = ', 1))
+	text = case.text()
+	_, output = case.run("rows", "value", "display.anti_aliasing")
+	rows = row_values(output)
+	if rows.get("display.anti_aliasing") is None:
+		# (a build without the row: the consoles')
+		return
+	check(rows["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override: {rows}")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"change", "display.anti_aliasing", "1", "choose", "display.anti_aliasing", "1",
+		"page", "display.anti_aliasing:2:0", "reset", "display.anti_aliasing", "note", "display.anti_aliasing")
+	rows = row_values(output)
+	check(rows["display.anti_aliasing"][0] == "OFF", f"rows/title override: {output}")
+	check("display.anti_aliasing.accept=0" in output and "choose=0" in output, f"rows/title override: {output}")
+	check("display.anti_aliasing.note=ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER|1" in output,
+		f"rows/title override: {output}")
+	check(case.text() == text, "rows/title override: config.toml was written")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"clear", "display.anti_aliasing", "note", "display.anti_aliasing")
+	check(row_values(output)["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override cleared: {output}")
+	check("display.anti_aliasing.note=|0" in output, f"rows/title override cleared: {output}")
+
+
 def test_rows_preset_accept(program, directory, kind):
 	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
 	changed written with settings_row_choose, PRESET first) writes a preset's
@@ -4028,7 +4058,7 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_value_lists_agree):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")

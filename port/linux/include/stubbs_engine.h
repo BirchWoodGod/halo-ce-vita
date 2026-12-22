@@ -113,6 +113,12 @@ void stubbs_engine_player_input(short local_player_index, unsigned long *player_
 	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle);
 void stubbs_engine_update(void);
 
+/* one of a unit's animations by its weapon class slot, played over its legs
+(stubbs_mode.c puts Stubbs's own moves in slots Halo's bipeds have but never
+play on their own): the ticks to its key frame, or NONE when the unit has
+no such animation (stubbs_horde.c's whistle and shove) */
+short stubbs_engine_unit_play_class_animation(long unit_index, short slot);
+
 /* a player's unit died (units.c): TRUE when it was the hand or a body the
 hand rides, and the player is back in Stubbs's body (the player doesn't
 die) */
@@ -160,6 +166,8 @@ static __inline void stubbs_engine_player_input(short local_player_index, unsign
 	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle)
 { (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; (void)throttle; }
 static __inline void stubbs_engine_update(void) { }
+static __inline short stubbs_engine_unit_play_class_animation(long unit_index, short slot)
+{ (void)unit_index; (void)slot; return NONE; }
 static __inline boolean stubbs_engine_player_unit_died(long unit_index, long player_index)
 { (void)unit_index; (void)player_index; return FALSE; }
 static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack, boolean animated)

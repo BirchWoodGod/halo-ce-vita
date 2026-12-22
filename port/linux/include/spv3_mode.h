@@ -48,6 +48,10 @@ boolean spv3_mode_own_ui_open(char const *map_name);
 a plain name of maps_spv3's .yelo levels */
 boolean spv3_mode_level_name(char const *file, char *name, long size);
 
+/* the same, said nowhere: for a level's own scripts, which name the next
+level so too (map_name spv3a30 at the end of spv3a10) */
+boolean spv3_mode_level_find(char const *file, char *name, long size);
+
 /* a change SPV3 mode made to what a map asks for (a camera point narrowed,
 camera_scripting.c; a grenade type passed over, units.c): counted and its
 first ones logged, in SPV3 mode, by OpenSauce's map log (opensauce_survey.h) */

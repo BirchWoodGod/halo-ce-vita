@@ -17668,17 +17668,24 @@ HS_EVALUATE_VOID_FROM_ARGUMENTS(player_add_equipment_evaluate, struct hs_argumen
 HS_EVALUATE_VOID_FROM_ARGUMENTS(debug_player_teleport_evaluate, struct hs_arguments_short_word, (debug_player_teleport(arguments->value0, arguments->value1)))
 /* port: map_name. While SPV3's own ui is loaded, only a level of
 maps_spv3 (spv3a10, which is spv3a10@ce here); any other name is dropped
-and said once (spv3_mode_level_name) */
+and said once (spv3_mode_level_name). In a level, SPV3 mode's levels name
+the next one the same way (spv3a30 at the end of spv3a10): a plain name of
+maps_spv3's levels is that level, any other name is left as it is */
 static void hs_map_name_set(
 	char const *map_name)
 {
 #ifdef HALO_MAP_LIST
+	char level[64];
+
 	if (hs_scenario_spv3_ui)
 	{
-		char level[64];
-
 		if (spv3_mode_level_name(map_name, level, sizeof(level)))
 			main_set_map_name(level);
+		return;
+	}
+	if (spv3_mode_active() && spv3_mode_level_find(map_name, level, sizeof(level)))
+	{
+		main_set_map_name(level);
 		return;
 	}
 #endif
