@@ -97,6 +97,7 @@ presses that button, and the right button is B.
 #include "text/draw_string.h"
 #include "bitmaps/bitmap_group.h"
 #include "interface/ui_widget.h"
+#include "interface/virtual_keyboard.h"
 #include "tag_files/tag_groups.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -428,6 +429,10 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	char password_name[64];
 	char password_text[PASSWORD_LENGTH + 1];
 	unsigned long password_time;
+	/* the on-screen keyboard up for it (a controller's A on the empty
+	box), and what it types */
+	boolean password_keyboard;
+	wchar_t password_keyboard_text[PASSWORD_LENGTH + 1];
 } browser_screen;
 
 /* ---------- private code */
@@ -1874,7 +1879,8 @@ static void join_invite(
 /* ---------- a game's password: typed on the keyboard (Ctrl+V pastes) into
 a panel over the list, shown as stars, as the Server Browser's password
 screen (menu_functions.c) takes it; A (or Enter) joins with it, B (or
-Escape) gives up */
+Escape) gives up. A controller's A on the empty box brings up the game's
+on-screen keyboard, whose Done joins with what it typed */
 
 static void password_open(
 	struct browser_game const *game)
@@ -1900,6 +1906,8 @@ static void password_close(
 	if (!browser_screen.password_open)
 		return;
 	csmemset(browser_screen.password_text, 0, sizeof(browser_screen.password_text));
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+	browser_screen.password_keyboard = FALSE;
 	browser_screen.password_open = FALSE;
 	platform_text_field(FALSE);
 }
@@ -1975,6 +1983,47 @@ static void password_join(
 	csmemset(browser_screen.password_text, 0, sizeof(browser_screen.password_text));
 }
 
+/* the on-screen keyboard for it, over the menus: TRUE once it is up */
+static boolean password_keyboard_open(
+	void)
+{
+#if defined(HALO_CONSOLE_MAP_BROWSER) || defined(HALO_MAP_LIST)
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+	browser_screen.password_keyboard = virtual_keyboard_launch_plain(browser_screen.password_keyboard_text,
+		sizeof(browser_screen.password_keyboard_text), L"Enter the password.");
+	return browser_screen.password_keyboard;
+#else
+	return FALSE;
+#endif
+}
+
+/* the on-screen keyboard done: its Done joins with what it typed; given up
+(B), the box is as it was */
+static void password_keyboard_follow(
+	void)
+{
+	short index;
+
+	if (!browser_screen.password_keyboard || virtual_keyboard_active())
+		return;
+	browser_screen.password_keyboard = FALSE;
+	browser_screen.password_time = system_milliseconds();
+	if (browser_screen.password_open && virtual_keyboard_last_exit_saved_text())
+	{
+		for (index = 0; index < PASSWORD_LENGTH && browser_screen.password_keyboard_text[index]; index++)
+		{
+			wchar_t character = browser_screen.password_keyboard_text[index];
+
+			browser_screen.password_text[index] = character >= ' ' && character <= '~' ? (char)character : '?';
+		}
+		browser_screen.password_text[index] = 0;
+		browser_screen.password_wrong = FALSE;
+		if (index)
+			password_join();
+	}
+	csmemset(browser_screen.password_keyboard_text, 0, sizeof(browser_screen.password_keyboard_text));
+}
+
 static void password_button(
 	short button)
 {
@@ -1982,6 +2031,9 @@ static void password_button(
 	{
 	case _gamepad_analog_button_a:
 	case _gamepad_binary_button_start:
+		/* (nothing typed, and a controller in hand: the on-screen keyboard) */
+		if (!browser_screen.password_text[0] && !ui_overlay_keyboard() && password_keyboard_open())
+			break;
 		password_join();
 		break;
 	case _gamepad_analog_button_b:
@@ -3252,6 +3304,7 @@ void browser_screen_process(
 		wait_for_host();
 	if (browser_screen.connect_open)
 		browser_connect_get(&browser_screen.connect);
+	password_keyboard_follow();
 	if (browser_screen.password_open)
 		password_type();
 	/* (the lobby's preview of a game under way takes the buttons while it
@@ -4639,7 +4692,7 @@ static void draw_password(
 	else
 	{
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, field_y + 40, UI_ALIGN_CENTER, COLOR_DIM,
-			"Type it on the keyboard (Ctrl+V pastes).");
+			"Enter the password.");
 	}
 	dialog_prompts(NUMBEROF(buttons), buttons, words);
 }
@@ -5547,6 +5600,17 @@ void browser_screen_debug_join_screen(
 	debug_join_done = TRUE;
 	browser_screen_open();
 	colon = strchr(preview, ':');
+	/* ("password": the password's panel for a game that is not listed) */
+	if (!strncmp(preview, "password", 8))
+	{
+		struct browser_game game;
+
+		csmemset(&game, 0, sizeof(game));
+		password_open(&game);
+		snprintf(browser_screen.password_name, sizeof(browser_screen.password_name), "%s",
+			colon ? colon + 1 : "Blood Gulch Bash");
+		return;
+	}
 	browser_screen.join_preview = !strncmp(preview, "downloading", 11) ? _join_screen_downloading :
 		_join_screen_connecting;
 	browser_screen.join_preview_time = system_milliseconds();
@@ -5655,6 +5719,10 @@ void browser_screen_render(
 	browser_screen.target_count = 0;
 	browser_screen.drawn_first = NONE;
 	if (!ui_overlay_available())
+		return;
+	/* (the password's on-screen keyboard: the menus' own, with nothing of
+	this screen over it) */
+	if (browser_screen.password_keyboard && virtual_keyboard_active())
 		return;
 	/* (the lobby's preview of a game under way, in the list's place) */
 	if (lobby_screen_preview_active())
