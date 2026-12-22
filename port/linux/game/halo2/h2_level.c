@@ -6345,7 +6345,7 @@ normal as the constant (0, 0, 1) - lightmap_tex_env_no_bump's C0 =
 is), the lightmap specular (R from N.L, N.E) and the reflection. This
 engine's passes read the shader's bump map for all three; with none they
 read the default 2D texture (the lightmap pass's relief from it, no
-specular pass at all - rasterizer_environment_h2_specular_lightmap_draw
+specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
 desktop's alone (the Vita and its null build as before);
