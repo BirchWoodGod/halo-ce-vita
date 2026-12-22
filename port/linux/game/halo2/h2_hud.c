@@ -4369,6 +4369,83 @@ long h2_hud_nav_point_tint_get(void)
 	return h2_hud_nav_tint;
 }
 
+/* (game_engine_render_nav_points) the next nav points a multiplayer
+game's: the player they are drawn for, and the player the goal is about (a
+carrier, the ball's holder; NONE none) */
+static struct
+{
+	boolean on;
+	long viewer_player_index;
+	long subject_player_index;
+} h2_hud_nav_goal;
+
+void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index)
+{
+	h2_hud_nav_goal.on = viewer_player_index != NONE;
+	h2_hud_nav_goal.viewer_player_index = viewer_player_index;
+	h2_hud_nav_goal.subject_player_index = subject_player_index;
+}
+
+/* whether the goal's player is the viewer's enemy: on another team, or
+anyone else in a free for all */
+static boolean h2_hud_nav_goal_hostile(void)
+{
+	struct player_datum *viewer, *subject;
+
+	if (!h2_hud_nav_goal.on || h2_hud_nav_goal.subject_player_index == NONE ||
+		h2_hud_nav_goal.subject_player_index == h2_hud_nav_goal.viewer_player_index ||
+		!(viewer = player_try_and_get(h2_hud_nav_goal.viewer_player_index)) ||
+		!(subject = player_try_and_get(h2_hud_nav_goal.subject_player_index)))
+	{
+		return FALSE;
+	}
+	return !game_engine_has_teams() || viewer->team_index != subject->team_index;
+}
+
+/* (hud_nav_points.c) the level's Halo 2 waypoint arrow for a nav point
+this engine names (its HUD globals' arrow's name: "flag_blue", "ball_blue",
+"target_blue", "crown_blue", "default"): NONE on a level with no Halo 2
+HUD. Halo 2's HUD globals have each kind twice - "_blue" in the HUD's own
+blue, the colour of its campaign's nav points, and "_red" -, and kinds of
+its own (bomb, territories); a goal is drawn red when it is the enemy's:
+the flag a CTF goal shows (only the other team sees it), a carrier or ball
+holder of another team (anyone else in a free for all) */
+short h2_hud_nav_point_arrow(char const *name)
+{
+	extern boolean assault_active(void);
+	char kind[32], arrow[40];
+	char const *end;
+	boolean hostile;
+	short index;
+
+	h2_hud_load();
+	if (!name || !h2_hud.loaded || !h2_hud.waypoint_count)
+		return NONE;
+	/* (a campaign script's: the level's own arrow, by its index) */
+	if (!h2_hud_nav_goal.on)
+		return NONE;
+	end = strrchr(name, '_');
+	snprintf(kind, sizeof(kind), "%.*s", end && (!strcmp(end, "_blue") || !strcmp(end, "_red")) ? (int)(end - name) : (int)strlen(name),
+		name);
+	hostile = h2_hud_nav_goal_hostile();
+	if (h2_hud_nav_tint != NONE)
+		snprintf(kind, sizeof(kind), "%s", "territories");
+	else if (assault_active() && (!strcmp(kind, "flag") || !strcmp(kind, "target")))
+		snprintf(kind, sizeof(kind), "%s", "bomb");
+	else if (!strcmp(kind, "flag"))
+		hostile = TRUE;
+	if (!strcmp(kind, "territories"))
+		snprintf(arrow, sizeof(arrow), "%s", kind);
+	else if (!strcmp(kind, "default"))
+		snprintf(arrow, sizeof(arrow), "%s", hostile ? "default_red" : "default");
+	else
+		snprintf(arrow, sizeof(arrow), "%s_%s", kind, hostile ? "red" : "blue");
+	index = h2_hud_waypoint_index(arrow);
+	if (index == NONE)
+		index = h2_hud_waypoint_index(name);
+	return index;
+}
+
 /* (h2_hud_ally_nav_points) the ally whose emblem the next nav point is */
 static long h2_hud_nav_emblem_player = NONE;
 

@@ -852,6 +852,16 @@ H2_ALIGN static long h2h_waypoints(struct build *build, struct h2h_sink *sink)
 				}
 			}
 		}
+		/* (a map source whose HUD is laid out at half MCC's units - the
+		Xbox's -: its images drawn twice as big, as the widgets' are) */
+		if (h2_map_source_layout(cache)->hud_units > 1)
+		{
+			for (k = 0; k < H2_HUD_WAYPOINT_IMAGES; k++)
+			{
+				if (wp.bitmap[k][0] && wp.shift[k] < 3)
+					wp.shift[k]++;
+			}
+		}
 		h2h_put(sink, &wp, sizeof(wp));
 		if (getenv("HALO_H2_HUD_LOG"))
 			platform_log("h2 hud: waypoint %ld '%s' colour %08lx opacity %.2f flags %lx: %s %s %s", i, wp.name, wp.color, wp.opacity,

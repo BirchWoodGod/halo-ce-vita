@@ -978,6 +978,7 @@ void hud_render_nav_point(
 	/* port: a goal in view only has no arrow at the screen's edge */
 	if (in_view_only && waypoint_type==_waypoint_off_screen)
 		return;
+	HALO2({ extern short h2_hud_nav_point_arrow(char const *); extern int h2_hud_nav_point_draw(short, short, short, real, real, real, real); short h2_arrow = h2_hud_nav_point_arrow(arrow->name); if (h2_arrow != NONE) { h2_hud_nav_point_draw(local_player_index, h2_arrow, waypoint_type, screen_position.x, screen_position.y, waypoint_type==_waypoint_off_screen ? edge_theta : 0.0f, distance); return; } /* port: a Halo 2 level's multiplayer goal as Halo 2's waypoint arrow of its kind, no distance (h2_hud.c) */ })
 
 	{
 		long bitmap_group_index = hud_globals->waypoint.arrow_bitmap.index;
