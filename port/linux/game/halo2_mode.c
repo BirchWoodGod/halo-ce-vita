@@ -2716,7 +2716,7 @@ boolean halo2_mode_controls_dual_prompt(
 	char shown[64] = "";
 	long index;
 
-	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts() ||
+	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts_player(local_player_index) ||
 		!halo_keyboard_action_shown(HALO_KEYBOARD_DUAL_WIELD, shown, sizeof(shown)))
 	{
 		return FALSE;

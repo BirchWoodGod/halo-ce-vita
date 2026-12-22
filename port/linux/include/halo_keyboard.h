@@ -102,6 +102,11 @@ controller's buttons (the keyboard or mouse used last, unless
 input.keyboard_prompts is false: platform_prompt_scheme), and the key of an action as the menus name it ("E", "Space", "Mouse
 Left"): 0 for one with none (xinput_sdl.c) */
 int halo_keyboard_prompts(void);
+#ifdef HALO_HALO2
+/* (Halo 2 and Halo 3 modes) the same for one player of a split screen game:
+the first player's by his own devices, the others' never the keys */
+int halo_keyboard_prompts_player(int local_player_index);
+#endif
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size);
 
 /* Forge's monitor's keys (port/linux/game/forge.c): config.toml's

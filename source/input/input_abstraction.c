@@ -491,8 +491,11 @@ boolean input_abstraction_port_icon_key(
 
 	if (local_player_index == NONE)
 		local_player_index = 0;
-	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts())
+	if (local_player_index != 0 || count < 4 ||
+		!HALO2_ELSE(/* port: Halo 2 and Halo 3 modes, split screen: the first player's own devices decide, not another player's controller (xinput_sdl.c) */ __extension__ ({ extern int halo2_mode_game(void); halo2_mode_game() ? halo_keyboard_prompts_player(0) : halo_keyboard_prompts(); }), halo_keyboard_prompts()))
+	{
 		return FALSE;
+	}
 	if (icon_type == _port_icon_accept)
 		icon_type = menus ? _port_icon_start_button : _port_icon_a_button;
 	else if (icon_type == _port_icon_back)
