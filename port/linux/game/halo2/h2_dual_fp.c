@@ -235,8 +235,8 @@ void h2_fp_sway(short local, struct animation_graph *graph, void const *set, sho
 }
 
 /* (first_person_weapons.c) on a Halo 2 level, the blend into a first-person animation as Halo 2's: kind 0 cut (fire,
-misfire, overheat, ready, the end of a reload), 1 four updates (melee, reloads), 2 eight (the rest); elsewhere the
-engine's own frames. HALO_H2_FP_BLEND=0: the engine's own everywhere */
+misfire, overheat, ready, the end of a reload), 1 four updates (melee, reloads), 2 eight (the rest), 3 six (put_away:
+four fifths lowered when the weapon goes); elsewhere the engine's own frames. HALO_H2_FP_BLEND=0: the engine's own everywhere */
 short h2_fp_blend_frames(short kind, short frames)
 {
 	static int answer = -1;
@@ -246,7 +246,7 @@ short h2_fp_blend_frames(short kind, short frames)
 		answer = getenv("HALO_H2_FP_BLEND") && !atoi(getenv("HALO_H2_FP_BLEND")) ? 0 : 1;
 	if (answer != 1 || !h2_scripts_level_fast() || halo3_mode_active())
 		return frames;
-	return kind == 0 ? 0 : kind == 1 ? 4 : 8;
+	return kind == 0 ? 0 : kind == 1 ? 4 : kind == 3 ? 6 : 8;
 }
 
 /* the graph's animation for the slot, NONE (its dual wielded set's: the left hand's are the dual set's too) */
