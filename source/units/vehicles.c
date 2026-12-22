@@ -2549,7 +2549,7 @@ boolean vehicle_update(
 	{
 		if (TEST_FLAG(vehicle->vehicle.flags, 4) &&
 			vehicle->vehicle.upending_type &&
-			vehicle->vehicle.upending_ticks<30 &&
+			vehicle->vehicle.upending_ticks<HALO2_ELSE(__extension__ ({ long h2_spec_flip_ticks(void); /* port: two seconds on a Halo 2 level (h2_spec_play.c) */ h2_spec_flip_ticks(); }), 30) &&
 			vehicle->object.up.k<=0.9f)
 		{
 			real_vector3d torque_axis;
@@ -2589,6 +2589,7 @@ boolean vehicle_update(
 			switch (definition->vehicle_type)
 			{
 			case _vehicle_type_alien_fighter:
+				HALO2(if (!__extension__ ({ boolean h2_spec_flip_level(void); /* port: not held on a Halo 2 level */ h2_spec_flip_level(); })))
 				vehicle->object.translational_velocity.k =
 					MIN(-0.01f, vehicle->object.translational_velocity.k);
 				break;

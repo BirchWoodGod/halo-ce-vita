@@ -212,6 +212,7 @@ source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
+source/game/players.c 4e5a7e69744e08b4
 source/game/players.c 641b1f795c74e5c1
 source/game/players.c 656e1eb8118274db
 source/game/players.c 6dc924836163c8c5
@@ -219,11 +220,12 @@ source/game/players.c 6ee1cb7494177836
 source/game/players.c 714db0db23afcc92
 source/game/players.c 7e1e6e4bd6b58290
 source/game/players.c 8e4ec1544a75d13d
-source/game/players.c 915e9ebcc2ddf445
 source/game/players.c 984501e34193392a
 source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c d94f3cba3308f1d5
+source/game/players.c e4fc6fa708ac47dc
+source/game/players.c f555df8f7b1e573f
 source/game/players.c f83dd0df7a901180
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
@@ -729,8 +731,10 @@ source/units/vehicles.c 053a0985843b818d
 source/units/vehicles.c 22407bf01d2a49ca
 source/units/vehicles.c 39ab7b5f1280ddb6
 source/units/vehicles.c 5b9a53a86ea3dd39
+source/units/vehicles.c 69d5aca9cc668bf5
 source/units/vehicles.c 710e2dde9150f1e7
 source/units/vehicles.c 8bab88b5e6224301
 source/units/vehicles.c cc114c16335afda1
 source/units/vehicles.c deabfa9bff41880a
 source/units/vehicles.c ed367b4a541ceb54
+source/units/vehicles.c fb78d3fd62711d1b
