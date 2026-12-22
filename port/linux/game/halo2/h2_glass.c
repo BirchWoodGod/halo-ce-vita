@@ -32,10 +32,11 @@ What is here:
   the object's own pane flags, bit = its local pane) - rounds and the player
   pass through.
 - BG-15, BG-17: the break's effects, Halo 2's: glass_break_large at the hit
-  and glass_break_death over the pane on a 0.25 wu grid (INFERRED stand-in
-  for the glass_breakable_surface particles that end in glass_break_death:
-  that particle system is not made here); this engine's Halo 1 shards
-  (globals' glass material) are not played on a Halo 2 level.
+  and globals\glass's particle system over the pane on a 0.25 wu grid - the
+  shards, 0.05 to 0.15 wu, each bursting into glass_break_death's small
+  fragments as it ends or meets the level (h2_effects.c makes it the effect
+  "h2\globals\glass"); this engine's Halo 1 shards (globals' glass
+  material) are not played on a Halo 2 level.
 - The player's melee meeting an instance's pane (no target needed) breaks it.
 - A network game: the host's tests alone break panes. Each break goes to the
   clients as network_coop.c's surface note - in co-op and, on a Halo 2
@@ -492,12 +493,13 @@ static void glass_effect_at(long definition, real_point3d const *point, real_vec
 	effect_new_unattached_from_markers(definition, NONE, NULL, 1, locations, point, &forward, 1.0f, 1.0f, NULL, NULL, FALSE);
 }
 
-/* the pane's shards: glass_break_death on a 0.25 wu grid over each of its
-polygons (at most 48 a pane), the break sound at the hit (BG-17) */
+/* the pane's shards: globals\glass's particles on a 0.25 wu grid over each
+of its polygons (at most 48 places a pane), each moving along the hit's way
+and outward from it, the break sound at the hit (BG-17) */
 static void glass_break_effects(short index, real_point3d const *hit, real_vector3d const *direction)
 {
 	struct structure_breakable_surface *entry = glass_entry(index);
-	long death = tag_loaded('effe', "h2\\effects\\generic\\solids\\glass_break_death");
+	long shards = tag_loaded('effe', "h2\\globals\\glass");
 	long impact = tag_loaded('effe', "h2\\effects\\impact\\impact_bullet_large\\brittle_glass");
 	real_point3d points[GLASS_MAXIMUM_POLYGON];
 	short emitted = 0;
@@ -508,7 +510,7 @@ static void glass_break_effects(short index, real_point3d const *hit, real_vecto
 		ragdolls_props_note_surface_broken(&entry->centroid, entry->bounding_radius);
 	if (impact != NONE)
 		glass_effect_at(impact, hit, direction);
-	if (death == NONE)
+	if (shards == NONE)
 		return;
 	{
 		struct collision_bsp const *bsp = NULL;
@@ -570,7 +572,15 @@ static void glass_break_effects(short index, real_point3d const *hit, real_vecto
 					point_from_line3d(&at, &v, b, &at);
 					if (glass_polygon_distance(&at, points, count) > 0.01f)
 						continue;
-					glass_effect_at(death, &at, direction);
+					{
+						real_vector3d way = *direction, outward;
+
+						normalize3d(&way);
+						vector_from_points3d(hit, &at, &outward);
+						if (normalize3d(&outward) != 0.0f)
+							add_vectors3d(&way, &outward, &way);
+						glass_effect_at(shards, &at, &way);
+					}
 					emitted++;
 				}
 			}
