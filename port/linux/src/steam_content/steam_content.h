@@ -56,6 +56,10 @@ enum
 	STEAM_CONTENT_SIGN_IN_TIMEOUT = 5 * 60 * 1000,
 	/* chunks fetched at once */
 	STEAM_CONTENT_WORKERS = 4,
+	/* a depot download's parts (steam_content_get_depot): how many, and each's length */
+	STEAM_CONTENT_MAXIMUM_PARTS = 8,
+	STEAM_CONTENT_PART_SIZE = 96,
+	STEAM_CONTENT_INSTALL_SIZE = 128,
 };
 
 /* the player's words for what went wrong */
@@ -161,7 +165,21 @@ void steam_content_sign_in_cancel(void);
 (queued: one item at a time; its progress through steam_content_progress).
 0 when not signed in or the id or folder is bad */
 int steam_content_get_item(unsigned long long id, const char *library);
-/* an item's progress: 1 if known this run */
+/* an MCC title's files: a depot of MCC (app 976730; Steam gives its key
+only to an account that owns it), its manifest id from the app's info
+(the public branch), only the files under one of parts (path prefixes
+inside the depot, "halo2/h2_maps_win64_dx11/"; part_count 0: all of it).
+Put together in library/steamapps/downloading/976730/<depot>/, then each
+file moved into library/steamapps/common/<install>/ (MCC's install folder
+name) once all are whole; a file already whole there is left as it is,
+and nothing else there is touched. Queued with the items; its progress
+and cancel by STEAM_CONTENT_DEPOT_ID(depot). 0 when not signed in or an
+argument is bad */
+#define STEAM_CONTENT_DEPOT_BIT 0x8000000000000000ull
+#define STEAM_CONTENT_DEPOT_ID(depot) (STEAM_CONTENT_DEPOT_BIT | (unsigned long long)(depot))
+int steam_content_get_depot(unsigned depot, const char *const *parts, int part_count, const char *library,
+	const char *install);
+/* an item's (or a depot's) progress: 1 if known this run */
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
 void steam_content_cancel(unsigned long long id);
