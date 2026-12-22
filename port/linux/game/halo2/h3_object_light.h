@@ -37,8 +37,9 @@ boolean h3_level_lightprobe_at(float u, float v, float sh[4][3], float intensity
 /* (object_lights.c, an object's static lighting worked out on a Halo 3
 level) its ambient and distant lights from Halo 3's probes: sampled - the
 ray under it met a lightmapped surface, of the lightmap bitmap and
-coordinate given. FALSE: left as it was */
+coordinate given, and the ground's own colour there (its base map's texel;
+NULL none). FALSE: left as it was */
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-	float u, float v);
+	float u, float v, float const ground[3]);
 
 #endif
