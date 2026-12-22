@@ -826,6 +826,12 @@ int workshop_browser_title(int title, char *value, int value_size)
 		value[0] = 0;
 	if (!known || !known->shown || !known->depot_count)
 		return WORKSHOP_TITLE_OFF;
+#ifdef HALO_HALO2
+	/* (a row only for a game the build plays: none for Halo: Reach, and
+	Halo 3: ODST's only while its hidden pick is the mode) */
+	if (!known->playable && !(title == STEAM_TITLE_ODST && halo3odst_files_picked()))
+		return WORKSHOP_TITLE_OFF;
+#endif
 	state = title_download(title, &done, &total, error, sizeof(error));
 	if (state == STEAM_BRIDGE_ITEM_QUEUED || state == STEAM_BRIDGE_ITEM_DOWNLOADING)
 	{
@@ -840,9 +846,8 @@ int workshop_browser_title(int title, char *value, int value_size)
 	}
 	if (workshop_browser_title_found(title))
 	{
-		/* (a game nothing plays yet: its files are in, no more) */
 		if (value && value_size > 0)
-			snprintf(value, (size_t)value_size, "%s", known->playable ? "READY" : "FILES READY");
+			snprintf(value, (size_t)value_size, "READY");
 		return WORKSHOP_TITLE_READY;
 	}
 	if (!link_offered())
