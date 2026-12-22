@@ -3878,6 +3878,54 @@ static wchar_t const *h2_hud_dual_button(short local_player_index)
 	return halo2_mode_controls_dual_prompt(local_player_index, key, NUMBEROF(key)) ? key : L"%rotate-weapons";
 }
 
+/* the prompt's buttons ("%action", "%rotate-weapons") as the player's own
+keys ("[E]") while his prompts show the keyboard's, as the dual wield line's
+key (input_abstraction_port_icon_key, for the prompt's own player: a custom
+message's icons are drawn for the player whose menus were drawn last, the
+second player's in split screen, whose prompts never show keys) */
+static void h2_hud_prompt_keys(short local_player_index, wchar_t *text, long count)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	static struct { wchar_t const *name; short icon; } const buttons[] =
+	{
+		{ L"%action", 18 }, /* (the action icon) */
+		{ L"%rotate-weapons", 24 }, /* (the switch weapon icon) */
+	};
+	wchar_t result[256], key[48];
+	long in = 0, length = 0, b, n;
+
+	for (b = 0; b < (long)NUMBEROF(buttons); b++)
+	{
+		if (wcsstr(text, buttons[b].name))
+			break;
+	}
+	if (b == (long)NUMBEROF(buttons))
+		return;
+	while (text[in] && length < (long)NUMBEROF(result) - 1)
+	{
+		for (b = 0; b < (long)NUMBEROF(buttons); b++)
+		{
+			n = (long)wcslen(buttons[b].name);
+			if (!wcsncmp(text + in, buttons[b].name, (size_t)n) &&
+				input_abstraction_port_icon_key(local_player_index, buttons[b].icon, FALSE, key, NUMBEROF(key)))
+			{
+				long k;
+
+				for (k = 0; key[k] && length < (long)NUMBEROF(result) - 1; k++)
+					result[length++] = key[k];
+				in += n;
+				break;
+			}
+		}
+		if (b == (long)NUMBEROF(buttons))
+			result[length++] = text[in++];
+	}
+	result[length] = 0;
+	for (n = 0; n < count - 1 && result[n]; n++)
+		text[n] = result[n];
+	text[n] = 0;
+}
+
 static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
 {
 	boolean after_button = buttons;
@@ -4059,6 +4107,7 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 		h2_hud_wide_append(out, 256, dual_words);
 		h2_hud_wide_append(out, 256, name);
 	}
+	h2_hud_prompt_keys(local_player_index, out, 256);
 	hud_enable_custom_state_message(local_player_index, TRUE);
 	hud_set_state_text(local_player_index, out);
 	if (getenv("HALO_H2_EVENT_LOG"))
