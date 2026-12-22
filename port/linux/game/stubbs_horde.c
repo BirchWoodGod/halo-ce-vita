@@ -328,6 +328,41 @@ long stubbs_horde_palette_variant_for_unit(
 	return same_team;
 }
 
+/* the zombie a unit's kind rises as by the map's names: the actor variant
+"characters\\beat_cop_zombie\\beat_cop_zombie" for the biped
+"characters\\beat_cop\\beat_cop". A map whose variants keep no zombie of
+their own (a10: Ted and the cops of the tutorial, whom the scripts then herd
+as the zombies they became) has it as its own tag */
+static long horde_zombie_variant_by_name(
+	long unit_definition_index)
+{
+	char const *name = tag_get_name(unit_definition_index);
+	char const *leaf;
+	char zombie_name[256];
+	size_t folder_length, leaf_length;
+	static char const suffix[] = "_zombie";
+
+	if (!name)
+		return NONE;
+	leaf = strrchr(name, '\\');
+	if (!leaf || leaf == name)
+		return NONE;
+	folder_length = (size_t)(leaf - name);
+	leaf++;
+	leaf_length = strlen(leaf);
+	if (leaf_length >= sizeof(suffix) - 1 && !strcmp(leaf + leaf_length - (sizeof(suffix) - 1), suffix))
+		return NONE;
+	if (folder_length + leaf_length * 2 + 2 * (sizeof(suffix) - 1) + 2 > sizeof(zombie_name))
+		return NONE;
+	/* (the folder holds the biped's own name: its last part becomes the
+	zombie's folder) */
+	if (folder_length < leaf_length || _strnicmp(name + folder_length - leaf_length, leaf, leaf_length) != 0)
+		return NONE;
+	memcpy(zombie_name, name, folder_length);
+	sprintf(zombie_name + folder_length, "%s\\%s%s", suffix, leaf, suffix);
+	return tag_loaded(ACTOR_VARIANT_DEFINITION_TAG, zombie_name);
+}
+
 static long horde_zombie_variant_of_unit(
 	long unit_index)
 {
@@ -357,6 +392,8 @@ static long horde_zombie_variant_of_unit(
 		if (variant && variant->unit_reference.index == unit->definition_index)
 			zombie = horde_zombie_variant_of_variant(entry->index);
 	}
+	if (zombie == NONE)
+		zombie = horde_zombie_variant_by_name(unit->definition_index);
 	return zombie;
 }
 
