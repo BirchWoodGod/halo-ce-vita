@@ -1756,7 +1756,7 @@ void distributed_send(
 		short index;
 
 		for (index = 0; index < machine_count; index++)
-			distributed_batch_add((short)machine_indices[index], message, size, distributed_entry_size(count, size));
+			distributed_batch_add((short)machine_indices[index], message, size, HALO2_ELSE(type == _distributed_message_h2_dual_wield ? 0 : distributed_entry_size(count, size), distributed_entry_size(count, size))); /* port (Halo 2 mode): the dual wield table goes whole, never split across datagrams - a client takes each message as the whole table (h2_dual_wield.c) */
 		break;
 	}
 	case _distributed_to_clients_reliably: distributed_wire_send(_distributed_wire_to_all_reliably, NONE, message, size); break;
