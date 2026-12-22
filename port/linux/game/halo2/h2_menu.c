@@ -2294,6 +2294,14 @@ static struct
 	char maps[H2_MENU_MAXIMUM_ITEMS][48];
 	char type_words[H2_MENU_MAXIMUM_ITEMS][H2_MENU_WORDS];
 	char states[H2_MENU_MAXIMUM_ITEMS][H2_MENU_WORDS];
+	/* (Halo 2 Vista's columns - MCC's files: the list's rows a game's
+	variant, players and host besides; and its card's game type icon
+	(H2_MENU_GAME_ICON_*) and its settings, a line each) */
+	char variants[H2_MENU_MAXIMUM_ITEMS][H2_MENU_WORDS];
+	char players[H2_MENU_MAXIMUM_ITEMS][16];
+	char details[H2_MENU_MAXIMUM_ITEMS][H2_MENU_DESCRIPTION];
+	short icons[H2_MENU_MAXIMUM_ITEMS];
+	boolean dedicated[H2_MENU_MAXIMUM_ITEMS];
 	long said;
 	/* (a game chosen: joined at this engine's main menu) */
 	boolean joining, join_set_up;
@@ -2301,15 +2309,144 @@ static struct
 	unsigned long join_time;
 } h2_menu_squad;
 
+/* a multiplayer map's name as Halo 2 says it, by its file's name (the map
+select's items: h2_menu_make.c's, the map's own name and description); or,
+with description, its description; the file's name ("" for a description)
+when the map select has no such map */
+static char const *h2_menu_map_title(char const *file, boolean description)
+{
+	struct h2_menu_file_screen const *maps = &h2_menu.file->screens[H2_MENU_SCREEN_MAP_SELECT];
+	long k;
+
+	for (k = 0; file && file[0] && k < maps->item_count; k++)
+	{
+		if (!strcmp(maps->item_ids[k], file))
+			return description ? maps->descriptions[k] : maps->items[k][0] ? maps->items[k] : file;
+	}
+	return description || !file ? "" : file;
+}
+
+/* a listed game's game type icon (H2_MENU_GAME_ICON_*), by its engine and
+its variant's name - the list says no more: Assault, Juggernaut,
+Territories and Headhunter are variants of CTF, Oddball and King of the
+Hill (h2_menu_game_icon) */
+static short h2_menu_listed_game_icon(long engine, char const *variant)
+{
+	char lower[H2_MENU_WORDS];
+	long c;
+
+	for (c = 0; variant && variant[c] && c < (long)sizeof(lower) - 1; c++)
+		lower[c] = variant[c] >= 'A' && variant[c] <= 'Z' ? (char)(variant[c] + 32) : variant[c];
+	lower[c] = 0;
+	switch (engine)
+	{
+	case game_engine_slayer:
+		return H2_MENU_GAME_ICON_SLAYER;
+	case game_engine_ctf:
+		return strstr(lower, "assault") ? H2_MENU_GAME_ICON_ASSAULT : H2_MENU_GAME_ICON_CTF;
+	case game_engine_oddball:
+		return strstr(lower, "juggernaut") ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
+	case game_engine_king:
+		return strstr(lower, "territor") ? H2_MENU_GAME_ICON_TERRITORIES : strstr(lower, "headhunter") ?
+			H2_MENU_GAME_ICON_HEADHUNTER : H2_MENU_GAME_ICON_KING;
+	case game_engine_race:
+		return H2_MENU_GAME_ICON_RACE;
+	case game_engine_bomb:
+		return H2_MENU_GAME_ICON_ASSAULT;
+	default:
+		return H2_MENU_GAME_ICON_UNKNOWN;
+	}
+}
+
+/* a game type icon's name (the browser's Gametype column, when the file's
+own words have none: MCC's) */
+static char const *h2_menu_game_icon_name(short icon)
+{
+	switch (icon)
+	{
+	case H2_MENU_GAME_ICON_SLAYER: return "Slayer";
+	case H2_MENU_GAME_ICON_KING: return "King of the Hill";
+	case H2_MENU_GAME_ICON_RACE: return "Race";
+	case H2_MENU_GAME_ICON_ODDBALL: return "Oddball";
+	case H2_MENU_GAME_ICON_JUGGERNAUT: return "Juggernaut";
+	case H2_MENU_GAME_ICON_HEADHUNTER: return "Headhunter";
+	case H2_MENU_GAME_ICON_CTF: return "Capture the Flag";
+	case H2_MENU_GAME_ICON_ASSAULT: return "Assault";
+	case H2_MENU_GAME_ICON_TERRITORIES: return "Territories";
+	default: return "Custom Game";
+	}
+}
+
 /* the focused row's map (its file's name; NULL Create New Game's, or not
 this screen), its map's and game type's words */
 static char const *h2_menu_squad_focused(short what)
 {
 	long row = h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER];
 
-	if (row <= 0 || row >= h2_menu_squad.rows || h2_menu_squad.games[row] == NONE)
+	/* (row 0 Create New Game's on System Link; the game list's first game
+	on XBOX LIVE: games says which) */
+	if (row < 0 || row >= h2_menu_squad.rows || h2_menu_squad.games[row] == NONE)
 		return what == 0 ? NULL : h2_menu_squad.unknown;
-	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
+	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_map_title(h2_menu_squad.maps[row], FALSE) :
+		h2_menu_squad.type_words[row];
+}
+
+/* the focused row's game type icon (H2_MENU_GAME_ICON_*; UNKNOWN for a row
+without a game) */
+static short h2_menu_squad_focused_icon(void)
+{
+	long row = h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER];
+
+	if (row < 0 || row >= h2_menu_squad.rows || h2_menu_squad.games[row] == NONE)
+		return H2_MENU_GAME_ICON_UNKNOWN;
+	return h2_menu_squad.icons[row];
+}
+
+/* whether the browser's rows are Halo 2 Vista's columns (MCC's files: Host
+| Game Name, Map, Gametype, Variant, Players, Status - its list skin's
+texts, six or more), not the Xbox's name over the game's state */
+static boolean h2_menu_squad_columns(void)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+	short skin = f->screens[H2_MENU_SCREEN_SQUAD_BROWSER].list_skin;
+	long k, texts = 0;
+
+	if (skin < 0)
+		return FALSE;
+	for (k = 0; k < f->text_count; k++)
+	{
+		if (f->texts[k].owner == (H2_MENU_OWNER_SKIN | skin))
+			texts++;
+	}
+	return texts >= 6;
+}
+
+/* the font of the browser's help box (its screen's second text: the card's
+smaller words), else font */
+static unsigned char h2_menu_squad_small_font(unsigned char font)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+	long k, nth = 0;
+
+	for (k = 0; k < f->text_count; k++)
+	{
+		if (f->texts[k].owner == H2_MENU_SCREEN_SQUAD_BROWSER && nth++ == 1)
+			return f->texts[k].font;
+	}
+	return font;
+}
+
+/* a row's games: how many of the browser's rows are games */
+static long h2_menu_squad_game_rows(void)
+{
+	long k, games = 0;
+
+	for (k = 0; k < h2_menu_squad.rows; k++)
+	{
+		if (h2_menu_squad.games[k] != NONE)
+			games++;
+	}
+	return games;
 }
 
 /* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Assault
@@ -2349,20 +2486,12 @@ static short h2_menu_game_icon(void)
 own (this engine's Capture the Flag has none, and read "Slayer") */
 static char const *h2_menu_game_name(void)
 {
-	switch (h2_menu_game_icon())
-	{
-	case H2_MENU_GAME_ICON_SLAYER: return "Slayer";
-	case H2_MENU_GAME_ICON_KING: return "King of the Hill";
-	case H2_MENU_GAME_ICON_RACE: return "Race";
-	case H2_MENU_GAME_ICON_ODDBALL: return "Oddball";
-	case H2_MENU_GAME_ICON_JUGGERNAUT: return "Juggernaut";
-	case H2_MENU_GAME_ICON_HEADHUNTER: return "Headhunter";
-	case H2_MENU_GAME_ICON_CTF: return "Capture the Flag";
-	case H2_MENU_GAME_ICON_ASSAULT: return "Assault";
-	case H2_MENU_GAME_ICON_TERRITORIES: return "Territories";
-	default: return "Custom Game";
-	}
+	return h2_menu_game_icon_name(h2_menu_game_icon());
 }
+
+/* (the browser's row being drawn, NONE none: its host's icon only on a
+dedicated server's row) */
+static long h2_menu_squad_row_drawn = NONE;
 
 static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned char owner, boolean focused, real x, real y,
 	real alpha, real seconds)
@@ -2436,6 +2565,15 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			/* (the lobby's game type icon: its game's alone) */
 			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "mp_games2") && b->frame != h2_menu_game_icon())
 				continue;
+			/* (the browser's card: the focused game's type's icon alone, as
+			Halo 2's; a row's dedicated server icon on a server's row alone) */
+			if (owner == H2_MENU_SCREEN_SQUAD_BROWSER && strstr(b->tag, "mp_games2") && b->frame != h2_menu_squad_focused_icon())
+				continue;
+			if (h2_menu_squad_row_drawn != NONE && strstr(b->tag, "network_squad_br_ds_icon") &&
+				!(h2_menu_squad_row_drawn < h2_menu_squad.rows && h2_menu_squad.dedicated[h2_menu_squad_row_drawn]))
+			{
+				continue;
+			}
 			/* (the lobby's card: the game's map's own picture in the unknown
 			map's place, read from the player's map - h2_map_picture.c) */
 			if ((owner == H2_MENU_SCREEN_LOBBY || (owner == H2_MENU_SCREEN_SQUAD_BROWSER && h2_menu_squad_focused(0))) &&
@@ -3882,7 +4020,44 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 					nth++;
 			}
 			shown.color[0] = 1.0f;
-			h2_menu_draw_text(frame, &shown, nth < 2 ? h2_menu_squad_focused((short)(nth + 1)) : t->words, 0.0f, 0.0f, 1.0f);
+			if (h2_menu_squad_columns())
+			{
+				/* (Vista's: its first the focused game's map's name, and under
+				it the map's description; its second - the help box - the
+				game's variant and settings, a line each (Create New Game's
+				and FRIENDS' their own words); the screen's line saying no
+				games are listed only while none are, under the rows there
+				are; the column heads as they are) */
+				long row = focus, game = row >= 0 && row < h2_menu_squad.rows && h2_menu_squad.games[row] != NONE;
+
+				if (nth == 0 && game)
+				{
+					struct h2_menu_file_text below = shown;
+
+					h2_menu_draw_text(frame, &shown, h2_menu_squad_focused(1), 0.0f, 0.0f, 1.0f);
+					below.bounds[0] = (short)(MAX(t->bounds[0], t->bounds[2]) - 50);
+					below.bounds[2] = (short)(below.bounds[0] - 170);
+					below.bounds[3] = (short)(MIN(t->bounds[1], t->bounds[3]) + 440);
+					below.font = h2_menu_squad_small_font(t->font);
+					h2_menu_draw_text(frame, &below, h2_menu_map_title(h2_menu_squad.maps[row], TRUE), 0.0f, 0.0f, 0.8f);
+				}
+				else if (nth == 1)
+				{
+					char const *id = row >= 0 && row < screen->item_count ? screen->item_ids[row] : "";
+
+					h2_menu_draw_text(frame, &shown, game ? h2_menu_squad.details[row] : !strcmp(id, "create_new_game") ? t->words :
+						row >= 0 && row < screen->item_count ? screen->descriptions[row] : "", 0.0f, 0.0f, 1.0f);
+				}
+				else if (nth >= 2 && MAX(t->bounds[0], t->bounds[2]) <= screen->list_y)
+				{
+					if (!h2_menu_squad_game_rows())
+						h2_menu_draw_text(frame, &shown, t->words, 0.0f, -(real)screen->item_count * height, 1.0f);
+				}
+				else if (nth >= 2)
+					h2_menu_draw_text(frame, &shown, t->words, 0.0f, 0.0f, 1.0f);
+			}
+			else
+				h2_menu_draw_text(frame, &shown, nth < 2 ? h2_menu_squad_focused((short)(nth + 1)) : t->words, 0.0f, 0.0f, 1.0f);
 		}
 		else if (index == H2_MENU_SCREEN_MAP_SELECT && t->words[0])
 		{
@@ -4141,7 +4316,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			if (!h2_menu_motion_out && index == h2_menu_screen())
 				h2_menu_target_units(frame, H2_MENU_TARGET_ITEM, item, left, top, right, top - height);
 		}
+		h2_menu_squad_row_drawn = index == H2_MENU_SCREEN_SQUAD_BROWSER && h2_menu_squad_columns() ? item : NONE;
 		h2_menu_draw_bitmaps(frame, skin_owner, focused, x, y, alpha, seconds);
+		h2_menu_squad_row_drawn = NONE;
 		/* (CHOOSE COLOR: the row's colour, a swatch at its left) */
 		if (index == H2_MENU_SCREEN_CHOOSE_COLOR)
 		{
@@ -4187,7 +4364,39 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 					continue;
 				}
 				/* (AVAILABLE GAMES: a row's first text its name, its second -
-				under it - its game's state) */
+				under it - its game's state; Vista's NETWORK GAME BROWSER - MCC's
+				files -: its columns, the skin's texts in their order, Host | Game
+				Name, Map, Gametype, Variant, Players, Status, and a row-wide
+				one left empty) */
+				if (index == H2_MENU_SCREEN_SQUAD_BROWSER && h2_menu_squad_columns())
+				{
+					struct h2_menu_file_text shown = *t;
+					char const *words = NULL;
+					long column = 0, j;
+
+					for (j = 0; j < k; j++)
+					{
+						if (f->texts[j].owner == skin_owner)
+							column++;
+					}
+					shown.color[0] = 1.0f;
+					if (column == 0)
+						words = screen->items[item];
+					else if (item < h2_menu_squad.rows && h2_menu_squad.games[item] != NONE)
+					{
+						switch (column)
+						{
+						case 1: words = h2_menu_map_title(h2_menu_squad.maps[item], FALSE); break;
+						case 2: words = h2_menu_squad.type_words[item]; break;
+						case 3: words = h2_menu_squad.variants[item]; break;
+						case 4: words = h2_menu_squad.players[item]; break;
+						case 5: words = h2_menu_squad.states[item]; break;
+						}
+					}
+					if (words)
+						h2_menu_draw_text(frame, &shown, words, x, y, alpha);
+					continue;
+				}
 				if (index == H2_MENU_SCREEN_SQUAD_BROWSER)
 				{
 					struct h2_menu_file_text shown = *t;
@@ -6394,6 +6603,33 @@ static void h2_menu_squad_search(boolean on)
 	}
 }
 
+/* a row without a game (Create New Game, NO GAMES FOUND, FRIENDS): its
+game's words none */
+static void h2_menu_squad_row_clear(long row)
+{
+	h2_menu_squad.games[row] = NONE;
+	h2_menu_squad.maps[row][0] = 0;
+	h2_menu_squad.type_words[row][0] = 0;
+	h2_menu_squad.states[row][0] = 0;
+	h2_menu_squad.variants[row][0] = 0;
+	h2_menu_squad.players[row][0] = 0;
+	h2_menu_squad.details[row][0] = 0;
+	h2_menu_squad.icons[row] = H2_MENU_GAME_ICON_UNKNOWN;
+	h2_menu_squad.dedicated[row] = FALSE;
+}
+
+/* a game row's Gametype words: the file's own for its engine (the Xbox's
+kept items), else its icon's name */
+static char const *h2_menu_squad_type_words(long engine, short icon)
+{
+	if (engine >= 0 && engine < 8 && h2_menu_squad.types[engine][0] && icon != H2_MENU_GAME_ICON_JUGGERNAUT &&
+		icon != H2_MENU_GAME_ICON_TERRITORIES && icon != H2_MENU_GAME_ICON_HEADHUNTER)
+	{
+		return h2_menu_squad.types[engine];
+	}
+	return h2_menu_game_icon_name(icon);
+}
+
 /* (the beta's XBOX LIVE, h2_menu_beta: AVAILABLE GAMES made of the game
 list's Halo 2 games - halo2_menu_port.h's p2p_lobby_entry -, no Create New
 Game; a row chosen joins its game by its invite) */
@@ -6427,23 +6663,50 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 	{
 		struct p2p_lobby_entry const *entry = &h2_menu_squad_online.entries[k];
 
+		short icon = h2_menu_listed_game_icon(entry->engine, entry->gametype);
+		char const *type = h2_menu_squad_type_words(entry->engine, icon);
+
 		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", entry->name);
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "game:%s", entry->id);
 		screen->descriptions[rows][0] = 0;
 		h2_menu_squad.games[rows] = (short)k;
+		h2_menu_squad.icons[rows] = icon;
+		h2_menu_squad.dedicated[rows] = entry->dedicated != 0;
 		snprintf(h2_menu_squad.maps[rows], sizeof(h2_menu_squad.maps[rows]), "%s", entry->map);
-		snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : h2_menu_squad.unknown);
-		snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d%s", entry->players, entry->maximum,
-			!entry->compatible ? "  Can't join" : entry->locked ? "  Password" : "");
+		snprintf(h2_menu_squad.variants[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : type);
+		snprintf(h2_menu_squad.players[rows], sizeof(h2_menu_squad.players[rows]), "%d/%d", entry->players, entry->maximum);
+		if (h2_menu_squad_columns())
+		{
+			/* (Vista's columns: the game type in its own, the state in Status;
+			the card's settings, a line each) */
+			char score[48];
+
+			snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", type);
+			snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%s", !entry->compatible ? "Can't join" : entry->locked ?
+				"Password" : entry->players >= entry->maximum && entry->maximum > 0 ? "Full" : "Open");
+			score[0] = 0;
+			if (entry->score_limit > 0)
+				snprintf(score, sizeof(score), "\nScore to win: %d", entry->score_limit);
+			snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s\n%s, %s%s\n%d of %d players%s", h2_menu_squad.variants[rows],
+				type, entry->teams ? "teams" : "free for all", score, entry->players, entry->maximum,
+				entry->dedicated ? "\nDedicated server" : "");
+		}
+		else
+		{
+			snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : h2_menu_squad.unknown);
+			snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d%s", entry->players, entry->maximum,
+				!entry->compatible ? "  Can't join" : entry->locked ? "  Password" : "");
+		}
 		rows++;
 	}
-	if (!rows)
+	/* (none: Vista's screen says so with its own line, h2_menu_draw_screen;
+	the Xbox's a row) */
+	if (!rows && !h2_menu_squad_columns())
 	{
 		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO GAMES FOUND");
 		snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "none");
 		screen->descriptions[0][0] = 0;
-		h2_menu_squad.games[0] = NONE;
-		h2_menu_squad.states[0][0] = 0;
+		h2_menu_squad_row_clear(0);
 		rows = 1;
 	}
 	/* (Delta: the profile's FRIENDS last, how many are on in its name;
@@ -6459,10 +6722,7 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
 		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
-		h2_menu_squad.games[rows] = NONE;
-		h2_menu_squad.maps[rows][0] = 0;
-		h2_menu_squad.type_words[rows][0] = 0;
-		h2_menu_squad.states[rows][0] = 0;
+		h2_menu_squad_row_clear(rows);
 		rows++;
 	}
 	return rows;
@@ -6517,7 +6777,14 @@ static void h2_menu_squad_fill(void)
 		screen->item_ids[h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER]] : "");
 	if (h2_menu_squad_online.on)
 	{
+		/* (the list's first games come: the focus on the first, not left on
+		FRIENDS, the one row there was) */
+		long had_games = h2_menu_squad_game_rows();
+
 		rows = h2_menu_squad_online_fill(screen);
+		h2_menu_squad.rows = rows;
+		if (!had_games && h2_menu_squad_game_rows())
+			focused[0] = 0, h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] = 0;
 		if (rows != h2_menu_squad.said)
 		{
 			h2_menu_squad.said = rows;
@@ -6528,8 +6795,7 @@ static void h2_menu_squad_fill(void)
 	snprintf(screen->items[0], H2_MENU_WORDS, "%s", h2_menu_squad.create);
 	snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "create_new_game");
 	screen->descriptions[0][0] = 0;
-	h2_menu_squad.games[0] = NONE;
-	h2_menu_squad.states[0][0] = 0;
+	h2_menu_squad_row_clear(0);
 	rows = 1;
 	if (client && h2_menu_squad.searching)
 	{
@@ -6554,6 +6820,23 @@ static void h2_menu_squad_fill(void)
 				h2_menu_squad.types[game->engine_type][0] ? h2_menu_squad.types[game->engine_type] : h2_menu_squad.unknown);
 			snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%s", !game->open ? h2_menu_squad.closed : playing ?
 				h2_menu_squad.playing : h2_menu_squad.open);
+			/* (Vista's columns: the players, the game type's icon; the LAN's
+			advertisement names no variant) */
+			h2_menu_squad.icons[rows] = h2_menu_listed_game_icon(game->engine_type, game->oddball_variant ? "juggernaut" : "");
+			h2_menu_squad.dedicated[rows] = FALSE;
+			h2_menu_squad.variants[rows][0] = 0;
+			h2_menu_squad.details[rows][0] = 0;
+			snprintf(h2_menu_squad.players[rows], sizeof(h2_menu_squad.players[rows]), "%u/%d", (unsigned)game->player_count,
+				game->maximum_player_count);
+			if (h2_menu_squad_columns())
+			{
+				if (!h2_menu_squad.states[rows][0])
+					snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%s", !game->open ? "Closed" : playing ? "In game" : "Open");
+				if (!h2_menu_squad.type_words[rows][0] || !strcmp(h2_menu_squad.type_words[rows], h2_menu_squad.unknown))
+					snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", h2_menu_game_icon_name(h2_menu_squad.icons[rows]));
+				snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s, %s\n%u of %d players", h2_menu_squad.type_words[rows],
+					game->has_teams ? "teams" : "free for all", (unsigned)game->player_count, game->maximum_player_count);
+			}
 			rows++;
 		}
 	}
@@ -6591,6 +6874,7 @@ static void h2_menu_squad_open_online(void)
 	h2_menu_squad_online.on = TRUE;
 	h2_menu_squad_online.refreshed = 0;
 	h2_menu_squad.said = NONE;
+	h2_menu_squad.rows = 0;
 	h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] = 0;
 	h2_menu_squad_fill();
 	h2_menu_open(H2_MENU_SCREEN_SQUAD_BROWSER);

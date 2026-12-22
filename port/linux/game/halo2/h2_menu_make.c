@@ -805,8 +805,9 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 			menu->bitmap_count++;
 		/* (the lobby's game type icon: every type's image - the block gives
 		Slayer's, the first -, each a bitmap of its own in its place; the
-		menu draws the one its game is, h2_menu_draw_bitmaps) */
-		if (bitmap->tag[0] && owner == H2_MENU_SCREEN_LOBBY && strstr(bitmap->tag, "mp_games2"))
+		menu draws the one its game is, h2_menu_draw_bitmaps; and the
+		network browser's card's, its focused game's) */
+		if (bitmap->tag[0] && (owner == H2_MENU_SCREEN_LOBBY || owner == H2_MENU_SCREEN_SQUAD_BROWSER) && strstr(bitmap->tag, "mp_games2"))
 		{
 			short image;
 

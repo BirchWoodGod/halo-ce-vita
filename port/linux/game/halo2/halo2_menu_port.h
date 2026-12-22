@@ -23,6 +23,9 @@ struct p2p_lobby_entry
 {
 	char id[65], name[33], map[33], gametype[25], rules[96], players_line[64];
 	int players, maximum, score_limit, bots, compatible, version, own, locked, pc_map, halo2;
+	/* (its game type's engine (game_engine.h's: 1 CTF ... 6 Bomb), whether
+	it plays in teams, and whether a dedicated server hosts it) */
+	int engine, teams, dedicated;
 };
 int h2_menu_offline_code(char *code, int size);
 int h2_menu_offline_zero(void);
