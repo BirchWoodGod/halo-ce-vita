@@ -1,7 +1,7 @@
 # Halo 2 (beta)
 
 Halo 2's multiplayer on this engine, offline and online, played as a mode
-beside Vanilla Halo, the packs, Stubbs the Zombie and SPV3. It is off unless
+beside Halo, the packs, Stubbs the Zombie and SPV3. It is off unless
 you pick it, and nothing in Halo changes with it off.
 
 It comes from Project Ark, which plays the Halo 2 and Halo 3 maps of Halo:

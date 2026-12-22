@@ -153,7 +153,7 @@ your own scripts and for scripts that come inside a map. See
 2. Pick **SPV3**.
 
 You get SPV3's own menus. To play Halo again, hold **Shift** (or **Back** on a
-controller) while Chupathingy starts, and pick **VANILLA HALO**.
+controller) while Chupathingy starts, and pick **HALO**.
 
 To skip the question, set **START WITH** to **SPV3** on the same
 screen.

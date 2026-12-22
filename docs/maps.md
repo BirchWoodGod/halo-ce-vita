@@ -106,7 +106,7 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 
 **PLAY** lists the ways you can play, each with its state (Ready, or which maps it still needs):
 
-- Vanilla Halo.
+- Halo.
 - Each map pack that has its own menus (an `assets_halo/<pack>` folder with its `ui.map`, such as Halo CE+ Xbox in
   `assets_halo/cex`).
 - SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.
