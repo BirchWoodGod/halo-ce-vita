@@ -409,6 +409,15 @@ struct shader
 	boolean glass_pass;
 	float glass_environment[3], glass_alpha_blend[3], glass_opacity, glass_brightness[2];
 	short glass_specular_bitmap;
+	/* (Halo 2's pass drawn as it is - h2_bugfix1.c's glass pass: the tint colours
+	facing and glancing as the shader has them, whether the alpha blend map
+	made is already in its colour, the specular, alpha blend and illumination
+	maps' scales, the illumination map (NONE) and its colour) */
+	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
+	boolean glass_blend_made_tinted;
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	boolean glass_pass_known;
+	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
 	the desktop's program */
@@ -1664,6 +1673,9 @@ H2_ALIGN static unsigned long read32(void const *p)
 {
 	unsigned char const *b = p;
 
+	/* (a place the map does not have, h2_cache_at's NULL, reads 0) */
+	if (!b)
+		return 0;
 	return (unsigned long)b[0] | ((unsigned long)b[1] << 8) | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
@@ -1671,6 +1683,8 @@ H2_ALIGN static short read16(void const *p)
 {
 	unsigned char const *b = p;
 
+	if (!b)
+		return 0;
 	return (short)(b[0] | (b[1] << 8));
 }
 
@@ -1678,6 +1692,8 @@ H2_ALIGN static float readf(void const *p)
 {
 	float f;
 
+	if (!p)
+		return 0.0f;
 	memcpy(&f, p, 4);
 	return f;
 }
@@ -1855,9 +1871,9 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 	}
 	{
 		unsigned char const *r = h2_cache_at(cache, resources, 16);
-		unsigned long rsize = read32(r + 8), roffset = read32(r + 12), at = 8 + section_size;
+		unsigned long rsize = r ? read32(r + 8) : 0, roffset = r ? read32(r + 12) : 0, at = 8 + section_size;
 
-		if (roffset <= size - at && rsize <= size - at - roffset)
+		if (r && roffset <= size - at && rsize <= size - at - roffset)
 			data = raw + at + roffset, data_size = rsize;
 	}
 	if (getenv("HALO_H2_DEBUG_PRT") && data)
@@ -1878,7 +1894,10 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 		float const *b = (float const *)h2_cache_at(cache, basis, (unsigned long)basis_count * 4);
 		double sum0 = 0.0;
 
-		if (data && b && pca <= 4 && clusters <= 64 && (unsigned long)(first + vertex_count) * (unsigned long)stride <= data_size &&
+		/* (the vertices' range in 64 bits: unsigned long is 32 on 64-bit
+		Windows, where the product could wrap) */
+		if (data && b && pca <= 4 && clusters <= 64 && first >= 0 &&
+			((unsigned long long)first + (unsigned long long)vertex_count) * (unsigned long long)stride <= data_size &&
 			(out = malloc((size_t)vertex_count * 5 * sizeof(float))) != NULL)
 		{
 			/* (the model's basis, once: as D3DX lays it out - each cluster
@@ -6335,7 +6354,7 @@ normal as the constant (0, 0, 1) - lightmap_tex_env_no_bump's C0 =
 is), the lightmap specular (R from N.L, N.E) and the reflection. This
 engine's passes read the shader's bump map for all three; with none they
 read the default 2D texture (the lightmap pass's relief from it, no
-specular pass at all - rasterizer_environment_h2_specular_lightmap_draw
+specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
 desktop's alone (the Vita and its null build as before);
@@ -8807,7 +8826,10 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					tinted_bitmap_made(build, build->bitmaps[s->bitmap].h2_tag, colour, FALSE, TRUE) : NONE;
 
 				if (tinted != NONE)
+				{
 					s->bitmap = tinted;
+					s->glass_blend_made_tinted = TRUE;
+				}
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
 						tinted != NONE ? "made" : "not made");
@@ -8829,7 +8851,8 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
+				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
 			{
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
@@ -18847,7 +18870,7 @@ H2_ALIGN static short sea_floor_shader(struct build *build)
 	long bitmap, k;
 	float colour[3];
 
-	if (build->shader_count >= MAXIMUM_SHADERS || !(pixels = malloc(8 * 8 * 4)))
+	if (build->shader_count >= BUILD_SHADER_ROOM(build) || !(pixels = malloc(8 * 8 * 4)))
 		return NONE;
 	/* (the fog's own colour: the floor is the refraction's far plane, the
 	fog colour whether the planar fog has saturated on it or not; before,
@@ -22026,8 +22049,8 @@ H2_ALIGN static unsigned long long microseconds_now(void)
 /* Halo 3's weapons (h3_weapons.c: a part of this file too, on h2_weapons.c's) */
 #include "h3_weapons.c"
 #include "h3_vehicles.c"
-#include "h3_players.inc"
 #include "h3_characters.c"
+#include "h3_players.inc"
 /* Halo 2's effects (h2_effects.c: a part of this file too) */
 #include "h2_effects.c"
 

@@ -1022,7 +1022,8 @@ static boolean ph_spartan(long unit_index)
 	if (!unit || !TEST_FLAG(_object_mask_unit, unit->object.type))
 		return FALSE;
 	name = tag_get_name(unit->definition_index);
-	return name && (strstr(name, "cyborg") || strstr(name, "spartan") || strstr(name, "masterchief"));
+	/* (and the multiplayer Elite: his sides are h3_anim.c's h3_anim_ping_rules) */
+	return name && (strstr(name, "cyborg") || strstr(name, "spartan") || strstr(name, "masterchief") || strstr(name, "mp_elite"));
 }
 
 /* (units.c unit_ping_animation) spec h3/animation.md AN-46: a Spartan's

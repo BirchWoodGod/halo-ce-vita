@@ -6,6 +6,8 @@ per title and way in.
 
 - halo_ce.c: Halo CE, through today's calls (and the backend the others
   share: one Delta for every title on this engine);
+- game_files_io.c: the game files service's fetching and cache, through
+  today's calls, for every title;
 - ark_halo2.c, ark_halo3.c: Project Ark's Halo 2 and Halo 3 menus, which
   call the services directly: their data providers (the player's name,
   friends, the playlist, ranks), Delta's data or a placeholder;
@@ -31,6 +33,12 @@ struct delta_social_friend;
 void delta_adapter_live_backend(struct delta_services_backend *backend);
 /* Halo CE's activity (delta_presence.h) by where the player is */
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players);
+
+/* ---------- game files (game_files_io.c) */
+
+/* the game files service polled with today's calls (the game list's
+thread, each round: delta_config_files_poll says when it asks) */
+void delta_adapter_game_files_poll(void);
 
 /* ---------- Project Ark's menus (ark_halo2.c, ark_halo3.c) */
 

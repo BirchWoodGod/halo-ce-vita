@@ -262,6 +262,14 @@ detail maps: scaled along v apart from u, three of them blended */
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants) \
 	{ extern void halo2_mode_material_detail_aspect(void const *, float *, float *); \
 	halo2_mode_material_detail_aspect((shader_environment), &(constants)[0].j, &(constants)[0].l); }
+/* (rasterizer_xbox_environment.c, a surface's specular lightmap pass) a
+Halo 2 material's own lightmap specular drawn in its place (the end of that
+file; h2_render_port.c) */
+#define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices) \
+	{ boolean rasterizer_environment_halo2_specular_lightmap_draw(struct shader const *, short, long, long, long, \
+	struct vertex_buffer const *); if (rasterizer_environment_halo2_specular_lightmap_draw((shader), (bitmap_index), \
+	(dynamic_triangles), (first_triangle), (count), (vertices))) return; }
+
 #define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode) \
 	{ extern void halo2_mode_material_texture_pass(void const *, void *, int); \
 	halo2_mode_material_texture_pass((shader_environment), (pixel_shader), (normal_mode)); }
@@ -468,6 +476,10 @@ not the Vita), on an engine file's own line as HALO2's */
 /* a value with the mode, another without (hs.c: a Halo 2 level's scripts
 past Halo CE's 512 - Ark's 1024; 08b has 552) */
 #define HALO2_ELSE(with_mode, without) (with_mode)
+/* (first_person_weapons.c) a held weapon's definition as its holder sees it in first person: a Halo 3 level's Elite
+with his own arms and animations (h3_appearance.c), anyone else the weapon's own */
+#define HALO2_FIRST_PERSON_DEFINITION(weapon) (__extension__ ({ extern struct weapon_definition *h3_first_person_definition( \
+	struct weapon_datum const *); h3_first_person_definition(weapon); }))
 /* (main.c) the main menu's map: Halo 2's own main menu in Halo 2 mode,
 ui_map_name otherwise (halo2_mode.c, the shell) */
 #define HALO2_SHELL_MAP(ui_map_name) (__extension__ ({ char const *halo2_mode_shell_map(char const *); \
@@ -534,6 +546,7 @@ void platform_log(const char *format, ...);
 #define HALO2(...)
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
+#define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
 #define HALO2_SHELL_MAP(ui_map_name) (ui_map_name)
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0
@@ -563,6 +576,7 @@ void platform_log(const char *format, ...);
 #define HALO2_FP_MODEL(weapon_definition, unit_index) 0
 #define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) 0
 #define HALO2_DRAW_LABEL(pass, shader)
+#define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
 #define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)

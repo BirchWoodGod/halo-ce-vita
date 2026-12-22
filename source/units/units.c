@@ -9425,6 +9425,7 @@ void unit_cause_player_melee_damage(
 					((real)inner_component_i + (real)outer_index * perpendicular.j) * 0.1f;
 				ray.k = unit->unit.aiming_vector.k * 0.8f +
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
+				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
 				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
 				if (melee_reach!=1.f)

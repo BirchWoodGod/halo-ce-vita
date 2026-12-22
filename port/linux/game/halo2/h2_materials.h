@@ -444,11 +444,16 @@ boolean h2_material_lightmap_program(
 	boolean alpha_tested);
 
 /* whether the specular lightmap pass draws Halo 2's specular for it (the
-full tier, a specular colour), and its program */
+full tier, a specular colour, bgfx's device), its program set (NULL: the
+device's own again; 1 masked by the blend, 2 in the program - the base map
+in stage 2) and the program's text */
 boolean h2_material_specular_wanted(
 	struct h2_material_extension const *extension);
-void h2_material_specular_program(
+int h2_material_specular_program(
 	struct h2_material_extension const *extension,
-	void *pixel_shader);
+	float bump_scale_u,
+	float bump_scale_v);
+char const *h2_material_specular_source(
+	void);
 
 #endif

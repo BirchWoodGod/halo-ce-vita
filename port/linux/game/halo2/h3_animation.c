@@ -63,6 +63,7 @@ enum
 	pointer (the required page) at 0x28 */
 	JMAD_MEMBER_SIZE = 0x30,
 	MAXIMUM_GROUPS = 1024,
+	MAXIMUM_INHERITED = 4,  /* (as h2_animation.c's) */
 	MAXIMUM_ANIMATIONS = 4096,
 	/* (the Spartan's 806 animations are 4.75 MB) */
 	MAXIMUM_DATA_BYTES = 64 * 1024 * 1024,
@@ -84,7 +85,25 @@ static struct h2_graph_layout const h3_layout =
 	/* an animation entry: type, frame info type, blend screen, frames, (no
 	weight: 1), loop frame, next variant, frame events block */
 	0x12, 0x13, 0x0C, 0x10, 0, 0x08, 0x26, 0x2C,
-	TRUE,
+	TRUE, 0x12,
+};
+
+/* the same, with the graphs it inherits (h3_animation_source_open_inheriting): the multiplayer Elite's has 66 animations
+of its own and names its parent's for the rest */
+static struct h2_graph_layout const h3_inheriting_layout =
+{
+	0x14, 0x20,             /* skeleton nodes */
+	0x38, 0x1C,             /* blend screens */
+	0x50, 0x88,             /* animations */
+	0x5C, 0x28,             /* modes */
+	0x1C,                   /* a weapon class */
+	0x34, 0x10, 0x1C,       /* a weapon type: its overlays, its deaths and damage */
+	0x10, 0x0C,             /* a damage entry, a direction */
+	JMAD_INHERITANCE, JMAD_INHERITANCE_SIZE,
+	/* an animation entry: type, frame info type, blend screen, frames, (no
+	weight: 1), loop frame, next variant, frame events block */
+	0x12, 0x13, 0x0C, 0x10, 0, 0x08, 0x26, 0x2C,
+	TRUE, 0x0C,
 };
 
 /* ---------- structures */
@@ -110,6 +129,9 @@ struct h3_graph
 	unsigned char *bytes;
 	unsigned long bytes_size;
 	long got;
+	/* (h3_animation_source_open_inheriting) the graphs it inherits, for their animations' data */
+	struct h3_graph *inherited[MAXIMUM_INHERITED];
+	short inherited_count;
 };
 
 /* ---------- private code */
@@ -189,7 +211,18 @@ H3_ALIGN static boolean source_animation_data(void *context, unsigned long entry
 	struct animation_data const *d;
 
 	memset(out, 0, sizeof(*out));
-	if (entry < g->animations || (entry - g->animations) % JMAD_ANIMATION_SIZE)
+	if (entry < g->animations || entry >= g->animations + JMAD_ANIMATION_SIZE * (unsigned long)g->animation_count)
+	{
+		short i;
+
+		for (i = 0; i < g->inherited_count; i++)
+		{
+			if (source_animation_data(g->inherited[i], entry, out))
+				return TRUE;
+		}
+		return FALSE;
+	}
+	if ((entry - g->animations) % JMAD_ANIMATION_SIZE)
 		return FALSE;
 	index = (long)((entry - g->animations) / JMAD_ANIMATION_SIZE);
 	if (index < 0 || index >= g->animation_count || !g->data[index].got)
@@ -398,8 +431,12 @@ done:
 
 H3_ALIGN static void h3_graph_free(struct h3_graph *g)
 {
+	short i;
+
 	if (!g)
 		return;
+	for (i = 0; i < g->inherited_count; i++)
+		h3_graph_free(g->inherited[i]);
 	free(g->data);
 	free(g->bytes);
 	if (g->cache && !g->cache_borrowed)
@@ -636,6 +673,39 @@ H3_ALIGN struct h3_animation_source *h3_animation_source_open(
 		return NULL;
 	}
 	source_fill(source, g);
+	return (struct h3_animation_source *)g;
+}
+
+/* as h3_animation_source_open, with the graphs it inherits: an animation the graph names in one of them is read there */
+H3_ALIGN struct h3_animation_source *h3_animation_source_open_inheriting(
+	struct h3_cache *cache,
+	long jmad_tag,
+	struct h2_graph_source *source,
+	char *why,
+	long why_size)
+{
+	struct h3_graph *g = (struct h3_graph *)h3_animation_source_open(cache, jmad_tag, source, why, why_size);
+	char const *setting = getenv("HALO_H3_GRAPH_INHERIT");
+	long count = 0, i;
+	unsigned long list;
+
+	if (!g || (setting && !atoi(setting)) ||
+		!h3_cache_block(cache, g->address + JMAD_INHERITANCE, JMAD_INHERITANCE_SIZE, &count, &list))
+	{
+		return (struct h3_animation_source *)g;
+	}
+	for (i = 0; i < count && i < MAXIMUM_INHERITED; i++)
+	{
+		struct h2_graph_source unused;
+		char ignored[160];
+		struct h3_graph *parent = (struct h3_graph *)h3_animation_source_open(cache,
+			h3_cache_reference(cache, list + JMAD_INHERITANCE_SIZE * (unsigned long)i), &unused, ignored, sizeof(ignored));
+
+		if (parent)
+			g->inherited[g->inherited_count++] = parent;
+	}
+	if (g->inherited_count)
+		source->layout = &h3_inheriting_layout;
 	return (struct h3_animation_source *)g;
 }
 

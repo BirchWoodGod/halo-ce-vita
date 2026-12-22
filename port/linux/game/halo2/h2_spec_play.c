@@ -55,6 +55,8 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "h2_spec_play.h"
 
 #include "game/game.h"
+#include "items/weapon_definitions.h"
+#include "models/model_animation_definitions.h"
 #include "game/players.h"
 #include "interface/first_person_weapons.h"
 #include "items/projectiles.h"
@@ -65,6 +67,8 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "units/bipeds.h"
 #include "units/unit_control_data.h"
 #include "units/unit_definitions.h"
+#include "units/biped_definitions.h"
+#include "items/weapon_definitions.h"
 #include "objects/damage.h"
 #include "game/game_globals.h"
 #include "scenario/scenario.h"
@@ -133,6 +137,8 @@ static struct
 	int reload_factory, strike20;
 	/* (h2-build8: HALO_H2_BUILD8=0 all four off) */
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
+	/* (the strike over the weapon's damage pyramid, the lunge up to the target) */
+	int pyramid;
 } sw;
 
 int halo2_mode_game(void);
@@ -201,6 +207,9 @@ static void spec_switches(void)
 		if (sw.melee_speed)
 			sw.strike20 = 0;
 	}
+	/* (MELEE_PYRAMID: a Halo 2 weapon's strike reaches over its own damage pyramid and the lunge carries the player up
+	to his target; =0 this engine's fixed fan and the five-update pull) */
+	sw.pyramid = spec_switch("MELEE_PYRAMID", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	/* (the switches in the log in Halo 2 mode only: a Halo 1 game reads them, unused) */
 	if (!halo2_mode_game())
@@ -1632,13 +1641,109 @@ updates; then his own way again.
 an ally, not a vehicle, empty or driven, nor a rider); the lunge starts only with the player on the ground (no
 airborne flag) and, when it stops, an airborne player's velocity is left alone (h2-build6 zeroed it: a jumping
 melee beside an ally dropped him straight down) */
-static struct { long unit; long target; long tick; short left; real step; real speed_before; } spec_lunge[SPEC_MAXIMUM_PLAYERS];
+static struct
+{
+	long unit; long target; long tick; short left; real step; real speed_before;
+	/* (MELEE_PYRAMID: the lunge up to the target - the gap between the two bodies closed at a speed that climbs to its
+	peak over three updates and falls off before he arrives) */
+	boolean eased, braking; short count, duration; real contact, peak, speed, fall;
+} spec_lunge[SPEC_MAXIMUM_PLAYERS];
+
+boolean h3_level_direct_loaded(void);
+
+/* a Halo 2 level's own melee (not a Halo 3 level's, whose pyramid and lunge are that game's) */
+static boolean spec_melee_pyramid_on(void)
+{
+	return spec_level() && sw.pyramid && !h3_level_direct_loaded();
+}
+
+/* a biped's body radius (its definition's; a Spartan's 0.19 where it has none) */
+static real spec_body_radius(struct object_datum const *object)
+{
+	real radius = object->object.type == _object_type_biped ? biped_definition_get(object->definition_index)->biped.collision_radius : 0.0f;
+
+	return radius > 0.01f ? radius : 0.19f;
+}
+
+/* (units.c, a player's strike: one ray of its five by five) MELEE_PYRAMID: a Halo 2 weapon's strike reaches over its
+tag's damage pyramid - as deep as the tag says along the aim, the rays spread level across its width and up its height
+(the tag's values the outermost rays' at that depth) - where this engine casts a fixed fan 0.8 wu deep, 0.2 each way.
+FALSE: not a Halo 2 weapon on a Halo 2 level, the engine's own ray stands */
+boolean h2_spec_melee_pyramid_ray(long unit_index, long across_index, long up_index, real_vector3d *ray)
+{
+	struct unit_datum *unit;
+	struct weapon_definition const *definition;
+	real_vector3d const *aim;
+	real_vector3d across, up;
+	long weapon_index;
+	real width, height, depth, length;
+
+	if (!spec_melee_pyramid_on() || !(unit = unit_try_and_get(unit_index)) || unit->unit.current_weapon_index < 0 ||
+		unit->unit.current_weapon_index >= MAXIMUM_WEAPONS_PER_UNIT)
+	{
+		return FALSE;
+	}
+	weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+	if (weapon_index == NONE || !object_try_and_get(weapon_index))
+		return FALSE;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	depth = definition->weapon.port_melee_pyramid[2];
+	if (!TEST_FLAG(definition->weapon.flags, _weapon_h2_melee_bit) || depth <= 0.0f)
+		return FALSE;
+	width = definition->weapon.port_melee_pyramid[0] * 0.5f;
+	height = definition->weapon.port_melee_pyramid[1] * 0.5f;
+	aim = &unit->unit.aiming_vector;
+	across.i = -aim->j, across.j = aim->i, across.k = 0.0f;
+	length = sqrtf(across.i * across.i + across.j * across.j);
+	if (length < 0.0001f)
+		across.i = 1.0f, across.j = 0.0f;
+	else
+		across.i /= length, across.j /= length;
+	cross_product3d(aim, &across, &up);
+	ray->i = aim->i * depth + (real)across_index * width * across.i + (real)up_index * height * up.i;
+	ray->j = aim->j * depth + (real)across_index * width * across.j + (real)up_index * height * up.j;
+	ray->k = aim->k * depth + (real)across_index * width * across.k + (real)up_index * height * up.k;
+	return TRUE;
+}
 /* (h2-build8, MELEE_SPEED: the player's motion when his melee began - answers.md R5-1 - by player) */
 static struct { long unit; long tick; real ground; real vertical; boolean airborne; } spec_melee_press[SPEC_MAXIMUM_PLAYERS];
 
 static boolean spec_biped_airborne(struct unit_datum const *unit)
 {
 	return unit->object.type == _object_type_biped && TEST_FLAG(((struct biped_datum const *)unit)->biped.flags, _biped_airborne_bit);
+}
+
+/* (MELEE_PYRAMID) one update of the lunge up to the target: the speed climbs a third of its peak an update, holds,
+and from where what is left is its braking distance - or four updates before its time is up - falls off a quarter of
+the way to a walk's 0.75 wu/s an update; over when the bodies touch, he has slowed to that, or its time is up */
+static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_datum const *target)
+{
+	real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
+	real d = sqrtf(dx * dx + dy * dy), gap = d - spec_lunge[slot].contact, slow = 0.75f / TICKS_PER_SECOND, step;
+
+	if (gap <= 0.002f || d < 0.01f || spec_lunge[slot].count >= spec_lunge[slot].duration + 6)
+	{
+		spec_lunge[slot].left = -1;
+		return;
+	}
+	if (!spec_lunge[slot].braking && spec_lunge[slot].count >= 3 &&
+		(1.5f * (spec_lunge[slot].speed - spec_lunge[slot].peak / 3.0f) > gap || spec_lunge[slot].duration - spec_lunge[slot].count <= 4))
+	{
+		spec_lunge[slot].braking = TRUE;
+		spec_lunge[slot].fall = MAX(spec_lunge[slot].speed - slow, 0.0f) * 0.25f;
+	}
+	if (spec_lunge[slot].braking)
+		spec_lunge[slot].speed = MAX(spec_lunge[slot].speed - spec_lunge[slot].fall, slow);
+	else if (spec_lunge[slot].count < 5)
+		spec_lunge[slot].speed = MIN(spec_lunge[slot].speed + spec_lunge[slot].peak / 3.0f, spec_lunge[slot].peak);
+	step = MIN(spec_lunge[slot].speed, gap);
+	/* (+ the ground's braking this update: 0.32 wu/s an update, the player's ramp with the stick let go) */
+	unit->object.translational_velocity.i = dx / d * (step + 0.32f / TICKS_PER_SECOND);
+	unit->object.translational_velocity.j = dy / d * (step + 0.32f / TICKS_PER_SECOND);
+	SET_FLAG(unit->object.flags, _object_at_rest_bit, FALSE);
+	spec_lunge[slot].count++;
+	if (spec_lunge[slot].braking && spec_lunge[slot].speed <= slow + 0.0001f)
+		spec_lunge[slot].left = -1;
 }
 
 static void spec_lunge_start(long biped_index)
@@ -1681,6 +1786,39 @@ static void spec_lunge_start(long biped_index)
 		}
 		best = iterator.index;
 		best_distance = d;
+	}
+	spec_lunge[slot].eased = FALSE;
+	if (best != NONE && spec_melee_pyramid_on())
+	{
+		/* (the lunge up to the target: the gap between the two bodies, at most 0.375 of it an update and 8 wu/s) */
+		real contact = spec_body_radius((struct object_datum const *)unit) + spec_body_radius(object_get(best));
+		real gap = best_distance - contact, peak, rest;
+
+		if (gap <= 0.0f)
+			return;
+		peak = MIN(gap * 0.375f, 8.0f / TICKS_PER_SECOND);
+		peak = MAX(peak, 0.001f);
+		rest = MAX(gap - 3.0f * peak, 0.0f);
+		spec_lunge[slot].eased = TRUE;
+		spec_lunge[slot].braking = FALSE;
+		spec_lunge[slot].count = 0;
+		spec_lunge[slot].duration = (short)(7.0f + rest / peak);
+		spec_lunge[slot].contact = contact;
+		spec_lunge[slot].peak = peak;
+		spec_lunge[slot].speed = 0.0f;
+		spec_lunge[slot].fall = 0.0f;
+		spec_lunge[slot].unit = biped_index;
+		spec_lunge[slot].speed_before = dot_product3d(&unit->object.translational_velocity, &unit->object.forward) * TICKS_PER_SECOND;
+		spec_lunge[slot].target = best;
+		spec_lunge[slot].tick = (long)game_time_get();
+		spec_lunge[slot].left = 1;
+		spec_lunge[slot].step = gap;
+		if (sw.log)
+			platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: the %.2f wu between the bodies (they touch at %.2f), at most %.3f wu an update, %d updates",
+				(long)game_time_get(), (unsigned long)best, best_distance, gap, contact, peak, (int)spec_lunge[slot].duration);
+		/* (its first update now, the strike's own: the blow's update counts from here) */
+		spec_lunge_ease(slot, unit, object_get(best));
+		return;
 	}
 	if (best == NONE || best_distance <= 0.38f)
 		return;
@@ -1764,7 +1902,8 @@ static void spec_lunge_update(void)
 		if (spec_lunge[slot].left <= 0 && spec_lunge[slot].left != -1)
 			continue;
 		unit = unit_try_and_get(spec_lunge[slot].unit);
-		if (!unit || tick < spec_lunge[slot].tick || tick > spec_lunge[slot].tick + 8 || unit->object.parent_object_index != NONE ||
+		if (!unit || tick < spec_lunge[slot].tick || tick > spec_lunge[slot].tick + (spec_lunge[slot].eased ? spec_lunge[slot].duration + 7 : 8) ||
+			unit->object.parent_object_index != NONE ||
 			TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		{
 			spec_lunge[slot].left = 0;
@@ -1789,6 +1928,11 @@ static void spec_lunge_update(void)
 		}
 		dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
 		d = sqrtf(dx * dx + dy * dy);
+		if (spec_lunge[slot].eased)
+		{
+			spec_lunge_ease(slot, unit, target);
+			continue;
+		}
 		if (d <= 0.38f)
 		{
 			spec_lunge[slot].left = -1;
@@ -1965,10 +2109,108 @@ static void spec_flips_update(void)
 	}
 }
 
+/* ---------- MELEE_READY: when a player may strike again */
+
+/* (per player: the tick his melee began, the ticks before another may) */
+static struct { long unit; long tick; short ready; } spec_melee_ready[SPEC_MAXIMUM_PLAYERS];
+
+/* the weapon's first-person strike: its length, its damage frame and its
+end frame (NONE: none), FALSE without one */
+static boolean spec_melee_frames(long weapon_index, short *frames, short *key, short *end)
+{
+	struct weapon_definition *definition;
+	struct animation_graph *graph;
+	struct spec_first_person_animations { long unused[4]; struct tag_block animations; } *set;
+	short index;
+	struct animation *animation;
+
+	if (weapon_index == NONE)
+		return FALSE;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	if (definition->weapon.interface_definition.first_person_animations.index == NONE)
+		return FALSE;
+	graph = animation_graph_definition_get(definition->weapon.interface_definition.first_person_animations.index);
+	if (graph->first_person_weapon_animations.count < 1)
+		return FALSE;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct spec_first_person_animations);
+	if (_first_person_weapon_animation_melee >= set->animations.count)
+		return FALSE;
+	index = animation_graph_animation_index_get(&set->animations)[_first_person_weapon_animation_melee].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return FALSE;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	*end = animation->private_second_key_frame_index;
+	return *frames > 0;
+}
+
+/* (h2_spec_play_melee_strike) a player's next strike may begin at his
+strike's end frame, or with none once it is over, and not before half a
+second after its blow (Kirk's Halo 2 decompilation, the melee action and
+the player's input: a new melee is taken once the one under way has passed
+its end frame, and a player's blow keeps his melee button idle for half a
+second). This engine let him strike again after three quarters of the
+animation, whatever its frames: the shotgun's 32 frame strike again after
+24 ticks where Halo 2 has 18, the rocket launcher's 35 after 27 where it
+has 35. Longer than this engine's: the countdown made as long (*ticks,
+*attack_tick moved with it). HALO_H2_MELEE_READY_OLD=1: as before */
+static void spec_melee_ready_start(long biped_index, struct unit_datum const *unit, long weapon_index, char *ticks, char *attack_tick)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	short frames, key, end, ready;
+
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS)
+		return;
+	spec_melee_ready[slot].unit = NONE;
+	if (HALO_ENV_ONCE("HALO_H2_MELEE_READY_OLD") || !spec_melee_frames(weapon_index, &frames, &key, &end))
+		return;
+	ready = end >= 0 && end < frames ? end : frames;
+	if (key >= 0 && ready < key + TICKS_PER_SECOND / 2)
+		ready = (short)(key + TICKS_PER_SECOND / 2);
+	if (ready > 120)
+		return;
+	if (ready > *ticks)
+	{
+		*attack_tick = (char)(*attack_tick + (ready - *ticks));
+		*ticks = (char)ready;
+	}
+	spec_melee_ready[slot].unit = biped_index;
+	spec_melee_ready[slot].tick = (long)game_time_get();
+	spec_melee_ready[slot].ready = ready;
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee ready again in %d (frames %d, blow %d, end %d)", (long)game_time_get(), (int)ready, (int)frames,
+			(int)key, (int)end);
+}
+
+/* (bipeds.c, a player's melee under way) TRUE: his melee pressed again
+past his strike's ready point - a new strike begins now, the old one's
+blow long landed */
+boolean h2_spec_play_melee_ready(long biped_index)
+{
+	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
+	long slot, weapon_index;
+
+	if (!biped || biped->unit.player_index == NONE || !spec_level() ||
+		!TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit) || biped->unit.current_zoom_level != NONE)
+	{
+		return FALSE;
+	}
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(biped->unit.player_index);
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || spec_melee_ready[slot].unit != biped_index ||
+		(long)game_time_get() - spec_melee_ready[slot].tick < spec_melee_ready[slot].ready ||
+		biped->biped.player_melee_ticks > biped->biped.player_melee_attack_tick)
+	{
+		return FALSE;
+	}
+	weapon_index = unit_inventory_get_weapon(biped_index, biped->unit.current_weapon_index);
+	return !weapon_prevents_melee_attack(weapon_index);
+}
+
 /* (bipeds.c, a player's melee starting - the action update): its damage in update action + k1. This engine
 strikes when its ticks counted down (from TICKS, once a tick from the next update) reach the attack tick:
 damage at action + TICKS - ATTACK + 1 */
-void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
+static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
 {
 	struct unit_datum *unit;
 	boolean second = FALSE;
@@ -2011,6 +2253,19 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 				"melee_strike_2") != NULL;
 	}
 	k1 = spec_melee_k1(weapon_index, second);
+	/* (MELEE_PYRAMID: the damage frame of the weapon's own first-person strike, from the map's files, where the table
+	has another for that strike: the same frame for every weapon in it but the SMG, the table's 3 against its strike's
+	6 - a blow that landed before the lunge had carried him to a target more than 1.3 wu away. A second strike with
+	its own frame in the table keeps it) */
+	if (spec_melee_pyramid_on() && weapon_index != NONE && *ticks - *attack_tick > 1 && *ticks - *attack_tick != k1 &&
+		(!second || k1 == spec_melee_k1(weapon_index, FALSE)) &&
+		TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_h2_melee_bit))
+	{
+		if (sw.log)
+			platform_log("h2 spec play %ld: melee %s: its own strike's damage frame %d, not the table's %d", (long)game_time_get(),
+				spec_short_name(object_get(weapon_index)->definition_index), (int)(*ticks - *attack_tick), (int)k1);
+		k1 = (short)(*ticks - *attack_tick);
+	}
 	/* (h2-build8, MELEE_SPEED - answers.md R5-1, every hit: the strike lands 8 updates after the press; the press acts
 	the update after the one it is seen in (ACTION), so the action update + 7. h2-build7's k1 gave +6) */
 	if (sw.melee_speed && k1 > 0 && weapon_index != NONE && !strcmp(spec_short_name(object_get(weapon_index)->definition_index), "battle_rifle"))
@@ -2022,6 +2277,26 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 			weapon_index != NONE ? spec_short_name(object_get(weapon_index)->definition_index) : "-", second ? 2 : 1, (int)k1,
 			(int)(*ticks - *attack_tick + 1));
 	*attack_tick = (char)(*ticks - k1 + 1);
+}
+
+void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
+{
+	struct unit_datum *unit;
+	long slot;
+
+	spec_melee_strike(biped_index, weapon_index, ticks, attack_tick);
+	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+		return;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	/* (the energy sword's: its own, h2_sword.c) */
+	if (weapon_index != NONE &&
+		TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit))
+	{
+		if (slot >= 0 && slot < SPEC_MAXIMUM_PLAYERS)
+			spec_melee_ready[slot].unit = NONE;
+		return;
+	}
+	spec_melee_ready_start(biped_index, unit, weapon_index, ticks, attack_tick);
 }
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */

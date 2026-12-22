@@ -807,6 +807,7 @@ static void handle_one_player_input(
 
 		must_be_readied_weapon = unit_inventory_get_must_be_readied_weapon(
 			player->unit_index);
+		HALO2({ extern boolean h2_assault_carrier_swap(long, short, boolean); /* port: Halo 2's Assault, the carrier's weapon switch drops the bomb: his action asks for no weapon, which players.c takes as the drop on every machine, in place of the bomb chosen again (h2_assault.c) */ if (must_be_readied_weapon != NONE && h2_assault_carrier_swap(player->unit_index, must_be_readied_weapon, TEST_FLAG(input.player_control_flags, _player_control_rotate_weapons_bit))) { must_be_readied_weapon = NONE; player->desired_weapon_index = NONE; } })
 		if (must_be_readied_weapon != NONE &&
 			player->desired_weapon_index != must_be_readied_weapon)
 		{

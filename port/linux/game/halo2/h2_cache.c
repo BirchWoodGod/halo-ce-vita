@@ -2062,7 +2062,10 @@ H2_ALIGN boolean h2_cache_block(
 		return FALSE;
 	n = (long)read_le32(p);
 	*elements = read_le32(p + 4);
-	if (n < 0 || n > 0x1000000 || (n && !h2_cache_at(cache, *elements, (unsigned long)n * element_size)))
+	/* (the elements' bytes in 64 bits: unsigned long is 32 on 64-bit Windows,
+	where the product could wrap to a size that fits) */
+	if (n < 0 || n > 0x1000000 || (unsigned long long)n * element_size > 0xFFFFFFFFULL ||
+		(n && !h2_cache_at(cache, *elements, (unsigned long)n * element_size)))
 	{
 		*elements = 0;
 		return FALSE;

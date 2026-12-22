@@ -2,14 +2,16 @@
 H3_PLAYERS.INC
 
 A Halo 3 multiplayer level's players drawn as the map's own multiplayer
-Spartan and Elite (a part of h2_level.c, compiled before h3_characters.c
-and driven by h3_sandbox.c; built alone it is empty).
+Spartan and Elite (a part of h2_level.c, compiled after h3_characters.c,
+whose species code it uses, and driven by h3_sandbox.c; built alone it is
+empty).
 
 The level's player is the kit's multiplayer cyborg (h3_level.c: its bones,
 its collision model, Halo 3's graph and damage rules on it). Its model was
 the kit's too. Here the map's mp_masterchief and mp_elite render models are
-read (h3_spartan.c, from the level's own map) rebound to the cyborg's
-skeleton, every armour permutation with them:
+read (h3_spartan.c, from the level's own map), the Spartan's rebound to the
+cyborg's skeleton, the Elite's on his own, every armour permutation with
+them:
 
 - region 0, "body": what has no choice;
 - a region for each of the model's regions that has armour, its first
@@ -17,11 +19,15 @@ skeleton, every armour permutation with them:
   never chosen at random (the model writer's flag), so a new unit wears the
   base set until its player's appearance is put on it (h3_appearance.c).
 
-The nodes and markers are the kit cyborg model's, so the graph, the seats,
-the hands and the game's state are as before. The Spartan's model is given
-to the kit's cyborg_mp biped; the Elite is a second biped, a copy of it
-(h3\characters\mp_sangheili), a player spawns as when its appearance says
-so. The materials are the sandbox's, each with its render method's record
+The Spartan's nodes and markers are the kit cyborg model's, so the graph,
+the seats, the hands and the game's state are as before; his model is given
+to the kit's cyborg_mp biped. The Elite is a second biped
+(h3\characters\mp_elite), a copy of the kit's that a player spawns as when
+its appearance says so, with what the map's own mp_elite has: his skeleton
+and markers, his collision model and his animation graph (his model's: the
+one with a player's overlays, not the campaign Elites'). On a Spartan's bones
+and graph his legs, back and arms stand wrong.
+HALO_H3_ELITE_OWN_GRAPH=0: that, as before. The materials are the sandbox's, each with its render method's record
 (h3_obj8.inc), so the change colour materials take the unit's colours.
 
 HALO_H3_PLAYER_MODELS=0: none of it (the kit's cyborg, as before).
@@ -31,18 +37,29 @@ HALO_H3_PLAYER_MODELS=0: none of it (the kit's cyborg, as before).
 
 #include "units/biped_definitions.h"
 
-#define H3P_ELITE_BIPED "h3\\characters\\mp_sangheili"
+#define H3P_ELITE_BIPED "h3\\characters\\mp_elite"
+#define H3P_ELITE_MODEL "objects\\characters\\elite\\mp_elite\\mp_elite"
 
 enum
 {
 	H3P_MODELS = 2,     /* h3_spartan.h's H3_MODEL_SPARTAN, H3_MODEL_ELITE */
+
+	/* the Elite's tags, from the players' first */
+	H3P_TAG_BIPED = 0,
+	H3P_TAG_COLLISION,
+	H3P_TAG_GRAPH,
+	H3P_TAGS,
 };
 
 static struct
 {
-	long kit_biped;
+	long kit_biped, kit_collision;
+	struct h3_cache *cache;
 	boolean made[H3P_MODELS];
 	struct h2w_model models[H3P_MODELS];
+	/* the Elite's own model, collision model and graph (its graph NULL: the
+	Spartan's, on the kit cyborg's bones) */
+	struct h3c_species elite;
 } h3p;
 
 H2_ALIGN static boolean h3p_on(void)
@@ -56,10 +73,89 @@ H2_ALIGN static boolean h3p_on(void)
 #endif
 }
 
-/* the bipeds made beside the kit's (the Elite's) */
+/* the tags made beside the kit's (the Elite's biped, collision model and graph) */
 H2_ALIGN static long h3p_tag_count(void)
 {
-	return h3p.made[H3_MODEL_ELITE] ? 1 : 0;
+	return !h3p.made[H3_MODEL_ELITE] ? 0 : h3p.elite.graph ? H3P_TAGS : 1;
+}
+
+H2_ALIGN static void h3p_tag_name(long index, unsigned long *group, char *text, long size)
+{
+	*group = index == H3P_TAG_COLLISION ? 'coll' : index == H3P_TAG_GRAPH ? 'antr' : 'bipd';
+	snprintf(text, (size_t)size, "%s", H3P_ELITE_BIPED);
+}
+
+H2_ALIGN static void h3p_free(void)
+{
+	h2_graph_free(h3p.elite.graph);
+	memset(&h3p, 0, sizeof(h3p));
+	h3p.kit_biped = h3p.kit_collision = NONE;
+}
+
+/* the Elite's own skeleton and markers, as the map's model has them, and what
+his model names: FALSE if they cannot be read. A model of more nodes than are
+skinned here has its fingers let go: held closed on a weapon, h3_spartan.c */
+H2_ALIGN static boolean h3p_elite_skeleton(struct h3_cache *cache, struct h3_spartan_skeleton *skeleton, struct h2w_model *m)
+{
+	static char const *const hands[][2] = { { "right hand elite", "right hand" }, { "left hand elite", "left hand" },
+		{ "left hand", "left hand cyborg" }, { "left hand", "left hand marine" } };
+	char const *setting = getenv("HALO_H3_ELITE_OWN_GRAPH");
+	struct h3c_species *elite = &h3p.elite;
+	struct h3_cache_tag hlmt, mode;
+	unsigned long nodes = 0;
+	long node_count = 0, n, k;
+	short node_map[H3_SPARTAN_MAXIMUM_NODES];
+
+	if (setting && !atoi(setting))
+		return FALSE;
+	memset(elite, 0, sizeof(*elite));
+	snprintf(elite->name, sizeof(elite->name), "the players' Elite");
+	elite->first_biped = NONE;
+	elite->inheriting = TRUE;
+	elite->hlmt = h3_cache_find_tag(cache, 'hlmt', H3P_ELITE_MODEL);
+	if (elite->hlmt == NONE || !h3_cache_tag_get(cache, elite->hlmt, &hlmt) || !hlmt.address)
+		return FALSE;
+	elite->mode = h3_cache_reference(cache, hlmt.address + H3C_HLMT_MODE);
+	elite->coll = h3_cache_reference(cache, hlmt.address + H3C_HLMT_COLL);
+	elite->jmad = h3_cache_reference(cache, hlmt.address + H3C_HLMT_JMAD);
+	if (elite->mode == NONE || elite->jmad == NONE || !h3_cache_tag_get(cache, elite->mode, &mode) || mode.group_tag != 'mode' ||
+		!h3_cache_block(cache, mode.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &node_count, &nodes) || node_count < 1 ||
+		node_count > H3_SPARTAN_MAXIMUM_NODES)
+	{
+		return FALSE;
+	}
+	h3w_model_nodes_add(m, cache, elite->mode, mode.address, nodes, node_count, NULL, H2W_MAXIMUM_NODES, node_map);
+	/* (this engine's names for the hands, where the model has none so named) */
+	for (k = 0; k < (long)(sizeof(hands) / sizeof(hands[0])); k++)
+	{
+		long found = NONE;
+
+		for (n = 0; n < m->marker_count; n++)
+		{
+			if (!strcmp(m->markers[n].name, hands[k][1]))
+				break;
+			if (found == NONE && !strcmp(m->markers[n].name, hands[k][0]))
+				found = n;
+		}
+		if (n == m->marker_count && found != NONE && m->marker_count < H2W_MAXIMUM_MARKERS)
+		{
+			m->markers[m->marker_count] = m->markers[found];
+			snprintf(m->markers[m->marker_count++].name, sizeof(m->markers[0].name), "%s", hands[k][1]);
+		}
+	}
+	/* (found on region 0, "body", whose one permutation every Elite wears) */
+	for (n = 0; n < m->marker_count; n++)
+		m->markers[n].permutation_plus1 = 1;
+	memset(skeleton, 0, sizeof(*skeleton));
+	skeleton->node_count = (short)m->node_count;
+	for (n = 0; n < m->node_count; n++)
+	{
+		snprintf(skeleton->names[n], sizeof(skeleton->names[n]), "%s", m->nodes[n].name);
+		skeleton->parents[n] = m->nodes[n].parent;
+		skeleton->inverse[n][0] = m->nodes[n].scale;
+		memcpy(&skeleton->inverse[n][1], m->nodes[n].inverse, sizeof(m->nodes[n].inverse));
+	}
+	return m->node_count > 1;
 }
 
 /* the kit cyborg model's nodes and markers: the skeleton the models are
@@ -227,10 +323,11 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 	static char const *const names[H3P_MODELS] = { "Spartan", "Elite" };
 	short model;
 
-	memset(&h3p, 0, sizeof(h3p));
-	h3p.kit_biped = NONE;
+	h3p_free();
 	if (!h3p_on() || !cache || !kit)
 		return;
+	h3p.cache = cache;
+	h3p.kit_collision = scene_pack_find(kit, 'coll', "characters\\cyborg\\cyborg");
 	h3p.kit_biped = scene_pack_find(kit, 'bipd', "characters\\cyborg_mp\\cyborg_mp");
 	if (h3p.kit_biped == NONE)
 		return;
@@ -244,11 +341,18 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		char why[H3_SPARTAN_WHY_SIZE];
 		short slot, choice, region_of_slot = 0;
 		long i, added = 0;
-		boolean ok = FALSE;
+		boolean ok = FALSE, own = FALSE;
 
 		why[0] = 0;
 		h2w_model_begin(m);
-		if (!skeleton || !catalog || !h3p_kit_skeleton(kit, skeleton, m))
+		/* (the Elite on his own bones, his graph made on them; where it cannot be, on the kit's as the Spartan) */
+		if (skeleton && model == H3_MODEL_ELITE)
+		{
+			own = h3p_elite_skeleton(cache, skeleton, m) && h3c_graph_make(cache, &h3p.elite, m);
+			if (!own)
+				h2w_model_begin(m);
+		}
+		if (!skeleton || !catalog || (!own && !h3p_kit_skeleton(kit, skeleton, m)))
 		{
 			platform_log("h3 players: the kit's cyborg model is not as expected: the kit's cyborg stays");
 			goto next;
@@ -319,9 +423,9 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 			goto next;
 		}
 		ok = TRUE;
-		platform_log("h3 players: the %s: %ld triangles, %d materials, %ld regions, on the kit cyborg's %ld nodes and %ld markers "
+		platform_log("h3 players: the %s: %ld triangles, %d materials, %ld regions, on %s %ld nodes and %ld markers "
 			"(model %ld)", names[model], sp->triangles, (int)sp->material_count, build->models[m->model].regions ?
-			build->models[m->model].regions->count : 1, m->node_count, m->marker_count, m->model);
+			build->models[m->model].regions->count : 1, own ? "its own" : "the kit cyborg's", m->node_count, m->marker_count, m->model);
 
 next:
 		h3p.made[model] = ok;
@@ -333,8 +437,55 @@ next:
 	}
 }
 
-/* (h3_characters.c's write) the models' nodes and markers, the Elite's biped
-(tag: the level's index of it); the Spartan's model the kit biped's */
+/* the Elite's own collision model and graph written, his biped (at root)
+given them and the nodes the engine keeps by index */
+H2_ALIGN static void h3p_elite_write(struct region *r, unsigned long instances, long tag, unsigned long root)
+{
+	struct h2w_model const *m = &h3p.models[H3_MODEL_ELITE];
+	struct h2_biped_host host;
+	struct biped_definition *d;
+	unsigned long made;
+	short n;
+
+	if (h3p.kit_collision == NONE)
+	{
+		unsigned long id = read32(region_at(r, root + offsetof(struct biped_definition, object.collision_model) + 12));
+
+		h3p.kit_collision = id != 0xFFFFFFFFUL ? (long)(id & 0xFFFF) : NONE;
+	}
+	if (h3c_collision_write(r, instances, tag + H3P_TAG_COLLISION, h3p.cache, &h3p.elite, m, h3p.kit_collision))
+		region_reference(r, root + offsetof(struct biped_definition, object.collision_model), 'coll', tag_id(tag + H3P_TAG_COLLISION));
+	else if (h3p.kit_collision != NONE && !r->b.failed)
+	{
+		/* (its nodes are the cyborg's: a shot would find the wrong bone) */
+		platform_log("h3 players: the Elite's collision model could not be made: the kit cyborg's");
+		made = h2w_tag_copy(r, h2w_root(r, instances, h3p.kit_collision), sizeof(struct collision_model), 'coll');
+		if (!r->b.failed)
+			h3c_set_root(r, instances, tag + H3P_TAG_COLLISION, made);
+	}
+	memset(&host, 0, sizeof(host));
+	host.context = r;
+	host.alloc = h3c_host_alloc;
+	host.at = h3c_host_at;
+	host.block = h3c_host_block;
+	host.data = h3c_host_data;
+	host.failed = h3c_host_failed;
+	host.link = r->link;
+	made = r->b.failed ? 0 : h2_graph_write(h3p.elite.graph, &host);
+	if (!made || r->b.failed)
+		return;
+	h3c_set_root(r, instances, tag + H3P_TAG_GRAPH, made);
+	region_reference(r, root + offsetof(struct biped_definition, object.animation_graph), 'antr', tag_id(tag + H3P_TAG_GRAPH));
+	d = (struct biped_definition *)region_at(r, root);
+	n = h2w_model_node(m, "pelvis");
+	d->biped.runtime_pelvis_node_index = n != NONE ? n : 0;
+	n = h2w_model_node(m, "head");
+	d->biped.runtime_head_node_index = n != NONE ? n : 0;
+}
+
+/* (h3_characters.c's write) the models' nodes and markers, the Elite's biped,
+collision model and graph (tag: the level's index of the first); the
+Spartan's model the kit biped's */
 H2_ALIGN static void h3p_write(struct region *r, unsigned long instances, long tag, long model_first)
 {
 	short model;
@@ -359,19 +510,21 @@ H2_ALIGN static void h3p_write(struct region *r, unsigned long instances, long t
 			write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * tag + 20), r->link + root);
 		}
 		region_reference(r, root + offsetof(struct biped_definition, object.model), 'mode', tag_id(model_first + m->model));
+		if (model == H3_MODEL_ELITE && h3p.elite.graph)
+			h3p_elite_write(r, instances, tag, root);
 	}
-	platform_log("h3 players: written: the Spartan %s, the Elite %s", h3p.made[H3_MODEL_SPARTAN] ? "the kit's cyborg_mp's model" : "not made",
-		h3p.made[H3_MODEL_ELITE] ? "a biped of its own" : "not made");
+	platform_log("h3 players: written: the Spartan %s, the Elite %s%s", h3p.made[H3_MODEL_SPARTAN] ? "the kit's cyborg_mp's model" : "not made",
+		h3p.made[H3_MODEL_ELITE] ? "a biped of its own" : "not made", h3p.elite.graph ? ", with its own graph" : "");
 }
 
 /* (h3_level.c, after the kit biped is given Halo 3's graph and rules) the
-Elite's biped given the same graph */
+Elite's biped given the same graph, where he has none of his own */
 H2_ALIGN static void h3p_graph(struct region *r, unsigned long instances, long tag)
 {
 	unsigned long kit_root, root;
 	unsigned long id;
 
-	if (!h3p.made[H3_MODEL_ELITE] || h3p.kit_biped == NONE || !(kit_root = h2w_root(r, instances, h3p.kit_biped)) ||
+	if (!h3p.made[H3_MODEL_ELITE] || h3p.elite.graph || h3p.kit_biped == NONE || !(kit_root = h2w_root(r, instances, h3p.kit_biped)) ||
 		!(root = h2w_root(r, instances, tag)))
 	{
 		return;
