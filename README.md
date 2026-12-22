@@ -42,7 +42,7 @@
 
 <p align="center"><img src="docs/screenshots/hero.jpg" width="820" alt="Chupathingy in a multiplayer game"></p>
 
-Chupathingy plays Halo: Combat Evolved on your PC, Mac, Steam Deck, phone and a growing list of consoles, all in the same online games. On Windows, Mac and Linux it plays Halo 2 (beta) and Halo 3 (early) too. We want it to be the best place to play Halo content: the Xbox games, Halo PC and Custom Edition maps, MCC's Workshop, and the mods people have made over twenty years.
+Chupathingy plays Halo: Combat Evolved on your PC, Mac, Steam Deck, phone and a growing list of consoles, all in the same online games. On Windows, Mac and Linux it plays Halo 2 (Beta) and Halo 3 (Beta) too. We want it to be the best place to play Halo content: the Xbox games, Halo PC and Custom Edition maps, MCC's Workshop, and the mods people have made over twenty years.
 
 It plays like the Xbox game. Everything extra is a setting. You need your own copy of the game: Chupathingy never includes or downloads Microsoft's files.
 
@@ -78,7 +78,7 @@ You need your own copy of each game. Chupathingy doesn't include their files. Wh
 <img src="docs/screenshots/game-project-ark-halo-3.jpg" width="49%" alt="Halo 3 in Project Ark">
 </p>
 
-- **Halo 2 (beta) and Halo 3 (early), with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine. Multiplayer, online, in the same game list as everything else. Off until you pick one: bring your own copy (MCC on Steam, or the Xbox and Xbox 360 maps), then pick it in PLAY. Many of the Halo 2 rules were written from what [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) shows Halo 2 does. Screenshots by Lord BirchWood. [How](docs/halo2.md).
+- **Halo 2 (Beta) and Halo 3 (Beta), with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine. Multiplayer, online, in the same game list as everything else. Off until you pick one: bring your own copy (MCC on Steam, or the Xbox and Xbox 360 maps), then pick it in PLAY. Many of the Halo 2 rules were written from what [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) shows Halo 2 does. Screenshots by Lord BirchWood. [How](docs/halo2.md).
 
 <p align="center">
 <img src="docs/screenshots/game-mcc-workshop.jpg" width="49%" alt="Combat Revolved, a Workshop campaign from MCC, in game">
@@ -94,7 +94,7 @@ You need your own copy of each game. Chupathingy doesn't include their files. Wh
 </p>
 
 - **Halo CE+ Xbox.** VKMT's map pack, with its own menus. Put it in `assets_halo/cex` and pick it on the setup screen.
-- **Stubbs the Zombie.** Early, and off until you pick it. Put your Stubbs Xbox maps in `assets_stubbs/maps` and pick it on the setup screen. [How](docs/stubbs.md).
+- **Stubbs the Zombie (Beta).** Off until you pick it. Put your Stubbs Xbox maps in `assets_stubbs/maps` and pick it on the setup screen. [How](docs/stubbs.md).
 
 <p align="center">
 <img src="docs/screenshots/game-shadowrun.jpg" width="49%" alt="The Shadowrun prototype, with its own HUD">

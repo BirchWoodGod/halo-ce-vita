@@ -42,7 +42,7 @@ Found something that isn't here? Post it in #bug-reports on the
 
 ## Halo 3
 
-- Halo 3 is early: the campaign, multiplayer and its menus all have gaps
+- Halo 3 is a beta: the campaign, multiplayer and its menus all have gaps
   ([#3391](https://github.com/ChupathingyCE/chupathingyce/issues/3391)).
 - With MCC's files, the loading screen shows no level name, and the
   announcer is silent.
