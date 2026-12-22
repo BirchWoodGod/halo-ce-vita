@@ -241,11 +241,20 @@ static int last_pad_scheme = 1;
 /* split screen (halo_keyboard_prompts_player): the first player's own
 devices are the keyboard, the mouse and the first port's pad; which of them
 he used last (-1: none yet), whatever the other players' pads do. The port
-sdl_gamepad_state is reading, and whether the first port has a pad */
+sdl_gamepad_state is reading, and the first port's pad (NULL none) */
 static int first_player_scheme = -1;
 static int gamepad_state_port;
-static BOOL first_port_has_pad;
-#define FIRST_PLAYER_USED(scheme) (first_player_scheme = (scheme))
+static SDL_Gamepad *first_port_pad;
+/* the pad he may have used last, and its scheme: a pad's port can change
+after it is used (the launcher's screen, platform_input_scheme_used, has no
+ports; one pad is the first port's until a second player joins, and its A
+can still be down from the launcher as the game starts), so it counts for
+the first player only while it is the first port's pad, at the time his
+prompts are asked for (halo_keyboard_prompts_player) */
+static SDL_Gamepad *first_player_pad_pending;
+static int first_player_pad_pending_scheme;
+#define FIRST_PLAYER_USED(scheme) (first_player_scheme = (scheme), first_player_pad_pending = NULL)
+#define FIRST_PLAYER_PAD_USED(pad, scheme) (first_player_pad_pending = (pad), first_player_pad_pending_scheme = (scheme))
 #else
 #define FIRST_PLAYER_USED(scheme) ((void)0)
 #endif
@@ -330,7 +339,12 @@ void platform_input_scheme_used(void *gamepad)
 		last_input_scheme = 0;
 	}
 	last_input_seen = TRUE;
-	FIRST_PLAYER_USED(last_input_scheme);
+#ifdef HALO_HALO2
+	if (gamepad)
+		FIRST_PLAYER_PAD_USED((SDL_Gamepad *)gamepad, last_input_scheme);
+	else
+#endif
+		FIRST_PLAYER_USED(last_input_scheme);
 }
 
 /* collects the motion the game has not asked for yet; motion that nobody
@@ -1153,7 +1167,8 @@ int halo_keyboard_prompts_player(int local_player_index)
 		per_player = !(SDL_getenv("HALO_PROMPTS_PER_PLAYER") && !atoi(SDL_getenv("HALO_PROMPTS_PER_PLAYER")));
 	if (!per_player || prompt_scheme_named(config_string("debug.prompt_device")) >= 0 || !config_boolean("input.keyboard_prompts"))
 		return halo_keyboard_prompts();
-	scheme = first_player_scheme >= 0 ? first_player_scheme : first_port_has_pad ? 1 : 0;
+	scheme = first_player_pad_pending && first_player_pad_pending == first_port_pad ? first_player_pad_pending_scheme :
+		first_player_scheme >= 0 ? first_player_scheme : first_port_pad ? 1 : 0;
 	keys = scheme == 0;
 	if (logged != (keys | (halo_keyboard_prompts() ? 2 : 0)) && SDL_getenv("HALO_CONTROLS_LOG"))
 	{
@@ -3220,7 +3235,7 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 			last_input_seen = TRUE;
 #ifdef HALO_HALO2
 			if (gamepad_state_port == 0)
-				first_player_scheme = last_input_scheme;
+				FIRST_PLAYER_PAD_USED(gamepad, last_input_scheme);
 #endif
 #ifdef GAMEPAD_IDS_AND_NAMES
 			last_used_gamepad = SDL_GetGamepadID(gamepad);
@@ -3478,7 +3493,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		}
 #ifdef HALO_HALO2
 		gamepad_state_port = 0;
-		first_port_has_pad = port_gamepad(gamepads, count, 0) != NULL;
+		first_port_pad = port_gamepad(gamepads, count, 0);
 #endif
 		if (port_gamepad(gamepads, count, 0))
 			sdl_gamepad_state(gamepads[0], &state->Gamepad);
@@ -3572,7 +3587,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			last_input_scheme = last_pad_scheme = 1;
 			last_input_seen = TRUE;
 			if (test_port == 0)
-				first_player_scheme = 1;
+				FIRST_PLAYER_USED(1);
 		}
 	}
 #endif
