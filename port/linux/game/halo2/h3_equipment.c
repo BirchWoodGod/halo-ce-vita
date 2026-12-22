@@ -237,6 +237,8 @@ struct h3e_kind
 	real_vector3d marker_forward[H3E_MAXIMUM_MARKERS];
 	char creation_name[96], explosion_name[96];
 	long creation_tag, explosion_tag;
+	char blast_name[96];             /* (its device's own small explosion as it is destroyed at its end) */
+	long blast_tag;
 	/* (round 22) the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
 	the body's and the shield's most vitality (45 and 200), the shield's stun (5 s) and recharge time
 	(0.1 s), its depleted and recharging effects (fx\shield_collapse, fx\shield_recharge: h3_effects.inc
@@ -567,6 +569,28 @@ static void h3e_markers_read(struct h3_cache *cache, long model_tag, struct h3e_
 	}
 }
 
+/* the small explosion a deployed device ends in: its model's damage information (hlmt 0x88, its sections at 0x68:
+0x2C each, their responses at 0xC: 0x88 each - as h3_cache.c gives the tag, not the disc's places) destroys it as its
+time runs out, and the response to that names two
+effects, a blast (0x10) and the device's own transition (0x20: its explosion_name). NONE where the first section's
+response names no two (the deployable cover's). HALO_H3_EQUIPMENT_BLAST=0: NONE */
+long h3_equipment_blast(struct h3_cache *cache, long model_tag)
+{
+	struct h3_cache_tag model;
+	unsigned long info, sections, responses;
+	long count;
+
+	if (h3e_setting_off("HALO_H3_EQUIPMENT_BLAST") || !h3_cache_tag_get(cache, model_tag, &model) || model.group_tag != 'hlmt' || !model.address ||
+		!h3_cache_block(cache, model.address + 0x88, 0xA4, &count, &info) || count < 1 ||
+		!h3_cache_block(cache, info + 0x68, 0x2C, &count, &sections) || count < 1 ||
+		!h3_cache_block(cache, sections + 0xC, 0x88, &count, &responses) || count < 1 ||
+		h3_cache_read32(cache, responses + 0x10) != 'effe' || h3_cache_read32(cache, responses + 0x20) != 'effe')
+	{
+		return NONE;
+	}
+	return h3_cache_reference(cache, responses + 0x10);
+}
+
 /* the deployed object's own effects' names (h3_effects.inc makes each
 "h3\\<its tag's name>": h3fx_equipment_purposes) - its attachments'
 effects (obje 0xBC, 0x20 each: the reference at 0), its creation effect
@@ -578,9 +602,16 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 	unsigned long elements;
 
 	kind->effect_count = 0;
-	kind->creation_name[0] = kind->explosion_name[0] = 0;
+	kind->creation_name[0] = kind->explosion_name[0] = kind->blast_name[0] = 0;
+	kind->blast_tag = NONE;
 	if (h3e_setting_off("HALO_H3_EQUIPMENT_FX"))
 		return;
+	{
+		long blast = h3_equipment_blast(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL));
+
+		if (blast != NONE && h3_cache_tag_name(cache, blast))
+			snprintf(kind->blast_name, sizeof(kind->blast_name), "h3\\%s", h3_cache_tag_name(cache, blast));
+	}
 	if (h3_cache_block(cache, d->address + 0xBC, 0x20, &count, &elements))
 	{
 		for (k = 0; k < count && kind->effect_count < H3E_MAXIMUM_EFFECTS; k++)
@@ -889,6 +920,7 @@ static void h3e_resolve(void)
 			}
 			kind->creation_tag = kind->creation_name[0] ? tag_loaded('effe', kind->creation_name) : NONE;
 			kind->explosion_tag = kind->explosion_name[0] ? tag_loaded('effe', kind->explosion_name) : NONE;
+			kind->blast_tag = kind->blast_name[0] ? tag_loaded('effe', kind->blast_name) : NONE;
 			/* (round 22: the cover's shield's effects, and its model's shield region by name) */
 			kind->cover_depleted_tag = kind->cover_depleted_name[0] ? tag_loaded('effe', kind->cover_depleted_name) : NONE;
 			kind->cover_recharging_tag = kind->cover_recharging_name[0] ? tag_loaded('effe', kind->cover_recharging_name) : NONE;
@@ -1179,9 +1211,13 @@ static void h3e_end_effect(struct h3e_deployed *d, struct object_datum const *ob
 	real_point3d at = object->object.position;
 	real_vector3d up = object->object.up;
 
-	if (d->ended || kind->explosion_tag == NONE)
+	if (d->ended || (kind->explosion_tag == NONE && kind->blast_tag == NONE))
 		return;
 	d->ended = TRUE;
+	if (kind->blast_tag != NONE)
+		effect_new_unattached_from_markers(kind->blast_tag, NONE, NULL, 1, markers, &at, &up, 1.0f, 1.0f, NULL, NULL, FALSE);
+	if (kind->explosion_tag == NONE)
+		return;
 	effect_new_unattached_from_markers(kind->explosion_tag, NONE, NULL, 1, markers, &at, &up, 1.0f, 1.0f, NULL, NULL, FALSE);
 	if (h3e_log())
 		platform_log("h3 equipment: %s: its end effect %s at %.2f %.2f %.2f", kind->name, kind->explosion_name, at.x, at.y, at.z);
@@ -1931,6 +1967,13 @@ static void h3e_deployed_update(void)
 					h3e_effect_play(d, kind->cover_depleted_tag);
 				}
 				h3e_end_effect(d, object);
+				/* (its blast destroys it: gone with its dome and its glow, not held to the end of its duration) */
+				if (kind->blast_tag != NONE)
+				{
+					platform_log("h3 equipment: %s destroyed at tick %ld (%.1f s)", kind->name, (long)game_time_get(), seconds);
+					h3e_deployed_delete(d);
+					continue;
+				}
 				if (d->animation != H3E_ANIMATION_NONE && h3e_animation_start(d, "any:collapse"))
 					d->animation = H3E_ANIMATION_COLLAPSE;
 			}
@@ -2026,6 +2069,70 @@ static void h3_team_colours_update(void)
 
 /* ---------- public code: the game */
 
+/* ---------- the level's own effects */
+
+enum { H3E_LEVEL_EFFECTS = 128 };
+
+static struct
+{
+	long count, seen_scenario;
+	boolean resolved;
+	struct
+	{
+		char name[128];
+		real_point3d point;
+		real_vector3d forward;
+		long tag, effect;
+	} places[H3E_LEVEL_EFFECTS];
+} h3e_level;
+
+void h3_level_effects_clear(void)
+{
+	memset(&h3e_level, 0, sizeof(h3e_level));
+	h3e_level.seen_scenario = NONE;
+}
+
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3])
+{
+	long i = h3e_level.count;
+
+	if (i >= H3E_LEVEL_EFFECTS || strlen(effect) >= sizeof(h3e_level.places[0].name))
+		return;
+	snprintf(h3e_level.places[i].name, sizeof(h3e_level.places[i].name), "%s", effect);
+	h3e_level.places[i].point.x = point[0], h3e_level.places[i].point.y = point[1], h3e_level.places[i].point.z = point[2];
+	h3e_level.places[i].forward.i = forward[0], h3e_level.places[i].forward.j = forward[1], h3e_level.places[i].forward.k = forward[2];
+	h3e_level.places[i].tag = h3e_level.places[i].effect = NONE;
+	h3e_level.count++;
+}
+
+/* each played again as it ends, for as long as the level is */
+static void h3e_level_effects_update(void)
+{
+	char const *markers[1] = { "" };
+	long i, found = 0;
+
+	if (h3e_level.count == 0 || !h3_level_direct_loaded() || game_time_get() < 2 || h3e_setting_off("HALO_H3_LEVEL_FX"))
+		return;
+	if (!h3e_level.resolved || h3e_level.seen_scenario != global_scenario_index)
+	{
+		h3e_level.resolved = TRUE;
+		h3e_level.seen_scenario = global_scenario_index;
+		for (i = 0; i < h3e_level.count; i++)
+		{
+			h3e_level.places[i].tag = tag_loaded('effe', h3e_level.places[i].name);
+			h3e_level.places[i].effect = NONE;
+			found += h3e_level.places[i].tag != NONE;
+		}
+		platform_log("h3 level: %ld of the level's %ld own effects found", found, h3e_level.count);
+	}
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		if (h3e_level.places[i].tag != NONE && (h3e_level.places[i].effect == NONE || !datum_try_and_get(effect_data, h3e_level.places[i].effect)))
+			h3e_level.places[i].effect = effect_new_unattached_from_markers(h3e_level.places[i].tag, NONE, NULL, 1, markers,
+				&h3e_level.places[i].point, &h3e_level.places[i].forward, 1.0f, 1.0f, NULL, NULL, FALSE);
+	}
+}
+
 void h3_equipment_update(void)
 {
 	static long seen_serial = NONE;
@@ -2038,6 +2145,7 @@ void h3_equipment_update(void)
 	h3_team_colours_update();
 	/* (round 14: the spike's and firebomb's detonations) */
 	h3_grenades_update();
+	h3e_level_effects_update();
 	if (!h3e.any || !h3_level_direct_loaded())
 		return;
 	/* (a level begun again - a death in the campaign, a new round -: the
@@ -2417,6 +2525,24 @@ boolean h3_equipment_test_command(
 
 void h3_equipment_clear(void)
 {
+}
+
+void h3_level_effects_clear(void)
+{
+}
+
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3])
+{
+	(void)effect;
+	(void)point;
+	(void)forward;
+}
+
+long h3_equipment_blast(struct h3_cache *cache, long model_tag)
+{
+	(void)cache;
+	(void)model_tag;
+	return NONE;
 }
 
 short h3_equipment_gather(

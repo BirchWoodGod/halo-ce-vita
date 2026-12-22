@@ -515,6 +515,7 @@ void h2_item_physics_trace(long object_index);
 /* (render_sprite.c's build_sprite flag for a Halo 2 particle, past the engine's own: h2_particle_draw.c) */
 #define H2_BUILD_SPRITE_TRUE_ASPECT_BIT 8
 #define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
+#define H3_EFFECT_SCREEN_MARK (('h' << 24) | ('3' << 16) | ('s' << 8) | 'e')
 #define H2_EMISSION_SHAPE_SPRAYER 0
 #define H2_EMISSION_SHAPE_DISC 1
 #define H2_EMISSION_SHAPE_GLOBE 2

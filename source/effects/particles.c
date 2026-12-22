@@ -739,7 +739,7 @@ static boolean particle_update_physics(
 	{
 		boolean settled = FALSE;
 		struct point_physics_definition *physics = point_physics_definition_get(definition->physics.index);
-
+HALO2(		{ extern boolean halo3_mode_active(void); extern int h2_particle_style_motion(void const *definition, float velocity[3], float dt); if (particle->object_index != NONE && halo3_mode_active()) h2_particle_style_motion(definition, &particle->translational_velocity.i, dt); } /* port: the gravity and air friction of a Halo 3 particle attached to an object (a free one's: below) */)
 		if (particle->object_index == NONE)
 		{
 			real_vector3d collision_normal;

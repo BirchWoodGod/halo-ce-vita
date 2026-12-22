@@ -543,6 +543,18 @@ real h3_spec_vehicle_boost_scale(long vehicle_index)
 		TEST_FLAG(driver->unit.control_flags, _unit_control_throw_grenade_bit) ? rule->boost_top / 5.0f : 1.0f;
 }
 
+/* (h2_vehicle_boost.c, a vehicle's boost for its effects) whether its driver holds its boost now */
+boolean h3_spec_vehicle_boosting(long vehicle_index)
+{
+	struct unit_datum *vehicle, *driver;
+	struct sv_rule const *rule;
+
+	return sv_on() && vehicle_index != NONE && (vehicle = (struct unit_datum *)object_try_and_get(vehicle_index)) != NULL &&
+		vehicle->object.type == _object_type_vehicle && (rule = sv_rule_of(vehicle->definition_index)) != NULL && rule->boost != SV_BOOST_NONE &&
+		(driver = sv_player_driver(vehicle)) != NULL && (TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
+		TEST_FLAG(driver->unit.control_flags, _unit_control_throw_grenade_bit));
+}
+
 /* (vehicles.c / h2_vehicle_physics.c, after the force model's update of a moving vehicle) */
 void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 {
@@ -2409,6 +2421,12 @@ real h3_spec_vehicle_boost_scale(long vehicle_index)
 {
 	(void)vehicle_index;
 	return 1.0f;
+}
+
+boolean h3_spec_vehicle_boosting(long vehicle_index)
+{
+	(void)vehicle_index;
+	return FALSE;
 }
 
 boolean h3_spec_vehicle_ejection_own(long vehicle_index)

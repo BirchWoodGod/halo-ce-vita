@@ -1281,6 +1281,7 @@ H2_ALIGN static long models_load_weapon_pairs(struct models_load_context *c, str
 		MODELS_PAIR(&h2w.grenades[i], models_load_find(c, h2w_grenades[i].ce, 'eqip'), offsetof(struct item_definition, object.model) + 12);
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 		MODELS_PAIR(&h2w.powerups[i], models_load_find(c, h2w_powerups[i].ce, 'eqip'), offsetof(struct item_definition, object.model) + 12);
+	MODELS_PAIR(&h2w.custom_powerup, models_load_find(c, H3_CUSTOM_POWERUP_NAME, 'eqip'), offsetof(struct item_definition, object.model) + 12);
 	for (i = 0; i < h2v.count; i++)
 	{
 		snprintf(name, sizeof(name), "h2\\vehicles\\%s", h2v.vehicles[i]->name);
@@ -1651,6 +1652,7 @@ H2_ALIGN static long models_load_weapon_pairs_made(struct models_weapon_pair *pa
 		MODELS_PAIR_MADE(&h2w.grenades[i]);
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 		MODELS_PAIR_MADE(&h2w.powerups[i]);
+	MODELS_PAIR_MADE(&h2w.custom_powerup);
 	for (i = 0; i < h2v.count; i++)
 		MODELS_PAIR_MADE(&h2v.vehicles[i]->model);
 	for (i = 0; i < h2v.debris_count; i++)

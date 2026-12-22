@@ -565,7 +565,7 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 		/* (a material of its self-illumination alone - an assault rifle's
 		display: its map, tinted, added; as h2w_digit_shader's) */
 		sh->group = 'schi';
-		sh->blend = 3;
+		sh->blend = m->plasma ? 0 : 3;
 		snprintf(sh->path, sizeof(sh->path), "%s", path);
 		return (short)build->shader_count++;
 	}
@@ -785,6 +785,25 @@ H2_ALIGN static void h3w_model_done(struct h3_cache *cache, long mode_tag, struc
 		return;
 	}
 	h3_spartan_free(sp);
+}
+
+/* the most nodes a first-person arms model may keep so that the gun's own (render model tag gun) all fit after them: the
+Spartan's 37 and the needler's 15, a needle each, are more than this engine skins, and a node past its last has none - its
+needle flew off. The arms' fingertips move with their fingers instead */
+H2_ALIGN static long h3w_arms_node_limit(struct h3_cache *cache, long gun)
+{
+	struct h3_cache_tag t;
+	long count = 0;
+	unsigned long nodes = 0;
+
+	if (getenv("HALO_H3_ARMS_FOLD") && !atoi(getenv("HALO_H3_ARMS_FOLD")))
+		return 0;
+	if (!h3_cache_tag_get(cache, gun, &t) || t.group_tag != 'mode' ||
+		!h3_cache_block(cache, t.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &count, &nodes) || count < 1 || count >= H2W_MAXIMUM_NODES)
+	{
+		return 0;
+	}
+	return H2W_MAXIMUM_NODES - count;
 }
 
 /* a Halo 3 render model's nodes and markers added to m (h3w_model_add_look; h3_players.inc: the Elite's own), node_map
@@ -1130,6 +1149,10 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 	struct h2w_graph *graph;
 	unsigned long group_tag, address, nodes, animations, screens = 0;
 	long node_count, animation_count, screen_count = 0, i, k;
+	/* (by node: 1 its rotation, 2 its translation, 4 its scale) */
+	unsigned char ammunition_nodes[2][H2W_MAXIMUM_GRAPH_NODES];
+	boolean ammunition_still = !getenv("HALO_H3_AMMUNITION_STILL") || atoi(getenv("HALO_H3_AMMUNITION_STILL"));
+	boolean ammunition_on = !getenv("HALO_H3_AMMUNITION_ANIMATION") || atoi(getenv("HALO_H3_AMMUNITION_ANIMATION"));
 
 	if (!(source->tag_get)(source->context, jmad, &group_tag, &address) || group_tag != 'jmad' ||
 		!source->block(source->context, address + layout->nodes, layout->node_size, &node_count, &nodes) ||
@@ -1236,6 +1259,50 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 	}
 	for (k = 0; k < H2W_FIRST_PERSON_SLOTS; k++)
 		graph->slots[0][k] = graph->slots[1][k] = NONE;
+	/* the nodes each set's ammunition animation moves (the needler's needles): a replacement in Halo 3 as in Halo 2,
+	made an overlay on the model's own pose of them, so the base animations leave them there (h2w_graph_make) - in what it
+	holds alone: it moves and scales a needle, and the needle's turn stays the base animations'.
+	HALO_H3_AMMUNITION_STILL=0: they leave the turn too, as before */
+	memset(ammunition_nodes, 0, sizeof(ammunition_nodes));
+	for (i = 0; i < animation_count && ammunition_on; i++)
+	{
+		unsigned long entry = animations + layout->animation_size * (unsigned long)i;
+		unsigned char const *e = source->at(source->context, entry, layout->animation_size);
+		char name[64];
+		struct h2w_samples s;
+		short frames;
+		long n;
+		int set;
+
+		if (!e || e[layout->a_type] != 2)
+			continue;
+		frames = read16(e + layout->a_frames);
+		source->string(source->context, read32(e), name, sizeof(name));
+		if (!strcmp(name, "first_person:ammunition"))
+			set = 0;
+		else if (!strcmp(name, "first_person:dual:ammunition"))
+			set = 1;
+		else
+			continue;
+		if (!h3w_animation_decode(source, entry, node_count, frames, &s))
+			continue;
+		for (n = 0; n < graph->node_count; n++)
+		{
+			short from = graph->nodes[n].source;
+
+			if (!(s.rotation[from] && s.rotation_animated[from]) && !(s.translation[from] && s.translation_animated[from]) &&
+				!(s.scale[from] && s.scale_animated[from]))
+				continue;
+			ammunition_nodes[set][n] = !ammunition_still ? 7 : (unsigned char)((s.rotation[from] ? 1 : 0) | (s.translation[from] ? 2 : 0) |
+				(s.scale[from] ? 4 : 0));
+			if (getenv("HALO_H2_DEBUG") && n < graph->node_count)
+				fprintf(stderr, "h3 weapons: ammunition: %s: rotation %s, translation %s, scale %s\n", graph->nodes[n].name,
+					!s.rotation[from] ? "none" : s.rotation_animated[from] ? "moves" : "still",
+					!s.translation[from] ? "none" : s.translation_animated[from] ? "moves" : "still",
+					!s.scale[from] ? "none" : s.scale_animated[from] ? "moves" : "still");
+		}
+		h2w_samples_free(&s);
+	}
 	for (i = 0; i < animation_count && graph->animation_count < H2W_MAXIMUM_ANIMATIONS; i++)
 	{
 		unsigned long entry = animations + layout->animation_size * (unsigned long)i;
@@ -1271,11 +1338,10 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 		}
 		if (slot == NONE)
 			continue;
-		/* (this engine's kind: an overlay's slots are overlays; a replacement
-		- Halo 3's ammunition - is not made yet) */
-		if (type == 2)
+		/* (this engine's kind: an overlay's slots are overlays; a replacement - the ammunition alone - made one, below) */
+		if (type == 2 && (slot != 17 || !ammunition_on))
 			continue;
-		if ((slot == 3 || slot == 4 || slot == 15 || slot == 17 || slot == H2W_PITCH_AND_TURN_SLOT) != (type == 1))
+		if (type != 2 && (slot == 3 || slot == 4 || slot == 15 || slot == 17 || slot == H2W_PITCH_AND_TURN_SLOT) != (type == 1))
 			continue;
 		if (slot == H2W_PITCH_AND_TURN_SLOT)
 		{
@@ -1323,6 +1389,53 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 			}
 			h2w_samples_free(&s);
 			s = kept;
+		}
+		if (type == 2)
+		{
+			long n;
+
+			for (n = 0; n < graph->node_count && ammunition_still; n++)
+			{
+				if (!ammunition_nodes[set][n])
+					continue;
+				s.rotation_animated[n] = s.rotation[n] != NULL;
+				s.translation_animated[n] = s.translation[n] != NULL;
+				s.scale_animated[n] = s.scale[n] != NULL;
+			}
+			/* (its own frames, one for each round loaded) */
+			if (!h2w_replacement_to_overlay(&s, graph, model, (short)(frames > 256 ? 255 : frames - 1)))
+			{
+				h2w_samples_free(&s);
+				continue;
+			}
+			platform_log("h3 weapons: %s: %s made, %d frames", source->tag_name(source->context, jmad), name, (int)frames);
+			type = 1;
+		}
+		else if (type == 0)
+		{
+			long n;
+
+			for (n = 0; n < graph->node_count; n++)
+			{
+				if (ammunition_nodes[set][n] & 1)
+				{
+					free(s.rotation[n]);
+					s.rotation[n] = NULL;
+					s.rotation_animated[n] = FALSE;
+				}
+				if (ammunition_nodes[set][n] & 2)
+				{
+					free(s.translation[n]);
+					s.translation[n] = NULL;
+					s.translation_animated[n] = FALSE;
+				}
+				if (ammunition_nodes[set][n] & 4)
+				{
+					free(s.scale[n]);
+					s.scale[n] = NULL;
+					s.scale_animated[n] = FALSE;
+				}
+			}
 		}
 		a = &graph->animations[graph->animation_count];
 		if (!h2w_animation_make(graph, model, &s, type == 1 ? _animation_overlay : _animation_base, name, a))
@@ -2248,7 +2361,8 @@ H2_ALIGN static boolean h3w_first_person_make(struct build *build, struct h3_cac
 	struct h3_animation_source *opened;
 	char why[160];
 
-	if (arms == NONE || fp_model == NONE || jmad == NONE || !h3w_model_add(build, model, cache, arms, NULL, NULL) ||
+	if (arms == NONE || fp_model == NONE || jmad == NONE ||
+		!h3w_model_add_look(build, model, cache, arms, NULL, NULL, NULL, h3w_arms_node_limit(cache, fp_model)) ||
 		!h3w_model_add(build, model, cache, fp_model, NULL, NULL))
 	{
 		return FALSE;
@@ -2760,8 +2874,10 @@ is this engine's powerup of the same effect - the blue one the active
 camouflage, the red one the overshield - wearing Halo 3's model, as the frag
 and plasma grenades wear theirs. The engine's powerup keeps its effect and
 its time. HALO_H3_POWERUPS=0: this engine's own look, as before. Halo 3's
-third powerup (the yellow one, a game type's custom traits) has no powerup
-here and is not made */
+third powerup, the yellow one (a game type's custom traits: half again the
+speed by default), is an equipment of its own, H3W_CUSTOM_POWERUP */
+#define H3W_CUSTOM_POWERUP "objects\\multi\\powerups\\powerup_yellow\\powerup_yellow"
+
 static struct
 {
 	char const *h3;            /* Halo 3's equipment */
@@ -2779,6 +2895,28 @@ H2_ALIGN static void h3_weapons_powerups_gather(struct build *build, struct h3_c
 
 	if (!h3w_level.on || (getenv("HALO_H3_POWERUPS") && !atoi(getenv("HALO_H3_POWERUPS"))))
 		return;
+	/* the yellow one */
+	{
+		long tag = h3_cache_find_tag(cache, 'eqip', H3W_CUSTOM_POWERUP);
+		struct h3_cache_tag t, hlmt;
+
+		h2w_model_begin(&h2w.custom_powerup);
+		if (tag != NONE && h3w_level_names(H3W_CUSTOM_POWERUP) && !(getenv("HALO_H3_POWERUP_CUSTOM") && !atoi(getenv("HALO_H3_POWERUP_CUSTOM"))) &&
+			h3_cache_tag_get(cache, tag, &t) && t.address && h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + H3W_WEAP_MODEL), &hlmt) &&
+			hlmt.group_tag == 'hlmt')
+		{
+			struct h2w_model m;
+
+			h2w_model_begin(&m);
+			if (h3w_model_add(build, &m, cache, h3_cache_reference(cache, hlmt.address), NULL, NULL) && h2w_model_finish(build, &m))
+			{
+				h2w.custom_powerup = m;
+				platform_log("h3 weapons: powerup %s: made (model %ld)", H3W_CUSTOM_POWERUP, m.model);
+			}
+			else
+				platform_log("h3 weapons: powerup %s: its model could not be made: left out", H3W_CUSTOM_POWERUP);
+		}
+	}
 	for (k = 0; k < H3W_POWERUP_COUNT; k++)
 	{
 		long tag = h3_cache_find_tag(cache, 'eqip', h3w_powerups[k].h3);

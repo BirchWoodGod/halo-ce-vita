@@ -35,6 +35,8 @@ enum
 	H2_PARTICLE_STYLE_VERTICAL = 1 << 5,  /* its bitmap authored vertically: drawn along its direction by its height (an oriented one) */
 	H2_PARTICLE_STYLE_GROWS = 1 << 6,     /* its size grows from little over its life (a muzzle flash): drawn by its size, alpha and colour over its life whatever its blend */
 
+	H2_PARTICLE_STYLE_LAYERS = 1 << 7,    /* (a Halo 3 particle brighter than white) drawn several times over itself */
+
 	H2_PARTICLE_STYLE_TIER_FULL = 0,
 	H2_PARTICLE_STYLE_TIER_CAPPED,
 
@@ -43,6 +45,7 @@ enum
 	its unused078[0]: effects.c places the particle by the shape */
 	H2_EFFECT_SHAPE_MARK = ('h' << 24) | ('2' << 16) | ('s' << 8) | 'h',
 	H2_EFFECT_ACCELERATION_MARK = ('h' << 24) | ('2' << 16) | ('a' << 8) | 'c',   /* (an event's unused018: h2_effects.c, effects.c) */
+	H3_EFFECT_SCREEN_MARK = ('h' << 24) | ('3' << 16) | ('s' << 8) | 'e',   /* (and with a Halo 3 screen effect: its first and count) */
 	H2_EMISSION_SHAPE_SPRAYER = 0,
 	H2_EMISSION_SHAPE_DISC = 1,
 	H2_EMISSION_SHAPE_GLOBE = 2,
@@ -72,6 +75,9 @@ struct h2_particle_style
 	float drag;                                 /* (motion) its velocity's loss a second */
 	float tint_white;                           /* (tint) how far its colour goes toward white, 0..1 */
 	float sort_bias;                            /* Halo 2's particle system's sort bias (-10..10: negative nearer), world units */
+	unsigned char stretch_side;                 /* (Halo 3's) its sprite stretched over its life: 1 along its u, 2 along its v, 0 not */
+	float stretch[H2_PARTICLE_STYLE_SAMPLES];   /* (stretch_side) how many times, 1 as it is */
+	float edge_fade[2];                         /* (Halo 3's) seen edge on, degrees: nothing of it to the second, whole the first past that; 0 and 0 never faded */
 };
 
 /* a Halo 2 particle's attached particle system (its prt3's "attached
@@ -140,6 +146,25 @@ int h2_particle_style_vertical(void const *definition);
 /* whether a Halo 2 particle grows from little over its life (h2_particle_life_style draws it by its life whatever its
 blend) */
 int h2_particle_style_grows(void const *definition);
+
+/* a particle's sprite's stretch at its age, along its u and its v: 1 and 1 for any but a Halo 3 one with an aspect ratio */
+void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
+
+/* the angles a particle fades between as it is seen edge on (its style's edge_fade), degrees: gone at from, whole at to;
+FALSE for one that does not */
+int h2_particle_style_edge(void const *definition, float *from, float *to);
+
+/* how many times over itself a particle's sprite is drawn (a Halo 3 flash's light past white, in a frame that holds it):
+written into its tag after its style, 1 for any other */
+void h2_particle_style_layers_write(void *definition, long layers, int soft, int both_sides);
+long h2_particle_style_layers(void const *definition);
+
+/* whether a particle's mesh is drawn from both its sides (Halo 3's bubble shield's hexagons, seen from within as well) */
+int h2_particle_style_both_sides(void const *definition);
+
+/* how far towards the eye, a share of its distance, a soft particle (Halo 3's depth fade) is drawn, as much smaller: by its
+radius, so that a wall or floor it touches does not cut it straight across. 0 for any other */
+float h2_particle_style_nearer(void const *definition, float radius, float distance);
 
 /* a Halo 2 particle's sort bias (its particle system's: render_particles.c
 draws its group as if that much farther from the camera, a negative one

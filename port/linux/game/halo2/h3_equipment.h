@@ -33,6 +33,11 @@ union real_point3d;
 /* (the level's make) no equipment known: a new level */
 void h3_equipment_clear(void);
 
+/* (the level's make) the effects the level itself has running - its lifts' beams, its man cannons' streams: none known;
+one more, its made effect's name, where it is and which way it goes (HALO_H3_LEVEL_FX=0: none are played) */
+void h3_level_effects_clear(void);
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3]);
+
 /* (the level's make) an equipment pickup the map places, its eqip tag in the
 cache: its values and its deployed object's read; the kind it is here (NONE:
 not usable) and the cache tag of what it deploys (NONE: nothing to make) */
@@ -40,6 +45,9 @@ short h3_equipment_gather(
 	struct h3_cache *cache,
 	long pickup_tag,
 	long *deployed_tag);
+
+/* (the level's make) the small explosion a deployed device of this model (hlmt) ends in, its effe tag in the cache; NONE */
+long h3_equipment_blast(struct h3_cache *cache, long model_tag);
 
 /* (the level's make) whether a pickup of this name ("bubbleshield_equipment")
 was gathered: the level makes it to carry and deploy */

@@ -230,6 +230,7 @@ enum
 {
 	_shader_effect_uses_nonlinear_tint_bit = 1,
 	_shader_effect_flags_dont_overdraw_first_person_weapon_bit,
+	_shader_effect_halo3_soft_add_bit = 11,   /* port: (Halo 3 mode's made particles alone) */
 };
 
 enum
@@ -1748,6 +1749,15 @@ void rasterizer_transparent_geometry_group_draw(
 								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 								rasterizer_set_framebuffer_blend_function(
 									shader_effect->framebuffer_blend_function);
+#ifdef HALO_HALO2
+								/* port: a Halo 3 particle's light added to a frame that holds light's square root: what is
+								there keeps less of itself the brighter the particle, near the root of the two lights' sum */
+								if (TEST_FLAG(shader_effect->flags, _shader_effect_halo3_soft_add_bit) &&
+									shader_effect->framebuffer_blend_function == _framebuffer_blend_function_add)
+								{
+									IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCCOLOR);
+								}
+#endif
 								rasterizer_set_vertex_shader_permutation(
 									TRANSPARENT_GEOMETRY_VERTEX_SHADER_EFFECT,
 									vertex_type,
