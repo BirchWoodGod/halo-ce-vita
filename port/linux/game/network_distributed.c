@@ -6360,7 +6360,7 @@ static void distributed_handle_message(
 			return;
 		}
 		break;
-	HALO2(case _distributed_message_h2_emblems: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break; case _distributed_message_h2_dual_wield: break;) default:
+	HALO2(case _distributed_message_h2_emblems: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break; case _distributed_message_h2_dual_wield: if (machine_index != NONE && !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break;) default:
 		if (game_connection() != _game_connection_network_client)
 		{
 			net_monitor_warning(_net_monitor_wrong_sender, header.type, size);

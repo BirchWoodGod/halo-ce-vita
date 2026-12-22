@@ -22,7 +22,7 @@ and is in none of the unit's weapon slots. The table here is a cache of that: af
 the objects (h2_dual_wield_rebuild).
 
 In a network game the host decides, as it does every pick-up. A client's Y held over a weapon that pairs asks its host
-(_distributed_message_h2_dual_wield, a take, with its input in its next updates: the player's input word has no room
+(_distributed_message_h2_dual_wield, a take, over its machine's stream: the player's input word has no room
 for the take's bit); the
 host takes it as its own player's take would, and tells its clients every unit's left weapon, whenever that changes
 and twice a second. A client holds the left weapons its host says, and only those: it fires them with the triggers
@@ -984,9 +984,10 @@ static boolean dw_take(long unit_index)
 Entries of 12 bytes, little endian: kind (1), the player's controller on its machine (1: a take's), the take's number (1),
 reserved (1), the unit (4: its datum index, which a client's copy shares) and its left weapon (4). The host's: a
 table (kind 1) first, then a held (kind 2) entry for each unit holding a left weapon, the whole of it each time; a
-client's: a take (kind 3) for one of its players, numbered, sent in several updates, its unit and the weapon it saw
-(the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike. A kind
-not known is passed over. */
+client's: a take (kind 3) for one of its players, numbered, sent once over its machine's stream, its unit and the weapon
+it saw (the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike.
+The host takes a client's entries from that machine's stream alone (network_distributed.c: a datagram says only the
+address it came from), as it does emblems and hit reports. A kind not known is passed over. */
 
 enum
 {
@@ -996,8 +997,8 @@ enum
 	DW_NET_DROP = 4,
 	DW_NET_ENTRY_SIZE = 12,
 	DW_NET_ENTRIES = 32,
-	/* a client's take sent in this many updates (with its input, unreliably: the host takes each number once) */
-	DW_NET_ASK_UPDATES = 8,
+	/* a client's take sent again in this many updates: none, since it goes over the stream, which delivers it */
+	DW_NET_ASK_UPDATES = 0,
 	/* the host's table told again this often without a change */
 	DW_NET_REFRESH_TICKS = 15,
 	DW_NET_PLAYERS = 256,
@@ -1103,7 +1104,7 @@ static void dw_network_ask(long player_index, boolean drop)
 	dw_net.dropping[absolute] = drop;
 	dw_net_put(message.entries[0], drop ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
 		player->unit_index, drop ? NONE : dw_weapon_to_take(player->unit_index));
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 	if (dw_logging())
 		platform_log("h2 dual wield %ld: player %ld asks the host %s (ask %d)", (long)game_time_get(),
 			absolute, drop ? "to drop its left weapon" : "for the weapon nearby", (int)dw_net.asked[absolute]);
@@ -1124,7 +1125,7 @@ static void dw_network_ask_again(long player_index)
 	dw_net.asking[absolute]--;
 	dw_net_put(message.entries[0], dw_net.dropping[absolute] ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index,
 		dw_net.asked[absolute], player->unit_index, NONE);
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 }
 
 /* (a client, each update of a unit) the left weapon its host's last table gives it, once this machine has it */
