@@ -2440,6 +2440,7 @@ boolean halo2_mode_join_refused(
 #ifdef HALO_HALO2
 	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 	{
+		int game = halo2_mode_game();
 		char file[64];
 
 		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
@@ -2447,13 +2448,10 @@ boolean halo2_mode_join_refused(
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
-			if (halo2_mode_game() == 3)
-				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 3 files. Halo 3 "
-					"plays the maps of your own copy of Halo 3.", name ? name : map_name);
-			else
-				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
-					"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
-			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, halo2_mode_game());
+			snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo %d files. %s "
+				"plays the maps of your own copy of Halo %d.", name ? halo2_mode_title_map_title(game, name) : map_name,
+				game, halo2_mode_title_name(game), game);
+			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
