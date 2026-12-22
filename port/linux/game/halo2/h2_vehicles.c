@@ -6221,8 +6221,16 @@ Halo 2's is) */
 							offsetof(struct weapon_trigger_definition, runtime_rate_of_fire_acceleration_time))),
 							time > 0.0f ? 1.0f / (time * 30.0f) : 1.0f);
 					}
-					if (!h2v_kinds[v->kind].gun_bolt && v->gun_error[1] > 0.0f)
+					/* (the gauss cannon's too: its tag's 0.1 degrees, not
+					the stand-in chaingun's wide cone; the Wraith's mortar
+					keeps the stand-in's) */
+					if ((!h2v_kinds[v->kind].gun_bolt || !h2v_kinds[v->kind].gun_arc) && v->gun_error[1] > 0.0f)
 					{
+						if (h2v_kinds[v->kind].gun_bolt)
+							platform_log("h2 vehicles: %s: its gauss cannon's error %.2f..%.2f degrees (the stand-in's %.2f..%.2f)", v->name,
+								v->gun_error[0] * 57.29578f, v->gun_error[1] * 57.29578f,
+								readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound))) * 57.29578f,
+								readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound))) * 57.29578f);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound)), v->gun_error[0]);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound)), v->gun_error[1]);
 					}
