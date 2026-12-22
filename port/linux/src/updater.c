@@ -1763,10 +1763,9 @@ static void updater_update(void)
 	}
 	else
 	{
-		char message[800];
-
-		snprintf(message, sizeof(message), "The update failed:\n\n%s", error);
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", message, NULL);
+		/* (why is in the log, above) */
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy",
+			"The update failed. Get it from the release page.", NULL);
 	}
 #endif
 }
@@ -2176,6 +2175,13 @@ static const char *updater_page(void)
 
 /* ---------- the setup screen's Updates (launcher.c) */
 
+/* whether this build looks for updates at all (a release's or a
+prerelease's, with its update key) */
+int updater_can_check(void)
+{
+	return UPDATER_LOOKS && !UPDATER_KEYLESS;
+}
+
 /* the check started now, whatever update.auto says: 0 when this build never
 looks (not a release's) or a check is running */
 int updater_check_now(void)
@@ -2363,7 +2369,7 @@ int updater_install_status(char *line, int size)
 		else if (phase == _install_installing || phase == _install_ready)
 			snprintf(line, (size_t)size, "Installing %s. Chupathingy restarts in a moment.", updater_background.version);
 		else if (phase == _install_failed)
-			snprintf(line, (size_t)size, "The update failed: %s.", updater_background.error);
+			snprintf(line, (size_t)size, "The update failed. Get it from the release page.");
 	}
 	SDL_UnlockMutex(updater_background.lock);
 	switch (phase)
@@ -2507,14 +2513,14 @@ void updater_poll(SDL_Window *window)
 			snprintf(message, sizeof(message),
 				"Chupathingy %s is out. You have %s.\n\n"
 				"This PC runs 64-bit Windows, and you have the 32-bit build.\n\n"
-				"Update to the 64-bit build? Your saves and settings stay. The game will restart.",
+				"Update to the 64-bit build? Your saves and settings stay. Chupathingy will restart.",
 				updater_latest_version, HALO_VERSION);
 		}
 		else
 		{
 			snprintf(message, sizeof(message),
 				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy.\n\n"
-				"Switch to the 64-bit build? Your saves and settings stay. The game will restart.");
+				"Switch to the 64-bit build? Your saves and settings stay. Chupathingy will restart.");
 		}
 		{
 			SDL_MessageBoxData offer = { SDL_MESSAGEBOX_INFORMATION, window, "Chupathingy: 64-bit build", message,
@@ -2567,7 +2573,7 @@ void updater_poll(SDL_Window *window)
 	{
 		snprintf(message, sizeof(message),
 			"Chupathingy %s is out. You have %s.\n\n"
-			"Update now? The game will restart.",
+			"Update now? Chupathingy will restart.",
 			updater_latest_version, HALO_VERSION);
 	}
 	{
@@ -2611,6 +2617,11 @@ void updater_poll(SDL_Window *window)
 
 void updater_start(void)
 {
+}
+
+int updater_can_check(void)
+{
+	return 0;
 }
 
 int updater_check_now(void)

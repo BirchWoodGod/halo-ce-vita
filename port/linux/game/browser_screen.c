@@ -190,7 +190,7 @@ enum
 
 /* OpenCE's bare name of a map this machine has neither as a Custom Edition
 nor as an MCC map (ce_map_ask_host): the list's words for it */
-#define ASK_HOST_TEXT "Map not installed. Join to see if it's Custom Edition or MCC."
+#define ASK_HOST_TEXT "Map not installed."
 #define ASK_HOST_TITLE "Custom Edition or MCC map"
 
 /* whether a game's map can be played here (ce_map_state) */
@@ -248,7 +248,7 @@ static char const *const map_names[][2] =
 	{ "beavercreek", "Battle Creek" }, { "bloodgulch", "Blood Gulch" }, { "boardingaction", "Boarding Action" },
 	{ "carousel", "Derelict" }, { "chillout", "Chill Out" }, { "damnation", "Damnation" },
 	{ "hangemhigh", "Hang 'Em High" }, { "longest", "Longest" }, { "prisoner", "Prisoner" },
-	{ "putput", "Chiron TL-34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
+	{ "putput", "Chiron TL34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
 };
 
 /* the list's orders, after the players (RT steps through them, LT back;
@@ -985,8 +985,9 @@ static void workshop_why_open(
 static void rejoin_given_up(
 	char const *why)
 {
-	static wchar_t message[256];
-	char text[256];
+	/* (room for a Workshop item's whole title: the dialog wraps it) */
+	static wchar_t message[384];
+	char text[384];
 	long index;
 	/* (what a failed download failed on: a map you can't copy in yourself
 	is never told to be copied) */
@@ -1008,11 +1009,11 @@ static void rejoin_given_up(
 	failed is in the log, the dialog having no room for more) */
 	if (browser_screen.offer_workshop && why)
 	{
-		snprintf(text, sizeof(text), "Couldn't get %.40s. %.160s", browser_screen.offer_display,
+		snprintf(text, sizeof(text), "Couldn't get %s. %.160s", browser_screen.offer_display,
 			workshop_why_sentence(why));
 	}
 	else if (browser_screen.offer_workshop)
-		snprintf(text, sizeof(text), "You don't have %.40s. Get it in the Delta Guide's Workshop.",
+		snprintf(text, sizeof(text), "You don't have %s. Get it in the Delta Guide's Workshop.",
 			browser_screen.offer_display);
 	else if (refusal == MAP_DOWNLOAD_REFUSAL_BLOCKED || refusal == MAP_DOWNLOAD_REFUSAL_MISMATCH ||
 		refusal == MAP_DOWNLOAD_REFUSAL_DAMAGED)
@@ -1315,7 +1316,12 @@ static void offer_given_up(
 	/* (a Workshop item offered from the list: where to get it later) */
 	else if (browser_screen.offer_workshop)
 	{
-		snprintf(text, sizeof(text), "Get %.40s in the Delta Guide's Workshop.", browser_screen.offer_display);
+		/* (the status line is one line: a title too long for it isn't cut,
+		it is left out) */
+		if (strlen(browser_screen.offer_display) <= 40)
+			snprintf(text, sizeof(text), "Get %s in the Delta Guide's Workshop.", browser_screen.offer_display);
+		else
+			snprintf(text, sizeof(text), "Get the map in the Delta Guide's Workshop.");
 		set_status(text);
 		browser_screen.offer_workshop = FALSE;
 	}
@@ -4687,7 +4693,7 @@ static void draw_password(
 	if (browser_screen.password_wrong)
 	{
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, field_y + 40, UI_ALIGN_CENTER, COLOR_WARN,
-			"That password is not this game's. Try again.");
+			"Wrong password. Try again.");
 	}
 	else
 	{

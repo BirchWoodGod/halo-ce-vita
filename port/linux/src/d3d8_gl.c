@@ -37,6 +37,7 @@ through functions only that stand-in has) */
 #include "halo_ui_pointer.h"
 #include "ui_point.h"
 #include "port_config.h"
+#include "title_overrides.h"
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
@@ -77,6 +78,7 @@ static BOOL bg_initialize(void);
 /* (HALO_BGFX_SHADER_CHECK: d3d8_bgfx_check.inl) */
 static void bg_shader_check_if_asked(void);
 static BOOL bg_active(void);
+static const char *bg_backend_folder(void);
 static BOOL bg_anti_alias_prepare(BOOL smaa);
 static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1);
 static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigned long count);
@@ -3019,6 +3021,27 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	return 1;
 }
 
+const char *xgpu_renderer_word(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		const char *backend = bg_backend_folder();
+
+		return !strcmp(backend, "gl") ? "bgfx-gl" : backend;
+	}
+#endif
+#ifdef HALO_VULKAN
+	if (vk_active())
+		return "native-vulkan";
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return "native";
+#endif
+	return "opengl";
+}
+
 /* takes up the display's shape and resolution, or the window's, if they
 have changed; between frames, since the game's layout and the targets must
 agree for a whole frame. Returns the width the game draws. */
@@ -3027,6 +3050,9 @@ long halo_screen_commit(void)
 	long width;
 	float scale[2];
 
+	/* (the settings a title needs different on this renderer, for the
+	session: title_overrides.c's table, read below as the player's are) */
+	title_overrides_update(xgpu_renderer_word());
 	/* (display.anti_aliasing, as Settings or config.toml has it now:
 	supersampling changes the scale below) */
 	anti_aliasing_read();
@@ -5994,13 +6020,14 @@ static void draw_list_finish(BOOL empty)
 /* Mesa's GL thread queues a glBufferSubData of up to 8 KB; a larger one
 first waits for everything queued before it to have run. The same bytes in
 pieces are queued (all but the largest, as a map loads, which would be
-thousands; Android's GL has no such thread). */
+thousands; Android's GL has no such thread, and neither has a console's
+GL layer, where every piece is a flush of its own). */
 #define BUFFER_UPLOAD_PIECE 4096
 #define BUFFER_UPLOAD_PIECES_MAXIMUM 16
 
 static void buffer_upload(GLenum target, unsigned long offset, unsigned long size, const void *data)
 {
-#ifndef HALO_GL_ES
+#if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2)
 	if (size <= BUFFER_UPLOAD_PIECE * BUFFER_UPLOAD_PIECES_MAXIMUM)
 	{
 		const unsigned char *bytes = data;
@@ -7615,15 +7642,22 @@ static void write_screenshot_from(const char *name, unsigned long width, unsigne
 	file = fopen(path, "wb");
 	if (file)
 	{
-		*(unsigned int *)(header + 2) = (unsigned int)(54 + image_size);
-		*(unsigned int *)(header + 10) = 54;
-		*(unsigned int *)(header + 14) = 40;
-		*(int *)(header + 18) = (int)width;
-		/* (rows in the order read: negative from the top) */
-		*(int *)(header + 22) = top_down ? -(int)height : (int)height;
-		*(unsigned short *)(header + 26) = 1;
-		*(unsigned short *)(header + 28) = 32;
-		*(unsigned int *)(header + 34) = (unsigned int)image_size;
+		/* (the file's words are little-endian on every machine, so each is
+		stored a byte at a time) */
+		unsigned int words[][2] = {
+			{ 2, (unsigned int)(54 + image_size) }, { 10, 54 }, { 14, 40 }, { 18, (unsigned int)width },
+			/* (rows in the order read: negative from the top) */
+			{ 22, top_down ? 0u - (unsigned int)height : (unsigned int)height },
+			{ 26, 1 | 32u << 16 }, { 34, (unsigned int)image_size } };
+		size_t word;
+
+		for (word = 0; word < sizeof(words) / sizeof(words[0]); word++)
+		{
+			header[words[word][0]] = (unsigned char)words[word][1];
+			header[words[word][0] + 1] = (unsigned char)(words[word][1] >> 8);
+			header[words[word][0] + 2] = (unsigned char)(words[word][1] >> 16);
+			header[words[word][0] + 3] = (unsigned char)(words[word][1] >> 24);
+		}
 		fwrite(header, 1, sizeof(header), file);
 		for (row = 0; row < height; row++)
 			fwrite(pixels + row * width * 4, 1, width * 4, file);

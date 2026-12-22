@@ -657,8 +657,11 @@ static void joining_text(char *text, int size)
 			continue;
 		player_ui_get_active_player_profile(controller, &profile);
 		utf8_from_wide(name, sizeof(name), profile.player_name, (int)NUMBEROF(profile.player_name));
-		used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1,
-			name[0] ? name : "(no name)");
+		/* (a profile with no name: "Player 2") */
+		if (name[0])
+			used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1, name);
+		else
+			used += snprintf(text + used, (size_t)(size - used), "%sPlayer %d", used ? ", " : "", controller + 1);
 	}
 }
 
@@ -999,7 +1002,7 @@ static void sort_rows(void)
 crown beside the name) */
 static void row_sub_line(struct lobby_row *row)
 {
-	char const *team = lobby.teams ? (row->team ? "Blue team" : "Red team") : "";
+	char const *team = lobby.teams ? (row->team ? "Blue Team" : "Red Team") : "";
 	char tag[32] = "";
 
 	/* (split screen: each player here said by their controller; the others
@@ -1788,7 +1791,7 @@ static void debug_sample(char const *spec)
 		else
 			copy_text(row->name, sizeof(row->name), names[index % NUMBEROF(names)]);
 		{
-			char const *team = teams ? (row->team ? "Blue team" : "Red team") : "";
+			char const *team = teams ? (row->team ? "Blue Team" : "Red Team") : "";
 			char player[16];
 			char const *tag = row->you ? "You" : index == 1 ? "Party" : index == 3 ? "Friend" :
 				!row->delta && !row->host ? "Legacy" : "";

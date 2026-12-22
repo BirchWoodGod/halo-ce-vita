@@ -1,10 +1,10 @@
 /*
 SPV3_MODE.H
 
-SPV3 (a campaign mod for Halo Custom Edition on OpenSauce) as an early mode
-(port/linux/game/spv3_mode.c): whether it is on, where its maps are, what of
-OpenSauce it lets a map ask for, and its log. Bring your own copy: none of
-its files ship.
+SPV3 (a campaign mod for Halo Custom Edition on OpenSauce) as a mode
+(port/linux/game/spv3_mode.c): whether it is on, where its maps are, and
+its log. What OpenSauce adds is the OpenSauce module's (opensauce_map.c).
+Bring your own copy: none of its files ship.
 */
 
 #ifndef SPV3_MODE_H

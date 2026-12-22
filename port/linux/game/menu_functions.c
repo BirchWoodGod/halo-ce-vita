@@ -71,6 +71,7 @@ their handlers open opens.
 #include "../src/update.h"
 #ifdef HALO_GUIDE
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 #endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
@@ -1812,6 +1813,31 @@ the seven rows' (FRAME_ORDERS) the Xbox's five of the button settings */
 #define PROFILE_GAMEPAD_FRAME 2
 #define PROFILE_FIRST_LAYOUT_FRAME 7
 
+/* Halo PC's pictures for the rows the Xbox's map has none for, by their
+frames: VIDEO's monitor, AUDIO's speakers, NETWORK's tower and SAVE's tower
+with an arrow, from the player's Custom Edition ui.map
+(ui_map_list_profile_picture_index); NONE for a row that keeps its own */
+static short const profile_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6, 8 };
+
+/* the picture's frame made Halo PC's picture of its row, when the row has
+one (pc_frames, by frame) and the player's files have it: its own frame
+(blank, or the Xbox's picture) otherwise */
+static void profile_pc_picture(struct widget_instance *picture, short const *pc_frames, short count)
+{
+	short frame = picture->animation.current_frame_index;
+	short pc_frame;
+
+	if (frame < 0 || frame >= count || pc_frames[frame] == NONE)
+		return;
+#ifdef HALO_GUIDE
+	pc_frame = ui_map_list_profile_picture_index(pc_frames[frame]);
+#else
+	pc_frame = NONE;
+#endif
+	if (pc_frame != NONE)
+		picture->animation.current_frame_index = pc_frame;
+}
+
 /* "port gamepad layout preview" (the picture's own): on CONTROLS' row, the
 edited profile's button settings */
 static void profile_gamepad_layout(struct widget_instance *picture)
@@ -1819,6 +1845,7 @@ static void profile_gamepad_layout(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 	short frame = picture->animation.current_frame_index;
 
+	profile_pc_picture(picture, profile_pc_frames, (short)NUMBEROF(profile_pc_frames));
 	if (frame == PROFILE_GAMEPAD_FRAME ||
 		(frame >= PROFILE_FIRST_LAYOUT_FRAME && frame < PROFILE_FIRST_LAYOUT_FRAME + _button_preset_bumper_jumper))
 	{
@@ -1840,8 +1867,12 @@ the rows after it keep their frames and words
 (pc_menu_settings_description_index, below) */
 #define CHUPATHINGY_FIRST_LAYOUT_FRAME 9
 
-/* ABOUT's row (the picture's frame for it is blank): this build and the
-project, in the picture's place (its about_text) */
+/* Halo PC's pictures for its rows (profile_pc_picture): VIDEO's monitor,
+AUDIO's speakers, and NETWORK's tower in place of the Xbox's System Link */
+static short const chupathingy_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6 };
+
+/* ABOUT's row (its picture the helmet, at the top): this build and the
+project, under the helmet (its about_text) */
 #define CHUPATHINGY_ABOUT_FRAME 7
 #define CHUPATHINGY_ABOUT_LENGTH 512
 
@@ -1972,7 +2003,7 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	chupathingy_about_version(about, version, first, sizeof(first));
@@ -1980,15 +2011,8 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 		"%s\r\n"
 		"%s\r\n"
 		"\r\n"
-		"By Milenko and contributors.\r\n"
-		"\r\n"
-		"A fan-made port of the Halo: Combat\r\n"
-		"Evolved decompilation. Not affiliated\r\n"
-		"with Microsoft or Bungie.\r\n"
-		"\r\n"
 		"Free software under the GPL-3.0.\r\n"
-		"stats.chupathingy.org\r\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		first, platform);
 	for (index = 0; text[index] && index < CHUPATHINGY_ABOUT_LENGTH - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
@@ -2023,23 +2047,30 @@ void pc_menu_settings_about_text(char *text, int size)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	snprintf(text, (size_t)size,
 		"Chupathingy %s\n"
 		"%s\n"
 		"\n"
-		"By Milenko and contributors.\n"
-		"\n"
-		"A fan-made port of the Halo: Combat\n"
-		"Evolved decompilation. Not affiliated\n"
-		"with Microsoft or Bungie.\n"
-		"\n"
 		"Free software under the GPL-3.0.\n"
-		"stats.chupathingy.org\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		version, platform);
+}
+
+/* the overlay's SETTINGS (menu_settings.c): Halo PC's picture of a row, by
+its frame, as the widgets' picture shows it (profile_pc_picture): a frame
+for ui_map_list_picture, or NONE for the row's own */
+short pc_menu_settings_pc_frame(short frame)
+{
+	if (frame < 0 || frame >= (short)NUMBEROF(chupathingy_pc_frames) || chupathingy_pc_frames[frame] == NONE)
+		return NONE;
+#ifdef HALO_GUIDE
+	return ui_map_list_profile_picture_index(chupathingy_pc_frames[frame]);
+#else
+	return NONE;
+#endif
 }
 
 short pc_menu_settings_gamepad_frame(void)
@@ -2076,6 +2107,7 @@ static void chupathingy_settings_picture(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
 	chupathingy_settings_about(picture);
+	profile_pc_picture(picture, chupathingy_pc_frames, (short)NUMBEROF(chupathingy_pc_frames));
 	if (picture->animation.current_frame_index == PROFILE_GAMEPAD_FRAME)
 	{
 		if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
@@ -5008,7 +5040,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_password:
 		return L"Required to join from the game list.";
 	case _host_row_port:
-		return host_help_with_status(L"The UDP port for hosting. Forward it if friends can't join.",
+		return host_help_with_status(L"The port your game uses.",
 			with_status, NUMBEROF(with_status));
 	case _host_row_game_type:
 		if (hosting_cooperative())
@@ -5781,7 +5813,7 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 	}
 	if (gametype_files_save(&host_setup.gametype, NULL, 0) == NONE)
 	{
-		host_message(L"Could not save the game type. See debug.txt.");
+		host_message(L"Could not save the game type.");
 		return FALSE;
 	}
 	server_gametype_variant_build(&host_setup.gametype, &variant, &options);
