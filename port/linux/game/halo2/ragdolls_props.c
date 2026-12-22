@@ -4467,6 +4467,9 @@ static boolean props_jolt_on(
 #ifdef HALO_JOLT
 
 #define PROPS_JOLT_METRES 3.048f
+/* the gap the Xbox game's props rest at over the level's floors (world
+units): 0.010 on every floor measured on Zanzibar */
+#define PROPS_JOLT_LEVEL_GAP 0.010f
 #define PROPS_JOLT_VEHICLES 32
 #define PROPS_JOLT_HULL_POINTS 256
 #define PROPS_JOLT_PANES 256
@@ -4746,8 +4749,21 @@ static void props_jolt_mesh_add_bsp(struct props_jolt_mesh *mesh, struct collisi
 		{
 			real_point3d p = corners[k];
 
+			/* (each surface out along its face by the gap the Xbox game's props
+			keep over the level, a one-sided one only: they rest that far over
+			its floors, where on each other they rest touching) */
+			if (!two_sided)
+			{
+				p.x += PROPS_JOLT_LEVEL_GAP * normal.i;
+				p.y += PROPS_JOLT_LEVEL_GAP * normal.j;
+				p.z += PROPS_JOLT_LEVEL_GAP * normal.k;
+			}
 			if (matrix)
-				matrix4x3_transform_point(matrix, &corners[k], &p);
+			{
+				real_point3d local = p;
+
+				matrix4x3_transform_point(matrix, &local, &p);
+			}
 			props_jolt_metres(&p, &mesh->vertices[3 * mesh->vertex_count++]);
 		}
 		for (k = 1; k + 1 < count; k++)
@@ -8474,7 +8490,7 @@ gel and duration) */
 			at.x = x0 + (x1 - x0) * k / 10.f;
 			at.y = y0 + (y1 - y0) * k / 10.f;
 			at.z = z0;
-			snprintf(line + used, sizeof(line) - used, " %.2f", collision_test_vector(FLAG(_collision_test_structure_bit) |
+			snprintf(line + used, sizeof(line) - used, " %.4f", collision_test_vector(FLAG(_collision_test_structure_bit) |
 				FLAG(_collision_test_front_facing_surfaces_bit), &at, &down, NONE, &collision) ? (double)collision.point.z : -99.0);
 		}
 		platform_log("props ground %.1f %.1f -> %.1f %.1f:%s", (double)x0, (double)y0, (double)x1, (double)y1, line);
