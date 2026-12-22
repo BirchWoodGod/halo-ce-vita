@@ -125,6 +125,7 @@ struct h3_frame_level
 	float exposure_target;          /* the "auto-exposure screen brightness", log2 */
 	float exposure_delay;
 	int exposure_flags;
+	int menu;                       /* the main menu's level: its fixed exposure keeps its own rule (h3_frame.c) */
 	float sensitivity, anti_bloom;
 	/* (round 20) Halo 3's auto exposure weight map (shaders\default_bitmaps\bitmaps\auto_exposure_weight, 18 x 10,
 	rows from the top, 0..1); meter_weights_read FALSE: not read (every cell 1) */

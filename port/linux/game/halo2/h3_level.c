@@ -22908,6 +22908,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			{
 #define CFXS_AT(offset) ((h3_cache_read32(cache, own.address + (offset)) & 1) && have_standard ? standard.address + (offset) : own.address + (offset))
 				f->exposure_flags = (int)h3_cache_read32(cache, own.address);
+				f->menu = build->menu_level;
 				build->self_illum_scale = h3_cache_readf(cache, own.address + 0xD8);
 				f->exposure_stops = h3_cache_readf(cache, CFXS_AT(0x00) + 0x04);
 				f->exposure_maximum_change = h3_cache_readf(cache, CFXS_AT(0x00) + 0x08);
