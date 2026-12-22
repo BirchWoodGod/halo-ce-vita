@@ -782,6 +782,8 @@ asked for, and what it came to */
 
 	struct guide_target targets[MAXIMUM_TARGETS];
 	short target_count;
+	/* where the mouse was last (a row under it is chosen when it moves) */
+	short pointer_x, pointer_y;
 } guide;
 
 /* the site's friends: as shown, and as just read (browser_social_get) */
@@ -7621,6 +7623,69 @@ static boolean scroll_bars_pointer(struct halo_ui_pointer const *pointer)
 	return taken != 0;
 }
 
+/* the mouse moved onto a row: the row is chosen, as the game lobby's and
+Online Games' are; nothing is done to it (its click does that). Not the
+touchscreen (a tap chooses first), an open options box's row behind it, or
+WORKSHOP's rows (its own). */
+static void pointer_hover(struct halo_ui_pointer const *pointer)
+{
+	short index;
+
+	if (!pointer->moved || pointer->touch || (pointer->x == guide.pointer_x && pointer->y == guide.pointer_y))
+		return;
+	guide.pointer_x = pointer->x;
+	guide.pointer_y = pointer->y;
+	if (guide.about || guide.options || guide.recent_options || guide.section == SOCIAL_SECTION_WORKSHOP ||
+		guide_workshop_link_modal() || guide_logs_modal())
+	{
+		return;
+	}
+	for (index = 0; index < guide.target_count; index++)
+	{
+		struct guide_target const *target = &guide.targets[index];
+
+		if (pointer->x < target->x0 || pointer->x >= target->x1 || pointer->y < target->y0 || pointer->y >= target->y1)
+			continue;
+		if (target->kind != _target_row && target->kind != _target_setting)
+			return;
+		if (guide.row[guide.section] == target->index && !guide.sidebar)
+			return;
+		if (target->kind == _target_row && guide.section == SOCIAL_SECTION_PARTY)
+		{
+			party_selection_keep();
+			/* (the list changed since it was drawn: another item's place) */
+			if (!party_tap_lands(target->index))
+			{
+				party_selection_remember();
+				return;
+			}
+			guide.party_armed = NONE;
+			guide.row[guide.section] = target->index;
+			party_selection_remember();
+		}
+		else if (target->kind == _target_row && guide.section == SOCIAL_SECTION_CLAN)
+		{
+			guide.armed = NONE;
+			guide.row[guide.section] = target->index;
+			clan_chosen_remember();
+		}
+		else if (target->kind == _target_row && guide.section == SOCIAL_SECTION_FRIENDS)
+		{
+			guide.armed = NONE;
+			guide.row[guide.section] = target->index;
+			chosen_remember();
+		}
+		else
+		{
+			if (guide.section == SOCIAL_SECTION_RECENT)
+				guide.recent_armed = NONE;
+			guide.row[guide.section] = target->index;
+		}
+		guide.sidebar = FALSE;
+		return;
+	}
+}
+
 void guide_pointer(struct halo_ui_pointer const *pointer)
 {
 	short index;
@@ -7655,6 +7720,7 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 		for (step = 0; step < ABS(pointer->wheel_steps); step++)
 			handle(pointer->wheel_steps > 0 ? GUIDE_INPUT_UP : GUIDE_INPUT_DOWN);
 	}
+	pointer_hover(pointer);
 	if (!pointer->left_clicks)
 		return;
 	if (guide.about && guide.about_view.licenses_x1 > guide.about_view.licenses_x0 &&
