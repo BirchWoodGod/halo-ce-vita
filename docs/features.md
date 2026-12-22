@@ -46,8 +46,28 @@ Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
   have it yet; a server built with `configure.py --halo2` does.
 - Campaign: off by default. Its levels load and play, but it isn't ready.
   `HALO_H2_CAMPAIGN=1` shows **CAMPAIGN** on Halo 2's main menu.
+- The Xbox game's maps play too, not only MCC's. Halo 2 reads their own
+  textures and sounds, and MCC's files fill in what they don't have. In our
+  tests today, Cairo Station and Metropolis were played to the end on the
+  Xbox files.
 - Windows, Mac and Linux, 64-bit. Not on Android, the 32-bit builds or the
   consoles.
+
+### The glitches people love
+
+We want Halo 2 to keep its famous glitches, not fix them away: super
+bounces, the button combos (BXR, BXB, double shot, double melee), quick
+camo, sword flying and the rest. Halo 2's physics runs on Rukus, our own
+physics module, built on Jolt Physics, and it aims to do what the Xbox game
+did, quirks included. The button combos come from the game's own weapon
+timing.
+
+That's the goal. None of them is checked yet. Rukus doesn't reproduce a
+super bounce yet, and the button combos wait on the weapon timing work.
+
+Have a clip of one on the Xbox? Post it in the
+[Discord](https://discord.gg/chupathingy) with the map and the spot. Each
+clip becomes something we test against.
 
 ## Halo 3
 

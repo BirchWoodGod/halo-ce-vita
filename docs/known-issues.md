@@ -18,6 +18,9 @@ Found something that isn't here? Post it in #bug-reports on the
 - Physics is early. Crates, fusion coils and Midship's platform move, but
   vehicles and held objects don't feel like Halo 2 yet
   ([#3389](https://github.com/ChupathingyCE/chupathingyce/issues/3389)).
+- The glitches people love (super bounces, BXR, BXB, double shot and the
+  rest) are a goal, and none of them is checked yet
+  ([What plays where](features.md#the-glitches-people-love)).
 - Some weapon and vehicle numbers aren't measured against the game yet,
   such as the Warthog's top speed and the sword's lunge
   ([#3382](https://github.com/ChupathingyCE/chupathingyce/issues/3382)).
