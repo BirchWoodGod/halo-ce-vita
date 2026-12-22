@@ -2175,6 +2175,13 @@ static const char *updater_page(void)
 
 /* ---------- the setup screen's Updates (launcher.c) */
 
+/* whether this build looks for updates at all (a release's or a
+prerelease's, with its update key) */
+int updater_can_check(void)
+{
+	return UPDATER_LOOKS && !UPDATER_KEYLESS;
+}
+
 /* the check started now, whatever update.auto says: 0 when this build never
 looks (not a release's) or a check is running */
 int updater_check_now(void)
@@ -2610,6 +2617,11 @@ void updater_poll(SDL_Window *window)
 
 void updater_start(void)
 {
+}
+
+int updater_can_check(void)
+{
+	return 0;
 }
 
 int updater_check_now(void)

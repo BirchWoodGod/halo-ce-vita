@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "preview_cache.h"
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
+#include "http_url_rules.h"
 #include "build_identity.h"
 #endif
 
@@ -92,6 +93,41 @@ gives everything shown) */
 /* a creator's public profile, as XML (no key): their name, where the browse
 page didn't give it (an installed item no page has shown) */
 #define PROFILE_URL "https://steamcommunity.com/profiles/%s/?xml=1"
+
+#ifdef HALO_GAME_BROWSER
+/* Steam is asked only with internet play on (network.online), or at an
+address on this computer (a test's). Off, a request fails as one Steam did
+not answer: the list shows what is installed, and nothing leaves */
+static int steam_asked(const char *url)
+{
+	return config_boolean("network.online") || http_url_on_this_computer(url);
+}
+
+static int steam_request_as(const char *url, const char *body, const char *content_type, const char *user_agent,
+	char *response, int response_size, char *error, int error_size)
+{
+	if (!steam_asked(url))
+	{
+		if (error && error_size > 0)
+			snprintf(error, (size_t)error_size, "internet play is off");
+		return 0;
+	}
+	return posix_browser_request_as(url, body, content_type, user_agent, response, response_size, error, error_size);
+}
+
+static int steam_download_open(const char *url, const char *user_agent, int *status, int *length, char *error,
+	int error_size)
+{
+	if (!steam_asked(url))
+	{
+		*status = 0;
+		if (error && error_size > 0)
+			snprintf(error, (size_t)error_size, "internet play is off");
+		return 0;
+	}
+	return posix_browser_download_open(url, user_agent, status, length, error, error_size);
+}
+#endif
 
 /* an item's details from Steam's public, keyless GetPublishedFileDetails:
 the item page's text where nothing else gives it (macOS, whose Steam won't
@@ -859,7 +895,7 @@ static void *details_thread(void *context)
 	error[0] = 0;
 	if (response)
 	{
-		status = posix_browser_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
+		status = steam_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
 			build_identity_user_agent(), response, DETAILS_DOCUMENT + 1, error, sizeof(error));
 		if (status == 200)
 			count = workshop_browser_read_details_full(response, (int)strlen(response), found, DETAILS_BATCH, full);
@@ -982,7 +1018,7 @@ static void *profile_thread(void *context)
 	snprintf(url, sizeof(url), PROFILE_URL, creator);
 	if (response)
 	{
-		status = posix_browser_request_as(url, NULL, NULL, build_identity_user_agent(), response, PROFILE_DOCUMENT + 1,
+		status = steam_request_as(url, NULL, NULL, build_identity_user_agent(), response, PROFILE_DOCUMENT + 1,
 			error, sizeof(error));
 		if (status == 200 && !workshop_browser_read_profile_name(response, (int)strlen(response), name, sizeof(name)))
 			name[0] = 0;
@@ -1199,7 +1235,7 @@ static unsigned char *download(const char *url, int *size, struct preview_failur
 
 	*size = 0;
 	error[0] = 0;
-	handle = posix_browser_download_open(url, build_identity_user_agent(), &status, &length, error, sizeof(error));
+	handle = steam_download_open(url, build_identity_user_agent(), &status, &length, error, sizeof(error));
 	if (!handle)
 	{
 		long after = retry_backoff_after(error);
@@ -1331,7 +1367,7 @@ static void *preview_thread(void *context)
 		error[0] = 0;
 		snprintf(form, sizeof(form), "itemcount=1&publishedfileids%%5B0%%5D=%s", job->id);
 		if (answer)
-			status = posix_browser_request_as(DETAILS_URL, form, "application/x-www-form-urlencoded",
+			status = steam_request_as(DETAILS_URL, form, "application/x-www-form-urlencoded",
 				build_identity_user_agent(), answer, DETAILS_DOCUMENT + 1, error, sizeof(error));
 		if (status == 200 && workshop_browser_read_details(answer, (int)strlen(answer), &found, 1) == 1 &&
 			!strncmp(found.preview_url, "https://", 8))
@@ -1749,7 +1785,7 @@ static void *web_thread(void *context)
 
 	error[0] = 0;
 	if (response)
-		status = posix_browser_request_as(url, NULL, NULL, build_identity_user_agent(), response,
+		status = steam_request_as(url, NULL, NULL, build_identity_user_agent(), response,
 			BROWSE_PAGE_DOCUMENT + 1, error, sizeof(error));
 	if (status == 200)
 	{
@@ -1771,7 +1807,7 @@ static void *web_thread(void *context)
 		length = snprintf(body, size, "itemcount=%d", id_count);
 		for (index = 0; index < id_count; index++)
 			length += snprintf(body + length, size - (size_t)length, "&publishedfileids%%5B%d%%5D=%s", index, ids[index]);
-		status = posix_browser_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
+		status = steam_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
 			build_identity_user_agent(), response, BROWSE_PAGE_DOCUMENT + 1, error, sizeof(error));
 		if (status == 200)
 			count = workshop_browser_read_details_full(response, (int)strlen(response), found, BROWSE_PAGE_ITEMS,
@@ -1961,7 +1997,7 @@ static void *fetch_thread(void *context)
 	error[0] = 0;
 	if (response)
 	{
-		status = posix_browser_request_as(url, NULL, NULL, build_identity_user_agent(), response,
+		status = steam_request_as(url, NULL, NULL, build_identity_user_agent(), response,
 			WORKSHOP_BROWSER_MAXIMUM_DOCUMENT + 1, error, sizeof(error));
 		if (status == 200)
 			count = workshop_browser_read_list(response, (int)strlen(response), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS);
@@ -3102,7 +3138,7 @@ static void *check_thread(void *context)
 
 	snprintf(body, sizeof(body), "itemcount=1&publishedfileids%%5B0%%5D=%s", id);
 	if (response)
-		status = posix_browser_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
+		status = steam_request_as(DETAILS_URL, body, "application/x-www-form-urlencoded",
 			build_identity_user_agent(), response, BROWSE_PAGE_DOCUMENT + 1, error, sizeof(error));
 	pthread_mutex_lock(&checking.lock);
 	memset(&found, 0, sizeof(found));
