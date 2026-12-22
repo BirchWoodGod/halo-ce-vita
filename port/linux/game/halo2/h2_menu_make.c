@@ -1381,6 +1381,36 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\misc\\loading_screen\\loading_screen",
 };
 
+/* (a level's map: the screens its pause opens are Halo 2's in-game ones,
+under their own names - the main menu's are not in a level's map) */
+static struct
+{
+	short screen;
+	char const *name;
+} const h2m_screen_names_in_game[] =
+{
+	{ H2_MENU_SCREEN_CONTROLLER, "ui\\screens\\multiplayer\\mp_menu\\controller_settings\\controller_settings" },
+	{ H2_MENU_SCREEN_THUMBSTICKS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\thumbstick_settings_ingame" },
+	{ H2_MENU_SCREEN_BUTTONS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\button_settings_ingame" },
+};
+
+/* a screen's widget tag in the build's map (NONE: not there), its name */
+H2_ALIGN static long h2m_screen_tag(struct h2_cache *cache, short index, char const **name)
+{
+	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), k;
+
+	*name = h2m_screen_names[index];
+	for (k = 0; wgit == NONE && k < (long)NUMBEROF(h2m_screen_names_in_game); k++)
+	{
+		if (h2m_screen_names_in_game[k].screen == index &&
+			(wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names_in_game[k].name)) != NONE)
+		{
+			*name = h2m_screen_names_in_game[k].name;
+		}
+	}
+	return wgit;
+}
+
 /* the campaign's levels the maps folder has (the player's own maps, as MCC
 names their files): their scenarios' paths, and their names - each
 level's description string list's "name" (scenarios\descriptions\...) */
@@ -1743,12 +1773,13 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_menu_file_screen *screen = &menu->screens[index];
-	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), count, k, first = 0, strings = 0, pane_count;
+	char const *screen_name;
+	long wgit = h2m_screen_tag(cache, index, &screen_name), count, k, first = 0, strings = 0, pane_count;
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
 
-	snprintf(screen->name, sizeof(screen->name), "%s", h2m_screen_names[index]);
+	snprintf(screen->name, sizeof(screen->name), "%s", screen_name);
 	if (wgit == NONE || !h2_cache_tag_get(cache, wgit, &t) ||
 		!h2_cache_block(cache, t.address + H2M_WGIT_PANES, H2M_PANE_SIZE, &count, &panes) || count < 1)
 	{
@@ -2215,6 +2246,22 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 		if (have_fonts)
 		{
 			h2m_screen(build, menu, fonts, pause);
+			/* (the pause's Settings: Halo 2's in-game controller settings and
+			the screens its rows open) */
+			{
+				static short const settings[] =
+				{
+					H2_MENU_SCREEN_CONTROLLER, H2_MENU_SCREEN_LOOK_SENSITIVITY, H2_MENU_SCREEN_INVERT_LOOK, H2_MENU_SCREEN_VIBRATION,
+					H2_MENU_SCREEN_THUMBSTICKS, H2_MENU_SCREEN_BUTTONS, H2_MENU_SCREEN_RESTORE_CONTROLLER, H2_MENU_SCREEN_AUTO_CENTER,
+				};
+				char const *name;
+
+				if (h2m_screen_tag(cache, H2_MENU_SCREEN_CONTROLLER, &name) != NONE)
+				{
+					for (k = 0; k < (long)NUMBEROF(settings); k++)
+						h2m_screen(build, menu, fonts, settings[k]);
+				}
+			}
 			/* (the HUD's titles' faces - the location cards' Handel Gothic,
 			the chapter titles' Conduit (font table 2 and 9) -, drawn by
 			h2_script_text.c through h2_menu_hud_text) */
