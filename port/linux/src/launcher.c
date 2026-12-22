@@ -1942,7 +1942,7 @@ static void build_rows(void)
 			row->cycles = 1;
 			row->gap = 1;
 			if (mode_asks())
-				snprintf(row->value, sizeof(row->value), "ALWAYS ASK");
+				snprintf(row->value, sizeof(row->value), "ASK EACH TIME");
 			else
 				snprintf(row->value, sizeof(row->value), "%s", launcher.modes[mode_default()].name);
 		}
@@ -3478,15 +3478,14 @@ static void act(const struct row *row)
 		launcher.dialog_selected = 1;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SEND MY LOGS");
 		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
-			"Send your logs to the Chupathingy team? Your computer's account name and network addresses are removed. "
-			"Send your settings too?");
+			"Send your logs to the Chupathingy team? Your account name and network addresses are removed.");
 		launcher.dialog_text_color = COLOR_WHITE;
 		launcher.dialog_row_count = 2;
 		memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
 		launcher.dialog_rows[0].action = _action_send_with_settings;
-		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "YES, WITH CONFIG.TOML");
+		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "LOGS AND SETTINGS");
 		launcher.dialog_rows[1].action = _action_send_without_settings;
-		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "NO, JUST THE LOGS");
+		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "LOGS ONLY");
 		break;
 	case _action_open_logs:
 		logs_folder(path, sizeof(path));
