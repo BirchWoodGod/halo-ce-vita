@@ -85,6 +85,9 @@ struct h3t4_record
 	boolean add_by_alpha;
 	boolean mask_from_diffuse;         /* (M1) its template's specular mask is the diffuse's alpha (option 3 = 1) */
 	float albedo_alpha;                /* its albedo_color's alpha (the mask's factor) */
+	boolean one_layer;                 /* (plain) a terrain's one layer, its template a terrain's: other options than a material's */
+	float layer_add[4][3];             /* (terrain) each layer's environment and area share as light, linear; by its alpha */
+	float transition[3];               /* (terrain) the layer laid over the others past a threshold + 1 (0 none), sharpness, threshold */
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
 	/* (rfix8, h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
@@ -705,6 +708,41 @@ H3_ALIGN static struct h3t4_record *h3t4_record_new(struct shader *s, int kind, 
 	return r;
 }
 
+/* a terrain layer's environment and area specular as a share of the light on it, as material_env_share makes a plain
+material's: the template's options are its blending, its environment map, then a material each layer (0 diffuse alone,
+1 diffuse and specular, 2 no layer). The specular colour is the layer's tint, by its albedo_specular_tint_blend the
+albedo itself (taken as the tint too: the blend's albedo half is not split off - INFERRED). The light a surface reflects is
+not all that falls on it: against the original's pictures Sandtrap's copper plate asks 0.54 of it, Isolation's metal wall
+0.20, and one number stands for both. HALO_H3_TERRAIN_SHARE: that scale (0: none, as before) */
+H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postprocess, long template_tag, int layer, float share[3])
+{
+	float scale = env_float("HALO_H3_TERRAIN_SHARE", 0.4f), coefficient[4], environment[4] = { 0.0f }, area[4] = { 0.0f };
+	float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, env_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	char name[64];
+	int k;
+
+	share[0] = share[1] = share[2] = 0.0f;
+	snprintf(name, sizeof(name), "specular_coefficient_m_%d", layer);
+	if (scale <= 0.0f || template_option(build, template_tag, 2 + layer) != 1 ||
+		!shader_constant(build, postprocess, template_tag, name, coefficient))
+	{
+		return;
+	}
+	snprintf(name, sizeof(name), "specular_tint_m_%d", layer);
+	shader_constant(build, postprocess, template_tag, name, tint);
+	snprintf(name, sizeof(name), "area_specular_contribution_m_%d", layer);
+	shader_constant(build, postprocess, template_tag, name, area);
+	snprintf(name, sizeof(name), "environment_specular_contribution_m_%d", layer);
+	if (template_option(build, template_tag, 1) > 0 && shader_constant(build, postprocess, template_tag, name, environment))
+		shader_constant(build, postprocess, template_tag, "env_tint_color", env_tint);
+	for (k = 0; k < 3; k++)
+	{
+		float v = scale * coefficient[0] * tint[k] * (environment[0] * env_tint[k] + area[0]);
+
+		share[k] = v > 0.0f ? v < 4.0f ? v : 4.0f : 0.0f;
+	}
+}
+
 /* (shader_index, a terrain made a composite) its record: the blend map and every layer's maps */
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name)
 {
@@ -755,7 +793,34 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 				h3t4_slot_animation(build, postprocess, template_tag, names[i][k], r->animation[1 + 4 * i + k]);
 		}
 		if (r->texture[1 + 4 * i] != NONE)
+		{
 			r->layers |= (unsigned char)(1 << i);
+			h3t4_layer_share(build, postprocess, template_tag, i, r->layer_add[i]);
+			if (getenv("HALO_H3_TEX4_LOG"))
+				platform_log("h3 tex4: terrain %s layer %d: share %.3f %.3f %.3f", name, i, r->layer_add[i][0], r->layer_add[i][1], r->layer_add[i][2]);
+		}
+	}
+	/* (the template's first option 1: one layer, named by dynamic_material, is not averaged with the others but laid over
+	them where its channel of the blend map passes transition_threshold, transition_sharpness the slope of its edge -
+	Isolation's rust on its metal walls, an even brown film when averaged. The ramp's shape INFERRED from the names and
+	the original's picture. HALO_H3_TERRAIN_TRANSITION=0: averaged, as before) */
+	if (template_option(build, template_tag, 0) == 1 && h3t4_switch("HALO_H3_TERRAIN_TRANSITION", TRUE))
+	{
+		float dynamic[4] = { 0.0f }, sharpness[4] = { 1.0f }, threshold[4] = { 0.0f };
+
+		if (shader_constant(build, postprocess, template_tag, "dynamic_material", dynamic) &&
+			shader_constant(build, postprocess, template_tag, "transition_sharpness", sharpness) &&
+			shader_constant(build, postprocess, template_tag, "transition_threshold", threshold))
+		{
+			for (i = 0; i < 4; i++)
+				if (dynamic[i] > 0.5f && (r->layers & (1 << i)))
+				{
+					r->transition[0] = (float)(i + 1);
+					r->transition[1] = sharpness[0] > 0.0f ? sharpness[0] : 1.0f;
+					r->transition[2] = threshold[0];
+					break;
+				}
+		}
 	}
 	if (!r->layers)
 		return;
@@ -798,22 +863,25 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	}
 	if (getenv("HALO_H3_TEX4_LOG"))
 		platform_log("h3 tex4: plain %s (albedo %d)", name, albedo);
-	base = h3t4_slot(build, postprocess, template_tag, "base_map", FALSE, transform, &sampler);
+	/* (a terrain of one layer, without a blend map: its first layer's maps) */
+	base = h3t4_slot(build, postprocess, template_tag, group_tag == 'rmtr' ? "base_map_m_0" : "base_map", FALSE, transform, &sampler);
 	if (base == NONE || !(r = h3t4_record_new(s, _h3t4_plain, name)))
 		return;
 	r->texture[0] = (short)base;
 	memcpy(r->transform[0], transform, sizeof(transform));
 	r->sampler[0] = sampler;
-	h3t4_slot_animation(build, postprocess, template_tag, "base_map", r->animation[0]);
+	h3t4_slot_animation(build, postprocess, template_tag, group_tag == 'rmtr' ? "base_map_m_0" : "base_map", r->animation[0]);
 	{
-		static char const *const names[4] = { "detail_map", "detail_map2", "bump_map", "bump_detail_map" };
+		static char const *const plain_names[4] = { "detail_map", "detail_map2", "bump_map", "bump_detail_map" };
+		static char const *const layer_names[4] = { "detail_map_m_0", "detail_map2", "bump_map_m_0", "detail_bump_m_0" };
+		char const *const *names = group_tag == 'rmtr' ? layer_names : plain_names;
 
 		for (k = 0; k < 4; k++)
 		{
 			long t = h3t4_slot(build, postprocess, template_tag, names[k], k >= 2, transform, &sampler);
 
 			/* (a second detail only where the template multiplies it in: two_detail) */
-			if (k == 1 && albedo != 7)
+			if (k == 1 && (albedo != 7 || group_tag == 'rmtr'))
 				t = NONE;
 			r->texture[1 + k] = (short)t;
 			memcpy(r->transform[1 + k], transform, sizeof(transform));
@@ -846,6 +914,19 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 		r->albedo_alpha = shader_constant(build, postprocess, template_tag, "albedo_color", colour) ? colour[3] : 1.0f;
 		if (!(r->albedo_alpha >= 0.0f && r->albedo_alpha <= 1.0f))
 			r->albedo_alpha = 1.0f;
+	}
+	/* (a terrain's one layer: its share by its alpha, as a blended one's) */
+	if (group_tag == 'rmtr')
+	{
+		float share[3];
+
+		r->one_layer = TRUE;
+		h3t4_layer_share(build, postprocess, template_tag, 0, share);
+		r->add = (share[0] + share[1] + share[2]) / 3.0f;
+		for (k = 0; k < 3; k++)
+			r->add_colour[k] = r->add > 0.0f ? share[k] / r->add : 1.0f;
+		r->add_by_alpha = r->mask_from_diffuse = TRUE;
+		r->albedo_alpha = 1.0f;
 	}
 	r->base_scale[0] = s->base_scale[0] != 0.0f ? s->base_scale[0] : 1.0f;
 	r->base_scale[1] = s->base_scale[1] != 0.0f ? s->base_scale[1] : 1.0f;
@@ -1207,11 +1288,35 @@ H3_ALIGN static unsigned char *h3t4_mip_next(unsigned char const *rgba, long w, 
 	return out;
 }
 
+/* a level of a detail map with its contrast left (0..1) about its mean, as it is stored; NULL: no memory */
+H3_ALIGN static unsigned char *h3t4_level_fade(unsigned char const *rgba, long w, long h, float contrast)
+{
+	unsigned char *out = malloc((unsigned long)w * h * 4);
+	unsigned long n = (unsigned long)w * h, i;
+	int k;
+
+	if (!out)
+		return NULL;
+	contrast = contrast > 0.0f ? contrast : 0.0f;
+	for (k = 0; k < 4; k++)
+	{
+		double sum = 0.0;
+		float mean;
+
+		for (i = 0; i < n; i++)
+			sum += rgba[4 * i + k];
+		mean = (float)(sum / (double)n);
+		for (i = 0; i < n; i++)
+			out[4 * i + k] = (unsigned char)(mean + ((float)rgba[4 * i + k] - mean) * contrast + 0.5f);
+	}
+	return out;
+}
+
 /* a GL texture made from an RGBA top level (decoded or made) and, where given, the top level's own blocks (stored,
 the disc's: used as they are when the top level is kept). first: the first level kept (the budget's). Levels encoded
-in format; FALSE: GL refused it or no memory */
+in format; detail_levels: a detail map's (detail_fade_levels). FALSE: GL refused it or no memory */
 H3_ALIGN static boolean h3t4_make(int id, unsigned char const *rgba, long w, long h, int format, int swizzle, int curve,
-	unsigned char const *stored, unsigned long stored_size, int first, unsigned long *bytes_out)
+	unsigned char const *stored, unsigned long stored_size, int first, float detail_levels, unsigned long *bytes_out)
 {
 	struct h3t4_gl_upload upload;
 	unsigned char *levels[H3T4_GL_LEVELS];
@@ -1239,7 +1344,10 @@ H3_ALIGN static boolean h3t4_make(int id, unsigned char const *rgba, long w, lon
 			}
 			else
 			{
-				levels[n] = h3t4_level_encode(at, lw, lh, format, swizzle, &size);
+				unsigned char *faded = level > 0 && detail_levels > 0.0f ? h3t4_level_fade(at, lw, lh, 1.0f - (float)level / detail_levels) : NULL;
+
+				levels[n] = h3t4_level_encode(faded ? faded : at, lw, lh, format, swizzle, &size);
+				free(faded);
 				if (!levels[n])
 					break;
 				upload.levels[n].data = levels[n];
@@ -1389,7 +1497,7 @@ H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 		first = h3t4_budget_first(t->width, t->height, whole * 4 / 3) + t->tries;
 	}
 	ok = h3t4_make((int)index, rgba, t->width, t->height, format, swizzle, h3t4_mip_curve(t), native ? t->raw : NULL,
-		t->raw_size, first, &bytes);
+		t->raw_size, first, t->normal ? 0.0f : t->source.detail_levels, &bytes);
 	if (ok)
 		ok = halo_h3t4_texture_bind(slot, (int)index, h3t4.generation, sampler) != 0;
 	if (ok)
@@ -1430,7 +1538,8 @@ extern void (*halo_custom_fragment_program)(const char *source, const float *uni
 /* the passes' programs. h2u (the caller's u[k] is h2u[k + 1]): 1 kind (1 plain, 2 terrain), layers mask, debug,
 detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the lightmap pass's T0 carries (x y);
 3 tint rgb, add; 4 add colour rgb, add by alpha; 5..21 the slots' transforms; 22..26 the slots' curves (4 a vec4);
-27..31 the slots' present flags (4 a vec4); 32 the material colour (lightmap pass), relief strength */
+27..31 the slots' present flags (4 a vec4); 32 the material colour (lightmap pass), relief strength; 34 a terrain's transition; 35..38 a terrain's
+layers' shares */
 #define H3T4_SOURCE_HEAD \
 	"#version 450 core\n" \
 	"in vec4 xD0;\n" \
@@ -1442,7 +1551,7 @@ detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the
 	"in float xFog;\n" \
 	"layout(location = 0) out vec4 fragment_color;\n" \
 	"uniform vec4 texture_scale[4];\n" \
-	"uniform vec4 h2u[35];\n" \
+	"uniform vec4 h2u[39];\n" \
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n" \
 	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\nuniform sampler2D tex12;\n" \
 	"vec2 xf(int i, vec2 uv) { return uv * h2u[5 + i].xy + h2u[5 + i].zw; }\n" \
@@ -1463,6 +1572,14 @@ detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the
 	"	vec4 present = vec4((layers & 1) != 0 ? 1.0 : 0.0, (layers & 2) != 0 ? 1.0 : 0.0, (layers & 4) != 0 ? 1.0 : 0.0, (layers & 8) != 0 ? 1.0 : 0.0);\n" \
 	"	vec4 w = b * present;\n" \
 	"	float sum = w.x + w.y + w.z + w.w;\n" \
+	"	if (h2u[34].x > 0.5)\n" \
+	"	{\n" \
+	"		vec4 own = vec4(1.0) - step(vec4(0.5), abs(vec4(1.0, 2.0, 3.0, 4.0) - h2u[34].xxxx));\n" \
+	"		float over = clamp((dot(w, own) - h2u[34].z) * h2u[34].y, 0.0, 1.0);\n" \
+	"		vec4 rest = w * (vec4(1.0) - own);\n" \
+	"		sum = rest.x + rest.y + rest.z + rest.w;\n" \
+	"		return sum > 0.0001 ? rest / sum * (1.0 - over) + own * over : own;\n" \
+	"	}\n" \
 	"	if (sum <= 0.0001) return present.x > 0.5 ? vec4(1.0, 0.0, 0.0, 0.0) : present.y > 0.5 ? vec4(0.0, 1.0, 0.0, 0.0) :\n" \
 	"		present.z > 0.5 ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0);\n" \
 	"	return w / sum;\n" \
@@ -1488,7 +1605,7 @@ static char const h3t4_texture_source[] =
 	"	vec2 uv = xT0.xy / h2u[2].xy;\n"
 	"	if (h2u[1].z > 8.5 && h2u[1].z < 9.5) { fragment_color = vec4(1.0); return; }\n"
 	"	vec3 albedo;\n"
-	"	vec3 detail = vec3(1.0);\n"
+	"	vec3 detail = vec3(1.0), layers_added = vec3(0.0);\n"
 	"	float alpha;\n"
 	"	if (h2u[1].x > 1.5)\n"
 	"	{\n"
@@ -1497,6 +1614,7 @@ static char const h3t4_texture_source[] =
 	"		vec3 l0 = layer(tex5, tex6, 0, uv, a0), l1 = layer(tex7, tex8, 1, uv, a1);\n"
 	"		vec3 l2 = layer(tex9, tex10, 2, uv, a2), l3 = layer(tex11, tex12, 3, uv, a3);\n"
 	"		albedo = w.x * l0 + w.y * l1 + w.z * l2 + w.w * l3;\n"
+	"		layers_added = w.x * a0 * h2u[35].rgb + w.y * a1 * h2u[36].rgb + w.z * a2 * h2u[37].rgb + w.w * a3 * h2u[38].rgb;\n"
 	"		alpha = h2u[33].z > 0.5 ? w.x * a0 + w.y * a1 + w.z * a2 + w.w * a3 : 1.0;\n"
 	"		if (h2u[1].z > 0.5 && h2u[1].z < 1.5) { fragment_color = vec4(w.rgb, 1.0); return; }\n"
 	"		if (h2u[1].z > 1.5 && h2u[1].z < 2.5) { fragment_color = vec4(sqrt(l0), 1.0); return; }\n"
@@ -1517,6 +1635,7 @@ static char const h3t4_texture_source[] =
 	"	albedo *= h2u[1].w * h2u[3].rgb;\n"
 	"	vec3 added = h2u[3].w * h2u[4].rgb * (h2u[4].w > 0.5 ? alpha : 1.0);\n"
 	"	albedo += h2u[33].y > 0.5 && h2u[1].x < 1.5 ? added * detail * h2u[1].w : added;\n"
+	"	albedo += layers_added;\n"
 	"	if (h2u[33].x > 0.5) alpha = 1.0;\n"
 	"	if (h2u[1].z > 2.5 && h2u[1].z < 3.5) { fragment_color = vec4(sqrt(albedo * 0.25), 1.0); return; }\n"
 	"	fragment_color = vec4(sqrt(clamp(albedo, 0.0, 1.0)), clamp(alpha, 0.0, 1.0));\n"
@@ -1563,7 +1682,7 @@ static char const h3t4_lightmap_source[] =
 	"	fragment_color = vec4(clamp(lit * h2u[32].rgb, 0.0, 1.0), texture(tex0, xT0.xy * texture_scale[0].xy).a);\n"
 	"}\n";
 
-static float h3t4_uniforms[34][4];
+static float h3t4_uniforms[38][4];
 
 /* the record's slots bound (units tex4.. in order of slots[]) and its uniforms made; FALSE: one would not bind */
 H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slots, int slot_count, float time)
@@ -1630,6 +1749,9 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 		u[3][i] = r->add_colour[i];
 	}
 	u[2][3] = r->add;
+	for (i = 0; i < 4; i++)
+		memcpy(u[34 + i], r->layer_add[i], sizeof(r->layer_add[i]));
+	memcpy(u[33], r->transition, sizeof(r->transition));
 	u[3][3] = r->add_by_alpha ? 1.0f : 0.0f;
 	for (i = 0; i < H3T4_SLOTS; i++)
 	{
@@ -1679,7 +1801,7 @@ boolean h3_tex4_texture_pass(void const *shader_environment, int normal_mode, fl
 		return FALSE;
 	if (!h3t4_prepare(r, r->kind == _h3t4_terrain ? terrain_slots : plain_slots, r->kind == _h3t4_terrain ? 9 : 3, time))
 		return FALSE;
-	halo_custom_fragment_program(h3t4_texture_source, &h3t4_uniforms[0][0], 34);
+	halo_custom_fragment_program(h3t4_texture_source, &h3t4_uniforms[0][0], 38);
 	h3t4.pass_on = TRUE;
 	return TRUE;
 }
@@ -1721,7 +1843,7 @@ boolean h3_tex4_lightmap_pass(void const *shader_environment, unsigned long mate
 	h3t4_uniforms[31][2] = (float)(material_color & 255) / 255.0f;
 	/* (the relief's strength: the extension's, relief_once here - Halo 3's materials) */
 	h3t4_uniforms[31][3] = (extension->flags & _h2_material_relief_once_bit) ? 1.0f : (float)h2_material_level_relief();
-	halo_custom_fragment_program(h3t4_lightmap_source, &h3t4_uniforms[0][0], 34);
+	halo_custom_fragment_program(h3t4_lightmap_source, &h3t4_uniforms[0][0], 38);
 	h3t4.pass_on = TRUE;
 	return TRUE;
 }
@@ -1875,7 +1997,7 @@ void h3_tex4_stage(short stage, long tag_index, short width, short height, long 
 		format = rgba_wanted ? _h3t4_gl_rgba8 : opaque ? _h3t4_gl_bc1 : _h3t4_gl_bc3;
 		first = h3t4_budget_first(w, h, (unsigned long)(rgba_wanted ? n * 4 : opaque ? n / 2 : n) * 4 / 3) + u->tries;
 		/* (mips as the make's DXT mips were: of the made colours) */
-		ok = h3t4_make(id, rgba, w, h, format, 0, 1, NULL, 0, first, &bytes);
+		ok = h3t4_make(id, rgba, w, h, format, 0, 1, NULL, 0, first, u->record.detail_levels, &bytes);
 		free(rgba);
 		if (!ok)
 		{

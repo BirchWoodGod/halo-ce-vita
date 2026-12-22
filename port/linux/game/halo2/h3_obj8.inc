@@ -197,6 +197,9 @@ H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long 
 	m->model = (unsigned char)template_option(build, template_tag, 4);
 	m->environment = (unsigned char)template_option(build, template_tag, 5);
 	m->illumination = (unsigned char)template_option(build, template_tag, 6);
+	/* (a terrain's one layer: its template names layers there, not these options; its share is folded) */
+	if (r->one_layer)
+		m->bump = m->model = m->environment = m->illumination = 0;
 	m->diffuse = h3o8_constant(build, postprocess, template_tag, "diffuse_coefficient", 1.0f);
 	m->specular = h3o8_constant(build, postprocess, template_tag, "specular_coefficient", 0.0f);
 	m->roughness = h3o8_constant(build, postprocess, template_tag, "roughness", 0.4f);
