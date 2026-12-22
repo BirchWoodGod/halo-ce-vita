@@ -2623,9 +2623,10 @@ static boolean gp_test_command(char const *command)
 		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
 			unit_kill(gp.dummy);
 	}
-	else if (!strcmp(command, "lookdummy"))
+	else if (!strncmp(command, "lookdummy", 9))
 	{
-		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it) */
+		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it;
+		"lookdummy H": to the point H over its feet) */
 		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
 
 		if (dummy)
@@ -2633,11 +2634,18 @@ static boolean gp_test_command(char const *command)
 			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
 			real_point3d eye;
 			real_vector3d to;
+			float over = 0.0f;
 
 			unit_get_camera_position(unit_index, &eye);
 			to.i = dummy->object.bounding_sphere_center.x - eye.x;
 			to.j = dummy->object.bounding_sphere_center.y - eye.y;
 			to.k = dummy->object.bounding_sphere_center.z - eye.z;
+			if (sscanf(command + 9, "%f", &over) == 1)
+			{
+				to.i = dummy->object.position.x - eye.x;
+				to.j = dummy->object.position.y - eye.y;
+				to.k = dummy->object.position.z + over - eye.z;
+			}
 			normalize3d(&to);
 			player_control_set_facing(0, &to);
 			platform_log("gp %ld lookdummy: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);

@@ -55,6 +55,7 @@ and after, in points) logged - the probes of this round.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h3_spec_rules.h"
+#include "game/aim_assist.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -877,6 +878,127 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 }
 
 /* (h3_spec_rules.c h3_spec_level_update, each update of a Halo 3 level) */
+/* ---------- aim assist: the distances Halo 3's falls off from
+
+A Halo 3 weapon gives its autoaim and its magnetism each two distances: it
+is at full strength out to the shorter and gone at the longer. This engine
+has one distance each and falls off from half of it. The level's make notes
+each made weapon's shorter distances (h3_weapons.c), aim_assist.c says which
+weapon it is taking the aim assist of, and the strengths it then works out
+are worked out again with Halo 3's distances - by angle as the engine does
+(full inside half the angle, none at it), which is Halo 3's too: measured in
+the game with the plasma pistol (autoaim 5 degrees), a bolt went to the
+target's head from aims up to 2.7 degrees off it, turned 2.6 of the 2.9 it
+needed at 3.2 degrees, 1.5 of 4.3 at 4.6, and not at all at 6.5.
+HALO_H3_SPEC_AIM=0: the engine's half distances, as before */
+
+enum
+{
+	SW_AIM_WEAPONS = 64,
+};
+
+static struct
+{
+	long count;
+	struct
+	{
+		char name[48];
+		real autoaim_start, magnetism_start;
+	} weapons[SW_AIM_WEAPONS];
+	/* (the weapon whose parameters aim_assist.c last took: those parameters, and its distances scaled as they are) */
+	boolean current;
+	struct aim_assist_parameters parameters;
+	real autoaim_start, magnetism_start;
+} sw_aim;
+
+static boolean sw_aim_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_SPEC_AIM");
+
+		on = !(setting && !atoi(setting));
+	}
+	return on && h3_spec_rules();
+}
+
+void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start)
+{
+	long i;
+
+	if (!made_name || !made_name[0])
+		return;
+	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, made_name); i++)
+		;
+	if (i >= SW_AIM_WEAPONS)
+		return;
+	if (i == sw_aim.count)
+		sw_aim.count++;
+	snprintf(sw_aim.weapons[i].name, sizeof(sw_aim.weapons[i].name), "%s", made_name);
+	sw_aim.weapons[i].autoaim_start = autoaim_start;
+	sw_aim.weapons[i].magnetism_start = magnetism_start;
+}
+
+void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct aim_assist_parameters const *parameters)
+{
+	char const *name = weapon_definition_index != NONE ? tag_get_name(weapon_definition_index) : NULL;
+	char const *last = name ? strrchr(name, '\\') : NULL;
+	long i;
+
+	sw_aim.current = FALSE;
+	if (!sw_aim_on() || !name || !parameters)
+		return;
+	last = last ? last + 1 : name;
+	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, last); i++)
+		;
+	if (i >= sw_aim.count)
+		return;
+	sw_aim.current = TRUE;
+	sw_aim.parameters = *parameters;
+	/* (a zoom's magnification stretches the distances, as the engine's own) */
+	sw_aim.autoaim_start = sw_aim.weapons[i].autoaim_start * magnification;
+	sw_aim.magnetism_start = sw_aim.weapons[i].magnetism_start * magnification;
+}
+
+/* full to start, none from end */
+static real sw_aim_by_distance(real distance, real start, real end)
+{
+	if (distance >= end)
+		return 0.0f;
+	if (distance <= start || !(end > start))
+		return 1.0f;
+	return (end - distance) / (end - start);
+}
+
+/* (the engine's own, by angle: full inside half the angle, none at it) */
+static real sw_aim_by_angle(real angle, real maximum)
+{
+	if (angle >= maximum)
+		return 0.0f;
+	if (angle <= 0.5f * maximum)
+		return 1.0f;
+	return (maximum - angle) / (0.5f * maximum);
+}
+
+void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real distance, real angle, real *autoaim_level, real *magnetism_level)
+{
+	/* (the parameters those of the weapon last told of: no other's) */
+	if (!sw_aim.current || !parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
+		parameters->autoaim_distance != sw_aim.parameters.autoaim_distance || parameters->magnetism_angle != sw_aim.parameters.magnetism_angle ||
+		parameters->magnetism_distance != sw_aim.parameters.magnetism_distance)
+	{
+		return;
+	}
+	if (sw_aim.autoaim_start > 0.0f && sw_aim.autoaim_start <= parameters->autoaim_distance)
+		*autoaim_level = sw_aim_by_distance(distance, sw_aim.autoaim_start, parameters->autoaim_distance) *
+			sw_aim_by_angle(angle, parameters->autoaim_angle);
+	if (sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
+		*magnetism_level = sw_aim_by_distance(distance, sw_aim.magnetism_start, parameters->magnetism_distance) *
+			sw_aim_by_angle(angle, parameters->magnetism_angle);
+}
+
 void h3_spec_weapons_update(void)
 {
 	if (sw_on(_sw_pellets))

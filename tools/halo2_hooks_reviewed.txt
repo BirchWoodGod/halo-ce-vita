@@ -127,6 +127,8 @@ source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
 source/effects/player_effects.c 3c2a9a4a5ef06341
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
+source/game/aim_assist.c 3e65cb6ab832a4ea
+source/game/aim_assist.c 4e9744f9ca0a3959
 source/game/game.c 39d882df7808c320
 source/game/game.c 4aa36f7f44a43342
 source/game/game.c 8422fd73ae13bf09

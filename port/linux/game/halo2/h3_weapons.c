@@ -2333,8 +2333,20 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	w->autoaim[1] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 4);
 	w->magnetism[0] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0xC);
 	w->magnetism[1] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x10);
-	/* (no deviation angle in Halo 3's aim assist: the stand-in's kept) */
-	w->deviation = -1.0f;
+	/* (Halo 3's weapons have no deviation angle: a round turns toward the
+	target by the autoaim's strength alone and never past the autoaim angle,
+	which is what this engine takes for one written as 0 - not the stand-in's
+	own. And the distances from which the autoaim and the magnetism fall off,
+	Halo 3's own - this engine's are half their ranges, which is Halo 3's on
+	most weapons but not the battle rifle's 10.5 of 17, the plasma pistol's 9
+	of 13.5 or the needler's 12 of 14: h3_spec_weapons.c) */
+	w->deviation = 0.0f;
+	{
+		void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start);
+
+		h3_spec_aim_falloff_note(w->name, h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 8),
+			h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x14));
+	}
 	w->movement_penalized = 0;
 	w->ready_time = 0.0f;
 	w->ground_scale = 0.0f;
