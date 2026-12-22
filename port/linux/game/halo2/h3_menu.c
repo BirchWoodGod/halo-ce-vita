@@ -505,6 +505,11 @@ static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE }
 port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, alone. The rows
 after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
 enum { H3M_MAIN_FIRST = 1 };
+/* (the rows listed: MATCHMAKING and THEATER are left off - no Xbox LIVE and no film list here, so each only led to a
+screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's) */
+static short const h3m_main_shown[] = { 0, 1, 3, 4 };
+/* (SWITCH LOBBY's rows, the same two left off: the lobbies' numbers) */
+static short const h3m_lobbies_shown[] = { 0, 2, 3 };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
@@ -3855,13 +3860,13 @@ static short screen_row_count(short screen)
 {
 	switch (screen)
 	{
-	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_items);
+	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_shown);
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
-	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_switch_lobbies);
+	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
 	case _h3m_screen_dialog: return 2;
 	case _h3m_screen_browser: return (short)h3o.listed_count;
@@ -3980,7 +3985,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	{
 	case _h3m_screen_main:
 		/* (the main menu's strings, ui\halox\main_menu\strings, by the datasource's names) */
-		memcpy(out, h3m.main_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 32));
+		memcpy(out, h3m.main_texts[h3m_main_shown[row]], sizeof(wchar_t) * (size_t)MIN(size, 32));
 		out[size - 1] = 0;
 		/* (RESUME SOLO GAME once the campaign has a mission started: the 360's own string) */
 		if (row == 0 && h3p.solo_saved && !string_by_text("RESUME SOLO GAME", out, size) && !string_by_text("Resume Solo Game", out, size))
@@ -4084,7 +4089,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		out[size - 1] = 0;
 		break;
 	case _h3m_screen_switch_lobby:
-		wide_from_ascii(out, size, h3m_switch_lobbies[row][0]);
+		wide_from_ascii(out, size, h3m_switch_lobbies[h3m_lobbies_shown[row]][0]);
 		break;
 	case _h3m_screen_network:
 		wide_from_ascii(out, size, h3m_networks[row]);
@@ -4805,9 +4810,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				}
 			}
 			else if (which == _h3m_screen_switch_lobby)
-				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[focus][1]);
+				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[h3m_lobbies_shown[focus]][1]);
 			else if (which == _h3m_screen_network && focus == H3M_NETWORK_LOCAL)
-				wide_from_ascii(text, H3M_TEXT, "Play only on this Xbox 360 console. Up to 4 players may play splitscreen.");
+				wide_from_ascii(text, H3M_TEXT, "Play on this computer only.");
 			/* (System Link's descriptions, the disc's: the row's, HOST GAME's, FIND GAME...'s) */
 			else if (which == _h3m_screen_network && focus == 1)
 			{
@@ -5251,7 +5256,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		wchar_t text[H3M_TEXT];
 		/* (round 23: as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
 		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
-		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
+		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
 			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
 			(which != _h3m_screen_network || row != 0) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
 			h3_net_mode() != H3_NET_JOINED) && (which != _h3m_screen_browser || (h3o.listed[row].open && h3o.listed[row].compatible)) &&
@@ -6521,7 +6526,14 @@ MODE, Local focused) */
 static void lobby_row_open(boolean switching, short lobby)
 {
 	if (switching)
-		screen_open(_h3m_screen_switch_lobby, lobby);
+	{
+		short row;
+
+		/* (its own lobby's row focused) */
+		for (row = 0; row < (short)NUMBEROF(h3m_lobbies_shown) - 1 && h3m_lobbies_shown[row] != lobby; row++)
+			;
+		screen_open(_h3m_screen_switch_lobby, row);
+	}
 	else
 		screen_open(_h3m_screen_network, H3M_NETWORK_LOCAL);
 }
@@ -6804,7 +6816,7 @@ static boolean accept(void)
 			main_set_map_name(level);
 			break;
 		}
-		focus = (short)(focus - H3M_MAIN_FIRST);
+		focus = (short)(h3m_main_shown[focus] - H3M_MAIN_FIRST);
 		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_lobby_campaign, _h3m_lobby_start);
 		else if (focus == _h3m_main_custom_games)
@@ -6912,7 +6924,7 @@ static boolean accept(void)
 		accepted = FALSE;
 		break;
 	case _h3m_screen_switch_lobby:
-		lobby_switch(focus);
+		lobby_switch(h3m_lobbies_shown[focus]);
 		break;
 	case _h3m_screen_network:
 		accepted = h3o_network_accept(focus);

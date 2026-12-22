@@ -46,12 +46,12 @@ one() {   # RUN DISP
     f2)   : > $R/saves/private/halo3_profile.txt 2>/dev/null || { mkdir -p $R/saves/private; : > $R/saves/private/halo3_profile.txt; }
           local C="L300:forge camera 0 -4 6 90 -20;L330:forge spawn Fusion Coil;L360:forge drop;L460:forge spawn Mongoose;L490:forge drop"
           C="$C;L520:forge objects;L540:forge budget;L560:forge save Construct AllTest;L580:forge layouts;L700:forge play construct construct_alltest slayer"
-          NO_INIT=1 DISP=$d $T/run.sh "" 360 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,d,a,a "${MENU[@]}" HALO_TEST_COMMANDS="$C" HALO_TEST_COMMANDS_FRONT_END=1 ;;
+          NO_INIT=1 DISP=$d $T/run.sh "" 360 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,a,a "${MENU[@]}" HALO_TEST_COMMANDS="$C" HALO_TEST_COMMANDS_FRONT_END=1 ;;
     m-mm)    NO_INIT=1 DISP=$d $T/run.sh "" 150 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d "${MENU[@]}" ;;
     m-armor) mkdir -p $R/saves/private; echo "armor:5:3:3:3:0:0:0:0;colors:22:17:0:2:22:2;emblem:38:0:0;appearance:1;" | tr ":;" " \n" > $R/saves/private/halo3_profile.txt
              NO_INIT=1 DISP=$d $T/run.sh "" 170 $N "${SE[@]}" HALO_TEST_H3_MENU=w,s,d,a,d,a "${MENU[@]}" ;;
     m-camp)  NO_INIT=1 DISP=$d $T/run.sh "" 150 $N "${SE[@]}" HALO_TEST_H3_MENU=w,a "${MENU[@]}" ;;
-    m-forge) NO_INIT=1 DISP=$d $T/run.sh "" 160 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,d,a "${MENU[@]}" ;;
+    m-forge) NO_INIT=1 DISP=$d $T/run.sh "" 160 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,a "${MENU[@]}" ;;
     smoke-*) DISP=$d $T/run.sh ${r#smoke-} 200 $N "${SE[@]}" HALO_TEST_INPUT=bot:7 ;;
     menu)    DISP=$d $T/run.sh "" 200 $N "${SE[@]}" HALO_H2_MENU_PATH=splitscreen,!,! HALO_TEST_H2_MENU=start:1 HALO_TEST_INPUT=bot:2 ;;
     sl)   # two machines on one private network: host through the front end, joiner lists and joins (menu round 2's syslink.sh)
