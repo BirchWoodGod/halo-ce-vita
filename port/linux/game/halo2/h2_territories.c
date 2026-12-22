@@ -358,6 +358,54 @@ void h2_territories_map_loaded(
 	platform_log("territories: %s has %ld territories", h2t.map_name, made);
 }
 
+/* (h3_gametypes.c) a level's territories given as they are: a Halo 3 level's,
+each one's middle, radius and height below and above it, as its map places
+them */
+void h2_territories_level_set(
+	char const *map_name,
+	long count,
+	real_point3d const *centers,
+	real const *radii,
+	real const *below,
+	real const *above)
+{
+	long t;
+
+	h2_territories_map_cleared();
+	snprintf(h2t.map_name, sizeof(h2t.map_name), "%s", map_name ? map_name : "");
+	for (t = 0; t < count && t < MAXIMUM_TERRITORIES; t++)
+	{
+		struct h2_territory *territory = &h2t.territories[t];
+
+		territory->present = TRUE;
+		territory->flag_count = 1;
+		territory->center = centers[t];
+		territory->radius = MAX(radii[t], 1.0f);
+		territory->below = MAX(below[t], 0.1f);
+		territory->above = MAX(above[t], 0.9f);
+		platform_log("territories: %s territory %ld at (%.2f %.2f %.2f): radius %.2f, %.2f below to %.2f above", h2t.map_name, t,
+			territory->center.x, territory->center.y, territory->center.z, territory->radius, territory->below, territory->above);
+	}
+}
+
+/* (h3_gametypes.c) a Territories variant's count of territories and times */
+void territories_variant_set(
+	struct game_variant *variant,
+	long territory_count,
+	long contest_seconds,
+	long control_seconds)
+{
+	struct territories_variant settings;
+
+	if (!territories_variant(variant))
+		return;
+	memcpy(&settings, &variant->game_engine_variant, sizeof(settings));
+	settings.territory_count = (byte)PIN(territory_count, 1, MAXIMUM_TERRITORIES);
+	settings.contest_seconds = (short)PIN(contest_seconds, 1, 600);
+	settings.control_seconds = (short)PIN(control_seconds, 1, 600);
+	memcpy(&variant->game_engine_variant, &settings, sizeof(settings));
+}
+
 /* ---------- the players */
 
 static boolean h2t_host(void)

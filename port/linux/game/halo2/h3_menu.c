@@ -502,6 +502,10 @@ static char const *const h3m_games[][4] =
 	{ "Slayer", "slayer", "", "2" }, { "Capture the Flag", "ctf", "", "1" }, { "Oddball", "oddball", "", "3" }, { "King of the Hill", "king", "", "4" },
 	/* (Assault: this engine's Bomb - its goals at the CTF stands, one bomb a team: Multi Bomb) */
 	{ "Assault", "bomb", "", "9" },
+	/* (Territories and Juggernaut: this engine's own, with Halo 3's times; Infection and VIP: played on Team Slayer by
+	the host - h3_gametypes.c) */
+	{ "Territories", "territories", "", "8" }, { "Juggernaut", "juggernaut", "", "7" }, { "Infection", "infection", "", "10" },
+	{ "VIP", "vip", "", "6" },
 };
 /* (menu round 24) SELECT GAME TYPE as Xenia's: RECENT GAMES and FILE SHARE (Xbox LIVE's file share, not offered here), then
 Halo 3's nine game types in the disc's order, each with its built-in variants listed beside it (dim: a variant is not picked
@@ -516,10 +520,10 @@ static struct { char const *name; short game, sprite; char const *description; c
 	{ "King of the Hill", 3, 4, "Control the hill to earn points.", { "CRAZY KING", "TEAM KING", "MOSH PIT" } },
 	{ "Capture the Flag", 1, 1, "Invade your opponent's stronghold", { "MULTI FLAG", "ONE FLAG", "TANK FLAG", "ATTRITION CTF" } },
 	{ "Assault", 4, 9, "Carry your bomb to the enemy base", { "ASSAULT", "NEUTRAL BOMB", "ONE BOMB", "ATTRITION BOMB" } },
-	{ "Territories", -1, 8, "Defend your territory and control the land.", { "TERRITORIES", "LAND GRAB", "FLAG RALLY" } },
-	{ "Juggernaut", -1, 7, "If you meet the Juggernaut", { "JUGGERNAUT", "MAD DASH", "NINJANAUT" } },
-	{ "Infection", -1, 10, "The timeless struggle of human versus zombie.", { "INFECTION", "SAVE ONE BULLET", "ALPHA ZOMBIE", "HIDE AND SEEK" } },
-	{ "VIP", -1, 6, "One Player on each team is Very Important.", { "VIP", "ONE SIDED VIP", "ESCORT", "INFLUENTIAL VIP" } },
+	{ "Territories", 5, 8, "Defend your territory and control the land.", { "TERRITORIES", "LAND GRAB", "FLAG RALLY" } },
+	{ "Juggernaut", 6, 7, "If you meet the Juggernaut", { "JUGGERNAUT", "MAD DASH", "NINJANAUT" } },
+	{ "Infection", 7, 10, "The timeless struggle of human versus zombie.", { "INFECTION", "SAVE ONE BULLET", "ALPHA ZOMBIE", "HIDE AND SEEK" } },
+	{ "VIP", 8, 6, "One Player on each team is Very Important.", { "VIP", "ONE SIDED VIP", "ESCORT", "INFLUENTIAL VIP" } },
 };
 static char const *const h3m_list_headers[2][2] = { { "Recent Games", "File Share" }, { "Recent Maps", "File Share" } };
 
@@ -5772,7 +5776,7 @@ static void screen_draw(short which, short focus)
 			/* (the Forge lobby's: the sheet's sprite 5, Halo 3's sandbox engine's - its engines' order: none, ctf, slayer,
 			oddball, king, sandbox... as the game types' sprites here) */
 			bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1,
-				which == _h3m_screen_lobby_forge ? (short)5 : (short)(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3][0] - '0'), color);
+				which == _h3m_screen_lobby_forge ? (short)5 : (short)atoi(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3]), color);
 			continue;
 		}
 		/* (a settings row's picture: its group's bitmap has no bounds of its own - the pane's

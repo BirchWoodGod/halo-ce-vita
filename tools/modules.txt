@@ -323,6 +323,7 @@ port/linux/game/halo2/h3_forge_ui.c                                 modes/halo2 
 port/linux/game/halo2/h3_frame.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_fx_tags.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_gameplay.c                                 modes/halo2       halo2
+port/linux/game/halo2/h3_gametypes.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_grenades.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_hud.c                                      modes/halo2       halo2
 port/linux/game/halo2/h3_level.c                                    modes/halo2       halo2

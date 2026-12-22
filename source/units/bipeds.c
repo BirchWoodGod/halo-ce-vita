@@ -2499,7 +2499,7 @@ static real biped_trait_gravity(
 
 	if (biped->unit.player_index==NONE)
 		return 1.f;
-	return game_engine_traits_gravity_multiplier(biped->unit.player_index);
+	return game_engine_traits_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
 }
 #endif
 

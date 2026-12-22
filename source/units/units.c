@@ -3138,7 +3138,7 @@ boolean unit_can_enter_seat(
 	if (unit_index==target_unit_index)
 	{
 		result = FALSE;
-	}
+	} HALO2({ extern boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_gametypes_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's zombies and juggernaut take no seat, its VIP a passenger's only (h3_gametypes.c) */ })
 	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
 	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ })

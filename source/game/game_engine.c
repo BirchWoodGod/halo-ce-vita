@@ -5500,7 +5500,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn();
 
 		{
-			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update();)
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update(); { extern void h3_gametypes_update(void); h3_gametypes_update(); /* port: Halo 3's Infection and VIP, the host's (h3_gametypes.c) */ })
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -5721,7 +5721,7 @@ void game_engine_player_killed(
 	/* the game list's statistics recorder (port/linux/game/game_stats.c):
 	who killed whom, as this machine's game has it; it changes nothing */
 	if (!team_change)
-		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire);
+		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire); HALO2({ extern void h3_gametypes_player_died(long dead_player_index); if (!team_change) h3_gametypes_player_died(dead_player_index); /* port: Halo 3's Infection (a human who dies comes back a zombie) and VIP (h3_gametypes.c) */ })
 #endif
 	/* port: the dedicated server's Lua scripts' EVENT_KILL and EVENT_DIE
 	(port/linux/game/lua_sapp.c); nothing in any other build */
@@ -6376,7 +6376,7 @@ boolean game_engine_should_end_game(
 {
 	boolean should_end_game = FALSE;
 
-	if (game_engine && !multiple_teams_alive()
+	if (game_engine && !multiple_teams_alive() HALO2(&& !__extension__ ({ extern boolean h3_gametypes_one_team_plays(void); h3_gametypes_one_team_plays(); /* port: Halo 3's Infection goes on with everyone on the zombies' team until its round ends (h3_gametypes.c) */ }))
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: a Forge game (the monitor editing a map, alone) does not end
 		because one team is left */
@@ -6896,7 +6896,7 @@ boolean game_engine_allow_pick_up(
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
 
-	return allow_pick_up;
+	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index); if (game_engine && h3_gametypes_refuses_pick_up(unit_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon (h3_gametypes.c) */ }) return allow_pick_up;
 }
 
 boolean game_engine_picking_up(
@@ -8233,7 +8233,7 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
-	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) *variant = result;
+	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) HALO2(if (HALO2_MODE()) { extern boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant); h3_gametypes_variant_by_name(name, &result); /* port: Halo 3's Infection and VIP, and its Juggernaut and Territories times (h3_gametypes.c) */ }) *variant = result;
 	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_assault(struct game_variant *); extern struct game_variant *build_game_variant_single_bomb(struct game_variant *); extern struct game_variant *build_game_variant_neutral_bomb(struct game_variant *); if (csstrcmp(name, "assault") == 0 || csstrcmp(name, "multi_bomb") == 0) { result = *build_game_variant_assault(&temporary); *variant = result; } else if (csstrcmp(name, "single_bomb") == 0) { result = *build_game_variant_single_bomb(&temporary); *variant = result; } else if (csstrcmp(name, "neutral_bomb") == 0) { result = *build_game_variant_neutral_bomb(&temporary); *variant = result; } /* port: Halo 2's Assault (h2_assault.c) */ })
 
 	return variant;
@@ -8748,7 +8748,7 @@ void game_engine_initialize_for_new_map(
 	void)
 {
 	if (game_engine)
-	{ HALO2({ extern boolean territories_variant(struct game_variant const *); extern struct game_engine *territories_engine_get(void); extern boolean h2_rules_level(void); if (territories_variant(&global_variant)) game_engine = h2_rules_level() ? territories_engine_get() : game_engines[game_engine_king]; /* port: Territories on a Halo 2 level alone (its territories are the map's); on another map, King */ }) HALO2({ extern boolean assault_variant(struct game_variant const *); extern struct game_engine *assault_engine_get(void); extern boolean h2_rules_level(void); if (assault_variant(&global_variant)) game_engine = h2_rules_level() ? assault_engine_get() : game_engines[game_engine_ctf]; /* port: Assault on a Halo 2 level alone (its bombs and plates are the map's); on another map, CTF */ })
+	{ HALO2({ extern boolean territories_variant(struct game_variant const *); extern struct game_engine *territories_engine_get(void); extern boolean h2_rules_level(void); extern boolean h3_gametypes_territories_level(void); if (territories_variant(&global_variant)) game_engine = h2_rules_level() || h3_gametypes_territories_level() ? territories_engine_get() : game_engines[game_engine_king]; /* port: Territories on a Halo 2 level, or a Halo 3 level that has territories (the map's own); on another map, King */ }) HALO2({ extern boolean assault_variant(struct game_variant const *); extern struct game_engine *assault_engine_get(void); extern boolean h2_rules_level(void); if (assault_variant(&global_variant)) game_engine = h2_rules_level() ? assault_engine_get() : game_engines[game_engine_ctf]; /* port: Assault on a Halo 2 level alone (its bombs and plates are the map's); on another map, CTF */ })
 		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
 		layout of Punny88's (shadowrun_layouts.c) */
 		if (shadowrun_mode_active())
@@ -9187,7 +9187,7 @@ real game_engine_get_damage_multiplier(
 		{
 			result *= 0.5f;
 		}
-		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ })
+		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ }) HALO2({ extern real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index); result *= h3_gametypes_damage_scale(damaging_player_index, damaged_player_index); /* port: Halo 3's juggernaut and VIP traits (h3_gametypes.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
 	/* port: a Bomb game type's player traits (game_engine_bomb.c) */

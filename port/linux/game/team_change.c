@@ -350,6 +350,35 @@ boolean team_change_round_started(long player_index)
 	return TRUE;
 }
 
+#ifdef HALO_HALO2
+/* (the host's, a game type's own rule: Halo 3's Infection) the player put on
+a team now, whatever the host's rule on changes: one without a living unit at
+once, one alive by the host killing their unit as nobody's kill, back at once
+on the new team. TRUE if so */
+boolean team_change_rules_move(long player_index, short team)
+{
+	struct team_change_player *change = change_of(player_index);
+	struct player_datum *player = player_index == NONE ? NULL : player_try_and_get(player_index);
+	struct unit_datum *unit;
+
+	if (!player || !change || !global_network_game_server_get() || !game_engine_has_teams() || player->quit_out_of_game ||
+		!VALID_INDEX(team, 2) || player->team_index == team || change->killing)
+	{
+		return FALSE;
+	}
+	unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		change->waiting = FALSE;
+		team_change_apply(player_index, team);
+		return TRUE;
+	}
+	change->waiting = TRUE;
+	change->team = team;
+	return team_change_round_started(player_index);
+}
+#endif
+
 int team_change_move(long list_index, short team, char *text, int size)
 {
 	struct network_game_server *server = global_network_game_server_get();

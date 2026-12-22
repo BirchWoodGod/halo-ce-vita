@@ -25777,6 +25777,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	memset(flag_spare, 0, sizeof(flag_spare));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
+	{
+		void h3_gametypes_territories_clear(char const *map_name);
+
+		h3_gametypes_territories_clear(h3_cache_tag_name(cache, h3_cache_find_tag(cache, 'scnr', NULL)));
+	}
 	if (getenv("HALO_H3_NO_NETGAME"))
 		return;
 	/* the palettes' paths (the weapons' and equipment's, then the vehicles') */
@@ -25946,6 +25951,14 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below);
 					ng->hill_count++;
 					continue;
+				}
+				/* (Territories' territories: territory_static, its boundary as a hill's - radius or width at +0x1C, heights
+				above and below at +0x24, +0x28 -, in the order the map places them: h3_gametypes.c gives them to Territories) */
+				if (path && strstr(path, "\\multi\\territories\\territory_static"))
+				{
+					void h3_gametypes_territory_add(float const position[3], float radius, float below, float above);
+
+					h3_gametypes_territory_add(p.position, readf(mp + 0x1C), readf(mp + 0x28), readf(mp + 0x24));
 				}
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
