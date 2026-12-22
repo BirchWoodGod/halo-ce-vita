@@ -1497,7 +1497,11 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 		target_right *= 1.0f - share;
 	}
 	/* (a voice turned all the way down needs none of it) */
-	binaural = target_hrtf > 0.0f || (stream->hrtf_valid && stream->hrtf_current.gain > 0.0f);
+	/* (and never in a mix longer than hrtf_mono holds: a voice whose
+	rendering was fading out when such a mix came had it written past the
+	end. Its rendering ends there, as for a voice that needs none) */
+	binaural = frames <= MIX_CHUNK_FRAMES &&
+		(target_hrtf > 0.0f || (stream->hrtf_valid && stream->hrtf_current.gain > 0.0f));
 	if (!stream->gains_valid)
 	{
 		if (surround)
