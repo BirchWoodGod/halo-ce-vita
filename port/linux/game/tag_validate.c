@@ -2787,6 +2787,19 @@ boolean tag_validate_halo2_block_lifted(
 	{
 		return TRUE;
 	}
+	/* (Halo 3 mode: a Halo 3 level's scenario may name more kinds of machine
+	than Halo CE's 100 a palette, and place more than its 400: the level's
+	pieces of instanced geometry with collision that found no other slot are
+	machines past the hundredth - cut, a player walked through them.
+	HALO_H3_MACHINE_PALETTE_MORE=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && validation->tag_index != NONE &&
+		(!strcmp(field->name, "machine_palette") || !strcmp(field->name, "machines")) &&
+		!(getenv("HALO_H3_MACHINE_PALETTE_MORE") && !atoi(getenv("HALO_H3_MACHINE_PALETTE_MORE"))))
+	{
+		instance = instance_get(validation->tag_index);
+		if (instance && instance->group_tag == 0x73636E72UL /* 'scnr' */)
+			return TRUE;
+	}
 	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
 		return FALSE;
 	/* (and, as Project Ark's tool maximums - h2_caps.h: a Halo 2 level made

@@ -4610,7 +4610,7 @@ boolean biped_update(
 		first run's) */
 		if (biped_replaying)
 			goto movement_done;
-		if (!biped->biped.player_melee_ticks)
+		if (!biped->biped.player_melee_ticks HALO2(|| __extension__ ({ boolean h2_spec_play_melee_ready(long); /* port: Halo 2's next strike from the last one's end frame (h2_spec_play.c) */ h2_spec_play_melee_ready(biped_index); })))
 		{
 			if (biped->unit.player_index!=NONE &&
 				(TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit) ||

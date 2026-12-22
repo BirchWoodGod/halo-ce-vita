@@ -74,6 +74,7 @@ skin's words' height below the one before.
 #include "h2_level.h"
 #include "h2_hud.h"
 #include "h2_build_heap.h"
+#include "h2_font.h"
 #include "scenario/scenario_definitions.h"
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
@@ -1803,24 +1804,70 @@ static real h2_menu_text_width(struct h2_menu_file_font const *font, char const 
 	return width;
 }
 
+/* a text with its button icons (A, B, X, Y) as the device in use shows them:
+the controller's icons as they are, and while the prompts show the
+keyboard's keys, each icon the key that presses it in the menus, "[ENTER]
+SELECT [BACKSPACE] DONE" - the HUD's own answer for a button's key
+(input_abstraction_port_icon_key), in capitals as the button keys' words.
+The text itself with nothing to change, else out. back: where B's part
+begins in the text returned (NULL: no B); accept: whether it has A's */
+static char const *h2_menu_keys_text(char const *text, char *out, long size, char const **back, boolean *accept)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	int halo_keyboard_prompts(void);
+	long n = 0, k, back_at = NONE;
+
+	if (back)
+		*back = text ? strchr(text, (char)(H2_MENU_FIRST_ICON + 1)) : NULL;
+	if (accept)
+		*accept = text && strchr(text, (char)H2_MENU_FIRST_ICON);
+	/* (a text with no icon, most of them: itself, whatever its length) */
+	for (k = 0; text && text[k] && ((unsigned char)text[k] < H2_MENU_FIRST_ICON || (unsigned char)text[k] >= H2_MENU_FIRST_ICON + 4); k++)
+		;
+	if (!text || !text[k] || !halo_keyboard_prompts())
+		return text;
+	for (; *text && n < size - 1; text++)
+	{
+		int icon = (unsigned char)*text - H2_MENU_FIRST_ICON;
+		wchar_t key[40];
+
+		if (icon == 1)
+			back_at = n;
+		/* (the icons are the HUD's first four button icons, in its order) */
+		if (icon >= 0 && icon < 4 && input_abstraction_port_icon_key(0, (short)icon, TRUE, key, NUMBEROF(key)))
+		{
+			for (k = 0; key[k] && n < size - 1; k++)
+				out[n++] = key[k] >= 'a' && key[k] <= 'z' ? (char)(key[k] - 'a' + 'A') : key[k] < 0x80 ? (char)key[k] : '?';
+		}
+		else
+			out[n++] = *text;
+	}
+	out[n] = 0;
+	if (back)
+		*back = back_at != NONE ? out + back_at : NULL;
+	return out;
+}
+
 /* for the mouse: a right-aligned button key's words - "(A) SELECT (B) BACK" -
-each its button's, from its icon on */
+each its button's, from its icon (or its key) on */
 static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *text)
 {
 	struct h2_menu_file_font const *font;
 	real right = (real)MAX(t->bounds[1], t->bounds[3]), top = (real)MAX(t->bounds[0], t->bounds[2]), bottom = (real)MIN(t->bounds[0], t->bounds[2]);
 	real total, back;
 	char const *b;
+	char keys[H2_MENU_DESCRIPTION + 96];
+	boolean accept;
 
 	if (!text || !text[0] || t->font >= h2_menu.file->font_count)
 		return;
 	font = &h2_menu.file->fonts[t->font];
+	text = h2_menu_keys_text(text, keys, sizeof(keys), &b, &accept);
 	total = h2_menu_text_width(font, text, (long)strlen(text));
-	b = strchr(text, (char)(H2_MENU_FIRST_ICON + 1));
 	back = b ? h2_menu_text_width(font, b, (long)strlen(b)) : 0.0f;
 	if (b)
 		h2_menu_target_units(frame, H2_MENU_TARGET_BACK, 0, right - back, top, right + 20.0f, bottom);
-	if (strchr(text, (char)H2_MENU_FIRST_ICON))
+	if (accept)
 		h2_menu_target_units(frame, H2_MENU_TARGET_ACCEPT, 0, right - total - 20.0f, top, right - back, bottom);
 }
 
@@ -1828,11 +1875,90 @@ static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct
 /* (a line's shadow being drawn: its words alone, no button icon's) */
 static boolean h2_menu_line_shadow;
 
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+float halo_screen_pixel_scale(void);
+#else
+#define halo_screen_pixel_scale() 1.0f
+#endif
+
+/* (the menus' words at the display's pixels: the menu's canvas is drawn
+scaled to the window - 1.125 times MCC's fonts at 1080 lines, 0.75 at 720;
+the Xbox disc's, made for 640x480, twice that - and its font pages with it.
+A line's letters are drawn instead from the font made at the display's
+size (h2_font_atlas_get: the family's size nearest it, a texel a pixel),
+each on whole pixels, stepped on by that one font's own advances - the
+menu font's rule for the Xbox's Conduit, its origin added, kept - and the
+little the line then differs from the menu's measure of it shared out
+between its letters, so the line begins and ends where the menu laid it
+out: wrapping, justification and the mouse's targets are as they were. The
+button icons come from the menu's page as before. HALO_H2_SHARP_FONTS=0, or
+no font files: the menu's page for everything) */
+/* (a screen's elements fly in and out by their animations' depth,
+h2_menu_motion: a size for a frame each. A font is made for a size only
+once that size has been drawn at for a fifth of a second - a screen at
+rest; a moving line draws from the menu's page meanwhile) */
+static boolean h2_menu_sharp_size_settled(real size)
+{
+	static struct
+	{
+		long key;
+		unsigned long first, last;
+	} sizes[8];
+	long key = (long)floor(size * 64.0f + 0.5f), k, oldest = 0;
+	unsigned long now = system_milliseconds();
+
+	for (k = 0; k < (long)NUMBEROF(sizes); k++)
+	{
+		if (sizes[k].key == key && sizes[k].last)
+		{
+			if (now - sizes[k].last > 250)
+				sizes[k].first = now;
+			sizes[k].last = now ? now : 1;
+			return now - sizes[k].first >= 200;
+		}
+		if (sizes[k].last < sizes[oldest].last)
+			oldest = k;
+	}
+	sizes[oldest].key = key;
+	sizes[oldest].first = now;
+	sizes[oldest].last = now ? now : 1;
+	return FALSE;
+}
+
 static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_file_font const *font, struct bitmap_data *page,
 	char const *text, long length, real pen, real baseline, pixel32 color)
 {
+	real pixels = (real)halo_screen_pixel_scale();
+	struct bitmap_data *sharp_page = NULL;
+	struct h2_font_atlas const *sharp;
+	boolean origin_steps = h2_menu_xbox() && !strncmp(font->name, "conduit", 7);
+	real line = 0.0f, tracking = 0.0f, sharp_pen = 0.0f;
 	long k;
 
+	if (!(pixels > 0.0f && pixels < 16.0f))
+		pixels = 1.0f;
+	sharp = font->custom_font >= 0 && h2_menu_sharp_size_settled(frame->scale * pixels) ?
+		h2_font_atlas_get(font->custom_font, frame->scale * pixels, &sharp_page) : NULL;
+	if (sharp)
+	{
+		real menu_width = 0.0f, sharp_width = 0.0f;
+		long letters = 0;
+
+		for (k = 0; k < length && text[k]; k++)
+		{
+			int c = (unsigned char)text[k] - H2_MENU_FIRST_GLYPH;
+
+			if (c < 0 || c >= H2_FONT_ATLAS_GLYPHS)
+				continue;
+			menu_width += (real)font->glyphs[c].advance;
+			sharp_width += sharp->glyphs[c].advance + (origin_steps && sharp->glyphs[c].origin_x > 0.0f ? sharp->glyphs[c].origin_x : 0.0f);
+			letters++;
+		}
+		if (letters)
+			tracking = (menu_width * frame->scale * pixels - sharp_width) / (real)letters;
+		sharp_pen = (real)floor((frame->x + pen * frame->scale) * pixels + 0.5f);
+		line = (real)floor((frame->y - baseline * frame->scale) * pixels + 0.5f);
+	}
 	for (k = 0; k < length && text[k]; k++)
 	{
 		int c = (unsigned char)text[k] - H2_MENU_FIRST_GLYPH;
@@ -1841,6 +1967,26 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 		if (c < 0 || c >= H2_MENU_GLYPHS)
 			continue;
 		g = &font->glyphs[c];
+		if (sharp && c < H2_FONT_ATLAS_GLYPHS)
+		{
+			struct h2_font_atlas_glyph const *a = &sharp->glyphs[c];
+
+			if (a->width)
+			{
+				real gx = (real)floor(sharp_pen + a->origin_x + 0.5f);
+				real gy = line - (real)floor(a->origin_y + 0.5f);
+
+				h2_menu_quad(sharp_page, gx / pixels, gy / pixels, (gx + (real)a->width) / pixels, (gy + (real)a->height) / pixels,
+					(real)a->x / (real)sharp->width, (real)a->y / (real)sharp->height, (real)(a->x + a->width) / (real)sharp->width,
+					(real)(a->y + a->height) / (real)sharp->height, color, H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			}
+			sharp_pen += a->advance + (origin_steps && a->origin_x > 0.0f ? a->origin_x : 0.0f) + tracking;
+			continue;
+		}
+		/* (a button icon, or every character without the sharp font: from
+		the menu's page, at the sharp letters' pen) */
+		if (sharp)
+			pen = (sharp_pen / pixels - frame->x) / frame->scale;
 		if (g->width && g->height && !(h2_menu_line_shadow && c >= H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH))
 		{
 			/* (a button icon: its own colours, the text's alpha) */
@@ -1856,6 +2002,7 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 				H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
 		pen += (real)g->advance;
+		sharp_pen += (real)g->advance * frame->scale * pixels;
 	}
 }
 
@@ -1874,12 +2021,15 @@ static void h2_menu_draw_text(struct h2_menu_frame const *frame, struct h2_menu_
 	real left, right, top, bottom, baseline, line_height;
 	pixel32 color;
 	boolean shadow = FALSE;
+	char keys[H2_MENU_DESCRIPTION + 96];
 
 	if (!text || !text[0] || t->font >= h2_menu.file->font_count)
 		return;
 	font = &h2_menu.file->fonts[t->font];
 	if (!(page = h2_menu_bitmap(h2_menu.font_tags[t->font])) || !font->page_width || !font->page_height)
 		return;
+	/* (its button icons the keyboard's keys while the prompts show keys) */
+	text = h2_menu_keys_text(text, keys, sizeof(keys), NULL, NULL);
 	left = x + (real)(t->bounds[1] < t->bounds[3] ? t->bounds[1] : t->bounds[3]);
 	right = x + (real)(t->bounds[1] < t->bounds[3] ? t->bounds[3] : t->bounds[1]);
 	top = y + (real)(t->bounds[0] > t->bounds[2] ? t->bounds[0] : t->bounds[2]);

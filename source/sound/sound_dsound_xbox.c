@@ -2197,6 +2197,31 @@ static void dsound_virtual_set_properties(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port, Halo 2 mode: the Doppler factor of the sound a channel is starting
+(its Halo 2 sound class's: h2_sound.c), given to the channel's 3D voice in
+the SDL mixer. 1 for every sound outside a Halo 2 level */
+void dsound_virtual_set_doppler_factor(
+	short virtual_channel_index,
+	real factor)
+{
+	extern void dsound_sdl_stream_doppler_factor(void *stream, float factor);
+	short channel_index= dsound_virtual_touch(virtual_channel_index);
+
+	if (channel_index!=NONE)
+	{
+		struct sound_channel *channel= channel_get(channel_index);
+
+		if (channel->stream && TEST_FLAG(channel->type_flags, _sound_channel_3d_bit))
+		{
+			dsound_sdl_stream_doppler_factor(channel->stream, factor);
+		}
+	}
+
+	return;
+}
+#endif
+
 static void dsound_virtual_queue_sound(
 	short virtual_channel_index,
 	struct sound_permutation *sound)
