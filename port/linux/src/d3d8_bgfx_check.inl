@@ -21,8 +21,9 @@ What it compiles, through the very functions a draw's shaders go through
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
   without display.hdr's glow;
 - in a build with Halo 2 mode, the programs of its own passes
-  (bg_check_halo2) and of a Halo 3 level's frame pass and decorators
-  (bg_check_halo3_frame);
+  (bg_check_halo2, Halo 3's water program with Halo 2's), of a Halo 3
+  level's frame pass and decorators (bg_check_halo3_frame) and of its
+  material passes and the water's sprites (bg_check_halo3_materials);
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
   handed on, and a model pixel key of the stock list with each mix of the
@@ -368,6 +369,46 @@ static void bg_check_halo3_frame(void)
 }
 #endif
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* Halo 3 mode's material passes (h3_materials_bgfx.inl): each pass's
+fragment program, plain and with a biased draw's depth, and each of the
+game's vertex programs as an object material's draw takes it, handing on
+the vertex's light transfer */
+static void bg_check_halo3_materials(void)
+{
+	char const *h3_menu_character_pass_source(void);
+	static const char *const names[BG_H3M_PROGRAMS] =
+	{
+		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel"
+	};
+	const char *source;
+	unsigned long index;
+	char name[64];
+
+	for (index = 0; index < BG_H3M_PROGRAMS && (source = h3_material_pass_source((int)index)) != NULL; index++)
+		bg_check_halo2_source(source, TRUE, names[index]);
+	/* (and the main menu's characters', set the same way) */
+	bg_check_halo2_source(h3_menu_character_pass_source(), TRUE, "halo3_menu_character_pixel");
+	/* (the water's sprites' own program; the water's fragment program is Halo 2's water's third, bg_check_halo2) */
+	bg_check_shader(bg_h3w_sprite_vertex_source, FALSE, 0, "halo3_water_sprites_vertex");
+	bg_check_shader(bg_h3w_sprite_fragment_source, TRUE, 0, "halo3_water_sprites_pixel");
+	for (index = 0; index < BG_CHECK_VERTEX_PROGRAMS; index++)
+	{
+		const DWORD *code = vertex_shader_table[index].code;
+		char *glsl;
+
+		if (!code)
+			continue;
+		nv2a_vertex_extra_output = 1;
+		glsl = nv2a_vertex_shader_to_glsl(code + 1, code[0] >> 16, 0, NULL, FALSE);
+		nv2a_vertex_extra_output = 0;
+		snprintf(name, sizeof(name), "vertex_%02lu_halo3_material", index);
+		bg_check_shader(glsl, FALSE, 0, name);
+		free(glsl);
+	}
+}
+#endif
+
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
@@ -427,6 +468,7 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	bg_check_halo2();
 	bg_check_halo3_frame();
+	bg_check_halo3_materials();
 #endif
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);
