@@ -1095,6 +1095,42 @@ static struct
 		N_("Hold out against waves of the Covenant with your friends."), "firefight" },
 };
 
+static boolean h2_menu_item_unavailable(short screen, char const *id);
+
+/* (a menu file's load) the rows with nothing behind them here are taken off
+their lists: a row that only plays the error sound is no row. Appearance
+stays - whether it opens can change while the menu is up. */
+static void h2_menu_hide_unavailable(struct h2_menu_file *f)
+{
+	static short const screens[] = { H2_MENU_SCREEN_MAIN, H2_MENU_SCREEN_SETTINGS, H2_MENU_SCREEN_PLAYER, H2_MENU_SCREEN_VIDEO,
+		H2_MENU_SCREEN_AUDIO, H2_MENU_SCREEN_LIVE, H2_MENU_SCREEN_GAME_SELECT };
+	long s, k, kept, hidden = 0;
+
+	for (s = 0; s < (long)NUMBEROF(screens); s++)
+	{
+		struct h2_menu_file_screen *screen = &f->screens[screens[s]];
+
+		for (k = 0, kept = 0; k < screen->item_count; k++)
+		{
+			if (strcmp(screen->item_ids[k], "appearance_settings") && h2_menu_item_unavailable(screens[s], screen->item_ids[k]))
+			{
+				hidden++;
+				continue;
+			}
+			if (kept != k)
+			{
+				memcpy(screen->items[kept], screen->items[k], sizeof(screen->items[0]));
+				memcpy(screen->item_ids[kept], screen->item_ids[k], sizeof(screen->item_ids[0]));
+				memcpy(screen->descriptions[kept], screen->descriptions[k], sizeof(screen->descriptions[0]));
+			}
+			kept++;
+		}
+		screen->item_count = kept;
+	}
+	if (hidden)
+		platform_log("h2 menu: %ld rows with nothing behind them left off the lists", hidden);
+}
+
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
 	static char const *const rows[][2] = { { "ark_media", N_("MEDIA") }, { "ark_modes", N_("EXTRAS") } };
@@ -1334,6 +1370,7 @@ static void h2_menu_load(void)
 		h2_menu.loaded = TRUE;
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
+		h2_menu_hide_unavailable(f);
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
 		{
@@ -4875,6 +4912,17 @@ static void h2_menu_choose(short screen, long item)
 	menu's B does) */
 	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))
 	{
+		boolean halo2_mode_shell_active(void);
+		void platform_request_quit(void);
+
+		/* (Halo 2 mode's shell: this is the main menu, with no hub behind
+		it - QUIT quits) */
+		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
+		{
+			platform_log("h2 menu: quit");
+			platform_request_quit();
+			return;
+		}
 		h2_menu_leave_for_hub("quit");
 		return;
 	}
