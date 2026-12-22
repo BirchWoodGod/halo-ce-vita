@@ -175,6 +175,7 @@ enum
 	H3M_MAXIMUM_ROWS = 32,
 	H3M_MAXIMUM_TEXTURES = 96,
 	H3M_MAXIMUM_SEQUENCES = 12,
+	H3M_MAXIMUM_FRAMES = 32,
 	H3M_MAXIMUM_STRINGS = 4400,
 	H3M_MAXIMUM_CAMERAS = 32,
 	H3M_MAXIMUM_ANIMATIONS = 320,
@@ -581,13 +582,13 @@ struct h3m_texture
 	long texture_width, texture_height;
 	short sequence_count;
 	float sequences[H3M_MAXIMUM_SEQUENCES][4]; /* (left, right, top, bottom: 0..1 of the image) */
-	/* (the first sequence's sprites: the difficulty sheet's four) */
+	/* (the first sequence's sprites: the difficulty sheet's four, the game types' twelve, the spinners' thirty) */
 	short frame_count;
-	float frames[8][4];
+	float frames[H3M_MAXIMUM_FRAMES][4];
 	/* (which of the tag's images this is - 0 its first -, and each sprite's image: the stick
 	layout's sheet is five pictures, a sprite each) */
 	long image;
-	short frame_images[8];
+	short frame_images[H3M_MAXIMUM_FRAMES];
 };
 
 struct h3m_bitmap
@@ -3158,7 +3159,7 @@ static void textures_read(struct h3_cache *cache)
 				{
 					long f;
 
-					for (f = 0; s == 0 && f < sprite_count && f < 8; f++)
+					for (f = 0; s == 0 && f < sprite_count && f < H3M_MAXIMUM_FRAMES; f++)
 					{
 						texture->frames[f][0] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 8);
 						texture->frames[f][1] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0xC);
