@@ -1081,8 +1081,13 @@ static long dw_net_player_index(long machine_index, long controller_index)
 	return NONE;
 }
 
+/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
+boolean h2_net_kinds_on(void);
+
 static void dw_net_send(struct dw_net_message *message, short count, short destination)
 {
+	if (!h2_net_kinds_on())
+		return;
 	distributed_send(message, _distributed_message_h2_dual_wield, count,
 		(word)(sizeof(message->header) + (size_t)count * DW_NET_ENTRY_SIZE), destination);
 }
@@ -1231,7 +1236,7 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 	if (dw_logging() && machine_index != NONE)
 		platform_log("h2 dual wield: %d entries from machine %ld (active %d, connection %d)", (int)count, machine_index,
 			(int)dw_active(), (int)game_connection());
-	if (!dw_active())
+	if (!dw_active() || !h2_net_kinds_on())
 		return;
 	if (machine_index == NONE)
 	{

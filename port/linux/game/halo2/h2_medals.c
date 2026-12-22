@@ -213,9 +213,11 @@ static unsigned long h2_medals_checksum(struct h2_medal_record const *record)
 }
 
 /* the distributed netcode carries them: this project's wire only */
+boolean h2_net_kinds_on(void);
+
 static boolean h2_medals_network_wanted(void)
 {
-	return h2_medals.counting && global_network_game_server_get() != NULL && !network_wire_crossplay();
+	return h2_medals.counting && h2_net_kinds_on() && global_network_game_server_get() != NULL && !network_wire_crossplay();
 }
 
 /* ---------- public code */
@@ -732,7 +734,7 @@ void h2_medals_network_handle(void const *entries, short count, long machine_ind
 	/* (the host's alone - a client has no host of its own to send to -, on
 	this project's wire, on a joiner of a Halo 2 level's game) */
 	if (machine_index != NONE || h2_medals.counting || !network_game_distributed_client() || network_wire_crossplay() ||
-		!h2_medals_level())
+		!h2_net_kinds_on() || !h2_medals_level())
 	{
 		return;
 	}

@@ -5723,6 +5723,9 @@ static void props_network_state_make(
 		state->name = (word)(object->object.name_index + 1);
 }
 
+/* (h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
+boolean h2_net_kinds_on(void);
+
 void ragdolls_props_network_host_tick(
 	void)
 {
@@ -5731,7 +5734,7 @@ void ragdolls_props_network_host_tick(
 	boolean refresh;
 
 	if (game_connection() != _game_connection_network_server || (!props.count && !props_swings_network_states(NULL, 0, NULL, FALSE)) ||
-		network_wire_crossplay())
+		network_wire_crossplay() || !h2_net_kinds_on())
 	{
 		return;
 	}
