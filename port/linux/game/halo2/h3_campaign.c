@@ -9127,6 +9127,12 @@ static void parts_objects_make(void)
 		h3_level_parts_installed(), made, count, refused, ungrouped, (unsigned long)(vita_host_time_us() / 1000ULL - began));
 }
 
+/* (h3_net.c) the objects of a level just put in, made now and not at its next tick */
+void h3_campaign_level_objects_make(void)
+{
+	parts_objects_make();
+}
+
 /* ---------- (h3-play round 2) a crewed ground vehicle driven where a script waits for it
 
 This engine's AI does not drive Halo 3's vehicles (h3_campaign_vehicles.inc), so 040's intro Warthog - Johnson's, the

@@ -860,7 +860,14 @@ void h3_net_update(void)
 		(h3_menu_basic_active() && h3n.away && main_menu_is_active() && game_in_progress()))
 	{
 		if (game_connection() == _game_connection_local)
+		{
+			/* (the level's objects are made at its first tick, and a lobby kept over the network has none: after a game
+			the lobby's Spartan, Elite and flag were missing) */
+			void h3_campaign_level_objects_make(void);
+
+			h3_campaign_level_objects_make();
 			game_connection_set(h3n.connection);
+		}
 		if (h3n.loading || h3n.away)
 		{
 			platform_log("h3 net: the front end is up: the %s lobby again", mode_name(h3n.mode));
