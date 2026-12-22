@@ -177,6 +177,15 @@ void physical_memory_allocate(
 #endif
 
 	physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE, TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+#ifdef HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED
+	/* port: OpenSauce's larger cache refused (halo_port_capacity.h): the
+	standard one */
+	if (!physical_memory_map_globals.texture_cache_base_address && HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED)
+	{
+		physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE,
+			TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+	}
+#endif
 	PHYSICAL_MEMORY_LOG("texture cache", TEXTURE_CACHE_SIZE, physical_memory_map_globals.texture_cache_base_address);
 	/* (port: said plainly on the halt screen: a desktop build's cache is
 	448 MB, which Windows can refuse to commit) */
