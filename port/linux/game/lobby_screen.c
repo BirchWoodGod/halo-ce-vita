@@ -657,8 +657,11 @@ static void joining_text(char *text, int size)
 			continue;
 		player_ui_get_active_player_profile(controller, &profile);
 		utf8_from_wide(name, sizeof(name), profile.player_name, (int)NUMBEROF(profile.player_name));
-		used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1,
-			name[0] ? name : "(no name)");
+		/* (a profile with no name: "Player 2") */
+		if (name[0])
+			used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1, name);
+		else
+			used += snprintf(text + used, (size_t)(size - used), "%sPlayer %d", used ? ", " : "", controller + 1);
 	}
 }
 
