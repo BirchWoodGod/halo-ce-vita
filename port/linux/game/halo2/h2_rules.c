@@ -1717,7 +1717,7 @@ static void h2_rules_objective_update(
 	struct game_variant const *variant;
 	long now = game_time_get();
 	long test_index = NONE, other_index = NONE, carrier_index = NONE;
-	boolean king, oddball, juggernaut, ctf;
+	boolean king, territories, oddball, juggernaut, ctf;
 
 	if (configured < 0)
 	{
@@ -1735,6 +1735,8 @@ static void h2_rules_objective_update(
 		return;
 	variant = game_engine_get_variant();
 	king = variant->game_engine_index == game_engine_king;
+	/* (a Territories game type is a King variant: h2_territories.c) */
+	territories = king && territories_active();
 	oddball = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0;
 	juggernaut = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
 	ctf = variant->game_engine_index == game_engine_ctf;
@@ -1754,7 +1756,7 @@ static void h2_rules_objective_update(
 
 #if HALO_MPBOTS
 			/* (King shows the hill's nav point to those off it) */
-			if (king && player->unit_index != NONE)
+			if (king && !territories && player->unit_index != NONE)
 			{
 				real_point3d goals[4];
 
@@ -1774,7 +1776,7 @@ static void h2_rules_objective_update(
 			}
 		}
 		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
-			king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
+			territories ? "territories" : king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
 			(long)variant->universal_variant.score_to_win, game_engine_can_score() ? "playing" : "over", line);
 	}
 
