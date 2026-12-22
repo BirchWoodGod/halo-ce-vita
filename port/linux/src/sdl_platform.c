@@ -604,6 +604,13 @@ static void crash_reports_start(void)
 		posix_crash_discard();
 		return;
 	}
+	/* (internet play off, network.online: the reports wait for a run with it
+	on, and nobody is asked) */
+	if (!config_boolean("network.online"))
+	{
+		platform_log("crash report: %d waiting (internet play is off)", pending);
+		return;
+	}
 	if (strcmp(consent, "yes"))
 	{
 		/* (not for runs nobody is watching, nor under gamescope: the reports

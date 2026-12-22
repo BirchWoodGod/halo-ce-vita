@@ -339,6 +339,8 @@ enum
 	BROWSER_LIST_FAILED,
 	/* no list (network.browser_url empty) */
 	BROWSER_LIST_NONE,
+	/* internet play off (network.online): no list asked for */
+	BROWSER_LIST_OFF,
 };
 int browser_list_status(void);
 

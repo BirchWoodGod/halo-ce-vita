@@ -2060,7 +2060,9 @@ void updater_start(void)
 		platform_log("update: this release build has no update key, so it does not look for updates");
 		return;
 	}
-	if (!UPDATER_LOOKS ||
+	/* (nor with internet play off, network.online: the setup screen's Check
+	Now still asks when the player presses it) */
+	if (!UPDATER_LOOKS || !config_boolean("network.online") ||
 		!(packaged ? config_packaged_update_check() : config_boolean("update.auto")) ||
 		(!config_string("debug.update_answer")[0] && (config_boolean("debug.hidden_window") ||
 			config_real("debug.exit_after") > 0.0 || config_string("debug.network_test")[0])))
@@ -2113,7 +2115,7 @@ void updater_console_check(void)
 		platform_log("update: this release build has no update key, so it does not look for updates");
 		return;
 	}
-	if (!UPDATER_LOOKS || !config_boolean("update.auto"))
+	if (!UPDATER_LOOKS || !config_boolean("update.auto") || !config_boolean("network.online"))
 		return;
 	updater_make_lock();
 	SDL_SetAtomicInt(&updater_state, _updater_checking);

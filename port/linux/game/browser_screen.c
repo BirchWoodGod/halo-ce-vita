@@ -5063,6 +5063,10 @@ static void draw_empty_list(
 		title = "No game list.";
 		line = "Set network.browser_url in config.toml.";
 		break;
+	case BROWSER_LIST_OFF:
+		title = "Internet play is off.";
+		line = "Turn on Internet Play in Settings.";
+		break;
 	case BROWSER_LIST_FAILED:
 		title = "The game list is offline.";
 		line = "No games found directly either. Check your internet connection.";
