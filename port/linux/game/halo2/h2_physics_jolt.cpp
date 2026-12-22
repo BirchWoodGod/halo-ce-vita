@@ -1,38 +1,21 @@
 /*
 H2_PHYSICS_JOLT.CPP
 
-h2_physics_jolt.h's C face on Jolt Physics (port/third_party/jolt, MIT, its
-LICENSE beside it; the same copy the ragdolls use) for Halo 2 mode's physics:
-the props (ragdolls_props.c) and the vehicles' rigid hulls (h2_jolt_hull.c).
-A world of its own, apart from the ragdolls' (physics_jolt.cpp): this one is
-the game's state on the machine that runs the game. Three layers: the level
-(static), the props and hulls (they meet everything), the units (kinematic:
-they meet the props only). Jolt's memory hooks, factory and types are
-physics_jolt.cpp's, set once for both worlds; its jobs run on the caller's
-thread.
+h2_physics_jolt.h's C face on Rukus, Chupathingy's physics module
+(port/third_party/rukus, MIT: Jolt Physics and its C interface, rukus.h;
+the same copy the ragdolls use; nothing here calls Jolt itself) for Halo 2
+mode's physics: the props (ragdolls_props.c) and the vehicles' rigid hulls
+(h2_jolt_hull.c). A world of its own, apart from the ragdolls'
+(physics_jolt.cpp): this one is the game's state on the machine that runs
+the game. Three layers: the level (static), the props and hulls (they meet
+everything), the units (kinematic: they meet the props only). Rukus's
+memory hooks are physics_jolt.cpp's, set once for both worlds; its steps
+run on the caller's thread. The tuning here (each contact's friction and
+bounce, the solver's iterations, a body's rest) is BirchWood's, matched to
+Halo 2's own numbers.
 
 The same ABI rule as physics_jolt.h: ints, floats and pointers only.
 */
-
-#include <Jolt/Jolt.h>
-#include <Jolt/Core/TempAllocator.h>
-#include <Jolt/Core/JobSystemSingleThreaded.h>
-#include <Jolt/Physics/PhysicsSettings.h>
-#include <Jolt/Physics/PhysicsSystem.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
-#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
-#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
-#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
-#include <Jolt/Physics/Collision/Shape/SphereShape.h>
-#include <Jolt/Physics/Collision/Shape/BoxShape.h>
-#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
-#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
-#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
-#include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Collision/ContactListener.h>
-#include <Jolt/Physics/Collision/RayCast.h>
-#include <Jolt/Physics/Collision/CastResult.h>
-#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 
 #include <algorithm>
 #include <chrono>
@@ -43,70 +26,28 @@ The same ABI rule as physics_jolt.h: ints, floats and pointers only.
 #include <cstring>
 
 #include "h2_physics_jolt.h"
+#include "rukus.h"
 
 extern "C" void platform_log(const char *format, ...);
-/* (physics_jolt.cpp, Halo 2 mode's builds) Jolt's memory hooks, factory and
-types set, once; the hooks' counts */
+/* (physics_jolt.cpp, Halo 2 mode's builds) Rukus's memory hooks and log
+set, once; the hooks' counts */
 extern "C" void physics_jolt_h2_register(void);
 extern "C" void physics_jolt_h2_memory(unsigned int *now, unsigned int *peak, unsigned int *allocations);
-
-using namespace JPH;
 
 namespace
 {
 
 /* ---------- layers */
 
-namespace layers
+enum
 {
-	const ObjectLayer STATIC = 0;
-	const ObjectLayer MOVING = 1;
-	const ObjectLayer UNIT = 2;
-	const uint COUNT = 3;
-}
-
-namespace broad
-{
-	const BroadPhaseLayer STATIC(0);
-	const BroadPhaseLayer MOVING(1);
-	const uint COUNT = 2;
-}
-
-class layer_interface final : public BroadPhaseLayerInterface
-{
-public:
-	uint GetNumBroadPhaseLayers() const override { return broad::COUNT; }
-	BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override
-	{
-		return layer == layers::STATIC ? broad::STATIC : broad::MOVING;
-	}
-#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-	const char *GetBroadPhaseLayerName(BroadPhaseLayer layer) const override { return "layer"; }
-#endif
+	LAYER_STATIC = 0,
+	LAYER_MOVING = 1,
+	LAYER_UNIT = 2,
 };
 
-class object_vs_broad final : public ObjectVsBroadPhaseLayerFilter
-{
-public:
-	bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer broad_layer) const override
-	{
-		return layer == layers::MOVING || broad_layer == broad::MOVING;
-	}
-};
-
-class object_vs_object final : public ObjectLayerPairFilter
-{
-public:
-	bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override
-	{
-		/* (the props and hulls meet everything; the level and the units
-		only those) */
-		return a == layers::MOVING || b == layers::MOVING;
-	}
-};
-
-/* (the hulls' contact notes, one step's; a hull body's user data is its slot
-+ 1) */
+/* (the hulls' contact notes, one step's; a hull body's user value is its
+slot + 1) */
 struct hull_notes
 {
 	h2_physics_jolt_contact contacts[256];
@@ -115,120 +56,101 @@ struct hull_notes
 	float level_friction = 0.6f, level_restitution = 0.f;
 } hull;
 
-/* a Halo 2 prop's shape's material: its own friction and restitution; the
-level's as the props see it */
-class prop_material final : public PhysicsMaterial
-{
-public:
-	float friction, restitution;
-	prop_material(float f, float r) : friction(f), restitution(r) {}
-};
-
 struct prop_notes
 {
 	float level_friction = 0.9f, level_restitution = 0.2f;
 } props;
 
-/* (a prop body's user data: this bit) */
-const uint64 PROP_BODY = 1ull << 40;
+/* (a prop body's user value: this bit) */
+const unsigned int PROP_BODY = 0x80000000u;
 
-class contacts final : public ContactListener
+/* one side's friction and restitution: a prop's shape's own, the level's,
+else the body's */
+void side_material(struct rukus_body_info const &body, float &friction, float &restitution)
 {
-	/* one side's friction and restitution: a prop's shape's own, the level's,
-	else the body's */
-	static void side_material(const Body &body, const SubShapeID &part, float &friction, float &restitution)
+	if ((body.user & PROP_BODY) && body.has_material)
 	{
-		if (body.GetUserData() & PROP_BODY)
-		{
-			const prop_material *material = static_cast<const prop_material *>(body.GetShape()->GetMaterial(part));
-			if (material && material != PhysicsMaterial::sDefault)
-			{
-				friction = material->friction;
-				restitution = material->restitution;
-				return;
-			}
-		}
-		if (body.GetObjectLayer() == layers::STATIC)
-		{
-			friction = props.level_friction;
-			restitution = props.level_restitution;
-			return;
-		}
-		friction = body.GetFriction();
-		restitution = body.GetRestitution();
+		friction = body.material.friction;
+		restitution = body.material.restitution;
+		return;
 	}
-	/* (a prop: the two sides' values combined as the square root of their
-	product) */
-	static void prop_contact(const Body &a, const Body &b, const ContactManifold &manifold, ContactSettings &settings)
+	if (body.layer == LAYER_STATIC)
 	{
-		if (!((a.GetUserData() | b.GetUserData()) & PROP_BODY))
-			return;
-		float fa, ra, fb, rb;
-		side_material(a, manifold.mSubShapeID1, fa, ra);
-		side_material(b, manifold.mSubShapeID2, fb, rb);
-		settings.mCombinedFriction = sqrtf(fa * fb);
-		settings.mCombinedRestitution = sqrtf(ra * rb);
+		friction = props.level_friction;
+		restitution = props.level_restitution;
+		return;
 	}
-	static void hull_contact(const Body &a, const Body &b, const ContactManifold &manifold, ContactSettings &settings, bool added)
+	friction = body.friction;
+	restitution = body.restitution;
+}
+
+/* (a prop: the two sides' values combined as the square root of their
+product) */
+void prop_contact(struct rukus_contact const *c, float *friction, float *restitution)
+{
+	if (!((c->a.user | c->b.user) & PROP_BODY))
+		return;
+	float fa, ra, fb, rb;
+	side_material(c->a, fa, ra);
+	side_material(c->b, fb, rb);
+	*friction = sqrtf(fa * fb);
+	*restitution = sqrtf(ra * rb);
+}
+
+void hull_contact(struct rukus_contact const *c, float *friction, float *restitution)
+{
+	int slot_a = (c->a.user & PROP_BODY) ? -1 : (int)c->a.user - 1, slot_b = (c->b.user & PROP_BODY) ? -1 : (int)c->b.user - 1;
+	bool hull_a = c->a.layer == LAYER_MOVING && slot_a >= 0, hull_b = c->b.layer == LAYER_MOVING && slot_b >= 0;
+
+	if (c->a.user & PROP_BODY)
+		hull_a = false;
+	if (c->b.user & PROP_BODY)
+		hull_b = false;
+	if (!hull_a && !hull_b)
+		return;
+	/* (hull against level: the hull's shape's friction and restitution with
+	the level's, the square root of the product) */
+	if (hull_a != hull_b && !((c->a.user | c->b.user) & PROP_BODY))
 	{
-		int slot_a = (int)a.GetUserData() - 1, slot_b = (int)b.GetUserData() - 1;
-		bool hull_a = a.GetObjectLayer() == layers::MOVING && slot_a >= 0, hull_b = b.GetObjectLayer() == layers::MOVING && slot_b >= 0;
+		struct rukus_body_info const &one = hull_a ? c->a : c->b;
 
-		if (a.GetUserData() & PROP_BODY)
-			hull_a = false;
-		if (b.GetUserData() & PROP_BODY)
-			hull_b = false;
-		if (!hull_a && !hull_b)
-			return;
-		/* (hull against level: the hull's shape's friction and restitution
-		with the level's, the square root of the product) */
-		if (hull_a != hull_b && !((a.GetUserData() | b.GetUserData()) & PROP_BODY))
+		*friction = sqrtf(one.friction * hull.level_friction);
+		*restitution = sqrtf(one.restitution * hull.level_restitution);
+	}
+	if (hull_a)
+		hull.touching[slot_a >> 5] |= 1u << (slot_a & 31);
+	if (hull_b)
+		hull.touching[slot_b >> 5] |= 1u << (slot_b & 31);
+	if (c->added)
+	{
+		float closing = c->closing_speed;
+
+		for (int side = 0; side < 2; side++)
 		{
-			const Body &one = hull_a ? a : b;
+			if (!(side ? hull_b : hull_a) || closing <= 0.f)
+				continue;
+			int index = hull.count++;
 
-			settings.mCombinedFriction = sqrtf(one.GetFriction() * hull.level_friction);
-			settings.mCombinedRestitution = sqrtf(one.GetRestitution() * hull.level_restitution);
-		}
-		if (hull_a)
-			hull.touching[slot_a >> 5] |= 1u << (slot_a & 31);
-		if (hull_b)
-			hull.touching[slot_b >> 5] |= 1u << (slot_b & 31);
-		if (added)
-		{
-			RVec3 at = manifold.GetWorldSpaceContactPointOn1(0);
-			float closing = (a.GetPointVelocity(at) - b.GetPointVelocity(at)).Dot(manifold.mWorldSpaceNormal);
-
-			for (int side = 0; side < 2; side++)
+			if (index < (int)(sizeof(hull.contacts) / sizeof(hull.contacts[0])))
 			{
-				if (!(side ? hull_b : hull_a) || closing <= 0.f)
-					continue;
-				int index = hull.count++;
-
-				if (index < (int)(sizeof(hull.contacts) / sizeof(hull.contacts[0])))
+				hull.contacts[index].slot = side ? slot_b : slot_a;
+				hull.contacts[index].other = (side ? hull_a : hull_b) ? (side ? slot_a : slot_b) : -1;
+				hull.contacts[index].speed = closing;
+				for (int k = 0; k < 3; k++)
 				{
-					hull.contacts[index].slot = side ? slot_b : slot_a;
-					hull.contacts[index].other = (side ? hull_a : hull_b) ? (side ? slot_a : slot_b) : -1;
-					hull.contacts[index].speed = closing;
-					Vec3 point(at), normal = side ? -manifold.mWorldSpaceNormal : manifold.mWorldSpaceNormal;
-
-					point.StoreFloat3((Float3 *)hull.contacts[index].point);
-					normal.StoreFloat3((Float3 *)hull.contacts[index].normal);
+					hull.contacts[index].point[k] = c->point[k];
+					hull.contacts[index].normal[k] = side ? c->reversed_normal[k] : c->normal[k];
 				}
 			}
 		}
 	}
-public:
-	void OnContactAdded(const Body &a, const Body &b, const ContactManifold &manifold, ContactSettings &settings) override
-	{
-		prop_contact(a, b, manifold, settings);
-		hull_contact(a, b, manifold, settings, true);
-	}
-	void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &manifold, ContactSettings &settings) override
-	{
-		prop_contact(a, b, manifold, settings);
-		hull_contact(a, b, manifold, settings, false);
-	}
-};
+}
+
+void contact(void *, struct rukus_contact const *c, float *friction, float *restitution)
+{
+	prop_contact(c, friction, restitution);
+	hull_contact(c, friction, restitution);
+}
 
 /* ---------- the knobs (read once, at the first world's making):
 HALO_JOLT_STEPS collision steps a tick (the game's 30 a second),
@@ -268,16 +190,22 @@ void knobs_read(void)
 	knob.read = true;
 }
 
-
 /* (h2_physics_jolt_add_mesh) the last level mesh made, and what it was made
 from (mesh_key); h2_physics_jolt_forget_meshes lets it go */
-ShapeRefC level_kept;
+rukus_shape *level_kept;
 unsigned long long level_kept_key;
+
+void level_let_go(void)
+{
+	rukus_shape_release(level_kept);
+	level_kept = nullptr;
+	level_kept_key = 0;
+}
 
 unsigned long long mesh_key(float const *vertices, int vertex_count, int const *triangles, int triangle_count)
 {
 	unsigned long long key = 1469598103934665603ULL ^ ((unsigned long long)vertex_count << 32) ^ (unsigned)triangle_count;
-	uint32 word;
+	unsigned int word;
 
 	for (int k = 0; k < 3 * vertex_count; k++)
 	{
@@ -285,7 +213,7 @@ unsigned long long mesh_key(float const *vertices, int vertex_count, int const *
 		key = (key ^ word) * 1099511628211ULL;
 	}
 	for (int k = 0; k < 3 * triangle_count; k++)
-		key = (key ^ (uint32)triangles[k]) * 1099511628211ULL;
+		key = (key ^ (unsigned int)triangles[k]) * 1099511628211ULL;
 	return key;
 }
 
@@ -293,77 +221,15 @@ unsigned long long mesh_key(float const *vertices, int vertex_count, int const *
 under one static compound, so its build never holds the whole at once */
 const int MESH_PIECE_TRIANGLES = 4096;
 
-int mesh_piece_triangles(void)
-{
-	return MESH_PIECE_TRIANGLES;
-}
-
-/* the step's temporary memory: a fixed 1 MB, and past it, should a step need
-more, its own blocks */
-class step_temporary final : public TempAllocator
-{
-public:
-	JPH_OVERRIDE_NEW_DELETE
-
-	explicit step_temporary(uint size) : primary(size) {}
-
-	void *Allocate(uint size) override
-	{
-		if (size == 0)
-			return nullptr;
-		if (primary.CanAllocate(size))
-			return primary.Allocate(size);
-		return AlignedAllocate(size, JPH_RVECTOR_ALIGNMENT);
-	}
-
-	void Free(void *address, uint size) override
-	{
-		if (!address)
-			return;
-		if (primary.OwnsMemory(address))
-			primary.Free(address, size);
-		else
-			AlignedFree(address);
-	}
-
-private:
-	TempAllocatorImpl primary;
-};
-
 struct world
 {
-	contacts contact_listener;
-	layer_interface layer_map;
-	object_vs_broad broad_filter;
-	object_vs_object pair_filter;
-	PhysicsSystem system;
-	step_temporary temporary { 1024 * 1024 };
-	JobSystemSingleThreaded jobs { cMaxPhysicsJobs };
-	Array<BodyID> bodies;
-	Array<bool> added;
+	rukus_world *physics = nullptr;
 	unsigned long long step_us = 0;
 	unsigned int steps = 0;
 };
 
 world *the_world = nullptr;
 unsigned int world_generation = 0;
-
-inline Vec3 vec(float const *v) { return Vec3(v[0], v[1], v[2]); }
-inline Quat quat(float const *q) { return Quat(q[0], q[1], q[2], q[3]).Normalized(); }
-
-BodyID body_id(int body)
-{
-	if (!the_world || body < 0 || body >= (int)the_world->bodies.size())
-		return BodyID();
-	return the_world->bodies[body];
-}
-
-int keep(BodyID id, bool added)
-{
-	the_world->bodies.push_back(id);
-	the_world->added.push_back(added);
-	return (int)the_world->bodies.size() - 1;
-}
 
 void trace(const char *format, ...)
 {
@@ -373,7 +239,39 @@ void trace(const char *format, ...)
 	va_start(arguments, format);
 	vsnprintf(line, sizeof(line), format, arguments);
 	va_end(arguments);
-	platform_log("h2 jolt: %s", line);
+	platform_log("h2 rukus: %s", line);
+}
+
+/* a body made: the caller's shape reference let go (the body holds its
+own); the body's number, -1 none */
+int add(struct rukus_body_desc const *body, rukus_shape *shape, const char *what)
+{
+	int id = rukus_body_create(the_world->physics, body);
+
+	rukus_shape_release(shape);
+	if (id < 0)
+		trace("no %sbody (%d of at most %d)", what, rukus_world_body_count(the_world->physics),
+			rukus_world_max_bodies(the_world->physics));
+	return id;
+}
+
+/* (Halo 2's centre of mass: the shape's own moved to it, the body's origin
+- the object's position - where it was); the caller's reference let go */
+rukus_shape *centred(rukus_shape *whole, float const centre[3])
+{
+	float own[3], offset[3];
+
+	rukus_shape_center_of_mass(whole, own);
+	for (int k = 0; k < 3; k++)
+		offset[k] = centre[k] - own[k];
+	rukus_shape *shape = rukus_shape_offset_center_of_mass(whole, offset);
+	rukus_shape_release(whole);
+	return shape;
+}
+
+inline rukus_world *physics(void)
+{
+	return the_world ? the_world->physics : nullptr;
 }
 
 }
@@ -386,25 +284,35 @@ int h2_physics_jolt_create(int maximum_bodies, float const gravity[3])
 	physics_jolt_h2_register();
 	if (!knob.read)
 		knobs_read();
-	the_world = new world();
-	world_generation++;
+	struct rukus_world_desc desc;
+
+	rukus_world_desc_init(&desc);
+	desc.max_bodies = maximum_bodies;
 	/* (pairs and contacts: what a few awake props need, not what every body
 	at once might - the contacts' room is taken from the temporary allocator
 	each step) */
-	the_world->system.Init((uint)maximum_bodies, 0, 4096, 1024,
-		the_world->layer_map, the_world->broad_filter, the_world->pair_filter);
-	the_world->system.SetGravity(vec(gravity));
-	the_world->system.SetContactListener(&the_world->contact_listener);
-	{
-		PhysicsSettings settings = the_world->system.GetPhysicsSettings();
-
-		settings.mNumVelocitySteps = (uint)knob.velocity_steps;
-		settings.mNumPositionSteps = (uint)knob.position_steps;
-		settings.mPointVelocitySleepThreshold = knob.sleep_velocity;
-		settings.mTimeBeforeSleep = knob.sleep_time;
-		the_world->system.SetPhysicsSettings(settings);
-	}
-	platform_log("h2 jolt: world for %d bodies: %d collision steps a tick, %d velocity and %d position iterations, "
+	desc.max_body_pairs = 4096;
+	desc.max_contact_constraints = 1024;
+	memcpy(desc.gravity, gravity, sizeof(desc.gravity));
+	/* (the props and hulls meet everything; the level and the units only
+	those) */
+	desc.collides[LAYER_STATIC] = 1 << LAYER_MOVING;
+	desc.collides[LAYER_UNIT] = 1 << LAYER_MOVING;
+	desc.collides[LAYER_MOVING] = (1 << LAYER_STATIC) | (1 << LAYER_MOVING) | (1 << LAYER_UNIT);
+	desc.broad[LAYER_MOVING] = desc.broad[LAYER_UNIT] = 1;
+	desc.velocity_steps = knob.velocity_steps;
+	desc.position_steps = knob.position_steps;
+	desc.sleep_velocity = knob.sleep_velocity;
+	desc.sleep_time = knob.sleep_time;
+	desc.temporary_bytes = 1024 * 1024;
+	desc.contact = contact;
+	rukus_world *made = rukus_world_create(&desc);
+	if (!made)
+		return 0;
+	the_world = new world();
+	the_world->physics = made;
+	world_generation++;
+	platform_log("h2 rukus: world for %d bodies: %d collision steps a tick, %d velocity and %d position iterations, "
 		"sleep under %.3f m/s for %.2f s",
 		maximum_bodies, knob.collision_steps, knob.velocity_steps, knob.position_steps,
 		(double)knob.sleep_velocity, (double)knob.sleep_time);
@@ -415,15 +323,7 @@ void h2_physics_jolt_destroy(void)
 {
 	if (!the_world)
 		return;
-	BodyInterface &bodies = the_world->system.GetBodyInterfaceNoLock();
-	for (size_t index = 0; index < the_world->bodies.size(); index++)
-	{
-		if (the_world->bodies[index].IsInvalid())
-			continue;
-		if (the_world->added[index])
-			bodies.RemoveBody(the_world->bodies[index]);
-		bodies.DestroyBody(the_world->bodies[index]);
-	}
+	rukus_world_destroy(the_world->physics);
 	delete the_world;
 	the_world = nullptr;
 }
@@ -435,8 +335,7 @@ unsigned int h2_physics_jolt_generation(void)
 
 void h2_physics_jolt_forget_meshes(void)
 {
-	level_kept = nullptr;
-	level_kept_key = 0;
+	level_let_go();
 }
 
 int h2_physics_jolt_exists(void)
@@ -448,12 +347,15 @@ int h2_physics_jolt_add_mesh(float const *vertices, int vertex_count, int const 
 {
 	if (!the_world || triangle_count <= 0)
 		return -1;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.layer = LAYER_STATIC;
 	/* (a large mesh - a campaign level's structure and scenery, 78000
 	triangles - is made in spatial pieces of MESH_PIECE_TRIANGLES, one after
-	another, under one static compound: Jolt's build of a mesh holds some 250
-	bytes a triangle at once. Every triangle is kept; the props and hulls
-	remove the pieces' seams' edges as they do the triangles'
-	(mEnhancedInternalEdgeRemoval)) */
+	another, under one static compound. Every triangle is kept; the props and
+	hulls remove the pieces' seams' edges as they do the triangles'
+	(RUKUS_BODY_EDGE_REMOVAL)) */
 	/* (the same level mesh as the last one made - the world made again
 	after a revert: the props are the game state's, the level's mesh is not
 	- kept, not made again) */
@@ -461,438 +363,288 @@ int h2_physics_jolt_add_mesh(float const *vertices, int vertex_count, int const 
 	if (level_kept && key == level_kept_key)
 	{
 		trace("mesh: %d triangles: the level's kept from before", triangle_count);
-		BodyCreationSettings body(level_kept, RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, layers::STATIC);
-		BodyID id = the_world->system.GetBodyInterfaceNoLock().CreateAndAddBody(body, EActivation::DontActivate);
-		if (id.IsInvalid())
-			return -1;
-		return keep(id, true);
+		body.shape = level_kept;
+		return rukus_body_create(the_world->physics, &body);
 	}
 	/* (another level mesh - a switch to another structure BSP of the level:
 	the kept one let go before this one is built, not held beside its build) */
-	if (level_kept && key != level_kept_key && triangle_count > mesh_piece_triangles())
-	{
-		level_kept = nullptr;
-		level_kept_key = 0;
-	}
-	Array<int> order((size_t)triangle_count);
-	Array<std::pair<int, int>> pieces;
-	for (int index = 0; index < triangle_count; index++)
-		order[(size_t)index] = index;
-	{
-		int piece_most = mesh_piece_triangles();
-		Array<std::pair<int, int>> stack;
-
-		stack.push_back(std::make_pair(0, triangle_count));
-		while (!stack.empty())
-		{
-			std::pair<int, int> range = stack.back();
-			stack.pop_back();
-			if (range.second - range.first <= piece_most)
-			{
-				pieces.push_back(range);
-				continue;
-			}
-			/* (split at the median of the triangles' centres along the
-			range's longest side) */
-			float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
-			for (int k = range.first; k < range.second; k++)
-			{
-				int const *t = &triangles[3 * order[(size_t)k]];
-				for (int axis = 0; axis < 3; axis++)
-				{
-					float centre = vertices[3 * t[0] + axis] + vertices[3 * t[1] + axis] + vertices[3 * t[2] + axis];
-					low[axis] = std::min(low[axis], centre);
-					high[axis] = std::max(high[axis], centre);
-				}
-			}
-			int axis = 0;
-			for (int a = 1; a < 3; a++)
-			{
-				if (high[a] - low[a] > high[axis] - low[axis])
-					axis = a;
-			}
-			int middle = range.first + (range.second - range.first) / 2;
-			std::nth_element(order.begin() + range.first, order.begin() + middle, order.begin() + range.second,
-				[&](int a, int b)
-				{
-					int const *ta = &triangles[3 * a], *tb = &triangles[3 * b];
-					float ca = vertices[3 * ta[0] + axis] + vertices[3 * ta[1] + axis] + vertices[3 * ta[2] + axis];
-					float cb = vertices[3 * tb[0] + axis] + vertices[3 * tb[1] + axis] + vertices[3 * tb[2] + axis];
-					return ca < cb || (ca == cb && a < b);
-				});
-			stack.push_back(std::make_pair(middle, range.second));
-			stack.push_back(std::make_pair(range.first, middle));
-		}
-	}
-	Array<int> remap((size_t)vertex_count, -1);
-	StaticCompoundShapeSettings compound;
-	ShapeRefC whole;
-	for (std::pair<int, int> const &piece : pieces)
-	{
-		VertexList points;
-		IndexedTriangleList list;
-
-		list.reserve((size_t)(piece.second - piece.first));
-		for (int k = piece.first; k < piece.second; k++)
-		{
-			int const *t = &triangles[3 * order[(size_t)k]];
-			int corner[3];
-			for (int c = 0; c < 3; c++)
-			{
-				int v = t[c];
-				if (v < 0 || v >= vertex_count)
-					v = 0;
-				if (remap[(size_t)v] < 0)
-				{
-					remap[(size_t)v] = (int)points.size();
-					points.push_back(Float3(vertices[3 * v], vertices[3 * v + 1], vertices[3 * v + 2]));
-				}
-				corner[c] = remap[(size_t)v];
-			}
-			list.push_back(IndexedTriangle((uint32)corner[0], (uint32)corner[1], (uint32)corner[2], 0));
-		}
-		/* (the remap made ready for the next piece) */
-		for (int k = piece.first; k < piece.second; k++)
-		{
-			int const *t = &triangles[3 * order[(size_t)k]];
-			for (int c = 0; c < 3; c++)
-				remap[(size_t)(t[c] >= 0 && t[c] < vertex_count ? t[c] : 0)] = -1;
-		}
-		MeshShapeSettings settings(std::move(points), std::move(list));
-		Shape::ShapeResult shape = settings.Create();
-		if (shape.HasError())
-		{
-			/* (a piece all of degenerate triangles has none to keep) */
-			trace("mesh: %s", shape.GetError().c_str());
-			continue;
-		}
-		if (pieces.size() == 1)
-			whole = shape.Get();
-		else
-			compound.AddShape(Vec3::sZero(), Quat::sIdentity(), shape.Get());
-	}
-	if (pieces.size() > 1)
-	{
-		if (compound.mSubShapes.empty())
-			return -1;
-		if (compound.mSubShapes.size() == 1)
-			whole = compound.mSubShapes[0].mShapePtr;
-		else
-		{
-			Shape::ShapeResult shape = compound.Create();
-			if (shape.HasError())
-			{
-				trace("mesh: %s", shape.GetError().c_str());
-				return -1;
-			}
-			whole = shape.Get();
-		}
-		trace("mesh: %d triangles made in %d pieces of %d at most", triangle_count, (int)compound.mSubShapes.size(),
-				mesh_piece_triangles());
-	}
+	if (level_kept && key != level_kept_key && triangle_count > MESH_PIECE_TRIANGLES)
+		level_let_go();
+	struct rukus_mesh_options options = { MESH_PIECE_TRIANGLES, nullptr, nullptr };
+	rukus_shape *whole = rukus_shape_mesh(vertices, vertex_count, triangles, triangle_count, &options);
 	if (!whole)
 		return -1;
+	bool pieces = triangle_count > MESH_PIECE_TRIANGLES;
+	if (pieces)
+		trace("mesh: %d triangles made in %d pieces of %d at most", triangle_count, rukus_shape_mesh_last_pieces(),
+			MESH_PIECE_TRIANGLES);
+	body.shape = whole;
+	int id = rukus_body_create(the_world->physics, &body);
 	/* (a level's, in pieces: kept for the next world of this map) */
-	if (pieces.size() > 1)
+	if (pieces)
 	{
+		level_let_go();
 		level_kept = whole;
 		level_kept_key = key;
 	}
-	BodyCreationSettings body(whole, RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, layers::STATIC);
-	BodyID id = the_world->system.GetBodyInterfaceNoLock().CreateAndAddBody(body, EActivation::DontActivate);
-	if (id.IsInvalid())
-		return -1;
-	return keep(id, true);
+	else
+		rukus_shape_release(whole);
+	return id;
 }
 
 int h2_physics_jolt_add_body(struct h2_physics_jolt_body_desc const *desc)
 {
 	if (!the_world)
 		return -1;
-	RefConst<Shape> shape;
+	rukus_shape *shape;
 	if (desc->point_count >= 4)
 	{
-		Array<Vec3> points;
-		for (int index = 0; index < desc->point_count; index++)
-			points.push_back(vec(desc->points + 3 * index));
-		ConvexHullShapeSettings settings(points, desc->convex_radius);
-		Shape::ShapeResult result = settings.Create();
-		if (result.HasError())
-		{
-			trace("hull: %s", result.GetError().c_str());
+		shape = rukus_shape_hull(desc->points, desc->point_count, desc->convex_radius, nullptr);
+		if (!shape)
 			return -1;
-		}
-		shape = result.Get();
 	}
 	else if (desc->radius > 0.f && desc->half_height > 0.f)
 	{
-		Quat turn = Quat::sIdentity();
-		RefConst<Shape> inner;
+		float turn[4] = { 0.f, 0.f, 0.f, 1.f };
+		static const float x[3] = { 1.f, 0.f, 0.f }, z[3] = { 0.f, 0.f, 1.f };
+		const float half_turn = 0.5f * 3.14159265358979323846f;
+		rukus_shape *inner;
 		if (desc->cylinder_axis >= 0)
 		{
-			/* (Jolt's cylinder stands along Y) */
+			/* (Rukus's cylinder stands along Y) */
 			if (desc->cylinder_axis == 0)
-				turn = Quat::sRotation(Vec3::sAxisZ(), -0.5f * JPH_PI);
+				rukus_quat_rotation(z, -half_turn, turn);
 			else if (desc->cylinder_axis == 2)
-				turn = Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI);
-			inner = new CylinderShape(desc->half_height, desc->radius,
+				rukus_quat_rotation(x, half_turn, turn);
+			inner = rukus_shape_cylinder(desc->half_height, desc->radius,
 				desc->convex_radius < desc->radius ? desc->convex_radius : 0.5f * desc->radius);
 		}
 		else
 		{
 			/* (a capsule upright: along Z, the game's up) */
-			turn = Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI);
-			inner = new CapsuleShape(desc->half_height, desc->radius);
+			rukus_quat_rotation(x, half_turn, turn);
+			inner = rukus_shape_capsule(desc->half_height, desc->radius, nullptr);
 		}
-		shape = new RotatedTranslatedShape(vec(desc->centre), turn, inner);
+		shape = rukus_shape_transformed(inner, desc->centre, turn);
+		rukus_shape_release(inner);
+		if (!shape)
+			return -1;
 	}
 	else
 	{
 		trace("no shape: %d points, radius %g, half height %g", desc->point_count, desc->radius, desc->half_height);
 		return -1;
 	}
-	EMotionType motion = desc->motion == H2_PHYSICS_JOLT_DYNAMIC ? EMotionType::Dynamic :
-		desc->motion == H2_PHYSICS_JOLT_KINEMATIC ? EMotionType::Kinematic : EMotionType::Static;
-	ObjectLayer layer = desc->motion == H2_PHYSICS_JOLT_DYNAMIC ? layers::MOVING :
-		desc->motion == H2_PHYSICS_JOLT_KINEMATIC ? layers::UNIT : layers::STATIC;
-	BodyCreationSettings body(shape, RVec3(vec(desc->position)), quat(desc->rotation), motion, layer);
-	body.mFriction = desc->friction;
-	body.mRestitution = desc->restitution;
-	body.mLinearDamping = desc->linear_damping;
-	body.mAngularDamping = desc->angular_damping;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.shape = shape;
+	memcpy(body.position, desc->position, sizeof(body.position));
+	memcpy(body.rotation, desc->rotation, sizeof(body.rotation));
+	body.motion = desc->motion == H2_PHYSICS_JOLT_DYNAMIC ? RUKUS_DYNAMIC :
+		desc->motion == H2_PHYSICS_JOLT_KINEMATIC ? RUKUS_KINEMATIC : RUKUS_STATIC;
+	body.layer = desc->motion == H2_PHYSICS_JOLT_DYNAMIC ? LAYER_MOVING :
+		desc->motion == H2_PHYSICS_JOLT_KINEMATIC ? LAYER_UNIT : LAYER_STATIC;
+	body.friction = desc->friction;
+	body.restitution = desc->restitution;
+	body.linear_damping = desc->linear_damping;
+	body.angular_damping = desc->angular_damping;
 	if (desc->motion == H2_PHYSICS_JOLT_DYNAMIC)
 	{
-		body.mMotionQuality = EMotionQuality::LinearCast;
+		body.flags |= RUKUS_BODY_LINEAR_CAST;
 		if (desc->mass > 0.f)
 		{
-			body.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
-			body.mMassPropertiesOverride.mMass = desc->mass;
+			body.mass_mode = RUKUS_MASS_GIVEN;
+			body.mass = desc->mass;
 		}
 	}
 	if (desc->motion == H2_PHYSICS_JOLT_KINEMATIC)
-		body.mCollideKinematicVsNonDynamic = false;
-	BodyID id = the_world->system.GetBodyInterfaceNoLock().CreateAndAddBody(body,
-		desc->start_active ? EActivation::Activate : EActivation::DontActivate);
-	if (id.IsInvalid())
-	{
-		trace("no body (%d of at most %d)", (int)the_world->system.GetNumBodies(), (int)the_world->system.GetMaxBodies());
-		return -1;
-	}
-	return keep(id, true);
+		body.flags |= RUKUS_BODY_KINEMATIC_MEETS_DYNAMIC_ONLY;
+	if (desc->start_active)
+		body.flags |= RUKUS_BODY_START_ACTIVE;
+	return add(&body, shape, "");
 }
 
 int h2_physics_jolt_add_hull(struct h2_physics_jolt_hull_desc const *desc)
 {
 	if (!the_world || desc->shape_count < 1 || desc->shape_count > H2_PHYSICS_JOLT_HULL_SHAPES)
 		return -1;
-	StaticCompoundShapeSettings compound;
-	for (int shape = 0; shape < desc->shape_count; shape++)
-	{
-		Array<Vec3> points;
-		for (int index = 0; index < desc->count[shape]; index++)
-			points.push_back(vec(desc->vertices + 3 * (desc->first[shape] + index)));
-		ConvexHullShapeSettings settings(points, desc->convex_radius);
-		Shape::ShapeResult result = settings.Create();
-		if (result.HasError())
-		{
-			trace("hull shape %d: %s", shape, result.GetError().c_str());
-			return -1;
-		}
-		compound.AddShape(Vec3::sZero(), Quat::sIdentity(), result.Get());
-	}
-	Shape::ShapeResult whole = compound.Create();
-	if (whole.HasError())
-	{
-		trace("hull: %s", whole.GetError().c_str());
-		return -1;
-	}
-	/* (Halo 2's centre of mass: the shapes' own moved to it, the body's
-	origin - the object's position - where it was) */
-	OffsetCenterOfMassShapeSettings offset(vec(desc->centre) - whole.Get()->GetCenterOfMass(), whole.Get());
-	Shape::ShapeResult shape = offset.Create();
-	if (shape.HasError())
-	{
-		trace("hull centre: %s", shape.GetError().c_str());
-		return -1;
-	}
-	BodyCreationSettings body(shape.Get(), RVec3(vec(desc->position)), quat(desc->rotation), EMotionType::Dynamic, layers::MOVING);
-	body.mFriction = desc->friction;
-	body.mRestitution = desc->restitution;
-	body.mLinearDamping = desc->linear_damping;
-	body.mAngularDamping = desc->angular_damping;
-	body.mGravityFactor = desc->gravity_factor;
-	body.mMotionQuality = EMotionQuality::LinearCast;
-	body.mAllowSleeping = false;
-	body.mEnhancedInternalEdgeRemoval = true;
-	body.mUserData = (uint64)(desc->slot + 1);
-	body.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
-	body.mMassPropertiesOverride.mMass = desc->mass;
-	{
-		float const *i = desc->inertia;
-		Mat44 inertia = Mat44::sIdentity();
+	struct rukus_compound_part parts[H2_PHYSICS_JOLT_HULL_SHAPES];
+	int made = 0;
+	rukus_shape *whole = nullptr;
 
-		inertia.SetColumn3(0, Vec3(i[0], i[3], i[6]));
-		inertia.SetColumn3(1, Vec3(i[1], i[4], i[7]));
-		inertia.SetColumn3(2, Vec3(i[2], i[5], i[8]));
-		body.mMassPropertiesOverride.mInertia = inertia;
-	}
-	BodyID id = the_world->system.GetBodyInterfaceNoLock().CreateAndAddBody(body, EActivation::Activate);
-	if (id.IsInvalid())
+	for (int shape = 0; shape < desc->shape_count; shape++, made++)
 	{
-		trace("no hull body (%d of at most %d)", (int)the_world->system.GetNumBodies(), (int)the_world->system.GetMaxBodies());
-		return -1;
+		std::memset(&parts[shape], 0, sizeof(parts[shape]));
+		parts[shape].rotation[3] = 1.f;
+		parts[shape].shape = rukus_shape_hull(desc->vertices + 3 * desc->first[shape], desc->count[shape],
+			desc->convex_radius, nullptr);
+		if (!parts[shape].shape)
+		{
+			trace("hull shape %d: none", shape);
+			break;
+		}
 	}
-	return keep(id, true);
+	if (made == desc->shape_count)
+		whole = rukus_shape_compound(parts, made);
+	for (int shape = 0; shape < made; shape++)
+		rukus_shape_release(parts[shape].shape);
+	if (!whole)
+		return -1;
+	rukus_shape *shape = centred(whole, desc->centre);
+	if (!shape)
+		return -1;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.shape = shape;
+	memcpy(body.position, desc->position, sizeof(body.position));
+	memcpy(body.rotation, desc->rotation, sizeof(body.rotation));
+	body.motion = RUKUS_DYNAMIC;
+	body.layer = LAYER_MOVING;
+	body.friction = desc->friction;
+	body.restitution = desc->restitution;
+	body.linear_damping = desc->linear_damping;
+	body.angular_damping = desc->angular_damping;
+	body.gravity_factor = desc->gravity_factor;
+	body.flags = RUKUS_BODY_LINEAR_CAST | RUKUS_BODY_NEVER_SLEEP | RUKUS_BODY_EDGE_REMOVAL | RUKUS_BODY_START_ACTIVE;
+	body.user = (unsigned int)(desc->slot + 1);
+	body.mass_mode = RUKUS_MASS_AND_INERTIA_GIVEN;
+	body.mass = desc->mass;
+	memcpy(body.inertia, desc->inertia, sizeof(body.inertia));
+	return add(&body, shape, "hull ");
 }
 
 int h2_physics_jolt_add_prop(struct h2_physics_jolt_prop_desc const *desc)
 {
 	if (!the_world || desc->shape_count < 1 || !(desc->mass > 0.f))
 		return -1;
-	StaticCompoundShapeSettings compound;
-	RefConst<Shape> single;
-	Vec3 single_at = Vec3::sZero();
-	Quat single_turn = Quat::sIdentity();
-	for (int index = 0; index < desc->shape_count; index++)
+	enum { MOST = 64 };
+	struct rukus_compound_part parts[MOST];
+	int count = 0;
+	rukus_shape *single = nullptr, *whole = nullptr;
+	float single_at[3] = { 0.f, 0.f, 0.f }, single_turn[4] = { 0.f, 0.f, 0.f, 1.f };
+
+	for (int index = 0; index < desc->shape_count && count < MOST; index++)
 	{
 		h2_physics_jolt_shape const *in = &desc->shapes[index];
-		RefConst<PhysicsMaterial> material = new prop_material(in->friction, in->restitution);
-		RefConst<Shape> shape;
-		Vec3 at = Vec3::sZero();
-		Quat turn = Quat::sIdentity();
+		struct rukus_material material = { in->friction, in->restitution };
+		rukus_shape *shape = nullptr;
+		float at[3] = { 0.f, 0.f, 0.f }, turn[4] = { 0.f, 0.f, 0.f, 1.f };
 		switch (in->type)
 		{
 		case H2_PHYSICS_JOLT_SHAPE_SPHERE:
 			if (!(in->radius > 0.f))
 				continue;
-			shape = new SphereShape(in->radius, material);
-			at = vec(in->a);
+			shape = rukus_shape_sphere(in->radius, &material);
+			memcpy(at, in->a, sizeof(at));
 			break;
 		case H2_PHYSICS_JOLT_SHAPE_PILL:
-		{
-			Vec3 a = vec(in->a), b = vec(in->b), axis = b - a;
-			float length = axis.Length();
 			if (!(in->radius > 0.f))
 				continue;
-			if (length < 1.0e-4f)
-			{
-				shape = new SphereShape(in->radius, material);
-				at = 0.5f * (a + b);
-				break;
-			}
-			/* (Jolt's capsule stands along Y) */
-			shape = new CapsuleShape(0.5f * length, in->radius, material);
-			at = 0.5f * (a + b);
-			turn = Quat::sFromTo(Vec3::sAxisY(), axis / length);
+			/* (a sphere when its ends meet; else a capsule along a..b) */
+			shape = rukus_shape_capsule_between(in->a, in->b, in->radius, &material, at, turn);
 			break;
-		}
 		case H2_PHYSICS_JOLT_SHAPE_BOX:
 		{
-			/* (Havok's box its half extents, its radius about them: Jolt's
+			/* (Havok's box its half extents, its radius about them: Rukus's
 			its outside, rounded inside by the radius - the same solid) */
-			Vec3 half = vec(in->half) + Vec3::sReplicate(in->radius);
-			float least = half.ReduceMin();
+			float half[3] = { in->half[0] + in->radius, in->half[1] + in->radius, in->half[2] + in->radius };
+			float least = std::min(half[0], std::min(half[1], half[2]));
 			if (!(least > 0.f))
 				continue;
-			float rounding = in->radius > 0.f ? in->radius : std::min(cDefaultConvexRadius, 0.5f * least);
-			shape = new BoxShape(half, std::min(rounding, 0.5f * least), material);
-			at = vec(in->centre);
-			turn = quat(in->rotation);
+			/* (0.05: the engine's own convex radius) */
+			float rounding = in->radius > 0.f ? in->radius : std::min(0.05f, 0.5f * least);
+			shape = rukus_shape_box(half, std::min(rounding, 0.5f * least), &material);
+			memcpy(at, in->centre, sizeof(at));
+			rukus_quat_normalize(in->rotation, turn);
 			break;
 		}
 		case H2_PHYSICS_JOLT_SHAPE_HULL:
-		{
 			if (in->point_count < 4)
 				continue;
-			Array<Vec3> points;
-			for (int k = 0; k < in->point_count; k++)
-				points.push_back(vec(in->points + 3 * k));
 			/* (the points are the hull's outside; Havok's radius, when there is
 			one, already put out from them by the caller) */
-			ConvexHullShapeSettings settings(points, in->radius > 0.f ? in->radius : 0.02f, material);
-			Shape::ShapeResult result = settings.Create();
-			if (result.HasError())
+			shape = rukus_shape_hull(in->points, in->point_count, in->radius > 0.f ? in->radius : 0.02f, &material);
+			if (!shape)
 			{
-				trace("prop hull: %s", result.GetError().c_str());
+				trace("prop hull: none");
 				continue;
 			}
-			shape = result.Get();
 			break;
-		}
 		default:
 			continue;
 		}
-				if (desc->shape_count == 1)
+		if (!shape)
+			continue;
+		if (desc->shape_count == 1)
 		{
 			single = shape;
-			single_at = at;
-			single_turn = turn;
+			memcpy(single_at, at, sizeof(single_at));
+			memcpy(single_turn, turn, sizeof(single_turn));
 		}
 		else
-			compound.AddShape(at, turn, shape);
+		{
+			parts[count].shape = shape;
+			memcpy(parts[count].position, at, sizeof(at));
+			memcpy(parts[count].rotation, turn, sizeof(turn));
+			count++;
+		}
 	}
-	RefConst<Shape> whole;
 	if (single)
 	{
-		if (single_at.IsNearZero(1.0e-12f) && single_turn.IsClose(Quat::sIdentity()))
+		float at_length = single_at[0] * single_at[0] + single_at[1] * single_at[1] + single_at[2] * single_at[2];
+		float turn_off = single_turn[0] * single_turn[0] + single_turn[1] * single_turn[1] +
+			single_turn[2] * single_turn[2] + (single_turn[3] - 1.f) * (single_turn[3] - 1.f);
+		if (at_length <= 1.0e-12f && turn_off <= 1.0e-12f)
 			whole = single;
 		else
-			whole = new RotatedTranslatedShape(single_at, single_turn, single);
+		{
+			whole = rukus_shape_transformed(single, single_at, single_turn);
+			rukus_shape_release(single);
+		}
 	}
 	else
 	{
-		if (compound.mSubShapes.empty())
+		if (count == 0)
 			return -1;
-		Shape::ShapeResult result = compound.Create();
-		if (result.HasError())
-		{
-			trace("prop compound: %s", result.GetError().c_str());
+		whole = rukus_shape_compound(parts, count);
+		for (int index = 0; index < count; index++)
+			rukus_shape_release(parts[index].shape);
+		if (!whole)
 			return -1;
-		}
-		whole = result.Get();
 	}
 	/* (Halo 2's centre of mass) */
-	OffsetCenterOfMassShapeSettings offset(vec(desc->centre) - whole->GetCenterOfMass(), whole);
-	Shape::ShapeResult shape = offset.Create();
-	if (shape.HasError())
-	{
-		trace("prop centre: %s", shape.GetError().c_str());
+	rukus_shape *shape = centred(whole, desc->centre);
+	if (!shape)
 		return -1;
-	}
-	BodyCreationSettings body(shape.Get(), RVec3(vec(desc->position)), quat(desc->rotation), EMotionType::Dynamic, layers::MOVING);
-	/* (the body's own: what a contact the listener does not see takes) */
-	body.mFriction = desc->shapes[0].friction;
-	body.mRestitution = desc->shapes[0].restitution;
-	body.mLinearDamping = desc->linear_damping;
-	body.mAngularDamping = desc->angular_damping;
-	body.mMotionQuality = EMotionQuality::LinearCast;
-	body.mEnhancedInternalEdgeRemoval = true;
-	body.mUserData = PROP_BODY;
-	body.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
-	body.mMassPropertiesOverride.mMass = desc->mass;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.shape = shape;
+	memcpy(body.position, desc->position, sizeof(body.position));
+	memcpy(body.rotation, desc->rotation, sizeof(body.rotation));
+	body.motion = RUKUS_DYNAMIC;
+	body.layer = LAYER_MOVING;
+	/* (the body's own: what a contact the callback does not change takes) */
+	body.friction = desc->shapes[0].friction;
+	body.restitution = desc->shapes[0].restitution;
+	body.linear_damping = desc->linear_damping;
+	body.angular_damping = desc->angular_damping;
+	body.flags = RUKUS_BODY_LINEAR_CAST | RUKUS_BODY_EDGE_REMOVAL | RUKUS_BODY_SHAPE_MATERIALS;
+	body.user = PROP_BODY;
+	body.mass_mode = RUKUS_MASS_AND_INERTIA_GIVEN;
+	body.mass = desc->mass;
 	{
 		float const *i = desc->inertia;
-		Mat44 inertia = Mat44::sIdentity();
 
-		inertia.SetColumn3(0, Vec3(i[0], i[3], i[6]));
-		inertia.SetColumn3(1, Vec3(i[1], i[4], i[7]));
-		inertia.SetColumn3(2, Vec3(i[2], i[5], i[8]));
 		/* (no tensor in the tag: the shapes' own at Halo 2's mass) */
 		if (!(i[0] > 0.f && i[4] > 0.f && i[8] > 0.f))
-		{
-			MassProperties own = shape.Get()->GetMassProperties();
-			own.ScaleToMass(desc->mass);
-			inertia = own.mInertia;
-		}
-		body.mMassPropertiesOverride.mInertia = inertia;
+			rukus_shape_inertia(shape, desc->mass, body.inertia);
+		else
+			memcpy(body.inertia, i, sizeof(body.inertia));
 	}
-	BodyID id = the_world->system.GetBodyInterfaceNoLock().CreateAndAddBody(body, EActivation::DontActivate);
-	if (id.IsInvalid())
-	{
-		trace("no prop body (%d of at most %d)", (int)the_world->system.GetNumBodies(), (int)the_world->system.GetMaxBodies());
-		return -1;
-	}
-	return keep(id, true);
+	return add(&body, shape, "prop ");
 }
 
 void h2_physics_jolt_prop_material(float friction, float restitution)
@@ -909,18 +661,12 @@ void h2_physics_jolt_hull_material(float friction, float restitution)
 
 void h2_physics_jolt_add_angular_impulse(int body, float const impulse[3])
 {
-	BodyID id = body_id(body);
-	if (!id.IsInvalid())
-		the_world->system.GetBodyInterfaceNoLock().AddAngularImpulse(id, vec(impulse));
+	rukus_body_add_angular_impulse(physics(), body, impulse);
 }
 
 float h2_physics_jolt_ray(float const origin[3], float const direction[3])
 {
-	if (!the_world)
-		return -1.f;
-	RRayCast ray { RVec3(vec(origin)), vec(direction) };
-	RayCastResult hit;
-	return the_world->system.GetNarrowPhaseQuery().CastRay(ray, hit) ? hit.mFraction : -1.f;
+	return the_world ? rukus_world_ray(the_world->physics, origin, direction) : -1.f;
 }
 
 int h2_physics_jolt_take_contacts(struct h2_physics_jolt_contact *contacts, int most)
@@ -941,144 +687,72 @@ int h2_physics_jolt_hull_touching(int slot)
 
 void h2_physics_jolt_remove_body(int body)
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return;
-	BodyInterface &bodies = the_world->system.GetBodyInterfaceNoLock();
-	if (the_world->added[body])
-		bodies.RemoveBody(id);
-	bodies.DestroyBody(id);
-	the_world->bodies[body] = BodyID();
-	the_world->added[body] = false;
+	rukus_body_destroy(physics(), body);
 }
 
 void h2_physics_jolt_optimize(void)
 {
 	if (the_world)
-		the_world->system.OptimizeBroadPhase();
+		rukus_world_optimize(the_world->physics);
 }
 
 void h2_physics_jolt_set_transform(int body, float const position[3], float const rotation[4], int activate)
 {
-	BodyID id = body_id(body);
-	if (!id.IsInvalid())
-		the_world->system.GetBodyInterfaceNoLock().SetPositionAndRotation(id, RVec3(vec(position)), quat(rotation),
-			activate ? EActivation::Activate : EActivation::DontActivate);
+	rukus_body_set_transform(physics(), body, position, rotation, activate);
 }
 
 void h2_physics_jolt_move_kinematic(int body, float const position[3], float const rotation[4], float dt)
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return;
-	BodyInterface &bodies = the_world->system.GetBodyInterfaceNoLock();
-	RVec3 to(vec(position));
-	Quat turn = quat(rotation);
 	/* (a parked vehicle - within 2 mm and about a tenth of a degree of
 	where its body is, the game's own settling -: left where it is, so it
 	sleeps; a kinematic body moved each tick stays awake, and one awake body
 	costs a whole step's work) */
-	RVec3 at;
-	Quat was;
-	bodies.GetPositionAndRotation(id, at, was);
-	if (Vec3(at - to).LengthSq() < 0.002f * 0.002f && was.IsClose(turn, 1e-6f))
-	{
-		if (bodies.IsActive(id))
-			bodies.SetLinearAndAngularVelocity(id, Vec3::sZero(), Vec3::sZero());
-		return;
-	}
-	bodies.MoveKinematic(id, to, turn, dt);
+	rukus_body_move_kinematic(physics(), body, position, rotation, dt, 0.002f, 1e-6f);
 }
 
 void h2_physics_jolt_get_transform(int body, float position[3], float rotation[4])
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return;
-	RVec3 p;
-	Quat q;
-	the_world->system.GetBodyInterfaceNoLock().GetPositionAndRotation(id, p, q);
-	position[0] = (float)p.GetX();
-	position[1] = (float)p.GetY();
-	position[2] = (float)p.GetZ();
-	rotation[0] = q.GetX();
-	rotation[1] = q.GetY();
-	rotation[2] = q.GetZ();
-	rotation[3] = q.GetW();
+	rukus_body_get_transform(physics(), body, position, rotation);
 }
 
 void h2_physics_jolt_get_velocity(int body, float linear[3], float angular[3])
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return;
-	Vec3 l, a;
-	the_world->system.GetBodyInterfaceNoLock().GetLinearAndAngularVelocity(id, l, a);
-	if (linear)
-		l.StoreFloat3((Float3 *)linear);
-	if (angular)
-		a.StoreFloat3((Float3 *)angular);
+	rukus_body_get_velocity(physics(), body, linear, angular);
 }
 
 void h2_physics_jolt_set_velocity(int body, float const linear[3], float const angular[3])
 {
-	BodyID id = body_id(body);
-	if (!id.IsInvalid())
-		the_world->system.GetBodyInterfaceNoLock().SetLinearAndAngularVelocity(id, vec(linear), vec(angular));
+	rukus_body_set_velocity(physics(), body, linear, angular);
 }
 
 void h2_physics_jolt_add_impulse(int body, float const impulse[3], float const point[3])
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return;
-	if (point)
-		the_world->system.GetBodyInterfaceNoLock().AddImpulse(id, vec(impulse), RVec3(vec(point)));
-	else
-		the_world->system.GetBodyInterfaceNoLock().AddImpulse(id, vec(impulse));
+	rukus_body_add_impulse(physics(), body, impulse, point);
 }
 
 float h2_physics_jolt_mass(int body)
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid())
-		return 0.f;
-	BodyLockRead lock(the_world->system.GetBodyLockInterface(), id);
-	if (!lock.Succeeded() || !lock.GetBody().IsDynamic())
-		return 0.f;
-	return 1.f / lock.GetBody().GetMotionProperties()->GetInverseMass();
+	return rukus_body_mass(physics(), body);
 }
 
 void h2_physics_jolt_activate(int body)
 {
-	BodyID id = body_id(body);
-	if (!id.IsInvalid())
-		the_world->system.GetBodyInterfaceNoLock().ActivateBody(id);
+	rukus_body_activate(physics(), body);
 }
 
 void h2_physics_jolt_deactivate(int body)
 {
-	BodyID id = body_id(body);
-	if (!id.IsInvalid())
-		the_world->system.GetBodyInterfaceNoLock().DeactivateBody(id);
+	rukus_body_deactivate(physics(), body);
 }
 
 int h2_physics_jolt_active(int body)
 {
-	BodyID id = body_id(body);
-	return !id.IsInvalid() && the_world->system.GetBodyInterfaceNoLock().IsActive(id);
+	return rukus_body_active(physics(), body);
 }
 
 void h2_physics_jolt_set_enabled(int body, int enabled)
 {
-	BodyID id = body_id(body);
-	if (id.IsInvalid() || (bool)enabled == the_world->added[body])
-		return;
-	if (enabled)
-		the_world->system.GetBodyInterfaceNoLock().AddBody(id, EActivation::DontActivate);
-	else
-		the_world->system.GetBodyInterfaceNoLock().RemoveBody(id);
-	the_world->added[body] = enabled != 0;
+	rukus_body_set_enabled(physics(), body, enabled);
 }
 
 void h2_physics_jolt_step(float dt, int collision_steps)
@@ -1092,13 +766,13 @@ void h2_physics_jolt_step(float dt, int collision_steps)
 	/* (no body awake: nothing a step could move, and a body asleep stays so
 	until something wakes it; the hulls' notes are cleared above as for any
 	step) */
-	if (the_world->system.GetNumActiveBodies(EBodyType::RigidBody) == 0)
+	if (rukus_world_active_bodies(the_world->physics) == 0)
 	{
 		the_world->steps++;
 		return;
 	}
 	auto started = std::chrono::steady_clock::now();
-	the_world->system.Update(dt, collision_steps, &the_world->temporary, &the_world->jobs);
+	rukus_world_step(the_world->physics, dt, collision_steps);
 	the_world->step_us += (unsigned long long)std::chrono::duration_cast<std::chrono::microseconds>(
 		std::chrono::steady_clock::now() - started).count();
 	the_world->steps++;
@@ -1110,8 +784,8 @@ void h2_physics_jolt_get_stats(struct h2_physics_jolt_stats *stats)
 	physics_jolt_h2_memory(&stats->bytes_now, &stats->bytes_peak, &stats->allocations);
 	if (!the_world)
 		return;
-	stats->bodies = (int)the_world->system.GetNumBodies();
-	stats->active_bodies = (int)the_world->system.GetNumActiveBodies(EBodyType::RigidBody);
+	stats->bodies = rukus_world_body_count(the_world->physics);
+	stats->active_bodies = rukus_world_active_bodies(the_world->physics);
 	stats->step_ms_total = (float)(the_world->step_us / 1000.0);
 	stats->steps = the_world->steps;
 }

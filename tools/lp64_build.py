@@ -481,7 +481,7 @@ class Lp64Build:
         if host.lua:
             for source in lua_sources():
                 add(source, " ".join([*native_third_party, f"-I{LUA_DIR}"]), native=True)
-        # the ragdolls' Jolt Physics and its C face (port/third_party/jolt;
+        # the ragdolls' physics, Rukus, and its C face (port/third_party/rukus;
         # ragdolls.c), with the host's ABI: the C face takes only ints,
         # floats and pointers (physics_jolt.h)
         if host.jolt:

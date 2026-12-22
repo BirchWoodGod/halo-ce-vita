@@ -175,7 +175,7 @@ parser.add_argument(
     dest="with_ragdolls",
     action="store_false",
     help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
-    "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
+    "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
 parser.add_argument(

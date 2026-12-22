@@ -1,7 +1,7 @@
 /*
 H2_PHYSICS_JOLT.H
 
-A small C face on Jolt Physics (port/third_party/jolt, MIT;
+A small C face on Rukus (port/third_party/rukus, MIT;
 h2_physics_jolt.cpp) for Halo 2 mode's physics: the props (ragdolls_props.c)
 and the vehicles' rigid hulls (h2_jolt_hull.c), in a world of their own apart
 from the ragdolls' (physics_jolt.h). Units are the caller's (metres);
