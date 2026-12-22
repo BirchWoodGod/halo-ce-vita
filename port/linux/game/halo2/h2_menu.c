@@ -6936,7 +6936,7 @@ int h2_menu_draw(void)
 		the retail game's campaign pause - its capture's mean about 0, 25,
 		120 with the level faint through it; the multiplayer GAME MENU's the
 		same, as Halo 2 Vista's capture shows it - no Xbox one was found) */
-		if (h2_menu_xbox() && (h2_menu.stack[0] == H2_MENU_SCREEN_SP_PAUSE || h2_menu.stack[0] == H2_MENU_SCREEN_MP_PAUSE))
+		if (h2_menu.stack[0] == H2_MENU_SCREEN_SP_PAUSE || h2_menu.stack[0] == H2_MENU_SCREEN_MP_PAUSE)
 		{
 			struct bitmap_data *white = h2_menu_white();
 			real half = h2_menu_half_width(&frame) + 2.0f;
