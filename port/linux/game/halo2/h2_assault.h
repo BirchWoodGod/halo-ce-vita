@@ -72,6 +72,26 @@ boolean h2_assault_refuses_seat(
 	long unit_index,
 	long target_unit_index,
 	short seat_index);
+/* (players.c, a player's action applied) the bomb carrier's controls as
+Halo 2's, in place of Halo's rule for a weapon that must be readied (which
+drops it at the trigger or the grenade button): switching weapons drops the
+bomb, the trigger swings it (its melee), and no grenade is thrown while the
+bomb weapon's tag prevents it. TRUE: weapon_index is a bomb in hand and the
+action is changed in place (Halo's rule is not to run) */
+/* (player_control.c) the weapon in the unit's inventory slot is a bomb in
+hand and its carrier asked to switch weapons (asked: at this reading of the
+controls; it stands until his next action is made): his action asks for no
+weapon, which h2_assault_carrier_action takes as the drop */
+boolean h2_assault_carrier_swap(
+	long unit_index,
+	short inventory_index,
+	boolean asked);
+boolean h2_assault_carrier_action(
+	long unit_index,
+	long weapon_index,
+	unsigned long *control_flags,
+	real *primary_trigger,
+	short *desired_weapon_index);
 /* (h2_hud.c's scoreboard, h2_menu.c's lobby) an Assault variant's name as
 shown: its mode's whole name where the variant's 11 characters cut it short
 ("Neutral Bomb"); text the variant's name, changed in place */

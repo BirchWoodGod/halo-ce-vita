@@ -34,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BURST = ROOT / "port" / "linux" / "game" / "halo2" / "h2_burst.c"
 WEAPONS = ROOT / "source" / "items" / "weapons.c"
+BIPEDS = ROOT / "source" / "units" / "bipeds.c"
+SPEC_PLAY = ROOT / "port" / "linux" / "game" / "halo2" / "h2_spec_play.c"
 PROJECTILES = ROOT / "source" / "items" / "projectiles.c"
 H2_PROJECTILES = ROOT / "port" / "linux" / "game" / "halo2" / "h2_projectiles.c"
 
@@ -102,6 +104,27 @@ def test_a_press_in_the_soft_recovery_is_kept():
 PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+)")
 
 
+def melee_ready(frames, key, end):
+    """ticks from a player's strike to the next: its end frame (or its
+    whole length without one), and half a second after its blow"""
+    ready = end if 0 <= end < frames else frames
+    return max(ready, key + 15)
+
+
+def test_melee_ready_again_by_the_strikes_frames():
+    # (frames, blow, end frame of each first-person strike in the MCC maps)
+    assert melee_ready(32, 3, 13) == 18     # shotgun (was 24)
+    assert melee_ready(35, 4, 20) == 20     # sniper rifle (was 27)
+    assert melee_ready(30, 5, 20) == 20     # battle rifle (was 23)
+    assert melee_ready(30, 6, 25) == 25     # SMG (was 23)
+    assert melee_ready(35, 5, -1) == 35     # rocket launcher (was 27)
+    line = next(line for line in read(BIPEDS).splitlines() if "h2_spec_play_melee_ready" in line)
+    assert line.index("HALO2(") < line.index("h2_spec_play_melee_ready"), line
+    text = read(SPEC_PLAY)
+    assert "boolean h2_spec_play_melee_ready(long biped_index)" in text
+    assert "HALO_H2_MELEE_READY_OLD" in text
+
+
 def test_a_bolt_not_a_players_is_slower():
     # ("faster when owned by player": 1.5 times for a player's shot, the
     # difficulty's rate of fire value for anyone else's)
@@ -128,6 +151,15 @@ def probe_script(path):
                 lines.append(f"{tick} hold 1 {period - 1}")
                 tick += period
             tick += 40
+    # (the melee button tapped every other tick: a strike as soon as the
+    # last one lets the next begin)
+    for weapon in ("shotgun", "sniper_rifle"):
+        lines.append(f"{tick} cmd @weapon 0 {weapon}")
+        tick += 40
+        for _ in range(25):
+            lines.append(f"{tick} hold 16 1")
+            tick += 2
+        tick += 40
     tap_start = tick
     # (two one-tick taps, the second 3..7 ticks after the first: the carbine
     # keeps it and fires 7 after its first shot)
@@ -167,11 +199,15 @@ def run(args):
         "HALO_PACK_MENUS": "halo2", "HALO_NETWORK_TEST": f"local:{args.map}:slayer",
         "HALO_TEST_COMMANDS": f"L{end}:@exit", "HALO_EXIT_AFTER": str(end + 200),
         "HALO_H2_PROBE": str(work / "probe.txt"), "HALO_WINDOW_SIZE": "1280x720",
+        "HALO_H2_SPEC_PLAY_LOG": "1",
     }
     subprocess.run([args.game], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    timeout=args.timeout, check=False)
     log = (work / "logs" / "debug.txt").read_text(errors="replace")
     rows = [PROBE_LINE.search(line) for line in log.splitlines()]
+    melees = {}
+    for m in re.finditer(r"h2 spec play (\d+): melee starts: ([a-z_]+),", log):
+        melees.setdefault(m[2], []).append(int(m[1]))
     rows = [(int(m[1]), m[2], int(m[3]), float(m[5]), int(m[6])) for m in rows if m]
     shots = {}
     previous = None
@@ -206,6 +242,10 @@ def run(args):
     ended = next((t for t, o in hot if began is not None and t > began and o == 0), None)
     # (from at most 1.0 to below 0.1 at 0.35 a second: 77 ticks, not 32 at 0.85)
     expect("plasma rifle: ticks overheated", ended - began if began and ended else None, 74, 80)
+    for weapon, want in (("shotgun", 18), ("sniper_rifle", 20)):
+        starts = melees.get(weapon, [])
+        between = [b - a for a, b in zip(starts, starts[1:])]
+        expect(f"{weapon}: ticks from a strike to the next", min(between) if between else None, want, want)
     fired = {int(m[1]): float(m[2]) for m in re.finditer(r"h2 probe: fire \S+ \S+ \S+ owned (\d): speed ([0-9.]+)", log)}
     expect("plasma rifle bolt: a player's, world units a second", fired.get(1), 20.9, 21.1)
     expect("plasma rifle bolt: no one's, at the difficulty's", fired.get(0), 13.9, 14.1)

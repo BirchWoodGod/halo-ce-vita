@@ -2294,11 +2294,19 @@ H3_ALIGN static void idle_plan(struct h3_cache *cache, short model, char const *
 	long *request_count)
 {
 	static char const *const graphs[NUMBER_OF_H3_MODELS] = { "objects\\characters\\masterchief\\masterchief", "objects\\characters\\elite\\elite" };
+	/* (a multiplayer map's Elite's graph has none of its own: they are in the
+	one a player's Elite plays) */
+	static char const *const player_graphs[NUMBER_OF_H3_MODELS] = { NULL, "objects\\characters\\dervish\\dervish" };
 	long tag = h3_cache_find_tag(cache, 'jmad', graphs[model]), count = 0, group_count = 0, i, group, member, members_count;
 	unsigned long animations = 0, groups = 0, members, target, kind;
 	struct h3_cache_tag t;
 	unsigned char const *m;
 
+	if (player_graphs[model] && (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
+		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) || count < 1))
+	{
+		tag = h3_cache_find_tag(cache, 'jmad', player_graphs[model]);
+	}
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
 		!h3_cache_block(cache, t.address + JMAD_NODES, JMAD_NODE_SIZE, &idle->jmad_nodes, &idle->nodes) ||
 		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) ||

@@ -146,6 +146,7 @@ struct h3c_species
 	long hlmt, mode, coll, jmad;
 	char name[32];
 	struct h2_graph *graph;
+	boolean inheriting;         /* (the players' Elite's) its graph read with the graphs it inherits */
 	short first_biped;          /* (the biped whose model's nodes the graph and collision model are made on) */
 	boolean dumped;             /* (HALO_H3_DUMP_HLMT: its model dumped) */
 	/* (h3pc6) its damage regions: the regions of its model a damage section's
@@ -234,6 +235,12 @@ static struct
 	long failed[H3C_MAXIMUM_SPECIES];
 	short failed_count;
 } h3c;
+
+/* (h3_players.inc, compiled after this file) a multiplayer level's players: their tags after the characters' */
+H2_ALIGN static long h3p_tag_count(void);
+H2_ALIGN static void h3p_tag_name(long index, unsigned long *group, char *text, long size);
+H2_ALIGN static void h3p_write(struct region *r, unsigned long instances, long tag, long model_first);
+H2_ALIGN static void h3p_free(void);
 
 /* ---------- private code: whether */
 
@@ -502,7 +509,8 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 	long jmad = h3_animation_graph_with_animations(cache, species->jmad);
 
 	why[0] = 0;
-	opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
+	opened = species->inheriting ? h3_animation_source_open_inheriting(cache, jmad, &source, why, sizeof(why)) :
+		h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
 	if (!opened)
 	{
 		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not read");
@@ -1310,6 +1318,7 @@ H2_ALIGN static void h3c_free(void)
 {
 	short i;
 
+	h3p_free();
 	for (i = 0; i < h3c.biped_count; i++)
 		free(h3c.bipeds[i]);
 	for (i = 0; i < h3c.species_count; i++)
@@ -1783,7 +1792,7 @@ H2_ALIGN static long h3c_own_tag_count(void)
 
 H2_ALIGN static long h3c_tag_count(void)
 {
-	/* (and a multiplayer level's players' bipeds, after them: h3_players.inc) */
+	/* (and a multiplayer level's players' tags, after them: h3_players.inc) */
 	return h3c_own_tag_count() + h3p_tag_count();
 }
 
@@ -1796,7 +1805,7 @@ H2_ALIGN static long h3c_tag_count(void)
 H2_ALIGN static void h3c_tag_name(long index, unsigned long *group, char *text, long size)
 {
 	if (index >= h3c_own_tag_count())
-		*group = 'bipd', snprintf(text, (size_t)size, "%s", H3P_ELITE_BIPED);
+		h3p_tag_name(index - h3c_own_tag_count(), group, text, size);
 	else if (index < H3C_TAG_COLLISION(0))
 		*group = 'bipd', snprintf(text, (size_t)size, "h3\\characters\\%s", h3c.bipeds[index]->name);
 	else if (index < H3C_TAG_GRAPH(0))
@@ -1851,11 +1860,9 @@ H2_ALIGN static void h3c_set_root(struct region *r, unsigned long instances, lon
 /* a species' collision model: the kit cyborg's (its vitality, its
 materials' kinds) with the model's nodes, Halo 3's collision BSPs on them
 and its pathfinding spheres */
-H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long instances, long tag, struct h3c_species const *species,
-	long kit_collision)
+H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long instances, long tag, struct h3_cache *cache,
+	struct h3c_species const *species, struct h2w_model const *model, long kit_collision)
 {
-	struct h3_cache *cache = h3c.cache;
-	struct h2w_model const *model = &h3c.bipeds[species->first_biped]->model;
 	struct h3_cache_tag t;
 	unsigned long kit_root = kit_collision != NONE ? h2w_root(r, instances, kit_collision) : 0;
 	unsigned long root, nodes, h3_materials, h3_regions, h3_nodes, h3_spheres, field, kit_materials;
@@ -2970,7 +2977,8 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		collision_made[i] = FALSE;
 		if (species->first_biped == NONE || !species->graph)
 			continue;
-		collision_made[i] = h3c_collision_write(r, instances, first + H3C_TAG_COLLISION(i), species, kit_collision);
+		collision_made[i] = h3c_collision_write(r, instances, first + H3C_TAG_COLLISION(i), h3c.cache, species,
+			&h3c.bipeds[species->first_biped]->model, kit_collision);
 		if (!collision_made[i])
 			platform_log("h3 characters: %s: its collision model could not be made: the kit cyborg's", species->name);
 		root = h2_graph_write(species->graph, &host);

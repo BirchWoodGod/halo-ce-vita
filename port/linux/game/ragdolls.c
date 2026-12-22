@@ -3640,7 +3640,7 @@ void ragdolls_tick(
 			{
 				unsigned int watching = ragdoll_now();
 
-				ragdoll_watch(pending, object);
+				ragdoll_watch(pending, object); HALO2({ boolean h3_objphys_no_ragdoll(long); /* (Halo 3's multiplayer Elite killed by a round lies as his death leaves him: h3_objphys.c) */ if (h3_objphys_no_ragdoll(pending->object_index)) pending->handoff = NONE; })
 				ragdoll_stats.watched++;
 				ragdoll_stats.watch_ms += ragdoll_ms_since(watching);
 			}

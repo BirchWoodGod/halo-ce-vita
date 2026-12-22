@@ -79,7 +79,7 @@ static struct h2_graph_layout const h2_layout =
 	/* an animation entry: type, frame info type, blend screen, frames, weight,
 	loop frame, next variant, frame events block */
 	0x10, 0x11, 0x12, 0x14, 0x1C, 0x20, 0x24, 0x40,
-	FALSE,
+	FALSE, 0x12,
 };
 
 /* (port) Halo 2's jmad on the Xbox (cache version 8): MCC's root as it is
@@ -102,7 +102,7 @@ static struct h2_graph_layout const h2_xbox_layout =
 	0x0C, 0x08,
 	0x4C, 0x20,
 	0x10, 0x11, 0x12, 0x14, 0x1C, 0x2E, 0x32, 0x4C,
-	FALSE,
+	FALSE, 0x12,
 };
 
 /* (Halo 2's, either source's: not Halo 3's) */
@@ -2219,7 +2219,7 @@ H2_ALIGN static struct ce_seat *seat_make(struct h2_graph *graph, long label, un
 			unsigned char const *b;
 
 			if (src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) &&
-				(signed char)e[LAYOUT(graph)->a_screen] < count && (b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[0x12] + 4, 24)) != NULL)
+				(signed char)e[LAYOUT(graph)->a_screen] < count && (b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)) != NULL)
 			{
 				memcpy(seat->looking, b, 24);
 			}
@@ -2436,7 +2436,7 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 
 			if (src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) &&
 				(signed char)e[LAYOUT(graph)->a_screen] < count &&
-				(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[0x12] + 4, 24)) != NULL)
+				(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)) != NULL)
 			{
 				memcpy(class->aiming, b, 24);
 			}

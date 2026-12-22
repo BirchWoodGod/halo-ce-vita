@@ -321,7 +321,7 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 		dual_fp[local].weapon_index = NONE;
 		return;
 	}
-	definition = weapon_definition_get(weapon->definition_index);
+	definition = HALO2_FIRST_PERSON_DEFINITION(weapon);
 	model_index = definition->weapon.interface_definition.first_person_model.index;
 	graph_index = definition->weapon.interface_definition.first_person_animations.index;
 	if (model_index == NONE || graph_index == NONE)

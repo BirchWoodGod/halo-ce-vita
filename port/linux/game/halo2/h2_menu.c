@@ -1803,24 +1803,70 @@ static real h2_menu_text_width(struct h2_menu_file_font const *font, char const 
 	return width;
 }
 
+/* a text with its button icons (A, B, X, Y) as the device in use shows them:
+the controller's icons as they are, and while the prompts show the
+keyboard's keys, each icon the key that presses it in the menus, "[ENTER]
+SELECT [BACKSPACE] DONE" - the HUD's own answer for a button's key
+(input_abstraction_port_icon_key), in capitals as the button keys' words.
+The text itself with nothing to change, else out. back: where B's part
+begins in the text returned (NULL: no B); accept: whether it has A's */
+static char const *h2_menu_keys_text(char const *text, char *out, long size, char const **back, boolean *accept)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	int halo_keyboard_prompts(void);
+	long n = 0, k, back_at = NONE;
+
+	if (back)
+		*back = text ? strchr(text, (char)(H2_MENU_FIRST_ICON + 1)) : NULL;
+	if (accept)
+		*accept = text && strchr(text, (char)H2_MENU_FIRST_ICON);
+	/* (a text with no icon, most of them: itself, whatever its length) */
+	for (k = 0; text && text[k] && ((unsigned char)text[k] < H2_MENU_FIRST_ICON || (unsigned char)text[k] >= H2_MENU_FIRST_ICON + 4); k++)
+		;
+	if (!text || !text[k] || !halo_keyboard_prompts())
+		return text;
+	for (; *text && n < size - 1; text++)
+	{
+		int icon = (unsigned char)*text - H2_MENU_FIRST_ICON;
+		wchar_t key[40];
+
+		if (icon == 1)
+			back_at = n;
+		/* (the icons are the HUD's first four button icons, in its order) */
+		if (icon >= 0 && icon < 4 && input_abstraction_port_icon_key(0, (short)icon, TRUE, key, NUMBEROF(key)))
+		{
+			for (k = 0; key[k] && n < size - 1; k++)
+				out[n++] = key[k] >= 'a' && key[k] <= 'z' ? (char)(key[k] - 'a' + 'A') : key[k] < 0x80 ? (char)key[k] : '?';
+		}
+		else
+			out[n++] = *text;
+	}
+	out[n] = 0;
+	if (back)
+		*back = back_at != NONE ? out + back_at : NULL;
+	return out;
+}
+
 /* for the mouse: a right-aligned button key's words - "(A) SELECT (B) BACK" -
-each its button's, from its icon on */
+each its button's, from its icon (or its key) on */
 static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *text)
 {
 	struct h2_menu_file_font const *font;
 	real right = (real)MAX(t->bounds[1], t->bounds[3]), top = (real)MAX(t->bounds[0], t->bounds[2]), bottom = (real)MIN(t->bounds[0], t->bounds[2]);
 	real total, back;
 	char const *b;
+	char keys[H2_MENU_DESCRIPTION + 96];
+	boolean accept;
 
 	if (!text || !text[0] || t->font >= h2_menu.file->font_count)
 		return;
 	font = &h2_menu.file->fonts[t->font];
+	text = h2_menu_keys_text(text, keys, sizeof(keys), &b, &accept);
 	total = h2_menu_text_width(font, text, (long)strlen(text));
-	b = strchr(text, (char)(H2_MENU_FIRST_ICON + 1));
 	back = b ? h2_menu_text_width(font, b, (long)strlen(b)) : 0.0f;
 	if (b)
 		h2_menu_target_units(frame, H2_MENU_TARGET_BACK, 0, right - back, top, right + 20.0f, bottom);
-	if (strchr(text, (char)H2_MENU_FIRST_ICON))
+	if (accept)
 		h2_menu_target_units(frame, H2_MENU_TARGET_ACCEPT, 0, right - total - 20.0f, top, right - back, bottom);
 }
 
@@ -1874,12 +1920,15 @@ static void h2_menu_draw_text(struct h2_menu_frame const *frame, struct h2_menu_
 	real left, right, top, bottom, baseline, line_height;
 	pixel32 color;
 	boolean shadow = FALSE;
+	char keys[H2_MENU_DESCRIPTION + 96];
 
 	if (!text || !text[0] || t->font >= h2_menu.file->font_count)
 		return;
 	font = &h2_menu.file->fonts[t->font];
 	if (!(page = h2_menu_bitmap(h2_menu.font_tags[t->font])) || !font->page_width || !font->page_height)
 		return;
+	/* (its button icons the keyboard's keys while the prompts show keys) */
+	text = h2_menu_keys_text(text, keys, sizeof(keys), NULL, NULL);
 	left = x + (real)(t->bounds[1] < t->bounds[3] ? t->bounds[1] : t->bounds[3]);
 	right = x + (real)(t->bounds[1] < t->bounds[3] ? t->bounds[3] : t->bounds[1]);
 	top = y + (real)(t->bounds[0] > t->bounds[2] ? t->bounds[0] : t->bounds[2]);

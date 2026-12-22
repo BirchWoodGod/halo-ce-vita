@@ -1388,6 +1388,13 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 			if (an_log())
 				platform_log("h3 anim %ld: grunt %lx killed from behind: the right-side death", (long)game_time_get(), (unsigned long)unit_index);
 		}
+		/* (AN-46: the multiplayer Elite's graph has two falls for a round, to the left when hit from the front or the
+		left, to the right from behind or the right) */
+		if (an_on("deaths") && kind == AN_KIND_ELITE && !an_hit_is_blast(unit_index) &&
+			strstr(tag_get_name(unit->definition_index), "mp_elite"))
+		{
+			*damage_direction = *damage_direction == 0 || *damage_direction == 1 ? 1 : 2;
+		}
 		return;
 	}
 	if (!an_on("reactions") || an_hit_is_blast(unit_index))

@@ -229,6 +229,11 @@ void h3_sandbox_players_graph(struct h3_sandbox const *sandbox, struct region *r
 		h3p_graph(region, instances, first + sandbox->characters_first + h3c_own_tag_count());
 }
 
+long h3_sandbox_elite_biped(struct h3_sandbox const *sandbox)
+{
+	return sandbox && h3p.made[H3_MODEL_ELITE] && h3p.elite.graph ? sandbox->characters_first + h3c_own_tag_count() + H3P_TAG_BIPED : NONE;
+}
+
 long h3_sandbox_tag_count(struct h3_sandbox const *sandbox)
 {
 	return sandbox ? sandbox->tag_count : 0;
