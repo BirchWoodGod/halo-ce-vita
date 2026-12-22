@@ -30,7 +30,8 @@ Rules here:
   reload's start (AN-R table 2.2): BR 57, SMG 49, magnum 46, needler 43,
   carbine 61, sniper 70, brute shot 70, rocket launcher 104.
 - FRAG: a player's frag grenade explodes at the later of the throw's action
-  update + 46 and its first contact + 15 (AN-G, spec round 4; was + 51).
+  update + 46 and its first contact + 15 (AN-G, spec round 4; was + 51):
+  the Xbox maps' arming time and timer; each map's own (MCC's arms sooner).
 - BOOST_LT: a driver's left trigger is the boost of a vehicle that has one
   (spec h2/vehicles.md V-3 "LT held"): given to the vehicle as its crouch,
   the boost control (h2_vehicle_boost.c).
@@ -59,6 +60,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "models/model_animation_definitions.h"
 #include "game/players.h"
 #include "items/projectiles.h"
+#include "items/projectile_definitions.h"
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
@@ -2377,6 +2379,7 @@ static struct
 	long fired[MAXIMUM_WEAPONS_PER_UNIT];       /* (... and the last tick end a round left) */
 	boolean grenade_done;
 	long impact_tick;           /* (h2-build5, AN-G round 4: the frag's first contact; NONE none yet) */
+	long logged_end;            /* (the log's: the update the frag was last said to go off at) */
 	real_vector3d grenade_velocity;
 	boolean have_velocity;
 } te[SPEC_MAXIMUM_PLAYERS];
@@ -2457,6 +2460,26 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 	}
 }
 
+/* (spec_frag_check) the frag's two waits, in updates, from its projectile:
+its arming time from the throw's action update (the spec's + 46 is the Xbox
+maps' 1.5 s: 45 updates, gone the one after) and its timer from its first
+contact (the spec's + 15 is both maps' 0.5 s). MCC's frag arms in 1.3 s, so
+there it goes 6 updates sooner than on the Xbox maps. A projectile without
+the values: the spec's numbers */
+static void spec_frag_fuse(long definition_index, long *arming, long *timer)
+{
+	struct projectile_definition const *definition = definition_index != NONE ? projectile_definition_get(definition_index) : NULL;
+
+	*arming = 46;
+	*timer = 15;
+	if (!definition)
+		return;
+	if (definition->projectile.arming_time > 0.0f && definition->projectile.arming_time < 10.0f)
+		*arming = 1 + (long)floorf(definition->projectile.arming_time * (real)TICKS_PER_SECOND + 0.5f);
+	if (definition->projectile.timer_lower_bound > 0.0f && definition->projectile.timer_lower_bound < 10.0f)
+		*timer = (long)floorf(definition->projectile.timer_lower_bound * (real)TICKS_PER_SECOND + 0.5f);
+}
+
 static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 {
 	struct projectile_datum *grenade;
@@ -2489,7 +2512,7 @@ static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 		return;
 	{
 		real_vector3d const *v = &grenade->object.translational_velocity;
-		long end;
+		long end, arming, timer;
 
 		if (te[slot].have_velocity && te[slot].impact_tick == NONE)
 		{
@@ -2506,9 +2529,16 @@ static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 		}
 		te[slot].grenade_velocity = *v;
 		te[slot].have_velocity = TRUE;
-		end = te[slot].throw_tick + 46;
-		if (te[slot].impact_tick != NONE && te[slot].impact_tick + 15 > end)
-			end = te[slot].impact_tick + 15;
+		spec_frag_fuse(grenade->definition_index, &arming, &timer);
+		end = te[slot].throw_tick + arming;
+		if (te[slot].impact_tick != NONE && te[slot].impact_tick + timer > end)
+			end = te[slot].impact_tick + timer;
+		if (sw.log && end != te[slot].logged_end)
+		{
+			te[slot].logged_end = end;
+			platform_log("h2 spec play %ld: frag %lx goes off at %ld (throw %ld + %ld, contact %ld + %ld)", tick, (unsigned long)te[slot].grenade,
+				end, te[slot].throw_tick, arming, te[slot].impact_tick, timer);
+		}
 		if (end - tick > 1 && grenade->projectile.arming_time < 1.0f)
 		{
 			real delta = (1.0f - grenade->projectile.arming_time) / (real)(end - tick);
