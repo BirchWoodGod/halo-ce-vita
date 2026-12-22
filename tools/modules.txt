@@ -587,6 +587,7 @@ port/linux/src/steam_content/steam_content.c                        steam       
 port/linux/src/steam_workshop.c                                     workshop          platform
 port/linux/src/text_hires.c                                         render            platform        stb-beside
 port/linux/src/thread_stop.c                                        platform/core     platform
+port/linux/src/title_overrides.c                                    config            platform
 port/linux/src/title_tool.c                                         ui                platform
 port/linux/src/touch_input.c                                        input             platform
 port/linux/src/touch_menu.c                                         input             platform
