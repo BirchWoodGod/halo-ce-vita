@@ -6488,6 +6488,10 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor an MCC map that can't be played here: said, and the list
+	stays (mcc_ui.c) */
+	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
