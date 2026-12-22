@@ -11967,7 +11967,7 @@ static void unit_throw_grenade_release(
 		{
 			long grenade_index = unit->unit.grenade_object_index;
 			
-			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int) __attribute__((weak)); if (h3_gameplay_camo_ding) h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
+			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int); h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
 			
 			// Get new grenade origin from the actor
 			if (unit->unit.actor_index!=NONE)

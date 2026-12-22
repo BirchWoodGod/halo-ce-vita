@@ -1704,15 +1704,6 @@ static const char *test_input_menu_token(size_t *length)
 	}
 }
 
-#ifndef HALO_ANDROID
-BOOL halo_ui_point_to_window(short x, short y, float *window_x, float *window_y);
-void halo_test_screenshot(void);
-
-/* the mouse's tokens of debug.test_input "menu:": move:<x>:<y>,
-click:<x>:<y>, rclick:<x>:<y> and wheel:<notches> (positive away from the
-user), at a point of the menus' 640x480 (the middle 640 of a wide screen);
-a click moves there first and clicks 300 ms later. And shot saves the
-window to debug.screenshot_directory. Each acts once in its second. */
 /* a key by its name in a test token: SDL's ("`", "Return"), the game's
 own as config.toml names keys (halo_input_from_name: "Backslash",
 "Comma"), or Grave for the console's key; SDL_SCANCODE_UNKNOWN for none */
@@ -1729,6 +1720,15 @@ static SDL_Scancode test_input_key_named(const char *name)
 	return key > 0 && key < SDL_SCANCODE_COUNT ? (SDL_Scancode)key : SDL_SCANCODE_UNKNOWN;
 }
 
+#ifndef HALO_ANDROID
+BOOL halo_ui_point_to_window(short x, short y, float *window_x, float *window_y);
+void halo_test_screenshot(void);
+
+/* the mouse's tokens of debug.test_input "menu:": move:<x>:<y>,
+click:<x>:<y>, rclick:<x>:<y> and wheel:<notches> (positive away from the
+user), at a point of the menus' 640x480 (the middle 640 of a wide screen);
+a click moves there first and clicks 300 ms later. And shot saves the
+window to debug.screenshot_directory. Each acts once in its second. */
 static void test_input_type(const char *text)
 {
 	if (!strncmp(text, "press:", 6))
