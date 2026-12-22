@@ -135,6 +135,10 @@ extern struct cache_file_tag_instance *global_tag_instances;
 /* (Ark's halo_port_capacity.h, the desktop tier) the surfaces of one
 structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_STRUCTURE */
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
+/* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold. The
+level makers still add instances up to the number above, so every level is made as before unless its own clusters pass
+it) */
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x40000
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */

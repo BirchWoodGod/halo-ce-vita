@@ -265,7 +265,7 @@ enum
 	instances of nine levels, their geometry missing: Longshore's BSP is
 	361236 surfaces, 502917 vertices with all of them) */
 	DEFAULT_VERTEX_BUDGET = 900000,
-	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE,
+	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD,
 	DEFAULT_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE - 3072,
 };
 
@@ -11882,6 +11882,17 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	for (i = 0; i < build->ce_material_count; i++)
 	{
 		material_first[i] = total_surfaces;
+		/* (the surfaces the engine's structure BSP holds, MAXIMUM_BSP_SURFACES: a material past them keeps what fits.
+		Written whole, the map's check emptied each material past the block's end and the level halted at its first
+		frame, its lightmap's last material holding no surface - Longshore, 135892 surfaces of its own against 131072) */
+		if (total_surfaces + build->materials[i].triangle_count > MAXIMUM_BSP_SURFACES)
+		{
+			long kept = MAXIMUM_BSP_SURFACES - total_surfaces;
+
+			platform_log("h3 level: material %ld: %ld of its %ld surfaces are past the structure BSP's %ld: left out", i,
+				build->materials[i].triangle_count - kept, build->materials[i].triangle_count, (long)MAXIMUM_BSP_SURFACES);
+			build->materials[i].triangle_count = kept;
+		}
 		total_surfaces += build->materials[i].triangle_count;
 		total_vertices += build->materials[i].vertex_count;
 	}
