@@ -18847,7 +18847,7 @@ H2_ALIGN static short sea_floor_shader(struct build *build)
 	long bitmap, k;
 	float colour[3];
 
-	if (build->shader_count >= MAXIMUM_SHADERS || !(pixels = malloc(8 * 8 * 4)))
+	if (build->shader_count >= BUILD_SHADER_ROOM(build) || !(pixels = malloc(8 * 8 * 4)))
 		return NONE;
 	/* (the fog's own colour: the floor is the refraction's far plane, the
 	fog colour whether the planar fog has saturated on it or not; before,
