@@ -88,6 +88,7 @@ enum
 {
 	H3G_MAXIMUM_TYPES = 2,
 	H3G_MAXIMUM_KINDS = 4,           /* (kinds of thing thrown, a type) */
+	H3G_MAXIMUM_WAVES = 4,           /* (the effect's events that throw one kind) */
 	H3G_MAXIMUM_WATCHED = 48,
 	H3G_MAXIMUM_THROWN = 96,
 	H3G_MAXIMUM_EFFECTS = 12,
@@ -100,6 +101,10 @@ enum
 struct h3g_kind
 {
 	short count;
+	/* (the events of the detonation effect that throw it, in order: how many each, and its delay in seconds) */
+	short wave_count, wave_parts[H3G_MAXIMUM_WAVES];
+	float wave_delay[H3G_MAXIMUM_WAVES];
+	long last_event;                 /* (while gathering) */
 	float velocity[2], cone, delay;
 	float gravity, range, timer;
 	long effect;                     /* (its attached effect, the cache's: made "h3\\<name>"; NONE) */
@@ -242,6 +247,48 @@ static void h3g_damage_read(struct h3_cache *cache, long tag, struct h3g_damage 
 	damage->valid = damage->upper > 0.0f || damage->lower > 0.0f;
 }
 
+/* the spike grenade's fragments as Halo 3 throws them, measured in the game
+(six grenades stuck to a floor, every fragment's first place and way): 20
+in four waves of five on following ticks, the first four ticks after the
+grenade is gone. A wave is one fragment from the grenade's place and four
+around it on the surface, a quarter turn apart - 0.30 world units out in
+the first three waves, each wave turned 30 degrees on from the last, 0.15
+out in the fourth. They leave almost straight out of the surface, 20 to 25
+world units a second: off its normal by 1 to 6.5 degrees in the first wave,
+5 to 8.5 in the second, 7 to 10 in the third; in the fourth the middle one
+by 9 to 10 and the four around it by 1 to 5. What a fragment then meets it
+bounces off or strikes (its own flight, below).
+HALO_H3_SPIKE_SPREAD=0: all at once from one point, within 45 degrees, as
+before */
+struct h3g_spike_wave
+{
+	float out, turn;                 /* (the four around: world units out, degrees turned) */
+	float middle[2], around[2];      /* (degrees off the normal: the middle one's, the four's) */
+};
+
+static struct h3g_spike_wave const h3g_spike_waves[H3G_MAXIMUM_WAVES] =
+{
+	{ 0.30f, 0.0f, { 1.8f, 4.0f }, { 0.8f, 6.5f } },
+	{ 0.30f, 30.0f, { 5.7f, 6.8f }, { 5.1f, 8.5f } },
+	{ 0.30f, 60.0f, { 7.4f, 8.6f }, { 7.1f, 10.0f } },
+	{ 0.15f, 0.0f, { 8.7f, 9.9f }, { 0.9f, 4.9f } },
+};
+
+static boolean h3g_spike_pattern(struct h3g_kind const *kind)
+{
+	char const *setting = getenv("HALO_H3_SPIKE_SPREAD");
+	short w;
+
+	if ((setting && !atoi(setting)) || kind->fire || kind->wave_count != H3G_MAXIMUM_WAVES)
+		return FALSE;
+	for (w = 0; w < H3G_MAXIMUM_WAVES; w++)
+	{
+		if (kind->wave_parts[w] != 5)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static void h3g_effect_add(long tag)
 {
 	long i;
@@ -315,6 +362,14 @@ void h3_grenades_gather(
 			if (kind)
 			{
 				kind->count++;
+				if (kind->last_event != k && kind->wave_count < H3G_MAXIMUM_WAVES)
+				{
+					kind->wave_delay[kind->wave_count] = h3_cache_readf(cache, event + 0x10);
+					kind->wave_parts[kind->wave_count++] = 0;
+					kind->last_event = k;
+				}
+				if (kind->last_event == k)
+					kind->wave_parts[kind->wave_count - 1]++;
 				continue;
 			}
 			if (type->kind_count >= H3G_MAXIMUM_KINDS)
@@ -323,6 +378,10 @@ void h3_grenades_gather(
 			memset(kind, 0, sizeof(*kind));
 			kind->effect = thrown;            /* (the thrown projectile, while gathering) */
 			kind->count = 1;
+			kind->wave_count = 1;
+			kind->wave_parts[0] = 1;
+			kind->wave_delay[0] = h3_cache_readf(cache, event + 0x10);
+			kind->last_event = k;
 			kind->velocity[0] = h3_cache_readf(cache, part + 0x20);
 			kind->velocity[1] = h3_cache_readf(cache, part + 0x24);
 			kind->cone = h3_cache_readf(cache, part + 0x30);
@@ -395,6 +454,10 @@ void h3_grenades_gather(
 		/* (one with nothing to show or do - the firebomb's tertiary spawn -: not thrown) */
 		if (kind->effect == NONE && !kind->damage.valid)
 			kind->count = 0;
+		if (h3g_spike_pattern(kind))
+			platform_log("h3 grenades: %s throws its %d %s in %d waves of %d (after %.3f, %.3f, %.3f, %.3f s): each wave one from the middle and "
+				"four about it, within 10 deg of the surface's normal", name, (int)kind->count, h3_cache_tag_name(cache, thrown), (int)kind->wave_count,
+				(int)kind->wave_parts[0], kind->wave_delay[0], kind->wave_delay[1], kind->wave_delay[2], kind->wave_delay[3]);
 		platform_log("h3 grenades: %s throws %d %s: %.1f..%.1f wu/s in %.0f deg after %.2f s, gravity %.2f, range %.1f, timer %.1f s; %s %s, "
 			"damage %.1f..%.1f in %.2f..%.2f%s every %.2f s", name, (int)kind->count, h3_cache_tag_name(cache, thrown), kind->velocity[0],
 			kind->velocity[1], kind->cone * 57.29578f, kind->delay, kind->gravity, kind->range, kind->timer, kind->fire ? "a fire," : "its effect",
@@ -670,7 +733,42 @@ static void h3g_detonated(struct h3g_watched const *w)
 			t->type = w->type;
 			t->kind = k;
 			t->position = at;
-			if (kind->fire && kind->count > 1)
+			if (h3g_spike_pattern(kind))
+			{
+				/* (the n-th of its wave: from the middle, or one of the four around it on the surface) */
+				struct h3g_spike_wave const *wave = &h3g_spike_waves[n / 5];
+				float const *off = n % 5 ? wave->around : wave->middle;
+
+				if (n % 5)
+				{
+					real_vector3d u = w->forward, v;
+					float along = u.i * axis.i + u.j * axis.j + u.k * axis.k, length;
+					float turn = (wave->turn + 90.0f * (float)(n % 5 - 1)) * 0.0174532925f;
+
+					/* (a frame on the surface: the grenade's own forward laid on it, where it has one) */
+					u.i -= axis.i * along, u.j -= axis.j * along, u.k -= axis.k * along;
+					length = sqrtf(u.i * u.i + u.j * u.j + u.k * u.k);
+					if (length < 0.1f)
+					{
+						if (fabsf(axis.k) < 0.9f)
+							u.i = -axis.j, u.j = axis.i, u.k = 0.0f;
+						else
+							u.i = 1.0f, u.j = 0.0f, u.k = 0.0f;
+						along = u.i * axis.i + u.j * axis.j + u.k * axis.k;
+						u.i -= axis.i * along, u.j -= axis.j * along, u.k -= axis.k * along;
+						length = sqrtf(u.i * u.i + u.j * u.j + u.k * u.k);
+					}
+					u.i /= length, u.j /= length, u.k /= length;
+					v.i = axis.j * u.k - axis.k * u.j;
+					v.j = axis.k * u.i - axis.i * u.k;
+					v.k = axis.i * u.j - axis.j * u.i;
+					t->position.x += (u.i * cosf(turn) + v.i * sinf(turn)) * wave->out;
+					t->position.y += (u.j * cosf(turn) + v.j * sinf(turn)) * wave->out;
+					t->position.z += (u.k * cosf(turn) + v.k * sinf(turn)) * wave->out;
+				}
+				h3g_fan(&axis, (off[0] + (off[1] - off[0]) * real_random()) * 0.0174532925f, real_random(), &direction);
+			}
+			else if (kind->fire && kind->count > 1)
 				h3g_fan(&axis, kind->cone, (float)n / (float)kind->count, &direction);
 			else
 				h3g_direction(&axis, kind->cone, &direction);
@@ -683,12 +781,20 @@ static void h3g_detonated(struct h3g_watched const *w)
 			t->velocity.k = direction.k * speed / (float)TICKS_PER_SECOND;
 			t->born_tick = game_time_get();
 			t->starts_tick = t->born_tick + (long)(kind->delay * (float)TICKS_PER_SECOND);
+			/* (a wave a tick, the first four ticks after the grenade is gone) */
+			if (h3g_spike_pattern(kind))
+				t->starts_tick = t->born_tick + 4 + n / 5;
 			t->effect = NONE;
 			t->normal = axis;
 			t->owner_object_index = w->owner_object_index;
 			t->owner_player_index = w->owner_player_index;
 			t->owner_team_index = w->owner_team_index;
 			made++;
+			if (h3g_log() && !kind->fire)
+				platform_log("h3 grenades: thrown %d: from %+.3f %+.3f %+.3f of the grenade, %.2f wu/s, %.1f deg off its axis, %ld ticks on", (int)n,
+					t->position.x - at.x, t->position.y - at.y, t->position.z - at.z, speed,
+					acosf(PIN(direction.i * axis.i + direction.j * axis.j + direction.k * axis.k, -1.0f, 1.0f)) * 57.29578f,
+					(long)(t->starts_tick - t->born_tick));
 		}
 	}
 	if (h3g_log())
