@@ -17953,3 +17953,13 @@ H2_ALIGN boolean h2_ai_crouch_disallowed(
 	definition = actor_definition_get(actor->meta.definition_index);
 	return definition->firing_position.unused_firing_position[0] == H2_DANGER_CROUCH_MARK && (definition->firing_position.unused_firing_position[3] & 0x40) != 0;
 }
+
+/* (action_avoid.c, Halo 2 mode) an actor seated in a vehicle - a Grunt on a balcony's plasma turret, 01b's atrium - takes
+no avoidance: avoiding picks a firing position to move to, which a passenger cannot do (the engine halts on it,
+actor_firing_position.c). The same rule the MCC Halo 1 maps already have (mcc_seats.c). Halo 1's own levels: unchanged */
+boolean h2_seat_blocks_avoidance(long actor_index)
+{
+	extern boolean halo2_mode_active(void);
+
+	return halo2_mode_active() && actor_get(actor_index)->input.vehicle_passenger;
+}

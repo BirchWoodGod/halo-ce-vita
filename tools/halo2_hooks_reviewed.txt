@@ -1,4 +1,5 @@
 # tools/test_halo2_hooks_reviewed.py: the Halo 2 hooks in source/ reviewed (file, hash of the line's text)
+source/ai/action_avoid.c 155c9ec7acec4467
 source/ai/action_charge.c ab3d6d6a77002360
 source/ai/action_flee.c 2837c8dfc850e430
 source/ai/action_flee.c 5efdc2569dd43673
