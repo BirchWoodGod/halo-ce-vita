@@ -2838,8 +2838,9 @@ static const struct config_setting config_settings[] =
 		"\"<item id>:<title>\", for tests. Leave it empty for none." },
 	{ "debug.join_screen", _config_string, "\"\"", "HALO_JOIN_SCREEN_PREVIEW", _environment_value, _platform_desktop,
 		"The join screen (display.join_screen) over the main menu once, with\n"
-		"nothing joined, for tests and screenshots: \"connecting\" or\n"
-		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
+		"nothing joined, for tests and screenshots: \"connecting\",\n"
+		"\"downloading\" or \"password\" (a locked game's password box), then\n"
+		"\":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
 		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"

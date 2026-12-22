@@ -816,11 +816,19 @@ static void stats_service_record(
 		}
 		game.weapons = weapons;
 		game.weapon_count = tracked->weapon_count;
-		/* (a record that would not read is left alone, not written over) */
-		if (!service_record_load(path, &record))
+		/* (a record that would not read is moved aside, not written over,
+		and a new one started: service_record.h) */
+		switch (service_record_load_or_start_over(path, &record))
 		{
+		case 0:
 			platform_log("Service record: a profile's record could not be read; this game is not added");
 			continue;
+		case 2:
+			platform_log("Service record: a profile's record could not be read; kept as %s.bad, a new one started",
+				SERVICE_RECORD_FILE_NAME);
+			break;
+		default:
+			break;
 		}
 		service_record_add_game(&record, &game);
 		if (service_record_save(path, &record))

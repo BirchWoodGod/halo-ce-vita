@@ -2433,15 +2433,136 @@ static BOOL gamepad_shares_first_port(int port, BOOL sharing, BOOL present, BOOL
 
 static BOOL gamepad_idle(SDL_Gamepad *gamepad);
 
+/* more gamepads listed than there are ports (a receiver's or a driver's
+virtual pads, Steam Input's, some keyboards, listed before the one in
+hand): the ones that had a button pressed, which a device nobody holds
+never has, while they stay connected */
+enum
+{
+	MAXIMUM_LISTED_GAMEPADS = 32,
+};
+static SDL_JoystickID used_gamepad_ids[MAXIMUM_LISTED_GAMEPADS];
+
+static BOOL gamepad_used(SDL_JoystickID id)
+{
+	int index;
+
+	for (index = 0; index < MAXIMUM_LISTED_GAMEPADS; index++)
+	{
+		if (id && used_gamepad_ids[index] == id)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the used gamepads kept in step with the ones listed: pressed[index] for
+one with a button down now; one no longer listed is forgotten */
+static void gamepads_used_update(const SDL_JoystickID *listed, const BOOL *pressed, int count)
+{
+	int index, slot;
+
+	for (slot = 0; slot < MAXIMUM_LISTED_GAMEPADS; slot++)
+	{
+		for (index = 0; index < count && listed[index] != used_gamepad_ids[slot]; index++)
+			;
+		if (index >= count)
+			used_gamepad_ids[slot] = 0;
+	}
+	for (index = 0; index < count; index++)
+	{
+		if (!pressed[index] || gamepad_used(listed[index]))
+			continue;
+		for (slot = 0; slot < MAXIMUM_LISTED_GAMEPADS && used_gamepad_ids[slot]; slot++)
+			;
+		if (slot < MAXIMUM_LISTED_GAMEPADS)
+			used_gamepad_ids[slot] = listed[index];
+	}
+}
+
+/* which of the listed gamepads are given to the ports (chosen: their places
+in the list, in the list's order; returns how many, PORT_COUNT at most).
+All of them when they fit. With more than fit: while people play here
+(keep), first the ones that hold a port, so that nobody loses theirs to a
+device listed before it; then player 1's own, then the ones used, each in
+the list's order; then, while one person plays, the rest (while people play
+here a port left free waits for a gamepad someone presses a button on, not
+for a device nobody holds) */
+static int gamepads_choose(const SDL_JoystickID *listed, int count, BOOL keep, int *chosen)
+{
+	BOOL picked[MAXIMUM_LISTED_GAMEPADS] = { FALSE };
+	int index, pass, port, found = 0, total = 0;
+
+	if (count > MAXIMUM_LISTED_GAMEPADS)
+		count = MAXIMUM_LISTED_GAMEPADS;
+	if (count <= PORT_COUNT)
+	{
+		for (index = 0; index < count; index++)
+			chosen[index] = index;
+		return count;
+	}
+	for (pass = 0; pass < (keep ? 3 : 4) && found < PORT_COUNT; pass++)
+	{
+		for (index = 0; index < count && found < PORT_COUNT; index++)
+		{
+			BOOL wanted = FALSE;
+
+			if (picked[index])
+				continue;
+			switch (pass)
+			{
+			case 0:
+				for (port = 0; keep && port < PORT_COUNT && !wanted; port++)
+					wanted = port_gamepad_ids[port] == listed[index];
+				break;
+			case 1:
+				wanted = first_gamepad_id && listed[index] == first_gamepad_id;
+				break;
+			case 2:
+				wanted = gamepad_used(listed[index]);
+				break;
+			default:
+				wanted = TRUE;
+				break;
+			}
+			if (wanted)
+			{
+				picked[index] = TRUE;
+				found++;
+			}
+		}
+	}
+	for (index = 0; index < count; index++)
+	{
+		if (picked[index])
+			chosen[total++] = index;
+	}
+	return total;
+}
+
+static BOOL gamepad_any_button_down(SDL_Gamepad *gamepad)
+{
+	int index;
+
+	for (index = 0; index < SDL_GAMEPAD_BUTTON_COUNT; index++)
+	{
+		if (SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the SDL gamepads by port (NULL for a port with none: gamepad_ports_assign);
 returns the number of ports in use */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;
+	SDL_JoystickID all_ids[MAXIMUM_LISTED_GAMEPADS];
+	SDL_Gamepad *all[MAXIMUM_LISTED_GAMEPADS];
 	SDL_JoystickID listed_ids[PORT_COUNT];
 	SDL_Gamepad *listed[PORT_COUNT];
+	int chosen[PORT_COUNT];
 	int port_of[PORT_COUNT];
-	int count = 0, index, found = 0, ports;
+	int count = 0, index, found = 0, ports, every = 0;
 
 	memset(gamepads, 0, sizeof(SDL_Gamepad *) * PORT_COUNT);
 	ids = SDL_GetGamepads(&count);
@@ -2454,7 +2575,7 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 
 		for (pass = 0; pass < 2 && ids; pass++)
 		{
-			for (index = 0; index < count && found < PORT_COUNT; index++)
+			for (index = 0; index < count && every < MAXIMUM_LISTED_GAMEPADS; index++)
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 				SDL_GamepadType type;
@@ -2466,24 +2587,40 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 				recognised = type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD;
 				if (recognised == (pass == 0))
 				{
-					listed_ids[found] = ids[index];
-					listed[found++] = gamepad;
+					all_ids[every] = ids[index];
+					all[every++] = gamepad;
 				}
 			}
 		}
 	}
 #else
-	for (index = 0; ids && index < count && found < PORT_COUNT; index++)
+	for (index = 0; ids && index < count && every < MAXIMUM_LISTED_GAMEPADS; index++)
 	{
 		SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 
 		if (gamepad)
 		{
-			listed_ids[found] = ids[index];
-			listed[found++] = gamepad;
+			all_ids[every] = ids[index];
+			all[every++] = gamepad;
 		}
 	}
 #endif
+	/* (every one listed is looked at, not the first four: with more than
+	fit, the ones in use get the ports: gamepads_choose) */
+	if (every > PORT_COUNT)
+	{
+		BOOL pressed[MAXIMUM_LISTED_GAMEPADS];
+
+		for (index = 0; index < every; index++)
+			pressed[index] = gamepad_any_button_down(all[index]);
+		gamepads_used_update(all_ids, pressed, every);
+	}
+	found = gamepads_choose(all_ids, every, pc_menu_split_players() != 0, chosen);
+	for (index = 0; index < found; index++)
+	{
+		listed_ids[index] = all_ids[chosen[index]];
+		listed[index] = all[chosen[index]];
+	}
 	SDL_free(ids);
 	/* (player 1's gamepad, asked for, once every gamepad is at rest) */
 	if (first_asked)

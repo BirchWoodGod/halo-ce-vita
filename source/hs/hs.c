@@ -14881,6 +14881,39 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 (hs_scenario_functions_check) */
 static boolean hs_scenario_downloaded = FALSE;
 
+static boolean hs_name_listed_any_case(
+	char const *name,
+	char const *const *list)
+{
+	for (; name && *list; list++)
+	{
+		if (!_stricmp(name, *list))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
+/* port: whether the loaded map's scripts may not call or set this name
+(the lists above and hs_external_global_name_denied_to_maps): asked for
+what a map's Lua script hands to the console's compiler (lua_scripting.c),
+so both kinds of script a map brings are held to the same lists. The
+console's names are found in any case, so these are too. cond is left out:
+the console compiles it to if */
+boolean hs_name_denied_to_map_scripts(
+	char const *name)
+{
+	if (!name || !_stricmp(name, "cond"))
+		return FALSE;
+	if (hs_name_listed_any_case(name, hs_functions_denied_to_maps) || hs_external_global_name_denied_to_maps(name))
+		return TRUE;
+	if (hs_scenario_downloaded && (hs_name_listed_any_case(name, hs_functions_denied_to_downloaded_maps) ||
+		hs_name_listed_any_case(name, hs_globals_denied_to_downloaded_maps)))
+		return TRUE;
+
+	return FALSE;
+}
+
 #ifdef HALO_CUSTOM_EDITION
 /* port: the gameplay settings a map's scripts may set (rider_ejection,
 stun_enable), as they were before the map was loaded (the console's or the
