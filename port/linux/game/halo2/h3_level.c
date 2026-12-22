@@ -241,6 +241,13 @@ enum
 	MAXIMUM_SHADERS = 1024,
 	MAXIMUM_ATLASES = 8,
 	MAXIMUM_OBJECT_PALETTE = 100,
+	/* (the machines' palette alone may hold more: the kinds with collision
+	that found no slot among the 300 - Guardian has 41, High Ground over 170 -
+	are made machines past its hundredth, so a player does not walk through
+	them; the map's check lets a Halo 3 level's machine palette pass,
+	tag_validate.c) */
+	MAXIMUM_MACHINE_PALETTE_MORE = 500,
+	MAXIMUM_OBJECT_SLOTS = 3 * MAXIMUM_OBJECT_PALETTE + MAXIMUM_MACHINE_PALETTE_MORE,
 	MAXIMUM_PARTS_PER_GEOMETRY = 32,      /* a model geometry's parts, a model's shaders and regions */
 	/* the H3 lightprobe atlas, kept at its size: 8 slices (two for each of
 	the four spherical harmonics' coefficients), its intensity's 2 */
@@ -789,7 +796,11 @@ struct build
 		char name[64];
 	} gear;
 	long sky_model_index;           /* its model's index among the models, NONE */
-	long slot_key[3 * MAXIMUM_OBJECT_PALETTE];
+	/* (a slot's palette: 0 scenery, 1 light fixtures, 2 machines - which goes
+	on past its hundredth - and its index there) */
+#define SLOT_PALETTE(slot) ((slot) < MAXIMUM_OBJECT_PALETTE ? 0 : (slot) < 2 * MAXIMUM_OBJECT_PALETTE ? 1 : 2)
+#define SLOT_PALETTE_INDEX(slot) ((slot) - MAXIMUM_OBJECT_PALETTE * SLOT_PALETTE(slot))
+	long slot_key[MAXIMUM_OBJECT_SLOTS];
 	long slot_count;
 
 	long cluster_count;
@@ -10158,6 +10169,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 
 	struct collision_split split;
 	long extra_surfaces;
+	long breakable = 0;
 	long floor_count[64];
 	float floor_box[64][6];
 
@@ -10219,6 +10231,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 			write32(o + 4, read32(s + 4));
 			o[8] = s[14] & 0x0F;
 			o[9] = 0xFF;
+			breakable += (s[14] & 8) != 0;
 			if (material != NONE)
 				m = material;
 			else if (m < 0 || m >= material_count)
@@ -10297,6 +10310,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		write32(o + 4, INDEX16(read16(s + 2)));
 		o[8] = s[10] & 0x0F;
 		o[9] = 0xFF;
+		breakable += (s[10] & 8) != 0;
 		if (material != NONE)
 			m = material;
 		else if (m < 0 || m >= material_count)
@@ -10360,6 +10374,9 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		write32(o + 12, INDEX16(read16(v + 12)));
 	}
 converted:
+	if (breakable && getenv("HALO_H3_COLLISION_LOG"))
+		platform_log("h3 level: collision: %ld of %ld surfaces flagged breakable (material %d, %ld nodes)", breakable, bsp->counts[5],
+			(int)material, bsp->counts[0]);
 	if (extra_surfaces)
 		collision_split_surfaces(r, field, out, bsp->counts, &split);
 	collision_split_free(&split);
@@ -10986,6 +11003,178 @@ H3_ALIGN static void merge_reach(struct merged_bsp const *m, unsigned long node,
 	}
 }
 
+/* (tests, HALO_H3_COLLISION_LOG=1) a point on each collision surface the
+map gives - the level's own (piece NONE) and every placement's of an
+instanced geometry definition -, with the surface's normal: the game's
+collision is tested across each one once the level is loaded ("gp surfaces",
+h3_gameplay.c), so a surface the made level lost - a piece left without
+collision, a floor that is not there - is counted and named */
+static struct
+{
+	struct h3_level_collision_sample *samples;
+	long count, capacity;
+} collision_samples;
+
+H3_ALIGN static void instance_angles(struct instance const *instance, float angles[3]);
+
+long h3_level_collision_samples(struct h3_level_collision_sample const **samples)
+{
+	*samples = collision_samples.samples;
+	return collision_samples.count;
+}
+
+H3_ALIGN static void collision_samples_add(struct collision_bsp const *b, float const *matrix, long piece)
+{
+	unsigned long const surface_size = COLLISION_SIZE(b, 5), edge_size = COLLISION_SIZE(b, 6), vertex_size = COLLISION_SIZE(b, 7);
+	long i;
+
+	for (i = 0; i < b->counts[5]; i++)
+	{
+		unsigned char const *surface = b->arrays[5] + surface_size * i;
+		unsigned long plane = b->large ? read32(surface) : (unsigned long)(unsigned short)read16(surface);
+		unsigned long first = b->large ? read32(surface + 4) : (unsigned long)(unsigned short)read16(surface + 2);
+		boolean flipped = b->large ? (plane & 0x80000000UL) != 0 : (plane & 0x8000) != 0;
+		unsigned long edge = first;
+		float sum[3] = { 0.0f, 0.0f, 0.0f }, normal[3], point[3], total = 0.0f, weight, ring[64][3], across = 0.0f;
+		struct h3_level_collision_sample *sample;
+		long corners = 0;
+		int k;
+
+		plane &= b->large ? 0x7FFFFFFFUL : 0x7FFFUL;
+		if (plane >= (unsigned long)b->counts[1])
+			continue;
+		do
+		{
+			unsigned char const *e;
+			unsigned long word[6], vertex;
+
+			if (edge >= (unsigned long)b->counts[6])
+				break;
+			e = b->arrays[6] + edge_size * edge;
+			for (k = 0; k < 6; k++)
+				word[k] = b->large ? read32(e + 4 * k) : (unsigned long)(unsigned short)read16(e + 2 * k);
+			vertex = word[4] == (unsigned long)i ? word[0] : word[1];
+			edge = word[4] == (unsigned long)i ? word[2] : word[3];
+			if (vertex >= (unsigned long)b->counts[7])
+				break;
+			/* (not the exact middle: the first corners weigh more, so the
+			point lies on no line of symmetry - a surface of more than eight
+			edges is cut along lines from its first corner, and a test exactly
+			on a cut says nothing about the surface) */
+			weight = corners == 0 ? 1.9f : corners == 1 ? 1.3f : 1.0f;
+			for (k = 0; k < 3; k++)
+			{
+				ring[corners][k] = readf(b->arrays[7] + vertex_size * vertex + 4 * k);
+				sum[k] += weight * ring[corners][k];
+			}
+			total += weight;
+			corners++;
+		} while (edge != first && corners < 64);
+		if (corners < 3 || edge != first)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			point[k] = sum[k] / total;
+			normal[k] = readf(b->arrays[1] + 16 * plane + 4 * k) * (flipped ? -1.0f : 1.0f);
+		}
+		if (collision_samples.count >= collision_samples.capacity)
+		{
+			long capacity = collision_samples.capacity ? 2 * collision_samples.capacity : 16384;
+			struct h3_level_collision_sample *grown = realloc(collision_samples.samples, (size_t)capacity * sizeof(*grown));
+
+			if (!grown)
+				return;
+			collision_samples.samples = grown;
+			collision_samples.capacity = capacity;
+		}
+		sample = &collision_samples.samples[collision_samples.count++];
+		if (matrix)
+		{
+			merge_point(matrix, point, sample->point);
+			for (k = 0; k < 3; k++)
+				sample->normal[k] = normal[0] * matrix[k] + normal[1] * matrix[3 + k] + normal[2] * matrix[6 + k];
+		}
+		else
+		{
+			memcpy(sample->point, point, sizeof(point));
+			memcpy(sample->normal, normal, sizeof(normal));
+		}
+		sample->piece = piece;
+		sample->corners = (unsigned char)corners;
+		/* (how far its corners are from the point, in the level's units: a
+		surface a few hundredths across is no gap a player fits through) */
+		{
+			long c;
+
+			for (c = 0; c < corners; c++)
+			{
+				float d = sqrtf((ring[c][0] - point[0]) * (ring[c][0] - point[0]) + (ring[c][1] - point[1]) * (ring[c][1] - point[1]) +
+					(ring[c][2] - point[2]) * (ring[c][2] - point[2]));
+
+				if (d > across)
+					across = d;
+			}
+			sample->across = across * (matrix && matrix[12] > 0.0f ? matrix[12] : 1.0f);
+		}
+		/* (where the point just in front of the surface lies in the BSP the
+		map gives: in a leaf, or in what that BSP itself calls solid - the
+		space behind another of its faces. A surface so placed is one nothing
+		reaches in the map's own collision either; marked, and counted apart) */
+		{
+			float scale = matrix && matrix[12] > 0.0f ? matrix[12] : 1.0f, q[3];
+			unsigned long node = 0;
+			int depth;
+
+			for (k = 0; k < 3; k++)
+				q[k] = point[k] + normal[k] * 0.05f / scale;
+			sample->front_solid = 0;
+			for (depth = 0; depth < 512 && node < (unsigned long)b->counts[0]; depth++)
+			{
+				unsigned char const *n = b->arrays[0] + COLLISION_SIZE(b, 0) * node;
+				unsigned long node_plane, child[2];
+				boolean node_flipped;
+				float d;
+
+				if (b->large)
+				{
+					node_plane = read32(n);
+					child[0] = read32(n + 4);
+					child[1] = read32(n + 8);
+					node_flipped = (node_plane & 0x80000000UL) != 0;
+					node_plane &= 0x7FFFFFFFUL;
+				}
+				else
+				{
+					unsigned long back = n[2] | (n[3] << 8) | ((unsigned long)n[4] << 16);
+					unsigned long front = n[5] | (n[6] << 8) | ((unsigned long)n[7] << 16);
+
+					node_plane = (unsigned long)(unsigned short)read16(n);
+					node_flipped = (node_plane & 0x8000) != 0;
+					node_plane &= 0x7FFF;
+					child[0] = back == 0xFFFFFFUL ? 0xFFFFFFFFUL : (back & 0x800000UL) ? (0x80000000UL | (back & 0x7FFFFFUL)) : back;
+					child[1] = front == 0xFFFFFFUL ? 0xFFFFFFFFUL : (front & 0x800000UL) ? (0x80000000UL | (front & 0x7FFFFFUL)) : front;
+				}
+				if (node_plane >= (unsigned long)b->counts[1])
+					break;
+				d = readf(b->arrays[1] + 16 * node_plane) * q[0] + readf(b->arrays[1] + 16 * node_plane + 4) * q[1] +
+					readf(b->arrays[1] + 16 * node_plane + 8) * q[2] - readf(b->arrays[1] + 16 * node_plane + 12);
+				if (node_flipped)
+					d = -d;
+				node = child[d >= 0.0f];
+				if (node == 0xFFFFFFFFUL)
+				{
+					sample->front_solid = 1;
+					break;
+				}
+				if (node & 0x80000000UL)
+					break;
+			}
+		}
+		sample->flags = surface[b->large ? 14 : 10];
+		sample->material = read16(surface + (b->large ? 8 : 4));
+	}
+}
+
 /* the merged BSP made (FALSE: none - nothing to merge, or the switch off) */
 H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *m)
 {
@@ -11580,6 +11769,53 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
 	have_merged = collision_merge(build, &merged);
+	/* (tests, HALO_H3_COLLISION_LOG=1: each placement of an instanced geometry
+	definition that has collision - its bounding sphere in the level and the
+	palette its kind is placed from) */
+	if (getenv("HALO_H3_COLLISION_LOG"))
+	{
+		collision_samples.count = 0;
+		collision_samples_add(&build->collision, NULL, NONE);
+		for (i = 0; i < build->instance_count; i++)
+		{
+			struct instance const *instance = &build->instances[i];
+			struct object_key const *key = instance->key != NONE ? &build->keys[instance->key] : NULL;
+			struct collision_bsp const *piece = key && key->definition >= 0 ? key_collision(build, key) : NULL;
+			float centre[3];
+			unsigned long group;
+
+			if (!piece)
+				continue;
+			collision_samples_add(piece, instance->matrix, i);
+			merge_point(instance->matrix, build->definition_centre + 3 * key->definition, centre);
+			group = key->slot != NONE ? slot_group(key->slot) : 0;
+			/* (and how far the object's turn - the placement's yaw, pitch and
+			roll, which is all this engine places an object by - is from the
+			instance's own axes: a mirrored or sheared instance cannot be
+			placed as it lies) */
+			{
+				float const *x = instance->matrix;
+				float a[3], cy, sy, cp, sp, cr, sr, made[9], worst = 0.0f, det;
+				int k;
+
+				instance_angles(instance, a);
+				cy = cosf(a[0]), sy = sinf(a[0]), cp = cosf(a[1]), sp = sinf(a[1]), cr = cosf(a[2]), sr = sinf(a[2]);
+				made[0] = cy * cp; made[1] = sy * cr - cy * sp * sr; made[2] = cy * sp * cr + sy * sr;
+				made[3] = -(sy * cp); made[4] = sy * sp * sr + cy * cr; made[5] = cy * sr - sy * sp * cr;
+				made[6] = -sp; made[7] = -(cp * sr); made[8] = cp * cr;
+				for (k = 0; k < 9; k++)
+					if (fabsf(made[k] - x[k]) > worst)
+						worst = fabsf(made[k] - x[k]);
+				det = x[0] * (x[4] * x[8] - x[5] * x[7]) - x[1] * (x[3] * x[8] - x[5] * x[6]) + x[2] * (x[3] * x[7] - x[4] * x[6]);
+				platform_log("h3 level: collision piece %ld: definition %d centre %.3f %.3f %.3f radius %.3f, %ld surfaces, %s%s; "
+					"scale %.3f (kind's %.2f), axes' determinant %.3f, turn off by %.3f", i,
+					key->definition, centre[0], centre[1], centre[2],
+					build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f), piece->counts[5],
+					group == 'scen' ? "scenery" : group == 'mach' ? "machine" : group == 'lifi' ? "light fixture" : "no kind",
+					instance->placed ? "" : ", not placed", x[12], key->scale / 100.0f, det, worst);
+			}
+		}
+	}
 	h3_level_seam_surfaces_made = h3_level_seam_floors_kept = 0;
 	if (r->b.failed || !collision_convert(r, field, have_merged ? &merged.bsp : &build->collision, NONE, collision_material_count, 1.0f))
 	{
@@ -12264,6 +12500,7 @@ static struct
 	FILE *pack;                     /* h2kit.pack, open for the kit's data */
 	unsigned long kept_bytes;       /* (the log) memory kept */
 	unsigned long spilled_bytes;    /* (the log) the spill's */
+	unsigned char in_place_header[24];  /* the BSP made in place: its header as made, checked at its read */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
 /* (the desktop's 32-bit build) the virtual file's large ranges - the made
@@ -21892,6 +22129,152 @@ H3_ALIGN static boolean instance_placeable(struct build const *build, struct ins
 	return point_in_level(build, centre);
 }
 
+/* whether an instance's bounding sphere's centre, as the engine places its
+key's object, is in a leaf */
+H3_ALIGN static boolean instance_centre_in_level(struct build const *build, struct instance const *instance,
+	struct object_key const *key)
+{
+	struct instance moved = *instance;
+	float a[3], n[3][3];
+	float cr, sr, cp, sp, cy, sy;
+	int k;
+
+	instance_angles(instance, a);
+	cy = cosf(a[0]); sy = sinf(a[0]); cp = cosf(a[1]); sp = sinf(a[1]); cr = cosf(a[2]); sr = sinf(a[2]);
+	n[0][0] = cy * cp; n[0][1] = sy * cr - cy * sp * sr; n[0][2] = cy * sp * cr + sy * sr;
+	n[1][0] = -(sy * cp); n[1][1] = sy * sp * sr + cy * cr; n[1][2] = cy * sr - sy * sp * cr;
+	n[2][0] = -sp; n[2][1] = -(cp * sr); n[2][2] = cp * cr;
+	for (k = 0; k < 3; k++)
+		moved.matrix[9 + k] = instance->matrix[9 + k] + n[0][k] * key->centre[0] + n[1][k] * key->centre[1] + n[2][k] * key->centre[2];
+	return point_in_level(build, moved.matrix + 9);
+}
+
+/* This engine takes an object's place in the level - its cluster, and with
+it the clusters whose collision tests find it - from its bounding sphere's
+centre, and from its origin when the centre is in no leaf (objects.c). A
+piece of instanced geometry whose middle is in the ground or inside a wall -
+a ramp's, a thin panel's - has no such centre: with its origin in no leaf
+either it is outside the map, in no cluster; with its origin in a leaf
+somewhere else (The Pit's window panels: 7.6 units from their origin) it is
+in that place's cluster, and tests at the piece itself never reach it.
+Either way a player walks through it. The sphere's centre is the kind's to
+choose: moved here to a point just in front of one of its own collision
+surfaces, the one that brings the most of such placements' centres into a
+leaf (the nearest to the old centre of those), and the radius grown to hold
+the old sphere. How many placements that brought in; *left those whose
+centre is still in none. HALO_H3_COLLISION_CENTRE=0: not */
+H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, long *left)
+{
+	struct object_key *key = &build->keys[key_index];
+	struct collision_bsp const *b = key_collision(build, key);
+	static float const fronts[3] = { 0.1f, 0.3f, 0.6f };
+	float scale = key->scale / 100.0f, old[3], best[3], best_distance = 1e30f;
+	long *needing, needing_count = 0, best_count = 0, i, step;
+	int k, f;
+
+	*left = 0;
+	if (!b || key->definition < 0 || scale <= 0.0f || (getenv("HALO_H3_COLLISION_CENTRE") && !atoi(getenv("HALO_H3_COLLISION_CENTRE"))))
+		return 0;
+	needing = malloc((size_t)(key->uses + 1) * sizeof(long));
+	if (!needing)
+		return 0;
+	for (i = 0; i < build->instance_count && needing_count < key->uses; i++)
+	{
+		if (build->instances[i].key == key_index && build->instances[i].placed &&
+			!instance_centre_in_level(build, &build->instances[i], key))
+		{
+			needing[needing_count++] = i;
+		}
+	}
+	if (!needing_count)
+	{
+		free(needing);
+		return 0;
+	}
+	memcpy(old, key->centre, sizeof(old));
+	memcpy(best, old, sizeof(best));
+	step = b->counts[5] > 400 ? b->counts[5] / 400 : 1;
+	for (i = 0; i < b->counts[5]; i += step)
+	{
+		unsigned char const *surface = b->arrays[5] + COLLISION_SIZE(b, 5) * i;
+		unsigned long plane = b->large ? read32(surface) : (unsigned long)(unsigned short)read16(surface);
+		unsigned long first = b->large ? read32(surface + 4) : (unsigned long)(unsigned short)read16(surface + 2), edge = first;
+		boolean flipped = b->large ? (plane & 0x80000000UL) != 0 : (plane & 0x8000) != 0;
+		float sum[3] = { 0.0f, 0.0f, 0.0f };
+		long corners = 0;
+
+		plane &= b->large ? 0x7FFFFFFFUL : 0x7FFFUL;
+		if (plane >= (unsigned long)b->counts[1])
+			continue;
+		do
+		{
+			unsigned char const *e;
+			unsigned long word[6], vertex;
+
+			if (edge >= (unsigned long)b->counts[6])
+				break;
+			e = b->arrays[6] + COLLISION_SIZE(b, 6) * edge;
+			for (k = 0; k < 6; k++)
+				word[k] = b->large ? read32(e + 4 * k) : (unsigned long)(unsigned short)read16(e + 2 * k);
+			vertex = word[4] == (unsigned long)i ? word[0] : word[1];
+			edge = word[4] == (unsigned long)i ? word[2] : word[3];
+			if (vertex >= (unsigned long)b->counts[7])
+				break;
+			for (k = 0; k < 3; k++)
+				sum[k] += readf(b->arrays[7] + COLLISION_SIZE(b, 7) * vertex + 4 * k);
+			corners++;
+		} while (edge != first && corners < 64);
+		if (corners < 3 || edge != first)
+			continue;
+		for (f = 0; f < 3; f++)
+		{
+			float distance = 0.0f;
+			long count = 0, n;
+
+			for (k = 0; k < 3; k++)
+			{
+				key->centre[k] = sum[k] / (float)corners * scale +
+					readf(b->arrays[1] + 16 * plane + 4 * k) * (flipped ? -1.0f : 1.0f) * fronts[f];
+				distance += (key->centre[k] - old[k]) * (key->centre[k] - old[k]);
+			}
+			for (n = 0; n < needing_count; n++)
+				count += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
+			if (count > best_count || (count == best_count && count && distance < best_distance))
+			{
+				best_count = count;
+				best_distance = distance;
+				memcpy(best, key->centre, sizeof(best));
+			}
+		}
+	}
+	memcpy(key->centre, best, sizeof(best));
+	if (best_count)
+	{
+		float most = 0.0f;
+
+		for (i = 0; i < b->counts[7]; i++)
+		{
+			float d = 0.0f;
+
+			for (k = 0; k < 3; k++)
+			{
+				float c = readf(b->arrays[7] + COLLISION_SIZE(b, 7) * i + 4 * k) * scale - best[k];
+
+				d += c * c;
+			}
+			if (d > most)
+				most = d;
+		}
+		most = sqrtf(most);
+		if (most < sqrtf(best_distance) + key->radius)
+			most = sqrtf(best_distance) + key->radius;
+		key->radius = most;
+	}
+	free(needing);
+	*left = needing_count - best_count;
+	return best_count;
+}
+
 /* the decorators kept: each set's variants made sections (in the model's
 space), its placements in a grid of cells (the side grown until one a cell
 fits the set's triangles), the first of each cell placed */
@@ -23528,6 +23911,20 @@ of Halo 3's angles, which instance_angles gives back) */
 	in a wall) made machines, which are placed wherever they are: the slots'
 	order kept but for those, last (the machines' palette) */
 	{
+		long kinds = 0, brought = 0, still = 0;
+
+		for (i = 0; i < build->key_count; i++)
+		{
+			long left = 0, count = key_centre_into_level(build, i, &left);
+
+			kinds += count > 0;
+			brought += count;
+			still += left;
+		}
+		platform_log("h3 level: objects: %ld kinds with collision had their sphere's centre moved into the level's leaves: %ld placements' "
+			"centres that were in no leaf are in one now, %ld are still in none", kinds, brought, still);
+	}
+	{
 		long *order_keys = malloc((build->slot_count + 1) * sizeof(long));
 		long outside_keys = 0, outside_placements = 0, lost = 0, n = 0, pass;
 
@@ -23656,7 +24053,10 @@ of Halo 3's angles, which instance_angles gives back) */
 	as before */
 	if (!(getenv("HALO_H3_LIGHT_FIXTURE_COLLISION") && !atoi(getenv("HALO_H3_LIGHT_FIXTURE_COLLISION"))))
 	{
-		long traded = 0, stuck = 0, j;
+		long traded = 0, stuck = 0, filled = 0, given = 0, j;
+		/* (HALO_H3_MACHINE_PALETTE_MORE=0: no machine's slot past the 300th, as before) */
+		long slot_limit = 3 * MAXIMUM_OBJECT_PALETTE + (getenv("HALO_H3_MACHINE_PALETTE_MORE") &&
+			!atoi(getenv("HALO_H3_MACHINE_PALETTE_MORE")) ? 0 : MAXIMUM_MACHINE_PALETTE_MORE);
 
 		/* (the largest first: those left are merged into the level's BSP,
 		collision_merge, and a small one there costs little) */
@@ -23697,15 +24097,38 @@ of Halo 3's angles, which instance_angles gives back) */
 			/* (none to trade: a new machine's slot, while the machines'
 			palette has room, a kind of nothing - no model, no collision, never
 			placed - holding its light fixture's slot) */
-			if (other == NONE && build->slot_count < 3 * MAXIMUM_OBJECT_PALETTE)
+			if (other == NONE && build->slot_count < slot_limit)
 			{
-				struct object_key *grown = realloc(build->keys, (build->key_count + 1) * sizeof(*grown));
+				/* (the new slot must be a machine's: while the slots made so far
+				end inside the light fixtures' palette, the next one is still a
+				light fixture's, and the kind moved there stayed one the player
+				walks through - Valhalla's 177 kinds left 23 of its bases' and
+				rocks' collision pieces so, too large to merge. The light
+				fixtures' palette is filled up with kinds of nothing first.
+				HALO_H3_LIGHT_FIXTURE_FILL=0: as before) */
+				long fill = build->slot_count < 2 * MAXIMUM_OBJECT_PALETTE &&
+					!(getenv("HALO_H3_LIGHT_FIXTURE_FILL") && !atoi(getenv("HALO_H3_LIGHT_FIXTURE_FILL"))) ?
+					2 * MAXIMUM_OBJECT_PALETTE - build->slot_count : 0;
+				struct object_key *grown = realloc(build->keys, (build->key_count + fill + 1) * sizeof(*grown));
 
 				if (grown)
 				{
-					long empty = build->key_count++;
+					long empty;
 
 					build->keys = grown;
+					for (; fill > 0; fill--)
+					{
+						empty = build->key_count++;
+						memset(&build->keys[empty], 0, sizeof(*grown));
+						build->keys[empty].definition = NONE;
+						build->keys[empty].scale = scale_key(1.0f);
+						build->keys[empty].model = NONE;
+						build->keys[empty].prop = NONE;
+						build->keys[empty].slot = build->slot_count;
+						build->slot_key[build->slot_count++] = empty;
+						filled++;
+					}
+					empty = build->key_count++;
 					memset(&build->keys[empty], 0, sizeof(*grown));
 					build->keys[empty].definition = NONE;
 					build->keys[empty].scale = scale_key(1.0f);
@@ -23731,8 +24154,34 @@ of Halo 3's angles, which instance_angles gives back) */
 			build->keys[j].slot = i;
 			traded++;
 		}
-		platform_log("h3 level: objects: %ld kinds with collision moved out of the light fixtures' palette (%ld left there: no room)",
-			traded, stuck);
+		/* (and the kinds that are collision alone - no model: the level's
+		own geometry draws them - which got no slot at all once the 300 were
+		taken: The Pit has 68, each a wall, a ledge or a floor piece a player
+		passed through. Machines' slots past the 300th, the largest first,
+		while the machines' palette has room) */
+		while (slot_limit > 3 * MAXIMUM_OBJECT_PALETTE && build->slot_count >= 2 * MAXIMUM_OBJECT_PALETTE && build->slot_count < slot_limit)
+		{
+			long best = NONE;
+
+			for (i = 0; i < build->key_count; i++)
+			{
+				struct object_key const *key = &build->keys[i];
+
+				if (key->slot == NONE && key->model == NONE && key->uses > 0 && key_collision(build, key) &&
+					(best == NONE || key->radius > build->keys[best].radius))
+				{
+					best = i;
+				}
+			}
+			if (best == NONE)
+				break;
+			build->keys[best].slot = build->slot_count;
+			build->slot_key[build->slot_count++] = best;
+			given++;
+		}
+		platform_log("h3 level: objects: %ld kinds with collision moved out of the light fixtures' palette (%ld left there: no room; "
+			"%ld slots of that palette filled with kinds of nothing); %ld kinds of collision alone given machines' slots", traded, stuck,
+			filled, given);
 	}
 	{
 		long collision_only = 0, collision_placements = 0;
@@ -24549,7 +24998,7 @@ model_nodes_done:
 		long key = build->instances[i].key;
 
 		if (key != NONE && build->keys[key].slot != NONE && build->instances[i].placed)
-			kind_placed[build->keys[key].slot / MAXIMUM_OBJECT_PALETTE]++;
+			kind_placed[SLOT_PALETTE(build->keys[key].slot)]++;
 	}
 	if (getenv("HALO_H3_DEBUG"))
 		fprintf(stderr, "h3 level: objects: scenery %ld types %ld placed, light fixtures %ld types %ld placed, machines %ld types %ld placed\n",
@@ -24599,9 +25048,9 @@ model_nodes_done:
 		if (instance->key == NONE || build->keys[instance->key].slot == NONE || !instance->placed)
 			continue;
 		slot = build->keys[instance->key].slot;
-		kind = slot / MAXIMUM_OBJECT_PALETTE;
+		kind = SLOT_PALETTE(slot);
 		o = region_at(ti, placements[kind] + placement_sizes[kind] * kind_done[kind]++);
-		write16(o, slot - MAXIMUM_OBJECT_PALETTE * kind);
+		write16(o, SLOT_PALETTE_INDEX(slot));
 		write16(o + 2, -1);
 		write16(o + 6, -1);
 		writef(o + 8, instance->matrix[9]);
@@ -28103,7 +28552,7 @@ part_sandbox_done:
 	}
 	/* (an Xbox 360 map's BSP is kept and read from memory: read in place its
 	header fails the loader's check - open, h3_x360.h) */
-	else if (!h3_x360 && (!getenv("HALO_H3_BSP_IN_PLACE") || atoi(getenv("HALO_H3_BSP_IN_PLACE"))))
+	else if (getenv("HALO_H3_BSP_IN_PLACE") ? atoi(getenv("HALO_H3_BSP_IN_PLACE")) : !h3_x360)
 	{
 		unsigned char *home = tags_base + (bsp.link - tags.link);
 
@@ -28112,6 +28561,7 @@ part_sandbox_done:
 			platform_log("h3 level: the BSP in place at %p (%lu bytes, file offset %lu): first word %08lx", (void *)home, bsp.b.size,
 				bsp_file_offset, read32(home));
 		bytes_free(&bsp.b);
+		memcpy(direct.in_place_header, home, sizeof(direct.in_place_header));
 		if (!direct_range_add(bsp_file_offset, (unsigned long)result->bsp_bytes, _direct_range_in_place, home, 0))
 		{
 			build_fail(build, "out of memory for the level's BSP");
@@ -28989,6 +29439,19 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 		zeroed = end;
 		if (r->kind == _direct_range_in_place && r->memory + (start - r->offset) == out + (start - offset))
 		{
+			/* (nothing to copy: the bytes must still be the ones made. A
+			loader that filled the room after the tags before this read left
+			a BSP whose header the engine then refuses - said here, where
+			the cause is known) */
+			if (start == r->offset && end - start >= sizeof(direct.in_place_header) &&
+				memcmp(r->memory, direct.in_place_header, sizeof(direct.in_place_header)))
+			{
+				platform_log("h3 level: %s: the structure BSP made in the tag cache (%lu bytes at %p, file offset %lu) was overwritten "
+					"before its read (first word %08lx, made %08lx): the level will not load. HALO_H3_BSP_IN_PLACE=0 keeps a copy "
+					"to read from instead", direct.name, r->size, (void *)r->memory, r->offset, read32(r->memory),
+					read32(direct.in_place_header));
+				ok = FALSE;
+			}
 			/* (h3vita: the BSP made where it loads - the bytes are there) */
 			if (getenv("HALO_H3_HEAP_LOG") || getenv("HALO_H3_DEBUG"))
 				platform_log("h3 level: in-place read of %lu at %lu (range %lu+%lu at %p): first word %08lx", end - start, start, r->offset,
