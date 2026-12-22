@@ -30,7 +30,7 @@ of the struck material's two armors (general, specific), multiplied.
         radius of the origin, else minimum) times the effect's. Observe: a
         Warthog gunner's and driver's health after rockets near and far from
         them in MCC.
-Confirmed (the retail Xbox game under xemu against this
+Confirmed (the retail Xbox game against this
 port): rule 2 (a Spartan's shield at 4 hit by a
   6-point BR round: shield 0, body -2, both games), the head (shields down, a
   BR round on the head kills; shields up, 6 to the shield, both games: rule 3),
@@ -791,7 +791,7 @@ target, and they are switched apart here:
      instances and crates are scenery - and machines) as well as the
      structure. This engine's test sets the object types' bits without the
      objects bit itself, so Halo CE's explosions pass through objects.
-Retail (xemu, Normal, 01b's bulkhead blasts - frag_grenade_explosion, core
+Retail (Normal, 01b's bulkhead blasts - frag_grenade_explosion, core
 radius 0.75, cutoff 1.75): the player 0.94 units from flag 28 with the loose
 trashcan on the line is unhurt, and killed at the same spot once the can is
 moved; on the flag and 0.96 off in the open he is killed. Like for like here

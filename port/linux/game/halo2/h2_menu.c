@@ -344,7 +344,7 @@ tints; this engine's filter multiplies the scene's grey by the tint) */
 /* (and each channel's: the chosen value, the darker blue - the scene's
 mean about 9, 16, 35 over the loop, as the Xbox's -, over Halo 2
 Vista's paler grey-blue (its median 29, 40, 64: 1.34, 1.37, 1.21 here).
-Matched to the retail game in xemu over its six scene
+Matched to the retail game over its six scene
 frames once the scene's patchy fog was drawn (h2_level.c,
 sky_atmospheric_fog) - red was 0.36 stop under, blue 0.28 over with 0.48,
 0.7, 0.82) */
@@ -398,7 +398,7 @@ files keep Vista's layout. HALO_H2_MENU_XBOX_LAYOUT=0: Vista's for both.) */
 the square's left and top, the swatch from its row's point) */
 #define H2_MENU_APPEARANCE_EMBLEM_LEFT (-540.0f)
 /* (square, 128 by 128 pixels from 33 down, as the console's
-captures (DSpjdJPnRxw) and xemu's of a full background show it - the earlier
+captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earlier
 128 by 83 was a "Top and Bottom" background's middle, its bands unseen) */
 #define H2_MENU_APPEARANCE_EMBLEM_TOP 335.0f
 #define H2_MENU_APPEARANCE_EMBLEM_SIZE 256.0f
@@ -2224,7 +2224,7 @@ static long h2_menu_pane(short screen)
 	/* (THUMBSTICK LAYOUT and BUTTON LAYOUT have two panes an
 	item - eight for four, all kept, the screen counting four -, the first four the Controller S's picture and
 	callouts, the second four the original controller's, which every retail
-	capture shows (the console's and xemu's): those. HALO_H2_MENU_CONTROLLER_S=1:
+	capture shows (the console's and an emulator's): those. HALO_H2_MENU_CONTROLLER_S=1:
 	the Controller S's, as before) */
 	if ((screen == H2_MENU_SCREEN_THUMBSTICKS || screen == H2_MENU_SCREEN_BUTTONS) && h2_menu_xbox() && focus >= 0 &&
 		focus < h2_menu_layout_items(screen) && h2_menu_pane_made(screen, focus + h2_menu_layout_items(screen)) &&

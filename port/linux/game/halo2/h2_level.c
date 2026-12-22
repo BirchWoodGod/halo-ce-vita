@@ -8905,7 +8905,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					s->shell_colors[1][0], s->shell_colors[1][1], s->shell_colors[1][2], s->cube_bitmap, s->bitmap);
 			/* (its alpha blend map in Halo 2's alpha blend
 			colour - the pass's second pixel constant: black for Midship's
-			windows, which darken the space behind them on the Xbox (xemu);
+			windows, which darken the space behind them on the Xbox;
 			this engine's glass draws the map as it is - the white-violet
 			cloud over Midship's windows, +1.5 stops) */
 			if (s->glass_pass && s->bitmap != NONE && !getenv("HALO_H2_GLASS_BLEND_OLD") &&
@@ -15673,7 +15673,7 @@ H2_ALIGN static boolean sky_atmospheric_fog(struct build *build, short which, fl
 	colour, a second colour, its density near and far (0x18, 0x1C), those
 	distances (0x20, 0x24). The main menu's, 0.52 0.49 0.42 from 0.1 at 0.1
 	units to 0.7 at 50, is the pale haze the Xbox's city and ship stand in
-	(xemu) - with the atmospheric fog alone, 0.5 at 150, ours was clear and
+	- with the atmospheric fog alone, 0.5 at 150, ours was clear and
 	1-2.6 stops dark. As one fog with the atmospheric one: their densities
 	combined (1 - the product of what each lets through), the colour each's
 	share, opaque at the nearer far distance. HALO_H2_PATCHY_FOG=0: the

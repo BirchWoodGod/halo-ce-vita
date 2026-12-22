@@ -54,7 +54,7 @@ def recovery_interval(recovery, soft=0.0, owed=0):
 
 def test_the_rule_gives_halo_2s_numbers():
     # (battle rifle: 3 rounds 2 ticks apart, recovery 0.26 s -> bursts 13 or
-    # 14 ticks apart, as the retail game in xemu: spec h2 weapons W-6)
+    # 14 ticks apart, as the retail game: spec h2 weapons W-6)
     assert 4 + recovery_interval(0.26) == 13
     assert 4 + recovery_interval(0.26, owed=1) == 14
     assert recovery_interval(0.10) == 5          # magnum

@@ -21,11 +21,11 @@ each run can be compared tick by tick.
 ## The format: `chupa-state-trace 1`
 
 Plain text, CSV, one row per tick per player. Any program can write it: this build, or a tool reading an emulator's memory
-(xemu for Halo 2, Xenia for Halo 3), so the same diff tool compares them.
+so the same diff tool compares them.
 
 ```
 # chupa-state-trace 1
-# source=chupathingy          (or xemu, xenia, ...: who wrote it)
+# source=chupathingy          (or the name of the tool that wrote it)
 # tick_rate=30
 # game=halo3                  (halo1, halo2, halo3)
 # map=levels\a10\a10          (the engine's map; in Halo 3 mode the kit the level is built on)
@@ -95,7 +95,7 @@ event rows (`tick,kind,id,other,a,b,c,d,text`). The header is written with the f
 ## The diff tool
 
     python3 tools/state_trace_diff.py A.csv B.csv                     # ours vs ours: exact
-    python3 tools/state_trace_diff.py ours.csv xemu.csv --align auto  # ours vs an emulator: tolerances
+    python3 tools/state_trace_diff.py ours.csv theirs.csv --align auto  # ours vs an emulator: tolerances
     python3 tools/state_trace_diff.py A.csv B.csv --fields x,y,z,body --tol x=0.05 --offset -412 --json out.json
 
 It matches rows by (tick + offset, player) - a trace whose game reverted (a cinematic skip, a checkpoint revert) plays

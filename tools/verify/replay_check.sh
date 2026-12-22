@@ -66,7 +66,7 @@ scenario_env() {   # sets GAME, MAP, ENVS (and SCEN_TICKS, a scenario's own leng
                  SCEN_TICKS=2400; SCEN_NOINPUT=1 ;;
     # (an explosion beside cover. 01b: the harness walks the route of the earlier stand test to 76.80 -32.60
     # behind the loose trashcan; the bulkhead's damage_new blasts at flags 28/29 go off; the trashcan on the line keeps
-    # him unhurt (retail: unhurt, xemu E3), the can is thrown; then the Grunts come through (the route test ends the game ~tick 1736). Under HALO_H2_AOE_SPREAD_OLD=1 or
+    # him unhurt (retail: unhurt), the can is thrown; then the Grunts come through (the route test ends the game ~tick 1736). Under HALO_H2_AOE_SPREAD_OLD=1 or
     # HALO_H2_AOE_NO_OBJECTS=1 he is killed there: the trace differs from the blast's tick)
     # (its opening cinematic skipped by a test command at L60, as h2-03a's: the harness's own skip lands on any tick and a
     # replay then parts from the recording at its start - 2 of 7 runs did)

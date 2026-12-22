@@ -43,7 +43,7 @@ this port on the retail maps.
   - a multiplayer spawn's starting frag count is its limit - 2 (1 in a
         game of 9 or more players), plasma 0. Observe: a fresh spawn's
         grenades in MCC customs of 8 and of 9 players. Confirmed for a
-        2-player game (the retail Xbox game in xemu: 2 frag, 0
+        2-player game (the retail Xbox game: 2 frag, 0
         plasma, both games; later traces agree, the limit now read from
         the map's globals); 9+ players still open.
   - teleporters: one per key, its first entrance and exit; the nearest
@@ -1289,7 +1289,7 @@ boolean h2_rules_level_answer;
 /* whether the sky is fogged: a Halo 2 level's sky takes its
 atmospheric fog at the fog's maximum density, as if it were past the fog's
 opaque distance - Lockout's mountains in the Xbox's white haze, the main
-menu's cloud deck under its city in the same haze as the city (xemu). This
+menu's cloud deck under its city in the same haze as the city. This
 engine leaves a sky unfogged (rasterizer_xbox_models.c: the sky model's
 fog density from its distance, 0 about the camera). HALO_H2_SKY_FOG=0: as
 before */
@@ -1316,7 +1316,7 @@ sky's 0x64, h2_level.c) and the level's fog tag gives it a haze colour
 its fog tag is underwater, no haze colour: fogged by the atmospheric
 colour its sky went 0.3 stop dark of the Xbox's; the density the atmospheric
 fog's maximum by SKY_LAYER_FOG_SHARE - a share of 1 and the blue fog colour
-took Lockout's white cloud layers out (near-white 4.1 % -> 0.0 %, xemu
+took Lockout's white cloud layers out (near-white 4.1 % -> 0.0 %, the Xbox\'s
 4.2 %); a half toward the fog tag's near-white puts them back (5.7 %), the
 mountains and the sky above them closer to the Xbox's (fitted on
 a Lockout test spot: 0.25 / 0.5 / 0.75 / 1 tried). FALSE: not fogged.
@@ -2077,7 +2077,7 @@ boolean h2_rules_starting_grenades(
 		return FALSE;
 	/* (Halo 2's multiplayer spawn: 2 frags, 0 plasma - a constant,
 	as observed, not a rule derived from data. Observed (the
-	retail game in xemu, Coagulation, 2 players): 2 frags, 0 plasma (every
+	retail game, Coagulation, 2 players): 2 frags, 0 plasma (every
 	A/B trace's first rows, HUD shots). A later search (2026-12-09) looked for it in
 	the retail maps (with two small scripts reading the grenade
 	fields): the globals' grenade block (matg +0x100, 0x2C each)
@@ -2086,7 +2086,7 @@ boolean h2_rules_starting_grenades(
 	multiplayer scenarios have no starting profile, except Foundation's
 	unnamed one (3 frags, 3 plasma - not observed in a game); the campaign's
 	starting profiles are read by h2_level.c (03a's 4 frags, which its HUD
-	showed in xemu). No field gives 2, so the earlier "the frag limit less 2"
+	showed). No field gives 2, so the earlier "the frag limit less 2"
 	(4 - 2) was a guess that happened to fit: dropped. Not observed: a game
 	of 9 or more players (the rig cannot reach one), other game types and
 	variants - they get 2 as well */

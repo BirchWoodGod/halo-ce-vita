@@ -61,7 +61,7 @@ instances: 01b's BSP 2 seals its doorway at 57.3 -37.3 behind the player
 with a closed door (h2\instances\145, int_door_hab_large_closed_19, the
 doors_large_poop shader) where BSP 0 has the open door the player walks
 through, and that closed door stood in BSP 0's open doorway. Retail RAM there
-shows only the door machines (the Xbox game under xemu). HALO_H2_INSTANCES_EVERY_BSP=1:
+shows only the door machines (the Xbox game). HALO_H2_INSTANCES_EVERY_BSP=1:
 as before */
 boolean h2_campaign_instance_off_bsp(
 	struct scenario_object_datum const *placement,

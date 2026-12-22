@@ -11748,15 +11748,15 @@ order allows it (h2_ai_firing_position_allowed - its areas active now) when
 that is more than 4 units from its vehicle; FALSE none. 06b's spec-ops Elite
 in the Spectre's driver seat sat for good, "at its destination" off the
 pathfinding surfaces, while its order (cov_drive_cov_def, the player at the
-gun) has its places 25 units on - retail's drives there at ~4 wu/s (xemu).
+gun) has its places 25 units on - retail's drives there at ~4 wu/s.
 HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
 /* not a flier's pilot (a Banshee's - an older rule steered one over the
 ground mesh; fliers keep their own logic). A driver already within 4 units
-of a place its order allows stays put (parked). Retail (xemu, Normal, the
+of a place its order allows stays put (parked). Retail (Normal, the
 player idle at the level's start): 03b's two e14 Ghosts drive from the
 bridge (-298.6 319.3, -278.8 321.7) toward him at 3-8 wu/s from the start,
 circle near the gate, and park at -352.8 322.3 and -355.5 323.0 (a
-108 s xemu run: the earlier -356 320 / -364 318 were points of the circling)
+108 s run: the earlier -356 320 / -364 318 were points of the circling)
 with their combat status idle, and drive off when he reaches the gate;
 08b's Spectre and Wraith with Elites in their seats stay where they are
 placed, as here. (An earlier note said "its order's places, as
@@ -12533,7 +12533,7 @@ static void h2_ai_actor_output_main(
 		destination it has not reached - and this engine finds it no path:
 		06b's spec-ops Elite in the Spectre's driver seat sat there for good
 		under cov_drive_cov_def / cov_follow_cov_def, where retail's drives it
-		off at ~4 wu/s with the player at its gun (xemu).
+		off at ~4 wu/s with the player at its gun.
 		HALO_H2_AI_ORDERS_DRIVE_OLD=1: a command script's move only) */
 		real_point3d order_goal, at;
 		boolean ordered;

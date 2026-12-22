@@ -2,7 +2,7 @@
 H2_BURST.C
 
 port: a Halo 2 weapon's burst on a Halo 2 level (items/weapons.c's three
-HALO2 hooks). Derived from the retail Xbox game in xemu (measured
+HALO2 hooks). Derived from the retail Xbox game (measured
 2026-12-08, battle rifle traces), not from any
 decompilation: the battle rifle fires three rounds a pull, two ticks apart
 (its trigger's 15 rounds a second); a tap fires all three, the trigger held
@@ -24,7 +24,7 @@ part when it reaches one; the hard part is at least a tick), and fires
 again the tick after that (h2_recovery_ticks). With no soft part a new
 pull fires at the earliest floor(30 x recovery) + 2 ticks after the last
 round, one more when the carried fraction is due: the battle rifle's bursts
-13 or 14 ticks apart (0.26 s, 7.8 ticks; the retail game's 13-14 in xemu),
+13 or 14 ticks apart (0.26 s, 7.8 ticks; the retail game's 13-14),
 the magnum's shots 5 apart (0.1 s); the carbine (0.14 s, soft 0.8) 7, the
 plasma pistol (0.05 s, all soft) 4. The carried fraction (tenths) is kept in bits 24..27 of the
 trigger's flags and the extra tick it owes in bit 21.
@@ -51,7 +51,7 @@ enum
 	H2_BURST_LEFT_SHIFT = 16,
 	H2_BURST_LEFT_MASK = 0xF,
 	H2_BURST_GRENADE_HELD_BIT = 20,
-	/* (the retail game in xemu: a battle rifle emptied by its last
+	/* (the retail game: a battle rifle emptied by its last
 	round starts its reload 13 ticks after that round, its rounds full 57
 	later - one trace: last round 9565, full 9635; another: last round 9799,
 	full 9869; 70 = 13 + 57, the reload's own 57 measured alone in
@@ -241,7 +241,7 @@ way fires on with the trigger let go - but it ends, its rounds forgotten,
 once the weapon could not fire them now: no holder (dropped), the weapon's
 state timer running (readied, put away), its magazine not idle (a reload
 started) or overheated. Measured in
-the retail game in xemu: a battle rifle with 1 or 2 rounds
+the retail game: a battle rifle with 1 or 2 rounds
 loaded fires them, reloads, and fires nothing more until the trigger is
 pulled again (two traces) - before, the rounds left of
 the burst fired by themselves after the reload; it is asked every tick,
@@ -402,8 +402,8 @@ H2_ALIGN boolean h2_burst_reload_waits(long weapon_index, short trigger_index)
 /* (units.c, the unit's grenade throw, every tick) whether the throw press
 is held back: a press first seen while the unit's burst weapon has rounds
 of a burst still to fire is lost - it throws nothing, even held past the
-burst, until it is let go and pressed again. Measured in the retail game in
-xemu (presses logged beside the traces, every tick
+burst, until it is let go and pressed again. Measured in the retail game
+(presses logged beside the traces, every tick
 +-1 and a row every other tick; each press reaches the game a fixed 4-6
 ticks after its label, the fire press's label-to-first-round time):
 - fire and grenade 30 ms apart (one frame: the same tick) -
@@ -420,7 +420,7 @@ A press with the pull (no round fired yet) is not held back: the throw
 begins and the trigger cannot fire (the engine's busy unit), as retail's
 first case. Not observed: a press inside the burst still held when it
 ends (retail's 120 ms press was let go about then).
-Eleven more retail presses (xemu, Zanzibar split screen,
+Eleven more retail presses (Zanzibar split screen,
 the map's BR, input latency 3-5 ticks):
 in 7 of them the throw cut the burst - rounds 1 and 2 fired, round 3 never did,
 the grenade in the hand 3 ticks after round 2 (one after round 3 was due);

@@ -2,7 +2,7 @@
 
 The rules below follow plain-language descriptions of how the original game's
 actors behave (alert status, perception, Grunts, Elites, Marines, Jackals,
-damage and weapons), mostly counted from the Xbox game under xemu. "measured"
+damage and weapons), mostly counted from the Xbox game. "measured"
 rules are counted values; "inferred" marks a rule that was not measured
 directly, kept only where it is low-risk.
 

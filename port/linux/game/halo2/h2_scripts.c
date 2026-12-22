@@ -2661,7 +2661,7 @@ H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *objec
 
 /* the crates a damage_new blast throws. Retail's crates are physics
 objects; this engine's are scenery, which no area of effect moves. Retail
-(xemu, 01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
+(01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
 flag 28 leaves at 4.7 wu/s (2.35 -2.31 3.30: as far up as out), lands about
 a unit off; a chair 1.5-1.7 units off leaves at 3.3 wu/s, mostly up, and
 slides 2.5 units. Here a crate (h2_phantoms_crate_definition) within the
@@ -2810,7 +2810,7 @@ static void crates_thrown_update(void)
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
 the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
 An area of effect at the flag, as this engine deals a grenade's -
-nothing more, nothing less. Retail (xemu, Normal, 01b's bulkhead blasts at
+nothing more, nothing less. Retail (Normal, 01b's bulkhead blasts at
 flags 28/29, frag_grenade_explosion: radius 0.75 to 1.75, 150 damage): a
 player standing on flag 28 is killed by the first pair, one 0.96 units off
 in the open killed too; one 0.94 units off with the loose trashcan crate

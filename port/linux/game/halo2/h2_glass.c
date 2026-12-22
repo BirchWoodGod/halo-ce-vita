@@ -2,7 +2,7 @@
 H2_GLASS.C
 
 port: Halo 2's breakable glass on a Halo 2 level. Built from what the
-original game was observed to do (Halo 2 on the Xbox under xemu, glass
+original game was observed to do (Halo 2 on the Xbox, glass
 measured); HALO_H2_GLASS=0 = as before (Halo 1's rules).
 
 The level builder (h2_level.c) already writes a Halo 2 BSP's panes as this

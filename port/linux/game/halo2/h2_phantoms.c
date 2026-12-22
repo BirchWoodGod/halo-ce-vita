@@ -138,7 +138,7 @@ static unsigned long const h2_scenario_palettes[] = { 0x58, 0x330, 0xB0 };
 /* the scenario's crates' short names (its crate palette, 0x330): the
 objects h2_level.c makes of them are "h2\objects\<name>" scenery, which
 h2_crates_thrown_push moves when a blast throws them (retail's are physics
-objects: 01b's bulkhead blasts throw the trashcan and a chair, xemu) */
+objects: 01b's bulkhead blasts throw the trashcan and a chair) */
 static struct { short count; char names[96][48]; } h2_crate_names;
 static unsigned long const h2_scenario_placements[][2] = { { 0x50, 0x5C }, { 0x328, 0x4C }, { 0xA8, 0x48 } };
 

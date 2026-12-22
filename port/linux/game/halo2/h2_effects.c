@@ -2210,7 +2210,7 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 		/* (Halo 2's rate read as particles a second, not a
 		tick: Midship's grav lift (cov_lift, 12-15 streaks, 8 sparks, 8 smoke
 		a looping event) drew a blown-out white and blue blob over the lift
-		where the Xbox (xemu) shows a thin cyan cone and a few sparkles.
+		where the Xbox shows a thin cyan cone and a few sparkles.
 		Now one rule: an event's count is the rate
 		times its duration - an event under a tick (a burst: an explosion's,
 		a shot's) the rate at once -, and an attached system's per tick

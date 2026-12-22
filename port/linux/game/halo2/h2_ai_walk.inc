@@ -2,7 +2,7 @@
 H2_AI_WALK.INC (included by h2_ai.c; Halo 2 levels only)
 
 port: the AI's walk routes as a clean-room study of the original game gives them
-(the Xbox game under xemu: its routes, steering, arrival and machines
+(the Xbox game: its routes, steering, arrival and machines
 measured there). Before these rules an actor on foot walked
 this engine's own paths over the converted collision surfaces; Halo 2's own
 pathfinding mesh (rt_nav: each structure BSP's sectors, links and vertices)

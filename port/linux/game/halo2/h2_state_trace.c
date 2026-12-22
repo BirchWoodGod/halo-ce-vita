@@ -3,8 +3,8 @@ H2_STATE_TRACE.C
 
 port: a per-tick state trace of a Halo 2 / Halo 3 mode game (verification,
 tests only), in the plain CSV format that the replay check
-(scripts/verify/replay_check.sh) and the emulator traces (xemu / Xenia
-memory reads, written by the trace tools) share, so that two runs
+(scripts/verify/replay_check.sh) and the emulator traces (memory
+reads, written by the trace tools) share, so that two runs
 of this build, or this build and the original game in an emulator, can be
 set side by side tick by tick (tools/state_trace_diff.py; the format is
 documented there and in docs/verify/state_trace.md).

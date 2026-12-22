@@ -664,8 +664,8 @@ void h2_loading_draw(real progress)
 		real rs = h * 0.74f;
 		long k;
 
-		/* (the Xbox's plate bluer and lit further about the beam: the xemu
-		and console captures, refs-web/menu loading-screen-*) */
+		/* (the Xbox's plate bluer and lit further about the beam: emulator
+		and console captures) */
 		if (h2l.xbox_look)
 			h2l_lit_rect(h2l.plate, px, py, px + pw, py + ph, beam_x, reach * 1.5f, env * fade * 6.0f, 0.16f, 0.16f, 1.0f);
 		else

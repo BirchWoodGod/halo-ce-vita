@@ -21,7 +21,7 @@ this port on the retail maps.
   4. the super-combine at the tag's count of stuck projectiles, the
         parent then taking the attached super detonation damage. Observe:
         needles counted into an Elite until it supercombines in MCC.
-        Confirmed in the retail Xbox game under xemu: the parent's
+        Confirmed in the retail Xbox game: the parent's
         damage - needles stuck in a Spartan went off together, shield 47.5
         to 0, body to -260 then -308. */
 
@@ -562,7 +562,7 @@ boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, b
 going off in their parent) the parent takes the projectile's attached super
 detonation damage - Halo 2's needler supercombine kills where this engine's
 super detonation effect alone took 25 shield points of a Spartan's 70.
-Observed in the retail Xbox game under xemu: the needles
+Observed in the retail Xbox game: the needles
 past the count stuck in a Spartan went off together, its shield 47.5 to 0
 and its body to -260 in one tick (rule 4, confirmed: the parent's damage) */
 #include "objects/damage.h"
@@ -642,7 +642,7 @@ short h2_projectile_super_combine_count(long definition_index, short fallback)
 
 /* (projectiles.c's grenade hook) a frag grenade: arming from its throw
 and its timer from its first bounce off any surface; in
-later tests the retail game under xemu went off 39 ticks after the release
+later tests the retail game went off 39 ticks after the release
 whenever it landed early (arming decides)
 and 15 ticks after the first bounce when that came late - ours
 the same release-to-detonation. The hook sets the

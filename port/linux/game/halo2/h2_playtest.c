@@ -833,7 +833,7 @@ those globals false - 01b's 1st_mission waits for "(and mark_1st_blast
 (volume_test_objects tv_1st_exit (players)))", the room behind the bulkhead
 before it is blown; the walker went for that volume, pressed against the
 closed door and died at its blast every time (retail kills a player there too:
-the Xbox game under xemu). A player does not walk to a door before it opens.
+the Xbox game). A player does not walk to a door before it opens.
 HALO_H2_PLAY_AND_WAIT_OLD=1: as before (the volume a goal whatever else) */
 short hs_runtime_scenario_global(char const *name, long **value);
 
@@ -3221,7 +3221,7 @@ void h2_play_update(void)
 	if (getenv("HALO_H2_PLAY_IDLE") && atoi(getenv("HALO_H2_PLAY_IDLE")))
 		return;
 	/* (a test: HALO_H2_PLAY_ROUTE_STAY=1 - once his test route is walked he stands there, no input: 01b's
-	bulkhead blast against a player standing at a spot, as retail's stand tests in xemu) */
+	bulkhead blast against a player standing at a spot, as retail's stand tests) */
 	if (HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY") && hp.test_route_done)
 	{
 		/* (a value over 1: that many ticks, then the run ends) */
@@ -3817,7 +3817,7 @@ void h2_play_update(void)
 					}
 				}
 				/* (a control the game offers no action on after 3 s of pressing - 06a's bullshit_switch on the piston's
-				absorber ring, "action 0 on nothing"; retail's X there did nothing either (xemu) - its whole group given up: the
+				absorber ring, "action 0 on nothing"; retail's X there did nothing either - its whole group given up: the
 				scripts' other way, the absorber's shield shot down, is then the goal. HALO_H2_PLAY_DEAD_CONTROLS_OLD=1: each
 				control tried 20 s, as before) */
 				if (hp.goal_kind == GOAL_DEVICE && hp.goal_index != NONE && now - hp.at_goal_since > 90 && !getenv("HALO_H2_PLAY_DEAD_CONTROLS_OLD") &&

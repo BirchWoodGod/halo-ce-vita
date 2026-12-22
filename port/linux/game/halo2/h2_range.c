@@ -914,7 +914,7 @@ static boolean object_refill(long object_index)
 
 /* "trace NAME|player TICKS [press=fire|melee|grenade|jump|reload@TICK:HOLD,...]": every tick something changes, a line
 with the tick, the object's shield and body points, its place and speed, and (the player) its weapon's rounds and its
-grenades - the same numbers an xemu reader takes from the retail game, for timings and damage over time */
+grenades - the same numbers a memory reader takes from the retail game, for timings and damage over time */
 static struct { long object_index; long start, ticks; char name[32]; char last[300]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; char also[32]; } TR = { NONE };
 static int trace_press_now(long t, char const *what)
 {
@@ -955,7 +955,7 @@ static void aim_point_of(struct range_thing const *thing, char const *aim, real_
 			*point = marker.matrix.position;
 		return;
 	}
-	/* (aim=z:H: H wu above its feet, as the xemu runs aim at the chest) */
+	/* (aim=z:H: H wu above its feet, as the retail runs aim at the chest) */
 	if (!strncmp(aim, "z:", 2))
 	{
 		object_get_origin(thing->object_index, point);
@@ -2900,7 +2900,7 @@ static boolean line_start(char const *line)
 		return FALSE;
 	}
 	/* "rounds LOADED [RESERVE]": the player's weapon's first magazine set (the retail runs wrote the
-	magazine of the host's weapon in xemu's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
+	magazine of the host's weapon in the emulator's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
 	needler with N needles) */
 	if (!strcmp(word, "rounds"))
 	{

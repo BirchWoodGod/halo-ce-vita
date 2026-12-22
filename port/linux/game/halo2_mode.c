@@ -1639,7 +1639,7 @@ int halo2_mode_lighting_overbright(void)
 }
 
 #ifdef HALO_HALO2
-/* (a test's, for views matched with an xemu capture of the retail Xbox game:
+/* (a test's, for views matched with a capture of the retail Xbox game:
 HALO_H2_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that game tick on, each
 pass, the camera held at x y z (the eye, as the Xbox's camera block holds
 it, read from the emulator's memory) facing yaw/pitch degrees, fov

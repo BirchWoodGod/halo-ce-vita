@@ -71,7 +71,7 @@ long halo2_first_person_colour_object(long weapon_index, long unit_index)
 h2_level.c makes each Halo 2 plasma shader a transparent chicago shader flagged for "the PC's program that draws the pass
 itself" (extra flag 14 plasma_alpha, 15 plasma_mask_offset; plasma_shader_write's layout in the maps' padding), but the
 device's side of it was never in this tree: the chicago's combiner multiplied the maps and the blade came to nothing.
-- plasma_mask_offset (the sword's blade): measured in the Xbox game under xemu,
+- plasma_mask_offset (the sword's blade): measured in the Xbox game,
   h2bf_plasma_mask_offset_fragment_source below. (this file's first version, an MCC/H2EK-derived stand-in taken from
   Project Ark, is gone.) Not switchable on its own: HALO_H2_BUGFIX1=0 leaves the multiplied maps, as before.
 - plasma_alpha (Midship's lift beam grav_beam, the plasma rifle / pistol / needler / beam rifle glows): its
