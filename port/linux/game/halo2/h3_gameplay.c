@@ -3853,6 +3853,20 @@ void h3_gameplay_item_spawned(long item_index)
 		SET_FLAG(item_get(item_index)->item.flags, _item_does_not_accelerate_bit, TRUE);
 }
 
+/* (h3_campaign.c's recycling) whether an item is one the map made that nobody has held yet: not garbage */
+boolean h3_gameplay_item_unheld_spawn(long item_index)
+{
+	struct item_datum *item = item_get(item_index);
+	long spawn;
+
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 void h3_gameplay_item_reached(long unit_index, long item_index)
 {
 	struct item_datum *item;
@@ -4170,6 +4184,12 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 void h3_gameplay_item_spawned(long item_index)
 {
 	(void)item_index;
+}
+
+boolean h3_gameplay_item_unheld_spawn(long item_index)
+{
+	(void)item_index;
+	return FALSE;
 }
 
 void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)

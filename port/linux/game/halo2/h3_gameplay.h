@@ -37,6 +37,7 @@ boolean h3_gameplay_test_command(char const *command);
 /* (halo2_mode.c, a multiplayer spawn on a Halo 3 level) the spawn's grenades
 at most the scenario's first starting profile's; FALSE: as they are */
 boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma);
+boolean h3_gameplay_item_unheld_spawn(long item_index);
 
 /* a multiplayer level's starts (h3_level.c): Halo 3's neutral team, and the
 byte of a starting location that holds the teams (a bit each) whose CTF

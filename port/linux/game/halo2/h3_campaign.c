@@ -66,6 +66,7 @@ boolean h3_spec_rules(void);
 #include "objects/damage_effect_definitions.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "h3_gameplay.h"
 #include "tag_files/tag_files.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
@@ -10170,7 +10171,10 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 
 			if (h3_cache_tag_get(cache, t, &tag) && tag.group_tag == 'scnr' && tag.address == scenario)
 			{
-				multiplayer = strstr(h3_cache_tag_name(cache, t), "\\multi\\") != NULL;
+				/* (the scenario's type, 1 a multiplayer level: the map packs' levels are under levels\dlc, and with the
+				path alone their kill triggers were a mission's - the player put back, bots never killed - and their
+				recycling and auto turrets never armed) */
+				multiplayer = strstr(h3_cache_tag_name(cache, t), "\\multi\\") != NULL || h3_cache_read16(cache, scenario) == 1;
 				break;
 			}
 		}
@@ -10481,6 +10485,10 @@ static void recycling_update(void)
 				continue;
 			}
 		}
+		/* (garbage alone: dropped weapons and the dead - not an item the map made that nobody has held, nor a flag, ball
+		or bomb. Sandbox's volume holds the whole level, where Construct's and Guardian's lie far under it) */
+		else if (h3_gameplay_item_unheld_spawn(iterator.index) || (weapon_try_and_get(iterator.index) && weapon_is_flag(iterator.index)))
+			continue;
 		if (objective_item(iterator.index, object) || found++ < h3k.recycling_most)
 			continue;
 		platform_log("h3 level: recycling volume %s took %s %08lx at %.1f %.1f %.1f", h3k.recycling.name,
