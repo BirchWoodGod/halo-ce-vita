@@ -10227,6 +10227,7 @@ static boolean internal_rasterize_score(
 			buffer_size);
 		break;
 	case _game_engine_message_respawn_timer:
+		HALO2({ /* port: a Halo 2 level's "Respawn in 3", Halo 2's words (h2_hud.c) */ boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count); if (h2_hud_respawn_line(message_data, buffer, buffer_size)) break; })
 		string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
 		if (string_list_index != NONE)
 			format = unicode_string_list_get_string(string_list_index, 0x61);

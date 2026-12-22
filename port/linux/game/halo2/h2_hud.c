@@ -2448,6 +2448,10 @@ static struct
 	up, singular quantity, plural quantity, switch-to, switch-to from ai),
 	their glyphs kept (the private-use characters MCC's font draws as the
 	buttons and the weapons' pictures); "" none */
+	/* the dead player's state lines (the pack's strings of the names in
+	h2_hud_state_names: "Respawn in #local_spawn_time", the lives left);
+	"" none */
+	wchar_t state_text[3][64];
 	long weapon_count;
 	struct h2_hud_mp_weapon
 	{
@@ -2568,6 +2572,9 @@ static void h2_hud_mp_text_glyphs(char const *words, wchar_t *out, long out_coun
 
 /* the events read from a cache that has the multiplayer globals (FALSE: it
 has not) */
+/* the names of the dead player's state lines read (h2_hud_mp.state_text) */
+static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single" };
+
 static boolean h2_hud_mp_read(struct h2_cache *cache)
 {
 	static unsigned long const block_offsets[H2_HUD_EVENTS_KINDS] = { 0x98, 0xA0, 0xA8, 0xB0, 0xB8, 0xC8, 0xD8, 0xE0, 0xE8 };
@@ -2692,7 +2699,8 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 	}
 	/* their texts (the pack's strings with their ids), and the teams' names */
 	h2_hud_mp.team_names[0][0] = h2_hud_mp.team_names[1][0] = 0;
-	left = wanted_count + 2;
+	memset(h2_hud_mp.state_text, 0, sizeof(h2_hud_mp.state_text));
+	left = wanted_count + 2 + (long)NUMBEROF(h2_hud_state_names);
 	for (index = 0, misses = 0; left > 0 && index < 8192 && misses < 64; index++)
 	{
 		unsigned long id = 0xFFFFFFFFUL;
@@ -2707,6 +2715,20 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 			continue;
 		}
 		misses = 0;
+		/* (the dead player's state lines, by their string ids' names) */
+		{
+			char name[48];
+			long n;
+
+			if (id != 0xFFFFFFFFUL && h2_cache_string(cache, id, name, sizeof(name)) && !strncmp(name, "state_", 6))
+			{
+				for (n = 0; n < (long)NUMBEROF(h2_hud_state_names); n++)
+				{
+					if (!strcmp(name, h2_hud_state_names[n]) && !h2_hud_mp.state_text[n][0])
+						h2_hud_mp_text(words, h2_hud_mp.state_text[n], NUMBEROF(h2_hud_mp.state_text[n])), left--;
+				}
+			}
+		}
 		/* (the teams' names: the strings named red and blue) */
 		if (!strcmp(words, "Red Team") && !h2_hud_mp.team_names[0][0])
 			h2_hud_mp_text(words, h2_hud_mp.team_names[0], NUMBEROF(h2_hud_mp.team_names[0])), left--;
@@ -2815,6 +2837,48 @@ static void h2_hud_mp_load(void)
 				event->sound[0] ? event->sound : "-");
 		}
 	}
+}
+
+/* (game_engine.c) a dead player's line on a Halo 2 level, as Halo 2 writes
+it: "Respawn in 3" (its pack's state_respawning_soon, #local_spawn_time the
+seconds left; Halo 2's own words where the pack has none, the Xbox's files).
+FALSE: not a Halo 2 level (the engine's line then) */
+boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count)
+{
+	wchar_t number[16];
+	wchar_t const *text;
+	long i, n = 0;
+
+	if (!h2_hud_motion_sensor(NULL, NULL) || out_count < 2)
+		return FALSE;
+	h2_hud_mp_load();
+	text = h2_hud_mp.state_text[0][0] ? h2_hud_mp.state_text[0] : L"Respawn in #local_spawn_time";
+	{
+		char digits[16];
+		long k;
+
+		snprintf(digits, sizeof(digits), "%ld", seconds < 0 ? 0 : seconds);
+		for (k = 0; digits[k] && k < (long)NUMBEROF(number) - 1; k++)
+			number[k] = (wchar_t)digits[k];
+		number[k] = 0;
+	}
+	for (i = 0; text[i] && n < out_count - 1; i++)
+	{
+		static wchar_t const token[] = L"#local_spawn_time";
+
+		if (!wcsncmp(text + i, token, NUMBEROF(token) - 1))
+		{
+			long k;
+
+			for (k = 0; number[k] && n < out_count - 1; k++)
+				out[n++] = number[k];
+			i += (long)NUMBEROF(token) - 2;
+		}
+		else
+			out[n++] = text[i];
+	}
+	out[n] = 0;
+	return TRUE;
 }
 
 /* (a level's load) the events read now: at the game's first event they cost
