@@ -856,6 +856,7 @@ static boolean h3_weapons_replaces(long kind);
 static boolean h3_weapons_level_on(void);
 static void h3_weapons_gather(struct build *build);
 static char const *h3_weapons_label(struct h2w_weapon const *w);
+static void h3_weapons_melee_modifiers_write(struct region *r, unsigned long damage_root, struct h2w_weapon const *w, int k);
 static void h3_weapons_damage_write(struct build *build, struct region *r, unsigned long instances, unsigned long projectile_root,
 	unsigned long base_projectile_root, long slot, struct h2w_weapon const *w, int which);
 static void h3_weapons_triggers_write(struct region *r, unsigned long root, unsigned long triggers, struct h2w_weapon const *w);
@@ -7152,6 +7153,8 @@ H2_ALIGN static void h2w_melee_values_write(struct h2_cache *cache, struct regio
 		write32(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.flags)),
 			(w->hit_flags[k] & 0x3FF) | ((w->hit_flags[k] & 2) ? 1UL << 11 : 0));
 		h2w_cache_damage_modifiers_write(cache, r, damage_root, w->hit_tags[k]);
+		/* (a Halo 3 weapon's: the damage table's two for the Spartan, h3_weapons.c) */
+		h3_weapons_melee_modifiers_write(r, damage_root, w, k);
 	}
 }
 
