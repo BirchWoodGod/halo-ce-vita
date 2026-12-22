@@ -4471,6 +4471,13 @@ gametype's choice did) */
 #define HOST_MESSAGE_DURATION 4000
 /* the internet play ports offered (0: the game picks one), and the one set */
 static long const host_ports[] = { 0, 2302, 2303, 2304, 2305, 2306, 2307, 2308, 2309, 2310 };
+/* a port PORT keeps: 0 (the game picks one) or 1024 to 65535. One under
+1024, which Linux keeps for administrators (a hand-edited config.toml's), is
+0, and START writes it so */
+static long host_port_usable(long port)
+{
+	return port >= 1024 && port <= 65535 ? port : 0;
+}
 /* (network.team_change's words: off first, the default, as on the Xbox) */
 static char const *const host_team_changes[] = { "off", "balanced", "allow" };
 /* (network.item_respawn's seconds offered: 0, the default, the map's own) */
@@ -4767,7 +4774,7 @@ static void host_setup_read(void)
 	host_setup.item_respawn = (short)PIN(config_integer("network.item_respawn"), 0, 600);
 	host_setup.host_spectates = config_boolean("network.host_spectates") != 0;
 	host_setup.opence_welcome = config_boolean("network.opence_welcome") != 0;
-	host_setup.port = PIN(config_integer("network.tunnel_port"), 0, 65535);
+	host_setup.port = host_port_usable(config_integer("network.tunnel_port"));
 	host_bots_read(FALSE);
 }
 
@@ -5238,7 +5245,7 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	host_write("network.item_respawn", text);
 	host_write("network.host_spectates", host_setup.host_spectates ? "true" : "false");
 	host_write("network.opence_welcome", host_setup.opence_welcome ? "true" : "false");
-	snprintf(text, sizeof(text), "%ld", host_setup.port);
+	snprintf(text, sizeof(text), "%ld", host_port_usable(host_setup.port));
 	host_write("network.tunnel_port", text);
 	host_bots_write();
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
@@ -5301,7 +5308,7 @@ static void host_setup_defaults(void)
 		!strcmp(text, "true");
 	host_setup.opence_welcome = config_default("network.opence_welcome", text, sizeof(text)) &&
 		!strcmp(text, "true");
-	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? atol(text) : 0;
+	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? host_port_usable(atol(text)) : 0;
 	host_bots_read(TRUE);
 	multiplayer.maximum_players_index = HOST_DEFAULT_MAXIMUM_PLAYERS_INDEX;
 	multiplayer.game_private = host_starts_private(hosting_cooperative());

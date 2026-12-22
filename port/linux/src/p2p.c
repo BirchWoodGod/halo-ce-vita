@@ -608,8 +608,12 @@ static void make_address(struct sockaddr_in *address, unsigned long ip, unsigned
 	address->sin_addr.s_addr = ip;
 }
 
+/* (open_socket's last failure, as posix_socket_last_error had it before the
+socket was closed: why a port could not be had, for the log) */
+static int open_socket_error;
+
 /* a UDP or TCP socket bound to ip:port (0 for any), not blocking; its port
-through bound_port; -1 on failure */
+through bound_port; -1 on failure (why: open_socket_error) */
 static int open_socket(int type, unsigned long ip, unsigned short port, unsigned short *bound_port)
 {
 	struct sockaddr_in address;
@@ -617,12 +621,16 @@ static int open_socket(int type, unsigned long ip, unsigned short port, unsigned
 	int result = posix_socket(AF_INET, type, 0);
 
 	if (result < 0)
+	{
+		open_socket_error = posix_socket_last_error();
 		return -1;
+	}
 	make_address(&address, ip, port);
 	if (posix_socket_bind(result, &address, sizeof(address)) < 0 ||
 		posix_socket_getsockname(result, &address, &length) < 0 ||
 		posix_socket_set_nonblocking(result, 1) < 0)
 	{
+		open_socket_error = posix_socket_last_error();
 		posix_socket_close(result);
 		return -1;
 	}
@@ -632,6 +640,16 @@ static int open_socket(int type, unsigned long ip, unsigned short port, unsigned
 	if (bound_port)
 		*bound_port = address.sin_port;
 	return result;
+}
+
+/* why a chosen port could not be opened (open_socket_error), for the log */
+static const char *port_refused_reason(int error)
+{
+	if (error == WSAEACCES)
+		return "the system doesn't allow it; Linux keeps ports under 1024 for administrators";
+	if (error == WSAEADDRINUSE)
+		return "another program, or another copy of the game, uses it";
+	return "the system refused it";
 }
 
 static int would_block(void)
@@ -4324,7 +4342,8 @@ static void update_host_port(void)
 			platform_log("Internet play: UDP %u to %u are in use (another program, or another copy of the game); "
 				"hosting on UDP %u, a new port each run", ports[0], ports[count - 1], bound);
 		else
-			platform_log("Internet play: network.tunnel_port %u is in use; hosting on UDP %u", ports[0], bound);
+			platform_log("Internet play: cannot open network.tunnel_port %u (%s); hosting on UDP %u", ports[0],
+				port_refused_reason(open_socket_error), bound);
 		return;
 	}
 	{
@@ -4616,6 +4635,29 @@ static void *p2p_thread(void *unused)
 	return NULL;
 }
 
+/* the tunnel's socket, on port (0: one the system picks). A chosen port
+that can't be opened (a port under 1024, which Linux keeps for
+administrators, or one another program uses) is said in the log, and the
+tunnel takes a port the system picks, so internet play stays on; -1 only if
+that fails too */
+static int open_tunnel_socket(long port)
+{
+	int socket = open_socket(SOCK_DGRAM, 0, network_short((unsigned short)port), &p2p.tunnel_port);
+
+	if (socket >= 0 || !port)
+		return socket;
+	platform_log("Internet play: cannot open network.tunnel_port %ld (%s); using a port the system picks",
+		port, port_refused_reason(open_socket_error));
+	socket = open_socket(SOCK_DGRAM, 0, 0, &p2p.tunnel_port);
+	if (socket >= 0)
+	{
+		/* (a new port each run: not one to forward) */
+		p2p.port_fixed = 0;
+		platform_log("Internet play: on UDP %u for this run", network_short(p2p.tunnel_port));
+	}
+	return socket;
+}
+
 void p2p_initialize(unsigned long local_address)
 {
 	char invite[256];
@@ -4649,11 +4691,11 @@ void p2p_initialize(unsigned long local_address)
 	for (index = 0; index < MAXIMUM_STREAMS; index++)
 		p2p.streams[index].socket = -1;
 	p2p.local_address = local_address;
-	p2p.tunnel_socket = open_socket(SOCK_DGRAM, 0, network_short((unsigned short)tunnel_port), &p2p.tunnel_port);
+	p2p.tunnel_socket = open_tunnel_socket(tunnel_port);
 	if (p2p.tunnel_socket < 0)
 	{
-		platform_log("Internet play: cannot open its socket (network.tunnel_port %ld in use?); it is off",
-			tunnel_port);
+		platform_log("Internet play: cannot open its socket (%s); it is off",
+			port_refused_reason(open_socket_error));
 		return;
 	}
 	{
