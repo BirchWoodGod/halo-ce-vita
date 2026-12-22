@@ -4032,20 +4032,26 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 
 				if (nth == 0 && game)
 				{
+					/* (Vista's map card: "<game type> on <map>", its lines under it) */
 					struct h2_menu_file_text below = shown;
+					char title[H2_MENU_WORDS * 2 + 8];
 
-					h2_menu_draw_text(frame, &shown, h2_menu_squad_focused(1), 0.0f, 0.0f, 1.0f);
+					snprintf(title, sizeof(title), "%s on %s", h2_menu_squad.type_words[row], h2_menu_squad_focused(1));
+					h2_menu_draw_text(frame, &shown, title, 0.0f, 0.0f, 1.0f);
 					below.bounds[0] = (short)(MAX(t->bounds[0], t->bounds[2]) - 50);
 					below.bounds[2] = (short)(below.bounds[0] - 170);
 					below.bounds[3] = (short)(MIN(t->bounds[1], t->bounds[3]) + 440);
 					below.font = h2_menu_squad_small_font(t->font);
-					h2_menu_draw_text(frame, &below, h2_menu_map_title(h2_menu_squad.maps[row], TRUE), 0.0f, 0.0f, 0.8f);
+					h2_menu_draw_text(frame, &below, h2_menu_squad.details[row], 0.0f, 0.0f, 0.9f);
 				}
 				else if (nth == 1)
 				{
+					/* (the help box: Create New Game's own words, a row's own
+					- FRIENDS' Delta line, why a game can't be joined -; Vista's
+					column tips are not in MCC's files) */
 					char const *id = row >= 0 && row < screen->item_count ? screen->item_ids[row] : "";
 
-					h2_menu_draw_text(frame, &shown, game ? h2_menu_squad.details[row] : !strcmp(id, "create_new_game") ? t->words :
+					h2_menu_draw_text(frame, &shown, !strcmp(id, "create_new_game") ? t->words :
 						row >= 0 && row < screen->item_count ? screen->descriptions[row] : "", 0.0f, 0.0f, 1.0f);
 				}
 				else if (nth >= 2 && MAX(t->bounds[0], t->bounds[2]) <= screen->list_y)
@@ -6678,18 +6684,27 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		if (h2_menu_squad_columns())
 		{
 			/* (Vista's columns: the game type in its own, the state in Status;
-			the card's settings, a line each) */
-			char score[48];
+			the map card's lines under its title - Halo 2 Vista's live game
+			browser's: the time left and its pings, then the game's state -,
+			as far as the list says them: the score to win, the ping measured
+			or estimated, teams or not, the host's kind, the state) */
+			char score[48], ping[32];
 
 			snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", type);
 			snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%s", !entry->compatible ? "Can't join" : entry->locked ?
 				"Password" : entry->players >= entry->maximum && entry->maximum > 0 ? "Full" : "Open");
-			score[0] = 0;
+			score[0] = ping[0] = 0;
 			if (entry->score_limit > 0)
-				snprintf(score, sizeof(score), "\nScore to win: %d", entry->score_limit);
-			snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s\n%s, %s%s\n%d of %d players%s", h2_menu_squad.variants[rows],
-				type, entry->teams ? "teams" : "free for all", score, entry->players, entry->maximum,
-				entry->dedicated ? "\nDedicated server" : "");
+				snprintf(score, sizeof(score), "Score to win: %d\n", entry->score_limit);
+			if (entry->ping >= 0)
+				snprintf(ping, sizeof(ping), "Ping: %s%d\n", entry->ping_estimated ? "~" : "", entry->ping);
+			snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s%s%s%s\nGame %s", score, ping,
+				entry->teams ? "Teams" : "Free for all", entry->dedicated ? ", dedicated server" : "",
+				!entry->compatible ? "closed" : entry->locked ? "with a password" : entry->players >= entry->maximum &&
+				entry->maximum > 0 ? "full" : "open");
+			/* (the help box: why it can't be joined, when it can't) */
+			if (!entry->compatible && entry->rules[0])
+				snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", entry->rules);
 		}
 		else
 		{
@@ -6834,8 +6849,8 @@ static void h2_menu_squad_fill(void)
 					snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%s", !game->open ? "Closed" : playing ? "In game" : "Open");
 				if (!h2_menu_squad.type_words[rows][0] || !strcmp(h2_menu_squad.type_words[rows], h2_menu_squad.unknown))
 					snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", h2_menu_game_icon_name(h2_menu_squad.icons[rows]));
-				snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s, %s\n%u of %d players", h2_menu_squad.type_words[rows],
-					game->has_teams ? "teams" : "free for all", (unsigned)game->player_count, game->maximum_player_count);
+				snprintf(h2_menu_squad.details[rows], H2_MENU_DESCRIPTION, "%s\nGame %s", game->has_teams ? "Teams" : "Free for all",
+					!game->open ? "closed" : playing ? "in progress (open)" : "open");
 			}
 			rows++;
 		}

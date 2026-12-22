@@ -405,6 +405,8 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	entry->engine = game->engine;
 	entry->teams = game->teams;
 	entry->dedicated = game->hosting == BROWSER_HOSTING_DEDICATED || game->hosting == BROWSER_HOSTING_OFFICIAL;
+	entry->ping = game->ping;
+	entry->ping_estimated = game->ping_estimated;
 	return 1;
 }
 
