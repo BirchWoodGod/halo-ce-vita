@@ -268,6 +268,15 @@ void render_enumerate_models(void)
 				centroid = render.camera.position;
 				render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
 					NONE, 0, 0);
+				/* (a Halo 2 level: as a point light draws it too, by a vertex shader of its own. Not made, it was
+				left out of the frame of a map's first shot: both guns drawn white by the passes added over it) */
+				HALO2(if (HALO2_SCRIPTS_LEVEL())
+				{
+					lighting.point_light_count = 1;
+					lighting.point_light_indices[0] = NONE;
+					render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
+						NONE, 0, 0);
+				})
 			}
 		}
 	}
