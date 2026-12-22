@@ -2615,7 +2615,8 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			long lsnd;
 			struct h2_cache_tag t;
 			unsigned char const *bytes;
-			unsigned long o;
+			unsigned char gathered[0x100 + 8 * 0x58 + 8 * 0x34];
+			unsigned long o, scan_size;
 			union { unsigned long bits; float value; } minimum, maximum_distance;
 			struct lsnd_track tracks[4];
 			long track_count;
@@ -2640,13 +2641,42 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			{
 				continue;
 			}
+			/* (an Xbox map's looping sound is made again in MCC's layout -
+			h2_xbox_tags.c -, its root apart from its tracks, 0x58 each at
+			0x24, and its detail sounds, 0x34 each at 0x2C: those gathered
+			after the root, as they lie in an MCC map's tag) */
+			scan_size = t.size;
+			if (t.size >= 0x34 && t.size <= 0x100 && setting("HALO_H2_SOUND_SCENERY_BLOCKS", 1))
+			{
+				static struct { unsigned long offset, size; } const blocks[] = { { 0x24, 0x58 }, { 0x2C, 0x34 } };
+				int b;
+
+				memcpy(gathered, bytes, t.size);
+				for (b = 0; b < 2; b++)
+				{
+					long n;
+					unsigned long elements;
+					unsigned char const *q;
+
+					if (h2_cache_block(cache, t.address + blocks[b].offset, blocks[b].size, &n, &elements) && n > 0 && n <= 8 &&
+						(elements < t.address || elements >= t.address + t.size) &&
+						scan_size + (unsigned long)n * blocks[b].size <= sizeof(gathered) &&
+						(q = (unsigned char const *)h2_cache_at(cache, elements, (unsigned long)n * blocks[b].size)) != NULL)
+					{
+						memcpy(gathered + scan_size, q, (unsigned long)n * blocks[b].size);
+						scan_size += (unsigned long)n * blocks[b].size;
+					}
+				}
+				if (scan_size > t.size)
+					bytes = gathered;
+			}
 			minimum.bits = (unsigned long)p[0x3C] | (unsigned long)p[0x3D] << 8 | (unsigned long)p[0x3E] << 16 | (unsigned long)p[0x3F] << 24;
 			maximum_distance.bits = (unsigned long)p[0x40] | (unsigned long)p[0x41] << 8 | (unsigned long)p[0x42] << 16 |
 				(unsigned long)p[0x43] << 24;
 			if (!(minimum.value > 0.f && maximum_distance.value > minimum.value && maximum_distance.value < 1000.f))
 				minimum.value = maximum_distance.value = 0.f;
 			track_count = lsnd_tracks_read(cache, lsnd, tracks, 4);
-			for (o = 0; o + 16 <= t.size; o += 4)
+			for (o = 0; o + 16 <= scan_size; o += 4)
 			{
 				unsigned long group = (unsigned long)bytes[o] | (unsigned long)bytes[o + 1] << 8 | (unsigned long)bytes[o + 2] << 16 |
 					(unsigned long)bytes[o + 3] << 24;
@@ -5335,6 +5365,13 @@ static void h2_sound_classes_halo2(boolean halo2)
 
 		sound_distance_falloff_halo2 = halo2 && setting("HALO_H2_SOUND_FALLOFF", 1);
 		dsound_sdl_falloff_halo2 = sound_distance_falloff_halo2;
+	}
+	/* (and Halo 2's Doppler shift in the SDL mixer; HALO_H2_SOUND_DOPPLER=0
+	keeps DirectSound's: a test's) */
+	{
+		extern int dsound_sdl_doppler_halo2;
+
+		dsound_sdl_doppler_halo2 = halo2 && setting("HALO_H2_SOUND_DOPPLER", 1);
 	}
 }
 

@@ -860,7 +860,8 @@ void render_particles(
 											rendered_particle[particle_run_index].particle_index,
 											thinning))
 									{
-										HALO2(boolean h2_particle_draw_mesh(struct build_sprite_data *, struct particle_definition const *, long, short, short, real_point3d const *, real_vector3d const *, real, real, real_argb_color const *, real); /* port: a Halo 2 particle's model in place of its sprite (h2_particle_draw.c) */ if (!h2_particle_draw_mesh(&sprite_data, definition, rendered_particle[particle_run_index].particle_index, particle->sequence_index, particle->frame_index, &position, &direction, particle->rotation, scale, h2_color, fade) && !render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
+										HALO2(boolean h2_particle_draw_mesh(struct build_sprite_data *, struct particle_definition const *, long, short, short, real_point3d const *, real_vector3d const *, real, real, real_argb_color const *, real); /* port: a Halo 2 particle's model in place of its sprite (h2_particle_draw.c) */ if (!h2_particle_draw_mesh(&sprite_data, definition, rendered_particle[particle_run_index].particle_index, particle->sequence_index, particle->frame_index, &position, &direction, particle->rotation, scale, h2_color, fade) &&
+											!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
 										build_sprite(
 											&sprite_data,
 											definition->sprite_orientation,

@@ -51,6 +51,19 @@ enum halo_keyboard_action
 	moves at half speed, as a stick pushed halfway does (with no key, the
 	keyboard runs, as retail) */
 	HALO_KEYBOARD_WALK,
+#ifdef HALO_HALO2
+	/* Halo 2 and Halo 3 modes' own actions, none of them Halo's: config.toml's
+	[controls_halo2] and [controls_halo3] name their keys, and the mode gives
+	them to the game's controls in one place (halo2_mode.c's
+	halo2_mode_controls_keyboard). The left hand's weapon: held over a weapon
+	it takes it, pressed it drops the one held (it never switches weapons, as
+	the switch weapon key held does); the left weapon's trigger, in place of
+	the grenade key's while two weapons are held (with no key, the grenade
+	key's, as before); Halo 3's equipment, with the flashlight key's */
+	HALO_KEYBOARD_DUAL_WIELD,
+	HALO_KEYBOARD_FIRE_LEFT,
+	HALO_KEYBOARD_EQUIPMENT,
+#endif
 	NUMBER_OF_HALO_KEYBOARD_ACTIONS
 };
 

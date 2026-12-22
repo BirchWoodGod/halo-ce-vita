@@ -34,6 +34,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "input/input.h"
 #include "input/input_abstraction.h"
 #include "../src/controller_layout.h"
+#include "halo_keyboard.h"
+#include "units/dual_wield.h"
 #endif
 #ifdef HALO_HALO2
 #include "math/real_math.h"
@@ -2569,6 +2571,112 @@ void halo2_mode_controls_buttons(
 {
 	if (halo2_mode_game() != 0)
 		controller_layout_game_buttons(buttons);
+}
+
+/* (input_abstraction.c's keyboard_controls_update) the keyboard and mouse's actions that only Halo 2 and Halo 3 have
+(halo_keyboard.h; their keys are [controls_halo2]'s and [controls_halo3]'s),
+given to the controls the game reads them from, here and nowhere else:
+- the left hand's key is the switch weapon control held, which takes a weapon
+  into the left hand and drops it (h2_dual_wield.c); by itself it never
+  switches weapons (halo2_mode_controls_dual_key);
+- the left weapon's trigger, when it has a key, is the grenade control while
+  two weapons are held, in place of the grenade key (which throws nothing
+  then); with no key the grenade key fires it, as before;
+- Halo 3's equipment key is the flashlight control, which deploys what is
+  carried (h3_equipment.c).
+Halo's own game has none of them. pad_switch: the controller's own switch
+weapon button is down. HALO_CONTROLS_LOG=1: a line each time the keys held
+change, before and after */
+static boolean halo2_controls_dual_key[MAXIMUM_GAMEPADS];
+
+unsigned long halo2_mode_controls_keyboard(
+	short controller_index,
+	unsigned long held,
+	boolean pad_switch)
+{
+	static unsigned long logged[MAXIMUM_GAMEPADS][2];
+	static int logging = -1;
+	unsigned long keys = held;
+	int game = halo2_mode_game();
+	long player_index;
+	struct player_datum *player;
+	boolean dual = FALSE;
+
+	held &= ~(FLAG(HALO_KEYBOARD_DUAL_WIELD) | FLAG(HALO_KEYBOARD_FIRE_LEFT) | FLAG(HALO_KEYBOARD_EQUIPMENT));
+	if (game == 0 || controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
+		return held;
+	halo2_controls_dual_key[controller_index] = FALSE;
+	if (TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD))
+	{
+		halo2_controls_dual_key[controller_index] = !TEST_FLAG(held, HALO_KEYBOARD_SWITCH_WEAPON) && !pad_switch;
+		held |= FLAG(HALO_KEYBOARD_SWITCH_WEAPON);
+	}
+	if (halo_keyboard_action_bound(HALO_KEYBOARD_FIRE_LEFT))
+	{
+		player_index = controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ? local_player_get_player_index(controller_index) : NONE;
+		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		dual = player && player->unit_index != NONE && dual_wield_left_weapon(player->unit_index) != NONE;
+		if (dual)
+			SET_FLAG(held, HALO_KEYBOARD_THROW_GRENADE, TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT));
+	}
+	if (game == 3 && TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT))
+		held |= FLAG(HALO_KEYBOARD_FLASHLIGHT);
+	if (logging < 0)
+		logging = getenv("HALO_CONTROLS_LOG") && atoi(getenv("HALO_CONTROLS_LOG")) ? 1 : 0;
+	if (logging && (logged[controller_index][0] != keys || logged[controller_index][1] != held))
+	{
+		logged[controller_index][0] = keys;
+		logged[controller_index][1] = held;
+		platform_log("controls %ld: player %d keys %06lx%s%s%s -> game %06lx%s%s%s%s", (long)game_time_get(), (int)controller_index, keys,
+			TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD) ? " dual_wield" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT) ? " fire_left" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT) ? " equipment" : "", held,
+			TEST_FLAG(held, HALO_KEYBOARD_SWITCH_WEAPON) ? " switch_weapon" : "",
+			TEST_FLAG(held, HALO_KEYBOARD_THROW_GRENADE) ? " throw_grenade" : "",
+			TEST_FLAG(held, HALO_KEYBOARD_FLASHLIGHT) ? " flashlight" : "",
+			halo2_controls_dual_key[controller_index] ? " (left hand only: no switch)" : dual ? " (two weapons held)" : "");
+	}
+	return held;
+}
+
+/* (h2_dual_wield.c) the controller's switch weapon control is down by the
+keyboard's left hand key alone: it takes and drops, and switches nothing */
+boolean halo2_mode_controls_dual_key(
+	short controller_index)
+{
+	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && halo2_controls_dual_key[controller_index];
+}
+
+/* (h2_hud.c's dual wield prompt) the left hand's key as the prompts show a
+key, "[LEFT SHIFT]", while they show the keyboard's (the first player's, as
+input_abstraction_port_icon_key); FALSE: the switch weapon button's picture
+or key, as before */
+boolean halo2_mode_controls_dual_prompt(
+	short local_player_index,
+	wchar_t *text,
+	long count)
+{
+	boolean input_abstraction_port_prompt_capitals(void);
+	char shown[64] = "";
+	long index;
+
+	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts() ||
+		!halo_keyboard_action_shown(HALO_KEYBOARD_DUAL_WIELD, shown, sizeof(shown)))
+	{
+		return FALSE;
+	}
+	text[0] = L'[';
+	for (index = 0; shown[index] && index < count - 3; index++)
+	{
+		char c = shown[index];
+
+		if (input_abstraction_port_prompt_capitals() && c >= 'a' && c <= 'z')
+			c = (char)(c - 'a' + 'A');
+		text[index + 1] = (wchar_t)(unsigned char)c;
+	}
+	text[index + 1] = L']';
+	text[index + 2] = 0;
+	return TRUE;
 }
 
 /* the game's layout changed on its menu: every controller's buttons */

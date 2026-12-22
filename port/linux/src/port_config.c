@@ -1539,6 +1539,26 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_unlisted,
 		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
 		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
+	/* ---- Halo 2 and Halo 3 modes' own keyboard and mouse actions
+	(halo_keyboard.h; port/linux/src/xinput_sdl.c reads them as [controls]'
+	keys, halo2_mode.c gives them to the game's controls) */
+	{ "controls_halo2.dual_wield", _config_string, "\"Left Shift\"", "HALO_H2_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo2.fire_left", _config_string, "\"\"", "HALO_H2_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo3.dual_wield", _config_string, "\"Left Shift\"", "HALO_H3_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo3.fire_left", _config_string, "\"\"", "HALO_H3_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo3.equipment", _config_string, "\"\"", "HALO_H3_KEY_EQUIPMENT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Use Halo 3's equipment. The flashlight key uses it too." },
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
