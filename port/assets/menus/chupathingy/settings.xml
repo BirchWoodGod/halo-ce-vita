@@ -73,8 +73,11 @@ ABOUT, is setup_entry.xml's. -->
 		<child widget="chupathingy/settings/picture" x="4"/>
 	</widget>
 	<!-- (a frame for each row: the Xbox's pictures where it has one for the
-	row, the keyboard, the controller, the colors and saving; the others are
-	their help alone, and CONTROLS' the profile's button settings) -->
+	row, the keyboard, the controller, the colors and saving, System Link for
+	NETWORK and the Spartan's blueprint for ADVANCED SETUP; VIDEO and AUDIO
+	blank, and CONTROLS' the profile's button settings. With the player's
+	Custom Edition ui.map, VIDEO, AUDIO and NETWORK show Halo PC's pictures
+	instead: menu_functions.c's profile_pc_picture) -->
 	<widget name="chupathingy/settings/picture" controller="1" left="288" top="85" width="279" height="202" bitmap="chupathingy/settings/pictures">
 		<data input="chupathingy settings picture"/>
 		<child widget="chupathingy/settings/about_text"/>
@@ -89,8 +92,8 @@ ABOUT, is setup_entry.xml's. -->
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\profile_options" index="1"/>
 		<frame png="ce/port/blank__0.png" width="4" height="4"/>
 		<frame png="ce/port/blank__0.png" width="4" height="4"/>
-		<frame png="ce/port/blank__0.png" width="4" height="4"/>
-		<frame png="ce/port/blank__0.png" width="4" height="4"/>
+		<frame map="ui\shell\main_menu\multiplayer_type_select\mp_options" index="2" width="471" height="236" x="2" y="0"/>
+		<frame map="ui\shell\main_menu\multiplayer_type_select\mp_options" index="3" width="420" height="210" x="22" y="0"/>
 		<frame png="ce/port/blank__0.png" width="4" height="4"/>
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\profile_options" index="4"/>
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\controller_edit\config_controller" index="4" width="279" height="279" y="34"/>

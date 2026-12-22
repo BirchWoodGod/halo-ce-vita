@@ -36,6 +36,7 @@ opened unless a profile is being edited ("close if not editing profile").
 #include "../src/ui_overlay.h"
 #include "halo_ui_pointer.h"
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +47,7 @@ boolean pc_menu_setup_open(void);
 void guide_about_open(void);
 void pc_menu_settings_about_text(char *text, int size);
 short pc_menu_settings_gamepad_frame(void);
+short pc_menu_settings_pc_frame(short frame);
 short pc_menu_settings_save(void);
 boolean menu_screens_open_in_place_of(char const *tag_name);
 void platform_log(char const *format, ...);
@@ -479,12 +481,23 @@ static void settings_render(
 	/* the row's picture (CONTROLS': the profile's button settings), and
 	ABOUT's words in its place */
 	frame = menu_settings.row == _row_controls ? pc_menu_settings_gamepad_frame() : rows[menu_settings.row].frame;
-	/* (the description's picture, where its widget has it in the description) */
+	/* (the description's picture, where its widget has it in the description;
+	Halo PC's picture of the row instead, from the player's ui.map, as the
+	widgets draw it: one to a texel from its top left, cut at the picture's
+	edges) */
 	{
 		char const *child;
+		short pc_frame = pc_menu_settings_pc_frame(frame);
+		boolean placed = pc_menu_widget_look(SETTINGS "picture", &look) &&
+			pc_menu_widget_child(SETTINGS "description", 1, &child, &picture_x, &picture_y);
 
-		if (pc_menu_widget_look(SETTINGS "picture", &look) &&
-			pc_menu_widget_child(SETTINGS "description", 1, &child, &picture_x, &picture_y))
+		if (pc_frame != NONE)
+		{
+			menu_picture_bitmap(ui_map_list_picture(pc_frame), pc_frame, (short)PICTURE_WIDTH, (short)PICTURE_HEIGHT,
+				placed ? look.x0 + picture_x : PICTURE_X, placed ? look.y0 + picture_y : PICTURE_Y, PICTURE_WIDTH,
+				PICTURE_HEIGHT, 0xFFFFFFFF);
+		}
+		else if (placed)
 		{
 			menu_widget_picture(&look, frame, picture_x, picture_y, 0xFFFFFFFF);
 		}

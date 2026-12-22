@@ -71,6 +71,7 @@ their handlers open opens.
 #include "../src/update.h"
 #ifdef HALO_GUIDE
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 #endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
@@ -1812,6 +1813,27 @@ the seven rows' (FRAME_ORDERS) the Xbox's five of the button settings */
 #define PROFILE_GAMEPAD_FRAME 2
 #define PROFILE_FIRST_LAYOUT_FRAME 7
 
+/* Halo PC's pictures for the rows the Xbox's map has none for, by their
+frames: VIDEO's monitor, AUDIO's speakers, NETWORK's tower and SAVE's tower
+with an arrow, from the player's Custom Edition ui.map
+(ui_map_list_profile_picture_index); NONE for a row that keeps its own */
+static short const profile_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6, 8 };
+
+/* the picture's frame made Halo PC's picture of its row, when the row has
+one (pc_frames, by frame) and the player's files have it: its own frame
+(blank, or the Xbox's picture) otherwise */
+static void profile_pc_picture(struct widget_instance *picture, short const *pc_frames, short count)
+{
+	short frame = picture->animation.current_frame_index;
+	short pc_frame;
+
+	if (frame < 0 || frame >= count || pc_frames[frame] == NONE)
+		return;
+	pc_frame = ui_map_list_profile_picture_index(pc_frames[frame]);
+	if (pc_frame != NONE)
+		picture->animation.current_frame_index = pc_frame;
+}
+
 /* "port gamepad layout preview" (the picture's own): on CONTROLS' row, the
 edited profile's button settings */
 static void profile_gamepad_layout(struct widget_instance *picture)
@@ -1819,6 +1841,7 @@ static void profile_gamepad_layout(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 	short frame = picture->animation.current_frame_index;
 
+	profile_pc_picture(picture, profile_pc_frames, (short)NUMBEROF(profile_pc_frames));
 	if (frame == PROFILE_GAMEPAD_FRAME ||
 		(frame >= PROFILE_FIRST_LAYOUT_FRAME && frame < PROFILE_FIRST_LAYOUT_FRAME + _button_preset_bumper_jumper))
 	{
@@ -1839,6 +1862,10 @@ which CONTROLS' row shows for the edited profile. Without ADVANCED SETUP
 the rows after it keep their frames and words
 (pc_menu_settings_description_index, below) */
 #define CHUPATHINGY_FIRST_LAYOUT_FRAME 9
+
+/* Halo PC's pictures for its rows (profile_pc_picture): VIDEO's monitor,
+AUDIO's speakers, and NETWORK's tower in place of the Xbox's System Link */
+static short const chupathingy_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6 };
 
 /* ABOUT's row (the picture's frame for it is blank): this build and the
 project, in the picture's place (its about_text) */
@@ -2042,6 +2069,16 @@ void pc_menu_settings_about_text(char *text, int size)
 		version, platform);
 }
 
+/* the overlay's SETTINGS (menu_settings.c): Halo PC's picture of a row, by
+its frame, as the widgets' picture shows it (profile_pc_picture): a frame
+for ui_map_list_picture, or NONE for the row's own */
+short pc_menu_settings_pc_frame(short frame)
+{
+	if (frame < 0 || frame >= (short)NUMBEROF(chupathingy_pc_frames) || chupathingy_pc_frames[frame] == NONE)
+		return NONE;
+	return ui_map_list_profile_picture_index(chupathingy_pc_frames[frame]);
+}
+
 short pc_menu_settings_gamepad_frame(void)
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
@@ -2076,6 +2113,7 @@ static void chupathingy_settings_picture(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
 	chupathingy_settings_about(picture);
+	profile_pc_picture(picture, chupathingy_pc_frames, (short)NUMBEROF(chupathingy_pc_frames));
 	if (picture->animation.current_frame_index == PROFILE_GAMEPAD_FRAME)
 	{
 		if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
