@@ -21,7 +21,7 @@ runs:
           tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
           tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
           tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
-          tools/test_assert_side_effects.py tools/test_titles.py \
+          tools/test_assert_side_effects.py tools/test_titles.py tools/test_online_off_table.py \
           tools/test_clips_vaapi.py tools/test_opensauce_initc.py tools/test_bgfx_backend_order.py \
           tools/test_title_overrides.py
     # (the small tests of single fixes: each reads the code or builds a few of
@@ -47,7 +47,10 @@ runs:
           tools/test_server_lua.py tools/test_server_ops.py tools/test_sound_listener_leave.py \
           tools/test_split_screen_blur.py tools/test_split_screen_join.py tools/test_starting_grenades.py \
           tools/test_state_trace_diff.py tools/test_time_remaining.py tools/test_too_many_lights.py \
-          tools/test_unit_lost_child.py tools/test_voice_cut_fade.py
+          tools/test_unit_lost_child.py tools/test_voice_cut_fade.py \
+          tools/test_service_record.py tools/test_safety_net.py tools/test_gamepad_ports.py \
+          tools/test_spv3_update_page.py tools/test_cache_copy_header.py tools/test_android_raw_hid.py \
+          tools/test_coop_private.py
     # (the settings' table and config.toml handling, for every kind of
     # build; a script, not a pytest module: tools/test_port_config.py)
     - shell: bash

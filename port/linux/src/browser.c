@@ -3500,7 +3500,12 @@ static long time_anchor(const struct browser_ping_anchor *anchor)
 		posix_socket_set_nonblocking(socket, 1);
 		memset(&to, 0, sizeof(to));
 		to.sin_family = AF_INET;
+#ifdef HALO_BIG_ENDIAN
+		/* (network byte order is a big-endian console's own) */
+		to.sin_port = anchor->port;
+#else
 		to.sin_port = (unsigned short)(anchor->port << 8 | anchor->port >> 8);
+#endif
 		to.sin_addr.s_addr = address;
 		start = p2p_now();
 		write[0] = socket;
