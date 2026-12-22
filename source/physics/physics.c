@@ -481,6 +481,7 @@ static short get_material_type(
 				material_type = NONE;
 			}
 		}
+		HALO2({ extern short h3_spec_vehicle_ground_material(long object_index, short material_type); /* port: a Halo 3 level's ground is one ground to a vehicle (h3_spec_vehicles.c) */ material_type = h3_spec_vehicle_ground_material(object_index, material_type); })
 	}
 
 	return material_type;

@@ -55,8 +55,11 @@ agree with Halo 2's meaning, else "?" and left alone):
   maximum range (the rocket's 175, Halo 2's), 0x1F0 impact damage, 0x224 air
   gravity scale, 0x228/0x22C air damage range (the rocket's 0..150, Halo 2's),
   0x230 water gravity, 0x234/0x238 water damage range, 0x23C/0x240 initial and
-  final velocity, 0x244/0x248 guided angular velocity, 0x24C/0x250
-  acceleration range - Halo 2's projectile 0xC0 further;
+  final velocity, 0x24C/0x250 guided angular velocity (the needler's 50 and
+  60 degrees a second, the plasma rifle's and the spike rifle's none), 0x254
+  a third such rate, 0x258/0x25C acceleration range (the spike rifle's
+  0..6, the brute shot's 6..15) - Halo 2's projectile 0xC0 further but for
+  these two pairs, 8 and 0xC more;
 - jpt!: Halo 2's to 0x48 (0x14 flags - bit 1 headshots -, 0x1C minimum, 0x20
   and 0x24 bounds, 0x40 instantaneous acceleration), 0x50 category sid.
 */
@@ -156,8 +159,8 @@ enum
 	H3W_PROJ_WATER_GRAVITY_H3 = 0x230,
 	H3W_PROJ_WATER_DAMAGE_RANGE_H3 = 0x234,
 	H3W_PROJ_VELOCITY_H3 = 0x23C,
-	H3W_PROJ_GUIDED_H3 = 0x244,
-	H3W_PROJ_ACCELERATION_RANGE_H3 = 0x24C,
+	H3W_PROJ_GUIDED_H3 = 0x24C,
+	H3W_PROJ_ACCELERATION_RANGE_H3 = 0x258,
 
 	/* (a damage effect: 0/4 its radius - falloff, cutoff -, 0x18 its core
 	radius, as Halo 2's and this engine's) */
@@ -1565,6 +1568,123 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 
 /* ---------- private code: the weapon */
 
+/* the name of a Halo 3 global material's parent (the globals' materials, 0x170 each: name 0, the parent's name 4);
+NULL: no such material, or no parent */
+H2_ALIGN static char const *h3w_material_parent(struct h3_cache *cache, char const *material)
+{
+	long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &elements))
+		return NULL;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long at = elements + 0x170 * (unsigned long)i;
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, at));
+
+		if (name && !strcmp(name, material))
+			return h3_cache_string(cache, h3_cache_read32(cache, at + 4));
+	}
+	return NULL;
+}
+
+/* a Halo 3 projectile's (its proj at address) material responses - what it
+does where it lands, by what it lands on - and the one each of this
+engine's material types gets: the block at 0x270 (0x40 each: flags 0, the
+response 2, the material's name 4, the potential response 0xC and its flags
+0xE, its chance 0x10, between angles 0x14 and velocities 0x1C, what scales
+its effects 0x24, angular noise 0x28, velocity noise 0x2C, initial friction
+0x30, maximum distance 0x34, parallel and perpendicular friction 0x38 -
+Halo 2's fields less its two effects). A type's response is the one named
+for the material standing for it (h2_effects.c's first name), else for its
+parent, and so on up, else the projectile's "default_material" one, else
+none: an impact. Halo 3's parallel friction slows the motion along the
+surface and its perpendicular friction the motion into it, the other way
+round from this engine's two (which are named for the surface's normal).
+HALO_H3_RESPONSES=0: none read (the stand-in's kept, as before).
+HALO_H3_RESPONSES_LOG=1: each one logged */
+H2_ALIGN static void h3w_responses_read(struct h3_cache *cache, unsigned long address, char const *name, struct h2w_responses *out)
+{
+	char names[H2W_MAXIMUM_RESPONSES][48];
+	long count, i;
+	unsigned long block;
+	short type;
+	signed char fallback = H2W_RESPONSE_NONE;
+	boolean log = getenv("HALO_H3_RESPONSES_LOG") != NULL;
+
+	memset(out, 0, sizeof(*out));
+	for (type = 0; type < H2W_MATERIAL_TYPES; type++)
+		out->of_type[type] = H2W_RESPONSE_STAND_IN;
+	if ((getenv("HALO_H3_RESPONSES") && !atoi(getenv("HALO_H3_RESPONSES"))) ||
+		!h3_cache_block(cache, address + 0x270 + h3w_object_shift(cache), 0x40, &count, &block) || count < 1)
+	{
+		return;
+	}
+	for (i = 0; i < count && i < H2W_MAXIMUM_RESPONSES; i++)
+	{
+		unsigned long at = block + 0x40 * (unsigned long)i;
+		struct h2w_response *o = &out->responses[i];
+		char const *material;
+
+		o->flags = (unsigned short)h3_cache_read16(cache, at);
+		o->response = h3_cache_read16(cache, at + 2);
+		material = h3_cache_string(cache, h3_cache_read32(cache, at + 4));
+		snprintf(names[i], sizeof(names[i]), "%s", material ? material : "");
+		o->material = (short)i;
+		o->potential = h3_cache_read16(cache, at + 0xC);
+		o->potential_flags = (unsigned short)h3_cache_read16(cache, at + 0xE);
+		o->chance = h3_cache_readf(cache, at + 0x10);
+		o->angles[0] = h3_cache_readf(cache, at + 0x14);
+		o->angles[1] = h3_cache_readf(cache, at + 0x18);
+		o->velocities[0] = h3_cache_readf(cache, at + 0x1C);
+		o->velocities[1] = h3_cache_readf(cache, at + 0x20);
+		o->scale_by = h3_cache_read16(cache, at + 0x24);
+		o->angular_noise = h3_cache_readf(cache, at + 0x28);
+		o->velocity_noise = h3_cache_readf(cache, at + 0x2C);
+		o->initial_friction = h3_cache_readf(cache, at + 0x30);
+		o->maximum_distance = h3_cache_readf(cache, at + 0x34);
+		o->frictions[0] = h3_cache_readf(cache, at + 0x3C);
+		o->frictions[1] = h3_cache_readf(cache, at + 0x38);
+		if (!strcmp(names[i], "default_material"))
+			fallback = (signed char)i;
+		if (log)
+			platform_log("h3 weapons: %s: on %s: response %d (flags %x), potential %d (flags %x) chance %.2f between %.1f..%.1f deg and "
+				"%.1f..%.1f wu/s, noise %.1f deg %.2f wu/s, friction %.2f / %.2f %.2f, distance %.2f", name, names[i], (int)o->response,
+				(unsigned)o->flags, (int)o->potential, (unsigned)o->potential_flags, o->chance, o->angles[0] * 57.29578f, o->angles[1] * 57.29578f,
+				o->velocities[0], o->velocities[1], o->angular_noise * 57.29578f, o->velocity_noise, o->initial_friction, o->frictions[1],
+				o->frictions[0], o->maximum_distance);
+	}
+	out->count = (short)i;
+	if (count > H2W_MAXIMUM_RESPONSES)
+		platform_log("h3 weapons: %s: %ld material responses: the first %d kept", name, count, (int)H2W_MAXIMUM_RESPONSES);
+	for (type = 0; type < H2W_MATERIAL_TYPES; type++)
+	{
+		char const *want = h2fx_material_stand_in(type, 0);
+		long depth;
+
+		/* (a type no material name stands for keeps the stand-in's) */
+		if (!want)
+			continue;
+		out->of_type[type] = fallback;
+		/* (the material's own, else its parent's, and so on up) */
+		for (depth = 0; depth < 16 && want && want[0]; depth++)
+		{
+			for (i = 0; i < out->count && strcmp(names[i], want); i++)
+				;
+			if (i < out->count)
+			{
+				out->of_type[type] = (signed char)i;
+				break;
+			}
+			want = h3w_material_parent(cache, want);
+		}
+		if (log)
+			platform_log("h3 weapons: %s: material type %d (%s): %s", name, (int)type, h2fx_material_stand_in(type, 0),
+				out->of_type[type] >= 0 ? names[(long)out->of_type[type]] : "none");
+	}
+}
+
 /* a Halo 3 projectile's fields (its proj at tag) */
 H2_ALIGN static void h3w_projectile_read(struct h3_cache *cache, long tag, struct h2w_projectile *p)
 {
@@ -1601,12 +1721,19 @@ H2_ALIGN static void h3w_projectile_read(struct h3_cache *cache, long tag, struc
 	p->velocity[1] = h3_cache_readf(cache, a + H3W_PROJ_VELOCITY + 4);
 	p->guided_angular_velocity[0] = h3_cache_readf(cache, a + H3W_PROJ_GUIDED);
 	p->guided_angular_velocity[1] = h3_cache_readf(cache, a + H3W_PROJ_GUIDED + 4);
+	/* (a third rate after the two, 50 degrees a second on the needler's and on the overcharged plasma pistol's bolt: that
+	bolt's two are 2, and it turns up to 1.7 degrees a tick to its target in the game, as this rate has it) */
+	p->guided_angular_velocity[0] = MAX(p->guided_angular_velocity[0], h3_cache_readf(cache, a + H3W_PROJ_GUIDED + 8));
+	p->guided_angular_velocity[1] = MAX(p->guided_angular_velocity[1], p->guided_angular_velocity[0]);
 	p->acceleration_range[0] = h3_cache_readf(cache, a + H3W_PROJ_ACCELERATION_RANGE);
 	p->acceleration_range[1] = h3_cache_readf(cache, a + H3W_PROJ_ACCELERATION_RANGE + 4);
 	platform_log("h3 weapons: %s: flags %lx, timer %d %.2f..%.2f, range %.0f, velocity %.1f..%.1f over %.2f..%.2f, damage range %.1f..%.1f, "
-		"gravity %.2f, collision radius %.3f", tag_short_name(h3_cache_tag_name(cache, tag)), p->flags, (int)p->timer_starts, p->timer[0],
+		"gravity %.2f, guided %.1f..%.1f deg/s, collision radius %.3f, minimum speed %.2f", tag_short_name(h3_cache_tag_name(cache, tag)),
+		p->flags, (int)p->timer_starts, p->timer[0],
 		p->timer[1], p->maximum_range, p->velocity[0], p->velocity[1], p->acceleration_range[0], p->acceleration_range[1],
-		p->air_damage_range[0], p->air_damage_range[1], p->air_gravity_scale, p->collision_radius);
+		p->air_damage_range[0], p->air_damage_range[1], p->air_gravity_scale, p->guided_angular_velocity[0] * 57.29578f,
+		p->guided_angular_velocity[1] * 57.29578f, p->collision_radius, p->minimum_velocity);
+	h3w_responses_read(cache, a, tag_short_name(h3_cache_tag_name(cache, tag)), &p->responses);
 }
 
 /* a Halo 3 damage effect's bounds (minimum, lower, upper), acceleration and

@@ -2722,6 +2722,38 @@ static boolean gp_test_command(char const *command)
 		else
 			platform_log("gp %ld: aigive %s: no AI or no weapon", (long)game_time_get(), weapon_name);
 	}
+	else if (!strncmp(command, "look ", 5))
+	{
+		/* ("look YAW PITCH": the look turned to these angles, degrees) */
+		void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+		float yaw = 0.0f, pitch = 0.0f;
+		real_vector3d to;
+
+		sscanf(command + 5, "%f %f", &yaw, &pitch);
+		yaw *= 0.017453292f;
+		pitch *= 0.017453292f;
+		to.i = cosf(yaw) * cosf(pitch);
+		to.j = sinf(yaw) * cosf(pitch);
+		to.k = sinf(pitch);
+		player_control_set_facing(0, &to);
+	}
+	else if (!strcmp(command, "surface"))
+	{
+		/* ("surface": what a round along the look would land on - the point, the surface's collision material and its material type) */
+		real_point3d eye;
+		real_vector3d along;
+		struct collision_result hit;
+
+		unit_get_camera_position(unit_index, &eye);
+		scale_vector3d(&((struct unit_datum *)unit)->unit.looking_vector, 100.0f, &along);
+		if (collision_test_vector(_collision_test_for_projectiles_flags, &eye, &along, unit_index, &hit))
+		{
+			struct object_datum *object = hit.type == _collision_result_object ? object_try_and_get(hit.object_index) : NULL;
+
+			platform_log("gp %ld surface: %.2f %.2f %.2f, %s, collision material %d, type %d", (long)game_time_get(), hit.point.x, hit.point.y,
+				hit.point.z, object ? tag_get_name(object->definition_index) : "the level", (int)hit.material_index, (int)hit.material_type);
+		}
+	}
 	else if (!strcmp(command, "lookpark"))
 	{
 		/* ("lookpark", h3-build9: the look turned to the middle of the vehicle parkfront made - the laser on vehicles) */

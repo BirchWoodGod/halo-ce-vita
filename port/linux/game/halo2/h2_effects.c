@@ -7329,6 +7329,13 @@ H2_ALIGN static short h2fx_surface_material(char const *name)
 	return NONE;
 }
 
+/* (h3_level.c) the same for a Halo 3 global material's name: Halo 3 names
+its materials as Halo 2 does */
+H2_ALIGN short h2_effects_surface_material(char const *name)
+{
+	return name ? h2fx_surface_material(name) : NONE;
+}
+
 /* (after the shaders are written) the level's environment shaders' material
 types from Halo 2's shaders' material names (h2_level.c writes every one
 metal: impacts on sand threw sparks); HALO_H2_NO_SURFACE_MATERIALS: as made */

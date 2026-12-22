@@ -543,6 +543,14 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
 	unsigned long group_tag, int albedo);
 
+enum
+{
+	H3_LEVEL_COLLISION_MATERIALS = 1024,
+	H3_OBJECT_COLLISION_MATERIALS = 64,
+	H3_OBJECT_MATERIAL_TYPES = 32,         /* (MAXIMUM_MATERIALS_PER_COLLISION_MODEL) */
+	H3_OBJECT_MATERIAL_METAL = 7,          /* (thick metal) */
+};
+
 struct material
 {
 	short shader;
@@ -721,6 +729,10 @@ struct build
 
 	long material_count;
 	short *material_shader;
+	/* (the structure's collision materials' types of this engine's, NONE none: bsp_write; its instanced geometry's
+	surfaces name them too) */
+	signed char collision_types[H3_LEVEL_COLLISION_MATERIALS];
+	long collision_type_count;
 	struct shader shaders[MAXIMUM_SHADERS];
 	long shader_count;
 	struct bitmap *bitmaps;
@@ -855,6 +867,9 @@ struct build
 		boolean geometry_open;
 		struct collision_bsp collision;
 		long collision_bsps_left_out;   /* (the object's others) */
+		/* (its collision's materials' types of this engine's, NONE as it was: prop_collision_types) */
+		signed char collision_types[H3_OBJECT_COLLISION_MATERIALS];
+		long collision_type_count;
 		/* (round 6: a giant's other collision BSPs - the Scarab's legs, its
 		turret's -, each in the model's space at its node's default place:
 		written as more BSPs of the collision model's one node) */
@@ -10116,6 +10131,43 @@ done:
 
 /* this engine's collision BSP (0x60 bytes) at field from a Halo 3 one (its
 arrays read), its surfaces' material material unless NONE */
+/* (h2_effects.c) this engine's material type of a material's name, NONE */
+short h2_effects_surface_material(char const *name);
+
+/* the name of a global material by its index (matg's, 0x464, 0x170 each, the name first: h3_weapons.c), NULL none */
+H3_ALIGN static char const *global_material_name(struct h3_cache *cache, short index)
+{
+	long matg = index >= 0 ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count = 0;
+	unsigned long materials = 0;
+	struct h3_cache_tag t;
+
+	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &materials) ||
+		index >= count)
+	{
+		return NULL;
+	}
+	return h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)index));
+}
+
+/* this engine's material type of each of the structure BSP's collision materials, by its global material (its index at 0x10,
+physics-objects.md PO-8a): before the instanced geometry's objects and the BSP are written, which both take them */
+H3_ALIGN static void structure_material_types(struct build *build)
+{
+	long count, i;
+	unsigned long elements;
+
+	build->collision_type_count = 0;
+	if (getenv("HALO_H3_NO_SURFACE_MATERIALS") ||
+		!h3_cache_block(build->cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
+	{
+		return;
+	}
+	for (i = 0; i < count && i < H3_LEVEL_COLLISION_MATERIALS; i++)
+		build->collision_types[i] = (signed char)h2_effects_surface_material(global_material_name(build->cache,
+			(short)h3_cache_read16(build->cache, elements + H3_COLLISION_MATERIAL_SIZE * (unsigned long)i + 0x10)));
+	build->collision_type_count = i;
+}
+
 /* (h3-play) the structure BSP's collision materials that are seam sealers
 (their render method's name holds "seamsealer"/"seam_sealer"): Halo 3 has
 the BSPs on both sides of a seam loaded and its collision lets the player
@@ -10305,6 +10357,10 @@ H3_ALIGN static boolean h3_seam_floor(struct collision_bsp const *bsp, unsigned 
 	return FALSE;
 }
 
+/* (an object's collision made: the index among its made materials each of its source's has - objects_write) */
+static __thread signed char const *collision_remap;
+static __thread long collision_remap_count;
+
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
 	short material, long material_count, float scale)
 {
@@ -10378,7 +10434,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 			o[9] = 0xFF;
 			breakable += (s[14] & 8) != 0;
 			if (material != NONE)
-				m = material;
+				m = m >= 0 && m < collision_remap_count ? collision_remap[m] : material;
 			else if (m < 0 || m >= material_count)
 				m = 0;
 			write16(o + 10, m);
@@ -10457,7 +10513,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		o[9] = 0xFF;
 		breakable += (s[10] & 8) != 0;
 		if (material != NONE)
-			m = material;
+			m = m >= 0 && m < collision_remap_count ? collision_remap[m] : material;
 		else if (m < 0 || m >= material_count)
 			m = 0;
 		write16(o + 10, m);
@@ -11886,28 +11942,30 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (shader == NONE)
 			shader = 0;
 		region_reference(r, field + 20 * i, build->shaders[shader].group, ids->first_shader + ((unsigned long)shader << 16) + shader);
-		/* (object physics round 1b: the material's friction for the crates - its global material's, physics-objects.md
-		PO-8a: the collision material's global material index at 0x10 into matg's global materials (0x464, 0x170 each, the
-		name first, h3_weapons.c) - in the made collision material's pad word, 0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
-		if (i < count && h3_objphys_wanted())
+		/* (the collision material's type of this engine's, what a hit on the surface reads: structure_material_types. Left 0
+		every hit on a Halo 3 level was dirt: a needle stuck in a concrete floor it bounces off, and metal and glass threw
+		dirt. HALO_H3_NO_SURFACE_MATERIALS: left so) */
+		if (i < count)
 		{
-			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10);
-			long matg = h3_cache_find_tag(cache, 'matg', NULL), materials = 0;
-			unsigned long materials_at = 0;
-			struct h3_cache_tag mt;
-			char const *material = NULL;
-			float friction;
+			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10), type;
+			char const *material = global_material_name(cache, global);
 
-			if (global >= 0 && matg != NONE && h3_cache_tag_get(cache, matg, &mt) && mt.address &&
-				h3_cache_block(cache, mt.address + 0x464, 0x170, &materials, &materials_at) && global < materials)
+			type = i < build->collision_type_count ? build->collision_types[i] : NONE;
+			if (type != NONE)
+				write16(region_at(r, field + 20 * i + 18), (unsigned short)type);
+			if (getenv("HALO_H3_MATERIAL_LOG"))
+				platform_log("h3 level: collision material %ld: global material %d %s, type %d", i, (int)global, material ? material : "(none)", (int)type);
+			/* (object physics round 1b: the material's friction for the crates, in the made collision material's pad word,
+			0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
+			if (h3_objphys_wanted())
 			{
-				material = h3_cache_string(cache, h3_cache_read32(cache, materials_at + 0x170 * (unsigned long)global));
+				float friction = h3_objphys_material_friction(material);
+
+				write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
+				if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+					platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
+						material ? material : "(none)", friction);
 			}
-			friction = h3_objphys_material_friction(material);
-			write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
-			if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
-				platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
-					material ? material : "(none)", friction);
 		}
 	}
 
@@ -17619,8 +17677,49 @@ H3_ALIGN static boolean node_place(struct h3_cache *cache, unsigned long nodes, 
 	return TRUE;
 }
 
-H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long collision_tag, long model)
+/* an object's collision materials' types: a collision model's materials (0x14, 4 each: the name) are named in its model's
+(hlmt's 0x7C, 0x14 each: the name, its global material's name at 0xC and index at 0x10), and that is what a hit on it reads */
+H3_ALIGN static void prop_collision_types(struct h3_cache *cache, struct prop *prop, unsigned long collision, unsigned long hlmt)
 {
+	long count, named, i, k;
+	unsigned long materials, names;
+
+	prop->collision_type_count = 0;
+	if (getenv("HALO_H3_NO_SURFACE_MATERIALS") || !h3_cache_block(cache, collision + 0x14, 4, &count, &materials) ||
+		!h3_cache_block(cache, hlmt + 0x7C, 0x14, &named, &names))
+	{
+		return;
+	}
+	for (i = 0; i < count && i < H3_OBJECT_COLLISION_MATERIALS; i++)
+	{
+		unsigned long name = h3_cache_read32(cache, materials + 4 * (unsigned long)i);
+
+		prop->collision_types[i] = NONE;
+		for (k = 0; k < named; k++)
+		{
+			unsigned long at = names + 0x14 * (unsigned long)k;
+
+			if (h3_cache_read32(cache, at) == name)
+			{
+				short index = (short)h3_cache_read16(cache, at + 0x10);
+				char const *material = h3_cache_string(cache, h3_cache_read32(cache, at + 0xC));
+
+				if (!material || !material[0])
+					material = global_material_name(cache, index);
+				prop->collision_types[i] = (signed char)h2_effects_surface_material(material);
+				if (getenv("HALO_H3_MATERIAL_LOG"))
+					platform_log("h3 level: %s: collision material %ld (%s): global material %d %s, type %d", prop->name, i,
+						h3_cache_string(cache, name), (int)index, material ? material : "(none)", (int)prop->collision_types[i]);
+				break;
+			}
+		}
+	}
+	prop->collision_type_count = i;
+}
+
+H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, unsigned long hlmt, long model)
+{
+	long collision_tag = h3_cache_reference(build->cache, hlmt + 0x10);
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag c, m;
 	long region_count, r, node_count = 0, best_surfaces = 0, considered = 0;
@@ -17631,6 +17730,7 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 
 	if (!h3_cache_tag_get(cache, collision_tag, &c) || !h3_cache_block(cache, c.address + 0x20, 0x10, &region_count, &regions))
 		return;
+	prop_collision_types(cache, prop, c.address, hlmt);
 	if (h3_cache_tag_get(cache, model, &m))
 		h3_cache_block(cache, m.address + H3_MODE_NODES, 0x60, &node_count, &nodes);
 	for (r = 0; r < region_count; r++)
@@ -18986,7 +19086,7 @@ H3_ALIGN static void props_find(struct build *build)
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 				{
 					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 					prop_collision_machine = FALSE;
 				}
 				prop->equipment_kind = (short)(equipment_kind + 1);
@@ -19144,7 +19244,7 @@ H3_ALIGN static void props_find(struct build *build)
 							placed->equipment_kind = (short)(equipment_kind + 1);
 							placed->equipment_role = 1;
 							if (h3_equipment_deployed_collides(equipment_kind) && !placed->collision.counts[0])
-								prop_collision(build, placed, h3_cache_reference(cache, dh.address + 0x10), dm);
+								prop_collision(build, placed, dh.address, dm);
 						}
 					}
 					if (!known && h3_cache_tag_get(cache, equipment_deployed, &dt) &&
@@ -19163,7 +19263,7 @@ H3_ALIGN static void props_find(struct build *build)
 						deployed->equipment_kind = (short)(equipment_kind + 1);
 						deployed->equipment_role = 1;
 						if (h3_equipment_deployed_collides(equipment_kind))
-							prop_collision(build, deployed, h3_cache_reference(cache, dh.address + 0x10), dm);
+							prop_collision(build, deployed, dh.address, dm);
 						prop_shaders_ask(build, dm);
 						prop_animate(build, deployed, dm);
 					}
@@ -19367,7 +19467,7 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->forge_kind = TRUE;
 				prop->equipment_kind = (short)(kind + 1);
 				if (forge_palettes[f] != 0x1F8)
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 				prop_shaders_ask(build, model);
 				added++;
 				/* (what the equipment deploys, as the placed equipment's) */
@@ -19394,7 +19494,7 @@ H3_ALIGN static void props_find(struct build *build)
 						d->equipment_kind = (short)(kind + 1);
 						d->equipment_role = 1;
 						if (h3_equipment_deployed_collides(kind))
-							prop_collision(build, d, h3_cache_reference(cache, dh.address + 0x10), dm);
+							prop_collision(build, d, dh.address, dm);
 						prop_shaders_ask(build, dm);
 						prop_animate(build, d, dm);
 					}
@@ -19443,7 +19543,7 @@ H3_ALIGN static void props_find(struct build *build)
 					/* (round 5: a turned node's BSP too, turned - the Scarab's are
 					all on turned nodes. HALO_H3_GIANT_TURNED=0: unturned ones only) */
 					prop_collision_turned_wanted = !(getenv("HALO_H3_GIANT_TURNED") && !atoi(getenv("HALO_H3_GIANT_TURNED")));
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 					prop_collision_turned_wanted = FALSE;
 				}
 				prop_shaders_ask(build, model);
@@ -20659,6 +20759,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		return build_fail(build, "out of memory"), FALSE;
 	for (i = 0; i < count; i++)
 		build->material_shader[i] = shader_for(build, h3_cache_reference(cache, elements + H3_MATERIAL_SIZE * i));
+	structure_material_types(build);
 	if (h3_cache_block(cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
 	{
 		for (i = 0; i < count; i++)
@@ -24909,6 +25010,44 @@ H3_ALIGN static long key_extra_nodes(struct build const *build, struct object_ke
 	return build->props[key->prop].more_collision_count;
 }
 
+/* an object's made collision materials: the types its surfaces have (types, at most H3_OBJECT_MATERIAL_TYPES: how many)
+and which of them each of its source's materials is (remap). A material of no type of its own is metal, as all were */
+H3_ALIGN static long object_material_types(struct build const *build, struct object_key const *key, short *types, signed char *remap, long *remap_count)
+{
+	struct prop const *prop = key->prop != NONE ? &build->props[key->prop] : NULL;
+	signed char const *from = prop ? prop->collision_types : build->collision_types;
+	long count = prop ? prop->collision_type_count : build->collision_type_count, made = 0, b, i, k;
+
+	memset(remap, -1, H3_LEVEL_COLLISION_MATERIALS);
+	for (b = -1; b < (prop ? prop->more_collision_count : 0); b++)
+	{
+		struct collision_bsp const *bsp = b < 0 ? key_collision(build, key) : &prop->more_collision[b];
+
+		for (i = 0; bsp && bsp->arrays[5] && i < bsp->counts[5]; i++)
+		{
+			short m = read16(bsp->arrays[5] + COLLISION_SIZE(bsp, 5) * i + (bsp->large ? 8 : 4)), type;
+
+			if (m < 0 || m >= count || remap[m] >= 0)
+				continue;
+			type = from[m] != NONE ? from[m] : H3_OBJECT_MATERIAL_METAL;
+			for (k = 0; k < made && types[k] != type; k++)
+				;
+			if (k == made && made < H3_OBJECT_MATERIAL_TYPES)
+				types[made++] = type;
+			remap[m] = (signed char)(k < made ? k : 0);
+		}
+	}
+	for (i = 0; i < count; i++)
+	{
+		if (remap[i] < 0)
+			remap[i] = 0;
+	}
+	*remap_count = count;
+	if (!made)
+		types[made++] = H3_OBJECT_MATERIAL_METAL;
+	return made;
+}
+
 /* the instanced geometry's objects written: each slot's collision model
 (its definition's BSP at its scale), each model, each slot's object, the
 scenario's palettes and placements; the models' vertices and strips in the
@@ -24931,6 +25070,9 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 		struct object_key const *key = &build->keys[build->slot_key[i]];
 		unsigned long root, field, nodes;
 		static unsigned long const collision_nulls[] = { 0x70, 0x84, 0x98, 0xA8, 0xBC, 0x188, 0x198, 0x1A8 };
+		short types[H3_OBJECT_MATERIAL_TYPES];
+		signed char remap[H3_LEVEL_COLLISION_MATERIALS];
+		long type_count;
 
 		if (layout->slot_collision[i] == NONE)
 			continue;
@@ -24939,13 +25081,20 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 		for (k = 0; k < (long)(sizeof(collision_nulls) / sizeof(collision_nulls[0])); k++)
 			region_reference(tags, root + collision_nulls[k], 0, 0xFFFFFFFFUL);
 		writef(region_at(tags, root + 0x08), 1.0f);
-		field = region_block(tags, root + 0x234, 1, 72);
+		type_count = object_material_types(build, key, types, remap, &collision_remap_count);
+		collision_remap = remap;
+		field = region_block(tags, root + 0x234, type_count, 72);
 		if (tags->b.failed)
 			return;
-		memcpy(region_at(tags, field), "default", 8);
-		write16(region_at(tags, field + 0x24), 7);
-		writef(region_at(tags, field + 0x2C), 1.0f);
-		writef(region_at(tags, field + 0x3C), 1.0f);
+		for (k = 0; k < type_count; k++)
+		{
+			unsigned long at = field + 72 * (unsigned long)k;
+
+			memcpy(region_at(tags, at), "default", 8);
+			write16(region_at(tags, at + 0x24), (unsigned short)types[k]);
+			writef(region_at(tags, at + 0x2C), 1.0f);
+			writef(region_at(tags, at + 0x3C), 1.0f);
+		}
 		field = region_block(tags, root + 0x240, 1, 84);
 		if (tags->b.failed)
 			return;
@@ -25021,6 +25170,9 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 			}
 		}
 	}
+
+	collision_remap = NULL;
+	collision_remap_count = 0;
 
 	/* models: their vertices and strips in the tag data, a buffer each */
 	{

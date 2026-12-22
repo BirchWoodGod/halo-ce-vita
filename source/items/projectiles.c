@@ -1641,7 +1641,7 @@ static void projectile_collision(
 		material_response = &default_projectile_material_response;
 	}
 
-	impact_velocity = -dot_product3d(new_velocity, &collision->plane.n) + real_random_range(-material_response->velocity_noise, 0.0f);
+	impact_velocity = -dot_product3d(new_velocity, &collision->plane.n) + real_random_range(-material_response->velocity_noise, 0.0f); HALO2({ extern real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity); /* port: a Halo 3 response's speeds are the whole speed's (h3_spec_weapons.c) */ impact_velocity = h3_spec_impact_velocity(projectile_index, new_velocity, impact_velocity); })
 	impact_angle = angle_between_vectors3d(new_velocity, &collision->plane.n) - _pi / 2.f +
 		real_random_range(-material_response->angular_noise, material_response->angular_noise);
 
@@ -1773,7 +1773,7 @@ static void projectile_collision(
 	if (response != _projectile_material_response_attach &&
 		magnitude_squared3d(new_velocity) < definition->projectile.minimum_velocity * definition->projectile.minimum_velocity)
 	{
-		projectile_set_action(projectile_index, _projectile_action_detonate);
+		projectile_set_action(projectile_index, _projectile_action_detonate); HALO2({ extern boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes); /* port: a Halo 3 round too slow to bounce does as its surface's other response (h3_spec_weapons.c) */ if (h3_spec_slow_bounce_ends(response == _projectile_material_response_reflect, material_response->default_response == _projectile_material_response_disappear)) projectile_set_action(projectile_index, _projectile_action_disappear); })
 	} HALO2(if (h2_item_physics_level() && response == _projectile_material_response_reflect && h2_projectile_bounce_stops(speed_squared)) { SET_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit, TRUE); if (collision->plane.n.k > 0.3f && collision->type == _collision_result_structure) { *new_velocity = *global_zero_vector3d; speed_squared = 0.0f; } })
 
 	if (speed_squared < _real_epsilon)

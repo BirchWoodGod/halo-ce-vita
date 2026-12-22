@@ -1773,6 +1773,22 @@ real h3_spec_object_water_depth(long object_index, real depth)
 	return -1.0f;
 }
 
+/* (physics.c) the ground a Halo 3 level's surface (object_index NONE) or one of its objects is to a vehicle's mass points:
+dirt and metal, whatever their materials. Its vehicles' grip was measured so, from before the surfaces had their materials'
+types (h3_level.c), and Halo 3's own grip is not Halo CE's materials' */
+short h3_spec_vehicle_ground_material(long object_index, short material_type)
+{
+	struct object_datum *object;
+
+	if (material_type == NONE || !sw_on())
+		return material_type;
+	if (object_index == NONE)
+		return _material_dirt;
+	object = object_try_and_get(object_index);
+	return object && (object->object.type == _object_type_scenery || object->object.type == _object_type_machine ||
+		object->object.type == _object_type_light_fixture) ? _material_thick_metal : material_type;
+}
+
 /* (vehicles.c, a hover vehicle's lift: round 4) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
 (the stock lift off in water deeper than 0.5) */
 real h3_spec_hover_water_depth(long object_index, real depth)
@@ -2496,6 +2512,12 @@ real h3_spec_object_water_depth(long object_index, real depth)
 {
 	(void)object_index;
 	return depth;
+}
+
+short h3_spec_vehicle_ground_material(long object_index, short material_type)
+{
+	(void)object_index;
+	return material_type;
 }
 
 boolean h3_spec_vehicle_water_current(void)

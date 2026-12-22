@@ -824,6 +824,29 @@ static struct
 	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
 };
 
+/* (projectiles.c projectile_collision) the speed a material response's bounds are for: Halo 3's the round's whole speed, this
+engine's its part into the surface. A spike (24.5 units a second, a bounce between 20 and 30) aimed 8 to 50 degrees down at
+The Pit's floor bounces every time in the game; by the part into the surface, 3 to 19, none did. The speed it had as the
+update began: one that slows below its bound within the update of the hit bounces still */
+real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity)
+{
+	struct object_datum *projectile;
+	real speed;
+
+	if (!h3_spec_rules() || !(projectile = object_try_and_get(projectile_index)))
+		return impact_velocity;
+	speed = magnitude3d(velocity);
+	return MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+}
+
+/* (projectiles.c projectile_collision) a round a bounce left slower than its minimum speed, on a surface it vanishes on where
+it does not bounce: it vanishes. The engine sets it off, once it is armed: a needle (9 units a second at the least, armed after
+5 seconds) aimed 50 degrees down flew on. The game's bounce up to 35 degrees and are gone at 50 */
+boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes)
+{
+	return reflects && vanishes && h3_spec_rules();
+}
+
 /* (projectiles.c projectile_collision) the impact damage's scale for a
 round that hit at point: 1 at or before its damage range's near end, 0 (the
 damage effect's minimum = the disc's lower bound) at or past its far end,
