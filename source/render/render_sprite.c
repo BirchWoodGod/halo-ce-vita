@@ -488,7 +488,7 @@ void build_sprite(
 							: sprite->bounds.x0;
 						real v = (vertex&2) ? sprite->bounds.y0 : sprite->bounds.y1;
 						real offset_x = u - (sprite->bounds.x0 + sprite->registration_point.x);
-						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v; HALO2(void h2_sprite_true_aspect(struct bitmap_group_sprite const *, struct bitmap_data const *, real *, real *); /* port: a Halo 2 particle's size is its sprite's longer side's (h2_particle_draw.c) */ if (TEST_FLAG(flags, H2_BUILD_SPRITE_TRUE_ASPECT_BIT)) h2_sprite_true_aspect(sprite, bitmap, &offset_x, &offset_y);)
+						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v; HALO2(void h2_sprite_true_aspect(struct bitmap_group_sprite const *, struct bitmap_data const *, real *, real *); /* port: a Halo 2 particle's size and its sprite's shape (h2_particle_draw.c) */ if (TEST_FLAG(flags, H2_BUILD_SPRITE_TRUE_ASPECT_BIT)) h2_sprite_true_aspect(sprite, bitmap, &offset_x, &offset_y);)
 						real x = offset_x*rotation_cosine - offset_y*rotation_sine;
 						real y = offset_y*rotation_cosine + offset_x*rotation_sine;
 

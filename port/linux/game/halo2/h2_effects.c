@@ -5434,9 +5434,8 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 	write16(p + PART_LOOPING_SEQUENCES, 0);
 	write16(p + PART_FINAL_SEQUENCES, 0);
 	/* (the renderer's sprite is its bounds times its bitmap's width in pixels,
-	over the sprite's longer side (build_sprite's true aspect): one over the
-	bitmap's pixels across makes every sprite 2 x its size long, Halo 2's rule
-	(EFX-4: corners -1..1 x size), not only the sheet's first) */
+	shaped by h2_sprite_true_aspect: one over the bitmap's pixels across leaves
+	that shape alone, corners -1..1 x size on a square sheet) */
 	(void)width;
 	writef(p + PART_OO_WIDTH, pixels_across > 0 ? 1.0f / (float)pixels_across : 1.0f);
 	write16(p + PART_ORIENTATION, m->orientation);
