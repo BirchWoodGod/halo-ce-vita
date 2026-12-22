@@ -77,10 +77,10 @@ What each deployed object does, and where its numbers are from:
   only). HALO_H3_EQUIPMENT_FX=0: none made or played (as before);
 - flare: its look is an area screen effect (reach 20, 5 s, an exposure
   boost of 5 stops, desaturation 0.65, gamma, each along a curve of
-  distance, time and angle) this renderer has no pass for and whose curves
-  are not read. With HALO_H3_EQUIPMENT_FLARE=1 (off by default: a stand-in)
-  a player within its reach has a white screen flash of 1 - 2^-(stops x (1 -
-  distance / reach)) for its lifetime.
+  distance, time and angle) whose curves are not read: the exposure boost
+  is shown on the first local player's view by the share of the reach left,
+  coming in and going out as measured (h3e_flare_stops). The desaturation
+  is not done. HALO_H3_EQUIPMENT_FLARE=0: none.
 
 Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
@@ -153,6 +153,7 @@ nothing followed (as before).
 #include "game/game_engine.h"
 #include "h3_level.h"
 #include "network_distributed.h"
+#include "h3_frame.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -315,6 +316,7 @@ static struct
 	long carried_unit[H3E_MAXIMUM_PLAYERS];
 	unsigned long buttons[H3E_MAXIMUM_PLAYERS];
 	boolean want_deploy[H3E_MAXIMUM_PLAYERS];
+	float flare_stops;                       /* (the first local player's view's boost this tick: h3e_flare_stops) */
 	short bubbles;                   /* (deployed bubble shields alive) */
 	unsigned short next_net_id;      /* (the network: the last deploy's number) */
 	long base_damage_tag;            /* a loaded damage effect an explosion borrows */
@@ -1739,6 +1741,36 @@ static void h3e_unit_middle(struct object_datum const *unit, real_point3d *middl
 	*middle = unit->object.bounding_sphere_center;
 }
 
+/* the flare's look: its area screen effect (reach 20, 5 s, an exposure
+boost of 5 stops; its desaturation and its curves of distance, time and
+angle are not read) as Halo 3 shows it, measured in the game (a flare let go
+2, 6, 12, 18 and 25 world units in front of a player on Sandtrap, 6 and 12
+behind him and 6 to his side, the view every few ticks): the whole view is
+brightened as by a higher exposure, the HUD not. It comes in from 5 ticks
+after the flare is let go to its full at 25, holds, and is gone again
+between 4.4 and 5.1 s. How much: with the player 2 away the view is white,
+6 away nearly so, 12 away the sand pale, 18 away a little lighter, 25 away
+nothing; whether he faces it or not changes next to nothing. Here, a boost
+of the tag's stops times the share of its reach still left to the power
+1.3 (fitted to those views: 2 away the view white, 6 away 247 of 255, 12
+away the sand 60 levels lighter, as there), shown by this
+level's frame pass (h3_frame.c) on the first local player's view. The
+desaturation is not done. HALO_H3_EQUIPMENT_FLARE=0: none */
+static boolean h3e_flare_on(void)
+{
+	return !h3e_setting_off("HALO_H3_EQUIPMENT_FLARE");
+}
+
+static float h3e_flare_stops(struct h3e_kind const *kind, float seconds, float distance)
+{
+	float in = (seconds - 0.2f) / 0.8f, out = (kind->screen_lifetime + 0.1f - seconds) / 0.7f;
+	float share = 1.0f - distance / kind->screen_distance, time = MIN(in, out);
+
+	if (share <= 0.0f || time <= 0.0f)
+		return 0.0f;
+	return kind->screen_exposure * powf(share, 1.3f) * MIN(time, 1.0f);
+}
+
 static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 {
 	struct h3e_kind const *kind = &h3e.kinds[d->kind];
@@ -1748,33 +1780,16 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 	boolean set_off = FALSE, moving_near = FALSE;
 	real_point3d const *at = &object->object.position;
 
-	/* (the flare's stand-in, off unless asked for: a white flash by distance) */
-	if (kind->screen_exposure >= 1.0f && kind->screen_distance > 0.0f && seconds <= kind->screen_lifetime &&
-		getenv("HALO_H3_EQUIPMENT_FLARE") && atoi(getenv("HALO_H3_EQUIPMENT_FLARE")))
+	/* the flare: its area screen effect, an exposure boost on the view of a player within its reach (h3e_flare_stops) */
+	if (kind->screen_exposure > 0.0f && kind->screen_distance > 0.0f && h3e_flare_on())
 	{
-		struct data_iterator players;
-		struct player_datum *player;
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct object_datum *body = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+		float stops = body ? h3e_flare_stops(kind, seconds, h3e_distance(at, NULL, &body->object.position)) : 0.0f;
 
-		data_iterator_new(&players, player_data);
-		while ((player = (struct player_datum *)data_iterator_next(&players)) != NULL)
-		{
-			struct object_datum *body = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
-			float reach = body ? h3e_distance(at, NULL, &body->object.position) : kind->screen_distance;
-
-			if (reach < kind->screen_distance)
-			{
-				struct screen_flash_definition flash;
-
-				memset(&flash, 0, sizeof(flash));
-				flash.type = 1;      /* (lighten) */
-				flash.priority = 2;
-				flash.duration = 0.2f;
-				flash.max_intensity = 1.0f - powf(2.0f, -kind->screen_exposure * (1.0f - reach / kind->screen_distance));
-				flash.screen_flash_color.alpha = 1.0f;
-				flash.screen_flash_color.red = flash.screen_flash_color.green = flash.screen_flash_color.blue = 1.0f;
-				player_effect_screen_flash(players.datum_index, &flash, 1.0f);
-			}
-		}
+		if (stops > h3e.flare_stops)
+			h3e.flare_stops = stops;
 	}
 	if ((!kind->tree && !kind->field.valid && !kind->mine && !kind->lift) || !h3e_working(d))
 		return;
@@ -1993,6 +2008,7 @@ static void h3e_deployed_update(void)
 {
 	int i;
 
+	h3e.flare_stops = 0.0f;
 	for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
 	{
 		struct h3e_deployed *d = &h3e.deployed[i];
@@ -2074,6 +2090,7 @@ static void h3e_deployed_update(void)
 			h3e_deployed_delete(d);
 		}
 	}
+	h3_frame_exposure_boost_set(h3e.flare_stops);
 }
 
 /* ---------- the network (round 23: _distributed_message_h3_equipment, network_distributed.c)
@@ -2857,6 +2874,8 @@ void h3_equipment_update(void)
 		h3e.resolved = FALSE;
 		h3e.pickup_count = 0;
 		h3e.bubbles = 0;
+		h3e.flare_stops = 0.0f;
+		h3_frame_exposure_boost_set(0.0f);
 		for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
 			h3e.deployed[i].kind = NONE;
 		for (i = 0; i < H3E_MAXIMUM_PLAYERS; i++)
