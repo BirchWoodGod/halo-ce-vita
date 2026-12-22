@@ -244,6 +244,15 @@ static void map_found(char const *file_name)
 	if (!halo2_mode_multiplayer_map(map->file))
 		return;
 	snprintf(map->title, sizeof(map->title), "%s", map->file);
+	{
+		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows) */
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+		short n;
+
+		for (n = 0; n < (short)NUMBEROF(named); n++)
+			if (!_stricmp(named[n][0], map->file))
+				snprintf(map->title, sizeof(map->title), "%s", named[n][1]);
+	}
 	snprintf(path, sizeof(path), "%sinfo\\%s.mapinfo", H3_MAPS_FOLDER, map->file);
 	if ((file = fopen(path, "rb")) != NULL)
 	{
