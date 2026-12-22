@@ -6114,8 +6114,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	float texture_scale[4][4];
 	unsigned short rect[4];
 	unsigned long generated, uniform_bytes, transient_need;
-	uint32_t stencil, back_stencil, rgba;
-	uint64_t state;
+	uint32_t stencil, back_stencil, rgba, constants[2];
+	uint64_t state, passes[2];
+	BOOL two_passes = FALSE;
 	BOOL has_depth, native, starved = FALSE, past_cap = FALSE, failed = FALSE;
 	/* (the game's wireframe, a filled primitive's: bg_wire_indices) */
 	BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
@@ -6409,11 +6410,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
-		uint64_t passes[2];
-		uint32_t constants[2];
-
 		/* (a constant alpha beside a constant color: twice, bg_blend_two_constants) */
-		if (bg_blend_two_constants(state, passes, constants))
+		two_passes = bg_blend_two_constants(state, passes, constants);
+		if (two_passes)
 		{
 			bgfx_set_state(passes[0], constants[0]);
 			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
@@ -6423,8 +6422,16 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 #ifdef HALO_SHADER_PREP
 	/* (the pipeline it is drawn with, into the map's list: made at its
-	loading screen next time) */
-	if (drawn_program)
+	loading screen next time; a draw that went twice has two, and neither is
+	the state it asked for) */
+	if (drawn_program && two_passes)
+	{
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[0], stencil, back_stencil);
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[1], stencil, back_stencil);
+	}
+	else if (drawn_program)
 		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
 			declaration->packed_mask, state, stencil, back_stencil);
 #endif
