@@ -624,6 +624,12 @@ minimum distance, times a linear fade from 1 at the minimum to silence at
 the maximum (the game gives each voice its sound's maximum distance then,
 sound_manager.c) */
 int dsound_sdl_falloff_halo2;
+/* (and a stereo sound placed in the world: the Xbox's Halo 2 sends both of
+its channels, each at its sound mix's "stereo to 3D" gain, into the one 3D
+voice at the sound's place, so the two are summed there and placed as a
+mono sound is. The gain, 0 while there is none: each channel then goes to
+its own side by the pan, as before) */
+float dsound_sdl_stereo_3d_gain;
 #endif
 
 static float distance_attenuation(const struct sdl_stream *stream, float distance, float rolloff_factor)
@@ -1510,6 +1516,11 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	struct hrtf_parameters hrtf_parameters;
 	float hrtf_mono[MIX_CHUNK_FRAMES];
 	BOOL binaural;
+#ifdef HALO_HALO2
+	/* a stereo 3D voice's channels summed at this gain (dsound_sdl_stereo_3d_gain) */
+	float stereo_3d_gain = stream->channels == 2 && stream->has_3d && stream->mode != DS3DMODE_DISABLE ?
+		dsound_sdl_stereo_3d_gain : 0.0f;
+#endif
 
 	if (stream->paused || !stream->packet_count || !stream->sample_rate)
 		return;
@@ -1705,6 +1716,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 			if (stream->channels == 1)
 				sample_right = sample_left;
 		}
+#ifdef HALO_HALO2
+		if (stereo_3d_gain)
+			sample_left = sample_right = stereo_3d_gain * (sample_left + sample_right);
+#endif
 		/* the room send, with its own low pass */
 		if (room || ramp_room)
 		{

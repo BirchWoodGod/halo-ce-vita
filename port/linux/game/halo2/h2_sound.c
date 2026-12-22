@@ -1554,6 +1554,48 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 	}
 }
 
+/* Halo 2's sound mix (the maps' sound\sound_mix, 0x58 bytes on the Xbox and
+in MCC's alike): its "stereo to 3D" gain (dB, +0x2C), the gain each channel
+of a stereo sound placed in the world goes into its one 3D voice at (the
+SDL mixer sums them there: dsound_sdl_stereo_3d_gain). FALSE: none read */
+static float mix_stereo_to_3d_db;
+static boolean mix_read;
+
+static void sound_mix_read(struct h2_caches const *caches)
+{
+	long c;
+
+	mix_read = FALSE;
+	for (c = 0; c < 2; c++)
+	{
+		long count, i;
+
+		if (!caches->cache[c])
+			continue;
+		count = h2_cache_tag_count(caches->cache[c]);
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= 0x58 &&
+				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix"))
+			{
+				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, 0x58);
+				union { unsigned long bits; float value; } u;
+
+				if (!p)
+					continue;
+				u.bits = (unsigned long)p[0x2C] | (unsigned long)p[0x2D] << 8 | (unsigned long)p[0x2E] << 16 | (unsigned long)p[0x2F] << 24;
+				if (!(u.value >= -64.f && u.value <= 12.f))
+					continue;
+				mix_stereo_to_3d_db = u.value;
+				mix_read = TRUE;
+				return;
+			}
+		}
+	}
+}
+
 /* a Halo 2 sound's distance bounds: each one its class's when the sound's
 flags say so (0x400 the minimum, 0x800 the maximum), otherwise its playback
 record's (playback NULL: none). FALSE when they are not usable bounds. */
@@ -3974,6 +4016,7 @@ void h2_sounds_map_loaded(
 	sound_names = sound_names_make(&caches, &sound_name_count);
 	h2_load_step("sounds: the maps opened");
 	sound_classes_read(&caches, &classes);
+	sound_mix_read(&caches);
 	named_at = vita_host_time_us();
 	pending = (struct pending_sound *)calloc(MAXIMUM_ROWS, sizeof(*pending));
 	pending_permutations = (struct pending_permutation *)calloc(MAXIMUM_ROWS * H2_SOUND_RANGE_PERMUTATIONS, sizeof(*pending_permutations));
@@ -5390,6 +5433,20 @@ static void h2_sound_classes_halo2(boolean halo2)
 
 		sound_distance_falloff_halo2 = halo2 && setting("HALO_H2_SOUND_FALLOFF", 1);
 		dsound_sdl_falloff_halo2 = sound_distance_falloff_halo2;
+	}
+	/* (and a placed stereo sound's two channels summed into its one 3D
+	voice at the sound mix's gain; HALO_H2_SOUND_STEREO_3D=0 keeps a channel
+	a side: a test's) */
+	{
+		extern float dsound_sdl_stereo_3d_gain;
+
+		dsound_sdl_stereo_3d_gain = halo2 && mix_read && own_stereo() && setting("HALO_H2_SOUND_STEREO_3D", 1) ?
+			db_to_gain(mix_stereo_to_3d_db) : 0.f;
+		if (halo2 && setting("HALO_H2_SOUND_DUMP", 0))
+		{
+			platform_log("h2 sound: the sound mix's stereo to 3D gain: %s%.1f dB", mix_read ? "" : "none read, ",
+				mix_read ? mix_stereo_to_3d_db : 0.f);
+		}
 	}
 	/* (and Halo 2's Doppler shift in the SDL mixer; HALO_H2_SOUND_DOPPLER=0
 	keeps DirectSound's: a test's) */
