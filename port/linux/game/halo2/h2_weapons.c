@@ -6909,7 +6909,7 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	boolean detonations, long attached_super)
 {
 	/* ("faster when owned by player", bit 10: a player's at 1.5 times its
-	speed - WPN-9; every shot here a player's) */
+	speed - WPN-9; anyone else's slowed when made, h2_projectile_owner_speed) */
 	float speed_scale = (p->flags & (1UL << 10)) ? 1.5f : 1.0f;
 	struct h2_projectile_port port;
 	unsigned long field, flags;
@@ -6962,6 +6962,8 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	/* ("travels instantaneously", bit 5: moved a tick's way as it is fired) */
 	if ((p->flags & (1UL << 5)) && !getenv("HALO_H2_PROJECTILE_OLD_FIRST_MOVE"))
 		port.flags |= FLAG(_h2_projectile_travels_instantaneously_bit);
+	if (p->flags & (1UL << 10))
+		port.flags |= FLAG(_h2_projectile_difficulty_scaled_bit);
 	/* ("damage scales based on distance", bit 4: none left at the air
 	damage range's end) */
 	if ((p->flags & (1UL << 4)) && p->air_damage_range[1] > 0.0f)

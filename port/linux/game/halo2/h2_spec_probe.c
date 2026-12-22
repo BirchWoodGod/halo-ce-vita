@@ -100,7 +100,8 @@ static struct
 	real_vector3d dummy_facing; /* (held each update, as a unit's controller holds its facing: a hit's push turns it) */
 	real_point3d last_vehicle_position;
 	boolean have_vehicle_position;
-} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE };
+	long fired;                 /* the last projectile "fire" made */
+} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE };
 
 static void probe_read(void)
 {
@@ -579,6 +580,74 @@ static void probe_command(long tick, long unit_index, char const *text)
 					platform_log("h2 probe:   jpt! %s", tag_get_name(tag_index));
 			}
 		}
+	}
+	else if (!strcmp(word, "fire"))
+	{
+		/* ("fire NAME OWNED": the projectile named NAME made 2 units ahead
+		of the player the way it looks, the player's (OWNED 1) or no one's
+		(0), and its speed logged, world units a second) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE, made;
+		char name[96] = "";
+		long owned = 0;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		struct object_placement_data placement;
+
+		sscanf(text + used, "%95s %ld", name, &owned);
+		/* (a '+' in NAME stands for a space) */
+		{
+			char *c;
+
+			for (c = name; *c; c++)
+				if (*c == '+')
+					*c = ' ';
+		}
+		tag_iterator_new(&tags, 'proj');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE)
+		{
+			char const *tag_name = tag_get_name(tag_index);
+
+			if (strstr(tag_name, name) && (found == NONE || !strncmp(tag_name, "h2\\", 3)))
+				found = tag_index;
+		}
+		if (found != NONE && unit)
+		{
+			object_placement_data_new(&placement, found, owned ? unit_index : NONE);
+			placement.position = unit->object.position;
+			placement.position.x += unit->unit.aiming_vector.i * 2.0f;
+			placement.position.y += unit->unit.aiming_vector.j * 2.0f;
+			placement.position.z += 0.6f + unit->unit.aiming_vector.k * 2.0f;
+			placement.forward = unit->unit.aiming_vector;
+			placement.up.i = 0.0f, placement.up.j = 0.0f, placement.up.k = 1.0f;
+			made = object_new(&placement);
+			if (made != NONE)
+			{
+				real_vector3d const *v = &object_get(made)->object.translational_velocity;
+
+				platform_log("h2 probe: fire %s owned %ld: speed %.3f", tag_get_name(found), owned,
+					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * 30.0f);
+				pr.fired = made;
+			}
+		}
+		else
+		{
+			platform_log("h2 probe: fire: no projectile %s (unit %d); there are:", name, unit != NULL);
+			tag_iterator_new(&tags, 'proj');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
+				platform_log("h2 probe:   %s", tag_get_name(tag_index));
+		}
+	}
+	else if (!strcmp(word, "firespeed"))
+	{
+		/* (the speed of the last projectile "fire" made, now) */
+		if (pr.fired != NONE && object_try_and_get(pr.fired))
+		{
+			real_vector3d const *v = &object_get(pr.fired)->object.translational_velocity;
+
+			platform_log("h2 probe: firespeed %.3f", sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * 30.0f);
+		}
+		else
+			platform_log("h2 probe: firespeed: gone");
 	}
 	else if (!strcmp(word, "spawn"))
 	{

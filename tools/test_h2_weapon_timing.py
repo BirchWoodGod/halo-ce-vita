@@ -34,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BURST = ROOT / "port" / "linux" / "game" / "halo2" / "h2_burst.c"
 WEAPONS = ROOT / "source" / "items" / "weapons.c"
+PROJECTILES = ROOT / "source" / "items" / "projectiles.c"
+H2_PROJECTILES = ROOT / "port" / "linux" / "game" / "halo2" / "h2_projectiles.c"
 
 
 def read(path):
@@ -100,6 +102,18 @@ def test_a_press_in_the_soft_recovery_is_kept():
 PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+)")
 
 
+def test_a_bolt_not_a_players_is_slower():
+    # ("faster when owned by player": 1.5 times for a player's shot, the
+    # difficulty's rate of fire value for anyone else's)
+    lines = [line for line in read(PROJECTILES).splitlines() if "h2_projectile_owner_speed" in line]
+    assert lines, "items/projectiles.c does not call h2_projectile_owner_speed"
+    for line in lines:
+        assert line.index("HALO2(") < line.index("h2_projectile_owner_speed"), line
+    text = read(H2_PROJECTILES)
+    assert "game_difficulty_get_value(_game_difficulty_value_rate_of_fire) / 1.5f" in text
+    assert "unit.player_index != NONE" in text
+
+
 def probe_script(path):
     lines = ["50 trace 3000"]
     tick = 60
@@ -125,6 +139,10 @@ def probe_script(path):
         tick += 40
     lines.append(f"{tick} cmd @weapon 0 plasma_rifle")
     lines.append(f"{tick + 60} hold 1 150")
+    # (a plasma rifle bolt the player's, then no one's: 1.5 times Halo 2's
+    # speed, then the difficulty's)
+    lines.append(f"{tick + 400} fire weapons\\plasma_rifle+bullet+2 1")
+    lines.append(f"{tick + 420} fire weapons\\plasma_rifle+bullet+2 0")
     path.write_text("\n".join(lines) + "\n")
     return tick + 500, tap_start
 
@@ -152,7 +170,8 @@ def run(args):
     }
     subprocess.run([args.game], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    timeout=args.timeout, check=False)
-    rows = [PROBE_LINE.search(line) for line in (work / "logs" / "debug.txt").read_text(errors="replace").splitlines()]
+    log = (work / "logs" / "debug.txt").read_text(errors="replace")
+    rows = [PROBE_LINE.search(line) for line in log.splitlines()]
     rows = [(int(m[1]), m[2], int(m[3]), float(m[5]), int(m[6])) for m in rows if m]
     shots = {}
     previous = None
@@ -187,6 +206,9 @@ def run(args):
     ended = next((t for t, o in hot if began is not None and t > began and o == 0), None)
     # (from at most 1.0 to below 0.1 at 0.35 a second: 77 ticks, not 32 at 0.85)
     expect("plasma rifle: ticks overheated", ended - began if began and ended else None, 74, 80)
+    fired = {int(m[1]): float(m[2]) for m in re.finditer(r"h2 probe: fire \S+ \S+ \S+ owned (\d): speed ([0-9.]+)", log)}
+    expect("plasma rifle bolt: a player's, world units a second", fired.get(1), 20.9, 21.1)
+    expect("plasma rifle bolt: no one's, at the difficulty's", fired.get(0), 13.9, 14.1)
     return 1 if failures else 0
 
 
