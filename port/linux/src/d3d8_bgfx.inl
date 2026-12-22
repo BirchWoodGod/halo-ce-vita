@@ -502,6 +502,9 @@ static const char *const bg_varyings[] =
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	/* (a Halo 3 object material's: nv2a_vsh.c's nv2a_vertex_extra_output) */
 	"xVertexExtra",
+	/* (Halo 2 mode's model passes': the lights' and eye's directions,
+	h2_materials_render.c) */
+	"xL0", "xL1", "xE",
 #endif
 };
 /* their types, as the translators declare them */
@@ -510,6 +513,7 @@ static const char *const bg_varying_types[] =
 	"vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "float", "vec4", "vec3",
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	"vec2",
+	"vec3", "vec3", "vec3",
 #endif
 };
 
