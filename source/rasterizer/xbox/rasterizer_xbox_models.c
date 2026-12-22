@@ -2691,16 +2691,25 @@ void rasterizer_model_h2_pass_after_part(
 	for (pass = _h2_model_pass_relief; pass <= _h2_model_pass_specular; pass++)
 	{
 		/* (no specular: a shader whose specular type is none, or a black
-		specular colour; first-person geometry: Halo 2's first-person
-		implementation of its light pass) */
+		specular colour. First-person geometry takes the same highlight as
+		any object: the template's lightmap pass has one implementation for
+		objects - the main light's 2(N.L)(N.E) - L.E, to the specular
+		type's curve -, first person or not. The eye-light curve and the
+		lightmap specular share added over it are no pass of the template's
+		(a dull shader with a white glancing colour, the SMG's, drew flat
+		white); HALO_H2_FP_SPECULAR_OLD=1 draws them as before) */
 		int mode = pass;
+		static int first_person_old = -1;
+
+		if (first_person_old < 0)
+			first_person_old = getenv("HALO_H2_FP_SPECULAR_OLD") != NULL;
 
 		if (pass == _h2_model_pass_specular &&
 			(!(extension->specular_color & 0xFFFFFF) || extension->specular_type == _h2_specular_type_none))
 		{
 			break;
 		}
-		if (pass == _h2_model_pass_specular &&
+		if (pass == _h2_model_pass_specular && first_person_old &&
 			TEST_FLAG(local_parameters->geometry_flags, _rasterizer_geometry_first_person_bit))
 		{
 			mode = _h2_model_pass_specular_first_person;
