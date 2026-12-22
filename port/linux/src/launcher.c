@@ -3331,6 +3331,63 @@ static int restart_with(const char *mode)
 	return 1;
 }
 
+#if defined(HALO_BGFX_DEFAULT) && defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+#define SPV3_RENDERER_ENVIRONMENT "HALO_SPV3_RENDERER_PREFERRED"
+
+/* whether a run in a mode (game.pack_menus) starts again on the build's
+bgfx renderer: SPV3 mode, drawing with OpenGL, when the player never chose a
+renderer (chosen: config.toml or HALO_RENDERER names one) and it wasn't
+tried already this run (tried). OpenGL draws SPV3's post-processing but not
+OpenSauce's shader extensions (model normal and specular maps) or
+directional lightmaps, which the bgfx renderers alone draw (d3d8_gl.c) */
+static int spv3_renderer_preferred(const char *mode, const char *renderer, int chosen, int tried)
+{
+	return mode && renderer && !SDL_strcasecmp(mode, "spv3") && !strcmp(renderer, "gl") && !chosen && !tried;
+}
+
+/* SPV3 mode prefers bgfx, for this run alone: 1 when the game was started
+again for it (the caller exits). A config.toml from before 0.9.3 whose
+renderer follows the default still draws with OpenGL until the new defaults
+are answered (config_find_new_defaults), which a run that can't ask never
+is (Steam Deck's Game Mode). Such a run in SPV3 mode starts again with
+HALO_RENDERER at the build's default, as an environment variable sets any
+setting for a run: config.toml is not changed, and a renderer the player
+chose is kept (OpenGL then, with a line in the log saying what it leaves
+out). If bgfx can't start, the game draws with OpenGL as ever and doesn't
+try again */
+static int spv3_renderer_preference(void)
+{
+	const char *mode = config_string("game.pack_menus");
+	const char *renderer = config_string("display.renderer");
+	int chosen = config_chosen("display.renderer");
+	char preferred[32] = "";
+
+	if (!mode || SDL_strcasecmp(mode, "spv3") || strcmp(renderer, "gl"))
+		return 0;
+	config_default("display.renderer", preferred, sizeof(preferred));
+	if (spv3_renderer_preferred(mode, renderer, chosen, getenv(SPV3_RENDERER_ENVIRONMENT) != NULL) && preferred[0] &&
+		strcmp(preferred, "gl"))
+	{
+		platform_log("launcher: SPV3 mode prefers the %s renderer, and none was chosen: starting again with it for "
+			"this run (config.toml is not changed)", preferred);
+		SDL_setenv_unsafe("HALO_RENDERER", preferred, 1);
+		SDL_setenv_unsafe(SPV3_RENDERER_ENVIRONMENT, "1", 1);
+		if (restart_with("spv3"))
+			return 1;
+		SDL_unsetenv_unsafe("HALO_RENDERER");
+	}
+	platform_log("launcher: SPV3 mode on OpenGL%s: OpenSauce's shader extensions (model normal and specular maps) "
+		"and directional lightmaps are not drawn; the %s renderer draws them", chosen ? ", the renderer chosen" : "",
+		preferred[0] && strcmp(preferred, "gl") ? preferred : "bgfx");
+	return 0;
+}
+#else
+static int spv3_renderer_preference(void)
+{
+	return 0;
+}
+#endif
+
 static void command_line(int *setup, int *play, char *mode, size_t mode_size, int *joining);
 
 int launcher_restart_to_setup(void)
@@ -3394,8 +3451,10 @@ static void play(void)
 	}
 	platform_log("launcher: play");
 	mode_apply(launcher.mode, 1);
-	if ((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
-		launcher.modes[launcher.mode].id : "vanilla"))
+	/* (SPV3 mode on bgfx when no renderer was chosen: spv3_renderer_preference) */
+	if (spv3_renderer_preference() ||
+		((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
+		launcher.modes[launcher.mode].id : "vanilla")))
 	{
 		platform_release_window();
 		exit(EXIT_SUCCESS);
@@ -4914,7 +4973,8 @@ void launcher_at_start(void)
 #endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
-		if (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id))
+		/* (whatever mode the run is in, HALO_PACK_MENUS's too) */
+		if (spv3_renderer_preference() || (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id)))
 		{
 			platform_release_window();
 			exit(EXIT_SUCCESS);

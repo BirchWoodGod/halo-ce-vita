@@ -226,6 +226,7 @@ static boolean stubbs_function_routed(
 		_stricmp(name, "image_effect_set") && _stricmp(name, "image_effect_start_blend") &&
 		_stricmp(name, "image_effect_end") && _stricmp(name, "unit_finishing_move") &&
 		_stricmp(name, "ai_set_resurrection_group") && _stricmp(name, "unit_special_attack") &&
+		_stricmp(name, "unit_special_attack_animated") &&
 		_stricmp(name, "unit_special_attack_get_count") && _stricmp(name, "unit_special_attack_set_count") &&
 		_stricmp(name, "player_move_origin") && _stricmp(name, "camera_video_enable") &&
 		_stricmp(name, "camera_video_set"))
@@ -254,12 +255,15 @@ static boolean stubbs_function_routed(
 		stubbs_image_effect_start_blend((char const *)xbox_pointer((unsigned long)arguments[0]), seconds);
 	}
 	/* the special attacks (stubbs_engine.c): (unit_special_attack <unit>
-	<index>) throws one at once, (unit_special_attack_get_count <unit>
+	<index>) throws one at once, (unit_special_attack_animated <unit>
+	<index>) with the unit's animation, (unit_special_attack_get_count <unit>
 	<index>) and (unit_special_attack_set_count <unit> <index> <count>) read
 	and set how many the unit has, (player_move_origin <from> <to>) moves a
 	player's own body to another unit */
 	else if (!_stricmp(name, "unit_special_attack"))
-		stubbs_engine_special_attack(arguments[0], (short)arguments[1]);
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], FALSE);
+	else if (!_stricmp(name, "unit_special_attack_animated"))
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], TRUE);
 	else if (!_stricmp(name, "unit_special_attack_get_count"))
 		value = stubbs_engine_special_attack_get_count(arguments[0], (short)arguments[1]);
 	else if (!_stricmp(name, "unit_special_attack_set_count"))

@@ -3235,7 +3235,7 @@ static char const *match_map_name(char const *map)
 		{ "hangemhigh", "Hang 'Em High" }, { "sidewinder", "Sidewinder" }, { "chillout", "Chill Out" },
 		{ "boardingaction", "Boarding Action" }, { "wizard", "Wizard" }, { "ratrace", "Rat Race" },
 		{ "longest", "Longest" }, { "beavercreek", "Battle Creek" }, { "carousel", "Derelict" },
-		{ "putput", "Chiron TL-34" },
+		{ "putput", "Chiron TL34" },
 	};
 	short index;
 
@@ -3587,7 +3587,7 @@ static short match_status_lines(struct match_line *lines, short maximum)
 			match_game_type_name(guide.match.game_type));
 		match_line_add(lines, &count, maximum, _match_line_text, line);
 		if (guide.match.team == 0 || guide.match.team == 1)
-			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue team" : "Red team");
+			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue Team" : "Red Team");
 		match_line_add(lines, &count, maximum, _match_line_label, guide.match_joined ? "Joined" : "Joining");
 	}
 	else if (match_state() == SOCIAL_MATCH_NO_GAME)
@@ -5469,7 +5469,7 @@ static void render_friends(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	friends_scroll();
@@ -5541,6 +5541,11 @@ static char const *voice_help(short setting)
 		return "The microphone isn't allowed. You can still listen.";
 	if (setting == _setting_voice_chat && voice_microphone() == _voice_microphone_missing)
 		return "No microphone found. You can still listen.";
+	/* (what voice is, under the rows that turn it on and pick who hears:
+	a volume's row needs no line, and this one read as if it were about
+	the volume) */
+	if (setting != _setting_voice_chat && setting != _setting_voice_channel)
+		return "";
 	return "Nothing is recorded.";
 }
 
@@ -5690,7 +5695,7 @@ static void render_clan(void)
 	if (!guide.clan_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach the site" : "Loading");
+			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!guide.clan_count)
@@ -5777,7 +5782,7 @@ static void render_recent(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, (BODY_Y + BODY_BOTTOM) * 0.5f - 6,
-			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!count)

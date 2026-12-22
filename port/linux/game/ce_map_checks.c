@@ -1487,13 +1487,13 @@ boolean ce_map_check(
 		cache_files_windows.c) */
 		if (ce_explanation[0])
 		{
-			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. %s", family,
+			snprintf(ce_message, sizeof(ce_message), "%.*s can't be played. %s",
 				ce_map_file_name_length(map_name), map_name, ce_explanation);
 		}
 		else
 		{
-			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.", family, ce_map_file_name_length(map_name),
-				map_name);
+			snprintf(ce_message, sizeof(ce_message), "%.*s can't be played. It is damaged or unsupported.",
+				ce_map_file_name_length(map_name), map_name);
 		}
 	}
 	else

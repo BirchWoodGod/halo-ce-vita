@@ -429,7 +429,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
         mcc_cache_status_string(status),(unsigned long)runtime->report.problem_tag,
         (unsigned long)runtime->report.problem_location);
     if (status != MCC_CACHE_OK) goto failed;
-    problem = "Its MCC resources could not be selected. See debug.txt for the failing check.";
+    problem = "Its MCC resources could not be selected.";
     /* (a joined game's base resources: the sets that matched the host's SHA-256) */
     if (!mcc_resources_select_paths(runtime,raw,
         mcc_identity_resources(name,resource_paths) ? (char const (*)[128])resource_paths : NULL)) goto failed;
@@ -458,22 +458,22 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     runtime->tag_index = runtime->tags + 40;
     free(raw);
     raw = NULL;
-    problem = "Its saved-game identity could not be prepared. See debug.txt for details.";
+    problem = "Its saved-game identity could not be prepared.";
     if (!mcc_scenario_identity(runtime, name)) goto failed;
-    problem = "Its map data could not be converted. Check for an updated map. See debug.txt.";
+    problem = "Its map data could not be converted. Check for an updated map.";
     mcc_loading_stage(MCC_LOADING_TAGS);
     if (!mcc_hud_bitmaps_prepare(runtime) || !mcc_tags_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_SCRIPTS);
-    problem = "Its scripts could not be prepared. Check for an updated map. See debug.txt.";
+    problem = "Its scripts could not be prepared. Check for an updated map.";
     if (!mcc_scripts_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_GEOMETRY);
-    problem = "Its level geometry could not be prepared. See debug.txt for the failing geometry check.";
+    problem = "Its level geometry could not be prepared.";
     if (!mcc_geometry_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_AUDIO);
-    problem = "Its sounds could not be converted. See debug.txt for the failing sound check.";
+    problem = "Its sounds could not be converted.";
     if (!mcc_audio_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_BITMAPS);
-    problem = "Its textures could not be converted. See debug.txt for the failing texture check.";
+    problem = "Its textures could not be converted.";
     if (!mcc_bitmaps_prepare(runtime)) goto failed;
     /* The runtime tag table is stock-shaped. The independent wire reader's
      * report retains model offsets; no other loader sees an MCC header. */
@@ -481,7 +481,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     memcpy(runtime->tags, &runtime->tag_index, 4);
     memcpy(runtime->tags + 12, &runtime->report.tag_count, 4);
     memcpy(runtime->tags + 32, "sgat", 4);
-    problem = "Its converted map data failed validation. Check for an updated map. See debug.txt.";
+    problem = "Its converted map data failed validation. Check for an updated map.";
     mcc_loading_stage(MCC_LOADING_VALIDATION);
     if (!mcc_tags_validate(runtime)) goto failed;
     if (!mcc_runtime_read(runtime, 0, MCC_CACHE_HEADER_BYTES, header)) {
