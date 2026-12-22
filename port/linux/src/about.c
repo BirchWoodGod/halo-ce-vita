@@ -103,7 +103,7 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Lua: MIT." },
 	{ _line_text, "Chimera's Lua API: GPL-3.0." },
 	{ _line_text, "tomlc17: MIT." },
-	{ _line_text, "musl's maths: MIT." },
+	{ _line_text, "musl's math: MIT." },
 	{ _line_text, "Expat: MIT." },
 	{ _line_text, "Monocypher: BSD-2-Clause or CC0." },
 	{ _line_text, "zlib: zlib License." },

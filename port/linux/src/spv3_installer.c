@@ -932,7 +932,7 @@ static int target_folder_open(const char *destination, const char *target, struc
 				close(folder->descriptor);
 				folder->descriptor = -1;
 				if (reason == ELOOP || reason == ENOTDIR)
-					return refuse(error, error_size, "%.*s is a link; SPV3 isn't written through one.",
+					return refuse(error, error_size, "%.*s is a link. Replace it with a real folder.",
 						(int)(slash - target), target);
 				return refuse(error, error_size, "Couldn't make %.*s: %s.", (int)(slash - target), target,
 					strerror(reason));
@@ -946,7 +946,7 @@ static int target_folder_open(const char *destination, const char *target, struc
 		able to write in the player's data folder, as the player, can do
 		that; there is no openat to close it) */
 		if (depth >= links && posix_is_link(folder->path))
-			return refuse(error, error_size, "%.*s is a link; SPV3 isn't written through one.", (int)(slash - target),
+			return refuse(error, error_size, "%.*s is a link. Replace it with a real folder.", (int)(slash - target),
 				target);
 		posix_make_directory(folder->path);
 #endif
@@ -1096,7 +1096,7 @@ static int install_file(struct release *release, const char *destination, const 
 	}
 	snprintf(part, sizeof(part), "%s.part", folder->name);
 	if (target_folder_is_link(folder, folder->name))
-		ok = refuse(error, error_size, "%s is a link; SPV3 isn't written through one.", file->target);
+		ok = refuse(error, error_size, "%s is a link. Replace it with a real file.", file->target);
 	/* (whatever is at the .part's name goes first, a stopped run's or a link
 	of either kind, so nothing is written through it and an old one doesn't
 	count against the free space; the new one is made, never opened) */
@@ -1366,7 +1366,7 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 	{
 		free(buffer);
 		release_close(&release);
-		return refuse(error, error_size, "That's SPV3, but not version " RELEASE_NAME ", the one this build knows.");
+		return refuse(error, error_size, "That's a different SPV3 version. Chupathingy needs " RELEASE_NAME ".");
 	}
 	/* (the room it needs: what isn't there at its size yet) */
 	for (index = 0; index < sizeof(spv3_files) / sizeof(*spv3_files); index++)

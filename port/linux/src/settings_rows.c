@@ -1351,7 +1351,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 const char *settings_row_note(const struct settings_row *row)
 {
 	if (clips_unavailable(row->key))
-		return "CLIPS: NOT ON THIS SYSTEM";
+		return "CLIPS: NOT AVAILABLE";
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
@@ -1635,7 +1635,7 @@ static const struct
 	{ "network.map_downloads",
 	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
-	  "From the host, not us, and we haven't checked them." },
+	  "Maps sent by the host. Not checked." },
 	{ "network.join_from_clipboard",
 	  "Join a game from an invite link on the clipboard." },
 	{ "network.copy_to_clipboard",
@@ -1934,7 +1934,7 @@ static const struct
 } all_settings[] =
 {
 	/* ---- display */
-	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate, on Windows and X11.",
+	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate.",
 	  "0|60|75|100|120|144|165|240", "0=DISPLAY'S", " HZ" },
 	{ "display.stats_log", "FPS LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
 	{ "display.high_res_text_fields", "SHARP LETTERS", "High-res text stays sharp at any size.", NULL, NULL, NULL },
@@ -1991,18 +1991,18 @@ static const struct
 	  "0|2|4|8|16|32", "0=NO LIMIT", NULL },
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
-	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen. bgfx only.", NULL, NULL, NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. From the next start.",
+	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if OpenGL stutters on Linux. From the next start.",
+	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
+	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "Send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
 	/* (Android's: the picture's width at 480 lines, d3d8_gl.c, and where
 	OpenGL ES unpacks textures) */
-	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. From the next start.",
+	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. Takes effect on restart.",
 	  "0|640|720|854", "0=DISPLAY|640=4:3|720=3:2|854=16:9", NULL },
-	{ "display.texture_decode", "TEXTURE DECODE", "OpenGL: CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
+	{ "display.texture_decode", "TEXTURE DECODE", "CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
 	  NULL },
 	{ "display.voice_speakers", "SHOW TALKERS", "Who is talking, at the top right.", NULL, NULL, NULL },
 
@@ -2017,9 +2017,9 @@ static const struct
 
 	/* ---- audio */
 	{ "audio.enabled", "SOUND", "Play sound.", NULL, NULL, NULL },
-	{ "audio.voice_chat", "VOICE CHAT", "Push to talk holds V or the D-pad right.", "off|push_to_talk|open_mic", NULL,
+	{ "audio.voice_chat", "VOICE CHAT", "Hold to talk, or always on.", "off|push_to_talk|open_mic", NULL,
 	  NULL },
-	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on. B switches it.",
+	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on.",
 	  "party|team|proximity|everyone", "proximity=NEARBY", NULL },
 	{ "audio.voice_volume", "VOICE VOLUME", "Other players' voices.", "0:2:0.1", "0=OFF", NULL },
 	{ "audio.voice_volume_party", "PARTY VOLUME", "The party channel.", "0:2:0.1", "0=OFF", NULL },
@@ -2046,7 +2046,7 @@ static const struct
 	  NULL },
 	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
 	  "on|off|auto", NULL, NULL },
-	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "The game reads USB controllers itself. Android asks each time.",
+	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "Read USB controllers directly.",
 	  NULL, NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
@@ -2075,6 +2075,7 @@ static const struct
 	/* ---- game */
 	{ "game.start_with_one_player", "START ALONE", "A game you host starts with only you.", NULL, NULL, NULL },
 	{ "game.unlock_all_levels", "UNLOCK LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
+	{ "game.weapon_tracking_fix", "WEAPON TRACKING FIX", "A new weapon starts with nothing tracked.", NULL, NULL, NULL },
 	{ "game.language", "LANGUAGE", "The game's language.", "|ja|de|fr|es|it",
 	  "=ENGLISH|ja=JAPANESE|de=GERMAN|fr=FRENCH|es=SPANISH|it=ITALIAN", NULL },
 	{ "game.console_log", "CONSOLE SHOWS", "What the console shows on screen.", NULL, NULL, NULL },
