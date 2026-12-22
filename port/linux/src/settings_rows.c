@@ -1196,9 +1196,18 @@ static int clips_unavailable(const char *key)
 #endif
 }
 
+/* a row whose setting a title holds for the session (title_overrides.c's
+table, port_config.c's config_override): shown at the value in effect, not
+changed meanwhile, settings_row_note saying why */
+static int forced(const struct settings_row *row)
+{
+	return row->kind != _kind_preset && row->kind != _kind_steam_link && row->kind != _kind_folder &&
+		config_override_note(row->key) != NULL;
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
-	if (clips_unavailable(row->key))
+	if (clips_unavailable(row->key) || forced(row))
 		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
@@ -1221,6 +1230,8 @@ int settings_row_write_order(const struct settings_row *row)
 
 int settings_row_accept(const struct settings_row *row, int index, int defaulted)
 {
+	if (forced(row))
+		return 0;
 	/* (the default: back to following it, the way config.toml has it with
 	nothing chosen; a preset's level picked by hand is written, and HDR's
 	OFF and V-SYNC's ON as the setup screen's step writes them, the other
@@ -1307,8 +1318,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 	/* (bgfx draws, a ray tracing row, or clips without an encoder:
-	UNAVAILABLE, settings_row_note says why; the setting keeps its value) */
-	if (settings_row_unavailable(row))
+	UNAVAILABLE, settings_row_note says why; the setting keeps its value.
+	One a title holds shows the value it has: below) */
+	if (settings_row_unavailable(row) && !forced(row))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
@@ -1350,8 +1362,21 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 
 const char *settings_row_note(const struct settings_row *row)
 {
+	static char note[128];
+
 	if (clips_unavailable(row->key))
 		return "CLIPS: NOT AVAILABLE";
+	/* (a title holds it: ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER) */
+	if (forced(row))
+	{
+		const char *why = config_override_note(row->key);
+
+		if (why && why[0])
+			snprintf(note, sizeof(note), "%s: %s", settings_row_label(row), why);
+		else
+			snprintf(note, sizeof(note), "%s: SET FOR THIS GAME", settings_row_label(row));
+		return note;
+	}
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
@@ -1417,7 +1442,7 @@ void settings_row_change(const struct settings_row *row, int step)
 
 void settings_row_reset(const struct settings_row *row)
 {
-	if (row->kind == _kind_steam_link)
+	if (row->kind == _kind_steam_link || forced(row))
 		return;
 	if (row->kind == _kind_preset)
 	{
@@ -1872,7 +1897,7 @@ int settings_row_choose(const struct settings_row *row, int index)
 {
 	char value[VALUE_SIZE];
 
-	if (index < 0 || index >= settings_row_choice_count(row))
+	if (index < 0 || index >= settings_row_choice_count(row) || forced(row))
 		return 0;
 	/* (a preset picked is written and sets its settings again, even where
 	the row shows it already: after PRESET, LIGHTING's level, which then

@@ -3394,8 +3394,8 @@ static struct bg_target **bg_target_bucket(DWORD data)
 /* the screen's multisampled depth buffer made readable, not write-only
 (bg_samples_flags): OpenSauce's post-processing reads it for its G-buffer
 (opensauce_postprocess_bgfx.inl), which asks for it on a map that draws
-some. Metal's only: it resolves a depth buffer's samples, which bgfx
-does not on every renderer */
+some and lets it go as the map unloads. bgfx resolves its samples to one
+on every renderer: bgpp_depth_readable_ask */
 static BOOL bg_depth_readable;
 
 static struct bg_target *bg_target_get(const D3DSurface *surface)
