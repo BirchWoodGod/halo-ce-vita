@@ -75,6 +75,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "scenario/scenario.h"
 #include "math/real_math.h"
 #include "h2_level_fast.h"
+#include "items/h2_weapon_fields.h"
 #include "models/model_animation_definitions.h"
 #include "game/game_allegiance.h"
 #include "physics/physics.h"
@@ -134,6 +135,8 @@ static struct
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (h2-build6) */
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (two weapons fired together: wider and weaker) */
+	int dual_penalty;
 	/* (a strike damages whatever object it lands on) */
 	int melee_objects;
 	/* (h2-build7) */
@@ -187,6 +190,9 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (DUAL_PENALTY: a dual wielded weapon fired while the other hand's has just fired has the tag's dual error and
+	damage scale; =0 the single weapon's always) */
+	sw.dual_penalty = spec_switch("DUAL_PENALTY", 1);
 	/* (MELEE_OBJECTS: a player's strike damages whatever object it lands on, and pushes no vehicle; =0 bipeds only,
 	and a vehicle pushed) */
 	sw.melee_objects = spec_switch("MELEE_OBJECTS", 1);
@@ -2328,6 +2334,145 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 		return;
 	}
 	spec_melee_ready_start(biped_index, unit, weapon_index, ticks, attack_tick);
+}
+
+/* (items/weapons.c, a trigger's projectiles; items/projectiles.c, a projectile's impact) DUAL_PENALTY: Halo 2's
+barrel has a second set of error angles, a second minimum and a damage scale for a dual wielded weapon. They count
+only while both hands are firing: each shot starts a 0.3 second count on its hand, and a weapon's factor is the OTHER
+hand's count over those 0.3 seconds (1 just after the other hand fired, 0 once it has been quiet 0.3 seconds, and
+always 0 with one weapon). The error's two bounds and its minimum are read that far toward the dual values (a dual
+bound of 0 = the single one), and a projectile's damage is scaled by (1 - factor) + factor x the dual scale. This
+engine read none of it: two SMGs were as tight and as strong as one. */
+#define SPEC_DUAL_SHOTS 16
+#define SPEC_DUAL_TICKS 9
+#define SPEC_DUAL_ROUNDS 64
+static struct { long weapon_index; long tick; } spec_dual_shots[SPEC_DUAL_SHOTS];
+static struct { long projectile_index; real scale; } spec_dual_rounds[SPEC_DUAL_ROUNDS];
+static int spec_dual_round_next;
+long dual_wield_left_weapon(long unit_index);
+struct h2_weapon_fields const *h2_weapon_fields_get(long definition_index);
+boolean h3_level_direct_loaded(void);
+
+static boolean spec_dual_on(void)
+{
+	return spec_level() && sw.dual_penalty && !h3_level_direct_loaded();
+}
+
+void h2_spec_dual_fired(long weapon_index)
+{
+	int i, slot = 0;
+
+	if (!spec_dual_on())
+		return;
+	for (i = 0; i < SPEC_DUAL_SHOTS; i++)
+	{
+		if (spec_dual_shots[i].weapon_index == weapon_index)
+		{
+			slot = i;
+			break;
+		}
+		/* (else the oldest) */
+		if (spec_dual_shots[i].tick < spec_dual_shots[slot].tick)
+			slot = i;
+	}
+	spec_dual_shots[slot].weapon_index = weapon_index;
+	spec_dual_shots[slot].tick = (long)game_time_get();
+}
+
+/* 0..1: how much of the dual values this weapon's shot takes now */
+static real spec_dual_factor(long weapon_index, long owner_index)
+{
+	struct object_datum *owner;
+	struct unit_datum *unit;
+	long left, other, now = (long)game_time_get();
+	int i;
+
+	if (!spec_dual_on() || owner_index == NONE || (owner = object_try_and_get(owner_index)) == NULL ||
+		!TEST_FLAG(_object_mask_unit, owner->object.type))
+		return 0.0f;
+	left = dual_wield_left_weapon(owner_index);
+	if (left == NONE)
+		return 0.0f;
+	unit = (struct unit_datum *)owner;
+	other = left;
+	if (weapon_index == left)
+		other = unit->unit.current_weapon_index >= 0 && unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	if (other == NONE || other == weapon_index)
+		return 0.0f;
+	for (i = 0; i < SPEC_DUAL_SHOTS; i++)
+	{
+		if (spec_dual_shots[i].weapon_index == other && spec_dual_shots[i].tick > 0)
+		{
+			long left_ticks = SPEC_DUAL_TICKS - (now - spec_dual_shots[i].tick);
+
+			/* (a count from an earlier game: none) */
+			if (now < spec_dual_shots[i].tick)
+				return 0.0f;
+			return left_ticks <= 0 ? 0.0f : left_ticks >= SPEC_DUAL_TICKS ? 1.0f : (real)left_ticks / SPEC_DUAL_TICKS;
+		}
+	}
+	return 0.0f;
+}
+
+real h2_spec_dual_error(long weapon_index, long owner_index, real fraction, real lower, real upper, real error)
+{
+	real factor = spec_dual_factor(weapon_index, owner_index);
+	struct h2_weapon_fields const *fields;
+	real low, high;
+
+	if (factor <= 0.0f || (fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index)) == NULL)
+		return error;
+	low = fields->dual_error_lower != 0.0f ? fields->dual_error_lower : lower;
+	high = fields->dual_error_upper != 0.0f ? fields->dual_error_upper : upper;
+	low = low * factor + lower * (1.0f - factor);
+	high = high * factor + upper * (1.0f - factor);
+	if (sw.log)
+		platform_log("h2 spec play %ld: dual: weapon %08lx factor %.2f: error %.2f -> %.2f degrees", (long)game_time_get(),
+			(unsigned long)weapon_index, factor, error * 57.29578f, (low + (high - low) * fraction) * 57.29578f);
+	return low + (high - low) * fraction;
+}
+
+real h2_spec_dual_minimum(long weapon_index, long owner_index, real minimum)
+{
+	real factor = spec_dual_factor(weapon_index, owner_index);
+	struct h2_weapon_fields const *fields;
+
+	if (factor <= 0.0f || (fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index)) == NULL)
+		return minimum;
+	return fields->dual_error_minimum * factor + minimum * (1.0f - factor);
+}
+
+void h2_spec_dual_projectile(long weapon_index, long owner_index, long projectile_index)
+{
+	real factor = spec_dual_factor(weapon_index, owner_index);
+	struct h2_weapon_fields const *fields;
+	real scale;
+
+	if (factor <= 0.0f || (fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index)) == NULL)
+		return;
+	/* (the fields' scale is 1 where the tag gives none) */
+	scale = (1.0f - factor) + factor * fields->dual_damage_scale;
+	if (scale == 1.0f)
+		return;
+	spec_dual_rounds[spec_dual_round_next].projectile_index = projectile_index;
+	spec_dual_rounds[spec_dual_round_next].scale = scale;
+	spec_dual_round_next = (spec_dual_round_next + 1) % SPEC_DUAL_ROUNDS;
+	if (sw.log)
+		platform_log("h2 spec play %ld: dual: weapon %08lx factor %.2f: its round's damage x %.3f", (long)game_time_get(),
+			(unsigned long)weapon_index, factor, scale);
+}
+
+real h2_spec_dual_projectile_scale(long projectile_index)
+{
+	int i;
+
+	if (!spec_dual_on())
+		return 1.0f;
+	for (i = 0; i < SPEC_DUAL_ROUNDS; i++)
+		if (spec_dual_rounds[i].projectile_index == projectile_index && spec_dual_rounds[i].scale > 0.0f)
+			return spec_dual_rounds[i].scale;
+	return 1.0f;
 }
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */
