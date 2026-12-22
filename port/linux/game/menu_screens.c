@@ -1801,6 +1801,12 @@ boolean menu_screens_active(
 	return menu_screens.active;
 }
 
+boolean menu_screens_class_up(
+	struct menu_screen_class const *class)
+{
+	return menu_screens.active && class && menu_screens.class == class;
+}
+
 boolean menu_screens_main_menu_up(
 	void)
 {

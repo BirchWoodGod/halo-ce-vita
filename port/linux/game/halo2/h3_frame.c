@@ -53,7 +53,7 @@ HALO_H3_FRAME_AUTO=0       the exposure stays the level's (the bake's)
 HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's frozen exposure)
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
-HALO_H3_FRAME_LOG=1        the exposure and the meter, once a second
+HALO_H3_FRAME_LOG=1        the exposure and the meter, every 20th pass (2: for the whole run)
 HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
 HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
 */
@@ -105,7 +105,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped, meter_units;
 	float snap_values[5];
 	int snap_count;
 	boolean stops_set;
@@ -218,6 +218,7 @@ static void frame_settings_read(void)
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
 	frame_state.meter_360 = setting_on("HALO_H3_METER_360", TRUE);
+	frame_state.meter_units = setting_on("HALO_H3_METER_UNITS", TRUE);
 	frame_state.history_updates = setting_float("HALO_H3_EXPOSURE_HISTORY", 64.0f);
 	frame_state.bloom_scale = setting_float("HALO_H3_BLOOM_SCALE", 1.0f);
 	frame_state.sky_white = setting_float("HALO_H3_SKY_WHITE", 0.65f);
@@ -564,6 +565,13 @@ void h3_frame_render(void)
 		stood in for the menu's own composite, read this round: its bloom alpha (frame x bloom.a), its effect's matrix and
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
 		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
+		/* (a level whose camera fx does not auto-adjust - Sandbox's, flags 0x10, 0 stops in 0..0.75 - is shown at its
+		own stops held within its range, as Halo 3 holds an exposure that is not metered: round 20's rule above is the
+		main menu's alone. Read as the menu's, Sandbox came out 0.35 stops under its tag. HALO_H3_LEVEL_STOPS_R20=1: as
+		before) */
+		if (!f->menu && !getenv("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
+			frame_state.stops = f->exposure_stops < least ? least : f->exposure_stops > most ? most : f->exposure_stops;
+		else
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
 			setting_on("HALO_H3_MENU_STOPS_R20", !h3_frame_menu_from_data()) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
 				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);
@@ -868,9 +876,12 @@ void h3_frame_render(void)
 		frame_scene_lit = TRUE;
 	if (getenv("HALO_H3_FRAME_LOG"))
 	{
-		static int count;
+		static int count, every = -1;
 
-		if (count < 400 && count++ % 20 == 0)
+		/* (HALO_H3_FRAME_LOG=2: every 20th pass for the whole run, not the first 400 alone) */
+		if (every < 0)
+			every = atoi(getenv("HALO_H3_FRAME_LOG")) >= 2;
+		if ((count < 400 || every) && count++ % 20 == 0)
 			platform_log("h3 frame: pass %d at %.2f s: metered %.2f %.2f, stops %.2f, effect %.0f, camera %.1f %.1f %.1f, cluster %ld", count, frame_seconds(), measured[0], measured[1],
 				frame_state.stops, parameters.screen_effect[0], render.camera.position.x, render.camera.position.y, render.camera.position.z, (long)render.cluster_index);
 	}
@@ -885,7 +896,12 @@ void h3_frame_render(void)
 		double now = frame_seconds();
 		float reading = cells_valid ? measured_360[2] :
 			measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
-		float scene = reading - frame_state.stops;
+		/* (the meter in the 360's units. The 360 meters the frame it drew, and that frame holds the light x its exposure
+		constant, 2^stops / the tone curve's white (1.4938); this pass's frame holds the light x 2^stops, so its meter
+		read 0.58 stops over the 360's and the exposure settled that far under: Guardian's views in the 360's own order
+		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
+		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
+		float scene = reading - units - frame_state.stops;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 

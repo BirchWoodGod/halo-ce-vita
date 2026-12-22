@@ -100,9 +100,13 @@ static void h2_emblem_net_game_check(void)
 	}
 }
 
+/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode; a Halo 1 game has
+none of this, whoever its other machines are) */
+boolean h2_net_kinds_on(void);
+
 static boolean h2_emblem_net_wanted(void)
 {
-	return !network_wire_crossplay() && game_in_progress();
+	return h2_net_kinds_on() && !network_wire_crossplay() && game_in_progress();
 }
 
 unsigned short h2_emblem_net_entry_size(void)
@@ -242,7 +246,7 @@ void h2_emblem_net_handle(void const *entries, short count, long machine_index)
 	short index;
 
 	h2_emblem_net_game_check();
-	if (network_wire_crossplay())
+	if (network_wire_crossplay() || !h2_net_kinds_on())
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -338,7 +342,7 @@ static boolean h2_emblem_net_lobby_wanted(void)
 	/* (the lobby: this machine's client - the host has one too - in its
 	pregame state, network_game_globals.c's third: the level may be loaded
 	already, the game not begun) */
-	return !(setting && !atoi(setting)) && !network_wire_crossplay() && network_game_get_game() != NULL &&
+	return !(setting && !atoi(setting)) && h2_net_kinds_on() && !network_wire_crossplay() && network_game_get_game() != NULL &&
 		global_network_game_client_get() != NULL &&
 		network_game_client_get_state(global_network_game_client_get(), NULL) == H2_EMBLEM_NET_CLIENT_PREGAME;
 }

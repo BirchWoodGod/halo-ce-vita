@@ -50,8 +50,9 @@ ship: bring your own copy of MCC.
 - A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
   its crates, drums, tires, pallets, fusion coils and power modules are
   rigid bodies with their physics models' shapes, masses and inertia, on
-  Jolt Physics (`port/third_party/jolt`, the copy the ragdolls use; a world
-  of its own, `h2_physics_jolt.cpp`). Shots, explosions, players and
+  Rukus, Chupathingy's physics module (`port/third_party/rukus`: Jolt
+  Physics with a C interface, the copy the ragdolls use; a world of its
+  own, `h2_physics_jolt.cpp`). Shots, explosions, players and
   vehicles knock them; they come to rest and sleep. Hinged ones (Zanzibar's
   crane, the hanging lights, the awnings) swing. Midship's platform floats
   in its phantom volume: struck, it dips and tilts, and comes back to where

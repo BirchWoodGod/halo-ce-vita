@@ -59,6 +59,9 @@ enum
 	H2_BURST_RELOAD_WAIT_TICKS = 13,
 	H2_RECOVERY_OWED_BIT = 21,
 	H2_RECOVERY_PENDING_BIT = 22,
+	H2_RELEASE_SEEN_BIT = 23,
+	H2_RELEASE_SHIFT = 28,
+	H2_RELEASE_MASK = 0xF,
 	H2_RECOVERY_CARRY_SHIFT = 24,
 	H2_RECOVERY_CARRY_MASK = 0xF,
 };
@@ -127,6 +130,18 @@ static real h2_recovery_ticks(long weapon_index, struct weapon_trigger const *tr
 	return h2_recovery_parts(weapon_index, trigger, recovery, NULL);
 }
 
+/* a Halo 2 weapon paced by its rounds a second (the plasma rifle, the SMG):
+its fields, NULL for any other */
+static struct h2_weapon_fields const *h2_paced_fields(long weapon_index, short trigger_index)
+{
+	struct h2_weapon_fields const *fields;
+
+	if (trigger_index != 0 || !h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_AI_TAP_RATE_OLD"))
+		return NULL;
+	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	return fields && fields->paced_by_rounds_per_second ? fields : NULL;
+}
+
 /* the trigger's fire recovery, seconds (0: none): its burst's, or a single
 shot weapon's */
 static real h2_recovery_time(long weapon_index, short trigger_index)
@@ -180,7 +195,25 @@ H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real requ
 	if (!definition)
 	{
 		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
+		struct h2_weapon_fields const *paced;
 
+		/* (a weapon paced by its rounds a second, its trigger let go since
+		its last round: Halo 2's barrel leaves its firing state the tick the
+		trigger is let go and is idle again after its fire recovery, so a
+		new pull fires then - sooner than a round's time at its rate, for a
+		quick tapper: the plasma rifle's 6 to 9 rounds a second held, a pull
+		every 3 ticks tapped) */
+		if (recovery <= 0.0f && (paced = h2_paced_fields(weapon_index, trigger_index)) != NULL)
+		{
+			trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
+			since = (real)trigger->idle_ticks + 1.0f;
+			if (since >= required_ticks)
+				return TRUE;
+			if (!(trigger->flags & ((unsigned long)1 << H2_RELEASE_SEEN_BIT)))
+				return FALSE;
+			return since >= (real)((trigger->flags >> H2_RELEASE_SHIFT) & H2_RELEASE_MASK) - 1.0f +
+				h2_recovery_parts(weapon_index, trigger, paced->fire_recovery_time, NULL);
+		}
 		if (recovery <= 0.0f)
 			return -1;
 		trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
@@ -273,7 +306,10 @@ H2_ALIGN void h2_burst_fired(long weapon_index, short trigger_index)
 	unsigned long left;
 
 	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
-		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
+	{
+		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~(((unsigned long)1 << H2_RECOVERY_PENDING_BIT) |
+			((unsigned long)1 << H2_RELEASE_SEEN_BIT) | ((unsigned long)H2_RELEASE_MASK << H2_RELEASE_SHIFT));
+	}
 	if (!definition)
 	{
 		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
@@ -316,6 +352,20 @@ H2_ALIGN void h2_burst_trigger_note(long weapon_index, short trigger_index, bool
 	real recovery, interval, since;
 	long soft_from;
 
+	if (!down && h2_paced_fields(weapon_index, trigger_index))
+	{
+		/* (a paced weapon's trigger let go: the tick after its last round
+		it was let go, kept for its recovery - h2_burst_can_fire) */
+		trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
+		if (!(trigger->flags & ((unsigned long)1 << H2_RELEASE_SEEN_BIT)))
+		{
+			unsigned long at = (unsigned long)MIN((long)trigger->idle_ticks + 1, (long)H2_RELEASE_MASK);
+
+			trigger->flags = (trigger->flags & ~((unsigned long)H2_RELEASE_MASK << H2_RELEASE_SHIFT)) |
+				((unsigned long)1 << H2_RELEASE_SEEN_BIT) | (at << H2_RELEASE_SHIFT);
+		}
+		return;
+	}
 	if (!down || trigger_index < 0 || trigger_index > 1 || !h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
 		return;
 	recovery = h2_recovery_time(weapon_index, trigger_index);

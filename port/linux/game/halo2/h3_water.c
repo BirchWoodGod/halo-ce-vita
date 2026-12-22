@@ -734,6 +734,9 @@ unsigned char const *h3_water_ripple_buffer(
 	static float height[H3_WATER_BUFFER_SIDE * H3_WATER_BUFFER_SIDE], foam[H3_WATER_BUFFER_SIDE * H3_WATER_BUFFER_SIDE];
 	static unsigned char image[H3_WATER_BUFFER_SIDE * H3_WATER_BUFFER_SIDE * 4];
 	static float made_at = -1.0f, made_x, made_y;
+	/* (the image made last had no ripple in it: flat - every texel the same
+	level slope, wherever its corner) */
+	static boolean made_flat;
 	float texel = H3_WATER_BUFFER_WORLD / (float)H3_WATER_BUFFER_SIDE, x0, y0;
 	long i, live = 0;
 	int n = H3_WATER_BUFFER_SIDE;
@@ -747,6 +750,23 @@ unsigned char const *h3_water_ripple_buffer(
 	origin_and_size[0] = x0, origin_and_size[1] = y0, origin_and_size[2] = H3_WATER_BUFFER_WORLD;
 	if (made_at == now && made_x == x0 && made_y == y0)
 		return image;
+	/* (still flat with no ripple alive anywhere - calm water, most of a
+	game: the same image again, not 65,536 texels made over each frame) */
+	if (made_flat && made_at >= 0.0f)
+	{
+		for (i = 0; i < H3_WATER_RIPPLES; i++)
+		{
+			float age = now - h3_water_ripple[i].start;
+
+			if (h3_water_ripple[i].duration > 0.0f && age >= 0.0f && age <= h3_water_ripple[i].duration)
+				break;
+		}
+		if (i >= H3_WATER_RIPPLES)
+		{
+			made_at = now, made_x = x0, made_y = y0;
+			return image;
+		}
+	}
 	made_at = now, made_x = x0, made_y = y0;
 	memset(height, 0, sizeof(height));
 	memset(foam, 0, sizeof(foam));
@@ -821,6 +841,7 @@ unsigned char const *h3_water_ripple_buffer(
 		image[4 * i + 2] = (unsigned char)(h < 0 ? 0 : h > 255 ? 255 : h);
 		image[4 * i + 3] = (unsigned char)(f < 0 ? 0 : f > 255 ? 255 : f);
 	}
+	made_flat = live == 0;
 	return image;
 }
 

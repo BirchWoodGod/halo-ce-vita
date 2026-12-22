@@ -1089,8 +1089,8 @@ H2_ALIGN static boolean action_text(struct h2_cache *cache, unsigned long id, un
 /* ---------- public code */
 
 /* (Halo 2's physics model: an object's model (hlmt) at 0x34, its physics
-model at 0x20, the physics model's limited hinges at 0xE8 and ragdoll
-constraints at 0xF0 - ragdolls_props.c reads them) */
+model at 0x20, the physics model's limited hinges at 0xE8, ball and sockets
+at 0xF0 and ragdoll constraints at 0xB8 - ragdolls_props.c reads them) */
 H2_ALIGN boolean h2_objanim_swings(
 	struct h2_cache *cache,
 	long object_tag)
@@ -1107,7 +1107,9 @@ H2_ALIGN boolean h2_objanim_swings(
 	}
 	if (h2_cache_block(cache, physics.address + 0xE8, 0x84, &count, &elements) && count > 0)
 		return TRUE;
-	return h2_cache_block(cache, physics.address + 0xF0, 0xA0, &count, &elements) && count > 0;
+	if (h2_cache_block(cache, physics.address + 0xF0, 0x78, &count, &elements) && count > 0)
+		return TRUE;
+	return h2_cache_block(cache, physics.address + 0xB8, 0x94, &count, &elements) && count > 0;
 }
 
 /* a crate whose parts swing (the main crane, a hinge light, an awning):

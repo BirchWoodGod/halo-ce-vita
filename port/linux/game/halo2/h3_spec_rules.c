@@ -254,6 +254,36 @@ void h3_spec_explosion_spike_done(void)
 	sr_spike_on = FALSE;
 }
 
+/* ---------- oddball: the ball carrier's speed */
+
+/* (game_engine_oddball.c, the stock game type's slowed carrier) Halo 3's
+Oddball variants give the player with the ball 90 % of the running speed
+(its "oddball carrier" traits); this engine's stock Oddball is Halo CE's,
+75 %. On a Halo 3 level the carrier runs at Halo 3's. A game type that sets
+the carrier's speed to normal or faster keeps its own.
+HALO_H3_ODDBALL_CARRIER_SPEED=0: as Halo CE */
+real h3_spec_oddball_carrier_speed(real speed)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_CARRIER_SPEED") && !atoi(getenv("HALO_H3_ODDBALL_CARRIER_SPEED"));
+	return !off && h3_spec_multiplayer() ? 0.9f : speed;
+}
+
+/* (game_engine_oddball.c) a time of the oddball game: Halo 3's on a Halo 3
+level - the ball appears 3 s into the game (Halo CE: 15) and one nobody
+holds goes back to its place after 30 s (Halo CE: 40), as Halo 3's Oddball
+variants have them. HALO_H3_ODDBALL_TIMES=0: Halo CE's */
+long h3_spec_oddball_ticks(long ticks, long halo3_seconds)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_TIMES") && !atoi(getenv("HALO_H3_ODDBALL_TIMES"));
+	return !off && h3_spec_rules() ? halo3_seconds * TICKS_PER_SECOND : ticks;
+}
+
 /* ---------- falls */
 
 /* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
@@ -279,6 +309,34 @@ void h3_spec_log_explosion(long object_index, long definition_index, real distan
 			object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_center.x,
 			object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z);
 	}
+}
+
+/* ---------- king of the hill: a contested hill in Team King */
+
+/* (game_engine_king.c) Halo 3's Team King scores by its "uncontested hill
+bonus" alone, a point a second for the one team in the hill: with players of
+both teams in it nobody's time runs. This engine's King is Halo CE's, where
+every team in the hill is paid. On a Halo 3 level a team game's hill counts
+for nobody while two teams stand in it. Free for all (Crazy King: a point a
+second for everyone inside) is left as it is.
+HALO_H3_TEAM_KING_UNCONTESTED=0: as Halo CE */
+boolean h3_spec_king_uncontested(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_TEAM_KING_UNCONTESTED") && !atoi(getenv("HALO_H3_TEAM_KING_UNCONTESTED"));
+	return !off && h3_spec_multiplayer() && game_engine_get_variant()->universal_variant.teams;
+}
+
+/* (tests: HALO_H3_SPEC_LOG=1) a player in a hill two sides stand in, once a second */
+void h3_spec_king_contested(long player_index)
+{
+	long game_time_get(void);
+
+	if ((long)game_time_get() % TICKS_PER_SECOND == 0 && getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+		platform_log("h3 spec king %ld: the hill is contested: no time for player %ld", (long)game_time_get(),
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
 }
 
 /* ---------- grenade fuses */
@@ -1092,4 +1150,101 @@ void h3_spec_level_update(void)
 
 		h3_spec_weapons_update();
 	}
+	{
+		/* (the energy sword's and the gravity hammer's dash at the one they lunge at: h2_sword.c) */
+		void h2_sword_update(void);
+
+		h2_sword_update();
+	}
+}
+
+/* ---------- capture the flag: the touch return */
+
+#include "game/players.h"
+#include "items/weapons.h"
+#include "memory/data.h"
+
+/* Halo 3's flag variants (Multi Flag, One Flag, Tank Flag, Attrition CTF) all
+carry a touch return time of 15 seconds: a dropped flag does not go home at
+its team's first touch. A team mate has to stand at it for that long; the
+count starts again when nobody of the team is at it. The reset time (nobody
+near it at all) runs beside it as before. How near "at it" is, and that the
+count starts again rather than pausing, are not measured: the flag's scoring
+distance and a fresh start are used. HALO_H3_CTF_TOUCH_RETURN=0: a touch sends
+it home at once, as Halo CE */
+#define SR_CTF_TOUCH_RETURN_TICKS (15 * TICKS_PER_SECOND)
+#define SR_CTF_TOUCH_RADIUS 1.0f
+/* (game_engine_ctf.c's own bit: the flag is away from its stand) */
+#define SR_CTF_WEAPON_HANDLED_BIT 6
+
+static struct
+{
+	long weapon_index;
+	long ticks;
+	long last_tick;
+} sr_ctf_touch[2];
+
+boolean h3_spec_ctf_touch_return_timed(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_CTF_TOUCH_RETURN") && !atoi(getenv("HALO_H3_CTF_TOUCH_RETURN"));
+	return !off && h3_spec_multiplayer();
+}
+
+/* (game_engine_ctf.c, the host's update of a flag) the player whose stand at
+the dropped flag has just lasted the touch return time, NONE otherwise */
+long h3_spec_ctf_touch_return(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	long team = weapon->object.owner_team_index, now = (long)game_time_get(), toucher = NONE;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	real nearest = SR_CTF_TOUCH_RADIUS * SR_CTF_TOUCH_RADIUS;
+
+	if (!h3_spec_ctf_touch_return_timed() || team < 0 || team >= (long)NUMBEROF(sr_ctf_touch))
+		return NONE;
+	if (sr_ctf_touch[team].weapon_index != weapon_index || sr_ctf_touch[team].last_tick != now - 1)
+		sr_ctf_touch[team].ticks = 0;
+	sr_ctf_touch[team].weapon_index = weapon_index;
+	sr_ctf_touch[team].last_tick = now;
+	if (!TEST_FLAG(weapon->weapon.flags, SR_CTF_WEAPON_HANDLED_BIT) || weapon->object.parent_object_index != NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit;
+		real distance;
+
+		if (player->team_index != team || player->unit_index == NONE || !(unit = unit_try_and_get(player->unit_index)) ||
+			TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		distance = distance_squared3d(&unit->object.position, &weapon->object.position);
+		if (distance <= nearest)
+		{
+			nearest = distance;
+			toucher = iterator.datum_index;
+		}
+	}
+	if (toucher == NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	if (++sr_ctf_touch[team].ticks == 1 || sr_ctf_touch[team].ticks % TICKS_PER_SECOND == 0)
+	{
+		if (getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+			platform_log("h3 spec ctf %ld: team %ld's flag touched for %ld of %ld updates", now, team, sr_ctf_touch[team].ticks,
+				(long)SR_CTF_TOUCH_RETURN_TICKS);
+	}
+	if (sr_ctf_touch[team].ticks < SR_CTF_TOUCH_RETURN_TICKS)
+		return NONE;
+	sr_ctf_touch[team].ticks = 0;
+	return toucher;
 }

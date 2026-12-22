@@ -249,6 +249,9 @@ static void halo2_mode_header_name(
 
 #ifdef HALO_HALO2
 #include "halo2/map_loaders.h"
+#ifdef HALO_HALO2
+#include "halo2/h3_pause.h"
+#endif
 
 extern unsigned long halo_map_generation;
 extern unsigned long halo_scenario_generation;
@@ -1913,6 +1916,9 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 3)
 			h3_appearance_update();
 	}
+	/* (Halo 3's pause menu: its presses) */
+	if (halo2_mode_game() == 3)
+		h3_pause_update();
 	/* (an automated test's game - debug.network_test, set for the run - is
 	played without the front end: the tests host their own) */
 	static int testing = -1;
@@ -2089,7 +2095,7 @@ int halo2_mode_menu_draw(void)
 	int h3_menu_draw(void);
 
 	if (halo2_mode_game() == 3)
-		return h3_menu_draw();
+		return h3_menu_draw() || h3_pause_draw();
 	return halo2_mode_game() == 2 && h2_menu_draw();
 #else
 	return 0;
@@ -2244,6 +2250,8 @@ int halo2_mode_menu_lobby_holds_input(void)
 int halo2_mode_menu_pause_open(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_pause_open();
 	return halo2_mode_game() == 2 && h2_menu_pause_open();
 #else
 	return 0;

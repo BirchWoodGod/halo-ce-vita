@@ -90,6 +90,14 @@ def soft_window(recovery, soft, owed=0):
     return range(start, recovery_interval(recovery, soft, owed))
 
 
+def test_a_let_go_paced_trigger_is_ready_after_its_recovery():
+    # (the plasma rifle: no recovery of its own, so a pull 3 ticks after
+    # the last bolt when let go the tick after it)
+    assert recovery_interval(0.0) == 3
+    text = read(BURST)
+    assert "h2_paced_fields" in text and "HALO_H2_AI_TAP_RATE_OLD" in text
+
+
 def test_a_press_in_the_soft_recovery_is_kept():
     assert list(soft_window(0.14, 0.8)) == [3, 4, 5, 6]   # carbine
     assert list(soft_window(0.05, 1.0)) == [3]            # plasma pistol
@@ -101,7 +109,29 @@ def test_a_press_in_the_soft_recovery_is_kept():
 
 # ---------- the game run
 
-PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+)")
+PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+) age ([0-9.-]+)")
+
+
+SWORD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_sword.c"
+
+
+def lunge_dash_ticks(distance, airborne=False):
+    """the sword's dash before its strike begins: Halo 2's lunge hands over
+    to the strike 0.15 s (0.22 s from a jump) before it reaches him, and
+    gives up after 2 s"""
+    dash = min(math.ceil((distance - 0.9) / 0.4), 60) if distance > 0.9 else 0
+    return max(dash - (7 if airborne else 5), 0)
+
+
+def test_the_lunge_ends_short_of_him():
+    assert lunge_dash_ticks(4.53) == 5      # (was 10)
+    assert lunge_dash_ticks(3.53) == 2      # (was 7)
+    assert lunge_dash_ticks(2.52) == 0      # (was 5)
+    assert lunge_dash_ticks(5.5, airborne=True) == 5
+    text = read(SWORD)
+    assert "SWORD_MAXIMUM_DASH_TICKS = 60" in text
+    assert "SWORD_LUNGE_SHORT_TICKS = 5" in text and "SWORD_LUNGE_SHORT_AIRBORNE_TICKS = 7" in text
+    assert "HALO_H2_LUNGE_END_OLD" in text
 
 
 def melee_ready(frames, key, end):
@@ -170,13 +200,22 @@ def probe_script(path):
         lines.append(f"{tick + gap} hold 1 1")
         tick += 40
     lines.append(f"{tick} cmd @weapon 0 plasma_rifle")
+    tick += 40
+    # (one-tick taps every 3 ticks: Halo 2's let-go barrel is idle again 2
+    # ticks after it is let go, so every tap fires - not a round's time at
+    # 6 to 9 rounds a second)
+    pr_taps = tick
+    for _ in range(6):
+        lines.append(f"{tick} hold 1 1")
+        tick += 3
+    tick += 90
     lines.append(f"{tick + 60} hold 1 150")
     # (a plasma rifle bolt the player's, then no one's: 1.5 times Halo 2's
     # speed, then the difficulty's)
     lines.append(f"{tick + 400} fire weapons\\plasma_rifle+bullet+2 1")
     lines.append(f"{tick + 420} fire weapons\\plasma_rifle+bullet+2 0")
     path.write_text("\n".join(lines) + "\n")
-    return tick + 500, tap_start
+    return tick + 500, tap_start, pr_taps
 
 
 def run(args):
@@ -187,7 +226,7 @@ def run(args):
     for link, target in (("maps", args.halo_maps), ("maps_halo2", args.h2_maps)):
         if not (data / link).exists():
             os.symlink(target, data / link)
-    end, tap_start = probe_script(work / "probe.txt")
+    end, tap_start, pr_taps = probe_script(work / "probe.txt")
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work / "home"),
         "HALO_DATA_ROOT": str(data), "HALO_SAVE_ROOT": str(work / "save"),
@@ -208,10 +247,10 @@ def run(args):
     melees = {}
     for m in re.finditer(r"h2 spec play (\d+): melee starts: ([a-z_]+),", log):
         melees.setdefault(m[2], []).append(int(m[1]))
-    rows = [(int(m[1]), m[2], int(m[3]), float(m[5]), int(m[6])) for m in rows if m]
+    rows = [(int(m[1]), m[2], int(m[3]), float(m[5]), int(m[6]), float(m[7])) for m in rows if m]
     shots = {}
     previous = None
-    for tick, weapon, loaded, heat, overheated in rows:
+    for tick, weapon, loaded, heat, overheated, age in rows:
         if previous and previous[1] == weapon and loaded < previous[2]:
             shots.setdefault(weapon, []).append(tick)
         previous = (tick, weapon, loaded)
@@ -237,7 +276,10 @@ def run(args):
     pairs = [b - a for a, b in zip(taps, taps[1:]) if b - a < 20]
     expect("carbine: quick taps kept, shots of a pair apart", sorted(set(pairs)) if pairs else None, [7], [7])
     expect("carbine: pairs fired", len(pairs), 5, 5)
-    hot = [(tick, overheated) for tick, weapon, _, _, overheated in rows if weapon == "plasma_rifle"]
+    aged = [(tick, age) for tick, weapon, _, _, _, age in rows if weapon == "plasma_rifle" and pr_taps <= tick < pr_taps + 40]
+    bolts = [b[0] for a, b in zip(aged, aged[1:]) if b[1] > a[1] + 1e-4]
+    expect("plasma rifle: bolts from six taps 3 ticks apart", len(bolts), 6, 6)
+    hot = [(tick, overheated) for tick, weapon, _, _, overheated, _ in rows if weapon == "plasma_rifle"]
     began = next((t for t, o in hot if o == 1), None)
     ended = next((t for t, o in hot if began is not None and t > began and o == 0), None)
     # (from at most 1.0 to below 0.1 at 0.35 a second: 77 ticks, not 32 at 0.85)

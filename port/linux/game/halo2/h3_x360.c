@@ -79,6 +79,10 @@ enum
 	H3X_MAXIMUM_TAGS = 0xFFF0,
 	H3X_MAXIMUM_ELEMENTS = 0x400000,
 	H3X_MAXIMUM_DATA = 0x4000000,
+	/* the most output a tag section may become: this many times its own
+	size, and this much more (h3x_output_budget) */
+	H3X_OUTPUT_FACTOR = 4,
+	H3X_OUTPUT_ROOM = 16 * 1024 * 1024,
 	/* (MCC's scenario: its script expressions, 0x18 each) */
 	MCC_SCNR_EXPRESSIONS = 0x49C,
 	H3X_EXPRESSION_SIZE = 0x18,
@@ -96,6 +100,9 @@ struct translation
 	unsigned long base;
 	unsigned char *out;
 	unsigned long out_size, out_capacity;
+	/* the most the output may grow to (h3x_output_budget) */
+	unsigned long out_budget;
+	boolean over_budget;
 	boolean failed;
 	long depth;
 };
@@ -159,8 +166,9 @@ H3X_ALIGN static unsigned long out_alloc(struct translation *t, unsigned long si
 {
 	unsigned long at = (t->out_size + 15) & ~15UL;
 
-	if (size > H3X_MAXIMUM_DATA * 4UL || at + size > 0x7FFFFFF0UL)
+	if (size > H3X_MAXIMUM_DATA * 4UL || at + size > 0x7FFFFFF0UL || at + size > t->out_budget)
 	{
+		t->over_budget = TRUE;
 		t->failed = TRUE;
 		return 0;
 	}
@@ -197,6 +205,20 @@ H3X_ALIGN static unsigned long in_offset(struct translation const *t, unsigned l
 }
 
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long in_at, long count);
+
+/* the most a tag section of this size may become. Each block and each data
+of a map made by the tools is its own bytes of the input, so the output is
+the input in MCC's larger structures: the disc's maps come to between 1.0 and
+1.2 times their tag sections. Nothing stops a file's blocks from all
+pointing at the same bytes, though, and then every level of blocks
+multiplies the output: such a file grew it until the 2 GB limit, minutes and
+gigabytes later. Past the budget the translation fails, as it does there */
+H3X_ALIGN static unsigned long h3x_output_budget(unsigned long tags_size)
+{
+	unsigned long long budget = (unsigned long long)tags_size * H3X_OUTPUT_FACTOR + H3X_OUTPUT_ROOM;
+
+	return budget > 0x7FFFFFF0ULL ? 0x7FFFFFF0UL : (unsigned long)budget;
+}
 
 /* one element of structure: at in_at of the input to out_at of the output */
 H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
@@ -421,6 +443,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	if (!section->tag_groups || !section->tag_addresses)
 		goto no_memory;
 	/* (the output a little larger than the input: MCC's structures are) */
+	t.out_budget = h3x_output_budget(tags_size);
 	t.out_capacity = tags_size + tags_size / 4 + (1UL << 20);
 	t.out = calloc(1, t.out_capacity);
 	if (!t.out)
@@ -484,7 +507,7 @@ no_memory:
 	free(group_tags);
 	free(t.out);
 	h3x_section_free(section);
-	snprintf(why, (size_t)why_size, "out of memory for its tags");
+	snprintf(why, (size_t)why_size, t.over_budget ? "its tags come to more than a map's can" : "out of memory for its tags");
 	return FALSE;
 }
 

@@ -28,6 +28,10 @@ its size); NULL none, else the caller's to free */
 font `font_index`, remade here; 0 where it is not */
 real h2_font_file_scale(long font_index);
 unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, short *units);
+/* (h2_hud.c's line pictures) the same at `scale` times the file's size,
+resampled (by its area, or made much larger by a cubic curve): *width x
+*height B G R A bytes; NULL none, else the caller's to free */
+unsigned char *h2_font_glyph_bgra_scaled(long character, real scale, short *width, short *height);
 
 /* (h2_hud.c) font `table_index` of the player's font table (font_table.txt)
 at `scale` screen pixels a pixel of MCC's fonts: its characters 32..126

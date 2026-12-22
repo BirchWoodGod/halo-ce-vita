@@ -11306,6 +11306,7 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	GLint r[4];
 	int source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY, pass;
 	float step = 1.0f;
+	GLuint frame, half, blurred[2];
 
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -11322,6 +11323,13 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 		return;
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
+	/* (all found first: making a framebuffer binds it, and the first pass's copies would read another) */
+	frame = framebuffer_get(back_buffer->target.texture, 0);
+	half = framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0);
+	blurred[0] = framebuffer_get(targets[BLOOM_PRIMARY], 0);
+	blurred[1] = framebuffer_get(targets[BLOOM_SECONDARY], 0);
+	/* (a multisampled frame's pixels are in its renderbuffer) */
+	render_target_resolve(&back_buffer->target);
 	/* (the rectangle in the frame's texels: its rows bottom up, as GL's) */
 	r[0] = (GLint)(x0 * (float)frame_width);
 	r[2] = (GLint)(x1 * (float)frame_width + 0.5f);
@@ -11335,24 +11343,36 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	glDisable(GL_BLEND);
 	glDepthMask(GL_FALSE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, frame);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, half);
 	glBlitFramebuffer(r[0], r[1], r[2], r[3], 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, half);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, blurred[0]);
 	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 	for (pass = 0; pass < passes; pass++)
 	{
 		int swap = source;
 
-		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+		bloom_draw(BLOOM_BLUR_PROGRAM, blurred[destination == BLOOM_SECONDARY], small_width, small_height,
 			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
 		source = destination, destination = swap;
 		step *= 1.25f;
 	}
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[source], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, blurred[source == BLOOM_SECONDARY]);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
 	glBlitFramebuffer(0, 0, small_width, small_height, r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_LINEAR);
+#ifndef HALO_GL_ES
+	/* (put back into the renderbuffer, which the next draws add to and which is resolved over the
+	texture after them; ES blits into no multisampled framebuffer: not blurred there) */
+	if (back_buffer->target.samples)
+	{
+		GLuint drawn = framebuffer_find(back_buffer->target.multisample, 0, TRUE);
+
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, frame);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawn);
+		glBlitFramebuffer(r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	}
+#endif
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
 	glBindSampler(0, 0);

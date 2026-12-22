@@ -1930,7 +1930,7 @@ static void build_rows(void)
 			{
 				snprintf(row->value, sizeof(row->value), "%s",
 					!strcmp(mode->id, "s") ? "Shadowrun maps needed" :
-					!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "bloodgulch.map needed" : "Xbox maps needed");
+					!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "Halo CE maps needed" : "Xbox maps needed");
 				row->value_color = COLOR_AMBER;
 				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
 			}
@@ -1978,8 +1978,8 @@ static void build_rows(void)
 		}
 #ifdef HALO_HALO2
 		/* (each game whose files MCC has: GET from the player's own MCC,
-		through the game's own Steam download; its state the row's value. A
-		game nothing here plays yet says so once its files are in) */
+		through the game's own Steam download; its state the row's value.
+		Only the games this build plays have a row: workshop_browser_title) */
 		for (index = 0; index < STEAM_TITLE_COUNT; index++)
 		{
 			const struct steam_bridge_title *known = steam_bridge_title(index);
@@ -2008,17 +2008,11 @@ static void build_rows(void)
 				row->argument = title;
 				row->gap = index == 0;
 				row->value_color = COLOR_GREEN;
+				snprintf(row->value, sizeof(row->value), "Ready");
 				if (known->playable)
-				{
-					snprintf(row->value, sizeof(row->value), "Ready");
 					snprintf(row->help, sizeof(row->help), "%s's files are in. Play it from PLAY.", known->name);
-				}
 				else
-				{
-					snprintf(row->value, sizeof(row->value), "Files ready");
-					snprintf(row->help, sizeof(row->help), "%s's files are in. Nothing here plays %s yet.",
-						known->name, known->name);
-				}
+					snprintf(row->help, sizeof(row->help), "%s's files are in.", known->name);
 				continue;
 			}
 			snprintf(text, sizeof(text), "GET %s FROM YOUR MCC", known->name);
@@ -2031,9 +2025,7 @@ static void build_rows(void)
 			{
 			case WORKSHOP_TITLE_GET:
 				snprintf(row->value, sizeof(row->value), "%s", known->size);
-				snprintf(row->help, sizeof(row->help), "%s", known->playable ?
-					"Downloads its maps from your MCC on Steam. We never host them." :
-					"Downloads its maps from your MCC on Steam. Nothing here plays it yet.");
+				snprintf(row->help, sizeof(row->help), "Downloads its maps from your MCC on Steam. We never host them.");
 				break;
 			case WORKSHOP_TITLE_LINK:
 				snprintf(row->value, sizeof(row->value), "Link Steam first");
@@ -5082,7 +5074,7 @@ void launcher_at_start(void)
 			launcher.section = _section_play;
 			enter_screen(_screen_play);
 			launcher.selected = launcher.mode;
-			set_status(COLOR_AMBER, "Add your Xbox maps to play Halo. Halo 2 is ready.");
+			set_status(COLOR_AMBER, "Halo 2 is ready. Halo CE needs your Xbox maps.");
 			run();
 			return;
 		}

@@ -1409,7 +1409,7 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		return;
 	name[31] = 0;
 	h3c.squads_seen++;
-	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
+	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS && !(getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG"))))
 		return;
 	/* (the designer's cells, else the squad template's) */
 	if (!h3_cache_block(cache, squad + 0x54, 0x84, &cell_count, &cells) || cell_count < 1)
@@ -1422,6 +1422,36 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		point_count = 0;
 	if (!h3_cache_block(cache, squad + 0x30, 0x6C, &formation_count, &formations))
 		formation_count = 0;
+	/* (HALO_ODST_SQUAD_LOG=1: every squad's shape - its group, cells, spawn points, formations and each cell's first
+	character - for reading a level's Firefight squads) */
+	if (getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+	{
+		long designer = 0, templated = 0;
+		unsigned long at = 0;
+		char line[400];
+		long length = 0;
+
+		if (!h3_cache_block(cache, squad + 0x54, 0x84, &designer, &at))
+			designer = 0;
+		if (!h3_cache_block(cache, squad + 0x60, 0x84, &templated, &at))
+			templated = 0;
+		line[0] = 0;
+		for (k = 0; k < cell_count && length < 330; k++)
+		{
+			unsigned long cell = cells + 0x84UL * (unsigned long)k;
+			long tag = h3c_palette(cache, palettes->scenario, H3C_SCNR_CHARACTERS, h3c_odst_choice(cache, cell, 0x14));
+			char const *path = tag != NONE ? h3_cache_tag_name(cache, tag) : NULL;
+			char const *leaf = path && strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path ? path : "-";
+
+			length += snprintf(line + length, sizeof(line) - (size_t)length, " %dx%s%s", (int)h3_cache_read16(cache, cell + 0x10), leaf,
+				h3_cache_read16(cache, cell + 0x46) != NONE ? "(vehicle)" : "");
+		}
+		platform_log("odst squad %ld %s: group %d, zone %d, cells %ld designer %ld templated, %ld points, %ld formations:%s", index, name,
+			(int)h3_cache_read16(cache, squad + 0x26), (int)h3_cache_read16(cache, squad + 0x28), designer, templated, point_count,
+			formation_count, line);
+	}
+	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
+		return;
 	s = &h3c.squads[h3c.squad_count];
 	memset(s, 0, sizeof(*s));
 	s->h3_index = index;
@@ -1515,6 +1545,58 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	/* (the falling damage's, every level's: h3c_falling_write) */
 	h3c_falling_cache = cache;
 	h3c_falling_kit = scene_pack_find(kit, 'matg', "globals\\globals");
+	/* (HALO_ODST_SQUAD_LOG=1: the map's squad template tags - a Firefight wave's makeup -: each one's group, its first words and
+	which tags' data name it) */
+	if (cache && h3c_odst() && getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+	{
+		long tag_count = h3_cache_tag_count(cache), t;
+
+		for (t = 0; t < tag_count; t++)
+		{
+			struct h3_cache_tag tag;
+			char const *name = h3_cache_tag_name(cache, t);
+			unsigned char const *head;
+
+			if (!name || !strstr(name, "squad_templates") || !h3_cache_tag_get(cache, t, &tag))
+				continue;
+			if (!strstr(name, "sq_sur"))
+				continue;
+			head = tag.address ? h3_cache_at(cache, tag.address, 0x40) : NULL;
+			platform_log("odst template tag %ld '%c%c%c%c' %s at %08lx: %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx", t,
+				(int)(tag.group_tag >> 24) & 0xFF, (int)(tag.group_tag >> 16) & 0xFF, (int)(tag.group_tag >> 8) & 0xFF, (int)tag.group_tag & 0xFF,
+				name, tag.address, head ? read32(head) : 0, head ? read32(head + 4) : 0, head ? read32(head + 8) : 0, head ? read32(head + 12) : 0,
+				head ? read32(head + 16) : 0, head ? read32(head + 20) : 0, head ? read32(head + 24) : 0, head ? read32(head + 28) : 0);
+		}
+	}
+	/* (the same log: the scenario's blocks whose elements begin with a squad template's reference) */
+	if (cache && palettes->scenario && h3c_odst() && getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+	{
+		unsigned long at;
+
+		for (at = 0; at < 0xA00; at += 4)
+		{
+			long count = 0, k;
+			unsigned long elements = 0;
+			unsigned long sizes[3] = { 0x10, 0x14, 0x20 };
+			int z;
+
+			if (!h3_cache_block(cache, palettes->scenario + at, 0x10, &count, &elements) || count < 1 || count > 512 ||
+				h3_cache_read32(cache, elements) != 'sqtm')
+				continue;
+			for (z = 0; z < 3; z++)
+			{
+				if (count < 2 || h3_cache_read32(cache, elements + sizes[z]) == 'sqtm')
+					break;
+			}
+			platform_log("odst scenario block at %lx: %ld squad template references (element %lx)", at, count, z < 3 ? sizes[z] : 0UL);
+			for (k = 0; z < 3 && k < count; k++)
+			{
+				long tag = h3_cache_reference(cache, elements + sizes[z] * (unsigned long)k);
+
+				platform_log("odst scenario template %ld: %s", k, tag != NONE ? h3_cache_tag_name(cache, tag) : "(none)");
+			}
+		}
+	}
 	if (!h3c_on() || !cache || !palettes->scenario ||
 		!h3_cache_block(cache, palettes->scenario + H3C_AT(H3C_SCNR_SQUADS), h3c_odst() ? 0x6CUL : (unsigned long)H3C_SQUAD_SIZE, &squad_count, &squads) ||
 		squad_count < 1)
@@ -2724,6 +2806,32 @@ H2_ALIGN static int h3c_change_colors(struct h3_cache *cache, long bipd, char co
 	return found;
 }
 
+/* (Firefight) the middle of the level's survival player starts (the starts marked for it: h3_level.c); FALSE none */
+H2_ALIGN static boolean h3c_survival_centre(struct h3_cache *cache, float *centre)
+{
+	long count = 0, i, found = 0;
+	unsigned long starts = 0;
+
+	centre[0] = centre[1] = centre[2] = 0.0f;
+	if (!h3_cache_block(cache, h3c.scenario + H3C_AT(0x24C), 0x1C, &count, &starts))
+		return FALSE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned char const *e = h3_cache_at(cache, starts + 0x1CUL * (unsigned long)i, 0x1C);
+		float p[3];
+
+		if (!e || !(read16(e + 0x16) & 1))
+			continue;
+		memcpy(p, e, 12);
+		centre[0] += p[0], centre[1] += p[1], centre[2] += p[2];
+		found++;
+	}
+	if (!found)
+		return FALSE;
+	centre[0] /= (float)found, centre[1] /= (float)found, centre[2] /= (float)found;
+	return TRUE;
+}
+
 /* a squad's zone's firing positions nearest it, in the level: how many written */
 H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_palettes const *palettes,
 	struct firing_position_definition *out, long room)
@@ -2731,8 +2839,9 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 	struct h3_cache *cache = h3c.cache;
 	long zone_count, position_count, i, k, written = 0;
 	unsigned long zones, positions;
-	float centre[3] = { 0.0f, 0.0f, 0.0f };
+	float centre[3] = { 0.0f, 0.0f, 0.0f }, goal[3] = { 0.0f, 0.0f, 0.0f };
 	float *distances;
+	boolean toward;
 
 	long zone, zone_first, zone_last;
 
@@ -2746,6 +2855,11 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 		for (k = 0; k < 3; k++)
 			centre[k] += s->locations[i].position[k] / (float)s->location_count;
 	}
+	/* (Firefight: a survival squad's positions are the nearest to the way from its place to the players' starts, not to its
+	place alone - it has to come to the players, and this engine's actors move among their encounter's positions only. A stand-in
+	for the survival objective's areas, which are not read on an ODST level) */
+	toward = h3c_odst() && !strncmp(s->name, "sq_sur_", 7) && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }) &&
+		h3c_survival_centre(cache, goal);
 	distances = malloc(sizeof(float) * (size_t)room);
 	if (!distances)
 		return 0;
@@ -2763,6 +2877,23 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 			continue;
 		d = (position[0] - centre[0]) * (position[0] - centre[0]) + (position[1] - centre[1]) * (position[1] - centre[1]) +
 			(position[2] - centre[2]) * (position[2] - centre[2]);
+		if (toward)
+		{
+			/* (its distance from the segment centre .. goal) */
+			float along[3], length = 0.0f, t = 0.0f;
+
+			for (k = 0; k < 3; k++)
+			{
+				along[k] = goal[k] - centre[k];
+				length += along[k] * along[k];
+				t += (position[k] - centre[k]) * along[k];
+			}
+			t = length > 0.0f ? t / length : 0.0f;
+			t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+			d = 0.0f;
+			for (k = 0; k < 3; k++)
+				d += (position[k] - centre[k] - t * along[k]) * (position[k] - centre[k] - t * along[k]);
+		}
 		if (written == room && d >= distances[room - 1])
 			continue;
 		if (palettes && palettes->in_level && !palettes->in_level(palettes->context, position))

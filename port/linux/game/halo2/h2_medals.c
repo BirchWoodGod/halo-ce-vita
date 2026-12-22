@@ -101,6 +101,9 @@ static struct
 	boolean counting;
 	struct h2_medal_record records[H2_MEDALS_PLAYERS];
 	boolean present[H2_MEDALS_PLAYERS];
+	/* the player last seen in each slot (its datum index): another one there
+	starts from nothing */
+	long players[H2_MEDALS_PLAYERS];
 	/* who carried a flag at the last tick (a carrier's death this tick) */
 	boolean carrying[H2_MEDALS_PLAYERS];
 	/* the vehicle each drove at the last tick (a driver's death with it) */
@@ -109,6 +112,8 @@ static struct
 	unsigned long sent[H2_MEDALS_PLAYERS];
 	short cursor;
 	boolean due;
+	/* (the game has ended and every record went once more, for the report) */
+	boolean ended_told;
 	/* a joiner's table of the host's */
 	struct h2_medals_table taken;
 	boolean any_taken;
@@ -194,6 +199,23 @@ static long h2_medals_unit_driving(long unit_index)
 	return unit->object.parent_object_index;
 }
 
+/* a slot's player has left and another has it: the records are the slot's,
+so the new player's start empty (its medals, its row and its column of the
+kills between players), and are told again */
+static void h2_medals_slot_clear(long absolute)
+{
+	long other;
+
+	memset(&h2_medals.records[absolute], 0, sizeof(h2_medals.records[absolute]));
+	h2_medals.carrying[absolute] = FALSE;
+	h2_medals.driving[absolute] = NONE;
+	for (other = 0; absolute < H2_MEDALS_VERSUS && other < H2_MEDALS_PLAYERS; other++)
+		h2_medals.records[other].kills_of[absolute] = 0;
+	h2_medals.due = TRUE;
+	if (getenv("HALO_H2_MEDAL_LOG"))
+		platform_log("h2 medals: slot %ld has a new player: its records start again", absolute);
+}
+
 static boolean h2_medals_vehicle_dead(long vehicle_index)
 {
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
@@ -201,21 +223,29 @@ static boolean h2_medals_vehicle_dead(long vehicle_index)
 	return vehicle && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit);
 }
 
+/* (of what a change is sent for at once: everything but the ticks alive,
+which count up every tick of every living player and are read only by the
+report after the game - they go with the once-a-second refresh, to a
+machine as it loads, and with every record once as the game ends) */
 static unsigned long h2_medals_checksum(struct h2_medal_record const *record)
 {
-	unsigned char const *bytes = (unsigned char const *)record;
+	struct h2_medal_record counted = *record;
+	unsigned char const *bytes = (unsigned char const *)&counted;
 	unsigned long checksum = 2166136261UL;
 	size_t index;
 
-	for (index = 0; index < sizeof(*record); index++)
+	counted.life_ticks = 0;
+	for (index = 0; index < sizeof(counted); index++)
 		checksum = (checksum ^ bytes[index]) * 16777619UL;
 	return checksum;
 }
 
 /* the distributed netcode carries them: this project's wire only */
+boolean h2_net_kinds_on(void);
+
 static boolean h2_medals_network_wanted(void)
 {
-	return h2_medals.counting && global_network_game_server_get() != NULL && !network_wire_crossplay();
+	return h2_medals.counting && h2_net_kinds_on() && global_network_game_server_get() != NULL && !network_wire_crossplay();
 }
 
 /* ---------- public code */
@@ -254,6 +284,9 @@ void h2_medals_update(void)
 
 		if (absolute < 0 || absolute >= H2_MEDALS_PLAYERS || player->quit_out_of_game)
 			continue;
+		if (h2_medals.present[absolute] && h2_medals.players[absolute] != iterator.datum_index)
+			h2_medals_slot_clear(absolute);
+		h2_medals.players[absolute] = iterator.datum_index;
 		h2_medals.present[absolute] = TRUE;
 		if (alive && h2_medals.records[absolute].life_ticks < 0x7FFFFFFFUL)
 			h2_medals.records[absolute].life_ticks++;
@@ -667,17 +700,22 @@ void h2_medals_network_send(boolean refresh)
 	struct h2_medals_message message;
 	short count = 0, refreshed = 0, step;
 	long game_time = game_time_get();
+	boolean ended;
 
 	if (!h2_medals_network_wanted())
 		return;
-	if (!h2_medals.due && game_time % H2_MEDALS_SEND_TICKS != 0)
+	/* (the game's end: every record once, with its ticks alive as they ended) */
+	ended = game_engine_postgame_mode() != 0 && !h2_medals.ended_told;
+	if (!h2_medals.due && !ended && game_time % H2_MEDALS_SEND_TICKS != 0)
 		return;
 	h2_medals.due = FALSE;
+	if (ended)
+		h2_medals.ended_told = TRUE;
 	for (step = 0; step < H2_MEDALS_PLAYERS; step++)
 	{
 		short player_index = (short)((h2_medals.cursor + step) % H2_MEDALS_PLAYERS);
 		unsigned long checksum;
-		boolean force = refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS;
+		boolean force = ended || (refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS);
 
 		if (!h2_medals.present[player_index] || !distributed_player(player_index))
 			continue;
@@ -732,7 +770,7 @@ void h2_medals_network_handle(void const *entries, short count, long machine_ind
 	/* (the host's alone - a client has no host of its own to send to -, on
 	this project's wire, on a joiner of a Halo 2 level's game) */
 	if (machine_index != NONE || h2_medals.counting || !network_game_distributed_client() || network_wire_crossplay() ||
-		!h2_medals_level())
+		!h2_net_kinds_on() || !h2_medals_level())
 	{
 		return;
 	}

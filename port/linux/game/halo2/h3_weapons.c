@@ -3237,6 +3237,15 @@ H2_ALIGN static void h3_weapons_melee_area_write(struct region *r, unsigned long
 		return;
 	if (!h3w_damage_slot_make(r, instances, slot, weapon_index + H2W_TAG_MELEE, &h3->area))
 		return;
+	/* (the copy is of the weapon's melee damage, which does not fall off with distance; the explosion does - the
+	original's blast takes 80 at the swing, 44 at 1.9 units and 37 at 2 - so that switch is cleared on the copy) */
+	{
+		unsigned long made = h2w_root(r, instances, slot);
+
+		if (made && !r->b.failed)
+			write32(region_at(r, made + offsetof(struct damage_effect_definition, flags)),
+				read32(region_at(r, made + offsetof(struct damage_effect_definition, flags))) & ~1UL); /* (damage.c's own bit 0: damage not scaled by distance) */
+	}
 	write32(region_at(r, root + offsetof(struct weapon_definition, weapon.port_melee_area_damage)), tag_id(slot));
 	platform_log("h3 weapons: %s: strike explosion written (%s: %.2f..%.2f units, %.0f damage, %.2f acceleration)", w->name, h3->area.name,
 		h3->area.radius[0], h3->area.radius[1], h3->area.damage[2], h3->area.acceleration);

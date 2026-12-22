@@ -80,6 +80,12 @@ void h3_sound1_checkpoint(
 	int what);
 
 
+/* (h3_medals.c) a sound of the level's map by its tag's name
+("sound\\dialog\\..."), played unplaced: its length in ticks, -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(
+	char const *tag_name);
+
 /* whether a script function is one of the sound calls played here */
 boolean h3_sound1_script_function(
 	char const *name);

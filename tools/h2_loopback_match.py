@@ -10,6 +10,9 @@ machine: headless server, isolated clients, logs kept per copy. Builds nothing.
         --h3-maps ~/halo3/maps --halo-maps ~/halo/maps \\
         --map riverworld --gametype slayer --clients 2 --seconds 180 --work /tmp/h3match
 
+--title 1 plays a Halo 1 game on the same build (no mode picked, no title
+maps): what such a game sends and does not (HALO_NET_KIND_LOG=1).
+
 --title 3 plays Halo 3 mode (Delta title 3): every copy picks Halo 3 mode, the
 data folders link --h3-maps as maps_halo3, and the server's playlist hosts
 Halo 3 multiplayer maps (riverworld is Valhalla, cyberdyne The Pit).
@@ -80,7 +83,7 @@ def data_folder(folder, halo_maps, title_maps, playlist):
     """title_maps: (folder name, path) of the Halo 2 or Halo 3 maps"""
     data = folder / "data"
     (data / "playlists").mkdir(parents=True, exist_ok=True)
-    for name, target in (("maps", halo_maps), title_maps):
+    for name, target in (("maps", halo_maps), title_maps) if title_maps else (("maps", halo_maps),):
         link = data / name
         if link.is_symlink() or link.exists():
             link.unlink()
@@ -174,8 +177,9 @@ def pairs(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
-    parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
-                        "or 3 (Halo 3)")
+    parser.add_argument("--title", type=int, choices=(1, 2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
+                        "or 3 (Halo 3); 1: a Halo 1 game on the same build, no mode picked (what a Halo 1 game "
+                        "sends, HALO_NET_KIND_LOG=1)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
     parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
                         "one, say, against a server on MCC's: the join is refused, saying which files differ)")
@@ -228,13 +232,14 @@ def main():
     args = parser.parse_args()
     global PORT_BASE
     PORT_BASE = args.port_base
-    title_maps = args.h3_maps if args.title == 3 else args.h2_maps
-    if not title_maps:
+    title_maps = args.h3_maps if args.title == 3 else args.h2_maps if args.title == 2 else None
+    if not title_maps and args.title != 1:
         parser.error(f"--title {args.title} needs --h{args.title}-maps")
-    title_maps = (f"maps_halo{args.title}", title_maps)
-    pack = f"halo{args.title}"
+    title_maps = (f"maps_halo{args.title}", title_maps) if title_maps else None
+    # (Halo 1: no mode picked)
+    pack = f"halo{args.title}" if args.title != 1 else ""
     if not args.map:
-        args.map = "riverworld" if args.title == 3 else "zanzibar"
+        args.map = "riverworld" if args.title == 3 else "zanzibar" if args.title == 2 else "bloodgulch"
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)

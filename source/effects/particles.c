@@ -744,7 +744,9 @@ static boolean particle_update_physics(
 		{
 			real_vector3d collision_normal;
 			short collision_material_type;
-			unsigned long collision_flags;
+			unsigned long collision_flags; HALO2({ void h2_particle_move(void const *, real_vector3d *, real); /* port: a Halo 2 particle's own gravity and drag (h2_particle_draw.c) */ h2_particle_move(definition, &particle->translational_velocity, dt); })
+
+			HALO2({ int h2_particle_style_motion(void const *, float *, float); /* port: a Halo 2 particle's own gravity and drag (a tag made by h2_effects.c alone: h2_particle_styles.c) */ h2_particle_style_motion(definition, &particle->translational_velocity.i, dt); })
 
 #ifdef HALO_CONSOLE_COLLISION_CACHES
 			/* port: the particle names its cell (point_leaf_cache.c) */
@@ -1353,6 +1355,7 @@ void particles_update(
 						}
 					}
 #endif
+					HALO2({ void h2_particle_shed(long, real); /* port: a Halo 2 particle's attached particle system (h2_particle_draw.c) */ if (!was_new) h2_particle_shed(particle_index, dt); })
 				}
 			}
 		}

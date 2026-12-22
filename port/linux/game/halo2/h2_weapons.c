@@ -456,6 +456,7 @@ struct h2w_weapon
 	its tracking (_h2_tracking_...) */
 	struct h2w_projectile projectiles[2];
 	short tracking;
+	short shadow_mode;          /* (the object's lightmap shadow mode, 0x18: 0 default, 1 never, 2 always) */
 	float projectile_velocity[2];
 	float projectile_range;
 	float projectile_gravity;
@@ -487,6 +488,9 @@ struct h2w_weapon
 	misfire chance) */
 	float age_per_round;
 	float age_penalties[4];
+	/* its second barrel's heat and age a round (@A4, @A8: the plasma
+	pistol's charged bolt), 0 for none */
+	float second_heat_per_round, second_age_per_round;
 	/* its barrel's first-person offset (@7C: forward, left, up - where a
 	player's projectile starts, from the camera: the Sentinel Beam's at its
 	muzzle; the others' none) */
@@ -5056,6 +5060,8 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 
 			h2w_projectile_read(cache, h2_cache_reference(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0x8C),
 				&w->projectiles[1]);
+			w->second_heat_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA4);
+			w->second_age_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA8);
 		}
 		if (projectile != NONE && h2_cache_tag_get(cache, projectile, &model_tag))
 		{
@@ -5174,6 +5180,9 @@ H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kin
 	h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 	/* (its tracking, 0x294: none, human - the rocket's lock -, plasma) */
 	w->tracking = h2w_read_short(cache, t.address + 0x294);
+	/* (its lightmap shadow mode, the object's short at 0x18 in the Xbox's and
+	the Master Chief Collection's layouts both: 0 default, 1 never, 2 always) */
+	w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 	snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 	h2w_model_begin(&w->world);
 	w->world.levels = TRUE;
@@ -7831,6 +7840,175 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->overheated_heat_loss = w->heat[1] > 0.0f && w->heat[6] > 0.0f && w->heat[6] <= 1.0f ? w->heat[6] : 0.0f;
 }
 
+/* ---------- the shadow modes of the loaded level's other objects
+
+Halo 2 decides who casts a shadow by the object tag's lightmap shadow mode
+(the short at 0x18 in the Xbox's and the Master Chief Collection's layouts
+both: 0 default, 1 never, 2 always); by default only bipeds and vehicles
+cast one. Written on the loaded definitions as a level loads, so a level
+made by an older builder gets it too:
+- equipment (grenades, ammunition, powerups) casts none unless "always";
+- a vehicle set to "never" casts none, and neither does its gun (a weapon
+  of its own here, a part of the vehicle in Halo 2);
+- scenery, machines and controls (Halo 2's scenery, crates and devices) set
+  to "always" are marked to cast one after all (objects.c: this engine
+  makes them shadowless by type).
+HALO_H2_SHADOW_MODE_OLD=1: as before; HALO_H2_SHADOW_MODE_LOG=1 says what
+was written */
+
+/* the mode of the Halo 2 tag at an address; NONE: cannot be read */
+H2_ALIGN static short h2w_shadow_mode_at(struct h2_cache *cache, unsigned long address)
+{
+	unsigned char const *mode = h2_cache_at(cache, address + 0x18, 2);
+
+	return mode ? (short)read16(mode) : NONE;
+}
+
+/* the Halo 2 object tag of one of these groups whose short name is the name
+given, or the name's beginning before a space (a made variant's "<name>
+<variant>"); NONE: no such tag */
+H2_ALIGN static long h2w_shadow_tag_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	long count = h2_cache_tag_count(cache), i, loose = NONE;
+
+	for (i = 0; i < count; i++)
+	{
+		struct h2_cache_tag t;
+		char const *path, *leaf;
+		size_t length;
+		int g;
+
+		if (!h2_cache_tag_get(cache, i, &t))
+			continue;
+		for (g = 0; g < group_count && groups[g] != t.group_tag; g++)
+			;
+		if (g == group_count || !(path = h2_cache_tag_name(cache, i)))
+			continue;
+		leaf = tag_short_name(path);
+		length = strlen(leaf);
+		if (!strcmp(leaf, name))
+			return i;
+		if (loose == NONE && length && !strncmp(leaf, name, length) && name[length] == ' ')
+			loose = i;
+	}
+	return loose;
+}
+
+H2_ALIGN static short h2w_shadow_mode_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	struct h2_cache_tag t;
+	long tag = h2w_shadow_tag_named(cache, groups, group_count, name);
+
+	return tag != NONE && h2_cache_tag_get(cache, tag, &t) ? h2w_shadow_mode_at(cache, t.address) : NONE;
+}
+
+/* a loaded definition's flags by a mode: whether it casts, and Halo 2's
+"always" kept for the types this engine makes shadowless */
+H2_ALIGN static void h2w_shadow_mode_write(unsigned long group, long index, short mode, boolean casts_by_default)
+{
+	struct object_definition *definition = (struct object_definition *)tag_get(group, index);
+	boolean casts = mode == 2 || (mode != 1 && casts_by_default);
+
+	if (!definition)
+		return;
+	SET_FLAG(definition->object.flags, _object_does_not_cast_shadow_bit, !casts);
+	SET_FLAG(definition->object.flags, _object_mcc_cast_shadow_by_default_bit, mode == 2);
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+		platform_log("h2 shadow mode: loaded %s: mode %d, %s", tag_get_name(index), (int)mode, casts ? "casts" : "casts none");
+}
+
+H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
+{
+	static unsigned long const vehicle_groups[] = { 'vehi' };
+	static unsigned long const equipment_groups[] = { 'eqip' };
+	static unsigned long const scenery_groups[] = { 'scen', 'bloc', 'mach', 'ctrl', 'lifi' };
+	static unsigned long const made_scenery[] = { 'scen', 'mach', 'ctrl' };
+	struct tag_iterator iterator;
+	long index;
+	int g;
+
+	/* (a Halo 3 level's tags are laid out their own way: not read here) */
+	if (getenv("HALO_H2_SHADOW_MODE_OLD") || h3_weapons_grenades_h3())
+		return;
+	tag_iterator_new(&iterator, 'vehi');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12))
+			continue;
+		mode = h2w_shadow_mode_named(cache, vehicle_groups, 1, name + 12);
+		if (mode != NONE)
+			h2w_shadow_mode_write('vehi', index, mode, TRUE);
+	}
+	tag_iterator_new(&iterator, 'weap');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		char vehicle[96];
+		size_t length;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12) || (length = strlen(name + 12)) <= 4 || length >= sizeof(vehicle) ||
+			strcmp(name + 12 + length - 4, " gun"))
+		{
+			continue;
+		}
+		memcpy(vehicle, name + 12, length - 4);
+		vehicle[length - 4] = 0;
+		if (h2w_shadow_mode_named(cache, vehicle_groups, 1, vehicle) == 1)
+			h2w_shadow_mode_write('weap', index, 1, TRUE);
+	}
+	tag_iterator_new(&iterator, 'eqip');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode = NONE;
+		char box[96];
+		long k;
+
+		if (!name)
+			continue;
+		for (k = 0; k < H2W_POWERUP_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_powerups[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_powerups[k].h2));
+		}
+		for (k = 0; k < H2W_GRENADE_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_grenades[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_grenades[k].h2_model));
+		}
+		/* (a made ammunition box, "h2\weapons\<weapon> ammo": Halo 2's
+		"<weapon>_ammo" where one is so named, else the default) */
+		if (mode == NONE && !strncmp(name, "h2\\weapons\\", 11) && strlen(name + 11) < sizeof(box))
+		{
+			char *c;
+
+			snprintf(box, sizeof(box), "%s", name + 11);
+			for (c = box; *c; c++)
+				*c = *c == ' ' ? '_' : *c;
+			mode = h2w_shadow_mode_named(cache, equipment_groups, 1, box);
+		}
+		h2w_shadow_mode_write('eqip', index, mode == NONE ? 0 : mode, FALSE);
+	}
+	for (g = 0; g < (int)(sizeof(made_scenery) / sizeof(made_scenery[0])); g++)
+	{
+		tag_iterator_new(&iterator, made_scenery[g]);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			char const *name = tag_get_name(index);
+			short mode;
+
+			if (!name || strncmp(name, "h2\\objects\\", 11))
+				continue;
+			mode = h2w_shadow_mode_named(cache, scenery_groups, (int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11);
+			if (mode == 1 || mode == 2)
+				h2w_shadow_mode_write(made_scenery[g], index, mode, FALSE);
+		}
+	}
+}
+
 /* the loaded level's (h2_weapon_fields_map_loaded): read from its MCC map
 as it loads - a level loaded from its file has its weapons' fields too, not
 only one made in this session (Nov 3 2026: they were filled only as a level
@@ -8198,6 +8376,7 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 		h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 		snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 		h2w_weapon_values_read(cache, t.address, kind, w);
+		w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 		loop_frames += h2w_loop_frames_patch(cache, t.address, made);
 		/* its values written again on the loaded tags (the level's file
 		may be of an older builder: a value fixed here needs no new level) */
@@ -8292,6 +8471,8 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 	/* the vehicles' own values (h2_vehicles.c) */
 	if (values)
 		values_written += h2v_values_map_loaded(cache, &loaded);
+	/* (the other objects' shadows by their tags' modes) */
+	h2w_shadow_modes_map_loaded(cache);
 	if (w)
 		free(w);
 	h2_cache_close(cache);
@@ -8831,6 +9012,28 @@ H2_ALIGN static void h2w_trigger_values_write(struct region *r, unsigned long ro
 		333 rounds - eleven seconds of its beam) */
 		if (w->rounds_loaded <= 0 && w->age_per_round > 0.0f)
 			writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->age_per_round);
+		/* (a battery weapon's second trigger, its second barrel's heat and
+		age a round where it has them: the plasma pistol's charged bolt
+		takes 0.15 of its battery and all its heat, Halo 2's - the kit's
+		0.11 left nine charged shots in a battery where Halo 2 has six) */
+		if (!w->h3 && w->rounds_loaded <= 0 && w->second_barrel_index != NONE &&
+			(long)read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers))) > 1)
+		{
+			unsigned long second = triggers + sizeof(struct weapon_trigger_definition);
+
+			if (getenv("HALO_H2_WEAPON_LOG"))
+				platform_log("h2 weapon fields: %s second trigger: heat %.3f a round -> %.3f, age %.4f a round -> %.4f", w->name,
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f ? w->second_heat_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))),
+					w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f ? w->second_age_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))));
+			if (w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), w->second_heat_per_round);
+			if (w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->second_age_per_round);
+		}
 		/* (a player's projectile starting at Halo 2's barrel offset,
 		where it has one - the Sentinel Beam's beam from its muzzle, not
 		the eye: its contrail drawn from there; the rest keep the
@@ -8869,6 +9072,22 @@ level is made and again as one is loaded (h2_weapons_map_loaded), the same
 writes: none of them reads what another wrote */
 H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned long root, struct h2w_weapon const *w)
 {
+	/* (its shadow as Halo 2 decides it: by default only bipeds and vehicles
+	cast one, so a weapon lying in the world casts none unless its tag's
+	lightmap shadow mode is "always" - the ball, the Brute Shot. This
+	engine's weapons all cast one unless the definition says not.
+	HALO_H2_SHADOW_MODE_OLD=1: as before) */
+	if (!getenv("HALO_H2_SHADOW_MODE_OLD"))
+	{
+		unsigned char *flags = region_at(r, root + offsetof(struct object_definition, object.flags));
+		unsigned short value = (unsigned short)read16(flags);
+
+		if (w->shadow_mode == 2)
+			value &= (unsigned short)~FLAG(_object_does_not_cast_shadow_bit);
+		else
+			value |= FLAG(_object_does_not_cast_shadow_bit);
+		write16(flags, (short)value);
+	}
 	/* (lying in a multiplayer game at its own size: the game engine
 	draws an item there at its item scale, the kit's 1.8 - Halo 2 does
 	not; HALO_H2_ITEM_KIT_SCALE keeps it, a test's) */

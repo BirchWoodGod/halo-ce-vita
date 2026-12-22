@@ -3618,6 +3618,17 @@ void platform_test_keystroke(int scancode, int modifiers)
 	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
 	event.mod = (SDL_Keymod)modifiers;
 	pthread_mutex_lock(&input_lock);
+	/* (a key being asked for - platform_binding_capture_begin - takes a
+	test's keystroke as it takes a real one) */
+	if (binding_capture == _binding_capture_waiting)
+	{
+		binding_capture = _binding_capture_taken;
+		binding_taken_ms = SDL_GetTicks();
+		binding_capture_result = scancode == SDL_SCANCODE_ESCAPE ? 3 : scancode == SDL_SCANCODE_DELETE ? 2 : 1;
+		binding_captured_input = scancode;
+		pthread_mutex_unlock(&input_lock);
+		return;
+	}
 	event.down = true;
 	queue_keystroke(&event);
 	event.down = false;

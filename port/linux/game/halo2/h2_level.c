@@ -375,6 +375,8 @@ struct shader
 		float sway_period, sway_range;
 	} waves[4];
 	short waves_count;
+	/* (one_add_two_plus_two: its maps in waves[], multiplied, colour and alpha) */
+	boolean waves_product;
 	float map_scale[2];         /* (a sky's) its moving map's u and v repeats; 0: 1 */
 	/* (schi, PC: plasma_pass_fill) Halo 2's plasma_alpha pass drawn as it
 	is: its noise_map_a, noise_map_b and alpha_map, its colours medium, wide
@@ -8349,6 +8351,47 @@ H2_ALIGN static short shader_index(struct build *build, long tag)
 	return index;
 }
 
+/* one_add_two_plus_two and its sky twin (sky_one_add_two_plus_two, the Xbox
+maps' name for the same shaders) - the containment gas behind Lockout's and
+Foundation's chamber glass: the pass is its three maps multiplied, colour
+and alpha (a mask and two gas layers that drift on their own), blended by
+that alpha (read from the MCC map's pass, its pixel program and states; the
+Xbox pass has the same blend). The maps go into the shader's waves[], each
+with its own repeats and movement; false: fewer than two maps found */
+H2_ALIGN static boolean gas_product_fill(struct build *build, unsigned long shader, struct shader *s)
+{
+	long definition_count, bitmap_count, k;
+	unsigned long definitions, bitmaps;
+
+	s->waves_count = 0;
+	if (!h2_cache_block(build->cache, shader + 0x20, 0x7C, &definition_count, &definitions) || definition_count <= 0 ||
+		!h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps))
+	{
+		return FALSE;
+	}
+	for (k = 0; k < bitmap_count && k < 3; k++)
+	{
+		long b = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * k));
+		char const *name = b != NONE ? h2_cache_tag_name(build->cache, b) : "";
+		long made;
+
+		if (b == NONE || strstr(name, "\\color_") || strstr(name, "\\default_") || (made = bitmap_for(build, b)) == NONE)
+			continue;
+		waves_map_animation(build, definitions, k, &s->waves[s->waves_count]);
+		s->waves[s->waves_count++].bitmap = made;
+	}
+	if (s->waves_count < 2)
+	{
+		s->waves_count = 0;
+		return FALSE;
+	}
+	s->bitmap = s->waves[0].bitmap;
+	s->group = 'schi';
+	s->blend = 0 | 0x100;
+	s->waves_product = TRUE;
+	return TRUE;
+}
+
 H2_ALIGN static short shader_index_made(struct build *build, long tag)
 {
 	struct h2_cache_tag t;
@@ -8483,7 +8526,15 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (map_count > 0)
 		{
 			s->bitmap = maps[0];
-			if (strstr(template_name, "sky_one_add_illum_detail"))
+			/* (drawn as its mask alone, the gas was a still green haze. The
+			skies' own shaders of this template - Lockout's cloud banks, High
+			Charity's city - stay as they are: their pass in the MCC maps is
+			another one, not read yet) */
+			if (strstr(template_name, "sky_one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+				!strstr(h2_cache_tag_name(build->cache, tag), "\\skies\\") && gas_product_fill(build, t.address, s))
+			{
+			}
+			else if (strstr(template_name, "sky_one_add_illum_detail"))
 			{
 				/* (drawn as the detail map times the mask's alpha - the mask's
 				colour is flat grey, its shape in its alpha) */
@@ -9000,6 +9051,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 						build->bitmaps[cloud].path, build->bitmaps[mask].path, s->scroll_u, s->scroll_v);
 				goto transparent_done;
 			}
+		}
+		/* (drawn as its second map alone, added, the gas was a white wall) */
+		if (strstr(template_name, "\\transparent\\one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+			gas_product_fill(build, t.address, s))
+		{
+			goto transparent_done;
 		}
 		/* (transparent\\waves - the waterfalls and water walls (Sanctuary,
 		Waterworks): mask * (waves1 + waves2) * detail, its alpha
@@ -15187,8 +15244,10 @@ H2_ALIGN static void waves_shader_write(struct region *r, unsigned long root, un
 		unsigned char *o = region_at(r, maps + 220 * k);
 		struct waves_map const *m = &s->waves[k];
 
-		write16(o + 0x2C, k == 0 ? 4 : 2);
-		write16(o + 0x2E, k == 0 ? 4 : k == 1 ? 2 : 0);
+		/* (waves: (waves1 + waves2) x mask x detail, the detail's alpha left
+		out; a product: every map times the next) */
+		write16(o + 0x2C, s->waves_product ? 2 : k == 0 ? 4 : 2);
+		write16(o + 0x2E, s->waves_product ? 2 : k == 0 ? 4 : k == 1 ? 2 : 0);
 		writef(o + 0x54, m->scale_u);
 		writef(o + 0x58, m->scale_v);
 		writef(o + 0x5C, m->offset_u);
@@ -17918,6 +17977,32 @@ H2_ALIGN static void objects_gather(struct build *build)
 	};
 	int k;
 
+	/* (a test: HALO_H2_SHADOW_MODE_LOG=1 lists every object tag's type,
+	flags and lightmap shadow mode, the shorts at 0x00, 0x02 and 0x18) */
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+	{
+		long count = h2_cache_tag_count(cache), i;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+			unsigned char const *head;
+
+			if (!h2_cache_tag_get(cache, i, &t))
+				continue;
+			switch (t.group_tag)
+			{
+			case 'bipd': case 'vehi': case 'weap': case 'eqip': case 'garb': case 'proj': case 'scen': case 'mach':
+			case 'ctrl': case 'lifi': case 'ssce': case 'bloc': case 'crea':
+				if ((head = h2_cache_at(cache, t.address, 0x38)) != NULL)
+					fprintf(stderr, "h2 shadow mode: %c%c%c%c type %d flags %04x mode %d (%s) %s\n", (int)(t.group_tag >> 24),
+						(int)(t.group_tag >> 16 & 255), (int)(t.group_tag >> 8 & 255), (int)(t.group_tag & 255), (int)(short)read16(head),
+						(unsigned)read16(head + 2), (int)(short)read16(head + 0x18), h2_cache_is_mcc(cache) ? "mcc" : "xbox",
+						h2_cache_tag_name(cache, i));
+				break;
+			}
+		}
+	}
 	if (getenv("HALO_H2_NO_OBJECTS") || !h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 		return;
 	for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)

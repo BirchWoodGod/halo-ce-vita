@@ -802,8 +802,9 @@ static void probe_command(long tick, long unit_index, char const *text)
 		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
 		struct unit_datum *me = unit_try_and_get(unit_index);
 
+		/* ("dummyteam enemy": another team than the player's) */
 		if (dummy && me)
-			dummy->object.owner_team_index = me->object.owner_team_index;
+			dummy->object.owner_team_index = strstr(text + used, "enemy") ? (short)((me->object.owner_team_index + 1) % 8) : me->object.owner_team_index;
 		platform_log("h2 probe %ld: dummy team %d (the player's %d)", tick, dummy ? (int)dummy->object.owner_team_index : -1,
 			me ? (int)me->object.owner_team_index : -1);
 	}

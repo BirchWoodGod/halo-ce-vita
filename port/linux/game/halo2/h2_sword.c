@@ -30,6 +30,7 @@ button, no lunge). HALO_H2_SWORD_LOG=1: a line per swing, lunge and strike.
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "objects/objects.h"
+#include "objects/damage.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
@@ -46,8 +47,13 @@ boolean network_game_distributed_client(void);
 enum
 {
 	SWORD_PLAYERS = 16,
-	/* (a dash no longer than this: the lunge's reach at its speed, with room) */
-	SWORD_MAXIMUM_DASH_TICKS = 24,
+	/* (a dash no longer than this: Halo 2's lunge gives up after 2 seconds) */
+	SWORD_MAXIMUM_DASH_TICKS = 60,
+	/* (the strike starts this many ticks before the dash would reach him:
+	Halo 2's lunge ends 0.15 s short of its target, 0.22 s from a jump -
+	h2_sword_melee_start) */
+	SWORD_LUNGE_SHORT_TICKS = 5,
+	SWORD_LUNGE_SHORT_AIRBORNE_TICKS = 7,
 };
 /* (world units: a strike's own reach - nearer than this it strikes where
 it stands; and the dash's speed a tick, 12 wu a second) */
@@ -61,6 +67,7 @@ static struct
 	long until;          /* (the tick the dash gives up by) */
 	boolean dashing;
 	boolean lunged;      /* (the strike to come is a lunge's) */
+	short short_ticks;   /* (the dash's ticks the strike overlaps) */
 } sword[SWORD_PLAYERS];
 
 static boolean sword_switch_on(void)
@@ -137,7 +144,10 @@ static long sword_lunge_target(long biped_index, struct weapon_definition const 
 	struct object_iterator iterator;
 	struct object_datum *other;
 	long best = NONE;
-	real range = definition->weapon.port_lunge_range, angle = definition->weapon.port_lunge_angle;
+	/* (a Halo 3 level: the original's sword lunges at a Spartan 2.6 units away and not at 2.7, its hammer at 1.8 and not
+	at 1.9, between the two bodies' origins - 0.12 past the weapons' own 2.5 and 1.75) */
+	real range = definition->weapon.port_lunge_range + (h3_level_direct_loaded() && definition->weapon.port_lunge_range > 0.0f ? 0.12f : 0.0f);
+	real angle = definition->weapon.port_lunge_angle;
 	real best_distance = range, cosine;
 	real_point3d eye = unit->object.bounding_sphere_center;
 	real_vector3d aim = unit->unit.aiming_vector;
@@ -224,8 +234,34 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	sword[slot].target = target;
 	sword[slot].lunged = TRUE;
 	dash_ticks = distance > SWORD_STRIKE_REACH ? (long)ceilf((distance - SWORD_STRIKE_REACH) / SWORD_DASH_STEP) : 0;
+	/* (a Halo 3 level: the blow lands when the original's does. Its sword strikes 7 updates after the trigger out to
+	1.5 units and an update later for each half unit past that (8 at 2, 9 at 2.5, 10 at 2.6); its hammer 8 updates
+	after it out to 1.6 units and 9 at 1.7 and 1.8. This engine's swing strikes 7 and 6 updates after the trigger) */
+	if (h3_level_direct_loaded())
+	{
+		if (definition->weapon.port_melee_area_damage != NONE && definition->weapon.port_melee_area_damage != 0)
+			dash_ticks = distance > 1.65f ? 3 : 2;
+		else
+			dash_ticks = distance > 1.55f ? (long)ceilf((distance - 1.55f) / 0.5f) : 0;
+	}
 	if (dash_ticks > SWORD_MAXIMUM_DASH_TICKS)
 		dash_ticks = SWORD_MAXIMUM_DASH_TICKS;
+	/* (Halo 2's lunge hands over to the strike once it is 0.15 s from
+	him - 0.22 s when airborne for 0.18 s or more -, and the body keeps
+	closing in during the strike (Kirk's Halo 2 decompilation, the melee
+	action's update): the blow lands that much sooner. HALO_H2_LUNGE_END_OLD=1:
+	the whole dash first, as before) */
+	if (!HALO_ENV_ONCE("HALO_H2_LUNGE_END_OLD"))
+	{
+		struct biped_datum const *biped = (struct biped_datum const *)unit;
+		long shorter = unit->object.type == _object_type_biped && TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+			biped->biped.airborne_ticks >= 5 ? SWORD_LUNGE_SHORT_AIRBORNE_TICKS : SWORD_LUNGE_SHORT_TICKS;
+
+		sword[slot].short_ticks = (short)MIN(shorter, dash_ticks);
+		dash_ticks -= sword[slot].short_ticks;
+	}
+	else
+		sword[slot].short_ticks = 0;
 	if (dash_ticks > 0 && *ticks + dash_ticks < 127)
 		*ticks = (char)(*ticks + dash_ticks);
 	/* (after him until the blow, so it lands where he is now, not where
@@ -233,8 +269,8 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	sword[slot].dashing = TRUE;
 	sword[slot].until = (long)game_time_get() + (*ticks - *attack_tick) + 1;
 	if (sword_logging())
-		platform_log("h2 sword %ld: lunge at %08lx %.2f wu away: %ld ticks' dash, the blow in %d", (long)game_time_get(),
-			(unsigned long)target, distance, dash_ticks, (int)(*ticks - *attack_tick));
+		platform_log("h2 sword %ld: lunge at %08lx %.2f wu away: %ld ticks' dash (%d overlapped by the strike), the blow in %d",
+			(long)game_time_get(), (unsigned long)target, distance, dash_ticks, (int)sword[slot].short_ticks, (int)(*ticks - *attack_tick));
 	return TRUE;
 }
 
@@ -294,6 +330,59 @@ void h2_sword_update(void)
 	}
 }
 
+/* A Halo 3 level's gravity hammer: every swing of it bursts. The original
+makes the hammer's explosion half a world unit in front of the one who
+swings it, a little to the right and a third of a unit above the feet,
+whether the swing met anything or not: a Spartan 2 units away loses 37
+points to a swing that never touched him, one at 1.9 units 44. A body the
+swing does meet takes the blast (80, its most) and then the hammer's own
+hit, which kills a Spartan the blast has stripped. The one who swings
+takes nothing from the blast.
+HALO_H3_HAMMER_BLAST=0: the swing's own hit alone, as before */
+#define HAMMER_BLAST_FORWARD 0.5f
+#define HAMMER_BLAST_RIGHT 0.15f
+#define HAMMER_BLAST_UP 0.33f
+
+static void hammer_blast(long unit_index, long damage_effect_index)
+{
+	static int off = -1;
+	struct unit_datum *unit = unit_get(unit_index);
+	struct damage_data damage;
+	real_vector3d forward = unit->unit.aiming_vector;
+	real_point3d point = unit->object.position;
+	boolean guarded;
+
+	if (off < 0)
+		off = getenv("HALO_H3_HAMMER_BLAST") && !atoi(getenv("HALO_H3_HAMMER_BLAST"));
+	if (off || !h3_level_direct_loaded() || damage_effect_index == NONE || damage_effect_index == 0)
+		return;
+	forward.k = 0.0f;
+	if (normalize3d(&forward) < 0.001f)
+	{
+		forward = unit->object.forward;
+		forward.k = 0.0f;
+		normalize3d(&forward);
+	}
+	point.x += forward.i * HAMMER_BLAST_FORWARD + forward.j * HAMMER_BLAST_RIGHT;
+	point.y += forward.j * HAMMER_BLAST_FORWARD - forward.i * HAMMER_BLAST_RIGHT;
+	point.z += HAMMER_BLAST_UP;
+	damage_data_new(&damage, damage_effect_index);
+	damage.location = unit->object.location;
+	damage.owner_object_index = unit_index;
+	damage.owner_team_index = unit->object.owner_team_index;
+	damage.owner_player_index = unit->unit.player_index;
+	damage.origin = point;
+	damage.epicenter = point;
+	damage.direction = forward;
+	guarded = TEST_FLAG(unit->object.damage_flags, _object_cannot_take_damage_bit);
+	SET_FLAG(unit->object.damage_flags, _object_cannot_take_damage_bit, TRUE);
+	area_of_effect_cause_damage(&damage, NONE);
+	unit = unit_get(unit_index);
+	SET_FLAG(unit->object.damage_flags, _object_cannot_take_damage_bit, guarded);
+	if (sword_logging())
+		platform_log("h3 hammer %ld: the swing's blast at %.3f %.3f %.3f", (long)game_time_get(), point.x, point.y, point.z);
+}
+
 /* (units.c, a player's strike: its damage effect so far, and whether it
 met anything) a sword's: a lunge's blow its lunge damage where the weapon
 has one, and a strike that met something takes its battery - the weapon's
@@ -336,7 +425,8 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 		struct unit_datum *unit = unit_get(unit_index);
 
 		if (target && !TEST_FLAG(target->object.damage_flags, _object_dead_bit) &&
-			distance3d(&target->object.position, &unit->object.position) <= SWORD_STRIKE_REACH + 0.6f)
+			distance3d(&target->object.position, &unit->object.position) <=
+				SWORD_STRIKE_REACH + 0.6f + sword[slot].short_ticks * SWORD_DASH_STEP)
 		{
 			*hit_object_index = sword[slot].target;
 			hit = TRUE;
@@ -354,6 +444,8 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 	if (sword_logging())
 		platform_log("h2 sword %ld: %s blow%s, battery %.0f%%", (long)game_time_get(), lunged ? "a lunge's" : "a swing's", hit ? " that met something" : "",
 			(1.0f - weapon->weapon.age) * 100.0f);
+	/* (a Halo 3 level's gravity hammer: its blast, then its hit) */
+	hammer_blast(unit_index, definition->weapon.port_melee_area_damage);
 	if (lunged && definition->weapon.port_lunge_damage != NONE && definition->weapon.port_lunge_damage != 0)
 		return definition->weapon.port_lunge_damage;
 	return damage_effect_index;

@@ -182,6 +182,22 @@ char const *h3_cache_string(
 	struct h3_cache const *cache,
 	unsigned long string_id);
 
+/* a string list's (unic) English range of the map's strings: its first
+string and how many (FALSE: not one) */
+boolean h3_cache_unic_range(
+	struct h3_cache *cache,
+	long tag,
+	long *first,
+	long *count);
+/* the English text (UTF-8; the cache's, good until it is closed) of a string
+id among count of the map's strings from first - a string list's range; count
+0: all of them. NULL: none */
+char const *h3_cache_locale_text(
+	struct h3_cache *cache,
+	unsigned long string_id,
+	long first,
+	long count);
+
 /* a resource (of a datum's low 16 bits), its control copied and fixed
 up; FALSE if it cannot be */
 boolean h3_cache_resource_get(

@@ -1652,7 +1652,26 @@ H2_ALIGN static char const *h3v_kind_path(long kind)
 	char const *base = h2v_kinds[kind].pieces[0].render_model;
 	char const *setting = getenv("HALO_H3_VEHICLE_SNOW");
 
-	if (slot < 0 || slot >= 24 || !h3w_level.on || h3w_level_names(base) || (setting && !atoi(setting)))
+	if (slot < 0 || slot >= 24 || !h3w_level.on)
+		return base;
+	/* (a map pack level's own variant of a kind under its own path, made for the kind where the level has it: Avalanche
+	places hornet_lite - the Hornet with its own gun, its own vehi -, the Hornet's own only in its Forge palette.
+	HALO_H3_VEHICLE_LEVEL_VARIANTS=0: none, as before) */
+	{
+		static char const *const variants[][2] = { { "hornet", "objects\\levels\\dlc\\sidewinder\\hornet_lite\\hornet_lite" } };
+		char const *wanted = getenv("HALO_H3_VEHICLE_LEVEL_VARIANTS");
+		int k;
+
+		for (k = 0; (!wanted || atoi(wanted)) && k < (int)(sizeof(variants) / sizeof(variants[0])); k++)
+		{
+			if (!strcmp(h2v_kinds[kind].collection, variants[k][0]) && h3w_level_names(variants[k][1]))
+			{
+				snprintf(h3v_kind_paths[slot], sizeof(h3v_kind_paths[slot]), "%s", variants[k][1]);
+				return h3v_kind_paths[slot];
+			}
+		}
+	}
+	if (h3w_level_names(base) || (setting && !atoi(setting)))
 		return base;
 	snprintf(h3v_kind_paths[slot], sizeof(h3v_kind_paths[slot]), "%s_snow", base);
 	return h3w_level_names(h3v_kind_paths[slot]) ? h3v_kind_paths[slot] : base;
@@ -2104,6 +2123,16 @@ long h3_vehicles_for(char const *h3_name)
 			continue;
 		if (!strcmp(h3_name, h2v_kinds[v->kind].pieces[0].render_model) || !strcmp(slash ? slash + 1 : h3_name, tag_short_name(h2v_kinds[v->kind].pieces[0].render_model)))
 			return v->tag;
+		/* (a map pack level's own variant made for the kind - h3v_kind_path - under its path) */
+		{
+			long slot = v->kind - H2V_H3_KIND_FIRST;
+
+			if (slot >= 0 && slot < 24 && h3v_kind_paths[slot][0] && !strcmp(h3_name, h3v_kind_paths[slot]) &&
+				!strstr(h3v_kind_paths[slot], "_snow"))
+			{
+				return v->tag;
+			}
+		}
 		/* (its snow variant's path: the same made vehicle - h3v_kind_path) */
 		{
 			size_t base = strlen(h2v_kinds[v->kind].pieces[0].render_model);

@@ -169,16 +169,22 @@ STB_DIR = Path("port/third_party/stb")
 # Vulkan side path, port/linux/src/posix_modern_lighting_rt.c, which loads
 # libvulkan at run time and needs only the headers to build
 VULKAN_HEADERS_DIR = Path("port/third_party/vulkan-headers/include")
-# the ragdolls' physics (port/linux/game/ragdolls.c, display.ragdolls): Jolt
-# Physics (port/third_party/jolt, MIT, C++17) and its C face
-# (port/linux/game/physics_jolt.cpp), native objects with the host's own C++
-# ABI, the game's units built with HALO_JOLT. Every unit Jolt's own build lists
-# (Jolt/Jolt.cmake), with its defaults: no debug renderer, profiler, object
-# streams or asserts; one thread (JobSystemSingleThreaded, the C face's).
-# Left out: its thread pool and its state recorder, which nothing here uses
-# and which would link the C++ library's threads and streams (its locales
-# call glibc's wide character functions, which linux_link_check.py rejects)
-JOLT_DIR = Path("port/third_party/jolt")
+# the ragdolls' physics (port/linux/game/ragdolls.c, display.ragdolls) and
+# Halo 2 mode's: Rukus, Chupathingy's physics module (port/third_party/rukus,
+# MIT, C++17: Jolt Physics and its C interface, include/rukus.h), and the C
+# faces on it (port/linux/game/physics_jolt.cpp, halo2/h2_physics_jolt.cpp),
+# native objects with the host's own C++ ABI, the game's units built with
+# HALO_JOLT. Every unit Jolt's own build lists (Jolt/Jolt.cmake), with its
+# defaults: no debug renderer, profiler, object streams or asserts; one
+# thread (JobSystemSingleThreaded, Rukus's). Left out: its thread pool and its
+# state recorder, which nothing here uses and which would link the C++
+# library's threads and streams (its locales call glibc's wide character
+# functions, which linux_link_check.py rejects)
+RUKUS_DIR = Path("port/third_party/rukus")
+# (the folder that holds Jolt/: Rukus's)
+JOLT_DIR = RUKUS_DIR
+# (Jolt's headers, and rukus.h)
+JOLT_INCLUDES = [f"-I{RUKUS_DIR}", f"-I{RUKUS_DIR / 'include'}"]
 JOLT_LEFT_OUT = ("Core/JobSystemThreadPool.cpp", "Physics/StateRecorderImpl.cpp")
 JOLT_DEFINES = ["-DNDEBUG", "-DHALO_JOLT"]
 # (C++17, no exceptions or run-time types, as Jolt builds; the same floating
@@ -222,22 +228,23 @@ def halo2_sources() -> List[Path]:
 
 
 def jolt_sources(halo2: bool = False) -> List[Path]:
-    """Jolt's units as its own build lists them (Jolt/Jolt.cmake's
-    JOLT_PHYSICS_SRC_FILES), and the C face; halo2: and Halo 2 mode's own
-    (the manifest's halo2-jolt set)"""
+    """Rukus: Jolt's units as its own build lists them (Jolt/Jolt.cmake's
+    JOLT_PHYSICS_SRC_FILES) and Rukus's C interface (src/rukus.cpp); the C
+    face; halo2: and Halo 2 mode's own (the manifest's halo2-jolt set)"""
     text = (JOLT_DIR / "Jolt" / "Jolt.cmake").read_text(encoding="utf-8")
     block = text[text.index("set(JOLT_PHYSICS_SRC_FILES"):]
     block = block[:block.index("\n)")]
     units = [line.strip().replace("${JOLT_PHYSICS_ROOT}/", "") for line in block.splitlines()
              if line.strip().endswith(".cpp")]
-    return ([JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+    return ([JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + [RUKUS_DIR / "src" / "rukus.cpp"]
+            + manifest().units("jolt")
             + (manifest().units("halo2-jolt") if halo2 else []))
 
 
 def jolt_cflags(target: Sequence[str], halo2: bool = False) -> str:
     """the flags Jolt and its C face build with, for the target's flags (halo2:
     Halo 2 mode's build, whose physics has a world of its own)"""
-    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, *(HALO2_DEFINES if halo2 else []), f"-I{JOLT_DIR}"])
+    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, *(HALO2_DEFINES if halo2 else []), *JOLT_INCLUDES])
 
 
 # internet play's UPnP (port/linux/src/posix_upnp.c)

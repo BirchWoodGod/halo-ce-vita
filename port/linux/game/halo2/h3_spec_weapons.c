@@ -616,20 +616,29 @@ void h3_spec_hit_log(long object_index, long definition_index, real shield_befor
 		TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? " dead" : "");
 }
 
-/* ---------- the shotgun's pellets: spec h3/data-weapons.md DW-4, DW-14
-("each pellet a separate hit"; 13 pellets landed at 2 wu, 7 at 3 wu, 6 at
-5 wu). The disc's barrel reads 1 projectile a shot (DW-T1, its field name
-inferred) and the spec gives no pellet count or cone: STAND-IN (builder
-round 6, a question to the spec writer): 15 pellets, each in its own
-random direction up to 6 deg off the aim (a uniform angle), fitted on
-this engine: ~13 of 15 on the dummy at 2 wu, ~7 at 5 wu. The magazine still
-loses one shell a shot (rounds per shot 1). */
+/* ---------- the shotgun's and the mauler's pellets
 
-enum
+Each fires 15 pellets a shot, every pellet its own hit, and the magazine
+loses one round. The disc's barrels read 1 projectile a shot, so the count
+is the one counted in the original: 15 hits of 15 on a Spartan 1 world unit
+away, three shots of each weapon. Their directions lay up to 7.5 degrees off
+the shot's middle, 3.7 on average - an even spread of the angle, the same
+for both weapons.
+
+The shotgun keeps the 6 degrees it had: with them this engine lands as many
+of its pellets on a standing Spartan at 2 and 5 world units as the original
+does. The mauler gets the measured 7.5. Before, the mauler fired one pellet. */
+
+static struct
 {
-	SW_SHOTGUN_PELLETS = 15,
+	char const *name;
+	short pellets;
+	float cone_degrees;
+} const sw_pellet_weapons[] =
+{
+	{ "h2\\weapons\\h3_shotgun", 15, 6.0f },
+	{ "h2\\weapons\\h3_excavator", 15, 7.5f },
 };
-#define SW_SHOTGUN_CONE_DEGREES 6.0f
 
 static void sw_pellets_apply(void)
 {
@@ -646,21 +655,27 @@ static void sw_pellets_apply(void)
 		char const *name = tag_get_name(tag_index);
 		struct weapon_definition *definition;
 		struct weapon_trigger_definition *trigger;
+		long k;
 
-		if (!name || strcmp(name, "h2\\weapons\\h3_shotgun"))
+		for (k = 0; name && k < (long)NUMBEROF(sw_pellet_weapons) && strcmp(name, sw_pellet_weapons[k].name); k++)
+			;
+		if (!name || k == (long)NUMBEROF(sw_pellet_weapons))
+			continue;
+		/* (HALO_H3_MAULER_PELLETS=0: the mauler's one pellet, as before) */
+		if (k > 0 && getenv("HALO_H3_MAULER_PELLETS") && !atoi(getenv("HALO_H3_MAULER_PELLETS")))
 			continue;
 		definition = (struct weapon_definition *)tag_get('weap', tag_index);
 		if (!definition || definition->weapon.triggers.count < 1)
 			continue;
 		trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
-		trigger->projectiles_per_shot = SW_SHOTGUN_PELLETS;
+		trigger->projectiles_per_shot = sw_pellet_weapons[k].pellets;
 		trigger->projectile_error_inner_cone_angle = 0.0f;
-		trigger->projectile_error_angle_lower_bound = SW_SHOTGUN_CONE_DEGREES * 0.0174533f;
-		trigger->projectile_error_angle_upper_bound = SW_SHOTGUN_CONE_DEGREES * 0.0174533f;
+		trigger->projectile_error_angle_lower_bound = sw_pellet_weapons[k].cone_degrees * 0.0174533f;
+		trigger->projectile_error_angle_upper_bound = sw_pellet_weapons[k].cone_degrees * 0.0174533f;
 		trigger->projectile_distribution_angle = 0.0f;
 		SET_FLAG(trigger->flags, _weapon_trigger_projectiles_have_identical_error_bit, FALSE);
-		platform_log("h3 spec weapons: %s: %d pellets a shot, each up to %.1f deg off the aim (DW-4/DW-14 stand-in)", name,
-			(int)SW_SHOTGUN_PELLETS, SW_SHOTGUN_CONE_DEGREES);
+		platform_log("h3 spec weapons: %s: %d pellets a shot, each up to %.1f deg off the aim", name, (int)sw_pellet_weapons[k].pellets,
+			sw_pellet_weapons[k].cone_degrees);
 	}
 }
 
@@ -687,7 +702,10 @@ static struct
 	measurements, not the data's 2..4: a question for the spec writer, where
 	the distance is counted from) */
 	{ "h3_shotgun", 0.29f, 4.27f },
-	{ "h3_excavator", 2.5f, 5.0f },         /* (the mauler) excavator_shard 2.5..5, 7 -> 1.5 (data only) */
+	/* (the mauler: a pellet's 7 points fall to 1.5 in a straight line over the first 5 wu it flies, as counted in the
+	original - 6.30 a pellet on a Spartan 1 wu from the eye, 5.2 at 2, 3.5 at 3.5, 1.9 at 5, 1.5 at 8. The disc's
+	"damage range" 2.5..5 read as full damage out to 2.5 wu gave 7.0 at 2) */
+	{ "h3_excavator", 0.0f, 5.0f },
 	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
 };
 

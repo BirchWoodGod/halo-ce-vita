@@ -223,6 +223,7 @@ real const one_over_full_circle = 1.f / (2.f*_pi);
 
 /* ---------- public code */
 
+HALO2(short h2_build_sprite_group(struct build_sprite_data *data, struct bitmap_data *bitmap) { /* port: for a Halo 2 particle's model (h2_particle_draw.c) */ return build_sprite_get_group(data, bitmap); })
 void build_sprites_begin(
 	struct build_sprite_data *data,
 	short maximum_sprite_count,
@@ -487,7 +488,7 @@ void build_sprite(
 							: sprite->bounds.x0;
 						real v = (vertex&2) ? sprite->bounds.y0 : sprite->bounds.y1;
 						real offset_x = u - (sprite->bounds.x0 + sprite->registration_point.x);
-						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v;
+						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v; HALO2(void h2_sprite_true_aspect(struct bitmap_group_sprite const *, struct bitmap_data const *, real *, real *); /* port: a Halo 2 particle's size is its sprite's longer side's (h2_particle_draw.c) */ if (TEST_FLAG(flags, H2_BUILD_SPRITE_TRUE_ASPECT_BIT)) h2_sprite_true_aspect(sprite, bitmap, &offset_x, &offset_y);)
 						real x = offset_x*rotation_cosine - offset_y*rotation_sine;
 						real y = offset_y*rotation_cosine + offset_x*rotation_sine;
 

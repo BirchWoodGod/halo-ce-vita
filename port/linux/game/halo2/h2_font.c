@@ -846,6 +846,113 @@ static void h2f_area_resample(unsigned char const *source, long w, long h, real 
 	}
 }
 
+/* a plane (w x h bytes) made `scale` times larger, sw x sh bytes: each
+texel from the sixteen about its place in the plane, weighed by a
+Catmull-Rom curve (nothing beyond the plane's edges) - smooth where the
+area's resampling of a plane made much larger shows its texels as blocks,
+and less soft than a straight line between them */
+static void h2f_cubic_resample(unsigned char const *source, long w, long h, real scale, unsigned char *out, long sw, long sh)
+{
+	long x, y, i, j;
+
+	for (y = 0; y < sh; y++)
+	{
+		real fy = ((real)y + 0.5f) / scale - 0.5f;
+		long y0 = (long)floor(fy);
+		real ty = fy - (real)y0, wy[4];
+
+		wy[0] = ((-0.5f * ty + 1.0f) * ty - 0.5f) * ty;
+		wy[1] = (1.5f * ty - 2.5f) * ty * ty + 1.0f;
+		wy[2] = ((-1.5f * ty + 2.0f) * ty + 0.5f) * ty;
+		wy[3] = (0.5f * ty - 0.5f) * ty * ty;
+		for (x = 0; x < sw; x++)
+		{
+			real fx = ((real)x + 0.5f) / scale - 0.5f, sum = 0.0f;
+			long x0 = (long)floor(fx);
+			real tx = fx - (real)x0, wx[4];
+
+			wx[0] = ((-0.5f * tx + 1.0f) * tx - 0.5f) * tx;
+			wx[1] = (1.5f * tx - 2.5f) * tx * tx + 1.0f;
+			wx[2] = ((-1.5f * tx + 2.0f) * tx + 0.5f) * tx;
+			wx[3] = (0.5f * tx - 0.5f) * tx * tx;
+			for (j = 0; j < 4; j++)
+			{
+				long sy = y0 - 1 + j;
+
+				if (sy < 0 || sy >= h)
+					continue;
+				for (i = 0; i < 4; i++)
+				{
+					long sx = x0 - 1 + i;
+
+					if (sx >= 0 && sx < w)
+						sum += wy[j] * wx[i] * (real)source[sy * w + sx];
+				}
+			}
+			out[y * sw + x] = (unsigned char)(sum <= 0.0f ? 0 : sum >= 255.0f ? 255 : sum + 0.5f);
+		}
+	}
+}
+
+unsigned char *h2_font_glyph_bgra_scaled(long character, real scale, short *width, short *height)
+{
+	short w = 0, h = 0, units = 1;
+	unsigned char *glyph = h2_font_glyph_bgra(character, &w, &h, &units), *plane, *scaled, *out;
+	long sw, sh, k, c;
+
+	*width = *height = 0;
+	if (!glyph)
+		return NULL;
+	sw = (long)((real)w * scale + 0.5f);
+	sh = (long)((real)h * scale + 0.5f);
+	if (!(scale > 0.0f) || sw < 1 || sh < 1 || sw > 1024 || sh > 1024)
+	{
+		free(glyph);
+		return NULL;
+	}
+	plane = malloc((size_t)(w * h));
+	scaled = malloc((size_t)(sw * sh));
+	out = malloc((size_t)(sw * sh * 4));
+	if (!plane || !scaled || !out)
+	{
+		free(glyph);
+		free(plane);
+		free(scaled);
+		free(out);
+		return NULL;
+	}
+	/* (the alpha, then each colour weighed by it: a clear texel's colour
+	counts for nothing in the ones beside it) */
+	for (c = 3; c >= 0; c--)
+	{
+		for (k = 0; k < w * h; k++)
+			plane[k] = c == 3 ? glyph[4 * k + 3] : (unsigned char)(((long)glyph[4 * k + c] * glyph[4 * k + 3] + 127) / 255);
+		/* (made smaller, or hardly larger: by its area) */
+		if (scale <= 1.25f)
+			h2f_area_resample(plane, w, h, scale, scaled, sw, sh);
+		else
+			h2f_cubic_resample(plane, w, h, scale, scaled, sw, sh);
+		for (k = 0; k < sw * sh; k++)
+		{
+			long alpha = out[4 * k + 3], v;
+
+			if (c == 3)
+				out[4 * k + 3] = scaled[k];
+			else
+			{
+				v = alpha ? ((long)scaled[k] * 255 + alpha / 2) / alpha : 0;
+				out[4 * k + c] = (unsigned char)(v > 255 ? 255 : v);
+			}
+		}
+	}
+	free(glyph);
+	free(plane);
+	free(scaled);
+	*width = (short)sw;
+	*height = (short)sh;
+	return out;
+}
+
 real h2_font_cap_height(long table_index)
 {
 	char directory[1024], name[64], path[1200];

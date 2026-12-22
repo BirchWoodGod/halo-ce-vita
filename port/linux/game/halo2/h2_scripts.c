@@ -2677,6 +2677,8 @@ mass and friction are not Halo 2's. HALO_H2_CRATES_STILL=1: none thrown */
 static struct { long object; real_vector3d velocity; long since; } h2_thrown[H2_THROWN_MAXIMUM];
 static short h2_thrown_count;
 boolean h2_phantoms_crate_definition(long definition_index);
+/* ragdolls_props.c */
+boolean ragdolls_props_move_crates(void);
 
 static void crates_thrown_push(struct damage_data const *damage, long effect)
 {
@@ -2687,6 +2689,11 @@ static void crates_thrown_push(struct damage_data const *damage, long effect)
 	struct object_datum *object;
 
 	if (HALO_ENV_ONCE("HALO_H2_CRATES_STILL") || cutoff <= 0.0f)
+		return;
+	/* (the physics props throw the crates themselves, each by its own physics
+	model; thrown here as well, a crate whose body is fixed fell too:
+	Midship's unseen volume, and its platform after it) */
+	if (ragdolls_props_move_crates())
 		return;
 	object_iterator_new(&iterator, _object_mask_scenery, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)

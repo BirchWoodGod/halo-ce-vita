@@ -4076,6 +4076,34 @@ long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a,
 	return result;
 }
 
+/* (h3_medals.c) a sound of the level's map by its tag's name, played
+unplaced as the announcer's lines are: its length in ticks; -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(char const *tag_name)
+{
+	long result = -1;
+	unsigned long long t0;
+
+	if (!s1.active || !tag_name || !tag_name[0])
+		return -1;
+	t0 = entry_lock();
+	{
+		long tag = tag_index_of('snd!', tag_name), sound = tag != NONE ? sound_get(tag) : NONE, voice;
+		struct s1_play p;
+
+		if (sound != NONE)
+		{
+			play_defaults(&p, sound);
+			p.role = _role_line;
+			voice = play(&p);
+			if (voice != NONE)
+				result = ticks_of(sound, voice);
+		}
+	}
+	entry_unlock(t0, FALSE);
+	return result;
+}
+
 
 void h3_sound1_checkpoint(int what)
 {
