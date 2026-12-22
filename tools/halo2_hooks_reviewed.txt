@@ -546,6 +546,7 @@ source/rasterizer/xbox/rasterizer_xbox_models.c 57bd05e5f0cb6698
 source/rasterizer/xbox/rasterizer_xbox_models.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_models.c f2ee587fd1f84864
 source/rasterizer/xbox/rasterizer_xbox_shadows.c 357d159c752b7c13
+source/rasterizer/xbox/rasterizer_xbox_shadows.c 40221904d03a6132
 source/rasterizer/xbox/rasterizer_xbox_shadows.c 4217221b09aca8fe
 source/rasterizer/xbox/rasterizer_xbox_transparent_geometry.c 207e4e8cffbecf2b
 source/rasterizer/xbox/rasterizer_xbox_transparent_geometry.c 2313c8387022f9c3
@@ -566,11 +567,14 @@ source/render/render.c 8b74a7a89832ea62
 source/render/render.c d3acc263d53c904a
 source/render/render.c d3fdba5782b8781a
 source/render/render.c e4afb8b7ef324d29
+source/render/render_objects.c 0f8dcb26400c87e9
+source/render/render_objects.c 59842f5d3e78df3a
 source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
 source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cec9b5633363b81c
+source/render/render_objects.c e3d284eb45e0398b
 source/render/render_objects.c f1dee2d9e1acbff7
 source/render/render_particles.c 1788bcb8a24120f7
 source/render/render_particles.c 1d333a8851c0ed9b

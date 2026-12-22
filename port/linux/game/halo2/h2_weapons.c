@@ -7926,6 +7926,36 @@ H2_ALIGN static short h2w_shadow_mode_named(struct h2_cache *cache, unsigned lon
 	return tag != NONE && h2_cache_tag_get(cache, tag, &t) ? h2w_shadow_mode_at(cache, t.address) : NONE;
 }
 
+/* the distance a Halo 2 object's shadow begins to fade at: its model tag's
+(the object's reference at 0x34) "shadow fade distance" choice, the short
+at 0x4C, among its five level of detail distances, the reals from 0x34
+(super low first): choice 0 the last of them, 3 the second, 4 and 5 none.
+Kept for the loaded definition (h2_shadows.c) */
+H2_ALIGN static void h2w_shadow_fade_read(struct h2_cache *cache, long tag, long loaded_index)
+{
+	struct h2_cache_tag t, model;
+	unsigned char const *fields;
+	short choice;
+	float start;
+
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_cache_tag_get(cache, h2_cache_reference(cache, t.address + 0x34), &model) ||
+		model.group_tag != 'hlmt' || !(fields = h2_cache_at(cache, model.address + 0x34, 0x1A)))
+	{
+		return;
+	}
+	choice = (short)read16(fields + 0x18);
+	if (choice >= 0 && choice <= 3)
+		start = readf(fields + 4 * (4 - choice));
+	else
+		start = -1.0f;
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+		platform_log("h2 shadow fade: %s: distances %.2f %.2f %.2f %.2f %.2f, choice %d: from %.2f (%s)", tag_get_name(loaded_index),
+			readf(fields), readf(fields + 4), readf(fields + 8), readf(fields + 12), readf(fields + 16), (int)choice, start,
+			h2_cache_is_mcc(cache) ? "mcc" : "xbox");
+	if (start >= 0.0f && start < 100000.0f)
+		h2_shadows_fade_set(loaded_index, start);
+}
+
 /* a loaded definition's flags by a mode: whether it casts, and Halo 2's
 "always" kept for the types this engine makes shadowless */
 H2_ALIGN static void h2w_shadow_mode_write(unsigned long group, long index, short mode, boolean casts_by_default)
@@ -7945,6 +7975,7 @@ H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
 {
 	static unsigned long const vehicle_groups[] = { 'vehi' };
 	static unsigned long const equipment_groups[] = { 'eqip' };
+	static unsigned long const biped_groups[] = { 'bipd' };
 	static unsigned long const scenery_groups[] = { 'scen', 'bloc', 'mach', 'ctrl', 'lifi' };
 	static unsigned long const made_scenery[] = { 'scen', 'mach', 'ctrl' };
 	struct tag_iterator iterator;
@@ -7965,6 +7996,22 @@ H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
 		mode = h2w_shadow_mode_named(cache, vehicle_groups, 1, name + 12);
 		if (mode != NONE)
 			h2w_shadow_mode_write('vehi', index, mode, TRUE);
+		h2w_shadow_fade_read(cache, h2w_shadow_tag_named(cache, vehicle_groups, 1, name + 12), index);
+	}
+	tag_iterator_new(&iterator, 'bipd');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+
+		if (name && !strncmp(name, "h2\\", 3))
+		{
+			/* (the builder's Spartan is Halo 2's masterchief) */
+			char const *leaf = tag_short_name(name);
+			long tag = h2w_shadow_tag_named(cache, biped_groups, 1, !strcmp(leaf, "spartan_mp") ? "masterchief_mp" :
+				!strcmp(leaf, "spartan") ? "masterchief" : leaf);
+
+			h2w_shadow_fade_read(cache, tag, index);
+		}
 	}
 	tag_iterator_new(&iterator, 'weap');
 	while ((index = tag_iterator_next(&iterator)) != NONE)
@@ -8029,6 +8076,9 @@ H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
 			mode = h2w_shadow_mode_named(cache, scenery_groups, (int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11);
 			if (mode == 1 || mode == 2)
 				h2w_shadow_mode_write(made_scenery[g], index, mode, FALSE);
+			if (mode == 2)
+				h2w_shadow_fade_read(cache, h2w_shadow_tag_named(cache, scenery_groups,
+					(int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11), index);
 		}
 	}
 }

@@ -53,6 +53,27 @@ boolean h2_shadows_level(void);
 /* the tier in force: off on a Halo CE map (its shadows its own) */
 short h2_shadows_active(void);
 
+/* (render_objects.c, a Halo 2 level) a view's shadows begun: the objects
+drawn in it ranked, four at most to cast one (h2_shadows.c); then each
+object's share of its shadow, 0 none to 1 whole - its place among the four
+and its distance's fade */
+void h2_shadows_view_begin(long const *object_indices, short object_count, float (*object_pixels)(long object_index),
+	unsigned char (*object_is_first_person)(long object_index));
+float h2_shadows_view_alpha(long object_index);
+
+/* (h2_weapons.c, as a level loads) the distance a loaded definition's
+shadow begins to fade at, from its Halo 2 model's tag; none below 0 */
+void h2_shadows_fade_set(long definition_index, float start);
+
+/* whether a Halo 2 level's shadows are cast from its sun, darker and
+softer: HALO_H2_SUN_SHADOWS=1 with the full tier in force. Off by default:
+without it the full tier draws this engine's own shadows, as cheap does */
+boolean h2_shadows_sun(void);
+
+/* (rasterizer_xbox_shadows.c) the sun shadows' extra softening: the scale
+of the two wider passes, 0 for none (h2_shadows_softness where they are on) */
+float h2_shadows_sun_softness(void);
+
 /* (render_objects.c, full tier) an object's shadow: its direction (unit,
 down) and its colour, given its lighting's (shadow_vector, shadow_color:
 the lightmap's light under it); FALSE: left as they are */

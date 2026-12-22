@@ -15,6 +15,10 @@ Objects' shadows on a converted Halo 2 level (h2_shadows.h).
 #include "tag_files/tag_groups.h"
 #include "h2_shadows.h"
 #include "h2_cache.h"
+#include "cseries/cseries_windows.h"
+#include "game/players.h"
+#include "objects/objects.h"
+#include "render/render.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -304,6 +308,272 @@ short h2_shadows_active(
 	return h2_shadows_level() ? h2_shadows_tier() : _h2_shadows_off;
 }
 
+/* ---------- the shadows of a view: four at most, faded by distance
+
+Halo 2 draws four objects' shadows a view at most: the view's own player's
+first, then the largest on screen. One that falls out of the four fades out
+and one that comes in fades in, in about twenty frames of a thirtieth; a
+new object's starts where it belongs. A shadow also fades with distance:
+from the model's level of detail distance its tag chooses (the fade's
+start, kept as a level loads: h2_shadows_fade_set) over seven times the
+object's radius, and at a tenth and less it is gone. The rules follow
+Kirk's Halo 2 decompilation (behavior only).
+With the sun shadows only (HALO_H2_SUN_SHADOWS=1), off by default; with
+them, HALO_H2_SHADOW_CAP=0: no limit, HALO_H2_SHADOW_FADE=0: no distance
+fade */
+
+enum
+{
+	H2_SHADOWS_VIEWS = 4,
+	H2_SHADOWS_VIEW_OBJECTS = 32,
+	H2_SHADOWS_VIEW_LIMIT = 4,
+	H2_SHADOWS_FADES = 96,
+};
+
+struct h2_shadows_view_object
+{
+	long object_index;
+	float score;
+	float alpha;
+	float velocity;
+};
+
+static struct
+{
+	boolean active;
+	unsigned long generation;
+	unsigned long milliseconds;
+	long first_person_object;   /* (the view's own body, not drawn: NONE for none) */
+	short count;
+	struct h2_shadows_view_object objects[H2_SHADOWS_VIEW_OBJECTS];
+} h2_shadows_views[H2_SHADOWS_VIEWS];
+
+static struct
+{
+	unsigned long generation;
+	short count;
+	struct
+	{
+		long definition_index;
+		float start;
+	} fades[H2_SHADOWS_FADES];
+} h2_shadows_fades;
+
+static boolean h2_shadows_setting(
+	char const *name,
+	int *setting)
+{
+	if (*setting < 0)
+	{
+		char const *value = getenv(name);
+
+		*setting = !value || atoi(value) != 0;
+	}
+	return *setting != 0;
+}
+
+static long h2_shadows_root(
+	long object_index)
+{
+	short depth;
+
+	for (depth = 0; depth < 8; depth++)
+	{
+		struct object_datum *object = object_get(object_index);
+
+		if (object->object.parent_object_index == NONE)
+			break;
+		object_index = object->object.parent_object_index;
+	}
+	return object_index;
+}
+
+void h2_shadows_fade_set(
+	long definition_index,
+	float start)
+{
+	if (h2_shadows_fades.generation != halo_map_generation)
+	{
+		h2_shadows_fades.generation = halo_map_generation;
+		h2_shadows_fades.count = 0;
+	}
+	if (start >= 0.0f && h2_shadows_fades.count < H2_SHADOWS_FADES)
+	{
+		h2_shadows_fades.fades[h2_shadows_fades.count].definition_index = definition_index;
+		h2_shadows_fades.fades[h2_shadows_fades.count].start = start;
+		h2_shadows_fades.count++;
+	}
+}
+
+/* an object's shadow by its distance from the view: 1 whole, 0 none */
+static float h2_shadows_distance_alpha(
+	long object_index)
+{
+	static int setting = -1;
+	struct object_datum *object = object_get(object_index);
+	short k;
+
+	if (!h2_shadows_setting("HALO_H2_SHADOW_FADE", &setting) || h2_shadows_fades.generation != halo_map_generation)
+		return 1.0f;
+	for (k = 0; k < h2_shadows_fades.count; k++)
+	{
+		if (h2_shadows_fades.fades[k].definition_index == object->definition_index)
+		{
+			real distance = distance3d(&render.camera.position, &object->object.bounding_sphere_center);
+			real width = object_definition_get(object->definition_index)->object.bounding_radius * 7.0f;
+			real alpha;
+
+			if (distance <= h2_shadows_fades.fades[k].start)
+				return 1.0f;
+			alpha = width > 0.0f ? 1.0f - (distance - h2_shadows_fades.fades[k].start) / width : 0.0f;
+			return alpha <= 0.095f ? 0.0f : alpha;
+		}
+	}
+	return 1.0f;
+}
+
+void h2_shadows_view_begin(
+	long const *object_indices,
+	short object_count,
+	float (*object_pixels)(long object_index),
+	unsigned char (*object_is_first_person)(long object_index))
+{
+	static int setting = -1;
+	short window = render.window_index;
+	struct h2_shadows_view_object found[H2_SHADOWS_VIEW_OBJECTS];
+	short found_count = 0, i, k;
+	long player_index, player_unit = NONE;
+	unsigned long now;
+	float frames;
+
+	if (window < 0 || window >= H2_SHADOWS_VIEWS)
+		return;
+	h2_shadows_views[window].active = h2_shadows_sun() && h2_shadows_setting("HALO_H2_SHADOW_CAP", &setting);
+	if (!h2_shadows_views[window].active)
+		return;
+	if (h2_shadows_views[window].generation != halo_map_generation)
+	{
+		h2_shadows_views[window].generation = halo_map_generation;
+		h2_shadows_views[window].count = 0;
+	}
+	now = system_milliseconds();
+	frames = (float)(now - h2_shadows_views[window].milliseconds) * 0.03f;
+	frames = frames < 0.0f ? 0.0f : frames > 3.0f ? 3.0f : frames;
+	h2_shadows_views[window].milliseconds = now;
+	h2_shadows_views[window].first_person_object = NONE;
+	player_index = local_player_get_player_index(render.local_player_index);
+	if (player_index != NONE)
+		player_unit = player_get(player_index)->unit_index;
+	/* the objects that could cast one, the largest on screen first (a child
+	has its parent's; the view's own body in first person is not drawn) */
+	for (i = 0; i < object_count; i++)
+	{
+		struct object_datum *object = object_get(object_indices[i]);
+		struct h2_shadows_view_object candidate;
+
+		if (TEST_FLAG(object->object.flags, _object_shadowless_bit) || object->object.parent_object_index != NONE)
+			continue;
+		if (object_is_first_person(object_indices[i]))
+		{
+			h2_shadows_views[window].first_person_object = object_indices[i];
+			continue;
+		}
+		candidate.object_index = object_indices[i];
+		candidate.score = object_indices[i] == player_unit ? 1e30f : object_pixels(object_indices[i]);
+		candidate.alpha = candidate.velocity = 0.0f;
+		for (k = found_count; k > 0 && found[k - 1].score < candidate.score; k--)
+		{
+			if (k < H2_SHADOWS_VIEW_OBJECTS)
+				found[k] = found[k - 1];
+		}
+		if (k < H2_SHADOWS_VIEW_OBJECTS)
+		{
+			found[k] = candidate;
+			if (found_count < H2_SHADOWS_VIEW_OBJECTS)
+				found_count++;
+		}
+	}
+	for (i = 0; i < found_count; i++)
+	{
+		float target = i < H2_SHADOWS_VIEW_LIMIT ? 1.0f : 0.0f;
+
+		found[i].alpha = target;
+		for (k = 0; k < h2_shadows_views[window].count; k++)
+		{
+			struct h2_shadows_view_object const *before = &h2_shadows_views[window].objects[k];
+
+			if (before->object_index == found[i].object_index)
+			{
+				found[i].alpha = before->alpha;
+				found[i].velocity = before->velocity;
+				if (found[i].alpha != target)
+				{
+					found[i].velocity += 0.005f * frames;
+					found[i].alpha += (target > found[i].alpha ? 1.0f : -1.0f) * found[i].velocity * frames;
+					if ((target > 0.5f && found[i].alpha >= 1.0f) || (target < 0.5f && found[i].alpha <= 0.0f))
+					{
+						found[i].alpha = target;
+						found[i].velocity = 0.0f;
+					}
+				}
+				else
+				{
+					found[i].velocity = 0.0f;
+				}
+				break;
+			}
+		}
+	}
+	csmemcpy(h2_shadows_views[window].objects, found, sizeof(found[0]) * found_count);
+	h2_shadows_views[window].count = found_count;
+}
+
+float h2_shadows_view_alpha(
+	long object_index)
+{
+	short window = render.window_index;
+	long root_index;
+	float alpha;
+	short k;
+
+	if (!h2_shadows_sun())
+		return 1.0f;
+	root_index = h2_shadows_root(object_index);
+	alpha = h2_shadows_distance_alpha(root_index);
+	if (window < 0 || window >= H2_SHADOWS_VIEWS || !h2_shadows_views[window].active)
+		return alpha;
+	for (k = 0; k < h2_shadows_views[window].count; k++)
+	{
+		if (h2_shadows_views[window].objects[k].object_index == root_index)
+			return alpha * h2_shadows_views[window].objects[k].alpha;
+	}
+	/* (a child of an object that is not ranked - one that casts none of its
+	own, or the view's own body - keeps its shadow as before; any other is
+	past the view's list) */
+	return root_index != object_index && (root_index == h2_shadows_views[window].first_person_object ||
+		TEST_FLAG(object_get(root_index)->object.flags, _object_shadowless_bit)) ? alpha : 0.0f;
+}
+
+boolean h2_shadows_sun(
+	void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+	{
+		char const *value = getenv("HALO_H2_SUN_SHADOWS");
+
+		setting = value && atoi(value) != 0;
+	}
+	return setting && h2_shadows_active() == _h2_shadows_full;
+}
+
+float h2_shadows_sun_softness(
+	void)
+{
+	return h2_shadows_sun() ? h2_shadows_softness() : 0.0f;
+}
+
 boolean h2_shadows_object(
 	float shadow_vector[3],
 	float shadow_color[3])
@@ -312,7 +582,7 @@ boolean h2_shadows_object(
 	real_vector3d down;
 	real horizontal, minimum_vertical;
 
-	if (h2_shadows_active() != _h2_shadows_full)
+	if (!h2_shadows_sun())
 		return FALSE;
 	/* (from the level's sun: its sky's light (h2_shadows_level_resolved),
 	else the lightmap's directions averaged; where neither is found, the

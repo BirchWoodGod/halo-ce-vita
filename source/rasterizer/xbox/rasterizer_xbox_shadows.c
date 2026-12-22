@@ -1111,6 +1111,7 @@ static void rasterizer_shadow_convolve(
 			rasterizer_shadow_convolve_pass(3, 2, (real)distance / (real)(128 * scale));
 			rasterizer_shadow_convolve_pass(2, 3, (real)distance / (real)(128 * scale));
 		}
+		HALO2({ /* port: a Halo 2 level's sun shadows (h2_shadows.h, HALO_H2_SUN_SHADOWS=1) softened more: two wider passes, to the other map and back */ extern float h2_shadows_sun_softness(void); real h2_softness = h2_shadows_sun_softness(); if (h2_softness > 0.0f) { rasterizer_shadow_convolve_pass(3, 2, 1.2f * 0.00390625f * h2_softness); rasterizer_shadow_convolve_pass(2, 3, 2.8f * 0.00390625f * h2_softness); } })
 	}
 
 	return;

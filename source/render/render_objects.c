@@ -465,7 +465,7 @@ void render_object_shadows(
 
 		rasterizer_environment_shadows_begin();
 
-		data.shadow = TRUE;
+		data.shadow = TRUE; HALO2({ /* port: a Halo 2 level's view casts four objects' shadows at most (h2_shadows.h) */ extern void h2_shadows_view_begin(long const *object_indices, short object_count, real (*object_pixels)(long object_index), boolean (*object_is_first_person)(long object_index)); h2_shadows_view_begin(render_object_globals.rendered_object_indices, render_object_globals.rendered_object_count, object_get_level_of_detail_pixels, object_is_first_person_camera); })
 		process_rendered_objects(&data);
 
 		rasterizer_environment_shadows_end();
@@ -956,7 +956,7 @@ static boolean render_object_shadow_begin(
 		&shadow_right,
 		&data->lighting->shadow_vector);
 
-	shadow_color = data->lighting->shadow_color;
+	shadow_color = data->lighting->shadow_color; HALO2({ /* port: a Halo 2 level's sun shadows (h2_shadows.h, HALO_H2_SUN_SHADOWS=1): cast from the level's sun and darker; the lighting's own shadow vector is kept for the object's light */ extern unsigned char h2_shadows_object(float *shadow_vector, float *shadow_color); real_vector3d h2_shadow_vector = data->lighting->shadow_vector; if (h2_shadows_object(&h2_shadow_vector.i, &shadow_color.red)) { perpendicular3d(&h2_shadow_vector, &shadow_right); normalize3d(&shadow_right); matrix4x3_from_point_and_vectors(&data->shadow_matrix, &center, &shadow_right, &h2_shadow_vector); } })
 
 	object = object_get(data->object_index);
 	if (TEST_FLAG(_object_mask_unit, object->object.type))
@@ -1358,6 +1358,7 @@ static void render_object(
 				size_fraction = PIN(size_fraction, 0.f, 1.f);
 				darkness_fraction = PIN(darkness_fraction, 0.f, 1.f);
 
+				HALO2({ /* port: its place among a Halo 2 view's four shadows and its distance's fade (h2_shadows.h) */ extern float h2_shadows_view_alpha(long object_index); size_fraction *= h2_shadows_view_alpha(data->object_index); if (size_fraction <= 0.0f) return; })
 				if (render_object_shadow_begin(data, darkness_fraction * size_fraction))
 				{
 					render_object_list(data, NULL, data->object_index);
