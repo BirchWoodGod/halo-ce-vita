@@ -17,12 +17,21 @@ missing, of another size, or of another SHA-256 has an update. A file of the
 same size is read whole for its SHA-256, the rest never. Their programs and
 libraries, which this game never uses, are left out. Nothing is downloaded
 but news.json: the player gets SPV3's files from SPV3's own page.
+
+news.json lists SPV3 3.4's files, and ADD SPV3 installs 3.3.0
+(spv3_installer.c). Held against 3.4's list, a whole and correct 3.3.0
+install has every level "outdated" and 3.4's new maps "missing", none of
+which is a fault of the player's files, and 3.4's zips are not ones ADD SPV3
+takes. So when a file that differs from the list is 3.3.0's own (its size is
+the installer's for that name), the install is counted as 3.3.0's: no file
+count, and the row says the newer release is out (spv3_updates_newer_release).
 */
 
 /* (the builds whose setup screen has SPV3, launcher.c's: not the server's) */
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED) && !defined(HALO_SERVER)
 
 #include "spv3_updates.h"
+#include "spv3_installer.h"
 #include "platform.h"
 #include "port_config.h"
 #include "posix.h"
@@ -52,6 +61,8 @@ enum
 
 #define SPV3_UPDATES_REPOSITORY "https://github.com/Masterz1337/SPV3.4"
 #define SPV3_UPDATES_DEFAULT_PAGE SPV3_UPDATES_REPOSITORY "/releases"
+/* the release that repository's news.json lists, as the player reads it */
+#define SPV3_UPDATES_RELEASE_NAME "3.4"
 
 /* ---------- structures */
 
@@ -68,6 +79,9 @@ static SDL_AtomicInt spv3_updates_status;
 static char spv3_updates_folder[1024];
 /* (the thread's, read once spv3_updates_status says done) */
 static int spv3_updates_count;
+/* (whether the player's files are the release ADD SPV3 installs, and
+news.json lists another's) */
+static int spv3_updates_newer;
 static char spv3_updates_news[SPV3_NEWS_SIZE];
 static char spv3_updates_page[SPV3_PAGE_SIZE];
 
@@ -340,8 +354,9 @@ static int spv3_file_sha256(const char *path, char hex[65])
 }
 
 /* whether the player's copy of a listed file is missing or not the one
-listed */
-static int spv3_file_outdated(const char *folder, const struct spv3_file *file, const char *local)
+listed; installed is set when a copy that isn't the one listed is the file
+of the release ADD SPV3 installs (by its size: spv3_installer_known_size) */
+static int spv3_file_outdated(const char *folder, const struct spv3_file *file, const char *local, int *installed)
 {
 	char directory[1200], path[1400], on_disk[256];
 	const char *slash = strchr(local, '/');
@@ -350,6 +365,7 @@ static int spv3_file_outdated(const char *folder, const struct spv3_file *file, 
 	long long size;
 	char hex[65];
 
+	*installed = 0;
 	if (slash)
 	{
 		char sub[32];
@@ -368,12 +384,27 @@ static int spv3_file_outdated(const char *folder, const struct spv3_file *file, 
 		return 1;
 	size = (long long)(((unsigned long long)information.size_high << 32) | (unsigned long long)information.size_low);
 	if (file->size >= 0 && size != file->size)
+	{
+		*installed = spv3_installer_known_size(local, (unsigned long long)size);
 		return 1;
+	}
 	if (!file->sha256[0])
 		return 0;
 	if (!spv3_file_sha256(path, hex))
 		return 1;
-	return strcmp(hex, file->sha256) != 0;
+	if (!strcmp(hex, file->sha256))
+		return 0;
+	*installed = spv3_installer_known_size(local, (unsigned long long)size);
+	return 1;
+}
+
+/* what the row shows of a look: the files with updates, or none and the
+newer release when any file that differs is the installed release's own (a
+3.3.0 install held against 3.4's list) */
+static void spv3_updates_result(int outdated, int installed, int *count, int *newer)
+{
+	*newer = installed > 0;
+	*count = installed > 0 ? 0 : outdated;
 }
 
 /* ---------- the look */
@@ -409,7 +440,7 @@ static int SDLCALL spv3_updates_thread(void *context)
 	struct spv3_news *news = SDL_calloc(1, sizeof(*news));
 	char *text = SDL_malloc(SPV3_NEWS_MAXIMUM);
 	char error[256] = "";
-	int status, index, count = 0, checked = 0;
+	int status, index, count = 0, checked = 0, installed = 0;
 
 	(void)context;
 	if (news)
@@ -433,20 +464,27 @@ static int SDLCALL spv3_updates_thread(void *context)
 	for (index = 0; index < news->file_count; index++)
 	{
 		char local[128];
+		int from_release = 0;
 
 		if (!spv3_local_path(news->files[index].path, local, sizeof(local)))
 			continue;
 		checked++;
-		if (spv3_file_outdated(spv3_updates_folder, &news->files[index], local))
+		if (spv3_file_outdated(spv3_updates_folder, &news->files[index], local, &from_release))
 		{
 			if (count < 8)
-				platform_log("spv3 updates: %s has an update", news->files[index].path);
+				platform_log("spv3 updates: %s %s", news->files[index].path,
+					from_release ? "is the installed release's" : "has an update");
 			count++;
+			installed += from_release;
 		}
 	}
-	platform_log("spv3 updates: %d of the %d files news.json lists that SPV3 mode reads have updates "
-		"(%d listed in all)", count, checked, news->file_count);
-	spv3_updates_count = count;
+	platform_log("spv3 updates: %d of the %d files news.json lists that SPV3 mode reads differ "
+		"(%d listed in all, %d of them SPV3 %s's own)", count, checked, news->file_count, installed,
+		spv3_installer_release_name());
+	spv3_updates_result(count, installed, &spv3_updates_count, &spv3_updates_newer);
+	if (spv3_updates_newer)
+		platform_log("spv3 updates: the install is SPV3 %s and news.json lists SPV3 " SPV3_UPDATES_RELEASE_NAME
+			": no file count shown", spv3_installer_release_name());
 	snprintf(spv3_updates_news, sizeof(spv3_updates_news), "%s", news->message);
 	/* (SPV3's page, in its own repository only; the repository's releases
 	else) */
@@ -511,6 +549,12 @@ int spv3_updates_state(int *count, char *news, int news_size, char *page, int pa
 	if (page && page_size > 0)
 		snprintf(page, (size_t)page_size, "%s", done ? spv3_updates_page : SPV3_UPDATES_DEFAULT_PAGE);
 	return status;
+}
+
+const char *spv3_updates_newer_release(void)
+{
+	return SDL_GetAtomicInt(&spv3_updates_status) == SPV3_UPDATES_DONE && spv3_updates_newer ?
+		SPV3_UPDATES_RELEASE_NAME : NULL;
 }
 
 #endif
