@@ -1105,6 +1105,14 @@ boolean cache_files_map_loadable(
 		error(_error_silent, "no map named");
 		return FALSE;
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 or Halo 3 mode: that game's maps and Halo's own ui map, its
+	menus' level, alone, as a dedicated server in the mode takes; a Halo 1
+	map named at the console or in init.txt would play with the mode's hooks
+	on: halo2_mode.c) */
+	if (halo2_mode_refuses_map(map_name, reason, reason_size))
+		return FALSE;
+#endif
 	if (mcc_level_name(map_name))
 		return TRUE;
 	if (cache_files_precache_map_loaded(map_name))

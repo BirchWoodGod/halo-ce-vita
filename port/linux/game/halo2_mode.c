@@ -800,6 +800,38 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
+/* (cache_files_map_loadable) a map the mode does not play: Halo 1's own, a
+Custom Edition or MCC Halo 1 map, named at the console (map_name), in
+init.txt or by a game's settings. Its game would run Halo 1's level with
+the mode's hooks on, which ask for the mode rather than the level, so it
+would not play as Halo 1 does. Halo's ui map stays: Halo 3 mode's menus
+are on it */
+boolean halo2_mode_refuses_map(
+	char const *map_name,
+	char *reason,
+	long reason_size)
+{
+#ifdef HALO_HALO2
+	char const *name;
+
+	if (!halo2_mode_active() || !map_name || !map_name[0])
+		return FALSE;
+	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
+	if (!_stricmp(name, "ui") || halo2_mode_map_installed(map_name))
+		return FALSE;
+	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name,
+		halo3_mode_active() ? 3 : 2, halo3_mode_active() ? 3 : 2);
+	if (reason && reason_size > 0)
+		snprintf(reason, (size_t)reason_size, "%s is not a Halo %d map.", name, halo3_mode_active() ? 3 : 2);
+	return TRUE;
+#else
+	(void)map_name;
+	(void)reason;
+	(void)reason_size;
+	return FALSE;
+#endif
+}
+
 /* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
 maps in the player's files of that title, whichever game this copy plays now
 (the game list's games: titles.c; a Halo 3 mode server's playlist) */
