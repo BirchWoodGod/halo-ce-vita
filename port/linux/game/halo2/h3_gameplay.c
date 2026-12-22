@@ -3828,6 +3828,10 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 {
 	long slot = player_index & 0xFFFF;
 
+	/* (a Halo 3 level's alone: the table is not cleared between maps, so a
+	Halo 1 game after a Halo 3 one could meet its entry) */
+	if (!h3_level_direct_loaded())
+		return 1.0f;
 	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
 		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
 }

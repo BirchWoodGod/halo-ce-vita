@@ -109,12 +109,16 @@ source/devices/devices.c b93ebee5d821f862
 source/devices/devices.c c7435cf24e5e7829
 source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
+source/effects/contrails.c 7b2c5c384e3d3681
+source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 20944c543311b0db
 source/effects/effects.c 7565e1bc952e1953
-source/effects/effects.c aca7798b80f9ec8a
 source/effects/effects.c dc11ccbc27fa8782
 source/effects/effects.c e82e37a4718fabaa
+source/effects/effects.c f47086e572bf13c4
+source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
+source/effects/particles.c 50baaa7a62c16a73
 source/effects/particles.c 7b73d00e9584d303
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
@@ -202,6 +206,7 @@ source/game/player_control.c bb9f04e98fcb7c7a
 source/game/player_control.c ccefccca864028d5
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
+source/game/players.c 01678a2928f56084
 source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
@@ -215,6 +220,7 @@ source/game/players.c 7e1e6e4bd6b58290
 source/game/players.c 8e4ec1544a75d13d
 source/game/players.c 915e9ebcc2ddf445
 source/game/players.c 984501e34193392a
+source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c d94f3cba3308f1d5
 source/game/players.c f83dd0df7a901180
@@ -242,7 +248,8 @@ source/interface/first_person_weapons.c 27c2368d3a2084a6
 source/interface/first_person_weapons.c 288b813789444ec5
 source/interface/first_person_weapons.c 2894ea39116244c5
 source/interface/first_person_weapons.c 3333f55a778cc9ca
-source/interface/first_person_weapons.c 338676a9e3567846
+source/interface/first_person_weapons.c 33ad06c0efc40cbf
+source/interface/first_person_weapons.c 4e024d029591a108
 source/interface/first_person_weapons.c 583bdecd4cbdd48c
 source/interface/first_person_weapons.c 5b8b87a345a59ed9
 source/interface/first_person_weapons.c 6fd9a1a77a47c10e
@@ -545,17 +552,20 @@ source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
 source/render/render_objects.c b4e1f3eba0b5d079
-source/render/render_objects.c d87e121b402b2e18
+source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c f1dee2d9e1acbff7
-source/render/render_particles.c 1629dd27770c4ad6
 source/render/render_particles.c 1788bcb8a24120f7
+source/render/render_particles.c 1d333a8851c0ed9b
 source/render/render_particles.c 3596e079f6e3a3e3
 source/render/render_particles.c 61772277e040b94a
+source/render/render_particles.c 70b7a6faabadd62f
+source/render/render_particles.c a54d868cff4ab424
 source/render/render_particles.c be1ff8a91d2f7e76
-source/render/render_particles.c d2671502f711f53c
 source/render/render_particles.c f1dee2d9e1acbff7
+source/render/render_sprite.c 0947c6c26b5f513a
+source/render/render_sprite.c 1fb5cb1c183a5bc1
 source/render/render_sprite.c 37ce690a4995df94
-source/render/render_sprite.c a965389b1a3d394f
+source/render/render_sprite.c f95b7138bff4678f
 source/saved games/game_state.c 24d1c7c6a4c62f1a
 source/saved games/game_state.c 496e29409f8e5fe1
 source/saved games/game_state.c 6d63297efb8d653a
@@ -606,6 +616,7 @@ source/structures/structures.c ea7fef4f26a3542e
 source/text/draw_string.c 29e0fd2c2136d154
 source/text/draw_string.c 44b51f6a57409acc
 source/units/bipeds.c 093aa432c58f2c3d
+source/units/bipeds.c 1391c7e8dd5b4c13
 source/units/bipeds.c 26e7bed9dd1e8217
 source/units/bipeds.c 29e2e1774a56260d
 source/units/bipeds.c 2f91309d99cbed46
