@@ -696,7 +696,8 @@ static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_inde
 			continue;
 		}
 		other = unit_get(index);
-		/* (a vehicle by its driver's side; an empty one is no one's friend) */
+		/* (a vehicle by its driver's side; an empty one is no one's friend. The aim test is the driver's: it takes a
+		biped's aim pill, and a vehicle given to it halts the game - 03b's opening, a Warthog driven by a Marine) */
 		if (object_get_type(index) == _object_type_vehicle)
 		{
 			long driver = other->unit.driver_object_index;
@@ -704,7 +705,10 @@ static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_inde
 			if (driver == NONE || driver == unit_index)
 				continue;
 			other = unit_get(driver);
+			index = driver;
 		}
+		if (object_get_type(index) != _object_type_biped)
+			continue;
 		if (game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index) ||
 			(other->unit.player_index == NONE && other->unit.actor_index == NONE))
 		{
