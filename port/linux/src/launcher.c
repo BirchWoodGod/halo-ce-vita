@@ -2056,9 +2056,12 @@ static void build_rows(void)
 	{
 		time_t crash = last_crash();
 
-		row = row_add(_action_send_logs, "SEND MY LOGS");
-		snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
-		row->value_color = COLOR_GREY;
+		if (log_send_available())
+		{
+			row = row_add(_action_send_logs, "SEND MY LOGS");
+			snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
+			row->value_color = COLOR_GREY;
+		}
 		row_add(_action_open_logs, "OPEN LOGS FOLDER");
 		if (crash)
 		{

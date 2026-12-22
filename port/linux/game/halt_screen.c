@@ -301,7 +301,8 @@ int halt_screen_choose(void)
 #ifdef HALO_LAUNCHER
 	halt_screen.ways[halt_screen.way_count++] = _halt_way_restart;
 #endif
-	halt_screen.ways[halt_screen.way_count++] = _halt_way_send;
+	if (log_send_available())
+		halt_screen.ways[halt_screen.way_count++] = _halt_way_send;
 	if (folder_offered())
 		halt_screen.ways[halt_screen.way_count++] = _halt_way_folder;
 	halt_screen.ways[halt_screen.way_count++] = _halt_way_quit;
