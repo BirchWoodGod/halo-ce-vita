@@ -1,0 +1,12 @@
+# (audit14) probe: the LZ ledge Marines on allies_overlook_follow, the player at ally_start, 20 s, with the real engine's order/firing position views (grabs)
+log on
+load audit_campaign
+wait 30
+hs (ai_erase_all)
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+hs ai_render_orders 1
+hs ai_render_firing_positions 1
+hs ai_render_paths_current 1
+wait 15
+watch @allies_lz_ledge 20 orders=allies_overlook_follow quiet=all_enemies moves=0:-288.033142,-256.119232,39.149315
+exit

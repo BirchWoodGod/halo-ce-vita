@@ -1,7 +1,7 @@
 /*
 PHYSICS_JOLT.H
 
-A small C face on Jolt Physics (port/third_party/jolt, MIT; physics_jolt.cpp)
+A small C face on Rukus (port/third_party/rukus, MIT; physics_jolt.cpp)
 for the ragdolls (ragdolls.c, display.ragdolls). Only the picture: nothing in
 this world is the game's. It holds the level (one static mesh), what moves in
 the level and a dead body meets (a vehicle's hull, a machine's parts: moved

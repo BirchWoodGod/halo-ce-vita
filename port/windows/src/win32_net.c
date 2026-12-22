@@ -96,6 +96,12 @@ int posix_socket_close(int socket)
 	return succeed(closesocket((SOCKET)socket));
 }
 
+/* (tests: HALO_TEST_PORT_BASE moves the ports on macOS and Linux alone) */
+void posix_socket_set_port_base(int base)
+{
+	(void)base;
+}
+
 int posix_socket_bind(int socket, const void *address, int address_length)
 {
 	return succeed(bind((SOCKET)socket, address, address_length));

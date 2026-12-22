@@ -30,6 +30,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "browser_http.h"
 #include "http_url_rules.h"
 #include "build_identity.h"
+#ifdef HALO_HALO2
+#include "halo2_files.h"
+#endif
 #endif
 
 #include <pthread.h>
@@ -640,7 +643,7 @@ static void setup_rows_update(void)
 {
 	struct workshop_browser_item rows[4];
 	int count = 0, ready = 1, index, steamcmd = setup_steamcmd();
-	int mcc_state = steam_bridge_mcc_state();
+	int mcc_state = steam_bridge_title_state(STEAM_TITLE_HALO1);
 	int files = workshop.mcc_count > 0, steam;
 
 	setup_rows_remove();
@@ -761,6 +764,213 @@ int workshop_browser_setup_press(int index)
 		steam_bridge_open(1);
 		workshop.install_pending = 1;
 		return 1;
+	}
+}
+
+/* ---------- a game's files from the player's own MCC (steam_bridge_title) */
+
+static struct
+{
+	unsigned long looked;
+	int found[STEAM_TITLE_COUNT];
+	/* the last state seen, to look at the folders again once one is in */
+	int was[STEAM_TITLE_COUNT];
+} titles_seen;
+
+static int title_look(int title)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+
+	if (!known)
+		return 0;
+	if (title == STEAM_TITLE_HALO1)
+		return workshop.mcc_count > 0;
+#ifdef HALO_HALO2
+	if (title == STEAM_TITLE_HALO2)
+		return halo2_files_folder(NULL, 1024);
+	if (title == STEAM_TITLE_HALO3)
+		return halo3_files_folder(NULL, 1024);
+	{
+		char folder[STEAM_BRIDGE_PATH_SIZE], relative[128], on_disk[256];
+		char *slash;
+
+		snprintf(relative, sizeof(relative), "%s", known->check);
+		slash = strrchr(relative, '/');
+		if (!slash)
+			return 0;
+		*slash = 0;
+		return steam_workshop_mcc_folder(relative, folder, sizeof(folder)) &&
+			posix_find_entry_case_insensitive(folder, slash + 1, on_disk, sizeof(on_disk));
+	}
+#else
+	return 0;
+#endif
+}
+
+int workshop_browser_title_found(int title)
+{
+	unsigned long now = system_milliseconds();
+	int index;
+
+	if (title < 0 || title >= STEAM_TITLE_COUNT)
+		return 0;
+	if (!titles_seen.looked || now - titles_seen.looked >= 5000)
+	{
+		titles_seen.looked = now | 1;
+		for (index = 0; index < STEAM_TITLE_COUNT; index++)
+			titles_seen.found[index] = title_look(index);
+	}
+	return titles_seen.found[title];
+}
+
+/* the game's own Steam download's state for a title (STEAM_BRIDGE_ITEM_*), its bytes and error's word */
+static int title_download(int title, unsigned long long *done, unsigned long long *total, char *error, int size)
+{
+	int state;
+
+	*done = *total = 0;
+	if (link_offered())
+		state = steam_link_title_progress(title, done, total, error, size);
+	else
+	{
+		state = steam_bridge_title_state(title);
+		if (error && size > 0)
+			error[0] = 0;
+	}
+	/* (just in: the finders look again, and the Halo CE maps' list) */
+	if (state == STEAM_BRIDGE_ITEM_INSTALLED && titles_seen.was[title] != STEAM_BRIDGE_ITEM_INSTALLED)
+	{
+#ifdef HALO_HALO2
+		halo2_files_forget();
+#endif
+		titles_seen.looked = 0;
+		workshop.libraries_time = 0;
+		platform_log("Workshop: MCC's %s files are in", steam_bridge_title(title)->name);
+	}
+	titles_seen.was[title] = state;
+	return state;
+}
+
+int workshop_browser_title(int title, char *value, int value_size)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	unsigned long long done, total;
+	char error[32] = "";
+	int state;
+
+	if (value && value_size > 0)
+		value[0] = 0;
+	if (!known || !known->shown || !known->depot_count)
+		return WORKSHOP_TITLE_OFF;
+#ifdef HALO_HALO2
+	/* (a row only for a game the build plays: none for Halo: Reach, and
+	Halo 3: ODST's only while its hidden pick is the mode) */
+	if (!known->playable && !(title == STEAM_TITLE_ODST && halo3odst_files_picked()))
+		return WORKSHOP_TITLE_OFF;
+#endif
+	state = title_download(title, &done, &total, error, sizeof(error));
+	if (state == STEAM_BRIDGE_ITEM_QUEUED || state == STEAM_BRIDGE_ITEM_DOWNLOADING)
+	{
+		if (value && value_size > 0)
+		{
+			if (total)
+				snprintf(value, (size_t)value_size, "%d%%", (int)(done * 100 / total));
+			else
+				snprintf(value, (size_t)value_size, "STARTING");
+		}
+		return WORKSHOP_TITLE_GETTING;
+	}
+	if (workshop_browser_title_found(title))
+	{
+		if (value && value_size > 0)
+			snprintf(value, (size_t)value_size, "READY");
+		return WORKSHOP_TITLE_READY;
+	}
+	if (!link_offered())
+		return setup_steamcmd() ? WORKSHOP_TITLE_GET : WORKSHOP_TITLE_STEAM;
+	if (state == STEAM_BRIDGE_ITEM_FAILED && !strcmp(error, "Not owned"))
+		return WORKSHOP_TITLE_NOT_OWNED;
+	if (state == STEAM_BRIDGE_ITEM_FAILED && strcmp(error, "Cancelled"))
+	{
+		if (value && value_size > 0)
+		{
+			int index;
+
+			for (index = 0; error[index] && index < value_size - 1; index++)
+				value[index] = (char)(error[index] >= 'a' && error[index] <= 'z' ? error[index] - 32 : error[index]);
+			value[index] = 0;
+		}
+		return WORKSHOP_TITLE_FAILED;
+	}
+	if (!steam_link_linked(NULL, 0))
+		return WORKSHOP_TITLE_LINK;
+	if (steam_link_title_part_kept(title))
+	{
+		if (value && value_size > 0)
+			snprintf(value, (size_t)value_size, "STOPPED");
+		return WORKSHOP_TITLE_STOPPED;
+	}
+	return WORKSHOP_TITLE_GET;
+}
+
+int workshop_browser_title_part_kept(int title)
+{
+	int state = workshop_browser_title(title, NULL, 0);
+
+	return (state == WORKSHOP_TITLE_STOPPED || state == WORKSHOP_TITLE_FAILED) && link_offered() &&
+		steam_link_title_part_kept(title);
+}
+
+int workshop_browser_title_discard(int title)
+{
+	if (!workshop_browser_title_part_kept(title))
+		return 0;
+	/* (deleted once nothing holds its files: steam_link_discard_follow) */
+	steam_link_title_discard(title);
+	platform_log("Workshop: MCC's %s download deleted", steam_bridge_title(title)->name);
+	return 1;
+}
+
+const char *workshop_browser_title_button(int title)
+{
+	switch (workshop_browser_title(title, NULL, 0))
+	{
+	case WORKSHOP_TITLE_GET: return "GET";
+	case WORKSHOP_TITLE_LINK: return "LINK";
+	case WORKSHOP_TITLE_GETTING: return link_offered() ? "STOP" : NULL;
+	case WORKSHOP_TITLE_FAILED: return "RETRY";
+	case WORKSHOP_TITLE_STOPPED: return "RESUME";
+	case WORKSHOP_TITLE_NOT_OWNED: return "STORE";
+	case WORKSHOP_TITLE_STEAM: return "OPEN STEAM";
+	default: return NULL;
+	}
+}
+
+int workshop_browser_title_press(int title)
+{
+	switch (workshop_browser_title(title, NULL, 0))
+	{
+	case WORKSHOP_TITLE_GET:
+	case WORKSHOP_TITLE_FAILED:
+	case WORKSHOP_TITLE_STOPPED:
+		if (link_offered())
+			return steam_link_get_title(title);
+		/* (steamcmd: GET is the player's yes to it, as the Halo CE files row's) */
+		if (!steam_bridge_enabled())
+			config_write_boolean("game.workshop_steam", 1);
+		steam_bridge_open(1);
+		return steam_bridge_install_title(title);
+	case WORKSHOP_TITLE_GETTING:
+		steam_link_title_stop(title);
+		return 1;
+	case WORKSHOP_TITLE_NOT_OWNED:
+		platform_open_url(MCC_STORE);
+		return 1;
+	case WORKSHOP_TITLE_STEAM:
+		platform_open_url("steam://nav/games/details/976730");
+		return 1;
+	default:
+		return 0;
 	}
 }
 
@@ -2339,7 +2549,7 @@ int workshop_browser_poll(void)
 
 		if (status == STEAM_BRIDGE_READY)
 		{
-			steam_bridge_install_mcc();
+			steam_bridge_install_title(STEAM_TITLE_HALO1);
 			workshop.install_pending = 0;
 		}
 		else if (status != STEAM_BRIDGE_CONNECTING)

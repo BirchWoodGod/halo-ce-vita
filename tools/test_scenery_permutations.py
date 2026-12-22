@@ -164,4 +164,4 @@ def test_hooks():
     # (only a BSP switch's automatic, unnamed scenery passes its index)
     assert "object_type == _object_type_scenery && scenario_object->name_index == NONE ?" in TYPES
     assert "object_new_from_scenario(scenario_object, scenario_palette, scenery_index);" in TYPES
-    assert TYPES.count("object_new_from_scenario(scenario_object, scenario_palette, NONE);") == 1
+    assert TYPES.count("object_new_from_scenario(scenario_object, scenario_palette, NONE);") == 2

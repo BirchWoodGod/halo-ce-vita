@@ -59,6 +59,7 @@ it logs names an address.
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "map_share.h"
+#include "titles.h"
 #include "../src/map_share_files.h"
 #ifdef HALO_HOST_MAP_DOWNLOADS
 #include "../src/map_download.h"
@@ -1048,6 +1049,10 @@ boolean map_share_player_start(
 	short fetching;
 
 	if (fetch.player || map_share_fetching() || !host || !host[0])
+		return FALSE;
+	/* (another title's maps are never asked for: Halo 2 mode plays the
+	player's own, titles.h) */
+	if (title_current() != TITLE_HALO1)
 		return FALSE;
 	/* (the network searching, as the screen's join has it: no game joined) */
 	if (network_game_client_map_fetch_state() < 0)

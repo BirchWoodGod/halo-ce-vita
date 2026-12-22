@@ -1,0 +1,12 @@
+# (audit16) perception speed, both engines, 03a: e8_cov_inf0 with the player at e8_test, made known at 2 s (ai_magically_see_object)
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 1)
+wait 30
+hs (object_teleport (list_get (players) 0) e8_test)
+wait 15
+bipeds
+where
+watch @e8_cov_inf0 25 see=2 every=1
+exit

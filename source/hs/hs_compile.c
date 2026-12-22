@@ -1859,6 +1859,7 @@ static boolean hs_parse_object_name(
 			object_name_index,
 			struct scenario_object_name);
 
+		HALO2({ extern unsigned char h2_scripts_level(void); extern void platform_log(char const *format, ...); if (object_name->runtime_object_type == NONE && h2_scripts_level()) { platform_log("h2 scripts: object name %.31s names no object of the level's: its script reference makes nothing", object_name->name); expression->short_value = object_name_index; return TRUE; } })
 		match_assert(
 			"c:\\halo\\SOURCE\\hs\\hs_compile.c",
 			0x77A,

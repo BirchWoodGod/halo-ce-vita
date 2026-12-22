@@ -1,5 +1,5 @@
 # server-x86_cc: $server-x86_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1147 units, 19 sets of flags (tools/compile_flags.py)
+# 1166 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_SERVER -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/server-x86/obj/port/third_party/zstd/lib/common/debug.o
@@ -63,6 +63,20 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/delta_peer.c -> build/server-x86/obj/port/linux/src/delta_peer.o
   port/linux/src/delta_peer_game.c -> build/server-x86/obj/port/linux/src/delta_peer_game.o
   port/linux/src/delta_profile.c -> build/server-x86/obj/port/linux/src/delta_profile.o
+  port/linux/src/delta_services/adapters/game_files_io.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/game_files_io.o
+  port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
+  port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
+  port/linux/src/delta_services/adapters/halo_ce.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  port/linux/src/delta_services/delta_config_files.c -> build/server-x86/obj/port/linux/src/delta_services/delta_config_files.o
+  port/linux/src/delta_services/delta_content.c -> build/server-x86/obj/port/linux/src/delta_services/delta_content.o
+  port/linux/src/delta_services/delta_identity.c -> build/server-x86/obj/port/linux/src/delta_services/delta_identity.o
+  port/linux/src/delta_services/delta_planned.c -> build/server-x86/obj/port/linux/src/delta_services/delta_planned.o
+  port/linux/src/delta_services/delta_playlists.c -> build/server-x86/obj/port/linux/src/delta_services/delta_playlists.o
+  port/linux/src/delta_services/delta_presence.c -> build/server-x86/obj/port/linux/src/delta_services/delta_presence.o
+  port/linux/src/delta_services/delta_services.c -> build/server-x86/obj/port/linux/src/delta_services/delta_services.o
+  port/linux/src/delta_services/delta_sessions.c -> build/server-x86/obj/port/linux/src/delta_services/delta_sessions.o
+  port/linux/src/delta_services/delta_social.c -> build/server-x86/obj/port/linux/src/delta_services/delta_social.o
+  port/linux/src/delta_services/delta_titles.c -> build/server-x86/obj/port/linux/src/delta_services/delta_titles.o
   port/linux/src/delta_wire.c -> build/server-x86/obj/port/linux/src/delta_wire.o
   port/linux/src/direct_join_platform.c -> build/server-x86/obj/port/linux/src/direct_join_platform.o
   port/linux/src/discord_activity.c -> build/server-x86/obj/port/linux/src/discord_activity.o
@@ -72,11 +86,13 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/event_log.c -> build/server-x86/obj/port/linux/src/event_log.o
   port/linux/src/event_upload.c -> build/server-x86/obj/port/linux/src/event_upload.o
   port/linux/src/forge_store.c -> build/server-x86/obj/port/linux/src/forge_store.o
+  port/linux/src/game_files.c -> build/server-x86/obj/port/linux/src/game_files.o
   port/linux/src/game_report.c -> build/server-x86/obj/port/linux/src/game_report.o
   port/linux/src/gametype_folder.c -> build/server-x86/obj/port/linux/src/gametype_folder.o
   port/linux/src/gl_functions.c -> build/server-x86/obj/port/linux/src/gl_functions.o
   port/linux/src/guide_layout.c -> build/server-x86/obj/port/linux/src/guide_layout.o
   port/linux/src/gyro_aim.c -> build/server-x86/obj/port/linux/src/gyro_aim.o
+  port/linux/src/halo2_files.c -> build/server-x86/obj/port/linux/src/halo2_files.o
   port/linux/src/halo_linker_common.c -> build/server-x86/obj/port/linux/src/halo_linker_common.o
   port/linux/src/hud_hires.c -> build/server-x86/obj/port/linux/src/hud_hires.o
   port/linux/src/identity.c -> build/server-x86/obj/port/linux/src/identity.o
@@ -313,7 +329,9 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/guide.c -> build/server-x86/obj/port/linux/game/guide.o
   port/linux/game/guide_logs.c -> build/server-x86/obj/port/linux/game/guide_logs.o
   port/linux/game/guide_record.c -> build/server-x86/obj/port/linux/game/guide_record.o
+  port/linux/game/guide_switch.c -> build/server-x86/obj/port/linux/game/guide_switch.o
   port/linux/game/guide_workshop.c -> build/server-x86/obj/port/linux/game/guide_workshop.o
+  port/linux/game/halo2_mode.c -> build/server-x86/obj/port/linux/game/halo2_mode.o
   port/linux/game/halt_screen.c -> build/server-x86/obj/port/linux/game/halt_screen.o
   port/linux/game/headhunter.c -> build/server-x86/obj/port/linux/game/headhunter.o
   port/linux/game/hit_sound.c -> build/server-x86/obj/port/linux/game/hit_sound.o

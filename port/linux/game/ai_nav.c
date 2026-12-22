@@ -530,12 +530,52 @@ static boolean nav_standable(long surface_index)
 		(nav.ramp[surface_index] == 1 || nav_walkable(surface_index));
 }
 
+/* whether a point on a walkable surface has no room above it: the level
+within 0.4 over it. On a Halo 3 level a floor carries plates and trims a
+hand's breadth thick, each its own piece of the level over the floor that
+goes on under it (Orbital's corridors: half its walkable surfaces were
+closed so, and its two halves had no way between them): there the point is
+open when the first ground looking down from above it is such a tread, no
+higher than a step, with room over it. A wall over the floor still closes
+it: looking down from above, its top is too high, or the floor itself is
+met first */
+#define NAV_ROOF_REACH 0.35f
+#define NAV_TREAD_HEIGHT 0.4f
+#define NAV_TREAD_LOOK_FROM 1.2f
+boolean halo3_mode_active(void);
+
+static boolean nav_roofed(real_point3d const *point)
+{
+	unsigned long both = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit);
+	real_vector3d up = { 0.0f, 0.0f, NAV_ROOF_REACH };
+	real_vector3d down = { 0.0f, 0.0f, 0.0f };
+	struct collision_result collision;
+	real_point3d start = *point, tread;
+
+	start.z += 0.05f;
+	if (!collision_test_vector(both, &start, &up, NONE, &collision))
+		return FALSE;
+	if (!halo3_mode_active())
+		return TRUE;
+	start.z = point->z + NAV_TREAD_LOOK_FROM;
+	down.k = -(NAV_TREAD_LOOK_FROM - 0.02f);
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &start,
+			&down, NONE, &collision) ||
+		collision.plane.n.k < 0.7f || collision.point.z - point->z < 0.02f ||
+		collision.point.z - point->z > NAV_TREAD_HEIGHT)
+	{
+		return TRUE;
+	}
+	tread = collision.point;
+	tread.z += 0.05f;
+	return collision_test_vector(both, &tread, &up, NONE, &collision);
+}
+
 #define NAV_ROOFS_A_TICK 16
 static void nav_roof_test(struct collision_bsp const *bsp, long surface_index)
 {
 	real_point3d corners[NAV_CORNERS], middle = { 0.0f, 0.0f, 0.0f };
-	real_vector3d up = { 0.0f, 0.0f, 0.35f };
-	struct collision_result collision;
 	long count, corner;
 
 	count = nav_corners(bsp, surface_index, corners, NULL);
@@ -547,9 +587,7 @@ static void nav_roof_test(struct collision_bsp const *bsp, long surface_index)
 		middle.y += corners[corner].y / (real)count;
 		middle.z += corners[corner].z / (real)count;
 	}
-	middle.z += 0.05f;
-	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-		FLAG(_collision_test_back_facing_surfaces_bit), &middle, &up, NONE, &collision))
+	if (nav_roofed(&middle))
 	{
 		nav.ramp[surface_index] = 2;
 		nav.roofed_count++;
@@ -1876,10 +1914,6 @@ static void ai_nav_paths_scan(void)
 		points between it and the corners) */
 		for (sample = -1; sample < corner_count; sample++)
 		{
-			unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-				FLAG(_collision_test_back_facing_surfaces_bit);
-			real_vector3d up = { 0.0f, 0.0f, 0.35f };
-			struct collision_result collision;
 			real_point3d point = middle;
 
 			if (sample >= 0)
@@ -1888,8 +1922,7 @@ static void ai_nav_paths_scan(void)
 				point.y = 0.5f * (middle.y + corners[sample].y);
 				point.z = 0.5f * (middle.z + corners[sample].z);
 			}
-			point.z += 0.05f;
-			if (collision_test_vector(flags, &point, &up, NONE, &collision))
+			if (nav_roofed(&point))
 			{
 				if (sample < 0)
 				{

@@ -259,6 +259,7 @@ static struct
 } text_bounds_globals = { 0 };
 
 static struct font_drawing_globals font_drawing_globals = { 0 };
+HALO2(/* port: the justification of the line draw_string is drawing (rasterizer_text.c's Halo 2 font lays the line's characters out again at the display's pixels) */ short draw_string_line_justification = 0;)
 
 
 /* ---------- public code */
@@ -1138,6 +1139,7 @@ void draw_string(
 			break;
 		}
 
+		HALO2(draw_string_line_justification = justification;)
 		if (TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_vertically_bit) || cursor.y < line_bounds.y1)
 		{
 			draw_string_partial(
@@ -1342,6 +1344,7 @@ void draw_unicode_string(
 			break;
 		}
 
+		HALO2(draw_string_line_justification = justification;)
 		if (TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_vertically_bit) || cursor.y < line_bounds.y1)
 		{
 			draw_unicode_string_partial(

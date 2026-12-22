@@ -36,6 +36,12 @@ from .linux_build import (
     LUA_INCLUDE,
     jolt_cflags,
     jolt_sources,
+    HALO2_DEFINES,
+    HALO2_DIR,
+    HALO2_PORT_HEADER,
+    HALO2_WMA_FLAGS,
+    WMA_DIR,
+    halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
     MINIUPNPC_DEFINES,
@@ -183,6 +189,8 @@ class Lp64Host:
     # their own flags (its folders' includes)
     game_unit_sources: List[Path] = field(default_factory=list)
     game_unit_flags: List[str] = field(default_factory=list)
+    # Halo 2 mode (linux_build.py, HALO2_DIR): only with configure.py --halo2
+    halo2: bool = False
 
 
 @dataclass
@@ -306,7 +314,8 @@ class Lp64Build:
         compressed_maps = [*COMPRESSED_MAP_DEFINES, "-DHALO_STEAM_CONTENT"] if host.compressed_maps else []
         lua = [*LUA_DEFINES, LUA_INCLUDE] if host.lua else []
         abi = " ".join([*host.target_flags, *LP64_ABI_FLAGS, *release, *game_browser_defines(sln),
-                        *compressed_maps, *lua, *(["-DHALO_JOLT"] if host.jolt else [])])
+                        *compressed_maps, *lua, *(["-DHALO_JOLT"] if host.jolt else []),
+                        *(HALO2_DEFINES if host.halo2 else [])])
         prefix_header = lp64(LINUX_PORT_DIR / "include" / "halo_linux_prefix.h")
         port_include = lp64(LINUX_PORT_DIR / "include")
         xdk = _quote(lp64(XDK_INCLUDE))
@@ -328,6 +337,7 @@ class Lp64Build:
             # the headers of the port's own game units (port/linux/game), for
             # the game sources that call them
             f"-iquote {_quote(lp64(Path(linux_config['game_sources'])))}",
+            *([f"-iquote {_quote(lp64(HALO2_DIR))}"] if host.halo2 else []),
             includes, f"-idirafter {xdk}",
         ])
         for source in game_sources(linux_config):
@@ -341,6 +351,17 @@ class Lp64Build:
                 add(lp64(source), game_cflags)
         for source in host.game_unit_sources:
             add(lp64(source), " ".join([game_cflags, *host.game_unit_flags]))
+        # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
+        if host.halo2:
+            for source in halo2_sources():
+                # (-iquote the sources' own folder: their includes of
+                # ../../../third_party, which the rewritten copy has none of;
+                # FFmpeg's define and headers: Halo 3's sounds are XMA2, decoded
+                # by the movies' FFmpeg, h3_sound.c)
+                add(lp64(source), f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
+                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))} "
+                    + " ".join(host.ffmpeg_cflags))
+            add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():
@@ -460,12 +481,12 @@ class Lp64Build:
         if host.lua:
             for source in lua_sources():
                 add(source, " ".join([*native_third_party, f"-I{LUA_DIR}"]), native=True)
-        # the ragdolls' Jolt Physics and its C face (port/third_party/jolt;
+        # the ragdolls' physics, Rukus, and its C face (port/third_party/rukus;
         # ragdolls.c), with the host's ABI: the C face takes only ints,
         # floats and pointers (physics_jolt.h)
         if host.jolt:
-            for source in jolt_sources():
-                add(source, jolt_cflags(host.target_flags), native=True)
+            for source in jolt_sources(host.halo2):
+                add(source, jolt_cflags(host.target_flags, host.halo2), native=True)
         third_party = " ".join([abi, "-std=gnu11", "-w"])
         add(lp64(TOML_DIR / "tomlc17.c"), third_party)
         add(lp64(KCP_DIR / "ikcp.c"), third_party)

@@ -1,0 +1,14 @@
+# behav10 (Halo 2 special behaviours): 05a landing-zone fights, both engines, each twice (the real engine is not deterministic);
+# per fight: living counts, grenades thrown per squad, voices (real: ai_dialogue_log_dump), ours also every special animation
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+fight 40 allies_lz_ledge LZ_grunts_ledge LZ_elites_ledge
+fight 40 allies_lz_ridge LZ_jackals_ridge LZ_grunts_ridge
+fight 40 allies_lz_ledge LZ_grunts_ledge LZ_elites_ledge
+fight 40 allies_lz_ridge LZ_jackals_ridge LZ_grunts_ridge
+watch @LZ_grunts_ledge 30 see=3 other=LZ_elites_ledge kill2=10 kill=28
+watch @LZ_grunts_ridge 30 see=3 other=LZ_elites_ridge kill2=10 kill=28
+exit

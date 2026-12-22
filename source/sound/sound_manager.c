@@ -759,6 +759,24 @@ static struct sound_manager_globals sound_manager_globals = { 0 };
 boolean debug_sound;
 boolean debug_sound_channels;
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): a sound's channel is given the sound's maximum distance, for
+Halo 2's distance falloff (dsound_sdl.c), not Halo 1's none) */
+boolean sound_distance_falloff_halo2;
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): its mono 44.1 kHz Xbox ADPCM sounds play on the mono 44 kHz
+channels, as the Xbox's Halo 2 played them; otherwise those channels are
+never used, and a mono 44 kHz sound is turned away as Halo 1 turns it) */
+boolean sound_mono_44k_enabled;
+/* (and its stereo sounds: placed in the world on the stereo 3D channels,
+played unplaced (a local player's own: h2_sound_local) on the stereo ones) */
+boolean sound_stereo_3d_enabled;
+/* (and, of a sound's like ones at its class's limit, the one that has played
+longest gives its channel up, as in Halo 2: sound_find_like_channel) */
+boolean sound_like_channel_oldest;
+#endif
+
 /* ---------- public code */
 
 boolean sound_valid_for_channel(
@@ -790,6 +808,22 @@ boolean sound_valid_for_channel(
 	{
 		valid = FALSE;
 	}
+
+#ifdef HALO_HALO2
+	if (!sound_mono_44k_enabled &&
+		!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		TEST_FLAG(channel_type_flags, _sound_channel_44k_bit))
+	{
+		valid = FALSE;
+	}
+	if (TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		(sound_stereo_3d_enabled ?
+			!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) != (spatialization_mode == _sound_spatialization_mode_none) :
+			TEST_FLAG(channel_type_flags, _sound_channel_3d_bit)))
+	{
+		valid = FALSE;
+	}
+#endif
 
 	if (!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
 		!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) !=
@@ -2420,6 +2454,31 @@ static short sound_find_like_channel(
 		&sound->source);
 	short index;
 
+	HALO2({
+		/* (port, a Halo 2 level's sounds: h2_sound.c) Halo 2's choice: of
+		the like sounds that have played their class's preemption time, the
+		one that has played longest */
+		if (sound_like_channel_oldest)
+		{
+			long oldest_age = 0;
+			short oldest_channel_index = NONE;
+
+			for (index = 0; index < channel_count; index++)
+			{
+				long age = (long)(sound_manager_globals.render_time -
+					sound_get(channel_get(channel_indices[index])->sound_index)->start_time);
+
+				if (age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age)
+				{
+					oldest_age = age;
+					oldest_channel_index = channel_indices[index];
+				}
+			}
+
+			return oldest_channel_index;
+		}
+	})
+
 	for (index = 0; index < channel_count; index++)
 	{
 		short channel_index = channel_indices[index];
@@ -2475,6 +2534,13 @@ static void update_channel_for_impulse_sound(
 		properties.minimum_distance = sound_definition_get_minimum_distance(
 			sound->definition_index);
 		properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+		if (sound_distance_falloff_halo2)
+		{
+			properties.maximum_distance = sound_definition_get_maximum_distance(
+				sound->definition_index);
+		}
+#endif
 		properties.cone_inside_angle = definition->inner_cone_angle;
 		properties.cone_outside_angle = definition->outer_cone_angle;
 		properties.cone_outside_gain = definition->outer_cone_gain;
@@ -2485,7 +2551,9 @@ static void update_channel_for_impulse_sound(
 			"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 			0x79A,
 			sound_cache_sound_loaded(permutation));
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, sound->pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -2588,7 +2656,7 @@ long sound_new_impulse(
 	short track_data_size)
 {
 	long sound_index = NONE;
-	struct sound_definition *definition = sound_definition_get(definition_index);
+	struct sound_definition *definition = sound_definition_get(definition_index); HALO2({ extern boolean h3_sound1_ce_impulse(long, struct sound_source const *, long); /* port: a Halo 3 level's own sound plays for it, this one silent (h3_sound1.c) */ if (h3_sound1_ce_impulse(definition_index, source, source_identifier)) source->gain = 0.f; })
 	real scale = source->scale;
 
 	match_assert(
@@ -2640,6 +2708,10 @@ long sound_new_impulse(
 #endif
 			((definition->encoding == _sound_encoding_mono &&
 				definition->sample_rate == 0) ||
+#ifdef HALO_HALO2
+				(definition->encoding == _sound_encoding_mono && sound_mono_44k_enabled &&
+					definition->compression == _sound_compression_xbox_adpcm) ||
+#endif
 				definition->encoding == _sound_encoding_stereo))
 		{
 			if (source->scale != 0.f || definition->zero_gain_modifier != 0.f)
@@ -2689,6 +2761,20 @@ long sound_new_impulse(
 									sound->flags = 0;
 									sound->source_identifier = source_identifier;
 									sound->source = *source;
+#ifdef HALO_HALO2
+									/* (port, Halo 2 mode: a Halo 2 sound's random
+									gain, each time it plays: h2_sound.c) */
+									{
+										extern real h2_sound_random_gain_variance(long definition_index);
+										real variance_db = h2_sound_random_gain_variance(definition_index);
+
+										if (variance_db != 0.f)
+										{
+											sound->source.gain *= (real)pow(10.0,
+												real_seed_random_range(get_global_local_random_seed_address(), 0.f, variance_db) / 20.0);
+										}
+									}
+#endif
 									sound->track_proc = track_proc;
 
 									if (track_proc)
@@ -3102,6 +3188,13 @@ static void update_channel_for_looping_sound(
 	properties.minimum_distance = sound_definition_get_minimum_distance(
 		sound->definition_index);
 	properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+	if (sound_distance_falloff_halo2)
+	{
+		properties.maximum_distance = sound_definition_get_maximum_distance(
+			sound->definition_index);
+	}
+#endif
 	properties.cone_inside_angle = definition->inner_cone_angle;
 	properties.cone_outside_angle = definition->outer_cone_angle;
 	properties.cone_outside_gain = definition->outer_cone_gain;
@@ -3115,6 +3208,7 @@ static void update_channel_for_looping_sound(
 			definition->one_gain_modifier,
 			scale) *
 		sound->source.gain * fade;
+	HALO2({ extern real h2_sound_pitch_range_gain(long, short, real); /* port: a Halo 2 level's loop whose ranges Halo 2 crossfades by pitch (the Warthog's engines), at its range's gain for the pitch (h2_sound.c) */ properties.gain *= h2_sound_pitch_range_gain(sound->definition_index, sound->pitch_range_index, pitch); })
 
 	if (sound->playing_channel_index == NONE)
 	{
@@ -3135,7 +3229,9 @@ static void update_channel_for_looping_sound(
 			"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 			0x9DA,
 			sound_cache_sound_loaded(permutation));
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -3151,6 +3247,7 @@ static void update_channel_for_looping_sound(
 				pitch_range->natural_pitch,
 			definition->maximum_bend_per_second);
 		properties.pitch = pitch * pitch_range->playback_rate;
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3, a loop as it plays (type + 16) */ h2_sound_start_log(sound->definition_index, (short)(sound->type + 16), sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 
 		if (sound->type == _sound_loop_track &&
 			(sound->fade_start_time == sound->fade_stop_time ||
@@ -3210,7 +3307,7 @@ static void update_channel_for_looping_sound(
 					short permutation_index = sound_definition_next_permutation(
 						definition,
 						sound->pitch_range_index,
-						sound->permutation_index);
+						sound->permutation_index); HALO2({ extern boolean h2_scripts_level(void); if (permutation_index != NONE && sound->type == _sound_loop_track && TEST_FLAG(looping_definition->flags, _looping_sound_fake_impulse_sound_bit) && !TEST_FLAG(definition->flags, _sound_definition_linked_permutations_bit) && h2_scripts_level_fast()) { permutation_index = NONE; sound->type = _sound_stop_track; looping_sound->ordered_sounds_finished = TRUE; } } if (permutation_index == NONE && sound->type == _sound_stop_track) ; else)
 
 					if (permutation_index == NONE)
 					{
@@ -3280,6 +3377,7 @@ static void update_channel_for_looping_sound(
 			sound->permutation_index,
 			struct sound_permutation)->gain;
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 	}
 
 	sound_manager_globals.platform_definition->channel_update(channel_index);
@@ -3709,6 +3807,29 @@ static void update_channels(
 				switch (sound->source.spatialization_mode)
 				{
 				case _sound_spatialization_mode_none:
+#ifdef HALO_HALO2
+					/* (port, Halo 2 mode: a loop that became a local
+					player's own while it played - game_sound.c, its
+					player got in - plays at the listener until its
+					sound is started again on a channel without 3D;
+					sound_mono_44k_enabled: a Halo 2 level is loaded) */
+					if (sound_mono_44k_enabled)
+					{
+						struct sound_location location;
+
+						location.position = *global_origin3d;
+						location.forward = *global_forward3d;
+						location.translational_velocity = *global_zero_vector3d;
+						sound_manager_globals.platform_definition->set_channel_location(
+							channel_index,
+							TRUE,
+							&location,
+							0.f,
+							0.f,
+							FALSE);
+						break;
+					}
+#endif
 					match_vassert(
 						"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 						0x7D4,

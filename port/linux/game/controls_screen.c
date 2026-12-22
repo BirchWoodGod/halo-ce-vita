@@ -168,11 +168,22 @@ static struct
 	{ "controls.chat_log", "CHAT LOG", 2 },
 	{ "controls.push_to_talk", "PUSH TO TALK", 2 },
 	{ "controls.voice_channel", "VOICE CHANNEL", 2 },
+#ifdef HALO_HALO2
+	/* (Halo 2 and Halo 3 modes' own, their group: [controls_halo2]'s and
+	[controls_halo3]'s alone, shown with the game chosen: controls_shared_set_game) */
+	{ "controls.dual_wield", "DUAL WIELD", 3 },
+	{ "controls.fire_left", "FIRE LEFT WEAPON", 3 },
+	{ "controls.reload_left", "RELOAD LEFT WEAPON", 3 },
+	{ "controls.equipment", "USE EQUIPMENT", 3 },
+#endif
 };
 
 #define KEY_COUNT ((short)NUMBEROF(keys))
 
 static char const *const key_groups[] = { "MOVEMENT", "WEAPONS", "ACTIONS" };
+/* (the keys of Halo 2 and Halo 3 modes' own group: never this screen's, nor
+Halo's) */
+#define KEY_GROUP_GAME 3
 
 /* ---------- globals */
 
@@ -203,6 +214,9 @@ static struct
 	short capture_key;
 	short capture_slot;
 	char bindings[NUMBEROF(keys)][KEY_BINDINGS][KEY_NAME_LENGTH];
+	/* the game whose keys are shown and changed (controls_shared_set_game):
+	0 Halo's, [controls]; 2 and 3 Halo 2's and Halo 3's own tables */
+	short game;
 
 	/* where the pointer presses: a row (picked, then A), or a button */
 	short target_count;
@@ -226,6 +240,50 @@ static void read_controller(
 	controller_layout_preset(controls_screen.button_preset, config_string("controls.controller_layout"),
 		controls_screen.layout);
 	controls_screen.kind = platform_gamepad_describe(-1, controls_screen.pad_name, sizeof(controls_screen.pad_name));
+}
+
+/* whether the action has keys in the game shown: Halo 2 and Halo 3 modes'
+own only in theirs (Halo 3's equipment in Halo 3's alone) */
+static boolean key_shown(
+	short key)
+{
+	if (keys[key].group != KEY_GROUP_GAME)
+		return TRUE;
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return FALSE;
+	return controls_screen.game == 3 || strcmp(keys[key].setting, "controls.equipment");
+}
+
+/* the setting the action's keys are written to: [controls]', or the table
+of the game shown's ("controls_halo2.jump") */
+static char const *key_setting(
+	short key,
+	char *name,
+	size_t size)
+{
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return keys[key].setting;
+	snprintf(name, size, "controls_halo%d.%s", (int)controls_screen.game, keys[key].setting + 9);
+	return name;
+}
+
+/* the keys in force for the action in the game shown, as text: the game's
+own table's when it names any ("None": no key), else [controls]', which an
+empty one follows (port_config.c's config_game_binding) */
+static char const *key_text(
+	short key)
+{
+	char name[64];
+	char const *own;
+
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return config_string(keys[key].setting);
+	own = config_string(key_setting(key, name, sizeof(name)));
+	if (keys[key].group == KEY_GROUP_GAME)
+		return own;
+	if (!own[0])
+		return config_string(keys[key].setting);
+	return _stricmp(own, "None") ? own : "";
 }
 
 /* a key setting's two bindings ("Left Ctrl, C") */
@@ -261,6 +319,27 @@ static void write_key(
 	char text[2 * KEY_NAME_LENGTH + 4];
 
 	snprintf(text, sizeof(text), "%s%s%s", *first ? first : second, *first && *second ? ", " : "", *first ? second : "");
+	if (controls_screen.game == 2 || controls_screen.game == 3)
+	{
+		char name[64];
+		char const *setting = key_setting(key, name, sizeof(name));
+
+		/* (a game's own table: written only when the keys in force change,
+		[controls] never; the same keys as [controls]' follow it again, and
+		no key at all is "None", which an empty one would not be) */
+		if (!strcmp(text, key_text(key)))
+			return;
+		if (keys[key].group != KEY_GROUP_GAME)
+		{
+			if (!strcmp(text, config_string(keys[key].setting)))
+				text[0] = 0;
+			else if (!text[0])
+				snprintf(text, sizeof(text), "None");
+		}
+		if (config_write(setting, text))
+			platform_log("controls: %s = %s", setting, text);
+		return;
+	}
 	if (strcmp(text, config_string(keys[key].setting)) && config_write(keys[key].setting, text))
 		platform_log("controls: %s = %s", keys[key].setting, text);
 }
@@ -274,7 +353,7 @@ static short key_in_group(
 
 	for (key = 0; key < KEY_COUNT && row >= 0; key++)
 	{
-		if (keys[key].group == group && row-- == 0)
+		if (keys[key].group == group && key_shown(key) && row-- == 0)
 			return key;
 	}
 	return NONE;
@@ -424,6 +503,8 @@ static void key_capture_update(
 		{
 			for (other_slot = 0; other_slot < KEY_BINDINGS; other_slot++)
 			{
+				if (!key_shown(other))
+					continue;
 				if ((other != key || other_slot != slot) && !_stricmp(controls_screen.bindings[other][other_slot], name))
 				{
 					snprintf(controls_screen.bindings[other][other_slot], KEY_NAME_LENGTH, "%s", old);
@@ -520,10 +601,31 @@ static void keys_default(
 {
 	short key;
 
+	if (controls_screen.game == 2 || controls_screen.game == 3)
+	{
+		/* (a game's own table: every key of it back to its default, which
+		follows [controls]; [controls] itself is left as it is) */
+		for (key = 0; key < KEY_COUNT; key++)
+		{
+			char name[64], text[128];
+			char const *setting = key_setting(key, name, sizeof(name));
+
+			if (key_shown(key) && config_default(setting, text, sizeof(text)) && strcmp(text, config_string(setting)) &&
+				config_write(setting, text))
+			{
+				platform_log("controls: %s = %s", setting, text);
+			}
+		}
+		for (key = 0; key < KEY_COUNT; key++)
+			read_key(key, key_shown(key) ? key_text(key) : "");
+		return;
+	}
 	for (key = 0; key < KEY_COUNT; key++)
 	{
 		char text[128];
 
+		if (!key_shown(key))
+			continue;
 		if (config_default(keys[key].setting, text, sizeof(text)))
 		{
 			read_key(key, text);
@@ -802,8 +904,10 @@ void controls_shared_begin(
 	controls_screen.capture = _capture_none;
 	controls_screen.key_capturing = FALSE;
 	read_controller();
+	/* (Halo's keys until a game is chosen: controls_shared_set_game) */
+	controls_screen.game = 0;
 	for (key = 0; key < KEY_COUNT; key++)
-		read_key(key, config_string(keys[key].setting));
+		read_key(key, key_shown(key) ? config_string(keys[key].setting) : "");
 }
 
 boolean controls_screen_active(
@@ -1032,6 +1136,26 @@ void controls_shared_keys_default(
 	void)
 {
 	keys_default();
+}
+
+/* the game whose keys the rows show and change: 0 Halo's ([controls], as
+ever), 2 Halo 2's and 3 Halo 3's own tables ([controls_halo2],
+[controls_halo3]: a key changed there is that game's alone, and the rest
+follow [controls]); group 3 is their own actions' */
+void controls_shared_set_game(
+	short game)
+{
+	short key;
+
+#ifdef HALO_HALO2
+	controls_screen.game = game == 2 || game == 3 ? game : 0;
+#else
+	(void)game;
+	controls_screen.game = 0;
+#endif
+	controls_screen.key_capturing = FALSE;
+	for (key = 0; key < KEY_COUNT; key++)
+		read_key(key, key_shown(key) ? key_text(key) : "");
 }
 
 short controls_shared_button_preset(

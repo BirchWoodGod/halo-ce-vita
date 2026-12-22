@@ -137,7 +137,7 @@ const char *attract_mode_get_localized_movie_path(
 		""
 	};
 
-	match_assert("c:\\halo\\SOURCE\\interface\\attract_mode.c", 163, movie>=0 && movie<NUMBER_OF_BINK_MOVIES);
+	match_assert("c:\\halo\\SOURCE\\interface\\attract_mode.c", 163, movie>=0 && movie<NUMBER_OF_BINK_MOVIES); HALO2(extern char const *halo2_mode_movie_path(short); if (halo2_mode_movie_path(movie)) return halo2_mode_movie_path(movie);)
 
 	switch (XGetLanguage())
 	{

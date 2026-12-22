@@ -12,6 +12,8 @@ char const *mcc_status_explanation(enum mcc_cache_status status)
     case MCC_CACHE_OK: return "";
     case MCC_CACHE_WRONG_VERSION:
         return "It isn't an MCC map of Halo: Combat Evolved.";
+    case MCC_CACHE_OTHER_GAME:
+        return "It is a map of another Halo game, not a Halo 1 MCC map.";
     case MCC_CACHE_NO_MEMORY:
         return "Not enough memory for this map.";
     case MCC_CACHE_READ_FAILED:

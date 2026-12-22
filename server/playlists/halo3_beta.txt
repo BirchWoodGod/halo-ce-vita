@@ -1,0 +1,9 @@
+# Halo 3 mode (a server started with HALO_PACK_MENUS=halo3 and the Halo 3
+# maps in maps_halo3): Valhalla, The Pit and Construct in turn.
+# Last Resort (zanzibar) is left out: Halo 2 has a map of the same name.
+# One entry a line: the map, then the game type, played in order.
+
+# map            game type
+riverworld       slayer
+cyberdyne        slayer
+construct        ctf

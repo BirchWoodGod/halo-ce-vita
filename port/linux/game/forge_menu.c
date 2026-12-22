@@ -81,6 +81,12 @@ boolean main_menu_is_active(void);
 boolean cache_files_map_installed(char const *map_name);
 /* ui_widget.c's: the menus' sounds (its _ui_audio_feedback_*) */
 void ui_play_audio_feedback_sound(short audio_feedback);
+static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
+static boolean forge_menu_halo3_handle(unsigned int pressed);
+static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
+static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
+void platform_text_field(int typing);
+static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
 /* ---------- constants */
 
@@ -115,7 +121,7 @@ enum
 	/* the most of the pointer's targets */
 	MAXIMUM_TARGETS = 64,
 	/* the most maps in the lobby */
-	MAXIMUM_MAPS = 32,
+	MAXIMUM_MAPS = 40,
 	/* (the layer it draws on: the other screens' dialogs' 3, under the Guide's 4) */
 	FORGE_MENU_LAYER = 3,
 };
@@ -432,6 +438,7 @@ static void close_screen(void)
 	platform_log("forge: the %s closed", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 	forge_menu.screen = _screen_none;
 	capture(FALSE);
+	forge_menu_halo3_closed();
 }
 
 static unsigned int presses(void)
@@ -1012,8 +1019,31 @@ static void handle(unsigned int pressed)
 		return;
 	if (forge_menu.screen == _screen_lobby)
 		lobby_handle(pressed);
-	else if (forge_menu.screen == _screen_game)
+	/* (a Halo 3 map's: Halo 3's screens' controls first, forge_menu_halo3.inc) */
+	else if (forge_menu.screen == _screen_game && !forge_menu_halo3_handle(pressed))
 		game_handle(pressed);
+}
+
+boolean forge_menu_test_press(
+	char const *button)
+{
+	static struct { char const *name; unsigned int input; } const buttons[] =
+	{
+		{ "a", GUIDE_INPUT_A }, { "b", GUIDE_INPUT_B }, { "x", GUIDE_INPUT_X }, { "y", GUIDE_INPUT_Y },
+		{ "up", GUIDE_INPUT_UP }, { "down", GUIDE_INPUT_DOWN }, { "left", GUIDE_INPUT_LEFT }, { "right", GUIDE_INPUT_RIGHT },
+		{ "lb", GUIDE_INPUT_LEFT_BUMPER }, { "rb", GUIDE_INPUT_RIGHT_BUMPER },
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(buttons); index++)
+	{
+		if (!strcmp(button, buttons[index].name))
+		{
+			handle(buttons[index].input);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* ---- drawing */
@@ -1473,7 +1503,7 @@ static void render_objects(void)
 			from[0] = 0;
 			if (item.from[0])
 				snprintf(from, sizeof(from), "From %s", item.from);
-			side_box(name, tag, item.faction, from);
+			side_box(name, tag, item.cost[0] ? item.cost : item.faction, from);
 		}
 	}
 }
@@ -1708,6 +1738,9 @@ static void render_game(void)
 	ui_style_panel(SIDE_X, SIDE_Y, SIDE_WIDTH, SIDE_HEIGHT, 1.0f);
 	/* (the title, as the Guide's card's, and the budget) */
 	snprintf(budget, sizeof(budget), "%d / %d", forge_menu.view.objects, forge_objects_budget());
+	/* (a Halo 3 map's: its money, Halo 3's own budget) */
+	if (forge_menu.view.money[0])
+		snprintf(budget, sizeof(budget), "%s", forge_menu.view.money);
 	{
 		/* (as large as fits left of the budget) */
 		float room = SIDE_RIGHT - SIDE_LEFT - ui_overlay_text_width(UI_FONT_MENU, 10.0f, budget) - 10.0f, size = 12.0f;
@@ -1807,7 +1840,7 @@ static void lobby_maps_read(void)
 	forge_menu.map_count = 0;
 	for (map_index = 0; map_index < forge_map_count() && forge_menu.map_count < MAXIMUM_MAPS; map_index++)
 	{
-		if (cache_files_map_installed(forge_map_path(map_index)))
+		if (forge_map_available(map_index))
 			forge_menu.maps[forge_menu.map_count++] = map_index;
 	}
 }
@@ -1903,6 +1936,7 @@ void forge_menu_update(
 	{
 		platform_log("forge: the %s closed under DELTA", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 		forge_menu.screen = _screen_none;
+		forge_menu_halo3_closed();
 		return;
 	}
 	if (!forge_enabled())
@@ -1923,6 +1957,7 @@ void forge_menu_update(
 			close_screen();
 			return;
 		}
+		forge_menu_halo3_type();
 		/* (a save or a delete done: the layouts read again) */
 		if (forge_menu.view.status_time != forge_menu.entries_status_time)
 		{
@@ -2072,7 +2107,9 @@ void forge_menu_render(
 		ui_style_panel(PANEL_X, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT, 1.0f);
 		render_lobby();
 	}
-	else
+	/* (a Halo 3 map's OBJECTS and PROPERTIES: Halo 3's own screens, drawn
+	with the HUD - forge_menu_halo3_draw -, no panel) */
+	else if (!forge_menu_halo3_shown())
 	{
 		render_game();
 	}
@@ -2090,6 +2127,9 @@ void forge_menu_draw_prompts(
 	char const *words[8];
 
 	if (!ui_overlay_available() || count <= 0 || forge_menu.screen != _screen_none)
+		return;
+	/* (a Halo 3 map: Halo 3's own line of hints, forge_menu_halo3.inc) */
+	if (forge_menu_halo3_prompts_draw(prompts, count))
 		return;
 	count = (short)MIN(count, (short)NUMBEROF(caps));
 	keyboard = ui_overlay_keyboard() != 0;
@@ -2155,12 +2195,16 @@ void forge_menu_draw_hold(
 	ui_overlay_rect(x, y, width * fraction, height, 2.0f, 0xE8553DFF);
 }
 
+#include "forge_menu_halo3.inc"
+
 #else
 
+boolean forge_menu_halo3_draw(void) { return FALSE; }
 void forge_menu_open_lobby(void) { }
 void forge_menu_game_open_now(void) { }
 boolean forge_menu_game_open(void) { return FALSE; }
 void forge_menu_game_close(void) { }
+boolean forge_menu_test_press(char const *button) { (void)button; return FALSE; }
 boolean forge_menu_active(void) { return FALSE; }
 void forge_menu_update(void) { }
 void forge_menu_process(void) { }

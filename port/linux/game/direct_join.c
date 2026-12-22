@@ -479,21 +479,54 @@ void direct_join_cancel(
 	platform_log("direct join: given up");
 }
 
+static boolean command_line_done = FALSE;
+
+/* whether the command line's address is still to be joined (Halo 2 mode's
+menu waits for it on this engine's main menu: h2_menu.c) */
+boolean direct_join_command_line_pending(void)
+{
+	char text[DIRECT_JOIN_TEXT_SIZE];
+	boolean pending = !command_line_done && direct_command_line_address(text, sizeof(text));
+
+	csmemset(text, 0, sizeof(text));
+	return pending;
+}
+
 /* the command line's --connect <address> (or HALO_CONNECT), once the main
 menu is up */
 static void command_line_connect(void)
 {
-	static boolean done = FALSE;
 	char text[DIRECT_JOIN_TEXT_SIZE];
 
-	if (done || !main_menu_is_active())
+	if (command_line_done || !main_menu_is_active())
 		return;
-	done = TRUE;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: not while its intro movie plays - its end loads the
+	main menu, and a game begun under it is let go while it plays) */
+	{
+		boolean halo2_mode_active(void);
+		boolean bink_playback_active(void);
+
+		if (halo2_mode_active() && bink_playback_active())
+			return;
+	}
+#endif
+	command_line_done = TRUE;
 	if (!direct_command_line_address(text, sizeof(text)))
 		return;
 	platform_log("direct join: an address from the command line");
 	if (!direct_join_start(text))
 		platform_log("direct join: not joined (%s)", direct_join.status);
+#ifdef HALO_HALO2
+	else
+	{
+		void h2_menu_join_from_outside(int system_link);
+		boolean halo2_mode_active(void);
+
+		if (halo2_mode_active())
+			h2_menu_join_from_outside(1);
+	}
+#endif
 	csmemset(text, 0, sizeof(text));
 }
 

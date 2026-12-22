@@ -108,10 +108,23 @@ static void mcc_map_description_read(struct mcc_menu_map *map)
 	}
 }
 
+/* (mcc_cache_source's reader, over a file) */
+static int mcc_maps_file_read(void *context, uint32_t offset, uint32_t bytes, void *out)
+{
+	FILE *stream = context;
+
+	return stream && offset <= 0x7FFFFFFFu && !fseek(stream, (long)offset, SEEK_SET) &&
+		fread(out, 1, bytes, stream) == bytes;
+}
+
 /* registers a map: NULL when it is listed (or already was), else why it can't be: a word or two for the
 Workshop page, and the log's detail */
 static char const *mcc_map_register(char const *name, char const **detail)
 {
+	/* (the detail naming another game, kept for the caller) */
+	static char other_game_detail[64];
+	char const *other_game = NULL;
+	enum mcc_cache_status status;
 	char path[128], candidate[128], canonical[64];
 	char const *display;
 	unsigned char header[MCC_CACHE_HEADER_BYTES];
@@ -160,13 +173,32 @@ static char const *mcc_map_register(char const *name, char const **detail)
 		*detail = "its .map file is shorter than a cache header";
 		return "Map damaged";
 	}
+	status = mcc_cache_identify(header, sizeof(header), (uint64_t)file_size, &identity);
+	if (status == MCC_CACHE_BAD_HEADER || status == MCC_CACHE_OTHER_GAME)
+	{
+		/* (another Halo game's map, MCC's Halo 2 or Halo 3: said by name,
+		from as much of its header as tells, mcc_cache_other_game_read) */
+		struct mcc_cache_source whole;
+
+		whole.context = file;
+		whole.read = mcc_maps_file_read;
+		whole.size = (uint64_t)file_size;
+		other_game = mcc_cache_other_game_read(&whole);
+	}
 	fclose(file);
-	switch (mcc_cache_identify(header, sizeof(header), (uint64_t)file_size, &identity))
+	if (other_game)
+	{
+		snprintf(other_game_detail, sizeof(other_game_detail), "its .map file is a %s map, not Halo 1's", other_game);
+		*detail = other_game_detail;
+		return "Not a Halo 1 map";
+	}
+	switch (status)
 	{
 	case MCC_CACHE_OK:
 		break;
 	case MCC_CACHE_BAD_HEADER:
 	case MCC_CACHE_WRONG_VERSION:
+	case MCC_CACHE_OTHER_GAME:
 		*detail = "its .map file is not a Halo 1 MCC cache (version 13)";
 		return "Not an MCC map";
 	case MCC_CACHE_BAD_FILE_SIZE:
