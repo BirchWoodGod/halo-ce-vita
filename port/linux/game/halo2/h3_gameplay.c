@@ -3544,6 +3544,63 @@ static boolean gp_test_command(char const *command)
 		}
 		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
+	else if (!strcmp(command, "ballwhere"))
+	{
+		/* ("ballwhere": each ball, flag or bomb of the level logged - where it is, who holds it and how long since it
+		was last held: the time a ball nobody holds takes to go back) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (weapon_is_flag(weapons.index))
+				platform_log("gp %ld ballwhere: %08lx at %.2f %.2f %.2f, %s, last held %ld ticks ago", (long)game_time_get(),
+					(unsigned long)weapons.index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+					weapon->object.parent_object_index != NONE ? "held" : "lying", (long)(game_time_get() - weapon->item.last_owned_time));
+		}
+	}
+	else if (!strcmp(command, "balldrop"))
+	{
+		/* ("balldrop": the weapon in the player's hands dropped where he stands - the ball let go) */
+		unit_drop_current_weapon(unit_index, TRUE);
+		platform_log("gp %ld balldrop", (long)game_time_get());
+	}
+	else if (!strcmp(command, "seatsallowed"))
+	{
+		/* ("seatsallowed": for the vehicle nearest the player, which of its seats he could take now - a carrier's or a
+		role's refused seats) */
+		struct object_iterator vehicles;
+		struct object_datum *vehicle;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while ((vehicle = (struct object_datum *)object_iterator_next(&vehicles)) != NULL)
+		{
+			real d = distance_squared3d(&vehicle->object.position, &unit->object.position);
+
+			if (d < best)
+				best = d, nearest = vehicles.index;
+		}
+		if (nearest != NONE)
+		{
+			struct unit_definition *definition = unit_definition_get(object_get(nearest)->definition_index);
+			short k;
+
+			for (k = 0; k < definition->unit.seats.count; k++)
+			{
+				long occupant = NONE;
+				boolean can = unit_can_enter_seat(unit_index, nearest, k, &occupant);
+
+				platform_log("gp %ld seatsallowed: %s seat %d (%s): %s", (long)game_time_get(), tag_get_name(object_get(nearest)->definition_index),
+					(int)k, unit_seat_is_driver(nearest, k) ? "driver" : unit_seat_is_gunner(nearest, k) ? "gunner" : "passenger",
+					can ? "may enter" : "refused");
+			}
+		}
+		else
+			platform_log("gp %ld seatsallowed: no vehicle", (long)game_time_get());
+	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
 		/* ("grenades F P S B CURRENT", build round 1: the player's grenade

@@ -286,6 +286,32 @@ long h3_spec_oddball_ticks(long ticks, long halo3_seconds)
 	return !off && h3_spec_rules() ? halo3_seconds * TICKS_PER_SECOND : ticks;
 }
 
+/* ---------- the carrier's seats */
+
+/* (units.c, a unit asking for a seat) Halo 3's carrier traits - the ball's,
+the flag's and the bomb's alike - have "vehicle usage: passenger only": on a
+Halo 3 multiplayer level a player with the game's ball, flag or bomb in hand
+takes no driver's seat and no gunner's. He may ride as a passenger.
+HALO_H3_CARRIER_SEATS=0: any seat, as Halo CE */
+boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index)
+{
+	extern boolean weapon_is_flag(long weapon_index);
+	static int off = -1;
+	struct unit_datum *unit;
+	long weapon_index;
+
+	if (off < 0)
+		off = getenv("HALO_H3_CARRIER_SEATS") && !atoi(getenv("HALO_H3_CARRIER_SEATS"));
+	if (off || !h3_spec_multiplayer() || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE ||
+		!VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) ||
+		(weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index]) == NONE || !object_try_and_get(weapon_index) ||
+		!weapon_is_flag(weapon_index))
+	{
+		return FALSE;
+	}
+	return unit_seat_is_driver(target_unit_index, seat_index) || unit_seat_is_gunner(target_unit_index, seat_index);
+}
+
 /* ---------- falls */
 
 /* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
