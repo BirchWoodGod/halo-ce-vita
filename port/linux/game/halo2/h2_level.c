@@ -9414,8 +9414,15 @@ plasma_done:;
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2)
 			{
-				unsigned long colour = h2_cache_read32(build->cache, constants + 4) & 0xFFFFFFUL;
-				unsigned long opacity = h2_cache_read32(build->cache, constants + 8) >> 24;
+				/* (the Xbox maps keep the two the other way round, the opacity
+				second and the colour third, as for one_alpha_env: the Prophet of
+				Regret's brow there is ff000000 then 00ffffff. Read the MCC way,
+				the opacity came from the colour's empty top byte: every one of
+				these shaders was left out on the Xbox maps.
+				HALO_H2_XBOX_DETAIL_CONSTANTS_OLD=1: as before) */
+				boolean swapped = !h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_XBOX_DETAIL_CONSTANTS_OLD");
+				unsigned long colour = h2_cache_read32(build->cache, constants + (swapped ? 8 : 4)) & 0xFFFFFFUL;
+				unsigned long opacity = h2_cache_read32(build->cache, constants + (swapped ? 4 : 8)) >> 24;
 
 				if (opacity == 0)
 					s->bitmap = NONE;
