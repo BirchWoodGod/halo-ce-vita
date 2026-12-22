@@ -13,7 +13,9 @@ off by default.
 - Your own copy of SPV3 3.3.0: its release zip, the folder it unpacked to,
   or an SPV3 install.
 
-We don't include any SPV3 files, and the game never downloads them.
+We don't include any SPV3 files, and the game never downloads them or
+sends them to another player: map sharing never offers a file from SPV3's
+folder.
 
 ## Install it from the setup screen
 
