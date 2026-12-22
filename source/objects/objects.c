@@ -3986,7 +3986,7 @@ long object_new(
 				made shadowless (scenery, devices, equipment) casts a dynamic
 				shadow after all, unless it "does not cast shadow" too. Read on
 				an MCC map alone: no other map's tools set the bit */
-				if (mcc_cache_tags_loaded() &&
+				if ((mcc_cache_tags_loaded() HALO2(/* port: or a Halo 2 level's object whose lightmap shadow mode is "always" (h2_weapons.c writes the bit as the level loads) */ || h2_scripts_level_fast())) &&
 					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
 					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
 				{
