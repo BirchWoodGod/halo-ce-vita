@@ -3639,6 +3639,15 @@ static void h2_menu_game_files_note(struct h2_menu_frame const *frame, unsigned 
 		h2_menu_draw_text(frame, &t, line, 0.0f, 0.0f, alpha);
 }
 
+/* the choice dialog: a question of the shared UI globals' (by its message's
+name), its first answer's deed; opened over the screen on top. FALSE: the
+file has no such question (the deed is then done unasked) */
+static struct
+{
+	void (*chosen)(void);
+	char message[H2_MENU_DESCRIPTION];
+} h2_menu_confirm;
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -3775,7 +3784,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			else if (focus >= 0 && focus < count)
 				h2_menu_draw_text(frame, &shown, screen->descriptions[focus], 0.0f, 0.0f, 1.0f);
 		}
-		else if (!t->words[0] && (index == H2_MENU_SCREEN_KEYBOARD || index == H2_MENU_SCREEN_ERROR))
+		else if (!t->words[0] && (index == H2_MENU_SCREEN_KEYBOARD || index == H2_MENU_SCREEN_ERROR || index == H2_MENU_SCREEN_CONFIRM))
 		{
 			/* (the keyboard's: its first text the code typed - "ABCD-EFGH",
 			its places to come "_" -, its second what to do; the error
@@ -3793,6 +3802,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shown.color[0] = 1.0f;
 			if (index == H2_MENU_SCREEN_ERROR)
 				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.error);
+			else if (index == H2_MENU_SCREEN_CONFIRM)
+				snprintf(text, sizeof(text), "%s", h2_menu_confirm.message);
 			else if (first && h2_menu_keyboard.naming)
 				snprintf(text, sizeof(text), "%s_", h2_menu_keyboard.code);
 			else if (first)
@@ -5193,6 +5204,54 @@ static void h2_menu_change_teams(void)
 
 static void h2_menu_open(short screen);
 
+static boolean h2_menu_confirm_open(char const *name, void (*chosen)(void))
+{
+	struct h2_menu_file *f = h2_menu.file;
+	struct h2_menu_file_screen *screen = &f->screens[H2_MENU_SCREEN_CONFIRM];
+	long k;
+
+	for (k = 0; k < f->dialog_count && k < H2_MENU_MAXIMUM_DIALOGS && strcmp(f->dialogs[k].name, name); k++)
+		;
+	if (k >= f->dialog_count || k >= H2_MENU_MAXIMUM_DIALOGS)
+	{
+		chosen();
+		return FALSE;
+	}
+	snprintf(screen->header, sizeof(screen->header), "%s", f->dialogs[k].title);
+	snprintf(screen->items[0], H2_MENU_WORDS, "%s", f->dialogs[k].choices[0]);
+	snprintf(screen->items[1], H2_MENU_WORDS, "%s", f->dialogs[k].choices[1]);
+	snprintf(screen->item_ids[0], 96, "%s", "confirm_first");
+	snprintf(screen->item_ids[1], 96, "%s", "confirm_second");
+	screen->descriptions[0][0] = screen->descriptions[1][0] = 0;
+	screen->item_count = 2;
+	snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", f->dialogs[k].message);
+	h2_menu_confirm.chosen = chosen;
+	platform_log("h2 menu: asked: %s", name);
+	h2_menu_open(H2_MENU_SCREEN_CONFIRM);
+	/* (the second answer focused: the one that changes nothing) */
+	h2_menu.focus[H2_MENU_SCREEN_CONFIRM] = 1;
+	return TRUE;
+}
+
+static void h2_menu_pause_restart_level(void)
+{
+	h2_menu_pause_close("restart the level");
+	main_reset_map();
+}
+
+static void h2_menu_pause_save_and_quit(void)
+{
+	h2_menu_pause_close("save and quit");
+	game_state_save_to_persistent_storage();
+	main_goto_main_menu();
+}
+
+static void h2_menu_pause_leave_game(void)
+{
+	h2_menu_pause_close("leave game");
+	network_game_client_local_player_quit(0);
+}
+
 /* an item of Halo 2's pause chosen: what this engine's pause does for it
 (Settings: Halo 2's controller settings; this engine's own pause screen
 where the level's map has none) */
@@ -5225,26 +5284,22 @@ static void h2_menu_pause_choose(short screen, char const *id)
 		h2_menu_pause_close("change teams");
 		h2_menu_change_teams();
 	}
-	else if (!strcmp(id, "end_game"))
-	{
-		h2_menu_pause_close("end game");
-		network_game_client_local_player_quit(0);
-	}
+	/* (Leave Game: asked first, as Halo 2 asks) */
+	else if (!strcmp(id, "leave_game"))
+		h2_menu_confirm_open("confirm_exit_game_session", h2_menu_pause_leave_game);
 	else if (!strcmp(id, "revert_to_last_save"))
 	{
 		h2_menu_pause_close("revert to the last checkpoint");
 		main_revert_map();
 	}
+	/* (Restart Level, Save and Quit: asked first, as Halo 2 asks - the
+	quit's question another with more than one player in the game) */
 	else if (!strcmp(id, "restart_level"))
-	{
-		h2_menu_pause_close("restart the level");
-		main_reset_map();
-	}
+		h2_menu_confirm_open("error_confirm_restart_level", h2_menu_pause_restart_level);
 	else if (!strcmp(id, "save_and_quit"))
 	{
-		h2_menu_pause_close("save and quit");
-		game_state_save_to_persistent_storage();
-		main_goto_main_menu();
+		h2_menu_confirm_open(game_is_cooperative() ? "confirm_lose_progress" : "error_confirm_quit_single_player",
+			h2_menu_pause_save_and_quit);
 	}
 }
 
@@ -5357,6 +5412,17 @@ static void h2_menu_choose(short screen, long item)
 	/* (the main menu's row chosen last: focused when the menu is shown again) */
 	if (screen == H2_MENU_SCREEN_MAIN)
 		snprintf(h2_menu_main_chosen, sizeof(h2_menu_main_chosen), "%s", id);
+	/* (the choice dialog's answer: its first the deed, its second back) */
+	if (screen == H2_MENU_SCREEN_CONFIRM)
+	{
+		void (*chosen)(void) = h2_menu_confirm.chosen;
+
+		h2_menu_confirm.chosen = NULL;
+		h2_menu_back();
+		if (!strcmp(id, "confirm_first") && chosen)
+			chosen();
+		return;
+	}
 	/* (the player's Keyboard/Mouse: the controls page, Halo 2's keyboard
 	and mouse keys, over the menu) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))

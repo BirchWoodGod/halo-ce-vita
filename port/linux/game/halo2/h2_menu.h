@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 26,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
+	H2_MENU_FILE_VERSION = 27,   /* (27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -70,6 +70,8 @@ enum
 	/* the virtual keyboard's keys (the Xbox's: 49) */
 	H2_MENU_MAXIMUM_KEYS = 64,
 	H2_MENU_MAXIMUM_PANE_SKINS = 16,
+	/* the choice dialog's questions kept (the shared UI globals' dialogs) */
+	H2_MENU_MAXIMUM_DIALOGS = 8,
 
 	/* the screens */
 	H2_MENU_SCREEN_MAIN = 0,
@@ -139,6 +141,9 @@ enum
 	H2_MENU_SCREEN_PROFILE_PICKER,
 	H2_MENU_SCREEN_HANDICAP,
 	H2_MENU_SCREEN_LOADING,
+	/* (the choice dialog - a question, two answers: the pause's Restart
+	Level, Save and Quit, Leave Game) */
+	H2_MENU_SCREEN_CONFIRM,
 	H2_MENU_SCREENS,
 	/* (the owner of the game shell's background - its frame and its
 	scrolling bands -, drawn under every screen but the main menu) */
@@ -324,6 +329,16 @@ struct h2_menu_file_key
 	char words[16];
 };
 
+/* a question of the choice dialog's: the shared UI globals' dialog, by its
+message's string id's name; its title, message and two answers */
+struct h2_menu_file_dialog
+{
+	char name[64];
+	char title[H2_MENU_WORDS];
+	char message[H2_MENU_DESCRIPTION];
+	char choices[2][H2_MENU_WORDS];
+};
+
 struct h2_menu_file
 {
 	unsigned long signature;
@@ -346,6 +361,8 @@ struct h2_menu_file
 	/* (its map source's menu units, h2_map_source.h: 2 the Xbox's own
 	640x480 screens - laid out as the Xbox lays them, h2_menu.c -, 1 MCC's) */
 	long units;
+	long dialog_count;
+	struct h2_menu_file_dialog dialogs[H2_MENU_MAXIMUM_DIALOGS];
 };
 
 /* ---------- prototypes/H2_MENU_MAKE.C (HALO_H2_MENU_AT_LOAD) */

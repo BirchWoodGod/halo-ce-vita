@@ -82,6 +82,9 @@ enum
 	H2M_SKIN_TEXTS = 0x1C,
 	H2M_SKIN_BITMAPS = 0x24,
 	H2M_ANIMATION_SIZE = 0x10,
+	H2M_WIGL_DIALOG_GROUPS = 0x88,
+	H2M_DIALOG_GROUP_SIZE = 0x28,
+	H2M_DIALOG_SIZE = 0x18,
 	H2M_WIGL_SKINS = 0x138,
 	H2M_UNIC_LANGUAGES = 0x10,
 	/* (a font file's) */
@@ -877,8 +880,11 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 				menu->text_count++;
 				continue;
 			}
-			if (!string_id && owner != H2_MENU_SCREEN_SP_PAUSE && owner != H2_MENU_SCREEN_KEYBOARD && owner != H2_MENU_SCREEN_ERROR)
+			if (!string_id && owner != H2_MENU_SCREEN_SP_PAUSE && owner != H2_MENU_SCREEN_KEYBOARD && owner != H2_MENU_SCREEN_ERROR &&
+				owner != H2_MENU_SCREEN_CONFIRM)
+			{
 				continue;
+			}
 			name[0] = 0;
 			h2_cache_string(cache, string_id, name, sizeof(name));
 			n = strlen(name);
@@ -1139,9 +1145,9 @@ static struct
 {
 	/* (the PC's main menu: no sign out, a quit) */
 	/* (the pauses: Halo 2's items this engine does; B or Start resumes) */
+	{ H2_MENU_SCREEN_MP_PAUSE, "leave_game", NULL },
 	{ H2_MENU_SCREEN_MP_PAUSE, "settings", NULL },
 	{ H2_MENU_SCREEN_MP_PAUSE, "change_teams", NULL },
-	{ H2_MENU_SCREEN_MP_PAUSE, "end_game", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "continue", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "revert_to_last_save", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "restart_level", NULL },
@@ -1379,6 +1385,7 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\game_shell\\profile_picker\\profile_picker",
 	"ui\\screens\\game_shell\\settings_screen\\player_profile\\handicap_settings",
 	"ui\\screens\\misc\\loading_screen\\loading_screen",
+	"ui\\screens\\misc\\error_dialog_ok_cancel",
 };
 
 /* (a level's map: the screens its pause opens are Halo 2's in-game ones,
@@ -2081,6 +2088,87 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	return TRUE;
 }
 
+/* the choice dialog's questions (the shared UI globals' dialog groups, wigl
+0x88, 0x28 each: their string list 0x8, their default title, message and two
+answers' string ids 0x10.., their dialogs 0x20 - 0x18 each: title 0x8,
+message 0xC, first answer 0x10, second 0x14, a zero the group's default):
+the ones this menu asks, by their message's name */
+static char const *const h2m_dialog_names[] =
+{
+	"error_confirm_restart_level",
+	"error_confirm_quit_single_player",
+	"confirm_lose_progress",
+	"confirm_exit_game_session",
+};
+
+H2_ALIGN static void h2m_dialogs(struct build *build, struct h2_menu_file *menu)
+{
+	struct h2_cache *cache = build->cache;
+	long wigl = NONE, group_count, g, k;
+	struct h2_cache_tag globals;
+	unsigned long groups;
+
+	menu->dialog_count = 0;
+	for (k = 0; k < h2_cache_tag_count(cache) && wigl == NONE; k++)
+	{
+		struct h2_cache_tag c;
+
+		if (h2_cache_tag_get(cache, k, &c) && c.group_tag == 'wigl')
+			wigl = k;
+	}
+	if (wigl == NONE || !h2_cache_tag_get(cache, wigl, &globals) ||
+		!h2_cache_block(cache, globals.address + H2M_WIGL_DIALOG_GROUPS, H2M_DIALOG_GROUP_SIZE, &group_count, &groups))
+	{
+		return;
+	}
+	for (g = 0; g < group_count; g++)
+	{
+		unsigned char const *group = h2_cache_at(cache, groups + H2M_DIALOG_GROUP_SIZE * g, H2M_DIALOG_GROUP_SIZE);
+		long first = 0, strings = 0, dialog_count, d;
+		unsigned long dialogs;
+
+		if (!group || !h2_cache_block(cache, groups + H2M_DIALOG_GROUP_SIZE * g + 0x20, H2M_DIALOG_SIZE, &dialog_count, &dialogs))
+			continue;
+		h2m_string_list(cache, h2_cache_reference(cache, groups + H2M_DIALOG_GROUP_SIZE * g + 8), &first, &strings);
+		for (d = 0; d < dialog_count && menu->dialog_count < H2_MENU_MAXIMUM_DIALOGS; d++)
+		{
+			unsigned char const *dialog = h2_cache_at(cache, dialogs + H2M_DIALOG_SIZE * d, H2M_DIALOG_SIZE);
+			struct h2_menu_file_dialog *made = &menu->dialogs[menu->dialog_count];
+			char name[96];
+			int word;
+
+			name[0] = 0;
+			if (!dialog || !h2_cache_string(cache, read32(dialog + 0xC), name, sizeof(name)))
+				continue;
+			for (k = 0; k < (long)NUMBEROF(h2m_dialog_names) && strcmp(h2m_dialog_names[k], name); k++)
+				;
+			if (k >= (long)NUMBEROF(h2m_dialog_names))
+				continue;
+			memset(made, 0, sizeof(*made));
+			snprintf(made->name, sizeof(made->name), "%s", name);
+			for (word = 0; word < 4; word++)
+			{
+				unsigned long id = read32(dialog + 8 + 4 * word);
+				char words[H2_MENU_DESCRIPTION];
+
+				if (!id)
+					id = read32(group + 0x10 + 4 * word);
+				h2m_words(cache, first, strings, id, NULL, words, sizeof(words));
+				if (word == 0)
+					snprintf(made->title, sizeof(made->title), "%s", words);
+				else if (word == 1)
+					snprintf(made->message, sizeof(made->message), "%s", words);
+				else
+					snprintf(made->choices[word - 2], sizeof(made->choices[0]), "%s", words);
+			}
+			if (!made->message[0] || !made->choices[0][0] || !made->choices[1][0])
+				continue;
+			platform_log("h2 menu: dialog %s: \"%s\", \"%s\" or \"%s\"", made->name, made->title, made->choices[0], made->choices[1]);
+			menu->dialog_count++;
+		}
+	}
+}
+
 /* the menu file made: the main menu's map only */
 /* whether the build's map is Halo 2's main menu (mainmenu.map) */
 H2_ALIGN static boolean h2m_main_menu(struct build *build)
@@ -2262,6 +2350,9 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 						h2m_screen(build, menu, fonts, settings[k]);
 				}
 			}
+			/* (the choice dialog, and the questions the pause asks in it) */
+			if (h2m_screen(build, menu, fonts, H2_MENU_SCREEN_CONFIRM))
+				h2m_dialogs(build, menu);
 			/* (the HUD's titles' faces - the location cards' Handel Gothic,
 			the chapter titles' Conduit (font table 2 and 9) -, drawn by
 			h2_script_text.c through h2_menu_hud_text) */
