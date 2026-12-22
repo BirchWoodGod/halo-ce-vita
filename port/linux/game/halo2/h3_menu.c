@@ -6134,7 +6134,7 @@ static void track_update(unsigned long now, boolean restart)
 				short k;
 				/* (the 360 plays its first round in order - track 1 from frame 0 as the menu's scene is first
 				drawn, then 2, then 3, on two boots in Xenia (its camera read out of memory every 0.25 s; the second
-				round 2 1 3) -, 15 frames a second; shuffled after. The matchmaking capture's tether wreck is track
+				time 2 1 3) -, 15 frames a second; shuffled after. The matchmaking capture's tether wreck is track
 				1's frame ~460, 31 s in) */
 				static boolean first_round_done;
 

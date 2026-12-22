@@ -18580,7 +18580,7 @@ this engine's functions where they may (h2_scripts.c), as Project Ark's */
 boolean hs_function_allowed_in_map_scripts(
 	short function_index)
 {
-	/* TEST ONLY merge: main dropped the map script allow-lists (ec27d2475) */
+	/* the map script allow-lists are gone: any function in the table */
 	return function_index >= 0 && function_index < hs_function_table_count;
 }
 #endif

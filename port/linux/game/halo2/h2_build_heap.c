@@ -690,7 +690,7 @@ derive arena and the C heap in use - and logs the most it held, of each,
 when and in what phase of the make (h2_level.c's phase marks); and the most
 of the make's own: less what it gives back when the heap has none (the
 kept chunks, h2_cache.c; the sections made ahead, h2_level.c). One
-instrument for every lane's peak. HALO_H2_PEAK_SAMPLE=2: and at each new
+instrument for every peak. HALO_H2_PEAK_SAMPLE=2: and at each new
 most of the make's own (1 MB past the last), who holds it - the build's heap's live
 allocations by their callers (with HALO_H2_BUILD_HEAP_TRACE=1) and the C
 heap's (with HALO_HEAP_CENSUS=1): the last pair logged is the peak's. The

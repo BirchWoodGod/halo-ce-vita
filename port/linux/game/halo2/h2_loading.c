@@ -2,7 +2,7 @@
 H2_LOADING.C
 
 Halo 2's loading screen for a Halo 2 level (h2_loading.h), as the Halo 2
-Vista build shows it (the owner's reference footage, JWavBAGGbXk.webm; the
+Vista build shows it (the reference footage, JWavBAGGbXk.webm; the
 Xbox's, ovuLn9VR9OE.mkv, is the same with a wider beam over a bluer plate):
 black, the HALO 2 logo centred, and a vertical beam of light sweeping from the
 logo's left end to its right. Where the beam passes it lights the blue circuit

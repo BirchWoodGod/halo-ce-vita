@@ -1,14 +1,14 @@
 /*
 H2_DUAL_WIELD.C
 
-port (h2-build9, rewritten after the audit work/review-fable/h2-build9-review.md M-3): Halo 2's dual wielding on a
+port (rewritten after an audit): Halo 2's dual wielding on a
 Halo 2 level. Written from the clean-room spec only:
 - animation.md AN-D: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
   left weapon and the right one strikes (AN-M3: the drop in the same update); held RT+LT, the two guns fire one update
   apart. Y drops the left weapon and keeps the right one in hand, as measured on Halo 2 (it does not switch).
 - data-weapons.md DW-13: the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
 - answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
-- answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
+- answers.md (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
   release with two weapons carried, else nothing; entering any seat drops the left weapon after topping up the right
   one's reserve - the left's reserve, then its magazine, up to the right one's maximum reserve - and he gets
   out single-wielding); the AI (one fire decision fires both, the

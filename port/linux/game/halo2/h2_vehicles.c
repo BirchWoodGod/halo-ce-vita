@@ -4325,7 +4325,7 @@ static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle, bo
 		return;
 	}
 
-	/* (off by default: on, the final boarding run - work/h3-game3/runs/b2-* -
+	/* (off by default: on, the last boarding test run
 	offered no seat of the Banshee, Elephant or most Mongoose drivers: the
 	unit's aim the test reads is not where the player was turned; to be
 	checked against the original game before it is on. HALO_H3_SEAT_FACING=1: on) */

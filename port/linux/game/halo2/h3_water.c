@@ -4,7 +4,7 @@ H3_WATER.C
 port: Halo 3's water volumes on a Halo 3 level (h3_water.h).
 
 What the map has (the structure design tag, sddt, each structure BSP
-reference's 0x10; Assembly's Halo 3 plugin, checked on the owner's
+reference's 0x10; Assembly's Halo 3 plugin, checked on the retail
 riverworld.map): water groups (0x28, a name each), water instances (0x34,
 0x2C bytes: 0 group, 4 flow direction, 0x10 angle, 0x14 planes of 16 bytes,
 0x20 debug triangles of 0x24) and a MOPP code over them (0x1C, Havok's: not

@@ -2706,7 +2706,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "lookdummy", 9))
 	{
-		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it;
+		/* (the audit's B6: the look turned to the dummy's middle - the earlier points run missed it;
 		"lookdummy H": to the point H over its feet) */
 		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
 
@@ -4188,7 +4188,7 @@ void h3_gameplay_update(void)
 
 			h2_vehicle_hatches_update_halo3();
 		}
-		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
+		/* (spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
 		{
 			/* (more of Halo 3's AI rules, h3_spec_ai3.c) */
@@ -4512,7 +4512,7 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 	(void)item_index;
 }
 
-/* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
+/* (test_virtual_pad.c links without the desktop branch too) */
 long test_virtual_pad_game_tick(void)
 {
 	return -1;

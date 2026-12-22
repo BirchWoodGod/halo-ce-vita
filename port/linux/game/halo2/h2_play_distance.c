@@ -254,7 +254,7 @@ boolean h2_play_distance_allows(
 /* whether a particle of a Halo 2 effect's emitter is made at point. Halo 2
 multiplies an emitter's rate by its particle system's distance fade (0 to
 its near distance, up to 1 over the near range, down to 0 over the range
-before its far distance; Kirk's halo2-decompiled, 0x249bb0): here each
+before its far distance; Kirk's halo2-decompiled): here each
 particle has the fade's chance of being made, the nearest local camera's.
 mark and distances are the effect's particles entry's unused078 and
 unused0d0: no mark (Halo CE's effects) or no far distance, always. The

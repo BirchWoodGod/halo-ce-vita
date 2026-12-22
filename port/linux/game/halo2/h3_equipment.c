@@ -86,7 +86,7 @@ Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
 roll: Halo 3's is a rigid body); it stands upright; it cannot be shot or
 destroyed; its sounds are not made; AI does not use equipment. (The power
-drainer's field stalls the vehicles in it: h3_vehicle_stall.c.) (Round 15: its model's animations are
+drainer's field stalls the vehicles in it: h3_vehicle_stall.c.) (its model's animations are
 played - h3e_animate -: shut while it flies, its deploy as it lands - the
 bubble's legs and arms open, the grav lift unfolds -, then its emitting
 loop. The bubble's dome - its model's "physical" region, on a node
@@ -98,7 +98,7 @@ dome whole throughout, as before.) The bubble is, to a projectile, a surface of 
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
 
-In a network game the host decides (round 23; before it each machine played
+In a network game the host decides (pass 23; before it each machine played
 its own, and a joiner's bubble could stand where the host had none): the
 pickups taken and back, what each player carries, each deploy - a joiner's
 button reaches the host with its input, as every button does -, where the
@@ -261,7 +261,7 @@ struct h3e_kind
 	long creation_tag, explosion_tag;
 	char blast_name[96];             /* (its device's own small explosion as it is destroyed at its end) */
 	long blast_tag;
-	/* (round 22) the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
+	/* the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
 	the body's and the shield's most vitality (45 and 200), the shield's stun (5 s) and recharge time
 	(0.1 s), its depleted and recharging effects (fx\shield_collapse, fx\shield_recharge: h3_effects.inc
 	makes them, "h3\<name>"); its render model's "shield" region and its "inactive" / "active"
@@ -300,7 +300,7 @@ struct h3e_deployed
 	boolean cover_set, cover_down;
 	float cover_last_shield;
 	long cover_hit_tick;
-	/* (round 23, the network) the host's number for this deploy, which a client's copy has too */
+	/* (the network) the host's number for this deploy, which a client's copy has too */
 	unsigned short net_id;
 };
 
@@ -951,7 +951,7 @@ static void h3e_resolve(void)
 			kind->creation_tag = kind->creation_name[0] ? tag_loaded('effe', kind->creation_name) : NONE;
 			kind->explosion_tag = kind->explosion_name[0] ? tag_loaded('effe', kind->explosion_name) : NONE;
 			kind->blast_tag = kind->blast_name[0] ? tag_loaded('effe', kind->blast_name) : NONE;
-			/* (round 22: the cover's shield's effects, and its model's shield region by name) */
+			/* (the cover's shield's effects, and its model's shield region by name) */
 			kind->cover_depleted_tag = kind->cover_depleted_name[0] ? tag_loaded('effe', kind->cover_depleted_name) : NONE;
 			kind->cover_recharging_tag = kind->cover_recharging_name[0] ? tag_loaded('effe', kind->cover_recharging_name) : NONE;
 			h3e_cover_regions(kind);
@@ -1068,7 +1068,7 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 			data.location = unused.start_location;
 		}
 	}
-	/* (round 23, a network game: the host deals it, whoever deployed it - left to the deployer's machine to
+	/* (a network game: the host deals it, whoever deployed it - left to the deployer's machine to
 	report, as a weapon's hit is, it was dealt by no one; a client that follows its host deals none and
 	shows the host's) */
 	if (h3e_follows())
@@ -1499,7 +1499,7 @@ static void h3e_pickups_update(void)
 	if (h3e_follows())
 		return;
 
-	/* (multiplayer round 12, Halo 3 Forge: a pickup Forge spawns, or a
+	/* (Halo 3 Forge: a pickup Forge spawns, or a
 	layout played places, is one too - looked for twice a second, taken once
 	and not back by itself (Forge's own respawn is the layout's); one Forge
 	moves is taken where it is; one Forge deletes is gone for good.
@@ -2085,7 +2085,7 @@ static void h3e_deployed_update(void)
 	}
 }
 
-/* ---------- the network (round 23: _distributed_message_h3_equipment, network_distributed.c)
+/* ---------- the network (_distributed_message_h3_equipment, network_distributed.c)
 
 The host's word on the level's equipment, to its clients. Entries of 44 bytes, little endian, each whole by itself
 (a message is any number of them, in any order; one of a kind not known is passed over):
@@ -2704,7 +2704,7 @@ boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion,
 	return FALSE;
 }
 
-/* ---------- team colours (round 16) */
+/* ---------- team colours */
 
 /* a team game's players in Halo 3's own team colours: the multiplayer globals' (h3_level.c reads
 them with the level - red 0, blue 1, ...) as their armour's primary colour, the change colour this engine's

@@ -498,7 +498,7 @@ struct bitmap
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
 	float plasma_colours[3][4];  /* (product option 106: a plasma self-illumination) each colour times the intensity, and its thinness */
 	boolean product_plain;       /* (rfix3, a custom shader's layers, option 7) the maps' product without the detail multiplier */
-	short layer_count;           /* (menu round 24, product option 102: the main menu's multilayer halogram) its layers, */
+	short layer_count;           /* (product option 102: the main menu's multilayer halogram) its layers, */
 	float layer_depth, layer_darken; /* their depth (uv) and each layer's darkening */
 	float product_light[3];      /* (the main menu's storm: a blended albedo product made in this light; 0 0 0: as it is) */
 	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
@@ -762,7 +762,7 @@ struct build
 	struct atmosphere atmosphere_level, atmosphere_sky;
 	struct atmosphere sky_settings[H3_FRAME_SETTINGS];   /* (every setting of the level's: the sky's layers name theirs) */
 	long sky_setting_count;
-	/* (menu round 24: the sky's setting as the sky's lit layers and the storm's wall take their sun - round 20's reading on
+	/* (the sky's setting as the sky's lit layers and the storm's wall take their sun - the earlier reading on
 	the main menu, where those stand-ins were fitted with it; the sky's own elsewhere) */
 	struct atmosphere atmosphere_sky_lit;
 	double sky_extinction_sum;   /* (sky_add) the sky setting's extinction to the sky model's vertices, rgb's mean, summed */
@@ -871,7 +871,7 @@ struct build
 		/* (its collision's materials' types of this engine's, NONE as it was: prop_collision_types) */
 		signed char collision_types[H3_OBJECT_COLLISION_MATERIALS];
 		long collision_type_count;
-		/* (round 6: a giant's other collision BSPs - the Scarab's legs, its
+		/* (a giant's other collision BSPs - the Scarab's legs, its
 		turret's -, each in the model's space at its node's default place:
 		written as more BSPs of the collision model's one node) */
 		struct collision_bsp *more_collision;
@@ -4792,7 +4792,7 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	Without the specular tint Construct's metal (face-on 0.68 0.65 0.51, some 0.18 0.22 0.26) had its
 	reflection at 1.6 to 4.5 times. Folded as the blend's mean over the directions a surface is seen from,
 	cosine weighted: 2 / ((s + 1)(s + 2)) of the way to grazing (0.048 at the usual 5). Not on the main menu (its
-	scene was matched with round 11's share). HALO_H3_ENV_SPECULAR_TINT=0: as before) */
+	scene was matched with the earlier share). HALO_H3_ENV_SPECULAR_TINT=0: as before) */
 	if (!build->menu_level && env_float("HALO_H3_ENV_SPECULAR_TINT", 1.0f) != 0.0f && (model == 1 || model == 2 || model == 7))
 	{
 		float face[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, grazing[4], steepness[4] = { 5.0f, 5.0f, 5.0f, 5.0f }, toward, mean = 0.0f;
@@ -8723,7 +8723,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					/* (a texture kept at every second texel: the others have no place) */
 					if ((sx % h3_lightprobe_step) || (sy % h3_lightprobe_step))
 						continue;
-					/* (round 11, the main menu's ground: a fake lightmap's texels have no surface under them here (no
+					/* (the main menu's ground: a fake lightmap's texels have no surface under them here (no
 					normal), and a texel without one took its light as if it faced the light itself - 0.83 0.70 0.55,
 					the most there is. The menu's light comes in low: a level surface holds 0.39 0.35 0.32 of it, half
 					- and the ground stood twice as bright against the sky as MobyGames' capture has it (29 41 77
@@ -11980,7 +11980,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				write16(region_at(r, field + 20 * i + 18), (unsigned short)type);
 			if (getenv("HALO_H3_MATERIAL_LOG"))
 				platform_log("h3 level: collision material %ld: global material %d %s, type %d", i, (int)global, material ? material : "(none)", (int)type);
-			/* (object physics round 1b: the material's friction for the crates, in the made collision material's pad word,
+			/* (the material's friction for the crates, in the made collision material's pad word,
 			0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
 			if (h3_objphys_wanted())
 			{
@@ -19314,7 +19314,7 @@ H3_ALIGN static void props_find(struct build *build)
 			storm's, 500 -49.7 -122.2, put the camera inside its eye; at the marker it stands 2500 units
 			off and 520 up, as the 360's captures show it: the inner ring's hole 14 degrees up and 9 wide
 			from the tracks' start). The scenery and machine placements only; the sky at the origin.
-			HALO_H3_MENU_SKY_MARKERS=0: where placed, rounds 1-9) */
+			HALO_H3_MENU_SKY_MARKERS=0: where placed, as before) */
 			/* (the same on a campaign level: The Storm's Ark, storm, portal and clouds are placed beside the mission's
 			start and name the sky and its markers too. Left where placed, the Ark's disc - 680 units across - hung 40
 			units over the start and hid the whole sky; at its marker it is a far backdrop.
@@ -29426,7 +29426,7 @@ part_sandbox_done:
 			platform_log("h3 level: the Spartan's Halo 3 graph written: tag %ld, the kit's %s plays it", spartan_graph_index,
 				cyborg_mp != NONE ? "cyborg_mp" : "(no cyborg_mp biped: nothing)");
 		}
-		/* the player's Halo 3 damage rules (gameplay round 1) */
+		/* the player's Halo 3 damage rules */
 		player_rules_write(build, &tags, instances, cyborg_mp, FALSE);
 		player_shield_write(build, &tags, instances, scene_pack_find(kit, 'spla', "characters\\cyborg\\shaders\\shield hit"));
 		if (sandbox)

@@ -822,7 +822,7 @@ static struct
 	original - 6.30 a pellet on a Spartan 1 wu from the eye, 5.2 at 2, 3.5 at 3.5, 1.9 at 5, 1.5 at 8. The disc's
 	"damage range" 2.5..5 read as full damage out to 2.5 wu gave 7.0 at 2) */
 	{ "h3_excavator", 0.0f, 5.0f },
-	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
+	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: the earlier, the data's 2..4) */
 };
 
 /* (projectiles.c projectile_collision) the speed a material response's bounds are for: Halo 3's the round's whole speed, this

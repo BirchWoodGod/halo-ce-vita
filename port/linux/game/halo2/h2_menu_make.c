@@ -2010,7 +2010,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		screen->item_count++;
 	}
-	/* (menu round 1, the Xbox's files: its own items, then its lists in the
+	/* (the Xbox's files: its own items, then its lists in the
 	retail game's order - an item the order does not name left out. MCC's
 	files: APPEARANCE's rows too - its screen has their words under the
 	same names but no list of them, MCC drawing that screen its own way -

@@ -31,7 +31,7 @@ struct halo_h3_frame_parameters
 	float corner[4][3];             /* the world vector a unit of view depth: the view's left bottom, right bottom, left top, right top */
 	float z_near, z_far;
 	struct halo_h3_frame_atmosphere level, sky;
-	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian); (round 24) 2: the
+	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian); 2: the
 	                                   sky's pixels through the sky setting's atmosphere to sky_radius (the model's maps made without it).
 	                                   3: drawn in their layers' own air, only the level's edge pixels treated */
 	float sky_radius[H3_SKY_RADIUS_BINS];

@@ -7,7 +7,7 @@ says what each is and what is shared).
 Which user's code each piece is (three readers made one):
 - a property's function read: the menu's (fxm_function_read: its bytes made
   the host's by the cache's endianness - the water's took them big-endian
-  always, right on the owner's 360 maps only), in the campaign's room (0x200
+  always, right on the retail 360 maps only), in the campaign's room (0x200
   bytes), with the water's modifier bytes and constant (0x18);
 - a type 8 curve walked: the campaign's (h3fx_segments_value: a segment's
   kind its word's top byte, else its bottom - MCC's); each user's answer to

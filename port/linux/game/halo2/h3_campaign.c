@@ -421,10 +421,10 @@ enum
 	_step_volume_teleport,  /* (volume_teleport_players_not_inside: a: the volume, b: the flag) */
 	_step_ai_point_teleport, /* (object_teleport_to_ai_point of the player: a: the point) */
 	_step_ai_vehicle_exit,  /* (ai_vehicle_exit: a: the AI value) */
-	_step_vignette,         /* (round 4: custom_animation_relative: a: the object's expression, b: the anchor flag) */
+	_step_vignette,         /* (custom_animation_relative: a: the object's expression, b: the anchor flag) */
 	_step_reserve_seat,     /* (h3-play: ai_vehicle_reserve_seat: a: the vehicle's expression, b: the seat's - the flag's after it) */
 	_step_device_flag,      /* (h3-play: a: the object name's index | which << 16 - 1 power, 2 operates automatically, 3 closes automatically -, b: the value's expression) */
-	_step_kill_volume,      /* (h3-play round 2: a: the trigger volume, b: 1 enable, 0 disable) */
+	_step_kill_volume,      /* (a: the trigger volume, b: 1 enable, 0 disable) */
 	_step_ai_grenades,      /* (h3-ai: ai_grenades: a: the expression of the boolean) */
 	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
 	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
@@ -3701,7 +3701,7 @@ static void flatten(unsigned long datum, int depth)
 		tested, then the sleep_until's period (30 ticks when none: "checking once per second unless a different number of
 		ticks is specified") and again. Evaluating the begin whole at every test ran its sets each time. A timeout of such a
 		wait is not kept (none of the nine missions' begins with sets has one: logged if met). HALO_H3_WAIT_SETS=0: flattened
-		once, as round 2) */
+		once) */
 		/* (Firefight: its scripts' loops are sleep_untils on a begin of calls - a set, a wave, the bonus round's refills -: every
 		such begin is a loop of its thread there, whatever its statements are) */
 		if (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin &&
@@ -9135,7 +9135,7 @@ void h3_campaign_level_objects_make(void)
 	parts_objects_make();
 }
 
-/* ---------- (h3-play round 2) a crewed ground vehicle driven where a script waits for it
+/* ---------- a crewed ground vehicle driven where a script waits for it
 
 This engine's AI does not drive Halo 3's vehicles (h3_campaign_vehicles.inc), so 040's intro Warthog - Johnson's, the
 player in its passenger seat, its AI driver under the command script hog_speed (cs_enable_moving 1, cs_vehicle_speed 0.7) -

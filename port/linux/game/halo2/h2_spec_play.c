@@ -30,7 +30,7 @@ Rules here:
   reload's start: BR 57, SMG 49, magnum 46, needler 43,
   carbine 61, sniper 70, brute shot 70, rocket launcher 104.
 - FRAG: a player's frag grenade explodes at the later of the throw's action
-  update + 46 and its first contact + 15 (AN-G, spec round 4; was + 51):
+  update + 46 and its first contact + 15 (AN-G, spec pass 4; was + 51):
   the Xbox maps' arming time and timer; each map's own (MCC's arms sooner).
 - BOOST_LT: a driver's left trigger is the boost of a vehicle that has one
   ("LT held"): given to the vehicle as its crouch,
@@ -198,7 +198,7 @@ static void spec_switches(void)
 	/* (MELEE_OBJECTS: a player's strike damages whatever object it lands on, and pushes no vehicle; =0 bipeds only,
 	and a vehicle pushed) */
 	sw.melee_objects = spec_switch("MELEE_OBJECTS", 1);
-	/* (h2-build6, the measurement factory's round 1 - spec h2/data-globals.md DG-2, diff-port.md - newer than
+	/* (h2-build6, the measurement factory's pass 1 - spec h2/data-globals.md DG-2, diff-port.md - newer than
 	animation.md's strafe 1.71 / diagonal 2.07 where they disagree; =0 the older spec's values) */
 	sw.factory = spec_switch("MOVE_FACTORY", 1);
 	sw.foot_look = spec_switch("FOOT_LOOK", 1);
@@ -2626,7 +2626,7 @@ static struct
 	short loaded[MAXIMUM_WEAPONS_PER_UNIT];     /* (the rocket's auto reload: the rounds loaded last tick end) */
 	long fired[MAXIMUM_WEAPONS_PER_UNIT];       /* (... and the last tick end a round left) */
 	boolean grenade_done;
-	long impact_tick;           /* (h2-build5, AN-G round 4: the frag's first contact; NONE none yet) */
+	long impact_tick;           /* (h2-build5, AN-G pass 4: the frag's first contact; NONE none yet) */
 	long logged_end;            /* (the log's: the update the frag was last said to go off at) */
 	real_vector3d grenade_velocity;
 	boolean have_velocity;

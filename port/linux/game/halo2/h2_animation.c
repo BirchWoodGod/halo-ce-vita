@@ -1,8 +1,8 @@
 /* Provenance: the animation codecs were first
 written with a decompilation's samplers as a guide (h2_weapons.c);
 they are re-cited to observation - the decoded poses play every cutscene
-and device track of the 15 missions and every first-person animation
-(rounds 7-9). TO RE-DERIVE: ANM-1 (an aim
+and device track of the 15 missions and every first-person animation.
+TO RE-DERIVE: ANM-1 (an aim
 overlay with no blend screen is not aimed), read from MCC's program; observe
 it on a unit with such an overlay in MCC. */
 
@@ -2049,7 +2049,7 @@ H2_ALIGN static void damage_fill(struct h2_graph *graph, unsigned long modes, lo
 					continue;
 				if (!src_block(graph, mode + 4, LAYOUT(graph)->class_size, &class_count, &classes))
 					continue;
-				/* (round 0: the "any" class; round 1: the others) */
+				/* (first the "any" class, then the others) */
 				for (round = 0; round < 2; round++)
 				{
 					for (c = 0; c < class_count; c++)

@@ -54,8 +54,8 @@ HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
 HALO_H3_FRAME_LOG=1        the exposure and the meter, every 20th pass (2: for the whole run)
-HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
-HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
+HALO_H3_SKY_WHITE=x        the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
+HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
 */
 
 #include "cseries/cseries.h"
@@ -835,9 +835,9 @@ void h3_frame_render(void)
 		the fitted menu (H3_MENU_EXPOSURE_UNDER_TOP under the range's top) and the screen's power of 1.3 were stand-ins that
 		stood in for the menu's own composite, now read: its bloom alpha (frame x bloom.a), its effect's matrix and
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
-		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
+		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: the earlier) */
 		/* (a level whose camera fx does not auto-adjust - Sandbox's, flags 0x10, 0 stops in 0..0.75 - is shown at its
-		own stops held within its range, as Halo 3 holds an exposure that is not metered: round 20's rule above is the
+		own stops held within its range, as Halo 3 holds an exposure that is not metered: the earlier rule above is the
 		main menu's alone. Read as the menu's, Sandbox came out 0.35 stops under its tag. HALO_H3_LEVEL_STOPS_R20=1: as
 		before) */
 		if (!f->menu && !getenv("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
@@ -990,7 +990,7 @@ void h3_frame_render(void)
 	/* (3 leaves the sky's pixels alone but for the level's edge: the ground's haze goes before it) */
 	if (parameters.sky_inscatter == 3 && parameters.sky_ground[0] > 0.0f)
 		parameters.sky_inscatter = 0;
-	/* (round 12: the frame was kept before the menu's effects - see h3_frame_keep_before_effects) */
+	/* (the frame was kept before the menu's effects - see h3_frame_keep_before_effects) */
 	parameters.sky_ground[3] = frame_kept ? 1.0f : 0.0f;
 	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
@@ -1031,7 +1031,7 @@ void h3_frame_render(void)
 	}
 	sky_layers.made = parameters.sky_bake_exposure;
 	sky_layers.generation = halo_map_generation;
-	/* (round 16) the sky's pixels held to the frame's one range. Halo 3 draws its sky and its level into
+	/* the sky's pixels held to the frame's one range. Halo 3 draws its sky and its level into
 	the same target at the frame's exposure, a target of one range, and blooms and meters from it; here a
 	level surface holds up to 4 x white at the bake's exposure (its texel sqrt(light x exposure) / 2 through
 	the doubling texture pass), shown at exposure / bake's, while a sky pixel is shown at exposure / the
@@ -1142,7 +1142,7 @@ void h3_frame_render(void)
 		measured[0] -= level_stops;
 		measured[1] -= level_stops;
 	}
-	/* (rfix2: the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the referee's final
+	/* (the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the reference's final
 	composite constants) */
 	if (h3_draw_log_wanted())
 	{

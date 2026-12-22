@@ -14,7 +14,7 @@ battle rifle's 3 and 0.26 s). A weapon without them fires as before.
 
 The rounds still to come of a burst are kept in four bits of the trigger's
 flags (bits 16..19, which this engine's trigger flags never use); bit 20
-of trigger 0's marks a grenade press swallowed by a burst (round 4).
+of trigger 0's marks a grenade press swallowed by a burst.
 
 The recovery after a burst or a single shot follows Halo 2's barrel (Kirk's
 Halo 2 decompilation, the weapon update): the barrel leaves its firing state

@@ -1913,7 +1913,7 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		across the sprite, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
 		pictures: an opaque bar in the primary colour, the spent share at its left lightened towards
 		white): the whole sprite in the primary colour at its own alpha, the spent part lightened.
-		INFERRED, no rule measured yet - to measure on the 360 referee) */
+		INFERRED, no rule measured yet - to measure on an Xbox 360) */
 		/* (the score display's, ui\chud\scoreboard: the score - the first scalar - against the score to win
 		- the second - across the sprite: the share scored in the side's colour, the rest a faint wash of it, as
 		the 360's meter at 0 shows. STAND-IN: the scored part's look is not measured) */

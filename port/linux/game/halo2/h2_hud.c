@@ -1986,7 +1986,7 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 		return;
 	h2_hud_point(local_player_index, f, &point, &scale);
 	/* (the scoreboard's: 20 units of cap height, its top about 11 units
-	under the widget's point, its right edge 3.5 in - the owner's frames) */
+	under the widget's point, its right edge 3.5 in - the reference frames) */
 	if (h2_hud_text_draw_capped(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale,
 		20.0f, scale, f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1)))
 	{

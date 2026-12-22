@@ -522,7 +522,7 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 		return TRUE;
 	}
 	h2_emblem_net_handle(narrow + sizeof(*header), header->count, machine_index);
-	/* (lobby round 6: a dedicated server - no player of its own, no menus
+	/* (a dedicated server - no player of its own, no menus
 	to tick its lobby - tells the table back as its joiners tell it theirs,
 	every few seconds, so each joiner's lobby rows show the others' emblems
 	before the first game) */

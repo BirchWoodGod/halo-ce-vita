@@ -1228,7 +1228,7 @@ void h3_spec_vehicle_died(long vehicle_index)
 points to the biped, shield first then body (a direct hit of the game's vehicle collision damage, its amount set to
 those points); none below v0 (V2-K2). The Wraith's k from its one point with the others' v0 (INFERRED), the Prowler's
 from its lethal speed 4.53 (INFERRED), the Elephant's from its one point.
-TRUE: handled here. Round 4 (the Fable h3-build3 audit's B9 / low finding) had it OFF by default - no run reached it
+TRUE: handled here. An earlier build had it OFF by default - no run reached it
 and the stock damage was taken to kill at the same speeds. It does not at the low ones: the stock rule does its whole
 (lethal) damage from 1 wu/s of closing speed, where V2-K1 gives 4 points and kills from ~4 wu/s - an empty Banshee
 settling on the player who had just left it killed him (Valhalla, the sweep's Banshee #1; "gp vehdrop" repeats it).
@@ -1426,7 +1426,7 @@ long h3_spec_boarding_strike_ticks(long vehicle_index)
 	return 0;
 }
 
-/* ---------- flips (spec h3/vehicles.md V2-F1..V2-F3, build round 3) */
+/* ---------- flips (spec h3/vehicles.md V2-F1..V2-F3) */
 
 /* tilt past which a vehicle lies on its side or roof (degrees; 0 never) and its driver seat's turnover time
 (s, disc data): the rider thrown out, unhurt, once it has lain that long (the measured 48-85 updates after the tilt
@@ -1845,7 +1845,7 @@ short h3_spec_vehicle_ground_material(long object_index, short material_type)
 		object->object.type == _object_type_light_fixture) ? _material_thick_metal : material_type;
 }
 
-/* (vehicles.c, a hover vehicle's lift: round 4) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
+/* (vehicles.c, a hover vehicle's lift: pass 4) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
 (the stock lift off in water deeper than 0.5) */
 real h3_spec_hover_water_depth(long object_index, real depth)
 {

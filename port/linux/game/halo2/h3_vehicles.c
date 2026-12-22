@@ -1962,7 +1962,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			}
 		}
 	}
-	/* (vehicles round 2) its own collision model, the disc's: the Mongoose
+	/* its own collision model, the disc's: the Mongoose
 	(on the Warthog's) and the turrets, HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
 	{
 		char const *setting = getenv("HALO_H3_OWN_COLLISION");

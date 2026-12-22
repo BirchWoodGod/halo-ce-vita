@@ -966,8 +966,8 @@ H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, sho
 		/* (the 7-bout count and the rule drawn from it (inferred): out (a) to fight when its target is
 		in view or threatens it - status 8/9 -, a drawn 9..41 ticks after its last damage and at least 6 ticks in
 		(Elite B: bouts 8, 8, 6; exits 9, 25, 41 after its last damage), (b) when its shield is full again, on that
-		tick (C, D: bouts 379 and 610), (c) ~100 ticks without damage (A: 108 after its last damage, one case). Round
-		2's 88-tick bound is gone) */
+		tick (C, D: bouts 379 and 610), (c) ~100 ticks without damage (A: 108 after its last damage, one case). The
+		earlier 88-tick bound is gone) */
 		out = (now - s->cover_tick >= length->at[0] && s->status >= 8 && now - since >= s->cover_ticks) ||
 			actor->input.shield_vitality >= 1.0f || now - since >= SPEC_ELITE_COVER_QUIET_TICKS;
 	}

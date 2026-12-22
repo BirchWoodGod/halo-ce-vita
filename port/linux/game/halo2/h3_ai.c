@@ -1293,7 +1293,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 				h3l.count_seen[e] = living;
 			/* (the earlier rule was a latch - once shot, the 2.5 s gate stayed open for good. Now the LATEST
 			provocation: a new hit (shield or body lower than last seen) or a squadmate lost since, the gate open from 2.5 s to
-			7.5 s after it. HALO_H3_LEDGE_LATCH=1: the latch, as round 3) */
+			7.5 s after it. HALO_H3_LEDGE_LATCH=1: the latch) */
 			if (HALO_ENV_TICK("HALO_H3_LEDGE_LATCH") && atoi(HALO_ENV_TICK("HALO_H3_LEDGE_LATCH")))
 			{
 				if (h3l.provoked[absolute] == NONE &&

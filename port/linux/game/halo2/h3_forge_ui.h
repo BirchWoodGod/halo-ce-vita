@@ -90,7 +90,7 @@ boolean h3_forge_ui_weapon_line(
 	boolean ammunition,
 	wchar_t *out,
 	int size);
-/* (round 15) the map's English words for text, as stored (case aside; text ending in "...": the first
+/* the map's English words for text, as stored (case aside; text ending in "...": the first
 string starting with it); FALSE when the map has none */
 boolean h3_forge_ui_words(
 	char const *text,
