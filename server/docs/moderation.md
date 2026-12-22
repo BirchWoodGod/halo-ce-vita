@@ -142,7 +142,8 @@ until the owner makes one.
    that starts with `[OP]` is not sent.
 
 `ops.txt` in the data folder keeps each OP's name and the SHA-256 of their
-code, never the code. `sv_op` on an OP gives them a new code; `sv_deop`
+code, never the code, and is written so that only the account the server
+runs as can read it (on Windows, keep its folder to that account). `sv_op` on an OP gives them a new code; `sv_deop`
 takes them out. Making OPs and taking them out needs the roles permission,
 as `sv_mod_add` does.
 

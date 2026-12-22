@@ -106,6 +106,10 @@ int posix_remove_link(const char *path);
 /* the file's data written through to the disk (fsync; F_FULLFSYNC on
 macOS, FlushFileBuffers on Windows); 0 on success */
 int posix_sync(int descriptor);
+/* an open stdio file (a FILE *) made its owner's alone to read and write
+(mode 0600); 0 on success. Nothing on Windows, where a file's access is its
+folder's */
+int posix_stream_owner_only(void *stream);
 /* renames the file from to to in one step, replacing a file there (rename;
 MoveFileExA with MOVEFILE_REPLACE_EXISTING on Windows, whose rename never
 replaces one); 0 on success */

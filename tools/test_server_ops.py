@@ -151,6 +151,69 @@ def test_ops_txt_lines(output):
     assert output["find"] == "0 -1 0 -1"
 
 
+SAVE_HARNESS = r"""
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+#define HALO_PORT_MAXIMUM_NETWORK_PLAYERS 32
+#define COMMAND_LINE_MAXIMUM_LENGTH 255
+#define OPS_FILE "ops.txt"
+#define OPS_FILE_NEW "ops.txt.new"
+@ENUM@
+@STRUCT@
+@STATE@
+int posix_stream_owner_only(void *stream);
+@FUNCTIONS@
+int main(void)
+{
+	snprintf(server_ops.list[0].code_hash, OP_CODE_HASH_SIZE, "%064d", 0);
+	snprintf(server_ops.list[0].name, sizeof(server_ops.list[0].name), "Player1");
+	server_ops.count = 1;
+	return server_ops_save() ? 0 : 1;
+}
+"""
+
+
+def test_ops_txt_is_its_owners_alone_to_read(tmp_path):
+    import os
+    import stat
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("a file's access is its folder's on Windows")
+    compiler = shutil.which("cc") or shutil.which("clang")
+    if not compiler:
+        pytest.skip("no C compiler")
+    ops = COMMANDS[COMMANDS.index("/* ---------- OPs:"):]
+    source = SAVE_HARNESS.replace("@ENUM@", block(ops, "enum\n{\n\tMAXIMUM_OPS", "};"))
+    source = source.replace("@STRUCT@", block(ops, "struct server_op\n{", "};"))
+    source = source.replace("@STATE@", block(ops, "static struct\n{\n\tstruct server_op list", "} server_ops;"))
+    source = source.replace("@FUNCTIONS@", function(ops, "server_ops_save"))
+    (tmp_path / "test.c").write_text(source, encoding="utf-8")
+    # (with the platform's own posix_stream_owner_only, taken from its file)
+    files = (ROOT / "port" / "linux" / "src" / "posix_files.c").read_text(encoding="utf-8")
+    (tmp_path / "owner.c").write_text("#include <stdio.h>\n#include <sys/stat.h>\n"
+        + function(files, "posix_stream_owner_only"), encoding="utf-8")
+    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", "-o", str(tmp_path / "test"),
+                    str(tmp_path / "test.c"), str(tmp_path / "owner.c")], check=True)
+    # (over a list an older server wrote, which others could read)
+    old = tmp_path / "ops.txt"
+    old.write_text("old\n")
+    old.chmod(0o644)
+    previous = os.umask(0o022)
+    try:
+        subprocess.run([str(tmp_path / "test")], check=True, cwd=tmp_path)
+    finally:
+        os.umask(previous)
+    assert old.read_text() == "0" * 64 + "\tPlayer1\n"
+    assert stat.S_IMODE(old.stat().st_mode) == 0o600
+    assert not (tmp_path / "ops.txt.new").exists()
+
+
 def test_the_chat_asks_before_anything_else_hears_the_line():
     host_line = function(CHAT, "host_line")
     assert host_line.index("chat.op_check(") < host_line.index("lua_sapp_chat(")
