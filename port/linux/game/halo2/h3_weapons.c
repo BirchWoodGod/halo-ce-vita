@@ -727,83 +727,75 @@ h2w_model_add_renamed moves a Halo 2 piece's) */
 /* the first-person arms' model kept read between the weapons (every
 first-person model is the arms and the weapon's own: the arms' read, its
 pages inflated, took a second each of the twenty); let go after the gather */
+enum { H3W_MODELS_KEPT = 2 };   /* (the Spartan's arms and the Elite's) */
 static struct
 {
 	struct h3_cache *cache;
 	long mode_tag;
 	struct h3_spartan *sp;
-} h3w_model_kept;
+} h3w_model_kept[H3W_MODELS_KEPT];
 
 H2_ALIGN static void h3w_model_kept_free(void)
 {
-	if (h3w_model_kept.sp)
-		h3_spartan_free(h3w_model_kept.sp);
-	memset(&h3w_model_kept, 0, sizeof(h3w_model_kept));
+	long k;
+
+	for (k = 0; k < H3W_MODELS_KEPT; k++)
+	{
+		if (h3w_model_kept[k].sp)
+			h3_spartan_free(h3w_model_kept[k].sp);
+	}
+	memset(h3w_model_kept, 0, sizeof(h3w_model_kept));
 }
 
-/* a model read done with: kept if it is the arms (not kept already), else
-let go unless it is the kept one */
+/* the model kept, NULL if it is not */
+H2_ALIGN static struct h3_spartan *h3w_model_kept_find(struct h3_cache *cache, long mode_tag)
+{
+	long k;
+
+	for (k = 0; k < H3W_MODELS_KEPT; k++)
+	{
+		if (h3w_model_kept[k].sp && h3w_model_kept[k].cache == cache && h3w_model_kept[k].mode_tag == mode_tag)
+			return h3w_model_kept[k].sp;
+	}
+	return NULL;
+}
+
+/* a model read done with: kept if it is a pair of arms (not kept already),
+else let go unless it is a kept one */
 H2_ALIGN static void h3w_model_done(struct h3_cache *cache, long mode_tag, struct h3_spartan *sp)
 {
 	char const *name = h3_cache_tag_name(cache, mode_tag);
 	size_t length = name ? strlen(name) : 0;
+	long k;
 
-	if (sp == h3w_model_kept.sp)
-		return;
+	for (k = 0; k < H3W_MODELS_KEPT; k++)
+	{
+		if (sp == h3w_model_kept[k].sp)
+			return;
+	}
 	if (name && length > 6 && !strcmp(name + length - 6, "\\fp\\fp"))
 	{
-		h3w_model_kept_free();
-		h3w_model_kept.cache = cache;
-		h3w_model_kept.mode_tag = mode_tag;
-		h3w_model_kept.sp = sp;
+		for (k = 0; k < H3W_MODELS_KEPT - 1 && h3w_model_kept[k].sp; k++)
+			;
+		if (h3w_model_kept[k].sp)
+			h3_spartan_free(h3w_model_kept[k].sp);
+		h3w_model_kept[k].cache = cache;
+		h3w_model_kept[k].mode_tag = mode_tag;
+		h3w_model_kept[k].sp = sp;
 		return;
 	}
 	h3_spartan_free(sp);
 }
 
-/* (h3_characters.c) look: the permutations wanted of its regions
-("region=permutation,...", h3_model_read's; NULL: each region's base);
-node_limit: the most nodes m may hold after it (0: no limit) - a model of
-more has its leaves let go, the fingers and toes first, their vertices
-their nearest kept ancestor's */
-H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
-	float const *offset, char const *look, long node_limit);
-
-H2_ALIGN static boolean h3w_model_add(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
-	float const *offset)
+/* a Halo 3 render model's nodes and markers added to m (h3w_model_add_look; h3_players.inc: the Elite's own), node_map
+each of its nodes' in m; node_limit as below */
+H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *cache, long mode_tag, unsigned long address, unsigned long nodes,
+	long node_count, float const *offset, long node_limit, short *node_map)
 {
-	return h3w_model_add_look(build, m, cache, mode_tag, skip, offset, NULL, 0);
-}
-
-H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
-	float const *offset, char const *look, long node_limit)
-{
-	struct h3_cache_tag t;
-	struct h3_spartan *sp;
-	char why[H3_SPARTAN_WHY_SIZE];
-	long node_count = 0, group_count = 0, i, p, vertices = 0, indices = 0, parts_before = m->made.part_count;
-	unsigned long nodes = 0, groups = 0;
-	short node_map[H3_SPARTAN_MAXIMUM_NODES];
+	long i, group_count = 0;
+	unsigned long groups = 0;
 	boolean dropped[H3_SPARTAN_MAXIMUM_NODES];
-	short *shaders;
-	struct h2w_section s;
 
-	if (mode_tag == NONE || !h3_cache_tag_get(cache, mode_tag, &t) || t.group_tag != 'mode' ||
-		!h3_cache_block(cache, t.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &node_count, &nodes) || node_count < 1 ||
-		node_count > H3_SPARTAN_MAXIMUM_NODES)
-	{
-		return FALSE;
-	}
-	why[0] = 0;
-	if (!look && h3w_model_kept.sp && h3w_model_kept.cache == cache && h3w_model_kept.mode_tag == mode_tag)
-		sp = h3w_model_kept.sp;
-	else
-		sp = h3_model_read(cache, mode_tag, look, NULL, why, sizeof(why));
-	if (!sp)
-	{
-		platform_log("h3 weapons: %s: not read: %s", h3_cache_tag_name(cache, mode_tag), why);
-		return FALSE;
-	}
 	/* (a model of more nodes than the limit: leaves let go until it fits -
 	the fingers and toes first, then the deepest) */
 	{
@@ -915,7 +907,7 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		}
 	}
 	/* markers */
-	if (h3_cache_block(cache, t.address + H3W_MODE_MARKER_GROUPS, H3W_MODE_MARKER_GROUP_SIZE, &group_count, &groups))
+	if (h3_cache_block(cache, address + H3W_MODE_MARKER_GROUPS, H3W_MODE_MARKER_GROUP_SIZE, &group_count, &groups))
 	{
 		for (i = 0; i < group_count; i++)
 		{
@@ -951,6 +943,50 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 			}
 		}
 	}
+}
+
+/* (h3_characters.c) look: the permutations wanted of its regions
+("region=permutation,...", h3_model_read's; NULL: each region's base);
+node_limit: the most nodes m may hold after it (0: no limit) - a model of
+more has its leaves let go, the fingers and toes first, their vertices
+their nearest kept ancestor's */
+H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
+	float const *offset, char const *look, long node_limit);
+
+H2_ALIGN static boolean h3w_model_add(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
+	float const *offset)
+{
+	return h3w_model_add_look(build, m, cache, mode_tag, skip, offset, NULL, 0);
+}
+
+H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model *m, struct h3_cache *cache, long mode_tag, char const *skip,
+	float const *offset, char const *look, long node_limit)
+{
+	struct h3_cache_tag t;
+	struct h3_spartan *sp;
+	char why[H3_SPARTAN_WHY_SIZE];
+	long node_count = 0, i, p, vertices = 0, indices = 0, parts_before = m->made.part_count;
+	unsigned long nodes = 0;
+	short node_map[H3_SPARTAN_MAXIMUM_NODES];
+	short *shaders;
+	struct h2w_section s;
+
+	if (mode_tag == NONE || !h3_cache_tag_get(cache, mode_tag, &t) || t.group_tag != 'mode' ||
+		!h3_cache_block(cache, t.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &node_count, &nodes) || node_count < 1 ||
+		node_count > H3_SPARTAN_MAXIMUM_NODES)
+	{
+		return FALSE;
+	}
+	why[0] = 0;
+	sp = look ? NULL : h3w_model_kept_find(cache, mode_tag);
+	if (!sp)
+		sp = h3_model_read(cache, mode_tag, look, NULL, why, sizeof(why));
+	if (!sp)
+	{
+		platform_log("h3 weapons: %s: not read: %s", h3_cache_tag_name(cache, mode_tag), why);
+		return FALSE;
+	}
+	h3w_model_nodes_add(m, cache, mode_tag, t.address, nodes, node_count, offset, node_limit, node_map);
 	/* its parts as one section: every part's vertices and triangles, a
 	section part a model part, its material the build's shader */
 	memset(&s, 0, sizeof(s));
@@ -2187,6 +2223,51 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		h2w_kinds[w->kind].sword ? h3->class_name : h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_LABEL)));
 }
 
+/* a multiplayer map's Elite's first-person arms (its render model's tag), NONE: the map has none, or its players' models
+are not made (h3_players.inc) */
+H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	char const *models = getenv("HALO_H3_PLAYER_MODELS"), *setting = getenv("HALO_H3_ELITE_FIRST_PERSON");
+
+	if ((models && !atoi(models)) || (setting && !atoi(setting)))
+		return NONE;
+	return h3_cache_find_tag(cache, 'mode', "objects\\characters\\elite\\mp_elite\\fp\\fp");
+#else
+	(void)cache;
+	return NONE;
+#endif
+}
+
+/* a first-person set: a pair of arms and the weapon's own first-person model as one model, and the graph played on it;
+FALSE if the model could not be read */
+H2_ALIGN static boolean h3w_first_person_make(struct build *build, struct h3_cache *cache, char const *name, long arms, long fp_model, long jmad,
+	struct h2w_model *model, struct h2w_graph **graph)
+{
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
+	char why[160];
+
+	if (arms == NONE || fp_model == NONE || jmad == NONE || !h3w_model_add(build, model, cache, arms, NULL, NULL) ||
+		!h3w_model_add(build, model, cache, fp_model, NULL, NULL))
+	{
+		return FALSE;
+	}
+	why[0] = 0;
+	jmad = h3_animation_graph_with_animations(cache, jmad);
+	opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
+	if (opened)
+	{
+		*graph = h3w_graph_make(&source, jmad, model);
+		h3_animation_source_close(opened);
+	}
+	else
+		platform_log("h3 weapons: %s: its first-person graph not opened: %s", name, why);
+	if (*graph)
+		h2w_model_finish(build, model);
+	return TRUE;
+}
+
 /* Halo 3's weapon of a kind made on the stand-in the Halo 2 weapon of its
 collection is made on; NULL if it cannot be */
 H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h3_cache *cache, long h3_kind, long kind)
@@ -2241,27 +2322,26 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 
 		for (i = 0; i < (long)(sizeof(arms_names) / sizeof(arms_names[0])) && arms == NONE; i++)
 			arms = h3_cache_find_tag(cache, 'mode', arms_names[i]);
-		if (arms != NONE && fp_model != NONE && jmad != NONE &&
-			h3w_model_add(build, &w->first_person, cache, arms, NULL, NULL) && h3w_model_add(build, &w->first_person, cache, fp_model, NULL, NULL))
+		if (!h3w_first_person_make(build, cache, w->name, arms, fp_model, jmad, &w->first_person, &w->graph))
+			platform_log("h3 weapons: %s: no first-person arms, model or graph (%ld %ld %ld)", w->name, arms, fp_model, jmad);
+		/* (the second of the block, the Elite's: his own arms and the graph made for them - on a map whose players may
+		be Elites, h3_players.inc) */
+		if (count > 1 && h3w_elite_arms(cache) != NONE)
 		{
-			struct h2_graph_source source;
-			struct h3_animation_source *opened;
-			char why[160];
-
-			why[0] = 0;
-			opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
-			if (opened)
+			fp_model = h3_cache_reference(cache, block + H3W_FIRST_PERSON_SIZE);
+			jmad = h3_cache_reference(cache, block + H3W_FIRST_PERSON_SIZE + 0x10);
+			if (h3w_first_person_make(build, cache, w->name, h3w_elite_arms(cache), fp_model, jmad, &w->first_person_elite, &w->graph_elite) &&
+				w->graph_elite)
 			{
-				w->graph = h3w_graph_make(&source, jmad, &w->first_person);
-				h3_animation_source_close(opened);
+				platform_log("h3 weapons: %s: the Elite's first person: %ld nodes, %ld animations", w->name,
+					w->first_person_elite.node_count, w->graph_elite->animation_count);
 			}
 			else
-				platform_log("h3 weapons: %s: its first-person graph not opened: %s", w->name, why);
-			if (w->graph)
-				h2w_model_finish(build, &w->first_person);
+			{
+				platform_log("h3 weapons: %s: the Elite's first person not made: the Spartan's", w->name);
+				w->first_person_elite.model = NONE;
+			}
 		}
-		else
-			platform_log("h3 weapons: %s: no first-person arms, model or graph (%ld %ld %ld)", w->name, arms, fp_model, jmad);
 	}
 	h3w_weapon_values_read(cache, t.address, w);
 	/* (a melee weapon's strike explosion: the gravity hammer's) */

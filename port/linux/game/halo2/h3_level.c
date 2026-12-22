@@ -25717,13 +25717,17 @@ campaign's masterchief's) holds its own in its new damage info (MCC's layout,
 recharge time 0x18, recharge fraction 0x1C; shield 0x20, its minimum stun
 damage 0x28, stun 0x2C, recharge time 0x30): read here, written into the
 cyborg's collision model (h3_gameplay.c says how they were checked against
-the disc in Xenia). HALO_H3_PLAYER_RULES=0: Halo CE's, as before. */
-H3_ALIGN static void player_rules_write(struct build *build, struct region *tags, unsigned long instances, long biped)
+the disc in Xenia). The players' Elite's (elite) from his own biped's and
+model's. HALO_H3_PLAYER_RULES=0: Halo CE's, as before. */
+H3_ALIGN static void player_rules_write(struct build *build, struct region *tags, unsigned long instances, long biped, boolean elite)
 {
-	static char const *const models[] =
+	static char const *const spartans[] =
 	{
 		"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
 	};
+	static char const *const elites[] = { "objects\\characters\\elite\\mp_elite\\mp_elite" };
+	char const *const *models = elite ? elites : spartans;
+	size_t model_count = elite ? sizeof(elites) / sizeof(elites[0]) : sizeof(spartans) / sizeof(spartans[0]);
 	struct h3_player_rules rules;
 	struct h3_cache_tag t;
 	unsigned long info = 0, biped_root, coll_root, coll_id;
@@ -25732,7 +25736,7 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 
 	if (biped == NONE || (getenv("HALO_H3_PLAYER_RULES") && !atoi(getenv("HALO_H3_PLAYER_RULES"))))
 		return;
-	for (i = 0; i < sizeof(models) / sizeof(models[0]) && model == NONE; i++)
+	for (i = 0; i < model_count && model == NONE; i++)
 		model = h3_cache_find_tag(build->cache, 0x686C6D74UL, models[i]);
 	if (model == NONE || !h3_cache_tag_get(build->cache, model, &t) || !t.address ||
 		!h3_cache_block(build->cache, t.address + 0x88, 0xA4, &count, &info) || count < 1)
@@ -25761,15 +25765,11 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 	landings' times 0x2CC/0x2D0 and speeds 0x2D4..0x2E0, camera heights
 	0x2E8/0x2EC, collision heights 0x340/0x344, radius 0x348) */
 	{
-		static char const *const bipeds[] =
-		{
-			"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
-		};
 		struct h3_cache_tag b;
 		long tag = NONE;
 
-		for (i = 0; i < sizeof(bipeds) / sizeof(bipeds[0]) && tag == NONE; i++)
-			tag = h3_cache_find_tag(build->cache, 0x62697064UL, bipeds[i]);
+		for (i = 0; i < model_count && tag == NONE; i++)
+			tag = h3_cache_find_tag(build->cache, 0x62697064UL, models[i]);
 		if (tag != NONE && h3_cache_tag_get(build->cache, tag, &b) && b.address && !(getenv("HALO_H3_PLAYER_BIPED") && !atoi(getenv("HALO_H3_PLAYER_BIPED"))))
 		{
 			rules.have_biped = TRUE;
@@ -27930,9 +27930,11 @@ part_sandbox_done:
 				cyborg_mp != NONE ? "cyborg_mp" : "(no cyborg_mp biped: nothing)");
 		}
 		/* the player's Halo 3 damage rules (gameplay round 1) */
-		player_rules_write(build, &tags, instances, cyborg_mp);
+		player_rules_write(build, &tags, instances, cyborg_mp, FALSE);
 		if (sandbox)
 			h3_sandbox_players_graph(sandbox, &tags, instances, sandbox_first);
+		if (h3_sandbox_elite_biped(sandbox) != NONE)
+			player_rules_write(build, &tags, instances, sandbox_first + h3_sandbox_elite_biped(sandbox), TRUE);
 
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))

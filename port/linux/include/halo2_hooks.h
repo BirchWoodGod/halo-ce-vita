@@ -469,6 +469,10 @@ not the Vita), on an engine file's own line as HALO2's */
 /* a value with the mode, another without (hs.c: a Halo 2 level's scripts
 past Halo CE's 512 - Ark's 1024; 08b has 552) */
 #define HALO2_ELSE(with_mode, without) (with_mode)
+/* (first_person_weapons.c) a held weapon's definition as its holder sees it in first person: a Halo 3 level's Elite
+with his own arms and animations (h3_appearance.c), anyone else the weapon's own */
+#define HALO2_FIRST_PERSON_DEFINITION(weapon) (__extension__ ({ extern struct weapon_definition *h3_first_person_definition( \
+	struct weapon_datum const *); h3_first_person_definition(weapon); }))
 /* (main.c) the main menu's map: Halo 2's own main menu in Halo 2 mode,
 ui_map_name otherwise (halo2_mode.c, the shell) */
 #define HALO2_SHELL_MAP(ui_map_name) (__extension__ ({ char const *halo2_mode_shell_map(char const *); \
@@ -535,6 +539,7 @@ void platform_log(const char *format, ...);
 #define HALO2(...)
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
+#define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
 #define HALO2_SHELL_MAP(ui_map_name) (ui_map_name)
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0

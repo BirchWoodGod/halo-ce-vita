@@ -124,6 +124,11 @@ void h3_sandbox_players_graph(
 	unsigned long instances,
 	long first);
 
+/* the players' Elite's biped (index from the sandbox's first) where it has a
+collision model of its own, NONE otherwise */
+long h3_sandbox_elite_biped(
+	struct h3_sandbox const *sandbox);
+
 /* a made weapon's or vehicle's tag (index from the sandbox's first) by its
 Halo 3 tag path (or its last part), NONE if none is made - good after the
 gather */

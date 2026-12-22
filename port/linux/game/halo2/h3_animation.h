@@ -48,6 +48,13 @@ struct h3_animation_source *h3_animation_source_open(
 	struct h2_graph_source *source,
 	char *why,
 	long why_size);
+/* (with the graphs it inherits) */
+struct h3_animation_source *h3_animation_source_open_inheriting(
+	struct h3_cache *cache,
+	long jmad_tag,
+	struct h2_graph_source *source,
+	char *why,
+	long why_size);
 
 /* (h3 campaign) the graph whose animations jmad_tag plays: itself where it
 has animations of its own, else the one of its inheritance list (jmad 0x80,
