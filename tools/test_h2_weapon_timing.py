@@ -155,6 +155,21 @@ def test_melee_ready_again_by_the_strikes_frames():
     assert "HALO_H2_MELEE_READY_OLD" in text
 
 
+def blend_updates(seconds):
+    """Halo 2's blend counter: its seconds in updates, rounded, less the one it starts at"""
+    return max(int(seconds * 30.0 + 0.5), 1) - 1
+
+
+def test_the_first_person_blends_are_halo_2s_counts():
+    # (h2_dual_fp.c h2_fp_blend_frames: melee and reloads 0.1335 s, the rest
+    # - the grenade throw, posing, idle - 0.267 s; put_away is the Xbox's
+    # measured 6, fire and ready are cuts)
+    assert blend_updates(0.1335) == 3
+    assert blend_updates(0.267) == 7
+    text = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_fp.c")
+    assert "return kind == 0 ? 0 : kind == 1 ? 3 : kind == 3 ? 6 : 7;" in text
+
+
 def test_a_bolt_not_a_players_is_slower():
     # ("faster when owned by player": 1.5 times for a player's shot, the
     # difficulty's rate of fire value for anyone else's)
