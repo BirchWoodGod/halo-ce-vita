@@ -2739,7 +2739,8 @@ static void server_ops_load(
 }
 
 /* ops.txt written whole into a new file, then put in place of the old: a
-save that fails leaves the old list as it was */
+save that fails leaves the old list as it was. The file is its owner's alone
+to read */
 static boolean server_ops_save(
 	void)
 {
@@ -2751,6 +2752,9 @@ static boolean server_ops_save(
 	file = fopen(OPS_FILE_NEW, "wb");
 	if (!file)
 		return FALSE;
+	/* (read by the account the server runs as alone, as its roles and bans
+	files are; on Windows a file's access is its folder's) */
+	posix_stream_owner_only(file);
 	ok = TRUE;
 	for (index = 0; index < server_ops.count; index++)
 	{
