@@ -3023,6 +3023,10 @@ static void main_lost_map_private(
 		/* port: MCC's Iron skull: a dead solo player's level restarts (mcc_skulls.c) */
 		if (mcc_skulls_restart_on_death())
 			main_reset_map();
+		/* port: Firefight on an ODST level (h3_survival.h): a death takes one of the team's lives and the player is back at a
+		start, the game going on; with none left he stays dead, and the level's own scripts end the game */
+		HALO2(else if (__extension__ ({ boolean h3_survival_death(void); h3_survival_death(); }))
+			;)
 		else if (game_connection() != _game_connection_network_server)
 			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
 		else if (players_are_all_dead() || !main_coop_host_revert())

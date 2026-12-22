@@ -677,6 +677,10 @@ struct t1_task
 	short count, subtree, bodies, entered, most;
 	float strength, subtree_strength;
 	long active_since;
+	/* (Firefight, ODST's tasks: the seconds a task stays on once it turns on - sc100's hold_task holds a new wave three
+	seconds; 0 none - and whether that time is over, until the scripts reset the objective) */
+	float duration;
+	boolean timed_out;
 };
 
 struct t1_task_area
@@ -866,11 +870,21 @@ H2_ALIGN void h3_ai1_checkpoint(boolean restore)
 }
 
 /* (h3_campaign.c, the level's make) step 1 */
+boolean h3_level_odst(void);
+boolean h3_survival_asked(void);
 H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario)
 {
 	long zone_count = 0, objective_count = 0, group_count = 0, z, o, t, k;
 	unsigned long zones = 0, objectives = 0, groups = 0;
 	static int stood;
+	/* (Halo 3: ODST, Firefight only - its campaign is left as it was: the same blocks at ODST's places, each offset checked in
+	sc100.map. Zones 0x3C4, 0x3C each, firing positions 0x24, areas 0x30 (0xA8 each); squad groups 0x3AC, the objective at 0x26;
+	objectives 0x718, 0x24 each: zone 0x12, first task 0x14, tasks 0x18; a task 0xE8: movement to radius 8 higher, the scripts
+	and group filter 0x18 higher, its name on 0x1C higher) */
+	boolean odst = h3_level_odst() && h3_survival_asked();
+	unsigned long zone_size = odst ? 0x3CUL : 0x40UL, zone_positions = odst ? 0x24UL : 0x28UL, zone_areas = odst ? 0x30UL : 0x34UL;
+	unsigned long area_size = odst ? 0xA8UL : 0x6CUL, objective_size = odst ? 0x24UL : 0x14UL, task_size = odst ? 0xE8UL : 0xCCUL;
+	unsigned long task_early = odst ? 8UL : 0UL, task_scripts = odst ? 0x18UL : 0UL, task_late = odst ? 0x1CUL : 0UL;
 	long counts[5] = { 0, 0, 0, 0, 0 };    /* (tasks with a follow, with a condition, gates, exclusive, a berserk command script) */
 
 	/* (H2: a level made again for another BSP of the same mission keeps the run; its encounters' letters are the new
@@ -886,8 +900,8 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 	if (!stood)
 		stood = 1;
 	/* the zones: their areas and firing positions */
-	if (!h3_cache_block(cache, scenario + T1_SCNR_ZONES, 0x40, &zone_count, &zones) || zone_count < 1 || zone_count > T1_MAXIMUM_ZONES ||
-		!h3_cache_block(cache, scenario + T1_SCNR_OBJECTIVES, 0x14, &objective_count, &objectives) || objective_count < 1 ||
+	if (!h3_cache_block(cache, scenario + (odst ? 0x3C4UL : (unsigned long)T1_SCNR_ZONES), zone_size, &zone_count, &zones) || zone_count < 1 || zone_count > T1_MAXIMUM_ZONES ||
+		!h3_cache_block(cache, scenario + (odst ? 0x718UL : (unsigned long)T1_SCNR_OBJECTIVES), objective_size, &objective_count, &objectives) || objective_count < 1 ||
 		objective_count > T1_MAXIMUM_OBJECTIVES)
 	{
 		platform_log("h3 ai1: objectives: none read (zones %ld, objectives %ld)", zone_count, objective_count);
@@ -906,18 +920,18 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 	t1.zone_count = zone_count;
 	for (z = 0; z < zone_count; z++)
 	{
-		unsigned long zone = zones + 0x40UL * (unsigned long)z, positions = 0, areas = 0;
+		unsigned long zone = zones + zone_size * (unsigned long)z, positions = 0, areas = 0;
 		long position_count = 0, area_count = 0, a, f;
 
 		t1.zone_first_area[z] = t1.area_count;
-		if (!h3_cache_block(cache, zone + 0x34, 0x6C, &area_count, &areas))
+		if (!h3_cache_block(cache, zone + zone_areas, area_size, &area_count, &areas))
 			area_count = 0;
-		if (!h3_cache_block(cache, zone + 0x28, 0x28, &position_count, &positions))
+		if (!h3_cache_block(cache, zone + zone_positions, 0x28, &position_count, &positions))
 			position_count = 0;
 		for (a = 0; a < area_count && t1.area_count < T1_MAXIMUM_AREAS; a++)
 		{
 			struct t1_area *area = &t1.areas[t1.area_count++];
-			unsigned long at = areas + 0x6CUL * (unsigned long)a;
+			unsigned long at = areas + area_size * (unsigned long)a;
 
 			t1_text(cache, at, area->name, sizeof(area->name));
 			area->zone = (short)z;
@@ -935,13 +949,13 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 		}
 	}
 	/* the squad groups' initial objectives */
-	if (h3_cache_block(cache, scenario + T1_SCNR_GROUPS, 0x28, &group_count, &groups) && group_count > 0)
+	if (h3_cache_block(cache, scenario + (odst ? 0x3ACUL : (unsigned long)T1_SCNR_GROUPS), 0x28, &group_count, &groups) && group_count > 0)
 	{
 		t1.group_count = group_count < T1_MAXIMUM_GROUPS ? group_count : T1_MAXIMUM_GROUPS;
 		for (k = 0; k < t1.group_count; k++)
 		{
 			t1.group_parent[k] = h3_cache_read16(cache, groups + 0x28UL * (unsigned long)k + 0x20);
-			t1.group_objective[k] = h3_cache_read16(cache, groups + 0x28UL * (unsigned long)k + 0x24);
+			t1.group_objective[k] = h3_cache_read16(cache, groups + 0x28UL * (unsigned long)k + (odst ? 0x26UL : 0x24UL));
 		}
 	}
 	/* the objectives and their tasks */
@@ -949,19 +963,19 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 	for (o = 0; o < objective_count; o++)
 	{
 		struct t1_objective *objective = &t1.objectives[o];
-		unsigned long at = objectives + 0x14UL * (unsigned long)o, tasks = 0;
+		unsigned long at = objectives + objective_size * (unsigned long)o, tasks = 0;
 		long task_count = 0;
 		char const *name = h3_cache_string(cache, h3_cache_read32(cache, at));
 
 		snprintf(objective->name, sizeof(objective->name), "%s", name ? name : "?");
-		objective->zone = h3_cache_read16(cache, at + 4);
+		objective->zone = h3_cache_read16(cache, at + (odst ? 0x12UL : 4UL));
 		objective->first_task = t1.task_count;
-		if (!h3_cache_block(cache, at + 8, 0xCC, &task_count, &tasks))
+		if (!h3_cache_block(cache, at + (odst ? 0x18UL : 8UL), task_size, &task_count, &tasks))
 			task_count = 0;
 		for (t = 0; t < task_count && t1.task_count < T1_MAXIMUM_TASKS; t++)
 		{
 			struct t1_task *task = &t1.tasks[t1.task_count];
-			unsigned long e = tasks + 0xCCUL * (unsigned long)t, areas = 0;
+			unsigned long e = tasks + task_size * (unsigned long)t, areas = 0;
 			long area_count = 0, a;
 			short relative;
 
@@ -970,34 +984,35 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 			task->flags = (unsigned short)h3_cache_read16(cache, e + 0x00);
 			task->inhibit = (unsigned short)h3_cache_read16(cache, e + 0x02);
 			task->inhibit_difficulty = (unsigned short)h3_cache_read16(cache, e + 0x04);
-			task->movement = h3_cache_read16(cache, e + 0x06);
-			task->follow = h3_cache_read16(cache, e + 0x08);
-			task->follow_squad = h3_cache_read16(cache, e + 0x0A);
-			task->follow_radius = h3_cache_readf(cache, e + 0x0C);
-			task->entry_script = h3_cache_read16(cache, e + 0x70);
-			task->command_script = h3_cache_read16(cache, e + 0x72);
-			task->exhaustion_script = h3_cache_read16(cache, e + 0x74);
-			task->group_filter = h3_cache_read16(cache, e + 0x76);
-			name = h3_cache_string(cache, h3_cache_read32(cache, e + 0x88));
+			task->movement = h3_cache_read16(cache, e + task_early + 0x06);
+			task->follow = h3_cache_read16(cache, e + task_early + 0x08);
+			task->follow_squad = h3_cache_read16(cache, e + task_early + 0x0A);
+			task->follow_radius = h3_cache_readf(cache, e + task_early + 0x0C);
+			task->duration = odst ? h3_cache_readf(cache, e + 0x20) : 0.0f;
+			task->entry_script = h3_cache_read16(cache, e + task_scripts + 0x70);
+			task->command_script = h3_cache_read16(cache, e + task_scripts + 0x72);
+			task->exhaustion_script = h3_cache_read16(cache, e + task_scripts + 0x74);
+			task->group_filter = h3_cache_read16(cache, e + task_scripts + 0x76);
+			name = h3_cache_string(cache, h3_cache_read32(cache, e + task_late + 0x88));
 			snprintf(task->name, sizeof(task->name), "%s", name ? name : "?");
-			task->priority = h3_cache_read16(cache, e + 0x8C);
-			relative = h3_cache_read16(cache, e + 0x8E);
+			task->priority = h3_cache_read16(cache, e + task_late + 0x8C);
+			relative = h3_cache_read16(cache, e + task_late + 0x8E);
 			task->first_child = relative >= 0 && relative < task_count ? (short)(objective->first_task + relative) : (short)NONE;
-			relative = h3_cache_read16(cache, e + 0x90);
+			relative = h3_cache_read16(cache, e + task_late + 0x90);
 			task->next_sibling = relative >= 0 && relative < task_count ? (short)(objective->first_task + relative) : (short)NONE;
-			relative = h3_cache_read16(cache, e + 0x92);
+			relative = h3_cache_read16(cache, e + task_late + 0x92);
 			task->parent = relative >= 0 && relative < task_count ? (short)(objective->first_task + relative) : (short)NONE;
-			task->condition = h3_cache_read16(cache, e + 0xA0);
-			task->lifetime = h3_cache_read16(cache, e + 0xA2);
-			task->filter_flags = h3_cache_read16(cache, e + 0xA4);
-			task->filter = h3_cache_read16(cache, e + 0xA6);
-			task->capacity_min = h3_cache_read16(cache, e + 0xA8);
-			task->capacity_max = h3_cache_read16(cache, e + 0xAA);
-			task->maximum_bodies = h3_cache_read16(cache, e + 0xAC);
-			task->style = h3_cache_read16(cache, e + 0xAE);
-			task->minimum_strength = h3_cache_readf(cache, e + 0xB0);
+			task->condition = h3_cache_read16(cache, e + task_late + 0xA0);
+			task->lifetime = h3_cache_read16(cache, e + task_late + 0xA2);
+			task->filter_flags = h3_cache_read16(cache, e + task_late + 0xA4);
+			task->filter = h3_cache_read16(cache, e + task_late + 0xA6);
+			task->capacity_min = h3_cache_read16(cache, e + task_late + 0xA8);
+			task->capacity_max = h3_cache_read16(cache, e + task_late + 0xAA);
+			task->maximum_bodies = h3_cache_read16(cache, e + task_late + 0xAC);
+			task->style = h3_cache_read16(cache, e + task_late + 0xAE);
+			task->minimum_strength = h3_cache_readf(cache, e + task_late + 0xB0);
 			task->area_first = t1.task_area_count;
-			if (!h3_cache_block(cache, e + 0xB4, 0x0A, &area_count, &areas))
+			if (!h3_cache_block(cache, e + task_late + 0xB4, 0x0A, &area_count, &areas))
 				area_count = 0;
 			for (a = 0; a < area_count && t1.task_area_count < T1_MAXIMUM_TASK_AREAS; a++)
 			{
@@ -1024,7 +1039,7 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 		/* (the roots in the objective's own order - its first task, then the next-sibling links (the audit's L4); by index when
 		that chain is not whole) */
 		{
-			short first = h3_cache_read16(cache, at + 6), r;
+			short first = h3_cache_read16(cache, at + (odst ? 0x14UL : 6UL)), r;
 			int guard = 0;
 
 			if (first >= 0 && first < objective->task_count)
@@ -1300,6 +1315,10 @@ static void t1_activate(short task_index, boolean parent_active, short difficult
 		}
 		on = value != 0.0f;
 	}
+	if (on && task->active && task->duration > 0.0f && (float)((long)game_time_get() - task->active_since) >= 30.0f * task->duration)
+		task->timed_out = TRUE;
+	if (task->timed_out)
+		on = FALSE;
 	if (task->flags & T1_LATCH_OFF && task->went_off)
 		on = FALSE;
 	if (task->was_active && !on)
@@ -1658,6 +1677,34 @@ static void t1_run(long tick)
 		}
 	}
 	t1.evaluations++;
+}
+
+/* (h3_campaign.c, Firefight's ai_reset_objective: each wave's start) an objective's tasks - a task's own and those under it
+when one is named, NONE all - as they were before any actor came: off until their conditions turn them on again, none
+exhausted, used or timed out, no bodies counted. The actors keep their tasks until the next evaluation chooses again */
+H2_ALIGN void h3_ai1_objective_reset(long objective, long task)
+{
+	long t, first, count = 0;
+
+	if (!t1.loaded || objective < 0 || objective >= t1.objective_count || task >= t1.objectives[objective].task_count)
+		return;
+	first = t1.objectives[objective].first_task;
+	for (t = first; t < first + t1.objectives[objective].task_count; t++)
+	{
+		struct t1_task *k = &t1.tasks[t];
+		short up = (short)t;
+		int depth = 0;
+
+		for (; task != NONE && up != NONE && up != (short)(first + task) && depth < 32; depth++)
+			up = t1.tasks[up].parent;
+		if (task != NONE && up != (short)(first + task))
+			continue;
+		k->active = k->was_active = k->went_off = k->exhausted = k->used = k->timed_out = FALSE;
+		k->bodies = k->entered = k->most = 0;
+		count++;
+	}
+	if (a1.log)
+		platform_log("h3 ai1: objective %s reset by the scripts: %ld tasks", t1.objectives[objective].name, count);
 }
 
 /* (h3_campaign.c, an AI count of a task value: objective in the low 16 bits, the task in bits 16..28) its whole subtree's
@@ -2593,6 +2640,7 @@ boolean h3_ai1_keeps_awake(void) { return FALSE; }
 struct h3_cache;
 void h3_ai1_checkpoint(boolean restore) { (void)restore; }
 void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario) { (void)cache; (void)scenario; }
+void h3_ai1_objective_reset(long objective, long task) { (void)objective; (void)task; }
 boolean h3_ai1_writes_positions(void) { return FALSE; }
 boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value) { (void)ai_value; (void)what; (void)value; return FALSE; }
 struct real_point3d;

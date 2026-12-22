@@ -341,6 +341,7 @@ port/linux/game/halo2/h3_spec_player.c                              modes/halo2 
 port/linux/game/halo2/h3_spec_rules.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_spec_vehicles.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_spec_weapons.c                             modes/halo2       halo2
+port/linux/game/halo2/h3_survival.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_vehicles.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_water.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_weapons.c                                  modes/halo2       halo2
