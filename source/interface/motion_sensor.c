@@ -746,8 +746,10 @@ static void render_motion_sensor(
 
 	/* port: between ticks, the sweep where it is at the frame drawn, not
 	the tick (port/linux/game/render_interpolation.c) */
+	HALO2(extern boolean h3_hud_anims_sweep_hidden(void); /* port: on Halo 3's sensor its own ping instead, the sweep held at its end (h3_hud_anims.c) */)
 	rasterizer_hud_motion_sensor_blip_end(
 		&center_point,
+		HALO2(h3_hud_anims_sweep_hidden() ? 0.4f :)
 		render_interpolation_drawing() ?
 			motion_sensor_sweep_theta(render_interpolation_game_time_sec(game_time_get())) :
 			sweep_theta);

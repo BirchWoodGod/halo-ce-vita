@@ -320,6 +320,8 @@ source/interface/hud_messaging.c b42416194ce755e4
 source/interface/hud_messaging.c b6ecb587d0e02aa2
 source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/interface.c 5c95b63caed8bd54
+source/interface/motion_sensor.c 159a5f783a431d07
+source/interface/motion_sensor.c 6542d352a671bdb5
 source/interface/motion_sensor.c 92eee2dc16fe7c87
 source/interface/motion_sensor.c 9544f4209b67e96f
 source/interface/motion_sensor.c c8e3dc43def376c7

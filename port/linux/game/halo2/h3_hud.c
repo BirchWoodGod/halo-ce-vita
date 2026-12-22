@@ -53,9 +53,12 @@ font (h2_hud_font.inc): Halo 3's fonts are not in the maps.
 
 The helmet's curve is spec h3/render-hud.md PV-6 (h3_hud_warp).
 
-Not Halo 3's (stated): the widgets' animations (flashes, the sensor's ping,
-the dimming); scopes; the scoreboard, medals, messages, waypoints; the numbers'
-font; the blips are this engine's.
+The widgets' animations - the flashes, the sensor's ping, the dimming, a
+weapon's picture coming and going - are the map's own, played by
+h3_hud_anims.c (HALO_H3_HUD_ANIMS=0: none, each widget at rest as before).
+
+Not Halo 3's (stated): scopes; the scoreboard, medals, messages, waypoints;
+the numbers' font; the blips are this engine's.
 
 PC only (HALO_H3_HUD=0: this engine's HUD as before).
 */
@@ -67,6 +70,8 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_equipment.h"
 #include "h3_medals.h"
 #include "h3_forge_ui.h"
+#include "h3_hud_parts.h"
+#include "h3_hud_anims.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -280,6 +285,8 @@ struct chud_render
 	short output_color[6], output_scalar[6];
 };
 
+enum { CHUD_MADE_BEFORE = 6 };
+
 struct chud_item
 {
 	char name[32];
@@ -309,6 +316,20 @@ struct chud_item
 	float made_key[4];
 	boolean made;
 	boolean premultiplied;      /* (PV-1 stand-in) its texels made premultiplied in stored space: drawn src x 1 */
+	/* its animations (h3_hud_anims.c; NONE: not played), and its base flags (bit 3: its appearing is played again
+	when the weapon in hand changes) */
+	long anim;
+	unsigned char base_flags;
+	/* (an item an animation's flash shades: its textures made before, for other flash steps, kept to be drawn again -
+	a flash goes back and forth over the same few steps) */
+	struct
+	{
+		struct bitmap_data *texture;
+		long width, height, texture_width, texture_height;
+		float key[4];
+		boolean premultiplied;
+		unsigned long used;
+	} made_before[CHUD_MADE_BEFORE];
 };
 
 struct chud_widget
@@ -327,6 +348,7 @@ struct chud_definition
 	char name[64];
 	long first_widget, widget_count;
 	long low_clip, low_ammo;
+	long low_battery;           /* (the age cutoff: the battery's percent it is low from) */
 };
 
 struct chud_values
@@ -339,6 +361,11 @@ struct chud_values
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
 	float budget_fraction, budget_left;   /* (Forge's) */
+	/* (the animations', h3_hud_anims.c) the flash scalar of the widget being drawn, and the warnings that are on: the
+	bits of the state's words 0x24 (bit 1 the shields out, then a grenade kind with none left) and 0x26 (the weapon's:
+	bit 0 few rounds loaded, 1 none, 2 few spare, 3 none, 4 the battery low, 5 empty, 6 too hot) a widget flashes by */
+	float flash;
+	unsigned short warnings[2];
 };
 
 static struct
@@ -483,11 +510,16 @@ static void h3_hud_discard(void)
 
 	for (i = 0; i < h3_hud.item_count; i++)
 	{
+		int k;
+
 		texture_free(h3_hud.items[i].texture);
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+			texture_free(h3_hud.items[i].made_before[k].texture);
 		free(h3_hud.items[i].texels);
 		free(h3_hud.items[i].crop);
 	}
 	texture_free(h3_hud.white);
+	h3_hud_anims_discard();
 	memset(&h3_hud, 0, sizeof(h3_hud));
 	h3_hud.scenario_index = NONE;
 }
@@ -683,6 +715,7 @@ static long definition_read(struct h3_cache *cache, long tag)
 	d->first_widget = h3_hud.widget_count;
 	d->low_clip = (long)h3_cache_read32(cache, t.address + 0xC);
 	d->low_ammo = (long)h3_cache_read32(cache, t.address + 0x10);
+	d->low_battery = (long)h3_cache_read32(cache, t.address + 0x14);
 	for (i = 0; i < count && h3_hud.widget_count < CHUD_MAXIMUM_WIDGETS; i++)
 	{
 		unsigned long at = widgets + CHUD_WIDGET_SIZE * (unsigned long)i, elements;
@@ -730,6 +763,15 @@ static long definition_read(struct h3_cache *cache, long tag)
 				}
 				placement_read(cache, ia + 0x14, &item->placement);
 				item->hidden = animation_hides(cache, ia + 0x20);
+				{
+					unsigned char const *base = h3_cache_at(cache, ia + 6, 1);
+
+					item->base_flags = base ? base[0] : 0;
+				}
+				/* (its animations played, they show and hide it) */
+				item->anim = h3_hud.odst ? NONE : h3_hud_anims_read(cache, ia + 0x20, item->name);
+				if (item->anim != NONE)
+					item->hidden = FALSE;
 				item->rest_alpha = 1.0f;
 				/* (PV-2: a widget's alpha scale (constant c31.w, 0.25 on the helmet's edges) scales the sprite's alpha.
 				INFERRED: that c31.w is the last key of the alpha block of the item's second animation, as ODST's
@@ -1363,11 +1405,32 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_HEAT: return 255.0f * values->heat;
 	case CHUD_INPUT_BATTERY: return 100.0f * values->battery;
 	case CHUD_INPUT_AUTOAIM: return values->autoaim;
+	/* (a pickup's number - the count's twin that swells and fades -: what the pickup gave) */
+	case CHUD_INPUT_PICKUP: return h3_hud_anims_enabled() ? (float)h3_hud_anims_gained(values->grenade) : 0.0f;
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
 	default: return 0.0f;
 	}
+}
+
+/* an input as a share of its whole (0..1): what an animation driven by it is
+played at */
+static float input_fraction(short input, struct chud_values const *values)
+{
+	float value = input_value(input, values);
+
+	switch (input)
+	{
+	case CHUD_INPUT_SHIELD:
+	case CHUD_INPUT_SHIELD_PREVIOUS:
+	case CHUD_INPUT_BODY:
+	case CHUD_INPUT_HEAT:
+	case CHUD_INPUT_BUDGET_FRACTION: value /= 255.0f; break;
+	case CHUD_INPUT_BATTERY: value /= 100.0f; break;
+	default: break;
+	}
+	return PIN(value, 0.0f, 1.0f);
 }
 
 static float output_scalar(struct chud_render const *render, int k, struct chud_values const *values)
@@ -1380,6 +1443,9 @@ static float output_scalar(struct chud_render const *render, int k, struct chud_
 		return input_value(render->range_input, values);
 	if (which >= 2 && which <= 5)
 		return render->local_scalar[which - 2];
+	/* (6: the widget's animations' flash) */
+	if (which == 6)
+		return values->flash;
 	return 0.0f;
 }
 
@@ -1478,6 +1544,20 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 			for (k = 0; k < 3; k++)
 				out[k] = c[k];
 			out[3] = t[3] * scalar[3];
+		}
+		/* (a meter whose second scalar is its animations' flash: the bullets, the red glow behind a weapon's panel, the
+		shield bar's bleed. The flash brings the empty part to the fourth colour, the flash colour, and from the empty
+		alpha to full - the spent rounds flash solid red while the rounds left stay blue. A sprite whose empty colour
+		is already its flash colour - a glow that is a flash and nothing else - keeps its empty alpha: the original's
+		glow is faint) */
+		if (render->output_scalar[1] == 6 && scalar[1] > 0.0f && !(255.0f * t[2] - scalar[0] < 0.5f) &&
+			render->output_color[2] != render->output_color[3])
+		{
+			float flash = scalar[1] > 1.0f ? 1.0f : scalar[1];
+
+			for (k = 0; k < 3; k++)
+				out[k] += (d[k] - out[k]) * flash;
+			out[3] = t[3] * (scalar[3] + (1.0f - scalar[3]) * flash);
 		}
 		break;
 	case CHUD_SHADER_METER_SHIELD:
@@ -1602,13 +1682,70 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	for (k = 0; k < 6; k++)
 		scalar[k] = output_scalar(&item->render, k, values);
 	/* (what the texture depends on: a meter's amounts, by the 255th) */
-	key[0] = dynamic ? floorf(scalar[0] + 0.5f) : 0.0f;
-	key[1] = dynamic ? floorf(scalar[1] + 0.5f) : 0.0f;
+	/* (a scalar that is the animations' flash is kept as it comes: definition_draw gives it by the sixteenth) */
+	key[0] = dynamic ? (item->render.output_scalar[0] == 6 ? scalar[0] : floorf(scalar[0] + 0.5f)) : 0.0f;
+	key[1] = dynamic ? (item->render.output_scalar[1] == 6 ? scalar[1] : floorf(scalar[1] + 0.5f)) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
-	key[3] = 0.0f;
+	key[3] = dynamic ? values->flash : 0.0f;
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;
+	/* (shaded by an animation's flash: a texture made before for these values is drawn again, and the one made last
+	kept for later in the place of the one longest unused) */
+	if (dynamic && (item->render.output_scalar[0] == 6 || item->render.output_scalar[1] == 6 || item->render.output_scalar[4] == 6))
+	{
+		static unsigned long uses;
+		int found = -1, spare = 0;
+
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+		{
+			if (item->made_before[k].texture && item->made_before[k].width == width && item->made_before[k].height == height &&
+				!memcmp(key, item->made_before[k].key, sizeof(key)) && item->made_before[k].premultiplied == premultiplied)
+			{
+				found = k;
+			}
+			if (item->made_before[k].used < item->made_before[spare].used)
+				spare = k;
+		}
+		if (found >= 0)
+			spare = found;
+		if (found >= 0 || (item->made && item->texture))
+		{
+			struct bitmap_data *texture = item->made_before[spare].texture;
+			long w = item->made_before[spare].width, h = item->made_before[spare].height;
+			long t_w = item->made_before[spare].texture_width, t_h = item->made_before[spare].texture_height;
+			boolean was_premultiplied = item->made_before[spare].premultiplied;
+			float was_key[4];
+
+			memcpy(was_key, item->made_before[spare].key, sizeof(was_key));
+			item->made_before[spare].texture = item->made ? item->texture : NULL;
+			item->made_before[spare].width = item->made_width;
+			item->made_before[spare].height = item->made_height;
+			item->made_before[spare].texture_width = item->texture_width;
+			item->made_before[spare].texture_height = item->texture_height;
+			memcpy(item->made_before[spare].key, item->made_key, sizeof(item->made_key));
+			item->made_before[spare].premultiplied = item->premultiplied;
+			item->made_before[spare].used = ++uses;
+			if (!item->made && item->texture)
+				texture_free(item->texture);
+			if (found >= 0)
+			{
+				item->texture = texture;
+				item->made = TRUE;
+				item->made_width = w;
+				item->made_height = h;
+				item->texture_width = t_w;
+				item->texture_height = t_h;
+				memcpy(item->made_key, was_key, sizeof(item->made_key));
+				item->premultiplied = was_premultiplied;
+				return TRUE;
+			}
+			/* (the one let go to make room) */
+			texture_free(texture);
+			item->texture = NULL;
+			item->made = FALSE;
+		}
+	}
 	scalar[0] = dynamic ? key[0] : scalar[0];
 	scalar[1] = dynamic ? key[1] : scalar[1];
 	while (tw < width + 1)
@@ -1725,6 +1862,25 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
 
+/* (the animations', h3_hud_anims.c: definition_draw sets them for a sprite and puts them back) the window of its
+texture a sprite is drawn with - where it starts and its share, across and down - and its turn (radians, clockwise)
+about a point of the canvas */
+static float item_window[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+static float item_turn[3];
+
+/* a sprite's corner on the screen: turned, then through the curve */
+static void item_corner(float x, float y, float *out_x, float *out_y)
+{
+	if (item_turn[0] != 0.0f)
+	{
+		float dx = x - item_turn[1], dy = y - item_turn[2], c = cosf(item_turn[0]), n = sinf(item_turn[0]);
+
+		x = item_turn[1] + dx * c - dy * n;
+		y = item_turn[2] + dx * n + dy * c;
+	}
+	h3_hud_warp(x, y, out_x, out_y);
+}
+
 /* a rectangle of the canvas drawn with an item's texture, in strips across
 so that it follows the curve */
 static void item_draw_rectangle(struct chud_item const *item, float x0, float y0, float x1, float y1, boolean mirror_x, boolean mirror_y,
@@ -1741,13 +1897,15 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		float f0 = (float)s / (float)strips, f1 = (float)(s + 1) / (float)strips;
 		float xa = x0 + (x1 - x0) * f0, xb = x0 + (x1 - x0) * f1;
 		float corners[4][2];
-		float ua = (mirror_x ? 1.0f - f0 : f0) * u_most, ub = (mirror_x ? 1.0f - f1 : f1) * u_most;
+		float ua = (item_window[0] + item_window[2] * (mirror_x ? 1.0f - f0 : f0)) * u_most;
+		float ub = (item_window[0] + item_window[2] * (mirror_x ? 1.0f - f1 : f1)) * u_most;
+		float va = item_window[1] * v_most, vb = (item_window[1] + item_window[3]) * v_most;
 
-		h3_hud_warp(xa, y0, &corners[0][0], &corners[0][1]);
-		h3_hud_warp(xb, y0, &corners[1][0], &corners[1][1]);
-		h3_hud_warp(xb, y1, &corners[2][0], &corners[2][1]);
-		h3_hud_warp(xa, y1, &corners[3][0], &corners[3][1]);
-		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? v_most : 0.0f, ub, mirror_y ? 0.0f : v_most, color, item->premultiplied);
+		item_corner(xa, y0, &corners[0][0], &corners[0][1]);
+		item_corner(xb, y0, &corners[1][0], &corners[1][1]);
+		item_corner(xb, y1, &corners[2][0], &corners[2][1]);
+		item_corner(xa, y1, &corners[3][0], &corners[3][1]);
+		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
 	}
 }
 
@@ -1869,7 +2027,7 @@ static float text_width(char const *text, float height)
 
 	for (; *text; text++)
 	{
-		int wanted = *text == '$' ? 'S' : (unsigned char)*text;
+		int wanted = *text == '$' ? 'S' : *text == '+' ? '-' : (unsigned char)*text;
 		long i;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
@@ -1900,7 +2058,9 @@ static void text_draw(char const *text, float x, float y, float height, float co
 		long glyph = NONE, i, s;
 		/* (round 14: the font has no '$' - Forge's money, "$487" -: its S with a bar through it) */
 		boolean dollar = *text == '$';
-		int wanted = dollar ? 'S' : (unsigned char)*text;
+		/* (nor a '+' - a pickup's "+96" -: its '-' with an upright bar of the same length through the middle) */
+		boolean plus = *text == '+';
+		int wanted = dollar ? 'S' : plus ? '-' : (unsigned char)*text;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
 		{
@@ -1919,6 +2079,14 @@ static void text_draw(char const *text, float x, float y, float height, float co
 
 				stroke_draw(x + a[0] * height, y + a[1] * height, x + b[0] * height, y + b[1] * height, half, color, premultiplied);
 			}
+		}
+		if (plus && h2_font_glyphs[glyph].stroke_count > 0 && h2_font_strokes[h2_font_glyphs[glyph].first_stroke].count >= 2)
+		{
+			long first = h2_font_strokes[h2_font_glyphs[glyph].first_stroke].first;
+			float const *a = h2_font_points[first], *b = h2_font_points[first + 1];
+			float middle_x = x + 0.5f * (a[0] + b[0]) * height, middle_y = y + 0.5f * (a[1] + b[1]) * height, reach = 0.5f * fabsf(b[0] - a[0]) * height;
+
+			stroke_draw(middle_x, middle_y - reach, middle_x, middle_y + reach, half, color, premultiplied);
 		}
 		if (dollar)
 		{
@@ -2193,19 +2361,24 @@ static void definition_draw(short local_player_index, long definition, struct ch
 {
 	struct chud_definition const *d = &h3_hud.definitions[definition];
 	boolean log = h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 60) == 0;
+	/* (the widgets' animations played, h3_hud_anims.c: a widget whose states do not hold is still asked - it may
+	be leaving) */
+	boolean animated = h3_hud_anims_enabled() && !h3_hud.odst;
 	long w, i;
 
 	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
 	{
 		struct chud_widget const *widget = &h3_hud.widgets[w];
+		boolean widget_shown;
 
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
-		if (!strncmp(widget->name, "init_wipe", 9))
+		if (!animated && !strncmp(widget->name, "init_wipe", 9))
 			continue;
 		/* (ODST: the widgets that "die on active" are its start-up lines) */
 		if (h3_hud.odst && (widget->base_flags & 1))
 			continue;
-		if (!state_holds(widget->state, values->state))
+		widget_shown = state_holds(widget->state, values->state);
+		if (!widget_shown && !animated)
 		{
 			if (log)
 				platform_log("h3 hud: %s/%s: not in this state", d->name, widget->name);
@@ -2218,20 +2391,50 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
 		{
 			struct chud_item *item = &h3_hud.items[i];
-			float x, y, scale[2], alpha = 1.0f;
+			float x, y, scale[2], alpha = 1.0f, grow[2] = { 1.0f, 1.0f };
+			struct h3_hud_anim_pose pose;
+			boolean posed = FALSE;
 
-			if (!item_wanted(widget, item) || !state_holds(item->state, values->state) || !item_point(widget, item, &x, &y, scale))
+			if (!item_wanted(widget, item) || (!animated && !state_holds(item->state, values->state)) || !item_point(widget, item, &x, &y, scale))
 				continue;
 			if (h3_hud1_pass && (h3_hud1_pass == 1) != h3_hud1_scope_item(widget, item))
 				continue;
 			/* (hud1, tests only: HALO_HUD1_NO_MASK=1 the scopes' masks not drawn - their darkening measured against it) */
 			if ((item->flags & 7) == 7 && h3_hud_setting("HALO_HUD1_NO_MASK"))
 				continue;
+			values->flash = 0.0f;
+			/* (its animations: where they put it, how large and how clear, its flash; a scope's parts come as
+			hud1_zoom.c times them, not by their own) */
+			if (animated && item->anim != NONE && !(h3_hud1_enabled() && h3_hud1_scope_item(widget, item)))
+			{
+				float externals[2];
+				float const *parent = !item->placement.present || item->placement.anchor == CHUD_ANCHOR_PARENT ? widget->placement.scale : grow;
+				boolean flashing = (((item->state[CHUD_STATE_GRENADES] | widget->state[CHUD_STATE_GRENADES]) & values->warnings[0]) ||
+					((item->state[CHUD_STATE_AMMUNITION] | widget->state[CHUD_STATE_AMMUNITION]) & values->warnings[1]));
+
+				externals[0] = input_fraction(item->render.input, values);
+				externals[1] = input_fraction(item->render.range_input, values);
+				if (!h3_hud_anims_widget(item->anim, widget_shown && state_holds(item->state, values->state), flashing, values->grenade, externals,
+					(item->base_flags & 8) != 0, (widget->base_flags & 1) != 0, &pose))
+					continue;
+				posed = TRUE;
+				/* (its position is to the right and up) */
+				x += pose.position[0] * parent[0];
+				y -= pose.position[1] * parent[1];
+				grow[0] = fabsf(pose.scale[0]);
+				grow[1] = fabsf(pose.scale[1]);
+				alpha = pose.alpha;
+				values->flash = floorf(16.0f * PIN(pose.flash, 0.0f, 1.0f) + 0.5f) / 16.0f;
+			}
+			else if (!widget_shown || !state_holds(item->state, values->state))
+				continue;
 			/* (a grenade kind the player has none of: dimmed - Halo 3's
 			"dim_lines" animation, here a plain third) */
-			if (values->grenade != NONE && values->grenade_counts[values->grenade] <= 0)
+			else if (values->grenade != NONE && values->grenade_counts[values->grenade] <= 0)
 				alpha = 0.35f;
-			if (h3_hud.odst)
+			if (posed)
+				;
+			else if (h3_hud.odst)
 				alpha *= item->rest_alpha;
 			/* (PV-2: the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
 			read from is INFERRED, see animation_rest_read's caller. INFERRED: the meters keep none (PV-3 / PV-4 name no scale,
@@ -2244,6 +2447,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			{
 				char text[16];
 				float value = input_value(item->render.input, values);
+
+				scale[0] *= grow[0];
+				scale[1] *= grow[1];
 
 				/* (a number: the strings' "chud_out_a" is the input's value; the
 				pickups' counts are not shown) */
@@ -2281,7 +2487,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 						output_color(&item->render, 0), alpha);
 					continue;
 				}
-				if (item->render.input == CHUD_INPUT_PICKUP || item->render.input == CHUD_INPUT_ZERO)
+				if ((item->render.input == CHUD_INPUT_PICKUP && !posed) || item->render.input == CHUD_INPUT_ZERO)
 					continue;
 				snprintf(text, sizeof(text), "%ld", (long)(value + 0.5f));
 				/* (Forge's money left: "$2317", as Halo 3's budget meter) */
@@ -2295,6 +2501,39 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				if (definition == h3_hud.sandbox_definition && item->render.input == CHUD_INPUT_BUDGET_LEFT)
 					text_draw(text, x - text_width(text, 9.0f * fabsf(scale[1])), y - 9.0f * fabsf(scale[1]), 9.0f * fabsf(scale[1]),
 						output_color(&item->render, 0), alpha);
+				/* (a pickup's "+N": grown about the middle of the text as it is at rest) */
+				else if (item->render.input == CHUD_INPUT_PICKUP)
+				{
+					float rest = 9.0f * fabsf(scale[1]) / grow[1], tall = 9.0f * fabsf(scale[1]);
+					float middle_x, middle_y;
+
+					float const *rgb = output_color(&item->render, 0);
+					float faded[3];
+					int c;
+
+					snprintf(text, sizeof(text), "+%ld", (long)(value + 0.5f));
+					middle_x = x + 0.5f * text_width(text, rest);
+					middle_y = y + 6.0f * scale[1] / grow[1] + 0.5f * rest;
+					/* (it fades out as the original's does, its shown colour by its alpha over what is behind: the colour
+					whose stored value, premultiplied, is alpha x the stored value of its own) */
+					for (c = 0; c < 3; c++)
+					{
+						float low = 0.0f, high = rgb[c], goal = alpha * hud_encode(rgb[c]);
+						int step;
+
+						for (step = 0; step < 20 && alpha > 0.0f && hud_premultiplied() && h3_hud_gamma(); step++)
+						{
+							float mid = 0.5f * (low + high);
+
+							if (hud_encode(alpha * mid) < goal)
+								low = mid;
+							else
+								high = mid;
+						}
+						faded[c] = alpha > 0.0f && hud_premultiplied() && h3_hud_gamma() ? 0.5f * (low + high) : rgb[c];
+					}
+					text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, faded, alpha);
+				}
 				else
 					text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
 				if (log)
@@ -2302,7 +2541,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			}
 			else
 			{
-				float wide = (float)item->crop_width * fabsf(scale[0]), high = (float)item->crop_height * fabsf(scale[1]);
+				/* (its animations' scale is about its point; its texture is made at its size at rest) */
+				float wide = (float)item->crop_width * fabsf(scale[0]) * grow[0], high = (float)item->crop_height * fabsf(scale[1]) * grow[1];
 				float x0 = x - 0.5f * (item->placement.origin[0] + 1.0f) * wide, y0 = y - 0.5f * (item->placement.origin[1] + 1.0f) * high;
 
 				if (h3_hud.odst && item->slides && item->crop)
@@ -2313,8 +2553,29 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					item_draw_window(item, x0, y0, x0 + wide, y0 + high, input_value(item->render.input, values), alpha);
 					continue;
 				}
-				if (!item->crop || !item_bake(item, values, (long)(wide * h3_hud.view_scale + 0.5f), (long)(high * h3_hud.view_scale + 0.5f)))
-					continue;
+				{
+					/* (the time the sprites' making takes, for the animations' log: a flash makes its sprite again) */
+					double made = h3_hud_anims_clock();
+					boolean baked = item->crop && item_bake(item, values, (long)(wide / grow[0] * h3_hud.view_scale + 0.5f),
+						(long)(high / grow[1] * h3_hud.view_scale + 0.5f));
+
+					h3_hud_anims_measure(made);
+					if (!baked)
+						continue;
+				}
+				if (posed)
+				{
+					item_turn[0] = pose.rotation[0];
+					item_turn[1] = x;
+					item_turn[2] = y;
+					if (pose.textured)
+					{
+						item_window[0] = PIN(pose.texture_offset[0], 0.0f, 1.0f);
+						item_window[1] = PIN(pose.texture_offset[1], 0.0f, 1.0f);
+						item_window[2] = PIN(pose.texture_scale[0], 0.0f, 1.0f - item_window[0]);
+						item_window[3] = PIN(pose.texture_scale[1], 0.0f, 1.0f - item_window[1]);
+					}
+				}
 				item_draw_rectangle(item, x0, y0, x0 + wide, y0 + high, scale[0] < 0.0f, scale[1] < 0.0f, alpha);
 				/* (flag 0: drawn again mirrored about its point - the helmet's
 				other corner) */
@@ -2334,6 +2595,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				}
 				if (h3_hud1_enabled() && (item->flags & 7) == 7)
 					item_draw_beyond(item, x0, y0, wide, high, 2.0f * x, 2.0f * y, alpha);
+				item_turn[0] = 0.0f;
+				item_window[0] = item_window[1] = 0.0f;
+				item_window[2] = item_window[3] = 1.0f;
 				if (log)
 					platform_log("h3 hud: %s/%s/%s: shader %d at %.1f %.1f, %.0f x %.0f (sprite %ldx%ld), input %d range %d scalars %d %d %d %d %d %d",
 						d->name, widget->name, item->name, (int)item->render.shader, x0, y0, wide, high, item->crop_width, item->crop_height,
@@ -2349,7 +2613,10 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					h3_hud_warp(x0 + 0.5f * wide, y0 + 0.5f * high, &sx, &sy);
 					point.x = (short)(sx + 0.5f);
 					point.y = (short)(sy + 0.5f);
+					/* (the map's ping is played: the engine's sweep is not drawn over it) */
+					h3_hud_anims_sensor(animated);
 					motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
+					h3_hud_anims_sensor(FALSE);
 					/* (a radar jammer's false contacts, h3_equipment.c: the
 					disc's own points, the enemy's red) */
 					{
@@ -2437,6 +2704,19 @@ static boolean weapon_draw(short local_player_index, long weapon_index, struct c
 	/* (the weapon's kind of ammunition: rounds - bits 0 and 1 -, or a battery
 	- 4, 5 and 6; what Halo 3 sets of these when is the game's own) */
 	values->state[CHUD_STATE_AMMUNITION] = magazine ? 0x0003 : 0x0070;
+	/* (the animations': the weapon's warnings, and a pickup of rounds for it) */
+	if (h3_hud_anims_enabled() && !h3_hud.odst)
+	{
+		struct chud_definition const *d = &h3_hud.definitions[hud];
+
+		h3_hud_anims_weapon(weapon_index, (long)weapon->weapon.magazines[0].rounds_loaded + (long)weapon->weapon.magazines[0].rounds_total);
+		values->warnings[1] = (unsigned short)(magazine ?
+			(values->clip <= (float)d->low_clip ? 0x0001 : 0) | (values->clip <= 0.0f ? 0x0002 : 0) |
+			(values->total <= (float)d->low_ammo ? 0x0004 : 0) | (values->total <= 0.0f ? 0x0008 : 0) :
+			(100.0f * values->battery <= (float)d->low_battery ? 0x0010 : 0) | (values->battery <= 0.0f ? 0x0020 : 0) |
+			((weapon->weapon.flags & 1) ? 0x0040 : 0));
+		values->state[CHUD_STATE_AUTOAIM] = (unsigned short)(0x0001 | ((h3_hud_anims_pickups() & 0x10) ? 0x0002 : 0));
+	}
 	definition_draw(local_player_index, hud, values);
 	return TRUE;
 }
@@ -2521,6 +2801,23 @@ int h3_hud_draw(
 	left_weapon_index = dual_wield_left_weapon(unit_index);
 	if (unit->unit.current_weapon_index != NONE)
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+	/* (the animations': the HUD made anew for another unit, the pickups, and the warnings widgets flash by - the
+	shields out, each grenade kind with none left: the 360's bits 2..5 of their word, MCC's 8..11) */
+	if (!h3_hud.odst)
+		h3_hud_anims_begin(local_player_index, unit_index, weapon_index, values.grenade_counts);
+	if (h3_hud_anims_enabled() && !h3_hud.odst)
+	{
+		short kind;
+
+		values.warnings[0] = (unsigned short)(values.shield <= 0.0f ? 0x0002 : 0);
+		for (kind = 0; kind < 4; kind++)
+		{
+			if (values.grenade_counts[kind] <= 0)
+				values.warnings[0] |= (unsigned short)((h3_hud.x360 ? 0x0004 : 0x0100) << kind);
+		}
+		/* (the word a grenade's pickup shows its count's twin by) */
+		values.state[0x14 / 2] = (unsigned short)(h3_hud_anims_pickups() & 0x000F);
+	}
 
 	values.body = PIN(unit->object.body_vitality, 0.0f, 1.0f);
 	{
@@ -2556,7 +2853,10 @@ int h3_hud_draw(
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
 	everything the Spartan's HUD shows in play; bit 8 the helmet's edges, which
 	the tag test shows in the campaign and not in a multiplayer game) */
-	values.state[CHUD_STATE_UNIT] = (unsigned short)(0x0001 | 0x0080 | 0x8000 | (campaign ? 0x0100 : 0) |
+	/* (with the animations played bit 8, first person, in a multiplayer game too: the helmet's edges dim from full to
+	their rest at the spawn, and the start-up wipe runs, as on the original's multiplayer levels) */
+	values.state[CHUD_STATE_UNIT] = (unsigned short)(0x0001 | 0x0080 | 0x8000 |
+		(campaign || (h3_hud_anims_enabled() && !h3_hud.odst) ? 0x0100 : 0) |
 		(unit->unit.current_grenade_index >= 0 && unit->unit.current_grenade_index < 4 ? 0x0004 << unit->unit.current_grenade_index : 0));
 	values.state[CHUD_STATE_AUTOAIM] = 0x0001;
 	values.state[CHUD_STATE_LOCK] = 0x0001;
@@ -2639,6 +2939,7 @@ int h3_hud_draw(
 			{
 				values.state[CHUD_STATE_WEAPON_PLACE] = 0;
 				values.state[CHUD_STATE_AMMUNITION] = 0;
+				values.warnings[1] = 0;
 				definition_draw(local_player_index, h3_hud.weapons[k].definition, &values);
 				break;
 			}
@@ -2690,8 +2991,117 @@ int h3_hud_sandbox_draw(
 	values.state[CHUD_STATE_SANDBOX] = (unsigned short)(sandbox_state | (budget > 0.0f ? 0x0010 : 0));
 	values.budget_fraction = budget > 0.0f ? PIN(spent / budget, 0.0f, 1.0f) : 0.0f;
 	values.budget_left = budget > spent ? budget - spent : 0.0f;
+	if (h3_hud_anims_enabled())
+		h3_hud_anims_begin(local_player_index, NONE, NONE, values.grenade_counts);
 	definition_draw(local_player_index, h3_hud.sandbox_definition, &values);
 	return TRUE;
 }
 
 #endif
+
+/* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
+
+boolean h3_hud_parts_ready(void)
+{
+	return h3_hud.loaded && !h3_hud.odst;
+}
+
+unsigned long h3_hud_parts_serial(void)
+{
+	return h3_hud_load_serial;
+}
+
+struct h3_cache *h3_hud_parts_cache(void)
+{
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	char why[H3_CACHE_WHY_SIZE];
+
+	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
+		return NULL;
+	why[0] = 0;
+	return h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+}
+
+float h3_hud_parts_width(void)
+{
+	return h3_hud.view_width;
+}
+
+float h3_hud_parts_height(void)
+{
+	return h3_hud.view_height;
+}
+
+float h3_hud_parts_scale(void)
+{
+	return h3_hud.view_scale;
+}
+
+void h3_hud_parts_point(float x, float y, boolean curved, float *screen_x, float *screen_y)
+{
+	if (curved)
+	{
+		h3_hud_warp(x, y, screen_x, screen_y);
+	}
+	else
+	{
+		*screen_x = x * h3_hud.view_scale;
+		*screen_y = y * h3_hud.view_scale;
+	}
+}
+
+float const *h3_hud_parts_global_color(short index)
+{
+	return h3_hud.colors[index >= 0 && index < (short)NUMBEROF(h3_hud.colors) ? index : 0];
+}
+
+struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra)
+{
+	return texture_new(width, height, bgra);
+}
+
+void h3_hud_parts_texture_update(struct bitmap_data *bitmap, unsigned char const *bgra)
+{
+	texture_update(bitmap, bgra);
+}
+
+void h3_hud_parts_texture_free(struct bitmap_data *bitmap)
+{
+	texture_free(bitmap);
+}
+
+void h3_hud_parts_quad(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied)
+{
+	if (!bitmap)
+	{
+		bitmap = h3_hud.white;
+		u0 = v0 = u1 = v1 = 0.5f;
+	}
+	if (bitmap)
+		quad_draw(bitmap, corners, u0, v0, u1, v1, color, premultiplied);
+}
+
+void h3_hud_parts_rectangle(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+	pixel32 color, boolean curved)
+{
+	float corners[4][2];
+
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	h3_hud_parts_point(x0, y0, curved, &corners[0][0], &corners[0][1]);
+	h3_hud_parts_point(x1, y0, curved, &corners[1][0], &corners[1][1]);
+	h3_hud_parts_point(x1, y1, curved, &corners[2][0], &corners[2][1]);
+	h3_hud_parts_point(x0, y1, curved, &corners[3][0], &corners[3][1]);
+	h3_hud_parts_quad(bitmap, (float const (*)[2])corners, u0, v0, u1, v1, color, FALSE);
+}
+
+float h3_hud_parts_text_width(char const *text, float height)
+{
+	return text_width(text, height);
+}
+
+void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha)
+{
+	text_draw(text, x, y, height, rgb, alpha);
+}

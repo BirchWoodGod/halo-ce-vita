@@ -1842,6 +1842,12 @@ static boolean gp_test_command(char const *command)
 			unit->object.body_vitality = MAX(0.0f, unit->object.body_vitality - left / unit->object.maximum_body_vitality);
 		platform_log("gp: hurt %.2f: shield %.4f body %.4f", points, unit->object.shield_vitality, unit->object.body_vitality);
 	}
+	else if (sscanf(command, "stun %ld", &n) == 1)
+	{
+		/* ("stun N": the shield kept from recharging N ticks, as after a hit - the HUD's empty-shield flash) */
+		unit->object.shield_stun_ticks = (short)n;
+		platform_log("gp %ld: shield stunned %ld ticks", (long)game_time_get(), n);
+	}
 	else if (!strncmp(command, "blast ", 6))
 	{
 		/* ("blast NAME DISTANCE": the damage effect so named exploding that
