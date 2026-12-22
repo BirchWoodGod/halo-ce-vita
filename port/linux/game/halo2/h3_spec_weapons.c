@@ -829,6 +829,12 @@ static struct
 engine's its part into the surface. A spike (24.5 units a second, a bounce between 20 and 30) aimed 8 to 50 degrees down at
 The Pit's floor bounces every time in the game; by the part into the surface, 3 to 19, none did. The speed it had as the
 update began: one that slows below its bound within the update of the hit bounces still */
+static struct
+{
+	long projectile_index;
+	real speed, update_speed;    /* (at the surface; as the update began) */
+} sw_impact = { NONE, 0.0f, 0.0f };
+
 real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity)
 {
 	struct object_datum *projectile;
@@ -837,7 +843,32 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	if (!h3_spec_rules() || !(projectile = object_try_and_get(projectile_index)))
 		return impact_velocity;
 	speed = magnitude3d(velocity);
-	return MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	sw_impact.projectile_index = projectile_index;
+	sw_impact.speed = speed;
+	sw_impact.update_speed = MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	return sw_impact.update_speed;
+}
+
+/* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
+reckons the bounced speed from the speed the round had as the update began, and lets it be a little under the minimum:
+spikes (25 units a second at the muzzle, 12 at the least, a floor that keeps 0.65 of the speed along it and 0.3 of the speed
+into it) fired from the hip at The Pit's floor bounce 12 times of 12 aimed 50 and 51 degrees down, 9 of 12 at 52, 3 of 12
+at 53 and never at 54: bounced speeds of 11.9, 11.8, 11.6, 11.5 and 11.3. Fired from 1.5 units higher they bounce at 38
+degrees (12.0) and not at 46 (11.0). So a bounce goes on from 0.96 of the minimum. By this engine's rule, the speed at
+the floor against the whole minimum, none bounced past 42 degrees. HALO_H3_BOUNCE_SPEED=0: as before */
+boolean h3_spec_bounce_goes_on(long projectile_index, real_vector3d const *bounced_velocity, real minimum_velocity)
+{
+	static int off = -1;
+	real bounced;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOUNCE_SPEED") && !atoi(getenv("HALO_H3_BOUNCE_SPEED"));
+	if (off || !h3_spec_rules() || sw_impact.projectile_index != projectile_index || sw_impact.speed <= 0.0f)
+		return FALSE;
+	/* (an update's flight slows a round by a twentieth at the most: more is a second surface met in the same update, whose
+	speed at the surface is the first bounce's) */
+	bounced = magnitude3d(bounced_velocity) * MIN(sw_impact.update_speed / sw_impact.speed, 1.05f);
+	return bounced >= 0.96f * minimum_velocity;
 }
 
 /* (projectiles.c projectile_collision) a round a bounce left slower than its minimum speed, on a surface it vanishes on where
