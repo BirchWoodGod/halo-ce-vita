@@ -3,11 +3,12 @@
 platform and renderer, and how they come and go over a session (the
 player's value back as soon as the title is left).
 
-First entry: SPV3 and OpenSauce maps (Halo 1, titles.h's title_current) on bgfx with Vulkan, Direct3D 11,
-Direct3D 12 or bgfx's OpenGL turn anti-aliasing off while the map's
-post-processing is drawn, since its depth effects can't read multisampled
-depth there (game issue #3005); Metal and the OpenGL renderer keep the
-player's."""
+The table is empty now: its first entry (anti-aliasing off for SPV3 and
+OpenSauce maps on bgfx's Vulkan, Direct3D and OpenGL, whose depth effects
+couldn't read multisampled depth: game issue #3005) went when bgfx's depth
+resolve took its place. The session's coming and going is tested with an
+entry like it, the test's own (tools/tests/title_overrides_test.c's
+STAND_IN)."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -25,22 +26,30 @@ def compiler():
 	pytest.skip("needs a C compiler")
 
 
-@pytest.fixture(scope="module")
-def program(tmp_path_factory):
-	folder = tmp_path_factory.mktemp("title_overrides")
+def build(folder, stand_in):
 	stubs = folder / "stubs"
 	stubs.mkdir()
 	(stubs / "platform.h").write_text("void platform_log(const char *format, ...);\n")
-	(stubs / "opensauce_postprocess.h").write_text("int opensauce_postprocess_drawn(void);\n")
 	# (beside the stand-ins, so that its own folder's platform.h isn't the one found)
 	for path in (SOURCE / "title_overrides.c", ROOT / "port/linux/include/title_overrides.h",
 			ROOT / "port/linux/include/titles.h", SOURCE / "port_config.h"):
 		shutil.copy(path, stubs)
 	built = folder / "title_overrides_test"
-	subprocess.run([compiler(), "-std=c99", "-Wall", "-Werror", "-I", str(stubs),
-		str(stubs / "title_overrides.c"), str(ROOT / "tools/tests/title_overrides_test.c"), "-o", str(built)],
-		check=True)
+	subprocess.run([compiler(), "-std=c99", "-Wall", "-Werror", "-I", str(stubs), *(["-DSTAND_IN"] if stand_in else []),
+		str(ROOT / "tools/tests/title_overrides_test.c"), "-o", str(built)], check=True)
 	return built
+
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory):
+	"""the table with the test's stand-in entry"""
+	return build(tmp_path_factory.mktemp("title_overrides_stand_in"), True)
+
+
+@pytest.fixture(scope="module")
+def game_table(tmp_path_factory):
+	"""the game's own table"""
+	return build(tmp_path_factory.mktemp("title_overrides"), False)
 
 
 def run(program, *arguments):
@@ -52,14 +61,28 @@ def match(program, content, platform, renderer, title="halo1"):
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux", "macos", "android", "freebsd"])
+@pytest.mark.parametrize("renderer", ["metal", "vulkan", "d3d11", "d3d12", "bgfx-gl", "opengl", "native-vulkan"])
+@pytest.mark.parametrize("content", ["spv3", "opensauce", "spv3+opensauce", "none"])
+def test_game_keeps_the_players_everywhere(game_table, platform, renderer, content):
+	"""#3005 fixed: SPV3 keeps the player's anti-aliasing on every renderer"""
+	assert match(game_table, content, platform, renderer) == []
+
+
+def test_game_session_never_overrides(game_table):
+	output = run(game_table, "session", "d3d12", "halo1:none,1", "halo1:spv3+opensauce,1", "halo1:opensauce,1",
+		"halo1:none,1").splitlines()
+	assert output == ["anti_aliasing=msaa2x|-"] * 4
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux", "macos", "android", "freebsd"])
 @pytest.mark.parametrize("renderer", ["vulkan", "d3d11", "d3d12", "bgfx-gl"])
 @pytest.mark.parametrize("content", ["spv3", "opensauce", "spv3+opensauce"])
-def test_msaa_off_where_depth_cannot_be_read(program, platform, renderer, content):
+def test_entry_for_its_content_and_renderers(program, platform, renderer, content):
 	assert match(program, content, platform, renderer) == ["display.anti_aliasing=off"]
 
 
 @pytest.mark.parametrize("renderer", ["metal", "opengl", "native-vulkan", "native", "unknown"])
-def test_metal_and_opengl_keep_the_players(program, renderer):
+def test_other_renderers_keep_the_players(program, renderer):
 	assert match(program, "spv3+opensauce", "macos", renderer) == []
 	assert match(program, "spv3+opensauce", "linux", renderer) == []
 

@@ -1,6 +1,10 @@
 /* tools/test_title_overrides.py's program: port/linux/src/title_overrides.c
 built on its own, its settings and the game's titles stood in for, and
-asked as the frames ask it (title_overrides_update).
+asked as the frames ask it (title_overrides_update). Built with STAND_IN,
+the table has one entry of the test's (as the first one, game issue #3005's,
+was: anti-aliasing off for Halo 1's SPV3 and OpenSauce maps drawing
+post-processing on Vulkan, Direct3D and bgfx's OpenGL); without, it is the
+game's own.
 
 	title_overrides_test match <title> <content> <platform> <renderer word>
 		the keys of the entries for them, "key=value" each, one line
@@ -44,10 +48,19 @@ unsigned title_overrides_content_now(void)
 	return content_now;
 }
 
-int opensauce_postprocess_drawn(void)
+#ifdef STAND_IN
+static int stand_in_needed(void)
 {
 	return drawn_now;
 }
+
+#define TITLE_OVERRIDES_TEST_ENTRY \
+	{ TITLE_HALO1, TITLE_CONTENT_SPV3 | TITLE_CONTENT_OPENSAUCE, TITLE_PLATFORM_ANY, \
+	  TITLE_RENDERER_VULKAN | TITLE_RENDERER_D3D11 | TITLE_RENDERER_D3D12 | TITLE_RENDERER_BGFX_GL, \
+	  "display.anti_aliasing", "off", "OFF", "the test's stand-in (#3005)", stand_in_needed }
+#endif
+
+#include "title_overrides.c"
 
 int config_override(const char *name, const char *value, const char *note)
 {

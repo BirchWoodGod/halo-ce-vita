@@ -13,37 +13,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "titles.h"
 #include "port_config.h"
 #include "platform.h"
-#include "opensauce_postprocess.h"
 
 #include <stdio.h>
 #include <string.h>
 
 /* ---------- the table */
 
-/* (opensauce_postprocess_drawn as an entry's needed(): the map carries
-post-processing and it is drawn here) */
-static int opensauce_postprocessing_drawn(void)
-{
-	return opensauce_postprocess_drawn();
-}
-
 static const struct title_override title_overrides[] =
 {
-	/* The OpenSauce post-processing that reads depth (SPV3's VISR outlines,
-	depth of field, ambient occlusion, depth fade) can't read a multisampled
-	depth buffer on bgfx's Vulkan, Direct3D or OpenGL, only on Metal
-	(opensauce_postprocess_bgfx.inl's bgpp_gbuffer_make), so MSAA leaves
-	those effects out there. Anti-aliasing is off while the map's
-	post-processing is drawn. Remove this entry when game issue #3005 is
-	fixed. */
-	{ TITLE_HALO1, TITLE_CONTENT_SPV3 | TITLE_CONTENT_OPENSAUCE, TITLE_PLATFORM_ANY,
-	  TITLE_RENDERER_VULKAN | TITLE_RENDERER_D3D11 | TITLE_RENDERER_D3D12 | TITLE_RENDERER_BGFX_GL,
-	  "display.anti_aliasing", "off", "OFF",
-	  "the map's depth effects can't read multisampled depth on this renderer (#3005)",
-	  opensauce_postprocessing_drawn },
+	/* (tools/tests/title_overrides_test.c's entry, standing in for the
+	table's own) */
+#ifdef TITLE_OVERRIDES_TEST_ENTRY
+	TITLE_OVERRIDES_TEST_ENTRY,
+#endif
+	/* (the end, never matched: no key) */
+	{ 0 },
 };
 
-#define NUMBER_OF_TITLE_OVERRIDES ((int)(sizeof(title_overrides) / sizeof(title_overrides[0])))
+/* (the end left out) */
+#define NUMBER_OF_TITLE_OVERRIDES ((int)(sizeof(title_overrides) / sizeof(title_overrides[0])) - 1)
 
 /* ---------- public code */
 
@@ -89,8 +77,8 @@ void title_overrides_update(const char *renderer_word)
 {
 	/* (each entry's: whether it stands, and its row's note, which
 	port_config.c keeps a pointer to) */
-	static int applied[NUMBER_OF_TITLE_OVERRIDES];
-	static char notes[NUMBER_OF_TITLE_OVERRIDES][64];
+	static int applied[NUMBER_OF_TITLE_OVERRIDES + 1];
+	static char notes[NUMBER_OF_TITLE_OVERRIDES + 1][64];
 	int title = title_current(), index;
 	unsigned content = title_overrides_content_now(), renderer = title_renderer_of_word(renderer_word);
 
