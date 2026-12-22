@@ -532,6 +532,7 @@ source/rasterizer/xbox/rasterizer_xbox_environment.c ab7322d87b0469ad
 source/rasterizer/xbox/rasterizer_xbox_environment.c ba948da41c41367e
 source/rasterizer/xbox/rasterizer_xbox_environment.c bd380e71c1e891e8
 source/rasterizer/xbox/rasterizer_xbox_environment.c c3effd139a828405
+source/rasterizer/xbox/rasterizer_xbox_environment.c e76b45eb8cbfac43
 source/rasterizer/xbox/rasterizer_xbox_environment.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_models.c 57bd05e5f0cb6698
 source/rasterizer/xbox/rasterizer_xbox_models.c f1dee2d9e1acbff7

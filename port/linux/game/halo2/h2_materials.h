@@ -431,12 +431,19 @@ struct shader first), NULL when it has none: every Halo CE shader */
 struct h2_material_extension const *h2_material_extension_get(
 	void const *shader_environment);
 
+/* (h2_materials_render.c) a Halo 2 level's reflection as its template
+passes draw it, and the reflection pass's program changed for it; FALSE: no
+reflection drawn */
+boolean h2_material_reflection_as_halo2(void);
+boolean h2_material_reflection_program(struct h2_material_extension const *extension, void *pixel_shader);
+
+/* the level lightmap relief's combiner output scale: 1, 2 or 4 */
+int h2_material_level_relief(void);
+
 /* the environment lightmap pass's program for a shader with an extension
 (lightmap present, no self-illumination; pixel_shader a struct
 pixel_shader_definition), material_color its final constant: TRUE when
 written (the cheap tier: the lightmap without bump) */
-/* the level lightmap relief's combiner output scale: 1, 2 or 4 */
-int h2_material_level_relief(void);
 boolean h2_material_lightmap_program(
 	struct h2_material_extension const *extension,
 	void *pixel_shader,
