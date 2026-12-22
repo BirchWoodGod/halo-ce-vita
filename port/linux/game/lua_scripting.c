@@ -68,6 +68,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "errors.h"
 #include "cache/cache_files.h"
 #include "interface/terminal.h"
+#include "hs/hs.h"
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
@@ -2091,6 +2092,16 @@ boolean lua_scripting_hs_function_refused(
 				lua_running_script->name, name);
 			return TRUE;
 		}
+	}
+	/* (and what the map's own scripts may not call or set: hs.c's lists) */
+	if (hs_name_denied_to_map_scripts(name))
+	{
+		char key[96];
+
+		snprintf(key, sizeof(key), "sandbox script %.64s", name);
+		lua_log_once(key, "%s: execute_script: %.64s is not allowed in a map's own script: skipped",
+			lua_running_script->name, name);
+		return TRUE;
 	}
 	return FALSE;
 }
