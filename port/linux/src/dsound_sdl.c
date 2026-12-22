@@ -210,6 +210,12 @@ struct sdl_stream
 	(degrees), SetConeOrientation and SetConeOutsideVolume (millibels):
 	voice_cone_gain */
 	float velocity[3];
+#ifdef HALO_HALO2
+	/* (port, Halo 2 mode: how much of Halo 2's Doppler shift the voice's
+	sound takes, its sound class's factor - dsound_sdl_stream_doppler_factor;
+	1 from the start) */
+	float doppler_factor;
+#endif
 	DWORD cone_inside, cone_outside;
 	float cone_orientation[3];
 	LONG cone_outside_volume;
@@ -618,6 +624,12 @@ minimum distance, times a linear fade from 1 at the minimum to silence at
 the maximum (the game gives each voice its sound's maximum distance then,
 sound_manager.c) */
 int dsound_sdl_falloff_halo2;
+/* (and a stereo sound placed in the world: the Xbox's Halo 2 sends both of
+its channels, each at its sound mix's "stereo to 3D" gain, into the one 3D
+voice at the sound's place, so the two are summed there and placed as a
+mono sound is. The gain, 0 while there is none: each channel then goes to
+its own side by the pan, as before) */
+float dsound_sdl_stereo_3d_gain;
 #endif
 
 static float distance_attenuation(const struct sdl_stream *stream, float distance, float rolloff_factor)
@@ -774,7 +786,12 @@ static float doppler_ratio(const struct sdl_stream *stream)
 		float away = DOPPLER_HALO2_SPEED_OF_SOUND - source_speed / listener.distance_factor;
 
 		ratio = (DOPPLER_HALO2_SPEED_OF_SOUND + listener_speed / listener.distance_factor) / (away > 0.001f ? away : 0.001f);
-		return clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+		ratio = clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+		/* (the shift, in cents, times the sound class's Doppler factor: none
+		for a class of 0, Halo 2's dialog) */
+		if (stream->doppler_factor <= 0.0f)
+			return 1.0f;
+		return stream->doppler_factor == 1.0f ? ratio : powf(ratio, stream->doppler_factor);
 	}
 #endif
 	source_speed = clamp_real(source_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
@@ -1499,6 +1516,11 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	struct hrtf_parameters hrtf_parameters;
 	float hrtf_mono[MIX_CHUNK_FRAMES];
 	BOOL binaural;
+#ifdef HALO_HALO2
+	/* a stereo 3D voice's channels summed at this gain (dsound_sdl_stereo_3d_gain) */
+	float stereo_3d_gain = stream->channels == 2 && stream->has_3d && stream->mode != DS3DMODE_DISABLE ?
+		dsound_sdl_stereo_3d_gain : 0.0f;
+#endif
 
 	if (stream->paused || !stream->packet_count || !stream->sample_rate)
 		return;
@@ -1694,6 +1716,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 			if (stream->channels == 1)
 				sample_right = sample_left;
 		}
+#ifdef HALO_HALO2
+		if (stereo_3d_gain)
+			sample_left = sample_right = stereo_3d_gain * (sample_left + sample_right);
+#endif
 		/* the room send, with its own low pass */
 		if (room || ramp_room)
 		{
@@ -3228,6 +3254,9 @@ HRESULT WINAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND sound, LPCDSSTREAMDE
 	stream->surround_bins[stream->channels - 1][1] = 1.0f;
 	stream->has_3d = (description->dwFlags & DSSTREAMCAPS_CTRL3D) != 0;
 	stream->mode = DS3DMODE_NORMAL;
+#ifdef HALO_HALO2
+	stream->doppler_factor = 1.0f;
+#endif
 	stream->minimum_distance = DS3D_DEFAULTMINDISTANCE;
 	stream->maximum_distance = DS3D_DEFAULTMAXDISTANCE;
 	/* DirectSound's defaults: no cone, facing +z */
@@ -3355,6 +3384,22 @@ HRESULT WINAPI IDirectSoundStream_SetMaxDistance(LPDIRECTSOUNDSTREAM stream, FLO
 	(void)apply;
 	STREAM_SETTER(record->maximum_distance = distance)
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: the Doppler factor of the sound a voice is about to
+play, its Halo 2 sound class's - sound_dsound_xbox.c gives it when the sound
+starts; doppler_ratio) */
+void dsound_sdl_stream_doppler_factor(void *stream, float factor)
+{
+	struct sdl_stream *record = stream_from_interface(stream);
+
+	if (!record || record->doppler_factor == factor)
+		return;
+	mixer_lock_take();
+	record->doppler_factor = factor;
+	pthread_mutex_unlock(&mixer_lock);
+}
+#endif
 
 /* a voice's I3DL2 source properties as the levels the mixer plays them at,
 in millibels: the direct path's and its high frequency level, and the room

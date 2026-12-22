@@ -409,6 +409,15 @@ struct shader
 	boolean glass_pass;
 	float glass_environment[3], glass_alpha_blend[3], glass_opacity, glass_brightness[2];
 	short glass_specular_bitmap;
+	/* (Halo 2's pass drawn as it is - h2_bugfix1.c's glass pass: the tint colours
+	facing and glancing as the shader has them, whether the alpha blend map
+	made is already in its colour, the specular, alpha blend and illumination
+	maps' scales, the illumination map (NONE) and its colour) */
+	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
+	boolean glass_blend_made_tinted;
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	boolean glass_pass_known;
+	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
 	the desktop's program */
@@ -8817,7 +8826,10 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					tinted_bitmap_made(build, build->bitmaps[s->bitmap].h2_tag, colour, FALSE, TRUE) : NONE;
 
 				if (tinted != NONE)
+				{
 					s->bitmap = tinted;
+					s->glass_blend_made_tinted = TRUE;
+				}
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
 						tinted != NONE ? "made" : "not made");
@@ -8839,7 +8851,8 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
+				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
 			{
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));

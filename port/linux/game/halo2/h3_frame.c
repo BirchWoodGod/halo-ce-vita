@@ -564,6 +564,13 @@ void h3_frame_render(void)
 		stood in for the menu's own composite, read this round: its bloom alpha (frame x bloom.a), its effect's matrix and
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
 		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
+		/* (a level whose camera fx does not auto-adjust - Sandbox's, flags 0x10, 0 stops in 0..0.75 - is shown at its
+		own stops held within its range, as Halo 3 holds an exposure that is not metered: round 20's rule above is the
+		main menu's alone. Read as the menu's, Sandbox came out 0.35 stops under its tag. HALO_H3_LEVEL_STOPS_R20=1: as
+		before) */
+		if (!f->menu && !getenv("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
+			frame_state.stops = f->exposure_stops < least ? least : f->exposure_stops > most ? most : f->exposure_stops;
+		else
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
 			setting_on("HALO_H3_MENU_STOPS_R20", !h3_frame_menu_from_data()) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
 				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);

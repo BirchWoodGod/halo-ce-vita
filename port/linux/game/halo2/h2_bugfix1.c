@@ -224,12 +224,6 @@ static void h2bf_plasma_live_colour(unsigned char const *map, real time, float o
 	}
 }
 
-/* (the plasma passes' fragment programs, for a device's check that each compiles for it; NULL past them) */
-char const *halo2_plasma_chicago_program_source(int index)
-{
-	return index == 0 ? h2bf_plasma_fragment_source : index == 1 ? h2bf_plasma_mask_offset_fragment_source : NULL;
-}
-
 /* (rasterizer_xbox_transparent_geometry.c, a transparent chicago draw about to be made) its extra flags and maps
 block: a Halo 2 plasma pass's program set for it */
 void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_block const *maps)
@@ -311,6 +305,169 @@ void halo2_plasma_chicago_program_clear(void)
 		halo_custom_fragment_program(NULL, NULL, 0);
 		h2bf_plasma_program_set = FALSE;
 	}
+}
+
+/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass)
+
+Halo 2 draws this glass in one pass (default_transparent_one_sided; read from the MCC map's pass, its pixel and vertex
+programs and its render states):
+  facing = max(N.E, 0); tint = facing (tint colour, brightness) + (1 - facing) (glancing tint colour, glancing brightness)
+  cover = alpha blend map's alpha x opacity
+  colour = min(1, sat(sat(cube x environment colour) x specular map + illumination map x its colour)
+           + cover x alpha blend map x alpha blend colour) x tint colour x brightness
+  alpha = cover x brightness; blended one, 1 - alpha; no depth write; one side (a pane seen from both sides is two
+  surfaces back to back in the level - drawn two-sided each was drawn twice over).
+Nothing in it is lit: no lightmap, no vertex light. The level's writer (h2_weapons.c, h2w_shell_shader_write) makes
+the glass this engine's glass shader, and that drew it in two passes of its own: the reflection added, then the
+alpha blend map as a diffuse map times a detail map - the slot the specular map was kept in - times the lightmap.
+Lockout's floor glass has a specular map that is black toward its edges, so its frost ring (the alpha blend map's
+alpha) came out black. Here the pass is drawn as Halo 2's, from the fields the writer keeps beside the engine's
+(marked H2GL, and H2G2 for the second set). A device with no programs of its own keeps the two passes, less the
+detail map (halo2_glass_detail_map). HALO_H2_GLASS_PASS=0: the two passes as before, detail map and all. */
+
+/* tex0 the alpha blend map, tex1 the specular map, tex2 the illumination map, tex3 the cube; xT0 the surface's
+coordinates, xT1 the eye vector, xT2 the normal, xT3 the reflection vector (the engine's flat glass reflection
+vertex program). h2u[1] environment colour, opacity; h2u[2] alpha blend colour, a debug view; h2u[3] tint and
+brightness facing, h2u[4] glancing; h2u[5] the specular map's and the alpha blend map's scales; h2u[6] the
+illumination colour; h2u[7] the illumination map's scale, a fade (active camouflage) */
+static char const h2bf_glass_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform samplerCube tex3;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 h2u[8];\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 blend = texture(tex0, xT0.xy * h2u[5].zw * texture_scale[0].xy);\n"
+	"	vec3 specular = texture(tex1, xT0.xy * h2u[5].xy * texture_scale[1].xy).rgb;\n"
+	"	vec3 glow = texture(tex2, xT0.xy * h2u[7].xy * texture_scale[2].xy).rgb * h2u[6].rgb;\n"
+	"	vec3 cube = clamp(texture(tex3, xT3.xyz).rgb * h2u[1].rgb, 0.0, 1.0);\n"
+	"	float facing = clamp(dot(normalize(xT1.xyz), normalize(xT2.xyz)), 0.0, 1.0);\n"
+	"	vec4 tint = clamp(mix(h2u[4], h2u[3], facing), 0.0, 1.0);\n"
+	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0);\n"
+	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
+	"	float brightness = tint.a * h2u[7].z;\n"
+	"	if (h2u[2].a > 4.5) { fragment_color = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); return; }\n"
+	"	if (h2u[2].a > 3.5) { fragment_color = vec4(vec3(facing), 1.0); return; }\n"
+	"	if (h2u[2].a > 2.5) { fragment_color = vec4(cube, 1.0); return; }\n"
+	"	if (h2u[2].a > 1.5) { fragment_color = vec4(specular, 1.0); return; }\n"
+	"	if (h2u[2].a > 0.5) { fragment_color = vec4(blend.rgb, 1.0); return; }\n"
+	"	fragment_color = vec4(colour * tint.rgb * brightness, cover * brightness);\n"
+	"}\n";
+
+enum
+{
+	/* (the glass shader's tag: h2w_shell_shader_write's fields) */
+	GLASS_MARK = 0x2C,              /* "H2GL": Halo 2's pass kept */
+	GLASS_ENVIRONMENT = 0x30,       /* r, g, b */
+	GLASS_ALPHA_BLEND = 0x3C,       /* r, g, b */
+	GLASS_OPACITY = 0x48,
+	GLASS_BRIGHTNESS = 0x4C,        /* facing, glancing */
+	GLASS_MARK_2 = 0xD0,            /* "H2G2": the fields below kept */
+	GLASS_TINT = 0xD4,              /* facing r, g, b, glancing r, g, b */
+	GLASS_BLEND_LEFT = 0xEC,        /* r, g, b: the alpha blend colour the diffuse map is not already in */
+	GLASS_SCALES = 0xF8,            /* the specular map's u, v, the alpha blend map's, the illumination map's */
+	GLASS_ILLUMINATION = 0x110,     /* r, g, b */
+	GLASS_ILLUMINATION_MAP = 0x11C  /* its bitmap's tag, NONE */
+};
+
+static boolean h2bf_glass_program_set;
+
+static boolean h2bf_glass_marked(void const *glass)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = h2_bugfix1_switch("GLASS_PASS");
+	return on && glass && halo2_mode_active() && !halo3_mode_active() &&
+		!memcmp((unsigned char const *)glass + GLASS_MARK, "H2GL", 4) && !memcmp((unsigned char const *)glass + GLASS_MARK_2, "H2G2", 4);
+}
+
+/* (rasterizer_xbox_transparent_geometry.c, a glass shader about to be drawn) Halo 2's pass set for it: TRUE where
+the device draws it - the caller makes the one draw and clears it -, FALSE: the engine's own passes */
+boolean halo2_glass_pass_set(void const *glass, float fade)
+{
+	unsigned char const *g = glass;
+	float uniforms[7][4];
+	float brightness[2];
+	int k;
+
+	h2bf_glass_program_set = FALSE;
+	if (!halo_custom_fragment_program || !h2bf_glass_marked(glass))
+		return FALSE;
+	memset(uniforms, 0, sizeof(uniforms));
+	memcpy(&uniforms[0][0], g + GLASS_ENVIRONMENT, 3 * sizeof(float));
+	memcpy(&uniforms[0][3], g + GLASS_OPACITY, sizeof(float));
+	memcpy(&uniforms[1][0], g + GLASS_BLEND_LEFT, 3 * sizeof(float));
+	uniforms[1][3] = getenv("HALO_H2_GLASS_DEBUG") ? (float)atoi(getenv("HALO_H2_GLASS_DEBUG")) : 0.0f;
+	memcpy(brightness, g + GLASS_BRIGHTNESS, sizeof(brightness));
+	for (k = 0; k < 2; k++)
+	{
+		memcpy(&uniforms[2 + k][0], g + GLASS_TINT + 12 * k, 3 * sizeof(float));
+		uniforms[2 + k][3] = brightness[k];
+	}
+	memcpy(&uniforms[4][0], g + GLASS_SCALES, 4 * sizeof(float));
+	memcpy(&uniforms[5][0], g + GLASS_ILLUMINATION, 3 * sizeof(float));
+	memcpy(&uniforms[6][0], g + GLASS_SCALES + 16, 2 * sizeof(float));
+	uniforms[6][2] = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
+	halo_custom_fragment_program(h2bf_glass_fragment_source, &uniforms[0][0], 7);
+	h2bf_glass_program_set = TRUE;
+	return TRUE;
+}
+
+/* its illumination map's bitmap tag (NONE: the device's default map; its colour is black then) */
+long halo2_glass_pass_illumination_map(void const *glass)
+{
+	int index;
+
+	memcpy(&index, (unsigned char const *)glass + GLASS_ILLUMINATION_MAP, sizeof(index));
+	return (long)index;
+}
+
+/* whether the pass draws one side only, as Halo 2's (default_transparent_one_sided). HALO_H2_GLASS_TWO_SIDED=1:
+both, a test */
+boolean halo2_glass_pass_one_sided(void)
+{
+	static int two_sided = -1;
+
+	if (two_sided < 0)
+		two_sided = getenv("HALO_H2_GLASS_TWO_SIDED") != NULL && atoi(getenv("HALO_H2_GLASS_TWO_SIDED")) != 0;
+	return !two_sided;
+}
+
+/* (the draw made) the program cleared */
+void halo2_glass_pass_clear(void)
+{
+	if (h2bf_glass_program_set)
+	{
+		halo_custom_fragment_program(NULL, NULL, 0);
+		h2bf_glass_program_set = FALSE;
+	}
+}
+
+/* (the engine's own glass passes, a device with no programs of its own) the diffuse pass's detail map: none for
+Halo 2's glass - that slot keeps its specular map, which is the reflection's alone */
+long halo2_glass_detail_map(void const *glass, long detail_map)
+{
+	return h2bf_glass_marked(glass) ? NONE : detail_map;
+}
+
+/* (the plasma passes' fragment programs and the glass pass's, for a device's check that each compiles for it; NULL
+past them) */
+char const *halo2_plasma_chicago_program_source(int index)
+{
+	return index == 0 ? h2bf_plasma_fragment_source : index == 1 ? h2bf_plasma_mask_offset_fragment_source :
+		index == 2 ? h2bf_glass_fragment_source : NULL;
 }
 
 /* ---------- PAD_PROMPTS (bugs.md H-02) */

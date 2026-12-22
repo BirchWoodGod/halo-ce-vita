@@ -134,6 +134,8 @@ static struct
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
 	/* (h2-build7) */
 	int reload_factory, strike20;
+	/* (a seat offered only to a player who faces its entrance) */
+	int seat_facing;
 	/* (h2-build8: HALO_H2_BUILD8=0 all four off) */
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 	/* (the strike over the weapon's damage pyramid, the lunge up to the target) */
@@ -185,6 +187,9 @@ static void spec_switches(void)
 	animation.md's strafe 1.71 / diagonal 2.07 where they disagree; =0 the older spec's values) */
 	sw.factory = spec_switch("MOVE_FACTORY", 1);
 	sw.foot_look = spec_switch("FOOT_LOOK", 1);
+	/* (SEAT_FACING: a seat is offered to a player whose aim is within the seat's own angle of its entrance; =0 by
+	distance alone) */
+	sw.seat_facing = spec_switch("SEAT_FACING", 1);
 	/* (h2-build7: GHOST_RISE removed, audit M-1; RELOAD_FACTORY: the factory's sniper 71 / brute shot 94 / rocket 102,
 	=0 AN-R's 70 / 70 / 104 - audit item 4; MELEE_STRIKE_20: h2-build6's hook that kept a lunging strike at the
 	standing value, opt-in OFF until the spec settles 20 against 60 - audit M-3) */
@@ -226,6 +231,52 @@ static boolean spec_level(void)
 {
 	spec_switches();
 	return h2_player_physics_level_fast();
+}
+
+/* ---------- SEAT_FACING */
+
+boolean h3_level_direct_loaded(void);
+
+/* (units.c's unit_find_nearby_seat) Halo 2 offers a seat only to a unit whose aim is within the seat's own angle of
+the line to its entry marker (the seat tag's angle, h2_vehicles.c: the Warthog driver's 70 degrees, its gunner's
+boarding seat 50); this engine offered it by distance alone, so a player with his back to a vehicle got its prompt.
+Here: a player's aim against the line to the seat's entrance, on the level (his pitch not counted). TRUE for a seat
+with no angle, for a unit nobody plays, standing on the entrance, and off a Halo 2 level */
+boolean h2_spec_seat_faced(long unit_index, struct unit_seat const *seat, real_point3d const *entrance)
+{
+	struct unit_datum *unit;
+	real dx, dy, d, fx, fy, f, c;
+
+	if ((unsigned long)seat->unused[5] != UNIT_SEAT_FACING_MAGIC || !spec_level() || !sw.seat_facing || h3_level_direct_loaded())
+		return TRUE;
+	unit = unit_get(unit_index);
+	if (unit->unit.player_index == NONE)
+		return TRUE;
+	memcpy(&c, &seat->unused[4], sizeof(c));
+	dx = entrance->x - unit->object.position.x;
+	dy = entrance->y - unit->object.position.y;
+	d = sqrtf(dx * dx + dy * dy);
+	fx = unit->unit.aiming_vector.i;
+	fy = unit->unit.aiming_vector.j;
+	f = sqrtf(fx * fx + fy * fy);
+	if (d < 0.15f || f < 0.01f)
+		return TRUE;
+	if (sw.log)
+	{
+		/* (once a second a seat) */
+		static long last[8];
+		long slot = (long)(((unsigned long)seat->label[0] + (unsigned long)seat->label[2] + strlen(seat->label)) & 7);
+
+		if (game_time_get() - last[slot] >= 30)
+		{
+			real off = (dx * fx + dy * fy) / (d * f);
+
+			last[slot] = game_time_get();
+			platform_log("h2 spec play %ld: seat %s: its entrance %.2f wu away, %.0f degrees off the aim (at most %.0f): %s", (long)game_time_get(),
+				seat->label, d, acosf(PIN(off, -1.0f, 1.0f)) * 57.29578f, acosf(PIN(c, -1.0f, 1.0f)) * 57.29578f, off >= c ? "faced" : "not faced");
+		}
+	}
+	return (dx * fx + dy * fy) / (d * f) >= c;
 }
 
 /* ---------- names */

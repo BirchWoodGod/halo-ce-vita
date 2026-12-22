@@ -961,7 +961,7 @@ static const char *binding_setting(int action)
 {
 #ifdef HALO_HALO2
 	extern int halo2_mode_game(void);
-	int game = action >= HALO_KEYBOARD_DUAL_WIELD ? halo2_mode_game() : 0;
+	int game = halo2_mode_game();
 
 	switch (action)
 	{
@@ -974,6 +974,11 @@ static const char *binding_setting(int action)
 	default:
 		break;
 	}
+#ifndef HALO_CONSOLE_NO_CONTROLS
+	/* ([controls]' actions: the game's own table's keys where it names any,
+	[controls_halo2] or [controls_halo3]; else [controls]', as in Halo) */
+	return config_game_binding(halo2_mode_game(), binding_settings[action]);
+#endif
 #endif
 	return binding_settings[action];
 }
@@ -1128,7 +1133,9 @@ static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 		while (*name && name[strlen(name) - 1] == ' ')
 			name[strlen(name) - 1] = 0;
 		inputs[slot] = halo_input_from_name(name);
-		if (inputs[slot] < 0)
+		/* ("None": no key, said outright - a game's own table's way to
+		leave an action [controls] has a key for without one) */
+		if (inputs[slot] < 0 && !same_name(name, "None"))
 			platform_log("controls: %s has no key or button named \"%s\"", setting, name);
 		text += length;
 	}
@@ -1142,7 +1149,18 @@ static void bindings_read(void)
 		return;
 	bindings_read_at = config_changes();
 	for (action = 0; action < NUMBER_OF_HALO_KEYBOARD_ACTIONS; action++)
+	{
 		binding_read(binding_setting(action), bindings[action]);
+#ifdef HALO_HALO2
+		/* (HALO_CONTROLS_LOG=1: the actions whose keys are a game's own) */
+		if (binding_setting(action) && binding_setting(action) != binding_settings[action] &&
+			getenv("HALO_CONTROLS_LOG") && atoi(getenv("HALO_CONTROLS_LOG")))
+		{
+			platform_log("controls: %s = \"%s\"%s%s", binding_setting(action), config_string(binding_setting(action)),
+				binding_settings[action] ? " in place of " : "", binding_settings[action] ? binding_settings[action] : "");
+		}
+#endif
+	}
 	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
 		binding_read(forge_binding_settings[action], forge_bindings[action]);
 }

@@ -724,7 +724,7 @@ struct h2v_vehicle
 		char marker[32];        /* (its marker name, 8) */
 		float maximum_relative_velocity;
 		float entry_radius;         /* (0x98) how near a unit is to enter it (Halo 2's 1.25..2; this engine's 1) */
-		float facing_angle;         /* (Halo 3's, radians; 0 none) how far from the unit's facing its entrance may be */
+		float facing_angle;         /* (radians; 0 none) how far from the unit's facing its entrance may be: Halo 2's 0xA0, Halo 3's */
 		char entry_marker[32];      /* (h3-camp10, Halo 3's: its entry marker's name, 0xC - spec DV-13) */
 		float cone_angle;           /* (Halo 3's: the entry marker's cone, radians: how far off its forward the unit may stand) */
 		boolean entry_found;        /* (h3-camp10: the entry marker's place and forward in the made model's frame - h3_vehicles.c) */
@@ -2977,6 +2977,8 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	seat->camera_pitch[1] = h2w_read_real(cache, at + 0x70);
 	h2v_seat_track_read(cache, at, &seat->camera_point_count, seat->camera_points);
 	seat->maximum_relative_velocity = h2w_read_real(cache, at + 0xA4);
+	/* (0xA0: how far from the unit's aim its entry marker may be, radians - the Warthog driver's 70 degrees) */
+	seat->facing_angle = h2w_read_real(cache, at + 0xA0);
 	seat->enter_string = h2_cache_read32(cache, at + 0x84);
 	/* (0x24: its rider's acceleration scale, forward, left and up) */
 	seat->acceleration_range[0] = h2w_read_real(cache, at + 0x24);
@@ -4284,9 +4286,21 @@ angle - the disc's: "angle from unit facing the marker must be", the
 Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
 words 4 (its cosine) and 5 (UNIT_SEAT_FACING_MAGIC) for units.c's
 unit_find_nearby_seat; HALO_H3_SEAT_FACING=1 to write it (off by default) */
-static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle)
+static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle, boolean h3)
 {
 	float c;
+
+	/* (a Halo 2 seat's own angle, its tag's: always written - a Halo 2 level's test is h2_spec_play.c's
+	h2_spec_seat_faced) */
+	if (!h3)
+	{
+		if (!(facing_angle > 0.05f && facing_angle < 3.1f))
+			return;
+		c = cosf(facing_angle);
+		memcpy(&seat->unused[4], &c, sizeof(c));
+		seat->unused[5] = (long)UNIT_SEAT_FACING_MAGIC;
+		return;
+	}
 
 	/* (off by default: on, the final boarding run - work/h3-game3/runs/b2-* -
 	offered no seat of the Banshee, Elephant or most Mongoose drivers: the
@@ -4584,7 +4598,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 			/* (and its entry radius: units.c's unit_find_nearby_seat) */
 			memcpy(&seats[i].unused[3], &v->seats[k].entry_radius, sizeof(float));
-			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle);
+			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle, h2v_kinds[v->kind].h3);
 			/* (h3-camp10, spec DV-13: a Halo 3 seat's entry marker and cone, for units.c's unit_find_nearby_seat) */
 			if (h2v_kinds[v->kind].h3 && v->seats[k].entry_marker[0] && v->seats[k].entry_found)
 			{
@@ -4610,7 +4624,27 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				seats[i].unused[1] = (long)v->child_seats[k].flags;
 				seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 				memcpy(&seats[i].unused[3], &v->child_seats[k].entry_radius, sizeof(float));
-				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle);
+				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle, h2v_kinds[v->kind].h3);
+			}
+		}
+		/* (a Halo 2 Warthog's and Ghost's seats keep the stand-in's labels - W-driver... - and match none of Halo 2's
+		by name: their facing angle from Halo 2's seat of that place) */
+		if (!h2v_kinds[v->kind].h3 && (unsigned long)seats[i].unused[5] != UNIT_SEAT_FACING_MAGIC)
+		{
+			static char const *const stock[][2] =
+			{
+				{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "G-driver", "ghost_d" },
+			};
+			long l;
+
+			for (l = 0; l < (long)(sizeof(stock) / sizeof(stock[0])); l++)
+			{
+				if (strcmp(seats[i].label, stock[l][0]))
+					continue;
+				for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, stock[l][1]); k++)
+					;
+				if (k < v->seat_count)
+					h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle, FALSE);
 			}
 		}
 	}

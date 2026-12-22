@@ -745,6 +745,33 @@ static short h2f_file_ascent(char const *directory, char const *name)
 	return ascent;
 }
 
+/* a font file's letters' and figures' advances, added (0: no such file) */
+static long h2f_file_letters_advance(char const *directory, char const *name)
+{
+	char path[1200];
+	unsigned char raw[4], record[2];
+	FILE *file;
+	long c, sum = 0;
+
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return 0;
+	for (c = '0'; c <= 'z'; c++)
+	{
+		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+			continue;
+		if (fseek(file, (long)(H2F_FONT_INDEX + 4 * c), SEEK_SET) != 0 || fread(raw, 1, 4, file) != 4 ||
+			fseek(file, (long)(H2F_FONT_GLYPHS + 16UL * h2f_read32(raw)), SEEK_SET) != 0 || fread(record, 1, 2, file) != 2)
+		{
+			sum = 0;
+			break;
+		}
+		sum += (long)(short)h2f_read16(record);
+	}
+	fclose(file);
+	return sum;
+}
+
 /* the family's file for `wanted` screen pixels of ascent: the smallest of
 the family's sizes at least that tall (within 3%), else its tallest; FALSE
 none */
@@ -867,11 +894,13 @@ real h2_font_cap_height(long table_index)
 	return first < 0 ? 0.0f : (real)(last - first + 1) * (real)h2f_fonts_units;
 }
 
-boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *atlas)
+/* (the atlas's first `glyphs` characters: H2_FONT_ATLAS_GLYPHS, or all of
+the font tag's, H2_FONT_ATLAS_ALL) */
+static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct h2_font_atlas *atlas)
 {
 	char directory[1024], name[64], chosen[80], path[1200];
 	unsigned char *data = NULL, *page = NULL;
-	long size, k, x = 1, y = 1, row = 0, page_height;
+	long size, k, x = 1, y = 1, row = 0, page_height, page_width = H2_FONT_ATLAS_WIDTH;
 	short base_ascent, chosen_ascent;
 	real s;
 	FILE *file;
@@ -887,6 +916,18 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 	if (!h2f_family_file(directory, name, (real)base_ascent * scale, chosen, sizeof(chosen), &chosen_ascent))
 		return FALSE;
 	s = (real)base_ascent * scale / (real)chosen_ascent;
+	/* (another size of the family: the same letters, so as much smaller as
+	its letters and figures are wider than the font's own - their advances,
+	added. The files' ascents are whole pixels and do not say it: the Xbox
+	disc's conduit-16 by its ascent is drawn 4 to 7% wider than conduit-13
+	steps on, its letters crowded) */
+	if (strcmp(chosen, name))
+	{
+		long base_letters = h2f_file_letters_advance(directory, name), chosen_letters = h2f_file_letters_advance(directory, chosen);
+
+		if (base_letters > 0 && chosen_letters > 0)
+			s = scale * (real)base_letters / (real)chosen_letters;
+	}
 	snprintf(path, sizeof(path), "%s/%s", directory, chosen);
 	if (!(file = fopen(path, "rb")))
 		return FALSE;
@@ -900,19 +941,23 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 		return FALSE;
 	}
 	fclose(file);
-	atlas->width = H2_FONT_ATLAS_WIDTH;
 	atlas->scale = s;
 	atlas->ascent = (real)(short)h2f_read16(data + H2F_FONT_HEADER + 4) * s;
 	atlas->descent = (real)(short)h2f_read16(data + H2F_FONT_HEADER + 6) * s;
 	snprintf(atlas->file, sizeof(atlas->file), "%s", chosen);
-	/* (placed in rows first, at their resampled sizes) */
-	for (k = 0; k < H2_FONT_ATLAS_GLYPHS; k++)
+	/* (placed in rows first, at their resampled sizes: on a page as wide
+	as keeps it no taller than wide) */
+place:
+	x = y = 1;
+	row = 0;
+	for (k = 0; k < glyphs; k++)
 	{
 		struct h2_font_atlas_glyph *g = &atlas->glyphs[k];
-		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * (H2F_FIRST_GLYPH + k));
+		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * h2f_glyph_char(k));
 		unsigned char const *r;
 		long w, h, sw, sh;
 
+		memset(g, 0, sizeof(*g));
 		if (H2F_FONT_GLYPHS + 16UL * index + 16 > (unsigned long)size)
 			continue;
 		r = data + H2F_FONT_GLYPHS + 16 * index;
@@ -927,7 +972,7 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 		sh = (long)ceil((real)h * s - 0.01f);
 		sw = sw < 1 ? 1 : sw;
 		sh = sh < 1 ? 1 : sh;
-		if (x + sw + 1 > H2_FONT_ATLAS_WIDTH)
+		if (x + sw + 1 > page_width)
 		{
 			x = 1;
 			y += row + 1;
@@ -942,15 +987,21 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 	}
 	for (page_height = 1; page_height < y + row + 1; page_height *= 2)
 		;
-	if (page_height > 1024 || !(page = calloc((size_t)(H2_FONT_ATLAS_WIDTH * page_height), 4)))
+	if (page_height > page_width && page_width < 4 * H2_FONT_ATLAS_WIDTH)
+	{
+		page_width *= 2;
+		goto place;
+	}
+	atlas->width = (short)page_width;
+	if (page_height > page_width || !(page = calloc((size_t)(page_width * page_height), 4)))
 	{
 		free(data);
 		return FALSE;
 	}
-	for (k = 0; k < H2_FONT_ATLAS_GLYPHS; k++)
+	for (k = 0; k < glyphs; k++)
 	{
 		struct h2_font_atlas_glyph const *g = &atlas->glyphs[k];
-		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * (H2F_FIRST_GLYPH + k));
+		unsigned long index = h2f_read32(data + H2F_FONT_INDEX + 4 * h2f_glyph_char(k));
 		unsigned char const *r = data + H2F_FONT_GLYPHS + 16 * index;
 		unsigned long pixels_size, offset;
 		unsigned short *texels;
@@ -977,7 +1028,7 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 			/* (white, the coverage its alpha: no dark edges blended) */
 			for (line = 0; line < g->height; line++)
 			{
-				unsigned char *p = page + 4 * ((g->y + line) * H2_FONT_ATLAS_WIDTH + g->x);
+				unsigned char *p = page + 4 * ((g->y + line) * page_width + g->x);
 
 				for (i = 0; i < g->width; i++, p += 4)
 				{
@@ -994,8 +1045,13 @@ boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *a
 	atlas->height = (short)page_height;
 	atlas->bgra = page;
 	platform_log("h2 font: table font %ld (%s) at %.3f: made from %s at %.3f, %dx%ld", table_index, name, scale, chosen, s,
-		H2_FONT_ATLAS_WIDTH, page_height);
+		(int)page_width, page_height);
 	return TRUE;
+}
+
+boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *atlas)
+{
+	return h2f_atlas_make(table_index, scale, H2_FONT_ATLAS_GLYPHS, atlas);
 }
 
 /* (the fonts made so far, each on its page: the HUD's and the menus' - a few
@@ -1011,6 +1067,7 @@ enum
 static struct
 {
 	long table_index;
+	boolean all;                        /* (every character of the font tag: h2_font_tag_atlas) */
 	long scale_key;                     /* (the scale in 64ths) */
 	unsigned long used;
 	struct bitmap_data *page;           /* (NULL: tried, none made) */
@@ -1070,7 +1127,14 @@ static struct bitmap_data *h2f_atlas_page(unsigned char *bgra, short width, shor
 
 /* font `table_index` at the HUD's scale (made the first time; the least
 used let go for a new one): NULL none */
+static struct h2_font_atlas const *h2f_atlas_get(long table_index, real scale, boolean all, struct bitmap_data **page);
+
 struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, struct bitmap_data **page)
+{
+	return h2f_atlas_get(table_index, scale, FALSE, page);
+}
+
+static struct h2_font_atlas const *h2f_atlas_get(long table_index, real scale, boolean all, struct bitmap_data **page)
 {
 	long key = (long)floor(scale * 64.0f + 0.5f), k, slot = 0;
 
@@ -1079,7 +1143,7 @@ struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, stru
 	h2f_atlases_clock++;
 	for (k = 0; k < H2F_ATLASES; k++)
 	{
-		if (h2f_atlases[k].used && h2f_atlases[k].table_index == table_index && h2f_atlases[k].scale_key == key)
+		if (h2f_atlases[k].used && h2f_atlases[k].table_index == table_index && h2f_atlases[k].all == all && h2f_atlases[k].scale_key == key)
 		{
 			h2f_atlases[k].used = h2f_atlases_clock;
 			*page = h2f_atlases[k].page;
@@ -1095,9 +1159,10 @@ struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, stru
 	}
 	memset(&h2f_atlases[slot], 0, sizeof(h2f_atlases[slot]));
 	h2f_atlases[slot].table_index = table_index;
+	h2f_atlases[slot].all = all;
 	h2f_atlases[slot].scale_key = key;
 	h2f_atlases[slot].used = h2f_atlases_clock;
-	if (h2_font_atlas_make(table_index, (real)key / 64.0f, &h2f_atlases[slot].atlas))
+	if (h2f_atlas_make(table_index, (real)key / 64.0f, all ? H2_FONT_ATLAS_ALL : H2_FONT_ATLAS_GLYPHS, &h2f_atlases[slot].atlas))
 	{
 		h2f_atlases[slot].page = h2f_atlas_page(h2f_atlases[slot].atlas.bgra, h2f_atlases[slot].atlas.width,
 			h2f_atlases[slot].atlas.height);
@@ -1106,6 +1171,226 @@ struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, stru
 	}
 	*page = h2f_atlases[slot].page;
 	return *page ? &h2f_atlases[slot].atlas : NULL;
+}
+
+struct h2_font_atlas_glyph const *h2_font_atlas_glyph(struct h2_font_atlas const *atlas, long character)
+{
+	long k = character >= 32 && character < 127 ? character - 32 : character >= 160 && character < 256 ? 95 + (character - 160) :
+		character >= H2F_PICTURE_FIRST && character < H2F_PICTURE_FIRST + H2F_PICTURES ? 95 + 96 + (character - H2F_PICTURE_FIRST) : NONE;
+
+	return atlas && k != NONE ? &atlas->glyphs[k] : NULL;
+}
+
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+float halo_screen_pixel_scale(void);
+#else
+#define halo_screen_pixel_scale() 1.0f
+#endif
+
+struct h2_font_atlas const *h2_font_tag_atlas(long font_index, struct bitmap_data **page, real *pixels)
+{
+	real display = (real)halo_screen_pixel_scale();
+	struct font_header *font;
+	long k;
+
+	*page = NULL;
+	*pixels = 1.0f;
+	if (!h2_font_is_halo2(font_index) || !(display > 0.0f && display < 16.0f))
+		return NULL;
+	font = font_definition_get(font_index);
+	for (k = 0; k < H2F_FONTS; k++)
+	{
+		/* (the tag's characters are the file's at made->scale units of
+		the 480 lines a pixel of MCC's: the atlas's at that many of the
+		display's) */
+		if (h2f_made[k].font == font && h2f_made[k].scale > 0.0f)
+		{
+			*pixels = display;
+			return h2f_atlas_get(H2F_HUD_FONT, h2f_made[k].scale * display, TRUE, page);
+		}
+	}
+	return NULL;
+}
+
+/* ---------- the engine's text at the display's pixels (rasterizer_text.c)
+
+The game lays a text out by the font tag's characters, whose widths are
+whole units of the 480 lines; a display of 1080 lines has 2.25 pixels to
+each. The characters of each line (as the game placed them: their pens,
+their baseline, where its box cut them) are kept here until the text is
+done, then placed again from the first one's pen by the font file's own
+advances in the display's pixels - a run of spaces the file's spaces -,
+the line moved as it is justified by what that changed of its width, and
+drawn from the atlas, each glyph on whole pixels. A gap that is no run of
+spaces (a tab stop, a picture drawn between) starts again at the game's
+pen. */
+enum
+{
+	H2F_TEXT_CHARACTERS = 512,
+};
+
+static struct
+{
+	struct h2_font_atlas const *atlas;
+	real pixels;
+	long count;
+	struct
+	{
+		long character;
+		real width, pen_x, baseline, clip[4];
+		unsigned long color, shadow_color;
+		short justification;
+	} characters[H2F_TEXT_CHARACTERS];
+	void (*quad)(real const *bounds, real const *texels, unsigned long color);
+	boolean shadow;
+	real space_width;                   /* (the tag's space, the 480 lines' units) */
+} h2f_text;
+
+void h2_font_text_begin(struct h2_font_atlas const *atlas, real pixels, real space_width)
+{
+	h2f_text.atlas = atlas;
+	h2f_text.pixels = pixels;
+	h2f_text.space_width = space_width;
+	h2f_text.count = 0;
+}
+
+void h2_font_text_character(long character, real width, real pen_x, real baseline, real const *clip, unsigned long color,
+	unsigned long shadow_color, short justification)
+{
+	long k = h2f_text.count;
+
+	if (k >= H2F_TEXT_CHARACTERS || !h2f_text.atlas)
+		return;
+	h2f_text.characters[k].character = character;
+	h2f_text.characters[k].width = width;
+	h2f_text.characters[k].pen_x = pen_x;
+	h2f_text.characters[k].baseline = baseline;
+	memcpy(h2f_text.characters[k].clip, clip, sizeof(h2f_text.characters[k].clip));
+	h2f_text.characters[k].color = color;
+	h2f_text.characters[k].shadow_color = shadow_color;
+	h2f_text.characters[k].justification = justification;
+	h2f_text.count++;
+}
+
+/* a glyph's quad cut to the box (the 480 lines' units), then drawn */
+static void h2f_text_quad(struct h2_font_atlas_glyph const *g, real left, real top, real const *clip, real offset, unsigned long color)
+{
+	real unit = 1.0f / h2f_text.pixels;
+	real bounds[4], texels[4];
+
+	bounds[0] = left * unit;
+	bounds[1] = top * unit;
+	bounds[2] = (left + (real)g->width) * unit;
+	bounds[3] = (top + (real)g->height) * unit;
+	texels[0] = (real)g->x;
+	texels[1] = (real)g->y;
+	texels[2] = (real)(g->x + g->width);
+	texels[3] = (real)(g->y + g->height);
+	if (bounds[0] < clip[0])
+	{
+		texels[0] += (clip[0] - bounds[0]) * h2f_text.pixels;
+		bounds[0] = clip[0];
+	}
+	if (bounds[1] < clip[1])
+	{
+		texels[1] += (clip[1] - bounds[1]) * h2f_text.pixels;
+		bounds[1] = clip[1];
+	}
+	if (bounds[2] > clip[2])
+	{
+		texels[2] -= (bounds[2] - clip[2]) * h2f_text.pixels;
+		bounds[2] = clip[2];
+	}
+	if (bounds[3] > clip[3])
+	{
+		texels[3] -= (bounds[3] - clip[3]) * h2f_text.pixels;
+		bounds[3] = clip[3];
+	}
+	if (bounds[2] <= bounds[0] || bounds[3] <= bounds[1])
+		return;
+	bounds[0] += offset;
+	bounds[1] += offset;
+	bounds[2] += offset;
+	bounds[3] += offset;
+	h2f_text.quad(bounds, texels, color);
+}
+
+/* the characters [first, end): one run on a line, placed from its first
+pen (the display's pixels from here on) */
+static void h2f_text_run(long first, long end)
+{
+	struct h2_font_atlas const *atlas = h2f_text.atlas;
+	struct h2_font_atlas_glyph const *space = h2_font_atlas_glyph(atlas, ' ');
+	real pixels = h2f_text.pixels, start = h2f_text.characters[first].pen_x * pixels, pen = start, game_end, shift = 0.0f, line;
+	/* (the shadow a unit of the 480 lines down and right, as the tag's: on whole pixels) */
+	real shadow = (real)floor(pixels + 0.5f) / pixels;
+	real pens[H2F_TEXT_CHARACTERS];
+	long k;
+
+	for (k = first; k < end; k++)
+	{
+		struct h2_font_atlas_glyph const *g = h2_font_atlas_glyph(atlas, h2f_text.characters[k].character);
+
+		if (k > first)
+		{
+			/* (the spaces between it and the one before: the game drew none) */
+			real gap = h2f_text.characters[k].pen_x - (h2f_text.characters[k - 1].pen_x + h2f_text.characters[k - 1].width);
+			real space_width = h2f_text.space_width;
+
+			pen += space_width > 0.0f && space ? (real)floor(gap / space_width + 0.5f) * space->advance : gap * pixels;
+		}
+		pens[k - first] = pen;
+		pen += g ? g->advance : h2f_text.characters[k].width * pixels;
+	}
+	game_end = (h2f_text.characters[end - 1].pen_x + h2f_text.characters[end - 1].width) * pixels;
+	if (h2f_text.characters[first].justification == 1)
+		shift = game_end - pen;
+	else if (h2f_text.characters[first].justification == 2)
+		shift = 0.5f * (game_end - pen);
+	start = (real)floor(start + shift + 0.5f) - start;
+	line = (real)floor(h2f_text.characters[first].baseline * pixels + 0.5f);
+	for (k = first; k < end; k++)
+	{
+		struct h2_font_atlas_glyph const *g = h2_font_atlas_glyph(atlas, h2f_text.characters[k].character);
+		real left, top;
+
+		if (!g || !g->width)
+			continue;
+		left = (real)floor(pens[k - first] + start + g->origin_x + 0.5f);
+		top = line - (real)floor(g->origin_y + 0.5f);
+		if (h2f_text.shadow)
+			h2f_text_quad(g, left, top, h2f_text.characters[k].clip, shadow, h2f_text.characters[k].shadow_color);
+		h2f_text_quad(g, left, top, h2f_text.characters[k].clip, 0.0f, h2f_text.characters[k].color);
+	}
+}
+
+void h2_font_text_flush(void (*quad)(real const *bounds, real const *texels, unsigned long color), boolean shadow)
+{
+	long first = 0, k;
+
+	h2f_text.quad = quad;
+	h2f_text.shadow = shadow;
+	for (k = 1; k <= h2f_text.count; k++)
+	{
+		boolean joined = FALSE;
+
+		if (k < h2f_text.count && h2f_text.characters[k].baseline == h2f_text.characters[k - 1].baseline &&
+			h2f_text.characters[k].justification == h2f_text.characters[first].justification)
+		{
+			real gap = h2f_text.characters[k].pen_x - (h2f_text.characters[k - 1].pen_x + h2f_text.characters[k - 1].width);
+			real spaces = h2f_text.space_width > 0.0f ? gap / h2f_text.space_width : -1.0f;
+
+			/* (next to the one before, or a few spaces on) */
+			joined = gap == 0.0f || (spaces > 0.0f && spaces <= 8.0f && spaces == (real)floor(spaces));
+		}
+		if (!joined)
+		{
+			h2f_text_run(first, k);
+			first = k;
+		}
+	}
+	h2f_text.count = 0;
+	h2f_text.atlas = NULL;
 }
 
 #pragma pop_macro("fopen")
