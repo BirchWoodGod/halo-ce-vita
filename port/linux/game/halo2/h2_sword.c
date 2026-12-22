@@ -188,6 +188,9 @@ static long sword_lunge_target(long biped_index, struct weapon_definition const 
 	return best;
 }
 
+/* (a Halo 3 level's gravity hammer swung at no one in its lunge's reach) how many updates sooner its blow comes */
+#define HAMMER_PLAIN_SWING_SOONER 2
+
 /* (h2_spec_play.c's hook in bipeds.c, a player's melee starting: its
 countdown *ticks, the blow at *attack_tick) a sword's swing: with an enemy
 in its lunge's reach and beyond a strike's, the dash to him first - the
@@ -226,9 +229,16 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	}
 	if (target == NONE)
 	{
+		/* (a Halo 3 level's gravity hammer swung at no one: the original's swing bursts 4 updates after the trigger; this
+		engine's swing strikes 6 after it, so its blow comes two updates sooner. The swing is as long as before) */
+		if (h3_level_direct_loaded() && definition->weapon.port_melee_area_damage != NONE && definition->weapon.port_melee_area_damage != 0 &&
+			*attack_tick + HAMMER_PLAIN_SWING_SOONER < *ticks)
+		{
+			*attack_tick = (char)(*attack_tick + HAMMER_PLAIN_SWING_SOONER);
+		}
 		if (sword_logging())
-			platform_log("h2 sword %ld: swing, no one in reach (%.2f wu, %.2f rad)", (long)game_time_get(),
-				definition->weapon.port_lunge_range, definition->weapon.port_lunge_angle);
+			platform_log("h2 sword %ld: swing, no one in reach (%.2f wu, %.2f rad), the blow in %d", (long)game_time_get(),
+				definition->weapon.port_lunge_range, definition->weapon.port_lunge_angle, (int)(*ticks - *attack_tick));
 		return TRUE;
 	}
 	sword[slot].target = target;
