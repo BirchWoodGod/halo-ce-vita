@@ -612,6 +612,10 @@ struct bg_texture
 	/* the frame it is made again from, when bgfx could not make it (out of
 	textures, game issue #2028: never given up on for the session) */
 	unsigned long retry_frame;
+	/* its pages' newest write generation, and the watch serial it was found
+	at (memory_watch_serial; 0 never): found again only once a watched page
+	has been written since */
+	unsigned long watched_serial, watched_generation;
 };
 
 /* a render target: a surface's address, its size and kind, at a scale */
@@ -4247,6 +4251,8 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 		bg_hash(&size_word, sizeof(size_word), 14695981039346656037ULL))) % BG_TEXTURE_BUCKETS);
 	struct bg_texture *entry;
 	unsigned long generation;
+	/* (read before its pages are: a write after it is seen next time) */
+	unsigned long watch_serial = memory_watch_serial();
 
 	*override = -1;
 	bg_texture_cache_trim();
@@ -4277,7 +4283,17 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	*description = entry->description;
 	if (entry->failed || !entry->size || (entry->retry_frame && bg.frame < entry->retry_frame))
 		return FALSE;
-	generation = memory_watch_generation(entry->address, entry->size);
+	/* (its pages scanned only once a watched page has been written: a large
+	texture's pages were walked for every draw that bound it. The OpenGL
+	path's xbox_textures.c keeps it the same way) */
+	if (entry->watched_serial && entry->watched_serial == watch_serial)
+		generation = entry->watched_generation;
+	else
+	{
+		generation = memory_watch_generation(entry->address, entry->size);
+		entry->watched_serial = watch_serial;
+		entry->watched_generation = generation;
+	}
 	if (!entry->generation || generation > entry->generation || entry->override_settings != hud_hires_settings())
 	{
 		entry->description.pc_layout = (resource[0] & D3DCOMMON_PORT_PC_LAYOUT) != 0;
@@ -4927,6 +4943,9 @@ struct bg_vertex_entry
 	in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
 	bgfx_dynamic_vertex_buffer_handle_t dynamic;
 	unsigned long generation;
+	/* its streams' newest write generation, and the watch serial it was
+	found at (memory_watch_serial; 0 never) */
+	unsigned long watched_serial, watched_generation;
 	unsigned long used_frame, rewritten_frame, volatile_frame;
 	/* the time of its last draw, its draws (up to 2) and the times it was
 	written again (up to 2) */
@@ -5084,7 +5103,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
 	unsigned long previous_use;
 	BOOL to_dynamic = FALSE;
-	unsigned long address[16], stride[16], stream, index, hash, generation = 0;
+	unsigned long address[16], stride[16], stream, index, hash, generation = 0, watch_serial;
 	unsigned short provided = bg_vertex_provided(declaration);
 	struct bg_vertex_entry *entry;
 	const bgfx_memory_t *memory;
@@ -5181,16 +5200,26 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 #endif
 		) || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
 		return none;
-	for (stream = 0; stream < 16; stream++)
+	/* (its streams' pages scanned only once a watched page has been written
+	since the last scan: memory_watch_serial) */
+	watch_serial = memory_watch_serial();
+	if (entry->watched_serial && entry->watched_serial == watch_serial)
+		generation = entry->watched_generation;
+	else
 	{
-		if (address[stream])
+		for (stream = 0; stream < 16; stream++)
 		{
-			unsigned long newest = memory_watch_generation(address[stream],
-				stride[stream] ? stride[stream] * vertex_count : 64);
+			if (address[stream])
+			{
+				unsigned long newest = memory_watch_generation(address[stream],
+					stride[stream] ? stride[stream] * vertex_count : 64);
 
-			if (newest > generation)
-				generation = newest;
+				if (newest > generation)
+					generation = newest;
+			}
 		}
+		entry->watched_serial = watch_serial;
+		entry->watched_generation = generation;
 	}
 	/* (the registers the streams leave out are part of the vertices) */
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
