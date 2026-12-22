@@ -3606,6 +3606,20 @@ static boolean gp_test_command(char const *command)
 		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
 			(int)unit->object.owner_team_index);
 	}
+	else if (!strncmp(command, "dummycamo ", 10))
+	{
+		/* ("dummycamo A": the dummy's active camouflage set to A and held there - 0 lets it go) */
+		struct unit_datum *dummy = gp.dummy != NONE ? (struct unit_datum *)object_try_and_get(gp.dummy) : NULL;
+		float a = 1.0f;
+
+		sscanf(command + 10, "%f", &a);
+		if (dummy && TEST_FLAG(_object_mask_unit, dummy->object.type))
+		{
+			dummy->unit.active_camouflage = a;
+			SET_FLAG(dummy->unit.flags, _unit_active_camouflaged_bit, a > 0.0f);
+		}
+		platform_log("gp %ld dummycamo %.3f: %s", (long)game_time_get(), a, dummy ? "set" : "no dummy");
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;

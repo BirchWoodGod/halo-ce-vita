@@ -587,6 +587,8 @@ source/rasterizer/rasterizer_text.c c20fc4158493a38a
 source/rasterizer/rasterizer_text.c c8dd83e10401b00e
 source/rasterizer/xbox/rasterizer_xbox.c 53caf2ad479003f1
 source/rasterizer/xbox/rasterizer_xbox.c f1dee2d9e1acbff7
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 0dd4114bcf726ffa
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 9423adce8c18cac1
 source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_decals.c 2eb9867b0bb161d5
 source/rasterizer/xbox/rasterizer_xbox_detail_objects.c 89d39b0dac897c53
