@@ -1230,6 +1230,44 @@ int spv3_installer_known_lua(const char *relative, const void *data, unsigned lo
 	return 0;
 }
 
+const char *spv3_installer_release_name(void)
+{
+	return RELEASE_NAME;
+}
+
+int spv3_installer_known_size(const char *name, unsigned long long size)
+{
+	size_t prefix = strlen(SPV3_FOLDER);
+	size_t index;
+
+	if (!name || !*name)
+		return 0;
+	for (index = 0; index < sizeof(spv3_files) / sizeof(*spv3_files); index++)
+	{
+		const struct spv3_file *file = &spv3_files[index];
+		const char *a = file->target + prefix, *b = name;
+
+		if (strncmp(file->target, SPV3_FOLDER, prefix) || file->size != size)
+			continue;
+		while (*a && *b)
+		{
+			char x = *a == '\\' ? '/' : *a, y = *b == '\\' ? '/' : *b;
+
+			if (x >= 'A' && x <= 'Z')
+				x = (char)(x - 'A' + 'a');
+			if (y >= 'A' && y <= 'Z')
+				y = (char)(y - 'A' + 'a');
+			if (x != y)
+				break;
+			a++;
+			b++;
+		}
+		if (!*a && !*b)
+			return 1;
+	}
+	return 0;
+}
+
 void spv3_installer_cancel(void)
 {
 	spv3_installer_cancelled = 1;

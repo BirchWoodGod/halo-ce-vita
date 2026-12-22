@@ -42,4 +42,13 @@ that file's. SPV3 mode's scripts run without lua.scripts only from these
 (port/linux/game/lua_scripting.c) */
 int spv3_installer_known_lua(const char *relative, const void *data, unsigned long long size);
 
+/* the release this build installs, as the player reads it ("3.3.0") */
+const char *spv3_installer_release_name(void);
+
+/* whether a file of SPV3's folder (its name there, case ignored, either
+slash: spv3a10.yelo, bink/attract.bik) of that size is that release's, by
+its size alone: nothing is read (spv3_updates.c tells an install of this
+release from one with newer files so) */
+int spv3_installer_known_size(const char *name, unsigned long long size);
+
 #endif

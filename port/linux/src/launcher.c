@@ -44,6 +44,7 @@ upload, which have threads of their own.
 #include "log_send.h"
 #include "map_pack_folders.h"
 #include "spv3_updates.h"
+#include "spv3_installer.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
 #include "../game/content_sha256.h"
@@ -1844,7 +1845,16 @@ static void spv3_update_rows(void)
 	switch (state)
 	{
 	case SPV3_UPDATES_DONE:
-		if (count)
+		if (spv3_updates_newer_release())
+		{
+			/* (a 3.3.0 install held against the newer release's list: no
+			count of files, which are right for 3.3.0) */
+			snprintf(row->value, sizeof(row->value), "SPV3 %s is out", spv3_updates_newer_release());
+			row->value_color = COLOR_GREY;
+			snprintf(row->help, sizeof(row->help), "Yours is SPV3 %s, the version this game plays for now.",
+				spv3_installer_release_name());
+		}
+		else if (count)
 		{
 			snprintf(row->value, sizeof(row->value), "%d file%s", count, count == 1 ? "" : "s");
 			row->value_color = COLOR_AMBER;
