@@ -176,7 +176,10 @@ enum
 	H2_RULES_ZONES = 64,
 	H2_RULES_ITEMS = 256,
 	H2_RULES_VEHICLES = 32,
-	H2_RULES_PLAYERS = 16,
+	/* (every player the build takes, by absolute index: spawn places, the
+	dead allies' influence and the teleporters are each player's, on a
+	server of more than sixteen too) */
+	H2_RULES_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	H2_RULES_INFLUENCES = 0x80,
 	/* (Halo 2's teleporter keys, 0..15: teleporters_initialize) */
 	H2_RULES_TELEPORTERS = 16,
