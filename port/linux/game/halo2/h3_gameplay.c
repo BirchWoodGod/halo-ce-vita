@@ -3409,6 +3409,17 @@ static boolean gp_test_command(char const *command)
 			dummy->object.shield_stun_ticks = 150;
 		}
 	}
+	else if (!strcmp(command, "dummyenemy"))
+	{
+		/* ("dummyenemy": the dummy put on a team that is not the player's - a made dummy is on none, and a sword's or a
+		hammer's lunge goes only at an enemy) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.owner_team_index = (short)(unit->object.owner_team_index == 1 ? 0 : 1);
+		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
+			(int)unit->object.owner_team_index);
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;

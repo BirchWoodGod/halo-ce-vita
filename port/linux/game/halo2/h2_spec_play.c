@@ -2244,7 +2244,17 @@ static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, 
 	boolean second = FALSE;
 	short k1;
 
-	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+	/* (a Halo 3 level's energy sword and gravity hammer lunge as Halo 2's sword does - h2_sword.c; none of the other
+	melee rules here are Halo 3's) */
+	if (!spec_level())
+	{
+		extern boolean h3_level_direct_loaded(void);
+
+		if (h3_level_direct_loaded() && (unit = unit_try_and_get(biped_index)) != NULL && unit->unit.player_index != NONE)
+			h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick);
+		return;
+	}
+	if (!(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
 		return;
 	if (sw.log)
 		platform_log("h2 spec play %ld: melee starts: %s, %d ticks, the blow at %d", (long)game_time_get(),

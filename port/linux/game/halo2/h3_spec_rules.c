@@ -1150,6 +1150,12 @@ void h3_spec_level_update(void)
 
 		h3_spec_weapons_update();
 	}
+	{
+		/* (the energy sword's and the gravity hammer's dash at the one they lunge at: h2_sword.c) */
+		void h2_sword_update(void);
+
+		h2_sword_update();
+	}
 }
 
 /* ---------- capture the flag: the touch return */
