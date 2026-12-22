@@ -18,7 +18,7 @@ runs:
         HALO_SANITIZERS_REQUIRED: "1"
       run: |
         python3 -m pytest -q -n auto -rs --durations=10 \
-          tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
+          tools/test_console_gates.py tools/test_console_plain_list_only.py tools/test_linux_port.py tools/test_server_control.py \
           tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
           tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
           tools/test_assert_side_effects.py tools/test_titles.py tools/test_online_off_table.py \
