@@ -638,7 +638,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		{
 			if (apply && !aircraft && grounded && slowing > 0.0f)
 			{
-				real from = sv.tick[slot] == tick - 1 && fabs(sv.speed[slot]) < fabs(v) ? sv.speed[slot] : v;
+				/* (the last tick's speed where it gained some since; where the rate is the whole of its slowing, also
+				where its own coasting took some, but not what a wall took) */
+				boolean kept = sv.tick[slot] == tick - 1 && (fabs(sv.speed[slot]) < fabs(v) ||
+					(h3_vehicle_stall_slowing_whole(vehicle_index) && fabs(v) > fabs(sv.speed[slot]) - SV_WALL_LOSS));
+				real from = kept ? sv.speed[slot] : v;
 				real to = from > 0.0f ? MAX(from - slowing / TICKS_PER_SECOND, 0.0f) : MIN(from + slowing / TICKS_PER_SECOND, 0.0f);
 
 				vehicle->object.translational_velocity.i += forward.i * (to - v) / TICKS_PER_SECOND;

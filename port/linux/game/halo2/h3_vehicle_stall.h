@@ -45,6 +45,9 @@ still rolls on) */
 boolean h3_vehicle_stall_slowing(
 	long vehicle_index,
 	real *deceleration);
+/* TRUE: that is the whole of its slowing, its own coasting given back (the Prowler) */
+boolean h3_vehicle_stall_slowing_whole(
+	long vehicle_index);
 
 /* each tick, on every machine (halo2_mode.c) */
 void h3_vehicle_stall_update(void);

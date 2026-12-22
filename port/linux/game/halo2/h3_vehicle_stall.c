@@ -99,8 +99,10 @@ enum
 tag's; 0 never); its effect's size; and how its speed over the ground comes
 down while it has no power - nothing more than its own physics take for the
 first ticks, then so many world units a second each second taken from it on
-top of those, set so the speeds below come out (0: its own physics alone -
-the Prowler's coasting, an aircraft falling) */
+top of those, set so the speeds below come out (0: its own physics alone,
+an aircraft falling). The Prowler's own coasting slows it more than Halo 3's
+does: whole TRUE, its speed comes down at its rate alone, its own coasting
+given back */
 struct h3vs_rule
 {
 	char const *name;
@@ -108,6 +110,7 @@ struct h3vs_rule
 	short size;
 	short rolling_ticks;
 	float deceleration;
+	boolean whole;
 };
 
 static struct h3vs_rule const h3vs_rules[] =
@@ -120,8 +123,8 @@ static struct h3vs_rule const h3vs_rules[] =
 	{ "ghost", 4.0f, 0, 10, 11.0f },
 	/* (the Chopper: 6.41; 5.65 / 4.93 / 3.83 / 2.70 at 20 / 30 / 45 / 60, stopped at 90) */
 	{ "chopper", 4.0f, 1, 10, 2.3f },
-	/* (the Prowler: 6.90; 6.13 / 5.15 / 4.09 / 2.70 / 1.32 at 10 / 20 / 30 / 45 / 60) */
-	{ "mauler", 4.0f, 1, 0, 0.0f },
+	/* (the Prowler: 6.90; 6.13 / 5.15 / 4.09 / 2.70 / 1.32 at 10 / 20 / 30 / 45 / 60, stopped at 78: 2.8 a second throughout) */
+	{ "mauler", 4.0f, 1, 0, 2.8f, TRUE },
 	/* (the Scorpion: 4.66; 3.98 / 3.17 / 1.20 / 0.22 at 5 / 10 / 20 / 30) */
 	{ "scorpion", 4.0f, 2, 0, 5.2f },
 	/* (the Wraith: 4.0 until it is down, tick 5; stopped by tick 10) */
@@ -401,6 +404,14 @@ boolean h3_vehicle_stall_slowing(long vehicle_index, real *deceleration)
 	if (deceleration && rule && (long)game_time_get() - s->begun_tick > rule->rolling_ticks)
 		*deceleration = rule->deceleration;
 	return TRUE;
+}
+
+boolean h3_vehicle_stall_slowing_whole(long vehicle_index)
+{
+	struct object_datum *vehicle = h3_vehicle_stalled(vehicle_index) ? object_try_and_get(vehicle_index) : NULL;
+	struct h3vs_rule const *rule = vehicle ? h3vs_rule_of(vehicle->definition_index) : NULL;
+
+	return rule && rule->whole;
 }
 
 void h3_vehicle_stall_update(void)
@@ -698,6 +709,12 @@ boolean h3_vehicle_stall_slowing(long vehicle_index, real *deceleration)
 	(void)vehicle_index;
 	if (deceleration)
 		*deceleration = 0.0f;
+	return FALSE;
+}
+
+boolean h3_vehicle_stall_slowing_whole(long vehicle_index)
+{
+	(void)vehicle_index;
 	return FALSE;
 }
 
