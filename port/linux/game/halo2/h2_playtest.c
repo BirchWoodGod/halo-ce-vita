@@ -71,6 +71,7 @@ physical test: rays through its middle along its forward and side axes
 #include "math/real_math.h"
 #include "math/matrix_math.h"
 #include "hs/hs.h"
+#include "hs/hs_scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "ai/path.h"
 #include "ai_nav.h"
@@ -169,6 +170,10 @@ static struct
 	boolean died_since_revert;
 	int encounter_in_play;
 	int goal_encounter;
+	boolean goal_mission;
+	long squad_unseen_since;
+	real_point3d last_stuck_at; /* (where the last "no headway" was, and how many in a row there) */
+	int same_stuck;  /* (a squad goal reached and no enemy seen since: two Elites alternating share it) */     /* (the volume goal's waiting thread is the mission thread's: no area assist into it) */
 	long goal_wait_age;       /* (a volume goal's wait's age when chosen: a nav assist only for a wait begun in the last 3 minutes, of a
 	numbered encounter thread no later than the one in play - never the mission thread's: a8-07b was assisted into
 	tv_e12_end, 07b's end volume, 6 minutes in, and "won") */
@@ -424,6 +429,7 @@ static void goal_set(short kind, long index, real_point3d const *at, char const 
 	hp.goal_reach = 0.0f;
 	hp.goal_hold = FALSE;
 	hp.goal_encounter = -1;
+	hp.goal_mission = FALSE;
 	hp.goal_wait_age = 0;
 	hp.device_moved_said = FALSE;
 	snprintf(hp.goal_text, sizeof(hp.goal_text), "%s", text);
@@ -1376,6 +1382,206 @@ static boolean hunt_goal(long unit, real_point3d const *here, int encounter)
 	return TRUE;
 }
 
+/* (a level whose threads are named by area) a thread's place in the story: its script's index in the scenario (01b
+defines 1st, atr2, bay1, bay2, arm, atr1, trm1... in the order they are played); -1 for a numbered encounter's, the
+mission thread's or one not found */
+static long area_story_index(char const *script)
+{
+	struct scenario *scenario = global_scenario_get();
+	short k;
+
+	if (!script || !script[0] || encounter_number(script) >= 0 || !strncmp(script, "mission", 7) || script_is_housekeeping(script))
+		return -1;
+	for (k = 0; k < scenario->hs_scripts.count; k++)
+		if (!strcmp(TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, k, struct hs_script)->name, script))
+			return k;
+	return -1;
+}
+
+/* (a level whose threads are named by area - 01b's bay1_mission, bay2_mission -, not numbered: no encounter in play.
+Two areas' threads wait at once there - bay1's fight and bay2's hall volume - and a player plays the fight in front of
+him: the nearest living actor of a squad an area thread waits to be few, within 25 units and on his level (2.5 up or
+down), is walked to first; TRUE when one is. HALO_H2_PLAY_AREA_FIGHT_OLD=1: as before (he left bay1's fight for bay2's
+hall)) */
+/* (the nav assist for a place goal: the player put 2.5 units off the goal toward where he is, on the floor found there
+within 3 units under the goal's height - else no assist) */
+static boolean point_assist(long unit, real_point3d const *here)
+{
+	static real const turns[6] = { 0.0f, 0.8f, -0.8f, 1.6f, -1.6f, 3.14159f };
+	static real const offs[2] = { 2.5f, 1.5f };
+	real toward = atan2f(here->y - hp.goal.y, here->x - hp.goal.x);
+	int o, t;
+
+	/* (2.5 units off toward him first, then 1.5, turned up to half round: a balcony's edge has floor on one side only) */
+	for (o = 0; o < 2; o++)
+	{
+		for (t = 0; t < 6; t++)
+		{
+			real_point3d at = hp.goal;
+			real_vector3d down = { 0.0f, 0.0f, -3.0f };
+			struct collision_result collision;
+			real angle = toward + turns[t];
+
+			at.x += cosf(angle) * offs[o], at.y += sinf(angle) * offs[o], at.z += 1.0f;
+			if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit),
+				&at, &down, unit, &collision))
+				continue;
+			at = collision.point;
+			at.z += 0.2f;
+			hp.nav_assists++;
+			if (hp.first_assist == NONE)
+				hp.first_assist = now_tick();
+			h2_run_log("play", "assist: nav #%ld: the player put by the %s goal, at %.1f %.1f %.1f", hp.nav_assists,
+				hp.goal_kind == GOAL_SQUAD ? "squad" : "place", at.x, at.y, at.z);
+			object_set_position(unit, &at, NULL, NULL);
+			hp.goal_kind = GOAL_NONE;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* (threads the scripts' log names: whether each still runs and when it last placed a squad - "script start/end NAME",
+"squad ai_place SQUAD [THREAD]" -, from h2_run_log) */
+static struct { char name[48]; boolean alive; long placed; } noted[48];
+static int noted_count;
+
+static int noted_slot(char const *name, size_t length)
+{
+	int n;
+
+	if (length == 0 || length >= sizeof(noted[0].name))
+		return -1;
+	for (n = 0; n < noted_count; n++)
+		if (strlen(noted[n].name) == length && !strncmp(noted[n].name, name, length))
+			return n;
+	if (noted_count >= 48)
+		return -1;
+	memcpy(noted[noted_count].name, name, length);
+	noted[noted_count].name[length] = 0;
+	noted[noted_count].alive = FALSE;
+	noted[noted_count].placed = -100000;
+	return noted_count++;
+}
+
+void h2_play_note(char const *kind, char const *text)
+{
+	int n;
+
+	if (!strcmp(kind, "script") && (!strncmp(text, "start ", 6) || !strncmp(text, "end ", 4)))
+	{
+		char const *name = text + (text[0] == 's' ? 6 : 4);
+
+		n = noted_slot(name, strlen(name));
+		if (n >= 0)
+			noted[n].alive = text[0] == 's';
+	}
+	else if (!strcmp(kind, "squad") && !strncmp(text, "ai_place ", 9))
+	{
+		char const *open = strrchr(text, '[');
+		char const *close = open ? strchr(open, ']') : NULL;
+
+		/* (the humans' squads - 01b's "_hum" and "_mar" names - are no fight) */
+		if (open && close && game_in_progress() && !strstr(text, "_hum") && !strstr(text, "_mar"))
+		{
+			n = noted_slot(open + 1, (size_t)(close - open - 1));
+			if (n >= 0)
+				noted[n].alive = TRUE, noted[n].placed = (long)game_time_get();
+		}
+	}
+}
+
+/* (an earlier area's thread than story index "mine", still running, placed a squad within the last 90 s: its fight is
+the one in front of him - 01b's elevator room, its Covenant placed as he came in, its next wait a sleep, not the squad) */
+static boolean earlier_area_just_placed(long mine, char const *script)
+{
+	int n;
+	long now = now_tick();
+	size_t area = strcspn(script, "_");
+
+	for (n = 0; n < noted_count; n++)
+	{
+		long theirs = noted[n].alive ? area_story_index(noted[n].name) : -1;
+
+		/* (another area's: 01b's 1st_tram and 1st_mission are one area's) */
+		if (theirs >= 0 && theirs < mine && now - noted[n].placed < 2700 && now >= noted[n].placed &&
+			(strcspn(noted[n].name, "_") != area || strncmp(noted[n].name, script, area)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (an area thread - named by area, not the mission's - waits on a squad with an enemy living within 40 units, not given up
+(an earlier area's than "before", if not -1):
+01b's elevator room waits for its Covenant above while the gun room's volume, the mission thread's, is down the shaft) */
+static boolean area_squad_pending(long unit, real_point3d const *here, long before)
+{
+	long ai[32];
+	char const *ai_scripts[32];
+	long waited = hs_runtime_waited_ai(ai, ai_scripts, 32), n;
+
+	for (n = 0; n < waited; n++)
+	{
+		long nearest;
+		real_point3d at;
+		char squad[32];
+		char const *script = ai_scripts[n];
+
+		if (script && script[0] && area_story_index(script) >= 0 && (before < 0 || area_story_index(script) < before) &&
+			h2_ai_play_living(ai[n], here, &nearest, &at, squad, sizeof(squad)) > 0 && nearest != NONE &&
+			game_team_is_enemy(object_get(unit)->object.owner_team_index, object_get(nearest)->object.owner_team_index) &&
+			!given_up(GOAL_SQUAD, nearest) && distance_squared3d(&at, here) < 40.0f * 40.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static boolean area_fight_goal(long unit, real_point3d const *here)
+{
+	long ai[32];
+	char const *ai_scripts[32];
+	long waited, n, best = NONE;
+	real best_d = 25.0f * 25.0f;
+	char const *best_script = NULL;
+	char best_squad[32];
+
+	if (getenv("HALO_H2_PLAY_AREA_FIGHT_OLD"))
+		return FALSE;
+	best_squad[0] = 0;
+	waited = hs_runtime_waited_ai(ai, ai_scripts, 32);
+	for (n = 0; n < waited; n++)
+	{
+		long nearest;
+		real_point3d at;
+		char squad[32];
+		char const *script = ai_scripts[n];
+		real d;
+
+		if (!script || !script[0] || encounter_number(script) >= 0 || script_is_housekeeping(script) || !strncmp(script, "mission", 7) ||
+			h2_ai_play_living(ai[n], here, &nearest, &at, squad, sizeof(squad)) <= 0 || nearest == NONE ||
+			!game_team_is_enemy(object_get(unit)->object.owner_team_index, object_get(nearest)->object.owner_team_index) ||
+			given_up(GOAL_SQUAD, nearest) || fabsf(at.z - here->z) > 2.5f)
+			continue;
+		d = distance_squared3d(&at, here);
+		if (d < best_d)
+		{
+			best_d = d, best = nearest, best_script = script;
+			snprintf(best_squad, sizeof(best_squad), "%s", squad);
+		}
+	}
+	if (best == NONE)
+		return FALSE;
+	{
+		char text[160];
+
+		snprintf(text, sizeof(text), "squad %s, which %s waits to be few (the fight in front of him), %.0f units off", best_squad,
+			best_script, sqrtf(best_d));
+		goal_set(GOAL_SQUAD, best, &object_get(best)->object.position, text);
+	}
+	return TRUE;
+}
+
 /* (a test) HALO_H2_PLAY_ROUTE's points: TRUE while it is walked */
 /* (h2-r4) the instance census - a real test, not the flag the location
 fallback clears (round 3 counted _object_outside_of_map_bit): for each of
@@ -1656,8 +1862,23 @@ static boolean control_goal(real_point3d const *here, real within)
 }
 
 /* what the scripts wait for, walked to: chosen every 1.5 s */
+/* (the area holds below - an earlier area's fight or volume first - give way when they would leave him no goal at all:
+choose() is run again without them) */
+static boolean holds_off, holds_used;
+
+static boolean hold(boolean held)
+{
+	if (holds_off)
+		return FALSE;
+	if (held)
+		holds_used = TRUE;
+	return held;
+}
+
 static void choose(long unit, real_point3d const *here)
 {
+	if (!holds_off)
+		holds_used = FALSE;
 	if (route_test(unit, here))
 		return;
 	/* (P-T6, a test: HALO_H2_PLAY_DRIVE=1 - the nearest vehicle with a free seat, the driver's first, boarded by X) */
@@ -1783,6 +2004,8 @@ static void choose(long unit, real_point3d const *here)
 		hp.encounter_in_play = lowest;
 		if (lowest < 1000 && hunt_goal(unit, here, lowest))
 			return;
+		if (lowest >= 1000 && area_fight_goal(unit, here))
+			return;
 	}
 	/* (h2-build9: a mission step held by its own event - 01b's 1st_mission waits for "(and mark_1st_blast (volume_test_objects
 	tv_1st_exit (players)))" while the boarding waves come: the step in front of him is not done. A later area's volume, one
@@ -1883,6 +2106,50 @@ static void choose(long unit, real_point3d const *here)
 		him - 03a's walker left e1's rooftop for e3's door) */
 		if (number > hp.encounter_in_play && hp.encounter_in_play < 1000 && now_tick() - hp.beat_time < 1800)
 			continue;
+		/* (the same for threads named by area: a later area's volume while an earlier area's thread waits on its own
+		volume, only once the mission has stood still a minute - 01b wakes arm_mission and atr1_mission together, and the
+		walker went to the atrium's floor past the armory. HALO_H2_PLAY_AREA_ORDER_OLD=1: as before) */
+		if (!getenv("HALO_H2_PLAY_AREA_ORDER_OLD") && hp.encounter_in_play >= 1000 && now_tick() - hp.beat_time < 1800 &&
+			area_story_index(script) >= 0)
+		{
+			long mine = area_story_index(script), j;
+			boolean earlier = FALSE;
+
+			for (j = 0; j < count && !earlier; j++)
+			{
+				long theirs = scripts[j] ? area_story_index(scripts[j]) : -1;
+
+				if (theirs >= 0 && theirs < mine && volumes[j] >= 0 && volumes[j] < scenario->trigger_volumes.count &&
+					!given_up(GOAL_VOLUME, volumes[j]) && !volume_wait_negated(scripts[j], volume_name(volumes[j])))
+					earlier = TRUE;
+			}
+			/* (or on a squad still living: 01b's elevator room's Covenant on its balconies, and the lever room's volume
+			down the stairs) */
+			if (hold(earlier || area_squad_pending(unit, here, mine) || earlier_area_just_placed(mine, script)))
+				continue;
+		}
+		/* (the mission thread's volume - the next area's way in - while an area thread waits for him near an object: the area
+		first - 01b's lever room waits for him at the gun elevator's door, the gun room's volume is that elevator's way down) */
+		if (!getenv("HALO_H2_PLAY_AREA_ORDER_OLD") && hp.encounter_in_play >= 1000 && !strncmp(script, "mission", 7))
+		{
+			short names[32];
+			char kinds[32];
+			real values[32];
+			char const *object_scripts[32];
+			long objects = hs_runtime_waited_object_values(names, kinds, values, object_scripts, 32), j;
+			boolean near_first = FALSE;
+
+			for (j = 0; j < objects && !near_first; j++)
+			{
+				long object = kinds[j] == 3 && object_scripts[j] && area_story_index(object_scripts[j]) >= 0 ?
+					object_index_from_name_index(names[j]) : NONE;
+
+				if (object != NONE && object_try_and_get(object) && !given_up(GOAL_POINT, object))
+					near_first = TRUE;
+			}
+			if (hold(near_first || area_squad_pending(unit, here, -1) || earlier_area_just_placed(0x7fffffff, script)))
+				continue;
+		}
 		volume_middle_here(volumes[k], &middle);
 		score = (inside ? -1000.0f : 0.0f) + sqrtf(distance_squared3d(&middle, here)) + (!strncmp(script, "mission", 7) ? 400.0f : 0.0f) +
 			/* (half a unit for each second the thread has waited on it, at most 300) */
@@ -1916,6 +2183,7 @@ static void choose(long unit, real_point3d const *here)
 		goal_set(GOAL_VOLUME, volumes[best], &middle, text);
 		hp.goal_wait_age = wait_age(scripts[best]);
 		hp.goal_encounter = encounter_number(scripts[best]);
+		hp.goal_mission = scripts[best] && !strncmp(scripts[best], "mission", 7);
 		return;
 	}
 	/* (a structure BSP a script waits for: its switch volume; not while the step in front of him is held) */
@@ -1926,6 +2194,11 @@ static void choose(long unit, real_point3d const *here)
 
 		if (volumes[k] > -2 || volumes[k] <= -100 || wanted == global_structure_bsp_index_get() || !scripts[k] || !scripts[k][0] ||
 			script_is_housekeeping(scripts[k]))
+			continue;
+		/* (the mission thread's next BSP while an area's fight is on: the fight first - 01b's walker was put through to the
+		dock's BSP with the atrium's and the tram's threads still waiting) */
+		if (hp.encounter_in_play >= 1000 && !strncmp(scripts[k], "mission", 7) && !getenv("HALO_H2_PLAY_AREA_ORDER_OLD") &&
+			hold(area_squad_pending(unit, here, -1) || earlier_area_just_placed(0x7fffffff, scripts[k])))
 			continue;
 		via = switch_volume_toward(here, wanted);
 		if (via != NONE)
@@ -2058,6 +2331,13 @@ static void choose(long unit, real_point3d const *here)
 		long ai[32];
 		char const *ai_scripts[32];
 		long waited = hs_runtime_waited_ai(ai, ai_scripts, 32), n;
+		/* (a level with threads named by area: the nearest squad of them all, not the first listed - 01b's walker went from
+		the elevator room after the hangar's last Elite, 66 units off behind a shut door. HALO_H2_PLAY_AREA_ORDER_OLD=1: the
+		first) */
+		boolean nearest_of_all = hp.encounter_in_play >= 1000 && !getenv("HALO_H2_PLAY_AREA_ORDER_OLD");
+		long best = NONE;
+		real best_d = 1.0e12f;
+		real_point3d best_at;
 
 		for (n = 0; n < waited; n++)
 		{
@@ -2070,10 +2350,32 @@ static void choose(long unit, real_point3d const *here)
 				!game_team_is_enemy(object_get(unit)->object.owner_team_index, object_get(nearest)->object.owner_team_index) ||
 				given_up(GOAL_SQUAD, nearest))
 				continue;
+			if (nearest_of_all)
+			{
+				if (distance_squared3d(&at, here) < best_d)
+				{
+					best_d = distance_squared3d(&at, here), best = nearest, best_at = at;
+					snprintf(text, sizeof(text), "squad %s, which %s waits to be few", squad, ai_scripts[n] && ai_scripts[n][0] ? ai_scripts[n] : "a command script");
+				}
+				continue;
+			}
 			snprintf(text, sizeof(text), "squad %s, which %s waits to be few", squad, ai_scripts[n] && ai_scripts[n][0] ? ai_scripts[n] : "a command script");
 			goal_set(GOAL_SQUAD, nearest, &at, text);
 			return;
 		}
+		if (best != NONE)
+		{
+			goal_set(GOAL_SQUAD, best, &best_at, text);
+			return;
+		}
+	}
+	/* (after 30 s standing still) */
+	if (holds_used && !holds_off && now_tick() - hp.beat_time > 900)
+	{
+		holds_off = TRUE;
+		choose(unit, here);
+		holds_off = holds_used = FALSE;
+		return;
 	}
 	if (hp.goal_kind != GOAL_NONE && hp.goal_kind != GOAL_ENEMY)
 		h2_run_log("play", "goal: none (nothing he can walk to is waited for)");
@@ -2323,6 +2625,25 @@ static void doors_log(long unit, real_point3d const *here)
 			device_can_change_position(iterator.index) ? "can change" : "cannot change now", door_calls.text[0] ? door_calls.text : " nothing");
 		logged++;
 	}
+}
+
+/* (a closed door the scripts open - a named machine, not automatic, within 1.5 units of him: the area assist does not put him
+past it - 01b's door into the lever room opens once the elevator's Covenant are down, and the walker was put in early) */
+static boolean closed_script_door_near(long unit, real_point3d const *here)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	object_iterator_new(&iterator, _object_mask_machine, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct machine_datum *machine = (struct machine_datum *)object;
+
+		if (iterator.index != unit && object->object.name_index >= 0 && distance_squared3d(&object->object.position, here) < 2.25f &&
+			machine->device.position < 0.05f && TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 static void probe_floor(long unit, real_point3d const *point, char const *what)
@@ -2922,7 +3243,9 @@ void h2_play_update(void)
 		real_point3d from = here;
 
 		from.z += 0.3f;
-		if (!seated && collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down,
+		/* (and a machine's or a scenery's floor: an elevator going down - 01b's gun elevator - is ground, not a fall) */
+		if (!seated && collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit), &from, &down,
 			unit, &collision))
 		{
 			hp.ground = collision.point, hp.ground_valid = TRUE, hp.fall_logged = FALSE;
@@ -3359,6 +3682,8 @@ void h2_play_update(void)
 				hp.jumps++;
 			}
 		}
+		if (hp.enemy != NONE || hp.goal_kind != GOAL_SQUAD)
+			hp.squad_unseen_since = 0;
 		distance = sqrtf(distance_squared3d(&here, &hp.goal));
 		reach = hp.goal_kind == GOAL_DEVICE ? 1.2f : hp.goal_kind == GOAL_VEHICLE ? 0.7f : hp.goal_kind == GOAL_TARGET ? 10.0f :
 			hp.goal_kind == GOAL_POINT ? 1.5f : hp.goal_kind == GOAL_SQUAD ? 8.0f : (hp.goal_kind == GOAL_VOLUME || hp.goal_kind == GOAL_SWITCH) ? 0.3f :
@@ -3523,6 +3848,18 @@ void h2_play_update(void)
 				if (now - hp.at_goal_since > 600 && !hp.goal_hold)
 					give_up("stood there 20 s, the script still waits");
 			}
+			/* (a squad's actor reached and not seen for 30 s - 01b's armory Elite on the landing over his head, 1 unit off
+			across the floor -: given up for 2 minutes, the other goals first. HALO_H2_PLAY_SQUAD_UNSEEN_OLD=1: kept) */
+			else if (hp.goal_kind == GOAL_SQUAD && hp.enemy == NONE && !getenv("HALO_H2_PLAY_SQUAD_UNSEEN_OLD"))
+			{
+				if (hp.squad_unseen_since <= 0 || hp.squad_unseen_since > now)
+					hp.squad_unseen_since = now;
+				if (now - hp.squad_unseen_since > 900)
+				{
+					hp.squad_unseen_since = 0;
+					give_up("stood by it 30 s, never saw it");
+				}
+			}
 		}
 
 		/* headway: the goal 1 unit nearer within 5 s; else jump and side-step; 25 s: given up */
@@ -3600,9 +3937,12 @@ void h2_play_update(void)
 						volume ? volume->extents.i : 0.0f, volume ? volume->extents.j : 0.0f, volume ? volume->extents.k : 0.0f,
 						volume ? volume->up.i : 0.0f, volume ? volume->up.j : 0.0f, volume ? volume->up.k : 0.0f);
 				}
-				if (hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
-					hp.goal_wait_age < 180 * 30 && ((hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play) ||
-					atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2))
+				if ((hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
+					(hp.goal_wait_age < 180 * 30 || (hp.encounter_in_play >= 1000 && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3)) &&
+					((hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play) ||
+					(atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2 && !hp.goal_mission && !closed_script_door_near(unit, &here)))) ||
+					/* (=3: a BSP switch volume too - 01b's hangar catwalk, no way down found to the switch toward the armory) */
+					(hp.goal_kind == GOAL_SWITCH && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3))
 				{
 					real_point3d middle;
 
@@ -3615,8 +3955,45 @@ void h2_play_update(void)
 					object_set_position(unit, &middle, NULL, NULL);
 					hp.goal_kind = GOAL_NONE;
 				}
+				/* (=3, a level with threads named by area: a place to be near too - 01b's gun elevator door, over a shaft the
+				walker fell down -, or a squad's actor - the elevator room's Covenant on balconies he found no way up to -, put
+				2.5 units off it on his side, on a floor found there) */
+				else if ((hp.goal_kind == GOAL_POINT || hp.goal_kind == GOAL_SQUAD) && hp.encounter_in_play >= 1000 && getenv("HALO_H2_PLAY_NAV_ASSIST") &&
+					atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3 &&
+					(hp.goal_kind == GOAL_POINT || distance_squared3d(&hp.goal, &here) < 40.0f * 40.0f) && point_assist(unit, &here))
+				{
+				}
 				else
+				{
+					/* (the third "no headway" in a row at one spot, whatever the goal - 03a's walker against a wall corner
+					by the hotel, every route's second point behind it -: he is put back on his trail 4 units or more away,
+					counted as an assist. HALO_H2_PLAY_UNWEDGE_OLD=1: not) */
+					hp.same_stuck = play_distance2d(&here, &hp.last_stuck_at) < 1.0f ? hp.same_stuck + 1 : 1;
+					hp.last_stuck_at = here;
+					if (hp.same_stuck >= 3 && !getenv("HALO_H2_PLAY_UNWEDGE_OLD"))
+					{
+						int t;
+
+						for (t = 1; t <= hp.trail_count; t++)
+						{
+							real_point3d back = hp.trail[(hp.trail_next - t + 64) % 32];
+
+							if (play_distance2d(&back, &here) >= 4.0f)
+							{
+								back.z += 0.2f;
+								hp.nav_assists++;
+								if (hp.first_assist == NONE)
+									hp.first_assist = now;
+								h2_run_log("play", "assist: nav #%ld: wedged (3 goals without headway at %.1f %.1f %.1f): put back on his trail at %.1f %.1f %.1f",
+									hp.nav_assists, here.x, here.y, here.z, back.x, back.y, back.z);
+								object_set_position(unit, &back, NULL, NULL);
+								hp.same_stuck = 0;
+								break;
+							}
+						}
+					}
 					give_up("no headway");
+				}
 			}
 		}
 	}

@@ -4584,7 +4584,7 @@ static void hs_runtime_collect_volumes(
 			return;
 		}
 	}
-	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle")))
+	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle") || !strcmp(name, "player_in_vehicle")))
 	{
 		/* (a vehicle named first - Halo CE's (vehicle_test_seat_list
 		banshee_1 "B-driver" (players)), c40's end -: -100 - its name's

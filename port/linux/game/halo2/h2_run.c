@@ -192,6 +192,13 @@ void h2_run_log(
 		h2_run_wait_seen = TRUE;
 	platform_log("h2run %ld %lu %s %s", game_in_progress() ? (long)game_time_get() : -1L,
 		system_milliseconds() - h2_run_started, kind, text);
+	/* (the play harness keeps which threads run and when each last placed a squad: h2_playtest.c) */
+	if (!strcmp(kind, "script") || !strcmp(kind, "squad"))
+	{
+		void h2_play_note(char const *kind, char const *text);
+
+		h2_play_note(kind, text);
+	}
 	/* (a shot at every beat and step) */
 	if (h2_run_shots_every && game_in_progress())
 	{
