@@ -26187,6 +26187,7 @@ struct netgame_placement
 	short stand_in;         /* h3_stand_ins' (a start: its game type); NONE none */
 	short path;             /* its palette's path (ng->paths) */
 	short key;              /* (resolved) the collection it places, ng->keys'; NONE left out */
+	short spawn_seconds;    /* an item's own respawn time (its multiplayer properties'), 0 none given */
 };
 
 enum
@@ -26450,6 +26451,16 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			p.roll = readf(e + 0x1C);
 			p.key = NONE;
 			p.path = NONE;
+			p.spawn_seconds = 0;
+			/* (a weapon's or an equipment's multiplayer properties, the placement's last 0x34 bytes: its respawn time in
+			seconds at 0xC - Guardian's powerups 180, its shotgun 180, its assault rifle 15, its grenades none) */
+			if (blocks[b].kind == 1 && blocks[b].size >= 0x34)
+			{
+				unsigned char seconds[2];
+
+				if (h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34 + 0xC, sizeof(seconds), seconds))
+					p.spawn_seconds = read16(seconds);
+			}
 			if (blocks[b].kind == 0)
 			{
 				/* (a scenery placement's multiplayer properties: its team at
@@ -26984,6 +26995,15 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 			write32(o, 1);
 		write16(o + 4, 12);   /* every game */
 		write16(o + 0xC, -1);
+		/* (a powerup comes back its own placement's time after it is taken - h3_gameplay_powerup_spawn_due;
+		HALO_H3_POWERUP_RESPAWN=0: this engine's 30 seconds) */
+		if (ng->items[i].path != NONE && strstr(ng->paths[ng->items[i].path], "\\powerups\\") && ng->items[i].spawn_seconds > 0 &&
+			ng->items[i].spawn_seconds <= 3600 && env_float("HALO_H3_POWERUP_RESPAWN", 1.0f) != 0.0f)
+		{
+			write16(o + 0xE, ng->items[i].spawn_seconds);
+			platform_log("h3 level: netgame: %s at %.1f %.1f %.1f comes back %d s after it is taken", ng->paths[ng->items[i].path],
+				ng->items[i].position[0], ng->items[i].position[1], ng->items[i].position[2], (int)ng->items[i].spawn_seconds);
+		}
 		write32(o + 0x10, 0xFFFFFFFFUL);
 		memcpy(o + 0x40, ng->items[i].position, 12);
 		writef(o + 0x4C, ng->items[i].yaw);

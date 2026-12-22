@@ -438,6 +438,7 @@ void h3_gameplay_map_loaded(void)
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "items/equipment_definitions.h"
+#include "items/item_definitions.h"
 #include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
@@ -4060,6 +4061,122 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
 }
 
+/* ---------- the powerups' return
+
+Halo 3's powerup comes back its placement's own time (Guardian's two: 180 seconds) after it was taken, on the next
+whole second: taken in updates 152 and 262, the original's were back in 5581 and 5672. This engine makes every item
+of a placement anew each time the game's clock passes a multiple of its period, taken or not. Here, on a Halo 3
+level, a placement whose collection is a powerup's makes one at the start and then again only once the last one is
+gone and its time has passed since; while it hangs there it does not age. HALO_H3_POWERUP_RESPAWN=0: this engine's */
+enum { POWERUP_SPAWNS = 256 };
+static struct
+{
+	long item_index;   /* the one it made, NONE none or gone */
+	long gone_tick;    /* the update that one was found gone, NONE never made */
+} powerup_spawns[POWERUP_SPAWNS];
+static unsigned long powerup_spawns_generation;
+static long powerup_spawns_tick = NONE;
+
+static boolean powerup_spawns_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_POWERUP_RESPAWN");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+static boolean powerup_collection(long collection_index)
+{
+	struct item_collection_definition *collection;
+	struct item_permutation_definition *permutation;
+	struct object_definition *definition;
+	short type;
+
+	if (collection_index == NONE)
+		return FALSE;
+	collection = (struct item_collection_definition *)tag_get('itmc', collection_index);
+	if (collection->permutations.count < 1)
+		return FALSE;
+	permutation = TAG_BLOCK_GET_ELEMENT(&collection->permutations, 0, struct item_permutation_definition);
+	if (permutation->item.index == NONE)
+		return FALSE;
+	definition = object_definition_get(permutation->item.index);
+	if (definition->object.type != _object_type_equipment)
+		return FALSE;
+	type = equipment_definition_get(permutation->item.index)->equipment.powerup_type;
+	return type != _equipment_powerup_none && type != _equipment_powerup_grenade;
+}
+
+/* (game_engine.c's item spawns, each update, each placement of the game's type) -1: not a Halo 3 level's powerup, the
+engine's own rule; else whether to make one now */
+int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, long period)
+{
+	extern unsigned long halo_map_generation;
+	long now = (long)game_time_get();
+
+	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
+		!powerup_collection(collection_index))
+	{
+		return -1;
+	}
+	/* (a new level, or time going back) */
+	if (powerup_spawns_generation != halo_map_generation || now < powerup_spawns_tick)
+	{
+		long i;
+
+		for (i = 0; i < POWERUP_SPAWNS; i++)
+			powerup_spawns[i].item_index = powerup_spawns[i].gone_tick = NONE;
+		powerup_spawns_generation = halo_map_generation;
+	}
+	powerup_spawns_tick = now;
+	if (powerup_spawns[equipment_index].item_index != NONE)
+	{
+		struct item_datum *item = (struct item_datum *)object_try_and_get(powerup_spawns[equipment_index].item_index);
+
+		if (item && item->object.parent_object_index == NONE)
+		{
+			item->item.last_owned_time = now;
+			return 0;
+		}
+		powerup_spawns[equipment_index].item_index = NONE;
+		powerup_spawns[equipment_index].gone_tick = now;
+		if (getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 gameplay: %ld: powerup placement %ld taken, back after %ld updates", now, equipment_index, period);
+	}
+	/* (one try a time: were none made, the next is this time on) */
+	if (powerup_spawns[equipment_index].gone_tick == NONE ||
+		(now % TICKS_PER_SECOND == 1 && now - powerup_spawns[equipment_index].gone_tick >= period))
+	{
+		powerup_spawns[equipment_index].gone_tick = now;
+		return 1;
+	}
+	return 0;
+}
+
+void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
+{
+	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
+		powerup_spawns[equipment_index].item_index != NONE || powerup_spawns_tick != (long)game_time_get())
+	{
+		return;
+	}
+	if (item_index != NONE && object_get(item_index)->object.type == _object_type_equipment &&
+		equipment_definition_get(object_get(item_index)->definition_index)->equipment.powerup_type != _equipment_powerup_none &&
+		equipment_definition_get(object_get(item_index)->definition_index)->equipment.powerup_type != _equipment_powerup_grenade)
+	{
+		powerup_spawns[equipment_index].item_index = item_index;
+		powerup_spawns[equipment_index].gone_tick = (long)game_time_get();
+		if (getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 gameplay: %ld: powerup placement %ld made (%s)", (long)game_time_get(), equipment_index,
+				tag_get_name(object_get(item_index)->definition_index));
+	}
+}
+
 /* (game_engine.c, each item the map's own placements make) */
 void h3_gameplay_item_spawned(long item_index)
 {
@@ -4436,6 +4553,20 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 
 void h3_gameplay_item_spawned(long item_index)
 {
+	(void)item_index;
+}
+
+int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, long period)
+{
+	(void)equipment_index;
+	(void)collection_index;
+	(void)period;
+	return -1;
+}
+
+void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
+{
+	(void)equipment_index;
 	(void)item_index;
 }
 
