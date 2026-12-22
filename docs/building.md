@@ -36,7 +36,8 @@ Useful `configure.py` options:
 | `--lto={full,thin,off}` | Link-time optimisation. `full` is the default; `thin` links in parallel. |
 | `--pgo[={use,train,off}]` | Profile-guided optimisation. `use` is the default (the profiles in `pgo/`); `train` records a new profile from a build that plays every campaign level, which needs the game data and a display. |
 | `--linux-cc BINARY`, `--compiler-launcher BINARY` | The compiler for the Linux builds and the server, and a program that runs each compile (ccache). |
-| `--ark` | The 32-bit Linux build with Project Ark, an early mode. Off by default. |
+| `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases and a Halo 2 server are built with it. Off by default. Never with `--ark`. |
+| `--ark` | The 32-bit Linux build with the older Project Ark test build. Off by default. |
 | `--server-module DIR` | The dedicated server with a server module's units: every C file under `DIR`, with the defines in `DIR/server_module.json`. A module lives in its own repository with the game as a submodule. See [server/docs/building.md](../server/docs/building.md). |
 | `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the older build's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
 | `--console-limits`, `--window-rebase` | Desktop test builds of a console's side: [below](#desktop-test-builds-of-a-consoles-side). |
