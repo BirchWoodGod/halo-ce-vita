@@ -1625,12 +1625,18 @@ long game_engine_port_player_goals(long player_index, real_point3d *positions, l
 #endif
 
 /* (game_engine_king.c) King on a Halo 2 level counts the hill's time for
-its only holder: with players of two sides in the hill (two players, in a
-free for all) nobody's time runs */
+its only holder when its variant's "uncontested hill" is on: with players of
+two teams in the hill nobody's time runs. MCC's Team King has it on; its King
+and Crazy King have it off, so in a free for all everyone in the hill scores
+(Halo CE's rule too). HALO_H2_KING_UNCONTESTED=1: every King uncontested */
 boolean h2_rules_king_uncontested(
 	void)
 {
-	return h2_rules_level();
+	static int every = -1;
+
+	if (every < 0)
+		every = getenv("HALO_H2_KING_UNCONTESTED") && atoi(getenv("HALO_H2_KING_UNCONTESTED")) != 0;
+	return h2_rules_level() && (every || game_engine_has_teams());
 }
 
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
@@ -2306,6 +2312,13 @@ static boolean h2_rules_variant_stock(
 		h2_rules_ctf_flag_return_ticks) */
 		if (variant->game_engine_index == game_engine_ctf)
 			variant->game_engine_variant.ctf.flag_must_reset = TRUE;
+		/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
+		is all game; Halo CE's Team King moves it every minute, as Crazy King
+		does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
+		Halo CE) */
+		if (stock[k].build == build_game_variant_team_king &&
+			!(getenv("HALO_H2_TEAM_KING_MOVES") && atoi(getenv("HALO_H2_TEAM_KING_MOVES")) != 0))
+			variant->game_engine_variant.king.moving_hill = FALSE;
 		if (log)
 			platform_log("h2 rules: the stock game type as MCC's Halo 2 %s: score to win %ld, %ld s respawn, %ld s suicide penalty, no time limit",
 				stock[k].mcc, stock[k].score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
