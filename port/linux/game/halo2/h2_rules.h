@@ -34,6 +34,10 @@ kills alone score; never without a juggernaut): a Halo 2 level's; and the
 living player who becomes one, at random (NONE: nobody lives) */
 boolean h2_rules_juggernaut(void);
 long h2_rules_juggernaut_pick(long dead_player_index);
+/* (game_engine_oddball.c) the points Juggernaut gives a player who is not
+the juggernaut for killing another who is not: -1 on a Halo 2 level (they
+are allies), else 0 */
+long h2_rules_juggernaut_ally_kill_points(void);
 /* (perf/ce-floor-2) h2_rules_level_fast: h2_level_fast.h */
 #include "h2_level_fast.h"
 

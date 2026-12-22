@@ -1650,6 +1650,21 @@ boolean h2_rules_juggernaut(
 	return h2_rules_level();
 }
 
+/* (game_engine_oddball.c) the points a player who is not the juggernaut
+loses for killing another who is not: Halo 2 makes everyone but the
+juggernaut allies, and MCC's Juggernaut takes a point for such a kill (its
+betrayal point loss, @0xF0 bit 3). Halo CE scores nothing for it.
+HALO_H2_JUGGERNAUT_NO_PENALTY=1: as Halo CE */
+long h2_rules_juggernaut_ally_kill_points(
+	void)
+{
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_JUGGERNAUT_NO_PENALTY") && atoi(getenv("HALO_H2_JUGGERNAUT_NO_PENALTY")) != 0;
+	return h2_rules_juggernaut() && !kept ? -1 : 0;
+}
+
 long h2_rules_juggernaut_pick(
 	long dead_player_index)
 {
@@ -2306,6 +2321,12 @@ static boolean h2_rules_variant_stock(
 		variant->universal_variant.score_to_win = stock[k].score_to_win;
 		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
 		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+		Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
+		HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
+		if (stock[k].build == build_game_variant_juggernaut &&
+			!(getenv("HALO_H2_JUGGERNAUT_SLOW") && atoi(getenv("HALO_H2_JUGGERNAUT_SLOW")) != 0))
+			variant->game_engine_variant.oddball.speed_with_ball = 1;
 		/* (CTF: MCC's multi flag CTF's flags (@0xF0) 2, sudden death
 		alone - "flag may be returned" (bit 2) off: touching one's own
 		dropped flag does not send it home, its reset time does,

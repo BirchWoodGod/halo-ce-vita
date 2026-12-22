@@ -1100,6 +1100,7 @@ static void oddball_engine_player_killed_player(
 			{
 				oddball_add_score(killing_player_index);
 			}
+			HALO2(else if (terminator_scoring_rules() && game_engine_can_score() && !network_game_distributed_client() && killing_player_index != dead_player_index && __extension__ ({ extern long h2_rules_juggernaut_ally_kill_points(void); h2_rules_juggernaut_ally_kill_points(); }) < 0) { oddball_globals.individual_score[DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index)]--; oddball_globals.team_score[killer->team_index]--; /* port: Halo 2's Juggernaut: everyone but the juggernaut are allies, and killing one loses a point (h2_rules.c) */ })
 
 			if (killer->unit_index != NONE)
 			{
