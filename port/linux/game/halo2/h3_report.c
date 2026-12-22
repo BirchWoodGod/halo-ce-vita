@@ -403,6 +403,13 @@ static boolean pressed(short input)
 
 /* ---------- public code */
 
+/* (halo2_mode.c, for chat.c) whether the report is up: its d-pad and
+stick move through it */
+boolean h3_report_up(void)
+{
+	return h3_report.up && system_milliseconds() - h3_report.drawn < STALE_MS;
+}
+
 boolean h3_report_wanted(void)
 {
 	char const *setting = getenv("HALO_H3_REPORT");

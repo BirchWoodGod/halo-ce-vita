@@ -319,6 +319,10 @@ static void next_button_name(
 	char text[32];
 	long index;
 
+#ifndef HALO_GAME_BROWSER
+	/* (a console without the overlay: its own controller's A) */
+	snprintf(text, sizeof(text), "%s", "A");
+#else
 	if (ui_overlay_keyboard())
 	{
 		char const *keys = config_string("controls.jump");
@@ -341,6 +345,7 @@ static void next_button_name(
 		snprintf(text, sizeof(text), "%s",
 			controller_layout_button_name(platform_gamepad_describe(-1, pad, sizeof(pad)), CONTROLLER_BUTTON_A));
 	}
+#endif
 	for (index = 0; text[index] && index < size - 1; index++)
 		name[index] = (wchar_t)toupper((unsigned char)text[index]);
 	name[index] = 0;

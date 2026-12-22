@@ -98,6 +98,10 @@ another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
 player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,
 3 (Halo 3) when its Halo 3 files have it as one; else 0 */
 int halo2_mode_title_of_map(char const *map_name);
+/* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
+maps in the player's files of that title, whichever this copy plays (a
+listed game that does not say its title, on a map of both: browser.c) */
+int halo2_mode_title_has_map(int title, char const *map_name);
 /* (titles.c) whether this copy can play a game of title (2: Halo 2, with
 this build's Halo 2 mode and the player's files here) */
 int halo2_mode_title_playable(int title);
@@ -180,7 +184,6 @@ boolean halo2_mode_map_picture(short frame, void **bitmap);
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
 char const *halo2_mode_title_map_title(int title, char const *file);
-char const *halo2_mode_title_name(int title);
 
 /* whether a game on another machine is not joined: in Halo 2 mode, one
 whose host is not on this network (system link plays: the host's address

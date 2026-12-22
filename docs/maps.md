@@ -20,11 +20,13 @@ assets_halo/
 assets_stubbs/
   maps/        Stubbs the Zombie's Xbox maps
 assets_shadowrun/  Shadowrun's maps (also assets_shadowrun_2005 and assets_shadowrun_r6)
-maps_ark/      Project Ark (Halo 2)
+maps_halo2/    Halo 2: MCC's halo2/h2_maps_win64_dx11, or the Xbox game's maps
+maps_halo3/    Halo 3: MCC's halo3/maps, or the Xbox 360 game's maps
+maps_ark/      the older --ark test build of Project Ark
 ```
 
 Stubbs and Shadowrun have pages of their own: [stubbs.md](stubbs.md) and
-[shadowrun.md](shadowrun.md). Project Ark is on [ark.md](ark.md).
+[shadowrun.md](shadowrun.md). Halo 2 and Halo 3 are on [halo2.md](halo2.md).
 
 Before 0.9.3 each of these was a folder of its own next to the others: `maps`, `maps_ce`, `maps_pc`, `maps_md`,
 `maps_cex` (or another `maps_<pack>`), `maps_spv3`, `maps_mcc`, `maps_os`, `maps_stubbs` and `bink`. The first start of
@@ -106,7 +108,7 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 
 **PLAY** lists the ways you can play, each with its state (Ready, or which maps it still needs):
 
-- Vanilla Halo.
+- Halo.
 - Each map pack that has its own menus (an `assets_halo/<pack>` folder with its `ui.map`, such as Halo CE+ Xbox in
   `assets_halo/cex`).
 - SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.

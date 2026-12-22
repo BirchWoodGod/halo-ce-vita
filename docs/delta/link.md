@@ -46,9 +46,9 @@ under Delta Peer.
 | Player key (legacy) | Existing copies, as today | Nothing new. Sent once more, to enroll |
 
 A build trusts both root keys (`identity_key.h`: the primary
-`9c1c4454...468e` and the recovery `a3124502...d29f` of command's
-`keys/identity.pub.json`, made 2026-11-09). The issuer key changes every few months: the site makes a new
-pair and command's `identity-issuer.yml` signs a CISS for it with the root
+`9c1c4454...468e` and the recovery `a3124502...d29f` of the project's
+published key file, made 2026-11-09). The issuer key changes every few months: the site makes a new
+pair and the project's key workflow signs a CISS for it with the root
 key. A device certificate verifies while the issuer certificate that
 vouches for it is in date.
 
@@ -286,8 +286,8 @@ use the times 1790000000 (valid from), 1797776000 (valid until), 1790100000
 legacy enrolled; the list names the test device and sixteen 0x11 bytes.
 The nonce is the bytes 00 to 0f and the audience `stats.chupathingy.org`.
 The same values are in
-`port/linux/tests/identity_vectors.json`, and the game's, the site's and
-command's tests all check them.
+`port/linux/tests/identity_vectors.json`, and the game's and the site's
+tests both check them.
 
 ```
 root public        12762975a2781f981d53c9bfd7625f10b56137eee3235fb5f3eb92c966f023fa
@@ -626,7 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
+  ring's poll), and the site's `doorbell.py`. The site's own tests cover its side.
 
 ## Clans
 

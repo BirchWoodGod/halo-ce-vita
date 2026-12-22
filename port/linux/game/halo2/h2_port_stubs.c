@@ -366,7 +366,7 @@ void h2_menu_offline_browse(int on)
 	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
 	for (k = 0; k < count; k++)
 	{
-		if (games[k].title || (games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
+		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
 			continue;
 		games[h2_menu_listed.count++] = games[k];
 	}
@@ -384,7 +384,13 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	snprintf(entry->id, sizeof(entry->id), "%s", game->invite);
 	for (c = 0; c < (int)sizeof(entry->name) - 1 && c < BROWSER_NAME_LENGTH && game->name[c]; c++)
 		entry->name[c] = game->name[c] >= 32 && game->name[c] < 127 ? (char)game->name[c] : '?';
-	snprintf(entry->map, sizeof(entry->map), "%s", game->map_title[0] ? game->map_title : game->map);
+	/* (its map's file's name: a Halo 2 host lists its scenario's path,
+	levels\multi\lockout\lockout, longer than the entry keeps) */
+	{
+		char const *file = strrchr(game->map, '\\');
+
+		snprintf(entry->map, sizeof(entry->map), "%s", game->map_title[0] ? game->map_title : file ? file + 1 : game->map);
+	}
 	snprintf(entry->gametype, sizeof(entry->gametype), "%s", game->gametype);
 	snprintf(entry->rules, sizeof(entry->rules), "%s", game->joins_locked ? "That game takes no new players now." :
 		game->gametype[0] ? game->gametype : "Halo 2");
@@ -396,6 +402,11 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	entry->compatible = !game->joins_locked;
 	entry->locked = game->locked;
 	entry->halo2 = 1;
+	entry->engine = game->engine;
+	entry->teams = game->teams;
+	entry->dedicated = game->hosting == BROWSER_HOSTING_DEDICATED || game->hosting == BROWSER_HOSTING_OFFICIAL;
+	entry->ping = game->ping;
+	entry->ping_estimated = game->ping_estimated;
 	return 1;
 }
 

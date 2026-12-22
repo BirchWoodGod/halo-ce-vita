@@ -90,14 +90,13 @@ says the same tier, label and server key.
 ## The keys
 
 The badge key set is a primary and a recovery Ed25519 pair, made by the
-command repository's Keys workflow (set `badge`). The private halves live
-only in its `signing` and `signing-recovery` environments. The public halves
+project's key workflow. The private halves never leave it. The public halves
 are in:
 
-- command's `keys/badge.pub.json`;
+- the project's published key file;
 - this repository's `port/linux/src/server_badge_key.h` (all zero until the
   set is made: such a build takes no certificate and shows no badge);
-- the site, as puma's `--badge-keys`.
+- the site.
 
 Certificates signed with either key are taken. To rotate, add the new key
 beside the old one, release, then sign with the new key once the builds in
@@ -132,8 +131,7 @@ client need the same check first.
 
 ## The test certificate
 
-Command's `tools/test_server_badge.py` (since removed) made it byte for byte, and puma's
-`test_server_badges.py` reads it. It is a developer certificate labeled
+The site's tests read it. It is a developer certificate labeled
 `Milenko`, issued 1790000000 and good until 1821536000, for the server key
 from the seed SHA-256(`chupathingy test server key`), signed with the test
 badge key from the seed SHA-256(`chupathingy test badge key`) (public key
