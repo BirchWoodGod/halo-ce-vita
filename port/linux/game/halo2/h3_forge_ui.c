@@ -34,6 +34,8 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "h3_cache.h"
 #include "h3_level.h"
 #include "h3_forge_ui.h"
+#include "h3_pause.h"
+#include "h3_report.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "input/input.h"
@@ -69,6 +71,12 @@ boolean h3_forge_ui_name_draw(char const *title, char const *description, char c
 boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret, struct h3_forge_ui_keyboard const *keyboard) { (void)title; (void)description; (void)name; (void)caret; (void)keyboard; return FALSE; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
+boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
+boolean h3_pause_ui_words(char const *id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view) { (void)view; return FALSE; }
+boolean h3_report_ui_available(void) { return FALSE; }
+boolean h3_report_ui_draw(struct h3_report_ui_view const *view) { (void)view; return FALSE; }
+
 #else
 
 #undef malloc
@@ -91,8 +99,9 @@ enum
 {
 	H3FU_FRAME_WIDTH = 1152,
 	H3FU_FRAME_HEIGHT = 640,
-	H3FU_MAXIMUM_BITMAPS = 48,
-	H3FU_MAXIMUM_TEXTS = 48,
+	/* (the carnage report's: each of its pages' columns and headings) */
+	H3FU_MAXIMUM_BITMAPS = 96,
+	H3FU_MAXIMUM_TEXTS = 96,
 	H3FU_MAXIMUM_LISTS = 12,
 	H3FU_MAXIMUM_ROWS = 24,
 	H3FU_MAXIMUM_TEXTURES = 64,
@@ -101,6 +110,16 @@ enum
 	H3FU_MAXIMUM_CATEGORIES = 24,
 	H3FU_TEXT = 160,
 	H3FU_NAME_BYTES = 96,
+	/* (a set's screens: the Forge's, or the pause menu's frame, panes and dialog) */
+	H3FU_MAXIMUM_SCREENS = 4,
+};
+
+enum
+{
+	H3FU_SET_FORGE,
+	H3FU_SET_PAUSE,
+	H3FU_SET_REPORT,
+	NUMBER_OF_H3FU_SETS
 };
 
 static char const *const h3fu_screen_names[NUMBER_OF_H3_FORGE_UI_SCREENS] =
@@ -160,7 +179,7 @@ struct h3fu_list
 	boolean skin_read;
 	short skin_text_count, skin_bitmap_count;
 	struct h3fu_text skin_texts[6];
-	struct h3fu_bitmap skin_bitmaps[8];
+	struct h3fu_bitmap skin_bitmaps[16];
 	/* (its template's scroll arrows - lst3 0x50 up, 0x60 down: bmp3 -, from the list's corner) */
 	boolean arrows[2];
 	struct h3fu_bitmap arrow[2];
@@ -197,7 +216,7 @@ static struct
 	boolean tried, loaded;
 	long scenario_index;
 	unsigned long generation;
-	struct h3fu_screen screens[NUMBER_OF_H3_FORGE_UI_SCREENS];
+	struct h3fu_screen screens[H3FU_MAXIMUM_SCREENS];
 	struct h3fu_texture textures[H3FU_MAXIMUM_TEXTURES];
 	long texture_count;
 	long color_count;
@@ -210,7 +229,10 @@ static struct
 	struct h3fu_category editor_items[H3FU_MAXIMUM_CATEGORIES];
 	short editor_item_count;
 	struct bitmap_data *white;
-} h3fu;
+} h3fu_sets[NUMBER_OF_H3FU_SETS], *h3fu_set = &h3fu_sets[H3FU_SET_FORGE];
+
+/* (the set being read or drawn: the Forge screens', the pause menu's while h3_pause_ui.inc has it, or the carnage report's: h3_report_ui.inc) */
+#define h3fu (*h3fu_set)
 
 /* the map's English strings, kept apart from the screens (palette names are asked for as the
 Forge game starts, before any screen is drawn) */
@@ -223,7 +245,10 @@ static struct
 	long string_count;
 	char *string_data;
 	unsigned long string_data_size;
-} h3fs;
+} h3fs_sets[2], *h3fs_set = &h3fs_sets[0];
+
+/* (the level's; the second mainmenu.map's, for the carnage report) */
+#define h3fs (*h3fs_set)
 
 static float h3fu_scale, h3fu_left, h3fu_top;
 
@@ -2102,5 +2127,8 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
 	(void)held;
 	return FALSE;
 }
+
+#include "h3_pause_ui.inc"
+#include "h3_report_ui.inc"
 
 #endif
