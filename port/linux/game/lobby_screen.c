@@ -111,9 +111,9 @@ state with sample players over the main menu, for screenshots and tests.
 #include "chat.h"
 #include "guide.h"
 #include "halo_port_features.h"
+#include "networking/opence_wire.h" /* (the preview's roster) */
 #if HALO_MPBOTS
 #include "mpbots.h"
-#include "networking/opence_wire.h"
 #endif
 
 #include <stdio.h>
