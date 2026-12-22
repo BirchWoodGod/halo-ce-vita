@@ -121,7 +121,7 @@ static void bench_work(void *context, long index)
 	__atomic_add_fetch(&bench_sink, x, __ATOMIC_RELAXED);
 }
 
-/* (any thread; the Halo 2 level's make asks from a thread of its own while
+/* (any thread; a level's make asks from a thread of its own while
 the game thread may ask too) the workers are started by the first call, under
 a lock: two first calls at once each started a set, and the count went past
 the threads there are. A call that comes while they start waits for the
