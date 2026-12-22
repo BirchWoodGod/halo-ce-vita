@@ -307,7 +307,7 @@ void halo2_plasma_chicago_program_clear(void)
 	}
 }
 
-/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass)
+/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass_newmombasa)
 
 Halo 2 draws this glass in one pass (default_transparent_one_sided; read from the MCC map's pass, its pixel and vertex
 programs and its render states):
@@ -392,7 +392,8 @@ enum
 	GLASS_BLEND_LEFT = 0xEC,        /* r, g, b: the alpha blend colour the diffuse map is not already in */
 	GLASS_SCALES = 0xF8,            /* the specular map's u, v, the alpha blend map's, the illumination map's */
 	GLASS_ILLUMINATION = 0x110,     /* r, g, b */
-	GLASS_ILLUMINATION_MAP = 0x11C  /* its bitmap's tag, NONE */
+	GLASS_ILLUMINATION_MAP = 0x11C, /* its bitmap's tag, NONE */
+	GLASS_TWO_SIDED = 0x120         /* whether its pass draws both sides */
 };
 
 static boolean h2bf_glass_program_set;
@@ -468,15 +469,20 @@ long halo2_glass_pass_illumination_map(void const *glass)
 	return (long)index;
 }
 
-/* whether the pass draws one side only, as Halo 2's (default_transparent_one_sided). HALO_H2_GLASS_TWO_SIDED=1:
-both, a test */
-boolean halo2_glass_pass_one_sided(void)
+/* whether the pass draws one side only - default_transparent_one_sided: one_alpha_env, one_alpha_env_illum and the
+road signs' glass; a pane of theirs seen from both sides is two surfaces back to back in the level - or both,
+default_transparent: two_alpha_env_illum (a rail's or a shop window's single sheet). HALO_H2_GLASS_TWO_SIDED=1: both
+for every one, a test */
+boolean halo2_glass_pass_one_sided(void const *glass)
 {
 	static int two_sided = -1;
+	int sides = 0;
 
 	if (two_sided < 0)
 		two_sided = getenv("HALO_H2_GLASS_TWO_SIDED") != NULL && atoi(getenv("HALO_H2_GLASS_TWO_SIDED")) != 0;
-	return !two_sided;
+	if (glass)
+		memcpy(&sides, (unsigned char const *)glass + GLASS_TWO_SIDED, sizeof(sides));
+	return !two_sided && sides != 1;
 }
 
 /* (the draw made) the program cleared */

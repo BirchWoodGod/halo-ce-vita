@@ -206,7 +206,7 @@ boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, flo
 boolean halo2_glass_pass_set(void const *glass, float fade);   /* (port/linux/game/halo2/h2_bugfix1.c) */
 long halo2_glass_pass_illumination_map(void const *glass);
 void halo2_glass_pass_clear(void);
-boolean halo2_glass_pass_one_sided(void);
+boolean halo2_glass_pass_one_sided(void const *glass);
 long halo2_glass_detail_map(void const *glass, long detail_map);
 #endif
 
@@ -3149,8 +3149,9 @@ void rasterizer_transparent_geometry_group_draw(
 								SetTextureStageStateSmart(3, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
 								SetTextureStageStateSmart(3, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
 								/* (one side: a pane seen from both sides is two surfaces in a
-								Halo 2 level, back to back) */
-								SetRenderStateSmart(D3DRS_CULLMODE, halo2_glass_pass_one_sided() ? D3DCULL_CCW : D3DCULL_NONE);
+								Halo 2 level, back to back; both for the templates whose pass
+								culls neither) */
+								SetRenderStateSmart(D3DRS_CULLMODE, halo2_glass_pass_one_sided(glass) ? D3DCULL_CCW : D3DCULL_NONE);
 								SetRenderStateSmart(
 									D3DRS_COLORWRITEENABLE,
 									D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);

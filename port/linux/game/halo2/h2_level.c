@@ -417,8 +417,12 @@ struct shader
 	maps' scales, the illumination map (NONE) and its colour) */
 	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
 	boolean glass_blend_made_tinted;
-	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum,
+	two_alpha_env_illum, roadsign_glass_newmombasa) */
 	boolean glass_pass_known;
+	/* (its pass draws both sides - default_transparent, two_alpha_env_illum's;
+	the others' is default_transparent_one_sided) */
+	boolean glass_two_sided;
 	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
