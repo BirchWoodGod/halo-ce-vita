@@ -2382,10 +2382,29 @@ wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, bool
 	long i;
 
 	if (!vehicle || vehicle->object.type != _object_type_vehicle || seat_index < 0 || !halo3_mode_active() ||
-		!(name = tag_get_name(vehicle->definition_index)) || strstr(name, "turret"))
+		!(name = tag_get_name(vehicle->definition_index)))
 	{
 		return NULL;
 	}
+	/* (the turrets somebody mounts have words of their own: "Hold [button] to operate turret", "... Plasma Cannon",
+	"... Shade Turret" - not the stand-in's "gunner seat of Warthog") */
+	{
+		static struct { char const *end; wchar_t const *words; } const turrets[] =
+		{
+			{ "\\machinegun_turret", L" to operate turret" }, { "\\plasma_cannon", L" to operate Plasma Cannon" },
+			{ "\\shade", L" to operate Shade Turret" },
+		};
+		size_t length = strlen(name), end;
+
+		for (i = 0; i < (long)NUMBEROF(turrets); i++)
+		{
+			end = strlen(turrets[i].end);
+			if (length >= end && !strcmp(name + length - end, turrets[i].end))
+				return turrets[i].words;
+		}
+	}
+	if (strstr(name, "turret"))
+		return NULL;
 	for (i = 0; i < (long)NUMBEROF(names) && !strstr(name, names[i].part); i++)
 		;
 	if (i == (long)NUMBEROF(names))
