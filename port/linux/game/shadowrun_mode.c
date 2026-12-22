@@ -671,7 +671,7 @@ void shadowrun_lobby_roster_update(
 		length = 0;
 		text[0] = 0;
 		shadowrun_roster_append(text, &length, LINE_CHARACTERS, game->variant.universal_variant.teams ?
-			"LEFT / RIGHT: CHANGE TEAM    * = THIS XBOX" : "* = THIS XBOX");
+			"LEFT / RIGHT: CHANGE TEAM    * = YOU" : "* = YOU");
 	}
 	/* the first line: the counts */
 	if ((text = shadowrun_roster_text(header)) != NULL)

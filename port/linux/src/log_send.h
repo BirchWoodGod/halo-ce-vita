@@ -41,7 +41,7 @@ int log_send_poll(char *code, int code_size, char *error, int error_size);
 /* (SENT) whether the debug.txt sent held nothing of this run: the game
 could not write its log, and the player is told so */
 int log_send_stale(void);
-#define LOG_SEND_STALE_TEXT "Your log is from an earlier run: the game can't write to its logs folder."
+#define LOG_SEND_STALE_TEXT "Chupathingy can't write to its logs folder. This log is an old one."
 /* the answer read: IDLE again (a send on its way goes on, unread) */
 void log_send_forget(void);
 

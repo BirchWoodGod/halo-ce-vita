@@ -100,7 +100,7 @@ static void mcc_map_description_read(struct mcc_menu_map *map)
 	map->description[used] = 0;
 	if (!used)
 	{
-		wchar_t const *fallback = map->campaign ? L"Halo 1 MCC\r\nCampaign map" : L"Halo 1 MCC\r\nMultiplayer map";
+		wchar_t const *fallback = map->campaign ? L"An MCC campaign map" : L"An MCC map";
 
 		for (used = 0; fallback[used]; used++)
 			map->description[used] = fallback[used];

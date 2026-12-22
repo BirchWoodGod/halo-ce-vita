@@ -299,7 +299,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 	{
 	case _logs_asked:
 		title = "SEND MY LOGS";
-		text = "Send your debug.txt and latest crash report to the Chupathingy team? Your computer's account name and network addresses are removed.";
+		text = "Send your logs to the Chupathingy team? Your account name and network addresses are removed.";
 		break;
 	case _logs_sending:
 		title = "SEND MY LOGS";
@@ -310,7 +310,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		title = "SENT";
 		/* (a log with nothing of this run: said instead, the code still
 		shown to paste) */
-		text = log_send_stale() ? LOG_SEND_STALE_TEXT : "Paste this code in #bug-reports with your report.";
+		text = log_send_stale() ? LOG_SEND_STALE_TEXT : "Paste this code in your bug report.";
 		extra = 40 + gap;
 		break;
 	case _logs_failed:

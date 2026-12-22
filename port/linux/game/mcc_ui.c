@@ -233,7 +233,7 @@ static boolean mcc_ui_request_team(short team, short controller)
     if (!game || !game->variant.universal_variant.teams)
         return mcc_ui_failure(controller, L"This game does not use teams.");
     if (!mcc_ui_team_balance_allows(machine, controller, team))
-        return mcc_ui_failure(controller, L"The host's automatic team balance prevents this team change.");
+        return mcc_ui_failure(controller, L"Teams are balanced. You can't switch now.");
     for (i = 0; i < (long)NUMBEROF(game->players); i++) {
         struct network_player player = game->players[i];
         if (network_player_is_valid(&player) && player.machine_index == machine &&
@@ -255,7 +255,7 @@ static boolean mcc_ui_choose_team(struct widget_instance *widget, short controll
     leaf = leaf ? leaf + 1 : name;
     if (leaf && !strcmp(leaf, "red_team_button")) return mcc_ui_request_team(0, controller);
     if (leaf && !strcmp(leaf, "blue_team_button")) return mcc_ui_request_team(1, controller);
-    return mcc_ui_failure(controller, L"This team choice is not supported.");
+    return mcc_ui_failure(controller, L"You can't pick that team.");
 }
 
 static void mcc_ui_close_for_controller(short controller, boolean *deleted)
@@ -405,7 +405,7 @@ boolean mcc_ui_event_function(struct widget_instance *widget,
          * and its map-widget permissions. Unknown PC callbacks must fail so
          * their open/close flags cannot claim an operation succeeded. */
         if (function < 102) return FALSE;
-        *result = mcc_ui_failure(controller, L"This map's menu action is not supported by the native game.");
+        *result = mcc_ui_failure(controller, L"That isn't supported yet.");
         break;
     }
     return TRUE;

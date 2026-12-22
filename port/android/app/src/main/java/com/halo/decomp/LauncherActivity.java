@@ -257,7 +257,7 @@ public class LauncherActivity extends Activity {
         }
         if (new File(dataRoot, "assets_stubbs/maps/ui.map").isFile()
             || new File(dataRoot, "maps_stubbs/ui.map").isFile())
-            modes.add(new String[] { "stubbs", "Stubbs the Zombie (early)" });
+            modes.add(new String[] { "stubbs", "Stubbs the Zombie (Beta)" });
         return modes;
     }
 
