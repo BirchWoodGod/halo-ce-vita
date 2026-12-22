@@ -25417,6 +25417,18 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 			sh->bump_bitmap != NONE ? tag_id(bitmap_first + sh->bump_bitmap) : 0xFFFFFFFFUL);
 		if (sh->detail_alpha >= 0.0f && !getenv("HALO_H2_NO_DETAIL_MASK"))
 			h2_material_model_detail_alpha_write(region_at(r, root), sh->detail_alpha);
+		/* (a multiplayer player's own arms - the first-person arms' shader, a
+		two change colour template as the armour's: its secondary colour too,
+		the change colour map's green, the mask's alpha - h2_materials.h; the
+		third-person armour's has it, h2_biped.c. HALO_H2_FP_ARMS_PRIMARY_ONLY=1
+		as before) */
+		if (sh->change_colour && sh->multipurpose_bitmap == NONE && sh->specular_multipurpose != NONE && sh->h2_tag != NONE &&
+			strstr(h2_cache_tag_name(build->cache, sh->h2_tag), "\\characters\\") &&
+			!strstr(h2_cache_scenario_path(build->cache), "\\solo\\") && !getenv("HALO_H2_FP_ARMS_PRIMARY_ONLY"))
+		{
+			region_at(r, root)[H2_MODEL_MATERIAL_EXTENSION_OFFSET + offsetof(struct h2_model_material_extension, flags)] |=
+				_h2_model_material_secondary_bit;
+		}
 		/* (the plates' colour: the object's change colour C, the player's -
 		as the biped's armour has it) */
 		if (sh->change_colour && sh->multipurpose_bitmap == NONE && !getenv("HALO_H2_BIPED_NO_COLOUR"))
