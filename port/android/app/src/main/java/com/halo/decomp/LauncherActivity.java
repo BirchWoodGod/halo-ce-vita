@@ -335,8 +335,7 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("This phone's GPU, " + choice.gpu + ", can run the game's Vulkan renderer with Turnip, an "
-            + "open-source driver for Adreno GPUs. It downloads once, about "
+        message.setText("Downloading a graphics driver, about "
             + ((choice.driver.size + (1 << 19)) >> 20) + " MB.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -382,18 +381,14 @@ public class LauncherActivity extends Activity {
         layout.setBackgroundColor(Color.rgb(12, 16, 20));
 
         TextView title = new TextView(this);
-        title.setText("Halo needs its game data");
+        title.setText("Add your Halo maps");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("Choose an Xbox disc image of Halo: Combat Evolved on this device, any .iso or .xiso. "
-            + "Its maps folder is copied into the app, about 1.8 GB. You can delete the image after.\n\n"
-            + "Or choose the .map files of an Xbox maps folder, or a .zip of them. ui.map is needed.\n\n"
-            + "Or copy a maps folder from a computer:\n"
-            + "adb push <folder with maps>/. " + (dataRoot != null ? dataRoot.getAbsolutePath() : "") + "/");
+        message.setText("Choose an Xbox disc image of Halo: Combat Evolved, or the .map files from its maps folder.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         message.setGravity(Gravity.CENTER);
