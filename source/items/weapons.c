@@ -3423,6 +3423,7 @@ boolean weapon_update(
 		{
 			SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, TRUE);
 		}
+		HALO2({ extern void h2_burst_trigger_note(long, short, boolean); /* port: Halo 2 keeps a press made during a soft fire recovery (h2_burst.c) */ h2_burst_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); })
 		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging); /* port: spec h3/data-weapons.md DW-13, DW-18 (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); if (h3_spec_weapon_discharge(weapon_index, trigger_index, triggers_down[trigger_index], trigger->state == _trigger_charging || trigger->state == _trigger_charged)) triggers_down[trigger_index] = FALSE; })
 
 		if (trigger->ejection_port_position>0.0f)
