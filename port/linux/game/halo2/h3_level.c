@@ -141,8 +141,13 @@ static long h3_lightprobe_size = 1024;
 16 x 16, each slice a tiled texture padded to its tile - its side, else 0:
 read and spread over a standard texture, lightprobe_small_spread) */
 static long h3_lightprobe_small_side;
+/* (a lightprobe texture larger than this engine's lightmap page - Edge's and Icebox's are 1536 x 1536, the page
+1024 - found no place on it: nothing was baked and the level's own surfaces stood black. Such a texture is kept at
+every second texel a side (every fourth, were one past 2048), so it has its place: h3_lightprobe_step.
+HALO_H3_LIGHTPROBE_STEP=0: as before) */
+static long h3_lightprobe_step = 1;
 #define H3_LIGHTPROBE_SIZE h3_lightprobe_size
-#define LIGHTPROBE_KEPT h3_lightprobe_size
+#define LIGHTPROBE_KEPT (h3_lightprobe_size / h3_lightprobe_step)
 
 #define H3_SBSP_FIELD(h3) ((unsigned long)(h3) - (h3_odst ? 0xC : 0))
 #define H3_SBSP_CLUSTER_PORTALS H3_SBSP_FIELD(0x7C)
@@ -8530,7 +8535,8 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 				}
 				for (t = 0; t < 16; t++)
 				{
-					long x = bx * 4 + (t & 3), y = by * 4 + (t >> 2);
+					long sx = bx * 4 + (t & 3), sy = by * 4 + (t >> 2);
+					long x = sx / h3_lightprobe_step, y = sy / h3_lightprobe_step;
 					float const *normal = build->lightprobe_normals ? build->lightprobe_normals + 3 * (y * LIGHTPROBE_KEPT + x) : NULL;
 					float texel_sh[4][3], own[3], *light = lights ? lights + 3 * (y * LIGHTPROBE_KEPT + x) : own;
 					static float const level_normal[3] = { 0.0f, 0.0f, 1.0f };
@@ -8538,6 +8544,9 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					float const *lit_normal = normal;
 					int k;
 
+					/* (a texture kept at every second texel: the others have no place) */
+					if ((sx % h3_lightprobe_step) || (sy % h3_lightprobe_step))
+						continue;
 					/* (round 11, the main menu's ground: a fake lightmap's texels have no surface under them here (no
 					normal), and a texel without one took its light as if it faced the light itself - 0.83 0.70 0.55,
 					the most there is. The menu's light comes in low: a level surface holds 0.39 0.35 0.32 of it, half
@@ -8553,7 +8562,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					round stays level ground's) */
 					if (menu_normal_light(build))
 					{
-						normal_chart_normal(((float)x + 0.5f) / (float)(blocks * 4), ((float)y + 0.5f) / (float)(blocks * 4), chart_normal);
+						normal_chart_normal(((float)sx + 0.5f) / (float)(blocks * 4), ((float)sy + 0.5f) / (float)(blocks * 4), chart_normal);
 						if (round == 1)
 							lit_normal = chart_normal;
 					}
@@ -20725,6 +20734,11 @@ H3_ALIGN static boolean level_read(struct build *build)
 			if (side != H3_LIGHTPROBE_SIZE_STANDARD)
 				platform_log("h3 level: the lightprobe texture is %ld x %ld", side, side);
 			h3_lightprobe_size = side;
+			for (h3_lightprobe_step = 1; side / h3_lightprobe_step > LIGHTMAP_ATLAS && env_float("HALO_H3_LIGHTPROBE_STEP", 1.0f) != 0.0f; h3_lightprobe_step *= 2)
+				;
+			if (h3_lightprobe_step > 1)
+				platform_log("h3 level: the lightprobe texture is kept at %ld x %ld (the lightmap page's %ld)", side / h3_lightprobe_step,
+					side / h3_lightprobe_step, (long)LIGHTMAP_ATLAS);
 		}
 		if (h3_lightprobe_small_side)
 		{
@@ -27345,6 +27359,7 @@ H3_ALIGN static boolean level_make(
 		goto done;
 	}
 	h3_lightprobe_size = H3_LIGHTPROBE_SIZE_STANDARD;
+	h3_lightprobe_step = 1;
 	h3_lightprobe_small_side = 0;
 	h3_odst = FALSE;
 	h3_x360 = h3_cache_is_x360(build->cache);
