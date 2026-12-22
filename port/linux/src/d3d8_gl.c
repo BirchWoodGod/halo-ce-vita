@@ -6020,13 +6020,14 @@ static void draw_list_finish(BOOL empty)
 /* Mesa's GL thread queues a glBufferSubData of up to 8 KB; a larger one
 first waits for everything queued before it to have run. The same bytes in
 pieces are queued (all but the largest, as a map loads, which would be
-thousands; Android's GL has no such thread). */
+thousands; Android's GL has no such thread, and neither has a console's
+GL layer, where every piece is a flush of its own). */
 #define BUFFER_UPLOAD_PIECE 4096
 #define BUFFER_UPLOAD_PIECES_MAXIMUM 16
 
 static void buffer_upload(GLenum target, unsigned long offset, unsigned long size, const void *data)
 {
-#ifndef HALO_GL_ES
+#if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2)
 	if (size <= BUFFER_UPLOAD_PIECE * BUFFER_UPLOAD_PIECES_MAXIMUM)
 	{
 		const unsigned char *bytes = data;

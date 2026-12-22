@@ -45,6 +45,7 @@ log_address (a tag for a public one).
 #include "halo_map_families.h"
 #include "map_share.h"
 #include "../src/map_share_files.h"
+#include "spv3_mode.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -286,6 +287,33 @@ static boolean host_current_map(
 	return TRUE;
 }
 
+/* whether a map file's path (a game path, as map_family_find_version gives
+it) is one map sharing may send: never a file of SPV3's folder. SPV3's files
+are the player's own copy and are not this project's to pass on, so a
+joining player is told the map is unavailable and brings their own. */
+static boolean host_path_shared(
+	char const *path)
+{
+	static char const folder[] = "d:\\" SPV3_MODE_FOLDER;
+	size_t const length = sizeof(folder) - 1;
+	size_t index;
+
+	if (!path || !path[0])
+		return FALSE;
+	for (index = 0; index < length; index++)
+	{
+		char a = path[index], b = folder[index];
+
+		if (a == '/')
+			a = '\\';
+		if (a >= 'A' && a <= 'Z')
+			a = (char)(a - 'A' + 'a');
+		if (a != b)
+			return TRUE;
+	}
+	return path[length] != '\\' && path[length] != '/';
+}
+
 /* the file of the current map, when it is one shared: its path */
 static boolean host_current_file(
 	char const *level,
@@ -297,7 +325,17 @@ static boolean host_current_file(
 
 	if (!version || !map_share_level_file(level, file) || map_archive_stock_name(file))
 		return FALSE;
-	return map_family_find_version(_map_family_custom_edition, file, version, path, size);
+	/* (nothing is shared from SPV3 mode, whose maps are all SPV3's) */
+	if (spv3_mode_active())
+		return FALSE;
+	if (!map_family_find_version(_map_family_custom_edition, file, version, path, size))
+		return FALSE;
+	if (!host_path_shared(path))
+	{
+		path[0] = 0;
+		return FALSE;
+	}
+	return TRUE;
 }
 
 static void host_offer(

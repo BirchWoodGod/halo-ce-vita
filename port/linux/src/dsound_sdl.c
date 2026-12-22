@@ -1497,7 +1497,11 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 		target_right *= 1.0f - share;
 	}
 	/* (a voice turned all the way down needs none of it) */
-	binaural = target_hrtf > 0.0f || (stream->hrtf_valid && stream->hrtf_current.gain > 0.0f);
+	/* (and never in a mix longer than hrtf_mono holds: a voice whose
+	rendering was fading out when such a mix came had it written past the
+	end. Its rendering ends there, as for a voice that needs none) */
+	binaural = frames <= MIX_CHUNK_FRAMES &&
+		(target_hrtf > 0.0f || (stream->hrtf_valid && stream->hrtf_current.gain > 0.0f));
 	if (!stream->gains_valid)
 	{
 		if (surround)
@@ -2509,6 +2513,31 @@ int platform_audio_device_names(char const **names, int maximum)
 	if (!config_boolean("audio.enabled") || !platform_sdl_initialize())
 		return 0;
 	devices = SDL_GetAudioPlaybackDevices(&count);
+	for (index = 0; devices && index < count && written < maximum && written < 32; index++)
+	{
+		char const *name = SDL_GetAudioDeviceName(devices[index]);
+
+		if (!name || !name[0])
+			continue;
+		snprintf(stored[written], sizeof(stored[written]), "%s", name);
+		names[written] = stored[written];
+		written++;
+	}
+	SDL_free(devices);
+	return written;
+}
+
+/* the microphones' names (for Audio Setup's Microphone: voice.c opens the
+one audio.voice_input_device names), at most maximum; 0 without SDL's audio */
+int platform_audio_input_device_names(char const **names, int maximum)
+{
+	static char stored[32][256];
+	SDL_AudioDeviceID *devices;
+	int count = 0, index, written = 0;
+
+	if (!config_boolean("audio.enabled") || !platform_sdl_initialize())
+		return 0;
+	devices = SDL_GetAudioRecordingDevices(&count);
 	for (index = 0; devices && index < count && written < maximum && written < 32; index++)
 	{
 		char const *name = SDL_GetAudioDeviceName(devices[index]);

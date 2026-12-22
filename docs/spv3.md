@@ -13,7 +13,9 @@ off by default.
 - Your own copy of SPV3 3.3.0: its release zip, the folder it unpacked to,
   or an SPV3 install.
 
-We don't include any SPV3 files, and the game never downloads them.
+We don't include any SPV3 files, and the game never downloads them or
+sends them to another player: map sharing never offers a file from SPV3's
+folder.
 
 ## Install it from the setup screen
 
@@ -30,10 +32,30 @@ The game checks that it's SPV3 3.3.0, then copies what it uses into
 `.exe` or `.dll`. You need about 12 GB free.
 
 Press **B** to stop it. Pick **ADD SPV3** again and it carries on where it
-stopped. Running it again also repairs a file that's damaged or missing.
+stopped. Running it again also puts back a file that's missing. If a file
+is there but isn't SPV3 3.3.0's, such as one you copied in from another
+version, it's kept, and the game asks before replacing it.
 
 If you only have an SPV3 install and no release zip, copy the files by hand
 instead.
+
+## SPV3 UPDATES and SPV3 NEWS
+
+With SPV3 installed, **MAPS** shows two more rows under **ADD SPV3**:
+
+- **SPV3 UPDATES** compares your maps, resource maps and movies with the
+  list the SPV3 team publishes for their own launcher. Select it to check
+  again, or to open the SPV3 team's release page when files have updates.
+  It needs the game to be online (`network.online`); it shows **Off** when
+  it isn't.
+- **SPV3 NEWS** shows the SPV3 team's news line.
+
+The game reads only that list (`news.json`, set by
+`network.spv3_news_url`). It never downloads an SPV3 file.
+
+SPV3 3.4 is out, and this game doesn't support it yet: **ADD SPV3** doesn't
+take its zips, and its maps haven't been tested here. Stay on SPV3 3.3.0
+for now.
 
 ## Install it on Android
 
@@ -136,6 +158,13 @@ controller) while Chupathingy starts, and pick **VANILLA HALO**.
 To skip the question, set **START WITH** to **SPV3** on the same
 screen.
 
+SPV3 looks best on the default renderer (Metal on a Mac, Direct3D 12 on
+Windows, Vulkan on Linux): it draws SPV3's normal maps, specular maps and
+directional lightmaps. OpenGL doesn't draw those. If you never picked a
+renderer and your game still draws with OpenGL, SPV3 mode starts on the
+default renderer instead, for that run only. If you picked OpenGL on the
+**RENDERER** row, SPV3 mode keeps it.
+
 ## What works and what doesn't yet
 
 All 22 levels and the menu load. SPV3's Lua scripts run.
@@ -162,6 +191,10 @@ Not working yet:
   In online co-op, players who join see zero of the third and fourth
   grenade types, and keep the old skies and lighting.
 - In online co-op Firefight, players who join don't get the loadout.
+- OpenGL doesn't draw SPV3's normal maps, specular maps or directional
+  lightmaps, so models and lighting look flatter there. The default
+  renderer does (Metal on a Mac, Direct3D 12 on Windows, Vulkan on Linux
+  and Android). Pick it on the **RENDERER** row of the display settings.
 
 The full list is in
 [#1808](https://github.com/ChupathingyCE/chupathingyce/issues/1808).
