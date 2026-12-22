@@ -5060,8 +5060,8 @@ static void draw_empty_list(
 	switch (browser_list_status())
 	{
 	case BROWSER_LIST_NONE:
-		title = "No game list.";
-		line = "Set network.browser_url in config.toml.";
+		title = "The game list is off.";
+		line = NULL;
 		break;
 	case BROWSER_LIST_FAILED:
 		title = "The game list is offline.";
