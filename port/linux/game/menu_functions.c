@@ -1829,7 +1829,11 @@ static void profile_pc_picture(struct widget_instance *picture, short const *pc_
 
 	if (frame < 0 || frame >= count || pc_frames[frame] == NONE)
 		return;
+#ifdef HALO_GUIDE
 	pc_frame = ui_map_list_profile_picture_index(pc_frames[frame]);
+#else
+	pc_frame = NONE;
+#endif
 	if (pc_frame != NONE)
 		picture->animation.current_frame_index = pc_frame;
 }
@@ -2062,7 +2066,11 @@ short pc_menu_settings_pc_frame(short frame)
 {
 	if (frame < 0 || frame >= (short)NUMBEROF(chupathingy_pc_frames) || chupathingy_pc_frames[frame] == NONE)
 		return NONE;
+#ifdef HALO_GUIDE
 	return ui_map_list_profile_picture_index(chupathingy_pc_frames[frame]);
+#else
+	return NONE;
+#endif
 }
 
 short pc_menu_settings_gamepad_frame(void)
