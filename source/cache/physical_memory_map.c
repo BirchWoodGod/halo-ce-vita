@@ -58,6 +58,10 @@ builds' game state) */
 typedef char physical_memory_tag_cache_below_game_state[
 	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
 	0x803A6000UL + TAG_CACHE_MAXIMUM_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS ? 1 : -1];
+/* (and the Asia release's below the game state where it is with those maps) */
+typedef char physical_memory_asia_tag_cache_below_game_state[
+	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
+	0x803A6000UL + TAG_CACHE_ASIA_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS + TAG_CACHE_ASIA_GAME_STATE_SHIFT ? 1 : -1];
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's Xbox maps' tags are linked lower (Stubbs mode:
