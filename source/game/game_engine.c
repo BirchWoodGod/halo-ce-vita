@@ -5789,7 +5789,8 @@ void game_engine_player_killed(
 	penalty is for suicides and deaths nobody caused. The betrayer takes it
 	instead, on their next respawn (below). The Xbox gave it to the betrayed
 	player too (owner's call, 2026-11-03: someone killed them) */
-	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player))
+	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player)
+		HALO2(&& __extension__ ({ extern boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_index) __attribute__((weak)); extern boolean h3_level_direct_loaded(void) __attribute__((weak)); !(h3_level_direct_loaded && h3_level_direct_loaded()) || !h3_gameplay_death_penalized || h3_gameplay_death_penalized(killing_player_index, dead_player_index); /* port: on a Halo 3 level a blast nobody owns is not a suicide (h3_gameplay.c) */ })))
 		dead_player->respawn_timer += global_variant.universal_variant.suicide_penalty;
 
 	/* port: a team change waiting for the death (team_change.c): the player
