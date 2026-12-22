@@ -678,7 +678,7 @@ static char *lua_read_file(
 		*size = (unsigned int)length;
 		/* (without lua.scripts, SPV3 mode reads only SPV3's own files as
 		the installer wrote them: d:\lua\spv3\... must be one of its list,
-		at its size and CRC-32) */
+		at its size and SHA-256) */
 		if (lua_globals.known_files_only)
 		{
 			char const *relative = xbox_path;

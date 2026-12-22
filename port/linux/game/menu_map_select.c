@@ -124,8 +124,9 @@ and Online Games draw them) */
 #define PROMPT_Y 414.0f
 #define PROMPT_HEIGHT 22.0f
 #define PROMPT_TEXT 20.7f
-#define PROMPT_WORD_X 22.0f
-#define PROMPT_EQUALS_KERN 2.5f
+/* (the "=" as near its button and its word as the pages of widgets have it) */
+#define PROMPT_WORD_X 20.5f
+#define PROMPT_EQUALS_KERN 4.0f
 
 #define COLOR_TEXT 0x2896FFFF
 #define COLOR_VALUE 0xCCCCCCFF

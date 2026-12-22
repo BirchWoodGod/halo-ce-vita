@@ -657,8 +657,9 @@ static void begin_game(void)
 
 	if (refused != CE_SETTINGS_OK)
 	{
-		say(refused == CE_SETTINGS_ENGINE ? "Custom Edition server: a game type Custom Edition doesn't have" :
-			"Custom Edition server: its game is on another map than it named");
+		platform_log("Custom Edition server: the game's settings refused (%d)", refused);
+		say(refused == CE_SETTINGS_ENGINE ? "Can't join: this server's game type isn't supported." :
+			"Can't join: the server changed maps.");
 		ce_session_leave();
 		return;
 	}
@@ -755,12 +756,9 @@ static void on_event(void *context, int event, const struct ce_join *join)
 		break;
 	case CE_JOIN_EVENT_ENDED:
 	{
-		char line[128];
-
-		snprintf(line, sizeof(line), "Custom Edition server: left (reason %d, refusal %d)", join->ended_reason,
-			join->refusal);
+		platform_log("Custom Edition server: left (reason %d, refusal %d)", join->ended_reason, join->refusal);
 		if (!session.leaving)
-			say(line);
+			say("Left the Custom Edition server.");
 		end_game();
 		session.active = FALSE;
 		if (session.socket >= 0)

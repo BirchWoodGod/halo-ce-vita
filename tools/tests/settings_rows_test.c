@@ -106,6 +106,13 @@ int platform_audio_device_names(const char **names, int maximum)
 	return 0;
 }
 
+int platform_audio_input_device_names(const char **names, int maximum)
+{
+	(void)names;
+	(void)maximum;
+	return 0;
+}
+
 void platform_display_apply(void)
 {
 }

@@ -39,7 +39,7 @@ boolean mcc_main_campaign_won(void)
     state = mcc_maps_next_mission(current, next);
     if (state < 0) {
         error(_error_silent, "mcc campaign: next mission for %s is unavailable: %s", current, next);
-        mcc_error_text(current, "The next campaign mission is missing or invalid. Install the complete package. No mission was skipped.", text, 512);
+        mcc_error_text(NULL, "The next mission is missing. Install the complete package.", text, 512);
         display_error_text_deferred(text, 0);
     }
     if (server) {
@@ -74,7 +74,7 @@ boolean mcc_main_load_failed(char const *name)
     wchar_t text[512];
     if (!mcc_level_name(name)) return FALSE;
     error(_error_silent, "mcc: returning to the menu after failed load of %s", name);
-    mcc_error_text(name,"Its level could not be prepared. See debug.txt for the failing setup check.",text,512);
+    mcc_error_text(name,"Its level could not be prepared.",text,512);
     display_error_text_when_main_menu_loaded(text);
     errors_clear();
     main_goto_main_menu();
@@ -87,7 +87,7 @@ boolean mcc_main_network_load_failed(char const *name)
     wchar_t text[512];
     if (!mcc_level_name(name)) return FALSE;
     error(_error_silent, "mcc: ending the network session after failed load of %s", name);
-    mcc_error_text(name,"Its level could not be prepared. See debug.txt for the failing setup check.",text,512);
+    mcc_error_text(name,"Its level could not be prepared.",text,512);
     display_error_text_when_main_menu_loaded(text);
     errors_clear();
     /* This runs inside a network receive callback. Queue both operations:

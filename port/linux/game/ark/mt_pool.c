@@ -121,14 +121,26 @@ static void bench_work(void *context, long index)
 	__atomic_add_fetch(&bench_sink, x, __ATOMIC_RELAXED);
 }
 
+/* (any thread; a level's make asks from a thread of its own while
+the game thread may ask too) the workers are started by the first call, under
+a lock: two first calls at once each started a set, and the count went past
+the threads there are. A call that comes while they start waits for the
+whole count. The timing (HALO_MT_BENCH) runs after the lock is let go, as it
+asks for the count itself */
+static pthread_mutex_t pool_start_lock = PTHREAD_MUTEX_INITIALIZER;
+
 int halo_mt_workers(void)
 {
+	int started = 0, count;
+
+	if (__atomic_load_n(&pool.checked, __ATOMIC_ACQUIRE))
+		return pool.count;
+	pthread_mutex_lock(&pool_start_lock);
 	if (!pool.checked)
 	{
 		char const *setting = getenv("HALO_MT_WORKERS");
 		int wanted = setting ? atoi(setting) : 2, k;
 
-		pool.checked = 1;
 		if (wanted > MT_POOL_MAXIMUM_WORKERS)
 			wanted = MT_POOL_MAXIMUM_WORKERS;
 		for (k = 0; k < wanted; k++)
@@ -147,10 +159,14 @@ int halo_mt_workers(void)
 			pool.count++;
 		}
 		platform_log("multi-core: %d worker threads (HALO_MT_WORKERS)", pool.count);
-		if (getenv("HALO_MT_BENCH") && atoi(getenv("HALO_MT_BENCH")) > 0)
-			mt_pool_bench(atoi(getenv("HALO_MT_BENCH")));
+		__atomic_store_n(&pool.checked, 1, __ATOMIC_RELEASE);
+		started = 1;
 	}
-	return pool.count;
+	count = pool.count;
+	pthread_mutex_unlock(&pool_start_lock);
+	if (started && getenv("HALO_MT_BENCH") && atoi(getenv("HALO_MT_BENCH")) > 0)
+		mt_pool_bench(atoi(getenv("HALO_MT_BENCH")));
+	return count;
 }
 
 /* (one batch at a time: a batch asked for by another thread while one is

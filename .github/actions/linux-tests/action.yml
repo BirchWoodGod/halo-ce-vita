@@ -21,7 +21,7 @@ runs:
           tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
           tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
           tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
-          tools/test_assert_side_effects.py tools/test_titles.py \
+          tools/test_assert_side_effects.py tools/test_titles.py tools/test_online_off_table.py \
           tools/test_clips_vaapi.py tools/test_opensauce_initc.py tools/test_bgfx_backend_order.py
     # (the small tests of single fixes: each reads the code or builds a few of
     # its functions into a harness, none plays the game, and together they
@@ -32,7 +32,8 @@ runs:
         python3 -m pytest -q -n auto -rs --durations=10 \
           tools/test_ally_marker_bitmap.py tools/test_announcer_chat_lines.py \
           tools/test_bsp_switch_activation.py tools/test_ce_joins.py tools/test_chat_carnage_report.py \
-          tools/test_client_clock.py tools/test_console_tag_refs.py tools/test_contrail_fade.py \
+          tools/test_client_clock.py tools/test_console_byte_swap.py tools/test_console_tag_refs.py \
+          tools/test_contrail_fade.py \
           tools/test_coop_cutscene_sound.py tools/test_coop_death_camera.py tools/test_coop_nav_points.py \
           tools/test_coop_off_map_objects.py tools/test_coop_server_sound_end.py tools/test_dead_unit_actor.py \
           tools/test_find_link.py tools/test_gamespy_listing.py tools/test_headhunter_rules.py \
