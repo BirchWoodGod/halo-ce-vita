@@ -9432,7 +9432,10 @@ static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
 			struct h2_emblem emblem;
 			struct bitmap_data *picture;
 
-			if (h2_emblem_player(row->player_index, &emblem) && (picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
+			/* (a player with no emblem known - a bot, a joiner whose own has not come: Halo 2's
+			default, as the armour and the HUD's score rows draw it; every row has one) */
+			h2_emblem_player(row->player_index, &emblem);
+			if ((picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
 			{
 				real ex = x + H2_PCR_XBOX_EMBLEM_LEFT, ey = top - 1.0f;
 
@@ -9893,7 +9896,10 @@ static int h2_menu_postgame_draw_inner(void)
 			struct h2_emblem emblem;
 			struct bitmap_data *picture;
 
-			if (h2_emblem_player(row->player_index, &emblem) && (picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
+			/* (a player with no emblem known - a bot, a joiner whose own has not come: Halo 2's
+			default, as the armour and the HUD's score rows draw it; every row has one) */
+			h2_emblem_player(row->player_index, &emblem);
+			if ((picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
 			{
 				h2_menu_quad(picture, frame.x - 610.0f * frame.scale, frame.y - (top + 1.0f) * frame.scale, frame.x - 572.0f * frame.scale,
 					frame.y - (top - 37.0f) * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(1.0f, 1.0f, 1.0f, 1.0f),

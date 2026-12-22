@@ -4908,7 +4908,10 @@ int h2_hud_draw_scores(long player_index, real alpha)
 			struct h2_emblem emblem;
 			struct bitmap_data *picture;
 
-			if (h2_emblem_player(rows[i].player, &emblem) && (picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
+			/* (a player with no emblem known - a bot, a joiner whose own has not come: Halo 2's
+			default, as the armour and the HUD's score rows draw it; every row has one) */
+			h2_emblem_player(rows[i].player, &emblem);
+			if ((picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
 			{
 				real ex = x0 + place_width + 0.01f * height, ey = y + 1.0f;
 
