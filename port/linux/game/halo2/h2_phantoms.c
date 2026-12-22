@@ -982,6 +982,85 @@ static boolean h2_phantoms_shape_contains(struct phantom_kind const *kind, struc
 	return TRUE;
 }
 
+/* whether a body overlaps a shape: its middle or its hull's points (the
+world's; none: its middle alone), tested on the shape's own separating axes -
+a box's three, a polyhedron's planes, a pill's segment. A body is held by a
+volume it reaches into, not only by one its centre of mass is in: Gemini's
+column caps stand with their lower part in their holders, their centre of
+mass 2 wu up, outside the holder's box */
+static boolean h2_phantoms_shape_overlaps(struct phantom_kind const *kind, struct phantom_shape const *shape,
+	struct phantom_frame const *owner, real_point3d const *middle, real_point3d const *points, short point_count, real reach)
+{
+	short n, k;
+
+	if (h2_phantoms_shape_contains(kind, shape, owner, middle, reach))
+		return TRUE;
+	if (!points || point_count <= 0)
+		return FALSE;
+	if (shape->polyhedron)
+	{
+		real_vector3d left;
+		real scale = owner->scale;
+
+		cross_product3d(&owner->up, &owner->forward, &left);
+		for (n = 0; n < shape->plane_count; n++)
+		{
+			real const *plane = kind->planes[shape->plane_first + n];
+			real nearest = 0.f;
+
+			for (k = 0; k < point_count; k++)
+			{
+				real_vector3d to;
+				real distance;
+
+				vector_from_points3d(&owner->position, &points[k], &to);
+				distance = plane[0] * dot_product3d(&to, &owner->forward) / scale + plane[1] * dot_product3d(&to, &left) / scale +
+					plane[2] * dot_product3d(&to, &owner->up) / scale + plane[3];
+				if (k == 0 || distance < nearest)
+					nearest = distance;
+			}
+			if (nearest > reach / scale)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	if (shape->box)
+	{
+		real_point3d box_middle;
+		short a;
+
+		h2_phantoms_to_world(owner, &shape->middle, &box_middle);
+		for (a = 0; a < 3; a++)
+		{
+			real_vector3d axis;
+			real low = 0.f, high = 0.f, half = shape->half_extents[a] * owner->scale + reach;
+
+			h2_phantoms_direction_to_world(owner, &shape->axes[a], &axis);
+			for (k = 0; k < point_count; k++)
+			{
+				real_vector3d to;
+				real along;
+
+				vector_from_points3d(&box_middle, &points[k], &to);
+				along = dot_product3d(&to, &axis);
+				if (k == 0 || along < low)
+					low = along;
+				if (k == 0 || along > high)
+					high = along;
+			}
+			if (low > half || high < -half)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	for (k = 0; k < point_count; k++)
+	{
+		if (h2_phantoms_shape_contains(kind, shape, owner, &points[k], reach))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* (h2-play) an owner whose phantoms act now: present, and a device only while it has power. Observed: 01a's zapper cage
 (player_cage_strict, a machine with no collision model whose physics model's phantom holds a player at its marker) is
 powered by the scripts for the shield test and unpowered after it, before the player is sent to the elevator - the power
@@ -2227,14 +2306,21 @@ gives gravity back, its alignment (spring, acceleration, most speed). The
 velocity is the props' to change: Halo 2 holds a body in such a volume by
 another rule than it pushes a unit by (ragdolls_props.c, props_jolt_phantom).
 FALSE: in none that pulls */
-boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d *marker, real centre[2],
-	boolean *negates_gravity, real alignment[3])
+boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d const *points, short point_count,
+	real_point3d *marker, real centre[2], boolean *negates_gravity, real alignment[3])
 {
 	struct object_datum const *object = object_try_and_get(object_index);
 	short o, s;
 
-	if (!h2_phantoms.kind_count || !object || h2_phantoms.objects_found_at == NONE)
+	if (!h2_phantoms.kind_count || !object)
 		return FALSE;
+	/* (asked before the phantoms' first tick - the props as the map begins:
+	the level's objects found now) */
+	if (h2_phantoms.objects_found_at == NONE)
+	{
+		h2_phantoms_objects_find();
+		h2_phantoms.objects_found_at = game_time_get();
+	}
 	for (o = 0; o < h2_phantoms.object_count + h2_phantoms.placement_count; o++)
 	{
 		struct phantom_frame frame;
@@ -2264,7 +2350,7 @@ boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, rea
 			struct phantom_type const *type = &kind->types[shape->type];
 
 			if (type->center_acceleration <= 0.f || type->center_maximum <= 0.f || h2_phantoms_ignores(type->flags, object) ||
-				h2_phantoms_size_outside(type, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+				h2_phantoms_size_outside(type, object) || !h2_phantoms_shape_overlaps(kind, shape, &frame, middle, points, point_count, 0.05f))
 			{
 				continue;
 			}
