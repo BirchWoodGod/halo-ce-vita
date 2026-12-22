@@ -120,9 +120,12 @@ boolean stubbs_engine_player_unit_died(long unit_index, long player_index);
 
 /* for the script functions (stubbs_functions.c): a player's body
 (player_origin), (unit_special_attack <unit> <index>), the special
-attack counts and (player_move_origin <from> <to>) */
+attack counts and (player_move_origin <from> <to>). A script's special
+attack is any of the four: at once, or animated (unit_special_attack_animated:
+the unit's own animation plays and a thrown one leaves at its key frame, as
+when the player presses the button). The count does not hold it back */
 long stubbs_engine_player_origin_unit(long player_index);
-boolean stubbs_engine_special_attack(long unit_index, short special_attack);
+boolean stubbs_engine_special_attack(long unit_index, short special_attack, boolean animated);
 short stubbs_engine_special_attack_get_count(long unit_index, short special_attack);
 
 /* the most of one a unit can hold (0 for an attack it never has) */
@@ -159,8 +162,8 @@ static __inline void stubbs_engine_player_input(short local_player_index, unsign
 static __inline void stubbs_engine_update(void) { }
 static __inline boolean stubbs_engine_player_unit_died(long unit_index, long player_index)
 { (void)unit_index; (void)player_index; return FALSE; }
-static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack)
-{ (void)unit_index; (void)special_attack; return FALSE; }
+static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack, boolean animated)
+{ (void)unit_index; (void)special_attack; (void)animated; return FALSE; }
 static __inline short stubbs_engine_special_attack_get_count(long unit_index, short special_attack)
 { (void)unit_index; (void)special_attack; return 0; }
 static __inline void stubbs_engine_special_attack_set_count(long unit_index, short special_attack, short count)
