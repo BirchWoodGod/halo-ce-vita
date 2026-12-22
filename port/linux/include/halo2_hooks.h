@@ -465,6 +465,9 @@ NULL: the button's bitmap, as Halo draws it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* whether this game is a Halo 2 or Halo 3 one (halo2_mode.c): a hook in shared code that can change a Halo 1
+game's state asks it, so that a Halo 1 game plays bit for bit as in a build without the modes */
+#define HALO2_MODE() (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }))
 /* the Halo 2 test range's hooks (h2_range.c: test builds only - not release,
 not the Vita), on an engine file's own line as HALO2's */
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -546,6 +549,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_MODE() 0
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
 #define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL

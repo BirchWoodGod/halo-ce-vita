@@ -23,7 +23,7 @@ runs:
           tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
           tools/test_assert_side_effects.py tools/test_titles.py \
           tools/test_clips_vaapi.py tools/test_opensauce_initc.py tools/test_bgfx_backend_order.py \
-          tools/test_halo2_mode.py tools/test_halo2_key_tables.py \
+          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py \
           tools/test_h2_dual_wield_asks.py tools/test_h3_x360_output_budget.py
     # (the settings' table and config.toml handling, for every kind of
     # build; a script, not a pytest module: tools/test_port_config.py)
