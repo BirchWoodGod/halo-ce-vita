@@ -39,6 +39,7 @@ void platform_chat_typing(int typing);
 void platform_text_typing(int typing);
 void platform_text_field(int typing);
 void console_close(void);
+char const *config_string(char const *name);
 #if !defined(__ANDROID__)
 int updater_gamescope(void);
 #endif
@@ -287,7 +288,9 @@ static int log_rows_layout(struct halt_facts const *facts, float width)
 
 int halt_screen_choose(void)
 {
-	if (!platform_on_event_thread() || platform_run_is_unwatched())
+	/* (nor in a run on scripted input, debug.test_input: its presses would
+	take the ways out, SEND MY LOGS among them, with no one there to choose) */
+	if (!platform_on_event_thread() || platform_run_is_unwatched() || *config_string("debug.test_input"))
 		return HALT_SCREEN_EXIT;
 	if (!ui_overlay_available())
 		return HALT_SCREEN_PLAIN;

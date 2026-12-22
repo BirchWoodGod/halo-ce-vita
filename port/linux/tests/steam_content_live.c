@@ -8,7 +8,10 @@ against Steam itself, outside the game:
 	steam_content_live <data folder> get <item id> <library folder>
 	steam_content_live <data folder> status
 	steam_content_live <data folder> signout
+	steam_content_live <data folder> appinfo <depot>
 
+appinfo logs on anonymously (no account) and prints MCC's public manifest
+id for the depot, as a title download looks it up (sc_cm_depot_manifest).
 signin prints the QR's text (and writes it to the file, to be drawn as an
 image) and waits up to five minutes for the scan. Built by
 tools/test_steam_content.py --live.
@@ -18,6 +21,7 @@ SPDX-License-Identifier: MIT
 */
 
 #include "../src/steam_content/steam_content.h"
+#include "../src/steam_content/sc_internal.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -52,6 +56,25 @@ int main(int argc, char **argv)
 	snprintf(host.data_folder, sizeof(host.data_folder), "%s", argv[1]);
 	host.log = log_line;
 	steam_content_init(&host);
+	if (!strcmp(argv[2], "appinfo") && argc >= 4)
+	{
+		struct sc_cm cm;
+		uint64_t manifest = 0;
+		char why[192] = "";
+		int result;
+
+		memset(&cm, 0, sizeof(cm));
+		if (sc_cm_connect(&cm, NULL) != STEAM_CONTENT_OK || sc_cm_logon_anonymous(&cm) != 1)
+		{
+			printf("FAILED: no anonymous logon\n");
+			return 1;
+		}
+		result = sc_cm_depot_manifest(&cm, STEAM_CONTENT_APP, (uint32_t)strtoul(argv[3], NULL, 10), "public",
+			&manifest, why, sizeof(why));
+		sc_cm_close(&cm);
+		printf("result %d manifest %llu %s\n", result, (unsigned long long)manifest, why);
+		return result != STEAM_CONTENT_OK;
+	}
 	if (!strcmp(argv[2], "status"))
 	{
 		int linked = steam_content_linked(persona, sizeof(persona));

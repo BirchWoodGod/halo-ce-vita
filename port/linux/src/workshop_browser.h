@@ -299,6 +299,47 @@ int workshop_browser_page_previous(void);
 /* a setup row's button: its word ("SIGN IN"), NULL for none; and pressing it */
 const char *workshop_browser_setup_button(int index);
 int workshop_browser_setup_press(int index);
+
+/* ---------- a game's files from the player's own MCC (steam_bridge_title):
+the Workshop tab's row for each game shown, and Halo 2's setup screen */
+
+enum
+{
+	/* not offered here (a hidden game, no Steam way here) */
+	WORKSHOP_TITLE_OFF = 0,
+	/* its files are here */
+	WORKSHOP_TITLE_READY,
+	/* GET: the game's own Steam download takes them */
+	WORKSHOP_TITLE_GET,
+	/* Steam isn't linked yet: LINK first */
+	WORKSHOP_TITLE_LINK,
+	WORKSHOP_TITLE_GETTING,
+	WORKSHOP_TITLE_FAILED,
+	/* this Steam account has no MCC: the store page */
+	WORKSHOP_TITLE_NOT_OWNED,
+	/* the Steam client installs them (MCC > Properties > DLC) */
+	WORKSHOP_TITLE_STEAM,
+	/* STOP pressed: RESUME goes on from its part, DELETE deletes it */
+	WORKSHOP_TITLE_STOPPED,
+};
+
+/* where a game's files stand (WORKSHOP_TITLE_*), and its value in words
+("42%", "NOT OWNED", "READY") into value. WORKSHOP_TITLE_OFF for a game
+no mode of the build plays (Halo: Reach; Halo 3: ODST unless its hidden pick
+is the mode). Each frame is fine: the folders are
+looked at again only after a download, or every few seconds */
+int workshop_browser_title(int title, char *value, int value_size);
+/* the button for it ("GET", "STOP", "RESUME", "RETRY", "STORE", "LINK", "OPEN STEAM"),
+NULL for none; and pressing it (LINK is the caller's: 0 then) */
+const char *workshop_browser_title_button(int title);
+int workshop_browser_title_press(int title);
+/* whether the game's files are here (its mode's own finder; MCC's install) */
+int workshop_browser_title_found(int title);
+/* whether a stopped or failed download of the game's files left its part
+(the game's own download, none running); DELETE: that part deleted (after a
+confirm: the Guide's) */
+int workshop_browser_title_part_kept(int title);
+int workshop_browser_title_discard(int title);
 /* the list as shown: the setup rows, the find row, then the items the
 filter and search keep, in the sort's order: Steam's page alone, its
 installed items marked by their state; INSTALLED every installed item,

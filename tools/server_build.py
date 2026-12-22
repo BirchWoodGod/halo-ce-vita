@@ -302,6 +302,8 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 platform_sources=SERVER_PLATFORM_SOURCES,
                 # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
                 lua=True,
+                # (Halo 2 mode's units, 64-bit servers only: configure.py --halo2)
+                halo2=getattr(sln, "halo2", False),
                 game_unit_sources=module_sources,
                 game_unit_flags=[f"-iquote {lp64.lp64(folder)}" for folder in module_folders],
             )

@@ -1407,7 +1407,7 @@ void player_effect_start(
 		struct damage_effect_definition *definition =
 			damage_effect_definition_get(damage->definition_index);
 		struct player_effect_datum *effect = player_effect_get(local_player_index);
-
+		HALO2(boolean h2_damage_rules(void); /* port: a Halo 2 blast past its damage radius (area_of_effect_cause_damage: no damage, below 0) shakes the view and does not flash it */ if (total_damage >= 0.0f || !h2_damage_rules()))
 		player_effect_update_screen_flash(
 			local_player_index,
 			effect,

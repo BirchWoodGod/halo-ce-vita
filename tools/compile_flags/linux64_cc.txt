@@ -1,5 +1,5 @@
 # linux64_cc: $linux64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1358 units, 22 sets of flags (tools/compile_flags.py)
+# 1379 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/linux64/lp64/port/linux/include/halo_linux_prefix.h -include build/linux64/platform_msvc_semantics.h -Ibuild/linux64/lp64/port/linux/src -Ibuild/linux64/lp64/port/linux/include -Ibuild/linux64/lp64/port/third_party/tomlc17 -Ibuild/linux64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/linux64/lp64/source -Ibuild/linux64/lp64/source/cseries -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter build/linux64/lp64/port/include/xdk
   build/linux64/generated/hud_hires_assets.c -> build/linux64/obj/build/linux64/generated/hud_hires_assets.o
@@ -37,6 +37,20 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/delta_peer.c -> build/linux64/obj/port/linux/src/delta_peer.o
   build/linux64/lp64/port/linux/src/delta_peer_game.c -> build/linux64/obj/port/linux/src/delta_peer_game.o
   build/linux64/lp64/port/linux/src/delta_profile.c -> build/linux64/obj/port/linux/src/delta_profile.o
+  build/linux64/lp64/port/linux/src/delta_services/adapters/game_files_io.c -> build/linux64/obj/port/linux/src/delta_services/adapters/game_files_io.o
+  build/linux64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
+  build/linux64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
+  build/linux64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_config_files.c -> build/linux64/obj/port/linux/src/delta_services/delta_config_files.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_content.c -> build/linux64/obj/port/linux/src/delta_services/delta_content.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_identity.c -> build/linux64/obj/port/linux/src/delta_services/delta_identity.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_planned.c -> build/linux64/obj/port/linux/src/delta_services/delta_planned.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_playlists.c -> build/linux64/obj/port/linux/src/delta_services/delta_playlists.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_presence.c -> build/linux64/obj/port/linux/src/delta_services/delta_presence.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_services.c -> build/linux64/obj/port/linux/src/delta_services/delta_services.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_sessions.c -> build/linux64/obj/port/linux/src/delta_services/delta_sessions.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_social.c -> build/linux64/obj/port/linux/src/delta_services/delta_social.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_titles.c -> build/linux64/obj/port/linux/src/delta_services/delta_titles.o
   build/linux64/lp64/port/linux/src/delta_wire.c -> build/linux64/obj/port/linux/src/delta_wire.o
   build/linux64/lp64/port/linux/src/direct_join_platform.c -> build/linux64/obj/port/linux/src/direct_join_platform.o
   build/linux64/lp64/port/linux/src/discord_activity.c -> build/linux64/obj/port/linux/src/discord_activity.o
@@ -46,11 +60,13 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/event_log.c -> build/linux64/obj/port/linux/src/event_log.o
   build/linux64/lp64/port/linux/src/event_upload.c -> build/linux64/obj/port/linux/src/event_upload.o
   build/linux64/lp64/port/linux/src/forge_store.c -> build/linux64/obj/port/linux/src/forge_store.o
+  build/linux64/lp64/port/linux/src/game_files.c -> build/linux64/obj/port/linux/src/game_files.o
   build/linux64/lp64/port/linux/src/game_report.c -> build/linux64/obj/port/linux/src/game_report.o
   build/linux64/lp64/port/linux/src/gametype_folder.c -> build/linux64/obj/port/linux/src/gametype_folder.o
   build/linux64/lp64/port/linux/src/gl_functions.c -> build/linux64/obj/port/linux/src/gl_functions.o
   build/linux64/lp64/port/linux/src/guide_layout.c -> build/linux64/obj/port/linux/src/guide_layout.o
   build/linux64/lp64/port/linux/src/gyro_aim.c -> build/linux64/obj/port/linux/src/gyro_aim.o
+  build/linux64/lp64/port/linux/src/halo2_files.c -> build/linux64/obj/port/linux/src/halo2_files.o
   build/linux64/lp64/port/linux/src/halo_linker_common.c -> build/linux64/obj/port/linux/src/halo_linker_common.o
   build/linux64/lp64/port/linux/src/hud_hires.c -> build/linux64/obj/port/linux/src/hud_hires.o
   build/linux64/lp64/port/linux/src/identity.c -> build/linux64/obj/port/linux/src/identity.o
@@ -126,6 +142,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/steam_bridge_pipe.c -> build/linux64/obj/port/linux/src/steam_bridge_pipe.o
   build/linux64/lp64/port/linux/src/steam_client_bridge.c -> build/linux64/obj/port/linux/src/steam_client_bridge.o
   build/linux64/lp64/port/linux/src/steam_workshop.c -> build/linux64/obj/port/linux/src/steam_workshop.o
+  build/linux64/lp64/port/linux/src/test_virtual_pad.c -> build/linux64/obj/port/linux/src/test_virtual_pad.o
   build/linux64/lp64/port/linux/src/thread_stop.c -> build/linux64/obj/port/linux/src/thread_stop.o
   build/linux64/lp64/port/linux/src/title_overrides.c -> build/linux64/obj/port/linux/src/title_overrides.o
   build/linux64/lp64/port/linux/src/title_tool.c -> build/linux64/obj/port/linux/src/title_tool.o
@@ -255,7 +272,9 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/guide.c -> build/linux64/obj/port/linux/game/guide.o
   build/linux64/lp64/port/linux/game/guide_logs.c -> build/linux64/obj/port/linux/game/guide_logs.o
   build/linux64/lp64/port/linux/game/guide_record.c -> build/linux64/obj/port/linux/game/guide_record.o
+  build/linux64/lp64/port/linux/game/guide_switch.c -> build/linux64/obj/port/linux/game/guide_switch.o
   build/linux64/lp64/port/linux/game/guide_workshop.c -> build/linux64/obj/port/linux/game/guide_workshop.o
+  build/linux64/lp64/port/linux/game/halo2_mode.c -> build/linux64/obj/port/linux/game/halo2_mode.o
   build/linux64/lp64/port/linux/game/halt_screen.c -> build/linux64/obj/port/linux/game/halt_screen.o
   build/linux64/lp64/port/linux/game/headhunter.c -> build/linux64/obj/port/linux/game/headhunter.o
   build/linux64/lp64/port/linux/game/hit_sound.c -> build/linux64/obj/port/linux/game/hit_sound.o
@@ -917,131 +936,132 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/source/units/vehicle_definitions.c -> build/linux64/obj/source/units/vehicle_definitions.o
   build/linux64/lp64/source/units/vehicles.c -> build/linux64/obj/source/units/vehicles.o
 
-flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/jolt
+flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/rukus -Iport/third_party/rukus/include
   port/linux/game/physics_jolt.cpp -> build/linux64/obj/port/linux/game/physics_jolt.o
-  port/third_party/jolt/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/AABBTree/AABBTreeBuilder.o
-  port/third_party/jolt/Jolt/Core/Color.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/Color.o
-  port/third_party/jolt/Jolt/Core/Factory.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/Factory.o
-  port/third_party/jolt/Jolt/Core/IssueReporting.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/IssueReporting.o
-  port/third_party/jolt/Jolt/Core/JobSystemSingleThreaded.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/JobSystemSingleThreaded.o
-  port/third_party/jolt/Jolt/Core/JobSystemWithBarrier.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/JobSystemWithBarrier.o
-  port/third_party/jolt/Jolt/Core/LinearCurve.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/LinearCurve.o
-  port/third_party/jolt/Jolt/Core/Memory.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/Memory.o
-  port/third_party/jolt/Jolt/Core/Profiler.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/Profiler.o
-  port/third_party/jolt/Jolt/Core/RTTI.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/RTTI.o
-  port/third_party/jolt/Jolt/Core/Semaphore.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/Semaphore.o
-  port/third_party/jolt/Jolt/Core/StringTools.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/StringTools.o
-  port/third_party/jolt/Jolt/Core/TickCounter.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Core/TickCounter.o
-  port/third_party/jolt/Jolt/Geometry/ConvexHullBuilder.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Geometry/ConvexHullBuilder.o
-  port/third_party/jolt/Jolt/Geometry/ConvexHullBuilder2D.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Geometry/ConvexHullBuilder2D.o
-  port/third_party/jolt/Jolt/Geometry/Indexify.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Geometry/Indexify.o
-  port/third_party/jolt/Jolt/Geometry/OrientedBox.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Geometry/OrientedBox.o
-  port/third_party/jolt/Jolt/Math/Vec3.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Math/Vec3.o
-  port/third_party/jolt/Jolt/ObjectStream/SerializableObject.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/ObjectStream/SerializableObject.o
-  port/third_party/jolt/Jolt/Physics/Body/Body.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/Body.o
-  port/third_party/jolt/Jolt/Physics/Body/BodyCreationSettings.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/BodyCreationSettings.o
-  port/third_party/jolt/Jolt/Physics/Body/BodyInterface.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/BodyInterface.o
-  port/third_party/jolt/Jolt/Physics/Body/BodyManager.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/BodyManager.o
-  port/third_party/jolt/Jolt/Physics/Body/MassProperties.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/MassProperties.o
-  port/third_party/jolt/Jolt/Physics/Body/MotionProperties.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Body/MotionProperties.o
-  port/third_party/jolt/Jolt/Physics/Character/Character.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Character/Character.o
-  port/third_party/jolt/Jolt/Physics/Character/CharacterBase.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Character/CharacterBase.o
-  port/third_party/jolt/Jolt/Physics/Character/CharacterVirtual.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Character/CharacterVirtual.o
-  port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhase.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhase.o
-  port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.o
-  port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.o
-  port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/BroadPhase/QuadTree.o
-  port/third_party/jolt/Jolt/Physics/Collision/CastConvexVsTriangles.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CastConvexVsTriangles.o
-  port/third_party/jolt/Jolt/Physics/Collision/CastSphereVsTriangles.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CastSphereVsTriangles.o
-  port/third_party/jolt/Jolt/Physics/Collision/CollideConvexVsTriangles.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CollideConvexVsTriangles.o
-  port/third_party/jolt/Jolt/Physics/Collision/CollideSphereVsTriangles.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CollideSphereVsTriangles.o
-  port/third_party/jolt/Jolt/Physics/Collision/CollisionDispatch.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CollisionDispatch.o
-  port/third_party/jolt/Jolt/Physics/Collision/CollisionGroup.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/CollisionGroup.o
-  port/third_party/jolt/Jolt/Physics/Collision/EstimateCollisionResponse.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/EstimateCollisionResponse.o
-  port/third_party/jolt/Jolt/Physics/Collision/GroupFilter.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/GroupFilter.o
-  port/third_party/jolt/Jolt/Physics/Collision/GroupFilterTable.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/GroupFilterTable.o
-  port/third_party/jolt/Jolt/Physics/Collision/ManifoldBetweenTwoFaces.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/ManifoldBetweenTwoFaces.o
-  port/third_party/jolt/Jolt/Physics/Collision/NarrowPhaseQuery.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/NarrowPhaseQuery.o
-  port/third_party/jolt/Jolt/Physics/Collision/NarrowPhaseStats.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/NarrowPhaseStats.o
-  port/third_party/jolt/Jolt/Physics/Collision/PhysicsMaterial.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/PhysicsMaterial.o
-  port/third_party/jolt/Jolt/Physics/Collision/PhysicsMaterialSimple.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/PhysicsMaterialSimple.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/BoxShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/BoxShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/CapsuleShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/CapsuleShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/CompoundShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/CompoundShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/ConvexHullShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/ConvexShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/ConvexShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/CylinderShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/CylinderShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/DecoratedShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/DecoratedShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/EmptyShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/EmptyShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/HeightFieldShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/MeshShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/MeshShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/MutableCompoundShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/MutableCompoundShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/PlaneShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/PlaneShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/ScaledShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/ScaledShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/Shape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/Shape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/SphereShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/SphereShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/StaticCompoundShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/TaperedCylinderShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/Shape/TriangleShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/Shape/TriangleShape.o
-  port/third_party/jolt/Jolt/Physics/Collision/TransformedShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Collision/TransformedShape.o
-  port/third_party/jolt/Jolt/Physics/Constraints/ConeConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/ConeConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/Constraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/Constraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/ConstraintManager.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/ConstraintManager.o
-  port/third_party/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/ContactConstraintManager.o
-  port/third_party/jolt/Jolt/Physics/Constraints/DistanceConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/DistanceConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/FixedConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/FixedConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/GearConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/GearConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/HingeConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/HingeConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/MotorSettings.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/MotorSettings.o
-  port/third_party/jolt/Jolt/Physics/Constraints/PathConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/PathConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/PathConstraintPath.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/PathConstraintPath.o
-  port/third_party/jolt/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/PathConstraintPathHermite.o
-  port/third_party/jolt/Jolt/Physics/Constraints/PointConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/PointConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/PulleyConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/PulleyConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/RackAndPinionConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/SixDOFConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/SixDOFConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/SliderConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/SliderConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/SpringSettings.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/SpringSettings.o
-  port/third_party/jolt/Jolt/Physics/Constraints/SwingTwistConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/SwingTwistConstraint.o
-  port/third_party/jolt/Jolt/Physics/Constraints/TwoBodyConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Constraints/TwoBodyConstraint.o
-  port/third_party/jolt/Jolt/Physics/DeterminismLog.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/DeterminismLog.o
-  port/third_party/jolt/Jolt/Physics/IslandBuilder.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/IslandBuilder.o
-  port/third_party/jolt/Jolt/Physics/LargeIslandSplitter.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/LargeIslandSplitter.o
-  port/third_party/jolt/Jolt/Physics/PhysicsScene.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/PhysicsScene.o
-  port/third_party/jolt/Jolt/Physics/PhysicsSystem.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/PhysicsSystem.o
-  port/third_party/jolt/Jolt/Physics/PhysicsUpdateContext.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/PhysicsUpdateContext.o
-  port/third_party/jolt/Jolt/Physics/Ragdoll/Ragdoll.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Ragdoll/Ragdoll.o
-  port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyCreationSettings.o
-  port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.o
-  port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyShape.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodyShape.o
-  port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/SoftBody/SoftBodySharedSettings.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/MotorcycleController.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/MotorcycleController.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/TrackedVehicleController.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/TrackedVehicleController.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleAntiRollBar.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleAntiRollBar.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleCollisionTester.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleCollisionTester.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleConstraint.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleConstraint.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleController.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleController.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleDifferential.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleDifferential.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleEngine.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleEngine.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleTrack.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleTrack.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/VehicleTransmission.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/VehicleTransmission.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/Wheel.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/Wheel.o
-  port/third_party/jolt/Jolt/Physics/Vehicle/WheeledVehicleController.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Physics/Vehicle/WheeledVehicleController.o
-  port/third_party/jolt/Jolt/RegisterTypes.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/RegisterTypes.o
-  port/third_party/jolt/Jolt/Renderer/DebugRenderer.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Renderer/DebugRenderer.o
-  port/third_party/jolt/Jolt/Renderer/DebugRendererPlayback.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Renderer/DebugRendererPlayback.o
-  port/third_party/jolt/Jolt/Renderer/DebugRendererRecorder.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Renderer/DebugRendererRecorder.o
-  port/third_party/jolt/Jolt/Renderer/DebugRendererSimple.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Renderer/DebugRendererSimple.o
-  port/third_party/jolt/Jolt/Skeleton/SkeletalAnimation.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Skeleton/SkeletalAnimation.o
-  port/third_party/jolt/Jolt/Skeleton/Skeleton.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Skeleton/Skeleton.o
-  port/third_party/jolt/Jolt/Skeleton/SkeletonMapper.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Skeleton/SkeletonMapper.o
-  port/third_party/jolt/Jolt/Skeleton/SkeletonPose.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/Skeleton/SkeletonPose.o
-  port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitter.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitter.o
-  port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitterBinning.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitterBinning.o
-  port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitterMean.cpp -> build/linux64/obj/port/third_party/jolt/Jolt/TriangleSplitter/TriangleSplitterMean.o
+  port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.o
+  port/third_party/rukus/Jolt/Core/Color.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Color.o
+  port/third_party/rukus/Jolt/Core/Factory.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Factory.o
+  port/third_party/rukus/Jolt/Core/IssueReporting.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/IssueReporting.o
+  port/third_party/rukus/Jolt/Core/JobSystemSingleThreaded.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/JobSystemSingleThreaded.o
+  port/third_party/rukus/Jolt/Core/JobSystemWithBarrier.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/JobSystemWithBarrier.o
+  port/third_party/rukus/Jolt/Core/LinearCurve.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/LinearCurve.o
+  port/third_party/rukus/Jolt/Core/Memory.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Memory.o
+  port/third_party/rukus/Jolt/Core/Profiler.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Profiler.o
+  port/third_party/rukus/Jolt/Core/RTTI.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/RTTI.o
+  port/third_party/rukus/Jolt/Core/Semaphore.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Semaphore.o
+  port/third_party/rukus/Jolt/Core/StringTools.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/StringTools.o
+  port/third_party/rukus/Jolt/Core/TickCounter.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/TickCounter.o
+  port/third_party/rukus/Jolt/Geometry/ConvexHullBuilder.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Geometry/ConvexHullBuilder.o
+  port/third_party/rukus/Jolt/Geometry/ConvexHullBuilder2D.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Geometry/ConvexHullBuilder2D.o
+  port/third_party/rukus/Jolt/Geometry/Indexify.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Geometry/Indexify.o
+  port/third_party/rukus/Jolt/Geometry/OrientedBox.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Geometry/OrientedBox.o
+  port/third_party/rukus/Jolt/Math/Vec3.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Math/Vec3.o
+  port/third_party/rukus/Jolt/ObjectStream/SerializableObject.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/ObjectStream/SerializableObject.o
+  port/third_party/rukus/Jolt/Physics/Body/Body.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/Body.o
+  port/third_party/rukus/Jolt/Physics/Body/BodyCreationSettings.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/BodyCreationSettings.o
+  port/third_party/rukus/Jolt/Physics/Body/BodyInterface.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/BodyInterface.o
+  port/third_party/rukus/Jolt/Physics/Body/BodyManager.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/BodyManager.o
+  port/third_party/rukus/Jolt/Physics/Body/MassProperties.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/MassProperties.o
+  port/third_party/rukus/Jolt/Physics/Body/MotionProperties.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Body/MotionProperties.o
+  port/third_party/rukus/Jolt/Physics/Character/Character.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Character/Character.o
+  port/third_party/rukus/Jolt/Physics/Character/CharacterBase.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Character/CharacterBase.o
+  port/third_party/rukus/Jolt/Physics/Character/CharacterVirtual.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Character/CharacterVirtual.o
+  port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhase.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhase.o
+  port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.o
+  port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.o
+  port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/BroadPhase/QuadTree.o
+  port/third_party/rukus/Jolt/Physics/Collision/CastConvexVsTriangles.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CastConvexVsTriangles.o
+  port/third_party/rukus/Jolt/Physics/Collision/CastSphereVsTriangles.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CastSphereVsTriangles.o
+  port/third_party/rukus/Jolt/Physics/Collision/CollideConvexVsTriangles.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CollideConvexVsTriangles.o
+  port/third_party/rukus/Jolt/Physics/Collision/CollideSphereVsTriangles.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CollideSphereVsTriangles.o
+  port/third_party/rukus/Jolt/Physics/Collision/CollisionDispatch.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CollisionDispatch.o
+  port/third_party/rukus/Jolt/Physics/Collision/CollisionGroup.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/CollisionGroup.o
+  port/third_party/rukus/Jolt/Physics/Collision/EstimateCollisionResponse.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/EstimateCollisionResponse.o
+  port/third_party/rukus/Jolt/Physics/Collision/GroupFilter.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/GroupFilter.o
+  port/third_party/rukus/Jolt/Physics/Collision/GroupFilterTable.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/GroupFilterTable.o
+  port/third_party/rukus/Jolt/Physics/Collision/ManifoldBetweenTwoFaces.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/ManifoldBetweenTwoFaces.o
+  port/third_party/rukus/Jolt/Physics/Collision/NarrowPhaseQuery.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/NarrowPhaseQuery.o
+  port/third_party/rukus/Jolt/Physics/Collision/NarrowPhaseStats.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/NarrowPhaseStats.o
+  port/third_party/rukus/Jolt/Physics/Collision/PhysicsMaterial.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/PhysicsMaterial.o
+  port/third_party/rukus/Jolt/Physics/Collision/PhysicsMaterialSimple.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/PhysicsMaterialSimple.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/BoxShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/BoxShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/CapsuleShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/CapsuleShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/CompoundShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/CompoundShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/ConvexHullShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/ConvexShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/ConvexShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/CylinderShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/CylinderShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/DecoratedShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/DecoratedShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/EmptyShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/EmptyShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/HeightFieldShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/MeshShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/MeshShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/MutableCompoundShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/MutableCompoundShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/PlaneShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/PlaneShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/ScaledShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/ScaledShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/Shape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/Shape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/SphereShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/SphereShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/StaticCompoundShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/TaperedCylinderShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/Shape/TriangleShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/Shape/TriangleShape.o
+  port/third_party/rukus/Jolt/Physics/Collision/TransformedShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Collision/TransformedShape.o
+  port/third_party/rukus/Jolt/Physics/Constraints/ConeConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/ConeConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/Constraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/Constraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/ConstraintManager.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/ConstraintManager.o
+  port/third_party/rukus/Jolt/Physics/Constraints/ContactConstraintManager.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/ContactConstraintManager.o
+  port/third_party/rukus/Jolt/Physics/Constraints/DistanceConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/DistanceConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/FixedConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/FixedConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/GearConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/GearConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/HingeConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/HingeConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/MotorSettings.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/MotorSettings.o
+  port/third_party/rukus/Jolt/Physics/Constraints/PathConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/PathConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/PathConstraintPath.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/PathConstraintPath.o
+  port/third_party/rukus/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/PathConstraintPathHermite.o
+  port/third_party/rukus/Jolt/Physics/Constraints/PointConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/PointConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/PulleyConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/PulleyConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/RackAndPinionConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/SixDOFConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/SixDOFConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/SliderConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/SliderConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/SpringSettings.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/SpringSettings.o
+  port/third_party/rukus/Jolt/Physics/Constraints/SwingTwistConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/SwingTwistConstraint.o
+  port/third_party/rukus/Jolt/Physics/Constraints/TwoBodyConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Constraints/TwoBodyConstraint.o
+  port/third_party/rukus/Jolt/Physics/DeterminismLog.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/DeterminismLog.o
+  port/third_party/rukus/Jolt/Physics/IslandBuilder.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/IslandBuilder.o
+  port/third_party/rukus/Jolt/Physics/LargeIslandSplitter.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/LargeIslandSplitter.o
+  port/third_party/rukus/Jolt/Physics/PhysicsScene.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/PhysicsScene.o
+  port/third_party/rukus/Jolt/Physics/PhysicsSystem.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/PhysicsSystem.o
+  port/third_party/rukus/Jolt/Physics/PhysicsUpdateContext.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/PhysicsUpdateContext.o
+  port/third_party/rukus/Jolt/Physics/Ragdoll/Ragdoll.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Ragdoll/Ragdoll.o
+  port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyCreationSettings.o
+  port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyMotionProperties.o
+  port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyShape.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodyShape.o
+  port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/SoftBody/SoftBodySharedSettings.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/MotorcycleController.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/MotorcycleController.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/TrackedVehicleController.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/TrackedVehicleController.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleAntiRollBar.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleAntiRollBar.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleCollisionTester.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleCollisionTester.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleConstraint.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleConstraint.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleController.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleController.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleDifferential.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleDifferential.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleEngine.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleEngine.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleTrack.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleTrack.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/VehicleTransmission.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/VehicleTransmission.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/Wheel.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/Wheel.o
+  port/third_party/rukus/Jolt/Physics/Vehicle/WheeledVehicleController.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Physics/Vehicle/WheeledVehicleController.o
+  port/third_party/rukus/Jolt/RegisterTypes.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/RegisterTypes.o
+  port/third_party/rukus/Jolt/Renderer/DebugRenderer.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Renderer/DebugRenderer.o
+  port/third_party/rukus/Jolt/Renderer/DebugRendererPlayback.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Renderer/DebugRendererPlayback.o
+  port/third_party/rukus/Jolt/Renderer/DebugRendererRecorder.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Renderer/DebugRendererRecorder.o
+  port/third_party/rukus/Jolt/Renderer/DebugRendererSimple.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Renderer/DebugRendererSimple.o
+  port/third_party/rukus/Jolt/Skeleton/SkeletalAnimation.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Skeleton/SkeletalAnimation.o
+  port/third_party/rukus/Jolt/Skeleton/Skeleton.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Skeleton/Skeleton.o
+  port/third_party/rukus/Jolt/Skeleton/SkeletonMapper.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Skeleton/SkeletonMapper.o
+  port/third_party/rukus/Jolt/Skeleton/SkeletonPose.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Skeleton/SkeletonPose.o
+  port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitter.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitter.o
+  port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitterBinning.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitterBinning.o
+  port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitterMean.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/TriangleSplitter/TriangleSplitterMean.o
+  port/third_party/rukus/src/rukus.cpp -> build/linux64/obj/port/third_party/rukus/src/rukus.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -g -Wall -Werror=incompatible-pointer-types -Werror=int-conversion -Iport/linux/src -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -DHALO_GAME_BROWSER
   port/linux/src/posix_crash.c -> build/linux64/obj/port/linux/src/posix_crash.o

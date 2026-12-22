@@ -1,5 +1,5 @@
 # android64_cc: $android64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1248 units, 21 sets of flags (tools/compile_flags.py)
+# 1268 units, 21 sets of flags (tools/compile_flags.py)
 
 flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -DHOST_VK_GLSLANG_TAG='"16.6.0"' -fsigned-char -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/android64/lp64/port/linux/include/halo_linux_prefix.h -include build/android64/platform_msvc_semantics.h -Ibuild/android64/lp64/port/linux/src -Ibuild/android64/lp64/port/linux/include -Ibuild/android64/lp64/port/third_party/tomlc17 -Ibuild/android64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/android64/lp64/source -Ibuild/android64/lp64/source/cseries -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -Ibuild/android/third_party/SDL3/include -Iport/android/include -Iport/android/host -Ibuild/android/third_party/glslang -Iport/third_party/mbedtls/include -idirafter build/android64/lp64/port/include/xdk
   build/android64/generated/hud_hires_assets.c -> build/android64/obj/build/android64/generated/hud_hires_assets.o
@@ -37,6 +37,20 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/delta_peer.c -> build/android64/obj/port/linux/src/delta_peer.o
   build/android64/lp64/port/linux/src/delta_peer_game.c -> build/android64/obj/port/linux/src/delta_peer_game.o
   build/android64/lp64/port/linux/src/delta_profile.c -> build/android64/obj/port/linux/src/delta_profile.o
+  build/android64/lp64/port/linux/src/delta_services/adapters/game_files_io.c -> build/android64/obj/port/linux/src/delta_services/adapters/game_files_io.o
+  build/android64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
+  build/android64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
+  build/android64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/android64/lp64/port/linux/src/delta_services/delta_config_files.c -> build/android64/obj/port/linux/src/delta_services/delta_config_files.o
+  build/android64/lp64/port/linux/src/delta_services/delta_content.c -> build/android64/obj/port/linux/src/delta_services/delta_content.o
+  build/android64/lp64/port/linux/src/delta_services/delta_identity.c -> build/android64/obj/port/linux/src/delta_services/delta_identity.o
+  build/android64/lp64/port/linux/src/delta_services/delta_planned.c -> build/android64/obj/port/linux/src/delta_services/delta_planned.o
+  build/android64/lp64/port/linux/src/delta_services/delta_playlists.c -> build/android64/obj/port/linux/src/delta_services/delta_playlists.o
+  build/android64/lp64/port/linux/src/delta_services/delta_presence.c -> build/android64/obj/port/linux/src/delta_services/delta_presence.o
+  build/android64/lp64/port/linux/src/delta_services/delta_services.c -> build/android64/obj/port/linux/src/delta_services/delta_services.o
+  build/android64/lp64/port/linux/src/delta_services/delta_sessions.c -> build/android64/obj/port/linux/src/delta_services/delta_sessions.o
+  build/android64/lp64/port/linux/src/delta_services/delta_social.c -> build/android64/obj/port/linux/src/delta_services/delta_social.o
+  build/android64/lp64/port/linux/src/delta_services/delta_titles.c -> build/android64/obj/port/linux/src/delta_services/delta_titles.o
   build/android64/lp64/port/linux/src/delta_wire.c -> build/android64/obj/port/linux/src/delta_wire.o
   build/android64/lp64/port/linux/src/direct_join_platform.c -> build/android64/obj/port/linux/src/direct_join_platform.o
   build/android64/lp64/port/linux/src/discord_activity.c -> build/android64/obj/port/linux/src/discord_activity.o
@@ -46,11 +60,13 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/event_log.c -> build/android64/obj/port/linux/src/event_log.o
   build/android64/lp64/port/linux/src/event_upload.c -> build/android64/obj/port/linux/src/event_upload.o
   build/android64/lp64/port/linux/src/forge_store.c -> build/android64/obj/port/linux/src/forge_store.o
+  build/android64/lp64/port/linux/src/game_files.c -> build/android64/obj/port/linux/src/game_files.o
   build/android64/lp64/port/linux/src/game_report.c -> build/android64/obj/port/linux/src/game_report.o
   build/android64/lp64/port/linux/src/gametype_folder.c -> build/android64/obj/port/linux/src/gametype_folder.o
   build/android64/lp64/port/linux/src/gl_functions.c -> build/android64/obj/port/linux/src/gl_functions.o
   build/android64/lp64/port/linux/src/guide_layout.c -> build/android64/obj/port/linux/src/guide_layout.o
   build/android64/lp64/port/linux/src/gyro_aim.c -> build/android64/obj/port/linux/src/gyro_aim.o
+  build/android64/lp64/port/linux/src/halo2_files.c -> build/android64/obj/port/linux/src/halo2_files.o
   build/android64/lp64/port/linux/src/halo_linker_common.c -> build/android64/obj/port/linux/src/halo_linker_common.o
   build/android64/lp64/port/linux/src/hud_hires.c -> build/android64/obj/port/linux/src/hud_hires.o
   build/android64/lp64/port/linux/src/identity.c -> build/android64/obj/port/linux/src/identity.o
@@ -126,6 +142,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/steam_bridge_pipe.c -> build/android64/obj/port/linux/src/steam_bridge_pipe.o
   build/android64/lp64/port/linux/src/steam_client_bridge.c -> build/android64/obj/port/linux/src/steam_client_bridge.o
   build/android64/lp64/port/linux/src/steam_workshop.c -> build/android64/obj/port/linux/src/steam_workshop.o
+  build/android64/lp64/port/linux/src/test_virtual_pad.c -> build/android64/obj/port/linux/src/test_virtual_pad.o
   build/android64/lp64/port/linux/src/thread_stop.c -> build/android64/obj/port/linux/src/thread_stop.o
   build/android64/lp64/port/linux/src/title_overrides.c -> build/android64/obj/port/linux/src/title_overrides.o
   build/android64/lp64/port/linux/src/title_tool.c -> build/android64/obj/port/linux/src/title_tool.o
@@ -255,7 +272,9 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/guide.c -> build/android64/obj/port/linux/game/guide.o
   build/android64/lp64/port/linux/game/guide_logs.c -> build/android64/obj/port/linux/game/guide_logs.o
   build/android64/lp64/port/linux/game/guide_record.c -> build/android64/obj/port/linux/game/guide_record.o
+  build/android64/lp64/port/linux/game/guide_switch.c -> build/android64/obj/port/linux/game/guide_switch.o
   build/android64/lp64/port/linux/game/guide_workshop.c -> build/android64/obj/port/linux/game/guide_workshop.o
+  build/android64/lp64/port/linux/game/halo2_mode.c -> build/android64/obj/port/linux/game/halo2_mode.o
   build/android64/lp64/port/linux/game/halt_screen.c -> build/android64/obj/port/linux/game/halt_screen.o
   build/android64/lp64/port/linux/game/headhunter.c -> build/android64/obj/port/linux/game/headhunter.o
   build/android64/lp64/port/linux/game/hit_sound.c -> build/android64/obj/port/linux/game/hit_sound.o

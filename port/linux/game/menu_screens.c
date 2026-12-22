@@ -1823,16 +1823,16 @@ boolean menu_screens_active(
 	return menu_screens.active;
 }
 
-boolean menu_screens_main_menu_up(
-	void)
-{
-	return menu_screens.active && menu_screens.class == &menu_main_screen;
-}
-
 boolean menu_screens_class_up(
 	struct menu_screen_class const *class)
 {
 	return menu_screens.active && class && menu_screens.class == class;
+}
+
+boolean menu_screens_main_menu_up(
+	void)
+{
+	return menu_screens.active && menu_screens.class == &menu_main_screen;
 }
 
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the

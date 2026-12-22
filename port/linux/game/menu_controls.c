@@ -32,6 +32,17 @@ SETTINGS' SAVE CHANGES saves, or this page when it edits the profile itself
 written at once, as a key set is; the layout's put in force); a setting of
 config.toml's left at its default then follows the default again, as the
 settings pages' DEFAULTS do. B cancels.
+
+With Halo 2 and Halo 3 modes in the build, GAME (the first row) chooses whose
+controls the page shows: Halo's (the page as it ever was, [controls] and the
+profile's layout), Halo 2's or Halo 3's. A game's keys are its own table's
+([controls_halo2], [controls_halo3]: a key changed there is that game's
+alone, the rest follow Halo's), with its own actions under SHOW's DUAL WIELD;
+its BUTTON LAYOUT is its own list (Halo 2's kept in config.toml, Halo 3's by
+its own settings), and BUTTONS, Halo's custom layout, is Halo's alone. The
+mouse's and the sticks' settings are the same in every game. The page opens
+on the game being played; Halo 2's and Halo 3's own menus open it with
+menu_controls_open (halo_menu_screens.h).
 */
 
 #include "halo_console_features.h"
@@ -75,6 +86,7 @@ void controls_shared_key_shown(short group, short row, short slot, char *text, s
 short controls_shared_key_capture_slot(short group, short row);
 void controls_shared_key_capture(short group, short row, short slot);
 void controls_shared_keys_default(void);
+void controls_shared_set_game(short game);
 short controls_shared_button_preset(void);
 void controls_shared_set_button_preset(short button_preset);
 void controls_shared_button_label(short row, char *text, size_t size);
@@ -147,6 +159,11 @@ enum
 	COLOR_VALUE = 0xE6EEF8FF,
 	COLOR_VALUE_OFF = 0x8FA6C8FF,
 	COLOR_HELP = 0xE6EEF8FF,
+	/* (without the page of widgets' pictures: a row, the row chosen, and
+	the shade over another game's menu under the page) */
+	COLOR_ROW = 0x06122CB0,
+	COLOR_ROW_LIT = 0x1C4F9AE0,
+	COLOR_UNDER = 0x020814F2,
 };
 
 enum
@@ -163,6 +180,8 @@ enum
 	_group_movement,
 	_group_weapons,
 	_group_actions,
+	/* (Halo 2's and Halo 3's own actions: with their game chosen only) */
+	_group_game,
 	_group_mouse,
 	NUMBER_OF_GROUPS
 };
@@ -179,7 +198,19 @@ enum
 };
 
 static char const *const device_names[NUMBER_OF_DEVICES] = { "KEYBOARD/MOUSE", "GAMEPAD" };
-static char const *const group_names[NUMBER_OF_GROUPS] = { "MOVEMENT", "WEAPONS", "ACTIONS", "MOUSE" };
+static char const *const group_names[NUMBER_OF_GROUPS] = { "MOVEMENT", "WEAPONS", "ACTIONS", "DUAL WIELD", "MOUSE" };
+
+/* GAME's: Halo, and with the modes in the build Halo 2 and Halo 3 (the
+numbers halo2_mode_game gives) */
+#ifdef HALO_HALO2
+static short const game_numbers[] = { 0, 2, 3 };
+static char const *const game_names[] = { "HALO", "HALO 2", "HALO 3" };
+int halo2_mode_game(void);
+void halo2_mode_controls_changed(void);
+int config_write(char const *name, char const *value);
+boolean h3_menu_button_layout(int set, int *preset);
+#define NUMBER_OF_GAMES ((short)NUMBEROF(game_numbers))
+#endif
 static char const *const page_names[] =
 {
 	"SETTINGS", "BUTTONS",
@@ -275,6 +306,7 @@ static struct setting const settings[] =
 
 enum
 {
+	_row_game,
 	_row_device,
 	_row_group,
 	_row_page,
@@ -300,6 +332,8 @@ struct target
 
 static struct
 {
+	/* GAME's choice (an index of game_numbers; 0, Halo's, without the modes) */
+	short game;
 	short device;
 	short group;
 	short page;
@@ -513,6 +547,122 @@ static void write_all(
 	}
 }
 
+/* ---------- the game chosen */
+
+static short game_number(
+	void)
+{
+#ifdef HALO_HALO2
+	return game_numbers[menu_controls.game];
+#else
+	return 0;
+#endif
+}
+
+/* whether SHOW has the group, or the page, for the game chosen: DUAL WIELD
+in Halo 2's and Halo 3's alone, BUTTONS (Halo's custom layout) in Halo's */
+static boolean group_shown(
+	short group)
+{
+	return group != _group_game || game_number() != 0;
+}
+
+static boolean page_shown(
+	short page)
+{
+	return page != _page_buttons || game_number() == 0;
+}
+
+/* a game's BUTTON LAYOUT: Halo's the profile's (controls_screen.c), Halo
+2's its own five kept in config.toml, Halo 3's its own six, which its
+settings keep (only while Halo 3 is the game being played: no row else) */
+static boolean layout_shown(
+	void)
+{
+#ifdef HALO_HALO2
+	int preset;
+
+	if (game_number() == 3)
+		return h3_menu_button_layout(-1, &preset);
+#endif
+	return TRUE;
+}
+
+static char const *layout_title(
+	void)
+{
+#ifdef HALO_HALO2
+	int preset = 0;
+
+	if (game_number() == 2)
+	{
+		preset = controller_layout_game_preset_named(2, config_string("controls_halo2.button_layout"));
+		return controller_layout_game_preset_title(2, preset < 0 ? 0 : preset);
+	}
+	if (game_number() == 3)
+	{
+		h3_menu_button_layout(-1, &preset);
+		return controller_layout_game_preset_title(3, preset);
+	}
+#endif
+	return controller_layout_preset_title(controls_shared_button_preset());
+}
+
+/* the layout stepped (direction 0: the game's default), in force at once
+as Halo's is */
+static void layout_step(
+	short direction)
+{
+#ifdef HALO_HALO2
+	short game = game_number();
+
+	if (game == 2 || game == 3)
+	{
+		int count = controller_layout_game_preset_count(game), preset = 0;
+
+		if (game == 2)
+			preset = controller_layout_game_preset_named(2, config_string("controls_halo2.button_layout"));
+		else
+			h3_menu_button_layout(-1, &preset);
+		preset = direction ? ((preset < 0 ? 0 : preset) + direction + count) % count : 0;
+		if (game == 3)
+		{
+			h3_menu_button_layout(preset, &preset);
+			return;
+		}
+		if (preset == controller_layout_game_preset_named(2, config_string("controls_halo2.button_layout")))
+			return;
+		platform_log("menus: Halo 2's button layout %s (%s)", controller_layout_game_preset_title(2, preset),
+			config_write("controls_halo2.button_layout", controller_layout_game_preset_title(2, preset)) ? "saved" : "not saved");
+		/* (in force now when Halo 2 is the game being played) */
+		if (halo2_mode_game() == 2)
+		{
+			controller_layout_set_game_preset(2, preset);
+			halo2_mode_controls_changed();
+		}
+		return;
+	}
+#endif
+	controls_shared_set_button_preset(direction ? (short)(controls_shared_button_preset() + direction) :
+		_button_preset_standard);
+}
+
+static void game_set(
+	short game)
+{
+#ifdef HALO_HALO2
+	menu_controls.game = (short)((game % NUMBER_OF_GAMES + NUMBER_OF_GAMES) % NUMBER_OF_GAMES);
+	controls_shared_set_game(game_number());
+	if (!group_shown(menu_controls.group))
+		menu_controls.group = _group_movement;
+	if (!page_shown(menu_controls.page))
+		menu_controls.page = _page_settings;
+#else
+	(void)game;
+	menu_controls.game = 0;
+#endif
+}
+
 /* ---------- the rows */
 
 static short view_rows(
@@ -520,6 +670,10 @@ static short view_rows(
 {
 	short count = 0, index, view = NONE;
 
+#ifdef HALO_HALO2
+	rows[count].kind = _row_game;
+	rows[count++].index = 0;
+#endif
 	rows[count].kind = _row_device;
 	rows[count++].index = 0;
 	if (menu_controls.device == _device_keyboard_mouse)
@@ -554,8 +708,11 @@ static short view_rows(
 		}
 		if (menu_controls.page == _page_settings)
 		{
-			rows[count].kind = _row_layout;
-			rows[count++].index = 0;
+			if (layout_shown())
+			{
+				rows[count].kind = _row_layout;
+				rows[count++].index = 0;
+			}
 			view = _setting_gamepad;
 		}
 		else
@@ -594,21 +751,28 @@ static void step(
 		return;
 	switch (row.kind)
 	{
+	case _row_game:
+		game_set((short)(menu_controls.game + direction));
+		break;
 	case _row_device:
 		menu_controls.device = (short)((menu_controls.device + direction + NUMBER_OF_DEVICES) % NUMBER_OF_DEVICES);
 		break;
 	case _row_group:
-		menu_controls.group = (short)((menu_controls.group + direction + NUMBER_OF_GROUPS) % NUMBER_OF_GROUPS);
+		do
+			menu_controls.group = (short)((menu_controls.group + direction + NUMBER_OF_GROUPS) % NUMBER_OF_GROUPS);
+		while (!group_shown(menu_controls.group));
 		break;
 	case _row_page:
-		menu_controls.page = (short)((menu_controls.page + direction + NUMBER_OF_PAGES) % NUMBER_OF_PAGES);
+		do
+			menu_controls.page = (short)((menu_controls.page + direction + NUMBER_OF_PAGES) % NUMBER_OF_PAGES);
+		while (!page_shown(menu_controls.page));
 		break;
 	case _row_key:
 		menu_controls.slot = (short)(1 - menu_controls.slot);
 		break;
 	case _row_layout:
 		/* (put in force at once, as the widgets' spinner did) */
-		controls_shared_set_button_preset((short)(controls_shared_button_preset() + direction));
+		layout_step(direction);
 		break;
 	case _row_setting:
 		setting_step(row.index, direction);
@@ -650,7 +814,7 @@ static void defaults(
 	if (menu_controls.device == _device_keyboard_mouse)
 		controls_shared_keys_default();
 	else
-		controls_shared_set_button_preset(_button_preset_standard);
+		layout_step(0);
 	for (setting = 0; setting < SETTING_COUNT; setting++)
 	{
 		if ((settings[setting].view == _setting_mouse) == (menu_controls.device == _device_keyboard_mouse))
@@ -672,6 +836,15 @@ static void leave(
 
 /* ---------- the screen */
 
+/* what menu_controls_open asked the page to open on */
+static struct
+{
+	boolean on;
+	short game;
+	short device;
+	boolean mouse;
+} open_request;
+
 static void controls_open(
 	void)
 {
@@ -687,6 +860,29 @@ static void controls_open(
 	menu_controls.row = 0;
 	menu_controls.slot = 0;
 	menu_controls.target_count = 0;
+	menu_controls.game = 0;
+#ifdef HALO_HALO2
+	/* (the game being played's controls first; another game's menus ask
+	for theirs, and the device: menu_controls_open) */
+	{
+		short game, wanted = (short)(open_request.on ? open_request.game : halo2_mode_game());
+		char const *named = strstr(open, "#game=");
+
+		if (!strncmp(open, "settings/controls", 17) && named && !open_request.on)
+			wanted = (short)(!_strnicmp(named + 6, "halo3", 5) ? 3 : !_strnicmp(named + 6, "halo2", 5) ? 2 : 0);
+		for (game = 0; game < NUMBER_OF_GAMES; game++)
+		{
+			if (game_numbers[game] == wanted)
+				menu_controls.game = game;
+		}
+		controls_shared_set_game(game_number());
+	}
+#endif
+	if (open_request.on && open_request.device >= 0 && open_request.device < NUMBER_OF_DEVICES)
+		menu_controls.device = open_request.device;
+	if (open_request.on && open_request.mouse && menu_controls.device == _device_keyboard_mouse)
+		menu_controls.group = _group_mouse;
+	open_request.on = FALSE;
 	stage_all();
 	/* (debug.menu_open's "settings/controls#view=<group or page>", and
 	"#rebind": MELEE asked for, LT pressed, to look at them) */
@@ -696,7 +892,7 @@ static void controls_open(
 
 		for (index = 0; view && index < NUMBER_OF_GROUPS; index++)
 		{
-			if (!_strnicmp(view + 6, group_names[index], strlen(group_names[index])))
+			if (!_strnicmp(view + 6, group_names[index], strlen(group_names[index])) && group_shown(index))
 			{
 				menu_controls.device = _device_keyboard_mouse;
 				menu_controls.group = index;
@@ -704,13 +900,13 @@ static void controls_open(
 		}
 		for (index = 0; view && index < NUMBER_OF_PAGES; index++)
 		{
-			if (!_strnicmp(view + 6, page_names[index], strlen(page_names[index])))
+			if (!_strnicmp(view + 6, page_names[index], strlen(page_names[index])) && page_shown(index))
 			{
 				menu_controls.device = _device_gamepad;
 				menu_controls.page = index;
 			}
 		}
-		if (strstr(open, "#rebind"))
+		if (strstr(open, "#rebind") && page_shown(_page_buttons))
 		{
 			menu_controls.device = _device_gamepad;
 			menu_controls.page = _page_buttons;
@@ -863,7 +1059,7 @@ static void controls_pointer(
 		}
 		else if (row.kind == _row_button)
 			change();
-		else if (row.kind == _row_device || row.kind == _row_group || row.kind == _row_page)
+		else if (row.kind == _row_game || row.kind == _row_device || row.kind == _row_group || row.kind == _row_page)
 		{
 			if (pointer->click_x >= CHOOSER_X - CHOOSER_HALF - 12.0f)
 				step(pointer->click_x < CHOOSER_X ? -1 : 1);
@@ -876,6 +1072,52 @@ static void controls_pointer(
 
 /* ---------- drawing */
 
+/* whether the page of widgets' rows are in the map loaded (the Chupathingy
+menus' tags: not in another game's own menus, Halo 2's and Halo 3's, which
+open this page over theirs) */
+static boolean widgets_here(
+	void)
+{
+	struct menu_widget_look look;
+
+	return pc_menu_widget_look(ROW_CHOOSER, &look);
+}
+
+/* a row as the page of widgets had it; without its widgets, the same row
+in the overlay's own text: the label, the value between its arrows, the row
+chosen lit */
+static void row_draw(
+	char const *row_widget,
+	float x,
+	float y,
+	boolean lit,
+	char const *label,
+	unsigned int label_color,
+	char const *value,
+	unsigned int value_color,
+	boolean arrows)
+{
+	boolean chooser = !strcmp(row_widget, ROW_CHOOSER);
+	float middle = chooser ? CHOOSER_X : VALUE_X, half = chooser ? CHOOSER_HALF : VALUE_HALF;
+
+	if (widgets_here())
+	{
+		menu_screens_row(row_widget, x, y, lit, label, label_color, value, value_color, arrows);
+		return;
+	}
+	ui_overlay_rect(x, y, ROWS_WIDTH, ROW_HEIGHT, 5.0f, lit ? COLOR_ROW_LIT : COLOR_ROW);
+	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, LABEL_X, y + 1.5f, UI_ALIGN_LEFT, label_color ? label_color : COLOR_LABEL, label);
+	if (!value || !value[0])
+		return;
+	ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, half * 2.0f - 28.0f, value), middle,
+		y + 1.5f, UI_ALIGN_CENTER, value_color ? value_color : COLOR_VALUE, value);
+	if (arrows)
+	{
+		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, middle - half, y + 1.5f, UI_ALIGN_LEFT, COLOR_LABEL, "<");
+		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, middle + half, y + 1.5f, UI_ALIGN_RIGHT, COLOR_LABEL, ">");
+	}
+}
+
 static void render_row(
 	struct row const *row,
 	short index,
@@ -886,35 +1128,39 @@ static void render_row(
 
 	switch (row->kind)
 	{
+#ifdef HALO_HALO2
+	case _row_game:
+		row_draw(ROW_CHOOSER, ROWS_X, y, lit, "GAME:", 0, game_names[menu_controls.game], 0, TRUE);
+		break;
+#endif
 	case _row_device:
-		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "DEVICE:", 0, device_names[menu_controls.device], 0, TRUE);
+		row_draw(ROW_CHOOSER, ROWS_X, y, lit, "DEVICE:", 0, device_names[menu_controls.device], 0, TRUE);
 		break;
 	case _row_group:
-		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, group_names[menu_controls.group], 0, TRUE);
+		row_draw(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, group_names[menu_controls.group], 0, TRUE);
 		break;
 	case _row_page:
-		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, page_names[menu_controls.page], 0, TRUE);
+		row_draw(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, page_names[menu_controls.page], 0, TRUE);
 		break;
 	case _row_layout:
-		menu_screens_row(ROW_SETTING, ROWS_X, y, lit, "BUTTON LAYOUT:", 0,
-			controller_layout_preset_title(controls_shared_button_preset()), 0, TRUE);
+		row_draw(ROW_SETTING, ROWS_X, y, lit, "BUTTON LAYOUT:", 0, layout_title(), 0, TRUE);
 		break;
 	case _row_setting:
 		snprintf(label, sizeof(label), "%s:", settings[row->index].label);
 		setting_name(row->index, menu_controls.chosen[row->index], value, sizeof(value));
-		menu_screens_row(ROW_SETTING, ROWS_X, y, lit, label, setting_usable(row->index) ? 0 : COLOR_LABEL_OFF, value,
+		row_draw(ROW_SETTING, ROWS_X, y, lit, label, setting_usable(row->index) ? 0 : COLOR_LABEL_OFF, value,
 			setting_usable(row->index) ? 0 : COLOR_VALUE_OFF, setting_usable(row->index));
 		break;
 	case _row_button:
 		controls_shared_button_label(row->index, label, sizeof(label));
 		controls_shared_button_shown(row->index, value, sizeof(value));
-		menu_screens_row(ROW_BUTTON, ROWS_X, y, lit, label, 0, value, 0x2896FFFF, FALSE);
+		row_draw(ROW_BUTTON, ROWS_X, y, lit, label, 0, value, 0x2896FFFF, FALSE);
 		break;
 	case _row_key:
 	{
 		short capture = controls_shared_key_capture_slot(menu_controls.group, row->index), slot;
 
-		menu_screens_row(ROW_KEY, ROWS_X, y, lit, controls_shared_key_label(menu_controls.group, row->index), 0, NULL, 0,
+		row_draw(ROW_KEY, ROWS_X, y, lit, controls_shared_key_label(menu_controls.group, row->index), 0, NULL, 0,
 			FALSE);
 		for (slot = 0; slot < KEY_BINDINGS; slot++)
 		{
@@ -954,6 +1200,9 @@ static void render_help(
 
 	switch (row->kind)
 	{
+	case _row_game:
+		help = "Choose the game these controls are for.";
+		break;
 	case _row_device:
 		help = "Choose the keyboard and mouse, or a controller.";
 		break;
@@ -962,7 +1211,7 @@ static void render_help(
 		break;
 	case _row_page:
 #ifdef HALO_PORT_GYRO_AIM
-		help = "Choose the controller's settings, buttons or gyro.";
+		help = game_number() ? "Choose the controller's settings or gyro." : "Choose the controller's settings, buttons or gyro.";
 #else
 		help = "Choose the controller's settings or buttons.";
 #endif
@@ -985,7 +1234,7 @@ static void render_help(
 		}
 		break;
 	case _row_layout:
-		if (controls_shared_button_preset() == _button_preset_bumper_jumper)
+		if (game_number() == 0 && controls_shared_button_preset() == _button_preset_bumper_jumper)
 			help = "Jump with the left bumper.";
 		else
 			help = controls_shared_pad_name() ? controls_shared_pad_name() : "No controller connected.";
@@ -1002,7 +1251,10 @@ static void render_help(
 		help = settings[row->index].help;
 		break;
 	}
-	menu_screens_help_widget(HELP_WIDGET, help, 0);
+	if (widgets_here())
+		menu_screens_help_widget(HELP_WIDGET, help, 0);
+	else if (help && *help)
+		ui_overlay_text(UI_FONT_MENU, HELP_SIZE, HELP_X, HELP_TOP, UI_ALIGN_LEFT, COLOR_HELP, help);
 }
 
 /* a prompt as the page of widgets had it: the button, then "=WORD"; its
@@ -1031,13 +1283,18 @@ static void controls_render(
 {
 	struct row rows[MAXIMUM_ROWS];
 	short count = view_rows(rows), index, title_width, title_height;
-	float x;
+	/* (more rows than the page of widgets had, GAME's among them: closer,
+	to end above the help) */
+	float x, spacing = count * ROW_SPACING > HELP_TOP - 6.0f - ROWS_TOP ? (HELP_TOP - 6.0f - ROWS_TOP) / count : ROW_SPACING;
 
 	menu_controls.target_count = 0;
 	if (menu_controls.row >= count)
 		menu_controls.row = (short)(count ? count - 1 : 0);
 	/* (the title the page of widgets has: its picture, else in the
 	settings pages' letters) */
+	/* (over another game's own menu: that menu shaded out under the page) */
+	if (!widgets_here())
+		ui_overlay_rect(-400.0f, -200.0f, 1440.0f, 880.0f, 0.0f, COLOR_UNDER);
 	if (!menu_screens_widget_frame(menu_controls_screen.tag_name))
 	{
 		menu_screens_page_frame(menu_picture_size(TITLE_PICTURE, 0, &title_width, &title_height) ? NULL : "CONTROLS SETUP");
@@ -1048,10 +1305,10 @@ static void controls_render(
 	for (index = 0; index < count; index++)
 	{
 		if (index != menu_controls.row)
-			render_row(&rows[index], index, ROWS_TOP + index * ROW_SPACING, FALSE);
+			render_row(&rows[index], index, ROWS_TOP + index * spacing, FALSE);
 	}
 	if (menu_controls.row < count)
-		render_row(&rows[menu_controls.row], menu_controls.row, ROWS_TOP + menu_controls.row * ROW_SPACING, TRUE);
+		render_row(&rows[menu_controls.row], menu_controls.row, ROWS_TOP + menu_controls.row * spacing, TRUE);
 	if (menu_controls.row < count)
 		render_help(&rows[menu_controls.row]);
 	/* the prompts, where the page of widgets had them */
@@ -1080,6 +1337,32 @@ static void controls_render(
 			prompt(UI_BUTTON_A, _gamepad_analog_button_a, "CHANGE", MAX(x, 473.0f));
 		}
 	}
+}
+
+/* the page opened by code over another game's own menus (Halo 2's and Halo
+3's settings rows): on a game's controls (0 Halo's, 2, 3) and a device (0
+the keyboard and mouse, 1 the controller, -1 the one used last), the
+keyboard and mouse's on its MOUSE settings if asked. FALSE without the
+overlay */
+boolean menu_controls_open(
+	int game,
+	int device,
+	boolean mouse_settings)
+{
+	open_request.on = TRUE;
+	open_request.game = (short)game;
+	open_request.device = (short)device;
+	open_request.mouse = mouse_settings;
+	if (menu_screens_open_class(&menu_controls_screen))
+		return TRUE;
+	open_request.on = FALSE;
+	return FALSE;
+}
+
+boolean menu_controls_up(
+	void)
+{
+	return menu_screens_class_up(&menu_controls_screen);
 }
 
 struct menu_screen_class const menu_controls_screen =

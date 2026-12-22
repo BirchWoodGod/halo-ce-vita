@@ -33,6 +33,7 @@ enum mcc_cache_status mcc_cache_identify(void const *header, size_t header_bytes
     if (!h || !out) return MCC_CACHE_BAD_ARGUMENT;
     memset(out, 0, sizeof(*out));
     if (header_bytes < MCC_CACHE_HEADER_BYTES) return MCC_CACHE_BAD_HEADER;
+    if (mcc_cache_other_game(h, header_bytes)) return MCC_CACHE_OTHER_GAME;
     if (!content_map_probe(h, header_bytes, &map) || map.footer != 1) return MCC_CACHE_BAD_HEADER;
     if (map.compressed || map.family != CONTENT_MAP_FAMILY_MCC) return MCC_CACHE_WRONG_VERSION;
     if (file_size < MCC_CACHE_HEADER_BYTES || file_size > 0x7FFFFFFFu) return MCC_CACHE_BAD_FILE_SIZE;
@@ -56,6 +57,26 @@ enum mcc_cache_status mcc_cache_identify(void const *header, size_t header_bytes
         !mcc_range(v.tag_data_offset, v.tag_data_size, v.file_length)) return MCC_CACHE_BAD_TAG_RANGE;
     *out = v;
     return MCC_CACHE_OK;
+}
+
+char const *mcc_cache_other_game(void const *header, size_t header_bytes) {
+    int kind;
+    if (!header) return NULL;
+    kind = content_map_kind_of(header, header_bytes, NULL);
+    return kind == CONTENT_MAP_KIND_HALO1 ? NULL : content_map_kind_game(kind);
+}
+
+char const *mcc_cache_other_game_read(struct mcc_cache_source const *source) {
+    uint32_t bytes;
+    uint8_t *header;
+    char const *game = NULL;
+    if (!source || !source->read || source->size < 8) return NULL;
+    bytes = source->size < CONTENT_MAP_KIND_HEADER_SIZE ? (uint32_t)source->size : CONTENT_MAP_KIND_HEADER_SIZE;
+    header = (uint8_t *)malloc(bytes);
+    if (!header) return NULL;
+    if (source->read(source->context, 0, bytes, header)) game = mcc_cache_other_game(header, bytes);
+    free(header);
+    return game;
 }
 
 void *mcc_cache_pointer(void *data, struct mcc_cache_report const *r,

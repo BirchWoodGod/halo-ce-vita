@@ -121,6 +121,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/discord_activity.h"
 #include "../src/guide_input.h"
 #include "../src/social.h"
+#include "titles.h"
 #include "../src/settings_rows.h"
 #include "../src/launcher.h"
 #include "../src/ui_overlay.h"
@@ -141,6 +142,10 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/delta_chat_game.h"
 #endif
 #include "../src/delta_input_rules.h"
+#include "../src/delta_services/delta_services.h"
+#include "../src/delta_services/delta_config_files.h"
+#include "titles.h"
+#include "guide_switch.h"
 #include "guide_record.h"
 #include "guide_workshop.h"
 #include "guide_logs.h"
@@ -2158,8 +2163,14 @@ static short item_options(struct friend_item const *item, short *options)
 	switch (item->kind)
 	{
 	case _item_friend:
-		if (friends_state.friends[item->index].playing)
+		/* (JOIN for a game of this copy's title only: a friend in another
+		title is named, nothing to join) */
+		if (friends_state.friends[item->index].playing &&
+			social_friend_join_check(&friends_state.friends[item->index], title_current(), NULL, 0) !=
+				SOCIAL_FRIEND_JOIN_OTHER_TITLE)
+		{
 			options[count++] = _option_join;
+		}
 		if (can_invite())
 			options[count++] = _option_invite;
 		/* (with no party yet, it starts one first: START PARTY AND INVITE) */
@@ -2508,7 +2519,7 @@ static void friends_news(boolean first)
 		struct social_friend const *buddy = &friends_fresh.friends[news.online];
 		char const *name = social_name(buddy->display, buddy->handle);
 
-		social_friend_status(buddy, line, sizeof(line));
+		social_friend_status_in(buddy, title_current(), line, sizeof(line));
 		social_toast_push(&guide.toasts, _toast_friend, buddy->handle, streamer ? "Friend online" : name, line,
 			streamer ? "" : name);
 	}
@@ -4682,6 +4693,39 @@ time Chupathingy starts (delta.hint_shown keeps the count of all). It waits
 its turn behind any other toast, and goes as DELTA opens */
 #define HINT_SETTLE 1500
 
+/* Delta's game files at the main menu (delta_config_files.h), when the site
+has a set for the title: its message of the day once a run, at the first
+visit it is there for, and a tip at each visit after it (or each visit, with
+no message). With no set, nothing: the menu is as it was */
+static void game_files_note(void)
+{
+	static boolean motd_said;
+	static unsigned int tip_next;
+	static boolean tip_started;
+	char heading[SOCIAL_TOAST_TEXT_SIZE], line[SOCIAL_TOAST_TEXT_SIZE];
+	unsigned int serial;
+	int title = title_current();
+
+	if (!motd_said && delta_config_motd(title, heading, sizeof(heading), line, sizeof(line), &serial) == DELTA_SERVICE_OK)
+	{
+		motd_said = TRUE;
+		platform_log("Delta: the message of the day (game files %u) at the main menu", serial);
+		social_toast_push(&guide.toasts, _toast_none, "motd", heading, line, "");
+		return;
+	}
+	/* (the tips in turn, from a different one each run) */
+	if (!tip_started)
+	{
+		tip_started = TRUE;
+		tip_next = (unsigned int)time(NULL);
+	}
+	if (delta_config_tip(title, tip_next, line, sizeof(line)) == DELTA_SERVICE_OK)
+	{
+		tip_next++;
+		social_toast_push(&guide.toasts, _toast_none, "tip", "Tip", line, "");
+	}
+}
+
 static void hint_update(boolean menu_open)
 {
 	/* (once a visit to the main menu, after it has been up a moment with no
@@ -4718,6 +4762,7 @@ static void hint_update(boolean menu_open)
 		social_toast_push(&guide.toasts, _toast_menus_retired, "menus_retired", "Gearbox menus were retired.",
 			"You're on the Xbox menus now. MENU STYLE is in the Guide.", "");
 	}
+	game_files_note();
 	shown = guide.hints_this_run;
 	if (delta_hint_due(shown, config_boolean("delta.menu_item")))
 	{
@@ -4796,6 +4841,10 @@ static short section_rows(short section)
 		return settings_rows();
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		return guide_record_rows();
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		return guide_switch_rows();
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		return guide_workshop_rows();
 	case SOCIAL_SECTION_PARTY:
@@ -4830,6 +4879,15 @@ static boolean section_shown(short section)
 		return guide_workshop_shown();
 	if (section == SOCIAL_SECTION_PLAYERS_HERE)
 		return in_game();
+#ifdef HALO_HALO2
+#ifdef HALO_GUIDE_SWITCH
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return guide_switch_shown();
+#else
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return FALSE;
+#endif
+#endif
 	return TRUE;
 }
 
@@ -4861,6 +4919,9 @@ static void section_go(short section)
 		guide_record_open();
 	if (guide.section == SOCIAL_SECTION_WORKSHOP)
 		guide_workshop_open();
+#ifdef HALO_GUIDE_SWITCH
+	guide_switch_open();
+#endif
 }
 
 /* A on the chosen row */
@@ -4876,6 +4937,11 @@ static void activate(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_activate();
 		return;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_activate(in_game(), message_set);
+		return;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_activate();
 		return;
@@ -5369,7 +5435,8 @@ static void item_row(struct friend_item const *item, struct social_row *row)
 		struct social_friend const *buddy = &friends_state.friends[item->index];
 
 		social_copy_text(row->tag, sizeof(row->tag), social_name(buddy->display, buddy->handle));
-		social_friend_status(buddy, row->status, sizeof(row->status));
+		/* (a friend in another title: "Playing <its name>") */
+		social_friend_status_in(buddy, title_current(), row->status, sizeof(row->status));
 		row->state = buddy->playing ? SOCIAL_STATE_IN_GAME : buddy->online ? SOCIAL_STATE_ONLINE : SOCIAL_STATE_OFFLINE;
 		break;
 	}
@@ -6544,6 +6611,11 @@ static short prompts_build(struct ui_style_prompt *prompts)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		word = guide_record_prompt();
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		word = guide_switch_prompt(in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		word = guide_workshop_prompt();
 		back = guide_workshop_in_page();
@@ -7112,7 +7184,12 @@ void guide_update(boolean menu_open)
 		guide.toast_time = system_milliseconds();
 	/* (debug.delta_open and debug.delta_toast: for screenshots and tests,
 	once a run) */
-	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded()))
+	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded())
+#ifdef HALO_GUIDE_SWITCH
+		/* (Halo 2's and Halo 3's own main menus load after this engine's) */
+		&& guide_switch_front_end_up()
+#endif
+		)
 	{
 		char const *wanted = config_string("debug.delta_section");
 		short section;
@@ -8002,6 +8079,11 @@ static void guide_render_frame(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE);
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE, in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, workshop_target);
 		break;

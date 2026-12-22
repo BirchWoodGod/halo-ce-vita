@@ -1554,7 +1554,7 @@ void rasterizer_lens_flares_draw(
 								}
 								else
 								{
-									color.rgb = reflection->tint_color.rgb;
+									color.rgb = reflection->tint_color.rgb; HALO2(h2_lens_reflection_tint(reflection->flags, lens_flare_parameters->compressed_light_color, &color.red);)
 									color.alpha = brightness;
 
 									if (reflection->animation_function > _periodic_function_zero)
@@ -1570,7 +1570,7 @@ void rasterizer_lens_flares_draw(
 										animation_time = periodic_function_evaluate(
 											reflection->animation_function,
 											(global_frame_parameters.game_time_sec+reflection->animation_phase)/
-												reflection->animation_period);
+												reflection->animation_period); HALO2(animation_time = h2_lens_reflection_animation(reflection->flags, animation_time, reflection->reserved24, reflection->reserved7C);)
 
 										rgb_colors_interpolate(
 											&animation_color.rgb,

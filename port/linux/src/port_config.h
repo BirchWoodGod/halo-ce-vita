@@ -30,6 +30,11 @@ long config_integer(const char *name);
 double config_real(const char *name);
 /* never NULL; "" when unset */
 const char *config_string(const char *name);
+/* (Halo 2 and Halo 3 modes) the setting whose keys are in force for one of
+[controls]' actions in a game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own
+table's ("controls_halo2.jump" for "controls.jump") when it names any, else
+[controls]' own */
+const char *config_game_binding(int game, const char *setting);
 /* sets a setting from its value as text ("true", "60", "1.5", "all"), and
 writes it into config.toml (only its line changes); 1 on success */
 int config_write(const char *name, const char *value);

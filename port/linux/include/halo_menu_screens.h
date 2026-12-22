@@ -71,6 +71,17 @@ boolean menu_screens_open_class(struct menu_screen_class const *class);
 /* whether that screen is the one up */
 boolean menu_screens_class_up(struct menu_screen_class const *class);
 
+/* ---------- CONTROLS SETUP (menu_controls.c) opened by code over another
+game's own menus, Halo 2's and Halo 3's settings rows: on a game's controls
+(0 Halo's, 2 Halo 2's, 3 Halo 3's) and a device (0 the keyboard and mouse, 1
+the controller, -1 the one used last); the keyboard and mouse's on the
+MOUSE settings when mouse_settings. FALSE without the overlay (the
+consoles, which have no such page) */
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+/* whether CONTROLS SETUP is the screen up: the menu it was opened over
+takes no presses then */
+boolean menu_controls_up(void);
+
 /* ---------- FIND GAME (menu_find_game.c): the Multiplayer menu's row opens
 its screen (FALSE: it can't search now, nor shows a search; the row's
 description says why, menu_find_game_description) */

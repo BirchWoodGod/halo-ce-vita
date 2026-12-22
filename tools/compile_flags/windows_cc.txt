@@ -1,5 +1,5 @@
 # windows_cc: $windows_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1393 units, 22 sets of flags (tools/compile_flags.py)
+# 1414 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\windows\generated\hud_hires_assets.c -> build\windows\obj\build\windows\generated\hud_hires_assets.o
@@ -39,6 +39,20 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\delta_peer.c -> build\windows\obj\port\linux\src\delta_peer.o
   port\linux\src\delta_peer_game.c -> build\windows\obj\port\linux\src\delta_peer_game.o
   port\linux\src\delta_profile.c -> build\windows\obj\port\linux\src\delta_profile.o
+  port\linux\src\delta_services\adapters\game_files_io.c -> build\windows\obj\port\linux\src\delta_services\adapters\game_files_io.o
+  port\linux\src\delta_services\adapters\halo2_core_stubs.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo2_core_stubs.o
+  port\linux\src\delta_services\adapters\halo3_core_stubs.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo3_core_stubs.o
+  port\linux\src\delta_services\adapters\halo_ce.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo_ce.o
+  port\linux\src\delta_services\delta_config_files.c -> build\windows\obj\port\linux\src\delta_services\delta_config_files.o
+  port\linux\src\delta_services\delta_content.c -> build\windows\obj\port\linux\src\delta_services\delta_content.o
+  port\linux\src\delta_services\delta_identity.c -> build\windows\obj\port\linux\src\delta_services\delta_identity.o
+  port\linux\src\delta_services\delta_planned.c -> build\windows\obj\port\linux\src\delta_services\delta_planned.o
+  port\linux\src\delta_services\delta_playlists.c -> build\windows\obj\port\linux\src\delta_services\delta_playlists.o
+  port\linux\src\delta_services\delta_presence.c -> build\windows\obj\port\linux\src\delta_services\delta_presence.o
+  port\linux\src\delta_services\delta_services.c -> build\windows\obj\port\linux\src\delta_services\delta_services.o
+  port\linux\src\delta_services\delta_sessions.c -> build\windows\obj\port\linux\src\delta_services\delta_sessions.o
+  port\linux\src\delta_services\delta_social.c -> build\windows\obj\port\linux\src\delta_services\delta_social.o
+  port\linux\src\delta_services\delta_titles.c -> build\windows\obj\port\linux\src\delta_services\delta_titles.o
   port\linux\src\delta_wire.c -> build\windows\obj\port\linux\src\delta_wire.o
   port\linux\src\direct_join_platform.c -> build\windows\obj\port\linux\src\direct_join_platform.o
   port\linux\src\discord_activity.c -> build\windows\obj\port\linux\src\discord_activity.o
@@ -48,11 +62,13 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\event_log.c -> build\windows\obj\port\linux\src\event_log.o
   port\linux\src\event_upload.c -> build\windows\obj\port\linux\src\event_upload.o
   port\linux\src\forge_store.c -> build\windows\obj\port\linux\src\forge_store.o
+  port\linux\src\game_files.c -> build\windows\obj\port\linux\src\game_files.o
   port\linux\src\game_report.c -> build\windows\obj\port\linux\src\game_report.o
   port\linux\src\gametype_folder.c -> build\windows\obj\port\linux\src\gametype_folder.o
   port\linux\src\gl_functions.c -> build\windows\obj\port\linux\src\gl_functions.o
   port\linux\src\guide_layout.c -> build\windows\obj\port\linux\src\guide_layout.o
   port\linux\src\gyro_aim.c -> build\windows\obj\port\linux\src\gyro_aim.o
+  port\linux\src\halo2_files.c -> build\windows\obj\port\linux\src\halo2_files.o
   port\linux\src\halo_linker_common.c -> build\windows\obj\port\linux\src\halo_linker_common.o
   port\linux\src\hud_hires.c -> build\windows\obj\port\linux\src\hud_hires.o
   port\linux\src\identity.c -> build\windows\obj\port\linux\src\identity.o
@@ -126,6 +142,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\steam_bridge_find.c -> build\windows\obj\port\linux\src\steam_bridge_find.o
   port\linux\src\steam_client_bridge.c -> build\windows\obj\port\linux\src\steam_client_bridge.o
   port\linux\src\steam_workshop.c -> build\windows\obj\port\linux\src\steam_workshop.o
+  port\linux\src\test_virtual_pad.c -> build\windows\obj\port\linux\src\test_virtual_pad.o
   port\linux\src\text_hires.c -> build\windows\obj\port\linux\src\text_hires.o
   port\linux\src\thread_stop.c -> build\windows\obj\port\linux\src\thread_stop.o
   port\linux\src\title_overrides.c -> build\windows\obj\port\linux\src\title_overrides.o
@@ -621,7 +638,9 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\guide.c -> build\windows\obj\port\linux\game\guide.o
   port\linux\game\guide_logs.c -> build\windows\obj\port\linux\game\guide_logs.o
   port\linux\game\guide_record.c -> build\windows\obj\port\linux\game\guide_record.o
+  port\linux\game\guide_switch.c -> build\windows\obj\port\linux\game\guide_switch.o
   port\linux\game\guide_workshop.c -> build\windows\obj\port\linux\game\guide_workshop.o
+  port\linux\game\halo2_mode.c -> build\windows\obj\port\linux\game\halo2_mode.o
   port\linux\game\halt_screen.c -> build\windows\obj\port\linux\game\halt_screen.o
   port\linux\game\headhunter.c -> build\windows\obj\port\linux\game\headhunter.o
   port\linux\game\hit_sound.c -> build\windows\obj\port\linux\game\hit_sound.o
@@ -1313,128 +1332,129 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu89 -w -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-type -include port\windows\include\halo_windows_prefix.h -include build\windows\halo_msvc_tags.h -Iport\windows\include\crt -Iport\windows\include -iquote port\linux\include -iquote port\linux\game -DDEBUG -Dxbox -Isource -Iport/third_party/stb -Isource/main -Isource/cseries -Isource/sound -Isource/bink -I"source/saved films" -I"source/saved games" -Isource/cache -Isource/units -Isource/text -Isource/tag_files -Isource/structures -Isource/shell -Isource/shaders -Isource/scenario -Isource/render -Isource/rasterizer -Isource/physics -Isource/objects -Isource/objects/widgets -Isource/networking -Isource/models -Isource/memory -Isource/memory/zlib -Isource/math -Isource/tool -Isource/items -Isource/interface -Isource/input -Isource/hs -Isource/game -Isource/effects -Isource/editor -Isource/dialogs -Isource/devices -Isource/cutscene -Isource/camera -Isource/bungie_net -Isource/bitmaps -Isource/ai -Iport\include\xdk -Iport\windows\include\posix
   port\linux\game\mpbots.c -> build\windows\obj\port\linux\game\mpbots.o
 
-flags: --target=i686-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\jolt
+flags: --target=i686-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\rukus -Iport\third_party\rukus\include
   port\linux\game\physics_jolt.cpp -> build\windows\obj\port\linux\game\physics_jolt.o
-  port\third_party\jolt\Jolt\AABBTree\AABBTreeBuilder.cpp -> build\windows\obj\port\third_party\jolt\Jolt\AABBTree\AABBTreeBuilder.o
-  port\third_party\jolt\Jolt\Core\Color.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\Color.o
-  port\third_party\jolt\Jolt\Core\Factory.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\Factory.o
-  port\third_party\jolt\Jolt\Core\IssueReporting.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\IssueReporting.o
-  port\third_party\jolt\Jolt\Core\JobSystemSingleThreaded.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\JobSystemSingleThreaded.o
-  port\third_party\jolt\Jolt\Core\JobSystemWithBarrier.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\JobSystemWithBarrier.o
-  port\third_party\jolt\Jolt\Core\LinearCurve.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\LinearCurve.o
-  port\third_party\jolt\Jolt\Core\Memory.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\Memory.o
-  port\third_party\jolt\Jolt\Core\Profiler.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\Profiler.o
-  port\third_party\jolt\Jolt\Core\RTTI.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\RTTI.o
-  port\third_party\jolt\Jolt\Core\Semaphore.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\Semaphore.o
-  port\third_party\jolt\Jolt\Core\StringTools.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\StringTools.o
-  port\third_party\jolt\Jolt\Core\TickCounter.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Core\TickCounter.o
-  port\third_party\jolt\Jolt\Geometry\ConvexHullBuilder.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Geometry\ConvexHullBuilder.o
-  port\third_party\jolt\Jolt\Geometry\ConvexHullBuilder2D.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Geometry\ConvexHullBuilder2D.o
-  port\third_party\jolt\Jolt\Geometry\Indexify.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Geometry\Indexify.o
-  port\third_party\jolt\Jolt\Geometry\OrientedBox.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Geometry\OrientedBox.o
-  port\third_party\jolt\Jolt\Math\Vec3.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Math\Vec3.o
-  port\third_party\jolt\Jolt\ObjectStream\SerializableObject.cpp -> build\windows\obj\port\third_party\jolt\Jolt\ObjectStream\SerializableObject.o
-  port\third_party\jolt\Jolt\Physics\Body\Body.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\Body.o
-  port\third_party\jolt\Jolt\Physics\Body\BodyCreationSettings.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\BodyCreationSettings.o
-  port\third_party\jolt\Jolt\Physics\Body\BodyInterface.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\BodyInterface.o
-  port\third_party\jolt\Jolt\Physics\Body\BodyManager.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\BodyManager.o
-  port\third_party\jolt\Jolt\Physics\Body\MassProperties.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\MassProperties.o
-  port\third_party\jolt\Jolt\Physics\Body\MotionProperties.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Body\MotionProperties.o
-  port\third_party\jolt\Jolt\Physics\Character\Character.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Character\Character.o
-  port\third_party\jolt\Jolt\Physics\Character\CharacterBase.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Character\CharacterBase.o
-  port\third_party\jolt\Jolt\Physics\Character\CharacterVirtual.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Character\CharacterVirtual.o
-  port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhase.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhase.o
-  port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.o
-  port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.o
-  port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\QuadTree.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\BroadPhase\QuadTree.o
-  port\third_party\jolt\Jolt\Physics\Collision\CastConvexVsTriangles.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CastConvexVsTriangles.o
-  port\third_party\jolt\Jolt\Physics\Collision\CastSphereVsTriangles.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CastSphereVsTriangles.o
-  port\third_party\jolt\Jolt\Physics\Collision\CollideConvexVsTriangles.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CollideConvexVsTriangles.o
-  port\third_party\jolt\Jolt\Physics\Collision\CollideSphereVsTriangles.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CollideSphereVsTriangles.o
-  port\third_party\jolt\Jolt\Physics\Collision\CollisionDispatch.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CollisionDispatch.o
-  port\third_party\jolt\Jolt\Physics\Collision\CollisionGroup.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\CollisionGroup.o
-  port\third_party\jolt\Jolt\Physics\Collision\EstimateCollisionResponse.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\EstimateCollisionResponse.o
-  port\third_party\jolt\Jolt\Physics\Collision\GroupFilter.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\GroupFilter.o
-  port\third_party\jolt\Jolt\Physics\Collision\GroupFilterTable.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\GroupFilterTable.o
-  port\third_party\jolt\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.o
-  port\third_party\jolt\Jolt\Physics\Collision\NarrowPhaseQuery.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\NarrowPhaseQuery.o
-  port\third_party\jolt\Jolt\Physics\Collision\NarrowPhaseStats.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\NarrowPhaseStats.o
-  port\third_party\jolt\Jolt\Physics\Collision\PhysicsMaterial.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\PhysicsMaterial.o
-  port\third_party\jolt\Jolt\Physics\Collision\PhysicsMaterialSimple.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\PhysicsMaterialSimple.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\BoxShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\BoxShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\CapsuleShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\CapsuleShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\CompoundShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\CompoundShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\ConvexHullShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\ConvexHullShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\ConvexShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\ConvexShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\CylinderShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\CylinderShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\DecoratedShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\DecoratedShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\EmptyShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\EmptyShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\HeightFieldShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\HeightFieldShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\MeshShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\MeshShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\MutableCompoundShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\MutableCompoundShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\PlaneShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\PlaneShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\ScaledShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\ScaledShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\Shape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\Shape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\SphereShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\SphereShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\StaticCompoundShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\StaticCompoundShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\TaperedCylinderShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\TaperedCylinderShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\Shape\TriangleShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\Shape\TriangleShape.o
-  port\third_party\jolt\Jolt\Physics\Collision\TransformedShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Collision\TransformedShape.o
-  port\third_party\jolt\Jolt\Physics\Constraints\ConeConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\ConeConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\Constraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\Constraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\ConstraintManager.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\ConstraintManager.o
-  port\third_party\jolt\Jolt\Physics\Constraints\ContactConstraintManager.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\ContactConstraintManager.o
-  port\third_party\jolt\Jolt\Physics\Constraints\DistanceConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\DistanceConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\FixedConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\FixedConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\GearConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\GearConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\HingeConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\HingeConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\MotorSettings.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\MotorSettings.o
-  port\third_party\jolt\Jolt\Physics\Constraints\PathConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\PathConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\PathConstraintPath.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\PathConstraintPath.o
-  port\third_party\jolt\Jolt\Physics\Constraints\PathConstraintPathHermite.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\PathConstraintPathHermite.o
-  port\third_party\jolt\Jolt\Physics\Constraints\PointConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\PointConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\PulleyConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\PulleyConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\RackAndPinionConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\RackAndPinionConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\SixDOFConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\SixDOFConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\SliderConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\SliderConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\SpringSettings.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\SpringSettings.o
-  port\third_party\jolt\Jolt\Physics\Constraints\SwingTwistConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\SwingTwistConstraint.o
-  port\third_party\jolt\Jolt\Physics\Constraints\TwoBodyConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Constraints\TwoBodyConstraint.o
-  port\third_party\jolt\Jolt\Physics\DeterminismLog.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\DeterminismLog.o
-  port\third_party\jolt\Jolt\Physics\IslandBuilder.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\IslandBuilder.o
-  port\third_party\jolt\Jolt\Physics\LargeIslandSplitter.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\LargeIslandSplitter.o
-  port\third_party\jolt\Jolt\Physics\PhysicsScene.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\PhysicsScene.o
-  port\third_party\jolt\Jolt\Physics\PhysicsSystem.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\PhysicsSystem.o
-  port\third_party\jolt\Jolt\Physics\PhysicsUpdateContext.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\PhysicsUpdateContext.o
-  port\third_party\jolt\Jolt\Physics\Ragdoll\Ragdoll.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Ragdoll\Ragdoll.o
-  port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyCreationSettings.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyCreationSettings.o
-  port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyMotionProperties.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyMotionProperties.o
-  port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyShape.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodyShape.o
-  port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodySharedSettings.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\SoftBody\SoftBodySharedSettings.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\MotorcycleController.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\MotorcycleController.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\TrackedVehicleController.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\TrackedVehicleController.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleAntiRollBar.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleAntiRollBar.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleCollisionTester.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleCollisionTester.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleConstraint.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleConstraint.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleController.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleController.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleDifferential.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleDifferential.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleEngine.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleEngine.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleTrack.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleTrack.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\VehicleTransmission.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\VehicleTransmission.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\Wheel.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\Wheel.o
-  port\third_party\jolt\Jolt\Physics\Vehicle\WheeledVehicleController.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Physics\Vehicle\WheeledVehicleController.o
-  port\third_party\jolt\Jolt\RegisterTypes.cpp -> build\windows\obj\port\third_party\jolt\Jolt\RegisterTypes.o
-  port\third_party\jolt\Jolt\Renderer\DebugRenderer.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Renderer\DebugRenderer.o
-  port\third_party\jolt\Jolt\Renderer\DebugRendererPlayback.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Renderer\DebugRendererPlayback.o
-  port\third_party\jolt\Jolt\Renderer\DebugRendererRecorder.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Renderer\DebugRendererRecorder.o
-  port\third_party\jolt\Jolt\Renderer\DebugRendererSimple.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Renderer\DebugRendererSimple.o
-  port\third_party\jolt\Jolt\Skeleton\SkeletalAnimation.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Skeleton\SkeletalAnimation.o
-  port\third_party\jolt\Jolt\Skeleton\Skeleton.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Skeleton\Skeleton.o
-  port\third_party\jolt\Jolt\Skeleton\SkeletonMapper.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Skeleton\SkeletonMapper.o
-  port\third_party\jolt\Jolt\Skeleton\SkeletonPose.cpp -> build\windows\obj\port\third_party\jolt\Jolt\Skeleton\SkeletonPose.o
-  port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitter.cpp -> build\windows\obj\port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitter.o
-  port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitterBinning.cpp -> build\windows\obj\port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitterBinning.o
-  port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitterMean.cpp -> build\windows\obj\port\third_party\jolt\Jolt\TriangleSplitter\TriangleSplitterMean.o
+  port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.cpp -> build\windows\obj\port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.o
+  port\third_party\rukus\Jolt\Core\Color.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Color.o
+  port\third_party\rukus\Jolt\Core\Factory.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Factory.o
+  port\third_party\rukus\Jolt\Core\IssueReporting.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\IssueReporting.o
+  port\third_party\rukus\Jolt\Core\JobSystemSingleThreaded.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\JobSystemSingleThreaded.o
+  port\third_party\rukus\Jolt\Core\JobSystemWithBarrier.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\JobSystemWithBarrier.o
+  port\third_party\rukus\Jolt\Core\LinearCurve.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\LinearCurve.o
+  port\third_party\rukus\Jolt\Core\Memory.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Memory.o
+  port\third_party\rukus\Jolt\Core\Profiler.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Profiler.o
+  port\third_party\rukus\Jolt\Core\RTTI.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\RTTI.o
+  port\third_party\rukus\Jolt\Core\Semaphore.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Semaphore.o
+  port\third_party\rukus\Jolt\Core\StringTools.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\StringTools.o
+  port\third_party\rukus\Jolt\Core\TickCounter.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\TickCounter.o
+  port\third_party\rukus\Jolt\Geometry\ConvexHullBuilder.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Geometry\ConvexHullBuilder.o
+  port\third_party\rukus\Jolt\Geometry\ConvexHullBuilder2D.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Geometry\ConvexHullBuilder2D.o
+  port\third_party\rukus\Jolt\Geometry\Indexify.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Geometry\Indexify.o
+  port\third_party\rukus\Jolt\Geometry\OrientedBox.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Geometry\OrientedBox.o
+  port\third_party\rukus\Jolt\Math\Vec3.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Math\Vec3.o
+  port\third_party\rukus\Jolt\ObjectStream\SerializableObject.cpp -> build\windows\obj\port\third_party\rukus\Jolt\ObjectStream\SerializableObject.o
+  port\third_party\rukus\Jolt\Physics\Body\Body.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\Body.o
+  port\third_party\rukus\Jolt\Physics\Body\BodyCreationSettings.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\BodyCreationSettings.o
+  port\third_party\rukus\Jolt\Physics\Body\BodyInterface.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\BodyInterface.o
+  port\third_party\rukus\Jolt\Physics\Body\BodyManager.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\BodyManager.o
+  port\third_party\rukus\Jolt\Physics\Body\MassProperties.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\MassProperties.o
+  port\third_party\rukus\Jolt\Physics\Body\MotionProperties.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Body\MotionProperties.o
+  port\third_party\rukus\Jolt\Physics\Character\Character.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Character\Character.o
+  port\third_party\rukus\Jolt\Physics\Character\CharacterBase.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Character\CharacterBase.o
+  port\third_party\rukus\Jolt\Physics\Character\CharacterVirtual.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Character\CharacterVirtual.o
+  port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhase.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhase.o
+  port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.o
+  port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.o
+  port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\QuadTree.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\BroadPhase\QuadTree.o
+  port\third_party\rukus\Jolt\Physics\Collision\CastConvexVsTriangles.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CastConvexVsTriangles.o
+  port\third_party\rukus\Jolt\Physics\Collision\CastSphereVsTriangles.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CastSphereVsTriangles.o
+  port\third_party\rukus\Jolt\Physics\Collision\CollideConvexVsTriangles.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CollideConvexVsTriangles.o
+  port\third_party\rukus\Jolt\Physics\Collision\CollideSphereVsTriangles.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CollideSphereVsTriangles.o
+  port\third_party\rukus\Jolt\Physics\Collision\CollisionDispatch.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CollisionDispatch.o
+  port\third_party\rukus\Jolt\Physics\Collision\CollisionGroup.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\CollisionGroup.o
+  port\third_party\rukus\Jolt\Physics\Collision\EstimateCollisionResponse.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\EstimateCollisionResponse.o
+  port\third_party\rukus\Jolt\Physics\Collision\GroupFilter.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\GroupFilter.o
+  port\third_party\rukus\Jolt\Physics\Collision\GroupFilterTable.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\GroupFilterTable.o
+  port\third_party\rukus\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.o
+  port\third_party\rukus\Jolt\Physics\Collision\NarrowPhaseQuery.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\NarrowPhaseQuery.o
+  port\third_party\rukus\Jolt\Physics\Collision\NarrowPhaseStats.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\NarrowPhaseStats.o
+  port\third_party\rukus\Jolt\Physics\Collision\PhysicsMaterial.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\PhysicsMaterial.o
+  port\third_party\rukus\Jolt\Physics\Collision\PhysicsMaterialSimple.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\PhysicsMaterialSimple.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\BoxShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\BoxShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\CapsuleShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\CapsuleShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\CompoundShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\CompoundShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\ConvexHullShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\ConvexHullShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\ConvexShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\ConvexShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\CylinderShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\CylinderShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\DecoratedShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\DecoratedShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\EmptyShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\EmptyShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\HeightFieldShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\HeightFieldShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\MeshShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\MeshShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\MutableCompoundShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\MutableCompoundShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\PlaneShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\PlaneShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\ScaledShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\ScaledShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\Shape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\Shape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\SphereShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\SphereShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\StaticCompoundShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\StaticCompoundShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\TaperedCylinderShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\TaperedCylinderShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\Shape\TriangleShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\Shape\TriangleShape.o
+  port\third_party\rukus\Jolt\Physics\Collision\TransformedShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Collision\TransformedShape.o
+  port\third_party\rukus\Jolt\Physics\Constraints\ConeConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\ConeConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\Constraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\Constraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\ConstraintManager.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\ConstraintManager.o
+  port\third_party\rukus\Jolt\Physics\Constraints\ContactConstraintManager.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\ContactConstraintManager.o
+  port\third_party\rukus\Jolt\Physics\Constraints\DistanceConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\DistanceConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\FixedConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\FixedConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\GearConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\GearConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\HingeConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\HingeConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\MotorSettings.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\MotorSettings.o
+  port\third_party\rukus\Jolt\Physics\Constraints\PathConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\PathConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\PathConstraintPath.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\PathConstraintPath.o
+  port\third_party\rukus\Jolt\Physics\Constraints\PathConstraintPathHermite.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\PathConstraintPathHermite.o
+  port\third_party\rukus\Jolt\Physics\Constraints\PointConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\PointConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\PulleyConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\PulleyConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\RackAndPinionConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\RackAndPinionConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\SixDOFConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\SixDOFConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\SliderConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\SliderConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\SpringSettings.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\SpringSettings.o
+  port\third_party\rukus\Jolt\Physics\Constraints\SwingTwistConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\SwingTwistConstraint.o
+  port\third_party\rukus\Jolt\Physics\Constraints\TwoBodyConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Constraints\TwoBodyConstraint.o
+  port\third_party\rukus\Jolt\Physics\DeterminismLog.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\DeterminismLog.o
+  port\third_party\rukus\Jolt\Physics\IslandBuilder.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\IslandBuilder.o
+  port\third_party\rukus\Jolt\Physics\LargeIslandSplitter.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\LargeIslandSplitter.o
+  port\third_party\rukus\Jolt\Physics\PhysicsScene.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\PhysicsScene.o
+  port\third_party\rukus\Jolt\Physics\PhysicsSystem.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\PhysicsSystem.o
+  port\third_party\rukus\Jolt\Physics\PhysicsUpdateContext.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\PhysicsUpdateContext.o
+  port\third_party\rukus\Jolt\Physics\Ragdoll\Ragdoll.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Ragdoll\Ragdoll.o
+  port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyCreationSettings.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyCreationSettings.o
+  port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyMotionProperties.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyMotionProperties.o
+  port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyShape.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodyShape.o
+  port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodySharedSettings.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\SoftBody\SoftBodySharedSettings.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\MotorcycleController.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\MotorcycleController.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\TrackedVehicleController.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\TrackedVehicleController.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleAntiRollBar.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleAntiRollBar.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleCollisionTester.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleCollisionTester.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleConstraint.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleConstraint.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleController.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleController.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleDifferential.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleDifferential.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleEngine.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleEngine.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleTrack.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleTrack.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\VehicleTransmission.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\VehicleTransmission.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\Wheel.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\Wheel.o
+  port\third_party\rukus\Jolt\Physics\Vehicle\WheeledVehicleController.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Physics\Vehicle\WheeledVehicleController.o
+  port\third_party\rukus\Jolt\RegisterTypes.cpp -> build\windows\obj\port\third_party\rukus\Jolt\RegisterTypes.o
+  port\third_party\rukus\Jolt\Renderer\DebugRenderer.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Renderer\DebugRenderer.o
+  port\third_party\rukus\Jolt\Renderer\DebugRendererPlayback.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Renderer\DebugRendererPlayback.o
+  port\third_party\rukus\Jolt\Renderer\DebugRendererRecorder.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Renderer\DebugRendererRecorder.o
+  port\third_party\rukus\Jolt\Renderer\DebugRendererSimple.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Renderer\DebugRendererSimple.o
+  port\third_party\rukus\Jolt\Skeleton\SkeletalAnimation.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Skeleton\SkeletalAnimation.o
+  port\third_party\rukus\Jolt\Skeleton\Skeleton.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Skeleton\Skeleton.o
+  port\third_party\rukus\Jolt\Skeleton\SkeletonMapper.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Skeleton\SkeletonMapper.o
+  port\third_party\rukus\Jolt\Skeleton\SkeletonPose.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Skeleton\SkeletonPose.o
+  port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitter.cpp -> build\windows\obj\port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitter.o
+  port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitterBinning.cpp -> build\windows\obj\port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitterBinning.o
+  port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitterMean.cpp -> build\windows\obj\port\third_party\rukus\Jolt\TriangleSplitter\TriangleSplitterMean.o
+  port\third_party\rukus\src\rukus.cpp -> build\windows\obj\port\third_party\rukus\src\rukus.o

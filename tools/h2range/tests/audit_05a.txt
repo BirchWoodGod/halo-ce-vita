@@ -1,0 +1,16 @@
+# the AI / animation / sound audit on 05a_deltaapproach's landing zone, both engines: each squad placed with its own orders and
+# zones, the player (deathless, still) at lz_start_player0; idle until the player is made known at 4 s, fights to 20 s,
+# ai_debug_flee_always 20-26 s, killed at 28 s. Then Marines vs Grunts + Elites for 40 s (the voices of a fight).
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+watch @LZ_elites_ledge 32 see=4 flee=20 unflee=26 kill=28
+watch @LZ_grunts_ledge 32 see=4 flee=20 unflee=26 kill=28
+watch @LZ_jackals_ridge 32 see=4 flee=20 unflee=26 kill=28
+watch @LZ_elites_ridge 32 see=4 flee=20 unflee=26 kill=28
+watch @LZ_grunts_ridge 32 see=4 flee=20 unflee=26 kill=28
+fight 40 allies_lz_ledge LZ_grunts_ledge LZ_elites_ledge
+fight 40 allies_lz_ridge LZ_jackals_ridge LZ_grunts_ridge
+exit

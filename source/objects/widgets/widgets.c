@@ -270,7 +270,7 @@ void widgets_new(
 			if (type != NONE && widget_reference->type.index != NONE)
 			{
 				struct widget_type_definition *type_definition = widget_type_definition_get(type);
-				long widget_index = datum_new(widget_data);
+				long widget_index = datum_new(widget_data); HALO2({ extern boolean h2_scripts_level(void); if (widget_index != NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(widget_index) >= MAXIMUM_WIDGETS_PER_MAP && !h2_scripts_level_fast()) { datum_delete(widget_data, widget_index); widget_index = NONE; } })
 
 				if (widget_index != NONE)
 				{

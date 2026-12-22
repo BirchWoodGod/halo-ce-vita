@@ -43,7 +43,10 @@ struct sdl_stream
 	double phase;
 	float *cut_tail;
 	unsigned long cut_tail_channels, cut_tail_left, cut_tail_read;
+	unsigned long cut_tail_frames;
 };
+/* 0: the mixer's own fade (Halo 2 mode sets its own) */
+static unsigned long dsound_sdl_cut_fade_frames;
 /* a full scale 1 kHz tone, starting at its peak */
 static void mix_voice(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
 {
@@ -62,7 +65,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 #define CHECK(x) do { if (!(x)) { printf("line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 int main(void)
 {
-	struct sdl_stream stream = { FALSE, 1, TRUE, 0.0, NULL, 0, 0, 0 };
+	struct sdl_stream stream = { FALSE, 1, TRUE, 0.0, NULL, 0, 0, 0, 0 };
 	float output[2 * 512], send[512], last = 1.0f, step, largest = 0.0f;
 	unsigned long frame;
 	/* the tone's own largest step from one frame to the next */
@@ -120,8 +123,10 @@ def test_a_cut_voice_fades_out(tmp_path):
     cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
     if not cc:
         pytest.skip("no C compiler")
-    define = re.search(r"^#define CUT_FADE_FRAMES \d+$", MIXER, re.M).group(0)
-    functions = function(MIXER, "voice_cut_tail") + function(MIXER, "voice_cut_tail_mix")
+    define = "\n".join(re.search(r"^#define " + name + r" \d+$", MIXER, re.M).group(0)
+                       for name in ("CUT_FADE_FRAMES", "CUT_FADE_MAXIMUM_FRAMES"))
+    functions = function(MIXER, "cut_fade_frames") + function(MIXER, "voice_cut_tail") + \
+        function(MIXER, "voice_cut_tail_mix")
     source = tmp_path / "cut.c"
     source.write_text(HARNESS.replace("@DEFINE@", define).replace("@FUNCTIONS@", functions))
     binary = tmp_path / "cut"

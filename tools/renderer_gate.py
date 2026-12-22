@@ -316,6 +316,7 @@ class Game:
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(self.folder / "home"),
             "HALO_SAVE_ROOT": str(self.folder / "saves"),
+            "HALO_CONFIG_PATH": str(self.folder / "saves" / "config.toml"),
             "HALO_DATA_ROOT": str(data),
             "HALO_UPDATE_AUTO": "false",
             "HALO_DISCORD_APPLICATION": "",
@@ -351,7 +352,7 @@ class Game:
             "HALO_EXIT_AFTER": "900",
         }
         for name in ("LD_LIBRARY_PATH", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY",
-                     "SYSTEMROOT", "TEMP", "TMP"):
+                     "SYSTEMROOT", "TEMP", "TMP", "HALO_TEST_PORT_BASE"):
             if name in os.environ:
                 environment[name] = os.environ[name]
         if self.display:
@@ -500,7 +501,8 @@ def settled_shot(game, name, scratch, attempts, still):
 
 
 RECORDINGS = {}
-GAME_PORT = 5150
+# (HALO_TEST_PORT_BASE=N in this environment: the copies' game port at N)
+GAME_PORT = int(os.environ.get("HALO_TEST_PORT_BASE") or 0) or 5150
 
 
 def wait_for_game_port(minutes=20):

@@ -39,6 +39,9 @@ enum
 	TITLE_HALO3 = 3,
 	TITLE_STUBBS = 4,
 	TITLE_SHADOWRUN = 5,
+	/* (hidden: Halo 3 mode on ODST's maps, offline, picked only by its id;
+	never listed, reported or shown) */
+	TITLE_HALO3ODST = 6,
 	NUMBER_OF_TITLES
 };
 
@@ -53,12 +56,14 @@ type's engine number (game_engine_shadowrun) and its Delta capability bit
 #define TITLES_SHADOWRUN_CAPABILITY_BIT 31
 
 /* a title's key (the site's and the registry's), the name players read,
-and a short tag for list rows */
+a short tag for list rows, and its plain name ("Halo 2": what a friend's
+row says they play; "" for a hidden title, which is never named) */
 struct title_row
 {
 	const char *key;
 	const char *name;
 	const char *tag;
+	const char *plain;
 };
 
 /* a title's row (an unknown or out of range one is Halo 1's) */
@@ -66,12 +71,13 @@ static inline const struct title_row *titles_row(int title)
 {
 	static const struct title_row rows[NUMBER_OF_TITLES] =
 	{
-		{ "unknown", "Halo", "" },
-		{ "halo1", "Halo", "" },
-		{ "halo2", "Project Ark (Halo 2)", "ARK" },
-		{ "halo3", "Project Ark (Halo 3)", "H3" },
-		{ "stubbs", "Stubbs the Zombie", "STUB" },
-		{ "shadowrun", "Shadowrun", "SR" },
+		{ "unknown", "Halo", "", "Halo" },
+		{ "halo1", "Halo", "", "Halo" },
+		{ "halo2", "Project Ark (Halo 2)", "ARK", "Halo 2" },
+		{ "halo3", "Project Ark (Halo 3)", "H3", "Halo 3" },
+		{ "stubbs", "Stubbs the Zombie", "STUB", "Stubbs the Zombie" },
+		{ "shadowrun", "Shadowrun", "SR", "Shadowrun" },
+		{ "halo3odst", "Project Ark (Halo 3: ODST)", "ODST", "" },
 	};
 
 	return &rows[title > TITLE_UNKNOWN && title < NUMBER_OF_TITLES ? title : TITLE_HALO1];
@@ -96,6 +102,20 @@ static inline const char *titles_name(int title)
 static inline const char *titles_tag(int title)
 {
 	return titles_row(title)->tag;
+}
+
+static inline const char *titles_plain_name(int title)
+{
+	return titles_row(title)->plain;
+}
+
+/* the title a game's report and its listing say (the site's "title"):
+Project Ark's titles' keys, "halo2" and "halo3"; NULL for any other, whose
+reports and listings say none, as before (the site takes none as Halo 1's,
+and knows Shadowrun's by its engine) */
+static inline const char *titles_report_key(int title)
+{
+	return title == TITLE_HALO2 || title == TITLE_HALO3 ? titles_row(title)->key : (const char *)0;
 }
 
 /* the title of a key; 0 for one that is not a title's */
@@ -154,5 +174,10 @@ static inline unsigned int titles_version_for(unsigned int version, int game_tit
 a host by it */
 int title_current(void);
 unsigned int title_advertised_version(unsigned int version);
+/* ... and the title of a listed or advertised game by its engine, its
+host's Delta capabilities, the network version it advertises (closed bit
+and all) and its map: a closed game on a map this copy has as another
+title's (Project Ark's Halo 2 maps) is that title's */
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
 
 #endif

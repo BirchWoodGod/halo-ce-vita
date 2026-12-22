@@ -1,0 +1,9 @@
+# (audit16) e1_cov_inf0_2's fall-back switch alone, both engines, 03a: player at e2_test, made known at 2 s, two of its
+# three (an always-placed Elite at starting_locations_0, Grunts at _2 and _3) shot at 10 s; who is left, what is said
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) e2_test)
+wait 15
+watch @e1_cov_inf0_2 30 see=2 shoot=10 shootn=2
+exit

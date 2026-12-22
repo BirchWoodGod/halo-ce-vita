@@ -595,7 +595,7 @@ static struct
 
 static void client_play_presentation(void);
 /* unit_scripting_commands.c */
-void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality);
+void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
 /* ---------- private code */
 
@@ -728,7 +728,7 @@ static struct distributed_coop_event *event_new(
 {
 	struct distributed_coop_event *event;
 
-	if (!coop_host())
+	if (!coop_host() HALO2(&& !(kind == _coop_event_surface_broken && h2_versus_glass_host())))
 		return NULL;
 	if (coop_events.count == MAXIMUM_QUEUED_EVENTS)
 	{
@@ -933,12 +933,12 @@ static void host_send_device_groups(
 	{
 		struct distributed_coop_device_group *entry = &entries[index];
 		short group_index = group_indices[index];
-		boolean refresh = (index - host_devices.refresh_next + count) % count < DEVICE_GROUP_REFRESHES_PER_TICK;
+		boolean refresh = (index - host_devices.refresh_next + count) % count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 
 		if (host_devices.moved[group_index])
 		{
 			refresh = refresh || host_resend.joined ||
-				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < DEVICE_GROUP_REFRESHES_PER_TICK;
+				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 			moved_index++;
 		}
 		entry->changed = host_devices.sends[group_index] != 0;
@@ -949,9 +949,9 @@ static void host_send_device_groups(
 		entries[sent++] = *entry;
 	}
 	host_devices.started = TRUE;
-	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % count) : 0;
+	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % count) : 0;
 	host_devices.moved_refresh_next = moved_count ?
-		(short)((host_devices.moved_refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % moved_count) : 0;
+		(short)((host_devices.moved_refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % moved_count) : 0;
 	/* (in messages of at most MAXIMUM_DEVICE_GROUPS_PER_MESSAGE, since a
 	message counts its entries in a byte: each moved to the front, where the
 	message's entries begin, over those already sent) */
@@ -2122,7 +2122,7 @@ static void client_apply_event(
 		{
 			real_point3d epicenter = { event->reals[0], event->reals[1], event->reals[2] };
 
-			breakable_surface_port_break(event->value, &epicenter);
+			HALO2(if (!(event->type == 1 && h2_glass_net_set_broken(event->value)))) breakable_surface_port_break(event->value, &epicenter);
 		}
 		break;
 	case _coop_event_unit_open:
@@ -2300,7 +2300,7 @@ boolean network_coop_player_collisions(
 boolean network_coop_devices_remote(
 	void)
 {
-	return coop_client();
+	return coop_client() HALO2(|| h2_versus_devices_client());
 }
 
 /* units.c: a vehicle left the vehicle carrying it. When a Pelican drops a
@@ -2389,7 +2389,7 @@ boolean network_coop_set_players_vitality(
 void network_coop_note_device_snap(
 	short group_index)
 {
-	if (coop_host() && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	if ((coop_host() HALO2(|| h2_versus_devices_host())) && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
 	{
 #ifdef HALO_CONSOLE_COOP_HEAP
 		if (!host_tables_take())
@@ -2948,7 +2948,7 @@ static void host_send_broken_surfaces(
 			struct structure_breakable_surface *surface = TAG_BLOCK_GET_ELEMENT(&structure_bsp->breakable_surfaces,
 				index, struct structure_breakable_surface);
 
-			network_coop_note_surface_broken(index, &surface->centroid);
+			network_coop_note_surface_broken(index, &surface->centroid); HALO2(h2_versus_glass_refresh_mark(index);)
 			sent++;
 		}
 	}
@@ -3057,7 +3057,7 @@ void network_coop_host_tick(
 {
 	struct distributed_coop_presentation_message message;
 
-	if (!coop_game())
+	HALO2(h2_versus_glass_tick();) if (!coop_game())
 		return;
 	host_resend_update();
 	players_vitality_keep();
@@ -3089,7 +3089,7 @@ void network_coop_client_tick(
 	void)
 {
 	/* (a multiplayer game's input and camera are its own) */
-	if (!coop_client())
+	HALO2(h2_versus_glass_tick();) if (!coop_client())
 		return;
 	client_play_presentation();
 	players_vitality_keep();
@@ -3169,7 +3169,7 @@ void network_coop_handle_device_states(
 	struct distributed_coop_device_state const *states = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3320,7 +3320,7 @@ void network_coop_handle_device_groups(
 	struct distributed_coop_device_group const *groups = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3401,7 +3401,7 @@ void network_coop_handle_events(
 	struct distributed_coop_event const *events = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_glass_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3416,7 +3416,7 @@ void network_coop_handle_events(
 		{
 			continue;
 		}
-		client_apply_event(&events[index]);
+		HALO2(if (coop_client() || events[index].kind == _coop_event_surface_broken)) client_apply_event(&events[index]);
 	}
 }
 
@@ -3894,5 +3894,121 @@ word network_coop_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: glass in a versus game (port/linux/game/halo2/h2_glass.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Co-op tells its clients each breakable surface the host
+breaks (the surface note above). A versus game on a Halo 2 level does too:
+there the panes stand in the players' way and a round's one test breaks
+them by the host's random number, so a client's own test is not the host's
+(h2_glass.c: on a client it breaks nothing). The same event carries it, in
+the same message, with the same three sends and the same rotation for a
+machine that joined since or lost it - only what the host queues and what
+a client takes differ: surface notes alone. A note from the rotation is
+marked (its type 1) and breaks the pane without its shards. */
+
+boolean h2_glass_on(void);
+void h2_glass_net_tick(void);
+boolean h2_damage_rules(void);
+
+static boolean h2_versus_glass(
+	void)
+{
+	return !coop_game() && h2_glass_on() && global_structure_bsp_get() != NULL;
+}
+
+static boolean h2_versus_glass_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_glass();
+}
+
+static boolean h2_versus_glass_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_glass();
+}
+
+/* host: the note just queued for pane `index` is the rotation's */
+static void h2_versus_glass_refresh_mark(
+	short index)
+{
+	struct distributed_coop_event *event = coop_events.count ? &coop_events.events[coop_events.count - 1] : NULL;
+
+	if (event && h2_glass_on() && event->kind == _coop_event_surface_broken && event->value == index &&
+		!coop_events.sends[coop_events.count - 1])
+	{
+		event->type = 1;
+	}
+}
+
+/* ---------- Halo 2 mode: devices in a versus game
+
+A Halo 2 multiplayer level has devices players use (Zanzibar's gate switch)
+or that its scripts move, and a Halo 1 versus game synced none: each machine
+moved its own, so a gate the host lowered for one player stayed up on every
+other screen. On a Halo 2 level the host decides devices for a versus game
+as it does for co-op (a client relays its player's use: players.c), and its
+device groups and device states reach the clients by co-op's messages. The
+rotation of unchanged groups is slower than co-op's (every
+H2_DEVICE_ROTATION_TICKS), and the device states go out with the resent
+state (every two seconds, and when a machine joins): a client moves its
+devices toward the groups' values itself, and the states only correct where
+it has drifted (always-turning gears, a late join). */
+
+enum
+{
+	H2_DEVICE_ROTATION_TICKS = 6,
+};
+
+static boolean h2_versus_devices(
+	void)
+{
+	return !coop_game() && global_scenario != NULL && h2_damage_rules();
+}
+
+static boolean h2_versus_devices_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_devices();
+}
+
+static boolean h2_versus_devices_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_devices();
+}
+
+/* each machine, after each tick of a network game (before co-op's own) */
+static void h2_versus_glass_tick(
+	void)
+{
+	boolean glass, devices;
+
+	h2_glass_net_tick();
+	glass = h2_versus_glass_host();
+	devices = h2_versus_devices_host();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	devices = devices && host_tables_take();
+#endif
+	h2_device_refreshes = !devices || game_time_get() % H2_DEVICE_ROTATION_TICKS == 0 ? DEVICE_GROUP_REFRESHES_PER_TICK : 0;
+	if (!glass && !devices)
+		return;
+	host_resend_update();
+	if (glass)
+	{
+		host_send_broken_surfaces();
+		host_send_events();
+	}
+	if (devices)
+	{
+		host_send_device_groups();
+		if (host_resend.refresh)
+			host_send_device_states();
+	}
 }
 #endif

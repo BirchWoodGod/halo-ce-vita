@@ -139,6 +139,9 @@ Winsock error code available from posix_socket_last_error(). */
 int posix_socket_last_error(void);
 int posix_socket(int family, int type, int protocol);
 int posix_socket_close(int socket);
+/* (tests: HALO_TEST_PORT_BASE) the game's ports 5150 to 5189 moved to base
+on; 0, as asked (posix_net.c) */
+void posix_socket_set_port_base(int base);
 int posix_socket_bind(int socket, const void *address, int address_length);
 int posix_socket_connect(int socket, const void *address, int address_length);
 int posix_socket_listen(int socket, int backlog);
