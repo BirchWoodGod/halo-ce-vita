@@ -1051,6 +1051,9 @@ static struct
 	short table_count;
 	unsigned char taken[DW_NET_PLAYERS];
 	boolean taken_known[DW_NET_PLAYERS];
+	/* (the host) the player those were taken from (its datum index): another player in the slot counts from its own
+	first take */
+	long taker[DW_NET_PLAYERS];
 } dw_net;
 
 static void dw_net_reset(void)
@@ -1322,6 +1325,16 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 		if (dw_logging())
 			platform_log("h2 dual wield %ld: machine %ld's take %d for its controller %d (%s)", (long)game_time_get(),
 				machine_index, (int)entry[2], (int)entry[1], player_index != NONE ? "found" : "none");
+		/* (a player new to its slot - the last one left, this one joined: its takes are numbered from its own first,
+		not on from the last player's) */
+		if (player_index != NONE && absolute >= 0 && absolute < DW_NET_PLAYERS && dw_net.taker[absolute] != player_index)
+		{
+			if (dw_logging() && dw_net.taken_known[absolute])
+				platform_log("h2 dual wield %ld: player %ld is new to its slot: its takes count from its first", (long)game_time_get(),
+					absolute);
+			dw_net.taker[absolute] = player_index;
+			dw_net.taken_known[absolute] = FALSE;
+		}
 		/* (the machine's own player only, each take once) */
 		if (player_index == NONE || !(player = (struct player_datum *)datum_try_and_get(player_data, player_index)) ||
 			absolute < 0 || absolute >= DW_NET_PLAYERS || player->unit_index == NONE ||

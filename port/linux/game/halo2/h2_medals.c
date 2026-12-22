@@ -101,6 +101,9 @@ static struct
 	boolean counting;
 	struct h2_medal_record records[H2_MEDALS_PLAYERS];
 	boolean present[H2_MEDALS_PLAYERS];
+	/* the player last seen in each slot (its datum index): another one there
+	starts from nothing */
+	long players[H2_MEDALS_PLAYERS];
 	/* who carried a flag at the last tick (a carrier's death this tick) */
 	boolean carrying[H2_MEDALS_PLAYERS];
 	/* the vehicle each drove at the last tick (a driver's death with it) */
@@ -196,6 +199,23 @@ static long h2_medals_unit_driving(long unit_index)
 	return unit->object.parent_object_index;
 }
 
+/* a slot's player has left and another has it: the records are the slot's,
+so the new player's start empty (its medals, its row and its column of the
+kills between players), and are told again */
+static void h2_medals_slot_clear(long absolute)
+{
+	long other;
+
+	memset(&h2_medals.records[absolute], 0, sizeof(h2_medals.records[absolute]));
+	h2_medals.carrying[absolute] = FALSE;
+	h2_medals.driving[absolute] = NONE;
+	for (other = 0; absolute < H2_MEDALS_VERSUS && other < H2_MEDALS_PLAYERS; other++)
+		h2_medals.records[other].kills_of[absolute] = 0;
+	h2_medals.due = TRUE;
+	if (getenv("HALO_H2_MEDAL_LOG"))
+		platform_log("h2 medals: slot %ld has a new player: its records start again", absolute);
+}
+
 static boolean h2_medals_vehicle_dead(long vehicle_index)
 {
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
@@ -264,6 +284,9 @@ void h2_medals_update(void)
 
 		if (absolute < 0 || absolute >= H2_MEDALS_PLAYERS || player->quit_out_of_game)
 			continue;
+		if (h2_medals.present[absolute] && h2_medals.players[absolute] != iterator.datum_index)
+			h2_medals_slot_clear(absolute);
+		h2_medals.players[absolute] = iterator.datum_index;
 		h2_medals.present[absolute] = TRUE;
 		if (alive && h2_medals.records[absolute].life_ticks < 0x7FFFFFFFUL)
 			h2_medals.records[absolute].life_ticks++;
