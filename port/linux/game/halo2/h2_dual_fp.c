@@ -173,6 +173,50 @@ long h2_fp_animations(struct weapon_definition const *definition, long unit_inde
 		definition->weapon.interface_definition.first_person_animations.index;
 }
 
+/* ---------- Halo 2's sway rates */
+
+/* (first_person_weapons.c, each update) the rate the first-person weapon's sway follows the player's movement
+(kind 0, 1) or turning (2, 3) by, per update: its acceleration (0, 2) or its speed (1, 3). Halo 2 moves its sway as
+this engine does - 72 and 15 world units a second for the movement, 27 and 6 for the turning, this engine's 0.08 and
+0.5, 0.03 and 0.2 an update -, but a weapon's own "max movement acceleration", "max movement velocity", "max turning
+acceleration" and "max turning velocity" in their place where it has them (the rocket launcher, the brute shot and
+the flak cannon: 20 each, a heavier, slower sway); with thanks to Kirk's halo2-decompiled, GPL-3, for where they are
+read. Elsewhere, and with HALO_H2_FP_SWAY_OLD=1, the engine's own */
+real h2_fp_sway_rate(struct weapon_definition const *definition, short kind, real rate)
+{
+	static int old = -1;
+	unsigned long packed;
+	real value;
+	boolean halo3_mode_active(void);
+
+	if (old < 0)
+		old = getenv("HALO_H2_FP_SWAY_OLD") && atoi(getenv("HALO_H2_FP_SWAY_OLD")) ? 1 : 0;
+	if (old || !definition || kind < 0 || kind > 3 || !h2_scripts_level_fast() || halo3_mode_active())
+		return rate;
+	packed = kind < 2 ? definition->weapon.port_first_person_sway_movement : definition->weapon.interface_definition.port_first_person_sway_turning;
+	value = (real)((kind & 1 ? packed >> 16 : packed) & 0xFFFF) / 100.0f;
+	if (value <= 0.0f)
+		return rate;
+	/* (seconds to updates: an acceleration over an update's square, a speed over an update) */
+	return kind & 1 ? value / 30.0f : value / 900.0f;
+}
+
+/* (first_person_weapons.c) the updates a first-person weapon's walk (its moving animation) is blended over: Halo 2
+blends it in over 0.1335 s when the player starts to move, and out over 0.267 s when it stops while the weapon is idle
+- 3 and 7 updates, its blend counting from the first (this engine: in at once, out over 6). Elsewhere, and with
+HALO_H2_FP_SWAY_OLD=1, the engine's own */
+short h2_fp_moving_blend(boolean starting, short frames)
+{
+	static int old = -1;
+	boolean halo3_mode_active(void);
+
+	if (old < 0)
+		old = getenv("HALO_H2_FP_SWAY_OLD") && atoi(getenv("HALO_H2_FP_SWAY_OLD")) ? 1 : 0;
+	if (old || !h2_scripts_level_fast() || halo3_mode_active())
+		return frames;
+	return starting ? 3 : 7;
+}
+
 /* ---------- Halo 2's pitch_and_turn */
 
 /* the overlay "pitch_and_turn", in the slot after this engine's (h2_weapons.c makes it; no other graph has the slot): a
@@ -469,12 +513,60 @@ static boolean dual_fp_right_arm_old(void)
 	return answer == 1;
 }
 
+/* HALO_H2_FP_POSE_LOG=1: once a game update, the local player's first-person gun as drawn - its first node that is no
+arm's ("l "/"r " names): its forward's up/down and sideways angles about the camera, and up/down about the aim (the
+camera is pitched over it on foot, h2_first_person_view), with the narrower weapon view (h2_first_person_weapon_view)
+taken back out - the angles of the pose itself, as Halo 2 keeps it */
+static void fp_pose_log(char const *which, long graph_index, struct real_matrix4x3 const *matrices, long count)
+{
+	static int answer = -1;
+	static long last_tick[2] = { -1, -1 };
+	int side = which[0] == 'l';
+	struct animation_graph *graph;
+	real_vector3d left;
+	short g;
+
+	if (answer < 0)
+		answer = getenv("HALO_H2_FP_POSE_LOG") && atoi(getenv("HALO_H2_FP_POSE_LOG")) ? 1 : 0;
+	if (answer != 1 || graph_index == NONE || render.local_player_index != 0 || last_tick[side] == game_time_get())
+		return;
+	last_tick[side] = game_time_get();
+	graph = animation_graph_definition_get(graph_index);
+	cross_product3d(&render.camera.up, &render.camera.forward, &left);
+	for (g = 0; g < MIN(MIN(count, graph->nodes.count), MAXIMUM_NODES_PER_ANIMATION); g++)
+	{
+		char const *name = TAG_BLOCK_GET_ELEMENT(&graph->nodes, g, struct dual_fp_graph_node)->name;
+
+		if (getenv("HALO_H2_FP_POSE_NODE") ? !strcmp(name, getenv("HALO_H2_FP_POSE_NODE")) : !strcmp(name, "gun"))
+		{
+			real_vector3d const *f = &matrices[g].forward;
+			real along = dot_product3d(f, &render.camera.forward) * 1.123f;
+			real up = dot_product3d(f, &render.camera.up), side_way = dot_product3d(f, &left);
+			float h2_first_person_camera_pitch(short local_player_index);
+			real over = h2_first_person_camera_pitch(0);
+
+			platform_log("h2 fp pose %ld: %s gun node '%s' up %.2f deg, sideways %.2f deg about the camera; up %.2f deg about the aim (camera %.2f over it); sway: moving %.3f %.3f, turning %.3f %.3f",
+				(long)game_time_get(), which, name,
+				atan2f(up, along) * 57.29578f, atan2f(side_way, along) * 57.29578f, atan2f(up, along) * 57.29578f + over * 57.29578f,
+				over * 57.29578f, fp_sway[0].position.i, fp_sway[0].position.j, fp_sway[0].turning.i, fp_sway[0].turning.j);
+			return;
+		}
+	}
+	for (g = 0; g < MIN(MIN(count, graph->nodes.count), MAXIMUM_NODES_PER_ANIMATION) && game_time_get() % 300 == 0; g++)
+		platform_log("h2 fp pose: %s node %d '%s'", which, (int)g, TAG_BLOCK_GET_ELEMENT(&graph->nodes, g, struct dual_fp_graph_node)->name);
+}
+
 /* (first_person_weapons.c, HALO2_HOOK_FP_OFFSET: the right weapon's pose) while dual wielding, the right weapon's
 other arm not drawn */
 void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct real_matrix4x3 *matrices, long count)
 {
 	long player_index, unit_index, graph_index;
 
+	if (render.local_player_index >= 0 && (player_index = local_player_get_player_index(render.local_player_index)) != NONE &&
+		(unit_index = player_get(player_index)->unit_index) != NONE)
+	{
+		fp_pose_log("right", h2_fp_animations(definition, unit_index), matrices, count);
+	}
 	if (render.local_player_index < 0 || !dual_fp_on() || !dual_wield_units_ever ||
 		(player_index = local_player_get_player_index(render.local_player_index)) == NONE ||
 		(unit_index = player_get(player_index)->unit_index) == NONE || dual_wield_left_weapon(unit_index) == NONE)
@@ -585,6 +677,7 @@ void h2_dual_fp_pose(long unit_index)
 	else
 		dual_fp_hide_arm(graph_index, matrices, node_count, 'l');
 	dual_fp_reflect_gun(graph_index, matrices, node_count);
+	fp_pose_log("left", graph_index, matrices, node_count);
 	dual_fp[local].posed = TRUE;
 }
 

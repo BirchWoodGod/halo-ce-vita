@@ -2178,7 +2178,7 @@ static void first_person_weapon_update(
 			{
 				if (first_person_weapon->state==_first_person_weapon_state_idle)
 				{
-					first_person_weapon_start_interpolation(local_player_index, 6);
+					first_person_weapon_start_interpolation(local_player_index, HALO2_ELSE(HALO2_FP_MOVING_BLEND(FALSE, 6), 6));
 				}
 				first_person_weapon->moving_animation.index= NONE;
 			}
@@ -2194,6 +2194,7 @@ static void first_person_weapon_update(
 						struct animation_graph_first_person_weapon_animations);
 
 			first_person_weapon->moving_animation.frame_index= 0;
+			HALO2({ short frames= HALO2_FP_MOVING_BLEND(TRUE, 0); /* port: a Halo 2 level's walk blended in (h2_dual_fp.c) */ if (frames>0 && (first_person_weapon->interpolation_frame_count==0 || first_person_weapon->interpolation_frame_count-first_person_weapon->interpolation_frame_index<frames)) first_person_weapon_start_interpolation(local_player_index, frames); })
 			/* no NULL test (January, and the later first-party build at /Od 0x61fcea): a non-NONE
 			 * weapon_index is only committed by first_person_weapon_switch_weapons inside
 			 * `if (animation_graph->first_person_weapon_animations.count)` for this same graph. The
@@ -2260,8 +2261,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->position.i,
 				&first_person_weapon->position_velocity.i,
 				unit->unit.throttle.i,
-				0.08f,
-				0.5f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 0, 0.08f), 0.08f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 1, 0.5f), 0.5f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2269,8 +2270,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->position.j,
 				&first_person_weapon->position_velocity.j,
 				unit->unit.throttle.j,
-				0.08f,
-				0.5f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 0, 0.08f), 0.08f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 1, 0.5f), 0.5f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2289,8 +2290,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->turning.i,
 				&first_person_weapon->turning_velocity.i,
 				turning.i,
-				0.03f,
-				0.2f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 2, 0.03f), 0.03f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 3, 0.2f), 0.2f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2298,8 +2299,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->turning.j,
 				&first_person_weapon->turning_velocity.j,
 				turning.j,
-				0.03f,
-				0.2f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 2, 0.03f), 0.03f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 3, 0.2f), 0.2f),
 				-1.0f,
 				1.0f,
 				FALSE);

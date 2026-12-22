@@ -356,6 +356,16 @@ set on a Halo 2 level (h2_dual_fp.c) */
 #define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) \
 	(__extension__ ({ long h2_fp_animations(struct weapon_definition const *, long); h2_fp_animations((weapon_definition), (unit_index)); }))
 
+/* (first_person_weapons.c) the rate a first-person weapon's sway moves by: a Halo 2 weapon's own where it has one
+(h2_dual_fp.c), the engine's otherwise */
+#define HALO2_FP_SWAY(weapon_definition, kind, rate) \
+	(__extension__ ({ real h2_fp_sway_rate(struct weapon_definition const *, short, real); h2_fp_sway_rate((weapon_definition), (kind), (rate)); }))
+
+/* (first_person_weapons.c) the updates a first-person weapon's walk is blended in (starting TRUE) or out over: a Halo 2
+level's (h2_dual_fp.c), the engine's otherwise */
+#define HALO2_FP_MOVING_BLEND(starting, frames) \
+	(__extension__ ({ short h2_fp_moving_blend(boolean, short); h2_fp_moving_blend((starting), (frames)); }))
+
 /* (first_person_weapons.c) a Halo 2 weapon's first-person offset */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
@@ -585,6 +595,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_FP_MODEL(weapon_definition, unit_index) 0
 #define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) 0
+#define HALO2_FP_SWAY(weapon_definition, kind, rate) 0
+#define HALO2_FP_MOVING_BLEND(starting, frames) 0
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)

@@ -628,6 +628,12 @@ void h2_first_person_view(short local_player_index, boolean first_person, boolea
 	}
 }
 
+/* (h2_dual_fp.c's pose log) how far this frame's first-person camera is pitched over the aim, radians */
+float h2_first_person_camera_pitch(short local_player_index)
+{
+	return local_player_index >= 0 && local_player_index < 4 ? h2bf_view_pitch[local_player_index] : 0.0f;
+}
+
 /* (first_person_weapons.c halo2_first_person_offset) how far the weapon's pose is turned back down about the camera this
 frame, radians: Halo 3's (h3_frame.c); Halo 2's none */
 float halo2_first_person_view_pitch(short local_player_index)

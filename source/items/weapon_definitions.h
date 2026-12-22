@@ -100,7 +100,11 @@ struct weapon_interface_definition
 {
 	struct tag_reference first_person_model;
 	struct tag_reference first_person_animations;
-	long unused[1];
+	/* port: (Halo 2's weapons, h2_weapons.c) the first-person weapon's
+	turning sway - Halo 2's "max turning acceleration" (low half) and
+	"max turning velocity" (high half), in hundredths; 0: the engine's own
+	(first_person_weapons.c) - in what was an unused word */
+	unsigned long port_first_person_sway_turning;
 	struct tag_reference hud_interface;
 };
 
@@ -250,7 +254,11 @@ struct _weapon_definition
 	word pad1;
 	real forward_movement_penalty;
 	real sideways_movement_penalty;
-	real properties_unused;
+	/* port: (Halo 2's weapons, h2_weapons.c) the first-person weapon's
+	movement sway - Halo 2's "max movement acceleration" (low half) and
+	"max movement velocity" (high half), in hundredths; 0: the engine's own
+	(first_person_weapons.c) - in what was an unused word */
+	unsigned long port_first_person_sway_movement;
 	real ai_minimum_target_range;
 	real ai_idle_look_time_modifier;
 	/* port: (a melee weapon's) the
