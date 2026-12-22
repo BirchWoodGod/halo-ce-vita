@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "projectiles.h"
 #include "tag_files.h"
 #include "saved games/game_state.h"
+#include "game/game.h"
 #include "stubbs_mode.h"
 #include "stubbs_engine.h"
 #include "content_bytes.h"
@@ -152,6 +153,12 @@ struct stubbs_local_input
 {
 	boolean hand_button_down;
 	unsigned long attack_buttons_down;
+	/* what he pressed since the last tick, and where his stick is: read
+	each frame, acted on once a tick (stubbs_engine_update), so a throw's
+	timing and the head's steering are the same at any frame rate */
+	boolean hand_pressed;
+	unsigned long attack_pressed;
+	real_vector2d throttle;
 };
 
 /* what a checkpoint or a saved game must bring back: every unit's special
@@ -654,6 +661,8 @@ static boolean stubbs_attack_begin(
 	local->throw_attack = special_attack;
 	local->throw_ticks = ticks > 0 ? ticks : STUBBS_THROW_DEFAULT_TICKS;
 	local->throw_unit_index = unit_index;
+	stubbs_mode_log("special attack %d begun at tick %ld: it leaves in %d ticks", special_attack,
+		(long)game_time_get(), (int)local->throw_ticks);
 	return TRUE;
 }
 
@@ -730,7 +739,8 @@ static void stubbs_attack_throw(
 		stubbs_attack_region_shown(unit_index, attack->region_name, FALSE);
 		players_set_local_player_unit(local_player_index, object_index);
 		player_control_set_facing(local_player_index, &forward);
-		stubbs_mode_log("the head rolled (%s)", tag_get_name(attack->object_definition_index));
+		stubbs_mode_log("the head rolled at tick %ld (%s)", (long)game_time_get(),
+			tag_get_name(attack->object_definition_index));
 	}
 	else
 	{
@@ -738,7 +748,8 @@ static void stubbs_attack_throw(
 		object_get(object_index)->object.translational_velocity = placement.translational_velocity;
 		local->origin_unit_index = unit_index;
 		local->grenade_index = object_index;
-		stubbs_mode_log("a gut grenade thrown (%s)", tag_get_name(attack->object_definition_index));
+		stubbs_mode_log("a gut grenade thrown at tick %ld (%s)", (long)game_time_get(),
+			tag_get_name(attack->object_definition_index));
 	}
 }
 
@@ -951,25 +962,48 @@ void stubbs_engine_player_input(
 	unsigned long *unit_control_flags,
 	real_vector2d const *throttle)
 {
-	struct stubbs_local_player *local;
 	struct stubbs_local_input *held;
 	long player_index;
-	long unit_index;
-	boolean hand_pressed;
 	unsigned long attack_buttons = *unit_control_flags &
 		(FLAG(_unit_control_jump_bit) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_integrated_light_bit));
-	unsigned long attack_pressed;
 
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_STUBBS_LOCAL_PLAYERS)
 		return;
-	local = &stubbs_local_players[local_player_index];
+	/* (a frame only notes the presses; the tick acts on them) */
 	held = &stubbs_local_inputs[local_player_index];
-	hand_pressed = (*player_control_flags & hand_button) && !held->hand_button_down;
+	if ((*player_control_flags & hand_button) && !held->hand_button_down)
+		held->hand_pressed = TRUE;
 	held->hand_button_down = (*player_control_flags & hand_button) != 0;
 	*player_control_flags &= ~hand_button;
-	attack_pressed = attack_buttons & ~held->attack_buttons_down;
+	held->attack_pressed |= attack_buttons & ~held->attack_buttons_down;
 	held->attack_buttons_down = attack_buttons;
+	if (throttle)
+		held->throttle = *throttle;
+	else
+		held->throttle.i = held->throttle.j = 0.f;
 
+	/* (A is his flatulence, never a jump, in a body that has it) */
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index != NONE && player_get(player_index)->unit_index != NONE &&
+		stubbs_unit_special_attack_get(player_get(player_index)->unit_index, _stubbs_special_attack_flatulence))
+	{
+		*unit_control_flags &= ~FLAG(_unit_control_jump_bit);
+	}
+}
+
+/* a local player's tick: what he pressed since the last one */
+static void stubbs_engine_player_update(
+	short local_player_index)
+{
+	struct stubbs_local_player *local = &stubbs_local_players[local_player_index];
+	struct stubbs_local_input *held = &stubbs_local_inputs[local_player_index];
+	boolean hand_pressed = held->hand_pressed;
+	unsigned long attack_pressed = held->attack_pressed;
+	long player_index;
+	long unit_index;
+
+	held->hand_pressed = FALSE;
+	held->attack_pressed = 0;
 	player_index = local_player_get_player_index(local_player_index);
 	if (player_index == NONE)
 		return;
@@ -1003,9 +1037,6 @@ void stubbs_engine_player_input(
 	if (unit_index == NONE)
 		return;
 
-	/* (A is his flatulence, never a jump, in a body that has it) */
-	if (stubbs_unit_special_attack_get(unit_index, _stubbs_special_attack_flatulence))
-		*unit_control_flags &= ~FLAG(_unit_control_jump_bit);
 	if (local->hand_unit_index == NONE)
 	{
 		if (hand_pressed)
@@ -1031,7 +1062,7 @@ void stubbs_engine_player_input(
 	if (local->thrown_attack == _stubbs_special_attack_head)
 	{
 		if (unit_index == local->hand_unit_index)
-			stubbs_head_roll(local_player_index, unit_index, throttle);
+			stubbs_head_roll(local_player_index, unit_index, &held->throttle);
 		/* white or left trigger with the head rolling: it blows up (its
 		death brings the player home, stubbs_engine_player_unit_died) */
 		if (unit_index == local->hand_unit_index && stubbs_unit_alive(unit_index) &&
@@ -1045,6 +1076,17 @@ void stubbs_engine_player_input(
 	/* black with the hand out, or with a body it rides: the hand home */
 	if (hand_pressed && (unit_index == local->hand_unit_index || unit_index == local->possessed_unit_index))
 		stubbs_hand_return(local_player_index, TRUE);
+}
+
+void stubbs_engine_update(
+	void)
+{
+	short local_player_index;
+
+	if (!stubbs_mode_active())
+		return;
+	for (local_player_index = 0; local_player_index < MAXIMUM_STUBBS_LOCAL_PLAYERS; local_player_index++)
+		stubbs_engine_player_update(local_player_index);
 }
 
 boolean stubbs_engine_player_unit_died(
