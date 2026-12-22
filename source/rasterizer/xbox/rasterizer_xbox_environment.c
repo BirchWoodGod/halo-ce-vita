@@ -3189,6 +3189,7 @@ void _rasterizer_environment_reflection_draw(
 					: PS_REGISTER_ONE,
 				PS_REGISTER_ZERO,
 				0);
+			HALO2({ /* port: a Halo 2 level's reflection as its template passes draw it, or not at all (h2_materials_render.c) */ extern boolean halo2_mode_material_reflection(void const *shader, void *pixel_shader); if (!halo2_mode_material_reflection(shader, &pixel_shader)) return; })
 			rasterizer_set_pixel_shader(&pixel_shader);
 
 			rasterizer_draw_dynamic_triangles_static_vertices2(
@@ -3524,6 +3525,10 @@ passes as it needs (each draw's colour is held to 1), at most four. Added
 in square roots, a glow over a lit surface is a little brighter than the
 sum of their light. */
 boolean halo3_mode_material_glow(void const *shader);
+/* (a Halo 2 level's: its glow map times its colour, added once after the
+texture pass - h2_render_port.c) */
+boolean halo2_mode_glow_pass(void);
+boolean halo2_mode_material_glow(void const *shader);
 
 static struct pixel_shader_definition rasterizer_environment_glow_shader;
 
@@ -3532,7 +3537,7 @@ boolean rasterizer_environment_glow_begin(
 {
 	boolean halo3_mode_active(void);
 
-	if (!halo3_mode_active() ||
+	if (!(halo3_mode_active() || halo2_mode_glow_pass()) ||
 		rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_normal ||
 		!rasterizer_debug_options.draw_environment_lightmaps)
 	{
@@ -3589,14 +3594,30 @@ void rasterizer_environment_glow_draw(
 	real most;
 	long passes, pass;
 
-	if (!shader || !halo3_mode_material_glow(shader))
+	boolean halo2_glow;
+
+	if (!shader)
+		return;
+	halo2_glow = halo2_mode_material_glow(shader);
+	if (!halo2_glow && !halo3_mode_material_glow(shader))
 		return;
 	shader_environment = (struct shader_environment_definition *)
 		shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
 	illumination = &shader_environment->environment.self_illumination;
 	if (illumination->map.index == NONE)
 		return;
-	csmemcpy(&glow, illumination->reserved04, sizeof(glow));
+	if (halo2_glow)
+	{
+		/* (the level's builder halves the colour for the lightmap pass's
+		light: the colour itself here, one pass) */
+		glow.red = MIN(1.0f, 2.0f * illumination->primary_on_color.red);
+		glow.green = MIN(1.0f, 2.0f * illumination->primary_on_color.green);
+		glow.blue = MIN(1.0f, 2.0f * illumination->primary_on_color.blue);
+	}
+	else
+	{
+		csmemcpy(&glow, illumination->reserved04, sizeof(glow));
+	}
 	most = glow.red;
 	if (glow.green > most)
 		most = glow.green;

@@ -1412,6 +1412,7 @@ static void projectile_detonate(
 		struct object_datum *child;
 		long child_index;
 		short combining_projectile_count = 0;
+		HALO2(short h2_tag_limit = __extension__ ({ short h2_projectile_super_combine_count(long, short); /* port: Halo 2's tag count on a Halo 2 level, NONE else (h2_projectiles.c) */ h2_projectile_super_combine_count(projectile->definition_index, NONE); }); short h2_combining_limit = h2_tag_limit != NONE ? h2_tag_limit : MAXIMUM_COMBINING_PROJECTILES; real_point3d h2_combined_sum = { 0.0f, 0.0f, 0.0f };)
 
 		for (child_index = parent->object.first_child_object_index;
 			child_index != NONE;
@@ -1427,7 +1428,7 @@ static void projectile_detonate(
 
 		if (parent->object.type == _object_type_biped &&
 			(biped_get(projectile->object.parent_object_index)->unit.player_index == NONE || game_engine_running()) &&
-			combining_projectile_count > MAXIMUM_COMBINING_PROJECTILES)
+			combining_projectile_count > HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 		{
 			real_point3d parent_origin;
 			real_point3d known_good_point;
@@ -1442,8 +1443,9 @@ static void projectile_detonate(
 				{
 					struct projectile_datum *child_projectile = projectile_get(child_index);
 
-					if (combining_projectile_count <= MAXIMUM_COMBINING_PROJECTILES)
+					if (combining_projectile_count <= HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 					{
+						HALO2(if (h2_tag_limit != NONE) { real_point3d h2_child_origin; object_get_origin(child_index, &h2_child_origin); h2_combined_sum.x += h2_child_origin.x; h2_combined_sum.y += h2_child_origin.y; h2_combined_sum.z += h2_child_origin.z; } /* port: a Halo 2 blast at the combined projectiles' average place */)
 						SET_FLAG(child_projectile->projectile.flags, _projectile_already_super_exploded_bit, TRUE);
 						child_projectile->projectile.detonation_timer *= real_random();
 						child_projectile->projectile.arming_time *= real_random();
@@ -1459,6 +1461,7 @@ static void projectile_detonate(
 
 			effect_definition_index = definition->projectile.super_detonation.index; HALO2({ extern void h2_projectile_super_combined(long, long); h2_projectile_super_combined(projectile_index, projectile->object.parent_object_index); })
 			object_get_origin(projectile->object.parent_object_index, &parent_origin);
+			HALO2(if (h2_tag_limit != NONE) { parent_origin.x = h2_combined_sum.x / h2_combining_limit; parent_origin.y = h2_combined_sum.y / h2_combining_limit; parent_origin.z = h2_combined_sum.z / h2_combining_limit; })
 			object_detach(projectile_index);
 			known_good_point = projectile->object.position;
 			object_translate(projectile_index, &parent_origin, NULL);

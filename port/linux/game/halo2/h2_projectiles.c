@@ -566,12 +566,43 @@ Observed in the retail Xbox game in xemu (h2-game round 1): the needles
 past the count stuck in a Spartan went off together, its shield 47.5 to 0
 and its body to -260 in one tick (PRJ-4, re-derived: the parent's damage) */
 #include "objects/damage.h"
+short h2_projectile_super_combine_count(long definition_index, short fallback);
 void h2_projectile_super_combined(long projectile_index, long parent_index)
 {
 	struct projectile_datum *projectile = projectile_get(projectile_index);
 	struct h2_projectile_port const *port = h2_projectile_port(projectile_definition_get(projectile->definition_index));
 	struct damage_data damage;
 
+	/* (HALO_H2_SUPER_COMBINE_LOG=1: a line each super-combine, with how many of its kind were stuck) */
+	if (getenv("HALO_H2_SUPER_COMBINE_LOG") && atoi(getenv("HALO_H2_SUPER_COMBINE_LOG")) && parent_index != NONE && object_try_and_get(parent_index))
+	{
+		long child_index, stuck = 0;
+
+		for (child_index = object_get(parent_index)->object.first_child_object_index; child_index != NONE;
+			child_index = object_get(child_index)->object.next_object_index)
+		{
+			if (object_get(child_index)->definition_index == projectile->definition_index)
+				stuck++;
+		}
+		platform_log("h2 projectiles %ld: super-combine in %s with %ld stuck (more than %d)", (long)game_time_get(),
+			tag_get_name(object_get(parent_index)->definition_index), stuck,
+			(int)h2_projectile_super_combine_count(projectile->definition_index, 6));
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+		/* (a test's: HALO_H2_SUPER_COMBINE_SHOT=NAME, a screenshot of the first one) */
+		{
+			void h2_range_inject(char const *command, long delay);
+			static boolean shot;
+			char command[80];
+
+			if (!shot && getenv("HALO_H2_SUPER_COMBINE_SHOT") && *getenv("HALO_H2_SUPER_COMBINE_SHOT"))
+			{
+				shot = TRUE;
+				snprintf(command, sizeof(command), "@shot %s", getenv("HALO_H2_SUPER_COMBINE_SHOT"));
+				h2_range_inject(command, 1);
+			}
+		}
+#endif
+	}
 	if (!port || port->attached_super_detonation_damage == NONE || parent_index == NONE || !object_try_and_get(parent_index))
 		return;
 	damage_data_new(&damage, port->attached_super_detonation_damage);
@@ -583,6 +614,30 @@ void h2_projectile_super_combined(long projectile_index, long parent_index)
 	damage.owner_player_index = projectile->object.owner_player_index;
 	damage.owner_team_index = projectile->object.owner_team_index;
 	object_cause_damage(&damage, parent_index, NONE, NONE, NONE, NULL);
+}
+
+/* (projectiles.c, a stuck projectile going off) how many projectiles of its
+kind stuck in one biped a super-combine takes more than: on a Halo 2 level
+the projectile tag's own count (the needler's 7, so the eighth needle
+combines), this engine's fixed one (fallback, 6) else. Behavior checked
+against Kirk's Halo 2 decompilation (the projectile's detonation: the count
+against the tag's, the blast moved to the combined projectiles' average
+place, the sum divided by the tag's count). HALO_H2_SUPER_COMBINE_OLD=1:
+the fixed count and the parent's origin */
+boolean h2_rules_level(void);
+short h2_projectile_super_combine_count(long definition_index, short fallback)
+{
+	struct h2_projectile_port const *port;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SUPER_COMBINE_OLD") && atoi(getenv("HALO_H2_SUPER_COMBINE_OLD"));
+	if (old || !h2_rules_level() || definition_index == NONE)
+		return fallback;
+	port = h2_projectile_port(projectile_definition_get(definition_index));
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_super_combines_bit) || port->super_detonation_count <= 0)
+		return fallback;
+	return port->super_detonation_count;
 }
 
 /* (projectiles.c's grenade hook) a frag grenade: arming from its throw

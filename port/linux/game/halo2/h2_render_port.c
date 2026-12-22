@@ -12,6 +12,7 @@ Halo CE shader carries a Halo 2 material's extension.
 #include "h2_materials.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include <xdk_d3d8.h>
+#include <stdlib.h>
 
 boolean halo2_mode_active(void);
 
@@ -35,6 +36,49 @@ void halo2_mode_material_lightmap(void const *shader, void *pixel_shader, short 
 		ps->alpha_inputs[4] = 0x20200000;
 	if ((self_illumination_map == NONE || glow_added) && lightmap_ok)
 		h2_material_lightmap_program(extension, ps, ps->final_combiner_constant_0, alpha_tested ? TRUE : FALSE);
+}
+
+/* (rasterizer_xbox_environment.c, the reflection pass) a Halo 2 level's
+shader's reflection as Halo 2's (h2_material_reflection_program); FALSE: not
+drawn */
+boolean halo2_mode_material_reflection(void const *shader, void *pixel_shader)
+{
+	if (!halo2_mode_active())
+		return TRUE;
+	return h2_material_reflection_program(h2_material_extension_get(shader), pixel_shader);
+}
+
+/* (Halo 2 mode) whether the glow pass after the texture pass runs: Halo 2's
+self-illumination passes add the glow map times its colour after the lit
+passes, unlit and not times the base map (the template's
+multichannel_self_illumination: its channels times their colours, summed,
+alpha 1). HALO_H2_GLOW_OLD=1: none, as before (a glow-added material then
+shows no glow at all) */
+boolean halo2_mode_glow_pass(void)
+{
+	static int setting = -1;
+	boolean halo3_mode_active(void);
+	unsigned char h2_rules_level(void);
+
+	if (setting < 0)
+		setting = getenv("HALO_H2_GLOW_OLD") == NULL;
+	return setting && halo2_mode_active() && !halo3_mode_active() && h2_rules_level();
+}
+
+/* (Halo 2 mode) whether a level's material has its glow added by that pass:
+the builder's _h2_material_glow_added_bit on an opaque shader that is not
+alpha tested - the ones whose lightmap pass leaves the glow out (above) */
+boolean halo2_mode_material_glow(void const *shader)
+{
+	struct h2_material_extension const *extension;
+
+	if (!halo2_mode_glow_pass() || !(extension = h2_material_extension_get(shader)) ||
+		!(extension->flags & _h2_material_glow_added_bit))
+	{
+		return FALSE;
+	}
+	/* (senv flags at 0x28: alpha tested 1) */
+	return !(*(unsigned short const *)((unsigned char const *)shader + 0x28) & 1);
 }
 
 /* the environment's specular lightmap pass on a Halo 2 level

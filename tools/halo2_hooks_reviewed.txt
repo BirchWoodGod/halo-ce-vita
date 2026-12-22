@@ -329,11 +329,15 @@ source/items/projectiles.c 253c6caf399541f3
 source/items/projectiles.c 292c98a502976910
 source/items/projectiles.c 2ce329f4db9c13c6
 source/items/projectiles.c 36cd4938512d7ecb
+source/items/projectiles.c 3af92e877f89d37d
 source/items/projectiles.c 4fb8e3cfbcda53e9
+source/items/projectiles.c 61d9cae10c87f032
 source/items/projectiles.c 701dcb7574f6880f
 source/items/projectiles.c 843267f803cc82db
 source/items/projectiles.c 89a1f64aba97da62
 source/items/projectiles.c 9cad8a063bdad3a6
+source/items/projectiles.c a626e630a9bde096
+source/items/projectiles.c b24f800860db6ace
 source/items/projectiles.c b2bdd4a1db46c072
 source/items/projectiles.c b7a4aade65638019
 source/items/projectiles.c bc1e4785893276dc
@@ -342,6 +346,7 @@ source/items/projectiles.c d2cf725963d8aada
 source/items/projectiles.c d3bfddeb07eb412a
 source/items/projectiles.c d54b91afb07be1f6
 source/items/projectiles.c f1dee2d9e1acbff7
+source/items/projectiles.c fdc2a147f9ddddc9
 source/items/weapons.c 00b9bb7417afcbb0
 source/items/weapons.c 08b773195dfd37ef
 source/items/weapons.c 168885919c0deb81
@@ -540,6 +545,7 @@ source/rasterizer/xbox/rasterizer_xbox_environment.c ab7322d87b0469ad
 source/rasterizer/xbox/rasterizer_xbox_environment.c ba948da41c41367e
 source/rasterizer/xbox/rasterizer_xbox_environment.c bd380e71c1e891e8
 source/rasterizer/xbox/rasterizer_xbox_environment.c c3effd139a828405
+source/rasterizer/xbox/rasterizer_xbox_environment.c e76b45eb8cbfac43
 source/rasterizer/xbox/rasterizer_xbox_environment.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_models.c 57bd05e5f0cb6698
 source/rasterizer/xbox/rasterizer_xbox_models.c f1dee2d9e1acbff7

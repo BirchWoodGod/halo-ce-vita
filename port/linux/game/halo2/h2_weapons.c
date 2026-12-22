@@ -655,6 +655,11 @@ static struct
 	/* (Halo 3's missile pod, a turret carried in third person: its world
 	model on the kit's rocket launcher, no first-person set - h3_weapons.c) */
 	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod", "weapons\\rocket launcher\\rocket launcher", FALSE, FALSE, "mp" },
+	/* (Halo 3's mounted turrets torn off their stands and carried, as the
+	missile pod is: the machine gun turret on the kit's assault rifle, the
+	plasma cannon on its plasma rifle - h3_auto_turret.c tears them off) */
+	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "mgt" },
+	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "weapons\\plasma rifle\\plasma rifle", FALSE, FALSE, "pgt" },
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },

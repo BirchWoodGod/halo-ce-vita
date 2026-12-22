@@ -56,6 +56,7 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "items/weapons.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -758,10 +759,88 @@ static void h3at_update(long index, long now)
 
 /* ---------- public code: the game */
 
+/* ---------- the mounted turrets torn off their stands
+
+Halo 3's machine gun turret and plasma cannon: their gunner presses melee
+("Press [melee] to detach turret") and carries the gun away as a weapon of
+its own - the vehicle's detached weapon, with its own rounds -, in third
+person as the missile pod. The host's alone, as a pickup is. The stand goes
+with the gun: here gun and stand are one vehicle model.
+HALO_H3_TURRET_DETACH=0: not, as before */
+static struct
+{
+	long unit_index[16];
+	boolean melee_down[16];
+} h3at_detach;
+
+static long h3at_detached_weapon(char const *vehicle_name)
+{
+	if (strstr(vehicle_name, "machinegun_turret"))
+		return tag_loaded('weap', "h2\\weapons\\h3_machinegun_turret");
+	if (strstr(vehicle_name, "plasma_cannon"))
+		return tag_loaded('weap', "h2\\weapons\\h3_plasma_cannon");
+	return NONE;
+}
+
+static void h3at_detach_update(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (game_connection() == _game_connection_network_client || (getenv("HALO_H3_TURRET_DETACH") && !atoi(getenv("HALO_H3_TURRET_DETACH"))))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long p = iterator.absolute_index % 16;
+		long unit_index = player->unit_index, vehicle_index, weapon_tag, weapon_index;
+		struct unit_datum *unit = unit_index != NONE ? (struct unit_datum *)object_try_and_get(unit_index) : NULL;
+		struct object_datum *vehicle;
+		struct object_placement_data placement;
+		boolean down, pressed;
+		char const *name;
+
+		down = unit && TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit);
+		pressed = down && !(h3at_detach.unit_index[p] == unit_index && h3at_detach.melee_down[p]);
+		h3at_detach.unit_index[p] = unit_index;
+		h3at_detach.melee_down[p] = down;
+		if (!pressed || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || (vehicle_index = unit->object.parent_object_index) == NONE ||
+			!(vehicle = object_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
+			((struct unit_datum *)vehicle)->unit.gunner_object_index != unit_index || !(name = tag_get_name(vehicle->definition_index)) ||
+			(weapon_tag = h3at_detached_weapon(name)) == NONE)
+		{
+			continue;
+		}
+		unit_exit_seat_end(unit_index);
+		object_placement_data_new(&placement, weapon_tag, NONE);
+		placement.position = unit->object.position;
+		placement.position.z += 0.5f;
+		if ((weapon_index = object_new(&placement)) == NONE)
+		{
+			platform_log("h3 turret: player %ld: %s not made", p, tag_get_name(weapon_tag));
+			continue;
+		}
+		/* (both hands full: the one in hand left where he stands, as a pickup swaps it) */
+		if (unit->unit.weapon_object_indices[0] != NONE && unit->unit.weapon_object_indices[1] != NONE)
+			unit_drop_current_weapon(unit_index, TRUE);
+		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
+		{
+			platform_log("h3 turret: player %ld: %s not taken (label '%s', usable %d)", p, tag_get_name(weapon_tag),
+				weapon_get_label(weapon_index) ? weapon_get_label(weapon_index) : "", (int)unit_can_use_weapon(unit_index, weapon_index));
+			object_delete(weapon_index);
+			continue;
+		}
+		object_delete(vehicle_index);
+		platform_log("h3 turret: player %ld tore %s off its stand at tick %ld", p, name, (long)game_time_get());
+	}
+}
+
 void h3_auto_turrets_update(void)
 {
 	long now, i;
 
+	if (h3_level_direct_loaded())
+		h3at_detach_update();
 	if (!h3at.count || !h3_level_direct_loaded())
 		return;
 	now = game_time_get();

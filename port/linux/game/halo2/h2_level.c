@@ -7085,10 +7085,16 @@ H2_ALIGN static long three_channel_colours_bitmap(struct build *build, long tag,
 }
 
 /* a 3_channel template's channel colours: the three pixel constants after
-its two channel masks (red 0xFF0000 then green 0x00FF00) - as MCC lays
-them out (pcmap_all.py) - or from first; FALSE if there are none */
+its two channel masks (a red then a green: 0xFF0000 and 0x00FF00 at full) -
+as MCC lays them out (pcmap_all.py) - or from first; FALSE if there are
+none. A mask below full is its channel's brightness (the template's pass,
+multichannel_self_illumination, multiplies the glow map's red by the first
+mask's red and its green by the second's green before the colours): the
+first two colours are scaled by them. HALO_H2_GLOW_OLD=1: only masks at
+full are taken, unscaled */
 H2_ALIGN static boolean three_channel_colours(unsigned long const *colours, long count, long first, unsigned long out[3])
 {
+	boolean dim = !getenv("HALO_H2_GLOW_OLD");
 	long k;
 
 	if (first < 0)
@@ -7097,12 +7103,29 @@ H2_ALIGN static boolean three_channel_colours(unsigned long const *colours, long
 		{
 			if ((colours[k] & 0xFFFFFF) == 0xFF0000 && (colours[k + 1] & 0xFFFFFF) == 0x00FF00)
 				first = k + 2;
+			else if (dim && (colours[k] & 0x00FFFF) == 0 && (colours[k] & 0xFF0000) != 0 && (colours[k + 1] & 0xFF00FF) == 0 &&
+				(colours[k + 1] & 0x00FF00) != 0)
+				first = k + 2;
 		}
 	}
 	if (first < 0 || first + 2 >= count)
 		return FALSE;
 	for (k = 0; k < 3; k++)
 		out[k] = colours[first + k] & 0xFFFFFF;
+	if (dim && first >= 2 && (colours[first - 2] & 0x00FFFF) == 0 && (colours[first - 1] & 0xFF00FF) == 0)
+	{
+		unsigned long mask[2] = { (colours[first - 2] >> 16) & 255, (colours[first - 1] >> 8) & 255 };
+		int c;
+
+		for (k = 0; k < 2; k++)
+		{
+			unsigned long scaled = 0;
+
+			for (c = 0; c < 3; c++)
+				scaled |= (((out[k] >> (8 * c)) & 255) * mask[k] / 255) << (8 * c);
+			out[k] = scaled;
+		}
+	}
 	return TRUE;
 }
 
