@@ -1177,7 +1177,7 @@ void social_sent_line(char *text, int size, int kind, const char *name, int onli
 	if (kind == SOCIAL_SENT_REQUEST)
 		snprintf(text, (size_t)size, "Request sent to %s", name);
 	else if (!online)
-		snprintf(text, (size_t)size, "Invite sent to %s. It waits 5 minutes for them.", name);
+		snprintf(text, (size_t)size, "Invite sent to %s", name);
 	else
 		snprintf(text, (size_t)size, "Invite sent to %s", name);
 }

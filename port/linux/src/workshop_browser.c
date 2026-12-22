@@ -621,16 +621,16 @@ static void setup_rows_update(void)
 #ifdef __APPLE__
 		steam = steam_bridge_backend() == STEAM_BRIDGE_BACKEND_STEAMCMD;
 		setup_row(&rows[count++], WORKSHOP_SETUP_STEAM, steam ? WORKSHOP_STEP_READY : WORKSHOP_STEP_TO_DO, "steamcmd",
-			"Open Terminal.\nRun: " STEAMCMD_BREW "\nCome back here.");
+			"Open Terminal.\nRun: " STEAMCMD_BREW);
 #else
 		steam = steam_bridge_backend() == STEAM_BRIDGE_BACKEND_STEAMCMD;
 		setup_row(&rows[count++], WORKSHOP_SETUP_STEAM, steam ? WORKSHOP_STEP_READY : WORKSHOP_STEP_TO_DO, "steamcmd",
-			"Install steamcmd from your distribution, or from Valve's page.\nCome back here.");
+			"Install steamcmd from your distribution, or from Valve's page.");
 #endif
 		setup_row(&rows[count++], WORKSHOP_SETUP_SIGN_IN, !steam ? WORKSHOP_STEP_NOT_AVAILABLE :
 			steamcmd_signed_in() ? WORKSHOP_STEP_READY : WORKSHOP_STEP_TO_DO, "Sign in",
-			"Press SIGN IN.\nType your Steam name, password and code in the window.\nCome back here.\n"
-			"The game never sees your password.");
+			"Press SIGN IN.\nType your Steam name, password and code in the window.\n"
+			"Chupathingy never sees your password.");
 		/* (owning MCC: shown by its files, or by an item steamcmd could fetch for it) */
 		setup_row(&rows[count++], WORKSHOP_SETUP_MCC, files || installed_any() ? WORKSHOP_STEP_READY :
 			WORKSHOP_STEP_TO_DO, "MCC", "Own Halo: The Master Chief Collection on Steam.");
@@ -649,13 +649,13 @@ static void setup_rows_update(void)
 		steam = steam_bridge_steam_present() && !steam_bridge_offline();
 		setup_row(&rows[count++], WORKSHOP_SETUP_STEAM, steam ? WORKSHOP_STEP_READY : WORKSHOP_STEP_TO_DO,
 			steam_bridge_offline() ? "Steam offline" : "Steam", steam_bridge_offline() ?
-			"Open Steam and sign in.\nCome back here." : "Install Steam and sign in.\nCome back here.");
+			"Open Steam and sign in." : "Install Steam and sign in.");
 		setup_row(&rows[count++], WORKSHOP_SETUP_MCC, workshop.client_mcc_count ? WORKSHOP_STEP_READY :
 			WORKSHOP_STEP_TO_DO, "MCC", "Get Halo: The Master Chief Collection on Steam.");
 		if (steam_workshop_shared_missing() || setup_forced(WORKSHOP_SETUP_FILES, -1) >= 0)
 			setup_row(&rows[count++], WORKSHOP_SETUP_FILES, files ? WORKSHOP_STEP_READY : WORKSHOP_STEP_TO_DO,
 				"Halo CE files", "A map needs MCC's Halo CE files.\nIn Steam: MCC > Properties > DLC.\n"
-				"Tick Halo: Combat Evolved Anniversary.");
+				"Check Halo: Combat Evolved Anniversary.");
 	}
 	for (index = 0; index < count; index++)
 		ready &= rows[index].step == WORKSHOP_STEP_READY;
@@ -3243,12 +3243,12 @@ int workshop_join_start(const char *id, char *why, int size)
 	{
 		if (steam_bridge_backend() != STEAM_BRIDGE_BACKEND_STEAMCMD)
 		{
-			snprintf(why, (size_t)size, "Install steamcmd first (Workshop tab).");
+			snprintf(why, (size_t)size, "Install steamcmd in WORKSHOP first.");
 			return 0;
 		}
 		if (!steamcmd_signed_in())
 		{
-			snprintf(why, (size_t)size, "Sign in to steamcmd first (Workshop tab).");
+			snprintf(why, (size_t)size, "Sign in to steamcmd in WORKSHOP first.");
 			return 0;
 		}
 	}

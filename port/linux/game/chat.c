@@ -1933,7 +1933,7 @@ static boolean command(char const *text, int length, int role)
 		else if (machine == NONE)
 			note("No one here by that name");
 		else if (delta_peer_game_role() != 2)
-			note("Mutes need Delta on");
+			note("Can't mute in this game");
 		else
 		{
 			if (minutes > 24 * 60)
@@ -1953,7 +1953,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players. Mute one for yourself in the chat log.");
+	note("Only the host can do that.");
 	return TRUE;
 }
 
