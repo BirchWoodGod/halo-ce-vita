@@ -4407,8 +4407,8 @@ static void hs_runtime_update_h2_order(
 		if (thread->type==_hs_thread_type_console_command)
 			*console_command_running = TRUE;
 		/* (HALO_H2_CS_IN_ACTOR: a command script's thread is run by its
-		actor's update - halo2-decompiled hs_scheduler.cpp 0x209310 skips the
-		static-script threads, unknown_257d00.cpp 0x258660 runs them) */
+		actor's update, as in Halo 2: the scheduler skips the static-script
+		threads and the actor's update runs them) */
 		if (h2_ai_command_scripts_in_actor() && h2_ai_thread_is_command_script(thread_index))
 			continue;
 		if (thread->sleep_until>=0 && thread->sleep_until<=time)

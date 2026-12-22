@@ -1,5 +1,5 @@
-# The first uses of the range (same script in both engines: ours via HALO_H2_RANGE_SCRIPT, the real one via
-# ~/halo-test-out/h2range/tools/real.py run). `fire WEAPON TARGET PULLS` taps the trigger PULLS times at the
+# The first uses of the range (same script in both engines: ours via HALO_H2_RANGE_SCRIPT, the real one through
+# its own runner). `fire WEAPON TARGET PULLS` taps the trigger PULLS times at the
 # named layout actor from the layout's origin; the target is topped up when its shield or body runs low.
 log on
 load hit_test

@@ -2,13 +2,16 @@
 H2_SWORD.C
 
 port: Halo 2 mode, the energy sword (a weapon whose melee lunges,
-_weapon_melee_lunges_bit, h2_weapons.c). It has no triggers of its own:
+_weapon_melee_lunges_bit, h2_weapons.c), and on a Halo 3 level its energy
+sword and gravity hammer. It has no triggers of its own:
 - its fire button swings it, as the melee button does;
 - a swing with an enemy in its lunge's reach (port_lunge_range, within
   port_lunge_angle of the aim) and farther than a strike reaches carries
   the player to him first - the dash, at 12 world units a second - and
   strikes when he is there, with the weapon's lunge damage
   (port_lunge_damage) where it has one;
+- two swords swung at each other do not clash: the first blow kills, and
+  the one killed strikes nothing (measured on Halo 2);
 - each strike that lands takes its battery down (the weapon's age, by the
   age a strike h2_weapons.c keeps in the weapon's unused word); with its
   battery gone it still swings but no longer lunges.
@@ -37,6 +40,7 @@ button, no lunge). HALO_H2_SWORD_LOG=1: a line per swing, lunge and strike.
 #include <string.h>
 
 void platform_log(char const *format, ...);
+boolean h3_level_direct_loaded(void);
 boolean network_game_distributed_client(void);
 
 enum
@@ -65,7 +69,9 @@ static boolean sword_switch_on(void)
 
 	if (answer < 0)
 		answer = getenv("HALO_H2_SWORD") && !atoi(getenv("HALO_H2_SWORD")) ? 0 : 1;
-	return answer == 1 && h2_player_physics_level_fast();
+	/* (a Halo 3 level's energy sword and gravity hammer are made with the same lunge values, h3_weapons.c: without
+	this their fire button did nothing there, and neither lunged) */
+	return answer == 1 && (h2_player_physics_level_fast() || h3_level_direct_loaded());
 }
 
 static boolean sword_logging(void)
@@ -309,6 +315,18 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 	definition = weapon_definition_get(weapon->definition_index);
 	slot = sword_slot(unit_index);
 	lunged = slot != NONE && sword[slot].unit == unit_index && sword[slot].lunged;
+	/* (Halo 2: of two swords swung at each other the first blow kills, and
+	the one it killed strikes nothing - his blow comes to nothing even in the
+	update that killed him) */
+	if (TEST_FLAG(unit_get(unit_index)->object.damage_flags, _object_dead_bit))
+	{
+		if (slot != NONE)
+			sword[slot].lunged = sword[slot].dashing = FALSE;
+		*hit_object_index = NONE;
+		if (sword_logging())
+			platform_log("h2 sword %ld: the blow of a swordsman killed first: none", (long)game_time_get());
+		return damage_effect_index;
+	}
 	/* (a lunge's blow that the strike's short rays missed - he moved, or
 	stood lower or higher - lands on him all the same while he is still
 	within a strike's reach and a little) */

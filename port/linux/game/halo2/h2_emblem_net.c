@@ -499,7 +499,11 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 	byte narrow[sizeof(struct h2_emblem_net_message) + 64];
 	int narrow_size;
 	struct distributed_message_header const *header;
+	boolean h3_appearance_net_lobby_message(long machine_index, void const *message, long size);
 
+	/* (Halo 3 mode: a joiner's appearances, the same way) */
+	if (h3_appearance_net_lobby_message(machine_index, message, size))
+		return TRUE;
 	if (!halo2_mode_active() || size < (long)sizeof(struct distributed_message_header) || size > (long)sizeof(narrow))
 		return FALSE;
 	narrow_size = network_distributed_share_narrow(machine_index != NONE, message, (int)size, narrow, (int)sizeof(narrow));

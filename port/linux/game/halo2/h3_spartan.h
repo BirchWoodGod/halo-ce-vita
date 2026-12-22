@@ -257,6 +257,22 @@ struct h3_spartan *h3_spartan_read(
 	char *why,
 	long why_size);
 
+/* the same from an open cache (a Halo 3 level's own map: its player's model,
+h3_players.inc): the Spartan or the Elite as look says, rebound to skeleton;
+the cache stays the caller's */
+struct h3_spartan *h3_spartan_read_from(
+	struct h3_cache *cache,
+	struct h3_spartan_skeleton const *skeleton,
+	char const *look,
+	char *why,
+	long why_size);
+
+/* a model's catalog from an open cache */
+boolean h3_model_catalog_read_from(
+	struct h3_cache *cache,
+	short model,
+	struct h3_model_catalog *catalog);
+
 void h3_spartan_free(
 	struct h3_spartan *spartan);
 
@@ -273,6 +289,17 @@ struct h3_spartan *h3_model_read(
 	struct h3_cache_read_control const *control,
 	char *why,
 	long why_size);
+
+/* a particle model's ('pmdf') first mesh: each vertex's position and texture
+coordinates (five floats) and its triangles (three indices each); FALSE if it
+cannot be read. The caller frees both with free */
+boolean h3_particle_model_read(
+	struct h3_cache *cache,
+	long tag,
+	float **vertices,
+	long *vertex_count,
+	unsigned short **triangles,
+	long *triangle_count);
 
 /* every region's permutations, written to the log (h3_spartan_command) */
 void h3_spartan_log_permutations(

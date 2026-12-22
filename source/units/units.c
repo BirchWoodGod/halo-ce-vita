@@ -5367,7 +5367,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				struct unit_seat);
 			real_point3d unit_entrance_position;
-			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; extern boolean h3_gameplay_boarding_seats_skipped(void) __attribute__((weak)); if ((h2_boarding_rules() || (h3_gameplay_boarding_seats_skipped && h3_gameplay_boarding_seats_skipped())) && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay rounds 3/4: a boarding seat is never sat in as a seat of its own - with the boarding rules, and on a Halo 3 level whatever HALO_H3_BOARDING says: there without the rules a player took it, as a Warthog's gunner, and had no way out; h3_gameplay.c) */)
+			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; extern boolean h3_gameplay_boarding_seats_skipped(void); if ((h2_boarding_rules() || h3_gameplay_boarding_seats_skipped()) && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay rounds 3/4: a boarding seat is never sat in as a seat of its own - with the boarding rules, and on a Halo 3 level whatever HALO_H3_BOARDING says: there without the rules a player took it, as a Warthog's gunner, and had no way out; h3_gameplay.c) */)
 
 			if (unit_get_seat_entrance_point(
 				unit_index,
@@ -7993,6 +7993,7 @@ short unit_inventory_next_weapon(
 		delta);
 }
 
+HALO2(boolean h2_dual_wield_stays_dropped(long weapon_index); /* port: Halo 2: a dual-wieldable weapon out of rounds stays where it is dropped */)
 boolean unit_drop_current_weapon(
 	long unit_index,
 	boolean immediate)
@@ -8015,7 +8016,7 @@ boolean unit_drop_current_weapon(
 		unit->unit.current_weapon_index = NONE;
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
 		
-		if (!weapon_can_be_fired(current_weapon_index))
+		if (!weapon_can_be_fired(current_weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(current_weapon_index)))
 		{
 			object_delete(current_weapon_index);
 		}
@@ -8046,7 +8047,7 @@ boolean unit_drop_selected_weapon(
 	unit->unit.weapon_object_indices[slot] = NONE;
 	unit->unit.desired_weapon_index = unit->unit.current_weapon_index!=NONE ?
 		unit->unit.current_weapon_index : unit_weapon_next_index(unit_index, NONE, 0);
-	if (!weapon_can_be_fired(weapon_index))
+	if (!weapon_can_be_fired(weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(weapon_index)))
 	{
 		object_delete(weapon_index);
 	}
@@ -12711,9 +12712,8 @@ boolean unit_release_item(
 
 #ifdef HALO_HALO2
 /* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
-/* port: (a Halo 2 level) Halo 2's test, halo2-decompiled unit_object_type.cpp
-0xcc010: a biped whose definition is not "never unsuspecting" is unsuspecting
-of damage along DIRECTION when it plays its asleep animation, else when its
+/* port: (a Halo 2 level) Halo 2's test: a biped whose definition is not
+"never unsuspecting" is unsuspecting of damage along DIRECTION when it plays its asleep animation, else when its
 look (+0x18c) and the damage's direction point the same way across the
 ground - the sign of their i, j dot product; not where the damage came from
 nor how high (this engine's test below: the epicenter to the unit's sphere

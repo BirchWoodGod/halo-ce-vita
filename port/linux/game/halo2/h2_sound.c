@@ -1445,6 +1445,8 @@ struct h2_sound_classes
 	short per_object[SOUND_CLASS_COUNT];
 	long preemption[SOUND_CLASS_COUNT];
 	short priority[SOUND_CLASS_COUNT];
+	/* its sounds' send to the reverb (dB, +16) */
+	float reverb_db[SOUND_CLASS_COUNT];
 	boolean read;
 };
 
@@ -1501,6 +1503,8 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->preemption[k] = (long)((unsigned long)p[4] | (unsigned long)p[5] << 8 | (unsigned long)p[6] << 16 |
 							(unsigned long)p[7] << 24);
 						classes->priority[k] = (short)(p[12] | p[13] << 8);
+						u.bits = (unsigned long)p[16] | (unsigned long)p[17] << 8 | (unsigned long)p[18] << 16 | (unsigned long)p[19] << 24;
+						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
 					}
 					classes->read = TRUE;
 					return;
@@ -1951,17 +1955,13 @@ static boolean object_carries(
 	return FALSE;
 }
 
-boolean h2_sound_local(
-	long definition_index,
+/* the local player (0..) whose own the object is - their unit, held by it
+or holding it, their camera first or third person -, NONE if no one's */
+static short object_local_player(
 	long object_index)
 {
 	short local_player_index;
 
-	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
-		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
-	{
-		return FALSE;
-	}
 	for (local_player_index = 0; local_player_index < local_player_count(); local_player_index++)
 	{
 		long player_index = local_player_get_player_index(local_player_index);
@@ -1979,12 +1979,58 @@ boolean h2_sound_local(
 			continue;
 		perspective = (short)director_get_perspective(local_player_index);
 		if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
-			return FALSE;
-		if (local_log)
-			platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
-		return TRUE;
+			return NONE;
+		return local_player_index;
 	}
-	return FALSE;
+	return NONE;
+}
+
+boolean h2_sound_local(
+	long definition_index,
+	long object_index)
+{
+	short local_player_index;
+
+	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
+		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
+	{
+		return FALSE;
+	}
+	local_player_index = object_local_player(object_index);
+	if (local_player_index == NONE)
+		return FALSE;
+	if (local_log)
+		platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
+	return TRUE;
+}
+
+/* (game_sound.c) whether a looping sound on an object plays unplaced:
+as the Xbox's Halo 2 places an object's looping sound, one on a
+local player's own unit, weapon or vehicle is unplaced while that player's
+camera is first or third person (the looping sound's own flag keeping it
+spatialized has no copy in this engine's stand-in loops: the Warthog's,
+Ghost's and Banshee's engines). Every other player's stays where its object
+is. HALO_H2_SOUND_LOCAL=0 places them all, as before; HALO_H2_SOUND_LOCAL_LOOPS=0
+the loops alone */
+boolean h2_sound_local_loop(
+	long object_index)
+{
+	static long logged_object = NONE;
+	static int loops = -1;
+	short local_player_index;
+
+	if (loops < 0)
+		loops = setting("HALO_H2_SOUND_LOCAL_LOOPS", 1) != 0;
+	if (!h2_sound_globals.loaded || object_index == NONE || !local_unplaced || !loops)
+		return FALSE;
+	local_player_index = object_local_player(object_index);
+	if (local_player_index != NONE && local_log && logged_object != object_index)
+	{
+		logged_object = object_index;
+		platform_log("h2 sound: %s's loops play unplaced: local player %d's own",
+			tag_get_name(object_get(object_index)->definition_index), (int)local_player_index);
+	}
+	return local_player_index != NONE;
 }
 
 boolean h2_sound_gain_impulses(void)
@@ -5158,6 +5204,15 @@ static void h2_sound_classes_halo2(boolean halo2)
 				if (classes.preemption[i] >= 0 && classes.preemption[i] < 10000)
 					definition->preemption_time = classes.preemption[i];
 				definition->priority = classes.priority[i];
+				/* the class's reverb send: this engine's channels send
+				(1 - wet_gain) halved, so at most -6 dB; Halo 2's are
+				decibels (HALO_H2_SOUND_REVERB_SEND=0 keeps Halo 1's) */
+				if (setting("HALO_H2_SOUND_REVERB_SEND", 1))
+				{
+					float send = classes.reverb_db[i] <= -64.f ? 0.f : (float)pow(10.0, classes.reverb_db[i] / 20.0);
+
+					definition->wet_gain = send >= 0.5f ? 0.f : 1.f - 2.f * send;
+				}
 			}
 		}
 		else

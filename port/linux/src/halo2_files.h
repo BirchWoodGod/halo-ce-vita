@@ -51,10 +51,26 @@ and one of its own levels */
 int halo3_files_folder(char *path, unsigned long size);
 int halo3_files_local(void);
 
+/* Halo 3: ODST's the same way (its halo3odst id; not on the Play list):
+the data root's maps_halo3odst, else MCC's own halo3odst/maps; a folder
+counts once it holds a Halo 3 shared.map and one of ODST's own levels.
+ODST's maps are Halo 3's engine's, so Halo 3 mode plays them: with ODST's
+id picked, halo3_files_folder (and _missing) give ODST's folder, and
+halo3_files_local is 0 (the mode's maps_halo3 paths always translated) */
+#define HALO3ODST_FILES_MODE_ID "halo3odst"
+#define HALO3ODST_FILES_FOLDER "maps_halo3odst"
+#define HALO3ODST_FILES_MCC_FOLDER "halo3odst/maps"
+int halo3odst_files_picked(void);
+int halo3odst_files_folder(char *path, unsigned long size);
+const char *halo3odst_files_missing(void);
+
 /* what the found folder lacks that the game uses, by file name (", "
 between; "" for nothing, or no folder): mainmenu.map (MCC's Halo 3 has
 none), textures.dat (MCC's Halo 2's level textures). Logged as it is found */
 const char *halo2_files_missing(void);
 const char *halo3_files_missing(void);
+
+/* the next ask looks again (a download of MCC's files just put them in) */
+void halo2_files_forget(void);
 
 #endif

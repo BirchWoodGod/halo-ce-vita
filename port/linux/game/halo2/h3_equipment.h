@@ -41,6 +41,11 @@ short h3_equipment_gather(
 	long pickup_tag,
 	long *deployed_tag);
 
+/* (the level's make) whether a pickup of this name ("bubbleshield_equipment")
+was gathered: the level makes it to carry and deploy */
+boolean h3_equipment_pickup_known(
+	char const *pickup_name);
+
 /* (the level's make) whether what a kind deploys is made with its own
 collision model (the deployable cover: it stops units and shots) */
 boolean h3_equipment_deployed_collides(

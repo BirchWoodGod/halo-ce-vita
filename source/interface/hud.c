@@ -1175,6 +1175,7 @@ static boolean hud_player_name_in_sight(
 static real hud_player_name_enemy_range(
 	void)
 {
+	HALO2({ /* port: a Halo 2 level's sensor reach, Halo 2's HUD globals' (h2_hud.c) */ int h2_hud_motion_sensor(real *range, real *minimum_speed); real h2_range; if (h2_hud_motion_sensor(&h2_range, NULL)) return h2_range; })
 	return hud_globals ? hud_globals->defaults.motion_sensor_range : 0.0f;
 }
 
@@ -1361,6 +1362,18 @@ static void hud_draw_player_names(
 }
 
 #endif /* HALO_CONSOLE_NO_PLAYER_NAMES */
+
+/* port: on a Halo 2 level the player under the reticle has his name over his
+head, as Halo 2 draws it (red for an enemy), not in the Halo CE spot a sixth
+of the way down the screen (game_engine.c). FALSE: not a Halo 2 level, or no
+names drawn in this build (the engine's line then) */
+HALO2(boolean hud_h2_draw_aimed_player_name(long player_index) { extern unsigned char h2_rules_level(void); long viewer_index = local_player_get_player_index(render.local_player_index); if (!h2_rules_level() || viewer_index == NONE || player_index == NONE || player_get(player_index)->unit_index == NONE) return FALSE;)
+#ifndef HALO_CONSOLE_NO_PLAYER_NAMES
+HALO2(hud_draw_player_name(player_index, player_get(player_index)->team_index == player_get(viewer_index)->team_index, FALSE, 25.0f); return TRUE;)
+#else
+HALO2(return FALSE;)
+#endif
+HALO2(})
 
 static void temporary_hud_draw(
 	void)

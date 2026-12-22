@@ -3254,7 +3254,7 @@ boolean weapon_update(
 
 		if (weapon->weapon.overcharged==0.0f)
 		{
-			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND);
+			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND); HALO2({ extern real h2_weapon_heat_loss(long weapon_index, real heat_loss); /* port: Halo 2's slower heat loss while overheated (h2_burst.c) */ heat_loss= h2_weapon_heat_loss(weapon_index, heat_loss); })
 
 			if (weapon_definition->weapon.age_heat_recovery_penalty>0.0f)
 			{
@@ -3423,6 +3423,7 @@ boolean weapon_update(
 		{
 			SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, TRUE);
 		}
+		HALO2({ extern void h2_burst_trigger_note(long, short, boolean); /* port: Halo 2 keeps a press made during a soft fire recovery (h2_burst.c) */ h2_burst_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); })
 		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging); /* port: spec h3/data-weapons.md DW-13, DW-18 (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); if (h3_spec_weapon_discharge(weapon_index, trigger_index, triggers_down[trigger_index], trigger->state == _trigger_charging || trigger->state == _trigger_charged)) triggers_down[trigger_index] = FALSE; })
 
 		if (trigger->ejection_port_position>0.0f)

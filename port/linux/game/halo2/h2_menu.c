@@ -89,7 +89,12 @@ skin's words' height below the one before.
 #include "interface/ui_widget.h"
 #include "game/players.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h"
+#include "network_rules.h"
 #include "../../src/p2p.h"
+#include "../../src/delta_services/delta_services.h"
+#include "../../src/delta_services/delta_social.h"
+#include "../../src/delta_services/adapters/delta_adapters.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
@@ -1051,9 +1056,13 @@ enum
 	_h2_menu_dialog_campaign = 0,
 	_h2_menu_dialog_media,
 	_h2_menu_dialog_modes,
+	/* (Xbox Live's FRIENDS: the Delta profile's friends, ark_halo2.c) */
+	_h2_menu_dialog_friends,
 };
 static short h2_menu_dialog;
 static char h2_menu_target[32];
+/* (the friends count last logged) */
+static int h2_menu_friends_said = -100;
 /* (the words of Halo 2's own menu are its map's language - MCC's English -:
 these rows and dialogs in that language too, never a mix; T's otherwise) */
 static boolean h2_menu_words_english;
@@ -1549,6 +1558,8 @@ main menu faint behind a dialog, a dialog fading in as it opens) */
 static real h2_menu_fade = 1.0f;
 /* (menu round 2: a bitmap's tint - a player row's bar in its player's colour) */
 static real h2_menu_tint[3] = { 1.0f, 1.0f, 1.0f };
+/* (a lobby row drawn flat, h2_menu_row_flat: its skin's bar left out) */
+static boolean h2_menu_row_bar_hidden;
 
 /* an element's frame and alpha now, its animation `animation` played from
 the screen's opening (and `delay` milliseconds): its keyframes evenly over
@@ -2046,6 +2057,57 @@ static char const *h2_menu_squad_focused(short what)
 	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
 }
 
+/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Bomb is
+Halo 2's Assault here, Territories a King of the Hill variant
+(h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
+and Stalker Oddball's with the ball a player */
+static short h2_menu_game_icon(void)
+{
+	boolean territories_variant(struct game_variant const *variant);
+	struct network_game *game = network_game_get_game();
+	struct game_variant const *variant = game ? &game->variant : NULL;
+
+	switch (variant ? variant->game_engine_index : game_engine_slayer)
+	{
+	case game_engine_slayer:
+		return H2_MENU_GAME_ICON_SLAYER;
+	case game_engine_ctf:
+		return H2_MENU_GAME_ICON_CTF;
+	case game_engine_oddball:
+		return variant->game_engine_variant.oddball.oddball_ball_type != 0 ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
+	case game_engine_king:
+		if (territories_variant(variant))
+			return H2_MENU_GAME_ICON_TERRITORIES;
+		return (game_mode_kind(variant, game_mode_options_get()) & 0x7F) == NETWORK_RULES_MODE_HEADHUNTER ? H2_MENU_GAME_ICON_HEADHUNTER :
+			H2_MENU_GAME_ICON_KING;
+	case game_engine_race:
+		return H2_MENU_GAME_ICON_RACE;
+	case game_engine_bomb:
+		return H2_MENU_GAME_ICON_ASSAULT;
+	default:
+		return H2_MENU_GAME_ICON_UNKNOWN;
+	}
+}
+
+/* the lobby's game type by its icon's: the name of a variant with none of its
+own (this engine's Capture the Flag has none, and read "Slayer") */
+static char const *h2_menu_game_name(void)
+{
+	switch (h2_menu_game_icon())
+	{
+	case H2_MENU_GAME_ICON_SLAYER: return "Slayer";
+	case H2_MENU_GAME_ICON_KING: return "King of the Hill";
+	case H2_MENU_GAME_ICON_RACE: return "Race";
+	case H2_MENU_GAME_ICON_ODDBALL: return "Oddball";
+	case H2_MENU_GAME_ICON_JUGGERNAUT: return "Juggernaut";
+	case H2_MENU_GAME_ICON_HEADHUNTER: return "Headhunter";
+	case H2_MENU_GAME_ICON_CTF: return "Capture the Flag";
+	case H2_MENU_GAME_ICON_ASSAULT: return "Assault";
+	case H2_MENU_GAME_ICON_TERRITORIES: return "Territories";
+	default: return "Custom Game";
+	}
+}
+
 static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned char owner, boolean focused, real x, real y,
 	real alpha, real seconds)
 {
@@ -2074,7 +2136,8 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			focused, in place of the unknown map's) */
 			if (owner < H2_MENU_SCREENS && b->unused > 0 && b->unused - 1 != h2_menu_pane(owner))
 				continue;
-			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "load_level_load_level")) && h2_menu_item_picture(owner))
+			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "temp_map_mp_") || strstr(b->tag, "load_level_load_level")) &&
+				!b->unused && h2_menu_item_picture(owner))
 				continue;
 			/* (the campaign pause's icon: an objective's each, drawn with them) */
 			if ((owner == H2_MENU_SCREEN_SP_PAUSE || owner == H2_MENU_SCREEN_MP_PAUSE) && h2_menu_xbox() && strstr(b->tag, "live_icons"))
@@ -2111,6 +2174,11 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			- only when its rows do not all fit; every row is drawn here
 			below that many) */
 			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "network_squad_br_arrows") && h2_menu_lobby_rows_fit())
+				continue;
+			if (h2_menu_row_bar_hidden && strstr(b->tag, "item_background"))
+				continue;
+			/* (the lobby's game type icon: its game's alone) */
+			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "mp_games2") && b->frame != h2_menu_game_icon())
 				continue;
 			/* (the lobby's card: the game's map's own picture in the unknown
 			map's place, read from the player's map - h2_map_picture.c) */
@@ -2411,8 +2479,36 @@ static void h2_menu_row_fill(struct h2_menu_frame const *frame, unsigned char ow
 	}
 }
 
+/* a lobby row on the Xbox's files: its player's colour over what is behind it
+at 100/255, flat - the retail lobby's red row 80 37 49 and blue row 26 35 103
+over 8 22 41, of its team colours 193 62 62 and 54 57 201 -, in its bar's
+place */
+static void h2_menu_row_flat(struct h2_menu_frame const *frame, unsigned char owner, real x, real y, unsigned long rgb)
+{
+	struct bitmap_data *white = h2_menu_white();
+	struct h2_menu_file const *f = h2_menu.file;
+	long k;
+
+	for (k = 0; white && k < f->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap const *b = &f->bitmaps[k];
+		real left = x + (real)b->x, top = y + (real)b->y + (real)b->height * (b->scale[1] > 0.0f ? b->scale[1] : 1.0f);
+
+		if (b->owner != owner || !strstr(b->tag, "item_background"))
+			continue;
+		h2_menu_quad(white, frame->x + left * frame->scale, frame->y - top * frame->scale,
+			frame->x + (left + (real)b->width * (b->scale[0] > 0.0f ? b->scale[0] : 1.0f)) * frame->scale,
+			frame->y - (y + (real)b->y) * frame->scale, 0.0f, 0.0f, 1.0f, 1.0f,
+			h2_menu_color(100.0f / 255.0f * h2_menu_fade, (real)((rgb >> 16) & 0xFF) / 255.0f, (real)((rgb >> 8) & 0xFF) / 255.0f,
+				(real)(rgb & 0xFF) / 255.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+		h2_menu_row_bar_hidden = TRUE;
+		return;
+	}
+}
+
 static void h2_menu_tint_clear(void)
 {
+	h2_menu_row_bar_hidden = FALSE;
 	h2_menu_tint[0] = h2_menu_tint[1] = h2_menu_tint[2] = 1.0f;
 }
 
@@ -3026,7 +3122,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
-		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : "Slayer");
+		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : h2_menu_game_name());
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
 	}
@@ -3107,9 +3203,8 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				real x = (real)lobby->player_x, y = (real)lobby->player_y + (real)lobby->player_step * (real)row;
 				long t;
 
-				/* (menu round 2, the Xbox's: the row's bar in its player's
-				primary colour - its team's in a team game -, its name white,
-				as the retail game's rows) */
+				/* (the Xbox's: the row its player's primary colour - its team's
+				in a team game -, its name white, as the retail game's rows) */
 				if (h2_menu_xbox() && h2_emblem_ready())
 				{
 					struct h2_emblem worn;
@@ -3125,8 +3220,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 						unsigned long rgb = game->variant.universal_variant.teams ? h2_emblem_team_rgb((short)player->team_index) :
 							h2_emblem_color_rgb((short)worn.colors[0]);
 
-						h2_menu_row_fill(frame, owner, x, y, rgb);
-						h2_menu_tint_set(rgb);
+						h2_menu_row_flat(frame, owner, x, y, rgb);
 					}
 					red = green = blue = 1.0f;
 				}
@@ -4347,6 +4441,37 @@ static void h2_menu_campaign_refresh(short screen)
 	shown->item_count = 0;
 	/* (MEDIA's and EXTRAS' dialogs: CAMPAIGN OPTIONS' look, their own
 	header and items) */
+	/* (Xbox Live's FRIENDS: a row a friend - their Delta Tag, what they're
+	doing below it -, or one row saying why there are none) */
+	if (h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		struct ark_menu_live live;
+		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), rows = found > 0 ? found : 1;
+
+		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("FRIENDS"));
+		/* (the player first: their name, and Delta's line for them -
+		signed in or not, friends on, the playlist - beside it) */
+		ark_halo2_menu_live(player_models_first_profile(), &live);
+		snprintf(shown->items[count], sizeof(shown->items[0]), "%s", live.player.name);
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
+		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
+		count++;
+		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
+		{
+			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
+			snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "friend:%s", found > 0 ? friends[k].handle : "");
+			snprintf(shown->descriptions[count], sizeof(shown->descriptions[0]), "%s", friends[k].status);
+			count++;
+		}
+		shown->item_count = count;
+		if (found != h2_menu_friends_said)
+		{
+			h2_menu_friends_said = found;
+			platform_log("h2 menu: friends: %d (%s)", found, found >= 0 ? "Delta" : delta_service_result_text(found));
+		}
+		return;
+	}
 	if (h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		snprintf(shown->header, sizeof(shown->header), "%s",
@@ -4620,6 +4745,80 @@ static void h2_menu_choose_rename(void)
 		;
 }
 
+/* (Xbox Live's FRIENDS) A on a friend's row: their game joined the way an
+invite is - the site hands out its invite, Halo 2 mode's invite join takes
+it, the host's map files checked as for any invite (halo2_mode.c) -, or a
+plain line why not: the title they play ("Playing Halo 3"),
+"They're offline.", the site's reason (delta_social.h) */
+static struct
+{
+	boolean on;
+	unsigned long since;
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+} h2_menu_friend_join;
+
+static void h2_menu_error_open(char const *text);
+
+/* (the site's answer, not heard in this long: a plain line) */
+#define H2_MENU_FRIEND_JOIN_WAIT 15000
+
+static void h2_menu_friend_choose(char const *id)
+{
+	char line[H2_MENU_DESCRIPTION];
+	char const *handle = !strncmp(id, "friend:", 7) ? id + 7 : "";
+	int answer;
+
+	/* (the placeholder row - none yet, loading, not signed in -, or a
+	join already asked) */
+	if (!handle[0] || h2_menu_friend_join.on)
+	{
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
+	answer = ark_halo2_menu_join(handle, line, sizeof(line));
+	platform_log("h2 menu: friends: %s chosen: %s%s%s", handle, delta_service_result_text(answer), line[0] ? ": " : "",
+		line);
+	if (answer != DELTA_SERVICE_WAITING)
+	{
+		h2_menu_error_open(line[0] ? line : "Can't join right now.");
+		return;
+	}
+	h2_menu_friend_join.on = TRUE;
+	h2_menu_friend_join.since = system_milliseconds();
+	snprintf(h2_menu_friend_join.handle, sizeof(h2_menu_friend_join.handle), "%s", handle);
+	h2_menu_sound(_h2_menu_sound_forward);
+}
+
+/* (each frame) that join's answer: the invite joined, or the line why */
+static void h2_menu_friend_join_update(void)
+{
+	boolean halo2_mode_join_invite(char const *link, int open);
+	char link[192], line[H2_MENU_DESCRIPTION];
+	int answer;
+
+	if (!h2_menu_friend_join.on)
+		return;
+	answer = ark_halo2_menu_join_answer(link, sizeof(link), line, sizeof(line));
+	if (answer == DELTA_SERVICE_WAITING && system_milliseconds() - h2_menu_friend_join.since < H2_MENU_FRIEND_JOIN_WAIT)
+		return;
+	h2_menu_friend_join.on = FALSE;
+	if (answer != DELTA_SERVICE_OK)
+	{
+		platform_log("h2 menu: friends: %s's game not joined: %s", h2_menu_friend_join.handle,
+			line[0] ? line : "no answer");
+		h2_menu_error_open(answer == DELTA_SERVICE_WAITING || !line[0] ? "Can't join right now." : line);
+		return;
+	}
+	/* (Halo 2 mode's invite join, as an invite opened from outside) */
+	if (!halo2_mode_join_invite(link, 0))
+	{
+		platform_log("h2 menu: friends: %s's game: the invite join didn't start", h2_menu_friend_join.handle);
+		h2_menu_error_open("Can't join right now.");
+		return;
+	}
+	platform_log("h2 menu: friends: joining %s's game", h2_menu_friend_join.handle);
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4648,6 +4847,11 @@ static void h2_menu_choose(short screen, long item)
 	}
 	/* (a dialog's item: Halo 2's menu left for this engine's main menu, that
 	screen opened over it) */
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		h2_menu_friend_choose(id);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2_menu_dialog_items); k++)
@@ -5627,6 +5831,25 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad.states[0][0] = 0;
 		rows = 1;
 	}
+	/* (Delta: the profile's FRIENDS last, how many are on in its name;
+	ark_halo2.c) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS)
+	{
+		struct delta_social_summary summary;
+
+		delta_social_summarize(&summary);
+		if (summary.state == DELTA_SERVICE_OK && summary.friends)
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s (%d ONLINE)", h2_menu_words("FRIENDS"), summary.online);
+		else
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
+		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
+		h2_menu_squad.games[rows] = NONE;
+		h2_menu_squad.maps[rows][0] = 0;
+		h2_menu_squad.type_words[rows][0] = 0;
+		h2_menu_squad.states[rows][0] = 0;
+		rows++;
+	}
 	return rows;
 }
 
@@ -5769,6 +5992,14 @@ static void h2_menu_squad_choose(long item)
 	{
 		struct p2p_lobby_entry const *entry;
 
+		/* (FRIENDS: the Delta friends, in CAMPAIGN OPTIONS' look) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_friends"))
+		{
+			h2_menu_dialog = _h2_menu_dialog_friends;
+			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+			return;
+		}
 		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 		{
 			h2_menu_sound(_h2_menu_sound_error);
@@ -5954,6 +6185,8 @@ static void h2_menu_update(unsigned long now)
 
 	if (h2_menu.leaving)
 		return;
+	/* (FRIENDS: a friend's join, its answer) */
+	h2_menu_friend_join_update();
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)
@@ -5993,6 +6226,52 @@ static void h2_menu_update(unsigned long now)
 		{
 			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
 				h2_menu.focus[screen] = k;
+		}
+	}
+	/* (Delta on the main menu: XBOX LIVE's line says who plays, their
+	friends and the playlist, from the Delta services - ark_halo2.c -, a
+	few times a second) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta())
+	{
+		static unsigned long said;
+
+		if (!said || now - said >= 500)
+		{
+			struct ark_menu_live live;
+			long k;
+
+			said = now | 1;
+			for (k = 0; k < s->item_count; k++)
+			{
+				if (!strcmp(s->item_ids[k], "xbox_live"))
+				{
+					static char logged[H2_MENU_DESCRIPTION];
+
+					ark_halo2_menu_live(player_models_first_profile(), &live);
+					ark_halo2_menu_live_line(&live, s->descriptions[k], H2_MENU_DESCRIPTION);
+					if (strcmp(logged, s->descriptions[k]))
+					{
+						snprintf(logged, sizeof(logged), "%s", s->descriptions[k]);
+						platform_log("h2 menu: xbox live: %s", logged);
+					}
+				}
+			}
+		}
+	}
+	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
+made again as the Delta state comes) */
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		static unsigned long made;
+
+		if (!made || now - made >= 500)
+		{
+			made = now | 1;
+			h2_menu_campaign_refresh(screen);
+			count = s->item_count;
+			if (*focus >= count)
+				*focus = count - 1;
 		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
@@ -6656,11 +6935,69 @@ static boolean h2_menu_pregame_up(void)
 		strstr(screen_name, "splitscreen_pregame") || h2_menu_postgame_select_up());
 }
 
-/* a network game joined while Halo 2's main menu level is up - no screen of
-this engine's under it -, its client in the game's pregame */
+/* a network game joined or hosted while Halo 2's main menu level is up - no
+screen of this engine's under it -, its client in the game's pregame */
 static boolean h2_menu_scene_lobby(void)
 {
-	return h2_menu_scene() && !global_network_game_server_get() && h2_menu_client_state() == 2;
+	return h2_menu_scene() && h2_menu_client_state() == 2;
+}
+
+/* the host's lobby over Halo 2's main menu level left: its game let go, and
+Halo 2's game select over the main menu again */
+static void h2_menu_scene_host_leave(unsigned long now)
+{
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	network_game_accept_remote_connections(FALSE);
+	game_connection_set(_game_connection_local);
+	network_test_request_cancel();
+	h2_menu_split_players_forget();
+	h2_menu.lobby = h2_menu.lobby_seen = FALSE;
+	h2_menu.returning = h2_menu.away = h2_menu.leaving = FALSE;
+	h2_menu.reopen = NONE;
+	h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
+	h2_menu.stack[1] = H2_MENU_SCREEN_GAME_SELECT;
+	h2_menu.depth = 2;
+	h2_menu.closing = NONE;
+	h2_menu.open_time = h2_menu.focus_time = now;
+}
+
+/* (each frame of the host's lobby over Halo 2's main menu level) the other
+controllers' players: A or Start joins one, B takes them out, as this
+engine's own lobby screen does under the ui map */
+static void h2_menu_scene_split_players(void)
+{
+	static boolean held[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	short controller;
+
+	if (!client || !game || !h2_menu_split_player_in(game, 0))
+		return;
+	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+	{
+		struct gamepad_state const *pad = input_has_gamepad(controller) ? input_get_gamepad_state(controller) : NULL;
+		boolean join = pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_binary_button_start]);
+		boolean leave = pad && pad->buttons[_gamepad_analog_button_b];
+		boolean pressed = (join || leave) && !held[controller];
+		boolean in = h2_menu_split_player_in(game, controller);
+
+		held[controller] = join || leave;
+		if (!pressed || in != leave)
+			continue;
+		if (in)
+		{
+			network_game_client_local_player_quit(controller);
+			h2_menu_sound(_h2_menu_sound_back);
+		}
+		else
+		{
+			player_ui_local_player_joined_multiplayer_game(controller);
+			network_game_client_add_player(client, controller);
+			h2_menu_sound(_h2_menu_sound_forward);
+		}
+		platform_log("h2 lobby: split screen player %d %s", controller + 1, in ? "left" : "asked into the game");
+	}
 }
 
 /* (h2_menu_lobby_update) Halo 2's lobby over its main menu level, a game
@@ -6737,7 +7074,11 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_seen = TRUE;
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
 			h2_menu.held[k] = TRUE, h2_menu.next_repeat[k] = system_milliseconds() + H2_MENU_REPEAT_FIRST_MS;
-		platform_log("h2 lobby: shown over this engine's lobby");
+		platform_log("h2 lobby: shown over %s", h2_menu_scene() ? "Halo 2's main menu" : "this engine's lobby");
+		/* (hosted from Halo 2's main menu level: the countdown is held until
+		START GAME, as this engine's lobby holds it) */
+		if (h2_menu_scene_lobby() && global_network_game_server_get())
+			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
 	}
 	if (h2_menu.lobby)
 	{
@@ -6751,6 +7092,8 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_test_step_done(now);
 			platform_log("h2 lobby: start game (the host)");
+			if (h2_menu_scene_lobby())
+				network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
 #ifdef HALO_GAME_BROWSER
 			/* (as START GAME's press: the held countdown let run) */
 			{
@@ -6765,10 +7108,23 @@ static void h2_menu_lobby_update(void)
 		/* (Halo 2's own lobby over its main menu level: its player asked
 		into the game - no screen of this engine's asks for them -, and its
 		B leaves the game, as Halo 2's does) */
-		if (h2_menu_scene_lobby())
+		if (h2_menu_scene_lobby() && !global_network_game_server_get())
 		{
 			h2_menu_scene_lobby_update(now);
 			return;
+		}
+		/* (its host's: the tabs below, B back to the game select, and the
+		other pads' players) */
+		if (h2_menu_scene_lobby())
+		{
+			if (h2_menu_pressed(_h2_menu_back, now))
+			{
+				h2_menu_sound(_h2_menu_sound_back);
+				platform_log("h2 lobby: the hosted game left from Halo 2's main menu");
+				h2_menu_scene_host_leave(now);
+				return;
+			}
+			h2_menu_scene_split_players();
 		}
 		/* (menu round 5: a party's joiner has no tabs - h2_menu_lobby_contents) */
 		if (h2_menu_lobby_joiner(global_network_game_server_get() != NULL))
@@ -6788,6 +7144,8 @@ static void h2_menu_lobby_update(void)
 			h2_menu_sound(_h2_menu_sound_forward);
 			platform_log("h2 lobby: start game (%s)", h2_menu.game_kind == 0 ? "split screen" : "the host");
 			h2_menu.lobby_again = FALSE;
+			if (h2_menu_scene_lobby() && global_network_game_server_get())
+				network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
 #ifdef HALO_GAME_BROWSER
 			/* (the Chupathingy menus' lobby under this one takes no pad
 			presses while this lobby is up - its hidden rows were moved by
@@ -6805,6 +7163,11 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_sound(_h2_menu_sound_forward);
 			platform_log("h2 lobby: game setup: the lobby left for the game select");
+			if (h2_menu_scene_lobby())
+			{
+				h2_menu_scene_host_leave(now);
+				return;
+			}
 			h2_menu.reopen = H2_MENU_SCREEN_GAME_SELECT;
 			/* (as this engine's lobby's Back does: "net game unjoin
 			player", then back) */
@@ -7727,6 +8090,9 @@ enum
 	H2_PCR_READ_MILLISECONDS = 250,
 	/* (the time the report is read again for after it opens: the host's last numbers) */
 	H2_PCR_SETTLE_MILLISECONDS = 5000,
+	/* (a report is drawn every frame while it is up: one not drawn for this
+	long belongs to a game that is over) */
+	H2_PCR_STALE_MILLISECONDS = 3000,
 };
 
 static struct
@@ -7736,6 +8102,10 @@ static struct
 	long offset;        /* the first row shown */
 	long focus;         /* the row focused (the pvp page's player) */
 	unsigned long opened, read_time;
+	/* when the report was last drawn: a report not drawn for a while was
+	another game's (the game went on to its lobby and its next game with no
+	frame of this in between to close it) */
+	unsigned long drawn;
 	char said[128];
 	/* B asks first, as Halo 2 does: the question up, its row (0 stay, 1 leave) */
 	boolean asking;
@@ -7958,7 +8328,7 @@ boolean h2_menu_postgame_wanted(void)
 
 boolean h2_menu_postgame_up(void)
 {
-	return h2_pcr.up;
+	return h2_pcr.up && system_milliseconds() - h2_pcr.drawn < H2_PCR_STALE_MILLISECONDS;
 }
 
 /* (game_engine.c, for its own A and B on the scores) what the player chose on
@@ -8631,6 +9001,15 @@ static int h2_menu_postgame_draw_inner(void)
 		}
 		return FALSE;
 	}
+	/* (the last game's report, never closed: a joined player's game goes from
+	its report to the lobby and the next game without a frame here, and the
+	next game's report then showed the last one's rows and page) */
+	if (h2_pcr.up && now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS)
+	{
+		platform_log("h2 pcr: the last game's report closed (last drawn %lu ms ago)", now - h2_pcr.drawn);
+		memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));
+	}
+	h2_pcr.drawn = now;
 	/* (the game's record as it ended: read again for its first seconds, as
 	the host's last numbers come, then kept - a dedicated host goes back to
 	its lobby and on to its next game while this is up, and its players'

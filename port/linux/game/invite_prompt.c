@@ -584,7 +584,8 @@ static void take_opened_link(
 		return;
 #ifdef HALO_HALO2
 	/* (Halo 2 mode: joined from Halo 2's own main menu, no screen of this
-	engine's - halo2_mode.c -: its menu takes the join as its own) */
+	engine's - halo2_mode.c -: its menu takes the join as its own; Halo 3
+	mode's front end likewise, halo2/h3_net.c) */
 	{
 		boolean halo2_mode_join_invite(char const *link, int open);
 

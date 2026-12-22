@@ -1207,16 +1207,147 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 
 /* ---------- private code: the graph */
 
+/* a Halo 3 vehicle's opening and closing poses (its canopy, hatch or foot
+rests), each piece's, kept until every piece's graph is read */
+struct h3v_poses
+{
+	struct h2w_samples opening[H3V_MAXIMUM_PIECES], closing[H3V_MAXIMUM_PIECES];
+};
+
+/* whether a Halo 3 animation's name ends in the state ("combat:opening",
+"any:any:opening", "combat:any:opening": the pieces' graphs differ) */
+H2_ALIGN static boolean h3v_name_ends(char const *name, char const *state)
+{
+	char const *last = strrchr(name, ':');
+
+	return !strcmp(last ? last + 1 : name, state);
+}
+
+/* Halo 3 keeps an empty vehicle at the last frame of its "opening" (the
+Banshee's canopy up and wings parked, the Hornet's canopy up, the tanks'
+hatches open, the Mongoose's foot rests out), plays "closing" from its start
+when a rider takes a seat that controls it and "opening" from its start when
+he leaves. Both are base poses, and the model's own default pose is neither
+for certain, so the two are made one overlay over the default pose: every
+piece's closing (each padded to the longest with its last frame), then every
+piece's opening, each node's turn and place from its default. Its frame is
+the hatch function's (h2_vehicle_boost.c, has_hatch 3: the closing's frames
+then the opening's). A node one of the two does not move stands at its
+default there, as a base animation leaves it */
+H2_ALIGN static void h3v_poses_make(struct h2w_graph *graph, struct h2v_vehicle *v, struct h3v_poses const *poses, long piece_count)
+{
+	struct h2w_samples o;
+	struct h2w_animation *a;
+	long closing_frames = 0, opening_frames = 0, p, n, f, moved = 0;
+
+	for (p = 0; p < piece_count; p++)
+	{
+		if (poses->opening[p].frames < 1 || poses->closing[p].frames < 1)
+			continue;
+		closing_frames = MAX(closing_frames, poses->closing[p].frames);
+		opening_frames = MAX(opening_frames, poses->opening[p].frames);
+	}
+	if (!closing_frames || graph->animation_count >= H2W_MAXIMUM_ANIMATIONS || v->hatch_count >= 2)
+		return;
+	memset(&o, 0, sizeof(o));
+	o.frames = closing_frames + opening_frames;
+	for (p = 0; p < piece_count; p++)
+	{
+		struct h2w_samples const *closing = &poses->closing[p], *opening = &poses->opening[p];
+
+		if (opening->frames < 1 || closing->frames < 1)
+			continue;
+		for (n = 0; n < graph->node_count; n++)
+		{
+			if ((closing->rotation[n] || opening->rotation[n]) && !o.rotation[n] &&
+				(o.rotation[n] = malloc(sizeof(float) * 4 * (size_t)o.frames)) != NULL)
+			{
+				float rest[9], rest_t[9];
+				boolean turned = FALSE;
+
+				h2v_quaternion_matrix(v->model.nodes[n].rotation, v->convention, rest);
+				h2v_matrix_transpose(rest, rest_t);
+				for (f = 0; f < o.frames; f++)
+				{
+					struct h2w_samples const *from = f < closing_frames ? closing : opening;
+					long at = MIN(f < closing_frames ? f : f - closing_frames, from->frames - 1);
+					float r[9];
+					float *q = o.rotation[n] + 4 * f;
+
+					if (from->rotation[n])
+						h2v_quaternion_matrix(from->rotation[n] + 4 * at, v->convention, r);
+					else
+						memcpy(r, rest, sizeof(r));
+					h2v_matrix_multiply(r, rest_t, r);
+					h2v_matrix_quaternion(r, v->convention, q);
+					if (fabsf(q[3]) < 0.99999f)
+						turned = TRUE;
+				}
+				if (turned)
+					o.rotation_animated[n] = TRUE, moved++;
+				else
+					free(o.rotation[n]), o.rotation[n] = NULL;
+			}
+			if ((closing->translation[n] || opening->translation[n]) && !o.translation[n] &&
+				(o.translation[n] = malloc(sizeof(float) * 3 * (size_t)o.frames)) != NULL)
+			{
+				float const *rest = v->model.nodes[n].translation;
+				boolean shifted = FALSE;
+
+				for (f = 0; f < o.frames; f++)
+				{
+					struct h2w_samples const *from = f < closing_frames ? closing : opening;
+					long at = MIN(f < closing_frames ? f : f - closing_frames, from->frames - 1);
+					int c;
+
+					for (c = 0; c < 3; c++)
+					{
+						float d = from->translation[n] ? from->translation[n][3 * at + c] - rest[c] : 0.0f;
+
+						o.translation[n][3 * f + c] = d;
+						if (fabsf(d) > 1e-4f)
+							shifted = TRUE;
+					}
+				}
+				if (shifted)
+					o.translation_animated[n] = TRUE, moved++;
+				else
+					free(o.translation[n]), o.translation[n] = NULL;
+			}
+		}
+	}
+	a = &graph->animations[graph->animation_count];
+	if (moved && h2w_animation_make(graph, &v->model, &o, _animation_overlay, "0:hatch", a))
+	{
+		a->slot = NONE;
+		a->sound = a->graph_sound = NONE;
+		a->second_key_frame = NONE;
+		v->has_screen[graph->animation_count] = FALSE;
+		v->hatches[v->hatch_count++] = (short)graph->animation_count;
+		graph->animation_count++;
+		v->physics.has_hatch = 3;
+		v->physics.hatch_seconds[0] = (float)closing_frames / 30.0f;
+		v->physics.hatch_seconds[1] = (float)opening_frames / 30.0f;
+		platform_log("h3 vehicles: %s: its closing (%ld frames) and opening (%ld frames) one overlay over its default pose, %ld node tracks",
+			v->name, closing_frames, opening_frames, moved);
+	}
+	h2w_samples_free(&o);
+}
+
 /* the vehicle's graph: each piece's jmad through the Halo 3 source, every
 base and overlay animation decoded and turned into the unturned rig as
 h2v_graph_make turns Halo 2's (the same arithmetic over the source's reads) */
 H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_cache *cache, struct h2v_vehicle *v, struct h3v_vehicle *h3)
 {
 	struct h2w_graph *graph = calloc(1, sizeof(*graph));
+	struct h3v_poses *poses = getenv("HALO_H3_VEHICLE_POSES") && !atoi(getenv("HALO_H3_VEHICLE_POSES")) ? NULL : calloc(1, sizeof(*poses));
 	long n, p;
 
 	if (!graph)
+	{
+		free(poses);
 		return NULL;
+	}
 	graph->node_count = v->model.node_count;
 	for (n = 0; n < graph->node_count; n++)
 	{
@@ -1433,7 +1564,19 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 				}
 			}
 			graph->animation_count++;
-			if (type == 0 && (!strcmp(h3_name, "combat:opening") || !strcmp(h3_name, "combat:closing")) && !getenv("HALO_H2_NO_HATCH"))
+			/* (its opening and closing: kept for h3v_poses_make; HALO_H3_VEHICLE_POSES=0: as before - the Banshee's, the
+			Mongoose's and the Scorpion's opening alone, played while a rider gets in or out and shut otherwise) */
+			if (poses && type == 0 && (h3v_name_ends(h3_name, "opening") || h3v_name_ends(h3_name, "closing")) && !getenv("HALO_H2_NO_HATCH"))
+			{
+				struct h2w_samples *to = h3v_name_ends(h3_name, "opening") ? &poses->opening[p] : &poses->closing[p];
+
+				if (!to->frames)
+				{
+					*to = kept;
+					memset(&kept, 0, sizeof(kept));
+				}
+			}
+			else if (!poses && type == 0 && (!strcmp(h3_name, "combat:opening") || !strcmp(h3_name, "combat:closing")) && !getenv("HALO_H2_NO_HATCH"))
 			{
 				boolean closing = !strcmp(h3_name, "combat:closing");
 
@@ -1450,6 +1593,16 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 			h2w_samples_free(&kept);
 		}
 		h3_animation_source_close(opened);
+	}
+	if (poses)
+	{
+		h3v_poses_make(graph, v, poses, h3->piece_count);
+		for (p = 0; p < H3V_MAXIMUM_PIECES; p++)
+		{
+			h2w_samples_free(&poses->opening[p]);
+			h2w_samples_free(&poses->closing[p]);
+		}
+		free(poses);
 	}
 	platform_log("h3 vehicles: %s: its graph Halo 3's, %ld nodes, %ld animations", v->name, graph->node_count, graph->animation_count);
 	if (getenv("HALO_H2_DEBUG"))

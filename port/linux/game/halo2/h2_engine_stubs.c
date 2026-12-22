@@ -260,13 +260,6 @@ void scene_pack_ce_close(struct scene_pack_ce *ce)
 	(void)ce;
 }
 
-/* (port/linux/game/ragdolls.c) */
-boolean ragdolls_object_has_pose(long object_index)
-{
-	(void)object_index;
-	return 0;
-}
-
 /* (port/linux/game/player_cosmetics.c's, which this build has not: the
 game's own eighteen colours only) a profile's colour as chosen, NONE for
 random */
@@ -384,14 +377,6 @@ int halo_file_identity(const char *xbox_path, unsigned long *size, unsigned long
 void halo_custom_edition_memory_free(void *address)
 {
 	(void)address;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-void h2_jolt_hull_push(long vehicle_index, union real_vector3d const *acceleration, union real_vector3d const *turning)
-{
-	(void)vehicle_index;
-	(void)acceleration;
-	(void)turning;
 }
 
 /* (port/linux/src/fsb_celt.c) */
@@ -595,20 +580,6 @@ unsigned long render_interpolation_frame_number(void)
 	return 0;
 }
 
-/* (port/linux/game/ragdolls.c) */
-boolean ragdolls_object_ragdolled(long object_index)
-{
-	(void)object_index;
-	return 0;
-}
-
-/* (port/linux/game/ragdolls.c) */
-boolean ragdolls_object_awake(long object_index)
-{
-	(void)object_index;
-	return 0;
-}
-
 /* (source/items/projectiles.c) */
 void projectile_attach_at(long projectile_index, long object_index, short node_index, union real_point3d const *position)
 {
@@ -780,44 +751,6 @@ BOOL halo_d3d_index_buffer_place(void *buffer, void *indices)
 void* halo_custom_edition_memory_alloc(unsigned long bytes)
 {
 	(void)bytes;
-	return 0;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-boolean h2_jolt_hull_touching(long vehicle_index)
-{
-	(void)vehicle_index;
-	return 0;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-boolean h2_jolt_hull_of(long object_index)
-{
-	(void)object_index;
-	return 0;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-void h2_jolt_hull_kick(long vehicle_index, union real_vector3d const *acceleration, union real_vector3d const *turning)
-{
-	(void)vehicle_index;
-	(void)acceleration;
-	(void)turning;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-void h2_jolt_hull_center(long vehicle_index, union real_point3d *center)
-{
-	(void)vehicle_index;
-	(void)center;
-}
-
-/* (port/linux/game/h2_jolt_hull.c) */
-boolean h2_jolt_hull_begin(long vehicle_index, struct h2vp_definition const *d, struct physics_definition const *physics)
-{
-	(void)vehicle_index;
-	(void)d;
-	(void)physics;
 	return 0;
 }
 

@@ -704,7 +704,7 @@ void game_time_update(
 						none of the game's) */
 						ragdolls_tick();
 #endif
-						HALO2({ void h2_phantoms_tick(void); void h2_explosives_tick(void); h2_phantoms_tick(); h2_explosives_tick(); }) render_interpolation_tick();
+						HALO2({ void h2_phantoms_tick(void); void h2_explosives_tick(void); /* port: a Halo 2 level's physics props, then its vehicles' rigid hulls, a tick on (ragdolls_props.c, h2_jolt_hull.c) */ ragdolls_props_tick(); h2_jolt_hulls_tick(); h2_phantoms_tick(); h2_explosives_tick(); }) render_interpolation_tick();
 						game_time_globals->server_time++;
 						game_time_globals->local_time++;
 						/* the distributed netcode's per-tick state */

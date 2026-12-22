@@ -71,6 +71,11 @@ void h3_net_search(boolean on);
 long h3_net_games(struct h3_net_listed *games, long maximum);
 /* a listed game joined (its row of h3_net_games); FALSE if it can't be */
 boolean h3_net_join(long row);
+/* a game joined by its invite's digits from outside the front end (another title's game list, a link opened); FALSE if
+not an invite. Begun once the front end is up; the front end opens the custom games lobby for it once
+h3_net_outside_join_take says so */
+boolean h3_net_join_invite(char const *invite, int open);
+boolean h3_net_outside_join_take(void);
 /* the lobby's players (at most `maximum`), their count */
 long h3_net_players(struct h3_net_player *players, long maximum);
 /* LB / RB: this machine's player on the other team */

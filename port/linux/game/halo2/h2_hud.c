@@ -50,6 +50,8 @@ the screen in four mirrored quarters, dim, red).
 #include "game/game_engine.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/aim_assist.h"
+#include "game/game_allegiance.h"
 #include "interface/hud_definitions.h"
 #include "interface/interface.h"
 #include "interface/hud_draw.h"
@@ -280,6 +282,7 @@ static void h2_hud_pictures_let_go(void);
 void h2_hud_map_unloaded(void)
 {
 	h2_hud_pictures_let_go();
+	h2_font_atlases_let_go();
 	if (h2_hud_loaded.count)
 		platform_log("h2 hud: %ld textures (%lu KB) let go with the map", h2_hud_loaded.count, h2_hud_loaded.bytes / 1024);
 	h2_hud_loaded_discard();
@@ -634,6 +637,83 @@ int h2_hud_motion_sensor(real *range, real *minimum_speed)
 
 /* (game_engine.c) the seconds left of the game's time limit, NONE where it has none */
 long game_engine_time_left_seconds(void);
+
+/* whether the local player's reticle is on a unit's head: the line from his
+eye along his facing passes within a head's width of it */
+static boolean h2_hud_reticle_on_head(short local_player_index, long unit_index, long target_index)
+{
+	real_point3d eye, head;
+	real_vector3d facing, to_head;
+	real along, across_squared;
+
+	if (target_index == NONE || !object_try_and_get(target_index) || object_get_type(target_index) != _object_type_biped)
+		return FALSE;
+	unit_get_camera_position(unit_index, &eye);
+	player_control_get_facing_direction(local_player_index, &facing);
+	unit_get_head_position(target_index, &head);
+	vector_from_points3d(&eye, &head, &to_head);
+	along = dot_product3d(&to_head, &facing);
+	if (along <= 0.0f)
+		return FALSE;
+	across_squared = dot_product3d(&to_head, &to_head) - along * along;
+	return across_squared < 0.12f * 0.12f;
+}
+
+/* whether a friendly unit is under the local player's reticle: in his weapon's
+autoaim range and angle (this engine's aim assist parameters, Halo 2's
+weapon tag's) and in sight. Aim assist itself looks for enemies only. */
+static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	struct weapon_definition const *definition;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_point3d eye;
+	real_vector3d facing;
+	real range, angle;
+
+	if (weapon_index == NONE || !object_try_and_get(weapon_index))
+		return FALSE;
+	definition = weapon_definition_get(object_get(weapon_index)->definition_index);
+	range = definition->weapon.aim_assist_parameters.autoaim_distance;
+	angle = definition->weapon.aim_assist_parameters.autoaim_angle;
+	if (range <= 0.0f || angle <= 0.0f)
+		return FALSE;
+	unit_get_camera_position(unit_index, &eye);
+	player_control_get_facing_direction(local_player_index, &facing);
+	object_iterator_new(&iterator, _object_mask_biped | _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		long index = iterator.index;
+		struct unit_datum *other;
+
+		if (index == unit_index || object->object.parent_object_index == unit_index ||
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			distance_squared3d(&eye, &object->object.bounding_sphere_center) > range * range)
+		{
+			continue;
+		}
+		other = unit_get(index);
+		/* (a vehicle by its driver's side; an empty one is no one's friend) */
+		if (object_get_type(index) == _object_type_vehicle)
+		{
+			long driver = other->unit.driver_object_index;
+
+			if (driver == NONE || driver == unit_index)
+				continue;
+			other = unit_get(driver);
+		}
+		if (game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index) ||
+			(other->unit.player_index == NONE && other->unit.actor_index == NONE))
+		{
+			continue;
+		}
+		if (autoaim_target_within_angle(index, &eye, &facing, unit_index, (double)angle))
+			return TRUE;
+	}
+	return FALSE;
+}
 
 /* the player's state, as Halo 2's flags have it */
 struct h2_hud_state
@@ -1189,9 +1269,14 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	if (strstr(f->bitmap, "hud_reticles"))
 		scale *= 0.5f;
 	/* (an enemy in the weapon's autoaim range - Halo 2's weapon tag's, in
-	the weapon this engine aims with - and cone: the reticle red) */
-	if (strstr(f->bitmap, "hud_reticles") && state->target)
+	the weapon this engine aims with - and cone: the reticle red, and the
+	headshot dot in it with it) */
+	if ((strstr(f->bitmap, "hud_reticles") || strstr(f->bitmap, "weak_spot_reticles")) && state->target)
 		color = 0xFFFF3B30UL, flashing = TRUE;
+	/* (a friend under it - the friendly reticle, its shader Halo 2's green
+	one -: the reticle green) */
+	else if (strstr(f->bitmap, "hud_reticles") && f->shader == H2_HUD_SHADER_GREEN)
+		color = 0xFF3BE03BUL, flashing = TRUE;
 	clip.x0 = 0.0f;
 	clip.x1 = u1;
 	clip.y0 = 0.0f;
@@ -1727,6 +1812,102 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 	h2_hud_font_flush();
 }
 
+/* ---------- the text widgets in Halo 2's own fonts
+
+The text widgets of Halo 2's HUDs all name the default font (their font
+fields 0, every nhdt of the MCC files read): the HUD message font, Conduit.
+Their text is drawn in it from the player's font files at the display's
+pixels (h2_font_atlas_get: the family's size nearest the screen's, a texel
+a pixel), every glyph on whole pixels. Without the font files: the stroke
+font. */
+enum
+{
+	/* (font_table.txt's lines: Halo 2's font ids) */
+	H2_HUD_FONT_SPLIT_SCREEN_MESSAGE = 5,
+	H2_HUD_FONT_FULL_SCREEN_MESSAGE = 6,
+};
+
+/* a text in font `table_index` (its baseline at y, justified at x: 0
+left, 1 centred, 2 right) at the HUD's scale: FALSE not drawn (no font).
+(The HUD's units are the 480 lines' (h2_hud_view_scale); the font is made
+at the display's pixels, halo_screen_pixel_scale, and each glyph put on
+the display's whole pixels) */
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+float halo_screen_pixel_scale(void);
+#else
+#define halo_screen_pixel_scale() 1.0f
+#endif
+
+static boolean h2_hud_text_draw(long table_index, char const *text, real x, real baseline, real scale, long justification, pixel32 color)
+{
+	struct bitmap_data *page = NULL;
+	real pixels = (real)halo_screen_pixel_scale(), unit;
+	struct h2_font_atlas const *atlas;
+	char const *c;
+	real width = 0.0f, pen, line;
+
+	if (!(pixels > 0.0f && pixels < 16.0f))
+		pixels = 1.0f;
+	unit = 1.0f / pixels;
+	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
+		return FALSE;
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+
+		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
+			width += atlas->glyphs[k].advance;
+	}
+	/* (the display's pixels from here on) */
+	x *= pixels;
+	if (justification == 2)
+		x -= width;
+	else if (justification == 1)
+		x -= 0.5f * width;
+	pen = h2_hud_floor(x + 0.5f);
+	line = h2_hud_floor(baseline * pixels + 0.5f);
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+		struct h2_font_atlas_glyph const *g;
+		real gx, gy;
+
+		if (k < 0 || k >= H2_FONT_ATLAS_GLYPHS)
+			continue;
+		g = &atlas->glyphs[k];
+		if (g->width)
+		{
+			gx = h2_hud_floor(pen + g->origin_x + 0.5f);
+			gy = line - h2_hud_floor(g->origin_y + 0.5f);
+			h2_hud_quad_blend(page, gx * unit, gy * unit, (gx + (real)g->width) * unit, (gy + (real)g->height) * unit,
+				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
+				(real)(g->y + g->height) / (real)atlas->height, color, 0);
+		}
+		pen += g->advance;
+	}
+	return TRUE;
+}
+
+/* (the stroke font's places and sizes, measured on MCC's frames) a text
+widget's text in Halo 2's HUD font - its widgets' "default", the font
+table's full screen HUD message font (its split screen one for a split
+screen) - its capitals `cap` units tall, their top at `cap_top`: FALSE not
+drawn */
+static boolean h2_hud_text_draw_capped(char const *text, real x, real cap_top, real cap, real scale, long justification, pixel32 color)
+{
+	long font = local_player_count() > 1 ? H2_HUD_FONT_SPLIT_SCREEN_MESSAGE : H2_HUD_FONT_FULL_SCREEN_MESSAGE;
+	static real caps[2] = { -1.0f, -1.0f };
+	real *font_cap = &caps[font == H2_HUD_FONT_FULL_SCREEN_MESSAGE];
+
+	/* (the font at the size whose capitals are `cap`: its own capitals'
+	height read once) */
+	if (*font_cap < 0.0f)
+		*font_cap = h2_font_cap_height(font);
+	if (*font_cap <= 0.0f)
+		return FALSE;
+	return h2_hud_text_draw(font, text, x, cap_top + cap * scale, scale * cap / *font_cap, justification, color);
+}
+
 /* a scoreboard's string (the variant's name, the time left) in this
 engine's HUD font, justified at the widget's point */
 static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widget const *f, struct h2_hud_state const *state)
@@ -1773,8 +1954,13 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	if (!text[0])
 		return;
 	h2_hud_point(local_player_index, f, &point, &scale);
-	/* (the scoreboard's: the stroke font, 20 units of cap height, its top
-	about 11 units under the widget's point, its right edge 3.5 in - the owner's frames) */
+	/* (the scoreboard's: 20 units of cap height, its top about 11 units
+	under the widget's point, its right edge 3.5 in - the owner's frames) */
+	if (h2_hud_text_draw_capped(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale,
+		20.0f, scale, f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1)))
+	{
+		return;
+	}
 	h2_hud_font_draw(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale, 20.0f * scale,
 		f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1), 0.14f);
 }
@@ -1825,6 +2011,11 @@ static void h2_hud_draw_text(short local_player_index, struct h2_hud_widget cons
 
 		real row = f->text_input == H2_HUD_TEXT_OTHER_SCORE ? 36.0f : 0.0f;
 
+		if (h2_hud_text_draw_capped(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
+			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, score ? 20.0f : 22.4f, scale, f->justification, color))
+		{
+			return;
+		}
 		h2_hud_font_draw(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
 			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, (score ? 20.0f : 22.4f) * scale, f->justification, color, 0.0f);
 	}
@@ -2448,6 +2639,10 @@ static struct
 	up, singular quantity, plural quantity, switch-to, switch-to from ai),
 	their glyphs kept (the private-use characters MCC's font draws as the
 	buttons and the weapons' pictures); "" none */
+	/* the dead player's state lines (the pack's strings of the names in
+	h2_hud_state_names: "Respawn in #local_spawn_time", the lives left);
+	"" none */
+	wchar_t state_text[3][64];
 	long weapon_count;
 	struct h2_hud_mp_weapon
 	{
@@ -2568,6 +2763,9 @@ static void h2_hud_mp_text_glyphs(char const *words, wchar_t *out, long out_coun
 
 /* the events read from a cache that has the multiplayer globals (FALSE: it
 has not) */
+/* the names of the dead player's state lines read (h2_hud_mp.state_text) */
+static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single" };
+
 static boolean h2_hud_mp_read(struct h2_cache *cache)
 {
 	static unsigned long const block_offsets[H2_HUD_EVENTS_KINDS] = { 0x98, 0xA0, 0xA8, 0xB0, 0xB8, 0xC8, 0xD8, 0xE0, 0xE8 };
@@ -2692,7 +2890,8 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 	}
 	/* their texts (the pack's strings with their ids), and the teams' names */
 	h2_hud_mp.team_names[0][0] = h2_hud_mp.team_names[1][0] = 0;
-	left = wanted_count + 2;
+	memset(h2_hud_mp.state_text, 0, sizeof(h2_hud_mp.state_text));
+	left = wanted_count + 2 + (long)NUMBEROF(h2_hud_state_names);
 	for (index = 0, misses = 0; left > 0 && index < 8192 && misses < 64; index++)
 	{
 		unsigned long id = 0xFFFFFFFFUL;
@@ -2707,6 +2906,20 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 			continue;
 		}
 		misses = 0;
+		/* (the dead player's state lines, by their string ids' names) */
+		{
+			char name[48];
+			long n;
+
+			if (id != 0xFFFFFFFFUL && h2_cache_string(cache, id, name, sizeof(name)) && !strncmp(name, "state_", 6))
+			{
+				for (n = 0; n < (long)NUMBEROF(h2_hud_state_names); n++)
+				{
+					if (!strcmp(name, h2_hud_state_names[n]) && !h2_hud_mp.state_text[n][0])
+						h2_hud_mp_text(words, h2_hud_mp.state_text[n], NUMBEROF(h2_hud_mp.state_text[n])), left--;
+				}
+			}
+		}
 		/* (the teams' names: the strings named red and blue) */
 		if (!strcmp(words, "Red Team") && !h2_hud_mp.team_names[0][0])
 			h2_hud_mp_text(words, h2_hud_mp.team_names[0], NUMBEROF(h2_hud_mp.team_names[0])), left--;
@@ -2817,6 +3030,48 @@ static void h2_hud_mp_load(void)
 	}
 }
 
+/* (game_engine.c) a dead player's line on a Halo 2 level, as Halo 2 writes
+it: "Respawn in 3" (its pack's state_respawning_soon, #local_spawn_time the
+seconds left; Halo 2's own words where the pack has none, the Xbox's files).
+FALSE: not a Halo 2 level (the engine's line then) */
+boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count)
+{
+	wchar_t number[16];
+	wchar_t const *text;
+	long i, n = 0;
+
+	if (!h2_hud_motion_sensor(NULL, NULL) || out_count < 2)
+		return FALSE;
+	h2_hud_mp_load();
+	text = h2_hud_mp.state_text[0][0] ? h2_hud_mp.state_text[0] : L"Respawn in #local_spawn_time";
+	{
+		char digits[16];
+		long k;
+
+		snprintf(digits, sizeof(digits), "%ld", seconds < 0 ? 0 : seconds);
+		for (k = 0; digits[k] && k < (long)NUMBEROF(number) - 1; k++)
+			number[k] = (wchar_t)digits[k];
+		number[k] = 0;
+	}
+	for (i = 0; text[i] && n < out_count - 1; i++)
+	{
+		static wchar_t const token[] = L"#local_spawn_time";
+
+		if (!wcsncmp(text + i, token, NUMBEROF(token) - 1))
+		{
+			long k;
+
+			for (k = 0; number[k] && n < out_count - 1; k++)
+				out[n++] = number[k];
+			i += (long)NUMBEROF(token) - 2;
+		}
+		else
+			out[n++] = text[i];
+	}
+	out[n] = 0;
+	return TRUE;
+}
+
 /* (a level's load) the events read now: at the game's first event they cost
 the game thread a second at the start of every game */
 void h2_hud_mp_preload(void)
@@ -2891,6 +3146,29 @@ int h2_hud_motion_sensor_player_speed(real *per_tick)
 		return FALSE;
 	if (per_tick)
 		*per_tick = 1.05f * h2_hud_mp.sneak_forward / (real)TICKS_PER_SECOND;
+	return TRUE;
+}
+
+/* (motion_sensor.c) whether a unit moves fast enough to show on a Halo 2
+level's motion sensor, as Halo 2 decides it (Kirk's Halo 2 decompilation's
+motion sensor): its speed a tick, a climb or fall counted a third, against
+1.05 times the sneak speed for a player's unit (a crouched walk shows not)
+and the HUD globals' slowest speed for others. FALSE: not a Halo 2 level
+(this engine's test then) */
+int h2_hud_motion_sensor_moving(long unit_index, real_vector3d const *velocity, boolean *moving)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index) ? unit_get(unit_index) : NULL;
+	real minimum, speed;
+	real_vector3d v;
+
+	if (!unit || !h2_hud_motion_sensor(NULL, &minimum))
+		return FALSE;
+	if (unit->unit.player_index != NONE)
+		h2_hud_motion_sensor_player_speed(&minimum);
+	v = *velocity;
+	v.k *= 0.33f;
+	speed = magnitude3d(&v);
+	*moving = (boolean)(speed >= minimum);
 	return TRUE;
 }
 
@@ -4198,6 +4476,15 @@ int h2_hud_draw(
 			unit->object.body_vitality, (int)unit->object.shield_stun_ticks);
 	state.target = player_control_get_target_object_index(local_player_index) != NONE &&
 		player_control_get_autoaim_level(local_player_index) > 0.0f;
+	/* (Halo 2's extra flag 0, "autoaim - friendly": a friend - a teammate,
+	an allied marine - in the weapon's autoaim range and cone and in sight;
+	the HUD then draws its friendly reticle in place of the plain one) */
+	if (!state.target && h2_hud_friend_in_reticle(local_player_index, unit_index))
+		state.extra |= 1 << 0;
+	/* (flag 2, "autoaim - headshot": the reticle on the head of the enemy
+	it is red for; only a precision weapon's HUD has a widget for it) */
+	if (state.target && h2_hud_reticle_on_head(local_player_index, unit_index, player_control_get_target_object_index(local_player_index)))
+		state.extra |= 1 << 2;
 	/* (Halo 2's engine flags: 0 the campaign alone, 1 the campaign in
 	co-op, 2 a free for all, 3 a team game) */
 	state.engine = game_engine_running() ? (game_engine_has_teams() ? 1 << 3 : 1 << 2) : game_is_cooperative() ? 1 << 1 : 1 << 0;

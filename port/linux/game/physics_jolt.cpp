@@ -635,6 +635,33 @@ int physics_jolt_exists(void)
 	return the_world != nullptr;
 }
 
+#ifdef HALO_HALO2
+/* (Halo 2 mode's own world, halo2/h2_physics_jolt.cpp) Jolt's memory hooks,
+factory and types set, once, as physics_jolt_create sets them; the hooks'
+counts */
+void physics_jolt_h2_register(void)
+{
+	if (registered)
+		return;
+	Allocate = counted_allocate;
+	Reallocate = counted_reallocate;
+	Free = counted_free;
+	AlignedAllocate = counted_aligned_allocate;
+	AlignedFree = counted_aligned_free;
+	Trace = trace;
+	Factory::sInstance = new Factory();
+	RegisterTypes();
+	registered = true;
+}
+
+void physics_jolt_h2_memory(unsigned int *now, unsigned int *peak, unsigned int *allocations)
+{
+	*now = memory.now;
+	*peak = memory.peak;
+	*allocations = memory.allocations;
+}
+#endif
+
 unsigned int physics_jolt_generation(void)
 {
 	return world_generation;

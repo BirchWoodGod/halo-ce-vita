@@ -116,6 +116,14 @@ boolean h3_sandbox_write(
 	h3_sandbox_pixels_put put,
 	void *context);
 
+/* (after the level gave the kit's player biped Halo 3's graph) the players'
+bipeds made here given the same (h3_players.inc) */
+void h3_sandbox_players_graph(
+	struct h3_sandbox const *sandbox,
+	struct region *region,
+	unsigned long instances,
+	long first);
+
 /* a made weapon's or vehicle's tag (index from the sandbox's first) by its
 Halo 3 tag path (or its last part), NONE if none is made - good after the
 gather */
@@ -124,6 +132,12 @@ long h3_sandbox_weapon(
 	char const *h3_path);
 
 long h3_sandbox_vehicle(
+	struct h3_sandbox const *sandbox,
+	char const *h3_path);
+
+/* whether the engine's own item a Halo 3 item is placed as - the frag and
+plasma grenades, the two powerups - wears Halo 3's model on this level */
+boolean h3_sandbox_item_fitted(
 	struct h3_sandbox const *sandbox,
 	char const *h3_path);
 

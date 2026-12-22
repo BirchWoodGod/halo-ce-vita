@@ -1768,8 +1768,12 @@ void scenario_structure_bsp_loaded_halo3(
 {
 	void h3_level_native_bitmaps_warm(void);
 	boolean halo3_mode_active(void);
+	boolean cache_file_open_is_direct(void);
 
-	if (halo3_mode_active())
+	/* (only while a made level is the map open: a campaign's end loads the
+	ui map, a cache file of its own, and the made level's bitmap records
+	name tags that map doesn't have - it halted as no tag index) */
+	if (halo3_mode_active() && cache_file_open_is_direct())
 		h3_level_native_bitmaps_warm();
 }
 #endif

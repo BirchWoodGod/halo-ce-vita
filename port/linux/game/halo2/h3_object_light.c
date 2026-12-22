@@ -573,6 +573,28 @@ static int player_colours_of(long index, int first_person, float out[4][3])
 			return 0;
 	}
 	unit = unit_get(index);
+	/* (a player's own Halo 3 model: its colours as h3_appearance.c puts them on the unit - the change colours C, D and B
+	its primary, secondary and detail, the primary its team's in a team game -, on its body too once it is dead. All
+	white: a unit no player had, as below) */
+	{
+		boolean h3_appearance_player_model(long definition_index);
+		static int const slots[4] = { 2, 3, 1, 3 };
+		real_rgb_color const *c = object->object.base_change_colors;
+		boolean set = unit->unit.player_index != NONE;
+
+		for (i = 1; i < 4; i++)
+			set |= c[i].red != 1.0f || c[i].green != 1.0f || c[i].blue != 1.0f;
+		if (set && h3_appearance_player_model(object->definition_index))
+		{
+			for (i = 0; i < 4; i++)
+			{
+				out[i][0] = c[slots[i]].red;
+				out[i][1] = c[slots[i]].green;
+				out[i][2] = c[slots[i]].blue;
+			}
+			return 1;
+		}
+	}
 	if (unit->unit.player_index != NONE)
 	{
 		struct player_datum *player = player_get(unit->unit.player_index);

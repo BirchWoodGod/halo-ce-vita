@@ -12,8 +12,8 @@ H2_BLOOM.C
 
 Halo 2's bloom on a Halo 2 level (PC; the Vita has no halo_bloom_pass).
 
-The rule (BLM-1, TO RE-DERIVE: first read out of the embedded shaders and
-code of MCC's halo2.dll and the H2EK's sapien.exe): every
+The rule (BLM-1, TO RE-DERIVE: first read from how MCC's Halo 2 and the
+H2EK's level editor draw it): every
 frame, after the 3D and before the interface, whatever brightened past a
 threshold is blurred and laid over the frame. Threshold 0.9
 (rasterizer_bloom_default_threshold), brightness 0.5 x amount x (brightness + 1)
@@ -63,8 +63,8 @@ void (*halo_crossfade_pass)(float opacity);
 void (*halo_gamma_pass)(float gamma);
 
 /* the scripts' override (rasterizer_bloom_override*): -1 unset; each value
-set replaces the frame's, after the sky's and the curve (MCC halo2.dll
-0x18096fbf0) */
+set replaces the frame's, after the sky's and the curve, as MCC's Halo 2
+does */
 static struct
 {
 	boolean on;

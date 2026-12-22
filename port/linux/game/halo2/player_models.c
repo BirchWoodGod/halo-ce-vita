@@ -692,6 +692,12 @@ long player_models_unit(
 
 	/* (a Halo 2 level's: Halo 2's Spartan or Elite - h2_player_models.c) */
 	unit_definition_index = h2_player_models_unit(player_index, unit_definition_index);
+	/* (a Halo 3 level's: the Spartan or the Elite of the player's Halo 3 appearance - h3_appearance.c) */
+	{
+		long h3_appearance_unit(long player_index, long unit_definition_index);
+
+		unit_definition_index = h3_appearance_unit(player_index, unit_definition_index);
+	}
 	if (!player_models_enabled() || player_models.unit_tag_index == NONE || !player || player->local_player_index != 0 ||
 		game_connection() != _game_connection_local || !scene_packs_owner(player_models.unit_tag_index))
 	{

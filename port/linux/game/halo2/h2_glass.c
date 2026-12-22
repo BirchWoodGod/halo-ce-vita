@@ -503,6 +503,9 @@ static void glass_break_effects(short index, real_point3d const *hit, real_vecto
 	short emitted = 0;
 
 	h2_sound_play_at("materials\\brittle\\glass\\glass_break_large", hit);
+	/* (the props resting on the pane fall: ragdolls_props.c) */
+	if (entry)
+		ragdolls_props_note_surface_broken(&entry->centroid, entry->bounding_radius);
 	if (impact != NONE)
 		glass_effect_at(impact, hit, direction);
 	if (death == NONE)

@@ -3928,7 +3928,7 @@ static real default_starting_location_rate_function(
 		game_engine_test_flag(0) &&
 		player->team_index != starting_location->team_index)
 	{
-		rating = 0.0f;
+		rating = 0.0f; HALO2({ real h3_gameplay_neutral_start_rating(struct player_starting_location const *, long); /* port: a Halo 3 level's neutral starts serve either team (h3_gameplay.c) */ rating = h3_gameplay_neutral_start_rating(starting_location, player->team_index); })
 	}
 
 	if (rating > 0.0f)
@@ -9180,6 +9180,7 @@ real game_engine_get_damage_multiplier(
 		{
 			result *= 0.5f;
 		}
+		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
 	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
@@ -9720,6 +9721,7 @@ static void game_engine_verify_current_map(
 		_netgame_flag_oddball_ball_spawn,
 		1,
 		"NETGAME MAP FAILURE: missing oddball flag [team %d]");
+	HALO2(if (!__extension__ ({ extern boolean h3_level_direct_loaded(void) __attribute__((weak)); h3_level_direct_loaded && h3_level_direct_loaded(); })) /* port: Halo 3 has no Race game type, so its maps have no race track to miss (h3_level.c) */) {
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		0,
@@ -9727,7 +9729,7 @@ static void game_engine_verify_current_map(
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		1,
-		"NETGAME MAP FAILURE: missing race flag [team %d]");
+		"NETGAME MAP FAILURE: missing race flag [team %d]"); }
 
 	netgame_flag_verify_no_team_duplicates(
 		_netgame_flag_race_track,
@@ -9870,6 +9872,7 @@ static void internal_rasterize_target_name(
 			NUMBEROF(shown)), NUMBEROF(target_name) - 1);
 		target_name[NUMBEROF(target_name) - 1] = 0;
 		alpha = linear_to_non_linear_alpha(hold_time * 0.1f) * 0.5f;
+		HALO2({ boolean hud_h2_draw_aimed_player_name(long player_index); if (hud_h2_draw_aimed_player_name(player->player_display_index)) return; })
 		game_engine_rasterize_message(target_name, alpha);
 	}
 
@@ -10226,6 +10229,7 @@ static boolean internal_rasterize_score(
 			buffer_size);
 		break;
 	case _game_engine_message_respawn_timer:
+		HALO2({ /* port: a Halo 2 level's "Respawn in 3", Halo 2's words (h2_hud.c) */ boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count); if (h2_hud_respawn_line(message_data, buffer, buffer_size)) break; })
 		string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
 		if (string_list_index != NONE)
 			format = unicode_string_list_get_string(string_list_index, 0x61);
@@ -10545,7 +10549,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
-					shadowrun_item_spawn_made(equipment_index, object_index);
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);

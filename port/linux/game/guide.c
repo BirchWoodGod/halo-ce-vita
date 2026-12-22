@@ -121,6 +121,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/discord_activity.h"
 #include "../src/guide_input.h"
 #include "../src/social.h"
+#include "titles.h"
 #include "../src/settings_rows.h"
 #include "../src/launcher.h"
 #include "../src/ui_overlay.h"
@@ -2157,8 +2158,14 @@ static short item_options(struct friend_item const *item, short *options)
 	switch (item->kind)
 	{
 	case _item_friend:
-		if (friends_state.friends[item->index].playing)
+		/* (JOIN for a game of this copy's title only: a friend in another
+		title is named, nothing to join) */
+		if (friends_state.friends[item->index].playing &&
+			social_friend_join_check(&friends_state.friends[item->index], title_current(), NULL, 0) !=
+				SOCIAL_FRIEND_JOIN_OTHER_TITLE)
+		{
 			options[count++] = _option_join;
+		}
 		if (can_invite())
 			options[count++] = _option_invite;
 		/* (with no party yet, it starts one first: START PARTY AND INVITE) */
@@ -2507,7 +2514,7 @@ static void friends_news(boolean first)
 		struct social_friend const *buddy = &friends_fresh.friends[news.online];
 		char const *name = social_name(buddy->display, buddy->handle);
 
-		social_friend_status(buddy, line, sizeof(line));
+		social_friend_status_in(buddy, title_current(), line, sizeof(line));
 		social_toast_push(&guide.toasts, _toast_friend, buddy->handle, streamer ? "Friend online" : name, line,
 			streamer ? "" : name);
 	}
@@ -5362,7 +5369,8 @@ static void item_row(struct friend_item const *item, struct social_row *row)
 		struct social_friend const *buddy = &friends_state.friends[item->index];
 
 		social_copy_text(row->tag, sizeof(row->tag), social_name(buddy->display, buddy->handle));
-		social_friend_status(buddy, row->status, sizeof(row->status));
+		/* (a friend in another title: "Playing <its name>") */
+		social_friend_status_in(buddy, title_current(), row->status, sizeof(row->status));
 		row->state = buddy->playing ? SOCIAL_STATE_IN_GAME : buddy->online ? SOCIAL_STATE_ONLINE : SOCIAL_STATE_OFFLINE;
 		break;
 	}

@@ -8,14 +8,13 @@ this port on the owner's maps.
         between them. Observe: an object carried between two samples in MCC
         (03b's Scarab deck, 08b's walkways) and its light frame by frame
         against here.
-  LIT-2 the object light record (opt-in, HALO_H2_OBJECT_LIGHT_RECORD, off in
-        every build): the lightmap under the object, its directionality and
-        the ground's albedo by the global lighting tag. Observe: nothing
-        until it is turned on; then objects on lit and dark ground in MCC
-        frames.
+  LIT-2 the object light record: the lightmap under the object, its
+        directionality and the ground's albedo by the global lighting tag.
+        Derived again 12-21 (each term, the entry's layout and how an entry
+        is picked for the object's type) and on by default on the desktop.
   LIT-3 a tag function's value for the linear (4) and linear key (5) types,
-        then its output bounds. Observe: the global lighting tags' curves
-        read off the maps against objects' light at known inputs.
+        then its output bounds. Derived again 12-21 (the header's 0x14
+        bytes, then each type's parameters).
 The PRT light itself (the environment's order-3 coefficients turned into the
 node's frame and dotted with the model's compressed basis) is D3DX's
 documented compressed PRT (the DirectX SDK's PRT documentation) and the
@@ -1049,18 +1048,32 @@ boolean h2_lighting_object_halo2(void)
 {
 	static int halo2 = -1;
 
-	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1, off by default and TO
-	RE-DERIVE, LIT-2: the record below ran nowhere until objects found the
-	lightmap under them on a made level (structures.c's surface lookup,
-	h2_object_lighting.c); left off so that lookup brings in nothing
-	derived from one - objects take the terms in h2_lighting_object_terms) */
+	/* (on by default on the desktop - LIT-2, derived again 12-21: the
+	record below is Halo 2's own object light. Before, objects took the
+	tuned shares in h2_lighting_object_terms, whose fixed sky light (0.23,
+	set on Zanzibar's sunlit ground) was most of an object's light in a
+	dark room: Lockout's power modules stood out flat and pale against
+	their dim blue walls. The record's light is the lightmap's under the
+	object, all of it, as Halo 2's. HALO_H2_OBJECT_LIGHT_RECORD=0 or
+	HALO_H2_OBJECT_LIGHT_OLD: the tuned shares, as before; the Vita and
+	its null build keep them - not measured there) */
 	if (halo2 < 0)
-		halo2 = getenv("HALO_H2_OBJECT_LIGHT_RECORD") && atoi(getenv("HALO_H2_OBJECT_LIGHT_RECORD")) && !getenv("HALO_H2_OBJECT_LIGHT_OLD");
+	{
+		char const *setting = getenv("HALO_H2_OBJECT_LIGHT_RECORD");
+
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+		halo2 = setting && atoi(setting) != 0;
+#else
+		halo2 = !setting || atoi(setting) != 0;
+#endif
+		if (getenv("HALO_H2_OBJECT_LIGHT_OLD"))
+			halo2 = 0;
+	}
 	return halo2 && h2_lighting_overbright();
 }
 
-/* Halo 2's object light (its lighting record; off by default, see
-h2_lighting_object_halo2 - TO RE-DERIVE, LIT-2;
+/* Halo 2's object light (its lighting record; on by default on the
+desktop, see h2_lighting_object_halo2 - LIT-2;
 a fallback when the tag has no entry for the type): built from the lightmap under the object - a ray
 down - its light L (the texel, 0..1), its incident direction's length s (its
 directionality) and the ground's albedo A, with the parameters of the
@@ -1150,8 +1163,7 @@ static boolean h2_lighting_function_read(struct h2_cache *cache, unsigned long a
 	/* (the parameters from byte 0x14 - linear: 0x10 on from there the
 	slope x input, 0x14 on the offset: read off the H2EK's
 	globals\global_lighting_multiplayer, below; linear key: its ramps 0x24,
-	0x34, 0x40, 0x44 on - the indices above, TO RE-DERIVE: not checked
-	against a tag. Until session 16 of
+	0x34, 0x40, 0x44 on - the indices above, derived again 12-21. Until session 16 of
 	h2/render-accuracy they were read from byte 12, 8 bytes early: every
 	global lighting curve took the wrong words - the ambient's scale rose
 	with the light (0.3 + 0.7 luma) where Halo 2's falls (1 - 0.7 luma,

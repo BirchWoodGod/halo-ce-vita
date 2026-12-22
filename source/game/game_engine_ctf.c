@@ -603,7 +603,7 @@ static boolean ctf_engine_initialize_for_new_map(
 		starting_location_index++)
 	{
 		struct player_starting_location *starting_location =
-			player_get_starting_location(starting_location_index);
+			player_get_starting_location(starting_location_index); HALO2({ boolean h3_gameplay_neutral_start(struct player_starting_location const *); /* port: a Halo 3 level's neutral start is no team's (h3_gameplay.c) */ if (h3_gameplay_neutral_start(starting_location)) continue; })
 
 		if (starting_location->team_index != _team_red &&
 			starting_location->team_index != _team_blue)
@@ -659,6 +659,7 @@ static void ctf_engine_player_update(
 
 	if (game_engine_player_has_flag(player_index))
 		game_engine_player_depower_active_camo(player_index);
+	HALO2({ extern void h2_rules_flag_carrier_speed(long player_index, boolean carrying); h2_rules_flag_carrier_speed(player_index, game_engine_player_has_flag(player_index)); /* port: Halo 2's flag carrier runs slower (h2_rules.c) */ })
 
 	/* (a client of the distributed netcode has the host's captures and
 	scores: game_engine_ctf_read_network_state; it sounds the failure

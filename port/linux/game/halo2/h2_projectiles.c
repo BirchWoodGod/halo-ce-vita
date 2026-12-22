@@ -43,6 +43,7 @@ the lock-on's states and the shots it fires.
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "game/game_globals.h"
 
 #include "h2_projectiles.h"
 
@@ -268,6 +269,13 @@ struct h2_projectile_port const *h2_projectile_port(struct projectile_definition
 	return words[0] == H2_PROJECTILE_PORT_TAG ? (struct h2_projectile_port const *)words : NULL;
 }
 
+enum
+{
+	/* (the projectile's own flags: its speed is another's than a player's,
+	h2_projectile_owner_speed; projectiles.c uses bits 0 to 7) */
+	H2_PROJECTILE_DIFFICULTY_SPEED_BIT = 16,
+};
+
 /* (projectiles.c, a projectile's move, before this engine's own slowing: speeds in world units an update,
 time_remaining the update's share left) Halo 2's speed over the distance flown: its initial speed until its
 acceleration range's lower end, then straight to its final speed at the upper end, and the final speed after - the
@@ -291,6 +299,14 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	if (!answer || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return FALSE;
 	definition = (struct projectile_definition const *)tag_get('proj', object_get(projectile_index)->definition_index);
+	/* (another's than a player's "faster when owned by player" shot: its
+	slower speed kept, not brought back to the tag's - h2_projectile_owner_speed) */
+	if (TEST_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT) && (length = magnitude3d(new_velocity)) > 1e-6f)
+	{
+		*average_velocity = *new_velocity;
+		*average_speed = length;
+		return TRUE;
+	}
 	if (!definition || !(port = h2_projectile_port(definition)) || !TEST_FLAG(port->flags, _h2_projectile_accelerates_bit))
 		return FALSE;
 	length = magnitude3d(new_velocity);
@@ -321,6 +337,34 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	scale_vector3d(average_velocity, 0.5f * (now + next) / next, average_velocity);
 	*average_speed = 0.5f * (now + next);
 	return TRUE;
+}
+
+/* (projectiles.c, a projectile made, its speed just given) a "faster when
+owned by player" projectile not a player's - an Elite's or a Grunt's plasma
+bolt - flies at the difficulty's speed instead of a player's 1.5 times: its
+scale is the difficulty's row 10 (Kirk's Halo 2 decompilation, the
+projectile's creation: 1.5 with an owning player, the difficulty table's
+value without). Its speed is kept so after (h2_projectile_speed).
+HALO_H2_PROJECTILE_OWNER_SPEED_OLD=1: every shot a player's */
+void h2_projectile_owner_speed(long projectile_index, real initial_velocity)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
+	struct h2_projectile_port const *port = h2_projectile_port(definition);
+	long owner = projectile->object.owner_object_index;
+	real scale;
+
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_difficulty_scaled_bit) || HALO_ENV_ONCE("HALO_H2_PROJECTILE_OWNER_SPEED_OLD"))
+		return;
+	if (owner != NONE && TEST_FLAG(_object_mask_unit, object_header_get(owner)->type) && unit_get(owner)->unit.player_index != NONE)
+		return;
+	scale = game_difficulty_get_value(_game_difficulty_value_rate_of_fire) / 1.5f;
+	if (scale <= 0.0f || fabsf(scale - 1.0f) < 1e-4f)
+		return;
+	projectile->object.translational_velocity.i += projectile->object.forward.i * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.j += projectile->object.forward.j * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.k += projectile->object.forward.k * initial_velocity * (scale - 1.0f);
+	SET_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT, TRUE);
 }
 
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)

@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 25,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files) */
+	H2_MENU_FILE_VERSION = 26,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -157,6 +157,24 @@ enum
 };
 
 /* ---------- structures */
+
+/* the lobby's game type icons: the images of its mp_games2 bitmap, in their
+order there */
+enum
+{
+	H2_MENU_GAME_ICON_SLAYER,
+	H2_MENU_GAME_ICON_KING,
+	H2_MENU_GAME_ICON_RACE,
+	H2_MENU_GAME_ICON_ODDBALL,
+	H2_MENU_GAME_ICON_JUGGERNAUT,
+	H2_MENU_GAME_ICON_HEADHUNTER,
+	H2_MENU_GAME_ICON_CTF,
+	H2_MENU_GAME_ICON_ASSAULT,
+	H2_MENU_GAME_ICON_TERRITORIES,
+	H2_MENU_GAME_ICON_PLAYLIST,
+	H2_MENU_GAME_ICON_UNKNOWN,
+	H2_MENU_GAME_ICONS,
+};
 
 struct h2_menu_file_bitmap
 {

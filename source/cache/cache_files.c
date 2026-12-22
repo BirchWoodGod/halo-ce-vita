@@ -3005,10 +3005,24 @@ boolean scenario_structure_bsp_load(
 	/* port: (a Halo 2 mode level's tags may be more than the Xbox's 22 MB:
 	the rest of its tag cache, port/linux/game/halo2_mode.c) */
 	if (halo2_mode_active())
-		csmemset(
-			tag_cache_base_address + cache_file_globals.header.tag_data_size,
-			0xCD,
-			TAG_CACHE_SIZE - cache_file_globals.header.tag_data_size);
+	{
+		/* (all but the BSP's own bytes, which its read fills: a Halo 3 mode
+		level made from an MCC map has its BSP made there already, in place,
+		and its read leaves it as it lies - cleared, it read as 0xCD and the
+		level was refused as a damaged structure BSP) */
+		byte *clear = tag_cache_base_address + cache_file_globals.header.tag_data_size;
+		byte *clear_end = tag_cache_base_address + TAG_CACHE_SIZE;
+		byte *bsp = xbox_pointer(reference->base_address);
+		byte *bsp_end = bsp + reference->file_size;
+
+		if (bsp >= clear && bsp_end <= clear_end && bsp_end > bsp)
+		{
+			csmemset(clear, 0xCD, (unsigned long)(bsp - clear));
+			csmemset(bsp_end, 0xCD, (unsigned long)(clear_end - bsp_end));
+		}
+		else
+			csmemset(clear, 0xCD, (unsigned long)(clear_end - clear));
+	}
 	else
 #endif
 	csmemset(

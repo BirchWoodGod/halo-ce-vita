@@ -95,8 +95,10 @@ HALF_BIAS less a half, EXPAND twice less one, INVERT one less, a mux by R0's alp
   D0a = D0a (1 - fade_bias) + (1 - D1b) fade_bias
   R0 = R1 T1 + R0a color_sharp; T1a = D0a T3a              (the alpha map's alpha)
   SRCCOLOR = T1a R0, SRCALPHA = 0, added.
+D0a is the vertex program's (transparent_generic_reflection): the brightness facing the camera times N.V and the one
+edge on times 1 - N.V. This engine's vertex programs give both shares, D1b and D1a, each times its fog.
 tex0 noise a, tex1 noise b, tex2 the alpha map; h2u[1..3] the colours medium, wide, sharp, h2u[4] fade_bias, the
-perpendicular brightness, a debug view (h2u[0] the viewport, d3d8_gl.c's) */
+brightness facing, a debug view, the brightness edge on (h2u[0] the viewport, d3d8_gl.c's) */
 static char const h2bf_plasma_fragment_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -127,7 +129,7 @@ static char const h2bf_plasma_fragment_source[] =
 	"	float s2 = s1 < 0.5 ? 0.0 : e * e;\n"
 	"	e = 2.0 * s2 - 1.0;\n"
 	"	float s3 = s2 < 0.5 ? 0.0 : e * e;\n"
-	"	float d0a = h2u[4].y;\n"
+	"	float d0a = h2u[4].y == h2u[4].w ? h2u[4].y : (h2u[4].y * xD1.b + h2u[4].w * xD1.a) / max(xD1.a + xD1.b, 0.001);\n"
 	"	float d1 = (1.0 - d0a) * (1.0 - d0a);\n"
 	"	d1 *= d1;\n"
 	"	d0a = d0a * (1.0 - h2u[4].x) + (1.0 - d1) * h2u[4].x;\n"
@@ -293,6 +295,9 @@ void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_blo
 			h2bf_plasma_live_colour(TAG_BLOCK_GET_ELEMENT(maps, k, struct h2bf_chicago_map)->bytes, time, &uniforms[k][0]);
 		memcpy(&uniforms[3][0], map0 + 0x38, 2 * sizeof(float));
 		uniforms[3][2] = debug;
+		/* (kept as one more than it is; a level made before it was kept: the brightness facing) */
+		memcpy(&uniforms[3][3], TAG_BLOCK_GET_ELEMENT(maps, 1, struct h2bf_chicago_map)->bytes + 0x50, sizeof(float));
+		uniforms[3][3] = uniforms[3][3] > 0.0f ? uniforms[3][3] - 1.0f : uniforms[3][1];
 		halo_custom_fragment_program(h2bf_plasma_fragment_source, &uniforms[0][0], 4);
 	}
 	h2bf_plasma_program_set = TRUE;

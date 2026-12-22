@@ -36,7 +36,7 @@ static __attribute__((unused)) char const vita_h2_plasma_body[] =
 	"\tfloat s2 = s1 < 0.5 ? 0.0 : e * e;\n"
 	"\te = 2.0 * s2 - 1.0;\n"
 	"\tfloat s3 = s2 < 0.5 ? 0.0 : e * e;\n"
-	"\tfloat d0a = h2u[4].y;\n"
+	"\tfloat d0a = h2u[4].y == h2u[4].w ? h2u[4].y : (h2u[4].y * xD1.b + h2u[4].w * xD1.a) / max(xD1.a + xD1.b, 0.001);\n"
 	"\tfloat d1 = (1.0 - d0a) * (1.0 - d0a);\n"
 	"\td1 *= d1;\n"
 	"\td0a = d0a * (1.0 - h2u[4].x) + (1.0 - d1) * h2u[4].x;\n"

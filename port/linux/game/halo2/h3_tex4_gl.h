@@ -1,6 +1,8 @@
 /*
 H3_TEX4_GL.H (rfix4) - what h3_tex4.inc hands d3d8_gl.c to make and bind its textures (the PC's GL device sets the
-pointers; NULL on a device without them - the store is then not made at all)
+pointers; NULL on a device without them - the store is then not made at all). A device that sets the make and the bind
+but not halo_h3t4_stage_set (bgfx) draws none of the material passes: the store then holds only the textures a draw of
+the device's own reads, a decorator set's, and the bind says whether such a texture is made.
 */
 
 #ifndef H3_TEX4_GL_H

@@ -1229,7 +1229,7 @@ void objects_initialize_for_new_map(
 void objects_dispose_from_old_map(
 	void)
 {
-	damage_dispose_from_old_map();
+	damage_dispose_from_old_map(); HALO2(/* port: a Halo 2 level's physics props and their world let go, and its level mesh no longer kept (ragdolls_props.c) */ ragdolls_props_map_left(); ragdolls_props_reset();)
 	widgets_dispose_from_old_map();
 	object_types_dispose_from_old_map();
 	lights_dispose_from_old_map();
@@ -4338,7 +4338,7 @@ static boolean object_update(
 		{
 			HALO_PERF_BEGIN(_halo_perf_objects_nodes);
 			object_compute_node_matrices(object_index);
-			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); h2_machine_riders_end(object_index); })
+			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); /* port: a swinging prop's nodes where it is drawn, its collision with them (ragdolls_props.c); then its riders moved */ ragdolls_props_swing_nodes_apply(object_index); h2_machine_riders_end(object_index); })
 		}
 
 		if (elevator_sampled)
@@ -4545,9 +4545,9 @@ long object_new_by_name(
 			name->runtime_scenario_datum_index,
 			placement_tag_block_element_size);
 
-	return object_new_from_scenario(
+	return HALO2(/* port: a Halo 2 level's crate a script made: a physics prop from the next tick (ragdolls_props.c) */ ragdolls_props_made_by_name)(object_new_from_scenario(
 		object,
-		palette);
+		palette));
 }
 
 void objects_scripting_attach(

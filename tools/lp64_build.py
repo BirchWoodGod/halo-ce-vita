@@ -485,8 +485,8 @@ class Lp64Build:
         # ragdolls.c), with the host's ABI: the C face takes only ints,
         # floats and pointers (physics_jolt.h)
         if host.jolt:
-            for source in jolt_sources():
-                add(source, jolt_cflags(host.target_flags), native=True)
+            for source in jolt_sources(host.halo2):
+                add(source, jolt_cflags(host.target_flags, host.halo2), native=True)
         third_party = " ".join([abi, "-std=gnu11", "-w"])
         add(lp64(TOML_DIR / "tomlc17.c"), third_party)
         add(lp64(KCP_DIR / "ikcp.c"), third_party)

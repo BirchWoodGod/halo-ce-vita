@@ -123,6 +123,8 @@ enum
 	sets it, players.c reads it; the unit's controls are a word and never see
 	it). Bit 16: 15 is UNIT_CONTROL_PORT_ACTION_ONLY_BIT */
 	_unit_control_dual_wield_bit = NUMBER_OF_UNIT_CONTROL_FLAGS + 1,
+	/* port: (the same) he drops the weapon in his left hand */
+	_unit_control_drop_left_bit,
 
 	UNIT_CONTROL_DRIVER_MASK =
 		FLAG(_unit_control_crouch_modifier_bit) |

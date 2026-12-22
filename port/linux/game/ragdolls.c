@@ -4369,4 +4369,16 @@ boolean ragdolls_command(
 	return FALSE;
 }
 
+#ifdef HALO_HALO2
+/* (Halo 2 mode: ragdolls_props.c's answers for h2_object_sleep.c and
+h2_render_nodes.c) the object's ragdoll: 0 none, 1 asleep, 2 awake */
+int ragdolls_h2_object_state(
+	long object_index)
+{
+	struct ragdoll const *ragdoll = ragdoll_of_object(object_index);
+
+	return !ragdoll ? 0 : ragdoll->state == _ragdoll_awake ? 2 : 1;
+}
+#endif
+
 #endif // HALO_PORT_RAGDOLLS

@@ -367,6 +367,8 @@ void h3_gameplay_map_loaded(void)
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "items/items.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
@@ -944,10 +946,28 @@ static void gp_script(char const *path)
 	platform_log("gp: script %s: %ld commands", path, count);
 }
 
+/* (tests, "@equip gp player N": the local player the probe's commands act on, 0 the first - a split screen's second
+looked at by its first) */
+static short gp_local_player;
+
 static struct unit_datum *gp_unit(long *unit_index)
 {
-	long player_index = local_player_get_player_index(0);
+	long player_index = local_player_get_player_index(gp_local_player);
 	struct player_datum *p = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	/* (a copy with no such local player - a dedicated server: the game's player of that place) */
+	if (!p && player_data)
+	{
+		struct data_iterator iterator;
+		struct player_datum *each;
+
+		data_iterator_new(&iterator, player_data);
+		while (!p && (each = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (each->local_player_index == NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == gp_local_player)
+				p = each;
+		}
+	}
 
 	*unit_index = p ? p->unit_index : NONE;
 	return p && p->unit_index != NONE ? unit_try_and_get(p->unit_index) : NULL;
@@ -1083,6 +1103,8 @@ against the vehicle he sits in, and that vehicle's motion from its own
 displacement (not any rule's output), every N ticks */
 static char const *gp_short_name(long definition_index);
 
+enum { GP3_PARK_KINDS = 16 };
+
 static struct
 {
 	long cam_every, veh_every;
@@ -1091,6 +1113,12 @@ static struct
 	long veh_last_index;
 	long park_vehicle;
 	real park_body;
+	/* ("parkhold": where the parked vehicle is held every tick) */
+	boolean park_held;
+	long park_kinds[GP3_PARK_KINDS];     /* (definitions; 0 none yet) */
+	real park_rises[GP3_PARK_KINDS];
+	real_point3d park_at;
+	real_vector3d park_forward, park_up;
 } gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE, -1.0f };
 
 static void gp3_trace(long tick)
@@ -1099,6 +1127,12 @@ static void gp3_trace(long tick)
 	struct unit_datum *unit = gp_unit(&unit_index);
 	struct object_datum *vehicle;
 
+	if (gp3.park_held && gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL)
+	{
+		object_set_position(gp3.park_vehicle, &gp3.park_at, &gp3.park_forward, &gp3.park_up);
+		memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+		memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+	}
 	/* (the parked vehicle's body on every change, in points of its made maximum) */
 	if (gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL &&
 		fabsf(vehicle->object.body_vitality - gp3.park_body) > 1e-7f)
@@ -1666,6 +1700,11 @@ static boolean gp_test_command(char const *command)
 	if (strncmp(command, "@equip gp ", 10))
 		return FALSE;
 	command += 10;
+	if (sscanf(command, "player %ld", &n) == 1)
+	{
+		gp_local_player = (short)(n >= 0 && n < MAXIMUM_LOCAL_PLAYERS ? n : 0);
+		return TRUE;
+	}
 	unit = gp_unit(&unit_index);
 	if (sscanf(command, "trace %ld", &n) == 1)
 	{
@@ -1947,7 +1986,7 @@ static boolean gp_test_command(char const *command)
 		object_set_position(unit_index, &at, &forward, &up);
 		{
 			struct player_control *player_control_get(short local_player_index);
-			struct player_control *control = player_control_get(0);
+			struct player_control *control = player_control_get(gp_local_player);
 
 			/* (rfix2: the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
 			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game
@@ -2149,11 +2188,12 @@ static boolean gp_test_command(char const *command)
 		if (sscanf(command + 10, "%63s %f", name, &d) >= 1)
 		{
 			tag_iterator_new(&tags, 'vehi');
-			while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+			/* (the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name, as "vehicle NAME") */
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
 			{
 				char const *n = tag_get_name(tag_index), *slash = n ? strrchr(n, '\\') : NULL;
 
-				if (slash && !strcmp(slash + 1, name))
+				if (slash && !strcmp(slash + 1, name) && (found == NONE || (!strncmp(n, "h2\\", 3) && strncmp(tag_get_name(found), "h2\\", 3))))
 					found = tag_index;
 			}
 			if (found != NONE)
@@ -2176,6 +2216,96 @@ static boolean gp_test_command(char const *command)
 			else
 				platform_log("gp parkfront: no vehicle %s", name);
 		}
+	}
+	else if (!strncmp(command, "parkseat ", 9) || !strncmp(command, "parkrider ", 10))
+	{
+		/* ("parkseat SEAT": the player put in the seat of the vehicle parkfront made, getting in as from outside;
+		"parkrider SEAT": the dummy. SEAT a seat's label, or "driver": its first driver's seat) */
+		boolean rider = command[4] == 'r';
+		long who = rider ? gp.dummy : unit_index;
+		char const *label = command + (rider ? 10 : 9);
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		short seat = NONE, k;
+
+		for (k = 0; vehicle && seat == NONE && k < unit_definition_get(vehicle->definition_index)->unit.seats.count; k++)
+		{
+			struct unit_seat const *s = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats, k, struct unit_seat);
+
+			if (!strcmp(label, "driver") ? TEST_FLAG(s->flags, _unit_seat_driver_bit) != 0 : !strcmp(label, s->label))
+				seat = k;
+		}
+		if (vehicle && seat != NONE && who != NONE && who != 0 && object_try_and_get(who))
+			platform_log("gp %ld %s: seat %d: %s", (long)game_time_get(), rider ? "parkrider" : "parkseat", (int)seat,
+				unit_enter_seat(who, gp3.park_vehicle, seat) ? "in" : "not in");
+	}
+	else if (!strncmp(command, "parkhome ", 9))
+	{
+		/* ("parkhome X Y Z YAW": the vehicle parkfront made put there, at rest, and no longer held) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		float x, y, z, yaw;
+
+		gp3.park_held = FALSE;
+		if (vehicle && sscanf(command + 9, "%f %f %f %f", &x, &y, &z, &yaw) == 4)
+		{
+			real_point3d at = { x, y, z };
+			real_vector3d forward = { cosf(yaw / 57.29578f), sinf(yaw / 57.29578f), 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+
+			object_set_position(gp3.park_vehicle, &at, &forward, &up);
+			memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+			memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+		}
+	}
+	else if (!strncmp(command, "parkhold ", 9))
+	{
+		/* ("parkhold X Y Z FI FJ FK UI UJ UK": the vehicle parkfront made held there every tick, facing so - a
+		measured place and facing, for a picture from a measured camera; "parkhold off": let go.
+		"parkhold rest X Y Z ...": first, while it rests there by itself, how much higher its own origin rests than
+		the measured one is kept for its kind (its model's origin need not be the measured vehicle's), and every hold
+		of that kind is raised by it; a vehicle resting elsewhere or overturned keeps what its kind had) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		boolean rest = !strncmp(command + 9, "rest ", 5);
+		float v[9];
+		long k, slot = NONE;
+
+		gp3.park_held = vehicle && sscanf(command + (rest ? 14 : 9), "%f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+			&v[7], &v[8]) == 9;
+		for (k = 0; gp3.park_held && k < GP3_PARK_KINDS; k++)
+		{
+			if (slot == NONE && (gp3.park_kinds[k] == vehicle->definition_index || gp3.park_kinds[k] == 0))
+				slot = k;
+		}
+		if (gp3.park_held)
+		{
+			if (rest && slot != NONE)
+			{
+				real dx = vehicle->object.position.x - v[0], dy = vehicle->object.position.y - v[1];
+				real upright = vehicle->object.up.i * v[6] + vehicle->object.up.j * v[7] + vehicle->object.up.k * v[8];
+				boolean there = dx * dx + dy * dy < 1.5f * 1.5f && upright > 0.8f;
+
+				if (there || gp3.park_kinds[slot] == 0)
+					gp3.park_rises[slot] = there ? vehicle->object.position.z - v[2] : 0.0f;
+				gp3.park_kinds[slot] = vehicle->definition_index;
+				platform_log("gp %ld parkhold: %s rests at %.3f %.3f %.3f up %.3f %.3f %.3f (measured %.3f %.3f %.3f): %s, held %.3f higher",
+					(long)game_time_get(), gp_short_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
+					vehicle->object.position.z, vehicle->object.up.i, vehicle->object.up.j, vehicle->object.up.k, v[0], v[1], v[2],
+					there ? "there" : "not there", gp3.park_rises[slot]);
+			}
+			gp3.park_at.x = v[0], gp3.park_at.y = v[1];
+			gp3.park_at.z = v[2] + (slot != NONE && gp3.park_kinds[slot] == vehicle->definition_index ? gp3.park_rises[slot] : 0.0f);
+			gp3.park_forward.i = v[3], gp3.park_forward.j = v[4], gp3.park_forward.k = v[5];
+			gp3.park_up.i = v[6], gp3.park_up.j = v[7], gp3.park_up.k = v[8];
+		}
+	}
+	else if (!strcmp(command, "parkleave"))
+	{
+		/* ("parkleave": the player gets out of his seat, as by his button) */
+		platform_log("gp %ld parkleave: %s", (long)game_time_get(), unit_try_and_exit_seat(unit_index) ? "getting out" : "not out");
+	}
+	else if (!strcmp(command, "dummykill"))
+	{
+		/* ("dummykill": the dummy killed where it is - in a seat too) */
+		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
+			unit_kill(gp.dummy);
 	}
 	else if (!strcmp(command, "lookdummy"))
 	{
@@ -3216,6 +3346,60 @@ static void pk_update(void)
 
 static volatile long gp_tick_now;
 
+/* ---------- loose items */
+
+/* (players.c, each item in a player's reach each tick) Halo 3 takes a loose
+weapon away 30 seconds after a player last held it or stood at it: one a
+player stands over stays, and its 30 seconds start as they leave. This engine
+counts from when it was last held (game_engine.c's game_engine_update_purge).
+At it: 0.75 world units kept a gun on the disc and 0.82 did not, whichever
+gun. A flag, a ball or a bomb keeps its own time: its return counts from it.
+A weapon the map itself made and nobody has held yet is left alone: this engine
+takes it away as it makes the next one in its place, so one kept would lie
+under the new one */
+#define ITEM_KEPT_REACH 0.78f
+#define ITEM_SPAWNS_KNOWN 512
+
+static struct
+{
+	long item_index;
+	/* (its time as it was made: another one, and it has been held since) */
+	long owned_time;
+} item_spawns[ITEM_SPAWNS_KNOWN];
+static long item_spawn_next;
+
+/* (game_engine.c, each item the map's own placements make) */
+void h3_gameplay_item_spawned(long item_index)
+{
+	item_spawns[item_spawn_next].item_index = item_index;
+	item_spawns[item_spawn_next].owned_time = item_get(item_index)->item.last_owned_time;
+	item_spawn_next = (item_spawn_next + 1) % ITEM_SPAWNS_KNOWN;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	struct item_datum *item;
+	struct object_datum *unit;
+	real dx, dy;
+	long spawn;
+
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return;
+	item = item_get(item_index);
+	if (item->object.parent_object_index != NONE || (weapon_try_and_get(item_index) && weapon_is_flag(item_index)))
+		return;
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return;
+	}
+	unit = object_get(unit_index);
+	dx = item->object.position.x - unit->object.position.x;
+	dy = item->object.position.y - unit->object.position.y;
+	if (dx * dx + dy * dy <= ITEM_KEPT_REACH * ITEM_KEPT_REACH)
+		item->item.last_owned_time = game_time_get();
+}
+
 void h3_gameplay_update(void)
 {
 	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
@@ -3282,6 +3466,12 @@ void h3_gameplay_update(void)
 
 		h3_spec_grenades_update();
 		h3_spec_level_update();
+		{
+			/* (the vehicles' canopies and hatches, h2_vehicle_boost.c) */
+			void h2_vehicle_hatches_update_halo3(void);
+
+			h2_vehicle_hatches_update_halo3();
+		}
 		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
 		{
@@ -3337,7 +3527,43 @@ long test_virtual_pad_game_tick(void)
 	return gp_tick_now;
 }
 
+/* ---------- a team game's starts */
+
+/* most of a Halo 3 map's respawn points are no team's. In a game whose teams
+have their own starts (CTF, Bomb) either team may use them, and one inside
+the team's own respawn zone goes before the rest: Halo 3's zones add far more
+to a point than anything else that weighs on it, so a team comes back in its
+base until enemies hold it. */
+#define NEUTRAL_START_OUTSIDE_ZONE 0.001f
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	return location->team_index == H3_NEUTRAL_TEAM && h3_level_direct_loaded();
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	byte zones = ((byte const *)location)[H3_START_ZONES_OFFSET];
+
+	if (!h3_gameplay_neutral_start(location))
+		return 0.0f;
+	return VALID_INDEX(team_index, 2) && TEST_FLAG(zones, team_index) ? 1.0f : NEUTRAL_START_OUTSIDE_ZONE;
+}
+
 #else
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	(void)location;
+	return FALSE;
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	(void)location;
+	(void)team_index;
+	return 0.0f;
+}
 
 void h3_gameplay_update(void)
 {
@@ -3358,6 +3584,17 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	(void)fragmentation;
 	(void)plasma;
 	return FALSE;
+}
+
+void h3_gameplay_item_spawned(long item_index)
+{
+	(void)item_index;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	(void)unit_index;
+	(void)item_index;
 }
 
 /* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */

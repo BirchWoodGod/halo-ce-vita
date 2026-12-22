@@ -3813,6 +3813,7 @@ static void player_reset_action_result(
 	return;
 }
 
+HALO2(boolean h2_dual_wield_ready_right(long unit_index, long weapon_index);)
 static boolean player_handle_weapon_swap(
 	long player_index)
 {
@@ -3833,9 +3834,9 @@ static boolean player_handle_weapon_swap(
 		the Xbox (mid-switch, the one still being put away); another
 		machine's player the one they selected, whose choice reaches the host
 		before its copy of them has finished switching */
-		if ((player->local_player_index != NONE ?
+		if ((HALO2(h2_dual_wield_ready_right(player->unit_index, player->action_object_index) ||) (player->local_player_index != NONE ?
 				unit_drop_current_weapon(player->unit_index, TRUE) :
-				unit_drop_selected_weapon(player->unit_index)) &&
+				unit_drop_selected_weapon(player->unit_index))) &&
 			unit_add_weapon_to_inventory(
 				player->unit_index,
 				player->action_object_index,
@@ -3853,6 +3854,7 @@ static boolean player_handle_weapon_swap(
 		break;
 
 	case _player_action_result_add_weapon_to_inventory:
+		HALO2((void)h2_dual_wield_ready_right(player->unit_index, player->action_object_index); /* port: Halo 2's hands made ready for it */)
 		if (unit_add_weapon_to_inventory(
 			player->unit_index,
 			player->action_object_index,
@@ -4650,7 +4652,7 @@ static void player_examine_nearby_objects(
 					break;
 
 				case _object_type_weapon:
-				case _object_type_equipment:
+				case _object_type_equipment: HALO2({ void h3_gameplay_item_reached(long, long); /* port: a Halo 3 level's loose item stays while a player is at it (h3_gameplay.c) */ h3_gameplay_item_reached(player->unit_index, object_indices[object_number]); })
 					player_examine_nearby_item(player_index, object_indices[object_number]);
 					break;
 

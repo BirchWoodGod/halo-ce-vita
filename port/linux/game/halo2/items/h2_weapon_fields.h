@@ -40,6 +40,10 @@ struct h2_weapon_fields
 	0x103e60 / 0x103f60 / 0x103dd0), the rounds per second pace only a held trigger */
 	float fire_recovery_time;
 	boolean paced_by_rounds_per_second;
+	/* the soft part of that recovery (@24, 0..1): Halo 2 splits the recovery
+	into a hard part and a soft one (0x103e60, 0x103f60); the shot after it
+	comes 2 + the hard part's ticks (at least 1) + the soft part's (h2_burst.c) */
+	float fire_soft_recovery_fraction;
 };
 
 /* (port/linux/game/h2_weapons.c) a weapon tag's fields; NULL if it has none

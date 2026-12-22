@@ -41,12 +41,18 @@ enum
 	H2_MAP_PICTURE_KEPT = 24,
 	H2_MAP_PICTURE_SIZE = 256,
 #endif
-	/* (port, Chupathingy's map list: its pictures' texture, and the part
-	of it the picture fills) */
+	/* (the pictures' texture, and the part of it the picture fills. The
+	Xbox's are 220x207: at 128x64, the size of this engine's map list's,
+	the lobby's card showed them in blocks) */
+#ifdef HALO_VITA
 	H2_MAP_PICTURE_WIDTH = 128,
 	H2_MAP_PICTURE_HEIGHT = 64,
-	H2_MAP_PICTURE_SHOWN_WIDTH = 128,
-	H2_MAP_PICTURE_SHOWN_HEIGHT = 64,
+#else
+	H2_MAP_PICTURE_WIDTH = H2_MAP_PICTURE_SIZE,
+	H2_MAP_PICTURE_HEIGHT = H2_MAP_PICTURE_SIZE,
+#endif
+	H2_MAP_PICTURE_SHOWN_WIDTH = H2_MAP_PICTURE_WIDTH,
+	H2_MAP_PICTURE_SHOWN_HEIGHT = H2_MAP_PICTURE_HEIGHT,
 	H2_MAP_PICTURE_NAME = 64,
 	/* (the bitmap fields' values, as menu_tags.c names them) */
 	H2_MAP_PICTURE_TYPE_2D = 0,
@@ -178,9 +184,8 @@ static void h2_map_picture_read(struct h2_map_picture_slot *slot)
 	slot->height = height;
 	if (pixels)
 	{
-		/* (resampled to the square, bilinear; port, Chupathingy's menus: to
-		the 128x64 texture of its map list's pictures, as the Xbox's own
-		are, which the menus stretch over their picture's box) */
+		/* (resampled to the texture, bilinear: the menus stretch it over
+		their picture's box) */
 		long dw, dh, dx = 0, dy = 0, cw_full, ch_full;
 
 		cw_full = H2_MAP_PICTURE_WIDTH;

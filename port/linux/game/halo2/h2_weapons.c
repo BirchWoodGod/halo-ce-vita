@@ -240,6 +240,9 @@ struct h2w_marker
 	short node;
 	float translation[3];
 	float rotation[4];          /* (Halo 2's) */
+	/* (a Halo 3 player's model, h3_players.inc) the permutation of the first region it is found in, plus one - the
+	kit model's own instance's; 0: any, as before */
+	unsigned char permutation_plus1;
 };
 
 /* a model made of Halo 2 render models, with nodes */
@@ -267,6 +270,10 @@ struct h2w_model
 	permutation as well: a marker written on "every permutation" (0xFF) is found by none - models.c matches an
 	object's permutation exactly -, and a unit's weapon taken in hand was put at its first node, its pelvis */
 	boolean hand_on_first_permutation;
+	/* (a Halo 3 level's powerup) its "ground point" written on its first
+	region's first permutation as well, for the same reason: the item is laid
+	to rest on a marker its permutation has */
+	boolean ground_on_first_permutation;
 };
 
 /* a render model section's vertices, skinned */
@@ -406,7 +413,9 @@ struct h2w_weapon
 	its most while held, and its fall, in seconds - the plasma rifle's spin) */
 	float rate_times[2];
 	short burst_shots;
-	float burst_recovery;
+	/* (the barrel's @20 and @24: its fire recovery, seconds, and the soft
+	part of it - the carbine's 0.8, the plasma pistol's all of it) */
+	float burst_recovery, soft_recovery_fraction;
 	unsigned long barrel_flags;
 	/* its trigger's primary barrel (the trigger's @8: the carbine's the
 	second - its first, two shots a pull, a stand-by the trigger never
@@ -814,6 +823,9 @@ static struct
 	struct h2w_model powerups[H2W_POWERUP_COUNT];
 	long powerup_equipment[H2W_POWERUP_COUNT];
 	float powerup_scale[H2W_POWERUP_COUNT];
+	/* (a Halo 3 level's: the kit's equipment keeps its bounding sphere, its
+	scale and its ground point under the model - h2w_powerup_kit_frame) */
+	boolean powerup_keeps_reach[H2W_POWERUP_COUNT];
 	short powerup_sound[H2W_POWERUP_COUNT];
 	long ammo_count;
 	long ammo_weapons[H2W_MAXIMUM_WEAPONS];
@@ -3420,7 +3432,8 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 		long count = 0, done = 0;
 
 		memcpy(region_at(r, markers + sizeof(struct model_marker) * k), names[k], strlen(names[k]) + 1);
-		int copies = m->hand_on_first_permutation && !strcmp(names[k], "right hand") ? 2 : 1, copy;
+		int copies = (m->hand_on_first_permutation && !strcmp(names[k], "right hand")) ||
+			(m->ground_on_first_permutation && !strcmp(names[k], "ground point")) ? 2 : 1, copy;
 
 		for (i = 0; i < m->marker_count; i++)
 			count += !strcmp(m->markers[i].name, names[k]) ? copies : 0;
@@ -3438,7 +3451,7 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 			done++;
 			region_at(r, o)[0] = 0;
 			/* (any permutation of it: models.c; rfix3: the second copy its first permutation's) */
-			region_at(r, o)[1] = copy ? 0 : 0xFF;
+			region_at(r, o)[1] = mk->permutation_plus1 ? (unsigned char)(mk->permutation_plus1 - 1) : copy ? 0 : 0xFF;
 			region_at(r, o)[2] = (unsigned char)mk->node;
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, o + offsetof(struct model_marker_instance, translation) + 4 * c), mk->translation[c]);
@@ -4692,45 +4705,6 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 	}
 }
 
-#if defined(HALO_H2_DECOMP)
-H2_ALIGN static void h2w_barrels_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w);
-
-/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
-this with libh2d's; no rule is taken from it) a projectile's (its proj at
-address) response for a global material, as h2w_responses_read finds it: the
-element of its responses (H2W_RESPONSE_NONE: the zero response;
-H2W_RESPONSE_STAND_IN: no globals) */
-H2_ALIGN short h2_weapons_oracle_response(struct h2_cache *cache, unsigned long address, short material)
-{
-	static struct h2w_responses responses;
-	unsigned long materials;
-	long material_count;
-
-	h2w_responses_read(cache, address, &responses);
-	if (!h2w_material_stand_ins(cache, &materials, &material_count))
-		return H2W_RESPONSE_STAND_IN;
-	return h2w_response_of_material(cache, &responses, materials, material_count, material);
-}
-
-/* (the oracle) the barrel a weapon's (its weap at address) fields are read
-from (h2w_barrels_read: its primary trigger's) and that barrel's fire
-recovery time (@20), which items/weapons.c's rules read as the barrel's
-recovery (h2_weapon_fields.fire_recovery_time); FALSE: no barrel */
-H2_ALIGN boolean h2_weapons_oracle_barrel(struct h2_cache *cache, unsigned long address, short *barrel_index,
-	float *recovery, float *soft_fraction)
-{
-	static struct h2w_weapon w;
-
-	memset(&w, 0, sizeof(w));
-	h2w_barrels_read(cache, address, &w);
-	if (!w.barrel)
-		return FALSE;
-	*barrel_index = w.barrel_index;
-	*recovery = h2w_read_real(cache, w.barrel + 0x20);
-	*soft_fraction = h2w_read_real(cache, w.barrel + 0x24);
-	return TRUE;
-}
-#endif
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
 as a dud, fizzle with a ricochet - WPN-3) as this
@@ -4987,6 +4961,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		w->rate_times[1] = h2w_read_real(cache, block + 0x10);
 		w->burst_shots = h2w_read_short(cache, block + 0x1C);
 		w->burst_recovery = h2w_read_real(cache, block + 0x20);
+		w->soft_recovery_fraction = h2w_read_real(cache, block + 0x24);
 		w->error_angle[0] = h2w_read_real(cache, block + 0x74);
 		w->error_angle[1] = h2w_read_real(cache, block + 0x78);
 		w->error_times[0] = h2w_read_real(cache, block + 0x38);
@@ -6071,6 +6046,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		h2w.powerups[k].levels = TRUE;
 		h2w.powerup_sound[k] = NONE;
 		h2w.powerup_scale[k] = 0.0f;
+		h2w.powerup_keeps_reach[k] = FALSE;
 		if (getenv("HALO_H2_NO_POWERUP_MODELS") || tag == NONE || !h2_cache_tag_get(build->cache, tag, &e) ||
 			!h2w_level_uses(build->cache, h2w_powerups[k].h2) ||
 			!h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, e.address + 0x34), &m))
@@ -6941,7 +6917,7 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	boolean detonations, long attached_super)
 {
 	/* ("faster when owned by player", bit 10: a player's at 1.5 times its
-	speed - WPN-9; every shot here a player's) */
+	speed - WPN-9; anyone else's slowed when made, h2_projectile_owner_speed) */
 	float speed_scale = (p->flags & (1UL << 10)) ? 1.5f : 1.0f;
 	struct h2_projectile_port port;
 	unsigned long field, flags;
@@ -6994,6 +6970,8 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	/* ("travels instantaneously", bit 5: moved a tick's way as it is fired) */
 	if ((p->flags & (1UL << 5)) && !getenv("HALO_H2_PROJECTILE_OLD_FIRST_MOVE"))
 		port.flags |= FLAG(_h2_projectile_travels_instantaneously_bit);
+	if (p->flags & (1UL << 10))
+		port.flags |= FLAG(_h2_projectile_difficulty_scaled_bit);
 	/* ("damage scales based on distance", bit 4: none left at the air
 	damage range's end) */
 	if ((p->flags & (1UL << 4)) && p->air_damage_range[1] > 0.0f)
@@ -7768,6 +7746,7 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->recoil_fall = h2w_per_tick(w->recoil_times[1]);
 	f->recoil_function = w->recoil_function;
 	f->fire_recovery_time = w->burst_recovery > 0.0f ? w->burst_recovery : 0.0f;
+	f->fire_soft_recovery_fraction = w->soft_recovery_fraction > 0.0f && w->soft_recovery_fraction <= 1.0f ? w->soft_recovery_fraction : 0.0f;
 	/* (a single-shot weapon's rate was made from its recovery, h2w's "no rate, the shot's recovery its time") */
 	f->paced_by_rounds_per_second = w->rounds_per_second > 0.0f &&
 		!(w->burst_recovery > 0.0f && fabsf(w->rounds_per_second * w->burst_recovery - 1.0f) < 0.01f);
@@ -8932,6 +8911,98 @@ H2_ALIGN static boolean h2w_replaces_base(long i, long index)
 	return h2w_kinds[w->kind].replaces_base;
 }
 
+/* a point of an object (the model's frame before its root node) seen from
+a made model's root node */
+H2_ALIGN static void h2w_root_point(struct h2w_model const *m, float const *point, float *out)
+{
+	float const *inverse = m->nodes[0].inverse;
+	int k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = m->node_count > 0 ? inverse[k] * point[0] + inverse[3 + k] * point[1] + inverse[6 + k] * point[2] + inverse[9 + k] : point[k];
+}
+
+/* A Halo 3 level's powerup: Halo 3's model takes the kit's model's place on
+the kit's equipment, and the kit's model gave the item more than its look.
+The item comes to rest laid on its model's "ground point" marker, and the
+bounding sphere a player's sphere must touch to pick it up is placed from
+its model's root node - the kit's root stands over the item's origin, Halo
+3's hangs under it. Both are kept where the kit's model (unturned at its
+root) has them: the marker is added to the new model, and the sphere's
+centre in the object is given back (centre), for h2w_powerup_reach_write */
+H2_ALIGN static void h2w_powerup_kit_frame(struct region *r, unsigned long instances, unsigned long equipment, struct h2w_model *m,
+	float *centre)
+{
+	unsigned char const *reference = region_at(r, equipment + offsetof(struct equipment_definition, object.model));
+	long kit_index = (long)read32(reference + offsetof(struct tag_reference, index));
+	unsigned long kit_model = kit_index != NONE ? h2w_root(r, instances, kit_index & 0xFFFF) : 0;
+	float root[3] = { 0.0f, 0.0f, 0.0f };
+	unsigned long elements;
+	long count, i, k;
+
+	for (k = 0; k < 3; k++)
+		centre[k] = readf(region_at(r, equipment + offsetof(struct equipment_definition, object.bounding_offset) + 4 * k));
+	if (!kit_model)
+		return;
+	if ((elements = h2w_block_copy(r, kit_model + offsetof(struct model, nodes), sizeof(struct model_node))) != 0)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			root[k] = readf(region_at(r, elements + offsetof(struct model_node, default_translation) + 4 * k));
+			centre[k] += root[k];
+		}
+	}
+	for (i = 0; i < m->marker_count; i++)
+	{
+		if (!strcmp(m->markers[i].name, "ground point"))
+			return;
+	}
+	count = (long)read32(region_at(r, kit_model + offsetof(struct model, markers)));
+	elements = h2w_block_copy(r, kit_model + offsetof(struct model, markers), sizeof(struct model_marker));
+	for (i = 0; elements && i < count && m->marker_count < H2W_MAXIMUM_MARKERS; i++)
+	{
+		unsigned long marker = elements + sizeof(struct model_marker) * i;
+		unsigned long instance = h2w_block_copy(r, marker + offsetof(struct model_marker, instances), sizeof(struct model_marker_instance));
+		struct h2w_marker *made = &m->markers[m->marker_count];
+		float point[3];
+
+		if (strcmp((char const *)region_at(r, marker), "ground point") || !instance)
+			continue;
+		memset(made, 0, sizeof(*made));
+		snprintf(made->name, sizeof(made->name), "ground point");
+		made->node = 0;
+		for (k = 0; k < 3; k++)
+		{
+			point[k] = root[k] + readf(region_at(r, instance + offsetof(struct model_marker_instance, translation) + 4 * k));
+			made->rotation[k] = -readf(region_at(r, instance + offsetof(struct model_marker_instance, rotation) + 4 * k));
+		}
+		made->rotation[3] = readf(region_at(r, instance + offsetof(struct model_marker_instance, rotation) + 12));
+		h2w_root_point(m, point, made->translation);
+		m->marker_count++;
+		m->ground_on_first_permutation = TRUE;
+		break;
+	}
+}
+
+/* (after h2w_powerup_kit_frame) the kit's equipment keeps its bounding
+sphere's radius, its centre (the object's) put where the new model's root
+finds it; the model, of this radius about its root, is drawn by a sphere
+that holds it from that centre */
+H2_ALIGN static void h2w_powerup_reach_write(struct region *r, unsigned long equipment, struct h2w_model const *m, float const *centre,
+	float model_radius)
+{
+	unsigned char *drawn = region_at(r, equipment + offsetof(struct equipment_definition, object.render_bounding_radius));
+	float offset[3], wanted;
+	int k;
+
+	h2w_root_point(m, centre, offset);
+	for (k = 0; k < 3; k++)
+		writef(region_at(r, equipment + offsetof(struct equipment_definition, object.bounding_offset) + 4 * k), offset[k]);
+	wanted = model_radius + 0.05f + sqrtf(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
+	if (readf(drawn) < wanted)
+		writef(drawn, wanted);
+}
+
 /* (h3_sandbox.c) the Halo 3 level made is a mission's (its own starting profiles) */
 static boolean h3_sandbox_mission_level;
 
@@ -8996,14 +9067,20 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 	{
 		unsigned long root = h2w.powerup_equipment[i] >= 0 ? h2w_root(r, instances, h2w.powerup_equipment[i]) : 0;
+		float kit_centre[3];
 
 		if (h2w.powerups[i].model == NONE || !root)
 			continue;
+		if (h2w.powerup_keeps_reach[i])
+			h2w_powerup_kit_frame(r, instances, root, &h2w.powerups[i], kit_centre);
 		h2w_model_write(r, h2w_root(r, instances, model_first + h2w.powerups[i].model), &h2w.powerups[i]);
 		region_reference(r, root + offsetof(struct equipment_definition, object.model), 'mode', tag_id(model_first + h2w.powerups[i].model));
-		writef(region_at(r, root + offsetof(struct equipment_definition, object.bounding_radius)),
-			build->models[h2w.powerups[i].model].radius + 0.05f);
-		if (!getenv("HALO_H2_ITEM_KIT_SCALE"))
+		if (h2w.powerup_keeps_reach[i])
+			h2w_powerup_reach_write(r, root, &h2w.powerups[i], kit_centre, build->models[h2w.powerups[i].model].radius);
+		else
+			writef(region_at(r, root + offsetof(struct equipment_definition, object.bounding_radius)),
+				build->models[h2w.powerups[i].model].radius + 0.05f);
+		if (!getenv("HALO_H2_ITEM_KIT_SCALE") && !h2w.powerup_keeps_reach[i])
 			writef(region_at(r, root + offsetof(struct equipment_definition, item.scale)),
 				h2w.powerup_scale[i] >= 0.5f && h2w.powerup_scale[i] <= 3.0f ? h2w.powerup_scale[i] : 1.0f);
 		if (h2w.powerup_sound[i] != NONE)

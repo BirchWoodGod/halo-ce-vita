@@ -94,8 +94,8 @@ def main():
     parser.add_argument("--no-player", action="store_true", help="no window of yours: the server and bots alone")
     parser.add_argument("--seconds", type=float, default=180.0, help="with --no-player, how long it runs")
     parser.add_argument("--work", default=str(Path.home() / "h2-play-rig"), help="the session's folder (made)")
-    parser.add_argument("--lock", default="/Volumes/NVMe/chupathingyce-work/port5150.lock",
-                        help="the lock file the session holds (empty: none)")
+    parser.add_argument("--lock", default=os.environ.get("HALO_TEST_PORT_LOCK", ""),
+                        help="the lock file the session holds (default: $HALO_TEST_PORT_LOCK; empty: none)")
     args = parser.parse_args()
     global HALO1
     HALO1 = args.halo1

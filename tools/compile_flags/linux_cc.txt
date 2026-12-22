@@ -1,5 +1,5 @@
 # linux_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1390 units, 22 sets of flags (tools/compile_flags.py)
+# 1403 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -63,6 +63,18 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/delta_peer.c -> build/linux/obj/port/linux/src/delta_peer.o
   port/linux/src/delta_peer_game.c -> build/linux/obj/port/linux/src/delta_peer_game.o
   port/linux/src/delta_profile.c -> build/linux/obj/port/linux/src/delta_profile.o
+  port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/linux/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
+  port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/linux/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
+  port/linux/src/delta_services/adapters/halo_ce.c -> build/linux/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  port/linux/src/delta_services/delta_content.c -> build/linux/obj/port/linux/src/delta_services/delta_content.o
+  port/linux/src/delta_services/delta_identity.c -> build/linux/obj/port/linux/src/delta_services/delta_identity.o
+  port/linux/src/delta_services/delta_planned.c -> build/linux/obj/port/linux/src/delta_services/delta_planned.o
+  port/linux/src/delta_services/delta_playlists.c -> build/linux/obj/port/linux/src/delta_services/delta_playlists.o
+  port/linux/src/delta_services/delta_presence.c -> build/linux/obj/port/linux/src/delta_services/delta_presence.o
+  port/linux/src/delta_services/delta_services.c -> build/linux/obj/port/linux/src/delta_services/delta_services.o
+  port/linux/src/delta_services/delta_sessions.c -> build/linux/obj/port/linux/src/delta_services/delta_sessions.o
+  port/linux/src/delta_services/delta_social.c -> build/linux/obj/port/linux/src/delta_services/delta_social.o
+  port/linux/src/delta_services/delta_titles.c -> build/linux/obj/port/linux/src/delta_services/delta_titles.o
   port/linux/src/delta_wire.c -> build/linux/obj/port/linux/src/delta_wire.o
   port/linux/src/direct_join_platform.c -> build/linux/obj/port/linux/src/direct_join_platform.o
   port/linux/src/discord_activity.c -> build/linux/obj/port/linux/src/discord_activity.o
