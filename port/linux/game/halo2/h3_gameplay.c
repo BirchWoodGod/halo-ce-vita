@@ -3405,6 +3405,32 @@ static boolean gp_test_command(char const *command)
 		sscanf(command + 4, "%lx %ld", &gp_act.flags, &gp_act.ticks);
 		gp_act.first_tick = NONE;
 	}
+	else if (!strcmp(command, "ball"))
+	{
+		/* ("ball": the player put on the nearest oddball lying in the level, to pick it up - the carrier's speed and score
+		can then be read) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			real d = distance_squared3d(&weapon->object.position, &unit->object.position);
+
+			if (weapon_is_flag(weapons.index) && weapon->object.parent_object_index == NONE && d < best)
+				best = d, nearest = weapons.index;
+		}
+		if (nearest != NONE)
+		{
+			real_point3d at = object_get(nearest)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
+	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
 		/* ("grenades F P S B CURRENT", build round 1: the player's grenade

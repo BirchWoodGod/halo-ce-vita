@@ -254,6 +254,36 @@ void h3_spec_explosion_spike_done(void)
 	sr_spike_on = FALSE;
 }
 
+/* ---------- oddball: the ball carrier's speed */
+
+/* (game_engine_oddball.c, the stock game type's slowed carrier) Halo 3's
+Oddball variants give the player with the ball 90 % of the running speed
+(its "oddball carrier" traits); this engine's stock Oddball is Halo CE's,
+75 %. On a Halo 3 level the carrier runs at Halo 3's. A game type that sets
+the carrier's speed to normal or faster keeps its own.
+HALO_H3_ODDBALL_CARRIER_SPEED=0: as Halo CE */
+real h3_spec_oddball_carrier_speed(real speed)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_CARRIER_SPEED") && !atoi(getenv("HALO_H3_ODDBALL_CARRIER_SPEED"));
+	return !off && h3_spec_multiplayer() ? 0.9f : speed;
+}
+
+/* (game_engine_oddball.c) a time of the oddball game: Halo 3's on a Halo 3
+level - the ball appears 3 s into the game (Halo CE: 15) and one nobody
+holds goes back to its place after 30 s (Halo CE: 40), as Halo 3's Oddball
+variants have them. HALO_H3_ODDBALL_TIMES=0: Halo CE's */
+long h3_spec_oddball_ticks(long ticks, long halo3_seconds)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_TIMES") && !atoi(getenv("HALO_H3_ODDBALL_TIMES"));
+	return !off && h3_spec_rules() ? halo3_seconds * TICKS_PER_SECOND : ticks;
+}
+
 /* ---------- falls */
 
 /* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
