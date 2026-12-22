@@ -2233,8 +2233,9 @@ zombies arrive when a script places it: a10 places "zombies_plaza" after
 its switch to the plaza's bsp, its six starting locations in a row behind
 the flag the player is put at. The zombies following him (in an encounter
 so marked, or in none) are moved there, one to a starting location, and
-take that squad; the ones past the starting locations stay where they
-were. Placing it again moves only the ones not in it */
+take that squad, as awake as it starts (not braindead in a10); the ones
+past the starting locations stay where they were. Placing it again moves
+only the ones not in it */
 
 enum
 {
@@ -2318,6 +2319,8 @@ void stubbs_horde_encounter_placed(
 			zombie->unit.desired_looking_vector = forward;
 			object_set_position(unit_index, &location->position, &forward, NULL);
 			actor_change_encounter(actor_index, encounter_index, squad_index);
+			/* (and is as awake as the encounter it joins starts its own) */
+			actor_braindead(actor_index, TEST_FLAG(definition->flags, _encounter_braindead_bit));
 			stubbs_mode_log("horde: zombie 0x%04lX brought to %s/%s, starting location %d",
 				unit_index & UNSIGNED_SHORT_MAX, definition->name, squad->name, location_index - 1);
 		}
