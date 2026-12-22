@@ -1143,6 +1143,10 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	}
 	if (primary < 0 || primary >= count)
 		primary = 0;
+	/* (a level's auto turret of two barrels - Sandbox's Guardians: the warning beam, then the killing one - its second
+	trigger the second barrel's: the trigger block's second trigger is not read at this size) */
+	if (h2v_kinds[v->kind].seat_names == h3v_auto_turret_seats && count > 1 && (secondary < 0 || secondary >= count || secondary == primary))
+		secondary = primary == 0 ? 1 : 0;
 	barrel = barrels + H3W_BARREL_SIZE * (unsigned long)primary;
 	v->gun_rounds_per_second = h3_cache_readf(cache, barrel + 4);
 	v->gun_rounds_per_second_maximum = h3_cache_readf(cache, barrel + 8);
@@ -1212,11 +1216,14 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 			v->gun2_velocity = h3_cache_readf(cache, pt.address + H3W_PROJ_VELOCITY);
 			v->gun2_gravity = h3_cache_readf(cache, pt.address + H3W_PROJ_AIR_GRAVITY);
 			v->gun2_guided = h3_cache_readf(cache, pt.address + H3W_PROJ_GUIDED);
+			/* (its range Halo 3's: the stand-in rocket's ended Sandbox's killing beam a hundred units out, short of the
+			edges it watches) */
+			v->gun2_range = h3_cache_readf(cache, pt.address + H3W_PROJ_MAXIMUM_RANGE);
 			/* (its damage Halo 3's: h2w_projectile_write takes a Halo 2 tag;
 			the kit rocket's detonation stands in - flagged) */
 			v->gun2_projectile = NONE;
-			platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s (its damage the kit rocket's: flagged)",
-				v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f);
+			platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s, range %.1f (its damage the kit rocket's: flagged)",
+				v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f, v->gun2_range);
 		}
 	}
 }

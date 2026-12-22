@@ -642,6 +642,7 @@ static struct h2v_kind
 	},
 	/* (the levels' own turrets, which the level's script arms and nobody
 	rides, h3_auto_turret.c: Snowbound's defenders, with a gun of their own,
+	Sandbox's Guardians, high over the edges, with a warning beam and a killing one,
 	and The Pit's security cameras, which only look. Sandtrap's, 75 units up
 	and faded out 7 units off, are never seen: not made.
 	HALO_H3_AUTO_TURRETS=0: none made) */
@@ -649,6 +650,11 @@ static struct h2v_kind
 		"cov_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
 		{ { "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender", { 0.0f, 0.0f, 0.0f } } },
 		"cov_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
+	},
+	{
+		"sandbox_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\levels\\dlc\\sandbox\\sandbox_defender\\sandbox_defender", { 0.0f, 0.0f, 0.0f } } },
+		"sandbox_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
 	},
 	{
 		"security_camera", "vehicles\\warthog\\warthog", NULL, 0, NULL,
@@ -676,6 +682,7 @@ struct h2v_vehicle
 	button: its shots a second - one each fire recovery time -, its
 	projectile's speed, gravity scale and guided turn rate) */
 	float gun2_rate, gun2_velocity, gun2_gravity, gun2_guided;
+	float gun2_range;           /* (a Halo 3 second barrel's projectile: its maximum range; 0 the stand-in's) */
 	long gun2_projectile;       /* (Halo 2's: its damage and effects, h2w_projectile_write) */
 	float gun_damage[3];
 	float gun_radius[2];
@@ -6460,6 +6467,8 @@ Halo 2's is) */
 							}
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.air_gravity_scale)), v->gun2_gravity);
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.guided_angular_velocity)), v->gun2_guided);
+							if (v->gun2_range > 0.0f)
+								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun2_range);
 							if (v->gun2_velocity > 0.0f)
 							{
 								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun2_velocity / 30.0f);

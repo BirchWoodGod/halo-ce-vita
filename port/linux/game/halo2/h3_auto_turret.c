@@ -5,7 +5,9 @@ port: the turrets a Halo 3 multiplayer level's script arms, once each at the
 level's start: (vehicle_auto_turret TURRET VOLUME A B C). They need no
 gunner. Snowbound's nine defenders shoot plasma bolts at whoever leaves the
 play area, Sandtrap's six plant jumping mines under them from the far side of
-the desert, and The Pit's six security cameras follow whoever passes.
+the desert, Sandbox's six Guardians fire a warning beam and then a killing
+one at whoever leaves the play space, and The Pit's six security cameras
+follow whoever passes.
 
 The rules, each update (30 a second):
 - a target is a living player whose body's centre is in the turret's volume:
@@ -270,7 +272,8 @@ void h3_auto_turrets_gather(struct h3_cache *cache, unsigned long scenario)
 		t->direction.i = cosf(yaw), t->direction.j = sinf(yaw), t->direction.k = 0.0f;
 		if (t->kind == _h3at_gun)
 		{
-			long bolt = h3at_tag_ending(cache, 'proj', "cov_defender_bolt");
+			/* (Sandbox's Guardians: the killing beam's, the second trigger's) */
+			long bolt = h3at_tag_ending(cache, 'proj', strstr(path, "sandbox_defender") ? "sandbox_defender_killer" : "cov_defender_bolt");
 			struct h3_cache_tag b;
 
 			if (bolt != NONE && h3_cache_tag_get(cache, bolt, &b))
@@ -278,8 +281,12 @@ void h3_auto_turrets_gather(struct h3_cache *cache, unsigned long scenario)
 		}
 		else if (t->kind == _h3at_minelayer && !h3at.blast.valid)
 			h3at_mines_gather(cache);
-		platform_log("h3 level: auto turret %s at %.1f %.1f %.1f watches %s: fires from %.1f, second trigger from %.1f or after %.1f s, bolt %.1f wu/s",
-			path, t->place.x, t->place.y, t->place.z, t->box.name, t->distance, t->second_distance, t->second_seconds, t->bolt_speed);
+		platform_log("h3 level: auto turret %s at %.1f %.1f %.1f watches %s (its middle %.1f %.1f %.1f): fires from %.1f, second trigger from %.1f or after %.1f s, bolt %.1f wu/s",
+			path, t->place.x, t->place.y, t->place.z, t->box.name,
+			t->box.corner[0] + 0.5f * (t->box.extents[0] * t->box.axis[0][0] + t->box.extents[1] * t->box.axis[1][0] + t->box.extents[2] * t->box.axis[2][0]),
+			t->box.corner[1] + 0.5f * (t->box.extents[0] * t->box.axis[0][1] + t->box.extents[1] * t->box.axis[1][1] + t->box.extents[2] * t->box.axis[2][1]),
+			t->box.corner[2] + 0.5f * (t->box.extents[0] * t->box.axis[0][2] + t->box.extents[1] * t->box.axis[1][2] + t->box.extents[2] * t->box.axis[2][2]),
+			t->distance, t->second_distance, t->second_seconds, t->bolt_speed);
 		h3at.count++;
 	}
 }
@@ -370,7 +377,7 @@ static long h3at_unit(struct h3_auto_turret *t)
 		char const *name = tag_get_name(object->definition_index);
 
 		if (h3at_distance(&object->object.position, &t->place) >= 0.5f || !name ||
-			!strstr(name, t->kind == _h3at_camera ? "security_camera" : "cov_defender"))
+			!strstr(name, t->kind == _h3at_camera ? "security_camera" : strstr(name, "sandbox_defender") ? "sandbox_defender" : "cov_defender"))
 		{
 			continue;
 		}
