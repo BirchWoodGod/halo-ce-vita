@@ -40,7 +40,7 @@ Hidden titles are reserved: no list shows them and no mode plays them yet.
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
-| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title | friends' rows by title, messages |
+| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join | messages |
 | 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | not yet | |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Project Ark's say their title | per title and playlist records |

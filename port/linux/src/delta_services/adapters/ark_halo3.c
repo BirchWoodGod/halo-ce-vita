@@ -40,3 +40,8 @@ void ark_halo3_menu_live(long profile_index, struct ark_menu_live *live)
 {
 	ark_menu_live_for(TITLE_HALO3, profile_index, live);
 }
+
+int ark_halo3_menu_join(const char *handle, char *line, int size)
+{
+	return ark_menu_join_for(TITLE_HALO3, handle, line, size);
+}

@@ -8,7 +8,9 @@ engine and its netcode; nothing here is Xbox Live's).
 - the player: the profile's Delta Tag when this copy is signed in to
   Delta (identity), else the Halo 2 name the profile keeps (title_profile.c);
 - friends: the profile's one friends list (social), a placeholder row
-  saying why when there are none to show;
+  saying why when there are none to show, each friend's title named when
+  it is another; A on one joins their game through the invite join, or
+  says why not;
 - the playlist: the one the dedicated server tells its lobby (kind 56,
   h2_lobby_info.c), else what the title's playlists are (playlists);
 - ranks: not yet (ratings), its line said.
@@ -116,6 +118,12 @@ void ark_menu_live_for(int title, long profile_index, struct ark_menu_live *live
 	ark_menu_rank_for(title, live->rank, (int)sizeof(live->rank));
 }
 
+int ark_menu_join_for(int title, const char *handle, char *line, int size)
+{
+	ark_halo2_services_start();
+	return delta_social_join(title, handle, line, size);
+}
+
 /* ---------- Halo 2's */
 
 void ark_halo2_menu_player(long profile_index, struct ark_menu_player *player)
@@ -141,6 +149,16 @@ int ark_halo2_menu_rank(char *text, int size)
 void ark_halo2_menu_live(long profile_index, struct ark_menu_live *live)
 {
 	ark_menu_live_for(TITLE_HALO2, profile_index, live);
+}
+
+int ark_halo2_menu_join(const char *handle, char *line, int size)
+{
+	return ark_menu_join_for(TITLE_HALO2, handle, line, size);
+}
+
+int ark_halo2_menu_join_answer(char *link, int size, char *line, int line_size)
+{
+	return delta_social_join_answer(link, size, line, line_size);
 }
 
 int ark_halo2_menu_live_line(const struct ark_menu_live *live, char *text, int size)

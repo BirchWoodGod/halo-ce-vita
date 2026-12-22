@@ -4745,6 +4745,80 @@ static void h2_menu_choose_rename(void)
 		;
 }
 
+/* (Xbox Live's FRIENDS) A on a friend's row: their game joined the way an
+invite is - the site hands out its invite, Halo 2 mode's invite join takes
+it, the host's map files checked as for any invite (halo2_mode.c) -, or a
+plain line why not: the title they play ("Playing Halo 3"),
+"They're offline.", the site's reason (delta_social.h) */
+static struct
+{
+	boolean on;
+	unsigned long since;
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+} h2_menu_friend_join;
+
+static void h2_menu_error_open(char const *text);
+
+/* (the site's answer, not heard in this long: a plain line) */
+#define H2_MENU_FRIEND_JOIN_WAIT 15000
+
+static void h2_menu_friend_choose(char const *id)
+{
+	char line[H2_MENU_DESCRIPTION];
+	char const *handle = !strncmp(id, "friend:", 7) ? id + 7 : "";
+	int answer;
+
+	/* (the placeholder row - none yet, loading, not signed in -, or a
+	join already asked) */
+	if (!handle[0] || h2_menu_friend_join.on)
+	{
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
+	answer = ark_halo2_menu_join(handle, line, sizeof(line));
+	platform_log("h2 menu: friends: %s chosen: %s%s%s", handle, delta_service_result_text(answer), line[0] ? ": " : "",
+		line);
+	if (answer != DELTA_SERVICE_WAITING)
+	{
+		h2_menu_error_open(line[0] ? line : "Can't join right now.");
+		return;
+	}
+	h2_menu_friend_join.on = TRUE;
+	h2_menu_friend_join.since = system_milliseconds();
+	snprintf(h2_menu_friend_join.handle, sizeof(h2_menu_friend_join.handle), "%s", handle);
+	h2_menu_sound(_h2_menu_sound_forward);
+}
+
+/* (each frame) that join's answer: the invite joined, or the line why */
+static void h2_menu_friend_join_update(void)
+{
+	boolean halo2_mode_join_invite(char const *link, int open);
+	char link[192], line[H2_MENU_DESCRIPTION];
+	int answer;
+
+	if (!h2_menu_friend_join.on)
+		return;
+	answer = ark_halo2_menu_join_answer(link, sizeof(link), line, sizeof(line));
+	if (answer == DELTA_SERVICE_WAITING && system_milliseconds() - h2_menu_friend_join.since < H2_MENU_FRIEND_JOIN_WAIT)
+		return;
+	h2_menu_friend_join.on = FALSE;
+	if (answer != DELTA_SERVICE_OK)
+	{
+		platform_log("h2 menu: friends: %s's game not joined: %s", h2_menu_friend_join.handle,
+			line[0] ? line : "no answer");
+		h2_menu_error_open(answer == DELTA_SERVICE_WAITING || !line[0] ? "Can't join right now." : line);
+		return;
+	}
+	/* (Halo 2 mode's invite join, as an invite opened from outside) */
+	if (!halo2_mode_join_invite(link, 0))
+	{
+		platform_log("h2 menu: friends: %s's game: the invite join didn't start", h2_menu_friend_join.handle);
+		h2_menu_error_open("Can't join right now.");
+		return;
+	}
+	platform_log("h2 menu: friends: joining %s's game", h2_menu_friend_join.handle);
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4775,10 +4849,7 @@ static void h2_menu_choose(short screen, long item)
 	screen opened over it) */
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
 	{
-		/* (joining a friend from here comes with invites in this game,
-		delta_social.h) */
-		platform_log("h2 menu: friends: %s chosen (%s)", id, delta_service_not_yet(DELTA_SERVICE_SOCIAL));
-		h2_menu_sound(_h2_menu_sound_error);
+		h2_menu_friend_choose(id);
 		return;
 	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
@@ -6114,6 +6185,8 @@ static void h2_menu_update(unsigned long now)
 
 	if (h2_menu.leaving)
 		return;
+	/* (FRIENDS: a friend's join, its answer) */
+	h2_menu_friend_join_update();
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)

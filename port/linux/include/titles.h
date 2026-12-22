@@ -56,12 +56,14 @@ type's engine number (game_engine_shadowrun) and its Delta capability bit
 #define TITLES_SHADOWRUN_CAPABILITY_BIT 31
 
 /* a title's key (the site's and the registry's), the name players read,
-and a short tag for list rows */
+a short tag for list rows, and its plain name ("Halo 2": what a friend's
+row says they play; "" for a hidden title, which is never named) */
 struct title_row
 {
 	const char *key;
 	const char *name;
 	const char *tag;
+	const char *plain;
 };
 
 /* a title's row (an unknown or out of range one is Halo 1's) */
@@ -69,13 +71,13 @@ static inline const struct title_row *titles_row(int title)
 {
 	static const struct title_row rows[NUMBER_OF_TITLES] =
 	{
-		{ "unknown", "Halo", "" },
-		{ "halo1", "Halo", "" },
-		{ "halo2", "Project Ark (Halo 2)", "ARK" },
-		{ "halo3", "Project Ark (Halo 3)", "H3" },
-		{ "stubbs", "Stubbs the Zombie", "STUB" },
-		{ "shadowrun", "Shadowrun", "SR" },
-		{ "halo3odst", "Project Ark (Halo 3: ODST)", "ODST" },
+		{ "unknown", "Halo", "", "Halo" },
+		{ "halo1", "Halo", "", "Halo" },
+		{ "halo2", "Project Ark (Halo 2)", "ARK", "Halo 2" },
+		{ "halo3", "Project Ark (Halo 3)", "H3", "Halo 3" },
+		{ "stubbs", "Stubbs the Zombie", "STUB", "Stubbs the Zombie" },
+		{ "shadowrun", "Shadowrun", "SR", "Shadowrun" },
+		{ "halo3odst", "Project Ark (Halo 3: ODST)", "ODST", "" },
 	};
 
 	return &rows[title > TITLE_UNKNOWN && title < NUMBER_OF_TITLES ? title : TITLE_HALO1];
@@ -100,6 +102,11 @@ static inline const char *titles_name(int title)
 static inline const char *titles_tag(int title)
 {
 	return titles_row(title)->tag;
+}
+
+static inline const char *titles_plain_name(int title)
+{
+	return titles_row(title)->plain;
 }
 
 /* the title a game's report and its listing say (the site's "title"):

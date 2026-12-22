@@ -22,5 +22,6 @@ int ark_menu_friends_for(int title, struct delta_social_friend *rows, int most);
 int ark_menu_playlist_for(int title, char *text, int size);
 int ark_menu_rank_for(int title, char *text, int size);
 void ark_menu_live_for(int title, long profile_index, struct ark_menu_live *live);
+int ark_menu_join_for(int title, const char *handle, char *line, int size);
 
 #endif

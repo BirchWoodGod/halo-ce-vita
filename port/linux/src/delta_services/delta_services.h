@@ -125,6 +125,12 @@ struct delta_services_backend
 	/* the playlist the game this copy is in names (a dedicated server's),
 	"" or NULL for none */
 	const char *(*lobby_playlist)(void);
+	/* a friend's game joined (POST /v1/social/join, by their handle): the
+	ask's serial (above 0), or 0 when one is still out */
+	int (*social_join)(const char *handle);
+	/* that ask's answer: DELTA_SERVICE_OK (link: its halo://join link,
+	taken once), _WAITING, or _REFUSED (line: why, in the site's words) */
+	int (*social_join_answer)(int serial, char *link, int size, char *line, int line_size);
 };
 
 /* the backend the services read from now on (NULL: none) */
