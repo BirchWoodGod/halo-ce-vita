@@ -1151,3 +1151,94 @@ void h3_spec_level_update(void)
 		h3_spec_weapons_update();
 	}
 }
+
+/* ---------- capture the flag: the touch return */
+
+#include "game/players.h"
+#include "items/weapons.h"
+#include "memory/data.h"
+
+/* Halo 3's flag variants (Multi Flag, One Flag, Tank Flag, Attrition CTF) all
+carry a touch return time of 15 seconds: a dropped flag does not go home at
+its team's first touch. A team mate has to stand at it for that long; the
+count starts again when nobody of the team is at it. The reset time (nobody
+near it at all) runs beside it as before. How near "at it" is, and that the
+count starts again rather than pausing, are not measured: the flag's scoring
+distance and a fresh start are used. HALO_H3_CTF_TOUCH_RETURN=0: a touch sends
+it home at once, as Halo CE */
+#define SR_CTF_TOUCH_RETURN_TICKS (15 * TICKS_PER_SECOND)
+#define SR_CTF_TOUCH_RADIUS 1.0f
+/* (game_engine_ctf.c's own bit: the flag is away from its stand) */
+#define SR_CTF_WEAPON_HANDLED_BIT 6
+
+static struct
+{
+	long weapon_index;
+	long ticks;
+	long last_tick;
+} sr_ctf_touch[2];
+
+boolean h3_spec_ctf_touch_return_timed(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_CTF_TOUCH_RETURN") && !atoi(getenv("HALO_H3_CTF_TOUCH_RETURN"));
+	return !off && h3_spec_multiplayer();
+}
+
+/* (game_engine_ctf.c, the host's update of a flag) the player whose stand at
+the dropped flag has just lasted the touch return time, NONE otherwise */
+long h3_spec_ctf_touch_return(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	long team = weapon->object.owner_team_index, now = (long)game_time_get(), toucher = NONE;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	real nearest = SR_CTF_TOUCH_RADIUS * SR_CTF_TOUCH_RADIUS;
+
+	if (!h3_spec_ctf_touch_return_timed() || team < 0 || team >= (long)NUMBEROF(sr_ctf_touch))
+		return NONE;
+	if (sr_ctf_touch[team].weapon_index != weapon_index || sr_ctf_touch[team].last_tick != now - 1)
+		sr_ctf_touch[team].ticks = 0;
+	sr_ctf_touch[team].weapon_index = weapon_index;
+	sr_ctf_touch[team].last_tick = now;
+	if (!TEST_FLAG(weapon->weapon.flags, SR_CTF_WEAPON_HANDLED_BIT) || weapon->object.parent_object_index != NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit;
+		real distance;
+
+		if (player->team_index != team || player->unit_index == NONE || !(unit = unit_try_and_get(player->unit_index)) ||
+			TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		distance = distance_squared3d(&unit->object.position, &weapon->object.position);
+		if (distance <= nearest)
+		{
+			nearest = distance;
+			toucher = iterator.datum_index;
+		}
+	}
+	if (toucher == NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	if (++sr_ctf_touch[team].ticks == 1 || sr_ctf_touch[team].ticks % TICKS_PER_SECOND == 0)
+	{
+		if (getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+			platform_log("h3 spec ctf %ld: team %ld's flag touched for %ld of %ld updates", now, team, sr_ctf_touch[team].ticks,
+				(long)SR_CTF_TOUCH_RETURN_TICKS);
+	}
+	if (sr_ctf_touch[team].ticks < SR_CTF_TOUCH_RETURN_TICKS)
+		return NONE;
+	sr_ctf_touch[team].ticks = 0;
+	return toucher;
+}

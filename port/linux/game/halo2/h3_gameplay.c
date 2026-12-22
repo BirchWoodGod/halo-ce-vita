@@ -3398,6 +3398,37 @@ static boolean gp_test_command(char const *command)
 		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
 		platform_log("gp: drop %.2f from z %.3f", h, unit->object.position.z - h);
 	}
+	else if (!strncmp(command, "flagdrop", 8))
+	{
+		/* ("flagdrop D": the player's team's flag put D world units in front of the player as a flag dropped away from
+		its stand - a capture the flag game's touch return and reset can then be timed; "flagdrop" alone: where it is) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		float d = -1.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (!weapon_is_flag(weapons.index) || weapon->object.owner_team_index != unit->object.owner_team_index)
+				continue;
+			if (d >= 0.0f && weapon->object.parent_object_index == NONE)
+			{
+				real_point3d at = unit->object.position;
+
+				at.x += unit->object.forward.i * d;
+				at.y += unit->object.forward.j * d;
+				at.z += 0.3f;
+				object_set_position(weapons.index, &at, NULL, NULL);
+				/* (game_engine_ctf.c's "handled" bit: away from its stand) */
+				SET_FLAG(weapon->weapon.flags, 6, TRUE);
+				weapon->item.last_owned_time = game_time_get();
+			}
+			platform_log("gp %ld flag: team %d's at %.2f %.2f %.2f, %s, %.2f from the player", (long)game_time_get(),
+				(int)weapon->object.owner_team_index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+				TEST_FLAG(weapon->weapon.flags, 6) ? "away" : "home", (real)sqrt(distance_squared3d(&weapon->object.position, &unit->object.position)));
+		}
+	}
 	else if (!strncmp(command, "act ", 4))
 	{
 		gp_act.flags = 0;
