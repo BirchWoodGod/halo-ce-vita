@@ -1119,6 +1119,114 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	return TRUE;
 }
 
+/* ---------- hijacking: the boarding hit */
+
+/* (units.c, the host: a boarder throws a seat's rider out) Halo 3's hijack hurts the one thrown out: a full Spartan
+leaves with no shield and 5 points off the body (75 points, the shield first), dealt by the hijacker as the rider is
+thrown out; the hijacker takes nothing. Before, the rider left unhurt. Dealt as a hit of the game's vehicle collision
+damage with its amount set to those points, the hijacker its owner. HALO_H3_BOARDING_HIT=0: none */
+#define SB_BOARDING_HIT_POINTS 75.0f
+#include "scenario/scenario.h"
+/* (the game globals' falling damage block: no shared header declares it; physics.c, damage.c and bipeds.c keep the same copy) */
+struct sb_falling_damage
+{
+	long unused0[2];
+	real falling_distance_lower_bound;
+	real falling_distance_upper_bound;
+	struct tag_reference falling_damage;
+	long terminal_velocity_unused[2];
+	real maximum_distance;
+	struct tag_reference maximum_distance_damage;
+	struct tag_reference vehicle_hit_environment_damage_effect;
+	struct tag_reference vehicle_killed_unit_damage_effect;
+	struct tag_reference vehicle_collision_damage;
+	struct tag_reference flaming_death_damage;
+	long unused7c[4];
+	real runtime_maximum_falling_velocity;
+	real runtime_minimum_damage_velocity;
+	real runtime_maximum_damage_velocity;
+};
+void h3_spec_boarding_hit(long boarder_index, long occupant_index)
+{
+	static int off = -1;
+	struct object_datum *boarder = object_try_and_get(boarder_index), *occupant = object_try_and_get(occupant_index);
+	struct game_globals *globals = scenario_get_game_globals();
+	struct damage_definition const *definition;
+	struct damage_data damage;
+	long effect_index;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOARDING_HIT") && !atoi(getenv("HALO_H3_BOARDING_HIT"));
+	if (off || !h3_spec_rules() || !boarder || !occupant || !globals || globals->falling_damage.count < 1)
+		return;
+	effect_index = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sb_falling_damage)->vehicle_collision_damage.index;
+	if (effect_index == NONE)
+		return;
+	definition = &damage_effect_definition_get(effect_index)->damage;
+	if (definition->damage_upper_bound <= 0.0f)
+		return;
+	damage_data_new(&damage, effect_index);
+	damage.scale = 1.0f;
+	damage.multiplier = SB_BOARDING_HIT_POINTS / definition->damage_upper_bound;
+	damage.owner_player_index = boarder->object.type == _object_type_biped ? ((struct unit_datum *)boarder)->unit.player_index : NONE;
+	damage.owner_object_index = boarder_index;
+	damage.owner_team_index = boarder->object.owner_team_index;
+	damage.origin = occupant->object.bounding_sphere_center;
+	damage.epicenter = boarder->object.bounding_sphere_center;
+	vector_from_points3d(&boarder->object.bounding_sphere_center, &occupant->object.bounding_sphere_center, &damage.direction);
+	if (normalize3d(&damage.direction) == 0.0f)
+		damage.direction = boarder->object.forward;
+	object_cause_damage(&damage, occupant_index, NONE, NONE, NONE, NULL);
+	if (sv.log || getenv("HALO_H3_SPEC_LOG"))
+		platform_log("h3 spec boarding %ld: %08lx thrown out by %08lx: %.0f points (shield %.3f, body %.3f now)", (long)game_time_get(),
+			(unsigned long)occupant_index, (unsigned long)boarder_index, SB_BOARDING_HIT_POINTS, occupant->object.shield_vitality,
+			occupant->object.body_vitality);
+}
+
+/* (units.c, the host: a board done, its rider thrown out) whether the hijacker then sits in the seat. Halo 3's Ghost,
+Chopper, Banshee and Hornet boarding seats put him in it; the Warthog's do not - he drops off beside it 22 updates after
+the driver is thrown out, and gets in as anyone would. Other games' vehicles: in the seat, as before.
+HALO_H3_BOARDING_DROP_OFF=0: in the seat on every vehicle */
+boolean h3_spec_boarding_enters_seat(long vehicle_index)
+{
+	static int off = -1;
+	struct object_datum *vehicle = object_try_and_get(vehicle_index);
+	char const *name;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOARDING_DROP_OFF") && !atoi(getenv("HALO_H3_BOARDING_DROP_OFF"));
+	if (off || !h3_spec_rules() || !vehicle || !(name = tag_get_name(vehicle->definition_index)))
+		return TRUE;
+	return strstr(name, "warthog") == NULL;
+}
+
+/* (units.c, the host) how many updates after a boarder takes a Halo 3 vehicle's boarding seat its rider is hit and
+thrown out, as timed in the original: Warthog 55, Chopper 45, Ghost 39, Hornet 32 (the button goes down 14 or 15
+updates before the seat is taken). 0: the board animation's own moment, as before - the Chopper's came 16 updates
+early. HALO_H3_BOARDING_TIMES=0: the animation's on every vehicle */
+long h3_spec_boarding_strike_ticks(long vehicle_index)
+{
+	static struct { char const *name; long ticks; } const times[] =
+	{
+		{ "warthog", 55 }, { "chopper", 45 }, { "ghost", 39 }, { "hornet", 32 },
+	};
+	static int off = -1;
+	struct object_datum *vehicle;
+	char const *name;
+	long k;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOARDING_TIMES") && !atoi(getenv("HALO_H3_BOARDING_TIMES"));
+	if (off || !h3_spec_rules() || !(vehicle = object_try_and_get(vehicle_index)) || !(name = tag_get_name(vehicle->definition_index)))
+		return 0;
+	for (k = 0; k < (long)NUMBEROF(times); k++)
+	{
+		if (strstr(name, times[k].name))
+			return times[k].ticks;
+	}
+	return 0;
+}
+
 /* ---------- flips (spec h3/vehicles.md V2-F1..V2-F3, build round 3) */
 
 /* V2-F1/F2: tilt past which a vehicle lies on its side or roof (degrees; 0 never) and its driver seat's turnover time
@@ -2152,6 +2260,23 @@ wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, bool
 {
 	(void)vehicle_index, (void)seat_index, (void)evict;
 	return NULL;
+}
+
+void h3_spec_boarding_hit(long boarder_index, long occupant_index)
+{
+	(void)boarder_index, (void)occupant_index;
+}
+
+boolean h3_spec_boarding_enters_seat(long vehicle_index)
+{
+	(void)vehicle_index;
+	return TRUE;
+}
+
+long h3_spec_boarding_strike_ticks(long vehicle_index)
+{
+	(void)vehicle_index;
+	return 0;
 }
 
 real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage,
