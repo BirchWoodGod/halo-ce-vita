@@ -9,6 +9,8 @@ _weapon_melee_lunges_bit, h2_weapons.c). It has no triggers of its own:
   the player to him first - the dash, at 12 world units a second - and
   strikes when he is there, with the weapon's lunge damage
   (port_lunge_damage) where it has one;
+- two swords swung at each other do not clash: the first blow kills, and
+  the one killed strikes nothing (measured on Halo 2);
 - each strike that lands takes its battery down (the weapon's age, by the
   age a strike h2_weapons.c keeps in the weapon's unused word); with its
   battery gone it still swings but no longer lunges.
@@ -309,6 +311,18 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 	definition = weapon_definition_get(weapon->definition_index);
 	slot = sword_slot(unit_index);
 	lunged = slot != NONE && sword[slot].unit == unit_index && sword[slot].lunged;
+	/* (Halo 2: of two swords swung at each other the first blow kills, and
+	the one it killed strikes nothing - his blow comes to nothing even in the
+	update that killed him) */
+	if (TEST_FLAG(unit_get(unit_index)->object.damage_flags, _object_dead_bit))
+	{
+		if (slot != NONE)
+			sword[slot].lunged = sword[slot].dashing = FALSE;
+		*hit_object_index = NONE;
+		if (sword_logging())
+			platform_log("h2 sword %ld: the blow of a swordsman killed first: none", (long)game_time_get());
+		return damage_effect_index;
+	}
 	/* (a lunge's blow that the strike's short rays missed - he moved, or
 	stood lower or higher - lands on him all the same while he is still
 	within a strike's reach and a little) */
