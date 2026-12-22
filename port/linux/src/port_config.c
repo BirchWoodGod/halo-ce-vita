@@ -1821,6 +1821,12 @@ static const struct config_setting config_settings[] =
 		"games comes from. Its index is signed, so a copy of it elsewhere works\n"
 		"too. Leave it empty to turn it off: nothing is fetched from it and no\n"
 		"map is blocked." },
+	{ "network.spv3_news_url", _config_string, "\"https://raw.githubusercontent.com/Masterz1337/SPV3.4/main/news.json\"",
+		"HALO_NET_SPV3_NEWS_URL", _environment_value, _platform_all,
+		"SPV3's news and file list, as SPV3.4's own launcher reads them. The\n"
+		"setup screen shows the news and how many of your SPV3 files have\n"
+		"updates, and opens SPV3's page to get them. Leave it empty to turn it\n"
+		"off: nothing is fetched from it." },
 	/* (network.map_downloads's since v0.9.3: read while it isn't set, and
 	HALO_NET_PLAYLIST_DOWNLOADS over both, config_playlist_downloads) */
 	{ "network.playlist_downloads", _config_string, "\"ask\"", "HALO_NET_PLAYLIST_DOWNLOADS", _environment_value,
@@ -1853,6 +1859,10 @@ static const struct config_setting config_settings[] =
 	{ "network.chat_legacy", _config_boolean, "true", "HALO_NET_CHAT_LEGACY", _environment_value, _platform_all,
 		"In games you host, let OpenCE players chat too while network.chat is\n"
 		"on. Their own text chat is bridged in." },
+	{ "network.chat_announcer", _config_boolean, "false", "HALO_NET_CHAT_ANNOUNCER", _environment_value,
+		_platform_all,
+		"In games you host, the chat repeats the announcer's multi-kills and\n"
+		"sprees: \"Player1 got a Double Kill!\". Off, as retail had none." },
 	{ "network.opence_welcome", _config_boolean, "false", "HALO_NET_OPENCE_WELCOME", _environment_value,
 		_platform_all,
 		"In games you host, tell each OpenCE player once, in their chat, that\n"
@@ -2512,6 +2522,11 @@ static const struct config_setting config_settings[] =
 		"The test players shoot with the weapon they carry whose tag's name has\n"
 		"this in it (\"plasma pistol\"), else the one in their hands. A test host\n"
 		"gives the last player one lying about while they carry none." },
+	{ "debug.network_test_preview", _config_real, "0.0", "HALO_NETWORK_TEST_PREVIEW", _environment_value, _platform_all,
+		"With debug.network_test's join: seconds to look at a game under way\n"
+		"before joining it, its players as its host's roster preview says them\n"
+		"(an OpenCE host's, or ours: opence_wire.h), written to the log. 0\n"
+		"joins at once." },
 	{ "debug.network_test_vehicle", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE", _environment_value, _platform_all,
 		"Seconds into a test game to seat the last player in a vehicle. 0 never\n"
 		"does." },
@@ -2823,8 +2838,9 @@ static const struct config_setting config_settings[] =
 		"\"<item id>:<title>\", for tests. Leave it empty for none." },
 	{ "debug.join_screen", _config_string, "\"\"", "HALO_JOIN_SCREEN_PREVIEW", _environment_value, _platform_desktop,
 		"The join screen (display.join_screen) over the main menu once, with\n"
-		"nothing joined, for tests and screenshots: \"connecting\" or\n"
-		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
+		"nothing joined, for tests and screenshots: \"connecting\",\n"
+		"\"downloading\" or \"password\" (a locked game's password box), then\n"
+		"\":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
 		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"

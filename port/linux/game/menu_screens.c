@@ -132,6 +132,10 @@ enum
 #define ROWS_X 54.0f
 #define VALUE_X 450.0f
 #define VALUE_HALF 78.0f
+/* (the most a spinner's arrows move out for a wide value, each side) */
+#define SPINNER_SPREAD_MOST 40.0f
+/* (and the room it keeps from each arrow) */
+#define SPINNER_ARROW_GAP 10.0f
 #define PROMPT_Y 418.0f
 #define PROMPT_TEXT 19.0f
 
@@ -1396,23 +1400,41 @@ void menu_screens_row(
 		float spinner_x = x + looks.spinner_x, spinner_y = y + looks.spinner_y;
 		char shown[GUIDE_LAYOUT_LINE_SIZE];
 		short justification = looks.spinner.justification;
+		struct menu_widget_look spinner = looks.spinner;
+		float spread = 0.0f;
 
+		/* (a value wider than the room between the arrows, as SINGLE SCREEN:
+		the arrows moved out to clear it, as far as the row has room) */
+		if (arrows && spinner.header[2] > spinner.header[0] && spinner.footer[2] > spinner.footer[0])
+		{
+			float room = (float)(spinner.footer[0] - spinner.header[2]) - SPINNER_ARROW_GAP * 2.0f;
+			float drawn = menu_text_width(spinner.font, value);
+
+			if (drawn > room)
+			{
+				spread = MIN((drawn - room) * 0.5f, SPINNER_SPREAD_MOST);
+				spinner.x0 -= (short)spread;
+				spinner.x1 += (short)spread;
+				spinner.header[0] -= (short)spread;
+				spinner.header[2] -= (short)spread;
+				spinner.footer[0] += (short)spread;
+				spinner.footer[2] += (short)spread;
+			}
+		}
 		/* (a value wider than the spinner, as an output device's name: the
 		part that fits, from its start, read left to right while its row is
 		chosen, as the pages of widgets scroll it - ui_widget.c) */
-		if (value_fitted(looks.spinner.font, (float)(looks.spinner.x1 - looks.spinner.x0), lit, value, shown,
-			sizeof(shown)))
+		if (value_fitted(spinner.font, (float)(spinner.x1 - spinner.x0), lit, value, shown, sizeof(shown)))
 		{
 			value = shown;
 			justification = 0;
 		}
 		/* (a spinner's text in its bounds, without the text box's offsets;
 		white, as the spinner is its row's focus: ui_widget.c) */
-		menu_text(looks.spinner.font, looks.spinner.x0 + spinner_x, looks.spinner.y0 + spinner_y,
-			looks.spinner.x1 + spinner_x, looks.spinner.y1 + spinner_y, justification, FALSE,
-			value_color ? value_color : looks.spinner.focus_color, value);
+		menu_text(spinner.font, spinner.x0 + spinner_x, spinner.y0 + spinner_y, spinner.x1 + spinner_x,
+			spinner.y1 + spinner_y, justification, FALSE, value_color ? value_color : spinner.focus_color, value);
 		if (arrows)
-			menu_widget_arrows(&looks.spinner, spinner_x, spinner_y, 0, 0, 0xFFFFFFFF);
+			menu_widget_arrows(&spinner, spinner_x, spinner_y, 0, 0, 0xFFFFFFFF);
 	}
 }
 
@@ -1807,6 +1829,12 @@ boolean menu_screens_main_menu_up(
 	return menu_screens.active && menu_screens.class == &menu_main_screen;
 }
 
+boolean menu_screens_class_up(
+	struct menu_screen_class const *class)
+{
+	return menu_screens.active && class && menu_screens.class == class;
+}
+
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the
 screen debug.menu_open names ("settings/video", with "#view=<page>" a
 nested page open), to look at it */
@@ -1835,6 +1863,8 @@ void menu_screens_update(
 		else if (!ui_widget_port_screen_shown_or_behind(menu_screens.under_tag))
 			menu_screens.suspended = NULL;
 	}
+	/* (FIND GAME's link, once the menus are up: menu_find_game.c) */
+	menu_find_game_link_update(menu_open);
 	/* (the main menu, and GAME SETUP and the game type editor, on the
 	overlay whenever their screen of widgets is the screen up and nothing
 	else of the overlay's is: menu_main.c, menu_game_setup.c) */

@@ -1455,6 +1455,51 @@ int social_match_playable(const struct social_match_playlist *playlist, const ch
 	return 0;
 }
 
+int social_find_link_key(const char *text, char *key, int size)
+{
+	size_t prefix;
+	int length = 0;
+
+	if (key && size > 0)
+		key[0] = 0;
+	if (!text)
+		return 0;
+	prefix = starts_with(text, SOCIAL_FIND_LINK);
+	if (!prefix)
+		return 0;
+	if (!key || size <= SOCIAL_FIND_KEY_LENGTH)
+		return -1;
+	for (text += prefix; *text && *text != '/'; text++)
+	{
+		char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
+
+		if (length >= SOCIAL_FIND_KEY_LENGTH || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+		{
+			key[0] = 0;
+			return -1;
+		}
+		key[length++] = c;
+	}
+	key[length] = 0;
+	/* (one slash at its end, as some programs add to a link) */
+	if (!length || (*text == '/' && text[1]))
+	{
+		key[0] = 0;
+		return -1;
+	}
+	return 1;
+}
+
+int social_link_handed_over(const char *text)
+{
+	if (!text)
+		return 0;
+	/* (a find link that doesn't read too: the running copy says so) */
+	if (starts_with(text, SOCIAL_FIND_LINK))
+		return 1;
+	return starts_with(text, "halo://party/") && strlen(text) < 64;
+}
+
 int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
 	const char *platform, const char *has)
 {

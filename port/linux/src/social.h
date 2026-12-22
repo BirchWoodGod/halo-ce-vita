@@ -837,6 +837,22 @@ const struct social_match_playlist *social_match_playlist(const struct social_ma
 /* whether a copy with the map sets has ("xbox,ce") can play the playlist:
 it needs no set, or has one of those it needs */
 int social_match_playable(const struct social_match_playlist *playlist, const char *has);
+
+/* FIND GAME's link, halo://find/<playlist> (the site's Play page): the
+playlist's ID as /v1/match lists it, 1 to SOCIAL_FIND_KEY_LENGTH of a-z,
+0-9 and _ (capitals read as small letters), one slash at its end allowed,
+nothing else. 1: a find link, its ID in key (size SOCIAL_MATCH_ID_SIZE);
+-1: a find link whose playlist doesn't read (key ""); 0: not a find link.
+The link only opens FIND GAME with the playlist chosen: the player's A
+searches, never the link */
+#define SOCIAL_FIND_LINK "halo://find/"
+#define SOCIAL_FIND_KEY_LENGTH 32
+int social_find_link_key(const char *text, char *key, int size);
+/* whether a link given to a second copy of the game is one it passes to
+the copy running (p2p_hand_off_invite), besides invites: a party's link,
+halo://party/CODE (shorter than 64), or FIND GAME's (any halo://find/:
+the running copy reads it, and says so when it doesn't read) */
+int social_link_handed_over(const char *text);
 /* the members of POST /v1/match besides the key: action ("" a poll,
 "search" with value a playlist ID, "cancel", "joined" and "failed" with
 value the match ID), the local players (1 to 4), the name and platform as

@@ -14881,6 +14881,39 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 (hs_scenario_functions_check) */
 static boolean hs_scenario_downloaded = FALSE;
 
+static boolean hs_name_listed_any_case(
+	char const *name,
+	char const *const *list)
+{
+	for (; name && *list; list++)
+	{
+		if (!_stricmp(name, *list))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
+/* port: whether the loaded map's scripts may not call or set this name
+(the lists above and hs_external_global_name_denied_to_maps): asked for
+what a map's Lua script hands to the console's compiler (lua_scripting.c),
+so both kinds of script a map brings are held to the same lists. The
+console's names are found in any case, so these are too. cond is left out:
+the console compiles it to if */
+boolean hs_name_denied_to_map_scripts(
+	char const *name)
+{
+	if (!name || !_stricmp(name, "cond"))
+		return FALSE;
+	if (hs_name_listed_any_case(name, hs_functions_denied_to_maps) || hs_external_global_name_denied_to_maps(name))
+		return TRUE;
+	if (hs_scenario_downloaded && (hs_name_listed_any_case(name, hs_functions_denied_to_downloaded_maps) ||
+		hs_name_listed_any_case(name, hs_globals_denied_to_downloaded_maps)))
+		return TRUE;
+
+	return FALSE;
+}
+
 #ifdef HALO_CUSTOM_EDITION
 /* port: the gameplay settings a map's scripts may set (rider_ejection,
 stun_enable), as they were before the map was loaded (the console's or the
@@ -18111,6 +18144,42 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
+/* port: whether an expression names a cheat (a cheat_ function or global,
+"set cheat_jetpack true" too, in either case) */
+static boolean hs_expression_names_cheat(
+	char const *expression)
+{
+	char const *character = expression;
+
+	while (*character)
+	{
+		char const *start;
+
+		if (*character == '"')
+		{
+			character = strchr(character + 1, '"');
+			if (!character)
+				return FALSE;
+			character++;
+			continue;
+		}
+		if (isspace((unsigned char)*character) || *character == '(' || *character == ')')
+		{
+			character++;
+			continue;
+		}
+		start = character;
+		while (*character && !isspace((unsigned char)*character) && *character != '(' && *character != ')' &&
+			*character != '"')
+		{
+			character++;
+		}
+		if (character - start > 6 && !_strnicmp(start, "cheat_", 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
@@ -18168,6 +18237,15 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: SPV3's maps take no cheats, typed, bound or from a script's
+	execute_script (cheats.c's cheats_refused_on_map); its map's own scripts
+	never come here */
+	if (cheats_refused_on_map() && hs_expression_names_cheat(expression))
+	{
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: \"%s\" refused (an SPV3 map)", expression);
+		return FALSE;
+	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
 	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())

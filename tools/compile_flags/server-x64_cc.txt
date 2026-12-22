@@ -1,5 +1,5 @@
 # server-x64_cc: $server-x64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1115 units, 19 sets of flags (tools/compile_flags.py)
+# 1117 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
@@ -121,6 +121,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/settings_rows.c -> build/server-x64/obj/port/linux/src/settings_rows.o
   build/server-x64/lp64/port/linux/src/social.c -> build/server-x64/obj/port/linux/src/social.o
   build/server-x64/lp64/port/linux/src/spv3_installer.c -> build/server-x64/obj/port/linux/src/spv3_installer.o
+  build/server-x64/lp64/port/linux/src/spv3_updates.c -> build/server-x64/obj/port/linux/src/spv3_updates.o
   build/server-x64/lp64/port/linux/src/steam_bridge_api.c -> build/server-x64/obj/port/linux/src/steam_bridge_api.o
   build/server-x64/lp64/port/linux/src/steam_bridge_cmd.c -> build/server-x64/obj/port/linux/src/steam_bridge_cmd.o
   build/server-x64/lp64/port/linux/src/steam_bridge_find.c -> build/server-x64/obj/port/linux/src/steam_bridge_find.o
@@ -346,6 +347,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/menu_settings.c -> build/server-x64/obj/port/linux/game/menu_settings.o
   build/server-x64/lp64/port/linux/game/menu_style.c -> build/server-x64/obj/port/linux/game/menu_style.o
   build/server-x64/lp64/port/linux/game/menu_tags.c -> build/server-x64/obj/port/linux/game/menu_tags.o
+  build/server-x64/lp64/port/linux/game/mod_hud_pictures.c -> build/server-x64/obj/port/linux/game/mod_hud_pictures.o
   build/server-x64/lp64/port/linux/game/mod_sounds.c -> build/server-x64/obj/port/linux/game/mod_sounds.o
   build/server-x64/lp64/port/linux/game/moderation_screen.c -> build/server-x64/obj/port/linux/game/moderation_screen.o
   build/server-x64/lp64/port/linux/game/modern_lighting_scene.c -> build/server-x64/obj/port/linux/game/modern_lighting_scene.o

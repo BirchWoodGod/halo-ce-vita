@@ -153,6 +153,66 @@ static struct twiddlings_object_range const twiddlings_object_ranges[] =
 		sizeof(struct _light_fixture_datum) },
 };
 
+/* what a map's own script (sandboxed: lua_internal.h) may write in an
+object: plain values alone (where it is, how it moves, its vitality, its
+function values, its colors, a unit's aim and powers, a weapon's rounds),
+each span a first field to a last one in this game's datum. Not its type,
+its definition, another object's or a player's handle, or an index the game
+looks something up with: those are written by the game alone. The other
+scripts (the player's own, a pack's) write all of twiddlings_object_ranges,
+as before */
+struct twiddlings_plain_span
+{
+	unsigned long types;
+	unsigned short offset;
+	unsigned short end;
+};
+
+#define PLAIN_SPAN(types, datum, first, last) \
+	{ (types), (unsigned short)offsetof(datum, first), (unsigned short)(offsetof(datum, last) + sizeof(((datum *)0)->last)) }
+
+static struct twiddlings_plain_span const twiddlings_object_plain_spans[] =
+{
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.flags, object.flags),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.position, object.angular_velocity),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.bounding_sphere_center, object.scale),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.maximum_body_vitality, object.current_body_damage),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.recent_shield_damage, object.damage_flags),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.force_shield_update, object.outgoing_function_values),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.regions_destroyed_flags, object.regions_destroyed_flags),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.region_damage, object.region_damage),
+	PLAIN_SPAN(_object_mask_all, struct object_datum, object.base_change_colors, object.outgoing_change_colors),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.flags, unit.shield_sap_timeout),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.desired_facing_vector, unit.primary_trigger),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.ambient_illumination, unit.mouth_aperture),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.grenade_counts, unit.grenade_counts),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.seat_power, unit.integrated_night_vision_power),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.active_camouflage, unit.active_camouflage_super_amount),
+	PLAIN_SPAN(_object_mask_unit, struct biped_datum, unit.body_stun, unit.body_stun_ticks),
+	PLAIN_SPAN(_object_mask_biped, struct biped_datum, biped.crouch, biped.bank),
+	PLAIN_SPAN(_object_mask_vehicle, struct vehicle_datum, vehicle.speed, vehicle.thrust),
+	PLAIN_SPAN(_object_mask_weapon, struct weapon_datum, weapon.primary_trigger, weapon.primary_trigger),
+	PLAIN_SPAN(_object_mask_weapon, struct weapon_datum, weapon.heat, weapon.integrated_light_power),
+	PLAIN_SPAN(_object_mask_weapon, struct weapon_datum, weapon.alternate_shots_loaded, weapon.alternate_shots_loaded),
+	PLAIN_SPAN(_object_mask_weapon, struct weapon_datum, weapon.magazines[0].rounds_total,
+		weapon.magazines[0].rounds_fractional_recharged),
+	PLAIN_SPAN(_object_mask_weapon, struct weapon_datum, weapon.magazines[1].rounds_total,
+		weapon.magazines[1].rounds_fractional_recharged),
+	PLAIN_SPAN(_object_mask_projectile, struct projectile_datum, projectile.detonation_timer,
+		projectile.maximum_damage_distance),
+	PLAIN_SPAN(_object_mask_device, struct device_datum, device.power, device.power_velocity),
+	PLAIN_SPAN(_object_mask_device, struct device_datum, device.position, device.position_velocity),
+};
+
+/* ... and in a player: its timers, its powerups, its speed and its
+statistics */
+static struct twiddlings_plain_span const twiddlings_player_plain_spans[] =
+{
+	PLAIN_SPAN(0, struct player_datum, respawn_timer, respawn_penalty),
+	PLAIN_SPAN(0, struct player_datum, powerup_durations, speed_multiplier),
+	PLAIN_SPAN(0, struct player_datum, statistics.kills_in_a_row, statistics.killed_teammate_since_last_death),
+};
+
 /* (the spans above hold only if this game's parts are the sizes Halo PC's
 are, less what Halo PC added) */
 typedef char twiddlings_object_position_assert[
@@ -268,6 +328,34 @@ static struct twiddlings_object_range const *twiddlings_range_at(
 	return NULL;
 }
 
+/* whether the size bytes at offset (this game's, in a datum) are all in one
+of the plain spans, for an object of type_flag's type (0: a player) */
+static boolean twiddlings_plain_at(
+	struct twiddlings_plain_span const *spans,
+	short count,
+	unsigned long type_flag,
+	unsigned int offset,
+	unsigned int size)
+{
+	short index;
+
+	for (index = 0; index < count; index++)
+	{
+		if (type_flag && !(spans[index].types & type_flag))
+			continue;
+		if (offset >= spans[index].offset && offset + size <= spans[index].end)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (a map's own script: lua_internal.h) */
+static boolean twiddlings_script_sandboxed(
+	void)
+{
+	return lua_running_script && lua_running_script->sandbox;
+}
+
 /* a read or write at a Halo PC offset in the object in a slot */
 static boolean twiddlings_object_access(
 	boolean write,
@@ -345,6 +433,15 @@ static boolean twiddlings_object_access(
 		memcpy(value, bytes + (pc_offset - start), size);
 		return TRUE;
 	}
+	/* (a map's own script writes plain values alone; its blocks, the nodes'
+	orientations and matrices, are those) */
+	if (write && range && twiddlings_script_sandboxed() &&
+		!twiddlings_plain_at(twiddlings_object_plain_spans, (short)NUMBEROF(twiddlings_object_plain_spans), FLAG(type),
+			offset, size))
+	{
+		twiddlings_object_refused(write, twiddlings_object_type_names[type], pc_offset);
+		return FALSE;
+	}
 	if (write)
 	{
 		struct object_header_block_reference const *nodes = &object->object.node_matrices;
@@ -410,6 +507,13 @@ static boolean twiddlings_player_access(
 	range = twiddlings_range_at(twiddlings_player_ranges, (short)NUMBEROF(twiddlings_player_ranges), 0, pc_offset,
 		size);
 	if (!range)
+	{
+		twiddlings_object_refused(write, "player", pc_offset);
+		return FALSE;
+	}
+	if (write && twiddlings_script_sandboxed() &&
+		!twiddlings_plain_at(twiddlings_player_plain_spans, (short)NUMBEROF(twiddlings_player_plain_spans), 0,
+			range->offset + (pc_offset - range->pc_offset), size))
 	{
 		twiddlings_object_refused(write, "player", pc_offset);
 		return FALSE;

@@ -1,5 +1,5 @@
 # server-x86_cc: $server-x86_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1145 units, 19 sets of flags (tools/compile_flags.py)
+# 1147 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_SERVER -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/server-x86/obj/port/third_party/zstd/lib/common/debug.o
@@ -143,6 +143,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/settings_rows.c -> build/server-x86/obj/port/linux/src/settings_rows.o
   port/linux/src/social.c -> build/server-x86/obj/port/linux/src/social.o
   port/linux/src/spv3_installer.c -> build/server-x86/obj/port/linux/src/spv3_installer.o
+  port/linux/src/spv3_updates.c -> build/server-x86/obj/port/linux/src/spv3_updates.o
   port/linux/src/steam_bridge_api.c -> build/server-x86/obj/port/linux/src/steam_bridge_api.o
   port/linux/src/steam_bridge_cmd.c -> build/server-x86/obj/port/linux/src/steam_bridge_cmd.o
   port/linux/src/steam_bridge_find.c -> build/server-x86/obj/port/linux/src/steam_bridge_find.o
@@ -409,6 +410,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/menu_settings.c -> build/server-x86/obj/port/linux/game/menu_settings.o
   port/linux/game/menu_style.c -> build/server-x86/obj/port/linux/game/menu_style.o
   port/linux/game/menu_tags.c -> build/server-x86/obj/port/linux/game/menu_tags.o
+  port/linux/game/mod_hud_pictures.c -> build/server-x86/obj/port/linux/game/mod_hud_pictures.o
   port/linux/game/mod_sounds.c -> build/server-x86/obj/port/linux/game/mod_sounds.o
   port/linux/game/moderation_screen.c -> build/server-x86/obj/port/linux/game/moderation_screen.o
   port/linux/game/modern_lighting_scene.c -> build/server-x86/obj/port/linux/game/modern_lighting_scene.o

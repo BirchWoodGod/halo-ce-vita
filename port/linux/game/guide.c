@@ -3679,6 +3679,23 @@ boolean guide_match_joining(void)
 	return guide.match_joining[0] != 0;
 }
 
+short guide_match_take_link(char *key, int size)
+{
+	return (short)browser_find_take_link(key, size);
+}
+
+short guide_match_playlist_find(char const *id)
+{
+	short index;
+
+	for (index = 0; id && id[0] && index < guide_match_playlist_count(); index++)
+	{
+		if (!strcmp(guide.match.playlists[index].id, id))
+			return index;
+	}
+	return NONE;
+}
+
 /* the party's own buttons, in the order they show */
 static short party_actions(short *actions)
 {
@@ -3740,10 +3757,20 @@ static boolean party_voice_shown(void)
 
 /* PARTY's items: the members (or the party invites), then the buttons,
 VOICE first */
+/* PARTY with Internet play off and no party: nothing it offers can work,
+so it says so, as FRIENDS does (render_coming) */
+static boolean party_offline(void)
+{
+	return !config_boolean("network.online") && profile_screen_available() && !guide.party.has;
+}
+
 static short party_items(struct party_item *items)
 {
-	short actions[10], count = 0, index, action_count = party_actions(actions);
+	short actions[10], count = 0, index, action_count;
 
+	if (party_offline())
+		return 0;
+	action_count = party_actions(actions);
 	if (guide.party.has)
 	{
 		for (index = 0; index < guide.party.member_count; index++)
@@ -6114,6 +6141,12 @@ static void render_party(void)
 	char text[96], code[16];
 	boolean any_list = FALSE;
 
+	if (party_offline())
+	{
+		ui_style_text(UI_TEXT_LINE, (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, (BODY_Y + BODY_BOTTOM) * 0.5f - 14,
+			UI_ALIGN_CENTER, "Internet play is off.");
+		return;
+	}
 	/* (the list as it is now, the row on the item it was on, and as drawn
 	for the taps) */
 	party_selection_keep();

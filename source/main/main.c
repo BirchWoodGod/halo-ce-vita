@@ -5053,7 +5053,10 @@ void main_loop(
 				if (!console_update() || main_globals.connection!=_game_connection_local)
 				{
 					MAIN_STAGE("debug_keys_update");
-					debug_keys_update();
+					/* port: not on SPV3's maps (F6 erases every actor; cheats.c's
+					cheats_refused_on_map) */
+					if (!cheats_refused_on_map())
+						debug_keys_update();
 					MAIN_STAGE("cheats_update");
 					cheats_update();
 					MAIN_STAGE("player_control_update");

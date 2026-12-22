@@ -68,12 +68,19 @@ void menu_screens_close(void);
 opened by code over the screen of widgets up, in either menu set; FALSE
 without the overlay */
 boolean menu_screens_open_class(struct menu_screen_class const *class);
+/* whether that screen is the one up */
+boolean menu_screens_class_up(struct menu_screen_class const *class);
 
 /* ---------- FIND GAME (menu_find_game.c): the Multiplayer menu's row opens
 its screen (FALSE: it can't search now, nor shows a search; the row's
 description says why, menu_find_game_description) */
 boolean menu_find_game_open(void);
 wchar_t const *menu_find_game_description(void);
+/* each frame (menu_screens_update): FIND GAME's link (halo://find/<playlist>)
+taken once the menus are up and nothing of the overlay's but the main menu
+is, and FIND GAME opened with that playlist chosen (a short line when it
+isn't listed); the player's A searches, never the link */
+void menu_find_game_link_update(boolean menu_open);
 /* a screen of widgets (one not drawn on the overlay yet)
 opened from the screen of the table up, over the menus under it; the screen
 comes back when it closes. FALSE if it didn't open */
@@ -267,6 +274,9 @@ without the high-res text) */
 boolean menu_text(char const *font, float x0, float y0, float x1, float y1, short justification, boolean wrap,
 	unsigned int color, char const *text);
 float menu_text_width(char const *font, char const *text);
+/* where the text's last character ends, from where menu_text starts it (its
+first character's own space before it counted, as menu_text_width doesn't) */
+float menu_text_end(char const *font, char const *text);
 /* the height of a line of the font's text (its lines' spacing) */
 float menu_text_line_height(char const *font);
 /* text in the menus' large font (ui\\large_ui) or small one, as a text widget

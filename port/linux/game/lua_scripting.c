@@ -68,6 +68,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "errors.h"
 #include "cache/cache_files.h"
 #include "interface/terminal.h"
+#include "hs/hs.h"
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
@@ -1096,6 +1097,19 @@ static int lua_jailed_open(
 		snprintf(folder, sizeof(folder), "%s\\profile", data_folder);
 		relative = given + profile + 1;
 	}
+	/* (a name Windows keeps for a device, or cannot have, is refused on
+	every system: a script and its files play the same on each) */
+	if (!lua_portable_names(relative))
+	{
+		char key[LUA_PATH_LENGTH + 16];
+
+		snprintf(key, sizeof(key), "open name %s", given);
+		lua_log_once(key, "%s: io.open: %s has a name a file cannot have on every system: refused", script->name,
+			given);
+		lua_pushnil(state);
+		lua_pushfstring(state, "%s: not a file name every system can have", given);
+		return 2;
+	}
 	if (!lua_jail_path(folder, relative, path, sizeof(path)) || lua_path_depth(relative) > LUA_DATA_FOLDER_DEPTH)
 	{
 		char key[LUA_PATH_LENGTH + 16];
@@ -2091,6 +2105,16 @@ boolean lua_scripting_hs_function_refused(
 				lua_running_script->name, name);
 			return TRUE;
 		}
+	}
+	/* (and what the map's own scripts may not call or set: hs.c's lists) */
+	if (hs_name_denied_to_map_scripts(name))
+	{
+		char key[96];
+
+		snprintf(key, sizeof(key), "sandbox script %.64s", name);
+		lua_log_once(key, "%s: execute_script: %.64s is not allowed in a map's own script: skipped",
+			lua_running_script->name, name);
+		return TRUE;
 	}
 	return FALSE;
 }
