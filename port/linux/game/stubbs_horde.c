@@ -64,6 +64,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai/actor_definitions.h"
 #include "ai/encounters.h"
 #include "ai/ai_script.h"
+#include "ai/path_structure_bsp.h"
 #include "stubbs_mode.h"
 #include "stubbs_horde.h"
 #include "stubbs_engine.h"
@@ -887,6 +888,50 @@ static long horde_shoved_slot(
 	return NONE;
 }
 
+/* a zombie sent toward a player, or toward a point on the ground from the
+player: the AI only paths to a point on a pathfinding surface (with none,
+the path is never built and the actor stands there), so the player's own
+surface is taken, and a point away from him is walked to along the ground
+from it (stopped short at a wall) */
+static void horde_zombie_move(
+	long actor_index,
+	long player_unit_index,
+	real_point3d const *point)
+{
+	real_point3d destination;
+	long surface_index = NONE;
+
+	if (biped_try_and_get(player_unit_index))
+		surface_index = biped_find_pathfinding_surface_index(player_unit_index, &destination);
+	if (surface_index == NONE)
+	{
+		object_get_origin(player_unit_index, &destination);
+	}
+	else if (point)
+	{
+		struct structure_bsp *structure = global_structure_bsp_get();
+		real_point2d known, end;
+
+		known.x = destination.x;
+		known.y = destination.y;
+		end.x = point->x;
+		end.y = point->y;
+		if (structure)
+		{
+			surface_index = structure_surface_index_from_point(structure, FALSE, &known, surface_index, &end);
+			destination.x = end.x;
+			destination.y = end.y;
+		}
+		else
+		{
+			surface_index = NONE;
+		}
+	}
+	if (surface_index == NONE && point)
+		destination = *point;
+	actor_move_to_point(actor_index, &destination, surface_index, point ? NONE : player_unit_index);
+}
+
 /* where a player's body looks, flat */
 static void horde_unit_facing(
 	struct unit_datum const *unit,
@@ -984,11 +1029,7 @@ static void horde_zombies_update(
 		if (actor_target_unit_index(actor_index) != NONE)
 			continue;
 		if (distance_squared > FOLLOW_DISTANCE * FOLLOW_DISTANCE)
-		{
-			struct unit_datum *player_unit = unit_get(player_unit_index);
-
-			actor_move_to_point(actor_index, &player_unit->object.position, NONE, player_unit_index);
-		}
+			horde_zombie_move(actor_index, player_unit_index, NULL);
 		else if (distance_squared < FOLLOW_STOP_DISTANCE * FOLLOW_STOP_DISTANCE &&
 			actor->control.path.destination_orders.destination_type == _destination_raw_location)
 		{
@@ -1059,7 +1100,7 @@ static boolean horde_shove(
 	destination = unit->object.position;
 	destination.x += facing.i * SHOVE_DISTANCE;
 	destination.y += facing.j * SHOVE_DISTANCE;
-	actor_move_to_point(best_actor_index, &destination, NONE, NONE);
+	horde_zombie_move(best_actor_index, unit_index, &destination);
 	slot = horde_shoved_slot(best_unit_index);
 	for (index = 0; slot == NONE && index < MAXIMUM_SHOVED; index++)
 	{
@@ -1113,7 +1154,7 @@ boolean stubbs_horde_player_whistle(
 		slot = horde_shoved_slot(actor->meta.unit_index);
 		if (slot != NONE)
 			horde_state->shoved[slot].unit_index = NONE;
-		actor_move_to_point(iterator.datum_index, &unit->object.position, NONE, player->unit_index);
+		horde_zombie_move(iterator.datum_index, player->unit_index, NULL);
 		called++;
 	}
 	stubbs_engine_unit_play_class_animation(player->unit_index, STUBBS_ANIMATION_SLOT_WHISTLE);
