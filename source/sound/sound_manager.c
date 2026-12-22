@@ -3179,6 +3179,7 @@ static void update_channel_for_looping_sound(
 			definition->one_gain_modifier,
 			scale) *
 		sound->source.gain * fade;
+	HALO2({ extern real h2_sound_pitch_range_gain(long, short, real); /* port: a Halo 2 level's loop whose ranges Halo 2 crossfades by pitch (the Warthog's engines), at its range's gain for the pitch (h2_sound.c) */ properties.gain *= h2_sound_pitch_range_gain(sound->definition_index, sound->pitch_range_index, pitch); })
 
 	if (sound->playing_channel_index == NONE)
 	{

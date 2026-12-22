@@ -967,6 +967,24 @@ static unsigned char always_spatialized[0x10000 / 8];
 level's sounds are) */
 static boolean local_unplaced, local_log;
 
+/* the sounds kept in several pitch ranges whose Halo 2 sound crossfades
+them by pitch (its flag 0x2000: the Warthog's engines): each range's
+bounds in cents, where it plays at all and where at its full gain, for
+h2_sound_pitch_range_gain (set as the level's sounds are made) */
+enum
+{
+	PITCH_FADE_SOUNDS = 128
+};
+
+static struct
+{
+	long tag_index;
+	short range_count;
+	short minimum[H2_SOUND_PITCH_RANGES], full_minimum[H2_SOUND_PITCH_RANGES];
+	short full_maximum[H2_SOUND_PITCH_RANGES], maximum[H2_SOUND_PITCH_RANGES];
+} pitch_fades[PITCH_FADE_SOUNDS];
+static long pitch_fade_count;
+
 /* whether a Halo 2 level's stereo sounds stay stereo, an Xbox map's or
 MCC's (HALO_H2_SOUND_STEREO=0: made mono, as before; the Vita's default):
 the local player's own weapon, footsteps and vehicle play them as they are,
@@ -2031,6 +2049,51 @@ boolean h2_sound_local_loop(
 			tag_get_name(object_get(object_index)->definition_index), (int)local_player_index);
 	}
 	return local_player_index != NONE;
+}
+
+/* (sound_manager.c) the gain of a looping sound's pitch range at a pitch
+(a ratio): as Halo 2 crossfades a sound's ranges by pitch (its flag 0x2000,
+the Warthog's engines), full within the range's own bounds and down to
+silence at the bounds it plays to, along the square root of the way there.
+This engine plays one range of a loop at a time (it moves to the range whose
+bounds hold the pitch, crossfading half a second), so a range bent past its
+bounds while it fades out is heard at the gain Halo 2 gives it there, not
+at its full gain a quarter faster than it was recorded. 1 for every other
+sound; HALO_H2_SOUND_PITCH_FADE=0 leaves them all at 1, as before */
+real h2_sound_pitch_range_gain(
+	long definition_index,
+	short range_index,
+	real pitch)
+{
+	static int on = -1;
+	long i;
+
+	if (on < 0)
+		on = setting("HALO_H2_SOUND_PITCH_FADE", 1) != 0;
+	if (!on || !h2_sound_globals.loaded || definition_index == NONE || range_index < 0 || !(pitch > 0.f))
+		return 1.f;
+	for (i = 0; i < pitch_fade_count; i++)
+	{
+		if (pitch_fades[i].tag_index == definition_index && range_index < pitch_fades[i].range_count)
+		{
+			real cents = (real)(1200.0 * log(pitch) / log(2.0));
+			real lower = pitch_fades[i].minimum[range_index], full_lower = pitch_fades[i].full_minimum[range_index];
+			real full_upper = pitch_fades[i].full_maximum[range_index], upper = pitch_fades[i].maximum[range_index];
+			real t = 1.f;
+
+			if (cents < full_lower)
+				t = full_lower - lower > 0.0001f ? (cents - lower) / (full_lower - lower) : 0.f;
+			else if (cents > full_upper)
+				t = upper - full_upper > 0.0001f ? (upper - cents) / (upper - full_upper) : 0.f;
+			if (t >= 1.f)
+				return 1.f;
+			if (t < 0.f)
+				t = 0.f;
+			/* (from -64 dB, Halo 2's silence) */
+			return 0.000631f + (1.f - 0.000631f) * (real)sqrt(t);
+		}
+	}
+	return 1.f;
 }
 
 boolean h2_sound_gain_impulses(void)
@@ -4657,6 +4720,7 @@ void h2_sounds_map_loaded(
 		free(sorted);
 
 		memset(always_spatialized, 0, sizeof(always_spatialized));
+		pitch_fade_count = 0;
 		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
 		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
@@ -4781,6 +4845,24 @@ void h2_sounds_map_loaded(
 							k, in_range, (int)p->ranges[k].natural_pitch_cents, (int)p->ranges[k].pitch_lower_cents, (int)p->ranges[k].pitch_upper_cents);
 				}
 				d->pitch_ranges.count = p->range_count;
+				/* (its ranges crossfaded by pitch, as Halo 2 plays them:
+				h2_sound_pitch_range_gain) */
+				if ((p->snd.flags & 0x2000) && pitch_fade_count < PITCH_FADE_SOUNDS && p->range_count <= H2_SOUND_PITCH_RANGES)
+				{
+					pitch_fades[pitch_fade_count].tag_index = p->tag_index;
+					pitch_fades[pitch_fade_count].range_count = (short)p->range_count;
+					for (k = 0; k < p->range_count; k++)
+					{
+						pitch_fades[pitch_fade_count].minimum[k] = p->ranges[k].bend_lower_cents;
+						pitch_fades[pitch_fade_count].maximum[k] = p->ranges[k].bend_upper_cents;
+						pitch_fades[pitch_fade_count].full_minimum[k] = p->ranges[k].pitch_lower_cents;
+						pitch_fades[pitch_fade_count].full_maximum[k] = p->ranges[k].pitch_upper_cents;
+						if (dump)
+							platform_log("h2 sound: %s: pitch range %ld fades in from %d cents, out to %d", tag_get_name(p->tag_index), k,
+								(int)p->ranges[k].bend_lower_cents, (int)p->ranges[k].bend_upper_cents);
+					}
+					pitch_fade_count++;
+				}
 			}
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;

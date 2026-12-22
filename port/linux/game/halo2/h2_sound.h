@@ -112,6 +112,7 @@ long h2_sound_menu_music(void);
 first or third person (h2_sound.c) */
 boolean h2_sound_local(long definition_index, long object_index);
 boolean h2_sound_local_loop(long object_index);
+real h2_sound_pitch_range_gain(long definition_index, short range_index, real pitch);
 /* (h2_scripts.c, h2_ai.c) the length in ticks of a script sound or a
 mission dialogue line, carried or not (the longest permutation, from the
 level's gestalt at load - Halo 2's sound_impulse_language_time knows every
