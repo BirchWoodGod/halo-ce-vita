@@ -6154,13 +6154,21 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 		m->blended = FALSE;
 	}
 	/* (its base map's own scale: Midship's rubber_mat_a 16, the floor's dots
-	drawn as big discs. HALO_H2_NO_BASE_SCALE: none) */
+	drawn as big discs. HALO_H2_NO_BASE_SCALE: none. The vertices' coordinates
+	carry it, and the detail maps' scales stay the tag's: the template's
+	vertex shader multiplies them on the base map's scaled coordinates -
+	rubber_mat_a's detail 0.05 is 0.8 a unit, a broad variation over the
+	base's 16 tiles. HALO_H2_SCALE_OLD=1: divided by the base's scale, as
+	before) */
 	if ((fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) && !getenv("HALO_H2_NO_BASE_SCALE"))
 	{
 		s->base_scale[0] = m->base_scale[0];
 		s->base_scale[1] = m->base_scale[1];
-		s->detail_scale[0] /= m->base_scale[0];
-		s->detail_scale[1] /= m->base_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+		{
+			s->detail_scale[0] /= m->base_scale[0];
+			s->detail_scale[1] /= m->base_scale[0];
+		}
 	}
 	if (s->overlay_bitmap_plus1 && (fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) &&
 		!getenv("HALO_H2_NO_BASE_SCALE"))
@@ -6445,7 +6453,12 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 			continue;
 		}
 		s->bump_bitmap = d;
-		s->bump_scale = s->material.bump_scale[0] / (s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f);
+		/* (the tag's, on the base map's scaled coordinates as the template
+		draws it: rubber_mat_a's bump 1 tiles with its base map's 16.
+		HALO_H2_SCALE_OLD=1: divided by the base's scale, as before) */
+		s->bump_scale = s->material.bump_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+			s->bump_scale /= s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f;
 		made++;
 	}
 	platform_log("h2 level: bump maps: %ld shaders, %lu KB", made, build->bump_bytes / 1024);

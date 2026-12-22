@@ -179,6 +179,7 @@ void h3_appearance_net_client_tick(void);
 void h3_appearance_net_send_all(long machine_index);
 void h3_appearance_net_handle(void const *entries, short count, long machine_index);
 void h2_hud_nav_point_tint(long rgb);
+void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index);
 void h2_lighting_object_type(short type);
 unsigned short h2_medals_network_entry_size(void);
 void h2_medals_network_handle(void const *entries, short count, long machine_index);

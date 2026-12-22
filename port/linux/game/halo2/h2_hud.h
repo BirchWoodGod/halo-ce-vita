@@ -17,7 +17,7 @@ out (h2_hud_make.c says how).
 enum
 {
 	H2_HUD_FILE_SIGNATURE = 0x64683268,   /* 'h2hd' */
-	H2_HUD_FILE_VERSION = 10,
+	H2_HUD_FILE_VERSION = 11,
 	/* (the postgame strings carried with the file, h2_hud_file_word) */
 	H2_HUD_MAXIMUM_WORDS = 96,
 	/* (the most marks - a magazine's rounds - a meter's image has, h2_hud_file_cell) */
@@ -228,6 +228,15 @@ int h2_hud_nav_point_draw(short local_player_index, short nav_index, short scree
 points are drawn in, NONE their arrow's own (a Territories territory's: its
 holder's) */
 void h2_hud_nav_point_tint(long rgb);
+/* (game_engine_render_nav_points) the next nav points a multiplayer goal's,
+drawn for the viewer's player; the subject the player the goal is about (a
+carrier, the ball's holder: NONE none). NONE viewer: no goal's (a campaign
+script's) */
+void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index);
+/* (hud_nav_points.c) a goal's nav point named as this engine names it
+("flag_blue", "ball_blue", "target_blue", "crown_blue", "default") as the
+level's Halo 2 waypoint arrow: NONE none (no Halo 2 HUD, not a goal's) */
+short h2_hud_nav_point_arrow(char const *name);
 
 /* the white texel's bitmap of the level's HUD (made at load, or the
 level's own): NULL none */

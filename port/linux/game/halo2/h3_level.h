@@ -27,7 +27,9 @@ enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags) */
-	H3_LEVEL_MAKE_VERSION = 12,
+	H3_LEVEL_MAKE_VERSION = 27,
+	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
+	H3_SHIELD_LOOK_MARK = 0x68337368,
 };
 
 /* ---------- structures */

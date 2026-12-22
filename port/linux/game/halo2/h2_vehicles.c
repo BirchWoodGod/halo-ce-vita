@@ -5603,6 +5603,10 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 		every driven Ghost, none in MCC's frames. Halo 2's glow under it is
 		its own attachment, antigravity_particles1 by driver_seat_power) */
 		region_reference(r, root + 0x3E0, 'effe', 0xFFFFFFFFUL);
+		/* (a Halo 3 vehicle's tyres and treads throw nothing up: its own ground effects name none for them, only for
+		knocks and grinding. The stand-in's, at 0x3D0, threw Halo CE's dirt. HALO_H3_VEHICLE_DIRT=1: the stand-in's) */
+		if (v->physics.pad == 1 && !(getenv("HALO_H3_VEHICLE_DIRT") && atoi(getenv("HALO_H3_VEHICLE_DIRT"))))
+			region_reference(r, root + 0x3D0, 'foot', 0xFFFFFFFFUL);
 		/* the Ghost's glow panels (its plasma vent shader) follow its boost: Halo 2
 		lights them only while it boosts. The vehicle's third function input (C) is
 		the boost power (vehicles.c: mode 13, the one the enum leaves free), a third function

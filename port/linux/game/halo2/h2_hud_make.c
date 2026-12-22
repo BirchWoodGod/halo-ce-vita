@@ -604,8 +604,8 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		memcpy(wd.inputs, c + 4, 4);
 		memcpy(wd.draw_flags, c + 8, sizeof(wd.draw_flags));
 		/* (the widgets of what this build has not: binoculars, the weak-spot reticle, voice and text chat -
-		not drawn, their bitmaps not carried; the friendly and headshot reticles are, h2_hud.c setting their
-		flags; the bomb's arming meter and the Territories bars are
+		not drawn, their bitmaps not carried; the friendly, headshot and plasma tracking reticles are, h2_hud.c
+		setting their flags; the bomb's arming meter and the Territories bars are
 		carried: h2_hud.c draws the territories' bars and a territory's taking) */
 		/* (the scoreboard's emblems, h2_emblem.h: the shader's waypoint_emblem
 		over emblem_dummy, half its 64 units a side by the widget's effect;
@@ -629,8 +629,7 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		if (strstr(wd.name, "binocular") ||
 			strstr(wd.name, "emblem") ||
 			strstr(wd.name, "talking") || strstr(wd.name, "text_chat") ||
-			strstr(wd.name, "weakspot") ||
-			strstr(wd.name, "plasma_tracking"))
+			strstr(wd.name, "weakspot"))
 		{
 			wd.type = 0xFF;
 			h2h_put(sink, &wd, sizeof(wd));
@@ -850,6 +849,16 @@ H2_ALIGN static long h2h_waypoints(struct build *build, struct h2h_sink *sink)
 					snprintf(wp.bitmap[k], sizeof(wp.bitmap[k]), "h2\\hud\\%s#%d.%d", tag_short_name(h2_cache_tag_name(cache, bitmap)),
 						image, H2_HUD_SHADER_LIGHT);
 				}
+			}
+		}
+		/* (a map source whose HUD is laid out at half MCC's units - the
+		Xbox's -: its images drawn twice as big, as the widgets' are) */
+		if (h2_map_source_layout(cache)->hud_units > 1)
+		{
+			for (k = 0; k < H2_HUD_WAYPOINT_IMAGES; k++)
+			{
+				if (wp.bitmap[k][0] && wp.shift[k] < 3)
+					wp.shift[k]++;
 			}
 		}
 		h2h_put(sink, &wp, sizeof(wp));

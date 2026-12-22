@@ -12,6 +12,9 @@ this port on the owner's maps.
         distance" (the shotgun: full at the muzzle, its lower bound at 8
         units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
         the H2EK tag test (debug_damage).
+        RE-DERIVED (Kirk's Halo 2 decompilation, the impact, with the
+        projectile tag's layout): 1 - flown / the air damage range's upper
+        bound, linear from the muzzle (h2_projectile_distance_scale).
   PRJ-3 a guided projectile's angular velocity a random one between its
         bounds for each projectile. Observe: needler rounds' curves at one
         target in MCC: their spread of turning.
@@ -608,4 +611,34 @@ boolean h2_grenade_arm_from_bounce_old(void)
 	}
 	return value != 0;
 #endif
+}
+
+/* (projectiles.c, a projectile's impact damage) a projectile whose tag
+says "damage scales based on distance" (the shotgun's pellet, bit 4 of its
+flags) does its damage times 1 - (distance flown / its air damage range's
+upper bound), held to 0..1: full at the muzzle, none at the range's end
+(the shotgun's 8 units). The distance flown is the odometer plus the
+current move's way to the impact. The rule is Kirk's Halo 2
+decompilation's (the projectile's impact: the per-projectile distance it
+divides by is read from the projectile tag's word at 0x16C, the air
+damage range's upper bound, where this rule was marked PRJ-2 "to re-derive"
+above). Every other projectile: its scale. HALO_H2_DISTANCE_SCALE_OLD=1:
+full damage to the range's end, as before. */
+real h2_projectile_distance_scale(long projectile_index, real_point3d const *point, real scale)
+{
+	struct projectile_datum *projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
+	struct h2_projectile_port const *port;
+	real flown;
+
+	if (!projectile || !(port = h2_projectile_port(projectile_definition_get(projectile->definition_index))) ||
+		!TEST_FLAG(port->flags, _h2_projectile_damage_scales_with_distance_bit) || port->damage_range <= 0.0f ||
+		HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_OLD"))
+	{
+		return scale;
+	}
+	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
+	if (HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_LOG"))
+		platform_log("h2 distance scale: projectile %08lx flown %.3f of %.2f: x%.3f", (unsigned long)projectile_index, flown,
+			port->damage_range, PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f));
+	return PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f);
 }

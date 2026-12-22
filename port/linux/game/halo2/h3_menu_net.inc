@@ -293,15 +293,15 @@ static void h3o_row_description(short row, wchar_t *out, long size)
 			return;
 		break;
 	case _h3o_teams: text = "Play the game in teams: red against blue."; break;
-	case _h3o_general: text = "Change the general settings: the time limit and friendly fire."; break;
-	case _h3o_bots_page: text = "Change how many bots join the game and how well they play."; break;
-	case _h3o_rounds: text = "The number of rounds in the game. This engine plays one."; break;
+	case _h3o_general: text = "Time limit and friendly fire."; break;
+	case _h3o_bots_page: text = "Bot count and skill."; break;
+	case _h3o_rounds: text = "The number of rounds in the game."; break;
 	case _h3o_friendly_fire: text = "Teammates can damage each other."; break;
 	case _h3o_time_limit: text = "The length of each round. With no limit a round lasts until someone wins it."; break;
 	case _h3o_bots:
-		text = "Computer players who join your game - Halo CE's SPLIT SCREEN BOTS setting, which the Guide shows too. Halo 3 had none.";
+		text = "Computer players who join your game.";
 		break;
-	case _h3o_bot_skill: text = "How well the bots play, scaled as the campaign's difficulty scales its enemies."; break;
+	case _h3o_bot_skill: text = "How well the bots play."; break;
 	}
 	wide_from_ascii(out, size, text);
 }

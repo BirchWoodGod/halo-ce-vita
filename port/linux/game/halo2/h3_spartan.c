@@ -580,6 +580,11 @@ H3_ALIGN static boolean method_argument(struct h3_cache *cache, long method_tag,
 	return FALSE;
 }
 
+H3_ALIGN boolean h3_material_argument(struct h3_cache *cache, long method_tag, char const *name, float *out)
+{
+	return method_argument(cache, method_tag, name, out);
+}
+
 /* a render method's template's option of a category (the digits of its name,
 _3_2_0_1_1_2_7_0_0_1_0_0_0: albedo, bump, alpha test, specular mask, material
 model, environment map, self-illumination, blend mode...): -1 if none */
@@ -1874,6 +1879,73 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 	return argb_bitmap_make(spartan, name, "illumination", rgba, w);
 }
 
+/* a plasma self-illumination made one map: its three colours, each times the intensity by how near the two noise maps are
+to each other there, the nearer the thinner the colour's band - a moment of it, still; its light in the frame's terms, as
+a weapon's screen's (illum_bitmap_make); NONE if it cannot be */
+H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted const *a, struct image_wanted const *b,
+	struct h3_spartan_material const *m)
+{
+	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+	unsigned long w = 0, h = 0, w2 = 0, h2 = 0, i;
+	unsigned char *rgba = image_rgba(a, &w, &h), *other = image_rgba(b, &w2, &h2);
+	float colour[3][4], thin[3][4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int j, c, channel[2] = { 0, 0 };
+
+	if (!rgba || !other || w != h || (w & (w - 1)) || w < 4 || !w2 || !h2)
+	{
+		free(rgba);
+		free(other);
+		return NONE;
+	}
+	h3_material_argument(cache, m->render_method, "self_illum_intensity", intensity);
+	for (j = 0; j < 3; j++)
+	{
+		for (c = 0; c < 4; c++)
+			colour[j][c] = 0.0f, thin[j][c] = 1.0f;
+		h3_material_argument(cache, m->render_method, colours[j], colour[j]);
+		h3_material_argument(cache, m->render_method, thinness[j], thin[j]);
+		platform_log("h3 spartan: material %s: plasma %s %.2f %.2f %.2f, thinness %.2f, intensity %.2f", m->name, colours[j], colour[j][0],
+			colour[j][1], colour[j][2], thin[j][0], intensity[0]);
+	}
+	/* (a noise is in its map's alpha when that varies, else in its red) */
+	for (j = 0; j < 2; j++)
+	{
+		unsigned char const *t = j ? other : rgba;
+		int low = 255, high = 0;
+
+		for (i = 0; i < (j ? w2 * h2 : w * h); i++)
+		{
+			low = t[4 * i + 3] < low ? t[4 * i + 3] : low;
+			high = t[4 * i + 3] > high ? t[4 * i + 3] : high;
+		}
+		channel[j] = high - low > 8 ? 3 : 0;
+	}
+	for (i = 0; i < w * h; i++)
+	{
+		unsigned char *t = rgba + 4 * i;
+		unsigned char const *o = other + 4 * (((i / w) * h2 / h) * w2 + (i % w) * w2 / w);
+		float meet = 1.0f - fabsf((float)t[channel[0]] - (float)o[channel[1]]) / 255.0f, light[3] = { 0.0f, 0.0f, 0.0f };
+
+		for (j = 0; j < 3 && meet > 0.0f; j++)
+		{
+			float band = powf(meet, thin[j][0] > 0.0f ? thin[j][0] : 1.0f);
+
+			for (c = 0; c < 3; c++)
+				light[c] += band * colour[j][c] * intensity[0];
+		}
+		for (c = 0; c < 3; c++)
+		{
+			float v = 255.0f * 0.5f * sqrtf(light[c] * 0.927f * 3.78f);
+
+			t[c] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+		}
+		t[3] = 255;
+	}
+	free(other);
+	return argb_bitmap_make(spartan, m->name, "illumination", rgba, w);
+}
+
 /* a material of the Spartan's by its render method; NONE: not drawn (a decal,
 the first person arms' suit) */
 H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *spartan, long method, long *methods,
@@ -1914,6 +1986,14 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	texture_tags[i][_material_detail] = method_texture(cache, method, "detail_map");
 	texture_tags[i][_material_bump] = method_texture(cache, method, "bump_map");
 	texture_tags[i][_material_illum] = method_texture(cache, method, "self_illum_map");
+	/* (an alpha blended plasma's base map is a one-texel default where it has one at all - the needler's needles: a
+	material of its plasma alone too) */
+	if (model_read_sandbox && texture_tags[i][_material_base] != NONE && method_option(cache, method, 6) == 3 &&
+		method_option(cache, method, 7) == 3 &&
+		strstr(h3_cache_tag_name(cache, texture_tags[i][_material_base]), "default_bitmaps") != NULL)
+	{
+		texture_tags[i][_material_base] = NONE;
+	}
 	if (texture_tags[i][_material_base] == NONE)
 	{
 		float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -1925,7 +2005,18 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 			platform_log("h3 spartan: material %s: no base map; illum %ld, options 6=%d 7=%d, albedo %.2f %.2f %.2f, sandbox %d", name,
 				texture_tags[i][_material_illum], (int)method_option(cache, method, 6), (int)method_option(cache, method, 7),
 				albedo[0], albedo[1], albedo[2], (int)model_read_sandbox);
-		if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
+		/* (a plasma self-illumination, alpha blended: its two noise maps in the illumination's and the detail's places.
+		HALO_H3_WEAPON_PLASMA=0: not drawn, as before) */
+		if (model_read_sandbox && method_option(cache, method, 6) == 3 && method_option(cache, method, 7) == 3 &&
+			!(getenv("HALO_H3_WEAPON_PLASMA") && !atoi(getenv("HALO_H3_WEAPON_PLASMA"))))
+		{
+			texture_tags[i][_material_illum] = method_texture(cache, method, "noise_map_a");
+			texture_tags[i][_material_detail] = method_texture(cache, method, "noise_map_b");
+			m->plasma = texture_tags[i][_material_illum] != NONE && texture_tags[i][_material_detail] != NONE;
+			if (!m->plasma)
+				return NONE;
+		}
+		else if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
 			(method_option(cache, method, 6) != 1 && method_option(cache, method, 6) != 8) || albedo[0] + albedo[1] + albedo[2] > 0.05f ||
 			(getenv("HALO_H3_WEAPON_DISPLAYS") && !atoi(getenv("HALO_H3_WEAPON_DISPLAYS"))))
 		{
@@ -3459,6 +3550,15 @@ reads it, for its fingers: fingers_held) */
 				/* (its illumination map times its colour, added) */
 				/* (a colour of nothing - a vehicle's boost glow, lit by a function
 				of its own: not drawn) */
+				if (m->plasma)
+				{
+					short const other = wanted_images[_material_detail];
+
+					m->base_bitmap = other != NONE ? plasma_bitmap_make(cache, spartan, illum, &images[other], m) : NONE;
+					m->specular_type = 0;
+					m->illuminated = FALSE;
+					continue;
+				}
 				m->base_bitmap = m->illum_color[0] + m->illum_color[1] + m->illum_color[2] > 0.01f ?
 					illum_bitmap_make(spartan, illum, m, m->name) : NONE;
 				platform_log("h3 spartan: material %s: its self-illumination alone (bitmap %d, colour %.2f %.2f %.2f%s%s)", m->name, m->base_bitmap,

@@ -144,6 +144,9 @@ struct h3_spartan_material
 	a weapon's counter, the model's digit_bitmaps drawn by its rounds) */
 	boolean illum_only;
 	short digit;
+	/* (one of a plasma self-illumination alone, alpha blended - the needler's needles: its base bitmap a moment of the
+	plasma, drawn over the frame, not added) */
+	boolean plasma;
 	/* (rfix8) its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
 	from the level's own map - the 360 disc's -, so the level draws it with that material's own record (h3_obj8.inc) */
 	long render_method;
@@ -289,6 +292,13 @@ struct h3_spartan *h3_model_read(
 	struct h3_cache_read_control const *control,
 	char *why,
 	long why_size);
+
+/* a render method tag's value of a name (four numbers); FALSE if it has none */
+boolean h3_material_argument(
+	struct h3_cache *cache,
+	long method_tag,
+	char const *name,
+	float *out);
 
 /* a particle model's ('pmdf') first mesh: each vertex's position and texture
 coordinates (five floats) and its triangles (three indices each); FALSE if it

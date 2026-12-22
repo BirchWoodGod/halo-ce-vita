@@ -173,6 +173,7 @@ static struct
 	[controls_halo3]'s alone, shown with the game chosen: controls_shared_set_game) */
 	{ "controls.dual_wield", "DUAL WIELD", 3 },
 	{ "controls.fire_left", "FIRE LEFT WEAPON", 3 },
+	{ "controls.reload_left", "RELOAD LEFT WEAPON", 3 },
 	{ "controls.equipment", "USE EQUIPMENT", 3 },
 #endif
 };

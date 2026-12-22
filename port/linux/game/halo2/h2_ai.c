@@ -2669,6 +2669,7 @@ static void nav_free(struct rt_nav *n);
 H2_ALIGN static void nav_read(struct h2_cache *cache);
 static short nav_path(struct rt_nav *n, real_point3d const *from, real_point3d const *to, real width, real_point3d *out, short room);
 static long nav_locate(struct rt_nav const *n, real_point3d const *point);
+static __inline__ boolean nav_locate_try(struct rt_nav const *n, long k, real_point3d const *point, real *dz);
 static void nav_grid_make(struct rt_nav *n);
 H2_ALIGN static void flood_read(struct h2_cache *cache);
 H2_ALIGN static void flood_feign_read(struct h2_cache *cache);
@@ -5930,6 +5931,23 @@ hoists a Spartan's jump takes) -: its points, and each point's hop kind (0
 walk, RT_HOP_JUMP 1, RT_HOP_HOIST 5, RT_HOP_WALL_JUMP 6) in kinds; -1: no
 mesh for this BSP */
 long h2_ai_play_route_loose;  /* (routes found only by the old foot rule) */
+/* (harness probe) the mesh sector under a point in this BSP and its floor's
+height (NONE: no sector, or no mesh) */
+long h2_ai_play_sector_at(real_point3d const *point, real *floor_z)
+{
+	struct rt_nav *n;
+	long sector;
+	real dz = 0.0f;
+
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!(n = rt.nav[global_structure_bsp_index]))
+		return NONE;
+	sector = nav_locate(n, point);
+	if (sector != NONE && nav_locate_try(n, sector, point, &dz))
+		*floor_z = point->z - dz;
+	return sector;
+}
+
 static int walk_switch_on(int which);
 H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds)
 {
@@ -17952,4 +17970,14 @@ H2_ALIGN boolean h2_ai_crouch_disallowed(
 		return FALSE;
 	definition = actor_definition_get(actor->meta.definition_index);
 	return definition->firing_position.unused_firing_position[0] == H2_DANGER_CROUCH_MARK && (definition->firing_position.unused_firing_position[3] & 0x40) != 0;
+}
+
+/* (action_avoid.c, Halo 2 mode) an actor seated in a vehicle - a Grunt on a balcony's plasma turret, 01b's atrium - takes
+no avoidance: avoiding picks a firing position to move to, which a passenger cannot do (the engine halts on it,
+actor_firing_position.c). The same rule the MCC Halo 1 maps already have (mcc_seats.c). Halo 1's own levels: unchanged */
+boolean h2_seat_blocks_avoidance(long actor_index)
+{
+	extern boolean halo2_mode_active(void);
+
+	return halo2_mode_active() && actor_get(actor_index)->input.vehicle_passenger;
 }

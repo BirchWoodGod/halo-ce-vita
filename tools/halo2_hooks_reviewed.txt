@@ -1,4 +1,5 @@
 # tools/test_halo2_hooks_reviewed.py: the Halo 2 hooks in source/ reviewed (file, hash of the line's text)
+source/ai/action_avoid.c 155c9ec7acec4467
 source/ai/action_charge.c ab3d6d6a77002360
 source/ai/action_flee.c 2837c8dfc850e430
 source/ai/action_flee.c 5efdc2569dd43673
@@ -109,13 +110,17 @@ source/devices/devices.c b93ebee5d821f862
 source/devices/devices.c c7435cf24e5e7829
 source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
+source/effects/contrails.c 7b2c5c384e3d3681
+source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 7565e1bc952e1953
 source/effects/effects.c 8216509a30656044
-source/effects/effects.c aca7798b80f9ec8a
 source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
+source/effects/effects.c f47086e572bf13c4
+source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
+source/effects/particles.c 50baaa7a62c16a73
 source/effects/particles.c 7b73d00e9584d303
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
@@ -127,9 +132,9 @@ source/game/game.c 4aa36f7f44a43342
 source/game/game.c 8422fd73ae13bf09
 source/game/game.c 9779b258ee2361f6
 source/game/game.c d8775a6c511b642b
+source/game/game_engine.c 04f9c4de11cbadbf
 source/game/game_engine.c 06042a106ff9beac
 source/game/game_engine.c 136de276c143ff6d
-source/game/game_engine.c 188a0ac11ed9017b
 source/game/game_engine.c 1d00af45615065bc
 source/game/game_engine.c 25103d9281f5493f
 source/game/game_engine.c 2b4f4e13124644ea
@@ -148,13 +153,13 @@ source/game/game_engine.c 71ec3e6c98c50140
 source/game/game_engine.c 76421988c8493a00
 source/game/game_engine.c 76aa98698e236721
 source/game/game_engine.c 7a31fb5e72f8c887
+source/game/game_engine.c 7fb0fd28455200a2
 source/game/game_engine.c 864fca1c733d5e7b
 source/game/game_engine.c 92cafce290adeecf
 source/game/game_engine.c 9677d7a3a7b10189
 source/game/game_engine.c a55a705fd1cc10ef
 source/game/game_engine.c b66d99e0181ef0bf
 source/game/game_engine.c bad1fb6ead835c10
-source/game/game_engine.c eb4ccfe1d90c8ed0
 source/game/game_engine.c ec95fb8d391bf532
 source/game/game_engine.c efc9cf50b52c2409
 source/game/game_engine.c f12c0358416fe07b
@@ -203,10 +208,12 @@ source/game/player_control.c bb9f04e98fcb7c7a
 source/game/player_control.c ccefccca864028d5
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
+source/game/players.c 01678a2928f56084
 source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
+source/game/players.c 4e5a7e69744e08b4
 source/game/players.c 641b1f795c74e5c1
 source/game/players.c 656e1eb8118274db
 source/game/players.c 6dc924836163c8c5
@@ -214,10 +221,12 @@ source/game/players.c 6ee1cb7494177836
 source/game/players.c 714db0db23afcc92
 source/game/players.c 7e1e6e4bd6b58290
 source/game/players.c 8e4ec1544a75d13d
-source/game/players.c 915e9ebcc2ddf445
 source/game/players.c 984501e34193392a
+source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c d94f3cba3308f1d5
+source/game/players.c e4fc6fa708ac47dc
+source/game/players.c f555df8f7b1e573f
 source/game/players.c f83dd0df7a901180
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
@@ -243,7 +252,8 @@ source/interface/first_person_weapons.c 27c2368d3a2084a6
 source/interface/first_person_weapons.c 288b813789444ec5
 source/interface/first_person_weapons.c 2894ea39116244c5
 source/interface/first_person_weapons.c 3333f55a778cc9ca
-source/interface/first_person_weapons.c 338676a9e3567846
+source/interface/first_person_weapons.c 33ad06c0efc40cbf
+source/interface/first_person_weapons.c 4e024d029591a108
 source/interface/first_person_weapons.c 583bdecd4cbdd48c
 source/interface/first_person_weapons.c 5b8b87a345a59ed9
 source/interface/first_person_weapons.c 6fd9a1a77a47c10e
@@ -292,6 +302,7 @@ source/interface/hud_messaging.c 9d6e7079a793070f
 source/interface/hud_messaging.c ac8945575eebeaf4
 source/interface/hud_messaging.c b42416194ce755e4
 source/interface/hud_messaging.c b6ecb587d0e02aa2
+source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/interface.c 5c95b63caed8bd54
 source/interface/motion_sensor.c 92eee2dc16fe7c87
 source/interface/motion_sensor.c 9544f4209b67e96f
@@ -315,9 +326,9 @@ source/items/projectiles.c 05be322bdf49d09b
 source/items/projectiles.c 153bdcab98b8167c
 source/items/projectiles.c 1f194dae0d7ed400
 source/items/projectiles.c 253c6caf399541f3
+source/items/projectiles.c 292c98a502976910
 source/items/projectiles.c 2ce329f4db9c13c6
 source/items/projectiles.c 36cd4938512d7ecb
-source/items/projectiles.c 3d9331be85a648e0
 source/items/projectiles.c 4fb8e3cfbcda53e9
 source/items/projectiles.c 701dcb7574f6880f
 source/items/projectiles.c 843267f803cc82db
@@ -558,17 +569,20 @@ source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
 source/render/render_objects.c b4e1f3eba0b5d079
-source/render/render_objects.c d87e121b402b2e18
+source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c f1dee2d9e1acbff7
-source/render/render_particles.c 1629dd27770c4ad6
 source/render/render_particles.c 1788bcb8a24120f7
+source/render/render_particles.c 1d333a8851c0ed9b
 source/render/render_particles.c 3596e079f6e3a3e3
 source/render/render_particles.c 61772277e040b94a
+source/render/render_particles.c 70b7a6faabadd62f
+source/render/render_particles.c a54d868cff4ab424
 source/render/render_particles.c be1ff8a91d2f7e76
-source/render/render_particles.c d2671502f711f53c
 source/render/render_particles.c f1dee2d9e1acbff7
-source/render/render_sprite.c 325392a6092b5ddf
+source/render/render_sprite.c 0947c6c26b5f513a
+source/render/render_sprite.c 1fb5cb1c183a5bc1
 source/render/render_sprite.c 37ce690a4995df94
+source/render/render_sprite.c f95b7138bff4678f
 source/saved games/game_state.c 24d1c7c6a4c62f1a
 source/saved games/game_state.c 496e29409f8e5fe1
 source/saved games/game_state.c 6d63297efb8d653a
@@ -619,6 +633,7 @@ source/structures/structures.c ea7fef4f26a3542e
 source/text/draw_string.c 29e0fd2c2136d154
 source/text/draw_string.c 44b51f6a57409acc
 source/units/bipeds.c 093aa432c58f2c3d
+source/units/bipeds.c 1391c7e8dd5b4c13
 source/units/bipeds.c 26e7bed9dd1e8217
 source/units/bipeds.c 29e2e1774a56260d
 source/units/bipeds.c 2f91309d99cbed46
@@ -730,8 +745,10 @@ source/units/vehicles.c 053a0985843b818d
 source/units/vehicles.c 22407bf01d2a49ca
 source/units/vehicles.c 39ab7b5f1280ddb6
 source/units/vehicles.c 5b9a53a86ea3dd39
+source/units/vehicles.c 69d5aca9cc668bf5
 source/units/vehicles.c 710e2dde9150f1e7
 source/units/vehicles.c 8bab88b5e6224301
 source/units/vehicles.c cc114c16335afda1
 source/units/vehicles.c deabfa9bff41880a
 source/units/vehicles.c ed367b4a541ceb54
+source/units/vehicles.c fb78d3fd62711d1b

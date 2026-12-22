@@ -2852,6 +2852,22 @@ static boolean h2_menu_beta(void)
 /* (the level whose main menu the beta's focus was set in) */
 static long h2_menu_beta_focus_scenario = NONE;
 
+/* CAMPAIGN on the beta's main menu: greyed like the other rows that do not
+play end to end yet, unless the campaign's own switch asks for it
+(HALO_H2_CAMPAIGN=1, off by default) */
+static boolean h2_menu_campaign_asked(void)
+{
+	static int asked = -1;
+
+	if (asked < 0)
+	{
+		char const *setting = getenv("HALO_H2_CAMPAIGN");
+
+		asked = setting && !strcmp(setting, "1");
+	}
+	return asked != 0;
+}
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2863,7 +2879,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_SETTINGS, "settings_variant" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_playlist" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_network" },
+#if !defined(HALO_GUIDE) || defined(HALO_CONSOLE_NO_CONTROLS)
+		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
+#endif
 		/* (the Xbox's voice and Xbox Live rows: no voice chat, no Xbox Live here) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_output" },
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
@@ -2884,7 +2903,7 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
-	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && (!strcmp(id, "campaign") || !strcmp(id, "splitscreen") ||
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && ((!strcmp(id, "campaign") && !h2_menu_campaign_asked()) || !strcmp(id, "splitscreen") ||
 		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
 	{
 		return TRUE;
@@ -5315,6 +5334,10 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	/* (the player's Keyboard/Mouse: the controls page, Halo 2's keyboard
+	and mouse keys, over the menu) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
+		return;
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
@@ -10165,7 +10188,7 @@ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer)
 	extern boolean invite_prompt_active(void);
 	short button;
 
-	if (!h2_menu_pointer_wanted() || invite_prompt_active())
+	if (!h2_menu_pointer_wanted() || invite_prompt_active() || h2_menu_controls_page_up())
 		return FALSE;
 #ifdef HALO_GUIDE
 	{
