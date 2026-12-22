@@ -46,8 +46,13 @@ boolean network_game_distributed_client(void);
 enum
 {
 	SWORD_PLAYERS = 16,
-	/* (a dash no longer than this: the lunge's reach at its speed, with room) */
-	SWORD_MAXIMUM_DASH_TICKS = 24,
+	/* (a dash no longer than this: Halo 2's lunge gives up after 2 seconds) */
+	SWORD_MAXIMUM_DASH_TICKS = 60,
+	/* (the strike starts this many ticks before the dash would reach him:
+	Halo 2's lunge ends 0.15 s short of its target, 0.22 s from a jump -
+	h2_sword_melee_start) */
+	SWORD_LUNGE_SHORT_TICKS = 5,
+	SWORD_LUNGE_SHORT_AIRBORNE_TICKS = 7,
 };
 /* (world units: a strike's own reach - nearer than this it strikes where
 it stands; and the dash's speed a tick, 12 wu a second) */
@@ -61,6 +66,7 @@ static struct
 	long until;          /* (the tick the dash gives up by) */
 	boolean dashing;
 	boolean lunged;      /* (the strike to come is a lunge's) */
+	short short_ticks;   /* (the dash's ticks the strike overlaps) */
 } sword[SWORD_PLAYERS];
 
 static boolean sword_switch_on(void)
@@ -226,6 +232,22 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	dash_ticks = distance > SWORD_STRIKE_REACH ? (long)ceilf((distance - SWORD_STRIKE_REACH) / SWORD_DASH_STEP) : 0;
 	if (dash_ticks > SWORD_MAXIMUM_DASH_TICKS)
 		dash_ticks = SWORD_MAXIMUM_DASH_TICKS;
+	/* (Halo 2's lunge hands over to the strike once it is 0.15 s from
+	him - 0.22 s when airborne for 0.18 s or more -, and the body keeps
+	closing in during the strike (Kirk's Halo 2 decompilation, the melee
+	action's update): the blow lands that much sooner. HALO_H2_LUNGE_END_OLD=1:
+	the whole dash first, as before) */
+	if (!HALO_ENV_ONCE("HALO_H2_LUNGE_END_OLD"))
+	{
+		struct biped_datum const *biped = (struct biped_datum const *)unit;
+		long shorter = unit->object.type == _object_type_biped && TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+			biped->biped.airborne_ticks >= 5 ? SWORD_LUNGE_SHORT_AIRBORNE_TICKS : SWORD_LUNGE_SHORT_TICKS;
+
+		sword[slot].short_ticks = (short)MIN(shorter, dash_ticks);
+		dash_ticks -= sword[slot].short_ticks;
+	}
+	else
+		sword[slot].short_ticks = 0;
 	if (dash_ticks > 0 && *ticks + dash_ticks < 127)
 		*ticks = (char)(*ticks + dash_ticks);
 	/* (after him until the blow, so it lands where he is now, not where
@@ -233,8 +255,8 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	sword[slot].dashing = TRUE;
 	sword[slot].until = (long)game_time_get() + (*ticks - *attack_tick) + 1;
 	if (sword_logging())
-		platform_log("h2 sword %ld: lunge at %08lx %.2f wu away: %ld ticks' dash, the blow in %d", (long)game_time_get(),
-			(unsigned long)target, distance, dash_ticks, (int)(*ticks - *attack_tick));
+		platform_log("h2 sword %ld: lunge at %08lx %.2f wu away: %ld ticks' dash (%d overlapped by the strike), the blow in %d",
+			(long)game_time_get(), (unsigned long)target, distance, dash_ticks, (int)sword[slot].short_ticks, (int)(*ticks - *attack_tick));
 	return TRUE;
 }
 
@@ -336,7 +358,8 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 		struct unit_datum *unit = unit_get(unit_index);
 
 		if (target && !TEST_FLAG(target->object.damage_flags, _object_dead_bit) &&
-			distance3d(&target->object.position, &unit->object.position) <= SWORD_STRIKE_REACH + 0.6f)
+			distance3d(&target->object.position, &unit->object.position) <=
+				SWORD_STRIKE_REACH + 0.6f + sword[slot].short_ticks * SWORD_DASH_STEP)
 		{
 			*hit_object_index = sword[slot].target;
 			hit = TRUE;
