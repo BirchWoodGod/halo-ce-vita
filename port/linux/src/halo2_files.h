@@ -30,7 +30,7 @@ int halo2_files_local(void);
 from (port/linux/game/halo2/h2_level.c's kit_open), and the sentence
 shown when no copy of it is here */
 #define HALO2_FILES_KIT_MAP "bloodgulch.map"
-#define HALO2_FILES_KIT_NEEDED "Halo 2 mode needs a bloodgulch.map from Halo CE, Custom Edition or MCC."
+#define HALO2_FILES_KIT_NEEDED "Halo 2 needs bloodgulch.map from Halo CE, Custom Edition or MCC."
 
 /* MCC's own install folder (the one holding halo1, halo2 ...) in a Steam
 library: 1 and the path, or 0 with none. Looked for once a run. */

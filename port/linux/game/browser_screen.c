@@ -1798,7 +1798,7 @@ static void join_selected(
 		{
 			char line[96];
 
-			snprintf(line, sizeof(line), "Pick %s in the setup screen to join a game with a password.",
+			snprintf(line, sizeof(line), "Switch to %s to join games with a password.",
 				halo2_mode_title_name(game->title));
 			set_status(line);
 			return;
