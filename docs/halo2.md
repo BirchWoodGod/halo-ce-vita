@@ -35,13 +35,13 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 - The 64-bit macOS, Linux and Windows builds, and the 32-bit Linux build
   made with `configure.py --halo2`.
-- Online: Halo 2 games show in the same game list as everything else, a
+- Online: Halo 2 games show in Halo 2's own game list, a
   Halo 2 game hosts other machines, and a 64-bit dedicated server built
   with `configure.py --halo2` can run one (the release's server downloads
   don't have it yet).
   A game is joined on a map your own Halo 2 files have; Halo 2 maps are
-  never downloaded from a host. Picking a Halo 2 game from another mode
-  starts the game again in Halo 2 mode.
+  never downloaded from a host. Joining a Halo 2 game by an invite or an
+  address from another mode starts the game again in Halo 2 mode.
 - Game types: Slayer, Capture the Flag, Assault, Oddball, King of the
   Hill, Territories and Juggernaut.
 - Zanzibar, Ascension, Coagulation, Beaver Creek, Midship, Lockout and the
@@ -93,7 +93,7 @@ Halo 3 is a mode the same way, from the same units:
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
    the campaign, custom games and Forge lobbies and its settings.
    Matchmaking and Theater are left off. Custom games host and join
-   online the way Halo 2's do, from the same game list.
+   online the way Halo 2's do, from Halo 3's own game list.
    `HALO_H3_START_MISSION=010_jungle` opens a mission directly.
 4. Each mission is made in memory from your MCC map as it loads, in parts
    (one for each structure BSP, made on a worker thread as you near it):

@@ -62,9 +62,6 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#3393](https://github.com/ChupathingyCE/chupathingyce/issues/3393)).
 - A joining player whose first frame takes more than 15 seconds is dropped
   ([#3423](https://github.com/ChupathingyCE/chupathingyce/issues/3423)).
-- The game list can offer a closed Halo 1 game as a Halo 2 game when its
-  map has a Halo 2 map's name
-  ([#3406](https://github.com/ChupathingyCE/chupathingyce/issues/3406)).
 
 ## Halo CE
 

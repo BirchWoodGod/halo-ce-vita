@@ -40,7 +40,7 @@ Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
 - Multiplayer: Halo 2's own menus, maps and HUD, dual wielding, vehicles,
   and seven game types (Slayer, Capture the Flag, Assault, Oddball, King of
   the Hill, Territories and Juggernaut).
-- Online: Halo 2 games are in the same game list as everything else. Host
+- Online: Halo 2 has its own game list. Host
   from Halo 2's menu, or join one. You need the map in your own files; Halo
   2 maps are never downloaded from a host.
 - Split screen works, with gaps (the kill feed's font, shadows).
@@ -84,7 +84,7 @@ game's maps. [How](halo2.md#halo-3-beta).
   sounds, and without the roster's and maps' pictures.
 - Multiplayer and custom games, with equipment, powerups and turrets.
   Matchmaking and Theater are left off.
-- Online: custom games host and join from the same game list.
+- Online: custom games host and join from Halo 3's own game list.
 - The campaign opens from Halo 3's own menu. It is early.
 - Windows, Mac and Linux, 64-bit. Not on Android, the 32-bit builds or the
   consoles.
