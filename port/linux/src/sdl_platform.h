@@ -255,6 +255,9 @@ BOOL platform_next_keystroke(struct platform_keystroke *keystroke);
 as the keyboard's would be, into the keystrokes the game reads (a text
 box's, the console's); modifiers are SDL's (SDL_KMOD_*) */
 void platform_test_keystroke(int scancode, int modifiers);
+/* the same, a key's press or its letting go alone (hold:'s, held between
+them) */
+void platform_test_key(int scancode, int modifiers, int down);
 /* nonzero when a key, mouse button or touch was pressed since the last call
 (which forgets them): a movie's skip (bink_playback.c) */
 int platform_movie_skip_pressed(void);

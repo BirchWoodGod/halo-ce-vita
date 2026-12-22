@@ -1540,6 +1540,22 @@ click:<x>:<y>, rclick:<x>:<y> and wheel:<notches> (positive away from the
 user), at a point of the menus' 640x480 (the middle 640 of a wide screen);
 a click moves there first and clicks 300 ms later. And shot saves the
 window to debug.screenshot_directory. Each acts once in its second. */
+/* a key by its name in a test token: SDL's ("`", "Return"), the game's
+own as config.toml names keys (halo_input_from_name: "Backslash",
+"Comma"), or Grave for the console's key; SDL_SCANCODE_UNKNOWN for none */
+static SDL_Scancode test_input_key_named(const char *name)
+{
+	SDL_Scancode scancode = SDL_GetScancodeFromName(name);
+	int key;
+
+	if (scancode != SDL_SCANCODE_UNKNOWN)
+		return scancode;
+	if (!SDL_strcasecmp(name, "Grave"))
+		return SDL_SCANCODE_GRAVE;
+	key = halo_input_from_name(name);
+	return key > 0 && key < SDL_SCANCODE_COUNT ? (SDL_Scancode)key : SDL_SCANCODE_UNKNOWN;
+}
+
 static void test_input_type(const char *text)
 {
 	if (!strncmp(text, "press:", 6))
@@ -1562,7 +1578,7 @@ static void test_input_type(const char *text)
 			else if (!SDL_strcasecmp(name, "alt"))
 				modifiers |= SDL_KMOD_LALT;
 			else
-				scancode = SDL_GetScancodeFromName(name);
+				scancode = test_input_key_named(name);
 		}
 		if (scancode != SDL_SCANCODE_UNKNOWN)
 			platform_test_keystroke(scancode, modifiers);
@@ -1693,6 +1709,46 @@ static void test_input_menu_pointer(void)
 }
 #endif
 
+/* hold:<keys>'s keys held for the game's own keyboard too (the keys it
+reads as held: the console's ` opens it, input_key_is_down): pressed as
+the token starts, let go of as it ends (the next token, or a new script) */
+static void test_input_hold_keystrokes(const char *token, size_t length)
+{
+	static SDL_Scancode held[8];
+	static int held_count;
+	static Uint64 held_step = (Uint64)-1, held_script;
+	Uint64 step = (SDL_GetTicks() - test_input_menu_since) / 1000;
+	char names[64];
+	char *name, *next;
+	int index;
+
+	if (token && held_count && held_step == step && held_script == test_input_menu_since)
+		return;
+	for (index = 0; index < held_count; index++)
+		platform_test_key(held[index], 0, 0);
+	held_count = 0;
+	held_step = (Uint64)-1;
+	if (!token)
+		return;
+	held_step = step;
+	held_script = test_input_menu_since;
+	snprintf(names, sizeof(names), "%.*s", (int)length, token);
+	for (name = names; name && held_count < (int)(sizeof(held) / sizeof(held[0])); name = next)
+	{
+		SDL_Scancode scancode;
+
+		next = strchr(name, '+');
+		if (next)
+			*next++ = 0;
+		scancode = test_input_key_named(name);
+		if (scancode != SDL_SCANCODE_UNKNOWN)
+		{
+			platform_test_key(scancode, 0, 1);
+			held[held_count++] = scancode;
+		}
+	}
+}
+
 /* (a key goes in with the keyboard's, as if typed, before the keys drive
 the controller; key:W+C holds both) */
 static void test_input_menu_keys(struct platform_input_state *input)
@@ -1712,9 +1768,11 @@ static void test_input_menu_keys(struct platform_input_state *input)
 	{
 		memcpy(names, token + 5, length - 5);
 		names[length - 5] = 0;
+		test_input_hold_keystrokes(token + 5, length - 5);
 	}
 	else
 	{
+		test_input_hold_keystrokes(NULL, 0);
 		token = test_input_menu_token(&length);
 		if (!token || length <= 4 || length - 4 >= sizeof(names) || strncmp(token, "key:", 4))
 			return;
@@ -1728,7 +1786,7 @@ static void test_input_menu_keys(struct platform_input_state *input)
 		next = strchr(name, '+');
 		if (next)
 			*next++ = 0;
-		scancode = SDL_GetScancodeFromName(name);
+		scancode = test_input_key_named(name);
 		if (scancode != SDL_SCANCODE_UNKNOWN)
 			input->keys[scancode] = 1;
 	}
