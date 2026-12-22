@@ -4226,6 +4226,29 @@ main menu, as debug.network_test's "local:" and "host:" do) */
 void network_test_request(char const *map, char const *variant, int local);
 void network_test_request_join_public(void);
 
+/* the first player's profile, whose controller settings the CONTROLLER
+screens show and change: the active one, or the first there is, or with none
+saved the one in play; its index (NONE: none saved) */
+static long h2_menu_profile_get(struct player_profile *profile)
+{
+	long index = player_ui_get_active_player_profile_index(0);
+
+	if (index == NONE)
+	{
+		long indices[16];
+		short count = 0;
+
+		player_profiles_enumerate_available_to_local_player_index(0, &count, indices, FALSE);
+		index = count > 0 ? indices[0] : NONE;
+	}
+	if (index == NONE || !player_profile_get(index, profile))
+	{
+		index = NONE;
+		player_ui_get_active_player_profile(0, profile);
+	}
+	return index;
+}
+
 /* the item of a choice screen the current setting is (its focus as it opens) */
 static long h2_menu_current_choice(short screen)
 {
@@ -4235,13 +4258,22 @@ static long h2_menu_current_choice(short screen)
 	{
 		case H2_MENU_SCREEN_LOOK_SENSITIVITY:
 		{
-			/* (Halo 2's 3, its default, our 1.0: a step a third) */
-			long step = (long)floor(config_real("input.mouse_sensitivity") * 3.0 + 0.5);
+			/* (the controller's own, the profile's 1 to 10: the mouse's
+			sensitivity is input.mouse_sensitivity, not this screen's) */
+			struct player_profile profile;
+			long step;
 
+			h2_menu_profile_get(&profile);
+			step = profile.controller_settings.look_sensitivity;
 			return step < 1 ? 0 : step > 10 ? 9 : step - 1;
 		}
 		case H2_MENU_SCREEN_INVERT_LOOK:
-			return config_boolean("input.invert_mouse") ? 0 : 1;
+		{
+			struct player_profile profile;
+
+			h2_menu_profile_get(&profile);
+			return profile.controller_settings.invert_look ? 0 : 1;
+		}
 		case H2_MENU_SCREEN_SUBTITLES:
 		{
 			char const *setting = config_string("game.h2_subtitles");
@@ -4376,23 +4408,10 @@ static void h2_menu_button_layout(int preset)
 
 static void h2_menu_profile_set(short look_sensitivity, short invert_look)
 {
-	long index = player_ui_get_active_player_profile_index(0);
 	struct player_profile profile;
-
-	if (index == NONE)
-	{
-		long indices[16];
-		short count = 0;
-
-		player_profiles_enumerate_available_to_local_player_index(0, &count, indices, FALSE);
-		index = count > 0 ? indices[0] : NONE;
-	}
 	/* (no profile saved yet: the one in play changed, this run) */
-	if (index == NONE || !player_profile_get(index, &profile))
-	{
-		index = NONE;
-		player_ui_get_active_player_profile(0, &profile);
-	}
+	long index = h2_menu_profile_get(&profile);
+
 	if (look_sensitivity > 0)
 		profile.controller_settings.look_sensitivity = (byte)look_sensitivity;
 	if (invert_look >= 0)
@@ -5068,16 +5087,13 @@ static void h2_menu_choose(short screen, long item)
 			main_set_map_name(h2_menu.level);
 			return;
 		case H2_MENU_SCREEN_LOOK_SENSITIVITY:
-			/* (the profile's, 1 to 10: the sticks'; the mouse's this run) */
+			/* (the profile's, 1 to 10: the sticks' alone. The mouse keeps its
+			own, input.mouse_sensitivity and input.invert_mouse: a controller
+			screen's rows do not change them) */
 			h2_menu_profile_set((short)MAX(1, MIN(10, item + 1)), -1);
-			snprintf(value, sizeof(value), "%.3f", (item + 1) / 3.0);
-			h2_menu_set("input.mouse_sensitivity", value);
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_INVERT_LOOK:
-			platform_log("h2 menu: input.invert_mouse = %s (%s)", item == 0 ? "true" : "false",
-				config_write_boolean("input.invert_mouse", item == 0) ? "written" : "not written");
-			__atomic_add_fetch(&halo_settings_generation, 1, __ATOMIC_RELEASE);
 			h2_menu_profile_set(0, item == 0);
 			h2_menu_back();
 			return;
@@ -5154,11 +5170,8 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_profile_more.vibration_disabled = 0;
 				h2_menu_profile_more.joystick_preset = 0;
 				h2_menu_button_layout(0);
+				/* (the controller's defaults: the mouse's settings are not its) */
 				h2_menu_profile_set(3, 0);
-				h2_menu_set("input.mouse_sensitivity", "1.0");
-				platform_log("h2 menu: input.invert_mouse = false (%s)",
-					config_write_boolean("input.invert_mouse", 0) ? "written" : "not written");
-				__atomic_add_fetch(&halo_settings_generation, 1, __ATOMIC_RELEASE);
 			}
 			h2_menu_back();
 			return;
