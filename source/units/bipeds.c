@@ -2339,6 +2339,7 @@ static void biped_update_slipping(
 	return;
 }
 
+HALO2(extern boolean h2_rules_jump_pressed(long player_index, boolean test); extern void h2_rules_jumped(long player_index);)
 static void biped_update_jumping(
 	long biped_index,
 	struct unit_animation_update_data *animation)
@@ -2353,11 +2354,14 @@ static void biped_update_jumping(
 			++biped->biped.jump_recovery_timer;
 
 		if (TEST_FLAG(biped->unit.control_flags, _unit_control_jump_bit) &&
-			biped->biped.jump_recovery_timer > 5)
+			biped->biped.jump_recovery_timer > 5 HALO2(&& h2_rules_jump_pressed(biped->unit.player_index, TRUE)))
 		{
-			biped_jump(biped_index);
+			HALO2_ELSE({ if (biped_jump(biped_index)) h2_rules_jumped(biped->unit.player_index); }, biped_jump(biped_index));
 		}
 	}
+	/* port: a Halo 2 level's player jumps on a press, not for as long as the
+	button is held (h2_rules.c): how long it has been held, every update */
+	HALO2(h2_rules_jump_pressed(biped->unit.player_index, FALSE);)
 
 	/* port: MCC clients use replicated campaign state, not local cheat permissions. */
 	if ((cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) && biped->unit.player_index != NONE)
