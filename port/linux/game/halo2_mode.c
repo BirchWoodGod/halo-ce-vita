@@ -332,7 +332,15 @@ boolean halo2_mode_direct_header(
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
 	if (halo3_mode_active())
-		return h3_level_direct_header(name, header);
+	{
+		void game_loading_screen_h3_begin(char const *name);
+
+		if (!h3_level_direct_header(name, header))
+			return FALSE;
+		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc) */
+		game_loading_screen_h3_begin(name);
+		return TRUE;
+	}
 	if (!h2_level_direct_header(name, header))
 		return FALSE;
 	/* (its load begins: Halo 2's loading screen up for it, h2_loading.c) */
@@ -372,7 +380,13 @@ void halo2_mode_direct_unload(
 	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
 	if (name && halo3_mode_active())
+	{
+		void h3_loading_level_gone(char const *name);
+
+		/* (a level let go before it was in - a load that failed: its loading screen with it) */
+		h3_loading_level_gone(name);
 		h3_level_direct_unload_named(name);
+	}
 	else if (name)
 		h2_level_direct_unload_named(name);
 #else
@@ -479,9 +493,15 @@ void halo2_mode_level_loaded(
 		void game_loading_screen_end(void);
 
 		halo2_mode_map_loaded();
-		/* (combined build: Halo 3 keeps its own loading screen path) */
+		/* (Halo 3's loading screen its own, h3_loading_ui.inc) */
 		if (!halo3_mode_active())
 			game_loading_screen_end();
+		else
+		{
+			void h3_loading_end(void);
+
+			h3_loading_end();
+		}
 	}
 	/* (a Halo 3 level's pixels are its make's, h3_level.c; its sounds are
 	given Halo 3's here, h3_sound.c) */

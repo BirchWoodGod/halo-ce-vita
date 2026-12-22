@@ -56,6 +56,7 @@ Vita's shaders.pak lacks.
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 #include "halo2_mode.h"
+#include "h3_loading.h"
 
 void platform_log(const char *format, ...);
 
@@ -585,7 +586,8 @@ boolean h2_loading_begin(void)
 
 boolean h2_loading_active(void)
 {
-	return h2c.active;
+	/* (or Halo 3's: the menus are not drawn under either) */
+	return h2c.active || h3_loading_active();
 }
 
 void h2_loading_draw(real progress)
@@ -791,13 +793,28 @@ void h2_loading_level_begin(char const *name)
 	}
 }
 
+/* (halo2_mode.c) a Halo 3 level's load begun: Halo 3's screen up for it
+(h3_loading_ui.inc), its progress counted from here */
+void game_loading_screen_h3_begin(char const *name)
+{
+	if (h3_loading_active() || !h3_loading_level_begin(name))
+		return;
+	h2e.began = system_milliseconds();
+	h2e.last_frame = 0;
+	h2e.progress = 0.0f;
+}
+
 /* a frame of the screen at this progress, drawn and shown now */
 void game_loading_screen_frame(real progress)
 {
-	if (!h2c.active)
+	if (!h2c.active && !h3_loading_active())
 		return;
 	if (progress > h2e.progress)
 		h2e.progress = progress;
+	/* (Halo 3's make asks every 2 ms: a frame at most every 16 ms, the
+	rest of the time the make's) */
+	if (!h2c.active && system_milliseconds() - h2e.last_frame < 16)
+		return;
 	h2e.last_frame = system_milliseconds();
 	main_pregame_render();
 	main_present_frame();
@@ -815,8 +832,17 @@ void game_loading_screen_h2_wait(void)
 Halo 2's is up and drawn */
 boolean h2_loading_pregame_draw(void)
 {
-	real progress = h2e_progress(), held;
+	real progress, held;
 
+	/* (Halo 3's screen: the progress the make gives, or a curve toward 90%
+	over the time up where it gives none) */
+	if (h3_loading_active())
+	{
+		progress = 0.9f - 0.8f * (real)exp(-(real)(system_milliseconds() - h2e.began) / 4000.0f);
+		h3_loading_draw(progress > h2e.progress ? progress : h2e.progress);
+		return TRUE;
+	}
+	progress = h2e_progress();
 	/* (Halo 2 mode: this engine's loading screen and its monks never - a
 	load without Halo 2's own screen, this engine's main menu's as Halo 2's
 	front end's stand-in, shows nothing new) */
@@ -832,6 +858,7 @@ boolean h2_loading_pregame_draw(void)
 
 void game_loading_screen_end(void)
 {
+	h3_loading_end();
 	if (!h2c.active)
 		return;
 	h2_load_progress_end();

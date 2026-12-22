@@ -106,6 +106,7 @@ int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
 void h3_menu_declined_reset(void);
+#include "h3_loading.h"
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
 boolean halo3_mode_active(void);
 /* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
@@ -135,6 +136,11 @@ int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
 void h3_menu_declined_reset(void) {}
+boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
+boolean h3_loading_active(void) { return FALSE; }
+void h3_loading_draw(float progress) { (void)progress; }
+void h3_loading_end(void) {}
+void h3_loading_level_gone(char const *name) { (void)name; }
 
 #else
 
@@ -4525,21 +4531,13 @@ unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *w
 void posix_ui_image_free(unsigned char *pixels);
 #endif
 
-static struct h3m_picture const *picture_of(char const *name)
+/* a level's or map's picture (maps\images\NAME.blf) made a texture in picture (its name, size
+and bitmap; no bitmap where it is not read) */
+static void picture_load(struct h3m_picture *picture, char const *name)
 {
-	struct h3m_picture *picture;
-	long k;
-
-	for (k = 0; k < h3m.picture_count; k++)
-	{
-		if (!strcmp(h3m.pictures[k].name, name))
-			return h3m.pictures[k].bitmap ? &h3m.pictures[k] : NULL;
-	}
-	if (h3m.picture_count >= H3M_MAXIMUM_PICTURES)
-		return NULL;
-	picture = &h3m.pictures[h3m.picture_count++];
 	memset(picture, 0, sizeof(*picture));
 	snprintf(picture->name, sizeof(picture->name), "%s", name);
+	picture->tried = TRUE;
 #ifdef HALO_GAME_BROWSER
 	{
 		char path[512];
@@ -4587,6 +4585,22 @@ static struct h3m_picture const *picture_of(char const *name)
 		platform_log("h3 menu: picture %s: %dx%d%s", name, w, h, picture->bitmap ? "" : " (not read)");
 	}
 #endif
+}
+
+static struct h3m_picture const *picture_of(char const *name)
+{
+	struct h3m_picture *picture;
+	long k;
+
+	for (k = 0; k < h3m.picture_count; k++)
+	{
+		if (!strcmp(h3m.pictures[k].name, name))
+			return h3m.pictures[k].bitmap ? &h3m.pictures[k] : NULL;
+	}
+	if (h3m.picture_count >= H3M_MAXIMUM_PICTURES)
+		return NULL;
+	picture = &h3m.pictures[h3m.picture_count++];
+	picture_load(picture, name);
 	return picture->bitmap ? picture : NULL;
 }
 
@@ -7923,5 +7937,8 @@ int h3_menu_draw(void)
 	}
 	return TRUE;
 }
+
+/* (Halo 3's loading screen: its pictures, words and fonts are the menus') */
+#include "h3_loading_ui.inc"
 
 #endif
