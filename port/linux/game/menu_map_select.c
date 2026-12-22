@@ -51,6 +51,7 @@ In the Xbox's menus the cards stay as the Xbox drew them, and the set's name
 #include <string.h>
 
 boolean ui_widget_port_screen_press(short button);
+long ui_widget_port_active_screen_tag(void);
 boolean ui_widget_port_map_select_up(void);
 short ui_widget_port_map_select_count(void);
 short ui_widget_port_map_select_chosen(void);
@@ -468,6 +469,19 @@ static void picture_render(
 
 /* a fact's row: its label, and its value wrapped to lines (at most two);
 the next row's top */
+/* whether the list is split screen's: its game's (CHANGE MAP in the lobby),
+or the Split Screen menu's own before the game is made */
+static boolean split_screen_list(
+	void)
+{
+	long tag = ui_widget_port_active_screen_tag();
+	char const *name = tag != NONE ? tag_get_name(tag) : NULL;
+
+	if (network_game_is_splitscreen_local())
+		return TRUE;
+	return !global_network_game_server_get() && name && strstr(name, "\\split_screen\\");
+}
+
 static float fact_render(
 	float y,
 	char const *label,
@@ -562,7 +576,10 @@ static void details_render(
 	}
 	/* (whether the players who join need the file: the Xbox's maps and
 	Halo PC's own every player has; a Custom Edition map the host shares,
-	network.map_share, goes to them) */
+	network.map_share, goes to them. Nobody joins a split screen game: no
+	line there) */
+	if (split_screen_list())
+		return;
 	if (ui_map_list_row_stock(row))
 		snprintf(value, sizeof(value), "%s", "Not needed");
 	else if (strstr(details->map, "@ce") && !strchr(details->map, '\\') && config_boolean("network.map_share"))
