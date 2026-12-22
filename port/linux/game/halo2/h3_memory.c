@@ -153,6 +153,68 @@ __attribute__((constructor)) static void h3m_start(void)
 	}
 }
 
+#if defined(__linux__) && !defined(HALO_MUSL) && !defined(HALO_ANDROID)
+/* (glibc's malloc.h) */
+extern int malloc_trim(size_t pad);
+
+/* the process's resident memory, KB (0: not known) */
+static unsigned long h3m_resident_kb(void)
+{
+	char text[128];
+	unsigned long pages = 0, resident = 0;
+
+	if (!h3m_read("/proc/self/statm", text, sizeof(text)) || sscanf(text, "%lu %lu", &pages, &resident) != 2)
+		return 0;
+	return resident * ((unsigned long)sysconf(_SC_PAGESIZE) / 1024);
+}
+#endif
+
+/* (halo2_mode.c, as Halo 2 mode is picked) the C heap gives large blocks
+back to the system as they are freed. Each map's HUD pictures (some 24 MB) are
+decoded on a new thread; glibc raises its own thresholds to such blocks'
+sizes, so they come from the thread's arena and stay there once freed, in one
+arena after another: over 50 minutes of quick map changes a client came to
+hold 700 MB of free heap, with 110 MB in use from the first level on. Set by
+hand the thresholds stay put, for the arenas made already too (Halo 3 mode's
+limit on the arenas comes too late here: the window's and the renderer's
+threads have theirs before the mode is known). HALO_H2_HEAP_KEEP_KB: the size
+(1024; 0: glibc's own) */
+void h2_memory_mode_started(void)
+{
+#if defined(__linux__) && !defined(HALO_MUSL) && !defined(HALO_ANDROID)
+	/* (glibc's malloc.h) */
+	enum { TRIM_THRESHOLD = -1, MMAP_THRESHOLD = -3 };
+	char const *setting = getenv("HALO_H2_HEAP_KEEP_KB");
+	long kb = setting ? atol(setting) : 1024;
+
+	if (kb > 0 && kb <= 16384 && mallopt(MMAP_THRESHOLD, (int)(kb * 1024)) && mallopt(TRIM_THRESHOLD, (int)(kb * 1024)))
+		platform_log("h2 memory: freed heap blocks of %ld KB and up go back to the system (HALO_H2_HEAP_KEEP_KB)", kb);
+#endif
+}
+
+/* (halo2_mode.c, a Halo 2 level loaded) and the free pages between the blocks
+still in use, which the thresholds leave: what a level's make freed in small
+pieces, some 50 MB. About a millisecond of the load. HALO_H2_HEAP_TRIM=0: kept */
+void h2_memory_level_loaded(void)
+{
+#if defined(__linux__) && !defined(HALO_MUSL) && !defined(HALO_ANDROID)
+	unsigned long long vita_host_time_us(void);
+	char const *setting = getenv("HALO_H2_HEAP_TRIM");
+	unsigned long long started;
+	unsigned long before, after;
+
+	if (setting && !atol(setting))
+		return;
+	before = h3m_resident_kb();
+	started = vita_host_time_us();
+	malloc_trim(0);
+	started = vita_host_time_us() - started;
+	after = h3m_resident_kb();
+	platform_log("h2 memory: the C heap's free pages given back in %.1f ms: %lu KB resident, %lu KB before",
+		(double)started / 1000.0, after, before);
+#endif
+}
+
 /* the next line of text at *at (NULL at its end) */
 static char *h3m_line(char **at)
 {

@@ -69,6 +69,7 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 int halo3odst_files_folder(char *path, unsigned long size);
+void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
 int platform_gamepad_describe(int index, char *name, size_t size);
 
@@ -99,7 +100,10 @@ int halo2_mode_game(
 				game = 0;
 			}
 			else
+			{
 				platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
+				h2_memory_mode_started();
+			}
 		}
 		else if (value && (!_stricmp(value, HALO3_MODE_PACK_ID) || !_stricmp(value, HALO3_MODE_FOLDER)))
 		{
@@ -544,6 +548,12 @@ void halo2_mode_level_loaded(
 		h2_bipeds_overshields_map_loaded();
 		h2_bipeds_globals_map_loaded(name);
 		h2_cache_keep_end();
+	}
+	/* (what the make freed given back to the system - h3_memory.c) */
+	{
+		void h2_memory_level_loaded(void);
+
+		h2_memory_level_loaded();
 	}
 	halo2_mode_sources_open = TRUE;
 #else
