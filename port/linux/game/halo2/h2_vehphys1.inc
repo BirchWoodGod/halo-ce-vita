@@ -212,6 +212,15 @@ static struct vp1_drive const vp1_h3_warthog =
 	7.8f, 3.46f,
 };
 
+/* (wu/s^2 put back above the speed, wu/s: see the drive. Fitted on Sandtrap's lane from (-30, -50) heading +y, full
+stick from rest, against the original on the same lane: without it the Warthog ran 8.31 -> 7.31 at 5 s and 9.24 -> 7.17
+at 8 s, the Mongoose 8.07 -> 7.64 at 6 s; with 1.0 from 7.6 wu/s the Warthog runs 8.11 and 8.41 (9.60 at 9 s, the
+original 9.91), with 0.7 from 6.8 the Mongoose 8.14 at 6 s) */
+#define VP1_H3_WARTHOG_PUSH vp1_tuned(17, 1.0f)
+#define VP1_H3_WARTHOG_PUSH_FROM 7.6f
+#define VP1_H3_MONGOOSE_PUSH vp1_tuned(18, 0.7f)
+#define VP1_H3_MONGOOSE_PUSH_FROM 6.8f
+
 /* Halo 3 Mongoose: vehicles.md 2.56 / 4.43 / 6.12 / 7.68 / 7.78 at 1 / 2 / 3 / 5 / 8 s, highest 8.28; VP-15e plateaus 0.42
 / 1.27 / 2.56 / 6.03, half 2.05, three-quarter 3.75; brake 7.7 -> 0 in 42 updates; coast 8.1 in 2.05 s; reverse */
 static struct vp1_drive const vp1_h3_mongoose =
@@ -251,8 +260,8 @@ grip3w, grip3m, grip2w, letgo, regrip, rollarm - for fitting runs; the defaults 
 static real vp1_tuned(int which, real value)
 {
 	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
-		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll", "h2scaled" };
-	static real values[17];
+		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll", "h2scaled", "wpush", "mpush" };
+	static real values[19];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -262,7 +271,7 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 17; k++)
+		for (k = 0; text && k < 19; k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
@@ -277,7 +286,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 17 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < 19 && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
@@ -594,6 +603,13 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		/* (vehphys2, audit L1: never past the curve's last speed - downhill at a full stick the coast takes it back) */
 		real plateau = MIN(vp1_table(drive->plateau, drive->plateau_count, MIN(throttle, 1.0f)), drive->curve[drive->curve_count - 1][1]);
 		real a = vp1_curve_acceleration(drive->curve, drive->curve_count, MAX(forward_speed, 0.0f));
+
+		/* (Halo 3: the curve's upper part was timed on Sandtrap's lane, whose bumps and rises had already taken their
+		share of the engine's push; this engine's lane takes its own share again. So near the top of the curve the
+		push the lane took is put back - found by driving the same lane from the same start in both games) */
+		if (halo3)
+			a += (kind == VP1_MONGOOSE ? VP1_H3_MONGOOSE_PUSH : VP1_H3_WARTHOG_PUSH) *
+				PIN((forward_speed - (kind == VP1_MONGOOSE ? VP1_H3_MONGOOSE_PUSH_FROM : VP1_H3_WARTHOG_PUSH_FROM)) / 0.3f, 0.0f, 1.0f);
 
 		/* (faded over the last 0.3 wu/s below the plateau; none above it: the coast takes it back down) */
 		/* (Halo 2's lane climbs and rolls: its curve was measured on it - the drive x VP1_H2_DRIVE_GAIN, INFERRED) */
