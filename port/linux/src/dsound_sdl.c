@@ -210,6 +210,12 @@ struct sdl_stream
 	(degrees), SetConeOrientation and SetConeOutsideVolume (millibels):
 	voice_cone_gain */
 	float velocity[3];
+#ifdef HALO_HALO2
+	/* (port, Halo 2 mode: how much of Halo 2's Doppler shift the voice's
+	sound takes, its sound class's factor - dsound_sdl_stream_doppler_factor;
+	1 from the start) */
+	float doppler_factor;
+#endif
 	DWORD cone_inside, cone_outside;
 	float cone_orientation[3];
 	LONG cone_outside_volume;
@@ -774,7 +780,12 @@ static float doppler_ratio(const struct sdl_stream *stream)
 		float away = DOPPLER_HALO2_SPEED_OF_SOUND - source_speed / listener.distance_factor;
 
 		ratio = (DOPPLER_HALO2_SPEED_OF_SOUND + listener_speed / listener.distance_factor) / (away > 0.001f ? away : 0.001f);
-		return clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+		ratio = clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+		/* (the shift, in cents, times the sound class's Doppler factor: none
+		for a class of 0, Halo 2's dialog) */
+		if (stream->doppler_factor <= 0.0f)
+			return 1.0f;
+		return stream->doppler_factor == 1.0f ? ratio : powf(ratio, stream->doppler_factor);
 	}
 #endif
 	source_speed = clamp_real(source_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
@@ -3228,6 +3239,9 @@ HRESULT WINAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND sound, LPCDSSTREAMDE
 	stream->surround_bins[stream->channels - 1][1] = 1.0f;
 	stream->has_3d = (description->dwFlags & DSSTREAMCAPS_CTRL3D) != 0;
 	stream->mode = DS3DMODE_NORMAL;
+#ifdef HALO_HALO2
+	stream->doppler_factor = 1.0f;
+#endif
 	stream->minimum_distance = DS3D_DEFAULTMINDISTANCE;
 	stream->maximum_distance = DS3D_DEFAULTMAXDISTANCE;
 	/* DirectSound's defaults: no cone, facing +z */
@@ -3355,6 +3369,22 @@ HRESULT WINAPI IDirectSoundStream_SetMaxDistance(LPDIRECTSOUNDSTREAM stream, FLO
 	(void)apply;
 	STREAM_SETTER(record->maximum_distance = distance)
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: the Doppler factor of the sound a voice is about to
+play, its Halo 2 sound class's - sound_dsound_xbox.c gives it when the sound
+starts; doppler_ratio) */
+void dsound_sdl_stream_doppler_factor(void *stream, float factor)
+{
+	struct sdl_stream *record = stream_from_interface(stream);
+
+	if (!record || record->doppler_factor == factor)
+		return;
+	mixer_lock_take();
+	record->doppler_factor = factor;
+	pthread_mutex_unlock(&mixer_lock);
+}
+#endif
 
 /* a voice's I3DL2 source properties as the levels the mixer plays them at,
 in millibels: the direct path's and its high frequency level, and the room

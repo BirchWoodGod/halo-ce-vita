@@ -2525,6 +2525,7 @@ static void update_channel_for_impulse_sound(
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, sound->pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -3202,6 +3203,7 @@ static void update_channel_for_looping_sound(
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -3347,6 +3349,7 @@ static void update_channel_for_looping_sound(
 			sound->permutation_index,
 			struct sound_permutation)->gain;
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 	}
 
 	sound_manager_globals.platform_definition->channel_update(channel_index);

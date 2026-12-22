@@ -1465,11 +1465,31 @@ struct h2_sound_classes
 	short priority[SOUND_CLASS_COUNT];
 	/* its sounds' send to the reverb (dB, +16) */
 	float reverb_db[SOUND_CLASS_COUNT];
+	/* how much of the Doppler shift its sounds take (+72: 1 most, 0 the
+	dialog classes) */
+	float doppler[SOUND_CLASS_COUNT];
 	boolean read;
 };
 
 /* (the level's: h2_sound_classes_halo2 sets this engine's classes from it) */
 static struct h2_sound_classes classes;
+
+/* a sound's Doppler factor: its Halo 2 sound class's, as the Xbox's Halo 2
+multiplies the shift by it - 0 for the dialog classes, whose lines keep
+their pitch from a moving speaker (1: no Halo 2 level's sound;
+HALO_H2_SOUND_DOPPLER_CLASS=0: 1 for all, a test's) */
+static unsigned char doppler_class[0x10000];
+
+real h2_sound_doppler_factor(
+	long definition_index)
+{
+	unsigned char sound_class;
+
+	if (!h2_sound_globals.loaded || definition_index == NONE || !classes.read)
+		return 1.f;
+	sound_class = doppler_class[definition_index & 0xffff];
+	return sound_class < SOUND_CLASS_COUNT ? classes.doppler[sound_class] : 1.f;
+}
 
 static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
 {
@@ -1523,6 +1543,8 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->priority[k] = (short)(p[12] | p[13] << 8);
 						u.bits = (unsigned long)p[16] | (unsigned long)p[17] << 8 | (unsigned long)p[18] << 16 | (unsigned long)p[19] << 24;
 						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
+						u.bits = (unsigned long)p[72] | (unsigned long)p[73] << 8 | (unsigned long)p[74] << 16 | (unsigned long)p[75] << 24;
+						classes->doppler[k] = u.value >= 0.f && u.value <= 8.f ? u.value : 1.f;
 					}
 					classes->read = TRUE;
 					return;
@@ -4752,6 +4774,7 @@ void h2_sounds_map_loaded(
 		memset(always_spatialized, 0, sizeof(always_spatialized));
 		pitch_fade_count = 0;
 		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
+		memset(doppler_class, 0xFF, sizeof(doppler_class));
 		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
@@ -4941,6 +4964,8 @@ void h2_sounds_map_loaded(
 				float lower_db = 0.f, upper_db = 0.f;
 				boolean mix = setting("HALO_H2_SOUND_MIX", 1) != 0;
 
+				doppler_class[p->tag_index & 0xffff] = (unsigned char)(setting("HALO_H2_SOUND_DOPPLER_CLASS", 1) &&
+					p->snd.sound_class < SOUND_CLASS_COUNT ? p->snd.sound_class : 0xFF);
 				gain_variance_quarter_db[p->tag_index & 0xffff] = (signed char)(pb && setting("HALO_H2_SOUND_RANDOM_GAIN", 1) &&
 					pb->gain_variance_db >= -24.f && pb->gain_variance_db <= 24.f ? (long)floorf(pb->gain_variance_db * 4.f + 0.5f) : 0);
 				if (dump && gain_variance_quarter_db[p->tag_index & 0xffff])
