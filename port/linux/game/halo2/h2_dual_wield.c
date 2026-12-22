@@ -86,6 +86,9 @@ int dual_wield_units_ever;
 /* the Y button of each local pad: 0 not ours, 1 held with a dual-wieldable weapon in hand (no take yet), 2 the take
 asked, 3 held while dual wielding */
 static unsigned char dw_pad_state[DW_PADS];
+/* Y is down by the keyboard's left hand key alone, not by the switch weapon button or key (halo2_mode.c) */
+static boolean dw_pad_key[DW_PADS];
+boolean halo2_mode_controls_dual_key(short controller_index);
 
 static void dw_net_reset(void);
 static void dw_network_ask(long player_index, boolean drop);
@@ -1328,18 +1331,31 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 	struct unit_datum *unit;
 	long right;
 	unsigned char state;
+	boolean key;
 
 	*rotate = FALSE;
 	*take = FALSE;
 	*drop = FALSE;
-	if (pad < 0 || pad >= DW_PADS || !dw_active())
+	if (pad < 0 || pad >= DW_PADS)
 		return FALSE;
+	/* (the keyboard's own left hand key, halo2_mode.c: Y's takes and drops without its switch, so it decides Y every
+	update it is down and the one it comes up) */
+	if (held)
+		dw_pad_key[pad] = halo2_mode_controls_dual_key(pad);
+	key = dw_pad_key[pad];
+	if (!dw_active())
+	{
+		if (held == 0)
+			dw_pad_key[pad] = FALSE;
+		return key;
+	}
 	state = dw_pad_state[pad];
 	if (held == 0)
 	{
 		dw_pad_state[pad] = 0;
+		dw_pad_key[pad] = FALSE;
 		/* (released without a take: the switch now; dual wielding, the left weapon dropped and the right one kept) */
-		*rotate = state == 1;
+		*rotate = state == 1 && !key;
 		if (state == 3 && dual_wield_left_weapon(unit_index) != NONE)
 		{
 			if (network_game_distributed_client())
@@ -1349,10 +1365,10 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 			if (dw_logging())
 				platform_log("h2 dual wield %ld: Y while dual wielding: the left weapon's drop asked", (long)game_time_get());
 		}
-		return state != 0;
+		return state != 0 || key;
 	}
 	if (unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
-		return FALSE;
+		return key;
 	if (dual_wield_left_weapon(unit_index) != NONE)
 	{
 		if (state == 0 || state == 3)
@@ -1376,7 +1392,7 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 		/* (a press: ours only with a dual-wieldable weapon in hand) */
 		right = dw_right_weapon(unit, unit_index);
 		if (held > 1 || right == NONE || !dual_wield_weapon_pairs(right))
-			return FALSE;
+			return key;
 		dw_pad_state[pad] = state = 1;
 	}
 	if (state == 1 && held >= DW_TAKE_HOLD && dw_weapon_to_take(unit_index) != NONE)
