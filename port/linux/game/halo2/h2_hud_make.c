@@ -603,8 +603,9 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		wd.type = text ? H2_HUD_WIDGET_TEXT : H2_HUD_WIDGET_BITMAP;
 		memcpy(wd.inputs, c + 4, 4);
 		memcpy(wd.draw_flags, c + 8, sizeof(wd.draw_flags));
-		/* (the widgets of what this build has not: binoculars, the weak-spot and friendly reticles, voice and
-		text chat - not drawn, their bitmaps not carried; the bomb's arming meter and the Territories bars are
+		/* (the widgets of what this build has not: binoculars, the weak-spot reticle, voice and text chat -
+		not drawn, their bitmaps not carried; the friendly and headshot reticles are, h2_hud.c setting their
+		flags; the bomb's arming meter and the Territories bars are
 		carried: h2_hud.c draws the territories' bars and a territory's taking) */
 		/* (the scoreboard's emblems, h2_emblem.h: the shader's waypoint_emblem
 		over emblem_dummy, half its 64 units a side by the widget's effect;
@@ -628,7 +629,7 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		if (strstr(wd.name, "binocular") ||
 			strstr(wd.name, "emblem") ||
 			strstr(wd.name, "talking") || strstr(wd.name, "text_chat") ||
-			strstr(wd.name, "weakspot") || strstr(wd.name, "headshot") || strstr(wd.name, "friend") ||
+			strstr(wd.name, "weakspot") ||
 			strstr(wd.name, "plasma_tracking"))
 		{
 			wd.type = 0xFF;

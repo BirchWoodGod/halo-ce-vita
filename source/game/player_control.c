@@ -2523,13 +2523,22 @@ void player_control_aim_test_command(
 				if (enemy)
 					enemy_count++;
 			}
+			/* ("face ally": the nearest friend instead, the friendly reticle's test) */
 			if (iterator.index == player->unit_index || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				!enemy ||
+				(strstr(arguments, " ally") ? enemy : !enemy) ||
 				(iterator.index == aim_test_ignored && game_time_get() < aim_test_ignored_until))
 			{
 				continue;
 			}
 			vector_from_points3d(&camera->position, &object->object.bounding_sphere_center, &direction);
+			/* ("face ... head": at his head, the headshot reticle's test) */
+			if (strstr(arguments, " head"))
+			{
+				real_point3d head;
+
+				unit_get_head_position(iterator.index, &head);
+				vector_from_points3d(&camera->position, &head, &direction);
+			}
 			/* ("face visible": only an enemy the level's structure does not
 			hide, the campaign playthroughs' scripted fights) */
 			if (strstr(arguments, "visible"))

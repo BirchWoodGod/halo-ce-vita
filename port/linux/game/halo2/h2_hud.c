@@ -50,6 +50,8 @@ the screen in four mirrored quarters, dim, red).
 #include "game/game_engine.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/aim_assist.h"
+#include "game/game_allegiance.h"
 #include "interface/hud_definitions.h"
 #include "interface/interface.h"
 #include "interface/hud_draw.h"
@@ -635,6 +637,83 @@ int h2_hud_motion_sensor(real *range, real *minimum_speed)
 /* (game_engine.c) the seconds left of the game's time limit, NONE where it has none */
 long game_engine_time_left_seconds(void);
 
+/* whether the local player's reticle is on a unit's head: the line from his
+eye along his facing passes within a head's width of it */
+static boolean h2_hud_reticle_on_head(short local_player_index, long unit_index, long target_index)
+{
+	real_point3d eye, head;
+	real_vector3d facing, to_head;
+	real along, across_squared;
+
+	if (target_index == NONE || !object_try_and_get(target_index) || object_get_type(target_index) != _object_type_biped)
+		return FALSE;
+	unit_get_camera_position(unit_index, &eye);
+	player_control_get_facing_direction(local_player_index, &facing);
+	unit_get_head_position(target_index, &head);
+	vector_from_points3d(&eye, &head, &to_head);
+	along = dot_product3d(&to_head, &facing);
+	if (along <= 0.0f)
+		return FALSE;
+	across_squared = dot_product3d(&to_head, &to_head) - along * along;
+	return across_squared < 0.12f * 0.12f;
+}
+
+/* whether a friendly unit is under the local player's reticle: in his weapon's
+autoaim range and angle (this engine's aim assist parameters, Halo 2's
+weapon tag's) and in sight. Aim assist itself looks for enemies only. */
+static boolean h2_hud_friend_in_reticle(short local_player_index, long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	struct weapon_definition const *definition;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_point3d eye;
+	real_vector3d facing;
+	real range, angle;
+
+	if (weapon_index == NONE || !object_try_and_get(weapon_index))
+		return FALSE;
+	definition = weapon_definition_get(object_get(weapon_index)->definition_index);
+	range = definition->weapon.aim_assist_parameters.autoaim_distance;
+	angle = definition->weapon.aim_assist_parameters.autoaim_angle;
+	if (range <= 0.0f || angle <= 0.0f)
+		return FALSE;
+	unit_get_camera_position(unit_index, &eye);
+	player_control_get_facing_direction(local_player_index, &facing);
+	object_iterator_new(&iterator, _object_mask_biped | _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		long index = iterator.index;
+		struct unit_datum *other;
+
+		if (index == unit_index || object->object.parent_object_index == unit_index ||
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			distance_squared3d(&eye, &object->object.bounding_sphere_center) > range * range)
+		{
+			continue;
+		}
+		other = unit_get(index);
+		/* (a vehicle by its driver's side; an empty one is no one's friend) */
+		if (object_get_type(index) == _object_type_vehicle)
+		{
+			long driver = other->unit.driver_object_index;
+
+			if (driver == NONE || driver == unit_index)
+				continue;
+			other = unit_get(driver);
+		}
+		if (game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index) ||
+			(other->unit.player_index == NONE && other->unit.actor_index == NONE))
+		{
+			continue;
+		}
+		if (autoaim_target_within_angle(index, &eye, &facing, unit_index, (double)angle))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the player's state, as Halo 2's flags have it */
 struct h2_hud_state
 {
@@ -1189,9 +1268,14 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	if (strstr(f->bitmap, "hud_reticles"))
 		scale *= 0.5f;
 	/* (an enemy in the weapon's autoaim range - Halo 2's weapon tag's, in
-	the weapon this engine aims with - and cone: the reticle red) */
-	if (strstr(f->bitmap, "hud_reticles") && state->target)
+	the weapon this engine aims with - and cone: the reticle red, and the
+	headshot dot in it with it) */
+	if ((strstr(f->bitmap, "hud_reticles") || strstr(f->bitmap, "weak_spot_reticles")) && state->target)
 		color = 0xFFFF3B30UL, flashing = TRUE;
+	/* (a friend under it - the friendly reticle, its shader Halo 2's green
+	one -: the reticle green) */
+	else if (strstr(f->bitmap, "hud_reticles") && f->shader == H2_HUD_SHADER_GREEN)
+		color = 0xFF3BE03BUL, flashing = TRUE;
 	clip.x0 = 0.0f;
 	clip.x1 = u1;
 	clip.y0 = 0.0f;
@@ -4285,6 +4369,15 @@ int h2_hud_draw(
 			unit->object.body_vitality, (int)unit->object.shield_stun_ticks);
 	state.target = player_control_get_target_object_index(local_player_index) != NONE &&
 		player_control_get_autoaim_level(local_player_index) > 0.0f;
+	/* (Halo 2's extra flag 0, "autoaim - friendly": a friend - a teammate,
+	an allied marine - in the weapon's autoaim range and cone and in sight;
+	the HUD then draws its friendly reticle in place of the plain one) */
+	if (!state.target && h2_hud_friend_in_reticle(local_player_index, unit_index))
+		state.extra |= 1 << 0;
+	/* (flag 2, "autoaim - headshot": the reticle on the head of the enemy
+	it is red for; only a precision weapon's HUD has a widget for it) */
+	if (state.target && h2_hud_reticle_on_head(local_player_index, unit_index, player_control_get_target_object_index(local_player_index)))
+		state.extra |= 1 << 2;
 	/* (Halo 2's engine flags: 0 the campaign alone, 1 the campaign in
 	co-op, 2 a free for all, 3 a team game) */
 	state.engine = game_engine_running() ? (game_engine_has_teams() ? 1 << 3 : 1 << 2) : game_is_cooperative() ? 1 << 1 : 1 << 0;
