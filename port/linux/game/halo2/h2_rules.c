@@ -122,6 +122,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "game/players_runtime.h"
+#include "game/game_allegiance.h"
 #include "items/equipment_definitions.h"
 #include "items/items.h"
 #include "math/real_math.h"
@@ -2615,4 +2616,40 @@ boolean h2_rules_hud_message_style(
 	*fade_seconds = h2_rules.hud_message_fade_seconds;
 	*spacing = h2_rules.hud_message_spacing > 0.5f && h2_rules.hud_message_spacing < 3.0f ? h2_rules.hud_message_spacing : 1.0f;
 	return TRUE;
+}
+
+/* (game_statistics.c, a kill counted) on a Halo 2 level the driver of the
+vehicle the killer rides in gets an assist when the killer is someone else
+in it (a Warthog's gunner's kill is its driver's assist), if the driver is
+the victim's enemy. Behavior checked against Kirk's Halo 2 decompilation
+(the kill's statistics: the killer's unit's outermost parent, its driver).
+Returns the driver's player, or NONE. HALO_H2_DRIVER_ASSIST_OLD=1: none,
+as before */
+long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_index)
+{
+	static int old = -1;
+	struct player_datum *killer, *driver_player;
+	long root, driver;
+
+	if (old < 0)
+		old = getenv("HALO_H2_DRIVER_ASSIST_OLD") && atoi(getenv("HALO_H2_DRIVER_ASSIST_OLD"));
+	if (old || !h2_rules_level() || killer_player_index == NONE || !(killer = player_try_and_get(killer_player_index)) ||
+		killer->unit_index == NONE || !object_try_and_get(killer->unit_index))
+	{
+		return NONE;
+	}
+	root = object_get_ultimate_parent(killer->unit_index);
+	if (root == killer->unit_index || !object_try_and_get_and_verify_type(root, _object_mask_unit))
+		return NONE;
+	driver = unit_get(root)->unit.driver_object_index;
+	if (driver == NONE || driver == killer->unit_index || !object_try_and_get(driver) || unit_get(driver)->unit.player_index == NONE ||
+		!(driver_player = player_try_and_get(unit_get(driver)->unit.player_index)) ||
+		!game_team_is_enemy(dead_team_index, (short)driver_player->team_index))
+	{
+		return NONE;
+	}
+	if (getenv("HALO_H2_DRIVER_ASSIST_LOG") && atoi(getenv("HALO_H2_DRIVER_ASSIST_LOG")))
+		platform_log("h2 rules %ld: player %ld's kill from the vehicle player %ld drives: his assist", (long)game_time_get(),
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_player_index), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_get(driver)->unit.player_index));
+	return unit_get(driver)->unit.player_index;
 }

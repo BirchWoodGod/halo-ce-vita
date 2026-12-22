@@ -2508,6 +2508,68 @@ static boolean line_start(char const *line)
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
 	}
+	/* "seat P THING SEAT": player P (absolute index, a bot or the player) put
+	in a layout thing's seat at once; "killplayer P BY Q": player P's unit
+	killed by damage player Q's unit dealt (Q's kill, as from his seat);
+	"stats": each player's kills, assists and deaths in the log */
+	if (!strcmp(word, "seat") || !strcmp(word, "killplayer") || !strcmp(word, "stats"))
+	{
+		struct data_iterator players;
+		struct player_datum *player, *victim = NULL, *killer = NULL;
+		long who = NONE, by = NONE, seat = 0;
+		char name[32] = "";
+		struct range_thing *thing = NULL;
+
+		if (!strcmp(word, "seat") && sscanf(line, "%*s %ld %31s %ld", &who, name, &seat) < 3)
+			return FALSE;
+		if (!strcmp(word, "killplayer") && sscanf(line, "%*s %ld by %ld", &who, &by) < 2)
+			return FALSE;
+		data_iterator_new(&players, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&players)) != NULL)
+		{
+			long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(players.datum_index);
+
+			if (absolute == who)
+				victim = player;
+			if (absolute == by)
+				killer = player;
+			if (!strcmp(word, "stats"))
+				platform_log("range: stats player %ld team %d: kills %d assists %d deaths %d", absolute, (int)player->team_index,
+					(int)player->statistics.kills[0], (int)player->statistics.assists[0], (int)player->statistics.deaths);
+		}
+		if (!strcmp(word, "seat"))
+		{
+			if (victim && victim->unit_index != NONE && (thing = thing_find(name)) != NULL && thing->object_index != NONE)
+				platform_log("range: seat player %ld in %s seat %ld: %s", who, name, seat,
+					unit_enter_seat_ignoring_enemies(victim->unit_index, thing->object_index, (short)seat) ? "in" : "refused");
+			else
+				platform_log("range: seat player %ld in %s seat %ld: no such player or thing", who, name, seat);
+		}
+		if (!strcmp(word, "killplayer") && victim && killer && victim->unit_index != NONE && killer->unit_index != NONE)
+		{
+			long victim_unit = victim->unit_index, killer_unit = killer->unit_index;
+			struct damage_data damage;
+			long effect = tag_find_named('jpt!', "melee");
+			struct object_datum *o;
+
+			if (effect != NONE && (o = object_try_and_get(victim_unit)) != NULL)
+			{
+				damage_data_new(&damage, effect);
+				damage.origin = damage.epicenter = object_get(killer_unit)->object.position;
+				damage.owner_object_index = killer_unit;
+				damage.owner_player_index = unit_get(killer_unit)->unit.player_index;
+				damage.owner_team_index = object_get(killer_unit)->object.owner_team_index;
+				damage.scale = 1.0f;
+				SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+				scenario_location_from_point(&damage.location, &damage.epicenter);
+				o->object.shield_vitality = 0.0f;
+				object_cause_damage(&damage, victim_unit, NONE, NONE, NONE, NULL);
+			}
+			platform_log("range: killplayer %ld by %ld (%s): %s", who, by, effect != NONE ? tag_get_name(effect) : "no damage effect",
+				(o = object_try_and_get(victim_unit)) == NULL || TEST_FLAG(o->object.damage_flags, _object_dead_bit) ? "dead" : "alive");
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "cmd"))
 	{
 		/* "cmd COMMAND...": a harness or console command (@board 0 warthog 0) */
