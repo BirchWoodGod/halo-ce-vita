@@ -689,8 +689,11 @@ static void values_of(const struct settings_row *row, struct values *values)
 		{
 			/* (display.mode's empty word, config_display_mode's: not one
 			to pick) */
+			/* (network.protocol's "opence" shows as LEGACY, the name the
+			menus give that protocol; config.toml's word stays) */
 			if (word[0])
-				values_add(values, word, NULL);
+				values_add(values, word,
+					!strcmp(row->key, "network.protocol") && !strcmp(word, "opence") ? "LEGACY" : NULL);
 		}
 		break;
 	}
@@ -1667,7 +1670,7 @@ static const struct
 	{ "audio.resampling",
 	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
 	{ "network.protocol",
-	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	  "Auto uses Delta where it can, and Legacy otherwise." },
 	{ "network.list_hosted_games",
 	  "List your public games without a password on the game list." },
 	{ "network.direct_ip_host",
