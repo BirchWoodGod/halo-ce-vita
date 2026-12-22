@@ -56,7 +56,7 @@ static char const *const halt_way_words[NUMBER_OF_HALT_WAYS] =
 {
 	"RESTART",
 	"SEND MY LOGS",
-	"OPEN LOG FOLDER",
+	"OPEN LOGS FOLDER",
 	"QUIT",
 };
 
@@ -346,7 +346,7 @@ void halt_screen_frame(struct halt_facts const *facts)
 	ui_style_panel(left, top, right - left, height, 1.0f);
 
 	y = top + padding;
-	ui_style_text(UI_TEXT_TITLE, inner_left, y, UI_ALIGN_LEFT, "The game stopped");
+	ui_style_text(UI_TEXT_TITLE, inner_left, y, UI_ALIGN_LEFT, "Chupathingy stopped");
 	y += 26;
 
 	/* what stopped it, and where */
