@@ -3004,16 +3004,17 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 
 		/* (menu round 5: a party's joiner has none - the leader's line in
 		their place, as the retail system link captures show it) */
-		for (k = 0; k < lobby->tab_count && k < H2_MENU_MAXIMUM_TABS && !h2_menu_lobby_joiner(host); k++)
+		/* (the two this lobby has, START GAME and GAME SETUP: the files' other buttons - FIND GAMES, GAME DETAILS
+		- have nothing behind them here and could not be focused, so they are not drawn) */
+		for (k = 0; k < lobby->tab_count && k < 2 && !h2_menu_lobby_joiner(host); k++)
 		{
 			struct h2_menu_file_tab const *tab = &lobby->tabs[k];
 			boolean focused = h2_menu.lobby_tab == k;
 			short b = tab->bitmap[focused ? 1 : 0];
 			short top = MAX(tab->bounds[0], tab->bounds[2]), left = MIN(tab->bounds[1], tab->bounds[3]);
 
-			/* (the two this lobby has, for the mouse) */
-			if (k < 2)
-				h2_menu_target_units(frame, H2_MENU_TARGET_LOBBY_TAB, k, (real)left, (real)top, (real)MAX(tab->bounds[1], tab->bounds[3]),
+			/* (for the mouse) */
+			h2_menu_target_units(frame, H2_MENU_TARGET_LOBBY_TAB, k, (real)left, (real)top, (real)MAX(tab->bounds[1], tab->bounds[3]),
 					(real)MIN(tab->bounds[0], tab->bounds[2]));
 			if (b >= 0 && b < h2_menu.file->bitmap_count && h2_menu.bitmap_tags[b] != NONE)
 				h2_menu_draw_bitmap(frame, &h2_menu.file->bitmaps[b], h2_menu.bitmap_tags[b], (real)(left + tab->offset[0]),
