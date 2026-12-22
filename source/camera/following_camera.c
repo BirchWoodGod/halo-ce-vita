@@ -292,6 +292,9 @@ void following_camera_update(
 			{
 				facing.pitch = h3_pitch;
 			} })
+		HALO2({ /* port: a Halo 3 turret carried off its mount: over the right shoulder (h3_weapon_camera.c) */
+			void h3_weapon_camera_shoulder(long unit_index, float depth, real_vector3d *offset);
+			h3_weapon_camera_shoulder(camera_info.unit_index, command->depth, &command->offset); })
 		object_get_velocities(camera_info.unit_index, &command->velocity, NULL);
 		SET_FLAG(command->flags, 0, TRUE);
 	}

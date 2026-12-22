@@ -92,9 +92,11 @@ source/camera/camera_scripting.c 6e034e7b0682a6e1
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 846384293318a128
 source/camera/director.c 891cbc7a022a3f97
+source/camera/director.c 9dfcb14cbbd17cf5
 source/camera/director.c e47442e3c3fad241
 source/camera/following_camera.c 645547266662c79f
 source/camera/following_camera.c c53eb1036bbc0754
+source/camera/following_camera.c e8dccea12082d6fa
 source/devices/device_machines.c 2b49562788eb6a1e
 source/devices/device_machines.c 6535871b2c7eba96
 source/devices/device_machines.c d3268d77813c3746

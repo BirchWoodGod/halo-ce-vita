@@ -485,6 +485,11 @@ short director_desired_perspective(
 		*perspective = _director_perspective_third_person;
 		following = TRUE;
 	}
+	/* port: a Halo 3 turret carried off its mount (missile pod,
+	flamethrower) seen from behind, as Halo 3 shows it: no first-person model
+	for it in the maps (h3_weapon_camera.c) */
+	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
+		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
 	aiming (port/linux/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
