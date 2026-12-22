@@ -467,8 +467,6 @@ static void picture_render(
 	ui_overlay_outline(x, y, width, height, 4.0f, 1.0f, 0x2E8BFF80);
 }
 
-/* a fact's row: its label, and its value wrapped to lines (at most two);
-the next row's top */
 /* whether the list is split screen's: its game's (CHANGE MAP in the lobby),
 or the Split Screen menu's own before the game is made */
 static boolean split_screen_list(
@@ -482,6 +480,8 @@ static boolean split_screen_list(
 	return !global_network_game_server_get() && name && strstr(name, "\\split_screen\\");
 }
 
+/* a fact's row: its label, and its value wrapped to lines (at most two);
+the next row's top */
 static float fact_render(
 	float y,
 	char const *label,
