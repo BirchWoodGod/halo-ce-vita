@@ -1333,7 +1333,7 @@ static void modes_find(void)
 		else if (!SDL_strcasecmp(suffix, "stubbs"))
 		{
 #if !defined(HALO_CONSOLE_NO_STUBBS)
-			mode_add("stubbs", "Stubbs the Zombie (early)", "STUB", name, 1);
+			mode_add("stubbs", "Stubbs the Zombie (Beta)", "STUB", name, 1);
 #endif
 		}
 		else
@@ -1763,7 +1763,10 @@ static void settings_rows_build(void)
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
 		}
-		group_rows(SETTINGS_GROUP_UPDATES, 1);
+		/* (a build that never looks for updates, a local one: no CHECK FOR
+		UPDATES, CHANNEL or CHECK NOW, which would only say so) */
+		if (updater_can_check())
+			group_rows(SETTINGS_GROUP_UPDATES, 1);
 		/* (update.channel's: what Testing and Nightly mean, and that going
 		back never installs an older build) */
 		{
@@ -1784,8 +1787,11 @@ static void settings_rows_build(void)
 			snprintf(launcher.status, sizeof(launcher.status), "%s", progress);
 			launcher.status_color = installing == UPDATER_INSTALL_FAILED ? COLOR_AMBER : COLOR_GREEN;
 		}
-		row = row_add(_action_check_updates, "CHECK NOW");
-		row->gap = 1;
+		if (updater_can_check())
+		{
+			row = row_add(_action_check_updates, "CHECK NOW");
+			row->gap = 1;
+		}
 		/* (in UPDATE's place while it installs, with no second check or
 		install: the selection stays where it was) */
 		if (installing == UPDATER_INSTALL_DOWNLOADING || installing == UPDATER_INSTALL_INSTALLING)
