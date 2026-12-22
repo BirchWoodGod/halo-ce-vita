@@ -47,6 +47,8 @@ skin's words' height below the one before.
 
 /* ---------- headers */
 
+#include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "h2_map_source.h"
 #include "h2_menu.h"
@@ -4404,14 +4406,52 @@ static boolean h2_menu_join_under_way(void)
 }
 
 /* a press (its first frame down, then repeated while held: up and down) */
+/* this engine's controls page (menu_controls.c, where the build has it) over
+Halo 2's menus, on Halo 2's own controls: the keyboard and mouse's keys
+([controls_halo2]) or the controller's (device 0 or 1, -1 the one used
+last), the mouse's settings if asked. The rows of Halo 2's menus with no
+screen of Halo 2's behind them open it; the menu under it takes no presses
+while it is up. FALSE where there is no such page */
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+boolean menu_controls_up(void);
+
+static boolean h2_menu_controls_page(int device, boolean mouse_settings)
+{
+	boolean opened = menu_controls_open(2, device, mouse_settings);
+
+	platform_log("h2 menu: the controls page, Halo 2's %s (%s)", device == 0 ? "keyboard and mouse" : device == 1 ? "controller" :
+		"controls", opened ? "opened" : "not available");
+	return opened;
+}
+
+static boolean h2_menu_controls_page_up(void)
+{
+	return menu_controls_up();
+}
+#else
+static boolean h2_menu_controls_page(int device, boolean mouse_settings)
+{
+	(void)device;
+	(void)mouse_settings;
+	return FALSE;
+}
+
+static boolean h2_menu_controls_page_up(void)
+{
+	return FALSE;
+}
+#endif
+
 static boolean h2_menu_pressed(short input, unsigned long now)
 {
 	boolean down = h2_menu_input_down(input), pressed = FALSE;
 	boolean invite_prompt_active(void);
 
 	/* (a question over the menu - invite_prompt.c - takes the presses; a
-	join under way holds them until it lands or fails) */
-	if (invite_prompt_active() || h2_menu_join_under_way())
+	join under way holds them until it lands or fails; this engine's
+	controls page over the menu - h2_menu_controls_page - takes them too) */
+	if (invite_prompt_active() || h2_menu_join_under_way() || h2_menu_controls_page_up())
 	{
 		h2_menu.held[input] = down;
 		return FALSE;
@@ -4990,6 +5030,12 @@ static void h2_menu_pause_choose(short screen, char const *id)
 {
 	if (!strcmp(id, "continue"))
 		h2_menu_pause_close("continue");
+	else if (!strcmp(id, "controller_settings") && h2_menu_controls_page(1, FALSE))
+	{
+		/* (Controller: Halo 2's pause has no screen of its own for it - the
+		controls page, on Halo 2's controller) */
+		h2_menu_pause_close("controller: the controls page");
+	}
 	else if (!strcmp(id, "settings") || !strcmp(id, "controller_settings"))
 	{
 		h2_menu_pause_close("settings: this engine's pause");
@@ -6609,9 +6655,15 @@ made again as the Delta state comes) */
 					next_step = now + 2500;
 					return;
 				}
-				/* ("wait": a step with nothing done) */
+				/* ("wait": a step with nothing done; "controls:keyboard",
+				"controls:mouse", "controls:controller": the controls page) */
 				if (!strcmp(id, "wait"))
 					step++;
+				else if (!strncmp(id, "controls:", 9))
+				{
+					h2_menu_controls_page(!strcmp(id + 9, "controller") ? 1 : 0, !strcmp(id + 9, "mouse"));
+					step++;
+				}
 				else if (id[0] == '<')
 				{
 					platform_log("h2 menu path: back");

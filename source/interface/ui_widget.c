@@ -9865,6 +9865,13 @@ static boolean ui_mouse_menus_active(
 	if (forge_menu_active())
 		return TRUE;
 #endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS) && defined(HALO_HALO2)
+	/* (CONTROLS SETUP opened over another game's own menus, Halo 2's and Halo
+	3's, with no screen of widgets under it: the pointer and the keyboard
+	are its own while it is up) */
+	if (menu_controls_up())
+		return TRUE;
+#endif
 	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }

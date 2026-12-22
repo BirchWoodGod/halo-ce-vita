@@ -53,6 +53,8 @@ HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
 this front end alone, never to this engine's menus or its Guide).
 */
 
+#include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "h3_cache.h"
 #include "h3_level.h"
@@ -274,6 +276,16 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 };
 
+/* this engine's controls page (menu_controls.c), where the build has it */
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+#define H3M_CONTROLS_PAGE 1
+#define H3M_CONTROLS_PAGE_ROW 7
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+boolean menu_controls_up(void);
+#else
+#define H3M_CONTROLS_PAGE 0
+#endif
+
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
 static char const *const h3m_settings[][2] =
 {
@@ -289,6 +301,11 @@ static char const *const h3m_settings_controls[][2] =
 	{ "button_layout", "button_layout_description" }, { "joystick_layout", "joystick_layout_description" },
 	{ "look_centering", "look_centering_description" }, { "crouch_lock", "crouch_lock_description" },
 	{ "camera_settings", "camera_description" },
+#if H3M_CONTROLS_PAGE
+	/* (this engine's own row, after the disc's: its controls page on Halo 3's keys and the mouse - menu_controls.c;
+	no string of the disc's has these names, and a row with none shows its name) */
+	{ "KEYBOARD / MOUSE", "Change Halo 3's keys and the mouse's settings." },
+#endif
 };
 static char const *const h3m_settings_appearance[][2] =
 {
@@ -2665,6 +2682,39 @@ static void game_settings_apply(void)
 }
 
 static void profile_read(void);
+static void profile_save(void);
+
+/* Halo 3's BUTTON LAYOUT for the controls page of this engine's menus (menu_controls.c): the
+layout chosen (controller_layout.c's number), and with set 0 or more that one chosen, kept with
+Halo 3's settings and in force. FALSE while Halo 3 is not the game being played: its settings
+are its own menus' then */
+boolean h3_menu_button_layout(int set, int *preset)
+{
+	struct h3m_spinner const *spinner = &h3m_spinners[_h3m_slot_controls][2];
+	short option;
+
+	if (halo2_mode_game() != 3)
+		return FALSE;
+	if (!h3p.read)
+		profile_read();
+	if (set >= 0 && set != button_layout_preset(h3p.options[_h3m_slot_controls][2]))
+	{
+		short chosen = (short)set;
+
+		/* (the option of that name on the disc's list; before the list is read, its place) */
+		for (option = 0; option < spinner->count; option++)
+		{
+			if (button_layout_preset(option) == set)
+				chosen = option;
+		}
+		h3p.options[_h3m_slot_controls][2] = chosen;
+		profile_save();
+		button_layout_apply();
+	}
+	if (preset)
+		*preset = button_layout_preset(h3p.options[_h3m_slot_controls][2]);
+	return TRUE;
+}
 
 boolean h3_menu_subtitles_shown(void)
 {
@@ -6480,6 +6530,14 @@ static boolean pressed(short input, unsigned long now)
 {
 	boolean down = input_down(input), result = FALSE;
 
+#if H3M_CONTROLS_PAGE
+	/* (this engine's controls page over the menu takes the presses, and those held as it closes) */
+	if (menu_controls_up())
+	{
+		h3m.held[input] = TRUE;
+		return FALSE;
+	}
+#endif
 	if (down && !h3m.held[input])
 	{
 		result = TRUE;
@@ -7059,6 +7117,15 @@ static boolean accept(void)
 			profile_changed(slot, *option_of(slot, focus) != h3m.edit_before);
 			break;
 		}
+#if H3M_CONTROLS_PAGE
+		/* (KEYBOARD / MOUSE: this engine's controls page, on Halo 3's keys) */
+		if (slot == _h3m_slot_controls && focus == H3M_CONTROLS_PAGE_ROW)
+		{
+			platform_log("h3 menu: KEYBOARD / MOUSE: the controls page, Halo 3's (%s)",
+				menu_controls_open(3, 0, FALSE) ? "opened" : "not available");
+			break;
+		}
+#endif
 		/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: their screens - the controller's
 		picture, the layout picked between the spinner's arrows) */
 		if (slot == _h3m_slot_controls && focus == 2 && h3m.screens[_h3m_screen_settings_button].read)
