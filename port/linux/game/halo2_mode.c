@@ -903,6 +903,13 @@ boolean halo2_mode_multiplayer_map(
 	return (game == 2 || game == 3) && halo2_mode_title_files_multiplayer_map(game, map_name);
 }
 
+int halo2_mode_title_has_map(
+	int title,
+	char const *map_name)
+{
+	return (title == 2 || title == 3) && halo2_mode_title_files_multiplayer_map(title, map_name);
+}
+
 int halo2_mode_title_of_map(
 	char const *map_name)
 {
@@ -973,13 +980,6 @@ char const *halo2_mode_title_map_title(
 		if (!_stricmp(halo2_mode_halo3_titles[index].file, file))
 			return halo2_mode_halo3_titles[index].title;
 	return file;
-}
-
-/* a title's name in the game list and its lines: "Halo 2 (Beta)" */
-char const *halo2_mode_title_name(
-	int title)
-{
-	return title == 3 ? "Halo 3 (Beta)" : "Halo 2 (Beta)";
 }
 
 char const *halo2_mode_map_title(
@@ -1752,12 +1752,14 @@ static void halo2_mode_view_hold(void)
 }
 #endif
 
-/* ---------- a game of another title, from a game list
+/* ---------- a game of another title, joined from outside its lists
 
-A copy of one title that can play another's games (titles.h: this build has
-Halo 2 mode, and the player's Halo 2 files are here) joins one by starting
-again in that mode (launcher.c's launcher_switch_title), and comes back to
-its own once the player leaves that game */
+Each title has its own game lists: none shows another title's games. A copy
+of one title that can play another's (titles.h: this build has Halo 2
+mode, and the player's Halo 2 files are here) joins one it is sent to (an
+invite, an address) by starting again in that mode (launcher.c's
+launcher_switch_title), and comes back to its own once the player leaves
+that game */
 
 int halo2_mode_title_playable(
 	int title)

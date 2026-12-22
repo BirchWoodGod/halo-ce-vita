@@ -50,6 +50,7 @@ interface font.
 #include "../../src/ui_overlay.h"
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
+#include "titles.h"
 #endif
 
 #ifndef _WIN32
@@ -401,7 +402,8 @@ static void online_fill(void)
 		short map;
 		long c;
 
-		if (games[k].title || !browser_game_shown(&games[k]) || !halo2_mode_multiplayer_map(games[k].map))
+		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]) ||
+			!halo2_mode_multiplayer_map(games[k].map))
 			continue;
 		memset(row, 0, sizeof(*row));
 		snprintf(row->invite, sizeof(row->invite), "%s", games[k].invite);
