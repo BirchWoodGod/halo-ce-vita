@@ -222,7 +222,7 @@ for its run.
 Stubbs mode is in the Play section too, for testing, when an `assets_stubbs/maps/`
 folder beside `assets_halo` holds your own Stubbs the Zombie Xbox maps (no game
 files come with Chupathingy). It plays as a pack, `game.pack_menus =
-"stubbs"`. Its row says "(early)" because it is: the menus and the campaign
+"stubbs"`. Its row says "(Beta)": the menus and the campaign
 run, the levels load in order, and much of the game is still missing or
 rough. Halo and the packs are not changed by it.
 
