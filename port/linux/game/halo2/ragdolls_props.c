@@ -791,6 +791,26 @@ static void props_local_to_world(real_point3d const *origin, real_vector3d const
 	world->z = origin->z + scale * (axes[0].k * local->x + axes[1].k * local->y + axes[2].k * local->z);
 }
 
+/* the point of a prop's collision model's box (its bounds, the object's
+frame) nearest a point in the world; the point itself inside it */
+static void props_box_nearest(struct props_prop const *prop, struct object_datum const *object,
+	real_point3d const *point, real_point3d *nearest)
+{
+	real_vector3d axes[3], offset;
+	real_point3d local;
+	real scale = props_object_scale(object);
+	short axis;
+
+	props_object_axes(&object->object.forward, &object->object.up, axes);
+	props_between(&object->object.position, point, &offset);
+	local.x = props_dot(&offset, &axes[0]) / scale;
+	local.y = props_dot(&offset, &axes[1]) / scale;
+	local.z = props_dot(&offset, &axes[2]) / scale;
+	for (axis = 0; axis < 3; axis++)
+		(&local.x)[axis] = PIN((&local.x)[axis], prop->low[axis], prop->high[axis]);
+	props_local_to_world(&object->object.position, axes, scale, &local, nearest);
+}
+
 /* a prop's hull points in the world, where its object is now (0: a kind
 with no hull read) */
 static short props_hull_in_world(struct props_prop const *prop, struct object_datum const *object,
@@ -3341,9 +3361,16 @@ void ragdolls_props_note_damage(
 	props_middle(prop, &middle, NULL);
 	if (explosion)
 	{
-		/* (away from the epicentre, lifted; at the epicentre, as Halo 2's
-		point impulse at the damage's origin: its moment the lift's) */
-		props_between(&damage->epicenter, &middle, &direction);
+		/* (Halo 2's: from the epicentre toward the nearest point of the
+		prop's body - its collision model's box here -, lifted; a point
+		impulse at the epicentre. Toward the nearest point, not the middle:
+		a blast on the ground beside a drum kicks out its foot and tips its
+		top back toward the blast, as the Xbox game's drums do, where toward
+		the middle it tipped the top away and the floor threw it up) */
+		real_point3d nearest;
+
+		props_box_nearest(prop, object_get(object_index), &damage->epicenter, &nearest);
+		props_between(&damage->epicenter, &nearest, &direction);
 		if (props_normalize(&direction) < 1e-4f)
 			direction = *global_up3d;
 		direction.k += PROPS_H2_AREA_LIFT;
