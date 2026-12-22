@@ -89,6 +89,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/xbox/rasterizer_xbox_draw_primitives.h"
+HALO2(boolean h2_shadows_level(void);)
 #ifdef HALO_64BIT
 #include "rasterizer/rasterizer_model_types.h"
 #endif
@@ -442,6 +443,18 @@ void _rasterizer_environment_shadow_model_draw(
 				vertex_buffer->type,
 				0);
 
+			/* port: a Halo 2 level's object shaders are converted as model
+			shaders that are not alpha tested. Their draw here reads no
+			texture, so the pixel's alpha is 0 and the alpha test set in
+			_rasterizer_environment_shadow_begin (over 0x7F) dropped every
+			pixel: the shadow map stayed empty and no object cast a shadow.
+			On those levels the test follows the shader's own flag. Halo CE
+			maps keep the test as it was */
+			HALO2(if (h2_shadows_level())
+			{
+				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE,
+					!TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit));
+			})
 			if (TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit))
 			{
 				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_PSTEXTUREMODES, 0);
