@@ -202,6 +202,39 @@ boolean spv3_mode_own_ui_open(
 	return spv3_mode_is_ui(map_name) && spv3_own_ui_open;
 }
 
+/* the lines the player reads when SPV3's menus start a level whose file
+isn't in maps_spv3, into text (size characters), in the error dialog's
+short lines: the file's name on a line of its own */
+static void spv3_level_missing_text(
+	char const *file,
+	wchar_t *text,
+	long size)
+{
+	char line[160];
+	long index;
+
+	snprintf(line, sizeof(line), "SPV3 can't find\r\n%.40s.yelo\r\nAdd SPV3 again in\r\nSetup to repair it.", file);
+	for (index = 0; line[index] && index < size - 1; index++)
+		text[index] = (wchar_t)(unsigned char)line[index];
+	text[index] = 0;
+}
+
+/* SPV3's menus started a level whose file isn't there (a hand install
+missing a level, or another version's ui.yelo beside these levels): the
+player is told in the game's own error dialog. The name was only dropped
+before, with a line in the log, and the menus waited on LOADING for a level
+that never came */
+static void spv3_level_missing(
+	char const *file)
+{
+	void display_error_text_deferred(wchar_t const *text, short local_player_index);
+	/* (the dialog reads it after this returns) */
+	static wchar_t text[160];
+
+	spv3_level_missing_text(file, text, (long)NUMBEROF(text));
+	display_error_text_deferred(text, NONE);
+}
+
 boolean spv3_mode_level_name(
 	char const *file,
 	char *name,
@@ -234,7 +267,10 @@ boolean spv3_mode_level_name(
 	}
 	if (size > 0)
 		name[0] = 0;
-	/* (each name dropped is said once) */
+	/* (a level's name with no file: the player is told, each time) */
+	if (valid && spv3_mode_active())
+		spv3_level_missing(file);
+	/* (each name dropped is said once in the log) */
 	for (logged = 0; logged < dropped_count; logged++)
 	{
 		if (!strncmp(dropped[logged], file ? file : "", sizeof(dropped[0]) - 1))
