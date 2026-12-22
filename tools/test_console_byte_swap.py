@@ -17,6 +17,8 @@ big-endian machine would:
   swapped a character at a time;
 - a grenade HUD's multitexture overlay has its map scales and offsets
   (floats the tables once left in the map's order);
+- a chicago shader's swap ends where its 108 bytes do (a model shader's
+  structure under its name once carried it 72 bytes into what followed);
 - a tag whose group has no layout is left as it is;
 - no byte is swapped twice (which puts it back in the map's order);
 - a header already in the console's order (its own cached copy) is left."""
@@ -157,7 +159,7 @@ def make_header():
 def make_tags():
     image = Image()
     header = image.reserve(0x24)
-    instances = image.reserve(4 * 0x20)
+    instances = image.reserve(5 * 0x20)
 
     # a font: struct font_header (source/text/font_group.h)
     font = image.reserve(156)
@@ -202,11 +204,19 @@ def make_tags():
     image.put(overlay + 0x64, "I", fourcc("bitm"))
     image.put(overlay + 0x70, "I", 0xE1740005)
 
+    # a chicago shader, 108 bytes (struct shader_transparent_chicago_definition,
+    # source/shaders/shaders.c): what lies after it is not its own
+    chicago = image.reserve(108)
+    image.put(chicago + 0x24, "H", 6)
+    image.put(chicago + 0x60, "H", 0x0004)
+    after = image.reserve(72)
+    image.raw(after, bytes(range(0x80, 0x80 + 72)))
+
     # a tag of a group the tables do not have: left as it is
     other = image.reserve(16)
     image.raw(other, bytes(range(0x40, 0x50)))
 
-    tags = [("font", font), ("ustr", strings), ("grhi", grenades), ("zzzz", other)]
+    tags = [("font", font), ("ustr", strings), ("grhi", grenades), ("schi", chicago), ("zzzz", other)]
     for index, (group, at) in enumerate(tags):
         instance = instances + index * 0x20
         image.put(instance + 0x0, "I", fourcc(group))

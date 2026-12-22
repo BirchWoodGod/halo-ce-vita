@@ -1017,7 +1017,6 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 42, 2, 5 },
 	{ 52, 4, 11 },
 	{ 96, 2, 2 },
-	{ 156, 4, 6 },
 	{ 72, 0, 217 },
 	{ 84, 0, 218 },
 	{ 0, 4, 15 },
@@ -1900,107 +1899,107 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 120, 983, 8 }, /* group scex: struct shader_transparent_chicago_extended_definition */
 	{ 16, 991, 1 }, /* struct shader_layer | struct tag_reference */
 	{ 220, 992, 9 }, /* struct shader_transparent_chicago_map */
-	{ 180, 1001, 9 }, /* group schi: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_chicago_definition */
-	{ 1456, 1010, 50 }, /* group scnr: struct scenario */
-	{ 16, 1060, 1 }, /* struct scenario_tag_reference | struct tag_reference */
-	{ 36, 1061, 1 }, /* struct scenario_object_name */
-	{ 72, 1062, 5 }, /* placement scenery */
-	{ 48, 1067, 1 }, /* struct scenario_object_palette_entry */
-	{ 120, 1068, 5 }, /* placement unit */
-	{ 40, 1073, 4 }, /* placement equipment */
-	{ 92, 1077, 7 }, /* placement weapon */
-	{ 52, 1084, 1 }, /* char | struct scenario_device_group */
-	{ 64, 1085, 6 }, /* placement machine */
-	{ 64, 1091, 7 }, /* placement control */
-	{ 88, 1098, 6 }, /* placement light fixture */
-	{ 40, 1104, 4 }, /* placement sound scenery */
-	{ 104, 1108, 4 }, /* char | struct scenario_starting_profile */
-	{ 52, 1112, 2 }, /* struct editor_camera_player_starting_location | struct player_starting_location */
-	{ 96, 1114, 2 }, /* char | struct scenario_trigger_volume */
-	{ 64, 1116, 2 }, /* char | struct recorded_animation_definition */
-	{ 148, 1118, 3 }, /* struct scenario_netgame_flag */
-	{ 144, 1121, 3 }, /* struct scenario_netgame_equipment */
-	{ 204, 1124, 3 }, /* struct scenario_starting_equipment */
-	{ 8, 1127, 1 }, /* struct scenario_bsp_switch_trigger_volume */
-	{ 16, 1128, 1 }, /* struct scenario_decal_palette_entry */
-	{ 48, 1129, 1 }, /* struct scenario_detail_object_collection_palette_entry */
-	{ 176, 1130, 9 }, /* struct encounter_definition */
-	{ 232, 1139, 10 }, /* struct squad_definition */
-	{ 80, 1149, 5 }, /* struct move_position_definition */
-	{ 28, 1154, 3 }, /* struct actor_starting_location */
-	{ 172, 1157, 5 }, /* struct platoon_definition */
-	{ 24, 1162, 3 }, /* struct firing_position_definition */
-	{ 52, 1165, 2 }, /* struct encounter_player_starting_location | struct player_starting_location */
-	{ 96, 1167, 5 }, /* char | struct ai_command_list_definition */
-	{ 32, 1172, 4 }, /* struct ai_command_definition */
-	{ 20, 1176, 1 }, /* struct ai_command_point_definition */
-	{ 60, 1177, 1 }, /* struct ai_animation_reference_definition */
-	{ 40, 1178, 1 }, /* struct ai_script_reference_definition */
-	{ 40, 1179, 1 }, /* struct ai_recording_reference_definition */
-	{ 116, 1180, 5 }, /* char | struct ai_conversation */
-	{ 84, 1185, 3 }, /* struct scenario_conversation_participant | struct scenario_conversation_participant_view */
-	{ 124, 1188, 3 }, /* struct scenario_conversation_line | struct scenario_conversation_line_view */
-	{ 92, 1191, 2 }, /* struct hs_script */
-	{ 92, 1193, 2 }, /* struct hs_global */
-	{ 40, 1195, 1 }, /* struct hs_reference */
-	{ 52, 1196, 1 }, /* struct hs_source_file */
-	{ 92, 1197, 2 }, /* char | struct scenario_cutscene_flag */
-	{ 104, 1199, 2 }, /* char | struct scenario_cutscene_camera_point */
-	{ 96, 1201, 4 }, /* char | struct scenario_cutscene_title */
-	{ 32, 1205, 2 }, /* struct scenario_structure_bsp_reference */
-	{ 836, 1207, 30 }, /* group senv: struct shader, struct shader_environment_definition, struct shader_lens_flare_fields_environment, struct structure_visibility_shader_environment */
-	{ 480, 1237, 8 }, /* group sgla: struct shader, struct shader_glass_definition, struct shader_transparent_glass_definition */
-	{ 40, 1245, 3 }, /* group shdr: struct shader */
-	{ 0, 1248, 0 }, /* group shpg: struct opensauce_shader_postprocess_generic */
-	{ 208, 1248, 7 }, /* group sky : struct sky, struct sky_definition */
-	{ 36, 1255, 1 }, /* struct sky_render_model_region | struct sky_shader_function */
-	{ 36, 1256, 2 }, /* struct sky_animation */
-	{ 116, 1258, 2 }, /* struct sky_light */
-	{ 260, 1260, 6 }, /* group smet: struct shader, struct shader_meter_definition, struct shader_transparent_meter_definition */
-	{ 164, 1266, 10 }, /* group snd!: struct hs_sound_definition, struct sound_definition */
-	{ 72, 1276, 6 }, /* struct sound_pitch_range */
-	{ 124, 1282, 3 }, /* struct sound_permutation */
-	{ 72, 1285, 3 }, /* group snde: struct sound_environment_definition */
-	{ 440, 1288, 18 }, /* group soso: struct shader, struct shader_model_definition */
-	{ 108, 1306, 8 }, /* group sotr: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_generic_definition */
-	{ 100, 1314, 8 }, /* struct shader_transparent_generic_map */
-	{ 112, 1322, 3 }, /* struct shader_transparent_generic_stage */
-	{ 332, 1325, 15 }, /* group spla: struct shader, struct shader_transparent_plasma_definition */
-	{ 0, 1340, 0 }, /* group sppg: struct opensauce_shader_postprocess_globals */
-	{ 380, 1340, 11 }, /* group ssce: struct object_definition */
-	{ 12, 1351, 2 }, /* group str#: struct string_list */
-	{ 20, 1353, 1 }, /* struct string_list_entry */
-	{ 320, 1354, 11 }, /* group swat: struct shader, struct shader_transparent_water_definition */
-	{ 76, 1365, 3 }, /* struct water_ripple */
-	{ 0, 1368, 0 }, /* group tagc: struct tag_collection */
-	{ 48, 1368, 2 }, /* group trak: struct camera_track_definition */
-	{ 60, 1370, 1 }, /* struct camera_track_control_point */
-	{ 4112, 1371, 2 }, /* group udlg: struct dialogue_definition */
-	{ 1388, 1373, 70 }, /* group unhi: struct unit_hud_interface_definition */
-	{ 132, 1443, 11 }, /* struct auxilary_overlay_definition */
-	{ 56, 1454, 1 }, /* struct hud_sound_definition */
-	{ 324, 1455, 18 }, /* struct auxilary_meter_definition */
-	{ 752, 1473, 28 }, /* group unit: struct unit_definition */
-	{ 12, 1501, 2 }, /* group ustr: struct string_list, struct tag_block */
-	{ 60, 1503, 2 }, /* group vcky: struct virtual_keyboard_definition */
-	{ 80, 1505, 2 }, /* struct virtual_keyboard_key */
-	{ 88, 1507, 1 }, /* group vege: struct stubbs_vegetation */
-	{ 1008, 1508, 36 }, /* group vehi: struct actor_combat_vehicle_definition_view, struct actor_perception_vehicle_definition_view, struct fight_vehicle_definition, struct object_definition, struct unit_definition, struct vehicle_definition */
-	{ 1288, 1544, 28 }, /* group weap: struct item_definition, struct object_definition, struct weapon_definition */
-	{ 112, 1572, 8 }, /* struct weapon_magazine_definition */
-	{ 28, 1580, 2 }, /* struct weapon_ammunition_object */
-	{ 276, 1582, 12 }, /* byte | struct weapon_trigger_definition */
-	{ 132, 1594, 2 }, /* struct trigger_firing_effect | struct weapon_firing_effect */
-	{ 64, 1596, 1 }, /* group wind: struct wind_definition */
-	{ 380, 1597, 15 }, /* group wphi: struct weapon_hud_interface_definition */
-	{ 180, 1612, 11 }, /* struct weapon_hud_static_element */
-	{ 180, 1623, 9 }, /* struct weapon_hud_meter_element */
-	{ 160, 1632, 12 }, /* struct weapon_hud_number_element */
-	{ 104, 1644, 3 }, /* struct weapon_hud_crosshairs_element */
-	{ 108, 1647, 8 }, /* struct weapon_hud_crosshair_item */
-	{ 104, 1655, 3 }, /* struct weapon_hud_overlays_element */
-	{ 184, 1658, 9 }, /* struct hud_screen_effect_definition */
-	{ 0, 1667, 0 }, /* group yelo: struct opensauce_project_yellow */
+	{ 108, 1001, 8 }, /* group schi: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_chicago_definition */
+	{ 1456, 1009, 50 }, /* group scnr: struct scenario */
+	{ 16, 1059, 1 }, /* struct scenario_tag_reference | struct tag_reference */
+	{ 36, 1060, 1 }, /* struct scenario_object_name */
+	{ 72, 1061, 5 }, /* placement scenery */
+	{ 48, 1066, 1 }, /* struct scenario_object_palette_entry */
+	{ 120, 1067, 5 }, /* placement unit */
+	{ 40, 1072, 4 }, /* placement equipment */
+	{ 92, 1076, 7 }, /* placement weapon */
+	{ 52, 1083, 1 }, /* char | struct scenario_device_group */
+	{ 64, 1084, 6 }, /* placement machine */
+	{ 64, 1090, 7 }, /* placement control */
+	{ 88, 1097, 6 }, /* placement light fixture */
+	{ 40, 1103, 4 }, /* placement sound scenery */
+	{ 104, 1107, 4 }, /* char | struct scenario_starting_profile */
+	{ 52, 1111, 2 }, /* struct editor_camera_player_starting_location | struct player_starting_location */
+	{ 96, 1113, 2 }, /* char | struct scenario_trigger_volume */
+	{ 64, 1115, 2 }, /* char | struct recorded_animation_definition */
+	{ 148, 1117, 3 }, /* struct scenario_netgame_flag */
+	{ 144, 1120, 3 }, /* struct scenario_netgame_equipment */
+	{ 204, 1123, 3 }, /* struct scenario_starting_equipment */
+	{ 8, 1126, 1 }, /* struct scenario_bsp_switch_trigger_volume */
+	{ 16, 1127, 1 }, /* struct scenario_decal_palette_entry */
+	{ 48, 1128, 1 }, /* struct scenario_detail_object_collection_palette_entry */
+	{ 176, 1129, 9 }, /* struct encounter_definition */
+	{ 232, 1138, 10 }, /* struct squad_definition */
+	{ 80, 1148, 5 }, /* struct move_position_definition */
+	{ 28, 1153, 3 }, /* struct actor_starting_location */
+	{ 172, 1156, 5 }, /* struct platoon_definition */
+	{ 24, 1161, 3 }, /* struct firing_position_definition */
+	{ 52, 1164, 2 }, /* struct encounter_player_starting_location | struct player_starting_location */
+	{ 96, 1166, 5 }, /* char | struct ai_command_list_definition */
+	{ 32, 1171, 4 }, /* struct ai_command_definition */
+	{ 20, 1175, 1 }, /* struct ai_command_point_definition */
+	{ 60, 1176, 1 }, /* struct ai_animation_reference_definition */
+	{ 40, 1177, 1 }, /* struct ai_script_reference_definition */
+	{ 40, 1178, 1 }, /* struct ai_recording_reference_definition */
+	{ 116, 1179, 5 }, /* char | struct ai_conversation */
+	{ 84, 1184, 3 }, /* struct scenario_conversation_participant | struct scenario_conversation_participant_view */
+	{ 124, 1187, 3 }, /* struct scenario_conversation_line | struct scenario_conversation_line_view */
+	{ 92, 1190, 2 }, /* struct hs_script */
+	{ 92, 1192, 2 }, /* struct hs_global */
+	{ 40, 1194, 1 }, /* struct hs_reference */
+	{ 52, 1195, 1 }, /* struct hs_source_file */
+	{ 92, 1196, 2 }, /* char | struct scenario_cutscene_flag */
+	{ 104, 1198, 2 }, /* char | struct scenario_cutscene_camera_point */
+	{ 96, 1200, 4 }, /* char | struct scenario_cutscene_title */
+	{ 32, 1204, 2 }, /* struct scenario_structure_bsp_reference */
+	{ 836, 1206, 30 }, /* group senv: struct shader, struct shader_environment_definition, struct shader_lens_flare_fields_environment, struct structure_visibility_shader_environment */
+	{ 480, 1236, 8 }, /* group sgla: struct shader, struct shader_glass_definition, struct shader_transparent_glass_definition */
+	{ 40, 1244, 3 }, /* group shdr: struct shader */
+	{ 0, 1247, 0 }, /* group shpg: struct opensauce_shader_postprocess_generic */
+	{ 208, 1247, 7 }, /* group sky : struct sky, struct sky_definition */
+	{ 36, 1254, 1 }, /* struct sky_render_model_region | struct sky_shader_function */
+	{ 36, 1255, 2 }, /* struct sky_animation */
+	{ 116, 1257, 2 }, /* struct sky_light */
+	{ 260, 1259, 6 }, /* group smet: struct shader, struct shader_meter_definition, struct shader_transparent_meter_definition */
+	{ 164, 1265, 10 }, /* group snd!: struct hs_sound_definition, struct sound_definition */
+	{ 72, 1275, 6 }, /* struct sound_pitch_range */
+	{ 124, 1281, 3 }, /* struct sound_permutation */
+	{ 72, 1284, 3 }, /* group snde: struct sound_environment_definition */
+	{ 440, 1287, 18 }, /* group soso: struct environment_fog_model_shader_definition, struct shader, struct shader_model_definition */
+	{ 108, 1305, 8 }, /* group sotr: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_generic_definition */
+	{ 100, 1313, 8 }, /* struct shader_transparent_generic_map */
+	{ 112, 1321, 3 }, /* struct shader_transparent_generic_stage */
+	{ 332, 1324, 15 }, /* group spla: struct shader, struct shader_transparent_plasma_definition */
+	{ 0, 1339, 0 }, /* group sppg: struct opensauce_shader_postprocess_globals */
+	{ 380, 1339, 11 }, /* group ssce: struct object_definition */
+	{ 12, 1350, 2 }, /* group str#: struct string_list */
+	{ 20, 1352, 1 }, /* struct string_list_entry */
+	{ 320, 1353, 11 }, /* group swat: struct shader, struct shader_transparent_water_definition */
+	{ 76, 1364, 3 }, /* struct water_ripple */
+	{ 0, 1367, 0 }, /* group tagc: struct tag_collection */
+	{ 48, 1367, 2 }, /* group trak: struct camera_track_definition */
+	{ 60, 1369, 1 }, /* struct camera_track_control_point */
+	{ 4112, 1370, 2 }, /* group udlg: struct dialogue_definition */
+	{ 1388, 1372, 70 }, /* group unhi: struct unit_hud_interface_definition */
+	{ 132, 1442, 11 }, /* struct auxilary_overlay_definition */
+	{ 56, 1453, 1 }, /* struct hud_sound_definition */
+	{ 324, 1454, 18 }, /* struct auxilary_meter_definition */
+	{ 752, 1472, 28 }, /* group unit: struct unit_definition */
+	{ 12, 1500, 2 }, /* group ustr: struct string_list, struct tag_block */
+	{ 60, 1502, 2 }, /* group vcky: struct virtual_keyboard_definition */
+	{ 80, 1504, 2 }, /* struct virtual_keyboard_key */
+	{ 88, 1506, 1 }, /* group vege: struct stubbs_vegetation */
+	{ 1008, 1507, 36 }, /* group vehi: struct actor_combat_vehicle_definition_view, struct actor_perception_vehicle_definition_view, struct fight_vehicle_definition, struct object_definition, struct unit_definition, struct vehicle_definition */
+	{ 1288, 1543, 28 }, /* group weap: struct item_definition, struct object_definition, struct weapon_definition */
+	{ 112, 1571, 8 }, /* struct weapon_magazine_definition */
+	{ 28, 1579, 2 }, /* struct weapon_ammunition_object */
+	{ 276, 1581, 12 }, /* byte | struct weapon_trigger_definition */
+	{ 132, 1593, 2 }, /* struct trigger_firing_effect | struct weapon_firing_effect */
+	{ 64, 1595, 1 }, /* group wind: struct wind_definition */
+	{ 380, 1596, 15 }, /* group wphi: struct weapon_hud_interface_definition */
+	{ 180, 1611, 11 }, /* struct weapon_hud_static_element */
+	{ 180, 1622, 9 }, /* struct weapon_hud_meter_element */
+	{ 160, 1631, 12 }, /* struct weapon_hud_number_element */
+	{ 104, 1643, 3 }, /* struct weapon_hud_crosshairs_element */
+	{ 108, 1646, 8 }, /* struct weapon_hud_crosshair_item */
+	{ 104, 1654, 3 }, /* struct weapon_hud_overlays_element */
+	{ 184, 1657, 9 }, /* struct hud_screen_effect_definition */
+	{ 0, 1666, 0 }, /* group yelo: struct opensauce_project_yellow */
 };
 
 const struct tag_swap_group tag_swap_groups[] =
