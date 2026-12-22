@@ -52,6 +52,7 @@ In the Xbox's menus the cards stay as the Xbox drew them, and the set's name
 
 boolean ui_widget_port_screen_press(short button);
 boolean ui_widget_port_map_select_up(void);
+boolean ui_widget_port_error_due(void);
 short ui_widget_port_map_select_count(void);
 short ui_widget_port_map_select_chosen(void);
 void ui_widget_port_map_select_choose(short row);
@@ -831,7 +832,7 @@ static void map_select_render(
 boolean menu_map_select_should_open(
 	void)
 {
-	return ui_widget_port_map_select_up() && !virtual_keyboard_active();
+	return ui_widget_port_map_select_up() && !virtual_keyboard_active() && !ui_widget_port_error_due();
 }
 
 static void map_select_open(
@@ -910,7 +911,9 @@ static void map_select_press(
 static boolean map_select_process(
 	void)
 {
-	if (!menu_map_select_should_open())
+	/* (or an error's dialog is due, a map that can't be played: the screen
+	of widgets takes the frame to open it) */
+	if (!menu_map_select_should_open() || ui_widget_port_error_due())
 	{
 		menu_screens_close();
 		return TRUE;
