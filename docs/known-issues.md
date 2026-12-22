@@ -44,6 +44,9 @@ Found something that isn't here? Post it in #bug-reports on the
 
 - Halo 3 is a beta: the campaign, multiplayer and its menus all have gaps
   ([#3391](https://github.com/ChupathingyCE/chupathingyce/issues/3391)).
+- The menus are stand-ins. With MCC's files they're our own basic screens;
+  with the Xbox 360 game's files they're Halo 3's own, but in our font,
+  with no animations or sounds.
 - With MCC's files, the loading screen shows no level name, and the
   announcer is silent.
 - Some round games play only one round, and saved game types aren't read

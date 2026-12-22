@@ -6,16 +6,18 @@ game: Chupathingy doesn't include their files.
 - **Works:** plays start to end. Bugs we know about are in
   [Known issues](known-issues.md).
 - **Early:** plays, with rough edges and missing pieces.
+- **Stand-ins:** our own screens in place of the game's. They work, but
+  they aren't the real thing.
 - **Not yet:** not in this release.
 - **None:** the original game doesn't have it.
 
-| | Campaign | Multiplayer | Split screen | Online | Dedicated server | Consoles |
-|---|---|---|---|---|---|---|
-| **Halo CE** | Works | Works | Works | Works | Works | Early |
-| **Halo 2** | Early | Works | Early | Works | Early | Not yet |
-| **Halo 3** | Early | Early | Early | Early | Early | Not yet |
-| **Stubbs the Zombie** | Early | None | Early | Not yet | Not yet | Not yet |
-| **SPV3** | Early | None | Not yet | Early | Not yet | Not yet |
+| | Menus | Campaign | Multiplayer | Split screen | Online | Dedicated server | Consoles |
+|---|---|---|---|---|---|---|---|
+| **Halo CE** | Works | Works | Works | Works | Works | Works | Early |
+| **Halo 2** | Works | Early | Works | Early | Works | Early | Not yet |
+| **Halo 3** | Stand-ins | Early | Early | Early | Early | Early | Not yet |
+| **Stubbs the Zombie** | Works | Early | None | Early | Not yet | Not yet | Not yet |
+| **SPV3** | Works | Early | None | Not yet | Early | Not yet | Not yet |
 
 ## Halo CE
 
@@ -74,6 +76,12 @@ clip becomes something we test against.
 Halo 3 (Beta) in **PLAY**. Bring Halo 3 from MCC on Steam, or the Xbox 360
 game's maps. [How](halo2.md#halo-3-beta).
 
+- The menus are stand-ins for now. With MCC's files, the main menu and the
+  custom games lobby are our own basic front end, and the pause menu and
+  carnage report are our own panels in Halo 3's places. With the Xbox 360
+  game's files, the menus, lobbies, pause menu and carnage report are drawn
+  from Halo 3's own screens, but in our font, without their animations and
+  sounds, and without the roster's and maps' pictures.
 - Multiplayer and custom games, with equipment, powerups and turrets.
   Matchmaking and Theater are left off.
 - Online: custom games host and join from the same game list.
