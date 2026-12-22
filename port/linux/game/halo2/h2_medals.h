@@ -34,6 +34,8 @@ short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, 
 /* (game_engine_ctf.c) a flag taken from its stand or returned */
 void h2_medals_flag_grabbed(long player_index);
 void h2_medals_flag_returned(long player_index);
+/* (h2_assault.c) the player planted a bomb */
+void h2_medals_bomb_planted(long player_index);
 /* (units.c unit_enter_seat) a player's unit took a vehicle's boarding seat */
 void h2_medals_boarded(long player_index);
 /* (game_engine_king.c) a King kill, either player on the hill */

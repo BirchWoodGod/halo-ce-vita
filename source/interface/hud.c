@@ -830,6 +830,7 @@ void hud_picked_up_weapon(
 	if (game_engine_bomb_hides_pickup(weapon_definition_index))
 		return;
 #endif
+	HALO2({ /* port: Assault's bomb is the stand-in flag: no "flag" line (h2_assault.c tells its taking) */ boolean h2_assault_hides_pickup(long); if (h2_assault_hides_pickup(weapon_definition_index)) return; })
 	if (local_player_index != NONE)
 	{
 		hud_add_item_message(

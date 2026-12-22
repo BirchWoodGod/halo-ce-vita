@@ -46,6 +46,9 @@ void saved_game_files_dispose(
 boolean saved_game_file_close(
 	struct file_reference *saved_game_file,
 	long profile_index);
+/* port: Halo 2 mode's count of the changes to the profiles, and its bump */
+HALO2(unsigned long saved_game_files_profiles_changes(void);)
+HALO2(void saved_game_files_profiles_changed(void);)
 void saved_game_files_notify_memory_units_changed(
 	void);
 boolean saved_game_files_take_mutex(
