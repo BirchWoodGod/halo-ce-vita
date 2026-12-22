@@ -1,4 +1,4 @@
-# Halo 2 (beta)
+# Halo 2 (Beta)
 
 Halo 2's multiplayer on this engine, offline and online, played as a mode
 beside Vanilla Halo, the packs, Stubbs the Zombie and SPV3. It is off unless
@@ -18,7 +18,7 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    them. With MCC on Steam, the setup screen's **Maps** page can also get
    Halo 2's files from your MCC.
 2. In the setup screen, **Play** lists **Halo 2 (Beta)** once the files are
-   found. `--mode halo2` and `launcher.default_mode = "halo2"` start it too,
+   found. `--mode halo2` and `launcher.mode = "halo2"` start it too,
    as they start the packs.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
@@ -36,7 +36,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 - The 64-bit macOS, Linux and Windows builds, and the 32-bit Linux build
   made with `configure.py --halo2`.
 - Online: Halo 2 games show in the same game list as everything else, a
-  Halo 2 game hosts other machines, and a dedicated server can run one.
+  Halo 2 game hosts other machines, and a 64-bit dedicated server built
+  with `configure.py --halo2` can run one (the release's server downloads
+  don't have it yet).
   A game is joined on a map your own Halo 2 files have; Halo 2 maps are
   never downloaded from a host. Picking a Halo 2 game from another mode
   starts the game again in Halo 2 mode.
@@ -73,7 +75,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 ## What is early
 
-Expect rough edges in physics, effects and animation. The campaign is not
+Expect rough edges in physics, effects and animation. What each game does and
+the bugs we know about: [What plays where](features.md) and
+[Known issues](known-issues.md). The campaign is not
 the mode's aim yet: its levels load, and the work so far has gone to
 multiplayer.
 
@@ -83,8 +87,8 @@ Halo 3 is a mode the same way, from the same units:
 
 1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
    `info` folder) beside `maps` and name it `maps_halo3`.
-2. **Play** lists **Halo 3 (early)** once the files are found (`--mode
-   halo3`, `launcher.default_mode = "halo3"`). The Xbox 360 game's maps
+2. **Play** lists **Halo 3 (Beta)** once the files are found (`--mode
+   halo3`, `launcher.mode = "halo3"`). The Xbox 360 game's maps
    work in `maps_halo3` too.
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
    the campaign, custom games and Forge lobbies and its settings.
@@ -97,7 +101,7 @@ Halo 3 is a mode the same way, from the same units:
    `h3_campaign.c`; its squads, allies, cinematics' cameras, equipment and
    kill volumes are Ark's Halo 3 code.
 
-The headless test (`HALO_H3_RUN=fast`, Ark's `tools/h3run.sh`) plays every
+The headless test (`HALO_H3_RUN=fast`) plays every
 mission to its scripts' `game_won`.
 
 ## Credits
