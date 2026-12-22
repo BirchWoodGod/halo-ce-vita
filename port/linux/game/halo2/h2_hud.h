@@ -17,7 +17,7 @@ out (h2_hud_make.c says how).
 enum
 {
 	H2_HUD_FILE_SIGNATURE = 0x64683268,   /* 'h2hd' */
-	H2_HUD_FILE_VERSION = 10,
+	H2_HUD_FILE_VERSION = 11,
 	/* (the postgame strings carried with the file, h2_hud_file_word) */
 	H2_HUD_MAXIMUM_WORDS = 96,
 	/* (the most marks - a magazine's rounds - a meter's image has, h2_hud_file_cell) */
