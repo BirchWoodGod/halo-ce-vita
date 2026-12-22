@@ -94,7 +94,9 @@ skin's words' height below the one before.
 #include "../../src/p2p.h"
 #include "../../src/delta_services/delta_services.h"
 #include "../../src/delta_services/delta_social.h"
+#include "../../src/delta_services/delta_config_files.h"
 #include "../../src/delta_services/adapters/delta_adapters.h"
+#include "titles.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
@@ -110,6 +112,7 @@ link search and join) */
 
 #include <math.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 /* (after the game's own headers: source/networking/network_connection.h
@@ -3302,6 +3305,85 @@ static char const *h2_menu_buttons_shown;
 this frame - their own background left out) */
 static boolean h2_menu_dialog_over_blur;
 
+/* Delta's game files at the main menu (delta_config_files.h), when the site
+has a set for Halo 2: its message of the day once a run, at the first visit
+it is there for, a tip at each visit after it (or each, with no message) -
+as Halo 2 shows its own message of the day, in its fonts and colours (a
+heading over a line, the lobby's light blue), at the lower left, a while
+after the menu settles. With no set, nothing: the menu is as it was */
+#define H2_MENU_NOTE_SETTLE 1500
+#define H2_MENU_NOTE_SHOWN 10000
+#define H2_MENU_NOTE_FADE 400
+
+static void h2_menu_game_files_note(struct h2_menu_frame const *frame, unsigned long now)
+{
+	static unsigned long last_drawn, visit_start;
+	static boolean motd_said, tip_started, picked;
+	static unsigned int tip_next;
+	static char heading[128], line[256];
+	unsigned long since;
+	real alpha;
+	struct h2_menu_file_text t;
+
+	/* (a new visit: the main menu not drawn a moment ago) */
+	if (!last_drawn || now - last_drawn > 250)
+	{
+		visit_start = now;
+		picked = FALSE;
+	}
+	last_drawn = now;
+	since = now - visit_start;
+	if (since < H2_MENU_NOTE_SETTLE)
+		return;
+	if (!picked)
+	{
+		unsigned int serial;
+
+		picked = TRUE;
+		heading[0] = line[0] = 0;
+		if (!motd_said && delta_config_motd(TITLE_HALO2, heading, sizeof(heading), line, sizeof(line), &serial) == DELTA_SERVICE_OK)
+		{
+			motd_said = TRUE;
+			platform_log("Delta: the message of the day (game files %u) at the main menu", serial);
+		}
+		else
+		{
+			/* (the tips in turn, from a different one each run) */
+			if (!tip_started)
+			{
+				tip_started = TRUE;
+				tip_next = (unsigned int)time(NULL);
+			}
+			heading[0] = line[0] = 0;
+			if (delta_config_tip(TITLE_HALO2, tip_next, line, sizeof(line)) == DELTA_SERVICE_OK)
+			{
+				tip_next++;
+				snprintf(heading, sizeof(heading), "%s", "TIP");
+			}
+		}
+	}
+	if (!line[0] && !heading[0])
+		return;
+	since -= H2_MENU_NOTE_SETTLE;
+	if (since >= H2_MENU_NOTE_SHOWN)
+		return;
+	alpha = since < H2_MENU_NOTE_FADE ? (real)since / H2_MENU_NOTE_FADE :
+		since > H2_MENU_NOTE_SHOWN - H2_MENU_NOTE_FADE ? (real)(H2_MENU_NOTE_SHOWN - since) / H2_MENU_NOTE_FADE : 1.0f;
+	memset(&t, 0, sizeof(t));
+	t.font = h2_menu_font_named(h2_menu_xbox() ? "handel_gothic-11" : "handel_gothic");
+	t.flags = 1;
+	t.bounds[0] = -300, t.bounds[1] = -600, t.bounds[2] = -340, t.bounds[3] = -100;
+	t.color[0] = 1.0f, t.color[1] = 1.0f, t.color[2] = 1.0f, t.color[3] = 1.0f;
+	h2_menu_text_end = (real)t.bounds[2];
+	if (heading[0])
+		h2_menu_draw_text(frame, &t, heading, 0.0f, 0.0f, alpha);
+	t.font = h2_menu_font_named("conduit");
+	t.bounds[0] = (short)h2_menu_text_end, t.bounds[2] = (short)(h2_menu_text_end - 140.0f);
+	t.color[1] = 0.388f, t.color[2] = 0.58f, t.color[3] = 0.757f;
+	if (line[0])
+		h2_menu_draw_text(frame, &t, line, 0.0f, 0.0f, alpha);
+}
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -3879,6 +3961,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 
 		h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 2, -396, 200, -436, 560, 0.75f, 0.82f, 0.95f, build_identity_version());
 	}
+	if (index == H2_MENU_SCREEN_MAIN && h2_menu_motion_on && !h2_menu_motion_out)
+		h2_menu_game_files_note(bars, now);
 	/* (menu round 1, APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);

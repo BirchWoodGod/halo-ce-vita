@@ -57,6 +57,7 @@ with it under the lock.
 #include "networks_game.h"
 #include "titles.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/adapters/delta_adapters.h"
 #ifdef HALO_HALO2
 /* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
 int halo2_mode_title_playable(int title);
@@ -4637,6 +4638,8 @@ static void *browser_thread(void *unused)
 			update_list();
 			update_anchors();
 			update_clip_upload();
+			/* (Delta's game files: the message of the day, tips) */
+			delta_adapter_game_files_poll();
 		}
 		Sleep(THREAD_INTERVAL);
 	}

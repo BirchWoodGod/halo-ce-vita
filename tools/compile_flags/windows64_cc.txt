@@ -1,5 +1,5 @@
 # windows64_cc: $windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1377 units, 22 sets of flags (tools/compile_flags.py)
+# 1380 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_BGFX -Ibuild\bgfx\bgfx\include -Ibuild\bgfx\bx\include -Ibuild\bgfx\bgfx\3rdparty\glslang -Ibuild\bgfx\bgfx\3rdparty\spirv-cross -Ibuild\bgfx\bgfx\3rdparty\khronos
   build\windows64\generated\hud_hires_assets.c -> build\windows64\obj\build\windows64\generated\hud_hires_assets.o
@@ -39,9 +39,11 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\delta_peer.c -> build\windows64\obj\port\linux\src\delta_peer.o
   port\linux\src\delta_peer_game.c -> build\windows64\obj\port\linux\src\delta_peer_game.o
   port\linux\src\delta_profile.c -> build\windows64\obj\port\linux\src\delta_profile.o
+  port\linux\src\delta_services\adapters\game_files_io.c -> build\windows64\obj\port\linux\src\delta_services\adapters\game_files_io.o
   port\linux\src\delta_services\adapters\halo2_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo2_core_stubs.o
   port\linux\src\delta_services\adapters\halo3_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo3_core_stubs.o
   port\linux\src\delta_services\adapters\halo_ce.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo_ce.o
+  port\linux\src\delta_services\delta_config_files.c -> build\windows64\obj\port\linux\src\delta_services\delta_config_files.o
   port\linux\src\delta_services\delta_content.c -> build\windows64\obj\port\linux\src\delta_services\delta_content.o
   port\linux\src\delta_services\delta_identity.c -> build\windows64\obj\port\linux\src\delta_services\delta_identity.o
   port\linux\src\delta_services\delta_planned.c -> build\windows64\obj\port\linux\src\delta_services\delta_planned.o
@@ -60,6 +62,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\event_log.c -> build\windows64\obj\port\linux\src\event_log.o
   port\linux\src\event_upload.c -> build\windows64\obj\port\linux\src\event_upload.o
   port\linux\src\forge_store.c -> build\windows64\obj\port\linux\src\forge_store.o
+  port\linux\src\game_files.c -> build\windows64\obj\port\linux\src\game_files.o
   port\linux\src\game_report.c -> build\windows64\obj\port\linux\src\game_report.o
   port\linux\src\gametype_folder.c -> build\windows64\obj\port\linux\src\gametype_folder.o
   port\linux\src\gl_functions.c -> build\windows64\obj\port\linux\src\gl_functions.o

@@ -27,7 +27,7 @@ static const struct delta_service_row rows[NUMBER_OF_DELTA_SERVICES] =
 		"Friends will see what you're playing soon." },
 	{ DELTA_SERVICE_SOCIAL, "social", "Friends and invites", DELTA_SERVICE_PARTIAL, "P1",
 		"Invites in this game are coming." },
-	{ DELTA_SERVICE_CONFIG_FILES, "config_files", "Game files", DELTA_SERVICE_PLANNED, "P1",
+	{ DELTA_SERVICE_CONFIG_FILES, "config_files", "Game files", DELTA_SERVICE_PARTIAL, "P1",
 		"News and tips from Delta are coming." },
 	{ DELTA_SERVICE_PLAYLISTS, "playlists", "Playlists", DELTA_SERVICE_PARTIAL, "after New Year",
 		"Matchmaking playlists for this game are coming." },

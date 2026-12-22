@@ -142,6 +142,9 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/delta_chat_game.h"
 #endif
 #include "../src/delta_input_rules.h"
+#include "../src/delta_services/delta_services.h"
+#include "../src/delta_services/delta_config_files.h"
+#include "titles.h"
 #include "guide_switch.h"
 #include "guide_record.h"
 #include "guide_workshop.h"
@@ -4661,6 +4664,39 @@ time Chupathingy starts (delta.hint_shown keeps the count of all). It waits
 its turn behind any other toast, and goes as DELTA opens */
 #define HINT_SETTLE 1500
 
+/* Delta's game files at the main menu (delta_config_files.h), when the site
+has a set for the title: its message of the day once a run, at the first
+visit it is there for, and a tip at each visit after it (or each visit, with
+no message). With no set, nothing: the menu is as it was */
+static void game_files_note(void)
+{
+	static boolean motd_said;
+	static unsigned int tip_next;
+	static boolean tip_started;
+	char heading[SOCIAL_TOAST_TEXT_SIZE], line[SOCIAL_TOAST_TEXT_SIZE];
+	unsigned int serial;
+	int title = title_current();
+
+	if (!motd_said && delta_config_motd(title, heading, sizeof(heading), line, sizeof(line), &serial) == DELTA_SERVICE_OK)
+	{
+		motd_said = TRUE;
+		platform_log("Delta: the message of the day (game files %u) at the main menu", serial);
+		social_toast_push(&guide.toasts, _toast_none, "motd", heading, line, "");
+		return;
+	}
+	/* (the tips in turn, from a different one each run) */
+	if (!tip_started)
+	{
+		tip_started = TRUE;
+		tip_next = (unsigned int)time(NULL);
+	}
+	if (delta_config_tip(title, tip_next, line, sizeof(line)) == DELTA_SERVICE_OK)
+	{
+		tip_next++;
+		social_toast_push(&guide.toasts, _toast_none, "tip", "Tip", line, "");
+	}
+}
+
 static void hint_update(boolean menu_open)
 {
 	/* (once a visit to the main menu, after it has been up a moment with no
@@ -4697,6 +4733,7 @@ static void hint_update(boolean menu_open)
 		social_toast_push(&guide.toasts, _toast_menus_retired, "menus_retired", "Gearbox menus were retired.",
 			"You're on the Xbox menus now. MENU STYLE is in the Guide.", "");
 	}
+	game_files_note();
 	shown = guide.hints_this_run;
 	if (delta_hint_due(shown, config_boolean("delta.menu_item")))
 	{
