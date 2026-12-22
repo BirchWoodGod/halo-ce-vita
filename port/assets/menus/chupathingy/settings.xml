@@ -82,9 +82,12 @@ ABOUT, is setup_entry.xml's. -->
 		<data input="chupathingy settings picture"/>
 		<child widget="chupathingy/settings/about_text"/>
 	</widget>
-	<!-- (ABOUT's: this build, the project, its license and links, in the
-	picture's place; menu_functions.c fills it on that row, empty on others) -->
-	<widget name="chupathingy/settings/about_text" type="text" controller="1" left="294" top="85" width="270" height="202" font="ui\small_ui" color="#FF2896FF">
+	<!-- (ABOUT's: this build and its platform, its license and that it is
+	no one else's, under the picture's helmet; menu_functions.c fills it on
+	that row, empty on others. about__0.png is port/art/icon.svg drawn 100
+	units square, centered at the top of a clear 279 by 202 picture, at 4x:
+	rsvg-convert -w 400 -h 400, placed at 358, 24 of 1116 by 808) -->
+	<widget name="chupathingy/settings/about_text" type="text" controller="1" left="288" top="197" width="279" height="110" font="ui\small_ui" color="#FF2896FF" align="center">
 	</widget>
 	<bitmap name="chupathingy/settings/pictures">
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\profile_options" index="0"/>
@@ -94,7 +97,7 @@ ABOUT, is setup_entry.xml's. -->
 		<frame png="ce/port/blank__0.png" width="4" height="4"/>
 		<frame map="ui\shell\main_menu\multiplayer_type_select\mp_options" index="2" width="471" height="236" x="2" y="0"/>
 		<frame map="ui\shell\main_menu\multiplayer_type_select\mp_options" index="3" width="420" height="210" x="22" y="0"/>
-		<frame png="ce/port/blank__0.png" width="4" height="4"/>
+		<frame png="chupathingy/settings/about__0.png" width="279" height="202"/>
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\profile_options" index="4"/>
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\controller_edit\config_controller" index="4" width="279" height="279" y="34"/>
 		<frame map="ui\shell\main_menu\settings_select\player_setup\player_profile_edit\controller_edit\config_controller" index="5" width="279" height="279" y="34"/>
@@ -116,7 +119,7 @@ ABOUT, is setup_entry.xml's. -->
 		<string text="Adjust the network, chat\nand privacy settings.\n\nCurrent Profile:" platform="desktop android switch"/>
 		<string text="Adjust the network\nsettings.\n\nCurrent Profile:" platform="console"/>
 		<string text="Opens the setup screen.\nChupathingy restarts.\n\nCurrent Profile:"/>
-		<string text="About Chupathingy.\n\n\nCurrent Profile:"/>
+		<string text="\n\n\nCurrent Profile:"/>
 		<string text="Save the changes made\nto this profile.\n\nCurrent Profile:"/>
 	</strings>
 </menus>

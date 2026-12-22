@@ -1867,8 +1867,8 @@ the rows after it keep their frames and words
 AUDIO's speakers, and NETWORK's tower in place of the Xbox's System Link */
 static short const chupathingy_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6 };
 
-/* ABOUT's row (the picture's frame for it is blank): this build and the
-project, in the picture's place (its about_text) */
+/* ABOUT's row (its picture the helmet, at the top): this build and the
+project, under the helmet (its about_text) */
 #define CHUPATHINGY_ABOUT_FRAME 7
 #define CHUPATHINGY_ABOUT_LENGTH 512
 
@@ -1999,7 +1999,7 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	chupathingy_about_version(about, version, first, sizeof(first));
@@ -2007,15 +2007,8 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 		"%s\r\n"
 		"%s\r\n"
 		"\r\n"
-		"By Milenko and contributors.\r\n"
-		"\r\n"
-		"A fan-made port of the Halo: Combat\r\n"
-		"Evolved decompilation. Not affiliated\r\n"
-		"with Microsoft or Bungie.\r\n"
-		"\r\n"
 		"Free software under the GPL-3.0.\r\n"
-		"stats.chupathingy.org\r\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		first, platform);
 	for (index = 0; text[index] && index < CHUPATHINGY_ABOUT_LENGTH - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
@@ -2050,22 +2043,15 @@ void pc_menu_settings_about_text(char *text, int size)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	snprintf(text, (size_t)size,
 		"Chupathingy %s\n"
 		"%s\n"
 		"\n"
-		"By Milenko and contributors.\n"
-		"\n"
-		"A fan-made port of the Halo: Combat\n"
-		"Evolved decompilation. Not affiliated\n"
-		"with Microsoft or Bungie.\n"
-		"\n"
 		"Free software under the GPL-3.0.\n"
-		"stats.chupathingy.org\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		version, platform);
 }
 

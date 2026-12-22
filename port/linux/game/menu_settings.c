@@ -106,6 +106,8 @@ enum
 #define NAME_Y 353.0f
 #define ABOUT_SIZE 15.0f
 #define ABOUT_LINE 20.0f
+/* (ABOUT's words: under the picture's helmet, as settings.xml's about_text) */
+#define ABOUT_TOP 112.0f
 #define PROMPT_Y 418.0f
 #define PROMPT_TEXT 20.7f
 #define COLOR_TEXT 0x2896FFFF
@@ -131,7 +133,7 @@ static struct
 	{ "AUDIO SETUP", 210.0f, 4, "Adjust the audio settings.\n\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "audio_settings_item" },
 	{ "NETWORK SETUP", 243.0f, 5, "Adjust the network, chat\nand privacy settings.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "online_item" },
 	{ "ADVANCED SETUP", 276.0f, 6, "Opens the setup screen.\nChupathingy restarts.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "setup_entry" },
-	{ "ABOUT", 309.0f, 7, "About Chupathingy.\n\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "about_item" },
+	{ "ABOUT", 309.0f, 7, "\n\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "about_item" },
 	{ "SAVE CHANGES", ROW_SAVE_Y, 8, "Save the changes made\nto this profile.\n", "pc\\chupathingy\\settings\\list_item_bkd_bottom", SETTINGS "save_item" },
 };
 
@@ -513,7 +515,7 @@ static void settings_render(
 
 		pc_menu_settings_about_text(about, sizeof(about));
 		if (!pc_menu_widget_look(SETTINGS "about_text", &look) || !menu_widget_text(&look, picture_x, picture_y, 0, about))
-			text_lines(about, PICTURE_X + 6.0f, PICTURE_Y, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT,
+			text_lines(about, PICTURE_X + 6.0f, PICTURE_Y + ABOUT_TOP, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT,
 				COLOR_TEXT);
 	}
 	/* (the row's words and "Current Profile:": its description's string) */
