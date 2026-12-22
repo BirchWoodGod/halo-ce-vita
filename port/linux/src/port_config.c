@@ -1559,6 +1559,40 @@ static const struct config_setting config_settings[] =
 	{ "controls_halo3.equipment", _config_string, "\"\"", "HALO_H3_KEY_EQUIPMENT", _environment_value,
 		_platform_desktop | _platform_unlisted,
 		"Use Halo 3's equipment. The flashlight key uses it too." },
+	/* ---- each game's own keys for [controls]' actions: empty (the default)
+	follows [controls], "None" is no key in that game (config_game_binding) */
+#define CONTROLS_GAME_KEY(name, variable) \
+	{ "controls_halo2." name, _config_string, "\"\"", "HALO_H2_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 2's own keys for this control. Empty uses [controls]'. \"None\" is no key." }, \
+	{ "controls_halo3." name, _config_string, "\"\"", "HALO_H3_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 3's own keys for this control. Empty uses [controls]'. \"None\" is no key." },
+	CONTROLS_GAME_KEY("move_forward", "MOVE_FORWARD")
+	CONTROLS_GAME_KEY("move_backward", "MOVE_BACKWARD")
+	CONTROLS_GAME_KEY("strafe_left", "STRAFE_LEFT")
+	CONTROLS_GAME_KEY("strafe_right", "STRAFE_RIGHT")
+	CONTROLS_GAME_KEY("jump", "JUMP")
+	CONTROLS_GAME_KEY("crouch", "CROUCH")
+	CONTROLS_GAME_KEY("fire", "FIRE")
+	CONTROLS_GAME_KEY("throw_grenade", "THROW_GRENADE")
+	CONTROLS_GAME_KEY("melee", "MELEE")
+	CONTROLS_GAME_KEY("reload", "RELOAD")
+	CONTROLS_GAME_KEY("zoom", "ZOOM")
+	CONTROLS_GAME_KEY("switch_weapon", "SWITCH_WEAPON")
+	CONTROLS_GAME_KEY("switch_grenade", "SWITCH_GRENADE")
+	CONTROLS_GAME_KEY("action", "ACTION")
+	CONTROLS_GAME_KEY("flashlight", "FLASHLIGHT")
+	CONTROLS_GAME_KEY("scoreboard", "SCOREBOARD")
+	CONTROLS_GAME_KEY("pause", "PAUSE")
+	CONTROLS_GAME_KEY("chat_all", "CHAT_ALL")
+	CONTROLS_GAME_KEY("chat_team", "CHAT_TEAM")
+	CONTROLS_GAME_KEY("chat_log", "CHAT_LOG")
+	CONTROLS_GAME_KEY("push_to_talk", "PUSH_TO_TALK")
+	CONTROLS_GAME_KEY("voice_channel", "VOICE_CHANNEL")
+	CONTROLS_GAME_KEY("vehicle_secondary_fire", "VEHICLE_SECONDARY_FIRE")
+	CONTROLS_GAME_KEY("walk", "WALK")
+#undef CONTROLS_GAME_KEY
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -8443,6 +8477,26 @@ const char *config_string(const char *name)
 
 	return string ? string : "";
 }
+
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+/* the setting whose keys are in force for one of [controls]' actions in a
+game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own table's,
+"controls_halo2.jump" for "controls.jump", when it names any; else
+[controls]' own, as in Halo. A setting that is not [controls]' is itself. */
+const char *config_game_binding(int game, const char *setting)
+{
+	char name[64];
+	long index;
+
+	if ((game != 2 && game != 3) || strncmp(setting, "controls.", 9))
+		return setting;
+	snprintf(name, sizeof(name), "controls_halo%d.%s", game, setting + 9);
+	index = config_setting_index(name);
+	if (index < 0 || !config_string(name)[0])
+		return setting;
+	return config_settings[index].name;
+}
+#endif
 
 /* ---------- the setup screen's Settings (launcher.c, settings_rows.c) */
 
