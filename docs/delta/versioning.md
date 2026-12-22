@@ -1171,5 +1171,5 @@ next epoch for that ("Epochs", above).
   ("Needs a newer Chupathingy.", "The host is on an older version.", "Map not
   installed:...", "Game is full.", "Password needed." and the rest), used by
   Online Games, the PC Server Browser and the failed-join message. The site's
-  list has the same ones (puma `web/site.js`, `JOIN_REASONS`), and
+  list has the same ones, and
   the two lists must match.
