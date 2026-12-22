@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define RUKUS_VERSION_MAJOR 0
-#define RUKUS_VERSION_MINOR 1
+#define RUKUS_VERSION_MINOR 2
 
 typedef struct rukus_world rukus_world;
 typedef struct rukus_shape rukus_shape;
@@ -327,6 +327,10 @@ enum
 	RUKUS_JOINT_NONE = 0,
 	RUKUS_JOINT_HINGE,
 	RUKUS_JOINT_SWING_TWIST,
+	/* (rukus_joint_create only) */
+	RUKUS_JOINT_BALL,
+	RUKUS_JOINT_SPRING,
+	RUKUS_JOINT_SLIDER,
 };
 
 struct rukus_rig_part
@@ -364,6 +368,58 @@ with the rig) */
 int rukus_rig_body(rukus_world const *world, int rig, int part);
 int rukus_rig_active(rukus_world *world, int rig);
 void rukus_rig_set_active(rukus_world *world, int rig, int active);
+
+/* ---------- joints
+
+A joint holds two bodies together, or one body to the world (body_b -1),
+outside a rig: a hinged lamp, a crane's arm, a door on a rail. Each side of
+it is given in its own body's frame (the world's for the world): pivot, the
+point held; axis, the joint's main direction; normal, a second direction
+square to axis, which a turn is measured from. A side given off the other's
+place is pulled to it as the world steps.
+- RUKUS_JOINT_HINGE: turns about axis; limited: between limits[0] and
+  limits[1] radians (the range must hold 0), b's turn from a's. friction
+  N m.
+- RUKUS_JOINT_SWING_TWIST: axis the forward, normal the left; limits[0..5]
+  the low and high of the twist about forward, a swing about left and a swing
+  about up (a pyramid), radians, always held. friction N m.
+- RUKUS_JOINT_BALL: the pivots held together, any turn.
+- RUKUS_JOINT_SPRING: the pivots kept limits[0] to limits[1] apart (the same
+  twice: a rod). frequency > 0: held softly, a spring of that many turns a
+  second and that damping ratio; 0: stiff.
+- RUKUS_JOINT_SLIDER: slides along axis without turning; limited: between
+  limits[0] and limits[1] along it from where the pivots meet, b's place
+  from a's (the range must hold 0). friction N.
+The two bodies do not meet each other while joined, unless collide is set.
+A joint is an int, >= 0; -1 none made. It goes with either of its bodies
+(rukus_body_destroy); a rig's part may be joined, and its joint goes with
+the rig. */
+struct rukus_joint_desc
+{
+	int kind;
+	int body_a, body_b;
+	float pivot_a[3], axis_a[3], normal_a[3];
+	float pivot_b[3], axis_b[3], normal_b[3];
+	int limited;
+	float limits[6];
+	float friction;
+	float frequency, damping;
+	int collide;
+	/* the solver's iterations for this joint (0: the world's) */
+	int velocity_steps, position_steps;
+};
+
+/* a desc of a ball joint to the world at the origin: axes X, normals Y */
+void rukus_joint_desc_init(struct rukus_joint_desc *desc);
+int rukus_joint_create(rukus_world *world, struct rukus_joint_desc const *desc);
+void rukus_joint_destroy(rukus_world *world, int joint);
+/* held or let go (kept, to hold again) */
+void rukus_joint_set_enabled(rukus_world *world, int joint, int enabled);
+int rukus_joint_enabled(rukus_world const *world, int joint);
+/* a hinge's turn (radians) or a slider's place along its axis, b's side
+from a's (a body hung from the world as a: the world's from the body's);
+0 any other */
+float rukus_joint_position(rukus_world const *world, int joint);
 
 #ifdef __cplusplus
 }

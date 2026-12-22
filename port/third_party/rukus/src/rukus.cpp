@@ -32,6 +32,10 @@ SPDX-License-Identifier: MIT
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Body/BodyLockInterface.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
 #include <Jolt/Skeleton/Skeleton.h>
 
@@ -245,6 +249,40 @@ struct body_slot
 	bool rig;
 };
 
+/* the pairs of bodies a joint keeps from meeting: every joined body outside
+a rig is in group 0 with its own number as its sub group */
+class joined_pairs final : public GroupFilter
+{
+public:
+	static uint64 key(uint32 a, uint32 b)
+	{
+		return a < b ? ((uint64)a << 32) | b : ((uint64)b << 32) | a;
+	}
+
+	virtual bool CanCollide(const CollisionGroup &a, const CollisionGroup &b) const override
+	{
+		uint64 pair = key(a.GetSubGroupID(), b.GetSubGroupID());
+
+		for (uint64 held : pairs)
+		{
+			if (held == pair)
+				return false;
+		}
+		return true;
+	}
+
+	Array<uint64> pairs;
+};
+
+struct joint_slot
+{
+	Ref<TwoBodyConstraint> constraint;
+	int kind = RUKUS_JOINT_NONE;
+	int body_a = -1, body_b = -1;
+	bool added = false;
+	bool apart = false;
+};
+
 struct world_state
 {
 	explicit world_state(uint temporary_bytes) : temporary(temporary_bytes) {}
@@ -260,6 +298,8 @@ struct world_state
 	step_temporary temporary;
 	JobSystemSingleThreaded jobs { cMaxPhysicsJobs };
 	Array<body_slot> bodies;
+	Array<joint_slot> joints;
+	Ref<joined_pairs> joined = new joined_pairs;
 	rukus_contact_callback callback = nullptr;
 	void *callback_context = nullptr;
 };
@@ -347,6 +387,51 @@ int tree_distance(struct rukus_rig_part const *parts, int a, int b, int most)
 		}
 	}
 	return most + 1;
+}
+
+/* a joint let go and forgotten */
+void joint_drop(world_state *w, int joint)
+{
+	joint_slot &slot = w->joints[(size_t)joint];
+
+	if (!slot.constraint)
+		return;
+	if (slot.added)
+		w->system.RemoveConstraint(slot.constraint);
+	if (slot.apart)
+	{
+		uint64 pair = joined_pairs::key((uint32)slot.body_a, (uint32)slot.body_b);
+		Array<uint64> &pairs = w->joined->pairs;
+
+		for (size_t index = 0; index < pairs.size(); index++)
+		{
+			if (pairs[index] == pair)
+			{
+				pairs[index] = pairs.back();
+				pairs.pop_back();
+				break;
+			}
+		}
+	}
+	slot = joint_slot();
+}
+
+/* the joints of a body that is going */
+void joints_drop_of_body(world_state *w, int body)
+{
+	for (size_t joint = 0; joint < w->joints.size(); joint++)
+	{
+		if (w->joints[joint].constraint && (w->joints[joint].body_a == body || w->joints[joint].body_b == body))
+			joint_drop(w, (int)joint);
+	}
+}
+
+/* a direction square to axis, nearest to normal */
+Vec3 square_to(Vec3Arg axis, Vec3Arg normal)
+{
+	Vec3 out = normal - axis * axis.Dot(normal);
+
+	return out.LengthSq() > 1.0e-12f ? out.Normalized() : axis.GetNormalizedPerpendicular();
 }
 
 }
@@ -697,6 +782,8 @@ void rukus_world_destroy(rukus_world *world)
 
 	if (!w)
 		return;
+	for (size_t joint = 0; joint < w->joints.size(); joint++)
+		joint_drop(w, (int)joint);
 	for (Ref<Ragdoll> &rig : w->rigs)
 	{
 		if (rig)
@@ -842,6 +929,7 @@ void rukus_body_destroy(rukus_world *world, int body)
 
 	if (id.IsInvalid() || w->bodies[(size_t)body].rig)
 		return;
+	joints_drop_of_body(w, body);
 	BodyInterface &bodies = w->system.GetBodyInterfaceNoLock();
 	if (w->bodies[(size_t)body].added)
 		bodies.RemoveBody(id);
@@ -1220,6 +1308,8 @@ void rukus_rig_destroy(rukus_world *world, int rig)
 
 	if (!r)
 		return;
+	for (int number : w->rig_bodies[(size_t)rig])
+		joints_drop_of_body(w, number);
 	r->RemoveFromPhysicsSystem();
 	for (int number : w->rig_bodies[(size_t)rig])
 	{
@@ -1269,6 +1359,229 @@ void rukus_rig_set_active(rukus_world *world, int rig, int active)
 		for (BodyID id : r->GetBodyIDs())
 			bodies.DeactivateBody(id);
 	}
+}
+
+/* ---------- joints */
+
+void rukus_joint_desc_init(struct rukus_joint_desc *desc)
+{
+	if (!desc)
+		return;
+	memset(desc, 0, sizeof(*desc));
+	desc->kind = RUKUS_JOINT_BALL;
+	desc->body_a = desc->body_b = -1;
+	desc->axis_a[0] = desc->axis_b[0] = 1.f;
+	desc->normal_a[1] = desc->normal_b[1] = 1.f;
+}
+
+int rukus_joint_create(rukus_world *world, struct rukus_joint_desc const *desc)
+{
+	world_state *w = state(world);
+
+	if (!w || !desc)
+		return -1;
+	BodyID id_a = body_id(w, desc->body_a), id_b = body_id(w, desc->body_b);
+	if (id_a.IsInvalid() || (desc->body_b >= 0 && id_b.IsInvalid()) || desc->body_a == desc->body_b)
+	{
+		log_line("joint: no such body (%d, %d)", desc->body_a, desc->body_b);
+		return -1;
+	}
+	const BodyLockInterface &lock = w->system.GetBodyLockInterfaceNoLock();
+	Body *a = lock.TryGetBody(id_a);
+	Body *b = desc->body_b >= 0 ? lock.TryGetBody(id_b) : &Body::sFixedToWorld;
+	if (!a || !b)
+		return -1;
+	/* (each side in the world as the bodies are now) */
+	Quat turn_a = a->GetRotation(), turn_b = desc->body_b >= 0 ? b->GetRotation() : Quat::sIdentity();
+	RVec3 from_a = a->GetPosition(), from_b = desc->body_b >= 0 ? b->GetPosition() : RVec3::sZero();
+	RVec3 pivot_a = from_a + turn_a * vec(desc->pivot_a), pivot_b = from_b + turn_b * vec(desc->pivot_b);
+	Vec3 axis_a = turn_a * vec(desc->axis_a), axis_b = turn_b * vec(desc->axis_b);
+	if (axis_a.LengthSq() < 1.0e-12f || axis_b.LengthSq() < 1.0e-12f)
+	{
+		log_line("joint: an axis of no length");
+		return -1;
+	}
+	axis_a = axis_a.Normalized();
+	axis_b = axis_b.Normalized();
+	Vec3 normal_a = square_to(axis_a, turn_a * vec(desc->normal_a));
+	Vec3 normal_b = square_to(axis_b, turn_b * vec(desc->normal_b));
+	uint velocity_steps = (uint)std::max(0, desc->velocity_steps);
+	uint position_steps = (uint)std::max(0, desc->position_steps);
+	Ref<TwoBodyConstraintSettings> made;
+
+	switch (desc->kind)
+	{
+	case RUKUS_JOINT_HINGE:
+	{
+		Ref<HingeConstraintSettings> hinge = new HingeConstraintSettings;
+
+		hinge->mPoint1 = pivot_a;
+		hinge->mPoint2 = pivot_b;
+		hinge->mHingeAxis1 = axis_a;
+		hinge->mHingeAxis2 = axis_b;
+		hinge->mNormalAxis1 = normal_a;
+		hinge->mNormalAxis2 = normal_b;
+		if (desc->limited)
+		{
+			hinge->mLimitsMin = std::min(desc->limits[0], 0.f);
+			hinge->mLimitsMax = std::max(desc->limits[1], 0.f);
+		}
+		hinge->mMaxFrictionTorque = desc->friction;
+		made = hinge;
+		break;
+	}
+	case RUKUS_JOINT_SWING_TWIST:
+	{
+		Ref<SixDOFConstraintSettings> joint = new SixDOFConstraintSettings;
+
+		joint->mPosition1 = pivot_a;
+		joint->mPosition2 = pivot_b;
+		joint->mAxisX1 = axis_a;
+		joint->mAxisY1 = normal_a;
+		joint->mAxisX2 = axis_b;
+		joint->mAxisY2 = normal_b;
+		joint->mSwingType = ESwingType::Pyramid;
+		joint->MakeFixedAxis(SixDOFConstraintSettings::TranslationX);
+		joint->MakeFixedAxis(SixDOFConstraintSettings::TranslationY);
+		joint->MakeFixedAxis(SixDOFConstraintSettings::TranslationZ);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			SixDOFConstraintSettings::EAxis which =
+				(SixDOFConstraintSettings::EAxis)(SixDOFConstraintSettings::RotationX + axis);
+			joint->SetLimitedAxis(which, desc->limits[2 * axis], desc->limits[2 * axis + 1]);
+			joint->mMaxFriction[which] = desc->friction;
+		}
+		made = joint;
+		break;
+	}
+	case RUKUS_JOINT_BALL:
+	{
+		Ref<PointConstraintSettings> ball = new PointConstraintSettings;
+
+		ball->mPoint1 = pivot_a;
+		ball->mPoint2 = pivot_b;
+		made = ball;
+		break;
+	}
+	case RUKUS_JOINT_SPRING:
+	{
+		Ref<DistanceConstraintSettings> spring = new DistanceConstraintSettings;
+
+		spring->mPoint1 = pivot_a;
+		spring->mPoint2 = pivot_b;
+		spring->mMinDistance = std::max(0.f, std::min(desc->limits[0], desc->limits[1]));
+		spring->mMaxDistance = std::max(0.f, std::max(desc->limits[0], desc->limits[1]));
+		if (desc->frequency > 0.f)
+		{
+			spring->mLimitsSpringSettings.mMode = ESpringMode::FrequencyAndDamping;
+			spring->mLimitsSpringSettings.mFrequency = desc->frequency;
+			spring->mLimitsSpringSettings.mDamping = desc->damping;
+		}
+		made = spring;
+		break;
+	}
+	case RUKUS_JOINT_SLIDER:
+	{
+		Ref<SliderConstraintSettings> slider = new SliderConstraintSettings;
+
+		slider->mAutoDetectPoint = false;
+		slider->mPoint1 = pivot_a;
+		slider->mPoint2 = pivot_b;
+		slider->mSliderAxis1 = axis_a;
+		slider->mSliderAxis2 = axis_b;
+		slider->mNormalAxis1 = normal_a;
+		slider->mNormalAxis2 = normal_b;
+		if (desc->limited)
+		{
+			slider->mLimitsMin = std::min(desc->limits[0], 0.f);
+			slider->mLimitsMax = std::max(desc->limits[1], 0.f);
+		}
+		slider->mMaxFrictionForce = desc->friction;
+		made = slider;
+		break;
+	}
+	default:
+		log_line("joint: no kind %d", desc->kind);
+		return -1;
+	}
+	/* (each settings' space is the world's, Jolt's default) */
+	made->mNumVelocityStepsOverride = velocity_steps;
+	made->mNumPositionStepsOverride = position_steps;
+
+	joint_slot slot;
+	slot.constraint = made->Create(*a, *b);
+	if (!slot.constraint)
+		return -1;
+	slot.kind = desc->kind;
+	slot.body_a = desc->body_a;
+	slot.body_b = desc->body_b;
+	slot.added = true;
+	/* (the two kept apart: outside a rig, each in the joined group under its
+	own number; a rig's part keeps its rig's group and meets as it did) */
+	if (!desc->collide && desc->body_b >= 0 && !w->bodies[(size_t)desc->body_a].rig && !w->bodies[(size_t)desc->body_b].rig)
+	{
+		a->SetCollisionGroup(CollisionGroup(w->joined, 0, (CollisionGroup::SubGroupID)desc->body_a));
+		b->SetCollisionGroup(CollisionGroup(w->joined, 0, (CollisionGroup::SubGroupID)desc->body_b));
+		w->joined->pairs.push_back(joined_pairs::key((uint32)desc->body_a, (uint32)desc->body_b));
+		slot.apart = true;
+	}
+	w->system.AddConstraint(slot.constraint);
+	BodyInterface &bodies = w->system.GetBodyInterfaceNoLock();
+	if (w->bodies[(size_t)desc->body_a].added && a->IsDynamic())
+		bodies.ActivateBody(id_a);
+	if (desc->body_b >= 0 && w->bodies[(size_t)desc->body_b].added && b->IsDynamic())
+		bodies.ActivateBody(id_b);
+	for (size_t index = 0; index < w->joints.size(); index++)
+	{
+		if (!w->joints[index].constraint)
+		{
+			w->joints[index] = slot;
+			return (int)index;
+		}
+	}
+	w->joints.push_back(slot);
+	return (int)w->joints.size() - 1;
+}
+
+void rukus_joint_destroy(rukus_world *world, int joint)
+{
+	world_state *w = state(world);
+
+	if (!w || joint < 0 || joint >= (int)w->joints.size())
+		return;
+	joint_drop(w, joint);
+}
+
+void rukus_joint_set_enabled(rukus_world *world, int joint, int enabled)
+{
+	world_state *w = state(world);
+
+	if (!w || joint < 0 || joint >= (int)w->joints.size() || !w->joints[(size_t)joint].constraint)
+		return;
+	w->joints[(size_t)joint].constraint->SetEnabled(enabled != 0);
+}
+
+int rukus_joint_enabled(rukus_world const *world, int joint)
+{
+	world_state const *w = state(world);
+
+	if (!w || joint < 0 || joint >= (int)w->joints.size() || !w->joints[(size_t)joint].constraint)
+		return 0;
+	return w->joints[(size_t)joint].constraint->GetEnabled() ? 1 : 0;
+}
+
+float rukus_joint_position(rukus_world const *world, int joint)
+{
+	world_state const *w = state(world);
+
+	if (!w || joint < 0 || joint >= (int)w->joints.size() || !w->joints[(size_t)joint].constraint)
+		return 0.f;
+	joint_slot const &slot = w->joints[(size_t)joint];
+	if (slot.kind == RUKUS_JOINT_HINGE)
+		return static_cast<HingeConstraint const *>(slot.constraint.GetPtr())->GetCurrentAngle();
+	if (slot.kind == RUKUS_JOINT_SLIDER)
+		return static_cast<SliderConstraint const *>(slot.constraint.GetPtr())->GetCurrentPosition();
+	return 0.f;
 }
 
 }

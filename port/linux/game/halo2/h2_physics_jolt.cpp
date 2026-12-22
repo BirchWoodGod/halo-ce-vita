@@ -44,6 +44,8 @@ enum
 	LAYER_STATIC = 0,
 	LAYER_MOVING = 1,
 	LAYER_UNIT = 2,
+	/* (a prop's hanging part: meets nothing) */
+	LAYER_SWING = 3,
 };
 
 /* (the hulls' contact notes, one step's; a hull body's user value is its
@@ -299,7 +301,7 @@ int h2_physics_jolt_create(int maximum_bodies, float const gravity[3])
 	desc.collides[LAYER_STATIC] = 1 << LAYER_MOVING;
 	desc.collides[LAYER_UNIT] = 1 << LAYER_MOVING;
 	desc.collides[LAYER_MOVING] = (1 << LAYER_STATIC) | (1 << LAYER_MOVING) | (1 << LAYER_UNIT);
-	desc.broad[LAYER_MOVING] = desc.broad[LAYER_UNIT] = 1;
+	desc.broad[LAYER_MOVING] = desc.broad[LAYER_UNIT] = desc.broad[LAYER_SWING] = 1;
 	desc.velocity_steps = knob.velocity_steps;
 	desc.position_steps = knob.position_steps;
 	desc.sleep_velocity = knob.sleep_velocity;
@@ -645,6 +647,74 @@ int h2_physics_jolt_add_prop(struct h2_physics_jolt_prop_desc const *desc)
 			memcpy(body.inertia, i, sizeof(body.inertia));
 	}
 	return add(&body, shape, "prop ");
+}
+
+int h2_physics_jolt_add_swing_body(float const centre[3], float mass, float inertia, float damping)
+{
+	if (!the_world || !(mass > 0.f) || !(inertia > 0.f))
+		return -1;
+	rukus_shape *shape = rukus_shape_sphere(0.05f, nullptr);
+	if (!shape)
+		return -1;
+	struct rukus_body_desc body;
+
+	rukus_body_desc_init(&body);
+	body.shape = shape;
+	memcpy(body.position, centre, sizeof(body.position));
+	body.motion = RUKUS_DYNAMIC;
+	body.layer = LAYER_SWING;
+	/* (a slow swing is not at rest: the props put it to sleep) */
+	body.flags = RUKUS_BODY_NEVER_SLEEP;
+	body.linear_damping = damping;
+	body.angular_damping = damping;
+	body.mass_mode = RUKUS_MASS_AND_INERTIA_GIVEN;
+	body.mass = mass;
+	body.inertia[0] = body.inertia[4] = body.inertia[8] = inertia;
+	return add(&body, shape, "swing ");
+}
+
+/* a point (a direction: point 0) of the world in a body's frame */
+static void to_body(int body, float const in[3], int point, float out[3])
+{
+	float at[3] = { 0.f, 0.f, 0.f }, q[4] = { 0.f, 0.f, 0.f, 1.f };
+
+	if (body >= 0)
+		rukus_body_get_transform(physics(), body, at, q);
+	float v[3] = { in[0] - (point ? at[0] : 0.f), in[1] - (point ? at[1] : 0.f), in[2] - (point ? at[2] : 0.f) };
+	/* (turned by the conjugate: v + 2 w (u x v) + 2 u x (u x v), u = -q.xyz) */
+	float u[3] = { -q[0], -q[1], -q[2] }, w = q[3];
+	float c[3] = { u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0] };
+	float d[3] = { u[1] * c[2] - u[2] * c[1], u[2] * c[0] - u[0] * c[2], u[0] * c[1] - u[1] * c[0] };
+
+	for (int k = 0; k < 3; k++)
+		out[k] = v[k] + 2.f * (w * c[k] + d[k]);
+}
+
+int h2_physics_jolt_add_joint(struct h2_physics_jolt_joint_desc const *desc)
+{
+	if (!the_world || desc->body < 0)
+		return -1;
+	struct rukus_joint_desc joint;
+
+	rukus_joint_desc_init(&joint);
+	joint.kind = desc->kind == H2_PHYSICS_JOLT_JOINT_HINGE ? RUKUS_JOINT_HINGE : RUKUS_JOINT_SWING_TWIST;
+	joint.body_a = desc->body;
+	joint.body_b = desc->parent >= 0 ? desc->parent : -1;
+	to_body(joint.body_a, desc->pivot, 1, joint.pivot_a);
+	to_body(joint.body_a, desc->axis, 0, joint.axis_a);
+	to_body(joint.body_a, desc->normal, 0, joint.normal_a);
+	to_body(joint.body_b, desc->pivot, 1, joint.pivot_b);
+	to_body(joint.body_b, desc->parent_axis, 0, joint.axis_b);
+	to_body(joint.body_b, desc->parent_normal, 0, joint.normal_b);
+	joint.limited = 1;
+	memcpy(joint.limits, desc->limits, sizeof(joint.limits));
+	return rukus_joint_create(physics(), &joint);
+}
+
+void h2_physics_jolt_remove_joint(int joint)
+{
+	if (the_world && joint >= 0)
+		rukus_joint_destroy(physics(), joint);
 }
 
 void h2_physics_jolt_prop_material(float friction, float restitution)
