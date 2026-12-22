@@ -2405,16 +2405,22 @@ and he carries 1 - which also cut a Halo 2 player's 2 starting frags
 (h2_rules_starting_grenades) to 1. These are Halo CE's own numbers; nothing
 of the kind was found for Halo 2 (its globals give 4 of each kind as the
 most a player carries, whatever the game's size), so a Halo 2 level's
-grenades do not depend on the number of players.
+grenades do not depend on the number of players. Nor do a Halo 3 level's:
+its globals give the most a player carries of each kind and its game type
+gives what he starts with (h3_weapons.c, h3_gameplay.c), neither by the
+game's size.
 HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
 boolean h2_rules_grenades_by_player_count(
 	void)
 {
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
 	static int old = -1;
 
 	if (old < 0)
 		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
-	return old || !h2_rules_level();
+	if (old)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
 long h2_rules_test_player_count(
