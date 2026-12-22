@@ -156,9 +156,6 @@ boolean h3_frame_sky_ground_on(void);
 after it out of that haze. FALSE: not kept - no renderer for it, or no haze) */
 boolean h3_frame_keep_before_effects(void);
 float h3_frame_shown_exposure(void);
-/* an area screen effect's exposure boost on the first local player's view, in stops, from the next frame
-(h3_equipment.c: the flare's); 0 none */
-void h3_frame_exposure_boost_set(float stops);
 /* a screen effect on the frame (h3_menu.c: the main menu's lobbies), NULL
 none: desaturation, gamma reduce, gamma enhance, then the filter's and the
 floor's red green blue */
