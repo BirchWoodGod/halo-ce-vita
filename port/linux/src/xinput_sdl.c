@@ -70,6 +70,8 @@ drive the controller.
 
 /* main/console.c */
 extern unsigned char console_is_active(void);
+/* (game_engine.c: whether the carnage report is shown) */
+extern unsigned char game_engine_showing_postgame(void);
 /* the host's policy on the mouse's aiming assist (network_distributed.c) */
 extern unsigned char network_aim_assist_blocked(void);
 /* port/linux/game/menu_functions.c: two or more players on this machine
@@ -1224,6 +1226,27 @@ static BOOL keyboard_key_taken_by_shadowrun(int code)
 	(void)code;
 #endif
 	return FALSE;
+}
+
+/* the text chat's keys held (say, say to team, the log), alone: at the
+carnage report, whose keys are the menus' (it takes A and B as they do),
+so that the players can talk there too */
+static unsigned long keyboard_chat_actions(const struct platform_input_state *input)
+{
+	static const int actions[] = { HALO_KEYBOARD_CHAT_ALL, HALO_KEYBOARD_CHAT_TEAM, HALO_KEYBOARD_CHAT_LOG };
+	unsigned long held = 0;
+	int index, slot;
+
+	bindings_read();
+	for (index = 0; index < (int)(sizeof(actions) / sizeof(actions[0])); index++)
+	{
+		for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
+		{
+			if (input_held(input, bindings[actions[index]][slot]))
+				held |= 1UL << actions[index];
+		}
+	}
+	return held;
 }
 
 static void keyboard_controls(const struct platform_input_state *input, XINPUT_GAMEPAD *pad)
@@ -3355,6 +3378,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			{
 				keyboard_gamepad(&input, &state->Gamepad);
 				menu_letters_held = menu_letters(&input);
+				/* (the carnage report: the chat's keys too) */
+				if (game_engine_showing_postgame())
+					keyboard_actions_held = keyboard_chat_actions(&input);
 			}
 			else
 				keyboard_controls(&input, &state->Gamepad);
