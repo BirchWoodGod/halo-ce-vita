@@ -676,6 +676,7 @@ struct h2v_vehicle
 	float gun_rounds_per_second_maximum;
 	float gun_rate_times[2];    /* (its barrel's spin up and down, seconds) */
 	float gun_error[2];         /* (its barrel's error angles, radians) */
+	float gun_error_times[2], gun_error_minimum;   /* (its barrel's error rise and fall times, seconds, and least error, radians) */
 	float gun_velocity;
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
 	/* (its second barrel's - the Banshee's fuel rod bomb, on the melee
@@ -3426,6 +3427,9 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			v->gun_rate_times[1] = h2w_read_real(cache, block + 0x10);
 			v->gun_error[0] = h2w_read_real(cache, block + 0x74);
 			v->gun_error[1] = h2w_read_real(cache, block + 0x78);
+			v->gun_error_times[0] = h2w_read_real(cache, block + 0x38);
+			v->gun_error_times[1] = h2w_read_real(cache, block + 0x3C);
+			v->gun_error_minimum = h2w_read_real(cache, block + 0x70);
 			/* (a single shot's: its recovery its time) */
 			if (v->gun_rounds_per_second <= 0.0f && h2w_read_real(cache, block + 0x20) > 0.0f)
 				v->gun_rounds_per_second = 1.0f / h2w_read_real(cache, block + 0x20);
@@ -6244,6 +6248,35 @@ Halo 2's is) */
 								readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound))) * 57.29578f);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound)), v->gun_error[0]);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound)), v->gun_error[1]);
+					}
+					/* (the barrel's error rise and fall times and its least
+					error, Halo 2's barrel's @38, @3C and @70 as a hand-held
+					weapon's - h2_weapons.c -, not the stand-in's: the Warthog
+					chaingun's spread grows over 3 s held and settles in 1 s;
+					the Wraith's mortar keeps the stand-in's, as its angles) */
+					if ((!h2v_kinds[v->kind].gun_bolt || !h2v_kinds[v->kind].gun_arc) && v->gun_error[1] > 0.0f && !getenv("HALO_H2_GUN_ERROR_TIMES_OLD"))
+					{
+						int q;
+
+						platform_log("h2 vehicles: %s: its gun's error rise %.2f s fall %.2f s least %.3f deg (the stand-in's %.2f s, %.2f s, %.3f deg)",
+							v->name, v->gun_error_times[0], v->gun_error_times[1], v->gun_error_minimum * 57.29578f,
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_acceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_deceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle))) * 57.29578f);
+						for (q = 0; q < 2; q++)
+						{
+							float time = v->gun_error_times[q] > 0.0f ? v->gun_error_times[q] : 0.0f;
+
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, error_acceleration_time))), time);
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, runtime_error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, runtime_error_acceleration_time))),
+								time > 0.0f ? 1.0f / (time * 30.0f) : 1.0f);
+						}
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle)),
+							v->gun_error_minimum > 0.0f ? v->gun_error_minimum : 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, initial_error)), 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, final_error)), 1.0f);
 					}
 				}
 				if (base_projectile >= 0 && h2w_root(r, instances, base_projectile))

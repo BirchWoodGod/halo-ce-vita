@@ -298,6 +298,52 @@ static void probe_line(long tick, long unit_index)
 		/* (the weapon's heat, overheated flag and age - a battery weapon's rounds and its overheat) */
 		weapon ? weapon->weapon.heat : -1.0f, weapon ? (TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) ? 1 : 0) : -1,
 		weapon ? weapon->weapon.age : -1.0f);
+	/* (the weapon's first trigger's error, 0..1: its spread's growth while
+	firing - in a vehicle's seat with none in hand, the vehicle's gun's) */
+	{
+		struct weapon_datum *gun = weapon;
+
+		if (!gun && unit->object.parent_object_index != NONE && object_try_and_get(unit->object.parent_object_index))
+		{
+			struct unit_datum *vehicle = unit_get(unit->object.parent_object_index);
+			short at = vehicle->unit.current_weapon_index;
+			long index = at >= 0 ? vehicle->unit.weapon_object_indices[at] : NONE;
+
+			gun = index != NONE && object_try_and_get(index) ? weapon_get(index) : NULL;
+		}
+		if (gun)
+			platform_log("probe %ld: error %.4f", tick, gun->weapon.triggers[0].error);
+	}
+	/* (each new projectile of the player's or of his vehicle's: its angle off
+	that unit's aim, degrees - a gun's spread as fired) */
+	{
+		static long seen[64];
+		static long seen_next;
+		long shooter = unit->object.parent_object_index != NONE && object_try_and_get(unit->object.parent_object_index) ?
+			unit->object.parent_object_index : unit_index;
+		struct object_iterator projectiles;
+		struct object_datum *object;
+
+		object_iterator_new(&projectiles, _object_mask_projectile, 0);
+		while ((object = object_iterator_next(&projectiles)) != NULL)
+		{
+			long k, index = projectiles.index;
+			real_vector3d direction = object->object.translational_velocity;
+			real_vector3d const *aim = &unit_get(shooter)->unit.aiming_vector;
+			real dot;
+
+			if (object->object.owner_object_index != shooter && object->object.owner_object_index != unit_index)
+				continue;
+			for (k = 0; k < 64 && seen[k] != index; k++)
+				;
+			if (k < 64 || normalize3d(&direction) == 0.0f)
+				continue;
+			seen[seen_next++ % 64] = index;
+			dot = direction.i * aim->i + direction.j * aim->j + direction.k * aim->k;
+			platform_log("probe %ld: shot %s %.3f deg off the aim, direction %.6f %.6f %.6f", tick, probe_short_name(object->definition_index),
+				(real)acos(PIN(dot, -1.0f, 1.0f)) * 57.29578f, direction.i, direction.j, direction.k);
+		}
+	}
 }
 
 static void probe_spawn(long unit_index, char const *name, real distance, tag group)
