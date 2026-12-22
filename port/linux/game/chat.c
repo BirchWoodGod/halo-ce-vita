@@ -964,11 +964,16 @@ static int route(struct delta_wire_chat_line const *line, short speaker_team, bo
 	return sent;
 }
 
-/* the host's word on a line of a machine's player, and the line sent on */
-static int host_line(int machine_index, int scope, char const *text, int length)
+/* the host's word on a line of a machine's player (speaker: the one of its
+players who said it, by their place in the network game's list, as OpenCE's
+lines name a split screen's speaker; NONE, or not one of the machine's: its
+first player), and the line sent on */
+static int host_line(int machine_index, long speaker, int scope, char const *text, int length)
 {
 	struct network_game *game = chat_game();
-	long player = machine_player(game, machine_index);
+	long player = game && speaker >= 0 && speaker < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
+		network_player_is_valid(&game->players[speaker]) && game->players[speaker].machine_index == machine_index ?
+		speaker : machine_player(game, machine_index);
 	boolean teams = game_teams(game);
 	struct delta_wire_chat_line line;
 	int blocked = 0, reason;
@@ -1023,7 +1028,7 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 static int hook_say(void *context, int machine_index, int scope, char const *text, int length)
 {
 	(void)context;
-	return host_line(machine_index, scope, text, length);
+	return host_line(machine_index, NONE, scope, text, length);
 }
 
 static struct delta_peer_chat_host const chat_host = { NULL, hook_say };
@@ -1512,7 +1517,12 @@ static void bridge_up(long machine_index, void const *entry, int size)
 		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
 			line.text, length, &paused);
 		if (!reason)
-			reason = host_line(machine, scope, line.text, length);
+		{
+			struct player_datum *speaker = distributed_player((short)line.player);
+
+			reason = host_line(machine, speaker ? speaker->network_player_data.player_list_index : NONE, scope,
+				line.text, length);
+		}
 	}
 	if (reason)
 	{
@@ -1652,7 +1662,7 @@ static void bridge_lobby_up(long machine_index, void const *entry, int size)
 		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
 			line.text, length, &paused);
 		if (!reason)
-			reason = host_line(machine, scope, line.text, length);
+			reason = host_line(machine, line.player, scope, line.text, length);
 	}
 	if (reason)
 	{
@@ -1966,7 +1976,7 @@ static void say(short scope, char const *text, int length)
 #ifdef CHAT_HOST
 	if (role == 2)
 	{
-		int reason = host_line(network_game_client_get_local_machine_index(), scope, text, length);
+		int reason = host_line(network_game_client_get_local_machine_index(), NONE, scope, text, length);
 
 		if (reason)
 			note(refusal_text(reason, scope, 0));

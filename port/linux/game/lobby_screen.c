@@ -460,6 +460,12 @@ static struct
 	int preview_answer;
 	struct browser_game preview_game;
 	boolean preview_listed;
+	/* the invite the preview's game was reached by, and whether its players
+	are the host's own word (an OpenCE host's roster preview: the list has
+	none of them) */
+	char preview_invite[BROWSER_INVITE_LENGTH + 1];
+	boolean preview_hosts_roster;
+	short preview_host_row;
 	/* the preview's SELECT PROFILE is up (the preview waits under it),
 	its last A was pressed, and each controller's join as it opened */
 	boolean adding;
@@ -1580,6 +1586,43 @@ static void read_game(void)
 		lobby.selected = (short)MAX(0, lobby.count - 1);
 }
 
+/* the preview's players as its host says them, when the list says none (an
+OpenCE host of 46, which answers roster previews of its game under way,
+and ours: opence_wire.h), kept up to date while the preview is up: the
+first BROWSER_LISTED_ROSTER of them, Red's then Blue's, and all of them
+counted */
+static void read_preview_hosts_roster(void)
+{
+	static struct opence_wire_preview_roster roster;
+	struct browser_game *game = &lobby.preview_game;
+	short index;
+
+	if (lobby.preview_listed && game->roster_count && !lobby.preview_hosts_roster)
+		return;
+	if (!lobby.preview_invite[0] || !network_game_client_invite_host_preview(lobby.preview_invite, &roster))
+		return;
+	if (!lobby.preview_hosts_roster)
+		platform_log("lobby: the preview's players from the host (%d)", (int)roster.total);
+	lobby.preview_hosts_roster = TRUE;
+	game->roster_count = roster.total;
+	game->players = roster.total;
+	lobby.preview_host_row = NONE;
+	for (index = 0; index < BROWSER_LISTED_ROSTER; index++)
+	{
+		struct browser_roster_player *player = &game->roster[index];
+
+		memset(player, 0, sizeof(*player));
+		if (index >= roster.total)
+			continue;
+		memcpy(player->name, roster.rows[index].name, sizeof(player->name));
+		player->team = (short)(game->teams ? (roster.rows[index].blue ? 1 : 0) : -1);
+		if (index == roster.host)
+			lobby.preview_host_row = index;
+	}
+	/* (a page not heard yet: its players unnamed, which the rows say as
+	"Player N") */
+}
+
 /* the preview's rows and card, from the list's roster and the host's
 advertisement */
 static void read_preview(void)
@@ -1587,6 +1630,8 @@ static void read_preview(void)
 	struct browser_game const *game = &lobby.preview_game;
 	char value[40], text[64];
 	short index;
+
+	read_preview_hosts_roster();
 
 	lobby.teams = game->teams != 0;
 	lobby.maximum_players = game->maximum_players;
@@ -1610,6 +1655,7 @@ static void read_preview(void)
 		row->team = (short)(lobby.teams && game->roster[index].team > 0 ? 1 : 0);
 		row->color_index = (short)(index % (short)NUMBEROF(armor_colors));
 		row->delta = TRUE;
+		row->host = lobby.preview_hosts_roster && index == lobby.preview_host_row;
 		utf8_from_utf16(text, sizeof(text), game->roster[index].name, BROWSER_PLAYER_NAME_LENGTH);
 		ui_overlay_name_shown(UI_FONT_MENU, text, row->name, sizeof(row->name));
 		if (!row->name[0])
@@ -2281,11 +2327,15 @@ void lobby_screen_update(boolean menu_open)
 	}
 }
 
-boolean lobby_screen_preview_open(struct browser_game const *game, struct network_invite_advertisement const *advertisement)
+boolean lobby_screen_preview_open(struct browser_game const *game, struct network_invite_advertisement const *advertisement,
+	char const *invite)
 {
 	if (!lobby_enabled() || lobby.covering)
 		return FALSE;
 	memset(&lobby.preview_game, 0, sizeof(lobby.preview_game));
+	copy_text(lobby.preview_invite, sizeof(lobby.preview_invite), invite ? invite : "");
+	lobby.preview_hosts_roster = FALSE;
+	lobby.preview_host_row = NONE;
 	lobby.preview_listed = game != NULL;
 	if (game)
 		lobby.preview_game = *game;

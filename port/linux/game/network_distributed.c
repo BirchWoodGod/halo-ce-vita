@@ -1398,6 +1398,22 @@ boolean network_distributed_between_rounds(
 	return !game_in_progress() || main_menu_is_active();
 }
 
+/* (the host, at the round's carnage report: the server's postgame) a
+client's message it still takes: one line of the round's chat, which an
+OpenCE player says there (their builds from 2026-12-14), as wide as its
+layout's header makes it; nothing else of the round */
+boolean network_distributed_postgame_message(
+	void const *message,
+	word size)
+{
+	struct network_rules_layout const *layout = distributed_wire_layout();
+	byte const *bytes = (byte const *)message;
+
+	return message && size >= sizeof(struct distributed_message_header) && bytes[2] == _distributed_message_chat_up &&
+		bytes[3] == 1 && size <= sizeof(struct distributed_message_header) + layout->header_extra +
+		NETWORK_RULES_LOBBY_ENTRY_LIMIT;
+}
+
 int network_distributed_lobby_send(
 	long machine_index,
 	byte type,
@@ -2084,6 +2100,19 @@ long distributed_player_ping(
 	machine_index = distributed_player_machines[player_index];
 	if (machine_index == NONE)
 		return 0;
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
+		!distributed_round_trips[machine_index].valid)
+	{
+		return NONE;
+	}
+	return (long)(distributed_round_trips[machine_index].average * 1000.0f / TICKS_PER_SECOND + 0.5f);
+}
+
+/* (the host) a client machine's round trip as it measures it, in
+milliseconds; NONE before it is known (OpenCE's roster preview: opence_wire_game.c) */
+long distributed_machine_ping_milliseconds(
+	long machine_index)
+{
 	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
 		!distributed_round_trips[machine_index].valid)
 	{

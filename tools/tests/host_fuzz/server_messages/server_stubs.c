@@ -420,6 +420,21 @@ int opence_wire_host_reads_features(void);
 int opence_wire_host_reads_features(void) { return 1; }
 int opence_wire_host_lobby_status(void);
 int opence_wire_host_lobby_status(void) { return 1; }
+/* (its roster previews: answered, as a host under way does, the request
+read and checked by the wire's own tests) */
+struct transport_address;
+int opence_wire_host_answers_previews(void);
+int opence_wire_host_answers_previews(void) { return 1; }
+void opence_wire_preview_answer(struct network_game_server *server, struct transport_address const *source,
+	void const *message, int size);
+void opence_wire_preview_answer(struct network_game_server *server, struct transport_address const *source,
+	void const *message, int size)
+{
+	(void)server;
+	(void)source;
+	(void)message;
+	(void)size;
+}
 void opence_wire_lobby_host_frame(void);
 void opence_wire_lobby_host_frame(void) { }
 unsigned opence_wire_host_advertised_version(unsigned announce);
