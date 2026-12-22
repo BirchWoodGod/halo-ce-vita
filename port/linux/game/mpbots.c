@@ -990,6 +990,11 @@ struct mpbots_bot
 	short ride_seat;
 	long ride_tick;
 	real_point3d ride_last_position;
+	/* (port, a Halo 3 level: where the vehicle stood at the last of the
+	driver's checks of its progress, every 10 s, and when) */
+	real_point3d ride_progress_position;
+	long ride_progress_tick;
+	boolean ride_progress_stuck;
 	real_point3d ride_stuck_position;
 	long ride_stuck_tick;
 	short ride_stuck_count;
@@ -1853,6 +1858,69 @@ static struct
 	{ 30.0f, 0.6f, 0.0f, 5.0f, 0.0f },
 	{ 40.0f, 0.8f, 10.0f, 10.0f, 5.0f },
 };
+
+/* port, a Halo 3 level: the vehicles a driver bot got stuck in (Rat's
+Nest's garages: the Warthogs and Mongooses drive into the garage's instanced
+walls and pillars, which the vehicles' searches go through), left alone by
+every bot while they stand there; once moved off (a player drove it out) or
+made again, they are tried again. And a driver whose vehicle got no more
+than 4 units in 10 s, with no enemy about, is stuck: backing off and turning
+moved it enough that the stuck count started again, and Rat's Nest's drivers
+sat in its garages 20 to 60 s. HALO_H3_BOT_VEHICLE_FAILED=0: as before, each
+bot gives up on it for 20 s */
+#define MPBOTS_VEHICLES_FAILED 16
+#define MPBOTS_VEHICLE_FAILED_MOVED 4.0f
+#define MPBOTS_VEHICLE_PROGRESS 4.0f
+#define MPBOTS_VEHICLE_PROGRESS_SECONDS 10
+static struct { long vehicle_index; real_point3d position; } mpbots_vehicles_failed[MPBOTS_VEHICLES_FAILED];
+static long mpbots_vehicles_failed_count;
+
+static boolean mpbots_vehicle_failed_rule(void)
+{
+#ifdef HALO_HALO2
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOT_VEHICLE_FAILED") && !atoi(getenv("HALO_H3_BOT_VEHICLE_FAILED"));
+	return !off && halo3_mode_active();
+#else
+	return FALSE;
+#endif
+}
+
+/* whether a vehicle failed a driver where it stands still */
+static boolean mpbots_vehicle_failed(long vehicle_index, real_point3d const *position)
+{
+	long index;
+
+	for (index = 0; index < mpbots_vehicles_failed_count; index++)
+	{
+		if (mpbots_vehicles_failed[index].vehicle_index == vehicle_index)
+			return mpbots_distance2d(&mpbots_vehicles_failed[index].position, position) < MPBOTS_VEHICLE_FAILED_MOVED;
+	}
+	return FALSE;
+}
+
+static void mpbots_vehicle_failed_add(long vehicle_index, real_point3d const *position)
+{
+	long index;
+
+	for (index = 0; index < mpbots_vehicles_failed_count; index++)
+	{
+		if (mpbots_vehicles_failed[index].vehicle_index == vehicle_index)
+			break;
+	}
+	if (index == mpbots_vehicles_failed_count)
+	{
+		if (mpbots_vehicles_failed_count >= MPBOTS_VEHICLES_FAILED)
+			return;
+		mpbots_vehicles_failed_count++;
+	}
+	mpbots_vehicles_failed[index].vehicle_index = vehicle_index;
+	mpbots_vehicles_failed[index].position = *position;
+	platform_log("mpbots: vehicle %s at (%.1f %.1f %.1f) got a driver stuck: left alone by the bots while it stands there",
+		tag_get_name(object_get(vehicle_index)->definition_index), position->x, position->y, position->z);
+}
 
 /* port, Halo 2/3 mode: a made vehicle's boarding seat (h2_vehicles.c's
 warthog_b_d ...: no driver/gunner flag, so it looked like a passenger's
@@ -3353,6 +3421,7 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.stuck_clear = 0;
 	mpbots_globals.stuck_giveups = 0;
 	mpbots_globals.stuck_vehicle = 0;
+	mpbots_vehicles_failed_count = 0;
 	mpbots_globals.climbable_surfaces = 0;
 	mpbots_globals.ladder_count = 0;
 	mpbots_globals.ladder_climbs = 0;
@@ -4064,7 +4133,8 @@ static boolean mpbots_shortcut_vehicle_near(real_point3d const *position)
 
 		if (!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) &&
 			!TEST_FLAG(vehicle->unit.flags, _unit_not_enterable_by_player_bit) && mpbots_vehicle_drivable(iterator.index) &&
-			mpbots_distance2d(&vehicle->object.position, position) < 25.0f)
+			mpbots_distance2d(&vehicle->object.position, position) < 25.0f &&
+			!(mpbots_vehicle_failed_rule() && mpbots_vehicle_failed(iterator.index, &vehicle->object.position)))
 		{
 			return TRUE;
 		}
@@ -7623,7 +7693,8 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 		if (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 			TEST_FLAG(vehicle->unit.flags, _unit_not_enterable_by_player_bit) ||
 			(iterator.index == bot->vehicle_avoid_index && now < bot->vehicle_avoid_until_tick) ||
-			!mpbots_vehicle_drivable(iterator.index))
+			!mpbots_vehicle_drivable(iterator.index) ||
+			(mpbots_vehicle_failed_rule() && mpbots_vehicle_failed(iterator.index, &vehicle->object.position)))
 		{
 			continue;
 		}
@@ -8346,6 +8417,9 @@ static void mpbots_bot_ride(struct mpbots_bot *bot, struct mpbots_tick *tick, lo
 		bot->ride_seat = mpbots_seat_kind(vehicle_index, tick->unit->unit.parent_seat_index);
 		bot->ride_tick = now;
 		bot->ride_last_position = vehicle->object.position;
+		bot->ride_progress_position = vehicle->object.position;
+		bot->ride_progress_tick = now;
+		bot->ride_progress_stuck = FALSE;
 		bot->ride_stuck_position = vehicle->object.position;
 		bot->ride_stuck_tick = now;
 		bot->ride_stuck_count = 0;
@@ -8442,6 +8516,20 @@ static void mpbots_bot_ride(struct mpbots_bot *bot, struct mpbots_tick *tick, lo
 	{
 		exit = _mpbots_exit_stuck;
 	}
+	/* (port, a Halo 3 level: a driver whose vehicle got nowhere in a while, mpbots_vehicle_failed_rule) */
+	if (driver && mpbots_vehicle_failed_rule() && now - bot->ride_progress_tick >= TICKS_PER_SECOND * MPBOTS_VEHICLE_PROGRESS_SECONDS)
+	{
+		if (now - bot->target_seen_tick > TICKS_PER_SECOND * 2 &&
+			mpbots_distance2d(&vehicle->object.position, &bot->ride_progress_position) < MPBOTS_VEHICLE_PROGRESS)
+		{
+			bot->ride_progress_stuck = TRUE;
+		}
+		bot->ride_progress_position = vehicle->object.position;
+		bot->ride_progress_tick = now;
+	}
+	/* (and out it gets, the button pressed until it is) */
+	if (driver && exit == _mpbots_exit_none && bot->ride_progress_stuck)
+		exit = _mpbots_exit_stuck;
 	if (exit == _mpbots_exit_none && mpbots_goal_on_foot(bot) && !bot->ride_turret &&
 		mpbots_distance2d(&bot->goal_point, &tick->position) < MPBOTS_VEHICLE_GOAL_EXIT)
 	{
@@ -8510,6 +8598,14 @@ static void mpbots_vehicle_got_out(struct mpbots_bot *bot, struct mpbots_tick *t
 	bot->vehicle_rest_until_tick = tick->now + TICKS_PER_SECOND * (exit == _mpbots_exit_goal ? 20 : 6);
 	if (exit == _mpbots_exit_flipped || exit == _mpbots_exit_stuck)
 		mpbots_vehicle_avoid(bot, bot->ride_vehicle_index, TICKS_PER_SECOND * 20);
+	/* (port, a Halo 3 level: stuck - every bot leaves the vehicle alone where it stands) */
+	if (exit == _mpbots_exit_stuck && mpbots_vehicle_failed_rule())
+	{
+		struct object_datum *vehicle = object_try_and_get(bot->ride_vehicle_index);
+
+		if (vehicle && !TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
+			mpbots_vehicle_failed_add(bot->ride_vehicle_index, &vehicle->object.position);
+	}
 	/* port: (a turret got off: not again a while, and none at once) */
 	if (bot->ride_turret)
 	{
