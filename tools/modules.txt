@@ -279,6 +279,7 @@ port/linux/game/halo2/h2_progress.c                                 modes/halo2 
 port/linux/game/halo2/h2_projectiles.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_ragdoll_rules.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_range.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_recoil.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_render_nodes.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_render_only.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_render_port.c                              modes/halo2       halo2

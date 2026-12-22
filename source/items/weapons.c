@@ -2979,7 +2979,7 @@ static void weapon_trigger_fire(
 			}
 		}
 
-		weapon_set_state(weapon_index, trigger_index ? _weapon_state_secondary_recoil : _weapon_state_primary_recoil, FALSE);
+		weapon_set_state(weapon_index, trigger_index ? _weapon_state_secondary_recoil : _weapon_state_primary_recoil, FALSE); HALO2({ extern void h2_recoil_fired(long, short, long); /* port: a Halo 2 weapon's climb a round (h2_recoil.c) */ h2_recoil_fired(weapon_index, trigger_index, owner_object_index); })
 
 		if (!misfired)
 		{
@@ -3641,7 +3641,7 @@ boolean weapon_update(
 			}
 		}
 
-		if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
+		HALO2({ extern void h2_recoil_update(long, short, boolean, real); extern boolean h2_burst_continues(long, short); /* port: a Halo 2 weapon's recoil fraction (h2_recoil.c) */ h2_recoil_update(weapon_index, trigger_index, (triggers_down[trigger_index] || h2_burst_continues(weapon_index, trigger_index)) && trigger->state != _trigger_locked && trigger->state != _trigger_uninitialized, trigger->error); }) if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
 		{
 			trigger->error+= trigger_definition->runtime_error_acceleration_time;
 			if (trigger->error>1.0f)
