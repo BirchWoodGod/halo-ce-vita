@@ -47,7 +47,7 @@ Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
 - Campaign: off by default. Its levels load and play, but it isn't ready.
   `HALO_H2_CAMPAIGN=1` shows **CAMPAIGN** on Halo 2's main menu.
 - The Xbox game's maps play too, not only MCC's. Halo 2 reads their own
-  textures and sounds, and MCC's files fill in what they don't have. In our
+  textures and sounds, and MCC's files, if you have them, come second. In our
   tests today, Cairo Station and Metropolis were played to the end on the
   Xbox files.
 - Windows, Mac and Linux, 64-bit. Not on Android, the 32-bit builds or the
