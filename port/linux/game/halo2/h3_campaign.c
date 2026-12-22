@@ -10439,6 +10439,14 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+/* a game type's flag, ball or bomb is never deleted here: the engine holds it by index and halts the host when one goes
+("weapon_is_flag" in object_delete). Its game type takes it home once it has lain untouched for its time: made so at once
+for one a kill volume has (INFERRED: as Halo 3's objectives do; not measured) */
+static boolean objective_item(long object_index, struct object_datum const *object)
+{
+	return object->object.type == _object_type_weapon && weapon_is_flag(object_index);
+}
+
 /* what lies in the level's recycling volume past the number it keeps -
 loose weapons and equipment, bodies no player watches - taken, every ten
 seconds as the level's script asks. Vehicles are not: one past the edge
@@ -10467,7 +10475,7 @@ static void recycling_update(void)
 				continue;
 			}
 		}
-		if (found++ < h3k.recycling_most)
+		if (objective_item(iterator.index, object) || found++ < h3k.recycling_most)
 			continue;
 		platform_log("h3 level: recycling volume %s took %s %08lx at %.1f %.1f %.1f", h3k.recycling.name,
 			tag_get_name(object->definition_index), (unsigned long)iterator.index, object->object.bounding_sphere_center.x,
@@ -10605,6 +10613,18 @@ void h3_kill_volumes_update(void)
 				p != NONE ? " (a player's)" : "");
 			unit_kill(iterator.index);
 			h3k.kills++;
+		}
+		else if (objective_item(iterator.index, object))
+		{
+			struct item_datum *item = (struct item_datum *)object;
+			long long_ago = (long)game_time_get() - 60 * 60 * TICKS_PER_SECOND;
+
+			if (item->item.last_owned_time > long_ago)
+			{
+				platform_log("h3 level: %s has %s %08lx at %.1f %.1f %.1f: its game type takes it home", h3k.volumes[k].name,
+					tag_get_name(object->definition_index), (unsigned long)iterator.index, center.x, center.y, center.z);
+				item->item.last_owned_time = long_ago;
+			}
 		}
 		else
 		{
