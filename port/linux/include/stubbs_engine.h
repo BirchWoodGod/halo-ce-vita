@@ -91,6 +91,13 @@ unit definition starts the lists afresh. Each map's, even with no player's
 input between them (the menus' map, then a level) */
 void stubbs_engine_tags_new_map(void);
 
+/* the special attack counts and each local player's body, hand and throw
+live in the game state, so a checkpoint put back or a saved game loaded has
+them as they were (game.c: game_initialize makes the room, Stubbs mode
+only; each new map starts them over) */
+void stubbs_engine_state_initialize(void);
+void stubbs_engine_state_initialize_for_new_map(void);
+
 /* a local player's input of a tick (player_control.c's
 handle_one_player_input): the hand thrown, recalled or put on a human's
 head. hand_button is the hand's bit among the player control flags (Halo's
@@ -141,6 +148,8 @@ static __inline void stubbs_engine_note_unit_definition(void const *tag_instance
 	void const *tag_cache, unsigned long tag_data_size)
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline void stubbs_engine_tags_new_map(void) { }
+static __inline void stubbs_engine_state_initialize(void) { }
+static __inline void stubbs_engine_state_initialize_for_new_map(void) { }
 static __inline void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
 	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle)
 { (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; (void)throttle; }

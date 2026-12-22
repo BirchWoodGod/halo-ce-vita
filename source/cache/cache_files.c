@@ -550,6 +550,9 @@ enum
 	/* the Japanese release's (its executable makes and protects 0x1648000
 	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
 	CACHE_FILE_JAPANESE_TAG_CACHE_SIZE = 0x1648000,
+	/* the Asia release's (its executable's, 0x167D000 bytes at the same
+	address: physical_memory_map.h) */
+	CACHE_FILE_ASIA_TAG_CACHE_SIZE = TAG_CACHE_ASIA_SIZE,
 	/* port: the Shadowrun prototype's (02.03.22.0274: tags at 0x803B0000,
 	structure bsps load to 0x81D2D000) */
 	CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE = 0x197D000,
@@ -566,6 +569,8 @@ unsigned long cache_files_build_tag_cache_size(
 	{
 	case CONTENT_MAP_BUILD_JAPANESE:
 		return CACHE_FILE_JAPANESE_TAG_CACHE_SIZE;
+	case CONTENT_MAP_BUILD_ASIA:
+		return CACHE_FILE_ASIA_TAG_CACHE_SIZE;
 	case CONTENT_MAP_BUILD_SHADOWRUN:
 	case CONTENT_MAP_BUILD_SHADOWRUN_2005:
 		return CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE;
@@ -1414,7 +1419,8 @@ boolean cache_file_header_verify(
 	checked further against its file before it is opened: ce_map_checks.c.
 	An Xbox map's tag cache is its build's (cache_files_build_tag_cache_size):
 	one of a build whose tag cache is larger than this build's (the
-	Japanese release's, on a console) cannot load, and says so */
+	Japanese release's, on a console; the Asia release's, where the data
+	folder's own maps are another release's) cannot load, and says so */
 	if (CACHE_FILE_VERSION_IS_XBOX(header->version) &&
 		cache_files_build_tag_cache_size(header->build) > cache_files_tag_cache_maximum_size(FALSE))
 	{

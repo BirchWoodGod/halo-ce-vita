@@ -2527,6 +2527,31 @@ int platform_audio_device_names(char const **names, int maximum)
 	return written;
 }
 
+/* the microphones' names (for Audio Setup's Microphone: voice.c opens the
+one audio.voice_input_device names), at most maximum; 0 without SDL's audio */
+int platform_audio_input_device_names(char const **names, int maximum)
+{
+	static char stored[32][256];
+	SDL_AudioDeviceID *devices;
+	int count = 0, index, written = 0;
+
+	if (!config_boolean("audio.enabled") || !platform_sdl_initialize())
+		return 0;
+	devices = SDL_GetAudioRecordingDevices(&count);
+	for (index = 0; devices && index < count && written < maximum && written < 32; index++)
+	{
+		char const *name = SDL_GetAudioDeviceName(devices[index]);
+
+		if (!name || !name[0])
+			continue;
+		snprintf(stored[written], sizeof(stored[written]), "%s", name);
+		names[written] = stored[written];
+		written++;
+	}
+	SDL_free(devices);
+	return written;
+}
+
 static void audio_silent_clock_start(void)
 {
 	if (audio_silent_clock)

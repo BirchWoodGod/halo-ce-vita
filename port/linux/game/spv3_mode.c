@@ -1,12 +1,15 @@
 /*
 SPV3_MODE.C
 
-An early first look at SPV3 on this engine: SPV3 is a campaign mod for Halo
-Custom Edition by the SPV3 team, played on OpenSauce (Kornner Studios). It
-is played as a map pack whose folder is maps_spv3, holding the files SPV3's
-installer puts in its maps folder (its missions' .yelo files, ui.yelo, and
-its own bitmaps.map, sounds.map and loc.map), with game.pack_menus = "spv3".
-Bring your own copy: none of its files ship.
+SPV3 mode: SPV3 is a campaign mod for Halo Custom Edition by the SPV3 team,
+played on OpenSauce (Kornner Studios). It is played as a map pack whose
+folder is maps_spv3 (assets_halo/spv3 on disk, game_assets.h), holding the
+files SPV3's installer puts in its maps folder (its missions' .yelo files,
+ui.yelo, and its own bitmaps.map, sounds.map and loc.map), with
+game.pack_menus = "spv3". The release it is checked against is SPV3 3.3.0,
+the one the setup screen's ADD SPV3 installs (port/linux/src/
+spv3_installer.c). Bring your own copy: none of its files ship, and none is
+ever sent to another player.
 
 SPV3's maps are Custom Edition caches (version 609) built with OpenSauce's
 tools: OpenSauce's header in the cache header's padding (at 0x70) asks for
@@ -20,14 +23,18 @@ reads them so:
 - every map is read with OpenSauce's tag cache size (opensauce_maps.c), as
   this mode always read them.
 
-What OpenSauce adds that the engine has no code for is passed over as Halo
-PC's engine would pass over it, and logged: its tag groups are never looked
-up, its extensions in stock tags' padding are never read, and scripts that
-call its functions are dropped one by one (hs_compile.c). Everything about a
-map is logged once, with a "spv3:" prefix in SPV3 mode (debug.txt), by
-OpenSauce's map log (opensauce_survey.c), which logs any OpenSauce map: the
-survey, the scripts the game lacks, resource misses and the loader's
-corrections.
+What OpenSauce adds is the OpenSauce module's, for any OpenSauce map
+(opensauce_map.c and the files beside it), not this file's: its script
+functions and globals (opensauce_scripts.c), post-processing
+(opensauce_postprocess.c), actor variant transforms
+(opensauce_transforms.c), unit extensions (opensauce_units.c), BSP lightmap
+and sky sets (opensauce_bsp_sets.c), and shader extensions and directional
+lightmaps (opensauce_shader_extensions.c; the bgfx renderers draw those
+two, OpenGL doesn't). What it still has no code for is passed over as Halo
+PC's engine would pass over it, and logged. Everything about a map is
+logged once, with a "spv3:" prefix in SPV3 mode (debug.txt), by OpenSauce's
+map log (opensauce_survey.c), which logs any OpenSauce map: the survey, any
+script the game lacks, resource misses and the loader's corrections.
 
 SPV3 mode keeps its profiles and saved games apart from Halo's campaign, as
 Stubbs mode does: the Xbox drives (u:\, z:\ ...) are <save root>/spv3/ while

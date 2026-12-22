@@ -45,6 +45,7 @@ int platform_display_native_size(long *width, long *height);
 int platform_refresh_rates_settable(void);
 int platform_window_sizes(long *widths, long *heights, int maximum);
 int platform_audio_device_names(const char **names, int maximum);
+int platform_audio_input_device_names(const char **names, int maximum);
 void platform_display_apply(void);
 #endif
 
@@ -62,6 +63,8 @@ enum
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
+	/* "" (the system's), then the system's microphones */
+	_kind_audio_inputs,
 	/* display.preset (Xbox, Chupathingy, Performance) and display.lighting
 	(Xbox, Enhanced, Max): CUSTOM shown once a setting it sets is the
 	player's own */
@@ -436,6 +439,7 @@ static const struct settings_row settings_rows[] =
 
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
+	{ _in_audio, "MICROPHONE", "audio.voice_input_device", _kind_audio_inputs, NULL, NULL, 0, 0 },
 #endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
@@ -689,8 +693,11 @@ static void values_of(const struct settings_row *row, struct values *values)
 		{
 			/* (display.mode's empty word, config_display_mode's: not one
 			to pick) */
+			/* (network.protocol's "opence" shows as LEGACY, the name the
+			menus give that protocol; config.toml's word stays) */
 			if (word[0])
-				values_add(values, word, NULL);
+				values_add(values, word,
+					!strcmp(row->key, "network.protocol") && !strcmp(word, "opence") ? "LEGACY" : NULL);
 		}
 		break;
 	}
@@ -740,6 +747,16 @@ static void values_of(const struct settings_row *row, struct values *values)
 		int count = platform_audio_device_names(names, MAXIMUM_VALUES - 1);
 
 		values_add(values, "default", "SYSTEM DEFAULT");
+		for (index = 0; index < count; index++)
+			values_add(values, names[index], names[index]);
+		break;
+	}
+	case _kind_audio_inputs:
+	{
+		const char *names[MAXIMUM_VALUES];
+		int count = platform_audio_input_device_names(names, MAXIMUM_VALUES - 1);
+
+		values_add(values, "", "SYSTEM DEFAULT");
 		for (index = 0; index < count; index++)
 			values_add(values, names[index], names[index]);
 		break;
@@ -1599,6 +1616,8 @@ static const struct
 	  "Adjust the effects and speech volume." },
 	{ "audio.device",
 	  "Choose the audio output device." },
+	{ "audio.voice_input_device",
+	  "The microphone voice chat listens to." },
 	{ "audio.channels",
 	  "Stereo or surround. Takes effect on restart." },
 	{ "audio.spatial",
@@ -1667,7 +1686,7 @@ static const struct
 	{ "audio.resampling",
 	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
 	{ "network.protocol",
-	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	  "Auto uses Delta where it can, and Legacy otherwise." },
 	{ "network.list_hosted_games",
 	  "List your public games without a password on the game list." },
 	{ "network.direct_ip_host",

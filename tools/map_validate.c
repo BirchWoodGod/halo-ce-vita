@@ -46,6 +46,8 @@ enum
 	TAG_CACHE_BASE_ADDRESS = 0x803A6000,
 	TAG_CACHE_SIZE = 0x1600000,
 	TAG_CACHE_MAXIMUM_SIZE = 0x1648000,
+	/* (and the Asia release's, 01.12.09.0135: the most this tool maps) */
+	TAG_CACHE_ASIA_SIZE = 0x167D000,
 
 	CACHE_FILE_HEADER_SIZE = 0x800,
 	CACHE_FILE_HEADER_SIGNATURE = 'head',
@@ -126,19 +128,19 @@ unsigned char tag_validate_claimed(void const *address);
 
 /* the tag cache a map's build is linked for, as the game has it
 (cache_files.c, cache_files_build_tag_cache_size): the Japanese release's
-01.03.14.0009 is 288 KB larger, every other build the Xbox's */
+01.03.14.0009 is 288 KB larger, the Asia release's 01.12.09.0135 500 KB
+larger, every other build the Xbox's */
 static unsigned long map_tag_cache_size(struct cache_file_header const *header)
 {
 	static char const japanese[] = "01.03.14.0009";
-	unsigned index;
+	static char const asia[] = "01.12.09.0135";
 
 	/* (the build field need not end: compared to the name's end) */
-	for (index = 0; index < sizeof(japanese); index++)
-	{
-		if (header->build[index] != japanese[index])
-			return TAG_CACHE_SIZE;
-	}
-	return TAG_CACHE_MAXIMUM_SIZE;
+	if (!memcmp(header->build, japanese, sizeof(japanese)))
+		return TAG_CACHE_MAXIMUM_SIZE;
+	if (!memcmp(header->build, asia, sizeof(asia)))
+		return TAG_CACHE_ASIA_SIZE;
+	return TAG_CACHE_SIZE;
 }
 
 static int quiet;
@@ -596,7 +598,7 @@ int main(int argc, char **argv)
 	unsigned long seed = 1;
 	int argument;
 
-	tag_cache = mmap((void *)TAG_CACHE_BASE_ADDRESS, TAG_CACHE_MAXIMUM_SIZE, PROT_READ | PROT_WRITE,
+	tag_cache = mmap((void *)TAG_CACHE_BASE_ADDRESS, TAG_CACHE_ASIA_SIZE, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (tag_cache != (unsigned char *)TAG_CACHE_BASE_ADDRESS)
 	{

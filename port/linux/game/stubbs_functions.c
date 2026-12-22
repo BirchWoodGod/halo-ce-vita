@@ -511,31 +511,27 @@ fill it again). (objects_cannot_lose_regions <objects> <boolean>): his
 regions (an arm) stay on however hurt. (objects_cannot_be_finished
 <objects> <boolean>) and (objects_cannot_be_possessed <objects> <boolean>):
 no brains eaten, no hand on his head (stubbs_horde.c, stubbs_possession.c).
-Kept here by object index, outside the game state: a saved game loaded
-later forgets them, as it does the scripts' other asides. A new map (its
-time starting over) clears them. */
+Kept by object index in the game state (Stubbs mode only, allocated with
+the activation list below), so a checkpoint put back or a saved game loaded
+has them as they were when it was made. A new map clears them. An object
+gone gives its slot back. */
 
 enum
 {
 	MAXIMUM_STUBBS_OBJECT_FLAGS = 64,
 };
 
-static struct
+struct stubbs_object_flag_list
 {
-	long object_index;
-	unsigned long flags;
-} stubbs_object_flags[MAXIMUM_STUBBS_OBJECT_FLAGS];
-static long stubbs_object_flags_time = -1;
+	struct
+	{
+		long object_index;
+		unsigned long flags; /* (none: a free slot) */
+	} entries[MAXIMUM_STUBBS_OBJECT_FLAGS];
+};
 
-static void stubbs_object_flags_forget_old(
-	void)
-{
-	long time = game_time_get();
-
-	if (time < stubbs_object_flags_time)
-		memset(stubbs_object_flags, 0, sizeof(stubbs_object_flags));
-	stubbs_object_flags_time = time;
-}
+static struct stubbs_object_flag_list *stubbs_object_flags;
+static boolean stubbs_object_flags_full_logged;
 
 static void stubbs_object_flag_set(
 	long object_index,
@@ -544,21 +540,37 @@ static void stubbs_object_flag_set(
 {
 	long index, free_index = NONE;
 
-	stubbs_object_flags_forget_old();
+	if (!stubbs_object_flags || object_index == NONE)
+		return;
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
 		{
-			SET_FLAG(stubbs_object_flags[index].flags, bit, set);
+			SET_FLAG(stubbs_object_flags->entries[index].flags, bit, set);
 			return;
 		}
-		if (!stubbs_object_flags[index].flags && free_index == NONE)
+		/* (an object gone: its slot is free again) */
+		if (stubbs_object_flags->entries[index].flags &&
+			!object_try_and_get(stubbs_object_flags->entries[index].object_index))
+		{
+			stubbs_object_flags->entries[index].flags = 0;
+		}
+		if (!stubbs_object_flags->entries[index].flags && free_index == NONE)
 			free_index = index;
 	}
-	if (set && free_index != NONE)
+	if (!set)
+		return;
+	if (free_index != NONE)
 	{
-		stubbs_object_flags[free_index].object_index = object_index;
-		stubbs_object_flags[free_index].flags = FLAG(bit);
+		stubbs_object_flags->entries[free_index].object_index = object_index;
+		stubbs_object_flags->entries[free_index].flags = FLAG(bit);
+	}
+	else if (!stubbs_object_flags_full_logged)
+	{
+		stubbs_object_flags_full_logged = TRUE;
+		stubbs_mode_log("the scripts' object flags are full (%d objects): one more is not kept",
+			MAXIMUM_STUBBS_OBJECT_FLAGS);
 	}
 }
 
@@ -569,13 +581,15 @@ boolean stubbs_functions_object_cannot(
 {
 	long index;
 
-	if (object_index == NONE || !game_in_progress())
+	if (!stubbs_object_flags || object_index == NONE || !game_in_progress())
 		return FALSE;
-	stubbs_object_flags_forget_old();
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
-			return TEST_FLAG(stubbs_object_flags[index].flags, what) ? TRUE : FALSE;
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
+		{
+			return TEST_FLAG(stubbs_object_flags->entries[index].flags, what) ? TRUE : FALSE;
+		}
 	}
 	return FALSE;
 }
@@ -1103,6 +1117,9 @@ void stubbs_functions_activation_initialize(
 	stubbs_activations = game_state_malloc("stubbs activations", "list", sizeof(*stubbs_activations));
 	csmemset(stubbs_activations, 0, sizeof(*stubbs_activations));
 	stubbs_mode_log("the objects' activation list: %d entries in the game state", MAXIMUM_STUBBS_ACTIVATIONS);
+	/* (and what the scripts say an object cannot do) */
+	stubbs_object_flags = game_state_malloc("stubbs object flags", "list", sizeof(*stubbs_object_flags));
+	csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
 }
 
 void stubbs_functions_activation_initialize_for_new_map(
@@ -1110,6 +1127,9 @@ void stubbs_functions_activation_initialize_for_new_map(
 {
 	if (stubbs_activations)
 		stubbs_activations->count = 0;
+	if (stubbs_object_flags)
+		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+	stubbs_object_flags_full_logged = FALSE;
 }
 
 void stubbs_functions_activation_pvs(
