@@ -539,10 +539,12 @@ port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, a
 after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
 enum { H3M_MAIN_FIRST = 1 };
 /* (the rows listed: MATCHMAKING and THEATER are left off - no Xbox LIVE and no film list here, so each only led to a
-screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's) */
-static short const h3m_main_shown[] = { 0, 1, 3, 4 };
-/* (SWITCH LOBBY's rows, the same two left off: the lobbies' numbers) */
-static short const h3m_lobbies_shown[] = { 0, 2, 3 };
+screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's.
+FORGE (4) is left off too: its START FORGE opens Halo: CE's editor, not Halo 3's. It returns here, and in
+h3m_lobbies_shown, when Halo 3 Forge exists) */
+static short const h3m_main_shown[] = { 0, 1, 3 };
+/* (SWITCH LOBBY's rows, the same three left off: the lobbies' numbers) */
+static short const h3m_lobbies_shown[] = { 0, 2 };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },

@@ -1339,7 +1339,7 @@ static void modes_find(void)
 	int count, entry;
 
 	launcher.mode_count = launcher.installed_modes = 0;
-	mode_add("vanilla", "Vanilla Halo", "XBX", "maps", 1);
+	mode_add("vanilla", "Halo", "XBX", "maps", 1);
 	count = root_folder_names(names, 128);
 	for (entry = 0; entry < count; entry++)
 	{
