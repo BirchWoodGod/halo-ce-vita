@@ -1381,13 +1381,43 @@ static void bitmap_draw(struct h3fu_bitmap const *b, float top, float left, floa
 		argb_of(argb), blend_function_of(b->blend));
 }
 
+/* (engine_text_draw, its draw mode set) breaks text into lines no wider than width, each at its last space that fits:
+draw_string.c looks for no words in a wide string, so its own wrap cuts them */
+static void engine_text_wrap(wchar_t const *text, short width, wchar_t *wrapped)
+{
+	rectangle2d open = { 0, 0, 480, 16000 }, bounds, cursor;
+	long i, start = 0, last_space = NONE;
+
+	for (i = 0; text[i] && i < H3FU_TEXT - 1; i++)
+	{
+		wrapped[i] = text[i] == '\n' ? '\r' : text[i];
+		wrapped[i + 1] = 0;
+		if (wrapped[i] == '\r')
+			start = i + 1, last_space = NONE;
+		else if (wrapped[i] == ' ')
+			last_space = i;
+		else if (last_space != NONE)
+		{
+			draw_unicode_string_compute_bounds(&open, wrapped + start, &bounds, &cursor);
+			if (bounds.x1 - bounds.x0 >= width)
+			{
+				wrapped[last_space] = '\r';
+				start = last_space + 1;
+				last_space = NONE;
+			}
+		}
+	}
+	wrapped[i] = 0;
+}
+
 /* a line in this engine's interface font (a character Halo 3's fonts lack) */
-static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
+static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification, boolean one_line)
 {
 	long font = interface_get_tag_index(_interface_font_terminal);
 	long system_font = interface_get_tag_index(_interface_font_system);
 	real_argb_color color;
 	rectangle2d r;
+	wchar_t wrapped[H3FU_TEXT];
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
 
 	if (system_font != NONE)
@@ -1403,6 +1433,11 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	if (!one_line)
+	{
+		engine_text_wrap(text, (short)(r.x1 - r.x0), wrapped);
+		text = wrapped;
+	}
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
 
@@ -1447,7 +1482,7 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *a
 	if (font == NONE)
 	{
 		engine_text_draw(text, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
-			h3fu_top + h3fu_scale * bottom, argb, justification);
+			h3fu_top + h3fu_scale * bottom, argb, justification, (flags & FLAG(18)) != 0);
 		return;
 	}
 	for (start = 0; start < n; line++)
