@@ -8576,8 +8576,9 @@ gel and duration) */
 #endif
 	}
 	/* (put NAME n x y: the prop stood on the ground there; ram x y yaw
-speed: player 0's vehicle (else the nearest Warthog) put on the ground
-there facing yaw degrees, moving at speed m/s - it coasts) */
+speed: player 0's vehicle (else the nearest Warthog to the player, or to
+x y with no player) put on the ground there facing yaw degrees, moving at
+speed m/s - it coasts) */
 	else if (!strcmp(word, "put") || !strcmp(word, "ram"))
 	{
 		boolean ram = !strcmp(word, "ram");
@@ -8602,14 +8603,20 @@ there facing yaw degrees, moving at speed m/s - it coasts) */
 				target_index = target->object.parent_object_index;
 				target = object_try_and_get(target_index);
 			}
-			else if (target)
+			else
 			{
 				/* (not riding: the nearest vehicle to it, empty - no driver to
-				brake it) */
+				brake it; with no player here, a dedicated host's, the nearest
+				to x y) */
 				struct object_iterator iterator;
 				struct object_datum *vehicle;
 				real nearest = 1e9f;
-				real_point3d from = target->object.position;
+				real_point3d from;
+
+				if (target)
+					from = target->object.position;
+				else
+					from.x = x, from.y = y, from.z = 0.f;
 
 				target = NULL;
 				object_iterator_new(&iterator, _object_mask_vehicle, 0);
