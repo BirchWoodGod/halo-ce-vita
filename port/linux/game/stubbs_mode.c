@@ -1097,11 +1097,14 @@ static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0
 static struct stubbs_element_layout const stubbs_collision_permutation = { 0x20, 0x80, stubbs_collision_permutation_copies, 1 };
 
 /* a scenario's cutscene titles: Stubbs's are 0x104 bytes, Halo's 0x60, the
-same through the fade times (0x50), Stubbs adding a bitmap and more (found
-in the map data: the elements' names are 0x104 apart) */
+same through the fade times (0x50). Stubbs's then has a bitmap reference at
+0x50, and the rest is zero in every retail map: a title with a bitmap and no
+text is a picture drawn over the screen (a10's newspaper, the film
+countdown's frames). The reference goes in Halo's unused bytes at 0x50
+(cinematics.c draws it) */
 static struct stubbs_copy const stubbs_cutscene_title_copies[] =
 {
-	{ 0x00, 0x00, 0x50 },
+	{ 0x00, 0x00, 0x60 },
 };
 static struct stubbs_element_layout const stubbs_cutscene_title = { 0x60, 0x104, stubbs_cutscene_title_copies, 1 };
 
