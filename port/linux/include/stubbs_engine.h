@@ -178,6 +178,7 @@ static __inline void stubbs_engine_special_attack_set_count(long unit_index, sho
 { (void)unit_index; (void)special_attack; (void)count; }
 static __inline void stubbs_engine_player_move_origin(long from_unit_index, long to_unit_index)
 { (void)from_unit_index; (void)to_unit_index; }
+static __inline long stubbs_engine_player_origin_unit(long player_index) { (void)player_index; return NONE; }
 struct animation_state;
 static __inline void stubbs_engine_animation_effect(long object_index, long animation_graph_index,
 	struct animation_state const *state)
