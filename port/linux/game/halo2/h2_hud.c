@@ -282,6 +282,7 @@ static void h2_hud_pictures_let_go(void);
 void h2_hud_map_unloaded(void)
 {
 	h2_hud_pictures_let_go();
+	h2_font_atlases_let_go();
 	if (h2_hud_loaded.count)
 		platform_log("h2 hud: %ld textures (%lu KB) let go with the map", h2_hud_loaded.count, h2_hud_loaded.bytes / 1024);
 	h2_hud_loaded_discard();
@@ -1811,6 +1812,102 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 	h2_hud_font_flush();
 }
 
+/* ---------- the text widgets in Halo 2's own fonts
+
+The text widgets of Halo 2's HUDs all name the default font (their font
+fields 0, every nhdt of the MCC files read): the HUD message font, Conduit.
+Their text is drawn in it from the player's font files at the display's
+pixels (h2_font_atlas_get: the family's size nearest the screen's, a texel
+a pixel), every glyph on whole pixels. Without the font files: the stroke
+font. */
+enum
+{
+	/* (font_table.txt's lines: Halo 2's font ids) */
+	H2_HUD_FONT_SPLIT_SCREEN_MESSAGE = 5,
+	H2_HUD_FONT_FULL_SCREEN_MESSAGE = 6,
+};
+
+/* a text in font `table_index` (its baseline at y, justified at x: 0
+left, 1 centred, 2 right) at the HUD's scale: FALSE not drawn (no font).
+(The HUD's units are the 480 lines' (h2_hud_view_scale); the font is made
+at the display's pixels, halo_screen_pixel_scale, and each glyph put on
+the display's whole pixels) */
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+float halo_screen_pixel_scale(void);
+#else
+#define halo_screen_pixel_scale() 1.0f
+#endif
+
+static boolean h2_hud_text_draw(long table_index, char const *text, real x, real baseline, real scale, long justification, pixel32 color)
+{
+	struct bitmap_data *page = NULL;
+	real pixels = (real)halo_screen_pixel_scale(), unit;
+	struct h2_font_atlas const *atlas;
+	char const *c;
+	real width = 0.0f, pen, line;
+
+	if (!(pixels > 0.0f && pixels < 16.0f))
+		pixels = 1.0f;
+	unit = 1.0f / pixels;
+	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
+		return FALSE;
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+
+		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
+			width += atlas->glyphs[k].advance;
+	}
+	/* (the display's pixels from here on) */
+	x *= pixels;
+	if (justification == 2)
+		x -= width;
+	else if (justification == 1)
+		x -= 0.5f * width;
+	pen = h2_hud_floor(x + 0.5f);
+	line = h2_hud_floor(baseline * pixels + 0.5f);
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+		struct h2_font_atlas_glyph const *g;
+		real gx, gy;
+
+		if (k < 0 || k >= H2_FONT_ATLAS_GLYPHS)
+			continue;
+		g = &atlas->glyphs[k];
+		if (g->width)
+		{
+			gx = h2_hud_floor(pen + g->origin_x + 0.5f);
+			gy = line - h2_hud_floor(g->origin_y + 0.5f);
+			h2_hud_quad_blend(page, gx * unit, gy * unit, (gx + (real)g->width) * unit, (gy + (real)g->height) * unit,
+				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
+				(real)(g->y + g->height) / (real)atlas->height, color, 0);
+		}
+		pen += g->advance;
+	}
+	return TRUE;
+}
+
+/* (the stroke font's places and sizes, measured on MCC's frames) a text
+widget's text in Halo 2's HUD font - its widgets' "default", the font
+table's full screen HUD message font (its split screen one for a split
+screen) - its capitals `cap` units tall, their top at `cap_top`: FALSE not
+drawn */
+static boolean h2_hud_text_draw_capped(char const *text, real x, real cap_top, real cap, real scale, long justification, pixel32 color)
+{
+	long font = local_player_count() > 1 ? H2_HUD_FONT_SPLIT_SCREEN_MESSAGE : H2_HUD_FONT_FULL_SCREEN_MESSAGE;
+	static real caps[2] = { -1.0f, -1.0f };
+	real *font_cap = &caps[font == H2_HUD_FONT_FULL_SCREEN_MESSAGE];
+
+	/* (the font at the size whose capitals are `cap`: its own capitals'
+	height read once) */
+	if (*font_cap < 0.0f)
+		*font_cap = h2_font_cap_height(font);
+	if (*font_cap <= 0.0f)
+		return FALSE;
+	return h2_hud_text_draw(font, text, x, cap_top + cap * scale, scale * cap / *font_cap, justification, color);
+}
+
 /* a scoreboard's string (the variant's name, the time left) in this
 engine's HUD font, justified at the widget's point */
 static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widget const *f, struct h2_hud_state const *state)
@@ -1857,8 +1954,13 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	if (!text[0])
 		return;
 	h2_hud_point(local_player_index, f, &point, &scale);
-	/* (the scoreboard's: the stroke font, 20 units of cap height, its top
-	about 11 units under the widget's point, its right edge 3.5 in - the owner's frames) */
+	/* (the scoreboard's: 20 units of cap height, its top about 11 units
+	under the widget's point, its right edge 3.5 in - the owner's frames) */
+	if (h2_hud_text_draw_capped(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale,
+		20.0f, scale, f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1)))
+	{
+		return;
+	}
 	h2_hud_font_draw(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale, 20.0f * scale,
 		f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1), 0.14f);
 }
@@ -1909,6 +2011,11 @@ static void h2_hud_draw_text(short local_player_index, struct h2_hud_widget cons
 
 		real row = f->text_input == H2_HUD_TEXT_OTHER_SCORE ? 36.0f : 0.0f;
 
+		if (h2_hud_text_draw_capped(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
+			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, score ? 20.0f : 22.4f, scale, f->justification, color))
+		{
+			return;
+		}
 		h2_hud_font_draw(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
 			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, (score ? 20.0f : 22.4f) * scale, f->justification, color, 0.0f);
 	}

@@ -29,4 +29,42 @@ font `font_index`, remade here; 0 where it is not */
 real h2_font_file_scale(long font_index);
 unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, short *units);
 
+/* (h2_hud.c) font `table_index` of the player's font table (font_table.txt)
+at `scale` screen pixels a pixel of MCC's fonts: its characters 32..126
+made from the family's size nearest the screen's, resampled to it - a
+texel a screen pixel -, on one white page (bgra, width x height, the
+coverage its alpha; the caller frees it); metrics in screen pixels */
+enum
+{
+	H2_FONT_ATLAS_WIDTH = 512,
+	H2_FONT_ATLAS_GLYPHS = 95,
+};
+
+struct h2_font_atlas_glyph
+{
+	short x, y, width, height;      /* (on the page; width 0: none drawn) */
+	real advance, origin_x, origin_y; /* (the left from the pen, the top above the baseline) */
+};
+
+struct h2_font_atlas
+{
+	unsigned char *bgra;
+	short width, height;
+	real scale;                     /* (the screen's pixels a pixel of the file made from) */
+	real ascent, descent;
+	char file[80];
+	struct h2_font_atlas_glyph glyphs[H2_FONT_ATLAS_GLYPHS];
+};
+
+boolean h2_font_atlas_make(long table_index, real scale, struct h2_font_atlas *atlas);
+/* (h2_hud.c, h2_menu.c) the font made by h2_font_atlas_make at that scale
+(the first time; the least used of those made let go for a new one), its
+page *page: NULL none (no font files, or HALO_H2_SHARP_FONTS=0) */
+struct bitmap_data;
+struct h2_font_atlas const *h2_font_atlas_get(long table_index, real scale, struct bitmap_data **page);
+/* (a map's tags let go) every page made */
+void h2_font_atlases_let_go(void);
+/* font `table_index`'s capitals' height (its H's) in MCC's pixels; 0 none */
+real h2_font_cap_height(long table_index);
+
 #endif
