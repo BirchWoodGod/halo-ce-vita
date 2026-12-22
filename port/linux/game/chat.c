@@ -2552,6 +2552,14 @@ enum
 	/* the lines' left edge, and their bottom above the screen's bottom (in
 	the HUD's units: the motion sensor's left edge, and above its top) */
 	CHAT_LEFT = 4,
+	/* over the carnage report: below its rule (its prompt's line starts at
+	410), from its left to short of its prompt, up from the window's
+	bottom */
+	CHAT_REPORT_LEFT = 24,
+	CHAT_REPORT_RIGHT = 300,
+	CHAT_REPORT_GAP = 12,
+	CHAT_REPORT_TOP = 410,
+	CHAT_REPORT_ABOVE_BOTTOM = 8,
 	CHAT_ABOVE_BOTTOM = 92,
 	/* the lines end this short of the screen's middle */
 	CHAT_SHORT_OF_MIDDLE = 32,
@@ -2826,7 +2834,33 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 	return top;
 }
 
+/* whether the carnage report is up: the scores coming up, then shown
+(game_engine_post_rasterize_post_game draws it over the HUD) */
+static boolean carnage_report_up(void)
+{
+	return game_engine_running() && game_engine_postgame_mode() >= 2;
+}
+
+static void draw_lines(short local_player_index, boolean report);
+
 void chat_draw(short local_player_index)
+{
+	/* (the carnage report covers the HUD: chat_draw_report draws them over
+	it instead) */
+	if (!carnage_report_up())
+		draw_lines(local_player_index, FALSE);
+}
+
+void chat_draw_report(void)
+{
+	if (carnage_report_up())
+		draw_lines(local_player_get_next(NONE), TRUE);
+}
+
+/* the lines over the HUD (the lower left, above the motion sensor, short of
+the middle), or over the carnage report (below its rule, left of its
+prompt, where it draws nothing) */
+static void draw_lines(short local_player_index, boolean report)
 {
 	long font_index = hud_get_font_index();
 	struct font_header *font;
@@ -2839,8 +2873,8 @@ void chat_draw(short local_player_index)
 
 	/* (not over a menu: the pause menu, the pregame's; nor under the
 	lobby, which draws them over itself, chat_draw_overlay) */
-	if (local_player_index != local_player_get_next(NONE) || font_index == NONE || !chat_role() ||
-		ui_widgets_active_for_local_player(local_player_index))
+	if (local_player_index == NONE || local_player_index != local_player_get_next(NONE) || font_index == NONE ||
+		!chat_role() || (!report && ui_widgets_active_for_local_player(local_player_index)))
 	{
 		return;
 	}
@@ -2856,6 +2890,20 @@ void chat_draw(short local_player_index)
 	area.y0 = (short)(window.y0 - render.camera.viewport_bounds.y0);
 	area.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
 	bottom = (short)(area.y1 - CHAT_ABOVE_BOTTOM);
+	if (report)
+	{
+		short top, prompt_bottom, prompt_left, prompt_right, split;
+
+		/* (the report's own units, the menus' 640 by 480: it is drawn
+		in the window past the players', render_nonplayer_frame) */
+		area.x0 = CHAT_REPORT_LEFT;
+		area.x1 = CHAT_REPORT_RIGHT;
+		if (game_engine_postgame_prompt(&top, &prompt_bottom, &prompt_left, &prompt_right, &split))
+			area.x1 = (short)MIN(area.x1, prompt_left - CHAT_REPORT_GAP);
+		area.y0 = CHAT_REPORT_TOP;
+		area.y1 = 480;
+		bottom = (short)(area.y1 - CHAT_REPORT_ABOVE_BOTTOM);
+	}
 	/* (network co-op draws them through cinematics, hud_draw_screen: kept
 	above the letterbox's bottom bar, an eighth of the view at its fullest,
 	which is drawn over the HUD) */
@@ -2973,9 +3021,13 @@ void chat_draw(short local_player_index)
 			if (age > time)
 				alpha = 1.0f - (real)(age - time) / (real)FADE_TIME;
 		}
+		/* (the report's space below its rule holds a few lines: none drawn
+		past its top) */
+		if (report && bottom - line_height < area.y0)
+			break;
 		bottom = draw_entry(font_index, line_height, entry, &area, bottom, alpha, FALSE);
 		shown++;
-		if (bottom < area.y0 + line_height * 4)
+		if (!report && bottom < area.y0 + line_height * 4)
 			break;
 	}
 	rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);

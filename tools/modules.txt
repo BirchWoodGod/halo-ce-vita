@@ -307,6 +307,7 @@ port/linux/game/menu_screens.c                                      ui          
 port/linux/game/menu_settings.c                                     ui                port-game
 port/linux/game/menu_style.c                                        ui                port-game
 port/linux/game/menu_tags.c                                         ui                port-game
+port/linux/game/mod_hud_pictures.c                                  content           port-game
 port/linux/game/mod_sounds.c                                        content           port-game
 port/linux/game/moderation_screen.c                                 online-core       port-game
 port/linux/game/modern_lighting_scene.c                             render            port-game

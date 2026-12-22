@@ -15,6 +15,10 @@ void chat_update(void);
 /* over the HUD of a local player (hud.c): the recent lines, the line
 being typed, the log */
 void chat_draw(short local_player_index);
+/* ... over the carnage report, which covers the players' views
+(render.c's render_nonplayer_frame, after the report is drawn): the same
+lines below its rule, left of its prompt */
+void chat_draw_report(void);
 
 /* the same lines in the overlay, in the area left to right, top to bottom
 (the menus' 640x480 units, the lines up from its bottom), for the lobby

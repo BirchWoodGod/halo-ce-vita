@@ -1,5 +1,5 @@
 # windows64_cc: $windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1361 units, 22 sets of flags (tools/compile_flags.py)
+# 1362 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_BGFX -Ibuild\bgfx\bgfx\include -Ibuild\bgfx\bx\include -Ibuild\bgfx\bgfx\3rdparty\glslang -Ibuild\bgfx\bgfx\3rdparty\spirv-cross -Ibuild\bgfx\bgfx\3rdparty\khronos
   build\windows64\generated\hud_hires_assets.c -> build\windows64\obj\build\windows64\generated\hud_hires_assets.o
@@ -717,6 +717,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\menu_settings.c -> build\windows64\obj\port\linux\game\menu_settings.o
   port\linux\game\menu_style.c -> build\windows64\obj\port\linux\game\menu_style.o
   port\linux\game\menu_tags.c -> build\windows64\obj\port\linux\game\menu_tags.o
+  port\linux\game\mod_hud_pictures.c -> build\windows64\obj\port\linux\game\mod_hud_pictures.o
   port\linux\game\mod_sounds.c -> build\windows64\obj\port\linux\game\mod_sounds.o
   port\linux\game\moderation_screen.c -> build\windows64\obj\port\linux\game\moderation_screen.o
   port\linux\game\modern_lighting_scene.c -> build\windows64\obj\port\linux\game\modern_lighting_scene.o

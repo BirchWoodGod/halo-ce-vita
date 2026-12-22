@@ -1,5 +1,5 @@
 # android_guest_cc: $android_guest_cc -MMD -MF $out.d $cflags -S $in -o $out.darwin.s && $python tools/android_asm_convert.py $out.darwin.s $out.s && $android_guest_cc --target=aarch64-linux-android -c $out.s -o $out
-# 1849 units, 10 sets of flags (tools/compile_flags.py)
+# 1850 units, 10 sets of flags (tools/compile_flags.py)
 
 flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target-os-macros -D__linux__=1 -D__unix__=1 -DHALO_ANDROID=1 -mcpu=cortex-a53 -nostdinc -fshort-wchar -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -femulated-tls -mllvm -aarch64-neon-syntax=generic -ffp-contract=off -O2 -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -w -include port/linux/include/halo_linux_prefix.h -include build/linux/platform_msvc_semantics.h -Iport/linux/src -Iport/linux/include -Iport/android/guest/runtime -Iport/android/include -Iport/third_party/tomlc17 -Iport/third_party/expat -Iport/third_party/kcp -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Isource -Isource/cseries -Ibuild/android/third_party/SDL3/include -Ibuild/android/guest/gl_include -isystem build/android/guest/libc_include -isystem port/android/guest/libc/arch/arm64_32 -isystem build/android/third_party/musl-1.2.5/arch/generic -isystem build/android/third_party/musl-1.2.5/include -idirafter port/android/guest/compat/include -idirafter port/include/xdk -DHALO_BINK_FFMPEG -Ibuild/android/ffmpeg-guest/src -Ibuild/android/ffmpeg-guest/build
   build/android/guest/gen/hud_hires_assets.c -> build/android/guest/obj/guest/gen/hud_hires_assets.o
@@ -343,6 +343,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/menu_settings.c -> build/android/guest/obj/port/linux/game/menu_settings.o
   port/linux/game/menu_style.c -> build/android/guest/obj/port/linux/game/menu_style.o
   port/linux/game/menu_tags.c -> build/android/guest/obj/port/linux/game/menu_tags.o
+  port/linux/game/mod_hud_pictures.c -> build/android/guest/obj/port/linux/game/mod_hud_pictures.o
   port/linux/game/mod_sounds.c -> build/android/guest/obj/port/linux/game/mod_sounds.o
   port/linux/game/moderation_screen.c -> build/android/guest/obj/port/linux/game/moderation_screen.o
   port/linux/game/modern_lighting_scene.c -> build/android/guest/obj/port/linux/game/modern_lighting_scene.o
