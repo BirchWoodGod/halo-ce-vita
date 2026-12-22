@@ -223,16 +223,20 @@ static void spv3_level_missing_text(
 missing a level, or another version's ui.yelo beside these levels): the
 player is told in the game's own error dialog. The name was only dropped
 before, with a line in the log, and the menus waited on LOADING for a level
-that never came */
+that never came. The menus start again from the top (the main menu loaded
+again, as a map that doesn't load goes back to it: main.c), so the player
+isn't left on LOADING once the dialog is closed */
 static void spv3_level_missing(
 	char const *file)
 {
 	void display_error_text_deferred(wchar_t const *text, short local_player_index);
+	void main_goto_main_menu(void);
 	/* (the dialog reads it after this returns) */
 	static wchar_t text[160];
 
 	spv3_level_missing_text(file, text, (long)NUMBEROF(text));
 	display_error_text_deferred(text, NONE);
+	main_goto_main_menu();
 }
 
 boolean spv3_mode_level_name(
