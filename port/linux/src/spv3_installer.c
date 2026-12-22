@@ -65,6 +65,9 @@ void platform_log(const char *format, ...);
 #include <string.h>
 #include <unistd.h>
 #include "../game/content_bytes.h"
+#ifndef HALO_SPV3_INSTALLER_STANDALONE
+#include "../game/content_sha256.h" /* a known Lua file's, spv3_installer_known_lua */
+#endif
 #include "../game/game_assets.h"
 
 /* (SPV3's folder: assets_halo/spv3, game_assets.h) */
@@ -146,6 +149,10 @@ struct spv3_file
 	const char *target;
 	unsigned long long size;
 	unsigned long crc;
+	/* a Lua file's SHA-256 (64 hex digits; NULL for the rest): what
+	spv3_installer_known_lua goes by. Of each file as the release unpacks
+	it, at the size and CRC-32 the release's manifest gives */
+	const char *sha256;
 };
 
 /* an entry of the release's data folder */
@@ -193,55 +200,104 @@ goes under the data folder, its size and CRC-32 */
 static const struct spv3_file spv3_files[] =
 {
 #ifndef HALO_SPV3_INSTALLER_STANDALONE
-	{ "1da11bd2-6292-47e7-9b3d-efd1266d890c", "lua/spv3/modules/CMT/DEPRECATED/armor_abilities.lua", 6741UL, 0xe8e23f1eUL },
-	{ "89c7f4ad-61b1-4daa-91f8-0e174a6cdc2a", "lua/spv3/modules/CMT/DEPRECATED/armor_ability/camo.lua", 1033UL, 0xecf8d1a8UL },
-	{ "16e51780-c39e-43a1-9d33-0dc49f9c37b1", "lua/spv3/modules/CMT/DEPRECATED/armor_ability/visr.lua", 1490UL, 0xcd823820UL },
-	{ "91e9e27a-b891-4587-9d32-de0e1b4471e7", "lua/spv3/modules/CMT/hud.lua", 458UL, 0x7b0e062aUL },
-	{ "9b87b381-328f-4438-a5f0-4045bd45a6db", "lua/spv3/modules/CMT/hud/motion_tracker.lua", 288UL, 0xaca5dedbUL },
-	{ "9fa1b958-280a-4f7a-b4c9-7929799da1e8", "lua/spv3/modules/CMT/init.lua", 425UL, 0xb0d5bcaeUL },
-	{ "02560dd9-a64c-45d8-812e-507ee5c98106", "lua/spv3/modules/CMT/level.lua", 1245UL, 0x7ad78a84UL },
-	{ "a23a454a-c9fe-4b46-91b1-4cbe530726d0", "lua/spv3/modules/CMT/players.lua", 94UL, 0xeb48b6aaUL },
-	{ "1bfe376a-1bdc-40af-a755-518313019a8f", "lua/spv3/modules/CMT/players/fp_legs.lua", 14131UL, 0x352df7bcUL },
-	{ "23aed372-8db9-4a8f-bb32-a2eb4e65cca9", "lua/spv3/modules/CMT/post_processing.lua", 15674UL, 0xb136bafbUL },
-	{ "166c63f3-308e-43a9-9217-69ffa4feef61", "lua/spv3/modules/CMT/skulls.lua", 453UL, 0xe4d0af81UL },
-	{ "1ee4e480-60a0-4e7a-be25-3fe8737a8eaa", "lua/spv3/modules/CMT/skulls/mythic.lua", 635UL, 0x1301d34bUL },
-	{ "54302b0b-b9a3-40b7-8679-ef81ee4c68b6", "lua/spv3/modules/CMT/skulls/tilt.lua", 631UL, 0x01adfde6UL },
-	{ "d3f5fc1b-c53e-4ef7-a5ad-e327946bea8b", "lua/spv3/modules/CMT/vehicles.lua", 0UL, 0x00000000UL },
-	{ "642f2bf6-087b-425d-8751-f5a3bb19a0df", "lua/spv3/modules/CMT/weapons.lua", 41UL, 0x96f53972UL },
-	{ "3aa86e7d-00b9-4f13-a227-0da86a333495", "lua/spv3/modules/CMT/weapons/rocket_launcher.lua", 4347UL, 0xb1f39c07UL },
-	{ "eb73fc6d-b24d-4fa6-850c-1826a9471e56", "lua/spv3/modules/JSON.lua", 63243UL, 0xed41ceeeUL },
-	{ "ca07d2db-d670-465a-9828-9d652b39ea1f", "lua/spv3/modules/class/init.lua", 1128UL, 0x03807aa6UL },
-	{ "7ee2a6c1-cdcd-445b-b3f6-b1baf065f61d", "lua/spv3/modules/halo_classes/init.lua", 7987UL, 0xc6d0861cUL },
-	{ "937aeab1-1d54-41b3-8114-23efcbed4115", "lua/spv3/modules/halo_classes/objects.lua", 1985UL, 0x1a14326eUL },
-	{ "5e94b6da-8551-47e4-86f0-f624724002bb", "lua/spv3/modules/halo_classes/objects/biped.lua", 6900UL, 0x5ef7ef29UL },
-	{ "4609bd5c-cd32-4d5e-ac7f-4261bccfa41f", "lua/spv3/modules/halo_classes/objects/device.lua", 1790UL, 0xac9bbfcbUL },
-	{ "4e1c16d5-afdb-4a69-b949-e9b6f845da9a", "lua/spv3/modules/halo_classes/objects/device_control.lua", 280UL, 0x340d36a6UL },
-	{ "d483d371-19b6-4344-be64-ab11f2bcdf41", "lua/spv3/modules/halo_classes/objects/device_machine.lua", 477UL, 0x57317bd8UL },
-	{ "290522c5-ae73-47dd-b9f0-11ae5c609381", "lua/spv3/modules/halo_classes/objects/equipment.lua", 1919UL, 0x24a2185bUL },
-	{ "9b6cf07f-2095-404f-9581-843d9cb07dd1", "lua/spv3/modules/halo_classes/objects/garbage.lua", 265UL, 0x919f9ea8UL },
-	{ "5f6a2085-cf2d-47ab-9648-48391f997d26", "lua/spv3/modules/halo_classes/objects/item.lua", 1729UL, 0x9fc47947UL },
-	{ "34aed48d-0765-4ee9-a350-2714353f7a99", "lua/spv3/modules/halo_classes/objects/light_fixture.lua", 476UL, 0x31c9a8d1UL },
-	{ "ae6e8f12-1d53-432b-91d1-937578f62464", "lua/spv3/modules/halo_classes/objects/object.lua", 28878UL, 0xd4ad2b76UL },
-	{ "97840c21-fe81-4aa1-b978-c1c2cc03eb4b", "lua/spv3/modules/halo_classes/objects/projectile.lua", 3468UL, 0xd2a56178UL },
-	{ "6e35e632-5f08-4e34-8e93-5dcd1bb822b3", "lua/spv3/modules/halo_classes/objects/unit.lua", 33685UL, 0xe27fe6edUL },
-	{ "f9efe176-a7f6-4e92-890c-af6d2cefe2bf", "lua/spv3/modules/halo_classes/objects/vehicle.lua", 4926UL, 0x00d4d457UL },
-	{ "9be7b85b-f1aa-4697-b60e-de84cc516139", "lua/spv3/modules/halo_classes/objects/weapon.lua", 7602UL, 0x057f0be5UL },
-	{ "d57bd71d-a287-4a90-998c-4a7a92515a5e", "lua/spv3/modules/halo_classes/players.lua", 11227UL, 0x8a50730dUL },
-	{ "9d163535-bf3a-4565-b059-a0a1dc433e08", "lua/spv3/modules/halo_classes/scripts.lua", 8551UL, 0xde917f29UL },
-	{ "5af0e456-d9f1-4e8d-94dc-4616ac9391cf", "lua/spv3/modules/halo_classes/tags.lua", 2549UL, 0x0f1db28eUL },
-	{ "74942728-784a-4824-806b-843bd1d4a45b", "lua/spv3/modules/halo_classes/tags/animation.lua", 86UL, 0x2e670822UL },
-	{ "47ea389a-0d59-4fb8-af19-599b3dfc1368", "lua/spv3/modules/halo_classes/tags/collision.lua", 16435UL, 0xe1c28f70UL },
-	{ "65d6bb99-1945-4dc3-bf8b-3d2521b39f3e", "lua/spv3/modules/halo_classes/tags/damage_effect.lua", 16171UL, 0x6b2b8750UL },
-	{ "926f7da6-8230-44cb-b8b8-b13f0a39fff0", "lua/spv3/modules/halo_classes/tags/effect.lua", 83UL, 0xaccce6cfUL },
-	{ "0e9efef4-c3b9-425d-a2b3-58161bd13fe7", "lua/spv3/modules/halo_classes/tags/hud_globals.lua", 13563UL, 0xcc1c391cUL },
-	{ "b9fe398a-e456-45ce-96dc-56a5f89687b4", "lua/spv3/modules/halo_classes/tags/item.lua", 6232UL, 0x9db74e02UL },
-	{ "f0ed845a-fc26-438d-ba90-32351410ac65", "lua/spv3/modules/halo_classes/tags/model.lua", 82UL, 0x611a708bUL },
-	{ "7e949e10-1274-424a-ba43-35f8f3a89a9c", "lua/spv3/modules/halo_classes/tags/object.lua", 18301UL, 0xb9799f56UL },
-	{ "d9f97fad-5dba-4348-97d0-c87ae0720f09", "lua/spv3/modules/halo_classes/tags/physics.lua", 84UL, 0x95db52deUL },
-	{ "2aa2d32b-10dd-4b2a-b199-d4cd7ceaa8b0", "lua/spv3/modules/halo_classes/tags/shader.lua", 203UL, 0xb07eec8eUL },
-	{ "62f0dfe5-addf-4e44-84f5-ca3092af3469", "lua/spv3/modules/halo_classes/tags/unit_hud_interface.lua", 86736UL, 0x0b0ecbd0UL },
-	{ "1dee7e5d-30d0-40d3-9464-218b675b258e", "lua/spv3/modules/halo_classes/tags/weapon.lua", 27845UL, 0xe6b629e4UL },
-	{ "09f093df-762c-4c90-85d8-e100efd9dbc7", "lua/spv3/scripts/global/init.lua", 3282UL, 0xb97ad33eUL },
+	{ "1da11bd2-6292-47e7-9b3d-efd1266d890c", "lua/spv3/modules/CMT/DEPRECATED/armor_abilities.lua", 6741UL, 0xe8e23f1eUL,
+		"89b673970ed03c3408620908a8586b2c796155faf2e5b13ff153fcede5cdb380" },
+	{ "89c7f4ad-61b1-4daa-91f8-0e174a6cdc2a", "lua/spv3/modules/CMT/DEPRECATED/armor_ability/camo.lua", 1033UL, 0xecf8d1a8UL,
+		"6291e2dcc22941752ea9030b1d4b3923e1cfc87eecf85b856afd675ad238312b" },
+	{ "16e51780-c39e-43a1-9d33-0dc49f9c37b1", "lua/spv3/modules/CMT/DEPRECATED/armor_ability/visr.lua", 1490UL, 0xcd823820UL,
+		"79597c6d84341360e2ea21c47744f96da9eaaafbf0dcea491f2d335ac1c16b9d" },
+	{ "91e9e27a-b891-4587-9d32-de0e1b4471e7", "lua/spv3/modules/CMT/hud.lua", 458UL, 0x7b0e062aUL,
+		"dfc520971aaf5c4582d74fadbab8fa54f78742ea80e6c078dfc9769ecc9c9640" },
+	{ "9b87b381-328f-4438-a5f0-4045bd45a6db", "lua/spv3/modules/CMT/hud/motion_tracker.lua", 288UL, 0xaca5dedbUL,
+		"1928cb48c317f6aa0b83c568a4d40874d711bdc5b0dfb6fa968cae1485fc9479" },
+	{ "9fa1b958-280a-4f7a-b4c9-7929799da1e8", "lua/spv3/modules/CMT/init.lua", 425UL, 0xb0d5bcaeUL,
+		"19adcdde22cbac8da3dbee1a85d3cbb0aa50feaa7459a65b9da831bb381c0b3a" },
+	{ "02560dd9-a64c-45d8-812e-507ee5c98106", "lua/spv3/modules/CMT/level.lua", 1245UL, 0x7ad78a84UL,
+		"563326b9dd986bc35e0cdaa266c94a66a21bef3fc7430b6661b76d2f2043b9b1" },
+	{ "a23a454a-c9fe-4b46-91b1-4cbe530726d0", "lua/spv3/modules/CMT/players.lua", 94UL, 0xeb48b6aaUL,
+		"5a24d2472ebd4b109eb3c5f514475aa81e95f32cd46081dd217df9fcd114d21c" },
+	{ "1bfe376a-1bdc-40af-a755-518313019a8f", "lua/spv3/modules/CMT/players/fp_legs.lua", 14131UL, 0x352df7bcUL,
+		"f94e320aecc231fa8647a3841e54156d13fc9c8bf3711c03c9b1d64718abe280" },
+	{ "23aed372-8db9-4a8f-bb32-a2eb4e65cca9", "lua/spv3/modules/CMT/post_processing.lua", 15674UL, 0xb136bafbUL,
+		"70845194f495e65235c93e32c938d82c20ec09e7ee3b4713eeefab5506fcbb0d" },
+	{ "166c63f3-308e-43a9-9217-69ffa4feef61", "lua/spv3/modules/CMT/skulls.lua", 453UL, 0xe4d0af81UL,
+		"0235c719d84069dd083be77e800c20ffb4a1f568331b6f9b3ef033af03d7fdae" },
+	{ "1ee4e480-60a0-4e7a-be25-3fe8737a8eaa", "lua/spv3/modules/CMT/skulls/mythic.lua", 635UL, 0x1301d34bUL,
+		"7eb925ec0e47eee257516fd2e48a11952e7bef3c78ad156b39d7249b01d356b2" },
+	{ "54302b0b-b9a3-40b7-8679-ef81ee4c68b6", "lua/spv3/modules/CMT/skulls/tilt.lua", 631UL, 0x01adfde6UL,
+		"6fc19cfabc843106c14ffcbc3e06bd3c2b0a7cbedf3d4311c52d01bb03eacc27" },
+	{ "d3f5fc1b-c53e-4ef7-a5ad-e327946bea8b", "lua/spv3/modules/CMT/vehicles.lua", 0UL, 0x00000000UL,
+		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+	{ "642f2bf6-087b-425d-8751-f5a3bb19a0df", "lua/spv3/modules/CMT/weapons.lua", 41UL, 0x96f53972UL,
+		"bf2f6d23f7f5ac2061c2a52a7f2c624d1a91de3be3f7ff3d345c2a2ad9703624" },
+	{ "3aa86e7d-00b9-4f13-a227-0da86a333495", "lua/spv3/modules/CMT/weapons/rocket_launcher.lua", 4347UL, 0xb1f39c07UL,
+		"0dadcaac1cdb88f9197286e07bd5d31e3bc2598486af3b132a826f1c4e85268b" },
+	{ "eb73fc6d-b24d-4fa6-850c-1826a9471e56", "lua/spv3/modules/JSON.lua", 63243UL, 0xed41ceeeUL,
+		"abea53010e9e6897095623967eee6b6d74b7f8da13442176dcef04e01160e4f2" },
+	{ "ca07d2db-d670-465a-9828-9d652b39ea1f", "lua/spv3/modules/class/init.lua", 1128UL, 0x03807aa6UL,
+		"e83e232a0e5f2e8fa51cdf8bb393391a2c58aef057bca71eeb8f2183f037bb2a" },
+	{ "7ee2a6c1-cdcd-445b-b3f6-b1baf065f61d", "lua/spv3/modules/halo_classes/init.lua", 7987UL, 0xc6d0861cUL,
+		"90a9fd69de58f6dd7b62c1e9a2ca33718501c04a1fa004a377eb68631ffeb7d1" },
+	{ "937aeab1-1d54-41b3-8114-23efcbed4115", "lua/spv3/modules/halo_classes/objects.lua", 1985UL, 0x1a14326eUL,
+		"fc0996dcc921fa7ab055b594f621968ae16bea5df5ab9166b31883f88bf9efb3" },
+	{ "5e94b6da-8551-47e4-86f0-f624724002bb", "lua/spv3/modules/halo_classes/objects/biped.lua", 6900UL, 0x5ef7ef29UL,
+		"03841de3eb5828a6c3155e9a6f5f7359b15169df8fab890b68e2330e2a04e308" },
+	{ "4609bd5c-cd32-4d5e-ac7f-4261bccfa41f", "lua/spv3/modules/halo_classes/objects/device.lua", 1790UL, 0xac9bbfcbUL,
+		"538aa4b142910010b469433304369746180d596a2de60df0a3b2f249ed60ccc5" },
+	{ "4e1c16d5-afdb-4a69-b949-e9b6f845da9a", "lua/spv3/modules/halo_classes/objects/device_control.lua", 280UL, 0x340d36a6UL,
+		"443d5c9f1f0d5efd884d5c89d3ea3c96ee7cbf51f90bf112a4caf38d645a1a31" },
+	{ "d483d371-19b6-4344-be64-ab11f2bcdf41", "lua/spv3/modules/halo_classes/objects/device_machine.lua", 477UL, 0x57317bd8UL,
+		"254e9312f9c7b6122aadfeba7d75dbfe443aaf0078da1ac9f57a7b41e58328af" },
+	{ "290522c5-ae73-47dd-b9f0-11ae5c609381", "lua/spv3/modules/halo_classes/objects/equipment.lua", 1919UL, 0x24a2185bUL,
+		"a887d9b21ee7a931389df58eaf3b1e6b98a0eca9763d41346fda822349675b26" },
+	{ "9b6cf07f-2095-404f-9581-843d9cb07dd1", "lua/spv3/modules/halo_classes/objects/garbage.lua", 265UL, 0x919f9ea8UL,
+		"960fbc74ba23f74b11ce5a371a42f9ef00e68196fd58099c713a936a2d8d0f00" },
+	{ "5f6a2085-cf2d-47ab-9648-48391f997d26", "lua/spv3/modules/halo_classes/objects/item.lua", 1729UL, 0x9fc47947UL,
+		"1ddce9652f5393516796462aea10ec52251f360f3fedef3fe359cd805914d45f" },
+	{ "34aed48d-0765-4ee9-a350-2714353f7a99", "lua/spv3/modules/halo_classes/objects/light_fixture.lua", 476UL, 0x31c9a8d1UL,
+		"4f5a506e4647b83d3e4886abc11856caa0fe1b2a96e8389cb7297d4b2dd8182a" },
+	{ "ae6e8f12-1d53-432b-91d1-937578f62464", "lua/spv3/modules/halo_classes/objects/object.lua", 28878UL, 0xd4ad2b76UL,
+		"383f7c7d654a43c80df8f85e3dc1875b402769824af302093d495ebdeffc48ca" },
+	{ "97840c21-fe81-4aa1-b978-c1c2cc03eb4b", "lua/spv3/modules/halo_classes/objects/projectile.lua", 3468UL, 0xd2a56178UL,
+		"e8d9057d0400f80f3374ba11c7bbd5fa3c2f71c7071386e175db355e5d40e170" },
+	{ "6e35e632-5f08-4e34-8e93-5dcd1bb822b3", "lua/spv3/modules/halo_classes/objects/unit.lua", 33685UL, 0xe27fe6edUL,
+		"7a0da97813c1d95eefd57b7845d10b238d689c4cce6e2024d2416a4355700ee5" },
+	{ "f9efe176-a7f6-4e92-890c-af6d2cefe2bf", "lua/spv3/modules/halo_classes/objects/vehicle.lua", 4926UL, 0x00d4d457UL,
+		"2c7ab49beb3dc876ad528510d989f883adfa0176dece35ffec909510d5f03155" },
+	{ "9be7b85b-f1aa-4697-b60e-de84cc516139", "lua/spv3/modules/halo_classes/objects/weapon.lua", 7602UL, 0x057f0be5UL,
+		"cf181429f9078e0353651ff969510134633e80a8a7eb0507286e21181188bac3" },
+	{ "d57bd71d-a287-4a90-998c-4a7a92515a5e", "lua/spv3/modules/halo_classes/players.lua", 11227UL, 0x8a50730dUL,
+		"9615bbbb666b7f162d221a96e57f8c1dc91ff6f64614d38cd326c63197c7e3d9" },
+	{ "9d163535-bf3a-4565-b059-a0a1dc433e08", "lua/spv3/modules/halo_classes/scripts.lua", 8551UL, 0xde917f29UL,
+		"5ffac8642649b75f0c7c68af6aed43f737b9a2a9df2a0c91302ea88c3c06b1ae" },
+	{ "5af0e456-d9f1-4e8d-94dc-4616ac9391cf", "lua/spv3/modules/halo_classes/tags.lua", 2549UL, 0x0f1db28eUL,
+		"312f6bb3e01df3548fdf22b6627e1cf69baf7cf7fa4782b41374a03a2b5950bc" },
+	{ "74942728-784a-4824-806b-843bd1d4a45b", "lua/spv3/modules/halo_classes/tags/animation.lua", 86UL, 0x2e670822UL,
+		"3dd918da50cba3ce4ec45ca2516ac3c6af6de07af9f391730d5fb7302d54f160" },
+	{ "47ea389a-0d59-4fb8-af19-599b3dfc1368", "lua/spv3/modules/halo_classes/tags/collision.lua", 16435UL, 0xe1c28f70UL,
+		"1c46879181868c8854ca2fa5e681816b9e5ffe351e20ebc4f124b679ee445755" },
+	{ "65d6bb99-1945-4dc3-bf8b-3d2521b39f3e", "lua/spv3/modules/halo_classes/tags/damage_effect.lua", 16171UL, 0x6b2b8750UL,
+		"a51a527dc12379cfed88ccd55ff66e3f90651fdb2668d22cc7bb1f745e687402" },
+	{ "926f7da6-8230-44cb-b8b8-b13f0a39fff0", "lua/spv3/modules/halo_classes/tags/effect.lua", 83UL, 0xaccce6cfUL,
+		"d9b3214c841a95d069ffea616a68233c01029ee36639233e4ff96511ffded4a5" },
+	{ "0e9efef4-c3b9-425d-a2b3-58161bd13fe7", "lua/spv3/modules/halo_classes/tags/hud_globals.lua", 13563UL, 0xcc1c391cUL,
+		"c20b54b1ac8f2100ade5c94cf989c9662e951bcaff783f0552bbbed18557709a" },
+	{ "b9fe398a-e456-45ce-96dc-56a5f89687b4", "lua/spv3/modules/halo_classes/tags/item.lua", 6232UL, 0x9db74e02UL,
+		"812d937f41d6be103e730ed2acaf6c13631bea803a59cee721c576e41005cd97" },
+	{ "f0ed845a-fc26-438d-ba90-32351410ac65", "lua/spv3/modules/halo_classes/tags/model.lua", 82UL, 0x611a708bUL,
+		"b38a7a2a77f6a93536c117ec3549100fe3c9acce1940407cb8ac7aee53da7d2c" },
+	{ "7e949e10-1274-424a-ba43-35f8f3a89a9c", "lua/spv3/modules/halo_classes/tags/object.lua", 18301UL, 0xb9799f56UL,
+		"31e11f61b93b685cbca0f67750bda105d3a68de4f62e4fe7b6e3de0f11ce9e29" },
+	{ "d9f97fad-5dba-4348-97d0-c87ae0720f09", "lua/spv3/modules/halo_classes/tags/physics.lua", 84UL, 0x95db52deUL,
+		"754aa3146a2a5182838d2af381361a298977381507695cb209ee2c0c8248102f" },
+	{ "2aa2d32b-10dd-4b2a-b199-d4cd7ceaa8b0", "lua/spv3/modules/halo_classes/tags/shader.lua", 203UL, 0xb07eec8eUL,
+		"ba101bcc077150f6fccb18cbfb25ba462f881d220c51a1dc0777be10938e4bce" },
+	{ "62f0dfe5-addf-4e44-84f5-ca3092af3469", "lua/spv3/modules/halo_classes/tags/unit_hud_interface.lua", 86736UL, 0x0b0ecbd0UL,
+		"9717ec7328c044896f837db7fec96407f6aa6a118ac9f94522cbd538051e91f7" },
+	{ "1dee7e5d-30d0-40d3-9464-218b675b258e", "lua/spv3/modules/halo_classes/tags/weapon.lua", 27845UL, 0xe6b629e4UL,
+		"7d6ef82cf4d78ccfe0f9ad71bf9f8d637d0dde853cd1f50c7011abdeaaccc8d3" },
+	{ "09f093df-762c-4c90-85d8-e100efd9dbc7", "lua/spv3/scripts/global/init.lua", 3282UL, 0xb97ad33eUL,
+		"1801af9f969eecdd36b9a47ef411770fa0f0d7b8de4511e75f95feb01a37fa8e" },
 	{ "9f2a5611-a559-47e3-bb9c-b64e38cd79f9", SPV3_FOLDER "bink/attract.bik", 7383548UL, 0xb2b14d3dUL },
 	{ "d8096b06-7088-4cd6-b0c3-e55d2dadb692", SPV3_FOLDER "bink/credits.bik", 110617348UL, 0x67f2c12fUL },
 	{ "710456fb-f49c-4945-b03f-7936e40964b8", SPV3_FOLDER "bink/credits_xbox.bik", 200614260UL, 0xf102124eUL },
@@ -1146,7 +1202,30 @@ int spv3_installer_known_lua(const char *relative, const void *data, unsigned lo
 		}
 		if (*a || *b)
 			continue;
-		return z_crc32(z_crc32(0L, Z_NULL, 0), (const Bytef *)data, (uInt)size) == file->crc;
+		/* (by SHA-256: a CRC-32 says a file arrived whole, not that it is
+		the one the release has. The installer's own test build has no
+		list of them and knows none) */
+#ifdef HALO_SPV3_INSTALLER_STANDALONE
+		return 0;
+#else
+		{
+			static const char digits[] = "0123456789abcdef";
+			unsigned char digest[CONTENT_SHA256_SIZE];
+			char text[CONTENT_SHA256_SIZE * 2 + 1];
+			int byte;
+
+			if (!file->sha256)
+				return 0;
+			content_sha256(data, (size_t)size, digest);
+			for (byte = 0; byte < CONTENT_SHA256_SIZE; byte++)
+			{
+				text[byte * 2] = digits[digest[byte] >> 4];
+				text[byte * 2 + 1] = digits[digest[byte] & 15];
+			}
+			text[CONTENT_SHA256_SIZE * 2] = 0;
+			return !strcmp(text, file->sha256);
+		}
+#endif
 	}
 	return 0;
 }
