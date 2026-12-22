@@ -977,6 +977,7 @@ static void network_test_shoot(
 				}
 			}
 		}
+		HALO2(if (!strcmp(network_test.shoot_weapon, "left")) { long dual_wield_left_weapon(long unit_index); weapon_index = dual_wield_left_weapon(player->unit_index); }) /* port (Halo 2 mode, debug.network_test_shoot_weapon "left"): the weapon in the left hand, or no shot */
 		if (weapon_index == NONE)
 			continue;
 		weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
@@ -2678,7 +2679,7 @@ void network_test_update(
 		}
 		/* (the host brings the players near a second before they shoot;
 		not the last while the vehicle test has it) */
-		if (network_test.mode == _network_test_host && network_test.shoot_interval > 0.0f &&
+		if ((network_test.mode == _network_test_host HALO2(|| (network_test.mode == _network_test_watch && getenv("HALO_NETWORK_TEST_GATHER")))) && network_test.shoot_interval > 0.0f && /* port (HALO_NETWORK_TEST_GATHER=1: a watching dedicated server gathers them too, tools/h2_loopback_match.py) */
 			(game_time_get() + TICKS_PER_SECOND) % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) <
 				TICKS_PER_SECOND)
 		{

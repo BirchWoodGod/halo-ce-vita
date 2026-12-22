@@ -97,7 +97,7 @@ long game_engine_network_player_score(long player_index);
 extern real global_gravity;
 /* port_config.c's */
 int config_boolean(char const *name);
-char const *config_string(char const *name);
+char const *config_string(char const *name); /* port (Halo 2 mode, dual wielding: the left-hand weapon, at the file's end - one line, so that the mode-off build's line numbers stay) */ HALO2(static void h2_damage_note_left_weapon(short player_index, long unit_index); static real h2_damage_dual_rate(short player_index, long damage_index, real rate);)
 
 enum
 {
@@ -1699,7 +1699,7 @@ static real distributed_player_deals(
 			rate = MAX(rate, weapon_rate);
 			*kinds |= weapon_kinds;
 		}
-	}
+	} HALO2(rate = h2_damage_dual_rate(player_index, damage_index, rate);)
 	/* (a blow with no weapon: the unit's own, units.c) */
 	if (damage_players[player_index].unarmed_melee_damage_index == damage_index && damage_index != NONE &&
 		game_time_get() - damage_players[player_index].unarmed_time <= RECENT_WEAPON_TICKS)
@@ -2093,7 +2093,7 @@ static void distributed_note_weapons(
 		if (player_index >= MAXIMUM_TRACKED_PLAYERS || unit_index == NONE)
 			continue;
 		damage_players[player_index].unarmed_melee_damage_index = unit_unarmed_melee_damage(unit_index);
-		damage_players[player_index].unarmed_time = game_time_get();
+		damage_players[player_index].unarmed_time = game_time_get(); HALO2(h2_damage_note_left_weapon(player_index, unit_index);)
 		units[0] = unit_index;
 		units[1] = object_get(unit_index)->object.parent_object_index;
 		/* (a vehicle's collisions are its driver's, physics.c) */
@@ -3615,7 +3615,7 @@ static boolean distributed_handle_report(
 	if (!valid)
 	{
 		if (damage_report_waits_for_shot && !last_chance)
-			return TRUE;
+			return TRUE; HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: refused (%s): %s", (long)game_time_get(), damage_report_refusal ? damage_report_refusal : "other", tag_get_name(report->damage.definition_index));) /* port (a test's line per report: tools/h2_loopback_match.py) */
 		/* (a hit no shot paid for: whose, and their last shot's age) */
 		if (damage_report_waits_for_shot &&
 			line_of_sight_log_allowed(&damage_correction_log_limit, game_time_get(), REPORT_LOG_TICKS))
@@ -3646,6 +3646,7 @@ static boolean distributed_handle_report(
 #endif
 		return FALSE;
 	}
+	HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: dealt: %s", (long)game_time_get(), tag_get_name(report->damage.definition_index));)
 	/* (a hit taken with no line of sight, counted too: host_evidence.h) */
 	if (damage_report_sight == 1 && !judge)
 		host_evidence_note(machine_index, _host_evidence_line_of_sight_taken);
@@ -4519,5 +4520,74 @@ word network_damage_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: a dual wielder's left-hand weapon (port/linux/game/halo2/h2_dual_wield.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. The left weapon is in none of its unit's weapon slots, so
+the host's notes of what each player carries (distributed_note_weapons)
+never had it: a joiner's hits with a left weapon unlike its right one were
+refused ("weapon"), and a pair of the same weapon was paid for at one
+gun's rate. The host notes the left weapon with the others, and while a
+player holds one that deals the damage, both hands' rates count. */
+
+long dual_wield_left_weapon(long unit_index);
+
+static void h2_damage_note_left_weapon(
+	short player_index,
+	long unit_index)
+{
+	long left = dual_wield_left_weapon(unit_index);
+	long definition_index;
+	short index;
+	short oldest = 0;
+
+	if (left == NONE || !object_try_and_get(left))
+		return;
+	definition_index = object_get(left)->definition_index;
+	for (index = 0; index < MAXIMUM_RECENT_WEAPONS; index++)
+	{
+		if (damage_players[player_index].definition_indices[index] == definition_index)
+			break;
+		if (damage_players[player_index].times[index] < damage_players[player_index].times[oldest])
+			oldest = index;
+	}
+	if (index == MAXIMUM_RECENT_WEAPONS)
+	{
+		index = oldest;
+		damage_players[player_index].definition_indices[index] = definition_index;
+	}
+	damage_players[player_index].times[index] = game_time_get();
+}
+
+/* the hits a second of the damage the player's two hands deal together,
+when the left one holds a weapon that deals it; else rate, as it was */
+static real h2_damage_dual_rate(
+	short player_index,
+	long damage_index,
+	real rate)
+{
+	long unit_index = distributed_living_unit(distributed_player(player_index));
+	struct unit_datum *unit = unit_index != NONE ?
+		(struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit) : NULL;
+	long left = unit ? dual_wield_left_weapon(unit_index) : NONE;
+	long right;
+	real left_rate, right_rate = 0.0f;
+	byte kinds;
+	struct damage_reach reach;
+
+	if (left == NONE || !object_try_and_get(left))
+		return rate;
+	left_rate = distributed_source_deals(object_get(left)->definition_index, damage_index, FALSE, &kinds, &reach);
+	if (!(left_rate > 0.0f))
+		return rate;
+	right = unit->unit.current_weapon_index >= 0 && unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	if (right != NONE && object_try_and_get(right))
+		right_rate = distributed_source_deals(object_get(right)->definition_index, damage_index, FALSE, &kinds, &reach);
+	return MAX(rate, left_rate + MAX(right_rate, 0.0f));
 }
 #endif

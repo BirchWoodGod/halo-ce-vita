@@ -30,7 +30,8 @@ as the host does, and never lets one go by itself.
 
 HALO_H2_DUAL_WIELD=0: none of it. HALO_H2_DUAL_WIELD_LOG=1: a line per change. Tests only: HALO_H2_DUAL_WIELD_TEST=2
 (the player's unit given a copy of the pairing weapon in hand, once), =3 (that and h2_ai.c's =1), =4 (a host: a
-client's take finds a copy of its right weapon at its feet), =5 (a network client: its players ask every 3 seconds).
+client's take finds a copy of its right weapon at its feet - or, with HALO_H2_DUAL_WIELD_TEST_LEFT=<part of a tag's name>,
+another weapon that pairs), =5 (a network client: its players ask every 3 seconds).
 */
 
 #include "cseries.h"
@@ -44,6 +45,8 @@ client's take finds a copy of its right weapon at its feet), =5 (a network clien
 #include "items/weapons.h"
 #include "models/models.h"
 #include "objects/objects.h"
+#include "cache/cache_files.h"
+#include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/unit_definitions.h"
@@ -517,9 +520,30 @@ static void dw_test_place(long unit_index)
 	struct object_placement_data data;
 	long right = dw_right_weapon(unit, unit_index);
 
+	long definition_index;
+	char const *other = getenv("HALO_H2_DUAL_WIELD_TEST_LEFT");
+
 	if (right == NONE || !dual_wield_weapon_pairs(right))
 		return;
-	object_placement_data_new(&data, weapon_get(right)->definition_index, NONE);
+	definition_index = weapon_get(right)->definition_index;
+	/* (HALO_H2_DUAL_WIELD_TEST_LEFT=plasma_rifle: a weapon unlike the right one, the first that pairs whose tag's name
+	has that in it) */
+	if (other && other[0])
+	{
+		struct tag_iterator iterator;
+		long index;
+
+		tag_iterator_new(&iterator, WEAPON_DEFINITION_TAG);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			if (index != definition_index && dw_definition_is_dual(index) && strstr(tag_get_name(index), other))
+			{
+				definition_index = index;
+				break;
+			}
+		}
+	}
+	object_placement_data_new(&data, definition_index, NONE);
 	object_get_origin(unit_index, &data.position);
 	object_new(&data);
 }
