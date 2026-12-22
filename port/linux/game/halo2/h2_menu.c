@@ -1169,6 +1169,44 @@ static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 		screen->list_visible = (short)screen->item_count;
 }
 
+/* CONTROLLER's two rows of this project's, where a mouse can be had: Mouse
+Sensitivity and Mouse Inversion, after Look Inversion (the last row when the
+files have none). They open Halo 2's own Look Sensitivity and Look Inversion
+choices for the mouse (h2_menu_mouse_choice), whose settings are
+input.mouse_sensitivity and input.invert_mouse; the controller's rows keep
+the profile's */
+static void h2_menu_controller_additions(struct h2_menu_file_screen *screen)
+{
+	static char const *const rows[][3] =
+	{
+		{ "ark_mouse_sensitivity", N_("Mouse Sensitivity"), N_("Change how fast the mouse turns your view.") },
+		{ "ark_mouse_inversion", N_("Mouse Inversion"), N_("Choose whether moving the mouse forward looks up or down.") },
+	};
+	int config_setting_kind(char const *name);
+	long at, k, r;
+
+	if (screen->item_count <= 0 || config_setting_kind("input.mouse_sensitivity") < 0 || config_setting_kind("input.invert_mouse") < 0)
+		return;
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "invert_look"); at++)
+		;
+	at = at < screen->item_count ? at + 1 : screen->item_count;
+	for (r = 0; r < (long)NUMBEROF(rows) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; r++, at++)
+	{
+		for (k = screen->item_count; k > at; k--)
+		{
+			memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+			memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+			memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+		}
+		snprintf(screen->items[at], H2_MENU_WORDS, "%s", h2_menu_words(rows[r][1]));
+		snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", rows[r][0]);
+		snprintf(screen->descriptions[at], sizeof(screen->descriptions[0]), "%s", h2_menu_words(rows[r][2]));
+		screen->item_count++;
+	}
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
 /* (menu_functions.c, at this engine's main menu) the screen a dialog's item
 left Halo 2's menu for, once: "forge", "command", "firefight", "fileshare",
 "friends", "mods"; NULL none */
@@ -1376,6 +1414,7 @@ static void h2_menu_load(void)
 		h2_menu.loaded = TRUE;
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
+		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_hide_unavailable(f);
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
@@ -2454,6 +2493,10 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 }
 
 static long h2_menu_current_choice(short screen);
+/* (Look Sensitivity and Look Inversion opened for the mouse: CONTROLLER's
+Mouse Sensitivity and Mouse Inversion rows) */
+static boolean h2_menu_mouse_choice;
+static long h2_menu_mouse_current(short screen);
 static void h2_menu_squad_open(void);
 static void h2_menu_squad_open_online(void);
 static void h2_menu_squad_choose(long item);
@@ -2737,6 +2780,23 @@ static char const *h2_menu_item_value(short screen, char const *id)
 		int row = h2_menu_appearance_row(id);
 
 		return row >= 0 ? h2_menu_appearance_choice_name(row, h2_emblem_panel_chosen(row)) : NULL;
+	}
+
+	/* (the mouse's rows: the level and the choice its settings are nearest) */
+	if (screen == H2_MENU_SCREEN_CONTROLLER && (!strcmp(id, "ark_mouse_sensitivity") || !strcmp(id, "ark_mouse_inversion")))
+	{
+		short choices_screen = !strcmp(id, "ark_mouse_sensitivity") ? H2_MENU_SCREEN_LOOK_SENSITIVITY : H2_MENU_SCREEN_INVERT_LOOK;
+		struct h2_menu_file_screen const *choices = &h2_menu.file->screens[choices_screen];
+		long choice = h2_menu_mouse_current(choices_screen);
+		static char plain[H2_MENU_WORDS];
+
+		if (choice < 0 || choice >= choices->item_count)
+			return NULL;
+		/* (its "(Default)" is the stick's: left off) */
+		snprintf(plain, sizeof(plain), "%s", choices->items[choice]);
+		if (strstr(plain, " (Default)"))
+			*strstr(plain, " (Default)") = 0;
+		return plain;
 	}
 
 	for (k = 0; k < (long)NUMBEROF(values); k++)
@@ -4524,10 +4584,73 @@ static long h2_menu_profile_get(struct player_profile *profile)
 }
 
 /* the item of a choice screen the current setting is (its focus as it opens) */
+/* the mouse's settings as Look Sensitivity's and Look Inversion's choices:
+the level (1 to 10, Halo 2's 3 this engine's 1.0, a level a third) its
+sensitivity is nearest, and Inverted or Normal */
+static long h2_menu_mouse_current(short screen)
+{
+	if (screen == H2_MENU_SCREEN_LOOK_SENSITIVITY)
+	{
+		long level = (long)floor(config_real("input.mouse_sensitivity") * 3.0 + 0.5);
+
+		return level < 1 ? 0 : level > 10 ? 9 : level - 1;
+	}
+	return config_boolean("input.invert_mouse") ? 0 : 1;
+}
+
+/* Look Sensitivity and Look Inversion for the mouse or for the controller:
+their headers say which (the files' own back for the controller) */
+static void h2_menu_mouse_choice_set(boolean mouse)
+{
+	static char const *const mouse_headers[2] = { N_("MOUSE SENSITIVITY"), N_("MOUSE INVERSION") };
+	static short const screens[2] = { H2_MENU_SCREEN_LOOK_SENSITIVITY, H2_MENU_SCREEN_INVERT_LOOK };
+	static char own[2][H2_MENU_WORDS];
+	long k;
+
+	h2_menu_mouse_choice = mouse;
+	for (k = 0; k < 2; k++)
+	{
+		struct h2_menu_file_screen *screen = &h2_menu.file->screens[screens[k]];
+		char const *words = h2_menu_words(mouse_headers[k]);
+
+		/* (the files' header kept while the mouse's is shown) */
+		if (strcmp(screen->header, words))
+			snprintf(own[k], sizeof(own[k]), "%s", screen->header);
+		if (own[k][0])
+			snprintf(screen->header, sizeof(screen->header), "%s", mouse ? words : own[k]);
+	}
+}
+
+/* the mouse's choice made: written to config.toml only when it is another
+than the one shown (a sensitivity between two levels is kept until then) */
+static void h2_menu_mouse_choose(short screen, long item)
+{
+	int config_write(char const *name, char const *value);
+	char value[32];
+
+	if (item == h2_menu_mouse_current(screen))
+		return;
+	if (screen == H2_MENU_SCREEN_LOOK_SENSITIVITY)
+	{
+		/* (a level a third of this engine's, on its own settings' steps of 0.05) */
+		snprintf(value, sizeof(value), "%.2f", floor((double)(item + 1) / 3.0 * 20.0 + 0.5) / 20.0);
+		platform_log("h2 menu: input.mouse_sensitivity = %s (%s)", value,
+			config_write("input.mouse_sensitivity", value) ? "written" : "not written");
+	}
+	else
+	{
+		platform_log("h2 menu: input.invert_mouse = %s (%s)", item == 0 ? "true" : "false",
+			config_write_boolean("input.invert_mouse", item == 0) ? "written" : "not written");
+	}
+	__atomic_add_fetch(&halo_settings_generation, 1, __ATOMIC_RELEASE);
+}
+
 static long h2_menu_current_choice(short screen)
 {
 	if (H2_MENU_CHOOSER_SCREEN(screen) && h2_menu_chooser.row >= 0)
 		return h2_emblem_panel_chosen(h2_menu_chooser.row);
+	if (h2_menu_mouse_choice && (screen == H2_MENU_SCREEN_LOOK_SENSITIVITY || screen == H2_MENU_SCREEN_INVERT_LOOK))
+		return h2_menu_mouse_current(screen);
 	switch (screen)
 	{
 		case H2_MENU_SCREEN_LOOK_SENSITIVITY:
@@ -5259,10 +5382,20 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_squad_open_online();
 		return;
 	}
+	/* (CONTROLLER's Mouse Sensitivity and Mouse Inversion: Halo 2's own two
+	choices, for the mouse) */
+	if (screen == H2_MENU_SCREEN_CONTROLLER && (!strcmp(id, "ark_mouse_sensitivity") || !strcmp(id, "ark_mouse_inversion")))
+	{
+		h2_menu_mouse_choice_set(TRUE);
+		h2_menu_open(!strcmp(id, "ark_mouse_sensitivity") ? H2_MENU_SCREEN_LOOK_SENSITIVITY : H2_MENU_SCREEN_INVERT_LOOK);
+		return;
+	}
 	for (k = 0; k < (long)NUMBEROF(h2_menu_opens); k++)
 	{
 		if (h2_menu_opens[k].screen == screen && !strcmp(h2_menu_opens[k].id, id))
 		{
+			if (h2_menu_opens[k].opens == H2_MENU_SCREEN_LOOK_SENSITIVITY || h2_menu_opens[k].opens == H2_MENU_SCREEN_INVERT_LOOK)
+				h2_menu_mouse_choice_set(FALSE);
 			/* (menu round 2, the Xbox's System Link: AVAILABLE GAMES first,
 			as the retail game - Create New Game there the game select) */
 			if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "systemlink") && h2_menu_xbox() &&
@@ -5370,11 +5503,17 @@ static void h2_menu_choose(short screen, long item)
 			/* (the profile's, 1 to 10: the sticks' alone. The mouse keeps its
 			own, input.mouse_sensitivity and input.invert_mouse: a controller
 			screen's rows do not change them) */
-			h2_menu_profile_set((short)MAX(1, MIN(10, item + 1)), -1);
+			if (h2_menu_mouse_choice)
+				h2_menu_mouse_choose(screen, item);
+			else
+				h2_menu_profile_set((short)MAX(1, MIN(10, item + 1)), -1);
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_INVERT_LOOK:
-			h2_menu_profile_set(0, item == 0);
+			if (h2_menu_mouse_choice)
+				h2_menu_mouse_choose(screen, item);
+			else
+				h2_menu_profile_set(0, item == 0);
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_SUBTITLES:
