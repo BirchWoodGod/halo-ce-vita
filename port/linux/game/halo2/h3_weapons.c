@@ -2676,6 +2676,7 @@ H2_ALIGN static void h3_weapons_powerups_gather(struct build *build, struct h3_c
 			h2w.powerups[h3w_powerups[k].kit] = m;
 			h2w.powerup_scale[h3w_powerups[k].kit] = 0.0f;
 			h2w.powerup_sound[h3w_powerups[k].kit] = NONE;
+			h2w.powerup_keeps_reach[h3w_powerups[k].kit] = TRUE;
 			platform_log("h3 weapons: powerup %s: Halo 3's model (%ld) on %s", h3w_powerups[k].h3, m.model, h2w_powerups[h3w_powerups[k].kit].ce);
 		}
 		else

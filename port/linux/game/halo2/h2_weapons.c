@@ -270,6 +270,10 @@ struct h2w_model
 	permutation as well: a marker written on "every permutation" (0xFF) is found by none - models.c matches an
 	object's permutation exactly -, and a unit's weapon taken in hand was put at its first node, its pelvis */
 	boolean hand_on_first_permutation;
+	/* (a Halo 3 level's powerup) its "ground point" written on its first
+	region's first permutation as well, for the same reason: the item is laid
+	to rest on a marker its permutation has */
+	boolean ground_on_first_permutation;
 };
 
 /* a render model section's vertices, skinned */
@@ -819,6 +823,9 @@ static struct
 	struct h2w_model powerups[H2W_POWERUP_COUNT];
 	long powerup_equipment[H2W_POWERUP_COUNT];
 	float powerup_scale[H2W_POWERUP_COUNT];
+	/* (a Halo 3 level's: the kit's equipment keeps its bounding sphere, its
+	scale and its ground point under the model - h2w_powerup_kit_frame) */
+	boolean powerup_keeps_reach[H2W_POWERUP_COUNT];
 	short powerup_sound[H2W_POWERUP_COUNT];
 	long ammo_count;
 	long ammo_weapons[H2W_MAXIMUM_WEAPONS];
@@ -3417,7 +3424,8 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 		long count = 0, done = 0;
 
 		memcpy(region_at(r, markers + sizeof(struct model_marker) * k), names[k], strlen(names[k]) + 1);
-		int copies = m->hand_on_first_permutation && !strcmp(names[k], "right hand") ? 2 : 1, copy;
+		int copies = (m->hand_on_first_permutation && !strcmp(names[k], "right hand")) ||
+			(m->ground_on_first_permutation && !strcmp(names[k], "ground point")) ? 2 : 1, copy;
 
 		for (i = 0; i < m->marker_count; i++)
 			count += !strcmp(m->markers[i].name, names[k]) ? copies : 0;
@@ -6030,6 +6038,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		h2w.powerups[k].levels = TRUE;
 		h2w.powerup_sound[k] = NONE;
 		h2w.powerup_scale[k] = 0.0f;
+		h2w.powerup_keeps_reach[k] = FALSE;
 		if (getenv("HALO_H2_NO_POWERUP_MODELS") || tag == NONE || !h2_cache_tag_get(build->cache, tag, &e) ||
 			!h2w_level_uses(build->cache, h2w_powerups[k].h2) ||
 			!h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, e.address + 0x34), &m))
@@ -8892,6 +8901,98 @@ H2_ALIGN static boolean h2w_replaces_base(long i, long index)
 	return h2w_kinds[w->kind].replaces_base;
 }
 
+/* a point of an object (the model's frame before its root node) seen from
+a made model's root node */
+H2_ALIGN static void h2w_root_point(struct h2w_model const *m, float const *point, float *out)
+{
+	float const *inverse = m->nodes[0].inverse;
+	int k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = m->node_count > 0 ? inverse[k] * point[0] + inverse[3 + k] * point[1] + inverse[6 + k] * point[2] + inverse[9 + k] : point[k];
+}
+
+/* A Halo 3 level's powerup: Halo 3's model takes the kit's model's place on
+the kit's equipment, and the kit's model gave the item more than its look.
+The item comes to rest laid on its model's "ground point" marker, and the
+bounding sphere a player's sphere must touch to pick it up is placed from
+its model's root node - the kit's root stands over the item's origin, Halo
+3's hangs under it. Both are kept where the kit's model (unturned at its
+root) has them: the marker is added to the new model, and the sphere's
+centre in the object is given back (centre), for h2w_powerup_reach_write */
+H2_ALIGN static void h2w_powerup_kit_frame(struct region *r, unsigned long instances, unsigned long equipment, struct h2w_model *m,
+	float *centre)
+{
+	unsigned char const *reference = region_at(r, equipment + offsetof(struct equipment_definition, object.model));
+	long kit_index = (long)read32(reference + offsetof(struct tag_reference, index));
+	unsigned long kit_model = kit_index != NONE ? h2w_root(r, instances, kit_index & 0xFFFF) : 0;
+	float root[3] = { 0.0f, 0.0f, 0.0f };
+	unsigned long elements;
+	long count, i, k;
+
+	for (k = 0; k < 3; k++)
+		centre[k] = readf(region_at(r, equipment + offsetof(struct equipment_definition, object.bounding_offset) + 4 * k));
+	if (!kit_model)
+		return;
+	if ((elements = h2w_block_copy(r, kit_model + offsetof(struct model, nodes), sizeof(struct model_node))) != 0)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			root[k] = readf(region_at(r, elements + offsetof(struct model_node, default_translation) + 4 * k));
+			centre[k] += root[k];
+		}
+	}
+	for (i = 0; i < m->marker_count; i++)
+	{
+		if (!strcmp(m->markers[i].name, "ground point"))
+			return;
+	}
+	count = (long)read32(region_at(r, kit_model + offsetof(struct model, markers)));
+	elements = h2w_block_copy(r, kit_model + offsetof(struct model, markers), sizeof(struct model_marker));
+	for (i = 0; elements && i < count && m->marker_count < H2W_MAXIMUM_MARKERS; i++)
+	{
+		unsigned long marker = elements + sizeof(struct model_marker) * i;
+		unsigned long instance = h2w_block_copy(r, marker + offsetof(struct model_marker, instances), sizeof(struct model_marker_instance));
+		struct h2w_marker *made = &m->markers[m->marker_count];
+		float point[3];
+
+		if (strcmp((char const *)region_at(r, marker), "ground point") || !instance)
+			continue;
+		memset(made, 0, sizeof(*made));
+		snprintf(made->name, sizeof(made->name), "ground point");
+		made->node = 0;
+		for (k = 0; k < 3; k++)
+		{
+			point[k] = root[k] + readf(region_at(r, instance + offsetof(struct model_marker_instance, translation) + 4 * k));
+			made->rotation[k] = -readf(region_at(r, instance + offsetof(struct model_marker_instance, rotation) + 4 * k));
+		}
+		made->rotation[3] = readf(region_at(r, instance + offsetof(struct model_marker_instance, rotation) + 12));
+		h2w_root_point(m, point, made->translation);
+		m->marker_count++;
+		m->ground_on_first_permutation = TRUE;
+		break;
+	}
+}
+
+/* (after h2w_powerup_kit_frame) the kit's equipment keeps its bounding
+sphere's radius, its centre (the object's) put where the new model's root
+finds it; the model, of this radius about its root, is drawn by a sphere
+that holds it from that centre */
+H2_ALIGN static void h2w_powerup_reach_write(struct region *r, unsigned long equipment, struct h2w_model const *m, float const *centre,
+	float model_radius)
+{
+	unsigned char *drawn = region_at(r, equipment + offsetof(struct equipment_definition, object.render_bounding_radius));
+	float offset[3], wanted;
+	int k;
+
+	h2w_root_point(m, centre, offset);
+	for (k = 0; k < 3; k++)
+		writef(region_at(r, equipment + offsetof(struct equipment_definition, object.bounding_offset) + 4 * k), offset[k]);
+	wanted = model_radius + 0.05f + sqrtf(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
+	if (readf(drawn) < wanted)
+		writef(drawn, wanted);
+}
+
 /* (h3_sandbox.c) the Halo 3 level made is a mission's (its own starting profiles) */
 static boolean h3_sandbox_mission_level;
 
@@ -8956,14 +9057,20 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 	{
 		unsigned long root = h2w.powerup_equipment[i] >= 0 ? h2w_root(r, instances, h2w.powerup_equipment[i]) : 0;
+		float kit_centre[3];
 
 		if (h2w.powerups[i].model == NONE || !root)
 			continue;
+		if (h2w.powerup_keeps_reach[i])
+			h2w_powerup_kit_frame(r, instances, root, &h2w.powerups[i], kit_centre);
 		h2w_model_write(r, h2w_root(r, instances, model_first + h2w.powerups[i].model), &h2w.powerups[i]);
 		region_reference(r, root + offsetof(struct equipment_definition, object.model), 'mode', tag_id(model_first + h2w.powerups[i].model));
-		writef(region_at(r, root + offsetof(struct equipment_definition, object.bounding_radius)),
-			build->models[h2w.powerups[i].model].radius + 0.05f);
-		if (!getenv("HALO_H2_ITEM_KIT_SCALE"))
+		if (h2w.powerup_keeps_reach[i])
+			h2w_powerup_reach_write(r, root, &h2w.powerups[i], kit_centre, build->models[h2w.powerups[i].model].radius);
+		else
+			writef(region_at(r, root + offsetof(struct equipment_definition, object.bounding_radius)),
+				build->models[h2w.powerups[i].model].radius + 0.05f);
+		if (!getenv("HALO_H2_ITEM_KIT_SCALE") && !h2w.powerup_keeps_reach[i])
 			writef(region_at(r, root + offsetof(struct equipment_definition, item.scale)),
 				h2w.powerup_scale[i] >= 0.5f && h2w.powerup_scale[i] <= 3.0f ? h2w.powerup_scale[i] : 1.0f);
 		if (h2w.powerup_sound[i] != NONE)
