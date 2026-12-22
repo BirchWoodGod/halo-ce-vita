@@ -1,29 +1,31 @@
-# Halo 2 (early)
+# Halo 2 (beta)
 
-An early look at Halo 2's multiplayer maps on this engine, played as a mode
+Halo 2's multiplayer on this engine, offline and online, played as a mode
 beside Vanilla Halo, the packs, Stubbs the Zombie and SPV3. It is off unless
 you pick it, and nothing in Halo changes with it off.
 
 It comes from Project Ark, which plays the Halo 2 and Halo 3 maps of Halo:
-The Master Chief Collection on the Halo CE engine. None of Halo 2's files
-ship: bring your own copy of MCC.
+The Master Chief Collection, and of the Xbox and Xbox 360 games, on the
+Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 ## Playing it
 
 1. Have Halo 2 in MCC on Steam, or copy MCC's
    `halo2/h2_maps_win64_dx11` folder beside `maps` and name it
-   `maps_halo2`. The game reads the files where they are and never copies or
-   changes them. It needs `shared.map`, `textures.dat` and the sound banks
-   beside the maps.
-2. In the setup screen, **Play** lists **HALO 2 (EARLY)** once the files are
+   `maps_halo2`. The original Xbox game's maps folder works there too. The
+   game reads the files where they are and never copies or changes them.
+   MCC's maps need `shared.map`, `textures.dat` and the sound banks beside
+   them. With MCC on Steam, the setup screen's **Maps** page can also get
+   Halo 2's files from your MCC.
+2. In the setup screen, **Play** lists **Halo 2 (Beta)** once the files are
    found. `--mode halo2` and `launcher.default_mode = "halo2"` start it too,
    as they start the packs.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all
    read from your own `mainmenu.map`, its scene flown through by its own
-   scripts. This engine's menus are only the setup screen you picked Halo 2
-   in. Live and Network games join nothing: Halo 2 mode plays offline.
+   scripts. This engine's menus are the setup screen you picked Halo 2 in,
+   the Guide and the game list.
 4. Each level is made in memory from your MCC map as it loads (about a
    second for a multiplayer map), and nothing is written: no level file, no
    cache. The kit of Halo 1 effects and sounds a level uses is made from
@@ -31,8 +33,15 @@ ship: bring your own copy of MCC.
 
 ## What works
 
-- The 32-bit Linux build and the 64-bit macOS and Linux builds
-  (`configure.py --halo2`). Windows doesn't yet.
+- The 64-bit macOS, Linux and Windows builds, and the 32-bit Linux build
+  made with `configure.py --halo2`.
+- Online: Halo 2 games show in the same game list as everything else, a
+  Halo 2 game hosts other machines, and a dedicated server can run one.
+  A game is joined on a map your own Halo 2 files have; Halo 2 maps are
+  never downloaded from a host. Picking a Halo 2 game from another mode
+  starts the game again in Halo 2 mode.
+- Game types: Slayer, Capture the Flag, Assault, Oddball, King of the
+  Hill, Territories and Juggernaut.
 - Zanzibar, Ascension, Coagulation, Beaver Creek, Midship, Lockout and the
   other multiplayer maps play: the level at its lightmaps' full light, its
   scenery, weapons, items and vehicles by Halo 2's rules, its bitmaps read
@@ -60,16 +69,13 @@ ship: bring your own copy of MCC.
   clients where they are. A build without Jolt moves them with a small
   particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
-- Campaign levels load (Cairo Station) when the 32-bit game has the memory
-  for their make; they play without their AI and scripts.
-- Offline and split screen only. Halo 2 mode joins no online games and hosts
-  none for other machines: a join is refused with a message.
+- Split screen, with each player's own profile.
 
-## What doesn't yet
+## What is early
 
-Halo 2's object lighting, materials, bloom, sky and water, physics props,
-ragdolls, campaign AI, multiplayer bots, and the Windows
-build. They come in the following steps.
+Expect rough edges in physics, effects and animation. The campaign is not
+the mode's aim yet: its levels load, and the work so far has gone to
+multiplayer.
 
 ## Halo 3 (Beta)
 
@@ -77,12 +83,14 @@ Halo 3 is a mode the same way, from the same units:
 
 1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
    `info` folder) beside `maps` and name it `maps_halo3`.
-2. **Play** lists **HALO 3 (EARLY)** once the files are found (`--mode
-   halo3`, `launcher.default_mode = "halo3"`).
-3. Halo 3's own front end is not read yet (its main menu is the Halo 3
-   Editing Kit's; MCC does not ship one), and no other is shown in its
-   place: the mode opens Halo 3's campaign at its first mission.
-   `HALO_H3_START_MISSION=010_jungle` opens another of your missions.
+2. **Play** lists **Halo 3 (early)** once the files are found (`--mode
+   halo3`, `launcher.default_mode = "halo3"`). The Xbox 360 game's maps
+   work in `maps_halo3` too.
+3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
+   the campaign, custom games and Forge lobbies and its settings.
+   Matchmaking and Theater are left off. Custom games host and join
+   online the way Halo 2's do, from the same game list.
+   `HALO_H3_START_MISSION=010_jungle` opens a mission directly.
 4. Each mission is made in memory from your MCC map as it loads, in parts
    (one for each structure BSP, made on a worker thread as you near it):
    nothing is written. The campaign's scripts are walked by Project Ark's
@@ -107,7 +115,8 @@ mission to its scripts' `game_won`.
   Halo 3's: `halo2_mode_game()`), a level's direct
   make (its header for the cache slot, its tags, its reads), its maps for the
   menus' map list, the mode's memory layout (a 64 MB tag cache, the game state above
-  it at 0x84400000, both only with the mode on) and its offline rules.
+  it at 0x84400000, both only with the mode on) and which games it joins
+  and hosts.
 - `port/linux/src/halo2_files.c`: where the player's files are.
 - `port/linux/game/halo2/`: Project Ark's Halo 2 units, as they are, built
   only with `HALO_HALO2` (`configure.py --halo2`; off by default, and without it
