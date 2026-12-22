@@ -1760,12 +1760,18 @@ static long long view_entry_added(struct ui_map_entry *entry)
 #endif
 }
 
+/* (the Chupathingy menus' own order for a view of Custom Edition or
+HaloMD maps alone, their tabs: by the names shown, not their files',
+where a map's file can be named for another, Derelict's carousel.map;
+the Xbox's and mixed views keep the game's order, the Xbox menus theirs) */
+static boolean view_by_shown_names;
+
 static int view_compare(void const *a, void const *b)
 {
 	struct ui_map_entry *first = &ui_map_list[*(short const *)a], *second = &ui_map_list[*(short const *)b];
 	int order = 0;
 
-	if (view.sort == _ui_map_list_sort_name)
+	if (view.sort == _ui_map_list_sort_name || (view.sort == _ui_map_list_sort_default && view_by_shown_names))
 	{
 		char first_name[DISPLAY_NAME_LENGTH * 2], second_name[DISPLAY_NAME_LENGTH * 2];
 
@@ -1825,8 +1831,19 @@ static void view_apply(void)
 			ui_map_list_view[rows++] = (short)entry;
 	}
 	shown = rows;
-	if (view.sort != _ui_map_list_sort_default)
-		qsort(ui_map_list_view, (size_t)shown, sizeof(ui_map_list_view[0]), view_compare);
+	{
+		extern boolean pc_menus_chupathingy(void);
+		long row;
+		short source = shown ? ui_map_list[ui_map_list_view[0]].source : NONE;
+
+		view_by_shown_names = pc_menus_chupathingy() &&
+			(source == _ui_map_list_source_ce || source == _ui_map_list_source_md);
+		for (row = 1; view_by_shown_names && row < shown; row++)
+			if (ui_map_list[ui_map_list_view[row]].source != source)
+				view_by_shown_names = FALSE;
+		if (view.sort != _ui_map_list_sort_default || view_by_shown_names)
+			qsort(ui_map_list_view, (size_t)shown, sizeof(ui_map_list_view[0]), view_compare);
+	}
 	/* (and first, in their order) */
 	{
 		long first = 0, row;
