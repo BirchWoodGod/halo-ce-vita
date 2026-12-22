@@ -109,10 +109,11 @@ source/devices/devices.c b93ebee5d821f862
 source/devices/devices.c c7435cf24e5e7829
 source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
-source/effects/effects.c 20944c543311b0db
+source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 7565e1bc952e1953
+source/effects/effects.c 8216509a30656044
 source/effects/effects.c aca7798b80f9ec8a
-source/effects/effects.c dc11ccbc27fa8782
+source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
 source/effects/material_effects.c 181abd03363df448
 source/effects/particles.c 7b73d00e9584d303
@@ -310,13 +311,20 @@ source/items/items.c 6eb2e255415de6a1
 source/items/items.c 7226a952c77d0594
 source/items/items.c 9abd46c670ed9386
 source/items/items.c f5008fb59409ec18
+source/items/projectiles.c 05be322bdf49d09b
 source/items/projectiles.c 153bdcab98b8167c
+source/items/projectiles.c 1f194dae0d7ed400
+source/items/projectiles.c 253c6caf399541f3
+source/items/projectiles.c 2ce329f4db9c13c6
 source/items/projectiles.c 36cd4938512d7ecb
 source/items/projectiles.c 3d9331be85a648e0
+source/items/projectiles.c 4fb8e3cfbcda53e9
 source/items/projectiles.c 701dcb7574f6880f
 source/items/projectiles.c 843267f803cc82db
 source/items/projectiles.c 89a1f64aba97da62
+source/items/projectiles.c 9cad8a063bdad3a6
 source/items/projectiles.c b2bdd4a1db46c072
+source/items/projectiles.c b7a4aade65638019
 source/items/projectiles.c bc1e4785893276dc
 source/items/projectiles.c bff6ad2ff23f5e52
 source/items/projectiles.c d2cf725963d8aada
@@ -435,12 +443,15 @@ source/objects/object_lights.c 11ac0ffa59a9ad26
 source/objects/object_lights.c 164662ceff9b01e3
 source/objects/object_lights.c 1695188d1b76dd89
 source/objects/object_lights.c 474e155b399013da
+source/objects/object_lights.c 4a33508029cd25ee
+source/objects/object_lights.c 5e701400e14d376b
 source/objects/object_lights.c 5fbeb00922e8439a
 source/objects/object_lights.c 62c49807a730c372
 source/objects/object_lights.c 6ce9355089c7b013
 source/objects/object_lights.c 6fb787df868a1f9e
-source/objects/object_lights.c b0e774b2094be5de
+source/objects/object_lights.c 994269f062abafa5
 source/objects/object_lights.c f1dee2d9e1acbff7
+source/objects/object_lights.c f763db81e396db67
 source/objects/object_types.c 1155885a44b5cb38
 source/objects/object_types.c 2dde6874ae73656c
 source/objects/object_types.c 433d0d864cfdf5e7
@@ -496,6 +507,8 @@ source/physics/physics.c ded64a4057e5c490
 source/physics/physics.c f09deb38bd7384b0
 source/physics/physics.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
+source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555
+source/rasterizer/rasterizer_lights.c babc4b945303b466
 source/rasterizer/rasterizer_text.c 1f654abb9bd5e146
 source/rasterizer/rasterizer_text.c 2df582cc337fb182
 source/rasterizer/rasterizer_text.c c20fc4158493a38a
@@ -554,8 +567,8 @@ source/render/render_particles.c 61772277e040b94a
 source/render/render_particles.c be1ff8a91d2f7e76
 source/render/render_particles.c d2671502f711f53c
 source/render/render_particles.c f1dee2d9e1acbff7
+source/render/render_sprite.c 325392a6092b5ddf
 source/render/render_sprite.c 37ce690a4995df94
-source/render/render_sprite.c a965389b1a3d394f
 source/saved games/game_state.c 24d1c7c6a4c62f1a
 source/saved games/game_state.c 496e29409f8e5fe1
 source/saved games/game_state.c 6d63297efb8d653a
