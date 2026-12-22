@@ -207,12 +207,26 @@ static void fp_pitch_and_turn_apply(struct animation_graph *graph, struct dual_f
 	aiming_screen_apply(animation, &bounds, PIN(turning, -reach[0], reach[1]), PIN(pitch, -reach[2], reach[3]), orientations);
 }
 
-/* (first_person_weapons.c) the right weapon's pose: its pitch_and_turn. How it moves is kept for the left weapon's */
-void h2_fp_sway(short local, struct animation_graph *graph, void const *set, short moving_frame, real_vector2d const *position,
-	real_vector2d const *turning, real pitch, real_orientation *orientations)
+/* (first_person_weapons.c) whether a set's turning comes from its overlays: not where it has a pitch_and_turn, which
+Halo 2 plays in their place - one without a blend screen too (the Elite's two SMGs), which then moves nothing */
+boolean h2_fp_turning_overlays(void const *set)
 {
+	struct tag_block const *animations = &((struct dual_fp_graph_weapon_animations const *)set)->animations;
+
+	return !h2_scripts_level_fast() || !VALID_INDEX(FP_PITCH_AND_TURN_SLOT, animations->count) ||
+		animation_graph_animation_index_get(animations)[FP_PITCH_AND_TURN_SLOT].animation_index == NONE;
+}
+
+/* (first_person_weapons.c) the right weapon's pose: its pitch_and_turn, by the player's aim - not the camera, which looks
+up over the aim (h2_first_person_view). How it moves is kept for the left weapon's */
+void h2_fp_sway(short local, struct animation_graph *graph, void const *set, short moving_frame, real_vector2d const *position,
+	real_vector2d const *turning, real_orientation *orientations)
+{
+	real pitch;
+
 	if (local < 0 || local >= DUAL_FP_PLAYERS || !h2_scripts_level_fast())
 		return;
+	pitch = player_control_get_facing_angles(local)->pitch;
 	fp_sway[local].moving_frame = moving_frame;
 	fp_sway[local].position = *position;
 	fp_sway[local].turning = *turning;
@@ -257,6 +271,8 @@ static void dual_fp_sway_apply(short local, struct animation_graph *graph, real_
 	real const amounts[4] = { fp_sway[local].position.i, fp_sway[local].position.j, fp_sway[local].turning.i, fp_sway[local].turning.j };
 	/* (the overlays' frames for each amount, above and below nothing: first_person_weapons.c's) */
 	static short const frames[4][2] = { { 0, 1 }, { 3, 2 }, { 4, 5 }, { 7, 6 } };
+	boolean turning_overlays = h2_fp_turning_overlays(TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations,
+		graph->first_person_weapon_animations.count > 1 ? 1 : 0, struct dual_fp_graph_weapon_animations));
 	short k;
 
 	if (index != NONE && fp_sway[local].moving_frame != NONE)
@@ -273,7 +289,7 @@ static void dual_fp_sway_apply(short local, struct animation_graph *graph, real_
 
 		for (k = 0; k < 4 && overlays->node_count == graph->nodes.count && overlays->frame_count > 7; k++)
 		{
-			if (amounts[k] != 0.0f)
+			if (amounts[k] != 0.0f && (k < 2 || turning_overlays))
 				overlay_animation_apply_scaled(overlays, frames[k][amounts[k] < 0.0f], (real)fabs(amounts[k]), orientations);
 		}
 	}

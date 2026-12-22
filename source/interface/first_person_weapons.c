@@ -1150,6 +1150,8 @@ static void first_person_weapon_set_state(
 		}
 	}
 
+	HALO2(if (HALO2_SCRIPTS_LEVEL() && new_state==_first_person_weapon_state_put_away && first_person_weapon->state==_first_person_weapon_state_put_away) return; /* port: a Halo 2 weapon switch has already begun the lowering (h2_spec_play.c) */)
+
 	switch (new_state)
 	{
 		case _first_person_weapon_state_ready:
@@ -1611,38 +1613,41 @@ static void first_person_weapon_build_node_matrices(
 								first_person_weapon->node_orientations);
 						}
 
-						if (first_person_weapon->turning.i>0.0f)
+						HALO2(if (__extension__ ({ boolean h2_fp_turning_overlays(void const *); /* port: a graph with pitch_and_turn has its turning there, not in its overlays (h2_dual_fp.c) */ h2_fp_turning_overlays(first_person_weapon_animations); })))
 						{
-							overlay_animation_apply_scaled(
-								overlay_animation,
-								4,
-								first_person_weapon->turning.i,
-								first_person_weapon->node_orientations);
-						}
-						else if (first_person_weapon->turning.i<0.0f)
-						{
-							overlay_animation_apply_scaled(
-								overlay_animation,
-								5,
-								-first_person_weapon->turning.i,
-								first_person_weapon->node_orientations);
-						}
+							if (first_person_weapon->turning.i>0.0f)
+							{
+								overlay_animation_apply_scaled(
+									overlay_animation,
+									4,
+									first_person_weapon->turning.i,
+									first_person_weapon->node_orientations);
+							}
+							else if (first_person_weapon->turning.i<0.0f)
+							{
+								overlay_animation_apply_scaled(
+									overlay_animation,
+									5,
+									-first_person_weapon->turning.i,
+									first_person_weapon->node_orientations);
+							}
 
-						if (first_person_weapon->turning.j>0.0f)
-						{
-							overlay_animation_apply_scaled(
-								overlay_animation,
-								7,
-								first_person_weapon->turning.j,
-								first_person_weapon->node_orientations);
-						}
-						else if (first_person_weapon->turning.j<0.0f)
-						{
-							overlay_animation_apply_scaled(
-								overlay_animation,
-								6,
-								-first_person_weapon->turning.j,
-								first_person_weapon->node_orientations);
+							if (first_person_weapon->turning.j>0.0f)
+							{
+								overlay_animation_apply_scaled(
+									overlay_animation,
+									7,
+									first_person_weapon->turning.j,
+									first_person_weapon->node_orientations);
+							}
+							else if (first_person_weapon->turning.j<0.0f)
+							{
+								overlay_animation_apply_scaled(
+									overlay_animation,
+									6,
+									-first_person_weapon->turning.j,
+									first_person_weapon->node_orientations);
+							}
 						}
 
 						if (first_person_weapon->firing_push_back>0.0f)
@@ -1655,7 +1660,7 @@ static void first_person_weapon_build_node_matrices(
 						}
 					}
 				}
-				HALO2({ void h2_fp_sway(short, struct animation_graph *, void const *, short, real_vector2d const *, real_vector2d const *, real, real_orientation *); /* port: Halo 2's pitch_and_turn (h2_dual_fp.c) */ h2_fp_sway(local_player_index, animation_graph, first_person_weapon_animations, first_person_weapon->moving_animation.index != NONE ? first_person_weapon->moving_animation.frame_index : NONE, &first_person_weapon->position, &first_person_weapon->turning, first_person_weapon->render_facing.pitch, first_person_weapon->node_orientations); })
+				HALO2({ void h2_fp_sway(short, struct animation_graph *, void const *, short, real_vector2d const *, real_vector2d const *, real_orientation *); /* port: Halo 2's pitch_and_turn (h2_dual_fp.c) */ h2_fp_sway(local_player_index, animation_graph, first_person_weapon_animations, first_person_weapon->moving_animation.index != NONE ? first_person_weapon->moving_animation.frame_index : NONE, &first_person_weapon->position, &first_person_weapon->turning, first_person_weapon->node_orientations); })
 				if (first_person_weapon->interpolation_frame_count>0
 #ifdef HALO_GAME_BROWSER
 					/* (port: the unseen fists' punch starts out of sight, not
@@ -2007,6 +2012,7 @@ static void first_person_weapon_next_state(
 
 		case _first_person_weapon_state_put_away:
 			first_person_weapon->state_animation.frame_index--;
+			HALO2(if (__extension__ ({ boolean h2_spec_lowering_dropped(long); /* port: a Halo 2 weapon switch that was not made: the weapon is drawn again (h2_spec_play.c) */ h2_spec_lowering_dropped(first_person_weapon->weapon_index); })) new_state= _first_person_weapon_state_ready;)
 			break;
 
 		case _first_person_weapon_state_shotgun_enter_reload:

@@ -56,6 +56,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 
 #include "game/game.h"
 #include "game/players.h"
+#include "interface/first_person_weapons.h"
 #include "items/projectiles.h"
 #include "items/weapons.h"
 #include "objects/objects.h"
@@ -1427,6 +1428,32 @@ static short spec_put_away_frames(long weapon_index)
 	return 4;
 }
 
+/* the weapon being put away in a player's switch, NONE without one */
+static long spec_switch_held(long slot)
+{
+	struct unit_datum *unit = pa[slot].have && pa[slot].switch_request != NONE ? unit_try_and_get(pa[slot].unit) : NULL;
+
+	return unit && pa[slot].switch_from >= 0 && pa[slot].switch_from < MAXIMUM_WEAPONS_PER_UNIT ?
+		unit->unit.weapon_object_indices[pa[slot].switch_from] : NONE;
+}
+
+/* (first_person_weapons.c, a weapon held at the end of its put_away) TRUE when nothing is putting it away any more: its
+switch was dropped (the old weapon asked for again, a revert in the middle of it) */
+boolean h2_spec_lowering_dropped(long weapon_index)
+{
+	struct weapon_datum *weapon;
+	long slot;
+
+	if (!spec_level() || weapon_index == NONE || !(weapon = weapon_try_and_get(weapon_index)) || weapon->weapon.state == _weapon_state_put_away)
+		return FALSE;
+	for (slot = 0; slot < SPEC_MAXIMUM_PLAYERS; slot++)
+	{
+		if (spec_switch_held(slot) == weapon_index)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* (players.c, a player's action as the update queue gives it, before anything acts on it - the vehicle's
 seat, the pick-up, the reload the action button falls back to) */
 void h2_spec_player_action(long player_index, long unit_index, void *player_action)
@@ -1555,6 +1582,15 @@ void h2_spec_player_control(long player_index, long unit_index, void *control_da
 					control->control_flags &= (word)~(FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit) |
 						FLAG(SPEC_MELEE_BIT) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_reload_bit));
 					control->primary_trigger = 0.0f;
+				}
+				/* (and lowered in first person from then on: the engine puts it away and draws the new one in one
+				update, so its put_away would never be seen) */
+				if (tick == pa[slot].switch_request + SPEC_SWITCH_START)
+				{
+					long held = spec_switch_held(slot);
+
+					if (held != NONE && first_person_weapon_get_local_index(held) != NONE)
+						first_person_weapon_message_from_weapon(held, _first_person_weapon_message_put_away);
 				}
 			}
 			else
