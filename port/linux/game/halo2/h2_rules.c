@@ -1691,7 +1691,7 @@ long h2_rules_juggernaut_pick(
 /* HALO_H2_OBJECTIVE_LOG=1 (tests): each second, on every machine, the game
 type, its score to win and each player's team, own score, team's score and
 whether he stands on the hill (h), has the ball or is the juggernaut (b),
-has a flag (f) or is dead (x).
+has a flag (f) or is dead (x), and his speed multiplier (s).
 HALO_H2_OBJECTIVE_TEST=seconds (tests, the host's): every that many
 seconds one player (HALO_H2_OBJECTIVE_TEST_PLAYER=index, the last by
 default) is put where his nav point is: on the hill, on the ball, on the
@@ -1759,14 +1759,14 @@ static void h2_rules_objective_update(
 #endif
 			if (length < (int)sizeof(line) - 64)
 			{
-				length += snprintf(line + length, sizeof(line) - length, " %ld:t%d:%ld/%ld:%s%s%s%s",
+				length += snprintf(line + length, sizeof(line) - length, " %ld:t%d:%ld/%ld:%s%s%s%s:s%.3f",
 					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (int)player->team_index,
 					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_individual) : -1L,
 					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_team) : -1L,
 					on_hill ? "h" : "",
 					variant->game_engine_index == game_engine_oddball && player_has_ball(iterator.datum_index) ? "b" : "",
 					ctf && game_engine_player_has_flag(iterator.datum_index) ? "f" : "",
-					player->unit_index == NONE ? "x" : "");
+					player->unit_index == NONE ? "x" : "", player->speed_multiplier);
 			}
 		}
 		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
@@ -2380,6 +2380,63 @@ long h2_rules_ctf_flag_return_ticks(
 {
 	/* (MCC's multi flag CTF: flag reset time 30 s) */
 	return h2_rules_level() ? 30 * TICKS_PER_SECOND : ticks;
+}
+
+/* HALO_H2_CARRIER_RULES=0: the flag and ball carriers as Halo CE's (no
+flag carrier speed, no carrier damage, speeds changed at once) */
+static boolean h2_rules_carriers(
+	void)
+{
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_CARRIER_RULES") && atoi(getenv("HALO_H2_CARRIER_RULES")) == 0;
+	return !kept && h2_rules_level();
+}
+
+/* a player's speed as Halo 2 moves it toward his game type's: down to it at
+once, up to it by 0.15 a second (a dropped flag or ball gives his speed back
+over a second and a half, not at once) */
+real h2_rules_speed_toward(
+	real current,
+	real target)
+{
+	if (!h2_rules_carriers() || current >= target)
+		return target;
+	return MIN(MAX(current + 0.15f / TICKS_PER_SECOND, 0.0f), target);
+}
+
+void h2_rules_flag_carrier_speed(
+	long player_index,
+	boolean carrying)
+{
+	struct player_datum *player = player_get(player_index);
+
+	/* (MCC's multi flag CTF: flag carrier speed (@0xF8) 0, the slow one,
+	0.75 times; Halo CE's flag carrier runs at full speed) */
+	if (h2_rules_carriers())
+		player->speed_multiplier = h2_rules_speed_toward(player->speed_multiplier, carrying ? 0.75f : 1.0f);
+}
+
+real h2_rules_carrier_damage_scale(
+	long damaging_player_index)
+{
+	struct game_variant const *variant;
+
+	if (!h2_rules_carriers() || damaging_player_index == NONE || !game_engine)
+		return 1.0f;
+	/* (the carrier's "extra damage" trait, 1.5 times his damage to other
+	players: MCC's multi flag CTF's flag carrier damage (@0xFC) and Oddball's
+	ball carrier damage (@0xF6) are 0, which Halo 2 reads as extra damage;
+	Halo CE's carriers deal normal damage. The juggernaut's extra damage is
+	the variant's own trait, as Halo CE's) */
+	variant = game_engine_get_variant();
+	if (variant->game_engine_index == game_engine_ctf && game_engine_player_has_flag(damaging_player_index))
+		return 1.5f;
+	if (variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0 &&
+		variant->game_engine_variant.oddball.trait_with_ball == 0 && player_has_ball(damaging_player_index))
+		return 1.5f;
+	return 1.0f;
 }
 
 long h2_rules_vehicle_respawn_ticks(

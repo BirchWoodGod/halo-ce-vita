@@ -769,6 +769,7 @@ static void oddball_engine_player_update(
 	}
 	ball_count = player_ball_count(player_index);
 
+	HALO2(real h2_speed = player->speed_multiplier;)
 	player->speed_multiplier = 1.0f;
 	if (ball_count > 0)
 	{
@@ -788,6 +789,7 @@ static void oddball_engine_player_update(
 			break;
 		}
 	}
+	HALO2({ extern real h2_rules_speed_toward(real current, real target); player->speed_multiplier = h2_rules_speed_toward(h2_speed, player->speed_multiplier); /* port: Halo 2 gives a carrier's speed back over a second and a half (h2_rules.c) */ })
 
 	if (game_engine_can_score() && accumulate_score_by_time() && ball_count > 0)
 	{

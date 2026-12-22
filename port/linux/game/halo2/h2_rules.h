@@ -82,6 +82,14 @@ short h2_rules_time_limit(short options_time_limit);
 /* (game_engine_ctf.c) the ticks a dropped CTF flag lies before it goes
 home: a Halo 2 level's MCC flag reset time (30 s), else ticks */
 long h2_rules_ctf_flag_return_ticks(long ticks);
+/* (game_engine_ctf.c, game_engine_oddball.c) a Halo 2 level's carriers:
+the speed Halo 2 moves a player toward his target speed (down at once, up
+by 0.15 a second; else the target), the flag carrier's speed (0.75 times),
+and the damage a carrier of a flag or of Oddball's ball deals other
+players (1.5 times, else 1.0) */
+real h2_rules_speed_toward(real current, real target);
+void h2_rules_flag_carrier_speed(long player_index, boolean carrying);
+real h2_rules_carrier_damage_scale(long damaging_player_index);
 
 /* (h2_vehicle_wrecks.c) the ticks after a vehicle of this definition at
 its home died that a new one comes: its placement's Halo 2 spawn time,
