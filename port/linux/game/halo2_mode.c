@@ -2405,6 +2405,27 @@ int halo2_mode_menu_pause_open(void)
 #endif
 }
 
+/* (chat.c) whether the title's own menus have the first controller in
+Halo 2 or Halo 3 mode - a main menu level or front end, a pause and its
+screens and dialogs, a lobby, a postgame report -: the d-pad is theirs, so
+the quick chat lines neither open nor send. 0 in Halo 1 */
+int halo2_mode_menu_takes_pad(void)
+{
+#ifdef HALO_HALO2
+	boolean h2_menu_takes_pad(void);
+	boolean h3_menu_scene(void);
+	boolean h3_pause_has_controller(short gamepad_index);
+	boolean h3_report_up(void);
+
+	if (halo2_mode_game() == 3)
+		return h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in() || h3_pause_has_controller(0) ||
+			h3_report_up();
+	return halo2_mode_game() == 2 && (h2_menu_takes_pad() || h2_menu_shell_standing_in());
+#else
+	return 0;
+#endif
+}
+
 #ifdef HALO_HALO2
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum

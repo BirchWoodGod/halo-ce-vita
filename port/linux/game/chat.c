@@ -2221,6 +2221,20 @@ static boolean chat_shadowrun_menu_up(void)
 #endif
 }
 
+/* whether Halo 2's or Halo 3's own menus are up for the first player (a
+pause, its screens and dialogs, a lobby, a postgame report): their rows are
+moved through with the d-pad (halo2_mode.c). Never in Halo 1 */
+static boolean chat_title_menu_up(void)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_menu_takes_pad(void);
+
+	return halo2_mode_menu_takes_pad() != 0;
+#else
+	return FALSE;
+#endif
+}
+
 static void quick_buttons(void)
 {
 	struct gamepad_state const *pad;
@@ -2495,7 +2509,7 @@ void chat_update(void)
 			typing_keys();
 		else if (chat.log_open)
 			log_keys();
-		else if (ui_widgets_take_input() || chat_shadowrun_menu_up())
+		else if (ui_widgets_take_input() || chat_shadowrun_menu_up() || chat_title_menu_up())
 		{
 			/* (a menu's input: the pause menu's and Game Setup's rows are
 			moved through with the d-pad and the arrow keys, the quick
