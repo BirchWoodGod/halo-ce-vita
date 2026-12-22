@@ -132,6 +132,8 @@ static struct
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (h2-build6) */
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (a strike damages whatever object it lands on) */
+	int melee_objects;
 	/* (h2-build7) */
 	int reload_factory, strike20;
 	/* (a seat offered only to a player who faces its entrance) */
@@ -183,6 +185,9 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (MELEE_OBJECTS: a player's strike damages whatever object it lands on, and pushes no vehicle; =0 bipeds only,
+	and a vehicle pushed) */
+	sw.melee_objects = spec_switch("MELEE_OBJECTS", 1);
 	/* (h2-build6, the measurement factory's round 1 - spec h2/data-globals.md DG-2, diff-port.md - newer than
 	animation.md's strafe 1.71 / diagonal 2.07 where they disagree; =0 the older spec's values) */
 	sw.factory = spec_switch("MOVE_FACTORY", 1);
@@ -2292,6 +2297,15 @@ static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, 
 			weapon_index != NONE ? spec_short_name(object_get(weapon_index)->definition_index) : "-", second ? 2 : 1, (int)k1,
 			(int)(*ticks - *attack_tick + 1));
 	*attack_tick = (char)(*ticks - k1 + 1);
+}
+
+/* (units.c, a player's strike) MELEE_OBJECTS: Halo 2's strike does its damage to whatever object it lands on - a
+vehicle, a crate, a weapon on the ground - and gives a vehicle no push of its own; this engine damaged bipeds only and
+nudged a vehicle along the aim instead. TRUE on a Halo 2 level */
+boolean h3_level_direct_loaded(void);
+boolean h2_spec_melee_objects(void)
+{
+	return spec_level() && sw.melee_objects && !h3_level_direct_loaded();
 }
 
 void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)

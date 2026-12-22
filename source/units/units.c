@@ -9348,6 +9348,7 @@ long unit_unarmed_melee_damage(
 		weapon_definition_get(weapon_definition_index)->weapon.melee_attack_damage.index : NONE;
 }
 
+HALO2(boolean h2_spec_melee_objects(void);)
 void unit_cause_player_melee_damage(
 	long unit_index)
 {
@@ -9576,7 +9577,7 @@ void unit_cause_player_melee_damage(
 		{
 			struct object_datum *best_object = object_get(best_object_index);
 
-			if (best_object->object.type==_object_type_vehicle)
+			if (best_object->object.type==_object_type_vehicle HALO2(&& !h2_spec_melee_objects()))
 			{
 				struct object_definition *best_object_definition =
 					object_definition_get(best_object->definition_index);
@@ -9685,6 +9686,7 @@ void unit_cause_player_melee_damage(
 						NONE,
 						NULL);
 				}
+				HALO2(else if (h2_spec_melee_objects()) { /* port: a Halo 2 strike damages whatever object it lands on (h2_spec_play.c) */ object_cause_damage(&damage_data, best_object_index, NONE, NONE, NONE, NULL); })
 				HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 			}
 		}
