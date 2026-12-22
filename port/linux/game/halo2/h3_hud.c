@@ -323,6 +323,9 @@ struct chud_item
 	/* its texture as last made: for these values, at this size */
 	struct bitmap_data *texture;
 	unsigned char *texels;
+	/* (premultiplied: what of the scene shows through it, per channel - see hud_through) */
+	struct bitmap_data *through;
+	unsigned char *through_texels;
 	long made_width, made_height, texture_width, texture_height;
 	float made_key[4];
 	boolean made;
@@ -335,7 +338,7 @@ struct chud_item
 	a flash goes back and forth over the same few steps) */
 	struct
 	{
-		struct bitmap_data *texture;
+		struct bitmap_data *texture, *through;
 		long width, height, texture_width, texture_height;
 		float key[4];
 		boolean premultiplied;
@@ -393,6 +396,9 @@ static struct
 	long sandbox_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
+	/* the game-start cards, multiplayer_globals' "<game type> Intro UI" chud definitions (NONE: none): by
+	H3_HUD_INTRO_* */
+	long intro_definitions[6];
 	unsigned long scoreboard_variant_string, scoreboard_time_string;
 	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
 	long weapon_count;
@@ -527,9 +533,14 @@ static void h3_hud_discard(void)
 		int k;
 
 		texture_free(h3_hud.items[i].texture);
+		texture_free(h3_hud.items[i].through);
 		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+		{
 			texture_free(h3_hud.items[i].made_before[k].texture);
+			texture_free(h3_hud.items[i].made_before[k].through);
+		}
 		free(h3_hud.items[i].texels);
+		free(h3_hud.items[i].through_texels);
 		free(h3_hud.items[i].crop);
 	}
 	texture_free(h3_hud.white);
@@ -704,6 +715,17 @@ static void name_read(struct h3_cache *cache, unsigned long string_id, char *out
 	snprintf(out, size, "%s", text ? text : "");
 }
 
+/* the game-start cards' game types */
+enum
+{
+	H3_HUD_INTRO_CTF,
+	H3_HUD_INTRO_SLAYER,
+	H3_HUD_INTRO_ODDBALL,
+	H3_HUD_INTRO_KING,
+	H3_HUD_INTRO_ASSAULT,
+	H3_HUD_INTRO_COUNT
+};
+
 /* a definition read: its index, NONE */
 static long definition_read(struct h3_cache *cache, long tag)
 {
@@ -850,6 +872,20 @@ static boolean item_wanted(struct chud_widget const *w, struct chud_item const *
 
 /* the sprites' texels: every wanted bitmap item's bitmap read (each tag
 once), its sprite cut out of it */
+/* (render-hud PV-7) a bitmap whose sprites are drawn less their spacing (see sprites_read) */
+static boolean sprite_spacing_measured(char const *tag_name)
+{
+	static char const *const names[] = { "motion_tracker", "motion_tracker_meters", "grenade_scematics", "gametypes" };
+	char const *last = tag_name ? strrchr(tag_name, '\\') : NULL;
+	size_t k;
+
+	last = last ? last + 1 : tag_name;
+	for (k = 0; last && k < NUMBEROF(names); k++)
+		if (!strcmp(last, names[k]))
+			return TRUE;
+	return FALSE;
+}
+
 static void sprites_read(struct h3_cache *cache)
 {
 	long tags[CHUD_MAXIMUM_SOURCES], count = 0, d, w, i, k;
@@ -888,6 +924,7 @@ static void sprites_read(struct h3_cache *cache)
 				long sequence_count = 0, sprite_count = 0, x0, y0, x1, y1, y;
 				unsigned long sequences = 0, sprites = 0;
 				float rect[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+				boolean sequenced = FALSE;
 
 				if (item->kind != CHUD_ITEM_BITMAP || item->bitmap_tag == NONE || !item_wanted(widget, item))
 					continue;
@@ -906,12 +943,31 @@ static void sprites_read(struct h3_cache *cache)
 						rect[1] = getf(p + 0xC);
 						rect[2] = getf(p + 0x10);
 						rect[3] = getf(p + 0x14);
+						sequenced = TRUE;
 					}
 				}
 				x0 = (long)(rect[0] * (float)widths[k] + 0.5f);
 				x1 = (long)(rect[1] * (float)widths[k] + 0.5f);
 				y0 = (long)(rect[2] * (float)heights[k] + 0.5f);
 				y1 = (long)(rect[3] * (float)heights[k] + 0.5f);
+				/* (render-hud PV-7: a sprite of a sequence is drawn as its rect less the bitmap's sprite spacing on every
+				side - 4 texels on the HUD's bitmaps -, and the widget's origin is taken on that smaller size; its
+				registration point is not used. A bitmap without sequences is drawn whole. Only on the bitmaps where it was
+				measured - the motion tracker's, its range words, the grenade frames and icons, the game types' icons -: the
+				places of the other widgets were fitted to the original's frames with the whole rect and would move) */
+				if (sequenced && sprite_spacing_measured(h3_cache_tag_name(cache, item->bitmap_tag)))
+				{
+					unsigned char const *head = h3_cache_at(cache, t.address, 8);
+					long spacing = head ? (long)get16(head + 6) : 0;
+
+					if (spacing > 0 && spacing <= 16 && x1 - x0 > 2 * spacing && y1 - y0 > 2 * spacing)
+					{
+						x0 += spacing;
+						x1 -= spacing;
+						y0 += spacing;
+						y1 -= spacing;
+					}
+				}
 				if (x0 < 0 || y0 < 0 || x1 > (long)widths[k] || y1 > (long)heights[k] || x1 <= x0 || y1 <= y0)
 					continue;
 				item->crop_width = x1 - x0;
@@ -921,6 +977,16 @@ static void sprites_read(struct h3_cache *cache)
 					continue;
 				for (y = 0; y < item->crop_height; y++)
 					memcpy(item->crop + 4 * y * item->crop_width, pixels[k] + 4 * ((y0 + y) * (long)widths[k] + x0), (size_t)item->crop_width * 4);
+				if (h3_hud_setting("HALO_H3_HUD_LOG"))
+				{
+					long image_count = 0;
+					unsigned long images = 0;
+					unsigned char const *image = h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) && image_count > 0 ?
+						h3_cache_at(cache, images, 0x30) : NULL;
+
+					platform_log("h3 hud: sprite %s: %ld x %ld, format %d curve %d", item->name, item->crop_width, item->crop_height,
+						image ? (int)get16(image + 0xC) : -1, image ? (int)image[0x15] : -1);
+				}
 				/* (a test: HALO_H3_HUD_DUMP=folder, each sprite as it was read, a PAM file) */
 				if (h3_hud_setting("HALO_H3_HUD_DUMP"))
 				{
@@ -1149,6 +1215,21 @@ static void h3_hud_load(void)
 			}
 		}
 	}
+	/* the game-start cards (hud-game-start GS-1: multiplayer_globals' Intro UI of each game type, the summary_* chud
+	definitions) */
+	{
+		static char const *const names[H3_HUD_INTRO_COUNT] = { "summary_ctf", "summary_slayer", "summary_oddball", "summary_king",
+			"summary_assault" };
+		char name[96];
+		long k, tag;
+
+		for (k = 0; k < H3_HUD_INTRO_COUNT; k++)
+		{
+			snprintf(name, sizeof(name), "ui\\chud\\multiplayer_intro\\%s", names[k]);
+			tag = h3_cache_find_tag(cache, 'chdt', name);
+			h3_hud.intro_definitions[k] = tag != NONE ? definition_read(cache, tag) : NONE;
+		}
+	}
 	/* each weapon's: the HUD its tag names */
 	count = h3_cache_tag_count(cache);
 	for (i = 0; i < count && h3_hud.weapon_count < CHUD_MAXIMUM_DEFINITIONS; i++)
@@ -1354,6 +1435,30 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 
 /* an anchor's point on the canvas: its corners, edges and middle, the
 grenades' along the top from its left corner (the globals' spacing) */
+static float h3_hud_scores[3];
+
+/* (a score's width past a lone digit's, in canvas units: Halo 3's HUD-numbers font, each pen step the glyph's advance
+and 1.3 units more, as number_draw places it; 0 without the font) */
+static float score_extra_width(float score)
+{
+	struct h3_font_glyph glyph;
+	char text[16];
+	float width = 0.0f;
+	long k;
+
+	if (!h3_font_ready() || !h3_font_glyph(6, L'0', &glyph))
+		return 0.0f;
+	width = -((float)glyph.advance + 1.3f);
+	snprintf(text, sizeof(text), "%ld", (long)floorf(score + 0.5f));
+	for (k = 0; text[k]; k++)
+	{
+		if (!h3_font_glyph(6, (wchar_t)(unsigned char)text[k], &glyph))
+			return 0.0f;
+		width += (float)glyph.advance + 1.3f;
+	}
+	return width;
+}
+
 static boolean anchor_point(short anchor, float *x, float *y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
@@ -1412,7 +1517,14 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		if (!h3_hud_score_display_drawn)
 			return FALSE;
 		anchor = (short)(anchor - 19);
-		/* (fall through) */
+		/* (the marker keeps its place beside its side's score, which ends at a fixed point and grows to the left: it
+		moves left by the score's width past one digit's - "-1" one minus sign's step, "-10" a minus and a digit's) */
+		if (anchor_point(anchor, x, y))
+		{
+			*x -= score_extra_width(h3_hud_scores[anchor == 10 ? 0 : 1]);
+			return TRUE;
+		}
+		return FALSE;
 	case 10: case 11:
 		if (h3_hud_score_display_drawn)
 		{
@@ -1466,8 +1578,6 @@ static boolean item_point(struct chud_widget const *w, struct chud_item const *i
 /* ---------- private code: the shaders */
 
 /* (the score display's inputs: the friendly and the enemy score, the score to win) */
-static float h3_hud_scores[3];
-
 static float input_value(short input, struct chud_values const *values)
 {
 	switch (input)
@@ -1593,6 +1703,104 @@ encoded, and drawn src x 1 + dst x (1 - alpha); over black that is what the 360 
 static boolean hud_premultiplied(void)
 {
 	return h3_hud_gamma() && h3_pv1_enabled() && !h3_hud.odst;
+}
+
+/* (the 360 blends the HUD in its own x32 target and shows target and scene through its ramp together (PV-1); this
+engine draws each sprite on the finished, already encoded picture. Over a dark scene that gives the same; over a bright
+one a stored-space blend lets more of the scene through in some channels and less in others than an alpha blend of the
+encoded values does - a dim blue sprite over the sand stays bluer and darker on the 360, ours went pale. So: for a texel
+of encoded colour e (hud_encode of colour x alpha) and alpha a, what the 360 shows over a scene value d is
+encode(decode(e) + decode(d) (1 - a)) - decode the inverse of hud_encode. Its line through d = 0 fitted over d 0..1 (least
+squares) is e + m d; m per channel is drawn as a multiply of the scene, then the sprite over it as before. Measured check (tracker disc body
+over sand 247 213 153, HUD colour and alpha as ours): 162 161 146 by the formula, 161 160 147 on the 360's frame - our
+alpha blend gave 135 168 169. HALO_H3_HUD_BLEND=0: the alpha blend as before) */
+static boolean hud_through_enabled(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(h3_hud_setting("HALO_H3_HUD_BLEND") && !atoi(h3_hud_setting("HALO_H3_HUD_BLEND")));
+	return on;
+}
+
+/* (decode: the colour c, 0..1, whose hud_encode is e) */
+static float hud_decode(float e)
+{
+	float low = 0.0f, high = 1.0f;
+	int k;
+
+	if (e <= 0.0f)
+		return 0.0f;
+	if (e >= 1.0f)
+		return 1.0f;
+	for (k = 0; k < 24; k++)
+	{
+		float middle = 0.5f * (low + high);
+
+		if (hud_encode(middle) < e)
+			low = middle;
+		else
+			high = middle;
+	}
+	return 0.5f * (low + high);
+}
+
+#define HUD_THROUGH_STEPS 32
+#define HUD_THROUGH_SAMPLES 24
+
+/* the share m of the scene that shows through a texel of encoded colour e and alpha a (see above) */
+static float hud_through(float e, float a)
+{
+	static float table[HUD_THROUGH_STEPS + 1][HUD_THROUGH_STEPS + 1];
+	static boolean made;
+	static int made_pv1 = -1;
+	float fe, fa, m0, m1;
+	int ie, ia;
+
+	if (!made || made_pv1 != (int)h3_pv1_enabled())
+	{
+		float scene[HUD_THROUGH_SAMPLES + 1], sum_dd = 0.0f;
+		int i, j, k;
+
+		for (k = 0; k <= HUD_THROUGH_SAMPLES; k++)
+		{
+			float d = (float)k / (float)HUD_THROUGH_SAMPLES;
+
+			scene[k] = hud_decode(d);
+			sum_dd += d * d;
+		}
+		for (i = 0; i <= HUD_THROUGH_STEPS; i++)
+		{
+			float alpha = (float)i / (float)HUD_THROUGH_STEPS;
+
+			for (j = 0; j <= HUD_THROUGH_STEPS; j++)
+			{
+				float encoded = (float)j / (float)HUD_THROUGH_STEPS, stored = hud_decode(encoded), sum = 0.0f, m;
+
+				for (k = 1; k <= HUD_THROUGH_SAMPLES; k++)
+				{
+					float d = (float)k / (float)HUD_THROUGH_SAMPLES;
+
+					sum += d * (hud_encode(stored + scene[k] * (1.0f - alpha)) - encoded);
+				}
+				m = sum / sum_dd;
+				table[i][j] = m < 0.0f ? 0.0f : m > 1.0f ? 1.0f : m;
+			}
+		}
+		made = TRUE;
+		made_pv1 = (int)h3_pv1_enabled();
+	}
+	e = e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e;
+	a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
+	fe = e * (float)HUD_THROUGH_STEPS;
+	fa = a * (float)HUD_THROUGH_STEPS;
+	ie = (int)fe > HUD_THROUGH_STEPS - 1 ? HUD_THROUGH_STEPS - 1 : (int)fe;
+	ia = (int)fa > HUD_THROUGH_STEPS - 1 ? HUD_THROUGH_STEPS - 1 : (int)fa;
+	fe -= (float)ie;
+	fa -= (float)ia;
+	m0 = table[ia][ie] + (table[ia][ie + 1] - table[ia][ie]) * fe;
+	m1 = table[ia + 1][ie] + (table[ia + 1][ie + 1] - table[ia + 1][ie]) * fe;
+	return m0 + (m1 - m0) * fa;
 }
 
 /* a quad's vertex colour: white at this alpha; premultiplied, the alpha in every channel (a fade of the whole sprite
@@ -1762,7 +1970,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	float scalar[6], key[4];
 	long tw = 4, th = 4, x, y;
 	int k;
-	boolean premultiplied = hud_premultiplied();
+	boolean premultiplied = hud_premultiplied(), through;
 	boolean dynamic = item->render.shader == CHUD_SHADER_METER || item->render.shader == CHUD_SHADER_METER_SHIELD ||
 		item->render.shader == CHUD_SHADER_METER_SINGLE ||
 		item->render.shader == CHUD_SHADER_METER_GRADIENT || item->render.shader == CHUD_SHADER_CROSSHAIR;
@@ -1805,7 +2013,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			spare = found;
 		if (found >= 0 || (item->made && item->texture))
 		{
-			struct bitmap_data *texture = item->made_before[spare].texture;
+			struct bitmap_data *texture = item->made_before[spare].texture, *through = item->made_before[spare].through;
 			long w = item->made_before[spare].width, h = item->made_before[spare].height;
 			long t_w = item->made_before[spare].texture_width, t_h = item->made_before[spare].texture_height;
 			boolean was_premultiplied = item->made_before[spare].premultiplied;
@@ -1813,6 +2021,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 			memcpy(was_key, item->made_before[spare].key, sizeof(was_key));
 			item->made_before[spare].texture = item->made ? item->texture : NULL;
+			item->made_before[spare].through = item->made ? item->through : NULL;
 			item->made_before[spare].width = item->made_width;
 			item->made_before[spare].height = item->made_height;
 			item->made_before[spare].texture_width = item->texture_width;
@@ -1822,9 +2031,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			item->made_before[spare].used = ++uses;
 			if (!item->made && item->texture)
 				texture_free(item->texture);
+			if (!item->made && item->through)
+				texture_free(item->through);
 			if (found >= 0)
 			{
 				item->texture = texture;
+				item->through = through;
 				item->made = TRUE;
 				item->made_width = w;
 				item->made_height = h;
@@ -1836,7 +2048,9 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			}
 			/* (the one let go to make room) */
 			texture_free(texture);
+			texture_free(through);
 			item->texture = NULL;
+			item->through = NULL;
 			item->made = FALSE;
 		}
 	}
@@ -1849,8 +2063,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	if (!item->texture || item->texture_width != tw || item->texture_height != th)
 	{
 		texture_free(item->texture);
+		texture_free(item->through);
 		free(item->texels);
+		free(item->through_texels);
 		item->texture = NULL;
+		item->through = NULL;
+		item->through_texels = NULL;
 		item->texels = calloc((size_t)tw * (size_t)th, 4);
 		item->texture_width = tw;
 		item->texture_height = th;
@@ -1859,6 +2077,13 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	}
 	else
 		memset(item->texels, 0, (size_t)tw * (size_t)th * 4);
+	/* (premultiplied and not a scope mask: what shows through it, halved - the double multiply doubles it -, divided by
+	what the sprite's own pass lets through; 0.5 - all of the scene - where it is clear) */
+	through = premultiplied && hud_through_enabled() && !(h3_hud1_enabled() && (item->flags & 7) == 7);
+	if (through && !item->through_texels)
+		item->through_texels = malloc((size_t)tw * (size_t)th * 4);
+	if (item->through_texels)
+		memset(item->through_texels, 0x80, (size_t)tw * (size_t)th * 4);
 	for (y = 0; y < height; y++)
 	{
 		long sy0 = y * item->crop_height / height, sy1 = (y + 1) * item->crop_height / height;
@@ -1900,6 +2125,19 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 					o[0] = (unsigned char)(255.0f * hud_encode(sum[2] / n) + 0.5f);
 					o[1] = (unsigned char)(255.0f * hud_encode(sum[1] / n) + 0.5f);
 					o[2] = (unsigned char)(255.0f * hud_encode(sum[0] / n) + 0.5f);
+					if (through && item->through_texels)
+					{
+						unsigned char *t = item->through_texels + 4 * (y * tw + x);
+
+						float clear = 1.0f - sum[3] / n;
+
+						for (k = 0; k < 3; k++)
+						{
+							float m = clear > 1.0f / 512.0f ? 0.5f * hud_through((float)o[k] / 255.0f, sum[3] / n) / clear : 0.5f;
+
+							t[k] = (unsigned char)(255.0f * (m > 1.0f ? 1.0f : m) + 0.5f);
+						}
+					}
 				}
 				else
 				{
@@ -1921,6 +2159,18 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 		item->texture = texture_new(tw, th, item->texels);
 	else
 		texture_update(item->texture, item->texels);
+	if (through && item->through_texels)
+	{
+		if (!item->through)
+			item->through = texture_new(tw, th, item->through_texels);
+		else
+			texture_update(item->through, item->through_texels);
+	}
+	else if (item->through)
+	{
+		texture_free(item->through);
+		item->through = NULL;
+	}
 	item->made = TRUE;
 	item->premultiplied = premultiplied;
 	item->made_width = width;
@@ -1931,8 +2181,19 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 /* ---------- private code: drawing */
 
+static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied, short blend);
+
 static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied)
+{
+	quad_draw_blend(bitmap, corners, u0, v0, u1, v1, color, premultiplied, premultiplied ? 7 : 0);
+}
+
+/* (blend: the framebuffer blend function - 0 alpha blend; 2 double multiply, 2 x dst x src; 7 src x 1 + dst x (1 - src
+alpha)) */
+static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied, short blend)
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
@@ -1957,8 +2218,7 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	csmemset(&parameters, 0, sizeof(parameters));
 	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
-	/* (0 alpha blend; 7 src x 1 + dst x (1 - src alpha), for the PV-1 stand-in) */
-	parameters.framebuffer_blend_function = premultiplied ? 7 : 0;
+	parameters.framebuffer_blend_function = blend;
 	parameters.map[0] = bitmap;
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
@@ -1990,6 +2250,11 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 	long strips = (long)(fabsf(x1 - x0) / 48.0f) + 1, s;
 	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
 	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
+	/* (whole - not faded -, with what shows through it made: the scene multiplied by that over what the sprite's own
+	pass lets through (a double multiply: 2 x texel x scene, the texel half of it), then the sprite as before - its
+	colour added, the scene x (1 - its alpha) -, so the target's alpha is written as before; see hud_through. A fading
+	sprite as before alone) */
+	boolean two = item->premultiplied && item->through && alpha >= 1.0f && h3_hud_fade >= 1.0f;
 
 	if (strips > 16)
 		strips = 16;
@@ -2006,7 +2271,13 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		item_corner(xb, y0, &corners[1][0], &corners[1][1]);
 		item_corner(xb, y1, &corners[2][0], &corners[2][1]);
 		item_corner(xa, y1, &corners[3][0], &corners[3][1]);
-		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
+		if (two)
+		{
+			quad_draw_blend(item->through, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, 2);
+			quad_draw_blend(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, TRUE, 7);
+		}
+		else
+			quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
 	}
 }
 
@@ -2204,9 +2475,19 @@ canvas unit times its scale, each pen step the glyph's advance and 1.3 units mor
 the last one's too), the line placed by its origin (-1 starting at x, 0 centred on it, 1 ending at it) on its
 baseline, and every glyph's corner put through the helmet's curve - which leans the digits as the original's are;
 its colour through the HUD's colour write, no shadow. FALSE without the font (the stroke font then) */
+static boolean text_steps_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step);
+
 static boolean number_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha)
 {
-	struct h3_font_glyph glyphs[16];
+	return text_steps_draw(text, font, x, baseline, origin, scale, rgb, alpha, 1.3f);
+}
+
+/* (number_draw's, each pen step the glyph's advance and `step` units more) */
+static boolean text_steps_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step)
+{
+	struct h3_font_glyph glyphs[64];
 	boolean gamma = h3_hud_gamma();
 	float width = 0.0f, pen;
 	pixel32 color;
@@ -2218,7 +2499,7 @@ static boolean number_draw(char const *text, short font, float x, float baseline
 	{
 		if (!h3_font_glyph(font, (wchar_t)(unsigned char)text[n], &glyphs[n]))
 			return FALSE;
-		width += (float)glyphs[n].advance + 1.3f;
+		width += (float)glyphs[n].advance + step;
 	}
 	color = ((pixel32)(255.0f * (alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) |
 		((pixel32)(255.0f * (gamma ? hud_encode(rgb[0]) : rgb[0]) + 0.5f) << 16) |
@@ -2240,7 +2521,7 @@ static boolean number_draw(char const *text, short font, float x, float baseline
 			h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
 			quad_draw(g->texture, (float const (*)[2])corners, g->u0, g->v0, g->u1, g->v1, color, FALSE);
 		}
-		pen += scale * ((float)g->advance + 1.3f);
+		pen += scale * ((float)g->advance + step);
 	}
 	return TRUE;
 }
@@ -2375,6 +2656,20 @@ static boolean score_meter_team_present(long team_index)
 }
 
 static void definition_draw(short local_player_index, long definition, struct chud_values *values);
+
+/* (intro_draw) the card being drawn, and which of its collections: "ffa_" or "team_" ones; the sided cards' never (no
+offense or defense here yet: the neutral card) */
+static long h3_hud_intro_drawing = NONE;
+static boolean h3_hud_intro_teams;
+
+static boolean intro_collection_wanted(char const *name)
+{
+	if (!strncmp(name, "ffa_", 4))
+		return !h3_hud_intro_teams;
+	if (!strncmp(name, "team_", 5))
+		return h3_hud_intro_teams;
+	return strncmp(name, "sided_", 6) != 0;
+}
 static boolean state_holds(unsigned short const *wanted, unsigned short const *state);
 
 /* Halo 3's score display (multiplayer), the HUD definition ui\chud\scoreboard: its meters filled by the
@@ -2410,6 +2705,9 @@ static boolean score_display_draw(short local_player_index)
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0100 : 0) | (game.enemy_holds ? 0x0200 : 0));
 	else
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0040 : 0) | (game.enemy_holds ? 0x0080 : 0));
+	/* (tests: HALO_H3_HUD_SCORE_TEST=N, the friendly score shown as N) */
+	if (h3_hud_setting("HALO_H3_HUD_SCORE_TEST"))
+		game.friendly = atol(h3_hud_setting("HALO_H3_HUD_SCORE_TEST"));
 	h3_hud_scores[0] = (float)game.friendly;
 	h3_hud_scores[1] = (float)game.enemy;
 	h3_hud_scores[2] = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
@@ -2452,7 +2750,7 @@ static boolean score_display_draw(short local_player_index)
 				memcpy(text, lines[1], sizeof(text));
 			else if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
 			{
-				snprintf(ascii, sizeof(ascii), "%ld", (long)(input_value(item->render.input, &values) + 0.5f));
+				snprintf(ascii, sizeof(ascii), "%ld", (long)floorf(input_value(item->render.input, &values) + 0.5f));
 				for (k = 0; ascii[k]; k++)
 					text[k] = (wchar_t)ascii[k];
 				text[k] = 0;
@@ -2647,6 +2945,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
 		if (!animated && !strncmp(widget->name, "init_wipe", 9))
 			continue;
+		/* (a game-start card: its collections for this game, intro_draw) */
+		if (definition == h3_hud_intro_drawing && !intro_collection_wanted(widget->name))
+			continue;
 		/* (ODST: the widgets that "die on active" are its start-up lines) */
 		if (h3_hud.odst && (widget->base_flags & 1))
 			continue;
@@ -2716,7 +3017,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
 				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
 				alpha *= item->rest_alpha;
-			if (item->kind == CHUD_ITEM_TEXT && definition == h3_hud.scoreboard_definition)
+			if (item->kind == CHUD_ITEM_TEXT && (definition == h3_hud.scoreboard_definition || definition == h3_hud_intro_drawing))
 				continue;
 			if (item->kind == CHUD_ITEM_TEXT)
 			{
@@ -3032,6 +3333,127 @@ boolean h3_hud1_weapon_has_scope(long weapon_index)
 
 /* ---------- public code */
 
+/* ---------- the game-start card
+
+(hud-game-start GS-1..GS-8) The game type's card under the crosshair at the start of a multiplayer game - "Slayer /
+Kill the enemy" with the game type's icon on a panel -: the map's own summary chud definition of the game type, its
+FFA or team collections, drawn in the frames of the first 150 updates (5 s, the game engine's round-start period)
+with no fade of its own and gone at once after. Its panel's middle reaches from cap to cap (GS-4); its two lines are
+the strings its text widgets name, in Halo 3's HUD font along the helmet curve, the top-left of each at its point,
+each pen step the glyph's advance and 1 unit more (fitted to the original's "Slayer" and "Kill the enemy"). Not drawn after a respawn. Not
+yet: the sided one-flag card (offense / defense), the card in the dead view (GS-9), the team card's Meter
+Single-Color shading measured (the team colour as its colour here). HALO_H3_HUD_INTRO=0: none */
+enum
+{
+	H3_HUD_INTRO_UPDATES = 150
+};
+
+static void intro_draw(short local_player_index)
+{
+	char const *off = h3_hud_setting("HALO_H3_HUD_INTRO");
+	struct chud_definition const *d;
+	struct chud_values values;
+	long which, definition, w, i;
+	float saved[8];
+	long saved_item[8];
+	int saved_count = 0, k;
+
+	/* (the frame drawn after update n is drawn at game time n + 1: updates 0..149 are game times 1..150) */
+	if ((off && !atoi(off)) || !game_engine_running() || game_time_get() > H3_HUD_INTRO_UPDATES)
+		return;
+	switch (global_variant.game_engine_index)
+	{
+	case game_engine_ctf: which = H3_HUD_INTRO_CTF; break;
+	case game_engine_slayer: which = H3_HUD_INTRO_SLAYER; break;
+	case game_engine_oddball: which = H3_HUD_INTRO_ODDBALL; break;
+	case game_engine_king: which = H3_HUD_INTRO_KING; break;
+	case game_engine_bomb: which = H3_HUD_INTRO_ASSAULT; break;
+	default: return;
+	}
+	if ((definition = h3_hud.intro_definitions[which]) == NONE || definition < 0 || definition >= h3_hud.definition_count)
+		return;
+	d = &h3_hud.definitions[definition];
+	h3_hud_intro_teams = game_engine_has_teams();
+	/* (its collections are picked by name; every state of theirs - the round-start period, the game's FFA or team,
+	the team's side - taken as holding) */
+	memset(&values, 0, sizeof(values));
+	values.grenade = NONE;
+	for (k = 0; k < CHUD_STATE_WORDS; k++)
+		values.state[k] = 0xFFFF;
+	/* (GS-4: the panel's middle - the one sprite stretched across, its help bitmap's centre half - from the left
+	cap's inner edge to the right cap's: twice the caps' offset wide) */
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+		float reach = 0.0f;
+
+		if (!intro_collection_wanted(widget->name))
+			continue;
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			struct chud_item const *item = &h3_hud.items[i];
+
+			if (item->kind == CHUD_ITEM_BITMAP && item->placement.present && fabsf(item->placement.origin[0]) > 0.5f &&
+				fabsf(item->placement.offset[0]) > reach)
+				reach = fabsf(item->placement.offset[0]);
+		}
+		for (i = widget->first_item; i < widget->first_item + widget->item_count && reach > 0.0f; i++)
+		{
+			struct chud_item *item = &h3_hud.items[i];
+
+			if (item->kind == CHUD_ITEM_BITMAP && item->placement.present && fabsf(item->placement.origin[0]) < 0.5f &&
+				item->placement.scale[0] > 4.0f && item->crop_width > 0 && saved_count < (int)NUMBEROF(saved_item))
+			{
+				saved_item[saved_count] = i;
+				saved[saved_count++] = item->placement.scale[0];
+				item->placement.scale[0] = 2.0f * reach / (float)item->crop_width;
+			}
+		}
+	}
+	h3_hud_intro_drawing = definition;
+	definition_draw(local_player_index, definition, &values);
+	h3_hud_intro_drawing = NONE;
+	for (k = 0; k < saved_count; k++)
+		h3_hud.items[saved_item[k]].placement.scale[0] = saved[k];
+	/* (GS-6: the title and the description, the strings their widgets name, in the widget's font scaled by the
+	widget, the text's top-left at its point - its baseline the font's ascent under it -; the title white (Simple:
+	its colours a + c), the description the text shader's colour a) */
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+
+		if (!intro_collection_wanted(widget->name))
+			continue;
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			struct chud_item const *item = &h3_hud.items[i];
+			float x, y, scale[2], rgb[3];
+			char words[96];
+			wchar_t text[96];
+			float const *a = output_color(&item->render, 0), *c = output_color(&item->render, 2);
+			short font;
+
+			if (item->kind != CHUD_ITEM_TEXT || !item->string_id || !item_point(widget, item, &x, &y, scale) ||
+				!h3_forge_ui_string(item->string_id, words, sizeof(words)))
+				continue;
+			for (k = 0; words[k] && k < (int)NUMBEROF(text) - 1; k++)
+				text[k] = (wchar_t)(unsigned char)words[k];
+			text[k] = 0;
+			for (k = 0; k < 3; k++)
+				rgb[k] = item->render.shader == CHUD_SHADER_TEXT ? a[k] : fminf(1.0f, a[k] + c[k]);
+			/* (their font reads 0 as the score display's do: the full-screen HUD font, 6 - conduit-18 -, as measured) */
+			font = item->font > 0 ? item->font : 6;
+			if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 30) == 0)
+				platform_log("h3 hud: card text \"%s\" font %d shader %d at %.1f %.1f scale %.2f origin %.1f ascent %d", words, (int)font,
+					(int)item->render.shader, x, y, scale[1], item->placement.origin[0], (int)h3_font_ascent(font));
+			if (!text_steps_draw(words, font, x, y + (float)h3_font_ascent(font) * fabsf(scale[1]), item->placement.origin[0], fabsf(scale[1]),
+				rgb, h3_hud_fade, 1.0f))
+				h3_hud_scoreboard_text_draw(text, font, x, y + (float)h3_font_ascent(font) * fabsf(scale[1]),
+					item->placement.origin[0], fabsf(scale[1]), rgb, h3_hud_fade);
+		}
+	}
+}
+
 int h3_hud_draw(
 	short local_player_index,
 	long unit_index)
@@ -3214,6 +3636,8 @@ int h3_hud_draw(
 	}
 	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
 		score_meter_draw(local_player_index);
+	if (!campaign && !h3_hud.odst)
+		intro_draw(local_player_index);
 	if (!campaign && !h3_hud.odst)
 		medals_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
