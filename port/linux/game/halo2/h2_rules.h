@@ -26,6 +26,10 @@ boolean h2_rules_level(void);
 player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
 boolean h2_rules_speed_for_score(void);
 
+/* (weapons.c) walking over a weapon like one's own takes its loaded rounds
+as well as its spare ones: a Halo 2 level's */
+boolean h2_rules_ammo_from_loaded(void);
+
 /* (game_engine.c) whether a game of 5 or more players has fewer grenades
 (fewer lying about, fewer carried), as Halo CE's: not on a Halo 2 level */
 boolean h2_rules_grenades_by_player_count(void);
