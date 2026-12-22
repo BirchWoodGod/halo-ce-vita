@@ -13126,6 +13126,21 @@ boolean ui_widget_port_main_menu_work(
 	return FALSE;
 }
 
+/* port: whether an error waits for its dialog (display_error_deferred),
+which a screen on the overlay steps aside a frame for (Select Map's) */
+boolean ui_widget_port_error_due(
+	void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
+	{
+		if (widget_globals.deferred_errors[index].error_code != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean ui_widget_port_screen_press(
 	short button)
 {

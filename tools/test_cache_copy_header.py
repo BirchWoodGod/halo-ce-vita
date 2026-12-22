@@ -171,6 +171,7 @@ static char const *mcc_level_name(char const *name) { (void)name; return NULL; }
 static boolean mcc_cache_require(char const *name, int flags) { (void)name; (void)flags; return FALSE; }
 static boolean mcc_cache_available(char const *name) { (void)name; return FALSE; }
 static void map_family_parse(char const *name, char *file, int size) { snprintf(file, size, "%s", name); }
+static boolean shadowrun_mode_map_file(char const *map, char *file, long size) { (void)map; (void)file; (void)size; return FALSE; }
 static int damaged_errors, map_errors;
 static void display_error_damaged_media(void) { damaged_errors++; }
 static void cache_files_display_map_error(char const *name) { (void)name; map_errors++; }

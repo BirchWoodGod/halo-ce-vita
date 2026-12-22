@@ -857,6 +857,23 @@ clock that wraps at 2^32) is in its budget, which it takes from: 0 if it
 is over it (the message to drop) */
 int network_rules_lobby_budget_take(struct network_rules_lobby_budget *budget, uint32_t now);
 
+/* ---------- a host's budget for a client machine's "ready" */
+
+/* a client says it is ready (loaded: the host's objects, please) once when
+it has loaded, and again no sooner than a second later while the objects
+have not all arrived (network_objects.c: CLIENT_READY_INTERVAL_TICKS,
+CLIENT_RETRY_TICKS). Each one makes its host send it the game's state
+again, so a host takes this many in a burst (asks that were sent apart and
+arrive together) and one more each second after it */
+#define NETWORK_RULES_READY_BURST 4
+#define NETWORK_RULES_READY_PER_SECOND 1
+
+/* whether a "ready" the machine sends at now (milliseconds, any clock that
+wraps at 2^32) is in its budget (a lobby budget's fields, reset the same
+way), which it takes from: 0 if it is over it (the message to drop; the
+client asks again by itself) */
+int network_rules_ready_budget_take(struct network_rules_lobby_budget *budget, uint32_t now);
+
 /* ---------- a host's limit on the machines of one address */
 
 /* the most a host's limit may be set to: a game's machines */

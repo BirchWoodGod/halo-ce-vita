@@ -228,6 +228,8 @@ breaking one is 11, so our clients join hosts of 11 and later.
 | 42 | build-344 | In no release of its own: the join request gains a version word, the distributed header grows to 12 bytes (a checkpoint epoch, and the host's boundary message 96), a unit state gains a scripted pose (bit 6), the settings record is 64 bytes longer, and MCC-only messages are added. Played by the host's number | additive |
 | 43 | build-344 | A unit state's deck part (bit 7) and message 107 (riding, which our machines drop), riders thrown from a vehicle on its side; with 42's changes, played by the host's number | additive |
 | 44 | build-355 | No message, record or size changed: the number alone, with 43's layout and rules. Its MCC package sharing is declined by our hosts | additive |
+| 45 | build-567 | No message, record or size changed. Its hosts set the advertisement's flag 0x08 and read bits 14 (UTF-8 chat) and 15 (enemy vehicle entry) of the join request's version word; a machine that offers neither plays as with 44 ([opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)) | additive |
+| 46 | build-616 | No message, record or size changed. Its hosts advertise 44 by default and set flag 0x10 beside 0x08: a roster preview before joining (datagrams 126 and 127), bit 13 of the join word and lobby status (messages 111 and 112), all optional. Joined by the signed table's row for `chupa-45a` (announce 46, clients to 47, follows build-640), proven by the cross-play test | additive |
 
 ## Layout facts by network version
 
