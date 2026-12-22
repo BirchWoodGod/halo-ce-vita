@@ -190,6 +190,8 @@ multiplayer globals' is not read) */
 /* Halo 2's weapon flags: "prevents driving", "prevents gunning" */
 #define H2A_WEAPON_PREVENTS_DRIVING (1UL << 20)
 #define H2A_WEAPON_PREVENTS_GUNNING (1UL << 21)
+/* (the same flags: its holder throws no grenades) */
+#define H2A_WEAPON_PREVENTS_GRENADES (1UL << 6)
 
 /* the game's scores no state may pass */
 #define H2A_MAXIMUM_SCORE 10000L
@@ -547,9 +549,10 @@ static boolean h2a_read_bomb_weapon(struct h2_cache *cache)
 	}
 	h2a.bomb_weapon_flags = (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) |
 		((unsigned long)p[3] << 24);
-	platform_log("assault: the bomb weapon's flags %08lx (prevents driving %s, gunning %s)", h2a.bomb_weapon_flags,
+	platform_log("assault: the bomb weapon's flags %08lx (prevents driving %s, gunning %s, grenades %s)", h2a.bomb_weapon_flags,
 		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_DRIVING ? "yes" : "no",
-		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_GUNNING ? "yes" : "no");
+		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_GUNNING ? "yes" : "no",
+		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_GRENADES ? "yes" : "no");
 	return TRUE;
 }
 
@@ -1323,6 +1326,17 @@ static void h2a_test_update(void)
 	for (slot = 0; slot < H2A_SLOTS && !(h2a_may_carry(last, slot) && h2a.bombs[slot] != NONE); slot++);
 	if (slot == H2A_SLOTS)
 		return;
+	/* (HALO_ASSAULT_TEST_HOLD=1: he picks the bomb up once and keeps it,
+	never walked to a plate - the carrier's controls' test) */
+	if (getenv("HALO_ASSAULT_TEST_HOLD") && atol(getenv("HALO_ASSAULT_TEST_HOLD")) == 1)
+	{
+		static boolean held;
+
+		if (h2a.carriers[slot] == last)
+			held = TRUE;
+		if (held)
+			return;
+	}
 	if (h2a.carriers[slot] != last)
 	{
 		/* (on the bomb: running over it picks it up) */
@@ -1829,6 +1843,83 @@ boolean h2_assault_refuses_seat(
 	}
 	return ((refused & H2A_WEAPON_PREVENTS_DRIVING) && unit_seat_is_driver(target_unit_index, seat_index)) ||
 		((refused & H2A_WEAPON_PREVENTS_GUNNING) && unit_seat_is_gunner(target_unit_index, seat_index));
+}
+
+boolean h2_assault_carrier_swap(
+	long unit_index,
+	short inventory_index,
+	boolean asked)
+{
+	/* (the switch asked stands for a few updates: the controls are read
+	more often than a player's action is made from them) */
+	static struct { long unit_index; long tick; } asks[4] = { { NONE, 0 }, { NONE, 0 }, { NONE, 0 }, { NONE, 0 } };
+	long weapon_index, slot, k, found = NONE, tick = (long)game_time_get();
+
+	if (!assault_active() || unit_index == NONE)
+		return FALSE;
+	weapon_index = unit_inventory_get_weapon(unit_index, inventory_index);
+	if (weapon_index == NONE || (slot = h2a_slot_of(weapon_index)) == NONE || h2a.planted[slot])
+		return FALSE;
+	for (k = 0; k < (long)NUMBEROF(asks); k++)
+	{
+		if (asks[k].unit_index == unit_index)
+			found = k;
+	}
+	if (asked)
+	{
+		/* (its entry, or the oldest) */
+		for (k = 0; found == NONE && k < (long)NUMBEROF(asks); k++)
+		{
+			if (asks[k].unit_index == NONE || tick - asks[k].tick > 4 || tick < asks[k].tick)
+				found = k;
+		}
+		if (found == NONE)
+			found = 0;
+		asks[found].unit_index = unit_index;
+		asks[found].tick = tick;
+	}
+	return found != NONE && tick >= asks[found].tick && tick - asks[found].tick <= 1;
+}
+
+boolean h2_assault_carrier_action(
+	long unit_index,
+	long weapon_index,
+	unsigned long *control_flags,
+	real *primary_trigger,
+	short *desired_weapon_index)
+{
+	struct unit_datum *unit;
+	long slot;
+
+	if (!assault_active() || unit_index == NONE || weapon_index == NONE || (slot = h2a_slot_of(weapon_index)) == NONE ||
+		h2a.planted[slot])
+	{
+		return FALSE;
+	}
+	unit = unit_get(unit_index);
+	/* (the weapon switch lets the bomb go: his action asks for no weapon,
+	or for another - player_control.c, h2_assault_carrier_swap) */
+	if (*desired_weapon_index != unit->unit.current_weapon_index)
+	{
+		if (getenv("HALO_ASSAULT_LOG"))
+			platform_log("assault: bomb %ld: its carrier switches weapons: dropped", slot);
+		unit_drop_current_weapon(unit_index, TRUE);
+	}
+	*desired_weapon_index = unit->unit.current_weapon_index;
+	/* (the trigger swings the bomb: the melee's control, and no shot) */
+	if (TEST_FLAG(*control_flags, _unit_control_weapon_primary_trigger_bit))
+	{
+		SET_FLAG(*control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
+		SET_FLAG(*control_flags, _unit_control_use_equipment_bit, TRUE);
+	}
+	*primary_trigger = 0.0f;
+	/* (no grenades with a weapon whose tag says so: Halo 2's bomb) */
+	if (h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_GRENADES)
+	{
+		SET_FLAG(*control_flags, _unit_control_weapon_secondary_trigger_bit, FALSE);
+		SET_FLAG(*control_flags, _unit_control_throw_grenade_bit, FALSE);
+	}
+	return TRUE;
 }
 
 boolean h2_assault_hides_pickup(
