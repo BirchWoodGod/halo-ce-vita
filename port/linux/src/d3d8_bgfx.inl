@@ -499,11 +499,18 @@ OpenSauce's model shader extensions' (bg_opensauce_model_update) */
 static const char *const bg_varyings[] =
 {
 	"xD0", "xD1", "xB0", "xB1", "xT0", "xT1", "xT2", "xT3", "xFog", "xWorldNormal", "xWorldPosition",
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a Halo 3 object material's: nv2a_vsh.c's nv2a_vertex_extra_output) */
+	"xVertexExtra",
+#endif
 };
 /* their types, as the translators declare them */
 static const char *const bg_varying_types[] =
 {
 	"vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "float", "vec4", "vec3",
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	"vec2",
+#endif
 };
 
 /* the input registers v0 to v15 as bgfx's attributes, which its Metal
@@ -522,6 +529,10 @@ and 7, plasma_occlusion_gl.c) */
 (nv2a_psh.c's os_tex0 to os_tex3: the base normal map, the two detail normal
 maps, the specular color map), past the Light effects' */
 #define BG_OPENSAUCE_STAGE 6
+/* the texture stages a shader has in all: bgfx's Vulkan containers give a
+texture its stage plus 2 and its sampler its stage plus 18 (bg_vulkan_glsl),
+and Direct3D 11 and Metal have sixteen samplers a shader */
+#define BG_STAGES 16
 
 /* bg_shader_get's variants */
 enum
@@ -680,6 +691,11 @@ static struct
 	bgfx_vertex_layout_t layout;
 	bgfx_uniform_handle_t uniforms[BG_UNIFORM_COUNT];
 	bgfx_uniform_handle_t samplers[4];
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* tex4 to tex15: a Halo 3 material pass's textures past the device's
+	four stages (h3_materials_bgfx.inl) */
+	bgfx_uniform_handle_t material_samplers[BG_STAGES - 4];
+#endif
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	/* Halo 2 mode's own passes' values (bg_h2: their h2u) */
 	bgfx_uniform_handle_t h2u;
@@ -1044,6 +1060,27 @@ static unsigned long bg_constants_used(const char *source)
 	return highest ? (highest > XGPU_VERTEX_CONSTANT_COUNT ? XGPU_VERTEX_CONSTANT_COUNT : highest) : 1;
 }
 
+/* the stage a sampler named tex<n> is read at: its number - the device's four
+stages, and in a build with Halo 3 mode the twelve past them its material
+passes' programs name (h3_materials_bgfx.inl). -1: not such a name */
+static int bg_stage_of_name(const char *name)
+{
+	int stage;
+
+	if (strncmp(name, "tex", 3) != 0 || name[3] < '0' || name[3] > '9')
+		return -1;
+	stage = name[3] - '0';
+	if (name[4] >= '0' && name[4] <= '9' && !name[5])
+		stage = stage * 10 + name[4] - '0';
+	else if (name[4])
+		return -1;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	return stage < BG_STAGES ? stage : -1;
+#else
+	return stage < D3DTSS_MAXSTAGES ? stage : -1;
+#endif
+}
+
 static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsigned long *uniform_size)
 {
 	struct xgpu_text block = { 0 }, defines = { 0 }, body = { 0 }, all = { 0 };
@@ -1116,13 +1153,14 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 
 			if (strncmp(type, "sampler", 7) == 0)
 			{
-				/* tex0 to tex3 at their stages, the Light effects'
+				/* tex0 to tex3 at their stages (and a Halo 3 material pass's
+				tex4 to tex15 at theirs: bg_stage_of_name), the Light effects'
 				occlusion volumes at 4 and 5 (in the vertex shader too, which
 				declares them first: BG_PLASMA_STAGE), OpenSauce's effects'
 				pp_s0 to pp_s15 at their registers (opensauce_postprocess_bgfx.inl);
 				others in order */
-				int binding = strncmp(name, "tex", 3) == 0 && name[3] >= '0' && name[3] <= '3' && !name[4] ?
-					name[3] - '0' : strncmp(name, "plasma_occ_texture", 18) == 0 && (name[18] == '0' || name[18] == '1') &&
+				int binding = bg_stage_of_name(name) >= 0 ?
+					bg_stage_of_name(name) : strncmp(name, "plasma_occ_texture", 18) == 0 && (name[18] == '0' || name[18] == '1') &&
 					!name[19] ? BG_PLASMA_STAGE + name[18] - '0' :
 					strncmp(name, "os_tex", 6) == 0 && name[6] >= '0' && name[6] <= '3' && !name[7] ?
 					BG_OPENSAUCE_STAGE + name[6] - '0' :
@@ -4387,6 +4425,19 @@ static bgfx_texture_handle_t bg_texture_named(unsigned int name)
 	return handle;
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* Halo 3 mode's material passes (h3_materials_bgfx.inl): a stage's texture
+drawn from the level's texture store, a pass's textures past the four stages
+set on the draw, the vertex shader that hands on a model vertex's light
+transfer, and whether a pass's own program may be set now */
+static BOOL bg_h3m_stage_texture(int stage, const D3DBaseTexture *texture, bgfx_texture_handle_t *handle);
+static void bg_h3m_apply_textures(void);
+static struct bg_shader *bg_h3m_vertex_shader(struct vertex_shader_object *program, BOOL immediate);
+static BOOL bg_h3m_vertex_extra;
+static BOOL bg_h3m_fragment_allowed(void);
+static void bg_h3m_install(void);
+#endif
+
 /* the stages' textures, and the pixel shader key's part of them
 (bind_textures'). They are set on the draw by bg_apply_textures, last thing
 before its submit: bgfx keeps what is set only until the next submit, and
@@ -4453,6 +4504,17 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 			unsigned int name;
 			unsigned long levels = 1;
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+			/* (a Halo 3 level's texture drawn from its texture store, at
+			the size the disc stores: h3_materials_bgfx.inl) */
+			if (bg_h3m_stage_texture(stage, texture, &handle))
+			{
+				key->sampler_type[stage] = _xgpu_sampler_2d;
+				description.linear = FALSE;
+				mipmapped = TRUE;
+			}
+			else
+#endif
 			/* (the high-res text's atlas for its placeholder bitmap, and a
 			menu's art: text_hires.h, menu_files.h) */
 			if ((name = text_hires_atlas_texture(texture->Data)) != 0)
@@ -6114,9 +6176,9 @@ and the vertex constants c[192]); their values in h2u. Under bgfx they were
 never set (329495655), and those draws came out as the stand-ins' parts
 draw: the SMG's dark base map alone, no blade. Here the same GLSL goes
 through bg_vulkan_glsl as the translators' does; the pair's packed normals
-read as the floats bg_vertex_element stages them as. Halo 3 mode's (which
-also want the extra textures, halo_custom_fragment_extra, not here) stay
-as they were. */
+read as the floats bg_vertex_element stages them as. Halo 3 mode's material
+passes go the same way, with their textures past the four stages
+(h3_materials_bgfx.inl). */
 
 #define BG_H2_UNIFORMS 56
 
@@ -6249,7 +6311,7 @@ static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int fla
 
 static void bg_h2_fragment_set(const char *source, const float *uniforms, int vec4_count)
 {
-	if (source && halo3_mode_active())
+	if (source && halo3_mode_active() && !bg_h3m_fragment_allowed())
 		source = NULL;
 	bg_h2.fragment_source = source;
 	if (vec4_count > BG_H2_UNIFORMS - 1)
@@ -6296,7 +6358,8 @@ static struct bg_program *bg_h2_program(struct vertex_shader_object *program, BO
 	}
 	else if (bg_h2.fragment_source)
 	{
-		vertex = bg_vertex_shader_world(program, immediate, FALSE, FALSE, FALSE);
+		vertex = bg_h3m_vertex_extra ? bg_h3m_vertex_shader(program, immediate) :
+			bg_vertex_shader_world(program, immediate, FALSE, FALSE, FALSE);
 		fragment = bg_h2_shader(bg_h2.fragment_source, TRUE, flags);
 	}
 	else
@@ -6682,6 +6745,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bg_view_set(bg.framebuffer, rect, FALSE);
 	/* (after the view is set: its blits touch it, which drops what is set) */
 	bg_apply_textures();
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	if (h2_pass)
+		bg_h3m_apply_textures();
+#endif
 	if (plasma_mask)
 		bg_plasma_apply_textures();
 	if (key.opensauce_model || key.opensauce_lightmap)
@@ -11071,9 +11138,17 @@ static BOOL bg_initialize(void)
 	halo_screen_width();
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	bg.h2u = bgfx_create_uniform("h2u", BGFX_UNIFORM_TYPE_VEC4, BG_H2_UNIFORMS);
+	for (index = 0; index < BG_STAGES - 4; index++)
+	{
+		char name[8];
+
+		snprintf(name, sizeof(name), "tex%lu", index + 4);
+		bg.material_samplers[index] = bgfx_create_uniform(name, BGFX_UNIFORM_TYPE_SAMPLER, 1);
+	}
 	bg_h2_install();
 	bg_h3f_programs_make();
 	bg_h3fo_make();
+	bg_h3m_install();
 #endif
 	bg.ready = TRUE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
@@ -11084,9 +11159,12 @@ static BOOL bg_initialize(void)
 }
 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-/* a Halo 3 level's frame pass, and its decorators */
+/* a Halo 3 level's frame pass, its decorators */
 #include "h3_frame_bgfx.inl"
 #include "h3_foliage_bgfx.inl"
+/* its material passes, its water */
+#include "h3_materials_bgfx.inl"
+#include "h3_water_bgfx.inl"
 #endif
 
 /* HALO_BGFX_SHADER_CHECK (game issue #1833) */

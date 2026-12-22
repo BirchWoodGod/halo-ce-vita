@@ -155,6 +155,8 @@ void (*halo_h3t4_release)(unsigned long keep_generation) = NULL;
 void (*halo_h3t4_release_id)(int id) = NULL;
 void (*halo_h3t4_texture_stats)(long *count, unsigned long long *bytes) = NULL;
 long (*halo_h3t4_vram_mb)(void) = NULL;
+int halo_h3t4_no_swizzle = 0;
+int (*halo_h3t4_passes)(void) = NULL;
 
 H3_ALIGN static void h3t4_render_tick(void);
 H3_ALIGN static boolean h3t4_halo3(void);
@@ -194,17 +196,26 @@ H3_ALIGN static boolean h3t4_switch(char const *name, boolean otherwise)
 
 H3_ALIGN static boolean h3t4_wanted(void)
 {
-	static int on = -1;
+	static int on = -1, passes = -1;
 
 	if (on < 0)
 		on = h3t4_switch("HALO_H3_TEX_ROUND4", TRUE);
-	/* (M8: a device without the GL hooks - the Vita's, GL ES - makes nothing of the store) */
-	return on != 0 && halo_h3t4_texture_make && halo_h3t4_texture_bind && halo_h3t4_stage_set;
+	/* (M8: a device without the hooks - the Vita's, GL ES - makes nothing of the store) */
+	if (!on || !halo_h3t4_texture_make || !halo_h3t4_texture_bind || !halo_h3t4_stage_set)
+		return FALSE;
+	/* (a device whose passes' programs do not compile draws the level without them; asked once) */
+	if (passes < 0)
+	{
+		passes = !halo_h3t4_passes || halo_h3t4_passes();
+		if (!passes)
+			platform_log("h3 tex4: the device cannot draw the material passes: the level is made without them");
+	}
+	return passes != 0;
 }
 
 /* the store itself - its textures, read at the make and made where they are first drawn. Also on a device that sets
-the make and the bind alone (bgfx: h3_tex4_gl.h): it then holds only the textures a draw of the device's own reads - a
-decorator set's, h3_foliage_make.inc -, no record, and none of the material passes is drawn */
+the make and the bind alone, or cannot draw the passes (h3_tex4_gl.h): it then holds only the textures a draw of the
+device's own reads - a decorator set's, h3_foliage_make.inc -, no record, and none of the material passes is drawn */
 H3_ALIGN static boolean h3t4_store_wanted(void)
 {
 	static int on = -1;
@@ -1254,6 +1265,12 @@ H3_ALIGN static int h3t4_format_of(struct h3t4_texture const *t, int *swizzle, b
 
 	*swizzle = 0;
 	*native = TRUE;
+	/* (a device without swizzles: the formats read through one decoded, every channel where it is read) */
+	if (halo_h3t4_no_swizzle && (t->format == 31 || t->format == 38 || t->format == 37 || t->format == 39))
+	{
+		*native = FALSE;
+		return _h3t4_gl_rgba8;
+	}
 	switch (t->format)
 	{
 		case 14: return _h3t4_gl_bc1a + srgb;
@@ -1443,13 +1460,13 @@ darker without) - one measured two_detail draw asked of the spec writer, questio
 tex5 detail, tex6 detail 2 */
 static char const h3t4_texture_source[] =
 	H3T4_SOURCE_HEAD
-	"vec3 layer(sampler2D b, sampler2D d, int i, vec2 uv, inout float a)\n"
+	/* (a layer's two maps are read where it is named: a program for bgfx may not hand a sampler to a function) */
+	"vec3 layer_of(vec4 bt, vec4 dt, int i, inout float a)\n"
 	"{\n"
-	"	vec4 bt = texture(b, xf(1 + 4 * i, uv));\n"
-	"	vec4 dt = has(2 + 4 * i) > 0.5 ? texture(d, xf(2 + 4 * i, uv)) : vec4(1.0);\n"
 	"	a = bt.a * dt.a;\n"
 	"	return lin(bt.rgb, 1 + 4 * i) * (has(2 + 4 * i) > 0.5 ? lin(dt.rgb, 2 + 4 * i) : vec3(has(2 + 4 * i) > 0.1 ? 1.0 / h2u[1].w : 1.0));\n"
 	"}\n"
+	"#define layer(b, d, i, uv, a) layer_of(texture(b, xf(1 + 4 * i, uv)), has(2 + 4 * i) > 0.5 ? texture(d, xf(2 + 4 * i, uv)) : vec4(1.0), i, a)\n"
 	"void main()\n"
 	"{\n"
 	"	vec2 uv = xT0.xy / h2u[2].xy;\n"
@@ -1497,12 +1514,14 @@ static char const h3t4_lightmap_source[] =
 	"uniform sampler2D tex0;\n"
 	"uniform sampler2D tex2;\n"
 	"uniform samplerCube tex3;\n"
-	"vec3 slope(sampler2D b, sampler2D d, int i, vec2 uv)\n"
+	"vec3 slope_of(vec2 b, vec2 d)\n"
 	"{\n"
-	"	vec2 s = has(3 + 4 * i) > 0.5 ? texture(b, xf(3 + 4 * i, uv)).rg * 2.0 - 1.0 : vec2(0.0);\n"
-	"	if (has(4 + 4 * i) > 0.5) s += texture(d, xf(4 + 4 * i, uv)).rg * 2.0 - 1.0;\n"
+	"	vec2 s = b * 2.0 - 1.0;\n"
+	"	s += d * 2.0 - 1.0;\n"
 	"	return vec3(s, sqrt(max(1.0 - dot(s, s), 0.0)));\n"
 	"}\n"
+	/* (a map the layer has not: 0.5, no slope) */
+	"#define slope(b, d, i, uv) slope_of(has(3 + 4 * i) > 0.5 ? texture(b, xf(3 + 4 * i, uv)).rg : vec2(0.5), has(4 + 4 * i) > 0.5 ? texture(d, xf(4 + 4 * i, uv)).rg : vec2(0.5))\n"
 	"void main()\n"
 	"{\n"
 	"	vec2 uv = xT0.xy / (h2u[2].zw * h2u[2].xy);\n"
