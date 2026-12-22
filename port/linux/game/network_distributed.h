@@ -86,6 +86,11 @@ enum
 	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
 	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
 	_distributed_message_h2_dual_wield = 55,
+	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
+	has loaded, reliably: a joiner of another build leaves and says why
+	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
+	build without it drops it as a kind it does not know */
+	_distributed_message_h2_build_stamp = 57,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
 	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
