@@ -49,6 +49,7 @@ Multiplayer menu. The pointer picks a row, a click is A, a right click B.
 #include <string.h>
 
 boolean pc_menus_chupathingy(void);
+int config_boolean(char const *name);
 long ui_widget_port_active_screen_tag(void);
 void platform_log(char const *format, ...);
 boolean main_menu_is_active(void);
@@ -173,6 +174,14 @@ static char const *access_reason(
 	}
 }
 
+/* Internet play off (network.online): the Chupathingy menus' page says so
+in place of the playlists, as the Guide's FRIENDS and PARTY do */
+static boolean find_game_offline(
+	void)
+{
+	return !menu_find_game.xbox_look && !config_boolean("network.online") && !guide_match_can_cancel();
+}
+
 /* its rows: the playlists, CANCEL alone while the leader's search is on, or
 none */
 static short rows_count(
@@ -180,7 +189,7 @@ static short rows_count(
 {
 	if (guide_match_can_cancel())
 		return 1;
-	if (guide_match_access() != _guide_match_open)
+	if (find_game_offline() || guide_match_access() != _guide_match_open)
 		return 0;
 	return (short)MIN(guide_match_playlist_count(), MAXIMUM_ROWS);
 }
@@ -199,6 +208,11 @@ static char const *help_line(
 {
 	char const *message = guide_match_message();
 
+	if (find_game_offline())
+	{
+		*note = FALSE;
+		return "Internet play is off.";
+	}
 	*note = TRUE;
 	if (message[0])
 		return message;
@@ -526,7 +540,7 @@ static void page_render(
 
 	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
-	menu_screens_page_frame("FIND GAME (BETA)");
+	menu_screens_page_frame("FIND GAME");
 	/* (the search: its heading and lines, PARTY's) */
 	for (index = 0; index < line_count; index++)
 	{
