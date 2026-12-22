@@ -3550,12 +3550,116 @@ real h3_gameplay_neutral_start_rating(struct player_starting_location const *loc
 	return VALID_INDEX(team_index, 2) && TEST_FLAG(zones, team_index) ? 1.0f : NEUTRAL_START_OUTSIDE_ZONE;
 }
 
+#include "game/game_engine_playlist.h"
+
+/* A Halo 3 level's stock game types play by Halo 3's own default variants of
+them, on every machine alike: how long a killed player waits, the wait a
+suicide adds, and the kills that win a Slayer game. This engine's stock
+variants carry Halo CE's (a Slayer player back at once, a Team Slayer player
+after 10 s, a King player after 5, King's hill never moved). The values are the defaults of Halo 3's
+built-in variants: Slayer 25 kills and 5 s, Team Slayer 50 and 5 s, Oddball 5 s
+(Team Oddball 10), Multi Flag and Assault 10 s, King of the Hill 3 s and a hill that moves; a
+suicide adds 10 s in all of them. A variant that is not one of the stock ones (a saved
+game type, a game mode's) is left as it is, and so is a score to win the lobby
+has set. King's and Oddball's scores to win are left alone: they count in
+seconds from Halo 3's lobby and in this engine's minutes otherwise. */
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	static struct
+	{
+		struct game_variant *(*build)(struct game_variant *variant);
+		char const *name;
+		long score_to_win;   /* (0: left alone) */
+		long respawn_seconds;
+		long suicide_seconds;
+	} const stock[] =
+	{
+		{ build_game_variant_slayer, "Slayer", 25, 5, 10 },
+		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10 },
+		{ build_game_variant_oddball, "Oddball", 0, 5, 10 },
+		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10 },
+		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10 },
+		{ build_game_variant_king, "King of the Hill", 0, 3, 10 },
+		{ build_game_variant_team_king, "Team King", 0, 3, 10 },
+#ifdef HALO_GAME_BROWSER
+		{ build_game_variant_bomb, "Assault", 3, 10, 10 },
+#endif
+	};
+	int h3_net_score_seconds(void);
+	long k;
+
+	if (!variant || !h3_level_direct_loaded())
+		return;
+	for (k = 0; k < (long)NUMBEROF(stock); k++)
+	{
+		struct game_variant built;
+		long stock_score;
+
+		stock[k].build(&built);
+		stock_score = built.universal_variant.score_to_win;
+		/* (whatever vehicles it places, and the score to win as the lobby set it) */
+		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
+		built.universal_variant.score_to_win = variant->universal_variant.score_to_win;
+		if (memcmp(variant, &built, sizeof(built)))
+			continue;
+		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
+		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
+			variant->universal_variant.score_to_win = stock[k].score_to_win;
+		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
+		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
+		if (stock[k].build == build_game_variant_king)
+			variant->game_engine_variant.king.moving_hill = TRUE;
+		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
+			stock[k].name, (long)variant->universal_variant.score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+		return;
+	}
+}
+
+/* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
+another, picked at random: 30 s in King of the Hill, a minute in Team King
+(this engine's time) */
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	if (!h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->universal_variant.teams)
+		return ticks;
+	if (game_engine_get_variant()->game_engine_variant.king.moving_hill)
+		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays 30 s", (long)game_time_get());
+	return 30 * TICKS_PER_SECOND;
+}
+
+/* (game_engine_ctf.c, through h2_rules.c) a dropped flag nobody touches goes
+home after Halo 3's flag reset time, 30 s, on a Halo 3 level */
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	if (!h3_level_direct_loaded())
+		return FALSE;
+	*ticks = 30 * TICKS_PER_SECOND;
+	return TRUE;
+}
+
 #else
 
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
 {
 	(void)location;
 	return FALSE;
+}
+
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	(void)ticks;
+	return FALSE;
+}
+
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	return ticks;
 }
 
 real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)

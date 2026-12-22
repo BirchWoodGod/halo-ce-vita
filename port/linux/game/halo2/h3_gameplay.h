@@ -49,5 +49,12 @@ struct player_starting_location;
 real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index);
 /* whether a start is a Halo 3 level's neutral one */
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location);
+/* (game_engine.c, a new map's game) a Halo 3 level's stock game types as Halo 3's default variants of them */
+struct game_variant;
+void h3_gameplay_variant_defaults(struct game_variant *variant);
+/* (h2_rules.c, CTF) a Halo 3 level's flag reset time, in ticks; FALSE on any other level */
+boolean h3_gameplay_ctf_flag_reset(long *ticks);
+/* (game_engine_king.c) the ticks a Halo 3 level's hill stays in one place; the engine's on any other level */
+long h3_gameplay_hill_move_ticks(long ticks);
 
 #endif
