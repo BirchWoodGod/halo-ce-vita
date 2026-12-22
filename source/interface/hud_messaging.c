@@ -148,6 +148,8 @@ symbols in this file:
 #include "text/unicode.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -532,6 +534,15 @@ for another picture (input.hud_buttons: hud_buttons.c) */
 static short hud_message_button_index = NONE;
 static real hud_message_icon_x1 = 0.0f;
 static real hud_message_icon_gap = 0.0f;
+
+/* port: the button a message's icon names: Stubbs's maps give three of
+Halo's icons buttons of his own (stubbs_player_hud_message_icon), Stubbs
+mode only */
+static short hud_message_icon_type(
+	short data)
+{
+	return stubbs_mode_active() ? stubbs_player_hud_message_icon(data) : data;
+}
 
 static short hud_message_round(
 	real value)
@@ -2089,10 +2100,10 @@ void hud_messaging_update(
 								wchar_t key_text[48];
 
 								if (next->type == _hud_message_type_icon &&
-									next->data <= _icon_look &&
+									hud_message_icon_type(next->data) <= _icon_look &&
 									input_abstraction_port_icon_key(
 										local_player_index,
-										next->data,
+										hud_message_icon_type(next->data),
 										FALSE,
 										key_text,
 										NUMBEROF(key_text)))
@@ -2117,15 +2128,16 @@ void hud_messaging_update(
 					case _hud_message_type_icon:
 						{
 							short icon_index = NONE;
+							short icon_type = hud_message_icon_type(element->data);
 							wchar_t key_text[48];
 
 							/* port: the keyboard's key, "[E]", in place of the
 							controller's button while the keyboard or mouse was
 							used last (input_abstraction_port_icon_key) */
-							if (element->data <= _icon_look &&
+							if (icon_type <= _icon_look &&
 								input_abstraction_port_icon_key(
 									local_player_index,
-									element->data,
+									icon_type,
 									FALSE,
 									key_text,
 									NUMBEROF(key_text)))
@@ -2134,23 +2146,23 @@ void hud_messaging_update(
 								break;
 							}
 
-							if (element->data > _icon_right_stick)
+							if (icon_type > _icon_right_stick)
 							{
-								if (element->data <= _icon_look)
+								if (icon_type <= _icon_look)
 								{
-									if (element->data <= _icon_accept)
+									if (icon_type <= _icon_accept)
 									{
 										icon_index = preferences.game_control_to_xbox_buttons[
-											button_mappings[element->data - _icon_action]];
+											button_mappings[icon_type - _icon_action]];
 									}
 									else
 									{
-										icon_index = button_mappings[element->data - _icon_action];
+										icon_index = button_mappings[icon_type - _icon_action];
 									}
 								}
 								else if (!hud_scripted_globals->show_hud_help_text)
 								{
-									short custom_index = element->data - _icon_custom_1;
+									short custom_index = icon_type - _icon_custom_1;
 
 									match_vassert(
 										"c:\\halo\\SOURCE\\interface\\hud_messaging.c",
@@ -2263,7 +2275,7 @@ void hud_messaging_update(
 							}
 							else
 							{
-								icon_index = element->data;
+								icon_index = icon_type;
 							}
 
 							if (icon_index >= 0 && icon_index < hud_globals->messaging.button_icons.count)

@@ -415,6 +415,43 @@ boolean stubbs_player_never_crouches(
 	return unit && unit->unit.player_index != NONE;
 }
 
+/* ---------- the buttons a HUD message names
+
+Stubbs's maps' HUD messages use three of Halo's icons for buttons of his
+own, by what their words say: a10's "Press [21] to unleash your
+flatulence", a40's "Use [21] to holster/unholster your gun" (possessed)
+and "Use [24] to throw your hand", a50's "Use [25] to bowl your head".
+Halo's names for them are the flashlight (21), switch weapons (24) and
+switch grenades (25). Stubbs's buttons are Halo's in the places
+stubbs_functions.c lists: his flatulence is Halo's jump (A), his hand
+Halo's switch grenades (black) and his head Halo's flashlight (white).
+Halo's icon types: 21 the flashlight, 22 jump, 24 switch weapons, 25
+switch grenades (hud_messaging.c's hud_icon_type) */
+
+enum
+{
+	HALO_ICON_INTEGRATED_LIGHT = 21,
+	HALO_ICON_JUMP = 22,
+	HALO_ICON_ROTATE_WEAPONS = 24,
+	HALO_ICON_ROTATE_GRENADES = 25,
+};
+
+short stubbs_player_hud_message_icon(
+	short icon)
+{
+	switch (icon)
+	{
+	case HALO_ICON_INTEGRATED_LIGHT: /* flatulence (or a gun holstered) */
+		return HALO_ICON_JUMP;
+	case HALO_ICON_ROTATE_WEAPONS: /* the hand */
+		return HALO_ICON_ROTATE_GRENADES;
+	case HALO_ICON_ROTATE_GRENADES: /* the head */
+		return HALO_ICON_INTEGRATED_LIGHT;
+	default:
+		return icon;
+	}
+}
+
 /* ---------- the HUD
 
 Stubbs's own HUD is not Halo's unit HUD (its unhi tags are laid out
