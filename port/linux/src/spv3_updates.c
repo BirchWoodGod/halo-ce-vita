@@ -50,7 +50,8 @@ enum
 	SPV3_PAGE_SIZE = 512,
 };
 
-#define SPV3_UPDATES_DEFAULT_PAGE "https://github.com/Masterz1337/SPV3.4/releases"
+#define SPV3_UPDATES_REPOSITORY "https://github.com/Masterz1337/SPV3.4"
+#define SPV3_UPDATES_DEFAULT_PAGE SPV3_UPDATES_REPOSITORY "/releases"
 
 /* ---------- structures */
 
@@ -377,6 +378,30 @@ static int spv3_file_outdated(const char *folder, const struct spv3_file *file, 
 
 /* ---------- the look */
 
+/* whether news.json's "update_page" is one the UPDATES row may open: a page
+of SPV3's own repository (as its news has it: .../releases/latest), with
+nothing in it that could lead elsewhere. Any other is not opened: the
+repository's releases are (SPV3_UPDATES_DEFAULT_PAGE) */
+static int spv3_update_page_allowed(const char *page)
+{
+	size_t length = strlen(SPV3_UPDATES_REPOSITORY);
+	const char *at;
+
+	if (strncmp(page, SPV3_UPDATES_REPOSITORY, length) || (page[length] && page[length] != '/'))
+		return 0;
+	for (at = page + length; *at; at++)
+	{
+		unsigned char character = (unsigned char)*at;
+
+		if (character <= ' ' || character >= 0x7f || character == '@' || character == '\\' || character == '%' ||
+			(character == '.' && at[1] == '.'))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
 #ifdef HALO_GAME_BROWSER
 static int SDLCALL spv3_updates_thread(void *context)
 {
@@ -423,9 +448,10 @@ static int SDLCALL spv3_updates_thread(void *context)
 		"(%d listed in all)", count, checked, news->file_count);
 	spv3_updates_count = count;
 	snprintf(spv3_updates_news, sizeof(spv3_updates_news), "%s", news->message);
-	/* (SPV3's page, https:// only; its repository's releases else) */
+	/* (SPV3's page, in its own repository only; the repository's releases
+	else) */
 	snprintf(spv3_updates_page, sizeof(spv3_updates_page), "%s",
-		http_url_starts_with(news->page, "https://") ? news->page : SPV3_UPDATES_DEFAULT_PAGE);
+		spv3_update_page_allowed(news->page) ? news->page : SPV3_UPDATES_DEFAULT_PAGE);
 	SDL_free(news->files);
 	SDL_free(news);
 	SDL_free(text);

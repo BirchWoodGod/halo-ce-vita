@@ -4560,40 +4560,66 @@ static void update_names(void)
 	free(list);
 }
 
+/* whether the site may be asked of this copy's own accord: internet play is
+on (network.online), or the site is on this computer (a test's). Off, only
+what the player asks for there and then is sent (a profile opened, a sign-in
+or a device approved, a clip uploaded); the rest waits, and the list shows
+none */
+static int site_allowed(void)
+{
+	return config_boolean("network.online") || http_url_on_this_computer(config_string("network.browser_url"));
+}
+
 static void *browser_thread(void *unused)
 {
 	(void)unused;
 	for (;;)
 	{
+		int allowed = site_allowed();
+
 		if (config_string("network.browser_url")[0])
 		{
 #ifdef HALO_DELTA_IDENTITY
-			update_identity();
+			if (allowed)
+				update_identity();
 #endif
 #ifdef HALO_DELTA_PEER_IDENTITY
-			update_revoked();
+			if (allowed)
+				update_revoked();
 #endif
-			update_hosting();
-			send_report();
-			send_client_report();
-			send_claims();
+			if (allowed)
+			{
+				update_hosting();
+				send_report();
+				send_client_report();
+				send_claims();
+			}
 			open_profile();
 			update_connect();
-			check_profile();
-			update_game_profile();
+			if (allowed)
+			{
+				check_profile();
+				update_game_profile();
+			}
 #ifdef HALO_DELTA_IDENTITY
 			update_approve();
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
-			update_presence();
-			update_social();
-			update_party();
-			update_match();
+			if (allowed)
+			{
+				update_presence();
+				update_social();
+				update_party();
+				update_match();
+			}
 #endif
-			update_cards();
-			update_names();
-			update_list();
-			update_anchors();
+			if (allowed)
+			{
+				update_cards();
+				update_names();
+				update_list();
+				update_anchors();
+			}
 			update_clip_upload();
 		}
 		Sleep(THREAD_INTERVAL);
@@ -5655,6 +5681,9 @@ int browser_list_status(void)
 
 	if (!config_string("network.browser_url")[0])
 		return BROWSER_LIST_NONE;
+	/* (internet play off: no list is asked for) */
+	if (!site_allowed())
+		return BROWSER_LIST_OFF;
 	pthread_mutex_lock(&browser_lock);
 	status = browser.list_failed ? BROWSER_LIST_FAILED : !browser.list_time && !browser.game_count ?
 		BROWSER_LIST_WAITING : BROWSER_LIST_ANSWERED;

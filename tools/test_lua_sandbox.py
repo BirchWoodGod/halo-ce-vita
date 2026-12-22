@@ -99,6 +99,9 @@ LOOPS = {
         "local deep = string.rep('d/', 20) .. 'x.txt'\n"
         "console_out('quota: deep ' .. tostring(io.open(deep, 'w')))\n"
         "console_out('quota: shallow ' .. tostring(io.open('a/b/ok.txt', 'w') ~= nil))\n"
+        "console_out('quota: names ' .. tostring(io.open('nul', 'w')) .. ' ' .. tostring(io.open('a/COM1.txt', 'w')) ..\n"
+        "  ' ' .. tostring(io.open('Aux.log', 'r')) .. ' ' .. tostring(io.open('trail. ', 'w')) .. ' ' ..\n"
+        "  tostring(io.open('console.txt', 'w') ~= nil))\n"
     ),
     "c_loops.lua": (
         "clua_version = 2.056\n"
@@ -235,6 +238,39 @@ TAGS = {
         "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
         "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
         "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (what a script may write in an object and a player: a map's own script
+# plain values alone, the other scripts all of it. Each write is of the
+# value there plus one, read back, then put back as it was)
+WRITES = {
+    "writes.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "local function took(address, read, write)\n"
+        "  local was = read(address)\n"
+        "  write(address, was + 1)\n"
+        "  local now = read(address)\n"
+        "  write(address, was)\n"
+        "  return tostring(now ~= was)\n"
+        "end\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  local object, player = get_dynamic_player(), get_player()\n"
+        "  if n < 60 or not object or not player then return end\n"
+        "  console_out('writes: position ' .. took(object + 0x5C, read_float, write_float) ..\n"
+        "    ' vitality ' .. took(object + 0xE0, read_float, write_float) ..\n"
+        "    ' speed ' .. took(player + 0x6C, read_float, write_float))\n"
+        "  console_out('writes: name ' .. took(player + 0x1A, read_word, write_word))\n"
+        "  if sandboxed then\n"
+        "    console_out('writes: definition ' .. took(object, read_dword, write_dword) ..\n"
+        "      ' type ' .. took(object + 0xB4, read_word, write_word) ..\n"
+        "      ' unit ' .. took(player + 0x34, read_dword, write_dword))\n"
+        "  end\n"
         "  set_callback('tick', '')\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
@@ -501,6 +537,8 @@ def check_all(run, report):
     check("pattern: gmatch false" in log and "pattern: gsub false" in log, "pattern: gmatch and gsub stop")
     check("pattern: plain 5" in log, "pattern: plain patterns work")
     check("quota: deep nil" in log and "quota: shallow true" in log, "quota: a path too deep is refused")
+    check("quota: names nil nil nil nil true" in log and "has a name a file cannot have on every system" in log,
+        "quota: a Windows device's name, or one ending in a dot or a space, is refused; console.txt is a file")
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
@@ -583,6 +621,17 @@ def check_all(run, report):
     check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
     check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
     check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
+
+    log, ticks = run("writes", WRITES, {})
+    check(ticks == TICKS, f"writes: the game played all {TICKS} ticks ({ticks})")
+    check("writes: position true vitality true speed true" in log and "writes: name true" in log,
+        "writes: a script that is not a map's own writes an object and a player as before")
+    log, ticks = run("writes-map", WRITES, {"HALO_LUA_SANDBOX_ALL": "1"})
+    check(ticks == TICKS, f"writes-map: the game played all {TICKS} ticks ({ticks})")
+    check("writes: position true vitality true speed true" in log,
+        "writes-map: a map's own script writes an object's position and vitality and a player's speed")
+    check("writes: name false" in log and "writes: definition false type false unit false" in log,
+        "writes-map: not an object's definition or type, nor a player's name or unit")
 
     return bool(failed)
 
