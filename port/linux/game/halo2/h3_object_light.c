@@ -771,6 +771,8 @@ menu's (its lights were fitted capped - a STAND-IN kept), without an effect - it
 self-illumination at a quarter (rasterizer_set_model_lighting, _rasterizer_model_draw) and the draw's colour times 4
 (d3d8_gl.c): the light reaches 4 where the NV2A's vertex colours and combiners stop at 1 (model_scale_active above) */
 extern int halo_h3_model_scale_draw;
+/* (h3_frame.c: the sky's layers' own atmospheres) */
+void h3_sky_layer_begin(int sky);
 
 /* whether this level's objects may take light past 1 now */
 static int model_scale_on(void)
@@ -793,6 +795,7 @@ void h3_model_scale_begin(int sky, int effect_type, int first_person, long uniqu
 	model_object = unique_identifier;
 	model_first_person = first_person;
 	halo_h3_model_scale_draw = 0;
+	h3_sky_layer_begin(sky && effect_type == 0 && halo2_mode_game() == 3);
 }
 
 void h3_model_scale_end(void)
@@ -802,6 +805,7 @@ void h3_model_scale_end(void)
 	model_object = NONE;
 	model_first_person = 0;
 	halo_h3_model_scale_draw = 0;
+	h3_sky_layer_begin(0);
 }
 
 int h3_model_obj8_is_active(void)

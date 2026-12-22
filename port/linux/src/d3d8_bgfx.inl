@@ -6543,6 +6543,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
 			bg_h3_quarter_fog = TRUE;
 		}
+		if (halo_h3_sky_layer && key.hdr == _xgpu_hdr_tag_none)
+			key.hdr = (unsigned char)H3_SKY_LAYER_DRAW_TAG();
 	}
 #endif
 	/* (an OpenSauce map's model shader extensions: bg_draw_program; its
@@ -6785,6 +6787,17 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	if (h2_pass)
 		bg_h3m_apply_textures();
+	else if (key.hdr > NUMBER_OF_XGPU_HDR_TAGS)
+	{
+		/* (a Halo 3 sky's layer: its values, the viewport the draw's - as the OpenGL path's h3_sky_layer_uniforms) */
+		halo_h3_sky_values[0][0] = (float)scaled_pixel((float)device.viewport.X, bg.target_scale[0]);
+		halo_h3_sky_values[0][1] = (float)scaled_pixel((float)device.viewport.Y, bg.target_scale[1]);
+		halo_h3_sky_values[0][2] = (float)scaled_pixel((float)(device.viewport.X + device.viewport.Width), bg.target_scale[0]) -
+			halo_h3_sky_values[0][0];
+		halo_h3_sky_values[0][3] = (float)scaled_pixel((float)(device.viewport.Y + device.viewport.Height), bg.target_scale[1]) -
+			halo_h3_sky_values[0][1];
+		bgfx_set_uniform(bg.h2u, &halo_h3_sky_values[0][0], H3_SKY_LAYER_VALUES);
+	}
 #endif
 	if (plasma_mask)
 		bg_plasma_apply_textures();

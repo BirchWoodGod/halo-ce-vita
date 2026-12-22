@@ -900,6 +900,10 @@ static void opensauce_lightmap_stage(struct xgpu_text *text, const struct nv2a_p
 		"\t}\n");
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+#include "h3_sky_layer.h"
+#endif
+
 char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 {
 	const DWORD *state = key->combiner_state;
@@ -945,6 +949,10 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 #endif
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	if (key->hdr > NUMBER_OF_XGPU_HDR_TAGS)
+		xgpu_text_append(&text, "%s", h3_sky_layer_functions);
+#endif
 	if (key->opensauce_lightmap)
 		opensauce_lightmap_declarations(&text);
 	if (key->opensauce_model && key->per_pixel_lighting)
@@ -1117,6 +1125,13 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 	the tag after xgpu_tone_map.h's, d3d8_gl.c's h3 model scale) */
 	else if (key->hdr == NUMBER_OF_XGPU_HDR_TAGS)
 		xgpu_text_append(&text, "\tfragment_color.rgb *= 4.0;\n");
+#ifndef HALO_GL_ES
+	/* (a Halo 3 sky's layer through its own atmosphere, before it is blended: h3_sky_layer.h) */
+	else if (key->hdr == H3_SKY_LAYER_TAG)
+		xgpu_text_append(&text, "\tfragment_color.rgb = h3_sky_layer(fragment_color.rgb, true);\n");
+	else if (key->hdr == H3_SKY_LAYER_ADDED_TAG)
+		xgpu_text_append(&text, "\tfragment_color.rgb = h3_sky_layer(fragment_color.rgb, false);\n");
+#endif
 #endif
 	xgpu_text_append(&text, "}\n");
 	return text.buffer;

@@ -39,6 +39,12 @@ through functions only that stand-in has) */
 #include "port_config.h"
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+#include "h3_sky_layer.h"
+/* (h3_frame.c: the draws now are a Halo 3 sky's layer's with an atmosphere of its own, and its values) */
+extern int halo_h3_sky_layer;
+extern float halo_h3_sky_values[H3_SKY_LAYER_VALUES][4];
+#endif
 #include "modern_lighting.h"
 #include "opensauce_shader_extensions.h"
 
@@ -5415,6 +5421,10 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	{
 		key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
 	}
+#ifndef HALO_GL_ES
+	if (halo_h3_sky_layer && key.hdr == _xgpu_hdr_tag_none)
+		key.hdr = (unsigned char)H3_SKY_LAYER_DRAW_TAG();
+#endif
 #endif
 	/* the textures before the targets: a render target the draw samples
 	has its multisampled pixels resolved by a blit (render_target_resolve),
@@ -9922,11 +9932,36 @@ struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *pr
 	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
 }
 
+
+#ifndef HALO_GL_ES
+/* (a Halo 3 sky's layer: its program's values - h3_sky_layer.h; the viewport the draw's) */
+static BOOL h3_sky_layer_uniforms(struct program_entry *entry)
+{
+	GLint location;
+
+	if (!halo_h3_sky_layer || !entry || halo2_custom_fragment.source || halo2_custom_pair.vertex_source ||
+		(location = glGetUniformLocation(entry->program, "h2u")) < 0)
+	{
+		return FALSE;
+	}
+	halo_h3_sky_values[0][0] = (float)target_pixel((float)device.viewport.X, 0);
+	halo_h3_sky_values[0][1] = (float)target_pixel((float)device.viewport.Y, 1);
+	halo_h3_sky_values[0][2] = (float)target_pixel((float)(device.viewport.X + device.viewport.Width), 0) - halo_h3_sky_values[0][0];
+	halo_h3_sky_values[0][3] = (float)target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) - halo_h3_sky_values[0][1];
+	glUniform4fv(location, H3_SKY_LAYER_VALUES, &halo_h3_sky_values[0][0]);
+	return TRUE;
+}
+#endif
+
 void halo2_custom_uniforms(struct program_entry *entry)
 {
 	GLint location = -1;
 	int i;
 
+#ifndef HALO_GL_ES
+	if (h3_sky_layer_uniforms(entry))
+		return;
+#endif
 	/* (a pair's uniforms as the caller gave them) */
 	if (halo2_custom_pair.vertex_source && entry && entry->fragment_shader == halo2_custom_pair.fragment &&
 		entry->vertex_shader == halo2_custom_pair.vertex)
@@ -10624,6 +10659,34 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	{\n"
 		"		if (mode_level != 0)\n"
 		"			scatter(0, eye, eye + ray * view_depth, extinction, inscatter);\n"
+		"	}\n"
+		"	else if (mode_sky == 3)\n"
+		"	{\n"
+	/* (the sky model's layers are drawn in their own air already. A multisampled pixel on the level's
+	edge can count as sky and still hold a share of the level, which has no air yet: the share is read
+	off the level's pixel on one side and the sky's on the other, and given the level's air) */
+		"		ivec2 low = ivec2(viewport.xy);\n"
+		"		ivec2 high = max(low, ivec2(viewport.xy + viewport.zw) - 1);\n"
+		"		for (int k = 0; k < 4; k++)\n"
+		"		{\n"
+		"			ivec2 side = k == 0 ? ivec2(0, -1) : k == 1 ? ivec2(0, 1) : k == 2 ? ivec2(-1, 0) : ivec2(1, 0);\n"
+		"			ivec2 near = clamp(ivec2(gl_FragCoord.xy) + side, low, high);\n"
+		"			ivec2 far = clamp(ivec2(gl_FragCoord.xy) - side, low, high);\n"
+		"			float near_depth = texelFetch(scene_depth, near, 0).r;\n"
+		"			if (near_depth >= 1.0 || texelFetch(scene_depth, far, 0).r < 1.0) continue;\n"
+		"			vec3 ground = max(has_before != 0 ? texelFetch(before, near, 0).rgb : texelFetch(frame, near, 0).rgb, vec3(0.0));\n"
+		"			vec3 open = max(has_before != 0 ? texelFetch(before, far, 0).rgb : texelFetch(frame, far, 0).rgb, vec3(0.0));\n"
+		"			vec3 apart = ground - open;\n"
+		"			float share = clamp(dot(sqrt(c) - open, apart) / max(dot(apart, apart), 1e-5), 0.0, 1.0);\n"
+		"			vec3 near_extinction = vec3(1.0);\n"
+		"			vec3 near_inscatter = vec3(0.0);\n"
+		"			if (mode_level != 0)\n"
+		"				scatter(0, eye, eye + ray * (depth_range.x * depth_range.y / (depth_range.y - near_depth * (depth_range.y - depth_range.x))), near_extinction, near_inscatter);\n"
+		"			vec3 aired = sqrt((ground * ground * near_extinction + near_inscatter * exposures.x) * exposures.z / exposures.x);\n"
+		"			c = max(sqrt(c) + share * (aired - ground), vec3(0.0));\n"
+		"			c *= c;\n"
+		"			break;\n"
+		"		}\n"
 		"	}\n"
 		"	else if (mode_sky == 2)\n"
 		"	{\n"

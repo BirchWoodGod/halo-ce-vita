@@ -32,7 +32,8 @@ struct halo_h3_frame_parameters
 	float z_near, z_far;
 	struct halo_h3_frame_atmosphere level, sky;
 	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian); (round 24) 2: the
-	                                   sky's pixels through the sky setting's atmosphere to sky_radius (the model's maps made without it) */
+	                                   sky's pixels through the sky setting's atmosphere to sky_radius (the model's maps made without it).
+	                                   3: drawn in their layers' own air, only the level's edge pixels treated */
 	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure;            /* the exposure the frame's light was made at (the lightmap's) */
 	float sky_bake_exposure;        /* the exposure the sky's pixels were made at */
@@ -103,7 +104,7 @@ int h3_frame_enabled(void);
 int h3_frame_menu_from_data(void);
 
 /* (h3_level.c) the made level's values for the pass */
-enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512 };
+enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512, H3_SKY_LAYER_LIGHTS = 32 };
 
 struct h3_frame_level
 {
@@ -114,7 +115,12 @@ struct h3_frame_level
 	struct halo_h3_frame_atmosphere settings[H3_FRAME_SETTINGS];
 	char setting_names[H3_FRAME_SETTINGS][32];
 	signed char cluster_setting[H3_FRAME_CLUSTERS];
-	int sky_inscatter;              /* (as the parameters') */
+	int sky_inscatter;              /* (as the parameters'; 3: the sky model's draws take their layers' own atmosphere, h3_sky_layer_shader) */
+	/* (3) the sky dome's own atmosphere (H3_SKY_LAYER_*) and its mean light as drawn */
+	int sky_dome_layer;
+	float sky_dome_light;
+	/* (3) what lights each lit layer whose map holds no light (a shader's word's high byte; 0: 1 1 1) */
+	float sky_layer_lights[H3_SKY_LAYER_LIGHTS][3];
 	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure, sky_bake_exposure;
 	/* (round 5) the brightest broad sky layer's mean light at exposure 1 (0: not known) */
@@ -188,5 +194,11 @@ int h3_screen_effect_add(struct h3_screen_effect const *effect);
 void h3_screen_effect_start(long first, long count, long object_index, float const *point);
 
 struct h3_frame_level *h3_frame_level(void);
+
+/* a Halo 3 render method's atmosphere (its fog flags and setting), kept in a made shader's spare word (0x26 of every
+shader): 0 the frame's setting, 1 none, 2 + n the level's setting n; its high byte the layer's light (sky_layer_lights) */
+enum { H3_SKY_LAYER_SHADER_WORD = 0x26, H3_SKY_LAYER_FRAME = 0, H3_SKY_LAYER_NONE = 1, H3_SKY_LAYER_SETTING = 2 };
+/* (the renderer can draw a sky's layer through its own atmosphere: h3_level.c makes the sky's maps for it) */
+int h3_sky_layers_enabled(void);
 
 #endif

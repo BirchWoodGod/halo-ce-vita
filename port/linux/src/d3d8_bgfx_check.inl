@@ -23,7 +23,9 @@ What it compiles, through the very functions a draw's shaders go through
 - in a build with Halo 2 mode, the programs of its own passes
   (bg_check_halo2, Halo 3's water program with Halo 2's), of a Halo 3
   level's frame pass and decorators (bg_check_halo3_frame) and of its
-  material passes and the water's sprites (bg_check_halo3_materials);
+  material passes and the water's sprites (bg_check_halo3_materials), and
+  one stock pixel key in eight as a sky's layer with an atmosphere of its
+  own, laid over and added (bg_check_halo3_sky_layers);
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
   handed on, and a model pixel key of the stock list with each mix of the
@@ -409,6 +411,32 @@ static void bg_check_halo3_materials(void)
 		free(glsl);
 	}
 }
+
+/* a Halo 3 sky's layers (h3_sky_layer.h): stock pixel keys without the
+glow, with each of the two tags */
+static void bg_check_halo3_sky_layers(const struct xgpu_program_key *keys, unsigned long key_count)
+{
+	unsigned long index, plain = 0;
+	char name[64];
+	int added;
+
+	for (index = 0; index < key_count; index++)
+	{
+		if (keys[index].pixel.hdr != _xgpu_hdr_tag_none || plain++ % 8)
+			continue;
+		for (added = 0; added < 2; added++)
+		{
+			struct nv2a_pixel_shader_key key = keys[index].pixel;
+			char *glsl;
+
+			key.hdr = (unsigned char)(added ? H3_SKY_LAYER_ADDED_TAG : H3_SKY_LAYER_TAG);
+			glsl = nv2a_pixel_shader_to_glsl(&key);
+			snprintf(name, sizeof(name), "pixel_%04lu_halo3_sky%s", index, added ? "_added" : "");
+			bg_check_shader(glsl, TRUE, 0, name);
+			free(glsl);
+		}
+	}
+}
 #endif
 
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
@@ -471,6 +499,7 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 	bg_check_halo2();
 	bg_check_halo3_frame();
 	bg_check_halo3_materials();
+	bg_check_halo3_sky_layers(keys, key_count);
 #endif
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);

@@ -224,7 +224,10 @@ model draw's vertex program is chosen: its reflection permutation where the draw
 program and textures; after: the translated programs again. environment: the shader is an environment shader (the
 Scarab's hull drawn as a model) */
 /* (rfix9, the rfix7 audit's L3: a planar-fogged draw keeps its permutation and the translated programs) */
+/* (a Halo 3 sky's draws of one shader begin: its layer's own atmosphere - h3_frame.c h3_sky_layer_shader) */
+#define HALO3_HOOK_SKY_LAYER(shader) { extern void h3_sky_layer_shader(void const *); h3_sky_layer_shader((shader)); }
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
+	HALO3_HOOK_SKY_LAYER(shader) \
 	{ extern int h3_obj8_wanted(void const *, int); extern void h3_obj8_planar_fog(int); \
 	h3_obj8_planar_fog((permutation) == _model_vertex_shader_permutation_planar_fog); \
 	if ((permutation) != _model_vertex_shader_permutation_planar_fog && h3_obj8_wanted((shader), (environment))) \
@@ -608,6 +611,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on)
 #define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1)
+#define HALO3_HOOK_SKY_LAYER(shader)
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
 #define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended, true_fog)
 #define HALO3_HOOK_OBJ8_END()
