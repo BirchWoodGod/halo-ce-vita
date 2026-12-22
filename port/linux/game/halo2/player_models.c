@@ -263,13 +263,26 @@ static void panel_list_update(void)
 
 /* the first local player's profile: the one in use, else the one player 1
 used last (the Halo 3 main menu's nameplate's: a game started from a lobby,
-or from the settings panel, before any profile was chosen for it) */
+or from the settings panel, before any profile was chosen for it). The menus,
+HUD and emblems ask for it many times a frame; with no profile in use, the
+answer is kept until a profile is made, chosen or deleted
+(saved_game_files_profiles_changes): finding it reads player 1's last profile
+file and the memory unit's list, and with no profile saved yet that was a
+failed file open each time */
 long player_models_first_profile(void)
 {
+	static boolean held;
+	static unsigned long held_changes;
+	static long held_index = NONE;
+	unsigned long changes;
 	long profile_index = player_ui_get_active_player_profile_index(0);
 
-	if (profile_index == NONE)
-		profile_index = player_ui_get_player1_last_used_profile_index();
+	if (profile_index != NONE)
+		return profile_index;
+	changes = saved_game_files_profiles_changes();
+	if (held && held_changes == changes)
+		return held_index;
+	profile_index = player_ui_get_player1_last_used_profile_index();
 	/* (none chosen yet, and the memory card holds one profile: that one) */
 	if (profile_index == NONE)
 	{
@@ -280,6 +293,9 @@ long player_models_first_profile(void)
 		if (count == 1)
 			profile_index = indices[0];
 	}
+	held_index = profile_index;
+	held_changes = changes;
+	held = TRUE;
 	return profile_index;
 }
 
