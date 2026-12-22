@@ -78,7 +78,7 @@ def test_halo3_is_a_mode_beside_halo2():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
+    entry = [number for number, line in enumerate(lines) if '"Halo 3 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
     # (its entry in the table of titles: its files found by halo3_files_folder)
     assert "halo3_files_folder" in lines[entry[0]]

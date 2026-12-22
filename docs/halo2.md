@@ -71,7 +71,7 @@ Halo 2's object lighting, materials, bloom, sky and water, physics props,
 ragdolls, campaign AI, multiplayer bots, and the Windows
 build. They come in the following steps.
 
-## Halo 3 (early)
+## Halo 3 (Beta)
 
 Halo 3 is a mode the same way, from the same units:
 
