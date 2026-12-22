@@ -1929,7 +1929,6 @@ static void text_draw(char const *text, float x, float y, float height, float co
 	}
 }
 
-boolean team_has_players(long team_index);   /* (game_engine.c) */
 extern struct game_variant global_variant;   /* (game_engine.c) */
 
 /* a rectangle of the canvas filled with one colour, through the curve */
@@ -1944,6 +1943,22 @@ static void rectangle_draw(float x0, float y0, float x1, float y1, pixel32 color
 	h3_hud_warp(x1, y1, &corners[2][0], &corners[2][1]);
 	h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
 	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color, FALSE);
+}
+
+/* whether any player still in the game is on the team (game_engine.c's
+team_has_players answers for the first player's team alone) */
+static boolean score_meter_team_present(long team_index)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!player->quit_out_of_game && player->team_index == team_index)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* the score meter (multiplayer: Slayer, CTF and the others): Halo 3's sits
@@ -1983,7 +1998,7 @@ static void score_meter_draw(short local_player_index)
 		{
 			long s;
 
-			if (team == me->team_index || !team_has_players(team))
+			if (team == me->team_index || !score_meter_team_present(team))
 				continue;
 			s = game_engine_get_team_score(team);
 			if (best_other == NONE || s > scores[1])
