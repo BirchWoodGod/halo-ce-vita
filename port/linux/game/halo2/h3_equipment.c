@@ -94,10 +94,27 @@ h3_level.c adds - is hidden while it flies, grows over half a second as it
 lands and, at its self destruct time, collapses in a quarter second (a made
 "any:collapse": Halo 3's graph has none; its effect's sphere particles do it
 there); its sphere to projectiles grows with it. HALO_H3_BUBBLE_DOME=0: the
-dome whole throughout, as before. Not sent over the network: each
-machine plays its own from the deployed object's landing.) The bubble is, to a projectile, a surface of this engine's
+dome whole throughout, as before.) The bubble is, to a projectile, a surface of this engine's
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
+
+In a network game the host decides (round 23; before it each machine played
+its own, and a joiner's bubble could stand where the host had none): the
+pickups taken and back, what each player carries, each deploy - a joiner's
+button reaches the host with its input, as every button does -, where the
+deployed object flies and lands, a mine set off, each explosion and each end.
+The host tells its clients (_distributed_message_h3_equipment, "the network"
+below); a client that has heard its host decides none of these and follows:
+its pickups, its players' carried kinds and its deployed objects are made,
+moved and ended on the host's word, and what a deployed object does to the
+units by it (the lift's push, its own effects and animations) runs on its
+copy. The host deals every equipment explosion itself, whoever deployed it
+(a client's report of one is not a weapon's, and was refused), and takes no
+client's hit that crosses one of its bubbles. A host without the message (an
+older build) is not heard: its client plays its own, as before; an older
+client drops the kind and plays its own, as before. The deployable cover's
+damage is each machine's own still. HALO_H3_EQUIPMENT_NET=0: nothing sent,
+nothing followed (as before).
 */
 
 #include "cseries.h"
@@ -135,6 +152,7 @@ own response to that material.
 #include "units/biped_definitions.h"
 #include "game/game_engine.h"
 #include "h3_level.h"
+#include "network_distributed.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -143,6 +161,8 @@ own response to that material.
 
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
+boolean network_game_distributed_client(void);
+void network_damage_host_area(struct damage_data *damage, long ignore_object_index);
 extern struct data_array *effect_data;
 
 /* ---------- constants */
@@ -278,6 +298,8 @@ struct h3e_deployed
 	boolean cover_set, cover_down;
 	float cover_last_shield;
 	long cover_hit_tick;
+	/* (round 23, the network) the host's number for this deploy, which a client's copy has too */
+	unsigned short net_id;
 };
 
 static struct
@@ -294,10 +316,15 @@ static struct
 	unsigned long buttons[H3E_MAXIMUM_PLAYERS];
 	boolean want_deploy[H3E_MAXIMUM_PLAYERS];
 	short bubbles;                   /* (deployed bubble shields alive) */
+	unsigned short next_net_id;      /* (the network: the last deploy's number) */
 	long base_damage_tag;            /* a loaded damage effect an explosion borrows */
 } h3e;
 
 static void h3e_cover_regions(struct h3e_kind *kind);
+static boolean h3e_follows(void);
+static void h3e_net_reset(boolean told_too);
+static void h3e_net_ended(struct h3e_deployed const *d);
+static void h3e_net_client_apply(void);
 
 /* ---------- private code: settings, bytes */
 
@@ -698,6 +725,7 @@ void h3_equipment_clear(void)
 	long serial = h3e.serial + 1;
 	int i;
 
+	h3e_net_reset(TRUE);
 	memset(&h3e, 0, sizeof(h3e));
 	h3e.serial = serial;
 	/* (round 14: the spike's and firebomb's detonations, h3_grenades.c) */
@@ -1038,7 +1066,15 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 			data.location = unused.start_location;
 		}
 	}
-	area_of_effect_cause_damage(&data, ignore_object_index);
+	/* (round 23, a network game: the host deals it, whoever deployed it - left to the deployer's machine to
+	report, as a weapon's hit is, it was dealt by no one; a client that follows its host deals none and
+	shows the host's) */
+	if (h3e_follows())
+		;
+	else if (game_connection() == _game_connection_network_server && !h3e_setting_off("HALO_H3_EQUIPMENT_NET"))
+		network_damage_host_area(&data, ignore_object_index);
+	else
+		area_of_effect_cause_damage(&data, ignore_object_index);
 	*definition = saved;
 }
 
@@ -1225,25 +1261,35 @@ static void h3e_end_effect(struct h3e_deployed *d, struct object_datum const *ob
 
 static void h3e_deployed_delete(struct h3e_deployed *d)
 {
+	struct object_datum *object = d->object_index != NONE ? object_try_and_get(d->object_index) : NULL;
+
+	if (d->kind != NONE)
+		h3e_net_ended(d);
 	if (d->kind != NONE && h3e.kinds[d->kind].bubble && h3e.bubbles > 0)
 		h3e.bubbles--;
-	if (d->object_index != NONE && object_try_and_get(d->object_index))
+	if (object)
+	{
+		/* (its animation stopped first: a deleted object is still updated until the tick's end, and the trip mine's
+		one-frame animation ending there leaves an index that halts the game - h3e_animation_time) */
+		if (object->object.type == _object_type_scenery)
+			((struct scenery_datum *)object)->flags &= ~FLAG(0);
 		object_delete(d->object_index);
+	}
 	d->kind = NONE;
 	d->object_index = NONE;
 }
 
-/* a kind's object deployed at a place, moving (world units a second) */
-static struct h3e_deployed *h3e_deploy_at(short kind_index, real_point3d const *position, real_vector3d const *facing,
-	real_vector3d const *velocity, long owner_unit_index)
+/* a kind's object deployed at a place, moving (world units a second): in a slot (a client's copy of its
+host's, in the host's slot), or NULL: a free one, else the oldest's */
+static struct h3e_deployed *h3e_deploy_in(struct h3e_deployed *d, short kind_index, real_point3d const *position,
+	real_vector3d const *facing, real_vector3d const *velocity, long owner_unit_index)
 {
 	struct h3e_kind const *kind = &h3e.kinds[kind_index];
-	struct h3e_deployed *d = NULL;
 	real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 	float flat;
 	int i, oldest = 0;
 
-	for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
+	for (i = 0; !d && i < H3E_MAXIMUM_DEPLOYED; i++)
 	{
 		if (h3e.deployed[i].kind == NONE)
 		{
@@ -1254,10 +1300,9 @@ static struct h3e_deployed *h3e_deploy_at(short kind_index, real_point3d const *
 			oldest = i;
 	}
 	if (!d)
-	{
 		d = &h3e.deployed[oldest];
+	if (d->kind != NONE)
 		h3e_deployed_delete(d);
-	}
 	flat = sqrtf(facing->i * facing->i + facing->j * facing->j);
 	forward.i = flat > 0.001f ? facing->i / flat : 1.0f;
 	forward.j = flat > 0.001f ? facing->j / flat : 0.0f;
@@ -1275,12 +1320,22 @@ static struct h3e_deployed *h3e_deploy_at(short kind_index, real_point3d const *
 	d->velocity.i = velocity->i / (float)TICKS_PER_SECOND;
 	d->velocity.j = velocity->j / (float)TICKS_PER_SECOND;
 	d->velocity.k = velocity->k / (float)TICKS_PER_SECOND;
+	/* (the network: this deploy's number, never 0) */
+	if (!++h3e.next_net_id)
+		h3e.next_net_id = 1;
+	d->net_id = h3e.next_net_id;
 	if (kind->bubble)
 		h3e.bubbles++;
 	h3e_effects_start(d);
 	platform_log("h3 equipment: %s deployed at %.2f %.2f %.2f (object %08lx) at tick %ld", kind->name, position->x, position->y, position->z,
 		(unsigned long)d->object_index, (long)game_time_get());
 	return d;
+}
+
+static struct h3e_deployed *h3e_deploy_at(short kind_index, real_point3d const *position, real_vector3d const *facing,
+	real_vector3d const *velocity, long owner_unit_index)
+{
+	return h3e_deploy_in(NULL, kind_index, position, facing, velocity, owner_unit_index);
 }
 
 /* a player's unit deploys what it carries: the spawner's place and speed
@@ -1359,6 +1414,15 @@ static void h3e_players_update(void)
 
 		if (p < 0 || p >= H3E_MAXIMUM_PLAYERS)
 			continue;
+		/* (a network client that has heard its host: what a player carries, takes and deploys is the
+		host's word - h3e_net_client_apply) */
+		if (h3e_follows())
+		{
+			if (unit)
+				h3e.carried_unit[p] = player->unit_index;
+			h3e.want_deploy[p] = FALSE;
+			continue;
+		}
 		alive = unit && unit->object.body_vitality > 0.0f && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
 		if (!alive)
 		{
@@ -1428,6 +1492,10 @@ static void h3e_players_update(void)
 static void h3e_pickups_update(void)
 {
 	short i;
+
+	/* (a network client that has heard its host: the pickups are the host's - h3e_net_client_apply) */
+	if (h3e_follows())
+		return;
 
 	/* (multiplayer round 12, Halo 3 Forge: a pickup Forge spawns, or a
 	layout played places, is one too - looked for twice a second, taken once
@@ -1814,7 +1882,8 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 			}
 		}
 	}
-	if (kind->mine)
+	/* (a network client that follows its host: the host's word sets it off) */
+	if (kind->mine && !h3e_follows())
 	{
 		d->trigger_ticks = moving_near ? (short)(d->trigger_ticks + 1) : 0;
 		set_off = (float)d->trigger_ticks / (float)TICKS_PER_SECOND >= kind->trigger_time || (d->forced && seconds >= kind->arm_time);
@@ -1979,6 +2048,16 @@ static void h3e_deployed_update(void)
 			}
 		}
 		h3e_effects_update(d);
+		/* (a network client that follows its host: its explosion and its end come on the host's word -
+		h3e_net_client_apply -; one the host has not ended three seconds late is gone here) */
+		if (h3e_follows())
+		{
+			float end = kind->duration > kind->self_destruct ? kind->duration : kind->self_destruct;
+
+			if (end > 0.0f && seconds >= end + 3.0f)
+				h3e_deployed_delete(d);
+			continue;
+		}
 		if (kind->explosion.valid && kind->self_destruct > 0.0f && seconds >= kind->self_destruct && !d->exploded)
 		{
 			d->exploded = TRUE;
@@ -1995,6 +2074,625 @@ static void h3e_deployed_update(void)
 			h3e_deployed_delete(d);
 		}
 	}
+}
+
+/* ---------- the network (round 23: _distributed_message_h3_equipment, network_distributed.c)
+
+The host's word on the level's equipment, to its clients. Entries of 44 bytes, little endian, each whole by itself
+(a message is any number of them, in any order; one of a kind not known is passed over):
+	0	kind: 1 what a player carries, 2 a pickup, 3 a deployed object
+	1	which: the player (its index among the game's players), the pickup's or the deployed object's slot
+	2	flags: bit 0 there (a player carries it, the pickup lies there, the object is deployed); a pickup's
+		bit 1: one a player dropped; a deployed object's bit 1: at rest, bit 2 (not there): it ended in its
+		explosion
+	3	0
+	4	the equipment's kind: its deployed object's name's hash (FNV-1a, 32 bits; 0 none)
+	8	its place (3 floats, world units)
+	20	a deployed object's age (ticks)
+	24	its owner (the unit's datum index, which a client's copy shares; -1 none)
+	28	this deploy's number (16 bits, never 0; not there: the number of the one the slot held last)
+	30	its facing about the level's up (16 bits: 32768 is half a turn)
+	32	its velocity (3 floats, world units a tick), while it flies
+The host sends an entry reliably when it changes - but for the age, and the place and velocity of one that flies
+(a client flies its copy from its first place as the host does, and is put where the host's came to rest) - and a
+dozen of them, round the lot, unreliably twice a second; a machine that has loaded is sent them all. A client
+keeps the last of each and makes its own match (h3e_net_client_apply). */
+
+enum
+{
+	H3E_NET_CARRIED = 1,
+	H3E_NET_PICKUP = 2,
+	H3E_NET_DEPLOYED = 3,
+	H3E_NET_ENTRY_SIZE = 44,
+	H3E_NET_ENTRIES = 24,           /* (a message's most: a datagram's worth) */
+	H3E_NET_SLOTS = H3E_MAXIMUM_PLAYERS + H3E_MAXIMUM_PICKUPS + H3E_MAXIMUM_DEPLOYED,
+	H3E_NET_REFRESH_TICKS = 15,
+	H3E_NET_REFRESH_ENTRIES = 12,
+
+	H3E_NET_THERE = 1 << 0,
+	H3E_NET_DROPPED = 1 << 1,
+	H3E_NET_RESTING = 1 << 1,
+	H3E_NET_EXPLODED = 1 << 2
+};
+
+struct h3e_net_message
+{
+	struct distributed_message_header header;
+	unsigned char entries[H3E_NET_ENTRIES][H3E_NET_ENTRY_SIZE];
+};
+
+static struct
+{
+	/* (the host) each entry as last sent (but for what is not compared), and whether it was */
+	unsigned char sent[H3E_NET_SLOTS][H3E_NET_ENTRY_SIZE];
+	boolean sent_known[H3E_NET_SLOTS];
+	short refresh_next;
+	long refresh_time;
+	/* (the host) each deployed slot's last: its number, whether it exploded, where */
+	unsigned short ended_id[H3E_MAXIMUM_DEPLOYED];
+	boolean ended_exploded[H3E_MAXIMUM_DEPLOYED];
+	real_point3d ended_at[H3E_MAXIMUM_DEPLOYED];
+	/* (a client) its host heard this level; the host's last word on each entry, and whether it is yet to be
+	followed; the host's pickup slots' pickups here (NONE), and which of this machine's are a slot's */
+	boolean heard;
+	unsigned char told[H3E_NET_SLOTS][H3E_NET_ENTRY_SIZE];
+	boolean told_known[H3E_NET_SLOTS], told_fresh[H3E_NET_SLOTS];
+	short pickup_of_slot[H3E_MAXIMUM_PICKUPS];
+	boolean pickup_taken[H3E_MAXIMUM_PICKUPS];
+	long messages, entries;
+} h3e_net;
+
+/* (the level's make: told_too) nothing sent, nothing heard; (a level begun again) the host tells all of it again,
+and a client follows again all it was told */
+static void h3e_net_reset(boolean told_too)
+{
+	int i;
+
+	if (told_too)
+		memset(&h3e_net, 0, sizeof(h3e_net));
+	memset(h3e_net.sent_known, 0, sizeof(h3e_net.sent_known));
+	memset(h3e_net.ended_id, 0, sizeof(h3e_net.ended_id));
+	memset(h3e_net.ended_exploded, 0, sizeof(h3e_net.ended_exploded));
+	memset(h3e_net.pickup_taken, 0, sizeof(h3e_net.pickup_taken));
+	for (i = 0; i < H3E_MAXIMUM_PICKUPS; i++)
+		h3e_net.pickup_of_slot[i] = NONE;
+	for (i = 0; i < H3E_NET_SLOTS; i++)
+		h3e_net.told_fresh[i] = h3e_net.told_known[i];
+}
+
+static boolean h3e_net_on(void)
+{
+	return !h3e_setting_off("HALO_H3_EQUIPMENT_NET");
+}
+
+/* whether this machine is a network client that has heard its host's equipment this level: it decides none */
+static boolean h3e_follows(void)
+{
+	return h3e_net.heard && network_game_distributed_client() && h3e_net_on();
+}
+
+/* (the host) a deployed object about to go: its slot's last */
+static void h3e_net_ended(struct h3e_deployed const *d)
+{
+	long slot = (long)(d - h3e.deployed);
+	struct object_datum *object;
+
+	if (slot < 0 || slot >= H3E_MAXIMUM_DEPLOYED)
+		return;
+	h3e_net.ended_id[slot] = d->net_id;
+	h3e_net.ended_exploded[slot] = d->exploded;
+	if (d->object_index != NONE && (object = object_try_and_get(d->object_index)) != NULL)
+		h3e_net.ended_at[slot] = object->object.position;
+}
+
+static unsigned long h3e_net_hash(char const *name)
+{
+	unsigned long hash = 2166136261UL;
+
+	for (; *name; name++)
+		hash = ((hash ^ (unsigned char)*name) * 16777619UL) & 0xFFFFFFFFUL;
+	return hash ? hash : 1;
+}
+
+static short h3e_net_kind(unsigned long hash)
+{
+	short k;
+
+	for (k = 0; hash && k < h3e.kind_count; k++)
+	{
+		if (h3e_net_hash(h3e.kinds[k].name) == hash && h3e.kinds[k].made_tag[0] != NONE && h3e.kinds[k].made_tag[1] != NONE)
+			return k;
+	}
+	return NONE;
+}
+
+static void h3e_net_put32(unsigned char *bytes, unsigned long value)
+{
+	bytes[0] = (unsigned char)value, bytes[1] = (unsigned char)(value >> 8), bytes[2] = (unsigned char)(value >> 16),
+		bytes[3] = (unsigned char)(value >> 24);
+}
+
+static unsigned long h3e_net_get32(unsigned char const *bytes)
+{
+	return (unsigned long)bytes[0] | (unsigned long)bytes[1] << 8 | (unsigned long)bytes[2] << 16 | (unsigned long)bytes[3] << 24;
+}
+
+static void h3e_net_put_real(unsigned char *bytes, float value)
+{
+	uint32_t bits;
+
+	memcpy(&bits, &value, sizeof(bits));
+	h3e_net_put32(bytes, bits);
+}
+
+static float h3e_net_get_real(unsigned char const *bytes)
+{
+	uint32_t bits = (uint32_t)h3e_net_get32(bytes);
+	float value;
+
+	memcpy(&value, &bits, sizeof(value));
+	/* (a number the game can take) */
+	return value == value && value > -100000.0f && value < 100000.0f ? value : 0.0f;
+}
+
+/* (the host) an entry of the lot (the players', then the pickups', then the deployed objects'), as it is now;
+FALSE: none (a pickup slot never used) */
+static boolean h3e_net_entry(int which, unsigned char *entry)
+{
+	memset(entry, 0, H3E_NET_ENTRY_SIZE);
+	h3e_net_put32(entry + 24, (unsigned long)NONE);
+	if (which < H3E_MAXIMUM_PLAYERS)
+	{
+		entry[0] = H3E_NET_CARRIED;
+		entry[1] = (unsigned char)which;
+		if (h3e.carried[which] != NONE)
+		{
+			entry[2] = H3E_NET_THERE;
+			h3e_net_put32(entry + 4, h3e_net_hash(h3e.kinds[h3e.carried[which]].name));
+		}
+		return TRUE;
+	}
+	which -= H3E_MAXIMUM_PLAYERS;
+	if (which < H3E_MAXIMUM_PICKUPS)
+	{
+		struct h3e_pickup const *pickup = &h3e.pickups[which];
+
+		if (which >= h3e.pickup_count)
+			return FALSE;
+		entry[0] = H3E_NET_PICKUP;
+		entry[1] = (unsigned char)which;
+		entry[2] = (unsigned char)((pickup->object_index != NONE ? H3E_NET_THERE : 0) | (pickup->dropped ? H3E_NET_DROPPED : 0));
+		h3e_net_put32(entry + 4, h3e_net_hash(h3e.kinds[pickup->kind].name));
+		h3e_net_put_real(entry + 8, pickup->position.x);
+		h3e_net_put_real(entry + 12, pickup->position.y);
+		h3e_net_put_real(entry + 16, pickup->position.z);
+		return TRUE;
+	}
+	which -= H3E_MAXIMUM_PICKUPS;
+	{
+		struct h3e_deployed const *d = &h3e.deployed[which];
+		struct object_datum *object = d->kind != NONE ? object_try_and_get(d->object_index) : NULL;
+
+		entry[0] = H3E_NET_DEPLOYED;
+		entry[1] = (unsigned char)which;
+		if (!object)
+		{
+			entry[2] = h3e_net.ended_exploded[which] ? H3E_NET_EXPLODED : 0;
+			h3e_net_put_real(entry + 8, h3e_net.ended_at[which].x);
+			h3e_net_put_real(entry + 12, h3e_net.ended_at[which].y);
+			h3e_net_put_real(entry + 16, h3e_net.ended_at[which].z);
+			entry[28] = (unsigned char)h3e_net.ended_id[which], entry[29] = (unsigned char)(h3e_net.ended_id[which] >> 8);
+			return TRUE;
+		}
+		entry[2] = (unsigned char)(H3E_NET_THERE | (d->resting ? H3E_NET_RESTING : 0));
+		h3e_net_put32(entry + 4, h3e_net_hash(h3e.kinds[d->kind].name));
+		h3e_net_put_real(entry + 8, object->object.position.x);
+		h3e_net_put_real(entry + 12, object->object.position.y);
+		h3e_net_put_real(entry + 16, object->object.position.z);
+		h3e_net_put32(entry + 20, (unsigned long)(game_time_get() - d->born_tick));
+		h3e_net_put32(entry + 24, (unsigned long)d->owner_unit_index);
+		entry[28] = (unsigned char)d->net_id, entry[29] = (unsigned char)(d->net_id >> 8);
+		{
+			long turn = (long)(atan2f(object->object.forward.j, object->object.forward.i) * (32768.0f / 3.14159265f));
+
+			entry[30] = (unsigned char)turn, entry[31] = (unsigned char)(turn >> 8);
+		}
+		if (!d->resting)
+		{
+			h3e_net_put_real(entry + 32, d->velocity.i);
+			h3e_net_put_real(entry + 36, d->velocity.j);
+			h3e_net_put_real(entry + 40, d->velocity.k);
+		}
+	}
+	return TRUE;
+}
+
+/* (the host) an entry as it is compared with the last sent: not its age, nor - while it flies - where it is */
+static void h3e_net_compared(unsigned char const *entry, unsigned char *compared)
+{
+	memcpy(compared, entry, H3E_NET_ENTRY_SIZE);
+	if (entry[0] != H3E_NET_DEPLOYED)
+		return;
+	memset(compared + 20, 0, 4);
+	if ((entry[2] & H3E_NET_THERE) && !(entry[2] & H3E_NET_RESTING))
+	{
+		memset(compared + 8, 0, 12);
+		memset(compared + 32, 0, 12);
+	}
+}
+
+static boolean h3e_net_host(void)
+{
+	return h3e.any && h3e.resolved && h3_level_direct_loaded() && game_connection() == _game_connection_network_server && h3e_net_on();
+}
+
+unsigned short h3_equipment_net_entry_size(void)
+{
+	return H3E_NET_ENTRY_SIZE;
+}
+
+/* (the host, network_distributed.c's tick) what changed, reliably; a dozen of the lot, unreliably, twice a second */
+void h3_equipment_net_host_tick(void)
+{
+	struct h3e_net_message message;
+	unsigned char compared[H3E_NET_ENTRY_SIZE];
+	short count = 0;
+	int which, looked;
+
+	if (!h3e_net_host())
+		return;
+	for (which = 0; which < H3E_NET_SLOTS; which++)
+	{
+		if (!h3e_net_entry(which, message.entries[count]))
+			continue;
+		h3e_net_compared(message.entries[count], compared);
+		if (h3e_net.sent_known[which] && !memcmp(compared, h3e_net.sent[which], H3E_NET_ENTRY_SIZE))
+			continue;
+		memcpy(h3e_net.sent[which], compared, H3E_NET_ENTRY_SIZE);
+		h3e_net.sent_known[which] = TRUE;
+		if (h3e_log())
+			platform_log("h3 equipment: network: tick %ld: kind %d of %d %s (to every client)", (long)game_time_get(), (int)message.entries[count][0],
+				(int)message.entries[count][1], (message.entries[count][2] & H3E_NET_THERE) ? "there" : "not there");
+		if (++count == H3E_NET_ENTRIES)
+		{
+			distributed_send(&message, _distributed_message_h3_equipment, count,
+				(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+			count = 0;
+		}
+	}
+	if (count)
+		distributed_send(&message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+	if (game_time_get() - h3e_net.refresh_time < H3E_NET_REFRESH_TICKS && game_time_get() >= h3e_net.refresh_time)
+		return;
+	h3e_net.refresh_time = game_time_get();
+	for (count = 0, looked = 0; looked < H3E_NET_SLOTS && count < H3E_NET_REFRESH_ENTRIES; looked++)
+	{
+		which = h3e_net.refresh_next;
+		h3e_net.refresh_next = (short)((h3e_net.refresh_next + 1) % H3E_NET_SLOTS);
+		if (h3e_net_entry(which, message.entries[count]))
+			count++;
+	}
+	if (count)
+		distributed_send(&message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients);
+}
+
+/* (the host) all of it to a machine that has loaded, reliably */
+void h3_equipment_net_send_all(long machine_index)
+{
+	struct h3e_net_message message;
+	short count = 0;
+	int which;
+
+	if (!h3e_net_host())
+		return;
+	for (which = 0; which < H3E_NET_SLOTS; which++)
+	{
+		if (!h3e_net_entry(which, message.entries[count]))
+			continue;
+		if (++count == H3E_NET_ENTRIES)
+		{
+			distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h3_equipment, count,
+				(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE));
+			count = 0;
+		}
+	}
+	if (count)
+		distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE));
+}
+
+/* a message of the kind: the host's, on a client - kept, and followed at this machine's next tick */
+void h3_equipment_net_handle(void const *entries, short count, long machine_index)
+{
+	unsigned char const *bytes = (unsigned char const *)entries;
+	short index;
+
+	if (machine_index != NONE || !network_game_distributed_client() || !h3e_net_on() || !h3e.any || !h3_level_direct_loaded())
+		return;
+	if (!h3e_net.heard)
+		platform_log("h3 equipment: network: the host's equipment heard: this machine follows it");
+	h3e_net.heard = TRUE;
+	h3e_net.messages++;
+	for (index = 0; index < count; index++)
+	{
+		unsigned char const *entry = bytes + (size_t)index * H3E_NET_ENTRY_SIZE;
+		int which;
+
+		if (entry[0] == H3E_NET_CARRIED && entry[1] < H3E_MAXIMUM_PLAYERS)
+			which = entry[1];
+		else if (entry[0] == H3E_NET_PICKUP && entry[1] < H3E_MAXIMUM_PICKUPS)
+			which = H3E_MAXIMUM_PLAYERS + entry[1];
+		else if (entry[0] == H3E_NET_DEPLOYED && entry[1] < H3E_MAXIMUM_DEPLOYED)
+			which = H3E_MAXIMUM_PLAYERS + H3E_MAXIMUM_PICKUPS + entry[1];
+		else
+			continue;
+		memcpy(h3e_net.told[which], entry, H3E_NET_ENTRY_SIZE);
+		h3e_net.told_known[which] = h3e_net.told_fresh[which] = TRUE;
+		h3e_net.entries++;
+	}
+}
+
+static void h3e_net_point(unsigned char const *bytes, real_point3d *point)
+{
+	point->x = h3e_net_get_real(bytes);
+	point->y = h3e_net_get_real(bytes + 4);
+	point->z = h3e_net_get_real(bytes + 8);
+}
+
+/* (a client) a pickup as its host has it: this machine's own at that place (the level's, made as the host's was)
+or a new one; there or taken */
+static void h3e_net_client_pickup(unsigned char const *entry)
+{
+	short slot = entry[1], k = h3e_net_kind(h3e_net_get32(entry + 4)), c = h3e_net.pickup_of_slot[slot], i;
+	struct h3e_pickup *pickup;
+	real_point3d at;
+	boolean moved;
+
+	h3e_net_point(entry + 8, &at);
+	if (c == NONE && k != NONE)
+	{
+		for (i = 0; i < h3e.pickup_count && c == NONE; i++)
+		{
+			if (!h3e_net.pickup_taken[i] && h3e.pickups[i].kind == k && h3e_distance(&h3e.pickups[i].position, NULL, &at) < 0.25f)
+				c = i;
+		}
+		if (c == NONE && h3e.pickup_count < H3E_MAXIMUM_PICKUPS)
+		{
+			c = h3e.pickup_count++;
+			memset(&h3e.pickups[c], 0, sizeof(h3e.pickups[c]));
+			h3e.pickups[c].kind = k;
+			h3e.pickups[c].object_index = NONE;
+			h3e.pickups[c].position = at;
+			h3e.pickups[c].forward.i = 1.0f;
+			h3e.pickups[c].up.k = 1.0f;
+		}
+		if (c == NONE)
+			return;
+		h3e_net.pickup_of_slot[slot] = c;
+		h3e_net.pickup_taken[c] = TRUE;
+	}
+	if (c == NONE)
+		return;
+	pickup = &h3e.pickups[c];
+	if (pickup->object_index != NONE && !object_try_and_get(pickup->object_index))
+		pickup->object_index = NONE;
+	/* (the slot another kind's now - the host's dropped one made again -, or one this machine cannot make) */
+	if (k == NONE || pickup->kind != k)
+	{
+		if (pickup->object_index != NONE)
+			object_delete(pickup->object_index);
+		pickup->object_index = NONE;
+		if (k == NONE)
+			return;
+		pickup->kind = k;
+		pickup->forward.i = 1.0f, pickup->forward.j = pickup->forward.k = 0.0f;
+		pickup->up.i = pickup->up.j = 0.0f, pickup->up.k = 1.0f;
+	}
+	moved = h3e_distance(&pickup->position, NULL, &at) > 0.01f;
+	pickup->position = at;
+	pickup->dropped = (entry[2] & H3E_NET_DROPPED) != 0;
+	pickup->respawn_tick = NONE;
+	if (entry[2] & H3E_NET_THERE)
+	{
+		if (pickup->object_index == NONE)
+		{
+			h3e_pickup_show(pickup);
+			if (h3e_log())
+				platform_log("h3 equipment: network: tick %ld: pickup %d (%s) there at %.2f %.2f %.2f", (long)game_time_get(), (int)slot,
+					h3e.kinds[k].pickup_name, at.x, at.y, at.z);
+		}
+		else if (moved)
+			object_set_position(pickup->object_index, &at, NULL, NULL);
+	}
+	else if (pickup->object_index != NONE)
+	{
+		object_delete(pickup->object_index);
+		pickup->object_index = NONE;
+		if (h3e_log())
+			platform_log("h3 equipment: network: tick %ld: pickup %d (%s) taken", (long)game_time_get(), (int)slot, h3e.kinds[k].pickup_name);
+	}
+}
+
+/* (a client) a deployed object as its host has it, in the host's slot: made (a new number), put where the host's
+came to rest, ended - with its explosion's effect, where the host's exploded - */
+static void h3e_net_client_deployed(unsigned char const *entry)
+{
+	struct h3e_deployed *d = &h3e.deployed[entry[1]];
+	unsigned short id = (unsigned short)(entry[28] | entry[29] << 8);
+	short k = h3e_net_kind(h3e_net_get32(entry + 4));
+	struct object_datum *object = d->kind != NONE ? object_try_and_get(d->object_index) : NULL;
+	real_point3d at;
+	long age = (long)(int)h3e_net_get32(entry + 20);
+
+	h3e_net_point(entry + 8, &at);
+	if (!(entry[2] & H3E_NET_THERE) || k == NONE)
+	{
+		if (d->kind == NONE)
+			return;
+		if (object && (entry[2] & H3E_NET_EXPLODED) && d->net_id == id && !d->exploded)
+		{
+			d->exploded = TRUE;
+			platform_log("h3 equipment: %s explodes at tick %ld (%.1f s; the host's word)", h3e.kinds[d->kind].name, (long)game_time_get(),
+				h3e_seconds(d));
+			object_set_position(d->object_index, &at, NULL, NULL);
+			h3e_end_effect(d, object);
+		}
+		else
+			platform_log("h3 equipment: %s gone at tick %ld (%.1f s; the host's word)", h3e.kinds[d->kind].name, (long)game_time_get(),
+				h3e_seconds(d));
+		h3e_deployed_delete(d);
+		return;
+	}
+	if (age < 0)
+		age = 0;
+	if (!object || d->net_id != id || d->kind != k)
+	{
+		float turn = (float)(short)(entry[30] | entry[31] << 8) * (3.14159265f / 32768.0f);
+		real_vector3d facing, velocity;
+		float end = h3e.kinds[k].duration > h3e.kinds[k].self_destruct ? h3e.kinds[k].duration : h3e.kinds[k].self_destruct;
+
+		/* (one this machine ended late, told once more before the host's end came) */
+		if (end > 0.0f && (float)age / (float)TICKS_PER_SECOND >= end)
+			return;
+		facing.i = cosf(turn), facing.j = sinf(turn), facing.k = 0.0f;
+		velocity.i = h3e_net_get_real(entry + 32) * (float)TICKS_PER_SECOND;
+		velocity.j = h3e_net_get_real(entry + 36) * (float)TICKS_PER_SECOND;
+		velocity.k = h3e_net_get_real(entry + 40) * (float)TICKS_PER_SECOND;
+		if (!h3e_deploy_in(d, k, &at, &facing, &velocity, (long)(int)h3e_net_get32(entry + 24)))
+			return;
+		d->net_id = id;
+		d->born_tick = game_time_get() - age;
+		if (entry[2] & H3E_NET_RESTING)
+		{
+			d->resting = TRUE;
+			d->rest_tick = d->born_tick;
+			memset(&d->velocity, 0, sizeof(d->velocity));
+		}
+		return;
+	}
+	/* (its age the host's, where this machine's clock has it some ticks off) */
+	if (game_time_get() - d->born_tick - age > 6 || game_time_get() - d->born_tick - age < -6)
+		d->born_tick = game_time_get() - age;
+	if (entry[2] & H3E_NET_RESTING)
+	{
+		if (!d->resting || h3e_distance(&object->object.position, NULL, &at) > 0.01f)
+			object_set_position(d->object_index, &at, NULL, NULL);
+		if (!d->resting)
+		{
+			d->resting = TRUE;
+			d->rest_tick = game_time_get();
+			memset(&d->velocity, 0, sizeof(d->velocity));
+			platform_log("h3 equipment: %s at rest at %.2f %.2f %.2f at tick %ld (the host's word)", h3e.kinds[d->kind].name, at.x, at.y, at.z,
+				(long)game_time_get());
+		}
+	}
+	else if (d->resting || h3e_distance(&object->object.position, NULL, &at) > 1.0f)
+	{
+		/* (the host's flies still, or flies elsewhere) */
+		d->resting = FALSE;
+		object_set_position(d->object_index, &at, NULL, NULL);
+		d->velocity.i = h3e_net_get_real(entry + 32);
+		d->velocity.j = h3e_net_get_real(entry + 36);
+		d->velocity.k = h3e_net_get_real(entry + 40);
+	}
+}
+
+/* (a client, each tick) the host's word it has not followed yet, followed */
+static void h3e_net_client_apply(void)
+{
+	int which;
+
+	if (!h3e_follows())
+		return;
+	for (which = 0; which < H3E_NET_SLOTS; which++)
+	{
+		unsigned char const *entry = h3e_net.told[which];
+
+		if (!h3e_net.told_fresh[which])
+			continue;
+		h3e_net.told_fresh[which] = FALSE;
+		switch (entry[0])
+		{
+		case H3E_NET_CARRIED:
+		{
+			short k = (entry[2] & H3E_NET_THERE) ? h3e_net_kind(h3e_net_get32(entry + 4)) : NONE;
+
+			if (h3e.carried[entry[1]] != k)
+				platform_log("h3 equipment: player %d %s %s at tick %ld (the host's word)", (int)entry[1], k != NONE ? "carries" : "no longer carries",
+					h3e.kinds[k != NONE ? k : h3e.carried[entry[1]]].pickup_name, (long)game_time_get());
+			h3e.carried[entry[1]] = k;
+			break;
+		}
+		case H3E_NET_PICKUP:
+			h3e_net_client_pickup(entry);
+			break;
+		case H3E_NET_DEPLOYED:
+			h3e_net_client_deployed(entry);
+			break;
+		}
+	}
+}
+
+/* (the host, network_damage.c: a client's hit report) whether one of the host's bubble shields stands between: a
+shot's line from the shooter's head to where it hit crosses one's sphere, or an explosion is on one side of one and
+its target on the other. The block is the host's: a client whose own copy let the shot through is not believed */
+boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion, union real_point3d const *at,
+	union real_point3d const *target)
+{
+	real_point3d from;
+	int i;
+
+	if (h3e.bubbles <= 0 || !h3e.any || !h3e.resolved || !h3_level_direct_loaded() || !h3e_net_on())
+		return FALSE;
+	if (explosion)
+		from = *at;
+	else if (shooter_unit_index != NONE && unit_try_and_get(shooter_unit_index))
+		unit_get_head_position(shooter_unit_index, &from);
+	else
+		return FALSE;
+	for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
+	{
+		struct h3e_deployed const *d = &h3e.deployed[i];
+		struct object_datum *object;
+		struct h3e_kind const *kind;
+		real_point3d const *to = explosion ? target : at;
+		float grown, radius, c[3], f[3], v[3], a, b, cc, disc, t0, t1;
+		boolean from_in, to_in;
+
+		if (d->kind == NONE || !h3e.kinds[d->kind].bubble || !h3e_working(d) || !(object = object_try_and_get(d->object_index)))
+			continue;
+		kind = &h3e.kinds[d->kind];
+		grown = h3e_dome_size(d);
+		if (grown < 0.5f)
+			continue;
+		/* (a little inside its surface: a hit at the surface itself is the bubble's own doubt) */
+		radius = kind->bubble_radius * grown * 0.95f;
+		c[0] = object->object.position.x + kind->bubble_centre[0] * grown;
+		c[1] = object->object.position.y + kind->bubble_centre[1] * grown;
+		c[2] = object->object.position.z + kind->bubble_centre[2] * grown;
+		f[0] = from.x - c[0], f[1] = from.y - c[1], f[2] = from.z - c[2];
+		v[0] = to->x - from.x, v[1] = to->y - from.y, v[2] = to->z - from.z;
+		from_in = f[0] * f[0] + f[1] * f[1] + f[2] * f[2] < radius * radius;
+		to_in = (to->x - c[0]) * (to->x - c[0]) + (to->y - c[1]) * (to->y - c[1]) + (to->z - c[2]) * (to->z - c[2]) < radius * radius;
+		if (from_in != to_in)
+			return TRUE;
+		if (explosion || from_in)
+			continue;
+		/* (a shot from outside to outside: through it) */
+		a = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+		b = 2.0f * (f[0] * v[0] + f[1] * v[1] + f[2] * v[2]);
+		cc = f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - radius * radius;
+		disc = b * b - 4.0f * a * cc;
+		if (a < 1e-12f || disc <= 0.0f)
+			continue;
+		t0 = (-b - sqrtf(disc)) / (2.0f * a);
+		t1 = (-b + sqrtf(disc)) / (2.0f * a);
+		if (t0 > 0.0f && t1 < 1.0f)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* ---------- team colours (round 16) */
@@ -2163,6 +2861,8 @@ void h3_equipment_update(void)
 			h3e.deployed[i].kind = NONE;
 		for (i = 0; i < H3E_MAXIMUM_PLAYERS; i++)
 			h3e.carried[i] = NONE, h3e.carried_unit[i] = NONE, h3e.buttons[i] = 0;
+		/* (the network: the host tells all of it again; a client keeps what it was told) */
+		h3e_net_reset(FALSE);
 	}
 	if (!h3e.resolved)
 	{
@@ -2170,6 +2870,7 @@ void h3_equipment_update(void)
 			return;
 		h3e_resolve();
 	}
+	h3e_net_client_apply();
 	h3e_pickups_update();
 	h3e_players_update();
 	h3e_deployed_update();
@@ -2388,6 +3089,13 @@ boolean h3_equipment_test_command(
 		platform_log("test command: %s: no Halo 3 equipment in this level", command);
 		return TRUE;
 	}
+	/* (a network client that follows its host: nothing is given or deployed here) */
+	if (h3e_follows() && (!strncmp(command, "@equip give", 11) || !strncmp(command, "@equip drop", 11) || !strncmp(command, "@equip place", 12) ||
+		!strncmp(command, "@equip deploy", 13) || !strncmp(command, "@equip setoff", 13)))
+	{
+		platform_log("test command: %s: this machine follows its host's equipment", command);
+		return TRUE;
+	}
 	if (sscanf(command, "@equip give %d %63s", &player, name) == 2 && player >= 0 && player < H3E_MAXIMUM_PLAYERS)
 	{
 		for (k = 0; k < h3e.kind_count; k++)
@@ -2469,6 +3177,42 @@ boolean h3_equipment_test_command(
 				h3e.deployed[i].forced = TRUE;
 		}
 	}
+	/* "@equip place name x y z [player]": the deployed object itself at a place, no one's or that player's (a
+	dedicated server's tests: it has no local player to drop one in front of; and another machine's player's
+	mine, to see who deals its explosion) */
+	else if (!strncmp(command, "@equip place ", 13))
+	{
+		real_point3d at;
+		real_vector3d facing = { 1.0f, 0.0f, 0.0f }, still = { 0.0f, 0.0f, 0.0f };
+		int fields = sscanf(command, "@equip place %63s %f %f %f %d", name, &at.x, &at.y, &at.z, &player);
+
+		if (fields >= 4)
+		{
+			long owner = NONE;
+
+			if (fields == 5)
+			{
+				struct data_iterator iterator;
+				struct player_datum *p;
+
+				data_iterator_new(&iterator, player_data);
+				while ((p = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+				{
+					if ((iterator.datum_index & 0xFFFF) == player)
+						owner = p->unit_index;
+				}
+			}
+			for (k = 0; k < h3e.kind_count; k++)
+			{
+				if (h3e.kinds[k].made_tag[1] != NONE && (!strcmp(h3e.kinds[k].name, name) || (strstr(h3e.kinds[k].name, name) && !strstr(h3e.kinds[k].name, "_mp"))))
+				{
+					h3e_deploy_at(k, &at, &facing, &still, owner);
+					return TRUE;
+				}
+			}
+		}
+		platform_log("test command: equip place: no usable equipment named in this level: %s", command);
+	}
 	/* "@equip drop name [distance]": the deployed object itself in front of the first local player (the tag test's drop) */
 	else if (sscanf(command, "@equip drop %63s", name) == 1)
 	{
@@ -2514,9 +3258,12 @@ boolean h3_equipment_test_command(
 			struct object_datum *object = h3e.deployed[i].kind != NONE ? object_try_and_get(h3e.deployed[i].object_index) : NULL;
 
 			if (object)
-				platform_log("equip deployed %d: %s at %.2f %.2f %.2f, %.1f s old%s", i, h3e.kinds[h3e.deployed[i].kind].name, object->object.position.x,
-					object->object.position.y, object->object.position.z, h3e_seconds(&h3e.deployed[i]), h3e.deployed[i].resting ? ", resting" : "");
+				platform_log("equip deployed %d: %s at %.2f %.2f %.2f, %.1f s old%s (number %d)", i, h3e.kinds[h3e.deployed[i].kind].name, object->object.position.x,
+					object->object.position.y, object->object.position.z, h3e_seconds(&h3e.deployed[i]), h3e.deployed[i].resting ? ", resting" : "",
+					(int)h3e.deployed[i].net_id);
 		}
+		platform_log("equip network: %s", game_connection() == _game_connection_network_server ? "the host: its word is sent" :
+			h3e_follows() ? "a client following its host" : network_game_distributed_client() ? "a client, its host not heard: its own" : "a local game");
 	}
 	return TRUE;
 }
@@ -2632,6 +3379,37 @@ boolean h3_equipment_test_command(
 	char const *command)
 {
 	(void)command;
+	return FALSE;
+}
+
+unsigned short h3_equipment_net_entry_size(void)
+{
+	return 44;
+}
+
+void h3_equipment_net_host_tick(void)
+{
+}
+
+void h3_equipment_net_send_all(long machine_index)
+{
+	(void)machine_index;
+}
+
+void h3_equipment_net_handle(void const *entries, short count, long machine_index)
+{
+	(void)entries;
+	(void)count;
+	(void)machine_index;
+}
+
+boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion, union real_point3d const *at,
+	union real_point3d const *target)
+{
+	(void)shooter_unit_index;
+	(void)explosion;
+	(void)at;
+	(void)target;
 	return FALSE;
 }
 

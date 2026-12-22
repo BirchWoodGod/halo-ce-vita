@@ -97,6 +97,14 @@ enum
 	whatever the build, as the three above. (56 is left free: the Halo 2
 	lobby's server card uses it on the connection streams) */
 	_distributed_message_h3_appearance = 60,
+	/* (Halo 3 mode) a Halo 3 level's equipment as the host has it: what each
+	player carries, each pickup (there or taken) and each deployed object
+	(where, how old, at rest, ended), to its clients, reliably when one
+	changes and a dozen of them unreliably twice a second
+	(halo2/h3_equipment.c, "the network"). A client that hears it follows
+	it; a build without it drops it as a kind it does not know and plays its
+	own equipment, as before. Kept whatever the build, as the ones above */
+	_distributed_message_h3_equipment = 62,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version

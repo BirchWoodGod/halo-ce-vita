@@ -601,6 +601,9 @@ static long damage_malformed_reports;
 /* ... of which for want of a line of sight (network.hit_line_of_sight) */
 static long damage_line_of_sight_reports;
 static boolean damage_report_refused_line_of_sight;
+/* ... or one refused with no mark against its player (Halo 3 mode: a bubble
+shield of the host's between) */
+static boolean damage_report_refused_quietly;
 /* ... whether the host refuses a hit with none, this tick's reports (off,
 the default: it deals it and logs it, network.hit_line_of_sight) */
 static boolean damage_line_of_sight_enforced = FALSE;
@@ -1029,6 +1032,22 @@ void network_damage_host_deal_for_player(
 	object_cause_damage(damage, object_index, NONE, NONE, NONE, NULL);
 	damage_dealing_report = FALSE;
 }
+
+#ifdef HALO_HALO2
+/* (the host) an explosion dealt now, whoever's it is: a Halo 3 level's
+equipment's (a trip mine, a power drainer: halo2/h3_equipment.c), which the
+host sets off and no machine's report brings */
+void network_damage_host_area(
+	struct damage_data *damage,
+	long ignore_object_index)
+{
+	boolean dealing = damage_dealing_report;
+
+	damage_dealing_report = TRUE;
+	area_of_effect_cause_damage(damage, ignore_object_index);
+	damage_dealing_report = dealing;
+}
+#endif
 
 /* whether a client replaying the host's killing blow leaves out its
 players' screen effects (which came as their own) */
@@ -3426,6 +3445,7 @@ static boolean distributed_report_valid(
 	seen = distributed_target_seen(report->object_index, &report->target_position, ticks);
 	if (seen == FALSE)
 		REPORT_REFUSED("target_position");
+	HALO2(if (!melee && !collision) { boolean h3_equipment_net_refuses_hit(long, boolean, real_point3d const *, real_point3d const *); boolean halo3_mode_active(void); /* port: (a Halo 3 level) one of the host's bubble shields between: the block is the host's, and no mark against the player whose own copy was a moment behind (halo2/h3_equipment.c) */ if (halo3_mode_active() && h3_equipment_net_refuses_hit(player->unit_index, area, area ? &report->damage.epicenter : &report->damage.origin, &target->object.bounding_sphere_center)) { damage_report_refused_quietly = TRUE; REPORT_REFUSED("bubble_shield"); } })
 	if (seen == NONE)
 	{
 		real_point3d origin;
@@ -3603,6 +3623,7 @@ static boolean distributed_handle_report(
 #endif
 
 	damage_report_refused_line_of_sight = FALSE;
+	damage_report_refused_quietly = FALSE;
 	damage_report_refusal = NULL;
 	damage_report_sight = NONE;
 	damage_report_sight_distance = -1.0f;
@@ -3636,8 +3657,11 @@ static boolean distributed_handle_report(
 			if (damage_report_refused_line_of_sight)
 				damage_line_of_sight_reports++;
 			/* (counted for the server's moderators: host_evidence.h) */
-			host_evidence_note(machine_index,
-				damage_report_refused_line_of_sight ? _host_evidence_line_of_sight : _host_evidence_hit_report);
+			if (!damage_report_refused_quietly)
+			{
+				host_evidence_note(machine_index,
+					damage_report_refused_line_of_sight ? _host_evidence_line_of_sight : _host_evidence_hit_report);
+			}
 		}
 #ifdef HALO_SERVER
 		server_combat_report(machine_index, report->damage.owner_player_index, report->damage.definition_index,

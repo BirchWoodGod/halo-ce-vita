@@ -109,4 +109,17 @@ boolean h3_equipment_test_command(
 boolean h3_equipment_last_deployed(
 	float *position);
 
+/* (a network game: h3_equipment.c, "the network") the host's word on the level's equipment, to its clients
+(_distributed_message_h3_equipment): its entries' size; the host's tick; all of it to a machine that has loaded; a
+message of the kind (the host's, on a client: machine_index NONE) */
+unsigned short h3_equipment_net_entry_size(void);
+void h3_equipment_net_host_tick(void);
+void h3_equipment_net_send_all(long machine_index);
+void h3_equipment_net_handle(void const *entries, short count, long machine_index);
+
+/* (the host, network_damage.c) whether one of the host's bubble shields stands between a client's reported hit and
+its shooter (a shot: at is where it hit) or its explosion (at its epicenter, target the target's middle) */
+boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion, union real_point3d const *at,
+	union real_point3d const *target);
+
 #endif
