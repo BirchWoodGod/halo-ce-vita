@@ -820,6 +820,7 @@ boolean player_ui_edit_profile_is_default_profile(
 void player_ui_remember_player1_profile(
 	boolean save)
 {
+	HALO2(saved_game_files_profiles_changed();)
 	if (player1_last_used_profile_index != player_ui_globals.local_players[0].active_profile_index)
 	{
 		if (player_ui_globals.local_players[0].active_profile_index==NONE ||
@@ -1330,7 +1331,7 @@ static void set_local_player_controls_from_player_profile(
 			break;
 	}
 
-	preferences.invert_look = controls->invert_look;
+	preferences.invert_look = controls->invert_look; HALO2_HOOK_GAME_BUTTONS(preferences.game_control_to_xbox_buttons)
 	preferences.invert_look_aircraft_control = controls->flight_stick_aircraft_controls;
 	controller_index = player_ui_globals.single_player_controller[local_player_index];
 	if (controller_index != NONE)

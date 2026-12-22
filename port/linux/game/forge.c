@@ -316,6 +316,25 @@ long hud_get_font_index(void);
 unsigned long system_milliseconds(void);
 /* ui_widget.c's: a menu, or a screen of code over them, takes the input */
 boolean ui_widgets_take_input(void);
+
+/* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
+here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
+static boolean forge_connection_local(
+	void)
+{
+	if (game_connection() == _game_connection_local)
+		return TRUE;
+#ifdef HALO_HALO2
+	{
+		boolean halo3_mode_active(void);
+		boolean network_game_is_splitscreen_local(void);
+
+		if (halo3_mode_active() && game_connection() == _game_connection_network_server && network_game_is_splitscreen_local())
+			return TRUE;
+	}
+#endif
+	return FALSE;
+}
 /* game_engine.c's built-in game types */
 struct game_variant *build_game_variant_slayer(struct game_variant *variant);
 struct game_variant *build_game_variant_team_slayer(struct game_variant *variant);
@@ -531,6 +550,9 @@ static struct
 	char const *path;
 	char const *name;
 	boolean campaign;
+	/* (Halo 3 mode's multiplayer maps, from the Xbox 360 disc: offered in that
+	mode only, and the Xbox's maps only outside it - forge_map_in_mode) */
+	boolean halo3;
 } const forge_maps[] =
 {
 	{ "levels\\test\\beavercreek\\beavercreek", "Battle Creek" },
@@ -556,6 +578,17 @@ static struct
 	{ "levels\\c40\\c40", "Two Betrayals", TRUE },
 	{ "levels\\d20\\d20", "Keyes", TRUE },
 	{ "levels\\d40\\d40", "The Maw", TRUE },
+	{ "levels\\multi\\construct\\construct", "Construct", FALSE, TRUE },
+	{ "levels\\multi\\chill\\chill", "Narrows", FALSE, TRUE },
+	{ "levels\\multi\\cyberdyne\\cyberdyne", "The Pit", FALSE, TRUE },
+	{ "levels\\multi\\deadlock\\deadlock", "High Ground", FALSE, TRUE },
+	{ "levels\\multi\\guardian\\guardian", "Guardian", FALSE, TRUE },
+	{ "levels\\multi\\isolation\\isolation", "Isolation", FALSE, TRUE },
+	{ "levels\\multi\\riverworld\\riverworld", "Valhalla", FALSE, TRUE },
+	{ "levels\\multi\\salvation\\salvation", "Epitaph", FALSE, TRUE },
+	{ "levels\\multi\\shrine\\shrine", "Sandtrap", FALSE, TRUE },
+	{ "levels\\multi\\snowbound\\snowbound", "Snowbound", FALSE, TRUE },
+	{ "levels\\multi\\zanzibar\\zanzibar", "Last Resort", FALSE, TRUE },
 };
 
 /* our own names for the multiplayer maps' objects, by the last part of
@@ -1116,6 +1149,18 @@ static char const *const forge_physics_log_names[NUMBER_OF_FORGE_PHYSICS_MODES] 
 static void forge_netgame_log(void);
 static char const *forge_netgame_flags_warning(void);
 static void forge_spawn_remove(struct forge_spawn *spawn);
+/* (forge_halo3.inc: Halo 3 Forge's palette and budget) */
+static boolean forge_halo3_palette_build(void);
+static boolean forge_halo3_built(void);
+static boolean forge_halo3_room(long tag_index, boolean quiet);
+static boolean forge_halo3_budget_words(char *words, int size);
+static boolean forge_halo3_item_words(long tag_index, char *words, int size);
+static short forge_halo3_run_time_respawn(struct forge_placed const *placed);
+static boolean forge_halo3_hud_draw(short local_player_index);
+struct scenario_netgame_flag;
+static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
+static boolean forge_halo3_placed_teleporter(struct forge_placed const *placed);
+static unsigned long forge_halo3_teleporter_hash(void);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
 static void forge_map_objects_start(struct forge_file_layout const *layout);
@@ -1447,6 +1492,9 @@ static void forge_palette_build(
 	short category;
 
 	forge_globals.palette_count = 0;
+	/* (a Halo 3 map's: its own Map Variant palettes, forge_halo3.inc) */
+	if (forge_halo3_palette_build())
+		goto sort;
 	for (group_index = 0; group_index < (short)NUMBEROF(groups); group_index++)
 	{
 		struct tag_iterator iterator;
@@ -1468,8 +1516,14 @@ static void forge_palette_build(
 			forge_tag_readable_name(tag_index, entry->name, sizeof(entry->name));
 		}
 	}
-	qsort(forge_globals.palette, (size_t)forge_globals.palette_count, sizeof(forge_globals.palette[0]),
-		forge_palette_compare);
+sort:
+	/* (a Halo 3 palette keeps the map's own order: forge_halo3.inc's entries
+	follow the palette's indices) */
+	if (!forge_halo3_built())
+	{
+		qsort(forge_globals.palette, (size_t)forge_globals.palette_count, sizeof(forge_globals.palette[0]),
+			forge_palette_compare);
+	}
 	for (category = 0; category < NUMBER_OF_FORGE_CATEGORIES; category++)
 	{
 		forge_globals.palette_first[category] = 0;
@@ -2966,6 +3020,13 @@ static long forge_place(
 	else
 		forge_tag_readable_name(tag_index, name, sizeof(name));
 	forge_placed_update();
+	/* (a Halo 3 map's own budget: each kind's most and its money,
+	forge_halo3.inc) */
+	if (!forge_halo3_room(tag_index, quiet))
+	{
+		*refusal = _forge_place_budget;
+		return NONE;
+	}
 	if (forge_objects_counted() >= forge_objects_budget() || forge_globals.placed_count >= FORGE_MAXIMUM_OBJECTS)
 	{
 		*refusal = _forge_place_budget;
@@ -3200,7 +3261,7 @@ static boolean forge_begin(
 
 	if (forge_globals.active)
 		return TRUE;
-	if (game_connection() != _game_connection_local || !forge_globals.game_active || forge_globals.playing)
+	if (!forge_connection_local() || !forge_globals.game_active || forge_globals.playing)
 	{
 		platform_log("forge: the monitor is only in a Forge game (forge start <map>)");
 		return FALSE;
@@ -3281,13 +3342,11 @@ void forge_level_name(
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	short map_index;
 
-	for (map_index = 0; scenario && map_index < forge_map_count(); map_index++)
+	map_index = forge_map_of_level(scenario);
+	if (map_index != NONE)
 	{
-		if (!_stricmp(scenario, forge_maps[map_index].path))
-		{
-			snprintf(name, size, "%s", (forge_maps[map_index].name));
-			return;
-		}
+		snprintf(name, size, "%s", (forge_maps[map_index].name));
+		return;
 	}
 	{
 		char const *slash = scenario ? strrchr(scenario, '\\') : NULL;
@@ -3323,11 +3382,32 @@ static void forge_hud_update(
 	else
 		snprintf(forge_globals.hud_budget, sizeof(forge_globals.hud_budget), "Objects %d/%d", forge_objects_counted(),
 			forge_objects_budget());
+	/* (a Halo 3 map's money too: "Objects 3/512, Budget $40 / $1000") */
+	{
+		char money[48];
+		size_t length = strlen(forge_globals.hud_budget);
+
+		if (forge_halo3_budget_words(money, sizeof(money)) && length < sizeof(forge_globals.hud_budget))
+			snprintf(forge_globals.hud_budget + length, sizeof(forge_globals.hud_budget) - length, ", Budget %s", money);
+	}
 	forge_globals.hud_label[0] = 0;
 	forge_globals.hud_label_held = object_try_and_get(forge_globals.held_object_index) != NULL;
 	object_index = forge_globals.hud_label_held ? forge_globals.held_object_index : forge_object_under_crosshair();
 	if (object_index != NONE)
+	{
+		char words[64];
+		size_t length;
+
 		forge_object_name(object_index, forge_globals.hud_label, sizeof(forge_globals.hud_label));
+		/* (a Halo 3 kind held: its price and how many the map allows) */
+		length = strlen(forge_globals.hud_label);
+		if (forge_globals.hud_label_held && object_try_and_get(object_index) &&
+			forge_halo3_item_words(object_get(object_index)->definition_index, words, sizeof(words)) &&
+			length < sizeof(forge_globals.hud_label))
+		{
+			snprintf(forge_globals.hud_label + length, sizeof(forge_globals.hud_label) - length, " (%s)", words);
+		}
+	}
 	/* (a marker held, or under the crosshair before what is behind it:
 	"Initial Spawn, Red") */
 	{
@@ -3856,6 +3936,14 @@ static void forge_property_apply(
 	switch (property)
 	{
 	case _forge_property_team:
+		/* (a Halo 3 teleporter node: its channel, forge_halo3.inc - neutral the first) */
+		if (forge_halo3_placed_teleporter(placed))
+		{
+			short channel = (short)(placed->team < 0 ? 0 : placed->team);
+
+			placed->team = (signed char)((channel + step + FORGE_TELEPORTER_CHANNELS) % FORGE_TELEPORTER_CHANNELS);
+			break;
+		}
 		/* (neutral, red, blue) */
 		placed->team = (signed char)(((placed->team + 1 + step + 3) % 3) - 1);
 		break;
@@ -4427,7 +4515,7 @@ static void forge_session_update(
 	if (forge_ai_tags_pending())
 		return;
 	/* (a local game only: never a network game's, hosted or joined) */
-	if (game_connection() != _game_connection_local)
+	if (!forge_connection_local())
 	{
 		forge_globals.game_active = FALSE;
 		forge_globals.game_requested = FALSE;
@@ -5022,7 +5110,49 @@ short forge_map_count(
 	return (short)NUMBEROF(forge_maps);
 }
 
-/* the map whose level `level_name` is, else NONE */
+boolean cache_files_map_installed(char const *map_name);
+
+/* whether a map of the table is this mode's: Halo 3 mode's maps only in
+Halo 3 mode (port/linux/game/halo2_mode.c), the Xbox's outside it */
+static boolean forge_map_in_mode(
+	short map_index)
+{
+#ifdef HALO_HALO2
+	boolean halo3_mode_active(void);
+
+	return forge_maps[map_index].halo3 == (halo3_mode_active() != 0);
+#else
+	return !forge_maps[map_index].halo3;
+#endif
+}
+
+/* whether the map is offered: this mode's, and installed */
+boolean forge_map_available(
+	short map_index)
+{
+	return map_index >= 0 && map_index < forge_map_count() && forge_map_in_mode(map_index) &&
+		cache_files_map_installed(forge_maps[map_index].path);
+}
+
+/* whether a map is the table's Halo 3 map (h3_forge.c reads its palette) */
+boolean forge_map_is_halo3(
+	short map_index)
+{
+	return map_index >= 0 && map_index < forge_map_count() && forge_maps[map_index].halo3;
+}
+
+/* the last part of a level's path (levels\multi\construct\construct: construct) */
+static char const *forge_level_file(
+	char const *level_name)
+{
+	char const *slash = level_name ? strrchr(level_name, '\\') : NULL;
+
+	return slash ? slash + 1 : level_name ? level_name : "";
+}
+
+/* the map whose level `level_name` is, else NONE (a Halo 3 map by its file
+alone: the mode loads levels\multi\<map>\<map> as levels\test\<map>\<map>
+too, the network's name for it) */
 static short forge_map_of_level(
 	char const *level_name)
 {
@@ -5030,10 +5160,30 @@ static short forge_map_of_level(
 
 	for (map_index = 0; level_name && map_index < forge_map_count(); map_index++)
 	{
-		if (!_stricmp(level_name, forge_maps[map_index].path))
+		if (!forge_map_in_mode(map_index))
+			continue;
+		if (!_stricmp(level_name, forge_maps[map_index].path) ||
+			(forge_maps[map_index].halo3 && !_stricmp(forge_level_file(level_name), forge_level_file(forge_maps[map_index].path))))
+		{
 			return map_index;
+		}
 	}
 	return NONE;
+}
+
+/* whether two levels' names are the same level (forge_map_of_level's way) */
+static boolean forge_level_same(
+	char const *a,
+	char const *b)
+{
+	short map_index;
+
+	if (!a || !b)
+		return FALSE;
+	if (!_stricmp(a, b))
+		return TRUE;
+	map_index = forge_map_of_level(a);
+	return map_index != NONE && forge_maps[map_index].halo3 && map_index == forge_map_of_level(b);
 }
 
 /* a map by its index, its short name (bloodgulch) or its level path, NONE */
@@ -5086,7 +5236,7 @@ short forge_map_of_short(
 
 	for (map_index = 0; map_name && map_index < forge_map_count(); map_index++)
 	{
-		if (!_stricmp(map_name, forge_map_short(map_index)))
+		if (forge_map_in_mode(map_index) && !_stricmp(map_name, forge_map_short(map_index)))
 			return map_index;
 	}
 	return NONE;
@@ -5166,6 +5316,35 @@ static void forge_game_ask(
 	main_menu_switch_to_single_player();
 }
 
+#ifdef HALO_HALO2
+/* port: (Halo 3 mode) a Forge game of the map asked for as forge_game_start asks, but its map loaded by the split
+screen game Halo 3's Forge lobby hosts (halo2/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
+Forge's */
+boolean forge_game_request_hosted(
+	short map_index,
+	char *why,
+	int why_size)
+{
+	if (map_index < 0 || map_index >= forge_map_count())
+		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
+	forge_globals.playing = FALSE;
+	forge_globals.variant_pending = FALSE;
+	forge_globals.variant_title[0] = 0;
+	forge_globals.variant_file[0] = 0;
+	csstrncpy(forge_globals.game_map, forge_maps[map_index].path, sizeof(forge_globals.game_map) - 1);
+	forge_globals.game_map[sizeof(forge_globals.game_map) - 1] = 0;
+	forge_globals.game_requested = TRUE;
+	forge_globals.reload_pending = forge_globals.game_active;
+	platform_log("forge: a Forge game of %s asked for (hosted, split screen)", forge_globals.game_map);
+	return TRUE;
+}
+#endif
+
 boolean forge_game_start(
 	short map_index,
 	char const *variant_file,
@@ -5176,6 +5355,11 @@ boolean forge_game_start(
 
 	if (map_index < 0 || map_index >= forge_map_count())
 		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
 	forge_globals.playing = FALSE;
 	forge_globals.variant_pending = FALSE;
 	forge_globals.variant_title[0] = 0;
@@ -5216,6 +5400,11 @@ boolean forge_play_start(
 
 	if (map_index < 0 || map_index >= forge_map_count())
 		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
 	if (game_type && game_type[0])
 	{
 		for (type = 0; type < (short)NUMBEROF(forge_play_types); type++)
@@ -5289,6 +5478,11 @@ boolean forge_properties_get(
 	}
 	forge_object_name(placed->object_index, properties->name, sizeof(properties->name));
 	properties->team = placed->team;
+	if (forge_halo3_placed_teleporter(placed))
+	{
+		properties->halo3_teleporter = TRUE;
+		properties->channel = (short)(placed->team < 0 ? 0 : placed->team);
+	}
 	properties->respawn_seconds = placed->respawn_seconds;
 	properties->place_at_start = (placed->flags & FORGE_RECORD_PLACE_AT_START) != 0;
 	{
@@ -5422,7 +5616,7 @@ void forge_map_loaded(
 	/* (the map asked for is the one loaded, by its path; a local game only) */
 	forge_globals.reload_pending = FALSE;
 	forge_globals.game_active = forge_globals.game_requested && scenario_name &&
-		!_stricmp(scenario_name, forge_globals.game_map) && game_connection() == _game_connection_local;
+		forge_level_same(scenario_name, forge_globals.game_map) && forge_connection_local();
 	if (forge_globals.game_requested && !forge_globals.game_active)
 		platform_log("forge: a Forge game of %s was asked for, but %s loaded", forge_globals.game_map,
 			scenario_name ? scenario_name : "nothing");
@@ -5562,6 +5756,8 @@ boolean forge_category_item(
 	entry = &forge_globals.palette[forge_globals.palette_first[category] + item_index];
 	csmemcpy(item->name, entry->name, sizeof(item->name));
 	item->placed = forge_placed_of_tag(entry->tag_index);
+	/* (a Halo 3 map's kind: its price and most) */
+	forge_halo3_item_words(entry->tag_index, item->cost, sizeof(item->cost));
 	/* (brought in from a campaign map: its faction, or pack, and mission) */
 	if (forge_ai_tags_source_map(entry->tag_index) && forge_ai_tags_imported(entry->tag_index))
 	{
@@ -5591,12 +5787,14 @@ boolean forge_ai_tags_wanted(
 	short map_index;
 
 	if (!forge_enabled() || !forge_globals.game_requested || !scenario_name ||
-		_stricmp(scenario_name, forge_globals.game_map) || game_connection() != _game_connection_local)
+		!forge_level_same(scenario_name, forge_globals.game_map) || !forge_connection_local())
 	{
 		return FALSE;
 	}
 	map_index = forge_map_of_level(scenario_name);
-	return map_index != NONE && !forge_maps[map_index].campaign;
+	/* (not a Halo 3 map's: the Xbox's campaign characters are Halo CE's, and
+	a Halo 3 level's tag cache has no room of theirs) */
+	return map_index != NONE && !forge_maps[map_index].campaign && !forge_maps[map_index].halo3;
 }
 
 char const *forge_mission_title(
@@ -5624,7 +5822,8 @@ static short forge_packs_of(
 	short faction;
 	short count = 0;
 
-	if (map_index == NONE || forge_maps[map_index].campaign)
+	/* (none on a Halo 3 map: the Xbox's campaign characters are Halo CE's) */
+	if (map_index == NONE || forge_maps[map_index].campaign || forge_maps[map_index].halo3)
 		return 0;
 	for (faction = 0; faction < forge_ai_tags_faction_count(); faction++)
 		count += pack_category == NONE || forge_ai_tags_faction_category(faction) == pack_category ? 1 : 0;
@@ -5875,10 +6074,16 @@ static void forge_item_life_update(
 			platform_log("forge: %s (#%ld) gone from its spot: back in %d s", forge_tag_leaf(placed->tag_index), placed->id,
 				(int)placed->respawn_seconds);
 		}
-		if (!placed->has_home || !placed->respawn_seconds ||
-			now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)
+		/* (Halo 3's run-time counts, forge_halo3.inc: back now under the kind's minimum, waiting at its
+		maximum; else its own respawn time) */
 		{
-			continue;
+			short run_time = forge_halo3_run_time_respawn(placed);
+
+			if (!placed->has_home || run_time < 0 || (run_time == 0 && (!placed->respawn_seconds ||
+				now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)))
+			{
+				continue;
+			}
 		}
 		kept = *placed;
 		forge_placed_remove(index);
@@ -5952,7 +6157,7 @@ void forge_update(
 	{
 		forge_globals.round_requested = FALSE;
 		if (!forge_globals.game_requested && local_player_get_player_index(forge_globals.local_player_index) != NONE &&
-			game_connection() == _game_connection_local)
+			forge_connection_local())
 		{
 			forge_placed_update();
 			forge_homes_update();
@@ -5987,7 +6192,7 @@ void forge_update(
 		}
 	}
 	player_index = local_player_get_player_index(forge_globals.local_player_index);
-	if (player_index == NONE || game_connection() != _game_connection_local)
+	if (player_index == NONE || !forge_connection_local())
 	{
 		/* (no player, or not a local game: the monitor's state is gone; the
 		player's own camera is the director's again) */
@@ -6320,12 +6525,17 @@ void forge_draw(
 	rectangle2d bounds;
 	rectangle2d window;
 	short height;
+	boolean halo3_hud = FALSE;
 
 	if (local_player_index != forge_globals.local_player_index || forge_globals.hud_hidden)
 		return;
-	/* (the Forge menu open: its panel alone, none of the monitor's lines) */
+	/* (the Forge menu open: its panel alone, none of the monitor's lines; on
+	a Halo 3 map, Halo 3's own screens, drawn here with the HUD) */
 	if (forge_menu_game_open())
+	{
+		forge_menu_halo3_draw();
 		return;
+	}
 	/* (the Spartan of a Forge game: how to be the monitor again) */
 	if (!forge_globals.active)
 	{
@@ -6338,6 +6548,9 @@ void forge_draw(
 		return;
 	height = forge_font_height(font_index);
 	window = render.camera.window_bounds;
+	/* (a Halo 3 map's: Halo 3 Forge's own HUD - its reticles, its budget -, forge_halo3.inc; this
+	one's crosshair and budget lines then not drawn) */
+	halo3_hud = forge_halo3_hud_draw(local_player_index);
 
 	/* the map and the budget, top left */
 	bounds = window;
@@ -6347,7 +6560,8 @@ void forge_draw(
 	forge_draw_line(font_index, &bounds, 0, 0.93f, 0.95f, 0.97f, forge_globals.hud_title);
 	bounds.y0 = bounds.y1;
 	bounds.y1 = (short)(bounds.y0 + height);
-	forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
+	if (!halo3_hud)
+		forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
 	/* the notice, a while, at the left below the middle */
 	if (forge_globals.notice[0] && system_milliseconds() < forge_globals.notice_until)
 	{
@@ -6371,7 +6585,9 @@ void forge_draw(
 	bounds = window;
 	bounds.y0 = (short)((window.y0 + window.y1) / 2 - height / 2);
 	bounds.y1 = (short)(bounds.y0 + height);
-	if (forge_globals.hud_label_held)
+	if (halo3_hud)
+		;
+	else if (forge_globals.hud_label_held)
 		forge_draw_line(font_index, &bounds, 2, 0.95f, 0.62f, 0.30f, "[ + ]");
 	else if (forge_globals.hud_label[0])
 		forge_draw_line(font_index, &bounds, 2, 0.47f, 0.84f, 1.f, "[ + ]");
@@ -6853,6 +7069,9 @@ boolean forge_command(
 		}
 		else if (!strcmp(rest, "close"))
 			forge_menu_game_close();
+		/* (the tests': "menu press <a|b|x|y|up|down|left|right|lb|rb>", one press into the open menu) */
+		else if (!strncmp(rest, "press ", 6))
+			return forge_menu_test_press(rest + 6);
 		else
 			return FALSE;
 		return TRUE;
@@ -7191,3 +7410,4 @@ with this file's) */
 #include "forge_effects.inc"
 #include "forge_menu_link.inc"
 #include "forge_map_objects.inc"
+#include "forge_halo3.inc"

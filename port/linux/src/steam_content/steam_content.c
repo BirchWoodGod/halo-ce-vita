@@ -47,6 +47,9 @@ SPDX-License-Identifier: MIT
 #define CONTENT_FOLDER "steamapps/workshop/content/976730"
 /* (as Steam does: an item is put together here, then moved to its content folder whole) */
 #define DOWNLOADS_FOLDER "steamapps/workshop/downloads/976730"
+/* (an MCC title's depot: put together here, its files moved into MCC's install folder once whole) */
+#define DEPOT_DOWNLOADS_FOLDER "steamapps/downloading/976730"
+#define COMMON_FOLDER "steamapps/common"
 #define CLIENT_NAME "Chupathingy"
 
 enum
@@ -68,10 +71,20 @@ a row, up to the longest (sc_internal.h: the tests shorten them) */
 int sc_retry_wait_first = 500, sc_retry_wait_most = 30000;
 int sc_server_rest_first = 5000, sc_server_rest_most = 120000;
 
+/* an MCC title's depot download: which depot, the files of it wanted, the install folder */
+struct depot_want
+{
+	unsigned depot;
+	int part_count;
+	char parts[STEAM_CONTENT_MAXIMUM_PARTS][STEAM_CONTENT_PART_SIZE];
+	char install[STEAM_CONTENT_INSTALL_SIZE];
+};
+
 struct item
 {
 	unsigned long long id;
 	char library[STEAM_CONTENT_PATH_SIZE];
+	struct depot_want depot;
 	struct steam_content_progress progress;
 	int queued;
 };
@@ -546,6 +559,10 @@ struct server
 struct download
 {
 	unsigned long long id;
+	/* an MCC title's depot (depot.depot 0: a Workshop item) */
+	struct depot_want depot;
+	/* a depot's: each file already whole in the install folder, left there */
+	unsigned char *in_install;
 	/* where it is put together, and where it goes once whole */
 	char folder[STEAM_CONTENT_PATH_SIZE + 64];
 	char final_folder[STEAM_CONTENT_PATH_SIZE + 64];
@@ -679,6 +696,73 @@ static int file_path(const struct download *download, const struct sc_file *file
 		}
 	}
 	return !is_link(path);
+}
+
+/* a depot's file's path in the install folder, checked as file_path's is */
+static int install_path(const struct download *download, const struct sc_file *file, char *path, size_t size)
+{
+	size_t at;
+
+	if (!sc_name_safe(file->name) || snprintf(path, size, "%s/%s", download->final_folder, file->name) >= (int)size)
+		return 0;
+	if (is_link(download->final_folder))
+		return 0;
+	for (at = strlen(download->final_folder) + 1; path[at]; at++)
+	{
+		if (path[at] == '/')
+		{
+			path[at] = 0;
+			if (is_link(path))
+				return 0;
+			path[at] = '/';
+		}
+	}
+	return !is_link(path);
+}
+
+/* whether a manifest's file name is under one of parts ("halo2/h2_fonts/"), any case */
+static int name_in_parts(const char *name, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
+{
+	int part;
+
+	if (part_count <= 0)
+		return 1;
+	for (part = 0; part < part_count; part++)
+	{
+		size_t length = strlen(parts[part]), index;
+
+		for (index = 0; index < length && name[index]; index++)
+		{
+			char a = name[index], b = parts[part][index];
+
+			if (a >= 'A' && a <= 'Z')
+				a = (char)(a + 32);
+			if (b >= 'A' && b <= 'Z')
+				b = (char)(b + 32);
+			if (a != b)
+				break;
+		}
+		/* (the part itself, or a name under it; a folder on the way to it kept too) */
+		if (index == length || (!name[index] && parts[part][index] == '/'))
+			return 1;
+	}
+	return 0;
+}
+
+void sc_manifest_keep(struct sc_manifest *manifest, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
+{
+	int index, kept = 0;
+
+	manifest->total = 0;
+	for (index = 0; index < manifest->file_count; index++)
+	{
+		if (!name_in_parts(manifest->files[index].name, parts, part_count))
+			continue;
+		manifest->files[kept++] = manifest->files[index];
+		if (!(manifest->files[kept - 1].flags & SC_FILE_DIRECTORY))
+			manifest->total += manifest->files[kept - 1].size;
+	}
+	manifest->file_count = kept;
 }
 
 /* the free bytes on the disk that has path; 0 when unknown */
@@ -978,6 +1062,22 @@ static void progress_retrying(struct download *download, int change)
 	pthread_mutex_unlock(&client_lock);
 }
 
+/* the depot a download's content is in: the title's, or the Workshop's (the app's own) */
+static unsigned depot_of(const struct download *download)
+{
+	return download->depot.depot ? download->depot.depot : (unsigned)STEAM_CONTENT_APP;
+}
+
+/* what the log calls a download: "depot 976736", or "item 123" */
+static const char *download_what(const struct download *download, char *what, size_t size)
+{
+	if (download->depot.depot)
+		snprintf(what, size, "depot %u", download->depot.depot);
+	else
+		snprintf(what, size, "item %llu", (unsigned long long)download->id);
+	return what;
+}
+
 static void *fetch_thread(void *context)
 {
 	struct fetcher *fetcher = (struct fetcher *)context;
@@ -1019,7 +1119,7 @@ static void *fetch_thread(void *context)
 		}
 		for (at = 0; at < 20; at++)
 			snprintf(hex + at * 2, 3, "%02x", chunk->sha[at]);
-		snprintf(request, sizeof(request), "/depot/%d/chunk/%s", STEAM_CONTENT_APP, hex);
+		snprintf(request, sizeof(request), "/depot/%u/chunk/%s", depot_of(download), hex);
 		/* (a server each try, starting from this fetcher's own and passing
 		over those resting after failures; a growing wait between tries) */
 		for (attempt = 0; attempt < CHUNK_TRIES && !done && !client.cancel_current && !client.stop &&
@@ -1159,7 +1259,7 @@ static int manifest_id(unsigned long long id, uint64_t *manifest, char *why, siz
 }
 
 /* the CM's part: request code, depot key, content servers */
-static int content_access(struct download *download, uint64_t manifest, uint64_t *request_code, char *why,
+static int content_access(struct download *download, uint64_t *manifest, uint64_t *request_code, char *why,
 	size_t why_size)
 {
 	struct sc_cm cm;
@@ -1176,10 +1276,20 @@ static int content_access(struct download *download, uint64_t manifest, uint64_t
 		snprintf(why, why_size, "the logon failed");
 		return result;
 	}
+	/* (a title's depot: its manifest from the app's info) */
+	if (download->depot.depot)
+	{
+		result = sc_cm_depot_manifest(&cm, STEAM_CONTENT_APP, download->depot.depot, "public", manifest, why, why_size);
+		if (result != STEAM_CONTENT_OK)
+		{
+			sc_cm_close(&cm);
+			return result;
+		}
+	}
 	pb_writer_init(&writer, body, sizeof(body));
 	pb_put_varint(&writer, 1, STEAM_CONTENT_APP);
-	pb_put_varint(&writer, 2, STEAM_CONTENT_APP);
-	pb_put_varint(&writer, 3, manifest);
+	pb_put_varint(&writer, 2, depot_of(download));
+	pb_put_varint(&writer, 3, *manifest);
 	pb_put_string(&writer, 4, "public");
 	if (!sc_cm_call(&cm, "ContentServerDirectory.GetManifestRequestCode#1", body, writer.length, 1, &response, &length,
 		&eresult) || eresult != SC_RESULT_OK)
@@ -1192,7 +1302,7 @@ static int content_access(struct download *download, uint64_t manifest, uint64_t
 	}
 	*request_code = pb_get_number(response, length, 1, 0);
 	free(response);
-	eresult = sc_cm_depot_key(&cm, STEAM_CONTENT_APP, STEAM_CONTENT_APP, download->key);
+	eresult = sc_cm_depot_key(&cm, depot_of(download), STEAM_CONTENT_APP, download->key);
 	if (eresult != SC_RESULT_OK)
 	{
 		sc_cm_close(&cm);
@@ -1259,6 +1369,11 @@ static int download_content(struct download *download, char *why, size_t why_siz
 /* where the item is put together, and where it goes once whole: 0 when the paths are too long */
 static int download_folders(struct download *download, const char *library)
 {
+	if (download->depot.depot)
+		return snprintf(download->folder, sizeof(download->folder), "%s/" DEPOT_DOWNLOADS_FOLDER "/%u", library,
+			download->depot.depot) < (int)sizeof(download->folder) && snprintf(download->final_folder,
+			sizeof(download->final_folder), "%s/" COMMON_FOLDER "/%s", library, download->depot.install) <
+			(int)sizeof(download->final_folder);
 	return snprintf(download->folder, sizeof(download->folder), "%s/" DOWNLOADS_FOLDER "/%llu", library,
 		download->id) < (int)sizeof(download->folder) && snprintf(download->final_folder,
 		sizeof(download->final_folder), "%s/" CONTENT_FOLDER "/%llu", library, download->id) <
@@ -1279,22 +1394,29 @@ static int download_item(struct download *download, const char *library, char *w
 		snprintf(why, why_size, "the folder's path is too long");
 		return STEAM_CONTENT_FAILED;
 	}
-	result = manifest_id(download->id, &manifest, why, why_size);
+	if (!download->depot.depot)
+	{
+		result = manifest_id(download->id, &manifest, why, why_size);
+		if (result != STEAM_CONTENT_OK)
+			return result;
+	}
+	result = content_access(download, &manifest, &request_code, why, why_size);
 	if (result != STEAM_CONTENT_OK)
 		return result;
-	result = content_access(download, manifest, &request_code, why, why_size);
-	if (result != STEAM_CONTENT_OK)
-		return result;
-	sc_log("Steam: item %llu: manifest %llu, %d content servers", download->id, (unsigned long long)manifest,
-		download->server_count);
+	if (download->depot.depot)
+		sc_log("Steam: depot %u: manifest %llu, %d content servers", download->depot.depot,
+			(unsigned long long)manifest, download->server_count);
+	else
+		sc_log("Steam: item %llu: manifest %llu, %d content servers", download->id, (unsigned long long)manifest,
+			download->server_count);
 	/* the manifest, from the first server that gives it */
 	memset(&http, 0, sizeof(http));
 	http.cancel = &client.cancel_current;
 	if (request_code)
-		snprintf(request, sizeof(request), "/depot/%d/manifest/%llu/5/%llu", STEAM_CONTENT_APP,
+		snprintf(request, sizeof(request), "/depot/%u/manifest/%llu/5/%llu", depot_of(download),
 			(unsigned long long)manifest, (unsigned long long)request_code);
 	else
-		snprintf(request, sizeof(request), "/depot/%d/manifest/%llu/5", STEAM_CONTENT_APP, (unsigned long long)manifest);
+		snprintf(request, sizeof(request), "/depot/%u/manifest/%llu/5", depot_of(download), (unsigned long long)manifest);
 	for (attempt = 0; attempt < download->server_count && status != 200 && !client.cancel_current; attempt++)
 	{
 		free(body);
@@ -1325,6 +1447,9 @@ static int download_item(struct download *download, const char *library, char *w
 		snprintf(why, why_size, "%s", error);
 		return STEAM_CONTENT_FAILED;
 	}
+	/* (a title's depot: only the files it needs) */
+	if (download->depot.depot)
+		sc_manifest_keep(&download->manifest, download->depot.parts, download->depot.part_count);
 	return download_content(download, why, why_size);
 }
 
@@ -1337,14 +1462,20 @@ static int download_content(struct download *download, char *why, size_t why_siz
 	struct fetcher fetchers[STEAM_CONTENT_WORKERS];
 	int index, started = 0;
 
-	/* (the limits: an item, and each of its files) */
-	if (download->manifest.total > item_limit())
+	/* (the limits: an item, and each of its files; a title's depot is Steam's own, none) */
+	if (download->depot.depot)
+	{
+		download->in_install = (unsigned char *)calloc((size_t)download->manifest.file_count + 1, 1);
+		if (!download->in_install)
+			return STEAM_CONTENT_FAILED;
+	}
+	else if (download->manifest.total > item_limit())
 	{
 		snprintf(why, why_size, "the item is %llu MB, over the %llu MB limit",
 			(unsigned long long)(download->manifest.total >> 20), item_limit() >> 20);
 		return STEAM_CONTENT_TOO_LARGE;
 	}
-	for (index = 0; index < download->manifest.file_count; index++)
+	for (index = 0; index < download->manifest.file_count && !download->depot.depot; index++)
 	{
 		if (!(download->manifest.files[index].flags & SC_FILE_DIRECTORY) &&
 			download->manifest.files[index].size > file_limit())
@@ -1362,7 +1493,8 @@ static int download_content(struct download *download, char *why, size_t why_siz
 	/* the folders, and each file: kept when whole, else made at its size */
 	/* (an installed copy, for an update: moved aside to be put together again,
 	its whole files kept; the map lists show it as installing meanwhile) */
-	if (!is_link(download->final_folder) && !is_link(download->folder) && make_parents(download->folder))
+	if (!download->depot.depot && !is_link(download->final_folder) && !is_link(download->folder) &&
+		make_parents(download->folder))
 	{
 		struct stat information;
 
@@ -1378,9 +1510,56 @@ static int download_content(struct download *download, char *why, size_t why_siz
 		snprintf(why, why_size, "the item's folder could not be made");
 		return STEAM_CONTENT_FAILED;
 	}
+	/* (before any file is made: a title's depot's install folder checked,
+	never a link, and what is already whole there kept; then room on the
+	disk for what is still to come, and a little more. A file a stopped
+	download made already has its room) */
+	{
+		unsigned long long needed = 0, room;
+
+		for (index = 0; index < download->manifest.file_count; index++)
+		{
+			const struct sc_file *file = &download->manifest.files[index];
+			struct stat information;
+			unsigned long long had = 0;
+
+			if (file->flags & SC_FILE_DIRECTORY)
+				continue;
+			if (download->depot.depot)
+			{
+				char installed[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
+
+				if (!install_path(download, file, installed, sizeof(installed)))
+				{
+					snprintf(why, why_size, "the install folder could not be used");
+					return STEAM_CONTENT_FAILED;
+				}
+				if (file_whole(installed, file))
+				{
+					download->in_install[index] = 1;
+					continue;
+				}
+			}
+			if (!file_path(download, file, path, sizeof(path)))
+			{
+				snprintf(why, why_size, "a folder could not be made");
+				return STEAM_CONTENT_FAILED;
+			}
+			if (stat(path, &information) == 0 && information.st_size > 0)
+				had = (unsigned long long)information.st_size;
+			needed += had < file->size ? file->size - had : 0;
+		}
+		room = disk_free(download->folder);
+		if (room && room < needed + (64ull << 20))
+		{
+			snprintf(why, why_size, "%llu MB is needed and the disk has %llu MB free", needed >> 20, room >> 20);
+			return STEAM_CONTENT_DISK_FULL;
+		}
+	}
 	{
 		unsigned long long kept = 0;
 		int kept_files = 0, kept_chunks = 0, chunk;
+		char what[48];
 
 		for (index = 0; index < download->manifest.file_count; index++)
 		{
@@ -1401,6 +1580,14 @@ static int download_content(struct download *download, char *why, size_t why_siz
 				}
 				continue;
 			}
+			/* (a title's depot: a file already whole in the install folder
+			left there, none of its chunks fetched) */
+			if (download->in_install && download->in_install[index])
+			{
+				kept += file->size;
+				kept_files++;
+				continue;
+			}
 			/* (what a stopped download or the installed copy has: each chunk
 			that is already there whole kept, the rest fetched) */
 			file_kept = file_resume(path, &download->manifest, file, index, download->chunk_file);
@@ -1412,23 +1599,13 @@ static int download_content(struct download *download, char *why, size_t why_siz
 			kept += (unsigned long long)file_kept;
 			if ((unsigned long long)file_kept == file->size)
 				kept_files++;
+			for (chunk = 0; chunk < file->chunk_count; chunk++)
+				kept_chunks += download->chunk_file[file->first_chunk + chunk] < 0;
 			progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, kept, download->manifest.total);
 		}
-		for (chunk = 0; chunk < download->manifest.chunk_count; chunk++)
-			kept_chunks += download->chunk_file[chunk] < 0;
-		/* (room on the disk for what is still to come, and a little more) */
-		{
-			unsigned long long needed = download->manifest.total - kept, room = disk_free(download->folder);
-
-			if (room && room < needed + (64ull << 20))
-			{
-				snprintf(why, why_size, "%llu MB is needed and the disk has %llu MB free", needed >> 20, room >> 20);
-				return STEAM_CONTENT_DISK_FULL;
-			}
-		}
 		download->done = kept;
-		sc_log("Steam: item %llu: %d files, %d chunks, %llu bytes; %d files already whole, %d chunks (%llu bytes) kept",
-			download->id, download->manifest.file_count, download->manifest.chunk_count,
+		sc_log("Steam: %s: %d files, %d chunks, %llu bytes; %d files already whole, %d chunks (%llu bytes) kept",
+			download_what(download, what, sizeof(what)), download->manifest.file_count, download->manifest.chunk_count,
 			(unsigned long long)download->manifest.total, kept_files, kept_chunks, kept);
 		progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, download->done, download->manifest.total);
 	}
@@ -1457,7 +1634,7 @@ static int download_content(struct download *download, char *why, size_t why_siz
 	{
 		const struct sc_file *file = &download->manifest.files[index];
 
-		if (file->flags & SC_FILE_DIRECTORY)
+		if ((file->flags & SC_FILE_DIRECTORY) || (download->in_install && download->in_install[index]))
 			continue;
 		if (!file_path(download, file, path, sizeof(path)) || !file_whole(path, file))
 		{
@@ -1467,6 +1644,59 @@ static int download_content(struct download *download, char *why, size_t why_siz
 			snprintf(why, why_size, "a file's SHA-1 is wrong after the download");
 			return STEAM_CONTENT_FAILED;
 		}
+	}
+	/* (a title's depot: each new file moved into the install folder, over
+	an older copy; nothing else there touched. What is left here, its
+	folders, deleted) */
+	if (download->depot.depot)
+	{
+		struct sc_manifest none;
+		char installed[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
+
+		for (index = 0; index < download->manifest.file_count; index++)
+		{
+			const struct sc_file *file = &download->manifest.files[index];
+
+			if ((file->flags & SC_FILE_DIRECTORY) || download->in_install[index])
+				continue;
+			if (!file_path(download, file, path, sizeof(path)) || !install_path(download, file, installed,
+				sizeof(installed)) || !make_parents(installed))
+			{
+				snprintf(why, why_size, "a file could not be moved to the install folder");
+				return STEAM_CONTENT_FAILED;
+			}
+			remove_file(installed);
+			if (rename(path, installed) != 0)
+			{
+				snprintf(why, why_size, "a file could not be moved to the install folder");
+				return STEAM_CONTENT_FAILED;
+			}
+		}
+		memset(&none, 0, sizeof(none));
+		sc_prune(download->folder, "", &none, 0);
+		/* (and the downloading folders above it, once empty: another
+		depot's part, or Steam's own, keeps them) */
+		{
+			char folder[sizeof(download->folder)];
+			char *slash;
+			int up;
+
+			snprintf(folder, sizeof(folder), "%s", download->folder);
+			for (up = 0; up < 3; up++)
+			{
+#ifdef _WIN32
+				if (_rmdir(folder) != 0)
+#else
+				if (rmdir(folder) != 0)
+#endif
+					break;
+				slash = strrchr(folder, '/');
+				if (!slash)
+					break;
+				*slash = 0;
+			}
+		}
+		return STEAM_CONTENT_OK;
 	}
 	/* (an update: what the item no longer has deleted) */
 	sc_prune(download->folder, "", &download->manifest, 0);
@@ -1488,6 +1718,7 @@ static void *worker_thread(void *context)
 		struct download *download;
 		char library[STEAM_CONTENT_PATH_SIZE], why[256] = "";
 		unsigned long long id = 0;
+		struct depot_want depot;
 		int index, result;
 
 		pthread_mutex_lock(&client_lock);
@@ -1497,6 +1728,7 @@ static void *worker_thread(void *context)
 			{
 				client.items[index].queued = 0;
 				id = client.items[index].id;
+				depot = client.items[index].depot;
 				snprintf(library, sizeof(library), "%s", client.items[index].library);
 			}
 		}
@@ -1516,16 +1748,19 @@ static void *worker_thread(void *context)
 		else
 		{
 			long long start = sc_milliseconds();
+			char what[48];
 
 			download->id = id;
+			download->depot = depot;
 			pthread_mutex_init(&download->lock, NULL);
-			sc_log("Steam: item %llu: download started", id);
+			download_what(download, what, sizeof(what));
+			sc_log("Steam: %s: download started", what);
 			result = download_item(download, library, why, sizeof(why));
 			if (result == STEAM_CONTENT_OK)
-				sc_log("Steam: item %llu: installed (%llu bytes, %lld s)", id,
+				sc_log("Steam: %s: installed (%llu bytes, %lld s)", what,
 					(unsigned long long)download->manifest.total, (sc_milliseconds() - start) / 1000);
 			else
-				sc_log("Steam: item %llu: %s%s%s%s", id, steam_content_error_text(result), why[0] ? " (" : "", why,
+				sc_log("Steam: %s: %s%s%s%s", what, steam_content_error_text(result), why[0] ? " (" : "", why,
 					why[0] ? ")" : "");
 		}
 		pthread_mutex_lock(&client_lock);
@@ -1549,6 +1784,7 @@ static void *worker_thread(void *context)
 		if (download)
 		{
 			sc_manifest_free(&download->manifest);
+			free(download->in_install);
 			free(download->chunk_file);
 			pthread_mutex_destroy(&download->lock);
 			free(download);
@@ -1556,8 +1792,33 @@ static void *worker_thread(void *context)
 	}
 }
 
+static int fetch(unsigned long long id, const struct depot_want *depot, const char *library,
+	const unsigned char key[32], const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest,
+	char *why, size_t why_size);
+static int depot_want_make(struct depot_want *want, unsigned depot, const char *const *parts, int part_count,
+	const char *install);
+
+int sc_fetch_depot(unsigned depot, const char *const *parts, int part_count, const char *install,
+	const char *library, const unsigned char key[32], const char *const *hosts, int host_count, int tls,
+	struct sc_manifest *manifest, char *why, size_t why_size)
+{
+	struct depot_want want;
+
+	if (!depot_want_make(&want, depot, parts, part_count, install))
+		return STEAM_CONTENT_FAILED;
+	sc_manifest_keep(manifest, want.parts, want.part_count);
+	return fetch(STEAM_CONTENT_DEPOT_ID(depot), &want, library, key, hosts, host_count, tls, manifest, why, why_size);
+}
+
 int sc_fetch_content(unsigned long long id, const char *library, const unsigned char key[32],
 	const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest, char *why, size_t why_size)
+{
+	return fetch(id, NULL, library, key, hosts, host_count, tls, manifest, why, why_size);
+}
+
+static int fetch(unsigned long long id, const struct depot_want *depot, const char *library,
+	const unsigned char key[32], const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest,
+	char *why, size_t why_size)
 {
 	struct download *download = (struct download *)calloc(1, sizeof(*download));
 	int result, index;
@@ -1565,6 +1826,8 @@ int sc_fetch_content(unsigned long long id, const char *library, const unsigned 
 	if (!download)
 		return STEAM_CONTENT_FAILED;
 	download->id = id;
+	if (depot)
+		download->depot = *depot;
 	pthread_mutex_init(&download->lock, NULL);
 	memcpy(download->key, key, 32);
 	for (index = 0; index < host_count && index < MAXIMUM_SERVERS; index++)
@@ -1586,6 +1849,7 @@ int sc_fetch_content(unsigned long long id, const char *library, const unsigned 
 		result = STEAM_CONTENT_FAILED;
 	else
 		result = download_content(download, why, why_size);
+	free(download->in_install);
 	free(download->chunk_file);
 	pthread_mutex_destroy(&download->lock);
 	free(download);
@@ -1687,7 +1951,7 @@ void steam_content_sign_in_cancel(void)
 	pthread_mutex_unlock(&client_lock);
 }
 
-int steam_content_get_item(unsigned long long id, const char *library)
+static int get(unsigned long long id, const char *library, const struct depot_want *depot)
 {
 	struct item *item;
 	pthread_t thread;
@@ -1732,6 +1996,10 @@ int steam_content_get_item(unsigned long long id, const char *library)
 	if (client.current != id || client.cancel_current)
 	{
 		snprintf(item->library, sizeof(item->library), "%s", library);
+		if (depot)
+			item->depot = *depot;
+		else
+			memset(&item->depot, 0, sizeof(item->depot));
 		item->queued = 1;
 		item->progress.state = STEAM_CONTENT_ITEM_QUEUED;
 		item->progress.retrying = 0;
@@ -1760,6 +2028,50 @@ int steam_content_get_item(unsigned long long id, const char *library)
 		}
 	}
 	return 1;
+}
+
+int steam_content_get_item(unsigned long long id, const char *library)
+{
+	/* (never a depot's id: those are steam_content_get_depot's) */
+	if (id & STEAM_CONTENT_DEPOT_BIT)
+		return 0;
+	return get(id, library, NULL);
+}
+
+/* a depot's wish from its parts and install folder: 0 when one is too long or unsafe */
+static int depot_want_make(struct depot_want *want, unsigned depot, const char *const *parts, int part_count,
+	const char *install)
+{
+	int index;
+
+	memset(want, 0, sizeof(*want));
+	if (!depot || !install || !install[0] || strlen(install) >= sizeof(want->install) || strchr(install, '/') ||
+		strchr(install, '\\') || !strcmp(install, ".") || !strcmp(install, "..") || part_count < 0 ||
+		part_count > STEAM_CONTENT_MAXIMUM_PARTS)
+	{
+		return 0;
+	}
+	want->depot = depot;
+	snprintf(want->install, sizeof(want->install), "%s", install);
+	for (index = 0; index < part_count; index++)
+	{
+		if (!parts[index] || !parts[index][0] || strlen(parts[index]) >= STEAM_CONTENT_PART_SIZE ||
+			strstr(parts[index], ".."))
+			return 0;
+		snprintf(want->parts[index], sizeof(want->parts[0]), "%s", parts[index]);
+	}
+	want->part_count = part_count;
+	return 1;
+}
+
+int steam_content_get_depot(unsigned depot, const char *const *parts, int part_count, const char *library,
+	const char *install)
+{
+	struct depot_want want;
+
+	if (!depot_want_make(&want, depot, parts, part_count, install))
+		return 0;
+	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
 }
 
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress)

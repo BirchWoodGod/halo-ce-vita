@@ -47,13 +47,28 @@ void network_damage_note_grenade(long unit,short type);
 the object type's, biped_data_definition's 0x480) */
 typedef char verify_biped_datum_size[sizeof(struct biped_datum) == 0x480 ? 1 : -1];
 
+#ifdef HALO_HALO2
+boolean halo3_mode_active(void);
+boolean h3_level_direct_loaded(void);
+#endif
+
 /* whether the extra types are an OpenSauce map's (opensauce_map.c), or the
  * Shadowrun prototype's third, its anti-magic grenade (its unit's 0x2E4 count,
- * kept as OpenSauce's are: shadowrun_mode.c) */
+ * kept as OpenSauce's are: shadowrun_mode.c) - or, in Halo 3 mode
+ * (HALO_HALO2 builds only), a made Halo 3 multiplayer level's whose globals
+ * list its spike and firebomb grenades (h2_weapons.c's
+ * h2w_extra_grenades_write): their counts kept as an OpenSauce map's, in the
+ * biped's padding */
 static boolean mcc_grenades_opensauce(void)
 {
 #ifdef HALO_GAME_BROWSER
     if (shadowrun_mode_active()) return TRUE;
+#endif
+#ifdef HALO_HALO2
+    if (!mcc_cache_tags_loaded() && halo3_mode_active() && h3_level_direct_loaded()) {
+        struct game_globals *globals=scenario_get_game_globals();
+        if (globals && globals->grenades.count>2) return TRUE;
+    }
 #endif
 #ifdef HALO_CUSTOM_EDITION
     return !mcc_cache_tags_loaded() && opensauce_map_four_grenades();

@@ -747,6 +747,10 @@ void bink_decompress_audio_frame(
 	return;
 }
 
+/* (port: a film's picture cropped to this aspect, width over height - 0 none. Halo 3's attract films
+(h3_menu.c) are 16:9 pictures inside 1280 x 960 frames, black above and below: the 360 shows the middle) */
+real bink_playback_crop_aspect= 0.0f;
+
 static void bink_draw_frame(
 	void)
 {
@@ -775,6 +779,13 @@ static void bink_draw_frame(
 	{
 		real u= ((vertex_index+1)&2) ? (real)bink_globals.width : 0.0f;
 		real v= vertex_index>1 ? (real)bink_globals.height : 0.0f;
+
+		if (bink_playback_crop_aspect>0.0f && bink_globals.width/bink_playback_crop_aspect<(real)bink_globals.height)
+		{
+			real margin= ((real)bink_globals.height-bink_globals.width/bink_playback_crop_aspect)*0.5f;
+
+			v= vertex_index>1 ? (real)bink_globals.height-margin : margin;
+		}
 		real x= ((vertex_index+1)&2) ? (real)screen_bounds.x1 : (real)screen_bounds.x0;
 		real y= vertex_index>1 ? (real)screen_bounds.y1 : (real)screen_bounds.y0;
 

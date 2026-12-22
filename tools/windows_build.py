@@ -37,10 +37,11 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence
 
 from .version import identity_defines, release_build, resource_version, version
-from .linux_build import (JOLT_CXX_FLAGS, JOLT_DEFINES, JOLT_DIR, jolt_sources, LUA_DEFINES, LUA_DIR, lua_sources, LZMA_DIR, OPUS_DIR, VOICE_SOURCE, opus_cflags, opus_sources, COMPRESSED_MAP_DEFINES, MODS_DEFINES, CUSTOM_EDITION_DEFINES, ZSTD_DEFINES, ZSTD_DIR, ZSTD_SOURCES, LINUX_PROFILE, ffmpeg_build, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATION, STB_DIR, WINDOWS_PROFILE,
+from .linux_build import (JOLT_CXX_FLAGS, JOLT_DEFINES, JOLT_DIR, JOLT_INCLUDES, jolt_sources, LUA_DEFINES, LUA_DIR, lua_sources, LZMA_DIR, OPUS_DIR, VOICE_SOURCE, opus_cflags, opus_sources, COMPRESSED_MAP_DEFINES, MODS_DEFINES, CUSTOM_EDITION_DEFINES, ZSTD_DEFINES, ZSTD_DIR, ZSTD_SOURCES, LINUX_PROFILE, ffmpeg_build, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATION, STB_DIR, WINDOWS_PROFILE,
                           XDK_INCLUDE, game_browser_defines, lto_mode, march_flag, miniupnpc_sources, pgo_mode, compile_launcher, game_defines_and_includes,
                           game_sources, musl_math_cflags, musl_math_sources, pgo_profile, profile_use_flags,
-                          xdk_headers)
+                          xdk_headers, HALO2_DEFINES, HALO2_DIR, HALO2_PORT_HEADER, HALO2_WMA_FLAGS, WMA_DIR,
+                          halo2_sources)
 from .bgfx_build import BgfxTarget, bgfx_build, bgfx_available, bgfx_include_flags
 from .lp64_build import lp64_excluded
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
@@ -532,9 +533,12 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # the ragdolls' Jolt Physics (linux_build.py, JOLT_DIR): the game's, not
     # the dedicated server's, unless configure.py --without-ragdolls
     use_jolt = not target.server and getattr(sln, "with_ragdolls", True)
+    use_halo2 = target is WINDOWS64 and getattr(sln, "halo2", False)
     abi = " ".join(target.abi_flags + [march_flag(sln)] + (["-DHALO_RELEASE"] if getattr(sln, "port_release", False)
                                                            else ["-fstack-protector-strong"])
                    + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else [])
+                   # (Halo 2 mode: configure.py --halo2, the 64-bit game only)
+                   + (HALO2_DEFINES if use_halo2 else [])
                    # configure.py --window-rebase: the 32-bit build's memory
                    # window wherever it fits (port/linux/src/xbox_memory.c),
                    # as Chupathingy32 ships it, since 32-bit Windows keeps
@@ -617,6 +621,8 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             # the headers of the port's own game units (port/linux/game), for
             # the game sources that call them
             f"-iquote {Path(linux_config['game_sources'])}",
+            # (Halo 2 mode's headers, which the game's units include with it)
+            *([f"-iquote {HALO2_DIR}"] if use_halo2 else []),
             game_defines_and_includes(linux_config),
             # the Xbox SDK declarations (port/include/xdk) come before the
             # Windows SDK, which has headers of the same names
@@ -633,6 +639,17 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                 add_object(source, f"{game_cflags} -I{posix_include}")
             else:
                 add_object(source, game_cflags)
+        # Halo 2 mode's units (port/linux/game/halo2), as the LP64 builds
+        # compile them (tools/lp64_build.py), with the platform layer's
+        # pthreads and mman; Windows' long is 32 bits wide already; FFmpeg's
+        # define and headers: Halo 3's sounds are XMA2, decoded by the movies'
+        # FFmpeg (h3_sound.c)
+        if use_halo2:
+            for source in halo2_sources():
+                add_object(source, f"{game_cflags} -I{posix_include} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
+                           f"-iquote {HALO2_DIR} -include {HALO2_PORT_HEADER} " + " ".join(ffmpeg_cflags),
+                           ffmpeg_inputs)
+            add_object(WMA_DIR / "wma_decoder.c", f"{abi} -std=gnu11 -O2 -w")
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():
@@ -781,7 +798,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             jolt_flags = " ".join([f"--target={target.triple}", march_flag(sln), "-gcodeview", "-D_HAS_EXCEPTIONS=0",
                                    "-D_CRT_SECURE_NO_WARNINGS", *(flag for flag in JOLT_CXX_FLAGS
                                                                   if not flag.startswith("-D_GLIBCXX")),
-                                   *JOLT_DEFINES, f"-I{JOLT_DIR}"])
+                                   *JOLT_DEFINES, *JOLT_INCLUDES])
             for source in jolt_sources():
                 add_object(source, jolt_flags)
 

@@ -398,6 +398,9 @@ symbols in this file:
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
 #endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "map_share.h" /* port: the map bot's fetch (port/linux/game/map_share_client.c) */
 #include "net_monitor.h" /* port: the server monitor (port/linux/game/net_monitor.c) */
@@ -1553,6 +1556,18 @@ boolean network_game_client_game_settings_updated(
 				return FALSE;
 			}
 #endif
+#ifdef HALO_HALO2
+			/* port: Halo 2 mode's joins: a map of the player's own Halo 2
+			files, the host's files (the game record's map version,
+			halo2_mode_map_identity) (port/linux/game/halo2_mode.c) */
+			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
+				halo2_mode_join_refused(message_packet->map.name,
+				(unsigned long)message_packet->map.version, client))
+			{
+				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
+				return FALSE;
+			}
+#endif
 
 			/* port: a map this machine has not (a Custom Edition map not in
 			its folder, or another version of it than the host's, say): the
@@ -1781,7 +1796,7 @@ boolean network_game_client_add_player(
 		network_game_client_add_player_request_times[local_player_index] = now;
 	}
 
-	player_ui_get_active_player_profile(local_player_index, &profile);
+	player_ui_get_active_player_profile(local_player_index, &profile); HALO2_HOOK_JOIN_PROFILE(local_player_index, &profile);
 
 	player.controller_index = (char)local_player_index;
 	player.machine_index = (char)client->machine_index;
@@ -3016,7 +3031,9 @@ static boolean add_advertised_game(
 			titles.h) */
 			network_game_client_advertised_versions[game_index].version = (word)titles_version_for(
 				network_game_client_advertised_versions[game_index].version,
-				titles_listed_title((int)advertisement->engine_type, 0), title_current());
+				title_of_listed_game((int)advertisement->engine_type, 0,
+					network_game_client_advertised_versions[game_index].version, advertisement->map.name),
+				title_current());
 			network_game_client_advertised_versions[game_index].flags =
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET];
 			csmemcpy(network_game_client_advertised_versions[game_index].reserved,
@@ -3711,7 +3728,7 @@ static boolean network_game_client_idle_ingame(
 		error(_error_silent, "new idle in game abort hit");
 		display_error_when_main_menu_loaded(_error_network_server_shut_down);
 		success = FALSE;
-	}
+	} HALO2(else if (__extension__ ({ boolean h2_net_stamp_refused(void); h2_net_stamp_refused(); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: leaving its game"); success = FALSE; }) /* port (Halo 2 and Halo 3 modes: port/linux/game/halo2/h2_net_stamp.c) */
 	else if (!network_game_is_splitscreen_local())
 	{
 		/* (port: and silent all the while this machine has listened, timed
@@ -3966,12 +3983,36 @@ boolean network_game_client_advertised_game_compatible(
 	Halo): refused before joining, whatever its wire, since its maps and
 	game type are another game's (port/linux/include/titles.h) */
 	{
-		int title = titles_listed_title((int)game->engine_type, 0);
+		long title_index = client ? game - client->available_games : NONE;
+		/* (by the version as it was advertised, closed bit and all) */
+		unsigned int advertised = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
+			(unsigned int)(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
+				(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8)) : 0;
+		int title = title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name);
 
 		if (title != title_current())
 		{
 			char reason[96];
 
+#ifdef HALO_HALO2
+			/* (port: one this copy can play, joined by its address: the
+			game starts again in that title's mode, which joins it,
+			halo2_mode.c) */
+			if (tell && halo2_mode_title_playable(title))
+			{
+				byte const *ina = game->xnaddr.data + 8;
+				unsigned long address = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
+					network_game_client_advertised_versions[title_index].source_address ?
+					(unsigned long)network_game_client_advertised_versions[title_index].source_address :
+					((unsigned long)ina[0] << 24) | ((unsigned long)ina[1] << 16) | ((unsigned long)ina[2] << 8) |
+					(unsigned long)ina[3];
+
+				network_event("a game of another title (%s) this copy plays: starting again in its mode to join it",
+					titles_key(title));
+				if (halo2_mode_switch_to_title(title, NULL, address))
+					return FALSE;
+			}
+#endif
 			csprintf(reason, "This is a %s game.", titles_name(title));
 			if (tell)
 				network_event("not joining a game of another title (%s; this copy plays %s)", titles_key(title),

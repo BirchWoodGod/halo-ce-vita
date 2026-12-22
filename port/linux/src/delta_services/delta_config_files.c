@@ -1,0 +1,618 @@
+/*
+DELTA_CONFIG_FILES.C
+
+Service 7, game files (delta_config_files.h): the set in use, read by the
+game's thread, and its fetching and cache, on the game list's thread,
+through the io the adapter gives. A set is only ever taken whole: its
+manifest verified (game_files.c), its serial above the one in use, and
+every file of a kind this build knows matching its entry.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "delta_services.h"
+#include "delta_titles.h"
+#include "delta_config_files.h"
+#include "../game_files.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+_Static_assert(DELTA_CONFIG_MOTD == GAME_FILES_KIND_MOTD && DELTA_CONFIG_TIPS == GAME_FILES_KIND_TIPS &&
+	DELTA_CONFIG_BAN_TEXTS == GAME_FILES_KIND_BAN_TEXTS, "the kinds' numbers are game_files.h's");
+
+/* ---------- constants */
+
+enum
+{
+	/* (how often the site is asked, and how soon again after a failure or
+	a refresh, in milliseconds) */
+	POLL_INTERVAL = 30 * 60 * 1000,
+	RETRY_INTERVAL = 10 * 60 * 1000,
+	REFRESH_SOONEST = 60 * 1000,
+	/* (what a refused file's line says of why) */
+	WHY_SIZE = 128,
+	LINE_SIZE = 320,
+	URL_SIZE = 600,
+};
+
+/* ---------- a set */
+
+struct files_set
+{
+	int title;
+	char language[GAME_FILES_LANGUAGE_SIZE];
+	struct game_files_manifest manifest;
+	/* each entry's bytes (NULL for a kind this build doesn't know) */
+	char *data[GAME_FILES_MOST];
+};
+
+static void set_free(struct files_set *set)
+{
+	int index;
+
+	if (!set)
+		return;
+	for (index = 0; index < GAME_FILES_MOST; index++)
+		free(set->data[index]);
+	free(set);
+}
+
+static const struct game_files_entry *set_entry(const struct files_set *set, int kind, int *at)
+{
+	int index;
+
+	for (index = 0; set && index < set->manifest.count; index++)
+	{
+		if (set->manifest.files[index].kind == kind && kind && set->data[index])
+		{
+			if (at)
+				*at = index;
+			return &set->manifest.files[index];
+		}
+	}
+	return NULL;
+}
+
+/* ---------- the set in use (under the lock) */
+
+static pthread_mutex_t files_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct
+{
+	struct files_set *set;
+	/* the title whose cache was read (0: none yet) */
+	int title_read;
+	unsigned long next;
+	int timed;
+	int refresh;
+	/* (the last line said: a refusal repeated each poll isn't said again) */
+	char said[LINE_SIZE];
+	int none_said;
+} files;
+
+/* the set to use from now on (NULL: none); the one before it freed */
+static void use(struct files_set *set)
+{
+	struct files_set *old;
+
+	pthread_mutex_lock(&files_lock);
+	old = files.set;
+	files.set = set;
+	pthread_mutex_unlock(&files_lock);
+	set_free(old);
+}
+
+static void say(const struct delta_config_files_io *io, const char *line)
+{
+	if (!strcmp(files.said, line))
+		return;
+	delta_services_copy(files.said, sizeof(files.said), line);
+	if (io->note)
+		io->note(line);
+}
+
+/* ---------- the cache */
+
+/* the cached set of a title and language, checked as fetched (any serial):
+the set, else NULL */
+static struct files_set *cache_load(const struct delta_config_files_io *io, int title, const char *language)
+{
+	static char document[GAME_FILES_MANIFEST_SIZE + 1];
+	char signature[GAME_FILES_SIGNATURE_TEXT_SIZE + 1], why[WHY_SIZE], line[LINE_SIZE];
+	const char *key = titles_key(title);
+	struct files_set *set;
+	int size, signature_size, index;
+
+	if (!io->cache_read)
+		return NULL;
+	size = io->cache_read(key, language, "manifest.json", document, sizeof(document));
+	signature_size = io->cache_read(key, language, "manifest.json.sig", signature, sizeof(signature));
+	if (size < 0 || signature_size < 0)
+		return NULL;
+	set = calloc(1, sizeof(*set));
+	if (!set)
+		return NULL;
+	set->title = title;
+	delta_services_copy(set->language, sizeof(set->language), language);
+	if (!game_files_check(document, (size_t)size, signature, (size_t)signature_size, io->keys, key, language,
+		&set->manifest, why, sizeof(why)))
+	{
+		snprintf(line, sizeof(line), "Delta: the cached game files for %s (%s) aren't used: %s", key, language, why);
+		say(io, line);
+		set_free(set);
+		return NULL;
+	}
+	for (index = 0; index < set->manifest.count; index++)
+	{
+		const struct game_files_entry *entry = &set->manifest.files[index];
+		int length;
+
+		if (!entry->kind)
+			continue;
+		set->data[index] = malloc((size_t)entry->size + 1);
+		if (!set->data[index])
+		{
+			set_free(set);
+			return NULL;
+		}
+		length = io->cache_read(key, language, entry->name, set->data[index], (int)entry->size + 1);
+		if (length < 0 || !game_files_file_check(entry, set->data[index], (size_t)length, why, sizeof(why)))
+		{
+			snprintf(line, sizeof(line), "Delta: the cached game files for %s (%s) aren't used: %s %s", key,
+				language, entry->name, length < 0 ? "is missing" : why);
+			say(io, line);
+			set_free(set);
+			return NULL;
+		}
+		set->data[index][entry->size] = 0;
+	}
+	return set;
+}
+
+static int cache_save(const struct delta_config_files_io *io, const struct files_set *set, const char *document,
+	int size, const char *signature, int signature_size)
+{
+	const char *key = titles_key(set->title);
+	int index;
+
+	if (!io->cache_write)
+		return 0;
+	/* (the files first, the manifest last: a set half written fails its
+	check and isn't used) */
+	for (index = 0; index < set->manifest.count; index++)
+	{
+		const struct game_files_entry *entry = &set->manifest.files[index];
+
+		if (set->data[index] &&
+			!io->cache_write(key, set->language, entry->name, set->data[index], (int)entry->size))
+		{
+			return 0;
+		}
+	}
+	return io->cache_write(key, set->language, "manifest.json.sig", signature, signature_size) &&
+		io->cache_write(key, set->language, "manifest.json", document, size);
+}
+
+/* the languages asked for, in order: the copy's, then English */
+static int languages(const struct delta_config_files_io *io, char list[2][GAME_FILES_LANGUAGE_SIZE])
+{
+	char own[DELTA_CONFIG_LANGUAGE_SIZE] = "";
+
+	if (io->language)
+		io->language(own, sizeof(own));
+	if (strlen(own) != 2 || own[0] < 'a' || own[0] > 'z' || own[1] < 'a' || own[1] > 'z' || !strcmp(own, "en"))
+	{
+		memcpy(list[0], "en", 3);
+		return 1;
+	}
+	memcpy(list[0], own, 3);
+	memcpy(list[1], "en", 3);
+	return 2;
+}
+
+/* the cached set for the title, in the first language that has one */
+static void cache_use(const struct delta_config_files_io *io, int title)
+{
+	char list[2][GAME_FILES_LANGUAGE_SIZE];
+	int count = languages(io, list), index;
+	struct files_set *set = NULL;
+
+	for (index = 0; index < count && !set; index++)
+		set = cache_load(io, title, list[index]);
+	use(set);
+	if (set && io->note)
+	{
+		char line[LINE_SIZE];
+
+		snprintf(line, sizeof(line), "Delta: game files for %s (%s), serial %u, from the cache", titles_key(title),
+			set->language, set->manifest.serial);
+		io->note(line);
+	}
+}
+
+/* ---------- fetching */
+
+/* the set in use's serial for the title and language (0: none) */
+static unsigned int serial_in_use(int title, const char *language)
+{
+	unsigned int serial = 0;
+
+	pthread_mutex_lock(&files_lock);
+	if (files.set && files.set->title == title && !strcmp(files.set->language, language))
+		serial = files.set->manifest.serial;
+	pthread_mutex_unlock(&files_lock);
+	return serial;
+}
+
+enum
+{
+	_language_absent = -1,
+};
+
+/* one language's set fetched: a DELTA_CONFIG_FETCH_ result, or
+_language_absent (the site has none in it) */
+static int fetch_language(const struct delta_config_files_io *io, int title, const char *base, size_t base_length,
+	const char *language)
+{
+	/* (one byte past each limit shows something too large) */
+	static char document[GAME_FILES_MANIFEST_SIZE + 2];
+	static char data[GAME_FILES_FILE_SIZE + 2];
+	char signature[GAME_FILES_SIGNATURE_TEXT_SIZE + 2], url[URL_SIZE], error[160], why[WHY_SIZE], line[LINE_SIZE];
+	const char *key = titles_key(title);
+	struct files_set *set;
+	unsigned int last;
+	int status, size = 0, signature_size = 0, index, total = 0;
+
+	snprintf(url, sizeof(url), "%.*s/v1/files/%s/%s/manifest.json", (int)base_length, base, key, language);
+	error[0] = 0;
+	status = io->get(url, document, sizeof(document), &size, error, sizeof(error));
+	if (status == 404)
+		return _language_absent;
+	if (status != 200)
+	{
+		snprintf(line, sizeof(line), "Delta: no game files for %s from the site (%s)", key,
+			status ? "the server refused" : error[0] ? error : "no answer");
+		say(io, line);
+		return DELTA_CONFIG_FETCH_FAILED;
+	}
+	if (size < 0 || size > GAME_FILES_MANIFEST_SIZE)
+	{
+		snprintf(line, sizeof(line), "Delta: refused the game files for %s (%s): the manifest is too large", key,
+			language);
+		say(io, line);
+		return DELTA_CONFIG_FETCH_FAILED;
+	}
+	snprintf(url, sizeof(url), "%.*s/v1/files/%s/%s/manifest.json.sig", (int)base_length, base, key, language);
+	status = io->get(url, signature, sizeof(signature), &signature_size, error, sizeof(error));
+	if (status != 200 || signature_size < 0 || signature_size > GAME_FILES_SIGNATURE_TEXT_SIZE)
+	{
+		snprintf(line, sizeof(line), "Delta: refused the game files for %s (%s): no signature", key, language);
+		say(io, line);
+		return DELTA_CONFIG_FETCH_FAILED;
+	}
+	set = calloc(1, sizeof(*set));
+	if (!set)
+		return DELTA_CONFIG_FETCH_FAILED;
+	set->title = title;
+	delta_services_copy(set->language, sizeof(set->language), language);
+	if (!game_files_check(document, (size_t)size, signature, (size_t)signature_size, io->keys, key, language,
+		&set->manifest, why, sizeof(why)))
+	{
+		snprintf(line, sizeof(line), "Delta: refused the game files for %s (%s): %s", key, language, why);
+		say(io, line);
+		set_free(set);
+		return DELTA_CONFIG_FETCH_FAILED;
+	}
+	/* (a serial only goes up: an equal one is the set in use, an older one
+	a rollback) */
+	last = serial_in_use(title, language);
+	if (set->manifest.serial == last)
+	{
+		set_free(set);
+		return DELTA_CONFIG_FETCH_SAME;
+	}
+	if (set->manifest.serial < last)
+	{
+		snprintf(line, sizeof(line), "Delta: refused the game files for %s (%s): serial %u is older than %u", key,
+			language, set->manifest.serial, last);
+		say(io, line);
+		set_free(set);
+		return DELTA_CONFIG_FETCH_FAILED;
+	}
+	for (index = 0; index < set->manifest.count; index++)
+	{
+		const struct game_files_entry *entry = &set->manifest.files[index];
+		int length = 0;
+
+		/* (a kind this build doesn't know: skipped) */
+		if (!entry->kind)
+			continue;
+		snprintf(url, sizeof(url), "%.*s/v1/files/%s/%s/%s", (int)base_length, base, key, language, entry->name);
+		status = io->get(url, data, sizeof(data), &length, error, sizeof(error));
+		if (status != 200 || length < 0 ||
+			!game_files_file_check(entry, data, (size_t)length, why, sizeof(why)))
+		{
+			snprintf(line, sizeof(line), "Delta: refused the game files for %s (%s): %s %s", key, language,
+				entry->name, status != 200 ? "could not be fetched" : why);
+			say(io, line);
+			set_free(set);
+			return DELTA_CONFIG_FETCH_FAILED;
+		}
+		set->data[index] = malloc((size_t)length + 1);
+		if (!set->data[index])
+		{
+			set_free(set);
+			return DELTA_CONFIG_FETCH_FAILED;
+		}
+		memcpy(set->data[index], data, (size_t)length);
+		set->data[index][length] = 0;
+		total++;
+	}
+	if (!cache_save(io, set, document, size, signature, signature_size))
+	{
+		snprintf(line, sizeof(line), "Delta: the game files for %s (%s) could not be cached", key, language);
+		say(io, line);
+	}
+	snprintf(line, sizeof(line), "Delta: game files for %s (%s), serial %u: %d file%s", key, language,
+		set->manifest.serial, total, total == 1 ? "" : "s");
+	use(set);
+	files.said[0] = 0;
+	if (io->note)
+		io->note(line);
+	return DELTA_CONFIG_FETCH_TAKEN;
+}
+
+int delta_config_files_fetch(const struct delta_config_files_io *io)
+{
+	char list[2][GAME_FILES_LANGUAGE_SIZE];
+	const char *base;
+	size_t length;
+	int title, count, index;
+
+	if (!io || !io->title || !io->get)
+		return DELTA_CONFIG_FETCH_FAILED;
+	title = titles_known(io->title());
+	if (files.title_read != title)
+	{
+		files.title_read = title;
+		cache_use(io, title);
+	}
+	/* (no key, nothing to check a set with; no site, the player's choice) */
+	base = io->base ? io->base() : "";
+	if (!game_files_keys_set(io->keys) || !base || !base[0])
+		return DELTA_CONFIG_FETCH_NONE;
+	length = strlen(base);
+	while (length && base[length - 1] == '/')
+		length--;
+	count = languages(io, list);
+	for (index = 0; index < count; index++)
+	{
+		int result = fetch_language(io, title, base, length, list[index]);
+
+		if (result != _language_absent)
+		{
+			if (result != DELTA_CONFIG_FETCH_FAILED)
+				files.none_said = 0;
+			return result;
+		}
+	}
+	/* (none published for the title: said once, the cached set kept) */
+	if (!files.none_said && io->note)
+	{
+		char line[LINE_SIZE];
+
+		snprintf(line, sizeof(line), "Delta: the site has no game files for %s", titles_key(title));
+		io->note(line);
+	}
+	files.none_said = 1;
+	return DELTA_CONFIG_FETCH_NONE;
+}
+
+void delta_config_files_poll(const struct delta_config_files_io *io)
+{
+	unsigned long now;
+	int refresh;
+
+	if (!io || !io->now)
+		return;
+	now = io->now();
+	pthread_mutex_lock(&files_lock);
+	refresh = files.refresh;
+	files.refresh = 0;
+	pthread_mutex_unlock(&files_lock);
+	if (refresh && files.timed && (long)(files.next - now) > REFRESH_SOONEST)
+		files.next = now + REFRESH_SOONEST;
+	if (files.timed && (long)(now - files.next) < 0)
+		return;
+	files.timed = 1;
+	files.next = now + (delta_config_files_fetch(io) == DELTA_CONFIG_FETCH_FAILED ? RETRY_INTERVAL : POLL_INTERVAL);
+}
+
+void delta_config_files_reset(void)
+{
+	use(NULL);
+	pthread_mutex_lock(&files_lock);
+	files.title_read = 0;
+	files.timed = 0;
+	files.refresh = 0;
+	files.said[0] = 0;
+	files.none_said = 0;
+	pthread_mutex_unlock(&files_lock);
+}
+
+/* ---------- reading (any thread) */
+
+int delta_config_file_get(int title, int kind, const char *language, struct delta_config_file *file)
+{
+	const struct game_files_entry *entry;
+	int result = DELTA_SERVICE_OFFLINE;
+
+	if (file)
+		memset(file, 0, sizeof(*file));
+	title = titles_known(title);
+	pthread_mutex_lock(&files_lock);
+	if (files.set && files.set->title == title && (!language || !strcmp(language, files.set->language)) &&
+		(entry = set_entry(files.set, kind, NULL)) != NULL)
+	{
+		result = DELTA_SERVICE_OK;
+		if (file)
+		{
+			file->title = title;
+			file->kind = kind;
+			delta_services_copy(file->name, sizeof(file->name), entry->name);
+			delta_services_copy(file->language, sizeof(file->language), files.set->language);
+			file->version = files.set->manifest.serial;
+			file->signed_ok = 1;
+			file->size = (int)entry->size;
+		}
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_file_copy(int title, int kind, char *data, int size)
+{
+	const struct game_files_entry *entry;
+	int result = DELTA_SERVICE_OFFLINE, at = 0;
+
+	if (data && size > 0)
+		data[0] = 0;
+	title = titles_known(title);
+	pthread_mutex_lock(&files_lock);
+	if (files.set && files.set->title == title && (entry = set_entry(files.set, kind, &at)) != NULL)
+	{
+		if (!data || size <= (int)entry->size)
+			result = DELTA_SERVICE_BAD;
+		else
+		{
+			memcpy(data, files.set->data[at], entry->size);
+			data[entry->size] = 0;
+			result = (int)entry->size;
+		}
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_file_refresh(int title)
+{
+	(void)title;
+	pthread_mutex_lock(&files_lock);
+	files.refresh = 1;
+	pthread_mutex_unlock(&files_lock);
+	return DELTA_SERVICE_OK;
+}
+
+/* a line of text (from at to its line feed) into out, tabs as spaces and
+any other control character left out; the next line's start */
+static const char *line_take(const char *at, char *out, int size)
+{
+	int used = 0;
+
+	for (; *at && *at != '\n'; at++)
+	{
+		unsigned char c = (unsigned char)*at;
+
+		if (c == '\t')
+			c = ' ';
+		if (c < 0x20 || c == 0x7F)
+			continue;
+		if (used < size - 1)
+			out[used++] = (char)c;
+	}
+	out[used] = 0;
+	/* (trailing spaces off) */
+	while (used > 0 && out[used - 1] == ' ')
+		out[--used] = 0;
+	return *at ? at + 1 : at;
+}
+
+int delta_config_motd(int title, char *heading, int heading_size, char *line, int line_size, unsigned int *serial)
+{
+	const struct game_files_entry *entry;
+	int result = DELTA_SERVICE_OFFLINE, at = 0;
+
+	if (heading && heading_size > 0)
+		heading[0] = 0;
+	if (line && line_size > 0)
+		line[0] = 0;
+	if (serial)
+		*serial = 0;
+	if (!heading || heading_size <= 0 || !line || line_size <= 0)
+		return DELTA_SERVICE_BAD;
+	title = titles_known(title);
+	pthread_mutex_lock(&files_lock);
+	if (files.set && files.set->title == title && (entry = set_entry(files.set, DELTA_CONFIG_MOTD, &at)) != NULL)
+	{
+		const char *text = files.set->data[at];
+		char piece[DELTA_CONFIG_LINE_SIZE * 4], joined[DELTA_CONFIG_LINE_SIZE * 4] = "";
+
+		/* (the first line that has something: the heading) */
+		do
+			text = line_take(text, piece, sizeof(piece));
+		while (!piece[0] && *text);
+		if (piece[0])
+		{
+			delta_services_copy(heading, heading_size, piece);
+			while (*text)
+			{
+				size_t used = strlen(joined);
+
+				text = line_take(text, piece, sizeof(piece));
+				if (piece[0] && used + strlen(piece) + 2 < sizeof(joined))
+					snprintf(joined + used, sizeof(joined) - used, "%s%s", used ? " " : "", piece);
+			}
+			delta_services_copy(line, line_size, joined);
+			if (serial)
+				*serial = files.set->manifest.serial;
+			result = DELTA_SERVICE_OK;
+		}
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_tip(int title, unsigned int pick, char *text, int size)
+{
+	const struct game_files_entry *entry;
+	int result = DELTA_SERVICE_OFFLINE, at = 0;
+
+	if (!text || size <= 0)
+		return DELTA_SERVICE_BAD;
+	text[0] = 0;
+	title = titles_known(title);
+	pthread_mutex_lock(&files_lock);
+	if (files.set && files.set->title == title && (entry = set_entry(files.set, DELTA_CONFIG_TIPS, &at)) != NULL)
+	{
+		const char *data = files.set->data[at], *walk;
+		char piece[DELTA_CONFIG_LINE_SIZE * 4];
+		unsigned int count = 0, wanted;
+
+		for (walk = data; *walk;)
+		{
+			walk = line_take(walk, piece, sizeof(piece));
+			count += piece[0] != 0;
+		}
+		if (count)
+		{
+			wanted = pick % count;
+			count = 0;
+			for (walk = data; *walk;)
+			{
+				walk = line_take(walk, piece, sizeof(piece));
+				if (piece[0] && count++ == wanted)
+				{
+					delta_services_copy(text, size, piece);
+					result = DELTA_SERVICE_OK;
+					break;
+				}
+			}
+		}
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}

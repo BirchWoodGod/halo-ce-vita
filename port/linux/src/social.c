@@ -7,6 +7,7 @@ presence's (social.h). No SDL, no drawing, no game.
 
 #include "social.h"
 #include "discord_activity.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,9 @@ presence's (social.h). No SDL, no drawing, no game.
 static const char *const section_names[NUMBER_OF_SOCIAL_SECTIONS] =
 {
 	"FRIENDS", "PARTY", "CLAN", "PLAYERS HERE", "RECENT", "WORKSHOP", "SERVICE RECORD", "SETTINGS",
+#ifdef HALO_HALO2
+	"SWITCH GAME",
+#endif
 };
 
 const char *social_section_name(int section)
@@ -263,6 +267,72 @@ void social_friend_status(const struct social_friend *buddy, char *text, int siz
 	if (buddy->playing && social_game_line(&buddy->game, text, size) >= 0)
 		return;
 	social_copy_text(text, size, buddy->playing ? "In a game" : buddy->online ? "Online" : "Offline");
+}
+
+/* (a friend online in a title other than own_title: theirs, -1 for one
+this build doesn't know; else 0) */
+static int friend_other_title(const struct social_friend *buddy, int own_title)
+{
+	int title;
+
+	if (!buddy->online)
+		return 0;
+	if (buddy->title < 0)
+		return -1;
+	title = titles_known(buddy->title);
+	return title != titles_known(own_title) ? title : 0;
+}
+
+/* ("Playing Halo 3"; a title with no plain name - hidden, or not known
+here -: "Playing another game") */
+static void other_title_line(int title, char *text, int size)
+{
+	const char *plain = title > 0 ? titles_plain_name(title) : "";
+
+	if (plain[0])
+		snprintf(text, (size_t)size, "Playing %s", plain);
+	else
+		social_copy_text(text, size, "Playing another game");
+}
+
+void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size)
+{
+	int other = buddy->title ? friend_other_title(buddy, own_title) : 0;
+
+	if (size <= 0)
+		return;
+	if (!other)
+	{
+		social_friend_status(buddy, text, size);
+		return;
+	}
+	other_title_line(other, text, size);
+}
+
+int social_friend_join_check(const struct social_friend *buddy, int own_title, char *text, int size)
+{
+	int other = friend_other_title(buddy, own_title);
+	char spare[2];
+
+	if (!text || size <= 0)
+		text = spare, size = (int)sizeof(spare);
+	text[0] = 0;
+	if (!buddy->online)
+	{
+		social_copy_text(text, size, social_join_refusal("offline"));
+		return SOCIAL_FRIEND_JOIN_NO;
+	}
+	if (other)
+	{
+		other_title_line(other, text, size);
+		return SOCIAL_FRIEND_JOIN_OTHER_TITLE;
+	}
+	if (!buddy->playing)
+	{
+		social_copy_text(text, size, social_join_refusal("not_playing"));
+		return SOCIAL_FRIEND_JOIN_NO;
+	}
+	return SOCIAL_FRIEND_JOIN_ASK;
 }
 
 int social_online_count(const struct social_state *state)

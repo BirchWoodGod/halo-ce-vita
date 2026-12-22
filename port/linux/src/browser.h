@@ -133,6 +133,10 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
+	/* the game's title when it is another than this copy's that this copy
+can play (titles.h: Halo 2's, picked to start again in Halo 2 mode); 0
+for this copy's own */
+	unsigned char title;
 	/* its game type's name as the list says it (field 18: a Shadowrun
 	game's "Assault"; empty when it does not say) */
 	char gametype[16];
@@ -504,6 +508,9 @@ enum
 whether the Guide is open (opening it asks again soon); quiet longer, and
 no polling */
 void browser_social_where(int in_game, int guide_open);
+/* the friends state still wanted, where the player is left as it was said
+(the Delta services' reads: delta_social.c) */
+void browser_social_keep(void);
 /* the state into state when its serial is not *serial (then *serial is
 its serial); returns BROWSER_SOCIAL_* */
 int browser_social_get(struct social_state *state, int *serial);

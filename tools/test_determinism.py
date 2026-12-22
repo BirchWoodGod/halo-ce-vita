@@ -81,7 +81,10 @@ TIME_LIMIT = 240
 # the ports a host takes: system link's and Delta's (a copy that can't have
 # them makes no server and stops: network_test.c), and how long a copy on
 # 127.0.0.1 waits for another program to let go of them
-GAME_PORTS = (5150, 5160)
+# (HALO_TEST_PORT_BASE=N in this environment: every copy's ports moved to N
+# on, 5150 at N and 5160 at N + 10, so checks on other bases run side by side)
+PORT_BASE = int(os.environ.get("HALO_TEST_PORT_BASE") or 0)
+GAME_PORTS = (PORT_BASE, PORT_BASE + 10) if PORT_BASE else (5150, 5160)
 PORT_WAIT = 600
 PORT_TRIES = 5
 
@@ -134,6 +137,9 @@ def copy_environment(folder, maps, address):
         "HOME": os.path.join(folder, "home"),
         "HALO_DATA_ROOT": os.path.join(folder, "data"),
         "HALO_SAVE_ROOT": os.path.join(folder, "saves"),
+        # (its own settings: on Linux config.toml is otherwise beside the
+        # executable, shared by every copy of the build)
+        "HALO_CONFIG_PATH": os.path.join(folder, "saves", "config.toml"),
         "HALO_UPDATE_AUTO": "false",
         "HALO_DISCORD_APPLICATION": "",
         "HALO_CRASH_REPORTS": "no",
@@ -156,6 +162,8 @@ def copy_environment(folder, maps, address):
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    if PORT_BASE:
+        env["HALO_TEST_PORT_BASE"] = str(PORT_BASE)
     return env
 
 
@@ -184,7 +192,8 @@ def address_turn(address):
         return None
     import fcntl  # (POSIX: the check runs on Linux and macOS)
 
-    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1.lock"), "w")
+    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1"
+                             + (f"-{PORT_BASE}" if PORT_BASE else "") + ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:

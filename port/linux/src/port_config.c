@@ -117,6 +117,11 @@ enum
 	added to an older one, but written as any other once it is changed (its
 	settings page), so a player who never plays the mode has none of it */
 	_platform_when_used = 256,
+	/* read and written (config_write adds its line, and its section), but
+	never listed in a new file nor added to an older one: Halo 2 and Halo 3
+	modes' own controls, which a Halo player's file need not show, and test
+	switches set through their environment variable */
+	_platform_unlisted = 512,
 };
 
 /* where display.glow "shafts" draws the sun's light shafts: where
@@ -1526,6 +1531,78 @@ static const struct config_setting config_settings[] =
 		"Leave it empty for the default." },
 #endif
 
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	/* ---- Halo 2 mode's own button layout (port/linux/src/controller_layout.c, as
+	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
+	own in its profile) */
+	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
+		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
+	/* ---- Halo 2 and Halo 3 modes' own keyboard and mouse actions
+	(halo_keyboard.h; port/linux/src/xinput_sdl.c reads them as [controls]'
+	keys, halo2_mode.c gives them to the game's controls) */
+	{ "controls_halo2.dual_wield", _config_string, "\"Left Shift\"", "HALO_H2_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo2.fire_left", _config_string, "\"\"", "HALO_H2_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo2.reload_left", _config_string, "\"\"", "HALO_H2_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 2's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
+	{ "controls_halo3.dual_wield", _config_string, "\"Left Shift\"", "HALO_H3_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo3.fire_left", _config_string, "\"\"", "HALO_H3_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo3.reload_left", _config_string, "\"\"", "HALO_H3_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 3's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
+	{ "controls_halo3.equipment", _config_string, "\"\"", "HALO_H3_KEY_EQUIPMENT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Use Halo 3's equipment. The flashlight key uses it too." },
+	/* ---- each game's own keys for [controls]' actions: empty (the default)
+	follows [controls], "None" is no key in that game (config_game_binding) */
+#define CONTROLS_GAME_KEY(name, variable) \
+	{ "controls_halo2." name, _config_string, "\"\"", "HALO_H2_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 2's own keys for this control. Empty uses [controls]'. \"None\" is no key." }, \
+	{ "controls_halo3." name, _config_string, "\"\"", "HALO_H3_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 3's own keys for this control. Empty uses [controls]'. \"None\" is no key." },
+	CONTROLS_GAME_KEY("move_forward", "MOVE_FORWARD")
+	CONTROLS_GAME_KEY("move_backward", "MOVE_BACKWARD")
+	CONTROLS_GAME_KEY("strafe_left", "STRAFE_LEFT")
+	CONTROLS_GAME_KEY("strafe_right", "STRAFE_RIGHT")
+	CONTROLS_GAME_KEY("jump", "JUMP")
+	CONTROLS_GAME_KEY("crouch", "CROUCH")
+	CONTROLS_GAME_KEY("fire", "FIRE")
+	CONTROLS_GAME_KEY("throw_grenade", "THROW_GRENADE")
+	CONTROLS_GAME_KEY("melee", "MELEE")
+	CONTROLS_GAME_KEY("reload", "RELOAD")
+	CONTROLS_GAME_KEY("zoom", "ZOOM")
+	CONTROLS_GAME_KEY("switch_weapon", "SWITCH_WEAPON")
+	CONTROLS_GAME_KEY("switch_grenade", "SWITCH_GRENADE")
+	CONTROLS_GAME_KEY("action", "ACTION")
+	CONTROLS_GAME_KEY("flashlight", "FLASHLIGHT")
+	CONTROLS_GAME_KEY("scoreboard", "SCOREBOARD")
+	CONTROLS_GAME_KEY("pause", "PAUSE")
+	CONTROLS_GAME_KEY("chat_all", "CHAT_ALL")
+	CONTROLS_GAME_KEY("chat_team", "CHAT_TEAM")
+	CONTROLS_GAME_KEY("chat_log", "CHAT_LOG")
+	CONTROLS_GAME_KEY("push_to_talk", "PUSH_TO_TALK")
+	CONTROLS_GAME_KEY("voice_channel", "VOICE_CHANNEL")
+	CONTROLS_GAME_KEY("vehicle_secondary_fire", "VEHICLE_SECONDARY_FIRE")
+	CONTROLS_GAME_KEY("walk", "WALK")
+#undef CONTROLS_GAME_KEY
+#endif
+
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* ---- Forge's monitor's keys (port/linux/game/forge.c, halo_keyboard.h's
 	halo_forge_key): only Forge reads them, and only while its player is the
@@ -2483,6 +2560,10 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"An automated test host kills its last player every this many seconds.\n"
 		"0 never does." },
+	{ "debug.network_test_leave", _config_real, "0.0", "HALO_NETWORK_TEST_LEAVE", _environment_value,
+		_platform_all | _platform_unlisted,
+		"An automated test client leaves its game this many seconds in, as\n"
+		"LEAVE GAME does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,
 		_platform_all,
 		"A test player changes teams every this many seconds. 0 never does." },
@@ -3319,6 +3400,8 @@ static int config_setting_written(const struct config_setting *setting)
 	if (!(setting->platforms & _platform_server))
 		return 0;
 #endif
+	if (setting->platforms & _platform_unlisted)
+		return 0;
 	return (setting->platforms & CONFIG_PLATFORM) != 0;
 }
 
@@ -3507,6 +3590,19 @@ static void config_path(char *path, size_t size)
 {
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 	char folder[1024];
+#endif
+#if !defined(HALO_RELEASE) && !defined(HALO_XBOX_CONSOLE)
+	/* (tests: HALO_CONFIG_PATH, a test copy's own config.toml, wherever
+	the rest would look; on Linux the settings are beside the executable
+	when that folder can be written, so test copies of one build would
+	share them otherwise) */
+	const char *test_path = getenv("HALO_CONFIG_PATH");
+
+	if (test_path && *test_path)
+	{
+		snprintf(path, size, "%s", test_path);
+		return;
+	}
 #endif
 #if defined(__APPLE__) && !defined(HALO_XBOX_CONSOLE)
 	const char *save_root = getenv("HALO_SAVE_ROOT");
@@ -8467,13 +8563,35 @@ const char *config_string(const char *name)
 	return string ? string : "";
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+/* the setting whose keys are in force for one of [controls]' actions in a
+game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own table's,
+"controls_halo2.jump" for "controls.jump", when it names any; else
+[controls]' own, as in Halo. A setting that is not [controls]' is itself. */
+const char *config_game_binding(int game, const char *setting)
+{
+	char name[64];
+	long index;
+
+	if ((game != 2 && game != 3) || strncmp(setting, "controls.", 9))
+		return setting;
+	snprintf(name, sizeof(name), "controls_halo%d.%s", game, setting + 9);
+	index = config_setting_index(name);
+	if (index < 0 || !config_string(name)[0])
+		return setting;
+	return config_settings[index].name;
+}
+#endif
+
 /* ---------- the setup screen's Settings (launcher.c, settings_rows.c) */
 
 const char *config_setting_name(int index)
 {
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
-	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+	/* (an unlisted one: not a row of the setup screen's either) */
+	return config_settings[index].platforms & CONFIG_PLATFORM && !(config_settings[index].platforms & _platform_unlisted) ?
+		config_settings[index].name : "";
 }
 
 const char *config_section_name(int index)
@@ -8493,7 +8611,8 @@ int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);
 
-	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM))
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) ||
+		(config_settings[index].platforms & _platform_unlisted))
 		return -1;
 	switch (config_settings[index].type)
 	{

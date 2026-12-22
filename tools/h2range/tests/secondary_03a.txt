@@ -1,0 +1,18 @@
+# (audit15) orders' secondary area sets (0x202be0), both engines, 03a: e8_cov_inf0 (e8_cov_inf0_init: secondary set when
+# generic_visible_enemy - combat status visible or more - dialogue retreat) with the player at e8_test 6 wu off, made known
+# at 2 s; e1_cov_inf0_2 (e1_cov_inf0_2_init: secondary set when NOT generic_50_or_more - strength under half - dialogue
+# fall_back) with the player at e2_test, made known at 2 s, two of its three shot dead at 10 s.
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 1)
+wait 30
+hs (object_teleport (list_get (players) 0) e8_test)
+wait 15
+watch @e8_cov_inf0 30 see=2
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) e2_test)
+wait 15
+watch @e1_cov_inf0_2 30 see=2 shoot=10 shootn=2
+exit

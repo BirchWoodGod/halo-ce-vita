@@ -45,7 +45,7 @@ __declspec(align(4)) struct actor_type_definition actor_type_grunt=
 	grunt_decide_action,
 	NULL,
 	NULL,
-};
+}; HALO2(extern boolean h2_player_physics_level(void);)
 
 /* ---------- public code */
 
@@ -100,7 +100,7 @@ void grunt_decide_action(
 			!action_flee_blind_panic(actor->state.action_data.flee.panic_type))
 		{
 			actor->state.action_data.flee.done_fleeing= TRUE;
-		}
+		} HALO2(if (h2_player_physics_level_fast() && actor_action_handle_done_fleeing(actor_index)) return;)
 		if (actor->state.action_data.flee.unable_to_flee)
 		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);

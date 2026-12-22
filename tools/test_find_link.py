@@ -137,7 +137,8 @@ def test_find_link_reading(tmp_path):
     source = tmp_path / "find_link.c"
     source.write_text(PROGRAM)
     binary = tmp_path / "find_link"
-    subprocess.run([cc, "-std=c11", "-Wall", "-Werror", "-I", str(SOURCE), str(source), str(SOURCE / "social.c"),
+    subprocess.run([cc, "-std=c11", "-Wall", "-Werror", "-I", str(SOURCE), "-iquote", str(SOURCE.parent / "include"), str(source),
+                    str(SOURCE / "social.c"),
                     "-o", str(binary)], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout

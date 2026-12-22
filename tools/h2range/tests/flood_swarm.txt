@@ -1,0 +1,11 @@
+# Flood infection swarms on 04b's lab (BSP 3): lab_infection_01 (4 swarm locations of 5) placed on the upper walkway, the player
+# on a ledge 13 wu off made known at 2 s: how many forms, do they hold or chase, how many live
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 3)
+wait 30
+hs (object_teleport (list_get (players) 0) lab_player0)
+wait 15
+watch @lab_infection_01 30 see=2
+exit

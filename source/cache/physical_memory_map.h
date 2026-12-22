@@ -12,7 +12,22 @@ header included in hcex build.
 
 /* port: the tag cache's size, which the loader checks a map's tag data and
 structure bsps against (cache_files.c) */
+#ifdef HALO_HALO2
+/* (Halo 2 mode's levels, tags and structure bsp together, need a larger one,
+64 MB - Halo 3 mode's 96 MB -, decided before the first allocation:
+port/linux/game/halo2_mode.c. TAG_CACHE_LARGEST_SIZE sizes what is sized
+once, for any mode: Halo 3 mode's. TAG_CACHE_MAXIMUM_SIZE is this run's
+mode's own, what is committed and protected: Halo's the Japanese release's
+(below), which ends below Halo's game state, Halo 2 mode's 64 MB and Halo 3
+mode's 96 MB, each below its own game state - committing Halo 3's 96 MB in
+Halo 2 mode or Halo's ran into their game states) */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+#define TAG_CACHE_SIZE (halo2_mode_tag_cache_size(0x1600000UL))
+#define TAG_CACHE_MAXIMUM_SIZE (halo2_mode_tag_cache_size(0x1648000UL))
+#define TAG_CACHE_LARGEST_SIZE 0x6000000
+#else
 #define TAG_CACHE_SIZE 0x1600000
+#endif
 
 /* port: the most a released build's maps use of it, at the same address:
 the Japanese release's (01.03.14.0009), whose executable made it 0x48000
@@ -21,10 +36,16 @@ bytes (288 KB) larger, its maps' structure bsps loading to the top of that
 commit it, which ends below their game state (halo_port_capacity.h); the
 consoles keep the Xbox's 22 MB (HALO_CONSOLE_XBOX_TAG_CACHE,
 halo_console_features.h), and refuse those maps plainly */
-#ifdef HALO_CONSOLE_XBOX_TAG_CACHE
+#ifdef HALO_HALO2
+/* (Halo 2 mode's: above) */
+#elif defined(HALO_CONSOLE_XBOX_TAG_CACHE)
 #define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
 #else
 #define TAG_CACHE_MAXIMUM_SIZE 0x1648000
+#endif
+#ifndef TAG_CACHE_LARGEST_SIZE
+/* (the most it can be, for what is sized at build time) */
+#define TAG_CACHE_LARGEST_SIZE TAG_CACHE_MAXIMUM_SIZE
 #endif
 
 /* port: the Asia release's (01.12.09.0135, English and Chinese), whose

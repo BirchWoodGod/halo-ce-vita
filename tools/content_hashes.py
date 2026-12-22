@@ -144,7 +144,13 @@ def adpcm_code():
     start = mcc.index("struct mcc_ima {")
     code.append(mcc[start:mcc.index("static int mcc_ima_advance", start)])
     code.append(function(mcc, "mcc_ima_advance"))
-    code.append(function(mcc, "mcc_ima_quantize"))
+    if re.search(r"^static [\w *]+\bmcc_ima_quantize\(", mcc, re.M):
+        code.append(function(mcc, "mcc_ima_quantize"))
+    else:
+        # (MCC's coder writes its blocks with content_audio.c's encoder now,
+        # whose quantizer is the same one)
+        code.append("static unsigned mcc_ima_quantize(struct mcc_ima *state, int sample)\n"
+                    "{\n    return content_ima_quantize(sample, &state->value, &state->step);\n}\n")
     if CONTENT_AUDIO.exists():
         code.insert(0, '#include "content_audio.h"')
     return "\n".join(code)

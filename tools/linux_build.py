@@ -169,16 +169,22 @@ STB_DIR = Path("port/third_party/stb")
 # Vulkan side path, port/linux/src/posix_modern_lighting_rt.c, which loads
 # libvulkan at run time and needs only the headers to build
 VULKAN_HEADERS_DIR = Path("port/third_party/vulkan-headers/include")
-# the ragdolls' physics (port/linux/game/ragdolls.c, display.ragdolls): Jolt
-# Physics (port/third_party/jolt, MIT, C++17) and its C face
-# (port/linux/game/physics_jolt.cpp), native objects with the host's own C++
-# ABI, the game's units built with HALO_JOLT. Every unit Jolt's own build lists
-# (Jolt/Jolt.cmake), with its defaults: no debug renderer, profiler, object
-# streams or asserts; one thread (JobSystemSingleThreaded, the C face's).
-# Left out: its thread pool and its state recorder, which nothing here uses
-# and which would link the C++ library's threads and streams (its locales
-# call glibc's wide character functions, which linux_link_check.py rejects)
-JOLT_DIR = Path("port/third_party/jolt")
+# the ragdolls' physics (port/linux/game/ragdolls.c, display.ragdolls) and
+# Halo 2 mode's: Rukus, Chupathingy's physics module (port/third_party/rukus,
+# MIT, C++17: Jolt Physics and its C interface, include/rukus.h), and the C
+# faces on it (port/linux/game/physics_jolt.cpp, halo2/h2_physics_jolt.cpp),
+# native objects with the host's own C++ ABI, the game's units built with
+# HALO_JOLT. Every unit Jolt's own build lists (Jolt/Jolt.cmake), with its
+# defaults: no debug renderer, profiler, object streams or asserts; one
+# thread (JobSystemSingleThreaded, Rukus's). Left out: its thread pool and its
+# state recorder, which nothing here uses and which would link the C++
+# library's threads and streams (its locales call glibc's wide character
+# functions, which linux_link_check.py rejects)
+RUKUS_DIR = Path("port/third_party/rukus")
+# (the folder that holds Jolt/: Rukus's)
+JOLT_DIR = RUKUS_DIR
+# (Jolt's headers, and rukus.h)
+JOLT_INCLUDES = [f"-I{RUKUS_DIR}", f"-I{RUKUS_DIR / 'include'}"]
 JOLT_LEFT_OUT = ("Core/JobSystemThreadPool.cpp", "Physics/StateRecorderImpl.cpp")
 JOLT_DEFINES = ["-DNDEBUG", "-DHALO_JOLT"]
 # (C++17, no exceptions or run-time types, as Jolt builds; the same floating
@@ -197,26 +203,48 @@ ARK_DIR = PORT_DIR / "game" / "ark"
 # one's in its place: force-included ahead of each of them)
 ARK_PORT_HEADER = ARK_DIR / "h2_port.h"
 
+# Halo 2 mode (port/linux/game/halo2_mode.c), Project Ark's Halo 2 as BirchWood
+# carried it on: its units are port/linux/game/halo2's, built only with
+# HALO_HALO2 (configure.py --halo2, off by default; never with --ark). Without
+# it no unit of the game differs.
+HALO2_DIR = PORT_DIR / "game" / "halo2"
+HALO2_DEFINES = ["-DHALO_HALO2"]
+# (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
+# LGPL-2.1-or-later, port/third_party/ffmpeg-wma - the Xbox maps' announcer
+# and menu music, MCC's main menu music; Halo 2 mode's units only)
+WMA_DIR = Path("port/third_party/ffmpeg-wma")
+HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
+HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+
 
 def ark_sources() -> List[Path]:
     """Project Ark's units (the manifest's ark set: port/linux/game/ark)"""
     return manifest().units("ark")
 
 
-def jolt_sources() -> List[Path]:
-    """Jolt's units as its own build lists them (Jolt/Jolt.cmake's
-    JOLT_PHYSICS_SRC_FILES), and the C face"""
+def halo2_sources() -> List[Path]:
+    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2)"""
+    return manifest().units("halo2")
+
+
+def jolt_sources(halo2: bool = False) -> List[Path]:
+    """Rukus: Jolt's units as its own build lists them (Jolt/Jolt.cmake's
+    JOLT_PHYSICS_SRC_FILES) and Rukus's C interface (src/rukus.cpp); the C
+    face; halo2: and Halo 2 mode's own (the manifest's halo2-jolt set)"""
     text = (JOLT_DIR / "Jolt" / "Jolt.cmake").read_text(encoding="utf-8")
     block = text[text.index("set(JOLT_PHYSICS_SRC_FILES"):]
     block = block[:block.index("\n)")]
     units = [line.strip().replace("${JOLT_PHYSICS_ROOT}/", "") for line in block.splitlines()
              if line.strip().endswith(".cpp")]
-    return [JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
+    return ([JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + [RUKUS_DIR / "src" / "rukus.cpp"]
+            + manifest().units("jolt")
+            + (manifest().units("halo2-jolt") if halo2 else []))
 
 
-def jolt_cflags(target: Sequence[str]) -> str:
-    """the flags Jolt and its C face build with, for the target's flags"""
-    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, f"-I{JOLT_DIR}"])
+def jolt_cflags(target: Sequence[str], halo2: bool = False) -> str:
+    """the flags Jolt and its C face build with, for the target's flags (halo2:
+    Halo 2 mode's build, whose physics has a world of its own)"""
+    return " ".join([*target, *JOLT_CXX_FLAGS, *JOLT_DEFINES, *(HALO2_DEFINES if halo2 else []), *JOLT_INCLUDES])
 
 
 # internet play's UPnP (port/linux/src/posix_upnp.c)
@@ -669,6 +697,8 @@ class Linux32Units:
     # Project Ark's units (ARK_DIR, ark_sources): the 32-bit Linux desktop
     # build's, unless configure.py --no-ark
     ark: bool = False
+    # Halo 2 mode (HALO2_DEFINES, halo2_sources): only with configure.py --halo2
+    halo2: bool = False
 
 
 # the ABI flags only x86 has, which clang rejects for another target: the
@@ -707,7 +737,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
                    + browser_defines + CUSTOM_EDITION_DEFINES + MODS_DEFINES + COMPRESSED_MAP_DEFINES + units.extra_flags
                    + units.ffmpeg[0]
                    + ([*LUA_DEFINES, LUA_INCLUDE] if units.lua else [])
-                   + (["-DHALO_JOLT"] if units.jolt else []))
+                   + (["-DHALO_JOLT"] if units.jolt else [])
+                   + (HALO2_DEFINES if units.halo2 else []))
     port_include = PORT_DIR / "include"
     sdk_flags = f"-idirafter {XDK_INCLUDE}"
     posix_flags = _retarget(POSIX_FLAGS, units.target_flags)
@@ -743,6 +774,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         f"-iquote {Path(config['game_sources'])}",
         # (and Project Ark's own, for the game sources' calls into it)
         *([f"-iquote {ARK_DIR}"] if units.ark else []),
+        # (and Halo 2 mode's own)
+        *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
         game_defines_and_includes(config),
         sdk_flags,
     ])
@@ -759,6 +792,11 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     if units.ark:
         for source in ark_sources():
             add_object(source, f"{game_cflags} -include {ARK_PORT_HEADER}")
+    # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
+    if units.halo2:
+        for source in halo2_sources():
+            add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
+        add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():
@@ -877,8 +915,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # -malign-double, no short wchar_t): the C face takes no double, long or
     # structure by value (physics_jolt.h)
     if units.jolt:
-        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"])
-        for source in jolt_sources():
+        jolt_flags = jolt_cflags([*units.target_flags, "-fno-pic", *target, "-msse2", "-mfpmath=sse"], units.halo2)
+        for source in jolt_sources(units.halo2):
             add_object(source, jolt_flags, posix=True)
     return objects
 
@@ -1000,6 +1038,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          ffmpeg=(ffmpeg_cflags, ffmpeg_libs), lua=True,
                          jolt=getattr(sln, "with_ragdolls", True),
                          ark=getattr(sln, "ark", False),
+                         halo2=getattr(sln, "halo2", False),
                          # configure.py --window-rebase: the memory window wherever
                          # HALO_WINDOW_BASE puts it (source/cseries/xbox_address.h), to
                          # test on the desktop what the Switch needs; never a build to ship
@@ -1049,7 +1088,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                 # (and the build's own defines, --window-rebase's: the game's
                 # objects it links were compiled with them)
                 variables={"cflags": " ".join([posix_cflags, f"-I{ZLIB_DIR}", *ZLIB_DEFINES, posix_extra,
-                                               *units.extra_flags])},
+                                               *units.extra_flags, *(HALO2_DEFINES if units.halo2 else [])])},
             )
             modules = manifest()
             tool_objects = [tool_object, *(obj_dir / source.with_suffix(".o")

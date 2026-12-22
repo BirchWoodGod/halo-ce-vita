@@ -1,0 +1,3 @@
+# a Brute with his plasma rifle alone, 4 wu in front of the player where the player stands (h2logic9: his hands on the rifle, Halo 2's weapon IK)
+origin player
+actor ta4 brute brute_plasma_rifle 4 0 team=prophet

@@ -1413,7 +1413,7 @@ void overlay_animation_apply_continuous(
 				{
 					animation_get_keyframe_rotation(
 						animation,
-						(real)frame_index,
+						HALO2_ELSE(__extension__ ({ boolean halo2_mode_active(void); /* port: Halo 2 mode, the rotation at the fraction too, as the translation (a rider's acceleration overlays, three keyframes: stepped, a pose flipped between two) */ halo2_mode_active() ? real_frame_index : (real)frame_index; }), (real)frame_index),
 						(short)rotation_index++,
 						node_index,
 						&rotation);
@@ -1682,7 +1682,7 @@ void overlay_animation_apply_continuous_scaled(
 				{
 					animation_get_keyframe_rotation(
 						animation,
-						(real)frame_index,
+						HALO2_ELSE(__extension__ ({ boolean halo2_mode_active(void); /* port: Halo 2 mode, the rotation at the fraction too, as the translation (a rider's acceleration overlays, three keyframes: stepped, a pose flipped between two) */ halo2_mode_active() ? real_frame_index : (real)frame_index; }), (real)frame_index),
 						(short)rotation_index++,
 						node_index,
 						&rotation);

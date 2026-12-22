@@ -1,0 +1,8 @@
+# hit registration on the shielded Jackals (face on): BR and carbine, 10 wu
+log on
+load jackal_shield
+fire battle_rifle jj10 12
+fire covenant_carbine jj10 12
+fire battle_rifle jm10 12
+fire covenant_carbine jm10 12
+exit

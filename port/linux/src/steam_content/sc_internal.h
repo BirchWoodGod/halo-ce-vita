@@ -38,6 +38,10 @@ enum
 	SC_EMSG_DEPOT_KEY = 5438,
 	SC_EMSG_DEPOT_KEY_RESPONSE = 5439,
 	SC_EMSG_LOGON = 5514,
+	SC_EMSG_PICS_PRODUCT_INFO = 8903,
+	SC_EMSG_PICS_PRODUCT_INFO_RESPONSE = 8904,
+	SC_EMSG_PICS_ACCESS_TOKEN = 8905,
+	SC_EMSG_PICS_ACCESS_TOKEN_RESPONSE = 8906,
 	SC_EMSG_SERVICE_CALL_NOT_AUTHED = 9804,
 	SC_EMSG_HELLO = 9805,
 	SC_PROTOCOL_VERSION = 65580,
@@ -111,8 +115,20 @@ size_t sc_cm_logon_body(void *buffer, size_t capacity, const char *account, cons
 	uint32_t login_id);
 /* logged on with a refresh token: Steam's EResult (SC_RESULT_OK), or 0 no answer */
 int sc_cm_logon(struct sc_cm *cm, const char *account, const char *refresh_token, uint32_t login_id);
+/* logged on as an anonymous user (the hand-run check of an app's public info only, never a download):
+Steam's EResult, or 0 no answer */
+int sc_cm_logon_anonymous(struct sc_cm *cm);
 /* the depot's key: Steam's EResult, the 32-byte key when SC_RESULT_OK; 0 no answer */
 int sc_cm_depot_key(struct sc_cm *cm, uint32_t depot, uint32_t app, unsigned char key[32]);
+/* an app's depot's manifest id on a branch ("public"), from the app's product
+info (PICS: its access token asked for first; its text from Steam's HTTP
+host when too big for the answer): STEAM_CONTENT_OK with the id, else why */
+int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const char *branch, uint64_t *manifest,
+	char *why, size_t why_size);
+/* the same from the app info's text (KeyValues): depots/<depot>/manifests/
+<branch>/gid, or an older text's manifests/<branch> "<gid>". 1 with it, 2
+when only an encrypted one is there, 0 none */
+int sc_appinfo_manifest(const char *text, size_t length, uint32_t depot, const char *branch, uint64_t *manifest);
 
 /* ---------- the system's secret store (sc_secret.c) */
 
@@ -195,5 +211,15 @@ depot key, the content servers ("host" or "host:port") and the manifest
 library/steamapps/workshop/content/976730/<id>/, else why */
 int sc_fetch_content(unsigned long long id, const char *library, const unsigned char key[32],
 	const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest, char *why, size_t why_size);
+
+/* a depot's content the same way (steam_content_get_depot): the manifest
+first cut to the files under parts (sc_manifest_keep, the caller's
+manifest changed), then into library/steamapps/common/<install>/ */
+int sc_fetch_depot(unsigned depot, const char *const *parts, int part_count, const char *install,
+	const char *library, const unsigned char key[32], const char *const *hosts, int host_count, int tls,
+	struct sc_manifest *manifest, char *why, size_t why_size);
+/* a manifest cut to the files (and folders) under one of parts, any case;
+its total made again. part_count 0 keeps all */
+void sc_manifest_keep(struct sc_manifest *manifest, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count);
 
 #endif

@@ -981,7 +981,7 @@ static boolean animation_graph_check(
 	Invader's, which the game takes: _tag_schema_layout_tool_maxima_kept_bit) */
 #ifdef HALO_CUSTOM_EDITION
 	static byte states[MAXIMUM_PC_ANIMATIONS_PER_GRAPH];
-	long maximum_count = TEST_FLAG(tag_validate_layout_flags(validation), _tag_schema_layout_tool_maxima_kept_bit) ?
+	long maximum_count = TEST_FLAG(tag_validate_layout_flags(validation), _tag_schema_layout_tool_maxima_kept_bit) HALO2(|| __extension__ ({ boolean tag_validate_halo3_graph_animations_allowed(void); tag_validate_halo3_graph_animations_allowed(); })) ?
 		MAXIMUM_PC_ANIMATIONS_PER_GRAPH : MAXIMUM_ANIMATIONS_PER_GRAPH;
 #else
 	byte states[MAXIMUM_ANIMATIONS_PER_GRAPH];
@@ -1159,7 +1159,7 @@ static struct tag_schema_definition const animation_graph_device_animations_sche
 static struct tag_schema_field const animation_graph_first_person_weapon_animations_fields[] =
 {
 	TAG_SCHEMA_BLOCK(struct animation_graph_weapon_animations, animations, animation_index_schema,
-		NUMBER_OF_FIRST_PERSON_WEAPON_ANIMATIONS),
+		NUMBER_OF_FIRST_PERSON_WEAPON_ANIMATIONS HALO2(+ 1 /* Halo 2's pitch_and_turn (h2_weapons.c) */)),
 	TAG_SCHEMA_END
 };
 
@@ -1235,7 +1235,7 @@ static struct tag_schema_field const animation_graph_fields[] =
 	TAG_SCHEMA_BLOCK(struct animation_graph, unit_damage_animations, animation_index_schema,
 		NUMBER_OF_UNIT_DAMAGE_ANIMATIONS_PER_GRAPH),
 	TAG_SCHEMA_BLOCK(struct animation_graph, first_person_weapon_animations,
-		animation_graph_first_person_weapon_animations_schema, 1),
+		animation_graph_first_person_weapon_animations_schema, HALO2_ELSE(2 /* and Halo 2's dual wielded set (h2_weapons.c) */, 1)),
 	TAG_SCHEMA_PC_BLOCK(struct animation_graph, sound_references, animation_graph_sound_reference_schema,
 		MAXIMUM_SOUND_REFERENCES_PER_ANIMATION_GRAPH, MAXIMUM_PC_SOUND_REFERENCES_PER_ANIMATION_GRAPH),
 	TAG_SCHEMA_BLOCK(struct animation_graph, nodes, animation_graph_node_schema, MAXIMUM_NODES_PER_ANIMATION),

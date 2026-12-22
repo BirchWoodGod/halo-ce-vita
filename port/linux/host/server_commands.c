@@ -87,6 +87,9 @@ types only) */
 #include "cache_files.h"
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 
 #include "../game/content_sha256.h"
 #include "../src/posix.h"
@@ -936,6 +939,23 @@ boolean server_map_playable(
 		return TRUE;
 #endif
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 or Halo 3 mode: that game's multiplayer maps alone, the
+	server's own files in maps_halo2 or maps_halo3, read in place:
+	halo2_mode.c) */
+	if (halo2_mode_active())
+	{
+		if (!halo2_mode_multiplayer_map(map))
+		{
+			boolean halo3 = halo2_mode_game() == 3;
+
+			command_output_printf(output, "no Halo %d multiplayer map %s in %s (sv_maps lists the maps it can "
+				"play)\n", halo3 ? 3 : 2, map, halo3 ? HALO3_MODE_FOLDER : HALO2_MODE_FOLDER);
+			return FALSE;
+		}
+		return TRUE;
+	}
+#endif
 	family = map_family_parse(map, file, sizeof(file));
 	if (family == _map_family_xbox)
 	{

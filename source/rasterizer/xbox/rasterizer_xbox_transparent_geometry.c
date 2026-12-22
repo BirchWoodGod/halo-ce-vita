@@ -200,6 +200,16 @@ enum
 	NUMBER_OF_RASTERIZER_GEOMETRY_FLAGS
 };
 
+#ifdef HALO_HALO2
+boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, float const atmospheric[3], float *density,
+	float colour[3]);   /* (port/linux/game/halo2/h2_rules.c) */
+boolean halo2_glass_pass_set(void const *glass, float fade);   /* (port/linux/game/halo2/h2_bugfix1.c) */
+long halo2_glass_pass_illumination_map(void const *glass);
+void halo2_glass_pass_clear(void);
+boolean halo2_glass_pass_one_sided(void const *glass);
+long halo2_glass_detail_map(void const *glass, long detail_map);
+#endif
+
 enum
 {
 	_shader_type_screen = 0,
@@ -220,6 +230,7 @@ enum
 {
 	_shader_effect_uses_nonlinear_tint_bit = 1,
 	_shader_effect_flags_dont_overdraw_first_person_weapon_bit,
+	_shader_effect_halo3_soft_add_bit = 11,   /* port: (Halo 3 mode's made particles alone) */
 };
 
 enum
@@ -1203,6 +1214,7 @@ void rasterizer_transparent_geometry_group_draw(
 	struct transparent_geometry_group *group,
 	boolean dirty)
 {
+	HALO2(HALO2_DRAW_LABEL("transparent", group ? group->shader : NULL)) HALO3_HOOK_SKY_LAYER(group ? group->shader : NULL)
 	boolean success = TRUE;
 	boolean draw_active_camouflage_groups2 = FALSE;
 
@@ -1737,6 +1749,15 @@ void rasterizer_transparent_geometry_group_draw(
 								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 								rasterizer_set_framebuffer_blend_function(
 									shader_effect->framebuffer_blend_function);
+#ifdef HALO_HALO2
+								/* port: a Halo 3 particle's light added to a frame that holds light's square root: what is
+								there keeps less of itself the brighter the particle, near the root of the two lights' sum */
+								if (TEST_FLAG(shader_effect->flags, _shader_effect_halo3_soft_add_bit) &&
+									shader_effect->framebuffer_blend_function == _framebuffer_blend_function_add)
+								{
+									IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCCOLOR);
+								}
+#endif
 								rasterizer_set_vertex_shader_permutation(
 									TRANSPARENT_GEOMETRY_VERTEX_SHADER_EFFECT,
 									vertex_type,
@@ -1923,7 +1944,7 @@ void rasterizer_transparent_geometry_group_draw(
 									pixel_shader.rgb_inputs[0] = 0x08050000;
 									pixel_shader.rgb_outputs[0] = 0x000000C0;
 									combiner_index = 1;
-								}
+								} HALO2(if (TEST_FLAG(shader_effect->flags, 14) && !uses_nonlinear_tint && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { /* port: a Halo 2 additive tint (the level builder's flag: h2_effects.c) - the texel times the colour, plus its fourth power times what the colour leaves: a bright texel white whatever the colour */ pixel_shader.rgb_inputs[0] = 0x08080000; pixel_shader.rgb_outputs[0] = 0x000000D0; pixel_shader.rgb_inputs[1] = 0x0D0D0000; pixel_shader.rgb_outputs[1] = 0x000000D0; pixel_shader.rgb_inputs[2] = 0x08050D25; pixel_shader.rgb_outputs[2] = 0x00000C00; combiner_index = 3; })
 
 								if (secondary_map_active)
 								{
@@ -2357,6 +2378,20 @@ void rasterizer_transparent_geometry_group_draw(
 									pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(
 										planar_fog_density,
 										&fog->planar_color);
+#ifdef HALO_HALO2
+									/* port: a Halo 2 level's sky layer, above any planar fog, toward its
+									haze (h2_rules.c, h2_rules_sky_layer_fog_at) */
+									{
+										real halo2_density;
+										real_rgb_color halo2_colour;
+
+										if (planar_fog_density <= 0.0f && h2_rules_sky_layer_fog_at(group->shader,
+											fog->atmospheric_maximum_density, &fog->atmospheric_color.red, &halo2_density, &halo2_colour.red))
+										{
+											pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(halo2_density, &halo2_colour);
+										}
+									}
+#endif
 									pixel_shader.rgb_inputs[stage_count] = 0x310C1101;
 									pixel_shader.rgb_outputs[stage_count] = 0xC00;
 								}
@@ -2853,7 +2888,7 @@ void rasterizer_transparent_geometry_group_draw(
 									vsh_constants__texanim[map_index*2+1][3] = 0.0f;
 								}
 							}
-
+							HALO2({ boolean h2_emblem_stand_in(long); struct bitmap_data *h2_emblem_object_bitmap(long); struct bitmap_data *h2_emblem; if (shader_transparent_chicago->chicago.maps.count > 0 && h2_emblem_stand_in(TAG_BLOCK_GET_ELEMENT(&shader_transparent_chicago->chicago.maps, 0, struct shader_transparent_chicago_map)->map.index)) { if ((h2_emblem = h2_emblem_object_bitmap(group->object_index)) != NULL) rasterizer_set_texture_bitmap_data(0, h2_emblem); vsh_constants__texanim[0][3] = 0.0f; vsh_constants__texanim[1][3] = 0.0f; } }) /* (a Halo 2 player's emblem on its armour: h2_emblem.c) */
 							result = IDirect3DDevice8_SetVertexShaderConstant(
 								global_d3d_device,
 								VSH_CONSTANTS__TEXANIM_OFFSET,
@@ -2903,6 +2938,20 @@ void rasterizer_transparent_geometry_group_draw(
 									pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(
 										planar_fog_density,
 										&fog->planar_color);
+#ifdef HALO_HALO2
+									/* port: a Halo 2 level's sky layer, above any planar fog, toward its
+									haze (h2_rules.c, h2_rules_sky_layer_fog_at) */
+									{
+										real halo2_density;
+										real_rgb_color halo2_colour;
+
+										if (planar_fog_density <= 0.0f && h2_rules_sky_layer_fog_at(group->shader,
+											fog->atmospheric_maximum_density, &fog->atmospheric_color.red, &halo2_density, &halo2_colour.red))
+										{
+											pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(halo2_density, &halo2_colour);
+										}
+									}
+#endif
 									pixel_shader.rgb_inputs[stage_count] = 0x310C1101;
 									pixel_shader.rgb_outputs[stage_count] = 0xC00;
 								}
@@ -3030,7 +3079,7 @@ void rasterizer_transparent_geometry_group_draw(
 							}
 							/* port: keep MCC blend semantics out of the legacy shader path. */
 							mcc_chicago_blend(&shader_transparent_chicago->chicago,
-								&pixel_shader, rasterizer_debug_options.draw_environment_fog);
+								&pixel_shader, rasterizer_debug_options.draw_environment_fog); HALO2({ void halo2_plasma_chicago_program_set(unsigned short, struct tag_block const *); /* port: a Halo 2 plasma pass's program (h2_bugfix1.c) */ halo2_plasma_chicago_program_set((unsigned short)shader_transparent_chicago->chicago.extra_flags, &shader_transparent_chicago->chicago.maps); })
 							break;
 						}
 
@@ -3065,6 +3114,81 @@ void rasterizer_transparent_geometry_group_draw(
 									_shader_transparent_glass_reflection_type_flat_cube_map;
 							}
 
+#ifdef HALO_HALO2
+							/* port: Halo 2's glass, its own pass in one draw - the reflection times
+							the specular map, the alpha blend map over it, blended one, 1 - alpha
+							(h2_bugfix1.c, halo2_glass_pass_set) */
+							if (halo2_glass_pass_set(glass,
+								group->effect_type == _render_model_effect_type_active_camouflage ? group->effect_intensity : 1.0f))
+							{
+								real vsh_constants__texscale[3][4];
+
+								rasterizer_set_texture(0, 0, 1, glass->diffuse_map.index, group->shader_permutation_index);
+								SetTextureStageStateSmart(0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+								rasterizer_set_texture(1, 0, 1, glass->diffuse_detail_map.index, group->shader_permutation_index);
+								SetTextureStageStateSmart(1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+								rasterizer_set_texture(2, 0, 0, halo2_glass_pass_illumination_map(glass), group->shader_permutation_index);
+								SetTextureStageStateSmart(2, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(2, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+								SetTextureStageStateSmart(2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(2, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(2, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+								rasterizer_set_texture(3, 2, 0, glass->reflection_map.index, group->shader_permutation_index);
+								SetTextureStageStateSmart(3, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+								SetTextureStageStateSmart(3, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+								SetTextureStageStateSmart(3, D3DTSS_ADDRESSW, D3DTADDRESS_CLAMP);
+								SetTextureStageStateSmart(3, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(3, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+								SetTextureStageStateSmart(3, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+								/* (one side: a pane seen from both sides is two surfaces in a
+								Halo 2 level, back to back; both for the templates whose pass
+								culls neither) */
+								SetRenderStateSmart(D3DRS_CULLMODE, halo2_glass_pass_one_sided(glass) ? D3DCULL_CCW : D3DCULL_NONE);
+								SetRenderStateSmart(
+									D3DRS_COLORWRITEENABLE,
+									D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);
+								SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+								SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ONE);
+								SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+								SetRenderStateSmart(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+								rasterizer_set_vertex_shader_permutation(
+									TRANSPARENT_GEOMETRY_VERTEX_SHADER_GLASS_REFLECTION,
+									vertex_type,
+									_shader_transparent_glass_reflection_type_flat_cube_map);
+								csmemset(vsh_constants__texscale, 0, sizeof(vsh_constants__texscale));
+								vsh_constants__texscale[0][0] = group->model_base_map_scale.i;
+								vsh_constants__texscale[0][1] = group->model_base_map_scale.j;
+								vsh_constants__texscale[0][2] = 320.0f;
+								vsh_constants__texscale[0][3] = 240.0f;
+								IDirect3DDevice8_SetVertexShaderConstant(
+									global_d3d_device,
+									VSH_CONSTANTS__TEXSCALE_OFFSET,
+									vsh_constants__texscale,
+									VSH_CONSTANTS__TEXSCALE_COUNT);
+								csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+								pixel_shader.texture_modes = 0x18421;
+								pixel_shader.combiner_count = 1;
+								pixel_shader.rgb_inputs[0] = 0x08200000;
+								pixel_shader.rgb_outputs[0] = 0xC0;
+								pixel_shader.alpha_inputs[0] = 0x18300000;
+								pixel_shader.alpha_outputs[0] = 0xC0;
+								pixel_shader.final_combiner_inputs_abcd = 0xC;
+								pixel_shader.final_combiner_inputs_efg = 0x1C00;
+								rasterizer_set_pixel_shader(&pixel_shader);
+								rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+								halo2_glass_pass_clear();
+								continue;
+							}
+#endif
 							if (glass->tint_map.index != NONE ||
 								glass->tint_color.red != 0.0f ||
 								glass->tint_color.green != 0.0f ||
@@ -3378,7 +3502,7 @@ void rasterizer_transparent_geometry_group_draw(
 									1,
 									0,
 									2,
-									glass->diffuse_detail_map.index,
+									HALO2_ELSE(halo2_glass_detail_map(glass, glass->diffuse_detail_map.index), glass->diffuse_detail_map.index), /* port: Halo 2's glass keeps its specular map there (h2_bugfix1.c) */
 									group->shader_permutation_index);
 								SetTextureStageStateSmart(1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
 								SetTextureStageStateSmart(1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
@@ -3521,6 +3645,8 @@ void rasterizer_transparent_geometry_group_draw(
 									flash_extension = group->animation->values[
 										meter->flash_extension_source-1];
 							}
+							/* port: a Halo 2 weapon's meter, filled to its weapon's heat or rounds (h2_weapon_counter.c) */
+							HALO2({ real h2_weapon_meter_value(void const *, long, real); meter_value = h2_weapon_meter_value(meter, group->object_index, meter_value); })
 
 							if (rasterizer_debug_options.debug_meter_shader_enabled)
 							{
@@ -3734,7 +3860,7 @@ void rasterizer_transparent_geometry_group_draw(
 					}
 
 					rasterizer_set_pixel_shader(&pixel_shader);
-					rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+					rasterizer_transparent_geometry_group_draw__internal(group, FALSE); HALO2({ void halo2_plasma_chicago_program_clear(void); halo2_plasma_chicago_program_clear(); })
 				}
 				/* port: (display.hdr's: the group is drawn) */
 				halo_hdr_draw_kind(HALO_HDR_KIND_NONE);
