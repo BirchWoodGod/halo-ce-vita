@@ -2786,13 +2786,16 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			if (!explosion.valid)
 			{
 				h3w_extra_grenade_fire(cache, a, k, x, &explosion);
-				/* (h3-gren1, spec h3/grenades.md section 1: a thrown firebomb's own
-				hit is its impact damage - "firebomb impact" 60 on a Spartan, seen
-				only within 0.32 wu, nothing past ~0.4 -, the fire doing the rest;
-				the equipment's blast, 37.5 out to 1.25, is a firebomb lying in the
-				world set off, not one thrown. Its impact damage (proj 0x1F0) has no
-				radius on the disc: given the spec's 0.32 full, 0.4 outer
-				(STAND-IN radius, Q-GR1-1). HALO_H3_GREN1_FIREBOMB=0: the
+				/* (a thrown firebomb's own hit is its impact damage - 60 points on a
+				Spartan's shield - and Halo 3 deals it only to what the grenade
+				strikes: measured in the game, a firebomb that struck a Spartan took
+				60 from him, and one that burst 0.11, 0.23 and 0.33 world units from
+				a Spartan's body took nothing from him by it - the fire it throws
+				does the rest. The equipment's blast, 37.5 out to 1.25, is a firebomb
+				lying in the world set off, not one thrown. Its impact damage (proj
+				0x1F0) has no radius on the disc; this engine's grenade deals its
+				burst as an area, so the area is 0.05 about the point it struck: the
+				body it touched and nothing beside it. HALO_H3_GREN1_FIREBOMB=0: the
 				equipment's blast as before) */
 				if (h3_gren1_on("FIREBOMB"))
 				{
@@ -2800,13 +2803,13 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 
 					if (h3w_jpt_read(cache, h3_cache_reference(cache, a + H3W_PROJ_IMPACT_DAMAGE), &impact))
 					{
-						impact.radius[0] = 0.32f;
-						impact.radius[1] = 0.4f;
-						impact.radius[2] = 0.32f;
+						impact.radius[0] = 0.04f;
+						impact.radius[1] = 0.05f;
+						impact.radius[2] = 0.04f;
 						impact.damage[0] = impact.damage[1];
 						explosion = impact;
-						platform_log("h3 weapons: grenade %s: thrown, its impact damage %s (%.0f..%.0f, x%.2f/x%.2f on a Spartan) within 0.32..0.40 "
-							"(h3-gren1)", x->name, impact.name, impact.damage[0], impact.damage[1], impact.spartan[0], impact.spartan[1]);
+						platform_log("h3 weapons: grenade %s: thrown, its impact damage %s (%.0f..%.0f, x%.2f/x%.2f on a Spartan) on what it strikes "
+							"(within 0.05)", x->name, impact.name, impact.damage[0], impact.damage[1], impact.spartan[0], impact.spartan[1]);
 					}
 				}
 			}
