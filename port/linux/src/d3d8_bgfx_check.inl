@@ -327,6 +327,7 @@ static void bg_check_halo2(void)
 	char const *rasterizer_halo2_water_program_source(int index);
 	char const *h2_material_model_pass_source(int index, boolean *fragment);
 	char const *halo2_plasma_chicago_program_source(int index);
+	char const *h2_material_specular_source(void);
 	const char *source;
 	char name[64];
 	boolean fragment;
@@ -347,6 +348,7 @@ static void bg_check_halo2(void)
 		snprintf(name, sizeof(name), "halo2_plasma_%d_pixel", index);
 		bg_check_halo2_source(source, TRUE, name);
 	}
+	bg_check_halo2_source(h2_material_specular_source(), TRUE, "halo2_lightmap_specular_pixel");
 }
 #endif
 

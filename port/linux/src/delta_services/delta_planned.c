@@ -1,7 +1,7 @@
 /*
 DELTA_PLANNED.C
 
-The services not built yet (game files, stats v3, ranks, matchmaking bans,
+The services not built yet (stats v3, ranks, matchmaking bans,
 the inbox, file share, achievements): each call says DELTA_SERVICE_NOT_YET
 with its outputs empty, so a title's menus show nothing rather than
 something made up. delta_service_not_yet() has the line a player reads.
@@ -13,7 +13,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "delta_services.h"
 #include "delta_titles.h"
-#include "delta_config_files.h"
 #include "delta_stats.h"
 #include "delta_ratings.h"
 #include "delta_bans.h"
@@ -22,24 +21,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_achievements.h"
 
 #include <string.h>
-
-/* ---------- config files (delta_config_files.h) */
-
-int delta_config_file_get(int title, int kind, const char *language, struct delta_config_file *file)
-{
-	(void)title;
-	(void)kind;
-	(void)language;
-	if (file)
-		memset(file, 0, sizeof(*file));
-	return DELTA_SERVICE_NOT_YET;
-}
-
-int delta_config_file_refresh(int title)
-{
-	(void)title;
-	return DELTA_SERVICE_NOT_YET;
-}
 
 /* ---------- stats (delta_stats.h) */
 

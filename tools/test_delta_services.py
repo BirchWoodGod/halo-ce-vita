@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "port" / "linux" / "src"
 SERVICES = SRC / "delta_services"
 INCLUDE = ROOT / "port" / "linux" / "include"
+MONOCYPHER = ROOT / "port" / "third_party" / "monocypher"
 
 PROGRAM = r"""
 #include "delta_services.h"
@@ -343,8 +344,9 @@ int main(void)
 		struct delta_file_share share;
 		int level = 5;
 
-		CHECK(delta_config_file_get(TITLE_HALO2, DELTA_CONFIG_MOTD, "en", &file) == DELTA_SERVICE_NOT_YET &&
-			!file.data && !file.size, "game files: not yet");
+		/* (game files: none until a set is fetched, tools/test_game_files.py) */
+		CHECK(delta_config_file_get(TITLE_HALO2, DELTA_CONFIG_MOTD, "en", &file) == DELTA_SERVICE_OFFLINE &&
+			!file.size, "game files: no set");
 		CHECK(delta_stats_reported_today(TITLE_HALO1) && delta_stats_reported_today(TITLE_HALO2) &&
 			!delta_stats_reported_today(TITLE_STUBBS), "who reports today");
 		CHECK(delta_stats_report(TITLE_HALO2, "", NULL, 0) == DELTA_SERVICE_NOT_YET, "stats v3: not yet");
@@ -392,7 +394,9 @@ int main(void)
 
 SOURCES = sorted(SERVICES.glob("*.c")) + [SERVICES / "adapters" / "halo2_core_stubs.c",
                                           SERVICES / "adapters" / "halo3_core_stubs.c",
-                                          SRC / "social.c", SRC / "discord_activity.c"]
+                                          SRC / "social.c", SRC / "discord_activity.c",
+                                          SRC / "game_files.c", ROOT / "port" / "linux" / "game" / "content_sha256.c",
+                                          MONOCYPHER / "monocypher.c", MONOCYPHER / "monocypher-ed25519.c"]
 
 
 def compiler():
@@ -410,7 +414,7 @@ def test_services(tmp_path):
     source.write_text(PROGRAM)
     binary = tmp_path / "services_check"
     subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
-                    f"-I{tmp_path}", f"-I{SERVICES}", f"-I{SRC}", "-o", str(binary), str(source)]
+                    f"-I{tmp_path}", f"-I{SERVICES}", f"-I{SRC}", f"-I{MONOCYPHER}", "-o", str(binary), str(source)]
                    + [str(path) for path in SOURCES], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout

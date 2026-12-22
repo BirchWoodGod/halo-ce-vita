@@ -22066,7 +22066,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 						pb = &build->decorator_buffers.vertex_buffers[e[3]];
 						count = (unsigned short)read16(e);
 						offset = (long)read32(e + 4) / 16;   /* (in bytes) */
-						for (n = 0; n < count && pb->data && (unsigned long)(offset + n + 1) * 16 <= pb->size; n++)
+						for (n = 0; n < count && pb->data && offset >= 0 && (unsigned long long)(offset + n + 1) * 16 <= pb->size; n++)
 						{
 							unsigned char const *x = pb->data + 16 * (offset + n);
 							float position[3], q[4], length = 0.0f, scale;
@@ -22255,7 +22255,7 @@ H3_ALIGN static void grass_gather(struct build *build)
 					pb = &build->decorator_buffers.vertex_buffers[e[3]];
 					count = (unsigned short)read16(e);
 					offset = (long)read32(e + 4) / 16;
-					for (n = 0; n < count && pb->data && (unsigned long)(offset + n + 1) * 16 <= pb->size; n++)
+					for (n = 0; n < count && pb->data && offset >= 0 && (unsigned long long)(offset + n + 1) * 16 <= pb->size; n++)
 					{
 						unsigned char const *x = pb->data + 16 * (offset + n);
 						float position[3];

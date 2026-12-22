@@ -6338,7 +6338,10 @@ static void bg_h2_pair_set(const char *vertex_source, const char *fragment_sourc
 
 static void bg_h2_install(void)
 {
+	extern int halo_custom_fragment_bgfx;
+
 	halo_custom_fragment_program = bg_h2_fragment_set;
+	halo_custom_fragment_bgfx = 1;
 	h2_materials_custom_program = bg_h2_pair_set;
 }
 

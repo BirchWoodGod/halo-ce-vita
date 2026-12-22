@@ -1664,6 +1664,9 @@ H2_ALIGN static unsigned long read32(void const *p)
 {
 	unsigned char const *b = p;
 
+	/* (a place the map does not have, h2_cache_at's NULL, reads 0) */
+	if (!b)
+		return 0;
 	return (unsigned long)b[0] | ((unsigned long)b[1] << 8) | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
@@ -1671,6 +1674,8 @@ H2_ALIGN static short read16(void const *p)
 {
 	unsigned char const *b = p;
 
+	if (!b)
+		return 0;
 	return (short)(b[0] | (b[1] << 8));
 }
 
@@ -1678,6 +1683,8 @@ H2_ALIGN static float readf(void const *p)
 {
 	float f;
 
+	if (!p)
+		return 0.0f;
 	memcpy(&f, p, 4);
 	return f;
 }
@@ -1855,9 +1862,9 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 	}
 	{
 		unsigned char const *r = h2_cache_at(cache, resources, 16);
-		unsigned long rsize = read32(r + 8), roffset = read32(r + 12), at = 8 + section_size;
+		unsigned long rsize = r ? read32(r + 8) : 0, roffset = r ? read32(r + 12) : 0, at = 8 + section_size;
 
-		if (roffset <= size - at && rsize <= size - at - roffset)
+		if (r && roffset <= size - at && rsize <= size - at - roffset)
 			data = raw + at + roffset, data_size = rsize;
 	}
 	if (getenv("HALO_H2_DEBUG_PRT") && data)
@@ -1878,7 +1885,10 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 		float const *b = (float const *)h2_cache_at(cache, basis, (unsigned long)basis_count * 4);
 		double sum0 = 0.0;
 
-		if (data && b && pca <= 4 && clusters <= 64 && (unsigned long)(first + vertex_count) * (unsigned long)stride <= data_size &&
+		/* (the vertices' range in 64 bits: unsigned long is 32 on 64-bit
+		Windows, where the product could wrap) */
+		if (data && b && pca <= 4 && clusters <= 64 && first >= 0 &&
+			((unsigned long long)first + (unsigned long long)vertex_count) * (unsigned long long)stride <= data_size &&
 			(out = malloc((size_t)vertex_count * 5 * sizeof(float))) != NULL)
 		{
 			/* (the model's basis, once: as D3DX lays it out - each cluster
@@ -6335,7 +6345,7 @@ normal as the constant (0, 0, 1) - lightmap_tex_env_no_bump's C0 =
 is), the lightmap specular (R from N.L, N.E) and the reflection. This
 engine's passes read the shader's bump map for all three; with none they
 read the default 2D texture (the lightmap pass's relief from it, no
-specular pass at all - rasterizer_environment_h2_specular_lightmap_draw
+specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
 desktop's alone (the Vita and its null build as before);
