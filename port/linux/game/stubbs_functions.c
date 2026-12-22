@@ -396,6 +396,9 @@ enum
 	_stubbs_action_dance_right_bit,
 	_stubbs_action_abandon_bit,
 	_stubbs_action_limb_tear_bit,
+	_stubbs_action_whistle_bit,
+	_stubbs_action_shove_bit,
+	_stubbs_action_shove_offered_bit,
 };
 
 /* how far the stick goes before a dance step counts (and it must be the
@@ -466,15 +469,34 @@ void stubbs_functions_action_note_limb_tear(
 {
 	stubbs_action_flags |= FLAG(_stubbs_action_limb_tear_bit);
 }
+
+void stubbs_functions_action_note_whistle(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_whistle_bit);
+}
+
+void stubbs_functions_action_note_shove(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_bit) | FLAG(_stubbs_action_shove_offered_bit);
+}
+
+void stubbs_functions_action_note_shove_offered(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_offered_bit);
+}
 #endif
 
 /* the action tests by name, and what each is true for (the retail game's
 own descriptions of them): its button pressed since the last reset. The
-ones of Stubbs's context actions (whistle, shove, possess, entering a
-vehicle) are "the action key while it offers that"; with none of those
-offers worked out yet, every press of the action key counts, and the
-"_enabled" ones (the offer was made) are true: a tutorial that waits on
-them moves on when the player does what it says */
+ones of Stubbs's context actions are "the action key while it offers
+that". The whistle and the shove are real (stubbs_horde.c): true once he
+whistled or shoved a zombie, and the shove's "_enabled" once a zombie has
+stood in front of him to shove. He can whistle whenever he is in his own
+body, so its "_enabled" is true. Possessing and entering a vehicle have no
+offer worked out yet: every press of the action key counts */
 static struct
 {
 	char const *name;
@@ -496,12 +518,12 @@ static struct
 	{ "player_action_test_dance_down", _stubbs_action_dance_down_bit },
 	{ "player_action_test_dance_left", _stubbs_action_dance_left_bit },
 	{ "player_action_test_dance_right", _stubbs_action_dance_right_bit },
-	{ "player_action_test_whistle", _stubbs_action_action_bit },
-	{ "player_action_test_shove", _stubbs_action_action_bit },
+	{ "player_action_test_whistle", _stubbs_action_whistle_bit },
+	{ "player_action_test_shove", _stubbs_action_shove_bit },
 	{ "player_action_test_possess", _stubbs_action_action_bit },
 	{ "player_action_test_vehicle_enter", _stubbs_action_action_bit },
 	{ "player_action_test_whistle_enabled", NONE },
-	{ "player_action_test_shove_enabled", NONE },
+	{ "player_action_test_shove_enabled", _stubbs_action_shove_offered_bit },
 	/* (a limb tear started: stubbs_horde.c) */
 	{ "player_action_test_limb_tear", _stubbs_action_limb_tear_bit },
 	{ "player_action_test_limb_tear_enabled", NONE },
