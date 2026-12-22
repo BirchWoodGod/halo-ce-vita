@@ -2789,7 +2789,8 @@ then plays "default" - this engine's device keeps its pose) */
 boolean h2_cinematics_device_track(long device_index, char const *name, real interpolation_seconds)
 {
 	struct object_animation *a = object_animation_find(device_index), *b;
-	struct place anchor;
+	struct place anchor, moved;
+	boolean have_moved = FALSE;
 	float (*rotation)[4] = NULL;
 	float (*translation)[3] = NULL;
 	short blend_count = 0;
@@ -2816,12 +2817,13 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 		object_place(device_index, &a->anchor);
 	if (a && a->device_driven && a->track.frame_count > 0)
 	{
-		struct place inverse, moved;
+		struct place inverse;
 		long frame = animation_frame(a);
 
 		place_inverse(track_place(&a->track, 0), &inverse);
 		place_compose(&a->anchor, track_place(&a->track, frame), &moved);
 		place_compose(&moved, &inverse, &anchor);
+		have_moved = TRUE;
 		/* (the last track's local poses now, its nodes by the model's) */
 		if (a->node_map && interpolation_seconds > 0.0f)
 		{
@@ -2871,6 +2873,26 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 			platform_log("h2 cinematics: device track %s: not in its graph", name);
 		return FALSE;
 	}
+	/* (the new track's first frame where the last one's root is now: the
+	device under it is that place less the new track's own first root place,
+	not the last track's. 03b's Scarab: finale_enter's root starts a quarter
+	turn round and 14 units off its anchor, the walks' do not; less the last
+	track's first place, it turned 90 degrees the wrong way as it landed,
+	walked up the wrong street, climbed the buildings 110 units from the
+	overpass and walked out of the level, its riders erased as fallen out of
+	the world. Now it climbs off where the map's e23_scarab_start flag has it
+	(Bungie's test_scarab_boarding places it there): within 2 units, facing
+	the same way. The roots' heights differ too - walking 8.52, standing 9.42,
+	walking low 6.40 - and it jumped 1 to 2 units at each change of gait
+	(2 into the street under the bridges, as it walked low).
+	HALO_H2_DEVICE_ANCHOR_OLD=1: as before) */
+	if (have_moved && b->track.frame_count > 0 && !HALO_ENV_ONCE("HALO_H2_DEVICE_ANCHOR_OLD"))
+	{
+		struct place inverse;
+
+		place_inverse(track_place(&b->track, 0), &inverse);
+		place_compose(&moved, &inverse, &anchor);
+	}
 	b->anchor = anchor;
 	b->device_driven = TRUE;
 	/* (the device moved by the last track's motion: there now) */
@@ -2913,6 +2935,16 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 			o->object.bounding_sphere_center.x, o->object.bounding_sphere_center.y, o->object.bounding_sphere_center.z, o->object.bounding_sphere_radius,
 			m[0].position.x, m[0].position.y, m[0].position.z, count - 1, m[count - 1].position.x, m[count - 1].position.y, m[count - 1].position.z,
 			m[count - 1].up.i, m[count - 1].up.j, m[count - 1].up.k);
+	}
+	if (getenv("HALO_H2_DEVICE_LOG") && b->track.frame_count > 0)
+	{
+		struct place const *first = track_place(&b->track, 0);
+		struct place p0 = *first;
+		struct place const *last = track_place(&b->track, b->track.frame_count - 1);
+
+		platform_log("h2 cinematics: device %08lx track %s: root first %.2f %.2f %.2f fwd %.2f %.2f %.2f, last %.2f %.2f %.2f fwd %.2f %.2f %.2f",
+			(unsigned long)device_index, name, p0.position.x, p0.position.y, p0.position.z, p0.forward.i, p0.forward.j, p0.forward.k,
+			last->position.x, last->position.y, last->position.z, last->forward.i, last->forward.j, last->forward.k);
 	}
 	if (getenv("HALO_H2_DEVICE_LOG"))
 		platform_log("h2 cinematics: device %08lx track %s: %d frames, anchor %.2f %.2f %.2f fwd %.2f %.2f %.2f, blend %ld ticks",
