@@ -3171,8 +3171,11 @@ void network_test_update(
 					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
 					above don't hold - it came back an empty variant, a game with no
 					game engine, "playing to 0", no score: this engine's own built-in
-					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers) */
-					if (halo2_mode_active() && !strcmp(variant_name, "juggernaut"))
+					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers. Halo 3
+					mode's is among the names, with Halo 3's times) */
+					boolean halo3_mode_active(void);
+
+					if (halo2_mode_active() && !halo3_mode_active() && !strcmp(variant_name, "juggernaut"))
 					{
 						struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
 

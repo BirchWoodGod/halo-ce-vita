@@ -51,6 +51,9 @@ const struct server_builtin server_builtins[] =
 	{ "assault", SERVER_ENGINE_CTF },
 	{ "single_bomb", SERVER_ENGINE_CTF },
 	{ "neutral_bomb", SERVER_ENGINE_CTF },
+	/* (Halo 3 mode: its Infection and VIP, Team Slayer variants: h3_gametypes.c) */
+	{ "infection", SERVER_ENGINE_SLAYER },
+	{ "vip", SERVER_ENGINE_SLAYER },
 #endif
 };
 
@@ -71,6 +74,7 @@ static const struct server_choice base_choices[] =
 #ifdef HALO_HALO2
 	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
 	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
+	{ "infection", 30 }, { "vip", 31 },
 #endif
 };
 
