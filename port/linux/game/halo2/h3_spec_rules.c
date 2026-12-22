@@ -159,6 +159,8 @@ struct sr_capsule { char const *name; real radius, bottom, top; };
 static struct sr_capsule const sr_capsules[] =
 {
 	{ "cyborg", 0.175f, 0.16f, 0.55f },
+	/* (the multiplayer Elite, by 55 blasts around him standing and 22 crouched: the Spartan's shape, to 0.01) */
+	{ "mp_elite", 0.175f, 0.16f, 0.55f },
 	{ "brute", 0.220f, 0.22f, 0.53f },
 	{ "grunt", 0.148f, 0.10f, 0.40f },
 };
@@ -185,7 +187,7 @@ real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter,
 	}
 	if (!c)
 		return 0.0f;
-	if (c == &sr_capsules[0] && ((struct biped_datum *)object)->biped.crouch > 0.5f)
+	if ((c == &sr_capsules[0] || c == &sr_capsules[1]) && ((struct biped_datum *)object)->biped.crouch > 0.5f)
 		c = &sr_capsule_crouched;
 	z = PIN(epicenter->z, object->object.position.z + c->bottom, object->object.position.z + c->top);
 	point->x = object->object.position.x;

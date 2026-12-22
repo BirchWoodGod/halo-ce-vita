@@ -2654,6 +2654,82 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	}
 }
 
+/* the aiming screen of a type's aim overlay; FALSE: it has none of its own */
+H2_ALIGN static boolean type_aiming_read(struct h2_graph *graph, unsigned long type, unsigned char *aiming)
+{
+	short g, index;
+	long count;
+	unsigned long screens;
+	unsigned char const *e, *b;
+
+	if (!type_find(graph, type, "aim_still_up", &g, &index) || g < 0 || g >= graph->graph_count ||
+		!(e = src_at(graph, graph->graphs[g].animations + LAYOUT(graph)->animation_size * index, LAYOUT(graph)->animation_size)) ||
+		(signed char)e[LAYOUT(graph)->a_screen] < 0 ||
+		!src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) ||
+		(signed char)e[LAYOUT(graph)->a_screen] >= count ||
+		!(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)))
+	{
+		return FALSE;
+	}
+	memcpy(aiming, b, 24);
+	return TRUE;
+}
+
+/* A Halo 3 weapon type may have its own idle: the Elite holds the Spartan
+laser and the missile pod by theirs, not by the missile and turret classes'.
+This engine's idle is the class's, one for all its types, so such a type is
+moved to a class of its own: the class it was in, with what the type has of
+its own over it. A type whose class has no room beside it stays where it is.
+HALO_H3_TYPE_IDLE=0: every type by its class's idle */
+H2_ALIGN static void class_types_split(struct h2_graph *graph, struct ce_seat *seat)
+{
+	long const class_count = seat->class_count;
+	long c, t, k;
+
+	for (c = 0; c < class_count; c++)
+	{
+		unsigned long address = class_named(graph, seat->mode, seat->classes[c].label);
+
+		for (t = 0; address && t < seat->classes[c].type_count; t++)
+		{
+			struct ce_class *from = &seat->classes[c], *class;
+			unsigned long type = from->types[t].label[0] ? type_named(graph, address, from->types[t].label) : 0;
+			short idle_graph, idle_index;
+			short own[CE_CLASS_ANIMATIONS];
+
+			if (!type || from->type_count < 2 || !type_find(graph, type, "idle", &idle_graph, &idle_index))
+				continue;
+			if (seat->class_count >= CLASSES_LIMIT || graph->animation_count >= MAXIMUM_CE_ANIMATIONS - 4)
+			{
+				graph->report.missing++;
+				continue;
+			}
+			for (k = 0; k < CE_CLASS_ANIMATIONS; k++)
+				own[k] = NONE;
+			slots_fill(graph, 0, type, own, CE_CLASS_ANIMATIONS, class_names,
+				(long)(sizeof(class_names) / sizeof(class_names[0])), idle_graph, idle_index);
+			if (own[0] == NONE)
+				continue;
+			class = &seat->classes[seat->class_count++];
+			*class = *from;
+			for (k = 0; k < CE_CLASS_ANIMATIONS; k++)
+			{
+				if (own[k] != NONE)
+					class->animations[k] = own[k];
+			}
+			type_aiming_read(graph, type, class->aiming);
+			class->types[0] = from->types[t];
+			class->type_count = 1;
+			from->type_count--;
+			memmove(&from->types[t], &from->types[t + 1], sizeof(from->types[0]) * (size_t)(from->type_count - t));
+			t--;
+			if (getenv("HALO_H2_DEBUG"))
+				platform_log("h2 animation: seat %s class %s: type '%s' by its own idle, %d", seat->label, class->label,
+					class->types[0].label, (int)class->animations[0]);
+		}
+	}
+}
+
 /* what is made first while this engine's 256 animations a graph last:
 the stance seats' classes of the weapons there are, the stock vehicles'
 seats, then the rest (Halo 2's other weapons, dual wielding, the other
@@ -2938,6 +3014,15 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 				else
 					graph->report.missing++;
 			}
+		}
+	}
+	/* (after every class: a stance seat's types are the standing seat's) */
+	if (LAYOUT(graph)->names_loose && !(getenv("HALO_H3_TYPE_IDLE") && !atoi(getenv("HALO_H3_TYPE_IDLE"))))
+	{
+		for (s = 0; s < graph->seat_count; s++)
+		{
+			if (!graph->seats[s].alias)
+				class_types_split(graph, &graph->seats[s]);
 		}
 	}
 	/* (a seat with no class - the Elite's boarding modes (boarding,

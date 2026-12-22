@@ -1438,7 +1438,7 @@ short weapon_get_first_person_animation_time(
 	short shotgun_reload_type)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
-	struct weapon_definition *weapon_definition = weapon_definition_get(weapon->definition_index);
+	struct weapon_definition *weapon_definition = HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get(weapon->definition_index));
 	short time = 0;
 
 	if (weapon_definition->weapon.interface_definition.first_person_animations.index!=NONE)

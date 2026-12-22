@@ -682,11 +682,14 @@ static short rl_chamber_ticks(struct weapon_definition *definition)
 "reload while empty" one weapons.c times every reload by) length, key frame
 (the rounds go in) and second key frame (h3_weapons.c keeps the reload's type
 4 event there: the frame the weapon may fire again); FALSE if it has none, is
-a shotgun (a round a reload) or the rule is off (HALO_H3_RELOAD_KEY=0) */
+a shotgun (a round a reload) or the rule is off (HALO_H3_RELOAD_KEY=0). The
+frames are the holder's own: an Elite reloads by its arms' graph, its battle
+rifle ready at 40, not the Spartan's 51 */
 static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
-	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+	struct weapon_definition *h3_first_person_definition(struct weapon_datum const *weapon);
+	struct weapon_definition *definition = h3_first_person_definition(weapon);
 	struct animation_graph *graph;
 	struct animation_graph_first_person_weapon_animations *set;
 	struct animation *animation;
@@ -710,6 +713,14 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	*frames = animation->frame_count;
 	*key = animation->private_key_frame_index;
 	*fire = animation->private_second_key_frame_index;
+	if (*fire == NONE && definition != weapon_definition_get(weapon->definition_index))
+	{
+		/* (no frame to fire from: not before the reload ends, however short
+		the holder's own reload is; the rounds still go in at the key frame -
+		the Elite's SMG, ready at 49 of 50) */
+		*fire = (short)(*frames - 1);
+	}
+	else
 	{
 		/* (animation round 1, spec h3/animation.md AN-6: usable at the
 		first-person allow-interrupt frame or the third-person reload's
