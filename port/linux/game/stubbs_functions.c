@@ -19,6 +19,7 @@ and return none, 0 or false.
 #include "errors.h"
 #include "hs/hs.h"
 #include "hs/object_lists.h"
+#include "memory/data.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "ai/ai_script.h"
@@ -83,8 +84,9 @@ static struct stubbs_function stubbs_functions[] =
 {
 	/* (Halo's, taking a second argument in Stubbs: run as Halo's) */
 	STUBBS_FUNCTION("camera_control", _hs_type_void, 2, "camera_control", { _hs_type_boolean, _hs_type_short_integer }),
+	/* (the units the players drive now: Halo's players) */
 	STUBBS_FUNCTION("players_current", _hs_type_object_list, 0, "players", { 0 }),
-	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("effect_new_on_flag", _hs_type_void, 2, "effect_new", { _hs_type_effect, _hs_type_cutscene_flag }),
 	STUBBS_FUNCTION("cinematic_clear_title", _hs_type_void, 1, NULL, { _hs_type_cutscene_title }),
 	STUBBS_FUNCTION("object_get_health", _hs_type_real, 1, "unit_get_health", { _hs_type_object }),
@@ -94,7 +96,7 @@ static struct stubbs_function stubbs_functions[] =
 	STUBBS_FUNCTION("objects_cannot_take_damage", _hs_type_void, 2, NULL, { _hs_type_object_list, _hs_type_boolean }),
 	STUBBS_FUNCTION("object_activation_clear", _hs_type_void, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_distance_to_camera_point", _hs_type_real, 2, NULL, { _hs_type_cutscene_camera_point, _hs_type_object }),
-	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_is_instance", _hs_type_boolean, 2, NULL, { _hs_type_object, _hs_type_object_definition }),
 	STUBBS_FUNCTION("image_effect_set", _hs_type_void, 1, NULL, { _hs_type_string }),
 	STUBBS_FUNCTION("effect_new_on_object", _hs_type_void, 2, NULL, { _hs_type_effect, _hs_type_object }),
@@ -280,6 +282,41 @@ static boolean stubbs_function_routed(
 	else
 		stubbs_image_effect_end();
 	hs_return(thread_index, value);
+	return TRUE;
+}
+
+/* a Stubbs player has two units: his origin (Stubbs's own body) and the
+one he drives now (his body, his hand or head, or a human the hand has
+taken). (players_origin): every player's body, wherever he is. (players_nonorigin):
+the unit of every player who is out of his body, so none while everyone is
+home. (players_current), what each drives now, is Halo's players.
+returns TRUE once it has returned the call's value */
+static boolean stubbs_function_players(
+	char const *name,
+	long thread_index)
+{
+	boolean origin = !_stricmp(name, "players_origin");
+	long object_list_index;
+	long player_index;
+
+	if (!origin && _stricmp(name, "players_nonorigin"))
+		return FALSE;
+	object_list_index = object_list_new();
+	for (player_index = data_next_index(player_data, NONE); player_index != NONE && object_list_index != NONE;
+		player_index = data_next_index(player_data, player_index))
+	{
+		struct player_datum *player = player_get(player_index);
+		long origin_unit_index = stubbs_engine_player_origin_unit(player_index);
+
+		if (origin)
+		{
+			if (origin_unit_index != NONE)
+				object_list_add(object_list_index, origin_unit_index);
+		}
+		else if (player->unit_index != NONE && player->unit_index != origin_unit_index)
+			object_list_add(object_list_index, player->unit_index);
+	}
+	hs_return(thread_index, object_list_index);
 	return TRUE;
 }
 
@@ -1380,6 +1417,8 @@ static void stubbs_function_evaluate(
 			return;
 		}
 	}
+	if (stubbs_function_players(function->definition.name, thread_index))
+		return;
 	if (stubbs_function_routed(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_native(function->definition.name, function_index, thread_index, initialize))
