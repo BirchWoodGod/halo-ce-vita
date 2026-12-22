@@ -3272,6 +3272,28 @@ H2_ALIGN static void h3fx_vehicle_guns(struct build *build)
 				h3_cache_tag_name(cache, h3v_made[best].weapon));
 		}
 	}
+	/* (a vehicle whose gun is its own - Snowbound's defender -: its effects
+	in its own gun's places) */
+	for (g = 0; g < h3v_made_count; g++)
+	{
+		struct h2v_kind const *k = &h2v_kinds[h3v_made_kind[g]];
+		struct h3_cache_tag t;
+		long barrel_count, effect_count;
+		unsigned long barrels, effects;
+		char name[128];
+
+		if (!k->gun || h3v_made[g].weapon == NONE || !h3_cache_tag_get(cache, h3v_made[g].weapon, &t) ||
+			!h3_cache_block(cache, t.address + H3W_WEAP_BARRELS_H3, H3W_BARREL_SIZE, &barrel_count, &barrels) || barrel_count < 1)
+			continue;
+		if (h3_cache_block(cache, barrels + H3W_FIRING_EFFECTS, H3W_FIRING_EFFECT_SIZE, &effect_count, &effects) && effect_count > 0)
+		{
+			snprintf(name, sizeof(name), "h2\\vehicles\\%s gun fire", k->collection);
+			h2fx_target_add(_h2fx_target_effect, 0, name, 'effe', h3fx_effect_made(build, h3_cache_reference(cache, effects + 4)));
+		}
+		snprintf(name, sizeof(name), "h2\\vehicles\\%s gun bolt", k->collection);
+		h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
+		platform_log("h3 effects: the %s's own gun (%s)", k->collection, h3_cache_tag_name(cache, h3v_made[g].weapon));
+	}
 }
 
 /* the effects of the sandbox's weapons and grenades (h2w's, made by
@@ -4030,6 +4052,17 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		if (effect != NONE)
 			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
 		platform_log("h3 effects: grenade effect %s: %s", h3_cache_tag_name(cache, h3_grenades_effect(i)),
+			effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+	}
+	/* (what a level's automatic turrets do, h3_auto_turret.c, played by name:
+	Sandtrap's mines) */
+	for (i = 0; h3_auto_turrets_effect(i) != NONE; i++)
+	{
+		short effect = h3fx_effect_made(build, h3_auto_turrets_effect(i));
+
+		if (effect != NONE)
+			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+		platform_log("h3 effects: auto turret effect %s: %s", h3_cache_tag_name(cache, h3_auto_turrets_effect(i)),
 			effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
 	}
 	h3fx.build = NULL;

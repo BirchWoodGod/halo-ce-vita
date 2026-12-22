@@ -1095,6 +1095,42 @@ static struct
 		N_("Hold out against waves of the Covenant with your friends."), "firefight" },
 };
 
+static boolean h2_menu_item_unavailable(short screen, char const *id);
+
+/* (a menu file's load) the rows with nothing behind them here are taken off
+their lists: a row that only plays the error sound is no row. Appearance
+stays - whether it opens can change while the menu is up. */
+static void h2_menu_hide_unavailable(struct h2_menu_file *f)
+{
+	static short const screens[] = { H2_MENU_SCREEN_MAIN, H2_MENU_SCREEN_SETTINGS, H2_MENU_SCREEN_PLAYER, H2_MENU_SCREEN_VIDEO,
+		H2_MENU_SCREEN_AUDIO, H2_MENU_SCREEN_LIVE, H2_MENU_SCREEN_GAME_SELECT };
+	long s, k, kept, hidden = 0;
+
+	for (s = 0; s < (long)NUMBEROF(screens); s++)
+	{
+		struct h2_menu_file_screen *screen = &f->screens[screens[s]];
+
+		for (k = 0, kept = 0; k < screen->item_count; k++)
+		{
+			if (strcmp(screen->item_ids[k], "appearance_settings") && h2_menu_item_unavailable(screens[s], screen->item_ids[k]))
+			{
+				hidden++;
+				continue;
+			}
+			if (kept != k)
+			{
+				memcpy(screen->items[kept], screen->items[k], sizeof(screen->items[0]));
+				memcpy(screen->item_ids[kept], screen->item_ids[k], sizeof(screen->item_ids[0]));
+				memcpy(screen->descriptions[kept], screen->descriptions[k], sizeof(screen->descriptions[0]));
+			}
+			kept++;
+		}
+		screen->item_count = kept;
+	}
+	if (hidden)
+		platform_log("h2 menu: %ld rows with nothing behind them left off the lists", hidden);
+}
+
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
 	static char const *const rows[][2] = { { "ark_media", N_("MEDIA") }, { "ark_modes", N_("EXTRAS") } };
@@ -1334,6 +1370,7 @@ static void h2_menu_load(void)
 		h2_menu.loaded = TRUE;
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
+		h2_menu_hide_unavailable(f);
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
 		{
@@ -2057,13 +2094,14 @@ static char const *h2_menu_squad_focused(short what)
 	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
 }
 
-/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Bomb is
-Halo 2's Assault here, Territories a King of the Hill variant
-(h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
+/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Assault
+is a CTF variant (h2_assault.c), as is Bomb's icon, Territories a King of the
+Hill variant (h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
 and Stalker Oddball's with the ball a player */
 static short h2_menu_game_icon(void)
 {
 	boolean territories_variant(struct game_variant const *variant);
+	boolean assault_variant(struct game_variant const *variant);
 	struct network_game *game = network_game_get_game();
 	struct game_variant const *variant = game ? &game->variant : NULL;
 
@@ -2072,7 +2110,7 @@ static short h2_menu_game_icon(void)
 	case game_engine_slayer:
 		return H2_MENU_GAME_ICON_SLAYER;
 	case game_engine_ctf:
-		return H2_MENU_GAME_ICON_CTF;
+		return assault_variant(variant) ? H2_MENU_GAME_ICON_ASSAULT : H2_MENU_GAME_ICON_CTF;
 	case game_engine_oddball:
 		return variant->game_engine_variant.oddball.oddball_ball_type != 0 ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
 	case game_engine_king:
@@ -2572,7 +2610,7 @@ static char const *h2_menu_item_value(short screen, char const *id)
 /* the rows this engine has nothing behind - Halo 2 Vista's variant and
 playlist editors, its network adapter, keyboard and appearance screens, the
 video options this engine sets elsewhere or not at all, Xbox Live's profile
-and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
+and clan -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
@@ -3122,6 +3160,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
+		{
+			void h2_assault_display_name(struct game_variant const *variant, char *text, long size);
+
+			h2_assault_display_name(&game->variant, game_type, sizeof(game_type));
+		}
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : h2_menu_game_name());
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
@@ -4610,8 +4653,8 @@ static char const *h2_menu_variant(char const *game)
 		{ "ctf", "ctf" },
 		/* (h2_territories.c: MCC's "3 Plots", a team game) */
 		{ "territories", "territories" },
-		/* (Assault is not offered: the name is no variant of this engine's - it started a game
-		with no game engine, nothing to score) */
+		/* (h2_assault.c: MCC's Multi Bomb, Halo 2's default Assault) */
+		{ "assault", "assault" },
 	};
 	long k;
 
@@ -4869,6 +4912,17 @@ static void h2_menu_choose(short screen, long item)
 	menu's B does) */
 	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))
 	{
+		boolean halo2_mode_shell_active(void);
+		void platform_request_quit(void);
+
+		/* (Halo 2 mode's shell: this is the main menu, with no hub behind
+		it - QUIT quits) */
+		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
+		{
+			platform_log("h2 menu: quit");
+			platform_request_quit();
+			return;
+		}
 		h2_menu_leave_for_hub("quit");
 		return;
 	}
@@ -7206,6 +7260,53 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_seen = FALSE;
 }
 
+/* the multiplayer pause's list for this game: Change Teams is on it in a
+team game alone, as Halo 2 builds its list (the row is kept past the list's
+end meanwhile, and put back after Settings for a team game) */
+static void h2_menu_pause_team_row(void)
+{
+	struct h2_menu_file_screen *screen = &h2_menu.file->screens[H2_MENU_SCREEN_MP_PAUSE];
+	struct game_variant *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	boolean teams = variant && variant->universal_variant.teams;
+	/* (the row left out last time is the one past the list's end) */
+	long full = screen->item_count + (screen->item_count < H2_MENU_MAXIMUM_ITEMS &&
+		!strcmp(screen->item_ids[screen->item_count], "change_teams"));
+	long at, to, k;
+
+	for (at = 0; at < full && strcmp(screen->item_ids[at], "change_teams"); at++)
+		;
+	if (at >= full)
+		return;
+	/* (its place: after Settings, or the last, out of the list) */
+	to = full - 1;
+	if (teams)
+	{
+		for (to = 0; to < full && strcmp(screen->item_ids[to], "settings"); to++)
+			;
+		to = to < full ? (to < at ? to + 1 : to) : at;
+	}
+	while (at != to)
+	{
+		long next = at < to ? at + 1 : at - 1;
+		char words[sizeof(screen->items[0])], id[sizeof(screen->item_ids[0])], description[sizeof(screen->descriptions[0])];
+
+		memcpy(words, screen->items[at], sizeof(words));
+		memcpy(id, screen->item_ids[at], sizeof(id));
+		memcpy(description, screen->descriptions[at], sizeof(description));
+		memcpy(screen->items[at], screen->items[next], sizeof(words));
+		memcpy(screen->item_ids[at], screen->item_ids[next], sizeof(id));
+		memcpy(screen->descriptions[at], screen->descriptions[next], sizeof(description));
+		memcpy(screen->items[next], words, sizeof(words));
+		memcpy(screen->item_ids[next], id, sizeof(id));
+		memcpy(screen->descriptions[next], description, sizeof(description));
+		at = next;
+	}
+	k = teams ? full : full - 1;
+	if (screen->item_count != k)
+		platform_log("h2 pause: change teams %s (%s)", teams ? "listed" : "left out", teams ? "a team game" : "not a team game");
+	screen->item_count = k;
+}
+
 boolean h2_menu_pause_open(void)
 {
 	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
@@ -7224,6 +7325,8 @@ boolean h2_menu_pause_open(void)
 		h2_menu.file->screens[H2_MENU_SCREEN_SP_PAUSE].item_count > 0 ? H2_MENU_SCREEN_SP_PAUSE : NONE;
 	if (screen == NONE)
 		return FALSE;
+	if (screen == H2_MENU_SCREEN_MP_PAUSE)
+		h2_menu_pause_team_row();
 	h2_menu.pause = TRUE;
 	h2_menu.leaving = FALSE;
 	h2_menu.depth = 1;
@@ -8358,6 +8461,13 @@ static void h2_pcr_type_columns(struct carnage_report const *report, char const 
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		/* (Assault's: its medals' names, Bomb Planted and Bomb Carrier Kill) */
+		if (assault_active())
+		{
+			*first = h2_medals_words(H2_MEDAL_BOMB_PLANT);
+			*second = h2_medals_words(H2_MEDAL_BOMB_CARRIER_KILL);
+			break;
+		}
 		*first = h2_medals_word("flag_saves", "Flag Saves");
 		*second = h2_medals_word("flag_assists", "Flag Grabs");
 		break;
@@ -8390,6 +8500,12 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 	switch (report->type)
 	{
 	case game_engine_ctf:
+		if (assault_active())
+		{
+			snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_PLANT]);
+			snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_BOMB_CARRIER_KILL]);
+			break;
+		}
 		snprintf(first, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_CARRIER_KILL]);
 		snprintf(second, (size_t)size, "%d", (int)row->h2.counts[H2_MEDAL_FLAG_GRAB]);
 		break;

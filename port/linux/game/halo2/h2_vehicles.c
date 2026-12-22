@@ -372,6 +372,8 @@ static struct h2v_seat_name const h3v_troop_extra_seats[] =
 	{ "W-passenger", "warthog_p_b", "warthog_p_b" }, { NULL, NULL, NULL },
 };
 static struct h2v_seat_name const h3v_turret_seats[] = { { "W-gunner", "turret_g", "turret g" }, { NULL, NULL, NULL } };
+/* (a turret nobody rides: the stand-in's seats all left out) */
+static struct h2v_seat_name const h3v_auto_turret_seats[] = { { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_shade_seats[] = { { "W-gunner", "shade_d", "shade d" }, { NULL, NULL, NULL } };
 
 /* the vehicles converted: the netgame collection's name, the kit's
@@ -638,6 +640,21 @@ static struct h2v_kind
 		{ { "objects\\vehicles\\shade\\shade", { 0.0f, 0.0f, 0.0f } } },
 		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_shade_seats, TRUE, NULL, TRUE,
 	},
+	/* (the levels' own turrets, which the level's script arms and nobody
+	rides, h3_auto_turret.c: Snowbound's defenders, with a gun of their own,
+	and The Pit's security cameras, which only look. Sandtrap's, 75 units up
+	and faded out 7 units off, are never seen: not made.
+	HALO_H3_AUTO_TURRETS=0: none made) */
+	{
+		"cov_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender", { 0.0f, 0.0f, 0.0f } } },
+		"cov_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
+	},
+	{
+		"security_camera", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\levels\\multi\\cyberdyne\\security_camera\\security_camera", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
+	},
 };
 
 struct h2v_vehicle
@@ -664,6 +681,8 @@ struct h2v_vehicle
 	float gun_radius[2];
 	long gun_damage_tag;        /* Halo 2's gun's damage effect (NONE: none): its damage groups (h2_damage.c) */
 	long gun_detonation_tag;    /* its projectile's detonation damage effect, Halo 2's (NONE: none) */
+	float gun_range, gun_collision_radius; /* (an auto turret's) its bolt's; 0 the stand-in's */
+	float gun_spartan[2];       /* (an auto turret's) its damage's multipliers on a Spartan's shield and body, Halo 3's table's; 0 the stand-in's */
 	boolean gun_impact;         /* its projectile has an impact damage of Halo 2's (gun_damage_tag's) */
 	long gun2_impact_tag;       /* (the Scorpion: its stand-in's second trigger its machine gun) Halo 2's second barrel's bullet's damage */
 	struct h2vd_definition *damage;     /* its damage sections, Halo 2's (h2v_damage_read; NULL none) */
@@ -3793,6 +3812,13 @@ H2_ALIGN static unsigned long h2v_instance_id(struct region *r, unsigned long in
 	return id && (long)(id & 0xFFFF) == index ? id : tag_id(index);
 }
 
+/* whether the vehicle is one of the Halo 3 levels' own turrets, which nobody
+rides (h3_auto_turret.c aims and fires them) */
+H2_ALIGN static boolean h2v_auto_turret(struct h2v_vehicle const *v)
+{
+	return h2v_kinds[v->kind].seat_names == h3v_auto_turret_seats;
+}
+
 /* whether the vehicle is a turret (Halo 2's anti-personnel turret, its
 plasma cannon): type 6, fixed, its gunner's seat alone */
 H2_ALIGN static boolean h2v_turret(struct h2v_vehicle const *v)
@@ -3800,7 +3826,8 @@ H2_ALIGN static boolean h2v_turret(struct h2v_vehicle const *v)
 	return !strcmp(v->name, "h_turret_ap") || !strcmp(v->name, "c_turret_mp") || !strcmp(v->name, "h_turret_mp") ||
 		!strcmp(v->name, "c_turret_ap") || !strcmp(v->name, "cov_guntower_turret") ||
 		/* (Halo 3's mounted turrets, h3_vehicles.c) */
-		(h2v_kinds[v->kind].h3 && (!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade")));
+		(h2v_kinds[v->kind].h3 && (!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade") ||
+			h2v_auto_turret(v)));
 }
 
 /* whether the vehicle has its own collision model and seat camera (its
@@ -6068,8 +6095,19 @@ Halo 2's is) */
 			/* (Halo 2's own collision model: it is hit and destroyed) */
 			if (h2v_own_collision(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(first + h2v_physics_tag(v) + 1));
-			else
+			else if (!(v->has_h3_collision && h2v_auto_turret(v)))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
+		}
+		/* (one nobody rides: its aim turns as fast as Halo 3's - a second and
+		a second squared -; a camera has no gun) */
+		if (h2v_auto_turret(v))
+		{
+			float turn = !strcmp(v->name, "security_camera") ? 60.0f : 180.0f;
+
+			writef(region_at(r, root + offsetof(struct unit_definition, unit.aiming_velocity_maximum)), turn * 0.01745329f);
+			writef(region_at(r, root + offsetof(struct unit_definition, unit.aiming_acceleration_maximum)), 3.0f * turn * 0.01745329f);
+			if (!h2v_kinds[v->kind].gun)
+				memset(region_at(r, root + offsetof(struct unit_definition, unit.initial_weapons)), 0, 12);
 		}
 		/* its gun: the stand-in's, or (a Gauss Warthog) one made from it */
 		{
@@ -6193,6 +6231,40 @@ Halo 2's is) */
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun_velocity / 30.0f);
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.final_velocity)), v->gun_velocity / 30.0f);
 					}
+					/* (an auto turret's bolt: the stand-in's bullet dies at any
+					such speed, its least far above it; Halo 3's own range,
+					no timer, a full hit all the way, and every shot off by
+					up to the most of its error) */
+					if (v->gun_range > 0.0f)
+					{
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.timer_lower_bound)), 0.0f);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.timer_upper_bound)), 0.0f);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.minimum_velocity)), 0.0f);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun_range);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.air_gravity_scale)), v->gun_gravity);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.air_damage_range_lower_bound)), 0.0f);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.air_damage_range_upper_bound)), v->gun_range);
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.collision_radius)), v->gun_collision_radius);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound)), v->gun_error[1]);
+						/* (seen as a plasma bolt - Halo 3's is a light
+						volume, not drawn on a projectile here -: the kit
+						plasma rifle's charged bolt's glow and light) */
+						if (h2v.kit_bolt != NONE && h2w_root(r, instances, h2v.kit_bolt))
+						{
+							unsigned long bolt = h2w_root(r, instances, h2v.kit_bolt);
+							long count = (long)read32(region_at(r, bolt + offsetof(struct projectile_definition, object.attachments)));
+							unsigned long from = read32(region_at(r, bolt + offsetof(struct projectile_definition, object.attachments) + 4));
+
+							if (count > 0 && from)
+							{
+								unsigned long to = region_block(r, projectile_root + offsetof(struct projectile_definition, object.attachments),
+									count, sizeof(struct object_attachment_definition));
+
+								if (!r->b.failed)
+									memcpy(region_at(r, to), region_at(r, from - r->link), (unsigned long)count * sizeof(struct object_attachment_definition));
+							}
+						}
+					}
 					base_damage = (short)read16(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.impact_damage) + 12));
 					/* (a rocket has none: the stand-in gun's bullet's, made Halo 2's;
 					a shell neither - its damage its detonation's -: the kit
@@ -6216,6 +6288,16 @@ Halo 2's is) */
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_upper_bound)), v->gun_damage[2]);
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_minimum)), v->gun_damage[0]);
 							h2w_damage_modifiers_write(build, r, damage_root, v->gun_damage_tag);
+							if (v->gun_spartan[0] > 0.0f && v->gun_spartan[1] > 0.0f)
+							{
+								unsigned long modifiers = damage_root + offsetof(struct damage_effect_definition, damage.material_modifiers);
+								long m;
+
+								for (m = 0; m < MAXIMUM_NUMBER_OF_MATERIAL_TYPES; m++)
+									writef(region_at(r, modifiers + 4 * m), 1.0f);
+								writef(region_at(r, modifiers + 4 * _material_cyborg_energy_shield), v->gun_spartan[0]);
+								writef(region_at(r, modifiers + 4 * _material_cyborg), v->gun_spartan[1]);
+							}
 						}
 						if (v->gun_radius[1] > 0.0f)
 						{

@@ -135,6 +135,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "h2_rules.h"
 #include "render/render.h"
 #include "h2_territories.h"
+#include "h2_assault.h"
 #include "interface/hud_messaging.h"
 #include "physics/collision_features.h"
 #include "units/bipeds.h"
@@ -1403,6 +1404,7 @@ void h2_rules_map_loaded(
 	h2_rules.map_name[0] = 0;
 	h2_rules.generation = 0;
 	h2_territories_map_cleared();
+	h2_assault_map_cleared();
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name))
 		return;
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
@@ -1431,6 +1433,8 @@ void h2_rules_map_loaded(
 	h2_rules_read_item_angles(cache);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
+	/* (its bombs and plates: h2_assault.c) */
+	h2_assault_map_loaded(cache, shared, map_name);
 	if (shared)
 		h2_cache_close(shared);
 	h2_cache_close(cache);
@@ -1713,7 +1717,7 @@ static void h2_rules_objective_update(
 	struct game_variant const *variant;
 	long now = game_time_get();
 	long test_index = NONE, other_index = NONE, carrier_index = NONE;
-	boolean king, oddball, juggernaut, ctf;
+	boolean king, territories, oddball, juggernaut, ctf;
 
 	if (configured < 0)
 	{
@@ -1731,6 +1735,8 @@ static void h2_rules_objective_update(
 		return;
 	variant = game_engine_get_variant();
 	king = variant->game_engine_index == game_engine_king;
+	/* (a Territories game type is a King variant: h2_territories.c) */
+	territories = king && territories_active();
 	oddball = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0;
 	juggernaut = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
 	ctf = variant->game_engine_index == game_engine_ctf;
@@ -1750,7 +1756,7 @@ static void h2_rules_objective_update(
 
 #if HALO_MPBOTS
 			/* (King shows the hill's nav point to those off it) */
-			if (king && player->unit_index != NONE)
+			if (king && !territories && player->unit_index != NONE)
 			{
 				real_point3d goals[4];
 
@@ -1770,7 +1776,7 @@ static void h2_rules_objective_update(
 			}
 		}
 		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
-			king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
+			territories ? "territories" : king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
 			(long)variant->universal_variant.score_to_win, game_engine_can_score() ? "playing" : "over", line);
 	}
 
@@ -2378,7 +2384,12 @@ boolean h2_rules_speed_for_score(
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
-	/* (MCC's multi flag CTF: flag reset time 30 s) */
+	/* (MCC's multi flag CTF: flag reset time 30 s; a Halo 3 level's: h3_gameplay.c) */
+	extern boolean h3_gameplay_ctf_flag_reset(long *ticks);
+	long h3_ticks;
+
+	if (h3_gameplay_ctf_flag_reset(&h3_ticks))
+		return h3_ticks;
 	return h2_rules_level() ? 30 * TICKS_PER_SECOND : ticks;
 }
 
