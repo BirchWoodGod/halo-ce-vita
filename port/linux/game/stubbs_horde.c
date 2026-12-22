@@ -97,6 +97,16 @@ enum
 	RISE_TICKS = 4 * TICKS_PER_SECOND,
 	/* a zombie too far from its player walks to him, checked this often */
 	FOLLOW_CHECK_TICKS = 10,
+	/* his whistle and his shove (stubbs_mode.c puts their animations in
+	Halo's signal slots, which a player's biped never plays): the ticks
+	before he can do either again, how long a shoved zombie keeps going
+	before it turns back to follow, and how many can be on their way */
+	STUBBS_ANIMATION_SLOT_SHOVE = 32,
+	STUBBS_ANIMATION_SLOT_WHISTLE = 33,
+	CALL_TICKS = 45,
+	SHOVE_TICKS = 8 * TICKS_PER_SECOND,
+	MAXIMUM_SHOVED = 16,
+	MAXIMUM_HORDE_LOCAL_PLAYERS = 4,
 
 	MAXIMUM_EATS = 16,
 	MAXIMUM_BODIES = 64,
@@ -108,6 +118,11 @@ may fall behind (world units) */
 #define EAT_REACH 0.45f
 #define FOLLOW_DISTANCE 3.0f
 #define FOLLOW_STOP_DISTANCE 1.8f
+/* how far his whistle carries, how close past the two bounding spheres a
+zombie must be to shove, and how far the shove sends it (world units) */
+#define WHISTLE_RADIUS 15.0f
+#define SHOVE_REACH 0.9f
+#define SHOVE_DISTANCE 6.0f
 /* how much of his health a brain gives Stubbs (1 fills it) */
 #define BRAIN_HEALTH 1.0f
 
@@ -197,6 +212,14 @@ struct stubbs_horde_state
 	struct horde_body bodies[MAXIMUM_BODIES];
 	long zombies[MAXIMUM_ZOMBIES];
 	long resurrection_ai_reference;
+	/* each local player's last whistle or shove, and the zombies shoved
+	(they go where they were sent until then, or until whistled back) */
+	long call_tick[MAXIMUM_HORDE_LOCAL_PLAYERS];
+	struct
+	{
+		long unit_index; /* NONE when free */
+		long until_tick;
+	} shoved[MAXIMUM_SHOVED];
 };
 typedef char stubbs_horde_state_size_assert[!(sizeof(struct stubbs_horde_state) & 3) ? 1 : -1];
 
@@ -224,6 +247,10 @@ static void horde_reset(
 	for (index = 0; index < MAXIMUM_ZOMBIES; index++)
 		zombies[index] = NONE;
 	horde_state->resurrection_ai_reference = NONE;
+	for (index = 0; index < MAXIMUM_HORDE_LOCAL_PLAYERS; index++)
+		horde_state->call_tick[index] = -CALL_TICKS;
+	for (index = 0; index < MAXIMUM_SHOVED; index++)
+		horde_state->shoved[index].unit_index = NONE;
 	logged_no_zombie_encounter = FALSE;
 	horde_ready = TRUE;
 }
@@ -805,12 +832,92 @@ static long horde_nearest_player_unit(
 	return best;
 }
 
+/* an actor's zombie: the living biped of an actor on the zombies' team
+(risen here, placed by the map or attached by a script), standing on its
+own. NULL for anyone else */
+static struct biped_datum *horde_zombie_of_actor(
+	long actor_index,
+	struct actor_datum const *actor)
+{
+	struct biped_datum *zombie;
+
+	if (actor->meta.swarm || actor->meta.unit_index == NONE)
+		return NULL;
+	zombie = horde_living_biped(actor->meta.unit_index);
+	if (!zombie || zombie->unit.actor_index != actor_index || zombie->unit.player_index != NONE ||
+		zombie->object.parent_object_index != NONE)
+	{
+		return NULL;
+	}
+	if (actor->meta.team_index != STUBBS_TEAM_ZOMBIE && zombie->object.owner_team_index != STUBBS_TEAM_ZOMBIE &&
+		!stubbs_horde_unit_is_zombie(actor->meta.unit_index))
+	{
+		return NULL;
+	}
+	return zombie;
+}
+
+/* whether a script is driving it (a command list, a recording, a custom
+animation): such a zombie is left alone */
+static boolean horde_zombie_scripted(
+	struct actor_datum const *actor,
+	struct biped_datum const *zombie)
+{
+	return actor->state.command_list_index != NONE ||
+		TEST_FLAG(zombie->unit.flags, _unit_possessed_by_recording_bit) ||
+		zombie->unit.animation.state == _unit_state_user_animation;
+}
+
+static long horde_shoved_slot(
+	long unit_index)
+{
+	long index;
+
+	for (index = 0; index < MAXIMUM_SHOVED; index++)
+	{
+		if (horde_state->shoved[index].unit_index == unit_index)
+			return index;
+	}
+	return NONE;
+}
+
+/* where a player's body looks, flat */
+static void horde_unit_facing(
+	struct unit_datum const *unit,
+	real_vector3d *facing)
+{
+	*facing = unit->unit.aiming_vector;
+	facing->k = 0.f;
+	if (normalize3d(facing) == 0.f)
+	{
+		*facing = unit->object.forward;
+		facing->k = 0.f;
+		normalize3d(facing);
+	}
+}
+
+/* whether a zombie stands right in front of a unit: close enough to shove */
+static boolean horde_zombie_in_front(
+	struct unit_datum const *unit,
+	struct biped_datum const *zombie,
+	real *distance)
+{
+	real_vector3d delta, facing;
+
+	vector_from_points3d(&unit->object.bounding_sphere_center, &zombie->object.bounding_sphere_center, &delta);
+	*distance = normalize3d(&delta);
+	if (*distance > unit->object.bounding_sphere_radius + zombie->object.bounding_sphere_radius + SHOVE_REACH)
+		return FALSE;
+	horde_unit_facing(unit, &facing);
+	return dot_product3d(&facing, &delta) >= 0.5f;
+}
+
 /* a zombie follows its nearest player when it has nothing else to do: the
 ones risen here, and the ones the map placed or a script attached (a10's
 spare zombies for the whistle lesson), which are on the zombies' team too.
 Not one a script is driving (a command list, a recording, a custom
 animation), nor one asleep, fighting, charging, obeying, in a vehicle or
-talking */
+talking, nor one just shoved */
 static void horde_zombies_update(
 	long tick)
 {
@@ -818,11 +925,19 @@ static void horde_zombies_update(
 	struct actor_datum *actor;
 	long index;
 
-	/* (the risen list: the dead and the deleted out of it) */
+	/* (the risen list: the dead and the deleted out of it; a shove over) */
 	for (index = 0; index < MAXIMUM_ZOMBIES; index++)
 	{
 		if (zombies[index] != NONE && !horde_living_biped(zombies[index]))
 			zombies[index] = NONE;
+	}
+	for (index = 0; index < MAXIMUM_SHOVED; index++)
+	{
+		if (horde_state->shoved[index].unit_index != NONE &&
+			(tick >= horde_state->shoved[index].until_tick || !horde_living_biped(horde_state->shoved[index].unit_index)))
+		{
+			horde_state->shoved[index].unit_index = NONE;
+		}
 	}
 	data_iterator_new(&iterator, actor_data);
 	while ((actor = data_iterator_next(&iterator)) != NULL)
@@ -834,25 +949,22 @@ static void horde_zombies_update(
 
 		if ((tick + iterator.absolute_index) % FOLLOW_CHECK_TICKS != 0)
 			continue;
-		if (actor->meta.swarm || actor->meta.unit_index == NONE)
+		zombie = horde_zombie_of_actor(actor_index, actor);
+		if (!zombie || horde_zombie_scripted(actor, zombie))
 			continue;
-		zombie = horde_living_biped(actor->meta.unit_index);
-		if (!zombie || zombie->unit.actor_index != actor_index || zombie->unit.player_index != NONE ||
-			zombie->object.parent_object_index != NONE)
+		player_unit_index = horde_nearest_player_unit(&zombie->object.position, &distance_squared);
+		if (player_unit_index == NONE)
+			continue;
+		/* (one right in front of a player: the shove is offered, for the
+		scripts' player_action_test_shove_enabled) */
 		{
-			continue;
+			real distance;
+
+			if (horde_zombie_in_front(unit_get(player_unit_index), zombie, &distance))
+				stubbs_functions_action_note_shove_offered();
 		}
-		if (actor->meta.team_index != STUBBS_TEAM_ZOMBIE && zombie->object.owner_team_index != STUBBS_TEAM_ZOMBIE &&
-			!stubbs_horde_unit_is_zombie(actor->meta.unit_index))
-		{
+		if (horde_shoved_slot(actor->meta.unit_index) != NONE)
 			continue;
-		}
-		if (actor->state.command_list_index != NONE ||
-			TEST_FLAG(zombie->unit.flags, _unit_possessed_by_recording_bit) ||
-			zombie->unit.animation.state == _unit_state_user_animation)
-		{
-			continue;
-		}
 		switch (actor->state.action)
 		{
 		case _actor_action_sleep:
@@ -864,9 +976,6 @@ static void horde_zombies_update(
 			continue;
 		}
 		if (actor_target_unit_index(actor_index) != NONE)
-			continue;
-		player_unit_index = horde_nearest_player_unit(&zombie->object.position, &distance_squared);
-		if (player_unit_index == NONE)
 			continue;
 		if (distance_squared > FOLLOW_DISTANCE * FOLLOW_DISTANCE)
 		{
@@ -880,6 +989,132 @@ static void horde_zombies_update(
 			actor_move_halt(actor_index);
 		}
 	}
+}
+
+/* ---------- the whistle and the shove
+
+Stubbs's two ways of herding his zombies, on the action button when there
+is nobody to eat and no limb to tear. With a zombie right in front of him
+he shoves it: it walks off the way he is looking. Otherwise, and when Halo
+has no use for the button either (a door, a vehicle), he whistles: every
+zombie in earshot that a script isn't driving comes to him, the shoved ones
+too. Only in his own body: the hand has no mouth, and a human he drives
+reloads on that button. */
+
+static boolean horde_call_ready(
+	struct player_datum const *player,
+	long tick)
+{
+	short local_player_index = player->local_player_index;
+
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_HORDE_LOCAL_PLAYERS)
+		local_player_index = 0;
+	if (tick < horde_state->call_tick[local_player_index] + CALL_TICKS)
+		return FALSE;
+	horde_state->call_tick[local_player_index] = tick;
+	return TRUE;
+}
+
+static boolean horde_shove(
+	long player_index,
+	long unit_index)
+{
+	struct player_datum *player = player_get(player_index);
+	struct unit_datum *unit = unit_get(unit_index);
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long best_actor_index = NONE, best_unit_index = NONE;
+	real best_distance = 0.f;
+	real_vector3d facing;
+	real_point3d destination;
+	long index, slot = NONE;
+
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = data_iterator_next(&iterator)) != NULL)
+	{
+		struct biped_datum *zombie = horde_zombie_of_actor(iterator.datum_index, actor);
+		real distance;
+
+		if (!zombie || horde_zombie_scripted(actor, zombie) || !horde_zombie_in_front(unit, zombie, &distance))
+			continue;
+		if (best_actor_index == NONE || distance < best_distance)
+		{
+			best_actor_index = iterator.datum_index;
+			best_unit_index = actor->meta.unit_index;
+			best_distance = distance;
+		}
+	}
+	if (best_actor_index == NONE)
+		return FALSE;
+	/* (one is offered: the button is his, even while the last call plays) */
+	if (!horde_call_ready(player, game_time_get()))
+		return TRUE;
+	horde_unit_facing(unit, &facing);
+	destination = unit->object.position;
+	destination.x += facing.i * SHOVE_DISTANCE;
+	destination.y += facing.j * SHOVE_DISTANCE;
+	actor_move_to_point(best_actor_index, &destination, NONE, NONE);
+	slot = horde_shoved_slot(best_unit_index);
+	for (index = 0; slot == NONE && index < MAXIMUM_SHOVED; index++)
+	{
+		if (horde_state->shoved[index].unit_index == NONE)
+			slot = index;
+	}
+	if (slot != NONE)
+	{
+		horde_state->shoved[slot].unit_index = best_unit_index;
+		horde_state->shoved[slot].until_tick = game_time_get() + SHOVE_TICKS;
+	}
+	stubbs_engine_unit_play_class_animation(unit_index, STUBBS_ANIMATION_SLOT_SHOVE);
+	stubbs_functions_action_note_shove();
+	stubbs_mode_log("horde: unit 0x%04lX shoves zombie 0x%04lX on its way",
+		unit_index & UNSIGNED_SHORT_MAX, best_unit_index & UNSIGNED_SHORT_MAX);
+	return TRUE;
+}
+
+boolean stubbs_horde_player_whistle(
+	long player_index)
+{
+	struct player_datum *player;
+	struct unit_datum *unit;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long called = 0;
+
+	if (!horde_begin())
+		return FALSE;
+	player = player_get(player_index);
+	if (player->unit_index == NONE || !horde_living_biped(player->unit_index) ||
+		player->unit_index != stubbs_engine_player_origin_unit(player_index) ||
+		stubbs_engine_unit_is_thrown(player->unit_index))
+	{
+		return FALSE;
+	}
+	if (!horde_call_ready(player, game_time_get()))
+		return TRUE;
+	unit = unit_get(player->unit_index);
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = data_iterator_next(&iterator)) != NULL)
+	{
+		struct biped_datum *zombie = horde_zombie_of_actor(iterator.datum_index, actor);
+		long slot;
+
+		if (!zombie || horde_zombie_scripted(actor, zombie) || actor->state.action == _actor_action_vehicle ||
+			distance_squared3d(&zombie->object.position, &unit->object.position) > WHISTLE_RADIUS * WHISTLE_RADIUS)
+		{
+			continue;
+		}
+		slot = horde_shoved_slot(actor->meta.unit_index);
+		if (slot != NONE)
+			horde_state->shoved[slot].unit_index = NONE;
+		actor_move_to_point(iterator.datum_index, &unit->object.position, NONE, player->unit_index);
+		called++;
+	}
+	stubbs_engine_unit_play_class_animation(player->unit_index, STUBBS_ANIMATION_SLOT_WHISTLE);
+	stubbs_functions_action_note_whistle();
+	stubbs_mode_log("horde: unit 0x%04lX whistles: %ld zombies called",
+		player->unit_index & UNSIGNED_SHORT_MAX, called);
+	return TRUE;
 }
 
 /* ---------- the hooks */
@@ -1848,9 +2083,15 @@ boolean stubbs_horde_player_action(
 	if (victim != NONE)
 		return horde_eat_start(player_index, player->unit_index, victim);
 	victim = tear_find_victim(player->unit_index);
-	if (victim == NONE)
+	if (victim != NONE)
+		return tear_start(player->unit_index, victim);
+	/* (nobody to eat or tear: a zombie in front of his own body is shoved) */
+	if (player->unit_index != stubbs_engine_player_origin_unit(player_index) ||
+		stubbs_engine_unit_is_thrown(player->unit_index))
+	{
 		return FALSE;
-	return tear_start(player->unit_index, victim);
+	}
+	return horde_shove(player_index, player->unit_index);
 }
 
 void stubbs_horde_unit_damaged_to_death(

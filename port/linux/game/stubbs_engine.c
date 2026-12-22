@@ -360,7 +360,7 @@ static void stubbs_hand_on_arm(
 		on_arm);
 }
 
-static short stubbs_unit_play_class_animation(long unit_index, short slot);
+#define stubbs_unit_play_class_animation stubbs_engine_unit_play_class_animation
 
 static void stubbs_hand_return(
 	short local_player_index,
@@ -553,7 +553,7 @@ static void stubbs_driven_biped_add(
 puts Stubbs's attacks in slots Halo's bipeds have but never play on their
 own), played over his legs as unit_animation_start_action plays its own:
 the ticks to its key frame, or NONE when the unit has no such animation */
-static short stubbs_unit_play_class_animation(
+short stubbs_engine_unit_play_class_animation(
 	long unit_index,
 	short slot)
 {
