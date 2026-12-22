@@ -244,6 +244,7 @@ enum
 	COMPRESSED_VERTEX_SIZE = 32,
 	COMPRESSED_LIGHTMAP_VERTEX_SIZE = 8,
 	MAXIMUM_SHADERS = 1024,
+	LIT_BLEND_VARIANTS = 64,
 	MAXIMUM_ATLASES = 8,
 	MAXIMUM_OBJECT_PALETTE = 100,
 	/* (the machines' palette alone may hold more: the kinds with collision
@@ -525,6 +526,8 @@ struct bitmap
 	boolean stats_known;         /* (native_stats) read: its means and stats_alpha as the whole make has them */
 	boolean stats_alpha;         /* its made texels' alpha under 250 somewhere: made DXT5 (image_encode's choice) */
 	long native_record;          /* (native) its record (native.records) */
+	boolean lit_blend;           /* a blended material's map Halo 3 lights: held (held_rgba), then made in its surfaces' light (lit_blend_write) */
+	short lit_blend_shader;      /* (lit_blend) that material's shader */
 };
 
 /* (rfix7) qsort's order of floats */
@@ -736,6 +739,14 @@ struct build
 	long collision_type_count;
 	struct shader shaders[MAXIMUM_SHADERS];
 	long shader_count;
+	/* (lit_blend_variant) a lit blended material's shaders by the light on their parts: the material's first shader,
+	the light's half stop, the shader drawn in it */
+	struct lit_blend_variant
+	{
+		short base, shader;
+		int step;
+	} lit_blend_variants[LIT_BLEND_VARIANTS];
+	long lit_blend_variant_count;
 	struct bitmap *bitmaps;
 	long bitmap_count;
 	unsigned long bitmap_planned;   /* (their bytes as planned: bitmap_for) */
@@ -5036,9 +5047,9 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	long index, sources[3];
 	int i;
 
-	if (option == 101 || option == 102 || option == 103 || option == 104)
+	if (option == 101 || option == 102 || option == 103 || option == 104 || option == 107)
 	{
-		/* (a self-illumination map alone, tinted: no detail) */
+		/* (a self-illumination map alone, tinted: no detail; 107 a lit blended material's base alone) */
 		if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE)
 			return NONE;
 	}
@@ -7006,6 +7017,43 @@ flash_done:
 				s->detail_added = TRUE;
 			}
 			detail_tag = NONE;
+		}
+	}
+	/* (a level's alpha-blended material with a lit material model - cook-torrance, two-lobe phong: The Pit's roof
+	glass and fences - and no self-illumination: Halo 3 lights it and blends it by its albedo's alpha; its map is
+	made in the light of its own surfaces, lit_blend_write. Its base alone is made a map of its own for that. Its
+	environment map and highlights are not drawn. HALO_H3_BLEND_LIT=0: drawn as its map, as before;
+	HALO_H3_BLEND_LIT_GLASS=1: the glass material model too) */
+	if (t.group_tag == 'rmsh' && (blend_mode == 3 || blend_mode == 5) && base_tag != NONE && bitmap_is_real(build, base_tag) && !s->water &&
+		!h3_odst && !build->menu_level && !shader_asked_by_prop && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && template_option(build, template_tag, 6) == 0 &&
+		(template_option(build, template_tag, 4) == 1 || template_option(build, template_tag, 4) == 2 ||
+			(template_option(build, template_tag, 4) == 5 && env_float("HALO_H3_BLEND_LIT_GLASS", 0.0f) != 0.0f)) &&
+		env_float("HALO_H3_BLEND_LIT", 1.0f) != 0.0f)
+	{
+		float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long made = s->bitmap;
+		int k;
+
+		if (made == NONE)
+			made = bitmap_product(build, 107, base_tag, base_scale, NONE, base_scale, NONE, NULL);
+		s = &build->shaders[build->shader_count];
+		if (made != NONE && build->bitmaps[made].product && !build->bitmaps[made].hazed)
+		{
+			if (build->bitmaps[made].product_option == 107 && template_option(build, template_tag, 0) == 0 &&
+				shader_constant(build, postprocess, template_tag, "albedo_color", albedo))
+			{
+				for (k = 0; k < 3; k++)
+					build->bitmaps[made].product_tint[k] = albedo[k] < 0.0f ? 0.0f : albedo[k];
+			}
+			/* (its alpha is drawn: its maps keep theirs) */
+			for (k = 0; k < 3; k++)
+				if (build->bitmaps[made].sources[k] != NONE)
+					build->bitmaps[build->bitmaps[made].sources[k]].needs_alpha = TRUE;
+			build->bitmaps[made].lit_blend = TRUE;
+			build->bitmaps[made].lit_blend_shader = (short)build->shader_count;
+			s->bitmap = made;
+			platform_log("h3 level: %s: alpha-blended and lit: its map made in its surfaces' light", name);
 		}
 	}
 	if (base_tag != NONE && s->bitmap == NONE && !getenv("HALO_H3_NO_DETAIL") && bitmap_is_real(build, detail_tag) && !s->water)
@@ -9467,6 +9515,79 @@ H3_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 	}
 }
 
+/* a lit blended material's shader for a part in its own light: the material's map is made in one light
+(lit_blend_write: its surfaces' mean), so a part lit a half stop or more apart from the parts before it - The Pit's
+roof glass over the yard, in the sun, against the panes over the hall - is drawn by a copy of the shader with a copy
+of the map, made in the light of the parts that share it. shader when it is not such a material, or nothing can be
+added */
+H3_ALIGN static short lit_blend_variant(struct build *build, short shader, struct section const *s, struct section_part const *part,
+	float const *matrix, float const *vertex_sh)
+{
+	struct shader const *base = &build->shaders[shader];
+	struct bitmap *grown;
+	struct lit_blend_variant *e;
+	double sum = 0.0;
+	long t, i, nearest = NONE, count = part->count - part->count % 3;
+	int step, k;
+	unsigned long bytes;
+
+	if (base->bitmap == NONE || !build->bitmaps[base->bitmap].lit_blend || !build->bitmaps[base->bitmap].held_rgba || count <= 0)
+		return shader;
+	for (t = 0; t < count; t++)
+	{
+		long n = s->indices[part->first + t];
+		float normal[3], turned[3], light[3];
+
+		unpack_vector(s->packed[3 * n], normal);
+		memcpy(turned, normal, sizeof(turned));
+		for (k = 0; matrix && k < 3; k++)
+			turned[k] = normal[0] * matrix[k] + normal[1] * matrix[3 + k] + normal[2] * matrix[6 + k];
+		vertex_light(vertex_sh + 15 * n, turned, light);
+		sum += 0.2127 * (light[0] > 0.0f ? light[0] : 0.0f) + 0.7152 * (light[1] > 0.0f ? light[1] : 0.0f) + 0.0722 * (light[2] > 0.0f ? light[2] : 0.0f);
+	}
+	sum /= (double)count;
+	step = (int)floor(2.0 * log2(sum > 1e-4 ? sum : 1e-4) + 0.5);
+	for (i = 0; i < build->lit_blend_variant_count; i++)
+	{
+		e = &build->lit_blend_variants[i];
+		if (e->base != shader)
+			continue;
+		if (e->step == step)
+			return e->shader;
+		if (nearest == NONE || abs(e->step - step) < abs(build->lit_blend_variants[nearest].step - step))
+			nearest = i;
+	}
+	if (build->lit_blend_variant_count >= LIT_BLEND_VARIANTS)
+		return nearest != NONE ? build->lit_blend_variants[nearest].shader : shader;
+	e = &build->lit_blend_variants[build->lit_blend_variant_count];
+	e->base = shader;
+	e->step = step;
+	e->shader = shader;
+	if (nearest != NONE)
+	{
+		/* (not the material's first light: a copy of its shader and of its held map) */
+		bytes = (unsigned long)build->bitmaps[base->bitmap].made_width * build->bitmaps[base->bitmap].made_height * 4;
+		if (build->shader_count >= MAXIMUM_SHADERS || !bytes || !(grown = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*grown))))
+			return build->lit_blend_variants[nearest].shader;
+		build->bitmaps = grown;
+		grown = &build->bitmaps[build->bitmap_count];
+		*grown = build->bitmaps[base->bitmap];
+		grown->held_rgba = malloc(bytes);
+		if (!grown->held_rgba)
+			return build->lit_blend_variants[nearest].shader;
+		memcpy(grown->held_rgba, build->bitmaps[base->bitmap].held_rgba, bytes);
+		grown->lit_blend_shader = (short)build->shader_count;
+		snprintf(grown->path, sizeof(grown->path), "%.200s light %d", build->bitmaps[base->bitmap].path, step);
+		build->shaders[build->shader_count] = *base;
+		build->shaders[build->shader_count].bitmap = build->bitmap_count++;
+		snprintf(build->shaders[build->shader_count].path, sizeof(build->shaders[build->shader_count].path), "%.200s light %d", base->path, step);
+		e->shader = (short)build->shader_count++;
+	}
+	build->lit_blend_variant_count++;
+
+	return e->shader;
+}
+
 /* a section's parts added with its per-vertex lighting (Halo 3's
 static_per_vertex: each vertex's own order-2 light, vertex_sh 15 floats a
 vertex): each triangle its own 2 x 2 texels of a block of the atlas, its
@@ -9500,6 +9621,7 @@ H3_ALIGN static boolean geometry_add_per_vertex(struct build *build, struct sect
 		shader = build->material_shader[part->material];
 		if (shader == NONE || (getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shader].path))))
 			continue;
+		shader = lit_blend_variant(build, shader, s, part, matrix, vertex_sh);
 		all = (count - count % 3) / 3;
 		/* (in pieces a material holds: 3 vertices a triangle) */
 		for (; all > 0; all -= triangles, first += 3 * triangles)
@@ -15023,6 +15145,93 @@ H3_ALIGN static float sky_haze_detail(struct build const *build, struct bitmap c
 	return 4.0f * t[k];
 }
 
+/* Halo 3 lights an alpha-blended material as it does an opaque one - The Pit's roof glass is drawn with its
+vertices' static light and blended over the sky by its albedo's alpha - while this engine's transparent shader draws
+its map as it is: a pane in the shade was as bright as its texture, white tiles over a dark hall. Its map is held
+by the make and written here, once the lightmap is baked, times the mean light of the material's own surfaces (the
+lightmap's texels at their vertices, decoded: light times the bake's exposure). A material with no surface in the
+level is written as it is */
+H3_ALIGN static void lit_blend_write(struct build *build)
+{
+	long i, j, v;
+
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		struct bitmap *b = &build->bitmaps[i];
+		unsigned char *made = NULL;
+		unsigned long made_size, n, t;
+		unsigned short format, mipmaps;
+		double sum[3] = { 0.0, 0.0, 0.0 };
+		long count = 0;
+		int k;
+
+		if (!b->lit_blend || !b->held_rgba)
+			continue;
+		for (j = 0; j < build->ce_material_count; j++)
+		{
+			struct material const *m = &build->materials[j];
+			unsigned char const *rgb = m->atlas >= 0 && m->atlas < build->atlas_count ? build->atlases[m->atlas].rgb : NULL;
+
+			if (m->shader != b->lit_blend_shader || !rgb || !m->lightmap_vertices.data)
+				continue;
+			for (v = 0; v < m->vertex_count && (unsigned long)(v + 1) * COMPRESSED_LIGHTMAP_VERTEX_SIZE <= m->lightmap_vertices.size; v++)
+			{
+				unsigned char const *lo = m->lightmap_vertices.data + v * COMPRESSED_LIGHTMAP_VERTEX_SIZE;
+				long x = (long)((float)(short)read16(lo + 4) / 32767.0f * (float)LIGHTMAP_ATLAS);
+				long y = (long)((float)(short)read16(lo + 6) / 32767.0f * (float)LIGHTMAP_ATLAS);
+
+				if (x < 0 || y < 0 || x >= LIGHTMAP_ATLAS || y >= LIGHTMAP_ATLAS)
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					float texel = (float)rgb[3 * (y * LIGHTMAP_ATLAS + x) + k] / 255.0f / light_texel_scale;
+
+					sum[k] += texel * texel;
+				}
+				count++;
+			}
+		}
+		n = (unsigned long)b->made_width * b->made_height;
+		if (count > 0)
+		{
+			float light[3];
+
+			for (k = 0; k < 3; k++)
+				light[k] = (float)(sum[k] / (double)count);
+			for (t = 0; t < n; t++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					float drawn = (float)b->held_rgba[4 * t + k] / 255.0f;
+					float lit = drawn * sqrtf(light[k]);
+
+					b->held_rgba[4 * t + k] = (unsigned char)(lit > 1.0f ? 255.0f : lit * 255.0f + 0.5f);
+				}
+			}
+			platform_log("h3 level: %s: a blended material lit by its surfaces' light, %.3f %.3f %.3f (%ld vertices)", b->path,
+				light[0], light[1], light[2], count);
+		}
+		else
+			platform_log("h3 level: %s: a blended material with no lit surface: written as it is", b->path);
+		if (image_encode(b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
+		{
+			b->width = b->made_width;
+			b->height = b->made_height;
+			b->format = format;
+			b->mipmaps = mipmaps;
+			stream_pad(build->stream, 0x80);
+			b->file_offset = stream_offset(build->stream);
+			b->file_size = made_size;
+			stream_put(build->stream, made, made_size);
+			b->written = TRUE;
+			build->result->bitmap_bytes += made_size;
+		}
+		free(made);
+		free(b->held_rgba);
+		b->held_rgba = NULL;
+	}
+}
+
 H3_ALIGN static void sky_haze_write(struct build *build)
 {
 	long i;
@@ -16792,6 +17001,12 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					}
 				}
 				break;
+			case 107:
+				/* (a lit blended material's base alone: its albedo colour on it, its alpha kept - lit_blend_write) */
+				for (k = 0; k < 3; k++)
+					o[k] = c[k] * b->product_tint[k];
+				o[3] = c[3];
+				break;
 			case 100:
 			case 101:
 				/* (INFERRED, PV-10 / Q-R9-1 open for these options: the illumination map times its detail
@@ -16903,9 +17118,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				rgba[4 * (y * w + x) + 2] = 0;
 			}
 	}
-	if (b->hazed)
+	if (b->hazed || b->lit_blend)
 	{
-		/* (held for its haze: sky_haze_write) */
+		/* (held for its haze: sky_haze_write; or for its light: lit_blend_write) */
 		b->made_width = (unsigned short)w;
 		b->made_height = (unsigned short)h;
 		b->held_rgba = rgba;
@@ -28662,7 +28877,8 @@ part_things_done:
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		/* (the made and hazed sky's maps come after the lighting: sky_haze_write) */
-		if (!build->bitmaps[i].written && !build->bitmaps[i].generated && !(build->bitmaps[i].hazed && build->bitmaps[i].held_rgba))
+		if (!build->bitmaps[i].written && !build->bitmaps[i].generated &&
+			!((build->bitmaps[i].hazed || build->bitmaps[i].lit_blend) && build->bitmaps[i].held_rgba))
 		{
 			platform_log("h3 level: bitmap %ld of %ld not written: %s, format %d, %dx%d, mode %d, page %ld, composite %d, generated %d",
 				i, build->bitmap_count, build->bitmaps[i].path, (int)build->bitmaps[i].format, (int)build->bitmaps[i].width,
@@ -28698,6 +28914,7 @@ part_things_done:
 	HEAP_SAMPLE();
 	phase = vita_host_time_us();
 	lightprobe_bake(build);
+	lit_blend_write(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
 	keeps it, h3_object_light.c is the game's) */
