@@ -6178,7 +6178,8 @@ draw: the SMG's dark base map alone, no blade. Here the same GLSL goes
 through bg_vulkan_glsl as the translators' does; the pair's packed normals
 read as the floats bg_vertex_element stages them as. Halo 3 mode's material
 passes go the same way, with their textures past the four stages
-(h3_materials_bgfx.inl). */
+(h3_materials_bgfx.inl). The main menu's lobby characters'
+(h3_menu_characters.c) program reads the four alone and goes without them. */
 
 #define BG_H2_UNIFORMS 56
 
@@ -6186,6 +6187,7 @@ extern void (*halo_custom_fragment_program)(const char *source, const float *uni
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 unsigned char halo3_mode_active(void);
+unsigned char h3_menu_character_program(const char *source);
 
 static struct
 {
@@ -6311,7 +6313,10 @@ static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int fla
 
 static void bg_h2_fragment_set(const char *source, const float *uniforms, int vec4_count)
 {
-	if (source && halo3_mode_active() && !bg_h3m_fragment_allowed())
+	/* (the lobby characters' materials are made for their program wherever this pointer is set -
+	h3_level.c, menu_pixel_light -: without it their undyed maps were drawn by the parts' own
+	combiners, white armour patched in the bump and change colour maps' purple and cyan) */
+	if (source && halo3_mode_active() && !h3_menu_character_program(source) && !bg_h3m_fragment_allowed())
 		source = NULL;
 	bg_h2.fragment_source = source;
 	if (vec4_count > BG_H2_UNIFORMS - 1)
