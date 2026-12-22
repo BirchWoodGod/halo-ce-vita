@@ -172,6 +172,50 @@ SANDBOX = {
     ),
 }
 
+
+
+def script_lists():
+    """the names the game keeps from a map's scripts, read from its source:
+    (what no map may call, what no map may set), and the same two for a
+    downloaded map"""
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source", "hs")
+
+    def names(file_name, list_name):
+        with open(os.path.join(source, file_name)) as file:
+            text = file.read()
+        body = re.search(r"static char const \*const " + list_name + r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        return re.findall(r'"([^"]+)"', body)
+
+    functions = [name for name in names("hs.c", "hs_functions_denied_to_maps") if name != "cond"]
+    return (functions, names("hs_globals_external.c", "hs_external_globals_denied_to_maps"),
+        names("hs.c", "hs_functions_denied_to_downloaded_maps"), names("hs.c", "hs_globals_denied_to_downloaded_maps"))
+
+
+def script_refused(log, name):
+    """whether the log has the name refused: by itself, or (logged once for
+    them all) another name with the same first part, for the first parts a
+    sandboxed script is refused by (lua_scripting.c's core_, sv_ and such)"""
+    if f"execute_script: {name} is not allowed" in log:
+        return True
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "port", "linux", "game", "lua_scripting.c")) as file:
+        body = re.search(r"lua_sandbox_refused_names\[\]\s*=\s*\{(.*?)\};", file.read(), re.S).group(1)
+    firsts = [first for first in re.findall(r'"([^"]+)"', body) if first.endswith("_") and name.startswith(first)]
+    return any(re.search(r"execute_script: " + re.escape(first) + r"\w* is not allowed", log) for first in firsts)
+
+
+def script_lists_script(functions, global_names):
+    """a script that names each in execute_script"""
+    lines = ["clua_version = 2.056", "function OnTick()"]
+    for name in functions:
+        lines.append(f"  execute_script('(begin ({name}))')")
+    for name in global_names:
+        lines.append(f"  execute_script('(set {name} 0)')")
+    lines += ["  execute_script('(cond (true (print 1)))')", "  console_out('lists: done')",
+        "  set_callback('tick', '')", "end", "set_callback('tick', 'OnTick')", ""]
+    return {"lists.lua": "\n".join(lines)}
+
+
 # (an Xbox map's tag index: a tag's group, id and path and spawn_object work; its
 # tag data, laid out as the Xbox has it, is not read)
 TAGS = {
@@ -515,6 +559,23 @@ def check_all(run, report):
     check("8.8.8.8" not in line and "192.168.1.5" not in line and "2001:db8" not in line and line.count("addr#") == 3,
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
+    # (the names the game keeps from a map's own scripts are kept from its
+    # Lua script's execute_script too; a downloaded map's on a downloaded map)
+    functions, global_names, downloaded_functions, downloaded_globals = script_lists()
+    check(len(functions) > 10 and len(global_names) > 3 and downloaded_functions and downloaded_globals,
+        "lists: the game's lists were read from its source")
+    log, ticks = run("lists", script_lists_script(functions, global_names), {"HALO_LUA_SANDBOX_ALL": "1"})
+    check(ticks == TICKS, f"lists: the game played all {TICKS} ticks ({ticks})")
+    missed = [name for name in functions + global_names if not script_refused(log, name)]
+    check(not missed, f"lists: what no map's scripts may call or set is refused ({len(functions) + len(global_names)} names): {missed}")
+    check("execute_script: cond is not allowed" not in log, "lists: cond, which the console compiles to if, is not refused")
+    check("lists: done" in log, "lists: the script and the game go on")
+    log, ticks = run("lists-downloaded", script_lists_script(downloaded_functions, downloaded_globals),
+        {"HALO_LUA_SANDBOX_ALL": "1", "HALO_DOWNLOADED_MAPS": "*"})
+    check(ticks == TICKS, f"lists, downloaded: the game played all {TICKS} ticks ({ticks})")
+    missed = [name for name in downloaded_functions + downloaded_globals if not script_refused(log, name)]
+    check(not missed, f"lists: what a downloaded map's scripts may not call or set is refused: {missed}")
+    check("lists: done" in log, "lists, downloaded: the script and the game go on")
 
     log, ticks = run("tags", TAGS, {})
     check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
