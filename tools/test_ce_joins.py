@@ -797,6 +797,36 @@ def test_unanswered_challenges_hold_no_places(harness):  # noqa: F811
         server.stop()
 
 
+def test_connections_that_never_join_hold_no_places(harness):  # noqa: F811
+    """Connections that finish the handshake and never ask to join, enough to
+    take every place, keep no player out: the next connection takes the
+    place of the one left longest. One address holds a few places at most
+    before a join, its own oldest going first."""
+    import time
+    server = JoinServer(harness)
+    squatters = []
+    try:
+        for index in range(16):
+            squatter = Client(server.port)
+            squatter.handshake()
+            squatters.append(squatter)
+            if index % 3 == 2:
+                time.sleep(1.1)
+        # (past the moment a real client's join would have come)
+        time.sleep(2.2)
+        client = Client(server.port)
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+    finally:
+        for squatter in squatters:
+            squatter.sock.close()
+        server.stop()
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    # (and one that never joins is closed by itself, sooner than an idle player)
+    assert "JOIN_WAIT_MILLISECONDS = 10000," in transport
+    assert "now_milliseconds - peer->connected_time > JOIN_WAIT_MILLISECONDS" in transport
+
+
 def test_off_by_default(harness):  # noqa: F811
     server = Server(harness)
     client = Client(server.port)
