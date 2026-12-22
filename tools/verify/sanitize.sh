@@ -2,7 +2,7 @@
 # sanitize.sh TAG GAME [RUN...]   the regression games on the AddressSanitizer + UndefinedBehaviorSanitizer builds
 # (build/linux-asan/chupathingy, tools/sanitized_build.py --build linux), each in its own private network namespace;
 # reports in runs/san-TAG-RUN/{asan,ubsan}.PID. PAR (default 3) runs at once on DISPS (default ":891 :892 :893").
-# GAME h3 RUNs: g1 v1 w1 f2 c010 b1 b2 m-mm m-armor m-camp m-forge      GAME h2 RUNs: smoke-<map> sl menu
+# GAME h3 RUNs: g1 v1 w1 f2 c010 b1 b2 m-custom m-armor m-camp m-forge      GAME h2 RUNs: smoke-<map> sl menu
 # no RUN = all of the game's. Then: python3 asan_report.py runs/san-TAG-* > the deduplicated list.
 # Configuration (environment, or VERIFY_DIR/verify.env, sourced): VERIFY_DIR (runs/, baselines/, the worktrees h3/ h2/
 # or H3_SRC / H2_SRC), MAPS_CE (Halo CE Xbox maps), MAPS_H2 (Halo 2 Xbox maps), MAPS_H3 (Halo 3 360 maps), XVFB.
@@ -14,7 +14,7 @@ TAG=$1; GAME=$2; shift 2
 PAR=${PAR:-3}; DISPS=(${DISPS:-:891 :892 :893})
 H2_MAPS="00a_introduction 01a_tutorial 01b_spacestation 03a_oldmombasa 03b_newmombasa 04a_gasgiant 04b_floodlab 05a_deltaapproach 05b_deltatowers 06a_sentinelwalls 06b_floodzone 07a_highcharity 07b_forerunnership 08a_deltacliffs 08b_deltacontrol"
 if [ $# = 0 ]; then
-  if [ $GAME = h3 ]; then set -- g1 v1 w1 f2 c010 b1 b2 m-mm m-armor m-camp m-forge
+  if [ $GAME = h3 ]; then set -- g1 v1 w1 f2 c010 b1 b2 m-custom m-armor m-camp m-forge
   else set -- $(for m in $H2_MAPS; do echo smoke-$m; done) sl menu; fi
 fi
 export ASAN=1 GAME
@@ -47,7 +47,7 @@ one() {   # RUN DISP
           local C="L300:forge camera 0 -4 6 90 -20;L330:forge spawn Fusion Coil;L360:forge drop;L460:forge spawn Mongoose;L490:forge drop"
           C="$C;L520:forge objects;L540:forge budget;L560:forge save Construct AllTest;L580:forge layouts;L700:forge play construct construct_alltest slayer"
           NO_INIT=1 DISP=$d $T/run.sh "" 360 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,d,a,a "${MENU[@]}" HALO_TEST_COMMANDS="$C" HALO_TEST_COMMANDS_FRONT_END=1 ;;
-    m-mm)    NO_INIT=1 DISP=$d $T/run.sh "" 150 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d "${MENU[@]}" ;;
+    m-custom) NO_INIT=1 DISP=$d $T/run.sh "" 150 $N "${SE[@]}" HALO_TEST_H3_MENU=w,d,a "${MENU[@]}" ;;
     m-armor) mkdir -p $R/saves/private; echo "armor:5:3:3:3:0:0:0:0;colors:22:17:0:2:22:2;emblem:38:0:0;appearance:1;" | tr ":;" " \n" > $R/saves/private/halo3_profile.txt
              NO_INIT=1 DISP=$d $T/run.sh "" 170 $N "${SE[@]}" HALO_TEST_H3_MENU=w,s,d,a,d,a "${MENU[@]}" ;;
     m-camp)  NO_INIT=1 DISP=$d $T/run.sh "" 150 $N "${SE[@]}" HALO_TEST_H3_MENU=w,a "${MENU[@]}" ;;
