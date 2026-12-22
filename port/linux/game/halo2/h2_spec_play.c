@@ -55,6 +55,8 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "h2_spec_play.h"
 
 #include "game/game.h"
+#include "items/weapon_definitions.h"
+#include "models/model_animation_definitions.h"
 #include "game/players.h"
 #include "items/projectiles.h"
 #include "items/weapons.h"
@@ -2071,10 +2073,108 @@ static void spec_flips_update(void)
 	}
 }
 
+/* ---------- MELEE_READY: when a player may strike again */
+
+/* (per player: the tick his melee began, the ticks before another may) */
+static struct { long unit; long tick; short ready; } spec_melee_ready[SPEC_MAXIMUM_PLAYERS];
+
+/* the weapon's first-person strike: its length, its damage frame and its
+end frame (NONE: none), FALSE without one */
+static boolean spec_melee_frames(long weapon_index, short *frames, short *key, short *end)
+{
+	struct weapon_definition *definition;
+	struct animation_graph *graph;
+	struct spec_first_person_animations { long unused[4]; struct tag_block animations; } *set;
+	short index;
+	struct animation *animation;
+
+	if (weapon_index == NONE)
+		return FALSE;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	if (definition->weapon.interface_definition.first_person_animations.index == NONE)
+		return FALSE;
+	graph = animation_graph_definition_get(definition->weapon.interface_definition.first_person_animations.index);
+	if (graph->first_person_weapon_animations.count < 1)
+		return FALSE;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct spec_first_person_animations);
+	if (_first_person_weapon_animation_melee >= set->animations.count)
+		return FALSE;
+	index = animation_graph_animation_index_get(&set->animations)[_first_person_weapon_animation_melee].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return FALSE;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	*end = animation->private_second_key_frame_index;
+	return *frames > 0;
+}
+
+/* (h2_spec_play_melee_strike) a player's next strike may begin at his
+strike's end frame, or with none once it is over, and not before half a
+second after its blow (Kirk's Halo 2 decompilation, the melee action and
+the player's input: a new melee is taken once the one under way has passed
+its end frame, and a player's blow keeps his melee button idle for half a
+second). This engine let him strike again after three quarters of the
+animation, whatever its frames: the shotgun's 32 frame strike again after
+24 ticks where Halo 2 has 18, the rocket launcher's 35 after 27 where it
+has 35. Longer than this engine's: the countdown made as long (*ticks,
+*attack_tick moved with it). HALO_H2_MELEE_READY_OLD=1: as before */
+static void spec_melee_ready_start(long biped_index, struct unit_datum const *unit, long weapon_index, char *ticks, char *attack_tick)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	short frames, key, end, ready;
+
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS)
+		return;
+	spec_melee_ready[slot].unit = NONE;
+	if (HALO_ENV_ONCE("HALO_H2_MELEE_READY_OLD") || !spec_melee_frames(weapon_index, &frames, &key, &end))
+		return;
+	ready = end >= 0 && end < frames ? end : frames;
+	if (key >= 0 && ready < key + TICKS_PER_SECOND / 2)
+		ready = (short)(key + TICKS_PER_SECOND / 2);
+	if (ready > 120)
+		return;
+	if (ready > *ticks)
+	{
+		*attack_tick = (char)(*attack_tick + (ready - *ticks));
+		*ticks = (char)ready;
+	}
+	spec_melee_ready[slot].unit = biped_index;
+	spec_melee_ready[slot].tick = (long)game_time_get();
+	spec_melee_ready[slot].ready = ready;
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee ready again in %d (frames %d, blow %d, end %d)", (long)game_time_get(), (int)ready, (int)frames,
+			(int)key, (int)end);
+}
+
+/* (bipeds.c, a player's melee under way) TRUE: his melee pressed again
+past his strike's ready point - a new strike begins now, the old one's
+blow long landed */
+boolean h2_spec_play_melee_ready(long biped_index)
+{
+	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
+	long slot, weapon_index;
+
+	if (!biped || biped->unit.player_index == NONE || !spec_level() ||
+		!TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit) || biped->unit.current_zoom_level != NONE)
+	{
+		return FALSE;
+	}
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(biped->unit.player_index);
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || spec_melee_ready[slot].unit != biped_index ||
+		(long)game_time_get() - spec_melee_ready[slot].tick < spec_melee_ready[slot].ready ||
+		biped->biped.player_melee_ticks > biped->biped.player_melee_attack_tick)
+	{
+		return FALSE;
+	}
+	weapon_index = unit_inventory_get_weapon(biped_index, biped->unit.current_weapon_index);
+	return !weapon_prevents_melee_attack(weapon_index);
+}
+
 /* (bipeds.c, a player's melee starting - the action update): its damage in update action + k1. This engine
 strikes when its ticks counted down (from TICKS, once a tick from the next update) reach the attack tick:
 damage at action + TICKS - ATTACK + 1 */
-void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
+static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
 {
 	struct unit_datum *unit;
 	boolean second = FALSE;
@@ -2141,6 +2241,26 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 			weapon_index != NONE ? spec_short_name(object_get(weapon_index)->definition_index) : "-", second ? 2 : 1, (int)k1,
 			(int)(*ticks - *attack_tick + 1));
 	*attack_tick = (char)(*ticks - k1 + 1);
+}
+
+void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks, char *attack_tick)
+{
+	struct unit_datum *unit;
+	long slot;
+
+	spec_melee_strike(biped_index, weapon_index, ticks, attack_tick);
+	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+		return;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	/* (the energy sword's: its own, h2_sword.c) */
+	if (weapon_index != NONE &&
+		TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit))
+	{
+		if (slot >= 0 && slot < SPEC_MAXIMUM_PLAYERS)
+			spec_melee_ready[slot].unit = NONE;
+		return;
+	}
+	spec_melee_ready_start(biped_index, unit, weapon_index, ticks, attack_tick);
 }
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */
