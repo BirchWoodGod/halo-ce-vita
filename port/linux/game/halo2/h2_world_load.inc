@@ -1939,6 +1939,9 @@ H2_ALIGN static void world_load_body(char const *maps_directory, char const *nam
 	build = calloc(1, offsetof(struct build, shaders) + WORLD_MAXIMUM_SHADERS * sizeof(struct shader));
 	if (!build)
 		return;
+	/* (every step that adds a shader to this build - the decorators' and the
+	water's too - stops at the room it has) */
+	build->shader_room = WORLD_MAXIMUM_SHADERS;
 	page_neutral_reset();
 	/* (the atlases' bitmaps' hardware formats, for those closed as they fill) */
 	h2_world.atlas_hardware = h2_window_calloc(MAXIMUM_ATLASES, texture_cache_hardware_format_size());

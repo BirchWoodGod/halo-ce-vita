@@ -37,6 +37,27 @@ void halo2_mode_material_lightmap(void const *shader, void *pixel_shader, short 
 		h2_material_lightmap_program(extension, ps, ps->final_combiner_constant_0, alpha_tested ? TRUE : FALSE);
 }
 
+/* the environment's specular lightmap pass on a Halo 2 level
+(rasterizer_xbox_environment.c's rasterizer_environment_halo2_specular_
+lightmap_draw): Halo 2's lightmap specular, a fragment program of its own
+(h2_material_specular_program) set for the draw - 0 none (the engine's own
+pass, which draws none for a Halo 2 shader), 1 masked by the blend, 2 its
+mask in the program, the base map wanted in stage 2 and the blend whole;
+and that program taken away after the draw */
+int halo2_mode_material_specular(void const *shader, float bump_scale_u, float bump_scale_v)
+{
+	struct h2_material_extension const *extension;
+
+	if (!halo2_mode_active() || !(extension = h2_material_extension_get(shader)) || !h2_material_specular_wanted(extension))
+		return 0;
+	return h2_material_specular_program(extension, bump_scale_u, bump_scale_v);
+}
+
+void halo2_mode_material_specular_end(void)
+{
+	(void)h2_material_specular_program(NULL, 1.0f, 1.0f);
+}
+
 /* (Halo 3 mode) whether a level's material has its self-illumination added
 after the texture pass (rasterizer_xbox_environment.c rasterizer_environment_glow_*):
 h3_level.c's opaque materials of _h2_material_glow_added_bit, not alpha

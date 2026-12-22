@@ -1917,6 +1917,23 @@ boolean h3_objphys_item_slide(long item_index, struct collision_result const *co
 Spartan's bullet death hands over to the ragdoll 21 (front, chest or head), 46 (front, gut or legs), 16 (left), 14 (back),
 6 (right) updates after the death; NONE: not one (the ragdolls' own rules - AI bodies hold their animation's last pose in
 retail, AN-30, which this build's ragdolls do not follow) */
+#define OP_LYING 32
+static long op_lying[OP_LYING];
+static unsigned long op_lying_next;
+
+/* (ragdolls.c) whether a body that died keeps to its death animation: no ragdoll takes over */
+boolean h3_objphys_no_ragdoll(long object_index)
+{
+	long i;
+
+	for (i = 0; op_on() && op_part(RAGDOLLS) && i < OP_LYING; i++)
+	{
+		if (op_lying[i] == object_index && object_index != 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 short h3_objphys_ragdoll_due(long object_index, char const *animation_name)
 {
 	struct object_datum *object = object_try_and_get(object_index);
@@ -1926,6 +1943,13 @@ short h3_objphys_ragdoll_due(long object_index, char const *animation_name)
 	if (!object || !animation_name || !op_on() || !op_part(RAGDOLLS))
 		return NONE;
 	name = tag_get_name(object->definition_index);
+	/* (AN-46: the multiplayer Elite killed by a round has no ragdoll: he lies as his death leaves him) */
+	if (name && strstr(name, "mp_elite") && (strstr(animation_name, "s_kill") || strstr(animation_name, "s-kill")))
+	{
+		if (!h3_objphys_no_ragdoll(object_index))
+			op_lying[op_lying_next++ % OP_LYING] = object_index;
+		return NONE;
+	}
 	if (!name || !(strstr(name, "cyborg") || strstr(name, "masterchief") || strstr(name, "spartan")))
 		return NONE;
 	kill = strstr(animation_name, "s_kill");

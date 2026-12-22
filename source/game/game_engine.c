@@ -3399,6 +3399,7 @@ static long find_closest_player_index(
 	return best_object_index;
 }
 
+HALO2(extern boolean h2_rules_grenades_by_player_count(void); extern long h2_rules_test_player_count(long player_count);)
 long game_engine_remap_equipment(
 	long equipment_definition_index)
 {
@@ -3461,6 +3462,9 @@ long game_engine_remap_equipment(
 			}
 		}
 
+		/* port: a Halo 2 level's grenades are not thinned out by the
+		number of players (h2_rules.c) */
+		HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 		if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 		{
 			if (real_seed_random(get_global_random_seed_address()) > 0.3f)
@@ -4787,6 +4791,7 @@ static void game_engine_build_lighting(
 	game_engine_hide_flashlight_beams = limits.no_flashlights ? TRUE : FALSE;
 #endif
 
+	HALO2(player_count = (short)h2_rules_test_player_count(player_count);) /* port: (test builds) a bigger game's rules in a small one, h2_rules.c */
 	if (player_count >= 5)
 		SET_FLAG(game_engine_globals.flags, _game_engine_5_or_more_players_bit, TRUE);
 
@@ -10794,6 +10799,8 @@ void game_engine_postspawn_player_update(
 	plasma_grenade_count = plasma_grenade->maximum_count;
 	fragmentation_grenade_count = fragmentation_grenade->maximum_count;
 
+	/* port: nor is what a Halo 2 level's player starts with and carries */
+	HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 	if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 	{
 		fragmentation_grenade_count = 1;

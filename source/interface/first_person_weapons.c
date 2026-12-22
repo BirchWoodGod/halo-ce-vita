@@ -586,7 +586,7 @@ void first_person_weapon_draw(
 			{
 				struct unit_datum *unit= unit_get(unit_index);
 				struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-				struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+				struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 				if (HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index)!=NONE)
 				{
@@ -728,7 +728,7 @@ boolean first_person_weapon_screen_box(
 		{
 			struct unit_datum *unit= unit_get(unit_index);
 			struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 			long animations= HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index);
 
 			if (animations!=NONE)
@@ -795,7 +795,7 @@ short first_person_weapon_get_marker_by_name(
 			director_get_perspective(local_player_index)==_director_perspective_first_person)
 		{
 			struct first_person_weapon *first_person_weapon= first_person_weapon_get(local_player_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 			if (first_person_weapon->weapon_node_remapping_table_valid &&
 				HALO2_ELSE(HALO2_FP_MODEL(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_model.index)!=NONE &&
@@ -995,7 +995,7 @@ struct real_matrix4x3 *first_person_weapon_get_node_matrix(
 		return &first_person_weapon->node_matrices[
 			node_index>=0 && node_index<MAXIMUM_NODES_PER_ANIMATION ? node_index : 0];
 	}
-	weapon_definition = weapon_definition_get(weapon->definition_index);
+	weapon_definition = HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 	animation_graph = animation_graph_definition_get(
 		HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index));
 	match_assert(
@@ -1090,7 +1090,7 @@ static void first_person_weapon_predict(
 	if (first_person_weapon->weapon_index!=NONE)
 	{
 		struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-		struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+		struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 		predicted_resources_precache(&weapon_definition->weapon.predicted_resources);
 	}
@@ -1105,7 +1105,7 @@ static void first_person_weapon_start_interpolation(
 {
 	struct first_person_weapon *first_person_weapon= first_person_weapon_get(local_player_index);
 	struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-	struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+	struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 	struct animation_graph *animation_graph= animation_graph_definition_get(
 		HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index));
 
@@ -1191,7 +1191,7 @@ static void first_person_weapon_set_state(
 	if (new_state!=NONE && first_person_weapon->weapon_index!=NONE)
 	{
 		struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-		struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+		struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 		short animation_type;
 		short interpolation_frame_count;
 
@@ -1235,7 +1235,7 @@ static void first_person_weapon_set_state(
 			first_person_weapon->weapon_index!=NONE)
 		{
 			struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 			struct animation_graph *animation_graph= animation_graph_definition_get(
 				HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index));
 
@@ -1370,7 +1370,7 @@ static void first_person_weapon_build_node_matrices(
 	if (first_person_weapon->weapon_index!=NONE)
 	{
 		struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-		struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+		struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 		struct model *model= model_definition_get(
 			HALO2_ELSE(HALO2_FP_MODEL(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_model.index));
 		struct animation_graph *animation_graph= animation_graph_definition_get(
@@ -1756,7 +1756,7 @@ static void first_person_weapon_message(
 
 			if (weapon->definition_index!=NONE)
 			{
-				struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+				struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 				switch (weapon_definition->weapon.weapon_type)
 				{
@@ -1869,7 +1869,7 @@ static void first_person_weapon_switch_weapons(
 		if (weapon_index!=NONE)
 		{
 			struct weapon_datum *weapon= weapon_get(weapon_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 			if (HALO2_ELSE(HALO2_FP_MODEL(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_model.index)!=NONE &&
 				HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), weapon_definition->weapon.interface_definition.first_person_animations.index)!=NONE)
@@ -2012,7 +2012,7 @@ static void first_person_weapon_next_state(
 		case _first_person_weapon_state_shotgun_enter_reload:
 		{
 			struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 			if (weapon_definition->weapon.weapon_type==_weapon_type_shotgun &&
 				first_person_weapon->shotgun_reload_type==_shotgun_reload_type_first_and_last_round)
@@ -2032,7 +2032,7 @@ static void first_person_weapon_next_state(
 		case _first_person_weapon_state_reload_while_full:
 		{
 			struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 			if (weapon_definition->weapon.weapon_type!=_weapon_type_shotgun ||
 				!first_person_weapon->shotgun_reload_type ||
@@ -2083,7 +2083,7 @@ static void first_person_weapon_update(
 	{
 		struct unit_datum *unit= unit_get(first_person_weapon->unit_index);
 		struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
-		struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+		struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 		struct animation_graph *animation_graph;
 		long sound_definition_index;
 		short animation_update_result;
@@ -2433,7 +2433,7 @@ static void weapon_play_first_person_weapon_sound(
 	if (weapon_index!=NONE && message_type!=NONE && weapon_try_and_get(weapon_index))
 	{
 		struct weapon_datum *weapon= weapon_get(weapon_index);
-		struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+		struct weapon_definition *weapon_definition= HALO2_ELSE(HALO2_FIRST_PERSON_DEFINITION(weapon), weapon_definition_get((weapon)->definition_index));
 
 		if (HALO2_ELSE(HALO2_FP_ANIMATIONS(weapon_definition, weapon->object.parent_object_index), weapon_definition->weapon.interface_definition.first_person_animations.index)!=NONE)
 		{

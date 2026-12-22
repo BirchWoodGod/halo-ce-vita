@@ -496,7 +496,7 @@ void h2_dual_fp_pose(long unit_index)
 		dual_fp[local].weapon_index = NONE;
 		return;
 	}
-	definition = weapon_definition_get(weapon->definition_index);
+	definition = HALO2_FIRST_PERSON_DEFINITION(weapon);
 	model_index = h2_fp_model(definition, unit_index);
 	graph_index = h2_fp_animations(definition, unit_index);
 	if (model_index == NONE || graph_index == NONE)

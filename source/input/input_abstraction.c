@@ -322,6 +322,7 @@ static void keyboard_controls_update(
 	long control_index;
 	long x, y;
 
+	HALO2({ extern unsigned long halo2_mode_controls_keyboard(short, unsigned long, boolean); /* port: Halo 2 and Halo 3 modes' own actions' keys given to the game's controls (halo2_mode.c; the controller's own switch weapon button, keyboard_game_controls' fourth, told apart from them); Halo's own as they are */ held = halo2_mode_controls_keyboard((short)controller_index, held, state->buttons[3] != 0); })
 	/* (controls.vehicle_secondary_fire, when it has a key: in a vehicle's
 	seat the grenade control, a vehicle's secondary fire, is its key's and
 	not the grenade key's) */

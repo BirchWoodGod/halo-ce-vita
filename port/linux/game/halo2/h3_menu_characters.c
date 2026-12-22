@@ -1100,6 +1100,12 @@ static float pixel_setting(char const *name, float fallback)
 	return value && *value ? (float)atof(value) : fallback;
 }
 
+/* (the device's shader check) the characters' fragment program */
+char const *h3_menu_character_pass_source(void)
+{
+	return character_fragment_source;
+}
+
 static boolean pixel_light_on(void)
 {
 	static int on = -1;

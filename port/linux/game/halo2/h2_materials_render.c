@@ -16,17 +16,13 @@ incident direction's squared length, written as Halo 2's accuracy a):
 
     c' = c + c * a(N.L - Lz)        (Halo 2: R0 = T3 + T3*SIGNED(D1a))
 
-The specular lightmap pass (t0 the bump map, t1 the lightmap, t2 the eye
-vector's cube, t3 the incident direction's), added over the diffuse pass
-times its alpha (the specular mask):
-
-    R = 2(N.L)(N.E) - L.E
-    s = 8 * c * specular colour * R^8 (dull R^4, shiny 2R^8 - 1) * brightness
-    (4 * c here: this engine's lightmaps are twice Halo 2's)
+The specular lightmap pass is a fragment program of its own (bgfx's device
+alone: specular_fragment_source below), Halo 2's lightmap specular as its
+lightmap passes draw it in the Master Chief Collection's files.
 
 Costs (each pixel of a Halo 2 surface, the desktop's tier): the lightmap
 pass 4 combiner stages instead of 2, one more texture read (the bump map);
-the specular pass a fifth full-screen-ish pass of 7 stages, 4 reads.
+the specular pass one more pass over the level's surfaces, 3 reads.
 */
 
 /* ---------- headers */
@@ -84,10 +80,6 @@ enum
 #define OUT_CD(r) ((unsigned long)(r))
 #define OUT_SUM(r) ((unsigned long)(r) << 8)
 
-/* Halo 2's $lightmap_specular_brightness (an extern of its passes, not in
-any tag the H2EK has): chosen against MCC's Zanzibar (HALO_H2_SPECULAR) */
-#define H2_SPECULAR_BRIGHTNESS 0.12f
-
 /* the models' specular: Halo 2's object light pass (H2EK shaders\
 shader_passes\light_response\default_light_combined_tex, read for its
 field names and combiner program) is the light's specular colour times the
@@ -134,17 +126,6 @@ HALO_H2_MODEL_ENV_PASS) */
 #define H2_MODEL_ENVIRONMENT_PASS_GAIN 1.0f
 
 /* ---------- private code */
-
-static unsigned long grey_pixel32(float value)
-{
-	long v = (long)(value * 255.0f + 0.5f);
-
-	if (v < 0)
-		v = 0;
-	if (v > 255)
-		v = 255;
-	return ((unsigned long)v << 16) | ((unsigned long)v << 8) | (unsigned long)v | ((unsigned long)v << 24);
-}
 
 /* ---------- public code */
 
@@ -278,75 +259,147 @@ boolean h2_material_lightmap_program(
 	return TRUE;
 }
 
+/* Halo 2's lightmap specular, as the lightmap passes of the Master Chief
+Collection's maps compute it (shaders\shader_passes\lightmap\lightmap_tex_
+detail and lightmap_tex, their pixel programs and the vertex program
+lightmap_perpixel_tex_detail, read from the map):
+
+	R = sat(2((N.I)(N.E) - (I.E)/2))    N the bump map's normal, I the
+	    lightmap's incident direction, E one direction for the whole frame
+	    (the vertex program turns a frame constant into each vertex's
+	    tangent space: the camera's back vector, not each vertex's eye
+	    vector)
+	curve: R^8, dull R^2, shiny 2R^8 - 1    (the shader's lightmap type)
+	mask = sat(max((2a - 1) base.a, 0) x base.a x brightness)    a the
+	    incident light's directionality |I|, base.a the base map's alpha
+	    (once in the passes without a detail map), brightness the
+	    shader's own lightmap specular brightness
+	specular = min(1, 2 curve x min(1, 2 mask x sat(2 L c)))    L the
+	    lightmap's texel, c the shader's specular colour
+
+added over the lit surface. The varyings are the engine's specular lightmap
+vertex program's: T0 the bump map's coordinates, T1 the lightmap's, T2 the
+eye vector and T3 the incident direction in tangent space (its squared
+length a: h2_level.c writes it at the square root). The pass gives that
+vertex program an eye point far behind the camera, so T2 is the camera's
+back vector. tex0 the bump map, tex1 the lightmap, tex2 the base map (its
+coordinates the bump's over the bump's scale). h2u[1] the specular colour
+and the brightness, h2u[2] the curve (_h2_lightmap_type_*), the mask (0 the
+blend's - the destination alpha, 1 the base's alpha, 2 the base's twice)
+and a test view (HALO_H2_SPECULAR_VIEW: 1 E, 2 R, 3 the mask), h2u[3] one
+over the bump's scale. The shiny curve below zero draws nothing (the pass
+is added) */
+static char const specular_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 h2u[4];\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 n = 2.0 * texture(tex0, xT0.xy * texture_scale[0].xy).rgb - 1.0;\n"
+	"	vec3 l = clamp(texture(tex1, xT1.xy * texture_scale[1].xy).rgb, 0.0, 1.0);\n"
+	"	float base = texture(tex2, xT0.xy * h2u[3].xy * texture_scale[2].xy).a;\n"
+	"	float a = clamp(dot(xT3.xyz, xT3.xyz), 0.0, 1.0);\n"
+	"	vec3 i = xT3.xyz * inversesqrt(max(dot(xT3.xyz, xT3.xyz), 0.000001));\n"
+	"	vec3 e = xT2.xyz * inversesqrt(max(dot(xT2.xyz, xT2.xyz), 0.000001));\n"
+	"	float r = clamp(2.0 * (dot(n, i) * dot(n, e) - 0.5 * dot(i, e)), 0.0, 1.0);\n"
+	"	float r2 = r * r, r8 = r2 * r2 * r2 * r2;\n"
+	"	float curve = h2u[2].x > 2.5 ? clamp(2.0 * r8 - 1.0, 0.0, 1.0) : h2u[2].x > 1.5 ? r2 : r8;\n"
+	"	float mask = max(2.0 * a - 1.0, 0.0);\n"
+	"	if (h2u[2].y > 0.5) mask = max(mask * base, 0.0);\n"
+	"	if (h2u[2].y > 1.5) mask *= base;\n"
+	"	mask = clamp(mask * h2u[1].a, 0.0, 1.0);\n"
+	"	vec3 s = min(2.0 * mask * clamp(2.0 * l * h2u[1].rgb, 0.0, 1.0), vec3(1.0));\n"
+	"	fragment_color = vec4(min(2.0 * curve * s, vec3(1.0)), 1.0);\n"
+	"	if (h2u[2].z > 2.5) fragment_color = vec4(vec3(mask), 1.0);\n"
+	"	else if (h2u[2].z > 1.5) fragment_color = vec4(vec3(r), 1.0);\n"
+	"	else if (h2u[2].z > 0.5) fragment_color = vec4(0.5 + 0.5 * e, 1.0);\n"
+	"}\n";
+
+/* (the pass's program, for a device's check that it compiles for it) */
+char const *h2_material_specular_source(
+	void)
+{
+	return specular_fragment_source;
+}
+
 /* whether the specular lightmap pass draws Halo 2's specular for this
-shader (the desktop's tier, a specular colour) */
+shader: the full tier, a specular colour, a lightmap type, a template whose
+pass has a specular term, and bgfx's device (OpenGL's draws none, as
+before). HALO_H2_SPECULAR_OLD=1: none anywhere, the look before it */
 boolean h2_material_specular_wanted(
 	struct h2_material_extension const *extension)
 {
-	return extension && (extension->flags & _h2_material_specular_bit) &&
+	extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+	extern int halo_custom_fragment_bgfx;
+	static int old = -1;
+
+	if (old < 0)
+	{
+		char const *setting = getenv("HALO_H2_SPECULAR_OLD");
+
+		old = setting && atoi(setting) != 0;
+	}
+	return !old && halo_custom_fragment_program && halo_custom_fragment_bgfx && extension &&
+		(extension->flags & _h2_material_specular_bit) && !(extension->flags & _h2_material_specular_masked_out_bit) &&
 		extension->lightmap_type != _h2_lightmap_type_none && h2_materials_tier() == _h2_materials_full;
 }
 
-/* the specular lightmap pass's program for it */
-void h2_material_specular_program(
+/* the specular lightmap pass's program set for it, the bump map's scale
+given: 1 its mask the blend's (the destination alpha), 2 the base map's
+alpha read in the program (the blend whole); extension NULL: the device's
+own programs again */
+int h2_material_specular_program(
 	struct h2_material_extension const *extension,
-	void *pixel_shader)
+	float bump_scale_u,
+	float bump_scale_v)
 {
-	struct pixel_shader_definition *ps = (struct pixel_shader_definition *)pixel_shader;
-	static float brightness = -1.0f;
+	extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+	static float uniforms[3][4];
+	static int view = -1;
+	unsigned long colour;
+	int mask;
 
-	if (brightness < 0.0f)
+	if (!halo_custom_fragment_program)
+		return 0;
+	if (!extension)
 	{
-		char const *setting = getenv("HALO_H2_SPECULAR");
+		halo_custom_fragment_program(NULL, NULL, 0);
+		return 0;
+	}
+	if (view < 0)
+	{
+		char const *setting = getenv("HALO_H2_SPECULAR_VIEW");
 
-		brightness = setting ? (float)atof(setting) : H2_SPECULAR_BRIGHTNESS;
+		view = setting ? atoi(setting) : 0;
 	}
-	memset(ps, 0, sizeof(*ps));
-	ps->texture_modes = 0x00018C21;
-	ps->combiner_count = 7 | 0x1000;
-	/* r0 = N.L, r1 = N.E */
-	ps->rgb_inputs[0] = INPUTS(IN_T0 | MAP_EXPAND, IN_T3 | MAP_EXPAND, IN_T0 | MAP_EXPAND, IN_T2 | MAP_EXPAND);
-	ps->rgb_outputs[0] = OUT_AB_DOT | OUT_CD_DOT | OUT_AB(IN_R0) | OUT_CD(IN_R1);
-	/* t3 = L.E; r0.a = (N.L)(N.E) */
-	ps->rgb_inputs[1] = INPUTS(IN_T3 | MAP_EXPAND, IN_T2 | MAP_EXPAND, IN_ZERO, IN_ZERO);
-	ps->rgb_outputs[1] = OUT_AB_DOT | OUT_AB(IN_T3);
-	ps->alpha_inputs[1] = INPUTS(IN_R0 | MAP_SIGNED, IN_R1 | MAP_SIGNED, IN_ZERO, IN_ZERO);
-	ps->alpha_outputs[1] = OUT_AB(IN_R0);
-	/* r1.a = R = 2((N.L)(N.E) - L.E / 2) */
-	ps->alpha_inputs[2] = INPUTS(IN_R0 | IN_ALPHA | MAP_SIGNED, IN_ONE, IN_T3 | MAP_SIGNED_NEGATE, IN_HALF);
-	ps->alpha_outputs[2] = OUT_SUM(IN_R1) | OUT_SCALE_2;
-	/* r1.a = R^2 (R below 0: none); r0 = 2 c (specular colour): Halo 2's
-	4, over a lightmap twice this engine's (Halo 2's diffuse is 2 c T, this
-	engine's c T) */
-	ps->alpha_inputs[3] = INPUTS(IN_R1 | IN_ALPHA, IN_R1 | IN_ALPHA, IN_ZERO, IN_ZERO);
-	ps->alpha_outputs[3] = OUT_AB(IN_R1);
-	ps->rgb_inputs[3] = INPUTS(IN_T1, IN_C0, IN_ZERO, IN_ZERO);
-	ps->rgb_outputs[3] = OUT_AB(IN_R0) | OUT_SCALE_2;
-	ps->constant_0[3] = extension->specular_color;
-	/* R^4 */
-	ps->alpha_inputs[4] = INPUTS(IN_R1 | IN_ALPHA, IN_R1 | IN_ALPHA, IN_ZERO, IN_ZERO);
-	ps->alpha_outputs[4] = OUT_AB(IN_R1);
-	/* R^8 (dull: R^4; shiny: 2R^8 - 1) */
-	switch (extension->lightmap_type)
-	{
-	case _h2_lightmap_type_dull:
-		break;
-	case _h2_lightmap_type_shiny:
-		ps->alpha_inputs[5] = INPUTS(IN_R1 | IN_ALPHA, IN_R1 | IN_ALPHA, IN_HALF, IN_MINUS_ONE);
-		ps->alpha_outputs[5] = OUT_SUM(IN_R1) | OUT_SCALE_2;
-		break;
-	default:
-		ps->alpha_inputs[5] = INPUTS(IN_R1 | IN_ALPHA, IN_R1 | IN_ALPHA, IN_ZERO, IN_ZERO);
-		ps->alpha_outputs[5] = OUT_AB(IN_R1);
-		break;
-	}
-	/* r0 = 2 r0 R^n */
-	ps->rgb_inputs[6] = INPUTS(IN_R0, IN_R1 | IN_ALPHA, IN_ZERO, IN_ZERO);
-	ps->rgb_outputs[6] = OUT_AB(IN_R0) | OUT_SCALE_2;
-	/* (times the brightness; its alpha R^n: nothing drawn where it is 0) */
-	ps->final_combiner_inputs_abcd = INPUTS(IN_R0, IN_C0, IN_ZERO, IN_ZERO);
-	ps->final_combiner_inputs_efg = INPUTS(IN_ZERO, IN_ZERO, IN_R1 | IN_ALPHA, IN_ZERO);
-	ps->final_combiner_constant_0 = grey_pixel32(brightness);
+	colour = extension->specular_color;
+	mask = (extension->flags & _h2_material_specular_mask_double_bit) ? 2 :
+		(extension->flags & _h2_material_specular_mask_base_bit) ? 1 : 0;
+	uniforms[0][0] = ((colour >> 16) & 255) / 255.0f;
+	uniforms[0][1] = ((colour >> 8) & 255) / 255.0f;
+	uniforms[0][2] = (colour & 255) / 255.0f;
+	/* (a shader with no brightness read: the field's default, 1) */
+	uniforms[0][3] = (extension->flags & _h2_material_specular_brightness_bit) ? ((colour >> 24) & 255) / 64.0f : 1.0f;
+	uniforms[1][0] = (float)extension->lightmap_type;
+	uniforms[1][1] = (float)mask;
+	uniforms[1][2] = (float)view;
+	uniforms[1][3] = 0.0f;
+	uniforms[2][0] = bump_scale_u > 0.0f ? 1.0f / bump_scale_u : 1.0f;
+	uniforms[2][1] = bump_scale_v > 0.0f ? 1.0f / bump_scale_v : 1.0f;
+	uniforms[2][2] = uniforms[2][3] = 0.0f;
+	halo_custom_fragment_program(specular_fragment_source, &uniforms[0][0], 3);
+	return mask > 0 || view > 0 ? 2 : 1;
 }
 
 /* ---------- models: the per-pixel pass */

@@ -505,6 +505,11 @@ static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE }
 port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, alone. The rows
 after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
 enum { H3M_MAIN_FIRST = 1 };
+/* (the rows listed: MATCHMAKING and THEATER are left off - no Xbox LIVE and no film list here, so each only led to a
+screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's) */
+static short const h3m_main_shown[] = { 0, 1, 3, 4 };
+/* (SWITCH LOBBY's rows, the same two left off: the lobbies' numbers) */
+static short const h3m_lobbies_shown[] = { 0, 2, 3 };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
@@ -2267,6 +2272,22 @@ static void legend_read(struct h3_cache *cache, struct h3m_raw *raw, unsigned lo
 		{
 			wide_from_utf8(screen->legend_text, H3M_TEXT, h3m.string_data + h3m.strings[k].offset);
 			screen->legend_present = TRUE;
+			if (getenv("HALO_H3_MENU_LOG"))
+			{
+				/* (its words, each button picture as its character's number) */
+				char words[H3M_TEXT * 2];
+				long n = 0, c;
+
+				for (c = 0; screen->legend_text[c] && n < (long)sizeof(words) - 8; c++)
+				{
+					if (screen->legend_text[c] >= 0x20 && screen->legend_text[c] < 0x7F)
+						words[n++] = (char)screen->legend_text[c];
+					else
+						n += snprintf(words + n, 8, "<%04X>", (unsigned)screen->legend_text[c]);
+				}
+				words[n] = 0;
+				platform_log("h3 menu: legend \"%s\"", words);
+			}
 			break;
 		}
 	}
@@ -3855,13 +3876,13 @@ static short screen_row_count(short screen)
 {
 	switch (screen)
 	{
-	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_items);
+	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_shown);
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
-	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_switch_lobbies);
+	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
 	case _h3m_screen_dialog: return 2;
 	case _h3m_screen_browser: return (short)h3o.listed_count;
@@ -3980,7 +4001,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	{
 	case _h3m_screen_main:
 		/* (the main menu's strings, ui\halox\main_menu\strings, by the datasource's names) */
-		memcpy(out, h3m.main_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 32));
+		memcpy(out, h3m.main_texts[h3m_main_shown[row]], sizeof(wchar_t) * (size_t)MIN(size, 32));
 		out[size - 1] = 0;
 		/* (RESUME SOLO GAME once the campaign has a mission started: the 360's own string) */
 		if (row == 0 && h3p.solo_saved && !string_by_text("RESUME SOLO GAME", out, size) && !string_by_text("Resume Solo Game", out, size))
@@ -4084,7 +4105,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		out[size - 1] = 0;
 		break;
 	case _h3m_screen_switch_lobby:
-		wide_from_ascii(out, size, h3m_switch_lobbies[row][0]);
+		wide_from_ascii(out, size, h3m_switch_lobbies[h3m_lobbies_shown[row]][0]);
 		break;
 	case _h3m_screen_network:
 		wide_from_ascii(out, size, h3m_networks[row]);
@@ -4536,6 +4557,62 @@ static short text_font(short font, wchar_t const *text)
 	return NONE;
 }
 
+/* a legend as the device in use shows it: the controller's button pictures
+as they are, and while the prompts show the keyboard's keys, each picture the
+key that presses it in the menus - "[Enter] Select   [Backspace] Back" -, the
+HUD's own answer for a button's key (input_abstraction_port_icon_key: the
+font's U+E100 to U+E103 are A, B, X and Y, the HUD's first four icons); Start
+(U+E10C) is F2, its key in the menus (xinput_sdl.c's keyboard_gamepad). The
+keys in square brackets, or in round ones or bare where the legend's font has
+no such character (the legend stays in Halo 3's font). The text itself with
+nothing to change, else out */
+static wchar_t const *legend_keys(wchar_t const *text, wchar_t *out, long size, short font)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	int halo_keyboard_prompts(void);
+	static wchar_t const brackets[3][2] = { { L'[', L']' }, { L'(', L')' }, { 0, 0 } };
+	wchar_t const *in;
+	long n, k, style;
+
+	if (!halo_keyboard_prompts())
+		return text;
+	for (style = 0; style < 3; style++)
+	{
+		n = 0;
+		for (in = text; *in && n < size - 3; in++)
+		{
+			wchar_t key[40];
+
+			key[0] = 0;
+			if (*in >= 0xE100 && *in <= 0xE103)
+				input_abstraction_port_icon_key(0, (short)(*in - 0xE100), TRUE, key, NUMBEROF(key));
+			else if (*in == 0xE10C)
+				key[0] = L'[', key[1] = L'F', key[2] = L'2', key[3] = L']', key[4] = 0;
+			if (!key[0])
+			{
+				out[n++] = *in;
+				continue;
+			}
+			/* (the key's name between its brackets) */
+			if (brackets[style][0])
+				out[n++] = brackets[style][0];
+			for (k = 1; key[k] && key[k + 1] && n < size - 2; k++)
+				out[n++] = key[k];
+			if (brackets[style][1])
+				out[n++] = brackets[style][1];
+		}
+		out[n] = 0;
+		/* (every character in the legend's own font: this style) */
+		for (k = 0; out[k] && (out[k] == ' ' || out[k] == '\n' || h3_font_has(font, out[k])); k++)
+			;
+		if (!out[k])
+			break;
+		if (getenv("HALO_H3_MENU_LOG"))
+			platform_log("h3 menu: legend keys: font %d has no U+%04X", (int)font, (unsigned)out[k]);
+	}
+	return out;
+}
+
 /* text in the frame's bounds (top, left, bottom, right) moved by offset: Halo 3's font of
 the widget's (flags: justification, uppercase, drop shadow, wrapping), argb its colour */
 static void text_draw(wchar_t const *source, short const *bounds, float const *offset, float const *argb, unsigned long flags, short font_id)
@@ -4805,9 +4882,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				}
 			}
 			else if (which == _h3m_screen_switch_lobby)
-				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[focus][1]);
+				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[h3m_lobbies_shown[focus]][1]);
 			else if (which == _h3m_screen_network && focus == H3M_NETWORK_LOCAL)
-				wide_from_ascii(text, H3M_TEXT, "Play only on this Xbox 360 console. Up to 4 players may play splitscreen.");
+				wide_from_ascii(text, H3M_TEXT, "Play on this computer only.");
 			/* (System Link's descriptions, the disc's: the row's, HOST GAME's, FIND GAME...'s) */
 			else if (which == _h3m_screen_network && focus == 1)
 			{
@@ -5091,6 +5168,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 	/* the legend (A Select  B Back): its text at the button key's place */
 	if (screen->legend_present)
 	{
+		wchar_t legend_shown[H3M_TEXT + 64];
+		short legend_font;
 		float animation[4], offset[2], argb[4];
 		short bounds[4];
 
@@ -5099,7 +5178,13 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			bounds[3] = H3M_FRAME_WIDTH;
 		widget_state(screen->legend.animation, FALSE, animation, offset);
 		text_color(&screen->legend, animation, argb);
-		text_draw(screen->legend_text, bounds, offset, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
+		/* (the keys in the font the legend with its pictures is drawn in: the body text's where
+		the legend's own has no button pictures - its own would draw the keys' words in another face) */
+		legend_font = text_font(screen->legend.font, screen->legend_text);
+		if (legend_font == NONE)
+			legend_font = screen->legend.font;
+		text_draw(legend_keys(screen->legend_text, legend_shown, NUMBEROF(legend_shown), legend_font), bounds, offset, argb,
+			screen->legend.flags | FLAG(3) | FLAG(18), legend_font);
 	}
 }
 
@@ -5251,7 +5336,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		wchar_t text[H3M_TEXT];
 		/* (round 23: as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
 		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
-		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
+		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
 			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
 			(which != _h3m_screen_network || row != 0) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
 			h3_net_mode() != H3_NET_JOINED) && (which != _h3m_screen_browser || (h3o.listed[row].open && h3o.listed[row].compatible)) &&
@@ -6521,7 +6606,14 @@ MODE, Local focused) */
 static void lobby_row_open(boolean switching, short lobby)
 {
 	if (switching)
-		screen_open(_h3m_screen_switch_lobby, lobby);
+	{
+		short row;
+
+		/* (its own lobby's row focused) */
+		for (row = 0; row < (short)NUMBEROF(h3m_lobbies_shown) - 1 && h3m_lobbies_shown[row] != lobby; row++)
+			;
+		screen_open(_h3m_screen_switch_lobby, row);
+	}
 	else
 		screen_open(_h3m_screen_network, H3M_NETWORK_LOCAL);
 }
@@ -6804,7 +6896,7 @@ static boolean accept(void)
 			main_set_map_name(level);
 			break;
 		}
-		focus = (short)(focus - H3M_MAIN_FIRST);
+		focus = (short)(h3m_main_shown[focus] - H3M_MAIN_FIRST);
 		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_lobby_campaign, _h3m_lobby_start);
 		else if (focus == _h3m_main_custom_games)
@@ -6912,7 +7004,7 @@ static boolean accept(void)
 		accepted = FALSE;
 		break;
 	case _h3m_screen_switch_lobby:
-		lobby_switch(focus);
+		lobby_switch(h3m_lobbies_shown[focus]);
 		break;
 	case _h3m_screen_network:
 		accepted = h3o_network_accept(focus);

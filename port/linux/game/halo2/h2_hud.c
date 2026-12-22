@@ -3785,6 +3785,19 @@ static boolean h2_hud_prompt_names(void)
 	return value && atoi(value) != 0;
 }
 
+/* the dual wield line's button: the switch weapon button, drawn as the
+player's own, or the keyboard's own left hand key while the prompts show
+keys (halo2_mode.c) */
+static short h2_hud_prompt_player;
+
+static wchar_t const *h2_hud_dual_button(short local_player_index)
+{
+	boolean halo2_mode_controls_dual_prompt(short local_player_index, wchar_t *text, long count);
+	static wchar_t key[40];
+
+	return halo2_mode_controls_dual_prompt(local_player_index, key, NUMBEROF(key)) ? key : L"%rotate-weapons";
+}
+
 static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
 {
 	boolean after_button = buttons;
@@ -3801,7 +3814,12 @@ static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolea
 			if (!after_button)
 				after_button = TRUE;
 			else
-				h2_hud_ascii_append(out, out_count, c == 0xE449 || c == 0xE46A ? "%rotate-weapons" : "%action");
+			{
+				if (c == 0xE449 || c == 0xE46A)
+					h2_hud_wide_append(out, out_count, h2_hud_dual_button(h2_hud_prompt_player));
+				else
+					h2_hud_ascii_append(out, out_count, "%action");
+			}
 			continue;
 		}
 		if (!after_button)
@@ -3871,6 +3889,7 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 	{
 		return FALSE;
 	}
+	h2_hud_prompt_player = local_player_index;
 	object_index = player->action_object_index;
 	switch (player->action_result)
 	{
@@ -3903,7 +3922,9 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 	out = tails[local_player_index];
 	/* (our dual wield line: "Hold <switch weapon> to dual wield <name>") */
 	dual_words[0] = 0;
-	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold %rotate-weapons ");
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold ");
+	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_button(local_player_index));
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
 	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_wield_words());
 	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
 	/* (the map's line: with a weapon the left hand could take, its

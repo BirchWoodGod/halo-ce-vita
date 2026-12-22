@@ -19,6 +19,8 @@ the lobby on, for the machines still in it.
 #include "models/model_definitions.h"
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -43,7 +45,7 @@ int bots_player_is_bot(long player_index);
 /* ---------- constants */
 
 #define H3_APPEARANCE_KIT_BIPED "characters\\cyborg_mp\\cyborg_mp"
-#define H3_APPEARANCE_ELITE_BIPED "h3\\characters\\mp_sangheili"
+#define H3_APPEARANCE_ELITE_BIPED "h3\\characters\\mp_elite"
 
 enum
 {
@@ -394,6 +396,36 @@ boolean h3_appearance_player_model(long definition_index)
 		}
 	}
 	return (definition_index == known[0] && made[0]) || (definition_index == known[1] && made[1]);
+}
+
+/* (first_person_weapons.c, h2_dual_fp.c) a held weapon's definition as its holder sees it in first person: an Elite's
+copy names the weapon's second first-person set, his own arms and the graph made for them (h3_weapons.c). The copies go
+round, more of them than a frame's weapons */
+struct weapon_definition *h3_first_person_definition(struct weapon_datum const *weapon)
+{
+	enum { COPIES = 16 };
+	static struct weapon_definition copies[COPIES];
+	static int next;
+	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index), *copy;
+	struct object_datum const *holder;
+	long model, animations;
+
+	if (halo2_mode_game() != 3)
+		return definition;
+	model = definition->weapon.port_elite_first_person_model;
+	animations = definition->weapon.port_elite_first_person_animations;
+	if (!model || model == NONE || !animations || animations == NONE || weapon->object.parent_object_index == NONE ||
+		!(holder = object_try_and_get(weapon->object.parent_object_index)) || holder->object.type != _object_type_biped ||
+		holder->definition_index != tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED))
+	{
+		return definition;
+	}
+	copy = &copies[next];
+	next = (next + 1) % COPIES;
+	*copy = *definition;
+	copy->weapon.interface_definition.first_person_model.index = model;
+	copy->weapon.interface_definition.first_person_animations.index = animations;
+	return copy;
 }
 
 /* a region of a made model (h3_players.inc: named as the map's model names it): the part of the appearance it wears,

@@ -9,8 +9,8 @@ online library calls through their stub tables.
 
 Each service has one header here (delta_titles.h, delta_identity.h, ...).
 Where the service exists today (titles, identity, sessions and the game
-list, content checks, presence, social, the playlists FIND GAME lists) its
-calls read the real thing; every other call returns DELTA_SERVICE_NOT_YET,
+list, content checks, presence, social, game files, the playlists FIND GAME
+lists) its calls read the real thing; every other call returns DELTA_SERVICE_NOT_YET,
 and delta_service_not_yet() says, in a line a player can read, what is
 coming. docs/delta/services.md lists them.
 

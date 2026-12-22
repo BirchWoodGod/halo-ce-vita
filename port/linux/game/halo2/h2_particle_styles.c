@@ -48,6 +48,9 @@ enum
 caller's own - rasterizer_xbox_transparent_geometry.c's Halo 2 distortion
 particles; NULL elsewhere, and they are not drawn) */
 void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count) = NULL;
+/* (set by bgfx's device, d3d8_bgfx.inl: a pass of Halo 2's that is bgfx's
+alone asks it - h2_materials_render.c's lightmap specular) */
+int halo_custom_fragment_bgfx = 0;
 
 /* ---------- private code */
 
