@@ -51,6 +51,7 @@ short h3_net_seconds_to_start(void) { return NONE; }
 boolean h3_net_game_get(struct h3_net_game *game) { (void)game; return FALSE; }
 void h3_net_update(void) {}
 void h3_net_menu_loading(void) {}
+void h3_net_outside_game_keep(void) {}
 boolean h3_net_lobby_kept(boolean *forge) { (void)forge; return FALSE; }
 void h3_net_lobby_forge(boolean forge) { (void)forge; }
 int h3_net_bots_hosted(void) { return 0; }
@@ -739,6 +740,29 @@ boolean h3_net_game_get(struct h3_net_game *out)
 	out->time_limit = game->variant_options.time_limit;
 	out->no_friendly_fire = game->variant_options.friendly_fire == _friendly_fire_off;
 	return TRUE;
+}
+
+/* (halo2_mode.c, this engine's main menu up in Halo 3 mode) a game this machine joined past the front end - this
+engine's game list, an address, a test - is back in its host's lobby between two games: kept as a lobby joined from
+the front end is, so that Halo 3's lobby comes up for it. Before, no lobby was known here, the front end's level was not
+loaded over the connection, and this engine's own lobby was shown until the next game */
+void h3_net_outside_game_keep(void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+
+	if (h3n.mode != H3_NET_NONE || !client || global_network_game_server_get() ||
+		game_connection() != _game_connection_network_client || network_game_client_get_state(client, NULL) < 2)
+	{
+		return;
+	}
+	memset(&h3n, 0, sizeof(h3n));
+	h3n.mode = H3_NET_JOINED;
+	h3n.connection = _game_connection_network_client;
+	h3n.join_time = h3n.since = system_milliseconds();
+	h3n.said_count = h3n.said_players = NONE;
+	/* (joined, its player added, before the front end knew of it) */
+	h3n.join_initiated = h3n.player_added = TRUE;
+	platform_log("h3 net: a game joined past the front end: its lobby kept");
 }
 
 void h3_net_menu_loading(void)
