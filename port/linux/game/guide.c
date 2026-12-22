@@ -5541,6 +5541,11 @@ static char const *voice_help(short setting)
 		return "The microphone isn't allowed. You can still listen.";
 	if (setting == _setting_voice_chat && voice_microphone() == _voice_microphone_missing)
 		return "No microphone found. You can still listen.";
+	/* (what voice is, under the rows that turn it on and pick who hears:
+	a volume's row needs no line, and this one read as if it were about
+	the volume) */
+	if (setting != _setting_voice_chat && setting != _setting_voice_channel)
+		return "";
 	return "Nothing is recorded.";
 }
 
