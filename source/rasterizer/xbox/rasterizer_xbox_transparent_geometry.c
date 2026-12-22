@@ -1929,7 +1929,7 @@ void rasterizer_transparent_geometry_group_draw(
 									pixel_shader.rgb_inputs[0] = 0x08050000;
 									pixel_shader.rgb_outputs[0] = 0x000000C0;
 									combiner_index = 1;
-								}
+								} HALO2(if (TEST_FLAG(shader_effect->flags, 14) && !uses_nonlinear_tint && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { /* port: a Halo 2 additive tint (the level builder's flag: h2_effects.c) - the texel times the colour, plus its fourth power times what the colour leaves: a bright texel white whatever the colour */ pixel_shader.rgb_inputs[0] = 0x08080000; pixel_shader.rgb_outputs[0] = 0x000000D0; pixel_shader.rgb_inputs[1] = 0x0D0D0000; pixel_shader.rgb_outputs[1] = 0x000000D0; pixel_shader.rgb_inputs[2] = 0x08050D25; pixel_shader.rgb_outputs[2] = 0x00000C00; combiner_index = 3; })
 
 								if (secondary_map_active)
 								{

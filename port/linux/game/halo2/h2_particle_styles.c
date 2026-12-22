@@ -169,6 +169,15 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 	return 1;
 }
 
+/* whether h2_effects.c wrote the particle */
+int h2_particle_marked(void const *definition)
+{
+	unsigned long mark;
+
+	memcpy(&mark, (unsigned char const *)definition + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE;
+}
+
 int h2_particle_style_vertical(void const *definition)
 {
 	unsigned char const *p = (unsigned char const *)definition;
@@ -301,10 +310,15 @@ smoke: dark, fading in and out, where it was drawn white and opaque: this
 engine's renderer had never read them). render_particles.c's HALO2 line
 asks for each particle drawn: its definition, its shader's framebuffer
 blend, its age and life; scale, fade and the colour (a, r, g, b) changed
-when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
-particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
-Halo 2 particle, 0 none (build10) */
+when it answers 1. A Halo 2 level: every particle, its size too (a grenade's
+burst, its fire and its smoke each start small, swell and go: drawn at their
+largest and brightest for all of their lives they were white walls that
+stayed). A Halo 3 one: the alpha-blended particles (blend 0: smoke, dust,
+steam), without the size. HALO_H2_PARTICLE_LIFE: 1 the alpha-blended ones,
+"all" every one, 0 none; HALO_H2_PARTICLE_LIFE_SIZE: 1 with the size, 0
+without */
 unsigned char h2_rules_level(void);
+int h2_particle_rules(void);   /* (h2_particle_draw.c) */
 #include <strings.h>
 int h2_particle_style_grows(void const *definition)
 {
@@ -316,13 +330,12 @@ int h2_particle_style_grows(void const *definition)
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_GROWS) && !(setting && !strcmp(setting, "0"));
 }
 
-/* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
-#define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
 
 int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
 {
 	static int mode = -1, size = -1;
 	float unscaled = 1.0f;
+	int drawn_whole = h2_particle_rules();
 
 	if (mode < 0)
 	{
@@ -331,14 +344,14 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 
 		/* (audit L2: case and the usual words) */
 		if (!v || !*v)
-			mode = 1;
+			mode = 3;
 		else if (!strcasecmp(v, "all"))
 			mode = 2;
 		else if (!strcmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "false") || !strcasecmp(v, "no"))
 			mode = 0;
 		else
 			mode = 1;
-		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
+		size = !z || !*z ? 2 :
 			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
 	}
 	if (!mode || !h2_rules_level())
@@ -349,7 +362,7 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	before) */
 	if (h2_particle_style_grows(definition))
 		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
-	if (mode == 1 && blend != 0)
+	if ((mode == 1 || (mode == 3 && !drawn_whole)) && blend != 0)
 		return 0;
-	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
+	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, (size == 2 ? drawn_whole : size) ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
