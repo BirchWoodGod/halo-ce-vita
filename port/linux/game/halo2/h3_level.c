@@ -4693,13 +4693,38 @@ its specular_tint). The lightprobe about the mirror direction is taken as the li
 round 11's dynamic environment maps): the share is folded into the base map as light, by the specular mask, as
 material_env_share does. Not on the main menu (its single lobe phong has its own, above). Before: none - Epitaph's
 Forerunner panels (1 x 0.3 x 0.8) drew their diffuse half alone. HALO_H3_AREA_SPECULAR: its scale (0: none) */
+/* a material whose specular values come from a material texture of its own: Icebox's large crates (turf_box_05)
+name a specular coefficient, an environment contribution and an albedo blend of 1, to be scaled texel by texel by
+that texture. The texture is not read here, and at the constants alone the crate was white with its reflection.
+A STAND-IN: such a material is drawn by its diffuse light alone - no highlight, no area or environment share.
+The retail maps' materials name the default grey there and say not to use it (use_material_texture 0): unchanged.
+HALO_H3_MATERIAL_TEXTURE_SPECULAR=1: the constants alone, as before */
+H3_ALIGN static boolean material_texture_unread(struct build *build, unsigned long postprocess, long template_tag)
+{
+	float scale[2] = { 1.0f, 1.0f }, use[4];
+	long tag;
+	char const *name;
+
+	if (env_float("HALO_H3_MATERIAL_TEXTURE_SPECULAR", 0.0f) != 0.0f)
+		return FALSE;
+	tag = shader_texture(build, postprocess, template_tag, "material_texture", scale);
+	if (tag == NONE || !bitmap_is_real(build, tag))
+		return FALSE;
+	name = h3_cache_tag_name(build->cache, tag);
+	if (!name || strstr(name, "default_bitmaps"))
+		return FALSE;
+	if (shader_constant(build, postprocess, template_tag, "use_material_texture", use) && use[0] == 0.0f)
+		return FALSE;
+	return TRUE;
+}
+
 H3_ALIGN static float material_area_share(struct build *build, unsigned long postprocess, long template_tag, float rgb[3])
 {
 	float scale = env_float("HALO_H3_AREA_SPECULAR", 1.0f), coefficient[4], area[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
 	int model = template_option(build, template_tag, 4), k;
 
 	rgb[0] = rgb[1] = rgb[2] = 0.0f;
-	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) ||
+	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) || material_texture_unread(build, postprocess, template_tag) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "area_specular_contribution", area))
 	{
@@ -4773,7 +4798,7 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	/* (a level's single lobe phong material as well: Sandtrap's copper strips and Forerunner trims are nearly black
 	maps whose colour is their environment map's, env contribution 5 x a copper tint; without it they were grey-brown.
 	HALO_H3_ENV_SINGLE_LOBE=0: left out, as before) */
-	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 &&
+	if (scale <= 0.0f || env <= 0 || material_texture_unread(build, postprocess, template_tag) || (model != 1 && model != 2 &&
 		!(model == 7 && env_float(build->menu_level ? "HALO_H3_MENU_ARK_ENV" : "HALO_H3_ENV_SINGLE_LOBE", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))

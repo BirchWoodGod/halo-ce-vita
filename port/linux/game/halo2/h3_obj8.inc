@@ -219,6 +219,12 @@ H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long 
 	h3o8_colour(build, postprocess, template_tag, "env_tint_color", 1.0f, m->env_tint);
 	h3o8_colour(build, postprocess, template_tag, "normal_specular_tint", 1.0f, m->normal_tint);
 	h3o8_colour(build, postprocess, template_tag, "glancing_specular_tint", 1.0f, m->glancing_tint);
+	/* (its specular values a material texture's, not read: its diffuse alone - material_texture_unread) */
+	if (material_texture_unread(build, postprocess, template_tag))
+	{
+		m->specular = m->analytical = m->area = m->environment_share = 0.0f;
+		platform_log("h3 obj8: %s: its specular values are a material texture's: drawn by its diffuse alone", r->name);
+	}
 	/* (no environment map: none of its share) */
 	if (m->environment == 0)
 		m->environment_share = 0.0f;
