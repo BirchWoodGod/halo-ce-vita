@@ -67,6 +67,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_spartan.h"
 #include "h3_animation.h"
 #include "h3_grenades.h"
+#include "h3_auto_turret.h"
 #include "h3_gren1.h"
 #include "h3_forge_ui.h"
 #include "h3_spec_rules.h"

@@ -29,6 +29,7 @@ a starting location of the squad in bits 16..28), the index below.
 
 #include "cseries.h"
 #include "h3_campaign.h"
+#include "h3_auto_turret.h"
 boolean h3_spec_rules(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -9616,6 +9617,89 @@ static boolean kill_volume_read(struct h3_cache *cache, unsigned long volumes, l
 	return TRUE;
 }
 
+/* the calls of one function in the scenario's scripts, whichever script they
+are in: each call's first argument_count arguments as their constants' 32 bits
+(a name or a volume its low 16). A level with no scripts has none */
+long h3_script_calls_find(
+	struct h3_cache *cache,
+	unsigned long scenario,
+	char const *function,
+	long argument_count,
+	unsigned long (*arguments)[H3_SCRIPT_CALL_ARGUMENTS],
+	long maximum)
+{
+	long count = 0, i, found = 0;
+	unsigned long elements = 0, size = 0, bytes = 0;
+	unsigned char *expressions = NULL;
+	char *strings = NULL;
+
+	/* (a level with no scripts keeps an empty table of expressions) */
+	if (argument_count > H3_SCRIPT_CALL_ARGUMENTS ||
+		!h3_cache_block(cache, scenario + H3S_SCNR_SCRIPTS, H3S_SCRIPT_SIZE, &count, &elements) || count < 1 ||
+		!h3_cache_block(cache, scenario + H3S_SCNR_EXPRESSIONS, H3S_EXPRESSION_SIZE, &count, &elements) || count < 1 ||
+		count > H3S_MAXIMUM_EXPRESSIONS || !h3_cache_data(cache, scenario + H3S_SCNR_STRINGS, &size, &bytes) || size < 1 || size > 0x400000)
+	{
+		return 0;
+	}
+	expressions = malloc((size_t)count * H3S_EXPRESSION_SIZE);
+	strings = malloc(size + 1);
+	if (expressions && strings && h3_cache_read(cache, elements, (unsigned long)count * H3S_EXPRESSION_SIZE, expressions) &&
+		h3_cache_read(cache, bytes, size, strings))
+	{
+		strings[size] = 0;
+		for (i = 0; i < count && found < maximum; i++)
+		{
+			unsigned char const *e = expressions + H3S_EXPRESSION_SIZE * i;
+			unsigned long at;
+			long k;
+
+			if (get16(e) == 0 || (get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP)
+				continue;
+			/* (the function's name, then its arguments) */
+			at = get32(e + 0x10) & 0xFFFF;
+			if (at >= (unsigned long)count || get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC) >= size ||
+				strcmp(strings + get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC), function))
+			{
+				continue;
+			}
+			for (k = 0; k < argument_count; k++)
+			{
+				at = get32(expressions + H3S_EXPRESSION_SIZE * at + 8) & 0xFFFF;
+				if (at >= (unsigned long)count)
+					break;
+				arguments[found][k] = get32(expressions + H3S_EXPRESSION_SIZE * at + 0x10);
+			}
+			if (k == argument_count)
+				found++;
+		}
+	}
+	free(expressions);
+	free(strings);
+	return found;
+}
+
+/* a trigger volume of the scenario's as an oriented box */
+boolean h3_trigger_box_read(struct h3_cache *cache, unsigned long scenario, long index, struct h3_trigger_box *box)
+{
+	struct h3s_volume volume;
+	long count = 0;
+	unsigned long volumes = 0;
+
+	memset(&volume, 0, sizeof(volume));
+	if (!h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &count, &volumes) ||
+		!kill_volume_read(cache, volumes, count, index, &volume))
+	{
+		return FALSE;
+	}
+	snprintf(box->name, sizeof(box->name), "%s", volume.name);
+	memcpy(box->axis[0], volume.forward, sizeof(box->axis[0]));
+	memcpy(box->axis[1], volume.left, sizeof(box->axis[1]));
+	memcpy(box->axis[2], volume.up, sizeof(box->axis[2]));
+	memcpy(box->corner, volume.corner, sizeof(box->corner));
+	memcpy(box->extents, volume.extents, sizeof(box->extents));
+	return TRUE;
+}
+
 /* A multiplayer level's scripts are not run here (h3_level.c gathers a
 mission's alone). Construct's, Guardian's, Narrows' and Epitaph's do one
 thing, every ten seconds for as long as the level is played:
@@ -9624,61 +9708,22 @@ that keeps none of what falls in. That call is looked for and done here
 (recycling_update). HALO_H3_RECYCLING=0: not, what falls stays */
 static void recycling_gather(struct h3_cache *cache, unsigned long scenario)
 {
-	long count = 0, volume_count = 0, i;
-	unsigned long elements = 0, volumes = 0, size = 0, bytes = 0;
-	unsigned char *expressions = NULL;
-	char *strings = NULL;
+	unsigned long call[1][H3_SCRIPT_CALL_ARGUMENTS];
+	unsigned long volumes = 0;
+	long volume_count = 0;
 
 	if (getenv("HALO_H3_RECYCLING") && !atoi(getenv("HALO_H3_RECYCLING")))
 		return;
-	/* (a level with no scripts keeps an empty table of expressions) */
-	if (!h3_cache_block(cache, scenario + H3S_SCNR_SCRIPTS, H3S_SCRIPT_SIZE, &count, &elements) || count < 1 ||
-		!h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &volume_count, &volumes) ||
-		!h3_cache_block(cache, scenario + H3S_SCNR_EXPRESSIONS, H3S_EXPRESSION_SIZE, &count, &elements) || count < 1 ||
-		count > H3S_MAXIMUM_EXPRESSIONS || !h3_cache_data(cache, scenario + H3S_SCNR_STRINGS, &size, &bytes) || size < 1 || size > 0x400000)
+	if (h3_script_calls_find(cache, scenario, "add_recycling_volume", 2, call, 1) == 1 &&
+		h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &volume_count, &volumes) &&
+		kill_volume_read(cache, volumes, volume_count, (short)(call[0][0] & 0xFFFF), &h3k.recycling))
 	{
-		return;
+		h3k.recycling_most = (short)(call[0][1] & 0xFFFF);
+		h3k.recycling_set = TRUE;
+		platform_log("h3 level: recycling volume %s: keeps %d, corner %.1f %.1f %.1f, extents %.1f %.1f %.1f", h3k.recycling.name,
+			(int)h3k.recycling_most, h3k.recycling.corner[0], h3k.recycling.corner[1], h3k.recycling.corner[2],
+			h3k.recycling.extents[0], h3k.recycling.extents[1], h3k.recycling.extents[2]);
 	}
-	expressions = malloc((size_t)count * H3S_EXPRESSION_SIZE);
-	strings = malloc(size + 1);
-	if (expressions && strings && h3_cache_read(cache, elements, (unsigned long)count * H3S_EXPRESSION_SIZE, expressions) &&
-		h3_cache_read(cache, bytes, size, strings))
-	{
-		strings[size] = 0;
-		for (i = 0; i < count && !h3k.recycling_set; i++)
-		{
-			unsigned char const *e = expressions + H3S_EXPRESSION_SIZE * i;
-			unsigned long at, words[2];
-			int k;
-
-			if (get16(e) == 0 || (get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP)
-				continue;
-			/* (the function's name, then its volume and how many it keeps) */
-			at = get32(e + 0x10) & 0xFFFF;
-			if (at >= (unsigned long)count || get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC) >= size ||
-				strcmp(strings + get32(expressions + H3S_EXPRESSION_SIZE * at + 0xC), "add_recycling_volume"))
-			{
-				continue;
-			}
-			for (k = 0; k < 2; k++)
-			{
-				at = get32(expressions + H3S_EXPRESSION_SIZE * at + 8) & 0xFFFF;
-				if (at >= (unsigned long)count)
-					break;
-				words[k] = get16(expressions + H3S_EXPRESSION_SIZE * at + 0x10);
-			}
-			if (k == 2 && kill_volume_read(cache, volumes, volume_count, (short)words[0], &h3k.recycling))
-			{
-				h3k.recycling_most = (short)words[1];
-				h3k.recycling_set = TRUE;
-				platform_log("h3 level: recycling volume %s: keeps %d, corner %.1f %.1f %.1f, extents %.1f %.1f %.1f", h3k.recycling.name,
-					(int)h3k.recycling_most, h3k.recycling.corner[0], h3k.recycling.corner[1], h3k.recycling.corner[2],
-					h3k.recycling.extents[0], h3k.recycling.extents[1], h3k.recycling.extents[2]);
-			}
-		}
-	}
-	free(expressions);
-	free(strings);
 }
 
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
@@ -9694,6 +9739,7 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	h3k.recycling_set = FALSE;
 	h3k.recycled = 0;
 	h3k.recycling_tick = 0;
+	h3_auto_turrets_clear();
 	if (!cache || odst)
 		return;
 	/* (a multiplayer level's alone: a mission's are its scripts' to enable
@@ -9724,7 +9770,10 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	}
 	snprintf(h3k.map, sizeof(h3k.map), "%s", h3_cache_name(cache));
 	if (h3k.multiplayer)
+	{
 		recycling_gather(cache, scenario);
+		h3_auto_turrets_gather(cache, scenario);
+	}
 	if (!h3_cache_block(cache, scenario + H3K_SCNR_KILL_TRIGGERS, 2, &count, &elements) || count <= 0 ||
 		!h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &volume_count, &volumes))
 	{
