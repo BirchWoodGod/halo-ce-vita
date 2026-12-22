@@ -2879,7 +2879,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_SETTINGS, "settings_variant" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_playlist" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_network" },
+#if !defined(HALO_GUIDE) || defined(HALO_CONSOLE_NO_CONTROLS)
+		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
+#endif
 		/* (the Xbox's voice and Xbox Live rows: no voice chat, no Xbox Live here) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_output" },
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
@@ -5331,6 +5334,10 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	/* (the player's Keyboard/Mouse: the controls page, Halo 2's keyboard
+	and mouse keys, over the menu) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
+		return;
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
@@ -10181,7 +10188,7 @@ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer)
 	extern boolean invite_prompt_active(void);
 	short button;
 
-	if (!h2_menu_pointer_wanted() || invite_prompt_active())
+	if (!h2_menu_pointer_wanted() || invite_prompt_active() || h2_menu_controls_page_up())
 		return FALSE;
 #ifdef HALO_GUIDE
 	{
