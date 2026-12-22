@@ -136,6 +136,13 @@ controller) while Chupathingy starts, and pick **VANILLA HALO**.
 To skip the question, set **START WITH** to **SPV3** on the same
 screen.
 
+SPV3 looks best on the default renderer (Metal on a Mac, Direct3D 12 on
+Windows, Vulkan on Linux): it draws SPV3's normal maps, specular maps and
+directional lightmaps. OpenGL doesn't draw those. If you never picked a
+renderer and your game still draws with OpenGL, SPV3 mode starts on the
+default renderer instead, for that run only. If you picked OpenGL on the
+**RENDERER** row, SPV3 mode keeps it.
+
 ## What works and what doesn't yet
 
 All 22 levels and the menu load. SPV3's Lua scripts run.
