@@ -48,7 +48,7 @@ It plays like the Xbox game. Everything extra is a setting. You need your own co
 
 ## Get it
 
-1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds).
+1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds). Windows may warn that the app isn't recognized, because the build isn't signed yet. Choose More info, then Run anyway.
 2. Start it and add your Xbox disc image.
 3. Play. For online games, pick **MULTIPLAYER**, then **ONLINE GAMES**.
 
