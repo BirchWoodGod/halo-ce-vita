@@ -49,6 +49,9 @@ and after, in points) logged - the probes of this round.
 #include "objects/damage_effect_definitions.h"
 #include "objects/damage_resistances.h"
 #include "objects/objects.h"
+#include "objects/object_definitions.h"
+#include "physics/collision_model_definitions.h"
+#include "units/biped_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h3_spec_rules.h"
@@ -614,6 +617,117 @@ void h3_spec_hit_log(long object_index, long definition_index, real shield_befor
 		body_before * object->object.maximum_body_vitality, object->object.body_vitality * object->object.maximum_body_vitality,
 		(body_before - object->object.body_vitality) * object->object.maximum_body_vitality,
 		TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? " dead" : "");
+}
+
+/* ---------- the Spartan's head */
+
+/* The multiplayer Spartan here wears the kit cyborg's collision model, whose
+head begins higher than Halo 3's: shot from the front, the original's
+Spartan takes a hit as the head's from 0.55 to 0.67 world units above his
+feet, the cyborg's from 0.61 to 0.65, with his collar - a part of his body -
+in front of the rest. A level shot from another Spartan's eye, 0.62 up,
+landed on the edge and was the body's as often as the head's; the original's
+is the head's every time.
+So a hit on a multiplayer Spartan that lands within the head's reach of his
+head bone is the head's, whichever part of the cyborg's model it met first.
+HALO_H3_HEAD=0: the cyborg's own parts. HALO_H3_HEAD_RADIUS, _UP, _FORWARD:
+the reach and where its middle is from the bone (world units) */
+#define H3_HEAD_RADIUS 0.085f
+#define H3_HEAD_UP 0.02f
+#define H3_HEAD_FORWARD 0.0f
+
+static struct
+{
+	int read;
+	boolean off;
+	real radius, up, forward;
+} sw_head;
+
+static void sw_head_read(void)
+{
+	if (sw_head.read)
+		return;
+	sw_head.read = 1;
+	sw_head.off = getenv("HALO_H3_HEAD") && !atoi(getenv("HALO_H3_HEAD"));
+	sw_head.radius = getenv("HALO_H3_HEAD_RADIUS") ? (real)atof(getenv("HALO_H3_HEAD_RADIUS")) : H3_HEAD_RADIUS;
+	sw_head.up = getenv("HALO_H3_HEAD_UP") ? (real)atof(getenv("HALO_H3_HEAD_UP")) : H3_HEAD_UP;
+	sw_head.forward = getenv("HALO_H3_HEAD_FORWARD") ? (real)atof(getenv("HALO_H3_HEAD_FORWARD")) : H3_HEAD_FORWARD;
+}
+
+/* the middle of the head's reach of a multiplayer Spartan (FALSE: the object is none) */
+static boolean sw_head_centre(long object_index, real_point3d *centre)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	struct biped_definition *definition;
+	char const *name;
+	real_matrix4x3 *matrix;
+	short node;
+
+	if (!object || object->object.type != _object_type_biped || !(name = tag_get_name(object->definition_index)) || !strstr(name, "cyborg_mp"))
+		return FALSE;
+	definition = biped_definition_get(object->definition_index);
+	node = definition->biped.runtime_head_node_index;
+	if (node == NONE || !(matrix = object_get_node_matrix(object_index, node)))
+		return FALSE;
+	sw_head_read();
+	*centre = matrix->position;
+	centre->x += object->object.forward.i * sw_head.forward;
+	centre->y += object->object.forward.j * sw_head.forward;
+	centre->z += sw_head.up;
+	return TRUE;
+}
+
+/* (damage.c, a hit about to be dealt: the material it met) the head's, where it landed within the head's reach */
+short h3_spec_head_material(struct damage_data const *damage, long object_index, short node_index, short material_index)
+{
+	struct object_datum *object;
+	struct object_definition *definition;
+	struct collision_model *model;
+	real_point3d centre;
+	short k;
+
+	sw_head_read();
+	if (sw_head.off || !damage || node_index == NONE || material_index == NONE || !h3_spec_rules() || !sw_head_centre(object_index, &centre) ||
+		distance_squared3d(&centre, &damage->epicenter) > sw_head.radius * sw_head.radius)
+	{
+		return material_index;
+	}
+	object = object_get(object_index);
+	definition = object_definition_get(object->definition_index);
+	if (definition->object.collision_model.index == NONE)
+		return material_index;
+	model = collision_model_definition_get(definition->object.collision_model.index);
+	for (k = 0; k < model->resistance.materials.count; k++)
+	{
+		struct damage_resistance_material *material = TAG_BLOCK_GET_ELEMENT(&model->resistance.materials, k, struct damage_resistance_material);
+
+		if (TEST_FLAG(material->flags, 0))
+			return k;
+	}
+	return material_index;
+}
+
+/* (damage.c, with the hit's log) where a hit on a biped landed: the point,
+how far above the body's feet, and the node, region and material it met */
+void h3_spec_hit_point_log(long object_index, struct damage_data const *damage, short node_index, short region_index, short material_index)
+{
+	struct object_datum *object;
+
+	if (!sw_log() || !h3_spec_rules() || !damage || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
+		return;
+	platform_log("h3 spec hit point: %ld %08lx at %.3f %.3f %.3f (%.3f above the feet), direction %.3f %.3f %.3f, node %d region %d material %d",
+		(long)game_time_get(), (unsigned long)object_index, damage->epicenter.x, damage->epicenter.y, damage->epicenter.z,
+		damage->epicenter.z - object->object.position.z, damage->direction.i, damage->direction.j, damage->direction.k, (int)node_index,
+		(int)region_index, (int)material_index);
+	{
+		real_point3d centre;
+
+		if (sw_head_centre(object_index, &centre))
+			platform_log("h3 spec hit point: %ld %08lx the head's middle %.3f above the feet, %.3f in front of them; the hit %.3f from it",
+				(long)game_time_get(), (unsigned long)object_index, centre.z - object->object.position.z,
+				(centre.x - object->object.position.x) * object->object.forward.i + (centre.y - object->object.position.y) * object->object.forward.j,
+				distance3d(&centre, &damage->epicenter));
+	}
 }
 
 /* ---------- the shotgun's and the mauler's pellets
