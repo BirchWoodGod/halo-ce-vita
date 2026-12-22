@@ -637,7 +637,7 @@ static void create_the_ball(
 the reset, before reset_ball, a client's from the host's state) */
 static void oddball_show_reset(
 	boolean touched)
-{
+{ HALO2({ extern boolean h3_hud_messages_ball_reset(void); if (h3_hud_messages_ball_reset()) return; /* port: a Halo 3 level's line and announcer (h3_hud_messages.c) */ })
 	if (touched)
 		game_show_score(NONE, _oddball_message_ball_was_reset);
 	if (game_engine_get_variant()->game_engine_variant.oddball.ball_spawn_count <= ODDBALL_MAXIMUM_BALLS_FOR_RESET_SOUND)
@@ -934,7 +934,7 @@ static void oddball_engine_update(
 	long ball_index;
 
 	if (game_time_get() == ODDBALL_START_ANNOUNCEMENT_TICKS)
-	{
+	{ HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's start is its own event's (h3_hud_messages.c) */)
 		game_engine_play_multiplayer_sound(
 			game_engine_has_teams() ?
 				_multiplayer_sound_team_oddball :

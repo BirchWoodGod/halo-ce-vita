@@ -270,4 +270,12 @@ wanted): a cache kept for its pages alone */
 void h3_cache_trim(
 	struct h3_cache *cache);
 
+/* the English text (UTF-8, as h3_cache_locale_text's) of the map's index-th
+string, its string id in *string_id (either may be NULL): a string list's
+strings in order, from the first of its range. NULL past the last */
+char const *h3_cache_locale_text_at(
+	struct h3_cache *cache,
+	long index,
+	unsigned long *string_id);
+
 #endif

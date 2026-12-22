@@ -245,7 +245,7 @@ static void slayer_engine_player_added(
 
 static void slayer_engine_game_starting(
 	void)
-{
+{ HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's start is its own event's (h3_hud_messages.c) */)
 	game_engine_play_multiplayer_sound(
 		game_engine_has_teams()
 			? _multiplayer_sound_team_slayer

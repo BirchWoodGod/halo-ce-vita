@@ -59,6 +59,11 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 	(void)font_id; (void)text; (void)count; (void)x; (void)baseline; (void)scale; (void)color; (void)blend;
 	return FALSE;
 }
+boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph)
+{
+	(void)font_id; (void)character; (void)glyph;
+	return FALSE;
+}
 
 #else
 
@@ -308,6 +313,10 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 		;
 	if (y + row + 1 > height || !(bgra = calloc((size_t)(H3F_ATLAS_WIDTH * height), 4)))
 		return;
+	/* (white where no letter is too, at no cover: a letter's edge, filtered with the clear texels round it, stays its
+	colour rather than darkening) */
+	for (k = 0; k < H3F_ATLAS_WIDTH * height; k++)
+		bgra[4 * k] = bgra[4 * k + 1] = bgra[4 * k + 2] = 255;
 	alpha = malloc(4 * 256 * 256);
 	/* (each character's pixels again, by its key) */
 	for (b = 0; alpha && b < blocks; b++)
@@ -595,6 +604,26 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 		if (k + 1 < count && text[k + 1])
 			x += across * (float)kerning(font, text[k], text[k + 1]);
 	}
+	return TRUE;
+}
+
+boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph)
+{
+	struct h3f_font const *font = font_of(font_id);
+	struct h3f_glyph const *g = font ? glyph_of(font, (unsigned short)character) : NULL;
+
+	if (!g)
+		return FALSE;
+	glyph->advance = g->advance;
+	glyph->width = g->width;
+	glyph->height = g->height;
+	glyph->origin_x = g->origin_x;
+	glyph->origin_y = g->origin_y;
+	glyph->u0 = (float)g->x / (float)font->atlas_width;
+	glyph->v0 = (float)g->y / (float)font->atlas_height;
+	glyph->u1 = (float)(g->x + g->width) / (float)font->atlas_width;
+	glyph->v1 = (float)(g->y + g->height) / (float)font->atlas_height;
+	glyph->texture = font->atlas;
 	return TRUE;
 }
 

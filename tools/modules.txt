@@ -326,7 +326,11 @@ port/linux/game/halo2/h3_gameplay.c                                 modes/halo2 
 port/linux/game/halo2/h3_gametypes.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_grenades.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_hud.c                                      modes/halo2       halo2
+port/linux/game/halo2/h3_hud_messages.c                             modes/halo2       halo2
 port/linux/game/halo2/h3_hud_anims.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_hud_tracker.c                              modes/halo2       halo2
+port/linux/game/halo2/h3_hud_scoreboard.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_hud_waypoints.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_level.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_memory.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_menu.c                                     modes/halo2       halo2

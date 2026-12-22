@@ -3093,6 +3093,12 @@ boolean h3_equipment_test_command(
 		return FALSE;
 	if (h3_gameplay_test_command(command) || h3_anim_test_command(command))
 		return TRUE;
+	{
+		extern boolean h3_hud_messages_test_command(char const *command);
+
+		if (h3_hud_messages_test_command(command))
+			return TRUE;
+	}
 	if (!h3e.any || !h3e.resolved)
 	{
 		platform_log("test command: %s: no Halo 3 equipment in this level", command);

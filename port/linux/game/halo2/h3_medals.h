@@ -58,4 +58,9 @@ boolean h3_medals_sprite(long medal, unsigned char const **rgba, long *width, lo
 /* the HUD globals' medal scale and width (FALSE: none read) */
 boolean h3_medals_layout(float *scale, float *width);
 
+/* (h3_hud_messages.c) the event lists an entry at a time, in the order read
+(FALSE past the last), and a sound's name put on the announcer's queue */
+boolean h3_medals_event_entry(long index, int *kind, int *event, int *audience, wchar_t const **text, char const **sound);
+void h3_medals_announce(char const *sound);
+
 #endif

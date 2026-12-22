@@ -1236,6 +1236,7 @@ void hud_render_nav_points(
 	}
 
 	game_engine_render_nav_points(local_player_index);
+	HALO2({ extern void h3_hud_waypoints_players(short local_player_index); h3_hud_waypoints_players(local_player_index); /* port: a Halo 3 level's teammates' waypoints (h3_hud_waypoints.c) */ })
 	/* port: MCC campaign markers have separate state (mcc_campaign.c). */
 	{
 		mcc_campaign_render(local_player_index);

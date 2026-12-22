@@ -33,6 +33,10 @@ float h3_hud_parts_scale(void);
 void h3_hud_parts_point(float x, float y, boolean curved, float *screen_x, float *screen_y);
 /* the HUD globals' dynamic colour (0..31; red, green, blue, each 0..1) */
 float const *h3_hud_parts_global_color(short index);
+/* a HUD colour channel (0..1) as the HUD's colour write puts it on the screen */
+float h3_hud_parts_encode(float c);
+/* the motion sensor's middle on the canvas and its radius (the HUD globals') */
+void h3_hud_parts_sensor(float *center, float *radius);
 
 /* a texture of the HUD's own (BGRA bytes, a power of two each way) */
 struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra);
@@ -52,5 +56,11 @@ void h3_hud_parts_rectangle(struct bitmap_data *bitmap, float x0, float y0, floa
 width, and a line drawn with its cap top at the canvas's (x, y) */
 float h3_hud_parts_text_width(char const *text, float height);
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha);
+
+/* whether the HUD's sprites are drawn premultiplied (source x 1 + destination
+x (1 - alpha)), and a colour (0..1 each) at an alpha written as the HUD writes
+its colours: premultiplied, the colour times the alpha */
+boolean h3_hud_parts_premultiplied(void);
+pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied);
 
 #endif

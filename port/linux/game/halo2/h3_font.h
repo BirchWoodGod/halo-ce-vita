@@ -17,6 +17,16 @@ short h3_font_descent(short font_id);
 float h3_font_measure(short font_id, wchar_t const *text, long count);
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend);
 void h3_font_transform(float const *matrix);
+/* one character's glyph of a font: its advance, its bitmap's size and place from the pen (origin x right of it, origin
+y up from the baseline to the bitmap's top), all in font pixels, and its window in the font's texture; FALSE none */
+struct bitmap_data;
+struct h3_font_glyph
+{
+	short advance, width, height, origin_x, origin_y;
+	float u0, v0, u1, v1;
+	struct bitmap_data *texture;
+};
+boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph);
 void h3_font_discard(void);
 
 #endif

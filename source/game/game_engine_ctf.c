@@ -393,7 +393,7 @@ static void ctf_engine_player_added(
 
 static void ctf_engine_game_starting(
 	void)
-{
+{ HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's start is its own event's (h3_hud_messages.c) */)
 	game_engine_play_multiplayer_sound(
 		_multiplayer_sound_capture_the_flag);
 
@@ -1342,7 +1342,7 @@ from the event, a client's from the host's state) */
 static void ctf_show_capture(
 	long player_index,
 	long team_index)
-{
+{ HALO2({ extern boolean h3_hud_messages_flag_captured(long player_index, long team_index); if (h3_hud_messages_flag_captured(player_index, team_index)) return; /* port: a Halo 3 level's line and announcer (h3_hud_messages.c) */ })
 	game_engine_play_multiplayer_sound(
 		team_index == _team_red ?
 			_multiplayer_sound_red_team_score :
@@ -1363,7 +1363,7 @@ static void ctf_show_capture(
 static void ctf_show_grab(
 	long player_index)
 {
-	struct player_datum *player = player_get(player_index);
+	struct player_datum *player = player_get(player_index); HALO2({ extern boolean h3_hud_messages_level(void); if (h3_hud_messages_level()) return; /* port: a Halo 3 level's flag taken is told when its carrier has it (h3_hud_messages.c) */ })
 
 	game_engine_play_multiplayer_sound(
 		player->team_index == _team_red ?
@@ -1384,7 +1384,7 @@ static void ctf_show_touch_return(
 {
 	struct player_datum *player = player_get(player_index);
 
-	ctf_set_flag_warning(player->team_index, FALSE);
+	ctf_set_flag_warning(player->team_index, FALSE); HALO2({ extern boolean h3_hud_messages_flag_returned(long player_index, long team_index); if (h3_hud_messages_flag_returned(player_index, player->team_index)) return; /* port: a Halo 3 level's line and announcer (h3_hud_messages.c) */ })
 	game_show_score_you_ally_enemy(
 		player_index,
 		_ctf_message_you_returned_the_flag,
@@ -1401,7 +1401,7 @@ static void ctf_show_touch_return(
 
 static void ctf_show_untouched_return(
 	long team_index)
-{
+{ HALO2({ extern boolean h3_hud_messages_flag_returned(long player_index, long team_index); if (h3_hud_messages_flag_returned(NONE, team_index)) { ctf_set_flag_warning(team_index, FALSE); return; } /* port: a Halo 3 level's line and announcer (h3_hud_messages.c) */ })
 	game_engine_play_multiplayer_sound(
 		team_index == _team_red ?
 			_multiplayer_sound_red_team_flag_returned :
@@ -1503,7 +1503,7 @@ static void ctf_sound_update_warning(
 	if (ctf_globals.flag_warnings[team_index])
 	{
 		if (ctf_globals.flag_warning_ticks[team_index] > CTF_WARNING_SOUND_INTERVAL)
-		{
+		{ HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: Halo 3 says a flag is taken once (h3_hud_messages.c) */)
 			game_engine_play_multiplayer_sound(
 				team_index == _team_red ?
 					_multiplayer_sound_blue_team_has_the_flag :

@@ -1531,14 +1531,14 @@ void hud_draw_screen(
 		struct player_datum *player = player_get(player_index);
 
 		if ((!game_engine_running() || game_engine_display_team_indicators()) &&
-			!cinematic_in_progress())
+			!cinematic_in_progress() HALO2(&& !__extension__ ({ extern int h3_hud_waypoints_players_drawn(void); h3_hud_waypoints_players_drawn(); /* port: a Halo 3 level's teammates have its own waypoints (h3_hud_waypoints.c) */ })))
 		{
 			hud_draw_players();
 		}
 
 		/* port: players' names above their heads, in multiplayer and network co-op */
 #ifndef HALO_CONSOLE_NO_PLAYER_NAMES
-		if ((game_engine_running() || network_coop_active()) && !cinematic_in_progress())
+		if ((game_engine_running() || network_coop_active()) && !cinematic_in_progress() HALO2(&& !__extension__ ({ extern int h3_hud_waypoints_players_drawn(void); h3_hud_waypoints_players_drawn(); })))
 			hud_draw_player_names();
 #endif
 		/* port: who a dead network co-op player is watching */
@@ -1616,7 +1616,7 @@ void hud_draw_screen(
 			stubbs_player_hud_draw(render.local_player_index, player->unit_index);
 		}
 
-		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
+		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); extern void h3_hud_messages_draw(short local_player_index); h2_script_text_draw(render.local_player_index); h3_hud_messages_draw(render.local_player_index); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 		/* port: mods' Lua scripts' draw_text (port/linux/game/lua_chimera_text.c) */
 		lua_scripting_draw_text(render.local_player_index);
 	}

@@ -1909,3 +1909,14 @@ H3_ALIGN void h3_cache_access_keep(struct h3_cache *cache, long const *pages, lo
 	}
 	cache->access_count = kept;
 }
+
+H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index, unsigned long *string_id)
+{
+	if (!cache->locale_tried)
+		locale_read(cache);
+	if (index < 0 || index >= cache->locale_count || cache->locale_offsets[index] >= cache->locale_size)
+		return NULL;
+	if (string_id)
+		*string_id = cache->locale_ids[index];
+	return cache->locale_data + cache->locale_offsets[index];
+}

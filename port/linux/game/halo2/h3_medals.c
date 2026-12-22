@@ -234,6 +234,7 @@ static struct
 
 extern unsigned long halo_map_generation;
 void platform_log(char const *format, ...);
+boolean h3_hud_messages_line(short local_player_index, wchar_t const *text, long entry);
 char const *h3_maps_directory_of(char const *name);
 
 /* ---------- private code */
@@ -647,7 +648,8 @@ static void h3m_event_tell(int kind, int event, long cause_player_index, long ef
 			wchar_t line[256];
 
 			h3m_line(found, cause_player_index, effect_player_index, line, NUMBEROF(line));
-			if (line[0])
+			/* (drawn as Halo 3 draws its event lines where h3_hud_messages.c does) */
+			if (line[0] && !h3_hud_messages_line(local, line, (long)(found - h3m.events)))
 				hud_print_message(local, line);
 		}
 		if (found->medal != NONE && found->audience == H3M_AUDIENCE_CAUSE_PLAYER)
@@ -959,4 +961,28 @@ boolean h3_medals_layout(float *scale, float *width)
 	*scale = h3m.medal_scale;
 	*width = h3m.medal_width;
 	return TRUE;
+}
+
+/* (h3_hud_messages.c) the event lists an entry at a time, in the order
+read: its list, event and audience, its words and its sound's name (either
+NULL: not wanted). FALSE past the last */
+boolean h3_medals_event_entry(long index, int *kind, int *event, int *audience, wchar_t const **text, char const **sound)
+{
+	if (!h3m.loaded || index < 0 || index >= h3m.event_count)
+		return FALSE;
+	*kind = h3m.events[index].kind;
+	*event = h3m.events[index].event;
+	*audience = h3m.events[index].audience;
+	if (text)
+		*text = h3m.events[index].text;
+	if (sound)
+		*sound = h3m.events[index].sound;
+	return TRUE;
+}
+
+/* a line for the announcer's queue (a sound's name of the level's map) */
+void h3_medals_announce(char const *sound)
+{
+	if (h3m.loaded)
+		h3m_announce(sound);
 }
