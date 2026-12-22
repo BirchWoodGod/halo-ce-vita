@@ -4624,12 +4624,19 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 /* a line in this engine's interface font (the fallback: a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
 {
-	long font = interface_get_tag_index(_interface_font_terminal);
-	long system_font = interface_get_tag_index(_interface_font_system);
+	extern struct game_globals *global_game_globals;
+	long font, system_font;
 	real_argb_color color;
 	rectangle2d r;
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
 
+	/* (the loading screen draws while a level loads, when no map's globals,
+	and so none of this engine's fonts, are there: MCC's files have no Halo 3
+	font package, so its text comes here) */
+	if (!global_game_globals)
+		return;
+	font = interface_get_tag_index(_interface_font_terminal);
+	system_font = interface_get_tag_index(_interface_font_system);
 	if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
