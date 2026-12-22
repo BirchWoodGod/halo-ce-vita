@@ -726,6 +726,7 @@ struct build
 	struct atmosphere atmosphere_sky_lit;
 	double sky_extinction_sum;   /* (sky_add, h3/pc-acc) the sky setting's extinction to the sky model's vertices, rgb's mean, summed */
 	long sky_extinction_count;
+	double sky_inscatter_sum;    /* (beside it) the inscatter to those vertices, luminance, summed */
 	float view_point[3];         /* (the atmosphere's) the level's middle */
 	float start_point[3];        /* (ODST) the player's first starting location: the atmosphere's view point there */
 	boolean start_known;
@@ -14420,14 +14421,26 @@ model drawn as before */
 H3_ALIGN static boolean atmosphere_sky_hidden(struct build *build)
 {
 	char const *env = getenv("HALO_H3_FOG_SKY");
-	float mean;
+	float mean, inscatter;
 
 	if (!build->atmosphere_sky.on || build->sky_extinction_count <= 0 || (env && atoi(env) == 0))
 		return FALSE;
 	mean = (float)(build->sky_extinction_sum / build->sky_extinction_count);
-	platform_log("h3 level: the sky model's vertices keep %.3f of their colour through the sky's atmosphere (%ld vertices)", mean,
-		build->sky_extinction_count);
-	return mean < env_float("HALO_H3_FOG_SKY_LEFT", 0.3f);
+	platform_log("h3 level: the sky model's vertices keep %.3f of their colour through the sky's atmosphere, inscatter %.4f, sky light %.3f (%ld vertices)", mean,
+		build->sky_inscatter_sum / build->sky_extinction_count, build->sky_light, build->sky_extinction_count);
+	if (mean >= env_float("HALO_H3_FOG_SKY_LEFT", 0.3f))
+		return FALSE;
+	/* (only when the haze can stand for what it hides: its inscatter at least a quarter of the sky's light it takes away.
+	Sandbox's setting - a dim sun overhead, thick near the ground - keeps 0.17 of its sky and adds 0.03 of haze against
+	the sky's 1.8: drawn as the haze alone, its sky was black. Guardian's and Construct's haze is 0.10 and 0.61 against
+	0.001 and 0.16. A sky light not known: hidden, as before. HALO_H3_FOG_SKY_HAZE_SHARE=0: as before) */
+	inscatter = (float)(build->sky_inscatter_sum / build->sky_extinction_count);
+	if (build->sky_light > 0.0f && inscatter < env_float("HALO_H3_FOG_SKY_HAZE_SHARE", 0.25f) * build->sky_light * (1.0f - mean))
+	{
+		platform_log("h3 level: the sky model kept: its haze (%.4f) is too faint to stand for it", inscatter);
+		return FALSE;
+	}
+	return TRUE;
 }
 #endif
 
@@ -21485,6 +21498,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 				atmosphere_scatter(&build->atmosphere_sky, build->view_point, s.positions + 3 * v, extinction, inscatter);
 				build->sky_extinction_sum += (extinction[0] + extinction[1] + extinction[2]) / 3.0;
+				build->sky_inscatter_sum += 0.2126 * inscatter[0] + 0.7152 * inscatter[1] + 0.0722 * inscatter[2];
 				build->sky_extinction_count++;
 				{
 					float const *q = s.positions + 3 * v;
