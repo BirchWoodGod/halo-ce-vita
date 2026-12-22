@@ -110,11 +110,11 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 - Each map pack that has its own menus (an `assets_halo/<pack>` folder with its `ui.map`, such as Halo CE+ Xbox in
   `assets_halo/cex`).
 - SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.
-- Stubbs the Zombie (early), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
+- Stubbs the Zombie (Beta), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
 - Shadowrun, if you add your own Shadowrun maps.
 
 Once you have more than one, the game asks once whether to pick each time or always play the one you have.
-**START WITH** changes that later (ALWAYS ASK, or one of them), and X (**MAKE DEFAULT**) makes the selected one the
+**START WITH** changes that later (ASK EACH TIME, or one of them), and X (**MAKE DEFAULT**) makes the selected one the
 default. `--play` starts the default without asking, and `--mode cex` (or `--mode vanilla`) starts that one.
 
 **MAPS** lists every kind of map you have, with its state: Ready, how many maps, or what's missing. Pick one to open

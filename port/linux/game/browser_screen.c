@@ -190,7 +190,7 @@ enum
 
 /* OpenCE's bare name of a map this machine has neither as a Custom Edition
 nor as an MCC map (ce_map_ask_host): the list's words for it */
-#define ASK_HOST_TEXT "Map not installed. Join to see if it's Custom Edition or MCC."
+#define ASK_HOST_TEXT "Map not installed."
 #define ASK_HOST_TITLE "Custom Edition or MCC map"
 
 /* whether a game's map can be played here (ce_map_state) */
@@ -248,7 +248,7 @@ static char const *const map_names[][2] =
 	{ "beavercreek", "Battle Creek" }, { "bloodgulch", "Blood Gulch" }, { "boardingaction", "Boarding Action" },
 	{ "carousel", "Derelict" }, { "chillout", "Chill Out" }, { "damnation", "Damnation" },
 	{ "hangemhigh", "Hang 'Em High" }, { "longest", "Longest" }, { "prisoner", "Prisoner" },
-	{ "putput", "Chiron TL-34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
+	{ "putput", "Chiron TL34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
 };
 
 /* the list's orders, after the players (RT steps through them, LT back;
@@ -4693,7 +4693,7 @@ static void draw_password(
 	if (browser_screen.password_wrong)
 	{
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, field_y + 40, UI_ALIGN_CENTER, COLOR_WARN,
-			"That password is not this game's. Try again.");
+			"Wrong password. Try again.");
 	}
 	else
 	{

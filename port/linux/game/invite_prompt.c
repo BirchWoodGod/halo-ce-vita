@@ -425,7 +425,7 @@ static void password_render(
 	float center = DIALOG_X + DIALOG_WIDTH / 2;
 	char stars[PASSWORD_LENGTH + 2];
 	char const *hint = invite_prompt.wrong ? "That password is wrong. Try again." :
-		"Type the game's password, then press Enter.";
+		"Type the game's password.";
 	unsigned int text_color = question_box ? XBOX_TEXT : COLOR_TEXT;
 	unsigned int dim = question_box ? XBOX_TEXT_DIM : COLOR_DIM;
 	float width, x;
@@ -680,8 +680,8 @@ void invite_prompt_render(
 		ui_overlay_rect(150, 60, 340, 26, 6, COLOR_BANNER);
 		ui_overlay_outline(150, 60, 340, 26, 6, 1.0f, COLOR_BANNER_EDGE);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, 320, 67, UI_ALIGN_CENTER, COLOR_TEXT,
-			invite_prompt.asking ? "A question waits. Pause to answer." :
-			invite_prompt.password ? "Invite to a game with a password. Pause to type it." :
+			invite_prompt.asking ? "Pause to answer." :
+			invite_prompt.password ? "Invite needs a password. Pause to type it." :
 			"Invite on your clipboard. Pause to answer.");
 		return;
 	}

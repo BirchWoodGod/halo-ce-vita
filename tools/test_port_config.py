@@ -2310,8 +2310,8 @@ def test_rows_clips(program, directory, kind):
 	rows = row_values(output)
 	check(rows["clips.enabled"][0] == "UNAVAILABLE" and rows["clips.seconds"][0] == "UNAVAILABLE",
 		f"rows/clips unavailable: {rows}")
-	check("clips.enabled.note=CLIPS: NOT ON THIS SYSTEM|1" in output and
-		"clips.seconds.note=CLIPS: NOT ON THIS SYSTEM|1" in output, f"rows/clips unavailable: {output}")
+	check("clips.enabled.note=CLIPS: NOT AVAILABLE|1" in output and
+		"clips.seconds.note=CLIPS: NOT AVAILABLE|1" in output, f"rows/clips unavailable: {output}")
 	text = case.text()
 	case.run("rows", "change", "clips.enabled", "1", environment_extra=unavailable)
 	check(case.text() == text, "rows/clips unavailable: a step wrote the file")
