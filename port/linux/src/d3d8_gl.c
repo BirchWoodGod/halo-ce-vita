@@ -7615,15 +7615,22 @@ static void write_screenshot_from(const char *name, unsigned long width, unsigne
 	file = fopen(path, "wb");
 	if (file)
 	{
-		*(unsigned int *)(header + 2) = (unsigned int)(54 + image_size);
-		*(unsigned int *)(header + 10) = 54;
-		*(unsigned int *)(header + 14) = 40;
-		*(int *)(header + 18) = (int)width;
-		/* (rows in the order read: negative from the top) */
-		*(int *)(header + 22) = top_down ? -(int)height : (int)height;
-		*(unsigned short *)(header + 26) = 1;
-		*(unsigned short *)(header + 28) = 32;
-		*(unsigned int *)(header + 34) = (unsigned int)image_size;
+		/* (the file's words are little-endian on every machine, so each is
+		stored a byte at a time) */
+		unsigned int words[][2] = {
+			{ 2, (unsigned int)(54 + image_size) }, { 10, 54 }, { 14, 40 }, { 18, (unsigned int)width },
+			/* (rows in the order read: negative from the top) */
+			{ 22, top_down ? 0u - (unsigned int)height : (unsigned int)height },
+			{ 26, 1 | 32u << 16 }, { 34, (unsigned int)image_size } };
+		size_t word;
+
+		for (word = 0; word < sizeof(words) / sizeof(words[0]); word++)
+		{
+			header[words[word][0]] = (unsigned char)words[word][1];
+			header[words[word][0] + 1] = (unsigned char)(words[word][1] >> 8);
+			header[words[word][0] + 2] = (unsigned char)(words[word][1] >> 16);
+			header[words[word][0] + 3] = (unsigned char)(words[word][1] >> 24);
+		}
 		fwrite(header, 1, sizeof(header), file);
 		for (row = 0; row < height; row++)
 			fwrite(pixels + row * width * 4, 1, width * 4, file);

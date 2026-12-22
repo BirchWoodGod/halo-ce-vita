@@ -7,6 +7,7 @@
 #endif
 #if !defined(HALO_MCC) || HALO_MCC /* Halo MCC maps (halo_port_features.h, above): a console builds this to nothing */
 #include "cseries.h"
+#include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -30,6 +31,7 @@
 #include "mcc_ui_network.h"
 #include "mcc_ui_teams.h"
 #include "network_coop.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Only the public prefix shared by every widget is needed here. */
@@ -156,6 +158,27 @@ static short mcc_ui_controller(struct widget_instance *widget, struct event_reco
 static boolean mcc_ui_failure(short controller, wchar_t const *text)
 {
     display_error_text_deferred(text, controller);
+    return FALSE;
+}
+
+/* port: an MCC map picked in a map list with no game up yet (split screen's):
+ * FALSE, with the reason in a box over the list, when it can't be played (a
+ * resource file of its package isn't installed). Before, split screen went
+ * on to a lobby with no players in it that never started (#3263): a game made
+ * on such a map holds its settings back for good. With a game up the host's
+ * own check answers (mcc_ui_network_update_map). */
+boolean mcc_ui_map_pick(char const *map_name, short controller)
+{
+    static wchar_t text[512];
+    char message[512];
+    size_t i;
+    if (!mcc_level_name(map_name) || global_network_game_server_get()) return TRUE;
+    if (mcc_cache_precache_check(map_name, message, sizeof(message))) return TRUE;
+    if (!message[0]) snprintf(message, sizeof(message), "This MCC map can't be played. See debug.txt.");
+    error(_error_silent, "mcc: %s was picked and can't be played: %s", map_name, message);
+    for (i = 0; message[i] && i < NUMBEROF(text) - 1; i++) text[i] = (unsigned char)message[i];
+    text[i] = 0;
+    display_error_text_deferred(text, controller >= 0 && controller < 4 ? controller : 0);
     return FALSE;
 }
 

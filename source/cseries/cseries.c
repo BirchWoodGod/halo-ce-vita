@@ -250,7 +250,12 @@ tag string_to_tag(
 {
 	tag t = *(tag*)s;
 	
+#ifdef HALO_BIG_ENDIAN
+	/* port: a big-endian tag's first letter is its first byte already */
+	return t;
+#else
 	return SWAP4(t);
+#endif
 }
 
 char *tag_to_string(
