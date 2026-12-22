@@ -25761,8 +25761,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	struct h3_cache *cache = build->cache;
 	unsigned b;
 	long i;
+	/* (each flag's: a CTF flag stand placed for asymmetric games only 1, or no team's 2) */
+	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
+	memset(flag_spare, 0, sizeof(flag_spare));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	if (getenv("HALO_H3_NO_NETGAME"))
@@ -26019,8 +26022,22 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					if (flag_type == 2)
 						f->team = ng->ball_count++;
 					if (flag_type == 0)
-						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
-							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
+					{
+						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
+						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
+						unsigned char symmetry[4];
+
+						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
+								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+						{
+							flag_spare[ng->flag_count - 1] = 1;
+						}
+						else if (!(team >= 0 && team < 8))
+							flag_spare[ng->flag_count - 1] = 2;
+						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f%s",
+							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2],
+							flag_spare[ng->flag_count - 1] == 1 ? " (asymmetric games only)" : "");
+					}
 				}
 				continue;
 			}
@@ -26063,6 +26080,36 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
+	}
+	/* CTF's flags: this engine's are symmetric - a flag at each team's stand, one-flag games swapping between
+	them -, so a stand Halo 3 places for asymmetric games only (Orbital's second team 0 stand) or for no team
+	(Turf's neutral stand, made team 0's) is left out when the team has a stand of its own; kept as the team's
+	stand if not. Two of a team were a "duplicate ctf flag", and only the first in the map's order was used
+	(Turf's flags stood at its asymmetric stands). HALO_H3_CTF_SYMMETRY=0: all, as before */
+	if (!(getenv("HALO_H3_CTF_SYMMETRY") && !atoi(getenv("HALO_H3_CTF_SYMMETRY"))))
+	{
+		long a, c, kept = 0;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			boolean other = FALSE;
+
+			for (c = 0; flag_spare[a] && ng->flags[a].type == 0 && c < ng->flag_count; c++)
+			{
+				if (c != a && ng->flags[c].type == 0 && ng->flags[c].team == ng->flags[a].team && !flag_spare[c])
+					other = TRUE;
+			}
+			if (other)
+			{
+				platform_log("h3 level: netgame: CTF flag stand of team %d at %.1f %.1f %.1f left out (%s)",
+					(int)ng->flags[a].team, ng->flags[a].position[0], ng->flags[a].position[1], ng->flags[a].position[2],
+					flag_spare[a] == 1 ? "asymmetric games only" : "no team's");
+				continue;
+			}
+			flag_spare[kept] = flag_spare[a];
+			ng->flags[kept++] = ng->flags[a];
+		}
+		ng->flag_count = kept;
 	}
 	ng->multiplayer = ng->start_count > 0;
 	if (ng->multiplayer)
