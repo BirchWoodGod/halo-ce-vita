@@ -61,6 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai/ai_globals.h"
 #include "ai/ai_scenario_definitions.h"
 #include "ai/actors.h"
+#include "ai/actions.h"
 #include "ai/actor_definitions.h"
 #include "ai/encounters.h"
 #include "ai/ai_script.h"
@@ -70,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "stubbs_engine.h"
 #include "stubbs_functions.h"
 
+#include <math.h>
 #include <string.h>
 
 boolean tag_index_is_group(long tag_index, long group_tag);
@@ -2219,6 +2221,107 @@ boolean stubbs_horde_unit_finishing_move(
 	if (victim == NONE)
 		return FALSE;
 	return horde_eat_start(unit->unit.player_index, unit_index, victim);
+}
+
+/* ---------- the horde across a structure bsp switch
+
+A zombie encounter of Stubbs's maps can stand for the player's own zombies:
+the maps mark it with a flag Halo's encounters don't use (bit 7: a10's
+"zombies" and "zombies_plaza", b10's "zombies_start" and "zombies_end").
+Such an encounter's squad of no actors with starting locations is where his
+zombies arrive when a script places it: a10 places "zombies_plaza" after
+its switch to the plaza's bsp, its six starting locations in a row behind
+the flag the player is put at. The zombies following him (in an encounter
+so marked, or in none) are moved there, one to a starting location, and
+take that squad; the ones past the starting locations stay where they
+were. Placing it again moves only the ones not in it */
+
+enum
+{
+	_stubbs_encounter_player_horde_bit = 7,
+};
+
+static boolean horde_encounter_is_players(
+	long encounter_index)
+{
+	struct scenario *scenario = global_scenario_get();
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(encounter_index);
+	struct encounter_definition const *definition;
+
+	if (!VALID_INDEX(absolute_index, scenario->ai_encounters.count))
+		return FALSE;
+	definition = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, absolute_index, struct encounter_definition);
+	return TEST_FLAG(definition->flags, _stubbs_encounter_player_horde_bit) &&
+		definition->team_index == STUBBS_TEAM_ZOMBIE;
+}
+
+void stubbs_horde_encounter_placed(
+	long ai_reference)
+{
+	struct scenario *scenario;
+	struct encounter_definition const *definition;
+	long encounter_index, absolute_index;
+	short squad_index;
+
+	if (!horde_begin() || ai_reference == NONE)
+		return;
+	scenario = global_scenario_get();
+	encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(encounter_index);
+	if (!horde_encounter_is_players(encounter_index))
+		return;
+	definition = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, absolute_index, struct encounter_definition);
+	for (squad_index = 0; squad_index < definition->squads.count; squad_index++)
+	{
+		struct squad_definition const *squad = TAG_BLOCK_GET_ELEMENT(
+			&definition->squads, squad_index, struct squad_definition);
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+		short location_index = 0;
+
+		if (squad->min_count != 0 || squad->max_count != 0 || squad->starting_locations.count <= 0)
+			continue;
+		data_iterator_new(&iterator, actor_data);
+		while (location_index < squad->starting_locations.count &&
+			(actor = data_iterator_next(&iterator)) != NULL)
+		{
+			long actor_index = iterator.datum_index;
+			struct actor_starting_location const *location;
+			struct biped_datum *zombie = horde_zombie_of_actor(actor_index, actor);
+			real_vector3d forward;
+			long unit_index;
+
+			if (!zombie)
+				continue;
+			if (actor->meta.encounter_index != NONE)
+			{
+				if (DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) == absolute_index ||
+					!horde_encounter_is_players(actor->meta.encounter_index))
+				{
+					continue;
+				}
+			}
+			unit_index = actor->meta.unit_index;
+			location = TAG_BLOCK_GET_ELEMENT(&squad->starting_locations, location_index,
+				struct actor_starting_location);
+			location_index++;
+			/* (what a script had it doing was over there) */
+			if (actor->state.action == _actor_action_obey)
+				actor_action_change(actor_index, _actor_action_none, NULL);
+			actor->state.command_list_index = NONE;
+			forward.i = (real)cos(location->facing);
+			forward.j = (real)sin(location->facing);
+			forward.k = 0.f;
+			object_reset(unit_index);
+			zombie->unit.desired_facing_vector = forward;
+			zombie->unit.desired_aiming_vector = forward;
+			zombie->unit.desired_looking_vector = forward;
+			object_set_position(unit_index, &location->position, &forward, NULL);
+			actor_change_encounter(actor_index, encounter_index, squad_index);
+			stubbs_mode_log("horde: zombie 0x%04lX brought to %s/%s, starting location %d",
+				unit_index & UNSIGNED_SHORT_MAX, definition->name, squad->name, location_index - 1);
+		}
+	}
 }
 
 void stubbs_horde_set_resurrection_group(
