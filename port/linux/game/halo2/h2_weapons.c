@@ -487,6 +487,9 @@ struct h2w_weapon
 	misfire chance) */
 	float age_per_round;
 	float age_penalties[4];
+	/* its second barrel's heat and age a round (@A4, @A8: the plasma
+	pistol's charged bolt), 0 for none */
+	float second_heat_per_round, second_age_per_round;
 	/* its barrel's first-person offset (@7C: forward, left, up - where a
 	player's projectile starts, from the camera: the Sentinel Beam's at its
 	muzzle; the others' none) */
@@ -5044,6 +5047,8 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 
 			h2w_projectile_read(cache, h2_cache_reference(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0x8C),
 				&w->projectiles[1]);
+			w->second_heat_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA4);
+			w->second_age_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA8);
 		}
 		if (projectile != NONE && h2_cache_tag_get(cache, projectile, &model_tag))
 		{
@@ -8819,6 +8824,28 @@ H2_ALIGN static void h2w_trigger_values_write(struct region *r, unsigned long ro
 		333 rounds - eleven seconds of its beam) */
 		if (w->rounds_loaded <= 0 && w->age_per_round > 0.0f)
 			writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->age_per_round);
+		/* (a battery weapon's second trigger, its second barrel's heat and
+		age a round where it has them: the plasma pistol's charged bolt
+		takes 0.15 of its battery and all its heat, Halo 2's - the kit's
+		0.11 left nine charged shots in a battery where Halo 2 has six) */
+		if (!w->h3 && w->rounds_loaded <= 0 && w->second_barrel_index != NONE &&
+			(long)read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers))) > 1)
+		{
+			unsigned long second = triggers + sizeof(struct weapon_trigger_definition);
+
+			if (getenv("HALO_H2_WEAPON_LOG"))
+				platform_log("h2 weapon fields: %s second trigger: heat %.3f a round -> %.3f, age %.4f a round -> %.4f", w->name,
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f ? w->second_heat_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))),
+					w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f ? w->second_age_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))));
+			if (w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), w->second_heat_per_round);
+			if (w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->second_age_per_round);
+		}
 		/* (a player's projectile starting at Halo 2's barrel offset,
 		where it has one - the Sentinel Beam's beam from its muzzle, not
 		the eye: its contrail drawn from there; the rest keep the
