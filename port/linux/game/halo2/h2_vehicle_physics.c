@@ -2157,7 +2157,8 @@ boolean h2_vehicle_physics_update(
 		{
 			s->contact_ticks = (unsigned char)MIN(s->contact_ticks + 1, 0xFF);
 			s->airborne_ticks = 0;
-			if (vehicle->object.up.k < 0.0f)
+			/* (a fighter counts as upside down a little past level: Kirk's Halo 2 decompilation) */
+			if (vehicle->object.up.k < (d->type == H2VP_VEHICLE_TYPE_FIGHTER ? -0.075f : 0.0f))
 				s->upside_down_ticks = (unsigned char)MIN(s->upside_down_ticks + 1, 0xFF);
 			else
 				s->upside_down_ticks = 0;
@@ -2255,7 +2256,11 @@ void h2_vehicle_physics_ground_ticks(
 /* (bipeds.c) whether a rider of a Halo 2 force model's vehicle is thrown
 out: the vehicle upside down and touching longer than its seat's turnover
 time (VPH-3, 0.55 s if the seat has none); FALSE and *handled
-FALSE: not such a vehicle (the stand-in's rule) */
+FALSE: not such a vehicle (the stand-in's rule). Behavior checked against
+Kirk's Halo 2 decompilation: a rider stays in until the vehicle has been
+upside down and in contact for longer than that time, where this engine
+threw him out on the first such update. HALO_H2_TURNOVER_OLD=1: the
+stand-in's rule */
 boolean h2_vehicle_physics_rider_ejected(
 	long vehicle_index,
 	boolean *handled)
@@ -2264,11 +2269,29 @@ boolean h2_vehicle_physics_rider_ejected(
 	long delay;
 
 	*handled = FALSE;
-	if (!h2vp.halo2 || h2vp.scenario != global_scenario_index || (s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
+	if (!h2vp.halo2 || h2vp.scenario != global_scenario_index || (HALO_ENV_ONCE("HALO_H2_TURNOVER_OLD") && atoi(HALO_ENV_ONCE("HALO_H2_TURNOVER_OLD"))) ||
+		(s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
+	{
 		return FALSE;
+	}
 	*handled = TRUE;
 	delay = (long)floor((s->definition->turnover_time > 0.0f ? s->definition->turnover_time : 0.55f) * TICKS_PER_SECOND + 0.5f);
+	/* (HALO_H2_TURNOVER_LOG=1: the count each update it is asked) */
+	if (HALO_ENV_ONCE("HALO_H2_TURNOVER_LOG") && atoi(HALO_ENV_ONCE("HALO_H2_TURNOVER_LOG")) && s->upside_down_ticks > 0)
+		platform_log("h2 vehicle physics %ld: %s upside down and touching %d updates (its riders out past %ld)", (long)game_time_get(),
+			tag_get_name(vehicle_datum_get(vehicle_index)->definition_index), (int)s->upside_down_ticks, delay);
 	return s->upside_down_ticks > 0 && s->upside_down_ticks > delay;
+}
+
+/* (bipeds.c) h2_vehicle_physics_rider_ejected as a number: -1 not such a
+vehicle, 0 its riders stay, 1 they are thrown out */
+int h2_vehicle_physics_rider_turnover(
+	long vehicle_index)
+{
+	boolean handled;
+	boolean ejected = h2_vehicle_physics_rider_ejected(vehicle_index, &handled);
+
+	return handled ? (ejected ? 1 : 0) : -1;
 }
 
 /* (units.c, each unit's update) a vehicle whose aim turns only so far aims no

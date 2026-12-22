@@ -294,6 +294,7 @@ boolean network_objects_may_delete(long object_index);
 the ground whose up is below it: 0 but in a network game whose version's
 layout says another) */
 real network_distributed_rider_ejection_up(void);
+HALO2(int h2_vehicle_physics_rider_turnover(long vehicle_index);)
 
 /* ---------- constants */
 
@@ -4502,8 +4503,9 @@ boolean biped_update(
 			/* (port: below 0 as the Xbox's, but in a network game whose
 			version's layout says another height, network_distributed.c) */
 			if (rider_ejection HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle's riders thrown out by its own rule (spec h3/vehicles.md V2-F1, V2-F2: flyers and the Chopper never; the rest after the seat's turnover time) */ boolean h3_spec_vehicle_ejection_own(long vehicle_index); !h3_spec_vehicle_ejection_own(biped->object.parent_object_index); })) &&
-				vehicle->object.up.k<network_distributed_rider_ejection_up() &&
-				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))
+				(HALO2(h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) >= 0 ? h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) > 0 : /* port: a Halo 2 vehicle's riders after its seat's turnover time upside down (h2_vehicle_physics.c) */)
+				(vehicle->object.up.k<network_distributed_rider_ejection_up() &&
+				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))))
 			{
 				unit_exit_seat_end(biped_index);
 			}
