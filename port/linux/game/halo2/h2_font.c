@@ -772,6 +772,31 @@ static long h2f_file_letters_advance(char const *directory, char const *name)
 	return sum;
 }
 
+/* a font file's advance of each character of an atlas (its glyph k; 0x7FFF
+where the file has none): FALSE no such file */
+static boolean h2f_file_advances(char const *directory, char const *name, long glyphs, short *advances)
+{
+	char path[1200];
+	unsigned char raw[4], record[2];
+	FILE *file;
+	long k;
+
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	for (k = 0; k < glyphs; k++)
+	{
+		advances[k] = 0x7FFF;
+		if (fseek(file, (long)(H2F_FONT_INDEX + 4 * h2f_glyph_char(k)), SEEK_SET) == 0 && fread(raw, 1, 4, file) == 4 &&
+			fseek(file, (long)(H2F_FONT_GLYPHS + 16UL * h2f_read32(raw)), SEEK_SET) == 0 && fread(record, 1, 2, file) == 2)
+		{
+			advances[k] = (short)h2f_read16(record);
+		}
+	}
+	fclose(file);
+	return TRUE;
+}
+
 /* the family's file for `wanted` screen pixels of ascent: the smallest of
 the family's sizes at least that tall (within 3%), else its tallest; FALSE
 none */
@@ -1007,6 +1032,9 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 {
 	char directory[1024], name[64], chosen[80], path[1200];
 	unsigned char *data = NULL, *page = NULL;
+	/* (the font's own size's advances, when another size draws it) */
+	short base_advances[512];
+	boolean base_spacing = FALSE;
 	long size, k, x = 1, y = 1, row = 0, page_height, page_width = H2_FONT_ATLAS_WIDTH;
 	short base_ascent, chosen_ascent;
 	real s;
@@ -1034,6 +1062,13 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 
 		if (base_letters > 0 && chosen_letters > 0)
 			s = scale * (real)base_letters / (real)chosen_letters;
+		/* (and each character's advance kept within what the font's own
+		size's whole-pixel advance allows - half a pixel of that size either
+		way -, the glyph centred in the step: the sizes are drawn each for
+		its own pixels, so one letter's advance is not another's times the
+		same - conduit-16's t is 7 of its pixels to conduit-13's 5, a gap
+		after it, its c and k a pixel narrower) */
+		base_spacing = glyphs <= (long)NUMBEROF(base_advances) && h2f_file_advances(directory, name, glyphs, base_advances);
 	}
 	snprintf(path, sizeof(path), "%s/%s", directory, chosen);
 	if (!(file = fopen(path, "rb")))
@@ -1072,6 +1107,14 @@ place:
 		h = (long)h2f_read16(r + 6);
 		g->advance = (real)(short)h2f_read16(r) * s;
 		g->origin_x = (real)(short)h2f_read16(r + 8) * s;
+		if (base_spacing && k < 95 + 96 && base_advances[k] != 0x7FFF)
+		{
+			real low = ((real)base_advances[k] - 0.5f) * scale, high = ((real)base_advances[k] + 0.5f) * scale;
+			real advance = g->advance < low ? low : g->advance > high ? high : g->advance;
+
+			g->origin_x += 0.5f * (advance - g->advance);
+			g->advance = advance;
+		}
 		g->origin_y = (real)(short)h2f_read16(r + 10) * s;
 		if (!w || !h || w > 256 || h > 256)
 			continue;
