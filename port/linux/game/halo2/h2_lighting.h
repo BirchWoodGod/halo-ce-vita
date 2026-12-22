@@ -254,6 +254,28 @@ the animation's brightness over the light's own, 0..1 -; 1 for a light
 without one or with HALO_H2_LIGHT_ANIMATION=0 (the old look; the
 desktop's alone by default: =1 forces it on the Vita and its null build) */
 float h2_light_animation_scale(void const *light_definition, float seconds);
+
+/* a Halo 2 light's lens flare is drawn in the light's colour times each
+reflection's tint, the light's brightness no part of it. The colour's two
+bounds are in the made light tag's free bytes: 'H2FL', then red, green and
+blue at no intensity and at full */
+enum
+{
+	H2_LIGHT_FLARE_MAGIC = 0x4832464C, /* 'H2FL' */
+	H2_LIGHT_FLARE_OFFSET = 0xBC,
+	/* (a made lens flare's reflections' own flags, past the engine's four:
+	one of Halo 2's, and one its light's colour tints) */
+	H2_LENS_REFLECTION_FLAG = 0x40,
+	H2_LENS_REFLECTION_LIGHT_TINT_FLAG = 0x80,
+};
+/* (object_lights.c) the colour of the light's lens flare at an intensity,
+scaled (its unit's camouflage); color itself for a light without its own */
+float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color);
+/* (rasterizer_lights.c) a reflection's colour by its light's (packed, red
+high); the animation's place between its colours, Halo 2's function's range
+past 0..1 cut off */
+void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3]);
+float h2_lens_reflection_animation(unsigned short flags, float value, void const *lower, void const *upper);
 /* (h2_level.c) an instance Halo 2 lights per vertex (no lightmap page): its
 baked colours' mean (0..1, a lightmap texel's light), FALSE none */
 boolean h2_lighting_instance_baked_mean(struct h2_cache *cache, unsigned long lightmap_group, long instance, long vertex_count,

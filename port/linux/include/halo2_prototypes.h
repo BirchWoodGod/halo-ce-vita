@@ -80,6 +80,9 @@ float h2_item_spin_per_tick(float radians_per_second);
 /* (h2_lighting.c) */
 void h2_lighting_object_lightmap_color(float color[3]);
 /* (h2_lighting.c) */
+float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color);
+float h2_lens_reflection_animation(unsigned short flags, float value, void const *lower, void const *upper);
+void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3]);
 unsigned char h2_lighting_object_reject(float const light[3]);
 /* (h2_object_lighting.c) */
 unsigned char h2_lighting_surface_at_point(union real_point3d const *point, short *lightmap_index, short *material_index,

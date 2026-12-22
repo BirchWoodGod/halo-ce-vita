@@ -1859,6 +1859,49 @@ boolean h2_lighting_baked_summary(long object_index, short bsp, void const *mode
 	return TRUE;
 }
 
+/* ---------- a light's lens flare */
+
+float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color)
+{
+	static float result[3];
+	unsigned char const *p = (unsigned char const *)light_definition + H2_LIGHT_FLARE_OFFSET;
+	unsigned int magic;
+	float bounds[2][3];
+	int k;
+
+	memcpy(&magic, p, 4);
+	if (magic != H2_LIGHT_FLARE_MAGIC)
+		return color;
+	memcpy(bounds, p + 4, sizeof(bounds));
+	for (k = 0; k < 3; k++)
+	{
+		float value = (bounds[0][k] + (bounds[1][k] - bounds[0][k]) * intensity) * scale;
+
+		result[k] = value > 0.0f ? value < 1.0f ? value : 1.0f : 0.0f;
+	}
+	return result;
+}
+
+void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3])
+{
+	int k;
+
+	for (k = 0; k < 3 && (flags & H2_LENS_REFLECTION_LIGHT_TINT_FLAG); k++)
+		rgb[k] *= (float)((light_color >> (16 - 8 * k)) & 0xFF) / 255.0f;
+}
+
+float h2_lens_reflection_animation(unsigned short flags, float value, void const *lower, void const *upper)
+{
+	float range[2];
+
+	if (!(flags & H2_LENS_REFLECTION_FLAG))
+		return value;
+	memcpy(&range[0], lower, 4);
+	memcpy(&range[1], upper, 4);
+	value = range[0] + (range[1] - range[0]) * value;
+	return value > 0.0f ? value < 1.0f ? value : 1.0f : 0.0f;
+}
+
 /* ---------- a light's brightness animation (h2/render-accuracy) */
 
 float h2_light_animation_scale(void const *light_definition, float seconds)

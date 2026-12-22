@@ -1649,7 +1649,7 @@ void lights_preprocess_scene(
 				lens_flare_parameters.definition = lens_flare_definition_get(
 					definition->lens_flare.index);
 				lens_flare_parameters.compressed_light_color =
-					real_a_rgb_color_to_pixel32(lens_flare_scale, &light->color);
+					real_a_rgb_color_to_pixel32(lens_flare_scale, HALO2_ELSE((real_rgb_color const *)h2_light_flare_color(definition, intensity, lens_flare_scale, &light->color.red), &light->color));
 				lens_flare_parameters.compressed_light_scale =
 					compress_real_to_int8(intensity);
 				lens_flare_parameters.compressed_window_index = (byte)render.window_index;

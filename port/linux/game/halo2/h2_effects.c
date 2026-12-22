@@ -117,7 +117,7 @@ void h2_level_folder_create(void);
 enum
 {
 	/* (the made levels' files are made again when it changes: h2_effects_signature) */
-	H2_EFFECTS_BUILDER_VERSION = 70,   /* (70: particles' drag up to 30 a second, 6 before) (69: a level object's effect at its attachment's marker, a halo with no angle straight along its direction, a looped effect's particles thinned by its system's distances) (67: the effects and places tables larger) (66: the additive users' premultiplied copies on MCC files too) (65: an emitter's rate particles an update, Halo 2's - an event its rate times its updates, an attached system its rate each update) (64: a projectile with no attachment of Halo 2's has none of the stand-in's effects and contrails) (63: a particle that grows from little flagged, drawn by its life) (62: an event of one tick a burst - muzzle flashes and impact sparks at their rate) (61 (h2-bugfix1, audit H-2/M-5): the additive users' premultiplied copies of a sheet, its own images untouched; A8Y8/A4R4G4B4/A8R8G8B8 too) (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59 (birchwood-h2 render round 3): emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - round 2's change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
+	H2_EFFECTS_BUILDER_VERSION = 71,   /* (71: a lens flare in its light's colour, its core's white, its curves) (70: particles' drag up to 30 a second, 6 before) (69: a level object's effect at its attachment's marker, a halo with no angle straight along its direction, a looped effect's particles thinned by its system's distances) (67: the effects and places tables larger) (66: the additive users' premultiplied copies on MCC files too) (65: an emitter's rate particles an update, Halo 2's - an event its rate times its updates, an attached system its rate each update) (64: a projectile with no attachment of Halo 2's has none of the stand-in's effects and contrails) (63: a particle that grows from little flagged, drawn by its life) (62: an event of one tick a burst - muzzle flashes and impact sparks at their rate) (61 (h2-bugfix1, audit H-2/M-5): the additive users' premultiplied copies of a sheet, its own images untouched; A8Y8/A4R4G4B4/A8R8G8B8 too) (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59 (birchwood-h2 render round 3): emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - round 2's change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
 
 	H2FX_MAXIMUM_EFFECTS = 900,         /* (420 was full on Coagulation once its every weapon and vehicle was made: the grenades' shrapnel left out) */
 	H2FX_MAXIMUM_EFFECTS_CAPPED = 420,  /* (the Vita's) */
@@ -336,6 +336,8 @@ struct h2fx_light
 	short falloff;
 	short lens;
 	boolean lens_only;          /* (made for a lens flare alone: an effect's lens part) */
+	boolean flare_colored;      /* (its lens flare's colour, as Halo 2 hands it: the light's own, brightness apart) */
+	float flare_color[2][3];
 	/* (its brightness animation, 0xC4: a function of the game's time in
 	seconds - a periodic one alone is kept, written into the made light's
 	free bytes, H2_LIGHT_ANIMATION_*: Cairo's emergency lights flash) */
@@ -368,7 +370,18 @@ struct h2fx_lens
 	/* (a reflection's flags, 0: align rotation with screen center 1, radius
 	NOT scaled by distance 2, radius scaled by occlusion factor 4, occluded by
 	solid objects 8 - this engine's bits, rasterizer_lights.c) */
-	struct h2fx_reflection { short sequence; unsigned short flags; float position, rotation, radius[2], brightness[2], color[3]; } reflections[12];
+	struct h2fx_reflection
+	{
+		short sequence;
+		unsigned short flags;
+		float position, rotation, radius[2], brightness[2], color[3];
+		float modulation;       /* (0x20: how little of its core is white - 0 all, 1 none) */
+	} reflections[12];
+	/* (its brightness and colour curves by the game's time, 0x4C and 0x54:
+	a periodic one is the reflections' own animation, any other its end) */
+	short animation_function;
+	float animation_frequency, animation_phase, animation_range[2];
+	float animation_brightness[2], animation_color[2][3];
 };
 
 /* a scenario sky's light with a lens flare (the sun: its direction and its
@@ -2603,6 +2616,61 @@ H2_ALIGN static boolean h2fx_event_ages(struct h2_cache *cache, unsigned long sy
 
 /* ---------- private code: lights, lens flares, light volumes, decals */
 
+/* a lens flare's curves by the game's time: its brightness's (0x4C) and
+its colour's (0x54), each a block of functions, the first its own. A
+periodic one goes to its reflections' animation (one of them: the two of a
+flare that has both are alike); any other has run to its end by the time a
+game starts, and is that constant */
+H2_ALIGN static void h2fx_lens_curves(struct h2_cache *cache, unsigned long address, struct h2fx_lens *l)
+{
+	struct h2fx_function f;
+	unsigned long curves;
+	long count;
+	int which, k;
+
+	for (k = 0; k < 2; k++)
+	{
+		l->animation_brightness[k] = 1.0f;
+		l->animation_color[k][0] = l->animation_color[k][1] = l->animation_color[k][2] = 1.0f;
+	}
+	for (which = 0; which < 2; which++)
+	{
+		float ends[2];
+
+		if (!h2_cache_block(cache, address + (which ? 0x54 : 0x4C), 8, &count, &curves) || count < 1)
+			continue;
+		h2fx_function_data(cache, curves, &f);
+		if (!f.present || h2fx_function_is_color(&f) != (which != 0) || (which && h2fx_color_count(&f) != 2))
+			continue;
+		if (f.type == 3 && f.data_count >= 4 && f.data[0] > 0.0f)
+		{
+			l->animation_function = f.shape[0];
+			l->animation_frequency = f.data[0];
+			l->animation_phase = f.data[1];
+			l->animation_range[0] = f.data[2];
+			l->animation_range[1] = f.data[3];
+			ends[0] = 0.0f, ends[1] = 1.0f;
+		}
+		else if (f.type == 1)
+			ends[0] = ends[1] = 0.0f;
+		else if (f.type == 2 && f.data_count >= 2)
+			ends[0] = ends[1] = h2fx_clamp01(f.data[1]);
+		else if ((f.type == 5 || f.type == 7) && f.data_count >= 8)
+			ends[0] = ends[1] = h2fx_clamp01(f.data[7]);
+		else
+			continue;
+		for (k = 0; k < 2; k++)
+		{
+			int c;
+
+			if (!which)
+				l->animation_brightness[k] = h2fx_clamp01(f.minimum + (f.maximum - f.minimum) * ends[k]);
+			for (c = 0; which && c < 3; c++)
+				l->animation_color[k][c] = h2fx_clamp01(f.colors[0][c] + (f.colors[3][c] - f.colors[0][c]) * ends[k]);
+		}
+	}
+}
+
 /* a Halo 2 lens flare made (h2fx.lenses'), NONE if it cannot be */
 H2_ALIGN static short h2fx_lens_for(struct build *build, long tag)
 {
@@ -2652,6 +2720,7 @@ H2_ALIGN static short h2fx_lens_for(struct build *build, long tag)
 			h2_cache_tag_name(cache, tag), count, h2fx_read_short(cache, t.address + 0x28) & 0xFFFF, l->sun, l->rotation_function,
 			l->rotation_scale, l->occlusion_radius, l->near_fade, l->far_fade);
 	}
+	h2fx_lens_curves(cache, t.address, l);
 	for (i = 0; i < count && l->reflection_count < (long)(sizeof(l->reflections) / sizeof(l->reflections[0])); i++)
 	{
 		unsigned long q = reflections + 0x30 * (unsigned long)i;
@@ -2659,7 +2728,8 @@ H2_ALIGN static short h2fx_lens_for(struct build *build, long tag)
 		short image = h2fx_read_short(cache, q + 4);
 		int k;
 
-		o->flags = (unsigned short)(h2fx_read_short(cache, q) & 0xF);
+		o->flags = (unsigned short)((h2fx_read_short(cache, q) & 0xF) | H2_LENS_REFLECTION_FLAG |
+			(h2fx_read_short(cache, q) & 0x10 ? 0 : H2_LENS_REFLECTION_LIGHT_TINT_FLAG));
 		o->sequence = image >= 0 && image < h2fx.sheets[sheet].real_sequence_count ? image : 0;
 		o->position = h2fx_read_real(cache, q + 8);
 		o->rotation = h2fx_read_real(cache, q + 0xC);
@@ -2667,9 +2737,12 @@ H2_ALIGN static short h2fx_lens_for(struct build *build, long tag)
 		o->radius[1] = h2fx_read_real(cache, q + 0x14);
 		o->brightness[0] = h2fx_clamp01(h2fx_read_real(cache, q + 0x18));
 		o->brightness[1] = h2fx_clamp01(h2fx_read_real(cache, q + 0x1C));
+		o->modulation = h2fx_clamp01(h2fx_read_real(cache, q + 0x20));
 		for (k = 0; k < 3; k++)
 			o->color[k] = h2fx_clamp01(h2fx_read_real(cache, q + 0x24 + 4 * (unsigned long)k));
-		if (o->radius[1] <= 0.0f || o->brightness[1] <= 0.0f)
+		/* (one that is nothing at its light's full scale still grows as the
+		light fades: the plasma grenade's fuse) */
+		if ((o->radius[0] <= 0.0f && o->radius[1] <= 0.0f) || (o->brightness[0] <= 0.0f && o->brightness[1] <= 0.0f))
 			continue;
 		if (getenv("HALO_H2_DEBUG"))
 		{
@@ -2798,6 +2871,9 @@ H2_ALIGN static short h2fx_light_for(struct build *build, long tag)
 	{
 		/* (a lens flare alone: its reflections' colour, a quarter second) */
 		memcpy(o->color, h2fx.lenses[lens].reflections[0].color, sizeof(o->color));
+		o->flare_colored = TRUE;
+		for (i = 0; i < 3; i++)
+			o->flare_color[0][i] = o->flare_color[1][i] = 1.0f;
 		o->strength = 1.0f;
 		o->duration = 0.25f;
 		o->radius = 0.0f;
@@ -2810,7 +2886,12 @@ H2_ALIGN static short h2fx_light_for(struct build *build, long tag)
 		if (brightness < h2fx_read_real(cache, t.address + 0x70))
 			brightness = h2fx_read_real(cache, t.address + 0x70);
 		for (k = 0; k < 3; k++)
+		{
 			o->color[k] = h2fx_read_real(cache, t.address + 0x64 + 4 * (unsigned long)k) * brightness;
+			o->flare_color[0][k] = h2fx_clamp01(h2fx_read_real(cache, t.address + 0x58 + 4 * (unsigned long)k));
+			o->flare_color[1][k] = h2fx_clamp01(h2fx_read_real(cache, t.address + 0x64 + 4 * (unsigned long)k));
+		}
+		o->flare_colored = lens != NONE;
 		o->radius = h2fx_read_real(cache, t.address + 0x18);
 		o->brightness = brightness;
 		/* (Halo 2's brightness animation: 0xC4, a block of functions, the
@@ -6602,6 +6683,13 @@ H2_ALIGN static void h2fx_light_write(struct region *r, unsigned long root, stru
 	light is gone once so many have passed: none, a tick) */
 	writef(o + 0xF4, l->duration > 0.0f ? l->duration * 30.0f : 1.0f);
 	write16(o + 0xFA, l->falloff);
+	/* (its lens flare's colour, at no and at full intensity) */
+	if (l->flare_colored)
+	{
+		write32(o + H2_LIGHT_FLARE_OFFSET, H2_LIGHT_FLARE_MAGIC);
+		for (k = 0; k < 6; k++)
+			writef(o + H2_LIGHT_FLARE_OFFSET + 4 + 4 * k, l->flare_color[k / 3][k % 3]);
+	}
 	/* (its brightness animation, a periodic one - object_lights.c reads it:
 	'H2BA' at 0x120, then type, flags, shapes, its range at 0x128, its
 	curves' four floats each at 0x130, and the brightness the colour was
@@ -6665,9 +6753,34 @@ H2_ALIGN static void h2fx_lens_write(struct region *r, unsigned long root, struc
 		writef(q + 0x2C, f->radius[1]);
 		writef(q + 0x34, f->brightness[0]);
 		writef(q + 0x38, f->brightness[1]);
-		writef(q + 0x40, 1.0f);
+		writef(q + 0x40, 1.0f - f->modulation);
 		for (c = 0; c < 3; c++)
 			writef(q + 0x44 + 4 * c, f->color[c]);
+		if (!(f->flags & H2_LENS_REFLECTION_FLAG))
+			continue;
+		/* (the lens flare's curves: an unmoving one is type 0, one) */
+		writef(q + 0x50, l->animation_brightness[0]);
+		writef(q + 0x60, l->animation_brightness[1]);
+		for (c = 0; c < 3; c++)
+		{
+			writef(q + 0x54 + 4 * c, l->animation_color[0][c]);
+			writef(q + 0x64 + 4 * c, l->animation_color[1][c]);
+		}
+		if (l->animation_function > 1)
+		{
+			write16(q + 0x72, l->animation_function);
+			writef(q + 0x74, 1.0f / l->animation_frequency);
+			writef(q + 0x78, l->animation_phase / l->animation_frequency);
+			writef(q + 0x24, l->animation_range[0]);
+			writef(q + 0x7C, l->animation_range[1]);
+		}
+		else
+		{
+			writef(q + 0x34, f->brightness[0] * l->animation_brightness[1]);
+			writef(q + 0x38, f->brightness[1] * l->animation_brightness[1]);
+			for (c = 0; c < 3; c++)
+				writef(q + 0x44 + 4 * c, f->color[c] * l->animation_color[1][c]);
+		}
 	}
 }
 
