@@ -311,9 +311,14 @@ static void bg_check_halo2_source(const char *source, BOOL fragment, const char 
 		free(staged);
 		return;
 	}
-	bg_check_shader(source, TRUE, 0, name);
-	snprintf(biased, sizeof(biased), "%s_biased", name);
-	bg_check_shader(source, TRUE, _bg_shader_depth_bias, biased);
+	{
+		char *held = bg_h2_fragment_held(source);
+
+		bg_check_shader(held, TRUE, 0, name);
+		snprintf(biased, sizeof(biased), "%s_biased", name);
+		bg_check_shader(held, TRUE, _bg_shader_depth_bias, biased);
+		free(held);
+	}
 }
 
 static void bg_check_halo2(void)
