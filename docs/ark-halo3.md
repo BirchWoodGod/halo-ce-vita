@@ -1,4 +1,8 @@
-# Project Ark (Halo 3)
+# Project Ark (Halo 3), the `--ark` test build
+
+Halo 3 as it ships, in the 64-bit Windows, Mac and Linux builds, is on
+[halo2.md](halo2.md#halo-3-beta). This page is about the older test build
+only.
 
 Project Ark (Halo 3) is Project Ark's second game ([ark.md](ark.md)): the
 player's own Halo 3 maps, from the Xbox 360 disc or from MCC. It is built

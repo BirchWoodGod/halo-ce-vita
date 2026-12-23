@@ -1,19 +1,19 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked MDP-n here were
+/* Not yet confirmed against the original game. The rule (1) here was
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  MDP-1 the medal counters' order: the postgame report's (string ids
+this port on the retail maps.
+  (1)   the medal counters' order: the postgame report's (string ids
         0x741..0x758, each named by its length and the postgame string
-        list's ids). Observe: the string ids read off the owner's maps
-        already name each medal (round 6); the order, an MCC carnage
+        list's ids). Observe: the string ids read off the retail maps
+        already name each medal; the order, an MCC carnage
         report's medal page with several medals. */
 
 /*
 H2_MEDALS_PROTOCOL.C
 
 See h2_medals_protocol.h. The medal counters' order is the postgame
-report's (MDP-1: the string ids 0x741..0x758, each named by its length and
+report's (rule 1 above: the string ids 0x741..0x758, each named by its length and
 the postgame string list's ids); nothing else of Halo 2's is here.
 */
 

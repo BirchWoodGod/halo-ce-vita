@@ -19,7 +19,7 @@ shader at 0x28, sequence at 0x30, offset at 0x34, registration point at
 0x40, special type at 0x60), its text widgets at 0x10 (0x54: the same to
 0x1F, shader at 0x20, string at 0x28, justification, offset at 0x40), its
 low clip and low ammo cutoffs at 0x18 (Assembly's Halo 2 nhdt plugin,
-checked against the owner's shared.map). A bitmap's sequences at 0x3C
+checked against the retail shared.map). A bitmap's sequences at 0x3C
 (0x3C each: first image at 0x20, count at 0x22), images at 0x44.
 */
 
@@ -58,7 +58,7 @@ static struct
 /* the HUD file's bytes as they are made (h2_hud.h's structures one after
 another): in memory - a level being made writes them to its .h2hud file
 after, a level loaded (h2_hud_make_loaded) reads them as they are, no file
-(feat/h2-direct-hud-menu) */
+at all) */
 struct h2h_sink
 {
 	unsigned char *data;
@@ -98,7 +98,7 @@ H2_ALIGN static void h2h_sink_free(struct h2h_sink *sink)
 
 /* (a HUD made at load, h2_hud_make_loaded) each image handed to the caller as
 it is made - made a texture there - and its pixels let go here at once: no
-sheet is held past its own texture (feat/h2-direct-hud-menu) */
+sheet is held past its own texture) */
 static struct
 {
 	h2_hud_texture_proc proc;

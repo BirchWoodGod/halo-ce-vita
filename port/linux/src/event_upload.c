@@ -5,6 +5,8 @@ Delta Stats' uploads (event_log.h, docs/delta/stats.md "Delta Stats"): the
 batches of the games this machine hosts, when network.report_events is on
 (on by default; HALO_NET_REPORT_EVENTS=false turns it off), compressed and sent to the game list
 (network.browser_url) as POST /v1/events, on a thread of this file's.
+With internet play off (network.online) none is made or sent, unless the
+list is on this computer (a test's).
 
 Who may send: a server with a token the game list's operator made for it
 (network.events_token, HALO_EVENTS_TOKEN: "Authorization: Bearer"), or any
@@ -185,12 +187,21 @@ static void send_one(void)
 	pthread_mutex_unlock(&upload_lock);
 }
 
+/* whether batches may be sent: a list to send them to, and internet play on
+(network.online) or the list on this computer (a test's); off, they wait */
+static int upload_allowed(void)
+{
+	const char *url = config_string("network.browser_url");
+
+	return url[0] && (config_boolean("network.online") || http_url_on_this_computer(url));
+}
+
 static void *upload_thread(void *unused)
 {
 	(void)unused;
 	for (;;)
 	{
-		if (config_string("network.browser_url")[0])
+		if (upload_allowed())
 			send_one();
 		Sleep(THREAD_INTERVAL);
 	}
@@ -204,7 +215,7 @@ static void flush_at_exit(void)
 	int index, count;
 
 	pthread_mutex_lock(&upload_lock);
-	count = upload.count;
+	count = upload_allowed() ? upload.count : 0;
 	for (index = 0; index < upload.count; index++)
 		upload.waiting[index].due = p2p_now();
 	pthread_mutex_unlock(&upload_lock);
@@ -294,7 +305,7 @@ void event_upload_moderation_drain(void)
 int event_upload_enabled(void)
 {
 	return config_boolean("network.report_events") && config_boolean("network.report_hosted_games") &&
-		config_string("network.browser_url")[0];
+		upload_allowed();
 }
 
 int event_upload_event_limit(void)

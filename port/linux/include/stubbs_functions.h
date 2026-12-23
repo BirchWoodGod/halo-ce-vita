@@ -47,6 +47,11 @@ void stubbs_functions_action_reset(void);
 /* a limb tear started (stubbs_horde.c): (player_action_test_limb_tear) is
 true until the scripts' next reset */
 void stubbs_functions_action_note_limb_tear(void);
+/* (his whistle, his shove, and a zombie in front of him to shove:
+stubbs_horde.c) */
+void stubbs_functions_action_note_whistle(void);
+void stubbs_functions_action_note_shove(void);
+void stubbs_functions_action_note_shove_offered(void);
 
 boolean stubbs_functions_object_cannot(long object_index, short what);
 /* (a named unit a Stubbs map places only when a script first uses its
@@ -68,6 +73,9 @@ static __inline void stubbs_functions_action_note(short local_player_index, unsi
 { (void)local_player_index; (void)unit_control_flags; (void)switch_grenades; (void)throttle_forward; (void)throttle_left; }
 static __inline void stubbs_functions_action_reset(void) { }
 static __inline void stubbs_functions_action_note_limb_tear(void) { }
+static __inline void stubbs_functions_action_note_whistle(void) { }
+static __inline void stubbs_functions_action_note_shove(void) { }
+static __inline void stubbs_functions_action_note_shove_offered(void) { }
 static __inline boolean stubbs_functions_object_cannot(long object_index, short what) { (void)object_index; (void)what; return FALSE; }
 static __inline boolean stubbs_functions_name_placed_on_demand(short object_name_index) { (void)object_name_index; return FALSE; }
 static __inline void stubbs_functions_activation_pvs(unsigned long *pvs) { (void)pvs; }

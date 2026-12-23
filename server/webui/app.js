@@ -737,6 +737,7 @@
       if (can(0x004)) actions.append(button('Kick', 'small', () => kick(player)));
       if (can(0x008)) actions.append(button('Ban', 'small danger', () => ban(player)));
       if (can(0x010)) actions.append(button('History', 'small', () => showHistory(String(player.number))));
+      if (can(0x100)) actions.append(button('Make OP', 'small', () => makeOp(player)));
       row.append(
         element('td', player.number, 'num'),
         element('td', player.name),
@@ -821,6 +822,19 @@
       if (!(await stillThere(player))) return;
       await command('sv_team ' + player.number + ' ' + team);
       await loadPlayers(false);
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  // an OP moderates from the chat (sv_op): the answer says their code, once
+  async function makeOp(player) {
+    const answer = await confirmAction('Make ' + player.name + ' an OP? Their chat can then kick, ban and mute as a moderator. ' +
+      'Their code shows here once: give it to them.', 'Make OP', false, false);
+    if (!answer) return;
+    try {
+      if (!(await stillThere(player))) return;
+      await command('sv_op ' + player.number);
     } catch (error) {
       failed(error);
     }

@@ -2,7 +2,9 @@
 bgfx_backend_order.h, d3d8_bgfx.inl's bg_initialize): on Windows Direct3D
 12, Vulkan, then Direct3D 11 (0.9.3, game issue #2205), with the one
 display.renderer names first; Vulkan elsewhere; then bgfx's own OpenGL where
-the build has it."""
+the build has it. And the record of starts that did not get going: a start
+note found once only skips that start (game issue #2989), found again in a
+row it leaves the backend out."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -63,3 +65,23 @@ def test_each_backend_once(program):
 	for renderer in ("d3d12", "bgfx", "d3d11", "anything"):
 		chain = order(program, renderer)
 		assert len(chain) == len(set(chain)) == 4
+
+
+def run(program, *arguments):
+	return subprocess.run([str(program), *arguments], capture_output=True, text=True, check=True).stdout.split()
+
+
+def test_note_found_once_skips_one_start_only(program):
+	# (one start closed early, then a second in a row leaves it out; a third
+	# changes nothing)
+	assert run(program, "notes", "1") == ["once"]
+	assert run(program, "notes", "3") == ["once", "left_out", "left_out"]
+
+
+def test_record_lines(program):
+	assert run(program, "record", "vulkan") == ["left_out", "vulkan"]
+	assert run(program, "record", "once vulkan") == ["once", "vulkan"]
+	assert run(program, "record", "once d3d12") == ["once", "d3d12"]
+	assert run(program, "record", "gl") == ["left_out", "gl"]
+	for line in ("renderer bgfx", "once", "once metal", "vulkan2", ""):
+		assert run(program, "record", line) == ["none", "-"]

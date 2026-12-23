@@ -480,7 +480,11 @@ int gamespy_reply(const struct gamespy_status *status, const char *gamever, cons
 	}
 	else if (query[0] == '\\')
 	{
-		/* GameSpy's first form: one reply, whatever was asked */
+		/* GameSpy's first form: one reply, whatever was asked. It is one
+		packet: on a full server the players' rows that fit are sent, each
+		whole, with room kept for the end ("\final\\queryid\<n>.1"), so
+		that the server still answers (numplayers has the real count) */
+		enum { CLASSIC_END_SIZE = 40 };
 		struct pair pairs[MAXIMUM_PAIRS];
 		int count = status_pairs(status, gamever, pairs);
 		int rows = player_rows(status);
@@ -493,7 +497,10 @@ int gamespy_reply(const struct gamespy_status *status, const char *gamever, cons
 		for (index = 0; index < rows; index++)
 		{
 			const struct gamespy_player *player = &status->players[index];
+			int row_start = writer.length;
 
+			if (writer.overflow)
+				break;
 			snprintf(key, sizeof(key), "player_%d", index);
 			player_name(player, value, sizeof(value));
 			put_classic_pair(&writer, key, value);
@@ -509,6 +516,13 @@ int gamespy_reply(const struct gamespy_status *status, const char *gamever, cons
 			snprintf(key, sizeof(key), "team_%d", index);
 			snprintf(value, sizeof(value), "%d", player->team);
 			put_classic_pair(&writer, key, value);
+			/* (the first row that does not fit, and the rest, left out) */
+			if (writer.overflow || writer.length > writer.size - CLASSIC_END_SIZE)
+			{
+				writer.length = row_start;
+				writer.overflow = 0;
+				break;
+			}
 		}
 		put_classic_pair(&writer, "final", "");
 		query_number = ++listing.query_count;
