@@ -118,6 +118,7 @@ source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 7565e1bc952e1953
 source/effects/effects.c 8216509a30656044
+source/effects/effects.c 884aeab0f9bc3baa
 source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
 source/effects/effects.c f47086e572bf13c4
