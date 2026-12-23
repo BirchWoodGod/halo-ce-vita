@@ -2863,7 +2863,8 @@ static void score_meter_draw(short local_player_index)
 	long player_index = local_player_get_player_index(local_player_index);
 	struct player_datum *me = player_index != NONE ? player_try_and_get(player_index) : NULL;
 	long goal = global_variant.universal_variant.score_to_win, scores[2], best_other = NONE, most;
-	boolean teams = global_variant.universal_variant.teams;
+	boolean teams = global_variant.universal_variant.teams &&
+		!__extension__ ({ boolean h3_gametypes_scored_by_player(void); h3_gametypes_scored_by_player(); });
 	float colors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 0.55f, 0.55f, 0.55f } };
 	float right = h3_hud.view_width - 30.0f, bottom = h3_hud.resolution[1] - 40.0f, bar = 150.0f, tall = 14.0f;
 	int row;

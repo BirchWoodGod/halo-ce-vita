@@ -1029,6 +1029,14 @@ void h3_gametypes_update(void)
 	h3gt_waypoints_update(kind);
 }
 
+/* (h3_hud.c, h3_hud_scoreboard.c, the carnage report) Infection is played on two teams - the humans and the zombies,
+which a player changes as he is infected - but scored by the player, as Halo 3's is: its score displays and its report
+list the players and name the player with the most points, not a team */
+boolean h3_gametypes_scored_by_player(void)
+{
+	return h3gt_kind() == _h3gt_infection;
+}
+
 /* (game_engine_should_end_game) a team game ends when only one team has players left. Infection is such a game on
 purpose - its last human becomes a zombie, and its rounds end it */
 boolean h3_gametypes_one_team_plays(void)
