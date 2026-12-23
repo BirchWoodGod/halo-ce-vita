@@ -454,32 +454,39 @@ static void settings_render(
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 	menu_picture("pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\header_edit_profile_settings", 0,
 		35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
-	/* (the row chosen drawn after the others, its frame on top of the next
-	row's picture) */
+	/* (the row chosen drawn after the others and after the panel: its frame
+	on top of the next row's picture, and its end over the panel's edge, as
+	the widgets join a list's chosen item to its panel) */
 	for (pass = 0; pass < 2; pass++)
-	for (row = 0; row < NUMBER_OF_ROWS; row++)
 	{
-		boolean lit = row == menu_settings.row;
-		float top = row_top(row);
-
-		if (!row_shown(row) || lit != (pass == 1))
-			continue;
-		menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
-		if (lit)
-			menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
-		/* (its widget's text, white with the focus) */
-		if (!pc_menu_widget_look(rows[row].widget, &look) ||
-			!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
+		if (pass == 1)
 		{
-			ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
-				lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+			/* (the panel over the list's rows, as the widgets draw it after them) */
+			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
+				0xFFFFFFFF);
+			/* (the Xbox's plasma over its panels) */
+			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+			menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
+		}
+		for (row = 0; row < NUMBER_OF_ROWS; row++)
+		{
+			boolean lit = row == menu_settings.row;
+			float top = row_top(row);
+
+			if (!row_shown(row) || lit != (pass == 1))
+				continue;
+			menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
+			if (lit)
+				menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
+			/* (its widget's text, white with the focus) */
+			if (!pc_menu_widget_look(rows[row].widget, &look) ||
+				!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
+			{
+				ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
+					lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+			}
 		}
 	}
-	/* (the panel over the list's rows, as the widgets draw it after them) */
-	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, 0xFFFFFFFF);
-	/* (the Xbox's plasma over its panels) */
-	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
-	menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
 	/* the row's picture (CONTROLS': the profile's button settings), and
 	ABOUT's words in its place */
 	frame = menu_settings.row == _row_controls ? pc_menu_settings_gamepad_frame() : rows[menu_settings.row].frame;

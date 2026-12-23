@@ -497,26 +497,34 @@ static void delta_render(
 	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, COLOR_WHITE))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 	menu_picture_in_widget(HEADER, 0, 35.0f, 11.0f, 35.0f + 363.0f, 11.0f + 59.0f, COLOR_WHITE);
-	/* (the section chosen drawn after the others, its frame on top: the
-	rows are 32 high and 30 apart, and the next row covered its bottom edge) */
+	/* (the section chosen drawn after the others and after the panel: its
+	frame on top (the rows are 32 high and 30 apart, and the next row covered
+	its bottom edge), and its end over the panel's edge, as the widgets join a
+	list's chosen item to its panel) */
 	for (pass = 0; pass < 2; pass++)
-	for (section = 0; section < sections(); section++)
 	{
-		boolean lit = section == menu_delta.section;
-		float top = row_top[section];
+		if (pass == 1)
+		{
+			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
+				COLOR_WHITE);
+			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+		}
+		for (section = 0; section < sections(); section++)
+		{
+			boolean lit = section == menu_delta.section;
+			float top = row_top[section];
 
-		if (lit != (pass == 1))
-			continue;
-		menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0,
-			ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
-		if (lit)
-			menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
-		menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
-			UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
-			profile_screen_section_name(section));
+			if (lit != (pass == 1))
+				continue;
+			menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top",
+				lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
+			if (lit)
+				menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
+			menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
+				UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
+				profile_screen_section_name(section));
+		}
 	}
-	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, COLOR_WHITE);
-	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
 	panel_render();
 	{
 		char const *const words[3] = { "refresh", "back", "select" };
