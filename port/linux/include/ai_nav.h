@@ -123,6 +123,10 @@ further under it than depth - its index among the level's collision
 surfaces, NONE for none - and the point on it. */
 boolean ai_nav_added_surfaces(void);
 long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *ground);
+/* a point on them moved in from their open edges (a drop's lip, a wall's
+foot) by what it lacks of the margin; TRUE when moved */
+boolean ai_nav_added_edge_margin(real_point3d *point, real margin);
+boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to);
 
 /* the level's surface under a point, and the ground there (NONE: none
 within a few units) */

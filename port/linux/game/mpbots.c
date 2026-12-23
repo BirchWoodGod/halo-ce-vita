@@ -358,6 +358,13 @@ boolean unit_get_seat_entrance_point(long unit_index, long target_unit_index, sh
 #define MPBOTS_MAXIMUM_TELEPORTERS 64
 /* how near a path's step a bot is when it has reached it (across) */
 #define MPBOTS_STEP_REACHED 0.35f
+/* how far in from a floor's open edge a path's steps are kept (a Halo 3
+level's added floors: the biped's radius and a little) */
+#define MPBOTS_EDGE_MARGIN 0.35f
+/* how far apart the places are that are looked at along a path's leg for such an edge beside it */
+#define MPBOTS_EDGE_SPACING 0.4f
+/* how near a step a bot comes before it is reached whatever lies on the way to the next one */
+#define MPBOTS_STEP_REACHED_NEAR 0.12f
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_PATHFINDING_WALKABLE_BIT 6
 /* a collision surface's flag: climbable (collision_bsp.c's) */
@@ -1153,6 +1160,10 @@ static struct
 	long search_unavoided;
 	/* the paths whose smoothing went nowhere, taken unsmoothed */
 	long search_unsmoothed;
+	/* the steps moved in from a floor's open edge (a Halo 3 level's added floors) */
+	long steps_moved_in;
+	/* the ticks a step near a bot was not taken as reached: the way on from the bot's place left the floors */
+	long steps_held;
 	long flag_grabs;
 	long ball_grabs;
 	/* CTF: the times a bot stood at the other team's flag stand (with the
@@ -3403,6 +3414,8 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.search_overflows = 0;
 	mpbots_globals.search_unavoided = 0;
 	mpbots_globals.search_unsmoothed = 0;
+	mpbots_globals.steps_moved_in = 0;
+	mpbots_globals.steps_held = 0;
 	mpbots_globals.flag_grabs = 0;
 	mpbots_globals.ball_grabs = 0;
 	mpbots_globals.stand_visits = 0;
@@ -4525,6 +4538,25 @@ static boolean mpbots_build_path_unavoided(struct path_state *state, struct path
 	return TRUE;
 }
 
+/* a path's step reached from a place: near it across. port: on a Halo 3 level's added floors, from
+further off than a hand's width only when the straight way on to the next step keeps to the floors:
+the steps are edges' middles, each one's way to the next inside one surface, but from a step's side
+the line to the next ran over the gap beside a ramp's top and off a platform's corner (The Pit's:
+the bots ended in the corner under the platform) */
+static boolean mpbots_step_reached(real_point3d const *step, real_point3d const *next, real_point3d const *place)
+{
+	real distance = mpbots_distance2d(step, place);
+
+	if (distance > MPBOTS_STEP_REACHED)
+		return FALSE;
+	if (next && distance > MPBOTS_STEP_REACHED_NEAR && ai_nav_added_surfaces() && !ai_nav_added_walk_clear(place, next))
+	{
+		mpbots_globals.steps_held++;
+		return FALSE;
+	}
+	return TRUE;
+}
+
 /* a path that goes nowhere: short of its end, every step where the bot
 stands. The smoothing (path_smooth) gave one at the foot of a steep bank:
 all four of its steps the same point a few centimetres from the bot, which
@@ -4543,7 +4575,8 @@ most. TRUE when made */
 static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d const *start, struct path_result *path)
 {
 	struct path_step raw_steps[64];
-	short raw_step_count, step, count = 0;
+	struct path_step steps[192];
+	short raw_step_count, step, step_count = 0, count = 0;
 	boolean steps_finish_path;
 	real_point3d endpoint;
 	struct path_result result;
@@ -4551,16 +4584,63 @@ static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d con
 	if (!mpbots_path_raw_steps(state, raw_steps, &raw_step_count, &steps_finish_path, &endpoint))
 		return FALSE;
 	csmemset(&result, 0, sizeof(result));
-	for (step = 0; step < raw_step_count && count < (short)NUMBEROF(result.steps); step++)
+	/* port: (a Halo 3 level's added floors: each step kept in from the floors' open edges first - but
+	for the path's own end -, so that a step at a platform's lip beside the bot is not passed over as
+	reached: the next one was then walked to in a line from the bot's place, off the platform's side,
+	where the floor between is a strip along the lip. And where the straight way from one step to the
+	next runs along such an edge - in at a platform's corner, on along its lip -, places on it moved in
+	likewise are steps between them) */
+	if (ai_nav_added_surfaces())
 	{
-		if (!count && mpbots_distance2d(&raw_steps[step].point, start) <= MPBOTS_STEP_REACHED)
+		for (step = 0; step < raw_step_count - (steps_finish_path ? 1 : 0); step++)
+		{
+			if (ai_nav_added_edge_margin(&raw_steps[step].point, MPBOTS_EDGE_MARGIN))
+				mpbots_globals.steps_moved_in++;
+		}
+		for (step = 0; step < raw_step_count; step++)
+		{
+			real_point3d const *from = step ? &raw_steps[step - 1].point : start, *to = &raw_steps[step].point;
+			real across = mpbots_distance2d(from, to);
+			long parts = (long)(across / MPBOTS_EDGE_SPACING), part;
+
+			for (part = 1; part < parts && step_count < (short)NUMBEROF(steps) - 1; part++)
+			{
+				real_point3d place, ground, moved;
+				real along = (real)part / (real)parts;
+
+				place.x = from->x + (to->x - from->x) * along;
+				place.y = from->y + (to->y - from->y) * along;
+				place.z = from->z + (to->z - from->z) * along + 0.5f;
+				if (ai_nav_added_surface(&place, 1.0f, &ground) == NONE)
+					continue;
+				moved = ground;
+				if (!ai_nav_added_edge_margin(&moved, MPBOTS_EDGE_MARGIN) || mpbots_distance2d(&moved, &ground) < 0.08f)
+					continue;
+				steps[step_count].surface_index = raw_steps[step].surface_index;
+				steps[step_count++].point = moved;
+				mpbots_globals.steps_moved_in++;
+			}
+			if (step_count < (short)NUMBEROF(steps))
+				steps[step_count++] = raw_steps[step];
+			else
+				steps_finish_path = FALSE;
+		}
+	}
+	else
+	{
+		for (step = 0; step < raw_step_count; step++)
+			steps[step_count++] = raw_steps[step];
+	}
+	for (step = 0; step < step_count && count < (short)NUMBEROF(result.steps); step++)
+	{
+		if (!count && mpbots_step_reached(&steps[step].point, step + 1 < step_count ? &steps[step + 1].point : NULL, start))
 			continue;
-		result.steps[count++] = raw_steps[step];
+		result.steps[count++] = steps[step];
 	}
 	if (!count)
 		return FALSE;
 	result.valid = TRUE;
-	result.steps_finish_path = steps_finish_path && step >= raw_step_count;
+	result.steps_finish_path = steps_finish_path && step >= step_count;
 	result.step_count = (char)count;
 	result.endpoint.point = endpoint;
 	result.endpoint.surface_index = result.steps[count - 1].surface_index;
@@ -4718,6 +4798,19 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 				bot->via_on_tick = 0;
 				bot->via_stepped_off = FALSE;
 				bot->via_step_off_until_tick = 0;
+			}
+			/* port: (a Halo 3 level's added floors: the steps kept in from the floors' open edges - a
+			search's steps ran along a platform's lip, and the bot walking them slipped off it; not
+			the path's end, which is the goal's own place or a hop's entrance at its edge) */
+			if (path.valid && search->radius <= MPBOTS_PATH_RADIUS && ai_nav_added_surfaces())
+			{
+				long step, last = (long)path.step_count - (path.steps_finish_path ? 1 : 0);
+
+				for (step = 0; step < last; step++)
+				{
+					if (ai_nav_added_edge_margin(&path.steps[step].point, MPBOTS_EDGE_MARGIN))
+						mpbots_globals.steps_moved_in++;
+				}
 			}
 			bot->path = path;
 			bot->path.step_index = 0;
@@ -6252,7 +6345,7 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 		{
 			struct path_step *step = &bot->path.steps[(long)bot->path.step_index];
 
-			if (mpbots_distance2d(&step->point, position) > MPBOTS_STEP_REACHED)
+			if (!mpbots_step_reached(&step->point, bot->path.step_index + 1 < bot->path.step_count ? &step[1].point : NULL, position))
 				break;
 			bot->path.step_index++;
 		}
@@ -9274,6 +9367,9 @@ static void mpbots_report(void)
 		(double)mpbots_globals.search_us / (double)mpbots_globals.ticks,
 		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, fired, hit, mpbots_globals.flag_grabs,
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
+	if (mpbots_globals.steps_moved_in)
+		platform_log("mpbots: paths at tick %ld: %ld steps moved in from a floor's open edge, %ld ticks a near step held for the way on",
+			now, mpbots_globals.steps_moved_in, mpbots_globals.steps_held);
 	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld; on a vehicle %ld), goals given up %ld; "
 		"powerups gone for/taken: health %ld/%ld, overshield %ld/%ld, camouflage %ld/%ld; bodies restored %ld; "
 		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (shortcuts: weighed %ld, taken %ld, through %ld, "

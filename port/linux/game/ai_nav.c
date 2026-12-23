@@ -2246,6 +2246,164 @@ long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *gr
 	return best;
 }
 
+/* A point on the added floors kept a margin in from their open edges - the edges no walkable surface
+is joined across: a drop's lip, a wall's foot. A search's steps are edges' middles, and where a floor
+has a narrow strip along its lip (a kerb's top cut from it) the steps ran along the lip itself; a biped
+walking them slipped off. The point is moved in by what it lacks from each such edge near its height
+(the pushes of opposite edges set against each other: a walkway narrower than twice the margin keeps
+its middle), and left where it was when no added floor is under where it would go. TRUE when moved. */
+boolean ai_nav_added_edge_margin(real_point3d *point, real margin)
+{
+	struct structure_bsp const *structure;
+	struct collision_bsp const *bsp;
+	byte const *flags;
+	real_point3d moved, ground;
+	real last_x = 0.0f, last_y = 0.0f;
+	long pass;
+	boolean any = FALSE;
+
+	if (margin <= 0.0f || !ai_nav_added_ready())
+		return FALSE;
+	structure = ai_nav_added.structure;
+	bsp = TAG_BLOCK_GET_ELEMENT(&structure->collision_bsp, 0, struct collision_bsp);
+	flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+	moved = *point;
+	for (pass = 0; pass < 4; pass++)
+	{
+		long low_x = (long)floor((moved.x - margin) / AI_NAV_ADDED_CELL), high_x = (long)floor((moved.x + margin) / AI_NAV_ADDED_CELL);
+		long low_y = (long)floor((moved.y - margin) / AI_NAV_ADDED_CELL), high_y = (long)floor((moved.y + margin) / AI_NAV_ADDED_CELL);
+		real push_east = 0.0f, push_west = 0.0f, push_north = 0.0f, push_south = 0.0f, push_x, push_y;
+		long x, y, entry;
+
+		for (x = low_x; x <= high_x; x++)
+		{
+			for (y = low_y; y <= high_y; y++)
+			{
+				for (entry = ai_nav_added.buckets[ai_nav_added_bucket(x, y)]; entry != NONE; entry = ai_nav_added.entry_next[entry])
+				{
+					real_point3d corners[AI_NAV_SURFACE_CORNERS];
+					long neighbours[AI_NAV_SURFACE_CORNERS];
+					long surface_index = ai_nav_added.entry_surface[entry];
+					long count = nav_corners(bsp, surface_index, corners, neighbours), corner;
+					real middle_x = 0.0f, middle_y = 0.0f;
+
+					if (count < 3 || count > AI_NAV_SURFACE_CORNERS)
+						continue;
+					for (corner = 0; corner < count; corner++)
+					{
+						middle_x += corners[corner].x / (real)count;
+						middle_y += corners[corner].y / (real)count;
+					}
+					for (corner = 0; corner < count; corner++)
+					{
+						real_point3d const *a = &corners[corner], *b = &corners[(corner + 1) % count];
+						long neighbour = neighbours[corner];
+						real edge_x = b->x - a->x, edge_y = b->y - a->y;
+						real length = (real)sqrt(edge_x * edge_x + edge_y * edge_y);
+						real in_x, in_y, inside, along, near_x, near_y, near_z, distance, lack;
+
+						/* (a walkable surface joined across it: no lip) */
+						if (neighbour >= 0 && neighbour < structure->pathfinding_surfaces.count &&
+							TEST_FLAG(flags[neighbour], AI_NAV_ADDED_FLAG_BIT) && TEST_FLAG(flags[neighbour], NAV_WALKABLE_BIT))
+						{
+							continue;
+						}
+						if (length < 0.0001f)
+							continue;
+						/* (the way in across the edge: towards the surface's middle) */
+						in_x = -edge_y / length;
+						in_y = edge_x / length;
+						if ((middle_x - a->x) * in_x + (middle_y - a->y) * in_y < 0.0f)
+						{
+							in_x = -in_x;
+							in_y = -in_y;
+						}
+						/* (the point on the surface's side of it, or on it: another floor's lip beyond a
+						seam is not this point's) */
+						inside = (moved.x - a->x) * in_x + (moved.y - a->y) * in_y;
+						if (inside < -0.05f || inside >= margin)
+							continue;
+						along = ((moved.x - a->x) * edge_x + (moved.y - a->y) * edge_y) / (length * length);
+						along = PIN(along, 0.0f, 1.0f);
+						near_x = a->x + edge_x * along;
+						near_y = a->y + edge_y * along;
+						near_z = a->z + (b->z - a->z) * along;
+						if (fabs(near_z - moved.z) > 0.6f)
+							continue;
+						distance = (real)sqrt((moved.x - near_x) * (moved.x - near_x) + (moved.y - near_y) * (moved.y - near_y));
+						if (distance >= margin)
+							continue;
+						lack = margin - distance;
+						/* (past the edge's end, round its corner: away from the corner) */
+						if ((along <= 0.0f || along >= 1.0f) && distance > 0.01f)
+						{
+							in_x = (moved.x - near_x) / distance;
+							in_y = (moved.y - near_y) / distance;
+						}
+						push_east = MAX(push_east, in_x * lack);
+						push_west = MIN(push_west, in_x * lack);
+						push_north = MAX(push_north, in_y * lack);
+						push_south = MIN(push_south, in_y * lack);
+					}
+				}
+			}
+		}
+		push_x = push_east + push_west;
+		push_y = push_north + push_south;
+		if (fabs(push_x) < 0.005f && fabs(push_y) < 0.005f)
+			break;
+		/* (back the way it came: between two lips, half the way each time) */
+		if (pass && push_x * last_x + push_y * last_y < 0.0f)
+		{
+			push_x *= 0.5f;
+			push_y *= 0.5f;
+		}
+		moved.x += push_x;
+		moved.y += push_y;
+		last_x = push_x;
+		last_y = push_y;
+		any = TRUE;
+	}
+	if (!any)
+		return FALSE;
+	moved.z = point->z + 0.4f;
+	if (ai_nav_added_surface(&moved, 0.8f, &ground) == NONE)
+		return FALSE;
+	*point = ground;
+	return TRUE;
+}
+
+/* Whether the straight way between two points keeps to the added floors: a place every tenth of a
+unit along it with an added floor under it, near the height of the one before. A search's steps are
+edges' middles, each one's straight way to the next inside one surface; a biped that takes a step as
+reached from a little way off walks another line, which can leave the floor (round a platform's
+corner, over the gap beside a ramp's top). TRUE as well when the first point is on no added floor:
+nothing is known of it then. */
+boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to)
+{
+	real_point3d probe, ground;
+	real across = (real)sqrt((to->x - from->x) * (to->x - from->x) + (to->y - from->y) * (to->y - from->y));
+	long count = (long)ceil(across / 0.1f), index;
+
+	if (!ai_nav_added_ready())
+		return TRUE;
+	probe = *from;
+	probe.z += 0.5f;
+	if (ai_nav_added_surface(&probe, 1.0f, &ground) == NONE)
+		return TRUE;
+	for (index = 1; index <= count && index <= 400; index++)
+	{
+		real part = (real)index / (real)count;
+
+		probe.x = from->x + (to->x - from->x) * part;
+		probe.y = from->y + (to->y - from->y) * part;
+		probe.z = ground.z + 0.5f;
+		if (ai_nav_added_surface(&probe, 1.0f, &ground) == NONE)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* ---------- the walkable copy: public code */
 
 void ai_nav_set_release(void (*release)(void))
