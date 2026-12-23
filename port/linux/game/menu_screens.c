@@ -78,6 +78,11 @@ boolean pc_menus_chupathingy(void);
 
 /* ---------- constants */
 
+/* (the plasma's corners: a chosen row's inside its frame's line, whose
+inner corners have a radius of about 7, and a panel's) */
+#define FOCUS_PLASMA_RADIUS 6.0f
+#define PANEL_PLASMA_RADIUS 8.0f
+
 enum
 {
 	/* (event_manager.c's event types, which it keeps to itself) */
@@ -1314,8 +1319,23 @@ void menu_screens_focus_plasma(
 {
 	float height = y1 - y0 - 4.0f;
 
-	/* (ui_widget.c's nifty plasma: its maps added at a twentieth) */
-	ui_overlay_menu_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, height * 0.5f, MENU_PLASMA,
+	/* (ui_widget.c's nifty plasma: its maps added at a twentieth, inside the
+	frame's line, out to its corners) */
+	ui_overlay_menu_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, FOCUS_PLASMA_RADIUS, MENU_PLASMA,
+		(unsigned int)system_milliseconds());
+}
+
+void menu_screens_tab_plasma(
+	float x0,
+	float y0,
+	float x1,
+	float y1)
+{
+	float const radii[4] = { FOCUS_PLASMA_RADIUS, 0.0f, FOCUS_PLASMA_RADIUS, 0.0f };
+
+	/* (the row's plasma to x1, where the panel's starts, square there: the
+	two one) */
+	ui_overlay_menu_plasma_corners(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 2.0f, y1 - y0 - 4.0f, radii, MENU_PLASMA,
 		(unsigned int)system_milliseconds());
 }
 
@@ -1327,7 +1347,27 @@ void menu_screens_panel_plasma(
 {
 	/* (as a list draws its description's picture, the panel: the same
 	plasma as its chosen row's) */
-	ui_overlay_menu_plasma(x, y, width, height, 8.0f, MENU_PLASMA, (unsigned int)system_milliseconds());
+	ui_overlay_menu_plasma(x, y, width, height, PANEL_PLASMA_RADIUS, MENU_PLASMA, (unsigned int)system_milliseconds());
+}
+
+void menu_screens_joined_panel_plasma(
+	float x,
+	float y,
+	float width,
+	float height,
+	boolean top_left,
+	boolean bottom_left)
+{
+	float const radii[4] =
+	{
+		top_left ? 0.0f : PANEL_PLASMA_RADIUS,
+		PANEL_PLASMA_RADIUS,
+		bottom_left ? 0.0f : PANEL_PLASMA_RADIUS,
+		PANEL_PLASMA_RADIUS
+	};
+
+	/* (a corner a chosen row joins square, as the row's frame is there) */
+	ui_overlay_menu_plasma_corners(x, y, width, height, radii, MENU_PLASMA, (unsigned int)system_milliseconds());
 }
 
 /* (guide_layout.h's measure: a menu font's text, the font its context) */

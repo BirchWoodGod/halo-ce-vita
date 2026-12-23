@@ -507,7 +507,8 @@ static void delta_render(
 		{
 			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
 				COLOR_WHITE);
-			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+			menu_screens_joined_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f,
+				menu_delta.section == 0, FALSE);
 		}
 		for (section = 0; section < sections(); section++)
 		{
@@ -519,7 +520,7 @@ static void delta_render(
 			menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top",
 				lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
 			if (lit)
-				menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
+				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + ROW_HEIGHT);
 			menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
 				UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
 				profile_screen_section_name(section));
