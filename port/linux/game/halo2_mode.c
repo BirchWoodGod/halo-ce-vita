@@ -87,7 +87,12 @@ static int halo2_mode_files_missing;
 #ifdef HALO_HALO2
 #if !defined(HALO_SERVER)
 int launcher_restart_to_setup(void);
+#ifdef _WIN32
+int _putenv_s(char const *name, char const *value);
+#define setenv(name, value, overwrite) _putenv_s((name), (value))
+#else
 int setenv(const char *name, const char *value, int overwrite);
+#endif
 #endif
 int platform_run_is_unwatched(void);
 
