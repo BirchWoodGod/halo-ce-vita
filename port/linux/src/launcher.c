@@ -1309,12 +1309,17 @@ struct launcher_title
 	const char *game;
 	const char *folder;
 	int (*found)(char *path, unsigned long size);
+	/* its folders by set of files, as said to the player (the older single
+	folder above still read) */
+	const char *set_folders;
 };
 
 static const struct launcher_title launcher_titles[] =
 {
-	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder },
-	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
+	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder,
+		HALO2_FILES_FOLDER_MCC " (MCC) or " HALO2_FILES_FOLDER_XBOX " (Xbox)" },
+	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder,
+		HALO3_FILES_FOLDER_MCC " (MCC) or " HALO3_FILES_FOLDER_XBOX360 " (Xbox 360)" },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)
@@ -5424,10 +5429,10 @@ static void act(const struct row *row)
 
 			if (title && workshop_browser_title(steam_bridge_title_find(title->id), NULL, 0) != WORKSHOP_TITLE_OFF)
 				set_status(COLOR_AMBER, "Get %s from your MCC below, or copy its maps folder to %s.",
-					title->game, launcher.modes[row->argument].folder);
+					title->game, title->set_folders);
 			else if (title)
 				set_status(COLOR_AMBER, "Install %s in MCC on Steam, or copy its maps folder to %s, then check again.",
-					title->game, launcher.modes[row->argument].folder);
+					title->game, title->set_folders);
 			else
 #endif
 			set_status(COLOR_AMBER, "Put the %s maps in %s, with its ui.map, then check again.",

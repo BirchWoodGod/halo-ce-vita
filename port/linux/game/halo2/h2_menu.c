@@ -6496,8 +6496,9 @@ static void h2_menu_browser_fill(unsigned long now)
 		if (!entry.halo2 || entry.own)
 			continue;
 		h2_menu_browser.entries[count] = entry;
-		snprintf(screen->items[count], H2_MENU_WORDS, "%.22s  %.18s  %d/%d%s", entry.name, entry.map, entry.players, entry.maximum,
-			!entry.compatible ? "  Can't join" : entry.locked ? "  Password" : "");
+		snprintf(screen->items[count], H2_MENU_WORDS, "%.22s  %.18s  %d/%d%s%s%s", entry.name, entry.map, entry.players,
+			entry.maximum, entry.files[0] ? "  " : "", entry.files, !entry.compatible ? "  Can't join" : entry.locked ?
+			"  Password" : "");
 		snprintf(screen->item_ids[count], sizeof(screen->item_ids[count]), "%s", entry.id);
 		snprintf(screen->descriptions[count], H2_MENU_DESCRIPTION, "%s. %s", entry.rules, entry.players_line);
 		count++;
@@ -6689,7 +6690,8 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		short icon = h2_menu_listed_game_icon(entry->engine, entry->gametype);
 		char const *type = h2_menu_squad_type_words(entry->engine, icon);
 
-		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", entry->name);
+		/* (its files' tag beside its name: MCC, Xbox) */
+		snprintf(screen->items[rows], H2_MENU_WORDS, "%s%s%s", entry->name, entry->files[0] ? "  " : "", entry->files);
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "game:%s", entry->id);
 		screen->descriptions[rows][0] = 0;
 		h2_menu_squad.games[rows] = (short)k;

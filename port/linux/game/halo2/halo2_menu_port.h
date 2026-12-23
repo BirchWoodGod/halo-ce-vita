@@ -29,6 +29,9 @@ struct p2p_lobby_entry
 	/* (the round trip to its host in milliseconds, -1 not known; an
 	estimate's, browser.h's ping_estimated) */
 	int ping, ping_estimated;
+	/* (the files its host plays, as its tag: "MCC", "Xbox", "360"; empty
+	when not said - browser.h's browser_files_tag) */
+	char files[8];
 };
 int h2_menu_offline_code(char *code, int size);
 int h2_menu_offline_zero(void);

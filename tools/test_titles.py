@@ -195,9 +195,9 @@ def test_list_prefers_the_advertised_title():
     # (the list's field 29, the title the host advertised, before the map
     # rule, which stays for an older host's or list's line)
     source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
-    assert 'games.txt?fields=29&coop=1&title=all' in source
+    assert 'games.txt?fields=30&coop=1&title=all' in source
     parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
-    assert "char *fields[29];" in parse and "while (count < 29)" in parse
+    assert "char *fields[30];" in parse and "while (count < 30)" in parse
     assert parse.index("titles_from_key(fields[28])") < parse.index("listed_title_unsaid(")
     assert ("if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))\n"
             "\t\t\ttitle = listed_title_unsaid(") in parse
@@ -206,6 +206,47 @@ def test_list_prefers_the_advertised_title():
     unsaid = source[source.index("static int listed_title_unsaid("):source.index("static int parse_game(")]
     assert "title_of_listed_game(" in unsaid
     assert "#ifdef HALO_HALO2\n\tif (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))\n\t\treturn TITLE_HALO2;" in unsaid
+
+
+def test_listing_says_the_files():
+    # (a Halo 2 or Halo 3 game's files, "mcc", "xbox" or "xbox360": an
+    # announcement's field older lists ignore, and the list's field 30,
+    # read only as one of those; the rows' tags and the same files' line)
+    source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
+    announce = source[source.index("static void announce("):]
+    assert 'form_add(form, sizeof(form), "files", browser_files_set(title_current()));' in announce
+    # (after the title, and every older field still sent)
+    assert announce.index('"title", titles_report_key') < announce.index('"files", browser_files_set')
+    parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
+    assert "if (count >= 30)" in parse and "fields[29]" in parse
+    assert "!strcmp(fields[29], HALO2_FILES_SET_MCC)" in parse
+    header = (ROOT / "port/linux/src/halo2_files.h").read_text(encoding="utf-8")
+    for line in ('#define HALO2_FILES_SET_MCC "mcc"', '#define HALO2_FILES_SET_XBOX "xbox"',
+                 '#define HALO2_FILES_SET_XBOX360 "xbox360"', '#define HALO2_FILES_FOLDER_MCC "maps_halo2_mcc"',
+                 '#define HALO2_FILES_FOLDER_XBOX "maps_halo2_xbox"', '#define HALO3_FILES_FOLDER_MCC "maps_halo3_mcc"',
+                 '#define HALO3_FILES_FOLDER_XBOX360 "maps_halo3_xbox360"', '#define HALO2_FILES_FOLDER "maps_halo2"',
+                 '#define HALO3_FILES_FOLDER "maps_halo3"'):
+        assert line in header
+    tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
+    assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
+    assert "DELTA_CONTENT_OTHER_FILES" in tags
+    stubs = (ROOT / "port/linux/game/halo2/h2_port_stubs.c").read_text(encoding="utf-8")
+    assert "browser_files_differ(game, TITLE_HALO2, entry->rules" in stubs
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
+
+
+def test_folders_by_files_keep_the_older_one():
+    # (maps_halo2_mcc / maps_halo2_xbox and maps_halo3_mcc /
+    # maps_halo3_xbox360 beside the older single folder, still read; the
+    # game's paths name the older folder, translated unless it is the one found)
+    files = (ROOT / "port/linux/src/halo2_files.c").read_text(encoding="utf-8")
+    assert "{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER }" in files
+    assert "{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER }" in files
+    assert 'getenv("HALO_FILES_SET")' in files
+    xbox = (ROOT / "port/linux/src/xbox_files.c").read_text(encoding="utf-8")
+    assert "HALO2_FILES_FOLDER, halo2_files_in_place, halo2_files_folder" in xbox
+    assert "HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder" in xbox
 
 
 def test_each_title_lists_only_its_own_games():

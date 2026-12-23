@@ -174,6 +174,10 @@ struct basic_online
 	char map[48];
 	short players, maximum;
 	boolean closed;
+	/* (its files' tag, "MCC" or "360", and when they are not this copy's,
+	the line saying so: browser.h's browser_files_differ) */
+	char files[8];
+	char files_differ[96];
 };
 
 struct basic_map
@@ -414,6 +418,8 @@ static void online_fill(void)
 		row->players = games[k].players;
 		row->maximum = games[k].maximum_players;
 		row->closed = games[k].joins_locked || games[k].locked;
+		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
+		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
 		basic.online_count++;
 	}
 #else
@@ -643,6 +649,11 @@ static void basic_accept(void)
 		if (basic.online[focus].closed)
 		{
 			note("That game takes no new players now.");
+			break;
+		}
+		if (basic.online[focus].files_differ[0])
+		{
+			note(basic.online[focus].files_differ);
 			break;
 		}
 		/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
@@ -1009,9 +1020,10 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 {
 	struct basic_online const *game = &basic.online[k];
 
-	snprintf(text, (size_t)size, "%s  -  %s", game->name[0] ? game->name : "Halo 3", game->map);
+	snprintf(text, (size_t)size, "%s  -  %s%s%s", game->name[0] ? game->name : "Halo 3", game->map,
+		game->files[0] ? "  " : "", game->files);
 	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
-		game->closed ? "  CLOSED" : "");
+		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : "");
 }
 
 static void game_row(short k, char *text, long size, char *value, long value_size)

@@ -8,8 +8,13 @@ apart: port/linux/game/halo2/h3_level.c), so with ODST's id picked Halo 3
 mode plays them, and halo3_files_folder gives ODST's folder.
 
 Two places, in this order:
-- maps_halo2 beside maps in the data root: a copy of (or a link to) MCC's
-  halo2/h2_maps_win64_dx11 folder;
+- a folder beside maps in the data root, one per set of files: maps_halo2_mcc
+  (a copy of, or a link to, MCC's halo2/h2_maps_win64_dx11 folder) and
+  maps_halo2_xbox (the Xbox game's maps); Halo 3's maps_halo3_mcc and
+  maps_halo3_xbox360. The older single folder, maps_halo2 or maps_halo3,
+  still counts, its files' set told by its shared.map. With more than one
+  here: the set HALO_FILES_SET names (mcc, xbox, xbox360), else MCC's, else
+  the first found;
 - MCC's install in a Steam library, found as the Workshop maps' shared files
   are (steam_workshop.c), and read in place: nothing is copied.
 
@@ -30,6 +35,7 @@ passed over is logged with why.
 #include "../game/content_map_header.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -43,11 +49,25 @@ static struct
 	int searched;
 	int found_local;
 	char found[STEAM_WORKSHOP_PATH_SIZE];
+	/* the found folder is the data root's older single folder itself (its
+	game paths then need no translating: halo2_files_in_place), and its
+	files' set (CONTENT_MAP_KIND_*) */
+	int found_in_place;
+	int kind;
+	char found_name[32];
 	/* what the found folder lacks that the game's maps use, by file name
 	(", " between): mainmenu.map, textures.dat */
 	char missing[64];
 } games[3];
 static const char *const game_folders[3] = {HALO2_FILES_FOLDER, HALO3_FILES_FOLDER, HALO3ODST_FILES_FOLDER};
+/* each game's folders in the data root by set, newest names first (the
+older single folder last, holding either set) */
+static const char *const game_set_folders[3][3] =
+{
+	{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER },
+	{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER },
+	{ HALO3ODST_FILES_FOLDER, NULL, NULL },
+};
 static const char *const game_mcc_folders[3] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER, HALO3ODST_FILES_MCC_FOLDER};
 static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3",
 	"halo3odst: the player's Halo 3: ODST"};
@@ -227,6 +247,39 @@ static int search_install(int game, const char *install, char *found, size_t siz
 	return result;
 }
 
+/* a set's name (HALO2_FILES_SET_*) for a kind, NULL for none */
+static const char *kind_set(int kind)
+{
+	switch (kind)
+	{
+	case CONTENT_MAP_KIND_HALO2_MCC: case CONTENT_MAP_KIND_HALO3_MCC: return HALO2_FILES_SET_MCC;
+	case CONTENT_MAP_KIND_HALO2_XBOX: return HALO2_FILES_SET_XBOX;
+	case CONTENT_MAP_KIND_HALO3_X360: return HALO2_FILES_SET_XBOX360;
+	default: return NULL;
+	}
+}
+
+static int kind_is_mcc(int kind)
+{
+	return kind == CONTENT_MAP_KIND_HALO2_MCC || kind == CONTENT_MAP_KIND_HALO3_MCC;
+}
+
+/* the kind HALO_FILES_SET asks of a game (CONTENT_MAP_KIND_UNKNOWN: none) */
+static int wanted_kind(int game)
+{
+	const char *set = getenv("HALO_FILES_SET");
+
+	if (!set || !set[0])
+		return CONTENT_MAP_KIND_UNKNOWN;
+	if (!strcasecmp(set, HALO2_FILES_SET_MCC))
+		return game == 0 ? CONTENT_MAP_KIND_HALO2_MCC : CONTENT_MAP_KIND_HALO3_MCC;
+	if (!strcasecmp(set, HALO2_FILES_SET_XBOX) && game == 0)
+		return CONTENT_MAP_KIND_HALO2_XBOX;
+	if (!strcasecmp(set, HALO2_FILES_SET_XBOX360) && game != 0)
+		return CONTENT_MAP_KIND_HALO3_X360;
+	return CONTENT_MAP_KIND_UNKNOWN;
+}
+
 /* the game's maps: the data root's own folder, else MCC's folder for them
 in a Steam library, else a folder below any MCC install that holds them.
 Each place that doesn't is logged with why, and the found folder with what
@@ -240,18 +293,55 @@ static void search(int game)
 	games[game].searched = 1;
 	games[game].found[0] = 0;
 	games[game].found_local = 0;
+	games[game].found_in_place = 0;
+	games[game].kind = CONTENT_MAP_KIND_UNKNOWN;
+	games[game].found_name[0] = 0;
 	games[game].missing[0] = 0;
 	tried[0] = 0;
-	if (root && root[0] && posix_find_entry_case_insensitive(root, game_folders[game], on_disk, sizeof(on_disk)) &&
-		snprintf(path, sizeof(path), "%s/%s", root, on_disk) < (int)sizeof(path))
 	{
-		if (holds_maps(game, path, why, sizeof(why)))
+		/* (the data root's folders by set: the wanted set's first, else
+		MCC's, else the first found) */
+		int wanted = wanted_kind(game), best = -1, best_score = -1, folder;
+		int kinds[3];
+		char paths[3][STEAM_WORKSHOP_PATH_SIZE];
+
+		for (folder = 0; folder < 3 && root && root[0]; folder++)
 		{
-			snprintf(games[game].found, sizeof(games[game].found), "%s", path);
-			games[game].found_local = 1;
+			const char *name = game_set_folders[game][folder];
+			size_t used;
+
+			kinds[folder] = CONTENT_MAP_KIND_UNKNOWN;
+			if (!name || !posix_find_entry_case_insensitive(root, name, on_disk, sizeof(on_disk)) ||
+				snprintf(paths[folder], sizeof(paths[folder]), "%s/%s", root, on_disk) >= (int)sizeof(paths[folder]))
+			{
+				continue;
+			}
+			if (!holds_maps(game, paths[folder], why, sizeof(why)))
+			{
+				used = strlen(tried);
+				snprintf(tried + used, sizeof(tried) - used, "%s%s: %s", used ? "; " : "", name, why);
+				continue;
+			}
+			kinds[folder] = shared_map_kind(paths[folder]);
+			{
+				int score = kinds[folder] == wanted ? 3 : kind_is_mcc(kinds[folder]) ? 2 : 1;
+
+				if (score > best_score)
+				{
+					best = folder;
+					best_score = score;
+				}
+			}
 		}
-		else
-			snprintf(tried, sizeof(tried), "%s: %s", game_folders[game], why);
+		if (best >= 0)
+		{
+			snprintf(games[game].found, sizeof(games[game].found), "%s", paths[best]);
+			snprintf(games[game].found_name, sizeof(games[game].found_name), "%s", game_set_folders[game][best]);
+			games[game].found_local = 1;
+			/* (the older single folder: the game's own paths name it) */
+			games[game].found_in_place = !strcasecmp(game_set_folders[game][best], game_folders[game]);
+			games[game].kind = kinds[best];
+		}
 	}
 	if (!games[game].found[0] && steam_workshop_mcc_folder(game_mcc_folders[game], path, sizeof(path)))
 	{
@@ -268,9 +358,11 @@ static void search(int game)
 		search_install(game, path, games[game].found, sizeof(games[game].found));
 	if (games[game].found[0])
 	{
+		if (games[game].kind == CONTENT_MAP_KIND_UNKNOWN)
+			games[game].kind = shared_map_kind(games[game].found);
 		missing_of(game, games[game].found, games[game].missing, sizeof(games[game].missing));
-		platform_log("%s files are in %s%s%s", game_names[game],
-			games[game].found_local ? game_folders[game] : "MCC's install",
+		platform_log("%s files (%s) are in %s%s%s", game_names[game], kind_set(games[game].kind),
+			games[game].found_local ? games[game].found_name : "MCC's install",
 			games[game].missing[0] ? "; missing: " : "", games[game].missing);
 	}
 	else
@@ -322,6 +414,41 @@ int halo2_files_folder(char *path, unsigned long size)
 int halo2_files_local(void)
 {
 	return local_of(0);
+}
+
+static int in_place_of(int game)
+{
+	if (!games[game].searched)
+		search(game);
+	return games[game].found_in_place;
+}
+
+static const char *set_of(int game)
+{
+	if (!games[game].searched)
+		search(game);
+	return games[game].found[0] ? kind_set(games[game].kind) : NULL;
+}
+
+int halo2_files_in_place(void)
+{
+	return in_place_of(0);
+}
+
+const char *halo2_files_set(void)
+{
+	return set_of(0);
+}
+
+/* (ODST's folder is never the mode's maps_halo3 itself) */
+int halo3_files_in_place(void)
+{
+	return halo3odst_files_picked() ? 0 : in_place_of(1);
+}
+
+const char *halo3_files_set(void)
+{
+	return set_of(halo3odst_files_picked() ? 2 : 1);
 }
 
 /* whether ODST's id is the mode picked (game.pack_menus, --mode, HALO_PACK_MENUS) */
@@ -419,13 +546,33 @@ int halo3_files_local(void)
 
 void halo2_files_forget(void)
 {
-	games[0].searched = games[1].searched = 0;
+	games[0].searched = games[1].searched = games[2].searched = 0;
 }
 
 #else
 
 void halo2_files_forget(void)
 {
+}
+
+int halo2_files_in_place(void)
+{
+	return 0;
+}
+
+int halo3_files_in_place(void)
+{
+	return 0;
+}
+
+const char *halo2_files_set(void)
+{
+	return NULL;
+}
+
+const char *halo3_files_set(void)
+{
+	return NULL;
 }
 
 int halo2_files_folder(char *path, unsigned long size)
