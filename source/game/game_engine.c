@@ -10541,7 +10541,7 @@ static void game_engine_update_item_spawn(
 			if (host_rules_item_respawn_ticks() > 0)
 				respawn_period = host_rules_item_respawn_ticks();
 
-			if (game_time_get() % respawn_period == 0
+			if (HALO2_ELSE(__extension__ ({ extern int h3_gameplay_powerup_spawn_due(long, long, long); /* port: a Halo 3 level's powerup comes back its time after it is taken (h3_gameplay.c) */ int h3_due = h3_gameplay_powerup_spawn_due(equipment_index, equipment->item_collection.index, respawn_period); h3_due >= 0 ? h3_due != 0 : game_time_get() % respawn_period == 0; }), game_time_get() % respawn_period == 0)
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: an item spawn a Forge layout takes away
 				(port/linux/game/forge_map_objects.inc) makes nothing */
@@ -10594,7 +10594,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
-					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); })
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); void h3_gameplay_powerup_spawned(long, long); h3_gameplay_powerup_spawned(equipment_index, object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);
