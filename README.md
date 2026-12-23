@@ -151,6 +151,8 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   [chestahh](https://github.com/chestahh), originally developed for
   [GulchCE](https://github.com/chestahh/GulchCE). [Original OpenCE port](https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6).
   Used under GPL-3.0-or-later; our changes are in the git history.
+- The profile cards on SELECT PROFILE are based on work by
+  [chestahh](https://github.com/chestahh) (OpenCE), relicensed GPL-3 by him.
 - Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission.
 - mOTA-lEV's [OpenCE-Faber](https://github.com/SutlabSol/OpenCE-Faber) work is used under GPL-3.0 with his permission.
 - High-res HUD art on the Xbox maps by Aerocatia and Jessie, from
