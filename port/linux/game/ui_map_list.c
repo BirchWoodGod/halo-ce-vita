@@ -2505,12 +2505,18 @@ static void site_pictures_mark(
 		char file[MAP_NAME_LENGTH], path[64];
 		short family;
 
-		if (row->xbox_index != NONE || (row->picture_index != unknown && row->picture_index != 9) ||
-			row->source == _ui_map_list_source_mcc)
+		if (row->xbox_index != NONE || row->source == _ui_map_list_source_mcc)
+			continue;
+		family = map_family_parse_listed(row->map_name, file, sizeof(file));
+		/* (and Halo PC's own maps without Halo PC's ui.map: Ice Fields,
+		Death Island and Gephyrophobia stand in with an Xbox map's picture
+		of the same kind, ce_maps, which is not theirs) */
+		if (row->picture_index != unknown && row->picture_index != 9 &&
+			!(family != _map_family_xbox && family != _map_family_pack &&
+			row->picture_index < UI_MAP_LIST_PICTURE_BASE && ce_map_index(file) >= XBOX_MAP_COUNT))
 		{
 			continue;
 		}
-		family = map_family_parse_listed(row->map_name, file, sizeof(file));
 		if (ui_map_list_site_path(family, file, path, sizeof(path)))
 			row->picture_index = (short)(UI_MAP_LIST_SITE_PICTURE_BASE + entry);
 	}
