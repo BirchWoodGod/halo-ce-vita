@@ -2392,6 +2392,19 @@ static void stroke_draw(float ax, float ay, float bx, float by, float half, pixe
 	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color, premultiplied);
 }
 
+/* the stroke font's letter for a character: '$' its S, '+' its '-', and a small letter its capital (the font has
+capitals only: a line in Halo 3's words - a kill message, "You killed ..." - kept only its capitals without this) */
+static int stroke_wanted(char c)
+{
+	if (c == '$')
+		return 'S';
+	if (c == '+')
+		return '-';
+	if (c >= 'a' && c <= 'z')
+		return c - 'a' + 'A';
+	return (unsigned char)c;
+}
+
 /* a line's width in the stroke font ('$' as its S) */
 static float text_width(char const *text, float height)
 {
@@ -2399,7 +2412,7 @@ static float text_width(char const *text, float height)
 
 	for (; *text; text++)
 	{
-		int wanted = *text == '$' ? 'S' : *text == '+' ? '-' : (unsigned char)*text;
+		int wanted = stroke_wanted(*text);
 		long i;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
@@ -2432,7 +2445,7 @@ static void text_draw(char const *text, float x, float y, float height, float co
 		boolean dollar = *text == '$';
 		/* (nor a '+' - a pickup's "+96" -: its '-' with an upright bar of the same length through the middle) */
 		boolean plus = *text == '+';
-		int wanted = dollar ? 'S' : plus ? '-' : (unsigned char)*text;
+		int wanted = stroke_wanted(*text);
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
 		{
