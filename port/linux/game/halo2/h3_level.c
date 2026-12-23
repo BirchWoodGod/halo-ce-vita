@@ -30111,6 +30111,15 @@ part_sandbox_done:
 						long stand_in = path ? h3_stand_in(path) : NONE;
 						unsigned long field = profiles + 104 * count + (k ? 0x3C : 0x28);
 						short loaded = (short)read16(h + (k ? 0x4C : 0x38)), total = (short)read16(h + (k ? 0x4E : 0x3A));
+						short asked = loaded, magazine = made != NONE ? h3_sandbox_weapon_magazine(sandbox, path) : 0;
+
+						/* (a profile may name more loaded rounds than the weapon's magazine
+						holds - 030_outskirts' assault rifle: 60 in a magazine of 32, and the
+						weapon showed and fired 60. The magazine is filled and the rest stay in
+						reserve; that the rest are kept, not dropped, is INFERRED.
+						HALO_H3_PROFILE_MAGAZINE=0: as before) */
+						if (magazine > 0 && loaded > magazine && !(getenv("HALO_H3_PROFILE_MAGAZINE") && !atoi(getenv("HALO_H3_PROFILE_MAGAZINE"))))
+							loaded = magazine;
 
 						weapon[k] = 0xFFFFFFFFUL;
 						if (made != NONE)
@@ -30123,9 +30132,9 @@ part_sandbox_done:
 						write16(region_at(&tags, field + 0x10), weapon[k] != 0xFFFFFFFFUL ? loaded : 0);
 						write16(region_at(&tags, field + 0x12), weapon[k] != 0xFFFFFFFFUL && total > loaded ? total - loaded : 0);
 						if (count == 0)
-							platform_log("h3 level: starting profile '%.31s' weapon %d: %s (%s), %d loaded of %d", (char const *)h, k,
+							platform_log("h3 level: starting profile '%.31s' weapon %d: %s (%s), %d loaded of %d%s", (char const *)h, k,
 								path ? path : "none", made != NONE ? "Halo 3's" : weapon[k] != 0xFFFFFFFFUL ? "the kit's STAND-IN" : "none",
-								loaded, total);
+								loaded, total, loaded != asked ? " (the profile asked for more loaded than its magazine holds)" : "");
 					}
 					{
 						unsigned char *o = region_at(&tags, profiles + 104 * count);

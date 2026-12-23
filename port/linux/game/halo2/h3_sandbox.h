@@ -136,6 +136,12 @@ long h3_sandbox_weapon(
 	struct h3_sandbox const *sandbox,
 	char const *h3_path);
 
+/* a made weapon's magazine size (the rounds it holds loaded) by its Halo 3
+tag path, 0 if none is made or it has no magazine */
+short h3_sandbox_weapon_magazine(
+	struct h3_sandbox const *sandbox,
+	char const *h3_path);
+
 long h3_sandbox_vehicle(
 	struct h3_sandbox const *sandbox,
 	char const *h3_path);
