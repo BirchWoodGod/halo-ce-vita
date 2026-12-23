@@ -1111,6 +1111,9 @@ static struct
 		long entrance_surface_index;
 		real_point3d exit;
 		boolean ladder;
+		/* port: a lift (a Halo 3 level's: a column that carries a biped up), kept
+		as a ladder is: stood in at its foot, about its middle, until it is up */
+		boolean lift;
 		real climb_direction;
 		real top_z;
 		/* the times bots climbed it, and failed to (a climbable surface no
@@ -1214,6 +1217,8 @@ static struct
 	long climbable_surfaces;
 	/* port: the ladders made of them, and the times a bot climbed one */
 	long ladder_count;
+	/* port: the lifts among them (a Halo 3 level's) */
+	long lift_count;
 	long ladder_tries;
 	long ladder_climbs;
 	/* port: the teleporters as shortcuts (mpbots_shortcut_weigh): the map's
@@ -3172,6 +3177,92 @@ static void mpbots_prepare_ladders(struct collision_bsp const *bsp)
 	}
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 3 level's lifts, among the teleporters as the ladders are: a
+column that carries a biped up (halo2/h2_phantoms.c: Blackout's, the only way
+onto its north tower's floors, which the bots never came to). Its foot is the
+ground under the column; its landing the highest floor beside the column's top
+that nothing stands before (looked for round about it, nearer first). A bot
+walks to the foot, keeps to the column's middle while it rises, and steps off
+to the landing once over it (mpbots_follow_path's ladder part). */
+long h2_phantoms_lift_slots(void);
+boolean h2_phantoms_lift_get(long slot, real_point3d *bottom, real_point3d *top);
+
+static void mpbots_prepare_lifts(void)
+{
+	long slots, slot;
+
+	if (!halo3_mode_active())
+		return;
+	slots = h2_phantoms_lift_slots();
+	for (slot = 0; slot < slots && mpbots_globals.teleporter_count < MPBOTS_MAXIMUM_TELEPORTERS; slot++)
+	{
+		long teleporter = mpbots_globals.teleporter_count;
+		real_point3d bottom, top, foot, landing = { 0.0f, 0.0f, 0.0f }, point;
+		long foot_surface, landing_surface = NONE, turn;
+		real reach;
+
+		if (!h2_phantoms_lift_get(slot, &bottom, &top) || top.z - bottom.z < 1.5f)
+			continue;
+		point = bottom;
+		point.z += 0.5f;
+		foot_surface = mpbots_surface_below(&point, &foot);
+		for (reach = 0.6f; reach < 3.1f && foot_surface != NONE; reach += 0.4f)
+		{
+			for (turn = 0; turn < 16; turn++)
+			{
+				struct collision_result collision;
+				real_point3d from, ground;
+				real_vector3d across;
+				long surface;
+
+				point.x = top.x + (real)cos((real)turn * 0.3927f) * reach;
+				point.y = top.y + (real)sin((real)turn * 0.3927f) * reach;
+				point.z = top.z + 0.5f;
+				surface = mpbots_surface_below(&point, &ground);
+				if (surface == NONE || ground.z > top.z + 0.3f || ground.z < top.z - 2.5f || ground.z < foot.z + 1.5f ||
+					(landing_surface != NONE && ground.z < landing.z + 0.3f))
+				{
+					continue;
+				}
+				/* (nothing between the column and the place, at a biped's chest over it) */
+				from.x = top.x;
+				from.y = top.y;
+				from.z = ground.z + 0.5f;
+				across.i = ground.x - from.x;
+				across.j = ground.y - from.y;
+				across.k = 0.0f;
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+					FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit), &from, &across, NONE,
+					&collision))
+				{
+					continue;
+				}
+				landing_surface = surface;
+				landing = ground;
+			}
+		}
+		platform_log("mpbots: lift from (%.1f %.1f %.1f) up to (%.1f %.1f %.1f): foot %s (%.1f %.1f %.1f), landing %s (%.1f %.1f %.1f)",
+			bottom.x, bottom.y, bottom.z, top.x, top.y, top.z, foot_surface != NONE ? "yes" : "no", foot.x, foot.y, foot.z,
+			landing_surface != NONE ? "yes" : "no", landing.x, landing.y, landing.z);
+		if (foot_surface == NONE || landing_surface == NONE)
+			continue;
+		csmemset(&mpbots_globals.teleporters[teleporter], 0, sizeof(mpbots_globals.teleporters[teleporter]));
+		mpbots_globals.teleporters[teleporter].exit_surface_index = NONE;
+		mpbots_globals.teleporters[teleporter].entrance = foot;
+		mpbots_globals.teleporters[teleporter].entrance_surface_index = foot_surface;
+		mpbots_globals.teleporters[teleporter].exit = landing;
+		mpbots_globals.teleporters[teleporter].ladder = TRUE;
+		mpbots_globals.teleporters[teleporter].lift = TRUE;
+		mpbots_globals.teleporters[teleporter].top_z = MIN(top.z, landing.z + 0.5f);
+		mpbots_globals.teleporter_count++;
+		mpbots_globals.ladder_count++;
+		mpbots_globals.lift_count++;
+	}
+}
+#endif
+
 /* the places a bot roams to: the player starting locations, the weapon and
 item spawns, the hills (once the level's BSP is in) */
 static void mpbots_prepare_map(void)
@@ -3351,6 +3442,9 @@ static void mpbots_prepare_map(void)
 				}
 			}
 			mpbots_prepare_ladders(bsp);
+#ifdef HALO_HALO2
+			mpbots_prepare_lifts();
+#endif
 			/* port: (the teleporters and the ladders, hops between the
 			regions: ai_nav.c) */
 			for (index = 0; index < mpbots_globals.teleporter_count; index++)
@@ -3366,8 +3460,8 @@ static void mpbots_prepare_map(void)
 					&mpbots_globals.teleporters[index].entrance, mpbots_globals.teleporters[index].entrance_surface_index,
 					&exit_ground, exit_surface_index);
 			}
-			platform_log("mpbots: %ld climbable surfaces of %ld, %ld ladders", mpbots_globals.climbable_surfaces,
-				(long)bsp->surfaces.count, mpbots_globals.ladder_count);
+			platform_log("mpbots: %ld climbable surfaces of %ld, %ld ladders%s", mpbots_globals.climbable_surfaces,
+				(long)bsp->surfaces.count, mpbots_globals.ladder_count, mpbots_globals.lift_count ? " (lifts among them)" : "");
 		}
 	}
 	/* (CTF: the teams' stands, the scenario's netgame flags, logged for the
@@ -3452,6 +3546,7 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_vehicles_failed_count = 0;
 	mpbots_globals.climbable_surfaces = 0;
 	mpbots_globals.ladder_count = 0;
+	mpbots_globals.lift_count = 0;
 	mpbots_globals.ladder_climbs = 0;
 	mpbots_globals.ladder_tries = 0;
 	mpbots_globals.teleporter_shortcuts = 0;
@@ -6291,6 +6386,13 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 		if (!bot->via_top_tick && position->z < mpbots_globals.teleporters[ladder].top_z - 0.25f &&
 			now - bot->via_climb_tick < TICKS_PER_SECOND * 8)
 		{
+			/* port: (a lift: kept to the column's middle, over its foot, while it carries the bot up) */
+			if (mpbots_globals.teleporters[ladder].lift)
+			{
+				*direction = (real)atan2(mpbots_globals.teleporters[ladder].entrance.y - position->y,
+					mpbots_globals.teleporters[ladder].entrance.x - position->x);
+				return TRUE;
+			}
 			*direction = mpbots_globals.teleporters[ladder].climb_direction;
 			/* (a jump onto it, now and then: walked into, it holds a
 			biped at its foot) */
