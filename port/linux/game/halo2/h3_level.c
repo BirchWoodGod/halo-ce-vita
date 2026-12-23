@@ -4570,10 +4570,16 @@ H3_ALIGN static boolean shader_function_bytes(struct build *build, unsigned long
 	return FALSE;
 }
 
+/* a float of a function's data, as the map stores it: big-endian on the 360's files, little-endian on MCC's (the tag's
+fields are turned to MCC's order by h3_x360.c, a function's data is not). Read big-endian on MCC's files too, every
+function's floats came out near 0 or huge: animated texture offsets (Construct's, High Ground's), detail slides,
+waves and object-driven curves did not move or jumped off */
 H3_ALIGN static float be_float(unsigned char const *p)
 {
 	union { unsigned long u; float f; } v;
 
+	if (!h3_x360)
+		return readf(p);
 	v.u = (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
 	return v.f;
 }
