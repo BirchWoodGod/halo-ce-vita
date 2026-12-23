@@ -46,6 +46,9 @@ int halo2_files_set_folder(int game, const char *set, char *path, unsigned long 
 /* what that set's folder lacks that the game uses (halo2_files_missing's
 words: "mainmenu.map, info"), "" for nothing or no folder */
 const char *halo2_files_set_missing(int game, const char *set);
+/* whether that folder is one the player put in the data folder (0: MCC's
+install, a Steam library's, or none) */
+int halo2_files_set_local(int game, const char *set);
 /* when a game's (2 or 3) files of a set (NULL: of none) are not here, why,
 for the player: "Looked in maps_halo3: no shared.map." ("" when they are) */
 const char *halo2_files_none_why(int game, const char *set);

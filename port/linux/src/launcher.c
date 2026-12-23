@@ -1777,7 +1777,7 @@ whose files are here at all (MCC's install); else its first) */
 					{
 						continue;
 					}
-					if (!pass && strncmp(found, launcher.root, strlen(launcher.root)))
+					if (!pass && !halo2_files_set_local(game, launcher_titles[pick].set))
 						continue;
 					platform_log("launcher: the bare %s id plays the %s pick (%s)", id, launcher.modes[index].id,
 						pass ? "its files are in MCC's install" : "its files are in the data folder");
@@ -3896,7 +3896,7 @@ static int shelf_from_mcc(int mode_index)
 		char found[PATH_SIZE];
 
 		if (title && halo2_files_set_folder(title->delta_title, title->set, found, sizeof(found)))
-			return strncmp(found, launcher.root, strlen(launcher.root)) != 0;
+			return !halo2_files_set_local(title->delta_title, title->set);
 	}
 #else
 	(void)mode_index;

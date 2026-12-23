@@ -684,6 +684,15 @@ const char *halo2_files_none_why(int game, const char *set)
 	return why;
 }
 
+int halo2_files_set_local(int game, const char *set)
+{
+	int index = game == 2 ? 0 : game == 3 ? 1 : -1, which;
+
+	if (index < 0 || (which = set_named(index, set)) == SET_ANY)
+		return 0;
+	return files_of(index, which)->found[0] && files_of(index, which)->found_local;
+}
+
 const char *halo2_files_set_missing(int game, const char *set)
 {
 	int index = game == 2 ? 0 : game == 3 ? 1 : -1, which;
@@ -938,6 +947,13 @@ const char *halo2_files_set_missing(int game, const char *set)
 	(void)game;
 	(void)set;
 	return "";
+}
+
+int halo2_files_set_local(int game, const char *set)
+{
+	(void)game;
+	(void)set;
+	return 0;
 }
 
 const char *halo2_files_none_why(int game, const char *set)
