@@ -835,7 +835,9 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 		else if (stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
 		{
 			found = 4;
-			/* (MCC's linear stream, declaration 10 as the 360's: four unsigned bytes, each (byte - 127.5) / 127.5,
+			/* (MCC's linear stream, declaration 10 as the 360's: four unsigned bytes, each (byte - 127) / 127 - MCC's byte is
+			the 360's signed byte plus 127, every vertex of the first-person assault rifle measured; read as (byte - 127.5) /
+			127.5, an open vertex's 163 came out 0.278, under the 0.2815 an open vertex has, so no MCC vertex was open -,
 			coefficient 0 the first - an open vertex's 163, its linear three within 86..168 and following the
 			normal's y, z, x as the 360's do. Read as the 360's signed bytes, coefficient 0 came out negative on
 			about half of a mesh: those vertices drawn fully closed. HALO_H3_PRT_UNSIGNED=0: as before) */
@@ -912,7 +914,7 @@ H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, in
 	{
 		unsigned long at = 4UL * (unsigned long)v;
 
-		return at < b->prt_size ? ((float)b->prt[at] - 127.5f) / 127.5f : 0.282095f;
+		return at < b->prt_size ? ((float)b->prt[at] - 127.0f) / 127.0f : 0.282095f;
 	}
 	{
 		unsigned long at = 12UL * (unsigned long)v;
@@ -1020,7 +1022,7 @@ H3_ALIGN static void prt_linear_stored(struct buffer_wanted const *b, long v, fl
 		if (at + 4 > b->prt_size)
 			return;
 		for (k = 0; k < 3; k++)
-			out[k] = ((float)b->prt[at + 1 + (unsigned long)k] - 127.5f) / 127.5f;
+			out[k] = ((float)b->prt[at + 1 + (unsigned long)k] - 127.0f) / 127.0f;
 	}
 	else if (b->prt_kind == 18)
 	{
