@@ -959,6 +959,20 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 				o->node = node_map[node];
 				memcpy(o->translation, c + 4, 12);
 				memcpy(o->rotation, c + 0x10, 16);
+				/* (one marker each of a region's permutations at one place - the Warthog chaingun's "primary trigger" three
+				times, its gun's undamaged, damaged and destroyed -: one kept. Written on every permutation, all three were
+				found and a vehicle gun fired a round from each, three a shot. HALO_H3_MARKER_COPIES=1: all kept) */
+				{
+					long q;
+					boolean copy = FALSE;
+
+					for (q = 0; q < m->marker_count && !copy && !(getenv("HALO_H3_MARKER_COPIES") && atoi(getenv("HALO_H3_MARKER_COPIES"))); q++)
+						copy = m->markers[q].node == o->node && !strcmp(m->markers[q].name, o->name) &&
+							!memcmp(m->markers[q].translation, o->translation, sizeof(o->translation)) &&
+							!memcmp(m->markers[q].rotation, o->rotation, sizeof(o->rotation));
+					if (copy)
+						continue;
+				}
 				m->marker_count++;
 				/* (this engine's names for the hand a biped's left hand takes,
 				as h2w_model_add gives them) */
