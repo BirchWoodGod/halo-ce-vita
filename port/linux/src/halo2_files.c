@@ -916,6 +916,20 @@ void halo2_files_move_sets(const char *root)
 	other images share: it reads the older folders where they are) */
 	if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
 		return;
+	/* (nor in a source checkout's assets folder, whose maps tools and other
+	checkouts link to: xbox_files.c's 0.9.3 move leaves it too) */
+	{
+		char git[STEAM_WORKSHOP_PATH_SIZE];
+		struct posix_file_information information;
+		size_t length = strlen(root);
+
+		snprintf(git, sizeof(git), "%s/../.git", root);
+		if (length >= 6 && !strcmp(root + length - 6, "assets") && (length == 6 || root[length - 7] == '/') &&
+			posix_stat(git, &information) == 0)
+		{
+			return;
+		}
+	}
 	for (game = 0; game < 2; game++)
 	{
 		move_one(game, root, NULL, move_names[game][0]);
