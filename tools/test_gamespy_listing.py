@@ -260,6 +260,28 @@ def test_many_players(harness):
         started.stop()
 
 
+def test_classic_query_on_a_full_server(harness):
+    # (the classic form is one packet: with more players than fit, the rows
+    # that fit are sent and the reply still ends as it should)
+    started = Server(harness, players=32)
+    try:
+        reply = started.query(b"\\status\\", timeout=1.0, tries=2)
+        assert len(reply) <= 1400
+        fields = reply.decode().split("\\")[1:]
+        keys = parse_pairs(fields)
+        assert keys["numplayers"] == "32"
+        assert keys["player_0"] == "Player1"
+        rows = [key for key in keys if key.startswith("player_") and key != "player_flags"]
+        assert 16 <= len(rows) < 32
+        last = len(rows) - 1
+        # (each row sent is whole)
+        assert all(f"{column}_{last}" in keys for column in ("player", "score", "ping", "team"))
+        assert fields[-4:-2] == ["final", ""]
+        assert keys["queryid"].endswith(".1")
+    finally:
+        started.stop()
+
+
 def test_master_exchange(harness):
     """The stand-in master's exchange: the first heartbeat (statechanged 3,
     gamename halom, every key), the challenge answered as Custom Edition's

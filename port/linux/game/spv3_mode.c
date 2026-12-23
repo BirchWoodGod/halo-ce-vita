@@ -1,12 +1,15 @@
 /*
 SPV3_MODE.C
 
-An early first look at SPV3 on this engine: SPV3 is a campaign mod for Halo
-Custom Edition by the SPV3 team, played on OpenSauce (Kornner Studios). It
-is played as a map pack whose folder is maps_spv3, holding the files SPV3's
-installer puts in its maps folder (its missions' .yelo files, ui.yelo, and
-its own bitmaps.map, sounds.map and loc.map), with game.pack_menus = "spv3".
-Bring your own copy: none of its files ship.
+SPV3 mode: SPV3 is a campaign mod for Halo Custom Edition by the SPV3 team,
+played on OpenSauce (Kornner Studios). It is played as a map pack whose
+folder is maps_spv3 (assets_halo/spv3 on disk, game_assets.h), holding the
+files SPV3's installer puts in its maps folder (its missions' .yelo files,
+ui.yelo, and its own bitmaps.map, sounds.map and loc.map), with
+game.pack_menus = "spv3". The release it is checked against is SPV3 3.3.0,
+the one the setup screen's ADD SPV3 installs (port/linux/src/
+spv3_installer.c). Bring your own copy: none of its files ship, and none is
+ever sent to another player.
 
 SPV3's maps are Custom Edition caches (version 609) built with OpenSauce's
 tools: OpenSauce's header in the cache header's padding (at 0x70) asks for
@@ -20,14 +23,18 @@ reads them so:
 - every map is read with OpenSauce's tag cache size (opensauce_maps.c), as
   this mode always read them.
 
-What OpenSauce adds that the engine has no code for is passed over as Halo
-PC's engine would pass over it, and logged: its tag groups are never looked
-up, its extensions in stock tags' padding are never read, and scripts that
-call its functions are dropped one by one (hs_compile.c). Everything about a
-map is logged once, with a "spv3:" prefix in SPV3 mode (debug.txt), by
-OpenSauce's map log (opensauce_survey.c), which logs any OpenSauce map: the
-survey, the scripts the game lacks, resource misses and the loader's
-corrections.
+What OpenSauce adds is the OpenSauce module's, for any OpenSauce map
+(opensauce_map.c and the files beside it), not this file's: its script
+functions and globals (opensauce_scripts.c), post-processing
+(opensauce_postprocess.c), actor variant transforms
+(opensauce_transforms.c), unit extensions (opensauce_units.c), BSP lightmap
+and sky sets (opensauce_bsp_sets.c), and shader extensions and directional
+lightmaps (opensauce_shader_extensions.c; the bgfx renderers draw those
+two, OpenGL doesn't). What it still has no code for is passed over as Halo
+PC's engine would pass over it, and logged. Everything about a map is
+logged once, with a "spv3:" prefix in SPV3 mode (debug.txt), by OpenSauce's
+map log (opensauce_survey.c), which logs any OpenSauce map: the survey, any
+script the game lacks, resource misses and the loader's corrections.
 
 SPV3 mode keeps its profiles and saved games apart from Halo's campaign, as
 Stubbs mode does: the Xbox drives (u:\, z:\ ...) are <save root>/spv3/ while
@@ -202,30 +209,71 @@ boolean spv3_mode_own_ui_open(
 	return spv3_mode_is_ui(map_name) && spv3_own_ui_open;
 }
 
-boolean spv3_mode_level_name(
+/* the lines the player reads when SPV3's menus start a level whose file
+isn't in maps_spv3, into text (size characters), in the error dialog's
+short lines: the file's name on a line of its own */
+static void spv3_level_missing_text(
 	char const *file,
-	char *name,
+	wchar_t *text,
 	long size)
 {
-	static char dropped[16][32];
-	static long dropped_count;
-	char path[256];
+	char line[160];
+	long index;
+
+	snprintf(line, sizeof(line), "SPV3 can't find\r\n%.40s.yelo\r\nAdd SPV3 again in\r\nSetup to repair it.", file);
+	for (index = 0; line[index] && index < size - 1; index++)
+		text[index] = (wchar_t)(unsigned char)line[index];
+	text[index] = 0;
+}
+
+/* SPV3's menus started a level whose file isn't there (a hand install
+missing a level, or another version's ui.yelo beside these levels): the
+player is told in the game's own error dialog. The name was only dropped
+before, with a line in the log, and the menus waited on LOADING for a level
+that never came. The menus start again from the top (the main menu loaded
+again, as a map that doesn't load goes back to it: main.c), so the player
+isn't left on LOADING once the dialog is closed */
+static void spv3_level_missing(
+	char const *file)
+{
+	void display_error_text_deferred(wchar_t const *text, short local_player_index);
+	void main_goto_main_menu(void);
+	/* (the dialog reads it after this returns) */
+	static wchar_t text[160];
+
+	spv3_level_missing_text(file, text, (long)NUMBEROF(text));
+	display_error_text_deferred(text, NONE);
+	main_goto_main_menu();
+}
+
+/* (a level's name: letters, digits and underscores, which no path,
+family or pack suffix is made of; not the menus') */
+static boolean spv3_level_name_valid(
+	char const *file)
+{
 	size_t length = file ? strlen(file) : 0;
 	size_t index;
-	boolean valid = length > 0 && length < sizeof(dropped[0]) && _stricmp(file, "ui");
-	long logged;
+	boolean valid = length > 0 && length < 32 && _stricmp(file, "ui");
 
-	if (size > 0)
-		name[0] = 0;
-	/* (a level's name: letters, digits and underscores, which no path,
-	family or pack suffix is made of) */
 	for (index = 0; valid && index < length; index++)
 	{
 		char c = file[index];
 
 		valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 	}
-	if (valid && spv3_mode_active() &&
+	return valid;
+}
+
+boolean spv3_mode_level_find(
+	char const *file,
+	char *name,
+	long size)
+{
+	char path[256];
+
+	if (size > 0)
+		name[0] = 0;
+	if (spv3_level_name_valid(file) && spv3_mode_active() &&
 		snprintf(path, sizeof(path), "d:\\%s\\%s.yelo", SPV3_MODE_FOLDER, file) < (int)sizeof(path) &&
 		spv3_file_exists(path) &&
 		snprintf(name, (size_t)size, "%s@ce", file) < (int)size)
@@ -234,7 +282,24 @@ boolean spv3_mode_level_name(
 	}
 	if (size > 0)
 		name[0] = 0;
-	/* (each name dropped is said once) */
+	return FALSE;
+}
+
+boolean spv3_mode_level_name(
+	char const *file,
+	char *name,
+	long size)
+{
+	static char dropped[16][32];
+	static long dropped_count;
+	long logged;
+
+	if (spv3_mode_level_find(file, name, size))
+		return TRUE;
+	/* (a level's name with no file: the player is told, each time) */
+	if (spv3_level_name_valid(file) && spv3_mode_active())
+		spv3_level_missing(file);
+	/* (each name dropped is said once in the log) */
 	for (logged = 0; logged < dropped_count; logged++)
 	{
 		if (!strncmp(dropped[logged], file ? file : "", sizeof(dropped[0]) - 1))

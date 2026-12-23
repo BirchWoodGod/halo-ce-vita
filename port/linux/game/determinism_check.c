@@ -524,6 +524,17 @@ boolean determinism_check_tick_a_frame(
 	return determinism_active();
 }
 
+/* whether a check's game is on (player_control.c): a cutscene is not
+skipped then. The skip is the A button, read outside the player actions a
+recording holds, and its revert happens between frames: a recording whose
+scripted bot pressed A skipped the opening cutscene that its replays played
+through, so a campaign level differed from its first ticks */
+boolean determinism_check_active(
+	void)
+{
+	return determinism_active();
+}
+
 /* whether a replay is playing a recording now: render.c's render_tuning
 lets the drawing knobs go as far as in a local game only then (a setting
 naming no recording, or one that ran out, is no replay) */
@@ -557,6 +568,12 @@ unsigned long long determinism_check_objects_hash(
 #else
 
 boolean determinism_check_tick_a_frame(
+	void)
+{
+	return FALSE;
+}
+
+boolean determinism_check_active(
 	void)
 {
 	return FALSE;

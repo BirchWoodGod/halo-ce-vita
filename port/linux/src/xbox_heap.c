@@ -379,6 +379,40 @@ BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)
 
 #endif
 
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+/* port: the texture cache's size (halo_port_capacity.h): the larger with
+OpenSauce's tag window mapped, which the heap decides as it starts, so it is
+started here if nothing has started it yet; decided once, before the cache is
+made, and the same for the rest of the run */
+static unsigned long heap_texture_cache_size, heap_texture_cache_standard_size;
+
+unsigned long xbox_heap_texture_cache_size(unsigned long standard, unsigned long opensauce)
+{
+	if (!heap_texture_cache_size)
+	{
+		pthread_mutex_lock(&heap_lock);
+		if (!heap_texture_cache_size)
+		{
+			heap_initialize();
+			heap_texture_cache_standard_size = standard;
+			heap_texture_cache_size = opensauce_tag_window ? opensauce : standard;
+		}
+		pthread_mutex_unlock(&heap_lock);
+	}
+	return heap_texture_cache_size;
+}
+
+/* the standard size after all, when the system would not give the larger
+(physical_memory_map.c): FALSE if it was the standard already */
+int xbox_heap_texture_cache_size_standard(void)
+{
+	if (!heap_texture_cache_size || heap_texture_cache_size == heap_texture_cache_standard_size)
+		return FALSE;
+	heap_texture_cache_size = heap_texture_cache_standard_size;
+	return TRUE;
+}
+#endif
+
 void *xbox_heap_allocate(size_t size, BOOL zero)
 {
 	struct heap_block *block = NULL;

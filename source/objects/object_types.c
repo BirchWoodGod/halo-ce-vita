@@ -144,9 +144,7 @@ symbols in this file:
 #include "units/bipeds.h"
 #include "units/units.h"
 #include "units/vehicles.h"
-#ifdef HALO_64BIT
 #include "game/game_engine.h" /* port: game_engine_vehicle_placement_begin, _allowed */
-#endif
 
 /* ---------- constants */
 
@@ -1096,7 +1094,7 @@ void object_types_place_objects(
 
 		for (object_type = 0; object_type < NUMBER_OF_OBJECT_TYPES; object_type++)
 		{
-			struct object_type_definition *definition; HALO2(if (!TEST_FLAG(_object_mask_remove_on_bsp_switch, object_type) && reconnecting && !object_types_placing_all && !TEST_FLAG(scenario_globals->h2_bsps_placed, global_structure_bsp_index) && object_type_definition_get(object_type)->placement_tag_block_offset!=NONE && object_type_definition_get(object_type)->palette_tag_block_offset!=NONE) { long element_size; struct tag_block *scenario_datums = scenario_get_object_type_scenario_datums( scenario, object_type, &element_size); struct tag_block *scenario_palette = scenario_get_object_type_scenario_palette( scenario, object_type); short scenario_datum_index; for (scenario_datum_index = 0; scenario_datum_index < MIN(scenario_datums->count, SHORT_MAX); scenario_datum_index++) { struct scenario_object_datum *scenario_object = (struct scenario_object_datum *)tag_block_get_element_with_size( scenario_datums, scenario_datum_index, element_size); unsigned short h2_bsps; if (h2_campaign_placement_bsps(scenario_object, &h2_bsps) && TEST_FLAG(h2_bsps, global_structure_bsp_index) && !(h2_bsps & scenario_globals->h2_bsps_placed) && !TEST_FLAG(scenario_object->placement_flags, _scenario_object_placement_not_automatic_bit)) { long made = object_new_from_scenario(scenario_object, scenario_palette); if (HALO_ENV_ONCE("HALO_H2_DEBUG")) { extern void platform_log(const char *format, ...); platform_log("h2 placements: bsp %d type %d placement %d name %d bsps %x: %s", (int)global_structure_bsp_index, (int)object_type, (int)scenario_datum_index, (int)scenario_object->name_index, (unsigned)h2_bsps, made != NONE ? "made" : scenario_object->name_index != NONE && object_index_from_name_index(scenario_object->name_index) != NONE ? "not made: its name has an object" : "not made"); } objects_garbage_collection(); } else if (HALO_ENV_ONCE("HALO_H2_DEBUG") && h2_campaign_placement_bsps(scenario_object, &h2_bsps) && TEST_FLAG(h2_bsps, global_structure_bsp_index)) { extern void platform_log(const char *format, ...); platform_log("h2 placements: bsp %d type %d placement %d name %d bsps %x: skipped (placed %x, flags %x)", (int)global_structure_bsp_index, (int)object_type, (int)scenario_datum_index, (int)scenario_object->name_index, (unsigned)h2_bsps, (unsigned)scenario_globals->h2_bsps_placed, (unsigned)scenario_object->placement_flags); } } })
+			struct object_type_definition *definition; HALO2(if (!TEST_FLAG(_object_mask_remove_on_bsp_switch, object_type) && reconnecting && !object_types_placing_all && !TEST_FLAG(scenario_globals->h2_bsps_placed, global_structure_bsp_index) && object_type_definition_get(object_type)->placement_tag_block_offset!=NONE && object_type_definition_get(object_type)->palette_tag_block_offset!=NONE) { long element_size; struct tag_block *scenario_datums = scenario_get_object_type_scenario_datums( scenario, object_type, &element_size); struct tag_block *scenario_palette = scenario_get_object_type_scenario_palette( scenario, object_type); short scenario_datum_index; for (scenario_datum_index = 0; scenario_datum_index < MIN(scenario_datums->count, SHORT_MAX); scenario_datum_index++) { struct scenario_object_datum *scenario_object = (struct scenario_object_datum *)tag_block_get_element_with_size( scenario_datums, scenario_datum_index, element_size); unsigned short h2_bsps; if (h2_campaign_placement_bsps(scenario_object, &h2_bsps) && TEST_FLAG(h2_bsps, global_structure_bsp_index) && !(h2_bsps & scenario_globals->h2_bsps_placed) && !TEST_FLAG(scenario_object->placement_flags, _scenario_object_placement_not_automatic_bit)) { long made = object_new_from_scenario(scenario_object, scenario_palette, NONE); if (HALO_ENV_ONCE("HALO_H2_DEBUG")) { extern void platform_log(const char *format, ...); platform_log("h2 placements: bsp %d type %d placement %d name %d bsps %x: %s", (int)global_structure_bsp_index, (int)object_type, (int)scenario_datum_index, (int)scenario_object->name_index, (unsigned)h2_bsps, made != NONE ? "made" : scenario_object->name_index != NONE && object_index_from_name_index(scenario_object->name_index) != NONE ? "not made: its name has an object" : "not made"); } objects_garbage_collection(); } else if (HALO_ENV_ONCE("HALO_H2_DEBUG") && h2_campaign_placement_bsps(scenario_object, &h2_bsps) && TEST_FLAG(h2_bsps, global_structure_bsp_index)) { extern void platform_log(const char *format, ...); platform_log("h2 placements: bsp %d type %d placement %d name %d bsps %x: skipped (placed %x, flags %x)", (int)global_structure_bsp_index, (int)object_type, (int)scenario_datum_index, (int)scenario_object->name_index, (unsigned)h2_bsps, (unsigned)scenario_globals->h2_bsps_placed, (unsigned)scenario_object->placement_flags); } } })
 
 			if (!TEST_FLAG(_object_mask_remove_on_bsp_switch, object_type))
 			{
@@ -1195,7 +1193,11 @@ void object_types_place_objects(
 							!TEST_FLAG(scenario_object->placement_flags, _scenario_object_placement_not_automatic_bit) &&
 							TEST_FLAG(scenario_object->on_bsp_flags, global_structure_bsp_index))
 						{
-							object_new_from_scenario(scenario_object, scenario_palette);
+							/* port: unnamed scenery gets a new object index on a BSP switch. */
+							short scenery_index = object_type == _object_type_scenery && scenario_object->name_index == NONE ?
+								scenario_datum_index : NONE;
+
+							object_new_from_scenario(scenario_object, scenario_palette, scenery_index);
 							objects_garbage_collection();
 						}
 					}
@@ -1290,7 +1292,7 @@ void object_types_place_all(
 						continue;
 					} HALO2({ unsigned short h2_bsps; if (h2_campaign_placement_bsps(scenario_object, &h2_bsps) && !TEST_FLAG(h2_bsps, global_structure_bsp_index)) { continue; } })
 #endif
-					object_new_from_scenario(scenario_object, scenario_palette);
+					object_new_from_scenario(scenario_object, scenario_palette, NONE); /* port: no scenery index */
 					objects_garbage_collection();
 				}
 			}

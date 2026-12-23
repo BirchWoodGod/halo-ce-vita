@@ -211,6 +211,7 @@ void game_statistics_record_kill(
 				assist_damage = 0.f;
 			}
 
+			HALO2({ extern boolean h3_gameplay_death_is_own(long dead_unit_index); /* port: on a Halo 3 level a fall out of the level that nobody is credited with is the player's own death, a suicide (h3_gameplay.c) */ if (credited_player_index == NONE && h3_gameplay_death_is_own(dead_unit_index)) { credited_player_index = dead_player_index; dead_player->statistics.suicides++; } })
 			if (credited_player_index != NONE)
 			{
 				struct player_datum *credited_player = player_get(credited_player_index);

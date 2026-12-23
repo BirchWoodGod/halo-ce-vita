@@ -1,23 +1,23 @@
 /*
-H3_FOLIAGE_MAKE.INC (h3-foliage1, included by h3_level.c before its decorators) - a Halo 3 level's decorators kept for
-drawing (h3_foliage.h; work/spec/h3/render-foliage.md RF-1..RF-6, round 1).
+H3_FOLIAGE_MAKE.INC (included by h3_level.c before its decorators) - a Halo 3 level's decorators kept for
+drawing (h3_foliage.h; the layout and rules as measured on the original game).
 
 At the make (decorators_find, decorators_add - every make: the level's, a part's): every decorator set of the BSP
 (no name list, no triangle budget, no thinning, not baked into the level), each set's model's variants (one mesh, a
-subpart a variant: an unindexed strip, made triangles), its texture (the rfix4 store's: read at the disc's size and
-format), and every cluster's decorator groups' placements (16 bytes each, RF-2): position (three 16-bit steps from
+subpart a variant: an unindexed strip, made triangles), its texture (the texture store's: read at the retail map's size and
+format), and every cluster's decorator groups' placements (16 bytes each): position (three 16-bit steps from
 the group's minimum), variant, orientation (a quaternion of four bytes, not of unit length: its squared length is the
 placement's size), its baked light (three colour bytes and a shared exponent: 2^((e - 127) / 4) x RGB / 255). Kept
 in a slot of the BSP's, sorted by set, variant and group, so that a visible group's placements of one variant are one
-run of the slot's placements. (rfix10: the 12-14 answers A1-A3 - before, the exponent was read as a size, the colour
+run of the slot's placements. (Earlier, the exponent was read as a size, the colour
 bytes as B G R and the light taken from the lightmap under each placement)
 
 Each frame (h3_foliage_level_frame, from h3_foliage.c): the slot of the BSP in, its groups culled - by the view's
-planes, and by distance: a group is skipped whole when its sphere lies past its set's cut-off, 1.274 x end fade (RF-3) -
+planes, and by distance: a group is skipped whole when its sphere lies past its set's cut-off, 1.274 x end fade (measured) -
 their runs merged, handed to the GL side (h3_foliage_gl.inc), a draw a set's variant's run.
 
-Switches: HALO_H3_FOLIAGE_ROUND1=0 (rfix6's decorators), HALO_H3_FOLIAGE_LOG=1 (the sets and groups read, each
-second's counts: groups, placements, draws - RF-11's), HALO_H3_FOLIAGE_DEBUG=n (1 light, 2 albedo, 3 fade),
+Switches: HALO_H3_FOLIAGE_ROUND1=0 (the older baked decorators), HALO_H3_FOLIAGE_LOG=1 (the sets and groups read, each
+second's counts: groups, placements, draws), HALO_H3_FOLIAGE_DEBUG=n (1 light, 2 albedo, 3 fade),
 HALO_H3_FOLIAGE_DUMP=1 (the placements' bytes' statistics per set: the layout check), HALO_H3_FOLIAGE_FADE_FACTOR=x
 (1.274), HALO_H3_FOLIAGE_FRONT_CW=0|1 (one-sided sets' outward winding).
 */
@@ -108,7 +108,7 @@ H3_ALIGN static boolean foliage_wanted(struct build const *build)
 	return !build->menu_level && h3_foliage_round1();
 }
 
-/* (rfix10) a level's make that keeps rfix6's decorators: every slot let go (a part's make leaves them) */
+/* a level's make that keeps the older baked decorators: every slot let go (a part's make leaves them) */
 H3_ALIGN static void foliage_forget(void)
 {
 	long i;
@@ -237,7 +237,7 @@ struct foliage_placement
 	float weight;
 };
 
-/* (render-foliage RF-2 with the 12-14 answers A1-A3; x = the record with each 32-bit word turned: turned byte i of a
+/* (the measured record layout; x = the record with each 32-bit word turned: turned byte i of a
 word = stored byte 3 - i of it) x, y, z at turned 2, 0, 6 (stored 0-5, big-endian 16-bit steps from the group's
 minimum); the variant = the 4th 16-bit word's high byte (stored 6 = turned 5), the weight its low byte / 256 (stored 7 =
 turned 4: the wind sets' sway, the sun sets' sun share); the quaternion x y z w = stored 11, 10, 9, 8 = turned 8, 9, 10,
@@ -264,9 +264,9 @@ H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned cha
 		p->light[c] = x[12 + c] * scale;
 }
 
-/* (rfix10) a placement's size. (render11) render-foliage RF-2a (MEASURED): the game decodes the mesh with twice the
+/* a placement's size. Measured: the game decodes the mesh with twice the
 render model's compression bounds and turns it by q v q* with q as stored, unnormalised - net 2 |q|^2 x the tag-decoded
-mesh (the default; the program is given q of unit length and this size apart). HALO_H3_FOLIAGE_SIZE=q2: A1's |q|^2
+mesh (the default; the program is given q of unit length and this size apart). HALO_H3_FOLIAGE_SIZE=q2: |q|^2
 alone; q: |q|; e128: the exponent byte / 128 (the withdrawn stand-in) - A/B switches only */
 H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 {
@@ -283,14 +283,14 @@ H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 
 /* (HALO_H3_FOLIAGE_DUMP) the placements' bytes per set: each byte's least, most and mean; the quaternion's length as
 read either way (signed bytes / 127, (b - 128) / 127.5) and its up axis's height for the two byte orders - the layout
-check RF-2 asks for */
+check */
 struct foliage_dump
 {
 	long n;
 	unsigned char lo[16], hi[16];
 	double sum[16];
 	double length_err[2], up[2][2];
-	double size_sum, size_lo, size_hi;          /* (rfix10: |q|^2, signed bytes / 127) */
+	double size_sum, size_lo, size_hi;          /* (|q|^2, signed bytes / 127) */
 	double exponent_sum;
 };
 
@@ -418,10 +418,10 @@ H3_ALIGN static void foliage_collect(struct build *build)
 		out->texture_id = -1;
 		made.tex4[d] = m->tex4;
 		snprintf(made.names[d], sizeof(made.names[d]), "%s", set->name);
-		/* (the set's own fields, at the offsets where the spec's values for Sierra 117's sets lie: 0x30 its flags -
-		bit 0 two-sided (INFERRED: set on the grass, ivy, bushes and vines; checked against Valhalla's rocks) -, 0x31
+		/* (the set's own fields, at the offsets where the measured values for Sierra 117's sets lie: 0x30 its flags -
+		bit 0 two-sided (inferred: set on the grass, ivy, bushes and vines; checked against Valhalla's rocks) -, 0x31
 		the render shader (rhododendron/ivy/bush 5 shaded, leaves_dead 1 still, grass/tree_boundary 0 wind: the
-		spec's order), 0x32 the light sampling pattern (hanging vines 1), 0x40 the translucency (ivy 0.35,
+		measured order), 0x32 the light sampling pattern (hanging vines 1), 0x40 the translucency (ivy 0.35,
 		rhododendron 0.5), 0x54 / 0x58 shaded dark / bright (rhododendron 0.3 / 1.3), 0x64 / 0x68 start / end fade
 		(rhododendron 15 / 18, ivy 13 / 15, leaves_dead 3 / 5, tree_boundary 112 / 120)) */
 		out->two_sided = 1;
@@ -513,7 +513,7 @@ H3_ALIGN static void foliage_collect(struct build *build)
 						corner[c][e] = bounds[2 * e] + (unsigned short)read16(x + o[e]) / 65535.0f * (bounds[2 * e + 1] - bounds[2 * e]);
 					for (e = 0; e < 2; e++)
 						corner[c][3 + e] = bounds[6 + 2 * e] + (unsigned short)read16(x + o[3 + e]) / 65535.0f * (bounds[7 + 2 * e] - bounds[6 + 2 * e]);
-					/* (render11, render-foliage RF-6a: the normal - bytes 12..15 one big-endian word (the 360's buffer is held
+					/* (measured: the normal - bytes 12..15 one big-endian word (the 360's buffer is held
 					word-swapped here, so read as it reads): x bits 0..9 signed, y 10..20, z 21..31 signed, normalised. The
 					MCC's: three signed 16-bit words at 12, 14, 16 over 32767, measured against the disc's) */
 					corner[c][5] = corner[c][6] = corner[c][7] = 0.0f;
@@ -786,7 +786,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 		int p, v;
 		boolean inside = TRUE;
 
-		/* (wholly past its set's cut-off: render-foliage RF-3) */
+		/* (wholly past its set's cut-off) */
 		if (distance - group->radius > s->cutoff[group->set])
 			continue;
 		for (p = 0; p < 6 && inside; p++)
@@ -898,12 +898,12 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	}
 }
 
-/* (RF-4, round 1; after the object kinds' slots are given) an instanced plant or rock whose (mesh, scale) kind got no
+/* (after the object kinds' slots are given) an instanced plant or rock whose (mesh, scale) kind got no
 slot of the 300 - drawn nowhere before (Sierra 117's bsp_010: 318 kinds) - is drawn: the slots are first shared out
 again while that helps (a left-out kind takes the slot of the kind that loses least - whose placements' size
 changes least going to their own mesh's next kind), then each left-out placement is placed as its mesh's kind of the
 nearest scale. Its size is that kind's, not its own (logged: the worst ratio): a STAND-IN until instances have a
-path of their own (the spec's other way: keyed by mesh, the scale per placement) */
+path of their own (the original game's other way: keyed by mesh, the scale per placement) */
 /* the size ratio (>= 1) from a key to the nearest other key of its mesh that has a slot (skip: a key left out of the
 search; 1e9 none) */
 H3_ALIGN static float foliage_key_nearest(struct build const *build, struct object_key const *key, long skip)

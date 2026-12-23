@@ -61,6 +61,11 @@ boolean stubbs_player_sprint(long biped_index, short *state_desired);
 player's is his sprint */
 boolean stubbs_player_never_crouches(long biped_index);
 
+/* the Halo icon type to draw for a Stubbs map's HUD message icon
+(hud_messaging.c): his flatulence, hand and head buttons in place of the
+three Halo icons his maps use for them */
+short stubbs_player_hud_message_icon(short icon);
+
 /* draws a living player's Stubbs HUD over Halo's (hud.c's hud_draw_screen,
 inside the HUD's begin and end): nothing for now */
 void stubbs_player_hud_draw(short local_player_index, long unit_index);
@@ -68,6 +73,11 @@ void stubbs_player_hud_draw(short local_player_index, long unit_index);
 /* the script function (hud_show_special_attack <short> <boolean>)
 (stubbs_functions.c): nothing for now */
 void stubbs_player_hud_show_special_attack(short special_attack, boolean show);
+
+/* which attacks are shown lives in the game state (game.c: game_initialize
+makes the room, Stubbs mode only; each new map starts it over) */
+void stubbs_player_hud_state_initialize(void);
+void stubbs_player_hud_state_initialize_for_new_map(void);
 
 /* a new map's tags (stubbs_mode_convert_tags): no special attack shown
 until its scripts show one */
@@ -101,9 +111,12 @@ static __inline void stubbs_player_note_unit_definition(void const *tag_instance
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline boolean stubbs_player_sprint(long biped_index, short *state_desired) { (void)biped_index; (void)state_desired; return FALSE; }
 static __inline boolean stubbs_player_never_crouches(long biped_index) { (void)biped_index; return FALSE; }
+static __inline short stubbs_player_hud_message_icon(short icon) { return icon; }
 static __inline void stubbs_player_hud_draw(short local_player_index, long unit_index) { (void)local_player_index; (void)unit_index; }
 static __inline void stubbs_player_hud_show_special_attack(short special_attack, boolean show) { (void)special_attack; (void)show; }
 static __inline void stubbs_player_tags_new_map(void) { }
+static __inline void stubbs_player_hud_state_initialize(void) { }
+static __inline void stubbs_player_hud_state_initialize_for_new_map(void) { }
 static __inline void stubbs_image_effect_set(char const *name) { (void)name; }
 static __inline void stubbs_image_effect_start_blend(char const *name, real seconds) { (void)name; (void)seconds; }
 static __inline void stubbs_image_effect_end(void) { }

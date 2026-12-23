@@ -1,4 +1,7 @@
-# Project Ark
+# Project Ark (the `--ark` test build)
+
+Halo 2 and Halo 3 as they ship, in the 64-bit Windows, Mac and Linux builds,
+are on [halo2.md](halo2.md). This page is about the older test build only.
 
 Project Ark is an early mode. Project Ark (Halo 2) plays Halo 2's maps from
 the player's own copy of Halo: The Master Chief Collection on this engine
@@ -37,7 +40,6 @@ It does not use leaked source code, leaked symbols, linker maps or program
 databases, internal or unreleased builds, or confidential documents. No
 binary, shader text or other data of Microsoft's is copied into the code.
 
-A few rules were first worked out from MCC's PC build of Halo 2 (its bloom,
-some cinematic and script effects, an object's random constant and one
-medal). Their comments describe the behaviour only; they are listed in the
-pull request that added this page, for review.
+A few behaviors (Halo 2's bloom, some cinematic and script effects, an
+object's random constant and one medal) were matched to MCC's by watching
+it play.

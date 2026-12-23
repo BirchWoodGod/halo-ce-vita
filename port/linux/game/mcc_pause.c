@@ -78,7 +78,7 @@ static char const *const mcc_pause_labels[LABEL_COUNT] = {
     "END GAME", "MISSION OBJECTIVES:",
     "All progress since the\r\nlast checkpoint will\r\nbe lost.",
     "All progress on this \r\nlevel will be lost.",
-    "Saving last checkpoint...\r\nplease don't turn off\r\nyour Xbox console.",
+    "Saving last checkpoint...",
     "ATTENTION", "RESTART LEVEL", "=CANCEL", "=SELECT", "=OK", "SAVING...",
     "FRIENDLY FIRE ON", "FRIENDLY FIRE OFF"
 };

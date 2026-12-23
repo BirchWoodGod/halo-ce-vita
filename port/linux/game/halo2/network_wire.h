@@ -2,7 +2,7 @@
 NETWORK_WIRE.H
 
 Which network wire a game speaks (docs/crossplay.md): one wire a game,
-chosen per game (the owner, Oct 19 2026: no switch). The server browsers
+chosen per game (since Oct 19 2026: no switch). The server browsers
 list the Vitas' games and OpenCE's (OpenCE, ChupathingyCE, DamnationCE hosts
 and PC servers) side by side, each tagged, and joining one speaks whichever
 wire it plays; a Vita that hosts chooses who can join (network.host_crossplay,
@@ -189,11 +189,11 @@ client player's prediction across, not up: network_distributed.c) and a
 client's own player on an elevator left within 4 units up or down. 0 on the
 legacy wire and in a crossplay game of 29: the Xbox's carry, a tick late */
 int network_wire_v30_rules(void);
-/* ... version 31's (spec 5-6): a datagram 15 s (450 ticks) from its
+/* ... version 31's (docs/opence-net32-spec.md 5-6): a datagram 15 s (450 ticks) from its
 sender's latest tick dropped (20 s otherwise), and the host's datagrams to a
 client sent to the address and port its datagrams come from */
 int network_wire_v31_rules(void);
-/* ... version 32's (spec 7): the host's mouse aim assist policy (distributed
+/* ... version 32's (docs/opence-net32-spec.md 7): the host's mouse aim assist policy (distributed
 kind 90) sent by a host, taken by a client */
 int network_wire_v32_rules(void);
 /* ... versions 33 to 36's, which 38 keeps (a crossplay game of 38; Oct 24
@@ -330,9 +330,9 @@ platform a mark tells (NETWORK_WIRE_JOIN_PLATFORM_UNKNOWN: none, an older
 build's, which is taken for a Vita) */
 unsigned short network_wire_join_platform_mark(void);
 int network_wire_join_platform_of_mark(unsigned short mark);
-/* ... and a build that plays Halo 2 levels (round 10, the owner: "we do
-need blockers of people trying to join our lobbies if we are running Halo
-2"): the name's third character from the end this mark, the second
+/* ... and a build that plays Halo 2 levels (players running Halo 2 must
+be able to keep out joiners that cannot play
+it): the name's third character from the end this mark, the second
 0x8000 | the joiner's Halo 2 compatibility (h2_level_network_compat: 15
 bits, 0 for none - no MCC Halo 2 maps). A host playing a Halo 2 level takes
 only joiners whose compatibility is its own; one with no mark (an older
@@ -345,7 +345,7 @@ the name before them (player_name_clean): no change to a Halo CE game */
 (NETWORK_WIRE_JOIN_HALO2_NONE: no mark) */
 int network_wire_join_halo2_of_name(unsigned short const *name, int length);
 
-/* ---------- who can join (network.who_can_join, "Who can join"; the owner,
+/* ---------- who can join (network.who_can_join, "Who can join"; since
 Oct 20 2026) */
 enum
 {

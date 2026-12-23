@@ -182,6 +182,20 @@ def harness_binary(tmp_path_factory):
     return binary
 
 
+def wait_for_file_text(path, text, timeout=10):
+    """Whether the file comes to hold the text within the timeout (a file
+    the harness deletes and writes again may be missing for a moment)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if text in path.read_text():
+                return True
+        except FileNotFoundError:
+            pass
+        time.sleep(0.02)
+    return False
+
+
 class Harness:
     """A running harness: its port, its output's lines (read as they come),
     the token it printed, and its console (standard input)."""
@@ -585,7 +599,9 @@ def test_first_run_setup(harness_binary, tmp_path):
         # (a new code replaces the file's)
         running.console("sv_account_setup", "#setup=")
         setup = [re.search(r"#setup=(\S+)", line).group(1) for line in running.lines if "#setup=" in line][-1]
-        assert setup in code_file.read_text()
+        # (the server prints the new code, then deletes the old file and
+        # writes the new one: read it once it has the new code)
+        assert wait_for_file_text(code_file, setup)
         # (not before there is an owner)
         assert http(running, "POST", "/v1/setup/start", origin, {}).status == 401
         owner, moderator = owner_and_moderator(running)

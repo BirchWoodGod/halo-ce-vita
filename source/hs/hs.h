@@ -296,7 +296,14 @@ is (hs_scenario_functions_check) */
 boolean hs_scenario_node_skipped(
 	long expression_index);
 
+/* port: whether the loaded map's scripts may not call or set this name */
+boolean hs_name_denied_to_map_scripts(
+	char const *name);
+
 /* ---------- prototypes/HS_GLOBALS_EXTERNAL.C */
+
+boolean hs_external_global_name_denied_to_maps(
+	char const *name);
 
 /* port: the external globals a map's scripts may set */
 boolean hs_external_global_settable_by_maps(

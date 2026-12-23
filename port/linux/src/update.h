@@ -89,6 +89,9 @@ enum
 	UPDATER_UNREACHABLE,
 };
 
+/* whether this build looks for updates at all: 0 on a local build (the
+setup screen's UPDATES then leaves out what would only say so) */
+int updater_can_check(void);
 /* a check started now, whatever update.auto says: 0 when this build never
 looks (not a release's) or one is running */
 int updater_check_now(void);

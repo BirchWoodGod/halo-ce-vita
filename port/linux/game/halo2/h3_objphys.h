@@ -2,15 +2,15 @@
 H3_OBJPHYS.H
 
 port: Halo 3's loose objects as rigid bodies (h3_objphys.c), from the
-written Halo 3 behaviour spec work/spec/h3/physics-objects.md (PO-1..PO-16,
-the "first builder round"): the level's crates (Halo 3's 'bloc' objects with
+written description of how Halo 3's loose objects behave
+(the first version): the level's crates (Halo 3's 'bloc' objects with
 a dynamic physics model body: crates, barrels, cones, pallets, stools ...)
 fall, slide, tumble and come to rest; damage pushes them by the damage
-effect's instantaneous acceleration x the crate's acceleration scale (PO-3);
-walkers and vehicles shove them (PO-6); corpses take the full push (PO-10);
-weapons on the ground land dead (PO-11).
+effect's instantaneous acceleration x the crate's acceleration scale;
+walkers and vehicles shove them; corpses take the full push;
+weapons on the ground land dead.
 
-On a Halo 3 level only. HALO_H3_OBJPHYS=0: none of it (Milestone B.2's
+On a Halo 3 level only. HALO_H3_OBJPHYS=0: none of it (the earlier
 fixed crates, half-pushed corpses, bouncing weapons).
 
 The level's maker (h3_level.c, h3_objphys_make.inc) reads each crate kind's
@@ -30,7 +30,7 @@ enum
 	/* (a round prop - a barrel, a drum, a cone, a tyre: its box kept for the queries, its contact points two rings about
 	box axis cylinder_axis, radius r0 at its - end and r1 at its + end, so it can roll) */
 	H3_OBJPHYS_SHAPE_CYLINDER,
-	/* (a list of up to three rotated boxes - a barrel, a drum: PO answers Q-OP-7 -: its contact points every box's
+	/* (a list of up to three rotated boxes - a barrel, a drum -: its contact points every box's
 	corners, its box (the queries) the bounding box of them all) */
 	H3_OBJPHYS_SHAPE_MULTIBOX,
 };
@@ -67,7 +67,7 @@ struct h3_objphys_kind_data
 first unused words (struct _object_definition's unused1, at 0xB0) hold this
 and then the kind's number */
 #define H3_OBJPHYS_TAG_MAGIC 0x68336F70UL /* 'h3op' */
-/* (a crate-block object that does not move - a Forge block, a marker -: blasts pass it, PO-4b) */
+/* (a crate-block object that does not move - a Forge block, a marker -: blasts pass it) */
 #define H3_OBJPHYS_TAG_FIXED_MAGIC 0x68336678UL /* 'h3fx' */
 #define H3_OBJPHYS_TAG_MARK_OFFSET 0xB0
 
@@ -77,7 +77,7 @@ void h3_objphys_kinds_clear(char const *level);
 /* (h3_level.c's objects_write) a crate kind made as a scenery tag: its
 number (the same for the same Halo 3 object again), -1 none */
 int h3_objphys_kind_add(struct h3_objphys_kind_data const *kind);
-/* (h3_level.c) a global material's friction by its name (PO-8a; an unlisted one 0.85, INFERRED) */
+/* (h3_level.c) a global material's friction by its name (an unlisted one 0.85, inferred) */
 float h3_objphys_material_friction(char const *material);
 /* (h3_level.c) whether the maker reads the crates' physics (the switch) */
 int h3_objphys_wanted(void);

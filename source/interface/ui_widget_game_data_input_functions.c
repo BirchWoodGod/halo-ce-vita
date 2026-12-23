@@ -1151,6 +1151,8 @@ static void server_list_menu_update(
 			if (network_game_client_advertised_game_is_valid(&available_games[game_index]) &&
 				available_games[game_index].platform == _network_game_platform_xbox &&
 				available_games[game_index].open &&
+				/* port: this copy's own title's games alone (titles.h) */
+				network_game_client_advertised_game_own_title(client, &available_games[game_index]) &&
 				displayed_server_count < displayed_server_limit)
 			{
 				displayed_servers[displayed_server_count] = &available_games[game_index];
@@ -1165,6 +1167,8 @@ static void server_list_menu_update(
 			if (network_game_client_advertised_game_is_valid(&available_games[game_index]) &&
 				available_games[game_index].platform == _network_game_platform_xbox &&
 				!available_games[game_index].open &&
+				/* port: this copy's own title's games alone (titles.h) */
+				network_game_client_advertised_game_own_title(client, &available_games[game_index]) &&
 				displayed_server_count < displayed_server_limit)
 			{
 				displayed_servers[displayed_server_count] = &available_games[game_index];

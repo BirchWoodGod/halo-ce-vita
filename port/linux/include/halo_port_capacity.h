@@ -216,8 +216,16 @@ pushed out those of the next, loaded again frame after frame. The 64-bit
 desktop clients' window (and the native 64-bit Android build's) is 1 GB
 and their cache 448 MB, twice that frame, with the rest the window holds
 there (the tag cache, the game state, the sound cache and Direct3D's
-resources: about 120 MB on that map) and room to spare; the cache's pages
-are counted in a short (data.c, lruv_cache.c), so it stays under 512 MB.
+resources: about 120 MB on that map) and room to spare. With OpenSauce's
+tag window mapped (SPV3, and the other OpenSauce maps) it is 704 MB: the
+OpenSauce shader extensions' normal and specular maps, 5.5 MB each for
+SPV3's models, came on top of a frame of The Silent Cartographer's or Truth
+and Reconciliation's own art, and a frame's bitmaps filled the 448 MB.
+Those touched in a frame cannot be let go in it, so a bitmap with no room
+left was drawn as its default (the vector normalization cube map behind the
+cliffs' bump mapping, a HUD meter), cliffs red and green and the shield
+meter gone at random. A cache has at most 32767 blocks (they are counted
+in a short: data.c, lruv_cache.c), more than its bitmaps ever are.
 A block's pages are taken only as the game writes them (xbox_memory.c), so
 a map that fills a fraction of the cache takes no more; on Windows the
 window is only reserved and each block is committed as it is allocated,
@@ -259,7 +267,19 @@ extern unsigned long platform_contiguous_size;
 	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
 /* (the 64-bit desktop clients and Android's, with platform.h's 1 GB window:
 the same test) */
+#ifdef HALO_CUSTOM_EDITION
+/* (704 MB with OpenSauce's tag window mapped, for SPV3 and the other
+OpenSauce maps: decided once, as the cache is made, xbox_heap.c) */
+unsigned long xbox_heap_texture_cache_size(unsigned long standard, unsigned long opensauce);
+int xbox_heap_texture_cache_size_standard(void);
+#define HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED xbox_heap_texture_cache_size_standard()
+#define HALO_PORT_TEXTURE_CACHE_SIZE \
+	xbox_heap_texture_cache_size(0x1C000000UL, 0x2C000000UL) /* (0x1600000) */
+#define HALO_PORT_TEXTURE_CACHE_MAXIMUM_SIZE 0x2C000000
+#define HALO_PORT_TEXTURE_CACHE_SIZE_VARIES
+#else
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x1C000000 /* (0x1600000) */
+#endif
 #elif !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_XBOX_RENDER_SIZES)
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x10000000 /* (0x1600000) */
 #else
