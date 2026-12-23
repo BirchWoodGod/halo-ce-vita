@@ -82,6 +82,8 @@ boolean halo3_mode_active(void);
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_ROUTES_WALKABLE_BIT 6
+/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+#define MPBOTS_ROUTES_ADDED_BIT 5
 /* the most walkable surfaces a map's graph takes (Blood Gulch has 2807);
 more, and the map has no lanes nor vantage points */
 #define MPBOTS_GRAPH_MAXIMUM_NODES 32768
@@ -234,11 +236,14 @@ long mpbots_routes_ground(real_point3d const *point, real_point3d *ground)
 	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) && collision.type == _collision_result_structure)
 	{
+		/* (a Halo 3 level: an added surface there, or over it - its objects' floors, ai_nav.h) */
+		long added = ai_nav_added_surface(&start, start.z - collision.point.z + 0.05f, &collision.point);
+
 		if (ground)
 			*ground = collision.point;
-		return collision.surface_index;
+		return added != NONE ? added : collision.surface_index;
 	}
-	return NONE;
+	return ai_nav_added_surface(&start, 6.0f, ground);
 }
 
 /* the structure's collision bsp, NULL for none */
@@ -261,7 +266,11 @@ static boolean mpbots_routes_walkable(long surface_index)
 		return FALSE;
 	if (mpbots_routes.nav_copy)
 		return ai_nav_walkable(surface_index, FALSE);
-	return TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_WALKABLE_BIT);
+	if (!TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_WALKABLE_BIT))
+		return FALSE;
+	/* (a Halo 3 level with added surfaces, before the navigation's copy is there: those alone, as in the
+	copy - the level's own walkable ones are the engine's actors') */
+	return TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_ADDED_BIT) || !ai_nav_added_surfaces();
 }
 
 /* the surface's corners (at most MPBOTS_ROUTES_CORNERS) from its ring of edges,

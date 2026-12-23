@@ -1752,6 +1752,19 @@ static long mpbots_surface_below(real_point3d const *point, real_point3d *ground
 	start.z += 0.4f;
 	hit = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) && collision.type == _collision_result_structure;
+	/* port, a Halo 3 level: (an added surface there, or over the level's: that one - its objects' floors,
+	which no ray meets: ai_nav.h) */
+	{
+		real_point3d added_ground;
+		long added = ai_nav_added_surface(&start, hit ? start.z - collision.point.z + 0.05f : 6.0f, &added_ground);
+
+		if (added != NONE)
+		{
+			hit = TRUE;
+			collision.surface_index = added;
+			collision.point = added_ground;
+		}
+	}
 	if (started)
 	{
 		mpbots_profile.below_rays++;
@@ -1782,7 +1795,9 @@ static long mpbots_unit_surface(long unit_index, real_point3d *point)
 	*point = object->object.position;
 	if (object->object.parent_object_index != NONE)
 		return NONE;
-	if (biped && biped->biped.support_surface_index != NONE)
+	/* port, a Halo 3 level with added surfaces: (the surface it stands on is an object's own, or the level's
+	whose copy among the added ones is walked: the one under it looked for) */
+	if (biped && biped->biped.support_surface_index != NONE && !ai_nav_added_surfaces())
 		return biped->biped.support_surface_index;
 	return mpbots_surface_below(&object->object.position, point);
 }

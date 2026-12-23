@@ -116,6 +116,14 @@ NULL while there is none for the loaded structure: given to path.c as a
 search's structure (path_state's) */
 struct structure_bsp;
 struct structure_bsp *ai_nav_structure(boolean vehicle);
+/* A Halo 3 level's added surfaces (its instanced geometry's floors and the
+copies of its own walkable surfaces joined to them: no ray meets them):
+whether the level has any, and the highest one at or under a point, no
+further under it than depth - its index among the level's collision
+surfaces, NONE for none - and the point on it. */
+boolean ai_nav_added_surfaces(void);
+long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *ground);
+
 /* the level's surface under a point, and the ground there (NONE: none
 within a few units) */
 long ai_nav_ground_surface(real_point3d const *point, real_point3d *ground);

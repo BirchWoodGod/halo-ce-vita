@@ -80,6 +80,11 @@ source/ai/encounters.c 94760887ec0831c4
 source/ai/encounters.c cd9d95be2b80ea25
 source/ai/path_obstacles.c a77f52c81263ed49
 source/ai/path_structure_bsp.c 3fc53613ffe8c129
+source/ai/path_structure_bsp.c 42704bac0d62d280
+source/ai/path_structure_bsp.c 8c09da87d3489e3b
+source/ai/path_structure_bsp.c aae66f59b7dbf067
+source/ai/path_structure_bsp.c b66448cb806a1b51
+source/ai/path_structure_bsp.c e9be767ebd0cdc6f
 source/cache/cache_files.c 97f5b4fe3c71dffe
 source/cache/cache_files.c a688af74ad0ec532
 source/cache/cache_files.c eb506a7bf6ef6961

@@ -11065,6 +11065,10 @@ H3_ALIGN static boolean h3_seam_floor(struct collision_bsp const *bsp, unsigned 
 
 /* (an object's collision made: the index among its made materials each of its source's has - objects_write) */
 static __thread signed char const *collision_remap;
+/* (the level's collision made: the elements to leave room for after its own - planes, surfaces, edges,
+vertices: the objects' floors, h3_level_nav.inc - and where that room begins) */
+static __thread long collision_nav_extra[8];
+static __thread long collision_nav_base[8];
 static __thread long collision_remap_count;
 
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
@@ -11091,7 +11095,9 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 	{
 		long extra = k == 5 || k == 6 ? extra_surfaces : k == 4 ? split.extra_nodes : 0;
 
-		out[k] = region_block(r, field + 12 * k, bsp->counts[k] + extra, ce_sizes[k]);
+		/* (the level's: room after its own elements for the objects' floors, h3_level_nav.inc) */
+		collision_nav_base[k] = bsp->counts[k] + extra;
+		out[k] = region_block(r, field + 12 * k, bsp->counts[k] + extra + collision_nav_extra[k], ce_sizes[k]);
 	}
 	if (r->b.failed)
 	{
@@ -12529,6 +12535,8 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 	free(objects);
 }
 
+#include "h3_level_nav.inc"
+
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)
 {
 	struct h3_cache *cache = build->cache;
@@ -12726,15 +12734,20 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 	h3_level_seam_surfaces_made = h3_level_seam_floors_kept = 0;
+	navf_prepare(build, have_merged ? &merged.bsp : &build->collision);
 	if (r->b.failed || !collision_convert(r, field, have_merged ? &merged.bsp : &build->collision, NONE, collision_material_count, 1.0f))
 	{
+		navf_forget();
 		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
+	navf_write(r, field);
+	memset(collision_nav_extra, 0, sizeof(collision_nav_extra));
 	if (h3_level_seam_surfaces_made || h3_level_seam_floors_kept)
 		platform_log("h3 level: seam sealers: %ld surfaces let through, %ld floors kept solid", h3_level_seam_surfaces_made, h3_level_seam_floors_kept);
 	pathfinding_write(r, root, field);
 	pathfinding_close_objects(build, r, root, field);
+	navf_flags(r, root);
 	{
 		long node_count = have_merged ? merged.bsp.counts[0] : build->collision.counts[0];
 
