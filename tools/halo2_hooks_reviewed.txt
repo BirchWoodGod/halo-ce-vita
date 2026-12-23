@@ -118,6 +118,7 @@ source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 7565e1bc952e1953
 source/effects/effects.c 8216509a30656044
+source/effects/effects.c 884aeab0f9bc3baa
 source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
 source/effects/effects.c f47086e572bf13c4
@@ -143,7 +144,6 @@ source/game/game.c d8775a6c511b642b
 source/game/game_engine.c 0345de4170c25d2b
 source/game/game_engine.c 04f9c4de11cbadbf
 source/game/game_engine.c 136de276c143ff6d
-source/game/game_engine.c 1d00af45615065bc
 source/game/game_engine.c 23bbc21b18e35028
 source/game/game_engine.c 25103d9281f5493f
 source/game/game_engine.c 2b4f4e13124644ea
@@ -155,10 +155,12 @@ source/game/game_engine.c 33ec04f5e2921d88
 source/game/game_engine.c 35049efb2b6ed864
 source/game/game_engine.c 37c59bfbc2a9338a
 source/game/game_engine.c 43d98a8e676e5559
+source/game/game_engine.c 4549dd64139fffc3
 source/game/game_engine.c 4ac2b1a43798fa64
 source/game/game_engine.c 4f6d24029fe8d0e2
 source/game/game_engine.c 55396d352eede3f1
 source/game/game_engine.c 5b2291aadd46329f
+source/game/game_engine.c 5d9e09d7df6bc387
 source/game/game_engine.c 6023be0d5da7c613
 source/game/game_engine.c 667e0026239e3818
 source/game/game_engine.c 71ec3e6c98c50140
@@ -255,10 +257,12 @@ source/game/players.c 8b4c07f77b648152
 source/game/players.c 8e03132b00bf4aa3
 source/game/players.c 8e4ec1544a75d13d
 source/game/players.c 984501e34193392a
+source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
 source/game/players.c d94f3cba3308f1d5
+source/game/players.c dd5e7bb2eeb4c323
 source/game/players.c e4fc6fa708ac47dc
 source/game/players.c f555df8f7b1e573f
 source/hs/hs.c 5101b7723a5ee6e8
@@ -423,6 +427,7 @@ source/items/weapons.c 8e0efb4e988e45f3
 source/items/weapons.c 97337fd07c813702
 source/items/weapons.c 9a5fc877d411eda2
 source/items/weapons.c aa233f7fe5184093
+source/items/weapons.c abfbb885e51b02b8
 source/items/weapons.c b0c9dc6122e34943
 source/items/weapons.c b17a2ce22a1c6a1c
 source/items/weapons.c ba58a0865024af62
@@ -591,6 +596,8 @@ source/rasterizer/rasterizer_text.c c20fc4158493a38a
 source/rasterizer/rasterizer_text.c c8dd83e10401b00e
 source/rasterizer/xbox/rasterizer_xbox.c 53caf2ad479003f1
 source/rasterizer/xbox/rasterizer_xbox.c f1dee2d9e1acbff7
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 0dd4114bcf726ffa
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 9423adce8c18cac1
 source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_decals.c 2eb9867b0bb161d5
 source/rasterizer/xbox/rasterizer_xbox_detail_objects.c 89d39b0dac897c53

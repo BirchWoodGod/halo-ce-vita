@@ -141,7 +141,7 @@ final class TVLauncherViewController: UIViewController {
       stack.removeArrangedSubview(view)
       view.removeFromSuperview()
     }
-    let title = label("ChupathingyCE", size: 48, color: Colors.neon, weight: .bold)
+    let title = label("Chupathingy", size: 48, color: Colors.neon, weight: .bold)
     title.textAlignment = .center
     stack.addArrangedSubview(title)
 

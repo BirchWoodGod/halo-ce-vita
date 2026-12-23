@@ -176,6 +176,13 @@ is made - its contrails are the projectile's ribbons, not particles, and
 its lights are not made: the stand-in's stay, and a looped light part made
 a light each loop) */
 static boolean h3fx_contrails_ribbons;
+/* (while a projectile's attached effect is made whose attachment names its secondary scale - the flamethrower's stream,
+by the range it has left: its effect's B scale runs from 1 to 0 over each round's flight, and its particles' rate, alpha
+and tint are curves of it that are nothing at either end. Made at a scale of 1, as an effect's scale is where nothing
+drives it, its fire had no particles and its cloud no alpha. Here a function of B is taken over the whole of B: a
+particle's alpha and tint at a random place on its curve, the emitter's rate the curve's mean - the many rounds in the
+air at once, each at its own point of its flight. HALO_H3_FX_SCALE_B_FLIGHT=0: at 1, as before) */
+static boolean h3fx_scale_b_flies;
 
 /* ---------- Halo 3's own lights, weapon attachments, laser beam and decals (HALO_H3_FX1) */
 
@@ -237,7 +244,7 @@ H2_ALIGN static short h3fx_input(unsigned char input)
 		case 0: return 0;      /* particle age */
 		case 1: return 4;      /* system age */
 		case 13: return 9;     /* effect A scale */
-		case 14: return 10;    /* effect B scale */
+		case 14: return h3fx_scale_b_flies ? 2 : 10;   /* effect B scale (h3fx_scale_b_flies: spread over 0..1) */
 		default: return 2;     /* randoms, correlations, emission time, LOD... */
 	}
 }
@@ -1351,6 +1358,27 @@ H2_ALIGN static boolean h3fx_light_on(void)
 	return h3fx_knob("HALO_H3_FX_LIGHT");
 }
 
+/* a function's bounds (h2fx_bounds), over its whole curve for one of the effect's B scale while that scale runs over a
+round's flight (h3fx_scale_b_flies, made a random input there): its two ends, nothing on the flamethrower's curves, were
+all h2fx_bounds looked at */
+H2_ALIGN static void h3fx_bounds(struct h2fx_function const *f, float none, float bounds[2])
+{
+	int q;
+
+	h2fx_bounds(f, none, bounds);
+	if (!h3fx_scale_b_flies || !f->present || f->input != 2)
+		return;
+	for (q = 0; q <= 20; q++)
+	{
+		float v = h2fx_scalar(f, 0.05f * (float)q, 0.5f, none);
+
+		if (v < bounds[0])
+			bounds[0] = v;
+		if (v > bounds[1])
+			bounds[1] = v;
+	}
+}
+
 enum { H3FX_MOST_LAYERS = 4 };
 
 /* the most light (red, green, blue: linear, 1 white) a particle of this blend adds, unlit when it is not lit by the level */
@@ -1563,6 +1591,25 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	h3fx_function_made(&read_particle.alpha, &p_alpha);
 	h3fx_function_made(&read_particle.frame, &frame);
 	h3fx_function_made(&read_particle.palette, &palette_anim);
+	/* (a rate of the effect's B scale while that scale runs over a round's flight: its mean over the flight,
+	h3fx_scale_b_flies) */
+	if (h3fx_scale_b_flies && rate.present && read_emitter.rate.input == 14)
+	{
+		float sum = 0.0f;
+		int q;
+
+		for (q = 0; q <= 20; q++)
+			sum += h2fx_scalar(&rate, 0.05f * (float)q, 0.5f, 0.0f);
+		sum /= 21.0f;
+		memset(&rate, 0, sizeof(rate));
+		rate.present = TRUE;
+		rate.type = 1;
+		rate.minimum = rate.maximum = sum > 0.0f ? sum : 0.0f;
+		rate.data[0] = 0.0f, rate.data[1] = 1.0f;
+		rate.data_count = 2;
+		if (h3fx.debug)
+			platform_log("h3 effects: %s: rate of a round's flight, its mean %.2f", h3_cache_tag_name(cache, prt3), rate.minimum);
+	}
 	if (palette_anim.present && h2fx_over_life(&palette_anim))
 		palette_v = h2fx_clamp01(h2fx_scalar(&palette_anim, 0.0f, 0.5f, 0.0f));
 	else if (palette_anim.present)
@@ -1600,19 +1647,19 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			}
 			if (intensity.present && !h2fx_over_life(&intensity))
 			{
-				h2fx_bounds(&intensity, 1.0f, range);
+				h3fx_bounds(&intensity, 1.0f, range);
 				for (c = 0; c < 3; c++)
 					rgb[c] *= range[end];
 			}
 			if (additive && !h2fx_over_life(&alpha) && !alpha_ages)
 			{
-				h2fx_bounds(&alpha, 1.0f, range);
+				h3fx_bounds(&alpha, 1.0f, range);
 				for (c = 0; c < 3; c++)
 					rgb[c] *= h2fx_clamp01(range[end]);
 			}
 			if (additive && p_alpha.present && !h2fx_over_life(&p_alpha))
 			{
-				h2fx_bounds(&p_alpha, 1.0f, range);
+				h3fx_bounds(&p_alpha, 1.0f, range);
 				for (c = 0; c < 3; c++)
 					rgb[c] *= h2fx_clamp01(range[end]);
 			}
@@ -2011,19 +2058,19 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		if (intensity.present && !h2fx_over_life(&intensity))
 		{
-			h2fx_bounds(&intensity, 1.0f, in);
+			h3fx_bounds(&intensity, 1.0f, in);
 			for (i = 0; i < 3; i++)
 				rgb0[i] *= in[0], rgb1[i] *= in[1];
 		}
 		if (h2fx_over_life(&alpha))
 			al[0] = al[1] = 1.0f;
 		else
-			h2fx_bounds(&alpha, 1.0f, al);
+			h3fx_bounds(&alpha, 1.0f, al);
 		if (p_alpha.present && !h2fx_over_life(&p_alpha))
 		{
 			float pa[2];
 
-			h2fx_bounds(&p_alpha, 1.0f, pa);
+			h3fx_bounds(&p_alpha, 1.0f, pa);
 			al[0] *= pa[0], al[1] *= pa[1];
 		}
 		m->tint[0][0] = h2fx_clamp01(al[0]);
@@ -3821,7 +3868,9 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 				}
 			}
 			h3fx_contrails_ribbons = TRUE;
+			h3fx_scale_b_flies = h3_cache_read32(cache, a + 0x1C) != 0 && h3fx_knob("HALO_H3_FX_SCALE_B_FLIGHT");
 			effect = h3fx_effect_for(build, tag);
+			h3fx_scale_b_flies = FALSE;
 			h3fx_contrails_ribbons = FALSE;
 			/* (held on the projectile while it flies: looped from its first
 			event when Halo 3's has no loop of its own) */

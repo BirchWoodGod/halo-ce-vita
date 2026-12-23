@@ -589,6 +589,9 @@ void rasterizer_active_camouflage_draw(
 			parameters.skinning.node_matrices = group->node_matrices;
 			parameters.skinning.node_matrix_count = group->node_matrix_count;
 			parameters.centroid = group->centroid;
+			/* port: a Halo 3 level's model drawn as its object: its lights and material passes are looked up by it, and
+			without it the model came out white as the camouflage wore off (h3_camo.c) */
+			HALO2({ boolean h3_camo_level(void); if (h3_camo_level()) parameters.unique_identifier = group->object_index; })
 			csmemset(&parameters.effect, 0, sizeof(parameters.effect));
 			parameters.base_map_scale = group->model_base_map_scale;
 			if (group->lighting)
@@ -682,6 +685,8 @@ void rasterizer_active_camouflage_draw(
 			tint_color.blue = (1.0f - group->effect.parameter)*global_rasterizer_data->active_camouflage_tint_color.blue +
 				group->effect.parameter*global_rasterizer_data->active_camouflage_hyper_stealth_tint_color.blue;
 
+			/* port: a Halo 3 level's camouflage is not tinted (h3_camo.c) */
+			HALO2({ boolean h3_camo_level(void); if (h3_camo_level()) tint_color.red = tint_color.green = tint_color.blue = 1.0f; })
 			vertex_constants[0].i = refraction_amount*group->effect.intensity;
 			vertex_constants[0].j = distance_falloff;
 			vertex_constants[0].k = (real)ACTIVE_CAMOUFLAGE_SCREEN_WIDTH;

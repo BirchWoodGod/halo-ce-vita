@@ -806,7 +806,15 @@ static struct
 	/* (the last frame of the screen's own, when the level was in) */
 	long frame;
 	unsigned long in_ms;
+	/* (the cover's first frame - drawn more than once, unseen, when the
+	shaders are drawn through first, render_enumerate.c - and when the
+	frame after it began: the cover held a little past it) */
+	long cover_frame;
+	unsigned long cover_shown_ms;
 } h3e;
+
+/* (the 100% held over the level's first frames: long enough to be seen) */
+#define H3E_COVER_MS 250
 
 static void h3e_end(void)
 {
@@ -850,28 +858,51 @@ void h3_loading_level_in(void)
 	h3e.in = TRUE;
 	h3e.frame = render.frame_index;
 	h3e.in_ms = system_milliseconds();
+	h3e.cover_frame = NONE;
+	h3e.cover_shown_ms = 0;
 	/* (the tags' load is quick: the bar at its end at once, held over the
 	first frame's shaders - drawn as the level's first frame is, no frame of
 	this screen meanwhile - unless the native bitmaps' wait comes first) */
 	h3_load_step("level in", h3_load_make_done() + 0.02f, h3_load_make_done() + 0.02f, 1.0f);
+	if (h3_load_make_done() >= H3LP_MAKE_ALONE)
+		h3_loading_first_frame_shown();
+	else
+		game_loading_screen_frame(h3_load_progress());
+}
+
+/* (h3_level.c, and the level in with no native bitmaps' wait) the first
+frame next: the bar at its share, and a frame of it shown now, not left to
+the 16 ms between frames - the first frame takes seconds, and the screen
+shows what it last drew */
+void h3_loading_first_frame_shown(void)
+{
+	h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
+	h2e.last_frame = 0;
 	game_loading_screen_frame(h3_load_progress());
 }
 
 /* (halo2_mode.c, a window's HUD) the level's first frame: the screen drawn
-over it at 100%, then gone - TRUE when drawn */
+over it at 100%, held H3E_COVER_MS past it, then gone - TRUE when drawn */
 boolean h3_loading_cover_draw(void)
 {
-	boolean drawn = FALSE;
+	unsigned long now = system_milliseconds();
 
 	if (!h3e.in)
 		return FALSE;
-	if (h3_loading_active())
+	/* (the first frame's every pass covered - the unseen ones first, the
+	frame's own last -, then a few frames more) */
+	if (h3e.cover_frame == NONE)
+		h3e.cover_frame = render.frame_index;
+	else if (render.frame_index != h3e.cover_frame && !h3e.cover_shown_ms)
+		h3e.cover_shown_ms = now ? now : 1;
+	if (!h3_loading_active() || (h3e.cover_shown_ms && now - h3e.cover_shown_ms >= H3E_COVER_MS))
 	{
-		h3_loading_draw(1.0f);
-		drawn = TRUE;
+		h3e_end();
+		return FALSE;
 	}
-	h3e_end();
-	return drawn;
+	h3_loading_draw(1.0f);
+	h3e.frame = render.frame_index;
+	return TRUE;
 }
 
 /* (halo2_mode.c, each pass of the main loop) a level in whose first frames
