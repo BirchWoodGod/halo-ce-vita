@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked AI-n here are
+/* Not yet confirmed against the original game: the AI rules here are
 listed, with how each could be observed, at the top of h2_ai.c. */
 
 /*
@@ -35,7 +35,7 @@ functions on it while the level runs (the runtime half):
   orders' endings, the AI script functions (ai_place, ai_living_count, ...)
   and command scripts (cs_run_command_script and the cs_ functions).
 
-The ai index (AI-42, observed on the owner's maps: its type in the top two bits - squad, squad group,
+The ai index (observed on the retail maps: its type in the top two bits - squad, squad group,
 actor, starting location), the functions' semantics from their documentation
 (hs_doc.txt, H2EK, private) and field names from the H2EK's tag exports
 (private). No Havok code, no Bungie data kept here.

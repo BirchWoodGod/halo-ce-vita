@@ -19,6 +19,13 @@ name until it returns (the name is copied). 0 when it started; nonzero when
 it did not, or when the end has been asked for (no thread starts after) */
 int thread_stop_create(const char *name, void *(*main)(void *), void *argument);
 
+/* what each thread does first, on itself, from now on (NULL: nothing):
+thread_stop_create's threads, and the game's own, which call
+thread_stop_started as they start (xbox_kernel.c). The crash handler's
+signal stack for the thread (posix_crash.c) */
+void thread_stop_set_started(void (*started)(void));
+void thread_stop_started(void);
+
 /* a thread started some other way (the game's own, xbox_kernel.c's
 CreateThread), counted by name until thread_stop_leave with what this
 returns. waited: whether the end waits for it (a thread whose loop sees the

@@ -1,8 +1,8 @@
 /*
 H3_GAMEPLAY.C
 
-port: Halo 3's gameplay rules where this engine's differ (gameplay round 1,
-measured on the owner's disc in Xenia against this engine), and the round's
+port: Halo 3's gameplay rules where this engine's differ (as
+measured on the retail game in Xenia against this engine), and their
 probe (tests only).
 
 The rules:
@@ -120,13 +120,13 @@ void h3_gameplay_player_rules_apply(
 #include "render/render.h"
 #include <stdlib.h>
 
-/* (rfix3) a Halo 3 character's held weapon drawn in its hand. A Halo 3 character's markers are written on "every
+/* a Halo 3 character's held weapon drawn in its hand. A Halo 3 character's markers are written on "every
 permutation" (h2_weapons.c h2w_model_write) and models.c matches an object's permutation exactly: its "right hand" is
 found by no lookup, and the weapon it takes in hand is attached at its first node, its pelvis - every Brute's spiker,
-every Grunt's pistol drawn inside the body (render-scenes.md RS-3: the Ark camp's Brutes hold their spikers).
+every Grunt's pistol drawn inside the body (in the original game the Ark camp's Brutes hold their spikers).
 HALO_H3_HELD_WEAPON_HAND: 1 (default) the weapon DRAWN at the hand marker - the simulation untouched (it stays
-attached at the first node, as in Milestone B.1, so the AI's shots start where they did until the gameplay round
-starts them on the eye line, as the spec says); 2 the marker written where models.c finds it (a GAMEPLAY change:
+attached at the first node, as before, so the AI's shots start where they did until the gameplay rules
+start them on the eye line, as Halo 3 does); 2 the marker written where models.c finds it (a GAMEPLAY change:
 the weapon attached at the hand, its shots move); 0 neither, as before */
 int h3_held_weapon_hand_on(void)
 {
@@ -255,13 +255,13 @@ real_matrix4x3 *h3_held_weapon_drawn(long object_index, real_matrix4x3 *matrices
 #include "physics/collisions.h"
 #include <stdlib.h>
 
-/* ---------- boarding (gameplay round 3) */
+/* ---------- boarding */
 
 /* whether the level is a made Halo 3 level (its scenario named h3\...), on
 which units.c's boarding rules - Halo 2's, h2_boarding_rules - run: the
 made vehicles carry h2_vehicles.c's boarding seats, and without the rules
 a player could sit in one (the Warthog gunner's: no way out). Halo 3
-boards enemies' vehicles as Halo 2 does: the disc's own prompts, "Hold RB
+boards enemies' vehicles as Halo 2 does: the game's own prompts, "Hold RB
 to board enemy Ghost / Banshee / Scorpion / Prowler" (riverworld.map's
 strings). HALO_H3_BOARDING=0: not, as before */
 static boolean h3_gameplay_boarding_level_any(void)
@@ -308,11 +308,11 @@ boolean h3_gameplay_boarding_level(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
-/* (units.c's unit_find_nearby_seat, round 4 of the review's V5) a Halo 3
+/* (units.c's unit_find_nearby_seat) a Halo 3
 level's boarding seats are never offered as seats of their own, even with
 HALO_H3_BOARDING=0 (without the rules a player sat in the Warthog's
 boarding seat and could not get out). HALO_H3_BOARDING_SEATS=0 together
-with HALO_H3_BOARDING=0: offered, exactly as before round 3 */
+with HALO_H3_BOARDING=0: offered, exactly as before the boarding rules */
 boolean h3_gameplay_boarding_seats_skipped(void)
 {
 	static int off = -1;
@@ -322,9 +322,9 @@ boolean h3_gameplay_boarding_seats_skipped(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
-/* (players.c's player_examine_nearby_objects, vehicles round 2) a Halo 3
+/* (players.c's player_examine_nearby_objects) a Halo 3
 level's vehicles looked at 1 world unit past the bounding spheres' touch:
-the disc offers a seat within the seat's own entry radius of its entrance
+the retail game offers a seat within the seat's own entry radius of its entrance
 (the Banshee's boarding 2.5), and a Banshee's rear boarding entrance lay
 outside the spheres' touch. HALO_H3_VEHICLE_REACH=0: as before */
 boolean h3_gameplay_vehicle_reach(void)
@@ -336,12 +336,12 @@ boolean h3_gameplay_vehicle_reach(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
-/* (units.c's unit_find_nearby_seat, vehicles round 2) a Halo 3 level's seat
+/* (units.c's unit_find_nearby_seat) a Halo 3 level's seat
 measured by its entrance alone (this engine takes the nearer of the
 entrance and the seat itself: at the Warthog's back the driver's seat in the
 middle came nearer than the turret's entrance - the round's boarding runs
 gave the driver's seat from the gunner's stand-off on 7 of 10 Warthogs; the
-disc offers the turret from behind). HALO_H3_SEAT_BY_ENTRANCE=0: as before */
+retail game offers the turret from behind). HALO_H3_SEAT_BY_ENTRANCE=0: as before */
 boolean h3_gameplay_seat_by_entrance(void)
 {
 	static int off = -1;
@@ -353,7 +353,7 @@ boolean h3_gameplay_seat_by_entrance(void)
 
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
 the driver's no nearer than it is (Xenia: at a Warthog's passenger door the
-disc offers "Hold RB to ride in Warthog"). HALO_H3_NEAREST_SEAT=0: the
+retail game offers "Hold RB to ride in Warthog"). HALO_H3_NEAREST_SEAT=0: the
 engine's own preference for the driver's seat, as before */
 boolean h3_gameplay_nearest_seat(void)
 {
@@ -364,21 +364,21 @@ boolean h3_gameplay_nearest_seat(void)
 	return !off && (h3_gameplay_boarding_level_any() || h2_gameplay_seat_by_entrance());
 }
 
-/* (units.c's unit_find_nearby_seat, campaign round 10) on a Halo 3 level a
+/* (units.c's unit_find_nearby_seat) on a Halo 3 level a
 driver's seat in reach wins over a passenger's seat in reach however near
-that one is: spec h3/devices.md DV-4 - at a landed Hornet's front-left and
+that one is: in the original game, at a landed Hornet's front-left and
 front-right 45 degrees, 1.6 wu, both the pilot's entry marker (0.79 ahead,
 centre) and a passenger's (0.60 ahead, 0.11 aside) are within their 1.25,
 the passenger's nearer, and the pilot's seat was entered (2 of 2). The
-nearest-seat rule above gave the passenger's (the camp rounds' "Hornet
+nearest-seat rule above gave the passenger's (the campaign playtests' "Hornet
 boarded as a passenger"). Where only a passenger's seat is in reach (a
 Warthog's passenger door, a Hornet's side at 1.0) nothing changes. The
 other Halo 3 vehicles' pairs were not measured: the Hornet's rule taken for
-all (INFERRED; see the near-tie limit below). distance_scale: the engine's; 0 takes this seat, a huge one
+all (inferred; see the near-tie limit below). distance_scale: the engine's; 0 takes this seat, a huge one
 never. HALO_H3_SEAT_DRIVER_FIRST=0: as before */
-/* (the camp10 audit M2: only on a NEAR-TIE - the two entries' distances within 0.25 wu - and only between seats in the same
+/* (only on a NEAR-TIE - the two entries' distances within 0.25 wu - and only between seats in the same
 state (free against free; an occupied driver's seat whose marine would be evicted does not beat a free passenger seat),
-until Q10-1/Q10-8 are measured: DV-4's corner placements differ by 0.03 wu. Elsewhere the nearer seat wins, as B.2.
+until that is measured: the Hornet's corner placements differ by 0.03 wu. Elsewhere the nearer seat wins, as before.
 HALO_H3_SEAT_DRIVER_TIE=n: the tie width, 0 the driver whenever in reach as n1/n2) */
 real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean best_is_driver, real distance, real best_distance,
 	boolean same_state)
@@ -389,8 +389,8 @@ real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean
 	if (off < 0)
 	{
 		off = getenv("HALO_H3_SEAT_DRIVER_FIRST") && !atoi(getenv("HALO_H3_SEAT_DRIVER_FIRST"));
-		/* (spec DV-13 answers Q10-1/Q10-8: among the candidates - radius and cone, h3_gameplay_seat_candidate - the driver's seat
-		wins, no tie width. HALO_H3_SEAT_DRIVER_TIE=n: the camp10 audit's near-tie stand-in) */
+		/* (as measured since: among the candidates - radius and cone, h3_gameplay_seat_candidate - the driver's seat
+		wins, no tie width. HALO_H3_SEAT_DRIVER_TIE=n: the earlier near-tie stand-in) */
 		tie = getenv("HALO_H3_SEAT_DRIVER_TIE") ? (float)atof(getenv("HALO_H3_SEAT_DRIVER_TIE")) : 0.0f;
 	}
 	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver || !same_state)
@@ -400,7 +400,7 @@ real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean
 	return seat_is_driver ? 0.0f : 1.0e30f;
 }
 
-/* (game_engine.c's starting equipment, h3-camp10, the bug hunt's M-01) a Halo 3 level's starting weapon made where its player
+/* (game_engine.c's starting equipment) a Halo 3 level's starting weapon made where its player
 stands: the engine made it at the world's origin, then gave it only if that place is in the map (unit_add_weapon_to_inventory's
 "connected to the map" test). Guardian's origin is outside its map: the weapon was never given and was deleted a tick later -
 the player spawned with no weapon. HALO_H3_START_WEAPON_AT_PLAYER=0: at the origin, as before */
@@ -416,7 +416,7 @@ void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_
 
 void h3_gameplay_map_loaded(void)
 {
-	/* (gameplay round 2: the grenades' damage table multipliers on the
+	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c) */
 	void h3_weapons_grenade_damage_apply(void);
 
@@ -461,9 +461,9 @@ void platform_log(char const *format, ...);
 #include <math.h>
 
 /* (units.c's unit_find_nearby_seat) whether a Halo 3 seat's entrance is
-within its facing angle (the disc's seat field, h2_vehicles.c wrote its
+within its facing angle (the retail game's seat field, h2_vehicles.c wrote its
 cosine) of the unit's facing, on the level - a player beside two vehicles
-is offered the one he faces, as the disc does; TRUE for a seat with none */
+is offered the one he faces, as the retail game does; TRUE for a seat with none */
 boolean h3_gameplay_seat_faced(long unit_index, struct unit_seat const *seat, real_point3d const *entrance)
 {
 	struct unit_datum *unit;
@@ -487,7 +487,7 @@ boolean h3_gameplay_seat_faced(long unit_index, struct unit_seat const *seat, re
 	return (dx * fx + dy * fy) / (d * f) >= c;
 }
 
-/* (units.c's unit_find_nearby_seat, campaign round 10, spec DV-13) a Halo 3 seat is a candidate only when the unit's middle is
+/* (units.c's unit_find_nearby_seat, as Halo 3 does it) a Halo 3 seat is a candidate only when the unit's middle is
 within its entry radius of its entry marker AND inside that marker's cone (the angle between the marker's forward and the line from
 the marker to the unit, at most the cone). Warthog: each side its own door, the bonnet nothing, the rear the gunner; Mongoose: the
 driver from all round. The marker is the vehicle's own (its name as the made model keeps it - '_' as ' ' too); a seat whose marker
@@ -497,11 +497,11 @@ not tested */
 #define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h2_vehicles.c) */
 boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *radius, float *place, float *forward);
 
-/* (vehphys2, the B.3 Elephant regression) a place and a direction in the made model's frame - where h3_vehicles.c reads the
-entry markers (h2v_marker_place) - into the world by the vehicle OBJECT's own frame (its position, forward, up). camp10 took
+/* (for the Elephant, whose entries were missed) a place and a direction in the made model's frame - where h3_vehicles.c reads the
+entry markers (h2v_marker_place) - into the world by the vehicle OBJECT's own frame (its position, forward, up). An earlier version took
 the root node's matrix, which carries that node's default place and turn on top: the Elephant's root sits far from the
 model's origin, so its entries came out ~4.5 wu off (the player at its driver's door 4.5 wu from the entry, radius 1.5: no
-seat); the Warthog's root is near its origin, so it passed. HALO_H3_SEAT_ROOT_NODE=1: camp10's (tests) */
+seat); the Warthog's root is near its origin, so it passed. HALO_H3_SEAT_ROOT_NODE=1: the root node's (tests) */
 static void h3_seat_model_to_world(long vehicle_index, float const *place, float const *forward, real_point3d *at, real_vector3d *facing)
 {
 	struct object_datum *vehicle = object_get(vehicle_index);
@@ -523,7 +523,7 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 		facing->k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
 		return;
 	}
-	/* (vehphys2 audit M2: the object's WORLD matrix - its position/forward/up are its parent's node's frame when it is
+	/* (the object's WORLD matrix - its position/forward/up are its parent's node's frame when it is
 	attached to one, a turret carried by a dropship) */
 	{
 		real_matrix4x3 m;
@@ -581,7 +581,7 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 	return c >= cosf(cone) && !(radius > 0.0f && d > radius) ? d : 1.0e30f;
 }
 
-/* (the play harness, h3-camp10 DV-13) where a walker stands to take a Halo 3 seat: its entry marker moved half its entry radius
+/* (the play harness) where a walker stands to take a Halo 3 seat: its entry marker moved half its entry radius
 along the marker's forward - inside its radius and its cone. FALSE: not a Halo 3 seat with its marker (the engine's entrance) */
 boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const *seat, real_point3d *at)
 {
@@ -611,13 +611,13 @@ static struct
 	long object[MAXIMUM_OBJECTS_PER_MAP];
 	short stun_ticks[MAXIMUM_OBJECTS_PER_MAP];
 	real last_body[MAXIMUM_OBJECTS_PER_MAP];
-	/* (spec h3/damage.md D-11) ticks the shield has been full */
+	/* ticks the shield has been full */
 	short full_ticks[MAXIMUM_OBJECTS_PER_MAP];
 } gr = { NONE, ~0UL };
 
-/* spec h3/damage.md D-11: multiplayer body regeneration starts 90 ticks
+/* Halo 3's multiplayer body regeneration starts 90 ticks
 after the shield is full again (1/150 of the body a tick, the rate the
-rules already give: 5 s from empty); build round 3 (the audit's B11): D-18's
+rules already give: 5 s from empty); the measured
 timeline - blast at H, shield full at H+210, body rises from H+300 - puts the
 body's first tick 90 after the first tick the shield reads full: 90 here */
 #define GR_SPEC_BODY_DELAY 90
@@ -680,9 +680,9 @@ static void gr_update(void)
 		fraction = r->port_body_recharge_fraction > 0.0f ? r->port_body_recharge_fraction : 1.0f;
 		if (spec && object->object.maximum_shield_vitality > 0.0f)
 		{
-			/* spec h3/damage.md D-11: the shield full 90 ticks, then the body
+			/* Halo 3: the shield full 90 ticks, then the body
 			(full: its 60th tick of refill leaves 0.9999997, the next reads 1.0;
-			counted from there, spec h3/damage.md D-18) */
+			counted from there, as Halo 3 counts it) */
 			if (object->object.shield_vitality < 0.9999f)
 				gr.full_ticks[slot] = 0;
 			else if (gr.full_ticks[slot] < GR_SPEC_BODY_DELAY)
@@ -698,7 +698,7 @@ static void gr_update(void)
 	}
 }
 
-/* ---------- a reload's rounds in and its end (gameplay round 2) */
+/* ---------- a reload's rounds in and its end */
 
 #include "models/model_animation_definitions.h"
 #include "game/cheats.h"
@@ -785,7 +785,7 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	}
 	else
 	{
-		/* (animation round 1, spec h3/animation.md AN-6: usable at the
+		/* (usable at the
 		first-person allow-interrupt frame or the third-person reload's
 		end, the earlier - AR/BR 51 -; h3_anim.c) */
 		short h3_anim_reload_ready_cap(long weapon_index, short fire);
@@ -796,13 +796,13 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	return *key > 0 && *end > *key && *fire < *frames;
 }
 
-/* Halo 3 (Xenia, the disc's own magazine timers read each tick: AR, BR,
-magnum, carbine; work/h3-game2/results.md) puts the rounds in at the reload
+/* Halo 3 (Xenia, the game's own magazine timers read each tick: AR, BR,
+magnum, carbine) puts the rounds in at the reload
 animation's key frame (AR 34 of 58) and lets the weapon fire again at its
 type 4 event (AR 52), the animation's rest cut short by the shot; this
 engine put the rounds in and let it fire at the animation's end. The reload
 (the magazine's reloading state) now ends so that the next round leaves on
-the type 4 frame's tick, as the disc's did (ticks after the reload began:
+the type 4 frame's tick, as the retail game's did (ticks after the reload began:
 needler 34, SMG 40, spiker 45, magnum 47, carbine 63 - each its type 4 frame
 -; AR and BR 51, a tick before theirs, 52): this engine's reload end takes
 the tick it ends on to chamber, and the weapon's own chamber animation's
@@ -876,25 +876,25 @@ static struct
 	long last_unit;
 	char armed[256];            /* ("armed FILE": a script run once the player holds a weapon in a game) */
 	long hold_buttons, hold_ticks; /* ("hold BUTTONS TICKS": the pad's buttons held that many game ticks) */
-	long watch_ticks;           /* (round 3: "board"/"flip": the player's action and seat logged each tick) */
+	long watch_ticks;           /* ("board"/"flip": the player's action and seat logged each tick) */
 	long watch_last_parent;
 	short watch_last_result, watch_last_seat;
 	real board_out;             /* ("board"'s stand-off from the entrance: "boardout D") */
-	boolean board_entry;        /* (vehphys2, "boardentry 1": "board" stands at a Halo 3 seat's DV-13 entry point, as the play
+	boolean board_entry;        /* ("boardentry 1": "board" stands at a Halo 3 seat's entry point, as the play
 	                            walker does - inside its entry radius and cone - instead of the engine's entrance) */
 	float hold_sticks[4];       /* ("hold B N LX LY RX RY": the sticks held with the buttons) */
-	long rider;                 /* (round 4: "hijack"'s rider, for "riderlog") */
-	boolean board_direct;       /* (round 4: "hijack": gp_board's hold started by the caller) */
-	long hold_delay;            /* (round 4: "hijack": ticks before its hold of hold_buttons, 45 ticks) */
-	long freeze_vehicle, freeze_ticks;  /* (round 4: "hijack": the boarded vehicle held where it was while its bot rider sits) */
+	long rider;                 /* ("hijack"'s rider, for "riderlog") */
+	boolean board_direct;       /* ("hijack": gp_board's hold started by the caller) */
+	long hold_delay;            /* ("hijack": ticks before its hold of hold_buttons, 45 ticks) */
+	long freeze_vehicle, freeze_ticks;  /* ("hijack": the boarded vehicle held where it was while its bot rider sits) */
 	real_point3d freeze_position;
 	real_vector3d freeze_forward, freeze_up;
-	/* (build round 1: "dummy D": a Spartan biped with no player D in front;
+	/* ("dummy D": a Spartan biped with no player D in front;
 	its vitality logged on every change; "nades": every projectile logged each tick) */
 	long dummy;
 	real dummy_shield, dummy_body;
 	boolean nades;
-	real shield_value;          /* (build round 4: "shield F N": the player's shield held at F for N ticks - D-17d's trials) */
+	real shield_value;          /* ("shield F N": the player's shield held at F for N ticks - the shield trials) */
 	long shield_ticks;
 } gp =
 {
@@ -906,7 +906,7 @@ static struct
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
-/* (build round 1) a script's "@equip gp" lines run by the game tick, here:
+/* a script's "@equip gp" lines run by the game tick, here:
 main.c's test commands run in passes ~30 ticks apart, too coarse for a
 press and a hold some ticks later. HALO_GP_SCRIPT_COARSE=1: as before */
 #define GP_QUEUE_SIZE 256
@@ -919,7 +919,7 @@ static struct
 
 static boolean gp_test_command(char const *command);
 
-/* ("act FLAGS TICKS [TRIGGER]", build round 1) the first local player's
+/* ("act FLAGS TICKS [TRIGGER]") the first local player's
 action's control flags (units.h: 7 melee, 10 reload, 11 primary trigger,
 13 grenade, 14 swap) set for TICKS game ticks from the next, in place of
 the pad's (determinism_check.c's hook, players_update_before_game): a
@@ -1107,7 +1107,7 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[0] : 0,
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[1] : 0,
 		(int)unit->unit.current_grenade_index);
-	/* (round 2: the vehicle he sits in - its position and speed) */
+	/* (the vehicle he sits in - its position and speed) */
 	if (unit->object.parent_object_index != NONE)
 	{
 		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);
@@ -1117,7 +1117,7 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 			char const *name = tag_get_name(vehicle->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
 			real_vector3d const *v = &vehicle->object.translational_velocity;
 
-			/* (round 4, the review's V9: the driver's desired facing and
+			/* (the driver's desired facing and
 			aiming yaw beside the vehicle's, and its pitch / roll) */
 			platform_log("gp %ld veh %s: pos %.3f %.3f %.3f speed %.3f xy %.3f yaw %.2f | dfacing %.2f daim %.2f pitch %.2f upz %.3f thr %.2f %.2f",
 				(long)game_time_get(), slash ? slash + 1 : name,
@@ -1183,7 +1183,7 @@ static void gp_stats(long unit_index, struct unit_datum *unit)
 
 static void gp_watch(long tick);
 
-/* (build round 3) "camtrace N" / "vehtrace N": the first local player's camera
+/* "camtrace N" / "vehtrace N": the first local player's camera
 against the vehicle he sits in, and that vehicle's motion from its own
 displacement (not any rule's output), every N ticks */
 static char const *gp_short_name(long definition_index);
@@ -1233,7 +1233,7 @@ static void gp3_trace(long tick)
 	if (!unit || unit->object.parent_object_index == NONE)
 	{
 		gp3.veh_last_index = NONE;
-		/* (build round 4: on foot with vehtrace on, the nearest vehicle's up and riders - the righting trials) */
+		/* (on foot with vehtrace on, the nearest vehicle's up and riders - the righting trials) */
 		if (unit && gp3.veh_every > 0 && tick % gp3.veh_every == 0)
 		{
 			struct object_iterator iterator;
@@ -1277,7 +1277,7 @@ static void gp3_trace(long tick)
 		d.i = camera->position.x - vehicle->object.position.x;
 		d.j = camera->position.y - vehicle->object.position.y;
 		d.k = camera->position.z - vehicle->object.position.z;
-		/* (behind along the camera's own heading, as the spec's table) */
+		/* (behind along the camera's own heading, as measured in the original game) */
 		behind = -(d.i * cosf(yaw_cam) + d.j * sinf(yaw_cam));
 		side = -d.i * sinf(yaw_cam) + d.j * cosf(yaw_cam);
 		{
@@ -1319,7 +1319,7 @@ static void gp3_trace(long tick)
 			move.k = (vehicle->object.position.z - gp3.veh_last.z) * TICKS_PER_SECOND;
 			h.k = 0.0f;
 			normalize3d(&h);
-			/* (vehphys1: the body's whole orientation - pitch (nose up +), roll (left side up +: the left vector's
+			/* (the body's whole orientation - pitch (nose up +), roll (left side up +: the left vector's
 			height over the up vector's), both vectors, the yaw rate and the camera's yaw - so slip, body roll and pitch
 			can be read; appended, the older fields as they were) */
 			real_vector3d const *fv = &vehicle->object.forward, *uv = &vehicle->object.up;
@@ -1345,10 +1345,10 @@ static void gp3_trace(long tick)
 	}
 }
 
-/* (build round 3) "wallpark NAME YAW": a vehicle NAME made at rest with its
+/* "wallpark NAME YAW": a vehicle NAME made at rest with its
 back to the nearest wall behind the player's position along YAW + 180 (its
 nose along YAW), and the player stood beside its driver's seat looking at
-the wall - the spec's boarding next to an obstacle (vehicles.md V2-C5) */
+the wall - Halo 3's boarding next to an obstacle */
 static void gp3_wallpark(long unit_index, struct unit_datum *unit, char const *name, float yaw_degrees)
 {
 	struct tag_iterator tags;
@@ -1395,7 +1395,7 @@ static void gp3_wallpark(long unit_index, struct unit_datum *unit, char const *n
 		tag_get_name(found), (unsigned long)vehicle_index, at.x, at.y, at.z, yaw_degrees, wall, radius);
 }
 
-/* (build round 1) the dummy's vitality on every change, every projectile a tick */
+/* the dummy's vitality on every change, every projectile a tick */
 static void gp_spec_watch(long tick)
 {
 	struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
@@ -1529,7 +1529,7 @@ static void gp_update(void)
 	gp.last_body = unit->object.body_vitality;
 }
 
-/* ---------- vehicles (gameplay round 3): the seats as the engine would let
+/* ---------- vehicles: the seats as the engine would let
 the player into them, and a boarding by the real button */
 
 real unit_seat_entry_radius_h2(struct unit_seat const *seat);
@@ -1738,7 +1738,7 @@ static void gp_watch(long tick)
 		platform_log("gp %ld board: %s up %.2f", tick, gp_short_name(action_object->definition_index), action_object->object.up.k);
 }
 
-/* (h3-gren1: dblast's blast) the damage effect damage_index exploding BEHIND
+/* (dblast's blast) the damage effect damage_index exploding BEHIND
 world units behind the dummy's origin and UP above it, the dummy's loss
 logged: FALSE when no dummy or no effect */
 static boolean gp_dblast(long found, float behind, float up)
@@ -1801,7 +1801,7 @@ static boolean gp_test_command(char const *command)
 		gp_script(command + 7);
 	else if (!strcmp(command, "revert"))
 	{
-		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		/* (tests: the pause menu's REVERT TO LAST SAVE) */
 		void main_revert_map(void);
 
 		main_revert_map();
@@ -1823,7 +1823,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "marker ", 7))
 	{
-		/* ("marker NAME MARKER", rfix3: every object whose tag name holds NAME - how many of its marker MARKER are found
+		/* ("marker NAME MARKER": every object whose tag name holds NAME - how many of its marker MARKER are found
 		on it as it is, and where the first is) */
 		char name[96] = "", marker[64] = "";
 		struct object_iterator it;
@@ -1846,7 +1846,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "nodes ", 6))
 	{
-		/* ("nodes NAME", rfix3: every object whose tag name holds NAME - its position, its parent, its first node's
+		/* ("nodes NAME": every object whose tag name holds NAME - its position, its parent, its first node's
 		origin in the world and the parent's - the held-weapon check: where a unit's weapon is drawn) */
 		struct object_iterator it;
 		struct object_datum *o;
@@ -1970,9 +1970,16 @@ static boolean gp_test_command(char const *command)
 			data.location = unit->object.location;
 			data.direction.i = data.direction.j = 0.0f;
 			data.direction.k = -1.0f;
+			/* ("blast NAME DISTANCE own": the player's own blast, as his grenade's would be - a suicide) */
+			if (strstr(command + 6, " own"))
+			{
+				data.owner_player_index = unit->unit.player_index;
+				data.owner_object_index = unit_index;
+				data.owner_team_index = player_get(unit->unit.player_index)->team_index;
+			}
 			area_of_effect_cause_damage(&data, NONE);
 			{
-				/* (build round 1: and from the body capsule, spec h3/grenades.md X-2) */
+				/* (and from the body capsule, as Halo 3 measures it) */
 				real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point);
 				real_point3d point;
 				real radius = h3_spec_explosion_capsule(unit_index, &at, &point);
@@ -1987,7 +1994,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "killai ", 7))
 	{
-		/* ("killai NAME", build round 2: every living actor whose variant's
+		/* ("killai NAME": every living actor whose variant's
 		name holds NAME killed - the leader-death test) */
 		struct object_iterator iterator;
 		struct object_datum *other;
@@ -2011,8 +2018,8 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "vol ", 4))
 	{
-		/* ("vol NAME YAW", h3-ai1: the player put on the ground at the middle of the mission's trigger volume NAME - the spec's
-		ai2-010-gates teleports into tv_jw_01..08 -, as "tp") */
+		/* ("vol NAME YAW": the player put on the ground at the middle of the mission's trigger volume NAME - the original game's
+		tests' teleports into tv_jw_01..08 -, as "tp") */
 		boolean h3_campaign_volume_middle(char const *name, real_point3d *middle);
 		char name[64] = "", again[160];
 		float yaw = 0.0f;
@@ -2307,7 +2314,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "tp ", 3))
 	{
-		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,
+		/* ("tp X Y YAW": the player put on the ground at X Y,
 		facing YAW degrees: the vehicle lane) */
 		float x = 0.0f, y = 0.0f, yaw = 0.0f;
 		real_point3d top, at;
@@ -2319,7 +2326,7 @@ static boolean gp_test_command(char const *command)
 
 		/* ("tp X Y YAW Z", fix1: the ground under X Y Z+2 - a floor under a
 		roof - rather than the highest one) */
-		/* (rfix5, review M2: a player in a seat - The Storm starts him in a Warthog - gets out first: the factory's
+		/* (a player in a seat - The Storm starts him in a Warthog - gets out first: the factory's
 		first-person views are on foot) */
 		if (unit->object.parent_object_index != NONE)
 		{
@@ -2344,7 +2351,7 @@ static boolean gp_test_command(char const *command)
 			struct player_control *player_control_get(short local_player_index);
 			struct player_control *control = player_control_get(gp_local_player);
 
-			/* (rfix2: the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
+			/* (the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
 			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game
 			halted on its halt screen: the "freeze after a test teleport") */
 			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
@@ -2361,7 +2368,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "give ", 5))
 	{
-		/* ("give NAME", build round 2: the weapon whose tag name ends in NAME
+		/* ("give NAME": the weapon whose tag name ends in NAME
 		added to the player's weapons, the one in hand kept: a second weapon
 		for the switch test) */
 		struct tag_iterator tags;
@@ -2394,7 +2401,7 @@ static boolean gp_test_command(char const *command)
 	{
 		/* ("ground NAME": the weapon whose tag name holds NAME made at the
 		player's feet, a little before him and above the ground (it falls), not given: for a pickup by
-		the action button - the controls' test, work/h3-controls) */
+		the action button - the controls' test) */
 		struct tag_iterator tags;
 		long tag_index, found = NONE;
 
@@ -2505,9 +2512,9 @@ static boolean gp_test_command(char const *command)
 			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
 			size_t length = strcspn(command + 8, " ");
 
-			/* (build round 4: "vehicle NAME SEAT" - that seat, not the driver's) */
-			/* (vehphys1: the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name -
-			"vehicle warthog" made the kit's vehicles\warthog\warthog, which a Halo 3 level never places; vehphys2, audit L3: the
+			/* ("vehicle NAME SEAT" - that seat, not the driver's) */
+			/* (the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name -
+			"vehicle warthog" made the kit's vehicles\warthog\warthog, which a Halo 3 level never places; and the
 			first h2\ match, not the last) */
 			if (slash && strlen(slash + 1) == length && !strncmp(slash + 1, command + 8, length) &&
 				(found == NONE || (!strncmp(name, "h2\\", 3) && strncmp(tag_get_name(found), "h2\\", 3))))
@@ -2699,7 +2706,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "lookdummy", 9))
 	{
-		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it;
+		/* (the audit's B6: the look turned to the dummy's middle - the earlier points run missed it;
 		"lookdummy H": to the point H over its feet) */
 		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
 
@@ -2751,7 +2758,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "aigive ", 7))
 	{
-		/* ("aigive WEAPON [NAME]", h3-build9: the nearest living AI biped (its name holding NAME) loses its weapons and is
+		/* ("aigive WEAPON [NAME]": the nearest living AI biped (its name holding NAME) loses its weapons and is
 		given WEAPON as its only one - a Brute with a gravity hammer for the blow's hammer limit; a probe) */
 		char weapon_name[64] = "", who[32] = "";
 		struct object_iterator iterator;
@@ -2830,7 +2837,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "lookpark"))
 	{
-		/* ("lookpark", h3-build9: the look turned to the middle of the vehicle parkfront made - the laser on vehicles) */
+		/* ("lookpark": the look turned to the middle of the vehicle parkfront made - the laser on vehicles) */
 		struct object_datum *vehicle = gp3.park_vehicle != NONE && gp3.park_vehicle != 0 ? object_try_and_get(gp3.park_vehicle) : NULL;
 
 		if (vehicle)
@@ -2850,8 +2857,8 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "behindai ", 9))
 	{
-		/* ("behindai D [NAME]", h3-build9: the player, on foot, stood D wu behind the nearest living biped of no player
-		(its name holding NAME, if given), facing its middle: a Hunter's back - spec data-characters.md DC-2) */
+		/* ("behindai D [NAME]": the player, on foot, stood D wu behind the nearest living biped of no player
+		(its name holding NAME, if given), facing its middle: a Hunter's back) */
 		struct object_iterator iterator;
 		struct object_datum *object, *target = NULL;
 		real best = 1e9f;
@@ -2907,7 +2914,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "tilt ", 5))
 	{
-		/* ("tilt DEG": the vehicle the player sits in rolled DEG about its length, at rest, 1 wu up - V2-F1's trials) */
+		/* ("tilt DEG": the vehicle the player sits in rolled DEG about its length, at rest, 1 wu up - the ejection trials) */
 		long vehicle_index = unit->object.parent_object_index;
 		float roll = (float)atof(command + 5) * 0.0174533f;
 
@@ -2933,8 +2940,8 @@ static boolean gp_test_command(char const *command)
 		platform_log("gp %ld: shield held at %.3f for %ld ticks", (long)game_time_get(), gp.shield_value, gp.shield_ticks);
 	else if (!strncmp(command, "beside ", 7))
 	{
-		/* ("beside SIDE D", build round 4: the player, on foot, stood D wu from the nearest vehicle's centre on its SIDE -
-		under (the side its underside faces), over, front, back -, facing it: V2-F3's righting trials) */
+		/* ("beside SIDE D": the player, on foot, stood D wu from the nearest vehicle's centre on its SIDE -
+		under (the side its underside faces), over, front, back -, facing it: the righting trials) */
 		struct object_iterator iterator;
 		struct object_datum *object, *vehicle = NULL;
 		real best = 1e9f, d = 2.0f;
@@ -2959,7 +2966,7 @@ static boolean gp_test_command(char const *command)
 				direction = vehicle->object.forward;
 			else if (!strcmp(side, "left") || !strcmp(side, "right"))
 			{
-				/* (build round 5: its left / right, for AN-15d's enter by side) */
+				/* (its left / right, for entering by side) */
 				direction.i = -vehicle->object.forward.j;
 				direction.j = vehicle->object.forward.i;
 				direction.k = 0.0f;
@@ -3052,7 +3059,7 @@ static boolean gp_test_command(char const *command)
 		long buttons = 128, i = 0, delay = 5, from = 0, to = 1000;
 		char line[96];
 
-		/* ("boardall BUTTONS FROM TO": vehicles FROM..TO alone - round 4 split
+		/* ("boardall BUTTONS FROM TO": vehicles FROM..TO alone - to split
 		the long levels' runs) */
 		sscanf(command + 8, "%ld %ld %ld", &buttons, &from, &to);
 		object_iterator_new(&iterator, _object_mask_vehicle, 0);
@@ -3103,7 +3110,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "hijack ", 7))
 	{
-		/* ("hijack N SEAT [BUTTONS]", round 4: another living biped - a bot on
+		/* ("hijack N SEAT [BUTTONS]": another living biped - a bot on
 		foot - put in vehicle N's seat SEAT, then the player stood at the
 		entrance of the boarding seat that boards it and BUTTONS (X) held:
 		"boarding: ... thrown out" and the player in SEAT expected; the rider
@@ -3177,7 +3184,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "vehsave") || !strcmp(command, "vehload"))
 	{
-		/* ("vehsave" / "vehload", round 4 - the review's V9: the vehicle the
+		/* ("vehsave" / "vehload": the vehicle the
 		player sits in kept where it is, then put back there at rest, for
 		the same drive repeated from the same start) */
 		static real_point3d saved_position;
@@ -3186,7 +3193,7 @@ static boolean gp_test_command(char const *command)
 		static long saved_vehicle = NONE;
 		long vehicle_index = unit->object.parent_object_index;
 
-		/* (vehphys1: thrown out by a flip, the player is put back in the saved vehicle's driver's seat first, righted) */
+		/* (thrown out by a flip, the player is put back in the saved vehicle's driver's seat first, righted) */
 		if (vehicle_index == NONE && saved && !strcmp(command, "vehload") && saved_vehicle != NONE && object_try_and_get(saved_vehicle))
 		{
 			object_set_position(saved_vehicle, &saved_position, &saved_forward, &saved_up);
@@ -3213,8 +3220,8 @@ static boolean gp_test_command(char const *command)
 			object_set_position(vehicle_index, &saved_position, &saved_forward, &saved_up);
 			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
 			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
-			/* (vehphys1: its force model's own state - engine, gear, steering, wheels - as a vehicle just boarded, so every
-			phase starts the same; the spec's phases left the vehicle and boarded it again) */
+			/* (its force model's own state - engine, gear, steering, wheels - as a vehicle just boarded, so every
+			phase starts the same; the original game's test phases left the vehicle and boarded it again) */
 			h2_vehicle_physics_forget(vehicle_index);
 			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
 		}
@@ -3222,8 +3229,8 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "vehlift ", 8))
 	{
-		/* ("vehlift DZ", vehphys1: the vehicle the player sits in lifted DZ wu straight up, level, at rest, its force
-		model's state forgotten - the spec's drop tests (VP-7: lifted 1 / 2 / 4 wu above rest and let go)) */
+		/* ("vehlift DZ": the vehicle the player sits in lifted DZ wu straight up, level, at rest, its force
+		model's state forgotten - the original game's drop tests (lifted 1 / 2 / 4 wu above rest and let go)) */
 		long vehicle_index = unit->object.parent_object_index;
 
 		if (vehicle_index != NONE)
@@ -3280,8 +3287,8 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "vehyaw ", 7))
 	{
-		/* ("vehyaw DEGREES", round 4: the vehicle the player sits in turned to
-		that heading, level, at rest where it is - the disc runs' start R,
+		/* ("vehyaw DEGREES": the vehicle the player sits in turned to
+		that heading, level, at rest where it is - the retail runs' start R,
 		the middle Mongoose turned to -92) */
 		long vehicle_index = unit->object.parent_object_index;
 		float yaw = (float)atof(command + 7) * 0.0174533f;
@@ -3303,9 +3310,9 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "lookveh"))
 	{
-		/* ("lookveh", round 4 - the review's V9: the player's look turned to
+		/* ("lookveh": the player's look turned to
 		the heading of the vehicle he sits in, so a drive starts with the
-		camera and the vehicle the same way, as the disc's did) */
+		camera and the vehicle the same way, as the retail game's did) */
 		if (unit->object.parent_object_index != NONE)
 		{
 			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
@@ -3321,7 +3328,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "boardwhy"))
 	{
-		/* ("boardwhy", round 4: the hijack's target - unit_find_nearby_seat's
+		/* ("boardwhy": the hijack's target - unit_find_nearby_seat's
 		boarding tests one by one, and what it offers) */
 		boolean unit_boarding_allowed(long unit_index, long occupant_index);
 		boolean unit_has_animation_to_enter_seat(long unit_index, long target_unit_index, short seat_index);
@@ -3386,7 +3393,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "dummy ", 6))
 	{
-		/* ("dummy D [YAW]", build round 1: a biped of the player's kind D in
+		/* ("dummy D [YAW]": a biped of the player's kind D in
 		front of him, facing him (YAW degrees more), no player: a target) */
 		struct object_placement_data data;
 		real d = 4.0f, yaw = 0.0f, fi = unit->unit.aiming_vector.i, fj = unit->unit.aiming_vector.j, f;
@@ -3402,7 +3409,7 @@ static boolean gp_test_command(char const *command)
 		data.position.y += fj * d;
 		data.position.z += 0.05f;
 		{
-			/* (build round 2: put on the ground there, not at the player's height) */
+			/* (put on the ground there, not at the player's height) */
 			real_point3d top = data.position;
 			real_vector3d down = { 0.0f, 0.0f, -300.0f };
 			struct collision_result collision;
@@ -3433,7 +3440,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "dblast ", 7))
 	{
-		/* ("dblast NAME BEHIND UP", build round 1: the damage effect so named
+		/* ("dblast NAME BEHIND UP": the damage effect so named
 		exploding BEHIND world units behind the dummy's origin (along its
 		facing, negative: in front) and UP above it) */
 		char name[96] = "";
@@ -3459,7 +3466,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "tags ", 5))
 	{
-		/* ("tags PATTERN", h3-gren1: every loaded tag whose name holds PATTERN ('+' a space) logged with its group) */
+		/* ("tags PATTERN": every loaded tag whose name holds PATTERN ('+' a space) logged with its group) */
 		struct tag_iterator tags;
 		long tag_index;
 		char pattern[96] = "", *c;
@@ -3488,10 +3495,10 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "nadeat ", 7))
 	{
-		/* ("nadeat K D [V]", h3-gren1: a grenade of the globals' type K made D world
+		/* ("nadeat K D [V]": a grenade of the globals' type K made D world
 		units in front of the player at his chest, flying at him at V wu/s (6), thrown
 		by the dummy when there is one (an enemy's grenade), else by no one: a
-		grenade stuck to the player - spec h3/grenades.md X-9, damage.md D-15) */
+		grenade stuck to the player) */
 		struct game_globals *globals = scenario_get_game_globals();
 		int k = 1;
 		float d = 1.5f, v = 6.0f;
@@ -3540,7 +3547,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "dblastg ", 8))
 	{
-		/* ("dblastg K BEHIND UP [A]", h3-gren1: as dblast, the damage of the
+		/* ("dblastg K BEHIND UP [A]": as dblast, the damage of the
 		globals' grenade type K's projectile - its detonation effect's first
 		damage part, or with A its attached detonation damage: the thrown
 		grenade's own, whatever its tag's name) */
@@ -3582,7 +3589,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "dummyset ", 9))
 	{
-		/* ("dummyset S B", build round 6: the dummy's shield and body fractions set - DW's shield-0 trials) */
+		/* ("dummyset S B": the dummy's shield and body fractions set - the shield-0 trials) */
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
 		float sh = 1.0f, bo = 1.0f;
 
@@ -3591,7 +3598,7 @@ static boolean gp_test_command(char const *command)
 		{
 			dummy->object.shield_vitality = gp.dummy_shield = sh;
 			dummy->object.body_vitality = gp.dummy_body = bo;
-			/* (a set shield starts no recharge delay - spec damage D-12 -: held at the set value for 5 s) */
+			/* (a set shield starts no recharge delay -: held at the set value for 5 s) */
 			dummy->object.shield_stun_ticks = 150;
 		}
 	}
@@ -3615,7 +3622,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "drop ", 5))
 	{
-		/* ("drop H", build round 1: the player put H world units higher, still) */
+		/* ("drop H": the player put H world units higher, still) */
 		real h = 0.0f;
 		real_point3d at = unit->object.position;
 
@@ -3748,7 +3755,7 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
-		/* ("grenades F P S B CURRENT", build round 1: the player's grenade
+		/* ("grenades F P S B CURRENT": the player's grenade
 		counts - frag, plasma, spike, firebomb - and the kind in hand) */
 		struct biped_datum *biped = (struct biped_datum *)unit;
 		int f = 0, pl = 0, sp = 0, fb = 0, cur = 0;
@@ -3762,7 +3769,7 @@ static boolean gp_test_command(char const *command)
 			biped->biped.opensauce_grenade_counts[1] = (char)fb;
 		}
 		unit->unit.current_grenade_index = (char)cur;
-		/* (h3-gren1: the desired one too - else the unit's update turns it back to the desired kind) */
+		/* (the desired one too - else the unit's update turns it back to the desired kind) */
 		unit->unit.desired_grenade_index = (char)cur;
 		struct player_control *player_control_get(short local_player_index);
 
@@ -3795,9 +3802,9 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
-	else if (__extension__ ({ boolean h3_phys_test_command(char const *, long, struct unit_datum *); /* (build round 7: h3_spec_physics.c's probes) */ h3_phys_test_command(command, unit_index, unit); }))
+	else if (__extension__ ({ boolean h3_phys_test_command(char const *, long, struct unit_datum *); /* (h3_spec_physics.c's probes) */ h3_phys_test_command(command, unit_index, unit); }))
 		;
-	else if (__extension__ ({ boolean h3_objphys_test_command(char const *, long, struct unit_datum *); /* (object physics round 1: h3_objphys.c's probes) */ h3_objphys_test_command(command, unit_index, unit); }))
+	else if (__extension__ ({ boolean h3_objphys_test_command(char const *, long, struct unit_datum *); /* (h3_objphys.c's probes) */ h3_objphys_test_command(command, unit_index, unit); }))
 	{
 	}
 	else
@@ -3819,15 +3826,15 @@ static boolean gp_test_command(char const *command)
 
 #endif
 
-/* ---------- parked hover vehicles (vehicles round 2) */
+/* ---------- parked hover vehicles */
 
 /* A Halo 3 Banshee placed tilted - Valhalla's two, 29 degrees nose up on
 their folded wings (the placement's turn; Xenia: both stand so, the
-origin 0.125 over the pad) - rests there on the disc on its hull. Here it
+origin 0.125 over the pad) - rests there in the retail game on its hull. Here it
 runs on its stand-in's hover physics (the Ghost's: alien scout), which
 lifts it level the moment the level starts. So a hover vehicle (scout or
 fighter) placed more than 15 degrees off level is held where it was
-placed until anyone gets in or it is hurt (a STAND-IN for the disc's hull
+placed until anyone gets in or it is hurt (a STAND-IN for the retail game's hull
 resting: its resting pose is the placement's; a push by another vehicle
 does not move it). HALO_H3_PARKED_HOLD=0: not held, as before */
 enum { PK_MAXIMUM = 32 };
@@ -4111,8 +4118,8 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 
 void h3_gameplay_update(void)
 {
-	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
-	hunt's M-01, Guardian's player spawning with no weapon) */
+	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
+	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
 	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
 	{
@@ -4150,7 +4157,7 @@ void h3_gameplay_update(void)
 			(long)game_time_get(), (unsigned long)unit, weapons, (int)info.object_count, (int)info.active_object_count,
 			(double)info.used_memory);
 	}
-	/* (gameplay round 2: the grenades' damage table multipliers on the
+	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c - once a level, on its first tick, the level made
 	and its globals loaded by then) */
 	{
@@ -4167,7 +4174,7 @@ void h3_gameplay_update(void)
 	}
 	gr_update();
 	{
-		/* (build round 1: spec h3/grenades.md X-8, X-9) */
+		/* (Halo 3's grenade rules) */
 		void h3_spec_grenades_update(void);
 		void h3_spec_level_update(void);
 		void h3_spec_ai_update(void);
@@ -4181,10 +4188,10 @@ void h3_gameplay_update(void)
 
 			h2_vehicle_hatches_update_halo3();
 		}
-		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
+		/* (spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
 		{
-			/* (animation + AI round 2: spec h3/ai-*.md round 3, h3_spec_ai3.c) */
+			/* (more of Halo 3's AI rules, h3_spec_ai3.c) */
 			void h3_ai3_update(void);
 
 			h3_ai3_update();
@@ -4199,7 +4206,7 @@ void h3_gameplay_update(void)
 	pk_update();
 	gp_update();
 	{
-		/* (build round 7: h3_spec_physics.c's probe trace) */
+		/* (h3_spec_physics.c's probe trace) */
 		void h3_phys_probe_update(void);
 
 		h3_phys_probe_update();
@@ -4214,11 +4221,11 @@ boolean h3_gameplay_test_command(char const *command)
 	return gp_test_command(command) || h3_vehicle_stall_test_command(command);
 }
 
-/* (hud1, tests only: Halo 2 mode's tick - "gp hold"'s count and the virtual
+/* (tests only: Halo 2 mode's tick - "gp hold"'s count and the virtual
 pad's "waittick" tick. h3_gameplay_update runs only on a Halo 3 level, so in
 Halo 2 mode a "gp hold 32 6" never let go: the right stick stayed down for
 the pad's 1000 reads and every later hold kept it down, so the zoom took its
-first press and no other - spec h2/render.md RZ "ours" 3. The game's own
+first press and no other. The game's own
 zoom is not changed) */
 void h3_gameplay_h2_tick(void)
 {
@@ -4398,6 +4405,26 @@ boolean h3_gameplay_death_is_own(long dead_unit_index)
 		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit);
 }
 
+/* (game_engine.c's player_killed) whether a death that was not a kill by another player adds the game type's suicide penalty.
+On a Halo 3 level, as in Halo 3 (Slayer, 5 s respawn and a 10 s penalty): a player killed by a blast that nobody owns waits
+the plain respawn time (5 s); one who killed himself, or who fell to his death or into a kill volume (the level's own
+death), waits the penalty on top (15 s). HALO_H3_DEATH_PENALTY=0: every such death penalized, as before */
+boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_index)
+{
+	char const *off = getenv("HALO_H3_DEATH_PENALTY");
+	struct player_datum *player;
+	struct object_datum *unit;
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || killing_player_index != NONE || dead_player_index == NONE)
+		return TRUE;
+	player = player_get(dead_player_index);
+	unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+	/* (a fall, a kill volume, the world's floor: the engine's act of god) */
+	return !unit || TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_no_statistics_bit);
+}
+
 #else
 
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
@@ -4507,7 +4534,7 @@ boolean h3_gameplay_death_is_own(long dead_unit_index)
 	return FALSE;
 }
 
-/* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
+/* (test_virtual_pad.c links without the desktop branch too) */
 long test_virtual_pad_game_tick(void)
 {
 	return -1;

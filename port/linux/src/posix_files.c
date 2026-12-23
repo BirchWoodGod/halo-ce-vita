@@ -215,6 +215,11 @@ int posix_sync(int descriptor)
 	return fsync(descriptor);
 }
 
+int posix_stream_owner_only(void *stream)
+{
+	return fchmod(fileno((FILE *)stream), 0600);
+}
+
 int posix_replace_file(const char *from, const char *to)
 {
 	return rename(from, to);

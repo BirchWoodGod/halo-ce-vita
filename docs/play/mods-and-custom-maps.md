@@ -81,5 +81,5 @@ Forge lets you build your own layouts of the multiplayer maps and campaign missi
 
 Two more games run on the same engine. You need your own copy of each, and both are off until you pick them on the setup screen's **PLAY** page.
 
-- **Stubbs the Zombie**: early. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
+- **Stubbs the Zombie**: Beta. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
 - **Shadowrun**: FASA's unreleased prototype. Add your maps with **ADD SHADOWRUN MAPS** on the setup screen's **MAPS** page. See [shadowrun.md](../shadowrun.md).

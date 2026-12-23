@@ -198,5 +198,28 @@ def test_list_prefers_the_advertised_title():
     assert 'games.txt?fields=29&coop=1&title=all' in source
     parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
     assert "char *fields[29];" in parse and "while (count < 29)" in parse
-    assert parse.index("titles_from_key(fields[28])") < parse.index("title_of_listed_game(")
-    assert "if (title == TITLE_UNKNOWN)\n\t\t\ttitle = title_of_listed_game(" in parse
+    assert parse.index("titles_from_key(fields[28])") < parse.index("listed_title_unsaid(")
+    assert ("if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))\n"
+            "\t\t\ttitle = listed_title_unsaid(") in parse
+    # (one that says none, on a map of both Halo 2 and Halo 3, is Halo 2's
+    # in every title's copy: one game, one title's lists)
+    unsaid = source[source.index("static int listed_title_unsaid("):source.index("static int parse_game(")]
+    assert "title_of_listed_game(" in unsaid
+    assert "#ifdef HALO_HALO2\n\tif (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))\n\t\treturn TITLE_HALO2;" in unsaid
+
+
+def test_each_title_lists_only_its_own_games():
+    # (another title's game is closed to this copy, so never shown: no list
+    # row of one title leads into another's mode)
+    source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
+    parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
+    assert "game->version = (unsigned short)titles_version_for(game->version, title, title_current());" in parse
+    assert "halo2_mode_title_playable" not in source and "game->title" not in source
+    direct = source[source.index("static int add_direct("):source.index("static int add_direct(") + 4000]
+    assert "titles_version_for(listing->version" in direct and "listed_title_unsaid(listing->engine_type" in direct
+    screen = (ROOT / "port/linux/game/browser_screen.c").read_text(encoding="utf-8")
+    assert "halo2_mode_switch_to_title" not in screen and "game->title" not in screen
+    # (and the System Link lists, each title's: network_client_manager.c)
+    for path in ("source/interface/ui_widget_game_data_input_functions.c", "port/linux/game/halo2/h2_menu.c",
+                 "port/linux/game/halo2/h3_net.c"):
+        assert "network_game_client_advertised_game_own_title(" in (ROOT / path).read_text(encoding="utf-8"), path

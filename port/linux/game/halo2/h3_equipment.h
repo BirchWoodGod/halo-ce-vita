@@ -7,14 +7,14 @@ does for as long as its tag says (h3_equipment.c says what is the tags' and
 what is not done).
 
 h3_level.c makes each equipment pickup the map places a scenery kind (a
-thing to see, round 3) and, with this, the object that pickup deploys a
+thing to see) and, with this, the object that pickup deploys a
 second scenery kind placed nowhere. Everything else happens here, while the
 level is played: the pickups are this file's objects (taken, made again
 when their spawn time is up), the carried one is a player's state here, and
 a deployed object is a scenery object this file makes, moves and deletes.
 
-Switches: HALO_H3_EQUIPMENT=0 (no equipment at all: before round 3),
-HALO_H3_EQUIPMENT_USE=0 (seen only: round 3), HALO_H3_EQUIPMENT_BUTTON=0 (the
+Switches: HALO_H3_EQUIPMENT=0 (no equipment at all),
+HALO_H3_EQUIPMENT_USE=0 (pickups seen only, never used), HALO_H3_EQUIPMENT_BUTTON=0 (the
 flashlight's button does not deploy), HALO_H3_EQUIPMENT_FLARE=1 (the flare's
 stand-in flash, off by default), HALO_H3_EQUIPMENT_LOG=1.
 

@@ -632,8 +632,8 @@ static void crash_reports_start(void)
 	};
 	static const char text[] =
 		"Chupathingy crashed the last time it ran.\n\n"
-		"Send crash reports to the developers?\n\n"
-		"A report holds the game's version, where it crashed and the end of debug.txt, with IP addresses "
+		"Send crash reports to the Chupathingy team?\n\n"
+		"A report holds Chupathingy's version, where it crashed and the end of the log, with IP addresses "
 		"removed.\n\n"
 		"Yes sends this report and later ones. No never sends one.";
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_WARNING, NULL, "Chupathingy crashed", text, 2, buttons, NULL };
@@ -659,6 +659,13 @@ static void crash_reports_start(void)
 	if (!strcmp(consent, "no"))
 	{
 		posix_crash_discard();
+		return;
+	}
+	/* (internet play off, network.online: the reports wait for a run with it
+	on, and nobody is asked) */
+	if (!config_boolean("network.online"))
+	{
+		platform_log("crash report: %d waiting (internet play is off)", pending);
 		return;
 	}
 	if (strcmp(consent, "yes"))
@@ -2186,8 +2193,8 @@ static void platform_vulkan_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't start. The game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml.",
+		"Vulkan didn't start. Chupathingy is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later on the RENDERER row of the display settings.",
 		2, renderer_buttons, NULL };
 	char driver_text[400];
 	BOOL renderer = platform_vulkan_offer_pending, driver = platform_vulkan_driver_offer_pending;
@@ -2199,8 +2206,8 @@ static void platform_vulkan_offer(void)
 	if (driver)
 	{
 		snprintf(driver_text, sizeof(driver_text),
-			"The Vulkan driver %s didn't start last time. The game is using the phone's own driver for now.\n\n"
-			"Use the phone's driver for good? You can change it later in config.toml.",
+			"The Vulkan driver %s didn't start last time. Chupathingy is using the phone's own driver for now.\n\n"
+			"Use the phone's driver for good?",
 			platform_vulkan_driver_skipped);
 		question.message = driver_text;
 		question.buttons = driver_buttons;
@@ -3609,6 +3616,20 @@ static void queue_keystroke(const SDL_KeyboardEvent *event)
 	keystroke_count++;
 }
 
+void platform_test_key(int scancode, int modifiers, int down)
+{
+	SDL_KeyboardEvent event;
+
+	memset(&event, 0, sizeof(event));
+	event.scancode = (SDL_Scancode)scancode;
+	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
+	event.mod = (SDL_Keymod)modifiers;
+	event.down = down != 0;
+	pthread_mutex_lock(&input_lock);
+	queue_keystroke(&event);
+	pthread_mutex_unlock(&input_lock);
+}
+
 void platform_test_keystroke(int scancode, int modifiers)
 {
 	SDL_KeyboardEvent event;
@@ -4015,7 +4036,7 @@ static void platform_opengl_offer(void)
 	}
 	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
 	it, and the question stops) */
-	snprintf(message, sizeof(message), "%s didn't start %s. The game is using %s.\n\n"
+	snprintf(message, sizeof(message), "%s didn't start %s. Chupathingy is using %s.\n\n"
 		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
 		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;
@@ -4231,7 +4252,7 @@ void platform_pump_events(void)
 				if (!first_quit || now - first_quit > 2000)
 				{
 					first_quit = now;
-					platform_quit_notice("press Command-Q again to quit");
+					platform_quit_notice("Press Command-Q again to quit");
 					break;
 				}
 			}

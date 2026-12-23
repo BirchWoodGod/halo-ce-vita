@@ -12,22 +12,18 @@ The shared MCC path now scales all three. No map or tag names are checked.
 Xbox and CE still return to their existing renderer before this calculation.
 Replacement controller buttons and pause-menu layout retain their own paths.
 
-Native behavior was verified by read-only inspection of the installed Steam
-`halo1/halo1.dll`, SHA-256
-`0a12dc561780f449d3f4d0df10bb8d3bc7be7840a5beb2b236f672eb6cd42e6c`.
-These RVAs identify that binary, relative to preferred base `0x180000000`:
+MCC draws them this way:
 
-- `0xAD9A80`: gameplay message bitmap routine; it retrieves the icon sequence
-  and frame from the HUD globals' messaging bitmap.
-- `0xAD9B54`: bitmap flag `0x10` halves its scale. The split-screen factor
-  is then applied at `0xAD9B69` through `0xAD9B90`.
-- `0xAD9B82` through `0xAD9BC2`: signed X/Y offsets are multiplied by that
-  same scale and truncated toward zero before adding/subtracting them from
-  the cursor. Truncating the sum instead changes negative fractional offsets.
-- `0xAD9BF0`: that same scale is passed to the bitmap drawing routine.
-- `0xAD9BFB` through `0xAD9C78`: absolute text width uses `width_offset *
-  scale`; otherwise clipped or full bitmap width is added to `width_offset`
-  before multiplying by scale and adding the positioned icon's X coordinate.
+- The icon's sequence and frame come from the HUD globals' messaging bitmap.
+- Bitmap flag `0x10` halves its scale. The split-screen factor is then
+  applied.
+- Signed X/Y offsets are multiplied by that same scale and truncated toward
+  zero before adding/subtracting them from the cursor. Truncating the sum
+  instead changes negative fractional offsets.
+- That same scale is passed to the bitmap drawing routine.
+- Absolute text width uses `width_offset * scale`; otherwise clipped or full
+  bitmap width is added to `width_offset` before multiplying by scale and
+  adding the positioned icon's X coordinate.
 
 The port's existing bitmap helper additionally converts MCC's 960p canvas to
 its 480p HUD units. Blood Covenant Mirrored's messaging bitmap, tag 1216

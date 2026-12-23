@@ -8,9 +8,9 @@ single_player_shared.map, mainmenu.map) beside it. Read only, every count,
 offset and address checked against what was read: the file is anyone's.
 
 Layouts: the header, the index, the tag entries, the structure descriptors
-and the resource selectors as read off the owner's retail maps (all 21 of
+and the resource selectors as read off the retail maps (all 21 of
 the disc's maps and the shared maps open and play), and for the structure
-BSP's blocks the layouts checked against the owner's 01a_tutorial.map
+BSP's blocks the layouts checked against the retail 01a_tutorial.map
 (h2_level.c says which).
 */
 

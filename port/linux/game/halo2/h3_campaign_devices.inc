@@ -2,7 +2,7 @@
 (doors, platforms) moved as their device positions say, and the named
 objects the scripts destroy taken out of the level.
 
-Before (round 2..6): device_set_position only kept the value the scripts
+Before: device_set_position only kept the value the scripts
 set; the level's machine objects - made by h3_level.c from the scenario's
 Machines (0x138, 0x88 each) with their collision - stood as placed, so a
 door the scripts open, or an automatic door, stayed shut in the player's
@@ -63,7 +63,7 @@ struct h3d_machine
 	boolean moves;              /* (a door lifted out of the way: a real door - see devices_gather) */
 	boolean door_like;      /* (a platform whose node does not move - 030's vault doors: its other nodes turn -: moved as a door) */
 	char tag[48];
-	/* (h3-play round 2) */
+	/* (its movement) */
 	float travel;           /* (seconds from 0 to 1: the device's Position Transition Time 0x104; a platform without one: its position
 	                           animation's frames at 30 a second; else 1 s, STAND-IN) */
 	float depowered_travel; /* (Depowered Position Transition Time 0x10C; 0: an unpowered machine does not move) */
@@ -77,7 +77,7 @@ struct h3d_machine
 	real_vector3d center_offset;   /* (its bounding sphere's centre from its place, closed) */
 	float bounding_radius;
 	long held_count;
-	long held_since;        /* (h3-camp3: the clock the hold began) */
+	long held_since;        /* (the clock the hold began) */
 	boolean riding;         /* (the player on it this move) */
 	long ride_log_at;       /* (half a second after it stops: where the player is) */
 	long sticky[8];         /* (this move's riders and their height over the platform's place) */
@@ -85,7 +85,7 @@ struct h3d_machine
 	long sticky_count;
 };
 
-/* (h3-camp5, Fable camp4 C6: Halo 3's controls - the switches and door panels the player presses -: the scenario's
+/* (Halo 3's controls - the switches and door panels the player presses -: the scenario's
 Controls (0x168, 0x78 each; the device part as the machines': power group 0x6C, position group 0x6E, device flags 0x70).
 As Halo's device_set_desired_position, a script's device_set_position of a control sets its position group (the door of
 that group follows); as Halo's control_toggle on a touch, the player's action button within H3D_CONTROL_REACH of a powered
@@ -114,7 +114,7 @@ static struct
 	long count;
 	struct h3d_machine machines[H3D_MAXIMUM_MACHINES];
 	long bind_clock;
-	/* (play mode, HALO_H3_DEVICE_LOOK=1: a door opening near the player looked at for 4 s - the audit's door shots) */
+	/* (play mode, HALO_H3_DEVICE_LOOK=1: a door opening near the player looked at for 4 s - for door screenshots) */
 	real_point3d look_point;
 	long look_until;
 	boolean census_done;
@@ -284,7 +284,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->type = h3_cache_read16(cache, t.address + 0x190);
 		m->tag_flags = (unsigned short)h3_cache_read16(cache, t.address + 0x192);
 		m->radius = h3_cache_readf(cache, t.address + 0x18C);
-		/* (h3-play round 2, Fable F6: round 1 took the Door Open Time - how long a door stays open, as Halo's
+		/* (an earlier rule took the Door Open Time - how long a door stays open, as Halo's
 		machine_update closes it - for the travel, falling back on the transition time, then 1 s: 020's evac elevator got
 		18 units in 0.1 s. Now the Position Transition Time is the travel; a platform without one takes its position
 		animation's length) */
@@ -297,7 +297,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->travel = m->raw_transition > 0.05f && m->raw_transition < 600.0f ? m->raw_transition : 0.0f;
 		if (getenv("HALO_H3_DEVICE_TRAVEL") && !atoi(getenv("HALO_H3_DEVICE_TRAVEL")))
 		{
-			/* (round 1's) */
+			/* (the earlier rule) */
 			m->travel = m->raw_open_time > 0.0f ? m->raw_open_time : m->raw_transition;
 			if (!(m->travel > 0.05f) || m->travel > 30.0f)
 				m->travel = 1.0f;
@@ -362,7 +362,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 				continue;
 			h3dk.c[h3dk.count].name = (short)get16(e + 2);
 			h3dk.c[h3dk.count].place[0] = getf(e + 8), h3dk.c[h3dk.count].place[1] = getf(e + 12), h3dk.c[h3dk.count].place[2] = getf(e + 16);
-			/* (h3-camp7: its placement's yaw - the rotation after the position - for the front-side test) */
+			/* (its placement's yaw - the rotation after the position - for the front-side test) */
 			h3dk.c[h3dk.count].yaw = getf(e + 0x14);
 			h3dk.c[h3dk.count].power_group = (short)get16(e + 0x6C);
 			h3dk.c[h3dk.count].position_group = (short)get16(e + 0x6E);
@@ -388,7 +388,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 	}
 }
 
-/* (h3-camp5) a control's power (its own, and its power group's when the scripts set one) */
+/* a control's power (its own, and its power group's when the scripts set one) */
 static boolean devices_control_powered(long k)
 {
 	short g = h3dk.c[k].power_group;
@@ -398,7 +398,7 @@ static boolean devices_control_powered(long k)
 	return h3dk.c[k].power > 0.0f;
 }
 
-/* (h3-camp5, h3_campaign.c's device step) a script's device_set_position of a named control: its position group set */
+/* (h3_campaign.c's device step) a script's device_set_position of a named control: its position group set */
 static void devices_control_set(long name, float value)
 {
 	long k;
@@ -415,9 +415,9 @@ static void devices_control_set(long name, float value)
 		h3s.group_immediate[g] = FALSE;
 		h3dk.script_sets++;
 	}
-	/* (h3-camp7: a named machine's too - in Halo a device's position is its position group's value. 010's dam: the scripts
+	/* (a named machine's too - in Halo a device's position is its position group's value. 010's dam: the scripts
 	set dam_jail to 1 in the jail cinematic, which turns dg_cov_dam_generator on (initial 0); the player's press at
-	dc_cov_dam_generator turns it off and vs_dam_jail_rescue goes on. HALO_H3_MACHINE_SETS_GROUP=0: controls only, as round 6) */
+	dc_cov_dam_generator turns it off and vs_dam_jail_rescue goes on. HALO_H3_MACHINE_SETS_GROUP=0: controls only, as before) */
 	if (!(getenv("HALO_H3_MACHINE_SETS_GROUP") && !atoi(getenv("HALO_H3_MACHINE_SETS_GROUP"))))
 	{
 		for (k = 0; k < h3d.count; k++)
@@ -435,7 +435,7 @@ static void devices_control_set(long name, float value)
 	}
 }
 
-/* (h3-camp7, audit F-4) the front-side test: 1 the placement's facing is the front, -1 the other way, 0 off (HALO_H3_CONTROLS_FRONT) */
+/* the front-side test: 1 the placement's facing is the front, -1 the other way, 0 off (HALO_H3_CONTROLS_FRONT) */
 static int controls_front(void)
 {
 	static int on = -2;
@@ -445,12 +445,12 @@ static int controls_front(void)
 	return on;
 }
 
-/* (h3-camp7, head) which side of control k is its front: the side away from the wall it is mounted on. Rays of 0.6 units
+/* which side of control k is its front: the side away from the wall it is mounted on. Rays of 0.6 units
 from its place along its placement's facing and against it (any facing of the structure); the side whose ray meets the
-structure first is the back. 1: the facing is the front, -1: the other way, 0: not told apart (no front test). n3's fixed
-"+facing" was wrong on 040's factory_a_middle switches (a-040, t12/t13-040: the walker's front place was in the wall).
+structure first is the back. 1: the facing is the front, -1: the other way, 0: not told apart (no front test). The earlier fixed
+"+facing" was wrong on 040's factory_a_middle switches (test runs on 040: the walker's front place was in the wall).
 Cached per control while its BSP is in */
-/* (h3-camp9) a control that rides a platform - a lift's switch on the lift (at its bottom or top): a machine that is a
+/* a control that rides a platform - a lift's switch on the lift (at its bottom or top): a machine that is a
 platform, within 2.5 units across and 2 up or down (100's tower1_eleswitch_bottom, 0.5 from tower1_elevator) */
 static boolean control_on_platform(long k)
 {
@@ -464,7 +464,7 @@ static boolean control_on_platform(long k)
 		float top = machine->path && machine->path_frames > 1 ? machine->place[2] + machine->path[machine->path_frames - 1][2] - machine->path[0][2] :
 			machine->place[2];
 
-		/* (the camp9 audit M-6: at its rest place or at its travel's end - tower1_eleswitch_top at 57.0, the lift's top) */
+		/* (at its rest place or at its travel's end - tower1_eleswitch_top at 57.0, the lift's top) */
 		if (machine->type == 1 && dx * dx + dy * dy < 2.5f * 2.5f &&
 			(fabsf(machine->place[2] - h3dk.c[k].place[2]) < 2.0f || fabsf(top - h3dk.c[k].place[2]) < 2.0f))
 			return TRUE;
@@ -506,7 +506,7 @@ static int control_front_sign(long k)
 	return side[k] == 2 ? 0 : side[k];
 }
 
-/* (h3-camp5) the player's action button pressed (not held) within reach of a powered control with a position group: as
+/* the player's action button pressed (not held) within reach of a powered control with a position group: as
 Halo's control_toggle */
 static void devices_controls_update(void)
 {
@@ -518,7 +518,7 @@ static void devices_controls_update(void)
 	long k, best = NONE;
 	float best_d = H3D_CONTROL_REACH;
 
-	/* (combined build, the Fable anim1/camp5 audit's B-2: a revert sends the level's clock back; a use later than the
+	/* (a revert sends the level's clock back; a use later than the
 	clock is a use in the checkpoint's future - forgotten, or the panel stayed dead until the clock caught up) */
 	for (k = 0; k < h3dk.count; k++)
 	{
@@ -545,9 +545,9 @@ static void devices_controls_update(void)
 		if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
 			!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30)
 			continue;
-		/* (combined build, the audit's B-3: the player faces the panel - within 60 degrees of his aim, flat - and sees
+		/* (the player faces the panel - within 60 degrees of his aim, flat - and sees
 		it - no level geometry between his eyes and it -, so a press through a wall or behind his back does nothing.
-		HALO_H3_CONTROLS_ANY_FACING=1: as round 5) */
+		HALO_H3_CONTROLS_ANY_FACING=1: as before) */
 		if (!(getenv("HALO_H3_CONTROLS_ANY_FACING") && atoi(getenv("HALO_H3_CONTROLS_ANY_FACING"))))
 		{
 			real_vector3d const *aim = &((struct unit_datum *)object)->unit.aiming_vector;
@@ -558,12 +558,12 @@ static void devices_controls_update(void)
 
 			if (d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
 				continue;
-			/* (h3-camp7, the camp6 audit F-4: the player in front of the panel - on the side its placement faces, at least
+			/* (the player in front of the panel - on the side its placement faces, at least
 			H3D_CONTROL_FRONT units out from its plane -, so a panel on the far face of a thin wall or frame is not pressed
-			through it. HALO_H3_CONTROLS_FRONT=0: no such test, as round 6; -1: the other side counts as the front) */
-			/* (h3-camp9: not for a lift's switch on the lift - a person stands on the platform, at the switch's back or side, and
-			presses it (ma-100: put on tower1_elevator, every press of tower1_eleswitch_bottom refused "behind it", 0.55 out).
-			HALO_H3_CONTROLS_PLATFORM_FRONT=1: the front test for those too, as round 8) */
+			through it. HALO_H3_CONTROLS_FRONT=0: no such test, as before; -1: the other side counts as the front) */
+			/* (not for a lift's switch on the lift - a person stands on the platform, at the switch's back or side, and
+			presses it (on 100: put on tower1_elevator, every press of tower1_eleswitch_bottom refused "behind it", 0.55 out).
+			HALO_H3_CONTROLS_PLATFORM_FRONT=1: the front test for those too, as before) */
 			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT &&
 				(!control_on_platform(k) || (getenv("HALO_H3_CONTROLS_PLATFORM_FRONT") && atoi(getenv("HALO_H3_CONTROLS_PLATFORM_FRONT")))))
 			{
@@ -578,7 +578,7 @@ static void devices_controls_update(void)
 			panel.y = h3dk.c[k].place[1];
 			panel.z = h3dk.c[k].place[2];
 			vector_from_points3d(&eye, &panel, &ray);
-			/* (to just short of the panel: it sits in its wall. h3-camp6: 0.35 units short, not 10% of the way - b0's walker
+			/* (to just short of the panel: it sits in its wall. 0.35 units short, not 10% of the way - a test walker
 			pressed 020's cave_a_door_command panel from 1.3 units for 280 s with nothing: the panel's place lies deeper in its
 			wall than 0.13 units) */
 			{
@@ -597,7 +597,7 @@ static void devices_controls_update(void)
 		}
 		best = k, best_d = d;
 	}
-	/* (h3-camp7: a press that worked nothing within 2 units of controls: each one's failing test, once in 5 s - the play log) */
+	/* (a press that worked nothing within 2 units of controls: each one's failing test, once in 5 s - the play log) */
 	if (best == NONE)
 	{
 		static long told = -1000;
@@ -641,7 +641,7 @@ static void devices_controls_update(void)
 	}
 	{
 		short g = h3dk.c[best].position_group, name = h3dk.c[best].name;
-		/* (h3-camp7: a group never set - its initial value, not 0: 010's generator control is on at the start, and the
+		/* (a group never set - its initial value, not 0: 010's generator control is on at the start, and the
 		press turns it off) */
 		float now = h3s.group_known[g] ? h3s.group_value[g] : group_initial_on() && h3s.group_initial_known[g] ? h3s.group_initial[g] :
 			(name >= 0 && name < H3S_MAXIMUM_DEVICES && h3s.device_known[name] ? h3s.device_position[name] : 0.0f);
@@ -719,7 +719,7 @@ static void devices_bind(void)
 
 			if (m->object != NONE)
 				continue;
-			/* (found at its closed place - a part made again, or a revert's switch back, makes it there (Fable F10) -, else,
+			/* (found at its closed place - a part made again, or a revert's switch back, makes it there -, else,
 			moved before, at its moved place less its lift) */
 			dx = object->object.position.x - m->place[0];
 			dy = object->object.position.y - m->place[1];
@@ -781,7 +781,7 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 			continue;
 		if (is_player ? (m->machine_flags & (1UL << 6)) != 0 : ((m->machine_flags & (1UL << 7)) != 0 || iterator.index == player_unit))
 			continue;
-		/* (an AI's: the player's own vehicle counted as him; to the door's centre closed - Fable F14) */
+		/* (an AI's: the player's own vehicle counted as him; to the door's centre closed) */
 		dx = object->object.position.x - m->place[0] - m->center_offset.i;
 		dy = object->object.position.y - m->place[1] - m->center_offset.j;
 		dz = object->object.position.z - m->place[2] - m->center_offset.k;
@@ -792,7 +792,7 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 }
 
 
-/* (h3-play round 2) a living unit (biped or vehicle) in a door's way: within its bounding sphere at its closed place */
+/* a living unit (biped or vehicle) in a door's way: within its bounding sphere at its closed place */
 static boolean devices_unit_under(struct h3d_machine const *m)
 {
 	struct object_iterator iterator;
@@ -818,7 +818,7 @@ static boolean devices_unit_under(struct h3d_machine const *m)
 }
 
 /* (once a mission) every named object a script's device_* or object
-create/destroy call names: the audit's devices table ("h3 devices: uses")*/
+create/destroy call names: the devices table ("h3 devices: uses")*/
 static void devices_census(void)
 {
 	enum { MOST = 160 };
@@ -898,7 +898,7 @@ static void devices_platform_place(struct h3d_machine const *m, float position, 
 	at->z = m->place[2] + d[0] * forward->k + d[1] * left.k + d[2] * up->k;
 }
 
-/* (h3-camp3) whether a machine of the level made now is bound to the object name */
+/* whether a machine of the level made now is bound to the object name */
 static boolean devices_bound(long name)
 {
 	long i;
@@ -909,10 +909,10 @@ static boolean devices_bound(long name)
 	return FALSE;
 }
 
-/* (h3-camp3) the platform the player rides now: one moving whose riders of this move hold him, or whose object is the
+/* the platform the player rides now: one moving whose riders of this move hold him, or whose object is the
 ground under his feet (a ray down 1.2 units); NULL none. The part switch waits while he rides one - 100's citadel lift
 carried him 5 units, then the shaft took him into BSP 4's clusters, the switch let BSP 3's part (and its lift) go and he
-stood on BSP 4's seam floor for the rest of the run (ride3-100) */
+stood on BSP 4's seam floor for the rest of a test run on 100) */
 static struct h3d_machine const *devices_player_platform(void)
 {
 	long player = local_player_get_player_index(0);
@@ -982,12 +982,12 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 		if (other->object.parent_object_index != NONE || dx * dx + dy * dy > (object->object.bounding_sphere_radius + 1.0f) *
 			(object->object.bounding_sphere_radius + 1.0f))
 			continue;
-		/* (h3-camp3: the level's machines are made as scenery objects here - the machines bit alone never met one, so no
+		/* (the level's machines are made as scenery objects here - the machines bit alone never met one, so no
 		platform ever carried anyone by this test; 020's evac lift by its rider list) */
-		/* (h3-camp3: from 0.8 over his origin, 2 down - the citadel lift's floor rose into him faster than he stood on it: its
-		top 0.4 over his origin, the ray from 0.3 missed it, he was never its rider and the switch let it go, ride3-100) */
+		/* (from 0.8 over his origin, 2 down - the citadel lift's floor rose into him faster than he stood on it: its
+		top 0.4 over his origin, the ray from 0.3 missed it, he was never its rider and the switch let it go) */
 		start.z += 0.8f;
-		/* (h3-play round 2: a rider of this move stays one while it stays at its height over the platform - 020's evac lift
+		/* (a rider of this move stays one while it stays at its height over the platform - 020's evac lift
 		lost the player half way down, its path's speed rising past the ray's reach; HALO_H3_PLATFORM_STICKY=0: not) */
 		{
 			long n;
@@ -1015,7 +1015,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
 			collision.type == _collision_result_object && collision.object_index == m->object)
 		{
-			/* (h3-camp3: on its floor, not sunk in it) */
+			/* (on its floor, not sunk in it) */
 			rider_dz[rider_count] = (other->object.position.z > collision.point.z + 0.02f ? other->object.position.z : collision.point.z + 0.02f) - from.z;
 			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(getenv("HALO_H3_PLATFORM_STICKY") && !atoi(getenv("HALO_H3_PLATFORM_STICKY"))))
 			{
@@ -1044,7 +1044,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 	else if (h3d.log && m->sticky_count)
 		platform_log("h3 devices: platform %s at %.2f carries none; its rider of this move at z %.2f, wanted %.2f", m->tag, m->position,
 			object_try_and_get(m->sticky[0]) ? object_get(m->sticky[0])->object.position.z : -999.0f, from.z + m->sticky_dz[0]);
-	/* (h3-play round 2: the player's ride logged - its start, and where he is when the platform stops) */
+	/* (the player's ride logged - its start, and where he is when the platform stops) */
 	{
 		long player = local_player_get_player_index(0);
 		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
@@ -1062,9 +1062,9 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 	}
 }
 
-/* (h3-play round 2, a test: HALO_H3_TEST_DEVICE="NAME SECONDS VALUE [create|immediate], ..") a named device's position set
+/* (a test: HALO_H3_TEST_DEVICE="NAME SECONDS VALUE [create|immediate], ..") a named device's position set
 by hand at that clock second as a script's device_set_position would (create: the object created first, as object_create_anew)
-- an elevator ridden in a test (Fable C7) */
+- an elevator ridden in a test */
 static void devices_test_commands(void)
 {
 	char const *setting = getenv("HALO_H3_TEST_DEVICE");
@@ -1131,14 +1131,14 @@ static void devices_update(void)
 		boolean scripted = FALSE, jump = FALSE, automatic;
 		static int round1 = -1;
 
-		/* (HALO_H3_DEVICE_EVENTS=0: round 1's rule - a position the scripts set held for good, automatic operation off) */
+		/* (HALO_H3_DEVICE_EVENTS=0: the earlier rule - a position the scripts set held for good, automatic operation off) */
 		if (round1 < 0)
 			round1 = getenv("HALO_H3_DEVICE_EVENTS") && !atoi(getenv("HALO_H3_DEVICE_EVENTS"));
 		/* (its power group's power, device_group_set on it: an unnamed door of Floodgate or The Storm is powered so) */
 		if (m->power_group >= 0 && m->power_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->power_group])
 			m->power = h3s.group_value[m->power_group];
 		automatic = m->type == 0 && m->radius > 0.0f && !(m->machine_flags & 1) && m->power > 0.0f;
-		/* (h3-play round 2, Fable F8: the scripts' device_set_position (or its position group's device_group_set) taken once,
+		/* (the scripts' device_set_position (or its position group's device_group_set) taken once,
 		as Halo's device_set_desired_position: the door's automatic operation goes on after it - an automatic door the
 		scripts opened closes again when no one is near for its open time, as machine_update does -, unless the scripts
 		turn it off (device_operates_automatically_set). _immediate jumps there) */
@@ -1190,8 +1190,8 @@ static void devices_update(void)
 		if (m->wanted > 1.0f)
 			m->wanted = 1.0f;
 		/* (a door closing onto a unit is held where it is - and an automatic one opened again -: Halo's doors do not shut on
-		what stands in them; round 1 set the door down on it. Fable F7. HALO_H3_DEVICE_HOLD=0: not) */
-		/* (h3-camp3, Fable P9/PC10: a scripted door is held 10 s at most - a living unit anywhere in its bounding sphere held
+		what stands in them; the earlier rule set the door down on it. HALO_H3_DEVICE_HOLD=0: not) */
+		/* (a scripted door is held 10 s at most - a living unit anywhere in its bounding sphere held
 		it for good, and a script waiting on its position hung. HALO_H3_DEVICE_HOLD_LIMIT=0: no limit) */
 		if (m->moves && m->wanted < m->position && m->object != NONE && m->held && !automatic && h3s.clock - m->held_since > 300 &&
 			!(getenv("HALO_H3_DEVICE_HOLD_LIMIT") && !atoi(getenv("HALO_H3_DEVICE_HOLD_LIMIT"))))
@@ -1219,7 +1219,7 @@ static void devices_update(void)
 		else
 			m->held = FALSE;
 		/* (unpowered: it moves at its depowered transition time, none - it stays - when it has none; HALO_H3_DEVICE_POWER=0:
-		power ignored, as round 1) */
+		power ignored, as before) */
 		step = 1.0f / (30.0f * (m->move_time > 0.0f ? m->move_time : m->travel));
 		if (m->power <= 0.0f && !(getenv("HALO_H3_DEVICE_POWER") && !atoi(getenv("HALO_H3_DEVICE_POWER"))) && !m->tour_open)
 			step = m->depowered_travel > 0.0f ? 1.0f / (30.0f * m->depowered_travel) : 0.0f;
@@ -1357,7 +1357,7 @@ static void devices_update(void)
 }
 
 
-/* (a test: HALO_H3_DEVICE_TOUR=1 - the audit's devices table) each machine
+/* (a test: HALO_H3_DEVICE_TOUR=1 - the devices table) each machine
 the level places, in turn: the player stood 3 units before it facing it
 (teleported: a test, not play), "tour shot" logged (scripts/tour.sh takes the
 screenshot), a ray through its middle at knee and chest height from his side
@@ -1375,7 +1375,7 @@ static struct
 	boolean axis_known;
 	real_point3d centre;
 	boolean in_bsp;
-	/* (h3-play round 2, Fable C9: part by part - each structure BSP's part switched to and its machines toured with it in;
+	/* (part by part - each structure BSP's part switched to and its machines toured with it in;
 	a machine never found in any part is "not tested") */
 	long bsp, bsp_since;
 	unsigned char visited[H3D_MAXIMUM_MACHINES];
@@ -1669,7 +1669,7 @@ static void devices_remake(void)
 
 		if (h3d.taken[i].definition == 0 || h3d.taken[i].definition == NONE || h3s.object_state[i] != H3S_OBJECT_CREATED)
 			continue;
-		/* (h3-play round 2, Fable F11: kept across part switches - made when its part is in -, and not made twice: a part
+		/* (kept across part switches - made when its part is in -, and not made twice: a part
 		made again makes its placed objects itself) */
 		if (h3d.taken[i].segment != (h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp()))
 			continue;
@@ -1720,7 +1720,7 @@ static boolean devices_position(long name, float *value)
 	return FALSE;
 }
 
-/* (h3-camp9) a platform (a lift) of the level tracked here: its simulated position (FALSE: not one) */
+/* a platform (a lift) of the level tracked here: its simulated position (FALSE: not one) */
 static boolean devices_platform_position(long name, float *value)
 {
 	long i;
@@ -1800,7 +1800,7 @@ static float devices_power(long name)
 	return 1.0f;
 }
 
-/* (h3-play round 2, Fable F9/C11c) the machines' state, the objects taken out and the seats reserved, kept with a
+/* the machines' state, the objects taken out and the seats reserved, kept with a
 checkpoint (checkpoint_take) and put back with it (checkpoint_restore): before, a revert put the door objects back as saved
 while the machines kept their later positions, power and flags. On a restore each machine is found again (its object may be
 the saved game's or made again by the switch back) and set to its position once */
@@ -1862,7 +1862,7 @@ static void devices_checkpoint(boolean restore)
 }
 
 
-/* ---------- (h3-camp7, the camp6 audit F-1) a scripted machine's stand-in shield: 120's monitor_boss_device
+/* ---------- a scripted machine's stand-in shield: 120's monitor_boss_device
 
 The scripts make monitor_boss_device (no machine of the level is bound to it), attach it to 343 Guilty Spark, make Spark
 unable to take damage, and wait three times for (< (object_get_shield monitor_boss_device) 0.2), setting it back to 1 with
@@ -1871,9 +1871,9 @@ scripts make it, what object_set_shield sets, lowered only by the damage the pla
 boss's unit's attacker records (units.c's unit_record_damage, which runs whether or not the boss can take damage) - in
 units of the boss's whole vitality (its body and shield points). The boss is the nearest living actor not on the player's
 side within 25 units of the machine's place; it is made unable to take damage, as the scripts ask (object_cannot_take_damage
-is not done here for named objects). STAND-IN: how much damage the real machine's shield takes is not measured (spec
-devices.md has no number); one phase = a quarter of the boss's whole vitality from the player. HALO_H3_DEVICE_SHIELD_ACTOR=0: off
-(the shield is not known; the scripts' waits never pass, round 5's dead end) */
+is not done here for named objects). STAND-IN: how much damage the real machine's shield takes is not measured (the
+measurements have no number); one phase = a quarter of the boss's whole vitality from the player. HALO_H3_DEVICE_SHIELD_ACTOR=0: off
+(the shield is not known; the scripts' waits never pass, a dead end) */
 static boolean stand_in_on(void)
 {
 	static int on = -1;
@@ -1977,7 +1977,7 @@ static boolean stand_in_shield_get(long name, float *value)
 			long b = h3s.stand_in[i].boss;
 
 			h3s.stand_in[i].base = stand_in_dealt(b);
-			/* (a quarter of the boss's whole vitality a phase: 343 Guilty Spark's is 2000 points here (t6-120) - a
+			/* (a quarter of the boss's whole vitality a phase: 343 Guilty Spark's is 2000 points here (on 120) - a
 			whole one would be some 300 rifle rounds a phase. STAND-IN) */
 			h3s.stand_in[i].scale = 0.25f * (object_get_maximum_body_vitality(b, TRUE) + object_get_maximum_shield_vitality(b, TRUE));
 			if (h3s.stand_in[i].scale < 1.0f)
@@ -2002,7 +2002,7 @@ static boolean stand_in_shield_get(long name, float *value)
 	return TRUE;
 }
 
-/* ---------- (h3-camp7) the scenario's device groups' initial values */
+/* ---------- the scenario's device groups' initial values */
 static boolean group_initial_on(void)
 {
 	static int on = -1;
@@ -2040,7 +2040,7 @@ static void groups_gather(struct h3_cache *cache, unsigned long scenario)
 	platform_log("h3 devices: %ld device groups (%ld of them start on)", h3s.group_initial_count, on);
 }
 
-/* ---------- (h3-camp7) unit_add_equipment of the player: the scenario's starting profile given (players.c's
+/* ---------- unit_add_equipment of the player: the scenario's starting profile given (players.c's
 player_add_equipment - its weapons, rounds and grenades; reset: what he had taken first) */
 static void equipment_give(short profile, boolean reset, char const *who)
 {
@@ -2065,7 +2065,7 @@ static void equipment_give(short profile, boolean reset, char const *who)
 	h3s.equipment_pending = 0;
 	p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, profile, struct scenario_starting_profile);
 	/* (the level's first profile in its first 5 s: the spawn gave it already - 010's mission_jungle gives chief_initial at
-	tick 0; given again, the reset left one more object in the world (the h3-sierra replay)) */
+	tick 0; given again, the reset left one more object in the world (seen in a replay)) */
 	if (profile == 0 && h3s.clock < 150)
 	{
 		run_event("equipment", "%s gives the player starting profile 0 '%.31s': he spawned with it", who, p->name);
@@ -2081,10 +2081,10 @@ static void equipment_give(short profile, boolean reset, char const *who)
 		p->secondary_weapon.weapon.index != NONE ? tag_get_name(p->secondary_weapon.weapon.index) : "no second weapon");
 }
 
-/* (h3-camp7, the coordinator's 020 item) the level's first starting profile has no weapon - 020's 'player starting profile_0':
+/* the level's first starting profile has no weapon - 020's 'player starting profile_0':
 Crow's Nest began unarmed; its scripts give the player no profile (the barracks Marines' only) - while a profile of the
 Master Chief's (a name beginning "chief") has one: that profile given at the start. STAND-IN for how Halo 3 picks a
-campaign player's starting profile (not measured). The profiles are logged. HALO_H3_SPAWN_PROFILE=0: as round 6 */
+campaign player's starting profile (not measured). The profiles are logged. HALO_H3_SPAWN_PROFILE=0: as before */
 static void equipment_spawn_check(void)
 {
 	struct scenario *scenario = global_scenario_get();
