@@ -5571,7 +5571,7 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 	rasterizer_xbox_transparent_geometry.c) */
 	write16(p + PART_SHADER_FLAGS, (m->blend == 3 ? (1 << 15) : 0) | (m->tint_white_pass ? (1 << 14) : 0) |
 		(m->soft_add ? (1 << 11) : 0) | (m->distortion ? (1 << 13) : 0) | (m->mesh != NONE && m->plasma_sheet != NONE ? (1 << 12) : 0) |
-		(h2fx_halo3 ? (1 << 10) : 0));
+		(h2fx_halo3 && (m->blend == 3 || !h3_frame_particles_linear()) ? (1 << 10) : 0));
 	write16(p + PART_SHADER_BLEND, m->blend);
 	write16(p + PART_SHADER_FADE, 0);
 	write16(p + PART_SHADER_MAP_FLAGS, 0);

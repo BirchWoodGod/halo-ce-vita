@@ -452,6 +452,8 @@ int h3_frame_enabled(void);
 /* (h3_effects_gather: the level's frame is the float one, its light past white, and its pass shows the particles' light
 at the frame's exposure - h3_frame.c, h3fx_added_power) */
 static boolean h3fx_float_add;
+static boolean h3fx_linear;                  /* (h3_frame_particles_linear: added ones draw their light itself) */
+int h3_frame_particles_linear(void);
 
 H2_ALIGN static void h3fx_sheet_gain_set(float const gain[3], boolean light)
 {
@@ -781,7 +783,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 				{
 					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light; on the float frame, the
 					root itself - h3fx_added_power) */
-					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light && !h3fx_float_add ? root * sqrtf(root) : root) *
+					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light && !h3fx_float_add ? root * sqrtf(root) : h3fx_linear ? root * root : root) *
 						h3fx_sheet_gain[c] + 0.5f;
 
 					p[c] = (unsigned char)(lit > 255.0f ? 255.0f : lit);
@@ -1351,13 +1353,21 @@ flash could never be brighter than the bake's white. There an added particle is 
 light, plainly added (its root over a black place, near it over a dark one; more draws for more light:
 h3fx_most_layers), and at the frame's exposure, not the bake's: the pass adds what the effects drew as drawn, so
 each frame an added particle's colour is times the root of the frame's exposure over the bake's
-(h3_frame_particle_scale, h2_particle_styles.c). HALO_H3_FX_FLOAT_ADD=0: as on a frame without the pass */
+(h3_frame_particle_scale, h2_particle_styles.c). HALO_H3_FX_FLOAT_ADD=0: as on a frame without the pass.
+Roots added over a lit surface still gave too much: sqrt(D^2 + L) is less than D + sqrt(L), so a flash's faint halo
+reached white wherever its root passed what was left to white, and the whole sprite read white at its quad's size (the
+assault rifle's flash in first person over Sandtrap's sand: white to 90-100 px, the original's light halves by 45-50;
+a frag's flash a white wall). So (h3fx_linear, h3_frame_particles_linear) an added particle draws its light itself -
+its texel's light (the root squared) times its light, at the frame's exposure -, and only additive particles mark the
+frame's alpha: where they did, the pass adds what they drew to the level's light, sqrt(s^2 + L) (d3d8_gl.c,
+h3_frame_bgfx.inl). Its falloff survives and the flash halves at 42-58 px. Steady streams' lights then add as in
+Halo 3 (h3fx_crowd_share). HALO_H3_FX_LINEAR=0: roots, as before */
 #define H3FX_ADDED_POWER 0.75f
 
 /* the power of its light an added particle is drawn with */
 H2_ALIGN static float h3fx_added_power(void)
 {
-	return h3fx_float_add ? 0.5f : H3FX_ADDED_POWER;
+	return h3fx_linear ? 1.0f : h3fx_float_add ? 0.5f : H3FX_ADDED_POWER;
 }
 
 /* a share of a particle's light as this frame takes it (blend: this engine's) */
@@ -1486,6 +1496,8 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean st
 	}
 	/* (a stream one way is a line of them, not a disc) */
 	over = alive * (size / spread) * (steady && h3fx_function_middle(&e->angle, 0.0f) < 20.0f ? 1.0f : size / spread);
+	if (h3fx_linear && steady)
+		return 1.0f;
 	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / h3fx_added_power() : -1.0f / 3.0f) : 1.0f;
 }
 
@@ -6265,6 +6277,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h3fx.cache = cache;
 	h2fx_halo3 = TRUE;
 	h3fx_float_add = h3_frame_enabled() && h3fx_knob("HALO_H3_FX_FLOAT_ADD");
+	h3fx_linear = h3fx_float_add && h3_frame_particles_linear();
 	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));

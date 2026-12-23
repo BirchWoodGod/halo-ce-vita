@@ -73,6 +73,7 @@ struct halo_h3_frame_parameters
 	/* (HALO_H3_EFFECTS_BLOOM_ALL=1: everything drawn after the effects' mark blooms past white, as before; 0: only
 	where a Halo 3 level's particles were drawn - the alpha they add to the frame's, rasterizer_xbox_transparent_geometry.c) */
 	int effects_bloom_all;
+	int particles_linear;        /* (HALO_H3_FX_LINEAR: a Halo 3 level's added particles draw their light, the pass adds it to the level's - h3_frame_particles_linear) */
 };
 #define H3_FRAME_CELLS_X 18
 #define H3_FRAME_CELLS_Y 10
@@ -107,6 +108,8 @@ level has no fog of this engine's) */
 int h3_frame_atmosphere_enabled(void);
 /* whether the pass is on at all (HALO_H3_FRAME=0: off, the frame as before) */
 int h3_frame_enabled(void);
+/* whether a Halo 3 level's added particles draw their light itself, for the pass to add to the level's (HALO_H3_FX_LINEAR) */
+int h3_frame_particles_linear(void);
 /* (the main menu's picture from the data rather than the older tuned one - h3_frame.c) */
 int h3_frame_menu_from_data(void);
 

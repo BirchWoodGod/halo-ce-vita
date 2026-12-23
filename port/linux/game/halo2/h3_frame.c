@@ -309,6 +309,17 @@ void h3_frame_effects_begin(void)
 		halo_h3_frame_effects_mark();
 }
 
+/* whether a Halo 3 level's added particles draw their light itself (not its root) for the pass to add to the level's
+light (HALO_H3_FX_LINEAR) */
+int h3_frame_particles_linear(void)
+{
+	static int linear = -1;
+
+	if (linear < 0)
+		linear = setting_on("HALO_H3_FX_LINEAR", TRUE);
+	return linear && h3_frame_enabled();
+}
+
 float h3_frame_particle_scale(void)
 {
 	return h3_level_direct_loaded() ? frame_particle_scale : 1.0f;
@@ -1081,6 +1092,7 @@ void h3_frame_render(void)
 			bloom_all = setting_on("HALO_H3_EFFECTS_BLOOM_ALL", FALSE);
 		parameters.effects_bloom_all = bloom_all;
 	}
+	parameters.particles_linear = h3_frame_particles_linear() && frame_effects_unexposed;
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
@@ -1162,7 +1174,8 @@ void h3_frame_render(void)
 		if (scaled < 0)
 			scaled = setting_on("HALO_H3_FX_PARTICLE_EXPOSURE", TRUE);
 		frame_particle_scale = scaled && frame_effects_unexposed && parameters.bake_exposure > 0.0f && parameters.exposure > 0.0f ?
-			sqrtf(parameters.exposure / parameters.bake_exposure) : 1.0f;
+			(h3_frame_particles_linear() ? parameters.exposure / parameters.bake_exposure :
+			sqrtf(parameters.exposure / parameters.bake_exposure)) : 1.0f;
 	}
 	halo_h3_frame_pass(&parameters, measured);
 	if (level_stops != 0.0f)
