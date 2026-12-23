@@ -262,6 +262,9 @@ const char *platform_data_root(void)
 			Not on a dedicated server, whose data folder several images and
 			pinned servers share: it reads the old folders where they are) */
 			assets_move(root, logs_before);
+			/* (then Halo 2's and Halo 3's older single folders into their
+			folders by set, each start: halo2_files.c) */
+			halo2_files_move_sets(root);
 		}
 #endif
 	}
@@ -703,7 +706,7 @@ static void translate_mcc_install(const char *cursor, char *resolved, unsigned l
 
 	while (*cursor == '\\' || *cursor == '/')
 		cursor++;
-	if (!pack || (strcasecmp(pack, HALO2_FILES_MODE_ID) && strcasecmp(pack, HALO2_FILES_FOLDER)))
+	if (halo2_files_pick(pack, NULL) != 2)
 		return;
 	if (strncasecmp(cursor, "mcc", 3) || (cursor[3] && cursor[3] != '\\' && cursor[3] != '/'))
 		return;

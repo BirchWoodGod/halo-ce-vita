@@ -454,7 +454,8 @@ game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
 game.pack_menus */
 static BOOL halo2_mode_is_id(const char *id)
 {
-	return id && (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER));
+	/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h) */
+	return halo2_files_pick(id, NULL) == 2;
 }
 
 static BOOL halo2_mode_wanted(void)

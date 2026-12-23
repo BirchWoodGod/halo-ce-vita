@@ -68,6 +68,12 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+int halo2_files_pick(const char *id, const char **set);
+const char *halo2_files_pick_id(int game, const char *set);
+int halo2_files_set_folder(int game, const char *set, char *path, unsigned long size);
+const char *halo2_files_set(void);
+const char *halo3_files_set(void);
+const char *halo2_files_none_why(int game, const char *set);
 int halo3odst_files_folder(char *path, unsigned long size);
 void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
@@ -77,6 +83,54 @@ int platform_gamepad_describe(int index, char *name, size_t size);
 static boolean halo2_mode_odst;
 /* (the mode picked whose files are not here: 2 or 3; the menus say so once) */
 static int halo2_mode_files_missing;
+
+#ifdef HALO_HALO2
+#if !defined(HALO_SERVER)
+int launcher_restart_to_setup(void);
+int setenv(const char *name, const char *value, int overwrite);
+#endif
+int platform_run_is_unwatched(void);
+
+/* a pick (value, its set: NULL for a bare id) whose files are not here: the
+setup screen again, on Play with why (HALO_SETUP_STATUS, launcher.c), or in
+a run no one watches or a server, the start refused with why - never Halo:
+Combat Evolved in its place */
+static void halo2_mode_files_refused(
+	int game,
+	char const *value,
+	char const *set)
+{
+	char line[512];
+
+	snprintf(line, sizeof(line), "Halo %d's files aren't here. %s", game, halo2_files_none_why(game, set));
+#if !defined(HALO_SERVER)
+	if (!(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && !platform_run_is_unwatched())
+	{
+		setenv("HALO_SETUP_STATUS", line, 1);
+		if (launcher_restart_to_setup())
+			return;
+	}
+#endif
+	platform_log("halo%d: not starting: the %s pick has no files here", game, value ? value : "?");
+	platform_show_message("Chupathingy", line);
+	exit(EXIT_FAILURE);
+}
+
+/* the files a pick plays, in a line: a bare id's (halo2, halo3) are the set
+found, MCC's first */
+static void halo2_mode_log_set(
+	char const *game,
+	char const *value,
+	char const *asked,
+	char const *found)
+{
+	if (asked)
+		platform_log("%s: the %s pick plays the %s files", game, value, found ? found : "?");
+	else
+		platform_log("%s: the bare %s id plays the %s files (MCC's first, when more than one set is here)", game, value,
+			found ? found : "?");
+}
+#endif
 
 int halo2_mode_game(
 	void)
@@ -92,35 +146,45 @@ int halo2_mode_game(
 
 		/* (the id, or its folder's name) */
 		game = 0;
-		if (value && (!_stricmp(value, HALO2_MODE_PACK_ID) || !_stricmp(value, HALO2_MODE_FOLDER)))
+		/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h) */
+		char const *set = NULL;
+		int picked = halo2_files_pick(value, &set);
+
+		if (picked == 2)
 		{
 			game = 2;
 			if (!halo2_files_folder(NULL, 1024))
 			{
-				platform_log("halo2: the mode is picked, but no Halo 2 files are here (a " HALO2_MODE_FOLDER
-					" folder, or MCC's install): playing Halo");
+				platform_log("halo2: the %s pick, but no Halo 2 files are here: %s", value, halo2_files_none_why(2, set));
+				/* (never Halo: Combat Evolved in its place - the setup screen
+				says why, else the start is refused) */
+				halo2_mode_files_refused(2, value, set);
 				game = 0;
 				halo2_mode_files_missing = 2;
 			}
 			else
 			{
 				platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
+				halo2_mode_log_set("halo2", value, set, halo2_files_set());
 				h2_memory_mode_started();
 			}
 		}
-		else if (value && (!_stricmp(value, HALO3_MODE_PACK_ID) || !_stricmp(value, HALO3_MODE_FOLDER)))
+		else if (picked == 3)
 		{
 			game = 3;
 			if (!halo3_files_folder(NULL, 1024))
 			{
-				platform_log("halo3: the mode is picked, but no Halo 3 files are here (a " HALO3_MODE_FOLDER
-					" folder, or MCC's install): playing Halo");
+				platform_log("halo3: the %s pick, but no Halo 3 files are here: %s", value, halo2_files_none_why(3, set));
+				/* (never Halo: Combat Evolved in its place - the setup screen
+				says why, else the start is refused) */
+				halo2_mode_files_refused(3, value, set);
 				game = 0;
 				halo2_mode_files_missing = 3;
 			}
 			else
 			{
 				platform_log("halo3: Halo 3 mode is on (an early look: offline)");
+				halo2_mode_log_set("halo3", value, set, halo3_files_set());
 				/* (Halo 3 mode only: its threads' stacks sized before most
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
@@ -1237,9 +1301,14 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	boolean ui_online_games_start_network(void);
 	void h2_menu_join_from_outside(int system_link);
 	unsigned long system_milliseconds(void);
+	int halo2_mode_join_switches(char const *invite);
 	char const *start;
 	long length = 0;
 
+	/* (a listed game on the other set of this title's files, which this copy
+	has too: started again in that set's pick, which joins it - h2_port_stubs.c) */
+	if (link && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && halo2_mode_join_switches(link))
+		return TRUE;
 	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
 	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 	{
@@ -1799,6 +1868,37 @@ boolean halo2_mode_switch_to_title(
 		text[0] ? text : NULL) != 0;
 #else
 	(void)title;
+	(void)link;
+	(void)address;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_switch_to_files(
+	char const *pick,
+	char const *link,
+	unsigned long address)
+{
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+	char text[24];
+	char const *set = NULL;
+	int title = halo2_files_pick(pick, &set);
+
+	if (!title || !set || !halo2_files_set_folder(title, set, NULL, 1024))
+	{
+		platform_log("halo2: no %s files here to join that game with", pick ? pick : "?");
+		return FALSE;
+	}
+	text[0] = 0;
+	if (address)
+	{
+		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
+			(address >> 8) & 0xFF, address & 0xFF);
+	}
+	platform_log("halo%d: the game plays the %s files: starting again in the %s pick to join it", title, set, pick);
+	return launcher_switch_title(pick, link, text[0] ? text : NULL) != 0;
+#else
+	(void)pick;
 	(void)link;
 	(void)address;
 	return FALSE;
