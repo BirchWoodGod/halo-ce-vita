@@ -127,15 +127,16 @@ one, else first in the required page; each level six 32 x 32 block tiles, one fa
 shares the larger's top level when the sides are equal, else the larger's second level (Sierra 117's 32-pixel cube
 beside a 128-pixel one shares its 64-pixel level): half a tile on in each face's tile where the larger's faces there
 are under 32 blocks, the six tiles after the larger's where they fill their tile. Seen: Sandtrap 32 + 32, Last Resort
-64 + 64, Valhalla 128 + 128 (optional page), Construct 64 + 32, Sierra 117 32 + 64, 64 + 128 and 128 + 32. FALSE: a
-layout not seen (faces under 8 or over 32 blocks, a larger top level over 32 blocks beside a smaller cube's) */
+64 + 64, Valhalla 128 + 128 (optional page), Construct 64 + 32, Sierra 117 32 + 64, 64 + 128, 128 + 32, 16 + 16 and
+32 + 16 (the larger's second level shared though it has none). FALSE: a layout not seen (faces under 4 or over 32
+blocks, a larger top level over 32 blocks beside a smaller cube's) */
 H3_ALIGN static boolean h3cube_pair_place(struct build *build, long tag, long image_index, int slot, unsigned long tile,
 	boolean has_optional, boolean *required, unsigned long *offset)
 {
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag t;
 	long count = 0, j;
-	unsigned long images = 0, word, sides[2] = { 0, 0 }, levels[2] = { 0, 0 }, faces;
+	unsigned long images = 0, word, sides[2] = { 0, 0 }, faces;
 	int k, larger, shared_level;
 
 	if (slot < 0 || slot > 1 || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) ||
@@ -152,10 +153,9 @@ H3_ALIGN static boolean h3cube_pair_place(struct build *build, long tag, long im
 		{
 			k = (int)((other >> 24) & 0xFF);
 			sides[k] = (unsigned short)h3_cache_read16(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)j + 4);
-			levels[k] = 1 + (other & 0xFF);
 		}
 	}
-	if (!sides[slot] || sides[slot] / 4 < 8 || sides[slot] / 4 > 32)
+	if (!sides[slot] || sides[slot] / 4 < 4 || sides[slot] / 4 > 32)
 		return FALSE;
 	larger = sides[1] > sides[0] ? 1 : 0;
 	/* (the larger cube, or one alone: its top level first) */
@@ -167,7 +167,7 @@ H3_ALIGN static boolean h3cube_pair_place(struct build *build, long tag, long im
 	}
 	shared_level = sides[slot] == sides[larger] ? 0 : 1;
 	faces = (sides[larger] >> shared_level) / 4;
-	if ((unsigned long)shared_level >= levels[larger] || faces < 8 || faces > 32 || sides[larger] / 4 > 32)
+	if (faces < 4 || faces > 32 || sides[larger] / 4 > 32)
 		return FALSE;
 	*required = shared_level > 0 || !has_optional;
 	*offset = (shared_level > 0 && !has_optional ? 6 * tile : 0) + (faces < 32 ? tile / 2 : 6 * tile);
@@ -249,9 +249,12 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	for (f = 0; ok && f < 6; f++)
 	{
 		unsigned long start = (unsigned long)f * tile + second;
-		unsigned long have = h3_x360 && size > start ? size - start : 0, y, fw = across * bs;
+		/* (a shared 16-pixel face - 4 blocks, its levels packed in its tile -: its top level at blocks (4, 0) of an
+		8-block surface at its place. Sierra 117's three; matched against the same cubes on MCC's files) */
+		unsigned long packed = h3_x360 && slot >= 0 && bs == 4 && across == 4 ? 4 : 0, surface = across + packed;
+		unsigned long have = h3_x360 && size > start ? size - start : 0, y, fw = surface * bs;
 
-		if (h3_x360 ? !have || !h3x_untile(bytes + start, have < tile ? have : tile, linear, across, across, block, block == 4 && bs == 1 ? 4 : 2) ||
+		if (h3_x360 ? !have || !h3x_untile(bytes + start, have < tile ? have : tile, linear, surface, surface, block, block == 4 && bs == 1 ? 4 : 2) ||
 				!image_decode((unsigned short)format, fw, fw, linear, top, face) :
 			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * mip_bytes((unsigned short)format, side, side), chain, face))
 		{
@@ -264,7 +267,7 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 
 			for (x = 0; x < side; x++)
 			{
-				unsigned char const *in = face + 4 * (y * fw + x);
+				unsigned char const *in = face + 4 * (y * fw + x + packed * bs);
 				unsigned char *out = atlas + 4 * (y * 6 * side + (unsigned long)f * side + x);
 
 				out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
