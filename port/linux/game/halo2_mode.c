@@ -1137,10 +1137,48 @@ the ui map under Halo 2's main menu, as before (a test's comparison) */
 boolean h2_menu_wanted(void);
 boolean h2_level_textures_missing(void);
 
+/* Halo 3 mode with no ui.map in the maps folder: this engine's main menu's
+map is the kit's bloodgulch.map in its place, which the mode needs all the
+same (h2_level.c's kit_open). It is never seen, heard or pressed - Halo 3's
+front end stands over it as over ui.map (h3_shell_standing_in, the basic
+front end's dark quad) - and no player is made in it (no game variant, the
+main menu's). With ui.map there, as before */
+#define HALO3_MODE_SHELL_MAP "levels\\test\\bloodgulch\\bloodgulch"
+
+static boolean halo2_mode_maps_file(char const *name)
+{
+	char path[64];
+	FILE *file;
+
+	snprintf(path, sizeof(path), "d:\\maps\\%s", name);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fclose(file);
+	return TRUE;
+}
+
+boolean halo3_mode_without_ui_map(void)
+{
+	static int without = -1;
+
+	if (halo2_mode_game() != 3 || (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
+		return FALSE;
+	if (without < 0)
+	{
+		without = !halo2_mode_maps_file("ui.map") && halo2_mode_maps_file("bloodgulch.map");
+		if (without)
+			platform_log("halo3: no ui.map in the maps folder: the main menu's map is bloodgulch.map, under Halo 3's "
+				"front end");
+	}
+	return without != 0;
+}
+
 boolean halo2_mode_shell_active(void)
 {
 	static int dedicated = -1, off = -1;
 
+	if (halo2_mode_game() == 3)
+		return halo3_mode_without_ui_map();
 	if (halo2_mode_game() != 2)
 		return FALSE;
 	if (dedicated < 0)
@@ -1172,7 +1210,9 @@ static void halo2_mode_shell_caller(void const *caller, char *text, size_t size)
 mode, ui_map_name otherwise */
 char const *halo2_mode_shell_map(char const *ui_map_name)
 {
-	return halo2_mode_shell_active() ? HALO2_MODE_SHELL_MAP : ui_map_name;
+	if (!halo2_mode_shell_active())
+		return ui_map_name;
+	return halo2_mode_game() == 3 ? HALO3_MODE_SHELL_MAP : HALO2_MODE_SHELL_MAP;
 }
 
 /* (main.c) the menus asked for (what: the request; caller: its return
@@ -2155,6 +2195,22 @@ void halo2_mode_menu_update(void)
 		char const *asked_mission = getenv("HALO_H3_START_MISSION");
 		boolean menu_ready;
 
+		/* (no ui.map: a network game's machines back at the main menu after a game - its pregame,
+		network_game_reset_for_next_round, which ends the main menu's game time - have the time started again, as
+		ui.map's pregame screen starts it (ui_widget.c) and main_menu_load at every other return: without it neither
+		front end came back, a black screen) */
+		if (halo3_mode_without_ui_map() && main_menu_is_active() && !game_in_progress() &&
+			game_connection() != _game_connection_local)
+		{
+			void game_time_dispose_from_old_map(void);
+			void game_time_initialize_for_new_map(void);
+			void game_time_start(void);
+
+			platform_log("halo3: no ui.map: the main menu's time started again (a network game's pregame)");
+			game_time_dispose_from_old_map();
+			game_time_initialize_for_new_map();
+			game_time_start();
+		}
 		/* (Halo 3's own front end, h3_menu.c, when no mission is asked for:
 		its main menu's level each time this engine's main menu comes up -
 		until B on it chose this engine's menus) */

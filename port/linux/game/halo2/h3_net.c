@@ -216,6 +216,14 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	after that profile - its Delta handle where it is linked -, the name SYSTEM LINK GAMES lists as its Party Leader;
 	else the system's nickname) */
 	player_ui_local_player_joined_multiplayer_game(0);
+	/* (no ui.map, nor Halo's other Xbox maps: the server begins on the lobby's map, not this engine's default,
+	carousel, which a machine joining it - this one's own client first - does not have, and is refused) */
+	{
+		boolean halo3_mode_without_ui_map(void);
+
+		if (halo3_mode_without_ui_map() && game && game->map[0] && cache_files_map_installed(game->map))
+			main_set_multiplayer_map_name(game->map);
+	}
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
 	if (!create_global_network_game_server() || !create_global_network_game_client())

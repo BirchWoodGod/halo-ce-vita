@@ -2683,6 +2683,8 @@ void main_load_ui_scenario(
 	main_globals.main_menu_scenario_loaded = TRUE;
 	main_new_map(&options);
 	director_script_camera(TRUE);
+	/* port: Halo 3 mode's main menu's map with no ui.map, bloodgulch.map (halo2_mode.c's shell), has no camera point */
+	HALO2(if (global_scenario_get()->cutscene_camera_points.count > 0))
 	scripted_camera_set(0, 0, NONE);
 	main_menu_active(TRUE);
 	main_globals.load_last_solo_level = TRUE;

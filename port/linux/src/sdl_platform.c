@@ -462,12 +462,17 @@ void console_setup_after_data(const char *data_root);
 game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
 (launcher.c's mode_default and mode_apply, in their order), else
 game.pack_menus */
-static BOOL halo2_mode_is_id(const char *id)
+/* 2: Halo 2 mode's id; 3: Halo 3 mode's (Halo 3's or ODST's, which it plays); 0: another's */
+static int halo2_mode_is_id(const char *id)
 {
-	return id && (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER));
+	if (!id)
+		return 0;
+	if (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER))
+		return 2;
+	return !SDL_strcasecmp(id, HALO3_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID) ? 3 : 0;
 }
 
-static BOOL halo2_mode_wanted(void)
+static int halo2_mode_wanted(void)
 {
 #ifdef HALO_LAUNCHER
 	char argument[512];
@@ -479,7 +484,7 @@ static BOOL halo2_mode_wanted(void)
 		if (!strncmp(argument, "--mode=", 7))
 			return halo2_mode_is_id(argument + 7);
 		if (!strcmp(argument, "--mode"))
-			return posix_command_line_argument(index + 1, argument, sizeof(argument)) && halo2_mode_is_id(argument);
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) ? halo2_mode_is_id(argument) : 0;
 	}
 	named = config_launcher_mode_named();
 	if (!getenv("HALO_PACK_MENUS") && named && named[0])
@@ -524,25 +529,50 @@ static void data_check_maps(void)
 #ifdef HALO_HALO2
 	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
 	it needs only a bloodgulch.map for its kit, h2_level.c's kit_open - an
-	Xbox, Custom Edition or MCC one) */
-	if (maps.state != _maps_folder_xbox && halo2_mode_wanted() && halo2_files_folder(NULL, 1024))
+	Xbox, Custom Edition or MCC one. Halo 3 mode likewise with Halo 3's:
+	with no ui.map its main menu's map is the maps folder's bloodgulch.map,
+	halo2_mode.c's halo3_mode_without_ui_map) */
 	{
-		if (halo2_files_kit_source())
+		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;
+		const char *needed = title == 3 ? HALO3_FILES_KIT_NEEDED : HALO2_FILES_KIT_NEEDED;
+
+		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
 		{
-			platform_log("maps folder: %s is not the Xbox maps, but Halo 2 mode doesn't need them", maps.maps_folder);
-			return;
-		}
-		platform_log("maps folder: Halo 2 mode: %s", HALO2_FILES_KIT_NEEDED);
+			/* (no maps folder at all - a data root with only Halo 2's or Halo 3's files -: an empty one made,
+			as the game's cache stops with "no valid map directory exists" without it, cache_files.c. Made where
+			it is not there only: an existing folder is left as it is) */
+			{
+				char folder[1100], *slash;
+
+				platform_translate_path("d:\\maps", folder, sizeof(folder));
+				if ((slash = strrchr(folder, '/')) && slash > folder)
+				{
+					*slash = 0;
+					posix_make_directory(folder);
+					*slash = '/';
+				}
+				if (posix_make_directory(folder) == 0)
+					platform_log("maps folder: %s made, empty (Halo %d mode needs none of its maps but the kit's)",
+						folder, title);
+			}
+			if (halo2_files_kit_source())
+			{
+				platform_log("maps folder: %s is not the Xbox maps, but Halo %d mode doesn't need them", maps.maps_folder,
+					title);
+				return;
+			}
+			platform_log("maps folder: Halo %d mode: %s", title, needed);
 #ifdef HALO_LAUNCHER
-		if (!quiet)
-		{
-			launcher_open_on_maps_saying(HALO2_FILES_KIT_NEEDED);
-			return;
-		}
+			if (!quiet)
+			{
+				launcher_open_on_maps_saying(needed);
+				return;
+			}
 #endif
-		if (!quiet)
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", HALO2_FILES_KIT_NEEDED, NULL);
-		exit(EXIT_FAILURE);
+			if (!quiet)
+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", needed, NULL);
+			exit(EXIT_FAILURE);
+		}
 	}
 #endif
 	snprintf(where, sizeof(where),

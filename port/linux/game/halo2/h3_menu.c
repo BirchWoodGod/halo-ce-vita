@@ -7395,6 +7395,16 @@ static void back(void)
 		screen_close();
 		return;
 	}
+	/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
+	{
+		boolean halo3_mode_without_ui_map(void);
+
+		if (halo3_mode_without_ui_map())
+		{
+			platform_log("h3 menu: B on the main menu: no ui.map, no other menus to go back to");
+			return;
+		}
+	}
 	platform_log("h3 menu: back to this engine's main menu");
 	h3m.declined = TRUE;
 	director_script_camera(FALSE);
