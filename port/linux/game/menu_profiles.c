@@ -51,6 +51,7 @@ choice.
 #include "halo_menu_screens.h"
 #include "../src/controller_layout.h"
 #include "menu_profile_cards.h"
+#include "halo_delta_mark.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -113,7 +114,11 @@ enum
 #define COLOR_NAME 0x58B8FFFF
 #define COLOR_VALUE 0xBDDFFFFF
 #define COLOR_EDGE 0x4F9DFFFF
-#define COLOR_FILL 0x0B2A5EF0
+#define COLOR_GLOW 0x3D8BFFFF
+/* (a lit panel's fill, ui_overlay_panel's, and its corners) */
+#define COLOR_LIT_TOP 0x0B2A5EF0
+#define COLOR_LIT_BOTTOM 0x061740F4
+#define JOIN_RADIUS 7.0f
 #define SPARTAN "ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\player_color_marine_large"
 /* (its last frame: Create New Profile's outline) */
 #define SPARTAN_EMPTY 18
@@ -577,6 +582,94 @@ static void spartan_render(
 		box->x0, box->y0, box->x1 - box->x0, box->y1 - box->y0, COLOR_WHITE);
 }
 
+/* the Delta mark (halo_delta_mark.h's triangle, the verified names' mark)
+in a soft glow of the menus' blue, as the menus' DELTA is drawn: MARK_SIZE
+pixels square, the mark MARK_HEIGHT high in its middle. Two looks: lit (the
+row chosen: white, its glow brighter) and not, made the first time */
+enum
+{
+	MARK_SIZE = 128,
+	MARK_HEIGHT = 56,
+	MARK_GLOW = 9,
+	MARK_ART_KEY = 0x44454C54
+};
+
+static unsigned char *delta_mark_pixels(
+	boolean lit)
+{
+	static unsigned char pixels[2][MARK_SIZE * MARK_SIZE * 4];
+	static boolean made[2];
+	static unsigned char coverage[MARK_SIZE * MARK_SIZE];
+	static float glow[2][MARK_SIZE * MARK_SIZE];
+	unsigned int mark = lit ? 0xFFFFFF : 0x9FD2FF, halo = 0x3D8BFF;
+	float strength = lit ? 1.0f : 0.55f;
+	int width = halo_delta_mark_width(MARK_HEIGHT), x, y, pass, i;
+
+	if (made[lit])
+		return pixels[lit];
+	memset(coverage, 0, sizeof(coverage));
+	halo_delta_mark_draw(coverage + (MARK_SIZE - MARK_HEIGHT) / 2 * MARK_SIZE + (MARK_SIZE - width) / 2, width,
+		MARK_HEIGHT, MARK_SIZE);
+	/* (the glow: the mark blurred, a box blur three times each way) */
+	for (i = 0; i < MARK_SIZE * MARK_SIZE; i++)
+		glow[0][i] = coverage[i] / 255.0f;
+	for (pass = 0; pass < 6; pass++)
+	{
+		float const *from = glow[pass & 1];
+		float *to = glow[!(pass & 1)];
+		int across = pass < 3;
+
+		for (y = 0; y < MARK_SIZE; y++)
+		for (x = 0; x < MARK_SIZE; x++)
+		{
+			float sum = 0.0f;
+			int step;
+
+			for (step = -MARK_GLOW; step <= MARK_GLOW; step++)
+			{
+				int u = across ? x + step : x, v = across ? y : y + step;
+
+				if (u >= 0 && v >= 0 && u < MARK_SIZE && v < MARK_SIZE)
+					sum += from[v * MARK_SIZE + u];
+			}
+			to[y * MARK_SIZE + x] = sum / (2 * MARK_GLOW + 1);
+		}
+	}
+	/* (the mark over its glow: straight alpha) */
+	for (i = 0; i < MARK_SIZE * MARK_SIZE; i++)
+	{
+		float m = coverage[i] / 255.0f, g = glow[0][i] * 2.2f * strength, alpha;
+		int channel;
+
+		if (g > 1.0f)
+			g = 1.0f;
+		alpha = m + g * (1.0f - m);
+		for (channel = 0; channel < 3; channel++)
+		{
+			int shift = 16 - 8 * channel;
+			float value = alpha > 0.0f ? (((mark >> shift) & 0xFF) * m + ((halo >> shift) & 0xFF) * g * (1.0f - m)) / alpha : 0.0f;
+
+			pixels[lit][i * 4 + channel] = (unsigned char)(value > 255.0f ? 255.0f : value + 0.5f);
+		}
+		pixels[lit][i * 4 + 3] = (unsigned char)(alpha * 255.0f + 0.5f);
+	}
+	made[lit] = TRUE;
+	return pixels[lit];
+}
+
+/* the Delta mark, height high, its middle at x, y */
+static void delta_mark_render(
+	float x,
+	float y,
+	float height,
+	boolean lit)
+{
+	float size = height * MARK_SIZE / MARK_HEIGHT;
+
+	ui_overlay_art(MARK_ART_KEY + lit, delta_mark_pixels(lit), MARK_SIZE, MARK_SIZE, x - size / 2.0f, y - size / 2.0f,
+		size, size, COLOR_WHITE);
+}
+
 /* the panel's Spartan, whole, in its box (as tall as the panel leaves it) */
 static void panel_spartan(
 	short color,
@@ -649,15 +742,25 @@ static void card_render(
 	{
 		float y;
 
-		/* (its rows under player 1's Spartan, each a label at the left and
-		its value at the right) */
+		/* (its rows under the Delta mark, each a label at the left and its
+		value at the right) */
 		for (row = 0; row < card.delta_rows && row < PROFILE_PANEL_DATA; row++)
 			lines[row] = 1;
 		profile_card_panel_layout(lines, FALSE, &panel);
 		card_text(LARGE_FONT, &panel.title, UI_ALIGN_CENTER, FALSE, COLOR_TEXT, card.delta_title[0] ? card.delta_title :
 			"DELTA");
-		if (card.color != NONE)
-			panel_spartan(card.color, &panel);
+		{
+			struct profile_card_box box;
+			float height = panel.picture.y1 - panel.picture.y0;
+
+			/* (the mark large, in the Spartan's place) */
+			profile_card_panel_box(&box);
+			if (height > 0.0f)
+			{
+				delta_mark_render((box.x0 + box.x1) / 2.0f, (panel.picture.y0 + panel.picture.y1) / 2.0f,
+					MIN(height * 0.6f, 64.0f), TRUE);
+			}
+		}
 		y = panel.picture.y1 + 6.0f;
 		for (row = 0; row < card.delta_rows; row++)
 		{
@@ -687,11 +790,22 @@ static void row_render(
 	float line;
 
 	profile_card_row(row, &card);
-	ui_overlay_panel(card.x0, card.y0, card.x1 - card.x0, card.y1 - card.y0, lit);
-	if (lit)
-		menu_screens_panel_plasma(card.x0 + 2.0f, card.y0 + 2.0f, card.x1 - card.x0 - 4.0f, card.y1 - card.y0 - 4.0f);
+	/* (the one chosen: its shape is drawn with the panel's, joined_render) */
+	if (!lit)
+		ui_overlay_panel(card.x0, card.y0, card.x1 - card.x0, card.y1 - card.y0, FALSE);
+	else
+	{
+		struct profile_card_box panel;
+
+		/* (its plasma on to the panel's, the two one: the plasma is anchored
+		to the screen) */
+		profile_card_panel_box(&panel);
+		menu_screens_panel_plasma(card.x0 + 2.0f, card.y0 + 2.0f, panel.x0 - card.x0 + 0.5f, card.y1 - card.y0 - 4.0f);
+	}
 	profile_card_portrait(&card, empty, &picture, &source, &text);
-	if (color != NONE || empty)
+	if (pc_menu_profiles_row_kind(item) == _menu_profile_row_delta)
+		delta_mark_render((picture.x0 + picture.x1) / 2.0f, (picture.y0 + picture.y1) / 2.0f, 34.0f, lit);
+	else if (color != NONE || empty)
 		spartan_render(empty ? SPARTAN_EMPTY : color, &source, &picture);
 	pc_menu_profiles_row(item, name, sizeof(name));
 	/* (the name in the middle of the card's height) */
@@ -703,18 +817,112 @@ static void row_render(
 	card_text(LARGE_FONT, &text, UI_ALIGN_CENTER, FALSE, lit ? COLOR_WHITE : COLOR_NAME, name);
 }
 
-/* the card chosen joined to the panel: its top and bottom edges carried
-across the gap, the panel's fill between them */
-static void join_render(
+/* a color, its alpha times share */
+static unsigned int color_faded(
+	unsigned int color,
+	float share)
+{
+	float alpha = (float)(color & 0xFF) * share;
+
+	return (color & 0xFFFFFF00) | (unsigned int)(alpha < 0.0f ? 0.0f : alpha > 255.0f ? 255.0f : alpha);
+}
+
+/* the color share of the way from a to b (each channel) */
+static unsigned int color_between(
+	unsigned int a,
+	unsigned int b,
+	float share)
+{
+	unsigned int color = 0;
+	int shift;
+
+	for (shift = 0; shift < 32; shift += 8)
+	{
+		float from = (float)((a >> shift) & 0xFF), to = (float)((b >> shift) & 0xFF);
+
+		color |= (unsigned int)(from + (to - from) * share + 0.5f) << shift;
+	}
+	return color;
+}
+
+/* a lit panel as ui_overlay_panel draws one (its outer glow, its fill from
+top to bottom, its inner glow and its edge), its fill's colors given */
+static void lit_shape(
+	struct profile_card_box const *box,
+	unsigned int top,
+	unsigned int bottom)
+{
+	float x = box->x0, y = box->y0, width = box->x1 - box->x0, height = box->y1 - box->y0;
+	int ring;
+
+	for (ring = 1; ring <= 4; ring++)
+	{
+		ui_overlay_outline(x - ring, y - ring, width + 2 * ring, height + 2 * ring, JOIN_RADIUS + ring, 1.0f,
+			color_faded(COLOR_GLOW, 0.28f / (float)ring));
+	}
+	ui_overlay_gradient(x, y, width, height, JOIN_RADIUS, top, bottom);
+	for (ring = 1; ring <= 3; ring++)
+	{
+		ui_overlay_outline(x + ring, y + ring, width - 2 * ring, height - 2 * ring, JOIN_RADIUS - ring, 1.0f,
+			color_faded(COLOR_GLOW, 0.16f / (float)ring));
+	}
+	ui_overlay_outline(x, y, width, height, JOIN_RADIUS, 1.0f, COLOR_EDGE);
+}
+
+/* the panel and the card chosen as one shape: both lit, in one fill from the
+panel's top to its bottom, the card's right end and the panel's left edge
+covered where they meet (its corners' too) by the fill between the card's
+top and bottom edges, and those edges, their inner glow and the glow
+outside them carried across (the panel's corner square where the card is
+the top or bottom one) */
+static void joined_render(
 	short row)
 {
 	struct profile_card_box card, panel;
+	float height, from, to;
+	unsigned int top, bottom;
+	int ring, side;
 
 	profile_card_row(row, &card);
 	profile_card_panel_box(&panel);
-	ui_overlay_rect(card.x1 - 2.0f, card.y0 + 1.0f, panel.x0 - card.x1 + 4.0f, card.y1 - card.y0 - 2.0f, 0.0f, COLOR_FILL);
-	ui_overlay_rect(card.x1 - 2.0f, card.y0, panel.x0 - card.x1 + 4.0f, 1.0f, 0.0f, COLOR_EDGE);
-	ui_overlay_rect(card.x1 - 2.0f, card.y1 - 1.0f, panel.x0 - card.x1 + 4.0f, 1.0f, 0.0f, COLOR_EDGE);
+	height = panel.y1 - panel.y0;
+	top = color_between(COLOR_LIT_TOP, COLOR_LIT_BOTTOM, (card.y0 - panel.y0) / height);
+	bottom = color_between(COLOR_LIT_TOP, COLOR_LIT_BOTTOM, (card.y1 - panel.y0) / height);
+	lit_shape(&panel, COLOR_LIT_TOP, COLOR_LIT_BOTTOM);
+	lit_shape(&card, top, bottom);
+	/* (the fill there solid: what it covers is drawn in the same colors, as
+	the fill is all but solid) */
+	from = card.x1 - JOIN_RADIUS - 1.0f;
+	to = panel.x0 + JOIN_RADIUS + 1.0f;
+	ui_overlay_gradient(from, card.y0 + 1.0f, to - from, card.y1 - card.y0 - 2.0f, 0.0f, top | 0xFF, bottom | 0xFF);
+	/* (the card's top and bottom edges, their inner glow below and above
+	them and the glow outside, carried to the panel's left edge, which
+	turns there; where the card is the top or bottom one, on into the
+	panel's own top or bottom edge, its corner gone) */
+	for (side = 0; side < 2; side++)
+	{
+		boolean along = side ? card.y1 >= panel.y1 : card.y0 <= panel.y0;
+		float edge = side ? card.y1 - 1.0f : card.y0;
+		float inward = side ? -1.0f : 1.0f;
+		float end = along ? to : panel.x0 + 1.0f;
+
+		for (ring = 1; ring <= 3; ring++)
+		{
+			ui_overlay_rect(from, edge + inward * ring, (along ? to : panel.x0) - from, 1.0f, 0.0f,
+				color_faded(COLOR_GLOW, 0.16f / (float)ring));
+		}
+		ui_overlay_rect(from, edge, end - from, 1.0f, 0.0f, COLOR_EDGE);
+		/* (from where the card's corner's glow leaves it, to where the
+		panel's comes to it, or the panel's left edge's) */
+		for (ring = 1; ring <= 4; ring++)
+		{
+			float outside_from = card.x1 - JOIN_RADIUS + 4.0f;
+			float outside_end = along ? panel.x0 + JOIN_RADIUS - 4.0f : panel.x0 - ring;
+
+			ui_overlay_rect(outside_from, edge - inward * ring, outside_end - outside_from, 1.0f, 0.0f,
+				color_faded(COLOR_GLOW, 0.28f / (float)ring));
+		}
+	}
 }
 
 /* the ATTENTION question's OK and CANCEL, as the Xbox's text buttons */
@@ -798,13 +1006,23 @@ static void profiles_render(
 	items = pc_menu_profiles_items();
 	rows_scroll();
 	menu_profiles.rows_shown = (short)MIN(items - menu_profiles.first, PROFILE_CARDS_ROWS);
-	/* (the panel first, the cards over it, the one chosen last, its edge
-	on top, joined to the panel) */
+	/* (the panel first, joined to the card chosen in one shape, then the
+	cards over it) */
 	{
 		struct profile_card_box panel;
+		boolean joined = FALSE;
 
 		profile_card_panel_box(&panel);
-		ui_overlay_panel(panel.x0, panel.y0, panel.x1 - panel.x0, panel.y1 - panel.y0, FALSE);
+		for (row = 0; row < menu_profiles.rows_shown; row++)
+		{
+			if (menu_profiles.first + row == pc_menu_profiles_chosen())
+			{
+				joined_render(row);
+				joined = TRUE;
+			}
+		}
+		if (!joined)
+			ui_overlay_panel(panel.x0, panel.y0, panel.x1 - panel.x0, panel.y1 - panel.y0, FALSE);
 		menu_screens_panel_plasma(panel.x0 + 2.0f, panel.y0 + 2.0f, panel.x1 - panel.x0 - 4.0f, panel.y1 - panel.y0 - 4.0f);
 	}
 	for (pass = 0; pass < 2; pass++)
@@ -816,8 +1034,6 @@ static void profiles_render(
 		if (lit != (pass == 1))
 			continue;
 		row_render(item, row, lit);
-		if (lit)
-			join_render(row);
 	}
 	card_render();
 	{
