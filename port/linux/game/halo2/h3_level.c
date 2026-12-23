@@ -31218,8 +31218,7 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 			Sleep(1);
 		}
 		/* (then the first frame, its shaders made as it draws: the bar held) */
-		h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
-		game_loading_screen_frame(h3_load_progress());
+		h3_loading_first_frame_shown();
 		platform_log("h3 level: native bitmaps: %ld asked of the texture cache as the level starts, %ld made in %.0f ms", asked,
 			asked - (target - done), (vita_host_time_us() - began) / 1e3);
 	}
