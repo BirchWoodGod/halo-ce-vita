@@ -160,6 +160,8 @@ enum
 	BROWSER_EVENT_LEFT_STICK = 1,
 	BROWSER_EVENT_BUTTON = 3,
 
+	SOUND_CURSOR = 1,
+
 	ROWS_PER_PAGE = 8,
 	STATUS_DURATION = 6000,
 	/* a picked game's host answers this soon, or it is given up on */
@@ -5901,8 +5903,13 @@ void browser_screen_pointer(
 		{
 			short game = (short)(browser_screen.drawn_first + (pointer->y - LIST_Y - LIST_HEAD) / LIST_ROW);
 
-			if (game < browser_screen.count)
+			/* (the cursor's sound on a change of the choice, as the menus'
+			rows have it) */
+			if (game < browser_screen.count && game != browser_screen.selected)
+			{
 				browser_screen.selected = game;
+				ui_play_audio_feedback_sound(SOUND_CURSOR);
+			}
 		}
 	}
 	if (!pointer->left_clicks || !browser_screen.active)

@@ -7726,6 +7726,12 @@ static boolean scroll_bars_pointer(struct halo_ui_pointer const *pointer)
 	return taken != 0;
 }
 
+/* (ui_widget.c's sounds of the menus: the cursor's) */
+enum
+{
+	GUIDE_SOUND_CURSOR = 1,
+};
+
 /* the mouse moved onto a row: the row is chosen, as the game lobby's and
 Online Games' are; nothing is done to it (its click does that). Not the
 touchscreen (a tap chooses first), an open options box's row behind it, or
@@ -7785,6 +7791,9 @@ static void pointer_hover(struct halo_ui_pointer const *pointer)
 			guide.row[guide.section] = target->index;
 		}
 		guide.sidebar = FALSE;
+		/* (the cursor's sound, as the menus' rows have it: only a change
+		of the choice gets here) */
+		ui_play_audio_feedback_sound(GUIDE_SOUND_CURSOR);
 		return;
 	}
 }
