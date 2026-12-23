@@ -2106,6 +2106,16 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 				m->style.alpha[s] = h3fx_light_share(m->style.alpha[s], 3);
 			m->tint[0][0] = m->tint[1][0] = 1.0f;
+			/* (its alpha over its life folded into its colour's: this engine's additive blend adds the colour alone,
+			the alpha is lost - as h3_gren1's flash fold says for a particle not made by its light. A muzzle flash, whose
+			alpha falls from 1 to 0 as it grows from half its size to all of it, stayed at its brightest all its life
+			and died at its largest: the assault rifle's round flash a white disc. HALO_H3_FX_ADDED_FADE=0: as before) */
+			if (h3fx_knob("HALO_H3_FX_ADDED_FADE") && !m->made_mesh)
+			{
+				for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+					for (i = 0; i < 3; i++)
+						m->style.color[s][i] *= m->style.alpha[s];
+			}
 		}
 	}
 
