@@ -238,3 +238,18 @@ def test_the_main_menu_between_games_has_no_held_loading_screen():
     menu = read(ROOT / "source" / "main" / "main.c")
     load = menu[menu.index("void main_load_ui_scenario(\n\tboolean precache_resources)\n{"):]
     assert 'game_precache_new_map(HALO2_SHELL_MAP("levels\\\\ui\\\\ui"), TRUE);' in load[:load.index("\n}\n")]
+
+
+def test_quit_goes_back_to_the_game_picker():
+    # (Halo 2 mode's main menu has no hub behind it: its QUIT starts the game
+    # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
+    # does - quitting from there -, and quits only where that screen can't
+    # open)
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    quit = menu[menu.index('if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))'):]
+    quit = quit[:quit.index('h2_menu_leave_for_hub("quit");')]
+    shell = quit[quit.index("if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())"):]
+    assert shell.index("if (pc_menu_setup_open())\n\t\t\t\treturn;") < shell.index("platform_request_quit();")
+    setup = read(ROOT / "port" / "linux" / "game" / "menu_functions.c")
+    opened = setup[setup.index("boolean pc_menu_setup_open(void)\n{"):]
+    assert "return launcher_restart_to_setup() != 0;" in opened[:opened.index("\n}\n")]
