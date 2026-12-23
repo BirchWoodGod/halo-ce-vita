@@ -3,7 +3,7 @@ H2_MEDALS.C
 
 A Halo 2 level's medals and post-game counts (h2_medals.h). The rules are
 Halo 2's published medal rules (the game's manual and Bungie's medal list)
-and the owner's maps' own data (the multiplayer globals' event and medal
+and the retail maps' own data (the multiplayer globals' event and medal
 string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 
 - A kill's medals, at the killer's kill of another player who is not a
@@ -27,7 +27,7 @@ string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 - A vehicle destroyed with its driver: MCC's medal of that name
   (_game_results_medal_new_destroy_opponents_vehicle_killing_driver, read as
   a string in MCC's files).
-(Round 8 of birchwood-h2: this file's rules were first written from a Halo
+(This file's rules were first written from a Halo
 2 decompilation; re-stated here from the published rules above, which say
 the same. Where a detail below was only in that source - which counters
 the Xbox kept - it is not relied on.)
@@ -439,7 +439,7 @@ void h2_medals_boarded(long player_index)
 }
 
 /* (damage.c, a killing blow to a player's head by damage that can make a
-head shot; menu round 4) the killer's Head Shots - another player's
+head shot) the killer's Head Shots - another player's
 death, not their own */
 void h2_medals_head_shot(long killing_player_index, long dead_player_index)
 {
@@ -476,7 +476,7 @@ static long h2_medals_head_shot_damage(long weapon_index)
 	return impact != NONE && (damage_effect_definition_get(impact)->damage.flags & 0x802) ? impact : NONE;
 }
 
-/* (network_test.c's test shot, menu round 5: HALO_H2_TEST_HEAD_SHOT=1) the
+/* (network_test.c's test shot: HALO_H2_TEST_HEAD_SHOT=1) the
 test's shot lands on the target's head - its collision model's head
 material, the one damage.c's head shot looks for - as a real shot there
 would; FALSE (and the shot as before) with the setting off or no head */
@@ -682,7 +682,7 @@ static void h2_medals_send_message(struct h2_medals_message *message, short coun
 	word size = (word)(sizeof(message->header) + (size_t)count * sizeof(struct h2_medals_net_entry));
 
 #if defined(HALO_H2_ONLINE) || defined(HALO_HALO2)
-	/* (menu round 4: Halo 2 mode's system link too - the joiner's report's
+	/* (Halo 2 mode's system link too - the joiner's report's
 	MEDALS and PLAYER VS. PLAYER pages are the host's counts) */
 	if (machine_index == NONE)
 		distributed_send(message, _distributed_message_h2_medals, count, size, _distributed_to_clients);

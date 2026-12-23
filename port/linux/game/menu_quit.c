@@ -255,7 +255,7 @@ void menu_screens_question(
 static void quit_render(
 	void)
 {
-	menu_screens_question("ARE YOU SURE?", "Are you sure you want\nto quit Halo?", "CANCEL", "OK", 0.0f, menu_quit.cancel,
+	menu_screens_question("ARE YOU SURE?", "Are you sure you want\nto quit Chupathingy?", "CANCEL", "OK", 0.0f, menu_quit.cancel,
 		menu_quit.ok, 0xFF);
 }
 

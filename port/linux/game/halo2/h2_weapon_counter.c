@@ -314,7 +314,7 @@ long h2_weapon_counter_shader(long object_index, long shader)
 	}
 	if (shader == NONE)
 		return shader;
-	/* (hud1, spec h3/hud-weapon-screens.md HW-4: a Halo 3 assault rifle's compass - one of its eight images by the
+	/* (a Halo 3 assault rifle's compass - one of its eight images by the
 	holder's facing, yaw degrees from +x counter-clockwise: image = floor(((yaw - 87) mod 360) / 40) mod 8 - nine
 	40 degree slots, image 0 two -, each frame) */
 	if (shader == h2wc.compass[0] && h3_hud1_enabled())

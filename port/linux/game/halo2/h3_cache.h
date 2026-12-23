@@ -10,7 +10,7 @@ deflate - in this map or in the shared maps beside it), read in one pass
 per page for everything a level wants from it. Read only; every count,
 offset and address checked against what was read: the file is anyone's.
 
-Layouts: the file read against the owner's zanzibar.map and guardian.map
+Layouts: the file read against the retail zanzibar.map and guardian.map
 (tools/h3port's h3map.py on h3engine/guardian); the field names from
 Assembly's Halo3MCC plugins (XboxChaos, read as a reference, no code).
 

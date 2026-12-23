@@ -32,6 +32,11 @@ when it ate, or is eating, a human's brains, or tears off his limb, and
 Halo's action is skipped */
 boolean stubbs_horde_player_action(long player_index);
 
+/* the action key again, once Halo has had no use for it either (players.c):
+Stubbs in his own body whistles, and the zombies in earshot come to him.
+TRUE when he did (or is still at the last one) */
+boolean stubbs_horde_player_whistle(long player_index);
+
 /* a unit's lethal damage (units.c's unit_damage_aftermath): a human killed
 by Stubbs or a zombie is marked to rise */
 void stubbs_horde_unit_damaged_to_death(long unit_index, struct damage_data const *damage_data);
@@ -43,6 +48,11 @@ boolean stubbs_horde_unit_finishing_move(long unit_index);
 /* the script function (ai_set_resurrection_group <ai>): where new zombies
 go (an encounter, or a squad of one); NONE for the map's own choice */
 void stubbs_horde_set_resurrection_group(long ai_reference);
+
+/* the script function (ai_place <ai>) (ai_script.c, after Halo's placing):
+the player's zombies brought to an encounter of his horde whose squad has
+no actors of its own but starting locations (a10's plaza) */
+void stubbs_horde_encounter_placed(long ai_reference);
 
 /* the map's actor variant for a unit of this kind (the palette entry whose
 variant is of the unit's definition): NONE for none. ai_attach uses it
@@ -87,9 +97,11 @@ static __inline boolean stubbs_horde_region_destroyed_kills(long object_index) {
 static __inline boolean stubbs_horde_knocked_out(long object_index) { (void)object_index; return FALSE; }
 static __inline void stubbs_horde_update(void) { }
 static __inline boolean stubbs_horde_player_action(long player_index) { (void)player_index; return FALSE; }
+static __inline boolean stubbs_horde_player_whistle(long player_index) { (void)player_index; return FALSE; }
 static __inline void stubbs_horde_unit_damaged_to_death(long unit_index, struct damage_data const *damage_data) { (void)unit_index; (void)damage_data; }
 static __inline boolean stubbs_horde_unit_finishing_move(long unit_index) { (void)unit_index; return FALSE; }
 static __inline void stubbs_horde_set_resurrection_group(long ai_reference) { (void)ai_reference; }
+static __inline void stubbs_horde_encounter_placed(long ai_reference) { (void)ai_reference; }
 static __inline long stubbs_horde_palette_variant_for_unit(long unit_index) { (void)unit_index; return NONE; }
 #endif
 

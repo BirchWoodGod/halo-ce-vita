@@ -13,8 +13,8 @@ table does not name is zero in MCC's struct; a block a table does not name
 keeps the Xbox's elements (its layout the same in both), its pointer copied
 with the span that holds it.
 
-Every table was found by matching the same tags of the owner's own Xbox
-maps and MCC maps field by field (work/h2-xbox/tools/layout.py: the values
+Every table was found by matching the same tags of the retail Xbox
+maps and MCC maps field by field (a local tool: the values
 of each MCC field searched for in the Xbox's struct over every element);
 nothing of either program is in it. A table is checked against a tag as it
 is applied: an Xbox struct is read whole or the tag is left as it is.

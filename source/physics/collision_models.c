@@ -212,7 +212,7 @@ boolean collision_model_test_vector(
 					matrix4x3_transform_point(&inverted_matrix, point, &transformed_point);
 					matrix4x3_transform_vector(&inverted_matrix, vector, &transformed_vector);
 
-					if (collision_bsp_test_vector(flags, collision_bsp, HALO2_ELSE(__extension__ ({ short h2_glass_object_pane_count(long); /* port: h2-build10, an instance's broken panes not solid (h2_glass.c) */ h2_glass_object_pane_count(instance->object_index); }), 0), HALO2_ELSE(__extension__ ({ byte const *h2_glass_object_pane_flags(long); h2_glass_object_pane_flags(instance->object_index); }), NULL), &transformed_point, &transformed_vector, result->bsp_result.t, &result->bsp_result))
+					if (collision_bsp_test_vector(flags, collision_bsp, HALO2_ELSE(__extension__ ({ short h2_glass_object_pane_count(long); /* port: an instance's broken panes not solid (h2_glass.c) */ h2_glass_object_pane_count(instance->object_index); }), 0), HALO2_ELSE(__extension__ ({ byte const *h2_glass_object_pane_flags(long); h2_glass_object_pane_flags(instance->object_index); }), NULL), &transformed_point, &transformed_vector, result->bsp_result.t, &result->bsp_result))
 					{
 						result->node_index = node_index;
 						result->region_index = collision_node->region_index;
@@ -342,7 +342,7 @@ boolean collision_model_get_features_in_sphere(
 
 					if (collision_bsp_test_sphere(
 						collision_bsp,
-						HALO2_ELSE(__extension__ ({ short h2_glass_object_pane_count(long); /* port: h2-build10 (h2_glass.c) */ h2_glass_object_pane_count(instance->object_index); }), 0),
+						HALO2_ELSE(__extension__ ({ short h2_glass_object_pane_count(long); /* port: broken glass panes (h2_glass.c) */ h2_glass_object_pane_count(instance->object_index); }), 0),
 						HALO2_ELSE(__extension__ ({ byte const *h2_glass_object_pane_flags(long); h2_glass_object_pane_flags(instance->object_index); }), 0),
 						&transformed_center,
 						scaled_radius,

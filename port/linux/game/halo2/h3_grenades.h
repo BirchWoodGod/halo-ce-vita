@@ -8,7 +8,7 @@ spike's shrapnel, the firebomb's fire that burns on the ground, and the
 spike sticking to every surface (h3_grenades.c says what is Halo 3's and
 what is not).
 
-Switch: HALO_H3_GRENADE_FX=0 (none of it: the grenades as round 13 made
+Switch: HALO_H3_GRENADE_FX=0 (none of it: the grenades as the earlier code made
 them). HALO_H3_GRENADE_LOG=1 logs each detonation.
 
 Desktop only (PC, not the Vita, not the null renderer build).

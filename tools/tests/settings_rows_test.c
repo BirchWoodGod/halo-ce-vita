@@ -21,6 +21,12 @@ screen's resolutions and audio devices left out), each found by its key.
 	                                          a page accepted (settings_row_accept
 	                                          in settings_row_write_order):
 	                                          "<key>.accept=<0|1 written|2 reset>"
+	settings_rows_test override <key> <value> <note>
+	                                          a title's value for the session
+	                                          (config_override), then as value
+	settings_rows_test clear <key>            the override taken away
+	                                          (config_override_clear), then
+	                                          as value
 	settings_rows_test restart <key>...       after the other commands given
 	                                          before it on the same line:
 	                                          "<key>.restart=<0|1>"
@@ -100,6 +106,13 @@ int platform_window_sizes(long *widths, long *heights, int maximum)
 }
 
 int platform_audio_device_names(const char **names, int maximum)
+{
+	(void)names;
+	(void)maximum;
+	return 0;
+}
+
+int platform_audio_input_device_names(const char **names, int maximum)
 {
 	(void)names;
 	(void)maximum;
@@ -319,6 +332,18 @@ int settings_rows_test_main(int argc, char **argv)
 				settings_row_change(row, atoi(argv[index + 1]));
 			print_value(argv[index]);
 			index += 2;
+		}
+		else if (!strcmp(command, "override") && index + 2 < argc)
+		{
+			config_override(argv[index], argv[index + 1], argv[index + 2]);
+			print_value(argv[index]);
+			index += 3;
+		}
+		else if (!strcmp(command, "clear") && index < argc)
+		{
+			config_override_clear(argv[index]);
+			print_value(argv[index]);
+			index++;
 		}
 		else if (!strcmp(command, "reset") && index < argc)
 		{

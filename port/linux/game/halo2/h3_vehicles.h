@@ -2,7 +2,7 @@
 H3_VEHICLES.H
 
 Halo 3's vehicles made into this engine's (h3_vehicles.c, compiled as a part
-of h2_level.c after h3_weapons.c): what another lane asks of them.
+of h2_level.c after h3_weapons.c): what other code asks of them.
 */
 
 #ifndef H3_VEHICLES_H

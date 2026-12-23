@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: xvfb.sh start|stop N...   Xvfb :N at 1280x720 (verify uses :891-:899), HOME/XDG in work/verify/env, pid in work/verify/xvfbN.pid
+# usage: xvfb.sh start|stop N...   Xvfb :N at 1280x720 (verify uses :891-:899), HOME/XDG in VERIFY_DIR/env, pid in VERIFY_DIR/xvfbN.pid
 # Configuration (environment, or VERIFY_DIR/verify.env, sourced): VERIFY_DIR (runs/, baselines/, the worktrees h3/ h2/
 # or H3_SRC / H2_SRC), MAPS_CE (Halo CE Xbox maps), MAPS_H2 (Halo 2 Xbox maps), MAPS_H3 (Halo 3 360 maps), XVFB.
 VERIFY_DIR=${VERIFY_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)}

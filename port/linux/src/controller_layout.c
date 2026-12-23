@@ -342,13 +342,13 @@ int controller_layout_kind(int sdl_type, const char *name)
 builds only (HALO_HALO2) */
 #if defined(HALO_HALO2)
 
-/* Halo 2's: its disc's five (Default, Southpaw, Jumpy, Boxer, Green Thumb),
-the same five as Halo's own tables. Halo 3's: its disc's six, in its BUTTON
+/* Halo 2's: its own five (Default, Southpaw, Jumpy, Boxer, Green Thumb),
+the same five as Halo's own tables. Halo 3's: its own six, in its BUTTON
 LAYOUT's order. Halo 3: RB is "Action/Reload Right Weapon", X "Use
 Equipment" (this engine's flashlight control, which Halo 3 mode's equipment
 reads: h3_equipment.c), LB "Reload/Swap Left Weapon" (the grenades swapped:
 no dual wielding in this engine). The tables are the retail game's BUTTON
-LAYOUT pictures, as Xenia shows them (work/h3-controls/notes.md; INFERRED
+LAYOUT pictures, as Xenia shows them (inferred
 marks a button this engine cannot place as the picture does) */
 #define HALO2_PRESET_COUNT 5
 #define HALO3_PRESET_COUNT 6
@@ -371,7 +371,7 @@ static const unsigned char halo3_layouts[HALO3_PRESET_COUNT][CONTROLLER_ACTION_C
 	/* Walkie Talkie: "Multiplayer team broadcasting is on the Left Bumper" - RB melee, B
 	"Action/Reload Right", X "Reload/Swap Left Weapon", the rest as Default's. Its "Use
 	Equipment" is on the d-pad, which walks in this engine, and LB's team chat has no pad
-	control here: the equipment on LB (INFERRED) */
+	control here: the equipment on LB (inferred) */
 	{ A, X, B, Y, BLACK, WHITE, LT, RT, START, BACK, LS, RS },
 };
 
@@ -435,7 +435,7 @@ int controller_layout_game_preset_named(int game, const char *name)
 		char spaced[48];
 		size_t index;
 
-		/* ("Walkie-Talkie", "south_paw": the disc's ids) */
+		/* ("Walkie-Talkie", "south_paw": the game's ids) */
 		snprintf(spaced, sizeof(spaced), "%s", name);
 		for (index = 0; spaced[index]; index++)
 		{

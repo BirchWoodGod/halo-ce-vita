@@ -174,6 +174,23 @@ def pairs(values):
     return result
 
 
+def timed_entries(entries, timed):
+    """A playlist's lines ("map game type") with each game type replaced by its timed copy ("timed_<game type>"),
+    and the copies to write (name -> the game type it is based on). A line that names "timed" already, a comment
+    and an empty line are kept."""
+    timed = dict(timed)
+    lines = []
+    for line in entries.splitlines():
+        words = line.split()
+        if len(words) < 2 or words[0].startswith(("#", ";")) or words[1] in timed:
+            lines.append(line)
+            continue
+        name = "timed_" + "".join(c if c.isalnum() else "_" for c in words[1].lower())
+        timed[name] = words[1]
+        lines.append(" ".join([words[0], name] + words[2:]))
+    return "".join(f"{line}\n" for line in lines), timed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
@@ -214,7 +231,9 @@ def main():
     parser.add_argument("--broker-delay", type=float, default=0.0,
                         help="seconds the broker holds each message (--game-list): a slow internet's join")
     parser.add_argument("--time-limit", type=int, default=0,
-                        help="the game's time limit in minutes (0: the game type's own), for a game's end")
+                        help="the game's time limit in minutes (0: the game type's own), for a game's end; "
+                             "with --playlist every entry plays a timed copy of its game type, which has to be "
+                             "a built-in one")
     parser.add_argument("--client-delay", type=float, default=4.0,
                         help="seconds between one client's start and the next's (a later client joins a game in "
                         "progress)")
@@ -306,11 +325,17 @@ def main():
         entries = "".join(f"{entry.strip()}\n" for entry in args.playlist.split(",") if entry.strip())
     else:
         entries = f"{args.map} {gametype}\n"
+    # --time-limit with --playlist: every entry plays a timed copy of its own game type. (The limit used to be
+    # written as the game type "timed" only, which a playlist's own entries never name: its games had no limit.)
+    timed = {"timed": args.gametype} if args.time_limit > 0 else {}
+    if args.time_limit > 0 and args.playlist:
+        entries, timed = timed_entries(entries, timed)
     server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, entries))
-    if args.time_limit > 0:
+    if timed:
         (server_data / "admin" / "gametypes").mkdir(parents=True, exist_ok=True)
-        (server_data / "admin" / "gametypes" / "timed.toml").write_text(
-            f'base = "{args.gametype}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
+        for name, base in timed.items():
+            (server_data / "admin" / "gametypes" / f"{name}.toml").write_text(
+                f'base = "{base}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
     if args.gametype_file:
         gametypes = server_data / "admin" / "gametypes"
         gametypes.mkdir(parents=True, exist_ok=True)

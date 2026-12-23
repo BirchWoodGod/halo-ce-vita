@@ -98,7 +98,7 @@ unsigned long h3x_tiled_size(
 	unsigned long block_bytes);
 /* the bytes a tiled level's blocks actually reach: the last block's end
 (a level less than 32 blocks high does not fill its last row of tiles: the
-owner's disc stores Snowbound's aurora_base, 64x16 blocks, in 14336 bytes,
+retail disc stores Snowbound's aurora_base, 64x16 blocks, in 14336 bytes,
 not the padded 16384). Never more than h3x_tiled_size */
 unsigned long h3x_tiled_extent(
 	unsigned long blocks_wide,
@@ -117,7 +117,7 @@ boolean h3x_untile(
 	int word);
 
 /* a 360 texture's level stored linear - not tiled: its bitmap resource's
-word 0x30 without bit 0x100 (the owner's disc: the small HUD sheets, the
+word 0x30 without bit 0x100 (the retail disc: the small HUD sheets, the
 shield meter 311x28, the divider 2x24) - into out: rows of blocks a pitch
 of 32 blocks apart (the last row only as wide as the level), each word of
 word bytes made little-endian; FALSE if in is short */

@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked OBA-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  OBA-1 an animated object's position is a ratio of its frames less one, no
+this port on the retail maps.
+  1.    an animated object's position is a ratio of its frames less one, no
         frame between the last and the first. Observe: Ivory Tower's
         elevator platforms in MCC: each rises a floor, holds, and the next
         is in its place with no sink back (this port: the same since the
@@ -786,7 +786,7 @@ H2_ALIGN static boolean animation_make(struct h2_objanim *anim, struct h2_cache 
 		/* (its last frame not its first - Ivory Tower's elevator: each
 		platform rises one floor, holds, then is at its start again, the
 		next one in its place -: Halo 2's position is a ratio of the frames
-		less one, no frame between last and first (OBA-1); played as a wrap the platform
+		less one, no frame between last and first (header rule 1); played as a wrap the platform
 		sank back through its rider in a third of a second) */
 		else
 		{
@@ -1735,7 +1735,7 @@ H2_ALIGN void h2_objanim_placement_write(
 		has a position group (a runtime one when the scenario gives none),
 		so a door-type machine closed again door_open_time after it opened
 		unless the bit was kept: Cairo's gun racks, opened by 1st_mission,
-		shut 2 s later (owner's report: the gun holders never animate) */
+		shut 2 s later (seen in a playtest: the gun holders never animated) */
 		o[0x30] = (unsigned char)((placement->flags & 0x0F) | ((placement->flags >> 5) & 1) << 4 | ((placement->flags >> 4) & 1) << 5);
 	}
 }
