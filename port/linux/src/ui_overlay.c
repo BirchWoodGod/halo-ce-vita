@@ -1801,6 +1801,19 @@ static int prompt_icon(int button, int style, int flat, int device)
 	return -1;
 }
 
+/* how far a menu prompt's words come after a button drawn as icon: the
+width it is drawn at, less a little for the Duke's buttons, whose words sit
+right after them as on the Xbox's own pictures ("B=CANCEL"); the HUD's
+(flat_override, ui_overlay_hud_button) keep their width */
+static float icon_advance(int icon, float size, int style, int flat_override)
+{
+	float width = icon_width(icon, size);
+
+	if (style == BUTTON_STYLE_DUKE && flat_override < 0)
+		width -= size * 0.11f;
+	return width;
+}
+
 static float button_width_look(int button, float size, int flat_override)
 {
 	int style, flat, device, icon;
@@ -1813,7 +1826,7 @@ static float button_width_look(int button, float size, int flat_override)
 	device = style_scheme(style);
 	icon = prompt_icon(button, style, flat, device);
 	if (icon >= 0)
-		return icon_width(icon, size);
+		return icon_advance(icon, size, style, flat_override);
 	/* (Kenney's shape, as wide as it draws: a PlayStation pad's face
 	buttons, every button of the Steam and Wii U pads) */
 	if (((device == PROMPT_SCHEME_PLAYSTATION && face_button(button)) || kenney_device(device)) &&
@@ -1864,7 +1877,10 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 	(the Duke's, a PlayStation pad's and a Switch pad's face buttons) */
 	icon = prompt_icon(button, style, flat, device);
 	if (icon >= 0)
-		return draw_icon(icon, size, x, y, fade(0xFFFFFFFF, share));
+	{
+		draw_icon(icon, size, x, y, fade(0xFFFFFFFF, share));
+		return icon_advance(icon, size, style, flat_override);
+	}
 	/* Kenney's glyphs: a PlayStation pad's face buttons, and every button
 	of the Steam and Wii U pads */
 	if (((device == PROMPT_SCHEME_PLAYSTATION && face_button(button)) || kenney_device(device)) &&
@@ -1915,6 +1931,23 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 float ui_overlay_button(int button, float size, float x, float y, unsigned int color)
 {
 	return button_look(confirm_button(button), size, x, y, color, -1);
+}
+
+/* the prompts' button sizes (ui_overlay.h): the bars' 18 and the questions'
+14, or while the prompts are the Duke's buttons, which stand for the Xbox's
+own pictures, those pictures' sizes (on a 1080-line screen the Duke's art
+then fills the 51 and 39 pixels the Xbox's buttons fill); the keyboard's
+key caps keep the bars' sizes */
+float ui_overlay_prompt_button_size(int small)
+{
+#ifdef HALO_HD_BUTTONS
+	int style, flat;
+
+	button_settings(&style, &flat);
+	if (style == BUTTON_STYLE_DUKE && style_scheme(style) != PROMPT_SCHEME_KEYBOARD)
+		return small ? 19.5f : 25.4f;
+#endif
+	return small ? 14.0f : 18.0f;
 }
 
 float ui_overlay_hud_button_width(int button, float size)
