@@ -54,6 +54,16 @@ static SDL_ThreadID platform_event_thread;
 static BOOL platform_sdl_started = FALSE;
 
 static struct platform_input_state input_state;
+/* another window took the focus, and it hasn't come back (FALSE before the
+first focus event: a window shown without the focus, a test's hidden one) */
+static BOOL window_unfocused;
+
+/* whether the game's window lost the focus to another (attract_mode.c:
+its countdown waits while the player is away) */
+BOOL platform_window_unfocused(void)
+{
+	return window_unfocused;
+}
 /* keys pressed since the last read, so a press and release between two
 reads still counts as a press (input injected on Android, or a slow frame) */
 static unsigned char keys_pressed[SDL_SCANCODE_COUNT];
@@ -4442,6 +4452,7 @@ void platform_pump_events(void)
 			memset(mouse_buttons_pressed, 0, sizeof(mouse_buttons_pressed));
 			gamepad_presses_clear();
 			input_state.focused = FALSE;
+			window_unfocused = TRUE;
 #ifdef MOUSE_WARP_FALLBACK
 			/* port: the held mouse let go while another window has the focus */
 			mouse_warp_release();
@@ -4452,6 +4463,7 @@ void platform_pump_events(void)
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED:
 			input_state.focused = TRUE;
+			window_unfocused = FALSE;
 			look_at_clipboard = TRUE;
 #ifndef HALO_ANDROID
 			if (!input_state.mouse_released && !input_state.ui_pointer)
