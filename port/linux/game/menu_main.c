@@ -47,6 +47,7 @@ void ui_widget_port_screen_row_focus(short index);
 boolean ui_widget_port_screen_press(short button);
 long ui_widget_port_active_screen_tag(void);
 boolean main_menu_screen_is_active(void);
+void attract_mode_reset_timer(void);
 void main_version_box_drawn(void);
 boolean pc_menu_konami_event(boolean button, short index, short value);
 void pc_menu_konami_keys(void);
@@ -209,6 +210,9 @@ static void main_pointer(
 	{
 		menu_main.pointer_x = pointer->x;
 		menu_main.pointer_y = pointer->y;
+		/* (the mouse moving is the player here, as a button is: attract
+		mode's countdown from the start) */
+		attract_mode_reset_timer();
 		row = row_at(pointer->x, pointer->y, count);
 		if (row != NONE && row != ui_widget_port_screen_row_focused())
 		{
