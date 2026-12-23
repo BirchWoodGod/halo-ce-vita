@@ -1090,7 +1090,7 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 	if (*config_string("debug.gpu_debug_expression"))
 		xgpu_text_append(&text, "\tresult = vec4(vec3(%s), 1.0);\n", config_string("debug.gpu_debug_expression"));
 #ifdef HALO_HALO2
-	/* (rfix7, a test) HALO_H3_MODEL_DEBUG_EXPR: a Halo 3 level's model draws only (the light-at-a-quarter ones, rfix6's
+	/* (a test) HALO_H3_MODEL_DEBUG_EXPR: a Halo 3 level's model draws only (the light-at-a-quarter ones, the float frame's
 	tag) - their output replaced by the expression (then times 4 as theirs is) */
 	else if (key->hdr == NUMBER_OF_XGPU_HDR_TAGS && getenv("HALO_H3_MODEL_DEBUG_EXPR") && *getenv("HALO_H3_MODEL_DEBUG_EXPR"))
 		xgpu_text_append(&text, "\tresult = vec4(vec3(%s), 1.0);\n", getenv("HALO_H3_MODEL_DEBUG_EXPR"));
@@ -1121,7 +1121,7 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		xgpu_text_append(&text, "\tfragment_color.rgb = hdr_glow(fragment_color.rgb, " XGPU_HDR_LIGHT_KNEE ", "
 			XGPU_HDR_LIGHT_CEILING ");\n");
 #ifdef HALO_HALO2
-	/* (rfix6: a Halo 3 level's model drawn with its light at a quarter, into the float frame - RL-4, not capped;
+	/* (a Halo 3 level's model drawn with its light at a quarter, into the float frame, not capped;
 	the tag after xgpu_tone_map.h's, d3d8_gl.c's h3 model scale) */
 	else if (key->hdr == NUMBER_OF_XGPU_HDR_TAGS)
 		xgpu_text_append(&text, "\tfragment_color.rgb *= 4.0;\n");

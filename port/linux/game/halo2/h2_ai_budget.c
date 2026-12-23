@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked BUD-n here were
+/* Not yet confirmed against the original game. The two rules below were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  BUD-1 the perception slice: 5 actors a tick past a rotating cursor get the
+this port on the retail maps.
+  1. the perception slice: 5 actors a tick past a rotating cursor get the
         full prop status update (line of sight); others' prop timers keep
         growing, the focused prop sampled every tick. Observe: how long each
         of a crowd of actors takes to notice a player stepping into view, in
         MCC against here (Cairo's hangar fight).
-  BUD-2 the service slots: two counters per actor, +1 a tick, the slot given
+  2. the service slots: two counters per actor, +1 a tick, the slot given
         to the one beating the last tick's highest and 0.5 s; the first
         gates moves and firing position searches, the second the tracked
         props' re-picking. Observe: actors' reaction times to a new threat
@@ -16,7 +16,7 @@ this port on the owner's maps.
 
 /* Halo 2's per-tick AI scheduling, on a Halo 2 level.
 
-Halo 2's actor update loop (BUD-1) gives its PERCEPTION SLICE to 5 actors a tick: each
+Halo 2's actor update loop (rule 1) gives its PERCEPTION SLICE to 5 actors a tick: each
 tick every active actor's slice flag is cleared, then the next 5 actors past
 a rotating cursor get it, wrapping round the list (5 or fewer actors: all of
 them, every tick). The prop loop does the
@@ -25,7 +25,7 @@ cost in a big fight - only on the actor's slice tick; the prop wait timers
 keep growing meanwhile, and the prop the actor is focused on has its
 position sampled every tick regardless.
 
-Its highest-waiting service slot (BUD-2) is Halo CE's rule twice over:
+Its highest-waiting service slot (rule 2) is Halo CE's rule twice over:
 two counters per actor, each up by 1 a tick (no +3 for a charging or
 leaping actor, as CE has), the slot given to the actor whose counter beats
 the last tick's highest losing counter and 0.5 s (CE's > 15 ticks). The
@@ -50,9 +50,9 @@ HALO_H2_AI_BUDGET=0: the old behaviour. */
 
 enum
 {
-	/* (BUD-1: 5 actors a tick) */
+	/* (rule 1: 5 actors a tick) */
 	AI_BUDGET_PERCEPTION_SLICE_ACTORS = 5,
-	/* (BUD-2: ticks * rate > 0.5 s) */
+	/* (rule 2: ticks * rate > 0.5 s) */
 	AI_BUDGET_SLOT_TICKS = 15,
 };
 
@@ -120,7 +120,7 @@ static long budget_count;
 void h2_ai_budget_tick_begin(
 	void)
 {
-	/* (BUD-2: the counters' thresholds move on, the slot is free) */
+	/* (rule 2: the counters' thresholds move on, the slot is free) */
 	budget_slot_last_highest = budget_slot_current_highest;
 	budget_slot_current_highest = 0;
 	budget_slot_given_this_tick = FALSE;
@@ -151,7 +151,7 @@ void h2_ai_budget_tick_assign(
 	iterator walks encounter by encounter, each one's own list - the cursor
 	below counts on index order: without it the same 5 actors past the
 	cursor took every slice and the rest never refreshed a prop status
-	again - 05a ledge Grunts' player props frozen 30 s, audit5 pt-2) */
+	again - 05a ledge Grunts' player props frozen 30 s) */
 	for (i = 1; i < count; i++)
 	{
 		long key = budget_indices[i], j = i - 1;
@@ -205,7 +205,7 @@ boolean h2_ai_budget_prop_slot(
 
 	if (!entry)
 		return TRUE;
-	/* (BUD-2's second counter: +1 a tick; the highest past the last
+	/* (rule 2's second counter: +1 a tick; the highest past the last
 	tick's highest and 0.5 s takes the slot) */
 	if (entry->slot_counter < SHORT_MAX)
 		entry->slot_counter++;

@@ -3,7 +3,7 @@
 	own engine (source/, port/linux/src) that Halo 2 mode's units call and this
 	engine does not have yet. Each does nothing and answers zero, so the mode
 	builds and loads; the ones a Halo 2 level needs to play as Ark plays it are
-	ported for real one by one (PLAN-next lists them by subsystem, H1-H9).
+	ported for real one by one (a plan lists them by subsystem).
 	Generated from Ark's definitions (their signatures as Ark has them):
 	tools: arkfork-out/tools/stubgen.py. */
 
@@ -135,7 +135,7 @@ void halo_stall_note(const char *what, unsigned long a, unsigned long b)
 	(void)b;
 }
 
-/* (port/linux/game/dual_wield.c: dual_wield_units_ever, h2_dual_wield.c since h2-build9) */
+/* (port/linux/game/dual_wield.c: dual_wield_units_ever, now in h2_dual_wield.c) */
 
 /* (source/units/units.c) */
 
@@ -161,7 +161,7 @@ void* platform_contiguous_side_alloc(unsigned long size, unsigned long alignment
 /* (source/objects/objects.c) */
 unsigned long object_node_compute_census[2];
 
-/* (port/linux/game/dual_wield.c: dual_wield_left_weapon, h2_dual_wield.c since h2-build9 - this stub answered 0, not NONE) */
+/* (port/linux/game/dual_wield.c: dual_wield_left_weapon, now in h2_dual_wield.c - this stub answered 0, not NONE) */
 
 /* (port/linux/game/custom_edition_cache.c) */
 boolean custom_edition_cache_packs_allowed(unsigned long first_offset)
@@ -386,7 +386,7 @@ size_t fsb_celt_decoder_bytes(int channels)
 	return 0;
 }
 
-/* (emblem_net_player: h2_emblem_net.c, menu round 4) */
+/* (emblem_net_player: h2_emblem_net.c) */
 
 /* (port/linux/game/custom_edition_geometry.c) */
 void custom_edition_part_palette_add(struct vertex_buffer const *vertex_buffer, byte const *nodes, short node_count)
@@ -425,9 +425,9 @@ real weapon_illumination_get(long weapon_index)
 	return 0.0f;
 }
 
-/* (source/sound/game_sound.c) unspatialized_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
+/* (source/sound/game_sound.c) unspatialized_impulse_sound_new_gain: now game_sound.c's own (a HALO2 line) */
 
-/* (source/sound/game_sound.c) unattached_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
+/* (source/sound/game_sound.c) unattached_impulse_sound_new_gain: now game_sound.c's own (a HALO2 line) */
 
 /* (port/linux/game/tag_validate.c) */
 void tag_validate_reserve_after_tags(unsigned long bytes)
@@ -446,7 +446,7 @@ boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_o
 {
 	/* (port, Halo 2 mode for now: a pack the builder made from the player's
 	files is not checked here; the level made from it is, as every map is, as
-	it loads - Ark's pack check is a later hook, PLAN-next) */
+	it loads - Ark's pack check is a later hook, planned) */
 	(void)tag_header; (void)size; (void)file_offset; (void)file_size; (void)name;
 	if (corrections)
 		*corrections = 0;
@@ -662,7 +662,7 @@ unsigned long platform_contiguous_block_size(const void *address)
 
 /* (source/physics/physics.c) */
 
-/* (source/sound/game_sound.c) object_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
+/* (source/sound/game_sound.c) object_impulse_sound_new_gain: now game_sound.c's own (a HALO2 line) */
 
 /* (port/linux/game/network_coop.c) */
 void network_coop_names_log(char const *who)
@@ -776,7 +776,7 @@ real game_loading_screen_h2_origin(void)
 /* (source/game/game_engine.c) */
 long game_engine_time_left_seconds(void)
 {
-	/* (h2-bugfix1, bugs.md H-06: the stand-in's 0 drew the Halo 2 HUD's game clock ":00" all match; the gametype's
+	/* (the stand-in's 0 drew the Halo 2 HUD's game clock ":00" all match; the gametype's
 	time limit's seconds left now, as game_engine.c's own timer reads them - its minutes less the game's time -,
 	NONE where it has none; HALO_H2_GAME_CLOCK=0: 0, as before) */
 	struct game_variant_options;
@@ -836,7 +836,7 @@ boolean field_of_view_level_aspect_enabled(void)
 /* (port/linux/game/field_of_view.c) */
 short field_of_view_h3_reticle_pixels(short local_player_index, short half_height)
 {
-	/* (rfix2: the first-person view's lowered reticle, h3_frame.c) */
+	/* (the first-person view's lowered reticle, h3_frame.c) */
 	short h3_first_person_reticle_pixels(short local_player_index, short half_height);
 
 	return h3_first_person_reticle_pixels(local_player_index, half_height);

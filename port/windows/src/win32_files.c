@@ -266,6 +266,13 @@ int posix_sync(int descriptor)
 	return _commit(descriptor);
 }
 
+int posix_stream_owner_only(void *stream)
+{
+	/* (a file's access is its folder's here, not a mode) */
+	(void)stream;
+	return 0;
+}
+
 int posix_replace_file(const char *from, const char *to)
 {
 	int attempt;

@@ -3,9 +3,10 @@ HALT_SCREEN.C
 
 The halt screen in the menus' look (halt_screen.h): the facts on the
 Guide's glass panel over the setup screen's backdrop, and a row of ways out
-under them. The left and right arrows (or the d-pad, or the left stick)
-pick one; Enter, Space or A takes it. A button held as the game stopped
-counts only once let go of, so a press meant for the game takes nothing.
+under them. The arrows (or the d-pad, or the left stick) pick one; Enter,
+Space or A takes it, and B goes to QUIT. The mouse picks the one it is moved
+over, and a click takes it. A button held as the game stopped counts only
+once let go of, so a press meant for the game takes nothing.
 */
 
 #include "cseries.h"
@@ -21,6 +22,7 @@ counts only once let go of, so a press meant for the game takes nothing.
 #include "../src/launcher.h"
 #include "../src/port_folders.h"
 #include "halt_screen.h"
+#include "halo_ui_pointer.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -55,7 +57,7 @@ static char const *const halt_way_words[NUMBER_OF_HALT_WAYS] =
 {
 	"RESTART",
 	"SEND MY LOGS",
-	"OPEN LOG FOLDER",
+	"OPEN LOGS FOLDER",
 	"QUIT",
 };
 
@@ -71,6 +73,8 @@ static struct
 	int sending;
 	char status[192];
 	int status_bad;
+	/* where the ways were drawn last frame, for the mouse */
+	float way_x[NUMBER_OF_HALT_WAYS], way_y, way_width, way_height;
 } halt_screen;
 
 /* ---------- private code */
@@ -160,12 +164,47 @@ static void input_read(void)
 	unsigned int pressed = held & ~halt_screen.held;
 
 	halt_screen.held = held;
-	if (pressed & GUIDE_INPUT_LEFT)
+	if (pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_UP))
 		halt_screen.selected = (halt_screen.selected + halt_screen.way_count - 1) % halt_screen.way_count;
-	if (pressed & GUIDE_INPUT_RIGHT)
+	if (pressed & (GUIDE_INPUT_RIGHT | GUIDE_INPUT_DOWN))
 		halt_screen.selected = (halt_screen.selected + 1) % halt_screen.way_count;
+	/* (B: to QUIT, the last of them, which A then takes) */
+	if (pressed & GUIDE_INPUT_B)
+		halt_screen.selected = halt_screen.way_count - 1;
 	if (pressed & GUIDE_INPUT_A)
 		way_take(halt_screen.ways[halt_screen.selected]);
+}
+
+/* the way drawn at a point of the menus' 640x480 (-1: none) */
+static int way_at(float x, float y)
+{
+	int index;
+
+	if (halt_screen.way_width <= 0 || y < halt_screen.way_y || y >= halt_screen.way_y + halt_screen.way_height)
+		return -1;
+	for (index = 0; index < halt_screen.way_count; index++)
+	{
+		if (x >= halt_screen.way_x[index] && x < halt_screen.way_x[index] + halt_screen.way_width)
+			return index;
+	}
+	return -1;
+}
+
+/* the mouse: the way it is moved over is picked, and a click on one takes it */
+static void pointer_read(void)
+{
+	struct halo_ui_pointer pointer;
+	int way;
+
+	if (!halo_ui_pointer_update(1, &pointer))
+		return;
+	if (pointer.moved && (way = way_at((float)pointer.x, (float)pointer.y)) >= 0)
+		halt_screen.selected = way;
+	if (pointer.left_clicks && (way = way_at((float)pointer.click_x, (float)pointer.click_y)) >= 0)
+	{
+		halt_screen.selected = way;
+		way_take(halt_screen.ways[way]);
+	}
 }
 
 static void send_poll(void)
@@ -265,7 +304,8 @@ int halt_screen_choose(void)
 #ifdef HALO_LAUNCHER
 	halt_screen.ways[halt_screen.way_count++] = _halt_way_restart;
 #endif
-	halt_screen.ways[halt_screen.way_count++] = _halt_way_send;
+	if (log_send_available())
+		halt_screen.ways[halt_screen.way_count++] = _halt_way_send;
 	if (folder_offered())
 		halt_screen.ways[halt_screen.way_count++] = _halt_way_folder;
 	halt_screen.ways[halt_screen.way_count++] = _halt_way_quit;
@@ -281,12 +321,14 @@ void halt_screen_frame(struct halt_facts const *facts)
 {
 	const float left = 40, right = 600, padding = 20;
 	const float inner_left = left + padding, inner_width = right - left - 2 * padding;
-	const float label_width = 52, line_height = 12, button_height = 26, gap = 8;
+	const float label_width = 52, line_height = 12, button_height = 26, gap = 8, prompt_height = 12;
+	struct ui_style_prompt prompt = { UI_BUTTON_A, "ENTER", "SELECT" };
 	char lines[2][GUIDE_LAYOUT_LINE_SIZE];
 	float y, top, height, each, box_height;
 	int count, index, rows;
 
 	input_read();
+	pointer_read();
 	send_poll();
 	ui_style_clock(system_milliseconds());
 
@@ -296,7 +338,7 @@ void halt_screen_frame(struct halt_facts const *facts)
 	box_height = (float)(rows ? rows : 1) * line_height + 12;
 	/* (the panel as tall as what is in it, in the middle of the screen) */
 	height = padding + 26 + (float)count * 14 + (facts->place[0] ? line_height : 0) + gap + 2 * 13 + gap + 13 +
-		box_height + 14 + button_height + (halt_screen.status[0] ? 10 + line_height : 0) + padding;
+		box_height + 14 + button_height + (halt_screen.status[0] ? 10 + line_height : 0) + 10 + prompt_height + padding;
 	top = (480 - height) * 0.5f;
 
 	/* the setup screen's backdrop, past the 640x480 layout on a wide
@@ -308,7 +350,7 @@ void halt_screen_frame(struct halt_facts const *facts)
 	ui_style_panel(left, top, right - left, height, 1.0f);
 
 	y = top + padding;
-	ui_style_text(UI_TEXT_TITLE, inner_left, y, UI_ALIGN_LEFT, "The game stopped");
+	ui_style_text(UI_TEXT_TITLE, inner_left, y, UI_ALIGN_LEFT, "Chupathingy stopped");
 	y += 26;
 
 	/* what stopped it, and where */
@@ -361,16 +403,23 @@ void halt_screen_frame(struct halt_facts const *facts)
 	{
 		float x = inner_left + (float)index * (each + gap);
 
+		halt_screen.way_x[index] = x;
 		ui_style_row(x, y, each, button_height, index == halt_screen.selected);
 		ui_overlay_text(UI_FONT_MENU, 10.0f, x + each * 0.5f, y + (button_height - 10) * 0.5f, UI_ALIGN_CENTER,
 			0xFFFFFFFF, halt_way_words[halt_screen.ways[index]]);
 	}
+	halt_screen.way_y = y;
+	halt_screen.way_width = each;
+	halt_screen.way_height = button_height;
 	y += button_height + 10;
 	if (halt_screen.status[0])
 	{
 		text_fitted(halt_screen.status_bad ? UI_TEXT_WARNING : UI_TEXT_LINE, (left + right) * 0.5f, y, inner_width,
 			UI_ALIGN_CENTER, halt_screen.status);
+		y += line_height + 10;
 	}
+	/* the Guide's prompt, at the panel's right */
+	ui_style_prompts(right - padding, y, prompt_height, &prompt, 1, NULL, NULL);
 }
 
 #endif

@@ -43,6 +43,9 @@ the duration.
 | `sv_welcome [text\|off]` | Shows or sets the welcome: a server message each Chupathingy player gets in their chat as they join (the rest of the line, quotes optional; 127 characters at most). `off`: none. Saved in the settings file (`welcome`), in effect at once; `HALO_DEDICATED_WELCOME` in the environment wins over it. |
 | `sv_mute <player> [minutes]` | Stops passing on a player's chat lines, until they leave the game or for 1 to 1440 minutes. Their game is told ("You are muted"); server messages still reach them. In the audit file. |
 | `sv_unmute <player>` | Passes a muted player's chat lines on again. |
+| `sv_op <player>` | Makes a player an OP and gives them a code of their own, said in the answer only. From the control panel or its API alone: the console's answers are logged. Again for an OP: a new code, the old one no more. ([moderation.md](moderation.md#ops)) |
+| `sv_deop <#number\|name\|player>` | Takes an OP out of `ops.txt`: their number in `sv_ops`, their name, or a player in the game. |
+| `sv_ops` | The OPs in `ops.txt`, and who is signed in. |
 | `sv_team <player> <red\|blue>` | In a team game, moves the player to that team: their unit dies as nobody's kill (no death, suicide or penalty is counted) and they respawn on the new team, as changing teams from the pause menu does, whatever `team_change` says. Never the last player of a team (that would end the game). A Chupathingy player is told an admin moved them. In the audit file. |
 | `sv_kick <player> [reason]` | Drops the player, and every other player on their machine (split screen). They see "game closed" and may join again; a Chupathingy game is told the reason first. |
 | `sv_ban <player> [duration] [reason]` | Drops the player and keeps their machine out: for ever, or for a while (`30m`, `2h`, `7d`, `1w`, `1d12h`; a bare number is minutes). Every player in the game is told. bans.txt's reason says by whom, how long and why. |

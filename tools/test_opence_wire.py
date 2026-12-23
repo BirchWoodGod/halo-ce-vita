@@ -152,6 +152,85 @@ int main(void)
 			!opence_wire_lobby_reply_read(entry, 5, &sent_at), "the answer");
 	}
 
+	/* the roster preview's datagrams (version 46): 254 bytes, the type
+	last; the places as OpenCE's 46 lays them out */
+	{
+		struct opence_wire_preview preview, back;
+		unsigned char packet[OPENCE_WIRE_PREVIEW_SIZE];
+		int i;
+
+		CHECK(OPENCE_WIRE_PREVIEW_SIZE == 254 && OPENCE_WIRE_PREVIEW_ROWS == 8, "the datagram's size and page");
+		memset(&preview, 0, sizeof(preview));
+		memset(packet, 0xAA, sizeof(packet));
+		for (i = 0; i < 8; i++)
+			preview.nonce[i] = (unsigned char)(i + 1);
+		preview.challenge[0] = 0x5C;
+		preview.minutes = 0x0102;
+		preview.rows[0].name[0] = 'A';
+		preview.rows[0].name[1] = 0x00E9;
+		preview.rows[0].ping = 85;
+		preview.rows[1].name[0] = 'B';
+		preview.rows[1].ping = -1;
+		preview.rows[1].blue = 1;
+		preview.rows[1].speaking = 1;
+		preview.first = 8;
+		preview.total = 10;
+		preview.red = 9;
+		preview.host = 0;
+		preview.version = 46;
+		preview.type = OPENCE_WIRE_PREVIEW_REPLY;
+		opence_wire_preview_write(packet, &preview);
+		CHECK(packet[0] == 0xAA && packet[1] == 0xAA, "the message header is the game's");
+		CHECK(packet[2] == 1 && packet[9] == 8 && packet[10] == 0x5C && packet[18] == 0x02 && packet[19] == 0x01,
+			"the nonce, the challenge and the minutes");
+		CHECK(packet[20] == 'A' && packet[21] == 0 && packet[22] == 0xE9 && packet[23] == 0 && packet[44] == 85 &&
+			packet[45] == 0 && packet[46] == 0 && packet[47] == 0, "the first row: a UTF-16 name, the round trip");
+		CHECK(packet[48] == 'B' && packet[72] == 0xFF && packet[73] == 0xFF && packet[74] == 1 && packet[75] == 1,
+			"the second row: not known, on Blue, talking");
+		CHECK(packet[244] == 8 && packet[245] == 10 && packet[246] == 9 && packet[247] == 0 && packet[252] == 46 &&
+			packet[253] == 127, "the tail: first, total, red, host row, version, type");
+		opence_wire_preview_read(packet, &back);
+		CHECK(!memcmp(&back, &preview, sizeof(back)), "and read back");
+		CHECK(opence_wire_preview_rows(&back) == 2, "two players on the second page");
+		CHECK(opence_wire_preview_reply_valid(&back, 1, 16), "a team game's page is taken");
+		CHECK(!opence_wire_preview_reply_valid(&back, 0, 16), "a page with Red counted is no free for all's");
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 9), "more players than the game takes");
+		back.rows[0].blue = 1;
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "Blue before Red is done");
+		back.rows[0].blue = 0;
+		back.rows[1].name[11] = 'x';
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "a name not ended");
+		back.rows[1].name[11] = 0;
+		back.rows[1].name[1] = 7;
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "a control character in a name");
+		back.rows[1].name[1] = 0;
+		back.host = 3;
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "a host row past the page's players");
+		back.host = 8;
+		back.percent = 50;
+		back.multiplier = 2;
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "a percent and a multiplier");
+		back.percent = 0;
+		CHECK(opence_wire_preview_reply_valid(&back, 1, 16), "a multiplier alone");
+		back.version = 45;
+		CHECK(!opence_wire_preview_reply_valid(&back, 1, 16), "another version");
+		/* the request */
+		memset(&preview, 0, sizeof(preview));
+		preview.type = OPENCE_WIRE_PREVIEW_REQUEST;
+		preview.version = 46;
+		preview.first = 16;
+		CHECK(!opence_wire_preview_request_valid(&preview), "a request without a nonce");
+		preview.nonce[7] = 1;
+		CHECK(opence_wire_preview_request_valid(&preview), "a request of the third page");
+		preview.first = 12;
+		CHECK(!opence_wire_preview_request_valid(&preview), "a page that starts mid-row");
+		preview.first = 128;
+		CHECK(!opence_wire_preview_request_valid(&preview), "a page past the players");
+		preview.first = 0;
+		preview.type = OPENCE_WIRE_PREVIEW_REPLY;
+		CHECK(!opence_wire_preview_request_valid(&preview), "a reply is no request");
+	}
+
 	/* King of the Hill with more than one hill (OpenCE's Multi-Hill, its
 	46's Headhunter): the plain state, or the plain state and 20 bytes of
 	hills; nothing else */
@@ -264,6 +343,37 @@ int main(void)
 		"a host of ours takes it");
 	CHECK(opence_wire_join_word_taken(45, 44, 1), "and a plain 45, refused later by the rule if it needs one");
 
+	/* OpenCE 46's shield look permission (1.1.0c, message 113): the header
+	(12 bytes, data, kind 113, one entry, a time), the value, 16 bits of 0 */
+	{
+		static const unsigned char look_good[12] = { 0xC8, 0x00, 113, 1, 0x10, 0x20, 0, 0, 1, 0, 0, 0 };
+		unsigned char look[12];
+		int allowed = -1;
+
+		CHECK(network_rules_shield_look_read(look_good, 12, 0, &allowed) && allowed == 1, "113: allowed");
+		memcpy(look, look_good, sizeof(look));
+		look[8] = 0;
+		allowed = -1;
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 0, "113: not allowed");
+		CHECK(!network_rules_shield_look_read(look_good, 12, 1, &allowed), "113 from a datagram: dropped");
+		CHECK(!network_rules_shield_look_read(look_good, 11, 0, &allowed), "113 of another size: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[8] = 2;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "113 saying 2: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[10] = 1;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "113 whose reserved half isn't 0: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[2] = NETWORK_RULES_SHIELD_EFFECTS_KIND;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "another kind: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[3] = 2;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "two entries: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[0] = 0xC4;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "not a data message: dropped");
+	}
+
 	printf("%d failures\n", failures);
 	return failures != 0;
 }
@@ -316,7 +426,25 @@ def test_every_host_reads_feature_bits():
     assert "opence_wire_host_reads_features" not in advertised
     handler = read("source/networking/network_server_message_handler.c")
     assert re.search(r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
-                     r"opence_wire_host_reads_features\(\),\s*opence_wire_host_lobby_status\(\)\)", handler)
+                     r"opence_wire_host_reads_features\(\),\s*opence_wire_host_lobby_status\(\)\s*\|\|\s*"
+                     r"opence_wire_host_answers_previews\(\)\)", handler)
+
+
+def test_hosts_answer_roster_previews():
+    """a host answers OpenCE's roster preview (126) of its game under way,
+    and says 0x10 then; a client takes the host's page (127) from datagrams"""
+    handler = read("source/networking/network_server_message_handler.c")
+    assert re.search(r"case OPENCE_WIRE_PREVIEW_REQUEST:\s*opence_wire_preview_answer\(server, source_address, message,",
+                     handler)
+    game = read("source/networking/opence_wire_game.c")
+    answers = re.search(r"int opence_wire_host_answers_previews\(void\)\s*\{(.*?)\n\}", game, re.S).group(1)
+    assert "network_game_server_playing(server)" in answers
+    answer = re.search(r"void opence_wire_preview_answer\(.*?\n\}", game, re.S).group(0)
+    for check in ("network_game_server_accepts_late_joins(server)", "source->port != NETWORK_GAME_CLIENT_PORT",
+                  "transport_is_nonce(request.nonce", "opence_wire_preview_allowed("):
+        assert check in answer, check
+    client = read("source/networking/network_client_message_handler.c")
+    assert re.search(r"== OPENCE_WIRE_PREVIEW_REPLY\)\s*\{\s*opence_wire_preview_receive\(", client)
 
 
 def test_only_operators_turn_hosting_on():
@@ -382,3 +510,20 @@ def test_king_reader_takes_the_hills_block():
     writer = king[king.index("long game_engine_king_write_network_state("):]
     writer = writer[:writer.index("\n}\n")]
     assert "OPENCE_WIRE_KING" not in writer and "return sizeof(king_globals);" in writer
+
+
+def test_shield_look_reaches_its_reader():
+    """a host's 113 goes to the reader before the unknown-kind path, and
+    each new game starts from 'not allowed'"""
+    source = read("port/linux/game/network_distributed.c")
+    look = source.index("if (header.type == NETWORK_RULES_SHIELD_LOOK_KIND)")
+    unknown = source.index("if (!distributed_kind_known(header.type))")
+    assert look < unknown
+    block = source[look:unknown]
+    assert "machine_index == NONE" in block and "_game_connection_network_client" in block
+    assert "network_connection_last_read_was_unreliable()" in block
+    assert "opence_wire_shield_look_heard(allowed)" in block
+    reset = source.index("distributed_shield_effects_heard = FALSE;\n\topence_wire_shield_look_new_game();")
+    assert reset > 0
+    rules = read("port/linux/game/network_rules.h")
+    assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)

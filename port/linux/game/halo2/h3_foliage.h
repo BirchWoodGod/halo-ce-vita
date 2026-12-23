@@ -1,9 +1,9 @@
 /*
-H3_FOLIAGE.H (h3-foliage1)
+H3_FOLIAGE.H
 
 A Halo 3 level's decorators - the grass tufts, ivy and bush clumps, ferns, leaf litter, vines, small rocks and rubbish
-each structure BSP scatters over its ground - drawn as Halo 3 draws them (work/spec/h3/render-foliage.md RF-1..RF-6,
-round 1): every set of the BSP, each placement's own mesh variant, place, turn, size and colour, faded and cut by its
+each structure BSP scatters over its ground - drawn as Halo 3 draws them (as the original game was seen to draw
+them): every set of the BSP, each placement's own mesh variant, place, turn, size and colour, faded and cut by its
 set's distances, alpha tested, instanced.
 
 Its parts:
@@ -14,8 +14,8 @@ Its parts:
 - h3_foliage_gl.inc (in d3d8_gl.c): the meshes and placements in GL buffers, one program, the draws.
 - h3_foliage_bgfx.inl (in d3d8_bgfx.inl): the same draws by bgfx, the meshes and placements in float textures.
 
-HALO_H3_FOLIAGE_ROUND1=0: none of it (rfix6's level: the four named sets baked as geometry, no fade). (rfix10, the rfix9
-audit's M2) rfix6's baked sets are also kept where this draw cannot run: no GL side (Vita, GXM), a GL without 4.5,
+HALO_H3_FOLIAGE_ROUND1=0: none of it (the earlier level: the four named sets baked as geometry, no fade). The earlier
+baked sets are also kept where this draw cannot run: no GL side (Vita, GXM), a GL without 4.5,
 or the frame pass off (HALO_H3_FRAME=0). Split screen draws them in every window.
 */
 
@@ -27,8 +27,8 @@ enum
 	H3_FOLIAGE_SLOTS = 32,             /* (a slot a structure BSP of the map) */
 	H3_FOLIAGE_MAXIMUM_SETS = 64,
 	H3_FOLIAGE_MAXIMUM_VARIANTS = 16,
-	H3_FOLIAGE_VERTEX_FLOATS = 8,      /* position xyz, texture coordinate uv; (render11, RF-6a) the mesh normal xyz (unit, 0 unknown) */
-	H3_FOLIAGE_INSTANCE_FLOATS = 12,   /* position xyz, size; orientation quaternion xyzw (unit); 1 1 1, weight (rfix10) */
+	H3_FOLIAGE_VERTEX_FLOATS = 8,      /* position xyz, texture coordinate uv; the mesh normal xyz (unit, 0 unknown) */
+	H3_FOLIAGE_INSTANCE_FLOATS = 12,   /* position xyz, size; orientation quaternion xyzw (unit); 1 1 1, weight */
 };
 
 /* the set's render shader (the decorator set's own field) */
@@ -53,7 +53,7 @@ struct halo_h3_foliage_draw
 /* a set as the GL side draws it */
 struct halo_h3_foliage_set
 {
-	int texture_id;                    /* (the rfix4 store's texture id, its generation the frame's; -1: none) */
+	int texture_id;                    /* (the texture store's texture id, its generation the frame's; -1: none) */
 	int texture_linear;                /* 1: the texture read as linear light (an sRGB / linear map), 0: about gamma 2 (the 360's curve) */
 	int two_sided;
 	int shader;
@@ -67,14 +67,14 @@ struct halo_h3_foliage_frame
 {
 	int slot;
 	unsigned long generation;          /* (the slot's data's: a new one is uploaded again) */
-	unsigned long texture_generation;  /* (the rfix4 store's) */
+	unsigned long texture_generation;  /* (the texture store's) */
 	float world_to_clip[16];           /* (row r at r x 4, as modern_lighting_scene.c makes it: D3D clip = M p) */
 	float camera[3];
-	float fade_factor;                 /* (1.274: render-foliage RF-3) */
+	float fade_factor;                 /* (1.274, as Halo 3's) */
 	float sun[3];                      /* (toward the sun) */
-	float sun_colour[3];               /* (render11, RF-6a: the sun sets' sun colour - INFERRED source, Q-R11-1) */
-	float bake_exposure;               /* (rfix10: the level's lightmap's - the frame holds the root of light x it) */
-	float display_scale;               /* (rfix10: 1 with the frame pass, 0.5 without - split screen) */
+	float sun_colour[3];               /* (the sun sets' sun colour - inferred source, not yet confirmed) */
+	float bake_exposure;               /* (the level's lightmap's - the frame holds the root of light x it) */
+	float display_scale;               /* (1 with the frame pass, 0.5 without - split screen) */
 	int debug;
 	int front_clockwise;               /* (one-sided sets: which winding faces out) */
 	int set_count;
@@ -84,7 +84,7 @@ struct halo_h3_foliage_frame
 	long vertex_count;
 	float const *instances;
 	long instance_count;
-	/* each placement's baked light (rgb, linear: render-foliage RF-2 / A3), uploaded when light_serial is new */
+	/* each placement's baked light (rgb, linear, as Halo 3's), uploaded when light_serial is new */
 	float const *light;
 	unsigned long light_serial;
 	int draw_count;
@@ -95,13 +95,13 @@ struct halo_h3_foliage_frame
 extern void (*halo_h3_foliage_draw)(struct halo_h3_foliage_frame const *frame);
 /* (d3d8_gl.c) every slot's GL buffers let go */
 extern void (*halo_h3_foliage_release)(void);
-/* (rfix10, d3d8_gl.c, NULL elsewhere) whether the GL side can draw at all: a 4.5 core context (not the legacy path) */
+/* (d3d8_gl.c, NULL elsewhere) whether the GL side can draw at all: a 4.5 core context (not the legacy path) */
 extern int (*halo_h3_foliage_capable)(void);
 
-/* (h3_foliage.c) whether the round is on: HALO_H3_FOLIAGE_ROUND1 (1) */
+/* (h3_foliage.c) whether the instanced decorators are on: HALO_H3_FOLIAGE_ROUND1 (1) */
 int h3_foliage_round1(void);
-/* (rfix10, h3_foliage.c; the rfix9 audit's M2) whether the instanced draw can run for a level made now: the round on,
-the GL side there and able, the frame pass on, one window. FALSE: the make keeps rfix6's baked decorators */
+/* (h3_foliage.c) whether the instanced draw can run for a level made now: the switch on,
+the GL side there and able, the frame pass on, one window. FALSE: the make keeps the earlier baked decorators */
 int h3_foliage_draw_possible(void);
 
 /* (h3_foliage_make.inc, the engine's frame) the view: draws what it sees. Called by h3_foliage.c */

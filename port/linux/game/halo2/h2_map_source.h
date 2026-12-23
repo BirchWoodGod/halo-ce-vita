@@ -118,7 +118,7 @@ struct h2_map_layout
 	/* a render model section's node map (its section data's resource whose
 	primary offset this is: a skinned or rigid boned vertex's node numbers
 	the section's own, this map's entries the model's): the Xbox's 0x64,
-	MCC's 0x68 (work/h2-xbox/tools: 1050 of zanzibar.map's 1108 Xbox
+	MCC's 0x68 (measured: 1050 of zanzibar.map's 1108 Xbox
 	sections carry one at 0x64, none at 0x68) */
 	unsigned short section_node_map;
 };

@@ -1,17 +1,17 @@
 /*
-H3_FOLIAGE.C (h3-foliage1) - a Halo 3 level's decorators: the engine's side (h3_foliage.h).
+H3_FOLIAGE.C - a Halo 3 level's decorators: the engine's side (h3_foliage.h).
 
 Each frame of the player's window, after the level's opaque surfaces and before its transparent ones (render.c,
 HALO3_HOOK_FOLIAGE): the view (the world-to-clip matrix the vertex shaders are given, as modern_lighting_scene.c makes
 it; its six planes; the camera), the sun of the level's atmosphere, handed to h3_foliage_make.inc's
 h3_foliage_level_frame, which culls the BSP's decorator groups and draws them (h3_foliage_gl.inc).
 
-The light at a placement (render-foliage RF-2 / RF-6, rfix10 from the 12-14 answers A1/A3): its own baked light, read at
+The light at a placement: its own baked light, read at
 the make from its bytes (no lightmap is read); here only the bake's exposure is handed on, the frame holding the root of
 light x it. Read only: nothing here writes the game's state.
 
 Only where the frame pass draws (h3_frame_pass_drawing: a float frame, one window) and on a Halo 3 level.
-HALO_H3_FOLIAGE_ROUND1=0: nothing drawn here (and the make keeps rfix6's decorators). (rfix10, M2) The make keeps them too
+HALO_H3_FOLIAGE_ROUND1=0: nothing drawn here (and the make keeps the older decorators). The make keeps them too
 when h3_foliage_draw_possible says this draw cannot run.
 */
 
@@ -51,7 +51,7 @@ boolean halo3_mode_active(void);
 int h3_frame_pass_drawing(void);
 int h3_frame_enabled(void);
 
-/* (rfix10, M2) the window count is not known yet when a level is made (the local players are made after it), so split
+/* the window count is not known yet when a level is made (the local players are made after it), so split
 screen is drawn here too (h3_foliage_render: every window, its colour as the level's there) and only the frame pass's
 switch decides with the GL side */
 int h3_foliage_draw_possible(void)
@@ -132,10 +132,10 @@ void h3_foliage_render(int primary)
 		}
 		else
 			view.sun[2] = 1.0f;
-		/* (render11, RF-6a: the sun sets' sun colour - the level atmosphere's sun colour, its peak 1. INFERRED: RF-6a gives
+		/* (the sun sets' sun colour - the level atmosphere's sun colour, its peak 1. Inferred: the measured rules give
 		The Ark's constant (0.844 0.722 0.571, toward -0.455 0.542 0.707) but not where the program's constant comes from -
-		questions.md Q-R11-1. render11 audit M4: off by default until Q-R11-1 is answered (the atmosphere's sun is 83 degrees
-		from RF-6a's on The Ark); HALO_H3_FOLIAGE_SUN_LIGHT=1: on) */
+		not yet known. Off by default until that is confirmed (the atmosphere's sun is 83 degrees
+		from the measured one on The Ark); HALO_H3_FOLIAGE_SUN_LIGHT=1: on) */
 		{
 			float most = 0.0f;
 
@@ -147,7 +147,7 @@ void h3_foliage_render(int primary)
 					f->level.sun_intensity[k] / most : 0.0f;
 		}
 		view.bake_exposure = f && f->valid && f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
-		/* (rfix10, M2: split screen - no frame pass, so no doubling texture pass either: a level texel shows at half the
+		/* (split screen - no frame pass, so no doubling texture pass either: a level texel shows at half the
 		root the pass would take back to light; the decorators the same) */
 		view.display_scale = h3_frame_pass_drawing() ? 1.0f : 0.5f;
 	}

@@ -99,4 +99,14 @@ void mod_sounds_tags_unloaded(void);
 read at once into buffer */
 boolean mod_sounds_read(struct sound_permutation const *permutation, void *buffer);
 
+/* ---------- prototypes/MOD_HUD_PICTURES.C */
+
+/* the map's HUD bitmaps a mod has a high-res picture of (name.hires.png),
+found again (or, remove_all, none): how many */
+long mod_hud_pictures_update(boolean remove_all);
+/* (the platform layer's: port/linux/src/hud_hires.c) the mods' file of the
+picture of the HUD bitmap whose pixels are at address (as the texture cache
+has them) with this size, or NONE */
+long mod_hud_picture_at(unsigned long address, long width, long height);
+
 #endif

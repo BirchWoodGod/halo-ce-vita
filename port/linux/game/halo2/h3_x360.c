@@ -3,7 +3,7 @@ H3_X360.C
 
 The Xbox 360's Halo 3 maps read as MCC's (h3_x360.h).
 
-What the 360 file is (the owner's retail disc, build 11855, read with
+What the 360 file is (the retail disc, build 11855, read with
 a local inspector of the file, and Assembly's Halo 3 layouts, a reference):
 - the header (0x3000 bytes, big-endian): 'head', version 11, the file's size
   at 8, the index's address at 0x10, the build at 0x11C, the string ids'
@@ -147,7 +147,7 @@ H3X_ALIGN static void swap4_copy(unsigned char *o, unsigned char const *i, unsig
 /* a collision BSP's 3D node: one 64-bit value - its plane the low 16 bits,
 its back child the 24 above, its front child the top 24 -, stored whole,
 big-endian on the 360 (its bytes: front, back, plane), little-endian in MCC
-(plane, back, front; h3_level.c). Checked on the owner's Guardian: the
+(plane, back, front; h3_level.c). Checked on the retail Guardian: the
 scenario's spawn points land in the BSP's leaves read this way, in solid
 read with the children the other way round.
 Assembly's Halo 3 plugin names the first three bytes the back child */
@@ -347,7 +347,7 @@ H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scena
 		memcpy(v, e + 0x10, 4);
 		/* (a constant of the object types - object, unit, vehicle, weapon,
 		device, scenery, effect scenery: 0x41..0x47, four bytes - is the
-		object name's index, a 16-bit word, then 0xFFFF on the owner's disc:
+		object name's index, a 16-bit word, then 0xFFFF on the retail disc:
 		two 16-bit words, so the index is the low word as an object name's is.
 		Read as one 32-bit word it was the high word, and every script call
 		naming a door, switch or object by name read 0xFFFF) */
@@ -734,15 +734,15 @@ H3X_ALIGN static unsigned long tiled_offset(unsigned long x, unsigned long y, un
 
 /* the whole 32 x 32 block tiles' bytes: a tiled level's stride where several lie one after another (a 360 cube's
 faces, a fake lightmap's slices, a ripple pattern's) - see h3x_tiled_extent for the bytes one level reaches.
-(Integration build: the campaign branch's round 3 had made this function the extent itself, while the main menu and
-the base branch kept it the whole tiles and added h3x_tiled_extent; with the campaign's reading, every stride above
+(This function is not the extent itself, which h3x_tiled_extent gives: taken as the extent,
+every stride above
 came out short - the main menu's 16 x 16 fake lightmap read one slice of eight, and its ground drew black) */
 H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
 {
 	return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
 }
 
-/* (round 3) the bytes the level's tiles reach: the furthest block's offset, not the whole 32 x 32 block tiles. A
+/* the bytes the level's tiles reach: the furthest block's offset, not the whole 32 x 32 block tiles. A
 level less than 32 blocks high (or wide) fills only part of its last tiles, and the 360 keeps it in no more:
 Floodgate's clouds_horizon_distant_color (512x32 DXT5) is 55296 bytes in its page, not 65536 - the whole tiles' size
 did not fit, the required page's bytes past its own (its mips, then other bitmaps') were read instead, and its clouds

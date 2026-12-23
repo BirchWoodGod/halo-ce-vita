@@ -28,7 +28,8 @@ def test_hint_set_before_sdl_init_on_android():
     hint = body.index('if (config_boolean("input.raw_hid"))')
     assert 'SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");' in body[hint:hint + 120]
     assert hint < body.index("SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD")
-    android = body.rindex("#ifdef HALO_ANDROID", 0, hint)
+    # (inside the Android block: both of its builds, 64-bit and 32-bit)
+    android = body.rindex("#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)", 0, hint)
     assert "#endif" not in body[android:hint]
 
 

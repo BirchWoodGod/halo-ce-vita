@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CIN-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  CIN-1 a device's track: the last track's root motion so far kept, its pose
+this port on the retail maps.
+  (1) a device's track: the last track's root motion so far kept, its pose
         blended out over the new track's interpolation seconds (each node's
         local pose). Observe: the missions' device scripts complete only so
-        (round 7: 03b's and 08b's Scarab walks); the blend itself, a
+        (03b's and 08b's Scarab walks); the blend itself, a
         Scarab's or an elevator's track change in MCC frames.
-  CIN-2 a device's overlay (the Scarab's main gun opening, firing, closing):
+  (2) a device's overlay (the Scarab's main gun opening, firing, closing):
         channel 1, its poses deltas over the track's - rotations multiplied,
         translations added (blend method 2) - at its own position. Observe:
         the Scarab's gun in 03b and 08b against MCC frames. */
@@ -69,7 +69,7 @@ camera's forward and its z axis to its up.
 
 #endif
 
-/* (perf/ce-floor-3) TRUE once a face, an emotion or an object animation was
+/* (speed) TRUE once a face, an emotion or an object animation was
 ever taken (the counts h2_cinematics_node_matrices tests are only raised by
 those three, below): objects.c calls it only from then on */
 boolean h2_cinematics_ever;
@@ -165,7 +165,7 @@ struct object_animation
 	never let go while the device is there) */
 	boolean device_driven;
 	/* (the track before it, blended out over the track's interpolation
-	seconds: each model node's local pose then - CIN-1) */
+	seconds: each model node's local pose then - rule 1) */
 	long blend_start, blend_ticks;
 	float (*blend_rotation)[4];
 	float (*blend_translation)[3];
@@ -173,7 +173,7 @@ struct object_animation
 	/* (a device's overlay track - device_set_overlay_track: 03b's Scarab's
 	main gun opening, firing, closing -: Halo 2's channel 1, its poses
 	deltas over the track's - rotations multiplied, translations added
-	(CIN-2, blend method 2) -, its frame the
+	(rule 2, blend method 2) -, its frame the
 	overlay's own position, device_animate_overlay's) */
 	struct track overlay;
 	short *overlay_map;
@@ -1386,7 +1386,7 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 	/* (its English record: the first, 8 into the element. The Xbox's
 	element is the eight bytes and one record - 0x2C; its data a resource of
 	the maps, the reference's top bits its file, not sounds_en.dat's. Read
-	off the owner's 01a: l01_0600_gun's extra info 53 is the element at
+	off the retail 01a: l01_0600_gun's extra info 53 is the element at
 	0x2C * 53 of block 10 (93 elements; the record's resource block at +0x18,
 	the gestalt's own tag id at +0x20, in every one; every element of 01a,
 	03a, 08b and 00a a 'hklb' block). Its blob, 748 bytes in 01a_tutorial.map,
@@ -1609,7 +1609,7 @@ H2_ALIGN static boolean face_sound_read_kept(struct h2_cache *cache, char const 
 	return read;
 }
 
-/* (perf/cairo-tick) the same switch: a speaker's phonemes overlay as
+/* (speed) the same switch: a speaker's phonemes overlay as
 h2_animation_decode_raw made it - the graph read whole and the animation
 decoded, on the tick, for every line - kept per (level, graph, animation):
 a level's speakers are a dozen graphs. The decode depends on those alone;
@@ -1773,7 +1773,7 @@ boolean h2_cinematics_face_start(long object_index, char const *sound_name)
 			memmove(&h2_faces.faces[0], &h2_faces.faces[1], sizeof(h2_faces.faces[0]) * (FACE_MAXIMUM - 1));
 			h2_faces.count--;
 		}
-		h2_cinematics_ever = TRUE; /* (perf/ce-floor-3: objects.c asks h2_cinematics_node_matrices only from now on) */
+		h2_cinematics_ever = TRUE; /* (objects.c asks h2_cinematics_node_matrices only from now on) */
 		face = &h2_faces.faces[h2_faces.count++];
 		memset(face, 0, sizeof(*face));
 	}
@@ -1787,7 +1787,7 @@ boolean h2_cinematics_face_start(long object_index, char const *sound_name)
 	{
 		/* (perf/cairo-tick, HALO_TICK_PROFILE=3) the face's parts timed (tick_detail.c) */
 		extern unsigned long long halo_tick_detail_begin(void);
-extern int halo_tick_detail_state; /* (perf/ce-floor) 0: no detail timing - no call */
+extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 		extern void halo_tick_detail_end(const char *name, unsigned long long started);
 		unsigned long long detail_at = (halo_tick_detail_state ? halo_tick_detail_begin() : 0ULL);
 		boolean read = jmad != NONE && face_sound_read_kept(cache, sound_name, permutation, face);
@@ -1816,7 +1816,7 @@ extern int halo_tick_detail_state; /* (perf/ce-floor) 0: no detail timing - no c
 	}
 	{
 		extern unsigned long long halo_tick_detail_begin(void);
-extern int halo_tick_detail_state; /* (perf/ce-floor) 0: no detail timing - no call */
+extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 		extern void halo_tick_detail_end(const char *name, unsigned long long started);
 		unsigned long long detail_at = (halo_tick_detail_state ? halo_tick_detail_begin() : 0ULL);
 		boolean decoded = phonemes != NONE && face_decode_kept(cache, jmad, phonemes, &face->poses, &sets, &face->node_count,
@@ -2087,7 +2087,7 @@ boolean h2_cinematics_emotion(long object_index, char const *name, real weight, 
 			memmove(&h2_emotions.emotions[0], &h2_emotions.emotions[1], sizeof(h2_emotions.emotions[0]) * (FACE_MAXIMUM - 1));
 			h2_emotions.count--;
 		}
-		h2_cinematics_ever = TRUE; /* (perf/ce-floor-3: objects.c asks h2_cinematics_node_matrices only from now on) */
+		h2_cinematics_ever = TRUE; /* (objects.c asks h2_cinematics_node_matrices only from now on) */
 		e = &h2_emotions.emotions[h2_emotions.count++];
 		memset(e, 0, sizeof(*e));
 		e->object_index = NONE;
@@ -2439,7 +2439,7 @@ boolean h2_cinematics_camera_frame(real_point3d *position, real_vector3d *forwar
 		degrees = 89.0f;
 	/* (this engine's wide view adds side strips to 4:3's, Hor+; MCC's scene
 	keeps 4:3's width across the wide screen: its Chief and pilots 4/3 the
-	size of ours, footage mcc-h2-campaign-20261025 at 03a's scenes. While a
+	size of ours, MCC campaign footage of 03a's scenes. While a
 	cinematic runs every Halo 2 view spans its field of view across the whole
 	screen's width, as the Xbox's (field_of_view.c
 	field_of_view_level_aspect_scale, the screen's own shape); with that off
@@ -2502,7 +2502,7 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 	{
 		if (h2_cine.object_count >= MAXIMUM_OBJECT_ANIMATIONS)
 			return 0;
-		h2_cinematics_ever = TRUE; /* (perf/ce-floor-3: objects.c asks h2_cinematics_node_matrices only from now on) */
+		h2_cinematics_ever = TRUE; /* (objects.c asks h2_cinematics_node_matrices only from now on) */
 		animation = &h2_cine.objects[h2_cine.object_count++];
 		memset(animation, 0, sizeof(*animation));
 	}
@@ -2779,7 +2779,7 @@ static int pending_overlay_find(long device_index, boolean make)
 	return free_slot;
 }
 
-/* (device_set_position_track, CIN-1) a
+/* (device_set_position_track, rule 1) a
 device's track - an animation of its graph by name - played at its
 position from now on: the last track's root motion so far kept (the
 device moved by it, as Halo 2 moves the object by its root's way from
@@ -2789,7 +2789,8 @@ then plays "default" - this engine's device keeps its pose) */
 boolean h2_cinematics_device_track(long device_index, char const *name, real interpolation_seconds)
 {
 	struct object_animation *a = object_animation_find(device_index), *b;
-	struct place anchor;
+	struct place anchor, moved;
+	boolean have_moved = FALSE;
 	float (*rotation)[4] = NULL;
 	float (*translation)[3] = NULL;
 	short blend_count = 0;
@@ -2816,12 +2817,13 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 		object_place(device_index, &a->anchor);
 	if (a && a->device_driven && a->track.frame_count > 0)
 	{
-		struct place inverse, moved;
+		struct place inverse;
 		long frame = animation_frame(a);
 
 		place_inverse(track_place(&a->track, 0), &inverse);
 		place_compose(&a->anchor, track_place(&a->track, frame), &moved);
 		place_compose(&moved, &inverse, &anchor);
+		have_moved = TRUE;
 		/* (the last track's local poses now, its nodes by the model's) */
 		if (a->node_map && interpolation_seconds > 0.0f)
 		{
@@ -2871,6 +2873,26 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 			platform_log("h2 cinematics: device track %s: not in its graph", name);
 		return FALSE;
 	}
+	/* (the new track's first frame where the last one's root is now: the
+	device under it is that place less the new track's own first root place,
+	not the last track's. 03b's Scarab: finale_enter's root starts a quarter
+	turn round and 14 units off its anchor, the walks' do not; less the last
+	track's first place, it turned 90 degrees the wrong way as it landed,
+	walked up the wrong street, climbed the buildings 110 units from the
+	overpass and walked out of the level, its riders erased as fallen out of
+	the world. Now it climbs off where the map's e23_scarab_start flag has it
+	(Bungie's test_scarab_boarding places it there): within 2 units, facing
+	the same way. The roots' heights differ too - walking 8.52, standing 9.42,
+	walking low 6.40 - and it jumped 1 to 2 units at each change of gait
+	(2 into the street under the bridges, as it walked low).
+	HALO_H2_DEVICE_ANCHOR_OLD=1: as before) */
+	if (have_moved && b->track.frame_count > 0 && !HALO_ENV_ONCE("HALO_H2_DEVICE_ANCHOR_OLD"))
+	{
+		struct place inverse;
+
+		place_inverse(track_place(&b->track, 0), &inverse);
+		place_compose(&moved, &inverse, &anchor);
+	}
 	b->anchor = anchor;
 	b->device_driven = TRUE;
 	/* (the device moved by the last track's motion: there now) */
@@ -2914,6 +2936,16 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 			m[0].position.x, m[0].position.y, m[0].position.z, count - 1, m[count - 1].position.x, m[count - 1].position.y, m[count - 1].position.z,
 			m[count - 1].up.i, m[count - 1].up.j, m[count - 1].up.k);
 	}
+	if (getenv("HALO_H2_DEVICE_LOG") && b->track.frame_count > 0)
+	{
+		struct place const *first = track_place(&b->track, 0);
+		struct place p0 = *first;
+		struct place const *last = track_place(&b->track, b->track.frame_count - 1);
+
+		platform_log("h2 cinematics: device %08lx track %s: root first %.2f %.2f %.2f fwd %.2f %.2f %.2f, last %.2f %.2f %.2f fwd %.2f %.2f %.2f",
+			(unsigned long)device_index, name, p0.position.x, p0.position.y, p0.position.z, p0.forward.i, p0.forward.j, p0.forward.k,
+			last->position.x, last->position.y, last->position.z, last->forward.i, last->forward.j, last->forward.k);
+	}
 	if (getenv("HALO_H2_DEVICE_LOG"))
 		platform_log("h2 cinematics: device %08lx track %s: %d frames, anchor %.2f %.2f %.2f fwd %.2f %.2f %.2f, blend %ld ticks",
 			(unsigned long)device_index, name, (int)b->track.frame_count, anchor.position.x, anchor.position.y, anchor.position.z,
@@ -2921,7 +2953,7 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 	return TRUE;
 }
 
-/* (device_set_overlay_track, CIN-2) a
+/* (device_set_overlay_track, rule 2) a
 device's overlay by name, at position 0 - its nodes the model's by name;
 FALSE: no such overlay, or the device plays no track to lay it over */
 boolean h2_cinematics_device_overlay(long device_index, char const *name)
@@ -3448,13 +3480,13 @@ H2_ALIGN static void face_pose_matrices(struct face const *face, struct emotion 
 	}
 }
 
-/* (render_nodes: perf/h2-render-nodes - the compute whose Halo 2 render-only
+/* (render_nodes: the compute whose Halo 2 render-only
 matrices the tick left to the render, h2_render_nodes.c; NULL: none) an
 object this poses has them made first, here: they are posed over */
 static void h2_cinematics_node_matrices_pose(long object_index, real_matrix4x3 *matrices, short matrix_count,
 	struct h2_render_nodes_compute *render_nodes);
 
-/* (perf/ce-floor-2) every object's node matrices ask (objects.c): with no
+/* (speed) every object's node matrices ask (objects.c): with no
 cutscene animating anything and no face or emotion loaded - a Halo CE
 level, always - the pose below finds nothing and returns; that answer
 first, without the call into its 7 KB (I-cache) and its large frame */

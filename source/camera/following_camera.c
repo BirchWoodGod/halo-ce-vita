@@ -211,7 +211,7 @@ void following_camera_update(
 		(camera_info.unit_index != camera->unit_index ||
 			camera_info.seat_index != camera->seat_index))
 	{
-		command->timer = 1.f; HALO2({ /* port: a Halo 3 driver's seat cuts to its chase camera (spec h3/vehicles.md V2-C5) */ boolean h3_chase_camera_cut(long unit_index); if (h3_chase_camera_cut(player_control_get_unit_index(controls->local_player_index))) command->timer = 0.f; })
+		command->timer = 1.f; HALO2({ /* port: a Halo 3 driver's seat cuts to its chase camera, as in the original game */ boolean h3_chase_camera_cut(long unit_index); if (h3_chase_camera_cut(player_control_get_unit_index(controls->local_player_index))) command->timer = 0.f; })
 	}
 	camera->unit_index = camera_info.unit_index;
 	camera->seat_index = camera_info.seat_index;
@@ -282,7 +282,7 @@ void following_camera_update(
 			(command->depth - 0.6f) * camera->distance_scale + 0.6f,
 			0.6f);
 
-		HALO2({ /* port: a Halo 3 driver's chase camera where the spec measured it (spec h3/vehicles.md V2-C1..V2-C3) */
+		HALO2({ /* port: a Halo 3 driver's chase camera where it was measured in the original game */
 			boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch, real yaw, real_point3d *position,
 				real_vector3d *offset, real *depth, real_vector3d *forward);
 			real h3_pitch = facing.pitch;

@@ -672,6 +672,16 @@ and unpacks them, and refuses to build when the snapshot grows again without
 a new footer version. A checkpoint whose extra state cannot be captured is
 not written at all, so a revert then starts the map over; the log says so.
 
+A map with more than the engine's 1,024 squads or 256 platoons (counted
+over its encounters when it loads) gets a larger array for whichever limit
+it passes, right below the MCC script threads in the same unused tail; the
+native arrays stay as they were for every other map. If the larger arrays
+don't fit there, the map is refused with a message instead of losing its
+late squads. Such a map's checkpoints use footer version 5: version 4's
+layout, with the payload CRC32 also covering both arrays' sizes and the
+arrays. It takes only version 5, and every other map takes versions 1 to 4.
+Unload puts the original arrays and bytes back.
+
 Campaign snapshots use the existing OpenCE host/client transport, authority
 checks and stale-tick filtering. They are sent only in MCC games; the native
 inventory and co-op message layouts are unchanged. Protocol version 27 is

@@ -26,7 +26,7 @@ The first time you start Chupathingy, it opens the setup screen on **MAPS**.
 3. Wait while it copies the maps. It needs about 2 GB of space.
 4. Go to **PLAY** and pick **PLAY**.
 
-With more than one way to play, such as SPV3 or Stubbs the Zombie, **PLAY** lists each one. **START WITH** picks the one the game starts with next time, or **ALWAYS ASK**.
+With more than one way to play, such as SPV3 or Stubbs the Zombie, **PLAY** lists each one. **START WITH** picks the one the game starts with next time, or **ASK EACH TIME**.
 
 Next time, the game starts straight away. To get back to the setup screen, hold **Shift** (or **Back** on a controller) while the game starts.
 

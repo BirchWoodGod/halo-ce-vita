@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked DLG-n here were
-taken from Halo 2 decompilations; their citations are gone and each rule
+/* Not yet confirmed against the original game. The rule listed here was
+taken from Halo 2 decompilations; their citations are gone and the rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  DLG-1 an actor in its retreat behaviour (flee, cower) says nothing under
+this port on the retail maps.
+  An actor in its retreat behaviour (flee, cower) says nothing under
         scream priority. Observe: the H2EK tag test's lone e1 Grunt,
         fleeing, said no newordr_fallback when its squad's order fell back
         (already observed); other lines under scream priority while fleeing.
 The rest of this file's rules are the tags' fields and the H2EK tag test's
-measured behaviour (dlg10-runs/NOTES.md): observations. */
+measured behaviour: observations. */
 
 /*
 H2_DIALOGUE.C
@@ -28,8 +28,8 @@ each type's range of patterns ("dialogue data") and the involuntary table
 panic - to the globals' vocalizations). A voice is a list of the same
 vocalization names, each with its sound tag or none.
 
-The rules here are what the tags' fields say and what the H2EK's engine was measured to do (the lane's
-notes, dlg10-runs/NOTES.md): an event finds its type's patterns; each
+The rules here are what the tags' fields say and what the H2EK's engine was measured to do (the H2EK's
+tag test, run as a program): an event finds its type's patterns; each
 pattern whose conditions hold names a speaker (the subject, the cause, a
 friend, an enemy, a peer or squad mate, the leader, the vehicle's crew)
 and a vocalization, which the speaker's voice must have (else its parent
@@ -106,7 +106,7 @@ enum
 	NAME_SIZE = 32,
 	/* how far a line carries to those who may answer or notice it */
 	HEARING_DISTANCE = 20,
-	/* the globals' blocks (NOTES.md: the MCC layout) */
+	/* the globals' blocks (MCC's layout) */
 	ADLG_VOCALIZATIONS = 0x00,
 	ADLG_PATTERNS = 0x08,
 	ADLG_DIALOGUE_DATA = 0x1C,
@@ -440,7 +440,7 @@ static struct
 	/* (each team's line playing: Halo 2's team-wide dialogue queue, team_queue_busy) */
 	struct { long unit_index, until; short priority; } team_line[16];
 	long team_dropped;
-	/* the lane's tunables (NOTES.md: measured against the H2EK) */
+	/* the tunables (measured against the H2EK) */
 	real minor_damage_chance;
 	real strike_chance;
 	real death_chance;
@@ -1448,7 +1448,7 @@ static boolean speaker_may(long unit_index, short vocalization, short *line, uns
 
 		if (status > v->max_combat_status && v->max_combat_status > 0)
 			return FALSE;
-		/* (DLG-1: an actor in its retreat behaviour (0x38 -
+		/* (the retreat rule: an actor in its retreat behaviour (0x38 -
 		flee, cower: this engine's flee action) says nothing under scream
 		priority (13: flee, cower, fear lines, deaths) - the H2EK's lone e1 Grunt,
 		fleeing, says no newordr_fallback when its squad's order falls back.
@@ -2160,7 +2160,7 @@ boolean h2_dialogue_damage(long unit_index, boolean died, boolean died_instantly
 		{
 			/* (Halo 2's minor damage chance, unit-minor-damage-chance: a minor hurt
 			grunts by chance - HALO_H2_DIALOGUE_MINOR_CHANCE, measured against the
-			H2EK's fights: NOTES.md) */
+			H2EK's fights) */
 			type = took_body_damage ? (unit->object.recent_body_damage >= 0.45f ? _h2_involuntary_pain_medium : _h2_involuntary_pain) :
 				_h2_involuntary_pain_shield;
 		}

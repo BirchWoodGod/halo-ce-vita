@@ -128,7 +128,7 @@ static int SDLCALL virtual_pad_thread(void *data)
 			SDL_Delay((Uint32)ms);
 		else if (!strcmp(verb, "waittick") && sscanf(line, "%*s %ld", &ms) == 1)
 		{
-			/* (build round 3: until the game's tick reaches N - a level's load time varies with the machine's load) */
+			/* (until the game's tick reaches N - a level's load time varies with the machine's load) */
 			long test_virtual_pad_game_tick(void);
 
 			while (test_virtual_pad_game_tick() < ms)
@@ -166,7 +166,7 @@ static int SDLCALL virtual_pad_thread(void *data)
 		}
 		else if ((!strcmp(verb, "down") || !strcmp(verb, "up")) && sscanf(line, "%*s %159s", what) == 1)
 		{
-			/* (build round 3: held until its "up", so a stick and buttons can be
+			/* (held until its "up", so a stick and buttons can be
 			down together - driving with LT, RB while moving) */
 			platform_log("virtual pad: %s %s", verb, what);
 			buttons_set(what, !strcmp(verb, "down"));
@@ -183,7 +183,7 @@ static int SDLCALL virtual_pad_thread(void *data)
 		else if (!strcmp(verb, "mark"))
 		{
 			platform_log("virtual pad: mark %s", line + 5);
-			/* (build round 3: "mark shot..." also saves the next frame to debug.screenshot_directory) */
+			/* ("mark shot..." also saves the next frame to debug.screenshot_directory) */
 			if (!strncmp(line + 5, "shot", 4))
 			{
 				void halo_test_screenshot(void);

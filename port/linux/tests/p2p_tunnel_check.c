@@ -191,11 +191,39 @@ static void check_pings_to_unanswered_addresses(void)
 	}
 }
 
+/* a chosen port the system won't give (under 1024 on Linux, or in use)
+leaves internet play on, on a port the system picks, not fixed */
+static void check_chosen_port_falls_back(void)
+{
+	static const int errors[] = { WSAEACCES, WSAEADDRINUSE };
+	int index;
+
+	for (index = 0; index < 2; index++)
+	{
+		int socket;
+
+		bind_error = errors[index];
+		p2p.port_fixed = 1;
+		p2p.tunnel_port = 0;
+		socket = open_tunnel_socket(1);
+		check(socket >= 0, "a chosen port the system refuses falls back to one it picks");
+		check(open_socket_error == errors[index], "why the chosen port was refused is kept for the log");
+		check(p2p.tunnel_port == (unsigned short)(socket * 7) && !p2p.port_fixed,
+			"the tunnel is on the picked port, not a fixed one");
+	}
+	/* (0 is the system's pick already: nothing to fall back to) */
+	bind_error = 0;
+	p2p.port_fixed = 0;
+	check(open_tunnel_socket(0) >= 0, "port 0 opens as before");
+	p2p.tunnel_port = 0;
+}
+
 int main(void)
 {
 	check_reads_pass_bad_datagrams();
 	check_home_address_stays_home();
 	check_pings_to_unanswered_addresses();
+	check_chosen_port_falls_back();
 	if (failures)
 		return 1;
 	printf("PASS\n");

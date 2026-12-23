@@ -123,7 +123,13 @@ enum
 	unless something sealed comes from it meanwhile (a client that closed
 	says nothing more) */
 	CLOSE_MILLISECONDS = 2000,
-	/* connections still in the handshake from one address, at most (a new
+	/* a connection that finished the handshake and has not asked to join
+	is closed this long after (a client asks at once), and one left this
+	long can give its place to a new connection when none is free */
+	JOIN_WAIT_MILLISECONDS = 10000,
+	JOIN_LATE_MILLISECONDS = 2000,
+	/* connections that have not asked to join yet (still in the handshake,
+	or past it) from one address, at most (a new
 	one there takes the place of its oldest); its handshake answered again
 	at most this often; the new handshakes answered to one address a second,
 	at most, counted by its exact address (the addresses kept: one not seen
@@ -196,6 +202,8 @@ struct peer
 	int closing;
 	unsigned int closing_time;
 	unsigned int closing_heard;
+	/* when the handshake was finished (PEER_CONNECTED) */
+	unsigned int connected_time;
 	unsigned int exponent;
 	unsigned int key[4];
 	/* the next sequence to send, and the next one expected */
@@ -743,8 +751,16 @@ static int handshake_answer_allowed(const struct sockaddr_in *address, unsigned 
 	return 1;
 }
 
-/* the place of the handshake from address's host left longest, when it
-has HANDSHAKES_PER_ADDRESS of them; else -1 */
+/* whether a connection has not asked to join yet: still in the handshake,
+or past it with no join request (the game knows nothing of it) */
+static int before_join(const struct peer *peer)
+{
+	return peer->state == PEER_CHALLENGED || (peer->state == PEER_CONNECTED && !peer->joined && !peer->game_known);
+}
+
+/* the place of the connection from address's host that has not asked to
+join and was left longest, when it has HANDSHAKES_PER_ADDRESS of them;
+else -1 */
 static int handshake_of_address(const struct sockaddr_in *address, unsigned int now)
 {
 	int index, count = 0, oldest = -1;
@@ -753,7 +769,7 @@ static int handshake_of_address(const struct sockaddr_in *address, unsigned int 
 	{
 		const struct peer *peer = &transport.peers[index];
 
-		if (peer->state != PEER_CHALLENGED || peer->address.sin_addr.s_addr != address->sin_addr.s_addr)
+		if (!before_join(peer) || peer->address.sin_addr.s_addr != address->sin_addr.s_addr)
 			continue;
 		count++;
 		if (oldest < 0 || now - peer->heard_time > now - transport.peers[oldest].heard_time)
@@ -820,6 +836,25 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 				(oldest < 0 || now - transport.peers[index].heard_time > now - transport.peers[oldest].heard_time))
 			{
 				oldest = index;
+			}
+		}
+		/* (then the place of the connection that finished the handshake
+		longest ago and still has not asked to join: a client asks at once,
+		so one left this long is no player's) */
+		if (oldest < 0)
+		{
+			int other;
+
+			for (other = 0; other < CE_MAXIMUM_PEERS; other++)
+			{
+				const struct peer *late = &transport.peers[other];
+
+				if (late->state == PEER_CONNECTED && before_join(late) &&
+					now - late->connected_time >= JOIN_LATE_MILLISECONDS &&
+					(oldest < 0 || now - late->connected_time > now - transport.peers[oldest].connected_time))
+				{
+					oldest = other;
+				}
 			}
 		}
 		if (oldest < 0)
@@ -938,6 +973,7 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 	peer->handshake_length = 7 + 16;
 	peer->out_sequence = 2;
 	peer->state = PEER_CONNECTED;
+	peer->connected_time = now;
 	send_raw(peer, reply, peer->handshake_length);
 
 	/* (between games: "hold up" in its place, as Custom Edition's own server
@@ -1311,6 +1347,8 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 			continue;
 		}
 		if (now_milliseconds - peer->heard_time > idle_limit(peer) ||
+			(peer->state == PEER_CONNECTED && before_join(peer) &&
+			now_milliseconds - peer->connected_time > JOIN_WAIT_MILLISECONDS) ||
 			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
 			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
 			(peer->state == PEER_REFUSED && peer->held && now_milliseconds - peer->refused_time > HOLD_UP_MILLISECONDS))

@@ -1,20 +1,20 @@
 /*
 H3_SPEC_PLAYER.C
 
-port: Halo 3's player weapon timing and aim rules from the written Halo 3
-behaviour specs ("spec h3/<file> <rule>"), built in the clean-room builder
-round 2. On a Halo 3 level only; HALO_H3_SPEC_RULES=0 turns them off with
-the round 1 rules (h3_spec_rules.c).
+port: Halo 3's player weapon timing and aim rules, as measured on the
+retail Halo 3 under Xenia and written up as plain rules and numbers.
+On a Halo 3 level only; HALO_H3_SPEC_RULES=0 turns them off with
+the other measured rules (h3_spec_rules.c).
 
 - the aim climbs while the SMG fires, from its 11th round on, a little more
   each round up to 0.0077 rad (0.44 deg): +0.224 rad after 46 rounds; each
-  sniper-rifle shot raises it 0.0092 rad; the climb stays (spec
-  h3/weapons.md W-7);
+  sniper-rifle shot raises it 0.0092 rad; the climb stays
+  (measured);
 - after a grenade throw the weapon fires again in update 37 from the press
-  (spec h3/animation-gameplay.md A-3; the busy gate 36);
+  (measured; the busy gate 36);
 - after a switch (Y) the new weapon's first round comes in update 27 from
-  the press - sniper 28, shotgun 30, rocket 33 (spec h3/weapons.md W-13,
-  animation-gameplay.md A-2).
+  the press - sniper 28, shotgun 30, rocket 33 (measured; the
+  switch animation's own timing agrees).
 */
 
 #include "cseries.h"
@@ -90,8 +90,8 @@ static boolean sp_weapon_named(long weapon_index, char const *name)
 	return slash && !strcmp(slash + 1, name);
 }
 
-/* spec h3/weapons.md W-7: the SMG's climb a round, k rounds past the 10th:
-growing from 0.00474 to 0.0077 rad over rounds 11..46 (a line - INFERRED -
+/* measured: the SMG's climb a round, k rounds past the 10th:
+growing from 0.00474 to 0.0077 rad over rounds 11..46 (a line - inferred -
 whose sum is the measured +0.224 after 46 rounds), then 0.0077 */
 #define SP_SMG_FREE_ROUNDS 10
 #define SP_SMG_CLIMB_FIRST 0.00474f
@@ -139,7 +139,7 @@ void h3_spec_player_update(void)
 		return;
 	if (sp.log < 0)
 		sp.log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
-	/* (combined build, the Fable h3-build2 audit's F4 / B4: a new level or a revert - time going back - forgets every
+	/* (a new level or a revert - time going back - forgets every
 	unit's state: a switch request's tick left in a checkpoint's future cut every battle rifle burst to one round) */
 	{
 		extern unsigned long halo_map_generation;
@@ -173,7 +173,7 @@ void h3_spec_player_update(void)
 			continue;
 		i = sp_find(player->unit_index, TRUE);
 		{
-			/* spec h3/damage.md D-17b: a lethal fall kills in the air (h3_spec_rules.c) */
+			/* a lethal fall kills in the air (h3_spec_rules.c) */
 			void h3_spec_player_fall_in_air(long biped_index);
 
 			h3_spec_player_fall_in_air(player->unit_index);
@@ -183,7 +183,7 @@ void h3_spec_player_update(void)
 		weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 		if (weapon)
 			rounds = weapon->weapon.magazines[0].rounds_loaded;
-		/* a throw's first tick (A-3) */
+		/* a throw's first tick (the throw's busy gate) */
 		if (unit->unit.grenade_throw_state && !sp.throw_state[i])
 		{
 			sp.throw_tick[i] = tick;
@@ -191,7 +191,7 @@ void h3_spec_player_update(void)
 				platform_log("h3 spec: unit %lx throw starts %ld", (unsigned long)player->unit_index, tick);
 		}
 		sp.throw_state[i] = unit->unit.grenade_throw_state;
-		/* the switch asked (W-13): the local player's control state's desired
+		/* the switch asked (the switch delay): the local player's control state's desired
 		weapon changed - the press's own tick (the unit follows 1-9 ticks
 		later); a remote player's: his unit's */
 		{
@@ -218,7 +218,7 @@ void h3_spec_player_update(void)
 				sp.desired[i] = desired;
 			}
 		}
-		/* the weapon in hand changed (W-13) */
+		/* the weapon in hand changed (the switch delay) */
 		if (weapon_index != sp.weapon[i])
 		{
 			if (sp.weapon[i] != NONE && weapon_index != NONE)
@@ -232,7 +232,7 @@ void h3_spec_player_update(void)
 			sp.run[i] = 0;
 			continue;
 		}
-		/* rounds fired since the last tick (W-7) */
+		/* rounds fired since the last tick (the SMG's climb) */
 		if (weapon && sp.rounds[i] >= 0 && rounds < sp.rounds[i])
 		{
 			short fired = (short)(sp.rounds[i] - rounds), k;
@@ -262,13 +262,13 @@ void h3_spec_player_update(void)
 	}
 }
 
-/* spec h3/animation-gameplay.md A-3 (round 2): LT seen in update 0, the
+/* measured throw: LT seen in update 0, the
 held weapon's first round in update 37 (the throw state's first tick is
-update 1: 36 after it). spec h3/weapons.md W-13 (round 1's count, from the
+update 1: 36 after it). The measured switch (counted from the
 tick before update 0): the new weapon's first round 28 after the Y press
 (update 27), the sniper 29, the shotgun 31, the rocket launcher 34. This
 engine puts the new weapon in hand 1-9 ticks after the press (Halo 3: 10-11
-- measured d1 runs: it waits on the old weapon's state, not on a put-away),
+- measured: it waits on the old weapon's state, not on a put-away),
 so the gate counts from the switch's request - the tick the local player's
 desired weapon changed, the press's (update 0; logged "switch asked") -:
 first round at request + ready - 1 = update ready - 1 */
@@ -286,7 +286,7 @@ static short sp_switch_ready(long weapon_index)
 	return 28;
 }
 
-/* (h3_spec_rules.c, review B3: a BR burst ends when a switch was asked -
+/* (h3_spec_rules.c: a BR burst ends when a switch was asked -
 the press - since its last round) */
 boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 {
@@ -307,9 +307,9 @@ boolean h3_spec_player_may_fire(long weapon_index)
 		return TRUE;
 	if (sp.throw_tick[i] != NONE && tick >= sp.throw_tick[i] && tick < sp.throw_tick[i] + SP_THROW_BUSY)
 		return FALSE;
-	/* (animation round 2: with h3_anim.c's switch rule on - spec h3/weapons.md W-13c, counted from the Y release - that
-	rule times the switch and this gate stands down; the two added up to a switch 3-4 updates slow: the Fable anim1/camp5
-	audit's A-1) */
+	/* (with h3_anim.c's switch rule on - the measured switch counted from the Y release - that
+	rule times the switch and this gate stands down; the two added up to a switch 3-4 updates slow)
+	*/
 	{
 		boolean h3_anim_switch_owns(void);
 
