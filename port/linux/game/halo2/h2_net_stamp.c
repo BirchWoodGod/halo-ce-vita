@@ -68,6 +68,8 @@ void platform_show_message(char const *title, char const *text);
 boolean h2_net_kinds_on(void);
 void h2_menu_join_refused(char const *text);
 
+extern unsigned long halo_map_generation;
+
 static struct
 {
 	/* (a joiner) its host's stamp was another: the game is left at the next look */
@@ -78,6 +80,8 @@ static struct
 	looked at, when the current stretch of looks began (after a load) and
 	when its started game was first seen; 0: not yet */
 	unsigned long heard_at, looked_at, looks_since, started_at;
+	/* (a joiner) the map loads counted at the last look */
+	unsigned long looked_generation;
 	/* (a joiner) this stretch's game was left for its missing stamp */
 	boolean gave_up;
 } h2_net_stamp;
@@ -175,15 +179,20 @@ boolean h2_net_stamp_refused(boolean started)
 	boolean refused = h2_net_stamp.refused;
 
 	h2_net_stamp.refused = FALSE;
-	/* (a pause between looks: a map loaded meanwhile, and the host tells
-	the stamp again once this machine has loaded it) */
-	if (!h2_net_stamp.looked_at || now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP)
+	/* (a pause between looks with another map loaded meanwhile: the host
+	tells the stamp again once this machine has loaded it. A pause on the
+	same map - a stall of this machine a few seconds long after the stamp
+	came - is no load: the stamp heard stays heard, or the game was left
+	H2_NET_STAMP_WAIT later as an older host's) */
+	if (!h2_net_stamp.looked_at ||
+		(now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP && h2_net_stamp.looked_generation != halo_map_generation))
 	{
 		h2_net_stamp.looks_since = h2_net_stamp.looked_at ? h2_net_stamp.looked_at : now;
 		h2_net_stamp.started_at = 0;
 		h2_net_stamp.gave_up = FALSE;
 	}
 	h2_net_stamp.looked_at = now;
+	h2_net_stamp.looked_generation = halo_map_generation;
 	if (refused || !h2_net_kinds_on() || global_network_game_server_get() || network_game_is_splitscreen_local())
 		return refused;
 	if (!started)
