@@ -6939,6 +6939,38 @@ void h3_campaign_clear(void)
 	vehicles_clear();
 }
 
+/* whether an expression is numbers under sums, differences, products,
+quotients, min and max alone: a value known before the game begins */
+static boolean initial_is_arithmetic(unsigned long datum, int depth)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument = 0xFFFFFFFFUL;
+	float ignored;
+	short function;
+
+	if (!e || depth > 8)
+		return FALSE;
+	if ((get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
+		return literal_number(e, &ignored);
+	if ((get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP)
+		return FALSE;
+	function = group_function(e, &argument);
+	if (function != _h3s_add && function != _h3s_subtract && function != _h3s_multiply && function != _h3s_divide && function != _h3s_min &&
+		function != _h3s_max)
+	{
+		return FALSE;
+	}
+	while (argument != 0xFFFFFFFFUL)
+	{
+		unsigned char const *a = expression_at(argument);
+
+		if (!a || !initial_is_arithmetic(argument, depth + 1))
+			return FALSE;
+		argument = expression_next(a);
+	}
+	return TRUE;
+}
+
 void h3_campaign_gather(
 	struct h3_cache *cache,
 	unsigned long scenario)
@@ -7193,10 +7225,20 @@ void h3_campaign_gather(
 			if (!g)
 				continue;
 			memcpy(h3s.globals[i].name, g, 31);
-			/* (a plain value alone: the rest are worked out by the game) */
+			/* (a plain value, or sums and products of plain values - a wait's
+			length written (* 30 60 2): 010's g_nav_sleep, the time before a
+			navigation point is raised, was not known and the wait was none.
+			The rest are worked out by the game. HALO_H3_GLOBAL_ARITHMETIC=0: plain values alone) */
 			e = expression_at(get32(g + 0x24));
 			if (e && (get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
 				h3s.globals[i].initial_known = literal_number(e, &h3s.globals[i].initial);
+			else if (e && initial_is_arithmetic(get32(g + 0x24), 0) && !(getenv("HALO_H3_GLOBAL_ARITHMETIC") && !atoi(getenv("HALO_H3_GLOBAL_ARITHMETIC"))))
+			{
+				h3s.globals[i].initial_known = evaluate(get32(g + 0x24), &h3s.globals[i].initial, 0);
+				if (h3s.globals[i].initial_known)
+					platform_log("h3 campaign: the global %s begins at %g (worked out from its numbers)", h3s.globals[i].name,
+						(double)h3s.globals[i].initial);
+			}
 		}
 	}
 	/* (a global only command scripts set: not known here) */
