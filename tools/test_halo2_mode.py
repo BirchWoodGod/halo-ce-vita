@@ -222,3 +222,19 @@ def test_each_game_has_its_own_report():
     assert "memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));" in draw[stale:draw.index("h2_pcr.drawn = now;")]
     up = menu[menu.index("boolean h2_menu_postgame_up(void)\n{"):]
     assert "H2_PCR_STALE_MILLISECONDS" in up[:up.index("\n}\n")]
+
+
+def test_the_main_menu_between_games_has_no_held_loading_screen():
+    # (a network game's end loads Halo 2's main menu - its own map, not ui -
+    # with three precaches, each held for the multiplayer wait: about 12 s of
+    # black before the lobby. It is the main menu's map, held for none, and
+    # only in the mode)
+    game = read(ROOT / "source" / "game" / "game.c")
+    hold = game[game.index("static unsigned long game_loading_screen_hold_milliseconds(\n\tchar const *map_name)\n{"):]
+    hold = hold[:hold.index("\n}\n")]
+    ui = hold.index('!_stricmp(tag_name_strip_path(map_name), "ui")')
+    shell = hold.index('HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\\\ui\\\\ui"))) return 0;)')
+    assert ui < shell < hold.index('config_real("display.loading_screen_multiplayer_seconds")')
+    menu = read(ROOT / "source" / "main" / "main.c")
+    load = menu[menu.index("void main_load_ui_scenario(\n\tboolean precache_resources)\n{"):]
+    assert 'game_precache_new_map(HALO2_SHELL_MAP("levels\\\\ui\\\\ui"), TRUE);' in load[:load.index("\n}\n")]
