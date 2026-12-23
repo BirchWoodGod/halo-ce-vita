@@ -404,6 +404,9 @@ struct shader
 	/* (an alpha-blended material that is lit as the surface under it is - a level's painted strip or decal: diffuse alone,
 	no environment map, no light of its own -, whether the level's own surfaces use it, and whether the sky's do) */
 	boolean lit_decal, on_level, on_sky;
+	/* (its base map's address modes, the render method's texture entry's byte: low nibble u, high nibble v - 0 wrap,
+	1 clamp, 2 mirror; shader_texture_address) */
+	unsigned char base_address;
 	long change_map;
 	float pixel_values[12];     /* (8..10 its specular tint, 11 its diffuse coefficient) */      /* (4..7: its fresnel colour and albedo blend - the highlight's tint) */ /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
 	char path[256];
@@ -4217,6 +4220,33 @@ H3_ALIGN static long bitmap_composite(struct build *build, unsigned long postpro
 
 /* ---------- private code: shaders */
 
+/* a render method's texture named name: its address modes byte (the texture entry's 0x12: low nibble u, high nibble v -
+0 wrap, 1 clamp, 2 mirror); 0 (wrap) when it has none */
+H3_ALIGN static unsigned char shader_texture_address(struct build *build, unsigned long postprocess, long template_tag, char const *name)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag template_info;
+	long name_count, texture_count, i;
+	unsigned long names, textures;
+
+	if (h3_odst || !h3_cache_tag_get(cache, template_tag, &template_info) ||
+		!h3_cache_block(cache, template_info.address + 0x6C, 4, &name_count, &names) ||
+		!h3_cache_block(cache, postprocess + 0x10, H3_TEXTURE_SIZE, &texture_count, &textures))
+	{
+		return 0;
+	}
+	for (i = 0; i < name_count && i < texture_count; i++)
+	{
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * i)), name))
+		{
+			unsigned char const *texture = h3_cache_at(cache, textures + H3_TEXTURE_SIZE * i, H3_TEXTURE_SIZE);
+
+			return texture ? texture[0x12] : 0;
+		}
+	}
+	return 0;
+}
+
 /* a render method's postprocess texture named name: its bitmap tag (NONE)
 and its transform's scale */
 H3_ALIGN static long shader_texture(struct build *build, unsigned long postprocess, long template_tag, char const *name,
@@ -5857,6 +5887,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		else
 		{
 			base_tag = shader_texture(build, postprocess, template_tag, "base_map", base_scale);
+			s->base_address = shader_texture_address(build, postprocess, template_tag, "base_map");
 			detail_tag = shader_texture(build, postprocess, template_tag, "detail_map", detail_scale);
 			detail2_tag = shader_texture(build, postprocess, template_tag, "detail_map2", detail2_scale);
 			/* a custom shader (rmcs: Halo 3's shader_custom, its own albedo - the one on the discs' levels,
@@ -12890,10 +12921,29 @@ H3_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 	writef(o + 0x2B4, 0.243f); writef(o + 0x2B8, 0.294f); writef(o + 0x2BC, 0.302f);
 }
 
+/* a sky layer's map's clamping as its render method's base map entry asks (shader_transparent_chicago's map flags: 4 u
+clamped, 8 v clamped). Warehouse's clouds_horizon_wrap runs u from -1.38 to 1 round the level and asks u clamped: one copy
+of its clouds, faded out at both ends by its map's clear edges; repeated, the band ended in a hard upright edge where its
+mesh ends. Not on the main menu, whose sky is fitted to captures as it is. HALO_H3_SKY_MAP_CLAMP=0: every sky map
+repeated, as before */
+H3_ALIGN static unsigned short sky_map_clamps(struct shader const *s)
+{
+	unsigned short flags = 0;
+
+	if (!s->on_sky || s->water || env_float("HALO_H3_SKY_MAP_CLAMP", 1.0f) == 0.0f)
+		return 0;
+	if ((s->base_address & 15) == 1)
+		flags |= 1 << 2;
+	if ((s->base_address >> 4) == 1)
+		flags |= 1 << 3;
+	return flags;
+}
+
 /* a transparent shader (shader_transparent_chicago) of one map; water's
 scrolled (its map sliding along u and v) */
 H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long root, unsigned long bitmap_id, short blend,
-	boolean water, float map_scale, float slide_period, unsigned long second_id, float second_scale, float const *second_slide, boolean second_added)
+	boolean water, float map_scale, float slide_period, unsigned long second_id, float second_scale, float const *second_slide, boolean second_added,
+	unsigned short map_flags)
 {
 	unsigned long maps;
 	unsigned char *o;
@@ -12944,6 +12994,7 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 		write16(region_at(r, maps) + 0x2C, second_added ? 4 : 3);
 	}
 	o = region_at(r, maps);
+	write16(o, map_flags);
 	writef(o + 0x54, map_scale);
 	writef(o + 0x58, map_scale);
 	writef(o + 0xA8, 1.0f);
@@ -12964,6 +13015,14 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 	{
 		write16(o + 0xA6, 6);
 		writef(o + 0xA8, slide_period);
+	}
+	/* (a clamped map: its u and v animations the constant zero (function 1). The constant one (0) at scale 1 moves the
+	map a whole repeat, which a repeated map hides; clamped, every texel was the map's clear edge and the layer vanished) */
+	if (map_flags & ((1 << 2) | (1 << 3)))
+	{
+		if (!water && !(slide_period > 0.0f))
+			write16(o + 0xA6, 1);
+		write16(o + 0xB6, 1);
 	}
 	region_reference(r, maps + 0x6C, 'bitm', bitmap_id);
 }
@@ -22765,8 +22824,9 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 			s->sky_layer = sky_layer_of(build, s->h3_tag);
 			if (sky_layers_own(build))
-				platform_log("h3 level: sky layer %s: atmosphere %s", s->path, s->sky_layer == H3_SKY_LAYER_NONE ? "none" :
-					s->sky_layer == H3_SKY_LAYER_FRAME ? "the frame's" : build->sky_settings[s->sky_layer - H3_SKY_LAYER_SETTING].name);
+				platform_log("h3 level: sky layer %s: atmosphere %s, its map's address modes %02x", s->path, s->sky_layer == H3_SKY_LAYER_NONE ? "none" :
+					s->sky_layer == H3_SKY_LAYER_FRAME ? "the frame's" : build->sky_settings[s->sky_layer - H3_SKY_LAYER_SETTING].name,
+					(unsigned)s->base_address);
 		}
 		/* (the sky's: two-sided, blended, drawn far off) */
 		if (shaders[i] != NONE && build->shaders[shaders[i]].group == 'senv' && !getenv("HALO_H3_SKY_OPAQUE"))
@@ -28539,7 +28599,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		{
 			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period,
 				s->detail != NONE && (s->detail_added || s->detail_slide[0] != 0.0f || s->detail_slide[1] != 0.0f) ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL,
-				s->detail_scale, s->detail_slide, s->detail_added);
+				s->detail_scale, s->detail_slide, s->detail_added, build->menu_level ? 0 : sky_map_clamps(s));
 			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
 			if (s->alpha_tested && !wr->pt->b.failed)
 				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);
