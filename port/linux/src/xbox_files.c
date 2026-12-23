@@ -265,7 +265,12 @@ const char *platform_data_root(void)
 			/* (the folders from before 0.9.3 into each game's: game_assets.h.
 			Not on a dedicated server, whose data folder several images and
 			pinned servers share: it reads the old folders where they are) */
-			assets_move(root, logs_before);
+			/* (nor on a dedicated server run of this build, HALO_DEDICATED:
+			the same shared data folders) */
+			if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
+				platform_log("map folders: a dedicated server: every folder stays where it is and plays there");
+			else
+				assets_move(root, logs_before);
 			/* (then Halo 2's and Halo 3's older single folders into their
 			folders by set, each start: halo2_files.c) */
 			halo2_files_move_sets(root);
