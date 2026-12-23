@@ -25,9 +25,9 @@ play, or that doesn't read) opens it with a short line saying so. The
 playlists are waited for a few seconds first, as a copy started for the
 link hears them after its menus come up.
 
-The Chupathingy menus draw it as their pages are drawn (the gradient, the
-title and the band, the rows of the profile settings' pictures, the
-prompts in the bar); the Xbox menus as their question box, over the
+The Chupathingy menus draw it as their pages are drawn (the gradient with
+its band and bar, the title, NETWORK SETUP's rows, the prompts in the
+bar); the Xbox menus as their question box, over the
 Multiplayer menu. The pointer picks a row, a click is A, a right click B.
 */
 
@@ -76,7 +76,7 @@ enum
 #define PAGE_ROW_X 54.0f
 #define PAGE_ROW_Y 73.0f
 #define PAGE_ROW_SPACING 30.0f
-#define PAGE_ROW_WIDTH 532.0f
+#define PAGE_ROW_WIDTH 512.0f
 #define PAGE_ROW_HEIGHT 28.0f
 #define PAGE_LABEL_X 16.0f
 #define PAGE_LABEL_WIDTH 300.0f
@@ -89,6 +89,11 @@ enum
 #define PAGE_PROMPT_TEXT 20.7f
 #define PAGE_PROMPT_B_X 335.0f
 #define PAGE_PROMPT_A_X 473.0f
+/* (NETWORK SETUP's row, whose rows these are drawn as: 30 apart from 73,
+its label 300 wide from 13 in, its spinner the value's) */
+#define PAGE_ROW_WIDGET "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\network_setup\\op_online"
+#define PAGE_ROW_FONT "ui\\large_ui"
+#define PAGE_ROW_LABEL_ROOM 287.0f
 #define PAGE_COLOR_LABEL 0x2E8BFFFF
 #define PAGE_COLOR_LABEL_GLOW 0x2E8BFF50
 #define PAGE_COLOR_LABEL_OFF 0x4A6A9AFF
@@ -538,16 +543,22 @@ static void page_render(
 	boolean note;
 	char const *help = help_line(&note);
 
-	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
+	/* (the settings pages' gradient, with their band and the prompts' bar in
+	it, as theirs is the screen's picture; else the band and bar drawn) */
+	if (menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
+		menu_screens_page_title("FIND GAME");
+	else
+	{
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
-	menu_screens_page_frame("FIND GAME");
+		menu_screens_page_frame("FIND GAME");
+	}
 	/* (the search: its heading and lines, PARTY's) */
 	for (index = 0; index < line_count; index++)
 	{
 		if (!index)
 		{
-			ui_overlay_text_glow(UI_FONT_MENU, PAGE_TEXT_SIZE, PAGE_ROW_X + PAGE_LABEL_X, y + 4.0f, UI_ALIGN_LEFT,
-				PAGE_COLOR_LABEL, PAGE_COLOR_LABEL_GLOW, lines[index]);
+			ui_overlay_text(UI_FONT_MENU, PAGE_TEXT_SIZE, PAGE_ROW_X + PAGE_LABEL_X, y + 4.0f, UI_ALIGN_LEFT,
+				PAGE_COLOR_LABEL, lines[index]);
 			y += PAGE_ROW_SPACING;
 		}
 		else
@@ -564,18 +575,38 @@ static void page_render(
 		char label[96], value[64];
 		boolean usable = row_text(row, label, sizeof(label), value, sizeof(value));
 		boolean lit = row == menu_find_game.choice;
-		float label_size = menu_screens_fitted_size(UI_FONT_MENU, PAGE_TEXT_SIZE, PAGE_LABEL_WIDTH, label);
+		/* (a name too long for the label's room: in the overlay's letters,
+		made smaller to fit, never cut) */
+		boolean fits = menu_text_width(PAGE_ROW_FONT, label) <= PAGE_ROW_LABEL_ROOM;
+		struct menu_widget_look look;
 
-		menu_picture_in_widget("pc\\bitmaps\\option_bkds", lit ? 1 : 0, PAGE_ROW_X, y, PAGE_ROW_X + PAGE_ROW_WIDTH,
-			y + PAGE_ROW_HEIGHT, 0xFFFFFFFF);
-		if (lit)
-			menu_screens_focus_plasma(PAGE_ROW_X, y, PAGE_ROW_X + PAGE_ROW_WIDTH, y + PAGE_ROW_HEIGHT);
-		ui_overlay_text_glow(UI_FONT_MENU, label_size, PAGE_ROW_X + PAGE_LABEL_X, y + 4.0f + (PAGE_TEXT_SIZE - label_size) * 0.5f,
-			UI_ALIGN_LEFT, usable ? PAGE_COLOR_LABEL : PAGE_COLOR_LABEL_OFF, usable ? PAGE_COLOR_LABEL_GLOW : 0, label);
-		if (value[0])
+		if (pc_menu_widget_look(PAGE_ROW_WIDGET, &look))
 		{
-			ui_overlay_text(UI_FONT_MENU_SMALL, PAGE_SMALL_SIZE, PAGE_ROW_X + PAGE_VALUE_RIGHT, y + 5.5f, UI_ALIGN_RIGHT,
-				usable ? PAGE_COLOR_VALUE : PAGE_COLOR_VALUE_OFF, value);
+			/* (the row as NETWORK SETUP draws its rows: the picture, lit with
+			the plasma, the label, the value where a setting's is) */
+			menu_screens_row(PAGE_ROW_WIDGET, PAGE_ROW_X, y, lit, fits ? label : "", usable ? 0 : PAGE_COLOR_LABEL_OFF,
+				value, usable ? 0 : PAGE_COLOR_VALUE_OFF, FALSE);
+		}
+		else
+		{
+			fits = FALSE;
+			menu_picture_in_widget("pc\\bitmaps\\option_bkds", lit ? 1 : 0, PAGE_ROW_X, y, PAGE_ROW_X + PAGE_ROW_WIDTH,
+				y + PAGE_ROW_HEIGHT, 0xFFFFFFFF);
+			if (lit)
+				menu_screens_focus_plasma(PAGE_ROW_X, y, PAGE_ROW_X + PAGE_ROW_WIDTH, y + PAGE_ROW_HEIGHT);
+			if (value[0])
+			{
+				ui_overlay_text(UI_FONT_MENU_SMALL, PAGE_SMALL_SIZE, PAGE_ROW_X + PAGE_VALUE_RIGHT, y + 5.5f, UI_ALIGN_RIGHT,
+					usable ? PAGE_COLOR_VALUE : PAGE_COLOR_VALUE_OFF, value);
+			}
+		}
+		if (!fits)
+		{
+			float label_size = menu_screens_fitted_size(UI_FONT_MENU, PAGE_TEXT_SIZE, PAGE_LABEL_WIDTH, label);
+
+			ui_overlay_text(UI_FONT_MENU, label_size, PAGE_ROW_X + PAGE_LABEL_X,
+				y + 4.0f + (PAGE_TEXT_SIZE - label_size) * 0.5f, UI_ALIGN_LEFT,
+				usable ? PAGE_COLOR_LABEL : PAGE_COLOR_LABEL_OFF, label);
 		}
 		target_add(PAGE_ROW_X, y, PAGE_ROW_X + PAGE_ROW_WIDTH, y + PAGE_ROW_HEIGHT, row, NONE);
 		y += PAGE_ROW_SPACING;
