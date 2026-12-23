@@ -1,9 +1,9 @@
 /*
 H3_FORGE_UI.C
 
-Halo 3's own Forge interface (h3_forge_ui.h), multiplayer round 13. On a
+Halo 3's own Forge interface (h3_forge_ui.h). On a
 Halo 3 multiplayer map the Forge menu the monitor opens (X) is drawn with
-the map's own sandbox screens - read from the owner's map as it is first
+the map's own sandbox screens - read from the game's map as it is first
 opened, nothing kept in any file:
 - ui\halox\sandbox_ui\sandbox_object_creation_menu (the categories and a
   category's objects, their prices and counts),
@@ -14,7 +14,7 @@ each screen's groups, bitmaps, texts, lists (lst3, skn3), datasources
 (dsrc: the categories' names, the properties' names), button keys (bkey:
 "A Select B Done") and strings (unic: the map's English locale, matg's).
 
-How it is read and drawn is the main menu's (h3_menu.c, birchwood-h3-menu:
+How it is read and drawn is the main menu's (h3_menu.c:
 the same layouts - MCC's, as h3_cache.c translates the 360's -, the same
 1152 x 640 frame, Halo 3's fonts from maps\fonts, the same linear-light
 blending of the interface's colours and texels); the code is a port of the
@@ -2105,7 +2105,7 @@ boolean h3_forge_ui_hints_draw(wchar_t const *line)
 	return TRUE;
 }
 
-/* (round 15) the level's map's English string that is text (case aside), or - text ending in "..." -
+/* the level's map's English string that is text (case aside), or - text ending in "..." -
 that starts with it, as stored (tokens left in) */
 boolean h3_forge_ui_words(char const *text, char *out, int size)
 {
@@ -2133,7 +2133,7 @@ boolean h3_forge_ui_words(char const *text, char *out, int size)
 	return FALSE;
 }
 
-/* (round 15) the save-as name screen in Halo 3's words: the budget screen's panel (its bitmaps), its
+/* the save-as name screen in Halo 3's words: the budget screen's panel (its bitmaps), its
 item text's place the title ("MAP VARIANT NAME"), its description's the line ("Enter a name for your map
 variant."), the name typed in a focus bar under them, and a legend of Halo 3's glyphs */
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret)
@@ -2141,7 +2141,7 @@ boolean h3_forge_ui_name_draw(char const *title, char const *description, char c
 	return h3_forge_ui_keyboard_draw(title, description, name, caret, NULL);
 }
 
-/* (round 16) the name screen, and under the name an on-screen keyboard (keyboard, NULL none): a grid
+/* the name screen, and under the name an on-screen keyboard (keyboard, NULL none): a grid
 of keys in the panel's width, the focused one on the focus bar's colour, the legend the keyboard's
 buttons. Not Halo 3's own (its keyboard is the Xbox 360's system one, not on the disc): its look is
 this screen's (the panel, the bar, the font) */

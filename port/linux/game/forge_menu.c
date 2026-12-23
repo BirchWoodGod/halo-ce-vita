@@ -83,8 +83,8 @@ boolean cache_files_map_installed(char const *map_name);
 void ui_play_audio_feedback_sound(short audio_feedback);
 static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
-static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc, round 15) */
-static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc, round 15) */
+static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
+static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
 void platform_text_field(int typing);
 static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
@@ -1728,7 +1728,7 @@ static void render_sky(void)
 
 static void render_game(void)
 {
-	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECT BROWSER", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
+	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECTS", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
 	struct ui_style_prompt prompts[5];
 	float starts[5], ends[5], tab_starts[NUMBER_OF_GAME_TABS], tab_ends[NUMBER_OF_GAME_TABS];
 	short prompt_count = 0, index;

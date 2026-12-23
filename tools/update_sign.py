@@ -160,8 +160,12 @@ def sign(key: Path, version: str, zips) -> None:
 def header_keys(header: Path = KEY_HEADER):
     """update_key.h's release keys that are set (none when all are zero)"""
     text = header.read_text()
-    # (the release keys: the block before the test key's #else)
-    text = text.split("#else", 1)[0]
+    # (the release keys: the update_public_keys array written out in the
+    # header itself, not a console port's, which it only #includes)
+    found = re.search(r"update_public_keys\s*\[\s*\]\s*\[\s*32\s*\]\s*=\s*\{(.*?)\}\s*;", text, re.S)
+    if found is None:
+        return []
+    text = found.group(1)
     keys = []
     for block in re.findall(r"\{([^{}]*)\}", text):
         values = re.findall(r"0x([0-9a-fA-F]{2})", block)

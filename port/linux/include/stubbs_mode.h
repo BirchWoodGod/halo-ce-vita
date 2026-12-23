@@ -38,6 +38,12 @@ unsigned long stubbs_mode_tag_cache_region_size(unsigned long halo_size);
 unsigned long stubbs_mode_tag_cache_offset(void);
 unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
 
+/* port: whether Halo's own maps here (the data folder's maps\ui.map) are
+the Asia release's, asked once: the tag cache is then that release's
+larger one and the game state starts above it (physical_memory_map.h).
+Never in Stubbs or Shadowrun mode */
+boolean stubbs_mode_asia_maps(void);
+
 /* a line in debug.txt, in Stubbs mode only */
 void stubbs_mode_log(char const *format, ...);
 

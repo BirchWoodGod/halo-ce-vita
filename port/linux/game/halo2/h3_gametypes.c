@@ -316,6 +316,36 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 	return TRUE;
 }
 
+/* (h3_net.c, the lobby's game) the name of a game type played on another's game engine; NULL: the engine's own */
+char const *h3_gametypes_variant_name(struct game_variant const *variant)
+{
+	boolean territories_variant(struct game_variant const *variant);
+	boolean assault_variant(struct game_variant const *variant);
+	enum
+	{
+		/* (this engine's Juggernaut: Oddball with its third ball type, game_engine_oddball.c) */
+		BALL_TYPE_JUGGERNAUT = 2,
+	};
+
+	if (!variant)
+		return NULL;
+	switch (h3gt_kind_of(variant))
+	{
+	case _h3gt_infection: return "infection";
+	case _h3gt_vip: return "vip";
+	}
+	if (territories_variant(variant))
+		return "territories";
+	if (assault_variant(variant))
+		return "bomb";
+	if (variant->game_engine_index == game_engine_oddball &&
+		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT)
+	{
+		return "juggernaut";
+	}
+	return NULL;
+}
+
 /* ---------- the players */
 
 static boolean h3gt_host(void)

@@ -1,39 +1,39 @@
 /*
 H3_SPEC_WEAPONS.C
 
-port: Halo 3's player weapon and damage rules from the written Halo 3
-behaviour specs' disc-data round ("spec h3/data-weapons.md DW-n",
-data-characters.md DC-n; one function a rule, each citing its rule), built
-in the clean-room builder round 6. On a Halo 3 level only (h3_spec_rules:
+port: Halo 3's player weapon and damage rules, as measured on the original
+game and read from its weapon and character data (one function a rule),
+written clean-room.
+On a Halo 3 level only (h3_spec_rules:
 HALO_H3_SPEC_RULES=0 turns every rule here off too); each rule group has
 its own switch, HALO_H3_SPEC_<GROUP>=0 off / =1 on, its default below.
 
-- RELEASE (DW-13): the assault rifle's round that falls due in the update
+- RELEASE: the assault rifle's round that falls due in the update
   the trigger is first seen released still fires, when the trigger was
   down in every update since the last round (12-update hold = 5 assault
-  rifle rounds, 45 = 16; taps every 2 updates stay at every 4, W-3b) -
-  (build round 9) the assault rifle's alone, the one DW-13 measured;
-- PELLETS (DW-4, DW-14): the shotgun fires pellets, each its own hit (and
-  (build round 9) always with the shotgun's falloff below, whatever FALLOFF);
-- FALLOFF (DW-3, DW-4): a round does its full damage at any distance up to
+  rifle rounds, 45 = 16; taps every 2 updates stay at every 4) -
+  the assault rifle's alone, the only weapon this was measured on;
+- PELLETS: the shotgun fires pellets, each its own hit (and
+  always with the shotgun's falloff below, whatever FALLOFF);
+- FALLOFF: a round does its full damage at any distance up to
   its projectile's maximum range (the engine already stops it there),
-  whoever holds the weapon (the AI's spike and bolt: damage.md D-13, a
+  whoever holds the weapon (the AI's spike and bolt: a
   Brute's spike 6.975 = 9 x 0.775 every one of 140+ hits); the shotgun's
-  pellets fall off on the spec's measured line (build round 9, below), the
+  pellets fall off on a line fitted to measurements (below), the
   mauler over its data's 2.5..5 by the distance the round flew;
-- PRESS (DW-5, W-3b): a new press of an automatic weapon fires 3 updates
+- PRESS: a new press of an automatic weapon fires 3 updates
   after the last round, or the weapon's own top rate's interval where that
-  is longer (taps every 2 -> every 4; INFERRED, build round 9);
-- LASER (DW-18, weapons.md section 1): the Spartan laser's charge let go 76
+  is longer (taps every 2 -> every 4; inferred);
+- LASER: the Spartan laser's charge let go 76
   updates after the charge began; a release before then fires nothing; its
   beam does 57 points to a Spartan in each of three consecutive updates;
-- SHELLS (DW-8): the shotgun's shells go in at 26, then every 16;
-- SEMI (DW-6, DW-16): see h3_spec_rules.c (the semi-automatic intervals);
-- DAMAGE_TABLE (DW-2, DC-2): the damage table on Halo 3 characters' bodies.
+- SHELLS: the shotgun's shells go in at 26, then every 16;
+- SEMI: see h3_spec_rules.c (the semi-automatic intervals);
+- DAMAGE_TABLE: the damage table on Halo 3 characters' bodies.
 
 HALO_H3_SPEC_LOG=1: every round (its weapon, tick, magazine, projectiles) and
 every hit on a biped (its damage effect, material, shield and body before
-and after, in points) logged - the probes of this round.
+and after, in points) logged - for probing these rules.
 */
 
 #include "cseries.h"
@@ -90,9 +90,9 @@ static struct
 	{ "HALO_H3_SPEC_PELLETS", 1 },
 	{ "HALO_H3_SPEC_FALLOFF", 1 },
 	{ "HALO_H3_SPEC_SEMI", 1 },
-	/* (Milestone B.1: OFF by default - the h3-build6 audit's class check (M-2) on 040_voi
+	/* (Was off for a time: a class check on 040_voi
 	found the Hunter's back (skin, soft_organic_flesh_hunter) given armor class 4, not 13;
-	its armour is 12, right. Build round 9: the class is the material's specific armor
+	its armour is 12, right. Now the class is the material's specific armor
 	first (h3_weapons.c h3w_material_armor_class_armors) - the back 13; ON again) */
 	{ "HALO_H3_SPEC_DAMAGE_TABLE", 1 },
 	{ "HALO_H3_SPEC_PRESS", 1 },
@@ -149,12 +149,12 @@ static struct
 {
 	long weapon[SW_MAXIMUM_WEAPONS];
 	long down_since[SW_MAXIMUM_WEAPONS];    /* first update of the trigger's current hold, NONE up */
-	long shell_due[SW_MAXIMUM_WEAPONS];     /* (DW-8) the update its shell timer set last runs out, NONE none */
-	long discharged[SW_MAXIMUM_WEAPONS];    /* (DW-18) the hold whose charge was let go (its down_since), NONE none */
+	long shell_due[SW_MAXIMUM_WEAPONS];     /* the update its shell timer set last runs out, NONE none */
+	long discharged[SW_MAXIMUM_WEAPONS];    /* the hold whose charge was let go (its down_since), NONE none */
 	long last_down[SW_MAXIMUM_WEAPONS];     /* the last update it was seen down */
 	long last_round[SW_MAXIMUM_WEAPONS];    /* the update of its last round */
 	long next_round_set[SW_MAXIMUM_WEAPONS]; /* the round (its update) the trigger was down in the update after, NONE none */
-	long charge_since[SW_MAXIMUM_WEAPONS];  /* (DW-18, build round 9) the update its trigger's charge began, NONE not charging */
+	long charge_since[SW_MAXIMUM_WEAPONS];  /* the update its trigger's charge began, NONE not charging */
 	long next;
 	unsigned long generation;
 	unsigned long epoch;
@@ -167,8 +167,8 @@ static void sw_weapons_validate(void)
 {
 	long now = (long)game_time_get();
 
-	/* (a new level, time going back, or - build round 9, the h3-build6 audit's
-	L-6 - any game state load: a revert or a core load) */
+	/* (a new level, time going back, or
+	any game state load: a revert or a core load) */
 	if (sw_weapons.generation != halo_map_generation || now < sw_weapons.last_tick || sw_weapons.epoch != h3_spec_load_epoch())
 	{
 		memset(sw_weapons.weapon, 0, sizeof(sw_weapons.weapon));
@@ -230,7 +230,7 @@ static boolean sw_weapon_is(long weapon_index, char const *h3_name)
 }
 
 /* (weapons.c, each update, before a trigger's state is run) the trigger's
-state this update, for DW-13 */
+state this update, for the release rule below */
 void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down)
 {
 	long i, now;
@@ -252,7 +252,7 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 		/* (the trigger down in the update after a round: the next round is set - h3_spec_weapon_release_round) */
 		if (sw_weapons.last_round[i] != NONE && sw_weapons.last_round[i] == now - 1)
 			sw_weapons.next_round_set[i] = sw_weapons.last_round[i];
-		/* (build round 9, DW-13b: a semi-automatic weapon's early press kept - h3_spec_rules.c) */
+		/* (a semi-automatic weapon's early press kept - h3_spec_rules.c) */
 		if (sw_weapons.last_round[i] != NONE && sw_weapons.down_since[i] != NONE && sw_weapons.down_since[i] > sw_weapons.last_round[i])
 		{
 			void h3_spec_semi_press(long weapon_index);
@@ -299,23 +299,23 @@ boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index)
 	return sw_next_round_pending(weapon_index, i, (long)game_time_get());
 }
 
-/* spec h3/data-weapons.md DW-13: "an automatic hold of N updates fires
+/* Measured on the original game: "an automatic hold of N updates fires
 floor(N / 3) + 1 assault-rifle rounds: the first in the update the trigger
 is first down, then every 3 updates, the last one possibly in the release
 update". The round due in the first update the trigger is seen up fires if
 the trigger was down in every update from the last round's to the one
-before (taps every 2 updates break the hold between rounds: W-3b's every 4
+before (taps every 2 updates break the hold between rounds: their every 4
 stays). Automatic (not latched) triggers of a player's Halo 3 weapon only.
-(build round 9, the h3-build6 audit's L-2: the assault rifle's alone - DW-13
+(the assault rifle's alone - the measurement
 counts "assault-rifle rounds" and no other weapon's release was measured;
-round 6 gave it to every automatic weapon, the needler's 45-update hold 15
+giving it to every automatic weapon made the needler's 45-update hold 15
 rounds instead of the engine's 14.) TRUE: treat the trigger as down this
 update */
 boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boolean latched)
 {
 	long i, now;
 
-	/* (build round 9, DW-13b: a semi-automatic weapon's kept early press - h3_spec_rules.c) */
+	/* (a semi-automatic weapon's kept early press - h3_spec_rules.c) */
 	{
 		boolean h3_spec_semi_kept_press(long weapon_index);
 
@@ -346,22 +346,22 @@ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boo
 	return TRUE;
 }
 
-/* spec h3/data-weapons.md DW-5 / weapons.md W-3b, the range table's "taps
+/* Measured on the original game, the range table's "taps
 every 2" column: tapped every 2nd update, every automatic weapon fires every
 4 updates - the SMG (2 updates held), the needler and plasma rifle (4, 5 at
 the start of a hold), the spike rifle, the turrets (6 at the start) alike.
 A new press (the trigger let go since the last round) fires once 3 updates
 have passed since the last round, whatever the weapon's rate (3 or 4: on the
 2-update grid both give 4; 3 = the assault rifle's own interval - inferred);
-a hold keeps the weapon's own rate and spin-up (DW-10, the engine's).
-(build round 9, the h3-build6 audit's L-1: the 3 is not measured; with 3
+a hold keeps the weapon's own rate and spin-up (the engine's).
+(the 3 is not measured; with 3
 alone a tap every third update fired the spike rifle at 10 a second, faster
 than its hold's 7.5 - the weapon's top rate - which no measured row shows.
-Now: 3, or the update count of the weapon's top rate rounded up (DW-10)
+Now: 3, or the update count of the weapon's top rate rounded up
 where that is longer - spike rifle and plasma rifle 4, the others 3: every
 measured row is kept (taps every 2 -> every 4, the turrets' and needler's
 taps beating their spin-up), and a tap never fires faster than the weapon's
-top rate. INFERRED, a question for the spec writer: taps every 3.) -1: no
+top rate. Inferred, not yet confirmed: taps every 3.) -1: no
 rule (the engine's answer), else whether the trigger may fire */
 static long sw_press_wait(long weapon_index)
 {
@@ -371,8 +371,8 @@ static long sw_press_wait(long weapon_index)
 	real rate;
 	long wait = 3;
 
-	/* (spec round 6, data-weapons.md DW-13b: "a new press fires as soon as 3 updates have passed since the last
-	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The round-9 first
+	/* (measured on the original game: "a new press fires as soon as 3 updates have passed since the last
+	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The earlier
 	inference max(3, top-rate interval) is gone; HALO_H3_SPEC_PRESS_TOP_RATE=1 brings it back) */
 	if (!(getenv("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(getenv("HALO_H3_SPEC_PRESS_TOP_RATE"))))
 		return wait;
@@ -418,17 +418,17 @@ int h3_spec_weapon_press_rule(long weapon_index, short trigger_index, boolean la
 	return now - sw_weapons.last_round[i] >= wait;
 }
 
-/* spec h3/data-weapons.md DW-18: "Spartan laser charge = the trigger's
+/* Measured on the original game: "Spartan laser charge = the trigger's
 charging time + 1 update: data 2.5 s (75 updates); the beam leaves 76
-updates after the trigger goes down" (weapons.md: 76, held). This engine's
+updates after the trigger goes down" (76 measured, held). This engine's
 made laser fires on the release (its charge's overcharged action is not
 run); here the charge is let go - the trigger seen up - 76 updates after the
 charge began, once a hold: held on, the trigger stays up for this engine
-until it is let go. (Build round 9, the h3-build6 audit's M-4: counted from
+until it is let go. (Counted from
 the update the trigger's charge began - the update this engine's trigger
 went to charging, one before it is first seen charging here -, not from the
 press: a trigger held through a switch to the laser charges from the
-weapon's ready, the spec's "the charge starts when the weapon is ready";
+weapon's ready, as measured: "the charge starts when the weapon is ready";
 for a press on a ready laser the two are the same update, the measured 76.)
 TRUE: the trigger up this update */
 boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging)
@@ -453,7 +453,7 @@ boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean
 		return FALSE;
 	if (sw_weapons.discharged[i] == sw_weapons.down_since[i])
 		return TRUE;
-	/* (HALO_H3_SPEC_ROUND9=0: round 6's, from the first update of the hold) */
+	/* (HALO_H3_SPEC_ROUND9=0: the older rule, from the first update of the hold) */
 	if (!h3_spec_round9() && charging && now - sw_weapons.down_since[i] >= 76)
 	{
 		sw_weapons.discharged[i] = sw_weapons.down_since[i];
@@ -469,15 +469,15 @@ boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean
 	return FALSE;
 }
 
-/* (build round 9, the h3-build6 audit's M-4: "a short tap still fires it")
-spec h3/data-weapons.md DW-18 / weapons.md section 1: the laser's beam
+/* (this engine's made laser fired on a short tap; the original game does not)
+Measured on the original game: the laser's beam
 needs the whole charge - a release before it fires nothing. weapons.c, a
 charging (or this engine's charged: the stand-in trigger's own charge is
 shorter than the 76) trigger let go before the 76 updates from the charge's
 start: TRUE = it goes idle (nothing fired, no battery used), not this
 engine's first-trigger shot of the plasma pistol's kind (the laser's first
 barrel, its aiming tracer, fires no projectile but took 0.04 battery a tap)
-nor its charged shot (h3-build9's first probe: a 30-update hold fired the
+nor its charged shot (a first probe: a 30-update hold fired the
 beam on the release); h3_spec_weapon_discharge's own let-go at 76 fires */
 boolean h3_spec_weapon_charge_only(long weapon_index)
 {
@@ -494,21 +494,21 @@ boolean h3_spec_weapon_charge_only(long weapon_index)
 	return TRUE;
 }
 
-/* ---------- the laser's beam: spec h3/weapons.md section 1, "57 per tick
+/* ---------- the laser's beam, as measured on the original game: "57 per tick
 of beam, the beam hits on consecutive ticks (shield 57, then 13+44, then the
-rest: kills in 3 ticks)" (build round 9, the h3-build6 audit's M-4: the made
+rest: kills in 3 ticks)" (the made
 beam did about 9.5 once - its detonation, spartan_laser_beam, 20 points of
 the laser group over 0..0.6 wu, x0.5 on the Spartan). Here every object the
 beam's detonation reaches takes the damage of 114 points of the laser group
-(57 on the Spartan's x0.5 - DW-T5's laser row; 114 an update on every
-vehicle, vehicles.md V2-H2 / data-weapons DW-18b; a Brute 114, a Hunter's
-armour 57 by DW-18d, inferred there), and the same in each of the next four
-updates (DW-18b: "a Spartan laser shot is 5 consecutive updates of beam
-damage, whatever the hold"). Near the beam's end, not on it: DW-18c below */
+(57 on the Spartan's x0.5 - the damage table's laser row; 114 an update on every
+vehicle, measured; a Brute 114, a Hunter's
+armour 57, inferred), and the same in each of the next four
+updates (measured: "a Spartan laser shot is 5 consecutive updates of beam
+damage, whatever the hold"). Near the beam's end, not on it: see below */
 
 #define SW_LASER_POINTS 114.0f   /* (the effect's raw points an update: 57 / 0.5) */
-#define SW_LASER_UPDATES 5   /* (spec round 6, DW-18b: 5 consecutive beam updates a shot) */
-#define SW_LASER_MAXIMUM 16   /* (build round 9 audit L-8/M-3: was 8) */
+#define SW_LASER_UPDATES 5   /* (measured: 5 consecutive beam updates a shot) */
+#define SW_LASER_MAXIMUM 16   /* (was 8, too few) */
 
 static struct
 {
@@ -551,12 +551,12 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	if (most <= 0.0f)
 		return 1.0f;
 	multiplier = SW_LASER_POINTS / most;
-	/* (spec round 6, data-weapons.md DW-18c: "the beam's end also hurts whoever is near it, the shooter included":
+	/* (measured on the original game: "the beam's end also hurts whoever is near it, the shooter included":
 	10 x s an update on a Spartan's shield, s = (0.6 - d) / 0.6 by the distance from the beam's end - the made
 	detonation's own 20 laser points over its 0..0.6 wu, x0.5 -, and at 0.10 wu or nearer the beam hits him as a
 	target (55.4 an update). So a biped near the end takes the engine's own area damage (multiplier 1), one within
-	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (V2-H2, DW-18b).
-	The h3-build9 audit fix that spared the shooter is withdrawn: the spec measured it) */
+	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (measured).
+	An earlier fix that spared the shooter is withdrawn: the original game hurts him) */
 	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f)
 		multiplier = 1.0f;
 	/* (the next two updates: the same object, the same damage) */
@@ -607,15 +607,15 @@ static void sw_laser_update(void)
 	}
 }
 
-/* spec h3/data-weapons.md DW-8 + weapons.md section 2: the shotgun's reload
+/* Measured on the original game: the shotgun's reload
 "one shell per cycle: first shell 26 ticks after the reload starts, then one
 every 16 ticks (4 shells: 26, 42, 58, 74)" - not the data's 0.4 s a shell
 (this engine's timer put the first shell in at 12). weapons.c's reload start
 (each shell's): the timer for this shell - the first of a reload 28 (set in
-the RB update, the reload's first being the next - W-9 -, it lands 26 after
+the RB update, the reload's first being the next, it lands 26 after
 that first update), one that follows the last shell 17 (set in that shell's
-update, it lands 16 later). Measured on this engine: d5-shells (28 / 16:
-26 / 15), c2 (29: 27). Other weapons: ticks as they were */
+update, it lands 16 later). Measured on this engine: one run (28 / 16:
+26 / 15), another (29: 27). Other weapons: ticks as they were */
 short h3_spec_weapon_shell_ticks(long weapon_index, short magazine_index, short ticks)
 {
 	struct object_datum *weapon;
@@ -845,9 +845,9 @@ static void sw_pellets_apply(void)
 	}
 }
 
-/* ---------- a round's damage by the distance it flew: spec
-h3/data-weapons.md DW-3, DW-4. The projectile's damage range (the disc's
-"damage range", full..lower: DW-T3) - only the shotgun's and the mauler's
+/* ---------- a round's damage by the distance it flew, as measured on
+the original game. The projectile's damage range (the game data's
+"damage range", full..lower) - only the shotgun's and the mauler's
 start past 0 - from the made projectile, else the table below */
 
 static struct
@@ -856,29 +856,35 @@ static struct
 	real full, lower;   /* wu: full damage to `full`, the lower bound from `lower` */
 } const sw_falloff[] =
 {
-	/* (build round 9, the h3-build6 audit's M-1: the data's 2..4 by the
-	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The spec's
+	/* (the data's 2..4 by the
+	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
 	measured pellets, by the distance from the eye to the dummy: 2 wu 7.27
-	(DW-4, 13 pellets), 3 wu 5.48-5.55 (DW-14), 4 wu 3.6-3.9 (weapons.md W-8,
-	scale 0.09-0.13), 5 wu 3.0 (DW-4, the lower bound) - one straight line,
+	(13 pellets), 3 wu 5.48-5.55, 4 wu 3.6-3.9 (
+	scale 0.09-0.13), 5 wu 3.0 (the lower bound) - one straight line,
 	1.76 points a wu, from 10 at 0.45 wu to 3 at 4.43 wu of eye-to-dummy
 	distance. This engine's pellets fly 0.16 wu less than that distance
-	(round 6's runs: 1.77-1.91 wu to a dummy 2 wu away, 2.77-2.91 at 3), so
-	the line by the distance flown is 0.29 .. 4.27. FITTED to the spec's
-	measurements, not the data's 2..4: a question for the spec writer, where
+	(earlier runs: 1.77-1.91 wu to a dummy 2 wu away, 2.77-2.91 at 3), so
+	the line by the distance flown is 0.29 .. 4.27. FITTED to the original game's
+	measurements, not the data's 2..4; not yet confirmed: where
 	the distance is counted from) */
 	{ "h3_shotgun", 0.29f, 4.27f },
 	/* (the mauler: a pellet's 7 points fall to 1.5 in a straight line over the first 5 wu it flies, as counted in the
 	original - 6.30 a pellet on a Spartan 1 wu from the eye, 5.2 at 2, 3.5 at 3.5, 1.9 at 5, 1.5 at 8. The disc's
 	"damage range" 2.5..5 read as full damage out to 2.5 wu gave 7.0 at 2) */
 	{ "h3_excavator", 0.0f, 5.0f },
-	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
+	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: the earlier, the data's 2..4) */
 };
 
 /* (projectiles.c projectile_collision) the speed a material response's bounds are for: Halo 3's the round's whole speed, this
 engine's its part into the surface. A spike (24.5 units a second, a bounce between 20 and 30) aimed 8 to 50 degrees down at
 The Pit's floor bounces every time in the game; by the part into the surface, 3 to 19, none did. The speed it had as the
 update began: one that slows below its bound within the update of the hit bounces still */
+static struct
+{
+	long projectile_index;
+	real speed, update_speed;    /* (at the surface; as the update began) */
+} sw_impact = { NONE, 0.0f, 0.0f };
+
 real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity)
 {
 	struct object_datum *projectile;
@@ -887,7 +893,32 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	if (!h3_spec_rules() || !(projectile = object_try_and_get(projectile_index)))
 		return impact_velocity;
 	speed = magnitude3d(velocity);
-	return MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	sw_impact.projectile_index = projectile_index;
+	sw_impact.speed = speed;
+	sw_impact.update_speed = MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	return sw_impact.update_speed;
+}
+
+/* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
+reckons the bounced speed from the speed the round had as the update began, and lets it be a little under the minimum:
+spikes (25 units a second at the muzzle, 12 at the least, a floor that keeps 0.65 of the speed along it and 0.3 of the speed
+into it) fired from the hip at The Pit's floor bounce 12 times of 12 aimed 50 and 51 degrees down, 9 of 12 at 52, 3 of 12
+at 53 and never at 54: bounced speeds of 11.9, 11.8, 11.6, 11.5 and 11.3. Fired from 1.5 units higher they bounce at 38
+degrees (12.0) and not at 46 (11.0). So a bounce goes on from 0.96 of the minimum. By this engine's rule, the speed at
+the floor against the whole minimum, none bounced past 42 degrees. HALO_H3_BOUNCE_SPEED=0: as before */
+boolean h3_spec_bounce_goes_on(long projectile_index, real_vector3d const *bounced_velocity, real minimum_velocity)
+{
+	static int off = -1;
+	real bounced;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOUNCE_SPEED") && !atoi(getenv("HALO_H3_BOUNCE_SPEED"));
+	if (off || !h3_spec_rules() || sw_impact.projectile_index != projectile_index || sw_impact.speed <= 0.0f)
+		return FALSE;
+	/* (an update's flight slows a round by a twentieth at the most: more is a second surface met in the same update, whose
+	speed at the surface is the first bounce's) */
+	bounced = magnitude3d(bounced_velocity) * MIN(sw_impact.update_speed / sw_impact.speed, 1.05f);
+	return bounced >= 0.96f * minimum_velocity;
 }
 
 /* (projectiles.c projectile_collision) a round a bounce left slower than its minimum speed, on a surface it vanishes on where
@@ -900,7 +931,7 @@ boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes)
 
 /* (projectiles.c projectile_collision) the impact damage's scale for a
 round that hit at point: 1 at or before its damage range's near end, 0 (the
-damage effect's minimum = the disc's lower bound) at or past its far end,
+damage effect's minimum = the game data's lower bound) at or past its far end,
 linear between, by the distance it flew from where it left (its odometer
 plus this update's part). Other rounds: scale as it was (their speed is
 constant: 1) */
@@ -926,16 +957,16 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 		if (!strncmp(name + 11, sw_falloff[i].name, length) && (name[11 + length] == ' ' || name[11 + length] == 0))
 			break;
 	}
-	/* (DW-3: every other Halo 3 round full - this engine scales an impact by
+	/* (measured: every other Halo 3 round full - this engine scales an impact by
 	the projectile's speed between its initial and final velocity, which took
 	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
 	if (i == 2)
 	{
 		if (!sw_on(_sw_falloff))
 			return scale;
-		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not in the spec's tables - the engine's) */
+		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not measured - the engine's) */
 	}
-	/* (build round 9, the h3-build6 audit's L-4: PELLETS without FALLOFF did
+	/* (PELLETS without FALLOFF did
 	15 pellets of 10 at any range - the shotgun's falloff goes with its
 	pellets; the mauler's with FALLOFF alone) */
 	if (!sw_on(_sw_falloff) && !(i == 0 && sw_on(_sw_pellets) && h3_spec_round9()))
@@ -1165,8 +1196,8 @@ void h3_spec_weapons_update(void)
 	}
 }
 
-/* ---------- the damage table on a Halo 3 character's body: spec
-h3/data-weapons.md DW-2, data-characters.md DC-2 (h3_weapons.c writes each
+/* ---------- the damage table on a Halo 3 character's body, from the
+game's weapon and character data (h3_weapons.c writes each
 made damage effect's multiplier for every armor class, h3_characters.c each
 character body material's class). damage.c, a body material's modifier:
 TRUE, scaled here by the class's multiplier in place of the material type's

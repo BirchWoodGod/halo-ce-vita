@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked VPH-n and COL-n
+/* Not yet confirmed against the original game: the rules
 here are listed, with how each could be observed, at the top of
 h2_vehicle_physics.c and h2_collision_damage.c. */
 
@@ -211,9 +211,9 @@ struct h2vp_definition
 	long has_hatch;
 	/* (its collision damage, obje 0x6C..0x8C: "apply collision damage
 	scale" - what it passes to what it hits -, then the limits of what it
-	takes: from another body's blow (COL-1)
+	takes: from another body's blow
 	minimum and maximum game acceleration and damage scale, and from its own
-	speed against anything (COL-2) minimum and maximum absolute
+	speed against anything minimum and maximum absolute
 	acceleration and damage scale; world units a second: Havok's contact
 	impulse per mass. h2_collision_damage.c; has_collision 0 not read) */
 	float collision[9];
@@ -224,7 +224,7 @@ struct h2vp_definition
 	struct h2vp_gear gears[H2VP_MAXIMUM_GEARS];
 	struct h2vp_friction_point friction[H2VP_MAXIMUM_POINTS];
 	struct h2vp_antigrav_point antigrav[H2VP_MAXIMUM_POINTS];
-	/* (vehphys2: the havok vehicle physics' +0x1C, "maximum normal force contribution" by the public tag
+	/* (the havok vehicle physics' +0x1C, "maximum normal force contribution" by the public tag
 	definitions - Halo 3's Warthog 2.2, Mongoose 2.0, Ghost 3: how far past one g a contact's normal force may go;
 	0 not read) */
 	float maximum_normal_force;

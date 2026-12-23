@@ -59,6 +59,10 @@ is sized apart: physical_memory_map.h) */
 typedef char physical_memory_tag_cache_below_game_state[
 	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
 	0x803A6000UL + TAG_CACHE_MAXIMUM_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS ? 1 : -1];
+/* (and the Asia release's below the game state where it is with those maps) */
+typedef char physical_memory_asia_tag_cache_below_game_state[
+	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
+	0x803A6000UL + TAG_CACHE_ASIA_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS + TAG_CACHE_ASIA_GAME_STATE_SHIFT ? 1 : -1];
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's Xbox maps' tags are linked lower (Stubbs mode:
@@ -174,6 +178,15 @@ void physical_memory_allocate(
 #endif
 
 	physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE, TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+#ifdef HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED
+	/* port: OpenSauce's larger cache refused (halo_port_capacity.h): the
+	standard one */
+	if (!physical_memory_map_globals.texture_cache_base_address && HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED)
+	{
+		physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE,
+			TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+	}
+#endif
 	PHYSICAL_MEMORY_LOG("texture cache", TEXTURE_CACHE_SIZE, physical_memory_map_globals.texture_cache_base_address);
 	/* (port: said plainly on the halt screen: a desktop build's cache is
 	448 MB, which Windows can refuse to commit) */

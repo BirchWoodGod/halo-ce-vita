@@ -1,40 +1,40 @@
 /*
 H3_OBJPHYS.C
 
-port: Halo 3's loose objects as rigid bodies - the object physics round 1
-(h3_objphys.h), built from the written spec work/spec/h3/physics-objects.md
-(PO-1..PO-16, "Round 1" of PO-16) and physics.md P-10..P-14 only.
+port: Halo 3's loose objects as rigid bodies - the object physics
+(h3_objphys.h), built from written rules measured in the Xbox 360 game under
+Xenia for loose objects and for blast pushes only.
 
-What it does on a Halo 3 level (HALO_H3_OBJPHYS=0: nothing - Milestone B.2):
-- Crates (PO-1: the level's 'bloc' objects whose physics model has a dynamic
+What it does on a Halo 3 level (HALO_H3_OBJPHYS=0: nothing - crates stay fixed):
+- Crates (the level's 'bloc' objects whose physics model has a dynamic
   body; the maker makes each kind a scenery tag and reads its body here,
   h3_objphys_make.inc) are rigid bodies: one shape each (a box, a sphere or a
   capsule; a polyhedron as its bounding box), the tag's mass, centre of mass,
-  principal inertia, friction and angular damping, no rebound (PO-7), gravity
-  4.1712594 (PO-7). The engine's scenery object stays the crate (its place,
+  principal inertia, friction and angular damping, no rebound, gravity
+  4.1712594. The engine's scenery object stays the crate (its place,
   its collision, its drawing): an awake crate's object is moved each tick.
-- Sleep (PO-9): a crate is simulated only while awake. The level's crates
+- Sleep: a crate is simulated only while awake. The level's crates
   start asleep (nothing to keep for them); one wakes when pushed (damage,
   a walker, a vehicle, another crate) and falls asleep after 10 updates at
   rest (speed < 0.05 wu/s, spin < 0.1 rad/s). A sleeping crate does not wake
-  when what holds it up goes (PO-9).
-- Damage pushes (PO-3, PO-4, PO-5): the crate's velocity changes by the damage
+  when what holds it up goes.
+- Damage pushes: the crate's velocity changes by the damage
   effect's instantaneous acceleration x the crate's acceleration scale,
   mass playing no part; an area effect pushes every crate whose body lies
   within its outer radius (measured from the body's surface, no falloff) and
   is not shut off from the blast by the level, toward a point 0.25 wu above
   the crate's bounding centre, at the body (it spins by the tag's inertia);
   a round or a melee blow pushes along its direction, at the point hit.
-- Contacts (PO-6, P-14): the crate meets the level (the structure BSP's
+- Contacts: the crate meets the level (the structure BSP's
   collision, the engine's collision_test_vector), fixed scenery, machines,
   vehicles and other crates (the other crate takes the opposite impulse);
   a walker shoves a crate it walks into at up to its own speed, less as the
   crate's mass rises (~250 shoved along, ~800 or more a wall); a vehicle
   throws a light crate ahead at about its own speed.
-- Corpses (PO-10): a blast on a dead Halo 3 biped pushes it by the full rule
+- Corpses: a blast on a dead Halo 3 biped pushes it by the full rule
   (acceleration x the biped's acceleration scale, not a living unit's half);
   the killing blast throws it by the living rule plus a lift.
-- Ground items (PO-11): weapons and equipment land dead (no rebound) and a
+- Ground items: weapons and equipment land dead (no rebound) and a
   blast pushes them along the ground (no lift) by the full rule.
 
 Determinism: the simulation runs in the game's tick (game.c, before the
@@ -43,11 +43,11 @@ with no clock, no random numbers and no unordered table; a revert (game time
 going back) or a new map forgets every awake body (they stay where the
 restored game has them, asleep).
 
-Not done (round 2/3 of PO-16): plants (PO-14), explosive props (PO-15),
-wrecks' own rule (PO-13: a dead vehicle keeps the engine's vehicle push),
+Not done yet: plants, explosive props,
+wrecks' own rule (a dead vehicle keeps the engine's vehicle push),
 collision damage on hard landings, multi-body crates, water, a network
 game's clients (each machine simulates the crates itself - a client's own
-blasts; see questions.md Q-OP-5).
+blasts).
 
 Tests only: "@equip gp op ..." (h3_objphys_test_command, below).
 */
@@ -97,21 +97,21 @@ enum
 	OP_POINTS_MOST = 32,
 	OP_CONTACTS_MOST = 32,
 	OP_ITERATIONS = 10,
-	OP_STILL_TICKS = 10,          /* PO-16: at rest ~10 updates -> asleep */
+	OP_STILL_TICKS = 10,          /* at rest ~10 updates -> asleep */
 	OP_AWAKE_TICKS_MOST = 30 * 30, /* (a safety: asleep after 30 s awake) */
 	OP_OBJECTS_NEAR_MOST = 128,
 };
 
-#define OP_GRAVITY 4.1712594f      /* PO-7: the units' gravity */
+#define OP_GRAVITY 4.1712594f      /* the units' gravity */
 #define OP_DT (1.0f / 30.0f)
 #define OP_SKIN 0.01f             /* (a contact point's look-back along its move, wu) */
-#define OP_REST_SPEED 0.05f        /* PO-8: at rest below these */
+#define OP_REST_SPEED 0.05f        /* at rest below these */
 #define OP_REST_SPIN 0.1f
-#define OP_AIM_ABOVE 0.25f         /* PO-4: aimed 0.25 wu above the bounding centre */
-#define OP_SPIN_CAP_MASS 150.0f    /* (op_push_at: heavier bodies' spin capped; INFERRED threshold, PO-4a) */
-#define OP_SPIN_PER_PUSH 2.0f      /* (rad/s per wu/s of push, PO-4a) */
-#define OP_SPIN_PER_PUSH_LIGHT 7.7f /* (the same at or under OP_SPIN_CAP_MASS: crate_packing's 20.7 / 2.7; INFERRED) */
-        /* (op_push_at: the share of a push's turning given; INFERRED) */
+#define OP_AIM_ABOVE 0.25f         /* aimed 0.25 wu above the bounding centre */
+#define OP_SPIN_CAP_MASS 150.0f    /* (op_push_at: heavier bodies' spin capped; inferred threshold) */
+#define OP_SPIN_PER_PUSH 2.0f      /* (rad/s per wu/s of push) */
+#define OP_SPIN_PER_PUSH_LIGHT 7.7f /* (the same at or under OP_SPIN_CAP_MASS: crate_packing's 20.7 / 2.7; inferred) */
+        /* (op_push_at: the share of a push's turning given; inferred) */
 
 /* ---------- switches */
 
@@ -124,7 +124,7 @@ static int op_log(void)
 	return op_log_level;
 }
 
-/* (the maker too) HALO_H3_OBJPHYS=0: none of this round */
+/* (the maker too) HALO_H3_OBJPHYS=0: none of this */
 int h3_objphys_wanted(void)
 {
 	static int wanted = -1;
@@ -139,11 +139,11 @@ int h3_objphys_wanted(void)
 
 static boolean op_on(void)
 {
-	/* (audit L-10: a Halo 3 level first - the switch's log line only there) */
+	/* (a Halo 3 level first - the switch's log line only there) */
 	return halo3_mode_active() && h3_level_direct_loaded() && h3_objphys_wanted();
 }
 
-/* (per part of the round: HALO_H3_OBJPHYS_<PART>=0 off; tests. Read once each - audit L-9) */
+/* (per part: HALO_H3_OBJPHYS_<PART>=0 off; tests. Read once each) */
 enum { OP_PART_DAMAGE, OP_PART_CONTACTS, OP_PART_CORPSES, OP_PART_ITEMS, OP_PART_RAGDOLLS, NUMBER_OF_OP_PARTS };
 
 static boolean op_part_on(int part)
@@ -162,8 +162,8 @@ static boolean op_part_on(int part)
 }
 #define op_part(variable) op_part_on(OP_PART_##variable)
 
-/* (audit H-2) whether more than one machine is in the game: a client of another's, or a host with a player of another
-machine (bots are not other machines). Nothing of the crates is sent between machines yet, so there they stay fixed - B.2's - until the host sends
+/* whether more than one machine is in the game: a client of another's, or a host with a player of another
+machine (bots are not other machines). Nothing of the crates is sent between machines yet, so there they stay fixed - as with the switch off - until the host sends
 their places (corpse and item pushes stay: those objects the engine syncs already) */
 static boolean op_networked(void)
 {
@@ -201,8 +201,8 @@ static boolean op_crates_on(void)
 	return op_on() && !op_networked();
 }
 
-/* PO-8a: a level surface's friction is its global material's: beach 0.85, sand 0.80, concrete 0.85, stone 0.85, thick
-metal 0.80, thin metal 0.85, glass and electronics 0.60, snow 0.75, ice 0.05; any other 0.85 (INFERRED: the common value) */
+/* a level surface's friction is its global material's: beach 0.85, sand 0.80, concrete 0.85, stone 0.85, thick
+metal 0.80, thin metal 0.85, glass and electronics 0.60, snow 0.75, ice 0.05; any other 0.85 (inferred: the common value) */
 float h3_objphys_material_friction(char const *material)
 {
 	static struct { char const *name; float friction; } const materials[] =
@@ -221,7 +221,7 @@ float h3_objphys_material_friction(char const *material)
 }
 
 /* the friction of a contact's surface: the level's material (the maker's mark on the structure's collision material),
-another crate's own, any other object 0.85 (INFERRED) */
+another crate's own, any other object 0.85 (inferred) */
 static real op_surface_friction(struct collision_result const *hit)
 {
 	if (hit->type == _collision_result_structure && hit->material_index >= 0)
@@ -270,7 +270,7 @@ int h3_objphys_kind_add(struct h3_objphys_kind_data const *kind)
 		return (int)k;
 	made = &op_kinds[k];
 	*made = *kind;
-	/* (PO-2: inertia from the shape where the tag's is not usable) */
+	/* (inertia from the shape where the tag's is not usable) */
 	{
 		int c;
 		real m = made->mass, x, y, z;
@@ -323,7 +323,7 @@ static struct
 	unsigned long generation, scenario_generation;
 	long last_tick;
 	short count;
-	/* (audit M-5: bodies being stepped - a wake past the table's room refused, not made by evicting one) */
+	/* (bodies being stepped - a wake past the table's room refused, not made by evicting one) */
 	boolean stepping;
 	struct op_body bodies[OP_AWAKE_MOST];
 	/* (tests: the traced object, NONE none; all: every awake one) */
@@ -344,7 +344,7 @@ static struct op_body *op_wake(long object_index, short kind, char const *why);
 
 /* a revert, a structure BSP put in (a level made in parts bumps the map's generation) or a new map: the awake table
 forgotten, then every crate whose object still carries a velocity - an awake one's, written each update and zeroed
-when it sleeps; a revert restores it with the object - woken again from it, in the objects' order (audit M-2) */
+when it sleeps; a revert restores it with the object - woken again from it, in the objects' order */
 static void op_check(void)
 {
 	extern unsigned long halo_map_generation, halo_scenario_generation;
@@ -686,9 +686,9 @@ static void op_push_at(long object_index, short kind, real const dv[3], real con
 		body->v[k] += dv[k];
 		arm[k] = at ? at[k] - c[k] : 0.0f;
 	}
-	/* (PO-4a: the push at the aim point with the tag's inertia - L = r x (m dv), dw = I^-1 L - crate_packing tumbles and
-	hops at ~21 rad/s as retail's; for heavier bodies the spin capped at 2 rad/s per wu/s of push (the spec's
-	recommendation, INFERRED; "over 100 mass" read as over OP_SPIN_CAP_MASS so crate_packing's 104-mass body, measured
+	/* (the push at the aim point with the tag's inertia - L = r x (m dv), dw = I^-1 L - crate_packing tumbles and
+	hops at ~21 rad/s as retail's; for heavier bodies the spin capped at 2 rad/s per wu/s of push (the written
+	recommendation, inferred; "over 100 mass" read as over OP_SPIN_CAP_MASS so crate_packing's 104-mass body, measured
 	uncapped, keeps its tumble)) */
 	v_cross(arm, dv, torque);
 	for (k = 0; k < 3; k++)
@@ -696,7 +696,7 @@ static void op_push_at(long object_index, short kind, real const dv[3], real con
 	op_inverse_inertia(d, r9, torque, dw);
 	{
 		/* (lighter bodies capped too, at crate_packing's measured 20.7 rad/s for 2.7 wu/s - 7.7 per wu/s: the lever rule spun a
-		50-mass cone at 1200 rad/s, and its ground contact turned that into twice its push; INFERRED) */
+		50-mass cone at 1200 rad/s, and its ground contact turned that into twice its push; inferred) */
 		real most = (d->mass > OP_SPIN_CAP_MASS ? OP_SPIN_PER_PUSH : OP_SPIN_PER_PUSH_LIGHT) * v_length(dv), spin = v_length(dw);
 
 		if (spin > most && spin > 0.0f)
@@ -897,7 +897,7 @@ static void op_nearest_point(struct object_datum const *object, struct h3_objphy
 		out[c] += origin[c];
 }
 
-/* (audit M-6) an object query come back full - instanced geometry and plants are scenery too: logged once */
+/* an object query come back full - instanced geometry and plants are scenery too: logged once */
 static void op_list_full(short count, int most, char const *what)
 {
 	static boolean logged;
@@ -909,7 +909,7 @@ static void op_list_full(short count, int most, char const *what)
 	}
 }
 
-/* PO-4's aim: the Halo 3 object's bounding centre (its bounding offset, turned and scaled with it), 0.25 wu above */
+/* a blast's aim: the Halo 3 object's bounding centre (its bounding offset, turned and scaled with it), 0.25 wu above */
 static void op_aim(struct object_datum const *object, struct h3_objphys_kind_data const *d, real aim[3])
 {
 	real r9[9], s = object->object.scale > 0.0f ? object->object.scale : 1.0f, o[3];
@@ -922,7 +922,7 @@ static void op_aim(struct object_datum const *object, struct h3_objphys_kind_dat
 	aim[2] += object->object.position.z + OP_AIM_ABOVE;
 }
 
-/* (PO-4b/PO-4c) whether the level stops a blast along line: the structure, and scenery that is the level's (its instanced
+/* whether the level stops a blast along line: the structure, and scenery that is the level's (its instanced
 geometry, fixed scenery); a crate, a Forge block or other crate-block object, a machine, a vehicle are passed through (the
 line is tested again past them, at most 4 times) */
 static boolean op_level_between(real_point3d const *from, real_vector3d const *line, long ignore, struct collision_result *hit)
@@ -972,7 +972,7 @@ void h3_objphys_area(struct damage_data const *damage)
 	if (!op_kind_count)
 		return;
 	effect = damage_effect_definition_get(damage->definition_index);
-	/* (audit L-3: the Boom skull's doubled radius, as the engine's own area of effect) */
+	/* (the Boom skull's doubled radius, as the engine's own area of effect) */
 	cutoff = effect->cutoff_radius * mcc_skulls_blast_scale();
 	acceleration = effect->damage.instantaneous_acceleration;
 	if (cutoff <= 0.0f || acceleration <= 0.0f)
@@ -1002,7 +1002,7 @@ void h3_objphys_area(struct damage_data const *damage)
 		gap = op_surface_distance(object, d, e);
 		if (gap > cutoff)
 			continue;
-		/* (PO-4: toward a point 0.25 wu above the bounding centre - the Halo 3 object's own) */
+		/* (toward a point 0.25 wu above the bounding centre - the Halo 3 object's own) */
 		op_aim(object, d, aim);
 		for (c = 0; c < 3; c++)
 			dir[c] = aim[c] - e[c];
@@ -1018,9 +1018,9 @@ void h3_objphys_area(struct damage_data const *damage)
 				at[c] = aim[c];
 			along = 0.0f;
 		}
-		/* (PO-4 obstruction: only the level between the blast and the body's nearest point (its centre from inside) shuts it
-		off - not Forge pieces, not other crates (PO-4b/PO-4c; scenery and machines treated alike); a blast centred in the
-		ground pushes nothing (PO-4d: the line from it meets the ground's back face). The nearest-point line is PO-4c2's
+		/* (obstruction: only the level between the blast and the body's nearest point (its centre from inside) shuts it
+		off - not Forge pieces, not other crates (scenery and machines treated alike); a blast centred in the
+		ground pushes nothing (the line from it meets the ground's back face). The nearest-point line is a
 		stand-in) */
 		{
 			real nearest[3];
@@ -1048,7 +1048,7 @@ void h3_objphys_area(struct damage_data const *damage)
 	}
 }
 
-/* Q-OP-10's answer: the objective items - the flag and the bomb land dead and take no push; the oddball bounces and rolls
+/* measured: the objective items - the flag and the bomb land dead and take no push; the oddball bounces and rolls
 (the engine's own landing) and takes the full push. 0 neither, 1 flag/bomb, 2 oddball */
 static int op_objective(long definition_index)
 {
@@ -1063,8 +1063,8 @@ static int op_objective(long definition_index)
 	return 0;
 }
 
-/* PO-8b: an item's own friction (its physics model's shapes': equipment 0.95, the energy sword 0.20, the SMG 0.85; other
-weapons 0.80 - by name, INFERRED for the unlisted) */
+/* an item's own friction (its physics model's shapes': equipment 0.95, the energy sword 0.20, the SMG 0.85; other
+weapons 0.80 - by name, inferred for the unlisted) */
 static real op_item_friction(struct object_datum const *item)
 {
 	char const *name = tag_get_name(item->definition_index);
@@ -1078,7 +1078,7 @@ static real op_item_friction(struct object_datum const *item)
 	return 0.80f;
 }
 
-/* PO-11's item acceleration scales (the Halo 3 tags', by the made weapon's or equipment's name: the made tags carry the
+/* item acceleration scales (the Halo 3 tags', by the made weapon's or equipment's name: the made tags carry the
 kit stand-in's 2.0); NONE of these: the tag's own */
 static real op_item_scale(long definition_index, real fallback)
 {
@@ -1106,7 +1106,7 @@ static real op_item_scale(long definition_index, real fallback)
 
 /* ---------- damage on one object (damage.c's object_damage_aftermath, before the engine's push)
 
-TRUE: the push is this round's (the engine's is not made); acceleration may be set (wu a tick) for the engine to add. */
+TRUE: the push is this file's (the engine's is not made); acceleration may be set (wu a tick) for the engine to add. */
 
 boolean h3_objphys_damage(long object_index, struct damage_data const *damage, unsigned long being_damaged_flags,
 	real_vector3d *acceleration)
@@ -1127,14 +1127,14 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 	if (kind != NONE)
 	{
 		/* (a crate: an area effect's push is h3_objphys_area's; a round or a blow pushes along its direction at the point
-		hit - the damage's origin where it lies at the body, else the centre - PO-5, PO-6's melee) */
+		hit - the damage's origin where it lies at the body, else the centre ) */
 		real dv[3], at[3], dir[3] = { damage->direction.i, damage->direction.j, damage->direction.k }, l;
 		struct h3_objphys_kind_data const *d = &op_kinds[kind];
 		int c;
 
 		if (area || effect->damage.instantaneous_acceleration <= 0.0f || d->acceleration_scale <= 0.0f)
 			return TRUE;
-		/* (PO-6, audit L-4: a melee swing misses props 0.5 wu tall or less - a melee effect by its name; INFERRED) */
+		/* (a melee swing misses props 0.5 wu tall or less - a melee effect by its name; inferred) */
 		if (tag_get_name(damage->definition_index) && strstr(tag_get_name(damage->definition_index), "melee"))
 		{
 			real r9[9], points[OP_POINTS_MOST][3], low = 1e9f, high = -1e9f;
@@ -1164,9 +1164,9 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 	if (object->object.type == _object_type_biped && TEST_FLAG(object->object.damage_flags, _object_dead_bit) && area &&
 		op_part(CORPSES))
 	{
-		/* PO-10: a blast on a corpse - the full rule (acceleration x the biped's scale, not the living half), aimed as a
-		crate's (0.25 above the bounding centre: INFERRED, the spec gives no corpse aim); the killing blast - the living
-		rule (P-10/P-11's h3_phys_blast_push direction) plus a lift. biped_accelerate adds a dead body's whole push */
+		/* a blast on a corpse - the full rule (acceleration x the biped's scale, not the living half), aimed as a
+		crate's (0.25 above the bounding centre: inferred, no corpse aim was measured); the killing blast - the living
+		rule (h3_phys_blast_push's direction) plus a lift. biped_accelerate adds a dead body's whole push */
 		real scale = object_definition_get(object->definition_index)->object.acceleration_scale;
 		real a = effect->damage.instantaneous_acceleration;
 		real_vector3d dir;
@@ -1213,7 +1213,7 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 		}
 		else
 		{
-			/* (Q-OP-11's answer: a corpse's origin can lift - the full push along the line from the blast to its aim point,
+			/* (measured: a corpse's origin can lift - the full push along the line from the blast to its aim point,
 			its upward part kept) */
 			if (normalize3d(&dir) <= 0.0f)
 				dir.i = dir.j = 0.0f, dir.k = 1.0f;
@@ -1230,8 +1230,8 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 	if ((object->object.type == _object_type_weapon || object->object.type == _object_type_equipment) && area &&
 		object->object.parent_object_index == NONE && op_part(ITEMS))
 	{
-		/* PO-11: a blast pushes an item on the ground by the full rule, along the ground - no lift; the flag and the bomb not
-		at all (scale 0, Q-OP-10) */
+		/* a blast pushes an item on the ground by the full rule, along the ground - no lift; the flag and the bomb not
+		at all (scale 0) */
 		real scale = op_objective(object->definition_index) == 1 ? 0.0f :
 			op_item_scale(object->definition_index, object_definition_get(object->definition_index)->object.acceleration_scale);
 		real_vector3d dir;
@@ -1254,7 +1254,7 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 	return FALSE;
 }
 
-/* (damage.c, the dead-body / item cases: whether this round set the acceleration) */
+/* (damage.c, the dead-body / item cases: whether this file set the acceleration) */
 boolean h3_objphys_owns_push(long object_index, unsigned long damage_flags)
 {
 	struct object_datum *object = object_try_and_get(object_index);
@@ -1268,11 +1268,11 @@ boolean h3_objphys_owns_push(long object_index, unsigned long damage_flags)
 	return FALSE;
 }
 
-/* ---------- contacts: walkers and vehicles (PO-6, P-14) */
+/* ---------- contacts: walkers and vehicles */
 
-/* PO-6: the share of the walker's speed a crate of this mass is shoved at (measured: 54 -> 0.83 (a drum, rolling), 190 ->
+/* the share of the walker's speed a crate of this mass is shoved at (measured: 54 -> 0.83 (a drum, rolling), 190 ->
 0.96-1.16, 250 -> 0.67, 800 -> 0.10, 978 -> 0.045 of 2.25 - piecewise linear between them, a little ahead of the walker up
-to 190 so he keeps walking; INFERRED) */
+to 190 so he keeps walking; inferred) */
 static real op_shove_share(real mass)
 {
 	static real const table[][2] = { { 0.0f, 1.05f }, { 190.0f, 1.1f }, { 250.0f, 0.67f }, { 800.0f, 0.10f }, { 978.0f, 0.045f } };
@@ -1339,7 +1339,7 @@ static void op_walkers(void)
 			want[1] = (fj * unit->unit.throttle.i + fi * unit->unit.throttle.j) / throttle;
 			want[2] = 0.0f;
 		}
-		/* (the walker's speed: its own, else the Halo 3 player's walk 2.25 x the stick; crouched the crouch's share - INFERRED) */
+		/* (the walker's speed: its own, else the Halo 3 player's walk 2.25 x the stick; crouched the crouch's share - inferred) */
 		speed = sqrtf(object->object.translational_velocity.i * object->object.translational_velocity.i +
 			object->object.translational_velocity.j * object->object.translational_velocity.j) * TICKS_PER_SECOND;
 		{
@@ -1361,7 +1361,7 @@ static void op_walkers(void)
 
 			if (kind == NONE)
 				continue;
-			/* (audit M-4: a walker standing on the crate - feet at its top or above - does not shove it from under himself) */
+			/* (a walker standing on the crate - feet at its top or above - does not shove it from under himself) */
 			{
 				real r9[9], points[OP_POINTS_MOST][3], top = -1e9f;
 				int n2, q;
@@ -1391,7 +1391,7 @@ static void op_walkers(void)
 			if (l < 1e-3f || v_dot(toward, want) / l < 0.34f)
 				continue;
 			/* (shoved low, at its lowest point's height and a little: a walker's push at his height, or through the centre of
-			mass against the ground's friction, tipped crate_packing over where PO-6's crates slide along; INFERRED) */
+			mass against the ground's friction, tipped crate_packing over where the measured crates slide along; inferred) */
 			{
 				real r9[9], points[OP_POINTS_MOST][3], c3[3];
 				int n2, q;
@@ -1448,8 +1448,8 @@ static void op_vehicles(void)
 			{
 				continue;
 			}
-			/* (P-14: light props thrown ahead at 0.3-1.3 x the vehicle's speed - about its speed up to ~250 mass, a third of it
-			from ~800 - and up (the crate at 7.5 rose 1.7 wu: ~0.35 x the speed); INFERRED shares) */
+			/* (light props thrown ahead at 0.3-1.3 x the vehicle's speed - about its speed up to ~250 mass, a third of it
+			from ~800 - and up (the crate at 7.5 rose 1.7 wu: ~0.35 x the speed); inferred shares) */
 			mass = op_kinds[kind].mass;
 			share = mass <= 250.0f ? 1.1f : mass >= 800.0f ? 0.3f : 1.1f - 0.8f * (mass - 250.0f) / 550.0f;
 			flat[0] = way[0], flat[1] = way[1], flat[2] = 0.0f;
@@ -1511,7 +1511,7 @@ static void op_step(struct op_body *body)
 	}
 	op_frame(object, r9);
 	op_centre(object, d, r9, c);
-	/* (PO-7: gravity first, so a body at rest presses on what holds it every update) */
+	/* (gravity first, so a body at rest presses on what holds it every update) */
 	body->v[2] -= OP_GRAVITY * OP_DT;
 	n = op_points(object, d, r9, points);
 	for (k = 0; k < n && contact_count < OP_CONTACTS_MOST; k++)
@@ -1587,7 +1587,7 @@ static void op_step(struct op_body *body)
 			contact_count++;
 		}}
 	}
-	/* (audit M-3: no contact this update - a crate in the air - and no level under it: a structure BSP not loaded, or
+	/* (no contact this update - a crate in the air - and no level under it: a structure BSP not loaded, or
 	gone across a seam into one with no collision: stopped where it is, asleep, not let fall out of the world) */
 	if (!contact_count)
 	{
@@ -1606,7 +1606,7 @@ static void op_step(struct op_body *body)
 		}
 	}
 	/* (each contact's friction: the geometric mean of the crate's and the surface's - the level's material, another
-	crate's own (PO-8a/PO-8b) - against the contact's whole normal impulse: a landing brakes the slide too (PO-8d)) */
+	crate's own - against the contact's whole normal impulse: a landing brakes the slide too) */
 	{
 		int floors = 0;
 
@@ -1620,7 +1620,7 @@ static void op_step(struct op_body *body)
 			contacts[i].friction_most = 1e30f;
 		}
 	}
-	/* (sequential impulses: no rebound (PO-7), Coulomb friction with the crate's own friction (PO-8); a contact ahead of the
+	/* (sequential impulses: no rebound, Coulomb friction with the crate's own friction; a contact ahead of the
 	point lets it come that far this update (no hovering), one behind pushes it out a fifth of the way an update) */
 	for (it = 0; it < OP_ITERATIONS; it++)
 	{
@@ -1706,7 +1706,7 @@ static void op_step(struct op_body *body)
 			for (c2 = 0; c2 < 3; c2++)
 			{
 				j[c2] = contact->n[c2] * contact->normal_impulse + contact->tangent_impulse[c2];
-				/* (audit H-1: the other never gains more than this one lost - a heavy crate on a light one does not launch it) */
+				/* (the other never gains more than this one lost - a heavy crate on a light one does not launch it) */
 				dv[c2] = -j[c2] / MAX(op_kinds[contact->other_kind].mass, d->mass);
 				at[c2] = c[c2] + contact->r[c2];
 			}
@@ -1778,7 +1778,7 @@ static void op_step(struct op_body *body)
 			(long)game_time_get(), (unsigned long)body->object_index, d->source, object->object.position.x, object->object.position.y,
 			object->object.position.z, body->v[0], body->v[1], body->v[2], v_length(body->v), v_length(body->w), object->object.up.k,
 			contact_count, body->supported ? " supported" : "");
-	/* (PO-8 / PO-16: asleep after OP_STILL_TICKS updates at rest; falling out of the level: asleep where it is) */
+	/* (asleep after OP_STILL_TICKS updates at rest; falling out of the level: asleep where it is) */
 	if (v_length(body->v) < OP_REST_SPEED && v_length(body->w) < OP_REST_SPIN && body->supported)
 		body->still_ticks++;
 	else
@@ -1878,10 +1878,10 @@ static void op_tick(void)
 	op.count = kept;
 }
 
-/* (items.c, an item's move meeting something: velocity and position wu a tick) PO-11: a Halo 3 weapon or equipment meeting
+/* (items.c, an item's move meeting something: velocity and position wu a tick) a Halo 3 weapon or equipment meeting
 a floor (the level, scenery, a machine; under 45 deg) loses its speed into it - no rebound - and slides along it, losing
-5.8 wu/s a second (fitted to the AR's 2.04 -> 0.37 wu and the SMG's 3.89 -> 1.27 wu: 5.6 and 6.0; INFERRED as one rate for
-every item, Q-OP-6). Slow enough, it is left to the engine's own rest (its speed into the floor
+5.8 wu/s a second (fitted to the AR's 2.04 -> 0.37 wu and the SMG's 3.89 -> 1.27 wu: 5.6 and 6.0; inferred as one rate for
+every item). Slow enough, it is left to the engine's own rest (its speed into the floor
 taken away first: a drop lands dead). TRUE: it slides on (position and velocity set) */
 boolean h3_objphys_item_slide(long item_index, struct collision_result const *collision, real_vector3d *velocity, real_point3d *position)
 {
@@ -1904,7 +1904,7 @@ boolean h3_objphys_item_slide(long item_index, struct collision_result const *co
 	tangent[1] = velocity->j - collision->plane.n.j * into;
 	tangent[2] = velocity->k - collision->plane.n.k * into;
 	speed = v_length(tangent);
-	/* (PO-8b: an update's loss 0.75 x sqrt(item x surface friction) x g, plus 8.5 % of the speed; the flag and bomb stop) */
+	/* (an update's loss 0.75 x sqrt(item x surface friction) x g, plus 8.5 % of the speed; the flag and bomb stop) */
 	loss = 0.75f * sqrtf(op_item_friction(item) * op_surface_friction(collision)) * OP_GRAVITY / (TICKS_PER_SECOND * TICKS_PER_SECOND) +
 		0.085f * speed;
 	if (objective == 1 || speed <= loss * 1.5f)
@@ -1919,7 +1919,7 @@ boolean h3_objphys_item_slide(long item_index, struct collision_result const *co
 	for (c = 0; c < 3; c++)
 		tangent[c] *= (speed - loss) / speed;
 	velocity->i = tangent[0], velocity->j = tangent[1], velocity->k = tangent[2];
-	/* (audit M-1: the rest of the update's move carried on along the floor - put at the meeting point, an item went about
+	/* (the rest of the update's move carried on along the floor - put at the meeting point, an item went about
 	43 % of its speed an update) */
 	rest = 1.0f - PIN(collision->t, 0.0f, 1.0f);
 	position->x = collision->point.x + collision->plane.n.i * 0.002f + tangent[0] * rest;
@@ -1931,7 +1931,7 @@ boolean h3_objphys_item_slide(long item_index, struct collision_result const *co
 	return TRUE;
 }
 
-/* (ragdolls.c, a body playing its death animation, its ragdoll not yet due) PO-10, animation.md AN-12/AN-46: a Halo 3
+/* (ragdolls.c, a body playing its death animation, its ragdoll not yet due) measured: a Halo 3
 Spartan's bullet death hands over to the ragdoll 21 (front, chest or head), 46 (front, gut or legs), 16 (left), 14 (back),
 6 (right) updates after the death; NONE: not one (the ragdolls' own rules - AI bodies hold their animation's last pose in
 retail, AN-30, which this build's ragdolls do not follow) */

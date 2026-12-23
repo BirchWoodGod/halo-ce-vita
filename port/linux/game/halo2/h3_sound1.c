@@ -1,14 +1,14 @@
 /*
 H3_SOUND1.C
 
-Halo 3's sound played natively on a Halo 3 level (h3_sound1.h). Builder round
-h3-sound1, from work/spec/h3/sound.md (S-1..S-12, clean room: the spec's rules
+Halo 3's sound played natively on a Halo 3 level (h3_sound1.h). Written
+clean-room (from the original game's measured sound rules
 and numbers; the tag layouts are the public Assembly plugins' - Halo3 for the
 groups translated as the 360 lays them out, Halo3MCC for snd!/ugh!/scnr - read
-as a reference, no code). INFERRED marks a stand-in where the spec does not
-say (each one a question in work/spec/h3/questions.md, Q-SND1-n).
+as a reference, no code). "inferred" marks a stand-in where the original
+game's rule is not yet confirmed.
 
-What plays (S-10..S-12):
+What plays:
 - a sound (snd!): its pitch range by the pitch (the range whose bend bounds
   hold it), one of the range's permutations at random (never the last one
   again), its XMA2 decoded by FFmpeg's xma2 decoder (the repo's own decode
@@ -20,33 +20,33 @@ What plays (S-10..S-12):
   play's scale between the bounds), the playback's gain base less a random
   part of its variance, the permutation's gain, the track's or detail's
   gain, the class's script gain (sound_class_set_gain), and one calibration
-  for the whole mix (H3S1_MIX_DB: the spec's absolute levels, INFERRED).
+  for the whole mix (H3S1_MIX_DB: the original game's absolute levels, inferred).
 - 3D sounds at their source (an object's - followed each frame -, or a
   point), the distance law the port's (DirectSound's inverse law from the
   minimum distance, the class's unless the playback sets its own), silent
   past the maximum distance; an attack distance fades a far layer in. 2D
   sounds (music, radio, background loops) by mix bins: a track's "front
   speakers" to the front pair, "rear speakers" to the back pair (on stereo
-  output into the front pair, INFERRED), never the centre (S-11).
-- Explosions (projectile_detonation) also feed the LFE (S-6, INFERRED level).
+  output into the front pair, inferred), never the centre.
+- Explosions (projectile_detonation) also feed the LFE (inferred level).
 - Looping sounds (lsnd): each track's in, then its loop (a permutation after
   another, gapless: queued on the same voice), the alternate loop after
   sound_looping_set_alternate, the out on a stop (or a fade); detail sounds
   at random periods, placed at random yaw/pitch/distance from the loop (or
   the listener, for a 2D loop).
-- The level's bed (S-1): the scenario's acoustics palette by the listener's
+- The level's bed: the scenario's acoustics palette by the listener's
   cluster (scenario cluster data): its background sound and its inside
   sound, changed with a crossfade; its sound scenery (placements: their ssce's
   looping sound attachments) started within reach, stopped out of it.
-- The mission scripts (S-2, S-3; h3_campaign.c hands the calls here):
+- The mission scripts (h3_campaign.c hands the calls here):
   sound_impulse_start*, sound_looping_start/stop/set_alternate,
   sound_class_set_gain (ramped over the updates given), ai_play_line*,
   vs_play_line, cs_play_line (the mission dialogue tag's line, 3D at the
   speaker's head; on no object: 2D, wrapped in the radio static's in/out).
   Mission lines never overlap: a line started while another plays waits for
   its end (the scripts here do not wait on them: the walker's timing, and the
-  game's state, are B.3's).
-- Weapons (S-5): a Custom Edition sound the engine starts for one of the Halo
+  game's state, are left as they were).
+- Weapons: a Custom Edition sound the engine starts for one of the Halo
   3 weapons made here (h3_weapons.c: h2\weapons\h3_<name>) is played as the
   Halo 3 weapon's own sound of that class - fire, ready, reload, empty,
   charge, overheat, melee: the sounds its tag's effects and its first-person
@@ -55,11 +55,11 @@ What plays (S-10..S-12):
 - Other Custom Edition sounds the stand-in table named (footsteps, shields,
   grenades, the multiplayer game's, vehicles' in and out): the Halo 3 sound
   of that row played natively (H3S1 routing below - STAND-IN routing, to be
-  derived from the tags in round 2: S-7, S-8, S-9).
+  derived from the tags later).
 
-Not this round: AI combat chatter (S-4: the characters' dialogue - next),
-footsteps and foley from the materials (S-8), the vehicle engines' scale
-crossfades (S-7), occlusion.
+Not yet: AI combat chatter (the characters' dialogue - next),
+footsteps and foley from the materials, the vehicle engines' scale
+crossfades, occlusion.
 
 Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
@@ -155,14 +155,14 @@ enum
 	SCNR_MISSION_DIALOGUE = 0x620,
 };
 
-/* the whole mix's calibration in dB (INFERRED, Q-SND1-1: the spec's mix
-levels against our captures - Sandtrap's bed -41 dBFS for 2D sounds, the
+/* the whole mix's calibration in dB (inferred, not yet confirmed: the original game's mix
+levels against captures of it - Sandtrap's bed -41 dBFS for 2D sounds, the
 rifle's burst -31 dBFS for 3D ones; with the class gains (ambient and
 weapon_fire both -12 dB) the 3D sounds sit 15.5 dB under the 2D ones, the
 port's own 3D half included) */
 #define H3S1_MIX_DB (19.0f)
 #define H3S1_3D_MAKEUP_DB (-9.5f)
-/* a track's rear speakers' share (INFERRED, Q-SND1-3: the spec's rear -44 against the front's -36/-38 dBFS) */
+/* a track's rear speakers' share (inferred: the original game's rear -44 against the front's -36/-38 dBFS) */
 #define H3S1_REAR_DB (-7.0f)
 
 /* the voices' roles */
@@ -373,8 +373,8 @@ static struct
 	pthread_mutex_t cache_lock; /* (the map's reads: recursive; the game's thread, the worker, h3_sound.c's decoding thread) */
 	boolean locks_made;
 	/* (the worker's own reader of the map: its file handle, block and page
-	state its own, so the game's thread never waits behind a disc read - the
-	h3-sound1 audit M2; NULL: the shared cache under cache_lock, as round 1) */
+	state its own, so the game's thread never waits behind a disc read;
+	NULL: the shared cache under cache_lock, as before) */
 	struct h3_cache *worker_cache;
 	pthread_t thread;
 	boolean thread_running;
@@ -451,7 +451,7 @@ frame's sum of each, logged with a hitch: 0 bed and scenery, 1 loops, 2
 voices opened, 3 voices fed, 4 the hooks since the last frame, 5 weapons
 preloaded, 6 mission lines, 7 decoded samples let go; then two that sit
 inside the others: 8 voices freed or stopped (anywhere), 9 the log's
-writes. The h3-sound2 review's M3) */
+writes) */
 enum { S1_PARTS = 10, S1_PARTS_DISJOINT = 8 };
 static unsigned long s1_part_max[S1_PARTS];
 static unsigned long s1_part_frame[S1_PARTS];
@@ -469,7 +469,7 @@ static void s1_part_add(int n, unsigned long us)
 #define platform_log(...) do { unsigned long long log_t0 = vita_host_time_us(); platform_log(__VA_ARGS__); \
 	s1_part_add(9, (unsigned long)(vita_host_time_us() - log_t0)); } while (0)
 
-/* the scripts' sound kept with the walker's checkpoint (the audit's M1) */
+/* the scripts' sound kept with the walker's checkpoint */
 enum
 {
 	S1_SAVED_LOOPS = 24,
@@ -492,15 +492,15 @@ static struct
 	float gain[S1_CLASSES], target[S1_CLASSES], step[S1_CLASSES];
 	/* (the mission lines asked for and not yet over: the one playing first,
 	then the queue - the walker's scripts are past those calls and never ask
-	again, so a revert plays them from here; the h3-sound2 review's M1) */
+	again, so a revert plays them from here) */
 	struct s1_line lines[S1_LINES];
 	long line_count;
 	unsigned long taken_count, restored_count;
 } s1_checkpoint;
 
 /* ---------- the routing of Custom Edition sounds with no Halo 3 source here
-(STAND-IN routing, round 2 derives these from the tags: footsteps S-8, the
-interface S-9, grenades/explosions S-6, vehicles S-7). Played natively. */
+(STAND-IN routing, until these are derived from the tags: footsteps, the
+interface, grenades/explosions, vehicles). Played natively. */
 static struct
 {
 	char const *ce;
@@ -815,8 +815,8 @@ static long sound_get(long tag)
 				s->longest = (float)q->frames / (float)q->rate;
 		}
 	}
-	/* (its far layer, where the map has one: <name>_lod_far - INFERRED
-	pairing by name, Q-SND1-6) */
+	/* (its far layer, where the map has one: <name>_lod_far - inferred
+	pairing by name) */
 	{
 		char name[256];
 
@@ -839,7 +839,7 @@ static long sound_named(char const *name)
 
 /* whether a sound can play here: a permutation of it with samples on the
 disc that has not failed to decode (the engine's own sound is kept silent
-only for one that can - the audit's M3) */
+only for one that can) */
 static boolean sound_decodable(long sound)
 {
 	long r, k;
@@ -879,11 +879,11 @@ static boolean permutation_decode(struct s1_permutation *q, short **out, unsigne
 	if (!codec)
 		return FALSE;
 	/* (a damaged map's frame count: no more than its stream could hold - 64
-	samples a byte -, and no buffer size that wraps; the audit's L2) */
+	samples a byte -, and no buffer size that wraps) */
 	if (q->channels < 1 || q->frames > q->size * 64UL || q->frames > (64UL << 20) / (unsigned long)q->channels)
 		return FALSE;
 	/* (the worker's own reader: no lock - the game's thread reads through
-	the other; without one, the shared reader under cache_lock as round 1) */
+	the other; without one, the shared reader under cache_lock as before) */
 	if (s1.worker_cache)
 	{
 		if (h3_cache_resource_get(s1.worker_cache, q->resource, &r))
@@ -1192,7 +1192,7 @@ static long sound_pick_permutation(long sound, float pitch_cents)
 	if (count < 1)
 		return NONE;
 	pick = (long)(s1_random() % (unsigned long)count);
-	/* (never the same take twice in a row: S-10) */
+	/* (never the same take twice in a row) */
 	if (count > 1 && s->first_permutation[range] + pick == s->last)
 		pick = (pick + 1 + (long)(s1_random() % (unsigned long)(count - 1))) % count;
 	s->last = (short)(s->first_permutation[range] + pick);
@@ -1234,7 +1234,7 @@ static float voice_gain(struct s1_voice const *v)
 		if (v->distance[1] > 0.0f && d > v->distance[1])
 			return 0.0f;
 		/* (a far layer's attack: silent nearer than its lower bound, whole
-		from its upper - INFERRED, Q-SND1-6) */
+		from its upper - inferred) */
 		if (v->attack[1] > 0.0f && v->attack[1] > v->attack[0])
 		{
 			float t = (d - v->attack[0]) / (v->attack[1] - v->attack[0]);
@@ -1293,7 +1293,7 @@ static void voice_apply(struct s1_voice *v)
 
 		/* (the subwoofer's share of an explosion: 17.5 dB under the front
 		speakers' level of it - its gain at the listener less 30 dB here -,
-		none past 20 units - INFERRED from S-6's two explosions, Q-SND1-5) */
+		none past 20 units - inferred from two measured explosions) */
 		if (of && of->used)
 		{
 			voice_source_point(of, &p);
@@ -1364,7 +1364,7 @@ static boolean voice_open(struct s1_voice *v)
 		IDirectSoundStream_SetMode(stream, DS3DMODE_NORMAL, DS3D_IMMEDIATE);
 		IDirectSoundStream_SetMinDistance(stream, v->distance[0] > 0.05f ? v->distance[0] : 0.05f, DS3D_IMMEDIATE);
 		IDirectSoundStream_SetMaxDistance(stream, v->distance[1] > v->distance[0] ? v->distance[1] : v->distance[0] + 1.0f, DS3D_IMMEDIATE);
-		/* (the class's reverb gain on the room send - INFERRED, Q-SND1-7) */
+		/* (the class's reverb gain on the room send - inferred) */
 		memset(&i3dl2, 0, sizeof(i3dl2));
 		i3dl2.lRoom = i3dl2.lRoomHF = (LONG)(s1.classes[v->sound_class].reverb * 100.0f);
 		if (i3dl2.lRoom < -10000)
@@ -1374,7 +1374,7 @@ static boolean voice_open(struct s1_voice *v)
 	else
 	{
 		/* (2D: front pair, back pair; the LFE's to the subwoofer alone; on
-		stereo output the back pair's into the front - INFERRED, Q-SND1-3) */
+		stereo output the back pair's into the front - inferred) */
 		DWORD mask = v->role == _role_lfe ? 0x8 : (v->bins == 1 && s1.surround) ? (DSMIXBIN_BACK_LEFT | DSMIXBIN_BACK_RIGHT) :
 			(DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT);
 
@@ -1616,10 +1616,10 @@ static void play_defaults(struct s1_play *p, long sound)
 }
 
 /* whether the class's gain bounds are added to a play's level: yes - the
-spec's per-play levels are the tags' own (the track's -11 dB, the rifle's -5
+original game's per-play levels are the tags' own (the track's -11 dB, the rifle's -5
 dB), the class's a stage of its own: music (class gain 0) sits +10 dB over a
-bed (ambient -12) only with it (S-2), and the far frag's layer (-15) under
-the near one's (-12) (S-6). INFERRED, Q-SND1-1; HALO_H3_SOUND1_CLASS_GAIN=0 leaves them out
+bed (ambient -12) only with it, and the far frag's layer (-15) under
+the near one's (-12). Inferred; HALO_H3_SOUND1_CLASS_GAIN=0 leaves them out
 (the mix then 12 dB lower than calibrated) */
 static boolean s1_class_gains(void)
 {
@@ -1691,7 +1691,7 @@ static long play(struct s1_play const *p)
 			h3_cache_tag_name(s1.cache, s->tag), c->name, v->level_db, v->three_d ? " 3D" : p->bins == 1 ? " 2D rear" : " 2D",
 			permutation, v->channels, v->rate, p->point.x, p->point.y, p->point.z, (unsigned long)p->object,
 			v->three_d ? distance_to_listener(&p->point) : 0.0f, v->distance[0], v->distance[1], s1.ticks, audio_capture_frames());
-	/* (explosions: the subwoofer's share, S-6) */
+	/* (explosions: the subwoofer's share) */
 	if (s->sound_class == 1 && v->three_d && s1.surround)
 	{
 		long l = voice_new();
@@ -1950,13 +1950,13 @@ static void loop_stop(long index, boolean immediately)
 		if (t->voice == NONE || !s1.voices[t->voice].used)
 			continue;
 		v = &s1.voices[t->voice];
-		/* (no out: a fade - the track's fade out time, else 1 s, INFERRED) */
+		/* (no out: a fade - the track's fade out time, else 1 s, inferred) */
 		if (t->sound[_part_out] == NONE)
 			voice_stop(t->voice, t->fade_out > 0.0f ? t->fade_out : 1.0f);
 		else
 		{
 			/* (the out starts now, the loop fading under it in 0.3 s - its
-			samples queued ahead are not waited out; INFERRED: S-2 says the
+			samples queued ahead are not waited out; inferred: in the original game the
 			out plays when the script stops it) */
 			short out = v->part == _part_alt && t->sound[_part_alt_out] != NONE ? _part_alt_out : _part_out;
 
@@ -2017,7 +2017,7 @@ static void loop_update(long index, float dt)
 		yaw = (d->yaw[0] == 0.0f && d->yaw[1] == 0.0f) ? s1_random_real(-3.14159f, 3.14159f) : s1_random_real(d->yaw[0], d->yaw[1]);
 		pitch = (d->pitch[0] == 0.0f && d->pitch[1] == 0.0f) ? 0.0f : s1_random_real(d->pitch[0], d->pitch[1]);
 		/* (the pitch kept near the horizon: a detail straight overhead or
-		underfoot pans nowhere - INFERRED, Q-SND1-4) */
+		underfoot pans nowhere - inferred) */
 		pitch *= 0.35f;
 		distance = (d->distance[0] == 0.0f && d->distance[1] == 0.0f) ? s1_random_real(5.0f, 20.0f) :
 			s1_random_real(d->distance[0], d->distance[1]);
@@ -2055,7 +2055,7 @@ static long acoustics_of_cluster(short cluster)
 }
 
 /* (before the listener's cluster is known: the BSP's most used entry,
-INFERRED, Q-SND1-2) */
+inferred) */
 static long acoustics_most_used(void)
 {
 	long bsp = h3_level_made_bsp(), count = 0, i, best = NONE, votes[64];
@@ -2104,7 +2104,7 @@ static void background_update(void)
 		if (tags[k] != NONE)
 		{
 			s1.background_loop[k] = loop_start(tags[k], FALSE, NONE, NULL, 0.0f, 1, entry);
-			/* (a change of bed fades in: 1 s, INFERRED) */
+			/* (a change of bed fades in: 1 s, inferred) */
 			if (s1.background_loop[k] != NONE && s1.background_index != NONE)
 			{
 				long t;
@@ -2399,8 +2399,8 @@ static void weapon_read(long ce_definition, char const *h3_short)
 		}
 	}
 	/* (its sounds are not asked for here: weapons_preload_update asks for a
-	weapon's when one is first near the listener or in a hand - the audit's
-	M4: round 1 decoded every weapon's at the level's load) */
+	weapon's when one is first near the listener or in a hand;
+	decoding every weapon's at the level's load used too much) */
 	if (s1_log(1))
 	{
 		for (k = 0; k < w->count; k++)
@@ -2547,7 +2547,7 @@ static struct s1_weapon_sound const *weapon_sound_of_class(struct s1_weapon cons
 /* a weapon's looping sound of its attachments that its fire or charge
 plays: the charge's (a weapon with a fire sound of its own: the laser's
 "charging"), or the fire's (one with none: the SMG's loop - its first, not a
-dual wielder's left/right; INFERRED, Q-SND1-10) */
+dual wielder's left/right; inferred) */
 static struct s1_weapon_sound const *weapon_loop_sound(struct s1_weapon const *w, boolean charge)
 {
 	long k;
@@ -2640,7 +2640,7 @@ static long line_sound(char const *line, long object)
 
 		if (strcmp(h3_cache_string(s1.cache, field32(o)), line))
 			continue;
-		/* (its first variant: INFERRED - the speaker's designation not matched, Q-SND1-8) */
+		/* (its first variant: inferred - the speaker's designation not matched) */
 		if (h3_cache_block(s1.cache, o + 4, 0x18, &variants, &variant_at) && variants > 0)
 			return sound_get(h3_cache_reference(s1.cache, variant_at + 4));
 		return NONE;
@@ -2664,7 +2664,7 @@ static void line_begin(struct s1_line const *line)
 		{
 			if (s1.radio_loop != NONE)
 				loop_stop(s1.radio_loop, TRUE);
-			/* (the radio static at -10 dB: its in with the line - S-3) */
+			/* (the radio static at -10 dB: its in with the line) */
 			s1.radio_loop = loop_start(s1.radio_static_tag, FALSE, NONE, NULL, 0.0f, 4, 0);
 		}
 	}
@@ -2673,7 +2673,7 @@ static void line_begin(struct s1_line const *line)
 		p.three_d = line->has_point || line->object != NONE;
 		p.object = line->object;
 		p.point = line->point;
-		/* (at the speaker's head: 0.6 units over his origin, INFERRED) */
+		/* (at the speaker's head: 0.6 units over his origin, inferred) */
 		if (line->object == NONE)
 			p.point.z += 0.0f;
 	}
@@ -2692,7 +2692,7 @@ static void line_begin(struct s1_line const *line)
 static void lines_update(void)
 {
 	/* (the line ended: the radio's out, the next line - 10 updates on, as the
-	missions' scripts sleep between their lines; INFERRED, Q-SND1-8: the
+	missions' scripts sleep between their lines; inferred: the
 	walker here does not wait on a line, so its sleeps are already spent) */
 	if (s1.line_voice != NONE && s1.voices[s1.line_voice].used)
 		return;
@@ -2812,7 +2812,7 @@ static void test_update(void)
 	}
 }
 
-/* ---------- private code: the clock going back, the checkpoint (the audit's M1) */
+/* ---------- private code: the clock going back, the checkpoint */
 
 /* the sound clock's stamps moved by delta ticks (the game's clock went back:
 a revert), so each "ticks since" stays what it was */
@@ -3000,8 +3000,8 @@ boolean h3_sound1_wanted(void)
 		s1.wanted_read = TRUE;
 		s1.wanted = !(setting && !atoi(setting));
 #if !defined(HALO_BINK_FFMPEG)
-		/* (a build without FFmpeg decodes no Halo 3 sample: B.3's sound - the
-		audit's M3) */
+		/* (a build without FFmpeg decodes no Halo 3 sample: the engine's own sound
+		is kept) */
 		if (s1.wanted)
 			platform_log("h3 sound1: this build has no FFmpeg (no XMA2 decoder): Halo 3 levels keep B.3's sound");
 		s1.wanted = FALSE;
@@ -3065,8 +3065,8 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 		return;
 	for (i = 0; i < s1.tag_count; i++)
 		s1.sound_of_tag[i] = NONE - 1;
-	/* (the decoded samples' budget: 64 MB - round 1's 96 filled at the load
-with every weapon's; the audit's M4. HALO_H3_SOUND1_MB= another) */
+	/* (the decoded samples' budget: 64 MB - an earlier 96 filled at the load
+with every weapon's. HALO_H3_SOUND1_MB= another) */
 	s1.decoded_limit = 64UL << 20;
 	{
 		char const *limit = getenv("HALO_H3_SOUND1_MB");
@@ -3089,7 +3089,7 @@ with every weapon's; the audit's M4. HALO_H3_SOUND1_MB= another) */
 	s1.line_ended = -1000;
 	memset(&s1_checkpoint, 0, sizeof(s1_checkpoint));
 	s1.quit = 0;
-	/* (the worker's own reader of the map - the audit's M2: it shares the
+	/* (the worker's own reader of the map: it shares the
 	tag section's translation with the caches already open, its file handle
 	and page state are its own. HALO_H3_SOUND1_WORKER_CACHE=0, or a map
 	whose translation would be made again: the shared reader under the lock) */
@@ -3319,7 +3319,7 @@ static void h3_sound1_update_locked(real dt)
 				loop_stop(w->fire_loop, FALSE);
 			w->fire_loop = NONE;
 		}
-		/* (a charge not let go in 3 s: stopped, INFERRED) */
+		/* (a charge not let go in 3 s: stopped, inferred) */
 		if (w->charge_loop != NONE && (!s1.loops[w->charge_loop].used || s1.seconds - (float)w->charge_started / 1000.0f > 3.0f))
 			weapon_charge_stop(w);
 	}
@@ -3464,13 +3464,13 @@ static long route_of_ce(long definition_index)
 	return s1_route_of_ce[definition_index];
 }
 
-/* (h3-sound2, S-8) a Custom Edition footstep of the player's kit -
+/* a Custom Edition footstep of the player's kit -
 sound\sfx\impulse\footsteps\cyborg\<material>\<gait> - not in the table:
 Chief's own of that material and gait where the map has them
 (characters\footsteps\chief\<material>\<gait>: the material's name, else
 its alias; the gait's name, else its alias). Played at the tag's own level
-(S-8's -8.5 .. -23.5 dB, S-10's random part). STAND-IN routing by name until
-the Halo 3 material under the foot is known here, INFERRED */
+(-8.5 .. -23.5 dB measured, with a random part). STAND-IN routing by name until
+the Halo 3 material under the foot is known here, inferred */
 static long footstep_route(char const *name)
 {
 	static char const *const materials[][2] =
@@ -3546,7 +3546,7 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 	sound = route_of_ce(definition_index);
 	/* (a weapon's sound: classes 4-10 - fire .. idle - from a weapon or the
 	unit holding it; the impacts 13-15 only from the weapon itself: a unit's
-	body hitting something is not its weapon's - the audit's M5) */
+	body hitting something is not its weapon's) */
 	if (sound == NONE && source_identifier != NONE && definition->sound_class >= 4 && definition->sound_class <= 15)
 	{
 		struct object_datum const *source_object = object_try_and_get(source_identifier);
@@ -3562,7 +3562,7 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 		struct s1_weapon_sound const *ws = weapon_sound_of_class(w, (unsigned char)definition->sound_class);
 
 		/* (the engine's sound kept only where none of the weapon's plays for
-		it: a class it has no sound of, or none that decodes - the audit's M3, M5) */
+		it: a class it has no sound of, or none that decodes) */
 		if (!weapon_plays_class(w, (unsigned char)definition->sound_class, ws))
 			return FALSE;
 		s1.ce_silenced++;
@@ -3572,7 +3572,7 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 			return TRUE;
 		if (ws->looping)
 		{
-			/* (a charge's looping sound, until the shot - S-5) */
+			/* (a charge's looping sound, until the shot) */
 			if (w->charge_loop == NONE || !s1.loops[w->charge_loop].used)
 			{
 				w->charge_loop = loop_start(ws->tag, TRUE, weapon_object, NULL, 0.0f, 3, (long)(w - s1.weapons));
@@ -3603,11 +3603,11 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 			p.object = NONE;
 	}
 	play(&p);
-	/* (an explosion's far layer, S-6. Placed with its near sound's distance
-	law - the near one's minimum distance, not its own 45 -: S-6's far frag
-	(42 wu) then 10 dB under the near one (12.6 wu) as retail, round 1's 6 dB
-	loud with the far layer whole inside its own minimum; INFERRED, Q-SND1-6.
-	HALO_H3_SOUND1_FAR_OWN=1: its own distances, as round 1) */
+	/* (an explosion's far layer. Placed with its near sound's distance
+	law - the near one's minimum distance, not its own 45 -: the original game's far frag
+	(42 wu) then 10 dB under the near one (12.6 wu) as retail, the first version's 6 dB
+	loud with the far layer whole inside its own minimum; inferred.
+	HALO_H3_SOUND1_FAR_OWN=1: its own distances, as the first version) */
 	if (p.three_d && s1.sounds[sound].lod_far != NONE && sound_get(s1.sounds[sound].lod_far) != NONE)
 	{
 		long far;
@@ -3635,7 +3635,7 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 	{
 		struct s1_weapon_sound const *fire_loop = weapon_loop_sound(w, FALSE);
 
-		/* (the shot ends a charge - S-5) */
+		/* (the shot ends a charge) */
 		weapon_charge_stop(w);
 		w->last_round_tick = s1.ticks;
 		/* (a fire that is a looping sound: kept going while rounds come - stopped in h3_sound1_update) */
@@ -3667,7 +3667,7 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 		if ((sound = sound_get(ws->tag)) == NONE)
 			continue;
 		/* (a burst's sound - the battle rifle's fire_burst_h3, 3.2 s: one take holds the burst - not started again by
-		the burst's next rounds: a fire sound over 1.5 s long is not restarted within 10 updates; INFERRED, Q-SND1-10) */
+		the burst's next rounds: a fire sound over 1.5 s long is not restarted within 10 updates; inferred) */
 		if (s1.sounds[sound].longest > 1.5f)
 		{
 			boolean recent = FALSE;
@@ -3681,7 +3681,7 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 			if (recent)
 				continue;
 		}
-		/* (a round's sound cut 7 updates after it starts once another follows: at most 3 overlap - S-5) */
+		/* (a round's sound cut 7 updates after it starts once another follows: at most 3 overlap) */
 		for (n = 0; n < S1_VOICES; n++)
 		{
 			struct s1_voice *v = &s1.voices[n];
@@ -3700,9 +3700,9 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 /* (weapons.c's reload, units.c's melee, HALO2 hooks) a Halo 3 weapon's own
 sound of a class (6 reload, 11 melee) for an object: a weapon, or a unit's
 weapon in hand. A weapon with several of the class: the first its
-first-person animations name (INFERRED: which reload/melee take of a
+first-person animations name (inferred: which reload/melee take of a
 weapon plays - the empty or the full reload, the left or right of a dual
-pair - is not in the spec, Q-SND1-10) */
+pair - was not measured) */
 static void h3_sound1_unit_event_locked(long object_index, short sound_class)
 {
 	long weapon_object = NONE;
@@ -3713,7 +3713,7 @@ static void h3_sound1_unit_event_locked(long object_index, short sound_class)
 
 	if (!s1.active || !(w = weapon_of_object(object_index, &weapon_object)))
 		return;
-	/* (a charge: its looping sound, until the shot - S-5) */
+	/* (a charge: its looping sound, until the shot) */
 	if (sound_class == 8)
 	{
 		ws = weapon_loop_sound(w, TRUE);
@@ -3885,7 +3885,7 @@ static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argu
 		float ticks = count > 2 && a[2].kind == H3_SOUND1_ARGUMENT_NUMBER ? a[2].number : 0.0f;
 		long k;
 
-		/* (a class named by the start of its name, "" all - INFERRED, Q-SND1-9) */
+		/* (a class named by the start of its name, "" all - inferred) */
 		for (k = 0; k < S1_CLASSES; k++)
 		{
 			struct s1_class *c = &s1.classes[k];
@@ -3920,7 +3920,7 @@ static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argu
 		line.tag = s1.sounds[sound].tag;
 		line.object = NONE;
 		snprintf(line.name, sizeof(line.name), "%s", text->text);
-		/* (ai_play_line_on_object with no object: the radio - S-3) */
+		/* (ai_play_line_on_object with no object: the radio) */
 		line.radio = !strcmp(name, "ai_play_line_on_object") && (!speaker || speaker->kind == H3_SOUND1_ARGUMENT_NONE);
 		if (speaker && speaker->kind == H3_SOUND1_ARGUMENT_OBJECT && object_alive(speaker->object))
 		{
@@ -3955,7 +3955,7 @@ static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argu
 }
 
 /* (every entry: cache_lock taken - its wait counted - and the call timed
-from before it, the audit's M2) */
+from before it) */
 static unsigned long long entry_lock(void)
 {
 	unsigned long long t0 = vita_host_time_us(), waited;

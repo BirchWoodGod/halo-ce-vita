@@ -1003,6 +1003,9 @@ boolean console_update(
 				{
 					console_process_command(console_globals.input_state.result);
 					console_globals.input_state.result[0] = '\0';
+					/* port: the cursor back at the empty line's start, not
+					where the command ended until the next key */
+					edit_text_selection_reset(&console_globals.input_state.edit);
 				}
 				else
 				{
