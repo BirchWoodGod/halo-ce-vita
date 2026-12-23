@@ -105,6 +105,39 @@ pixels (HALO_H3_NATIVE_BITMAPS) given to the native workers, which make it
 into buffer and set completion as the thread would
 (cache_file_request_finish): TRUE if parked so */
 boolean h3_level_direct_park(unsigned long offset, unsigned long size, void *buffer, void *completion);
+/* the load's progress on Halo 3's loading screen (h2_loading.c; h3_level.c
+says how): the make's steps' ends as shares of the make's part of the bar
+(H3LP_SETUP..), that part's end - an MCC map's, its native bitmaps' wait after
+it, or one without -, and the bar before the first frame. h3_load_step: a
+step begun (any thread) toward its end over about ms, from the bar or from
+`from` if past it (what: its name for the log, NULL: the same step);
+h3_load_make_step: the same in the make's shares; h3_load_step_part: a
+step's work counted, the bar on by it; h3_load_progress: the bar
+(0..1, -1: no load counted); begun as the screen goes up, ended - the steps'
+times logged - as it goes */
+#define H3LP_SETUP 0.20f
+#define H3LP_READ 0.30f
+#define H3LP_GATHER 0.31f
+#define H3LP_LIGHT 0.32f
+#define H3LP_SKY 0.33f
+#define H3LP_WEAPONS 0.48f
+#define H3LP_VEHICLES 0.49f
+#define H3LP_CHARACTERS 0.50f
+#define H3LP_PLAYERS 0.56f
+#define H3LP_EFFECTS 0.62f
+#define H3LP_GATHERED_AGAIN 0.90f
+#define H3LP_SANDBOX 0.97f
+#define H3LP_MAKE_WITH_BITMAPS 0.72f
+#define H3LP_MAKE_ALONE 0.80f
+#define H3LP_FIRST_FRAME 0.90f
+void h3_load_progress_begin(void);
+void h3_load_step(char const *what, float from, float to, float ms);
+void h3_load_make_step(char const *what, float to, float ms);
+/* (the step's work counted) the bar at least `done` (0..1) of the step's way, the rest over about ms */
+void h3_load_step_part(float done, float ms);
+float h3_load_make_done(void);
+float h3_load_progress(void);
+void h3_load_progress_end(char const *name);
 /* (scenario.c, the game thread) a structure BSP of a direct Halo 3 level
 loaded: its native bitmaps asked of the texture cache, not waited for */
 void h3_level_native_bitmaps_warm(void);

@@ -57,6 +57,7 @@ Vita's shaders.pak lacks.
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 #include "halo2_mode.h"
 #include "h3_loading.h"
+#include "h3_level.h"
 
 void platform_log(const char *format, ...);
 
@@ -793,15 +794,92 @@ void h2_loading_level_begin(char const *name)
 	}
 }
 
+void game_loading_screen_frame(real progress);
+
+/* (Halo 3's screen: up from the level's header to its first frame - the
+level in, the screen stays over the native bitmaps' wait, h3_level.c, and is
+drawn once more at 100% over the first frame, h3_loading_cover_draw) */
+static struct
+{
+	char name[64];
+	boolean in;
+	/* (the last frame of the screen's own, when the level was in) */
+	long frame;
+	unsigned long in_ms;
+} h3e;
+
+static void h3e_end(void)
+{
+	if (h3_loading_active())
+		h3_load_progress_end(h3e.name);
+	h3e.in = FALSE;
+	h3_loading_end();
+}
+
 /* (halo2_mode.c) a Halo 3 level's load begun: Halo 3's screen up for it
 (h3_loading_ui.inc), its progress counted from here */
 void game_loading_screen_h3_begin(char const *name)
 {
+	/* (the last level's screen still waiting for its first frame: gone) */
+	if (h3e.in)
+		h3e_end();
 	if (h3_loading_active() || !h3_loading_level_begin(name))
 		return;
+	snprintf(h3e.name, sizeof(h3e.name), "%s", name ? name : "");
+	h3_load_progress_begin();
+	/* (the lobby's wait before the load, then its first steps: a little of the bar) */
+	h3_load_step("open", 0.0f, 0.01f, 3000.0f);
 	h2e.began = system_milliseconds();
 	h2e.last_frame = 0;
 	h2e.progress = 0.0f;
+}
+
+/* (halo2_mode.c) a Halo 3 level loaded: its screen kept up to its first frame */
+void h3_loading_level_in(void)
+{
+	char const *setting = getenv("HALO_H3_LOADING_HOLD");
+
+	if (!h3_loading_active())
+		return;
+	/* (HALO_H3_LOADING_HOLD=0: the screen down as the level loads, as before) */
+	if (setting && !atoi(setting))
+	{
+		h3e_end();
+		return;
+	}
+	h3e.in = TRUE;
+	h3e.frame = render.frame_index;
+	h3e.in_ms = system_milliseconds();
+	/* (the tags' load is quick: the bar at its end at once, held over the
+	first frame's shaders - drawn as the level's first frame is, no frame of
+	this screen meanwhile - unless the native bitmaps' wait comes first) */
+	h3_load_step("level in", h3_load_make_done() + 0.02f, h3_load_make_done() + 0.02f, 1.0f);
+	game_loading_screen_frame(h3_load_progress());
+}
+
+/* (halo2_mode.c, a window's HUD) the level's first frame: the screen drawn
+over it at 100%, then gone - TRUE when drawn */
+boolean h3_loading_cover_draw(void)
+{
+	boolean drawn = FALSE;
+
+	if (!h3e.in)
+		return FALSE;
+	if (h3_loading_active())
+	{
+		h3_loading_draw(1.0f);
+		drawn = TRUE;
+	}
+	h3e_end();
+	return drawn;
+}
+
+/* (halo2_mode.c, each pass of the main loop) a level in whose first frames
+drew no HUD: its screen gone all the same, after two of them or 60 s */
+void h3_loading_watch(void)
+{
+	if (h3e.in && ((h3e.frame != NONE && render.frame_index > h3e.frame + 2) || system_milliseconds() - h3e.in_ms > 60000))
+		h3e_end();
 }
 
 /* a frame of the screen at this progress, drawn and shown now */
@@ -818,6 +896,9 @@ void game_loading_screen_frame(real progress)
 	h2e.last_frame = system_milliseconds();
 	main_pregame_render();
 	main_present_frame();
+	/* (the level in: the game's own frames counted from this one, h3_loading_watch) */
+	if (h3e.in)
+		h3e.frame = render.frame_index;
 }
 
 /* (the load's draw points, the make's wait) a frame if one is due: 30 a second */
@@ -834,11 +915,10 @@ boolean h2_loading_pregame_draw(void)
 {
 	real progress, held;
 
-	/* (Halo 3's screen: the progress the make gives, or a curve toward 90%
-	over the time up where it gives none) */
+	/* (Halo 3's screen: the load's steps' progress, h3_level.c) */
 	if (h3_loading_active())
 	{
-		progress = 0.9f - 0.8f * (real)exp(-(real)(system_milliseconds() - h2e.began) / 4000.0f);
+		progress = h3_load_progress();
 		h3_loading_draw(progress > h2e.progress ? progress : h2e.progress);
 		return TRUE;
 	}
@@ -858,7 +938,8 @@ boolean h2_loading_pregame_draw(void)
 
 void game_loading_screen_end(void)
 {
-	h3_loading_end();
+	if (h3_loading_active())
+		h3e_end();
 	if (!h2c.active)
 		return;
 	h2_load_progress_end();
