@@ -400,6 +400,9 @@ struct shader
 	four_change_color albedo's), NONE none or dyed already; its material model's values) */
 	boolean pixel_lit;
 	boolean pixel_decal;        /* (the emblem's mesh: a model shader's alpha blended decal, drawn by the pass) */
+	/* (an alpha-blended material that is lit as the surface under it is - a level's painted strip or decal: diffuse alone,
+	no environment map, no light of its own -, whether the level's own surfaces use it, and whether the sky's do) */
+	boolean lit_decal, on_level, on_sky;
 	long change_map;
 	float pixel_values[12];     /* (8..10 its specular tint, 11 its diffuse coefficient) */      /* (4..7: its fresnel colour and albedo blend - the highlight's tint) */ /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
 	char path[256];
@@ -461,6 +464,7 @@ struct bitmap
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
 	boolean premultiplied;       /* its colour made times its alpha (light x alpha: the drawn colour x its square root), drawn added */
+	boolean under_light;         /* (a lit decal's map, lit_decals_set) made the share of the surface under it that shows, drawn double multiplied */
 	float material_tint[3];      /* its albedo color times its diffuse coefficient (linear light) */
 	float material_add;          /* linear light added to its texels: its environment map's share, as the light */
 	float material_add_colour[3]; /* the add's channels over its mean (1 1 1: grey, as before) */
@@ -7165,6 +7169,10 @@ flash_done:
 		pre-multiplied alpha) - this engine's: 3 add, 1 multiply, 0 alpha */
 		s->group = 'schi';
 		s->blend = blend_mode == 1 ? 3 : blend_mode == 2 ? 1 : 0;
+		s->lit_decal = blend_mode == 3 && t.group_tag == 'rmsh' && !build->menu_level && !shader_asked_by_prop && s->bitmap != NONE &&
+			(strstr(name, "decal") || strstr(name, "strip") || strstr(name, "inset")) &&
+			template_option(build, template_tag, 0) == 0 && template_option(build, template_tag, 4) == 0 &&
+			template_option(build, template_tag, 5) == 0 && template_option(build, template_tag, 6) == 0;
 		/* (the matchmaking Earth's earth_core - an alpha-blended glow at the
 		middle of its added shell: Halo 3 draws it before the shell, far to
 		near; this engine sorts an object's blended parts by their centroids,
@@ -13759,7 +13767,7 @@ H3_ALIGN static boolean bitmap_convert_decide(struct bitmap *b)
 {
 	boolean opaque = !b->needs_alpha && !b->tint && b->mode != 4 && b->mode != 5 && !getenv("HALO_H3_KEEP_ALPHA");
 
-	if (b->force_alpha && !b->convert)
+	if ((b->force_alpha || b->under_light) && !b->convert)
 	{
 		b->convert = TRUE;
 		b->made_width = b->width;
@@ -13917,6 +13925,43 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 				}
 				fprintf(stderr, "h3 level: cloud bitmap %s format %d: r %lu-%lu g %lu-%lu b %lu-%lu a %lu-%lu\n", b->path, (int)b->format,
 					lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3]);
+			}
+			if (b->under_light)
+			{
+				double light[3] = { 0.0, 0.0, 0.0 }, weight = 0.0;
+				int k;
+
+				for (i = 0; i < n; i++)
+				{
+					double a = resized[4 * i + 3] / 255.0;
+
+					for (k = 0; k < 3; k++)
+						light[k] += a * (resized[4 * i + k] / 255.0) * (resized[4 * i + k] / 255.0);
+					weight += a;
+				}
+				/* (the wall's albedo: a grey as light as the map's own mean, kept between HALO_H3_LIT_DECAL_DARKEST (0.2)
+				and HALO_H3_LIT_DECAL_LIGHTEST (0.5), so a strip of a wall's own tone keeps the wall's brightness, white
+				paint stays lighter than its wall and a stain darker, and a map keeps its hue) */
+				{
+					double wall = weight > 0.0 ? (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]) / weight : 0.35;
+					double darkest = env_float("HALO_H3_LIT_DECAL_DARKEST", 0.2f), lightest = env_float("HALO_H3_LIT_DECAL_LIGHTEST", 0.5f);
+
+					wall = wall < darkest ? darkest : wall > lightest ? lightest : wall;
+					light[0] = light[1] = light[2] = wall;
+				}
+				for (i = 0; i < n; i++)
+				{
+					float a = resized[4 * i + 3] / 255.0f;
+
+					for (k = 0; k < 3; k++)
+					{
+						float own = resized[4 * i + k] / 255.0f;
+						float v = 127.5f * sqrtf(1.0f - a + a * own * own / (float)light[k]);
+
+						resized[4 * i + k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+					}
+					resized[4 * i + 3] = 255;
+				}
 			}
 			if (b->premultiplied)
 			{
@@ -20742,6 +20787,39 @@ H3_ALIGN static long sky_model(struct build *build)
 	return render_model;
 }
 
+/* a level's painted strips and decals. Halo 3 lights an alpha-blended diffuse material as it lights the wall under it;
+this engine's blended shader draws its map as bright as the map is, so Sandtrap's weathering strips stood out pale
+grey on pillars in shade. Such a material is drawn double multiplied instead: its map is made the share of the
+surface under it that shows - one where its alpha is 0, its colour over the wall's where its alpha is 1 -, so
+it takes the light, the shadows and the haze of what it lies on and keeps its pattern. A grey as light as the map's
+own mean stands for the wall's albedo (a STAND-IN: the wall under each strip is not looked up). Only a map no other
+material draws, only the plain albedo (one map and its detail), and only a material named a decal, a strip or an inset:
+whether a blended sheet lies on a wall is not looked up, and one that stands free - High Ground's chain-link
+fence, Last Resort's palm leaves, Valhalla's waterfall - must keep its own brightness.
+HALO_H3_LIT_DECALS=0: blended at its map's own brightness, as before */
+H3_ALIGN static void lit_decals_set(struct build *build)
+{
+	long i, j;
+
+	if (env_float("HALO_H3_LIT_DECALS", 1.0f) == 0.0f)
+		return;
+	for (i = 0; i < build->shader_count; i++)
+	{
+		struct shader *s = &build->shaders[i];
+		boolean shared = FALSE;
+
+		if (!s->lit_decal || !s->on_level || s->on_sky || s->group != 'schi' || s->blend != 0 || s->bitmap == NONE)
+			continue;
+		for (j = 0; j < build->shader_count && !shared; j++)
+			shared = j != i && build->shaders[j].bitmap == s->bitmap;
+		if (shared)
+			continue;
+		s->blend = 2;
+		build->bitmaps[s->bitmap].under_light = TRUE;
+		platform_log("h3 level: %s: an alpha-blended diffuse material, lit as the surface under it", s->path);
+	}
+}
+
 /* everything read: shaders and bitmaps planned, then every page each
 wants read in one pass (the bitmaps into the file as they come) */
 H3_ALIGN static boolean level_read(struct build *build)
@@ -20833,7 +20911,11 @@ H3_ALIGN static boolean level_read(struct build *build)
 	if (!build->material_shader)
 		return build_fail(build, "out of memory"), FALSE;
 	for (i = 0; i < count; i++)
+	{
 		build->material_shader[i] = shader_for(build, h3_cache_reference(cache, elements + H3_MATERIAL_SIZE * i));
+		if (build->material_shader[i] != NONE)
+			build->shaders[build->material_shader[i]].on_level = TRUE;
+	}
 	structure_material_types(build);
 	if (h3_cache_block(cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
 	{
@@ -20852,6 +20934,8 @@ H3_ALIGN static boolean level_read(struct build *build)
 				short index = shader_index(build, h3_cache_reference(cache, elements + 0x24 * i));
 				struct shader *sh = index != NONE ? &build->shaders[index] : NULL;
 
+				if (sh)
+					sh->on_sky = TRUE;
 				/* (an opaque sky material's map, the sky's own: hazed by the
 				atmosphere once its geometry and the exposure are known -
 				Valhalla's far mountains, Last Resort's far islands, Guardian's
@@ -21078,6 +21162,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		}
 	}
 	prop_request_end = request_count;
+	lit_decals_set(build);
 	decorators_find(build);
 	first_decorator_request = request_count;
 	decorators_request(build, &requests, &request_count, &request_capacity);
