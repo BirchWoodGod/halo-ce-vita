@@ -533,8 +533,8 @@ source/objects/object_lights.c 62c49807a730c372
 source/objects/object_lights.c 6ce9355089c7b013
 source/objects/object_lights.c 6fb787df868a1f9e
 source/objects/object_lights.c 994269f062abafa5
+source/objects/object_lights.c a425b01fac291af0
 source/objects/object_lights.c f1dee2d9e1acbff7
-source/objects/object_lights.c f763db81e396db67
 source/objects/object_types.c 1155885a44b5cb38
 source/objects/object_types.c 2dde6874ae73656c
 source/objects/object_types.c 433d0d864cfdf5e7
