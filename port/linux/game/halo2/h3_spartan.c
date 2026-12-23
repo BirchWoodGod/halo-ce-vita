@@ -110,6 +110,7 @@ enum
 	H3_FORMAT_A8R8G8B8 = 11,
 	H3_FORMAT_V8U8 = 22,
 	H3_FORMAT_DXN = 33,
+	H3_FORMAT_CTX1 = 34,          /* (the 360's two-channel normal maps where MCC's are DXN: two x y end points, 2 bits a texel) */
 	/* (one or two BC4 blocks, unsigned: the HUD's grenade, waypoint and
 	tracker sheets are DXN_mono_alpha - the first block grey, the second
 	alpha -; Assembly's bitm format list names them) */
@@ -300,7 +301,7 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 {
 	w = w ? w : 1;
 	h = h ? h : 1;
-	if (format == 14)
+	if (format == 14 || format == H3_FORMAT_CTX1)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == 15 || format == 16 || format == H3_FORMAT_DXN || format == H3_FORMAT_DXN_MONO_ALPHA)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
@@ -422,6 +423,42 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 		format == H3_FORMAT_DXT5A;
 	unsigned char *out;
 
+	/* (CTX1, the 360's two-channel maps where MCC's are DXN - a distortion sheet's, distortion_shimmer -: x and y
+from two end points and the thirds between, z made from them, as the level's reader (h3_level.c) decodes it.
+Before, such a sheet could not be read on the 360's files and its distortion emitters were left out) */
+	if (format == H3_FORMAT_CTX1)
+	{
+		if (mip_bytes(format, w, h) > size || !(out = malloc(w * h * 4)))
+			return NULL;
+		for (y = 0; y < bh; y++)
+		{
+			for (x = 0; x < bw; x++)
+			{
+				unsigned char const *b = data + 8 * (y * bw + x);
+				unsigned long bits = (unsigned long)b[4] | ((unsigned long)b[5] << 8) | ((unsigned long)b[6] << 16) | ((unsigned long)b[7] << 24);
+				unsigned long i;
+
+				for (i = 0; i < 16; i++)
+				{
+					unsigned long px = x * 4 + (i & 3), py = y * 4 + (i >> 2), which = (bits >> (2 * i)) & 3;
+					unsigned char *o;
+					int c;
+					float nx, ny, zz;
+
+					if (px >= w || py >= h)
+						continue;
+					o = out + 4 * (py * w + px);
+					for (c = 0; c < 2; c++)
+						o[c] = which == 0 ? b[c] : which == 1 ? b[2 + c] : which == 2 ? (unsigned char)((2 * b[c] + b[2 + c] + 1) / 3) :
+							(unsigned char)((b[c] + 2 * b[2 + c] + 1) / 3);
+					nx = o[0] / 127.5f - 1.0f, ny = o[1] / 127.5f - 1.0f, zz = 1.0f - nx * nx - ny * ny;
+					o[2] = (unsigned char)(127.5f + 127.5f * (zz > 0.0f ? sqrtf(zz) : 0.0f));
+					o[3] = 255;
+				}
+			}
+		}
+		return out;
+	}
 	if (format_plain(format))
 	{
 		unsigned long n = w * h, i;
@@ -1747,7 +1784,7 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 
 	/* (the two channel formats alone: the other block formats are a smaller size
 	than the sixteen bytes a block this reads) */
-	if (!xy || !out || !data || (image->format != H3_FORMAT_V8U8 && image->format != H3_FORMAT_DXN) ||
+	if (!xy || !out || !data || (image->format != H3_FORMAT_V8U8 && image->format != H3_FORMAT_DXN && image->format != H3_FORMAT_CTX1) ||
 		mip_bytes(image->format, w, h) == 0 || mip_bytes(image->format, w, h) > size)
 	{
 		free(xy);
@@ -1759,6 +1796,41 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 		/* (signed: made unsigned) */
 		for (y = 0; y < w * h * 2; y++)
 			xy[y] = (unsigned char)(data[y] ^ 0x80);
+	}
+	/* (CTX1, the 360's files' bump maps where MCC's are DXN - before, refused, and every sandbox material on the
+	360's files drew without its bump map: two x y end points, a byte each, then two bits a texel - the end points and
+	the thirds between -, on the word-swapped bytes, as the level's reader (h3_level.c) decodes it) */
+	else if (image->format == H3_FORMAT_CTX1)
+	{
+		for (y = 0; y < bh; y++)
+		{
+			for (x = 0; x < bw; x++)
+			{
+				unsigned char const *b = data + 8 * (y * bw + x);
+				unsigned long bits = (unsigned long)b[4] | ((unsigned long)b[5] << 8) | ((unsigned long)b[6] << 16) | ((unsigned long)b[7] << 24);
+				unsigned char points[4][2];
+				unsigned long i;
+				int c;
+
+				for (c = 0; c < 2; c++)
+				{
+					points[0][c] = b[c];
+					points[1][c] = b[2 + c];
+					points[2][c] = (unsigned char)((2 * b[c] + b[2 + c] + 1) / 3);
+					points[3][c] = (unsigned char)((b[c] + 2 * b[2 + c] + 1) / 3);
+				}
+				for (i = 0; i < 16; i++)
+				{
+					unsigned long px = x * 4 + (i & 3), py = y * 4 + (i >> 2);
+
+					if (px < w && py < h)
+					{
+						xy[2 * (py * w + px)] = points[(bits >> (2 * i)) & 3][0];
+						xy[2 * (py * w + px) + 1] = points[(bits >> (2 * i)) & 3][1];
+					}
+				}
+			}
+		}
 	}
 	else
 	{
@@ -4352,7 +4424,7 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		/* (a format of texels, not blocks: its texel's bytes a block) */
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
 		untiled below) */
-		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || ((format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN) && !h3_bitmaps_two_channel) ||
+		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || ((format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN || format == H3_FORMAT_CTX1) && !h3_bitmaps_two_channel) ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
 			if (bitmaps_image_wanted && getenv("HALO_H3_MENU_LOG"))
@@ -4442,13 +4514,31 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 				}
 				pixels[k] = out;
 			}
-			else if (formats[k] == H3_FORMAT_V8U8 || formats[k] == H3_FORMAT_DXN)
+			else if (formats[k] == H3_FORMAT_V8U8 || formats[k] == H3_FORMAT_DXN || formats[k] == H3_FORMAT_CTX1)
 			{
 				/* (two channels, offsets: red and green, 0x80 none - V8U8's
 				signed made so -, blue and alpha full) */
 				unsigned char *out = requests[i].size >= mip_bytes(formats[k], w, h) ? malloc(w * h * 4) : NULL;
 
-				if (out && formats[k] == H3_FORMAT_V8U8)
+				/* (CTX1, the 360's: its x and y as decoded, blue and alpha full) */
+				if (out && formats[k] == H3_FORMAT_CTX1)
+				{
+					unsigned char *xy = dxt_rgba(requests[i].out, requests[i].size, w, h, formats[k]);
+
+					for (n = 0; xy && n < w * h; n++)
+					{
+						out[4 * n] = xy[4 * n];
+						out[4 * n + 1] = xy[4 * n + 1];
+						out[4 * n + 2] = out[4 * n + 3] = 255;
+					}
+					if (!xy)
+					{
+						free(out);
+						out = NULL;
+					}
+					free(xy);
+				}
+				else if (out && formats[k] == H3_FORMAT_V8U8)
 				{
 					for (n = 0; n < w * h; n++)
 					{
