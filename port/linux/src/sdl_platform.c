@@ -464,12 +464,13 @@ game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
 game.pack_menus */
 static int halo2_mode_is_id(const char *id)
 {
+	/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h;
+	and ODST's, which Halo 3 mode plays) */
 	if (!id)
 		return 0;
-	if (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER))
-		return 2;
-	/* (Halo 3's, and ODST's, which Halo 3 mode plays) */
-	return !SDL_strcasecmp(id, HALO3_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID) ? 3 : 0;
+	if (!SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID))
+		return 3;
+	return halo2_files_pick(id, NULL);
 }
 
 /* 2 for Halo 2 mode, 3 for Halo 3 mode, 0 for another */

@@ -26,6 +26,33 @@ files field: docs/delta/list.md) and HALO_FILES_SET picks one of several */
 #define HALO2_FILES_SET_XBOX "xbox"
 #define HALO2_FILES_SET_XBOX360 "xbox360"
 
+/* the Play picks, one for each set of files (game.pack_menus, --mode,
+launcher.mode): each plays its own set alone, from its own folder (MCC's
+also from MCC's install). The bare ids above (and their folders' names)
+still name the game alone: its files then as found, MCC's first */
+#define HALO2_FILES_MODE_ID_MCC "halo2_mcc"
+#define HALO2_FILES_MODE_ID_XBOX "halo2_xbox"
+
+/* a pick's id: 2 for Halo 2's, 3 for Halo 3's, 0 for neither; its set in
+set (HALO2_FILES_SET_*, NULL for a bare id) */
+int halo2_files_pick(const char *id, const char **set);
+/* the pick of a game (2 or 3) for a set, and its folder in the data root;
+NULL for none */
+const char *halo2_files_pick_id(int game, const char *set);
+const char *halo2_files_set_folder_name(int game, const char *set);
+/* whether a game's (2 or 3) files of a set are here: 1 and their folder
+(the data root's, or MCC's install for MCC's), 0 for none */
+int halo2_files_set_folder(int game, const char *set, char *path, unsigned long size);
+/* what that set's folder lacks that the game uses (halo2_files_missing's
+words: "mainmenu.map, info"), "" for nothing or no folder */
+const char *halo2_files_set_missing(int game, const char *set);
+/* whether that folder is one the player put in the data folder (0: MCC's
+install, a Steam library's, or none) */
+int halo2_files_set_local(int game, const char *set);
+/* when a game's (2 or 3) files of a set (NULL: of none) are not here, why,
+for the player: "Looked in maps_halo3: no shared.map." ("" when they are) */
+const char *halo2_files_none_why(int game, const char *set);
+
 /* MCC's folder of them, in its install */
 #define HALO2_FILES_MCC_FOLDER "halo2/h2_maps_win64_dx11"
 
@@ -72,6 +99,8 @@ and one of its own levels */
 #define HALO3_FILES_MCC_FOLDER "halo3/maps"
 #define HALO3_FILES_FOLDER_MCC "maps_halo3_mcc"
 #define HALO3_FILES_FOLDER_XBOX360 "maps_halo3_xbox360"
+#define HALO3_FILES_MODE_ID_MCC "halo3_mcc"
+#define HALO3_FILES_MODE_ID_XBOX360 "halo3_xbox360"
 int halo3_files_folder(char *path, unsigned long size);
 int halo3_files_local(void);
 int halo3_files_in_place(void);
@@ -92,9 +121,16 @@ const char *halo3odst_files_missing(void);
 
 /* what the found folder lacks that the game uses, by file name (", "
 between; "" for nothing, or no folder): mainmenu.map (MCC's Halo 3 has
-none), textures.dat (MCC's Halo 2's level textures). Logged as it is found */
+none), textures.dat (MCC's Halo 2's level textures), info (Halo 3's folder
+of its maps' names and pictures). Logged as it is found */
 const char *halo2_files_missing(void);
 const char *halo3_files_missing(void);
+
+/* (the client's start, xbox_files.c: never a dedicated server's) the older
+single folders (maps_halo2, maps_halo3 beside maps; halo2, halo3 and those
+in assets_halo) moved into their set's folder beside maps, each leaving a
+link at its old name; never over a folder there, logged */
+void halo2_files_move_sets(const char *root);
 
 /* the next ask looks again (a download of MCC's files just put them in) */
 void halo2_files_forget(void);

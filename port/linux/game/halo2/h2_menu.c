@@ -6581,6 +6581,14 @@ static void h2_menu_browser_choose(long item)
 		return;
 	}
 	platform_log("h2 menu: joining the listed game \"%s\"", entry->name);
+	/* (on the other set of Halo 2's files, which this copy has too: started
+	again in that set's pick, which joins it - h2_port_stubs.c) */
+	{
+		int halo2_mode_join_switches(char const *invite);
+
+		if (halo2_mode_join_switches(entry->id))
+			return;
+	}
 	h2_menu.game_kind = 2;
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;

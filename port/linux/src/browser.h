@@ -163,6 +163,12 @@ const char *browser_files_tag(const char *files);
 title: then the line the player reads ("This server uses MCC's Halo 2
 files. Yours are the Xbox files.") into text, and 1 */
 int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
+/* whether a listed game's files are not this copy's, but this copy has them
+too under their own Play pick (halo2_files.h): that pick's id, which the
+join starts again in (halo2_mode_switch_to_files), and the line the player
+reads ("Joins with your Xbox files.") into text; NULL when not so (then
+browser_files_differ says why it can't be joined, if it can't) */
+const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size);
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);
