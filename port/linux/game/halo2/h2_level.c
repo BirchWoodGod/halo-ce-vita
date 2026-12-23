@@ -30218,16 +30218,22 @@ every permutation of its region (MODEL_PERMUTATION_ALL, the made vehicles'
 - the Warthog's and the turrets' "primary trigger", "gunner") found on
 whichever permutation the object shows: matched exactly, as this engine
 does, it was found by none, and a turret fired from its hull's origin along
-the hull, not from its barrel where its gunner aims. A Halo 2 level's
-only. HALO_H2_MARKER_EVERY_PERMUTATION=0: as before */
+the hull, not from its barrel where its gunner aims. A Halo 2 level's,
+and a Halo 3 level's: its weapons' and vehicles' models are made the same
+way, and there too every such marker was found by none.
+HALO_H2_MARKER_EVERY_PERMUTATION=0: as before; HALO_H3_MARKER_EVERY_PERMUTATION=0:
+not on a Halo 3 level */
 boolean h2_model_marker_every_permutation(void)
 {
 	boolean h2_rules_level(void);
-	static int off = -1;
+	boolean h3_level_direct_loaded(void);
+	static int off = -1, h3_off = -1;
 
 	if (off < 0)
 		off = getenv("HALO_H2_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H2_MARKER_EVERY_PERMUTATION"));
-	return !off && h2_rules_level();
+	if (h3_off < 0)
+		h3_off = getenv("HALO_H3_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H3_MARKER_EVERY_PERMUTATION"));
+	return !off && (h2_rules_level() || (!h3_off && h3_level_direct_loaded()));
 }
 
 boolean h2_level_textures_missing(void)
