@@ -2420,6 +2420,8 @@ bitmap index 4, rotation offset 0x18, axis offset 0x1C, radius bounds 0x28,
 brightness bounds 0x30, colour 0x88). The sheet its bitmap, drawn additive
 (Halo 3's flares add); its curves (radius, scale, brightness by an external
 input) are not read: each reflection at its bounds' upper. */
+H2_ALIGN static float h3fx_lens_function_upper(unsigned long property);
+
 H2_ALIGN static short h3fx_lens_for(long tag)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -2484,6 +2486,12 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 		o->rotation = h3_cache_readf(cache, q + 0x18);
 		o->radius[0] = o->radius[1] = h3_cache_readf(cache, q + 0x2C);
 		o->brightness[0] = o->brightness[1] = h2fx_clamp01(h3_cache_readf(cache, q + 0x34));
+		/* (MCC's maps: the two as functions - h3fx_lens_function_upper. HALO_H3_FX_LENS_MCC=0: none kept there, as before) */
+		if (!(o->radius[1] > 0.0f) && !(o->brightness[1] > 0.0f) && h3fx_knob("HALO_H3_FX_LENS_MCC"))
+		{
+			o->radius[0] = o->radius[1] = h3fx_lens_function_upper(q + 0x34);
+			o->brightness[0] = o->brightness[1] = h2fx_clamp01(h3fx_lens_function_upper(q + 0x70));
+		}
 		for (k = 0; k < 3; k++)
 			o->color[k] = h2fx_clamp01(h3_cache_readf(cache, q + 0x88 + 4 * (unsigned long)k));
 		if (!(o->radius[1] > 0.0f) || o->radius[1] > 100.0f || !(o->brightness[1] > 0.0f))
@@ -2500,6 +2508,34 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 		return NONE;
 	h3fx.lenses_made++;
 	return (short)h2fx.lens_count++;
+}
+
+/* a lens flare reflection's ranged value, in MCC's maps: there a reflection's radius and brightness are functions
+(properties at 0x34 and 0x70: an input and range byte, then the function's data - its type and flags, its two ends as
+floats at 4 and 8) where the 360's maps, as this cache translates them, hold the two ends themselves (0x28, 0x30).
+Their data is longer than the effects' function reader takes (872 bytes), so only its ends are read: the upper, as the
+360's is used. 0 when it has none */
+H2_ALIGN static float h3fx_lens_function_upper(unsigned long property)
+{
+	unsigned long size = 0, at = 0;
+	float ends[2];
+
+	if (!h3_cache_data(h3fx.cache, property + 4, &size, &at) || size < 12 || !h3_cache_read(h3fx.cache, at + 4, 8, ends))
+		return 0.0f;
+	if (h3_cache_is_x360(h3fx.cache))
+	{
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			unsigned char *b = (unsigned char *)&ends[k], t;
+
+			t = b[0], b[0] = b[3], b[3] = t;
+			t = b[1], b[1] = b[2], b[2] = t;
+		}
+	}
+	ends[0] = ends[0] > ends[1] ? ends[0] : ends[1];
+	return ends[0] > 0.0f && ends[0] < 1000.0f ? ends[0] : 0.0f;
 }
 
 /* a Halo 3 lens flare made a light of it alone (h2fx.lights', NONE): its
