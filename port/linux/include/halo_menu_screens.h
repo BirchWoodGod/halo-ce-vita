@@ -305,6 +305,9 @@ float menu_text_width(char const *font, char const *text);
 /* where the text's last character ends, from where menu_text starts it (its
 first character's own space before it counted, as menu_text_width doesn't) */
 float menu_text_end(char const *font, char const *text);
+/* the lines menu_text draws the text in, wrapped in a box width wide ("\n"
+breaks counted; 0 for no text) */
+int menu_text_line_count(char const *font, float width, char const *text);
 /* the height of a line of the font's text (its lines' spacing) */
 float menu_text_line_height(char const *font);
 /* text in the menus' large font (ui\\large_ui) or small one, as a text widget

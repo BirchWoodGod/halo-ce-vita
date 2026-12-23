@@ -556,6 +556,25 @@ boolean menu_text(
 	return TRUE;
 }
 
+int menu_text_line_count(
+	char const *font,
+	float width,
+	char const *text)
+{
+	char const *wrapped;
+	int lines = 1;
+
+	if (!text || !*text)
+		return 0;
+	wrapped = menu_text_wrapped(font, width - 2.0f, text);
+	for (; *wrapped; wrapped++)
+	{
+		if (*wrapped == '\n' && wrapped[1])
+			lines++;
+	}
+	return lines;
+}
+
 float menu_text_line_height(
 	char const *font)
 {

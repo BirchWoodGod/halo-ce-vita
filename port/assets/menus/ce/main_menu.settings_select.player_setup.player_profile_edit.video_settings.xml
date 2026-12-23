@@ -9,7 +9,7 @@
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/video_settings/header_profile_video_settings" controller="1" left="35" top="11" width="605" height="59" bitmap="main_menu/settings_select/player_setup/player_profile_edit/video_settings/header_profile_video_settings">
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/video_settings/help" type="text" controller="1" left="68" top="368" width="482" height="60" string_list="main_menu/settings_select/player_setup/player_profile_edit/video_settings/help_strings" font="ui\large_ui" color="#FFFFFFFF">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/video_settings/help" type="text" controller="1" left="68" top="364" width="482" height="60" string_list="main_menu/settings_select/player_setup/player_profile_edit/video_settings/help_strings" font="ui\large_ui" color="#FFFFFFFF">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/video_settings/options_menu" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_children" description="main_menu/settings_select/player_setup/player_profile_edit/video_settings/help">
 		<data input="port settings help"/>
@@ -752,7 +752,7 @@
 		<string text="How far the world is drawn."/>
 		<string text="Dead bodies fall limp and come to rest.\nOff looks like the Xbox."/>
 		<string text="The menus' look. Takes effect on restart."/>
-		<string text="Classic looks like Halo's titles. Cyborg matches\nthe text. Halo makes them from your own Halo files."/>
+		<string text="Classic looks like Halo's titles. Cyborg matches\nthe text. Halo uses your own Halo files."/>
 		<string text="Draw text and titles in high resolution."/>
 		<string text="Draw the HUD in high resolution."/>
 		<string text="Keep the HUD in from the edges, as on the Xbox.\nSingle Screen skips it in split screen."/>
@@ -770,13 +770,13 @@
 		<string text="Show the time left, or the time played, in multiplayer."/>
 		<string text="Keep the light of explosions, plasma and glows past\nwhite, and roll it off instead of clipping."/>
 		<string text="With HDR, on an HDR display, show that light\nbrighter than white. From the next start."/>
-		<string text="Neutral keeps the picture and rolls off only the\nbrightest parts. ACES is filmic, Reinhard softer."/>
+		<string text="Neutral only rolls off the brightest parts.\nACES is filmic, Reinhard softer."/>
 		<string text="The view's brightness before tone mapping."/>
 		<string text="How bright white is on an HDR display, in nits.\nAuto is the display's own."/>
 		<string text="The brightest highlight on an HDR display,\nin nits. Auto asks the display."/>
 		<string text="The HUD's and menus' white on an HDR display,\nin nits."/>
 		<string text="Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox."/>
-		<string text="How much ray tracing costs. Lower is faster and softer.\nAuto is Medium on laptops and handhelds, High elsewhere."/>
+		<string text="Lower is faster and softer.\nAuto is Medium on laptops and handhelds, else High."/>
 	</strings>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/display_profile_item" type="text" left="51" top="177" width="232" height="32" bitmap="bitmaps/list_item_bkd" string_list="main_menu/settings_select/player_setup/player_profile_edit/profile_edit_options" string_index="13" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" open="main_menu/settings_select/player_setup/player_profile_edit/video_settings/video_settings_screen"/>

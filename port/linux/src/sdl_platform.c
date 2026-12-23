@@ -462,16 +462,17 @@ void console_setup_after_data(const char *data_root);
 game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
 (launcher.c's mode_default and mode_apply, in their order), else
 game.pack_menus */
-/* 2: Halo 2 mode's id; 3: Halo 3 mode's (Halo 3's or ODST's, which it plays); 0: another's */
 static int halo2_mode_is_id(const char *id)
 {
 	if (!id)
 		return 0;
 	if (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER))
 		return 2;
+	/* (Halo 3's, and ODST's, which Halo 3 mode plays) */
 	return !SDL_strcasecmp(id, HALO3_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID) ? 3 : 0;
 }
 
+/* 2 for Halo 2 mode, 3 for Halo 3 mode, 0 for another */
 static int halo2_mode_wanted(void)
 {
 #ifdef HALO_LAUNCHER
@@ -528,13 +529,14 @@ static void data_check_maps(void)
 	platform_maps_folder_check(&maps);
 #ifdef HALO_HALO2
 	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
-	it needs only a bloodgulch.map for its kit, h2_level.c's kit_open - an
-	Xbox, Custom Edition or MCC one. Halo 3 mode likewise with Halo 3's:
+	it needs only the Xbox bloodgulch.map for its kit, h2_level.c's
+	kit_open. Halo 3 mode likewise with Halo 3's:
 	with no ui.map its main menu's map is the maps folder's bloodgulch.map,
 	halo2_mode.c's halo3_mode_without_ui_map) */
 	{
 		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;
-		const char *needed = title == 3 ? HALO3_FILES_KIT_NEEDED : HALO2_FILES_KIT_NEEDED;
+		const char *needed = title == 3 ? HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) :
+			HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX);
 
 		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
 		{

@@ -262,31 +262,44 @@ static void utf8_of_wide(wchar_t const *in, long most, char *out, long size)
 	out[at] = 0;
 }
 
-/* a map of the info folder: listed if its .map is one of Halo 3's multiplayer levels here. Its .mapinfo (the same
-file on the Xbox 360's disc and in MCC: big-endian, 'levl' at 0x30) names it in English at 0x44, 32 characters, and
-describes it at 0x344, 128 */
-static void map_found(char const *file_name)
+/* a map of the info folder (suffix ".mapinfo"), or of the maps folder itself (".map": a copy of the files without
+their info folder): listed if its .map is one of Halo 3's multiplayer levels here. Its .mapinfo (the same file on the
+Xbox 360's disc and in MCC: big-endian, 'levl' at 0x30) names it in English at 0x44, 32 characters, and describes it
+at 0x344, 128; without one, the name the game shows for it */
+static void map_found(char const *file_name, char const *suffix)
 {
-	size_t length = strlen(file_name);
+	size_t length = strlen(file_name), suffix_length = strlen(suffix);
 	struct basic_map *map;
 	char path[300];
 	unsigned char data[0x444];
 	FILE *file;
 
-	if (length < 9 || length - 8 >= sizeof(map->file) || _stricmp(file_name + length - 8, ".mapinfo") ||
-		basic.map_count >= BASIC_MAXIMUM_MAPS)
+	if (length <= suffix_length || length - suffix_length >= sizeof(map->file) ||
+		_stricmp(file_name + length - suffix_length, suffix) || basic.map_count >= BASIC_MAXIMUM_MAPS)
 	{
 		return;
 	}
 	map = &basic.maps[basic.map_count];
 	memset(map, 0, sizeof(*map));
-	memcpy(map->file, file_name, length - 8);
+	memcpy(map->file, file_name, length - suffix_length);
 	if (!halo2_mode_multiplayer_map(map->file))
 		return;
 	snprintf(map->title, sizeof(map->title), "%s", map->file);
 	{
-		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows) */
-		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows; and the
+		names of the Xbox 360's and MCC's multiplayer maps, for files with no info folder) */
+		static char const *const named[][2] =
+		{
+			{ "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" },
+			{ "armory", "Rat's Nest" }, { "bunkerworld", "Standoff" }, { "chill", "Narrows" },
+			{ "chillout", "Cold Storage" }, { "construct", "Construct" }, { "cyberdyne", "The Pit" },
+			{ "deadlock", "High Ground" }, { "descent", "Assembly" }, { "docks", "Longshore" },
+			{ "fortress", "Citadel" }, { "ghosttown", "Ghost Town" }, { "guardian", "Guardian" },
+			{ "isolation", "Isolation" }, { "lockout", "Blackout" }, { "midship", "Heretic" },
+			{ "riverworld", "Valhalla" }, { "salvation", "Epitaph" }, { "sandbox", "Sandbox" },
+			{ "shrine", "Sandtrap" }, { "sidewinder", "Avalanche" }, { "snowbound", "Snowbound" },
+			{ "spacecamp", "Orbital" }, { "warehouse", "Foundry" }, { "zanzibar", "Last Resort" }
+		};
 		short n;
 
 		for (n = 0; n < (short)NUMBEROF(named); n++)
@@ -315,42 +328,90 @@ static int map_compare(void const *a, void const *b)
 	return _stricmp(((struct basic_map const *)a)->title, ((struct basic_map const *)b)->title);
 }
 
+/* each file of a folder of Halo 3's files (folder: its game path, ending in a separator) with suffix, map_found */
+static void maps_list(char const *folder, char const *suffix)
+{
+#ifdef _WIN32
+	/* (the port's FindFirstFileA takes the game's path and finds its folder itself, xbox_files.c: never a host path;
+	its handle closed with CloseHandle, the XDK's FindClose) */
+	char pattern[300];
+	WIN32_FIND_DATAA data;
+	HANDLE find;
+
+	snprintf(pattern, sizeof(pattern), "%s*%s", folder, suffix);
+	if ((find = FindFirstFileA(pattern, &data)) != INVALID_HANDLE_VALUE)
+	{
+		do
+			map_found(data.cFileName, suffix);
+		while (FindNextFileA(find, &data));
+		CloseHandle(find);
+	}
+#else
+	char host[1024];
+	DIR *directory;
+	struct dirent *entry;
+
+	platform_translate_path(folder, host, sizeof(host));
+	directory = opendir(host);
+	while (directory && (entry = readdir(directory)) != NULL)
+		map_found(entry->d_name, suffix);
+	if (directory)
+		closedir(directory);
+#endif
+}
+
+/* whether the Halo 3 files' folder has a folder of that name (info, fonts, images) */
+static boolean maps_folder_has(char const *name)
+{
+	char path[300];
+
+#ifdef _WIN32
+	{
+		/* (any file in it, through the port's FindFirstFileA as maps_list's) */
+		WIN32_FIND_DATAA data;
+		HANDLE find;
+
+		snprintf(path, sizeof(path), "%s%s\\*", H3_MAPS_FOLDER, name);
+		if ((find = FindFirstFileA(path, &data)) == INVALID_HANDLE_VALUE)
+			return FALSE;
+		CloseHandle(find);
+		return TRUE;
+	}
+#else
+	snprintf(path, sizeof(path), "%s%s", H3_MAPS_FOLDER, name);
+	{
+		char host[1024];
+		DIR *directory;
+
+		platform_translate_path(path, host, sizeof(host));
+		if ((directory = opendir(host)) == NULL)
+			return FALSE;
+		closedir(directory);
+		return TRUE;
+	}
+#endif
+}
+
 static void maps_read(void)
 {
-	char host[1024];
+	boolean named_by_files = FALSE;
 	short k;
 
 	if (basic.maps_read)
 		return;
 	basic.maps_read = TRUE;
 	basic.map_count = 0;
-	platform_translate_path(H3_MAPS_FOLDER "info\\", host, sizeof(host));
-#ifdef _WIN32
+	maps_list(H3_MAPS_FOLDER "info\\", ".mapinfo");
+	/* (files copied without their info folder: the maps themselves, by their names) */
+	if (!basic.map_count)
 	{
-		char pattern[1100];
-		WIN32_FIND_DATAA data;
-		HANDLE find;
-
-		snprintf(pattern, sizeof(pattern), "%s*.mapinfo", host);
-		if ((find = FindFirstFileA(pattern, &data)) != INVALID_HANDLE_VALUE)
-		{
-			do
-				map_found(data.cFileName);
-			while (FindNextFileA(find, &data));
-			CloseHandle(find);
-		}
+		named_by_files = TRUE;
+		maps_list(H3_MAPS_FOLDER, ".map");
+		platform_log("h3 menu: the Halo 3 files have no maps\\info%s%s: the maps listed by their files%s",
+			maps_folder_has("fonts") ? "" : ", no fonts", maps_folder_has("images") ? "" : ", no images",
+			maps_folder_has("fonts") && maps_folder_has("images") ? "" :
+			" (without fonts, this engine's font; without images, no map pictures)");
 	}
-#else
-	{
-		DIR *directory = opendir(host);
-		struct dirent *entry;
-
-		while (directory && (entry = readdir(directory)) != NULL)
-			map_found(entry->d_name);
-		if (directory)
-			closedir(directory);
-	}
-#endif
 	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
 	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first) */
 	basic.map = 0;
@@ -359,7 +420,8 @@ static void maps_read(void)
 		if (!strcmp(basic.maps[k].file, "riverworld"))
 			basic.map = k;
 	}
-	platform_log("h3 menu: the basic front end: %d multiplayer maps named by maps\\info", (int)basic.map_count);
+	platform_log("h3 menu: the basic front end: %d multiplayer maps named by %s", (int)basic.map_count,
+		named_by_files ? "their files" : "maps\\info");
 }
 
 static short map_of_file(char const *name)

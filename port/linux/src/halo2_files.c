@@ -54,7 +54,7 @@ static struct
 	files' set (CONTENT_MAP_KIND_*) */
 	int found_in_place;
 	int kind;
-	char found_name[32];
+	char found_name[64];
 	/* what the found folder lacks that the game's maps use, by file name
 	(", " between): mainmenu.map, textures.dat */
 	char missing[64];
@@ -247,6 +247,93 @@ static int search_install(int game, const char *install, char *found, size_t siz
 	return result;
 }
 
+/* the places in the data root a game's folders are looked in, in order:
+each set's folder (game_set_folders) beside maps, then each in assets_halo
+(where 0.9.3 puts Halo's maps, so a player puts these there too), then the
+older single folder there by the name game_assets.h gives it (maps_halo3:
+assets_halo/halo3); each place's own, then a maps folder in it (the disc's
+or MCC's maps folder copied whole). 1 and the place's path (path_size
+bytes; NULL to only ask) and the name it is shown by, or 0 when it isn't
+here */
+#define PLACE_SETS 3
+#define PLACE_COUNT ((PLACE_SETS * 2 + 1) * 2)
+
+static int place_path(int game, int place, const char *root, char *path, size_t path_size, char *shown,
+	size_t shown_size)
+{
+	int base = place / 2, nested = place % 2;
+	const char *name, *inside = NULL;
+	char on_disk[256], here[STEAM_WORKSHOP_PATH_SIZE], shown_here[96];
+
+	if (base < PLACE_SETS)
+		name = game_set_folders[game][base];
+	else if (base < PLACE_SETS * 2)
+	{
+		inside = "assets_halo";
+		name = game_set_folders[game][base - PLACE_SETS];
+	}
+	else
+	{
+		inside = "assets_halo";
+		name = game_folders[game] + 5;
+	}
+	if (!name || !root || !root[0])
+		return 0;
+	snprintf(here, sizeof(here), "%s", root);
+	shown_here[0] = 0;
+	if (inside)
+	{
+		if (!posix_find_entry_case_insensitive(here, inside, on_disk, sizeof(on_disk)) ||
+			strlen(here) + strlen(on_disk) + 2 > sizeof(here))
+		{
+			return 0;
+		}
+		strcat(here, "/");
+		strcat(here, on_disk);
+		snprintf(shown_here, sizeof(shown_here), "%s/", on_disk);
+	}
+	if (!posix_find_entry_case_insensitive(here, name, on_disk, sizeof(on_disk)) ||
+		strlen(here) + strlen(on_disk) + 2 > sizeof(here))
+	{
+		return 0;
+	}
+	strcat(here, "/");
+	strcat(here, on_disk);
+	snprintf(shown_here + strlen(shown_here), sizeof(shown_here) - strlen(shown_here), "%s", on_disk);
+	if (nested)
+	{
+		if (!posix_find_entry_case_insensitive(here, "maps", on_disk, sizeof(on_disk)) ||
+			strlen(here) + strlen(on_disk) + 2 > sizeof(here))
+		{
+			return 0;
+		}
+		strcat(here, "/");
+		strcat(here, on_disk);
+		snprintf(shown_here + strlen(shown_here), sizeof(shown_here) - strlen(shown_here), "/%s", on_disk);
+	}
+	if (!is_folder(here))
+		return 0;
+	if (path)
+		snprintf(path, path_size, "%s", here);
+	if (shown)
+		snprintf(shown, shown_size, "%s", shown_here);
+	return 1;
+}
+
+/* the place that is the older single folder beside maps itself (maps_halo2,
+maps_halo3), whose files the game's own paths name: -1 for none (ODST's) */
+static int place_older_single(int game)
+{
+	int base;
+
+	for (base = 0; base < PLACE_SETS; base++)
+	{
+		if (game_set_folders[game][base] && !strcasecmp(game_set_folders[game][base], game_folders[game]))
+			return base * 2;
+	}
+	return -1;
+}
+
 /* a set's name (HALO2_FILES_SET_*) for a kind, NULL for none */
 static const char *kind_set(int kind)
 {
@@ -301,46 +388,50 @@ static void search(int game)
 	{
 		/* (the data root's folders by set: the wanted set's first, else
 		MCC's, else the first found) */
-		int wanted = wanted_kind(game), best = -1, best_score = -1, folder;
-		int kinds[3];
-		char paths[3][STEAM_WORKSHOP_PATH_SIZE];
+		int wanted = wanted_kind(game), best_score = -1, place, best_in_place = 0, best_kind = 0;
+		char best_path[STEAM_WORKSHOP_PATH_SIZE], best_shown[sizeof(games[game].found_name)];
 
-		for (folder = 0; folder < 3 && root && root[0]; folder++)
+		for (place = 0; place < PLACE_COUNT && root && root[0]; place++)
 		{
-			const char *name = game_set_folders[game][folder];
+			char candidate[STEAM_WORKSHOP_PATH_SIZE], shown[sizeof(games[game].found_name)];
+			int kind, score;
 			size_t used;
 
-			kinds[folder] = CONTENT_MAP_KIND_UNKNOWN;
-			if (!name || !posix_find_entry_case_insensitive(root, name, on_disk, sizeof(on_disk)) ||
-				snprintf(paths[folder], sizeof(paths[folder]), "%s/%s", root, on_disk) >= (int)sizeof(paths[folder]))
-			{
+			if (!place_path(game, place, root, candidate, sizeof(candidate), shown, sizeof(shown)))
 				continue;
-			}
-			if (!holds_maps(game, paths[folder], why, sizeof(why)))
+			if (!holds_maps(game, candidate, why, sizeof(why)))
 			{
-				used = strlen(tried);
-				snprintf(tried + used, sizeof(tried) - used, "%s%s: %s", used ? "; " : "", name, why);
-				continue;
-			}
-			kinds[folder] = shared_map_kind(paths[folder]);
-			{
-				int score = kinds[folder] == wanted ? 3 : kind_is_mcc(kinds[folder]) ? 2 : 1;
-
-				if (score > best_score)
+				/* (a maps folder inside one is looked in next: no need to
+				say this one hasn't them, unless it is the one place) */
+				if (!(place % 2) && place + 1 < PLACE_COUNT &&
+					place_path(game, place + 1, root, NULL, 0, NULL, 0))
 				{
-					best = folder;
-					best_score = score;
+					continue;
 				}
+				used = strlen(tried);
+				snprintf(tried + used, sizeof(tried) - used, "%s%s: %s", used ? "; " : "", shown, why);
+				continue;
+			}
+			kind = shared_map_kind(candidate);
+			score = kind == wanted ? 3 : kind_is_mcc(kind) ? 2 : 1;
+			if (score > best_score)
+			{
+				best_score = score;
+				best_kind = kind;
+				snprintf(best_path, sizeof(best_path), "%s", candidate);
+				snprintf(best_shown, sizeof(best_shown), "%s", shown);
+				/* (the older single folder beside maps: the game's own
+				paths name it) */
+				best_in_place = place == place_older_single(game);
 			}
 		}
-		if (best >= 0)
+		if (best_score >= 0)
 		{
-			snprintf(games[game].found, sizeof(games[game].found), "%s", paths[best]);
-			snprintf(games[game].found_name, sizeof(games[game].found_name), "%s", game_set_folders[game][best]);
+			snprintf(games[game].found, sizeof(games[game].found), "%s", best_path);
+			snprintf(games[game].found_name, sizeof(games[game].found_name), "%s", best_shown);
 			games[game].found_local = 1;
-			/* (the older single folder: the game's own paths name it) */
-			games[game].found_in_place = !strcasecmp(game_set_folders[game][best], game_folders[game]);
-			games[game].kind = kinds[best];
+			games[game].found_in_place = best_in_place;
+			games[game].kind = best_kind;
 		}
 	}
 	if (!games[game].found[0] && steam_workshop_mcc_folder(game_mcc_folders[game], path, sizeof(path)))
@@ -510,30 +601,20 @@ int halo2_files_mcc_install(char *path, unsigned long size)
 
 int halo2_files_kit_source(void)
 {
-	static const char *const folders[] = { "d:\\maps", "d:\\maps_ce", "d:\\mcc\\halo1\\maps" };
+	/* (for now the Xbox maps folder's alone: a Custom Edition or MCC
+	bloodgulch.map can't make the kit while the Custom Edition reader is a
+	stub, h2_engine_stubs.c's scene_pack_ce_source_check, so it is not
+	counted. Once that reader is in, d:\maps_ce, d:\mcc\halo1\maps and
+	MCC's own halo1/maps count here again) */
 	char folder[STEAM_WORKSHOP_PATH_SIZE + 32], on_disk[256];
-	size_t index;
 
-	for (index = 0; index < sizeof(folders) / sizeof(*folders); index++)
+	platform_translate_path("d:\\maps", folder, sizeof(folder));
+	if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
 	{
-		platform_translate_path(folders[index], folder, sizeof(folder));
-		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
-		{
-			platform_log("halo2: the kit can be made from %s's %s", folders[index], on_disk);
-			return 1;
-		}
+		platform_log("halo2: the kit can be made from d:\\maps's %s", on_disk);
+		return 1;
 	}
-	if (halo2_files_mcc_install(folder, STEAM_WORKSHOP_PATH_SIZE) &&
-		strlen(folder) + sizeof("/halo1/maps") < sizeof(folder))
-	{
-		strcat(folder, "/halo1/maps");
-		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
-		{
-			platform_log("halo2: the kit can be made from MCC's own %s", on_disk);
-			return 1;
-		}
-	}
-	platform_log("halo2: no %s here to make the kit from", HALO2_FILES_KIT_MAP);
+	platform_log("halo2: no %s in the Xbox maps to make the kit from", HALO2_FILES_KIT_MAP);
 	return 0;
 }
 

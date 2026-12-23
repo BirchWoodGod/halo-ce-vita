@@ -249,6 +249,14 @@ struct family
 	int unsupported;
 	/* Halo PC maps in the Xbox's folder */
 	int stray;
+	/* Halo 2's or Halo 3's maps in a Halo folder, which their own modes play
+	(other_kind the last one's kind: content_map_kind_of) */
+	int other_game;
+	int other_kind;
+	/* the folder of Halo 2's or Halo 3's own maps (maps_halo2, maps_halo3:
+	halo2_files.h), its maps of that game good: the kind's game, 2 or 3, 0
+	for a Halo folder */
+	int title_game;
 	/* a known pack's maps the folder doesn't have; Custom Edition's resource
 	maps it doesn't have */
 	int missing;
@@ -691,6 +699,38 @@ static long map_version(const char *path, int *family)
 	return version;
 }
 
+/* which game's cache a map file is (content_map_kind_of: Halo 1's, Halo 2's
+from the Xbox or MCC, Halo 3's from the Xbox 360 or MCC), unknown when it is
+none of them */
+static int map_kind(const char *path)
+{
+	static unsigned char header[CONTENT_MAP_KIND_HEADER_SIZE];
+	FILE *file = fopen(path, "rb");
+	size_t got;
+
+	if (!file)
+		return CONTENT_MAP_KIND_UNKNOWN;
+	got = fread(header, 1, sizeof(header), file);
+	fclose(file);
+	return content_map_kind_of(header, got, NULL);
+}
+
+/* the other Halo game a kind's map is (2 or 3), 0 for Halo 1's or none */
+static int map_kind_title(int kind)
+{
+	switch (kind)
+	{
+	case CONTENT_MAP_KIND_HALO2_XBOX:
+	case CONTENT_MAP_KIND_HALO2_MCC:
+		return 2;
+	case CONTENT_MAP_KIND_HALO3_MCC:
+	case CONTENT_MAP_KIND_HALO3_X360:
+		return 3;
+	default:
+		return 0;
+	}
+}
+
 /* whether an Xbox map's data is still compressed, as the game reads it: a
 zlib stream right after the header (0x800). A map someone unpacked with a
 tool (no zlib there) stops the game with an assert as it loads */
@@ -817,6 +857,18 @@ static void map_entry_add(const char *name, const char *state, unsigned int colo
 	entry->color = color;
 }
 
+/* Halo 2's and Halo 3's maps in a Halo folder: what their row says, and the
+log's where they go (the game, then its folder) */
+#ifdef HALO_HALO2
+#define OTHER_GAME_PLAYS "play it in %s (Beta)"
+#define OTHER_GAME_PLAYS_LOG "%s (Beta) plays them from %s, beside assets_halo or in it"
+#else
+#define OTHER_GAME_PLAYS "not played here%.0s"
+#define OTHER_GAME_PLAYS_LOG "%s isn't played by this build (its folder: %s)"
+#endif
+#define OTHER_GAME_FOLDER_2 HALO2_FILES_FOLDER
+#define OTHER_GAME_FOLDER_3 HALO3_FILES_FOLDER
+
 static void append_name(char *names, size_t size, const char *name)
 {
 	size_t length = strlen(names);
@@ -930,6 +982,8 @@ static void family_scan(struct family *family, int list)
 
 	family->exists = 0;
 	family->good = family->broken = family->unsupported = family->stray = family->missing = 0;
+	family->other_game = 0;
+	family->other_kind = CONTENT_MAP_KIND_UNKNOWN;
 	family->missing_names[0] = '\0';
 	family->ui_family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (list)
@@ -943,7 +997,7 @@ static void family_scan(struct family *family, int list)
 	{
 		char path[PATH_SIZE + 256];
 		long version;
-		int map_family;
+		int map_family, kind, title;
 
 		if (!ends_with(name, ".map"))
 			continue;
@@ -956,6 +1010,35 @@ static void family_scan(struct family *family, int list)
 		version = map_version(path, &map_family);
 		if (family->kind == _family_xbox && !SDL_strcasecmp(name, "ui.map"))
 			family->ui_family = map_family;
+		/* (Halo 2's and Halo 3's maps, which their own modes play: good in
+		their own folder, maps_halo2 or maps_halo3, and in a Halo folder
+		named for what they are, never broken) */
+		kind = map_kind(path);
+		title = map_kind_title(kind);
+		if (title && title == family->title_game)
+		{
+			family->good++;
+			if (list)
+				map_entry_add(name, "Good", COLOR_GREEN);
+			continue;
+		}
+		if (title)
+		{
+			family->other_game++;
+			family->other_kind = kind;
+			if (list)
+			{
+				char state[48];
+
+				snprintf(state, sizeof(state), "%s map: " OTHER_GAME_PLAYS, content_map_kind_game(kind),
+					content_map_kind_game(kind));
+				map_entry_add(name, state, COLOR_AMBER);
+				platform_log("maps: %s/%s is a %s map: " OTHER_GAME_PLAYS_LOG, family->folder, name,
+					content_map_kind_game(kind), title == 2 ? "Halo 2" : "Halo 3",
+					title == 2 ? OTHER_GAME_FOLDER_2 : OTHER_GAME_FOLDER_3);
+			}
+			continue;
+		}
 		if (map_family == CONTENT_MAP_FAMILY_XBOX && family_version_good(family, map_family) &&
 			!xbox_map_compressed(path))
 		{
@@ -1110,6 +1193,22 @@ static void scan(void)
 		/* (nor an OpenSauce mod's, its menus a ui.yelo: a mode in Play) */
 		if (opensauce_mod_folder(path))
 			continue;
+		/* (Halo 2's and Halo 3's own folders, maps_halo2 and maps_halo3 by
+		the names the game's paths give them: their maps good. #3646's
+		folders per set, maps_halo3_xbox360 and the rest, are no pack's:
+		their names aren't a pack's id) */
+#ifdef HALO_HALO2
+		if (!SDL_strcasecmp(name, HALO2_FILES_FOLDER) || !SDL_strcasecmp(name, HALO3_FILES_FOLDER))
+		{
+			int game = !SDL_strcasecmp(name, HALO2_FILES_FOLDER) ? 2 : 3;
+
+			family = family_add(_family_pack, name, game == 2 ? "HALO 2 MAPS" : "HALO 3 MAPS",
+				game == 2 ? "H2" : "H3");
+			if (family)
+				family->title_game = game;
+			continue;
+		}
+#endif
 		pack = known_pack(id);
 		if (pack)
 		{
@@ -1148,28 +1247,23 @@ static int xbox_maps_ready(void)
 	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
 }
 
+#ifdef HALO_HALO2
+static int launcher_title_ready(const char *id);
+static const char *launcher_title_needed(const char *id);
+#endif
+
 /* whether a mode can play here: Shadowrun mode ("s") with its own maps (a
 ui.map in assets_shadowrun, assets_shadowrun_2005 or assets_shadowrun_r6:
-it plays from its own, not Halo's), Halo 2 mode with its files and a
-bloodgulch.map for its kit (it never loads Halo's ui.map), every other with
-the Xbox maps */
+it plays from its own, not Halo's), Halo 2's and Halo 3's with what each
+needs of Halo's (launcher_title_ready), every other with the Xbox maps */
 static int mode_maps_ready(int mode_index)
 {
 	static const char *const shadowrun_folders[] = { "assets_shadowrun", "assets_shadowrun_2005", "assets_shadowrun_r6" };
 	size_t index;
 
 #ifdef HALO_HALO2
-	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
-	{
-		/* (asked once a run: the kit's sources don't come and go here) */
-		static int kit = -1;
-
-		if (xbox_maps_ready())
-			return 1;
-		if (kit < 0)
-			kit = halo2_files_kit_source();
-		return kit;
-	}
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_ready(launcher.modes[mode_index].id) >= 0)
+		return launcher_title_ready(launcher.modes[mode_index].id);
 #endif
 	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
 		return xbox_maps_ready();
@@ -1193,14 +1287,55 @@ static int mode_maps_ready(int mode_index)
 static const char *mode_maps_wanted(int mode_index)
 {
 #ifdef HALO_HALO2
-	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
-		return HALO2_FILES_KIT_NEEDED;
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_needed(launcher.modes[mode_index].id))
+		return launcher_title_needed(launcher.modes[mode_index].id);
 #endif
 	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
 		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
 }
 
 /* a family's state, in words, and its color */
+/* a folder's Halo 2 or Halo 3 maps, in words: "Halo 3 maps: play them in
+Halo 3 (Beta)" (short: "25 Halo 3 maps") */
+static void family_other_game_words(const struct family *family, char *text, size_t size, int brief)
+{
+	const char *game = content_map_kind_game(family->other_kind);
+
+	if (!game)
+		game = "Other Halo";
+	if (brief)
+		snprintf(text, size, "%d %s map%s", family->other_game, game, family->other_game == 1 ? "" : "s");
+	else
+#ifdef HALO_HALO2
+		snprintf(text, size, "%s maps: play them in %s (Beta)", game, game);
+#else
+		snprintf(text, size, "%s maps: not played here", game);
+#endif
+}
+
+static void family_other_game_text(const struct family *family, char *text, size_t size)
+{
+	family_other_game_words(family, text, size, 1);
+}
+
+/* where they go, for the check's help line */
+static void family_other_game_help(const struct family *family, char *text, size_t size)
+{
+	int title = map_kind_title(family->other_kind);
+	const char *folder = title == 2 ? OTHER_GAME_FOLDER_2 : OTHER_GAME_FOLDER_3;
+
+	family_other_game_words(family, text, size, 0);
+#ifdef HALO_HALO2
+	{
+		size_t used = strlen(text);
+
+		snprintf(text + used, size - used, ". They go in %s, beside " GAME_ASSETS_HALO " or in it.", folder);
+	}
+#else
+	(void)folder;
+#endif
+}
+
 static void family_state(const struct family *family, char *text, size_t size, unsigned int *color)
 {
 	*color = COLOR_GREEN;
@@ -1218,7 +1353,12 @@ static void family_state(const struct family *family, char *text, size_t size, u
 			snprintf(text, size, "Halo MCC maps, not Xbox");
 			*color = COLOR_AMBER;
 		}
-		else if (family->good || family->broken || family->stray || family->unsupported)
+		else if (family->other_game && !family->good && !family->broken)
+		{
+			family_other_game_text(family, text, size);
+			*color = COLOR_AMBER;
+		}
+		else if (family->good || family->broken || family->stray || family->unsupported || family->other_game)
 		{
 			snprintf(text, size, "No ui.map");
 			*color = COLOR_AMBER;
@@ -1230,7 +1370,7 @@ static void family_state(const struct family *family, char *text, size_t size, u
 		}
 		return;
 	}
-	if (!family->good && !family->broken && !family->unsupported)
+	if (!family->good && !family->broken && !family->unsupported && !family->other_game)
 	{
 		if (family_needs_resources(family) && family->missing)
 			snprintf(text, size, "Resource maps missing");
@@ -1259,6 +1399,12 @@ static void family_state(const struct family *family, char *text, size_t size, u
 		*color = COLOR_AMBER;
 		return;
 	}
+	if (family->other_game && !family->good)
+	{
+		family_other_game_text(family, text, size);
+		*color = COLOR_AMBER;
+		return;
+	}
 	snprintf(text, size, "%d map%s", family->good, family->good == 1 ? "" : "s");
 }
 
@@ -1266,7 +1412,7 @@ static void family_state(const struct family *family, char *text, size_t size, u
 static void family_check_text(const struct family *family, char *text, size_t size, unsigned int *color)
 {
 	*color = COLOR_GREEN;
-	if (!family->good && !family->broken && !family->unsupported && !family->stray)
+	if (!family->good && !family->broken && !family->unsupported && !family->stray && !family->other_game)
 	{
 		snprintf(text, size, "No maps yet");
 		*color = COLOR_GREY;
@@ -1279,6 +1425,11 @@ static void family_check_text(const struct family *family, char *text, size_t si
 	else if (family->broken)
 	{
 		snprintf(text, size, "%d good, %d broken", family->good, family->broken);
+		*color = COLOR_AMBER;
+	}
+	else if (family->other_game)
+	{
+		family_other_game_text(family, text, size);
 		*color = COLOR_AMBER;
 	}
 	else if (family->stray)
@@ -1312,14 +1463,21 @@ struct launcher_title
 	/* its folders by set of files, as said to the player (the older single
 	folder above still read) */
 	const char *set_folders;
+	/* what it needs of Halo's own Xbox maps: bloodgulch.map for its kit
+	(halo2_files_kit_source), and ui.map too where the game needs it (none
+	now: Halo 3 mode's main menu's map is bloodgulch.map without it,
+	halo2_mode.c); said so by needed when missing */
+	int needs_ui;
+	const char *needed;
 };
 
 static const struct launcher_title launcher_titles[] =
 {
 	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder,
-		HALO2_FILES_FOLDER_MCC " (MCC) or " HALO2_FILES_FOLDER_XBOX " (Xbox)" },
+		HALO2_FILES_FOLDER_MCC " (MCC) or " HALO2_FILES_FOLDER_XBOX " (Xbox)", 0, HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder,
-		HALO3_FILES_FOLDER_MCC " (MCC) or " HALO3_FILES_FOLDER_XBOX360 " (Xbox 360)" },
+		HALO3_FILES_FOLDER_MCC " (MCC) or " HALO3_FILES_FOLDER_XBOX360 " (Xbox 360)", 0,
+		HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)
@@ -1332,6 +1490,32 @@ static const struct launcher_title *launcher_title_find(const char *id)
 			return &launcher_titles[index];
 	}
 	return NULL;
+}
+
+/* whether a title's pick (launcher_titles) has what it needs of Halo's:
+1 or 0; -1 for a mode that is no title's */
+static int launcher_title_ready(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	/* (asked once a run: the kit's sources don't come and go here) */
+	static int kit = -1;
+
+	if (!title)
+		return -1;
+	if (title->needs_ui && !xbox_maps_ready())
+		return 0;
+	if (kit < 0)
+		kit = halo2_files_kit_source();
+	return kit;
+}
+
+/* what a title's pick still needs, in words; NULL for a mode that is no
+title's */
+static const char *launcher_title_needed(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+
+	return title ? title->needed : NULL;
 }
 #endif
 
@@ -2901,6 +3085,8 @@ static void build_rows(void)
 			else
 				snprintf(row->help, sizeof(row->help), "Missing: %s", family->missing_names);
 		}
+		else if (family->other_game)
+			family_other_game_help(family, row->help, sizeof(row->help));
 		else if (family->stray)
 			snprintf(row->help, sizeof(row->help), "CE maps go in " GAME_ASSETS_SHOWN_CE ", Halo PC maps in "
 				GAME_ASSETS_SHOWN_PC ", HaloMD in " GAME_ASSETS_SHOWN_MD ".");
@@ -5492,7 +5678,16 @@ static void act(const struct row *row)
 
 		family_scan(&launcher.families[launcher.family], 0);
 		family_check_text(&launcher.families[launcher.family], text, sizeof(text), &color);
-		set_status(color, "Checked: %s.", text);
+		/* (Halo 2's or Halo 3's maps: which mode plays them) */
+		if (launcher.families[launcher.family].other_game && !launcher.families[launcher.family].broken)
+		{
+			char words[96];
+
+			family_other_game_words(&launcher.families[launcher.family], words, sizeof(words), 0);
+			set_status(color, "Checked: %s.", words);
+		}
+		else
+			set_status(color, "Checked: %s.", text);
 		break;
 	}
 	case _action_send_logs:
@@ -7056,22 +7251,37 @@ void launcher_at_start(void)
 	launcher.welcome = 0;
 	launcher.in_panel = 1;
 #ifdef HALO_HALO2
-	/* (no Xbox maps, but Halo 2 mode can play: the Play list, on it) */
+	/* (no Xbox maps, but a title's pick can play: the Play list, on it; one
+	whose files are here but not what it needs of Halo's: the Maps screen
+	says what, below) */
 	if (open == 2 && !launcher.open_on_maps_status[0])
 	{
-		int halo2 = mode_find(HALO2_FILES_MODE_ID);
+		const char *needed = NULL;
+		size_t index;
 
-		if (halo2 >= 0 && launcher.modes[halo2].installed && mode_maps_ready(halo2))
+		for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
 		{
-			platform_log("launcher: the maps folder isn't the Xbox maps, but Halo 2 mode can play: Play");
-			launcher.mode = halo2;
+			int title = mode_find(launcher_titles[index].id);
+
+			if (title < 0 || !launcher.modes[title].installed)
+				continue;
+			if (!mode_maps_ready(title))
+			{
+				if (!needed)
+					needed = launcher_titles[index].needed;
+				continue;
+			}
+			platform_log("launcher: the maps folder isn't the Xbox maps, but %s can play: Play", launcher_titles[index].game);
+			launcher.mode = title;
 			launcher.section = _section_play;
 			enter_screen(_screen_play);
 			launcher.selected = launcher.mode;
-			set_status(COLOR_AMBER, "Halo 2 is ready. Halo CE needs your Xbox maps.");
+			set_status(COLOR_AMBER, "%s is ready. Halo CE needs your Xbox maps.", launcher_titles[index].game);
 			run();
 			return;
 		}
+		if (needed)
+			snprintf(launcher.open_on_maps_status, sizeof(launcher.open_on_maps_status), "%s", needed);
 	}
 #endif
 	if (open == 2)
