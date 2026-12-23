@@ -794,6 +794,10 @@ struct build
 	float *sky_dome_image;
 	short sky_light_count;       /* the frame's sky_layer_lights in use, 0 left out */
 	float sky_dome_albedo[3];    /* (the sky dome's render method's albedo colour: what the atmosphere's extinction shows of space) */
+	/* (a sky dome whose albedo is a map - Isolation's: the map kept (its bitmap's index plus one, 0 none) and its scale,
+	drawn into the dome's own map under its vertices' colours, sky_dome_draw) */
+	long sky_dome_map_plus_one;
+	float sky_dome_map_scale[2];
 	/* the sky model's vertices' mean distance from the view point by elevation (H3_SKY_RADIUS_BINS bins of 5
 	degrees from -30): where the frame pass puts a sky pixel for its atmosphere (sky_pixel_haze) */
 	double sky_radius_sum[H3_SKY_RADIUS_BINS];
@@ -7355,12 +7359,29 @@ flash_done:
 		s->bitmap = bitmap_generated(build, "h3\\bitmaps\\flat colour", 2);
 		s->rendered = s->bitmap != NONE;
 	}
-	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && base_tag == NONE)
+	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && (base_tag == NONE || (blend_mode == 0 && !build->menu_level && !h3_odst &&
+		!shader_asked_by_prop && template_option(build, template_tag, 0) == 0 && bitmap_is_real(build, base_tag) &&
+		env_float("HALO_H3_SKY_DOME_MAP", 1.0f) != 0.0f)))
 	{
 		/* (Halo 3's sky dome: a constant albedo its atmosphere lights; here a
 		gradient made for it, horizon to zenith) */
 		s->dome = TRUE;
 		s->bitmap = bitmap_generated(build, "h3\\bitmaps\\sky_gradient", 0);
+		/* (a dome whose albedo is a map - Isolation's, a cloud pattern repeated five times: it was drawn as a
+		plain sky layer, its map as bright as it is, a white overcast, where the original's sky is deep blue with
+		faint clouds. A dome is lit by its vertices' colours whatever its albedo: the map is kept and drawn into
+		the dome's own map under them. A dome whose map is a stand-in grey - Sandtrap's, The Pit's - is left as it
+		was. HALO_H3_SKY_DOME_MAP=0: a plain layer, as before) */
+		if (base_tag != NONE)
+		{
+			long kept = bitmap_for_mode(build, base_tag, 2);
+
+			build->sky_dome_map_plus_one = kept != NONE ? kept + 1 : 0;
+			build->sky_dome_map_scale[0] = base_scale[0] > 0.0f ? base_scale[0] : 1.0f;
+			build->sky_dome_map_scale[1] = base_scale[1] > 0.0f ? base_scale[1] : 1.0f;
+			platform_log("h3 level: %s: a sky dome with a map (%s x %.2f %.2f): lit by its vertices' colours", name,
+				tag_short_name(h3_cache_tag_name(cache, base_tag)), base_scale[0], base_scale[1]);
+		}
 		{
 			float albedo[4];
 
@@ -22338,11 +22359,11 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 colours mixed (texel_atmosphere off), or their albedo and positions mixed
 and that point put through the sky's atmosphere (sky_dome_draw) */
 H3_ALIGN static void sky_dome_texel(struct build *build, short shader, struct section const *s, long const corner[3], float const w[3],
-	float const *lit, float const *albedo, boolean texel_atmosphere, float *o)
+	float const *lit, float const *albedo, boolean texel_atmosphere, float const *map, float *o)
 {
 	int k;
 
-	if (!texel_atmosphere)
+	if (!texel_atmosphere && !map)
 	{
 		for (k = 0; k < 3; k++)
 			o[k] = w[0] * lit[3 * corner[0] + k] + w[1] * lit[3 * corner[1] + k] + w[2] * lit[3 * corner[2] + k];
@@ -22355,8 +22376,8 @@ H3_ALIGN static void sky_dome_texel(struct build *build, short shader, struct se
 			point[k] = w[0] * s->positions[3 * corner[0] + k] + w[1] * s->positions[3 * corner[1] + k] + w[2] * s->positions[3 * corner[2] + k];
 		sky_vertex_scatter(build, shader, point, extinction, inscatter);
 		for (k = 0; k < 3; k++)
-			o[k] = (w[0] * albedo[3 * corner[0] + k] + w[1] * albedo[3 * corner[1] + k] + w[2] * albedo[3 * corner[2] + k]) * extinction[k] +
-				inscatter[k];
+			o[k] = (w[0] * albedo[3 * corner[0] + k] + w[1] * albedo[3 * corner[1] + k] + w[2] * albedo[3 * corner[2] + k]) * (map ? map[k] : 1.0f) *
+				extinction[k] + inscatter[k];
 	}
 }
 
@@ -22385,9 +22406,14 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 	area round its sun were under by it. Not on the main menu, whose sky is fitted to captures as it was.
 	HALO_H3_SKY_DOME_COLOUR_SCALE: the k) */
 	float colour_scale = env_float("HALO_H3_SKY_DOME_COLOUR_SCALE", build->menu_level ? 1.0f : 1.8f);
+	struct bitmap const *dome_map = build->sky_dome_map_plus_one > 0 && build->sky_dome_map_plus_one <= build->bitmap_count &&
+		build->bitmaps[build->sky_dome_map_plus_one - 1].kept && build->bitmaps[build->sky_dome_map_plus_one - 1].made_width &&
+		build->bitmaps[build->sky_dome_map_plus_one - 1].made_height ? &build->bitmaps[build->sky_dome_map_plus_one - 1] : NULL;
 
 	if (!s->colours || !build->atmosphere_sky.on || env_float("HALO_H3_SKY_DOME", 1.0f) == 0.0f || count < 3)
 		return FALSE;
+	if (build->sky_dome_map_plus_one)
+		platform_log("h3 level: the sky dome's own map %s", dome_map ? "drawn into it" : "is not held: its vertices' colours alone");
 	if (!build->sky_dome_image)
 		build->sky_dome_image = calloc((size_t)SKY_DOME_SIDE * SKY_DOME_SIDE, 4 * sizeof(float));
 	lit = malloc((size_t)s->vertex_count * 3 * sizeof(float));
@@ -22421,12 +22447,14 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 	for (t = 0; t + 2 < count; t += 3)
 	{
 		long corner[3] = { s->indices[first + t], s->indices[first + t + 1], s->indices[first + t + 2] };
-		float uv[3][2], area;
+		float uv[3][2], mesh_uv[3][2], area;
 		long x0, x1, y0, y1, x, y;
 		int k;
 
 		for (k = 0; k < 3; k++)
 		{
+			mesh_uv[k][0] = s->coordinates[2 * corner[k]];
+			mesh_uv[k][1] = s->coordinates[2 * corner[k] + 1];
 			sky_dome_coordinates(s->positions + 3 * corner[k], uv[k]);
 			uv[k][0] *= SKY_DOME_SIDE;
 			uv[k][1] *= SKY_DOME_SIDE;
@@ -22444,8 +22472,37 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		{
 			for (x = x0; x <= x1; x++)
 			{
-				float px = x + 0.5f, py = y + 0.5f, w[3];
+				float px = x + 0.5f, py = y + 0.5f, w[3], map_light[3], *map = NULL;
 				float *o = build->sky_dome_image + 4 * (y * SKY_DOME_SIDE + x);
+
+				/* (the dome's own map there: the mean of 16 places over the texel, each at the triangle's own
+				texture coordinates) */
+				if (dome_map)
+				{
+					int a, b;
+
+					map_light[0] = map_light[1] = map_light[2] = 0.0f;
+					for (a = 0; a < 4; a++)
+					{
+						for (b = 0; b < 4; b++)
+						{
+							float qx = x + 0.125f + 0.25f * a, qy = y + 0.125f + 0.25f * b, q[3], texel[4], mu = 0.0f, mv = 0.0f;
+
+							q[0] = ((uv[1][0] - qx) * (uv[2][1] - qy) - (uv[2][0] - qx) * (uv[1][1] - qy)) / area;
+							q[1] = ((uv[2][0] - qx) * (uv[0][1] - qy) - (uv[0][0] - qx) * (uv[2][1] - qy)) / area;
+							q[2] = 1.0f - q[0] - q[1];
+							for (k = 0; k < 3; k++)
+							{
+								mu += q[k] * mesh_uv[k][0];
+								mv += q[k] * mesh_uv[k][1];
+							}
+							kept_sample(dome_map, mu * build->sky_dome_map_scale[0], mv * build->sky_dome_map_scale[1], texel);
+							for (k = 0; k < 3; k++)
+								map_light[k] += texel[k] / 16.0f;
+						}
+					}
+					map = map_light;
+				}
 
 				w[0] = ((uv[1][0] - px) * (uv[2][1] - py) - (uv[2][0] - px) * (uv[1][1] - py)) / area;
 				w[1] = ((uv[2][0] - px) * (uv[0][1] - py) - (uv[0][0] - px) * (uv[2][1] - py)) / area;
@@ -22464,11 +22521,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 						for (k = 0; k < 3; k++)
 							w[k] /= sum > 0.0f ? sum : 1.0f;
 					}
-					sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, o);
+					sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, map, o);
 					o[3] = 0.5f;
 					continue;
 				}
-				sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, o);
+				sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, map, o);
 				o[3] = 1.0f;
 			}
 		}
