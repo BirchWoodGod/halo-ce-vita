@@ -235,6 +235,14 @@ void menu_screens_focus_plasma(float x0, float y0, float x1, float y1);
 /* the same plasma over a list's panel (its description), as ui_widget.c
 draws it there */
 void menu_screens_panel_plasma(float x, float y, float width, float height);
+/* the focus's plasma on a chosen row joined to a panel (its frame open on
+the right, over the panel's edge): from the row's box at x0 to x1, where
+the panel's plasma starts, square there so that the two are one */
+void menu_screens_tab_plasma(float x0, float y0, float x1, float y1);
+/* the panel's plasma with its left corners square where a chosen row joins
+it there (top_left, bottom_left) */
+void menu_screens_joined_panel_plasma(float x, float y, float width, float height, boolean top_left,
+	boolean bottom_left);
 void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
 	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
 /* a page laid out as the settings pages (Video Setup's): the screen of

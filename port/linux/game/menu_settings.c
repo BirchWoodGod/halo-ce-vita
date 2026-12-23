@@ -464,8 +464,10 @@ static void settings_render(
 			/* (the panel over the list's rows, as the widgets draw it after them) */
 			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
 				0xFFFFFFFF);
-			/* (the Xbox's plasma over its panels) */
-			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+			/* (the Xbox's plasma over its panels; its top left corner square
+			where the first row, chosen, joins it there) */
+			menu_screens_joined_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f,
+				row_shown(menu_settings.row) && row_top(menu_settings.row) <= PANEL_Y, FALSE);
 			menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
 		}
 		for (row = 0; row < NUMBER_OF_ROWS; row++)
@@ -477,7 +479,7 @@ static void settings_render(
 				continue;
 			menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
 			if (lit)
-				menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
+				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + 32.0f);
 			/* (its widget's text, white with the focus) */
 			if (!pc_menu_widget_look(rows[row].widget, &look) ||
 				!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
