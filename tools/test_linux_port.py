@@ -394,6 +394,32 @@ def test_joined_invite_follows_the_joined_host():
     assert "memcpy(p2p.join_host_hash, hash" in connected and "memcpy(p2p.join_token, token" in connected
 
 
+def test_host_hears_of_failed_joins():
+    """#1518: a player's join this host answered, whose tunnel never got
+    through (the punch timed out), is counted while hosting; the Guide takes
+    the count (p2p_take_failed_joins) and tells the host in a toast that
+    blames neither router, with the joiner's own hint. Nothing new is sent:
+    the count is this machine's alone."""
+    root = MENUS.parent.parent.parent
+    p2p = (root / "port/linux/src/p2p.c").read_text()
+    peers = re.search(r"^static void update_peers\(.*?^\}", p2p, re.M | re.S).group(0)
+    timeout = peers[peers.index("elapsed(peer->offered_time, PUNCH_TIMEOUT)"):]
+    timeout = timeout[:timeout.index("drop_peer(")]
+    assert "!peer->is_host && p2p.hosting" in timeout and "p2p.failed_joins++" in timeout
+    take = re.search(r"^int p2p_take_failed_joins\(.*?^\}", p2p, re.M | re.S).group(0)
+    assert "pthread_mutex_lock(&p2p_lock)" in take and "p2p.failed_joins = 0" in take
+    guide = (root / "port/linux/game/guide.c").read_text()
+    note = re.search(r"^static void failed_joins_note\(.*?^\}", guide, re.M | re.S).group(0)
+    assert "p2p_take_failed_joins()" in note and "JOIN_HINT_NO_CONNECTION" in note
+    assert "JOIN_HOST_FAILED_ONE" in note and "JOIN_HOST_FAILED_SOME" in note
+    update = re.search(r"^void guide_update\(.*?^\}", guide, re.M | re.S).group(0)
+    assert update.index("failed_joins_note();") < update.index("toasts_next();")
+    reasons = (root / "port/linux/include/halo_join_reasons.h").read_text()
+    for name in ("JOIN_HOST_FAILED_ONE", "JOIN_HOST_FAILED_SOME"):
+        line = re.search(r'#define ' + name + r' "([^"]*)"', reasons).group(1)
+        assert "host" not in line.lower() and len(line.replace("%d", "16")) < 96
+
+
 
 def test_movie_lets_go_of_its_flags_before_the_main_menu_loads():
     """#267: a movie that returns to the main menu (the intro) lifts the
