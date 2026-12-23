@@ -435,6 +435,7 @@ source/items/weapons.c c163c6090982bd31
 source/items/weapons.c c2fa701093fdc18d
 source/items/weapons.c c5a03ba289cc8223
 source/items/weapons.c c5d55c3d7b3ae1b9
+source/items/weapons.c cd7e076c0a80e6b2
 source/items/weapons.c d4b09a43b00fa4e0
 source/items/weapons.c f11a26511951c3af
 source/items/weapons.c f52465d4439e5333

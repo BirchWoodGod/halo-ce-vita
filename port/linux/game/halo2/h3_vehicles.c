@@ -1152,6 +1152,7 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	if (h2v_kinds[v->kind].seat_names == h3v_auto_turret_seats && count > 1 && (secondary < 0 || secondary >= count || secondary == primary))
 		secondary = primary == 0 ? 1 : 0;
 	barrel = barrels + H3W_BARREL_SIZE * (unsigned long)primary;
+	v->gun_barrel_flags = h3_cache_read32(cache, barrel);
 	v->gun_rounds_per_second = h3_cache_readf(cache, barrel + 4);
 	v->gun_rounds_per_second_maximum = h3_cache_readf(cache, barrel + 8);
 	v->gun_rate_times[0] = h3_cache_readf(cache, barrel + 0xC);
@@ -1192,9 +1193,9 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 				if (h3w_jpt_read(cache, damage, &j))
 					v->gun_spartan[0] = j.spartan[0], v->gun_spartan[1] = j.spartan[1];
 			}
-			platform_log("h3 vehicles: %s: gun %s: %.2f..%.2f a second (spin %.2f/%.2f s), error %.2f..%.2f deg, %s at %.1f wu/s gravity %.2f, "
+			platform_log("h3 vehicles: %s: gun %s: barrel flags %lx, %.2f..%.2f a second (spin %.2f/%.2f s), error %.2f..%.2f deg, %s at %.1f wu/s gravity %.2f, "
 				"%s %s damage %.1f..%.1f radius %.2f..%.2f",
-				v->name, tag_short_name(h3_cache_tag_name(cache, weapon)), v->gun_rounds_per_second, v->gun_rounds_per_second_maximum,
+				v->name, tag_short_name(h3_cache_tag_name(cache, weapon)), v->gun_barrel_flags, v->gun_rounds_per_second, v->gun_rounds_per_second_maximum,
 				v->gun_rate_times[0], v->gun_rate_times[1], v->gun_error[0] * 57.29578f, v->gun_error[1] * 57.29578f,
 				tag_short_name(h3_cache_tag_name(cache, projectile)), v->gun_velocity, v->gun_gravity, v->gun_impact ? "impact" : "detonation",
 				damage != NONE ? tag_short_name(h3_cache_tag_name(cache, damage)) : "none", v->gun_damage[0], v->gun_damage[2], v->gun_radius[0],

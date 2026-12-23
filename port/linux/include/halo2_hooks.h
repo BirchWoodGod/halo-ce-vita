@@ -559,6 +559,8 @@ void h2_item_physics_trace(long object_index);
 void platform_log(const char *format, ...);
 /* (weapons.c, Project Ark's private trigger flag: a half tick owed) */
 #define _weapon_trigger_half_tick_owed_bit 7
+/* (h2_vehicles.c, a vehicle's unit flags: its gun's barrel staggers its fire across its markers, h2_burst.c) */
+#define H2_UNIT_GUN_STAGGERED_BIT 30
 
 #else
 
