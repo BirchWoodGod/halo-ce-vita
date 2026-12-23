@@ -1771,7 +1771,8 @@ static void projectile_collision(
 
 	speed_squared = magnitude_squared3d(new_velocity);
 	if (response != _projectile_material_response_attach &&
-		magnitude_squared3d(new_velocity) < definition->projectile.minimum_velocity * definition->projectile.minimum_velocity)
+		magnitude_squared3d(new_velocity) < definition->projectile.minimum_velocity * definition->projectile.minimum_velocity
+		HALO2(&& __extension__ ({ extern boolean h3_spec_bounce_goes_on(long projectile_index, real_vector3d const *bounced_velocity, real minimum_velocity); /* port: a Halo 3 round's bounce goes on from a little under its minimum speed (h3_spec_weapons.c) */ !(response == _projectile_material_response_reflect && h3_spec_bounce_goes_on(projectile_index, new_velocity, definition->projectile.minimum_velocity)); })))
 	{
 		projectile_set_action(projectile_index, _projectile_action_detonate); HALO2({ extern boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes); /* port: a Halo 3 round too slow to bounce does as its surface's other response (h3_spec_weapons.c) */ if (h3_spec_slow_bounce_ends(response == _projectile_material_response_reflect, material_response->default_response == _projectile_material_response_disappear)) projectile_set_action(projectile_index, _projectile_action_disappear); })
 	} HALO2(if (h2_item_physics_level() && response == _projectile_material_response_reflect && h2_projectile_bounce_stops(speed_squared)) { SET_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit, TRUE); if (collision->plane.n.k > 0.3f && collision->type == _collision_result_structure) { *new_velocity = *global_zero_vector3d; speed_squared = 0.0f; } })

@@ -138,6 +138,7 @@ source/game/game.c 00019d1dbdc765ac
 source/game/game.c 39d882df7808c320
 source/game/game.c 4aa36f7f44a43342
 source/game/game.c 8422fd73ae13bf09
+source/game/game.c a28a214cf336e3be
 source/game/game.c d8775a6c511b642b
 source/game/game_engine.c 0345de4170c25d2b
 source/game/game_engine.c 04f9c4de11cbadbf
@@ -219,6 +220,7 @@ source/game/game_engine_slayer.c 34d9cde2acfbb0c0
 source/game/game_engine_slayer.c 40070d2f83cec1b7
 source/game/game_engine_slayer.c dd01b995c6a17980
 source/game/game_engine_slayer.c ea75bc8e8abfdf64
+source/game/game_statistics.c 241176cb21f5be4c
 source/game/game_statistics.c 36f9abb14051cd0d
 source/game/game_statistics.c 41d5356c6ff178eb
 source/game/game_statistics.c 4406b577bfc95b76
@@ -393,6 +395,7 @@ source/items/projectiles.c bc1e4785893276dc
 source/items/projectiles.c bff6ad2ff23f5e52
 source/items/projectiles.c d2cf725963d8aada
 source/items/projectiles.c d3bfddeb07eb412a
+source/items/projectiles.c df94fbdaec24c52d
 source/items/projectiles.c eb92f442040a7503
 source/items/projectiles.c f1dee2d9e1acbff7
 source/items/projectiles.c f4363694e692165e
@@ -751,6 +754,7 @@ source/units/units.c 10e662458dfc416c
 source/units/units.c 11281bf62674801b
 source/units/units.c 11ee66a23c5bee1b
 source/units/units.c 1451b2656e7b4387
+source/units/units.c 1824794b177c36ee
 source/units/units.c 1876d7072612bb62
 source/units/units.c 1c0148301224dfb1
 source/units/units.c 1da3b9841656bfeb
@@ -762,7 +766,6 @@ source/units/units.c 2cd5d1534aa82937
 source/units/units.c 2e83dfda4140d7ed
 source/units/units.c 329b2cda837bc1ae
 source/units/units.c 355baf86c459b85b
-source/units/units.c 36fa81e59b108cd8
 source/units/units.c 37641841f95b02cb
 source/units/units.c 3bb51ebd11c6e737
 source/units/units.c 42490e9bd81c4745
@@ -782,7 +785,6 @@ source/units/units.c 618137916144da45
 source/units/units.c 676b79265d9bf593
 source/units/units.c 67a3364d51a4eecd
 source/units/units.c 69cb26b08acfffef
-source/units/units.c 6ea76bb5b355c3d1
 source/units/units.c 71ba076d9355eb06
 source/units/units.c 72384ac9bdf38834
 source/units/units.c 795c8940b9e8be2c
@@ -811,6 +813,7 @@ source/units/units.c d954d5cbc71529e0
 source/units/units.c dfa5658194073105
 source/units/units.c e12b4019b9b9a78b
 source/units/units.c e3b32f2c4f907275
+source/units/units.c e4af61c348b2ef9c
 source/units/units.c e801094d8a6fa1a8
 source/units/units.c ec8ebe11108de0f7
 source/units/units.c ed6927ddd06e443c

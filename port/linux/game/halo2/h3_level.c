@@ -1782,6 +1782,13 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		s->parts[i].count = 0;
 		if (!p || first > total || count > total - first)
 			continue;
+		/* (a level geometry part of type 5 is there for the lightmap alone - a glowing surface whose light
+		the lightmap holds, never drawn: Construct's lift columns, waste_beam, an opaque purple column the
+		original never draws over the lift's white core; the invisible light cards z_invis_lightquad on
+		Guardian, Valhalla, Isolation and others; a copy of a lit panel or beam cast into the lightmap beside
+		the drawn one. Left out of the triangles. HALO_H3_LIGHTMAP_ONLY_PARTS=1: drawn, as before) */
+		if (g == &build->bsp_geometry && s->parts[i].type == 5 && env_float("HALO_H3_LIGHTMAP_ONLY_PARTS", 0.0f) == 0.0f)
+			continue;
 		if (ib->type == 3)
 		{
 			for (k = 0; k + 2 < count; k += 3)
@@ -4693,13 +4700,38 @@ its specular_tint). The lightprobe about the mirror direction is taken as the li
 the dynamic environment maps): the share is folded into the base map as light, by the specular mask, as
 material_env_share does. Not on the main menu (its single lobe phong has its own, above). Before: none - Epitaph's
 Forerunner panels (1 x 0.3 x 0.8) drew their diffuse half alone. HALO_H3_AREA_SPECULAR: its scale (0: none) */
+/* a material whose specular values come from a material texture of its own: Icebox's large crates (turf_box_05)
+name a specular coefficient, an environment contribution and an albedo blend of 1, to be scaled texel by texel by
+that texture. The texture is not read here, and at the constants alone the crate was white with its reflection.
+A STAND-IN: such a material is drawn by its diffuse light alone - no highlight, no area or environment share.
+The retail maps' materials name the default grey there and say not to use it (use_material_texture 0): unchanged.
+HALO_H3_MATERIAL_TEXTURE_SPECULAR=1: the constants alone, as before */
+H3_ALIGN static boolean material_texture_unread(struct build *build, unsigned long postprocess, long template_tag)
+{
+	float scale[2] = { 1.0f, 1.0f }, use[4];
+	long tag;
+	char const *name;
+
+	if (env_float("HALO_H3_MATERIAL_TEXTURE_SPECULAR", 0.0f) != 0.0f)
+		return FALSE;
+	tag = shader_texture(build, postprocess, template_tag, "material_texture", scale);
+	if (tag == NONE || !bitmap_is_real(build, tag))
+		return FALSE;
+	name = h3_cache_tag_name(build->cache, tag);
+	if (!name || strstr(name, "default_bitmaps"))
+		return FALSE;
+	if (shader_constant(build, postprocess, template_tag, "use_material_texture", use) && use[0] == 0.0f)
+		return FALSE;
+	return TRUE;
+}
+
 H3_ALIGN static float material_area_share(struct build *build, unsigned long postprocess, long template_tag, float rgb[3])
 {
 	float scale = env_float("HALO_H3_AREA_SPECULAR", 1.0f), coefficient[4], area[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
 	int model = template_option(build, template_tag, 4), k;
 
 	rgb[0] = rgb[1] = rgb[2] = 0.0f;
-	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) ||
+	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) || material_texture_unread(build, postprocess, template_tag) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "area_specular_contribution", area))
 	{
@@ -4773,7 +4805,7 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	/* (a level's single lobe phong material as well: Sandtrap's copper strips and Forerunner trims are nearly black
 	maps whose colour is their environment map's, env contribution 5 x a copper tint; without it they were grey-brown.
 	HALO_H3_ENV_SINGLE_LOBE=0: left out, as before) */
-	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 &&
+	if (scale <= 0.0f || env <= 0 || material_texture_unread(build, postprocess, template_tag) || (model != 1 && model != 2 &&
 		!(model == 7 && env_float(build->menu_level ? "HALO_H3_MENU_ARK_ENV" : "HALO_H3_ENV_SINGLE_LOBE", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
@@ -15405,6 +15437,24 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			sum /= (double)n * (exposure > 0.0f ? exposure : 1.0f);
 			/* (as it is seen, through its own air: Sidewinder's sunlit ice fields, 4.8 as made, lie far off in haze, and
 			held the whole sky three stops down, its dome black) */
+			/* (a dome drawn with a base map is lit by its vertices' colours (sky_layer_lights_add): its light as drawn,
+			not its map's - its map alone held Sandtrap's sky ceiling 0.7 stops under its own sky) */
+			{
+				long m;
+
+				for (m = 0; m < build->shader_count; m++)
+				{
+					struct shader const *sh = &build->shaders[m];
+
+					if (sh->bitmap == i && sh->sky_light_index > 0 && !sh->dome && sh->sky_light_sum[3] > 0.0f &&
+						sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, sh->h3_tag))))
+					{
+						sum *= (0.2126f * sh->sky_light_sum[0] + 0.7152f * sh->sky_light_sum[1] + 0.0722f * sh->sky_light_sum[2]) /
+							sh->sky_light_sum[3] * env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
+						break;
+					}
+				}
+			}
 			if (sky_layers_own(build))
 				sum = sum * b->air_sum[0] / b->haze_sum[6] + b->air_sum[1] / b->haze_sum[6];
 			platform_log("h3 level: sky layer %s: mean light %.4f (%.0f vertices)", b->path, sum, b->haze_sum[6]);
@@ -22123,6 +22173,7 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 		struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
 		float least[3] = { 1e9f, 1e9f, 1e9f }, most[3] = { 0.0f, 0.0f, 0.0f };
 		int k, illumination;
+		boolean dome_map;
 
 		if (!sh || sh->dome || !s->parts[p].count)
 			continue;
@@ -22144,7 +22195,14 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 				sh->sky_light_sum[0] / sh->sky_light_sum[3], sh->sky_light_sum[1] / sh->sky_light_sum[3], sh->sky_light_sum[2] / sh->sky_light_sum[3],
 				least[0], least[1], least[2], most[0], most[1], most[2], sky_part_opaque(build, shader) ? " opaque" : "",
 				b && b->cloud ? " cloud" : "", illumination);
-		if (sky_part_opaque(build, shader) || (b && b->cloud) || illumination != 0 || sh->sky_light_index)
+		/* (a sky dome drawn with a base map - Sandtrap's skydome, gray_50_percent - is not sky_dome_draw's: it was drawn as
+		its map alone, about ten times the original's dome (albedo x vertex colour x 1.8, 0.13..0.16 linear there), a white
+		wash over the whole sky through the haze's extinction. It is lit by its vertices' colours as the blended layers are.
+		HALO_H3_SKY_DOME_MAP_LIGHT=0: its map alone, as before) */
+		dome_map = sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, sh->h3_tag))) &&
+			env_float("HALO_H3_SKY_DOME_MAP_LIGHT", 1.0f) != 0.0f;
+
+		if ((sky_part_opaque(build, shader) && !dome_map) || (b && b->cloud) || illumination != 0 || sh->sky_light_index)
 			continue;
 		if (build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
 			sh->sky_light_index = ++build->sky_light_count;
@@ -28268,6 +28326,124 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 	h3_forge_end();
 }
 
+/* ---------- the load's progress (h3_level.h: h3_load_step)
+
+What Halo 3's loading screen shows (h2_loading.c). A level's load is a run of
+steps, each going on from where the bar is toward its own end - 85% of the
+way at an even pace over about the time it takes, the rest ever more slowly,
+never past its end -, so the bar moves while a step runs and never goes back:
+the make's (on its thread: the setup, the pages read, the gather, the light,
+the sky, the sandbox's weapons - counted by kind -, vehicles, characters,
+players and effects - a second gather given the rest of the sandbox's share -,
+its records, the writes), the tags loaded, the native bitmaps asked of the
+texture cache as the level starts (counted), then the first frame, whose
+shaders are made as it draws: the bar held meanwhile, 100% over it. The
+make's share is the bar's less what comes after it: an MCC map's native
+bitmaps' wait and the first frame, or the first frame alone. The ends and
+times are measured ones (Guardian on MCC's and the Xbox 360's files). The
+steps' times since the screen went up are logged when it goes */
+static struct
+{
+	pthread_mutex_t lock;
+	boolean on;
+	float from, base, to, ms, make;
+	unsigned long long at, began;
+	char what[32];
+	char report[640];
+	size_t used;
+} h3lp = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (h3lp.lock held) the bar now: 85% of the way at the step's time, at an
+even pace, then the rest ever more slowly */
+static float h3lp_now(void)
+{
+	float x = (float)(vita_host_time_us() - h3lp.at) / 1000.0f / h3lp.ms;
+	float f = x < 1.0f ? 0.85f * x : 0.85f + 0.15f * (1.0f - expf(1.0f - x));
+
+	return h3lp.base + (h3lp.to - h3lp.base) * f;
+}
+
+void h3_load_progress_begin(void)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	h3lp.on = TRUE;
+	h3lp.base = h3lp.to = 0.0f;
+	h3lp.ms = 1.0f;
+	h3lp.make = H3LP_MAKE_WITH_BITMAPS;
+	h3lp.at = h3lp.began = vita_host_time_us();
+	h3lp.what[0] = 0;
+	h3lp.report[0] = 0;
+	h3lp.used = 0;
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_step(char const *what, float from, float to, float ms)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+	{
+		float now = h3lp_now();
+
+		if (what && strcmp(what, h3lp.what))
+		{
+			snprintf(h3lp.what, sizeof(h3lp.what), "%s", what);
+			if (h3lp.used < sizeof(h3lp.report) - 48)
+				h3lp.used += (size_t)snprintf(h3lp.report + h3lp.used, sizeof(h3lp.report) - h3lp.used, "%s%s %.0f",
+					h3lp.used ? ", " : "", what, (double)(vita_host_time_us() - h3lp.began) / 1000.0);
+		}
+		h3lp.base = h3lp.from = from > now ? from : now;
+		h3lp.to = to > h3lp.base ? to : h3lp.base;
+		h3lp.ms = ms > 1.0f ? ms : 1.0f;
+		h3lp.at = vita_host_time_us();
+	}
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_step_part(float done, float ms)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+	{
+		float now = h3lp_now(), at = h3lp.from + (h3lp.to - h3lp.from) * (done < 0.0f ? 0.0f : done > 1.0f ? 1.0f : done);
+
+		h3lp.base = at > now ? at : now;
+		h3lp.ms = ms > 1.0f ? ms : 1.0f;
+		h3lp.at = vita_host_time_us();
+	}
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_make_step(char const *what, float to, float ms)
+{
+	h3_load_step(what, 0.0f, to * h3lp.make, ms);
+}
+
+float h3_load_make_done(void)
+{
+	return h3lp.make;
+}
+
+float h3_load_progress(void)
+{
+	float progress = -1.0f;
+
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+		progress = h3lp_now();
+	pthread_mutex_unlock(&h3lp.lock);
+	return progress;
+}
+
+void h3_load_progress_end(char const *name)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame %.0f", name, h3lp.report,
+			(double)(vita_host_time_us() - h3lp.began) / 1000.0);
+	h3lp.on = FALSE;
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
 H3_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -28370,6 +28546,13 @@ H3_ALIGN static boolean level_make(
 	h3_lightprobe_small_side = 0;
 	h3_odst = FALSE;
 	h3_x360 = h3_cache_is_x360(build->cache);
+	/* (the loading screen's bar: the make's share of it, less an MCC map's
+	native bitmaps' wait after it - h3_level_native_bitmaps_warm) */
+	{
+		char const *warm = getenv("HALO_H3_NATIVE_WARM");
+
+		h3lp.make = h3_x360 || (warm && !atoi(warm)) ? H3LP_MAKE_ALONE : H3LP_MAKE_WITH_BITMAPS;
+	}
 	build->menu_level = h3_cache_find_tag(build->cache, 'scnr', "levels\\ui\\mainmenu\\mainmenu") != NONE;
 	/* (the Xbox 360's DXN bump maps are UNSIGNED - flat is 128 128; read signed, as MCC's
 	are, the main menu's armour's bump map came out noise (its flat texels -1 -1). Decoded unsigned
@@ -28654,6 +28837,7 @@ part_things_done:
 	if (!part_only)
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
 	phase = vita_host_time_us();
+	h3_load_make_step("read", H3LP_READ, 2500.0f);
 	if (!level_read(build))
 		goto done;
 	make_times.read = vita_host_time_us() - phase;
@@ -28673,6 +28857,7 @@ part_things_done:
 		}
 	}
 	phase = vita_host_time_us();
+	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
 	if (!level_gather(build))
 		goto done;
 	make_times.gather = vita_host_time_us() - phase;
@@ -28697,6 +28882,7 @@ part_things_done:
 	build->decorator_buffers_open = FALSE;
 	HEAP_SAMPLE();
 	phase = vita_host_time_us();
+	h3_load_make_step("light", H3LP_LIGHT, 300.0f);
 	lightprobe_bake(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
@@ -28707,6 +28893,7 @@ part_things_done:
 	make_times.light = vita_host_time_us() - phase;
 	PARTS_CHECK("light");
 	phase = vita_host_time_us();
+	h3_load_make_step("sky", H3LP_SKY, 200.0f);
 	sky_haze_write(build);
 	make_times.sky = vita_host_time_us() - phase;
 	PARTS_CHECK("sky");
@@ -28891,6 +29078,7 @@ part_things_done:
 		/* (its lights as bright as the frame's light, h3_effects.inc) */
 		h3_sandbox_bake_exposure_set(build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
+		h3_load_make_step("records", H3LP_SANDBOX, 1500.0f);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 		/* (h3_obj8.inc: the sandbox's materials' own records) */
@@ -28900,6 +29088,7 @@ part_things_done:
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
+	h3_load_make_step("writes", 1.0f, 300.0f);
 	ng->menu = build->menu_level;
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
@@ -30320,10 +30509,11 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 	while (!__atomic_load_n(&job.done, __ATOMIC_ACQUIRE))
 	{
 		unsigned long long now;
-		/* (the progress a curve toward 90% - the make has no count to go by) */
-		float progress = 0.9f - 0.8f * expf(-(float)((vita_host_time_us() - started) / 1000) / 4000.0f);
+		/* (the progress the make's steps', h3_load_step) */
+		float progress = h3_load_progress();
 
-		game_loading_screen_frame(progress);
+		if (progress >= 0.0f)
+			game_loading_screen_frame(progress);
 		now = vita_host_time_us();
 		if (now - last > longest)
 			longest = now - last;
@@ -30366,6 +30556,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	direct_ranges_free();
 	direct.made = FALSE;
 	pthread_mutex_unlock(&direct.lock);
+	/* (the loading screen's bar: the make begun, h3_load_step) */
+	h3_load_make_step("setup", H3LP_SETUP, 1500.0f);
 	memset(&result, 0, sizeof(result));
 	/* (h3vita: the make may take video memory once user RAM is at its floor
 	- its peak is past the Vita's user RAM beside the game -; the Halo 2
@@ -30406,6 +30598,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
 		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
+	/* (the loading screen's next step: the tags loaded into the tag cache) */
+	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;
 }
 
@@ -30456,11 +30650,16 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 	a texture the cache did not read again is not waited for past it) */
 	{
 		unsigned long long began = vita_host_time_us();
-		long done = 0, target;
+		long done = 0, target, first, counted = NONE;
+		float from = h3_load_make_done() + 0.02f;
 
 		pthread_mutex_lock(&native_workers.lock);
 		target = native.reads + native.failures + asked;
+		first = native.reads + native.failures;
 		pthread_mutex_unlock(&native_workers.lock);
+		/* (the loading screen still up over the wait - h2_loading.c -, its bar
+		on by the bitmaps made, a frame of it each 16 ms at most) */
+		h3_load_step("bitmaps", from, H3LP_FIRST_FRAME, 6000.0f);
 		while (vita_host_time_us() - began < 10000000ULL)
 		{
 			pthread_mutex_lock(&native_workers.lock);
@@ -30468,8 +30667,20 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 			pthread_mutex_unlock(&native_workers.lock);
 			if (done >= target)
 				break;
+			/* (on by the count, and on by the time to the wait's end where the
+			last few are not read again) */
+			if (asked > 0 && done != counted)
+			{
+				counted = done;
+				h3_load_step_part(0.6f * (float)(done - first) / (float)asked,
+					(float)(10000.0 - (double)(vita_host_time_us() - began) / 1000.0));
+			}
+			game_loading_screen_frame(h3_load_progress());
 			Sleep(1);
 		}
+		/* (then the first frame, its shaders made as it draws: the bar held) */
+		h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
+		game_loading_screen_frame(h3_load_progress());
 		platform_log("h3 level: native bitmaps: %ld asked of the texture cache as the level starts, %ld made in %.0f ms", asked,
 			asked - (target - done), (vita_host_time_us() - began) / 1e3);
 	}

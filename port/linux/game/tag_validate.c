@@ -1404,13 +1404,23 @@ static long field_maximum(
 		/* (asked directly: a level's BSP is checked as it loads, after the
 		level's tags' check has put tag_validate_halo3_graph_animations
 		back) */
+		/* (weak: the map tools link this file without Halo 3 mode; on
+		Windows, which builds no map tools, plain: its linker took the weak
+		h3_level_direct_loaded for a second definition) */
+#ifdef _WIN32
+		extern boolean halo3_mode_active(void);
+		extern boolean h3_level_direct_loaded(void);
+
+		if (tag_validate_halo3_graph_animations || (halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+#else
 		extern boolean halo3_mode_active(void) __attribute__((weak));
 		extern boolean h3_level_direct_loaded(void) __attribute__((weak));
 
-		/* (weak: the map tools link this file without Halo 3 mode) */
 		if (tag_validate_halo3_graph_animations ||
 			(halo3_mode_active && h3_level_direct_loaded && halo3_mode_active() && h3_level_direct_loaded()))
 			return 1L << 20;
+#endif
 	}
 #endif
 	return maximum;

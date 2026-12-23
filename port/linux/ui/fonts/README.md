@@ -25,14 +25,16 @@ the dedicated server none.
 `platform_icons.ttf` draws the scoreboard's platform logos, one glyph per
 platform at U+E100 plus its number in delta.h's registry (Windows U+E101 up
 to the Apple TV U+E115). One logo can serve several platforms: the PlayStation
-logo is the PSP's, the Vita's, the PS3's, the PS4's and the PS5's. A player
+logo is the PSP's, the Vita's, the PS3's and the PS5's; the PS4 has its own
+`playstation4.svg`. A player
 whose platform isn't known, or has no logo yet (the Nintendo 64, the Legacy
 PC, iOS and the Apple TV), gets none. The sources are the SVGs in `platform_icons/`, and
 `tools/platform_icons_font.py` builds the font from them (its `PLATFORMS`
 says which numbers each SVG draws). [BSD Daemon used with permission.](http://www.mckusick.com/copyright.html)
 
 - Windows, Apple (Mac), Linux, FreeBSD, Android, Steam Deck, Steam (the
-  Steam Link, `steamlink.svg`), Nintendo Switch, PlayStation (`playstation.svg`) and Xbox (the Xbox Series' sphere,
+  Steam Link, `steamlink.svg`), Nintendo Switch, PlayStation (`playstation.svg`),
+  PlayStation 4 (`playstation4.svg`) and Xbox (the Xbox Series' sphere,
   `xbox_uwp.svg`) are from [Simple Icons](https://simpleicons.org), CC0 1.0.
 - The original Xbox's X mark is Wikimedia Commons' "Xbox Logo 2001.svg"
   (public domain, PD-textlogo), the X symbol only, flattened to one shape.

@@ -39,6 +39,9 @@ Found something that isn't here? Post it in #bug-reports on the
   only ([#3409](https://github.com/ChupathingyCE/chupathingyce/issues/3409)).
 - On Windows, Halo 2 takes about 1 GB of memory the first time it starts
   ([#3421](https://github.com/ChupathingyCE/chupathingyce/issues/3421)).
+- In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are grayed out on
+  the main menu. XBOX LIVE joins the Halo 2 games in the game list.
+- Between network games the screen stays black for about 12 seconds.
 
 ## Halo 3
 
@@ -62,6 +65,8 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#3393](https://github.com/ChupathingyCE/chupathingyce/issues/3393)).
 - A joining player whose first frame takes more than 15 seconds is dropped
   ([#3423](https://github.com/ChupathingyCE/chupathingyce/issues/3423)).
+- A game hosted on another version of Chupathingy can leave you at the
+  sky without spawning. Play on the same version as the host.
 
 ## Halo CE
 

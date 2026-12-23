@@ -395,6 +395,35 @@ H2_ALIGN static long h3fx_parameter_bitmap(unsigned long prt3, char const *name)
 	return h3fxt_rm_bitmap(h3fx.cache, prt3 + H3FXT_PRT3_DEFINITION, name);
 }
 
+/* a render method's value by name (its postprocess's: the template's value names at 0x48, the values at 0x1C, four
+numbers each - a colour's red, green, blue and alpha, a scalar's first): FALSE when it has none */
+H2_ALIGN static boolean h3fx_rm_value(unsigned long rm, char const *name, float out[4])
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag template_info;
+	long post_count, name_count, value_count, i;
+	unsigned long post, names, values;
+	int c;
+
+	if (!h3_cache_block(cache, rm + H3FXT_RM_POSTPROCESS, 0x8C, &post_count, &post) || post_count < 1 ||
+		!h3_cache_tag_get(cache, h3_cache_reference(cache, post), &template_info) || !template_info.address ||
+		!h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) ||
+		!h3_cache_block(cache, post + 0x1C, 0x10, &value_count, &values))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < name_count && i < value_count; i++)
+	{
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * (unsigned long)i)), name))
+		{
+			for (c = 0; c < 4; c++)
+				out[c] = h3_cache_readf(cache, values + 0x10 * (unsigned long)i + 4 * (unsigned long)c);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* a sheet the table's maximum (H2FX_MAXIMUM_SHEETS, or the decals' share of it) refused:
 counted and named in the log - before, nothing said so, and Snowbound's grenade scorches went unseen */
 H2_ALIGN static void h3fx_sheet_refused(long tag)
@@ -1616,9 +1645,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			most[c] = light_most[c] * light_birth_most[c];
 		}
 		/* (the bubble shield's two spheres: the hexagons drawn at an eighth of their light - Halo 3 dims both by their
-		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares) */
+		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares.
+		The fill at 2.7: at 1 the light it adds over a dark background, seen face on from outside, was 0.024 0.021 0.009
+		where the original adds 0.055 0.044 0.019 at the same exposure, and the dome read green; at 2.5 it measured
+		0.049 0.039 0.016) */
 		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 1.0f;
+			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 2.7f;
 		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
 			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.12f;
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
@@ -2592,6 +2624,22 @@ H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_c
 		d->radius[1] = d->radius[0];
 	for (c = 0; c < 3; c++)
 		d->color[0][c] = d->color[1][c] = 1.0f;
+	/* (its tinting - any but none -: its colour its tint colour times its intensity, a scorch's or a plasma ring's
+	own hue - the plasma grenade's blue ring drew white. HALO_H3_FX_DECAL_TINT=0: white, as before) */
+	{
+		char const *tinting = "";
+		float tint[4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		if (h3fx_rm_option(rm, "tinting", &tinting) > 0 && h3fx_knob("HALO_H3_FX_DECAL_TINT") && h3fx_rm_value(rm, "tint_color", tint))
+		{
+			h3fx_rm_value(rm, "intensity", intensity);
+			for (c = 0; c < 3; c++)
+				d->color[0][c] = d->color[1][c] = h2fx_clamp01(tint[c] * (intensity[0] > 0.0f ? intensity[0] : 1.0f));
+		}
+		if (h3fx.debug || getenv("HALO_H3_FX1_LOG"))
+			platform_log("h3 fx1: decal %s [%ld]: tinting '%s', colour %.2f %.2f %.2f", h3_cache_tag_name(cache, tag), which, tinting,
+				d->color[0][0], d->color[0][1], d->color[0][2]);
+	}
 	/* (HALO_H3_FX1_DECAL_SCALE=x: every one x as wide - tests) */
 	if (getenv("HALO_H3_FX1_DECAL_SCALE") && atof(getenv("HALO_H3_FX1_DECAL_SCALE")) > 0.0)
 	{

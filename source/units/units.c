@@ -3141,7 +3141,7 @@ boolean unit_can_enter_seat(
 	} HALO2({ extern boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_gametypes_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's zombies and juggernaut take no seat, its VIP a passenger's only (h3_gametypes.c) */ })
 	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
-	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ })
+	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ }) HALO2({ extern boolean h3_spec_turret_refuses_seat(long target_unit_index); if (h3_spec_turret_refuses_seat(target_unit_index)) result = FALSE; /* port: a broken Halo 3 turret seats nobody (h3_spec_vehicles.c) */ })
 
 	while (child_object_index!=NONE)
 	{
@@ -11967,7 +11967,7 @@ static void unit_throw_grenade_release(
 		{
 			long grenade_index = unit->unit.grenade_object_index;
 			
-			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int) __attribute__((weak)); if (h3_gameplay_camo_ding) h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
+			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int); h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
 			
 			// Get new grenade origin from the actor
 			if (unit->unit.actor_index!=NONE)

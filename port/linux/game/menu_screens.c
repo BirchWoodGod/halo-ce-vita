@@ -1697,6 +1697,13 @@ void menu_screens_page_frame(
 	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
 }
 
+void menu_screens_page_title(
+	char const *title)
+{
+	if (title)
+		ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW, title);
+}
+
 float menu_screens_fitted_size(
 	int font,
 	float size,

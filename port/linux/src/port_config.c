@@ -2254,6 +2254,12 @@ static const struct config_setting config_settings[] =
 		"each time. Or the way to start in: \"vanilla\", or a pack's id like\n"
 		"\"cex\" for Halo CE+ Xbox. The --play and --mode <id> options skip the\n"
 		"question." },
+	{ "launcher.game_list", _config_string, "\"list\"", "HALO_LAUNCHER_GAME_LIST", _environment_value,
+		_platform_desktop,
+		"How the setup screen's PLAY shows the ways to play: \"list\" (rows) or\n"
+		"\"shelf\" (a banner for the one picked, and a row of banners for the\n"
+		"rest). A picture of your own for a banner: banners/<id>.png (or\n"
+		".jpg, and <id>_hero for the wide one) in the game data folder." },
 	/* (launcher.mode's two, until v0.9.3: read while it isn't set,
 	config_launcher_mode_asks) */
 	{ "launcher.mode_choice", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE_CHOICE", _environment_value,
@@ -6116,6 +6122,7 @@ static const struct
 	{ "crash_reports.upload", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "launcher.show_at_start", { "when_needed", "always", NULL }, "\"when_needed\"" },
 	{ "launcher.mode_choice", { "ask", "default", NULL }, "\"ask\"" },
+	{ "launcher.game_list", { "list", "shelf", NULL }, "\"list\"" },
 #ifndef HALO_CONSOLE_NO_UPDATER
 	{ "update.channel", { "release", "testing", "nightly", NULL }, "\"release\"" },
 #endif
