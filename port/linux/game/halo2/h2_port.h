@@ -24,7 +24,7 @@ maps as it loads, h2_texture_sidecar.c) */
 #define HALO_PC_TEXTURE_TIER 1
 #endif
 
-/* (Ark's unit_definitions.h, round 9) a made Halo 2 biped's unit definition
+/* (Ark's unit_definitions.h) a made Halo 2 biped's unit definition
 unused[0]: it holds a weapon by its graph's grip marker, or by the origin
 (h2_biped.c; Ark's units.c weapon grip - not yet hooked in the fork) */
 #ifndef H2_UNIT_GUN_MARKER_MAGIC

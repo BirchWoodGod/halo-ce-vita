@@ -11,7 +11,7 @@ characters h3_characters.c made on this engine's actors:
   changes or it is not firing, else climbs toward the end; the pattern used
   is the two blended. The layout and the rule are Halo 2's (h2_ai.c's
   h2_ai_fire_update), read from the Halo 3 map as the level is made.
-  HALO_H3_FIRE_OLD=1: this engine's own pattern (round 3's).
+  HALO_H3_FIRE_OLD=1: this engine's own pattern.
 - HALO_H3_FIRE_LOG=1: bursts, shots and hits in the log ("h3 fire: ...").
 - HALO_H3_AI_RANGE=squad[:distance[:seconds]]: a test range. The squad is
   placed alone, the player stood that far from it on ground with a clear
@@ -33,7 +33,7 @@ enum
 {
 	H3_AI_PATTERN_FIELDS = 16,
 	H3_AI_VARIANT_MARK = 0x68336670,  /* 'h3fp': an actor variant's unused[0], its source in unused[1] */
-	H3_AI_BERSERK_MARK = 0x62000000,  /* (h3pc6) an actor variant's unused[2]: the mark, its berserk record in the low bits */
+	H3_AI_BERSERK_MARK = 0x62000000,  /* an actor variant's unused[2]: the mark, its berserk record in the low bits */
 };
 
 /* (the characters' write) no sources */
@@ -48,7 +48,7 @@ long h3_ai_source_add(
 	short pattern_count,
 	float const *ramps);
 
-/* (h3pc6, h3-ai: the characters' write) a character's charge properties
+/* (the characters' write) a character's charge properties
 (0xE4) as its berserking reads them - their meanings from the public tag
 layout's field descriptions (Assembly's Halo3 char plugin): charge flags 0
 (bit 1 berserk whenever it charges, bit 2 never berserk), leader-abandoned
@@ -85,16 +85,16 @@ void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definit
 /* a tick of the game (hs_runtime.c): the test range */
 void h3_ai_update(void);
 
-/* (round 16, mpbots.c's path learning) whether the bots' searches leave an object alone when a path's
+/* (mpbots.c's path learning) whether the bots' searches leave an object alone when a path's
 obstacle avoidance fails beside it: a Halo 3 level's instanced geometry object ("h3\instances\..."),
-whose walkable surfaces the level's make already tested against its collision (h3_level.c's round 15
+whose walkable surfaces the level's make already tested against its collision (h3_level.c's
 closing: the surfaces it fills at a biped's knees and chest closed, the floor about it kept) - closing
 every surface it stands across closed open floor about the low ones, and The Pit's 476 of them filled
 the learnt list (32) in the first minute, after which every failure learnt "something" that was never
 kept, and the bot walked with no path. FALSE elsewhere, with HALO_H3_NAV_OBJECTS=0 (not tested), and
-with HALO_H3_NAV_LEARN=0 (round 15's: learnt as any scenery) */
+with HALO_H3_NAV_LEARN=0 (the older rule: learnt as any scenery) */
 boolean h3_ai_nav_object_tested(long definition_index);
-/* (round 16) whether mpbots.c's learnt list, full, stops learning (the path then taken without the
+/* whether mpbots.c's learnt list, full, stops learning (the path then taken without the
 avoidance, as when nothing new is learnt) rather than counting what it can't keep, and whether that path
 is the search's own steps (the surfaces' entry points, four at a time) rather than the smoothing's
 straight line, which on The Pit ran from the lower base doors through the walls to the rocket launcher:

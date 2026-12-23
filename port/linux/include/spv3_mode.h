@@ -1,10 +1,10 @@
 /*
 SPV3_MODE.H
 
-SPV3 (a campaign mod for Halo Custom Edition on OpenSauce) as an early mode
-(port/linux/game/spv3_mode.c): whether it is on, where its maps are, what of
-OpenSauce it lets a map ask for, and its log. Bring your own copy: none of
-its files ship.
+SPV3 (a campaign mod for Halo Custom Edition on OpenSauce) as a mode
+(port/linux/game/spv3_mode.c): whether it is on, where its maps are, and
+its log. What OpenSauce adds is the OpenSauce module's (opensauce_map.c).
+Bring your own copy: none of its files ship.
 */
 
 #ifndef SPV3_MODE_H
@@ -47,6 +47,10 @@ boolean spv3_mode_own_ui_open(char const *map_name);
 (spv3a10@ce) into name: FALSE, the name said once in the log, unless it is
 a plain name of maps_spv3's .yelo levels */
 boolean spv3_mode_level_name(char const *file, char *name, long size);
+
+/* the same, said nowhere: for a level's own scripts, which name the next
+level so too (map_name spv3a30 at the end of spv3a10) */
+boolean spv3_mode_level_find(char const *file, char *name, long size);
 
 /* a change SPV3 mode made to what a map asks for (a camera point narrowed,
 camera_scripting.c; a grenade type passed over, units.c): counted and its

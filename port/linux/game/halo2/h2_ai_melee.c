@@ -1,11 +1,11 @@
 /*
 H2_AI_MELEE.C
 
-port, Halo 2 mode (h2-build10): an AI unit's melee strike as Halo 2's (spec
-h2/combat-damage.md section 9, D-M1 .. D-M5; ai-elite.md round 9; answers.md
-R9-2 - the owner's "an Elite meleeing me kills me in one hit").
+port, Halo 2 mode: an AI unit's melee strike as Halo 2's (measured in
+the original game on an armed Elite; in a playtest:
+"an Elite meleeing me kills me in one hit").
 
-Before (build9 and B.2): the engine's AI strike (units.c, at the made melee
+Before this module: the engine's AI strike (units.c, at the made melee
 animation's key frame: unit_cause_melee_damage) used the unit's own melee
 effect unless its weapon said "non-players use melee damage" - the made
 weapons never did, and the made Elite's own effect is the stock Halo CE
@@ -16,40 +16,40 @@ Here, on a Halo 2 level, for a unit with no player that holds a weapon with
 Halo 2's melee (_weapon_h2_melee_bit, h2_weapons.c) - or holds nothing and
 has the stock cyborg effect -, the engine's key-frame strike stands down
 (h2_ai_melee_owns, the HALO2 hook in units.c beside Halo 3's Brute blow) and:
-- D-M1: the effect is the held weapon's melee effect (the made plasma rifle's
+- effect: the effect is the held weapon's melee effect (the made plasma rifle's
   is Halo 2's strike_melee: lower 20 / upper 60, "lethal to the
   unsuspecting"); h2_weapons.c also sets "non-players use melee damage" on
   every made weapon with Halo 2's melee when it is loaded, so any other path
   of this engine's picks the same effect. Unarmed with the stock cyborg's
-  effect: that effect scaled to elite_melee's upper value, 35 (INFERRED: an
-  unarmed Elite was not measured; data-projectiles-damage.md table 2).
-- D-M2: each application is the effect's upper value (scale 1 - the draw
-  between the upper pair; the player's own strike keeps D-16's lower value,
+  effect: that effect scaled to elite_melee's upper value, 35 (inferred: an
+  unarmed Elite was not measured; elite_melee's tag value).
+- damage: each application is the effect's upper value (scale 1 - the draw
+  between the upper pair; the player's own strike keeps the measured lower value,
   h2_damage.c) times this engine's enemy-damage difficulty factor (damage.c),
   through the normal shield / body rules.
-- D-M3: applied at +18, +20 and +22 updates after the swing begins (the
+- timing: applied at +18, +20 and +22 updates after the swing begins (the
   melee animation's first frame), each time only if the target is still in
   the strike: one target a time, the unit's own target if it is in the box,
-  else the nearest enemy unit in it - never its own team (D-M7). The box:
-  ahead of the striker's facing 0 .. 1.0 wu between origins (INFERRED: the
+  else the nearest enemy unit in it - never its own team (measured). The box:
+  ahead of the striker's facing 0 .. 1.0 wu between origins (inferred: the
   hits came at 0.31-0.38 wu, the swing begins at 0.78), within 0.45 wu to
-  either side (INFERRED) and 1.2 wu up or down (INFERRED).
-- D-M4: the blow's direction is the striker's facing across the ground, so
+  either side (inferred) and 1.2 wu up or down (inferred).
+- direction: the blow's direction is the striker's facing across the ground, so
   damage.c's Halo 2 "lethal to the unsuspecting" test (unit_unsuspecting_h2:
   the target's look and the blow pointing the same way) kills from behind.
-- D-M5: the swing begins at 0.78 wu origin to origin (h2_ai_melee_reach, the
+- reach: the swing begins at 0.78 wu origin to origin (h2_ai_melee_reach, the
   HALO2 hook in action_charge.c) and the striker lunges: over the swing's
   first 18 updates it is carried toward its target, 0.45 wu in all, stopping
   0.32 wu short of it (h2_ai_melee_update; the made Elite graph's melee
-  animation has no forward motion of its own - INFERRED shape, a steady
+  animation has no forward motion of its own - inferred shape, a steady
   0.025 wu a tick).
 
-Audit M2 (2026-12-14): D-M2..D-M5's numbers are an armed Elite's. The weapon's effect (D-M1) is every AI's; the
+The damage, timing, direction and reach numbers are an armed Elite's. The weapon's effect is every AI's; the
 0.78 wu reach, the lunge and the +18/+20/+22 schedule are the Elite's only (a character whose short name holds
 "elite"). Any other AI with a Halo 2 weapon strikes once, at this engine's key frame, with the weapon's effect on the
-one target in its strike (INFERRED: not measured). An unarmed Elite with the stock effect strikes as elite_melee
-(upper 35, the spec's chain); any other unarmed unit keeps this engine's own strike. Audit L1: no strike or lunge
-through anything solid; L2: a held animation frame does not repeat an application; L7: a restart starts afresh.
+one target in its strike (inferred: not measured). An unarmed Elite with the stock effect strikes as elite_melee
+(upper 35, the Elite's own melee effect); any other unarmed unit keeps this engine's own strike. No strike or lunge
+through anything solid; a held animation frame does not repeat an application; a restart starts afresh.
 
 Campaign levels only: in a multiplayer game (a game engine running) an AI
 unit's swing, reach and strike are the engine's own (h2_weapons.c's load-time
@@ -108,8 +108,8 @@ static short const melee_applications[3] = { 18, 20, 22 };
 static struct melee_slot
 {
 	long unit_index;
-	unsigned long generation;   /* (audit L7: the scenario's generation - a restart is a new slot) */
-	short last_frame;           /* (audit L2: a new swing only when the frame goes back) */
+	unsigned long generation;   /* (the scenario's generation - a restart is a new slot) */
+	short last_frame;           /* (a new swing only when the frame goes back) */
 	short applied;              /* (bit k: application k done or passed) */
 	real lunged;
 } melee[MELEE_SLOTS];
@@ -136,7 +136,7 @@ static int melee_log(void)
 	return log;
 }
 
-/* (h2_weapons.c, a made weapon loaded) whether its "non-players use melee damage" flag is set (D-M1) */
+/* (h2_weapons.c, a made weapon loaded) whether its "non-players use melee damage" flag is set (the effect rule above) */
 H2_ALIGN boolean h2_ai_melee_weapon_flag(void)
 {
 	return melee_on();
@@ -163,8 +163,8 @@ static boolean melee_stock_effect(long effect)
 	return name && strstr(name, "cyborg") != NULL;
 }
 
-/* (audit M2) the striker the spec measured: an Elite (D-M1..D-M5 are an armed Elite's; other characters keep this
-engine's swing timing and reach, with the weapon's effect - D-M1's choice is general) */
+/* the striker that was measured: an Elite (the numbers above are an armed Elite's; other characters keep this
+engine's swing timing and reach, with the weapon's effect - the effect rule is general) */
 static boolean melee_elite(struct unit_datum const *unit)
 {
 	char const *name = tag_get_name(unit->definition_index);
@@ -185,8 +185,8 @@ static long melee_effect(long unit_index, struct unit_datum *unit, real *multipl
 			return weapon->weapon.melee_attack_damage.index;
 		return NONE;
 	}
-	/* (unarmed: the spec's chain names the made Elite's own elite_melee - upper 35, data-projectiles-damage.md table 2 -
-	in place of the stock cyborg's; any other unarmed unit keeps this engine's own strike, audit M2) */
+	/* (unarmed: the made Elite's own elite_melee - upper 35 -
+	in place of the stock cyborg's; any other unarmed unit keeps this engine's own strike) */
 	if (melee_elite(unit) && melee_stock_effect(definition->unit.melee_damage.index))
 	{
 		struct damage_effect_definition *effect = (struct damage_effect_definition *)tag_get('jpt!', definition->unit.melee_damage.index);
@@ -221,9 +221,9 @@ static long melee_find_target(long unit_index, struct unit_datum *unit, struct a
 static void melee_apply(long unit_index, struct unit_datum *unit, long target_index, short application, long tick);
 
 /* (units.c, the melee animation's key frame) TRUE: the engine's own strike stands down for this unit. An Elite's strike
-is applied by h2_ai_melee_update on D-M3's schedule; any other AI with a Halo 2 weapon strikes once here, at this
-engine's key frame, with the weapon's effect (D-M1) on the one target in its strike (audit M2: its timing, reach and
-lunge were not measured - INFERRED: this engine's) */
+is applied by h2_ai_melee_update on the timing above; any other AI with a Halo 2 weapon strikes once here, at this
+engine's key frame, with the weapon's effect on the one target in its strike (its timing, reach and
+lunge were not measured - inferred: this engine's) */
 H2_ALIGN boolean h2_ai_melee_owns(
 	long unit_index)
 {
@@ -251,7 +251,7 @@ static long melee_target_unit(struct actor_datum *actor)
 	return prop_get(actor->target.target_prop_index)->unit_index;
 }
 
-/* (action_charge.c, whether to swing now) D-M5: within 0.78 wu, origin to origin, of the target; ENGINE: the engine's
+/* (action_charge.c, whether to swing now) the reach: within 0.78 wu, origin to origin, of the target; ENGINE: the engine's
 own answer where this is not the module's */
 H2_ALIGN boolean h2_ai_melee_reach(
 	long actor_index,
@@ -291,7 +291,7 @@ static boolean melee_in_box(struct unit_datum *unit, struct object_datum *other,
 	return *ahead >= 0.0f && *ahead <= MELEE_BOX_AHEAD && fabsf(side) <= MELEE_BOX_SIDE && fabsf(dz) <= MELEE_BOX_HEIGHT;
 }
 
-/* (audit L1) nothing solid between the striker and the target: a line from body centre to body centre that meets no
+/* nothing solid between the striker and the target: a line from body centre to body centre that meets no
 structure and no other object (a wall, a door, an intact pane) */
 static boolean melee_clear(long unit_index, struct unit_datum *unit, long target_index)
 {
@@ -386,17 +386,17 @@ static void melee_apply(long unit_index, struct unit_datum *unit, long target_in
 
 
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
-/* ---------- tests only (audit L3: not in a release or Vita build): HALO_H2_AI_MELEE_TEST=front|back (spec combat-damage.md section 9's set-up, staged): every
+/* ---------- tests only (not in a release or Vita build): HALO_H2_AI_MELEE_TEST=front|back (the set-up the original game was measured in, staged): every
 HALO_H2_AI_MELEE_TEST_EVERY updates (default 150) the nearest Elite this module drives is put 0.78 wu in front of the
 standing player (front: where he looks; back: behind him, facing his back) facing him, and its swing begun
-(unit_melee_attack_begin - the strike's rules, not the AI's choice to strike, D-M6); the player refilled before each
+(unit_melee_attack_begin - the strike's rules, not the AI's choice to strike); the player refilled before each
 swing unless HALO_H2_AI_MELEE_TEST_REFILL=0 (what one strike does to one life) */
 long local_player_get_player_index(short local_player_index);
 
 static long melee_test_unit = NONE;
 
-/* (tests) the staged Elite kept where the spec's set-up has it while its strike lands (updates 14-22 of the swing): 0.35 wu
-in front of / behind the player's look of that moment (the referee's r9m_n_back turned the look away every tick; the
+/* (tests) the staged Elite kept where the measured set-up has it while its strike lands (updates 14-22 of the swing): 0.35 wu
+in front of / behind the player's look of that moment (in the original game's measurement the look turned away every tick; the
 harness player looks about) */
 static void melee_test_hold(long unit_index, struct unit_datum *unit, short frame)
 {
@@ -547,7 +547,7 @@ H2_ALIGN void h2_ai_melee_update(
 			}
 		}
 		m->last_frame = frame;
-		/* (D-M5: the lunge, toward its target over the first 18 updates; audit L1: not through anything solid) */
+		/* (the lunge, toward its target over the first 18 updates; not through anything solid) */
 		target_index = melee_target_unit(actor);
 		if (frame < MELEE_LUNGE_UPDATES && m->lunged < MELEE_LUNGE && target_index != NONE && object_try_and_get(target_index) &&
 			melee_clear(unit_index, unit, target_index))

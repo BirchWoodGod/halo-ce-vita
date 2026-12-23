@@ -417,6 +417,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		its host sets it up within a second) */
 		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
 			continue;
+		/* (Halo 3's games alone: each title its own list, titles.h) */
+		if (!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
+			continue;
 		memset(row, 0, sizeof(*row));
 		ascii_of(game->game_name, row->leader, sizeof(row->leader), 16);
 		name = strrchr(game->map_name, '\\');
@@ -728,12 +731,15 @@ boolean h3_net_game_get(struct h3_net_game *out)
 {
 	struct network_game *game = lobby_game();
 	static char const *const engines[] = { "none", "ctf", "slayer", "oddball", "king", "race", "bomb" };
+	char const *h3_gametypes_variant_name(struct game_variant const *variant);
+	char const *name;
 
 	if (!game || !out)
 		return FALSE;
 	memset(out, 0, sizeof(*out));
 	snprintf(out->map, sizeof(out->map), "%s", game->map.name);
-	snprintf(out->variant, sizeof(out->variant), "%s", game->variant.game_engine_index >= 0 &&
+	name = h3_gametypes_variant_name(&game->variant);
+	snprintf(out->variant, sizeof(out->variant), "%s", name ? name : game->variant.game_engine_index >= 0 &&
 		game->variant.game_engine_index < (long)NUMBEROF(engines) ? engines[game->variant.game_engine_index] : "none");
 	out->score_to_win = game->variant.universal_variant.score_to_win;
 	out->teams = game->variant.universal_variant.teams;

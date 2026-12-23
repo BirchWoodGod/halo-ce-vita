@@ -4130,6 +4130,24 @@ boolean network_game_client_advertised_game_in_progress(
 		(network_game_client_advertised_versions[game_index].flags & HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG) != 0;
 }
 
+/* port: whether the advertised game is of this copy's own title (titles.h:
+Halo 1's, Halo 2's, ...), by its engine, map and network version as it was
+advertised: each title's System Link list shows its own games alone, as
+its game lists do */
+boolean network_game_client_advertised_game_own_title(
+	struct network_game_client *client,
+	struct network_advertised_game const *game)
+{
+	long game_index = client ? game - client->available_games : NONE;
+	unsigned int advertised;
+
+	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES)
+		return FALSE;
+	advertised = (unsigned int)(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
+		(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8));
+	return title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name) == title_current();
+}
+
 boolean network_game_client_join_first_available_game(
 	void)
 {
@@ -4619,6 +4637,85 @@ long network_game_client_invite_host_advertisement(
 		return 1;
 	}
 	return 0;
+}
+
+/* port: the roster preview of an advertised game under way (the client's
+game at game_index), from its host, when it says it answers OpenCE's
+previews (0x08, 0x10 and in progress: an OpenCE host of 46, or one of ours):
+kept up to date while asked for each frame, written to roster; FALSE while
+none is known, or it says none (opence_wire.h) */
+static boolean network_game_client_game_preview(
+	struct network_game_client *client,
+	long game_index,
+	struct opence_wire_preview_roster *roster)
+{
+	struct network_advertised_game *game = &client->available_games[game_index];
+	struct opence_wire_preview_target target;
+	byte const *ina = game->xnaddr.data + 8;
+
+	if (!opence_wire_advertises_previews(network_game_client_advertised_versions[game_index].flags) ||
+		game->engine_type < 0 || game->engine_type > game_engine_race)
+	{
+		opence_wire_preview_update(NULL, NULL, NULL);
+		return FALSE;
+	}
+	csmemset(&target, 0, sizeof(target));
+	/* (where it was heard from: the tunnel's address of the host, as the
+	game's sockets have it; else the system link address it says) */
+	target.address = network_game_client_advertised_versions[game_index].source_address;
+	if (!target.address)
+	{
+		target.address = ((unsigned long)ina[0] << 24) | ((unsigned long)ina[1] << 16) |
+			((unsigned long)ina[2] << 8) | (unsigned long)ina[3];
+	}
+	csmemcpy(target.nonce, game->nonce, sizeof(target.nonce));
+	target.maximum = game->maximum_player_count;
+	target.teams = game->engine_type != game_engine_none && game->has_teams;
+	return opence_wire_preview_update(client, &target, roster) != 0;
+}
+
+boolean network_game_client_invite_host_preview(
+	char const *invite,
+	struct opence_wire_preview_roster *roster)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	byte identifier[6];
+	long game_index;
+
+	if (invite && network_game_client_invite_identifier(invite, identifier) && client &&
+		client->state == _network_game_client_state_searching)
+	{
+		for (game_index = 0; game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES; game_index++)
+		{
+			struct network_advertised_game *game = &client->available_games[game_index];
+
+			if (network_game_client_advertised_game_is_valid(game) &&
+				!csmemcmp(game->xnaddr.data + 2, identifier, sizeof(identifier)))
+			{
+				return network_game_client_game_preview(client, game_index, roster);
+			}
+		}
+	}
+	opence_wire_preview_update(NULL, NULL, NULL);
+	return FALSE;
+}
+
+boolean network_game_client_first_game_preview(
+	struct opence_wire_preview_roster *roster)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	long game_index;
+
+	if (client && client->state == _network_game_client_state_searching)
+	{
+		for (game_index = 0; game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES; game_index++)
+		{
+			if (network_game_client_advertised_game_is_valid(&client->available_games[game_index]))
+				return network_game_client_game_preview(client, game_index, roster);
+		}
+	}
+	opence_wire_preview_update(NULL, NULL, NULL);
+	return FALSE;
 }
 #endif
 

@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked PRJ-n here are
+/* Not yet confirmed against the original game: the rules 1-4 used here are
 listed, with how each could be observed, at the top of h2_projectiles.c. */
 
 /*
@@ -16,12 +16,12 @@ Projectiles (items/projectiles.c): no speed falloff (Halo 2's air damage range i
 a distance, not a deceleration); a speed that follows its acceleration
 range (the rocket: 8 to 20 world units a second over its first 20); damage
 scaled by the distance flown when "damage scales based on distance" (the
-shotgun: full at the muzzle, its lower bound at 8 world units - PRJ-2); a
+shotgun: full at the muzzle, its lower bound at 8 world units - rule 2); a
 guided angular velocity picked between its bounds for each projectile
-(PRJ-3); the super-combine at the tag's count of stuck projectiles, the
-parent then taking the attached super detonation damage (PRJ-4, WPN-6).
+(rule 3); the super-combine at the tag's count of stuck projectiles, the
+parent then taking the attached super detonation damage (rule 4).
 
-Lock-on (items/weapons.c, PRJ-1: trigger behaviour 5, the
+Lock-on (items/weapons.c, rule 1: trigger behaviour 5, the
 rocket launcher's "latch-rocketlauncher"): a pull with a lockable target in
 the reticle starts locking (0.5 s) instead of firing; held on the same
 target the lock is made and kept while the target stays;

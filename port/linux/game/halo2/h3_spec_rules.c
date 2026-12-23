@@ -1,35 +1,35 @@
 /*
 H3_SPEC_RULES.C
 
-port: Halo 3's gameplay rules from the written Halo 3 behaviour specs
-("spec h3/<file> <rule>": plain rules and numbers measured on the retail game; the spec files are not in this repository this round), one
-function a rule, each citing its rule; built in the clean-room builder round
-1.
+port: Halo 3's gameplay rules as measured on the retail game under Xenia
+(plain rules and numbers; the measurement notes are not in this repository), one
+function a rule, each saying what it does; written clean-room, from the
+measurements only.
 
 On a Halo 3 level only (h3_spec_rules); HALO_H3_SPEC_RULES=0 turns every
-rule here off (the level plays as before this round).
+rule here off (the level plays by this engine's own rules).
 
 The rules here:
 - damage that breaks the shield goes on to the body 1:1, at the body's own
-  rate (spec h3/damage.md D-2, D-4; grenades.md X-3), except a rifle or
-  pistol melee and the Banshee bomb, which stop at the shield (spec
-  h3/animation-gameplay.md A-5; grenades.md X-3);
+  rate (measured), except a rifle or
+  pistol melee and the Banshee bomb, which stop at the shield
+  (measured);
 - an explosion's distance to a biped is measured to its body capsule's
-  surface, from outside or inside (spec h3/grenades.md X-2c, round 3: a
+  surface, from outside or inside (measured: a
   Spartan's axis 0.16-0.55 above its feet, radius 0.175);
 - an explosion's damage on that distance: the high value to the inner
   radius, linear down to the low value at the outer radius, nothing beyond
-  (spec h3/grenades.md section 1, X-1: this engine's own rule given the
-  disc's values: damage minimum = low, both bounds = high, radii);
+  (measured: this engine's own rule given the
+  retail tags' values: damage minimum = low, both bounds = high, radii);
 - six explosives add a fixed extra within 0.15 of the body's surface (the
-  spike zone, spec h3/grenades.md X-4c, round 3: on a Spartan missile pod
+  spike zone, measured on a Spartan: missile pod
   and Banshee bomb +75, Gauss and rocket +100, Scorpion shell +200, Hornet
   missile +50);
-- a campaign landing's shield hit shrinks with the shield (spec
-  h3/damage.md D-17d, round 3);
+- a campaign landing's shield hit shrinks with the shield
+  (measured);
 - multiplayer body regeneration: 90 ticks after the shield is full again,
-  1/150 of the body a tick (spec h3/damage.md D-11); no falling damage in
-  multiplayer (spec h3/damage.md D-16).
+  1/150 of the body a tick (measured); no falling damage in
+  multiplayer (measured).
 */
 
 #include "cseries.h"
@@ -51,7 +51,7 @@ The rules here:
 boolean halo3_mode_active(void);
 boolean h3_level_direct_loaded(void);
 
-/* (build round 4: X-4c's spike zone is being dealt: the Banshee bomb's stop at the shield off) */
+/* (the spike zone is being dealt: the Banshee bomb's stop at the shield off) */
 static boolean sr_spike_on;
 void platform_log(char const *format, ...);
 
@@ -90,8 +90,8 @@ boolean h3_spec_rules(void)
 	return !off && halo3_mode_active() && h3_level_direct_loaded();
 }
 
-/* (build round 5, the Fable Milestone B audit's section 4) the explosion and landing corrections of build rounds 3/4 -
-X-2/X-2c's capsule distance, X-4c's spike zone, D-17d's landing share - on their own switch: HALO_H3_SPEC_EXPLOSIONS=0
+/* the explosion and landing corrections -
+the capsule distance, the spike zone, the landing's shield share - on their own switch: HALO_H3_SPEC_EXPLOSIONS=0
 the engine's distance to the bounding centre, no spike, the full landing hit (the rest of the rules stay) */
 boolean h3_spec_explosions(void)
 {
@@ -117,7 +117,7 @@ static boolean sr_named(long definition_index, char const *part)
 	return name && strstr(name, part) != NULL;
 }
 
-/* spec h3/animation-gameplay.md A-5: a rifle-class (AR, BR, SMG, sniper,
+/* measured: a rifle-class (AR, BR, SMG, sniper,
 shotgun, spike rifle ...) or pistol-class (magnum, plasma pistol, needler)
 melee takes the whole shield and nothing more; the heavy ones (Spartan
 laser, rocket launcher, gravity hammer) and the sword spill */
@@ -131,7 +131,7 @@ boolean h3_spec_damage_stops_at_shield(long definition_index)
 	name = tag_get_name(definition_index);
 	if (!name)
 		return FALSE;
-	/* spec h3/grenades.md X-3: the Banshee bomb, no spill-over outside the body (X-4c: its spike zone kills) */
+	/* measured: the Banshee bomb, no spill-over outside the body (its spike zone kills) */
 	if (strstr(name, "banshee") && strstr(name, "bomb"))
 		return !sr_spike_on;
 	length = strlen(name);
@@ -143,15 +143,15 @@ boolean h3_spec_damage_stops_at_shield(long definition_index)
 
 /* ---------- explosions */
 
-/* spec h3/grenades.md X-2 (round 2, replacing round 1's point 0.22 behind):
+/* measured, first sizes (replacing an earlier point 0.22 behind):
 an explosion's distance is to the surface of an upright capsule centred on
 the biped's origin - (distance to the nearest point of its axis) - radius,
 0 inside; facing does not matter. Spartan standing: radius 0.222, axis 0.235
 .. 0.520 above the feet; crouched 0.214, 0.210 .. 0.295; Brute 0.245, 0.2
-(the spec's "use 0.2") .. 0.52; Grunt 0.19, 0.00 .. 0.38. Other objects and
+(measured "use 0.2") .. 0.52; Grunt 0.19, 0.00 .. 0.38. Other objects and
 other bipeds: their bounding centre, as before (radius 0). Returns the
 radius; point = the axis's nearest point to the epicenter. */
-/* (build round 4: spec h3/grenades.md X-2c replaces X-2's sizes - those are the shape the hit point is reported on, not
+/* (later measurements replace those sizes - those are the shape the hit point is reported on, not
 the one the damage uses: Spartan standing radius 0.175, axis 0.16 .. 0.55; crouched 0.176, 0.175 .. 0.325; Brute 0.220,
 0.22 .. 0.53; Grunt 0.148, "at or below 0.10" .. 0.40 (0.10 taken). And the distance from inside is to the surface too,
 not 0: damage.c takes |axis distance - radius|) */
@@ -196,7 +196,7 @@ real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter,
 	return c->radius;
 }
 
-/* spec h3/grenades.md X-4c (build round 4, replacing X-4's "inside the body kills"): a "direct hit" is the spike zone -
+/* measured (replacing an earlier "inside the body kills"): a "direct hit" is the spike zone -
 the blast centre within 0.15 wu of the body's surface, from either side (a blast at the body's centre, 0.17 from the
 surface, gets none). Six explosives add a fixed extra there; on a Spartan (the only body it was measured on): missile
 pod +75 (of 52.5), Banshee bomb +75 (of 70), Gauss +100 (of 20), rocket +100 (of 120), Scorpion shell +200 (of 140),
@@ -226,9 +226,9 @@ static real sr_spike_scale(long definition_index, real distance)
 	return 1.0f;
 }
 
-/* (damage.c) the multiplier for one object's share of a blast at DISTANCE from its surface - the combined build's F6
-kept: only a Spartan biped (masterchief / spartan / the MP cyborg in its tag's name); others as the blast. While it is
-not 1, the Banshee bomb's "stops at the shield" is off (X-4c: its spike kills). HALO_H3_INSIDE_KILL_ALL=1: anyone */
+/* (damage.c) the multiplier for one object's share of a blast at DISTANCE from its surface - a Spartan only is
+kept: a Spartan biped (masterchief / spartan / the MP cyborg in its tag's name); others as the blast. While it is
+not 1, the Banshee bomb's "stops at the shield" is off (its spike kills). HALO_H3_INSIDE_KILL_ALL=1: anyone */
 real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance)
 {
 	struct object_datum *object;
@@ -316,7 +316,7 @@ boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, sh
 
 /* ---------- falls */
 
-/* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
+/* measured: multiplayer (Slayer defaults) takes no falling
 damage (landings up to 11.4 wu/s did nothing) */
 boolean h3_spec_no_falling_damage(void)
 {
@@ -388,10 +388,10 @@ extern struct game_globals *global_game_globals;
 #define SR_PROJECTILE_ATTACHED_BIT 3
 #define SR_PROJECTILE_COUNTING_DOWN_BIT 5
 
-/* spec h3/grenades.md X-8: a frag detonates 14 ticks after it first touches
-anything, however long it flew; X-9: a plasma grenade 27 ticks after it
+/* measured: a frag detonates 14 ticks after it first touches
+anything, however long it flew; a plasma grenade 27 ticks after it
 sticks to a unit, 31 after it first touches the ground (1 sample); the
-spike grenade (X-10, 19-23 ticks after sticking) keeps its own timer (0.65
+spike grenade (19-23 ticks after sticking) keeps its own timer (0.65
 s, 20 ticks) */
 #define SR_FRAG_FUSE 14
 #define SR_PLASMA_UNIT_FUSE 27
@@ -413,7 +413,7 @@ static short sr_grenade_kind(long definition_index)
 
 	if (!globals)
 		return NONE;
-	/* (build round 7: the third, the spike grenade, for spec h3/physics.md P-23's rest rule only) */
+	/* (the third, the spike grenade, for the measured rest rule only) */
 	for (k = 0; k < globals->grenades.count && k < 3; k++)
 	{
 		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
@@ -426,7 +426,7 @@ static short sr_grenade_kind(long definition_index)
 
 static int sr_fuse_log = -1;
 
-/* spec h3/grenades.md X-7: a thrown grenade falls under 3.64 wu/s per
+/* measured: a thrown grenade falls under 3.64 wu/s per
 second (vertical speed -0.18 -> -4.43 over 35 ticks); written into each
 grenade kind's projectile once a level (its own scale times this engine's
 gravity was 0.9 x 4.17 = 3.75) */
@@ -455,7 +455,7 @@ static void sr_grenade_gravity(void)
 		if (!grenade || grenade->projectile.index == NONE)
 			continue;
 		definition = (struct projectile_definition *)tag_get('proj', grenade->projectile.index);
-		/* (build round 7: spec h3/physics.md P-20's 3.754, h3_spec_physics.c) */
+		/* (the measured 3.754, h3_spec_physics.c) */
 		definition->projectile.air_gravity_scale = h3_phys_grenade_gravity(SR_GRENADE_GRAVITY) / (TICKS_PER_SECOND * TICKS_PER_SECOND) / global_gravity;
 		if (sr_fuse_log)
 			platform_log("h3 spec: grenade %ld (%s) gravity scale %.4f", k, tag_get_name(grenade->projectile.index),
@@ -475,14 +475,14 @@ void h3_spec_grenades_update(void)
 	if (sr_fuse_log < 0)
 		sr_fuse_log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
 	sr_grenade_gravity();
-	/* (review B5: a revert - time going back - or a new level forgets the
+	/* (a revert - time going back - or a new level forgets the
 	fuses; a grenade restored by a checkpoint counts from its next contact) */
 	{
 		extern unsigned long halo_map_generation;
 		static unsigned long generation = ~0UL, epoch = 0;
 		static long last_tick = -1;
 
-		/* (build round 9: and any game state load, h3_spec_load_epoch) */
+		/* (and any game state load, h3_spec_load_epoch) */
 		if (generation != halo_map_generation || tick < last_tick || epoch != h3_spec_load_epoch())
 			memset(&sr_nades, 0, sizeof(sr_nades));
 		generation = halo_map_generation;
@@ -520,11 +520,11 @@ void h3_spec_grenades_update(void)
 		seen[slot] = TRUE;
 		attached = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_ATTACHED_BIT);
 		collided = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_COLLIDED_ONCE_BIT);
-		/* (build round 7, spec h3/physics.md P-23: contacts keep 35-50 % along the surface - h3_spec_physics.c) */
+		/* (measured: contacts keep 35-50 % along the surface - h3_spec_physics.c) */
 		if (kind == 0 || kind == 1)
 			h3_phys_grenade_contact(iterator.index, attached);
-		/* (build round 7, spec h3/physics.md P-23: the plasma grenade on the ground and the spike grenade count from
-		rest, 27 / 20 updates - h3_spec_physics.c; a plasma stuck to a unit keeps X-9's 27 from the stick) */
+		/* (measured: the plasma grenade on the ground and the spike grenade count from
+		rest, 27 / 20 updates - h3_spec_physics.c; a plasma stuck to a unit keeps its 27 from the stick) */
 		if ((kind == 2 || (kind == 1 && !(attached && projectile->object.parent_object_index != NONE &&
 			object_try_and_get(projectile->object.parent_object_index) &&
 			TEST_FLAG(_object_mask_unit, object_get(projectile->object.parent_object_index)->object.type)))) &&
@@ -532,7 +532,7 @@ void h3_spec_grenades_update(void)
 		{
 			if (sr_nades.contact_tick[slot] == NONE)
 				sr_nades.contact_tick[slot] = tick;
-			/* (physics round 8, the Fable h3-build7 audit's L-1: P-23's grenades are at rest 1-12 updates after their
+			/* (measured grenades are at rest 1-12 updates after their
 			first contact - one still moving then, on a moving floor or a slope, counts from there) */
 			if (sr_nades.detonate_tick[slot] == NONE && tick - sr_nades.contact_tick[slot] >= 12)
 			{
@@ -635,7 +635,7 @@ void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, un
 }
 
 /* ---------- semi-automatic and burst weapons: the fastest a shot follows
-the last (spec h3/weapons.md section 1, W-2, W-3: the player tapping as
+the last (measured: the player tapping as
 fast as the game takes it; automatic weapons keep their own rate) */
 
 static struct sr_weapon_interval
@@ -645,7 +645,7 @@ static struct sr_weapon_interval
 	short burst;
 } const sr_weapon_intervals[] =
 {
-	{ "h3_battle_rifle", 15, 3 },   /* W-3 (round 2): a pull in update U fires U, U+2, U+4; a single pull is ignored (not stored) to U+14, accepted from U+15 */
+	{ "h3_battle_rifle", 15, 3 },   /* measured: a pull in update U fires U, U+2, U+4; a single pull is ignored (not stored) to U+14, accepted from U+15 */
 	{ "h3_magnum", 14, 1 },
 	{ "h3_sniper_rifle", 24, 1 },
 	{ "h3_shotgun", 32, 1 },
@@ -655,19 +655,19 @@ static struct sr_weapon_interval
 	{ "h3_plasma_pistol", 4, 1 },
 };
 
-/* (build round 6) spec h3/data-weapons.md DW-6: "semi-automatic weapons:
+/* measured: "semi-automatic weapons:
 the next pull is accepted fire recovery time + 2 updates after the last
 round" (magnum 14, shotgun 32, sniper 23 -> 24 on the 2-update grid,
-missile pod 15.5 -> 16, brute shot 11 -> 12); DW-16: the carbine's 5.1 + 2
+missile pod 15.5 -> 16, brute shot 11 -> 12); the carbine's 5.1 + 2
 fired every 7 updates with one 8 in ten (7 x9, 8, 7 x3) - the fraction
 carries: a shot fired in the update its wait ran out in (now + 1 > due)
 starts the next wait from the due time, a later one from its own update.
-The recovery times are the disc's (DW-T1). The battle rifle keeps W-3's
-U+15 (DW-7) above. HALO_H3_SPEC_SEMI=0: the table above, as round 2 */
+The recovery times are the retail tags'. The battle rifle keeps its
+U+15 above. HALO_H3_SPEC_SEMI=0: the fixed table above alone */
 static struct sr_semi
 {
 	char const *name;
-	real recovery;      /* s, DW-T1 "fire recovery" */
+	real recovery;      /* s, the tag's "fire recovery" */
 } const sr_semi[] =
 {
 	{ "h3_magnum", 0.4f },
@@ -690,17 +690,17 @@ static struct
 	long weapon[SR_MAXIMUM_WEAPONS];
 	long last_start[SR_MAXIMUM_WEAPONS];
 	short pending[SR_MAXIMUM_WEAPONS];
-	long holder[SR_MAXIMUM_WEAPONS];        /* (build round 2: the unit that pulled; a burst ends with it) */
+	long holder[SR_MAXIMUM_WEAPONS];        /* (the unit that pulled; a burst ends with it) */
 	long pending_tick[SR_MAXIMUM_WEAPONS];  /* (the last round of the burst) */
-	real due[SR_MAXIMUM_WEAPONS];           /* (build round 6, DW-6: the update a semi-automatic weapon's next pull is due, fraction kept) */
-	boolean kept[SR_MAXIMUM_WEAPONS];       /* (build round 9, DW-13b: an early press kept, fired in the due update) */
+	real due[SR_MAXIMUM_WEAPONS];           /* (the update a semi-automatic weapon's next pull is due, fraction kept) */
+	boolean kept[SR_MAXIMUM_WEAPONS];       /* (an early press kept, fired in the due update) */
 	long next;
 	unsigned long generation;
 	unsigned long epoch;
 	long last_tick;
 } sr_weapons;
 
-/* (build round 2, review B3/B5: a new level or a revert - time going back -
+/* (a new level or a revert - time going back -
 forgets every weapon's pace and pending burst: nothing carried into a
 checkpoint's past or another game) */
 static void sr_weapons_validate(void)
@@ -708,7 +708,7 @@ static void sr_weapons_validate(void)
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
-	/* (build round 9: and any game state load, h3_spec_load_epoch) */
+	/* (and any game state load, h3_spec_load_epoch) */
 	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick || sr_weapons.epoch != h3_spec_load_epoch())
 	{
 		memset(sr_weapons.weapon, 0, sizeof(sr_weapons.weapon));
@@ -720,9 +720,9 @@ static void sr_weapons_validate(void)
 	sr_weapons.last_tick = now;
 }
 
-/* (review B4: these intervals and bursts are the player's - spec
-h3/weapons.md measures the player; the AI fires by spec h3/ai-model.md
-AM-7, h3_spec_ai.c) the weapon's holder when a player's unit holds it */
+/* (these intervals and bursts are the player's - the
+measurements are the player's; the AI fires by its own measured
+rules, h3_spec_ai.c) the weapon's holder when a player's unit holds it */
 static long sr_player_holder(long weapon_index)
 {
 	struct object_datum *weapon = object_try_and_get(weapon_index);
@@ -737,9 +737,9 @@ static long sr_player_holder(long weapon_index)
 	return weapon->object.parent_object_index;
 }
 
-/* (build round 3, the audit's B8: spec h3/ai-model.md section 8 - "an AI battle rifle pull is a 3-round burst", the
+/* (measured: "an AI battle rifle pull is a 3-round burst", the
 weapon's own fire rule) the holder whose fire the weapon table rules: a player's, or any unit's battle rifle.
-HALO_H3_AI_BR_BURST=0: the player's alone, as round 2 */
+HALO_H3_AI_BR_BURST=0: the player's alone */
 static long sr_rule_holder(long weapon_index)
 {
 	static int ai_burst = -1;
@@ -759,7 +759,7 @@ static long sr_rule_holder(long weapon_index)
 	return TEST_FLAG(_object_mask_unit, object_get(weapon->object.parent_object_index)->object.type) ? weapon->object.parent_object_index : NONE;
 }
 
-/* (review B3) a pending burst ends when its weapon changes holder or is
+/* a pending burst ends when its weapon changes holder or is
 dropped, reloads or runs dry, or no round followed for 6 ticks */
 static void sr_burst_check(long i, long weapon_index)
 {
@@ -790,7 +790,7 @@ static void sr_burst_check(long i, long weapon_index)
 	}
 }
 
-/* (build round 9, spec h3/data-weapons.md DW-13b) how many updates before its due update an early press of a
+/* (measured) how many updates before its due update an early press of a
 semi-automatic weapon is kept: magnum 2 (presses 12-13 after the last round fire at 14), carbine 4 (3-6 -> 7); the
 battle rifle and shotgun lose every early press (0). HALO_H3_SPEC_ROUND9=0: none kept */
 static long sr_semi_keep_window(long weapon_index)
@@ -815,7 +815,7 @@ static long sr_semi_fire_update(real due)
 
 /* (h3_spec_weapons.c's trigger note, every update the trigger of a player's weapon is down in a press begun after
 its last round - whatever the trigger's state: this engine's trigger is still recovering a few updates after a round,
-so its idle test never sees an early press) DW-13b's keeping */
+so its idle test never sees an early press) the early press kept */
 static short sr_weapon_interval(long weapon_index);
 static real sr_weapon_semi;
 
@@ -863,7 +863,7 @@ boolean h3_spec_semi_kept_press(long weapon_index)
 }
 
 static short sr_weapon_burst = 1;
-static real sr_weapon_semi = 0.0f;   /* (DW-6's wait in updates, 0 none: set by sr_weapon_interval) */
+static real sr_weapon_semi = 0.0f;   /* (the semi-automatic wait in updates, 0 none: set by sr_weapon_interval) */
 
 static short sr_weapon_interval(long weapon_index)
 {
@@ -908,14 +908,14 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 	short interval;
 	long i, now;
 
-	/* (build round 2, h3_spec_player.c: after a throw or a switch) */
+	/* (h3_spec_player.c: after a throw or a switch) */
 	if (h3_spec_rules() && !h3_spec_player_may_fire(weapon_index))
 		return FALSE;
 	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
 		return TRUE;
 	if (sr_rule_holder(weapon_index) == NONE)
 	{
-		/* (review B4: an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
+		/* (an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
 		static long logged[8];
 		struct object_datum *w = object_try_and_get(weapon_index);
 		long k;
@@ -940,13 +940,13 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 		if (sr_weapons.weapon[i] == weapon_index)
 		{
 			sr_burst_check(i, weapon_index);
-			/* (DW-6: in the update its wait runs out in) */
+			/* (in the update its wait runs out in) */
 			if (sr_weapon_semi > 0.0f && sr_weapons.due[i] > 0.0f && now >= sr_weapons.last_start[i])
 			{
 				boolean may = (real)now + 1.0f > sr_weapons.due[i];
 				long window = sr_semi_keep_window(weapon_index);
 
-				/* (build round 9, spec h3/data-weapons.md DW-13b: a press that comes early is kept and fires in the
+				/* (measured: a press that comes early is kept and fires in the
 				due update when it came at most WINDOW updates before it - magnum 2, carbine 4 -, else lost) */
 				(void)window;
 				return may;
@@ -1003,7 +1003,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		/* (a new shot or burst: its first round) */
 		if (sr_weapon_semi > 0.0f)
 		{
-			/* (DW-6: on time - the update its wait ran out in - the next wait
+			/* (on time - the update its wait ran out in - the next wait
 			from the due time; late, from this update) */
 			real basis = sr_weapons.due[i] > 0.0f && (real)now <= sr_weapons.due[i] && now >= sr_weapons.last_start[i] ? sr_weapons.due[i] : (real)now;
 
@@ -1020,15 +1020,15 @@ void h3_spec_weapon_fired(long weapon_index)
 	sr_weapons.pending_tick[i] = now;
 }
 
-/* ---------- campaign falls: spec h3/damage.md D-17 / D-17b (round 2,
-replacing round 1's D-17 and this port's round-1 fit and round-2 first try).
+/* ---------- campaign falls, as measured (these
+replace earlier measurements and this port's own earlier fits).
 
-D-17: a player's landing at downward speed v (the last tick before the touch)
+A player's landing at downward speed v (the last tick before the touch)
 takes 115 x s, s = 0.4546 x (v - 8.648), to the SHIELD ONLY (never spilling
 into the body), applied only once s reaches the 9.00 wu/s value (0.16; 8.86's
-0.097 was not applied: the cut here at s = 0.13, between them - INFERRED);
-a second touch within 2 ticks takes nothing. D-17b: the tick a falling
-player's downward speed would pass 9.479 wu/s (the disc's maximum falling
+0.097 was not applied: the cut here at s = 0.13, between them - inferred);
+a second touch within 2 ticks takes nothing. And the tick a falling
+player's downward speed would pass 9.479 wu/s (the retail globals' maximum falling
 velocity) he dies in the air by the globals' "distance" effect (h3_spec_
 player.c's per-tick check calls h3_spec_player_fall_in_air). The AI keeps
 the level's block as before (kept out: AI falls not measured here). Done
@@ -1095,15 +1095,15 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	struct damage_definition saved;
 	struct damage_data damage;
 	/* (this engine's collision speed is the touching tick's - one tick of
-	gravity past the spec's "last tick before the touch": measured, the
-	trace's last downward speed 8.85 against 8.99 here; INFERRED offset) */
+	gravity past the measured "last tick before the touch": measured, the
+	trace's last downward speed 8.85 against 8.99 here; inferred offset) */
 	real v = collision_velocity * TICKS_PER_SECOND - SR_FALL_GRAVITY_TICK, s;
 	long tick = (long)game_time_get(), k;
 
 	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !(f = sr_falling_block()))
 		return FALSE;
 	s = SR_FALL_SLOPE * (v - SR_FALL_ZERO);
-	/* (combined build, the Fable h3-build2 audit's F5: an immune unit - no-falling-damage, a biped immune to it,
+	/* (an immune unit - no-falling-damage, a biped immune to it,
 	the deathless harness - goes the engine's own way, which honours it) */
 	if (immune)
 		return FALSE;
@@ -1118,9 +1118,9 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	k = sr_landings.next++ % 8;
 	sr_landings.biped[k] = biped_index;
 	sr_landings.tick[k] = tick;
-	/* (build round 4) spec h3/damage.md D-17d: the hit shrinks with the shield the unit lands with - the share of the
+	/* (measured: the hit shrinks with the shield the unit lands with - the share of the
 	full-shield hit 1 at 1.0, 0.467 at 0.75, 0.183 at 0.5, nothing at 0.3 or below (and so never the body): straight
-	lines between the measured points (INFERRED between them; the spec: "close to shield^2.5, not a straight line") */
+	lines between the measured points (inferred between them; measured as "close to shield^2.5, not a straight line") */
 	{
 		static float const points[4][2] = { { 0.3f, 0.0f }, { 0.5f, 0.183f }, { 0.75f, 0.467f }, { 1.0f, 1.0f } };
 		real shield = unit->object.shield_vitality, share = 0.0f;
@@ -1155,7 +1155,7 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	return TRUE;
 }
 
-/* (h3_spec_player.c, each tick before the objects move: D-17b) */
+/* (h3_spec_player.c, each tick before the objects move: the deadly fall in the air) */
 void h3_spec_player_fall_in_air(long biped_index)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_try_and_get(biped_index);
@@ -1175,10 +1175,10 @@ void h3_spec_player_fall_in_air(long biped_index)
 	down = -unit->object.translational_velocity.k * TICKS_PER_SECOND;
 	if (down <= SR_FALL_DEADLY)
 		return;
-	/* (combined build, the Fable h3-build2 audit's F5: what the engine's own falling kill honours - the unit's
+	/* (what the engine's own falling kill honours - the unit's
 	no-falling-damage flag, a biped immune to falling damage, the deathless cheat (the campaign harness) -, and
 	the death only through the damage system: the "distance" effect, made deadly for this one hit as the landing's
-	effect is above, not a bare unit_kill. HALO_H3_FALL_KILL_OLD=1: as round 2) */
+	effect is above, not a bare unit_kill. HALO_H3_FALL_KILL_OLD=1: a bare kill, as before) */
 	if (!(getenv("HALO_H3_FALL_KILL_OLD") && atoi(getenv("HALO_H3_FALL_KILL_OLD"))))
 	{
 		struct biped_definition *biped_definition = biped_definition_get(unit->definition_index);
@@ -1203,7 +1203,7 @@ void h3_spec_player_fall_in_air(long biped_index)
 	}
 	damage_data_new(&damage, f->distance_damage.index);
 	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
-	/* (the spec's effect: 70 + 170, far past the vitality - this kit's
+	/* (the original game's effect: 70 + 170, far past the vitality - this kit's
 	"distance" effect is less: the unit killed outright when it lives) */
 	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		unit_kill(biped_index);
@@ -1217,7 +1217,7 @@ void h3_spec_level_update(void)
 		return;
 	sr_falls();
 	{
-		/* (build round 6: spec h3/data-weapons.md, h3_spec_weapons.c) */
+		/* (the measured weapon data, h3_spec_weapons.c) */
 		void h3_spec_weapons_update(void);
 
 		h3_spec_weapons_update();

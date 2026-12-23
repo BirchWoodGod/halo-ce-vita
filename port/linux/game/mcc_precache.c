@@ -69,7 +69,9 @@ int mcc_precache_snapshot(char const *name, struct mcc_precache_snapshot *snapsh
     return mcc_precache_files(name, snapshot->files);
 }
 
-boolean mcc_cache_precache_ready(char const *name)
+/* port: (message) the reason when it can't be played, for the caller to
+ * show where it is; with none, mcc_cache_require's box at the main menu */
+static boolean mcc_precache_ready(char const *name, char *message, long message_size)
 {
     char canonical[64];
     struct mcc_precache_stamp before[MCC_PRECACHE_FILES], after[MCC_PRECACHE_FILES];
@@ -87,7 +89,8 @@ boolean mcc_cache_precache_ready(char const *name)
     if (stamped && !strcmp(canonical, mcc_precache.name) &&
         !memcmp(before, mcc_precache.files, sizeof(before))) return TRUE;
     mcc_cache_precache_clear();
-    if (!mcc_cache_require(canonical, 0)) return FALSE;
+    if (message ? !mcc_cache_present(canonical, 0, message, message_size) :
+        !mcc_cache_require(canonical, 0)) return FALSE;
     if (stamped) {
         /* Do not retain a result while an installer is changing its inputs. */
         if (!mcc_precache_files(canonical, after) ||
@@ -96,5 +99,19 @@ boolean mcc_cache_precache_ready(char const *name)
         memcpy(mcc_precache.files, after, sizeof(after));
     }
     return TRUE;
+}
+
+boolean mcc_cache_precache_ready(char const *name)
+{
+    return mcc_precache_ready(name, NULL, 0);
+}
+
+/* port: a map picked in the menus with no game up yet (split screen's map
+ * list): whether it can be played, kept as the readiness poll's answer so
+ * the pick isn't checked twice; the reason when not, for the list to show */
+boolean mcc_cache_precache_check(char const *name, char *message, long message_size)
+{
+    if (message && message_size > 0) message[0] = 0;
+    return mcc_precache_ready(name, message, message_size);
 }
 #endif /* HALO_MCC */

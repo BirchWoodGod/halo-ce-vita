@@ -154,9 +154,20 @@ static const unsigned char cabinet_magic[] = { 'M', 'S', 'C', 'F', 0, 0, 0, 0 };
 
 /* ---------- reading */
 
+/* (a file is named without its folders: the log has the whole path) */
 int cabinet_fail(struct cabinet_import *import, const char *format, const char *detail)
 {
-	snprintf(import->error, (size_t)import->error_size, format, detail ? detail : "");
+	const char *name = detail ? detail : "";
+	const char *at;
+
+	if (detail && detail[0])
+		platform_log("import: %s", detail);
+	for (at = name; *at; at++)
+	{
+		if ((*at == '/' || *at == '\\') && at[1])
+			name = at + 1;
+	}
+	snprintf(import->error, (size_t)import->error_size, format, name);
 	return 0;
 }
 

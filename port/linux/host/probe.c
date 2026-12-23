@@ -116,7 +116,53 @@ static void fail(
 	finish(json, 1);
 }
 
-/* text into a JSON string's body: quotes, backslashes and controls escaped */
+/* how many bytes of well-formed UTF-8 start at text (2 to 4; 0: none, or a
+plain character): no overlong form, no surrogate, nothing past U+10FFFF */
+static long utf8_sequence(
+	unsigned char const *text)
+{
+	unsigned long code;
+	long length;
+	long index;
+
+	if (text[0] >= 0xC2 && text[0] <= 0xDF)
+	{
+		length = 2;
+		code = text[0] & 0x1Fu;
+	}
+	else if (text[0] >= 0xE0 && text[0] <= 0xEF)
+	{
+		length = 3;
+		code = text[0] & 0x0Fu;
+	}
+	else if (text[0] >= 0xF0 && text[0] <= 0xF4)
+	{
+		length = 4;
+		code = text[0] & 0x07u;
+	}
+	else
+	{
+		return 0;
+	}
+	for (index = 1; index < length; index++)
+	{
+		/* (a 0 ends the text: never read past it) */
+		if ((text[index] & 0xC0) != 0x80)
+			return 0;
+		code = (code << 6) | (text[index] & 0x3Fu);
+	}
+	if ((length == 3 && code < 0x800) || (length == 4 && code < 0x10000) || code > 0x10FFFF ||
+		(code >= 0xD800 && code <= 0xDFFF))
+	{
+		return 0;
+	}
+	return length;
+}
+
+/* text into a JSON string's body: quotes, backslashes and controls escaped.
+What is written is always UTF-8: a byte that is part of no well-formed
+character (a map's name is bytes, of no set encoding) is written as the
+escape of its own value */
 static long json_text(
 	char *out,
 	long size,
@@ -124,29 +170,40 @@ static long json_text(
 {
 	long used = 0;
 
-	for (; *text && used < size - 7; text++)
+	while (*text && used < size - 7)
 	{
 		unsigned char character = (unsigned char)*text;
+		long sequence = character >= 0x80 ? utf8_sequence((unsigned char const *)text) : 0;
 
 		if (character == '"' || character == '\\')
 		{
 			out[used++] = '\\';
 			out[used++] = (char)character;
+			text++;
 		}
-		else if (character < 0x20)
+		else if (character < 0x20 || (character >= 0x80 && !sequence))
 		{
 			used += snprintf(out + used, (size_t)(size - used), "\\u%04x", character);
+			text++;
+		}
+		else if (sequence)
+		{
+			memcpy(out + used, text, (size_t)sequence);
+			used += sequence;
+			text += sequence;
 		}
 		else
 		{
 			out[used++] = (char)character;
+			text++;
 		}
 	}
 	out[used] = 0;
 	return used;
 }
 
-/* the game's name (UTF-16, as the advertisement has it) as UTF-8 */
+/* the game's name (UTF-16, as the advertisement has it) as UTF-8: a pair of
+surrogates is one character, and half a pair is U+FFFD */
 static void utf8_name(
 	wchar_t const *name,
 	long length,
@@ -158,8 +215,18 @@ static void utf8_name(
 
 	for (index = 0; index < length && name[index] && used < size - 4; index++)
 	{
-		unsigned int code = (unsigned short)name[index];
+		unsigned long code = (unsigned short)name[index];
 
+		if (code >= 0xD800 && code <= 0xDBFF && index + 1 < length &&
+			(unsigned short)name[index + 1] >= 0xDC00 && (unsigned short)name[index + 1] <= 0xDFFF)
+		{
+			code = 0x10000 + ((code - 0xD800) << 10) + ((unsigned short)name[index + 1] - 0xDC00);
+			index++;
+		}
+		else if (code >= 0xD800 && code <= 0xDFFF)
+		{
+			code = 0xFFFD;
+		}
 		if (code < 0x80)
 		{
 			text[used++] = (char)code;
@@ -169,9 +236,16 @@ static void utf8_name(
 			text[used++] = (char)(0xC0 | (code >> 6));
 			text[used++] = (char)(0x80 | (code & 0x3F));
 		}
-		else
+		else if (code < 0x10000)
 		{
 			text[used++] = (char)(0xE0 | (code >> 12));
+			text[used++] = (char)(0x80 | ((code >> 6) & 0x3F));
+			text[used++] = (char)(0x80 | (code & 0x3F));
+		}
+		else
+		{
+			text[used++] = (char)(0xF0 | (code >> 18));
+			text[used++] = (char)(0x80 | ((code >> 12) & 0x3F));
 			text[used++] = (char)(0x80 | ((code >> 6) & 0x3F));
 			text[used++] = (char)(0x80 | (code & 0x3F));
 		}
@@ -192,10 +266,10 @@ static void report(
 {
 	char name[NUMBEROF(advertisement->game_name) * 3 + 1];
 	char escaped_name[sizeof(name) * 2];
-	char escaped_map[0x80 * 2];
+	char escaped_map[0x80 * 6 + 8];
 	char const *map = advertisement->map_name;
 	char const *cursor;
-	char json[1024];
+	char json[2048];
 
 	/* (the map's name, without its path: levels\test\bloodgulch\bloodgulch;
 	an MCC map's whole, mcc_maps\<package>\<level>, its package naming it) */
@@ -222,7 +296,7 @@ static void report(
 	/* (an MCC map's Steam Workshop item: fields older readers ignore) */
 	{
 		struct mcc_workshop_item item;
-		char escaped_title[MCC_WORKSHOP_TITLE_SIZE * 2];
+		char escaped_title[MCC_WORKSHOP_TITLE_SIZE * 6 + 8];
 		size_t length = strlen(json);
 
 		if (length > 1 && mcc_workshop_listing(advertisement->map_name, &item))

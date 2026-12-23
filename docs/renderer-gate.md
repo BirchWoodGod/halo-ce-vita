@@ -263,8 +263,7 @@ Linux, `--xvfb` gives every copy its own display.
 
 No CI job runs the pictures half now: GitHub's own runners have no maps, and
 the maps never go into a cache, an artifact or a download, so it runs by
-hand on a machine of ours that has them (the weekly workflow for it was
-removed while that self-hosted runner is parked; it is in git history). On
+hand on a machine that has them. On
 Linux, with Xvfb, Mesa's lavapipe and llvmpipe, and Python 3 with numpy and
 Pillow, bgfx on lavapipe against OpenGL on llvmpipe:
 

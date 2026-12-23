@@ -1,4 +1,4 @@
-# Audit round 2, Hunters on 03a_oldmombasa (BSP 0, where the mission plays e2): e2_cov_hunters0 (the pair) with its own
+# Hunters on 03a_oldmombasa (BSP 0, where the mission plays e2): e2_cov_hunters0 (the pair) with its own
 # order, the player (deathless, still) at e2_test 8 wu off, made known at 2 s; one Hunter SHOT dead at 12 s - the survivor's
 # pair-bond reaction (berserk, charge speed, melee), voices
 log on

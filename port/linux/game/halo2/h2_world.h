@@ -144,7 +144,7 @@ boolean h2_world_surface_below(float const point[3], float depth, float *height,
 	void const *lightmap_vertex[3], float *s, float *t, long *shader_tag);
 /* an atlas's texel at u, v as 0..1 rgb (the stored value); FALSE none */
 boolean h2_world_atlas_texel(short atlas, float u, float v, float rgb[3]);
-/* (h2/render-accuracy) whether a triangle's lightmap coordinates (u, v each,
+/* whether a triangle's lightmap coordinates (u, v each,
 0..1) are a per-vertex lit instance's (h2_level.c section_vertex_lit: three
 texels' centres of a 2 x 2 block) - its colour there its corners' texels
 interpolated */
