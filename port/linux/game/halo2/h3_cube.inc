@@ -219,11 +219,11 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	linear = malloc(top);
 	face = malloc(tw * bs * tw * bs * 4);
 	atlas = malloc(6 * side * side * 4);
-	/* (an MCC map's cube: not tiled, in its required page, each face's levels one after another and the faces in
-	D3D's order - the layout the water's cube reader takes for MCC's (bitmap_water_cube_write). Before, only the
-	360's tiled faces were read: on MCC's files no level cube was made, and every object fell back to the stand-in
-	reflection - the Spartan's armour brighter and patchier than on the 360's files. A shared resource is the 360's
-	alone) */
+	/* (an MCC map's cube: not tiled, in its required page, the six faces' top levels one after another in D3D's
+	order, then each smaller level's six. Read as each face with its levels behind it, a cube with smaller levels -
+	Last Resort's 64-pixel ones, Valhalla's 128-pixel ones - came out as a mosaic of faces and levels. Read so, their
+	faces are the 360's own, but for the second and third, which come the other way round from the 360's (which of the
+	two is right is open). A shared resource is the 360's alone) */
 	if (!h3_x360)
 	{
 		int k;
@@ -253,7 +253,7 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 
 		if (h3_x360 ? !have || !h3x_untile(bytes + start, have < tile ? have : tile, linear, across, across, block, block == 4 && bs == 1 ? 4 : 2) ||
 				!image_decode((unsigned short)format, fw, fw, linear, top, face) :
-			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * chain, chain, face))
+			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * mip_bytes((unsigned short)format, side, side), chain, face))
 		{
 			ok = FALSE;
 			break;
