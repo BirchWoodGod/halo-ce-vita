@@ -1940,6 +1940,7 @@ they were; its last A joins only the players in its quarters */
 
 enum
 {
+	SOUND_CURSOR = 1,
 	SOUND_ERROR = 4,
 };
 
@@ -3105,12 +3106,20 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer)
 			}
 			if (target->menu != NONE)
 			{
+				/* (the cursor's sound on a change of the choice, as the
+				menus' rows have it) */
+				if (lobby.pane != _pane_menu || lobby.menu_selected != target->menu)
+					ui_play_audio_feedback_sound(SOUND_CURSOR);
 				lobby.pane = _pane_menu;
 				lobby.menu_selected = target->menu;
 			}
 			else if (target->row != NONE)
 			{
-				lobby.pane = (short)(lobby.layout.columns == 2 && target->row >= lobby.red ? _pane_list_right : _pane_list);
+				short pane = (short)(lobby.layout.columns == 2 && target->row >= lobby.red ? _pane_list_right : _pane_list);
+
+				if (lobby.pane != pane || lobby.selected != target->row)
+					ui_play_audio_feedback_sound(SOUND_CURSOR);
+				lobby.pane = pane;
 				lobby.selected = target->row;
 			}
 			break;
