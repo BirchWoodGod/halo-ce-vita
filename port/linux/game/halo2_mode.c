@@ -127,8 +127,8 @@ static void halo2_mode_log_set(
 	if (asked)
 		platform_log("%s: the %s pick plays the %s files", game, value, found ? found : "?");
 	else
-		platform_log("%s: the bare %s id plays the %s files (MCC's first, when more than one set is here)", game, value,
-			found ? found : "?");
+		platform_log("%s: the bare %s id plays the %s files (the data folder's first, MCC's set first among them; "
+			"MCC's install only with none there)", game, value, found ? found : "?");
 }
 #endif
 

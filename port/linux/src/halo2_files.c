@@ -426,6 +426,15 @@ static const char *kind_set(int kind)
 	}
 }
 
+/* a set as players read it: "MCC", "Xbox", "Xbox 360" */
+static const char *kind_shown(int kind)
+{
+	const char *set = kind_set(kind);
+
+	return !set ? "other" : !strcmp(set, HALO2_FILES_SET_MCC) ? "MCC" : !strcmp(set, HALO2_FILES_SET_XBOX) ? "Xbox" :
+		"Xbox 360";
+}
+
 static int kind_is_mcc(int kind)
 {
 	return kind == CONTENT_MAP_KIND_HALO2_MCC || kind == CONTENT_MAP_KIND_HALO3_MCC;
@@ -527,8 +536,8 @@ static void search(int game, int set)
 			if (wanted != CONTENT_MAP_KIND_UNKNOWN && kind != wanted)
 			{
 				used = strlen(tried);
-				snprintf(tried + used, sizeof(tried) - used, "%s%s: %s's files, not %s's", used ? "; " : "", shown,
-					kind_set(kind), kind_set(wanted));
+				snprintf(tried + used, sizeof(tried) - used, "%s%s: the %s files, not the %s files", used ? "; " : "", shown,
+					kind_shown(kind), kind_shown(wanted));
 				continue;
 			}
 			score = kind == wanted ? 3 : kind_is_mcc(kind) ? 2 : 1;
@@ -903,6 +912,10 @@ void halo2_files_move_sets(const char *root)
 	int game, which;
 
 	if (!root || !root[0])
+		return;
+	/* (never on a dedicated server, whose data folder pinned servers and
+	other images share: it reads the older folders where they are) */
+	if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
 		return;
 	for (game = 0; game < 2; game++)
 	{
