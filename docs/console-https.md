@@ -151,11 +151,8 @@ its built-in pins and the backstop.
    first entry of `console_pins_keys` in
    `port/console/https/console_pins_key.h`, and the recovery key's into the
    second. Only these public halves go in the repository.
-3. In ChupathingyCE/command, add the private keys as Actions secrets, each
-   the whole PEM file's text:
-   - `CONSOLE_PINS_SIGNING_KEY` (the primary) in the environment `signing`;
-   - `CONSOLE_PINS_RECOVERY_KEY` (the recovery key) in the environment
-     `signing-recovery`.
+3. Give the private keys to the project's signing workflow, and to
+   nothing else.
 4. Keep both PEM files offline (two copies, apart). Delete every other
    copy.
 5. Run the Console pins workflow with `read_site` on, for the first

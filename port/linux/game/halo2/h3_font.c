@@ -7,7 +7,7 @@ font's characters unpacked into one texture (white, the glyphs' coverage its
 alpha), drawn as quads by h3_menu.c with Halo 3's metrics: each character's
 advance, bitmap origin, the font's ascent and descent and its kerning pairs.
 
-The file (worked out from the owner's disc; field names as the public
+The file (worked out from the retail maps; field names as the public
 TagTool's FontPackage.cs reads the same format, Halo Online's - read as a
 reference only, nothing taken from it):
 - header: version 0xC0000003, font count, 16 font entries of 12 bytes (font
@@ -526,7 +526,7 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 	return width * font_wide();
 }
 
-/* (round 25: the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
+/* (the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
 against ours at the same camera, fitted per row by correlating their column profiles: START SOLO GAME 1.072,
 CAMPAIGN 1.075, MATCHMAKING 1.062, CUSTOM GAMES 1.075, THEATER 1.050, Settings 1.092; FORGE 1.135 left out).
 Its cause - a scale in the font package or the text widgets - is not found: a STAND-IN, the glyphs and their

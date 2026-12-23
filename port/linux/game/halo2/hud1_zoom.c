@@ -5,19 +5,19 @@ port, Halo 2 and Halo 3 modes: a weapon's zoom (scope) as the two games show it 
 fast, how much, where the aim point sits, when the scope's overlay and the HUD's other parts come and go, when the
 first-person weapon goes and comes back. Halo CE never reaches this file (the engine's hooks are HALO2(...) lines).
 
-The rules (clean-room specs, round hud1, 2026-12-14):
-- spec h3/hud-zoom.md HZ-2 (one engine rule for both games): the magnification shown is not the tag's; the measured
+The rules (measured on the original games):
+- the magnification (one engine rule for both games): the magnification shown is not the tag's; the measured
   ratio tan(unzoomed) / tan(zoomed) by tag value 2 -> 2.164, 3.5 -> 3.851, 4 -> 4.410, 9 -> 9.971, 9.5 -> 10.527
   (ratio / tag 1.082, 1.100, 1.103, 1.108, 1.108), interpolated in the tag value between them (hud1_zoom_measured).
-- the view per level, absolute: Halo 2 (render.md RZ-2) vertical 50.29 deg unzoomed at any width (half tangent
+- the view per level, absolute: Halo 2 vertical 50.29 deg unzoomed at any width (half tangent
   0.46947) over the measured ratio - battle rifle / carbine 24.47 deg, sniper / beam level 1 13.90, level 2 5.11;
-  Halo 3 (HZ-2, HZ-6) the 16:9 picture's 43.50 deg high unzoomed (half tangent 0.3989) over the ratio - battle rifle
+  Halo 3 the 16:9 picture's 43.50 deg high unzoomed (half tangent 0.3989) over the ratio - battle rifle
   20.89, sniper 10.34 / 4.58 -; a screen narrower than 16:9 the non-widescreen picture's, measured at 5:4: 47 deg high
   (+-1.5, from object sizes; half tangent 0.4348), the same ratios.
-- the aim point (RZ-3, HZ-4): kept where the unzoomed view has it - the camera pitched up over the aim by
+- the aim point: kept where the unzoomed view has it - the camera pitched up over the aim by
   atan(k x the half tangent), Halo 2 k = tan(4.95 deg) / 0.46947 (0.092 of the height under the middle), Halo 3
-  k = 7/32 (0.109; this port's unzoomed rule, rfix2) -, so the picture zooms about the aim.
-- the timing, in updates from P, the update the zoom button goes down (RZ-8, HZ-5):
+  k = 7/32 (0.109; this port's unzoomed rule) -, so the picture zooms about the aim.
+- the timing, in updates from P, the update the zoom button goes down:
   Halo 2: zoom in - P+1 the weapon and the motion tracker gone, P+2 the scope (mask, label, marks), the view
     magnifying over ~5 updates as an S-curve (log magnification smoothstep from P+0.5 to P+5.5: the measured level
     1 -> 2 steps 3.85, 3.98, 4.63, 6.25, 8.80, 10.46, 10.53 fit within 0.04 of the log range); a step 1 -> 2 the
@@ -117,7 +117,7 @@ static boolean hud1_zoom_logging(void)
 	return on;
 }
 
-/* the magnification shown for a tag magnification (HZ-2's measured ratios, interpolated in the tag value; past the
+/* the magnification shown for a tag magnification (the measured ratios, interpolated in the tag value; past the
 ends the end's ratio over the tag) */
 real hud1_zoom_measured(real tag)
 {
@@ -254,7 +254,7 @@ static boolean hud1_zoom_player(short local_player_index, int *game)
 		hud1z[local_player_index].unit_index != NONE && hud1z[local_player_index].unit_index == player_control_get_unit_index(local_player_index);
 }
 
-/* the zoom level whose scope (mask, marks, label) is drawn now: NONE none. FALSE: not this round's (the caller's
+/* the zoom level whose scope (mask, marks, label) is drawn now: NONE none. FALSE: not this file's (the caller's
 own rule) */
 boolean hud1_zoom_scope_level(short local_player_index, short *level)
 {
@@ -275,7 +275,7 @@ boolean hud1_zoom_scope_level(short local_player_index, short *level)
 }
 
 /* whether the HUD is in its zoomed state (the motion tracker and the like hidden): Halo 2 from P+1 in and to P+1 out,
-Halo 3 P+2 both ways. FALSE: not this round's */
+Halo 3 P+2 both ways. FALSE: not this file's */
 boolean hud1_zoom_hud_zoomed(short local_player_index, boolean *zoomed)
 {
 	int game;
@@ -294,7 +294,7 @@ boolean hud1_zoom_hud_zoomed(short local_player_index, boolean *zoomed)
 }
 
 /* (first_person_weapons.c) whether the first-person weapon is drawn, and how far down it still is (0 in place, 1
-all the way down: raised back in after a zoom out). FALSE: not this round's */
+all the way down: raised back in after a zoom out). FALSE: not this file's */
 boolean hud1_zoom_weapon_shown(short local_player_index, boolean *shown, real *drop)
 {
 	int game;
@@ -323,7 +323,7 @@ boolean hud1_zoom_weapon_shown(short local_player_index, boolean *shown, real *d
 /* (h2_bugfix1.c h2_first_person_view, h3_frame.c h3_first_person_view) the first-person view while a zoom is on or
 moving: its half tangent (vertical) and the camera's pitch over the aim. unzoomed_half: the caller's half tangent of
 the view unzoomed, when it has one this frame (0: not - the last one kept stands); aspect: the view's width over
-height. FALSE: nothing to change (no zoom, not this round's) */
+height. FALSE: nothing to change (no zoom, not this file's) */
 boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspect, float *half, float *pitch)
 {
 	int game;
@@ -377,7 +377,7 @@ boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspe
 
 /* (interface.c) whether this game's own HUD draws a scope for the player's weapon - then the weapon tag's stand-in screen
 effect (mask, blur) is left off; where it does not (HUD off, the weapon's HUD missing, a Halo 3 weapon without scope
-items) the stand-in stays, as before this round */
+items) the stand-in stays, as before */
 boolean hud1_zoom_scope_owned(short local_player_index)
 {
 	boolean h3_hud1_weapon_has_scope(long weapon_index);
@@ -389,7 +389,7 @@ boolean hud1_zoom_scope_owned(short local_player_index)
 	return game == 2 || h3_hud1_weapon_has_scope(hud1z[local_player_index].weapon_index);
 }
 
-/* (hud.c's action prompt) whether a Halo 3 zoom hides it: no pickup prompt over a scope (HZ-8: retail shows none in
+/* (hud.c's action prompt) whether a Halo 3 zoom hides it: no pickup prompt over a scope (retail shows none in
 its zoomed frames) */
 boolean hud1_zoom_hides_prompt(short local_player_index)
 {

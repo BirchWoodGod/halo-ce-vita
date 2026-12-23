@@ -523,8 +523,8 @@ H2_ALIGN static long models_record_apply(struct models_load_context *c, struct m
 }
 
 /* the record the last make computed (models_load_record_write), kept in
-memory for the level's load in the same run: a direct level (DESIGN.md piece
-D) has no record file, the make's record is the one its makers apply. One
+memory for the level's load in the same run: a direct level
+has no record file, the make's record is the one its makers apply. One
 level's: the next make replaces it */
 static struct
 {

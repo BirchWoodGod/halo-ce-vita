@@ -69,7 +69,7 @@ struct material_template
 	signed char env_brightness, env_glancing_brightness;        /* values (V_PC, V_VC) */
 	unsigned char lightmap_type;
 	boolean blended;
-	/* (h2/render-accuracy: the base map's own scale - its vertex constant;
+	/* (the base map's own scale - its vertex constant;
 	rows without it the rule in h2_material_read) */
 	boolean own_base_scale;
 	signed char scale_base;
@@ -85,7 +85,7 @@ constant (its xyz; a value one component) */
 
 /* ---------- globals */
 
-/* (h2/render-accuracy) the specular mask of each opaque template's lightmap
+/* the specular mask of each opaque template's lightmap
 pass, its PC implementation (H2EK shader_templates\opaque\*: the lightmap
 pass each names; pixel_shaders_dx9\shaders_shader_passes_lightmap_*_0.psh,
 $lightmap_type 1-3: T1a = EXPAND(D1a) x T0a, then T1a x T0a again in the
@@ -124,10 +124,10 @@ static boolean template_listed(
 	return FALSE;
 }
 
-/* (pcmap.py and scalemap.py, ~/halo-test-out/h2materials/tools: each H2EK
+/* (pcmap.py and scalemap.py, private tools: each H2EK
 shader's parameters matched with the MCC map's constants, every shader of
 Zanzibar and shared.map the H2EK has) */
-/* (h2/render-accuracy, session 20: the rows with an own base scale (the
+/* (the rows with an own base scale (the
 last two fields) read their vertex constants as MCC lays them out - in the
 order the template's LOD0 passes name them (the H2EK's shader_templates\
 opaque\* and shader_passes\*: each implementation's vs constants, first
@@ -166,7 +166,7 @@ static struct material_template const material_templates[] =
 	spindle_grate shredded into tiny pieces. Its PC passes are
 	default_texture_zwrite_alphatest (vs constants detail, bump, base; its
 	texaccum twice the base times the detail) then old_lightmap_tangentspace:
-	the detail map 4 at constant 0, the bump 1, the base 2 - session 20) */
+	the detail map 4 at constant 0, the bump 1, the base 2) */
 	{ "tex_bump_alpha_test", 0, 3, 4, -1, -1, 1, 0, -1, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, FALSE, TRUE, 2 },
 	{ "tex_bump_alpha_test@old", 0, 3, -1, -1, -1, -1, -1, -1, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, FALSE },
 	{ "tex_bump_alpha_test_single_pass", 0, 2, 3, -1, -1, 0, 2, -1, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, FALSE, TRUE, 1 },
@@ -191,7 +191,7 @@ static struct material_template const material_templates[] =
 	Read as defaults they drew flat, no bump, no metal reflection) */
 	{ "tex_bump_env_illum", 0, 2, 3, -1, 4, 2, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	{ "tex_bump_env_illum@old", 0, 2, 3, -1, 4, -1, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE },
-	/* (h2/render-accuracy) tex_bump_env_illum_combined's constants are not
+	/* tex_bump_env_illum_combined's constants are not
 	tex_bump_env_combined's: its PC passes are default_texture_zwrite (vs
 	constants detail_map, base_map) then lightmap_env (bump_map, base_map),
 	so MCC's vertex constants run detail, base, bump - and its pixel
@@ -238,9 +238,9 @@ static struct material_template const material_templates[] =
 	{ "prt_lightmap@old", 0, 1, 2, -1, 3, 0, 3, -1, C_PC(1), C_PC(2), C_PC(0), C_PC(0), -1, -1, _h2_lightmap_type_default, FALSE },
 	{ "prt_simple_lm_emissive", 0, 1, 2, -1, 4, 1, 3, -1, C_PC(2), C_PC(3), C_PC(0), C_PC(0), -1, -1, _h2_lightmap_type_default, FALSE, TRUE, 0 },
 	{ "prt_simple_lm_emissive@old", 0, 1, 2, -1, 4, 0, 3, -1, C_PC(2), C_PC(3), C_PC(0), C_PC(0), -1, -1, _h2_lightmap_type_default, FALSE },
-	/* (round 3: every opaque template the MCC maps use, read off their
+	/* (every opaque template the MCC maps use, read off their
 	constants against the H2EK's parameters over all 40 maps -
-	~/halo-test-out/h2r03a/tools/pcmap_all.py, private. The self-illuminated
+	a private tool (pcmap_all.py). The self-illuminated
 	ones' glow map stays h2_level.c's (its illum paths); these give them
 	their bump map, detail scale and specular) */
 	/* bump, base, detail; glow map 3 */
@@ -298,7 +298,7 @@ static struct material_template const material_templates[] =
 	{ "tex_bump_env_illum_3_channel_occlusion_combined@old", 0, 1, -1, -1, 3, -1, -1, -1, C_PC(0), C_PC(1), C_PC(13), C_PC(14), -1, -1, _h2_lightmap_type_default, FALSE },
 	{ "tex_bump_dprs_env_illum", 0, 1, 2, -1, 3, 0, 2, -1, C_PC(0), C_PC(1), C_VC(8), C_VC(9), V_VC(10, 3), V_VC(11, 3), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	{ "tex_bump_dprs_env_illum@old", 0, 1, 2, -1, 3, -1, 2, -1, C_PC(0), C_PC(0), C_PC(5), C_PC(5), -1, -1, _h2_lightmap_type_default, FALSE },
-	/* (round 16: the blended terrains the multiplayer maps' ground uses -
+	/* (the blended terrains the multiplayer maps' ground uses -
 	read off their MCC constants against the H2EK's parameters, private
 	tools/tmpl_dump.py. tex_bump_detail_blend_detail: bump, base, blend
 	details 1 and 2, overlay detail (left out); scales bump 0, base 1,
@@ -386,7 +386,7 @@ H2_ALIGN static boolean illum_combined_old(void)
 #endif
 }
 
-/* (the templates whose reads session 20 made the H2EK's - their passes'
+/* (the templates whose reads follow the H2EK's - their passes'
 constant order, the maps their passes draw: the Vita and its null build,
 or HALO_H2_TEMPLATE_READS_OLD, keep the old rows) */
 H2_ALIGN static boolean template_reads_old(void)
@@ -508,7 +508,7 @@ H2_ALIGN static float material_value(unsigned long const *colours, long colour_c
 	return 1.0f;
 }
 
-/* (h2-mp1) the Xbox maps' vertex constants in MCC's order. The table above
+/* the Xbox maps' vertex constants in MCC's order. The table above
 was read off MCC's constants; the retail Xbox maps (build 02.09.27.09809)
 keep the same values in another order for most templates with a detail
 map - the details' scales first, then the base's, the bump's last, where
@@ -518,7 +518,7 @@ MCC 60 | 1 | 60 | 60 | 0 0 1 1) drew its grass detail once across the whole
 valley floor (giant blades) and its cliffs' overlay (coag_washere,
 tex_bump_detail_overlay) its sandstone detail at 1 where it is 60.
 Derived for every template by matching each shader's constants in the
-owner's Xbox maps against the same shader in MCC's (work/h2-mp1/tools/
+retail Xbox maps against the same shader in MCC's (a private tool,
 vc_solve.py, 21 maps: 12 multiplayer, 9 campaign). Each row: for MCC's
 constant k, the Xbox's index; where two Xbox constants always hold the
 same values (all 1 1) either is taken. Templates absent here read the
@@ -758,7 +758,7 @@ H2_ALIGN boolean h2_material_read(
 		p = h2_cache_at(cache, shader_address + 0x3E, 2);
 		type = p ? (short)(p[0] | p[1] << 8) : -1;
 		material->shader_specular_type = type >= 0 && type <= 3 ? (signed char)type : -1;
-		/* (h2/render-accuracy: its "lightmap specular brightness" after the
+		/* (its "lightmap specular brightness" after the
 		lightmap type - the H2EK's shader tag 0x44; Lockout's walls 0.1..0.6,
 		the objects' 1) */
 		p = h2_cache_at(cache, shader_address + 0x44, 4);
@@ -1009,7 +1009,7 @@ H2_ALIGN void h2_material_shader_write(
 	extension[7] = (unsigned char)(flags >> 8);
 	write_float(extension + 8, primary_aspect);
 	write_float(extension + 12, secondary_aspect);
-	/* (h2/render-accuracy: the shader's own lightmap specular brightness in
+	/* (the shader's own lightmap specular brightness in
 	the specular colour's top byte, times 64 - HALO_H2_SPECULAR_OLD's pass
 	reads the colour's rgb alone) */
 	if (material->lightmap_specular_brightness >= 0.0f)
@@ -1179,7 +1179,7 @@ H2_ALIGN void h2_material_model_detail_alpha_write(
 /* the glows Halo 2 colours by an animated function of the object's health
 (H2EK: its channel colours' functions of "health" - the map keeps one end):
 their colour whole, the amber of the fusion coils' channel B at full health
-(the owner's frames: amber H panels; whiter as they are hurt - the object's
+(captured frames: amber H panels; whiter as they are hurt - the object's
 change colour A, h2_level.c) */
 static struct
 {
@@ -1218,7 +1218,7 @@ H2_ALIGN boolean h2_material_glow_colour(
 
 /* (channel_a, b and c_color at the coil's full health: the first stops of
 their health functions in fusion_coil_core, little endian as a pixel
-constant: c is the H panels' amber the owner's frames show, a and b the
+constant: c is the H panels' amber captured frames show, a and b the
 plasma's blue-white) */
 H2_ALIGN boolean h2_material_plasma_illum_colours(
 	char const *shader_name,

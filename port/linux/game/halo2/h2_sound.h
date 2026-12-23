@@ -22,7 +22,7 @@ the thread fills in the background, the shortest first; Xbox ADPCM at the
 right format is copied as it lies in the dat.
 
 The tags are changed in memory, so nothing about them is in a cache file that
-another branch's converter makes, and a stand-in sound with no row is left
+another converter makes, and a stand-in sound with no row is left
 alone.
 */
 
@@ -137,7 +137,7 @@ none or it cannot be heard; *seconds its length */
 /* (h2_sound_play_on_object's object for a sound heard unspatialized) */
 #define H2_SOUND_UNSPATIALIZED (-2L)
 void h2_sound_radio_mark(char const *h2_name, long tag_index);
-/* (h2-sfx1) a script line played with a radio effect (radio_default_in/_out ...): the radio's static with it */
+/* a script line played with a radio effect (radio_default_in/_out ...): the radio's static with it */
 void h2_sound_radio_effect(char const *effect, real seconds);
 
 /* a Halo 2 sound played unspatialized - a radio line -: the sound, NONE if

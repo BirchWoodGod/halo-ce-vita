@@ -40,7 +40,7 @@ void platform_show_message(char const *title, char const *message);
 /* what a player is told when a join is given up */
 #define STUBBS_JOIN_FROM_STUBBS_MODE "Stubbs mode doesn't join online games yet. " \
 	"For two players on one screen, pick TWO PLAYER on the main menu."
-#define STUBBS_JOIN_FROM_HALO "This is a Stubbs the Zombie game. Halo can't join it."
+#define STUBBS_JOIN_FROM_HALO "This is a Stubbs the Zombie game. It can't be joined yet."
 
 /* the event scripts Stubbs's main menu names that its ui.map has no script
 for: Halo's main menu's ('multiplayer' moves Halo's backdrop camera), kept

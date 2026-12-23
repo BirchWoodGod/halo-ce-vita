@@ -5,7 +5,7 @@ Halo 2's animation graphs (model_animation_graph, 'jmad') made this engine's
 (model_animations, 'antr') for the player models (h2_animation.c), read from
 the player's own MCC maps.
 
-How MCC's Halo 2 keeps an animation (read from the owner's shared.map and
+How MCC's Halo 2 keeps an animation (read from the retail shared.map and
 checked frame by frame against the H2EK's source animations of the same
 names - the uncompressed codecs exactly, the keyframed ones at their keys):
 its tag data (its animation entry's data field, 0x28) holds a static codec

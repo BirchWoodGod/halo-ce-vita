@@ -32,7 +32,7 @@ checked allocator, whose free refuses what it did not give) */
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
-/* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
+/* (the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's
 make's: h2_build_heap.h; the desktop's PC tier as before) */
 #define H2_BUILD_HEAP_WRAP

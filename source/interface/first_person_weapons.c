@@ -832,7 +832,7 @@ void first_person_weapon_render_update(
 		{
 			boolean visible= director_get_perspective(render.local_player_index)==_director_perspective_first_person &&
 				player_control_get_zoom_level(render.local_player_index)==NONE &&
-				!mcc_skull_active(MCC_SKULL_BLIND); /* port: MCC's Blind skull (mcc_skulls.c) */ HALO2({ boolean hud1_zoom_weapon_shown(short, boolean *, real *); boolean hud1_shown; real hud1_drop; /* port (hud1): a Halo 2 / Halo 3 zoom's timing - the weapon goes after the press and comes back raised after a zoom out (hud1_zoom.c) */ if (hud1_zoom_weapon_shown(render.local_player_index, &hud1_shown, &hud1_drop)) visible= director_get_perspective(render.local_player_index)==_director_perspective_first_person && hud1_shown && !mcc_skull_active(MCC_SKULL_BLIND); })
+				!mcc_skull_active(MCC_SKULL_BLIND); /* port: MCC's Blind skull (mcc_skulls.c) */ HALO2({ boolean hud1_zoom_weapon_shown(short, boolean *, real *); boolean hud1_shown; real hud1_drop; /* port: a Halo 2 / Halo 3 zoom's timing - the weapon goes after the press and comes back raised after a zoom out (hud1_zoom.c) */ if (hud1_zoom_weapon_shown(render.local_player_index, &hud1_shown, &hud1_drop)) visible= director_get_perspective(render.local_player_index)==_director_perspective_first_person && hud1_shown && !mcc_skull_active(MCC_SKULL_BLIND); })
 
 			first_person_weapon_set_visibility(render.local_player_index, visible);
 			if (first_person_weapon->visible)
@@ -2709,12 +2709,12 @@ void halo2_first_person_offset(
 	real_vector3d left;
 	short node_index;
 
-	/* (rfix2) Halo 3: the weapon held along the aim - the camera is turned up
+	/* Halo 3: the weapon held along the aim - the camera is turned up
 	over it (h3_frame.c's h3_first_person_view): the pose turned back down by
 	as much about the camera */
 	{
 		boolean halo3_mode_active(void);
-		float halo2_first_person_view_pitch(short local_player_index);   /* (h2-bugfix1: Halo 2's too, h2_bugfix1.c) */
+		float halo2_first_person_view_pitch(short local_player_index);   /* (Halo 2's too, h2_bugfix1.c) */
 		real pitch= halo2_first_person_view_pitch(render.local_player_index);
 
 		if (pitch!=0.0f)
@@ -2753,9 +2753,9 @@ void halo2_first_person_offset(
 		}
 	}
 
-	/* (hud1) a zoom out's raise: the arms and weapon brought back up from below the view over the updates after it
-	comes back (hud1_zoom.c; spec h2/render.md RZ-8, h3/hud-zoom.md HZ-5) - 0.15 world units down at its start
-	(INFERRED: the specs say "raised in from below", not how far) */
+	/* a zoom out's raise: the arms and weapon brought back up from below the view over the updates after it
+	comes back (hud1_zoom.c; both games) - 0.15 world units down at its start
+	(inferred: the games show it raised in from below, not how far) */
 	{
 		boolean hud1_zoom_weapon_shown(short local_player_index, boolean *shown, real *drop);
 		boolean shown;
@@ -2772,7 +2772,7 @@ void halo2_first_person_offset(
 		}
 	}
 
-	/* (rfix2) Halo 3: the view of the arms and weapon is from the graph's
+	/* Halo 3: the view of the arms and weapon is from the graph's
 	"camera control" node (h3_weapons.c keeps it, past the model's nodes):
 	the pose is moved so that node lies on the camera (render.camera),
 	wherever the animation holds it. Only with HALO_H3_FP_CAMERA_CONTROL=1

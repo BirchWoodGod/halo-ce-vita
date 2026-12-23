@@ -690,7 +690,7 @@ derive arena and the C heap in use - and logs the most it held, of each,
 when and in what phase of the make (h2_level.c's phase marks); and the most
 of the make's own: less what it gives back when the heap has none (the
 kept chunks, h2_cache.c; the sections made ahead, h2_level.c). One
-instrument for every lane's peak. HALO_H2_PEAK_SAMPLE=2: and at each new
+instrument for every peak. HALO_H2_PEAK_SAMPLE=2: and at each new
 most of the make's own (1 MB past the last), who holds it - the build's heap's live
 allocations by their callers (with HALO_H2_BUILD_HEAP_TRACE=1) and the C
 heap's (with HALO_HEAP_CENSUS=1): the last pair logged is the peak's. The
@@ -1496,7 +1496,7 @@ void h2_derive_heap_begin(long room_mb, long reserve_mb, long block_mb)
 	/* (one budget: what the system has free now, the build's blocks given
 	back - the arena takes no more than leaves DERIVE_HEAP_PLAY_MB free for
 	the play, and reserves no more than leaves DERIVE_HEAP_SPARE_MB; on the
-	owner's Vita, Zanzibar's 24 MB reserve left the kernel 0 KB free) */
+	test Vita, Zanzibar's 24 MB reserve left the kernel 0 KB free) */
 	/* (the contiguous main memory - 26 MB the play never takes, block_get's
 	first - counts in full beside it, its blocks given whole megabytes) */
 	{
@@ -1517,7 +1517,7 @@ void h2_derive_heap_begin(long room_mb, long reserve_mb, long block_mb)
 	h->limit_mb = room_mb > 0 ? room_mb : 0;
 	h->small_block_bytes = (unsigned long)(block_mb > 0 ? block_mb : 8) * 1024UL * 1024UL;
 	/* (an allocation of DERIVE_HEAP_LARGE_BYTES or more a block of its own:
-	an 8 MB one fit no 8 MB block - NO ROOM on the owner's Vita, Zanzibar) */
+	an 8 MB one fit no 8 MB block - NO ROOM on a Vita, Zanzibar) */
 	h->large_from = DERIVE_HEAP_LARGE_BYTES;
 	h->owner_count = 0;
 	h->failures = 0;

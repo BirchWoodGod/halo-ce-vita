@@ -87,7 +87,7 @@ static float style_sample(unsigned char const *samples, int stride, float fracti
 
 /* ---------- public code */
 
-/* (perf/ce-floor-2, h2_particle_styles.h) */
+/* (h2_particle_styles.h) */
 int h2_particle_children_written;
 int h2_particle_styles_written;
 
@@ -351,7 +351,7 @@ float h2_particle_style_size_scale(void)
 	return scale > 0.0f ? scale : 1.0f;
 }
 
-/* (h2-sfx1, h2/effects.md H2EF-2) a Halo 2 particle drawn with its own
+/* a Halo 2 particle drawn with its own
 colour, alpha and size over its life - the samples h2_effects.c wrote from
 its emitter's and particle's functions of its age (the 03a fires' dark
 smoke: dark, fading in and out, where it was drawn white and opaque: this
@@ -390,7 +390,7 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
 		char const *z = getenv("HALO_H2_PARTICLE_LIFE_SIZE");
 
-		/* (audit L2: case and the usual words) */
+		/* (case and the usual words) */
 		if (!v || !*v)
 			mode = 3;
 		else if (!strcasecmp(v, "all"))
