@@ -162,6 +162,35 @@ struct h3c_species
 	char section_names[H3C_DAMAGE_REGIONS][32];
 };
 
+/* each made biped's own melee damage, as its Halo 3 biped names it (the unit's melee damage effect's lower bound and
+upper pair), kept while the level is loaded: an AI's strike asks for it (h3_spec_ai3.c). Begun again
+with each level's characters */
+static struct
+{
+	char name[64];
+	float damage[3];
+} h3c_melee[64];
+static long h3c_melee_count;
+
+boolean h3_characters_melee_damage(char const *biped_tag_name, float *damage)
+{
+	long k;
+
+	if (!biped_tag_name || strncmp(biped_tag_name, "h3\\characters\\", 14))
+		return FALSE;
+	for (k = 0; k < h3c_melee_count; k++)
+	{
+		if (!strcmp(h3c_melee[k].name, biped_tag_name + 14))
+		{
+			damage[0] = h3c_melee[k].damage[0];
+			damage[1] = h3c_melee[k].damage[1];
+			damage[2] = h3c_melee[k].damage[2];
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* a unit in a model variant */
 struct h3c_biped
 {
@@ -1138,6 +1167,25 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 	platform_log("h3 characters: %s (%s): %ld nodes, %ld markers, look '%s', pill %.2f/%.2f radius %.2f, camera %.2f/%.2f", biped->name,
 		path, biped->model.node_count, biped->model.marker_count, look, biped->standing, biped->crouching, biped->radius,
 		biped->camera_standing, biped->camera_crouching);
+	/* (its unit's melee damage effect, bipd 0x1A8 - the Hunter's cannon reads the same field, h3_weapons.c; ODST's
+	layout is not known here) */
+	if (!h3c_odst() && h3c_melee_count < (long)NUMBEROF(h3c_melee))
+	{
+		float hit[4];
+		unsigned long flags;
+		long jpt = h3_cache_reference(cache, bt.address + 0x1A8);
+
+		if (h3w_damage_read(cache, jpt, hit, &flags, NULL, 0) && hit[2] > 0.0f)
+		{
+			snprintf(h3c_melee[h3c_melee_count].name, sizeof(h3c_melee[h3c_melee_count].name), "%s", biped->name);
+			h3c_melee[h3c_melee_count].damage[0] = hit[0];
+			h3c_melee[h3c_melee_count].damage[1] = hit[1];
+			h3c_melee[h3c_melee_count].damage[2] = hit[2];
+			h3c_melee_count++;
+			platform_log("h3 characters: %s: its own melee damage %s: %.1f, %.1f..%.1f", biped->name, h3_cache_tag_name(cache, jpt),
+				hit[0], hit[1], hit[2]);
+		}
+	}
 	h3c.bipeds[h3c.biped_count] = biped;
 	return h3c.biped_count++;
 
@@ -1542,6 +1590,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	unsigned long long started = vita_host_time_us();
 
 	h3c_free();
+	h3c_melee_count = 0;
 	/* (the falling damage's, every level's: h3c_falling_write) */
 	h3c_falling_cache = cache;
 	h3c_falling_kit = scene_pack_find(kit, 'matg', "globals\\globals");
