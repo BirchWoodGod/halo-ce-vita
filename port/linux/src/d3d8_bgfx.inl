@@ -8984,11 +8984,16 @@ A note still there at the next start says the last one crashed, hung or
 looped before it got going: a driver that refused a pipeline, a GPU fault, a
 swap chain that never presented (#1046) or that was made again and again
 (#2206). That backend is written into a record (bgfx-failed.txt) and left
-out, and the start goes on to the next one (bg_initialize: on Windows the
-one display.renderer names, then the rest of Direct3D 12, Vulkan and
-Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path). One in
-the record stays out at later starts too, rather than looping again every
-other start, and each of those starts asks again whether to try it
+out of this start, which goes on to the next one (bg_initialize: on Windows
+the one display.renderer names, then the rest of Direct3D 12, Vulkan and
+Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path).
+The first time, the next start tries it again with no question: one start
+closed early (a crash elsewhere, the game killed, a player who quit too
+soon) is no backend that doesn't work, and leaving it out for good after
+one would move a player off a Vulkan that works (#2989). A note found again
+before it got going leaves it out at later starts too
+(bgfx_backend_order.h's bg_record_after_note), rather than looping again
+every other start, and each of those starts asks again whether to try it
 (platform_offer_renderer: Try again). Any write of display.renderer, a pick
 on the RENDERER row of any renderer, OpenGL's included, takes the record
 away (sdl_platform.c, config_renderer_written), and so does a record made
@@ -9048,14 +9053,15 @@ static int bg_backend_now(void)
 #endif
 }
 
-/* the backends the record holds. A record made under another renderer
-setting than the one the game has now is dropped: the player picked a
-renderer since */
-static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
+/* the backends the record holds, each's place in it (bgfx_backend_order.h's
+_bg_record_once or _bg_record_left_out). A record made under another
+renderer setting than the one the game has now is dropped: the player
+picked a renderer since */
+static void bg_failed_read(int failed[NUMBER_OF_BG_BACKENDS])
 {
 	char path[1024], line[128], setting[96] = "";
 	FILE *file;
-	int backend;
+	int backend, state;
 
 	memset(failed, 0, NUMBER_OF_BG_BACKENDS * sizeof(*failed));
 	bg_failed_path(path, sizeof(path));
@@ -9066,11 +9072,8 @@ static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
 		line[strcspn(line, "\r\n")] = '\0';
 		if (strncmp(line, "renderer ", 9) == 0)
 			snprintf(setting, sizeof(setting), "%s", line + 9);
-		for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
-		{
-			if (strcmp(line, bg_backend_words[backend]) == 0)
-				failed[backend] = TRUE;
-		}
+		else if ((state = bg_record_line(line, bg_backend_words, &backend)) != _bg_record_none)
+			failed[backend] = state;
 	}
 	fclose(file);
 	if (strcmp(setting, config_string("display.renderer")) != 0)
@@ -9083,7 +9086,7 @@ static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
 
 /* the record written (on the disk at once: the start that follows may be
 one that resets the computer's graphics), or taken away when it holds none */
-static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
+static void bg_failed_write(const int failed[NUMBER_OF_BG_BACKENDS])
 {
 	char path[1024];
 	FILE *file;
@@ -9102,8 +9105,8 @@ static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
 	fprintf(file, "renderer %s\n", config_string("display.renderer"));
 	for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
 	{
-		if (failed[backend])
-			fprintf(file, "%s\n", bg_backend_words[backend]);
+		if (failed[backend] != _bg_record_none)
+			fprintf(file, "%s%s\n", failed[backend] == _bg_record_once ? "once " : "", bg_backend_words[backend]);
 	}
 	if (fflush(file) == 0)
 		posix_sync(fileno(file));
@@ -9114,14 +9117,14 @@ static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
 try it again */
 static void bg_failed_forget(int backend)
 {
-	BOOL failed[NUMBER_OF_BG_BACKENDS];
+	int failed[NUMBER_OF_BG_BACKENDS];
 
 	if (backend < 0 || !bg_start_note_wanted())
 		return;
 	bg_failed_read(failed);
-	if (!failed[backend])
+	if (failed[backend] == _bg_record_none)
 		return;
-	failed[backend] = FALSE;
+	failed[backend] = _bg_record_none;
 	bg_failed_write(failed);
 }
 
@@ -9295,7 +9298,7 @@ extern int bgfx_vk_swapchains_made;
 
 static void bg_swap_chain_check(void)
 {
-	static int allowed, seen;
+	static int allowed, seen, say_at = 1;
 	int unasked;
 
 	if (!bg_vulkan)
@@ -9311,9 +9314,18 @@ static void bg_swap_chain_check(void)
 		allowed += unasked;
 		return;
 	}
+	/* (for a report: the driver kept asking for a new swap chain, which also
+	keeps the first map from drawing steadily, so the note stays; #2989) */
+	if (unasked >= say_at && unasked <= BG_START_SWAP_CHAINS)
+	{
+		platform_log("bgfx: Vulkan made the swap chain again by itself, %d times the game did not ask for before the "
+			"first map drew steadily (more than %d end the start)", unasked, BG_START_SWAP_CHAINS);
+		say_at = unasked < 10 ? 10 : unasked + 10;
+	}
 	if (unasked <= BG_START_SWAP_CHAINS)
 		return;
 	allowed += unasked;
+	say_at = 1;
 	platform_log_durable(TRUE);
 	if (bg.swap_hdr10 && !bg.hdr10_refused)
 	{
@@ -10979,8 +10991,8 @@ static BOOL bg_initialize(void)
 				BGFX_RENDERER_TYPE_OPENGL
 			};
 			const char *renderer = config_string("display.renderer");
-			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
-			int chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
+			BOOL noting = bg_start_note_wanted();
+			int failed[NUMBER_OF_BG_BACKENDS], chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
 #ifdef _WIN32
 			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
@@ -11022,15 +11034,24 @@ static BOOL bg_initialize(void)
 				instance can hang too) */
 				if (noting && bg_last_start_failed(backend))
 				{
-					failed[backend] = TRUE;
+					/* (the first time, this start only and no question: one start
+					closed early is not a backend that does not work, #2989) */
+					failed[backend] = bg_record_after_note(failed[backend]);
 					bg_failed_write(failed);
+					if (failed[backend] == _bg_record_once)
+					{
+						platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
+							"so %s for this start; the next start tries %s again, and leaves it out if it does that "
+							"again", name, next, name);
+						continue;
+					}
 					offered = backend;
 					platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
-						"so %s for this start; %s is left out until it is tried again or a renderer is picked on the "
-						"RENDERER row", name, next, name);
+						"again, so %s for this start; %s is left out until it is tried again or a renderer is picked "
+						"on the RENDERER row", name, next, name);
 					continue;
 				}
-				if (failed[backend])
+				if (failed[backend] == _bg_record_left_out)
 				{
 					platform_log("bgfx: %s is left out (an earlier start of it did not get going), so %s for this start; "
 						"Try again in the question, or a renderer picked on the RENDERER row, tries it again", name,
