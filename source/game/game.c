@@ -1366,6 +1366,10 @@ static unsigned long game_loading_screen_hold_milliseconds(
 
 	if (!config_boolean("display.loading_screen") || !_stricmp(tag_name_strip_path(map_name), "ui"))
 		return 0;
+	/* port: Halo 2 mode's main menu is its own map (main_load_ui_scenario), not ui: held for none either, as Halo 2
+	loads its main menu between games with no wait (else three holds, one for each of its precaches, about 12 s of
+	black after a network game) */
+	HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\ui\\ui"))) return 0;)
 #ifdef HALO_GAME_BROWSER
 	{ boolean dedicated_server_active(void);
 	  boolean probe_active(void);

@@ -224,6 +224,22 @@ def test_each_game_has_its_own_report():
     assert "H2_PCR_STALE_MILLISECONDS" in up[:up.index("\n}\n")]
 
 
+def test_the_main_menu_between_games_has_no_held_loading_screen():
+    # (a network game's end loads Halo 2's main menu - its own map, not ui -
+    # with three precaches, each held for the multiplayer wait: about 12 s of
+    # black before the lobby. It is the main menu's map, held for none, and
+    # only in the mode)
+    game = read(ROOT / "source" / "game" / "game.c")
+    hold = game[game.index("static unsigned long game_loading_screen_hold_milliseconds(\n\tchar const *map_name)\n{"):]
+    hold = hold[:hold.index("\n}\n")]
+    ui = hold.index('!_stricmp(tag_name_strip_path(map_name), "ui")')
+    shell = hold.index('HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\\\ui\\\\ui"))) return 0;)')
+    assert ui < shell < hold.index('config_real("display.loading_screen_multiplayer_seconds")')
+    menu = read(ROOT / "source" / "main" / "main.c")
+    load = menu[menu.index("void main_load_ui_scenario(\n\tboolean precache_resources)\n{"):]
+    assert 'game_precache_new_map(HALO2_SHELL_MAP("levels\\\\ui\\\\ui"), TRUE);' in load[:load.index("\n}\n")]
+
+
 def test_quit_goes_back_to_the_game_picker():
     # (Halo 2 mode's main menu has no hub behind it: its QUIT starts the game
     # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
