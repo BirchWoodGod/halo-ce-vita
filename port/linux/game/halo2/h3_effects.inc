@@ -3427,9 +3427,10 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				if (length > 0.0f && h3fx_light_on() && h3fx_blend(h3fx_system_blend(v + 4)) == 3 && h3fx_knob("HALO_H3_FX_VOLUME_PROFILES"))
 				{
 					enum { PROFILES = 8 };
-					float thick[PROFILES], shares[PROFILES][3], fill = length / thickness, offset;
+					float thick[PROFILES], shares[PROFILES][3], fill = length / thickness, offset, spacing, thickest = 0.0f;
 					struct h2fx_function f;
 					long profiles = (long)(2.0f * fill + 0.5f), p, s, i, drawn = 0;
+					boolean strung;
 
 					profiles = profiles < 3 ? 3 : profiles > PROFILES ? PROFILES : profiles;
 					/* (closer than a thickness: the light of that many) */
@@ -3437,7 +3438,16 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					h3fx_property_read(v + 0x6C, &f);
 					offset = f.present ? h2fx_scalar(&f, 0.5f, 0.5f, 0.0f) : 0.0f;
 					h3fx_volume_profiles(v, &light, profiles, thick, shares);
-					sheet = h3fx_system_sheet(build, v + 4, 0, 0.0f, &blend);
+					for (p = 0; p < profiles; p++)
+						thickest = thick[p] > thickest ? thick[p] : thickest;
+					/* (a volume many times longer than it is thick - the spike grenade's fragments' streaks, 0.5 long and
+					0.01 thick - has its profiles far further apart than their size: drawn as round glows they were a row of
+					dots. Halo 3 draws a volume's profiles close enough to make one streak, so each stretch of it is drawn
+					here as a strip along the volume, as a beam's pieces are: as thick as its thickest profile and a stretch
+					long, the stretches end to end. HALO_H3_FX_VOLUME_STRIPS=0: round glows, as before) */
+					spacing = length / (float)profiles;
+					strung = thickest > 0.0f && spacing > 2.0f * thickest && h3fx_knob("HALO_H3_FX_VOLUME_STRIPS");
+					sheet = h3fx_system_sheet(build, v + 4, 0, strung ? (thickest / spacing < 1.0f ? thickest / spacing : 1.0f) : 0.0f, &blend);
 					h3fx_sheet_gain_set(NULL, FALSE);
 					for (p = 0; p < profiles && sheet != NONE; p++)
 					{
@@ -3450,6 +3460,14 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						m->offset[0] = offset + ((float)p + 0.5f) * length / (float)profiles;
 						m->spins = TRUE;
 						m->attached = TRUE;
+						if (strung)
+						{
+							/* (a stretch of it, along its location's forward) */
+							m->orientation = 1;
+							m->velocity[0] = m->velocity[1] = 0.001f;
+							m->radius[0] = m->radius[1] = 0.5f * spacing;
+							m->spins = FALSE;
+						}
 						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 							for (i = 0; i < 3; i++)
 								m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[p][i] * fill);
@@ -3457,9 +3475,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						drawn++;
 					}
 					if (h3fx.debug)
-						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles, %ld "
+						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles%s, %ld "
 							"layers, fill %.2f, life %.2f", h3_cache_tag_name(cache, tag), n, length, offset, thick[0], thick[profiles - 1], drawn,
-							profiles, light.layers, fill, held);
+							profiles, strung ? " as strips" : "", light.layers, fill, held);
 					if (drawn > 0)
 					{
 						h3fx.volumes_made++;
