@@ -4914,7 +4914,7 @@ H2_ALIGN static void h3fx_vehicle_guns(struct build *build)
 		unsigned long barrels, effects;
 		char name[128];
 
-		if (!k->gun || h3v_made[g].weapon == NONE || !h3_cache_tag_get(cache, h3v_made[g].weapon, &t) ||
+		if ((!k->gun && !h3v_made[g].own_gun) || h3v_made[g].weapon == NONE || !h3_cache_tag_get(cache, h3v_made[g].weapon, &t) ||
 			!h3_cache_block(cache, t.address + H3W_WEAP_BARRELS_H3, H3W_BARREL_SIZE, &barrel_count, &barrels) || barrel_count < 1)
 			continue;
 		if (h3_cache_block(cache, barrels + H3W_FIRING_EFFECTS, H3W_FIRING_EFFECT_SIZE, &effect_count, &effects) && effect_count > 0)

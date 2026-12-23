@@ -190,6 +190,7 @@ struct h3v_vehicle
 	unsigned long flags;
 	float flip[2];
 	long weapon;                /* the gun's weap (NONE none) */
+	boolean own_gun;            /* (h2v_vehicle's) a gun of its own: its effects in its own gun's places */
 };
 
 /* ---------- private code: helpers */
@@ -1142,12 +1143,18 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	{
 		primary = h3_cache_read16(cache, triggers + 8);
 		secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SECONDARY_BARREL);
-		/* (a second trigger's own barrel - the Banshee's bomb, the Hornet's missiles - only with
-		HALO_H3_VEHICLE_SECOND_TRIGGER=1: made, their bomb tags leave the level's equipment and
-		grenades unmade and the hosted game never starts) */
-		if (trigger_count > 1 && secondary == NONE && getenv("HALO_H3_VEHICLE_SECOND_TRIGGER") &&
-			atoi(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER")))
+		/* (a second trigger's own barrel: the Banshee's bomb, the Hornet's missiles;
+		HALO_H3_VEHICLE_SECOND_TRIGGER=0: none, as before) */
+		if (trigger_count > 1 && secondary == NONE &&
+			!(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER") && !atoi(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER"))))
+		{
 			secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SIZE + 8);
+			/* (its bomb is a second trigger on its gun: a gun of its own, the stand-in's
+			copied - the stand-in's is the other vehicles' too) */
+			if (secondary >= 0 && secondary < count && secondary != (primary >= 0 && primary < count ? primary : 0) &&
+				!h2v_kinds[v->kind].gun && !getenv("HALO_H2_NO_SECOND_TRIGGER") && strcmp(h2v_kinds[v->kind].base, "vehicles\\scorpion\\scorpion_mp"))
+				v->own_gun = h3->own_gun = TRUE;
+		}
 	}
 	if (primary < 0 || primary >= count)
 		primary = 0;
@@ -1190,8 +1197,8 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 				v->gun_damage[1] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 4);
 				v->gun_damage[2] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 8);
 			}
-			/* (a gun of its own, h2v_kinds: the damage table's multipliers) */
-			if (h2v_kinds[v->kind].gun)
+			/* (a gun of its own: the damage table's multipliers) */
+			if (h2v_gun_own(v))
 			{
 				struct h3w_jpt j;
 

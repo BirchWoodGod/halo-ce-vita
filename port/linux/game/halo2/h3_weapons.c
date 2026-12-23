@@ -119,8 +119,7 @@ enum
 	spew time: Halo 2's trigger's order; its charging and discharging
 	effects follow, 0x30 and 0x64, and a trigger is 0x90 long - read at
 	0x30, a second trigger was garbage: the Banshee's bomb trigger and the
-	Hornet's missile trigger, both primary barrel 1, read as barrel 0;
-	h3_vehicles.c takes that barrel only on request) */
+	Hornet's missile trigger, both primary barrel 1, read as barrel 0) */
 	H3W_TRIGGER_SIZE = 0x90,
 	H3W_TRIGGER_SECONDARY_BARREL = 0xA,
 	H3W_TRIGGER_CHARGING_TIME = 0x1C,
