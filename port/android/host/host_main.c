@@ -270,8 +270,7 @@ static void *game_main(void *unused)
 	share_save_tree(save_root);
 	if (!directory_has_maps(data_root))
 	{
-		host_fatal("The Halo game data was not found.\n\nCopy the maps folder of an Xbox disc of Halo "
-			"into\n%s/assets_halo\nor import it from the launcher screen.", data_root);
+		host_fatal("Chupathingy needs your Halo maps. Import them from the launcher.");
 	}
 
 	environment_set(&environment, "HOME", save_root);
@@ -341,11 +340,8 @@ static void *game_main(void *unused)
 			fclose(report);
 		/* (and the app, at its next start, offers the 64-bit build while
 		this file is there: LauncherActivity.java) */
-		host_fatal("The game cannot start: the memory it needs at 0x80000000 is taken by Android's "
-			"Java runtime on this device.\n\nThe 64-bit build (chupathingyce-android64 on the release page) "
-			"needs no fixed address: open the app again to install it over this one, keeping your data and "
-			"saves. Restarting the device may also help.\n\nThe memory map is in memory_map.txt in\n%s",
-			data_root);
+		host_fatal("Chupathingy can't start on this device. Open the app again to install the 64-bit build. "
+			"Your saves are kept.");
 	}
 	/* (a start that works: the 64-bit build is no longer offered) */
 	{

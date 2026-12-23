@@ -215,7 +215,7 @@ public final class TouchControls extends View implements SensorEventListener, In
         sensitivity = preferences.getFloat("look-sensitivity", sensitivity > 0 ? sensitivity : 1f);
         if (!Float.isFinite(sensitivity) || sensitivity < 0.25f || sensitivity > 4f) sensitivity = 1f;
         setFocusable(false);
-        setContentDescription("Halo touch controller");
+        setContentDescription("Chupathingy touch controls");
         setOnApplyWindowInsetsListener((view, insets) -> {
             insetLeft = insets.getSystemWindowInsetLeft();
             insetRight = insets.getSystemWindowInsetRight();

@@ -625,7 +625,7 @@ final class Updater {
         new AlertDialog.Builder(activity)
             .setTitle("Chupathingy: new version")
             .setMessage("Chupathingy " + latest + " is out. You have " + BuildConfig.HALO_VERSION
-                + ".\n\nUpdate now? The game closes and starts the new version.")
+                + ".\n\nUpdate now? Chupathingy will restart.")
             .setCancelable(false)
             .setPositiveButton("Yes", (dialog, which) -> update(activity, latest, BuildConfig.HALO_UPDATE_ASSET, feed))
             .setNegativeButton("No", null)
@@ -636,8 +636,7 @@ final class Updater {
     private static void confirmNever(Activity activity) {
         new AlertDialog.Builder(activity)
             .setTitle("Chupathingy: new version")
-            .setMessage("Stop asking about new versions?\n\nTo ask again, set auto = true in the [update] section "
-                + "of config.toml.")
+            .setMessage("Stop asking about new versions?\n\nTurn Check for Updates back on in Settings to ask again.")
             .setCancelable(false)
             .setPositiveButton("Yes", (dialog, which) -> {
                 File config = configFile(activity);
@@ -724,7 +723,7 @@ final class Updater {
                     progress.dismiss();
                     new AlertDialog.Builder(activity)
                         .setTitle("Chupathingy: new version")
-                        .setMessage("The update failed:\n\n" + e.getMessage())
+                        .setMessage("The update failed. Get it from the release page.")
                         .setPositiveButton("OK", null)
                         .show();
                 });
