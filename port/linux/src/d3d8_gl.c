@@ -10648,6 +10648,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform float effects_bloom;\n"     /* (the effects' bloom scale) */
 		"uniform sampler2D particles;\n"     /* (the frame after the particles and contrails) */
 		"uniform int has_particles;\n"
+		"uniform float effects_bloom_all;\n" /* (1: everything drawn after the effects' mark blooms past white) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10787,6 +10788,11 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		a test) the older rule: what the particles added, times effects_bloom more) */
 		"		vec3 u = max(s + effects, vec3(0.0));\n"
 		"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
+		/* (only where a Halo 3 level's particles were drawn - the alpha they added to the frame's -, not on a level's own
+		added surface among the effects: Construct's lift beam bloomed three times over, a white column.
+		effects_bloom_all (HALO_H3_EFFECTS_BLOOM_ALL=1): everywhere, as before) */
+		"		if (effects_bloom_all < 0.5)\n"
+		"			extra *= clamp(texelFetch(frame, ivec2(gl_FragCoord.xy), 0).a - texelFetch(before, ivec2(gl_FragCoord.xy), 0).a, 0.0, 1.0);\n"
 		"		if (has_particles != 0)\n"
 		"		{\n"
 		"			vec3 flash = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
@@ -11149,6 +11155,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 	glBindSampler(4, h3_frame_state.nearest);
 	glUniform1i(glGetUniformLocation(program, "has_particles"), h3_frame_state.before_valid && h3_frame_state.particles_valid);
+	glUniform1f(glGetUniformLocation(program, "effects_bloom_all"), parameters->effects_bloom_all ? 1.0f : 0.0f);
 	h3_frame_state.particles_valid = FALSE;
 	h3_frame_state.before_valid = FALSE;
 	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */

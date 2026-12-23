@@ -70,6 +70,9 @@ struct halo_h3_frame_parameters
 	float *meter_cells;
 	/* (> 0 the composite takes frame x bloom.a + bloom with the main menu's one-blur bloom - d3d8_gl.c) */
 	float bloom_alpha;
+	/* (HALO_H3_EFFECTS_BLOOM_ALL=1: everything drawn after the effects' mark blooms past white, as before; 0: only
+	where a Halo 3 level's particles were drawn - the alpha they add to the frame's, rasterizer_xbox_transparent_geometry.c) */
+	int effects_bloom_all;
 };
 #define H3_FRAME_CELLS_X 18
 #define H3_FRAME_CELLS_Y 10

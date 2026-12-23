@@ -1074,6 +1074,13 @@ void h3_frame_render(void)
 	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
 	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
 	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
+	{
+		static int bloom_all = -1;
+
+		if (bloom_all < 0)
+			bloom_all = setting_on("HALO_H3_EFFECTS_BLOOM_ALL", FALSE);
+		parameters.effects_bloom_all = bloom_all;
+	}
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
