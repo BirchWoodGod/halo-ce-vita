@@ -22,14 +22,11 @@ menu shows nothing rather than something made up.
 | 0 | `unknown` | not said: read as Halo CE | | |
 | 1 | `halo1` | Halo: Combat Evolved (every content family) | yes | yes |
 | 2 | `halo2` | Project Ark (Halo 2) | yes (its own list) | yes |
-| 3 | `halo3` | Project Ark (Halo 3) | System Link | yes |
+| 3 | `halo3` | Project Ark (Halo 3) | yes (its own list) | yes |
 | 4 | `stubbs` | Stubbs the Zombie | no | yes |
 | 5 | `shadowrun` | the Shadowrun prototype | yes (its own list) | yes |
-| 6 | `halo3odst` | Project Ark (Halo 3: ODST) | no | hidden, offline |
-| 7 | `reach` | Halo: Reach | no | hidden |
 
 Numbers are kept forever and never reused (the registry's `titles`).
-Hidden titles are reserved: no list shows them and no mode plays them yet.
 
 ## The services
 

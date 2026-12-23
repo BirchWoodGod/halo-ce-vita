@@ -27,7 +27,9 @@ The technical docs: how the game is built, how its parts work, and the formats o
 - [chimera-lua.md](chimera-lua.md): Chimera Lua scripts.
 - [spv3.md](spv3.md): SPV3.
 - [mcc.md](mcc.md) and [mcc_maps.md](mcc_maps.md): MCC Workshop and MCC maps.
-- [ark.md](ark.md) and [ark-halo3.md](ark-halo3.md): Project Ark, an early mode.
+- [halo2.md](halo2.md): Halo 2 and Halo 3 (Beta), Project Ark's modes.
+- [ark.md](ark.md) and [ark-halo3.md](ark-halo3.md): the older `--ark` test build of Project Ark.
+- [features.md](features.md) and [known-issues.md](known-issues.md): what each game does, and the bugs we know about.
 - [forge.md](forge.md): Forge and its layout files.
 - [modes.md](modes.md), [bomb.md](bomb.md): game modes.
 - [map-kinds.md](map-kinds.md), [stock-map-pairs.md](stock-map-pairs.md), [playlist-maps.md](playlist-maps.md): how maps are told apart, and playlist map sets.

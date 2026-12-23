@@ -219,10 +219,59 @@ the default mode and `--mode <id>` that mode, neither asking. A player who
 never answered keeps what `game.pack_menus` says, and `HALO_PACK_MENUS` wins
 for its run.
 
+Play is a list by default. GAME LIST in the setup screen's SETTINGS (DISPLAY
+tab), `launcher.game_list = "shelf"`, shows it as a shelf instead: a banner
+for the title picked (the one played last from the shelf when Play opens)
+with its PLAY, or INSTALL FROM MAPS for one that isn't installed, and a
+banner for each title below, the installed ones first, four to a line. The
+D-pad, the arrow keys and the mouse move between them; A or Enter plays, and
+a click on the banner picked plays it too. Y (BANNERS FOLDER) makes the
+`banners` folder in the game data folder if it isn't there and opens it.
+
+Each banner is drawn in the title's own colors with its tag, unless there
+is a picture for it. Pictures are PNG or JPEG files you put in `banners`
+yourself, named for the title's mode id: `vanilla` for Halo, `cex` for Halo
+CE+ Xbox, `spv3`, `stubbs`, `s` for Shadowrun, `halo2` and `halo3`, or a
+pack's folder name without `maps_`:
+
+- `banners/<id>.png` (or `.jpg`): the small banner, about 460x215, and the
+  wide one too when there is no `_hero` file.
+- `banners/<id>_hero.png` (or `.jpg`): the wide banner over PLAY, about
+  1920x620.
+
+Pictures are cut to the banner's shape, never stretched, and read where
+they are each run. You can make your own or use community art (from
+SteamGridDB, for example); Chupathingy never comes with or hosts any. A
+title played from MCC's own files in a Steam
+library (Halo 2 and Halo 3 from your MCC install) with no picture of yours
+shows the art Steam's library already keeps for MCC on your computer, read
+in place from Steam's `appcache/librarycache` (its library hero for the
+wide banner, its header for the small one). Nothing is copied or downloaded
+for it. Titles played from your own Xbox files never use Steam's art. The
+title played last is kept in the save folder's `launcher_last_played.txt`.
+
+GET ART fetches a title's banners from SteamGridDB with your own API key.
+It is off until you add a key:
+
+1. Sign in at SteamGridDB and make an API key in your preferences.
+2. Copy the key, then pick STEAMGRIDDB KEY in the setup screen's SETTINGS
+   (DISPLAY tab, with GAME LIST on Shelf) and press A to paste it. The key
+   is kept in the save folder's `steamgriddb_key`, readable by you alone,
+   and is shown only by its last four letters. Y there forgets it.
+
+With a key, Y on the shelf is GET ART for Halo, Halo CE+ Xbox, Halo 2,
+Halo 3, Stubbs and SPV3. GET ART FROM STEAMGRIDDB asks SteamGridDB for the
+title's top banner and hero (no adult, joke or flashing art) and saves them
+in `banners` as `<id>` and `<id>_hero`. A picture already there is never
+replaced: delete it to get SteamGridDB's instead. Only the title's
+SteamGridDB game number and your key go to SteamGridDB; nothing about you
+is sent. The art is made by SteamGridDB's community and stays on your
+computer.
+
 Stubbs mode is in the Play section too, for testing, when an `assets_stubbs/maps/`
 folder beside `assets_halo` holds your own Stubbs the Zombie Xbox maps (no game
 files come with Chupathingy). It plays as a pack, `game.pack_menus =
-"stubbs"`. Its row says "(early)" because it is: the menus and the campaign
+"stubbs"`. Its row says "(Beta)": the menus and the campaign
 run, the levels load in order, and much of the game is still missing or
 rough. Halo and the packs are not changed by it.
 
@@ -771,10 +820,12 @@ the setting for one start of the game. It has priority over the file.
 | `game.move_old_map_folders` | `"ask"` | `HALO_MOVE_OLD_MAP_FOLDERS` | Moves maps from the old `maps/ce` and `md_maps` folders into `assets_halo/ce/` and `assets_halo/md/`: `"ask"`, `"yes"` or `"no"`. |
 | `launcher.show_at_start` | `"when_needed"` | `HALO_LAUNCHER_SHOW` | When the setup screen opens before the game: `"when_needed"` (the first start, missing maps, `--setup`, or Shift or a controller's Back held at start) or `"always"`. Refer to "Start the game". |
 | `launcher.hold_to_open` | `true` | `HALO_LAUNCHER_HOLD` | `true`: Shift or a controller's Back held at start opens the setup screen. |
+| `launcher.game_list` | `"list"` | `HALO_LAUNCHER_GAME_LIST` | How the setup screen's Play shows the ways to play: `"list"` (rows) or `"shelf"` (banners, with pictures of your own from `banners/<id>.png` and `banners/<id>_hero.png` in the game data folder). GAME LIST in the setup screen's SETTINGS. Refer to "Start the game". |
 | `launcher.menu_entry` | `true` | `HALO_LAUNCHER_MENU_ENTRY` | `true`: ADVANCED SETUP in the menus' settings starts the game again on the setup screen. `false`: it is left out. |
 | `launcher.mode` | `"ask"` | `HALO_LAUNCHER_MODE` | With more than one way to play (a pack with its own menus): `"ask"` picks on the setup screen at each start, or the way to start in: `"vanilla"`, or a pack's id such as `"cex"`. Until v0.9.3 this was two settings, `launcher.mode_choice` (`"ask"` or `"default"`) and `launcher.default_mode`: a file that has them and not `launcher.mode` starts as they say. Their variables still work: while `HALO_LAUNCHER_MODE` isn't set, `HALO_LAUNCHER_MODE_CHOICE` decides whether it asks and `HALO_LAUNCHER_DEFAULT_MODE` the mode it names, over the file's `launcher.mode`. A pick on the setup screen writes `launcher.mode` and comments the older lines out (a mode, both; ALWAYS ASK, `mode_choice` only). With `"ask"`, Play shows an older file's `default_mode` first, and Steam Deck Game Mode plays it; once a mode has been picked and then ALWAYS ASK, that older line is gone, so Play shows Vanilla first and Game Mode plays it (or the pack `game.pack_menus` names). Refer to "Start the game". |
 | `game.language` | `""` | `HALO_LANGUAGE` | The language of the menus: `ja`, `de`, `fr`, `es` or `it`. Empty: English. |
 | `game.unlock_all_levels` | `false` | `HALO_UNLOCK_ALL_LEVELS` | `true`: a profile created afterward starts with all the campaign levels finished on all the difficulties. `false`: a new profile starts at The Pillar of Autumn, and each level opens when you finish the level before it, as on the Xbox. Existing profiles keep their progress. To start a profile over, type `profile_reset_campaign` in the console. |
+| `game.weapon_tracking_fix` | `false` | `HALO_WEAPON_TRACKING_FIX` | `true`: a new weapon starts with no tracked object. `false`: it starts tied to whatever object is in the first object slot until a tracking trigger finishes, as on the Xbox. No stock weapon has a tracking trigger. |
 | `game.start_with_one_player` | `true` (`false` on the dedicated server) | `HALO_START_WITH_ONE_PLAYER` | A system link, internet or split screen game you host can start with you alone: press START GAME in the lobby. Others can join it in progress. `false` waits for a second machine (split screen: a second player), as on the Xbox. It is in config.toml and the setup screen's ALL, not the menus. Players who had it off are asked once, after an update, whether to use the new default. First written by Mootjuh as `debug.solo_game`. |
 | `lua.scripts` | `false` | `HALO_LUA_SCRIPTS` | Run mods' Lua scripts made for Chimera's Lua API, from the `lua` folder beside `assets_halo` in Chimera's layout (`lua/scripts/global`, `lua/scripts/map/<map>.lua`, `lua/modules`, `lua/data`), and a map pack's own from `lua/<pack>` while its menus are in use (`game.pack_menus`). A script reads and writes files in its own `data` folder only, and loads modules from its own `modules` folder only. What a script asks for that the game does not do yet is written to `debug.txt` once, as `lua: ...`. A pack mode chosen at the setup screen runs its own `lua/<pack>` scripts even with this off; your global and map scripts still need it. The desktop builds and the 64-bit Android build. |
 | `lua.twiddlings` | `true` | `HALO_LUA_TWIDDLINGS` | With `lua.scripts`: let the scripts read and change the game's memory through Twiddlings, which turns the Halo PC addresses they use into this game's: a map's tags, and the Halo PC globals the game knows. Any other address reads 0 and a write to it is refused, each written to `debug.txt` once. `false`: every read is 0 and every write is refused. |
@@ -789,13 +840,14 @@ the setting for one start of the game. It has priority over the file.
 | `network.copy_to_clipboard` | `false` | `HALO_NET_COPY_TO_CLIPBOARD` | `true`: when this copy starts to host a game, its invite link goes on the clipboard. `false`: the game leaves the clipboard alone; the link is in the log. Network Settings in the Chupathingy menus. |
 | `network.map_downloads` | `"ask"` | `HALO_NET_MAP_DOWNLOADS` | A Custom Edition map a game you join needs and you don't have, from the community map repositories (maps.halonet.net and its mirrors, as Chimera downloads from them). `"ask"`: the Online Games screen offers to download it (Yes, No, Don't ask again, which writes `"always"` or `"never"` here). `"always"`: downloaded without asking. `"never"`: the game only says which map is missing. A playlist's missing maps follow it too (refer to [docs/playlist-maps.md](../../docs/playlist-maps.md)), and that offer's Don't ask again writes it here. MAP DOWNLOADS in Network Settings. The map is checked before it goes in `assets_halo/ce`: refer to "Halo PC maps" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Not on the dedicated server. |
 | `network.maps_url` | `"https://maps.chupathingy.org"` | `HALO_NET_MAPS_URL` | Chupathingy maps, asked for a missing Custom Edition map when the community map repositories don't have it, and whose blacklist every map is held to. Its lists are signed, so a copy of them elsewhere works too. Empty: none. Refer to "Chupathingy maps" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
+| `network.spv3_news_url` | `"https://raw.githubusercontent.com/Masterz1337/SPV3.4/main/news.json"` | `HALO_NET_SPV3_NEWS_URL` | SPV3's news and file list (news.json from the SPV3 team's SPV3.4 repository). The setup screen shows the news and how many of your SPV3 files have updates, and opens SPV3's page to get them; nothing else is downloaded. Empty: none. Desktop. |
 | `network.map_downloads_from_host` | `"ask"` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST` | A missing Custom Edition map from the game's host, peer to peer, when neither the community repositories nor Chupathingy maps give it: `"off"`, `"ask"` or `"always"`. Left at the default, the first map from a host asks once (Allow or Don't allow, with a warning that maps come from other players and we don't check them) and writes `"always"` or `"off"`. `"ask"` written in the file asks each time, with the disclaimer (Don't ask again writes `"always"` or `"off"`). A file that names `"off"` keeps it. The file goes into `assets_halo/quarantine`, and into `assets_halo/ce` only after quick checks and the blacklist. MAPS FROM HOSTS in Network Settings and the setup screen. Refer to "From the host" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
 | `network.map_downloads_from_host_limit` | `512` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST_LIMIT` | The largest map taken from a host, in MB (16 to 768). |
 | `network.ce_servers` | `false` | `HALO_NET_CE_SERVERS` | Experimental: the console's `ce_connect <address>[:port]` joins a Halo Custom Edition 1.0.10 server and `ce_disconnect` leaves (port/linux/game/ce_session.c). Not finished: no menu, and only the map, chat and the message of the day so far. Off by default. |
 | `network.map_share` | `false` | `HALO_NET_MAP_SHARE` | Map sharing: a player who joins without your Custom Edition map, and asks for it, gets it from your game, a dedicated server's or one you host from the menus. Only the map your game is on now, only the map file (never `bitmaps.map`, `sounds.map` or `loc.map`), only to machines in your game, over TCP port 5153. Off by default. Refer to "Map sharing". |
 | `network.map_share_upload` | `1024` | `HALO_NET_MAP_SHARE_UPLOAD` | The most map sharing sends, in KB a second, shared by everyone downloading at once (16 to 20480). A game you host from the menus sends 256 unless you set it. |
 | `network.playlist_downloads` | `"ask"` | `HALO_NET_PLAYLIST_DOWNLOADS` | Retired (until v0.9.3): a playlist's missing maps follow `network.map_downloads` (MAP DOWNLOADS). Read for older files: alone while `network.map_downloads` isn't set, and with both set the stricter of the two (`"never"`, `"ask"`, `"always"`); MAP DOWNLOADS chosen anywhere (its rows, the setup screen's, either offer's Don't ask again) or reset comments its line out where it is (`config_map_downloads_choose`), so the choice decides for playlists from then on (refer to [docs/playlist-maps.md](../../docs/playlist-maps.md)). `HALO_NET_PLAYLIST_DOWNLOADS` still decides over both. Not in new files, never added to older ones (`config_playlist_downloads`). Desktop and Android. |
-| `network.tunnel_port` | `2302` on the desktop and Android, `0` on the consoles and the server | `HALO_NET_TUNNEL_PORT` | The UDP port for internet play. At its default, every copy of the game starts on a port it selects, and moves to 2302 when it hosts an internet game (Server Setup, or the game's start); if another program has 2302, the next free port up to 2306; if all are taken, the selected port stays. The log names the port. A port that you set (in the file, Server Setup's PORT, or the environment variable) is used from the start, to join as well as to host, and no other is tried. `0`: the game selects a port each run, also to host. Refer to "Internet play". |
+| `network.tunnel_port` | `2302` on the desktop and Android, `0` on the consoles and the server | `HALO_NET_TUNNEL_PORT` | The UDP port for internet play. At its default, every copy of the game starts on a port it selects, and moves to 2302 when it hosts an internet game (Server Setup, or the game's start); if another program has 2302, the next free port up to 2306; if all are taken, the selected port stays. The log names the port. A port that you set (in the file, Server Setup's PORT, or the environment variable) is used from the start, to join as well as to host, and no other is tried; one the system won't give (in use, or under 1024 on Linux, which keeps those for administrators) is named in the log with the reason, and the game selects a port for that run. Server Setup's PORT offers 0 or 1024 and up, and reads a port under 1024 as 0. `0`: the game selects a port each run, also to host. Refer to "Internet play". |
 | `network.allow_upnp` | `true` | `HALO_NET_ALLOW_UPNP` | `true`: internet play can ask the router to forward its port (UPnP). `false`: the game does not ask. Refer to "Internet play". |
 | `network.protocol` | `"auto"` | `HALO_NET_PROTOCOL` | Delta Peer, the messages between Chupathingy machines beside OpenCE's protocol (UDP port 5160; `docs/delta/peer.md`). `"auto"`: Delta with the machines that speak it, plain OpenCE with the others. `"opence"`: Delta off. `"delta"`: as `"auto"` for now. |
 | `network.chat` | `"on"` | `HALO_NET_CHAT` | Text chat in the games this copy hosts: `"on"`, `"team"` (team lines alone) or `"off"`. |
@@ -816,6 +868,7 @@ the setting for one start of the game. It has priority over the file.
 | `mpbots.routes` | `"direct"` | `HALO_MPBOTS_ROUTES` | `"direct"` (the shortest way), `"lanes"` (each team's attackers spread over the map's side lanes) or `"mixed"` (every third attacker on a side lane). |
 | `network.max_machines_per_address` | `0` | `HALO_NET_MAX_MACHINES_PER_ADDRESS` | In the games this copy hosts, the most machines that may join from one internet address (1 to 16); a machine past it is refused with OpenCE's "too many players from your address" code (13). `0`: no limit. Local network addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16) are never limited; carrier-grade NAT (100.64/10) is counted. Internet play's peers are counted by the address their tunnel comes from, not their stand-in address. A dedicated server uses its own `max_machines_per_address` (8 by default). |
 | `network.chat_legacy` | `true` | `HALO_NET_CHAT_LEGACY` | In the games this copy hosts, OpenCE players chat too, over their own text chat, which the host bridges to Delta chat (`docs/delta/peer.md`, Chat): they see every line and theirs reach everyone, under the same rules. Follows `network.chat` (off there is off for them too). `false`: OpenCE players get no chat here. |
+| `network.chat_announcer` | `false` | `HALO_NET_CHAT_ANNOUNCER` | In the games this copy hosts, the chat repeats what the announcer calls: "Player1 got a Double Kill!", "a Triple Kill!", "a Killtacular!", "Player1 is on a Killing Spree!" at five kills in a row and "Player1 is Running Riot!" at each five more. Every player sees them, OpenCE players as the host's notice. Off by default: retail had none. A dedicated server's is `chat_announcer`. Based on work by Guven (OpenCE). |
 | `network.opence_welcome` | `false` | `HALO_NET_OPENCE_WELCOME` | In the games this copy hosts, each OpenCE player gets one line in their chat a few seconds after they first spawn, once each time they join: that this is a Chupathingy game ("A Chupathingy server. It plays better on Delta: chupathingy.org"). Chupathingy players never see it. GAME SETUP's HOST RULES has it as LEGACY WELCOME. |
 | `network.opensauce_coop` | `false` | `HALO_NET_OPENSAUCE_COOP` | `true`: an OpenSauce campaign map (one with OpenSauce's header and a campaign scenario, such as an SPV3 mission) may be hosted for co-op, as the campaign's own levels are. `false`: co-op takes the campaign's own levels only, as before. Not everything such a map needs is kept in step between the players yet (its scripts' own state, actor transforms, the third and fourth grenade counts), so it is off and not in the menus. Online, OpenSauce's rules still keep campaigns to offline play and system link. |
 | `network.chat_filter` | `true` | `HALO_NET_CHAT_FILTER` | In the games this copy hosts, a line with a blocked word (the blocked names list's) is not passed on, and its sender is told. Nobody is kicked. |
@@ -885,7 +938,7 @@ the setting for one start of the game. It has priority over the file.
 | `debug.fixed_step` | `false` | `HALO_FIXED_STEP` | A repeatable run for the draw hash: every frame is one tick (a thirtieth of a second) of game time however long it took to draw, and each game starts from the same random numbers (`debug.determinism_seed`), so frame by frame two runs show the same moment. With smooth motion on (`display.max_fps` other than 30). Consoles: with their developer tools only. |
 | `debug.gpu_skip_vertex_shaders`, `debug.gpu_debug_expression`, `debug.gpu_debug_flat`, `debug.gpu_debug_texture0` | off | `HALO_GPU_SKIP_VS`, `HALO_GPU_DEBUG_EXPR`, `HALO_GPU_DEBUG_FLAT`, `HALO_GPU_DEBUG_T0` | Tools to find problems in the graphics: skip the draws of a vertex shader, or replace the output of all pixel shaders with a GLSL expression (for example `t0.rgb`). |
 | `debug.map_repositories` | `""` | `HALO_MAP_REPOSITORIES` | Tests: the community map repositories a missing map is asked from, their addresses split by spaces (a fake one, when testing). Empty: HaloNet's. |
-| `debug.network_test`, `debug.network_test_start`, `debug.network_test_kill`, `debug.network_test_score`, `debug.network_test_shoot`, `debug.network_test_shoot_walls`, `debug.network_test_shoot_flight`, `debug.network_test_shoot_weapon`, `debug.network_test_vehicle`, `debug.network_test_enemy_entry`, `debug.network_test_enemy_entry_rule`, `debug.network_test_pickup`, `debug.network_test_pickup_weapon`, `debug.network_test_fall`, `debug.network_test_bomb_in_goal`, `debug.network_test_bomb_throw`, `debug.network_test_bomb_keep`, `debug.network_test_mcc_request`, `debug.network_test_team_change`, `debug.network_test_pause`, `debug.network_test_moderate`, `debug.network_test_moderate_time`, `debug.network_test_local_players`, `debug.network_test_split_leave`, `debug.network_test_password`, `debug.network_test_invite_file`, `debug.network_test_name`, `debug.test_input` | off | `HALO_NETWORK_TEST`, `HALO_NETWORK_TEST_START`, `HALO_NETWORK_TEST_KILL`, `HALO_NETWORK_TEST_SCORE`, `HALO_NETWORK_TEST_SHOOT`, `HALO_NETWORK_TEST_SHOOT_WALLS`, `HALO_NETWORK_TEST_SHOOT_FLIGHT`, `HALO_NETWORK_TEST_SHOOT_WEAPON`, `HALO_NETWORK_TEST_VEHICLE`, `HALO_NETWORK_TEST_ENEMY_ENTRY`, `HALO_NETWORK_TEST_ENEMY_ENTRY_RULE`, `HALO_NETWORK_TEST_PICKUP`, `HALO_NETWORK_TEST_PICKUP_WEAPON`, `HALO_NETWORK_TEST_FALL`, `HALO_NETWORK_TEST_BOMB_IN_GOAL`, `HALO_NETWORK_TEST_BOMB_THROW`, `HALO_NETWORK_TEST_BOMB_KEEP`, `HALO_NETWORK_TEST_MCC_REQUEST`, `HALO_NETWORK_TEST_TEAM_CHANGE`, `HALO_NETWORK_TEST_PAUSE`, `HALO_NETWORK_TEST_MODERATE`, `HALO_NETWORK_TEST_MODERATE_TIME`, `HALO_NETWORK_TEST_LOCAL_PLAYERS`, `HALO_NETWORK_TEST_SPLIT_LEAVE`, `HALO_NETWORK_TEST_PASSWORD`, `HALO_NETWORK_TEST_INVITE_FILE`, `HALO_NETWORK_TEST_NAME`, `HALO_TEST_INPUT` | Automatic tests of system link (`game/network_test.c`). Refer to `NETCODE.md`. |
+| `debug.network_test`, `debug.network_test_start`, `debug.network_test_kill`, `debug.network_test_score`, `debug.network_test_shoot`, `debug.network_test_shoot_walls`, `debug.network_test_shoot_flight`, `debug.network_test_shoot_weapon`, `debug.network_test_vehicle`, `debug.network_test_enemy_entry`, `debug.network_test_enemy_entry_rule`, `debug.network_test_pickup`, `debug.network_test_pickup_weapon`, `debug.network_test_fall`, `debug.network_test_bomb_in_goal`, `debug.network_test_bomb_throw`, `debug.network_test_bomb_keep`, `debug.network_test_mcc_request`, `debug.network_test_team_change`, `debug.network_test_pause`, `debug.network_test_moderate`, `debug.network_test_moderate_time`, `debug.network_test_local_players`, `debug.network_test_split_leave`, `debug.network_test_password`, `debug.network_test_invite_file`, `debug.network_test_name`, `debug.network_test_preview`, `debug.test_input` | off | `HALO_NETWORK_TEST`, `HALO_NETWORK_TEST_START`, `HALO_NETWORK_TEST_KILL`, `HALO_NETWORK_TEST_SCORE`, `HALO_NETWORK_TEST_SHOOT`, `HALO_NETWORK_TEST_SHOOT_WALLS`, `HALO_NETWORK_TEST_SHOOT_FLIGHT`, `HALO_NETWORK_TEST_SHOOT_WEAPON`, `HALO_NETWORK_TEST_VEHICLE`, `HALO_NETWORK_TEST_ENEMY_ENTRY`, `HALO_NETWORK_TEST_ENEMY_ENTRY_RULE`, `HALO_NETWORK_TEST_PICKUP`, `HALO_NETWORK_TEST_PICKUP_WEAPON`, `HALO_NETWORK_TEST_FALL`, `HALO_NETWORK_TEST_BOMB_IN_GOAL`, `HALO_NETWORK_TEST_BOMB_THROW`, `HALO_NETWORK_TEST_BOMB_KEEP`, `HALO_NETWORK_TEST_MCC_REQUEST`, `HALO_NETWORK_TEST_TEAM_CHANGE`, `HALO_NETWORK_TEST_PAUSE`, `HALO_NETWORK_TEST_MODERATE`, `HALO_NETWORK_TEST_MODERATE_TIME`, `HALO_NETWORK_TEST_LOCAL_PLAYERS`, `HALO_NETWORK_TEST_SPLIT_LEAVE`, `HALO_NETWORK_TEST_PASSWORD`, `HALO_NETWORK_TEST_INVITE_FILE`, `HALO_NETWORK_TEST_NAME`, `HALO_NETWORK_TEST_PREVIEW`, `HALO_TEST_INPUT` | Automatic tests of system link (`game/network_test.c`). Refer to `NETCODE.md`. |
 | `debug.map_fetch_folder`, `debug.map_fetch_result`, `debug.map_fetch_name`, `debug.map_fetch_held`, `debug.map_fetch_maximum` | `""`, `""`, `""`, `""`, `512` | `HALO_MAP_FETCH_FOLDER`, `HALO_MAP_FETCH_RESULT`, `HALO_MAP_FETCH_NAME`, `HALO_MAP_FETCH_HELD`, `HALO_MAP_FETCH_MAXIMUM` | The map bot's fetch (`debug.network_test = "fetch:<host>"`): the folder the map goes in, the result file (empty: `result.json` in the folder), the map it came for (its file's name; empty for any), the map versions already held (8 hex digits each, commas between), and the largest map taken in MB (up to 512). Refer to "Map sharing". |
 | `debug.test_gamepads` | 0 | `HALO_TEST_GAMEPADS` | Virtual gamepads (SDL's, up to 4) for tests of split screen: `debug.test_input`'s `menu:` script presses their buttons and sticks as `pad<n>:<button>` (`pad2:a`, `pad1:rs_left`) and takes them out and back with `pad<n>:unplug` and `pad<n>:plug`. |
 | `debug.join_screen` | `""` | `HALO_JOIN_SCREEN_PREVIEW` | The join screen over the main menu once, with nothing joined, for tests and screenshots: `"connecting"` or `"downloading"`, then `":<game name>"` if you like. B closes it. |
@@ -1279,6 +1332,11 @@ LINK, Ctrl+V), or when `network.join_from_clipboard` is `"ask"` or
 versions of the game (44 digits) do not operate. The game writes a message
 when it gets one.
 
+The site's Play page opens `halo://find/<playlist>` (the playlist's ID as
+`/v1/match` lists it: 1 to 32 of `a-z`, `0-9` and `_`). The game opens
+FIND GAME once its menus are up, with that playlist chosen, and searches
+only when you press A.
+
 To join a game, do one of these steps:
 
 - Open the link. The game is the handler of `halo://` links: at start it
@@ -1287,8 +1345,8 @@ To join a game, do one of these steps:
   applications folder, made the default with `xdg-mime`; on macOS, the
   bundle's `Info.plist`). It never replaces another program's handler; the
   log says when it leaves one (`src/link_register.h`). If the game already
-  operates, the new copy gives the link (an invite, or a party's
-  `halo://party/` link) to it and stops. A key in a
+  operates, the new copy gives the link (an invite, a party's
+  `halo://party/` link, or a `halo://find/` link) to it and stops. A key in a
   file that only the user can read (`halo-ce-universal.key` in
   `$XDG_RUNTIME_DIR`, else `~/.halo-ce-universal.key`; on Windows in
   `%LOCALAPPDATA%`) encrypts the link, so the programs of other users cannot
@@ -1684,6 +1742,9 @@ What the host serves, and to whom:
   (`custom_maps\<name>`), and only the map file. Halo PC's own maps and the
   Xbox maps are never shared, nor a map whose file changed since the game
   started;
+- never a file of SPV3's folder (`assets_halo/spv3`), and nothing at all in
+  SPV3 mode: SPV3's files are each player's own copy, so the answer is
+  "unavailable";
 - only to machines in its game: port 5153 takes connections only from
   their addresses, 15 at once at most, 4 from one address;
 - from the host alone: the list of other sources it sends is empty, so no

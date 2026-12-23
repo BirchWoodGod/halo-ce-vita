@@ -7,11 +7,17 @@ is on for the round being played.
 */
 
 #include "cseries.h"
+#include "bungie_net/common/message_header.h"
+#include "bungie_net/network/transport.h"
+#include "errors.h"
 #include "editor/editor_stubs.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "networking/network_client_manager.h"
+#include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "networking/network_game_protocol.h"
 #include "networking/network_messages.h"
 #include "networking/network_server_manager.h"
 #include "networking/network_server_manager_internal.h"
@@ -19,6 +25,7 @@ is on for the round being played.
 #include "../../port/linux/include/halo_port_limits.h"
 
 #include "opence_wire.h"
+#include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "../../port/linux/game/network_rules.h"
 
 #include <string.h>
@@ -385,4 +392,354 @@ int opence_wire_lobby_enemies(int *percent, int *multiplier)
 	*percent = opence_wire_lobby.status.percent;
 	*multiplier = opence_wire_lobby.status.multiplier;
 	return 1;
+}
+
+/* ---------- the roster preview (OpenCE's network version 46)
+
+A client of OpenCE's 46 asks the host of a game under way, one it heard
+advertised with 0x08 and 0x10, for a page of its players (126), and shows
+them before it joins; the host answers with a page of the same size (127).
+Our hosts answer as theirs do, and say 0x10 while their game is under way
+(a host of ours sends lobby status in the lobby, the flag's other meaning
+there); our clients ask a host that says it, for the lobby's preview of a
+game under way. Our own players' rosters come with the game list, over Delta:
+this is the edge where OpenCE's meet ours. Written from OpenCE's wire
+format (chester's, OpenCE PR #909). */
+
+/* (network_distributed.c's) a machine's round trip as the host measures it,
+in milliseconds; NONE before it is known */
+long distributed_machine_ping_milliseconds(long machine_index);
+
+int opence_wire_host_answers_previews(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	return server && opence_wire_host_reads_features() && network_game_server_playing(server);
+}
+
+/* (the host) a source address answered in the last
+OPENCE_WIRE_PREVIEW_PAGE_DELAY: never again within it, and no more than the
+table's sources at once */
+static int opence_wire_preview_allowed(unsigned long address)
+{
+	static struct
+	{
+		unsigned long address;
+		unsigned long time;
+	} answered[64];
+	unsigned long now = system_milliseconds();
+	int index, slot = -1;
+
+	for (index = 0; index < (int)NUMBEROF(answered); index++)
+	{
+		if (answered[index].address && now - answered[index].time < OPENCE_WIRE_PREVIEW_PAGE_DELAY)
+		{
+			if (answered[index].address == address)
+				return 0;
+		}
+		else if (slot < 0)
+			slot = index;
+	}
+	if (slot < 0)
+		return 0;
+	answered[slot].address = address;
+	answered[slot].time = now;
+	return 1;
+}
+
+/* (the host) the page's players: Red's, then Blue's (without teams, all
+as Red's), each in the network game's order */
+static void opence_wire_preview_players(struct opence_wire_preview *reply, struct network_game *game)
+{
+	int teams = game->variant.game_engine_index != game_engine_none && game->variant.universal_variant.teams;
+	short local = network_game_client_get_local_machine_index();
+	int team, index, i;
+
+	reply->host = OPENCE_WIRE_PREVIEW_ROWS;
+	for (team = 0; team <= (teams ? 1 : 0); team++)
+	{
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && index < OPENCE_WIRE_PREVIEW_PLAYERS; index++)
+		{
+			struct network_player *player = &game->players[index];
+			short machine = player->machine_index;
+			int row = (int)reply->total - (int)reply->first;
+			struct opence_wire_preview_row *entry;
+
+			if (!network_player_is_valid(player) || (teams && (player->team_index != 0) != team))
+				continue;
+			reply->total++;
+			if (teams && !team)
+				reply->red++;
+			if (row < 0 || row >= OPENCE_WIRE_PREVIEW_ROWS)
+				continue;
+			entry = &reply->rows[row];
+			for (i = 0; i < OPENCE_WIRE_PREVIEW_NAME - 1 && player->name[i]; i++)
+				entry->name[i] = (unsigned short)(player->name[i] < L' ' ? L'?' : player->name[i]);
+			entry->blue = (unsigned char)team;
+			if (machine == local)
+				entry->ping = 0;
+			else
+			{
+				long ping = distributed_machine_ping_milliseconds(machine);
+
+				entry->ping = (short)(ping < 0 ? -1 : ping > 0x7FFF ? 0x7FFF : ping);
+			}
+			if (machine == local && !player->controller_index)
+				reply->host = (unsigned char)row;
+		}
+	}
+}
+
+void opence_wire_preview_answer(struct network_game_server *server, struct transport_address const *source,
+	void const *message, int size)
+{
+	struct opence_wire_preview request, reply;
+	unsigned char packet[OPENCE_WIRE_PREVIEW_SIZE];
+	struct transport_address to;
+	struct network_game *game;
+	word header = 0;
+
+	if (!server || !opence_wire_host_answers_previews() || !network_game_should_accept_remote_connections() ||
+		!network_game_server_accepts_late_joins(server) || size != OPENCE_WIRE_PREVIEW_SIZE || !source ||
+		source->address_length != IPV4_ADDRESS_LENGTH || !source->address.long_words[0] ||
+		source->port != NETWORK_GAME_CLIENT_PORT)
+	{
+		return;
+	}
+	opence_wire_preview_read((unsigned char const *)message, &request);
+	/* (the nonce this host advertises its game with: a request of a game it
+	never advertised is no one's) */
+	if (!opence_wire_preview_request_valid(&request) || !transport_is_nonce(request.nonce, sizeof(request.nonce)) ||
+		!opence_wire_preview_allowed(source->address.long_words[0]))
+	{
+		return;
+	}
+	game = network_game_server_get_game(server);
+	if (!game)
+		return;
+	memset(&reply, 0, sizeof(reply));
+	reply.type = OPENCE_WIRE_PREVIEW_REPLY;
+	reply.version = request.version;
+	reply.first = request.first;
+	csmemcpy(reply.nonce, request.nonce, sizeof(reply.nonce));
+	csmemcpy(reply.challenge, request.challenge, sizeof(reply.challenge));
+	reply.minutes = game->variant_options.time_limit < 0 ? 0 : game->variant_options.time_limit;
+	if (game->variant.game_engine_index == game_engine_none)
+	{
+		reply.difficulty = (unsigned char)(game->difficulty < 0 ? 0 : game->difficulty > 3 ? 3 : game->difficulty);
+		reply.friendly_fire = (unsigned char)(game->variant_options.friendly_fire < 0 ? 0 :
+			game->variant_options.friendly_fire > 3 ? 3 : game->variant_options.friendly_fire);
+		opence_wire_host_enemies(&reply.percent, &reply.multiplier);
+	}
+	opence_wire_preview_players(&reply, game);
+	build_message_header(&header, OPENCE_WIRE_PREVIEW_SIZE, _message_type_packet, 0);
+	csmemcpy(packet, &header, sizeof(header));
+	opence_wire_preview_write(packet, &reply);
+	to = *source;
+	network_connection_write(network_game_server_get_connection(server), packet, OPENCE_WIRE_PREVIEW_SIZE, &to, FALSE);
+}
+
+/* (a client) the preview being kept: its target, the pages heard, the
+request in flight and its challenge */
+static struct
+{
+	struct opence_wire_preview_target target;
+	struct opence_wire_preview_roster roster;
+	unsigned char challenge[8];
+	short first;
+	unsigned long sent;
+	unsigned long received;
+	unsigned long updated[OPENCE_WIRE_PREVIEW_PLAYERS / OPENCE_WIRE_PREVIEW_ROWS];
+	int requested;
+	int pending;
+	int ready;
+	int logged;
+} opence_wire_preview;
+
+void opence_wire_preview_reset(void)
+{
+	memset(&opence_wire_preview, 0, sizeof(opence_wire_preview));
+	opence_wire_preview.roster.host = NONE;
+}
+
+static void opence_wire_preview_request(struct network_game_client *client, short first, unsigned long now)
+{
+	struct opence_wire_preview request;
+	unsigned char packet[OPENCE_WIRE_PREVIEW_SIZE];
+	struct transport_address address;
+	word header = 0;
+
+	memset(&address, 0, sizeof(address));
+	address.address.long_words[0] = opence_wire_preview.target.address;
+	address.address_length = IPV4_ADDRESS_LENGTH;
+	address.port = NETWORK_GAME_SERVER_PORT;
+	memset(&request, 0, sizeof(request));
+	request.version = OPENCE_WIRE_LOBBY_VERSION;
+	request.type = OPENCE_WIRE_PREVIEW_REQUEST;
+	request.first = (unsigned char)first;
+	csmemcpy(request.nonce, opence_wire_preview.target.nonce, sizeof(request.nonce));
+	transport_get_nonce(request.challenge, sizeof(request.challenge));
+	csmemcpy(opence_wire_preview.challenge, request.challenge, sizeof(opence_wire_preview.challenge));
+	build_message_header(&header, OPENCE_WIRE_PREVIEW_SIZE, _message_type_packet, 0);
+	csmemcpy(packet, &header, sizeof(header));
+	opence_wire_preview_write(packet, &request);
+	opence_wire_preview.first = first;
+	opence_wire_preview.sent = now;
+	opence_wire_preview.requested = 1;
+	opence_wire_preview.pending = network_connection_write(network_game_client_get_connection(client), packet,
+		OPENCE_WIRE_PREVIEW_SIZE, &address, FALSE) != FALSE;
+}
+
+/* (a client) the next page to ask for: a page not heard yet, else the one
+heard longest ago once it is a second old; NONE for none now */
+static short opence_wire_preview_next_page(unsigned long now)
+{
+	short total = opence_wire_preview.roster.total, row, next = NONE;
+	unsigned long oldest = 0;
+
+	if (!opence_wire_preview.ready || !total)
+		return 0;
+	for (row = 0; row < total; row += OPENCE_WIRE_PREVIEW_ROWS)
+	{
+		int index = row / OPENCE_WIRE_PREVIEW_ROWS;
+		unsigned long age = now - opence_wire_preview.updated[index];
+
+		if (age >= OPENCE_WIRE_PREVIEW_TIMEOUT)
+			opence_wire_preview.roster.loaded[index] = 0;
+		if (!opence_wire_preview.roster.loaded[index])
+			age = OPENCE_WIRE_PREVIEW_TIMEOUT;
+		if (age >= OPENCE_WIRE_PREVIEW_REFRESH && age > oldest)
+		{
+			next = row;
+			oldest = age;
+		}
+	}
+	return next;
+}
+
+int opence_wire_preview_update(struct network_game_client *client, struct opence_wire_preview_target const *target,
+	struct opence_wire_preview_roster *roster)
+{
+	unsigned long now = system_milliseconds();
+	short first;
+
+	if (!client || !target || !target->address || target->maximum < 1 ||
+		target->maximum > OPENCE_WIRE_PREVIEW_PLAYERS || !network_game_client_get_connection(client))
+	{
+		if (opence_wire_preview.requested)
+			opence_wire_preview_reset();
+		return 0;
+	}
+	if (memcmp(target, &opence_wire_preview.target, sizeof(*target)))
+	{
+		opence_wire_preview_reset();
+		opence_wire_preview.target = *target;
+	}
+	first = opence_wire_preview_next_page(now);
+	if (first != NONE && (!opence_wire_preview.requested || now - opence_wire_preview.sent >=
+		(unsigned long)(first == opence_wire_preview.first ? OPENCE_WIRE_PREVIEW_REFRESH : OPENCE_WIRE_PREVIEW_PAGE_DELAY)))
+	{
+		opence_wire_preview_request(client, first, now);
+	}
+	if (!opence_wire_preview.ready || now - opence_wire_preview.received >= OPENCE_WIRE_PREVIEW_TIMEOUT)
+		return 0;
+	if (roster)
+		*roster = opence_wire_preview.roster;
+	return 1;
+}
+
+void opence_wire_preview_receive(struct transport_address const *source, void const *message, int size)
+{
+	struct opence_wire_preview reply;
+	struct opence_wire_preview_roster *roster = &opence_wire_preview.roster;
+	unsigned long now = system_milliseconds();
+	int count, row;
+
+	if (size != OPENCE_WIRE_PREVIEW_SIZE || !source || !opence_wire_preview.pending ||
+		now - opence_wire_preview.sent >= OPENCE_WIRE_PREVIEW_TIMEOUT || source->address_length != IPV4_ADDRESS_LENGTH ||
+		source->address.long_words[0] != opence_wire_preview.target.address || source->port != NETWORK_GAME_SERVER_PORT)
+	{
+		return;
+	}
+	opence_wire_preview_read((unsigned char const *)message, &reply);
+	if (reply.first != opence_wire_preview.first ||
+		memcmp(reply.nonce, opence_wire_preview.target.nonce, sizeof(reply.nonce)) ||
+		memcmp(reply.challenge, opence_wire_preview.challenge, sizeof(reply.challenge)) ||
+		!opence_wire_preview_reply_valid(&reply, opence_wire_preview.target.teams, opence_wire_preview.target.maximum))
+	{
+		return;
+	}
+	opence_wire_preview.pending = 0;
+	count = opence_wire_preview_rows(&reply);
+	/* (the last page went while it was asked for) */
+	if (reply.first && !count)
+	{
+		opence_wire_preview.ready = 0;
+		return;
+	}
+	if (!opence_wire_preview.ready || roster->total != reply.total || roster->red != reply.red)
+	{
+		memset(roster, 0, sizeof(*roster));
+		roster->host = NONE;
+		memset(opence_wire_preview.updated, 0, sizeof(opence_wire_preview.updated));
+	}
+	roster->loaded[reply.first / OPENCE_WIRE_PREVIEW_ROWS] = 1;
+	opence_wire_preview.updated[reply.first / OPENCE_WIRE_PREVIEW_ROWS] = now;
+	roster->total = reply.total;
+	roster->red = reply.red;
+	if (reply.host < OPENCE_WIRE_PREVIEW_ROWS)
+		roster->host = (short)(reply.first + reply.host);
+	else if (roster->host >= reply.first && roster->host < reply.first + count)
+		roster->host = NONE;
+	roster->minutes = reply.minutes;
+	roster->difficulty = reply.difficulty;
+	roster->friendly_fire = reply.friendly_fire;
+	roster->percent = reply.percent;
+	roster->multiplier = reply.multiplier;
+	for (row = 0; row < OPENCE_WIRE_PREVIEW_ROWS; row++)
+	{
+		if (row < count)
+			roster->rows[reply.first + row] = reply.rows[row];
+	}
+	if (!opence_wire_preview.logged)
+	{
+		opence_wire_preview.logged = 1;
+		network_event("OpenCE roster preview: the host's first page heard (%d players, %d on Red)", (int)reply.total,
+			(int)reply.red);
+	}
+	opence_wire_preview.ready = 1;
+	opence_wire_preview.received = now;
+}
+
+/* ---------- the shield look permission (message 113) */
+
+static struct
+{
+	int allowed;
+	int heard;
+} opence_wire_shield_look;
+
+void opence_wire_shield_look_heard(int allowed)
+{
+	allowed = allowed != 0;
+	if (!opence_wire_shield_look.heard || opence_wire_shield_look.allowed != allowed)
+	{
+		error(_error_log, "the host %s each player's own shield look (drawn as stock, as this build has no other)",
+			allowed ? "allows" : "does not allow");
+	}
+	opence_wire_shield_look.allowed = allowed;
+	opence_wire_shield_look.heard = TRUE;
+}
+
+void opence_wire_shield_look_new_game(void)
+{
+	opence_wire_shield_look.allowed = FALSE;
+	opence_wire_shield_look.heard = FALSE;
+}
+
+int opence_wire_shield_look_allowed(void)
+{
+	if (network_coop_active() || game_connection() != _game_connection_network_client)
+		return TRUE;
+	return opence_wire_shield_look.allowed;
 }

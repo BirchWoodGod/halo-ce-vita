@@ -257,12 +257,15 @@ long server_gametype_variant_value(
 #ifdef HALO_HALO2
 /* Halo 2 mode's Juggernaut, which has no name in
 game_engine_get_variant_by_name: the engine's own built-in, as the network
-test's host builds it */
+test's host builds it. Halo 3 mode's has one, with Halo 3's own times and
+speed (h3_gametypes.c), and is left as it is */
 void server_builtin_variant_halo2(
 	struct game_variant *variant,
 	const char *name)
 {
-	if (!strcmp(name, "juggernaut"))
+	boolean halo3_mode_active(void);
+
+	if (!strcmp(name, "juggernaut") && !halo3_mode_active())
 	{
 		struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
 

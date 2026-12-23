@@ -1,43 +1,43 @@
 /*
 H3_AI_ROUND2.C
 
-port: Halo 3's AI, builder round "h3-ai2" (perception and accuracy), from
-the written Halo 3 specs h3/ai-behaviours.md section 12, ai-perception.md
-(P-1..P-8), ai-accuracy.md (ACC-1..ACC-9), ai-model.md and the answered
-questions Q-AI1-9/10/11 (the spec files are not in this repository). On a
-Halo 3 campaign level only, on top of round 1 (h3_ai_round1.c).
+port: Halo 3's AI, second layer (perception and accuracy), following
+what the original Halo 3 game was measured to do: its actors' scripts,
+alarm, perception and accuracy, and its AI model, as observed under
+Xenia. On a
+Halo 3 campaign level only, on top of the first layer (h3_ai_round1.c).
 
-Steps (spec section 12's order), each with its own switch (1 = on, the
-default); HALO_H3_AI_ROUND2=0: none of it (round 1, h3-ai1, exactly):
-- step 1 HALO_H3_AI2_SCRIPTS (P-6, AIB-5): each actor's command script run
+Steps, each with its own switch (1 = on, the
+default); HALO_H3_AI_ROUND2=0: none of it (the first layer exactly):
+- step 1 HALO_H3_AI2_SCRIPTS: each actor's command script run
   as a thread bound to it - its fire team's (or its starting location's)
   at placement, a task's when it enters the task - honouring
   cs_abort_on_alert / cs_abort_on_damage, cs_enable_moving / looking /
   targeting, cs_force_combat_status and cs_shoot; while a script holds an
   actor it does not move unless enabled and does not shoot unless told to;
-- step 2 HALO_H3_AI2_ALARM (P-5, answers Q-AI1-10): round 1's
+- step 2 HALO_H3_AI2_ALARM: the first layer's
   objective-wide wake and share are off; an actor that goes into combat
   alerts (no target) every awake actor of its side within ~10 wu on the
   next update; the engine's own friend-to-friend knowledge (a friend's
   shot, its combat call, its target) is not passed on;
-- step 3 HALO_H3_AI2_PERCEPTION (P-1..P-4): asleep actors blind; idle sight
+- step 3 HALO_H3_AI2_PERCEPTION: asleep actors blind; idle sight
   narrow and slow (the rates below); searching actors take a moving player
   in ~0.3 s, a still one in seconds; gunfire heard to ~22 wu awake (search
   toward it two updates later), ~10 wu asleep; footsteps not heard; the
   engine's knowledge-scaled sight distance (idle 12 / guard 18 wu), its
   hard +30/-45 deg pitch window and its fixed notice times not used;
-- step 4 HALO_H3_AI2_ACCURACY (ACC-2..ACC-5): the actor's accuracy rises
+- step 4 HALO_H3_AI2_ACCURACY: the actor's accuracy rises
   from the difficulty's low to its high bound over its time on one target,
-  again from the low bound on every new target; the two disc patterns
+  again from the low bound on every new target; the two tag patterns
   interpolated at it (rate, burst, pause - h3_spec_ai.c -, tracking,
   leading, origin and return, projectile error capped by the maximum
   error); the engine's first burst / surprise delays and wild fire as read;
-- step 5 HALO_H3_AI2_TARGETS (ACC-9): an enemy that has fired outranks one
+- step 5 HALO_H3_AI2_TARGETS: an enemy that has fired outranks one
   that has not (the player's own +3 "is a player" bonus only for an
   attacking player); the missions' ai_disregard of AI (h3_campaign.c);
-  HALO_H3_AI2_UNLOAD (Q-AI1-11): the ODST unit made on Halo 3 maps, so the
+  HALO_H3_AI2_UNLOAD: the ODST unit made on Halo 3 maps, so the
   LZ squads ride the Pelicans and the exit scripts set them down;
-- step 6 HALO_H3_AI2_TASK_STATUS (Q-AI1-9): ai_task_status 0 never, 1
+- step 6 HALO_H3_AI2_TASK_STATUS: ai_task_status 0 never, 1
   occupied, 2 empty, 3 inactive, 4 exhausted, -1 a bad task reference.
 
 Tests (change nothing): HALO_H3_AI2_LOG=1 events logged.
@@ -86,7 +86,7 @@ boolean h3_level_direct_loaded(void);
 short h3_spec_ai_status(long actor_index);
 short game_difficulty_level_get(void);
 
-/* (h3_campaign.c, round 2's exports: the scripts' expressions) */
+/* (h3_campaign.c, this layer's exports: the scripts' expressions) */
 long h3_campaign_script_count(void);
 short h3_campaign_script_type(long script);
 unsigned long h3_campaign_script_root(long script);
@@ -99,7 +99,7 @@ boolean h3_campaign_set_global(unsigned long global_datum, unsigned long value_d
 long h3_campaign_squad_count(void);
 boolean h3_campaign_squad_get(long squad, char const **name, short *encounter, short *objective, short *group, boolean *placed);
 
-/* (h3_ai.c, round 3) the actor's ramps for its weapon: normal, heroic, legendary - each start, end, seconds; FALSE none */
+/* (h3_ai.c) the actor's ramps for its weapon: normal, heroic, legendary - each start, end, seconds; FALSE none */
 boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps);
 
 boolean h3_ai1_actor_task_flags(long actor_index, unsigned short *flags);
@@ -124,16 +124,16 @@ enum
 	A2_TARGETS,
 	A2_UNLOAD,
 	A2_TASK_STATUS,
-	/* (round 3, h3-ai3: HALO_H3_AI_ROUND3=0 - none of these, and round 2's fixes off - is h3-ai2 exactly) */
-	A3_MOVES,               /* audit H1/H2: a script's skipped move ends its thread */
-	A3_SIGHT,               /* audit M1-M3, P-9: sight by character and state, friends' shots, search >= idle */
-	A3_AIM,                 /* ACC-10/11: aim point, burst point in wu, per-round cone, the weapon's spread */
-	A3_PATROL,              /* AIB-14b: patrol points and their scripts */
-	A3_ASLEEP,              /* AIB-15: asleep by activity name */
-	A3_EXIT,                /* AL-14, P-9: ai_vehicle_exit of one actor, ai_migrate */
-	A3_SUPPRESS,            /* AL-15/P-9: a suppress-combat task holds fire until a shot is fired */
-	A3_FORCE,               /* AIB-16: cs_force_combat_status active: 3 one update, then 2, released */
-	A3_FILTERS,             /* AIB-17: race filters by the squad as a whole */
+	/* (third layer: HALO_H3_AI_ROUND3=0 - none of these, and its fixes to the steps above off - is the second layer exactly) */
+	A3_MOVES,               /* a script's skipped move ends its thread */
+	A3_SIGHT,               /* sight by character and state, friends' shots, search >= idle */
+	A3_AIM,                 /* aim point, burst point in wu, per-round cone, the weapon's spread */
+	A3_PATROL,              /* patrol points and their scripts */
+	A3_ASLEEP,              /* asleep by activity name */
+	A3_EXIT,                /* ai_vehicle_exit of one actor, ai_migrate */
+	A3_SUPPRESS,            /* a suppress-combat task holds fire until a shot is fired */
+	A3_FORCE,               /* cs_force_combat_status active: 3 one update, then 2, released */
+	A3_FILTERS,             /* race filters by the squad as a whole */
 	NUMBER_OF_A2_STEPS,
 
 	A2_MODE_ASLEEP = 1,
@@ -179,14 +179,14 @@ static void a2_switches(void)
 		a2.round ? "on" : "off (h3-ai1)", a2.steps[0], a2.steps[1], a2.steps[2], a2.steps[3], a2.steps[4], a2.steps[5], a2.steps[6]);
 }
 
-/* round 3 on (its fixes to round 2's steps: the audit's M4, M7, L1, L3, L4, L6, L8) */
+/* the third layer on (it also brings its fixes to the second layer's steps) */
 static boolean a3_on(void)
 {
 	a2_switches();
 	return a2.round3 != 0;
 }
 
-/* (h3_campaign.c) round 3's fixes on */
+/* (h3_campaign.c) the third layer's fixes on */
 H2_ALIGN boolean h3_ai_round3_on(void)
 {
 	return a3_on();
@@ -199,7 +199,7 @@ H2_ALIGN boolean h3_ai2_switch(int step)
 	return step >= 0 && step < NUMBER_OF_A2_STEPS && a2.steps[step];
 }
 
-/* a Halo 3 campaign level, the round on and the step's switch on */
+/* a Halo 3 campaign level, the layer on and the step's switch on */
 H2_ALIGN boolean h3_ai2_step(int step)
 {
 	return h3_ai2_switch(step) && h3_level_direct_loaded() && !game_engine_running();
@@ -231,16 +231,16 @@ struct a2_actor
 	/* (step 3) */
 	long hear_tick;             /* (searching from this tick, NONE none) */
 	long search_until;          /* (a heard shot's search: looking toward it until this tick) */
-	boolean heard_enemy;        /* (round 3, M2: the heard shot an enemy's) */
-	long shot_heard_tick;       /* (round 3, AL-15: the last shot it heard - any side's -, 0 none) */
-	boolean asleep_set;         /* (round 3, AIB-15) */
-	short patrol_location;      /* (round 3, AIB-14b: its starting location's index in a2_locations, NONE none) */
+	boolean heard_enemy;        /* (the heard shot an enemy's) */
+	long shot_heard_tick;       /* (the last shot it heard - any side's -, 0 none) */
+	boolean asleep_set;         /* (placed asleep by its activity) */
+	short patrol_location;      /* (its starting location's index in a2_locations, NONE none) */
 	short patrol_point;
 	long patrol_wait_until;     /* (0 walking to the point) */
 	boolean patrol_done;
-	boolean unloaded;           /* (round 3, AL-14: set down from a dropship) */
-	long attention_unit;        /* (round 3, P-7: the enemy unit it looks at, NONE none, 0 not chosen yet) */
-	real_point3d stuck_at;      /* (round 3, P-9: an ally's walk to its task's area that does not get there) */
+	boolean unloaded;           /* (set down from a dropship) */
+	long attention_unit;        /* (the enemy unit it looks at, NONE none, 0 not chosen yet) */
+	real_point3d stuck_at;      /* (an ally's walk to its task's area that does not get there) */
 	long stuck_since;
 	long notice_unit;           /* (the enemy it is becoming aware of: its awareness kept across glimpses) */
 	float notice;
@@ -271,7 +271,7 @@ static struct
 	short squad;
 	short script;
 	float position[3];
-	/* (round 3: AIB-15's activity - the location's name, else its fire team's -, AIB-14b's patrol points) */
+	/* (the activity - the location's name, else its fire team's - and the patrol points) */
 	short activity;
 	short point_set;
 	short patrol_count;
@@ -364,11 +364,11 @@ static long a2_squad_of(struct actor_datum const *actor)
 
 /* ---------- the level's make: the command scripts of the fire teams and starting locations
 
-(Our reader's translated layout of the 360 scenario - h3_x360.c -; squads 0x384, 0x40 each; fire teams 0x30, 0x60 each; starting
-locations at the fire team's 0x54, 0x88 each, position 8.) INFERRED field meanings, read off The Ark against the
-names the spec gives (P-6): a fire team's command script index at +0x38 (cov_b1_ini and cov_b1_ini_brutes_0:
+(This port's reader's translated layout of the 360 scenario - h3_x360.c -; squads 0x384, 0x40 each; fire teams 0x30, 0x60 each; starting
+locations at the fire team's 0x54, 0x88 each, position 8.) inferred field meanings, read off The Ark against the
+names the original game's scripts use: a fire team's command script index at +0x38 (cov_b1_ini and cov_b1_ini_brutes_0:
 cs_b1_wait_and_wake; the Jackal squads and cov_b1_grunts_reinf: cs_b1_reinf), a starting location's own at +0x6C
-(cov_b1_turrets: cs_b1_get_in_turret_0/1), the location's own winning; -1 none (Q-AI2-1). */
+(cov_b1_turrets: cs_b1_get_in_turret_0/1), the location's own winning; -1 none. */
 H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 {
 	long count = 0, i, with = 0, scripts = h3_campaign_script_count(), asleep = 0, patrols = 0;
@@ -409,7 +409,7 @@ H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 					script = NONE;
 				a2_locations[a2_location_count].squad = (short)i;
 				a2_locations[a2_location_count].script = script;
-				/* (round 3, AIB-15 / AIB-14b, MEASURED fields: the activity name, a string id - the location's +0x70, else the
+				/* (MEASURED fields: the activity name, a string id - the location's +0x70, else the
 				fire team's +0x3C; patrol points - the location's +0x7C, else the fire team's +0x48, 0x38 each: point 0, delay
 				4 (s), command script 0x34 -, of the location's point set +0x78) */
 				{
@@ -456,7 +456,7 @@ H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 		"points", a2_location_count, with, asleep, patrols);
 }
 
-/* ---------- step 1: command scripts (P-6, AIB-5)
+/* ---------- step 1: command scripts
 
 The thread walks the script's statements (its root's begin), the actor its
 ai_current_actor (conditions read as its squad's, h3_campaign.c). Built:
@@ -465,12 +465,12 @@ condition holds), sleep_forever, set (a global), cs_enable_moving /
 looking / targeting, cs_abort_on_alert, cs_abort_on_damage,
 cs_force_combat_status, cs_shoot, a berserk call or action. Every other
 statement is passed over at once (cs_go_to, cs_action and the like:
-INFERRED - their moves are not made here). The thread ends at its last
+inferred - their moves are not made here). The thread ends at its last
 statement, or aborts: on alert (Halo 3's status 3 or more - a heard shot,
 an alarm, damage, a target) with cs_abort_on_alert, on damage with
 cs_abort_on_damage. Its hold: no move of its own unless moving is enabled,
 no shot unless cs_shoot is true (the Jackal snipers under cs_b1_reinf held
-the player as their target and never fired, P-6). */
+the player as their target and never fired in the original game).  */
 
 static void a2_cs_log(struct actor_datum const *actor, long actor_index, char const *what, long tick)
 {
@@ -508,7 +508,7 @@ static void a2_cs_start(long actor_index, short script, long squad, boolean no_b
 	a->wait = 0;
 	a->forever = FALSE;
 	/* (Halo 3's command script begins with the actor's own behaviour off - moving, looking, targeting -, the script's
-	cs_enable_* turning each on: INFERRED from the missions' scripts, which open with them) */
+	cs_enable_* turning each on: inferred from the missions' scripts, which open with them) */
 	a->moving = a->looking = a->targeting = a->shoot = FALSE;
 	a->abort_alert = a->abort_damage = FALSE;
 	a->no_berserk = no_berserk;
@@ -533,7 +533,7 @@ static void a2_cs_end(long actor_index, char const *why, long tick)
 		a2s.scripts_aborted++;
 }
 
-/* (round 1, a task's command script for an actor entering it - AIB-5) */
+/* (called from the first layer: a task's command script for an actor entering it) */
 H2_ALIGN boolean h3_ai2_task_entered(long actor_index, short script, boolean inhibit_berserk)
 {
 	struct actor_datum *actor;
@@ -548,7 +548,7 @@ H2_ALIGN boolean h3_ai2_task_entered(long actor_index, short script, boolean inh
 	return TRUE;
 }
 
-/* (round 1) whether this round runs the tasks' command scripts (its berserk stand-in off) */
+/* (first layer) whether this layer runs the tasks' command scripts (its berserk stand-in off) */
 H2_ALIGN boolean h3_ai2_runs_task_scripts(void)
 {
 	return h3_ai2_step(A2_SCRIPTS);
@@ -568,7 +568,7 @@ static boolean a2_boolean_argument(struct a2_actor const *a, unsigned long datum
 	return a2_value(a, datum, &value) ? value != 0.0f : fallback;
 }
 
-/* (round 3) a statement that moves its actor or its vehicle */
+/* (third layer) a statement that moves its actor or its vehicle */
 static boolean a2_is_move(char const *name)
 {
 	static char const *const starts[] = { "cs_go_", "cs_fly_", "cs_move_", "cs_jump", "cs_teleport", "cs_land", "cs_approach",
@@ -669,7 +669,7 @@ static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned lo
 		{
 			a->force_status = (short)value;
 			a2s.forced++;
-			/* (round 3, AIB-16: status 3 in the next update - an asleep actor straight from 0 -, 2 (alert, no target, no
+			/* (status 3 in the next update - an asleep actor straight from 0 -, 2 (alert, no target, no
 			search) the update after; the actor is its task's again. Here: woken, this engine's wary for one update, "been
 			in combat" so that it reports 2 after) */
 			if (h3_ai2_step(A3_FORCE) && value >= 2.0f)
@@ -690,7 +690,7 @@ static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned lo
 				found = !strcmp(h3_campaign_text(k), "ai_action_berserk");
 			found; })))
 	{
-		/* (a berserk function - its boolean argument, if any, read: the audit's L2 -, or a berserk action) */
+		/* (a berserk function - its boolean argument, if any, read -, or a berserk action) */
 		unsigned long k, last = 0xFFFFFFFFUL;
 		boolean on = TRUE;
 
@@ -707,9 +707,9 @@ static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned lo
 	}
 	else if (h3_ai2_step(A3_MOVES) && a2_is_move(name))
 	{
-		/* (round 3, the audit's H1/H2: a move this thread cannot make - cs_go_to, cs_fly_to, ai_vehicle_enter, a custom
+		/* (a move this thread cannot make - cs_go_to, cs_fly_to, ai_vehicle_enter, a custom
 		animation ... - ends it here: the actor is released to its task and fights; no later wait holds it for good, no
-		later set flags early what the move was for. INFERRED stand-in for running the moves) */
+		later set flags early what the move was for. inferred stand-in for running the moves) */
 		a2s.moves_ended++;
 		a2_cs_end(actor_index, "ends at a move it does not make", tick);
 		return FALSE;
@@ -800,8 +800,8 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 	if (absolute < 0 || absolute >= MAXIMUM_ACTORS || a2s.actors[absolute].actor_index != actor_index || !(actor = actor_try_and_get(actor_index)))
 		return;
 	a = &a2s.actors[absolute];
-	/* (step 3, P-3/P-4: a heard shot's search looks toward the sound - the engine's own search walks off it - while the
-	actor has no target; INFERRED: 15 s) */
+	/* (step 3: a heard shot's search looks toward the sound - the engine's own search walks off it - while the
+	actor has no target; inferred: 15 s) */
 	if (a->search_until != 0 && (long)game_time_get() < a->search_until && actor->target.target_prop_index == NONE &&
 		h3_ai2_step(A2_PERCEPTION))
 	{
@@ -809,9 +809,9 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 		actor->orders.look.primary_direction.type = _direction_specification_point;
 		actor->orders.look.primary_direction.point = a->heard_at;
 	}
-	/* (round 3, spec P-7: attention - an awake actor with no target turns its look to the nearest enemy within ~25 wu, re-chosen
+	/* (attention - an awake actor with no target turns its look to the nearest enemy within ~25 wu, re-chosen
 	every 3 updates; attention is not awareness: the sight rules still decide the notice, but with the look on him. The Ark's
-	first contact (P-9) is such a notice: a woken Grunt 10.4 wu below an ODST at the bowl edge - outside a level look's cone,
+	first contact in the original game is such a notice: a woken Grunt 10.4 wu below an ODST at the bowl edge - outside a level look's cone,
 	inside its look's) */
 	if (h3_ai2_step(A3_SIGHT) && actor->target.target_prop_index == NONE && actor->state.mode != A2_MODE_ASLEEP && !actor->meta.swarm &&
 		actor->input.vehicle_index == NONE && actor->orders.look.primary_priority < _primary_priority_aiming &&
@@ -830,7 +830,7 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 			actor->orders.look.primary_direction.point = at;
 		}
 	}
-	/* (round 3, AIB-14b: walking to its patrol point - not while a script holds it still) */
+	/* (walking to its patrol point - not while a script holds it still) */
 	if (a->patrol_location != NONE && !a->patrol_done && !a->patrol_wait_until && (!a->running || a->moving) && h3_ai2_step(A3_PATROL))
 	{
 		real_point3d point;
@@ -845,9 +845,9 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 			actor_move_to_point(actor_index, &point, surface, NONE);
 		}
 	}
-	/* (round 3, AL-15 / P-9: a task flagged "suppress combat" - every ally task at The Ark's bowl and on Sierra 117 - lets
+	/* (a task flagged "suppress combat" - every ally task at The Ark's bowl and on Sierra 117 - lets
 	its actor see and attend enemies but not fire until a shot has been fired in the encounter: here, until it has heard
-	any shot, its side's or the enemy's (INFERRED from the three measured fights)) */
+	any shot, its side's or the enemy's (inferred from the three measured fights)) */
 	if (h3_ai2_step(A3_SUPPRESS) && !a->shot_heard_tick)
 	{
 		unsigned short flags;
@@ -875,7 +875,7 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 		actor_stimulus_suspicion(actor_index, a->force_status >= 4 ? A2_STATUS_INVESTIGATE : A2_STATUS_WARY, 300);
 }
 
-/* ---------- step 2: the alarm (P-5, answers Q-AI1-10)
+/* ---------- step 2: the alarm
 
 When an actor goes into combat (Halo 3's 7-9: a target it sees), every
 awake actor of its side within A2_ALARM_NEAR becomes alert (status 3, no
@@ -883,7 +883,7 @@ target: this engine's wary suspicion) on the next update; asleep ones
 within A2_ALARM_WAKE are woken (idle) a few updates later. It reaches no
 one 18 wu or more away by itself (retail: 3.8-8.9 wu alerted, 18-21 wu
 not; a squad-mate 20 wu behind not). Each alerted actor acquires the enemy
-itself (P-4). */
+itself by the searching sight below. */
 #define A2_ALARM_NEAR 10.0f
 #define A2_ALARM_WAKE 8.0f
 #define A2_ALARM_WAKE_DELAY 8
@@ -972,14 +972,14 @@ static void a2_alarm_update(long tick)
 	}
 }
 
-/* (round 1 h3_ai_round1.c: its objective-wide wake and share stand down) */
+/* (h3_ai_round1.c, the first layer: its objective-wide wake and share stand down) */
 H2_ALIGN boolean h3_ai2_alarm_by_distance(void)
 {
 	return h3_ai2_step(A2_ALARM);
 }
 
 /* (h2_ai_spec.inc h2_ai_spec_no_friend_knowledge on a Halo 3 level: a friend in combat, a target's place from a friend,
-a friend's combat call) P-5: no target or knowledge from a friend - the alarm above alone. TRUE: refused */
+a friend's combat call): no target or knowledge from a friend - the alarm above alone. TRUE: refused */
 H2_ALIGN boolean h3_ai2_no_friend_knowledge(long actor_index, long source_actor_index)
 {
 	(void)actor_index;
@@ -987,24 +987,24 @@ H2_ALIGN boolean h3_ai2_no_friend_knowledge(long actor_index, long source_actor_
 	return h3_ai2_step(A2_ALARM);
 }
 
-/* ---------- step 3: perception (P-1..P-4)
+/* ---------- step 3: perception
 
 Sight (the engine's own visibility - its cone from the disc's angles, its
 line of sight - with its knowledge-scaled distance and its hard pitch
 window off: h3_ai2_full_sight), the time to notice set here
 (h3_ai2_awareness) by what the actor is doing:
-- asleep (the engine's sleeping mode): never by sight (P-1);
-- idle (no knowledge, no suspicion): P-2's table - within 4 wu and
+- asleep (the engine's sleeping mode): never by sight;
+- idle (no knowledge, no suspicion): the measured table - within 4 wu and
   52.5 deg of where it looks (the peripheral cone) ~1 s; else inside
   25 deg: ~1 s (29 updates) inside 10 deg at up to 8 wu, slower off the
   centre (x ((25 - a) / 15)^4: 15.5 deg ~6 s) and with distance
-  (x ((14 - d) / 6)^1.34: 12.2 wu ~5 s), none from 14 wu (INFERRED fit of
+  (x ((14 - d) / 6)^1.34: 12.2 wu ~5 s), none from 14 wu (inferred fit of
   the measured Jackal trials);
 - searching (a heard shot, an alarm, a suspicion: the engine's knowledge
   "searching" or its status investigate/wary): a moving target (over
   1 wu/s) ~0.3 s (9 updates; x ((25 - d) / 15)^2 past 10 wu), a still one
   as the search sweeps it - Brutes ~6.5 s, Jackals ~6 s, Grunts ~12.5 s,
-  others 8 s (P-4's medians), each actor its own x0.6-1.4 (INFERRED);
+  others 8 s (measured medians), each actor its own x0.6-1.4 (inferred);
 - fighting (definite knowledge): the disc's perception time (0.5 s), the
   engine's.
 Hearing (h3_ai2_deaf_to): a shot's sound reaches an awake actor within
@@ -1039,7 +1039,7 @@ static float a2_search_seconds(struct actor_datum const *actor)
 {
 	char const *name = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
 
-	/* (P-4's medians from the shot: the actor looks toward the shot while it searches, h3_ai2_actor_orders) */
+	/* (the measured search medians from the shot: the actor looks toward the shot while it searches, h3_ai2_actor_orders) */
 	if (strstr(name, "brute"))
 		return 6.5f;
 	if (strstr(name, "jackal"))
@@ -1049,7 +1049,7 @@ static float a2_search_seconds(struct actor_datum const *actor)
 	return 8.0f;
 }
 
-/* P-2's idle rate (per update) at a distance and an angle off the look */
+/* the measured idle rate (per update) at a distance and an angle off the look */
 static float a2_idle_rate(float d, float angle)
 {
 	if (d <= 4.0f && angle <= 52.5f)
@@ -1064,7 +1064,7 @@ static float a2_idle_rate(float d, float angle)
 	return 0.0f;
 }
 
-/* (round 3, M3) P-4's measured range of a still target's notice for the character, each actor its own place in it */
+/* the measured range of a still target's notice for the character, each actor its own place in it */
 static float a2_search_seconds_measured(struct actor_datum const *actor, long actor_index)
 {
 	char const *name = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
@@ -1090,8 +1090,8 @@ static short a2_player_team(void)
 	return unit->object.owner_team_index;
 }
 
-/* the awareness of one enemy kept across glimpses (INFERRED): the engine starts a prop's awareness from 0 each time it
-comes back into view, while P-2's idle actors look around (+-60 deg) and P-4's search sweeps - the measured times are the
+/* the awareness of one enemy kept across glimpses (inferred): the engine starts a prop's awareness from 0 each time it
+comes back into view, while idle actors look around (+-60 deg) and a search sweeps - the measured times are the
 whole time to notice. It falls back by 1 every 60 s it is not seen; another enemy's begins once the last has not been
 seen for 3 s */
 static void a2_notice_keep(long actor_index, struct prop_datum const *prop, real *delta)
@@ -1113,7 +1113,7 @@ static void a2_notice_keep(long actor_index, struct prop_datum const *prop, real
 		a->notice = MAX(0.0f, a->notice - (float)(tick - a->notice_tick - 1) / (60.0f * TICKS_PER_SECOND));
 	a->notice += *delta;
 	a->notice_tick = tick;
-	/* (round 3, the audit's L8: used up when it notices - a lost target is noticed again from the start) */
+	/* (used up when it notices - a lost target is noticed again from the start) */
 	if (a->notice >= 1.0f && a3_on())
 	{
 		*delta = 1.0f - prop->awareness + 0.001f;
@@ -1138,18 +1138,18 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 	if (!h3_ai2_step(A2_PERCEPTION) || !(actor = actor_try_and_get(actor_index)) || actor->meta.swarm)
 		return FALSE;
 	prop = prop_get(prop_index);
-	/* (a bump, or a hit from it: the engine's at once. Not its "instant" for a full sight while searching - P-4's
+	/* (a bump, or a hit from it: the engine's at once. Not its "instant" for a full sight while searching - the measured
 	seconds) */
 	if (!prop->enemy || prop->ineffability > 0 || prop->currently_damaging_me)
 		return FALSE;
-	/* P-1: asleep, blind */
+	/* asleep, blind */
 	if (actor->state.mode == A2_MODE_ASLEEP)
 	{
 		*delta = 0.0f;
 		return TRUE;
 	}
 	/* (fighting: the engine's, the disc's perception time. The engine's "definite" knowledge of a prop that is only
-	shooting - heard - is a search here, P-3/P-4) */
+	shooting - heard - is a search here) */
 	if (actor->state.combat_status >= A2_STATUS_DEFINITE)
 		return FALSE;
 	if (prop->visibility <= 0)
@@ -1170,16 +1170,16 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 	angle = (float)acos(PIN(look, -1.0f, 1.0f)) * 57.29578f;
 	if (h3_ai2_step(A3_SIGHT))
 	{
-		/* (round 3, the audit's M1-M3, P-9) */
+		/* (third layer: sight by character and state) */
 		char const *variant = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
-		float scale = strstr(variant, "sniper") ? 1.5f : 1.0f;     /* (a sniper's sight block 45 wu, the others' 30: INFERRED) */
+		float scale = strstr(variant, "sniper") ? 1.5f : 1.0f;     /* (a sniper's sight block 45 wu, the others' 30: inferred) */
 		float idle = a2_idle_rate(d / scale, angle);
 		short player_team = a2_player_team();
 		boolean ally = player_team != NONE && !game_team_is_enemy(actor->meta.team_index, player_team);
 		boolean searching = knowledge_type == 2 || actor->state.combat_status >= A2_STATUS_INVESTIGATE ||
 			actor->state.suspicion_combat_status >= A2_STATUS_INVESTIGATE;
-		/* (enemies woken without a target - AIB-16's status 2 - notice "by ordinary sight" (AIB-16, P-9's 3310 notice): the
-		idle rule; the alert sight is the allies' - INFERRED split of P-9's "allies and woken enemies") */
+		/* (enemies woken without a target - status 2 from cs_force_combat_status - notice "by ordinary sight" (as measured at The Ark): the
+		idle rule; the alert sight is the allies' - inferred split of the measured "allies and woken enemies") */
 		boolean alert = ally;
 
 		/* (in a vehicle or on a turret: the engine's own - the perception block for it was not measured) */
@@ -1198,19 +1198,19 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 			}
 			else
 				search = d >= 30.0f ? 0.0f : 1.0f / (a2_search_seconds_measured(actor, actor_index) * TICKS_PER_SECOND);
-			/* (M3: never slower than the idle sight - P-4: 1 s at 5 wu) */
+			/* (never slower than the idle sight - measured: 1 s at 5 wu) */
 			*delta = MAX(search, idle);
 		}
 		else if (alert)
 		{
-			/* (P-9: an alert actor - status 2-3: allies from their dropship on, woken enemies - sees an enemy in its view out to
-			at least 43 wu within a few seconds: 2 s here, INFERRED; the engine's cone and its 30 wu sight block bound it) */
+			/* (an alert actor - status 2-3: allies from their dropship on, woken enemies - sees an enemy in its view out to
+			at least 43 wu within a few seconds: 2 s here, inferred; the engine's cone and its 30 wu sight block bound it) */
 			*delta = MAX(idle, 1.0f / (2.0f * TICKS_PER_SECOND));
 		}
 		else
 			*delta = idle;
 	}
-	/* P-4: searching */
+	/* searching */
 	else if (knowledge_type == 2 || actor->state.combat_status >= A2_STATUS_WARY || actor->state.suspicion_combat_status >= A2_STATUS_WARY)
 	{
 		float speed = (float)sqrt(prop->velocity.i * prop->velocity.i + prop->velocity.j * prop->velocity.j) * TICKS_PER_SECOND;
@@ -1224,7 +1224,7 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 		else
 			*delta = d >= 30.0f ? 0.0f : 1.0f / (a2_search_seconds(actor) * a2_jitter(actor_index) * TICKS_PER_SECOND);
 	}
-	/* P-2: idle */
+	/* idle */
 	else if (d <= 4.0f && angle <= 52.5f)
 		*delta = 1.0f / 30.0f;
 	else if (angle <= 25.0f && d < 14.0f)
@@ -1249,7 +1249,7 @@ static long a2_fired_tick(long unit_index)
 }
 
 /* (h2_ai_spec.inc h2_ai_spec_deaf_to on a Halo 3 level: a unit's effect on an actor) TRUE: deaf to it - this file's
-hearing (P-3) takes it instead */
+hearing takes it instead */
 H2_ALIGN boolean h3_ai2_deaf_to(long actor_index, long prop_index, short effect_type)
 {
 	struct actor_datum *actor;
@@ -1325,7 +1325,7 @@ static void a2_hearing_update(long tick)
 		}
 		if (actor->state.mode < A2_MODE_COMBAT)
 			actor->state.mode = A2_MODE_COMBAT;
-		/* (round 3, the audit's M2: a friend's shot alerts - no search toward it, no stare at the friend) */
+		/* (a friend's shot alerts - no search toward it, no stare at the friend) */
 		if (!a->heard_enemy && h3_ai2_step(A3_SIGHT))
 		{
 			if (actor->state.combat_status < A2_STATUS_WARY)
@@ -1351,13 +1351,13 @@ static void a2_hearing_update(long tick)
 	}
 }
 
-/* ---------- step 4: accuracy (ACC-2..ACC-5)
+/* ---------- step 4: accuracy
 
 The actor's accuracy a = low + (high - low) x min(1, time on this target /
-time), by difficulty (ai-accuracy.md section 2: Normal 0 -> 0.5 over 9 s,
+time), by difficulty (measured: Normal 0 -> 0.5 over 9 s,
 Heroic 0.25 -> 0.75 over 6 s, Legendary 0.5 -> 1 over 3 s; ODSTs Normal
 0.25 -> 0.75 over 6 s, Heroic 0.5 -> 1, Legendary 0.75 -> 1 over 3 s;
-Easy as Normal - INFERRED); its target a new unit: from the low bound
+Easy as Normal - inferred); its target a new unit: from the low bound
 again. The two disc patterns (h3_ai.c's sources: what the character reads
 for its weapon) interpolated at a: rate, burst and pause (h3_spec_ai.c,
 h3_ai.c), tracking and leading (h3_ai2_tracking), the burst's origin and
@@ -1372,7 +1372,7 @@ H2_ALIGN boolean h3_ai2_accuracy_on(void)
 	return h3_ai2_step(A2_ACCURACY);
 }
 
-/* the actor's accuracy now (0..1); FALSE: not this round's */
+/* the actor's accuracy now (0..1); FALSE: not this layer's */
 H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 {
 	struct actor_datum *actor;
@@ -1387,7 +1387,7 @@ H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 		return FALSE;
 	variant = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : NULL;
 	bounds = variant && strstr(variant, "odst") ? a2_bounds_odst[difficulty] : a2_bounds[difficulty];
-	/* (round 3, the audit's M4: the character's own ramp for this weapon, as the disc gives it - Normal (Easy too), Heroic,
+	/* (the character's own ramp for this weapon, as the disc gives it - Normal (Easy too), Heroic,
 	Legendary) */
 	if (a3_on())
 	{
@@ -1404,7 +1404,7 @@ H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 	}
 	else if (actor->target.target_prop_index != NONE)
 		target = prop_get(actor->target.target_prop_index)->unit_index;
-	/* (round 3, L3: a target gone NONE for under 1.5 s - the 8 <-> 6 flicker - keeps its time) */
+	/* (a target gone NONE for under 1.5 s - the 8 <-> 6 flicker - keeps its time) */
 	if (a3_on() && target == NONE && a->accuracy_target != NONE && tick - a->accuracy_seen <= 45 && tick >= a->accuracy_seen)
 		target = a->accuracy_target;
 	else if (target != NONE)
@@ -1443,7 +1443,7 @@ H2_ALIGN void h3_ai2_tracking(long actor_index, struct actor_variant_definition 
 	variant->ranged_combat.target_lead_fraction = a2_lerp(p0[2], p1[2], accuracy);
 }
 
-/* (round 3) the held weapon's own spread (deg, its trigger's error bounds' middle; 0 none) and its projectile's guidance */
+/* (third layer) the held weapon's own spread (deg, its trigger's error bounds' middle; 0 none) and its projectile's guidance */
 static float a3_weapon_spread(struct actor_datum const *actor, float *guided)
 {
 	struct unit_datum *unit = actor->meta.unit_index != NONE ? (struct unit_datum *)object_try_and_get(actor->meta.unit_index) : NULL;
@@ -1484,14 +1484,14 @@ static float a3_weapon_spread(struct actor_datum const *actor, float *guided)
 	return 0.5f * (trigger->projectile_error_angle_lower_bound + trigger->projectile_error_angle_upper_bound);
 }
 
-/* (round 3) spec h3/ai-accuracy.md ACC-10 (answers Q-AI2-2): the burst's point in world units at the target - the
-pattern's origin radius at the accuracy, held to the maximum error angle at short range (INFERRED cap), walking the
+/* (third layer, as measured in the original game) the burst's point in world units at the target - the
+pattern's origin radius at the accuracy, held to the maximum error angle at short range (inferred cap), walking the
 return length over the burst (this engine's burst geometry is already this: radius and walk in world units, within the
 origin / return angles of horizontal); each round's own turn inside a cone of the projectile error at the accuracy,
 even over the cone's area - this engine draws a round's angle evenly in [0, e], whose per-axis spread matches an
-even-area cone of half-angle c at e = 1.22 c (INFERRED equivalence) -; then the weapon's own spread (the spike rifle's)
+even-area cone of half-angle c at e = 1.22 c (inferred equivalence) -; then the weapon's own spread (the spike rifle's)
 added the same way. No difficulty factor on these (the accuracy's bounds carry the difficulty). Aim: the engine's
-centre of mass (ACC-10a's body point ~0.45 wu up: not moved - its gap) */
+centre of mass (the measured body point ~0.45 wu up: not moved here) */
 static void a3_burst_aim(long actor_index, struct actor_datum *actor, float const *p0, float const *p1, real accuracy)
 {
 	float cone = a2_lerp(p0[13], p1[13], accuracy), maximum = a2_lerp(p0[15], p1[15], accuracy);
@@ -1529,9 +1529,9 @@ static void a3_burst_aim(long actor_index, struct actor_datum *actor, float cons
 		walk->j *= back / magnitude;
 		walk->k *= back / magnitude;
 	}
-	/* (ACC-10a: the aim at the body point ~0.45 wu above the target's feet, not its centre of mass - the burst's offset
+	/* (the measured aim at the body point ~0.45 wu above the target's feet, not its centre of mass - the burst's offset
 	carries the difference, so the engine's tracking toward the centre of mass keeps it. Feet: the lowest point of the
-	unit's bounding sphere, INFERRED) */
+	unit's bounding sphere, inferred) */
 	if (actor->control.current_fire_target_type == 1 /* (_actor_fire_target_prop) */ && actor->control.current_fire_target_prop_index != NONE)
 	{
 		struct prop_datum *prop = prop_try_and_get(actor->control.current_fire_target_prop_index);
@@ -1556,11 +1556,11 @@ static void a3_burst_aim(long actor_index, struct actor_datum *actor, float cons
 			distance, origin, back, cone * 57.29578f, spread * 57.29578f, error * 57.29578f, guided * 57.29578f);
 }
 
-/* (weapons.c, an AI's round made) round 3: whether the round flies without homing on its target. The traced rounds of
-ACC-10/ACC-11 leave on their aim and miss a strafing player by the lead they lack; ours were all made guided at
+/* (weapons.c, an AI's round made) third layer: whether the round flies without homing on its target. The traced rounds of
+the original game leave on their aim and miss a strafing player by the lead they lack; this port's were all made guided at
 0.5 rad/s (x0.5 against the player on Normal) - the plasma bolt and the spike alike - which put them on the player
-whatever their aim error (the h3-ai2 finding: Brute hits 0.57-0.77 per round at 2-8 deg). INFERRED: the read
-guidance field is not retail's (Q-AI3-1) */
+whatever their aim error (measured with the second layer: Brute hits 0.57-0.77 per round at 2-8 deg). inferred: the read
+guidance field is not retail's */
 H2_ALIGN boolean h3_ai3_round_unguided(long actor_index)
 {
 	return h3_ai2_step(A3_AIM) && actor_try_and_get(actor_index) != NULL;
@@ -1583,7 +1583,7 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 	}
 	/* (the engine's error from the variant: its difficulty and its pattern modifiers kept as a ratio) */
 	scale = variant_error > 1e-6f ? actor->control.burst_error / variant_error : 1.0f;
-	/* (INFERRED, Q-AI2-2: each round's spread the projectile error plus the maximum error angle - the aim's own wander -
+	/* (inferred: each round's spread the projectile error plus the maximum error angle - the aim's own wander -
 	at the accuracy; the projectile error alone (0.88 deg for a plasma pistol at Normal's settled 0.5) hit 0.45-0.65 per
 	round at the bowl edge against retail's 0.08-0.33) */
 	error = a2_lerp(p0[13], p1[13], accuracy) * scale;
@@ -1591,7 +1591,7 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 	if (!(getenv("HALO_H3_AI2_ERROR_CAP") && atoi(getenv("HALO_H3_AI2_ERROR_CAP"))))
 	{
 		/* (and x3: this engine draws a round's angle uniformly in [0, error] - most rounds near the centre -; fitted to the
-		bowl edge's retail hits per round, Brute 0.33, Grunt 0.17, Jackal 0.08 (ai-accuracy.md section 1) - INFERRED, Q-AI2-2.
+		bowl edge's retail hits per round, Brute 0.33, Grunt 0.17, Jackal 0.08 (measured) - inferred.
 		HALO_H3_AI2_ERROR_SCALE=x another factor) */
 		static float factor = -1.0f;
 
@@ -1623,10 +1623,10 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 			(unsigned long)actor_index, a2_short_name(actor), accuracy, error * 57.29578f, scale, origin);
 }
 
-/* ---------- step 5: target choice (ACC-9)
+/* ---------- step 5: target choice
 
 An enemy that has fired in the last A2_ATTACKER_TICKS outranks one that
-has not (+2 knowledge levels - INFERRED size); the engine's own +3 for a
+has not (+2 knowledge levels - inferred size); the engine's own +3 for a
 player when the actor has no target goes to a player only when he has
 fired (a passive player is not preferred over fighting allies). */
 #define A2_ATTACKER_TICKS (10 * TICKS_PER_SECOND)
@@ -1647,13 +1647,13 @@ H2_ALIGN void h3_ai2_target_weight(long actor_index, long prop_index, long *weig
 		*bonus = 0.0f;
 }
 
-/* (h3_characters.c, the level's make) whether the ODST unit is made on a Halo 3 map (Q-AI1-11: the LZ's ODSTs) */
+/* (h3_characters.c, the level's make) whether the ODST unit is made on a Halo 3 map (the LZ's ODSTs ride the Pelicans) */
 H2_ALIGN boolean h3_ai2_make_odsts(void)
 {
 	return h3_ai2_switch(A2_UNLOAD);
 }
 
-/* ---------- step 6: ai_task_status (Q-AI1-9) */
+/* ---------- step 6: ai_task_status */
 
 H2_ALIGN boolean h3_ai2_task_status_numbering(void)
 {
@@ -1677,9 +1677,9 @@ H2_ALIGN void h3_ai2_checkpoint(boolean restore)
 	a2s.last_tick = (long)game_time_get();
 }
 
-/* ---------- round 3: patrol points (AIB-14b)
+/* ---------- third layer: patrol points
 
-An actor placed with patrol points walks them in order (again from the first after the last - INFERRED), waits each
+An actor placed with patrol points walks them in order (again from the first after the last - inferred), waits each
 point's delay there and runs its command script on arriving (The Ark: the Brute captain's point 20 runs
 cs_b1_chieftain_point, which sets b_b1_wake and so releases the wait-and-wake camp). It stops patrolling for good once
 alerted (a target, a suspicion, damage). The walk is the engine's move to the point (h3_ai2_actor_orders). */
@@ -1737,7 +1737,7 @@ static void a3_patrol_update(long actor_index, struct actor_datum *actor, struct
 	}
 }
 
-/* (h3_campaign_vehicles.inc, AL-14) an actor set down from a dropship */
+/* (h3_campaign_vehicles.inc) an actor set down from a dropship */
 H2_ALIGN void h3_ai3_mark_unloaded(long actor_index)
 {
 	struct a2_actor *a = actor_try_and_get(actor_index) ? a2_actor(actor_index) : NULL;
@@ -1746,7 +1746,7 @@ H2_ALIGN void h3_ai3_mark_unloaded(long actor_index)
 		a->unloaded = TRUE;
 }
 
-/* (round 3, P-7) the nearest living enemy unit within 25 wu of an actor (players and actors), NONE none */
+/* (third layer) the nearest living enemy unit within 25 wu of an actor (players and actors), NONE none */
 static long a3_attention_pick(struct actor_datum const *actor)
 {
 	struct data_iterator iterator;
@@ -1790,11 +1790,11 @@ static long a3_attention_pick(struct actor_datum const *actor)
 	return result;
 }
 
-/* (round 3, P-9 / AL-15: The Ark's LZ ODSTs walk with their tasks to the bowl edge by ~2100. Ours are sent there but
+/* (The Ark's LZ ODSTs walk with their tasks to the bowl edge by ~2100. Here they are sent there but
 their walk does not get there (the engine's path from the landing zone); an ally of the player's side, with no enemy
 known, that has stayed within 2 wu of one spot for 20 s while 8 wu or more from its task's nearest area is put at that
-area's centre (on the ground under it) - INFERRED stand-in for the walk; only actors set down from a dropship by
-ai_vehicle_exit (AL-14) or moved to another objective by ai_migrate (The Ark: into obj_b1_allies), not every ally) */
+area's centre (on the ground under it) - inferred stand-in for the walk; only actors set down from a dropship by
+ai_vehicle_exit or moved to another objective by ai_migrate (The Ark: into obj_b1_allies), not every ally) */
 static void a3_ally_place(long actor_index, struct actor_datum *actor, struct a2_actor *a, long tick)
 {
 	short team = a2_player_team();
@@ -1851,7 +1851,7 @@ static void a3_ally_place(long actor_index, struct actor_datum *actor, struct a2
 	(void)player_at;
 }
 
-/* (tests, round 3) HALO_H3_AI3_HIT_WIDTH=TICK: at that tick, rays from 10 wu in front of the player (along -x then +y, level)
+/* (tests) HALO_H3_AI3_HIT_WIDTH=TICK: at that tick, rays from 10 wu in front of the player (along -x then +y, level)
 at heights 0.45, 0.9 and 1.4 above his feet, offset sideways 0..0.8 wu in 0.02 steps: which hit his unit - the width a round
 (collision radius 0) can hit him at. Logged; changes nothing */
 static void a3_hit_width_probe(long tick)
@@ -1935,7 +1935,7 @@ H2_ALIGN void h3_ai2_update(void)
 		a2_keep_tick = NONE;
 		a2s.last_tick = tick;
 	}
-	/* (time gone back with no checkpoint of ours: every actor new) */
+	/* (time gone back with no checkpoint of this file's: every actor new) */
 	if (tick < a2s.last_tick)
 		a2_actors_reset();
 	a2s.last_tick = tick;
@@ -1975,13 +1975,13 @@ H2_ALIGN void h3_ai2_update(void)
 				}
 				if (best != NONE && a2_locations[best].script != NONE)
 					a2_cs_start(iterator.datum_index, a2_locations[best].script, squad, FALSE, tick);
-				/* (round 3, AIB-15: placed "asleep"/"sleep" - asleep from its first update) */
+				/* (placed "asleep"/"sleep" - asleep from its first update) */
 				if (best != NONE && a2_locations[best].activity == A3_ACTIVITY_ASLEEP && h3_ai2_step(A3_ASLEEP) && !a2_alerted(actor))
 				{
 					actor->state.mode = A2_MODE_ASLEEP;
 					a2s.placed_asleep++;
 				}
-				/* (round 3, AIB-14b: its patrol points) */
+				/* (its patrol points) */
 				a->patrol_location = best != NONE && a2_locations[best].patrol_count > 0 && h3_ai2_step(A3_PATROL) ? (short)best : (short)NONE;
 				a->patrol_point = 0;
 				a->patrol_wait_until = 0;
@@ -1993,8 +1993,8 @@ H2_ALIGN void h3_ai2_update(void)
 				a3_patrol_update(iterator.datum_index, actor, a, tick);
 			if (h3_ai2_step(A3_EXIT) && tick % 30 == 0)
 				a3_ally_place(iterator.datum_index, actor, a, tick);
-			/* (round 3, P-9 / AL-15: the LZ ODSTs sit at status 3 - alert, no target - from the dropship on: this engine's wary
-			suspicion, renewed; only the actors set down or migrated by the scripts (INFERRED scope)) */
+			/* (the LZ ODSTs sit at status 3 - alert, no target - from the dropship on: this engine's wary
+			suspicion, renewed; only the actors set down or migrated by the scripts (inferred scope)) */
 			if (a->unloaded && h3_ai2_step(A3_SIGHT) && tick % 30 == 0 && actor->target.target_prop_index == NONE &&
 				actor->state.combat_status < A2_STATUS_WARY)
 			{

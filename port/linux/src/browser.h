@@ -133,10 +133,6 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
-	/* the game's title when it is another than this copy's that this copy
-can play (titles.h: Halo 2's, picked to start again in Halo 2 mode); 0
-for this copy's own */
-	unsigned char title;
 	/* its game type's name as the list says it (field 18: a Shadowrun
 	game's "Assault"; empty when it does not say) */
 	char gametype[16];
@@ -343,6 +339,8 @@ enum
 	BROWSER_LIST_FAILED,
 	/* no list (network.browser_url empty) */
 	BROWSER_LIST_NONE,
+	/* internet play off (network.online): no list asked for */
+	BROWSER_LIST_OFF,
 };
 int browser_list_status(void);
 
@@ -598,6 +596,14 @@ if the text was one */
 int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
+/* a halo://find/<playlist> link (opened, handed over, or on the command
+line): kept for the menus, which open FIND GAME with that playlist chosen
+and search only on the player's A. 1 if the text was one (one that doesn't
+read too: the menus say so) */
+int browser_find_link(const char *text);
+/* the find link waiting, taken: 1 with its playlist's ID in key, -1 for one
+that didn't read (key ""), 0 for none */
+int browser_find_take_link(char *key, int size);
 
 /* matchmaking (social.h's /v1/match): the site's playlists and this copy's
 search as last heard into match, when its serial is not *serial; 1 when the

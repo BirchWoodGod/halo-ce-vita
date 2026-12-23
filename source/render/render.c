@@ -95,6 +95,9 @@ symbols in this file:
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_image_effects.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "opensauce_postprocess.h" /* port: port/linux/game/opensauce_postprocess.c */
+#ifdef HALO_PORT_CHAT
+#include "chat.h" /* port: port/linux/game/chat.c */
+#endif
 #ifdef HALO_DEVELOPER_FLAMES
 /* port: a verified developer's blue flame (port/linux/game/developer_flames.c) */
 void developer_flames_render(void);
@@ -657,6 +660,11 @@ static void render_nonplayer_frame(
 	case 1:
 		render_interface_begin(TRUE);
 		game_engine_nonplayer_post_rasterize();
+#ifdef HALO_PORT_CHAT
+		/* port: the text chat's lines over the carnage report, which covers
+		the players' views (port/linux/game/chat.c) */
+		chat_draw_report();
+#endif
 		render_interface_end(TRUE);
 		break;
 

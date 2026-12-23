@@ -25,7 +25,7 @@ they are drawn here by themselves, from the same layouts.
   the root) towards its second location (fx_digging_beam_target, on the node digging_beam_target -
   that node's place is the cruiser's animation's, 030vb_excavation's, read here).
 
-What is read (Assembly's Halo3 plugins as the reference for the layouts; round 17: read by the
+What is read (Assembly's Halo3 plugins as the reference for the layouts; read by the
 shared Halo 3 effects reader, h3_fx_tags.c - its offsets H3FXT_*, its functions, render method
 options and maps, sprites, emitters and particles; the same offsets as the
 campaign branch's h3_effects.inc reads, where the two overlap):
@@ -75,7 +75,7 @@ add_src_times_srcalpha, and smaller copies of each: these textures have no mipma
   beam's intensity of 10 is its bloom, not a number here. HALO_H3_MENU_FX_FRAME=0, or that call not
   made: over the finished frame instead (h3_menu_scene_draw, where the stand-ins are), the colour
   times its intensity as the screen's own.
-- In the frame's depth when drawn into the frame (round 11): a screen quad has no depth of its own,
+- In the frame's depth when drawn into the frame : a screen quad has no depth of its own,
   so each is drawn at ONE depth - its particle's middle's, a beam piece's nearer end's (fxm_depth,
   by the frame's projection) - and tested against the scene's, not written: the renderer does that
   while halo_h3_screen_quad_depth is set (d3d8_gl.c, apply_raster_state; under 0, as everywhere
@@ -85,13 +85,13 @@ add_src_times_srcalpha, and smaller copies of each: these textures have no mipma
   still shows, and a beam is cut at its target, where the tag's length would take it into the
   ground. HALO_H3_MENU_FX_DEPTH=0: no depth - only what is near (80 units of the level's
   collision: sky_hidden) hides them, whole.
-- Before the plain's haze (round 11): the frame's pass draws the level's atmosphere over the sky's
+- Before the plain's haze : the frame's pass draws the level's atmosphere over the sky's
   pixels under the horizon and takes nearly all the light there, the effects' too; what it took of
   theirs is drawn again over the finished frame (fxm_light, fxm.over_haze). HALO_H3_MENU_FX_HAZE=1:
-  not, as round 10. Round 12: that second drawing was after the screen effect (cyan-white where the
+  not, as the first way. The older second drawing was after the screen effect (cyan-white where the
   menu is blue) and had no bloom. The frame is kept before the effects are drawn instead
   (h3_frame_keep_before_effects) and the pass adds their light after its haze, before its exposure,
-  bloom, tone curve and screen effect. HALO_H3_MENU_FX_HAZE=0: round 11's second drawing.
+  bloom, tone curve and screen effect. HALO_H3_MENU_FX_HAZE=0: that older second drawing.
 
 Inferences, stated: an attached effect starts again when its last event is over (the tags' loop
 start is none for the beam); an event's emitters emit for its duration; a particle's size is
@@ -100,7 +100,7 @@ from its middle to its side (a bolt is then 650 units tall: HALO_H3_MENU_FX_SIZE
 from the cloud, towards the bolt's foot) is in its location's axes; lightning03 is not a marker of
 the storm model - that event is not played; the particle physics (the sparks'
 fx\physics_templates\_default: gravity, drag) and the systems' depth fade are not played; the
-storm's place is h3_menu_scene.c's (the machine's placement, read on the owner's disc: no
+storm's place is h3_menu_scene.c's (the machine's placement, read on the retail disc: no
 rotation, scale 1) until the storm's object is found - then that object's place, so the bolts
 follow where the level puts it. The cruisers' places are the movers' objects'; the beam's target
 is its node's place in the cruiser's animation at the movers' frame (fxm_mover_frame, when
@@ -113,9 +113,9 @@ none (as before). HALO_H3_MENU_LIGHTNING_HOLD=n (stills): the lightning's event 
 marker's bolt) and each cruiser's dig held at HALO_H3_MENU_FX_HOLD_AGE (0.5) of their length - the
 bolt's noise then at its most; the dig's particles go on. HALO_H3_MENU_FX_GAIN,
 HALO_H3_MENU_FX_BEAM_GAIN, HALO_H3_MENU_FX_PARTICLE_GAIN: their light scaled (1).
-HALO_H3_MENU_FX_CENTER (1; -1, 0): the centre offset's way. Round 11: HALO_H3_MENU_FX_DEPTH=0 (not in
+HALO_H3_MENU_FX_CENTER (1; -1, 0): the centre offset's way. Older ways: HALO_H3_MENU_FX_DEPTH=0 (not in
 the frame's depth), HALO_H3_MENU_FX_HAZE=1 (under the plain's haze), HALO_H3_MENU_FX_COLOR_LIGHT=0 (a
-colour its light's root, round 10's), HALO_H3_MENU_FX_BEAM_SIZE (2: a beam's width in thicknesses). HALO_H3_MENU_FX_DUMP=folder: the sheets as made (.ppm). HALO_H3_MENU_SCENE_LOG=1: what is read,
+colour its light's root, the first way), HALO_H3_MENU_FX_BEAM_SIZE (2: a beam's width in thicknesses). HALO_H3_MENU_FX_DUMP=folder: the sheets as made (.ppm). HALO_H3_MENU_SCENE_LOG=1: what is read,
 each marker's place, each bolt and each dig as it starts.
 */
 
@@ -247,7 +247,7 @@ static struct
 	/* (drawn in the frame's depth: fxm_depth; what the pass's haze over the plain took of their light drawn again
 	over the finished frame: fxm_light - on, that draw now, the frame's exposure, the frame draw's moment) */
 	boolean depth, before_haze, over_haze, color_light;
-	boolean kept; /* (round 12: the frame was kept before the effects; the pass keeps them out of the haze) */
+	boolean kept; /* (the frame was kept before the effects; the pass keeps them out of the haze) */
 	float shown_exposure;
 	unsigned long frame_ms;
 	short hold;
@@ -1212,14 +1212,14 @@ static void fxm_light(float const *color, float strength, real_point3d const *at
 	float scale = fxm.in_frame ? sqrtf((strength > 0.0f ? strength : 0.0f) * fxm.made_exposure) : strength, left[3] = { 1.0f, 1.0f, 1.0f };
 	short k;
 
-	/* (round 11: under the horizon the frame's pass draws the level's atmosphere over the sky's pixels as far as
+	/* (under the horizon the frame's pass draws the level's atmosphere over the sky's pixels as far as
 	the plain - h3_frame.h's sky_ground - and takes that much of whatever light is there, this one's too: a beam
 	950 units off was dimmed as the plain thousands of units behind it is, and gone in the band under the horizon
 	(the haze leaves 0.01 to nothing of a sky pixel there). The effects stand BEFORE that haze, and their render
 	methods' fog is off. What the pass takes of their light cannot be given beforehand (hundreds of times over),
 	so it is drawn again over the finished frame (h3_menu_scene_draw: fxm.over_haze) - the part 1 less what the
 	pass left, at the frame's exposure, its root as the screen's own; that part has no bloom.
-	HALO_H3_MENU_FX_HAZE=1: under the haze, as round 10) */
+	HALO_H3_MENU_FX_HAZE=1: under the haze, the first way) */
 	if (fxm.over_haze)
 	{
 		float eye[3], ray[3];
@@ -1232,12 +1232,12 @@ static void fxm_light(float const *color, float strength, real_point3d const *at
 			rgb[k] = (fxm.color_light ? sqrtf(color[k] > 0.0f ? color[k] : 0.0f) : color[k]) * scale * sqrtf(left[k] < 1.0f ? 1.0f - left[k] : 0.0f);
 		return;
 	}
-	/* (round 11: a tag's colour is the light's own, so its root goes with the strength's - round 10 took the colour as
+	/* (a tag's colour is the light's own, so its root goes with the strength's - the first way took the colour as
 	the root itself, its light the colour's square: the dig's beam, 6 40 235 of 255 along its first half, was then a pure
 	blue. An inference from the 360's capture: there the beam's first third adds red and green to the plain in nearly the
 	measure the white bolt beside it does - red about half of blue's, which the colour as light gives at the menu's
 	exposure (0.02 x 1.5 x 8 = 0.3 of the screen's most, blue and green past it) and its square cannot (0.006).
-	HALO_H3_MENU_FX_COLOR_LIGHT=0: round 10's) */
+	HALO_H3_MENU_FX_COLOR_LIGHT=0: the first way) */
 	for (k = 0; k < 3; k++)
 		rgb[k] = (fxm.in_frame && fxm.color_light ? sqrtf(color[k] > 0.0f ? color[k] : 0.0f) : color[k]) * scale;
 }
@@ -1492,7 +1492,7 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 		t = b, b = swap;
 	}
 	{
-		/* (round 12: its quad as a polygon in the world, so that it can be cut - see below) */
+		/* (its quad as a polygon in the world, so that it can be cut - see below) */
 		real_point3d corners[6], cut_corners[6];
 		float corner_u[6], corner_v[6], cut_u[6], cut_v[6], px[6], py[6], area = 0.0f;
 		short count = 4, n;
@@ -1507,13 +1507,13 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 			corner_u[k] = k == 1 || k == 2 ? r : l;
 			corner_v[k] = k >= 2 ? b : t;
 		}
-		/* (round 12, the dig's splash. What the tags say of impact_fire is played as it was: a tube of radius 5 at the
+		/* (the dig's splash. What the tags say of impact_fire is played as it was: a tube of radius 5 at the
 		beam's target, a cone of 0..60 degrees about the target marker's forward - which is UP, the ground's normal -,
 		20..30 units a second for 0.5..0.75 s, 10..20 in size growing 0.5 to 2 times; no particle physics, no
 		acceleration, a relative direction of zero (all read). That is a ball round the target, and it was drawn whole:
 		the plain under the beam is drawn as sky, without depth, so nothing hid the half of each sprite that is under
 		the ground. On the 360 the ground the target lies on hides it, and what is left is the capture's shape - wide
-		and flat at the ground, narrowing up into the beam. INFERRED: a particle of a system at a beam's far location
+		and flat at the ground, narrowing up into the beam. Inferred: a particle of a system at a beam's far location
 		is cut at the plane through that location across its forward. HALO_H3_MENU_FX_IMPACT_PLANE=0: whole, as before) */
 		{
 			static int plane = -1;
@@ -1961,7 +1961,7 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 		fxm.beam_side = getenv("HALO_H3_MENU_FX_BEAM_SIZE") ? (float)atof(getenv("HALO_H3_MENU_FX_BEAM_SIZE")) : 2.0f;
 		/* (in the frame's depth: the scene's depth is the target's before the frame's pass and after it) */
 		fxm.depth = !(getenv("HALO_H3_MENU_FX_DEPTH") && !atoi(getenv("HALO_H3_MENU_FX_DEPTH")));
-		/* (0: round 11's second drawing over the finished frame; 1: under the haze; 2 or unset: h3_menu_scene.c's kept
+		/* (0: the older second drawing over the finished frame; 1: under the haze; 2 or unset: h3_menu_scene.c's kept
 		frame, and the second drawing only where the frame could not be kept) */
 		fxm.before_haze = !(getenv("HALO_H3_MENU_FX_HAZE") && atoi(getenv("HALO_H3_MENU_FX_HAZE")) == 1);
 		fxm.color_light = !(getenv("HALO_H3_MENU_FX_COLOR_LIGHT") && !atoi(getenv("HALO_H3_MENU_FX_COLOR_LIGHT")));
@@ -2006,7 +2006,7 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 		{
 			struct object_datum *storm = h3s_storm.object_index != NONE ? object_try_and_get(h3s_storm.object_index) : NULL;
 
-			/* (round 11: until its object is found, where the level holds it - the sky's marker, h3_menu_scene_held -, not
+			/* (until its object is found, where the level holds it - the sky's marker, h3_menu_scene_held -, not
 			the machine's own placement: a bolt begun in the level's first frames stood there, 500 units from the camera
 			and 600 lower - a still's held bolt for good: its particle is the world's) */
 			storm_place.x = h3s_storm_place[0], storm_place.y = h3s_storm_place[1], storm_place.z = h3s_storm_place[2];

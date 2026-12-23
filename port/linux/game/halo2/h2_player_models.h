@@ -38,7 +38,7 @@ enum
 /* a player's look: the model, a permutation by name for each region named
 (an empty name: the model's default), the colours (primary: the player's
 own colour today; secondary: kept for when model shaders tint a second
-colour - stand_ins.md) */
+colour) */
 struct h2_player_look
 {
 	short model;

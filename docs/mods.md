@@ -2,10 +2,11 @@
 
 A mod is a folder of Halo Editing Kit tag files that the game plays over a
 map's own tags on your machine, as a resource pack does. Today that is
-sounds: a high-bitrate music pack, better weapon sounds, a dialogue pack.
-Bitmaps, strings and models come next.
+sounds: a high-bitrate music pack, better weapon sounds, a dialogue pack,
+and high-res pictures of the HUD. Bitmaps, strings and models come next.
 
-The game's code is `port/linux/game/mods.c` and `mod_sounds.c`, and
+The game's code is `port/linux/game/mods.c`, `mod_sounds.c` and
+`mod_hud_pictures.c`, and
 `port/linux/src/port_mods.c` (the mods folder and its files). The design and
 most of that code are MrBruh's, from OpenCE before its license changed, with
 thanks.
@@ -84,6 +85,30 @@ a chain of linked permutations plays whole.
 A file the game cannot trust is logged with the reason and left out, and the
 map's own sound plays. Sounds that are not in a map are simply not looked
 for: a music pack for the whole campaign is one mod.
+
+## HUD pictures
+
+A mod can draw one of the HUD's bitmaps sharper, the way the high-res HUD
+redraws the stock ones. Put an 8-bit RGBA PNG (not interlaced) beside where
+the bitmap's tag file would be, named after the tag with `.hires.png` in
+place of `.bitmap`:
+
+```
+mods/
+  sharp_waypoints/
+    mod.toml
+    tags/ui/hud/bitmaps/combined/hud_waypoints.hires.png
+```
+
+With HIGH-RES HUD on (`display.high_res_hud`), the picture is drawn in place
+of the tag's first bitmap. It must be laid out as that bitmap is and be a
+whole multiple of its size, the same multiple both ways, at least twice
+its size. The game still sizes and places the bitmap
+by the map's tag, so only the look changes. Only tags under `ui\hud\` are
+looked for, so a world texture is never replaced. A picture that cannot be
+read, or isn't a multiple of its bitmap, is logged and the bitmap drawn as
+it is. The log names each bitmap drawn from a picture, with the bitmap's
+size. Pictures are not looked for on MCC maps.
 
 ## The load order
 

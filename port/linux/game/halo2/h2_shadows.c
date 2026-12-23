@@ -622,7 +622,7 @@ boolean h2_shadows_object(
 	shadow_vector[1] = down.j;
 	shadow_vector[2] = down.k;
 	/* (darker than this engine's, as Halo 2's are: a shadow in the sun
-	keeps about a quarter of the ground's light - the owner's MCC frames,
+	keeps about a quarter of the ground's light - the MCC frames,
 	a Ghost's on Zanzibar's sand - where this engine's kept nearly half;
 	one in shade, where the light under the object is less directed, a
 	little more than before) */
