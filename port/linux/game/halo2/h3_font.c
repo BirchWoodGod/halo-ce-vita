@@ -46,6 +46,10 @@ static float font_wide(void);
 
 #include "h3_font.h"
 
+#if defined(HALO_GAME_BROWSER)
+#include "../../src/ui_font.h"
+#endif
+
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 boolean h3_font_ready(void) { return FALSE; }
@@ -105,6 +109,8 @@ struct h3f_font
 	struct h3f_glyph *glyphs;    /* (by character) */
 	struct bitmap_data *atlas;
 	long atlas_width, atlas_height;
+	/* (font pixels a texel of the atlas: 1, but our own font's, drawn finer) */
+	float unit;
 };
 
 static struct
@@ -113,6 +119,9 @@ static struct
 	long font_count;
 	long map[H3F_MAXIMUM_FONTS];
 	struct h3f_font fonts[H3F_MAXIMUM_FONTS];
+	/* (H3_FONT_OURS: tried, and made) */
+	boolean ours_tried;
+	struct h3f_font ours;
 } h3f;
 
 static unsigned long le32(unsigned char const *p)
@@ -431,6 +440,7 @@ static void h3f_load(void)
 		}
 		else
 			font->kerning_count = 0;
+		font->unit = 1.0f;
 		font_build(file, (unsigned long)size, k, font, table, blocks);
 		platform_log("h3 font: %s: ascend %d descend %d, %ld characters, %d kerning pairs, atlas %ldx%ld", font->name, font->ascend,
 			font->descend, font->glyph_count, font->kerning_count, font->atlas_width, font->atlas_height);
@@ -439,10 +449,127 @@ static void h3f_load(void)
 	h3f.ready = TRUE;
 }
 
+/* (H3_FONT_OURS) our small-text face as a Halo 3 font: printable ASCII and Latin-1, white with the coverage as alpha
+(as font_build, its edges' alpha in linear light), drawn H3F_OURS_FINE texels a font pixel, a capital 11 font pixels tall
+(Halo 3's HUD lines', h3_hud_messages.c: their capitals 11 pixels on a 720 line screen) */
+enum { H3F_OURS_FINE = 3, H3F_OURS_CAPITAL = 11 };
+
+static void ours_make(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	struct h3f_font *font = &h3f.ours;
+	int font_id = POSIX_UI_FONT_MENU_SMALL, w, h, xo, yo;
+	unsigned char *probe;
+	unsigned char *bgra;
+	float pixels, ascent = 0.0f, descent = 0.0f;
+	long x = 1, y = 1, row = 0, height, k, c;
+	boolean linear = !getenv("HALO_H3_MENU_LINEAR") || atoi(getenv("HALO_H3_MENU_LINEAR")) != 0;
+
+	h3f.ours_tried = TRUE;
+	if (getenv("HALO_H3_FONT_OURS") && !atoi(getenv("HALO_H3_FONT_OURS")))
+		return;
+	/* (the size: the one whose H is the capital's height) */
+	probe = posix_ui_font_glyph(font_id, 100.0f, 'H', &w, &h, &xo, &yo);
+	if (!probe || h < 10)
+	{
+		if (probe)
+			posix_ui_font_free(probe);
+		return;
+	}
+	posix_ui_font_free(probe);
+	pixels = 100.0f * (float)(H3F_OURS_CAPITAL * H3F_OURS_FINE) / (float)h;
+	if (!posix_ui_font_metrics(font_id, pixels, &ascent, &descent) ||
+		!(font->glyphs = calloc(95 + 96, sizeof(*font->glyphs))))
+	{
+		return;
+	}
+	snprintf(font->name, sizeof(font->name), "ours");
+	font->unit = 1.0f / (float)H3F_OURS_FINE;
+	font->ascend = (short)(ascent / (float)H3F_OURS_FINE + 0.5f);
+	font->descend = (short)(descent / (float)H3F_OURS_FINE + 0.5f);
+	font->lead_height = (short)(font->ascend + font->descend);
+	/* (the characters placed in rows of the atlas's width) */
+	for (c = 32; c < 256; c++)
+	{
+		struct h3f_glyph *g;
+		unsigned char *coverage;
+
+		if ((c > 126 && c < 160) || !posix_ui_font_has(font_id, (unsigned int)c))
+			continue;
+		coverage = posix_ui_font_glyph(font_id, pixels, (unsigned int)c, &w, &h, &xo, &yo);
+		if (coverage)
+			posix_ui_font_free(coverage);
+		if (w < 0 || h < 0 || w > 250 || h > 250)
+			continue;
+		g = &font->glyphs[font->glyph_count++];
+		g->character = (unsigned short)c;
+		g->advance = (short)(posix_ui_font_advance(font_id, pixels, (unsigned int)c, 0) + 0.5f);
+		g->width = (short)w;
+		g->height = (short)h;
+		g->origin_x = (short)xo;
+		g->origin_y = (short)-yo;
+		if (x + w + 1 > H3F_ATLAS_WIDTH)
+		{
+			x = 1;
+			y += row + 1;
+			row = 0;
+		}
+		g->x = (short)x;
+		g->y = (short)y;
+		x += w + 1;
+		if (h > row)
+			row = h;
+	}
+	for (height = 64; height < y + row + 1 && height < H3F_MAXIMUM_SIDE; height <<= 1)
+		;
+	if (!font->glyph_count || y + row + 1 > height || !(bgra = calloc((size_t)(H3F_ATLAS_WIDTH * height), 4)))
+	{
+		free(font->glyphs);
+		memset(font, 0, sizeof(*font));
+		return;
+	}
+	for (k = 0; k < H3F_ATLAS_WIDTH * height; k++)
+		bgra[4 * k] = bgra[4 * k + 1] = bgra[4 * k + 2] = 255;
+	for (k = 0; k < font->glyph_count; k++)
+	{
+		struct h3f_glyph const *g = &font->glyphs[k];
+		unsigned char *coverage = g->width && g->height ? posix_ui_font_glyph(font_id, pixels, g->character, &w, &h, &xo, &yo) : NULL;
+		long gx, gy;
+
+		if (!coverage)
+			continue;
+		for (gy = 0; gy < g->height && gy < h; gy++)
+		{
+			for (gx = 0; gx < g->width && gx < w; gx++)
+			{
+				unsigned char a = coverage[gy * w + gx];
+
+				bgra[4 * ((g->y + gy) * H3F_ATLAS_WIDTH + g->x + gx) + 3] = linear ? (unsigned char)(255.0f * sqrtf((float)a / 255.0f) + 0.5f) : a;
+			}
+		}
+		posix_ui_font_free(coverage);
+	}
+	font->atlas = atlas_new(H3F_ATLAS_WIDTH, height, bgra);
+	font->atlas_width = H3F_ATLAS_WIDTH;
+	font->atlas_height = height;
+	free(bgra);
+	platform_log("h3 font: our own (Cyborg Interface Gothic) at %.1f pixels: ascend %d descend %d, %ld characters, atlas %ldx%ld%s", pixels,
+		(int)font->ascend, (int)font->descend, font->glyph_count, font->atlas_width, font->atlas_height, font->atlas ? "" : " (not made)");
+#else
+	h3f.ours_tried = TRUE;
+#endif
+}
+
 static struct h3f_font const *font_of(short font_id)
 {
 	long index;
 
+	if (font_id == H3_FONT_OURS)
+	{
+		if (!h3f.ours_tried)
+			ours_make();
+		return h3f.ours.atlas ? &h3f.ours : NULL;
+	}
 	if (!h3f.tried)
 		h3f_load();
 	if (!h3f.ready || font_id < 0 || font_id >= H3F_MAXIMUM_FONTS)
@@ -519,11 +646,11 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 	{
 		struct h3f_glyph const *g = glyph_of(font, (unsigned short)text[k]);
 
-		width += g ? (float)g->advance : (float)(font->ascend / 3);
+		width += g ? (float)g->advance * font->unit : (float)(font->ascend / 3);
 		if (k + 1 < count && text[k + 1])
 			width += (float)kerning(font, text[k], text[k + 1]);
 	}
-	return width * font_wide();
+	return width * (font == &h3f.ours ? 1.0f : font_wide());
 }
 
 /* (the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
@@ -563,11 +690,14 @@ pixels a font pixel; FALSE without the font */
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
 {
 	struct h3f_font const *font = font_of(font_id);
-	float across = scale * font_wide();
+	float across, unit;
 	long k;
 
 	if (!font)
 		return FALSE;
+	/* (our own font is not the 360's: drawn as wide as it is) */
+	across = scale * (font == &h3f.ours ? 1.0f : font_wide());
+	unit = font->unit;
 	for (k = 0; k < count && text[k]; k++)
 	{
 		struct h3f_glyph const *g = glyph_of(font, (unsigned short)text[k]);
@@ -577,8 +707,8 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			struct dynamic_screen_vertex vertices[4];
 			struct rasterizer_dynamic_screen_geometry_parameters parameters;
 			/* (origin x: the left bearing - the pen plus it; origin y: the baseline down from the top) */
-			float x0 = x + across * (float)g->origin_x, y0 = baseline - scale * (float)g->origin_y;
-			float x1 = x0 + across * (float)g->width, y1 = y0 + scale * (float)g->height;
+			float x0 = x + across * unit * (float)g->origin_x, y0 = baseline - scale * unit * (float)g->origin_y;
+			float x1 = x0 + across * unit * (float)g->width, y1 = y0 + scale * unit * (float)g->height;
 			float u0 = (float)g->x / (float)font->atlas_width, v0 = (float)g->y / (float)font->atlas_height;
 			float u1 = (float)(g->x + g->width) / (float)font->atlas_width, v1 = (float)(g->y + g->height) / (float)font->atlas_height;
 			float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
@@ -600,7 +730,7 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			parameters.map[0] = font->atlas;
 			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 		}
-		x += across * (g ? (float)g->advance : (float)(font->ascend / 3));
+		x += across * (g ? unit * (float)g->advance : (float)(font->ascend / 3));
 		if (k + 1 < count && text[k + 1])
 			x += across * (float)kerning(font, text[k], text[k + 1]);
 	}
@@ -612,7 +742,8 @@ boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *gl
 	struct h3f_font const *font = font_of(font_id);
 	struct h3f_glyph const *g = font ? glyph_of(font, (unsigned short)character) : NULL;
 
-	if (!g)
+	/* (its sizes in font pixels: not our own font's, finer) */
+	if (!g || font->unit != 1.0f)
 		return FALSE;
 	glyph->advance = g->advance;
 	glyph->width = g->width;
@@ -644,6 +775,13 @@ void h3_font_discard(void)
 		free(font->glyphs);
 		free(font->kerning);
 	}
+	if (h3f.ours.atlas)
+	{
+		if (h3f.ours.atlas->hardware_format)
+			rasterizer_bitmap_delete(h3f.ours.atlas);
+		free(h3f.ours.atlas);
+	}
+	free(h3f.ours.glyphs);
 	memset(&h3f, 0, sizeof(h3f));
 }
 
