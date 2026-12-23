@@ -111,9 +111,9 @@ state with sample players over the main menu, for screenshots and tests.
 #include "chat.h"
 #include "guide.h"
 #include "halo_port_features.h"
+#include "networking/opence_wire.h" /* (the preview's roster) */
 #if HALO_MPBOTS
 #include "mpbots.h"
-#include "networking/opence_wire.h"
 #endif
 
 #include <stdio.h>
@@ -449,15 +449,23 @@ static struct
 	short dialog;
 	short dialog_row;
 	short dialog_selected;
-	/* the pointer's targets, as this frame drew them */
+	/* the pointer's targets, as this frame drew them, and where the
+	pointer was last (a row under it is chosen when it moves) */
 	struct lobby_target targets[MAXIMUM_TARGETS];
 	short target_count;
+	short pointer_x, pointer_y;
 	/* the preview (a game under way, before joining), its answer, and what
 	it shows */
 	boolean preview;
 	int preview_answer;
 	struct browser_game preview_game;
 	boolean preview_listed;
+	/* the invite the preview's game was reached by, and whether its players
+	are the host's own word (an OpenCE host's roster preview: the list has
+	none of them) */
+	char preview_invite[BROWSER_INVITE_LENGTH + 1];
+	boolean preview_hosts_roster;
+	short preview_host_row;
 	/* the preview's SELECT PROFILE is up (the preview waits under it),
 	its last A was pressed, and each controller's join as it opened */
 	boolean adding;
@@ -649,8 +657,11 @@ static void joining_text(char *text, int size)
 			continue;
 		player_ui_get_active_player_profile(controller, &profile);
 		utf8_from_wide(name, sizeof(name), profile.player_name, (int)NUMBEROF(profile.player_name));
-		used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1,
-			name[0] ? name : "(no name)");
+		/* (a profile with no name: "Player 2") */
+		if (name[0])
+			used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1, name);
+		else
+			used += snprintf(text + used, (size_t)(size - used), "%sPlayer %d", used ? ", " : "", controller + 1);
 	}
 }
 
@@ -991,7 +1002,7 @@ static void sort_rows(void)
 crown beside the name) */
 static void row_sub_line(struct lobby_row *row)
 {
-	char const *team = lobby.teams ? (row->team ? "Blue team" : "Red team") : "";
+	char const *team = lobby.teams ? (row->team ? "Blue Team" : "Red Team") : "";
 	char tag[32] = "";
 
 	/* (split screen: each player here said by their controller; the others
@@ -1578,6 +1589,43 @@ static void read_game(void)
 		lobby.selected = (short)MAX(0, lobby.count - 1);
 }
 
+/* the preview's players as its host says them, when the list says none (an
+OpenCE host of 46, which answers roster previews of its game under way,
+and ours: opence_wire.h), kept up to date while the preview is up: the
+first BROWSER_LISTED_ROSTER of them, Red's then Blue's, and all of them
+counted */
+static void read_preview_hosts_roster(void)
+{
+	static struct opence_wire_preview_roster roster;
+	struct browser_game *game = &lobby.preview_game;
+	short index;
+
+	if (lobby.preview_listed && game->roster_count && !lobby.preview_hosts_roster)
+		return;
+	if (!lobby.preview_invite[0] || !network_game_client_invite_host_preview(lobby.preview_invite, &roster))
+		return;
+	if (!lobby.preview_hosts_roster)
+		platform_log("lobby: the preview's players from the host (%d)", (int)roster.total);
+	lobby.preview_hosts_roster = TRUE;
+	game->roster_count = roster.total;
+	game->players = roster.total;
+	lobby.preview_host_row = NONE;
+	for (index = 0; index < BROWSER_LISTED_ROSTER; index++)
+	{
+		struct browser_roster_player *player = &game->roster[index];
+
+		memset(player, 0, sizeof(*player));
+		if (index >= roster.total)
+			continue;
+		memcpy(player->name, roster.rows[index].name, sizeof(player->name));
+		player->team = (short)(game->teams ? (roster.rows[index].blue ? 1 : 0) : -1);
+		if (index == roster.host)
+			lobby.preview_host_row = index;
+	}
+	/* (a page not heard yet: its players unnamed, which the rows say as
+	"Player N") */
+}
+
 /* the preview's rows and card, from the list's roster and the host's
 advertisement */
 static void read_preview(void)
@@ -1585,6 +1633,8 @@ static void read_preview(void)
 	struct browser_game const *game = &lobby.preview_game;
 	char value[40], text[64];
 	short index;
+
+	read_preview_hosts_roster();
 
 	lobby.teams = game->teams != 0;
 	lobby.maximum_players = game->maximum_players;
@@ -1608,6 +1658,7 @@ static void read_preview(void)
 		row->team = (short)(lobby.teams && game->roster[index].team > 0 ? 1 : 0);
 		row->color_index = (short)(index % (short)NUMBEROF(armor_colors));
 		row->delta = TRUE;
+		row->host = lobby.preview_hosts_roster && index == lobby.preview_host_row;
 		utf8_from_utf16(text, sizeof(text), game->roster[index].name, BROWSER_PLAYER_NAME_LENGTH);
 		ui_overlay_name_shown(UI_FONT_MENU, text, row->name, sizeof(row->name));
 		if (!row->name[0])
@@ -1740,7 +1791,7 @@ static void debug_sample(char const *spec)
 		else
 			copy_text(row->name, sizeof(row->name), names[index % NUMBEROF(names)]);
 		{
-			char const *team = teams ? (row->team ? "Blue team" : "Red team") : "";
+			char const *team = teams ? (row->team ? "Blue Team" : "Red Team") : "";
 			char player[16];
 			char const *tag = row->you ? "You" : index == 1 ? "Party" : index == 3 ? "Friend" :
 				!row->delta && !row->host ? "Legacy" : "";
@@ -2279,11 +2330,15 @@ void lobby_screen_update(boolean menu_open)
 	}
 }
 
-boolean lobby_screen_preview_open(struct browser_game const *game, struct network_invite_advertisement const *advertisement)
+boolean lobby_screen_preview_open(struct browser_game const *game, struct network_invite_advertisement const *advertisement,
+	char const *invite)
 {
 	if (!lobby_enabled() || lobby.covering)
 		return FALSE;
 	memset(&lobby.preview_game, 0, sizeof(lobby.preview_game));
+	copy_text(lobby.preview_invite, sizeof(lobby.preview_invite), invite ? invite : "");
+	lobby.preview_hosts_roster = FALSE;
+	lobby.preview_host_row = NONE;
 	lobby.preview_listed = game != NULL;
 	if (game)
 		lobby.preview_game = *game;
@@ -3033,6 +3088,34 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer)
 #endif
 	if (pointer->wheel_steps)
 		step((short)(pointer->wheel_steps > 0 ? -1 : 1));
+	/* (the mouse moved over a row or a menu row: chosen, as the menus'
+	rows are; not under a dialog, and not a touch) */
+	if (pointer->moved && !pointer->touch && (pointer->x != lobby.pointer_x || pointer->y != lobby.pointer_y))
+	{
+		lobby.pointer_x = pointer->x;
+		lobby.pointer_y = pointer->y;
+		for (index = 0; index < lobby.target_count && lobby.dialog == _dialog_none; index++)
+		{
+			struct lobby_target const *target = &lobby.targets[index];
+
+			if (pointer->x < target->x0 || pointer->x >= target->x1 || pointer->y < target->y0 ||
+				pointer->y >= target->y1 || target->button != NONE)
+			{
+				continue;
+			}
+			if (target->menu != NONE)
+			{
+				lobby.pane = _pane_menu;
+				lobby.menu_selected = target->menu;
+			}
+			else if (target->row != NONE)
+			{
+				lobby.pane = (short)(lobby.layout.columns == 2 && target->row >= lobby.red ? _pane_list_right : _pane_list);
+				lobby.selected = target->row;
+			}
+			break;
+		}
+	}
 	if (!pointer->left_clicks)
 		return;
 	for (index = 0; index < lobby.target_count; index++)
@@ -3480,24 +3563,27 @@ static void draw_bar(void)
 	boolean on[4];
 	short count = 0, index;
 	float width = 0, x;
+	/* (a dialog up: its own prompts are the ones that count, so the bar's
+	are dimmed under it) */
+	boolean free = lobby.dialog == _dialog_none;
 
 	/* (the bar to the screen's bottom, its prompts in its middle) */
 	ui_overlay_prompt_bar(layout->bar.x, layout->bar.x + layout->bar.width, LOBBY_LAYOUT_BAR_TOP, LOBBY_LAYOUT_HEIGHT);
 	buttons[count] = UI_BUTTON_Y;
 	words[count] = lobby.state == _lobby_preview ? "=PLAYER" : "=PLAYER DETAILS";
-	on[count++] = lobby.count > 0;
+	on[count++] = free && lobby.count > 0;
 	if (lobby.teams && lobby.state != _lobby_preview)
 	{
 		buttons[count] = UI_BUTTON_X;
 		words[count] = "=CHANGE TEAM";
-		on[count++] = TRUE;
+		on[count++] = free;
 	}
 	buttons[count] = UI_BUTTON_B;
 	words[count] = lobby.state == _lobby_preview ? "=BACK" : "=LEAVE";
-	on[count++] = TRUE;
+	on[count++] = free;
 	buttons[count] = UI_BUTTON_A;
 	words[count] = "=SELECT";
-	on[count++] = TRUE;
+	on[count++] = free;
 	for (index = 0; index < count; index++)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;

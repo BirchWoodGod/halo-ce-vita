@@ -228,7 +228,7 @@ char const *voice_game_channel_name(int channel)
 	{
 	case _delta_voice_channel_party: return "PARTY";
 	case _delta_voice_channel_team: return "TEAM";
-	case _delta_voice_channel_proximity: return "PROXIMITY";
+	case _delta_voice_channel_proximity: return "NEARBY";
 	case _delta_voice_channel_everyone: return "EVERYONE";
 	default: return "";
 	}

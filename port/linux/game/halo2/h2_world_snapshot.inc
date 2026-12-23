@@ -12,8 +12,8 @@ Why: a Halo 2 cutscene switches BSPs between its scenes (Cairo Station's
 intro seven times: 01_bsp_0, high_0, 01_bsp_1, high_0 ...) and every switch
 gathered the BSP's world from the map on the game thread - 6.5 to 10.6 s
 each on the Vita (count 1.8-4.2 s, fill 2.6-3.0, collision 0.6-1.5, the
-runs 1.4), 0.8 s on the PC - while the scene's sounds ran on: the owner's
-"laggy, audio not synced" Cairo cutscene (dev Vita run 20261108-140906).
+runs 1.4), 0.8 s on the PC - while the scene's sounds ran on: a playtest's
+"laggy, audio not synced" Cairo cutscene on a dev Vita.
 The real engine's zone set keeps the cutscene's BSPs loaded; the Vita has no
 room for three worlds, so the finished bytes are kept on the card and read
 back (one sequential read). A skipped cutscene's revert to the first BSP and
@@ -315,7 +315,7 @@ static boolean world_snapshot_read(struct world_snapshot_reader *r, void *to, un
 
 /* the same into memory a read() cannot be given (the atlases' side blocks
 and the geometry block apart are the GPU's: the desktop's mapped buffers
-refuse the kernel's copy - "0 of 1048576 bytes", runs/snapC3): through a
+refuse the kernel's copy - "0 of 1048576 bytes"): through a
 scratch block, copied in */
 /* (world_snapshot_scratch_make) the scratch block's bytes */
 static unsigned long world_snapshot_scratch_bytes = WORLD_SNAPSHOT_CHUNK;
@@ -502,7 +502,7 @@ static boolean world_snapshot_restore(char const *maps_directory, char const *na
 	scratch block too: it is GPU-mapped memory, and a read() straight into
 	it left Vita3K's renderer with the last BSP's bytes (its write tracking
 	sees the CPU's copies, not the kernel's: the bridge drew with its walls
-	black, cut10-runs/v3k/runs/testA); the hardware reads what the CPU wrote
+	black); the hardware reads what the CPU wrote
 	either way */
 	if (!why && !scratch && !(scratch = world_snapshot_scratch_make()))
 		why = "no scratch block";
@@ -671,7 +671,7 @@ static boolean world_snapshot_write_bytes(FILE *file, void const *bytes, unsigne
 
 /* the world just read from the map (room path) written now, before the
 engine's own post-processing of the loaded BSP touches the room (it does:
-the bytes moved under a writer thread, runs/snapB) - what the file holds is
+the bytes moved under a writer thread) - what the file holds is
 the build's output to the byte, and the restored room is post-processed as
 a fresh build's is. One sequential write; the first switch to a BSP pays it */
 static void world_snapshot_write(void)

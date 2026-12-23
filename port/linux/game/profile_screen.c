@@ -234,7 +234,7 @@ static char const *const map_names[][2] =
 	{ "beavercreek", "Battle Creek" }, { "bloodgulch", "Blood Gulch" }, { "boardingaction", "Boarding Action" },
 	{ "carousel", "Derelict" }, { "chillout", "Chill Out" }, { "damnation", "Damnation" },
 	{ "hangemhigh", "Hang 'Em High" }, { "longest", "Longest" }, { "prisoner", "Prisoner" },
-	{ "putput", "Chiron TL-34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
+	{ "putput", "Chiron TL34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
 };
 
 /* ---------- globals */
@@ -571,15 +571,15 @@ static short state_lines(
 	short count = 0;
 
 	if (!config_boolean("network.online"))
-		return add_line(lines, count, maximum, _profile_line_text, "Online play is off");
+		return add_line(lines, count, maximum, _profile_line_text, "Internet play is off");
 	if (status->state == BROWSER_PROFILE_NO_KEY)
-		return add_line(lines, count, maximum, _profile_line_text, "No player key");
+		return add_line(lines, count, maximum, _profile_line_text, "Not signed in");
 	if (status->state == BROWSER_PROFILE_NO_LIST)
-		return add_line(lines, count, maximum, _profile_line_text, "No game list");
+		return add_line(lines, count, maximum, _profile_line_text, "The game list is off");
 	if (!status->has_profile)
 	{
 		if (status->state == BROWSER_PROFILE_FAILED)
-			return add_line(lines, count, maximum, _profile_line_warn, "Site not answering");
+			return add_line(lines, count, maximum, _profile_line_warn, "Can't reach Delta");
 		if (system_milliseconds() - profile_screen.opened_time > LOADING_SHOWN_AFTER || !profile_screen.active)
 			return add_line(lines, count, maximum, _profile_line_dim, "Loading\xE2\x80\xA6");
 		return add_line(lines, count, maximum, _profile_line_dim, " ");

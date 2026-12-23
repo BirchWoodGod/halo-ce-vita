@@ -76,6 +76,8 @@ SDL_ANDROID_MOUSE_PATCH = PORT_DIR / "patches" / "sdl-relative-mouse.patch"
 ANDROID_API = 28
 # the Vulkan renderer's shader compiler (port/android/VULKAN.md): loaded with dlopen, never linked
 GLSLANG_TAG = "16.6.0"
+# (the tag's commit: a tag can be moved, so the clone is checked against it)
+GLSLANG_COMMIT = "e1b562a8bed273a02f30b59b66a5d499793cede5"
 GLSLANG_DIR = THIRD_PARTY / "glslang"
 GLSLANG_URL = "https://github.com/KhronosGroup/glslang.git"
 # the Android release of the validation layer, only with --android-vulkan-validation
@@ -300,6 +302,12 @@ def fetch_vulkan_third_party(validation: bool = False) -> None:
         print(f"Cloning glslang {GLSLANG_TAG}")
         subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", GLSLANG_TAG, GLSLANG_URL,
                         str(GLSLANG_DIR)], check=True)
+        fetched = subprocess.run(["git", "-C", str(GLSLANG_DIR), "rev-parse", "HEAD"], check=True,
+                                 capture_output=True, text=True).stdout.strip()
+        if fetched != GLSLANG_COMMIT:
+            # (not kept: a folder there is taken for a finished one at the next configure)
+            shutil.rmtree(GLSLANG_DIR, ignore_errors=True)
+            sys.exit(f"glslang {GLSLANG_TAG} is commit {fetched}, not {GLSLANG_COMMIT} as pinned: not used")
     if not ADRENOTOOLS_DIR.is_dir():
         print(f"Cloning libadrenotools {ADRENOTOOLS_COMMIT[:8]}")
         try:

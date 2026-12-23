@@ -102,11 +102,11 @@ struct h2_particle_child
 whether it has one, and its values */
 void h2_particle_style_child_write(void *definition, struct h2_particle_child const *child);
 int h2_particle_style_child(void const *definition, struct h2_particle_child *child);
-/* (perf/ce-floor-2) a child was ever written into a definition (a made Halo
+/* a child was ever written into a definition (a made Halo
 2 level's): until then no definition has one - particles.c asks this before
 its per-particle child test (a lookup, a definition and this call each) */
 extern int h2_particle_children_written;
-/* (perf/ce-floor-2) a style (its mark) was ever written into a definition:
+/* a style (its mark) was ever written into a definition:
 until then none has one - particles.c asks this before its per-particle
 motion call */
 extern int h2_particle_styles_written;

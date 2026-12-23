@@ -400,6 +400,9 @@ static void log_line(const char *text)
 		port->write_log(text);
 }
 
+/* (over HTTPS once the port has it, and then only over HTTPS: a request
+that fails there is not sent again over plain HTTP. Plain HTTP on a console
+is for the public game list alone; tools/test_console_plain_list_only.py) */
 static int send_request(const char *path, const char *body, int *status)
 {
 	int (*request)(const char *, const char *, int *, char *, int) =

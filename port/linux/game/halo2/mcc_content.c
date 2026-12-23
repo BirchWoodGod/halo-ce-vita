@@ -208,7 +208,7 @@ int mcc_content_name_is_menu(char const *name)
 
 int mcc_content_prefer_xbox_choose(char const *setting)
 {
-	/* (1.2.0, owner Nov 11: MCC's files come first; "xbox" is the old order) */
+	/* (1.2.0: MCC's files come first; "xbox" is the old order) */
 	return setting && same_name(setting, "xbox");
 }
 

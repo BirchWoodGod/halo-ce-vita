@@ -32,6 +32,7 @@ packs never take these paths.
 #include "stubbs_mode.h"
 #include "shadowrun_mode.h"
 #include "content_map_header.h"
+#include "cache/physical_memory_map.h"
 #include "map_kind.h"
 #include "stubbs_engine.h" /* (its special attacks, before the rewrite) */
 #include "stubbs_possession.h" /* (its possession seat, before the rewrite) */
@@ -69,10 +70,53 @@ unsigned long stubbs_mode_tag_cache_base(
 	return stubbs_mode_active() ? STUBBS_XBOX_TAG_CACHE_BASE : halo_base;
 }
 
+/* port: Halo's own maps are the Asia release's (01.12.09.0135): told by
+the menus' map, which every data folder has and the game loads first. Its
+header is not compressed, so its first sector says */
+boolean stubbs_mode_asia_maps(
+	void)
+{
+#if !defined(HALO_MAP_LIST) || defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_XBOX_TAG_CACHE)
+	return FALSE;
+#else
+	static int asia = -1;
+
+	if (asia < 0)
+	{
+		extern void platform_log(const char *format, ...);
+		unsigned char header[CONTENT_MAP_BUILD_OFFSET + CONTENT_MAP_STRING_SIZE];
+		struct content_map_info info;
+		FILE *file;
+
+		asia = 0;
+		if (!stubbs_mode_active() && !shadowrun_mode_active())
+		{
+			/* (the game's own path: stdio.h's fopen finds the data folder's) */
+			file = fopen("d:\\maps\\ui.map", "rb");
+			if (file)
+			{
+				if (fread(header, 1, sizeof(header), file) == sizeof(header) &&
+					content_map_probe(header, sizeof(header), &info) &&
+					info.family == CONTENT_MAP_FAMILY_XBOX && info.build == CONTENT_MAP_BUILD_ASIA)
+				{
+					asia = 1;
+					platform_log("maps: the Asia release's: a %lu KB tag cache, the game state %lu KB higher",
+						(unsigned long)TAG_CACHE_ASIA_SIZE / 1024, (unsigned long)TAG_CACHE_ASIA_GAME_STATE_SHIFT / 1024);
+				}
+				fclose(file);
+			}
+		}
+	}
+	return asia ? TRUE : FALSE;
+#endif
+}
+
 unsigned long stubbs_mode_tag_cache_region_size(
 	unsigned long halo_size)
 {
-	return shadowrun_mode_active() ? SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE : halo_size;
+	if (shadowrun_mode_active())
+		return SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE;
+	return stubbs_mode_asia_maps() && halo_size < TAG_CACHE_ASIA_SIZE ? TAG_CACHE_ASIA_SIZE : halo_size;
 }
 
 unsigned long stubbs_mode_tag_cache_offset(
@@ -84,7 +128,9 @@ unsigned long stubbs_mode_tag_cache_offset(
 unsigned long stubbs_mode_game_state_base(
 	unsigned long halo_base)
 {
-	return shadowrun_mode_active() ? SHADOWRUN_MODE_GAME_STATE_BASE : halo_base;
+	if (shadowrun_mode_active())
+		return SHADOWRUN_MODE_GAME_STATE_BASE;
+	return stubbs_mode_asia_maps() ? halo_base + TAG_CACHE_ASIA_GAME_STATE_SHIFT : halo_base;
 }
 
 void stubbs_mode_log(
@@ -1097,11 +1143,14 @@ static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0
 static struct stubbs_element_layout const stubbs_collision_permutation = { 0x20, 0x80, stubbs_collision_permutation_copies, 1 };
 
 /* a scenario's cutscene titles: Stubbs's are 0x104 bytes, Halo's 0x60, the
-same through the fade times (0x50), Stubbs adding a bitmap and more (found
-in the map data: the elements' names are 0x104 apart) */
+same through the fade times (0x50). Stubbs's then has a bitmap reference at
+0x50, and the rest is zero in every retail map: a title with a bitmap and no
+text is a picture drawn over the screen (a10's newspaper, the film
+countdown's frames). The reference goes in Halo's unused bytes at 0x50
+(cinematics.c draws it) */
 static struct stubbs_copy const stubbs_cutscene_title_copies[] =
 {
-	{ 0x00, 0x00, 0x50 },
+	{ 0x00, 0x00, 0x60 },
 };
 static struct stubbs_element_layout const stubbs_cutscene_title = { 0x60, 0x104, stubbs_cutscene_title_copies, 1 };
 

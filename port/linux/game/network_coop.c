@@ -1438,10 +1438,18 @@ static struct
 } host_hud_state;
 
 /* host: the looping sounds the scripts have started (music, ambience).
-They are resent every OBJECT_REFRESH_TICKS so a late joiner hears them. */
+They are resent every OBJECT_REFRESH_TICKS so a late joiner hears them.
+A host that plays no sound (the dedicated server) never hears a play-once
+sound end, so it ends one itself once it has had time to play: when it
+started, and the most ticks it can take (0: it loops, or has no length). */
 enum
 {
 	MAXIMUM_LOOPING_SOUNDS = 32,
+	/* (a part of a play-once sound longer than this is a bad tag's) */
+	MAXIMUM_PLAY_ONCE_PART_MILLISECONDS = 10 * 60 * 1000,
+	/* (after its length, how long the host waits before ending it; the
+	clients' copies may end in that time, so it isn't resent then) */
+	PLAY_ONCE_END_MARGIN_TICKS = 2 * TICKS_PER_SECOND,
 };
 
 static struct
@@ -1449,6 +1457,8 @@ static struct
 	long definition_index;
 	long object_index;
 	real scale;
+	long start_time;
+	long play_once_ticks;
 } host_looping_sounds[MAXIMUM_LOOPING_SOUNDS];
 static short host_looping_sound_count;
 
@@ -2239,6 +2249,7 @@ void network_coop_new_game(
 	skip_vote.cooldown_until = 0;
 	skip_vote.skip_save_written = FALSE;
 	coop_enemies_new_game();
+	coop_spectate_reset();
 }
 
 /* (a client of a layout with a checkpoint epoch: network_distributed.c) the
@@ -2252,6 +2263,7 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
 	csmemset(&client_devices, 0, sizeof(client_devices));
@@ -2401,9 +2413,63 @@ static short host_looping_sound_find(
 	return NONE;
 }
 
+/* the longest a sound of a looping sound's track can play, in
+milliseconds (0 for none), capped */
+static long play_once_part_milliseconds(
+	struct tag_reference const *reference)
+{
+	if (reference->index == NONE)
+		return 0;
+	return PIN(sound_definition_get(reference->index)->longest_permutation_length, 0,
+		MAXIMUM_PLAY_ONCE_PART_MILLISECONDS);
+}
+
+/* the most ticks a looping sound that plays once (a fake impulse one: a
+cutscene's music or dialogue) can take: of its tracks, which play together,
+the longest start, plus the longer loop, plus the longer stop. 0 for a
+sound that loops, or has no length */
+static long play_once_ticks(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+	long longest = 0;
+	short track_index;
+
+	if (!TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit))
+		return 0;
+	for (track_index = 0; track_index < definition->tracks.count; track_index++)
+	{
+		struct looping_sound_track *track =
+			TAG_BLOCK_GET_ELEMENT(&definition->tracks, track_index, struct looping_sound_track);
+		long length = play_once_part_milliseconds(&track->start_sound) +
+			MAX(play_once_part_milliseconds(&track->loop_sound), play_once_part_milliseconds(&track->alternate_loop_sound)) +
+			MAX(play_once_part_milliseconds(&track->stop_sound), play_once_part_milliseconds(&track->alternate_stop_sound));
+
+		longest = MAX(longest, length);
+	}
+	return longest * TICKS_PER_SECOND / 1000;
+}
+
+/* whether this host plays no sound, so a play-once sound never ends here
+on its own (the dedicated server) */
+static boolean host_plays_no_sound(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean dedicated_server_active(void);
+
+	if (dedicated_server_active())
+		return TRUE;
+#endif
+	return debug_no_drawing;
+}
+
 /* host, each tick: a looping sound that stopped without the scripts
 stopping it (it ended, or a skipped cutscene's revert took it) is stopped on
-the clients too; the rest are started again with the resent state */
+the clients too; the rest are started again with the resent state. Where no
+sound plays, a play-once sound is stopped as the scripts' stop would, once
+it has played for its length and a margin; it isn't resent in the margin,
+when the clients' copies may have ended */
 static void host_send_looping_sounds(
 	void)
 {
@@ -2412,6 +2478,7 @@ static void host_send_looping_sounds(
 	while (index < host_looping_sound_count)
 	{
 		long definition_index = host_looping_sounds[index].definition_index;
+		long play_once = host_looping_sounds[index].play_once_ticks;
 		struct distributed_coop_event *event;
 
 		if (looping_sound_definition_get(definition_index)->runtime_scripting_sound_index == NONE)
@@ -2423,6 +2490,27 @@ static void host_send_looping_sounds(
 			}
 			host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
 			continue;
+		}
+		if (play_once > 0 && host_plays_no_sound())
+		{
+			long played = game_time_get() - host_looping_sounds[index].start_time;
+
+			if (played >= play_once + PLAY_ONCE_END_MARGIN_TICKS)
+			{
+				short count = host_looping_sound_count;
+
+				/* (its stop goes to the clients, and takes it out of the
+				list: network_coop_note_sound) */
+				scripted_looping_sound_stop(definition_index);
+				if (host_looping_sound_count == count)
+					host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
+				continue;
+			}
+			if (played >= play_once)
+			{
+				index++;
+				continue;
+			}
 		}
 		if (host_resend.refresh && (event = event_new(_coop_event_sound)) != NULL)
 		{
@@ -2465,6 +2553,8 @@ void network_coop_note_sound(
 			host_looping_sounds[index].definition_index = definition_index;
 			host_looping_sounds[index].object_index = object_index;
 			host_looping_sounds[index].scale = scale;
+			host_looping_sounds[index].start_time = game_time_get();
+			host_looping_sounds[index].play_once_ticks = play_once_ticks(definition_index);
 		}
 	}
 }
@@ -2916,6 +3006,9 @@ void network_coop_reverted(
 
 	if (!coop_host())
 		return;
+	/* (the host keeps its clock moving forward: a restored unit can die
+	again with the same index and a later time) */
+	coop_spectate_reset();
 	/* (a game whose layout has a checkpoint epoch: the next, said to every
 	loaded client before anything of the reverted game) */
 	network_distributed_checkpoint_boundary();

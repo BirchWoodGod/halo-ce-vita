@@ -28,6 +28,9 @@ tag test with the same layouts and scripts) is not part of this repository; `com
     actor NAME CHARACTER WEAPON DIST BEARING [team=covenant|human|player|flood|sentinel] [group=G] [face=player|away|DEG] [rank=regular|major]
     weapon NAME WEAPON-TAG DIST BEARING
     vehicle NAME VEHICLE-TAG DIST BEARING [face=DEG]
+    unit NAME BIPED-TAG DIST BEARING [team=covenant|human|...] [face=DEG]   (ours only) a bare biped, no AI: a multiplayer
+                                       map's own player biped (`spartan_mp`) as a target that stands still; team= makes it an
+                                       enemy of the player, so that his aim assist takes it as it takes an enemy player
 
 DIST is wu from the origin, BEARING degrees left of the origin's facing; an actor faces the origin unless `face=`.
 `rank=` pins the character's rank (the squad's "major upgrade": regular = none, the default; major = all). Unpinned, Halo 2
@@ -52,7 +55,8 @@ no campaign characters.
     load LAYOUT                         spawn a layout (ours: ends the level's scripts, erases its AI, makes the player deathless
                                         with infinite ammo, moves it to the origin); the real-engine runner reads the same file
     wait TICKS                          30 ticks = 1 s
-    fire WEAPON TARGET PULLS [ttk] [aim=center|head|feet]     tap the trigger PULLS times at a layout actor
+    fire WEAPON TARGET PULLS [ttk] [aim=center|head|feet] [off=DEG]     tap the trigger PULLS times at a layout actor
+                                        (off=: the aim DEG degrees left of it from the player's camera, - right: shots that should miss)
     ai GROUP-A vs GROUP-B [SECONDS] [ai=off]                  two groups fight (ai=off: braindead)
     crash VEHICLE SPEED fwd|down        a vehicle dropped from 5 wu (down) or driven at the nearest wall (fwd) at SPEED wu/s
     stand X Y Z YAW / sight / scan R S / variants / tags GROUP [FILTER]   (ours only) place the player, how far a level shot goes,
@@ -83,6 +87,11 @@ bsp), and for each hit the collision region and material.
 Direct commands (HALO_TEST_COMMANDS): `@range_load L`, `@range_fire W T N [ttk] [aim=..] [interval=..]`, `@range_ai A vs B [S] [ai=off]`,
 `@range_crash V S fwd|down`, `@range_log on|off`, `@range_run SCRIPT`, `@range_variants [F]`, `@range_tags G [F]`, `@range_scan [R [STEP]]`,
 `@range_sight [YAW]`, `@range_summary`. (A non-empty command list is needed for the harness's `@weapon` to run: `L99999999:@pos`.)
+
+Aim and hit registration (`tests/aim_mp.txt`, layout `aim_coagulation`, on Coagulation in a local Slayer game with one
+peaceful bot): each `fire` logs whether the level stands between the camera and the aim point, and its result counts
+`assisted` (rounds the player's aim assist had the target for), `hidden` (rounds fired with no part of the target -
+head, middle, feet - in the camera's sight) and `hidden_hits` (those that struck it anyway: a hit through a wall).
 
 ## Our engine
 

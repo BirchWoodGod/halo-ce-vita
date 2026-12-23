@@ -710,7 +710,7 @@ boolean item_update(
 						impact_scale);
 				}
 
-				HALO2(if (__extension__ ({ boolean h3_objphys_item_slide(long, struct collision_result const *, real_vector3d *, real_point3d *); /* port: spec h3/physics-objects.md PO-11: a Halo 3 item lands dead and slides to a stop (h3_objphys.c) */ h3_objphys_item_slide(item_index, &collision, &new_velocity, &new_position); })) { } else)
+				HALO2(if (__extension__ ({ boolean h3_objphys_item_slide(long, struct collision_result const *, real_vector3d *, real_point3d *); /* port: a Halo 3 item lands dead and slides to a stop (h3_objphys.c) */ h3_objphys_item_slide(item_index, &collision, &new_velocity, &new_position); })) { } else)
 				if ((collision.type == _collision_result_structure ||
 					(collision.type == _collision_result_object &&
 						TEST_FLAG(
