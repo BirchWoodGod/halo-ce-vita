@@ -403,6 +403,9 @@ static struct
 	since PLAY opened, and its first line shown */
 	int shelf_placed;
 	int shelf_scroll;
+	/* its banners folder was opened: its pictures are looked for again when
+	the window has the focus back */
+	int shelf_art_stale;
 
 	/* Settings: the tab, ALL's section (its name) and row, and whether a
 	setting that shows only after a restart was changed */
@@ -727,6 +730,7 @@ struct xbox_mod_map
 #include "halo2_files.h"
 #ifdef HALO_HALO2
 #include "steam_client_bridge.h"
+#include "steam_workshop.h"
 #include "workshop_browser.h"
 #endif
 
@@ -1729,6 +1733,113 @@ static int shelf_scroll(const int *lines, const float *heights, int line_count, 
 		scroll--;
 	}
 	return scroll;
+}
+
+/* the shelf's pictures: a title's wide one over its PLAY (_hero) and its
+banner's below (_banner) */
+enum
+{
+	SHELF_ART_HERO,
+	SHELF_ART_BANNER,
+	NUMBER_OF_SHELF_ARTS,
+};
+
+/* MCC's Steam app, whose library art Steam keeps in its own cache */
+#define SHELF_STEAM_APP "976730"
+#define SHELF_STEAM_PATH 512
+
+/* path is folder/name, as the folder has it (case-blind); whether it is there */
+static int shelf_art_entry(const char *folder, const char *name, char *path, size_t size)
+{
+	char on_disk[256];
+
+	if (!folder[0] || !posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)))
+		return 0;
+	return snprintf(path, size, "%s/%s", folder, on_disk) < (int)size;
+}
+
+/* where a title's picture of a kind is, in this order: the player's own in
+the game data folder's banners (<id>_hero for the wide one first, then
+<id>, each .png then .jpg); then, only for a title played from MCC's own
+files (from_mcc), the art Steam's library shows for MCC, read in place
+from a Steam folder's appcache/librarycache (steam, each folder once): its
+older flat names (976730_library_hero.jpg), then its newer folder of the
+app's (976730/library_hero.jpg, and in the folders inside that). 1 the
+player's, 2 Steam's flat, 3 Steam's folder, with path; 0 none (the banner
+is drawn) */
+static int shelf_art_find(int kind, const char *data_root, const char *id, int from_mcc,
+	const char (*steam)[SHELF_STEAM_PATH], int steam_count, char *path, size_t size)
+{
+	static const char *const endings[] = { ".png", ".jpg" };
+	static const char *const steam_names[NUMBER_OF_SHELF_ARTS][2] =
+	{
+		[SHELF_ART_HERO] = { "library_hero.jpg", "header.jpg" },
+		[SHELF_ART_BANNER] = { "header.jpg", "library_600x900.jpg" },
+	};
+	char folder[SHELF_STEAM_PATH + 64], appcache[SHELF_STEAM_PATH + 32], name[64];
+	int pass, ending, root, which;
+
+	/* the player's */
+	if (data_root && data_root[0] && shelf_art_entry(data_root, "banners", folder, sizeof(folder)))
+	{
+		for (pass = kind == SHELF_ART_HERO ? 0 : 1; pass < 2; pass++)
+		{
+			for (ending = 0; ending < 2; ending++)
+			{
+				snprintf(name, sizeof(name), "%s%s%s", id, pass ? "" : "_hero", endings[ending]);
+				if (shelf_art_entry(folder, name, path, size))
+					return 1;
+			}
+		}
+	}
+	if (!from_mcc)
+		return 0;
+	/* Steam's, by its older names */
+	for (root = 0; root < steam_count; root++)
+	{
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)))
+		{
+			continue;
+		}
+		for (which = 0; which < 2; which++)
+		{
+			snprintf(name, sizeof(name), SHELF_STEAM_APP "_%s", steam_names[kind][which]);
+			if (shelf_art_entry(folder, name, path, size))
+				return 2;
+		}
+	}
+	/* and in its newer folder of the app's */
+	for (root = 0; root < steam_count; root++)
+	{
+		char app[SHELF_STEAM_PATH + 96], inner[SHELF_STEAM_PATH + 384], entry[256];
+		void *directory;
+
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)) ||
+			!shelf_art_entry(folder, SHELF_STEAM_APP, app, sizeof(app)))
+		{
+			continue;
+		}
+		for (which = 0; which < 2; which++)
+		{
+			if (shelf_art_entry(app, steam_names[kind][which], path, size))
+				return 3;
+			directory = posix_directory_open(app);
+			while (directory && posix_directory_next(directory, entry, sizeof(entry)))
+			{
+				if (snprintf(inner, sizeof(inner), "%s/%s", app, entry) < (int)sizeof(inner) &&
+					shelf_art_entry(inner, steam_names[kind][which], path, size))
+				{
+					posix_directory_close(directory);
+					return 3;
+				}
+			}
+			if (directory)
+				posix_directory_close(directory);
+		}
+	}
+	return 0;
 }
 
 static int shelf_shown(void);
@@ -3025,7 +3136,7 @@ static const char *shelf_ways(int mode_index)
 		return "Multiplayer \xC2\xB7 Campaign (early)";
 #ifdef HALO_HALO2
 	if (!strcmp(mode->id, HALO2_FILES_MODE_ID))
-		return "Multiplayer \xC2\xB7 Split screen \xC2\xB7 Online";
+		return "Multiplayer \xC2\xB7 Online";
 	if (!strcmp(mode->id, HALO3_FILES_MODE_ID))
 		return "Multiplayer \xC2\xB7 Campaign (early) \xC2\xB7 Online";
 #endif
@@ -3038,8 +3149,29 @@ static const char *shelf_ways(int mode_index)
 	return "Map pack with its own menus";
 }
 
-/* a title's picture of the player's own, banners/<id>.png in the game data
-folder, read once (at most 480 pixels wide kept); NULL for none */
+/* whether a title plays from MCC's own files in a Steam library (not a
+copy in the game data folder): Steam's library art for MCC may stand for it */
+static int shelf_from_mcc(int mode_index)
+{
+#ifdef HALO_HALO2
+	const struct mode *mode = &launcher.modes[mode_index];
+
+	if (!mode->installed)
+		return 0;
+	if (!strcmp(mode->id, HALO2_FILES_MODE_ID))
+		return !halo2_files_local();
+	if (!strcmp(mode->id, HALO3_FILES_MODE_ID))
+		return !halo3_files_local();
+#else
+	(void)mode_index;
+#endif
+	return 0;
+}
+
+/* a title's picture of a kind (shelf_art_find's), read in place once and
+kept in memory, made smaller (the overlay's art shares one texture: the
+wide one at most 720 pixels across, a banner's 480); NULL for none. Read
+again after shelf_art_again */
 #define SHELF_ART_KEY 0x5348454C
 
 #ifdef HALO_GAME_BROWSER
@@ -3049,103 +3181,180 @@ static struct
 	int tried;
 	unsigned char *pixels;
 	int width, height;
-} shelf_pictures[MAXIMUM_MODES];
+	/* its mean color, under its corners */
+	unsigned int mean;
+} shelf_pictures[MAXIMUM_MODES][NUMBER_OF_SHELF_ARTS];
 #endif
 
-static const unsigned char *shelf_picture(int mode_index, int *width, int *height)
+/* the pictures looked for again (the banners folder was opened: the
+player may have put some there) */
+static void shelf_art_again(void)
+{
+#ifdef HALO_GAME_BROWSER
+	int mode, kind;
+
+	for (mode = 0; mode < MAXIMUM_MODES; mode++)
+	{
+		for (kind = 0; kind < NUMBER_OF_SHELF_ARTS; kind++)
+		{
+			free(shelf_pictures[mode][kind].pixels);
+			memset(&shelf_pictures[mode][kind], 0, sizeof(shelf_pictures[mode][kind]));
+		}
+	}
+	ui_overlay_art_forget();
+#endif
+}
+
+#ifdef HALO_GAME_BROWSER
+/* pixels made at most kept_width wide, each pixel the mean of those it
+covers; NULL if there is no memory */
+static unsigned char *shelf_smaller(const unsigned char *pixels, int width, int height, int kept_width,
+	int *kept_height)
+{
+	unsigned char *kept;
+	int x, y;
+
+	*kept_height = (int)((long)height * kept_width / width);
+	if (*kept_height < 1)
+		*kept_height = 1;
+	kept = malloc((size_t)kept_width * (size_t)*kept_height * 4);
+	if (!kept)
+		return NULL;
+	for (y = 0; y < *kept_height; y++)
+	{
+		int y0 = (int)((long)y * height / *kept_height), y1 = (int)((long)(y + 1) * height / *kept_height);
+
+		if (y1 <= y0)
+			y1 = y0 + 1;
+		for (x = 0; x < kept_width; x++)
+		{
+			int x0 = (int)((long)x * width / kept_width), x1 = (int)((long)(x + 1) * width / kept_width);
+			unsigned long sums[4] = { 0, 0, 0, 0 }, count = 0;
+			int from_x, from_y, channel;
+
+			if (x1 <= x0)
+				x1 = x0 + 1;
+			for (from_y = y0; from_y < y1; from_y++)
+			{
+				const unsigned char *row = pixels + ((size_t)from_y * (size_t)width + (size_t)x0) * 4;
+
+				for (from_x = x0; from_x < x1; from_x++, row += 4, count++)
+				{
+					for (channel = 0; channel < 4; channel++)
+						sums[channel] += row[channel];
+				}
+			}
+			for (channel = 0; channel < 4; channel++)
+				kept[((size_t)y * (size_t)kept_width + (size_t)x) * 4 + channel] = (unsigned char)(sums[channel] / count);
+		}
+	}
+	return kept;
+}
+#endif
+
+static const unsigned char *shelf_picture(int mode_index, int kind, int *width, int *height, unsigned int *mean)
 {
 #ifdef HALO_GAME_BROWSER
 	struct mode *mode = &launcher.modes[mode_index];
-	int slot = mode_index;
 
-	if (strcmp(shelf_pictures[slot].id, mode->id))
+	if (strcmp(shelf_pictures[mode_index][kind].id, mode->id))
 	{
-		if (shelf_pictures[slot].pixels)
-			free(shelf_pictures[slot].pixels);
-		memset(&shelf_pictures[slot], 0, sizeof(shelf_pictures[slot]));
-		snprintf(shelf_pictures[slot].id, sizeof(shelf_pictures[slot].id), "%s", mode->id);
+		free(shelf_pictures[mode_index][kind].pixels);
+		memset(&shelf_pictures[mode_index][kind], 0, sizeof(shelf_pictures[mode_index][kind]));
+		snprintf(shelf_pictures[mode_index][kind].id, sizeof(shelf_pictures[mode_index][kind].id), "%s", mode->id);
 		/* (its key's art is another picture now) */
 		ui_overlay_art_forget();
 	}
-	if (!shelf_pictures[slot].tried)
+	if (!shelf_pictures[mode_index][kind].tried)
 	{
-		char folder[PATH_SIZE + 16], name[32], on_disk[256], path[PATH_SIZE + 300];
+		static char (*steam)[SHELF_STEAM_PATH];
+		static int steam_count = -1;
+		char path[PATH_SIZE + 600];
 		unsigned char *data = NULL, *pixels;
 		long size = 0;
-		int decoded_width = 0, decoded_height = 0;
+		int decoded_width = 0, decoded_height = 0, found, from_mcc = shelf_from_mcc(mode_index);
 		FILE *file = NULL;
 
-		shelf_pictures[slot].tried = 1;
-		snprintf(folder, sizeof(folder), "%s/banners", launcher.root);
-		snprintf(name, sizeof(name), "%s.png", mode->id);
-		if (posix_find_entry_case_insensitive(launcher.root, "banners", on_disk, sizeof(on_disk)))
+		shelf_pictures[mode_index][kind].tried = 1;
+		/* (Steam's folders, looked for once a run, and only for a title played from MCC's files) */
+		if (from_mcc && steam_count < 0)
 		{
-			snprintf(folder, sizeof(folder), "%s/%s", launcher.root, on_disk);
-			if (posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)))
-			{
-				snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
-				file = fopen(path, "rb");
-			}
+			steam_count = 0;
+#ifdef HALO_HALO2
+			steam = malloc(sizeof(*steam) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+			if (steam)
+				steam_count = steam_workshop_libraries(steam, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+#endif
 		}
-		if (file && !fseek(file, 0, SEEK_END) && (size = ftell(file)) > 0 && size <= 16L * 1024 * 1024 &&
+		found = shelf_art_find(kind, launcher.root, mode->id, from_mcc, (const char (*)[SHELF_STEAM_PATH])steam,
+			steam_count > 0 ? steam_count : 0, path, sizeof(path));
+		if (found)
+			file = fopen(path, "rb");
+		if (file && !fseek(file, 0, SEEK_END) && (size = ftell(file)) > 0 && size <= 32L * 1024 * 1024 &&
 			!fseek(file, 0, SEEK_SET) && (data = malloc((size_t)size)) != NULL &&
 			fread(data, 1, (size_t)size, file) == (size_t)size)
 		{
-			pixels = posix_ui_image_decode(data, (int)size, &decoded_width, &decoded_height);
+			pixels = posix_ui_image_decode_up_to(data, (int)size, 4096, &decoded_width, &decoded_height);
 			if (pixels)
 			{
-				/* (kept small: the overlay's art shares one texture) */
-				int kept_width = decoded_width > 480 ? 480 : decoded_width;
-				int kept_height = (int)((long)decoded_height * kept_width / decoded_width);
-				unsigned char *kept = kept_height > 0 ? malloc((size_t)kept_width * (size_t)kept_height * 4) : NULL;
-				int x, y;
+				int kept_height = 0, kept_width = kind == SHELF_ART_HERO ? 720 : 480;
+				unsigned char *kept;
 
+				if (decoded_width < kept_width)
+					kept_width = decoded_width;
+				kept = shelf_smaller(pixels, decoded_width, decoded_height, kept_width, &kept_height);
 				if (kept)
 				{
-					for (y = 0; y < kept_height; y++)
+					shelf_pictures[mode_index][kind].pixels = kept;
+					shelf_pictures[mode_index][kind].width = kept_width;
+					shelf_pictures[mode_index][kind].height = kept_height;
 					{
-						for (x = 0; x < kept_width; x++)
-						{
-							int from_x = (int)((long)x * decoded_width / kept_width);
-							int from_y = (int)((long)y * decoded_height / kept_height);
+						unsigned long sums[3] = { 0, 0, 0 }, count = (unsigned long)kept_width * (unsigned long)kept_height, at;
 
-							memcpy(kept + ((size_t)y * (size_t)kept_width + (size_t)x) * 4,
-								pixels + ((size_t)from_y * (size_t)decoded_width + (size_t)from_x) * 4, 4);
+						for (at = 0; at < count; at++)
+						{
+							sums[0] += kept[at * 4];
+							sums[1] += kept[at * 4 + 1];
+							sums[2] += kept[at * 4 + 2];
 						}
+						shelf_pictures[mode_index][kind].mean = (unsigned int)(sums[0] / count) << 24 |
+							(unsigned int)(sums[1] / count) << 16 | (unsigned int)(sums[2] / count) << 8 | 0xFF;
 					}
-					shelf_pictures[slot].pixels = kept;
-					shelf_pictures[slot].width = kept_width;
-					shelf_pictures[slot].height = kept_height;
-					platform_log("launcher: banner picture for %s: %dx%d", mode->id, decoded_width, decoded_height);
+					platform_log("launcher: %s picture for %s: %s, %dx%d", kind == SHELF_ART_HERO ? "wide" : "banner",
+						mode->id, found == 1 ? "the player's" : "Steam's library art", decoded_width, decoded_height);
 				}
 				posix_ui_image_free(pixels);
 			}
 			else
-				platform_log("launcher: banners/%s isn't a picture this build reads", name);
+				platform_log("launcher: a picture for %s isn't one this build reads (PNG or JPEG, at most 4096 "
+					"pixels either way)", mode->id);
 		}
 		free(data);
 		if (file)
 			fclose(file);
 	}
-	*width = shelf_pictures[slot].width;
-	*height = shelf_pictures[slot].height;
-	return shelf_pictures[slot].pixels;
+	*width = shelf_pictures[mode_index][kind].width;
+	*height = shelf_pictures[mode_index][kind].height;
+	*mean = shelf_pictures[mode_index][kind].mean;
+	return shelf_pictures[mode_index][kind].pixels;
 #else
 	(void)mode_index;
+	(void)kind;
 	*width = *height = 0;
+	*mean = 0;
 	return NULL;
 #endif
 }
 
 /* a title's banner art in a box: its picture (filling the box, its middle
 kept), else its colors, with its tag's big faint letters at the right */
-static void shelf_art(int mode_index, float x, float y, float width, float height, float radius, float tag_size,
-	int dim)
+static void shelf_art(int mode_index, int kind, float x, float y, float width, float height, float radius,
+	float tag_size, int dim)
 {
 	const struct mode *mode = &launcher.modes[mode_index];
 	const unsigned char *pixels;
 	int picture_width, picture_height;
-	unsigned int top, bottom;
+	unsigned int top, bottom, mean;
 
 	shelf_colors(mode->id, &top, &bottom);
 	if (dim)
@@ -3153,7 +3362,7 @@ static void shelf_art(int mode_index, float x, float y, float width, float heigh
 		top = shelf_dim(top);
 		bottom = shelf_dim(bottom);
 	}
-	pixels = shelf_picture(mode_index, &picture_width, &picture_height);
+	pixels = shelf_picture(mode_index, kind, &picture_width, &picture_height, &mean);
 	if (pixels)
 	{
 		/* (cut to the box's shape) */
@@ -3170,10 +3379,25 @@ static void shelf_art(int mode_index, float x, float y, float width, float heigh
 			v0 = (1.0f - picture / box) * 0.5f;
 			v1 = 1.0f - v0;
 		}
-		ui_overlay_rect(x, y, width, height, radius, bottom);
-		ui_overlay_art_part(SHELF_ART_KEY + mode_index, pixels, picture_width, picture_height, u0, v0, u1, v1, x, y,
-			width, height, dim ? 0x8C8C8CFF : 0xFFFFFFFF);
-		return;
+		ui_overlay_rect(x, y, width, height, radius, dim ? shelf_dim(mean) : mean);
+		{
+			/* (in three columns, so its corners stay round: the middle one
+			whole, the sides short of the corners, which the rounded box
+			under it fills) */
+			int key = SHELF_ART_KEY + mode_index * NUMBER_OF_SHELF_ARTS + kind;
+			unsigned int tint = dim ? 0x8C8C8CFF : 0xFFFFFFFF;
+			float side = radius * 0.7f, du = (u1 - u0) * side / width, dv = (v1 - v0) * side / height;
+
+			if (ui_overlay_art_part(key, pixels, picture_width, picture_height, u0 + du, v0, u1 - du, v1, x + side, y,
+				width - side * 2.0f, height, tint))
+			{
+				ui_overlay_art_part(key, pixels, picture_width, picture_height, u0, v0 + dv, u0 + du, v1 - dv, x,
+					y + side, side, height - side * 2.0f, tint);
+				ui_overlay_art_part(key, pixels, picture_width, picture_height, u1 - du, v0 + dv, u1, v1 - dv,
+					x + width - side, y + side, side, height - side * 2.0f, tint);
+				return;
+			}
+		}
 	}
 	ui_overlay_gradient(x, y, width, height, radius, top, bottom);
 	text_fit(UI_FONT_MENU, tag_size, x + width - tag_size * 0.18f, y + tag_size * 0.02f, UI_ALIGN_RIGHT,
@@ -3348,7 +3572,8 @@ static void draw_shelf(float x0, float y0, float x1, float y1)
 	if (picked < 0)
 		return;
 	/* ---- the banner */
-	shelf_art(picked, x0, y0, width, hero_height, radius + 3.0f, 80.0f, !launcher.modes[picked].installed);
+	shelf_art(picked, SHELF_ART_HERO, x0, y0, width, hero_height, radius + 3.0f, 80.0f,
+		!launcher.modes[picked].installed);
 	/* (dark under its words) */
 	ui_overlay_gradient(x0, y0, width, hero_height, radius + 3.0f, 0x02061060, 0x020610E8);
 	if (lit)
@@ -3427,7 +3652,7 @@ static void draw_shelf(float x0, float y0, float x1, float y1)
 				break;
 			row = &launcher.rows[place];
 			mode = &launcher.modes[row->argument];
-			shelf_art(row->argument, bx, y, banner_width, banner_height, radius, banner_height * 0.42f,
+			shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height, radius, banner_height * 0.42f,
 				!mode->installed);
 			ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius, 0x02061000,
 				0x020610E6);
@@ -3582,6 +3807,8 @@ static void draw_prompts(void)
 	{
 		prompt_add(UI_BUTTON_X, "MAKE DEFAULT", 1, _button_x);
 	}
+	if (launcher.screen == _screen_play && shelf_shown())
+		prompt_add(UI_BUTTON_Y, "BANNERS FOLDER", 1, _button_y);
 	if ((launcher.screen == _screen_settings || launcher.screen == _screen_setting_keys) && row)
 	{
 		if (row->setting || (row->key[0] && row->action == _action_setting_key))
@@ -5073,6 +5300,17 @@ static void input_taken(int button)
 	case _button_y:
 		if (launcher.screen == _screen_welcome)
 			open_folder(launcher.root);
+		else if (launcher.screen == _screen_play && shelf_shown())
+		{
+			char path[PATH_SIZE + 16];
+
+			snprintf(path, sizeof(path), "%s/banners", launcher.root);
+			open_folder(path);
+			launcher.shelf_art_stale = 1;
+			if (!launcher.status[0] && row)
+				set_status(COLOR_WHITE, "Banners go in this folder as %s.png or .jpg, and %s_hero.png for the wide one.",
+					launcher.modes[row->argument].id, launcher.modes[row->argument].id);
+		}
 		else if (launcher.screen == _screen_maps && row && row->action == _action_family)
 		{
 			char path[PATH_SIZE];
@@ -5277,6 +5515,13 @@ static void events(void)
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 			closing_from_setup();
 			platform_exit_window_closed();
+			break;
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+			if (launcher.shelf_art_stale)
+			{
+				launcher.shelf_art_stale = 0;
+				shelf_art_again();
+			}
 			break;
 		case SDL_EVENT_KEY_DOWN:
 		{
