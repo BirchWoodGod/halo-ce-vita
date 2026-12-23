@@ -3728,7 +3728,7 @@ static boolean network_game_client_idle_ingame(
 		error(_error_silent, "new idle in game abort hit");
 		display_error_when_main_menu_loaded(_error_network_server_shut_down);
 		success = FALSE;
-	} HALO2(else if (__extension__ ({ boolean h2_net_stamp_refused(void); h2_net_stamp_refused(); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: leaving its game"); success = FALSE; }) /* port (Halo 2 and Halo 3 modes: port/linux/game/halo2/h2_net_stamp.c) */
+	} HALO2(else if (__extension__ ({ boolean h2_net_stamp_refused(boolean started); h2_net_stamp_refused(started); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: leaving its game"); success = FALSE; }) /* port (Halo 2 and Halo 3 modes: port/linux/game/halo2/h2_net_stamp.c) */
 	else if (!network_game_is_splitscreen_local())
 	{
 		/* (port: and silent all the while this machine has listened, timed
