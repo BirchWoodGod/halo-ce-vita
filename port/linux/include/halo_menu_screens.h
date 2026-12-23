@@ -242,6 +242,9 @@ widgets' frame, menu_screens_widget_frame, of the screen up (else the title,
 NULL none, the band and the prompts' bar drawn by code); and text's size
 made smaller to fit width, never cut (the overlay's own text) */
 void menu_screens_page_frame(char const *title);
+/* the page's title alone, where menu_screens_page_frame draws it (a page
+that draws the screens' gradient itself, with the band and bar in it) */
+void menu_screens_page_title(char const *title);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
 /* the help in its widget (its box, font and color; color 0 its own) */
 void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);
