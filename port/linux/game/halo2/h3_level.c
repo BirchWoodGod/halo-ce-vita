@@ -1377,6 +1377,22 @@ H3_ALIGN static void dhen3n_unpack(unsigned long w, float v[3])
 	v[2] = (float)z / 1023.0f;
 }
 
+/* (an MCC map's vertex: its normal, tangent or binormal three signed 16-bit fractions) made the 360's DHEN3N word */
+H3_ALIGN static unsigned long dhen3n_from_shorts(unsigned char const *p)
+{
+	float v[3];
+	long c[3];
+	int k;
+
+	for (k = 0; k < 3; k++)
+		v[k] = (float)(short)read16(p + 2 * k) / 32767.0f;
+	c[0] = lroundf(v[0] * 511.0f), c[1] = lroundf(v[1] * 1023.0f), c[2] = lroundf(v[2] * 1023.0f);
+	c[0] = c[0] > 511 ? 511 : c[0] < -511 ? -511 : c[0];
+	for (k = 1; k < 3; k++)
+		c[k] = c[k] > 1023 ? 1023 : c[k] < -1023 ? -1023 : c[k];
+	return ((unsigned long)c[0] & 0x3FF) | (((unsigned long)c[1] & 0x7FF) << 10) | (((unsigned long)c[2] & 0x7FF) << 21);
+}
+
 H3_ALIGN static boolean stored_normals_wanted(void)
 {
 	static int wanted = -1;
@@ -1704,7 +1720,19 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 			/* (a compressed vertex's normal, tangent and binormal - three DHEN3N words after its
 			texture coordinates, rigid (2, stride 24) and skinned (3, stride 32) alike; not on a posed prop's mesh, whose
 			positions are moved after - prop_pose) */
-			if (((vb->declaration == 2 && vb->stride >= 24) || (vb->declaration == 3 && vb->stride == 32)) && !section_skin)
+			/* (an MCC map's - rigid stride 36, skinned 44 -: three 16-bit fractions and a pad each, 8 bytes apart. Read as
+			the 360's packed words, MCC's levels took the wrong normal at every texel of their lightmaps' bake and in their
+			vertices' frames - lighting that differed from the 360's files' wherever the faces' normal and the stored one
+			part) */
+			if (!h3_x360 && ((vb->declaration == 2 && vb->stride == 36) || (vb->declaration == 3 && vb->stride == 44)) && !section_skin)
+			{
+				if (n == 0)
+					s->stored = malloc(s->vertex_count * 3 * sizeof(unsigned long));
+				if (s->stored)
+					for (k = 0; k < 3; k++)
+						s->stored[3 * n + k] = dhen3n_from_shorts(v + 12 + 8 * k);
+			}
+			else if (((vb->declaration == 2 && vb->stride >= 24) || (vb->declaration == 3 && vb->stride == 32)) && !section_skin)
 			{
 				if (n == 0)
 					s->stored = malloc(s->vertex_count * 3 * sizeof(unsigned long));
