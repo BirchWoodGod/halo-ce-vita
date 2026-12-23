@@ -1963,13 +1963,16 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		}
 	}
 	/* its own collision model, the disc's: the Mongoose
-	(on the Warthog's) and the turrets, HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
+	(on the Warthog's), the turrets, and the Elephant - on the stand-in's
+	there was no deck: a player put on it at its driver's entry fell through
+	to the sand, so its cab could never be boarded -,
+	HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
 	{
 		char const *setting = getenv("HALO_H3_OWN_COLLISION");
 
 		v->h3_collision = h3_cache_reference(cache, ht.address + H3V_HLMT_COLLISION);
 		v->has_h3_collision = v->h3_collision != NONE && h3w_level.cache == cache && !(setting && !strcmp(setting, "0")) &&
-			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender") ||
+			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender") || !strcmp(v->name, "behemoth") ||
 			/* (the turrets somebody mounts: solid, and broken by damage) */
 			!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade"));
 	}
