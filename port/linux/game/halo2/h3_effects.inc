@@ -1744,13 +1744,18 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		/* (the bubble shield's two spheres: the hexagons drawn at an eighth of their light - Halo 3 dims both by their
 		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares.
+		On the float frame (h3fx_float_add: roots added at the frame's exposure) 0.35 and 0.04: inside the dome over the
+		dark ground the old blend's 2.7 and 0.12 - the fill at the original's strength - added 0.033 0.026 0.011 (linear);
+		the float frame's 2.7 and 0.12 added 0.110 0.126 0.060, 1.0 0.062 0.058 0.029, 1.0 with the hexagons at 0.04
+		0.054 0.051 0.025 (each about its share to the 0.58). With added particles drawn as their light (h3fx_linear) the
+		fill 1.0: 0.35 added 0.014 0.011 0.004, 2.7 (hexagons 0.12) 0.084 0.089 0.036, 1.1 0.035 0.030 0.012.
 		The fill at 2.7: at 1 the light it adds over a dark background, seen face on from outside, was 0.024 0.021 0.009
 		where the original adds 0.055 0.044 0.019 at the same exposure, and the dome read green; at 2.5 it measured
 		0.049 0.039 0.016) */
 		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 2.7f;
+			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : h3fx_linear ? 1.0f : h3fx_float_add ? 0.35f : 2.7f;
 		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.12f;
+			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : h3fx_float_add ? 0.04f : 0.12f;
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
 		over. n of them over a place want each its light over the cube root of n. HALO_H3_FX_CROWD=0: as before) */
 		else if (pmdf == NONE && m->blend == 3 && h3fx_knob("HALO_H3_FX_CROWD"))
