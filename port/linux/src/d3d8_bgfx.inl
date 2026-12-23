@@ -502,6 +502,9 @@ static const char *const bg_varyings[] =
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	/* (a Halo 3 object material's: nv2a_vsh.c's nv2a_vertex_extra_output) */
 	"xVertexExtra",
+	/* (Halo 2 mode's model passes': the lights' and eye's directions,
+	h2_materials_render.c) */
+	"xL0", "xL1", "xE",
 #endif
 };
 /* their types, as the translators declare them */
@@ -510,6 +513,7 @@ static const char *const bg_varying_types[] =
 	"vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "float", "vec4", "vec3",
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	"vec2",
+	"vec3", "vec3", "vec3",
 #endif
 };
 
@@ -3213,6 +3217,45 @@ static uint64_t bg_blend_operation(DWORD operation)
 	}
 }
 
+/* whether either factor is the constant's alpha, or its color */
+static BOOL bg_blend_constant_alpha(DWORD source, DWORD destination)
+{
+	return source == 0x8003 || source == 0x8004 || destination == 0x8003 || destination == 0x8004;
+}
+
+static BOOL bg_blend_constant_color(DWORD source, DWORD destination)
+{
+	return source == 0x8001 || source == 0x8002 || destination == 0x8001 || destination == 0x8002;
+}
+
+/* a blend that adds with the constant's alpha on one side and its color on
+the other (a meter's: source x alpha + destination x tint): bgfx has one
+constant for both, so the draw goes twice, the destination's factor first
+and then the source added, each with its own constant. The first pass's
+state and constant, and the second's, from the draw's state; FALSE for any
+other blend */
+static BOOL bg_blend_two_constants(uint64_t state, uint64_t passes[2], uint32_t constants[2])
+{
+	DWORD *rs = D3D__RenderState;
+	DWORD source = rs[D3DRS_SRCBLEND], destination = rs[D3DRS_DESTBLEND];
+	uint32_t color = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	uint32_t alpha = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	uint64_t rest = state & ~(uint64_t)(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
+
+	if (!rs[D3DRS_ALPHABLENDENABLE] || bg_blend_operation(rs[D3DRS_BLENDOP]) != BGFX_STATE_BLEND_EQUATION_ADD ||
+		!bg_blend_constant_alpha(source, destination) || !bg_blend_constant_color(source, destination) ||
+		bg_blend_constant_alpha(source, source) == bg_blend_constant_alpha(destination, destination))
+	{
+		return FALSE;
+	}
+	/* (the destination scaled, its depth left for the second pass to write) */
+	passes[0] = (rest & ~(uint64_t)BGFX_STATE_WRITE_Z) | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, bg_blend_factor(destination));
+	constants[0] = bg_blend_constant_alpha(destination, destination) ? alpha : color;
+	passes[1] = rest | BGFX_STATE_BLEND_FUNC(bg_blend_factor(source), BGFX_STATE_BLEND_ONE);
+	constants[1] = bg_blend_constant_alpha(source, source) ? alpha : color;
+	return TRUE;
+}
+
 /* the draw's state from the render states (apply_raster_state's), and its
 stencil (the back's read mask carries the write mask, bgfx's convention); the blend
 constant in *rgba */
@@ -3263,6 +3306,13 @@ static uint64_t bg_state(BOOL has_depth, uint32_t *stencil, uint32_t *back_stenc
 	}
 	/* (D3DCOLOR's ARGB as bgfx's RGBA) */
 	*rgba = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	/* (bgfx's one constant is a color: where the blend asks for the constant
+	alpha alone, the alpha goes in every channel of it) */
+	if (rs[D3DRS_ALPHABLENDENABLE] && bg_blend_constant_alpha(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]) &&
+		!bg_blend_constant_color(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]))
+	{
+		*rgba = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	}
 	/* the cull mode names the winding to discard (GL_CW, GL_CCW), in the
 	target's rows from the top, as Metal's are */
 	if (rs[D3DRS_CULLMODE] == 0x900)
@@ -3428,8 +3478,8 @@ static struct bg_target **bg_target_bucket(DWORD data)
 /* the screen's multisampled depth buffer made readable, not write-only
 (bg_samples_flags): OpenSauce's post-processing reads it for its G-buffer
 (opensauce_postprocess_bgfx.inl), which asks for it on a map that draws
-some. Metal's only: it resolves a depth buffer's samples, which bgfx
-does not on every renderer */
+some and lets it go as the map unloads. bgfx resolves its samples to one
+on every renderer: bgpp_depth_readable_ask */
 static BOOL bg_depth_readable;
 
 static struct bg_target *bg_target_get(const D3DSurface *surface)
@@ -6456,8 +6506,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	float texture_scale[4][4];
 	unsigned short rect[4];
 	unsigned long generated, uniform_bytes, transient_need;
-	uint32_t stencil, back_stencil, rgba;
-	uint64_t state;
+	uint32_t stencil, back_stencil, rgba, constants[2];
+	uint64_t state, passes[2];
+	BOOL two_passes = FALSE;
 	BOOL has_depth, native, starved = FALSE, past_cap = FALSE, failed = FALSE;
 	/* (the game's wireframe, a filled primitive's: bg_wire_indices) */
 	BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
@@ -6813,12 +6864,28 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
+		/* (a constant alpha beside a constant color: twice, bg_blend_two_constants) */
+		two_passes = bg_blend_two_constants(state, passes, constants);
+		if (two_passes)
+		{
+			bgfx_set_state(passes[0], constants[0]);
+			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
+			bgfx_set_state(passes[1], constants[1]);
+		}
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
 #ifdef HALO_SHADER_PREP
 	/* (the pipeline it is drawn with, into the map's list: made at its
-	loading screen next time) */
-	if (drawn_program && !h2_pass)
+	loading screen next time; a draw that went twice has two, and neither is
+	the state it asked for) */
+	if (drawn_program && !h2_pass && two_passes)
+	{
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[0], stencil, back_stencil);
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[1], stencil, back_stencil);
+	}
+	else if (drawn_program && !h2_pass)
 		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
 			declaration->packed_mask, state, stencil, back_stencil);
 #endif
@@ -8917,11 +8984,16 @@ A note still there at the next start says the last one crashed, hung or
 looped before it got going: a driver that refused a pipeline, a GPU fault, a
 swap chain that never presented (#1046) or that was made again and again
 (#2206). That backend is written into a record (bgfx-failed.txt) and left
-out, and the start goes on to the next one (bg_initialize: on Windows the
-one display.renderer names, then the rest of Direct3D 12, Vulkan and
-Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path). One in
-the record stays out at later starts too, rather than looping again every
-other start, and each of those starts asks again whether to try it
+out of this start, which goes on to the next one (bg_initialize: on Windows
+the one display.renderer names, then the rest of Direct3D 12, Vulkan and
+Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path).
+The first time, the next start tries it again with no question: one start
+closed early (a crash elsewhere, the game killed, a player who quit too
+soon) is no backend that doesn't work, and leaving it out for good after
+one would move a player off a Vulkan that works (#2989). A note found again
+before it got going leaves it out at later starts too
+(bgfx_backend_order.h's bg_record_after_note), rather than looping again
+every other start, and each of those starts asks again whether to try it
 (platform_offer_renderer: Try again). Any write of display.renderer, a pick
 on the RENDERER row of any renderer, OpenGL's included, takes the record
 away (sdl_platform.c, config_renderer_written), and so does a record made
@@ -8981,14 +9053,15 @@ static int bg_backend_now(void)
 #endif
 }
 
-/* the backends the record holds. A record made under another renderer
-setting than the one the game has now is dropped: the player picked a
-renderer since */
-static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
+/* the backends the record holds, each's place in it (bgfx_backend_order.h's
+_bg_record_once or _bg_record_left_out). A record made under another
+renderer setting than the one the game has now is dropped: the player
+picked a renderer since */
+static void bg_failed_read(int failed[NUMBER_OF_BG_BACKENDS])
 {
 	char path[1024], line[128], setting[96] = "";
 	FILE *file;
-	int backend;
+	int backend, state;
 
 	memset(failed, 0, NUMBER_OF_BG_BACKENDS * sizeof(*failed));
 	bg_failed_path(path, sizeof(path));
@@ -8999,11 +9072,8 @@ static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
 		line[strcspn(line, "\r\n")] = '\0';
 		if (strncmp(line, "renderer ", 9) == 0)
 			snprintf(setting, sizeof(setting), "%s", line + 9);
-		for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
-		{
-			if (strcmp(line, bg_backend_words[backend]) == 0)
-				failed[backend] = TRUE;
-		}
+		else if ((state = bg_record_line(line, bg_backend_words, &backend)) != _bg_record_none)
+			failed[backend] = state;
 	}
 	fclose(file);
 	if (strcmp(setting, config_string("display.renderer")) != 0)
@@ -9016,7 +9086,7 @@ static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
 
 /* the record written (on the disk at once: the start that follows may be
 one that resets the computer's graphics), or taken away when it holds none */
-static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
+static void bg_failed_write(const int failed[NUMBER_OF_BG_BACKENDS])
 {
 	char path[1024];
 	FILE *file;
@@ -9035,8 +9105,8 @@ static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
 	fprintf(file, "renderer %s\n", config_string("display.renderer"));
 	for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
 	{
-		if (failed[backend])
-			fprintf(file, "%s\n", bg_backend_words[backend]);
+		if (failed[backend] != _bg_record_none)
+			fprintf(file, "%s%s\n", failed[backend] == _bg_record_once ? "once " : "", bg_backend_words[backend]);
 	}
 	if (fflush(file) == 0)
 		posix_sync(fileno(file));
@@ -9047,14 +9117,14 @@ static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
 try it again */
 static void bg_failed_forget(int backend)
 {
-	BOOL failed[NUMBER_OF_BG_BACKENDS];
+	int failed[NUMBER_OF_BG_BACKENDS];
 
 	if (backend < 0 || !bg_start_note_wanted())
 		return;
 	bg_failed_read(failed);
-	if (!failed[backend])
+	if (failed[backend] == _bg_record_none)
 		return;
-	failed[backend] = FALSE;
+	failed[backend] = _bg_record_none;
 	bg_failed_write(failed);
 }
 
@@ -9228,7 +9298,7 @@ extern int bgfx_vk_swapchains_made;
 
 static void bg_swap_chain_check(void)
 {
-	static int allowed, seen;
+	static int allowed, seen, say_at = 1;
 	int unasked;
 
 	if (!bg_vulkan)
@@ -9244,9 +9314,18 @@ static void bg_swap_chain_check(void)
 		allowed += unasked;
 		return;
 	}
+	/* (for a report: the driver kept asking for a new swap chain, which also
+	keeps the first map from drawing steadily, so the note stays; #2989) */
+	if (unasked >= say_at && unasked <= BG_START_SWAP_CHAINS)
+	{
+		platform_log("bgfx: Vulkan made the swap chain again by itself, %d times the game did not ask for before the "
+			"first map drew steadily (more than %d end the start)", unasked, BG_START_SWAP_CHAINS);
+		say_at = unasked < 10 ? 10 : unasked + 10;
+	}
 	if (unasked <= BG_START_SWAP_CHAINS)
 		return;
 	allowed += unasked;
+	say_at = 1;
 	platform_log_durable(TRUE);
 	if (bg.swap_hdr10 && !bg.hdr10_refused)
 	{
@@ -10912,8 +10991,8 @@ static BOOL bg_initialize(void)
 				BGFX_RENDERER_TYPE_OPENGL
 			};
 			const char *renderer = config_string("display.renderer");
-			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
-			int chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
+			BOOL noting = bg_start_note_wanted();
+			int failed[NUMBER_OF_BG_BACKENDS], chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
 #ifdef _WIN32
 			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
@@ -10955,15 +11034,24 @@ static BOOL bg_initialize(void)
 				instance can hang too) */
 				if (noting && bg_last_start_failed(backend))
 				{
-					failed[backend] = TRUE;
+					/* (the first time, this start only and no question: one start
+					closed early is not a backend that does not work, #2989) */
+					failed[backend] = bg_record_after_note(failed[backend]);
 					bg_failed_write(failed);
+					if (failed[backend] == _bg_record_once)
+					{
+						platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
+							"so %s for this start; the next start tries %s again, and leaves it out if it does that "
+							"again", name, next, name);
+						continue;
+					}
 					offered = backend;
 					platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
-						"so %s for this start; %s is left out until it is tried again or a renderer is picked on the "
-						"RENDERER row", name, next, name);
+						"again, so %s for this start; %s is left out until it is tried again or a renderer is picked "
+						"on the RENDERER row", name, next, name);
 					continue;
 				}
-				if (failed[backend])
+				if (failed[backend] == _bg_record_left_out)
 				{
 					platform_log("bgfx: %s is left out (an earlier start of it did not get going), so %s for this start; "
 						"Try again in the question, or a renderer picked on the RENDERER row, tries it again", name,

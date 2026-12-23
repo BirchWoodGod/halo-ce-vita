@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked LIT-n here are
+/* Not yet confirmed against the original game: the rules used here are
 listed, with how each could be observed, at the top of h2_lighting.c. */
 
 /*
@@ -8,7 +8,7 @@ Halo 2's lighting on a converted Halo 2 level (h2_level.c builds the level;
 this module decides how its light is carried into this engine's).
 
 What Halo 2 keeps for a level's light (Assembly's Halo 2 MCC plugins,
-checked against the owner's zanzibar.map):
+checked against the retail zanzibar.map):
 - the lightmap (ltmp): one group with the section palettes (0x08, Xbox
   only), the bitmap of pages (0x18: MCC's are 32-bit BGRA, linear 0..1,
   alpha unused), each cluster's and each instance's page (0x28, 0x48), two
@@ -29,7 +29,7 @@ checked against the owner's zanzibar.map):
 
 How Halo 2 (MCC's classic renderer) draws it - its lightmap pass's DX11
 pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha,
-as the owner's MCC zanzibar.map ships it (the map's own shader data, read
+as MCC's zanzibar.map ships it (the map's own shader data, read
 with D3DDisassemble), its scale checked
 against the real engine's frames (h2_materials_render.c H2_LEVEL_RELIEF):
   light = saturate(L * (1 + |I| (n.i - i.z)))   L the lightmap texel, i
@@ -178,7 +178,7 @@ none - the BSP's averaged default lighting as before) */
 void h2_lighting_environments_read(struct h2_cache *cache);
 /* (object_lights.c) a PRT object's light as Halo 2 gives it: the lighting
 environment at a position of the structure BSP - the nearest sample and the
-nearest on its far side, blended (LIT-1) - as this engine's lighting
+nearest on its far side, blended - as this engine's lighting
 (h2_lighting_prt_environment's layout); FALSE with no samples kept for the BSP */
 boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3], float lighting[16]);
 /* the same environment's order-3 coefficients, each colour's nine (D3DX's
@@ -214,7 +214,7 @@ boolean h2_lighting_surface_below_point(union real_point3d const *point, float d
 once (set around the overbright texture pass) */
 extern unsigned char halo_blend_alpha_single;
 
-/* (h2/render-accuracy) Halo 2's baked scenery light - the lightmap's scenery
+/* Halo 2's baked scenery light - the lightmap's scenery
 object info and its buckets' per-vertex colours (h2_lighting.c's notes):
 whether it is used (HALO_H2_BAKED_OBJECTS, default on the desktop's GL
 renderer in the h2 tier, off on the Vita and its null build) */
@@ -237,7 +237,7 @@ boolean h2_lighting_baked_part(long object_index, short bsp, void const *model_b
 boolean h2_lighting_baked_summary(long object_index, short bsp, void const *model_block, long model_block_bytes,
 	float color[3], float incident[3]);
 
-/* (h2/render-accuracy) a Halo 2 light's brightness animation (its light
+/* a Halo 2 light's brightness animation (its light
 tag's 0xC4: a function of the game's time in seconds - Cairo's emergency
 lights flash, a cosine clipped to on and off), written by h2_effects.c into
 the made light tag's free bytes: 'H2BA', type, flags, shapes, the

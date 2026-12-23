@@ -2,9 +2,9 @@
 H2_XBOX_TAGS.INC
 
 The Xbox-to-MCC tag tables (h2_xbox_tags.c). Each span: { MCC offset, Xbox
-offset, bytes }. Found by comparing the same tags of the owner's retail Xbox
-maps (build 02.09.27.09809) and MCC maps (work/h2-xbox/tools/spans.py and
-hexcmp.py); where MCC's havok shapes carry a 32-byte header (a 64-bit
+offset, bytes }. Found by comparing the same tags of the retail Xbox
+maps (build 02.09.27.09809) and MCC maps (with byte-comparison
+tools); where MCC's havok shapes carry a 32-byte header (a 64-bit
 pointer and its padding) the Xbox's carry 16, and where MCC pads a vector to
 16 bytes the Xbox's may not.
 */
@@ -135,7 +135,7 @@ static struct h2x_struct const h2x_lsnd = H2X_STRUCT_SPANS(0x34, 0x2C, h2x_lsnd_
 
 /* (MCC 0x104, the Xbox's 0xEC): alike to 0xEC - its flags, its parent and
 unit and variants' references, and every block from 0x2C to 0xE4 at the
-same offsets, their elements alike (work/h2-xbox/tools/layout.py over 03a's
+same offsets, their elements alike (a layout comparison over 03a's
 characters: generic, generic_turret, marine, elite, grunt) -; MCC's root
 goes on 0x18 bytes the Xbox's has not, a block at 0xFC among them (MCC
 only): left empty */

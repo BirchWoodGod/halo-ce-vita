@@ -4,9 +4,9 @@ H2_MAP_SOURCE.C
 The map sources' features, layouts and subsystems (h2_map_source.h).
 
 The Xbox's layouts are the retail maps' (build 02.09.27.09809), read from
-the owner's own maps; MCC's are those Halo 2 mode's makers were written
+the maps themselves; MCC's are those Halo 2 mode's makers were written
 against. A subsystem is on for the Xbox's maps once a level with it was
-made and played from them (DUMP/H2-CHUPATHINGY.md's table).
+made and played from them.
 */
 
 /* ---------- headers */
@@ -191,7 +191,7 @@ unsigned long h2_map_source_animation_field(
 	variant 0x24 at 0x2E, 0x30 and 0x32 - between them its data's resource
 	group and offset, where MCC has its data's size and address at 0x28 and
 	0x2C -; MCC's 0x30 on 12 bytes on. Matched field by field on the same
-	graphs of the owner's Xbox and MCC maps) */
+	graphs of the retail Xbox and MCC maps) */
 	if (h2_map_source_kind(cache) != _h2_map_source_xbox || mcc_offset < 0x20)
 		return mcc_offset;
 	if (mcc_offset < 0x26)
@@ -425,7 +425,7 @@ unsigned char *h2_map_source_section_vertices(
 /* the Xbox's P8 bump maps' palette (format 17: a texel an index, the normal
 its entry's red, green, blue - x, y, z -, A8R8G8B8): not in the maps, read
 off them - each Xbox P8 bump texel's index against the same texel of MCC's
-32-bit copy of that bitmap (work/h2-xbox/tools/p8_palette.py: shared.map's
+32-bit copy of that bitmap (matched over shared.map's
 bump maps, 9 of them, all 256 indices, no index with two colours). Not Halo
 CE's vector palette (bitmaps.c), whose flat normal is another index */
 static unsigned long const source_p8_bump_palette[256] =

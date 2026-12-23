@@ -670,7 +670,7 @@ boolean action_charge_perform(
 
 				debug_info->field_148 = state_data->melee_danger_range;
 				debug_info->field_14C = state_data->melee_danger_range + definition->berserk.melee_attack_range;
-				if (HALO2_ELSE(__extension__ ({ boolean h2_ai_melee_reach(long, real, real); /* port: h2-build10, spec h2/combat-damage.md D-M5: a Halo 2 AI swings at 0.78 wu (h2_ai_melee.c) */ h2_ai_melee_reach(actor_index, distance, state_data->melee_danger_range + definition->berserk.melee_attack_range); }), distance < state_data->melee_danger_range + definition->berserk.melee_attack_range))
+				if (HALO2_ELSE(__extension__ ({ boolean h2_ai_melee_reach(long, real, real); /* port: a Halo 2 AI swings at 0.78 wu (h2_ai_melee.c) */ h2_ai_melee_reach(actor_index, distance, state_data->melee_danger_range + definition->berserk.melee_attack_range); }), distance < state_data->melee_danger_range + definition->berserk.melee_attack_range))
 				{
 					melee = TRUE;
 				}

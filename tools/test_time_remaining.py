@@ -3,8 +3,8 @@
 
 The seconds that get a line (game_engine_time_remaining_shown_at, built
 alone): 20:00, 15:00, 10:00, each minute from 5:00 to 1:00, :30, then :05
-to :01, and no others. The countdown runs on Custom Edition and Halo PC
-maps alone: Xbox content (its maps, Stubbs, CE+ Xbox) stays as the Xbox
+to :01, and no others. The countdown runs on Custom Edition, Halo PC
+and MCC maps alone: Xbox content (its maps, Stubbs, CE+ Xbox) stays as the Xbox
 had it.
 
 Needs a C compiler; no game assets.
@@ -63,10 +63,11 @@ def test_the_lines_shown(tmp_path):
     assert shown == [1, 2, 3, 4, 5, 30, 60, 120, 180, 240, 300, 600, 900, 1200]
 
 
-def test_custom_edition_and_halo_pc_alone():
+def test_custom_edition_halo_pc_and_mcc_alone():
     update = function("game_engine_update_time_remaining")
     stop = update[:update.index("game_engine_time_remaining_second = NONE;")]
-    assert "!CACHE_FILE_TAGS_ARE_CE()" in stop, "no countdown off Custom Edition and Halo PC maps"
+    assert "(!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded())" in stop, \
+        "no countdown off Custom Edition, Halo PC and MCC maps (the Xbox's keep none)"
     assert "hud_print_message(player->local_player_index, message)" in update
 
 

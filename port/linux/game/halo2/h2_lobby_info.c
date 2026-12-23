@@ -1,7 +1,7 @@
 /*
 H2_LOBBY_INFO.C
 
-(Halo 2 mode, lobby round 6) What a dedicated server's pregame lobby shows
+(Halo 2 mode) What a dedicated server's pregame lobby shows
 of the server beyond its game settings record: its playlist's title and
 which of the playlist's games is next. The record has the server's name,
 its next game type and map, its players and seats, but nothing of its
