@@ -17870,18 +17870,25 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			(the old reading gave it mixed signs: saturated yellow and purple
 			per-vertex light, Narrows' outlines and Isolation's pillar
 			stripe). HALO_H3_VERTEX_LIGHT_OLD=1: the old reading) */
+			/* (and each signed byte s is MCC's s + 127, not s + 128: the same vertices' words on the two file sets,
+			Narrows' first four buffers, 800 bytes, differ by exactly that. Made so, a 360 vertex's light is MCC's; read
+			as s + 128 every colour and exponent byte was one step high) */
 			if (h3_x360 && !getenv("HALO_H3_VERTEX_LIGHT_OLD"))
 			{
 				unsigned long b;
 
 				for (b = 0; b + 3 < r->size; b += 4)
 				{
-					unsigned char f0 = r->out[b], f1 = r->out[b + 1];
+					unsigned char f[4];
+					int j;
 
-					r->out[b] = (unsigned char)(r->out[b + 3] ^ 0x80);
-					r->out[b + 1] = (unsigned char)(r->out[b + 2] ^ 0x80);
-					r->out[b + 2] = (unsigned char)(f1 ^ 0x80);
-					r->out[b + 3] = (unsigned char)(f0 ^ 0x80);
+					for (j = 0; j < 4; j++)
+					{
+						int value = (signed char)r->out[b + 3 - j] + 127;
+
+						f[j] = (unsigned char)(value < 0 ? 0 : value);
+					}
+					memcpy(r->out + b, f, 4);
 				}
 			}
 			else if (h3_x360)
