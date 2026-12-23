@@ -392,6 +392,10 @@ static const struct settings_row settings_rows[] =
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{ _in_display, "METAL HUD", "display.metal_hud", _kind_toggle, NULL, NULL, 1, 0 },
 #endif
+#ifdef HALO_LAUNCHER
+	/* (the setup screen's own: how PLAY shows the ways to play, launcher.c) */
+	{ _in_display, "GAME LIST", "launcher.game_list", _kind_words, NULL, NULL, 0, 0 },
+#endif
 	/* (the menus, text and buttons, as Video Setup's INTERFACE orders them;
 	in the Guide too: the way back from the Xbox's menus, which have no
 	screen of it, #1210) */
@@ -2232,6 +2236,7 @@ static const struct
 	  "when_needed=WHEN NEEDED", NULL },
 	{ "launcher.hold_to_open", "HOLD TO OPEN", "Hold Shift or Back at start to open this screen.", NULL, NULL, NULL },
 	{ "launcher.menu_entry", "SETUP IN MENUS", "SETUP in the menus' settings.", NULL, NULL, NULL },
+	{ "launcher.game_list", "GAME LIST", "How PLAY shows the ways to play.", NULL, NULL, NULL },
 
 	/* ---- update */
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },
