@@ -594,8 +594,11 @@ H3_ALIGN static void h3t4_slot_animation(struct build *build, unsigned long post
 		Kind 8 (curves) not read: held) */
 		if (h3t4_switch("HALO_H3_TEX4_ANIMATION", TRUE) &&
 			shader_function_bytes(build, postprocess, template_tag, name, 5 + k, &period, d, sizeof(d), &got) && got >= 0xC &&
-			(d[0] == 1 || d[0] == 2 || (d[0] == 3 && got >= 0x2C)) && period >= 0.0f && period < 100000.0f)
+			(d[0] == 1 || d[0] == 2 || (d[0] == 3 && got >= 0x2C) || (d[0] == 0 && !h3_x360)) && period >= 0.0f && period < 100000.0f)
 		{
+			/* (MCC's files write a plain range - the 360's transition, type 2 - as type 0) */
+			if (d[0] == 0)
+				d[0] = 2;
 			animation[k][0] = be_float(d + 4);
 			animation[k][1] = be_float(d + 8);
 			animation[k][2] = period;
