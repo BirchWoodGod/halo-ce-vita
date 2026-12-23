@@ -16594,9 +16594,11 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 			memcpy(rgba, faces_rgba + 4UL * FACE * FACE * face, 4UL * FACE * FACE);
 		/* (an MCC map's cube: the six faces' top levels one after another, then the next level's six - not each face
 		with its levels behind it, which read Valhalla's and Last Resort's cubes as a mosaic of faces and smaller
-		levels. Read so, each face is a whole picture, four of them the 360's own - its second and third come the other way
-		round from the 360's, which of the two is right is open) */
-		else if (size < 6 * chain || !image_decode(format, FACE, FACE, bytes + (unsigned long)face * mip_bytes(format, FACE, FACE), chain, rgba))
+		levels. Read so, each face is a whole picture, the 360's own; but MCC stores faces 1 and 2 the other way round: as read,
+		Last Resort's water cube's faces met at their edges with a mean step of 12.1 (seam test), traded back 0.9 - the
+		360's, the same bytes - so they are read traded) */
+		else if (size < 6 * chain || !image_decode(format, FACE, FACE, bytes + (unsigned long)(face == 1 ? 2 : face == 2 ? 1 : face) *
+				mip_bytes(format, FACE, FACE), chain, rgba))
 			memset(rgba, 0x40, FACE * FACE * 4);
 		/* (tests, HALO_H3_CUBE_DUMP=1: each face as decoded, face-N.ppm and its alpha face-N-a.ppm, in the working directory) */
 		if (getenv("HALO_H3_CUBE_DUMP"))
