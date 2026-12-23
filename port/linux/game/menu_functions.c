@@ -7467,6 +7467,9 @@ static struct
 	/* the item has one map: the screen opened is skipped, that map chosen
 	there once it is up (workshop_play_choose_only_map), once */
 	boolean only_map;
+	/* the screen that map was chosen on, until the one after it is up
+	(workshop_play_drop_skipped) */
+	long skipped;
 	char item[32];
 	unsigned long time;
 	/* when the main menu was first seen back (0: not yet) */
@@ -7497,6 +7500,7 @@ char const *ui_widget_port_mcc_campaign_level(short row);
 void main_screen_shell_load(void);
 boolean ui_widget_port_history_set(long const *screens, short count, long opened);
 long ui_widget_port_history_top(void);
+boolean ui_widget_port_history_drop_top(long screen);
 char const *pc_menus_main_menu_name(void);
 
 /* back from the screen PLAY opened goes where it goes from the menus'
@@ -7586,6 +7590,7 @@ static void workshop_play_unpin(void)
 		platform_log("Workshop: PLAY's item %s no longer leads the map lists", workshop_play.item);
 	workshop_play.pinned = FALSE;
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	mcc_maps_set_first_item(NULL);
 }
 
@@ -7594,7 +7599,7 @@ does, so that the player goes on to what comes after it (the game type,
 or the difficulty) and never sees a list of one (#2933). Once the screen
 is up with that map the one chosen: Select Map with the item's map alone,
 or the level select on the item's level, the first of MCC's rows. Back
-from what follows comes to it as ever */
+from what follows skips it too (workshop_play_drop_skipped) */
 static void workshop_play_choose_only_map(long active)
 {
 	char prefix[48];
@@ -7618,9 +7623,23 @@ static void workshop_play_choose_only_map(long active)
 		}
 	}
 	workshop_play.only_map = FALSE;
+	workshop_play.skipped = active;
 	platform_log("Workshop: PLAY's item %s has one map: %s chosen", workshop_play.item,
 		workshop_play.campaign ? "its level" : "its map");
 	ui_widget_port_screen_press(_gamepad_analog_button_a);
+}
+
+/* once the screen after the one a map was chosen on is up: that one out
+of the history under it, so back goes where back from the skipped screen
+goes (Create Game's Multiplayer menu, the campaign's screen) and not to a
+list of one map (#3617). Once, on the first screen up after it */
+static void workshop_play_drop_skipped(long active)
+{
+	if (workshop_play.skipped == NONE || active == NONE || active == workshop_play.skipped)
+		return;
+	if (ui_widget_port_history_drop_top(workshop_play.skipped))
+		platform_log("Workshop: PLAY's item %s: back skips the list of one", workshop_play.item);
+	workshop_play.skipped = NONE;
 }
 
 static boolean workshop_play_hand_over(void)
@@ -7636,6 +7655,7 @@ static boolean workshop_play_hand_over(void)
 		return FALSE;
 	}
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	workshop_play.from = from;
 	workshop_play.pinned_time = system_milliseconds();
 	workshop_play.pinned = TRUE;
@@ -7717,6 +7737,7 @@ void pc_menu_workshop_play_update(void)
 
 		if (workshop_play.screen == NONE && active != NONE && active != workshop_play.from)
 			workshop_play.screen = active;
+		workshop_play_drop_skipped(active);
 		workshop_play_choose_only_map(active);
 		/* (kept through the screens after it, as the difficulty after the
 		level select, and back again; let go at the main menu's own screen
