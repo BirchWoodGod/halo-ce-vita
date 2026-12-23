@@ -1697,6 +1697,13 @@ void menu_screens_page_frame(
 	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
 }
 
+void menu_screens_page_title(
+	char const *title)
+{
+	if (title)
+		ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW, title);
+}
+
 float menu_screens_fitted_size(
 	int font,
 	float size,
@@ -1823,16 +1830,16 @@ boolean menu_screens_active(
 	return menu_screens.active;
 }
 
-boolean menu_screens_main_menu_up(
-	void)
-{
-	return menu_screens.active && menu_screens.class == &menu_main_screen;
-}
-
 boolean menu_screens_class_up(
 	struct menu_screen_class const *class)
 {
 	return menu_screens.active && class && menu_screens.class == class;
+}
+
+boolean menu_screens_main_menu_up(
+	void)
+{
+	return menu_screens.active && menu_screens.class == &menu_main_screen;
 }
 
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the

@@ -36,6 +36,7 @@ opened unless a profile is being edited ("close if not editing profile").
 #include "../src/ui_overlay.h"
 #include "halo_ui_pointer.h"
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +47,7 @@ boolean pc_menu_setup_open(void);
 void guide_about_open(void);
 void pc_menu_settings_about_text(char *text, int size);
 short pc_menu_settings_gamepad_frame(void);
+short pc_menu_settings_pc_frame(short frame);
 short pc_menu_settings_save(void);
 boolean menu_screens_open_in_place_of(char const *tag_name);
 void platform_log(char const *format, ...);
@@ -104,6 +106,8 @@ enum
 #define NAME_Y 353.0f
 #define ABOUT_SIZE 15.0f
 #define ABOUT_LINE 20.0f
+/* (ABOUT's words: under the picture's helmet, as settings.xml's about_text) */
+#define ABOUT_TOP 112.0f
 #define PROMPT_Y 418.0f
 #define PROMPT_TEXT 20.7f
 #define COLOR_TEXT 0x2896FFFF
@@ -129,7 +133,7 @@ static struct
 	{ "AUDIO SETUP", 210.0f, 4, "Adjust the audio settings.\n\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "audio_settings_item" },
 	{ "NETWORK SETUP", 243.0f, 5, "Adjust the network, chat\nand privacy settings.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "online_item" },
 	{ "ADVANCED SETUP", 276.0f, 6, "Opens the setup screen.\nChupathingy restarts.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "setup_entry" },
-	{ "ABOUT", 309.0f, 7, "About Chupathingy.\n\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "about_item" },
+	{ "ABOUT", 309.0f, 7, "\n\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "about_item" },
 	{ "SAVE CHANGES", ROW_SAVE_Y, 8, "Save the changes made\nto this profile.\n", "pc\\chupathingy\\settings\\list_item_bkd_bottom", SETTINGS "save_item" },
 };
 
@@ -450,41 +454,59 @@ static void settings_render(
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 	menu_picture("pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\header_edit_profile_settings", 0,
 		35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
-	/* (the row chosen drawn after the others, its frame on top of the next
-	row's picture) */
+	/* (the row chosen drawn after the others and after the panel: its frame
+	on top of the next row's picture, and its end over the panel's edge, as
+	the widgets join a list's chosen item to its panel) */
 	for (pass = 0; pass < 2; pass++)
-	for (row = 0; row < NUMBER_OF_ROWS; row++)
 	{
-		boolean lit = row == menu_settings.row;
-		float top = row_top(row);
-
-		if (!row_shown(row) || lit != (pass == 1))
-			continue;
-		menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
-		if (lit)
-			menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
-		/* (its widget's text, white with the focus) */
-		if (!pc_menu_widget_look(rows[row].widget, &look) ||
-			!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
+		if (pass == 1)
 		{
-			ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
-				lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+			/* (the panel over the list's rows, as the widgets draw it after them) */
+			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
+				0xFFFFFFFF);
+			/* (the Xbox's plasma over its panels) */
+			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+			menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
+		}
+		for (row = 0; row < NUMBER_OF_ROWS; row++)
+		{
+			boolean lit = row == menu_settings.row;
+			float top = row_top(row);
+
+			if (!row_shown(row) || lit != (pass == 1))
+				continue;
+			menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
+			if (lit)
+				menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
+			/* (its widget's text, white with the focus) */
+			if (!pc_menu_widget_look(rows[row].widget, &look) ||
+				!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
+			{
+				ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
+					lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+			}
 		}
 	}
-	/* (the panel over the list's rows, as the widgets draw it after them) */
-	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, 0xFFFFFFFF);
-	/* (the Xbox's plasma over its panels) */
-	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
-	menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
 	/* the row's picture (CONTROLS': the profile's button settings), and
 	ABOUT's words in its place */
 	frame = menu_settings.row == _row_controls ? pc_menu_settings_gamepad_frame() : rows[menu_settings.row].frame;
-	/* (the description's picture, where its widget has it in the description) */
+	/* (the description's picture, where its widget has it in the description;
+	Halo PC's picture of the row instead, from the player's ui.map, as the
+	widgets draw it: one to a texel from its top left, cut at the picture's
+	edges) */
 	{
 		char const *child;
+		short pc_frame = pc_menu_settings_pc_frame(frame);
+		boolean placed = pc_menu_widget_look(SETTINGS "picture", &look) &&
+			pc_menu_widget_child(SETTINGS "description", 1, &child, &picture_x, &picture_y);
 
-		if (pc_menu_widget_look(SETTINGS "picture", &look) &&
-			pc_menu_widget_child(SETTINGS "description", 1, &child, &picture_x, &picture_y))
+		if (pc_frame != NONE)
+		{
+			menu_picture_bitmap(ui_map_list_picture(pc_frame), pc_frame, (short)PICTURE_WIDTH, (short)PICTURE_HEIGHT,
+				placed ? look.x0 + picture_x : PICTURE_X, placed ? look.y0 + picture_y : PICTURE_Y, PICTURE_WIDTH,
+				PICTURE_HEIGHT, 0xFFFFFFFF);
+		}
+		else if (placed)
 		{
 			menu_widget_picture(&look, frame, picture_x, picture_y, 0xFFFFFFFF);
 		}
@@ -500,7 +522,7 @@ static void settings_render(
 
 		pc_menu_settings_about_text(about, sizeof(about));
 		if (!pc_menu_widget_look(SETTINGS "about_text", &look) || !menu_widget_text(&look, picture_x, picture_y, 0, about))
-			text_lines(about, PICTURE_X + 6.0f, PICTURE_Y, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT,
+			text_lines(about, PICTURE_X + 6.0f, PICTURE_Y + ABOUT_TOP, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT,
 				COLOR_TEXT);
 	}
 	/* (the row's words and "Current Profile:": its description's string) */

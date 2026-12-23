@@ -161,6 +161,10 @@ enum
 	/* skipping the lobby (HALO_DEDICATED_SKIP_LOBBY): the next game's
 	countdown, long enough for every machine to take its map and game type */
 	SKIP_LOBBY_COUNTDOWN_MILLISECONDS = 3000,
+	/* (Halo 2 mode) the lobby's countdown: Halo 2's own lobby counts down
+	ten seconds from its leader's start, not this engine's thirty; the
+	server is its game's leader (Kirk's Halo 2 decompilation) */
+	HALO2_LOBBY_COUNTDOWN_MILLISECONDS = 10999,
 	/* a game with no players left ended this long after the last left */
 	EMPTY_GAME_MILLISECONDS = 30000,
 	/* a frame at most this often: with nothing drawn, no display's refresh
@@ -1555,6 +1559,12 @@ void dedicated_server_update(
 				if (network_game_server_dedicated_start_countdown_now(server, SKIP_LOBBY_COUNTDOWN_MILLISECONDS))
 					error(_error_silent, "dedicated: the lobby skipped; the next game starts");
 			}
+			/* (Halo 2 mode: Halo 2's ten seconds once enough players are in;
+			its players' A takes time off it, h2_menu.c) */
+			HALO2(if (HALO2_MODE() &&
+				network_game_server_dedicated_start_countdown_now(server, HALO2_LOBBY_COUNTDOWN_MILLISECONDS))
+				error(_error_silent, "dedicated: Halo 2's lobby countdown started (%d seconds)",
+					HALO2_LOBBY_COUNTDOWN_MILLISECONDS / 1000);)
 			network_game_server_dedicated_start_countdown(server);
 		}
 	}

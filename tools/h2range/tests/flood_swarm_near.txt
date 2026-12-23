@@ -1,0 +1,13 @@
+# Flood infection swarms on 04b's lab (BSP 3): the player on the swarm's own walkway 5-7 wu off, made known at 2 s - attack.
+# Real places the player by the debug camera, ours by `stand`.
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 3)
+wait 30
+stand 2.26 50.5 29.2 90
+hs (debug_camera_load_text "2.26 50.5 29.6 0 1 0 0 0 1 1.3904")
+hs cheat_teleport_to_camera
+wait 30
+watch @lab_infection_01 30 see=2
+exit

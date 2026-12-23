@@ -14,6 +14,13 @@ folder the way a download does once its logon is done (sc_fetch_content).
 		once every file is what was made, and "retrying seen" when its
 		progress said Retrying on the way. --fast: the waits between tries
 		and the servers' rests in tens of milliseconds
+	steam_content_download_test make-depot <folder>
+		the same for a title's depot of MCC (Halo 2's layout, folders a
+		mode reads and others it doesn't): "chunks <all> wanted <n>"
+	steam_content_download_test get-depot <library> <host:port>...
+		only its wanted folders fetched into MCC's install in <library>;
+		"depot files ok" once those are what was made, the others aren't
+		there and its put-together folder is gone
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -66,6 +73,23 @@ static void log_line(const char *format, ...)
 	fflush(stderr);
 }
 
+/* a title's depot: Halo 2's folders, the wanted ones and others */
+static const struct
+{
+	const char *name;
+	uint64_t size;
+	int wanted;
+} depot_files[] = {
+	{ "halo2/h2_maps_win64_dx11/shared.map", 10 * CHUNK + 77, 1 },
+	{ "halo2/h2_maps_win64_dx11/lockout.map", 6 * CHUNK, 1 },
+	{ "halo2/h2_fonts/conduit-13", 900, 1 },
+	{ "halo2/preload/paks/big.pak", 20 * CHUNK, 0 },
+	{ "halo2/halo2.dll", 2 * CHUNK, 0 },
+};
+enum { DEPOT = 976736, DEPOT_FILE_COUNT = sizeof(depot_files) / sizeof(depot_files[0]) };
+static const char *const depot_parts[] = { "halo2/h2_maps_win64_dx11/", "halo2/h2_fonts/" };
+#define DEPOT_INSTALL "Halo The Master Chief Collection"
+
 /* a chunk's plain bytes: the same every run, different for each chunk */
 static void plain_bytes(int file, uint64_t offset, unsigned char *out, size_t size)
 {
@@ -79,25 +103,39 @@ static void plain_bytes(int file, uint64_t offset, unsigned char *out, size_t si
 	}
 }
 
-static void manifest_make(struct sc_manifest *manifest)
+/* a depot's file's seed for its bytes: its place in depot_files, past the item's */
+static int depot_seed(const char *name)
 {
-	int file, count = 0;
+	int file;
+
+	for (file = 0; file < DEPOT_FILE_COUNT; file++)
+	{
+		if (!strcmp(depot_files[file].name, name))
+			return FILE_COUNT + file;
+	}
+	return -1;
+}
+
+static void manifest_make_of(struct sc_manifest *manifest, int depot)
+{
+	int file, count = 0, file_count = depot ? DEPOT_FILE_COUNT : FILE_COUNT;
 	unsigned char *plain = malloc(CHUNK);
 
 	memset(manifest, 0, sizeof(*manifest));
-	manifest->files = calloc(FILE_COUNT, sizeof(*manifest->files));
-	for (file = 0; file < FILE_COUNT; file++)
-		count += (int)((files[file].size + CHUNK - 1) / CHUNK);
+	manifest->files = calloc((size_t)file_count, sizeof(*manifest->files));
+	for (file = 0; file < file_count; file++)
+		count += (int)(((depot ? depot_files[file].size : files[file].size) + CHUNK - 1) / CHUNK);
 	manifest->chunks = calloc((size_t)count, sizeof(*manifest->chunks));
-	manifest->file_count = FILE_COUNT;
-	for (file = 0; file < FILE_COUNT; file++)
+	manifest->file_count = file_count;
+	for (file = 0; file < file_count; file++)
 	{
 		struct sc_file *entry = &manifest->files[file];
 		mbedtls_sha1_context whole;
 		uint64_t offset;
+		int seed = depot ? FILE_COUNT + file : file;
 
-		snprintf(entry->name, sizeof(entry->name), "%s", files[file].name);
-		entry->size = files[file].size;
+		snprintf(entry->name, sizeof(entry->name), "%s", depot ? depot_files[file].name : files[file].name);
+		entry->size = depot ? depot_files[file].size : files[file].size;
 		entry->first_chunk = manifest->chunk_count;
 		mbedtls_sha1_init(&whole);
 		mbedtls_sha1_starts(&whole);
@@ -106,7 +144,7 @@ static void manifest_make(struct sc_manifest *manifest)
 			struct sc_chunk *chunk = &manifest->chunks[manifest->chunk_count++];
 			size_t size = entry->size - offset < CHUNK ? (size_t)(entry->size - offset) : CHUNK;
 
-			plain_bytes(file, offset, plain, size);
+			plain_bytes(seed, offset, plain, size);
 			chunk->offset = offset;
 			chunk->size = (uint32_t)size;
 			mbedtls_sha1(plain, size, chunk->sha);
@@ -119,6 +157,11 @@ static void manifest_make(struct sc_manifest *manifest)
 		manifest->total += entry->size;
 	}
 	free(plain);
+}
+
+static void manifest_make(struct sc_manifest *manifest)
+{
+	manifest_make_of(manifest, 0);
 }
 
 static void put16(unsigned char *at, unsigned value)
@@ -194,7 +237,7 @@ static int make(const char *folder, const struct sc_manifest *manifest)
 
 			for (at = 0; at < 20; at++)
 				snprintf(hex + at * 2, 3, "%02x", piece->sha[at]);
-			plain_bytes(file, piece->offset, plain, piece->size);
+			plain_bytes(depot_seed(entry->name) >= 0 ? depot_seed(entry->name) : file, piece->offset, plain, piece->size);
 			body = chunk_body(plain, piece->size, &length);
 			snprintf(path, sizeof(path), "%s/%s", folder, hex);
 			out = fopen(path, "wb");
@@ -247,6 +290,62 @@ static int files_match(const char *library, const struct sc_manifest *manifest)
 	return ok;
 }
 
+/* the depot's wanted files in MCC's install what was made, the others not there, its put-together folder gone */
+static int depot_files_match(const char *library)
+{
+	struct sc_manifest manifest;
+	unsigned char *want = malloc(CHUNK), *got = malloc(CHUNK);
+	char path[1024];
+	int file, chunk, ok = 1;
+	FILE *in;
+
+	manifest_make_of(&manifest, 1);
+	for (file = 0; file < manifest.file_count && ok; file++)
+	{
+		const struct sc_file *entry = &manifest.files[file];
+
+		snprintf(path, sizeof(path), "%s/steamapps/common/" DEPOT_INSTALL "/%s", library, entry->name);
+		in = fopen(path, "rb");
+		if (!depot_files[file].wanted)
+		{
+			if (in)
+			{
+				fprintf(stderr, "not wanted, but there: %s\n", path);
+				fclose(in);
+				ok = 0;
+			}
+			continue;
+		}
+		if (!in)
+		{
+			fprintf(stderr, "missing %s\n", path);
+			ok = 0;
+			break;
+		}
+		for (chunk = 0; chunk < entry->chunk_count && ok; chunk++)
+		{
+			const struct sc_chunk *piece = &manifest.chunks[entry->first_chunk + chunk];
+
+			plain_bytes(FILE_COUNT + file, piece->offset, want, piece->size);
+			ok = fread(got, 1, piece->size, in) == piece->size && !memcmp(want, got, piece->size);
+		}
+		ok = ok && fgetc(in) == EOF;
+		fclose(in);
+		if (!ok)
+			fprintf(stderr, "wrong %s\n", path);
+	}
+	snprintf(path, sizeof(path), "%s/steamapps/downloading/976730/%d", library, DEPOT);
+	if (ok && access(path, F_OK) == 0)
+	{
+		fprintf(stderr, "still there: %s\n", path);
+		ok = 0;
+	}
+	sc_manifest_free(&manifest);
+	free(want);
+	free(got);
+	return ok;
+}
+
 static volatile int watching = 1, retrying_seen;
 
 /* the item's progress watched as the Guide does: Retrying seen on the way? */
@@ -276,6 +375,34 @@ int main(int argc, char **argv)
 	memset(&host, 0, sizeof(host));
 	host.log = log_line;
 	host.file_only = 1;
+	if (argc == 3 && !strcmp(argv[1], "make-depot"))
+	{
+		int file, wanted = 0;
+
+		manifest_make_of(&manifest, 1);
+		for (file = 0; file < manifest.file_count; file++)
+			wanted += depot_files[file].wanted ? manifest.files[file].chunk_count : 0;
+		result = make(argv[2], &manifest);
+		printf("wanted %d\n", wanted);
+		return result;
+	}
+	if (argc > 3 && !strcmp(argv[1], "get-depot"))
+	{
+		memset(&host, 0, sizeof(host));
+		host.log = log_line;
+		host.file_only = 1;
+		snprintf(host.data_folder, sizeof(host.data_folder), "%s", argv[2]);
+		steam_content_init(&host);
+		manifest_make_of(&manifest, 1);
+		result = sc_fetch_depot(DEPOT, depot_parts, 2, DEPOT_INSTALL, argv[2], key, (const char *const *)argv + 3,
+			argc - 3, 0, &manifest, why, sizeof(why));
+		printf("result %d %s\n", result, why);
+		if (result == STEAM_CONTENT_OK && depot_files_match(argv[2]))
+			printf("depot files ok\n");
+		fflush(stdout);
+		sc_manifest_free(&manifest);
+		return 0;
+	}
 	manifest_make(&manifest);
 	if (argc == 3 && !strcmp(argv[1], "make"))
 		return make(argv[2], &manifest);

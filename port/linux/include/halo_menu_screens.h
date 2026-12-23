@@ -71,6 +71,17 @@ boolean menu_screens_open_class(struct menu_screen_class const *class);
 /* whether that screen is the one up */
 boolean menu_screens_class_up(struct menu_screen_class const *class);
 
+/* ---------- CONTROLS SETUP (menu_controls.c) opened by code over another
+game's own menus, Halo 2's and Halo 3's settings rows: on a game's controls
+(0 Halo's, 2 Halo 2's, 3 Halo 3's) and a device (0 the keyboard and mouse, 1
+the controller, -1 the one used last); the keyboard and mouse's on the
+MOUSE settings when mouse_settings. FALSE without the overlay (the
+consoles, which have no such page) */
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+/* whether CONTROLS SETUP is the screen up: the menu it was opened over
+takes no presses then */
+boolean menu_controls_up(void);
+
 /* ---------- FIND GAME (menu_find_game.c): the Multiplayer menu's row opens
 its screen (FALSE: it can't search now, nor shows a search; the row's
 description says why, menu_find_game_description) */
@@ -120,13 +131,15 @@ struct menu_profile_card
 {
 	short kind;
 	/* a profile's: its name (UTF-8), color, level, the difficulty it
-	finished the campaign on (NONE: not yet), its look inverted, and its
-	"Delta:" line ("": none) */
+	finished the campaign on (NONE: not yet), its look inverted, its
+	button layout (controller_layout_preset_title's), and its "Delta:"
+	line ("": none) */
 	char name[48];
 	short color;
 	short level;
 	short difficulty;
 	boolean inverted;
+	short button_preset;
 	char delta_line[96];
 	/* DELTA's: the title and its rows (label and value); color is player
 	1's (NONE: none) */
@@ -141,6 +154,10 @@ short pc_menu_profiles_items(void);
 short pc_menu_profiles_chosen(void);
 void pc_menu_profiles_choose(short item);
 void pc_menu_profiles_row(short item, char *text, int size);
+/* a row's kind (_menu_profile_row_*) and its Spartan: its profile's
+color, NONE for the rows that aren't one */
+short pc_menu_profiles_row_kind(short item);
+short pc_menu_profiles_row_color(short item);
 void pc_menu_profiles_card(struct menu_profile_card *card);
 boolean pc_menu_profiles_select(short controller);
 boolean pc_menu_profiles_delete_request(void);
@@ -225,6 +242,9 @@ widgets' frame, menu_screens_widget_frame, of the screen up (else the title,
 NULL none, the band and the prompts' bar drawn by code); and text's size
 made smaller to fit width, never cut (the overlay's own text) */
 void menu_screens_page_frame(char const *title);
+/* the page's title alone, where menu_screens_page_frame draws it (a page
+that draws the screens' gradient itself, with the band and bar in it) */
+void menu_screens_page_title(char const *title);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
 /* the help in its widget (its box, font and color; color 0 its own) */
 void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);

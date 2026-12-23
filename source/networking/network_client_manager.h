@@ -46,6 +46,11 @@ boolean network_game_client_set_team(
 boolean network_game_client_advertised_game_in_progress(
 	struct network_game_client *client,
 	struct network_advertised_game const *game);
+/* port: whether the advertised game is of this copy's title (titles.h): the
+System Link lists show those alone */
+boolean network_game_client_advertised_game_own_title(
+	struct network_game_client *client,
+	struct network_advertised_game const *game);
 boolean network_game_client_advertised_game_compatible(
 	struct network_game_client *client,
 	struct network_advertised_game const *game,

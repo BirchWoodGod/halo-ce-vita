@@ -27,6 +27,7 @@ and the debug keyboard that the game's console reads.
 #include "map_repo.h"
 #include "crash_report.h"
 #include "launcher.h"
+#include "halo2_files.h"
 #include "vrr.h"
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
@@ -446,6 +447,38 @@ void console_setup_start(void);
 void console_setup_after_data(const char *data_root);
 #endif
 
+#ifdef HALO_HALO2
+/* whether this run starts in Halo 2 mode, asked before the launcher sets
+game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
+(launcher.c's mode_default and mode_apply, in their order), else
+game.pack_menus */
+static BOOL halo2_mode_is_id(const char *id)
+{
+	return id && (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER));
+}
+
+static BOOL halo2_mode_wanted(void)
+{
+#ifdef HALO_LAUNCHER
+	char argument[512];
+	int index;
+	const char *named;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strncmp(argument, "--mode=", 7))
+			return halo2_mode_is_id(argument + 7);
+		if (!strcmp(argument, "--mode"))
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) && halo2_mode_is_id(argument);
+	}
+	named = config_launcher_mode_named();
+	if (!getenv("HALO_PACK_MENUS") && named && named[0])
+		return halo2_mode_is_id(named);
+#endif
+	return halo2_mode_is_id(config_string("game.pack_menus"));
+}
+#endif
+
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
@@ -478,6 +511,30 @@ static void data_check_maps(void)
 		}
 	}
 	platform_maps_folder_check(&maps);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
+	it needs only a bloodgulch.map for its kit, h2_level.c's kit_open - an
+	Xbox, Custom Edition or MCC one) */
+	if (maps.state != _maps_folder_xbox && halo2_mode_wanted() && halo2_files_folder(NULL, 1024))
+	{
+		if (halo2_files_kit_source())
+		{
+			platform_log("maps folder: %s is not the Xbox maps, but Halo 2 mode doesn't need them", maps.maps_folder);
+			return;
+		}
+		platform_log("maps folder: Halo 2 mode: %s", HALO2_FILES_KIT_NEEDED);
+#ifdef HALO_LAUNCHER
+		if (!quiet)
+		{
+			launcher_open_on_maps_saying(HALO2_FILES_KIT_NEEDED);
+			return;
+		}
+#endif
+		if (!quiet)
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", HALO2_FILES_KIT_NEEDED, NULL);
+		exit(EXIT_FAILURE);
+	}
+#endif
 	snprintf(where, sizeof(where),
 		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
 		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD
@@ -575,8 +632,8 @@ static void crash_reports_start(void)
 	};
 	static const char text[] =
 		"Chupathingy crashed the last time it ran.\n\n"
-		"Send crash reports to the developers?\n\n"
-		"A report holds the game's version, where it crashed and the end of debug.txt, with IP addresses "
+		"Send crash reports to the Chupathingy team?\n\n"
+		"A report holds Chupathingy's version, where it crashed and the end of the log, with IP addresses "
 		"removed.\n\n"
 		"Yes sends this report and later ones. No never sends one.";
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_WARNING, NULL, "Chupathingy crashed", text, 2, buttons, NULL };
@@ -868,6 +925,14 @@ BOOL platform_sdl_initialize(void)
 #endif
 	}
 	platform_sdl_started = TRUE;
+#ifdef HALO_HALO2
+	/* (tests: HALO_TEST_VIRTUAL_PAD, a scripted controller - test_virtual_pad.c) */
+	{
+		void test_virtual_pad_start(void);
+
+		test_virtual_pad_start();
+	}
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (after SDL_Init, whose handlers it passes the signals on to) */
 	quit_watchdog_start();
@@ -2128,8 +2193,8 @@ static void platform_vulkan_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't start. The game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml.",
+		"Vulkan didn't start. Chupathingy is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later on the RENDERER row of the display settings.",
 		2, renderer_buttons, NULL };
 	char driver_text[400];
 	BOOL renderer = platform_vulkan_offer_pending, driver = platform_vulkan_driver_offer_pending;
@@ -2141,8 +2206,8 @@ static void platform_vulkan_offer(void)
 	if (driver)
 	{
 		snprintf(driver_text, sizeof(driver_text),
-			"The Vulkan driver %s didn't start last time. The game is using the phone's own driver for now.\n\n"
-			"Use the phone's driver for good? You can change it later in config.toml.",
+			"The Vulkan driver %s didn't start last time. Chupathingy is using the phone's own driver for now.\n\n"
+			"Use the phone's driver for good?",
 			platform_vulkan_driver_skipped);
 		question.message = driver_text;
 		question.buttons = driver_buttons;
@@ -3574,6 +3639,17 @@ void platform_test_keystroke(int scancode, int modifiers)
 	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
 	event.mod = (SDL_Keymod)modifiers;
 	pthread_mutex_lock(&input_lock);
+	/* (a key being asked for - platform_binding_capture_begin - takes a
+	test's keystroke as it takes a real one) */
+	if (binding_capture == _binding_capture_waiting)
+	{
+		binding_capture = _binding_capture_taken;
+		binding_taken_ms = SDL_GetTicks();
+		binding_capture_result = scancode == SDL_SCANCODE_ESCAPE ? 3 : scancode == SDL_SCANCODE_DELETE ? 2 : 1;
+		binding_captured_input = scancode;
+		pthread_mutex_unlock(&input_lock);
+		return;
+	}
 	event.down = true;
 	queue_keystroke(&event);
 	event.down = false;
@@ -3960,7 +4036,7 @@ static void platform_opengl_offer(void)
 	}
 	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
 	it, and the question stops) */
-	snprintf(message, sizeof(message), "%s didn't start %s. The game is using %s.\n\n"
+	snprintf(message, sizeof(message), "%s didn't start %s. Chupathingy is using %s.\n\n"
 		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
 		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;
@@ -4176,7 +4252,7 @@ void platform_pump_events(void)
 				if (!first_quit || now - first_quit > 2000)
 				{
 					first_quit = now;
-					platform_quit_notice("press Command-Q again to quit");
+					platform_quit_notice("Press Command-Q again to quit");
 					break;
 				}
 			}

@@ -42,6 +42,19 @@ const struct server_builtin server_builtins[] =
 	{ "hc_king", SERVER_ENGINE_KING },
 	{ "headhunter", SERVER_ENGINE_KING },
 	{ "team_headhunter", SERVER_ENGINE_KING },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: its Territories, a King variant, Juggernaut and Assault) */
+	{ "territories", SERVER_ENGINE_KING },
+	{ "ffa_territories", SERVER_ENGINE_KING },
+	{ "juggernaut", SERVER_ENGINE_ODDBALL },
+	/* (its Assault, a CTF variant: h2_assault.c) */
+	{ "assault", SERVER_ENGINE_CTF },
+	{ "single_bomb", SERVER_ENGINE_CTF },
+	{ "neutral_bomb", SERVER_ENGINE_CTF },
+	/* (Halo 3 mode: its Infection and VIP, Team Slayer variants: h3_gametypes.c) */
+	{ "infection", SERVER_ENGINE_SLAYER },
+	{ "vip", SERVER_ENGINE_SLAYER },
+#endif
 };
 
 const int server_builtin_count = (int)(sizeof(server_builtins) / sizeof(server_builtins[0]));
@@ -58,6 +71,11 @@ static const struct server_choice base_choices[] =
 	{ "race", 11 }, { "team_race", 12 }, { "rally", 13 }, { "bomb", 14 }, { "grifball", 15 },
 	{ "grifball_open_pitch", 16 }, { "swat", 17 }, { "hardcore", 18 }, { "hc_ctf", 19 }, { "hc_oddball", 20 },
 	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
+#ifdef HALO_HALO2
+	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
+	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
+	{ "infection", 30 }, { "vip", 31 },
+#endif
 };
 
 /* (the game modes layer's modes: network_rules.h's mode byte; those this

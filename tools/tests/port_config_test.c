@@ -19,6 +19,11 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	                                         (config_metal_ask_pending), then
 	                                         config_metal_ask_answer with the
 	                                         answer given (HALO_METAL_ASK builds)
+	port_config_test binding <game> <setting>...
+	                                         prints "binding <setting>=<the
+	                                         setting in force> "<keys>""
+	                                         (config_game_binding; HALO_HALO2
+	                                         builds)
 	port_config_test duplicates              a setting or environment variable
 	                                         named twice ("duplicates=none")
 	port_config_test reset <setting>         config_reset, then as get
@@ -461,6 +466,22 @@ int main(int argc, char **argv)
 			printf("duplicates=none\n");
 		return 0;
 	}
+#ifdef HALO_HALO2
+	else if (argc >= 4 && !strcmp(argv[1], "binding"))
+	{
+		/* ("binding <game> <setting>...": the setting whose keys are in
+		force for each in the game, and its keys) */
+		int index;
+
+		for (index = 3; index < argc; index++)
+		{
+			const char *name = config_game_binding(atoi(argv[2]), argv[index]);
+
+			printf("binding %s=%s \"%s\"\n", argv[index], name, config_string(name));
+		}
+		return 0;
+	}
+#endif
 	else if (argc >= 3 && !strcmp(argv[1], "answer"))
 	{
 		config_new_defaults_answer(!strcmp(argv[2], "new"));

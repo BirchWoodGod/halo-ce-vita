@@ -70,4 +70,46 @@ static int bg_backend_chain(const char *renderer, int windows, int has_gl, int c
 	return count;
 }
 
+/* a backend's place in the record of starts that did not get going
+(d3d8_bgfx.inl's bgfx-failed.txt). A note found once (game issue #2989: one
+start closed early, by a crash or a kill or a player who quit before the
+first map drew steadily) sends that start on to the next backend and the
+next start tries it again; a note found again before it got going leaves it
+out until it is tried again (Try again, or a pick on the RENDERER row), as
+a start that loops or hangs would otherwise do so every other start (#2206) */
+enum
+{
+	_bg_record_none,
+	_bg_record_once,
+	_bg_record_left_out
+};
+
+/* a backend's place in the record after its last start's note was found */
+static int bg_record_after_note(int state)
+{
+	return state == _bg_record_none ? _bg_record_once : _bg_record_left_out;
+}
+
+/* a line of the record: "<word>" left out, "once <word>" found once. The
+backend's index goes to *backend; _bg_record_none for any other line */
+static int bg_record_line(const char *line, const char *const words[NUMBER_OF_BG_BACKENDS], int *backend)
+{
+	int state = _bg_record_left_out, index;
+
+	if (strncmp(line, "once ", 5) == 0)
+	{
+		state = _bg_record_once;
+		line += 5;
+	}
+	for (index = 0; index < NUMBER_OF_BG_BACKENDS; index++)
+	{
+		if (strcmp(line, words[index]) == 0)
+		{
+			*backend = index;
+			return state;
+		}
+	}
+	return _bg_record_none;
+}
+
 #endif

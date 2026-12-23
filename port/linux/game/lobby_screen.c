@@ -111,9 +111,9 @@ state with sample players over the main menu, for screenshots and tests.
 #include "chat.h"
 #include "guide.h"
 #include "halo_port_features.h"
+#include "networking/opence_wire.h" /* (the preview's roster) */
 #if HALO_MPBOTS
 #include "mpbots.h"
-#include "networking/opence_wire.h"
 #endif
 
 #include <stdio.h>
@@ -657,8 +657,11 @@ static void joining_text(char *text, int size)
 			continue;
 		player_ui_get_active_player_profile(controller, &profile);
 		utf8_from_wide(name, sizeof(name), profile.player_name, (int)NUMBEROF(profile.player_name));
-		used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1,
-			name[0] ? name : "(no name)");
+		/* (a profile with no name: "Player 2") */
+		if (name[0])
+			used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1, name);
+		else
+			used += snprintf(text + used, (size_t)(size - used), "%sPlayer %d", used ? ", " : "", controller + 1);
 	}
 }
 
@@ -999,7 +1002,7 @@ static void sort_rows(void)
 crown beside the name) */
 static void row_sub_line(struct lobby_row *row)
 {
-	char const *team = lobby.teams ? (row->team ? "Blue team" : "Red team") : "";
+	char const *team = lobby.teams ? (row->team ? "Blue Team" : "Red Team") : "";
 	char tag[32] = "";
 
 	/* (split screen: each player here said by their controller; the others
@@ -1788,7 +1791,7 @@ static void debug_sample(char const *spec)
 		else
 			copy_text(row->name, sizeof(row->name), names[index % NUMBEROF(names)]);
 		{
-			char const *team = teams ? (row->team ? "Blue team" : "Red team") : "";
+			char const *team = teams ? (row->team ? "Blue Team" : "Red Team") : "";
 			char player[16];
 			char const *tag = row->you ? "You" : index == 1 ? "Party" : index == 3 ? "Friend" :
 				!row->delta && !row->host ? "Legacy" : "";
@@ -2493,6 +2496,19 @@ static void start_game(boolean start)
 	}
 }
 
+#ifdef HALO_HALO2
+/* (h2_menu.c) Halo 2's lobby's START GAME, over this one (halo2_lobby_covers):
+this lobby's START GAME - the held countdown let run, started - as its
+own row's A did, which the pad no longer reaches under Halo 2's lobby */
+static boolean halo2_lobby_covers(void);
+
+void lobby_screen_start_from_halo2(void)
+{
+	if (lobby_screen_active() && halo2_lobby_covers() && !lobby.started)
+		start_game(TRUE);
+}
+#endif
+
 /* a controller's READY: its own player's (a split screen's guest too) */
 static void toggle_ready(short controller)
 {
@@ -2841,10 +2857,42 @@ static void guest_press(short button, short controller)
 	ui_widget_port_dispatch_event(leaf, button, controller, &deleted);
 }
 
+#ifdef HALO_HALO2
+/* (Halo 2 mode) whether Halo 2's own lobby covers this one for a game hosted
+here - split screen's, or a system link game's host: this lobby is not
+drawn, Halo 2's tabs start the game and leave for its game select. Its
+menu rows (CHANGE MAP, GAME SETUP, INVITE FRIENDS) were still stepped by
+the same d-pad and stick, unseen, and A fired the one under the hidden
+cursor: Halo CE's map choice or host setup, or the Delta party, instead
+of Halo 2's START GAME. A joiner's lobby (READY, START SOONER) is as it
+was. FALSE outside Halo 2 mode */
+static boolean halo2_lobby_covers(void)
+{
+	extern int halo2_mode_menu_lobby_shown(void);
+
+	return lobby.state == _lobby_hosted && !lobby.debug && !lobby.preview && halo2_mode_menu_lobby_shown();
+}
+#endif
+
 static void press(short button, short controller)
 {
 	if (system_milliseconds() - lobby.opened_time < SETTLE)
 		return;
+	/* (Halo 2's lobby over this one: its guests' START and B below, and
+	B - leaving, as Halo 2's lobby's B does; the leave question isn't drawn
+	under Halo 2's lobby, so it isn't asked - and nothing else) */
+#ifdef HALO_HALO2
+	if (halo2_lobby_covers() &&
+		!(controller > 0 && (button == _gamepad_binary_button_start || button == _gamepad_analog_button_b)))
+	{
+		if (button == _gamepad_analog_button_b)
+		{
+			lobby.dialog = _dialog_none;
+			leave(controller);
+		}
+		return;
+	}
+#endif
 	if (lobby.preview && controller >= 0 && controller < LOCAL_PLAYERS &&
 		!(button == _gamepad_binary_button_start && controller > 0))
 	{
@@ -2994,10 +3042,21 @@ void lobby_screen_process(void)
 			short button = event.data.button.index;
 
 			if (button >= _gamepad_binary_button_dpad_up && button <= _gamepad_binary_button_dpad_right)
+			{
+#ifdef HALO_HALO2
+				/* (Halo 2's lobby over this one steps its own tabs) */
+				if (halo2_lobby_covers())
+					continue;
+#endif
 				held_step(button);
+			}
 			else if (event.data.button.value == 1)
 				press(button, event.controller_index);
 		}
+#ifdef HALO_HALO2
+		else if (event.type == LOBBY_EVENT_LEFT_STICK && halo2_lobby_covers())
+			;
+#endif
 		else if (event.type == LOBBY_EVENT_LEFT_STICK)
 		{
 			if (event.data.stick.y == SHORT_MAX)
@@ -3022,6 +3081,11 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer)
 		return;
 	if (pointer->right_clicks)
 		press(_gamepad_analog_button_b, 0);
+#ifdef HALO_HALO2
+	/* (Halo 2's lobby over this one: its own targets and wheel, h2_menu.c) */
+	if (halo2_lobby_covers())
+		return;
+#endif
 	if (pointer->wheel_steps)
 		step((short)(pointer->wheel_steps > 0 ? -1 : 1));
 	/* (the mouse moved over a row or a menu row: chosen, as the menus'

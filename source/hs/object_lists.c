@@ -254,7 +254,7 @@ long object_list_get_first(
 	long object_list_index,
 	long *reference_index)
 {
-	long index = NONE;
+	long index = NONE; HALO2(if (object_list_index != NONE && !datum_try_and_get(object_list_header_data, object_list_index)) { boolean h2_scripts_level(void); void platform_log(const char *format, ...); char const *hs_runtime_get_executing_thread_name(void); static int logged; if (h2_scripts_level()) { if (logged++ < 8) platform_log("object lists: %08lx is no list (script %s): taken as empty", (unsigned long)object_list_index, hs_runtime_get_executing_thread_name()); *reference_index = NONE; return NONE; } })
 
 	if (object_list_index != NONE)
 	{

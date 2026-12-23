@@ -1083,6 +1083,38 @@ int network_rules_lobby_budget_take(struct network_rules_lobby_budget *budget, u
 	return 1;
 }
 
+int network_rules_ready_budget_take(struct network_rules_lobby_budget *budget, uint32_t now)
+{
+	const uint32_t full = NETWORK_RULES_READY_BURST * 1000u;
+
+	if (!budget->started)
+	{
+		budget->started = 1;
+		budget->tokens = full;
+	}
+	else
+	{
+		/* (the time since, wrapping; a clock that went back adds none) */
+		uint32_t elapsed = now - budget->time;
+
+		if (elapsed > 0x7FFFFFFFu)
+			elapsed = 0;
+		if (elapsed >= full / NETWORK_RULES_READY_PER_SECOND)
+			budget->tokens = full;
+		else
+		{
+			budget->tokens += elapsed * NETWORK_RULES_READY_PER_SECOND;
+			if (budget->tokens > full)
+				budget->tokens = full;
+		}
+	}
+	budget->time = now;
+	if (budget->tokens < 1000u)
+		return 0;
+	budget->tokens -= 1000u;
+	return 1;
+}
+
 int network_rules_address_is_local(uint32_t address)
 {
 	return address == 0 ||

@@ -97,7 +97,7 @@ long game_engine_network_player_score(long player_index);
 extern real global_gravity;
 /* port_config.c's */
 int config_boolean(char const *name);
-char const *config_string(char const *name);
+char const *config_string(char const *name); /* port (Halo 2 mode, dual wielding: the left-hand weapon, at the file's end - one line, so that the mode-off build's line numbers stay) */ HALO2(static void h2_damage_note_left_weapon(short player_index, long unit_index); static real h2_damage_dual_rate(short player_index, long damage_index, real rate);)
 
 enum
 {
@@ -601,6 +601,9 @@ static long damage_malformed_reports;
 /* ... of which for want of a line of sight (network.hit_line_of_sight) */
 static long damage_line_of_sight_reports;
 static boolean damage_report_refused_line_of_sight;
+/* ... or one refused with no mark against its player (Halo 3 mode: a bubble
+shield of the host's between) */
+static boolean damage_report_refused_quietly;
 /* ... whether the host refuses a hit with none, this tick's reports (off,
 the default: it deals it and logs it, network.hit_line_of_sight) */
 static boolean damage_line_of_sight_enforced = FALSE;
@@ -1017,6 +1020,34 @@ void network_damage_host_kill_for_player(
 	damage_kill_object_for_player(object_index, player_index);
 	damage_dealing_report = FALSE;
 }
+
+/* (the host) a damage dealt now for a player who may be another machine's,
+as their own report would deal it: the network test's kill on a level whose
+globals have no falling damage */
+void network_damage_host_deal_for_player(
+	struct damage_data *damage,
+	long object_index)
+{
+	damage_dealing_report = TRUE;
+	object_cause_damage(damage, object_index, NONE, NONE, NONE, NULL);
+	damage_dealing_report = FALSE;
+}
+
+#ifdef HALO_HALO2
+/* (the host) an explosion dealt now, whoever's it is: a Halo 3 level's
+equipment's (a trip mine, a power drainer: halo2/h3_equipment.c), which the
+host sets off and no machine's report brings */
+void network_damage_host_area(
+	struct damage_data *damage,
+	long ignore_object_index)
+{
+	boolean dealing = damage_dealing_report;
+
+	damage_dealing_report = TRUE;
+	area_of_effect_cause_damage(damage, ignore_object_index);
+	damage_dealing_report = dealing;
+}
+#endif
 
 /* whether a client replaying the host's killing blow leaves out its
 players' screen effects (which came as their own) */
@@ -1687,7 +1718,7 @@ static real distributed_player_deals(
 			rate = MAX(rate, weapon_rate);
 			*kinds |= weapon_kinds;
 		}
-	}
+	} HALO2(rate = h2_damage_dual_rate(player_index, damage_index, rate);)
 	/* (a blow with no weapon: the unit's own, units.c) */
 	if (damage_players[player_index].unarmed_melee_damage_index == damage_index && damage_index != NONE &&
 		game_time_get() - damage_players[player_index].unarmed_time <= RECENT_WEAPON_TICKS)
@@ -2081,7 +2112,7 @@ static void distributed_note_weapons(
 		if (player_index >= MAXIMUM_TRACKED_PLAYERS || unit_index == NONE)
 			continue;
 		damage_players[player_index].unarmed_melee_damage_index = unit_unarmed_melee_damage(unit_index);
-		damage_players[player_index].unarmed_time = game_time_get();
+		damage_players[player_index].unarmed_time = game_time_get(); HALO2(h2_damage_note_left_weapon(player_index, unit_index);)
 		units[0] = unit_index;
 		units[1] = object_get(unit_index)->object.parent_object_index;
 		/* (a vehicle's collisions are its driver's, physics.c) */
@@ -3414,6 +3445,7 @@ static boolean distributed_report_valid(
 	seen = distributed_target_seen(report->object_index, &report->target_position, ticks);
 	if (seen == FALSE)
 		REPORT_REFUSED("target_position");
+	HALO2(if (!melee && !collision) { boolean h3_equipment_net_refuses_hit(long, boolean, real_point3d const *, real_point3d const *); boolean halo3_mode_active(void); /* port: (a Halo 3 level) one of the host's bubble shields between: the block is the host's, and no mark against the player whose own copy was a moment behind (halo2/h3_equipment.c) */ if (halo3_mode_active() && h3_equipment_net_refuses_hit(player->unit_index, area, area ? &report->damage.epicenter : &report->damage.origin, &target->object.bounding_sphere_center)) { damage_report_refused_quietly = TRUE; REPORT_REFUSED("bubble_shield"); } })
 	if (seen == NONE)
 	{
 		real_point3d origin;
@@ -3591,6 +3623,7 @@ static boolean distributed_handle_report(
 #endif
 
 	damage_report_refused_line_of_sight = FALSE;
+	damage_report_refused_quietly = FALSE;
 	damage_report_refusal = NULL;
 	damage_report_sight = NONE;
 	damage_report_sight_distance = -1.0f;
@@ -3603,7 +3636,7 @@ static boolean distributed_handle_report(
 	if (!valid)
 	{
 		if (damage_report_waits_for_shot && !last_chance)
-			return TRUE;
+			return TRUE; HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: refused (%s): %s", (long)game_time_get(), damage_report_refusal ? damage_report_refusal : "other", tag_get_name(report->damage.definition_index));) /* port (a test's line per report: tools/h2_loopback_match.py) */
 		/* (a hit no shot paid for: whose, and their last shot's age) */
 		if (damage_report_waits_for_shot &&
 			line_of_sight_log_allowed(&damage_correction_log_limit, game_time_get(), REPORT_LOG_TICKS))
@@ -3624,8 +3657,11 @@ static boolean distributed_handle_report(
 			if (damage_report_refused_line_of_sight)
 				damage_line_of_sight_reports++;
 			/* (counted for the server's moderators: host_evidence.h) */
-			host_evidence_note(machine_index,
-				damage_report_refused_line_of_sight ? _host_evidence_line_of_sight : _host_evidence_hit_report);
+			if (!damage_report_refused_quietly)
+			{
+				host_evidence_note(machine_index,
+					damage_report_refused_line_of_sight ? _host_evidence_line_of_sight : _host_evidence_hit_report);
+			}
 		}
 #ifdef HALO_SERVER
 		server_combat_report(machine_index, report->damage.owner_player_index, report->damage.definition_index,
@@ -3634,6 +3670,7 @@ static boolean distributed_handle_report(
 #endif
 		return FALSE;
 	}
+	HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: dealt: %s", (long)game_time_get(), tag_get_name(report->damage.definition_index));)
 	/* (a hit taken with no line of sight, counted too: host_evidence.h) */
 	if (damage_report_sight == 1 && !judge)
 		host_evidence_note(machine_index, _host_evidence_line_of_sight_taken);
@@ -4507,5 +4544,74 @@ word network_damage_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: a dual wielder's left-hand weapon (port/linux/game/halo2/h2_dual_wield.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. The left weapon is in none of its unit's weapon slots, so
+the host's notes of what each player carries (distributed_note_weapons)
+never had it: a joiner's hits with a left weapon unlike its right one were
+refused ("weapon"), and a pair of the same weapon was paid for at one
+gun's rate. The host notes the left weapon with the others, and while a
+player holds one that deals the damage, both hands' rates count. */
+
+long dual_wield_left_weapon(long unit_index);
+
+static void h2_damage_note_left_weapon(
+	short player_index,
+	long unit_index)
+{
+	long left = dual_wield_left_weapon(unit_index);
+	long definition_index;
+	short index;
+	short oldest = 0;
+
+	if (left == NONE || !object_try_and_get(left))
+		return;
+	definition_index = object_get(left)->definition_index;
+	for (index = 0; index < MAXIMUM_RECENT_WEAPONS; index++)
+	{
+		if (damage_players[player_index].definition_indices[index] == definition_index)
+			break;
+		if (damage_players[player_index].times[index] < damage_players[player_index].times[oldest])
+			oldest = index;
+	}
+	if (index == MAXIMUM_RECENT_WEAPONS)
+	{
+		index = oldest;
+		damage_players[player_index].definition_indices[index] = definition_index;
+	}
+	damage_players[player_index].times[index] = game_time_get();
+}
+
+/* the hits a second of the damage the player's two hands deal together,
+when the left one holds a weapon that deals it; else rate, as it was */
+static real h2_damage_dual_rate(
+	short player_index,
+	long damage_index,
+	real rate)
+{
+	long unit_index = distributed_living_unit(distributed_player(player_index));
+	struct unit_datum *unit = unit_index != NONE ?
+		(struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit) : NULL;
+	long left = unit ? dual_wield_left_weapon(unit_index) : NONE;
+	long right;
+	real left_rate, right_rate = 0.0f;
+	byte kinds;
+	struct damage_reach reach;
+
+	if (left == NONE || !object_try_and_get(left))
+		return rate;
+	left_rate = distributed_source_deals(object_get(left)->definition_index, damage_index, FALSE, &kinds, &reach);
+	if (!(left_rate > 0.0f))
+		return rate;
+	right = unit->unit.current_weapon_index >= 0 && unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	if (right != NONE && object_try_and_get(right))
+		right_rate = distributed_source_deals(object_get(right)->definition_index, damage_index, FALSE, &kinds, &reach);
+	return MAX(rate, left_rate + MAX(right_rate, 0.0f));
 }
 #endif

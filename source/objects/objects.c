@@ -5,6 +5,9 @@ OBJECTS.C
 /* ---------- headers */
 
 #include "cseries.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
@@ -1203,7 +1206,7 @@ void objects_initialize_for_new_map(
 	damage_initialize_for_new_map();
 	widgets_initialize_for_new_map();
 	object_types_initialize_for_new_map();
-	lights_initialize_for_new_map();
+	lights_initialize_for_new_map(); HALO2({ void h2_object_sleep_reset(void); h2_object_sleep_reset(); })
 	
 	data_make_valid(object_header_data);
 	object_name_list_clear();
@@ -1229,7 +1232,7 @@ void objects_initialize_for_new_map(
 void objects_dispose_from_old_map(
 	void)
 {
-	damage_dispose_from_old_map();
+	damage_dispose_from_old_map(); HALO2(/* port: a Halo 2 level's physics props and their world let go, and its level mesh no longer kept (ragdolls_props.c) */ ragdolls_props_map_left(); ragdolls_props_reset();)
 	widgets_dispose_from_old_map();
 	object_types_dispose_from_old_map();
 	lights_dispose_from_old_map();
@@ -1329,7 +1332,7 @@ void object_reset(
 	struct object_datum *object = object_get(object_index);
 	object->object.translational_velocity = *global_zero_vector3d;
 	object->object.angular_velocity = *global_zero_vector3d;
-	SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+	SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE); HALO2(h2_object_sleep_wake_fast(object_index);)
 	object_type_reset(object_index);
 
 	return;
@@ -1621,7 +1624,18 @@ void object_start_interpolation(
 {
 	struct object_datum *object = object_get(object_index);
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
-	short node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
+	short node_count;
+
+#ifdef HALO_HALO2
+	/* port: a Halo 2 mode object with no model of this engine's (a level's
+	made vehicle, drawn from Halo 2's own: port/linux/game/halo2_mode.c) has
+	no nodes to interpolate */
+	if (object_definition->object.model.index == NONE && halo2_mode_active())
+	{
+		return;
+	}
+#endif
+	node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
 
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 1523, !TEST_FLAG(_object_mask_cannot_interpolate, object->object.type));
 
@@ -2020,7 +2034,7 @@ void object_reconnect_to_map(
 	struct object_datum *object = header->datum;
 
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 879, DATUM_INDEX_TO_IDENTIFIER(object_index));
-	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 880, !TEST_FLAG(object->object.flags, _object_connected_to_map_bit));
+	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 880, !TEST_FLAG(object->object.flags, _object_connected_to_map_bit)); HALO2(h2_object_sleep_wake_fast(object_index);)
 
 	if (object->object.parent_object_index!=NONE)
 	{
@@ -2045,7 +2059,7 @@ void object_reconnect_to_map(
 
 			if (bounding_sphere_location.cluster_index==NONE)
 			{
-				scenario_location_from_point(&bounding_sphere_location, &object->object.position);
+				scenario_location_from_point(&bounding_sphere_location, &object->object.position); HALO2(if (bounding_sphere_location.cluster_index==NONE) h2_instance_location_fallback(object_index, &bounding_sphere_location);)
 			}
 		}
 
@@ -2061,7 +2075,7 @@ void object_reconnect_to_map(
 			SET_FLAG(object->object.flags, _object_outside_of_map_bit, TRUE);
 		}
 
-		SET_FLAG(header->flags, _object_header_child_bit, FALSE);
+		SET_FLAG(header->flags, _object_header_child_bit, FALSE); HALO2({ void h2_machine_outside_note(long object_index); h2_machine_outside_note(object_index); })
 
 		cluster_partition_reconnect(
 			(TEST_FLAG(object_get(object_index)->object.flags, _object_has_collision_model_bit) ?
@@ -2131,7 +2145,7 @@ real_matrix4x3 *object_get_node_matrix(
 	}
 #endif
 	return &((real_matrix4x3 *)object_header_block_get(object_index, &object_get(object_index)->object.node_matrices))[node_index];
-}
+} HALO2(extern boolean h2_player_physics_level(void);)
 
 short object_get_marker_by_name(
 	long object_index,
@@ -2159,7 +2173,7 @@ short object_get_marker_by_name(
 		matrices,
 		TEST_FLAG(object->object.flags, _object_mirrored_bit),
 		markers,
-		maximum_marker_count);
+		maximum_marker_count); HALO2(if (marker==0 && name && strchr(name, '_') && strlen(name) < 64 && h2_player_physics_level_fast()) { char spaced[64]; char *c; csstrcpy(spaced, name); for (c = spaced; *c; c++) { if (*c=='_') *c = ' '; } marker = model_get_marker_by_name( object_definition->object.model.index, spaced, object_get_region_permutations(object_index, &region_count), FALSE, NONE, matrices, TEST_FLAG(object->object.flags, _object_mirrored_bit), markers, maximum_marker_count); })
 
 	if (marker==0)
 	{
@@ -2228,7 +2242,7 @@ void object_detach(
 	real_matrix4x3 *node_matrix;
 
 	struct object_datum *child_object = object_get(child_object_index);
-	struct object_datum *parent_object = object_get(child_object->object.parent_object_index);
+	struct object_datum *parent_object = object_get(child_object->object.parent_object_index); HALO2(h2_object_sleep_wake_fast(child_object->object.parent_object_index);)
 
 	object_disconnect_from_map(child_object_index);
 	node_matrix = object_get_node_matrix(child_object->object.parent_object_index, child_object->object.parent_node_index);
@@ -2595,7 +2609,7 @@ void object_export_function_values(
 			object->object.incoming_function_values[i] = value;
 		}
 		
-	}
+	} HALO2({ extern void h2_scripts_object_function_values(long object_index, long definition_index, real *incoming); extern boolean h2_scripts_object_function_value(long object_index, char const *name, real *value); short function_count = (short)MIN(object_definition->object.functions.count, NUMBER_OF_OUTGOING_OBJECT_FUNCTIONS); extern long const *const h2_scripts_variable_count; if (*h2_scripts_variable_count) { h2_scripts_object_function_values(object_index, object->definition_index, object->object.incoming_function_values); for (i = 0; i < function_count; i++) { struct object_function_definition *function = TAG_BLOCK_GET_ELEMENT( &object_definition->object.functions, i, struct object_function_definition); real value; short slot = function->scale_function_by_function_index - 1; if (function->usage[0] == 'h' && function->usage[1] == '2' && function->usage[2] == ':' && slot >= 0 && slot < (short)NUMBEROF(object->object.incoming_function_values) && h2_scripts_object_function_value(object_index, function->usage + 3, &value)) { object->object.incoming_function_values[slot] = value; } } } })
 
 	return;
 }
@@ -3260,7 +3274,7 @@ void object_compute_node_matrices(
 		object_nodes[0].up = object->object.up;
 		cross_product3d(&object_nodes[0].up, &object_nodes[0].forward, &object_nodes[0].left);
 		object_nodes[0].position = object->object.position;
-	}
+	} HALO2({ struct h2_render_nodes_compute; extern void h2_cinematics_node_matrices(long object_index, real_matrix4x3 *matrices, short matrix_count, struct h2_render_nodes_compute *render_nodes); extern boolean h2_cinematics_ever; if (h2_cinematics_ever) h2_cinematics_node_matrices(object_index, object_nodes, (short)(object->object.node_matrices.size / (short)sizeof(real_matrix4x3)), NULL); })
 
 #ifdef HALO_NODE_MATRIX_MEMO
 	/* port: kept for the next time (a memo just used is unchanged) */
@@ -3978,7 +3992,7 @@ static long object_new_internal(
 				made shadowless (scenery, devices, equipment) casts a dynamic
 				shadow after all, unless it "does not cast shadow" too. Read on
 				an MCC map alone: no other map's tools set the bit */
-				if (mcc_cache_tags_loaded() &&
+				if ((mcc_cache_tags_loaded() HALO2(/* port: or a Halo 2 level's object whose lightmap shadow mode is "always" (h2_weapons.c writes the bit as the level loads) */ || h2_scripts_level_fast())) &&
 					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
 					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
 				{
@@ -4316,7 +4330,7 @@ static boolean object_update(
 
 		/* port: an elevator's node, before the machine moves it (machine_elevator_carry_riders) */
 		elevator_sampled = object->object.type == _object_type_machine &&
-			machine_elevator_sample(object_index, &elevator_sample);
+			machine_elevator_sample(object_index, &elevator_sample); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_begin(long machine_index); h2_machine_riders_begin(object_index); })
 
 		HALO_PERF_COUNT(_halo_perf_objects_updated, 1);
 		HALO_PERF_BEGIN(OBJECT_UPDATE_PERF_PHASE(object->object.type));
@@ -4340,7 +4354,7 @@ static boolean object_update(
 		{
 			HALO_PERF_BEGIN(_halo_perf_objects_nodes);
 			object_compute_node_matrices(object_index);
-			HALO_PERF_END(_halo_perf_objects_nodes);
+			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); /* port: a swinging prop's nodes where it is drawn, its collision with them (ragdolls_props.c); then its riders moved */ ragdolls_props_swing_nodes_apply(object_index); h2_machine_riders_end(object_index); })
 		}
 
 		if (elevator_sampled)
@@ -4548,10 +4562,10 @@ long object_new_by_name(
 			name->runtime_scenario_datum_index,
 			placement_tag_block_element_size);
 
-	return object_new_from_scenario(
+	return HALO2(/* port: a Halo 2 level's crate a script made: a physics prop from the next tick (ragdolls_props.c) */ ragdolls_props_made_by_name)(object_new_from_scenario(
 		object,
 		palette,
-		NONE); /* port: scripted creation */
+		NONE)); /* port: scripted creation */
 }
 
 void objects_scripting_attach(
@@ -4566,7 +4580,7 @@ void objects_scripting_attach(
 		object_get(child_object_index)->object.parent_object_index==NONE)
 	{
 		network_coop_note_attach(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
-		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
+		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name); HALO2({ boolean h2_scripts_level(void); struct object_datum *child = object_get(child_object_index); if (h2_scripts_level_fast() && child->object.type == _object_type_vehicle && child->object.parent_object_index == parent_object_index) { struct object_definition *definition = object_definition_get(child->definition_index); if (definition->object.physics.index != NONE) { real_point3d const *com = &physics_definition_get(definition->object.physics.index)->center_of_mass; real_vector3d left; cross_product3d(&child->object.up, &child->object.forward, &left); child->object.position.x += child->object.forward.i * com->x + left.i * com->y + child->object.up.i * com->z; child->object.position.y += child->object.forward.j * com->x + left.j * com->y + child->object.up.j * com->z; child->object.position.z += child->object.forward.k * com->x + left.k * com->y + child->object.up.k * com->z; } } } { boolean h2_scripts_level(void); if (h2_scripts_level_fast() && TEST_FLAG(_object_mask_item, object_get(child_object_index)->object.type) && !TEST_FLAG(_object_mask_unit, object_get(parent_object_index)->object.type) && !(parent_marker_name && strstr(parent_marker_name, "trigger")) && object_get(child_object_index)->object.parent_object_index == parent_object_index) { ((struct item_datum *)object_get(child_object_index))->item.flags |= FLAG(_item_port_on_rack_bit); } })
 	}
 
 	return;
@@ -6002,17 +6016,24 @@ static void object_compute_change_colors(
 				struct object_change_color_definition);
 
 			/* port: MCC signed RGB functions are clamped below, after darkening. */
+			real change_color_value = change_color->scaled_by ?
+				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by) : 0.f;
+
 			if (change_color->scaled_by && !mcc_object_color_extrapolate(
 				&object->object.outgoing_change_colors[cc_index], change_color->scale_flags,
 				&change_color->color_lower_bound, &change_color->color_upper_bound,
-				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by)))
+				change_color_value))
 			{
+				/* port: Halo 2 mode: a function value outside 0..1 here (a
+				fusion coil's as it blows up, -18) is held to it, as the
+				Xbox's release build, with no assert, kept the color sane */
+				HALO2(if (HALO2_MODE()) { static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
 				rgb_colors_interpolate(
 					&object->object.outgoing_change_colors[cc_index],
 					change_color->scale_flags,
 					&change_color->color_lower_bound,
 					&change_color->color_upper_bound,
-					OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by));
+					change_color_value);
 			}
 
 			if (change_color->darken_by)

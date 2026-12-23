@@ -346,6 +346,27 @@
       ]
     },
     {
+      "name": "FFmpeg's WMA decoder",
+      "use": "Halo 2 mode: the WMA sounds of Halo 2's maps (the main menu music, the multiplayer announcer), decoded as they load.",
+      "source": "https://ffmpeg.org (release 8.1.1: libavcodec's WMA version 1 and 2 decoder, without libavcodec itself; port/third_party/ffmpeg-wma/PORT.md)",
+      "copyright": [
+        "Copyright (c) 2002-2007 The FFmpeg Project",
+        "Copyright (c) 2005-2006 Oded Shimon",
+        "Copyright (c) 2006-2007 Maxim Gavrilov"
+      ],
+      "license": "LGPL-2.1-or-later. Its source is in the game's own source, at {game_source}, so it can be changed and linked again.",
+      "files": [
+        "port/third_party/ffmpeg-wma/COPYING.LGPLv2.1"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/ffmpeg-wma"
+      ]
+    },
+    {
       "name": "libva headers",
       "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
       "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",
@@ -368,21 +389,22 @@
       ]
     },
     {
-      "name": "Jolt Physics",
-      "use": "The ragdolls' physics (display.ragdolls).",
-      "source": "https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
+      "name": "Rukus (with Jolt Physics)",
+      "use": "The physics of the ragdolls (display.ragdolls) and of Halo 2 mode's loose objects and vehicle hulls.",
+      "source": "Rukus, Chupathingy's physics module, built on https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
       "copyright": [
+        "Copyright 2026 Milenko x Horrible Dev",
         "Copyright 2021 Jorrit Rouwe"
       ],
       "license": "MIT",
       "files": [
-        "port/third_party/jolt/LICENSE"
+        "port/third_party/rukus/LICENSE"
       ],
       "packages": [
         "game"
       ],
       "covers": [
-        "port/third_party/jolt"
+        "port/third_party/rukus"
       ]
     },
     {
@@ -717,7 +739,7 @@
       "use": "The scoreboard's platform marks (platform_icons.ttf).",
       "source": "port/linux/ui/fonts/platform_icons",
       "copyright": [
-        "Simple Icons (https://simpleicons.org): Windows, Apple, Linux, FreeBSD, Android, Steam Deck, Nintendo Switch, PlayStation and Xbox Series marks, CC0-1.0",
+        "Simple Icons (https://simpleicons.org): Windows, Apple, Linux, FreeBSD, Android, Steam Deck, Nintendo Switch, PlayStation, PlayStation 4 and Xbox Series marks, CC0-1.0",
         "Wikimedia Commons, \"Xbox Logo 2001.svg\": public domain",
         "The Xbox 360 ring and the Wii U GamePad: Chupathingy's own drawings, CC0-1.0"
       ],
@@ -992,7 +1014,7 @@
     },
     {
       "name": "TLSF",
-      "use": "Project Ark's level builder: the heap it makes a level in (32-bit Linux builds).",
+      "use": "Project Ark's level builder: the heap it makes a level in.",
       "source": "https://github.com/mattconte/tlsf (commit deff9ab509341f264addbd3c8ada533678591905)",
       "copyright": [
         "Copyright (c) 2006-2016, Matthew Conte"

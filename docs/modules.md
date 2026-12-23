@@ -20,8 +20,8 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `unbuilt` | port.json's `exclude`, and the decomp's C++ and assembly | not compiled (zlib's and libtiff's own programs) |
 | `game-cxx` | named in warthog-xbox | the Xbox build's one C++ unit |
 | `port-game` | `port/linux/game/*.c` | the port's units that see the game as its sources do |
-| `ark` | `port/linux/game/ark/*.c` | Project Ark, only with `configure.py --ark` |
-| `jolt` | `physics_jolt.cpp` | Jolt's C face, with Jolt's flags |
+| `ark` | `port/linux/game/ark/*.c` | the older Project Ark test build, only with `configure.py --ark` |
+| `jolt` | `physics_jolt.cpp` | the ragdolls' C face on Rukus (`port/third_party/rukus`), with Jolt's flags |
 | `platform` | `port/linux/src/*.c` | the platform layer (tags say which take the host's ABI) |
 | `steam-content` | `port/linux/src/steam_content/*.c` | the Steam content client |
 | `va-loader` | `port/linux/src/va_loader` | FFmpeg's VA-API loader (an input of FFmpeg's build) |

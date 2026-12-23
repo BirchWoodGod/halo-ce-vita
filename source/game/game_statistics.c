@@ -49,7 +49,7 @@ static boolean game_statistics_active = FALSE;
 void game_statistics_start(
 	void)
 {
-	game_statistics_active = TRUE;
+	game_statistics_active = TRUE; HALO2({ extern void h2_medals_game_start(void); extern void h3_medals_game_start(void); h2_medals_game_start(); h3_medals_game_start(); })
 
 	return;
 }
@@ -152,6 +152,7 @@ void game_statistics_record_kill(
 			long credited_player_index;
 			real assist_damage;
 			boolean credited_friendly_fire;
+			HALO2(long h2_assisted[MAXIMUM_ATTACKERS_PER_UNIT]; short h2_assisted_count = 0;)
 
 			dead_player = player_get(dead_player_index);
 			if (killing_player_index == dead_player_index)
@@ -210,6 +211,7 @@ void game_statistics_record_kill(
 				assist_damage = 0.f;
 			}
 
+			HALO2({ extern boolean h3_gameplay_death_is_own(long dead_unit_index); /* port: on a Halo 3 level a fall out of the level that nobody is credited with is the player's own death, a suicide (h3_gameplay.c) */ if (credited_player_index == NONE && h3_gameplay_death_is_own(dead_unit_index)) { credited_player_index = dead_player_index; dead_player->statistics.suicides++; } })
 			if (credited_player_index != NONE)
 			{
 				struct player_datum *credited_player = player_get(credited_player_index);
@@ -248,6 +250,7 @@ void game_statistics_record_kill(
 						if (assisting_player && game_team_is_enemy(dead_team_index, (short)assisting_player->team_index))
 						{
 							assisting_player->statistics.assists[statistic_index]++;
+							HALO2(h2_assisted[h2_assisted_count++] = attacker->player_index;)
 #ifdef HALO_GAME_BROWSER
 							/* port: (Shadowrun) an assist pays, its engine's 0x9C */
 							if (shadowrun_mode_active())
@@ -258,6 +261,7 @@ void game_statistics_record_kill(
 				}
 			}
 
+			HALO2(if (credited_player_index != NONE && !credited_friendly_fire) { long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_index); long h2_driver = h2_rules_vehicle_driver_assist(credited_player_index, (short)dead_team_index); short h2_i; for (h2_i = 0; h2_i < h2_assisted_count && h2_driver != NONE; h2_i++) if (h2_assisted[h2_i] == h2_driver) h2_driver = NONE; if (h2_driver != NONE && h2_driver != credited_player_index) player_get(h2_driver)->statistics.assists[statistic_index]++; } /* port: Halo 2's driver of the killer's vehicle gets an assist, on a Halo 2 level (h2_rules.c) */)
 			game_engine_player_killed(
 				credited_player_index,
 				killing_object_index,

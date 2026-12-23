@@ -268,6 +268,15 @@ void render_enumerate_models(void)
 				centroid = render.camera.position;
 				render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
 					NONE, 0, 0);
+				/* (a Halo 2 level: as a point light draws it too, by a vertex shader of its own. Not made, it was
+				left out of the frame of a map's first shot: both guns drawn white by the passes added over it) */
+				HALO2(if (HALO2_SCRIPTS_LEVEL())
+				{
+					lighting.point_light_count = 1;
+					lighting.point_light_indices[0] = NONE;
+					render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
+						NONE, 0, 0);
+				})
 			}
 		}
 	}
@@ -292,6 +301,10 @@ static void effect_sprite(long bitmap_group_index, struct shader_effect_definiti
 
 	if (bitmap_group_index == NONE)
 		return;
+	/* (a Halo 3 level makes more particles than a frame has dynamic vertex
+	buffers, one a sprite here: those past the frame's room are left for
+	their first use, some kept back for the rest of the frame) */
+	HALO2(if (rasterizer_dynamic_vertex_buffer_free_count() < 64) return;)
 	origin.x = render.camera.position.x + render.camera.forward.i * 2.0f;
 	origin.y = render.camera.position.y + render.camera.forward.j * 2.0f;
 	origin.z = render.camera.position.z + render.camera.forward.k * 2.0f;

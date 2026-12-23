@@ -1918,6 +1918,52 @@ static void structure_visibility_find_clusters(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: the sea's cluster (h2_level.c marks it 'h2wa' in its
+unused bytes) drawn whatever its portals show, through the whole view. The
+sea is a plane far past the level that Halo 2 draws apart from its
+clusters; reached through a portal, its subclusters were trimmed to that
+portal's window, and Relic's far sea was missing in whole triangles (the
+clear colour, navy, in their place). HALO_H2_WATER_BY_PORTALS=1: as before */
+static void structure_visibility_h2_sea_cluster(
+	struct structure_bsp *structure)
+{
+	short cluster_index;
+
+	if (!halo2_mode_active() || render.cluster_index == NONE || structures_use_pvs_for_vs ||
+		HALO_ENV_ONCE("HALO_H2_WATER_BY_PORTALS"))
+	{
+		return;
+	}
+	for (cluster_index = 0; cluster_index < structure->clusters.count; cluster_index++)
+	{
+		struct structure_visibility_cluster *cluster = TAG_BLOCK_GET_ELEMENT(
+			&structure->clusters,
+			cluster_index,
+			struct structure_visibility_cluster);
+		struct rendered_cluster *rendered_cluster;
+
+		if (cluster->unused[0] != 'h2wa')
+		{
+			continue;
+		}
+		if (!BIT_VECTOR_TEST_FLAG(render.visible_cluster_flags, cluster_index))
+		{
+			if (render.rendered_cluster_count >= MAXIMUM_RENDERED_CLUSTERS)
+			{
+				return;
+			}
+			structure_visibility_globals.rendered_cluster_indices[cluster_index] = render.rendered_cluster_count++;
+			BIT_VECTOR_SET_FLAG(render.visible_cluster_flags, cluster_index, TRUE);
+		}
+		rendered_cluster = rendered_cluster_get(structure_visibility_globals.rendered_cluster_indices[cluster_index]);
+		rendered_cluster->cluster_index = cluster_index;
+		render_frustum_get_projection_bounds(&render.frustum, &rendered_cluster->clip_bounds);
+		rendered_cluster->frustum = render.frustum;
+	}
+}
+#endif
+
 void structure_visibility_compute(
 	void)
 {
@@ -1964,6 +2010,7 @@ void structure_visibility_compute(
 		BIT_VECTOR_SIZE_IN_BYTES(structure->surfaces.count));
 	render.rendered_cluster_count = 0;
 	structure_visibility_find_clusters();
+	HALO2(structure_visibility_h2_sea_cluster(structure);)
 
 	if (structures_use_pvs_for_vs)
 	{

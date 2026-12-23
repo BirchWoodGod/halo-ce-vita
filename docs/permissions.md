@@ -10,6 +10,7 @@ permissions are kept on file and can be shown on request.
 | --- | --- | --- | --- |
 | chester (chestahh) | His code in GulchCE, including its Halo MCC map support (`port/linux/game/mcc_*`, `port/linux/src/mcc_*`). We use the MCC map loader, the dynamic lighting, the Windows texture stutter fix and the host cheat fix; the AMD flare/glow and shadow setup fixes are our own code, after problems he found | Relicensed by him to GPL-3.0, with credit | 2026-10-29 |
 | chester (chestahh) | Dynamic Lighting, Dynamic Shadows and shared renderer optimisations (GulchCE, [original OpenCE port](https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6), eda84c9a..035f47bb). We use two of its pieces so far (lens flares on a BSP switch and the lights' reach, and a cluster's object lists); the dynamic shadows aren't in the game yet | AGPL-3.0-or-later or GPL-3.0-or-later at our choice; we use GPL-3.0-or-later; his lines only | 2026-11-26 |
+| chester (chestahh) | His own commits in OpenCE. We use the layout of his profile cards on SELECT PROFILE (from OpenCE [66af4bbe82](https://github.com/OpenCommunityEdition/OpenCE/commit/66af4bbe823f3f2925561fabc6fe5614d1d438c8) and [655ed40c81](https://github.com/OpenCommunityEdition/OpenCE/commit/655ed40c8119e9b7069233a16fdd66aa254d6b25)), drawn by our own menu code | Relicensed by him to GPL-3.0, his lines only; others' code in OpenCE is not included | 2026-12-05 |
 | The GulchCE contributors (PeterRichardsonGolf and others) | Their work in GulchCE: the Steam Workshop catalog and the MCC sharing rules | Relicensed by them to GPL-3.0, with credit; OpenCE's own code inside GulchCE is not included | 2026-11-11 |
 | mOTA-lEV (SutlabSol) | His own code in OpenCE-Faber: medals, service records, Forge, Firefight. We use his fix for projectiles and damage that forget deleted objects ([1ba3294d](https://github.com/SutlabSol/OpenCE-Faber/commit/1ba3294d)) | GPL-3.0, with attribution and links to his originals | 2026-11-07 |
 | thelinkin3000 | His Switch port work (warthog-switch) | GPL-3.0-or-later | 2026-10-21 |
@@ -71,7 +72,7 @@ authors.
   kirklandsig and its contributors): CC0 1.0 for what it published before
   2026-10-27, GPL-3.0-or-later after. Many of Project Ark's Halo 2 rules (AI,
   scripts, units, vehicles, damage, weapons, emblems, medals) were written
-  from what it shows Halo 2 does; none of its code is in this tree.
+  from what it shows Halo 2 does. None of its code is in this repository.
 - **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
   reads the Xbox 360's tiled textures with a restatement of Xenia's
   `GetTiledOffset2D` (`port/linux/game/ark/h3_x360.c`, `tiled_offset`); its

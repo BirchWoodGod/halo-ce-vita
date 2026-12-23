@@ -74,9 +74,7 @@ symbols in this file:
 #include "memory/data.h"
 #include "objects/object_definitions.h"
 #include "physics/point_physics.h"
-#ifdef HALO_64BIT
 #include "game/game.h"
-#endif
 #include "saved games/game_state.h"
 #include "scenario/scenario.h"
 #ifdef HALO_CONSOLE_COLLISION_CACHES
@@ -388,7 +386,7 @@ long contrail_new(
 			if (object_get_function_value(
 				contrail->object_index,
 				contrail->density_function_index,
-				&contrail->density))
+				&contrail->density) HALO2(&& __extension__ ({ extern boolean h3_contrail_on(long contrail_index, long const *window); h3_contrail_on(contrail_index, definition->reserved44); })))
 			{
 				SET_FLAG(contrail->flags, _contrail_active_bit, TRUE);
 				contrail_add_points(contrail_index, 1, TRUE);
@@ -468,7 +466,7 @@ void contrails_update(
 			boolean active = object_get_function_value(
 				contrail->object_index,
 				contrail->density_function_index,
-				&contrail->density);
+				&contrail->density); HALO2({ extern boolean h3_contrail_on(long contrail_index, long const *window); active = active && h3_contrail_on(contrail_index, definition->reserved44); })
 
 			if (active != TEST_FLAG(contrail->flags, _contrail_active_bit))
 			{

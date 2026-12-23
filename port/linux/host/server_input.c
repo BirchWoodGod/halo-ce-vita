@@ -163,6 +163,14 @@ int halo_keyboard_prompts(void)
 	return 0;
 }
 
+#ifdef HALO_HALO2
+int halo_keyboard_prompts_player(int local_player_index)
+{
+	(void)local_player_index;
+	return 0;
+}
+#endif
+
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 {
 	(void)action;

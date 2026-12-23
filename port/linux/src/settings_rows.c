@@ -45,6 +45,7 @@ int platform_display_native_size(long *width, long *height);
 int platform_refresh_rates_settable(void);
 int platform_window_sizes(long *widths, long *heights, int maximum);
 int platform_audio_device_names(const char **names, int maximum);
+int platform_audio_input_device_names(const char **names, int maximum);
 void platform_display_apply(void);
 #endif
 
@@ -62,6 +63,8 @@ enum
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
+	/* "" (the system's), then the system's microphones */
+	_kind_audio_inputs,
 	/* display.preset (Xbox, Chupathingy, Performance) and display.lighting
 	(Xbox, Enhanced, Max): CUSTOM shown once a setting it sets is the
 	player's own */
@@ -389,6 +392,10 @@ static const struct settings_row settings_rows[] =
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{ _in_display, "METAL HUD", "display.metal_hud", _kind_toggle, NULL, NULL, 1, 0 },
 #endif
+#ifdef HALO_LAUNCHER
+	/* (the setup screen's own: how PLAY shows the ways to play, launcher.c) */
+	{ _in_display, "GAME LIST", "launcher.game_list", _kind_words, NULL, NULL, 0, 0 },
+#endif
 	/* (the menus, text and buttons, as Video Setup's INTERFACE orders them;
 	in the Guide too: the way back from the Xbox's menus, which have no
 	screen of it, #1210) */
@@ -436,6 +443,7 @@ static const struct settings_row settings_rows[] =
 
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
+	{ _in_audio, "MICROPHONE", "audio.voice_input_device", _kind_audio_inputs, NULL, NULL, 0, 0 },
 #endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
@@ -689,8 +697,11 @@ static void values_of(const struct settings_row *row, struct values *values)
 		{
 			/* (display.mode's empty word, config_display_mode's: not one
 			to pick) */
+			/* (network.protocol's "opence" shows as LEGACY, the name the
+			menus give that protocol; config.toml's word stays) */
 			if (word[0])
-				values_add(values, word, NULL);
+				values_add(values, word,
+					!strcmp(row->key, "network.protocol") && !strcmp(word, "opence") ? "LEGACY" : NULL);
 		}
 		break;
 	}
@@ -740,6 +751,16 @@ static void values_of(const struct settings_row *row, struct values *values)
 		int count = platform_audio_device_names(names, MAXIMUM_VALUES - 1);
 
 		values_add(values, "default", "SYSTEM DEFAULT");
+		for (index = 0; index < count; index++)
+			values_add(values, names[index], names[index]);
+		break;
+	}
+	case _kind_audio_inputs:
+	{
+		const char *names[MAXIMUM_VALUES];
+		int count = platform_audio_input_device_names(names, MAXIMUM_VALUES - 1);
+
+		values_add(values, "", "SYSTEM DEFAULT");
 		for (index = 0; index < count; index++)
 			values_add(values, names[index], names[index]);
 		break;
@@ -1179,9 +1200,18 @@ static int clips_unavailable(const char *key)
 #endif
 }
 
+/* a row whose setting a title holds for the session (title_overrides.c's
+table, port_config.c's config_override): shown at the value in effect, not
+changed meanwhile, settings_row_note saying why */
+static int forced(const struct settings_row *row)
+{
+	return row->kind != _kind_preset && row->kind != _kind_steam_link && row->kind != _kind_folder &&
+		config_override_note(row->key) != NULL;
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
-	if (clips_unavailable(row->key))
+	if (clips_unavailable(row->key) || forced(row))
 		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
@@ -1204,6 +1234,8 @@ int settings_row_write_order(const struct settings_row *row)
 
 int settings_row_accept(const struct settings_row *row, int index, int defaulted)
 {
+	if (forced(row))
+		return 0;
 	/* (the default: back to following it, the way config.toml has it with
 	nothing chosen; a preset's level picked by hand is written, and HDR's
 	OFF and V-SYNC's ON as the setup screen's step writes them, the other
@@ -1290,8 +1322,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 	/* (bgfx draws, a ray tracing row, or clips without an encoder:
-	UNAVAILABLE, settings_row_note says why; the setting keeps its value) */
-	if (settings_row_unavailable(row))
+	UNAVAILABLE, settings_row_note says why; the setting keeps its value.
+	One a title holds shows the value it has: below) */
+	if (settings_row_unavailable(row) && !forced(row))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
@@ -1333,8 +1366,21 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 
 const char *settings_row_note(const struct settings_row *row)
 {
+	static char note[128];
+
 	if (clips_unavailable(row->key))
-		return "CLIPS: NOT ON THIS SYSTEM";
+		return "CLIPS: NOT AVAILABLE";
+	/* (a title holds it: ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER) */
+	if (forced(row))
+	{
+		const char *why = config_override_note(row->key);
+
+		if (why && why[0])
+			snprintf(note, sizeof(note), "%s: %s", settings_row_label(row), why);
+		else
+			snprintf(note, sizeof(note), "%s: SET FOR THIS GAME", settings_row_label(row));
+		return note;
+	}
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
@@ -1400,7 +1446,7 @@ void settings_row_change(const struct settings_row *row, int step)
 
 void settings_row_reset(const struct settings_row *row)
 {
-	if (row->kind == _kind_steam_link)
+	if (row->kind == _kind_steam_link || forced(row))
 		return;
 	if (row->kind == _kind_preset)
 	{
@@ -1599,6 +1645,8 @@ static const struct
 	  "Adjust the effects and speech volume." },
 	{ "audio.device",
 	  "Choose the audio output device." },
+	{ "audio.voice_input_device",
+	  "The microphone voice chat listens to." },
 	{ "audio.channels",
 	  "Stereo or surround. Takes effect on restart." },
 	{ "audio.spatial",
@@ -1616,7 +1664,7 @@ static const struct
 	{ "network.map_downloads",
 	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
-	  "From the host, not us, and we haven't checked them." },
+	  "Maps sent by the host. Not checked." },
 	{ "network.join_from_clipboard",
 	  "Join a game from an invite link on the clipboard." },
 	{ "network.copy_to_clipboard",
@@ -1667,7 +1715,7 @@ static const struct
 	{ "audio.resampling",
 	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
 	{ "network.protocol",
-	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	  "Auto uses Delta where it can, and Legacy otherwise." },
 	{ "network.list_hosted_games",
 	  "List your public games without a password on the game list." },
 	{ "network.direct_ip_host",
@@ -1853,7 +1901,7 @@ int settings_row_choose(const struct settings_row *row, int index)
 {
 	char value[VALUE_SIZE];
 
-	if (index < 0 || index >= settings_row_choice_count(row))
+	if (index < 0 || index >= settings_row_choice_count(row) || forced(row))
 		return 0;
 	/* (a preset picked is written and sets its settings again, even where
 	the row shows it already: after PRESET, LIGHTING's level, which then
@@ -1915,7 +1963,7 @@ static const struct
 } all_settings[] =
 {
 	/* ---- display */
-	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate, on Windows and X11.",
+	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate.",
 	  "0|60|75|100|120|144|165|240", "0=DISPLAY'S", " HZ" },
 	{ "display.stats_log", "FPS LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
 	{ "display.high_res_text_fields", "SHARP LETTERS", "High-res text stays sharp at any size.", NULL, NULL, NULL },
@@ -1972,18 +2020,18 @@ static const struct
 	  "0|2|4|8|16|32", "0=NO LIMIT", NULL },
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
-	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen. bgfx only.", NULL, NULL, NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. From the next start.",
+	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if OpenGL stutters on Linux. From the next start.",
+	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
+	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "Send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
 	/* (Android's: the picture's width at 480 lines, d3d8_gl.c, and where
 	OpenGL ES unpacks textures) */
-	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. From the next start.",
+	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. Takes effect on restart.",
 	  "0|640|720|854", "0=DISPLAY|640=4:3|720=3:2|854=16:9", NULL },
-	{ "display.texture_decode", "TEXTURE DECODE", "OpenGL: CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
+	{ "display.texture_decode", "TEXTURE DECODE", "CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
 	  NULL },
 	{ "display.voice_speakers", "SHOW TALKERS", "Who is talking, at the top right.", NULL, NULL, NULL },
 
@@ -1998,9 +2046,9 @@ static const struct
 
 	/* ---- audio */
 	{ "audio.enabled", "SOUND", "Play sound.", NULL, NULL, NULL },
-	{ "audio.voice_chat", "VOICE CHAT", "Push to talk holds V or the D-pad right.", "off|push_to_talk|open_mic", NULL,
+	{ "audio.voice_chat", "VOICE CHAT", "Hold to talk, or always on.", "off|push_to_talk|open_mic", NULL,
 	  NULL },
-	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on. B switches it.",
+	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on.",
 	  "party|team|proximity|everyone", "proximity=NEARBY", NULL },
 	{ "audio.voice_volume", "VOICE VOLUME", "Other players' voices.", "0:2:0.1", "0=OFF", NULL },
 	{ "audio.voice_volume_party", "PARTY VOLUME", "The party channel.", "0:2:0.1", "0=OFF", NULL },
@@ -2027,7 +2075,7 @@ static const struct
 	  NULL },
 	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
 	  "on|off|auto", NULL, NULL },
-	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "The game reads USB controllers itself. Android asks each time.",
+	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "Read USB controllers directly.",
 	  NULL, NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
@@ -2056,6 +2104,7 @@ static const struct
 	/* ---- game */
 	{ "game.start_with_one_player", "START ALONE", "A game you host starts with only you.", NULL, NULL, NULL },
 	{ "game.unlock_all_levels", "UNLOCK LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
+	{ "game.weapon_tracking_fix", "WEAPON TRACKING FIX", "A new weapon starts with nothing tracked.", NULL, NULL, NULL },
 	{ "game.language", "LANGUAGE", "The game's language.", "|ja|de|fr|es|it",
 	  "=ENGLISH|ja=JAPANESE|de=GERMAN|fr=FRENCH|es=SPANISH|it=ITALIAN", NULL },
 	{ "game.console_log", "CONSOLE SHOWS", "What the console shows on screen.", NULL, NULL, NULL },
@@ -2187,6 +2236,7 @@ static const struct
 	  "when_needed=WHEN NEEDED", NULL },
 	{ "launcher.hold_to_open", "HOLD TO OPEN", "Hold Shift or Back at start to open this screen.", NULL, NULL, NULL },
 	{ "launcher.menu_entry", "SETUP IN MENUS", "SETUP in the menus' settings.", NULL, NULL, NULL },
+	{ "launcher.game_list", "GAME LIST", "How PLAY shows the ways to play.", NULL, NULL, NULL },
 
 	/* ---- update */
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },

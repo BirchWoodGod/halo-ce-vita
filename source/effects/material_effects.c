@@ -93,7 +93,7 @@ void material_effect_new(
 	struct location const *location,
 	real scale)
 {
-	struct material_effects_definition *definition;
+	struct material_effects_definition *definition; HALO2(if (material_index == 28 || material_index == 18) { extern boolean h2_water_contact(short event, boolean shallow, real_point3d const *point, real_vector3d const *normal, real scale); if (h2_water_contact(effect_index, material_index == 18, position, normal, scale)) return; })
 
 	definition = material_effects_definition_get(definition_index);
 	if (effect_index < definition->effects.count)

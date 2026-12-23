@@ -30,6 +30,11 @@ long config_integer(const char *name);
 double config_real(const char *name);
 /* never NULL; "" when unset */
 const char *config_string(const char *name);
+/* (Halo 2 and Halo 3 modes) the setting whose keys are in force for one of
+[controls]' actions in a game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own
+table's ("controls_halo2.jump" for "controls.jump") when it names any, else
+[controls]' own */
+const char *config_game_binding(int game, const char *setting);
 /* sets a setting from its value as text ("true", "60", "1.5", "all"), and
 writes it into config.toml (only its line changes); 1 on success */
 int config_write(const char *name, const char *value);
@@ -40,6 +45,16 @@ int config_write_boolean(const char *name, int value);
 /* sets a setting for this run only, as its environment variable does
 (config.toml is not changed); 1 on success */
 int config_set(const char *name, const char *value);
+/* a title's value for a setting this session (title_overrides.c): read in
+place of the player's until config_override_clear, never written to
+config.toml, and the player's own value (written by config_write meanwhile
+or not) back once it is cleared. note is what the setting's row says while
+it stands (kept, not copied). 1 on success */
+int config_override(const char *name, const char *value, const char *note);
+void config_override_clear(const char *name);
+/* the note of a setting's override while one stands ("" with none given),
+else NULL */
+const char *config_override_note(const char *name);
 /* a setting's value as text ("true", "60", "1.5", "all"); 0 if there is no
 such setting */
 int config_text(const char *name, char *text, size_t size);

@@ -1933,7 +1933,7 @@ static boolean command(char const *text, int length, int role)
 		else if (machine == NONE)
 			note("No one here by that name");
 		else if (delta_peer_game_role() != 2)
-			note("Mutes need Delta on");
+			note("Can't mute in this game");
 		else
 		{
 			if (minutes > 24 * 60)
@@ -1953,7 +1953,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players. Mute one for yourself in the chat log.");
+	note("Only the host can do that.");
 	return TRUE;
 }
 
@@ -2216,6 +2216,20 @@ static boolean chat_shadowrun_menu_up(void)
 	extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
 
 	return shadowrun_buy_menu_takes_input(0);
+#else
+	return FALSE;
+#endif
+}
+
+/* whether Halo 2's or Halo 3's own menus are up for the first player (a
+pause, its screens and dialogs, a lobby, a postgame report): their rows are
+moved through with the d-pad (halo2_mode.c). Never in Halo 1 */
+static boolean chat_title_menu_up(void)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_menu_takes_pad(void);
+
+	return halo2_mode_menu_takes_pad() != 0;
 #else
 	return FALSE;
 #endif
@@ -2495,7 +2509,7 @@ void chat_update(void)
 			typing_keys();
 		else if (chat.log_open)
 			log_keys();
-		else if (ui_widgets_take_input() || chat_shadowrun_menu_up())
+		else if (ui_widgets_take_input() || chat_shadowrun_menu_up() || chat_title_menu_up())
 		{
 			/* (a menu's input: the pause menu's and Game Setup's rows are
 			moved through with the d-pad and the arrow keys, the quick

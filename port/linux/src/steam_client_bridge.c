@@ -61,8 +61,9 @@ static struct
 	unsigned long connect_time;
 	int count;
 	struct watched_item items[STEAM_BRIDGE_MAXIMUM_ITEMS];
+	/* steamcmd: the title asked for (STEAM_TITLE_* + 1; 0 none), and each title's state */
 	int install_wanted;
-	int mcc_state;
+	int title_state[STEAM_TITLE_COUNT];
 } bridge;
 
 /* the items this game subscribed to in the Steam client that weren't
@@ -70,6 +71,72 @@ subscribed before (only the worker reads or writes these): a cancel
 unsubscribes only these, never a subscription the player made in Steam */
 static unsigned long long subscribed_here[STEAM_BRIDGE_MAXIMUM_ITEMS];
 static int subscribed_here_count;
+
+/* ---------- MCC's games (steam_bridge_title)
+
+Depots from Steam's public app info for app 976730 (each one's own DLC
+app), and the folders each game's loaders read in them (checked against an
+owner's copy of each depot; programs, libraries, prebuilt shaders, movies
+and Steam's own sound banks are never taken):
+- Halo CE: 976734, its multiplayer (halo1/maps, and halo1/sound, MCC's
+  Halo CE sound banks: mcc_sound.c); 976733, its campaign (the same two
+  folders). Halo CE: Anniversary's own files (prebuild) are not read.
+- Halo 2: 976736, its classic multiplayer, and 976735, its campaign: both
+  h2_maps_win64_dx11 and h2_fonts (the campaign's depot also carries the
+  remake's preload and terminals, about 19 GB, that nothing reads). The
+  remake's multiplayer (976737, groundhog/) is read by no mode.
+- Halo 3: 976739, its multiplayer, and 976738, its campaign: halo3/maps
+  (its fmod banks, about 3.3 GB each, are not read).
+- Halo 3: ODST: 1064222, campaign and firefight together: halo3odst/maps.
+- Halo: Reach: 1064226 is its multiplayer DLC's (the same DLC app pattern
+  as Halo 2's and Halo 3's; 1064225's maps folder has only the campaign and
+  firefight's levels, and its own shared.map, as every game's depots do):
+  haloreach/maps from both.
+The sizes: the folders' files in the depots' manifests, a file two depots
+share counted once; where a depot's files couldn't be listed (976733,
+1064226), its public size as the most. */
+#ifdef HALO_HALO2
+#define TITLE_SHOWN 1
+#else
+/* (a build without the Halo 2 mode: Halo CE's files alone) */
+#define TITLE_SHOWN 0
+#endif
+static const struct steam_bridge_title titles[STEAM_TITLE_COUNT] =
+{
+	{ "vanilla", "Halo CE",
+		{ { 976734, { "halo1/maps/", "halo1/sound/" }, 2 }, { 976733, { "halo1/maps/", "halo1/sound/" }, 2 } }, 2,
+		"halo1/maps/bloodgulch.map", "Up to 13.5 GB", 1, 1 },
+	{ "halo2", "Halo 2",
+		{ { 976736, { "halo2/h2_maps_win64_dx11/", "halo2/h2_fonts/" }, 2 },
+		{ 976735, { "halo2/h2_maps_win64_dx11/", "halo2/h2_fonts/" }, 2 } }, 2,
+		"halo2/h2_maps_win64_dx11/shared.map", "About 5.3 GB", TITLE_SHOWN, TITLE_SHOWN },
+	{ "halo3", "Halo 3",
+		{ { 976739, { "halo3/maps/" }, 1 }, { 976738, { "halo3/maps/" }, 1 } }, 2,
+		"halo3/maps/shared.map", "About 10.2 GB", TITLE_SHOWN, TITLE_SHOWN },
+	{ "odst", "Halo 3: ODST",
+		{ { 1064222, { "halo3odst/maps/" }, 1 } }, 1,
+		"halo3odst/maps/shared.map", "About 3.5 GB", TITLE_SHOWN, 0 },
+	{ "reach", "Halo: Reach",
+		{ { 1064226, { "haloreach/maps/" }, 1 }, { 1064225, { "haloreach/maps/" }, 1 } }, 2,
+		"haloreach/maps/shared.map", "Up to 14.5 GB", TITLE_SHOWN, 0 },
+};
+
+const struct steam_bridge_title *steam_bridge_title(int title)
+{
+	return title >= 0 && title < STEAM_TITLE_COUNT ? &titles[title] : NULL;
+}
+
+int steam_bridge_title_find(const char *id)
+{
+	int index;
+
+	for (index = 0; id && index < STEAM_TITLE_COUNT; index++)
+	{
+		if (!strcmp(titles[index].id, id))
+			return index;
+	}
+	return -1;
+}
 
 /* ---------- private code */
 
@@ -335,8 +402,8 @@ static void session(int use_steamcmd)
 		}
 		if (stopping)
 			break;
-		if (install && steamcmd && steamcmd->install_mcc)
-			steamcmd->install_mcc();
+		if (install && steamcmd && steamcmd->install_title)
+			steamcmd->install_title(install - 1);
 		if (client)
 			client->tick();
 		if (steamcmd)
@@ -353,7 +420,8 @@ static void session(int use_steamcmd)
 		}
 		if (steamcmd)
 		{
-			bridge.mcc_state = steamcmd->mcc_state();
+			for (index = 0; index < STEAM_TITLE_COUNT; index++)
+				bridge.title_state[index] = steamcmd->title_state(index);
 			bridge.sign_in = steamcmd_status == STEAM_BRIDGE_SIGN_IN || steamcmd->needs_sign_in();
 		}
 		pthread_mutex_unlock(&bridge_lock);
@@ -689,27 +757,31 @@ int steam_bridge_sign_in(void)
 	return 0;
 }
 
-int steam_bridge_install_mcc(void)
+int steam_bridge_install_title(int title)
 {
 	int asked = 0;
 
+	if (!steam_bridge_title(title) || !steam_bridge_title(title)->depot_count)
+		return 0;
 	pthread_mutex_lock(&bridge_lock);
 	if (bridge.status == STEAM_BRIDGE_READY && (bridge.connected & STEAMCMD_BIT) && !bridge.sign_in)
 	{
-		bridge.install_wanted = 1;
-		bridge.mcc_state = STEAM_BRIDGE_ITEM_QUEUED;
+		bridge.install_wanted = title + 1;
+		bridge.title_state[title] = STEAM_BRIDGE_ITEM_QUEUED;
 		asked = 1;
 	}
 	pthread_mutex_unlock(&bridge_lock);
 	return asked;
 }
 
-int steam_bridge_mcc_state(void)
+int steam_bridge_title_state(int title)
 {
 	int state;
 
+	if (title < 0 || title >= STEAM_TITLE_COUNT)
+		return STEAM_BRIDGE_ITEM_UNKNOWN;
 	pthread_mutex_lock(&bridge_lock);
-	state = bridge.mcc_state;
+	state = bridge.title_state[title];
 	pthread_mutex_unlock(&bridge_lock);
 	return state;
 }

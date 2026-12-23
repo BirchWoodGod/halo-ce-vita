@@ -1693,7 +1693,7 @@ and show their handle until their owner picks its capitals.
   later pulls those games in.)
 
 **Look-alikes.** The site and the game read names the same way
-(`lookalike_key` in puma, `identity_lookalike_key` in the game, checked
+(the site's lookalike key, `identity_lookalike_key` in the game, checked
 against the same vectors):
 1. Each character becomes the letter it looks like: A-Z as a-z; 0 o, 1 i,
    3 e, 4 a, 5 s, 7 t, 8 b; @ a, $ s, ! i, | i; the accented Latin letters

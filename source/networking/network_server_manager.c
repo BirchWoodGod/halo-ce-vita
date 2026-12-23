@@ -496,6 +496,9 @@ symbols in this file:
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
 #endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "map_share.h" /* port: map sharing's downloading machines (port/linux/game/map_share_host.c) */
 /* port: OpenCE's MCC admission holds (port/linux/game/network_distributed.c,
@@ -1013,8 +1016,9 @@ static long network_game_server_kicked_address_next;
 added no player this long after holds the lobby's countdown (a machine's
 player is asked for as it joins) */
 static unsigned long network_game_server_client_machine_join_times[MAXIMUM_NETWORK_MACHINE_COUNT];
-/* port: when each machine said its level was loaded (Shadowrun mode: its
-first frames, a slow GPU's pipelines made in them, are given longer) */
+/* port: when each machine said its level was loaded (Shadowrun, Halo 2
+and Halo 3 modes: its first frames, a slow GPU's pipelines made in them,
+are given longer) */
 static unsigned long network_game_server_client_machine_loaded_times[MAXIMUM_NETWORK_MACHINE_COUNT];
 #define NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE 60000UL
 /* port: a machine joining the game in progress, in its pregame screen:
@@ -3068,6 +3072,16 @@ boolean network_game_server_accept_client_machine_into_game(
 			return FALSE;
 		}
 #endif
+#ifdef HALO_HALO2
+		/* (and none in Halo 2 mode, which hosts no online games yet:
+		port/linux/game/halo2_mode.c) */
+		if (halo2_mode_active() && !network_game_server_client_machine_is_local(server, machine) &&
+			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && halo2_mode_remote_machine_refused((unsigned long)address.address.long_words[0]))
+		{
+			network_game_server_refusal_code = _rejection_code_game_is_closed;
+			return FALSE;
+		}
+#endif
 		/* (and not one the host banned: its address or hardware id in
 		bans.txt) */
 		/* (the host's own client, which connects from 127.0.0.1, never) */
@@ -3178,6 +3192,12 @@ boolean network_game_server_accept_client_machine_into_game(
 						struct network_game_server_client_machine *other = &server->client_machines[other_index];
 
 						if (other != machine &&
+							/* (not on this computer's loopback, 127/8: copies
+							of the game on the host's own computer, told
+							apart by their ports, network_game_server_get_
+							client_machine_at_datagram_source; nothing from
+							elsewhere has such an address) */
+							(address.address.long_words[0] >> 24) != 127 &&
 							network_game_server_client_machine_is_joined_to_game(server, other) &&
 							network_game_server_client_machine_addresses[other_index] == address.address.long_words[0] &&
 							!network_game_server_client_machine_is_local(server, other) &&
@@ -3298,7 +3318,7 @@ void network_game_server_client_machine_game_loading_complete(
 	}
 
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
-	/* port: (Shadowrun mode) when, for its first frames' grace */
+	/* port: (Shadowrun, Halo 2 and Halo 3 modes) when, for its first frames' grace */
 	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	if (!server->time_of_first_client_loading_completion)
 		server->time_of_first_client_loading_completion = system_milliseconds();
@@ -4311,6 +4331,9 @@ void network_game_server_late_joiner_loaded(
 	}
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
 	machine->last_heard_time = system_milliseconds();
+	/* port: (Shadowrun, Halo 2 and Halo 3 modes) when, for its first frames' grace, as a machine loaded in the
+	pregame has (else the slot's last machine's time, long past) */
+	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	network_event("machine #%d has loaded the game in progress", machine->machine_index);
 	/* (the host's game update every tick for its first second, which sets
 	its clock) */
@@ -4958,6 +4981,7 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 	struct network_game_server_datagram_port_move *move;
 	unsigned long now;
 	long candidate_count = 0;
+	long unproven_count = 0;
 	long index;
 	long i;
 
@@ -4975,6 +4999,11 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 		{
 			candidate_count++;
 			machine = candidate;
+			if (!network_game_server_client_machine_is_local(server, candidate) &&
+				!network_game_server_client_machine_datagram_ports[i])
+			{
+				unproven_count++;
+			}
 			if (network_game_server_client_machine_is_local(server, candidate))
 				local = candidate;
 			/* (of those with no port yet, the one proving this port,
@@ -5051,6 +5080,18 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 		move->moved_time = now;
 		move->moved = TRUE;
 		network_event("client machine #%d's datagrams moved to another port", machine->machine_index);
+	}
+	/* (two machines or more of one address with no port yet: only copies of
+	the game on the host's own computer, 127/8, which the join rule lets
+	share an address. Which of them a port is can't be told from its
+	updates, which carry no machine's mark, nor from its connection (whose
+	reliable port is another): one may take the other's port, and the two
+	then have each other's datagrams. Remote machines never share an
+	address: the join rule drops the earlier) */
+	if (unproven_count > 1)
+	{
+		network_event("client machine #%d's datagrams taken from port %d of %ld machines of one address with no port yet "
+			"(copies on this computer)", machine->machine_index, port, unproven_count);
 	}
 	network_game_server_client_machine_datagram_ports[index] = port;
 	move->noted_port_time = now;
@@ -5442,10 +5483,15 @@ static boolean network_game_server_client_machine_timed_out(
 	}
 	if (TEST_FLAG(machine->flags, _network_client_machine_level_loaded_bit))
 	{
-		/* port: (Shadowrun mode) a machine's first minute after it loaded:
-		silent up to a minute. Its first frames make the map's pipelines,
-		17 s on a software renderer, after it said it was loaded */
-		if (shadowrun_mode_active() &&
+		/* port: (Shadowrun mode; the Halo 2 and Halo 3 modes) a machine's
+		first minute after it loaded: silent up to a minute. Its first
+		frames make the map's pipelines, 17 s on a software renderer, after
+		it said it was loaded */
+		if ((shadowrun_mode_active()
+#ifdef HALO_HALO2
+			|| halo2_mode_active()
+#endif
+			) &&
 			system_milliseconds() - network_game_server_client_machine_loaded_times[machine->machine_index] <
 				NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE)
 		{
@@ -6317,6 +6363,16 @@ static boolean network_game_server_add_new_client(
 					a few, so that one machine does not take them all */
 					long waiting_count = 0;
 					long other_index;
+					/* port: the machines connected already (a game of this
+					machine alone takes its own, the first) */
+					long connected_count = 0;
+					extern boolean determinism_check_active(void);
+
+					for (other_index = 0; other_index < MAXIMUM_NETWORK_MACHINE_COUNT; other_index++)
+					{
+						if (server->client_machines[other_index].connection)
+							connected_count++;
+					}
 
 					for (other_index = 0;
 						other_index < MAXIMUM_NETWORK_MACHINE_COUNT &&
@@ -6337,6 +6393,19 @@ static boolean network_game_server_add_new_client(
 					{
 						network_event(
 							"remote system tried to join our server but we are not accepting remote connections: address= '%s'",
+							transport_address_to_string(&client_address));
+					}
+					/* port: a game of this machine alone - a local (split
+					screen) game, or a determinism check's - takes no machine
+					past its own. Loopback is let in for the machine's own
+					client, but another copy of the game on the same computer
+					came in that way too: a phantom player in a split screen
+					game, a player joined to a check's replay */
+					else if (connected_count > 0 &&
+						(!network_game_should_accept_remote_connections() || determinism_check_active()))
+					{
+						network_event(
+							"another machine tried to join a game of this machine alone: address= '%s'",
 							transport_address_to_string(&client_address));
 					}
 					else if (waiting_count >= MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS)

@@ -797,7 +797,7 @@ void render_interpolation_tick(void)
 #ifdef HALO_PORT_RAGDOLLS
 		/* (a dead body's ragdoll: its pose drawn, blended as any, the
 		game's kept: ragdolls.c) */
-		ragdolls_pose(iterator.index, record->nodes + record->latest * record->node_capacity, node_count);
+		ragdolls_pose(iterator.index, record->nodes + record->latest * record->node_capacity, node_count); HALO2({ boolean ragdolls_props_pose_override(long, real_matrix4x3 *, short); /* port: a Halo 2 level's swinging prop's pose (ragdolls_props.c) */ ragdolls_props_pose_override(iterator.index, record->nodes + record->latest * record->node_capacity, node_count); })
 #endif
 #ifndef HALO_CONSOLE_NO_SMOOTH_FUNCTIONS
 		memcpy(
