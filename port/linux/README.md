@@ -241,14 +241,32 @@ pack's folder name without `maps_`:
 
 Pictures are cut to the banner's shape, never stretched, and read where
 they are each run. You can make your own or use community art (from
-SteamGridDB, for example); Chupathingy never comes with, downloads or hosts
-any, so you have to download it and put it in the folder yourself. A title played from MCC's own files in a Steam
+SteamGridDB, for example); Chupathingy never comes with or hosts any. A
+title played from MCC's own files in a Steam
 library (Halo 2 and Halo 3 from your MCC install) with no picture of yours
 shows the art Steam's library already keeps for MCC on your computer, read
 in place from Steam's `appcache/librarycache` (its library hero for the
 wide banner, its header for the small one). Nothing is copied or downloaded
 for it. Titles played from your own Xbox files never use Steam's art. The
 title played last is kept in the save folder's `launcher_last_played.txt`.
+
+GET ART fetches a title's banners from SteamGridDB with your own API key.
+It is off until you add a key:
+
+1. Sign in at SteamGridDB and make an API key in your preferences.
+2. Copy the key, then pick STEAMGRIDDB KEY in the setup screen's SETTINGS
+   (DISPLAY tab, with GAME LIST on Shelf) and press A to paste it. The key
+   is kept in the save folder's `steamgriddb_key`, readable by you alone,
+   and is shown only by its last four letters. Y there forgets it.
+
+With a key, Y on the shelf is GET ART for Halo, Halo CE+ Xbox, Halo 2,
+Halo 3, Stubbs and SPV3. GET ART FROM STEAMGRIDDB asks SteamGridDB for the
+title's top banner and hero (no adult, joke or flashing art) and saves them
+in `banners` as `<id>` and `<id>_hero`. A picture already there is never
+replaced: delete it to get SteamGridDB's instead. Only the title's
+SteamGridDB game number and your key go to SteamGridDB; nothing about you
+is sent. The art is made by SteamGridDB's community and stays on your
+computer.
 
 Stubbs mode is in the Play section too, for testing, when an `assets_stubbs/maps/`
 folder beside `assets_halo` holds your own Stubbs the Zombie Xbox maps (no game
