@@ -1463,7 +1463,7 @@ H2_ALIGN static float h3fx_function_middle(struct h3fxt_function const *read, fl
 at once, spread over where they are born and drift to. steady: a stream of them, a loop's or one longer than their lives -
 the grav lift's flame, the regenerator's haze -, there to be looked at: as much light as they add to in Halo 3 (the root of
 n lights, not n roots). A burst's keep more of theirs */
-H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean steady)
+H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean steady, float thin)
 {
 	float life = h3fx_function_middle(&e->life, 1.0f), size = h3fx_function_middle(&e->size, 1.0f), over;
 	float alive = h3fx_function_middle(&e->start, 0.0f) + h3fx_function_middle(&e->rate, 0.0f) * life;
@@ -1471,6 +1471,19 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean st
 
 	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
 		return 1.0f;
+	/* (thin, one drawn along its direction - a ray, a spark -: its width a share of its length. Rays fanned out from one
+	place lie over one another only where they start: what they cover over one another is their width against the
+	fan's spread at their middle, not their length. The spike grenade's 15 light spikes, 0.6 long and an eighth of that
+	wide in a 15 degree cone, were dimmed to 0.41 as if they lay one on another; the original's rays are each bright.
+	HALO_H3_FX_CROWD_THIN=0: by their length, as before) */
+	if (thin > 0.0f && thin < 1.0f && h3fx_knob("HALO_H3_FX_CROWD_THIN"))
+	{
+		float cone = h3fx_function_middle(&e->angle, 0.0f) * 3.14159265f / 180.0f;
+		float fan = size * sinf(cone < 3.14159265f ? cone : 3.14159265f) + h3fx_function_middle(&e->radius, 0.0f);
+
+		spread = size * thin + (fan > spread - size ? fan : spread - size);
+		size *= thin;
+	}
 	/* (a stream one way is a line of them, not a disc) */
 	over = alive * (size / spread) * (steady && h3fx_function_middle(&e->angle, 0.0f) < 20.0f ? 1.0f : size / spread);
 	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / h3fx_added_power() : -1.0f / 3.0f) : 1.0f;
@@ -1732,8 +1745,30 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		{
 			boolean loops = e->loop_start != NONE && event_index >= e->loop_start;
 
+			float thin = 0.0f;
+
+			/* (one drawn along its direction: its base map's first image's width over its length - an upright one, authored
+			standing, is as long as it is high) */
+			if (read_particle.billboard == 2)
+			{
+				long bm = h3fx_parameter_bitmap(p.address, "base_map"), count = 0;
+				unsigned long images = 0;
+				struct h3_cache_tag bt;
+
+				if (bm != NONE && h3_cache_tag_get(cache, bm, &bt) && bt.address &&
+					h3_cache_block(cache, bt.address + H3FXT_BITM_IMAGES, H3FXT_BITM_IMAGE_SIZE, &count, &images) && count > 0)
+				{
+					float w = (float)h3_cache_read16(cache, images + 4), h = (float)h3_cache_read16(cache, images + 6);
+
+					if (w > 0.0f && h > 0.0f)
+						thin = (read_particle.appearance & (1UL << 5)) ? w / h : h / w;
+				}
+			}
 			crowd = h3fx_crowd_share(&read_emitter, h3fx_knob("HALO_H3_FX_STEADY") && !h3fx_contrails_ribbons &&
-				h3fx_function_middle(&read_emitter.start, 0.0f) < 1.0f && (loops || event_duration > 2.0f * h3fx_function_middle(&read_emitter.life, 1.0f)));
+				h3fx_function_middle(&read_emitter.start, 0.0f) < 1.0f && (loops || event_duration > 2.0f * h3fx_function_middle(&read_emitter.life, 1.0f)),
+				thin);
+			if (h3fx.debug && thin > 0.0f)
+				platform_log("h3 effects: crowd share of %s: %.2f (thin %.3f)", m->name, crowd, thin);
 		}
 		for (c = 0; c < 3; c++)
 			most[c] *= crowd;
