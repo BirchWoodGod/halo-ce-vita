@@ -565,8 +565,28 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 	d = magnitude3d(&to);
 	if (!(cone > 0.0f) || cone >= 3.14f || d < 0.05f)
 		return radius > 0.0f && d > radius ? 1.0e30f : d;
-	f = magnitude3d(&facing);
-	c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+	/* (the cone on the level: the unit's middle stands ~0.7 above its feet,
+	so above an entry marker at the feet's height - the Elephant's driver
+	entry on its deck - the line to it was tipped ~35 deg up and outside the
+	25-deg cone from every spot within the radius. The radius stays the
+	distance in space. HALO_H3_SEAT_CONE_LEVEL=0: in space, as before) */
+	{
+		static int level = -1;
+
+		if (level < 0)
+			level = !(getenv("HALO_H3_SEAT_CONE_LEVEL") && !atoi(getenv("HALO_H3_SEAT_CONE_LEVEL")));
+		if (level)
+		{
+			real flat = sqrtf(to.i * to.i + to.j * to.j), facing_flat = sqrtf(facing.i * facing.i + facing.j * facing.j);
+
+			c = flat < 0.05f || facing_flat < 0.01f ? 1.0f : (to.i * facing.i + to.j * facing.j) / (flat * facing_flat);
+		}
+		else
+		{
+			f = magnitude3d(&facing);
+			c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+		}
+	}
 	{
 		/* (HALO_H3_SEAT_LOG=2: a player's tests, once a second a seat) */
 		static long last[64];
