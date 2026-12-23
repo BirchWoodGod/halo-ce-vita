@@ -402,6 +402,25 @@ H3_ALIGN static void h3cube_make(struct build *build)
 
 			if (!atlas)
 				continue;
+			/* (a cube whose mean radiance - rgb x alpha x 256 - is far above any level's: a read from the wrong place in
+			its resource. The second cube of each pair in Last Resort's shared resources (64 a side, the 360's files) reads
+			so, about 40 against its neighbours' 1, and every object near one - the Mongooses at the beach - reflected
+			saturated gold. Such a cube is left out, and its points with it: the objects take the nearest cube that read
+			well. The pair's true place in the resource is open) */
+			{
+				double sum = 0.0;
+				long n = 6L * side * side, q;
+
+				for (q = 0; q < n; q++)
+					sum += (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 3] / 255.0) * 256.0;
+				if (n > 0 && sum / (double)n > 16.0)
+				{
+					platform_log("h3 cube: %s cube %ld left out: mean radiance %.1f, not a cube's", h3_cache_tag_name(cache, tag), k,
+						sum / (double)n);
+					free(atlas);
+					continue;
+				}
+			}
 			/* (logged: each face's mean radiance - rgb x alpha x 256, the codes through a 2.2 power for the log only) */
 			if (getenv("HALO_H3_OBJ8_LOG") && k < 4)
 			{
