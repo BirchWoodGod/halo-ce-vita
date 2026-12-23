@@ -1441,7 +1441,7 @@ static void process_rendered_objects(
 }
 
 #ifdef HALO_HALO2
-/* port (Halo 2 mode, menu round 3): one object drawn alone, through its own
+/* port (Halo 2 mode): one object drawn alone, through its own
 camera, over the frame drawn so far - nothing cleared but the depth - for
 Halo 2's APPEARANCE screen's turning player model (port/linux/game/halo2/
 h2_menu.c h2_menu_model_render). A window of its own: the camera's

@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked MDP-n here are
+/* Not yet confirmed against the original game: the rules noted here are
 listed, with how each could be observed, at the top of h2_medals_protocol.c. */
 
 /*
@@ -13,7 +13,7 @@ in the distributed netcode's messages (never on the crossplay wire).
 
 The medals are Halo 2's own 24 (the maps' medal event names and
 published rules, h2_medals.c), in the order the postgame carnage report
-names them (MDP-1): the chains of
+names them: the chains of
 2..7+, sniper, collision, bash, stealth, vehicle destroyed, vehicle boarded,
 plasma stick, the sprees of 5, 10, 15, 20 and 25, flag grab, flag carrier
 kill, flag return, bomb plant, bomb carrier kill, bomb defused.
@@ -77,7 +77,7 @@ struct h2_medal_record
 {
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint16_t best_spree;
-	/* (menu round 4: was padding) the kills made by a shot to the head -
+	/* (was padding) the kills made by a shot to the head -
 	the report's HIT STATS Head Shots */
 	uint16_t head_shots;
 	uint32_t life_ticks;
@@ -95,7 +95,7 @@ struct h2_medals_net_entry
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
-	/* (version 2, menu round 4) the head shots, and two bytes of 0 */
+	/* (version 2) the head shots, and two bytes of 0 */
 	uint16_t head_shots;
 	uint16_t reserved;
 };

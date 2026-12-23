@@ -3918,7 +3918,7 @@ boolean pc_menu_button_key_cap(
 	if (button < 0 && pc_menu_start_prompt(bitmap_tag_index, x1, y1, alpha))
 		return TRUE;
 #ifdef HALO_HALO2
-	/* (Halo 2 mode, menu round 2: Halo 2's lobby over this engine's - its own
+	/* (Halo 2 mode: Halo 2's lobby over this engine's - its own
 	button key says the pad's buttons, so this lobby's prompts are drawn
 	over it only as the keyboard's key caps, while a keyboard is in use) */
 	{

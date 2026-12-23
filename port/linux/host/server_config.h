@@ -381,6 +381,9 @@ enum
 	ce_welcome and opence_welcome_text in its place for theirs when set
 	(port/linux/game/chat.h): off unless set */
 	SERVER_SETTING_WELCOME_EVERYONE,
+	/* the chat repeats the announcer's multi-kills and sprees
+	(port/linux/game/chat.h): off unless set, as retail had none */
+	SERVER_SETTING_CHAT_ANNOUNCER,
 	/* each join kept in join_history.txt, with the machine's hardware id
 	and address (server_joins.h): off unless set; and how many days a line
 	is kept */

@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked MRD-n here were
+/* Not yet confirmed against the original game. The rule below was
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  MRD-1 a biped's jump keeps its ground's velocity. Observe: a player
+this port on the retail maps.
+  A biped's jump keeps its ground's velocity. Observe: a player
         jumping on 03b's walking Scarab in MCC: where he lands. */
 
 /*
@@ -19,7 +19,7 @@ elevators: the windmill's blades turn about their hub, the house gate's
 flaps fall open about their hinges. A biped on them was only pushed by
 their collision as it swept through him - lifted a little, then left
 behind, the blade passing through him, or pushed down through the floor
-the blades turn into (the owner's Vita: "he clips through and falls
+the blades turn into (on the Vita: "he clips through and falls
 through the map").
 
 Here a biped standing on a machine's surface (its physics' contact, the
@@ -36,7 +36,7 @@ street and under the bridges (h2_cinematics.c), its collision node by node
 (h2_objanim.c), and a player who drops onto its deck, or the Elites placed
 there, ride it. A rider that leaves - a jump, a step off its edge - keeps
 the machine's last move as its velocity, as Halo 2's jump keeps its
-ground's (MRD-1).
+ground's (not yet confirmed).
 
 A converted Halo 2 level only (h2_shadows_level); HALO_H2_MACHINE_RIDE=0
 turns it off.
@@ -99,7 +99,7 @@ static struct
 	short ticks;
 	/* (the machine's move under it this tick: kept by a rider that leaves -
 	jumps, steps off -, as Halo 2's biped keeps its ground's velocity,
-	MRD-1) */
+	not yet confirmed) */
 	real_vector3d carried;
 } riders[MAXIMUM_RIDERS];
 /* (perf/ce-floor-2) a rider was ever taken on: until then every biped's
@@ -235,7 +235,7 @@ void h2_machine_rider_no_contact(
 		{
 			/* (off the machine: its last move kept in the biped's velocity -
 			Halo 2's jump adds its ground's velocity to the jump's
-			(MRD-1), so a player jumping on the
+			(not yet confirmed), so a player jumping on the
 			walking Scarab lands where he took off; this engine's velocities
 			are a tick's) */
 			velocity->i += riders[k].carried.i;
@@ -560,16 +560,16 @@ void h2_machine_outside_note(
 	}
 	if (free_slot == NONE)
 	{
-		/* (h2-build4: a Halo 2 level keeps the 64 it had before Halo 3's
-		levels needed more - h2-01b-blast parted from the Halo 2 builds at
+		/* (a Halo 2 level keeps the 64 it had before Halo 3's
+		levels needed more - a replay on 01b parted from the earlier builds at
 		tick 1498 with 256; HALO_H2_OUTSIDE_256=1: 256 there too) */
-		static int outside_256 = -1;  /* (h2-build5, audit M-5: read once) */
+		static int outside_256 = -1;  /* (read once) */
 
 		if (outside_256 < 0)
 			outside_256 = getenv("HALO_H2_OUTSIDE_256") && atoi(getenv("HALO_H2_OUTSIDE_256"));
 		if (count >= MAXIMUM_OUTSIDE || (count >= 64 && !h3_scenario_level() && !outside_256))
 		{
-			/* (HALO_H2_OUTSIDE_LOG: each object left out past the limit, once - the audit's M-5 list) */
+			/* (HALO_H2_OUTSIDE_LOG: each object left out past the limit, once) */
 			static long dropped[128];
 			static int dropped_count;
 			int d;

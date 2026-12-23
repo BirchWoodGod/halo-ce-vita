@@ -176,6 +176,10 @@ static const struct command_permission command_permissions[] =
 	{ "sv_mod_list", CONTROL_PERMISSION_ROLES, 0, 0 },
 	{ "sv_mod_add", CONTROL_PERMISSION_ROLES, 1, 0 },
 	{ "sv_mod_remove", CONTROL_PERMISSION_ROLES, 1, 0 },
+	/* (an OP acts with a moderator's role: making one is a role's change) */
+	{ "sv_op", CONTROL_PERMISSION_ROLES, 1, 0 },
+	{ "sv_deop", CONTROL_PERMISSION_ROLES, 1, 0 },
+	{ "sv_ops", CONTROL_PERMISSION_ROLES, 0, 0 },
 	{ "sv_link", CONTROL_PERMISSION_ROLES, 1, 0 },
 	{ "sv_unlink", CONTROL_PERMISSION_ROLES, 1, 0 },
 	{ "sv_link_status", CONTROL_PERMISSION_VIEW, 0, 0 },

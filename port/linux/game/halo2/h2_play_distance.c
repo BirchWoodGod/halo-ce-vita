@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PLD-n here were
+/* Not yet confirmed against the original game. The rule (1) here was
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  PLD-1 the effect play distances: an impact effect (a projectile's material
+this port on the retail maps.
+  (1)   the effect play distances: an impact effect (a projectile's material
         effects, not its detonations) is made within the always distance,
         not past the never distance, and between them only in a cluster
         visible last frame; no distances, no cluster or a cinematic playing:
@@ -17,7 +17,7 @@ H2_PLAY_DISTANCE.C
 (port) Halo 2's effect play distances, for a Halo 2 level's projectile
 impacts. Halo 2's effect tag has an "always play distance" and a "never
 play distance" (MCC cache 0x28 and 0x2C; the converter keeps them in this
-engine's effect, h2_effects.c: unused00c[0] and [1]). Halo 2 asks (PLD-1),
+engine's effect, h2_effects.c: unused00c[0] and [1]). Halo 2 asks (rule 1 above),
 before it makes an effect whose creation data carries a collision (a
 projectile's impact material effects - not its detonation effects):
 - no definition, no collision, its location in no cluster, or a cinematic
@@ -254,7 +254,7 @@ boolean h2_play_distance_allows(
 /* whether a particle of a Halo 2 effect's emitter is made at point. Halo 2
 multiplies an emitter's rate by its particle system's distance fade (0 to
 its near distance, up to 1 over the near range, down to 0 over the range
-before its far distance; Kirk's halo2-decompiled, 0x249bb0): here each
+before its far distance; Kirk's halo2-decompiled): here each
 particle has the fade's chance of being made, the nearest local camera's.
 mark and distances are the effect's particles entry's unused078 and
 unused0d0: no mark (Halo CE's effects) or no far distance, always. The

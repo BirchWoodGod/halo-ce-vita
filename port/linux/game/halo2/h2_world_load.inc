@@ -540,9 +540,9 @@ long h2_world_triangles_near(float const center[3], float radius,
 	return given;
 }
 
-/* (object_lights.c, h2/render-accuracy) the highest of the world's solid
+/* (object_lights.c) the highest of the world's solid
 render triangles under point, within depth below it - Halo 2's object light
-ray's hit (its structure's and its instances' surfaces alike: LIT-2,
+ray's hit (its structure's and its instances' surfaces alike:
 h2_lighting.c) -: its height,
 lightmap atlas, corners' vertices (compressed environment vertices, 32 bytes)
 and lightmap vertices (8), the point's place in it (s, t: point = v0 + s (v1
@@ -913,7 +913,7 @@ H2_ALIGN static boolean world_gather_pass(struct build *build)
 
 			WORLD_PART_TIMED(1, page = page_place(build, read16(info), (signed char)info[2]));
 		}
-		/* (h2/render-accuracy: no page of its own - Halo 2 lights it per
+		/* (no page of its own - Halo 2 lights it per
 		vertex, lightmap_pervertex: its bucket's baked colours. Here their
 		mean, one patch an instance (quantized to 8 levels a channel step,
 		page_of_cluster_light's 256 patches) - a visual approximation of
@@ -2009,7 +2009,7 @@ H2_ALIGN static void world_load_body(char const *maps_directory, char const *nam
 					ids.fog = ids.fogs[0];
 			}
 			ids.shader_id = world_shader_id;
-			/* (h2/render-accuracy: its runtime decals - the signs, arrows,
+			/* (its runtime decals - the signs, arrows,
 			warning labels Halo 2 makes as their clusters come into view,
 			structure_runtime_decals.c - written by bsp_write only with the
 			scenario's decal palette counted; the level file's own scenario

@@ -300,6 +300,9 @@ int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
 boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
+/* (port: network_distributed.c's) whether a client's message on its stream
+is one the host takes at the round's carnage report (postgame): a chat line */
+boolean network_distributed_postgame_message(void const *message, word size);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 boolean network_distributed_mcc_admission_message(long machine_index, void const *message, word size);
 /* (the host's budget for a client machine's lobby messages) */
@@ -1881,10 +1884,13 @@ boolean network_game_server_handle_client_message(
 					}
 				}
 				/* (in game, from a machine that has loaded it, as a datagram
-				is: else dropped) */
+				is; and at the round's carnage report, its chat line alone,
+				an OpenCE player's: else dropped) */
 				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
-					network_game_server_get_state(server, NULL) == _network_game_server_state_ingame &&
-					network_game_server_client_machine_is_loaded(server, machine))
+					network_game_server_client_machine_is_loaded(server, machine) &&
+					(network_game_server_get_state(server, NULL) == _network_game_server_state_ingame ||
+						(network_game_server_get_state(server, NULL) == _network_game_server_state_postgame &&
+							network_distributed_postgame_message(message, message_buffer_size))))
 				{
 					long machine_index;
 
@@ -1996,6 +2002,13 @@ boolean network_game_server_handle_datagram(
 								network_event("failed to decode a message_client_broadcast_game_search packet");
 							}
 						}
+						break;
+
+					/* port: OpenCE's roster preview of a game under way, a page of
+					its players for a client of theirs that heard it advertised
+					(opence_wire.h); nothing is joined or kept */
+					case OPENCE_WIRE_PREVIEW_REQUEST:
+						opence_wire_preview_answer(server, source_address, message, datagram_size + (short)sizeof(word));
 						break;
 
 					case _message_client_ping:
@@ -2324,7 +2337,8 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			}
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
 				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
-				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(), opence_wire_host_lobby_status());
+				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(),
+					opence_wire_host_lobby_status() || opence_wire_host_answers_previews());
 #ifdef HALO_GAME_BROWSER
 			/* (and a dedicated server's flag, version 39's, which released
 			Delta clients read as Delta's; the game's kind, 0; and while this

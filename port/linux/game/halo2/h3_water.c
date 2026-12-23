@@ -4,7 +4,7 @@ H3_WATER.C
 port: Halo 3's water volumes on a Halo 3 level (h3_water.h).
 
 What the map has (the structure design tag, sddt, each structure BSP
-reference's 0x10; Assembly's Halo 3 plugin, checked on the owner's
+reference's 0x10; Assembly's Halo 3 plugin, checked on the retail
 riverworld.map): water groups (0x28, a name each), water instances (0x34,
 0x2C bytes: 0 group, 4 flow direction, 0x10 angle, 0x14 planes of 16 bytes,
 0x20 debug triangles of 0x24) and a MOPP code over them (0x1C, Havok's: not
@@ -326,7 +326,7 @@ static boolean h3_water_splashes_on(void)
 (h3_fx_tags.c) under the water's rules (H3FXT_RULES_WATER) - its fraction
 not held to 0..1, the output modifier, a colour from its first to its last,
 the constant when there is no data, an input past the inputs 0 (the range
-0.5); each needed for its splashes to stay as they were (round 17) */
+0.5); each needed for its splashes to stay as they were */
 float h3_water_function_value(
 	struct h3_water_function const *f,
 	float const *inputs,
