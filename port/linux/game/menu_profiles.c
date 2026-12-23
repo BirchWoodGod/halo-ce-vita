@@ -51,6 +51,7 @@ choice.
 #include "halo_menu_screens.h"
 #include "../src/controller_layout.h"
 #include "menu_profile_cards.h"
+#include "halo_delta_mark.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -581,6 +582,94 @@ static void spartan_render(
 		box->x0, box->y0, box->x1 - box->x0, box->y1 - box->y0, COLOR_WHITE);
 }
 
+/* the Delta mark (halo_delta_mark.h's triangle, the verified names' mark)
+in a soft glow of the menus' blue, as the menus' DELTA is drawn: MARK_SIZE
+pixels square, the mark MARK_HEIGHT high in its middle. Two looks: lit (the
+row chosen: white, its glow brighter) and not, made the first time */
+enum
+{
+	MARK_SIZE = 128,
+	MARK_HEIGHT = 56,
+	MARK_GLOW = 9,
+	MARK_ART_KEY = 0x44454C54
+};
+
+static unsigned char *delta_mark_pixels(
+	boolean lit)
+{
+	static unsigned char pixels[2][MARK_SIZE * MARK_SIZE * 4];
+	static boolean made[2];
+	static unsigned char coverage[MARK_SIZE * MARK_SIZE];
+	static float glow[2][MARK_SIZE * MARK_SIZE];
+	unsigned int mark = lit ? 0xFFFFFF : 0x9FD2FF, halo = 0x3D8BFF;
+	float strength = lit ? 1.0f : 0.55f;
+	int width = halo_delta_mark_width(MARK_HEIGHT), x, y, pass, i;
+
+	if (made[lit])
+		return pixels[lit];
+	memset(coverage, 0, sizeof(coverage));
+	halo_delta_mark_draw(coverage + (MARK_SIZE - MARK_HEIGHT) / 2 * MARK_SIZE + (MARK_SIZE - width) / 2, width,
+		MARK_HEIGHT, MARK_SIZE);
+	/* (the glow: the mark blurred, a box blur three times each way) */
+	for (i = 0; i < MARK_SIZE * MARK_SIZE; i++)
+		glow[0][i] = coverage[i] / 255.0f;
+	for (pass = 0; pass < 6; pass++)
+	{
+		float const *from = glow[pass & 1];
+		float *to = glow[!(pass & 1)];
+		int across = pass < 3;
+
+		for (y = 0; y < MARK_SIZE; y++)
+		for (x = 0; x < MARK_SIZE; x++)
+		{
+			float sum = 0.0f;
+			int step;
+
+			for (step = -MARK_GLOW; step <= MARK_GLOW; step++)
+			{
+				int u = across ? x + step : x, v = across ? y : y + step;
+
+				if (u >= 0 && v >= 0 && u < MARK_SIZE && v < MARK_SIZE)
+					sum += from[v * MARK_SIZE + u];
+			}
+			to[y * MARK_SIZE + x] = sum / (2 * MARK_GLOW + 1);
+		}
+	}
+	/* (the mark over its glow: straight alpha) */
+	for (i = 0; i < MARK_SIZE * MARK_SIZE; i++)
+	{
+		float m = coverage[i] / 255.0f, g = glow[0][i] * 2.2f * strength, alpha;
+		int channel;
+
+		if (g > 1.0f)
+			g = 1.0f;
+		alpha = m + g * (1.0f - m);
+		for (channel = 0; channel < 3; channel++)
+		{
+			int shift = 16 - 8 * channel;
+			float value = alpha > 0.0f ? (((mark >> shift) & 0xFF) * m + ((halo >> shift) & 0xFF) * g * (1.0f - m)) / alpha : 0.0f;
+
+			pixels[lit][i * 4 + channel] = (unsigned char)(value > 255.0f ? 255.0f : value + 0.5f);
+		}
+		pixels[lit][i * 4 + 3] = (unsigned char)(alpha * 255.0f + 0.5f);
+	}
+	made[lit] = TRUE;
+	return pixels[lit];
+}
+
+/* the Delta mark, height high, its middle at x, y */
+static void delta_mark_render(
+	float x,
+	float y,
+	float height,
+	boolean lit)
+{
+	float size = height * MARK_SIZE / MARK_HEIGHT;
+
+	ui_overlay_art(MARK_ART_KEY + lit, delta_mark_pixels(lit), MARK_SIZE, MARK_SIZE, x - size / 2.0f, y - size / 2.0f,
+		size, size, COLOR_WHITE);
+}
+
 /* the panel's Spartan, whole, in its box (as tall as the panel leaves it) */
 static void panel_spartan(
 	short color,
@@ -653,15 +742,25 @@ static void card_render(
 	{
 		float y;
 
-		/* (its rows under player 1's Spartan, each a label at the left and
-		its value at the right) */
+		/* (its rows under the Delta mark, each a label at the left and its
+		value at the right) */
 		for (row = 0; row < card.delta_rows && row < PROFILE_PANEL_DATA; row++)
 			lines[row] = 1;
 		profile_card_panel_layout(lines, FALSE, &panel);
 		card_text(LARGE_FONT, &panel.title, UI_ALIGN_CENTER, FALSE, COLOR_TEXT, card.delta_title[0] ? card.delta_title :
 			"DELTA");
-		if (card.color != NONE)
-			panel_spartan(card.color, &panel);
+		{
+			struct profile_card_box box;
+			float height = panel.picture.y1 - panel.picture.y0;
+
+			/* (the mark large, in the Spartan's place) */
+			profile_card_panel_box(&box);
+			if (height > 0.0f)
+			{
+				delta_mark_render((box.x0 + box.x1) / 2.0f, (panel.picture.y0 + panel.picture.y1) / 2.0f,
+					MIN(height * 0.6f, 64.0f), TRUE);
+			}
+		}
 		y = panel.picture.y1 + 6.0f;
 		for (row = 0; row < card.delta_rows; row++)
 		{
@@ -704,7 +803,9 @@ static void row_render(
 		menu_screens_panel_plasma(card.x0 + 2.0f, card.y0 + 2.0f, panel.x0 - card.x0 + 0.5f, card.y1 - card.y0 - 4.0f);
 	}
 	profile_card_portrait(&card, empty, &picture, &source, &text);
-	if (color != NONE || empty)
+	if (pc_menu_profiles_row_kind(item) == _menu_profile_row_delta)
+		delta_mark_render((picture.x0 + picture.x1) / 2.0f, (picture.y0 + picture.y1) / 2.0f, 34.0f, lit);
+	else if (color != NONE || empty)
 		spartan_render(empty ? SPARTAN_EMPTY : color, &source, &picture);
 	pc_menu_profiles_row(item, name, sizeof(name));
 	/* (the name in the middle of the card's height) */
