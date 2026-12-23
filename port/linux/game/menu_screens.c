@@ -1458,10 +1458,19 @@ static void row_target(
 	short index,
 	float y)
 {
+	struct screen const *screen = screen_now();
 	struct row_looks looks;
+	float middle;
 
-	if (row_looks_get(screen_now()->row_widget, &looks))
-		add_target(ROWS_X + looks.row.x0, y + looks.row.y0, ROWS_X + looks.row.x1, y + looks.row.y1, index, NONE);
+	if (!row_looks_get(screen->row_widget, &looks))
+		return;
+	/* (each row's own band, as high as the rows are apart and centered on
+	its picture: the pictures are taller than that on VIDEO SETUP, 28 high
+	24 apart, and where two overlapped the pointer flipped between them;
+	rows further apart than they are high leave no gap between them) */
+	middle = y + (looks.row.y0 + looks.row.y1) * 0.5f;
+	add_target(ROWS_X + looks.row.x0, middle - screen->spacing * 0.5f, ROWS_X + looks.row.x1,
+		middle + screen->spacing * 0.5f, index, NONE);
 }
 
 /* the help line of the row chosen, in the page's help widget (wrapped at
@@ -1996,13 +2005,18 @@ void menu_screens_pointer(
 		{
 			struct target const *target = &menu_screens.targets[index];
 
-			if (target->row != NONE && pointer->x >= target->x0 && pointer->x < target->x1 && pointer->y >= target->y0 &&
-				pointer->y < target->y1 && menu_screens.row[menu_screens.page] != target->row)
+			if (target->row == NONE || pointer->x < target->x0 || pointer->x >= target->x1 || pointer->y < target->y0 ||
+				pointer->y >= target->y1)
+			{
+				continue;
+			}
+			/* (the row under the pointer, the one chosen already or not) */
+			if (menu_screens.row[menu_screens.page] != target->row)
 			{
 				menu_screens.row[menu_screens.page] = target->row;
 				ui_play_audio_feedback_sound(SOUND_CURSOR);
-				break;
 			}
+			break;
 		}
 	}
 	if (!pointer->left_clicks)
