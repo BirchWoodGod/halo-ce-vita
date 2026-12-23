@@ -20,10 +20,15 @@ assets_halo/
 assets_stubbs/
   maps/        Stubbs the Zombie's Xbox maps
 assets_shadowrun/  Shadowrun's maps (also assets_shadowrun_2005 and assets_shadowrun_r6)
-maps_halo2/    Halo 2: MCC's halo2/h2_maps_win64_dx11, or the Xbox game's maps
-maps_halo3/    Halo 3: MCC's halo3/maps, or the Xbox 360 game's maps
+maps_halo2_mcc/      Halo 2 (MCC): MCC's halo2/h2_maps_win64_dx11
+maps_halo2_xbox/     Halo 2 (Xbox): the Xbox game's maps
+maps_halo3_mcc/      Halo 3 (MCC): MCC's halo3/maps, with its info folder
+maps_halo3_xbox360/  Halo 3 (Xbox 360): the Xbox 360 game's maps
 maps_ark/      the older --ark test build of Project Ark
 ```
+
+An older `maps_halo2` or `maps_halo3` folder is moved into the right one of
+these at start, by what is in it, and a link is left at its old name.
 
 Stubbs and Shadowrun have pages of their own: [stubbs.md](stubbs.md) and
 [shadowrun.md](shadowrun.md). Halo 2 and Halo 3 are on [halo2.md](halo2.md).

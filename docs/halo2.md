@@ -12,14 +12,18 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 1. Have Halo 2 in MCC on Steam, or copy MCC's
    `halo2/h2_maps_win64_dx11` folder beside `maps` and name it
-   `maps_halo2`. The original Xbox game's maps folder works there too. The
+   `maps_halo2_mcc`. The original Xbox game's maps go in `maps_halo2_xbox`.
+   An older `maps_halo2` folder is moved into the right one at start. The
    game reads the files where they are and never copies or changes them.
    MCC's maps need `shared.map`, `textures.dat` and the sound banks beside
    them. With MCC on Steam, the setup screen's **Maps** page can also get
    Halo 2's files from your MCC.
-2. In the setup screen, **Play** lists **Halo 2 (Beta)** once the files are
-   found. `--mode halo2` and `launcher.mode = "halo2"` start it too,
-   as they start the packs.
+2. In the setup screen, **Play** lists **Halo 2 (MCC)** and **Halo 2
+   (Xbox)**, each once its files are found. `--mode halo2_mcc` or
+   `--mode halo2_xbox` start one, as they start the packs; a bare
+   `--mode halo2` or `launcher.mode = "halo2"` plays the set in the data
+   folder, MCC's first. A listed game on your other set joins by switching
+   to that pick.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all
@@ -86,10 +90,12 @@ multiplayer.
 Halo 3 is a mode the same way, from the same units:
 
 1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
-   `info` folder) beside `maps` and name it `maps_halo3`.
-2. **Play** lists **Halo 3 (Beta)** once the files are found (`--mode
-   halo3`, `launcher.mode = "halo3"`). The Xbox 360 game's maps
-   work in `maps_halo3` too.
+   `info` folder) beside `maps` and name it `maps_halo3_mcc`. The Xbox 360
+   game's maps go in `maps_halo3_xbox360`.
+2. **Play** lists **Halo 3 (MCC)** and **Halo 3 (Xbox 360)**, each once its
+   files are found (`--mode halo3_mcc`, `--mode halo3_xbox360`; a bare
+   `halo3` plays the set in the data folder first). The Xbox 360 pick
+   never reads MCC's install.
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
    the campaign, custom games and Forge lobbies and its settings.
    Matchmaking and Theater are left off. Custom games host and join
