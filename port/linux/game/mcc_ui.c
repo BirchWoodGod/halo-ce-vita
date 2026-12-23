@@ -7,6 +7,7 @@
 #endif
 #if !defined(HALO_MCC) || HALO_MCC /* Halo MCC maps (halo_port_features.h, above): a console builds this to nothing */
 #include "cseries.h"
+#include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -30,6 +31,7 @@
 #include "mcc_ui_network.h"
 #include "mcc_ui_teams.h"
 #include "network_coop.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Only the public prefix shared by every widget is needed here. */
@@ -90,8 +92,12 @@ static boolean mcc_ui_settings_begin(short controller)
     long index;
     boolean fallback = FALSE;
     struct player_profile *profile;
-    if (controller < 0 || controller >= 4 || local_player_count() != 1 ||
-        player_ui_get_edit_player_profile() || player_ui_get_edit_playlist_profile()) return FALSE;
+    if (controller < 0 || controller >= 4 || local_player_count() != 1) return FALSE;
+    /* With one local player nothing else can be editing here. An editor still
+     * open is left over from an earlier map's Settings, closed by the pause
+     * button or the game's end rather than by its OK or CANCEL. */
+    if (player_ui_get_edit_player_profile() || player_ui_get_edit_playlist_profile())
+        player_ui_end_editing_profile();
     mcc_settings_controller = NONE;
     index = player_ui_get_active_player_profile_index(controller);
     if (index != NONE) player_ui_begin_editing_profile(index);
@@ -155,6 +161,27 @@ static boolean mcc_ui_failure(short controller, wchar_t const *text)
     return FALSE;
 }
 
+/* port: an MCC map picked in a map list with no game up yet (split screen's):
+ * FALSE, with the reason in a box over the list, when it can't be played (a
+ * resource file of its package isn't installed). Before, split screen went
+ * on to a lobby with no players in it that never started (#3263): a game made
+ * on such a map holds its settings back for good. With a game up the host's
+ * own check answers (mcc_ui_network_update_map). */
+boolean mcc_ui_map_pick(char const *map_name, short controller)
+{
+    static wchar_t text[512];
+    char message[512];
+    size_t i;
+    if (!mcc_level_name(map_name) || global_network_game_server_get()) return TRUE;
+    if (mcc_cache_precache_check(map_name, message, sizeof(message))) return TRUE;
+    if (!message[0]) snprintf(message, sizeof(message), "This MCC map can't be played. See debug.txt.");
+    error(_error_silent, "mcc: %s was picked and can't be played: %s", map_name, message);
+    for (i = 0; message[i] && i < NUMBEROF(text) - 1; i++) text[i] = (unsigned char)message[i];
+    text[i] = 0;
+    display_error_text_deferred(text, controller >= 0 && controller < 4 ? controller : 0);
+    return FALSE;
+}
+
 static boolean mcc_ui_host_required(short controller)
 {
     if (game_connection() == _game_connection_network_client)
@@ -206,7 +233,7 @@ static boolean mcc_ui_request_team(short team, short controller)
     if (!game || !game->variant.universal_variant.teams)
         return mcc_ui_failure(controller, L"This game does not use teams.");
     if (!mcc_ui_team_balance_allows(machine, controller, team))
-        return mcc_ui_failure(controller, L"The host's automatic team balance prevents this team change.");
+        return mcc_ui_failure(controller, L"Teams are balanced. You can't switch now.");
     for (i = 0; i < (long)NUMBEROF(game->players); i++) {
         struct network_player player = game->players[i];
         if (network_player_is_valid(&player) && player.machine_index == machine &&
@@ -228,7 +255,7 @@ static boolean mcc_ui_choose_team(struct widget_instance *widget, short controll
     leaf = leaf ? leaf + 1 : name;
     if (leaf && !strcmp(leaf, "red_team_button")) return mcc_ui_request_team(0, controller);
     if (leaf && !strcmp(leaf, "blue_team_button")) return mcc_ui_request_team(1, controller);
-    return mcc_ui_failure(controller, L"This team choice is not supported.");
+    return mcc_ui_failure(controller, L"You can't pick that team.");
 }
 
 static void mcc_ui_close_for_controller(short controller, boolean *deleted)
@@ -378,7 +405,7 @@ boolean mcc_ui_event_function(struct widget_instance *widget,
          * and its map-widget permissions. Unknown PC callbacks must fail so
          * their open/close flags cannot claim an operation succeeded. */
         if (function < 102) return FALSE;
-        *result = mcc_ui_failure(controller, L"This map's menu action is not supported by the native game.");
+        *result = mcc_ui_failure(controller, L"That isn't supported yet.");
         break;
     }
     return TRUE;

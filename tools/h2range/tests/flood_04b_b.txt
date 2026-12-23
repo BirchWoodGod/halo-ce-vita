@@ -1,4 +1,4 @@
-# Audit round 2, Flood part 2 on 04b: carriers shot dead (infection forms out per carrier), infection forms next to the
+# Flood part 2 on 04b: carriers shot dead (infection forms out per carrier), infection forms next to the
 # control room's cutscene Elites (elite01, elite02, commander: created standing, no AI) - do they kill and reanimate them
 log on
 load audit_campaign

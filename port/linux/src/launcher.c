@@ -12,7 +12,8 @@ the renderer (xgpu_bgfx_launcher_frame).
 
 Screens: Welcome (the first start), and PLAY, MAPS, SETTINGS, LOGS & HELP
 and ABOUT (about.c's page) with QUIT, as a list of sections on the left and the open one in a panel on the
-right. Maps shows each family of maps (halo_map_families.h) by its folder,
+right (PLAY a list of the ways to play, or with launcher.game_list =
+"shelf" a shelf of banners: draw_shelf). Maps shows each family of maps (halo_map_families.h) by its folder,
 with its state read from the files' headers; a family's own screen opens
 its folder, checks its maps and adds them from a file (xiso.c, pc_disc.c,
 ce_installer.c, through sdl_platform.c's import thread). Logs & help sends
@@ -36,6 +37,10 @@ upload, which have threads of their own.
 #include "gl.h"
 #include "xgpu.h"
 #include "ui_overlay.h"
+#ifdef HALO_GAME_BROWSER
+/* (posix_ui_image_decode: a banner's picture) */
+#include "ui_font.h"
+#endif
 #include "build_identity.h"
 #include "about.h"
 #include "settings_rows.h"
@@ -43,6 +48,8 @@ upload, which have threads of their own.
 #include "update.h"
 #include "log_send.h"
 #include "map_pack_folders.h"
+#include "spv3_updates.h"
+#include "spv3_installer.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
 #include "../game/content_sha256.h"
@@ -178,6 +185,7 @@ enum
 	_action_add_file,
 	_action_add_halo_pc,
 	_action_add_spv3,
+	_action_spv3_updates,
 	_action_make_folders,
 	_action_open_game_folder,
 	_action_open_family_folder,
@@ -203,6 +211,8 @@ enum
 	_action_send_without_settings,
 	_action_ask_each_time,
 	_action_always_play,
+	_action_spv3_keep_files,
+	_action_spv3_replace_files,
 	_action_close_dialog,
 };
 
@@ -251,7 +261,7 @@ struct row
 	char sub[96];
 	char value[72];
 	unsigned int value_color;
-	char help[200];
+	char help[320];
 	int disabled;
 	/* drawn dimmed, still picked (a mode not installed) */
 	int dim;
@@ -295,6 +305,9 @@ enum
 	_target_dialog_row,
 	_target_button,
 	_target_tab,
+	/* (the shelf's: a title's banner, by its place; the banner's PLAY) */
+	_target_shelf_title,
+	_target_shelf_play,
 };
 
 struct target
@@ -330,6 +343,7 @@ enum
 	_dialog_sending,
 	_dialog_sent,
 	_dialog_mode_question,
+	_dialog_spv3_replace,
 };
 
 /* the file chooser's answer (SDL's dialogs answer through a callback, on
@@ -385,6 +399,10 @@ static struct
 	int installed_modes;
 	/* the mode PLAY starts (the last one picked, else the default) */
 	int mode;
+	/* the shelf (launcher.game_list): whether the title picked was placed
+	since PLAY opened, and its first line shown */
+	int shelf_placed;
+	int shelf_scroll;
 
 	/* Settings: the tab, ALL's section (its name) and row, and whether a
 	setting that shows only after a restart was changed */
@@ -422,6 +440,8 @@ static struct
 	int chooser_purpose;
 
 	int import_kind;
+	/* (what was picked: SPV3's install runs again from it on a yes) */
+	char import_path[PATH_SIZE];
 	char import_file[256];
 	unsigned long long import_done, import_total;
 
@@ -1331,7 +1351,7 @@ static void modes_find(void)
 	int count, entry;
 
 	launcher.mode_count = launcher.installed_modes = 0;
-	mode_add("vanilla", "Vanilla Halo", "XBX", "maps", 1);
+	mode_add("vanilla", "Halo", "XBX", "maps", 1);
 	count = root_folder_names(names, 128);
 	for (entry = 0; entry < count; entry++)
 	{
@@ -1407,7 +1427,7 @@ static void modes_find(void)
 		else if (!SDL_strcasecmp(suffix, "stubbs"))
 		{
 #if !defined(HALO_CONSOLE_NO_STUBBS)
-			mode_add("stubbs", "Stubbs the Zombie (early)", "STUB", name, 1);
+			mode_add("stubbs", "Stubbs the Zombie (Beta)", "STUB", name, 1);
 #endif
 		}
 		else
@@ -1572,6 +1592,148 @@ static void mode_make_default(int index)
 {
 	config_launcher_mode_choose(launcher.modes[index].id);
 }
+
+/* ---------- PLAY as a shelf (launcher.game_list = "shelf"): the title
+picked in a banner over its PLAY, and every way to play as a banner of its
+own below, the installed ones first, four to a line. The rows are Play's
+list's (one for each mode, in the shelf's order), so A, X and the prompts
+do what they do there; only the drawing and the moves differ. The logic
+just below is plain C (tools/test_launcher_shelf.py runs it) */
+
+enum
+{
+	SHELF_COLUMNS = 4,
+	/* (a line of the shelf: a heading, or a line of banners) */
+	SHELF_MAXIMUM_LINES = 2 + 2 * ((MAXIMUM_MODES + SHELF_COLUMNS - 1) / SHELF_COLUMNS),
+};
+
+/* the shelf's order of count modes: the installed ones, then the others,
+each in the list's order; how many are installed */
+static int shelf_order(const int *installed, int count, int *order)
+{
+	int index, placed = 0, ready;
+
+	for (index = 0; index < count; index++)
+	{
+		if (installed[index])
+			order[placed++] = index;
+	}
+	ready = placed;
+	for (index = 0; index < count; index++)
+	{
+		if (!installed[index])
+			order[placed++] = index;
+	}
+	return ready;
+}
+
+/* a move on the shelf (dx or dy, -1 or 1) from a place in its order, of
+count, the first ready installed: the place it lands on, the same where it
+can't go that way, or -1 left of the first column (out to the sections).
+Up and down keep the column, as near as the line below has one, and go
+from one shelf to the other */
+static int shelf_move(int place, int count, int ready, int dx, int dy)
+{
+	int start = place < ready ? 0 : ready;
+	int length = place < ready ? ready : count - ready;
+	int line = (place - start) / SHELF_COLUMNS, column = (place - start) % SHELF_COLUMNS;
+
+	if (place < 0 || place >= count)
+		return count ? 0 : -1;
+	if (dx < 0)
+		return column ? place - 1 : -1;
+	if (dx > 0)
+		return column + 1 < SHELF_COLUMNS && place + 1 < start + length ? place + 1 : place;
+	if (dy > 0)
+	{
+		if ((line + 1) * SHELF_COLUMNS < length)
+		{
+			int below = (line + 1) * SHELF_COLUMNS + column;
+
+			return start + (below < length ? below : length - 1);
+		}
+		if (start == 0 && count > ready)
+			return ready + (column < count - ready ? column : count - ready - 1);
+		return place;
+	}
+	if (dy < 0)
+	{
+		if (line > 0)
+			return place - SHELF_COLUMNS;
+		if (start == ready && ready > 0)
+		{
+			int last = (ready - 1) / SHELF_COLUMNS * SHELF_COLUMNS + column;
+
+			return last < ready ? last : ready - 1;
+		}
+		return place;
+	}
+	return place;
+}
+
+/* the shelf's lines, top to bottom: a heading (-1 INSTALLED, -2 NOT
+INSTALLED) before each shelf that has any, then its lines of banners (the
+place of each line's first); how many */
+static int shelf_lines(int count, int ready, int *lines)
+{
+	int line_count = 0, place;
+
+	if (ready > 0)
+		lines[line_count++] = -1;
+	for (place = 0; place < ready; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	if (count > ready)
+		lines[line_count++] = -2;
+	for (place = ready; place < count; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	return line_count;
+}
+
+/* the first line shown (from scroll, the last one's), so that the picked
+place's line shows, with its heading when it is its shelf's first, in room
+(each line heights[] high) */
+static int shelf_scroll(const int *lines, const float *heights, int line_count, int ready, int place, int scroll,
+	float room)
+{
+	int picked = 0, top, index;
+	float used;
+
+	for (index = 0; index < line_count; index++)
+	{
+		if (lines[index] >= 0 && place >= lines[index] && place < lines[index] + SHELF_COLUMNS &&
+			(lines[index] < ready) == (place < ready))
+		{
+			picked = index;
+		}
+	}
+	top = picked > 0 && lines[picked - 1] < 0 ? picked - 1 : picked;
+	if (scroll > top)
+		scroll = top;
+	if (scroll < 0)
+		scroll = 0;
+	for (;;)
+	{
+		for (used = 0.0f, index = scroll; index <= picked; index++)
+			used += heights[index];
+		if (used <= room || scroll >= top)
+			break;
+		scroll++;
+	}
+	/* (and no room left empty below while lines above are hidden) */
+	while (scroll > 0)
+	{
+		for (used = heights[scroll - 1], index = scroll; index < line_count; index++)
+			used += heights[index];
+		if (used > room)
+			break;
+		scroll--;
+	}
+	return scroll;
+}
+
+static int shelf_shown(void);
+static void shelf_rows(void);
+static void shelf_played(int mode);
 
 /* ---------- the rows of each screen */
 
@@ -1848,7 +2010,10 @@ static void settings_rows_build(void)
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
 		}
-		group_rows(SETTINGS_GROUP_UPDATES, 1);
+		/* (a build that never looks for updates, a local one: no CHECK FOR
+		UPDATES, CHANNEL or CHECK NOW, which would only say so) */
+		if (updater_can_check())
+			group_rows(SETTINGS_GROUP_UPDATES, 1);
 		/* (update.channel's: what Testing and Nightly mean, and that going
 		back never installs an older build) */
 		{
@@ -1869,8 +2034,11 @@ static void settings_rows_build(void)
 			snprintf(launcher.status, sizeof(launcher.status), "%s", progress);
 			launcher.status_color = installing == UPDATER_INSTALL_FAILED ? COLOR_AMBER : COLOR_GREEN;
 		}
-		row = row_add(_action_check_updates, "CHECK NOW");
-		row->gap = 1;
+		if (updater_can_check())
+		{
+			row = row_add(_action_check_updates, "CHECK NOW");
+			row->gap = 1;
+		}
 		/* (in UPDATE's place while it installs, with no second check or
 		install: the selection stays where it was) */
 		if (installing == UPDATER_INSTALL_DOWNLOADING || installing == UPDATER_INSTALL_INSTALLING)
@@ -1896,6 +2064,82 @@ static void settings_rows_build(void)
 	}
 }
 
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+/* SPV3's folder, when it is installed (a mode in Play) */
+static int spv3_folder(char *path, size_t size)
+{
+	int index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+	{
+		if (!strcmp(launcher.modes[index].id, "spv3") && launcher.modes[index].installed)
+		{
+			root_path(launcher.modes[index].folder, path, size);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* SPV3's updates and news, as SPV3.4's launcher shows them
+(spv3_updates.c), once SPV3 is installed: its files from SPV3's own page */
+static void spv3_update_rows(void)
+{
+	char folder[PATH_SIZE], news[sizeof(launcher.rows[0].help)];
+	struct row *row;
+	int count, state;
+
+	if (!spv3_folder(folder, sizeof(folder)))
+		return;
+	spv3_updates_check(folder, 0);
+	state = spv3_updates_state(&count, news, sizeof(news), NULL, 0);
+	row = row_add(_action_spv3_updates, "SPV3 UPDATES");
+	switch (state)
+	{
+	case SPV3_UPDATES_DONE:
+		if (spv3_updates_newer_release())
+		{
+			/* (a 3.3.0 install held against the newer release's list: no
+			count of files, which are right for 3.3.0) */
+			snprintf(row->value, sizeof(row->value), "SPV3 %s is out", spv3_updates_newer_release());
+			row->value_color = COLOR_GREY;
+			snprintf(row->help, sizeof(row->help), "Yours is SPV3 %s, the version this game plays for now.",
+				spv3_installer_release_name());
+		}
+		else if (count)
+		{
+			snprintf(row->value, sizeof(row->value), "%d file%s", count, count == 1 ? "" : "s");
+			row->value_color = COLOR_AMBER;
+			snprintf(row->help, sizeof(row->help), count == 1 ? "1 SPV3 file has an update." :
+				"%d SPV3 files have updates.", count);
+		}
+		else
+		{
+			snprintf(row->value, sizeof(row->value), "Up to date");
+			row->value_color = COLOR_GREEN;
+		}
+		break;
+	case SPV3_UPDATES_OFF:
+		snprintf(row->value, sizeof(row->value), "Off");
+		row->value_color = COLOR_GREY;
+		break;
+	case SPV3_UPDATES_FAILED:
+		snprintf(row->value, sizeof(row->value), "Couldn't check");
+		row->value_color = COLOR_AMBER;
+		break;
+	default:
+		snprintf(row->value, sizeof(row->value), "Checking");
+		row->value_color = COLOR_GREY;
+		break;
+	}
+	if (news[0])
+	{
+		row = row_add(_action_none, "SPV3 NEWS");
+		snprintf(row->help, sizeof(row->help), "%s", news);
+	}
+}
+#endif
+
 static void build_rows(void)
 {
 	struct row *row;
@@ -1911,6 +2155,11 @@ static void build_rows(void)
 		row_add(_action_pick_folder, "I ALREADY HAVE A MAPS FOLDER");
 		break;
 	case _screen_play:
+		if (shelf_shown())
+		{
+			shelf_rows();
+			break;
+		}
 		for (index = 0; index < launcher.mode_count; index++)
 		{
 			const struct mode *mode = &launcher.modes[index];
@@ -1946,7 +2195,7 @@ static void build_rows(void)
 			row->cycles = 1;
 			row->gap = 1;
 			if (mode_asks())
-				snprintf(row->value, sizeof(row->value), "ALWAYS ASK");
+				snprintf(row->value, sizeof(row->value), "ASK EACH TIME");
 			else
 				snprintf(row->value, sizeof(row->value), "%s", launcher.modes[mode_default()].name);
 		}
@@ -2063,6 +2312,7 @@ static void build_rows(void)
 		/* (SPV3 from the player's own copy of its release: spv3_installer.c) */
 		row = row_add(_action_add_spv3, "ADD SPV3");
 		snprintf(row->help, sizeof(row->help), "Pick SPV3's release zip. Bring your own copy.");
+		spv3_update_rows();
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
 		/* (the Shadowrun prototype's maps, from the player's own copy:
@@ -2134,9 +2384,12 @@ static void build_rows(void)
 	{
 		time_t crash = last_crash();
 
-		row = row_add(_action_send_logs, "SEND MY LOGS");
-		snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
-		row->value_color = COLOR_GREY;
+		if (log_send_available())
+		{
+			row = row_add(_action_send_logs, "SEND MY LOGS");
+			snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
+			row->value_color = COLOR_GREY;
+		}
 		row_add(_action_open_logs, "OPEN LOGS FOLDER");
 		if (crash)
 		{
@@ -2639,6 +2892,566 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 	}
 }
 
+/* whether PLAY is the shelf (launcher.game_list) */
+static int shelf_shown(void)
+{
+	return !SDL_strcasecmp(config_string("launcher.game_list"), "shelf");
+}
+
+/* the shelf's order of the modes, and how many are installed */
+static int shelf_modes(int *order)
+{
+	int installed[MAXIMUM_MODES], index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+		installed[index] = launcher.modes[index].installed;
+	return shelf_order(installed, launcher.mode_count, order);
+}
+
+/* the title played last from the shelf (its id, in the save folder's
+launcher_last_played.txt), read once a run; "" for none */
+static const char *shelf_last_played(void)
+{
+	static int read;
+	static char id[16];
+
+	if (!read)
+	{
+		char path[PATH_SIZE];
+		FILE *file;
+
+		read = 1;
+		snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+		file = fopen(path, "rb");
+		if (file)
+		{
+			if (fgets(id, sizeof(id), file))
+				id[strcspn(id, "\r\n")] = '\0';
+			fclose(file);
+		}
+	}
+	return id;
+}
+
+static void shelf_played(int mode)
+{
+	char path[PATH_SIZE];
+	FILE *file;
+
+	if (mode < 0 || mode >= launcher.mode_count)
+		return;
+	shelf_last_played();
+	snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+	file = fopen(path, "wb");
+	if (file)
+	{
+		fprintf(file, "%s\n", launcher.modes[mode].id);
+		fclose(file);
+	}
+}
+
+/* a title's colors for its banner without a picture: top and bottom */
+static void shelf_colors(const char *id, unsigned int *top, unsigned int *bottom)
+{
+	static const struct
+	{
+		const char *id;
+		unsigned int top, bottom;
+	} known[] =
+	{
+		{ "vanilla", 0x4FB3C9FF, 0x0D2E3AFF },
+		{ "halo2", 0xF0A24AFF, 0x2A1208FF },
+		{ "halo3", 0xF3CF72FF, 0x0C1A35FF },
+		{ "spv3", 0xD85A6AFF, 0x1A0614FF },
+		{ "cex", 0x7CC25AFF, 0x0C2209FF },
+		{ "stubbs", 0xB7D36AFF, 0x1A0F24FF },
+		{ "s", 0xB98AE0FF, 0x150A26FF },
+	};
+	unsigned int hash = 2166136261u;
+	size_t index;
+	float hue, red, green, blue;
+
+	for (index = 0; index < sizeof(known) / sizeof(*known); index++)
+	{
+		if (!SDL_strcasecmp(known[index].id, id))
+		{
+			*top = known[index].top;
+			*bottom = known[index].bottom;
+			return;
+		}
+	}
+	/* (any other: a hue of its own, from its id) */
+	for (; *id; id++)
+		hash = (hash ^ (unsigned char)tolower((unsigned char)*id)) * 16777619u;
+	hue = (float)(hash % 360u) / 60.0f;
+	red = fabsf(fmodf(hue, 6.0f) - 3.0f) - 1.0f;
+	green = 2.0f - fabsf(fmodf(hue, 6.0f) - 2.0f);
+	blue = 2.0f - fabsf(fmodf(hue, 6.0f) - 4.0f);
+	red = red < 0.0f ? 0.0f : red > 1.0f ? 1.0f : red;
+	green = green < 0.0f ? 0.0f : green > 1.0f ? 1.0f : green;
+	blue = blue < 0.0f ? 0.0f : blue > 1.0f ? 1.0f : blue;
+	*top = (unsigned int)(60.0f + red * 170.0f) << 24 | (unsigned int)(60.0f + green * 170.0f) << 16 |
+		(unsigned int)(60.0f + blue * 170.0f) << 8 | 0xFF;
+	*bottom = (unsigned int)(8.0f + red * 30.0f) << 24 | (unsigned int)(8.0f + green * 30.0f) << 16 |
+		(unsigned int)(8.0f + blue * 30.0f) << 8 | 0xFF;
+}
+
+/* a color made dim and grey (a title not installed) */
+static unsigned int shelf_dim(unsigned int color)
+{
+	unsigned int red = color >> 24, green = color >> 16 & 0xFF, blue = color >> 8 & 0xFF;
+	unsigned int grey = (red * 3 + green * 6 + blue) / 10;
+
+	red = (red + grey * 3) / 4 * 3 / 5;
+	green = (green + grey * 3) / 4 * 3 / 5;
+	blue = (blue + grey * 3) / 4 * 3 / 5;
+	return red << 24 | green << 16 | blue << 8 | (color & 0xFF);
+}
+
+/* a title's ways to play, in a line */
+static const char *shelf_ways(int mode_index)
+{
+	static char text[96];
+	const struct mode *mode = &launcher.modes[mode_index];
+	const struct xbox_mod_pack *pack;
+
+	if (!strcmp(mode->id, "vanilla"))
+		return "Campaign \xC2\xB7 Co-op \xC2\xB7 Multiplayer \xC2\xB7 Online";
+	if (!strcmp(mode->id, "spv3"))
+		return "Campaign \xC2\xB7 Firefight";
+	if (!strcmp(mode->id, "stubbs"))
+		return "Campaign";
+	if (!strcmp(mode->id, "s"))
+		return "Multiplayer \xC2\xB7 Campaign (early)";
+#ifdef HALO_HALO2
+	if (!strcmp(mode->id, HALO2_FILES_MODE_ID))
+		return "Multiplayer \xC2\xB7 Split screen \xC2\xB7 Online";
+	if (!strcmp(mode->id, HALO3_FILES_MODE_ID))
+		return "Multiplayer \xC2\xB7 Campaign (early) \xC2\xB7 Online";
+#endif
+	pack = known_pack(mode->id);
+	if (pack && pack->team && pack->team[0])
+	{
+		snprintf(text, sizeof(text), "Xbox map pack by %s", pack->team);
+		return text;
+	}
+	return "Map pack with its own menus";
+}
+
+/* a title's picture of the player's own, banners/<id>.png in the game data
+folder, read once (at most 480 pixels wide kept); NULL for none */
+#define SHELF_ART_KEY 0x5348454C
+
+#ifdef HALO_GAME_BROWSER
+static struct
+{
+	char id[16];
+	int tried;
+	unsigned char *pixels;
+	int width, height;
+} shelf_pictures[MAXIMUM_MODES];
+#endif
+
+static const unsigned char *shelf_picture(int mode_index, int *width, int *height)
+{
+#ifdef HALO_GAME_BROWSER
+	struct mode *mode = &launcher.modes[mode_index];
+	int slot = mode_index;
+
+	if (strcmp(shelf_pictures[slot].id, mode->id))
+	{
+		if (shelf_pictures[slot].pixels)
+			free(shelf_pictures[slot].pixels);
+		memset(&shelf_pictures[slot], 0, sizeof(shelf_pictures[slot]));
+		snprintf(shelf_pictures[slot].id, sizeof(shelf_pictures[slot].id), "%s", mode->id);
+		/* (its key's art is another picture now) */
+		ui_overlay_art_forget();
+	}
+	if (!shelf_pictures[slot].tried)
+	{
+		char folder[PATH_SIZE + 16], name[32], on_disk[256], path[PATH_SIZE + 300];
+		unsigned char *data = NULL, *pixels;
+		long size = 0;
+		int decoded_width = 0, decoded_height = 0;
+		FILE *file = NULL;
+
+		shelf_pictures[slot].tried = 1;
+		snprintf(folder, sizeof(folder), "%s/banners", launcher.root);
+		snprintf(name, sizeof(name), "%s.png", mode->id);
+		if (posix_find_entry_case_insensitive(launcher.root, "banners", on_disk, sizeof(on_disk)))
+		{
+			snprintf(folder, sizeof(folder), "%s/%s", launcher.root, on_disk);
+			if (posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)))
+			{
+				snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
+				file = fopen(path, "rb");
+			}
+		}
+		if (file && !fseek(file, 0, SEEK_END) && (size = ftell(file)) > 0 && size <= 16L * 1024 * 1024 &&
+			!fseek(file, 0, SEEK_SET) && (data = malloc((size_t)size)) != NULL &&
+			fread(data, 1, (size_t)size, file) == (size_t)size)
+		{
+			pixels = posix_ui_image_decode(data, (int)size, &decoded_width, &decoded_height);
+			if (pixels)
+			{
+				/* (kept small: the overlay's art shares one texture) */
+				int kept_width = decoded_width > 480 ? 480 : decoded_width;
+				int kept_height = (int)((long)decoded_height * kept_width / decoded_width);
+				unsigned char *kept = kept_height > 0 ? malloc((size_t)kept_width * (size_t)kept_height * 4) : NULL;
+				int x, y;
+
+				if (kept)
+				{
+					for (y = 0; y < kept_height; y++)
+					{
+						for (x = 0; x < kept_width; x++)
+						{
+							int from_x = (int)((long)x * decoded_width / kept_width);
+							int from_y = (int)((long)y * decoded_height / kept_height);
+
+							memcpy(kept + ((size_t)y * (size_t)kept_width + (size_t)x) * 4,
+								pixels + ((size_t)from_y * (size_t)decoded_width + (size_t)from_x) * 4, 4);
+						}
+					}
+					shelf_pictures[slot].pixels = kept;
+					shelf_pictures[slot].width = kept_width;
+					shelf_pictures[slot].height = kept_height;
+					platform_log("launcher: banner picture for %s: %dx%d", mode->id, decoded_width, decoded_height);
+				}
+				posix_ui_image_free(pixels);
+			}
+			else
+				platform_log("launcher: banners/%s isn't a picture this build reads", name);
+		}
+		free(data);
+		if (file)
+			fclose(file);
+	}
+	*width = shelf_pictures[slot].width;
+	*height = shelf_pictures[slot].height;
+	return shelf_pictures[slot].pixels;
+#else
+	(void)mode_index;
+	*width = *height = 0;
+	return NULL;
+#endif
+}
+
+/* a title's banner art in a box: its picture (filling the box, its middle
+kept), else its colors, with its tag's big faint letters at the right */
+static void shelf_art(int mode_index, float x, float y, float width, float height, float radius, float tag_size,
+	int dim)
+{
+	const struct mode *mode = &launcher.modes[mode_index];
+	const unsigned char *pixels;
+	int picture_width, picture_height;
+	unsigned int top, bottom;
+
+	shelf_colors(mode->id, &top, &bottom);
+	if (dim)
+	{
+		top = shelf_dim(top);
+		bottom = shelf_dim(bottom);
+	}
+	pixels = shelf_picture(mode_index, &picture_width, &picture_height);
+	if (pixels)
+	{
+		/* (cut to the box's shape) */
+		float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+		float box = width / height, picture = (float)picture_width / (float)picture_height;
+
+		if (picture > box)
+		{
+			u0 = (1.0f - box / picture) * 0.5f;
+			u1 = 1.0f - u0;
+		}
+		else
+		{
+			v0 = (1.0f - picture / box) * 0.5f;
+			v1 = 1.0f - v0;
+		}
+		ui_overlay_rect(x, y, width, height, radius, bottom);
+		ui_overlay_art_part(SHELF_ART_KEY + mode_index, pixels, picture_width, picture_height, u0, v0, u1, v1, x, y,
+			width, height, dim ? 0x8C8C8CFF : 0xFFFFFFFF);
+		return;
+	}
+	ui_overlay_gradient(x, y, width, height, radius, top, bottom);
+	text_fit(UI_FONT_MENU, tag_size, x + width - tag_size * 0.18f, y + tag_size * 0.02f, UI_ALIGN_RIGHT,
+		dim ? 0xFFFFFF1C : 0xFFFFFF24, 0, width * 0.8f, mode->tag);
+}
+
+/* a name wrapped at its spaces to width at size: where its first maximum
+lines start and how long each is; how many lines it takes */
+static int shelf_wrap(float size, float width, const char *name, int maximum, size_t *starts, size_t *lengths)
+{
+	size_t at = 0;
+	int count = 0;
+	char line[96];
+
+	for (;;)
+	{
+		size_t taken = 0, end;
+
+		while (name[at] == ' ')
+			at++;
+		if (!name[at])
+			break;
+		for (;;)
+		{
+			end = taken;
+			while (name[at + end] == ' ')
+				end++;
+			while (name[at + end] && name[at + end] != ' ')
+				end++;
+			if (end == taken)
+				break;
+			snprintf(line, sizeof(line), "%.*s", (int)end, name + at);
+			if (taken && ui_overlay_text_width(UI_FONT_MENU, size, line) > width)
+				break;
+			taken = end;
+		}
+		if (count < maximum)
+		{
+			starts[count] = at;
+			lengths[count] = taken;
+		}
+		count++;
+		at += taken;
+	}
+	return count;
+}
+
+/* a title's name in up to lines lines of width at size, wrapped at its
+words (made smaller, to 70%, so it fits); the height it takes (draw 0:
+only that) */
+static float shelf_name(int draw, float size, float x, float y, float width, int lines, unsigned int color,
+	unsigned int glow, const char *name)
+{
+	size_t starts[4], lengths[4];
+	float fitted = size;
+	char line[96];
+	int count, index, fits;
+
+	if (lines > 4)
+		lines = 4;
+	for (;;)
+	{
+		count = shelf_wrap(fitted, width, name, lines, starts, lengths);
+		fits = count <= lines;
+		for (index = 0; fits && index < count; index++)
+		{
+			snprintf(line, sizeof(line), "%.*s", (int)lengths[index], name + starts[index]);
+			fits = ui_overlay_text_width(UI_FONT_MENU, fitted, line) <= width;
+		}
+		if (fits || fitted <= size * 0.71f)
+			break;
+		fitted -= size * 0.05f;
+	}
+	if (count > lines)
+		count = lines;
+	for (index = 0; draw && index < count; index++)
+	{
+		/* (the last line: the rest, cut if it must be) */
+		snprintf(line, sizeof(line), "%.*s", index == count - 1 ? (int)strlen(name + starts[index]) :
+			(int)lengths[index], name + starts[index]);
+		text_fit(UI_FONT_MENU, fitted, x, y + (float)index * fitted * 1.08f, UI_ALIGN_LEFT, color, glow, width, line);
+	}
+	return (float)count * fitted * 1.08f;
+}
+
+/* what the banner says over a title's name, and its color */
+static const char *shelf_kicker(int mode_index, unsigned int *color)
+{
+	static char text[48];
+	const struct mode *mode = &launcher.modes[mode_index];
+
+	if (!mode->installed)
+	{
+		*color = COLOR_GREY;
+		return "NOT INSTALLED";
+	}
+	if (!mode_maps_ready(mode_index))
+	{
+		*color = COLOR_AMBER;
+		snprintf(text, sizeof(text), "%s", !strcmp(mode->id, "s") ? "SHADOWRUN MAPS NEEDED" :
+			!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "HALO CE MAPS NEEDED" : "XBOX MAPS NEEDED");
+		return text;
+	}
+	*color = with_alpha(COLOR_WHITE, 0xD0);
+	return !SDL_strcasecmp(shelf_last_played(), mode->id) ? "LAST PLAYED" : "READY";
+}
+
+/* Play's rows as the shelf has them: a row for each mode, in the shelf's
+order; the first time, the one picked is the title played last (else the
+mode PLAY starts), and after that the mode PLAY starts */
+static void shelf_rows(void)
+{
+	static int first = 1;
+	int order[MAXIMUM_MODES], place;
+
+	shelf_modes(order);
+	for (place = 0; place < launcher.mode_count; place++)
+	{
+		const struct mode *mode = &launcher.modes[order[place]];
+		struct row *row = row_add(_action_play_mode, mode->name);
+
+		row->argument = order[place];
+		snprintf(row->tag, sizeof(row->tag), "%s", mode->tag);
+		row->dim = !mode->installed;
+		if (mode->installed && !mode_maps_ready(order[place]))
+			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(order[place]));
+	}
+	if (!launcher.shelf_placed && launcher.row_count)
+	{
+		int wanted = launcher.mode;
+
+		if (first)
+		{
+			int last = mode_find(shelf_last_played());
+
+			if (last >= 0 && launcher.modes[last].installed)
+				wanted = launcher.mode = last;
+			first = 0;
+		}
+		for (place = 0; place < launcher.row_count; place++)
+		{
+			if (launcher.rows[place].argument == wanted)
+				launcher.selected = place;
+		}
+		launcher.shelf_placed = 1;
+	}
+	if (launcher.selected >= launcher.row_count)
+		launcher.selected = launcher.row_count ? launcher.row_count - 1 : 0;
+}
+
+/* the shelf, in Play's panel's place: the banner of the title picked, then
+INSTALLED's banners and NOT INSTALLED's, scrolled to the one picked, then
+the last action's result */
+static void draw_shelf(float x0, float y0, float x1, float y1)
+{
+	float width = x1 - x0;
+	float hero_height = 130.0f, pad = 14.0f, gap = 8.0f, radius = 7.0f;
+	float banner_width = (width - gap * (float)(SHELF_COLUMNS - 1)) / (float)SHELF_COLUMNS;
+	float banner_height = 52.0f, heading_height = 15.0f;
+	float text_width = width * 0.64f - pad * 2.0f;
+	float y, bottom = y1, button_y, button_width, name_height, ways_y;
+	int lines[SHELF_MAXIMUM_LINES], line_count, first, index;
+	float heights[SHELF_MAXIMUM_LINES], room;
+	int order[MAXIMUM_MODES], ready, lit = launcher.in_panel;
+	int picked = launcher.row_count ? launcher.rows[launcher.selected].argument : -1;
+	unsigned int kicker_color;
+	const char *kicker, *action, *ways;
+	unsigned int ways_color = with_alpha(COLOR_WHITE, 0xD8);
+
+	ready = shelf_modes(order);
+	(void)order;
+	if (picked < 0)
+		return;
+	/* ---- the banner */
+	shelf_art(picked, x0, y0, width, hero_height, radius + 3.0f, 80.0f, !launcher.modes[picked].installed);
+	/* (dark under its words) */
+	ui_overlay_gradient(x0, y0, width, hero_height, radius + 3.0f, 0x02061060, 0x020610E8);
+	if (lit)
+		ui_overlay_outline(x0 - 3.0f, y0 - 3.0f, width + 6.0f, hero_height + 6.0f, radius + 6.0f, 3.0f,
+			COLOR_SELECTED_GLOW);
+	ui_overlay_outline(x0, y0, width, hero_height, radius + 3.0f, 1.5f, lit ? 0x9AD0FFFF : with_alpha(COLOR_NAV, 0xB0));
+	kicker = shelf_kicker(picked, &kicker_color);
+	action = launcher.modes[picked].installed ? "PLAY" : "INSTALL FROM MAPS";
+	ways = shelf_ways(picked);
+	if (launcher.modes[picked].installed && !mode_maps_ready(picked))
+	{
+		ways = mode_maps_wanted(picked);
+		ways_color = COLOR_AMBER;
+	}
+	button_width = ui_overlay_text_width(UI_FONT_MENU, 13.0f, action) + 40.0f;
+	if (button_width < 96.0f)
+		button_width = 96.0f;
+	button_y = y0 + hero_height - pad - 24.0f;
+	ui_style_row(x0 + pad, button_y, button_width, 24.0f, lit);
+	text_fit(UI_FONT_MENU, 13.0f, x0 + pad + button_width * 0.5f, button_y + 5.5f, UI_ALIGN_CENTER, COLOR_WHITE,
+		lit ? COLOR_ROW_GLOW : 0, button_width - 12.0f, action);
+	target_add(x0 + pad, button_y, x0 + pad + button_width, button_y + 24.0f, _target_shelf_play, 0);
+	ways_y = button_y - 8.0f - 10.0f;
+	text_fit(UI_FONT_MENU, 9.5f, x0 + pad, ways_y, UI_ALIGN_LEFT, ways_color, 0, width - pad * 2.0f, ways);
+	name_height = shelf_name(0, 19.0f, 0, 0, text_width, 2, 0, 0, launcher.modes[picked].name);
+	shelf_name(1, 19.0f, x0 + pad, ways_y - 5.0f - name_height, text_width, 2, COLOR_WHITE, 0,
+		launcher.modes[picked].name);
+	text_fit(UI_FONT_MENU, 9.0f, x0 + pad, ways_y - 5.0f - name_height - 13.0f, UI_ALIGN_LEFT, kicker_color, 0,
+		text_width, kicker);
+	/* ---- the shelves */
+	y = y0 + hero_height + 11.0f;
+	if (launcher.status[0])
+	{
+		float status_height = 14.5f * (float)(ui_overlay_text_width(UI_FONT_MENU, 11.5f, launcher.status) > width ?
+			2 : 1);
+
+		bottom -= status_height + 3.0f;
+		text_wrapped(UI_FONT_MENU, 11.5f, x0 + 2.0f, bottom + 4.0f, width - 4.0f, 14.5f, 2, launcher.status_color,
+			launcher.status);
+	}
+	line_count = shelf_lines(launcher.row_count, ready, lines);
+	for (index = 0; index < line_count; index++)
+		heights[index] = lines[index] < 0 ? heading_height : banner_height + gap;
+	room = bottom - y + gap;
+	first = launcher.shelf_scroll = shelf_scroll(lines, heights, line_count, ready, launcher.selected,
+		launcher.shelf_scroll, room);
+	if (first > 0)
+		draw_arrow_vertical(x1 - 4.0f, y - 6.0f, 1, COLOR_GREY);
+	for (index = first; index < line_count; index++)
+	{
+		int column;
+
+		/* (a heading only with its first line under it) */
+		if (y + heights[index] - (lines[index] < 0 ? 0.0f : gap) > bottom + 0.5f ||
+			(lines[index] < 0 && index + 1 < line_count && y + heights[index] + banner_height > bottom + 0.5f))
+		{
+			draw_arrow_vertical(x1 - 4.0f, bottom + 1.0f, 0, COLOR_GREY);
+			break;
+		}
+		if (lines[index] < 0)
+		{
+			ui_style_text(UI_TEXT_HEADING, x0 + 1.0f, y, UI_ALIGN_LEFT, lines[index] == -1 ? "INSTALLED" :
+				"NOT INSTALLED");
+			y += heights[index];
+			continue;
+		}
+		for (column = 0; column < SHELF_COLUMNS; column++)
+		{
+			int place = lines[index] + column;
+			const struct row *row;
+			const struct mode *mode;
+			float bx = x0 + (banner_width + gap) * (float)column, name_y;
+			int selected = place == launcher.selected;
+
+			if (place >= launcher.row_count || (place < ready) != (lines[index] < ready))
+				break;
+			row = &launcher.rows[place];
+			mode = &launcher.modes[row->argument];
+			shelf_art(row->argument, bx, y, banner_width, banner_height, radius, banner_height * 0.42f,
+				!mode->installed);
+			ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius, 0x02061000,
+				0x020610E6);
+			name_y = y + banner_height - 6.0f - shelf_name(0, 10.5f, 0, 0, banner_width - 14.0f, 2, 0, 0, mode->name);
+			shelf_name(1, 10.5f, bx + 7.0f, name_y, banner_width - 14.0f, 2,
+				mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			if (selected && lit)
+			{
+				ui_overlay_outline(bx - 3.0f, y - 3.0f, banner_width + 6.0f, banner_height + 6.0f, radius + 3.0f, 3.0f,
+					COLOR_SELECTED_GLOW);
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.8f,
+					0x9AD0FFFF);
+			}
+			else if (selected)
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.4f,
+					with_alpha(COLOR_NAV, 0xC0));
+			else
+				ui_overlay_outline(bx, y, banner_width, banner_height, radius, 0.9f, COLOR_SEPARATOR);
+			target_add(bx, y, bx + banner_width, y + banner_height, _target_shelf_title, place);
+		}
+		y += heights[index];
+	}
+}
+
 /* the prompt bar's prompts (ui_style_prompts), from the right: each a
 button's glyph, then =WORD; smaller when the screen is too narrow for them */
 static struct ui_style_prompt prompts[6];
@@ -2708,6 +3521,12 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "LATER", 1, _button_b);
 		return;
 	}
+	if (launcher.dialog == _dialog_spv3_replace)
+	{
+		prompt_add(UI_BUTTON_A, "SELECT", 1, _button_a);
+		prompt_add(UI_BUTTON_B, "KEEP", 1, _button_b);
+		return;
+	}
 	if (launcher.dialog == _dialog_message)
 	{
 		prompt_add(UI_BUTTON_A, "OK", 1, _button_a);
@@ -2752,7 +3571,8 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
 		return;
 	}
-	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play ? "PLAY" :
+	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play && shelf_shown() && row &&
+		!launcher.modes[row->argument].installed ? "INSTALL" : launcher.screen == _screen_play ? "PLAY" :
 		launcher.screen == _screen_logs && row && row->action == _action_send_logs ? "SEND" :
 		row && row->action == _action_open_path ? "OPEN" : row && row->cycles ? "CHANGE" : "SELECT",
 		row && row->action != _action_none, _button_a);
@@ -2888,7 +3708,10 @@ static void draw(void)
 	else
 	{
 		draw_sections();
-		draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		if (launcher.screen == _screen_play && shelf_shown())
+			draw_shelf(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		else
+			draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
 	}
 	draw_prompts();
 	draw_dialog();
@@ -2948,6 +3771,7 @@ static void go_home(void)
 	launcher.in_panel = 1;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 }
 
 static void make_folders(void)
@@ -3185,6 +4009,7 @@ static void import_file(const char *path)
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "Halo PC CD image" : kind == PLATFORM_IMPORT_SPV3 ? "SPV3's release" :
 		"Custom Edition installer");
 	launcher.import_kind = kind;
+	snprintf(launcher.import_path, sizeof(launcher.import_path), "%s", path);
 	launcher.import_file[0] = '\0';
 	launcher.import_done = launcher.import_total = 0;
 	launcher.dialog = _dialog_import;
@@ -3192,6 +4017,29 @@ static void import_file(const char *path)
 		kind == PLATFORM_IMPORT_XBOX_DISC ? "COPYING YOUR XBOX MAPS" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "COPYING YOUR HALO PC MAPS" :
 		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : "COPYING THE CE MAPS");
+}
+
+/* SPV3's install found files in its folder that aren't the release's own
+(another version's the player copied in, or changed ones) and kept them:
+the question before any is written over */
+static void spv3_replace_question(int kept, const char *names)
+{
+	launcher.dialog = _dialog_spv3_replace;
+	/* (KEEP first: nothing is lost by Enter) */
+	launcher.dialog_selected = 0;
+	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), kept == 1 ? "REPLACE THIS FILE?" :
+		"REPLACE THESE FILES?");
+	snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), kept == 1 ?
+		"%s isn't SPV3 %s's. It was kept as it is." : "%s aren't SPV3 %s's. They were kept as they are.", names,
+		spv3_installer_release_name());
+	launcher.dialog_text_color = COLOR_WHITE;
+	launcher.dialog_row_count = 2;
+	memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
+	launcher.dialog_rows[0].action = _action_spv3_keep_files;
+	snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), kept == 1 ? "KEEP IT" : "KEEP THEM");
+	launcher.dialog_rows[1].action = _action_spv3_replace_files;
+	snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "REPLACE WITH SPV3 %s",
+		spv3_installer_release_name());
 }
 
 static void import_finished(int succeeded, const char *error)
@@ -3220,7 +4068,15 @@ static void import_finished(int succeeded, const char *error)
 	}
 	if (launcher.import_kind == PLATFORM_IMPORT_SPV3)
 	{
+		char names[200];
+		int kept = spv3_installer_kept(names, sizeof(names));
+
 		set_status(COLOR_GREEN, "SPV3 is in. Pick it in Play.");
+		if (kept)
+		{
+			platform_log("launcher: SPV3's install kept %d files that aren't its release's; asking", kept);
+			spv3_replace_question(kept, names);
+		}
 		return;
 	}
 	if (!launcher.import_done)
@@ -3295,6 +4151,7 @@ static void enter_screen(int screen)
 	launcher.screen = screen;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 	launcher.status[0] = '\0';
 }
 
@@ -3376,6 +4233,63 @@ static int restart_with(const char *mode)
 	platform_log("launcher: started again for the settings that need it");
 	return 1;
 }
+
+#if defined(HALO_BGFX_DEFAULT) && defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+#define SPV3_RENDERER_ENVIRONMENT "HALO_SPV3_RENDERER_PREFERRED"
+
+/* whether a run in a mode (game.pack_menus) starts again on the build's
+bgfx renderer: SPV3 mode, drawing with OpenGL, when the player never chose a
+renderer (chosen: config.toml or HALO_RENDERER names one) and it wasn't
+tried already this run (tried). OpenGL draws SPV3's post-processing but not
+OpenSauce's shader extensions (model normal and specular maps) or
+directional lightmaps, which the bgfx renderers alone draw (d3d8_gl.c) */
+static int spv3_renderer_preferred(const char *mode, const char *renderer, int chosen, int tried)
+{
+	return mode && renderer && !SDL_strcasecmp(mode, "spv3") && !strcmp(renderer, "gl") && !chosen && !tried;
+}
+
+/* SPV3 mode prefers bgfx, for this run alone: 1 when the game was started
+again for it (the caller exits). A config.toml from before 0.9.3 whose
+renderer follows the default still draws with OpenGL until the new defaults
+are answered (config_find_new_defaults), which a run that can't ask never
+is (Steam Deck's Game Mode). Such a run in SPV3 mode starts again with
+HALO_RENDERER at the build's default, as an environment variable sets any
+setting for a run: config.toml is not changed, and a renderer the player
+chose is kept (OpenGL then, with a line in the log saying what it leaves
+out). If bgfx can't start, the game draws with OpenGL as ever and doesn't
+try again */
+static int spv3_renderer_preference(void)
+{
+	const char *mode = config_string("game.pack_menus");
+	const char *renderer = config_string("display.renderer");
+	int chosen = config_chosen("display.renderer");
+	char preferred[32] = "";
+
+	if (!mode || SDL_strcasecmp(mode, "spv3") || strcmp(renderer, "gl"))
+		return 0;
+	config_default("display.renderer", preferred, sizeof(preferred));
+	if (spv3_renderer_preferred(mode, renderer, chosen, getenv(SPV3_RENDERER_ENVIRONMENT) != NULL) && preferred[0] &&
+		strcmp(preferred, "gl"))
+	{
+		platform_log("launcher: SPV3 mode prefers the %s renderer, and none was chosen: starting again with it for "
+			"this run (config.toml is not changed)", preferred);
+		SDL_setenv_unsafe("HALO_RENDERER", preferred, 1);
+		SDL_setenv_unsafe(SPV3_RENDERER_ENVIRONMENT, "1", 1);
+		if (restart_with("spv3"))
+			return 1;
+		SDL_unsetenv_unsafe("HALO_RENDERER");
+	}
+	platform_log("launcher: SPV3 mode on OpenGL%s: OpenSauce's shader extensions (model normal and specular maps) "
+		"and directional lightmaps are not drawn; the %s renderer draws them", chosen ? ", the renderer chosen" : "",
+		preferred[0] && strcmp(preferred, "gl") ? preferred : "bgfx");
+	return 0;
+}
+#else
+static int spv3_renderer_preference(void)
+{
+	return 0;
+}
+#endif
 
 static void command_line(int *setup, int *play, char *mode, size_t mode_size, int *joining);
 
@@ -3529,9 +4443,13 @@ static void play(void)
 		return;
 	}
 	platform_log("launcher: play");
+	if (shelf_shown())
+		shelf_played(launcher.mode);
 	mode_apply(launcher.mode, 1);
-	if ((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
-		launcher.modes[launcher.mode].id : "vanilla"))
+	/* (SPV3 mode on bgfx when no renderer was chosen: spv3_renderer_preference) */
+	if (spv3_renderer_preference() ||
+		((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
+		launcher.modes[launcher.mode].id : "vanilla")))
 	{
 		platform_release_window();
 		exit(EXIT_SUCCESS);
@@ -3634,15 +4552,14 @@ static void act(const struct row *row)
 		launcher.dialog_selected = 1;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SEND MY LOGS");
 		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
-			"Send your logs to the Chupathingy team? Your computer's account name and network addresses are removed. "
-			"Send your settings too?");
+			"Send your logs to the Chupathingy team? Your account name and network addresses are removed.");
 		launcher.dialog_text_color = COLOR_WHITE;
 		launcher.dialog_row_count = 2;
 		memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
 		launcher.dialog_rows[0].action = _action_send_with_settings;
-		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "YES, WITH CONFIG.TOML");
+		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "LOGS AND SETTINGS");
 		launcher.dialog_rows[1].action = _action_send_without_settings;
-		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "NO, JUST THE LOGS");
+		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "LOGS ONLY");
 		break;
 	case _action_open_logs:
 		logs_folder(path, sizeof(path));
@@ -3699,6 +4616,23 @@ static void act(const struct row *row)
 		else
 			launcher.status[0] = '\0';
 		break;
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+	case _action_spv3_updates:
+	{
+		/* (SPV3's page when files have updates; else a look again) */
+		char page[512], folder[PATH_SIZE];
+		int count, state = spv3_updates_state(&count, NULL, 0, page, sizeof(page));
+
+		if (state == SPV3_UPDATES_DONE && count)
+		{
+			if (!SDL_OpenURL(page))
+				set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", page);
+		}
+		else if (spv3_folder(folder, sizeof(folder)))
+			spv3_updates_check(folder, 1);
+		break;
+	}
+#endif
 	case _action_discord:
 		if (!SDL_OpenURL(LAUNCHER_DISCORD_URL))
 			set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", LAUNCHER_DISCORD_URL);
@@ -3863,8 +4797,11 @@ static void dialog_input(int button)
 		}
 		return;
 	}
-	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question)
+	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question &&
+		launcher.dialog != _dialog_spv3_replace)
+	{
 		return;
+	}
 	switch (button)
 	{
 	case _button_up:
@@ -3887,6 +4824,16 @@ static void dialog_input(int button)
 		{
 			config_launcher_mode_choose("ask");
 			platform_log("launcher: the player picks a mode each time");
+		}
+		else if (action == _action_spv3_keep_files)
+			platform_log("launcher: the player keeps the files that aren't SPV3's release's");
+		else if (action == _action_spv3_replace_files)
+		{
+			/* (the install again from what was picked, this once writing
+			over them) */
+			platform_log("launcher: the player replaces the files that aren't SPV3's release's");
+			spv3_installer_replace_others(1);
+			import_file(launcher.import_path);
 		}
 		else if (action == _action_always_play)
 		{
@@ -4019,6 +4966,27 @@ static void input_taken(int button)
 		}
 		default:
 			break;
+		}
+		return;
+	}
+	/* (the shelf: its moves; A, B and X as Play's list has them) */
+	if (launcher.screen == _screen_play && shelf_shown() && launcher.row_count &&
+		(button == _button_up || button == _button_down || button == _button_left || button == _button_right))
+	{
+		int order[MAXIMUM_MODES];
+		int place = shelf_move(launcher.selected, launcher.row_count, shelf_modes(order),
+			button == _button_left ? -1 : button == _button_right ? 1 : 0,
+			button == _button_up ? -1 : button == _button_down ? 1 : 0);
+
+		if (place < 0)
+			launcher.in_panel = 0;
+		else if (place != launcher.selected)
+		{
+			launcher.selected = place;
+			launcher.status[0] = '\0';
+			/* (PLAY starts the title picked) */
+			if (launcher.modes[launcher.rows[place].argument].installed)
+				launcher.mode = launcher.rows[place].argument;
 		}
 		return;
 	}
@@ -4163,12 +5131,21 @@ static const struct target *target_at(float x, float y)
 	return NULL;
 }
 
+static void point_at_layout(float layout_x, float layout_y, int click);
+
 static void point_at(float x, float y, int click)
 {
 	float layout_x, layout_y;
-	const struct target *target;
 
 	layout_point(x, y, &layout_x, &layout_y);
+	point_at_layout(layout_x, layout_y, click);
+}
+
+/* (a place of the layout, debug.launcher_test's click:<x>:<y> too) */
+static void point_at_layout(float layout_x, float layout_y, int click)
+{
+	const struct target *target;
+
 	target = target_at(layout_x, layout_y);
 	if (!target)
 		return;
@@ -4210,6 +5187,37 @@ static void point_at(float x, float y, int click)
 	case _target_button:
 		if (click)
 			input(target->index);
+		break;
+	case _target_shelf_title:
+		/* (a click picks the title; on the one picked, plays it) */
+		if (!click)
+			break;
+		if (launcher.in_panel && target->index == launcher.selected)
+		{
+			input(_button_a);
+			break;
+		}
+		{
+			struct used_state before;
+
+			used_state_read(&before);
+			launcher.in_panel = 1;
+			launcher.selected = target->index;
+			launcher.status[0] = '\0';
+			if (target->index < launcher.row_count &&
+				launcher.modes[launcher.rows[target->index].argument].installed)
+			{
+				launcher.mode = launcher.rows[target->index].argument;
+			}
+			used_check(&before);
+		}
+		break;
+	case _target_shelf_play:
+		if (click)
+		{
+			launcher.in_panel = 1;
+			input(_button_a);
+		}
 		break;
 	}
 }
@@ -4646,6 +5654,8 @@ static void script_step(void)
 		snprintf(current_chooser()->path, sizeof(current_chooser()->path), "%s", strchr(step, ':') + 1);
 		SDL_SetAtomicInt(&current_chooser()->done, 1);
 	}
+	else if (!strncmp(step, "click:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 1);
 	else if (!strcmp(step, "quit"))
 	{
 		platform_log("launcher: debug.launcher_test is done");
@@ -5050,7 +6060,8 @@ void launcher_at_start(void)
 #endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
-		if (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id))
+		/* (whatever mode the run is in, HALO_PACK_MENUS's too) */
+		if (spv3_renderer_preference() || (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id)))
 		{
 			platform_release_window();
 			exit(EXIT_SUCCESS);

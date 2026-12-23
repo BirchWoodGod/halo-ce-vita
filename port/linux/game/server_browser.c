@@ -98,19 +98,6 @@ static short ce_map_state(char const *map)
 
 /* ---------- public code */
 
-short server_browser_map_family(char const *map, wchar_t *text, short length)
-{
-	char file[MAP_FILE_LENGTH];
-	short family = map_family_parse_listed(map, file, sizeof(file));
-
-	if (family == _map_family_xbox)
-		return family;
-	ui_map_list_map_name(map, text, length);
-	if (!text[0])
-		text_from_ascii("Unknown map", text, length);
-	return family;
-}
-
 boolean server_browser_map_downloadable(char const *map)
 {
 	char file[MAP_FILE_LENGTH];

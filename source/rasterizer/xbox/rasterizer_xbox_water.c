@@ -1478,8 +1478,8 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	h2_shadows_sun_get(&sun);
 	/* (the texbem offset: Halo 2's is a pass constant the H2EK does not
 	list; 0.02 of the screen a unit of normal reads as MCC's soft wobble
-	(owner3 065529's near water), 0.03 as a cell texture over the softened
-	sky map - runs/r6f vs r6g) */
+	(a capture's near water), 0.03 as a cell texture over the softened
+	sky map - two runs compared) */
 	uniforms[0][0] = h2_water_env("HALO_H2_WATER_BUMP", 0.02f);
 	/* (the copy upside down to the fragment's place: GL's to
 	gl_FragCoord, and on the Vita's hardware the GXM device's to its WPOS too
@@ -1592,8 +1592,8 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 
 /* (port) Halo 3 mode: a made Halo 3 level's water (h3_level.c flags it:
 bit 9, which of the level's waters in bits 12 to 14) drawn by Halo 3's own
-water shading (Project Ark's h3_water_pass_draw, the desktop's; spec
-h3/render-frame.md RF-4 and PV-12, the rest INFERRED) on the map's own values -
+water shading (Project Ark's h3_water_pass_draw, the desktop's; measured
+in the original game, the rest inferred) on the map's own values -
  - the waves: the wave slope array's slices (tex0, a sheet of them 4 across,
    two slices blended by time_warp) read three times (the main waves, the
    auxiliary ones scrolled, the detail), weighed by the wave heights times

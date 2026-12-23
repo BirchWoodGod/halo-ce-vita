@@ -24,6 +24,7 @@ the port's zlib (port/third_party/zlib: a menus folder's PNGs are anyone's).
 #include "hud_hires.h"
 #include "platform.h"
 #include "port_config.h"
+#include "port_mods.h"
 #include "title_tool.h"
 #include "xgpu.h"
 
@@ -36,6 +37,10 @@ the port's zlib (port/third_party/zlib: a menus folder's PNGs are anyone's).
 
 /* the game's (port/linux/game/hud_hires_tags.c) */
 long hud_hires_asset_at(unsigned long address, long width, long height);
+#ifdef HALO_MODS
+/* (port/linux/game/mod_hud_pictures.c) */
+long mod_hud_picture_at(unsigned long address, long width, long height);
+#endif
 
 /* (the HUD's, both sets of titles and the MCC maps' sheets: 84, 35, 35
 and 80 now; the titles made from the player's files are counted apart) */
@@ -74,6 +79,7 @@ static int decode_running, decode_stopping;
 
 static unsigned char *png_decode(const unsigned char *data, unsigned long size, unsigned long *png_width,
 	unsigned long *png_height);
+static unsigned long big_endian_long(const unsigned char *bytes);
 static unsigned int png_pixels_texture(unsigned char *pixels, unsigned long width, unsigned long height,
 	unsigned long *levels);
 
@@ -140,6 +146,126 @@ unsigned long hud_hires_settings(void)
 	settings_read();
 	return settings_changes;
 }
+
+/* ---------- the mods' pictures
+
+A mod's high-res picture of one of the map's HUD bitmaps
+(port/linux/game/mod_hud_pictures.c) stands for it as the HUD's own
+textures do, as asset MOD_PICTURES + its slot here: read from its file when
+first asked for, made a texture when first drawn, and kept while its file
+is as it was (a few: a mod replaces few HUD bitmaps). Based on work by Guven
+and chester (OpenCE #918), relicensed under their 12-05 grant. */
+
+#define MOD_PICTURES (2 * MAXIMUM_TEXTURES)
+#define MOD_PICTURE_COUNT 32
+/* the largest file read (a 2048 by 2048 picture is a few MB) */
+#define MAXIMUM_MOD_PNG_SIZE (16UL << 20)
+
+static struct
+{
+	char *path;
+	unsigned long size, stamp[2];
+	/* the picture's size, from its header */
+	unsigned long width, height;
+	unsigned char *png;
+	unsigned int texture;
+	unsigned long levels;
+	int failed;
+	/* (its misfit said once) */
+	int misfit_logged;
+} mod_pictures[MOD_PICTURE_COUNT];
+
+void hud_hires_mod_pictures_changed(void)
+{
+	settings_changes++;
+}
+
+static int mod_picture_asset(long asset)
+{
+	return asset >= MOD_PICTURES && asset < MOD_PICTURES + MOD_PICTURE_COUNT && mod_pictures[asset - MOD_PICTURES].path;
+}
+
+#ifdef HALO_MODS
+/* the slot of the mods' file's picture (read now if it is new or changed),
+if it can stand for a bitmap of this size, else -1 */
+static long mod_picture_slot(long file, unsigned long width, unsigned long height)
+{
+	static int mod_pictures_full_logged;
+	const char *path = port_mods_file_path(file);
+	unsigned long size, stamp[2];
+	long index, slot = -1;
+
+	if (!path || !port_mods_file_stamp(file, &size, stamp) || !width || !height)
+		return -1;
+	for (index = 0; index < MOD_PICTURE_COUNT; index++)
+	{
+		if (mod_pictures[index].path && !strcmp(mod_pictures[index].path, path))
+		{
+			slot = index;
+			break;
+		}
+		if (slot < 0 && !mod_pictures[index].path)
+			slot = index;
+	}
+	if (slot < 0)
+	{
+		if (!mod_pictures_full_logged)
+			platform_log("mods: more than %d HUD pictures drawn: %s's bitmap is drawn as it is", MOD_PICTURE_COUNT, path);
+		mod_pictures_full_logged = 1;
+		return -1;
+	}
+	/* (new, or its file changed: read again; a texture made of the old one is
+	kept, as a draw may still hold it, and not drawn again) */
+	if (!mod_pictures[slot].path || mod_pictures[slot].size != size || mod_pictures[slot].stamp[0] != stamp[0] ||
+		mod_pictures[slot].stamp[1] != stamp[1])
+	{
+		unsigned char *png;
+
+		free(mod_pictures[slot].png);
+		if (!mod_pictures[slot].path)
+		{
+			mod_pictures[slot].path = malloc(strlen(path) + 1);
+			if (!mod_pictures[slot].path)
+				return -1;
+			strcpy(mod_pictures[slot].path, path);
+		}
+		mod_pictures[slot].size = size;
+		mod_pictures[slot].stamp[0] = stamp[0];
+		mod_pictures[slot].stamp[1] = stamp[1];
+		mod_pictures[slot].png = NULL;
+		mod_pictures[slot].texture = 0;
+		mod_pictures[slot].failed = 1;
+		mod_pictures[slot].misfit_logged = 0;
+		png = size >= 33 && size <= MAXIMUM_MOD_PNG_SIZE ? malloc(size) : NULL;
+		/* (8-bit RGBA, not interlaced: what png_decode reads) */
+		if (!png || !port_mods_file_read(file, 0, png, size) || memcmp(png, "\x89PNG\r\n\x1a\n", 8) ||
+			memcmp(png + 12, "IHDR", 4) || png[24] != 8 || png[25] != 6 || png[28] != 0)
+		{
+			platform_log("mods: %s is not an 8-bit RGBA PNG: its bitmap is drawn as it is", path);
+			free(png);
+			return -1;
+		}
+		mod_pictures[slot].png = png;
+		mod_pictures[slot].width = big_endian_long(png + 16);
+		mod_pictures[slot].height = big_endian_long(png + 20);
+		mod_pictures[slot].failed = 0;
+	}
+	if (mod_pictures[slot].failed)
+		return -1;
+	/* (a whole multiple of the bitmap's size, the same both ways, as the
+	HUD's own textures are: hud_hires_asset_fits) */
+	if (mod_pictures[slot].width % width || mod_pictures[slot].height % height ||
+		mod_pictures[slot].width / width != mod_pictures[slot].height / height || mod_pictures[slot].width / width < 2)
+	{
+		if (!mod_pictures[slot].misfit_logged)
+			platform_log("mods: %s is %lux%lu, not a multiple of its %lux%lu bitmap: the bitmap is drawn as it is",
+				path, mod_pictures[slot].width, mod_pictures[slot].height, width, height);
+		mod_pictures[slot].misfit_logged = 1;
+		return -1;
+	}
+	return slot;
+}
+#endif
 
 int hud_hires_title_font_cyborg(void)
 {
@@ -280,6 +406,17 @@ long hud_hires_override_find(unsigned long address, unsigned long width, unsigne
 	settings_read();
 	if (!hud_enabled && !titles_enabled)
 		return -1;
+#ifdef HALO_MODS
+	/* (a mod's picture of the bitmap first: the HUD's, any pixels) */
+	if (hud_enabled)
+	{
+		long file = mod_hud_picture_at(address, (long)width, (long)height);
+		long slot = file >= 0 ? mod_picture_slot(file, width, height) : -1;
+
+		if (slot >= 0)
+			return MOD_PICTURES + slot;
+	}
+#endif
 	asset = hud_hires_asset_at(address, (long)width, (long)height);
 	if (asset < 0 || asset >= hud_hires_asset_count())
 		return -1;
@@ -512,6 +649,12 @@ unsigned char *hud_hires_png_pixels(const void *png, unsigned long size, unsigne
 unsigned char *hud_hires_override_pixels(long asset, unsigned long *width, unsigned long *height)
 {
 	*width = *height = 0;
+	if (mod_picture_asset(asset))
+	{
+		long slot = asset - MOD_PICTURES;
+
+		return mod_pictures[slot].png ? png_decode(mod_pictures[slot].png, mod_pictures[slot].size, width, height) : NULL;
+	}
 	if (asset < 0 || asset >= hud_hires_asset_count())
 		return NULL;
 	return png_decode((const unsigned char *)hud_hires_embedded[asset].png, hud_hires_embedded[asset].png_size, width,
@@ -526,6 +669,24 @@ unsigned int hud_hires_override_texture(long asset, unsigned long *levels)
 	if (asset >= GENERATED && asset - GENERATED < hud_hires_asset_count())
 		return from_files_texture(asset - GENERATED, levels);
 #endif
+	if (mod_picture_asset(asset))
+	{
+		long slot = asset - MOD_PICTURES;
+		unsigned long width = 0, height = 0;
+
+		if (!mod_pictures[slot].texture && mod_pictures[slot].png && !mod_pictures[slot].failed)
+		{
+			mod_pictures[slot].texture = png_pixels_texture(png_decode(mod_pictures[slot].png, mod_pictures[slot].size,
+				&width, &height), width, height, &mod_pictures[slot].levels);
+			if (!mod_pictures[slot].texture)
+			{
+				platform_log("mods: %s could not be decoded: its bitmap is drawn as it is", mod_pictures[slot].path);
+				mod_pictures[slot].failed = 1;
+			}
+		}
+		*levels = mod_pictures[slot].levels;
+		return mod_pictures[slot].texture;
+	}
 	if (asset < 0 || asset >= hud_hires_asset_count() || textures[asset].failed)
 		return 0;
 	if (textures[asset].texture)

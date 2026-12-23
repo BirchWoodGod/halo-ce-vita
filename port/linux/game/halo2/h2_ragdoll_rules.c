@@ -1,13 +1,13 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked RAG-n here were
+/* Not yet confirmed against the original game. The two rules here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  RAG-1 the joints' schedule: every ragdoll joint's limits and friction
+this port on the retail maps.
+  1. the joints' schedule: every ragdoll joint's limits and friction
         scaled by 1 + (1 - min(0.8 s, 1)) x 2, 1, 1.333 or 1.666 by the
         biped's index, a body loose for 1.25 s. Observe: bodies falling in
         MCC, frame by frame: how loose they are in the first second.
-  RAG-2 the push of a body going limp: with a killing blow a spin about the
+  2. the push of a body going limp: with a killing blow a spin about the
         mass centre (random 1.5..3.25 wu/s x min(push scale, 0.7), each body
         by its place along the line); else its own. Observe: Elites and
         Marines killed by the same BR headshot and by a melee in MCC: how
@@ -16,7 +16,7 @@ this port on the owner's maps.
 /*
 H2_RAGDOLL_RULES.C
 
-port: Halo 2's ragdoll rules (h2_ragdoll_rules.h; RAG-1, RAG-2). No solver of
+port: Halo 2's ragdoll rules (h2_ragdoll_rules.h; the two rules above). No solver of
 its own.
 */
 

@@ -4,8 +4,8 @@ SCENE_PACK.H
 Scene packs (scene_pack.c): a few objects of another map - their tags, and
 their bitmaps' pixels and sounds' samples - built on the player's machine
 from the player's own maps into one file, then loaded beside whatever map
-is loaded. Option B of the Forge design ("Palette packs, built on the Vita,
-loaded with the map": docs/superpowers/specs/2026-10-18-forge-design.md).
+is loaded: palette packs, built on the Vita,
+loaded with the map.
 Nothing of a map is shipped: a pack is made from a recipe (our own text: a
 pack's name, the maps it may be made from, the tags it holds, the groups and
 tags it leaves out), on the machine that uses it.
@@ -281,7 +281,7 @@ struct scene_pack_build_result
 /* (scene_pack_build_many) a pack path that begins so is a pack built in
 memory, not a file: nothing written (no .tmp, no rename, no source index
 saved), the pack's bytes given in its result (memory, memory_size). Command
-mode's build-out (port/linux/game/command.c): the owner's rule, nothing
+mode's build-out (port/linux/game/command.c): by design, nothing
 made written to the card */
 #define SCENE_PACK_MEMORY_PREFIX "memory:"
 
