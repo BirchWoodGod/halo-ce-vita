@@ -116,6 +116,8 @@ enum
 	alpha -; Assembly's bitm format list names them) */
 	H3_FORMAT_ABGRFP16 = 25,      /* (four half floats a texel: the menus' gradients) */
 	H3_FORMAT_DXT5A = 31,         /* (BC4: one channel - Halo 3's particle sheets: grey and alpha both, as ay8) */
+	H3_FORMAT_DXT3A_ALPHA = 35,   /* (4 bits a texel, 8 bytes a block: the 360's one-channel maps where MCC's are A8R8G8B8) */
+	H3_FORMAT_DXT3A_MONO = 36,
 	H3_FORMAT_DXT5A_ALPHA = 37,
 	H3_FORMAT_DXT5A_MONO = 38,
 	H3_FORMAT_DXN_MONO_ALPHA = 39,
@@ -305,7 +307,8 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == 15 || format == 16 || format == H3_FORMAT_DXN || format == H3_FORMAT_DXN_MONO_ALPHA)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
-	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A)
+	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A ||
+		format == H3_FORMAT_DXT3A_ALPHA || format == H3_FORMAT_DXT3A_MONO)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == H3_FORMAT_ABGRFP16)
 		return w * h * 8;
@@ -418,9 +421,10 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 	unsigned short format)
 {
 	unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, x, y;
-	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A ? 8 : 16;
+	boolean dxt3a = format == H3_FORMAT_DXT3A_ALPHA || format == H3_FORMAT_DXT3A_MONO;
+	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A || dxt3a ? 8 : 16;
 	boolean single = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXN_MONO_ALPHA ||
-		format == H3_FORMAT_DXT5A;
+		format == H3_FORMAT_DXT5A || dxt3a;
 	unsigned char *out;
 
 	/* (CTX1, the 360's two-channel maps where MCC's are DXN - a distortion sheet's, distortion_shimmer -: x and y
@@ -516,16 +520,25 @@ Before, such a sheet could not be read on the 360's files and its distortion emi
 				/* (BC4: grey and/or alpha) */
 				unsigned char first[16][4], second[16][4];
 
-				dxt_alpha(b, first);
+				/* (DXT3A, the 360's: four bits a texel, as the level's reader decodes it - before, refused: the
+				Spartan laser's and the flak cannon's luminous materials lost their illumination map, so their
+				multipurpose map, on the 360's files) */
+				if (dxt3a)
+				{
+					for (i = 0; i < 16; i++)
+						first[i][3] = (unsigned char)(((b[i / 2] >> (4 * (i & 1))) & 15) * 17);
+				}
+				else
+					dxt_alpha(b, first);
 				if (format == H3_FORMAT_DXN_MONO_ALPHA)
 					dxt_alpha(b + 8, second);
 				for (i = 0; i < 16; i++)
 				{
 					/* (an alpha-only texture samples black, as A8 does) */
-					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 0 : first[i][3];
+					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT3A_ALPHA ? 0 : first[i][3];
 
 					texels[i][0] = texels[i][1] = texels[i][2] = grey;
-					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A ? first[i][3] :
+					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A || format == H3_FORMAT_DXT3A_ALPHA ? first[i][3] :
 						format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
 				}
 			}
