@@ -78,6 +78,11 @@ boolean pc_menus_chupathingy(void);
 
 /* ---------- constants */
 
+/* (the plasma's corners: a chosen row's inside its frame's line, whose
+inner corners have a radius of about 7, and a panel's) */
+#define FOCUS_PLASMA_RADIUS 6.0f
+#define PANEL_PLASMA_RADIUS 8.0f
+
 enum
 {
 	/* (event_manager.c's event types, which it keeps to itself) */
@@ -137,6 +142,8 @@ enum
 /* (and the room it keeps from each arrow) */
 #define SPINNER_ARROW_GAP 10.0f
 #define PROMPT_Y 418.0f
+/* (where a help line's last line ends: above the bar) */
+#define HELP_BOTTOM (BAR_TOP - 1.0f)
 #define PROMPT_TEXT 19.0f
 
 /* ---------- the screens: their pages, each a list of lines */
@@ -1314,8 +1321,23 @@ void menu_screens_focus_plasma(
 {
 	float height = y1 - y0 - 4.0f;
 
-	/* (ui_widget.c's nifty plasma: its maps added at a twentieth) */
-	ui_overlay_menu_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, height * 0.5f, MENU_PLASMA,
+	/* (ui_widget.c's nifty plasma: its maps added at a twentieth, inside the
+	frame's line, out to its corners) */
+	ui_overlay_menu_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, FOCUS_PLASMA_RADIUS, MENU_PLASMA,
+		(unsigned int)system_milliseconds());
+}
+
+void menu_screens_tab_plasma(
+	float x0,
+	float y0,
+	float x1,
+	float y1)
+{
+	float const radii[4] = { FOCUS_PLASMA_RADIUS, 0.0f, FOCUS_PLASMA_RADIUS, 0.0f };
+
+	/* (the row's plasma to x1, where the panel's starts, square there: the
+	two one) */
+	ui_overlay_menu_plasma_corners(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 2.0f, y1 - y0 - 4.0f, radii, MENU_PLASMA,
 		(unsigned int)system_milliseconds());
 }
 
@@ -1327,7 +1349,27 @@ void menu_screens_panel_plasma(
 {
 	/* (as a list draws its description's picture, the panel: the same
 	plasma as its chosen row's) */
-	ui_overlay_menu_plasma(x, y, width, height, 8.0f, MENU_PLASMA, (unsigned int)system_milliseconds());
+	ui_overlay_menu_plasma(x, y, width, height, PANEL_PLASMA_RADIUS, MENU_PLASMA, (unsigned int)system_milliseconds());
+}
+
+void menu_screens_joined_panel_plasma(
+	float x,
+	float y,
+	float width,
+	float height,
+	boolean top_left,
+	boolean bottom_left)
+{
+	float const radii[4] =
+	{
+		top_left ? 0.0f : PANEL_PLASMA_RADIUS,
+		PANEL_PLASMA_RADIUS,
+		bottom_left ? 0.0f : PANEL_PLASMA_RADIUS,
+		PANEL_PLASMA_RADIUS
+	};
+
+	/* (a corner a chosen row joins square, as the row's frame is there) */
+	ui_overlay_menu_plasma_corners(x, y, width, height, radii, MENU_PLASMA, (unsigned int)system_milliseconds());
 }
 
 /* (guide_layout.h's measure: a menu font's text, the font its context) */
@@ -1473,6 +1515,10 @@ static void row_target(
 		middle + screen->spacing * 0.5f, index, NONE);
 }
 
+/* the rows' bottom on the page drawn now, the highest a help line that
+wraps may start (0: the help widget's own top) */
+static float help_rows_bottom;
+
 /* the help line of the row chosen, in the page's help widget (wrapped at
 its right where it is longer), a note in color (0: the widget's) */
 static void render_help(
@@ -1480,6 +1526,7 @@ static void render_help(
 	unsigned int color)
 {
 	menu_screens_help_widget(screen_now()->help_widget, help, color);
+	help_rows_bottom = 0.0f;
 }
 
 /* a prompt as the pages of widgets had it: the button, then "=WORD"; its
@@ -1722,18 +1769,46 @@ float menu_screens_fitted_size(
 	return fitted_size(font, size, width, text);
 }
 
+/* (a help that wraps past the bar, the footer of prompts: its last line
+moved up to end above the bar, no higher than the rows' bottom; still too
+tall there, in the small font) */
 void menu_screens_help_widget(
 	char const *widget,
 	char const *help,
 	unsigned int color)
 {
 	struct menu_widget_look look;
+	char const *font;
+	float x0, top, highest, width;
+	int pass;
 
-	if (help && *help && pc_menu_widget_look(widget, &look))
+	if (!help || !*help || !pc_menu_widget_look(widget, &look))
+		return;
+	font = look.font;
+	x0 = look.x0 + look.text_x;
+	top = look.y0 + look.text_y;
+	width = look.x1 - x0;
+	highest = help_rows_bottom > 0.0f && help_rows_bottom < top ? help_rows_bottom + 2.0f : top;
+	for (pass = 0; pass < 2; pass++)
 	{
-		menu_text(look.font, look.x0 + look.text_x, look.y0 + look.text_y, look.x1, look.y1, look.justification, TRUE,
-			color ? color : look.text_color, help);
+		float height = menu_text_line_count(font, width, help) * menu_text_line_height(font);
+
+		if (top + height <= HELP_BOTTOM)
+			break;
+		if (HELP_BOTTOM - height >= highest)
+		{
+			top = HELP_BOTTOM - height;
+			break;
+		}
+		if (pass || !font || !strcmp(font, "ui\\small_ui"))
+		{
+			top = highest;
+			break;
+		}
+		font = "ui\\small_ui";
 	}
+	menu_text(font, x0, top, look.x1, MAX(top, HELP_BOTTOM), look.justification, TRUE,
+		color ? color : look.text_color, help);
 }
 
 boolean menu_screens_open_in_place_of(
@@ -2141,6 +2216,10 @@ void menu_screens_render(
 	widgets show it, menu_functions.c's scrolling_views) */
 	if (chosen < count)
 	{
+		/* (the last row drawn's bottom, its picture a little taller than
+		row_height) */
+		help_rows_bottom = screen->rows_top + (MIN(count, *first + shown) - *first - 1) * screen->spacing +
+			screen->row_height + 3.0f;
 		line_shown(&lines[chosen], label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
 		render_help(help, lines[chosen].kind == _line_setting && settings_row_note(lines[chosen].row) ? COLOR_NOTE : 0);
 	}

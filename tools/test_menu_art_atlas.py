@@ -32,12 +32,35 @@ def function(source, name):
     return source[match.start():source.index("\n}\n", match.end()) + 3]
 
 
+def fitted(width, height, want_width, want_height):
+    """art_fit_to_window's size for a picture too large for the atlas, or
+    None where halving it is as good"""
+    if width // 2 >= want_width and height // 2 >= want_height:
+        return None
+    if want_width > width or want_height > height:
+        shrink = min(width / want_width, height / want_height)
+        want_width, want_height = want_width * shrink, want_height * shrink
+    most = (ART_SIZE // 2) ** 2
+    if want_width * want_height > most:
+        shrink = (most / (want_width * want_height)) ** 0.5
+        want_width, want_height = want_width * shrink, want_height * shrink
+    to_width = min(int(want_width), ART_SIZE - 2 * ART_GAP - ART_COLUMN)
+    to_height = min(int(want_height), ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP)
+    if to_width <= (width + 1) // 2 or to_height <= (height + 1) // 2:
+        return None
+    return to_width, to_height
+
+
 def loaded(png, draw_width, draw_height, scale):
     """the picture as ui_overlay_art_load keeps it: halved while larger than
-    half the atlas, or while half of it is as many pixels as the window has"""
+    half the atlas, or while half of it is as many pixels as the window has;
+    made the window's size instead where halving would leave fewer"""
     image = Image.open(MENUS / png).convert("RGBA")
     while (image.width > ART_SIZE // 2 or image.height > ART_SIZE // 2 or
            (image.width // 2 >= int(draw_width * scale) and image.height // 2 >= int(draw_height * scale))):
+        size = fitted(image.width, image.height, draw_width * scale, draw_height * scale)
+        if size:
+            return image.resize(size, Image.BILINEAR)
         image = image.resize(((image.width + 1) // 2, (image.height + 1) // 2), Image.BOX)
     return image
 
@@ -101,3 +124,15 @@ def test_the_atlas_keeps_the_part_and_draws_only_it():
     assert "ART_GAP" in part
     draw = function(OVERLAY, "ui_overlay_art_part")
     assert draw.count("art_kept_span(") == 2
+
+
+def test_the_logo_is_kept_at_the_size_the_window_draws_it():
+    # (halved to 960 wide, it was drawn stretched to 1440 at 1080 lines)
+    assert loaded("svg/shell/main_menu/halo_logo.png", 640, 256, 1080 / 480).size == (1440, 576)
+    # (larger windows: as much as a quarter of the atlas holds, more than half)
+    width, height = loaded("svg/shell/main_menu/halo_logo.png", 640, 256, 1440 / 480).size
+    assert width > 1440 and width * height <= (ART_SIZE // 2) ** 2
+    # (smaller ones: halved, as before)
+    assert loaded("svg/shell/main_menu/halo_logo.png", 640, 256, 720 / 480).size == (960, 384)
+    load = function(OVERLAY, "ui_overlay_art_load")
+    assert "art_fit_to_window(&pixels, &width, &height, draw_width, draw_height)" in load

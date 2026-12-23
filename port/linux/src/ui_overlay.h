@@ -130,6 +130,11 @@ maps' threads where they meet, color's alpha at most, added over what is
 under it, nothing elsewhere */
 void ui_overlay_menu_plasma(float x, float y, float width, float height, float radius, unsigned int color,
 	unsigned int time);
+/* the same, each corner its own radius: radii top left, top right, bottom
+left, bottom right (0.5 or less: square), so that two can meet along a
+side with no gap or overlap: a chosen row's and its panel's */
+void ui_overlay_menu_plasma_corners(float x, float y, float width, float height, const float radii[4],
+	unsigned int color, unsigned int time);
 /* (its part of the overlay's shaders, after a0, a1 and d: a plasma quad whose
 radius, edge.y, is negative. The two maps' samples, at nine tenths, are
 compared: w = (1 - 2 |a - b|) squared, then half of w and half of

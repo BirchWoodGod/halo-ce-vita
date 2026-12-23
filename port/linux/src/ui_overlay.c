@@ -136,6 +136,10 @@ struct quad
 	/* the picture's (PICTURE_MARK): 1 ui_overlay_picture's, 2 a piece of
 	art's (ui_overlay_art), its place in the art's atlas */
 	int picture;
+	/* the plasma's (PLASMA_MARK): the rounded rectangle its corners are
+	measured from, where it is a part of a larger one (box_width 0: the quad
+	itself) */
+	float box_x, box_y, box_width, box_height;
 };
 
 struct vertex
@@ -1285,6 +1289,82 @@ static void art_halve(unsigned char *pixels, unsigned long *width, unsigned long
 	*height = half_height;
 }
 
+/* a picture too large for the atlas made the size the window draws it at
+(draw_width by draw_height of the layout), where halving it would leave
+fewer pixels than that: at most a quarter of the atlas's pixels, and never
+smaller than its half. Nonzero when it was (*pixels a new block, the old
+one freed); 0 when halving it is as good */
+static int art_fit_to_window(unsigned char **pixels, unsigned long *width, unsigned long *height, float draw_width,
+	float draw_height)
+{
+	double want_width, want_height, most = (double)(ART_SIZE / 2) * (double)(ART_SIZE / 2);
+	unsigned long to_width, to_height, row, column;
+	unsigned char *to;
+
+	if (draw_width <= 0.0f || draw_height <= 0.0f || overlay.last_scale <= 0.0f || *width < 2 || *height < 2)
+		return 0;
+	want_width = (double)draw_width * overlay.last_scale;
+	want_height = (double)draw_height * overlay.last_scale;
+	if ((double)(*width / 2) >= want_width && (double)(*height / 2) >= want_height)
+		return 0;
+	/* (no larger than it is, nor than the atlas has room for) */
+	if (want_width > (double)*width || want_height > (double)*height)
+	{
+		double shrink = MIN((double)*width / want_width, (double)*height / want_height);
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	if (want_width * want_height > most)
+	{
+		double shrink = sqrt(most / (want_width * want_height));
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	to_width = (unsigned long)want_width;
+	to_height = (unsigned long)want_height;
+	if (to_width > ART_SIZE - 2 * ART_GAP - ART_COLUMN)
+		to_width = ART_SIZE - 2 * ART_GAP - ART_COLUMN;
+	if (to_height > ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP)
+		to_height = ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP;
+	if (to_width <= (*width + 1) / 2 || to_height <= (*height + 1) / 2)
+		return 0;
+	to = malloc((size_t)to_width * (size_t)to_height * 4);
+	if (!to)
+		return 0;
+	/* (each texel the four nearest its middle, weighed: it is made smaller by
+	less than half) */
+	for (row = 0; row < to_height; row++)
+	{
+		double y = ((double)row + 0.5) * (double)*height / (double)to_height - 0.5;
+		unsigned long y0 = y > 0.0 ? (unsigned long)y : 0, y1 = MIN(y0 + 1, *height - 1);
+		double fy = y > 0.0 ? y - (double)y0 : 0.0;
+
+		for (column = 0; column < to_width; column++)
+		{
+			double x = ((double)column + 0.5) * (double)*width / (double)to_width - 0.5;
+			unsigned long x0 = x > 0.0 ? (unsigned long)x : 0, x1 = MIN(x0 + 1, *width - 1), channel;
+			double fx = x > 0.0 ? x - (double)x0 : 0.0;
+			const unsigned char *a = *pixels + (y0 * *width + x0) * 4, *b = *pixels + (y0 * *width + x1) * 4;
+			const unsigned char *c = *pixels + (y1 * *width + x0) * 4, *d = *pixels + (y1 * *width + x1) * 4;
+
+			for (channel = 0; channel < 4; channel++)
+			{
+				double top = a[channel] + (b[channel] - a[channel]) * fx;
+				double bottom = c[channel] + (d[channel] - c[channel]) * fx;
+
+				to[(row * to_width + column) * 4 + channel] = (unsigned char)(top + (bottom - top) * fy + 0.5);
+			}
+		}
+	}
+	free(*pixels);
+	*pixels = to;
+	*width = to_width;
+	*height = to_height;
+	return 1;
+}
+
 /* a piece put in the atlas, room made for it when it is full: its index, -1
 when it isn't drawn this frame. The atlas is made again at once only while
 no piece of it is drawn this frame: the quads gathered before read their
@@ -1499,6 +1579,12 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 			width / 2 >= (unsigned long)(draw_width * overlay.last_scale) &&
 			height / 2 >= (unsigned long)(draw_height * overlay.last_scale)))
 	{
+		/* (one that halved would have fewer pixels than the window draws it
+		with, the main menu's logo, 1440 wide at 1080 lines: made the
+		window's size instead, as many pixels as a quarter of the atlas at
+		most, and not stretched up from the half) */
+		if (art_fit_to_window(&pixels, &width, &height, draw_width, draw_height))
+			break;
 		art_halve(pixels, &width, &height);
 	}
 	index = art_place(key, pixels, NULL, &width, &height);
@@ -1759,6 +1845,60 @@ void ui_overlay_menu_plasma(float x, float y, float width, float height, float r
 	unsigned int time)
 {
 	plasma_quad(x, y, width, height, radius, color, time, 1);
+}
+
+void ui_overlay_menu_plasma_corners(float x, float y, float width, float height, const float radii[4],
+	unsigned int color, unsigned int time)
+{
+	int first = overlay.quad_count, corner;
+
+	if (radii[0] == radii[1] && radii[0] == radii[2] && radii[0] == radii[3])
+	{
+		plasma_quad(x, y, width, height, radii[0], color, time, 1);
+		return;
+	}
+	/* (a quarter of it to each corner, each measured from the whole
+	rectangle: the shader rounds a quad's nearest corner only) */
+	for (corner = 0; corner < 4; corner++)
+	{
+		float half_width = width * 0.5f, half_height = height * 0.5f;
+		float left = x + (corner & 1 ? half_width : 0.0f), top = y + (corner & 2 ? half_height : 0.0f);
+		struct quad *quad;
+
+		plasma_quad(left, top, half_width, half_height, radii[corner], color, time, 1);
+		if (overlay.quad_count != first + corner + 1)
+			return;
+		quad = &overlay.quads[overlay.quad_count - 1];
+		quad->box_x = x;
+		quad->box_y = y;
+		quad->box_width = width;
+		quad->box_height = height;
+	}
+}
+
+/* a plasma quad's place in window pixels, and its corners' rectangle's
+(the quad's own, or the larger one it is a part of): local_* where the
+quad's edges are from that rectangle's middle */
+static void plasma_place(const struct quad *quad, float scale, float origin_x, float origin_y, float *left,
+	float *top, float *right, float *bottom, float local[4], float *half_width, float *half_height)
+{
+	float box_x = quad->box_width > 0.0f ? quad->box_x : quad->x;
+	float box_y = quad->box_width > 0.0f ? quad->box_y : quad->y;
+	float box_width = quad->box_width > 0.0f ? quad->box_width : quad->width;
+	float box_height = quad->box_width > 0.0f ? quad->box_height : quad->height;
+	float middle_x = origin_x + (box_x + box_width * 0.5f) * scale;
+	float middle_y = origin_y + (box_y + box_height * 0.5f) * scale;
+
+	*left = origin_x + quad->x * scale;
+	*top = origin_y + quad->y * scale;
+	*right = *left + quad->width * scale;
+	*bottom = *top + quad->height * scale;
+	*half_width = box_width * scale * 0.5f;
+	*half_height = box_height * scale * 0.5f;
+	local[0] = *left - middle_x;
+	local[1] = *top - middle_y;
+	local[2] = *right - middle_x;
+	local[3] = *bottom - middle_y;
 }
 
 static void plasma_quad(float x, float y, float width, float height, float radius, unsigned int color,
@@ -2811,19 +2951,17 @@ static int build_vertices(int shape_count, float scale, float origin_x, float or
 		{
 			/* the plasma: a shape (its corners' radius in edge.y), with the
 			first map's place as its texture coordinates */
-			left = origin_x + quad->x * scale;
-			top = origin_y + quad->y * scale;
-			right = left + quad->width * scale;
-			bottom = top + quad->height * scale;
-			half_width = (right - left) * 0.5f;
-			half_height = (bottom - top) * 0.5f;
+			float local[4];
+
+			plasma_place(quad, scale, origin_x, origin_y, &left, &top, &right, &bottom, local, &half_width,
+				&half_height);
 			radius = quad->thickness * scale;
-			put_vertex(&v[0], left, top, quad->u0, quad->v0, -half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[1], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[3], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[0], left, top, quad->u0, quad->v0, local[0], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[1], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[3], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, local[2], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
 		}
 		else if (index < shape_count)
 		{
@@ -3085,19 +3223,17 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		{
 			/* the plasma: a shape (its corners' radius in edge.y), with the
 			first map's place as its texture coordinates */
-			left = origin_x + quad->x * scale;
-			top = origin_y + quad->y * scale;
-			right = left + quad->width * scale;
-			bottom = top + quad->height * scale;
-			half_width = (right - left) * 0.5f;
-			half_height = (bottom - top) * 0.5f;
+			float local[4];
+
+			plasma_place(quad, scale, origin_x, origin_y, &left, &top, &right, &bottom, local, &half_width,
+				&half_height);
 			radius = quad->thickness * scale;
-			put_vertex(&v[0], left, top, quad->u0, quad->v0, -half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[1], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[3], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[0], left, top, quad->u0, quad->v0, local[0], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[1], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[3], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, local[2], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
 		}
 		else if (index < shape_count)
 		{

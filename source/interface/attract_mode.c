@@ -37,6 +37,8 @@ enum
 boolean guide_active(void);
 boolean menu_screens_active(void);
 boolean menu_screens_main_menu_up(void);
+/* port: whether another window has the focus (port/linux/src/sdl_platform.c) */
+int platform_window_unfocused(void);
 #endif
 
 /* ---------- globals */
@@ -76,8 +78,9 @@ boolean attract_mode_should_start(
 		/* port: the overlay takes input before the event manager sees it, so time
 		in it would count as idle. Hold the countdown while it is open, or a menu
 		screen other than the main menu's own is; closing it leaves the full
-		countdown */
-		if (guide_active() || (menu_screens_active() && !menu_screens_main_menu_up()))
+		countdown. The same while another window has the focus: the player is
+		away, and coming back leaves the full countdown */
+		if (guide_active() || (menu_screens_active() && !menu_screens_main_menu_up()) || platform_window_unfocused())
 		{
 			attract_mode_reset_timer();
 		}

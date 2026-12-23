@@ -87,7 +87,9 @@ not needed for Halo 2 mode (halo2_files.c finds them once the data root
 is known) */
 static BOOL has_halo2_files(const char *directory)
 {
-	static const char *const folders[] = { HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER };
+	/* (Halo 3's too: its pick says what it needs of Halo's, launcher.c) */
+	static const char *const folders[] = { HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER,
+		HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER };
 	char on_disk[256], folder[STEAM_WORKSHOP_PATH_SIZE + 300];
 	size_t index;
 
@@ -102,8 +104,10 @@ static BOOL has_halo2_files(const char *directory)
 				return TRUE;
 		}
 	}
-	return steam_workshop_mcc_folder(HALO2_FILES_MCC_FOLDER, folder, sizeof(folder)) &&
-		posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk));
+	return (steam_workshop_mcc_folder(HALO2_FILES_MCC_FOLDER, folder, sizeof(folder)) &&
+		posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk))) ||
+		(steam_workshop_mcc_folder(HALO3_FILES_MCC_FOLDER, folder, sizeof(folder)) &&
+		posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)));
 }
 #endif
 
@@ -224,7 +228,7 @@ const char *platform_data_root(void)
 				still needs) */
 				else if (!has_maps(root) && destination[0] && has_halo2_files(destination))
 				{
-					platform_log("no maps/ folder, but Halo 2's files are here: no Welcome");
+					platform_log("no maps/ folder, but Halo 2's or Halo 3's files are here: no Welcome");
 					snprintf(root, sizeof(root), "%s", destination);
 				}
 #endif

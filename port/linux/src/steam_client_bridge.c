@@ -95,6 +95,8 @@ and Steam's own sound banks are never taken):
 The sizes: the folders' files in the depots' manifests, a file two depots
 share counted once; where a depot's files couldn't be listed (976733,
 1064226), its public size as the most. */
+/* (Halo 3: ODST and Halo: Reach: their files can be got, but nothing plays
+them yet, so neither is offered) */
 #ifdef HALO_HALO2
 #define TITLE_SHOWN 1
 #else
@@ -115,10 +117,10 @@ static const struct steam_bridge_title titles[STEAM_TITLE_COUNT] =
 		"halo3/maps/shared.map", "About 10.2 GB", TITLE_SHOWN, TITLE_SHOWN },
 	{ "odst", "Halo 3: ODST",
 		{ { 1064222, { "halo3odst/maps/" }, 1 } }, 1,
-		"halo3odst/maps/shared.map", "About 3.5 GB", TITLE_SHOWN, 0 },
+		"halo3odst/maps/shared.map", "About 3.5 GB", 0, 0 },
 	{ "reach", "Halo: Reach",
 		{ { 1064226, { "haloreach/maps/" }, 1 }, { 1064225, { "haloreach/maps/" }, 1 } }, 2,
-		"haloreach/maps/shared.map", "Up to 14.5 GB", TITLE_SHOWN, 0 },
+		"haloreach/maps/shared.map", "Up to 14.5 GB", 0, 0 },
 };
 
 const struct steam_bridge_title *steam_bridge_title(int title)

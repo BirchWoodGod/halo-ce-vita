@@ -54,6 +54,16 @@ static SDL_ThreadID platform_event_thread;
 static BOOL platform_sdl_started = FALSE;
 
 static struct platform_input_state input_state;
+/* another window took the focus, and it hasn't come back (FALSE before the
+first focus event: a window shown without the focus, a test's hidden one) */
+static BOOL window_unfocused;
+
+/* whether the game's window lost the focus to another (attract_mode.c:
+its countdown waits while the player is away) */
+BOOL platform_window_unfocused(void)
+{
+	return window_unfocused;
+}
 /* keys pressed since the last read, so a press and release between two
 reads still counts as a press (input injected on Android, or a slow frame) */
 static unsigned char keys_pressed[SDL_SCANCODE_COUNT];
@@ -452,13 +462,19 @@ void console_setup_after_data(const char *data_root);
 game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
 (launcher.c's mode_default and mode_apply, in their order), else
 game.pack_menus */
-static BOOL halo2_mode_is_id(const char *id)
+static int halo2_mode_is_id(const char *id)
 {
-	/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h) */
-	return halo2_files_pick(id, NULL) == 2;
+	/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h;
+	and ODST's, which Halo 3 mode plays) */
+	if (!id)
+		return 0;
+	if (!SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID))
+		return 3;
+	return halo2_files_pick(id, NULL);
 }
 
-static BOOL halo2_mode_wanted(void)
+/* 2 for Halo 2 mode, 3 for Halo 3 mode, 0 for another */
+static int halo2_mode_wanted(void)
 {
 #ifdef HALO_LAUNCHER
 	char argument[512];
@@ -470,7 +486,7 @@ static BOOL halo2_mode_wanted(void)
 		if (!strncmp(argument, "--mode=", 7))
 			return halo2_mode_is_id(argument + 7);
 		if (!strcmp(argument, "--mode"))
-			return posix_command_line_argument(index + 1, argument, sizeof(argument)) && halo2_mode_is_id(argument);
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) ? halo2_mode_is_id(argument) : 0;
 	}
 	named = config_launcher_mode_named();
 	if (!getenv("HALO_PACK_MENUS") && named && named[0])
@@ -513,27 +529,35 @@ static void data_check_maps(void)
 	}
 	platform_maps_folder_check(&maps);
 #ifdef HALO_HALO2
-	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
-	it needs only a bloodgulch.map for its kit, h2_level.c's kit_open - an
-	Xbox, Custom Edition or MCC one) */
-	if (maps.state != _maps_folder_xbox && halo2_mode_wanted() && halo2_files_folder(NULL, 1024))
+	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2
+	files it needs only the Xbox bloodgulch.map for its kit, h2_level.c's
+	kit_open. Halo 3 mode needs that kit too, and starts on this engine's
+	main menu, ui.map: without the Xbox maps it never plays, said so) */
 	{
-		if (halo2_files_kit_source())
+		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;
+		const char *needed = title == 3 ? HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) :
+			HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX);
+
+		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
 		{
-			platform_log("maps folder: %s is not the Xbox maps, but Halo 2 mode doesn't need them", maps.maps_folder);
-			return;
-		}
-		platform_log("maps folder: Halo 2 mode: %s", HALO2_FILES_KIT_NEEDED);
+			if (title == 2 && halo2_files_kit_source())
+			{
+				platform_log("maps folder: %s is not the Xbox maps, but Halo %d mode doesn't need them", maps.maps_folder,
+					title);
+				return;
+			}
+			platform_log("maps folder: Halo %d mode: %s", title, needed);
 #ifdef HALO_LAUNCHER
-		if (!quiet)
-		{
-			launcher_open_on_maps_saying(HALO2_FILES_KIT_NEEDED);
-			return;
-		}
+			if (!quiet)
+			{
+				launcher_open_on_maps_saying(needed);
+				return;
+			}
 #endif
-		if (!quiet)
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", HALO2_FILES_KIT_NEEDED, NULL);
-		exit(EXIT_FAILURE);
+			if (!quiet)
+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", needed, NULL);
+			exit(EXIT_FAILURE);
+		}
 	}
 #endif
 	snprintf(where, sizeof(where),
@@ -4443,6 +4467,7 @@ void platform_pump_events(void)
 			memset(mouse_buttons_pressed, 0, sizeof(mouse_buttons_pressed));
 			gamepad_presses_clear();
 			input_state.focused = FALSE;
+			window_unfocused = TRUE;
 #ifdef MOUSE_WARP_FALLBACK
 			/* port: the held mouse let go while another window has the focus */
 			mouse_warp_release();
@@ -4453,6 +4478,7 @@ void platform_pump_events(void)
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED:
 			input_state.focused = TRUE;
+			window_unfocused = FALSE;
 			look_at_clipboard = TRUE;
 #ifndef HALO_ANDROID
 			if (!input_state.mouse_released && !input_state.ui_pointer)
