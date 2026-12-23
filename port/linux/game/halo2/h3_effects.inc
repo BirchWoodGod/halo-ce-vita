@@ -448,6 +448,10 @@ many times white is white in its middle and coloured at its edge) and whether it
 light (h3fx_light_make's: an added one's texels to H3FX_ADDED_POWER, any other's as they are; h3fx_emitter_make and h3fx_system_parts set them around their sheets) */
 static float h3fx_sheet_gain[3] = { 1.0f, 1.0f, 1.0f };
 static boolean h3fx_sheet_light;
+int h3_frame_particles_exposed(void);
+/* (h3_effects_gather: the level's frame is the float one, its light past white, and its pass shows the particles' light
+at the frame's exposure - h3_frame.c, h3fx_added_power) */
+static boolean h3fx_float_add;
 
 H2_ALIGN static void h3fx_sheet_gain_set(float const gain[3], boolean light)
 {
@@ -775,8 +779,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			{
 				if (h3fx_sheet_gain[c] != 1.0f || added_light)
 				{
-					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light) */
-					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light ? root * sqrtf(root) : root) * h3fx_sheet_gain[c] + 0.5f;
+					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light; on the float frame, its
+					square, the light itself - h3fx_added_power) */
+					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light ? (h3fx_float_add ? root * root : root * sqrtf(root)) : root) *
+						h3fx_sheet_gain[c] + 0.5f;
 
 					p[c] = (unsigned char)(lit > 255.0f ? 255.0f : lit);
 				}
@@ -1337,13 +1343,27 @@ level (0.25) L to the 0.75 within a tenth. So an added particle is drawn with th
 its part of what is left (soft_add), several draws for one past white and the rest of it baked in the sheet (each texel
 held at white).
 HALO_H3_FX_LIGHT=0: colours held at white, additive particles at their size and colour of birth, as before.
-HALO_H3_FX_LIGHT_SCALE (1): the light times this (tests) */
+HALO_H3_FX_LIGHT_SCALE (1): the light times this (tests).
+On the frame pass's float frame (h3fx_float_add) it is simpler. That frame holds light past white - a sun-lit
+surface's root goes past 1 -, and "its part of what is left to white" took light away from every such pixel: the
+assault rifle's flash over Valhalla's sunlit grass drew as a lilac blot, the grass's colour turned over, and a
+flash could never be brighter than the bake's white. There an added particle is drawn with its light itself,
+plainly added (more draws for more light: h3fx_most_layers), and the pass takes what the particles added as light,
+adds it to the level's and shows it at the frame's exposure (h3_frame.c's particles_exposed): many of them over one
+another add as Halo 3's do (a flash's round core and its five flares; as roots their square was several times their
+sum). HALO_H3_FX_FLOAT_ADD=0: as on a frame without the pass */
 #define H3FX_ADDED_POWER 0.75f
+
+/* the power of its light an added particle is drawn with */
+H2_ALIGN static float h3fx_added_power(void)
+{
+	return h3fx_float_add ? 1.0f : H3FX_ADDED_POWER;
+}
 
 /* a share of a particle's light as this frame takes it (blend: this engine's) */
 H2_ALIGN static float h3fx_light_share(float light, short blend)
 {
-	return light > 0.0f ? powf(light, blend == 3 ? H3FX_ADDED_POWER : 0.5f) : 0.0f;
+	return light > 0.0f ? powf(light, blend == 3 ? h3fx_added_power() : 0.5f) : 0.0f;
 }
 
 struct h3fx_light
@@ -1381,6 +1401,12 @@ H2_ALIGN static void h3fx_bounds(struct h2fx_function const *f, float none, floa
 
 enum { H3FX_MOST_LAYERS = 4 };
 
+/* the most draws a particle's light is drawn in (each at most white): on the float frame, its light itself, more */
+H2_ALIGN static long h3fx_most_layers(void)
+{
+	return h3fx_float_add ? 2 * H3FX_MOST_LAYERS : H3FX_MOST_LAYERS;
+}
+
 /* the most light (red, green, blue: linear, 1 white) a particle of this blend adds, unlit when it is not lit by the level */
 H2_ALIGN static void h3fx_light_make(float const most[3], short blend, boolean unlit, struct h3fx_light *light)
 {
@@ -1402,7 +1428,7 @@ H2_ALIGN static void h3fx_light_make(float const most[3], short blend, boolean u
 			peak = root[i];
 	}
 	if (blend == 3 && peak > 1.0f)
-		light->layers = peak >= (float)H3FX_MOST_LAYERS ? H3FX_MOST_LAYERS : (long)ceilf(peak);
+		light->layers = peak >= (float)h3fx_most_layers() ? h3fx_most_layers() : (long)ceilf(peak);
 	for (i = 0; i < 3; i++)
 	{
 		root[i] /= (float)light->layers;
@@ -1443,11 +1469,12 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean st
 	float alive = h3fx_function_middle(&e->start, 0.0f) + h3fx_function_middle(&e->rate, 0.0f) * life;
 	float spread = size + h3fx_function_middle(&e->radius, 0.0f) + 0.5f * life * fabsf(h3fx_function_middle(&e->velocity, 0.0f));
 
-	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
+	/* (on the float frame their lights add as Halo 3's do: none taken off) */
+	if (h3fx_float_add || !(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
 		return 1.0f;
 	/* (a stream one way is a line of them, not a disc) */
 	over = alive * (size / spread) * (steady && h3fx_function_middle(&e->angle, 0.0f) < 20.0f ? 1.0f : size / spread);
-	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / H3FX_ADDED_POWER : -1.0f / 3.0f) : 1.0f;
+	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / h3fx_added_power() : -1.0f / 3.0f) : 1.0f;
 }
 
 /* whether a particle system's location (of its effect's) is the one named */
@@ -2092,7 +2119,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		long s;
 
 		m->layers = light.layers;
-		m->soft_add = m->blend == 3;
+		m->soft_add = m->blend == 3 && !h3fx_float_add;
 		m->style.flags |= H2_PARTICLE_STYLE_GROWS;
 		for (i = 0; i < 3; i++)
 		{
@@ -3159,7 +3186,7 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	m->sheet = sheet;
 	m->blend = h3fx_blend(blend);
 	m->layers = h3fx_light_on() ? light->layers : 1;
-	m->soft_add = h3fx_light_on() && m->blend == 3;
+	m->soft_add = h3fx_light_on() && m->blend == 3 && !h3fx_float_add;
 	m->first_sequence = 0;
 	m->sequence_count = 1;
 	m->flags = 1UL << 9;
@@ -5660,8 +5687,8 @@ H2_ALIGN static short h3fx_ball_sheet(struct build *build, long method, long *la
 	*layers = (long)ceilf(h3fx_light_share(most, 3));
 	if (*layers < 1)
 		*layers = 1;
-	if (*layers > H3FX_MOST_LAYERS)
-		*layers = H3FX_MOST_LAYERS;
+	if (*layers > h3fx_most_layers())
+		*layers = h3fx_most_layers();
 	for (i = 0; i < (long)(w * h); i++)
 	{
 		for (j = 0; j < 3; j++)
@@ -5765,7 +5792,7 @@ H2_ALIGN static short h3fx_ball_effect(struct build *build, long method)
 	m->environment = m->disposition = m->camera_mode = 0;
 	m->sequence_count = H3FX_BALL_FRAMES;
 	m->layers = layers;
-	m->soft_add = TRUE;
+	m->soft_add = !h3fx_float_add;
 	m->radius[0] = m->radius[1] = radius * 1.03f;
 	/* (two at a time, the one's rise the other's fall: their light steady) */
 	for (i = 0; i < H2_PARTICLE_STYLE_SAMPLES; i++)
@@ -6202,6 +6229,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;
 	h3fx.cache = cache;
+	h3fx_float_add = h3_frame_particles_exposed() && h3fx_knob("HALO_H3_FX_FLOAT_ADD");
 	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));

@@ -70,6 +70,12 @@ struct halo_h3_frame_parameters
 	float *meter_cells;
 	/* (> 0 the composite takes frame x bloom.a + bloom with the main menu's one-blur bloom - d3d8_gl.c) */
 	float bloom_alpha;
+	/* the frame's exposure over the bake's, for what the particles and contrails drew (between the effects' mark and
+	the particles' mark): what they added taken as light at the bake's exposure and shown at the frame's, as the level
+	is, what they took away as a root's difference times its root. 0: as drawn, with the rest of the effects */
+	float particles_exposed;
+	/* (HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test: the bloom's source from what the particles added alone) */
+	int particles_bloom;
 };
 #define H3_FRAME_CELLS_X 18
 #define H3_FRAME_CELLS_Y 10
@@ -94,6 +100,10 @@ as it was drawn, not times the frame's exposure (a muzzle flash's sprites
 summed past white and exposed up in a dark place drew a white-yellow blot).
 HALO_H3_FRAME_EFFECTS=0: the effects exposed as the level */
 void h3_frame_effects_begin(void);
+/* whether the pass shows the particles' light at the frame's exposure (h3_effects.inc makes Halo 3's added
+particles for it: their light's root, plainly added). HALO_H3_FRAME_PARTICLES_EXPOSED=0: as drawn, with the rest of
+the effects */
+int h3_frame_particles_exposed(void);
 extern void (*halo_h3_frame_effects_mark)(void);
 /* whether the pass draws the level's atmosphere (h3_level.c: then the made
 level has no fog of this engine's) */
