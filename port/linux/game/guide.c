@@ -1485,7 +1485,7 @@ isn't built: the way in with a controller, as a handheld's front end shows
 no app shortcuts and a controller can't reach the touch controls' Options */
 static short import_rows(void)
 {
-#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_LAUNCHER)
 	return 1;
 #else
 	return 0;
@@ -1604,7 +1604,7 @@ static void extra_row_activate(short row)
 			message_set("The setup screen didn't start.");
 	}
 #endif
-#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_LAUNCHER)
 	else if (is_import_row(row))
 	{
 		/* (the system's file picker over the game; the importer says what it
