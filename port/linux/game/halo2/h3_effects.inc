@@ -3443,13 +3443,21 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					/* (a volume many times longer than it is thick - the spike grenade's fragments' streaks, 0.5 long and
 					0.01 thick - has its profiles far further apart than their size: drawn as round glows they were a row of
 					dots. Halo 3 draws a volume's profiles close enough to make one streak, so each stretch of it is drawn
-					here as a strip along the volume, as a beam's pieces are: as thick as its thickest profile and a stretch
-					long, the stretches end to end. HALO_H3_FX_VOLUME_STRIPS=0: round glows, as before) */
+					here as one strip along the volume, as a beam's piece is: as thick as its thickest profile and as bright
+					as its brightest, its ends fading as the glow's do. HALO_H3_FX_VOLUME_STRIPS=0: round glows, as before) */
 					spacing = length / (float)profiles;
 					strung = thickest > 0.0f && spacing > 2.0f * thickest && h3fx_knob("HALO_H3_FX_VOLUME_STRIPS");
-					sheet = h3fx_system_sheet(build, v + 4, 0, strung ? (thickest / spacing < 1.0f ? thickest / spacing : 1.0f) : 0.0f, &blend);
+					sheet = h3fx_system_sheet(build, v + 4, 0, strung ? (thickest / length < 1.0f ? thickest / length : 1.0f) : 0.0f, &blend);
 					h3fx_sheet_gain_set(NULL, FALSE);
-					for (p = 0; p < profiles && sheet != NONE; p++)
+					/* (strung: one strip the whole length, in its brightest profile's light) */
+					if (strung)
+					{
+						for (p = 1; p < profiles; p++)
+							for (i = 0; i < 3; i++)
+								shares[0][i] = shares[p][i] > shares[0][i] ? shares[p][i] : shares[0][i];
+						thick[0] = thickest;
+					}
+					for (p = 0; p < (strung ? 1 : profiles) && sheet != NONE; p++)
 					{
 						if (!(thick[p] > 0.0f) || !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f))
 							continue;
@@ -3462,10 +3470,11 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						m->attached = TRUE;
 						if (strung)
 						{
-							/* (a stretch of it, along its location's forward) */
+							/* (the whole of it, along its location's forward) */
 							m->orientation = 1;
 							m->velocity[0] = m->velocity[1] = 0.001f;
-							m->radius[0] = m->radius[1] = 0.5f * spacing;
+							m->radius[0] = m->radius[1] = 0.5f * length;
+							m->offset[0] = offset + 0.5f * length;
 							m->spins = FALSE;
 						}
 						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
