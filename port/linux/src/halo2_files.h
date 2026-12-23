@@ -48,8 +48,8 @@ const char *halo2_files_set(void);
 from (port/linux/game/halo2/h2_level.c's kit_open), Halo 3 mode's too, and
 the sentences shown when it is not here (folder: where the Xbox maps go,
 game_assets.h's GAME_ASSETS_SHOWN_XBOX). Halo 3 mode needs no ui.map:
-without it its main menu's map is bloodgulch.map, halo2_mode.c's
-halo3_mode_without_ui_map */
+without it its main menu's map is bloodgulch.map or one of Halo 3's own
+levels, halo2_mode.c's halo3_mode_without_ui_map */
 #define HALO2_FILES_KIT_MAP "bloodgulch.map"
 #define HALO2_FILES_KIT_NEEDED(folder) "Halo 2 needs bloodgulch.map from your Halo Xbox maps, in " folder "."
 #define HALO3_FILES_HALO_NEEDED(folder) "Halo 3 needs bloodgulch.map from your Halo Xbox maps, in " folder "."

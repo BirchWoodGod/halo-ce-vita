@@ -1138,19 +1138,22 @@ boolean h2_menu_wanted(void);
 boolean h2_level_textures_missing(void);
 
 /* Halo 3 mode with no ui.map in the maps folder: this engine's main menu's
-map is the kit's bloodgulch.map in its place, which the mode needs all the
-same (h2_level.c's kit_open). It is never seen, heard or pressed - Halo 3's
-front end stands over it as over ui.map (h3_shell_standing_in, the basic
-front end's dark quad) - and no player is made in it (no game variant, the
-main menu's). With ui.map there, as before */
-#define HALO3_MODE_SHELL_MAP "levels\\test\\bloodgulch\\bloodgulch"
+map is another in its place - the kit's Xbox bloodgulch.map where it is in
+the maps folder, else one of Halo 3's own multiplayer levels (the kit made
+from a Custom Edition or MCC bloodgulch.map elsewhere, h2_level.c's
+kit_open). It is never seen, heard or pressed - Halo 3's front end stands
+over it as over ui.map (h3_shell_standing_in, the basic front end's dark
+quad) - and no player is made in it (no game variant, the main menu's).
+With ui.map there, as before. HALO_H3_SHELL_LEVEL=<Halo 3 map>: that level
+in bloodgulch.map's place (tests) */
+static char halo3_mode_shell_map[128];
 
-static boolean halo2_mode_maps_file(char const *name)
+static boolean halo2_mode_file(char const *folder, char const *name)
 {
-	char path[64];
+	char path[160];
 	FILE *file;
 
-	snprintf(path, sizeof(path), "d:\\maps\\%s", name);
+	snprintf(path, sizeof(path), "%s%s.map", folder, name);
 	if (!(file = fopen(path, "rb")))
 		return FALSE;
 	fclose(file);
@@ -1165,10 +1168,32 @@ boolean halo3_mode_without_ui_map(void)
 		return FALSE;
 	if (without < 0)
 	{
-		without = !halo2_mode_maps_file("ui.map") && halo2_mode_maps_file("bloodgulch.map");
-		if (without)
-			platform_log("halo3: no ui.map in the maps folder: the main menu's map is bloodgulch.map, under Halo 3's "
-				"front end");
+		/* (Halo 3's smaller multiplayer levels first: the main menu's map is loaded at each return to it) */
+		static char const *const levels[] = { "cyberdyne", "chill", "guardian", "riverworld", "construct", "isolation",
+			"deadlock", "shrine", "salvation", "snowbound", "zanzibar", "armory", "bunkerworld", "chillout", "descent",
+			"docks", "fortress", "ghosttown", "lockout", "midship", "sandbox", "sidewinder", "spacecamp", "warehouse" };
+		char const *asked = getenv("HALO_H3_SHELL_LEVEL");
+		size_t k;
+
+		without = 0;
+		if (!halo2_mode_file("d:\\maps\\", "ui"))
+		{
+			if (asked && asked[0] && strlen(asked) < 40 && !strchr(asked, '\\') && !strchr(asked, '/') &&
+				halo2_mode_file(HALO3_MODE_MAPS_PATH, asked))
+			{
+				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", asked, asked);
+			}
+			else if (halo2_mode_file("d:\\maps\\", "bloodgulch"))
+				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\test\\bloodgulch\\bloodgulch");
+			for (k = 0; !halo3_mode_shell_map[0] && k < sizeof(levels) / sizeof(*levels); k++)
+			{
+				if (halo2_mode_file(HALO3_MODE_MAPS_PATH, levels[k]))
+					snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", levels[k], levels[k]);
+			}
+			without = halo3_mode_shell_map[0] != 0;
+			platform_log("halo3: no ui.map in the maps folder: the main menu's map is %s, under Halo 3's front end",
+				without ? halo3_mode_shell_map : "none (no bloodgulch.map, no Halo 3 multiplayer level)");
+		}
 	}
 	return without != 0;
 }
@@ -1212,7 +1237,7 @@ char const *halo2_mode_shell_map(char const *ui_map_name)
 {
 	if (!halo2_mode_shell_active())
 		return ui_map_name;
-	return halo2_mode_game() == 3 ? HALO3_MODE_SHELL_MAP : HALO2_MODE_SHELL_MAP;
+	return halo2_mode_game() == 3 ? halo3_mode_shell_map : HALO2_MODE_SHELL_MAP;
 }
 
 /* (main.c) the menus asked for (what: the request; caller: its return
