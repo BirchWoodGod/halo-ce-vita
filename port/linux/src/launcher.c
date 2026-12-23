@@ -1247,28 +1247,23 @@ static int xbox_maps_ready(void)
 	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
 }
 
+#ifdef HALO_HALO2
+static int launcher_title_ready(const char *id);
+static const char *launcher_title_needed(const char *id);
+#endif
+
 /* whether a mode can play here: Shadowrun mode ("s") with its own maps (a
 ui.map in assets_shadowrun, assets_shadowrun_2005 or assets_shadowrun_r6:
-it plays from its own, not Halo's), Halo 2 mode with its files and a
-bloodgulch.map for its kit (it never loads Halo's ui.map), every other with
-the Xbox maps */
+it plays from its own, not Halo's), Halo 2's and Halo 3's with what each
+needs of Halo's (launcher_title_ready), every other with the Xbox maps */
 static int mode_maps_ready(int mode_index)
 {
 	static const char *const shadowrun_folders[] = { "assets_shadowrun", "assets_shadowrun_2005", "assets_shadowrun_r6" };
 	size_t index;
 
 #ifdef HALO_HALO2
-	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
-	{
-		/* (asked once a run: the kit's sources don't come and go here) */
-		static int kit = -1;
-
-		if (xbox_maps_ready())
-			return 1;
-		if (kit < 0)
-			kit = halo2_files_kit_source();
-		return kit;
-	}
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_ready(launcher.modes[mode_index].id) >= 0)
+		return launcher_title_ready(launcher.modes[mode_index].id);
 #endif
 	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
 		return xbox_maps_ready();
@@ -1292,8 +1287,8 @@ static int mode_maps_ready(int mode_index)
 static const char *mode_maps_wanted(int mode_index)
 {
 #ifdef HALO_HALO2
-	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
-		return HALO2_FILES_KIT_NEEDED;
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_needed(launcher.modes[mode_index].id))
+		return launcher_title_needed(launcher.modes[mode_index].id);
 #endif
 	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
 		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
@@ -1468,14 +1463,20 @@ struct launcher_title
 	/* its folders by set of files, as said to the player (the older single
 	folder above still read) */
 	const char *set_folders;
+	/* what it needs of Halo's own Xbox maps: bloodgulch.map for its kit
+	(halo2_files_kit_source), and ui.map too where the game starts on this
+	engine's main menu (Halo 3's); said so by needed when missing */
+	int needs_ui;
+	const char *needed;
 };
 
 static const struct launcher_title launcher_titles[] =
 {
 	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder,
-		HALO2_FILES_FOLDER_MCC " (MCC) or " HALO2_FILES_FOLDER_XBOX " (Xbox)" },
+		HALO2_FILES_FOLDER_MCC " (MCC) or " HALO2_FILES_FOLDER_XBOX " (Xbox)", 0, HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder,
-		HALO3_FILES_FOLDER_MCC " (MCC) or " HALO3_FILES_FOLDER_XBOX360 " (Xbox 360)" },
+		HALO3_FILES_FOLDER_MCC " (MCC) or " HALO3_FILES_FOLDER_XBOX360 " (Xbox 360)", 1,
+		HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)
@@ -1488,6 +1489,32 @@ static const struct launcher_title *launcher_title_find(const char *id)
 			return &launcher_titles[index];
 	}
 	return NULL;
+}
+
+/* whether a title's pick (launcher_titles) has what it needs of Halo's:
+1 or 0; -1 for a mode that is no title's */
+static int launcher_title_ready(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	/* (asked once a run: the kit's sources don't come and go here) */
+	static int kit = -1;
+
+	if (!title)
+		return -1;
+	if (title->needs_ui && !xbox_maps_ready())
+		return 0;
+	if (kit < 0)
+		kit = halo2_files_kit_source();
+	return kit;
+}
+
+/* what a title's pick still needs, in words; NULL for a mode that is no
+title's */
+static const char *launcher_title_needed(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+
+	return title ? title->needed : NULL;
 }
 #endif
 
@@ -7223,22 +7250,37 @@ void launcher_at_start(void)
 	launcher.welcome = 0;
 	launcher.in_panel = 1;
 #ifdef HALO_HALO2
-	/* (no Xbox maps, but Halo 2 mode can play: the Play list, on it) */
+	/* (no Xbox maps, but a title's pick can play: the Play list, on it; one
+	whose files are here but not what it needs of Halo's: the Maps screen
+	says what, below) */
 	if (open == 2 && !launcher.open_on_maps_status[0])
 	{
-		int halo2 = mode_find(HALO2_FILES_MODE_ID);
+		const char *needed = NULL;
+		size_t index;
 
-		if (halo2 >= 0 && launcher.modes[halo2].installed && mode_maps_ready(halo2))
+		for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
 		{
-			platform_log("launcher: the maps folder isn't the Xbox maps, but Halo 2 mode can play: Play");
-			launcher.mode = halo2;
+			int title = mode_find(launcher_titles[index].id);
+
+			if (title < 0 || !launcher.modes[title].installed)
+				continue;
+			if (!mode_maps_ready(title))
+			{
+				if (!needed)
+					needed = launcher_titles[index].needed;
+				continue;
+			}
+			platform_log("launcher: the maps folder isn't the Xbox maps, but %s can play: Play", launcher_titles[index].game);
+			launcher.mode = title;
 			launcher.section = _section_play;
 			enter_screen(_screen_play);
 			launcher.selected = launcher.mode;
-			set_status(COLOR_AMBER, "Halo 2 is ready. Halo CE needs your Xbox maps.");
+			set_status(COLOR_AMBER, "%s is ready. Halo CE needs your Xbox maps.", launcher_titles[index].game);
 			run();
 			return;
 		}
+		if (needed)
+			snprintf(launcher.open_on_maps_status, sizeof(launcher.open_on_maps_status), "%s", needed);
 	}
 #endif
 	if (open == 2)

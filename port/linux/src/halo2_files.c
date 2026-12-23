@@ -601,30 +601,20 @@ int halo2_files_mcc_install(char *path, unsigned long size)
 
 int halo2_files_kit_source(void)
 {
-	static const char *const folders[] = { "d:\\maps", "d:\\maps_ce", "d:\\mcc\\halo1\\maps" };
+	/* (for now the Xbox maps folder's alone: a Custom Edition or MCC
+	bloodgulch.map can't make the kit while the Custom Edition reader is a
+	stub, h2_engine_stubs.c's scene_pack_ce_source_check, so it is not
+	counted. Once that reader is in, d:\maps_ce, d:\mcc\halo1\maps and
+	MCC's own halo1/maps count here again) */
 	char folder[STEAM_WORKSHOP_PATH_SIZE + 32], on_disk[256];
-	size_t index;
 
-	for (index = 0; index < sizeof(folders) / sizeof(*folders); index++)
+	platform_translate_path("d:\\maps", folder, sizeof(folder));
+	if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
 	{
-		platform_translate_path(folders[index], folder, sizeof(folder));
-		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
-		{
-			platform_log("halo2: the kit can be made from %s's %s", folders[index], on_disk);
-			return 1;
-		}
+		platform_log("halo2: the kit can be made from d:\\maps's %s", on_disk);
+		return 1;
 	}
-	if (halo2_files_mcc_install(folder, STEAM_WORKSHOP_PATH_SIZE) &&
-		strlen(folder) + sizeof("/halo1/maps") < sizeof(folder))
-	{
-		strcat(folder, "/halo1/maps");
-		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
-		{
-			platform_log("halo2: the kit can be made from MCC's own %s", on_disk);
-			return 1;
-		}
-	}
-	platform_log("halo2: no %s here to make the kit from", HALO2_FILES_KIT_MAP);
+	platform_log("halo2: no %s in the Xbox maps to make the kit from", HALO2_FILES_KIT_MAP);
 	return 0;
 }
 
