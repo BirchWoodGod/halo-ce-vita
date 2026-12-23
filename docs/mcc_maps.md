@@ -837,7 +837,9 @@ meter never mixes MCC's pieces with ours. The unit HUD's sheets (its panels'
 backgrounds and their meters, `hud_unit_backgrounds` and `hud_unit_meters`)
 are replaced together: a map with one of them its own, as a campaign mod's
 `bitmaps.map` can have, keeps them all its own, so a vehicle's health panel
-never puts MCC's wrench beside ours. Turning High-Res HUD off restores MCC's
+never puts MCC's wrench beside ours. So does a map with a unit HUD panel
+that draws one of those sheets with a bitmap of its own, as Mercury Rising's
+Warthog does (its own name and wrench over the stock meter sheet). Turning High-Res HUD off restores MCC's
 sheets at once.
 
 Visual checks must cover real stock/custom MCC HUDs at native resolution; synthetic
