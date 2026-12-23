@@ -1,14 +1,14 @@
 /*
 H3_OBJPHYS_MAKE.INC (included by h3_level.c)
 
-The object physics round's maker side (h3_objphys.h): a crate kind's physics
-read from the map as the level is made - spec h3/physics-objects.md PO-2:
+The object physics' maker side (h3_objphys.h): a crate kind's physics
+read from the map as the level is made, as Halo 3 reads it:
 the object's acceleration scale and bounding sphere, its model's physics
 model's rigid bodies (motion type, mass, centre of mass, inertia, damping)
 and the body's shape (box, sphere, pill, polyhedron as its bounding box,
 a list as its first child; friction, restitution).
 
-Layouts (the H3EK's field names, offsets read off the owner's maps; the
+Layouts (the H3EK's field names, offsets read off the retail maps; the
 vehicles' reader h3_vehicles.c names the same ones):
 - obje: 4 bounding radius, 8 bounding offset, 0x14 acceleration scale, 0x34 model;
 - hlmt: 0x30 physics model;
@@ -77,7 +77,7 @@ Sandtrap's crates (HALO_H3_OBJPHYS_DUMP=1 logs every body's first words):
 the CTF flag stand 5 (fixed), crate_packing, the barrels, the stool 2 (box).
 Around it: 0x14 the body's bounding sphere radius (crate_packing 0.58),
 0x20 the inertia tensor scale (1.0), 0x24 linear damping (0), 0x28 angular
-damping (0.05; the small rusty barrel's 3.0, as PO-2 says) */
+damping (0.05; the small rusty barrel's 3.0) */
 #define OP_BODY_MOTION_TYPE 0x1A
 #define OP_MOTION_DYNAMIC_MOST 3
 
@@ -102,7 +102,7 @@ H3_ALIGN static boolean objphys_shape_read(struct h3_cache *cache, unsigned long
 	kind->shape_type = type;
 	if (type == OP_SHAPE_BOX)
 	{
-		/* (the half extents as the tag gives them: crate_packing's 0.205 x 0.205 x 0.21, PO-2's 0.41 x 0.41 x 0.42; its
+		/* (the half extents as the tag gives them: crate_packing's 0.205 x 0.205 x 0.21, a 0.41 x 0.41 x 0.42 box; its
 		convex radius, 0x40, not added) */
 		if (!h3_cache_block(cache, phmo + OP_PHMO_BOXES, OP_BOX_SIZE, &count, &block) || index < 0 || index >= count)
 			return FALSE;
@@ -142,7 +142,7 @@ H3_ALIGN static boolean objphys_shape_read(struct h3_cache *cache, unsigned long
 	}
 	else if (type == OP_SHAPE_POLYHEDRON)
 	{
-		/* (PO-16: a polyhedron as its bounding box) */
+		/* (a polyhedron as its bounding box, as Halo 3 treats it) */
 		unsigned long rows = 0;
 		long row_count_all = 0, first_row = 0, q, row_count, vertices, k;
 		float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f }, radius;
@@ -184,7 +184,7 @@ H3_ALIGN static boolean objphys_shape_read(struct h3_cache *cache, unsigned long
 	}
 	else if (type == OP_SHAPE_LIST && depth < 2)
 	{
-		/* (a list: its first child read here - INFERRED stand-in for a multi-shape crate, PO-16's "simple hull") */
+		/* (a list: its first child read here - an inferred stand-in for a multi-shape crate's "simple hull") */
 		long lists, list_shapes, q, first = 0, children;
 		unsigned long lists_at, shapes_at;
 
@@ -280,7 +280,7 @@ H3_ALIGN static boolean objphys_multibox_read(struct h3_cache *cache, unsigned l
 
 /* a crate kind's physics read (object_tag: the 'bloc' object) and handed to
 h3_objphys.c: its kind's number, -1 none (a crate with no dynamic body; a
-plant - PO-14: several bodies on more than one node, a later round's) */
+plant: several bodies on more than one node, not handled yet) */
 H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char const *made_name, struct collision_bsp const *collision)
 {
 	struct h3_cache *cache = build->cache;
@@ -309,7 +309,7 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 			platform_log("h3 objphys: %s (%s): no physics model", kind.source, made_name);
 		return -1;
 	}
-	/* (PO-14: a plant - bodies on more than one node of its first permutation, joined - is not a loose crate this round) */
+	/* (a plant - bodies on more than one node of its first permutation, joined - is not a loose crate yet) */
 	{
 		short first_node = -2;
 		boolean jointed = FALSE;
@@ -342,14 +342,14 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 
 		if (dump)
 			objphys_dump_body(cache, kind.source, b, at);
-		/* (the first dynamic body of the first permutation: PO-2's crate_packing carries one per permutation, one used) */
+		/* (the first dynamic body of the first permutation: crate_packing carries one per permutation, one used) */
 		if (kind.mass > 0.0f || permutation > 0 || motion < 0 || motion > OP_MOTION_DYNAMIC_MOST || !(mass > 0.0f && mass < 1.0e6f))
 			continue;
 		{
 			short type = (short)h3_cache_read16(cache, at + OP_BODY_SHAPE), index = (short)h3_cache_read16(cache, at + OP_BODY_SHAPE + 2);
 
 			/* (boxes, spheres and pills as they are; anything else - a polyhedron, a list, a MOPP tree (15) - as the bounding box
-			of the object's collision geometry (PO-16's "polyhedra as their bounding box"; INFERRED for lists and MOPPs), else of
+			of the object's collision geometry (polyhedra as their bounding box, as Halo 3 does; inferred for lists and MOPPs), else of
 			its bounding sphere) */
 			if ((type != OP_SHAPE_BOX && type != OP_SHAPE_SPHERE && type != OP_SHAPE_PILL) || !objphys_shape_read(cache, p.address, type, index, &kind, 0))
 			{
@@ -381,7 +381,7 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 				kind.shape = H3_OBJPHYS_SHAPE_BOX;
 				kind.shape_type = 100 + type;
 				/* (a list of one to three boxes - h_barrel_rusty's three thin boxes turned 0/60/120 deg, drum_55gal's three -:
-				each box as the tag places it, so they roll (Q-OP-7's answer); more, or other shapes: the bounding box) */
+				each box as the tag places it, so they roll; more, or other shapes: the bounding box) */
 				if (type == OP_SHAPE_LIST)
 					objphys_multibox_read(cache, p.address, index, &kind);
 			}
@@ -405,8 +405,8 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 			kind.b[2], kind.centre[0], kind.centre[1], kind.centre[2], kind.inertia[0], kind.inertia[1], kind.inertia[2], kind.friction,
 			kind.restitution, kind.linear_damping, kind.angular_damping);
 	/* (round props - barrels, drums, cones, tyres, cans, tanks - as a cylinder about the box axis whose other two extents
-	agree best, so they roll (audit, distances: as boxes nothing rolled); a cone's top a third as wide. INFERRED by name,
-	questions.md Q-OP-7) */
+	agree best, so they roll (measured: as boxes nothing rolled); a cone's top a third as wide. Inferred by name,
+	not confirmed against the original game) */
 	if (kind.mass > 0.0f && kind.shape == H3_OBJPHYS_SHAPE_BOX && fabsf(kind.box_axes[0]) > 0.99f && fabsf(kind.box_axes[4]) > 0.99f &&
 		fabsf(kind.box_axes[8]) > 0.99f)
 	{

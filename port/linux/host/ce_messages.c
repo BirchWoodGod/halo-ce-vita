@@ -927,6 +927,21 @@ int ce_payload_read_client_messages(const unsigned char *payload, int length, st
 			if (rcon)
 				rcon(context, &request);
 		}
+		else if (type == CE_DELTA_CHAT && !flag)
+		{
+			/* (a chat line, as ce_payload_put_chat writes one: its kind,
+			its player, its length, then 16-bit characters. Stepped over,
+			within the payload, so that what follows it is still read) */
+			unsigned int characters;
+
+			if (!get_bits(&reader, 16, &value) || !get_bits(&reader, 8, &characters) ||
+				(int)characters > CE_CHAT_SIZE ||
+				(int)characters * 16 > reader.size * 8 - reader.position)
+			{
+				break;
+			}
+			reader.position += (int)characters * 16;
+		}
 		else
 			/* (another delta: its length isn't known here) */
 			break;

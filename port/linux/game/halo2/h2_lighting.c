@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked LIT-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  LIT-1 a PRT object's environment: the nearest sample and the nearest on
+this port on the retail maps.
+  (1) a PRT object's environment: the nearest sample and the nearest on
         its far side, blended by where the position falls along the segment
         between them. Observe: an object carried between two samples in MCC
         (03b's Scarab deck, 08b's walkways) and its light frame by frame
@@ -18,7 +18,7 @@ this port on the owner's maps.
 The PRT light itself (the environment's order-3 coefficients turned into the
 node's frame and dotted with the model's compressed basis) is D3DX's
 documented compressed PRT (the DirectX SDK's PRT documentation) and the
-maps' own prt_lightmap vertex shader; the lightmap pass is the owner's MCC
+maps' own prt_lightmap vertex shader; the lightmap pass is the retail MCC
 map's own shader (h2_lighting.h). */
 
 /*
@@ -125,7 +125,7 @@ long h2_lighting_lightmap_shift(void)
 	pages whole are 3 atlases, 12 MB at 32 bits, past the multiplayer map
 	cache (49,283,072 bytes) on Zanzibar; HALO_H2_LIGHTMAP_SHIFT=0 has them
 	whole where they fit.
-	h2/render-accuracy: the desktop's pages whole, as Halo 2 samples them
+	the desktop's pages whole, as Halo 2 samples them
 	(H2EK lightmap_tex_* passes: the page's texel, no other). Halved, the
 	small charts of an interior's pages (Cairo's: walls a few texels across,
 	packed edge to edge with lit floors and light fixtures) took their
@@ -375,11 +375,11 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 				buffers[i][7], buffers[i][8], buffers[i][9], buffers[i][10], buffers[i][11]);
 		/* (the Xbox's buckets: the directions format 0x30, packed 11:11:10
 		as its normals (4 bytes a vertex), the colours format 0x2F, three
-		bytes a vertex R G B - made MCC's three floats and R G B A. Render
-		round 3: R G B, not round 2's B G R - 05a's 686 page-less instances
+		bytes a vertex R G B - made MCC's three floats and R G B A. Read
+		as R G B, not the older B G R - 05a's 686 page-less instances
 		read both ways against MCC's 0x2E words: the same values in the same
-		vertex order, R and B swapped as round 2 read them (03a's tower blue
-		where the Xbox's is tan); HALO_H2_XBOX_BUCKET_BGR=1 round 2's order) */
+		vertex order, R and B swapped as the older read had them (03a's tower blue
+		where the Xbox's is tan); HALO_H2_XBOX_BUCKET_BGR=1 the older order) */
 		if (descriptors[32 * i] == 0x30 && descriptors[32 * i + 1] == 4 && buffers[i] && !incident && !getenv("HALO_H2_XBOX_BUCKET_OLD") &&
 			(incident = malloc((buffer_sizes[i] / 4) * 12 + 4)) != NULL)
 		{
@@ -629,7 +629,7 @@ static void h2_lighting_sh_to_lighting(float const l[3][4], float lighting[16])
 		float w = c == 0 ? 0.299f : c == 1 ? 0.587f : 0.114f;
 
 		luma_dc += w * l[c][0];
-		/* (D3DX's signs, as the PRT transfers' (round 17): L1-1 = -y,
+		/* (D3DX's signs, as the PRT transfers': L1-1 = -y,
 		L10 = z, L11 = -x - the light was turned half round about z;
 		HALO_H2_PRT_SH_SIGNS_OLD: as before) */
 		luma_dir[0] += w * (h2_prt_old_signs() ? l[c][3] : -l[c][3]);
@@ -717,7 +717,7 @@ nearest sample, and the nearest sample on the far side of it (the
 position's offset from the first projected on its offset to the other at
 or below zero), the two blended by where the position falls between them
 (the projection's fraction of the segment); with one sample that one, with
-none a default light. (TO RE-DERIVE LIT-1: that two-sample blend; what is
+none a default light. (Not yet confirmed (rule 1): that two-sample blend; what is
 observed is that the light follows the object's place - the BSP's average below is wrong.) The level build averaged
 every sample of the group into the BSP's default lighting - 03b's city
 average, dark and warm, lit the Scarab's interior black and its deck orange
@@ -864,7 +864,7 @@ boolean h2_lighting_prt_object_sh(short structure_bsp_index, float const positio
 	}
 	if (opposite != NONE)
 	{
-		/* (LIT-1: where the position falls along the segment
+		/* (rule 1: where the position falls along the segment
 		from the first sample to the other) */
 		float segment[3], length2 = 0.0f, along = 0.0f;
 
@@ -1120,7 +1120,7 @@ static float pin(float value, float lower, float upper)
 	return value < lower ? lower : value > upper ? upper : value;
 }
 
-/* a tag function's value (LIT-3, then its output bounds): the
+/* a tag function's value (rule 3, then its output bounds): the
 types the global lighting tags use, the linear (4) and the linear key (5) */
 static float h2_lighting_function_value(struct h2_lighting_function const *f, float input)
 {
@@ -1270,7 +1270,7 @@ static void h2_lighting_halo2_terms(float const light[3], float s, float const d
 	/* (the record's lightmap sample: the page's texel itself (its palette's
 	entry, 0..1), no scale - measured: the tag test below -; the light handed here is that texel
 	doubled (h2_lighting_object_lightmap_color, the light a surface facing
-	it has), so it is halved back. Until session 15 of h2/render-accuracy
+	it has), so it is halved back. Until a later fix
 	the doubled light was the sample, set by eye to MCC frames: against the
 	H2EK tag test every object drew about twice as bright - Cairo's
 	crates, shields and racks real/ours 0.45-0.56, Colossus, Burial
@@ -1370,8 +1370,8 @@ boolean h2_lighting_object_terms(
 		sun's, in sun), the ground's colour bounced up, and the level's sky
 		light, the same in sun and shade - Halo 2's lighting environments,
 		Zanzibar's two: incoming intensity 0.29-0.30, a little blue. Tuned
-		to the owner's MCC frames: a Warthog in shade keeps about 0.55 of its
-		sunlit brightness (owner/20261023063742 vs owner2/20261023065220),
+		to MCC frames: a Warthog in shade keeps about 0.55 of its
+		sunlit brightness (two MCC captures, shade against sun),
 		where the ground keeps 0.15) */
 		char const *setting = getenv("HALO_H2_OBJECT_LIGHT");
 
@@ -1456,7 +1456,7 @@ boolean h2_lighting_object_terms(
 	return TRUE;
 }
 
-/* ---------- baked scenery light (h2/render-accuracy)
+/* ---------- baked scenery light
 
 Halo 2 lights its placed scenery from the lightmap, not as it lights what
 moves: the lightmap tag's group (0x80, 0x68 each) holds 'scenery object
@@ -1951,7 +1951,7 @@ float h2_light_animation_scale(void const *light_definition, float seconds)
 	return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
 }
 
-/* (h2/render-accuracy) an instance Halo 2 lights per vertex - no lightmap
+/* an instance Halo 2 lights per vertex - no lightmap
 page of its own (its render info's page -1; lightmap_pervertex): its
 bucket's baked colours (MCC 0x2E, R G B A bytes, R the low byte - a texel's
 light), one for each of its vertices (malloc'd, vertex_count of them); NULL

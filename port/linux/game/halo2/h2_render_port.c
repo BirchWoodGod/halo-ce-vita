@@ -87,13 +87,20 @@ lightmap_draw): Halo 2's lightmap specular, a fragment program of its own
 (h2_material_specular_program) set for the draw - 0 none (the engine's own
 pass, which draws none for a Halo 2 shader), 1 masked by the blend, 2 its
 mask in the program, the base map wanted in stage 2 and the blend whole;
-and that program taken away after the draw */
+and that program taken away after the draw. Halo 2's levels alone: a Halo 3
+level's materials carry the same specular flag, and with this pass over them
+bgfx drew sunlit metal one to three stops brighter than OpenGL, which never
+draws it */
 int halo2_mode_material_specular(void const *shader, float bump_scale_u, float bump_scale_v)
 {
+	boolean halo3_mode_active(void);
 	struct h2_material_extension const *extension;
 
-	if (!halo2_mode_active() || !(extension = h2_material_extension_get(shader)) || !h2_material_specular_wanted(extension))
+	if (!halo2_mode_active() || halo3_mode_active() || !(extension = h2_material_extension_get(shader)) ||
+		!h2_material_specular_wanted(extension))
+	{
 		return 0;
+	}
 	return h2_material_specular_program(extension, bump_scale_u, bump_scale_v);
 }
 

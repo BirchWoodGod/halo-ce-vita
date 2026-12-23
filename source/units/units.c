@@ -2860,10 +2860,10 @@ void unit_died(
 	struct actor_datum *actor;
 	long equipment_index;
 
-	unit = unit_get(unit_index); HALO2({ void h2_spec_vehicle_died(long, boolean); /* port: spec h2/vehicles.md V-6 (h2_spec_play.c) */ h2_spec_vehicle_died(unit_index, feigned); })
+	unit = unit_get(unit_index); HALO2({ void h2_spec_vehicle_died(long, boolean); /* port: Halo 2's vehicle destruction rules (h2_spec_play.c) */ h2_spec_vehicle_died(unit_index, feigned); })
 	if (!feigned)
 	{
-		unit->unit.feign_death_timer = 0; HALO2(if (unit->object.type == _object_type_vehicle) { /* port: a Halo 3 vehicle's riders on its destruction (spec h3/vehicles.md V2-H5) */ void h3_spec_vehicle_died(long vehicle_index); h3_spec_vehicle_died(unit_index); })
+		unit->unit.feign_death_timer = 0; HALO2(if (unit->object.type == _object_type_vehicle) { /* port: a Halo 3 vehicle's riders on its destruction */ void h3_spec_vehicle_died(long vehicle_index); h3_spec_vehicle_died(unit_index); })
 	}
 	else
 	{
@@ -2950,7 +2950,7 @@ void unit_died(
 	unit->unit.speech.queued.priority = 0;
 	/* port: MCC's Famine skull halves what an AI's weapons drop with (mcc_skulls.c) */
 	mcc_skulls_unit_dropping_weapons(unit_index);
-	unit_drop_inventory_weapons(unit_index); HALO2({ void h2_dual_wield_unit_died(long); /* port: h2-build9, a dual wielder drops its left weapon too (h2_dual_wield.c) */ h2_dual_wield_unit_died(unit_index); })
+	unit_drop_inventory_weapons(unit_index); HALO2({ void h2_dual_wield_unit_died(long); /* port: a dual wielder drops its left weapon too (h2_dual_wield.c) */ h2_dual_wield_unit_died(unit_index); })
 	fresh_unit = unit_get(unit_index);
 	if (fresh_unit->unit.equipment_object_index != NONE)
 	{
@@ -3141,7 +3141,7 @@ boolean unit_can_enter_seat(
 	} HALO2({ extern boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_gametypes_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's zombies and juggernaut take no seat, its VIP a passenger's only (h3_gametypes.c) */ })
 	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
-	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ })
+	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ }) HALO2({ extern boolean h3_spec_turret_refuses_seat(long target_unit_index); if (h3_spec_turret_refuses_seat(target_unit_index)) result = FALSE; /* port: a broken Halo 3 turret seats nobody (h3_spec_vehicles.c) */ })
 
 	while (child_object_index!=NONE)
 	{
@@ -4551,7 +4551,7 @@ boolean unit_melee_attack_begin(
 					if (unit->unit.player_index == NONE)
 						network_actors_note_melee(unit_index, alignment_vector);
 				}
-				result = TRUE; HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(unit_index, 11); })
+				result = TRUE; HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c) */ h3_sound1_unit_event(unit_index, 11); })
 			}
 		}
 		break;
@@ -5076,7 +5076,8 @@ short vehicle_scripting_unload(
 
 		while ((unit = object_iterator_next(&iterator))!=NULL)
 		{
-			if (unit->object.parent_object_index==vehicle_index)
+			/* port: a unit attached to a marker has no seat to look up */
+			if (unit->object.parent_object_index==vehicle_index && unit->unit.parent_seat_index!=NONE)
 			{
 				struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(
 					&vehicle_definition->unit.seats,
@@ -5368,7 +5369,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				struct unit_seat);
 			real_point3d unit_entrance_position;
-			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; extern boolean h3_gameplay_boarding_seats_skipped(void); if ((h2_boarding_rules() || h3_gameplay_boarding_seats_skipped()) && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay rounds 3/4: a boarding seat is never sat in as a seat of its own - with the boarding rules, and on a Halo 3 level whatever HALO_H3_BOARDING says: there without the rules a player took it, as a Warthog's gunner, and had no way out; h3_gameplay.c) */)
+			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; extern boolean h3_gameplay_boarding_seats_skipped(void); if ((h2_boarding_rules() || h3_gameplay_boarding_seats_skipped()) && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port: a boarding seat is never sat in as a seat of its own - with the boarding rules, and on a Halo 3 level whatever HALO_H3_BOARDING says: there without the rules a player took it, as a Warthog's gunner, and had no way out; h3_gameplay.c) */)
 
 			if (unit_get_seat_entrance_point(
 				unit_index,
@@ -5384,7 +5385,7 @@ short unit_find_nearby_seat(
 				real seat_distance = distance3d(
 					&seat_position,
 					&unit->object.bounding_sphere_center);
-				real distance = MIN(entrance_distance, seat_distance); HALO2({ extern boolean h3_gameplay_seat_by_entrance(void) __attribute__((weak)); if (h3_gameplay_seat_by_entrance && h3_gameplay_seat_by_entrance()) distance = entrance_distance; /* (port, Halo 3 mode, vehicles round 2: a Halo 3 seat is near by its entry marker alone, as the disc's entry radius is the entry marker's - the seat's own place counted too, a player at the Warthog's back was nearer the driver's seat in the middle than the turret's entrance, and got the driver's) */ }) HALO2({ extern boolean h3_gameplay_seat_faced(long, struct unit_seat const *, real_point3d const *) __attribute__((weak)); extern real h3_gameplay_seat_candidate(long, long, struct unit_seat const *) __attribute__((weak)); real h3_entry = h3_gameplay_seat_candidate ? h3_gameplay_seat_candidate(unit_index, target_unit_index, seat) : -1.f; if (h3_entry >= 0.f) distance = h3_entry; if (h3_gameplay_seat_faced && !h3_gameplay_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port, gameplay round 3: a Halo 3 seat is offered only if its entrance is within its facing angle of the unit's facing, as the disc's) */ }) HALO2({ boolean h2_spec_seat_faced(long, struct unit_seat const *, real_point3d const *); if (!h2_spec_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port: a Halo 2 seat is offered to a player who faces its entrance, within the seat's own angle - h2_spec_play.c) */ }) HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center) * unit_seat_entry_radius_h2(seat) / unit_seat_entry_radius_h2(TAG_BLOCK_GET_ELEMENT(&target_unit_definition->unit.seats, h2_boarding_index, struct unit_seat))); /* (port, vehicles round 2: within the boarding seat's own entry radius - a Halo 3 Banshee's 2.5 -, measured against the seat's; the same on a Halo 2 level, whose boarding seats carry their target's) */ })
+				real distance = MIN(entrance_distance, seat_distance); HALO2({ extern boolean h3_gameplay_seat_by_entrance(void) __attribute__((weak)); if (h3_gameplay_seat_by_entrance && h3_gameplay_seat_by_entrance()) distance = entrance_distance; /* (port, Halo 3 mode, vehicles pass 2: a Halo 3 seat is near by its entry marker alone, as the disc's entry radius is the entry marker's - the seat's own place counted too, a player at the Warthog's back was nearer the driver's seat in the middle than the turret's entrance, and got the driver's) */ }) HALO2({ extern boolean h3_gameplay_seat_faced(long, struct unit_seat const *, real_point3d const *) __attribute__((weak)); extern real h3_gameplay_seat_candidate(long, long, struct unit_seat const *) __attribute__((weak)); real h3_entry = h3_gameplay_seat_candidate ? h3_gameplay_seat_candidate(unit_index, target_unit_index, seat) : -1.f; if (h3_entry >= 0.f) distance = h3_entry; if (h3_gameplay_seat_faced && !h3_gameplay_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port: a Halo 3 seat is offered only if its entrance is within its facing angle of the unit's facing, as the disc's) */ }) HALO2({ boolean h2_spec_seat_faced(long, struct unit_seat const *, real_point3d const *); if (!h2_spec_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port: a Halo 2 seat is offered to a player who faces its entrance, within the seat's own angle - h2_spec_play.c) */ }) HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center) * unit_seat_entry_radius_h2(seat) / unit_seat_entry_radius_h2(TAG_BLOCK_GET_ELEMENT(&target_unit_definition->unit.seats, h2_boarding_index, struct unit_seat))); /* (port: within the boarding seat's own entry radius - a Halo 3 Banshee's 2.5 -, measured against the seat's; the same on a Halo 2 level, whose boarding seats carry their target's) */ })
 
 				if (distance < HALO2_ELSE(unit_seat_entry_radius_h2(seat), 1.f) &&
 					(!TEST_FLAG(seat->flags, _unit_seat_requires_driver_bit) ||
@@ -5430,11 +5431,11 @@ short unit_find_nearby_seat(
 
 						if (best_seat_is_driver && !seat_is_driver)
 							distance_scale = 1.5f;
-						/* (port, Halo 3 mode, gameplay round 3: Halo 3 offers the nearest
+						/* (port, Halo 3 mode: Halo 3 offers the nearest
 						seat - at a Warthog's passenger door "Hold RB to ride in Warthog",
 						Xenia -, not the driver's from 1.5 times as far; HALO_H3_NEAREST_SEAT=0:
 						as before) */
-						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); extern real h3_gameplay_seat_scale(real, boolean, boolean, real, real, boolean) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; if (h3_gameplay_seat_scale) distance_scale = h3_gameplay_seat_scale(distance_scale, seat_is_driver, best_seat_index != NONE && best_seat_is_driver, distance, best_distance, best_seat_index != NONE && seat_state == best_state); /* (port, Halo 3 mode, campaign round 10: a Halo 3 driver's seat in reach wins over a passenger's nearer one - spec h3/devices.md DV-4) */ })
+						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); extern real h3_gameplay_seat_scale(real, boolean, boolean, real, real, boolean) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; if (h3_gameplay_seat_scale) distance_scale = h3_gameplay_seat_scale(distance_scale, seat_is_driver, best_seat_index != NONE && best_seat_is_driver, distance, best_distance, best_seat_index != NONE && seat_state == best_state); /* (port, Halo 3 mode: a Halo 3 driver's seat in reach wins over a passenger's nearer one, as in the original game) */ })
 
 						if (best_seat_index == NONE ||
 							HALO2_ELSE(!h2_damage_rules_fast() && seat_state > best_state, seat_state > best_state) ||
@@ -5694,7 +5695,7 @@ boolean unit_update(
 	/* port: the bipeds' unit part (halo_perf_log.h: a vehicle's is not timed) */
 	HALO_PERF_BEGIN(_halo_perf_bipeds_unit);
 
-	unit_verify_vectors(unit_index, "unit-update-begin"); HALO2({ void h2_spec_vehicle_unit_update(long); /* port: Halo 2's vehicle boost each unit update, spec h2/vehicles.md V-3 (h2_spec_play.c) */ h2_spec_vehicle_unit_update(unit_index); })
+	unit_verify_vectors(unit_index, "unit-update-begin"); HALO2({ void h2_spec_vehicle_unit_update(long); /* port: Halo 2's vehicle boost each unit update (h2_spec_play.c) */ h2_spec_vehicle_unit_update(unit_index); })
 
 	++unit->unit.timer;
 
@@ -5962,7 +5963,7 @@ boolean unit_update(
 			{
 				long weapon_index = unit_get_desired_weapon_index(unit_index);
 
-				if (weapon_index!=NONE && unit_can_use_weapon(unit_index, weapon_index) HALO2(&& __extension__ ({ boolean h3_anim_switch_put_away(long); /* port: spec h3/animation.md AN-9: the old weapon's put-away plays first */ !h3_anim_switch_put_away(unit_index); })))
+				if (weapon_index!=NONE && unit_can_use_weapon(unit_index, weapon_index) HALO2(&& __extension__ ({ boolean h3_anim_switch_put_away(long); /* port: the old weapon's put-away plays first */ !h3_anim_switch_put_away(unit_index); })))
 				{
 					unit_ready_desired_weapon(unit_index, TRUE);
 					HALO2({ void h3_anim_switch_ready(long); h3_anim_switch_ready(unit_index); })
@@ -6166,7 +6167,7 @@ boolean unit_update(
 
 		if (!jetpack_cheat_active)
 		{
-			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; }) HALO2({ extern boolean h2_dual_wield_holds_grenade(long); /* port: h2-build9, spec h2/animation.md AN-D: no grenades while dual wielding, LT fires the left weapon (h2_dual_wield.c) */ if (h2_dual_wield_holds_grenade(unit_index)) throw_grenade = FALSE; })
+			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; }) HALO2({ extern boolean h2_dual_wield_holds_grenade(long); /* port: no grenades while dual wielding, LT fires the left weapon (h2_dual_wield.c) */ if (h2_dual_wield_holds_grenade(unit_index)) throw_grenade = FALSE; })
 
 			switch (unit->unit.grenade_throw_state)
 			{
@@ -6177,7 +6178,7 @@ boolean unit_update(
 				}
 				break;
 			case _unit_grenade_throw_wind_up:
-				if (unit->object.animation.state.frame_index>=2 HALO2(|| (unit->object.animation.state.frame_index>=1 && __extension__ ({ boolean h3_anim_throw_rules(long); /* port: spec h3/animation-gameplay.md A-3: the grenade in the hand in update 1 */ h3_anim_throw_rules(unit_index); }))))
+				if (unit->object.animation.state.frame_index>=2 HALO2(|| (unit->object.animation.state.frame_index>=1 && __extension__ ({ boolean h3_anim_throw_rules(long); /* port: the grenade in the hand in update 1 */ h3_anim_throw_rules(unit_index); }))))
 				{
 					unit_throw_grenade_move_to_hand(unit_index);
 				}
@@ -6194,7 +6195,7 @@ boolean unit_update(
 				{
 					unit_throw_grenade_release(unit_index, TRUE);
 				}
-				HALO2(else { boolean h3_anim_throw_release(long); /* port: spec h3/animation.md AN-8: released on the throw's key frame, update 8 */ if (h3_anim_throw_release(unit_index)) unit_throw_grenade_release(unit_index, FALSE); })
+				HALO2(else { boolean h3_anim_throw_release(long); /* port: released on the throw's key frame, update 8 */ if (h3_anim_throw_release(unit_index)) unit_throw_grenade_release(unit_index, FALSE); })
 				break;
 			default:
 				break;
@@ -6258,7 +6259,7 @@ boolean unit_update(
 	}
 
 
-	HALO2({ void h2_dual_wield_unit_update(long); /* port: h2-build9, Halo 2's left weapon's controls after the right one's (h2_dual_wield.c) */ h2_dual_wield_unit_update(unit_index); }) match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
+	HALO2({ void h2_dual_wield_unit_update(long); /* port: Halo 2's left weapon's controls after the right one's (h2_dual_wield.c) */ h2_dual_wield_unit_update(unit_index); }) match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1156, &unit->unit.aiming_vector);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1157, &unit->unit.looking_vector);
 
@@ -6832,7 +6833,7 @@ static void unit_ping_animation(
 		hard_ping = TRUE;
 		ping = TRUE;
 	}
-	HALO2({ boolean h3_anim_no_flinch(long); /* port: spec h3/animation.md AN-11: Halo 3's Spartans never flinch */ if (!killed && h3_anim_no_flinch(unit_index)) ping = hard_ping = FALSE; })
+	HALO2({ boolean h3_anim_no_flinch(long); /* port: Halo 3's Spartans never flinch */ if (!killed && h3_anim_no_flinch(unit_index)) ping = hard_ping = FALSE; })
 
 	if (damage_part==NONE)
 	{
@@ -6859,11 +6860,11 @@ static void unit_ping_animation(
 	if (game_engine_running() &&
 		damage_part==_unit_damage_part_head &&
 		hard_ping &&
-		killed HALO2(&& !__extension__ ({ boolean h3_phys_deaths_by_side(long); /* port: spec h3/animation.md AN-46: a Halo 3 Spartan's death by the side, head hits too (h3_spec_physics.c) */ h3_phys_deaths_by_side(unit_index); })))
+		killed HALO2(&& !__extension__ ({ boolean h3_phys_deaths_by_side(long); /* port: a Halo 3 Spartan's death by the side, head hits too (h3_spec_physics.c) */ h3_phys_deaths_by_side(unit_index); })))
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
-	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); }) HALO2({ void h3_phys_death_rules(long, boolean, boolean *); /* port: spec h3/animation.md AN-46/AN-47: h_kill is the blast death (h3_spec_physics.c) */ h3_phys_death_rules(unit_index, killed, &hard_ping); })
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); }) HALO2({ void h3_phys_death_rules(long, boolean, boolean *); /* port: h_kill is the blast death (h3_spec_physics.c) */ h3_phys_death_rules(unit_index, killed, &hard_ping); })
 
 	if (!ping && !killed)
 	{
@@ -7000,7 +7001,7 @@ static void unit_ping_animation(
 				biped = biped_get(unit_index);
 				biped_definition = biped_definition_get(biped->definition_index);
 
-				if (HALO2_ELSE(__extension__ ({ boolean h2_spec_death_airborne(long, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_airborne(unit_index, TEST_FLAG(biped->biped.flags, _biped_airborne_bit)); }), TEST_FLAG(biped->biped.flags, _biped_airborne_bit)) &&
+				if (HALO2_ELSE(__extension__ ({ boolean h2_spec_death_airborne(long, boolean); /* port: Halo 2's airborne death rule (h2_spec_play.c) */ h2_spec_death_airborne(unit_index, TEST_FLAG(biped->biped.flags, _biped_airborne_bit)); }), TEST_FLAG(biped->biped.flags, _biped_airborne_bit)) &&
 					!TEST_FLAG(
 						biped_definition->biped.flags,
 						_biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(unit_index); })))
@@ -7038,7 +7039,7 @@ static void unit_ping_animation(
 				{
 					selected_damage_animation_index = NONE;
 				}
-				HALO2({ long h2_spec_damage_animation_gut(long, void *, short, short, long); /* port: spec h2/animation.md AN-H1: a missing cell falls back to the gut of the same direction (h2_spec_play.c) */ selected_damage_animation_index = h2_spec_damage_animation_gut(unit_index, animation_graph, damage_animation_type, damage_direction, selected_damage_animation_index); })
+				HALO2({ long h2_spec_damage_animation_gut(long, void *, short, short, long); /* port: a missing cell falls back to the gut of the same direction (h2_spec_play.c) */ selected_damage_animation_index = h2_spec_damage_animation_gut(unit_index, animation_graph, damage_animation_type, damage_direction, selected_damage_animation_index); })
 				animation_graph_index =
 					unit_definition->object.animation_graph.index;
 
@@ -7371,7 +7372,7 @@ void unit_damage_aftermath(
 		damage_direction.i = damage_data->direction.i;
 		damage_direction.j = damage_data->direction.j;
 		unit_forward.i = unit->object.forward.i;
-		unit_forward.j = unit->object.forward.j; HALO2({ void h2_spec_death_facing(long, real_vector2d *); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_facing(unit_index, &unit_forward); })
+		unit_forward.j = unit->object.forward.j; HALO2({ void h2_spec_death_facing(long, real_vector2d *); /* port: Halo 2's death facing (h2_spec_play.c) */ h2_spec_death_facing(unit_index, &unit_forward); })
 		resists_pings = FALSE;
 		animation_flag = FALSE;
 		direction_valid = FALSE;
@@ -7406,7 +7407,7 @@ void unit_damage_aftermath(
 			animation_flag = TRUE;
 		}
 
-		HALO2({ void h2_spec_death_cause(long, boolean, boolean, short, real, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit), damage_definition->category, angle, direction_valid); })
+		HALO2({ void h2_spec_death_cause(long, boolean, boolean, short, real, boolean); /* port: Halo 2's death animation choice by cause (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit), damage_definition->category, angle, direction_valid); })
 		unit_ping_animation(
 			unit_index,
 			lethal,
@@ -9278,7 +9279,7 @@ void unit_cause_melee_damage(
 			damage_data.origin = melee_position;
 			damage_data.epicenter = unit->object.bounding_sphere_center;
 
-			HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
+			HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 			if (target_object_index==NONE)
 			{
 				area_of_effect_cause_damage(&damage_data, NONE);
@@ -9377,7 +9378,7 @@ void unit_cause_player_melee_damage(
 
 	unit = unit_get(unit_index);
 	unit_definition = unit_definition_get(unit->definition_index);
-	best_object_index = NONE; HALO2({ void h2_glass_melee_begin(void); /* port: h2-build10, an instance's pane the strike meets (h2_glass.c) */ h2_glass_melee_begin(); })
+	best_object_index = NONE; HALO2({ void h2_glass_melee_begin(void); /* port: an instance's pane the strike meets (h2_glass.c) */ h2_glass_melee_begin(); })
 	hit_material_type = NONE;
 	breakable_surface_index = NONE;
 	melee_response_effect_index = NONE;
@@ -9647,7 +9648,7 @@ void unit_cause_player_melee_damage(
 					{
 						damage_data.scale = 1.f;
 					}
-					HALO2({ real h2_spec_melee_lunge_scale(long, real, real); /* port: h2-build6, a Halo 2 player's lunge does not make his strike a running one (h2_spec_play.c) */ damage_data.scale = h2_spec_melee_lunge_scale(unit_index, damage_data.scale, player_information->run_forward_speed); })
+					HALO2({ real h2_spec_melee_lunge_scale(long, real, real); /* port: a Halo 2 player's lunge does not make his strike a running one (h2_spec_play.c) */ damage_data.scale = h2_spec_melee_lunge_scale(unit_index, damage_data.scale, player_information->run_forward_speed); })
 				}
 
 				if (unit->object.type==_object_type_biped &&
@@ -9655,9 +9656,9 @@ void unit_cause_player_melee_damage(
 				{
 					damage_data.scale = 1.5f;
 				}
-				HALO2({ real h2_spec_melee_speed_scale(long, real); /* port: h2-build8, a Halo 2 player's strike by his motion at the press (h2_spec_play.c, MELEE_SPEED) */ damage_data.scale = h2_spec_melee_speed_scale(unit_index, damage_data.scale); })
+				HALO2({ real h2_spec_melee_speed_scale(long, real); /* port: a Halo 2 player's strike by his motion at the press (h2_spec_play.c, MELEE_SPEED) */ damage_data.scale = h2_spec_melee_speed_scale(unit_index, damage_data.scale); })
 
-				HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10b; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
+				HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 				if (object_get(best_object_index)->object.type==_object_type_biped)
 				{
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
@@ -10579,7 +10580,7 @@ static short unit_animation_update(
 	long sound_index; HALO2(short h2_index = animation->index; short h2_frame = animation->frame_index;)
 	short result;
 
-	HALO2({ short h3_anim_base_steps(long, struct animation_state const *); static boolean h3_inner; /* port: spec h3/animation.md AN-1, AN-16c: a moving unit's cycle stepped by its playback rate - 0, 1 or 2 whole frames, each frame's events once (h3_anim.c) */ if (!h3_inner) { short h3_steps = h3_anim_base_steps(unit_index, animation); if (h3_steps <= 0) return 0; if (h3_steps > 1) { h3_inner = TRUE; unit_animation_update(unit_index, animation_graph_index, animation); h3_inner = FALSE; } } })
+	HALO2({ short h3_anim_base_steps(long, struct animation_state const *); static boolean h3_inner; /* port: a moving unit's cycle stepped by its playback rate - 0, 1 or 2 whole frames, each frame's events once (h3_anim.c) */ if (!h3_inner) { short h3_steps = h3_anim_base_steps(unit_index, animation); if (h3_steps <= 0) return 0; if (h3_steps > 1) { h3_inner = TRUE; unit_animation_update(unit_index, animation_graph_index, animation); h3_inner = FALSE; } } })
 
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: Stubbs's animations' effects (Stubbs mode only: port/linux/game/stubbs_engine.c) */
@@ -10620,7 +10621,7 @@ static char const *unit_get_current_weapon_label(
 	}
 	else
 	{
-		weapon_label = weapon_get_label(weapon_index); HALO2({ char const *h2_dual_wield_label(long, char const *); /* port: h2-build9, a dual wielder's "dual <label>" type (h2_dual_wield.c) */ weapon_label = h2_dual_wield_label(unit_index, weapon_label); })
+		weapon_label = weapon_get_label(weapon_index); HALO2({ char const *h2_dual_wield_label(long, char const *); /* port: a dual wielder's "dual <label>" type (h2_dual_wield.c) */ weapon_label = h2_dual_wield_label(unit_index, weapon_label); })
 	}
 
 	return weapon_label;
@@ -10788,7 +10789,7 @@ short unit_update_animation(
 			case _unit_state_melee_attack:
 			case _unit_state_melee_airborne:
 			case _unit_state_leap_melee:
-				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); boolean h2_ai_melee_owns(long); /* port: spec h3/ai-brute.md B-23d: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c); h2-build10, spec h2/combat-damage.md section 9: a Halo 2 AI's strike is its weapon's, applied by h2_ai_melee.c */ h3_ai3_blow_owns(unit_index) || h2_ai_melee_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
+				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); boolean h2_ai_melee_owns(long); /* port: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c); a Halo 2 AI's strike is its weapon's, applied by h2_ai_melee.c */ h3_ai3_blow_owns(unit_index) || h2_ai_melee_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
 				unit_cause_melee_damage(
 					unit_index,
 					FALSE,
@@ -11439,7 +11440,7 @@ void unit_preprocess_node_orientations(
 	/* port: every animation below is one the graph has and that fits the
 	model (unit_animation_get_fitting) */
 	model_node_count = unit_animation_model_node_count(unit_index);
-	HALO2({ void h3_anim_blend_walk(long, struct real_orientation *); /* port: spec h3/animation.md AN-1: the walk cycle blended into the run (drawing only, h3_anim.c) */ h3_anim_blend_walk(unit_index, node_orientations); })
+	HALO2({ void h3_anim_blend_walk(long, struct real_orientation *); /* port: the walk cycle blended into the run (drawing only, h3_anim.c) */ h3_anim_blend_walk(unit_index, node_orientations); })
 
 	if (unit->unit.animation.action_animation.index != NONE &&
 		(animation = unit_animation_get_fitting(animation_graph,
@@ -11644,7 +11645,7 @@ void unit_preprocess_node_orientations(
 				unit->unit.animation.aiming_screen_bounds.y1 =
 					aiming_bounds->positive_pitch_frame_count *
 					aiming_bounds->positive_pitch_delta;
-				HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: spec h3/animation.md AN-4: the upper body's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_aiming_angles.yaw, &relative_aiming_angles.pitch, FALSE); })
+				HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: the upper body's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_aiming_angles.yaw, &relative_aiming_angles.pitch, FALSE); })
 				aiming_screen_apply(
 					animation,
 					aiming_bounds,
@@ -11714,7 +11715,7 @@ void unit_preprocess_node_orientations(
 					unit->unit.animation.looking_screen_bounds.y1 =
 						looking_bounds->positive_pitch_frame_count *
 						looking_bounds->positive_pitch_delta;
-					HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: spec h3/animation.md AN-4: the head's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_looking_angles.yaw, &relative_looking_angles.pitch, TRUE); })
+					HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: the head's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_looking_angles.yaw, &relative_looking_angles.pitch, TRUE); })
 					aiming_screen_apply(
 						animation,
 						looking_bounds,
@@ -11966,7 +11967,7 @@ static void unit_throw_grenade_release(
 		{
 			long grenade_index = unit->unit.grenade_object_index;
 			
-			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int) __attribute__((weak)); if (h3_gameplay_camo_ding) h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
+			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int); h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
 			
 			// Get new grenade origin from the actor
 			if (unit->unit.actor_index!=NONE)
@@ -12239,7 +12240,7 @@ static void unit_drop_item(
 	}
 
 	return;
-} HALO2(void unit_drop_item_h2(long unit_index, long item_index) { /* port: h2-build9, the left weapon dropped (h2_dual_wield.c) */ unit_drop_item(unit_index, item_index); }) HALO2(boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag) { /* port: h2-build9 (h2_dual_wield.c) */ return unit_set_or_test_seat_and_weapon_label(unit_index, seat_label, weapon_label, change_flag); })
+} HALO2(void unit_drop_item_h2(long unit_index, long item_index) { /* port: the left weapon dropped (h2_dual_wield.c) */ unit_drop_item(unit_index, item_index); }) HALO2(boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag) { /* port: dual wielding (h2_dual_wield.c) */ return unit_set_or_test_seat_and_weapon_label(unit_index, seat_label, weapon_label, change_flag); })
 
 // TODO: Fix
 static void unit_cause_continuous_melee_damage(
@@ -12872,7 +12873,7 @@ boolean h2_boarding_rules(
 {
 	boolean h2_damage_rules(void);
 
-	/* (port, Halo 3 mode, gameplay round 3: a Halo 3 level's made vehicles
+	/* (port, Halo 3 mode: a Halo 3 level's made vehicles
 	carry the same boarding seats - h2_vehicles.c's - and Halo 3 boards as
 	Halo 2 does ("Hold RB to board enemy Ghost"): its rules there too -
 	h3_gameplay.c; HALO_H3_BOARDING=0: not, as before) */

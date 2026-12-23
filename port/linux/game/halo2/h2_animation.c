@@ -1,8 +1,8 @@
-/* Provenance (birchwood-h2 round 10): the animation codecs were first
-written with a decompilation's samplers as a guide (WPN-1, h2_weapons.c);
+/* Provenance: the animation codecs were first
+written with a decompilation's samplers as a guide (h2_weapons.c);
 they are re-cited to observation - the decoded poses play every cutscene
-and device track of the 15 missions and every first-person animation
-(rounds 7-9). TO RE-DERIVE: ANM-1 (an aim
+and device track of the 15 missions and every first-person animation.
+TO RE-DERIVE: ANM-1 (an aim
 overlay with no blend screen is not aimed), read from MCC's program; observe
 it on a unit with such an overlay in MCC. */
 
@@ -88,7 +88,7 @@ raw data's size at 4 and its resource reference at 8; and at 0xB4), an
 animation entry 0x6C - the same to 0x1F, then its data's resource group at
 0x24 and offset in it at 0x28, the loop frame at 0x2E, the next variant at
 0x32, the data's sizes MCC's 12 bytes on (0x3C...), the frame events at
-0x4C and the effect events at 0x5C. Read from the owner's own retail maps,
+0x4C and the effect events at 0x5C. Read from the retail maps,
 each field matched against MCC's for the same graph's same animations
 (h2_map_source.h) */
 static struct h2_graph_layout const h2_xbox_layout =
@@ -1831,7 +1831,7 @@ static struct
 	{ "scorpion_g", { "scorpion_g", NULL } },
 	{ "wraith_g", { "wraith_g", NULL } },
 	{ "turret_g", { "turret_g", NULL } },
-	/* (h3/campaign round 4: the Shade's gunner - its crew a Grunt's, seated
+	/* (Halo 3 campaign: the Shade's gunner - its crew a Grunt's, seated
 	by h3_campaign_vehicles.inc: without the mode the seat refused him) */
 	{ "shade_d", { "shade_d", NULL } },
 	{ "chopper_b_b", { "chopper_b_b", NULL } },
@@ -2049,7 +2049,7 @@ H2_ALIGN static void damage_fill(struct h2_graph *graph, unsigned long modes, lo
 					continue;
 				if (!src_block(graph, mode + 4, LAYOUT(graph)->class_size, &class_count, &classes))
 					continue;
-				/* (round 0: the "any" class; round 1: the others) */
+				/* (first the "any" class, then the others) */
 				for (round = 0; round < 2; round++)
 				{
 					for (c = 0; c < class_count; c++)
@@ -2441,8 +2441,8 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 				memcpy(class->aiming, b, 24);
 			}
 		}
-		/* (an aim overlay with no blend screen is not aimed - ANM-1, TO
-		RE-DERIVE (read from MCC's program; observe: a unit with such an
+		/* (an aim overlay with no blend screen is not aimed - not yet
+		confirmed (read from MCC's program; observe: a unit with such an
 		overlay in MCC, its aim held): Halo 2 takes the aiming and looking
 		screens of the unit's aim overlays (none for a blend screen index of
 		NONE) and skips the aim when it has none. This engine applied such an
@@ -2605,9 +2605,9 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 				break;
 			}
 		}
-		/* (h2-build9, spec answers.md R7-9 / ai-model.md R-DW1: a dual wielder's stance type stays its weapon's - a Ranger's
-		two plasma rifles are dual/pr - and each action missing from that type falls back to the class's any (animation.md
-		AN-S). A dual-wieldable weapon's label (data-weapons.md DW-13: pr, pp, ne, smg, hp) whose type this graph's dual
+		/* (a dual wielder's stance type stays its weapon's - a Ranger's
+		two plasma rifles are dual/pr - and each action missing from that type falls back to the class's any (as the
+		original game does). A dual-wieldable weapon's label (pr, pp, ne, smg, hp) whose type this graph's dual
 		class lacks, or holds only a few overlays of, gets its type here: its own actions where the graph has them, the
 		class's any for the rest. HALO_H2_DUAL_WIELD=0: not made) */
 		if (type_any && !(getenv("HALO_H2_DUAL_WIELD") && !atoi(getenv("HALO_H2_DUAL_WIELD"))))
@@ -2903,8 +2903,8 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 					mode_addresses[i] = modes + LAYOUT(graph)->mode_size * m;
 			}
 		}
-		/* (menu round 5: a graph with a "ui" mode - the Xbox mainmenu.map's
-		Spartan alone, of every map on the disc: "ui:rifle:idle:var1", the
+		/* (the menu: a graph with a "ui" mode - the Xbox mainmenu.map's
+		Spartan alone, of every map of the game: "ui:rifle:idle:var1", the
 		rifle held low at the chest that APPEARANCE's player model stands in
 		on the retail captures - has its alert seat made of it, in patrol's
 		place: the menu's model asks for that seat (h2_menu.c), nothing else
@@ -2944,7 +2944,7 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 		/* (the last: every other seat and class there is room for) */
 		if (!class_priorities[p].mode)
 		{
-			/* (Halo 3 mode, vehicles round 2 - the review's F1: a Halo 3 graph's
+			/* (Halo 3 mode: a Halo 3 graph's
 			seats room kept for the stock vehicles' labels the seats made get
 			(the aliases below: W-driver, G-driver... - the made Warthog and
 			Ghost seats carry them); a seat that would take that room is left
@@ -3087,7 +3087,7 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 			alias->alias_of = (short)s;
 		}
 	}
-	/* (vehicles round 2, the review's F1: an alias the full graph had no
+	/* (an alias the full graph had no
 	room for named, once a graph - it was dropped unseen) */
 	for (s = 0, i = graph->seat_count; graph->seat_count >= SEATS_LIMIT && s < i; s++)
 	{

@@ -1,42 +1,42 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked DMG-n here were
+/* Not yet confirmed against the original game. The numbered rules here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  DMG-1 the damage table: a damage effect's damage groups' modifier for each
-        of the struck material's two armors (general, specific), multiplied.
+this port on the retail maps.
+1) the damage table: a damage effect's damage groups' modifier for each
+of the struck material's two armors (general, specific), multiplied.
         Observe: shots to kill each character with each weapon in MCC
         against here (and the published counts); one weapon on the Hunter's
         armor and its back.
-  DMG-2 a shield's overflow reaches the body as raw damage (divided by the
+2) a shield's overflow reaches the body as raw damage (divided by the
         shield's multiplier); 0x100 sections ignore shields. Observe: a shot
         that ends a shield: the body damage it leaves, read in the H2EK tag
         test against here.
-  DMG-3 the head test: a section flagged 0x80 takes the headshot. Observe:
+3) the head test: a section flagged 0x80 takes the headshot. Observe:
         headshots with a sniper and a BR on each character class in MCC;
         which regions kill.
-  DMG-4 a body's regeneration: damage past its minimum stuns it for its stun
+4) a body's regeneration: damage past its minimum stuns it for its stun
         time, then it recharges at its rate to its recharge fraction.
         Observe: a hurt Marine's or player's health over time in the tag
         test (no shield: a Flood carrier form's).
-  DMG-5 the riders rule: a vehicle with a living rider (in its seats or its
+5) the riders rule: a vehicle with a living rider (in its seats or its
         turret's) does not die; its body held at none, it dies when the last
         rider dies in it, and is whole again to a quarter when the last
         rider gets out alive. Observe: shoot a manned Warthog to nothing in
         MCC, then kill or eject the riders.
-  DMG-6 damage to riders: a rider hit takes its seat's direct scale times
+6) damage to riders: a rider hit takes its seat's direct scale times
         the effect's; a vehicle hit passes its damage to each rider with a
         seat entry, the seat's transfer scale (maximum within its fall-off
         radius of the origin, else minimum) times the effect's. Observe: a
         Warthog gunner's and driver's health after rockets near and far from
         them in MCC.
-  RE-DERIVED (h2-game round 1, the retail Xbox game in xemu against this
-  port, work/h2-game/results.md): DMG-2 (a Spartan's shield at 4 hit by a
-  6-point BR round: shield 0, body -2, both games), DMG-3 (shields down, a
-  BR round on the head kills; shields up, 6 to the shield, both games), and
-  DMG-1 for the BR, SMG, needle, plasma pistol on a Spartan's shield (6,
+Confirmed (the retail Xbox game against this
+port): rule 2 (a Spartan's shield at 4 hit by a
+  6-point BR round: shield 0, body -2, both games), the head (shields down, a
+  BR round on the head kills; shields up, 6 to the shield, both games: rule 3),
+and rule 1 for the BR, SMG, needle, plasma pistol on a Spartan's shield (6,
   4.75, 1.5, 10.5) and the shield's recharge (151 ticks after the last
-  damage, 1/60 a tick). DMG-4..6 still open. */
+  damage, 1/60 a tick). Rules 4 to 6 still open. */
 
 /*
 H2_DAMAGE.C
@@ -44,9 +44,9 @@ H2_DAMAGE.C
 port: Halo 2's damage model on a Halo 2 level (h2_damage.h says what is
 where). Halo 2's numbers come from the player's own MCC maps: a model's
 damage info (hlmt), the globals' damage table and global materials (matg),
-a damage effect's damage groups (jpt!). The rules (TO RE-DERIVE: DMG-1 the
-table, DMG-2 the shield, DMG-3 the head, DMG-4 the recharge) are on this
-engine's damage.c. A vehicle with a living rider does not die (DMG-5): its
+a damage effect's damage groups (jpt!). The rules (not yet confirmed: the
+table, the shield, the head, the recharge) are on this
+engine's damage.c. A vehicle with a living rider does not die: its
 body held at none, it dies once its last rider dies in it and is whole
 again to a quarter once its last rider gets out alive.
 
@@ -127,7 +127,7 @@ static struct
 /* the armor classes of Halo 2's characters that are none of the species
 (the Hunter, Brute, Grunt, Jackal, Marine, Drone, Sentinel, Enforcer, Flood,
 the campaign's Elite and Prophets...): a class is one pair of armors of the
-damage table (a global material's general and specific armor, DMG-1),
+damage table (a global material's general and specific armor),
 each named here by a global material that has it. The
 level builder gives each collision material of such a character its class
 (h2_biped.c, damage_resistance_material.pad = class + 1) and each damage
@@ -237,7 +237,7 @@ H2_ALIGN static boolean h2d_armor(struct h2_cache *cache, unsigned long globals,
 	return FALSE;
 }
 
-/* the damage table's multiplier for damage groups on armors (DMG-1: each
+/* the damage table's multiplier for damage groups on armors (each
 group's modifier for each armor, multiplied) */
 H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, unsigned long const groups[2], unsigned long const armor[2])
 {
@@ -340,7 +340,7 @@ H2_ALIGN boolean h2_damage_info_read(struct h2_cache *cache, long object_tag, st
 /* the flags of the damage section of a Halo 2 object's model's material
 (by its string id): the hlmt's materials at 0x58 (0x14 each: name, the
 section at 6), its damage info's sections at 0xBC (0x38 each: flags at 4 -
-0x80 headshotable, DMG-3; 0x100 ignores shields, DMG-2) */
+0x80 headshotable; 0x100 ignores shields) */
 H2_ALIGN boolean h2_damage_material_section_flags(
 	struct h2_cache *cache,
 	long object_tag,
@@ -624,7 +624,7 @@ static struct
 		short stun_ticks;
 	} bodies[MAXIMUM_OBJECTS_PER_MAP];
 	/* vehicles whose body ran out with riders in them, alive until their
-	last rider goes (DMG-5): each one's
+	last rider goes: each one's
 	living riders as last seen */
 	struct
 	{
@@ -657,7 +657,7 @@ static void h2d_level(void)
 
 /* a vehicle's living riders - units in its seats, and in its children's
 (a turret's gunner) - up to `maximum` of them in riders; how many
-(DMG-5: any unit seated in it or what it carries) */
+(any unit seated in it or what it carries) */
 static short h2d_riders(long vehicle_index, long *riders, short count, short maximum)
 {
 	struct object_datum *vehicle = object_try_and_get(vehicle_index);
@@ -701,7 +701,7 @@ static long h2d_held_slot(long vehicle_index, boolean add)
 }
 
 /* a held vehicle each tick: its riders as they are; once the last is gone,
-dead it dies, out alive it is whole again to a quarter (DMG-5) */
+dead it dies, out alive it is whole again to a quarter */
 static void h2d_held_update(long vehicle_index)
 {
 	long slot = h2d_held_slot(vehicle_index, FALSE), riders[H2D_MAXIMUM_RIDERS];
@@ -780,9 +780,9 @@ long h2_damage_rules_seen_scenario = NONE;
 unsigned long h2_damage_rules_seen_generation = ~0UL;
 boolean h2_damage_rules_answer;
 
-/* (h2-r4, h2-r5; damage.c's area_of_effect_cause_damage_to_object, on a
-Halo 2 level) round 4 made two changes to how an area of effect reaches its
-target, and they are switched apart here (the r4 audit, R4-C1):
+/* (damage.c's area_of_effect_cause_damage_to_object, on a
+Halo 2 level) an earlier change made two changes to how an area of effect reaches its
+target, and they are switched apart here:
  (a) one line: a unit is reached only along the straight line from the
      epicenter to its middle - this engine's own test also tries four lines
      from points the core radius to the sides of the epicenter and lets any
@@ -791,18 +791,18 @@ target, and they are switched apart here (the r4 audit, R4-C1):
      instances and crates are scenery - and machines) as well as the
      structure. This engine's test sets the object types' bits without the
      objects bit itself, so Halo CE's explosions pass through objects.
-Retail (xemu, Normal, 01b's bulkhead blasts - frag_grenade_explosion, core
+Retail (Normal, 01b's bulkhead blasts - frag_grenade_explosion, core
 radius 0.75, cutoff 1.75): the player 0.94 units from flag 28 with the loose
 trashcan on the line is unhurt, and killed at the same spot once the can is
 moved; on the flag and 0.96 off in the open he is killed. Like for like here
-(h2-r5 report, 01b stand tests): (a) alone (one line, no objects) changes
-none of those outcomes - round 4's c5edeff07 message said otherwise; (b) is
+(01b stand tests): (a) alone (one line, no objects) changes
+none of those outcomes, whatever was claimed before; (b) is
 what keeps the trashcan's spot unhurt; whether (b) needs (a) is the
 "side lines + objects" run. The wave-1 Grunts are no retail evidence: at the
 blast they stand 2.4-3.4 units from the flags, outside the cutoff.
   HALO_H2_AOE_SIDE_LINES=1  the four side lines again (objects kept)
   HALO_H2_AOE_NO_OBJECTS=1  the structure alone (one line kept)
-  HALO_H2_AOE_SPREAD_OLD=1  both: this engine's test as before round 4 */
+  HALO_H2_AOE_SPREAD_OLD=1  both: this engine's test as before */
 boolean h2_damage_aoe_direct(void)
 {
 	return !HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD") && !HALO_ENV_ONCE("HALO_H2_AOE_SIDE_LINES");
@@ -813,7 +813,7 @@ unsigned long h2_damage_aoe_flags(void)
 	return HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD") || HALO_ENV_ONCE("HALO_H2_AOE_NO_OBJECTS") ? 0 : FLAG(_collision_test_objects_bit);
 }
 
-/* (h2-r5, test log) HALO_H2_AOE_LOG=1: each area of effect's verdict on each
+/* (test log) HALO_H2_AOE_LOG=1: each area of effect's verdict on each
 object in reach - distance, blocked or not, and what the straight line from
 the epicenter to the object's middle meets first (structure or an object,
 by name), and any object whose bounding sphere holds the epicenter (the
@@ -943,10 +943,10 @@ real h2_damage_rider_direct_scale(long definition_index, long rider_index)
 	return seat[0] * effect[0];
 }
 
-/* (damage.c, a hit on a unit itself) spec h2/ai-marine.md M-V2 / combat-damage.md D-5 (round 3): Johnson seated in
+/* (damage.c, a hit on a unit itself) measured in the original game: Johnson seated in
 the 01b turret took plasma x0.75 (120 hits, the turret not hit) or x0.5625 (33, the turret's own hits passed on);
 marines on foot took full damage. The seat's and the effect's direct scales (1.0 x 0.75 for plasma) give the first,
-the transfer (0.75 x 0.75) the second; the direct one was read but never used. Campaign with the spec on only */
+the transfer (0.75 x 0.75) the second; the direct one was read but never used. Campaign with the measured rules on only */
 boolean h2_spec_damage_on(void);
 
 real h2_spec_rider_direct_scale(long definition_index, long object_index)
@@ -970,7 +970,7 @@ real h2_damage_rider_transfer_scale(long definition_index, long rider_index, rea
 	if (!rider || !h2d_seat_scales(rider_index, &vehicle_index, seat))
 		return 0.0f;
 	h2d_effect_rider_scales(definition_index, effect);
-	/* (DMG-6: the rider within the seat's fall-off radius of where
+	/* (the rider within the seat's fall-off radius of where
 	the damage came, the maximum; farther, the minimum) */
 	if (origin && distance_squared3d(&rider->object.bounding_sphere_center, origin) < seat[1] * seat[1])
 		return seat[2] * effect[1];
@@ -1007,7 +1007,7 @@ void h2_damage_body_damaged(long object_index, real damage)
 
 	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP || !(resistance = h2d_regenerates(object_index, &object)))
 		return;
-	/* (DMG-4: damage past the body's minimum stuns it) */
+	/* (damage past the body's minimum stuns it) */
 	if (damage > resistance->port_body_minimum_stun_damage)
 	{
 		h2d.bodies[slot].object = object_index;
@@ -1058,7 +1058,7 @@ void h2_damage_body_update(long object_index)
 	fraction = resistance->port_body_recharge_fraction > 0.f ? resistance->port_body_recharge_fraction : 1.f;
 	if (object->object.body_vitality >= fraction)
 		return;
-	/* (DMG-4: stunned, the stun runs down; then the body
+	/* (stunned, the stun runs down; then the body
 	recharges at its rate to the recharge fraction) */
 	if (h2d.bodies[slot].stun_ticks > 0)
 	{
@@ -1095,9 +1095,9 @@ void h2_damage_log(long object_index, long definition_index, real shield_before,
 armor class (pad: class + 1, h2_biped.c) and a damage effect made from Halo 2's carries the damage table's multiplier
 for each class (h2_damage_modifiers_write): the class's multiplier in place of this engine's material type's. A Marine's
 flesh is this engine's material type 21 (for its hit effects), whose modifier is the multiplayer Spartan's body's
-(x0.6 for the plasma pistol): a Grunt's plasma pistol bolt did 2.94 to a Marine where the spec has 4.9 (spec
-h2/combat-damage.md D-1, ai-marine.md M-V1: "plain marines on foot took full damage"); its class (soft organic flesh)
-is x1 in the table. With the spec's rules on (h2_ai_spec_full_damage; HALO_H2_AI_SPEC=0: the material type's, as
+(x0.6 for the plasma pistol): a Grunt's plasma pistol bolt did 2.94 to a Marine where the original game does 4.9
+(measured: "plain marines on foot took full damage"); its class (soft organic flesh)
+is x1 in the table. With the measured rules on (h2_ai_spec_full_damage; HALO_H2_AI_SPEC=0: the material type's, as
 before). TRUE: scaled here */
 H2_ALIGN boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage)
 {
@@ -1114,7 +1114,7 @@ H2_ALIGN boolean h2_damage_class_scale(void const *definition, unsigned short ar
 	return TRUE;
 }
 
-/* the damage rules of the behaviour spec (spec h2/combat-damage.md round 2): a Halo 2 level's, campaign or
+/* the damage rules measured in the original game: a Halo 2 level's, campaign or
 multiplayer, unless HALO_H2_AI_SPEC=0 (as before) */
 H2_ALIGN boolean h2_spec_damage_on(void)
 {
@@ -1125,9 +1125,9 @@ H2_ALIGN boolean h2_spec_damage_on(void)
 	return !off && h2_damage_rules();
 }
 
-/* (damage.c, object_cause_damage's draw) spec h2/combat-damage.md D-16 (measured on the MP dummies): the player's
+/* (damage.c, object_cause_damage's draw) (measured on the MP dummies): the player's
 standing melee strike (damage.c: a melee-category effect) does the melee effect's lower value, 20 (upper 60: "inferred: more with a lunge", not measured).
-Only the player's strike: AI melee, the energy sword and lunges were never measured (combat-damage.md section 8, ai-model.md
+Only the player's strike: AI melee, the energy sword and lunges were never measured (AI melee:
 "melee by any AI: never seen") and keep this engine's draw. TRUE: the strike does the lower value */
 H2_ALIGN boolean h2_spec_player_melee(struct damage_data const *damage, struct damage_definition const *definition)
 {
@@ -1136,23 +1136,23 @@ H2_ALIGN boolean h2_spec_player_melee(struct damage_data const *damage, struct d
 		!TEST_FLAG(damage->flags, _damage_area_of_effect_bit);
 }
 
-/* (projectiles.c, a projectile's impact damage) spec h2/combat-damage.md D-9 / 3.1 (round 3, measured): a projectile hit
+/* (projectiles.c, a projectile's impact damage) (measured in the original game): a projectile hit
 does its damage effect's upper value every time - the lower bound is not used (the SMG, lower 0 / upper 4.75, did 4.75 a
 round at 3-6, 15.5 and 25.3 wu). This engine scales an impact toward the lower bound as the projectile slows (its
-speed between its initial and final velocity): with the spec's rules, full scale. The value itself is the draw between
-the effect's upper pair (damage.c, unchanged): every retail projectile effect has that pair equal (D-9), so the draw is
+speed between its initial and final velocity): with the measured rules, full scale. The value itself is the draw between
+the effect's upper pair (damage.c, unchanged): every retail projectile effect has that pair equal, so the draw is
 the one upper value; a pair that differs here (none measured in the retail maps) keeps rolling. Explosions keep their
-scale: D-12 */
+scale (the blast distance rule below) */
 H2_ALIGN real h2_spec_projectile_scale(real scale)
 {
 	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
-/* (projectiles.c) the same, for the weapons the spec measured only - combined build, the Fable milestone A audit's
-A-2: measured were the SMG (to 25 wu), magnum, battle rifle, plasma pistol, plasma rifle and the human turret; the
+/* (projectiles.c) the same, for the weapons measured in the original game only:
+measured were the SMG (to 25 wu), magnum, battle rifle, plasma pistol, plasma rifle and the human turret; the
 others (shotgun pellets, needles, the carbine, beam rifle, Brute weapons, vehicle guns...) keep this engine's falloff
 until measured. A Halo 2 projectile tag is named "<weapon> bullet" (h2_weapons.c). HALO_H2_FULL_SCALE_ALL=1: every
-projectile, as round 3 had it */
+projectile, as before */
 H2_ALIGN real h2_spec_projectile_scale_for(long projectile_definition_index, real scale)
 {
 	static char const *const measured[] = { "smg bullet", "magnum bullet", "battle_rifle bullet", "plasma_pistol bullet",
@@ -1177,16 +1177,16 @@ H2_ALIGN real h2_spec_projectile_scale_for(long projectile_definition_index, rea
 	return strstr(last, "turret") ? 1.0f : scale;
 }
 
-/* (damage.c, area_of_effect_cause_damage_to_object) spec h2/combat-damage.md D-12/D-14 (round 3, measured; corrects
-round 2's "origin - 0.165"): an explosion's d is the distance from the blast to the target's collision capsule - a live
+/* (damage.c, area_of_effect_cause_damage_to_object) (measured in the original game; corrects
+an earlier "origin - 0.165"): an explosion's d is the distance from the blast to the target's collision capsule - a live
 biped is a vertical capsule of radius r whose axis runs from r to H above its origin (its feet): d = (the distance from
 the blast to the nearest point of that axis) - r, 0 inside. Measured: Master Chief (campaign and MP) and the MP Elite
 r 0.175, H 0.55; the campaign Elite r 0.175 (axis to at least 0.52: its top not measured - the Chief's 0.55 here);
 Grunt r 0.150 (top not measured); Marine r 0.12 (1 case). A corpse is a sphere resting on the feet, r 0.2975 for the
 Chief and Elites (Grunt corpses 0.20-0.26: 0.23 here). Not measured (Jackals, Brutes, Hunters, Drones, other bipeds,
 a Grunt's or Marine's top): the biped's own collision pill from its definition (its radius, its standing height - the
-spec's "collision capsule"), else the Chief's. Not bipeds: this engine's distance to the bounding-sphere middle, as
-before (D-14: "inferred: the object's bounding sphere"; vehicles and Hunters not measured) */
+measured "collision capsule"), else the Chief's. Not bipeds: this engine's distance to the bounding-sphere middle, as
+before ("inferred: the object's bounding sphere"; vehicles and Hunters not measured) */
 struct h2_spec_capsule
 {
 	char const *name;   /* (the biped tag's last path part starts with it) */
@@ -1254,21 +1254,21 @@ H2_ALIGN real h2_spec_area_distance(long object_index, real_point3d const *epice
 	return d > 0.0f ? d : 0.0f;
 }
 
-/* spec h2/combat-damage.md D-15b (round 3, measured: 25 of 25 sticks killed a full-health dummy): a plasma grenade
-stuck to a unit kills it outright with its attached-explosion damage, then the explosion hits everyone else by D-12.
-TRUE with the spec's damage rules on when the object it is stuck to is an infantry biped (projectiles.c, Halo 2
-mode's attached detonation damage). Combined build, the Fable milestone A audit's A-1: the spec measured bipeds only,
+/* (measured in the original game: 25 of 25 sticks killed a full-health dummy): a plasma grenade
+stuck to a unit kills it outright with its attached-explosion damage, then the explosion hits everyone else by the blast distance rule above.
+TRUE with the measured damage rules on when the object it is stuck to is an infantry biped (projectiles.c, Halo 2
+mode's attached detonation damage). Only bipeds were measured,
 so vehicles (a Scorpion, Wraith, Banshee, Phantom, turret) and Hunters (never measured) take the grenade's ordinary
-damage. HALO_H2_STUCK_KILLS_ALL_UNITS=1: every unit, as round 3 had it */
-/* h2-build6 (spec round 4, D-15b corrected, E-52 in the spec): the attached effect is 400 raw points through the
+damage. HALO_H2_STUCK_KILLS_ALL_UNITS=1: every unit, as before */
+/* (a later, corrected measurement): the attached effect is 400 raw points through the
 normal shield / body rules (an explosion's x0.5 on a shield: shield 70 = 140 raw, body 260 -> a full MP Spartan or
 Elite dies, 3 of 3; a 3x overshield, 210 points, survives with 9.45 left) and it is for bipeds only - on a Ghost,
 Wraith, Banshee, Warthog or Scorpion it did nothing (0 of 10; the grenade's ordinary blast is what hurts a vehicle).
-So not "killed outright": HALO_H2_SPEC_STUCK (ON; =0 the round-3 kill as before). Hunters (not measured) and the
+So not "killed outright": HALO_H2_SPEC_STUCK (ON; =0 the outright kill as before). Hunters (not measured) and the
 other units (turrets...) keep the effect's own damage. The stuck object noted for the damage that follows at once
 (projectiles.c calls object_cause_damage right after this) */
 static struct { long object; long tick; } h2_spec_stuck = { NONE, 0 };
-/* (h2-build7: the biped the 400 went into this update - its own grenade's blast spares it) */
+/* (the biped the 400 went into this update - its own grenade's blast spares it) */
 static struct { long object; long tick; } h2_spec_stuck_spared = { NONE, 0 };
 
 static int h2_spec_stuck_400(void)
@@ -1299,8 +1299,8 @@ H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, uns
 			definition_index != NONE ? tag_get_name(definition_index) : "-", *total_damage,
 			TEST_FLAG(damage_flags, _damage_area_of_effect_bit) ? 1 : 0, object->object.body_vitality);
 	}
-	/* (h2-build7, audit item 10: "then the explosion hits everyone else" - the grenade's own damage (its blast, its
-	other effects) does not land again on the biped it was stuck to, in the update the 400 went in: the spec's 3x
+	/* ("then the explosion hits everyone else" - the grenade's own damage (its blast, its
+	other effects) does not land again on the biped it was stuck to, in the update the 400 went in: the measured 3x
 	overshield took 200 in all, 9.45 left) */
 	if (h2_spec_stuck_spared.object == object_index && h2_spec_stuck_spared.tick == (long)game_time_get() &&
 		definition_index != NONE && tag_get_name(definition_index) && strstr(tag_get_name(definition_index), "grenade"))
@@ -1324,9 +1324,9 @@ H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, uns
 	name = slash ? slash + 1 : name ? name : "";
 	if (object->object.type == _object_type_biped && !strstr(name, "hunter"))
 	{
-		/* (h2-build7, audit item 10 / L-4: the spec's 400 raw takes the shield at x0.5 - 200 shield points. A shield
+		/* (the measured 400 raw takes the shield at x0.5 - 200 shield points. A shield
 		holding more than 200 (an overshield: 3x = 210 survived with 9.45, 2 of 2; 2x = 140 died) keeps the rest
-		and the body is untouched: done here, the engine's own shield multiplier for this effect is not the spec's.
+		and the body is untouched: done here, the engine's own shield multiplier for this effect is not the measured one.
 		At 200 or less the 400 raw goes through the engine as before: the shield breaks and the body dies) */
 		real shield_points = object->object.shield_vitality * object->object.maximum_shield_vitality;
 

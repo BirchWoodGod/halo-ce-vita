@@ -2486,8 +2486,16 @@ void hud_draw_numbers(
 				scale = hud_globals_get_scale(
 					TEST_FLAG(draw_flags, _hud_draw_in_multiplayer_bit));
 			}
-			if (TEST_FLAG(numbers->placement.multiplayer_scaling_flags, _hud_port_high_resolution_scale_bit))
+			/* port: (not on a map made for the older number scale, whose
+			digits' bitmap and widths are halved as it loads: ce_hud.c) */
+			if (TEST_FLAG(numbers->placement.multiplayer_scaling_flags, _hud_port_high_resolution_scale_bit)
+#ifdef HALO_CUSTOM_EDITION
+				&& !ce_gearbox_map_relies_on(_ce_look_hud_number_scale)
+#endif
+				)
+			{
 				scale *= 0.5f;
+			}
 #ifdef HALO_CUSTOM_EDITION
 			/* port: the digits' bitmap drawn at its HUD scale, their spacing
 			(the HUD number's widths, in pixels of the screen) at the HUD's */
