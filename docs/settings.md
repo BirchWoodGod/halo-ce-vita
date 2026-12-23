@@ -551,9 +551,11 @@ game, and the line starting `bgfx:` names the backend and the graphics card.
 Your setting stays as it is, so the next start tries bgfx again.
 
 If the game closed or hung the last time a renderer started, before its
-first map was drawn, the next start skips it, uses the next one in the order
-and asks whether to switch to that one for good. The setting only changes if
-you say yes.
+first map was drawn, the next start skips it and uses the next one in the
+order. The start after that tries it again. If it closes or hangs early a
+second time in a row, it stays skipped, and each start asks whether to
+switch to the one in its place for good or to try it again. The setting only
+changes if you say so.
 
 Some Vulkan drivers start but run badly on older computers, so the game
 skips them and uses OpenGL. Right now that's nouveau's Vulkan (NVK) on a
