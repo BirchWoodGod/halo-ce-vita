@@ -952,12 +952,21 @@ boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short
 }
 
 /* (game_engine.c, a unit about to pick a weapon up) whether the player's role picks up none */
-boolean h3_gametypes_refuses_pick_up(long unit_index)
+boolean h3_gametypes_refuses_pick_up(long unit_index, long weapon_index)
 {
 	struct unit_datum *unit;
+	short k;
 
 	if (!h3_level_direct_loaded() || !game_engine_running() || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
 		return FALSE;
+	/* (the question is asked of a weapon the unit holds too, before it is brought to the hand: the sword a zombie
+	was given is his to use. Refused, a joined machine - which has the sword from the host, not from the giving -
+	never readied it: its zombie held nothing and saw no sword) */
+	for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+	{
+		if (weapon_index != NONE && unit->unit.weapon_object_indices[k] == weapon_index)
+			return FALSE;
+	}
 	return !h3gt.giving && h3gt_traits_of(unit->unit.player_index)->sword_only;
 }
 
