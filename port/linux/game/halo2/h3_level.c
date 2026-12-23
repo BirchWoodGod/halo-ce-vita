@@ -445,6 +445,7 @@ struct shader
 	(build->bitmaps' + 1, 0 none) and Halo 3's specular_coefficient x environment_map_specular_contribution, env_tint */
 	long env_cube_plus_one;
 	float env_reflection[4];
+	boolean env_terrain;        /* (h3t4_terrain_cube_shader) its reflection a terrain's static cube, its strength in the cube */
 	/* (h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
 	short t4_record_plus_one;
 	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
@@ -3364,9 +3365,9 @@ H3_ALIGN static long bitmap_generated(struct build *build, char const *path, sho
 	b->generated_kind = kind;
 	/* (kinds 3 and 4: Halo 3's water's wave slope sheet and environment cube,
 	their h3_tag the caller's) */
-	b->width = kind == 1 || kind == 4 || kind == 7 || kind == 8 ? 64 : kind == 3 ? 512 : kind == 6 ? 64 : 4;
+	b->width = kind == 1 || kind == 4 || kind == 7 || kind == 8 || kind == 9 ? 64 : kind == 3 ? 512 : kind == 6 ? 64 : 4;
 	b->height = kind == 3 ? 512 : 64;
-	b->type = kind == 1 || kind == 4 || kind == 7 || kind == 8 ? 2 : 0;
+	b->type = kind == 1 || kind == 4 || kind == 7 || kind == 8 || kind == 9 ? 2 : 0;
 	snprintf(b->path, sizeof(b->path), "%s", path);
 
 	return build->bitmap_count++;
@@ -17143,6 +17144,188 @@ H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
 	free(rgba);
 }
 
+/* a stored code as light by a curve code (h3t4's: 0 the 360's piecewise curve, 1 linear, else sRGB) */
+H3_ALIGN static float cube_code_light(unsigned char code, int curve)
+{
+	float v = code / 255.0f;
+
+	if (curve == 0)
+	{
+		float k = (float)code, scale = k < 64.0f ? 1.0f : k < 96.0f ? 2.0f : k < 192.0f ? 4.0f : 8.0f;
+		float base = k < 64.0f ? 0.0f : k < 96.0f ? 64.0f : k < 192.0f ? 256.0f : 1024.0f;
+		float l = scale * k - base;
+
+		return (l + l * scale / 1024.0f) / 1023.0f;
+	}
+	if (curve == 1)
+		return v;
+	return v < 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+}
+
+/* a cube's direction at a face's texel place (s, t in 0..1), D3D's faces: +x -x +y -y +z -z */
+H3_ALIGN static void cube_face_direction(int face, float s, float t, float d[3])
+{
+	float sc = 2.0f * s - 1.0f, tc = 2.0f * t - 1.0f;
+
+	switch (face)
+	{
+	case 0: d[0] = 1.0f, d[1] = -tc, d[2] = -sc; break;
+	case 1: d[0] = -1.0f, d[1] = -tc, d[2] = sc; break;
+	case 2: d[0] = sc, d[1] = 1.0f, d[2] = tc; break;
+	case 3: d[0] = sc, d[1] = -1.0f, d[2] = -tc; break;
+	case 4: d[0] = sc, d[1] = -tc, d[2] = 1.0f; break;
+	default: d[0] = -sc, d[1] = -tc, d[2] = -1.0f; break;
+	}
+}
+
+/* the face and texel a direction looks up (D3D's rule), side texels a face */
+H3_ALIGN static void cube_direction_texel(float const d[3], int side, int *face, long *x, long *y)
+{
+	float ax = fabsf(d[0]), ay = fabsf(d[1]), az = fabsf(d[2]), sc, tc, ma;
+	long u, v;
+
+	if (ax >= ay && ax >= az)
+		*face = d[0] > 0.0f ? 0 : 1, ma = ax, sc = d[0] > 0.0f ? -d[2] : d[2], tc = -d[1];
+	else if (ay >= az)
+		*face = d[1] > 0.0f ? 2 : 3, ma = ay, sc = d[0], tc = d[1] > 0.0f ? d[2] : -d[2];
+	else
+		*face = d[2] > 0.0f ? 4 : 5, ma = az, sc = d[2] > 0.0f ? d[0] : -d[0], tc = -d[1];
+	ma = ma > 1e-6f ? ma : 1e-6f;
+	u = (long)floorf((sc / ma * 0.5f + 0.5f) * side);
+	v = (long)floorf((tc / ma * 0.5f + 0.5f) * side);
+	*x = u < 0 ? 0 : u >= side ? side - 1 : u;
+	*y = v < 0 ? 0 : v >= side ? side - 1 : v;
+}
+
+/* the cube's axes from the world's, a spec as "x -y z" (each cube axis a world axis, signed) */
+H3_ALIGN static void axes_parse(char const *spec, int axis[3], int sign[3])
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+		axis[k] = k, sign[k] = 1;
+	for (k = 0; spec && *spec && k < 3; k++)
+	{
+		while (*spec == ' ')
+			spec++;
+		sign[k] = *spec == '-' ? -1 : 1;
+		if (*spec == '-' || *spec == '+')
+			spec++;
+		axis[k] = *spec == 'y' ? 1 : *spec == 'z' ? 2 : 0;
+		if (*spec)
+			spec++;
+	}
+}
+
+/* a terrain's static environment cube (generated kind 9, h3t4_terrain_cube_shader) as this engine's reflection cube: read
+by the level cubes' reader (h3cube_atlas_format: the 360's tiles, MCC's faces' top levels first), each texel made light as
+the object pass makes a static cube's (with alpha: the 360 curve x alpha x 256; without, the bitmap's own curve), times the
+terrain's strength (product_tint[0]) at the level's bake exposure, its square root stored: the six faces in D3D's order,
+swizzled, as the water's cube. The reflection pass looks the cube up along the world's reflected ray (seen with a cube of
+six coloured faces); the cube's own axes are not the world's. Which they are is FITTED, not read: against the original's
+three Sandtrap frames with the glare (m270, s270, f270), of the 48 signed orders of the axes the cube's x = -y, y = -z,
+z = -x of the world put the glare where the original has it on the walls and the pillar (the floor in f270 takes some the
+original does not). HALO_H3_TERRAIN_ENV_CUBE_AXES="x -y z" ...: another order, a test */
+H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitmap *b)
+{
+	int side = 0, curve = 0, format = 0, image_curve = 0, face;
+	unsigned char *atlas = h3cube_atlas_format(build, b->h3_tag, 0, &side, &curve, &format, &image_curve);
+	float exposure = build->exposure > 0.0f ? build->exposure : 1.0f, strength = b->product_tint[0];
+	unsigned char *faces;
+	boolean alpha = FALSE;
+	long k, texels;
+	double sum = 0.0, most = 0.0;
+	int axis[3], sign[3];
+
+	if (!atlas || side < 4 || side > 256)
+	{
+		free(atlas);
+		platform_log("h3 level: %s: its cube could not be read: no reflection", b->path);
+		side = 4;
+		atlas = calloc(6UL * side * side, 4);
+		if (!atlas)
+			return;
+	}
+	texels = 6L * side * side;
+	for (k = 0; k < texels; k++)
+		alpha = alpha || atlas[4 * k + 3] != 255;
+	/* (tests, HALO_H3_TERRAIN_CUBE_PPM=1: the cube as read, its six faces side by side, terrain-cube.ppm in the working directory) */
+	if (getenv("HALO_H3_TERRAIN_CUBE_PPM"))
+	{
+		FILE *f = fopen("terrain-cube.ppm", "wb");
+
+		if (f)
+		{
+			fprintf(f, "P6 %d %d 255\n", 6 * side, side);
+			for (k = 0; k < texels; k++)
+				fputc(atlas[4 * k + 2], f), fputc(atlas[4 * k + 1], f), fputc(atlas[4 * k], f);
+			fclose(f);
+		}
+	}
+	alpha = alpha && (format == 15 || format == 16);
+	faces = malloc((size_t)texels * 4);
+	if (!faces)
+	{
+		free(atlas);
+		return;
+	}
+	axes_parse(getenv("HALO_H3_TERRAIN_ENV_CUBE_AXES") ? getenv("HALO_H3_TERRAIN_ENV_CUBE_AXES") : "-y -z -x", axis, sign);
+	for (face = 0; face < 6; face++)
+	{
+		long x, y;
+
+		for (y = 0; y < side; y++)
+		{
+			for (x = 0; x < side; x++)
+			{
+				float d[3], e[3];
+				unsigned char const *in;
+				unsigned char *out = faces + 4UL * side * side * face + 4 * morton((unsigned long)x, (unsigned long)y);
+				int c, from;
+				long sx, sy;
+
+				cube_face_direction(face, (x + 0.5f) / side, (y + 0.5f) / side, d);
+				for (c = 0; c < 3; c++)
+					e[c] = sign[c] * d[axis[c]];
+				cube_direction_texel(e, side, &from, &sx, &sy);
+				in = atlas + 4 * (sy * 6L * side + (long)from * side + sx);
+				for (c = 0; c < 3; c++)
+				{
+					/* (the atlas is B G R A) */
+					float light = cube_code_light(in[c], alpha ? 0 : image_curve) * (alpha ? in[3] / 255.0f * 256.0f : 1.0f);
+					float v = light * strength * exposure;
+
+					sum += v;
+					most = v > most ? v : most;
+					out[c] = (unsigned char)(sqrtf(v > 1.0f ? 1.0f : v) * 255.0f + 0.5f);
+				}
+				out[3] = 255;
+				/* (tests, HALO_H3_TERRAIN_CUBE_FACES=1: each face one colour, to see which the pass looks up - +x red, -x
+				cyan, +y green, -y magenta, +z blue, -z yellow, B G R) */
+				if (getenv("HALO_H3_TERRAIN_CUBE_FACES"))
+				{
+					static unsigned char const colours[6][3] = { { 0, 0, 200 }, { 200, 200, 0 }, { 0, 200, 0 }, { 200, 0, 200 }, { 200, 0, 0 }, { 0, 200, 200 } };
+
+					out[0] = colours[face][0], out[1] = colours[face][1], out[2] = colours[face][2];
+				}
+			}
+		}
+	}
+	platform_log("h3 level: %s: %d a side, format %d, %s, mean light %.3f, most %.2f (strength %.3f, exposure %.2f)", b->path, side,
+		format, alpha ? "alpha x 256" : "no alpha", sum / (3.0 * texels), most, strength, exposure);
+	free(atlas);
+	b->format = 11;
+	b->mipmaps = 0;
+	b->width = b->height = (unsigned short)side;
+	stream_pad(build->stream, 0x80);
+	b->file_offset = stream_offset(build->stream);
+	b->file_size = (unsigned long)texels * 4;
+	stream_put(build->stream, faces, b->file_size);
+	b->written = TRUE;
+	build->result->bitmap_bytes += b->file_size;
+	free(faces);
+}
+
 H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *b)
 {
 	if (b->generated_kind == 1)
@@ -17158,6 +17341,11 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 	if (b->generated_kind == 4)
 	{
 		bitmap_water_cube_write(build, b);
+		return;
+	}
+	if (b->generated_kind == 9)
+	{
+		bitmap_terrain_cube_write(build, b);
 		return;
 	}
 	if (b->generated_kind == 6)
@@ -28969,7 +29157,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		not over it; the pass runs under 1), perpendicular / parallel brightness 0x2F4 / 0x2F8 times the specular
 		block's colours 0x2A8 / 0x2B4 (shared with the highlight: where it has them, the brightness carries the env
 		tint's mean over theirs), the cube 0x324. The pass's colour bytes are 0..1: brightness clamped) */
-		if (s->env_cube_plus_one > 0 && !s->water && !s->dome && !s->blended && !wr->pt->b.failed)
+		if (s->env_cube_plus_one > 0 && !s->water && !s->dome && (!s->blended || s->env_terrain) && !wr->pt->b.failed)
 		{
 			unsigned char *o = region_at(wr->pt, root);
 			float tint_mean = (s->env_reflection[1] + s->env_reflection[2] + s->env_reflection[3]) / 3.0f, brightness[2];
@@ -28995,7 +29183,9 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 			}
 			write16(o + 0x2D0, 0);
 			write16(o + 0x2D2, s->bump != NONE && env_float("HALO_H3_ENV_REFLECTION_BUMPED", 1.0f) != 0.0f ? 0 : 1);
-			writef(o + 0x2D4, 0.0f);
+			/* (a terrain's cube: the lightmap over it as the reflection mask pass takes it - HALO_H3_TERRAIN_ENV_LIGHTMAP, its
+			brightness scale: 0 the lightmap's light over it, 1 none) */
+			writef(o + 0x2D4, s->env_terrain ? PIN(env_float("HALO_H3_TERRAIN_ENV_LIGHTMAP", 0.0f), 0.0f, 1.0f) : 0.0f);
 			writef(o + 0x2F4, PIN(brightness[0], 0.0f, 1.0f));
 			writef(o + 0x2F8, PIN(brightness[1], 0.0f, 1.0f));
 			region_reference(wr->pt, root + 0x324, 'bitm', tag_id(bitmap_first + s->env_cube_plus_one - 1));
