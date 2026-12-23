@@ -499,6 +499,16 @@ long h3_sandbox_weapon(struct h3_sandbox const *sandbox, char const *h3_path)
 	return made != NONE ? sandbox->weapons_first + made : NONE;
 }
 
+short h3_sandbox_weapon_magazine(struct h3_sandbox const *sandbox, char const *h3_path)
+{
+	long made;
+
+	if (!sandbox)
+		return 0;
+	made = h3_weapons_for(h3_path);
+	return made != NONE ? h2w.weapons[made / H2W_TAGS_PER_WEAPON]->rounds_loaded : 0;
+}
+
 long h3_sandbox_vehicle(struct h3_sandbox const *sandbox, char const *h3_path)
 {
 	long made;
