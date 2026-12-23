@@ -5689,9 +5689,16 @@ static void h2_menu_choose(short screen, long item)
 		void platform_request_quit(void);
 
 		/* (Halo 2 mode's shell: this is the main menu, with no hub behind
-		it - QUIT quits) */
+		it - QUIT goes back to the game picker, the setup screen's PLAY,
+		as the Guide's SWITCH does, where the game is quit; a run with no
+		setup screen - nobody watching, a build without it - quits) */
 		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
 		{
+			boolean pc_menu_setup_open(void);
+
+			platform_log("h2 menu: quit: back to the game picker");
+			if (pc_menu_setup_open())
+				return;
 			platform_log("h2 menu: quit");
 			platform_request_quit();
 			return;
