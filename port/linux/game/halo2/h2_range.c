@@ -134,6 +134,9 @@ struct range_test
 	real distance;
 	long first_fire_tick, kill_tick, start_tick;
 	long fired, on_target, other_object, structure, nothing;
+	long assisted;               /* (rounds the player's aim assist had the target for: player_aim_projectile's) */
+	long hidden, hidden_hits;    /* (rounds fired with the level between the camera and all of the target - its head, middle and feet - and of those, hits) */
+	long hidden_rounds[32];
 	long damage_events, direct_events;
 	double shield_damage, body_damage;
 	double shield_fraction, body_fraction;      /* the same, of the target's maximum shield / body */
@@ -251,6 +254,41 @@ H2_ALIGN void h2_range_projectile_new(long projectile_index)
 	if (!T.fired)
 		T.first_fire_tick = game_time_get();
 	T.fired++;
+	/* (the target hidden from the camera when the round left: no part of it - head, middle, feet - in sight) */
+	if (T.target_object != NONE && object_try_and_get(T.target_object))
+	{
+		real_point3d camera, feet, points[3];
+		int k, seen = 0;
+
+		unit_get_camera_position(T.player_unit, &camera);
+		object_get_origin(T.target_object, &feet);
+		points[0] = object_get(T.target_object)->object.bounding_sphere_center;
+		points[1] = points[0], points[1].z = feet.z + 0.62f;
+		points[2] = points[0], points[2].z = feet.z + 0.08f;
+		for (k = 0; k < 3; k++)
+		{
+			real_vector3d ray;
+			struct collision_result collision;
+
+			vector_from_points3d(&camera, &points[k], &ray);
+			if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &camera, &ray, NONE, &collision))
+				seen++;
+		}
+		if (!seen)
+		{
+			T.hidden_rounds[T.hidden % 32] = projectile_index;
+			T.hidden++;
+		}
+	}
+	{
+		struct unit_datum *unit = (struct unit_datum *)object_try_and_get(T.player_unit);
+
+		if (unit && unit->unit.player_index != NONE && player_get(unit->unit.player_index)->aim_assist_unit_index == T.target_object &&
+			player_get(unit->unit.player_index)->aim_assist_timestamp == game_time_get())
+		{
+			T.assisted++;
+		}
+	}
 }
 
 /* a projectile struck something: what, where, which collision region and material */
@@ -270,6 +308,17 @@ H2_ALIGN void h2_range_shot(long projectile_index, struct collision_result const
 
 		if (collision->object_index == target || ultimate == target)
 		{
+			int k;
+
+			for (k = 0; k < 32 && k < T.hidden; k++)
+			{
+				if (T.hidden_rounds[k] == projectile_index)
+				{
+					T.hidden_hits++;
+					T.hidden_rounds[k] = NONE;
+					rounds_line("hidden-hit\t%ld\ta round fired with the target out of the camera's sight struck it", (long)game_time_get());
+				}
+			}
 			T.on_target++;
 			what = "TARGET";
 			if (!T.first_hit_region[0])
@@ -594,6 +643,9 @@ static boolean thing_spawn(struct range_thing *thing)
 			platform_log("range: MISSING %s: object_new failed for %s", thing->name, tag_get_name(definition));
 			return FALSE;
 		}
+		/* (a unit's team=: an enemy of the player's, so that his aim assist takes it as it takes an enemy player) */
+		if (thing->kind == THING_UNIT && thing->team >= 0)
+			object_get(thing->object_index)->object.owner_team_index = thing->team;
 	}
 	platform_log("range: spawned %s %s at %.2f %.2f %.2f (%.1f wu, %.0f deg)%s%s", thing->kind == THING_ACTOR ? "actor" : thing->kind == THING_WEAPON ? "weapon" : thing->kind == THING_UNIT ? "unit" : "vehicle",
 		thing->name, (double)at.x, (double)at.y, (double)at.z, (double)thing->distance, (double)thing->bearing,
@@ -888,6 +940,22 @@ static void player_stand(real_point3d const *at, real yaw)
 		player_control_set_facing(0, &look);
 }
 
+/* the aim from the player's camera, off_degrees left of a point (negative: right): a shot that should miss */
+static void player_aim_off(real_point3d const *point, real off_degrees)
+{
+	real_point3d eye;
+	real_vector3d direction, turned;
+	real c = (real)cos(off_degrees * (real)(3.14159265358979 / 180.0)), s = (real)sin(off_degrees * (real)(3.14159265358979 / 180.0));
+
+	unit_get_camera_position(R.player_unit, &eye);
+	vector_from_points3d(&eye, point, &direction);
+	turned.i = direction.i * c - direction.j * s;
+	turned.j = direction.i * s + direction.j * c;
+	turned.k = direction.k;
+	if (normalize3d(&turned) > 0.0f && valid_real_normal3d(&turned))
+		player_control_set_facing(0, &turned);
+}
+
 static void player_aim_at(real_point3d const *point)
 {
 	real_point3d eye;
@@ -982,6 +1050,7 @@ per-round log in AI mode) */
 struct test_fire
 {
 	char weapon[48], target[32], mode[8], aim[40];
+	real off;                /* (off=DEG: the aim that many degrees left of the target, from the player's camera; - right) */
 	int pulls, interval, done_pulls, hold;   /* (hold: ticks the trigger is held each pull, 1 a tap) */
 	long next_pull, trigger_off, end_tick;
 	int kill_pull;           /* the pull in whose window the target died (0: it did not) */
@@ -1052,18 +1121,18 @@ static void fire_finish(void)
 	for (k = 0; k < 8 && T.region_names[k][0]; k++)
 		snprintf(regions + strlen(regions), sizeof(regions) - strlen(regions), "%s%s:%ld", k ? "," : "", T.region_names[k], T.regions_hit[k]);
 	snprintf(json, sizeof(json),
-		"{\"engine\":\"ours\",\"kind\":\"fire\",\"weapon\":\"%s\",\"target\":\"%s\",\"dist\":%.1f,\"mode\":\"%s\",\"aim\":\"%s\",\"pulls\":%d,"
+		"{\"engine\":\"ours\",\"kind\":\"fire\",\"weapon\":\"%s\",\"target\":\"%s\",\"dist\":%.1f,\"mode\":\"%s\",\"aim\":\"%s\",\"off\":%.1f,\"pulls\":%d,"
 		"\"pulls_hit\":%d,\"hit_pull_rate\":%.3f,\"shield_frac_per_pull\":%.4f,\"body_frac_per_pull\":%.4f,\"max_shield\":%.1f,\"max_body\":%.1f,\"shield_per_pull\":%.3f,\"body_per_pull\":%.3f,\"shield_per_hit_pull\":%.3f,\"body_per_hit_pull\":%.3f,"
 		"\"killed\":%s,\"ttk_s\":%.2f,\"pulls_to_kill\":%d,"
 		"\"rounds\":%ld,\"on_target\":%ld,\"round_hit_rate\":%.3f,\"rounds_per_pull\":%.2f,\"shield_per_round\":%.3f,\"body_per_round\":%.3f,"
-		"\"other_object\":%ld,\"structure\":%ld,\"regions\":\"%s\",\"first_region\":\"%s\",\"first_material\":\"%s\",\"blocked_by\":\"%s\"}",
-		T.weapon, T.target, (double)T.distance, F.mode, F.aim, pulls, pulls_hit, pulls > 0 ? (double)pulls_hit / pulls : 0.0,
+		"\"other_object\":%ld,\"structure\":%ld,\"assisted\":%ld,\"hidden\":%ld,\"hidden_hits\":%ld,\"regions\":\"%s\",\"first_region\":\"%s\",\"first_material\":\"%s\",\"blocked_by\":\"%s\"}",
+		T.weapon, T.target, (double)T.distance, F.mode, F.aim, (double)F.off, pulls, pulls_hit, pulls > 0 ? (double)pulls_hit / pulls : 0.0,
 		pulls > 0 ? shield_frac_sum / pulls : 0.0, pulls > 0 ? body_frac_sum / pulls : 0.0, (double)T.maximum_shield, (double)T.maximum_body,
 		pulls > 0 ? shield_sum / pulls : 0.0, pulls > 0 ? body_sum / pulls : 0.0, pulls_hit > 0 ? shield_sum / pulls_hit : 0.0, pulls_hit > 0 ? body_sum / pulls_hit : 0.0,
 		T.kill_tick ? "true" : "false", (double)ticks_to_kill / RANGE_TICKS_PER_SECOND, T.kill_tick ? killed_pull : 0,
 		T.fired, T.on_target, T.fired > 0 ? (double)T.on_target / (double)T.fired : 0.0, pulls > 0 ? rounds_sum / pulls : 0.0,
 		T.on_target > 0 ? T.shield_damage / (double)T.on_target : 0.0, T.on_target > 0 ? T.body_damage / (double)T.on_target : 0.0,
-		T.other_object, T.structure, regions, T.first_hit_region, T.first_hit_material, T.other_names);
+		T.other_object, T.structure, T.assisted, T.hidden, T.hidden_hits, regions, T.first_hit_region, T.first_hit_material, T.other_names);
 	(void)on_sum;
 	results_write(json);
 	T.active = FALSE;
@@ -1151,9 +1220,26 @@ static boolean test_fire_update(void)
 	if (R.step == 1)
 	{
 		/* (the weapon raised and the player settled) */
-		player_aim_at(&aim);
+		if (F.off != 0.0f)
+			player_aim_off(&aim, F.off);
+		else
+			player_aim_at(&aim);
 		if (now - R.step_tick >= 60)
 		{
+			/* (whether the level stands between the player's camera and the aim point: a hit through it is a bug) */
+			{
+				real_point3d camera;
+				real_vector3d ray;
+				struct collision_result collision;
+
+				unit_get_camera_position(R.player_unit, &camera);
+				vector_from_points3d(&camera, &aim, &ray);
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &camera, &ray, NONE, &collision))
+					platform_log("range: fire: %s: the level is in the way, %.2f of %.2f wu from the camera", F.target,
+						(double)(collision.t * magnitude3d(&ray)), (double)magnitude3d(&ray));
+				else
+					platform_log("range: fire: %s: in clear sight, %.2f wu from the camera", F.target, (double)magnitude3d(&ray));
+			}
 			T.active = TRUE;
 			T.start_tick = now;
 			F.next_pull = now;
@@ -1168,7 +1254,10 @@ static boolean test_fire_update(void)
 	{
 		struct object_datum *target = object_get(thing->object_index);
 
-		player_aim_at(&aim);
+		if (F.off != 0.0f)
+			player_aim_off(&aim, F.off);
+		else
+			player_aim_at(&aim);
 		if (F.trigger_off && now >= F.trigger_off)
 		{
 			R.trigger = 0.0f;
@@ -2650,6 +2739,8 @@ static boolean line_start(char const *line)
 			sscanf(k, "%39s", F.aim);
 		if ((k = (char *)arg_value(line, "interval=")) != NULL)
 			F.interval = atoi(k);
+		if ((k = (char *)arg_value(line, "off=")) != NULL)
+			F.off = (real)atof(k);
 		if ((k = (char *)arg_value(line, "hold=")) != NULL)
 			F.hold = atoi(k);
 		if (F.hold > 1 && F.interval <= F.hold)
