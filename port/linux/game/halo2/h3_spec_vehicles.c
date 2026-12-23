@@ -980,6 +980,25 @@ static struct
 	boolean direct;
 } sd_blast = { NONE, FALSE };
 
+/* a broken mounted turret seats nobody and gives no gun. HALO_H3_TURRET_BREAK=0: as before */
+static boolean sd_turret_break_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_TURRET_BREAK") && !atoi(getenv("HALO_H3_TURRET_BREAK")));
+	return on;
+}
+
+static struct sd_vehicle const *sd_turret_object(long object_index)
+{
+	struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+	char const *name;
+
+	return object && object->object.type == _object_type_vehicle && (name = tag_get_name(object->definition_index)) != NULL ?
+		sd_turret_of(name) : NULL;
+}
+
 void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicenter)
 {
 	struct object_datum *object;
@@ -1029,6 +1048,14 @@ void h3_spec_vehicle_blast_end(void)
 {
 	sd_blast.object_index = NONE;
 	sd_blast.direct = FALSE;
+}
+
+/* (units.c, a unit asking for a seat) a broken mounted turret seats nobody: the machine gun and the plasma cannon are
+gone, the Shade's wreck has no seat left */
+boolean h3_spec_turret_refuses_seat(long target_unit_index)
+{
+	return h3_spec_rules() && sd_turret_break_on() && sd_turret_object(target_unit_index) &&
+		TEST_FLAG(object_get(target_unit_index)->object.damage_flags, _object_dead_bit);
 }
 
 /* (damage.c object_damage_body, after the materials) the body fraction a direct hit takes; DAMAGE the engine's; ENGINE_SCALE
@@ -2508,6 +2535,12 @@ void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicente
 
 void h3_spec_vehicle_blast_end(void)
 {
+}
+
+boolean h3_spec_turret_refuses_seat(long target_unit_index)
+{
+	(void)target_unit_index;
+	return FALSE;
 }
 
 int h3_spec_vehicle_riders_die(long vehicle_index)
