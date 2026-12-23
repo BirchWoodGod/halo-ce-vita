@@ -104,6 +104,17 @@ gets "No server changes listed." Each version with release notes in
   has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
   others stay where they are and still play, so a data folder shared with
   older servers keeps working.
+- Server OPs: `sv_op` makes a player you trust an OP, with a code of their
+  own. They say `!op <code>` in the chat, in a Chupathingy game or an
+  OpenCE one, and can then `!kick`, `!ban`, `!mute` and `!unmute`.
+  `sv_deop` and `sv_ops` manage the list in `ops.txt`, which only the
+  server's account can read.
+- `chat_announcer` (`HALO_DEDICATED_CHAT_ANNOUNCER`): the chat repeats what
+  the announcer calls, such as "Player1 got a Double Kill!". Off by default.
+- A full server still answers the classic status query: the player rows
+  that fit are sent, instead of no answer at all.
+- A client's "ready" messages have a budget: four at once and one more each
+  second from a machine. A real client loses nothing; it asks again.
 
 ## 0.9.2c
 
