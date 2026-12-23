@@ -16,10 +16,12 @@ name: board status
 on:
   issues:
     types: [opened, reopened, closed, assigned, unassigned, milestoned]
-  # (pull_request_target: secrets are there for forks' pull requests too,
-  # and it can label them; nothing from the pull request is checked out or
-  # run: the labeler reads the file list through the API)
-  pull_request_target:
+  # (pull_request, not pull_request_target: GitHub now blocks
+  # pull_request_target in public repositories unless an Actions policy
+  # allows it. A pull request from a fork gets no secrets and a read-only
+  # token, so forks' pull requests are left alone: the labels job skips them
+  # and the status job finds no PROJECT_TOKEN.)
+  pull_request:
     types: [opened, reopened, ready_for_review, edited]
 
 permissions: {}
@@ -30,7 +32,10 @@ concurrency:
 
 jobs:
   labels:
-    if: github.event_name == 'pull_request_target' && (github.event.action == 'opened' || github.event.action == 'reopened')
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'opened' || github.event.action == 'reopened')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

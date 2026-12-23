@@ -396,7 +396,7 @@ static boolean source_read(struct stream_source *source)
 /* (the bases read several at once: each read non-blocking on the cache
 file thread, a derived one's parked for the texture source's two workers -
 h2_texture_source.c -, while textures.dat's are served beside them; one at a
-time, the owner's Vita took 11.7 s for Zanzibar's 639. HALO_H2_BASES_IN_FLIGHT,
+time, a Vita took 11.7 s for Zanzibar's 639. HALO_H2_BASES_IN_FLIGHT,
 1 the old blocking reads) */
 enum { BASES_IN_FLIGHT_MAXIMUM = 16 };
 

@@ -401,6 +401,10 @@ void xgpu_vulkan_texture_rows(unsigned int name, unsigned long top, unsigned lon
 	const unsigned char *rgba);
 void xgpu_vulkan_texture_delete(unsigned int name);
 #endif
+/* the renderer drawing now, as a word (title_overrides.h): bgfx's backend
+("metal", "vulkan", "d3d11", "d3d12", "bgfx-gl"), "opengl", "native-vulkan"
+(the Android app's own) or "native" (a console's) */
+const char *xgpu_renderer_word(void);
 #ifdef HALO_BGFX
 /* display.renderer is "bgfx": the bgfx test backend draws instead of OpenGL
 (d3d8_bgfx.inl), from platform_video_initialize on */

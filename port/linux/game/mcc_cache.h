@@ -14,6 +14,7 @@ boolean mcc_cache_present(char const *name, unsigned long checksum,
     char *message, long message_size);
 boolean mcc_cache_require(char const *name, unsigned long checksum);
 boolean mcc_cache_precache_ready(char const *name);
+boolean mcc_cache_precache_check(char const *name, char *message, long message_size);
 void mcc_cache_precache_clear(void);
 unsigned long mcc_cache_checksum(char const *name);
 struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header);
@@ -41,6 +42,7 @@ the shared code calls do nothing, their arguments unevaluated */
 #define mcc_cache_bitmap_pixels(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void const *)0)
 #define mcc_cache_bitmap_source_crc(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (boolean)0)
 #define mcc_cache_checksum(a0) ((void)sizeof(a0), (unsigned long)0)
+#define mcc_cache_precache_check(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (boolean)0)
 #define mcc_cache_precache_ready(a0) ((void)sizeof(a0), (boolean)0)
 #define mcc_cache_read(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (boolean)0)
 #define mcc_cache_require(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (boolean)0)

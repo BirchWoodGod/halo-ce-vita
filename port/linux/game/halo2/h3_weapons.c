@@ -29,9 +29,9 @@ that holds the weapon; the pages of shared.map beside it):
   (h3_weapons_damage_write: the impact damage's bounds and flags from the
   jpt!, the stand-in's material response kept).
 
-Layouts (read against the owner's zanzibar.map and guardian.map:
-~/halo-test-out/h3-anim/AUDIT.md "M-B2 probe", probe_barrels.txt,
-probe_proj_jpt_mb2.txt - the field names Halo 2's where every weapon's values
+Layouts (read against the retail zanzibar.map and guardian.map:
+probes of the weapons' barrels, projectiles and damage effects
+- the field names Halo 2's where every weapon's values
 agree with Halo 2's meaning, else "?" and left alone):
 - weap: 0x34 hlmt (its render model at the hlmt's 0); 0x240 melee pyramid
   (width, height, depth); 0x24C melee damage jpt!, 0x25C melee response;
@@ -184,7 +184,7 @@ enum
 	H3W_MAXIMUM_BITMAPS = 256,
 };
 
-/* Halo 3: ODST (round 2). An object tag of an ODST map has 0x10 bytes more
+/* Halo 3: ODST. An object tag of an ODST map has 0x10 bytes more
 before its own fields than Halo 3's (the kit: "health packs" and
 "simulation interpolation" added to the object), so every weapon and
 projectile field from 0xF8 on lies 0x10 higher - checked in sc100.map
@@ -263,7 +263,7 @@ H2_ALIGN static unsigned long h3w_object_shift(struct h3_cache *cache)
 /* the Halo 3 weapons made: the collection (h2w_kinds') each stands in
 for - what a Halo 2 level hands out and what the multiplayer start gives;
 the kit stand-in, label and sword flag of that row - and Halo 3's weapon.
-(A Halo 3 level's own placements are the h3/direct-level lane's, through
+(A Halo 3 level's own placements are the direct level make's, through
 h3_weapons_for.) Halo 3's twenty-two multiplayer weapons: the eight of no
 Halo 2 twin have rows of their own in h2w_kinds (h2_weapons.c's end) */
 static struct
@@ -323,10 +323,10 @@ struct h3w_jpt
 	short side_effect;
 	char category[32];
 	char name[64];
-	/* (gameplay round 2) Halo 3's damage table's multiplier for it on a
+	/* Halo 3's damage table's multiplier for it on a
 	Spartan's shield [0] and body [1] (h3w_spartan_multipliers) */
 	float spartan[2];
-	/* (build round 6) its multiplier on every armor class (h3w_armor_classes; DW-2, DC-2) */
+	/* its multiplier on every armor class (h3w_armor_classes) */
 	boolean classes_read;
 	float classes[H2_MAXIMUM_ARMOR_CLASSES];
 };
@@ -594,7 +594,7 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 		!(getenv("HALO_H3_CHANGE_COLORS") && !atoi(getenv("HALO_H3_CHANGE_COLORS")));
 	sh->detail_bitmap[0] = h3w_bitmap(build, sp, m->detail_bitmap);
 	/* (HALO_H3_WEAPON_NO_BUMP=1: no bump map on a Halo 3 weapon's or arms'
-	material - the red/green world hunt, ~/halo-test-out/h3-sandbox/NOTES.md) */
+	material - for finding the red/green world bug) */
 	sh->bump_bitmap = getenv("HALO_H3_WEAPON_NO_BUMP") ? NONE : h3w_bitmap(build, sp, m->bump_bitmap);
 	sh->detail_scale[0] = m->detail_scale[0];
 	sh->detail_scale[1] = m->detail_scale[1];
@@ -607,8 +607,8 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	a pickup, "@weapon") the world draws through the weapon's maps - red/green
 	bump bands, or black - until the level is left: a texture stage the
 	per-pixel model pass leaves set that the environment pass inherits
-	(~/halo-test-out/h3-sandbox/NOTES.md: HALO_H2_MATERIALS_OLD=1 clears it;
-	the renderer's fix is the h3/lighting lane's). HALO_H3_WEAPON_MATERIALS=1
+	(HALO_H2_MATERIALS_OLD=1 clears it;
+	the renderer's fix belongs to the lighting code). HALO_H3_WEAPON_MATERIALS=1
 	brings the record back) */
 	sh->material.known = getenv("HALO_H3_WEAPON_MATERIALS") && atoi(getenv("HALO_H3_WEAPON_MATERIALS")) > 0;
 	sh->material.bump_tag = sh->material.base_tag = sh->material.detail_tag = sh->material.secondary_tag = NONE;
@@ -623,7 +623,7 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	sh->material.shader_specular_type = (signed char)m->specular_type;
 	sh->material.shader_lightmap_type = -1;
 	sh->material.lightmap_specular_brightness = -1.0f;
-	/* (rfix8: its render method, for the level's record of it - h3_obj8.inc) */
+	/* (its render method, for the level's record of it - h3_obj8.inc) */
 	sh->h3_method_plus_one = m->render_method != NONE ? m->render_method + 1 : 0;
 	snprintf(sh->path, sizeof(sh->path), "%s", path);
 	return (short)build->shader_count++;
@@ -683,7 +683,7 @@ H2_ALIGN static short h3w_digit_shader(struct build *build, struct h3_spartan *s
 	return (short)(build->h2w_digit_first + 10 * place);
 }
 
-/* (hud1, spec h3/hud-weapon-screens.md HW-4) a Halo 3 weapon's compass (the assault rifle's): eight added shaders of
+/* a Halo 3 weapon's compass (the assault rifle's): eight added shaders of
 the model's compass bitmaps, "h2\shaders\compass 0..7" - h2_weapon_counter.c draws the one the holder's facing
 picks; the first's index, NONE if they cannot be made (the compass drawn as its first image then, as before) */
 H2_ALIGN static short h3w_compass_shader(struct build *build, struct h3_spartan *sp)
@@ -1046,7 +1046,7 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		still digit would lie) */
 		if (sp->materials[i].digit)
 			shaders[i] = h3w_digit_shader(build, sp, sp->materials[i].digit - 1);
-		/* (hud1: the compass - its eight images' shaders, the facing's picked as it is drawn) */
+		/* (the compass - its eight images' shaders, the facing's picked as it is drawn) */
 		if (sp->materials[i].illum_only && !strcmp(sp->materials[i].name, "compass") && sp->compass_bitmaps[0] != NONE)
 		{
 			short first = h3w_compass_shader(build, sp);
@@ -1152,7 +1152,7 @@ engine's, as h2w_graph_make makes a Halo 2 one: the graph's nodes those the
 model has and their parents (the camera's control left out), each
 "first_person:[dual:]<state>[:var<n>]" animation in its slot
 (h2w_first_person_states), the variants chained, pitch_and_turn's blend
-screen kept. No sounds yet (Halo 3's are not read: M-C5) */
+screen kept. No sounds yet (Halo 3's are not read yet) */
 H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *source, long jmad, struct h2w_model const *model)
 {
 	struct h2_graph_layout const *layout = source->layout;
@@ -1201,11 +1201,11 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 			snprintf(all[i].name, sizeof(all[i].name), "%s", text);
 			all[i].parent = read16(c + 8);
 			keep[i] = h2w_model_node(model, all[i].name) != NONE;
-			/* (rfix2: the first-person camera's node kept too - the view of the
+			/* (the first-person camera's node kept too - the view of the
 			arms and weapon is from it, first_person_weapons.c's
 			halo2_first_person_offset; it is no model node, so it lies past
 			the model's. OFF by default: HALO_H3_FP_CAMERA_CONTROL=1 keeps it -
-			in the idle pose it is the identity (Sandtrap, rfix2), so it moves
+			in the idle pose it is the identity (Sandtrap), so it moves
 			nothing there; untested in melee/reload) */
 			if (!strcmp(all[i].name, "camera control") &&
 				getenv("HALO_H3_FP_CAMERA_CONTROL") && atoi(getenv("HALO_H3_FP_CAMERA_CONTROL")))
@@ -1481,7 +1481,7 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 					else if (read16(q) == 1)
 						a->second_key_frame = read16(q + 2);
 				}
-				/* (a reload's: its type 4 event - the frame the disc lets the
+				/* (a reload's: its type 4 event - the frame the retail game lets the
 				weapon fire again, the reload's rest cut short: AR/BR 52 of
 				58, magnum 47 of 50, carbine 63 of 69 in Xenia - held as its
 				second key frame, which a reload has none of otherwise:
@@ -1758,7 +1758,7 @@ H2_ALIGN static boolean h3w_damage_read(struct h3_cache *cache, long tag, float 
 	return TRUE;
 }
 
-/* (gameplay round 2) Halo 3's damage table on a Spartan: a damage
+/* Halo 3's damage table on a Spartan: a damage
 effect's multiplier on the player's shield [0] and body [1]. Halo 3 scales
 each damage by its damage group's multiplier for the armor of the material
 it lands on (the globals' damage table: groups by name, each an armor
@@ -1773,7 +1773,7 @@ multiplier), 0x464 the global materials (0x170 each: name, general armor
 hlmt's on every map (energy_shield_thin_hum_masterchief for the shield,
 hard_metal_thin_hum_masterchief for the body: armors energy_shield_thin /
 hard_metal_thin, specific *_player). A damage effect's groups: its general
-(jpt 0x50) and specific (0x54) damage. Rule (INFERRED - the table's
+(jpt 0x50) and specific (0x54) damage. Rule (inferred - the table's
 lookup is not documented): the specific group if the table lists the
 armor under it, else the general group; the specific armor before the
 general; 1 if none. Table 0 of the two the globals hold (table 1 gives a
@@ -1788,7 +1788,7 @@ static struct
 	unsigned long table;        /* (table 0's groups block's element address, its count) */
 	long group_count;
 	char armor[2][2][48];       /* [shield, body][general, specific] */
-	/* (build round 9) the class slots a made damage effect carries
+	/* the class slots a made damage effect carries
 	(H2_MAXIMUM_ARMOR_CLASSES): slot k < 15 is the armor h3w_armor_classes[k];
 	where materials name one of those as their specific armor over another
 	general armor (soft_organic_flesh_hunter over soft_organic), the slot
@@ -1797,7 +1797,7 @@ static struct
 	(sentinel over hard_metal_thin and hard_metal_thick): a slot from 15 for
 	each pair. slot_class: the slot's armor (index of h3w_armor_classes;
 	-1 the one slot of every armor the table lists nowhere - soft_inorganic,
-	a Grunt's armour and backpack: x1 for every group, DW-T5's "1 = not
+	a Grunt's armour and backpack: x1 for every group, the table's "1 = not
 	listed"), slot_general: its fallback ("" none); slot_unlisted: that
 	slot, NONE none */
 	long slot_class[24];        /* (-2: a named slot - slot_name - for a listed specific armor outside the 15) */
@@ -1808,7 +1808,7 @@ static struct
 #define H3W_ARMOR_CLASS_COUNT 15
 static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT];
 
-/* (build round 9) the class slot of armor class K over general armor
+/* the class slot of armor class K over general armor
 GENERAL (h3w_dt.slot_*): NONE none yet */
 static long h3w_armor_slot(long k, char const *general)
 {
@@ -1822,7 +1822,7 @@ static long h3w_armor_slot(long k, char const *general)
 	return NONE;
 }
 
-/* (build round 9 + spec round 6 DW-T5b) the named slot of specific armor NAME over GENERAL: NONE none */
+/* the named slot of specific armor NAME over GENERAL: NONE none */
 static long h3w_named_slot(char const *name, char const *general)
 {
 	long slot;
@@ -1894,7 +1894,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 				}
 			}
 			h3w_dt.read = h3w_dt.armor[0][0][0] && h3w_dt.armor[1][0][0];
-			/* (build round 9: the class slots, h3w_dt.slot_*; materials in the
+			/* (the class slots, h3w_dt.slot_*; materials in the
 			globals' order) */
 			for (k = 0; k < H3W_ARMOR_CLASS_COUNT; k++)
 				h3w_dt.slot_class[k] = k;
@@ -1914,11 +1914,11 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 					;
 				if (k == H3W_ARMOR_CLASS_COUNT)
 				{
-					/* (spec round 6, data-weapons.md DW-T5b: the specific armors the table lists outside DW-T5's
+					/* (the specific armors the table lists outside its main
 					columns - "infection" (explosion_carrier 0) - get a named slot over their general armor.
 					energy_shield_invincible_monitor (Guilty Spark: 0 to everything but the laser) is left out: the
-					campaign's boss fight counts the player's damage on him (h3-camp7's 500-a-phase stand-in), and
-					with x0 the walker's rifles would stall it - a question for the coordinator) */
+					campaign's boss fight counts the player's damage on him (a 500-a-phase stand-in), and
+					with x0 the walker's rifles would stall it - not yet settled) */
 					if (!strcmp(specific, "energy_shield_invincible_monitor") || !h3w_armor_listed(cache, specific) ||
 						h3w_named_slot(specific, general) != NONE || h3w_dt.slot_count >= H2_MAXIMUM_ARMOR_CLASSES)
 					{
@@ -1995,7 +1995,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 	}
 }
 
-/* (build round 6) spec h3/data-weapons.md DW-2 + data-characters.md DC-2:
+/* Halo 3's damage model, as observed in the original game:
 "points on a target = damage effect's upper bound x the damage-table
 multiplier for the effect's damage group and the material hit" - one model
 for every body: a Brute's body (tough_organic) x0.5 to bullets, a Hunter's
@@ -2006,7 +2006,7 @@ armor class (h3_characters.c: the global material's general armor, one of
 these), and each made damage effect carries the table's multiplier for every
 class (struct h2_class_modifiers' layout, H3_CLASS_MODIFIERS_MAGIC: damage.c
 takes it in place of the material type's, h3_spec_weapons.c). The classes:
-the damage table's armors (spec DW-T5's columns) */
+the damage table's armors (its columns) */
 static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT] =
 {
 	"energy_shield_thin", "hard_metal_thin", "energy_shield_thick", "hard_metal_thick", "soft_organic", "tough",
@@ -2017,11 +2017,11 @@ static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT] =
 /* the armor class (index of h3w_armor_classes) of a Halo 3 global material
 by its name: its specific armor's where that is one of them, else its
 general armor's; NONE none or not one of them.
-(build round 9, the Milestone B.1 class check: round 6 read the general
-armor only, so the Hunter's back - global material
+(A class check found that reading the general
+armor only meant the Hunter's back - global material
 soft_organic_flesh_hunter, general armor soft_organic - got class 4
 (soft_organic, bullets x1) instead of 13 (soft_organic_flesh_hunter,
-bullets x2: spec h3/data-characters.md DC-2 "its exposed back x2: 15 per
+bullets x2: in the original game "its exposed back x2: 15 per
 round"). The specific armor first is the order the damage table's lookup
 already takes for the Spartan (h3w_spartan_multipliers); a class that is a
 specific armor falls back on the material's general one in the groups that
@@ -2056,14 +2056,14 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 
 			armors[0] = h3_cache_string(cache, h3_cache_read32(cache, e + 0x10));   /* specific */
 			armors[1] = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));    /* general */
-			/* (HALO_H3_SPEC_ROUND9=0: the general armor only, as round 6) */
+			/* (HALO_H3_SPEC_ROUND9=0: the general armor only, as before) */
 			if (!h3_spec_round9())
 				armors[0] = NULL;
 			if (general_out && size)
 				snprintf(general_out, size, "%s", armors[1] ? armors[1] : "");
 			if (specific_out && size)
 				snprintf(specific_out, size, "%s", armors[0] ? armors[0] : "");
-			/* (a named slot: a listed specific armor outside the 15, DW-T5b) */
+			/* (a named slot: a listed specific armor outside the 15) */
 			if (armors[0] && armors[0][0] && armors[1])
 			{
 				long named = h3w_named_slot(armors[0], armors[1]);
@@ -2112,7 +2112,7 @@ H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *g
 	h3w_spartan_multipliers(cache, general, specific, probe);
 	if (!h3w_dt.read)
 		return -1.0f;
-	/* (build round 9: the class's own armor, then its fallback general armor
+	/* (the class's own armor, then its fallback general armor
 	- the lookup order of h3w_spartan_multipliers: each group, specific
 	group first; in it the specific armor before the general) */
 	if (armor_class < 0 || armor_class >= h3w_dt.slot_count || h3w_dt.slot_class[armor_class] == -1)
@@ -2205,7 +2205,7 @@ H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3
 	h3w_spartan_multipliers(cache, j->category, h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)),
 		j->spartan);
 	{
-		/* (build round 6, DW-2/DC-2: every armor class's multiplier) */
+		/* (every armor class's multiplier) */
 		char specific[48];
 		long k;
 
@@ -2362,7 +2362,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		w->dual_error_angle[1] = h3_cache_readf(cache, b + 0x6C);
 		w->dual_damage_scale = h3_cache_readf(cache, b + 0x70);
 		/* (1 on every weapon, the shotgun's and mauler's too: their pellets
-		are not in this field - open, AUDIT.md) */
+		are not in this field - still open) */
 		w->projectiles_per_shot = h3_cache_read16(cache, b + 0x76);
 		w->distribution_angle = h3_cache_readf(cache, b + 0x78);
 		w->error_minimum = h3_cache_readf(cache, b + 0x7C);
@@ -2718,7 +2718,7 @@ spike (claymore_grenade) and firebomb grenades too, the third and fourth
 types (h2w.grenades[2..3]: h3_weapons_extra_grenades below, h2_weapons.c's
 h2w_extra_grenades_write) */
 static boolean h3w_grenades_made;
-/* (gameplay round 2) each made grenade's Halo 3 multipliers on the Spartan:
+/* each made grenade's Halo 3 multipliers on the Spartan:
 [grenade][explosion, stuck][shield, body], -1 none (h3w_spartan_multipliers) */
 static float h3w_grenade_spartan[8][2][2];
 
@@ -2825,8 +2825,8 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 	h2w.extra_grenades = 0;
 	/* (the spike and firebomb grenades: on a Halo 3 multiplayer level,
 	where the globals list them. HALO_H3_EXTRA_GRENADES=0: none, as before) */
-	/* (h3-gren1: on a campaign level too - its globals list the same four,
-	and Brutes throw spike grenades, ai-model.md AM-11 - unless
+	/* (on a campaign level too - its globals list the same four,
+	and Brutes throw spike grenades - unless
 	HALO_H3_GREN1_CAMPAIGN=0) */
 	if (h3w_level.on && (!h3_sandbox_mission_level || h3_gren1_on("CAMPAIGN")) &&
 		!(getenv("HALO_H3_EXTRA_GRENADES") && !atoi(getenv("HALO_H3_EXTRA_GRENADES"))))
@@ -2837,7 +2837,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		long tag;
 		short maximum = 0;
 
-		/* (h3-gren1, data-equipment DE-1: the frag's and plasma's maximum
+		/* (the frag's and plasma's maximum
 		counts Halo 3's - its globals', 2 each -, written over the kit's.
 		HALO_H3_GREN1_COUNTS=0: the kit's) */
 		if (k < H2W_GRENADE_COUNT)
@@ -2960,7 +2960,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 				}
 			}
 			h2w.extra_grenades = k - H2W_GRENADE_COUNT + 1;
-			/* (round 14: what its detonation throws - the spike's shrapnel, the
+			/* (what its detonation throws - the spike's shrapnel, the
 			firebomb's fire - and the spike's sticking, h3_grenades.c) */
 			h3_grenades_gather(cache, x->name, tag, h3w_object_shift(cache));
 		}
@@ -2994,7 +2994,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		g->explosion.damage_upper[0] = explosion.damage[1];
 		g->explosion.damage_upper[1] = explosion.damage[2];
 		g->explosion.acceleration = explosion.acceleration;
-		/* (gameplay round 2: its damage table multipliers on the Spartan, put
+		/* (its damage table multipliers on the Spartan, put
 		into its loaded damage effects by h3_weapons_grenade_damage_apply) */
 		if (k < (long)NUMBEROF(h3w_grenade_spartan))
 		{
@@ -3291,7 +3291,7 @@ H2_ALIGN static void h3w_jpt_write(struct region *r, unsigned long root, struct 
 	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg_energy_shield),
 		j->spartan[0]);
 	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg), j->spartan[1]);
-	/* (build round 6, DW-2/DC-2: the armor classes' multipliers, in 1/1024ths,
+	/* (the armor classes' multipliers, in 1/1024ths,
 	h2_class_modifiers' layout under its own magic) */
 	if (j->classes_read)
 	{
@@ -3558,7 +3558,7 @@ H2_ALIGN static void h3_weapons_melee_area_write(struct region *r, unsigned long
 		h3->area.radius[0], h3->area.radius[1], h3->area.damage[2], h3->area.acceleration);
 }
 
-/* ---------- public code: the h3/direct-level lane's lookup */
+/* ---------- public code: the direct level make's lookup */
 
 /* the made Halo 3 weapon a weap tag name stands for - its full path
 (objects\weapons\rifle\battle_rifle\battle_rifle) or its last part
@@ -3586,7 +3586,7 @@ long h3_weapons_for(char const *h3_name)
 	return NONE;
 }
 
-/* (gameplay round 2; halo2_mode.c's Halo 3 level loaded, h3_gameplay_map_loaded)
+/* (halo2_mode.c's Halo 3 level loaded, h3_gameplay_map_loaded)
 each globals grenade's damage effects - its projectile's detonation effect's
 damage parts and its stuck damage - given that grenade's Halo 3 multipliers
 on the Spartan (the kit's grenade projectiles carry Halo 3's values,

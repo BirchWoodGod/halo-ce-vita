@@ -62,7 +62,7 @@ enum custom_edition_maps_kind
 	_custom_edition_maps_kind_halo2,
 	_custom_edition_maps_kind_custom,
 	_custom_edition_maps_kind_mod,
-	/* (port, h3/direct-level: the player's own MCC Halo 3 maps, HALO_H3_LEVELS) */
+	/* (port: the player's own MCC Halo 3 maps, HALO_H3_LEVELS) */
 	_custom_edition_maps_kind_halo3,
 	NUMBER_OF_CUSTOM_EDITION_MAPS_KINDS
 };

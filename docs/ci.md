@@ -3,7 +3,7 @@
 | Workflow | When | What |
 |---|---|---|
 | PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks, and the compile flags of every Linux and Android unit. `ci-ok` sums them up |
-| Build (`build.yml`) | the nightly, test builds and releases (started by ChupathingyCE/command); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
 | Compile flags (`compile-flags.yml`) | a pull request that changes the build tools (macOS and Windows), a push to `main`, and by hand | holds every unit's compile flags against `tools/compile_flags/` |
@@ -26,11 +26,11 @@ Every pull request's `flags` job checks the module manifest (`python3 tools/modu
 
 ## main
 
-Pushes to `main` don't build. The nightly is `main`'s full build: ChupathingyCE/command starts Build on `main`'s head every night that `main` changed, and it builds every platform. A break on another platform shows up at the nightly at worst. When the nightly fails, someone looks into why, and the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
+Pushes to `main` don't build. The nightly is `main`'s full build: a scheduled job starts Build on `main`'s head every night that `main` changed, and it builds every platform. A break on another platform shows up at the nightly at worst. When the nightly fails, someone looks into why, and the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
 
 To build `main` sooner, start Build by hand on it: `gh workflow run build.yml --ref main -f debug=false`.
 
-A nightly, test build or release is built by its own Build run of that exact commit, with debug builds and symbols, and published only when every platform built and passed (ChupathingyCE/command checks each job).
+A nightly, test build or release is built by its own Build run of that exact commit, with debug builds and symbols, and published only when every platform built and passed (the release job checks each job).
 
 ## Which tests run
 
@@ -69,7 +69,7 @@ A new test goes in only when it guards against a break that has really happened 
 
 A big cleanup (dead code taken out, loaders made one, settings merged, text changed, files moved) should change nothing it doesn't mean to. `tools/safety_net.py` checks that on your own machine (macOS or Linux), in one command. It is for cleanups that touch a lot, not something every pull request runs:
 
-    HALO_DATA_ROOT_SCRIPT=~/halo-maps/new-data-root.sh python3 tools/safety_net.py --maps-mcc <MCC>/halo1/maps
+    HALO_DATA_ROOT_SCRIPT=path/to/your-data-root.sh python3 tools/safety_net.py --maps-mcc <MCC>/halo1/maps
 
 It builds the base (where `HEAD` left `origin/main`; `--base` and `--head` take any commits) and the head in a clone of its own under `build/safety-net` (`--work`), and holds the head against the base:
 

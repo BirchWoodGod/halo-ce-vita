@@ -1,17 +1,17 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): RND-1, Halo 2's tick leaving the
+/* Not yet confirmed against the original game: Halo 2's tick leaving the
 render-only nodes (hlmt 0xA4) to the draw, was cited to the Xbox's code.
 Observe: nothing visible depends on where they are sampled; the same
-frames with HALO_H2_RENDER_NODES on and off (round 9: no difference in
+frames with HALO_H2_RENDER_NODES on and off (so far: no difference in
 the cutscenes). */
 
 /*
 H2_RENDER_NODES.C
 
-(perf/h2-render-nodes) Halo 2's render-only nodes, their matrices made where
+Halo 2's render-only nodes, their matrices made where
 the model is drawn. A Halo 2 model (hlmt 0xA4) names the nodes nothing but
 its drawing needs - a character's fingers, toes, face and eyes: an Elite's
 30 of 55, the Master Chief's 14 of 33 - and Halo 2's tick leaves them to the
-draw (RND-1: the draw resamples them for the objects it draws). Here the tick still makes their orientations - the whole blend,
+draw (the draw resamples them for the objects it draws). Here the tick still makes their orientations - the whole blend,
 overlay, aiming and interpolation chain, as before: the orientations are
 game state (an animation change's interpolation starts from them) and that
 chain barely keys these nodes (perf/vita-native-2's census) - but leaves

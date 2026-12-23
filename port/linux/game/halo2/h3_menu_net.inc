@@ -1,7 +1,7 @@
 /*
 H3_MENU_NET.INC (included by h3_menu.c)
 
-The custom games lobby's network and options, as Halo 3's (Xenia, the owner's disc, 12-09):
+The custom games lobby's network and options, as Halo 3's (Xenia, the retail disc, 12-09):
 
 - SELECT NETWORK MODE: XBOX LIVE (not offered), SYSTEM LINK - its second column HOST GAME ("Host a game on System Link.
   Only players on your local area network may join.") and FIND GAME... ("Find games that are being hosted on System

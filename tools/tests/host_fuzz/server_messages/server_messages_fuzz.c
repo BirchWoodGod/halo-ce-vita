@@ -313,6 +313,12 @@ void network_connection_get_address(void *connection, struct transport_address *
 /* (the lobby's budget, Delta's join mark, map sharing and the distributed
 netcode: their own targets) */
 byte network_distributed_lobby_message_allowed(int machine_index) { (void)machine_index; return 1; }
+/* (network_distributed.c's postgame admission: a round's chat line, by its
+type byte, so the postgame's stream path is fuzzed too) */
+byte network_distributed_postgame_message(void const *message, word size)
+{
+	return message && size >= 4 && ((byte const *)message)[2] == 87;
+}
 byte network_distributed_lobby_message(int machine_index, void const *message, word size, byte from_stream)
 {
 	(void)machine_index;

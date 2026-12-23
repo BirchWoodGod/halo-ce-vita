@@ -1,20 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VBO-n here were
+/* Not yet confirmed against the original game. The two rules here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  VBO-1 the ticks a Warthog has been braked: its handbrake held, or over 1
+this port on the retail maps.
+  1) the ticks a Warthog has been braked: its handbrake held, or over 1
         wu/s its throttle against its way; the tail lights' "jump" function
         on for the first half second of a brake or while the handbrake is
         held. Observe: the tag test's Warthog already shows its red flares
         with the jump button held and none after; a short brake at speed in
         MCC, timed.
-  VBO-2 a headlight's value: driver seat power by flashlights allowed, faded
-        over a second to the flag (LVL-1). Observe: the tag test's console
+  2) a headlight's value: driver seat power by flashlights allowed, faded
+        over a second to the level's flag. Observe: the tag test's console
         (game_can_use_flashlights) already turns its Warthog's lamps on and
         off; the fade's length in a video.
-  h2-build5: VBO-1 and VBO-2 are opt-in, OFF by default (HALO_H2_VBO_DECOMP=1
-  on; h2vb_decompilation_rules), the owner's rule for decompilation-derived
+  Both rules are opt-in, OFF by default (HALO_H2_VBO_DECOMP=1
+  on; h2vb_decompilation_rules), as is all decompilation-derived
   code. Off: tail lights only while the handbrake is held, headlights the
   driver seat's power while flashlights are allowed, no fade. */
 
@@ -47,7 +47,7 @@ vent's flash and contrail, h2_effects.c - scale by it. HALO_H2_NO_BOOST: none.
 */
 
 #include "cseries.h"
-#include "render_epoch.h" /* HALO_ENV_ONCE (perf/grunt-tick-2: the switches read again only when the settings change) */
+#include "render_epoch.h" /* HALO_ENV_ONCE (the switches read again only when the settings change) */
 #include "game/game.h"
 #include "game/players.h"
 #include "objects/objects.h"
@@ -301,7 +301,7 @@ static void h2vb_sound_update(long slot, long vehicle_index, boolean boosting)
 
 /* ---------- public code */
 
-/* the ticks a Warthog has been braked, VBO-1: its
+/* the ticks a Warthog has been braked (rule 1 above): its
 handbrake (the jump button) held, or at over 1 wu/s its throttle against the way
 it moves. A vehicle with neither has no slot */
 static void h2vb_brake_update(long unit_index, struct unit_datum *unit)
@@ -339,8 +339,8 @@ static void h2vb_brake_update(long unit_index, struct unit_datum *unit)
 		h2vb.brakes[slot].ticks++;
 }
 
-/* (h2-build5) whether VBO-1 / VBO-2 above - the rules taken from decompilations - run: opt-in, OFF by default
-(HALO_H2_VBO_DECOMP=1 on), as the owner's rule has decompilation-derived code. Off: a Warthog's tail lights only
+/* whether rules 1 and 2 above - the rules taken from decompilations - run: opt-in, OFF by default
+(HALO_H2_VBO_DECOMP=1 on), as all decompilation-derived code is. Off: a Warthog's tail lights only
 while its handbrake (the jump button) is held - what the tag test shows -, a headlight the driver seat's power while
 the level's flashlights_allowed is on, no fade */
 static boolean h2vb_decompilation_rules(void)
@@ -351,11 +351,11 @@ static boolean h2vb_decompilation_rules(void)
 }
 
 /* (units.c, each unit's update) a boosting vehicle's power from its
-driver's controls; its triggers let go while it boosts. h2-build5: in parts -
-H2VB_PART_HATCH the hatch / canopy, H2VB_PART_BRAKE VBO-1's brake ticks (taken
+driver's controls; its triggers let go while it boosts. In parts -
+H2VB_PART_HATCH the hatch / canopy, H2VB_PART_BRAKE rule 1's brake ticks (taken
 from decompilations: opt-in), H2VB_PART_BOOST the boost power, and
-H2VB_PART_DRIVER_MAY_BOOST whether this driver may boost at all (spec
-h2/vehicles.md V-3 measures a player's LT; nothing says AI drivers boost) */
+H2VB_PART_DRIVER_MAY_BOOST whether this driver may boost at all (the
+original game was measured with a player's LT; nothing says AI drivers boost) */
 enum
 {
 	H2VB_PART_HATCH = 1,
@@ -436,7 +436,7 @@ real h2_vehicle_boost_scale(long vehicle_index)
 
 	if (!h2vb.halo2 || h2vb.scenario != global_scenario_index || (slot = h2vb_slot(vehicle_index, FALSE)) == NONE)
 	{
-		/* (Halo 3 builder round 3: a Halo 3 vehicle on Halo 2's force model - the Banshee - boosts by the Halo 3 spec's
+		/* (a Halo 3 vehicle on Halo 2's force model - the Banshee - boosts by Halo 3's measured
 		rule, h3_spec_vehicles.c; 1 otherwise, and always on a Halo 2 level) */
 		real h3_spec_vehicle_boost_scale(long vehicle_index);
 
@@ -785,7 +785,7 @@ void h2_vehicle_boost_local_update(long unit_index)
 }
 
 /* a vehicle's "jump" (0 or 1, the Warthog's tail lights' sixth function,
-object_get_function_value): VBO-1, the first half second of a brake or while the handbrake is held. The tag test's
+object_get_function_value): rule 1 above, the first half second of a brake or while the handbrake is held. The tag test's
 Warthog shows its red flares with the jump button held and none after */
 real h2_vehicle_tail_value(long vehicle_index)
 {
@@ -817,7 +817,7 @@ void h2_vehicle_flashlights_set(boolean allowed)
 }
 
 /* a headlight's (the seventh function): driver_seat_power by flashlights_allowed,
-a second's fade to the flag (VBO-2) */
+a second's fade to the flag (rule 2 above) */
 real h2_vehicle_flashlight_value(long vehicle_index)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_get(vehicle_index);

@@ -2,7 +2,7 @@
 DUAL_WIELD.H
 
 port: Halo 2's dual wielding on a Halo 2 level - what h2_dual_wield.c
-provides (h2-build9; written from the clean-room spec, work/spec/h2). The
+provides (written clean-room from observed behaviour). The
 HUDs ask dual_wield_left_weapon; h2_ai.c places the AI's pairs.
 */
 
@@ -18,7 +18,7 @@ void dual_wield_reset(void);
 /* the weapon in the unit's left hand on a Halo 2 level (NONE: none) */
 long dual_wield_left_weapon(long unit_index);
 
-/* whether the weapon is one of the dual-wieldable ones (data-weapons.md DW-13) */
+/* whether the weapon is one of the dual-wieldable ones */
 boolean dual_wield_weapon_pairs(long weapon_index);
 
 /* a weapon the caller made put in the unit's left hand: TRUE if it was */

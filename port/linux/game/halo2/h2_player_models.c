@@ -370,9 +370,9 @@ boolean h2_player_models_hud_colour(
 	short local_player_index,
 	float colour[3])
 {
-	/* (Halo 2's: the Elite's violet sampled from the owner's MCC
+	/* (Halo 2's: the Elite's violet sampled from MCC
 	screenshots, Oct 23 2026; the Spartan's blue an estimate - no
-	reference yet: stand_ins.md) */
+	reference yet) */
 	static float const colours[NUMBER_OF_H2_PLAYER_MODELS][3] =
 	{
 		{ 0.45f, 0.66f, 0.96f },
