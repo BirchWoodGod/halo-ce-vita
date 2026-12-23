@@ -1,68 +1,68 @@
 /*
 H2_VEHPHYS1.INC
 
-port: vehicle handling round "vehphys1" (clean-room builder, 2026-12-14),
-written from the behaviour specs alone: work/spec/h3/physics-vehicles.md
-(VP-1..VP-17, acceptance R1-R11) and work/spec/h2/physics-vehicles.md
-(VP-1..VP-14). Included by h2_vehicle_physics.c (it uses that file's step
+port: vehicle handling for the Warthog, Mongoose and Ghost, written clean-room
+from written behaviour notes on the original Halo 3 and Halo 2 vehicles
+(their measured handling and acceptance checks), not from the games' code.
+Included by h2_vehicle_physics.c (it uses that file's step
 state and small vector helpers); none of the arithmetic below is taken from
 that file's rules.
 
 What it does, for the Warthog (and its gauss / troop kinds), the Mongoose
 and the Ghost on Halo 2 and Halo 3 levels:
-- VP-1 steering: the nose steers toward the camera (the driver's facing).
-  The wheels turn with the camera's angle off the nose, full lock (the disc's
+- steering: the nose steers toward the camera (the driver's facing).
+  The wheels turn with the camera's angle off the nose, full lock (the tag's
   maximum turn, 60 deg Warthog / 55 Mongoose) at VP1_FULL_LOCK_ANGLE off,
-  slewed at the disc's turn rate; the camera behind with the stick forward is
+  slewed at the tag's turn rate; the camera behind with the stick forward is
   full lock forward (a forward U-turn, never a reverse toward the camera); in
   reverse the wheels turn the other way so the nose still swings toward the
   camera; off the ground the tyres give nothing, so nothing steers; the left
   stick's sideways axis does not steer a wheeled vehicle.
-- tyres (VP-2, VP-3, VP-15): each friction point is a spring-damper wheel
-  (sphere of the disc's radius at its marker) whose grip is a Coulomb limit
+- tyres: each friction point is a spring-damper wheel
+  (sphere of the tag's radius at its marker) whose grip is a Coulomb limit
   mu x its normal force: Halo 3 mu = ground friction x the surface's
   friction (3.35 x 0.85 for the Warthog, ~2.85 g: the measured 10-12 wu/s^2);
-  past the point's slide threshold (the disc's moving velocity difference,
+  past the point's slide threshold (the tag's moving velocity difference,
   front 7 / rear 1.1 wu/s on the Warthog) it slides on the "moving" grip.
   The lateral force removes the wheel's sideways speed (a stiff tyre) up to
   the limit; longitudinal: drive, brake, coast and the parked hold, all in
   the same friction circle. No yaw-rate cap, no heading hold: the turn is
   what the tyres give.
-- suspension (VP-7): a spring per point, in by the disc's ground depth with
+- suspension: a spring per point, in by the tag's ground depth with
   the wheel resting on the ground, a damping ratio, a bottoming stop.
-- the engine (VP-4, VP-5, VP-6; INFERRED stand-in): the drive force is the
+- the engine (INFERRED stand-in): the drive force is the
   measured speed curve's acceleration at the current speed, faded out at the
-  part stick's measured plateau (keyed by the engine's throttle at the spec's
+  part stick's measured plateau (keyed by the engine's throttle at the measured
   sticks 0.3 / 0.4 / 0.5 / 0.6 / 0.75 / 0.9: 0.03 / 0.17 / 0.31 / 0.45 / 0.66 /
   0.86 after its dead zone); the brake and coast decelerations as
   measured; reverse by the measured reverse curve. Applied as tyre forces
   (through the grip, uphill gravity acts on top). The speed governor
   (h3_spec_vehicles.c) and the Halo 2 caps (h2_spec_play.c) leave these
   vehicles alone.
-- air (VP-8): no linear damping at all, no angular damping off the ground,
+- air: no linear damping at all, no angular damping off the ground,
   no air control: speed and spin are kept.
-- impacts (VP-12a; INFERRED stand-in): a hull contact that takes more than
+- impacts (INFERRED stand-in): a hull contact that takes more than
   VP1_IMPACT_LOSS wu/s off the speed in an update keeps no rebound along the
   travel and gains no roll/pitch spin past VP1_IMPACT_SPIN (it rides up a
   little and stays upright).
-- Ghost (VP-14; H2 VP-2c): the hull yaws with the camera (rate = the angle
+- Ghost (both games): the hull yaws with the camera (rate = the angle
   off x VP1_GHOST_YAW_GAIN, at most the measured limit), parked too; the
-  stick drives a velocity in the camera's frame at the disc's caps, its
+  stick drives a velocity in the camera's frame at the tag's caps, its
   forward target cut while turning (5 -> ~1.9 wu/s at the full turn); the
   acceleration toward it is limited (the slide in a U-turn); it banks into
   its turns; no air control. Its lift is the anti-gravity points' as before.
-- the seated camera (R1, Halo 3): a driver's full look stick 2.0 deg in the
+- the seated camera (Halo 3): a driver's full look stick 2.0 deg in the
   first update, +0.13 an update, at most 5.0 (150 deg/s) - h2_spec_play.c
   already does it on Halo 2 levels.
-Switches: HALO_H3_VEHPHYS1=0: B.2's handling for Halo 3 (the rig/animation fixes of vehphys2 stay: HALO_H3_UNTURN=root
-for B.2's rigs); Halo 2 is OFF (B.2) unless HALO_H2_VEHPHYS1=1 (vehphys2 audit H1); HALO_H3_VEHPHYS1_AI=1 puts Halo 3
-AI drivers on this model too (off: they keep B.2's)
+Switches: HALO_H3_VEHPHYS1=0: the older handling for Halo 3 (the rig/animation fixes stay: HALO_H3_UNTURN=root
+for the older rigs); Halo 2 is OFF (older handling) unless HALO_H2_VEHPHYS1=1 (see vp1_switch); HALO_H3_VEHPHYS1_AI=1 puts Halo 3
+AI drivers on this model too (off: they keep the older handling)
 (nothing here acts). Parts (tests): HALO_VEHPHYS1_IMPACT=0, _LOOK=0.
 Log: HALO_VEHPHYS1_LOG=1 (a line every 5 updates for each driven vehicle),
 2 (each wheel too).
-Every value marked INFERRED is a stand-in fitted to the spec's measured
-numbers where the spec gives no rule; the questions are in
-work/spec/h3/questions.md and work/spec/h2/questions.md.
+Every value marked INFERRED is a stand-in fitted to the measured
+numbers where no rule was measured: not yet confirmed against
+the original games.
 */
 
 boolean halo3_mode_active(void);
@@ -76,22 +76,22 @@ enum
 };
 
 #define VP1_DEG (H2VP_PI / 180.0f)
-/* (VP-2c inferred: full lock is reached at 25-30 deg of camera off the nose - 18 here: the yaw it gives at 4-5.5 wu/s
+/* (inferred: full lock is reached at 25-30 deg of camera off the nose - 18 here: the yaw it gives at 4-5.5 wu/s
 (80 / 123 deg/s at 10-20 / 20-40 deg off) needs the larger angle, slip lowers the yaw; Halo 2's 44 deg steps turn at ~60 deg/s
 at 3.4 wu/s against Halo 3's 125 - its wheels turn less for the same look: full lock at 60 deg off, INFERRED) */
 #define VP1_FULL_LOCK_ANGLE (18.0f * VP1_DEG)
 #define VP1_H2_FULL_LOCK_ANGLE (60.0f * VP1_DEG)
-/* (VP-2a: the highest yaw rate by speed is the tyres' grip over the speed (167 / 145 / 114 / 70 deg/s at 3.25 / 4.75 /
+/* (the highest yaw rate by speed is the tyres' grip over the speed (167 / 145 / 114 / 70 deg/s at 3.25 / 4.75 /
 6.25 / 7.75 wu/s - ~10-12 wu/s^2): the wheels turn no further than the turn their grip holds without sliding, tan(lock)
-<= this x grip x g x wheelbase / speed^2 (INFERRED stand-in for the driver's steering law; Q-VP1-2). The Mongoose's turns
-reach 16-25 wu/s^2 and fishtail (VP-15a/b), Halo 2's Warthog slides 30-80 deg in big turns (H2 VP-3a): theirs larger) */
+<= this x grip x g x wheelbase / speed^2 (INFERRED stand-in for the driver's steering law). The Mongoose's turns
+reach 16-25 wu/s^2 and fishtail, Halo 2's Warthog slides 30-80 deg in big turns: theirs larger) */
 #define VP1_H3_WARTHOG_STEER_GRIP_DEFAULT 1.3f
 #define VP1_H3_WARTHOG_STEER_GRIP vp1_tuned(2, VP1_H3_WARTHOG_STEER_GRIP_DEFAULT)
 #define VP1_H3_MONGOOSE_STEER_GRIP_DEFAULT 1.5f
 #define VP1_H3_MONGOOSE_STEER_GRIP vp1_tuned(3, VP1_H3_MONGOOSE_STEER_GRIP_DEFAULT)
 #define VP1_H2_WARTHOG_STEER_GRIP_DEFAULT 1.4f
 #define VP1_H2_WARTHOG_STEER_GRIP vp1_tuned(4, VP1_H2_WARTHOG_STEER_GRIP_DEFAULT)
-/* (vehphys2, audit M3: round 1's "big turn" - full lock whenever the camera was 40-110 deg off, the driven rear letting go
+/* (an earlier "big turn" rule - full lock whenever the camera was 40-110 deg off, the driven rear letting go
 by the camera's angle, the sliding grip cut 45 % - is gone: a turn is the grip's at every camera angle, and a driven
 rear lets go when its drive and its side load together ask more than its grip (power oversteer, below)) */
 #define VP1_H2_DRIVE_GAIN 1.15f
@@ -100,43 +100,43 @@ rear lets go when its drive and its side load together ask more than its grip (p
 #define VP1_REGRIP_DEFAULT 0.4f
 #define VP1_REGRIP vp1_tuned(6, VP1_REGRIP_DEFAULT)
 #define VP1_H2_REGRIP vp1_tuned(6, 0.8f)
-/* (VP-11: Sandtrap's "beach" 0.85; per-surface friction is not read this round - INFERRED for every surface) */
+/* (Sandtrap's "beach" 0.85; per-surface friction is not read yet - INFERRED for every surface) */
 #define VP1_SURFACE_FRICTION 0.85f
 /* (the lateral tyre: the share of a wheel's sideways speed it removes in a second; INFERRED, a stiff tyre: slip
-angles of a few degrees in ordinary driving, VP-3a) */
+angles of a few degrees in ordinary driving) */
 #define VP1_LATERAL_STIFFNESS_DEFAULT 18.0f
 #define VP1_LATERAL_STIFFNESS vp1_tuned(0, VP1_LATERAL_STIFFNESS_DEFAULT)
-/* (VP-3/VP-15: the sliding grip, as g: the disc's ground moving friction x this; INFERRED - the spec gives the
+/* (the sliding grip, as g: the tag's ground moving friction x this; INFERRED - the measurements give the
 numbers 0.0395 (H3 Warthog), 0.039 (Mongoose), 0.014 (H2 Warthog) and the rule "a drop to the moving friction", not
-its scale; fitted so Halo 3 scrubs speed in a U-turn and Halo 2 keeps 3-5 wu/s, Q-VP1-1) */
-/* (vehphys2: 45 - with the big-turn rule gone, 25 let the U-turns at speed spin at 230-270 deg/s against 160-180; 45 gives
-176-201 and keeps a 45 deg step at 8 wu/s to 5 deg of slip (R4 <= 15); 55 tipped it off Sandtrap's west dunes) */
+its scale; fitted so Halo 3 scrubs speed in a U-turn and Halo 2 keeps 3-5 wu/s) */
+/* (45: with the big-turn rule gone, 25 let the U-turns at speed spin at 230-270 deg/s against 160-180; 45 gives
+176-201 and keeps a 45 deg step at 8 wu/s to 5 deg of slip (15 at most); 55 tipped it off Sandtrap's west dunes) */
 #define VP1_SLIDE_SCALE_DEFAULT 45.0f
 #define VP1_SLIDE_SCALE vp1_tuned(1, VP1_SLIDE_SCALE_DEFAULT)
-/* (H2: the Warthog's grip in g; INFERRED - Halo 2's disc stores 0.85 on another scale; the spec measured 8.5-11.7
-wu/s^2 at 5 wu/s, 17-21 sliding over bumps, Q-VP1-H2-1) */
+/* (H2: the Warthog's grip in g; INFERRED - Halo 2's tag stores 0.85 on another scale; measured: 8.5-11.7
+wu/s^2 at 5 wu/s, 17-21 sliding over bumps) */
 #define VP1_H2_GRIP 2.7f
-/* (VP-7 suspension, INFERRED reading of the disc's ground depth: the wheel at rest - its sphere just on the ground, as
+/* (suspension, INFERRED reading of the tag's ground depth: the wheel at rest - its sphere just on the ground, as
 the model draws it - holds its share of the weight with its spring already in by the ground depth (0.125 Halo 3, 0.15
 Halo 2), the spring reaching the depth further down to a wheel off the ground: a soft spring (sqrt(g / depth) = 5.8
-rad/s: the 2.8-3.8 s settling), and the body sits that far below where the wheels first touched (VP-7 "rest below
+rad/s: the 2.8-3.8 s settling), and the body sits that far below where the wheels first touched (measured "rest below
 first contact" 0.10-0.22). The damping ratio of each wheel's spring; past VP1_TRAVEL more the wheels bottom: the body's
 own collision takes its speed into the ground at its centre - no turn - giving back VP1_*_BOTTOM_RESTITUTION of it
 (retail's rebound 1.0-2.1 wu/s stays near constant from 1 to 4 wu drops; the stand-in's hull points, hit instead, flung
-a 4 wu drop nose down at 78 deg/s). Q-VP1-3) */
-/* (vehphys2, audit 1b / M6: the damping ratio from the disc's ground damp factor, ratio = this x damp^2 - Halo 3's
-Warthog 1.15 -> 0.177 (a spring that does not bottom returns exp(-pi z / sqrt(1 - z^2)) = 0.57 of the impact, VP-7's 1 wu
-drop), the Mongoose 1.2 -> 0.193, Halo 2's Warthog 1.5 -> 0.30 (its 0.36 share, H2 VP-7); the square is a two-point fit,
-INFERRED, Q-VP2-1) */
+a 4 wu drop nose down at 78 deg/s)) */
+/* (the damping ratio from the tag's ground damp factor, ratio = this x damp^2 - Halo 3's
+Warthog 1.15 -> 0.177 (a spring that does not bottom returns exp(-pi z / sqrt(1 - z^2)) = 0.57 of the impact, a measured 1 wu
+drop), the Mongoose 1.2 -> 0.193, Halo 2's Warthog 1.5 -> 0.30 (its measured 0.36 share); the square is a two-point fit,
+INFERRED) */
 #define VP1_DAMPING_PER_DAMP2 0.134f
 #define VP1_H3_DAMPING 0.15f
 #define VP1_H2_DAMPING 0.20f
 #define VP1_TRAVEL 0.10f
-/* (vehphys2, audit 1b: each wheel's own bump stop VP1_TRAVEL past the ground depth - a stiff spring, this many times the
+/* (each wheel's own bump stop VP1_TRAVEL past the ground depth - a stiff spring, this many times the
 wheel's, and half the wheel's speed into the ground taken in an update, at the wheel - so one side cannot sink to the hull
 on a side slope. Only while the body's own stop (below, level drops) does not act: one side sinking; INFERRED) */
 #define VP1_BUMP_STOP 4.0f
-/* (vehphys2: 0.5 - the 1 wu drop's rebound 1.52 against 1.48; 0.6 gave 1.71) */
+/* (0.5: the 1 wu drop's rebound 1.52 against 1.48; 0.6 gave 1.71) */
 #define VP1_H3_BOTTOM_RESTITUTION 0.50f
 #define VP1_H2_BOTTOM_RESTITUTION 0.45f
 /* (and never more than this back, wu/s: the rebound stays near 1.5 (Halo 3) / 1.0-1.6 (Halo 2) whatever the drop) */
@@ -146,46 +146,46 @@ on a side slope. Only while the body's own stop (below, level drops) does not ac
 #define VP1_H2_BOTTOM_REBOUND 1.25f
 
 /* (a tyre's sideways and lengthwise pushes act this share of the way up from the contact to the centre of mass's
-height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips in a turn (VP-9a); INFERRED, Q-VP1-4) */
-/* (vehphys2: 1.0 - at 0.95 the Mongoose rolled over in the 7.7 wu/s U-turn with the sliding grip raised; VP-15g's trip
+height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips in a turn (measured); INFERRED) */
+/* (1.0: at 0.95 the Mongoose rolled over in the 7.7 wu/s U-turn with the sliding grip raised; the measured trip
 is a collision's) */
 #define VP1_MONGOOSE_ROLL_ARM vp1_tuned(15, 1.0f)
-/* (Halo 2's Warthog: 0.014 x 100 = 1.4 g sliding, half its grip - it slides 30-80 deg and keeps 3-5 wu/s, H2 VP-3a) */
+/* (Halo 2's Warthog: 0.014 x 100 = 1.4 g sliding, half its grip - it slides 30-80 deg and keeps 3-5 wu/s) */
 #define VP1_H2_SLIDE_SCALE vp1_tuned(14, 100.0f)
 #define VP1_MONGOOSE_SLIDE_SCALE vp1_tuned(9, 55.0f)
-/* (vehphys2: 0.9, with the sliding grip raised) */
+/* (0.9, with the sliding grip raised) */
 #define VP1_ROLL_ARM_DEFAULT 0.9f
 #define VP1_ROLL_ARM vp1_tuned(7, VP1_ROLL_ARM_DEFAULT)
-/* (VP-12a stand-ins) */
+/* (hull impact stand-ins) */
 #define VP1_IMPACT_LOSS 1.5f
 #define VP1_IMPACT_SPIN 1.2f
 #define VP1_IMPACT_KEEP 0.12f
-/* (VP-14 Ghost: yaw gain (1/s) so the hull trails a 90 deg/s camera by ~4 deg; the hull's turn limit; the speed kept
+/* (Ghost: yaw gain (1/s) so the hull trails a 90 deg/s camera by ~4 deg; the hull's turn limit; the speed kept
 at the full turn; the acceleration available to change its velocity; its bank, radians of roll per rad/s of yaw
-(13 deg at 150 deg/s) - INFERRED fits of VP-14a..c, VP-9b */
+(13 deg at 150 deg/s) - INFERRED fits of the measured turns and bank */
 #define VP1_GHOST_YAW_GAIN 22.0f
-/* (vehphys2, audit M7: Halo 2's Ghost lags its look ~4.5 updates through a swing - 50 % of a 44 deg step at 13-14
-updates, 90 % at 18-19, a 150 deg U-turn's 90 % at 40-41 against the look's 37 (H2 VP-2c): a gain of ~7 a second;
+/* (Halo 2's Ghost lags its look ~4.5 updates through a swing - 50 % of a 44 deg step at 13-14
+updates, 90 % at 18-19, a 150 deg U-turn's 90 % at 40-41 against the look's 37: a gain of ~7 a second;
 INFERRED) */
 #define VP1_H2_GHOST_YAW_GAIN 7.0f
 #define VP1_H3_GHOST_YAW_LIMIT (147.0f * VP1_DEG)
 #define VP1_H2_GHOST_YAW_LIMIT (150.0f * VP1_DEG)
 #define VP1_GHOST_TURN_KEEP 0.37f
-/* (vehphys2, audit M7: the forward target is cut only near the turn limit - none at 70 % of it (VP-14a keeps 5.0 in a
-90 deg/s swing), the whole cut at 95 % (VP-14c: 1.85 wu/s in the 150 deg/s circle; round 1's power 6 held 2.48) -, and
-the speed the cut takes goes at VP1_GHOST_CUT_RATE: VP-14b's 5.3 -> 3.0 within 1.5 s; INFERRED) */
+/* (the forward target is cut only near the turn limit - none at 70 % of it (it keeps 5.0 in a
+90 deg/s swing), the whole cut at 95 % (1.85 wu/s measured in the 150 deg/s circle; an earlier power 6 held 2.48) -, and
+the speed the cut takes goes at VP1_GHOST_CUT_RATE: the measured 5.3 -> 3.0 within 1.5 s; INFERRED) */
 #define VP1_GHOST_CUT_FROM 0.70f
 #define VP1_GHOST_CUT_TO 0.95f
-/* (the speed the cut takes goes at this rate, wu/s^2: the disc's slide acceleration 3 took the U-turn's 5.0 to 2.2;
-VP-14b's ~3.0 wants ~2; INFERRED, Q-VP2-3) */
+/* (the speed the cut takes goes at this rate, wu/s^2: the tag's slide acceleration 3 took the U-turn's 5.0 to 2.2;
+the measured ~3.0 wants ~2; INFERRED) */
 #define VP1_GHOST_CUT_RATE 2.0f
 #define VP1_GHOST_ACCELERATION_LIMIT 8.5f
 /* (the hover's own damping of its up and down speed while its pads hold it, a second's: a landing bounces only 0.05-0.17
-wu and settles in 54-83 updates, VP-14h; INFERRED) */
+wu and settles in 54-83 updates; INFERRED) */
 #define VP1_GHOST_HOVER_DAMPING 4.0f
 #define VP1_GHOST_BANK 0.087f
 
-/* the drive stand-in, per game and vehicle (spec tables): the speed curve from rest at a full stick (seconds, wu/s),
+/* the drive stand-in, per game and vehicle (measured tables): the speed curve from rest at a full stick (seconds, wu/s),
 the part stick's plateaus (the engine's throttle 0..1 after its dead zone, wu/s), the reverse curve, the brake's and
 the coast's decelerations (wu/s^2) */
 struct vp1_drive
@@ -200,9 +200,9 @@ struct vp1_drive
 	float coast;
 };
 
-/* Halo 3 Warthog: VP-5 4.02 / 6.26 / 7.31 / 7.94 at 1-4 s, 8.2-8.6 at 5-6 s, vehicles.md V2-D1 9.29 at 8 s, 9.57 at 9;
-VP-4b plateaus 0.3 -> 0.58, 0.4 -> 1.51, 0.6 -> 3.35, 0.9 -> 5.9, half 2.5, three-quarter 4.8 (keyed by the
-engine's throttle there); VP-6 brake ~8 (8.2-8.6 to 0 in 31-36 updates); coast 9.45 in 2.73 s; reverse
+/* Halo 3 Warthog: 4.02 / 6.26 / 7.31 / 7.94 at 1-4 s, 8.2-8.6 at 5-6 s, 9.29 at 8 s, 9.57 at 9;
+plateaus 0.3 -> 0.58, 0.4 -> 1.51, 0.6 -> 3.35, 0.9 -> 5.9, half 2.5, three-quarter 4.8 (keyed by the
+engine's throttle there); brake ~8 (8.2-8.6 to 0 in 31-36 updates); coast 9.45 in 2.73 s; reverse
 1.07 / 2.45 / 3.71 / 4.79 at 0.5 / 1 / 2 / 3 s */
 static struct vp1_drive const vp1_h3_warthog =
 {
@@ -231,9 +231,9 @@ static struct vp1_drive const vp1_h3_mongoose =
 	5.6f, 3.83f,
 };
 
-/* Halo 2 Warthog: physics-vehicles VP-5 3.73 / 4.82 / 6.58 / 7.40 at 1-4 s, vehicles.md 3.6 / 5.6 / 6.9, steady 6.7-7.65
-(disc 7.65); VP-4c plateaus 0.3 -> 0.30, 0.4 -> 0.53-0.60, 0.6 -> 2.1-2.3, 0.9 -> 3.5-3.9, half 1.48 (data-vehicles DV-3);
-VP-6 6.41 -> 0.97 in 24 updates (ours was ~25 % harder); coast 6.7 to 0.25 in 68 updates; reverse 3.13 */
+/* Halo 2 Warthog: 3.73 / 4.82 / 6.58 / 7.40 at 1-4 s, another set 3.6 / 5.6 / 6.9, steady 6.7-7.65
+(tag 7.65); plateaus 0.3 -> 0.30, 0.4 -> 0.53-0.60, 0.6 -> 2.1-2.3, 0.9 -> 3.5-3.9, half 1.48;
+brake 6.41 -> 0.97 in 24 updates (the older handling was ~25 % harder); coast 6.7 to 0.25 in 68 updates; reverse 3.13 */
 static struct vp1_drive const vp1_h2_warthog =
 {
 	{ { 0, 0 }, { 1, 3.75f }, { 2, 5.25f }, { 3, 6.65f }, { 4, 7.35f }, { 6, 7.65f }, { 9, 7.7f } }, 7,
@@ -242,16 +242,16 @@ static struct vp1_drive const vp1_h2_warthog =
 	6.8f, 3.0f,
 };
 
-/* the Ghost's own (VP-14f/g, H2 VP-2c, VP-6, vehicles.md): its acceleration from rest, its brake, its coast */
+/* the Ghost's own (measured, both games): its acceleration from rest, its brake, its coast */
 struct vp1_ghost_rates
 {
 	float acceleration;
 	float brake;
 	float coast;
 };
-/* (vehphys2, audit M6: the disc's acceleration (Halo 3 6, Halo 2 as read) takes the place of the acceleration below when
-it is read; the brake stays the fitted one: the disc's deceleration 8 as a straight ramp stops 5.07 wu/s in 19 updates
-over 1.6 wu where VP-14f measured 25 updates and 2.1 wu - INFERRED, Q-VP2-3) */
+/* (the tag's acceleration (Halo 3 6, Halo 2 as read) takes the place of the acceleration below when
+it is read; the brake stays the fitted one: the tag's deceleration 8 as a straight ramp stops 5.07 wu/s in 19 updates
+over 1.6 wu where retail took 25 updates and 2.1 wu - INFERRED) */
 static struct vp1_ghost_rates const vp1_h3_ghost = { 5.6f, 6.1f, 7.6f };
 static struct vp1_ghost_rates const vp1_h2_ghost = { 3.9f, 5.6f, 8.0f };
 
@@ -275,7 +275,7 @@ static real vp1_tuned(int which, real value)
 		{
 			char const *at = strstr(text, keys[k]);
 
-			/* (vehphys2: a whole key - "slide" is not "h2slide"'s or "mslide"'s tail) */
+			/* (a whole key - "slide" is not "h2slide"'s or "mslide"'s tail) */
 			while (at && at > text && at[-1] != ',')
 				at = strstr(at + 1, keys[k]);
 			if (at && at[strlen(keys[k])] == ':')
@@ -298,9 +298,9 @@ static int vp1_switch(boolean halo3)
 	{
 		char const *value = getenv(halo3 ? "HALO_H3_VEHPHYS1" : "HALO_H2_VEHPHYS1");
 
-		/* (vehphys2 audit H1: Halo 2 OFF by default - with the steering clamp its Warthog swaps ends in an ordinary turn at
-		speed (36 deg look step at 6.1 wu/s: slip 87, 0.13 wu/s left; U-turns to 0.06-0.08), and neither round 1's gain nor a
-		steer grip of 1.0 / 0.8 cured it (runs d1-h2-*). HALO_H2_VEHPHYS1=1 turns it on; Halo 3 stays on unless 0) */
+		/* (Halo 2 OFF by default - with the steering clamp its Warthog swaps ends in an ordinary turn at
+		speed (36 deg look step at 6.1 wu/s: slip 87, 0.13 wu/s left; U-turns to 0.06-0.08), and neither the earlier gain nor a
+		steer grip of 1.0 / 0.8 cured it in test drives. HALO_H2_VEHPHYS1=1 turns it on; Halo 3 stays on unless 0) */
 		on[k] = halo3 ? !(value && !atoi(value)) : (value && atoi(value) != 0);
 		platform_log("vehphys1: %s handling %s", halo3 ? "Halo 3" : "Halo 2", on[k] ? "ON" : "OFF (B.2)");
 	}
@@ -323,7 +323,7 @@ static int vp1_log_level(void)
 	return level;
 }
 
-/* which of this round's vehicles a definition is (by its tag's name: the Warthog's kinds, the Mongoose, the Ghost) */
+/* which of this file's vehicles a definition is (by its tag's name: the Warthog's kinds, the Mongoose, the Ghost) */
 static int vp1_kind_of_name(char const *name)
 {
 	char const *slash;
@@ -343,13 +343,13 @@ static int vp1_kind_of_name(char const *name)
 	return VP1_NONE;
 }
 
-/* (h2vp_definition_find) whether a Halo 3 level's vehicle definition is one of this round's, its handling on */
+/* (h2vp_definition_find) whether a Halo 3 level's vehicle definition is one of this file's, its handling on */
 static boolean vp1_wants(long definition_index)
 {
 	return vp1_kind_of_name(tag_get_name(definition_index)) != VP1_NONE && vp1_switch(TRUE);
 }
 
-/* this round's kind of a vehicle whose handling is this file's (the game's switch on, a force model definition of
+/* this file's kind of a vehicle whose handling is this file's (the game's switch on, a force model definition of
 the right type), VP1_NONE otherwise */
 static int vp1_kind(long definition_index, struct h2vp_definition const *d)
 {
@@ -368,7 +368,7 @@ static int vp1_kind(long definition_index, struct h2vp_definition const *d)
 	return kind;
 }
 
-/* (vehphys2 audit H2) a Halo 3 vehicle driven by an AI stays on B.2's handling (the engine's jeep, the governor): no
+/* a Halo 3 vehicle driven by an AI stays on the older handling (the engine's jeep, the governor): no
 Halo 3 AI driver has run on this model yet (the tests reached none). Player-driven and empty vehicles are this file's.
 HALO_H3_VEHPHYS1_AI=1: AI drivers too */
 static boolean vp1_ai_driven(long vehicle_index)
@@ -403,7 +403,7 @@ void vehphys1_forget(long vehicle_index)
 	(void)vehicle_index;
 }
 
-/* the body's angular damping (a second's): spec h3/physics-vehicles.md section 2 gives the disc's chassis damping 0.65
+/* the body's angular damping (a second's): Halo 3's tags give a chassis damping of 0.65
 (Warthog), 1.1 (Mongoose), 1.05 (Ghost) - the values h3_vehicles.c's reader keeps as the body's "linear" damping (its
 "angular" 0.16 / 0.08); Halo 2's as read */
 static real vp1_angular_damping(struct h2vp_definition const *d)
@@ -467,7 +467,7 @@ static real vp1_camera_angle(struct vehicle_datum const *vehicle, struct h2vp_st
 	return (real)atan2(y, x);
 }
 
-/* angular acceleration of the body from an acceleration (per mass) at arm r: the disc's inertia (the vehicle's
+/* angular acceleration of the body from an acceleration (per mass) at arm r: the tag's inertia (the vehicle's
 rigid bodies, per its mass) when read, else into the step's torque for the stand-in's */
 static void vp1_apply(struct h2vp_step *step, struct h2vp_definition const *d, real_vector3d const *r, real_vector3d const *a)
 {
@@ -504,7 +504,7 @@ static void vp1_apply(struct h2vp_step *step, struct h2vp_definition const *d, r
 	step->torque.k += tau.k;
 }
 
-/* VP-1 + the tyres + the springs + the drive: a wheeled vehicle's forces this update; *wheel_speed the wheels'
+/* steering + the tyres + the springs + the drive: a wheeled vehicle's forces this update; *wheel_speed the wheels'
 rolling speed (their animation); TRUE if any wheel touches */
 static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, struct h2vp_step *step, long vehicle_index, int kind,
 	boolean brake_control, real *wheel_speed)
@@ -549,8 +549,8 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		ground_forward = step->forward;
 	forward_speed = h2vp_dot(&step->velocity, &step->forward);
 
-	/* the grips (VP-3, VP-11): Halo 3 the disc's ground friction x the surface's; Halo 2 its own (INFERRED); sliding
-	the disc's moving friction x VP1_SLIDE_SCALE (INFERRED) */
+	/* the grips: Halo 3 the tag's ground friction x the surface's; Halo 2 its own (INFERRED); sliding
+	the tag's moving friction x VP1_SLIDE_SCALE (INFERRED) */
 	grip = halo3 ? d->ground_friction * VP1_SURFACE_FRICTION : VP1_H2_GRIP;
 	slide_grip = MIN(grip, d->ground_moving_friction * (!halo3 ? VP1_H2_SLIDE_SCALE : kind == VP1_MONGOOSE ? VP1_MONGOOSE_SLIDE_SCALE : VP1_SLIDE_SCALE));
 	/* (its wheelbase: the steering points' mean place along the body against the others') */
@@ -564,7 +564,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	wheelbase = front_n > 0.0f && rear_n > 0.0f ? (real)fabs(front_x / front_n - rear_x / rear_n) : 1.3f;
 	wheelbase = MAX(wheelbase, 0.3f);
 
-	/* VP-1: the steering angle from the camera's angle off the nose (no driver: straight), no further than the grip
+	/* the steering angle from the camera's angle off the nose (no driver: straight), no further than the grip
 	holds at this speed */
 	angle = vp1_camera_angle(vehicle, step);
 	reversing = forward_speed < -0.3f || (throttle < -0.005f && forward_speed < 0.3f);
@@ -572,12 +572,12 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	steer_grip = !halo3 ? VP1_H2_WARTHOG_STEER_GRIP : kind == VP1_MONGOOSE ? VP1_H3_MONGOOSE_STEER_GRIP : VP1_H3_WARTHOG_STEER_GRIP;
 	grip_lock = (real)atan(steer_grip * grip * gravity * wheelbase / MAX(forward_speed * forward_speed, 0.01f));
 	{
-		/* (vehphys2, audit H1: the wheels turn with the angle at full lock's gain at every speed and stop at the grip's lock -
-		round 1 scaled the gain down with the lock, so a step at speed ended on a long tail) */
+		/* (the wheels turn with the angle at full lock's gain at every speed and stop at the grip's lock -
+		an earlier version scaled the gain down with the lock, so a step at speed ended on a long tail) */
 		real lock = MIN(maximum, grip_lock);
 
 		target = PIN(angle / (halo3 ? VP1_FULL_LOCK_ANGLE : VP1_H2_FULL_LOCK_ANGLE) * maximum, -lock, lock) * (reversing ? -1.0f : 1.0f);
-		/* (tests, vehphys2 audit H1: HALO_VEHPHYS1_TUNE=h2scaled:1 - Halo 2 on round 1's gain, the lock's share of the angle) */
+		/* (tests: HALO_VEHPHYS1_TUNE=h2scaled:1 - Halo 2 on the earlier gain, the lock's share of the angle) */
 		if (!halo3 && vp1_tuned(16, 0.0f) > 0.5f)
 			target = PIN(angle / VP1_H2_FULL_LOCK_ANGLE, -1.0f, 1.0f) * lock * (reversing ? -1.0f : 1.0f);
 	}
@@ -592,15 +592,15 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	sine = (real)sin(s->steering_angle);
 	step->steering = s->steering_angle;
 
-	/* the drive (VP-4, VP-5): forward to the part stick's plateau along the measured curve; backward by the reverse
-	curve; braking when the stick is against the motion (VP-6); coasting released; parked when slow and released */
+	/* the drive: forward to the part stick's plateau along the measured curve; backward by the reverse
+	curve; braking when the stick is against the motion; coasting released; parked when slow and released */
 	braking = brake_control || (throttle < -0.005f && forward_speed > 0.5f) || (throttle > 0.005f && forward_speed < -0.5f);
 	parked = !braking && fabs(throttle) < 0.005f && fabs(forward_speed) < 0.3f && h2vp_length(&step->velocity) < 0.5f;
 	if (braking)
 		brake_acceleration = drive->brake;
 	else if (throttle > 0.005f)
 	{
-		/* (vehphys2, audit L1: never past the curve's last speed - downhill at a full stick the coast takes it back) */
+		/* (never past the curve's last speed - downhill at a full stick the coast takes it back) */
 		real plateau = MIN(vp1_table(drive->plateau, drive->plateau_count, MIN(throttle, 1.0f)), drive->curve[drive->curve_count - 1][1]);
 		real a = vp1_curve_acceleration(drive->curve, drive->curve_count, MAX(forward_speed, 0.0f));
 
@@ -643,7 +643,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	s->vp1_depth = MAX(d->ground_depth, 0.05f);
 	damping = d->ground_damp > 0.5f && d->ground_damp < 3.0f ? VP1_DAMPING_PER_DAMP2 * d->ground_damp * d->ground_damp :
 		halo3 ? VP1_H3_DAMPING : VP1_H2_DAMPING;
-	/* (vehphys2, audit M6: no wheel's spring pushes more than the disc's maximum normal force contribution x its share of
+	/* (no wheel's spring pushes more than the tag's maximum normal force contribution x its share of
 	the weight (Warthog 2.2, Mongoose 2.0); past it the wheel's bump stop and the body's take the rest. Not read (0) or not
 	plausible: no cap) */
 	normal_cap = d->maximum_normal_force > 1.0f && d->maximum_normal_force < 10.0f ? d->maximum_normal_force * gravity : 1e9f;
@@ -727,15 +727,15 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				h2vp_add_scaled(&planar, n, -normal_velocity);
 				along = h2vp_dot(&planar, &direction);
 				across = h2vp_dot(&planar, &side);
-				/* (VP-10: full grip to the disc's first slope, none past the second) */
+				/* (full grip to the tag's first slope, none past the second) */
 				slope_factor = d->slope[0] > d->slope[1] ? 1.0f - PIN((d->slope[0] - n->k) / (d->slope[0] - d->slope[1]), 0.0f, 1.0f) : 1.0f;
 				/* (sliding past the point's threshold - sideways, or the whole speed with the wheels locked; back to grip
 				under 80 % of it) */
 				slip = braking && brake_control ? h2vp_length(&planar) : (real)fabs(across);
 				/* (once sliding, a wheel grips again only when its slip is well under the threshold: the swing past the
-				camera after a U-turn, VP-1b's 60-80 deg overshoot) */
-				/* (vehphys2: Halo 2's rear grips again sooner - at 80 % of its threshold: with the clamp's lock at speed it spun
-				to a stop in its 45 deg step at 6 wu/s (slip 90, 0.1 wu/s left); at 0.8 it slides 39 deg and keeps 4.8, H2 VP-2's
+				camera after a U-turn, the measured 60-80 deg overshoot) */
+				/* (Halo 2's rear grips again sooner - at 80 % of its threshold: with the clamp's lock at speed it spun
+				to a stop in its 45 deg step at 6 wu/s (slip 90, 0.1 wu/s left); at 0.8 it slides 39 deg and keeps 4.8, the measured
 				69 / 4.9; INFERRED) */
 				sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > (halo3 ? VP1_REGRIP : VP1_H2_REGRIP) * f->moving_velocity_difference :
 					slip > f->moving_velocity_difference;
@@ -753,18 +753,18 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 						want_along -= (along > 0.0f ? 1.0f : -1.0f) * MIN(coast_acceleration, (real)fabs(along) * TICKS_PER_SECOND) * share;
 				}
 				/* (the friction circle, sideways first: a tyre turning hard has little left to drive with - the speed a big
-				turn scrubs, VP-3b) */
+				turn scrubs) */
 				{
 					/* (a gripping driven wheel keeps up to VP1_DRIVE_KEEP of its grip for the drive: the forward U-turn from
-					rest gains speed as it turns, VP-1b 0.4 / 1.4 / 2.4 / 3.1 wu/s; a sliding one none - its slide is sideways
-					first, so a full stick does not push the car through the slide (vehphys2, audit 1b)) */
+					rest gains speed as it turns, measured 0.4 / 1.4 / 2.4 / 3.1 wu/s; a sliding one none - its slide is sideways
+					first, so a full stick does not push the car through the slide) */
 					real keep = powered && !sliding && drive_acceleration != 0.0f ? MIN((real)fabs(want_along), VP1_DRIVE_KEEP * limit) : 0.0f;
 					real side_room = (real)sqrt(MAX(limit * limit - keep * keep, 0.0f));
 
-					/* (vehphys2, audit M3 / 1b: power oversteer - a driven rear wheel whose drive and side load together ask
+					/* (power oversteer - a driven rear wheel whose drive and side load together ask
 					more than its grip lets go, onto the sliding grip; it grips again under VP1_REGRIP of its threshold.
-					Halo 3 only: Halo 2's Warthog slides 30-80 deg in its U-turns but keeps 3-5 wu/s (H2 VP-3a) - with the
-					let-go it spun to a stop. INFERRED, Q-VP1-1) */
+					Halo 3 only: Halo 2's Warthog slides 30-80 deg in its U-turns but keeps 3-5 wu/s - with the
+					let-go it spun to a stop. INFERRED) */
 					if (halo3 && !sliding && powered && !TEST_FLAG(f->flags, _h2vp_friction_front_turning_bit) && drive_acceleration > 0.0f &&
 						(real)fabs(want_across) > side_room * vp1_tuned(10, 1.0f))
 					{
@@ -817,7 +817,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		if (into < 0.0f && compression_sum / compressed - into * H2VP_DT > depth + VP1_TRAVEL)
 		{
 			stop_count = 0;
-			/* (vehphys2: the Mongoose its own - VP-15f's rebound 1.19 / 1.35 / 1.44 wu/s from 1 / 2 / 4 wu, below the
+			/* (the Mongoose its own - its measured rebound 1.19 / 1.35 / 1.44 wu/s from 1 / 2 / 4 wu, below the
 			Warthog's 1.48 / 1.65; INFERRED) */
 			real restitution = !halo3 ? VP1_H2_BOTTOM_RESTITUTION : kind == VP1_MONGOOSE ? vp1_tuned(13, VP1_MONGOOSE_BOTTOM_RESTITUTION) :
 				vp1_tuned(12, VP1_H3_BOTTOM_RESTITUTION);
@@ -845,7 +845,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	return touching;
 }
 
-/* vehphys2 (the owner: the Mongoose's animations broken - its arms never moved): a Halo 3 Warthog's or Mongoose's
+/* (without this the Mongoose's suspension arms never moved) a Halo 3 Warthog's or Mongoose's
 suspension overlays (h2_vehicles.c gives them no stand-in mass point) from its own wheels: each overlay's wheel by its
 animation's name (left / right, front / back) - the friction point on that side and end -, its frame the wheel's spring
 compression over twice the ground depth (at rest half way; off the ground the first frame, hanging), eased as
@@ -899,7 +899,7 @@ static void vp1_suspension_write(struct vehicle_datum *vehicle, struct h2vp_vehi
 	}
 }
 
-/* VP-14 (H2 VP-2c): the Ghost's controller - its forces and yaw */
+/* the Ghost's controller - its forces and yaw */
 static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, struct h2vp_step *step, long vehicle_index, boolean braking_control)
 {
 	struct h2vp_definition const *d = s->definition;
@@ -910,19 +910,19 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	real cosine, sine, cut, acceleration, slide_gain, slide_loss;
 
 	(void)vehicle_index;
-	/* (vehphys2, audit M6: the disc's acceleration and slide acceleration / deceleration where read) */
+	/* (the tag's acceleration and slide acceleration / deceleration where read) */
 	acceleration = d->speed[2] > 1.0f && d->speed[2] < 30.0f ? d->speed[2] : rates->acceleration;
 	slide_gain = d->slide[2] > 0.5f && d->slide[2] < 30.0f ? d->slide[2] : 3.0f;
 	slide_loss = d->slide[3] > 0.5f && d->slide[3] < 30.0f ? d->slide[3] : VP1_GHOST_ACCELERATION_LIMIT;
 	if (ground <= 0.0f || step->up.k < 0.2f)
 		return;
-	/* the yaw: toward the camera, at most its limit, parked too (VP-14a/d) */
+	/* the yaw: toward the camera, at most its limit, parked too */
 	angle = vp1_camera_angle(vehicle, step);
 	yaw_limit = halo3 ? VP1_H3_GHOST_YAW_LIMIT : VP1_H2_GHOST_YAW_LIMIT;
 	yaw_rate = h2vp_dot(&step->angular_velocity, &step->up);
 	yaw_target = vehicle->unit.driver_object_index != NONE ? PIN(angle * (halo3 ? VP1_GHOST_YAW_GAIN : VP1_H2_GHOST_YAW_GAIN), -yaw_limit, yaw_limit) : 0.0f;
 	h2vp_add_scaled(&step->angular_acceleration, &step->up, (yaw_target - yaw_rate) / H2VP_DT * ground * power);
-	/* its bank into the turn (VP-9b: 12-20 deg in its circle; INFERRED spring toward it) */
+	/* its bank into the turn (12-20 deg measured in its circle; INFERRED spring toward it) */
 	{
 		real roll = (real)atan2(step->left.k, step->up.k);
 		real roll_rate = h2vp_dot(&step->angular_velocity, &step->forward);
@@ -932,7 +932,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 		h2vp_add_scaled(&step->angular_acceleration, &step->forward, ((bank - roll) * 40.0f - roll_rate * 9.0f) * ground * power);
 	}
 	/* the drive: the stick in the camera's frame (the Ghost strafes with LX), at its caps; the forward target cut while
-	it turns (VP-14c: 5 -> ~1.9 at the full turn) */
+	it turns (5 -> ~1.9 at the full turn) */
 	cosine = (real)cos(angle);
 	sine = (real)sin(angle);
 	stick_forward = vehicle->unit.throttle.i * cosine - vehicle->unit.throttle.j * sine;
@@ -942,7 +942,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	{
 		struct unit_datum *driver = (struct unit_datum *)object_try_and_get(vehicle->unit.driver_object_index);
 
-		/* (VP-14g: LT held -> 8.75-9.0 wu/s) */
+		/* (LT held -> 8.75-9.0 wu/s) */
 		if (driver && (TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
 			TEST_FLAG(driver->unit.control_flags, _unit_control_throw_grenade_bit)))
 		{
@@ -950,7 +950,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 		}
 	}
 	turn = PIN((real)fabs(yaw_rate) / yaw_limit, 0.0f, 1.0f);
-	/* (the cut only near the hull's turn limit: 5.0 kept in a 90 deg/s swing (VP-14a), ~1.9 at the full turn) */
+	/* (the cut only near the hull's turn limit: 5.0 kept in a 90 deg/s swing, ~1.9 at the full turn) */
 	cut = PIN((turn - VP1_GHOST_CUT_FROM) / (VP1_GHOST_CUT_TO - VP1_GHOST_CUT_FROM), 0.0f, 1.0f);
 	target_forward = stick_forward * (stick_forward >= 0.0f ? d->speed[0] * boost * (1.0f - (1.0f - VP1_GHOST_TURN_KEEP) * cut) : d->speed[1]);
 	target_left = stick_left * (stick_left >= 0.0f ? d->slide[0] : d->slide[1]);
@@ -971,7 +971,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	else
 		limit = rates->brake;
 	a_forward = PIN(a_forward, -limit, limit);
-	/* (sideways: gaining a strafe at the disc's slide acceleration, losing a slide at its slide deceleration) */
+	/* (sideways: gaining a strafe at the tag's slide acceleration, losing a slide at its slide deceleration) */
 	a_left = fabs(target_left) > fabs(left_speed) && target_left * left_speed >= 0.0f ? PIN(a_left, -slide_gain, slide_gain) :
 		PIN(a_left, -slide_loss, slide_loss);
 	a_length = (real)sqrt(a_forward * a_forward + a_left * a_left);
@@ -985,7 +985,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	h2vp_add_scaled(&step->force, &step->up, -h2vp_dot(&step->velocity, &step->up) * (halo3 ? VP1_GHOST_HOVER_DAMPING : 2.0f) * ground);
 }
 
-/* VP-12a (INFERRED stand-in): after the physics' step, a hull impact keeps no rebound and gains no tumbling spin */
+/* hull impacts (INFERRED stand-in): after the physics' step, a hull impact keeps no rebound and gains no tumbling spin */
 static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, real_vector3d const *before_velocity,
 	real_vector3d const *before_angular, boolean hull_touching)
 {
@@ -1003,12 +1003,12 @@ static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, re
 		return;
 	along_after = h2vp_dot(&vehicle->object.translational_velocity, &travel);
 	loss = (speed_before - along_after) * TICKS_PER_SECOND;
-	/* (Halo 3 only (VP-12a; Halo 2's spec measured no wall hits): a hull hit taking a quarter or more of the speed - a
+	/* (Halo 3 only (no wall hits were measured on Halo 2): a hull hit taking a quarter or more of the speed - a
 	scrape over Coagulation's bumps had stopped its Warthog dead) */
 	if (halo3_mode_active() && hull_touching && loss > VP1_IMPACT_LOSS && loss > 0.25f * speed_before * TICKS_PER_SECOND &&
 		s->vp1_impact_ticks == 0)
 	{
-		/* (a dead stop: 7.09 -> 0.83 -> 0.07 wu/s in the spec's trial - the horizontal speed kept x VP1_IMPACT_KEEP for two
+		/* (a dead stop: 7.09 -> 0.83 -> 0.07 wu/s in a measured trial - the horizontal speed kept x VP1_IMPACT_KEEP for two
 		updates, no rebound) */
 		s->vp1_impact_ticks = 3;
 		if (vp1_log_level())
@@ -1045,7 +1045,7 @@ static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, re
 	}
 }
 
-/* (player_control.c, after h2_spec_seat_look) R1: a Halo 3 driver's look in this round's vehicles: a full look stick
+/* (player_control.c, after h2_spec_seat_look) a Halo 3 driver's look in this file's vehicles: a full look stick
 2.0 deg in its first update, +0.13 an update, at most 5.0 (150 deg/s) - by held time, as h2_spec_play.c's Halo 2 one;
 part stick (INFERRED): the share ((s - 0.25) / 0.75)^2.3 of the top (RX 0.35 -> ~1.5 deg/s) */
 void vehphys1_seat_look(long unit_index, short local_player_index, real stick_yaw, real facing_scale, real *yaw_delta)

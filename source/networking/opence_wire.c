@@ -172,6 +172,159 @@ int opence_wire_lobby_reply_read(unsigned char const *entry, int size, unsigned 
 	return 1;
 }
 
+/* ---------- the roster preview (version 46) */
+
+/* (the places in the datagram, after its 2-byte header) */
+enum
+{
+	PREVIEW_NONCE = 2,
+	PREVIEW_CHALLENGE = 10,
+	PREVIEW_MINUTES = 18,
+	PREVIEW_ROWS_AT = 20,
+	PREVIEW_ROW_SIZE = 2 * OPENCE_WIRE_PREVIEW_NAME + 4,
+	PREVIEW_TAIL = PREVIEW_ROWS_AT + OPENCE_WIRE_PREVIEW_ROWS * PREVIEW_ROW_SIZE
+};
+
+typedef char opence_wire_preview_size_assert[PREVIEW_TAIL + 10 == OPENCE_WIRE_PREVIEW_SIZE ? 1 : -1];
+
+static void preview_put_short(unsigned char *at, int value)
+{
+	at[0] = (unsigned char)value;
+	at[1] = (unsigned char)((unsigned)value >> 8);
+}
+
+static short preview_get_short(unsigned char const *at)
+{
+	return (short)(unsigned short)(at[0] | at[1] << 8);
+}
+
+void opence_wire_preview_write(unsigned char *packet, struct opence_wire_preview const *preview)
+{
+	int row, index;
+
+	memset(packet + 2, 0, OPENCE_WIRE_PREVIEW_SIZE - 2);
+	memcpy(packet + PREVIEW_NONCE, preview->nonce, sizeof(preview->nonce));
+	memcpy(packet + PREVIEW_CHALLENGE, preview->challenge, sizeof(preview->challenge));
+	preview_put_short(packet + PREVIEW_MINUTES, preview->minutes);
+	for (row = 0; row < OPENCE_WIRE_PREVIEW_ROWS; row++)
+	{
+		unsigned char *at = packet + PREVIEW_ROWS_AT + row * PREVIEW_ROW_SIZE;
+		struct opence_wire_preview_row const *entry = &preview->rows[row];
+
+		for (index = 0; index < OPENCE_WIRE_PREVIEW_NAME; index++)
+			preview_put_short(at + 2 * index, entry->name[index]);
+		preview_put_short(at + 2 * OPENCE_WIRE_PREVIEW_NAME, entry->ping);
+		at[2 * OPENCE_WIRE_PREVIEW_NAME + 2] = entry->blue;
+		at[2 * OPENCE_WIRE_PREVIEW_NAME + 3] = entry->speaking;
+	}
+	packet[PREVIEW_TAIL] = preview->first;
+	packet[PREVIEW_TAIL + 1] = preview->total;
+	packet[PREVIEW_TAIL + 2] = preview->red;
+	packet[PREVIEW_TAIL + 3] = preview->host;
+	packet[PREVIEW_TAIL + 4] = preview->difficulty;
+	packet[PREVIEW_TAIL + 5] = preview->friendly_fire;
+	packet[PREVIEW_TAIL + 6] = preview->percent;
+	packet[PREVIEW_TAIL + 7] = preview->multiplier;
+	packet[PREVIEW_TAIL + 8] = preview->version;
+	packet[PREVIEW_TAIL + 9] = preview->type;
+}
+
+void opence_wire_preview_read(unsigned char const *packet, struct opence_wire_preview *preview)
+{
+	int row, index;
+
+	memset(preview, 0, sizeof(*preview));
+	memcpy(preview->nonce, packet + PREVIEW_NONCE, sizeof(preview->nonce));
+	memcpy(preview->challenge, packet + PREVIEW_CHALLENGE, sizeof(preview->challenge));
+	preview->minutes = preview_get_short(packet + PREVIEW_MINUTES);
+	for (row = 0; row < OPENCE_WIRE_PREVIEW_ROWS; row++)
+	{
+		unsigned char const *at = packet + PREVIEW_ROWS_AT + row * PREVIEW_ROW_SIZE;
+		struct opence_wire_preview_row *entry = &preview->rows[row];
+
+		for (index = 0; index < OPENCE_WIRE_PREVIEW_NAME; index++)
+			entry->name[index] = (unsigned short)preview_get_short(at + 2 * index);
+		entry->ping = preview_get_short(at + 2 * OPENCE_WIRE_PREVIEW_NAME);
+		entry->blue = at[2 * OPENCE_WIRE_PREVIEW_NAME + 2];
+		entry->speaking = at[2 * OPENCE_WIRE_PREVIEW_NAME + 3];
+	}
+	preview->first = packet[PREVIEW_TAIL];
+	preview->total = packet[PREVIEW_TAIL + 1];
+	preview->red = packet[PREVIEW_TAIL + 2];
+	preview->host = packet[PREVIEW_TAIL + 3];
+	preview->difficulty = packet[PREVIEW_TAIL + 4];
+	preview->friendly_fire = packet[PREVIEW_TAIL + 5];
+	preview->percent = packet[PREVIEW_TAIL + 6];
+	preview->multiplier = packet[PREVIEW_TAIL + 7];
+	preview->version = packet[PREVIEW_TAIL + 8];
+	preview->type = packet[PREVIEW_TAIL + 9];
+}
+
+int opence_wire_advertises_previews(unsigned char flags)
+{
+	unsigned char const required = HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | HALO_PORT_ADVERTISED_PREVIEW_FLAG |
+		HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG;
+
+	return (flags & required) == required;
+}
+
+int opence_wire_preview_request_valid(struct opence_wire_preview const *request)
+{
+	int index;
+
+	if (request->type != OPENCE_WIRE_PREVIEW_REQUEST || request->version != OPENCE_WIRE_LOBBY_VERSION ||
+		request->first >= OPENCE_WIRE_PREVIEW_PLAYERS || request->first % OPENCE_WIRE_PREVIEW_ROWS)
+	{
+		return 0;
+	}
+	for (index = 0; index < (int)sizeof(request->nonce); index++)
+	{
+		if (request->nonce[index])
+			return 1;
+	}
+	return 0;
+}
+
+int opence_wire_preview_rows(struct opence_wire_preview const *reply)
+{
+	int count = (int)reply->total - (int)reply->first;
+
+	return count < 0 ? 0 : count > OPENCE_WIRE_PREVIEW_ROWS ? OPENCE_WIRE_PREVIEW_ROWS : count;
+}
+
+int opence_wire_preview_reply_valid(struct opence_wire_preview const *reply, int teams, int maximum)
+{
+	int count = opence_wire_preview_rows(reply);
+	int row, index;
+
+	if (reply->type != OPENCE_WIRE_PREVIEW_REPLY || reply->version != OPENCE_WIRE_LOBBY_VERSION ||
+		reply->first >= OPENCE_WIRE_PREVIEW_PLAYERS || reply->first % OPENCE_WIRE_PREVIEW_ROWS ||
+		reply->total > maximum || reply->total > OPENCE_WIRE_PREVIEW_PLAYERS || reply->red > reply->total ||
+		(!teams && reply->red) || reply->difficulty > 3 || reply->friendly_fire > 3 || reply->minutes < 0 ||
+		(reply->host != OPENCE_WIRE_PREVIEW_ROWS && reply->host >= count) ||
+		(reply->percent && (reply->multiplier || reply->percent < 25 || reply->percent > 200)) ||
+		(reply->multiplier && (reply->multiplier < 2 || reply->multiplier > 32)))
+	{
+		return 0;
+	}
+	for (row = 0; row < count; row++)
+	{
+		struct opence_wire_preview_row const *entry = &reply->rows[row];
+
+		if (entry->ping < -1 || entry->blue != (teams && reply->first + row >= reply->red) || entry->speaking > 1 ||
+			entry->name[OPENCE_WIRE_PREVIEW_NAME - 1])
+		{
+			return 0;
+		}
+		for (index = 0; entry->name[index]; index++)
+		{
+			if (entry->name[index] < ' ')
+				return 0;
+		}
+	}
+	return 1;
+}
+
 /* (the block's numbers: 4 bytes, little-endian, signed) */
 static int king_get_int(unsigned char const *bytes)
 {

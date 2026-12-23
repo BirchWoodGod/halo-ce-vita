@@ -21,7 +21,7 @@ name), the grenades' (frag, plasma) detonations
 and impacts, and the deployed equipment's own effects (h3fx_equipment_purposes:
 tags of their own found by name, h3_equipment.c plays them).
 
-Round 17: the tags are read by the shared Halo 3 effects reader
+The tags are read by the shared Halo 3 effects reader
 (h3_fx_tags.c, with the menu's and the water's): its offsets (H3FXT_*), a
 property's function (h3fxt_function_read, made Halo 2's here:
 h3fx_function_made), a curve (h3fxt_curve: a bad one still 1 here), a
@@ -66,7 +66,7 @@ alpha map's alpha - premultiplied by its alpha for add_src_times_srcalpha
 (this engine's additive particles' bitmap alpha masks them: shader flag
 15), opaque for plain additive; at most HALO_H3_FX_SHEET (256) a side, DXT5.
 
-Round 6 - the rest of an effect's kinds, as the nearest this engine's
+The rest of an effect's kinds, as the nearest this engine's
 effects make (h3fx_system_parts, h3fx_contrail_for):
 - beams (beam): a chain of long thin sprites parallel to the location's
   forward, out to the beam's length (40 at most; not cut where it hits), in
@@ -90,7 +90,7 @@ HALO_H3_FX_TEST_PROJECTILE=<proj> (that effect fired, at the bullets'
 impacts, or that projectile's attachments on every made weapon's bullet;
 whole or short names).
 
-Left out (counted): mesh particles drawn as silhouettes (round 5; a model
+Left out (counted): mesh particles drawn as silhouettes (a model
 not read: left out), Halo 3's lights (the stand-in's kept where Halo 3's effect
 has a light part, dropped where it has none: a muzzle flash's flare of the
 kit's lit the whole view yellow), decals (the stand-in's kept), a beam's
@@ -159,12 +159,12 @@ static struct
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
 	} keys[H2FX_MAXIMUM_SHEETS];
-	long models_made;           /* (round 5) particle models drawn as their silhouettes */
-	long distortion_made, beams_made, contrails_made, volumes_made;     /* (round 6) */
+	long models_made;           /* particle models drawn as their silhouettes */
+	long distortion_made, beams_made, contrails_made, volumes_made;     /* the other effect kinds made */
 	long left_out_meshes, left_out_distortion, left_out_beams, left_out_contrails, left_out_volumes, left_out_lights;
 	long left_out_sheets, function_types[16];
-	long refused_sheets;        /* (render11, the h3-fx1 audit's H2: sheets the table's maximum refused - logged each) */
-	long lenses_made;           /* (round 14) lens flares made this engine's */
+	long refused_sheets;        /* (sheets the table's maximum refused - logged each) */
+	long lenses_made;           /* lens flares made this engine's */
 	struct build *build;        /* (the make's, while h3fx_purposes runs: h3fx_light_parts' lens flares' sheets) */
 	/* (each emitter's look over its life as this engine's particle tag holds
 	it: fade in and out, radius from and to - h3_effects_native_write) */
@@ -177,25 +177,25 @@ its lights are not made: the stand-in's stay, and a looped light part made
 a light each loop) */
 static boolean h3fx_contrails_ribbons;
 
-/* ---------- h3-fx1 (effects builder round 1, work/spec/h3/effects.md EF-1, EF-3, EF-5, EF-6) */
+/* ---------- Halo 3's own lights, weapon attachments, laser beam and decals (HALO_H3_FX1) */
 
-/* (h3_sandbox.c: the level's bake exposure - the light the frame is drawn at, render-lighting.md RL-8 - set
+/* (h3_sandbox.c: the level's bake exposure - the light the frame is drawn at - set
 before the sandbox is gathered; 0 not known: 1) */
 float h3fx1_bake_exposure;
 
-/* the round's switches, each on unless set to 0 (HALO_H3_FX1=0: all off, the level as rfix9 made it):
+/* the switches, each on unless set to 0 (HALO_H3_FX1=0: all off, the level as before them):
 - HALO_H3_FX1_LIGHTS: a Halo 3 light (an effect's, a weapon's) at its tag's radius - its maximum distance,
   never widened by its intensity - and of its colour times its intensity's peak times the bake exposure,
-  white at most (this engine's light colours are 0..1): as bright as Halo 3 makes it up to that (EF-1 rule 2);
+  white at most (this engine's light colours are 0..1): as bright as Halo 3 makes it up to that;
 - HALO_H3_FX1_WEAPONS: a Halo 3 weapon's own attachments (its charge's glow effect, light and lens flare, its
   firing light - on its charge and its illumination) in place of the stand-in's lights and effects, its
   triggers' charging effects none of the stand-in's (its sounds kept), its second barrel's firing effects and
   projectile (the charged bolt, the laser's beam) Halo 3's, the stand-in's lights on its projectiles dropped
-  (EF-1 rule 1, EF-6);
-- HALO_H3_FX1_LASER: the Spartan laser's shot Halo 3's (EF-5): its beam from the muzzle, red, cut where the
+  (Halo 3's own look in place of the stand-in's);
+- HALO_H3_FX1_LASER: the Spartan laser's shot Halo 3's: its beam from the muzzle, red, cut where the
   shot hits;
 - HALO_H3_FX1_DECALS: the decals of Halo 3's effects (a material effect's bullet hole, a grenade's scorch)
-  made, at their tag's size and lifespan, and the stand-in's decals never kept beside them (EF-3) */
+  made, at their tag's size and lifespan, and the stand-in's decals never kept beside them */
 H2_ALIGN static boolean h3fx_knob(char const *name);
 
 H2_ALIGN static boolean h3fx1_on(char const *name)
@@ -424,7 +424,7 @@ H2_ALIGN static boolean h3fx_rm_value(unsigned long rm, char const *name, float 
 	return FALSE;
 }
 
-/* (render11, the h3-fx1 audit's H2) a sheet the table's maximum (H2FX_MAXIMUM_SHEETS, or the decals' share of it) refused:
+/* a sheet the table's maximum (H2FX_MAXIMUM_SHEETS, or the decals' share of it) refused:
 counted and named in the log - before, nothing said so, and Snowbound's grenade scorches went unseen */
 H2_ALIGN static void h3fx_sheet_refused(long tag)
 {
@@ -433,7 +433,7 @@ H2_ALIGN static void h3fx_sheet_refused(long tag)
 		h3_cache_tag_name(h3fx.cache, tag) : "none", h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS);
 }
 
-/* (h3-gren1) the black point cut the next sheet is baked with (h3fx_emitter_make sets it around its sheet; 0 none) */
+/* the black point cut the next sheet is baked with (h3fx_emitter_make sets it around its sheet; 0 none) */
 static float h3fx_black_cut;
 
 /* the next sheet's gain (red, green, blue: its texels times this, each held at white after it - a flash whose colour is
@@ -569,9 +569,9 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			fabsf(k->center[0] - h3fx_sheet_center[0]) < 0.01f && fabsf(k->center[1] - h3fx_sheet_center[1]) < 0.01f)
 			return (short)i;
 	}
-	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
+	/* (h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
 	221st sheet's key was written past the array, over the counters after it: Snowbound's crash once the decals'
-	sheets came. render11: h2fx_room no longer overshoots; a refused sheet counted and logged) */
+	sheets came. Now h2fx_room no longer overshoots; a refused sheet counted and logged) */
 	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
 		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
 	{
@@ -743,11 +743,11 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		/* (and pre_multiplied_alpha's: this engine's alpha multiply add adds
 		its colour as it is over the frame darkened by its alpha - the
 		explosions' rolling smoke drew as squares) */
-		/* (h3-gren1 audit, the black frag smoke: the particle's black point - its
+		/* (the black frag smoke: the particle's black point - its
 		emitter's "alpha black point" (h3_fx_tags.c reads it; h3fx_black_cut) on a
 		render method whose black_point option is on: what is under it gone, the
 		rest stretched, as h3_menu_effects.inc's cut - INFERRED from the option's
-		name, not in the spec: Q-GR1-8) */
+		name, not yet confirmed against the original game) */
 		if (h3fx_black_cut > 0.001f)
 			a = h3fx_black_cut >= 0.999f ? 0.0f : h2fx_clamp01((a - h3fx_black_cut) / (1.0f - h3fx_black_cut));
 		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA || blend == H3FX_BLEND_PRE_MULTIPLIED_ALPHA)
@@ -1058,7 +1058,7 @@ H2_ALIGN static short h3fx_model_sheet_for(struct build *build, long pmdf, long 
 		if (h3fx.keys[i].albedo == -1 && h3fx.keys[i].base == pmdf)
 			return (short)i;
 	}
-	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS; render11: a refused one counted and logged) */
+	/* (h3fx.keys holds H2FX_MAXIMUM_SHEETS; a refused one counted and logged) */
 	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
 		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
 	{
@@ -1453,7 +1453,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &p) || p.group_tag != 'prt3' ||
 		!h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count, 64, H2FX_MAXIMUM_EMITTERS, sizeof(*h2fx.emitters)))
 		return h3fx_emitter_refused = 1, FALSE;
-	/* (h3-fx1 test knob: HALO_H3_FX1_SKIP_PRT=<a prt3's short name> left out) */
+	/* (test knob: HALO_H3_FX1_SKIP_PRT=<a prt3's short name> left out) */
 	if (getenv("HALO_H3_FX1_SKIP_PRT") && !strcmp(tag_short_name(h3_cache_tag_name(cache, prt3)), getenv("HALO_H3_FX1_SKIP_PRT")))
 		return h3fx_emitter_refused = 9, FALSE;
 	/* (a mesh particle - its render method's definition another than
@@ -1462,8 +1462,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		long definition = h3_cache_reference(cache, p.address + H3FXT_PRT3_DEFINITION);
 
 		/* (and a particle model's - its model at 0x160: a casing, a chunk of
-		debris; drawn as a sprite it was a white square a unit across. Round
-		5: drawn as its model's silhouette - h3fx_model_sheet_for -, the
+		debris; drawn as a sprite it was a white square a unit across. Now
+		it is drawn as its model's silhouette - h3fx_model_sheet_for -, the
 		sprite as long as the model. HALO_H3_FX_MODELS=0: left out) */
 		pmdf = h3_cache_reference(cache, p.address + H3FXT_PRT3_MODEL);
 		if (definition == NONE || !strstr(h3_cache_tag_name(cache, definition), "particle") ||
@@ -1704,12 +1704,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		m->sheet = h3fx_sheet_for(build, distortion_map, NONE, NONE, albedo, blend_mode, 0.0f, 0.0f);
 	else
 	{
-		/* (h3-gren1: its black point, the cut at the middle of its life when it
+		/* (the grenades' black point, the cut at the middle of its life when it
 		follows its age - a smoke's rises as it thins -, its bounds' middle
 		otherwise: one sheet a cut, not a cut a frame. OFF unless
-		HALO_H3_GREN1_BLACKPOINT=1: the spec does not state the rule (Q-GR1-8), and
+		HALO_H3_GREN1_BLACKPOINT=1: the rule is not yet confirmed against the game, and
 		on Sandtrap it took the frag's smoke and fire away whole, not only the
-		black - kept for the spec writer's answer) */
+		black - off until the rule is confirmed) */
 		h3fx_black_cut = 0.0f;
 		if (h3fx_option(p.address, "black_point") > 0 && h3_gren1_on("BLACKPOINT") && getenv("HALO_H3_GREN1_BLACKPOINT"))
 		{
@@ -1895,8 +1895,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 			m->style.scale[s] = peak > 0.0f ? m->style.scale[s] / peak : 0.0f;
-		/* (h3-gren1 audit, the white detonation flash: an additive particle adds
-		its colour times its alpha (spec render-effects RE-2/RE-3: "additive x
+		/* (the white detonation flash: an additive particle adds
+		its colour times its alpha (in Halo 3 additive means "additive x
 		alpha", the frag's fire flash gone by +5); this engine's additive blend
 		adds the colour alone, so the alpha over its life - the fade - was
 		lost and the flash drew at its peak for its whole life: the alpha
@@ -2189,7 +2189,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 
 /* ---------- private code: lights */
 
-/* (render11) set while h3fx1_held_light asks for a light: a weapon's or projectile's attachment */
+/* set while h3fx1_held_light asks for a light: a weapon's or projectile's attachment */
 static boolean h3fx1_light_held;
 
 H2_ALIGN static int h3fx1_brightest_setting(void)
@@ -2247,12 +2247,12 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 		h2fx_rgb(&color, 0.0f, 0.5f, rgb);
 	else
 		rgb[0] = rgb[1] = rgb[2] = 1.0f;
-	/* (render11: a colour black at its input's start - the SMG's firing light, black to yellow by its input - its
-	brightest point over the input and range instead: h3-fx1 refused it as no light. INFERRED: which point the game
+	/* (a colour black at its input's start - the SMG's firing light, black to yellow by its input - its
+	brightest point over the input and range instead: before, it was refused as no light. INFERRED: which point the game
 	lights it at is not measured; the start is kept wherever it has a colour) */
-	/* (render11 audit L1: HALO_H3_FX1_LIGHT_BRIGHTEST 1 (default): a held weapon/projectile light only (the SMG's, scaled by
-	the weapon's illumination); 2: every light (as the round first built it - the wrecks' trans_hull_destroyed and the
-	grav lift's lights, which fade in from black, then on at their brightest for their whole life); 0: none (h3-fx1) */
+	/* (HALO_H3_FX1_LIGHT_BRIGHTEST 1 (default): a held weapon/projectile light only (the SMG's, scaled by
+	the weapon's illumination); 2: every light (as first built - the wrecks' trans_hull_destroyed and the
+	grav lift's lights, which fade in from black, then on at their brightest for their whole life); 0: none (as before) */
 	if (color.present && h2fx_function_is_color(&color) && !(rgb[0] > 0.05f || rgb[1] > 0.05f || rgb[2] > 0.05f) &&
 		(h3fx1_brightest_setting() >= 2 || (h3fx1_brightest_setting() == 1 && h3fx1_light_held)))
 	{
@@ -2305,10 +2305,10 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	o->strength = most;
 	for (i = 0; i < 3; i++)
 		o->color[i] = most > 1.0f ? o->color[i] / most : o->color[i] < 0.0f ? 0.0f : o->color[i];
-	/* (h3-fx1: its intensity an HDR value under the frame's exposure, its radius the tag's) */
+	/* (its intensity an HDR value under the frame's exposure, its radius the tag's) */
 	if (h3fx1_on("HALO_H3_FX1_LIGHTS"))
 	{
-		/* (render11 audit M1: the hue normalised in every case - a light under intensity 1 kept colour x intensity and
+		/* (the hue normalised in every case - a light under intensity 1 kept colour x intensity and
 		lost the exposure: the rifles' muzzle lights 1.41-2.35 x too dim) */
 		if (most < 1.0f)
 			for (i = 0; i < 3; i++)
@@ -2333,7 +2333,7 @@ reflections 0x44 (0x9C each: flags 0 - bit 1 radius scaled by distance -,
 bitmap index 4, rotation offset 0x18, axis offset 0x1C, radius bounds 0x28,
 brightness bounds 0x30, colour 0x88). The sheet its bitmap, drawn additive
 (Halo 3's flares add); its curves (radius, scale, brightness by an external
-input) are not read: each reflection at its bounds' upper. Round 14 */
+input) are not read: each reflection at its bounds' upper. */
 H2_ALIGN static short h3fx_lens_for(long tag)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -2418,7 +2418,7 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 
 /* a Halo 3 lens flare made a light of it alone (h2fx.lights', NONE): its
 reflections' colour, lasting the event (a quarter second at least, ten at
-most) - round 14 */
+most) */
 H2_ALIGN static short h3fx_lens_light_for(long tag, float event_duration)
 {
 	struct h2fx_light *o;
@@ -2510,9 +2510,9 @@ H2_ALIGN static long h3fx_light_parts(struct h2fx_effect *e, short event, unsign
 	return made;
 }
 
-/* ---------- private code: decals (h3-fx1) */
+/* ---------- private code: decals (Halo 3's) */
 
-/* (render11) decal systems whose decal the sheet table refused (h3fx_sheet_refused): their effects keep has_decals off */
+/* decal systems whose decal the sheet table refused (h3fx_sheet_refused): their effects keep has_decals off */
 static long h3fx1_decals_refused;
 
 /* one decal of a Halo 3 decal system (its entry at entry, 0x74 each - see h3fx1_decal_for) made this engine's decal
@@ -2537,14 +2537,14 @@ H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_c
 	palette = h3fx_rm_bitmap(rm, "palette");
 	h3fx_rm_option(rm, "blend_mode", &blend_name);
 	h3fx_rm_option(rm, "albedo", &albedo_name);
-	/* (render11, the h3-fx1 audit's M4: palettized / palettized_plus_alpha - the blood splats, some impacts - looked up in
+	/* (palettized / palettized_plus_alpha - the blood splats, some impacts - looked up in
 	their palette, as a particle's: drawn from the index map alone they were grey. The palette's row: its middle (the
 	decal's palette parameter's value not read - INFERRED)) */
 	palettized = strstr(albedo_name, "palettized") != NULL && palette != NONE;
 	alpha_mapped = alpha != NONE && strstr(albedo_name, "alpha") != NULL;
 	albedo = palettized ? (alpha_mapped ? H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA : H3FX_ALBEDO_PALETTIZED) :
 		alpha_mapped ? H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA : H3FX_ALBEDO_DIFFUSE;
-	/* (render11, M4: add_src_times_srcalpha - the plasma grenade's glow - baked colour x alpha and added; pre_multiplied_alpha
+	/* (add_src_times_srcalpha - the plasma grenade's glow - baked colour x alpha and added; pre_multiplied_alpha
 	drawn as alpha blend of the straight colour, the same picture) */
 	if (!strcmp(blend_name, "add_src_times_srcalpha"))
 		bake = H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA;
@@ -2593,7 +2593,7 @@ H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_c
 	d->effect = TRUE;
 	d->extent = extent > 0.0f ? extent : (float)build->bitmaps[d->bitmap].width;
 	d->chain = NONE;
-	/* (render11, M4: the system's flags (offset 0), bit 0 random rotation - h3-fx1 read the decal's own flags at 4, which
+	/* (the system's flags (offset 0), bit 0 random rotation - before, it read the decal's own flags at 4, which
 	have no named bits. This engine's bit 3: no random rotation) */
 	flags = h3_cache_read32(cache, t->address + 0);
 	d->flags = (unsigned short)(flags & 1 ? 0 : 1U << 3);
@@ -2669,11 +2669,11 @@ H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_c
 /* a Halo 3 decal system (decs, the Assembly Halo3MCC plugin's layout: flags 0 (bit 0 random rotation), maximum
 overlapping 4, its threshold 8, its decals 0x14 - 0x74 each: name sid 0, a render method at 8 (definition, options
 0x10, parameters 0x1C, postprocess 0x28), radius 0x48, decay time 0x50, lifespan 0x58 -, its largest radius 0x20)
-made this engine's decals (build->decals', NONE): its first decal - a bullet hole, a scorch - and (render11, the
-h3-fx1 audit's M4) every other one chained after it (this engine's "next decal in chain": decals.c places the whole
+made this engine's decals (build->decals', NONE): its first decal - a bullet hole, a scorch  - and
+every other one chained after it (this engine's "next decal in chain": decals.c places the whole
 chain, as the Halo 2 levels' chained decals) - a scorch and its ring. Each of its base map (looked up in its palette
 when palettized), its blend mode's layer (alpha blend lit, double multiply, multiply, maximum, add), Halo 3's radius
-(the base map's largest sprite across: radius either side, EF-3), lifespan (removed then) and decay (its fade before
+(the base map's largest sprite across: radius either side), lifespan (removed then) and decay (its fade before
 that), its overlap rule; random rotation as the system's flag says. HALO_H3_FX1_DECALS=0: none made */
 H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 {
@@ -2698,7 +2698,7 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 	first = h3fx1_decal_one(build, tag, &t, decals, 0, count);
 	if (first == NONE)
 		return NONE;
-	/* (HALO_H3_FX1_DECAL_CHAIN=0: the first alone, as h3-fx1) */
+	/* (HALO_H3_FX1_DECAL_CHAIN=0: the first alone, as before) */
 	last = first;
 	for (k = 1; k < count && k < 8 && h3fx1_on("HALO_H3_FX1_DECAL_CHAIN"); k++)
 	{
@@ -2728,7 +2728,7 @@ H2_ALIGN static long h3fx1_decal_parts(struct build *build, struct h2fx_effect *
 
 		if (h3_cache_read32(cache, q + 0xC) != 'decs')
 			continue;
-		/* (render11: one refused by the sheet table counted in h3fx1_decals_refused - its effect keeps the stand-in's decal) */
+		/* (one refused by the sheet table counted in h3fx1_decals_refused - its effect keeps the stand-in's decal) */
 		index = h3fx1_decal_for(build, h3_cache_reference(cache, q + 0x10));
 		if (index == NONE || !h2fx_room((void **)&h2fx.parts, &h2fx.part_capacity, h2fx.part_count, 32, 2048, sizeof(*h2fx.parts)))
 			continue;
@@ -3108,17 +3108,17 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	boolean each_tick = made_for->loop_start != NONE && event >= made_for->loop_start && h3fx_knob("HALO_H3_FX_STEADY");
 	float held = event_duration > 0.034f && event_duration < h3fx_longest_event() ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
 	long k;
-	/* (render11, the h3-fx1 audit's M2, EF-5: an event with a first-person-only beam (its part's camera mode 1) and a
+	/* (an event with a first-person-only beam (its part's camera mode 1) and a
 	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
 	person only" - its camera mode 2 places a part at the third-person model's markers in every view, so the first
 	person view drew the 3p ribbon from beside the eye as well, the red quad over the right of the frame for the shot's
 	0.45 s. The 3p beam left out and the 1p one made camera mode 3 (this engine's "both": the first-person weapon's
 	markers for the one local player, the third-person model's for everyone else). HALO_H3_FX_BEAM_VIEW=0: both, as
-	h3-fx1) */
+	before) */
 	boolean beam_view = FALSE;
 
-	/* (render11 audit M2: off by default - this engine already hides a camera-mode-2 part in its owner's first-person view
-	(dont_draw_first_person), and the A/B showed the 3p beam was not the overshoot; HALO_H3_FX_BEAM_VIEW=1: as 04aa0ec0d) */
+	/* (off by default - this engine already hides a camera-mode-2 part in its owner's first-person view
+	(dont_draw_first_person), and the A/B showed the 3p beam was not the overshoot; HALO_H3_FX_BEAM_VIEW=1: the 3p beam left out) */
 	if (getenv("HALO_H3_FX_BEAM_VIEW") && atoi(getenv("HALO_H3_FX_BEAM_VIEW")))
 	{
 		for (k = 0; k < count; k++)
@@ -3275,10 +3275,10 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				side = (float)(h3fx.sheet_side >= 32 ? h3fx.sheet_side : 32);
 				pieces = (long)ceilf(2.0f / side * length / thickness);
 				pieces = pieces < 1 ? 1 : pieces > 8 ? 8 : pieces;
-				/* (render11, EF-5 / the h3-fx1 audit's M2: the first-person beam (camera mode 1 beside a 3p twin) starts at the
+				/* (the first-person beam (camera mode 1 beside a 3p twin) starts at the
 				first-person muzzle, a hand's breadth from the eye: at its tag's thickness its first metres filled the right of the
 				frame with a red wedge. Its first near wu (HALO_H3_FX_BEAM_NEAR, 2) one piece at HALO_H3_FX_BEAM_NEAR_SCALE (0.15)
-				of the thickness, the rest as tagged. INFERRED - retail's near-eye look of the 1p beam is not measured; EF-1's
+				of the thickness, the rest as tagged. INFERRED - retail's near-eye look of the 1p beam is not measured; in Halo 3 the
 				shot frame warms by +7 red only) */
 				unsigned char part_camera = 0;
 				float near = getenv("HALO_H3_FX_BEAM_NEAR_THIN") && atoi(getenv("HALO_H3_FX_BEAM_NEAR_THIN")) && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
@@ -3660,7 +3660,7 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	return (short)h2fx.contrail_count++;
 }
 
-/* (render11) a Halo 3 light made for an attachment: a copy of its own, on while attached (duration 0) - h2fx.lights',
+/* a Halo 3 light made for an attachment: a copy of its own, on while attached (duration 0) - h2fx.lights',
 NONE */
 H2_ALIGN static short h3fx1_held_light(long tag)
 {
@@ -3681,7 +3681,7 @@ H2_ALIGN static short h3fx1_held_light(long tag)
 	return light;
 }
 
-/* (render11, the h3-fx1 audit's M1) set while a made Halo 3 weapon's projectile is made (h3fx_purposes,
+/* set while a made Halo 3 weapon's projectile is made (h3fx_purposes,
 h3fx1_weapon_purposes): its own lights and lens flares (ligh, lens attachments - the charged plasma bolt's 0.5 wu, the
 rocket's, the flak bolt's) made; how many in h3fx1_projectile_lights_made */
 static boolean h3fx1_projectile_lights_wanted;
@@ -3733,7 +3733,7 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 		char marker[32];
 
 		snprintf(marker, sizeof(marker), "%s", h3_cache_string(cache, h3_cache_read32(cache, a + 0x10)));
-		/* (render11, M1: its own lights and lens flares, on while it flies - HALO_H3_FX1_PROJECTILE_LIGHTS=0: none, as h3-fx1) */
+		/* (its own lights and lens flares, on while it flies - HALO_H3_FX1_PROJECTILE_LIGHTS=0: none, as before) */
 		if ((group == 'ligh' || group == 'lens') && h3fx1_projectile_lights_wanted && h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS"))
 		{
 			struct build *was = h3fx.build;
@@ -3764,7 +3764,7 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 			unsigned long events, parts;
 			short effect;
 
-			/* (render11: whether it glows - a light volume part in its effect) */
+			/* (whether it glows - a light volume part in its effect) */
 			if (h3fx1_projectile_lights_wanted && h3_cache_tag_get(cache, tag, &t) &&
 				h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events))
 			{
@@ -4226,8 +4226,8 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 			}
 		}
 	}
-	/* (h3-fx1: Halo 3's decals or none - the stand-in's never beside them. render11, the h3-fx1 audit's H2: not where one
-	of Halo 3's decals was refused by the sheet table - the stand-in's then stays, as before the round) */
+	/* (Halo 3's decals or none - the stand-in's never beside them. But not where one
+	of Halo 3's decals was refused by the sheet table - the stand-in's then stays, as before) */
 	if (h3fx1_on("HALO_H3_FX1_DECALS") && !h3fx_contrails_ribbons && h3fx1_decals_refused == decals_refused)
 		e->has_decals = TRUE;
 	if (e->event_count == 0 || (h2fx.emitter_count == e->first_emitter && decals_made == 0))
@@ -4320,7 +4320,7 @@ H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *mat
 	return NONE;
 }
 
-/* (h3-gren1) set while a grenade's projectile is made: its bounces too */
+/* set while a grenade's projectile is made: its bounces too */
 static boolean h3fx_gren1_grenade;
 
 /* an effect of nothing (h2fx.effects', made once), for a place where Halo 3 has none and the stand-in has one */
@@ -4392,7 +4392,7 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		h3fx_projectile_attachments(build, test != NONE && h3_cache_tag_get(cache, test, &tt) ? tt.address : t.address, name);
 	}
 	h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, ground != NONE ? ground : airborne));
-	/* (h3-gren1, a test's: HALO_H3_GREN1_LOG=1 - the projectile's material
+	/* (a test's: HALO_H3_GREN1_LOG=1 - the projectile's material
 	effects' events, each one's words and its first effects by material) */
 	if (getenv("HALO_H3_GREN1_LOG") && atoi(getenv("HALO_H3_GREN1_LOG")) && foot != NONE)
 	{
@@ -4457,7 +4457,7 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 			effect = h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT"));
 		if (effect == NONE)
 		{
-			/* (h3-gren1 audit M4: said, not silent - the stand-in's Custom Edition effect stays there) */
+			/* (said, not silent - the stand-in's Custom Edition effect stays there) */
 			if (h3fx_gren1_grenade)
 				platform_log("h3 gren1: %s: no Halo 3 impact/detonation effect for material %d (%s): the stand-in's kept", name,
 					(int)h2fx_materials[m].ce, h2fx_materials[m].h2[0]);
@@ -4470,7 +4470,7 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		if (airborne != NONE || ground != NONE)
 			h2fx_target_add(_h2fx_target_projectile_detonation, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
 	}
-	/* (h3-gren1: a grenade's bounces and sticking - its material effects'
+	/* (a grenade's bounces and sticking - its material effects'
 	events 19 and 18, as Halo 2's numbering - from Halo 3's, in place of the
 	stand-in's Custom Edition reflections (the kit frag's "dirt reflection",
 	"metal reflection" ...): a frag bouncing on sand puffs bounce_sand.
@@ -4830,7 +4830,7 @@ the light (h3fx_light_for: its radius and colour) or the lens flare alone,
 at the attachment's marker, lasting that long and falling off very late (so
 steady until it shuts down). h3_equipment.c plays it with the rest. Its
 functions (the trip mine's 'random_glow', the lens's 'death') are not read.
-Round 14 */
+*/
 H2_ALIGN static short h3fx_attachment_effect(struct build *build, char const *equipment, long k, unsigned long group, long tag,
 	unsigned long marker_sid, float lasts)
 {
@@ -4951,7 +4951,7 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		}
 		if (h3_cache_read32(cache, t.address + 0x70) == 'effe')
 			effects[effect_count++] = h3_cache_reference(cache, t.address + 0x70);
-		/* (round 22: its model's shield depleted and recharging effects - hlmt 0x88 new damage info, 0xA4 each:
+		/* (its model's shield depleted and recharging effects - hlmt 0x88 new damage info, 0xA4 each:
 		0x48, 0x58 -, the deployable cover's fx\shield_collapse and fx\shield_recharge; h3_equipment.c plays
 		them as its shield goes down and comes back) */
 		{
@@ -4975,7 +4975,7 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		/* (its end - the trip mine's and power drainer's explosions, the
 		bubble's collapse: their mine block names no effect - by name beside
 		it: <its folder>\fx\detonation, else \fx\transition; h3_equipment.c's
-		h3e_end_effect_name. Round 14) */
+		h3e_end_effect_name) */
 		{
 			char path[192], *slash;
 			long end;
@@ -5141,10 +5141,10 @@ H2_ALIGN static short h3fx1_empty_effect(char const *name)
 	return (short)h2fx.effect_count++;
 }
 
-/* (h3-fx1, HALO_H3_FX1_LASER) two made effects as one, played together: a's events, and b's systems and parts in
+/* (HALO_H3_FX1_LASER) two made effects as one, played together: a's events, and b's systems and parts in
 a's events of the same index (the last past them), b's locations by name - the Spartan laser's discharge: its
 shot's flash, lights and glow (fx\firing) and its primary barrel's red beam (fx\firing_tracer), which Halo 3
-fires with it (EF-5: "beam and tracer systems") */
+fires with it (its beam and tracer systems) */
 H2_ALIGN static short h3fx1_effects_merged(short a, short b, char const *name)
 {
 	struct h2fx_effect *c, *ea, *eb;
@@ -5214,7 +5214,7 @@ H2_ALIGN static short h3fx1_effects_merged(short a, short b, char const *name)
 	return (short)h2fx.effect_count++;
 }
 
-/* (h3-fx1) "the stand-in's lights, lens flares and light volumes dropped" on this engine's object named name; (render11)
+/* "the stand-in's lights, lens flares and light volumes dropped" on this engine's object named name;
 kind 2: its lens flares and light volumes alone, its lights kept */
 H2_ALIGN static void h3fx1_strip(struct build *build, char const *name, unsigned long group, int kind)
 {
@@ -5225,10 +5225,10 @@ H2_ALIGN static void h3fx1_strip(struct build *build, char const *name, unsigned
 		h2fx.targets[before].strip = (boolean)kind;
 }
 
-/* (render11, the h3-fx1 audit's M1) a made Halo 3 weapon's projectile (h3fx_projectile_purposes) with its own lights:
+/* a made Halo 3 weapon's projectile (h3fx_projectile_purposes) with its own lights:
 the stand-in's lights dropped only where Halo 3's were made - a plasma rifle's or plasma pistol's bolt, which has none
 of its own (a light volume only: it glows), keeps the stand-in's light and still lights the walls it passes; its lens flares
-and light volumes dropped as h3-fx1 */
+and light volumes dropped as before */
 H2_ALIGN static void h3fx1_weapon_projectile(struct build *build, long tag, char const *name)
 {
 	h3fx1_projectile_lights_wanted = TRUE;
@@ -5249,8 +5249,8 @@ H2_ALIGN static void h3fx1_weapon_projectile(struct build *build, long tag, char
 	}
 }
 
-/* (h3-fx1, HALO_H3_FX1_WEAPONS) a made Halo 3 weapon's own look in place of its stand-in's (EF-1 rule 1, EF-5,
-EF-6), its weap at address (Halo 3's, the MCC layout): its object attachments (obje 0xBC, 0x20 each: the type at
+/* (HALO_H3_FX1_WEAPONS) a made Halo 3 weapon's own look in place of its stand-in's,
+its weap at address (Halo 3's, the MCC layout): its object attachments (obje 0xBC, 0x20 each: the type at
 0, its marker's sid 0x10, its primary scale's 0x18) - the charge's glow effect, light and lens flare by the weapon's
 charge, its firing light by its illumination; a flashlight's not (this engine's weapons have none), a looping
 sound's not (the stand-in's kept) -, its triggers' charging effects nothing of the stand-in's (its sound kept), its
@@ -5326,8 +5326,8 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 			}
 		}
 	}
-	/* (render11, the h3-fx1 audit's M1: the stand-in's lights, lens flares and light volumes dropped only where Halo 3's
-	own were put on - the Sentinel beam, with none, keeps the stand-in's. HALO_H3_FX1_STRIP_ALWAYS=1: as h3-fx1) */
+	/* (the stand-in's lights, lens flares and light volumes dropped only where Halo 3's
+	own were put on - the Sentinel beam, with none, keeps the stand-in's. HALO_H3_FX1_STRIP_ALWAYS=1: always dropped, as before) */
 	if (own_made > 0 || (getenv("HALO_H3_FX1_STRIP_ALWAYS") && atoi(getenv("HALO_H3_FX1_STRIP_ALWAYS"))))
 		h3fx1_strip(build, name, 'weap', 1);
 	else
@@ -5352,7 +5352,7 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 
 		if (h3_cache_block(cache, b + H3W_FIRING_EFFECTS, H3W_FIRING_EFFECT_SIZE, &effect_count, &effects) && effect_count > 0)
 			firing = h3fx_effect_made(build, h3_cache_reference(cache, effects + 4));
-		/* (h3-fx1, HALO_H3_FX1_LASER: a charge weapon whose primary barrel fires no shot - the laser's aiming tracer
+		/* (HALO_H3_FX1_LASER: a charge weapon whose primary barrel fires no shot - the laser's aiming tracer
 		- fires that barrel's effect, its red beam, with the discharge: both on the second trigger, as one) */
 		if (h3fx1_on("HALO_H3_FX1_LASER") && w->h3 && w->h3->charges && w->h3->fires_nothing[0] && firing != NONE)
 		{
@@ -5731,7 +5731,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 			h3fx1_weapon_projectile(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
 		else
 			h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
-		/* (h3-fx1: its own attachments, charge and second barrel) */
+		/* (its own attachments, charge and second barrel) */
 		h3fx1_weapon_purposes(build, w, t.address);
 	}
 	/* the vehicles' guns (the kit's stand-in guns: Halo 3's effects in the
@@ -5759,7 +5759,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		snprintf(name, sizeof(name), "h2\\vehicles\\%s", h2v.vehicles[i]->name);
 		h2fx_target_add(_h2fx_target_vehicle_destroyed, 0, name, 'vehi', h3fx_effect_made(build, tag));
 	}
-	/* the grenades (the kit's projectiles: Halo 3's in their place). (h3-gren1:
+	/* the grenades (the kit's projectiles: Halo 3's in their place). (Handled
 	as a made weapon's projectile - its own Halo 3 lights and lens flares made
 	on it while it flies, the stand-in's dropped: the kit plasma grenade's
 	glow light is Custom Edition's. HALO_H3_GREN1_LIGHTS=0: the stand-in's
@@ -5797,7 +5797,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 				x->h3_detonation)));
 	}
 	h3fx_gren1_grenade = FALSE;
-	/* (h3-gren1: the throw's own effect Halo 3's - its globals' frag grenade's
+	/* (the throw's own effect Halo 3's - its globals' frag grenade's
 	throwing effect (matg 0x41C, 0x34 each, the effect's reference at 4: the
 	MCC layout) - in place of the kit's Custom Edition "throw" effect, which
 	every grenade kind's globals entry names. HALO_H3_GREN1_EFFECTS=0: the
@@ -5827,7 +5827,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		else
 			platform_log("h3 gren1: no throwing effect in Halo 3's globals (%lx): the kit's kept", (unsigned long)throwing);
 	}
-	/* (round 14: what the spike's and firebomb's detonations throw -
+	/* (what the spike's and firebomb's detonations throw -
 	h3_grenades.c plays them by name: the fragments' trail, the fires'
 	loops) */
 	for (i = 0; h3_grenades_effect(i) != NONE; i++)
@@ -6125,7 +6125,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		h3fx.function_types[1], h3fx.function_types[8], h3fx.function_types[0] + h3fx.function_types[2] + h3fx.function_types[3] +
 		h3fx.function_types[4] + h3fx.function_types[5] + h3fx.function_types[6] + h3fx.function_types[7] + h3fx.function_types[9] +
 		h3fx.function_types[10]);
-	/* (render11, the h3-fx1 audit's H2: every fixed table's use, so that a round that adds to one sees how full it is) */
+	/* (every fixed table's use, so that a change that adds to one sees how full it is) */
 	platform_log("h3 effects: tables: sheets %ld of %d (%ld refused), effects %ld of %d, particles %ld of %d, places %ld of %d, lights %ld of 256, "
 		"lens flares %ld of 64, light volumes %ld of 64, contrails %ld of 32, parts %ld of 2048, decals %ld (effects' %ld) of 1024",
 		h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS, h3fx.refused_sheets, h2fx.effect_count, (int)h2fx_maximum_effects(), h2fx.emitter_count,
@@ -6183,7 +6183,7 @@ H2_ALIGN static void h3_effects_bitmaps_write(struct region *r, unsigned long in
 	}
 }
 
-/* (h3-fx1) the effects' decals' tags (build->decals', h3fx1_decal_for's - Halo 3's decal systems), from
+/* the effects' decals' tags (build->decals', h3fx1_decal_for's - Halo 3's decal systems), from
 decal_first: written as h2_level.c writes a Halo 2 level's - this engine's decal (0x10C) of its sheet's bitmap,
 its layer and blend, radius, overlap rule, lifetime and decay, a painted sign (projected, not wrapped), its
 sprite extent */
@@ -6205,7 +6205,7 @@ H2_ALIGN static void h3fx1_decals_write(struct build *build, struct region *r, u
 		if (r->b.failed)
 			break;
 		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (unsigned long)(decal_first + i) + 20), r->link + root);
-		/* (render11, M4: a system's later decals chained after its first - decals.c places the chain) */
+		/* (a system's later decals chained after its first - decals.c places the chain) */
 		region_reference(r, root + 0x08, 'deca', d->chain != NONE && d->chain >= 0 && d->chain < build->decal_count ?
 			tag_id(decal_first + d->chain) : 0xFFFFFFFFUL);
 		region_reference(r, root + 0xD8, 'bitm', tag_id(bitmap_first + d->bitmap));

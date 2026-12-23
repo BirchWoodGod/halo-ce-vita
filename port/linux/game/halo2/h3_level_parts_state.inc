@@ -1,4 +1,4 @@
-/* h3_level_parts.inc: a Halo 3 mission made in parts (h3/pc-acc8), included
+/* h3_level_parts.inc: a Halo 3 mission made in parts, included
 by h3_level.c after the water's section.
 
 A mission's structure BSPs change in play - its zone sets load the next ones

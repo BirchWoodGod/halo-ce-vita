@@ -190,7 +190,7 @@ struct h3_water_ripple_definition
 };
 
 /* a Halo 3 particle property's function: the shared Halo 3 effects reader's
-(h3_fx_tags.h, round 17: h3fxt_function_read), evaluated by its evaluator
+(h3_fx_tags.h: h3fxt_function_read), evaluated by its evaluator
 under the water's own rules (H3FXT_RULES_WATER: h3_water_function_value).
 Its inputs (h3_water.c H3_WATER_INPUT_*): Halo 3's particle age, system
 age, randoms, correlations, effect scales A and B ... */
@@ -254,7 +254,7 @@ void h3_water_splash_set(
 
 /* (the level's make) the ripple pattern array (the rasterizer globals'
 default bitmap 11, levels\shared\bitmaps\nature\water\water_ripples: 3
-slices of 256x256 A8R8G8B8 on the owner's disc), made side x side a slice:
+slices of 256x256 A8R8G8B8 in the retail maps), made side x side a slice:
 its height at each texel (signed, -1..1) */
 void h3_water_pattern_set(
 	long slices,

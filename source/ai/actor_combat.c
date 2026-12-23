@@ -1474,7 +1474,7 @@ static void actor_start_burst(
 		add_vectors3d(
 			&actor->control.burst_initial_position,
 			&actor->control.burst_relative_position,
-			&actor->control.burst_target); HALO2({ extern void h2_ai_fire_log_burst(long actor_index, real distance, real origin_radius, real return_radius, real error, short ticks); h2_ai_fire_log_burst(actor_index, (real)sqrt(distance_squared3d(&actor->input.position.head_position, &target)), origin_radius, return_radius, actor->control.burst_error, actor->control.fire_state_timer); }) HALO2({ extern void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, real variant_error); /* port: h3-ai2, spec h3/ai-accuracy.md ACC-2/ACC-3 */ h3_ai2_burst_begin(actor_index, burst_geometry->burst_origin_radius, firing_variant_definition->ranged_combat.projectile_error_angle); })
+			&actor->control.burst_target); HALO2({ extern void h2_ai_fire_log_burst(long actor_index, real distance, real origin_radius, real return_radius, real error, short ticks); h2_ai_fire_log_burst(actor_index, (real)sqrt(distance_squared3d(&actor->input.position.head_position, &target)), origin_radius, return_radius, actor->control.burst_error, actor->control.fire_state_timer); }) HALO2({ extern void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, real variant_error); /* port: a Halo 3 AI's burst accuracy */ h3_ai2_burst_begin(actor_index, burst_geometry->burst_origin_radius, firing_variant_definition->ranged_combat.projectile_error_angle); })
 	}
 
 	if (actor->state.combat_status >= _actor_combat_status_visible)
@@ -2143,7 +2143,7 @@ void actor_combat_update(
 		boolean fire_primary = FALSE;
 		boolean fire_secondary = FALSE;
 
-		actor->control.burst_aim_by_vector = FALSE; HALO2({ extern void h3_ai2_tracking(long actor_index, struct actor_variant_definition *variant); /* port: h3-ai2, spec h3/ai-accuracy.md ACC-4: tracking and leading at the actor's accuracy */ h3_ai2_tracking(actor_index, firing_variant_definition); })
+		actor->control.burst_aim_by_vector = FALSE; HALO2({ extern void h3_ai2_tracking(long actor_index, struct actor_variant_definition *variant); /* port: tracking and leading at the actor's accuracy */ h3_ai2_tracking(actor_index, firing_variant_definition); })
 		if (actor->control.fire_state == _actor_fire_state_wild)
 		{
 			fire_primary = TRUE;

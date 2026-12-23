@@ -123,6 +123,8 @@ struct game_options;
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
+#include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
+#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "ai/ai.h"
 #include "bink/bink_playback.h"
 #include "bungie_net/network/transport.h"
@@ -340,6 +342,10 @@ void game_initialize(
 		stubbs_functions_activation_initialize();
 		/* (and the knocked out: port/linux/game/stubbs_horde.c) */
 		stubbs_horde_knockout_initialize();
+		/* (and the special attacks: port/linux/game/stubbs_engine.c) */
+		stubbs_engine_state_initialize();
+		/* (and the attacks the HUD shows: port/linux/game/stubbs_player.c) */
+		stubbs_player_hud_state_initialize();
 	}
 
 	return;
@@ -389,6 +395,7 @@ void game_tick(
 		network_actors_drive();
 	HALO_PERF_END(_halo_perf_tick_ai);
 	stubbs_horde_update(); /* port: Stubbs mode only (port/linux/game/stubbs_horde.c) */
+	stubbs_engine_update(); /* port: Stubbs mode only (port/linux/game/stubbs_engine.c) */
 	HALO_PERF_BEGIN(_halo_perf_tick_units);
 	players_update_before_game();
 	HALO_PERF_END(_halo_perf_tick_units);
@@ -447,7 +454,7 @@ void game_tick(
 	map, nothing */
 	opensauce_units_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
-	HALO2({ void h3_objphys_tick(void); /* port: spec h3/physics-objects.md: a Halo 3 level's crates as rigid bodies (h3_objphys.c) */ h3_objphys_tick(); })
+	HALO2({ void h3_objphys_tick(void); /* port: a Halo 3 level's crates as rigid bodies (h3_objphys.c) */ h3_objphys_tick(); })
 	objects_update(); HALO2({ void units_boarding_update(void); void h2_spec_play_tick_end(void); if (h2_boarding_rules()) units_boarding_update(); h2_spec_play_tick_end(); })
 	HALO_PERF_END(_halo_perf_tick_objects);
 	HALO_PERF_BEGIN(_halo_perf_tick_units);
@@ -776,6 +783,8 @@ void game_initialize_for_new_map(
 	{
 		stubbs_functions_activation_initialize_for_new_map();
 		stubbs_horde_knockout_initialize_for_new_map();
+		stubbs_engine_state_initialize_for_new_map();
+		stubbs_player_hud_state_initialize_for_new_map();
 	}
 	/* nothing of the distributed netcode's carried into the new game
 	(port/linux/game/network_distributed.c), before anything of the map
@@ -1357,6 +1366,10 @@ static unsigned long game_loading_screen_hold_milliseconds(
 
 	if (!config_boolean("display.loading_screen") || !_stricmp(tag_name_strip_path(map_name), "ui"))
 		return 0;
+	/* port: Halo 2 mode's main menu is its own map (main_load_ui_scenario), not ui: held for none either, as Halo 2
+	loads its main menu between games with no wait (else three holds, one for each of its precaches, about 12 s of
+	black after a network game) */
+	HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\ui\\ui"))) return 0;)
 #ifdef HALO_GAME_BROWSER
 	{ boolean dedicated_server_active(void);
 	  boolean probe_active(void);

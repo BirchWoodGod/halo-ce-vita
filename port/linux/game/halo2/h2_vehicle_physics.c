@@ -1,41 +1,41 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VPH-n here were
+/* Not yet confirmed against the original game. The rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  VPH-1 the force model: controls and steering, the Warthog's and the
+this port on the retail maps.
+  - the force model: controls and steering, the Warthog's and the
         Ghost's, the engine and gears, the brakes, the contact counters, the
         friction and anti-gravity points, the step and its brake. Observe:
         top speed, acceleration, braking and turning circles timed in MCC (a
         Warthog and a Ghost on Coagulation's flats) against the same drives
         here.
-  VPH-2 the fighter: its tricks (a roll left or right, a loop) and its
+  - the fighter: its tricks (a roll left or right, a loop) and its
         tuning (the trick's wait and lengths, the lift's speeds, the trick's
         strafe, the drift's brake, the 0.4 throttle floor, the dive's
         climb). Observe: a Banshee's tricks, idle drift and dives timed in
         MCC.
-  VPH-3 a rider is thrown out when the vehicle is upside down and touching
+  - a rider is thrown out when the vehicle is upside down and touching
         longer than the seat's turnover time (0.55 s when the seat has
         none). Observe: a Warthog flipped with riders in MCC, timed.
-  VPH-4 a seat's aim clamped to its yaw and pitch limits; the looking vector
+  - a seat's aim clamped to its yaw and pitch limits; the looking vector
         free. Observe: a Warthog gunner and a Ghost driver turning past
         their limits in MCC.
-  VPH-5 a dying vehicle's push: the destroyed response's acceleration about
+  - a dying vehicle's push: the destroyed response's acceleration about
         the marker's forward, turned at random between its inner and outer
         cone angles. Observe: Warthogs and Ghosts destroyed by the same
         grenade in MCC: their flight's spread.
-  VPH-6 a hit on a child part (a turret) goes to the child alone unless the
+  - a hit on a child part (a turret) goes to the child alone unless the
         parent takes body damage for its children; turrets do not die from
         damage; the hit passes to the child's riders. Observe: shoot a
         Warthog's turret in MCC: the hull's state and the gunner's health.
-  VPH-7 a flying vehicle with power is held inside the level's vehicle floor
+  - a flying vehicle with power is held inside the level's vehicle floor
         and ceiling (a spring of 6 a second, vertical speed damped 0.3 a
         second). Observe: a Banshee flown up into a level's ceiling in MCC.
-  VPH-8 an impulse on a force model vehicle: its gravity scale's; a jeep
+  - an impulse on a force model vehicle: its gravity scale's; a jeep
         with more than half its wheels not gripping takes 45% of the part
         along its floor of a push into the ground. Observe: a grenade under
         a Warthog on its wheels and on two wheels in MCC.
-  VPH-9 a rider getting in or out pushes the vehicle down at his place (his
+  - a rider getting in or out pushes the vehicle down at his place (his
         mass over the vehicle's, x dt x gravity x the seat's entrance or
         exit scale). Observe: a Ghost's dip as the player boards in MCC. */
 
@@ -43,7 +43,7 @@ this port on the owner's maps.
 H2_VEHICLE_PHYSICS.C
 
 port: Halo 2's vehicle force model on a Halo 2 level, in place of the stand-in
-vehicle's (vehicles.c): Halo 2's game-side vehicle physics (VPH-1), each tick
+vehicle's (vehicles.c): Halo 2's game-side vehicle physics, each tick
 summing forces and torques on one rigid body - the vehicle's - from its
 Halo 2 tags (h2_vehicle_physics.h, read by the level's builder). The body
 then moves as this engine moves a vehicle (physics.c's
@@ -139,7 +139,7 @@ enum
 	H2VP_VEHICLE_TYPE_SCOUT = 4,
 	H2VP_VEHICLE_TYPE_FIGHTER = 5,
 	H2VP_VEHICLE_TYPE_TURRET = 6,
-	/* (a fighter's tricks, VPH-2: a roll to the left or right,
+	/* (a fighter's tricks: a roll to the left or right,
 	a loop end over end) */
 	H2VP_TRICK_NONE = 0,
 	H2VP_TRICK_LEFT = 1,
@@ -147,7 +147,7 @@ enum
 	H2VP_TRICK_LOOP = 3,
 };
 
-/* (the fighter's tuning, VPH-2: a trick's wait, its lengths, the lift's
+/* (the fighter's tuning: a trick's wait, its lengths, the lift's
 speeds, the trick's strafe, the drift's brake, the fighter's throttle, the
 dive's climb) */
 #define H2VP_TRICK_WAIT 1.5f
@@ -173,11 +173,11 @@ struct h2vp_vehicle
 {
 	long vehicle;
 	struct h2vp_definition const *definition;
-	/* (the controls, VPH-1) */
+	/* (the controls) */
 	real speed;
 	real turn;
 	real steering_angle;
-	/* (the engine, VPH-1: its angular velocity, load, the drive's
+	/* (the engine: its angular velocity, load, the drive's
 	reaction, gear, the gear being shifted to and the shift's ticks, ticks
 	in the gear, over its up-shift scale and under its down-shift scale) */
 	real engine_angular_velocity;
@@ -189,24 +189,24 @@ struct h2vp_vehicle
 	unsigned char gear_ticks;
 	unsigned char upshift_ticks;
 	unsigned char downshift_ticks;
-	/* (the brakes, VPH-1) */
+	/* (the brakes) */
 	unsigned char brake_ticks;
 	unsigned char idle_ticks;
-	/* (VPH-1: ticks off the ground, touching, upside down and touching) */
+	/* (ticks off the ground, touching, upside down and touching) */
 	unsigned char airborne_ticks;
 	unsigned char contact_ticks;
 	unsigned char upside_down_ticks;
 	/* (a rigid hull's: ticks by the game's at-rest rule) */
 	unsigned char rest_ticks;
-	/* (the Ghost's ground, VPH-1) */
+	/* (the Ghost's ground) */
 	real ground;
 	/* (the e-brake held, this tick) */
 	boolean e_brake;
-	/* (a fighter's trick, VPH-2: its kind and its ticks since it began -
+	/* (a fighter's trick: its kind and its ticks since it began -
 	or since the last one did) */
 	unsigned char trick;
 	unsigned char trick_ticks;
-	/* (each friction point's: set when not gripping, VPH-1) */
+	/* (each friction point's: set when not gripping) */
 	unsigned long contact_flags;
 	real wheel_spin;
 	boolean touching;
@@ -215,18 +215,18 @@ struct h2vp_vehicle
 	real_vector3d last_velocity, outside_change, physics_change;
 	unsigned long hull_mask;
 	real last_wheel_speed;
-	/* (vehphys1, h2_vehphys1.inc: each friction point sliding; ticks of an impact's hold) */
+	/* (the Halo 3 handling, h2_vehphys1.inc: each friction point sliding; ticks of an impact's hold) */
 	unsigned long vp1_sliding;
 	unsigned char vp1_impact_ticks;
-	/* (vehphys1, tests: the last update's wheels / pads touching, the hull's touch: h3_gameplay.c's trace line) */
+	/* (the Halo 3 handling, tests: the last update's wheels / pads touching, the hull's touch: h3_gameplay.c's trace line) */
 	unsigned char vp1_contacts;
 	unsigned char vp1_hull;
-	/* (vehphys2: each friction point's spring compression this update, 0 off the ground - the suspension overlays') */
+	/* (each friction point's spring compression this update, 0 off the ground - the suspension overlays') */
 	float vp1_compression[H2VP_MAXIMUM_POINTS];
 	float vp1_depth;
 };
 
-/* the state the step fills (VPH-1), a tick's */
+/* the state the step fills, a tick's */
 struct h2vp_step
 {
 	real_point3d center;            /* the body's centre of mass */
@@ -237,7 +237,7 @@ struct h2vp_step
 	real_vector3d force;            /* a mass's: world units a second squared */
 	real_vector3d torque;           /* (r x the force a mass) */
 	real_vector3d angular_acceleration; /* (radians a second squared, put as I alpha) */
-	real steering;                  /* (the eased steering angle, VPH-1) */
+	real steering;                  /* (the eased steering angle) */
 	real reaction;                  /* (the powered points' forward pushes, the mass's) */
 	long touching_antigrav;
 	long gripping, touching_friction, sliding;
@@ -250,7 +250,7 @@ static struct
 {
 	long scenario;
 	boolean halo2;
-	/* (vehphys1: a Halo 3 level - its Warthog, Mongoose and Ghost on this force model, h2_vehphys1.inc) */
+	/* (a Halo 3 level - its Warthog, Mongoose and Ghost on this force model, h2_vehphys1.inc) */
 	boolean halo3;
 	struct
 	{
@@ -350,7 +350,7 @@ static struct h2vp_definition const *h2vp_definition_find_as(long definition_ind
 		h2vp.definitions[h2vp.definition_count++].physics = physics;
 	}
 	platform_log("h2 vehicle physics: %s: %s", tag_get_name(definition_index), physics ? "Halo 2's force model" : "the stand-in's");
-	/* (the audit's: its Halo 2 handling values as the level read them) */
+	/* (for checking: its Halo 2 handling values as the level read them) */
 	if (physics)
 	{
 		long g;
@@ -393,7 +393,7 @@ static struct h2vp_definition const *h2vp_definition_find_as(long definition_ind
 	return physics;
 }
 
-/* (vehphys1, tests: h3_gameplay.c's "vehload" / "vehlift", h2_spec_probe.c's
+/* (tests: h3_gameplay.c's "vehload" / "vehlift", h2_spec_probe.c's
 "vreset") a vehicle's force model state forgotten - its engine, gear,
 steering and wheels start again as a vehicle just boarded */
 void h2_vehicle_physics_forget(
@@ -410,10 +410,10 @@ void h2_vehicle_physics_forget(
 	vehphys1_forget(vehicle_index);
 }
 
-/* (vehphys2, audit M4) the force model's state goes with the game state: a checkpoint saved keeps a copy of every
+/* the force model's state goes with the game state: a checkpoint saved keeps a copy of every
 vehicle's slot (steering, sliding wheels, impact hold, the Ghost's ground, the engine), and a load of that checkpoint
 puts it back; any other load (a core load, a saved game from disk, another level's) starts every vehicle afresh as one
-just boarded. While a game's vehphys switch is off (HALO_H2_VEHPHYS1=0 / HALO_H3_VEHPHYS1=0) as B.2: nothing */
+just boarded. While a game's vehphys switch is off (HALO_H2_VEHPHYS1=0 / HALO_H3_VEHPHYS1=0): nothing */
 static struct
 {
 	boolean valid;
@@ -502,7 +502,7 @@ static struct h2vp_vehicle *h2vp_vehicle_get(long vehicle_index, struct h2vp_def
 	}
 	if (!create || free_slot == NONE)
 	{
-		/* (vehphys2, audit L6: said once) */
+		/* (said once) */
 		static boolean said;
 
 		if (create && !said)
@@ -604,7 +604,7 @@ static real h2vp_normalize2d(real *x, real *y)
 	return length;
 }
 
-/* (VPH-1) a value moved toward rates' maximum (direction > 0) or minimum
+/* a value moved toward rates' maximum (direction > 0) or minimum
 by its acceleration, its deceleration while it is on the other side */
 static void h2vp_rate_step(real *value, real const *rates, real direction)
 {
@@ -636,7 +636,7 @@ static void h2vp_rate_step(real *value, real const *rates, real direction)
 	}
 }
 
-/* (VPH-1) a value moved toward a bound, not past it */
+/* a value moved toward a bound, not past it */
 static void h2vp_approach(real *value, real const *rates, real bound)
 {
 	if (*value > bound)
@@ -653,7 +653,7 @@ static void h2vp_approach(real *value, real const *rates, real bound)
 	}
 }
 
-/* (VPH-1) a torque curve's torque at an engine angular velocity */
+/* a torque curve's torque at an engine angular velocity */
 static real h2vp_curve_torque(struct h2vp_definition const *d, float const *curve, real angular_velocity)
 {
 	real maximum = d->engine_maximum_angular_velocity;
@@ -684,14 +684,14 @@ static real h2vp_gear_ratio(struct h2vp_definition const *d, long gear)
 	return gear >= 0 && gear < d->gear_count ? d->gears[gear].ratio : 0.0f;
 }
 
-/* (VPH-1) braking: a moment after the brake (or the throttle against the
+/* braking: a moment after the brake (or the throttle against the
 motion) begins, or while the brake is held */
 static boolean h2vp_braking(struct h2vp_vehicle const *s, boolean brake_control)
 {
 	return s->brake_ticks && (s->brake_ticks * H2VP_DT < 0.5f || brake_control);
 }
 
-/* (VPH-1) the gear to shift to: neutral coasting slowly; a wheeled vehicle's
+/* the gear to shift to: neutral coasting slowly; a wheeled vehicle's
 (type 1) reverse or first gear as the throttle's direction, up and down at
 its engine's shift points; a tank's (type 0) as it is - its control's,
 h2vp_tank_controls */
@@ -740,7 +740,7 @@ static long h2vp_gear_choose(struct h2vp_vehicle *s, real throttle_input, boolea
 	return gear;
 }
 
-/* (VPH-1) the engine run a tick */
+/* the engine run a tick */
 static void h2vp_engine_update(struct h2vp_vehicle *s, real throttle_input, long new_gear, boolean brake_control)
 {
 	struct h2vp_definition const *d = s->definition;
@@ -801,7 +801,7 @@ static void h2vp_engine_update(struct h2vp_vehicle *s, real throttle_input, long
 		s->engine_angular_velocity *= 0.95f;
 }
 
-/* (VPH-1) the throttle's and steering's values, and the steering angle
+/* the throttle's and steering's values, and the steering angle
 slewed toward the eased angle to the driver's facing; the eased angle */
 static real h2vp_controls_update(struct h2vp_vehicle *s, struct vehicle_datum const *vehicle, real angle, boolean braking)
 {
@@ -818,7 +818,7 @@ static real h2vp_controls_update(struct h2vp_vehicle *s, struct vehicle_datum co
 	else
 	{
 		h2vp_approach(&s->speed, d->speed, (throttle < 0.0f ? d->speed[1] : d->speed[0]) * throttle);
-		/* (a tank's turn is its control's, VPH-1: h2vp_tank_controls) */
+		/* (a tank's turn is its control's: h2vp_tank_controls) */
 		if (d->control != 2)
 			h2vp_approach(&s->turn, d->slide, (steering < 0.0f ? d->slide[1] : d->slide[0]) * steering);
 	}
@@ -1022,7 +1022,7 @@ static boolean h2vp_friction(struct h2vp_vehicle *s, struct vehicle_datum const 
 					h2vp_add_scaled(&plane, n, -normal_velocity);
 					slip = plane;
 					/* (a tank's: its left points - even - and right - odd - at
-					their sides' speeds, VPH-1) */
+					their sides' speeds) */
 					if (powered)
 						h2vp_add_scaled(&slip, &direction, -((i & 1) ? right_wheel_speed : wheel_speed));
 					else
@@ -1031,7 +1031,7 @@ static boolean h2vp_friction(struct h2vp_vehicle *s, struct vehicle_datum const 
 					grip = d->ground_friction;
 					moving = d->ground_moving_friction;
 					threshold = f->moving_velocity_difference;
-					/* (VPH-1: the e-brake held, its points - the
+					/* (the e-brake held, its points - the
 					Warthog's rear wheels - locked, on their e-brake
 					friction, moving friction and its velocity difference) */
 					if (e_brake && TEST_FLAG(f->flags, _h2vp_friction_e_brake_bit))
@@ -1090,7 +1090,7 @@ static boolean h2vp_friction(struct h2vp_vehicle *s, struct vehicle_datum const 
 	return d->friction_count && step->gripping > (processed >> 1) && step->up.k > d->slope[1];
 }
 
-/* (VPH-1) the Ghost's controller: its forces and torques */
+/* the Ghost's controller: its forces and torques */
 static void h2vp_scout(struct h2vp_vehicle *s, struct vehicle_datum const *vehicle, struct h2vp_step *step, long vehicle_index,
 	real steering, boolean braking, real power)
 {
@@ -1256,7 +1256,7 @@ static void h2vp_scout(struct h2vp_vehicle *s, struct vehicle_datum const *vehic
 	step->angular_acceleration.k += alpha.k;
 }
 
-/* (VPH-1) a tank's control: the stick a direction in the world (turned by
+/* a tank's control: the stick a direction in the world (turned by
 the driver's facing, the camera's), the vehicle turning toward it - its
 turn the angle to it x the turn scale, at most 45 degrees, x the maximum
 turn (0x22C), slewed at its rates - and driving forward, or backward when
@@ -1266,7 +1266,7 @@ turned 130 degrees from the hull the axis lies 37 degrees toward it, so
 the stick pushed that way still drives forward, turning; backward only
 from about 142 degrees), the gear the control's own, 1 forward or 0
 reverse, while the stick is pushed (the gear chooser shifts a wheeled
-vehicle's gears, VPH-1's "type 1", never a tank's); the stick's push its
+vehicle's gears, "type 1", never a tank's); the stick's push its
 throttle, signed by the gear */
 static real h2vp_tank_controls(struct h2vp_vehicle *s, struct vehicle_datum const *vehicle, struct h2vp_step const *step)
 {
@@ -1304,7 +1304,7 @@ static real h2vp_tank_controls(struct h2vp_vehicle *s, struct vehicle_datum cons
 	return MIN(magnitude, 1.0f) * (s->gear == 0 ? -1.0f : 1.0f);
 }
 
-/* (VPH-1) the acceleration taking velocity to target in a tick, at most
+/* the acceleration taking velocity to target in a tick, at most
 limit, or aligned_limit for the part along target */
 static void h2vp_seek(real_vector3d *acceleration, real_vector3d const *target, real_vector3d const *velocity, real aligned_limit, real limit)
 {
@@ -1323,7 +1323,7 @@ static void h2vp_seek(real_vector3d *acceleration, real_vector3d const *target, 
 		h2vp_scale(acceleration, length_squared > 0.0f ? maximum / (real)sqrt(length_squared) : 0.0f);
 }
 
-/* (VPH-2) how far through its trick the fighter is: eased out for a roll,
+/* how far through its trick the fighter is: eased out for a roll,
 in for a loop; 0 none */
 static real h2vp_trick_fraction(struct h2vp_vehicle const *s)
 {
@@ -1338,7 +1338,7 @@ static real h2vp_trick_fraction(struct h2vp_vehicle const *s)
 	return fraction * fraction;
 }
 
-/* (VPH-2) the trick the fighter's controls ask for: the brake held and the
+/* the trick the fighter's controls ask for: the brake held and the
 stick pushed far - back (144..216 degrees) a loop, else a roll to that
 side; none */
 static unsigned char h2vp_trick_asked(struct vehicle_datum const *vehicle, boolean brake_control)
@@ -1368,7 +1368,7 @@ static void h2vp_rotate(real_vector3d *v, real_vector3d const *axis, real angle)
 	*v = out;
 }
 
-/* (VPH-2) the fighter - the Banshee: a trick the controls start, a push
+/* the fighter - the Banshee: a trick the controls start, a push
 toward its speed along its facing (faster diving, with its boost), its
 strafe, lift against its gravity with speed, and a turn toward its aim,
 level, banked into its turns and strafe, its trick's roll or loop */
@@ -1398,7 +1398,7 @@ static void h2vp_fighter(struct h2vp_vehicle *s, struct vehicle_datum const *veh
 	if (s->trick_ticks < 0xFE)
 		s->trick_ticks++;
 
-	/* (VPH-2: its facing - its aim, held level) */
+	/* (its facing - its aim, held level) */
 	aim = vehicle->unit.desired_aiming_vector;
 	if (h2vp_normalize(&aim) <= 0.0f)
 		aim = step->forward;
@@ -1631,12 +1631,12 @@ static void h2vp_point_impulse(long vehicle_index, real_point3d const *at, real_
 	add_vectors3d(&vehicle->object.angular_velocity, &turn, &vehicle->object.angular_velocity);
 }
 
-/* (vehphys1: this round's handling of the Warthog, Mongoose and Ghost, from the specs) */
+/* (the Halo 3 handling of the Warthog, Mongoose and Ghost, from measurements) */
 #include "h2_vehphys1.inc"
 
 /* ---------- public code */
 
-/* (vehphys1, tests: h3_gameplay.c's vehicle trace) the last update's wheels or pads touching the ground and whether
+/* (tests: h3_gameplay.c's vehicle trace) the last update's wheels or pads touching the ground and whether
 its hull touched (hull x 100 + points); -1 not a force model vehicle */
 long h2_vehicle_physics_contacts(
 	long vehicle_index)
@@ -1666,14 +1666,14 @@ boolean h2_vehicle_physics_update(
 	unsigned long passive = 0, touching_mask = 0;
 	long driver = vehicle->unit.driver_object_index, i;
 	real_vector3d force, torque, last_angular_velocity;
-	/* (vehphys1: this round's kind, its velocities before the physics' step) */
+	/* (the Halo 3 handling's kind, its velocities before the physics' step) */
 	int vp1 = VP1_NONE;
 	real_vector3d vp1_before_velocity, vp1_before_angular;
 
 	if (!d)
 		return FALSE;
 	vp1 = vp1_ai_driven(vehicle_index) ? VP1_NONE : vp1_kind(vehicle->definition_index, d);
-	/* (vehphys2, audit L2: on a Halo 3 level only this round's vehicles are the force model's - a name that matched with
+	/* (on a Halo 3 level only the Halo 3 handling's vehicles are the force model's - a name that matched with
 	the wrong type stays on the engine's jeep, not Halo 2's model) */
 	if (h2vp.halo3 && vp1 == VP1_NONE)
 		return FALSE;
@@ -1759,7 +1759,7 @@ boolean h2_vehicle_physics_update(
 
 	/* (the controls: the jump button the brake, as the stand-in's) */
 	brake_control = TEST_FLAG(vehicle->unit.control_flags, _unit_control_jump_bit) != 0;
-	/* (VPH-2: a fighter's throttle is at least the fighter throttle, 0.4:
+	/* (a fighter's throttle is at least the fighter throttle, 0.4:
 	the stick let go or pulled back still flies the Banshee
 	forward at 0.4 of its maximum forward speed - it neither stops nor backs
 	up -, a push past it flies it faster, to its 4.5 wu/s, and its boost
@@ -1780,7 +1780,7 @@ boolean h2_vehicle_physics_update(
 	/* (the log's: what changed its velocity since the last tick's end) */
 	vector_from_points3d((real_point3d *)&s->last_velocity, (real_point3d *)&vehicle->object.translational_velocity, &s->outside_change);
 
-	/* (VPH-1: the body) */
+	/* (the body) */
 	csmemset(&step, 0, sizeof(step));
 	step.forward = vehicle->object.forward;
 	step.up = vehicle->object.up;
@@ -1811,7 +1811,7 @@ boolean h2_vehicle_physics_update(
 
 	if (d->type == H2VP_VEHICLE_TYPE_JEEP)
 	{
-		/* (VPH-1: the brake's ticks - the brake, or the throttle against
+		/* (the brake's ticks - the brake, or the throttle against
 		the motion past 1 wu/s) */
 		boolean counting = brake_control;
 
@@ -1823,11 +1823,11 @@ boolean h2_vehicle_physics_update(
 		}
 		s->brake_ticks = counting ? (unsigned char)MIN(s->brake_ticks + 1, 0xFE) : 0;
 	}
-	/* (VPH-1: braking - the brake, or the throttle against the
+	/* (braking - the brake, or the throttle against the
 	speed when the vehicle says so - and the steering) */
 	braking = brake_control || (TEST_FLAG(d->vehicle_flags, 4) &&
 		((throttle > 0.0f && s->speed < 0.0f) || (throttle < 0.0f && s->speed > 0.0f)));
-	/* (a fighter brakes but while it does a trick or boosts, VPH-1) */
+	/* (a fighter brakes but while it does a trick or boosts) */
 	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && (h2vp_trick_fraction(s) > 0.0f || h2_vehicle_boost_scale(vehicle_index) > 1.0f))
 		braking = FALSE;
 	if (vp1 == VP1_NONE)
@@ -1835,7 +1835,7 @@ boolean h2_vehicle_physics_update(
 
 	if (vp1 != VP1_NONE && d->type == H2VP_VEHICLE_TYPE_JEEP)
 	{
-		/* (vehphys1: steering, tyres, springs and drive from the specs; no parking brake of the force model's) */
+		/* (Halo 3 handling: steering, tyres, springs and drive as measured; no parking brake of the force model's) */
 		h2vp_wheel_log = FALSE;
 		grips = vp1_jeep(s, vehicle, &step, vehicle_index, vp1, brake_control, &wheel_speed);
 		s->e_brake = FALSE;
@@ -1844,7 +1844,7 @@ boolean h2_vehicle_physics_update(
 	}
 	else if (vp1 != VP1_NONE)
 	{
-		/* (vehphys1: the Ghost's controller from the specs, its lift the anti-gravity points') */
+		/* (Halo 3 handling: the Ghost's controller as measured, its lift the anti-gravity points') */
 		h2vp_wheel_log = FALSE;
 		step.steering = vp1_camera_angle(vehicle, &step);
 		vp1_ghost(s, vehicle, &step, vehicle_index, braking);
@@ -1852,7 +1852,7 @@ boolean h2_vehicle_physics_update(
 	}
 	else if (d->type == H2VP_VEHICLE_TYPE_JEEP)
 	{
-		/* (VPH-1: the engine, the wheels' speed, the steering) */
+		/* (the engine, the wheels' speed, the steering) */
 		boolean locked = h2vp_braking(s, brake_control);
 
 		h2vp_wheel_log = getenv("HALO_H2_VEHICLE_LOG") && atoi(getenv("HALO_H2_VEHICLE_LOG")) >= 2 && (game_time_get() % 5) == 0 && driver != NONE;
@@ -1873,12 +1873,12 @@ boolean h2_vehicle_physics_update(
 			if (d->speed[1] > 0.5f && wheel_speed < -d->speed[1])
 				wheel_speed = -d->speed[1];
 		}
-		/* (VPH-1: the e-brake - a vehicle with one, its driver's crouch:
+		/* (the e-brake - a vehicle with one, its driver's crouch:
 		the left trigger, Left Shift or Ctrl, the Vita's L as the boost) */
 		s->e_brake = TEST_FLAG(d->vehicle_flags, 17) && driver != NONE &&
 			TEST_FLAG(vehicle->unit.control_flags, _unit_control_crouch_modifier_bit) && !getenv("HALO_H2_NO_EBRAKE");
 		grips = h2vp_friction(s, vehicle, &step, vehicle_index, wheel_speed, wheel_speed, locked, s->e_brake);
-		/* (VPH-1: the parking brake, after 0.45 s idle and slow) */
+		/* (the parking brake, after 0.45 s idle and slow) */
 		if (s->idle_ticks > 14 && (driver == NONE || h2vp_dot(&step.velocity, &step.velocity) < 3.0625f))
 			brake = PIN((s->idle_ticks * H2VP_DT - 0.45f) * 1.25f, 0.0f, 1.0f);
 		if (!grips)
@@ -1887,7 +1887,7 @@ boolean h2_vehicle_physics_update(
 	}
 	else if (d->type == H2VP_VEHICLE_TYPE_TANK)
 	{
-		/* (VPH-1: the engine by the stick's push, each side's points at
+		/* (the engine by the stick's push, each side's points at
 		the wheel speed less or more by the turn: a pivot turning in place) */
 		real drive = h2vp_tank_controls(s, vehicle, &step), turn, torque, left, right;
 
@@ -1956,7 +1956,7 @@ boolean h2_vehicle_physics_update(
 		landed. HALO_H2_COM_FREEFALL=1: none while no pad or wheel touches (a
 		vehicle with neither - the Scarab, turrets - as before); OFF by default
 		for now: it moves 08b's FAST run onto a path whose Tartarus fight never
-		completes a cycle (h2audit-runs NOTES), to be understood first) */
+		completes a cycle, to be understood first) */
 		if (d->has_center_of_mass && !d->weight_at_body &&
 			(!HALO_ENV_ONCE("HALO_H2_COM_FREEFALL") || step.touching_friction > 0 || step.touching_antigrav > 0 ||
 			(d->friction_count == 0 && d->antigrav_count == 0)))
@@ -2035,7 +2035,7 @@ boolean h2_vehicle_physics_update(
 	off its velocities; a rigid hull's is its solver's) */
 	if (!rigid_hull && vp1 != VP1_NONE)
 	{
-		/* (vehphys1, VP-8: no linear damping - the speed is kept in the air, the ground's losses are the tyres'; the
+		/* (Halo 3 handling: no linear damping - the speed is kept in the air, the ground's losses are the tyres'; the
 		body's angular damping only while it touches: in the air the spin is kept) */
 		if (step.touching_friction || step.touching_antigrav)
 			h2vp_scale(&vehicle->object.angular_velocity, (real)exp(-vp1_angular_damping(d) * H2VP_DT));
@@ -2048,7 +2048,7 @@ boolean h2_vehicle_physics_update(
 		h2vp_scale(&vehicle->object.angular_velocity, angular);
 	}
 
-	/* (VPH-1: the brake takes velocity off, at most 270 wu/s^2 level and
+	/* (the brake takes velocity off, at most 270 wu/s^2 level and
 	18 rad/s^2) */
 	if (brake > 0.0f)
 	{
@@ -2067,7 +2067,7 @@ boolean h2_vehicle_physics_update(
 		add_vectors3d(&vehicle->object.angular_velocity, &angular, &vehicle->object.angular_velocity);
 	}
 
-	/* (VPH-7: a flying vehicle with power is held inside the level's
+	/* (a flying vehicle with power is held inside the level's
 	vehicle floor and ceiling, a soft spring of 6 a second, its vertical
 	speed damped 0.3 a second) */
 	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && power > 0.0f && global_structure_bsp_get())
@@ -2087,7 +2087,7 @@ boolean h2_vehicle_physics_update(
 		boolean pushed = fabs(throttle) > 0.001f;
 		unsigned long all_lifted = (1UL << d->friction_count) - 1;
 
-		/* (VPH-1: the engine's load; no upshift timing in the air. A tank's
+		/* (the engine's load; no upshift timing in the air. A tank's
 		twelve powered points' reaction, a tick's, swung its engine between
 		its limits each tick at this engine's one step a tick - Havok's
 		solver steps finer -: eased, a quarter of the new each tick) */
@@ -2099,7 +2099,7 @@ boolean h2_vehicle_physics_update(
 			s->drive_reaction = step.reaction * body_mass;
 		if (!step.touching_friction)
 			s->upshift_ticks = 0;
-		/* (VPH-1: the idle ticks) */
+		/* (the idle ticks) */
 		if ((!pushed || h2vp_braking(s, brake_control)) && s->contact_flags != all_lifted &&
 			(driver == NONE || h2vp_dot(&step.velocity, &step.velocity) <= 3.0625f))
 		{
@@ -2114,7 +2114,7 @@ boolean h2_vehicle_physics_update(
 	}
 	else
 	{
-		/* (VPH-1: the ground - the pads touching, upright -, slewed; a
+		/* (the ground - the pads touching, upright -, slewed; a
 		fighter has none) */
 		real grounded = d->antigrav_count > 0 ? PIN((real)step.touching_antigrav / (real)d->antigrav_count * MAX(step.up.k, 0.4f), 0.0f, 1.0f) : 0.0f;
 
@@ -2128,7 +2128,7 @@ boolean h2_vehicle_physics_update(
 		vehicle->vehicle.speed = vp1 != VP1_NONE ? h2vp_dot(&vehicle->object.translational_velocity, &vehicle->object.forward) : s->speed / TICKS_PER_SECOND;
 	}
 
-	/* (VPH-1: ticks off the ground, touching anything - the model's points
+	/* (ticks off the ground, touching anything - the model's points
 	or the hull -, upside down and touching) */
 	{
 		boolean hull = FALSE;
@@ -2171,21 +2171,21 @@ boolean h2_vehicle_physics_update(
 		s->touching = s->touching || hull;
 		s->vp1_contacts = (unsigned char)MIN(step.touching_friction + step.touching_antigrav, 0xFF);
 		s->vp1_hull = hull ? 1 : 0;
-		/* (vehphys1, VP-12a: an impact keeps no rebound, gains no tumbling spin) */
+		/* (Halo 3 handling: an impact keeps no rebound, gains no tumbling spin) */
 		if (vp1 != VP1_NONE && !rigid_hull)
 			vp1_impact(s, vehicle, &vp1_before_velocity, &vp1_before_angular, hull);
 	}
 	s->gripping = step.gripping;
 	s->sliding = step.sliding;
 	{
-		/* (Halo 3 builder round 2: a driven Halo 3 vehicle's speed and turn
-		held to the spec's measured curve; nothing on a Halo 2 level) */
+		/* (a driven Halo 3 vehicle's speed and turn
+		held to the measured curve; nothing on a Halo 2 level) */
 		void h3_spec_vehicle_govern(long vehicle_index, boolean grounded);
 
 		h3_spec_vehicle_govern(vehicle_index, step.touching_friction || step.touching_antigrav || s->hull_points > 0);
 	}
 	{
-		/* (h2-build4: a player's driving held to the measured caps, spec h2/vehicles.md V-1, V-3, V-4 - h2_spec_play.c) */
+		/* (a player's driving held to the measured caps - h2_spec_play.c) */
 		void h2_spec_vehicle_cap(long vehicle_index, boolean grounded);
 
 		h2_spec_vehicle_cap(vehicle_index, step.touching_friction || step.touching_antigrav || s->hull_points > 0);
@@ -2297,7 +2297,7 @@ int h2_vehicle_physics_rider_turnover(
 /* (units.c, each unit's update) a vehicle whose aim turns only so far aims no
 further from its forward, whoever sits in it, a player or an actor: its
 desired and actual aiming turned back within its yaw and pitch limits, as
-Halo 2's unit clamps its aim to its aim screen (VPH-4); the looking vector
+Halo 2's unit clamps its aim to its aim screen; the looking vector
 stays free */
 void h2_vehicle_seat_aim_limits(
 	long unit_index)
@@ -2386,7 +2386,7 @@ void h2_vehicle_seat_view_limits(
 
 /* (h2_vehicle_wrecks.c, as a vehicle dies, on the machine that runs the
 game) its death's push: Halo 2's destroyed response's transition effect's
-acceleration, as Halo 2's effects give it their object (VPH-5):
+acceleration, as Halo 2's effects give it their object:
 the location's direction (the marker's forward) turned by an angle between
 the acceleration's inner and outer cone angles, as the tag has them, about
 an axis square to it picked at random (random_vector_in_cone: the angle
@@ -2395,8 +2395,8 @@ to 180 turn it every way), times the acceleration and the vehicle's
 acceleration scale (the Warthog 2 x 0.75, the Ghost 3 x 1, the Scorpion
 -30 x 0.1), taken as that velocity change (a second's) at the marker - the
 body thrown and turned about its centre of mass by where the marker is.
-"it didn't jump around in the air the way it does in Halo 2", the owner's
-play tests (Oct 25, Oct 27): the push was along the marker alone, the
+"it didn't jump around in the air the way it does in Halo 2", from
+playtests (Oct 25, Oct 27): the push was along the marker alone, the
 Ghost's backward and flat. HALO_H2_DEATH_PUSH_NO_SCOUT leaves the Ghost's
 out. FALSE: none (HALO_H2_NO_DEATH_PUSH) */
 boolean h2_vehicle_physics_death_push(
@@ -2472,9 +2472,9 @@ boolean h2_vehicle_physics_death_push(
 node it struck is one of its Halo 2 child object's - the Scorpion's cannon,
 the Warthog's turret - and its damage info does not take body damage for
 its children (flag 1): Halo 2 deals such a hit to the child alone
-(VPH-6: a parent's body only for a child's hit when it takes body damage
+(a parent's body only for a child's hit when it takes body damage
 for children; the turrets cannot die from damage), and passes it on to the
-child's riders alone (DMG-6, h2_damage.c) */
+child's riders alone (h2_damage.c) */
 boolean h2_vehicle_physics_child_part(
 	long vehicle_index,
 	short node_index)
@@ -2509,7 +2509,7 @@ boolean h2_vehicle_physics_child_part(
 }
 
 /* (damage.c) an impulse (a velocity, a tick's) on a Halo 2 force model's
-vehicle (VPH-8): its gravity scale's, and a jeep with more than half its
+vehicle: its gravity scale's, and a jeep with more than half its
 wheels not gripping takes 45% of the part along its floor of a push into
 the ground; given to its body at the damage's origin (its velocity and its
 turn, the body's inertia's: a point impulse). FALSE: not such a
@@ -2559,7 +2559,7 @@ boolean h2_vehicle_physics_impulse(
 }
 
 /* (units.c) a rider getting in (entering TRUE: or boarding) or out of a
-Halo 2 force model's vehicle pushes it down at the rider (VPH-9): a
+Halo 2 force model's vehicle pushes it down at the rider: a
 velocity of the rider's mass over the vehicle's x dt x gravity x the
 vehicle's seat entrance or exit scale, at the rider's place */
 void h2_vehicle_physics_rider_push(

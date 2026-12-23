@@ -55,6 +55,30 @@ static int line_important(char const *text, int length)
 	return 0;
 }
 
+/* the retail game's lines that every run writes and that say nothing
+about a halt (the Xbox's network link, its cache file and its z:\last*
+files looked for and not there, its own notes): left out of the
+screen's lines, the log keeps them */
+static int line_noise(char const *text, int length)
+{
+	static char const *const parts[] =
+	{
+		"xbox ethernet link is ",
+		"read map file 'd:\\cachebeta.map'",
+		"'z:\\last",
+		"begining filesystem checks",
+		"glowy halo gravy",
+	};
+	int index;
+
+	for (index = 0; index < (int)(sizeof(parts) / sizeof(parts[0])); index++)
+	{
+		if (contains(text, length, parts[index]))
+			return 1;
+	}
+	return 0;
+}
+
 /* a debug.txt line's "11.17.26 14:02:33  " left off */
 static int date_length(char const *text, int length)
 {
@@ -113,7 +137,8 @@ void halt_facts_log_lines(struct halt_facts *facts, char const *text, int length
 			continue;
 		/* (debug.txt's own header, written atop each run's lines) */
 		if (starts_with(text + start + skip, line_length - skip, "reference ") ||
-			starts_with(text + start + skip, line_length - skip, "halobeta xbox"))
+			starts_with(text + start + skip, line_length - skip, "halobeta xbox") ||
+			line_noise(text + start + skip, line_length - skip))
 		{
 			continue;
 		}

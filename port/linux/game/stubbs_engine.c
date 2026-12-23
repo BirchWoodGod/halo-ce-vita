@@ -47,6 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "effects.h"
 #include "projectiles.h"
 #include "tag_files.h"
+#include "saved games/game_state.h"
+#include "game/game.h"
 #include "stubbs_mode.h"
 #include "stubbs_engine.h"
 #include "content_bytes.h"
@@ -135,9 +137,6 @@ struct stubbs_local_player
 	long hand_unit_index;
 	short thrown_attack;
 	long possessed_unit_index;
-	boolean hand_button_down;
-	/* the attack buttons held last tick (unit control flags) */
-	unsigned long attack_buttons_down;
 	/* a throw begun: its attack (NONE for none), the unit throwing and the
 	ticks until the object leaves */
 	short throw_attack;
@@ -147,13 +146,43 @@ struct stubbs_local_player
 	long grenade_index;
 };
 
+/* a local player's buttons held at his last input (the hand's, and the
+attack buttons among the unit control flags): the pad's state, not the
+game's, so not in the game state */
+struct stubbs_local_input
+{
+	boolean hand_button_down;
+	unsigned long attack_buttons_down;
+	/* what he pressed since the last tick, and where his stick is: read
+	each frame, acted on once a tick (stubbs_engine_update), so a throw's
+	timing and the head's steering are the same at any frame rate */
+	boolean hand_pressed;
+	unsigned long attack_pressed;
+	real_vector2d throttle;
+};
+
+/* what a checkpoint or a saved game must bring back: every unit's special
+attack counts (the scripts lock an attack by setting its count to none)
+and each local player's body, hand and throw. In the game state, Stubbs
+mode only (stubbs_engine_state_initialize) */
+struct stubbs_engine_state
+{
+	struct stubbs_unit_count unit_counts[MAXIMUM_STUBBS_UNIT_COUNTS];
+	struct stubbs_local_player local_players[MAXIMUM_STUBBS_LOCAL_PLAYERS];
+};
+typedef char stubbs_engine_state_size_assert[!(sizeof(struct stubbs_engine_state) & 3) ? 1 : -1];
+
 /* ---------- globals */
 
 static struct stubbs_unit_definition stubbs_unit_definitions[MAXIMUM_STUBBS_UNIT_DEFINITIONS];
 static short stubbs_unit_definition_count;
 static boolean stubbs_unit_definitions_noted;
-static struct stubbs_unit_count stubbs_unit_counts[MAXIMUM_STUBBS_UNIT_COUNTS];
-static struct stubbs_local_player stubbs_local_players[MAXIMUM_STUBBS_LOCAL_PLAYERS];
+/* (the game state's, once the game has made it; until then, and in a build
+that never does, the lists outside it) */
+static struct stubbs_engine_state stubbs_engine_state_outside;
+static struct stubbs_unit_count *stubbs_unit_counts = stubbs_engine_state_outside.unit_counts;
+static struct stubbs_local_player *stubbs_local_players = stubbs_engine_state_outside.local_players;
+static struct stubbs_local_input stubbs_local_inputs[MAXIMUM_STUBBS_LOCAL_PLAYERS];
 /* every biped definition noted at the map's load (already rewritten in
 Halo's layout), and the thrown bipeds a player will drive */
 static struct
@@ -331,7 +360,7 @@ static void stubbs_hand_on_arm(
 		on_arm);
 }
 
-static short stubbs_unit_play_class_animation(long unit_index, short slot);
+#define stubbs_unit_play_class_animation stubbs_engine_unit_play_class_animation
 
 static void stubbs_hand_return(
 	short local_player_index,
@@ -524,7 +553,7 @@ static void stubbs_driven_biped_add(
 puts Stubbs's attacks in slots Halo's bipeds have but never play on their
 own), played over his legs as unit_animation_start_action plays its own:
 the ticks to its key frame, or NONE when the unit has no such animation */
-static short stubbs_unit_play_class_animation(
+short stubbs_engine_unit_play_class_animation(
 	long unit_index,
 	short slot)
 {
@@ -588,9 +617,10 @@ static void stubbs_attack_origin(
 }
 
 /* A with Stubbs's body: his flatulence, its ready effect (the gas and its
-blast) on him, his attack-0 over his legs */
+blast) on him, his attack-0 over his legs (animated) */
 static boolean stubbs_flatulence(
-	long unit_index)
+	long unit_index,
+	boolean animated)
 {
 	struct stubbs_special_attack const *attack = stubbs_unit_special_attack_get(unit_index,
 		_stubbs_special_attack_flatulence);
@@ -601,23 +631,27 @@ static boolean stubbs_flatulence(
 	stubbs_engine_special_attack_set_count(unit_index, _stubbs_special_attack_flatulence,
 		(short)(count - attack->cost));
 	stubbs_effect_new_on_unit(attack->ready_effect_index, unit_index);
-	stubbs_unit_play_class_animation(unit_index, _unit_weapon_class_animation_melee_continuous);
+	if (animated)
+		stubbs_unit_play_class_animation(unit_index, _unit_weapon_class_animation_melee_continuous);
 	stubbs_mode_log("flatulence");
 	return TRUE;
 }
 
 /* the gut grenade or the head begun: his throw plays, the ready effect,
-and the object leaves at the throw's key frame (stubbs_attack_throw) */
+and the object leaves at the throw's key frame (stubbs_attack_throw). Not
+animated (a script's unit_special_attack): no throw played, and the caller
+has it leave at once */
 static boolean stubbs_attack_begin(
 	short local_player_index,
 	long unit_index,
-	short special_attack)
+	short special_attack,
+	boolean animated)
 {
 	struct stubbs_local_player *local = &stubbs_local_players[local_player_index];
 	struct stubbs_special_attack const *attack = stubbs_unit_special_attack_get(unit_index, special_attack);
 	struct unit_datum *unit = unit_get(unit_index);
 	unsigned long group = special_attack == _stubbs_special_attack_head ? 'vehi' : 'proj';
-	short ticks;
+	short ticks = 0;
 
 	if (!attack || attack->object_group != group || attack->object_definition_index == NONE ||
 		local->throw_attack != NONE || unit->object.parent_object_index != NONE || !stubbs_unit_alive(unit_index))
@@ -626,12 +660,17 @@ static boolean stubbs_attack_begin(
 	}
 	if (attack->cost <= 0 || stubbs_engine_special_attack_get_count(unit_index, special_attack) < attack->cost)
 		return FALSE;
-	ticks = stubbs_unit_play_class_animation(unit_index, special_attack == _stubbs_special_attack_head ?
-		_unit_weapon_class_animation_drop : _unit_weapon_class_animation_throw_grenade);
+	if (animated)
+	{
+		ticks = stubbs_unit_play_class_animation(unit_index, special_attack == _stubbs_special_attack_head ?
+			_unit_weapon_class_animation_drop : _unit_weapon_class_animation_throw_grenade);
+	}
 	stubbs_effect_new_on_unit(attack->ready_effect_index, unit_index);
 	local->throw_attack = special_attack;
 	local->throw_ticks = ticks > 0 ? ticks : STUBBS_THROW_DEFAULT_TICKS;
 	local->throw_unit_index = unit_index;
+	stubbs_mode_log("special attack %d begun at tick %ld: it leaves in %d ticks", special_attack,
+		(long)game_time_get(), (int)local->throw_ticks);
 	return TRUE;
 }
 
@@ -708,7 +747,8 @@ static void stubbs_attack_throw(
 		stubbs_attack_region_shown(unit_index, attack->region_name, FALSE);
 		players_set_local_player_unit(local_player_index, object_index);
 		player_control_set_facing(local_player_index, &forward);
-		stubbs_mode_log("the head rolled (%s)", tag_get_name(attack->object_definition_index));
+		stubbs_mode_log("the head rolled at tick %ld (%s)", (long)game_time_get(),
+			tag_get_name(attack->object_definition_index));
 	}
 	else
 	{
@@ -716,7 +756,8 @@ static void stubbs_attack_throw(
 		object_get(object_index)->object.translational_velocity = placement.translational_velocity;
 		local->origin_unit_index = unit_index;
 		local->grenade_index = object_index;
-		stubbs_mode_log("a gut grenade thrown (%s)", tag_get_name(attack->object_definition_index));
+		stubbs_mode_log("a gut grenade thrown at tick %ld (%s)", (long)game_time_get(),
+			tag_get_name(attack->object_definition_index));
 	}
 }
 
@@ -819,11 +860,11 @@ void stubbs_engine_note_unit_definition(
 	if (!stubbs_unit_definitions_noted)
 	{
 		/* (stubbs_mode.c converts a map's tags once, at its load: the last
-		map's units and players are gone) */
+		map's units are gone. Its players and counts go with the game state:
+		stubbs_engine_state_initialize_for_new_map) */
 		stubbs_unit_definition_count = 0;
 		stubbs_biped_noted_count = 0;
 		stubbs_driven_biped_count = 0;
-		stubbs_engine_forget_players();
 	}
 	stubbs_unit_definitions_noted = TRUE;
 	{
@@ -892,6 +933,30 @@ void stubbs_engine_note_unit_definition(
 	stubbs_mode_log("unit tag %08lX has %ld special attacks", (unsigned long)noted->definition_index, count);
 }
 
+void stubbs_engine_state_initialize(
+	void)
+{
+	struct stubbs_engine_state *state;
+
+	if (!stubbs_mode_active())
+		return;
+	state = game_state_malloc("stubbs special attacks", "state", sizeof(*state));
+	stubbs_unit_counts = state->unit_counts;
+	stubbs_local_players = state->local_players;
+	stubbs_engine_state_initialize_for_new_map();
+	stubbs_mode_log("the special attack counts and the players' hands: in the game state");
+}
+
+void stubbs_engine_state_initialize_for_new_map(
+	void)
+{
+	/* (a new game of a map: nobody has thrown anything, and every unit's
+	counts are its definition's until a script or a throw changes them. A
+	saved game loaded puts its own back over this) */
+	stubbs_engine_forget_players();
+	csmemset(stubbs_local_inputs, 0, sizeof(stubbs_local_inputs));
+}
+
 void stubbs_engine_tags_new_map(void)
 {
 	/* (the map's tags noted afresh: stubbs_mode_convert_tags) */
@@ -905,23 +970,48 @@ void stubbs_engine_player_input(
 	unsigned long *unit_control_flags,
 	real_vector2d const *throttle)
 {
-	struct stubbs_local_player *local;
+	struct stubbs_local_input *held;
 	long player_index;
-	long unit_index;
-	boolean hand_pressed;
 	unsigned long attack_buttons = *unit_control_flags &
 		(FLAG(_unit_control_jump_bit) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_integrated_light_bit));
-	unsigned long attack_pressed;
 
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_STUBBS_LOCAL_PLAYERS)
 		return;
-	local = &stubbs_local_players[local_player_index];
-	hand_pressed = (*player_control_flags & hand_button) && !local->hand_button_down;
-	local->hand_button_down = (*player_control_flags & hand_button) != 0;
+	/* (a frame only notes the presses; the tick acts on them) */
+	held = &stubbs_local_inputs[local_player_index];
+	if ((*player_control_flags & hand_button) && !held->hand_button_down)
+		held->hand_pressed = TRUE;
+	held->hand_button_down = (*player_control_flags & hand_button) != 0;
 	*player_control_flags &= ~hand_button;
-	attack_pressed = attack_buttons & ~local->attack_buttons_down;
-	local->attack_buttons_down = attack_buttons;
+	held->attack_pressed |= attack_buttons & ~held->attack_buttons_down;
+	held->attack_buttons_down = attack_buttons;
+	if (throttle)
+		held->throttle = *throttle;
+	else
+		held->throttle.i = held->throttle.j = 0.f;
 
+	/* (A is his flatulence, never a jump, in a body that has it) */
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index != NONE && player_get(player_index)->unit_index != NONE &&
+		stubbs_unit_special_attack_get(player_get(player_index)->unit_index, _stubbs_special_attack_flatulence))
+	{
+		*unit_control_flags &= ~FLAG(_unit_control_jump_bit);
+	}
+}
+
+/* a local player's tick: what he pressed since the last one */
+static void stubbs_engine_player_update(
+	short local_player_index)
+{
+	struct stubbs_local_player *local = &stubbs_local_players[local_player_index];
+	struct stubbs_local_input *held = &stubbs_local_inputs[local_player_index];
+	boolean hand_pressed = held->hand_pressed;
+	unsigned long attack_pressed = held->attack_pressed;
+	long player_index;
+	long unit_index;
+
+	held->hand_pressed = FALSE;
+	held->attack_pressed = 0;
 	player_index = local_player_get_player_index(local_player_index);
 	if (player_index == NONE)
 		return;
@@ -955,15 +1045,12 @@ void stubbs_engine_player_input(
 	if (unit_index == NONE)
 		return;
 
-	/* (A is his flatulence, never a jump, in a body that has it) */
-	if (stubbs_unit_special_attack_get(unit_index, _stubbs_special_attack_flatulence))
-		*unit_control_flags &= ~FLAG(_unit_control_jump_bit);
 	if (local->hand_unit_index == NONE)
 	{
 		if (hand_pressed)
 			stubbs_hand_throw(local_player_index, unit_index);
 		else if (TEST_FLAG(attack_pressed, _unit_control_jump_bit))
-			stubbs_flatulence(unit_index);
+			stubbs_flatulence(unit_index, TRUE);
 		else if (TEST_FLAG(attack_pressed, _unit_control_throw_grenade_bit))
 		{
 			/* (again with one out: it goes off) */
@@ -974,16 +1061,16 @@ void stubbs_engine_player_input(
 				stubbs_mode_log("the gut grenade set off");
 			}
 			else
-				stubbs_attack_begin(local_player_index, unit_index, _stubbs_special_attack_gut_grenade);
+				stubbs_attack_begin(local_player_index, unit_index, _stubbs_special_attack_gut_grenade, TRUE);
 		}
 		else if (TEST_FLAG(attack_pressed, _unit_control_integrated_light_bit))
-			stubbs_attack_begin(local_player_index, unit_index, _stubbs_special_attack_head);
+			stubbs_attack_begin(local_player_index, unit_index, _stubbs_special_attack_head, TRUE);
 		return;
 	}
 	if (local->thrown_attack == _stubbs_special_attack_head)
 	{
 		if (unit_index == local->hand_unit_index)
-			stubbs_head_roll(local_player_index, unit_index, throttle);
+			stubbs_head_roll(local_player_index, unit_index, &held->throttle);
 		/* white or left trigger with the head rolling: it blows up (its
 		death brings the player home, stubbs_engine_player_unit_died) */
 		if (unit_index == local->hand_unit_index && stubbs_unit_alive(unit_index) &&
@@ -997,6 +1084,17 @@ void stubbs_engine_player_input(
 	/* black with the hand out, or with a body it rides: the hand home */
 	if (hand_pressed && (unit_index == local->hand_unit_index || unit_index == local->possessed_unit_index))
 		stubbs_hand_return(local_player_index, TRUE);
+}
+
+void stubbs_engine_update(
+	void)
+{
+	short local_player_index;
+
+	if (!stubbs_mode_active())
+		return;
+	for (local_player_index = 0; local_player_index < MAXIMUM_STUBBS_LOCAL_PLAYERS; local_player_index++)
+		stubbs_engine_player_update(local_player_index);
 }
 
 boolean stubbs_engine_player_unit_died(
@@ -1048,24 +1146,44 @@ long stubbs_engine_player_origin_unit(
 
 boolean stubbs_engine_special_attack(
 	long unit_index,
-	short special_attack)
+	short special_attack,
+	boolean animated)
 {
 	short local_player_index = stubbs_local_player_from_unit(unit_index);
 	struct unit_datum *unit = unit_try_and_get(unit_index);
-	short index;
+	struct stubbs_special_attack const *attack = stubbs_unit_special_attack_get(unit_index, special_attack);
+	struct stubbs_local_player *local;
 
-	if (!unit)
+	if (!unit || !attack)
 		return FALSE;
 	if (local_player_index == NONE && unit->unit.player_index != NONE)
 		local_player_index = player_get(unit->unit.player_index)->local_player_index;
-	if (special_attack != _stubbs_special_attack_hand || local_player_index == NONE)
-		return FALSE;
-	for (index = 0; index < MAXIMUM_STUBBS_LOCAL_PLAYERS; index++)
+	/* (a script's attack is not held back by the count: a unit with fewer
+	than one use takes is given that many, and the use takes them) */
+	if (attack->cost > 0 && stubbs_engine_special_attack_get_count(unit_index, special_attack) < attack->cost)
+		stubbs_engine_special_attack_set_count(unit_index, special_attack, attack->cost);
+	if (special_attack == _stubbs_special_attack_flatulence)
+		return stubbs_flatulence(unit_index, animated);
+	/* (the thrown ones are a player's: the throw and what is out are kept
+	by local player) */
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_STUBBS_LOCAL_PLAYERS)
 	{
-		if (index == local_player_index && stubbs_local_players[index].hand_unit_index == NONE)
-			return stubbs_hand_throw(local_player_index, unit_index);
+		stubbs_mode_log("special attack %d by a script: unit 0x%04lX is no player's", special_attack,
+			unit_index & 0xFFFF);
+		return FALSE;
 	}
-	return FALSE;
+	local = &stubbs_local_players[local_player_index];
+	if (local->hand_unit_index != NONE || local->throw_attack != NONE)
+		return FALSE;
+	if (special_attack == _stubbs_special_attack_hand)
+		return stubbs_hand_throw(local_player_index, unit_index);
+	if (special_attack != _stubbs_special_attack_gut_grenade && special_attack != _stubbs_special_attack_head)
+		return FALSE;
+	if (!stubbs_attack_begin(local_player_index, unit_index, special_attack, animated))
+		return FALSE;
+	if (!animated)
+		stubbs_attack_throw(local_player_index);
+	return TRUE;
 }
 
 short stubbs_engine_special_attack_get_count(

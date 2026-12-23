@@ -14,7 +14,7 @@ calls this module for the rest through a host (struct h2_objanim_host):
 the tag data it lays out. Nothing of h2_level.c's own structures is seen
 here, so the two files merge apart.
 
-What Halo 2 keeps (Assembly's Halo 2 plugins, checked against the owner's
+What Halo 2 keeps (Assembly's Halo 2 plugins, checked against the retail
 zanzibar.map; the decoding is h2_animation.c's on h2engine/player-models,
 with 32-bit node flags for graphs of up to 32 nodes):
 - a device (mach, ctrl): flags at 0xBC (bit 0 position loops), power and

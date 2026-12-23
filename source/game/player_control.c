@@ -1276,7 +1276,7 @@ static void get_local_player_input_blob(
 			}
 
 			input->throttle.i = input_state->forward_movement;
-			input->throttle.j = input_state->strafe; HALO2({ void h3_phys_throttle(real_vector2d *, short, long); /* port: spec h3/physics.md P-6: the stick in fifteenths (h3_spec_physics.c) */ h3_phys_throttle(&input->throttle, gamepad_index, player->unit_index); })
+			input->throttle.j = input_state->strafe; HALO2({ void h3_phys_throttle(real_vector2d *, short, long); /* port: Halo 3's stick in fifteenths (h3_spec_physics.c) */ h3_phys_throttle(&input->throttle, gamepad_index, player->unit_index); })
 			{
 				real absolute_pitch = fabs(input_state->pitch);
 				real absolute_yaw = fabs(input_state->yaw);
@@ -1388,7 +1388,7 @@ static void get_local_player_input_blob(
 					else
 					{
 						control->look_acceleration_time = 0.f;
-					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by AN-L2's ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
+					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
 
 					{
 						real_euler_angles2d target_angular_position;
@@ -1446,7 +1446,7 @@ static void get_local_player_input_blob(
 						real facing_scale = time_delta_sec * TICKS_PER_SECOND;
 
 						input->facing_delta.yaw = facing_scale * look_delta.yaw;
-						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: spec h2/vehicles.md V-4b, animation.md AN-L3: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); void vehphys1_seat_look(long, short, real, real, real *); /* port: vehphys1 R1, a Halo 3 driver's look 2.0 -> 5.0 deg an update (h2_vehphys1.inc) */ vehphys1_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
+						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); void vehphys1_seat_look(long, short, real, real, real *); /* port: a Halo 3 driver's look 2.0 -> 5.0 deg an update (h2_vehphys1.inc) */ vehphys1_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
 						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
@@ -1573,7 +1573,7 @@ static void get_local_player_input_blob(
 						(controls_enable_crouch ||
 						TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ||
 						magnitude_squared2d(&input->throttle) < 0.98f * 0.98f ||
-						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: spec h3/animation.md AN-2: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); })) HALO2(|| __extension__ ({ boolean h2_spec_crouch_full_stick(void); /* port: spec h2/animation.md AN-1: Halo 2 crouches at a full stick too (0.90 wu/s, h2_spec_play.c) */ h2_spec_crouch_full_stick(); }))))
+						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); })) HALO2(|| __extension__ ({ boolean h2_spec_crouch_full_stick(void); /* port: Halo 2 crouches at a full stick too (0.90 wu/s, h2_spec_play.c) */ h2_spec_crouch_full_stick(); }))))
 					{
 						SET_FLAG(
 							input->unit_control_flags,
@@ -1626,7 +1626,7 @@ static void get_local_player_input_blob(
 					input->unit_control_flags,
 					_unit_control_swap_weapons_bit,
 					effective_buttons[_button_action_reload] >=
-						constants->minimum_weapon_swap_ticks HALO2(+ __extension__ ({ short h3_anim_swap_ticks_extra(long, short, short); /* port: spec h3/weapons.md W-15: Halo 3 swaps in the 12th update after RB */ h3_anim_swap_ticks_extra(player->unit_index, constants->minimum_weapon_swap_ticks, effective_buttons[_button_action_reload]); })));
+						constants->minimum_weapon_swap_ticks HALO2(+ __extension__ ({ short h3_anim_swap_ticks_extra(long, short, short); /* port: Halo 3 swaps in the 12th update after RB */ h3_anim_swap_ticks_extra(player->unit_index, constants->minimum_weapon_swap_ticks, effective_buttons[_button_action_reload]); })));
 				SET_FLAG(
 					input->unit_control_flags,
 					_unit_control_integrated_light_bit,
@@ -1762,7 +1762,7 @@ static void get_local_player_input_blob(
 			_unit_control_user_animation2_bit,
 			input_key_is_down(_key_2) == TRUE);
 
-		if (magnitude_squared2d(&input->throttle) > 1.f HALO2(&& magnitude_squared2d(&input->throttle) > __extension__ ({ real h3_phys_throttle_most(long); /* port: spec h3/physics.md P-6: a full diagonal 2.244 wu/s (h3_spec_physics.c) */ h3_phys_throttle_most(player->unit_index); })))
+		if (magnitude_squared2d(&input->throttle) > 1.f HALO2(&& magnitude_squared2d(&input->throttle) > __extension__ ({ real h3_phys_throttle_most(long); /* port: Halo 3's full diagonal, 2.244 wu/s (h3_spec_physics.c) */ h3_phys_throttle_most(player->unit_index); })))
 		{
 			real scale = 1.f / square_root(magnitude_squared2d(&input->throttle));
 
@@ -2013,7 +2013,12 @@ static boolean player_control_skip_press_new(
 	boolean accept)
 {
 	unsigned long reverts = game_state_port_revert_count();
+	extern boolean determinism_check_active(void);
 
+	/* port: a determinism check's game plays its cutscenes through
+	(port/linux/game/determinism_check.c) */
+	if (determinism_check_active())
+		return FALSE;
 	if (!accept && !player_control_skip_button_down())
 	{
 		player_control_skip_up_reverts = reverts;

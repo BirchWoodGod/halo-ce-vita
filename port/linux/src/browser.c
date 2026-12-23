@@ -55,13 +55,16 @@ with it under the lock.
 #ifdef HALO_DELTA_PEER_IDENTITY
 #include "identity.h"
 #include "networks_game.h"
+#endif
+/* (every build with the game list: the list's games are read by this copy's
+title with or without Delta Peer's identity) */
 #include "titles.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/adapters/delta_adapters.h"
 #ifdef HALO_HALO2
-/* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
-int halo2_mode_title_playable(int title);
-#endif
+/* (port/linux/game/halo2_mode.c) whether a title's multiplayer maps, in the
+player's files of it, include a map */
+int halo2_mode_title_has_map(int title, const char *map_name);
 #endif
 
 #include <stdarg.h>
@@ -3246,6 +3249,22 @@ static int badge_key_from_hex(const char *text, unsigned char *key)
 	return 1;
 }
 
+/* the title of a listed game that does not say it (an older host's or
+list's, a broker's listing), by what it says (title_of_listed_game). On a
+map both Halo 2 and Halo 3 have (zanzibar) it is Halo 2's in every title's
+copy, so that one game is in one title's lists alone: a Halo 3 game there
+is known by the title its listing says */
+static int listed_title_unsaid(int engine, unsigned long capabilities, unsigned int version, const char *map)
+{
+	int title = title_of_listed_game(engine, capabilities, version, map);
+
+#ifdef HALO_HALO2
+	if (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))
+		return TITLE_HALO2;
+#endif
+	return title;
+}
+
 /* one line of /v1/games.txt: invite name map engine players
 maximum_players open version age score_limit teams roster, and (as asked:
 ?fields=22) region, platform, hosting, protocol, machines, gametype,
@@ -3331,15 +3350,13 @@ static int parse_game(char *line, struct browser_game *game)
 		if (strlen(fields[18]) <= 8 && fields[18][strspn(fields[18], "0123456789abcdefABCDEF")] == 0)
 			game->capabilities = strtoul(fields[18], NULL, 16);
 	}
-	/* (another title's game is closed to this copy, and its own title's
-	open, by what it says: its engine and capabilities, titles.h) */
-	/* (and another title's game this copy can play is shown open, marked
-with its title: picking it starts the game again in that title's mode,
-	halo2_mode_switch_to_title) */
+	/* (each title its own list: another title's game is closed to this
+	copy, so never shown, and its own title's open, by what it says) */
 	{
 		/* (the title the host advertised, ?fields=29, when the list says it;
 		else told by what the game says, title_of_listed_game, as an older
-		host's or list's) */
+		host's or list's. A list that names no title for a host's game says
+		"halo1": a closed one is told by what it says too) */
 		int title = TITLE_UNKNOWN;
 
 		if (count >= 29)
@@ -3347,18 +3364,9 @@ with its title: picking it starts the game again in that title's mode,
 			fields[28][strcspn(fields[28], "\r\n")] = 0;
 			title = titles_from_key(fields[28]);
 		}
-		if (title == TITLE_UNKNOWN)
-			title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
-
-#ifdef HALO_HALO2
-		if (title != title_current() && halo2_mode_title_playable(title))
-		{
-			game->title = (unsigned char)title;
-			game->version = (unsigned short)titles_version_for(game->version, title, title);
-		}
-		else
-#endif
-			game->version = (unsigned short)titles_version_for(game->version, title, title_current());
+		if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))
+			title = listed_title_unsaid(game->engine, game->capabilities, game->version, game->map);
+		game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
@@ -3464,7 +3472,9 @@ static void update_list(void)
 		return;
 	}
 	/* (with the host's fields: a list from before them sends what it has; and
-	co-op games, which the list sends only when asked, for the lists' filter) */
+	co-op games, which the list sends only when asked, for the lists' filter.
+	Every title's games: a list files a host that names no title as Halo 1's,
+	and parse_game keeps this copy's own title's alone) */
 	server_url("/v1/games.txt?fields=29&coop=1&title=all", url, sizeof(url));
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
@@ -3534,7 +3544,12 @@ static long time_anchor(const struct browser_ping_anchor *anchor)
 		posix_socket_set_nonblocking(socket, 1);
 		memset(&to, 0, sizeof(to));
 		to.sin_family = AF_INET;
+#ifdef HALO_BIG_ENDIAN
+		/* (network byte order is a big-endian console's own) */
+		to.sin_port = anchor->port;
+#else
 		to.sin_port = (unsigned short)(anchor->port << 8 | anchor->port >> 8);
+#endif
 		to.sin_addr.s_addr = address;
 		start = p2p_now();
 		write[0] = socket;
@@ -4603,40 +4618,66 @@ static void update_names(void)
 	free(list);
 }
 
+/* whether the site may be asked of this copy's own accord: internet play is
+on (network.online), or the site is on this computer (a test's). Off, only
+what the player asks for there and then is sent (a profile opened, a sign-in
+or a device approved, a clip uploaded); the rest waits, and the list shows
+none */
+static int site_allowed(void)
+{
+	return config_boolean("network.online") || http_url_on_this_computer(config_string("network.browser_url"));
+}
+
 static void *browser_thread(void *unused)
 {
 	(void)unused;
 	for (;;)
 	{
+		int allowed = site_allowed();
+
 		if (config_string("network.browser_url")[0])
 		{
 #ifdef HALO_DELTA_IDENTITY
-			update_identity();
+			if (allowed)
+				update_identity();
 #endif
 #ifdef HALO_DELTA_PEER_IDENTITY
-			update_revoked();
+			if (allowed)
+				update_revoked();
 #endif
-			update_hosting();
-			send_report();
-			send_client_report();
-			send_claims();
+			if (allowed)
+			{
+				update_hosting();
+				send_report();
+				send_client_report();
+				send_claims();
+			}
 			open_profile();
 			update_connect();
-			check_profile();
-			update_game_profile();
+			if (allowed)
+			{
+				check_profile();
+				update_game_profile();
+			}
 #ifdef HALO_DELTA_IDENTITY
 			update_approve();
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
-			update_presence();
-			update_social();
-			update_party();
-			update_match();
+			if (allowed)
+			{
+				update_presence();
+				update_social();
+				update_party();
+				update_match();
+			}
 #endif
-			update_cards();
-			update_names();
-			update_list();
-			update_anchors();
+			if (allowed)
+			{
+				update_cards();
+				update_names();
+				update_list();
+				update_anchors();
+			}
 			update_clip_upload();
 			/* (Delta's game files: the message of the day, tips) */
 			delta_adapter_game_files_poll();
@@ -5269,6 +5310,7 @@ static int add_direct(struct browser_game *games, int count, int maximum_count, 
 {
 	char own[BROWSER_INVITE_LENGTH + 1];
 	int listed = count, index, character;
+	unsigned int version;
 
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;
@@ -5288,7 +5330,11 @@ static int add_direct(struct browser_game *games, int count, int maximum_count, 
 		names here are ASCII, where a letter outside it is '?') */
 		if (browser_name_blocked_text(listing->name_utf8))
 			continue;
-		if (strlen(code) != BROWSER_INVITE_LENGTH || !browser_version_shown(listing->version) ||
+		/* (its version as this copy's title reads it: another title's
+		closed, so never shown; its own title's open, titles.h) */
+		version = titles_version_for(listing->version,
+			listed_title_unsaid(listing->engine_type, 0, listing->version, listing->map), title_current());
+		if (strlen(code) != BROWSER_INVITE_LENGTH || !browser_version_shown((int)version) ||
 			!SDL_strncasecmp(code, own, 2 * P2P_KEY_HASH_SIZE) || listing_on_list(listing, code, games, listed))
 		{
 			continue;
@@ -5305,7 +5351,7 @@ static int add_direct(struct browser_game *games, int count, int maximum_count, 
 		game->maximum_players = listing->maximum_player_count;
 		game->open = listing->open;
 		game->teams = listing->has_teams;
-		game->version = listing->version;
+		game->version = (unsigned short)version;
 		game->hosting = listing->dedicated ? BROWSER_HOSTING_DEDICATED : BROWSER_HOSTING_UNKNOWN;
 		game->protocol = list_answered ? BROWSER_PROTOCOL_OPENCE : BROWSER_PROTOCOL_UNKNOWN;
 		game->kind = listing->kind;
@@ -5700,6 +5746,9 @@ int browser_list_status(void)
 
 	if (!config_string("network.browser_url")[0])
 		return BROWSER_LIST_NONE;
+	/* (internet play off: no list is asked for) */
+	if (!site_allowed())
+		return BROWSER_LIST_OFF;
 	pthread_mutex_lock(&browser_lock);
 	status = browser.list_failed ? BROWSER_LIST_FAILED : !browser.list_time && !browser.game_count ?
 		BROWSER_LIST_WAITING : BROWSER_LIST_ANSWERED;
@@ -5917,6 +5966,59 @@ int browser_party_take_link(char *code, int size)
 	if (taken)
 		snprintf(code, (size_t)size, "%s", party_link_code);
 	party_link_code[0] = 0;
+	pthread_mutex_unlock(&party_link_lock);
+	return taken;
+}
+
+/* FIND GAME's link waiting for the menus (menu_find_game.c opens it),
+under the party link's lock: its playlist's ID, and whether it read */
+static char find_link_key[SOCIAL_MATCH_ID_SIZE];
+static int find_link_state;
+
+int browser_find_link(const char *text)
+{
+	char key[SOCIAL_MATCH_ID_SIZE];
+	int read = social_find_link_key(text, key, sizeof(key));
+
+	if (!read)
+		return 0;
+	if (read > 0)
+		platform_log("Matchmaking: a FIND GAME link for %s, opened once the menus are up", key);
+	else
+		platform_log("Matchmaking: a FIND GAME link with no playlist that reads");
+	pthread_mutex_lock(&party_link_lock);
+	snprintf(find_link_key, sizeof(find_link_key), "%s", key);
+	find_link_state = read;
+	pthread_mutex_unlock(&party_link_lock);
+	return 1;
+}
+
+int browser_find_take_link(char *key, int size)
+{
+	static int command_line_checked;
+	int taken;
+
+	/* (a copy started for the link: Windows' and Linux's handlers give it
+	on the command line) */
+	if (!command_line_checked)
+	{
+		char argument[256];
+		int index;
+
+		command_line_checked = 1;
+		for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+		{
+			if (browser_find_link(argument))
+				break;
+		}
+	}
+	if (size <= 0)
+		return 0;
+	pthread_mutex_lock(&party_link_lock);
+	taken = find_link_state;
+	snprintf(key, (size_t)size, "%s", taken > 0 ? find_link_key : "");
+	find_link_state = 0;
+	find_link_key[0] = 0;
 	pthread_mutex_unlock(&party_link_lock);
 	return taken;
 }

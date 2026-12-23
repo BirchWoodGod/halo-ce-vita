@@ -1507,8 +1507,8 @@ real actor_destination_tolerance(
 		return 0.7f;
 	}
 
-	/* port: a Halo 2 level's actor on foot stops 0.2 wu from its destination (spec h2/ai-movement.md AM-R12/R13,
-	h2-build8: port/linux/game/halo2/h2_ai_walk.inc, HALO_H2_WALK_ARRIVE) */
+	/* port: a Halo 2 level's actor on foot stops 0.2 wu from its destination, as in Halo 2
+	(port/linux/game/halo2/h2_ai_walk.inc, HALO_H2_WALK_ARRIVE) */
 	HALO2({ real h2_ai_destination_tolerance(long, real); if (HALO2_AI_ACTIVE()) tolerance = h2_ai_destination_tolerance(actor_index, tolerance); })
 
 	return MAX(tolerance, 0.2f);

@@ -4315,6 +4315,10 @@ void ai_scripting_place(
 			(ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
 
 		encounter_create(ai_reference & UNSIGNED_SHORT_MAX, platoon_index, squad_index);
+		/* port: Stubbs's zombies brought along to an encounter of his
+		horde (Stubbs mode only: port/linux/game/stubbs_horde.c) */
+		if (stubbs_mode_active())
+			stubbs_horde_encounter_placed(ai_reference);
 	}
 
 	return;

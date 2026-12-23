@@ -2531,6 +2531,22 @@ short hs_developer_mode(
 }
 #endif
 
+/* port: whether a map's scripts may not set the external global of this
+name (in any case, as the console finds them) */
+boolean hs_external_global_name_denied_to_maps(
+	char const *name)
+{
+	char const *const *denied;
+
+	for (denied = hs_external_globals_denied_to_maps; name && *denied; denied++)
+	{
+		if (!_stricmp(name, *denied))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
 /* port: whether a map's scripts may set the external global */
 boolean hs_external_global_settable_by_maps(
 	short global_index)

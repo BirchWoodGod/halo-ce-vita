@@ -798,8 +798,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             jolt_flags = " ".join([f"--target={target.triple}", march_flag(sln), "-gcodeview", "-D_HAS_EXCEPTIONS=0",
                                    "-D_CRT_SECURE_NO_WARNINGS", *(flag for flag in JOLT_CXX_FLAGS
                                                                   if not flag.startswith("-D_GLIBCXX")),
-                                   *JOLT_DEFINES, *JOLT_INCLUDES])
-            for source in jolt_sources():
+                                   *JOLT_DEFINES, *(HALO2_DEFINES if use_halo2 else []), *JOLT_INCLUDES])
+            # (and Halo 2 mode's own physics world, linux_build.jolt_sources)
+            for source in jolt_sources(use_halo2):
                 add_object(source, jolt_flags)
 
         n.build(

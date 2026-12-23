@@ -1,5 +1,5 @@
-/* Provenance (birchwood-h2 round 10): see h2_menu_make.c (the glyph code,
-re-cited to the owner's font files). */
+/* Provenance: see h2_menu_make.c (the glyph code,
+re-cited to the retail font files). */
 
 /*
 H2_FONT.C
