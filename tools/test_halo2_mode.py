@@ -78,10 +78,12 @@ def test_halo3_is_a_mode_beside_halo2():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 3 (Beta)"' in line]
-    assert entry and all(guarded[number] for number in entry)
-    # (its entry in the table of titles: its files found by halo3_files_folder)
-    assert "halo3_files_folder" in lines[entry[0]]
+    # (a pick for each set of its files: MCC's and the Xbox 360's)
+    for name in ('"Halo 3 (MCC)"', '"Halo 3 (Xbox 360)"'):
+        entry = [number for number, line in enumerate(lines) if name in line]
+        assert entry and all(guarded[number] for number in entry), name
+    # (each pick's files found by its set alone)
+    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
     mode = read(MODE)
     # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
     for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
@@ -95,10 +97,10 @@ def test_the_play_list_has_it_by_its_files():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 2 (Beta)"' in line]
-    assert entry and all(guarded[number] for number in entry)
-    # (its entry in the table of titles: its files found by halo2_files_folder)
-    assert "halo2_files_folder" in lines[entry[0]]
+    for name in ('"Halo 2 (MCC)"', '"Halo 2 (Xbox)"'):
+        entry = [number for number, line in enumerate(lines) if name in line]
+        assert entry and all(guarded[number] for number in entry), name
+    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
 
 
 def test_offline_only():

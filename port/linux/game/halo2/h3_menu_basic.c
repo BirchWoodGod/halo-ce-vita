@@ -178,6 +178,10 @@ struct basic_online
 	the line saying so: browser.h's browser_files_differ) */
 	char files[8];
 	char files_differ[96];
+	/* (or, with those files here too under their own pick, that pick, which
+	the join starts again in, and its line: browser.h's browser_files_switch) */
+	char files_pick[16];
+	char files_switch[48];
 };
 
 struct basic_map
@@ -482,6 +486,11 @@ static void online_fill(void)
 		row->closed = games[k].joins_locked || games[k].locked;
 		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
 		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
+		{
+			char const *pick = browser_files_switch(&games[k], TITLE_HALO3, row->files_switch, (int)sizeof(row->files_switch));
+
+			snprintf(row->files_pick, sizeof(row->files_pick), "%s", pick ? pick : "");
+		}
 		basic.online_count++;
 	}
 #else
@@ -716,6 +725,17 @@ static void basic_accept(void)
 		if (basic.online[focus].files_differ[0])
 		{
 			note(basic.online[focus].files_differ);
+			break;
+		}
+		/* (on the other set of Halo 3's files, which this copy has too: started
+		again in that set's pick, which joins it) */
+		if (basic.online[focus].files_pick[0])
+		{
+			platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", basic.online[focus].name,
+				basic.online[focus].files_pick);
+			note(basic.online[focus].files_switch);
+			if (!halo2_mode_switch_to_files(basic.online[focus].files_pick, basic.online[focus].invite, 0))
+				note("That game could not be joined.");
 			break;
 		}
 		/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
