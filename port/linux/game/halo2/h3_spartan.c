@@ -150,6 +150,7 @@ struct buffer_wanted
 	unsigned long prt_offset, prt_size;
 	short prt_kind, prt_stride;
 	short prt_order;            /* (prt_coefficient0's order, chosen from the data: prt_order_choose) */
+	boolean prt_float;          /* (an ambient stream as MCC stores it: one little-endian float a vertex) */
 	/* the stored linear coefficient that lies along each model axis (0..2) and its sign: chosen from the data
 	(prt_axes_choose); prt_axes_known FALSE: the linear part is not carried */
 	signed char prt_axis[3], prt_sign[3];
@@ -756,6 +757,7 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 	int slot;
 
 	b->prt_kind = 0;
+	b->prt_float = FALSE;
 	if (!prt_setting() || !h3_resource_pointer(r, r->root + 0x1C, &kind, &at) || kind != 2)
 		return;
 	for (slot = 1; slot < 8; slot++)
@@ -779,7 +781,16 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 				slot, (int)vb, (int)declaration, (int)stride, vertices, size, b->vertex_count, mesh[0x2C], mesh[0x2E], mesh[0x2F]);
 		if (data > r->size[0] || size > r->size[0] - data || b->prt_kind)
 			continue;
-		if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
+		/* (MCC's ambient stream, declaration 9 as the 360's: a float a vertex where the 360 packs a byte a vertex
+		four to a word (its size the vertex count, never four times it) - read from MCC's Mongoose, whose occlusion comes out as the 360's does. Before: taken for
+		a linear stream, the Mongoose's occlusion read from the float's top byte - about 1.7, fully open
+		everywhere) */
+		if (declaration == 9 && stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
+		{
+			found = 1;
+			b->prt_float = TRUE;
+		}
+		else if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
 			found = 1;
 		else if (stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
 			found = 4;
@@ -821,6 +832,19 @@ H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, in
 {
 	if (!b->prt || !b->prt_kind || v < 0 || v >= b->vertex_count)
 		return 0.282095f;
+	if (b->prt_kind == 1 && b->prt_float)
+	{
+		unsigned long at = 4UL * (unsigned long)v;
+		unsigned int bits;
+		float f;
+
+		if (at + 4 > b->prt_size)
+			return 0.282095f;
+		bits = (unsigned int)b->prt[at] | ((unsigned int)b->prt[at + 1] << 8) | ((unsigned int)b->prt[at + 2] << 16) |
+			((unsigned int)b->prt[at + 3] << 24);
+		memcpy(&f, &bits, sizeof(f));
+		return f >= -4.0f && f <= 4.0f ? f : 0.282095f;
+	}
 	if (b->prt_kind == 1)
 	{
 		unsigned long at = (unsigned long)v;
@@ -891,7 +915,7 @@ H3_ALIGN static void prt_order_choose(struct buffer_wanted *b, boolean x360)
 	if (forced == -2)
 		forced = getenv("HALO_H3_PRT_ORDER") ? atoi(getenv("HALO_H3_PRT_ORDER")) : -1;
 	b->prt_order = 0;
-	if (!b->prt || !b->prt_kind || b->prt_kind == 18)
+	if (!b->prt || !b->prt_kind || b->prt_kind == 18 || b->prt_float)
 		return;
 	if (forced >= 0)
 	{
