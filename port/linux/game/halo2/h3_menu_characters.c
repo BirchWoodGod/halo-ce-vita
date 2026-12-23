@@ -151,11 +151,11 @@ static struct
 		float (*now)[7];         /* (the frame being shown: each node's way, and its place) */
 		float (*now_posed)[7];
 		boolean shown;
-		/* (round 9: its body as BODY_SPHERES spheres, one a slab of its height - the shown vertices'
+		/* (its body as BODY_SPHERES spheres, one a slab of its height - the shown vertices'
 		middle and their mean distance from it, in the model's space; the pass's shadows) */
 		float spheres[BODY_SPHERES][4], height[2];
 		boolean spheres_known, height_known;
-		/* (round 9: its idle on the appearance panes' card - the script's appearance scene's -, and
+		/* (its idle on the appearance panes' card - the script's appearance scene's -, and
 		whether that one is the one shown) */
 		long card_frame_count;
 		float (*card_skins)[7], (*card_posed)[7];
@@ -866,7 +866,7 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 
 /* ---------- the characters lit per pixel
 
-Round 8. This engine's model shader lights a vertex and has no bump map; Halo 3's armour is a
+Why: this engine's model shader lights a vertex and has no bump map; Halo 3's armour is a
 bump-mapped cook-torrance metal in the player's colours. So the lobbies' characters are drawn
 here instead of by the object pass: their objects are kept from it (the invisible bit, set after
 the front end's own each update) and drawn with render_model under a fragment program of this
@@ -891,11 +891,11 @@ specular coefficient, and the sky mirrored by the fresnel. The lights' DIRECTION
 light placement's (read) and the sky's; every STRENGTH below is a stand-in fitted to the 360's
 custom games lobby capture and its armour card captures.
 
-HALO_H3_MENU_PIXEL_LIGHT=0 round 7's characters. HALO_H3_MENU_PIXEL_DEBUG=n a value drawn (1 the
+HALO_H3_MENU_PIXEL_LIGHT=0 the object pass's characters. HALO_H3_MENU_PIXEL_DEBUG=n a value drawn (1 the
 normal, 2 the bumped normal, 3 the albedo, 4 the change colour map, 5 the material's values).
 HALO_H3_MENU_PL_KEY (1.6) / _KEY_CAMPAIGN (1.6) / _SKY (0.55) / _FILL (1.4) / _AMBIENT (0.35) /
 _SPECULAR (0.8) / _ENV (1) / _VISOR (1: the mirrors' - the visors' - environment's gain) / _EXPOSURE (0.85):
-the lobbies' stand-in strengths (round 9's: fitted again with the materials' own specular tint, fresnel
+the lobbies' stand-in strengths (fitted with the materials' own specular tint, fresnel
 colour, diffuse coefficient and environment tint, and the bodies' shadows);
 HALO_H3_MENU_PL_BUMP (1) the bump maps' strength, _BUMP_GREEN (1; -1 the green channel turned
 over), _FRESNEL (1) times the materials' fresnel colour, _FLIP (0) the view's rays turned over.
@@ -1068,7 +1068,7 @@ static char const character_fragment_source[] =
 	"	vec3 fresnel = f0 + (f90 - f0) * pow(1.0 - nv, 5.0);\n"
 	/* (a mirror - its environment's share past 1.2, the visors -: its environment is the level's cube on a 360;
 	here the sky's two colours, times a gain: a STAND-IN) */
-	/* (round 11, h2u[20]: the level's cube map in tex3 (h3_level.c writes the default dynamic cube map there) -
+	/* (h2u[20]: the level's cube map in tex3 (h3_level.c writes the default dynamic cube map there) -
 	x on, y its light's scale, z debug; its colours squared as this pass's other maps are) */
 	"	if (h2u[20].x > 0.5)\n"
 	"	{\n"
@@ -1379,7 +1379,7 @@ static short pixel_lobby_light(float const *place, float *way, float *reach)
 	return set;
 }
 
-/* the shown characters' bodies' spheres for the pass (round 9): each body sphere of each shown
+/* the shown characters' bodies' spheres for the pass: each body sphere of each shown
 character (only: that one alone - the card's) from the model's space to the world's by its object's
 axes, from the camera. The pass shades the sky's and the fill's light by them (a sphere's share of
 the sky over a place: its solid angle times the cosine) and takes the lobby's light away behind
@@ -1443,7 +1443,7 @@ static boolean pixel_project(real_point3d const *world, float *x, float *y)
 	return TRUE;
 }
 
-/* the characters' shadows on the ground (round 9): under each shown character a dark round patch
+/* the characters' shadows on the ground: under each shown character a dark round patch
 on the ground at its feet (its object's place), HALO_H3_MENU_GROUND_SHADOW_SIZE (0.55) world units
 out, taking HALO_H3_MENU_GROUND_SHADOW (0.6; 0 none) of the ground's light at its middle - drawn
 into the frame's light before the characters. A STAND-IN for Halo 3's shadow maps: the patch is
@@ -1582,7 +1582,7 @@ void h3_menu_characters_draw(void)
 		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
 		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.8f);
-		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.244f) /* (round 10: 0.85 under the menu's old exposure, 1.2 stops; the same picture at 3) */;
+		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.244f) /* (0.85 under the menu's old exposure, 1.2 stops; the same picture at 3) */;
 		u[18][0] = pixel_setting("HALO_H3_MENU_PL_VISOR", 1.0f);
 		pixel_spheres(u, &render.camera.position, NULL, pixel_setting("HALO_H3_MENU_PL_SHADE", 0.6f), pixel_setting("HALO_H3_MENU_PL_SHADOW", 0.85f));
 		pixel_object_draw(pixel_objects[i].object, u, TRUE);
@@ -1633,10 +1633,10 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	if (views[0][0] == -1.0f)
 	{
 		/* (degrees round from its front, degrees above, world units away, the view's degrees, world units above its middle) */
-		/* (round 10: farther and higher - at 0.80 / 0.07 the taller helmets' tops were cut at the card's top; the 360's card
+		/* (farther and higher - at 0.80 / 0.07 the taller helmets' tops were cut at the card's top; the 360's card
 		shows the helmet whole with a margin, down to the knees) */
 		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.95f, views[0][3] = 30.0f, views[0][4] = 0.13f;
-		/* (round 9: the Elite in its card's pose - the script's combat:pistol:idle:var0 -, seen from before it) */
+		/* (the Elite in its card's pose - the script's combat:pistol:idle:var0 -, seen from before it) */
 		views[1][0] = -20.0f, views[1][1] = 0.0f, views[1][2] = 0.95f, views[1][3] = 30.0f, views[1][4] = 0.05f;
 		if (pixel_setting("HALO_H3_MENU_CARD_POSE", 1.0f) == 0.0f)
 		{
@@ -1664,7 +1664,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 			object_index = pixel_objects[i].object;
 	if (object_index == NONE || !(object = object_try_and_get(object_index)))
 		return;
-	/* (round 9: its card's pose at once - the card's first frame showed the lobby's, a jump - and what it holds at its hand) */
+	/* (its card's pose at once - the card's first frame showed the lobby's, a jump - and what it holds at its hand) */
 	if (!character->in_card && character->card_skins)
 	{
 		character_show_pose(character, character_frame(character, update_now, TRUE), TRUE);
@@ -1770,7 +1770,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	/* its lights, about the camera: a key from over its left shoulder, a fill from its right, a rim from behind the character */
 	pixel_uniforms_view(u, &camera, &frustum, TRUE);
 	{
-		/* (round 10: the Elite's armour is mostly its reflection - little diffuse light -, and under the Spartan's card's dim
+		/* (the Elite's armour is mostly its reflection - little diffuse light -, and under the Spartan's card's dim
 		surroundings the default steel came out a dark chrome; its card's surroundings are brighter: ambient 0.2, the
 		environment's share 4 (STAND-INs still - the level's cube map is not read). HALO_H3_MENU_CARD_AMBIENT_ELITE, _ENV_ELITE) */
 		float right[3], key = pixel_setting("HALO_H3_MENU_CARD_KEY", 2.2f), fill = pixel_setting("HALO_H3_MENU_CARD_FILL", 0.3f),
@@ -1793,7 +1793,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
 		u[0][3] = exposure;
 		u[18][0] = pixel_setting("HALO_H3_MENU_CARD_VISOR", 5.0f);
-		/* (round 11: the card mirrors the level's cube map - h3_level.c's HALO_H3_MENU_LEVEL_CUBE, on since round 12 read the cube right; its light's
+		/* (the card mirrors the level's cube map - h3_level.c's HALO_H3_MENU_LEVEL_CUBE, on now that it reads the cube right; its light's
 		scale HALO_H3_MENU_CARD_CUBE; _CUBE_DEBUG 1 the cube by the surface's normal, 2 its alpha) */
 		u[19][0] = pixel_setting("HALO_H3_MENU_LEVEL_CUBE", 1.0f) != 0.0f ? 1.0f : 0.0f;
 		u[19][1] = pixel_setting("HALO_H3_MENU_CARD_CUBE", 1.0f);

@@ -1,8 +1,11 @@
 """The globals' weapon list's second and third slots (the Xbox's unfinished
-flamethrower and gravity rifle) become rocket launchers on the Xbox's maps
-only. A Halo PC map keeps the weapons it puts there, and an MCC map now does
-too: the Aerial pack's Workshop maps have a chaingun in the flamethrower's
-slot, which spawned as a rocket launcher.
+flamethrower and gravity rifle) become rocket launchers on the Xbox's maps.
+A Halo PC or MCC map keeps the weapons it puts there (the Aerial pack's
+Workshop maps have a chaingun in the flamethrower's slot) in Normal, No
+Grenades and custom loadouts; the sets that restrict weapons (Classic,
+Covenant, Pistols and the rest) get the Xbox's rocket launcher there and then
+the set's own, so a Pistols game doesn't hand out the map's gauss sniper.
+The Shadowrun prototype keeps its own, then the set.
 
 game_engine_remap_weapon is taken from source/game/game_engine.c and compiled
 with stand-ins for the map kind checks, the weapon list and the variant."""
@@ -78,20 +81,25 @@ int main(int argc, char **argv)
 				/* the Xbox's maps: the slot is a rocket launcher, then the weapon set */
 				CHECK(remap(slot) == as_rocket_launcher);
 			}
-			else
+			else if (shadowrun)
 			{
-				/* the map's own weapon, then the weapon set, as on a Halo PC map */
-				custom_edition = TRUE, mcc = shadowrun = FALSE;
+				/* the Shadowrun prototype: its own weapon, then the weapon set */
 				kept = remap(slot);
-				custom_edition = !strcmp(kind, "ce");
-				mcc = !strcmp(kind, "mcc");
-				shadowrun = !strcmp(kind, "shadowrun");
-				CHECK(remap(slot) == kept);
 				if (set == _game_engine_weapons_normal || set == _game_engine_weapons_no_grenades ||
 					set == _game_engine_weapons_classic)
 				{
-					CHECK(remap(slot) == slot);
+					CHECK(kept == slot);
 				}
+			}
+			else if (set == _game_engine_weapons_normal || set == _game_engine_weapons_no_grenades)
+			{
+				/* a Halo PC or MCC map in a set that restricts nothing: the map's own */
+				CHECK(remap(slot) == slot);
+			}
+			else
+			{
+				/* a set that restricts weapons: as on the Xbox's maps */
+				CHECK(remap(slot) == as_rocket_launcher);
 			}
 			/* a custom loadout has no weapon set */
 			options.loadout = _loadout_custom;
@@ -142,5 +150,12 @@ def test_remap(tmp_path, kind):
 
 def test_negative_control(tmp_path):
     # (without the MCC check, the Aerial pack's chaingun is a rocket launcher again)
-    result = run(tmp_path, "mcc", ("!mcc_cache_tags_loaded() && ", ""))
+    result = run(tmp_path, "mcc", ("CACHE_FILE_TAGS_ARE_CE() || mcc_cache_tags_loaded()", "CACHE_FILE_TAGS_ARE_CE()"))
+    assert result.returncode == 1, result.stdout
+
+
+@pytest.mark.parametrize("kind", ["ce", "mcc"])
+def test_restricted_sets_negative_control(tmp_path, kind):
+    # (keeping the map's weapon in every set: a Pistols game hands out the map's own)
+    result = run(tmp_path, kind, ("(weapon_set == _game_engine_weapons_normal ||", "(weapon_set >= 0 ||"))
     assert result.returncode == 1, result.stdout

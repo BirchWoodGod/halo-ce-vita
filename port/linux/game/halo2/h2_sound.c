@@ -1,20 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SND-n here were
+/* Not yet confirmed against the original game. The rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  SND-1 a sound's gain: its playback gain base plus, picked by its scale
+this port on the retail maps.
+  1) a sound's gain: its playback gain base plus, picked by its scale
         (0..1) between lower and upper, its class's gain bounds added to its
         own gain modifier bounds, all in dB. Observe: one sound played at
         scale 0, 0.5 and 1 (a Warthog's engine at idle and full throttle)
         captured from MCC and here, levels compared.
-  SND-2 a sound scenery placement's override distance bounds taken before
+  2) a sound scenery placement's override distance bounds taken before
         the sound's own. Observe: a placed sound scenery with an override
         heard from known distances in MCC.
-  SND-3 a script's sound length from its tag (the duration in ticks).
+  3) a script's sound length from its tag (the duration in ticks).
         Observe: the missions' scripted dialogue timing - lines and their
-        sleeps play without gaps or overlaps on every mission here (rounds
-        6-8) against MCC's cutscene timing. */
+        sleeps play without gaps or overlaps on every mission here; compare
+        that against MCC's cutscene timing. */
 
 /*
 H2_SOUND.C
@@ -1449,7 +1449,7 @@ where its flags say so (snd_distances). `minimum` and `maximum`
 on the Xbox, 0x78 in MCC's, the same fields first):
 each one's distance bounds at +24 and gain bounds (dB) at +32 - the gain a
 sound of the class plays at, its lower bound at scale 0 and its upper at
-scale 1 (SND-1: they add to the sound's own gain modifiers; the sound's
+scale 1 (rule 1 above: they add to the sound's own gain modifiers; the sound's
 scale picks between them) */
 struct h2_sound_classes
 {
@@ -1758,19 +1758,19 @@ static void plan_clear(struct emitter_plan *plan)
 	memset(plan, 0, sizeof(*plan));
 }
 
-/* ---------- (h2-sfx1, h2/sound.md H2S-1) the radio's static
+/* ---------- the radio's static
 
 A script's sound_impulse_start_effect of a radio effect plays the radio's
 static with the line, unspatialized (the line itself has the radio filter,
 h2_sound_radio_mark), as the maps' looping sound tags of the effects' names
-lay it out (audit M4; the spec names the effects, not their sounds:
-INFERRED, question Q-SFX1-1):
+lay it out (the measured rules name the effects, not their sounds:
+inferred):
   radio_default_in    (radio_static_in: in, loop)  - the "in", then the static bed under the line
   radio_default_loop  (radio_static_loop: loop)    - the bed under the line
   radio_default_out   (radio_static_out: loop, out) - the bed, then the "out" as the line ends
 radio_covy_* the same with covy_radio's. The bed is the loop sound started
 again as it ends until the line's length, then cut. HALO_H2_RADIO_STATIC=0:
-none (build10). */
+none, as before. */
 
 enum
 {
@@ -1907,7 +1907,7 @@ static void radio_static_update(void)
 	}
 }
 
-/* ---------- (h2-sfx1, h2/sound.md H2S-2) the objects' looping sounds
+/* ---------- the objects' looping sounds
 
 An object whose Halo 2 tag carries a looping sound among its attachments (a
 door's, a gun rack's, a klaxon's, a fire's, a computer's, the Pelican's
@@ -1918,13 +1918,13 @@ starts when the object comes within the sound's maximum distance of the
 listener, stopping beyond it. Each loop is its track's loop sound played as
 an impulse started again as it ends (the vessels, as the scenery's). Its
 attachment's scale function decides when it is heard: none, "shield",
-"engine_audio", "hover_audio" always (INFERRED for the last three: the
+"engine_audio", "hover_audio" always (inferred for the last three: the
 Phantom's and Pelican's are flown by scripts); "change_in_position" and
 "audio_elevator" while the device moves; "power" while the device has
 power; any other (a vehicle's banking, a weapon's trigger) left to the
 stand-in. A vehicle whose made definition carries looping sounds of its own
 (the Warthog's and Ghost's stand-ins' engines) keeps those and gets none
-here. HALO_H2_OBJECT_LOOPS=0: build10's (no object loops, the scenery's
+here. HALO_H2_OBJECT_LOOPS=0: as before (no object loops, the scenery's
 impulses silent as the stubs left them); HALO_H2_OBJECT_LOOPS_LOG=1 logs
 each kind, start and stop. */
 
@@ -1946,7 +1946,7 @@ struct object_loop_sound
 	float gain_db;
 	short when;
 	long vessel;             /* NONE: not carried */
-	/* (audit M3) a machine emitter (this file's table, a named machine's
+	/* a machine emitter (this file's table, a named machine's
 	attached loop) plays it already: not again on the object */
 	boolean covered;
 };
@@ -2296,12 +2296,12 @@ static void object_loops_stand_ins(void)
 
 		if (kind->group != 'vehi')
 			continue;
-		/* (audit H1: only the craft the scripts fly - the Pelican, the
+		/* (only the craft the scripts fly - the Pelican, the
 		Phantom, the creep - lose their Ghost stand-in's engine: their own
-		engines play at their authored gain always (INFERRED). Every other
+		engines play at their authored gain always (inferred). Every other
 		vehicle - Warthog, Ghost, Banshee, Wraith, Spectre, Scorpion... -
 		keeps its stand-in's engine, which follows its throttle, until an
-		engine_audio value can be followed here (Q-SFX1-2)) */
+		engine_audio value can be followed here (not yet known)) */
 		if (strcmp(kind->short_name, "pelican") && strcmp(kind->short_name, "phantom") && strcmp(kind->short_name, "creep"))
 		{
 			kind->stand_in_own = TRUE;
@@ -2462,7 +2462,7 @@ static double object_loop_fire(struct object_loop_voice *v)
 	return permutation_seconds(d, k);
 }
 
-/* (audit M1: split screen) the distance from a point to the nearest local
+/* (split screen) the distance from a point to the nearest local
 player's camera - each screen a listener, as the sound manager hears the
 nearest -; a large number with none */
 static real listeners_distance(real_point3d const *point)
@@ -3540,7 +3540,7 @@ static void loops_make(
 			track->gain = db_to_gain(plan->tracks[k].gain_db);
 			/* (a palette entry's scale, which this engine's background sound
 			has not (it starts at 1): the loop sound's gain at it over its
-			gain at 1, in the track's gain - SND-1: the scale picks between
+			gain at 1, in the track's gain - rule 1 above: the scale picks between
 			the sound's gain bounds) */
 			if (plan->palette && plan->scale != 1.f && sounds[_loop_loop] != NONE)
 			{
@@ -3667,7 +3667,7 @@ static void sound_tables_dump(char const *path, char const *map_name)
 Halo 2's scripts time themselves on their sounds' lengths -
 (sleep (sound_impulse_language_time line)), (sleep (ai_play_line ...)), a
 command script's cs_play_line -, and Halo 2 knows every sound's length from
-its tag (SND-3: the duration, in ticks). Here a sound no pool sound
+its tag (rule 3 above: the duration, in ticks). Here a sound no pool sound
 carries has no tag of its own, so its length is kept from the load, while the
 gestalt is open: each script sound's and each mission dialogue line's longest
 permutation, in ticks (decoded bytes over 2 bytes a sample, the codec's
@@ -4082,7 +4082,7 @@ void h2_sounds_map_loaded(
 		}
 	}
 	plan_count = emitter_plans_read(caches.cache[0], plans, MAXIMUM_EMITTERS, dump);
-	/* (h2-sfx1 H2S-2: the objects' looping sounds, their sounds vessel rows after the scenery's) */
+	/* (the objects' looping sounds, their sounds vessel rows after the scenery's) */
 	memset(&h2_object_loops, 0, sizeof(h2_object_loops));
 	memset(radio_static_queue, 0, sizeof(radio_static_queue));
 	memset(&radio_bed, 0, sizeof(radio_bed));
@@ -4161,7 +4161,7 @@ void h2_sounds_map_loaded(
 	{
 		long q, r;
 
-		/* (h2-sfx1 H2S-1: the radio's static in and out, a campaign level's) */
+		/* (the radio's static in and out, a campaign level's) */
 		if (h2_sound_radio_static_on() && caches.cache[0] && strstr(h2_cache_scenario_path(caches.cache[0]), "\\solo\\"))
 		{
 			for (q = 0; q < (long)NUMBEROF(radio_static_sounds) && row_count < MAXIMUM_ROWS - 1; q++)
@@ -4979,7 +4979,7 @@ void h2_sounds_map_loaded(
 					maximum = p->group_maximum;
 				}
 				/* (a sound scenery placement's override distance bounds:
-				SND-2, a sound's override first) */
+				rule 2 at the top, a sound's override first) */
 				if (rows[p->row].distance_minimum > 0.f && rows[p->row].distance_maximum > rows[p->row].distance_minimum)
 				{
 					minimum = rows[p->row].distance_minimum;
@@ -4991,7 +4991,7 @@ void h2_sounds_map_loaded(
 					d->maximum_distance = maximum;
 				}
 			}
-			/* Halo 2's gain for the sound (SND-1): its
+			/* Halo 2's gain for the sound (rule 1 at the top): its
 			playback parameters' gain base, plus, picked by its scale (0 to 1)
 			between the lower and upper bound, its class's gain bounds added to
 			its own gain modifier bounds - in decibels, all of them. Here: the
@@ -5146,7 +5146,7 @@ void h2_sounds_map_loaded(
 			}
 		}
 	}
-	/* (h2-sfx1) the objects' loops' vessels */
+	/* the objects' loops' vessels */
 	{
 		long q, v;
 
@@ -5652,7 +5652,7 @@ static double object_fire(long tag_index, long object_index, real gain, long *so
 	return permutation_seconds(d, k);
 }
 
-/* (h2-sfx1) the sound vessel_fire started last (NONE none) */
+/* the sound vessel_fire started last (NONE none) */
 static long vessel_fire_sound = NONE;
 
 static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain)
@@ -5737,7 +5737,7 @@ void h2_sounds_update(
 	}
 	if (!h2_sound_globals.loaded || global_structure_bsp_tag_index_get() == NONE)
 		return;
-	/* (audit M2: a checkpoint revert - the game time goes back - stops every
+	/* (a checkpoint revert - the game time goes back - stops every
 	sound (game_state.c's sound_stop_all): the loops, the scenery and the
 	machines are started again at once, the radio's queue emptied) */
 	{
@@ -5895,7 +5895,7 @@ void h2_sounds_update(
 			e->next_time = h2_sound_globals.time + (length > 0.0 ? length - 0.04 : 0.3);
 			continue;
 		}
-		/* (h2-sfx1 H2S-2: a sound scenery's loop stopped when the listener goes
+		/* (a sound scenery's loop stopped when the listener goes
 		beyond its maximum distance, not left to run out) */
 		if (e->loop && e->sound_index != NONE && h2_sound_object_loops() && !e->unspatialized)
 		{
@@ -5913,7 +5913,7 @@ void h2_sounds_update(
 		}
 		if (h2_sound_globals.time < e->next_time)
 			continue;
-		/* (audit M1: a loop beyond every listener's range not started - the
+		/* (a loop beyond every listener's range not started - the
 		stop above would cut it again: no start/stop flapping) */
 		if (e->loop && h2_sound_object_loops() && !e->unspatialized &&
 			listeners_distance(&e->position) > sound_maximum_distance(sound_definition_get(h2_sound_globals.vessels[e->vessel].tag_index)))

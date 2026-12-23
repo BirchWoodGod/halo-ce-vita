@@ -256,6 +256,12 @@ static struct
 	real setup_seconds;
 	boolean started;
 	boolean joined;
+	/* debug.network_test_preview's: the seconds to look at a game under way
+	before joining it, those looked so far, and whether its players were
+	written down */
+	real preview_time;
+	real preview_seconds;
+	boolean preview_logged;
 	boolean map_set;
 	/* debug.network_test_lobby_map: the map a host changes to once another
 	machine is in its lobby (an MCC map's game at 43, or back), and whether
@@ -559,6 +565,7 @@ static void network_test_read_settings(
 		for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
 			network_test.shots_in_flight[shot].player_index = NONE;
 	}
+	network_test.preview_time = (real)config_real("debug.network_test_preview");
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
 	network_test.enemy_entry_time = (real)config_real("debug.network_test_enemy_entry");
 	network_test.enemy_entry_rule = config_boolean("debug.network_test_enemy_entry_rule") != 0;
@@ -2553,7 +2560,7 @@ void network_test_update(
 			else if (network_test.download_started && browser_screen_active() &&
 				(long)(network_test.menu_seconds / 5.0f) != (long)((network_test.menu_seconds - seconds) / 5.0f))
 			{
-				static char const *const states[] = { "answered", "waiting", "offline", "none" };
+				static char const *const states[] = { "answered", "waiting", "offline", "none", "off" };
 				static struct browser_game games[BROWSER_MAXIMUM_GAMES];
 				int count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
 				int status = browser_list_status();
@@ -3171,8 +3178,11 @@ void network_test_update(
 					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
 					above don't hold - it came back an empty variant, a game with no
 					game engine, "playing to 0", no score: this engine's own built-in
-					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers) */
-					if (halo2_mode_active() && !strcmp(variant_name, "juggernaut"))
+					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers. Halo 3
+					mode's is among the names, with Halo 3's times) */
+					boolean halo3_mode_active(void);
+
+					if (halo2_mode_active() && !halo3_mode_active() && !strcmp(variant_name, "juggernaut"))
 					{
 						struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
 
@@ -3309,6 +3319,44 @@ void network_test_update(
 						player_ui_local_player_joined_multiplayer_game(controller);
 				}
 				platform_log("network test: searching for games");
+			}
+		}
+		/* (debug.network_test_preview: a game under way looked at first, its
+		players as its host's roster preview says them) */
+		else if (!network_test.joined && network_test.preview_seconds < network_test.preview_time)
+		{
+			static struct opence_wire_preview_roster roster;
+
+			network_test.preview_seconds += seconds;
+			if (network_game_client_first_game_preview(&roster) && !network_test.preview_logged)
+			{
+				short pages = (short)((roster.total + OPENCE_WIRE_PREVIEW_ROWS - 1) / OPENCE_WIRE_PREVIEW_ROWS);
+				short index, loaded = 0;
+
+				for (index = 0; index < pages; index++)
+					loaded = (short)(loaded + (roster.loaded[index] != 0));
+				if (loaded == pages)
+				{
+					network_test.preview_logged = TRUE;
+					platform_log("network test: the host's roster preview: %d players, %d on Red, %d minutes", (int)roster.total,
+						(int)roster.red, (int)roster.minutes);
+					for (index = 0; index < roster.total && index < OPENCE_WIRE_PREVIEW_PLAYERS; index++)
+					{
+						char name[OPENCE_WIRE_PREVIEW_NAME + 1];
+						short i;
+
+						for (i = 0; i < OPENCE_WIRE_PREVIEW_NAME; i++)
+						{
+							unsigned short c = roster.rows[index].name[i];
+
+							name[i] = (char)(c >= ' ' && c < 0x7F ? c : c ? '?' : 0);
+						}
+						name[OPENCE_WIRE_PREVIEW_NAME] = 0;
+						platform_log("network test: preview row %d: %s, %s, %d ms%s", (int)index, name,
+							roster.rows[index].blue ? "Blue" : "Red", (int)roster.rows[index].ping,
+							index == roster.host ? ", the host's" : "");
+					}
+				}
 			}
 		}
 		else if (!network_test.joined && network_test_join_game())

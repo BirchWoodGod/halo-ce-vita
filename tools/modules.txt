@@ -485,6 +485,7 @@ port/linux/game/menu_screens.c                                      ui          
 port/linux/game/menu_settings.c                                     ui                port-game
 port/linux/game/menu_style.c                                        ui                port-game
 port/linux/game/menu_tags.c                                         ui                port-game
+port/linux/game/mod_hud_pictures.c                                  content           port-game
 port/linux/game/mod_sounds.c                                        content           port-game
 port/linux/game/moderation_screen.c                                 online-core       port-game
 port/linux/game/modern_lighting_scene.c                             render            port-game
@@ -766,6 +767,7 @@ port/linux/src/service_record.c                                     delta       
 port/linux/src/settings_rows.c                                      ui                platform
 port/linux/src/social.c                                             delta             platform
 port/linux/src/spv3_installer.c                                     modes/spv3        platform
+port/linux/src/spv3_updates.c                                       modes/spv3        platform
 port/linux/src/steam_bridge_api.c                                   steam             platform
 port/linux/src/steam_bridge_cmd.c                                   steam             platform
 port/linux/src/steam_bridge_find.c                                  steam             platform
@@ -782,6 +784,7 @@ port/linux/src/steam_workshop.c                                     workshop    
 port/linux/src/test_virtual_pad.c                                   modes/halo2       platform        not-server
 port/linux/src/text_hires.c                                         render            platform        stb-beside
 port/linux/src/thread_stop.c                                        platform/core     platform
+port/linux/src/title_overrides.c                                    config            platform
 port/linux/src/title_tool.c                                         ui                platform
 port/linux/src/touch_input.c                                        input             platform
 port/linux/src/touch_menu.c                                         input             platform

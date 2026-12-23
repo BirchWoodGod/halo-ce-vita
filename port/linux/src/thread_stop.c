@@ -95,11 +95,27 @@ void thread_stop_leave(int slot)
 	pthread_mutex_unlock(&thread_stop_lock);
 }
 
+static void (*thread_stop_started_hook)(void);
+
+void thread_stop_set_started(void (*started)(void))
+{
+	__atomic_store_n(&thread_stop_started_hook, started, __ATOMIC_RELEASE);
+}
+
+void thread_stop_started(void)
+{
+	void (*started)(void) = __atomic_load_n(&thread_stop_started_hook, __ATOMIC_ACQUIRE);
+
+	if (started)
+		started();
+}
+
 static void *thread_stop_main(void *context)
 {
 	struct thread_stop_start start = *(struct thread_stop_start *)context;
 
 	free(context);
+	thread_stop_started();
 	start.main(start.argument);
 	thread_stop_leave(start.slot);
 	return NULL;

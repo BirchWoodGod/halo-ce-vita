@@ -920,6 +920,18 @@ boolean twiddlings_write_string(
 		twiddlings_refused(_twiddlings_write, address);
 		return FALSE;
 	}
+	{
+		unsigned int base, end;
+
+		/* (a map's own script leaves the tag header alone, as in
+		twiddlings_write) */
+		if (lua_running_script && lua_running_script->sandbox && twiddlings_tag_cache(&base, &end) &&
+			address < base + PC_TAG_INSTANCES_OFFSET && address + length > base)
+		{
+			twiddlings_refused(_twiddlings_write, address);
+			return FALSE;
+		}
+	}
 	memcpy(pointer, text, length);
 	return TRUE;
 }

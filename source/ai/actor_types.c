@@ -291,6 +291,7 @@ void actor_type_decide_action(
 
 	match_assert("c:\\halo\\SOURCE\\ai\\actor_types.c", 129, actor_type_definition->decide_action);
 	actor_type_definition->decide_action(actor_index);
+	HALO2({ extern void h2_ai_vehicle_action_done(long actor_index); if (HALO2_MODE()) h2_ai_vehicle_action_done(actor_index); })
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: the Shadowrun prototype's actors that teleport toward their
 	firing positions, as their tag says (Shadowrun mode only:

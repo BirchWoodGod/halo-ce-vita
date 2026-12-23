@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): BLM-1 here - the bloom's threshold
+/* Not yet confirmed against the original game: the bloom's threshold
 (0.9), brightness (0.5 x amount x (brightness + 1)) and the sky's BLOOM
 OVERRIDE pull - was read from MCC's and the H2EK's programs (their embedded
 shaders are data; their code is not), so it is marked. Observe: MCC frames
 of a bright sky and a plasma glow (Ascension, 03a's skybox) against here at
-the same spot, the bloom's spread and strength. BLM-2, the sky's gamma
+the same spot, the bloom's spread and strength. The sky's gamma
 power and its weighing, likewise (the tag test's frames already show
 Street Sweeper's and Turf's 1.1). */
 
@@ -22,7 +22,7 @@ threshold, brightness) pulls both toward its own by its amount: zero on
 Zanzibar, Coagulation, Lockout, one on Backwash, 0.6 on Warlock. The pass is
 d3d8_gl.c's.
 
-The sky's BLOOM OVERRIDE also carries a gamma power (BLM-2, TO RE-DERIVE;
+The sky's BLOOM OVERRIDE also carries a gamma power (not yet confirmed;
 the tag test's frames below observe it: each sky with an amount over 0
 weighs in its gamma power, 0 read as 1; the frame's gamma moves from 1 toward it by the amount, and goes into the
 display's gamma ramp, pow(i / 255, gamma) - the whole frame). Street Sweeper's

@@ -5367,7 +5367,7 @@ void hs_runtime_log_threads(
 	}
 }
 
-/* (h2-play, the play harness: h2_play.c) the stand-in functions an
+/* (the play harness: h2_play.c) the stand-in functions an
 expression calls (h2_scripts.c's functions with no Halo 2 behaviour here),
 by name into text */
 boolean h2_scripts_function_is_stand_in(short function_index);
@@ -5400,7 +5400,7 @@ static void hs_runtime_stand_ins(
 		hs_runtime_stand_ins(child, text, size, depth + 1);
 }
 
-/* (h2-play's device census) every call in the scenario's scripts of a
+/* (the play harness's device census) every call in the scenario's scripts of a
 device_ or object_ function whose first argument is an object's name: the
 function's name and the name's index, given to the callback; how many */
 long hs_runtime_play_device_calls(
@@ -5432,7 +5432,7 @@ long hs_runtime_play_device_calls(
 	return count;
 }
 
-/* (h2-play) every script thread sleeping in a sleep_until: its script's
+/* (the play harness) every script thread sleeping in a sleep_until: its script's
 name ("" a command script's), the condition's text and the stand-in
 functions it calls, given to the callback; how many */
 long hs_runtime_play_waits(
