@@ -6083,7 +6083,8 @@ static void point_at(float x, float y, int click)
 	point_at_layout(layout_x, layout_y, click);
 }
 
-/* (a place of the layout, debug.launcher_test's click:<x>:<y> too) */
+/* (a place of the layout, debug.launcher_test's click:<x>:<y> and point:<x>:<y>
+too) */
 static void point_at_layout(float layout_x, float layout_y, int click)
 {
 	const struct target *target;
@@ -6094,9 +6095,11 @@ static void point_at_layout(float layout_x, float layout_y, int click)
 	switch (target->kind)
 	{
 	case _target_row:
-		if (launcher.screen != _screen_welcome && !launcher.in_panel)
-			launcher.in_panel = click;
-		if (target->index != launcher.selected && (launcher.in_panel || launcher.screen == _screen_welcome))
+		/* (the mouse over a row chooses it, as the menus' rows do, and goes
+		into the panel; a click is its A) */
+		if (launcher.screen != _screen_welcome)
+			launcher.in_panel = 1;
+		if (target->index != launcher.selected)
 		{
 			launcher.selected = target->index;
 			launcher.status[0] = '\0';
@@ -6515,7 +6518,9 @@ static void poll_work(void)
 showcase and for checking the layout at sizes (comma-separated steps: up,
 down, left, right, a, b, x, y, lb, rb; shot:<name> into
 debug.screenshot_directory; size:<width>x<height>; wait:<ms>; pick:<file>
-and folder:<folder>, the answer of the file dialog open; quit) */
+and folder:<folder>, the answer of the file dialog open; click:<x>:<y>
+and point:<x>:<y>, the mouse's click or move at a place of the layout;
+quit) */
 
 static void screenshot(const char *name)
 {
@@ -6605,6 +6610,8 @@ static void script_step(void)
 	}
 	else if (!strncmp(step, "click:", 6) && strchr(step + 6, ':'))
 		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 1);
+	else if (!strncmp(step, "point:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 0);
 	else if (!strcmp(step, "quit"))
 	{
 		platform_log("launcher: debug.launcher_test is done");
