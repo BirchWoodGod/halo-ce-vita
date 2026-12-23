@@ -2163,10 +2163,26 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	m->flags = 1UL << 9;
 	if ((appearance & (1UL << 3)) || (lighting > 0 && !getenv("HALO_H3_FX_UNLIT")))
 		m->flags = 0;
-	if (appearance & (1UL << 0))
-		m->flags |= 1UL << 10;
-	if (appearance & (1UL << 1))
-		m->flags |= 1UL << 11;
+	/* (its random mirrorings, u and v - appearance bits 0 and 1. One drawn along its direction is never mirrored along
+	it: this engine mirrors a sprite's corners about its registration point, so a light spike - its bright end at its
+	place, its length out along its direction - mirrored along its length pointed the other way, half the spike
+	grenade's rays into the floor where the original's all rise. Its mirroring across its length is kept: an upright
+	one's (authored standing, turned a quarter here) u across it is this engine's v. HALO_H3_FX_MIRROR_ALONG=1: mirrored
+	along it too, as before) */
+	if (m->orientation == 1 && !(getenv("HALO_H3_FX_MIRROR_ALONG") && atoi(getenv("HALO_H3_FX_MIRROR_ALONG"))))
+	{
+		boolean upright = h3fx_knob("HALO_H3_FX_UPRIGHT") && (appearance & (1UL << 5)) != 0;
+
+		if (appearance & (1UL << (upright ? 0 : 1)))
+			m->flags |= 1UL << 11;
+	}
+	else
+	{
+		if (appearance & (1UL << 0))
+			m->flags |= 1UL << 10;
+		if (appearance & (1UL << 1))
+			m->flags |= 1UL << 11;
+	}
 	if (m->random_frame)
 		m->flags |= 1UL << 2;
 	/* its movement: debris falls and bounces (the kit's point physics),
@@ -2216,6 +2232,16 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		if (m->camera_mode < 0 || m->camera_mode > 3)
 			m->camera_mode = 0;
 		m->attached = coordinates == 1;
+	}
+	/* (its motion blur: one drawn along its direction - billboard 2, a spark - is drawn out by its flight in a frame times
+	its motion blur translation scale (prt3 0x30; 1 in every particle of the maps seen), as it is drawn
+	(h3_particle_motion_set): Halo 3's sparks are streaks - the frag grenade's long sparks rays round its flash. Drawn at
+	their size alone they were specks. HALO_H3_FX_MOTION_BLUR=0: not) */
+	if (m->orientation == 1 && pmdf == NONE && !m->made_mesh && h3fx_knob("HALO_H3_FX_MOTION_BLUR"))
+	{
+		float translation = h3_cache_readf(cache, p.address + 0x30);
+
+		m->style.motion_blur = translation > 0.0f && translation < 10.0f ? translation : 0.0f;
 	}
 	m->style.flags |= H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR;
 	if (h3fx_light_on())

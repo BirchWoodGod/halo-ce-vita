@@ -32,6 +32,7 @@ enum
 	STYLE_GRAVITY = 0x7C,   /* (reserved7C) */
 	STYLE_DRAG = 0x94,      /* (reserved94) */
 	STYLE_BEAM = 0xAE,      /* (padAE) 1 a piece of a beam: the flags' byte is full */
+	STYLE_MOTION_BLUR = 0xAF, /* (padAE's second byte) a Halo 3 particle's motion blur translation scale, 25ths (0 none) */
 	STYLE_MESH = 0x34,      /* (reserved34) a particle model's mesh's address, 0 none */
 	/* an attached particle system (h2_particle_child): the child's tag
 	index after the colour samples; its rate a tick after the distortion
@@ -108,6 +109,7 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 	}
 	p[STYLE_FLAGS + 3] = 0;
 	p[STYLE_BEAM] = (style->flags & H2_PARTICLE_STYLE_BEAM) != 0;
+	p[STYLE_MOTION_BLUR] = (unsigned char)(style->motion_blur <= 0.0f ? 0 : style->motion_blur >= 10.2f ? 255 : (int)(style->motion_blur * 25.0f + 0.5f));
 	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
 	if (style->edge_fade[0] > 0.0f)
 	{
@@ -418,7 +420,45 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, (size == 2 ? drawn_whole : size) ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
 
+/* (h3_particle_motion_set's, for the next stretch: how many times, along which side) */
+static float motion_pending = 1.0f;
+static int motion_pending_side;
+
+void h3_particle_motion_set(void const *definition, float const velocity[3], float radius, float drawn, float unscaled)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	float speed, length;
+
+	motion_pending = 1.0f;
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_MOTION_BLUR] || !(radius > 0.0f))
+		return;
+	speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+	/* (its length as drawn: twice its radius, as large as the minimum pixel size made it) */
+	length = 2.0f * radius * (unscaled > 0.0f && drawn > unscaled ? drawn / unscaled : 1.0f);
+	if (!(speed > 0.0f) || !(length > 0.0f))
+		return;
+	/* (a frame: the game's tick) */
+	motion_pending = 1.0f + speed / 30.0f * ((float)p[STYLE_MOTION_BLUR] / 25.0f) / length;
+	if (motion_pending > 64.0f)
+		motion_pending = 64.0f;
+	motion_pending_side = (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) ? 2 : 1;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
+
 void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3])
+{
+	float motion = motion_pending;
+
+	motion_pending = 1.0f;
+	style_stretch(definition, age, lifespan, stretch);
+	if (motion != 1.0f)
+		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])
 {
 	extern unsigned char halo3_mode_active(void);
 	unsigned char const *p = (unsigned char const *)definition;

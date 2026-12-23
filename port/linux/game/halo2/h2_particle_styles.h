@@ -79,6 +79,8 @@ struct h2_particle_style
 	unsigned char stretch_side;                 /* (Halo 3's) its sprite stretched over its life: 1 along its u, 2 along its v, 0 not */
 	float stretch[H2_PARTICLE_STYLE_SAMPLES];   /* (stretch_side) how many times, 1 as it is */
 	float edge_fade[2];                         /* (Halo 3's) seen edge on, degrees: nothing of it to the second, whole the first past that; 0 and 0 never faded */
+	float motion_blur;                          /* (Halo 3's) drawn out along its direction by its flight in a frame times this (its motion blur
+	                                               translation scale); 0 not */
 };
 
 /* a Halo 2 particle's attached particle system (its prt3's "attached
@@ -131,6 +133,10 @@ struct h2_particle_mesh const *h2_particle_style_mesh(void const *definition);
 /* the style packed into a particle tag's reserved bytes (definition: a
 struct particle_definition, 0x164 bytes) */
 void h2_particle_style_write(void *definition, struct h2_particle_style const *style);
+/* (render_particles.c, a Halo 3 level's particle about to be drawn) its motion blur: the next h2_particle_style_stretch
+draws it out along its direction by its flight in a frame (velocity world units a second) against its drawn length (its
+radius, times drawn over unscaled: what the minimum pixel size made of it) */
+void h3_particle_motion_set(void const *definition, float const velocity[3], float radius, float drawn, float unscaled);
 
 /* whether the particle tag has a style; then its scale, fade and colour
 for a particle at age_fraction (0..1) of its life: scale and fade
