@@ -145,7 +145,8 @@ struct buffer_wanted
 	unsigned char *vertices;
 	unsigned char *indices;
 	/* (the mesh's PRT vertex stream - prt_kind 1 ambient (one byte a
-	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words); 0 none) */
+	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words), 18 quadratic as MCC stores it
+	(three groups of three signed 16-bit values and a zero pad); 0 none) */
 	unsigned long prt_offset, prt_size;
 	short prt_kind, prt_stride;
 	short prt_order;            /* (prt_coefficient0's order, chosen from the data: prt_order_choose) */
@@ -784,6 +785,12 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 			found = 4;
 		else if (stride == 12 && vertices == (unsigned long)b->vertex_count && size >= 12 * vertices)
 			found = 9;
+		/* (MCC's quadratic stream, the same declaration as the 360's 12-byte one: 24 bytes a vertex, the nine
+		coefficients as three groups of three little-endian signed shorts over 32767, each group padded to 8
+		bytes - read from MCC's mp_masterchief, whose coefficients come out as the 360's do. Before:
+		not found, and the Spartan was drawn as if nothing shaded it - its area light unoccluded) */
+		else if (stride == 24 && vertices == (unsigned long)b->vertex_count && size >= 24 * vertices)
+			found = 18;
 		/* (an ambient stream declared a word wide: a quarter as many "vertices" as the mesh's) */
 		else if (stride == 4 && vertices == ((unsigned long)b->vertex_count + 3) / 4 && size >= (unsigned long)b->vertex_count)
 			found = 1;
@@ -795,6 +802,16 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 			b->prt_size = size;
 		}
 	}
+}
+
+/* (an MCC quadratic stream's coefficient k of vertex v: group k / 3, place k % 3) */
+H3_ALIGN static float prt_short(struct buffer_wanted const *b, long v, int k)
+{
+	unsigned long at = 24UL * (unsigned long)v + 8UL * (unsigned long)(k / 3) + 2UL * (unsigned long)(k % 3);
+
+	if (at + 2 > b->prt_size)
+		return 0.282095f;
+	return (float)(short)(b->prt[at] | (b->prt[at + 1] << 8)) / 32767.0f;
 }
 
 /* a vertex's occlusion from its mesh's PRT stream (AO = coefficient 0 x 3.54491 = 2 sqrt(pi); the
@@ -818,6 +835,8 @@ H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, in
 
 		return at < b->prt_size ? (float)(signed char)b->prt[at] / 127.0f : 0.282095f;
 	}
+	if (b->prt_kind == 18)
+		return prt_short(b, v, 0);
 	{
 		unsigned long at = 12UL * (unsigned long)v;
 		unsigned long w;
@@ -872,7 +891,7 @@ H3_ALIGN static void prt_order_choose(struct buffer_wanted *b, boolean x360)
 	if (forced == -2)
 		forced = getenv("HALO_H3_PRT_ORDER") ? atoi(getenv("HALO_H3_PRT_ORDER")) : -1;
 	b->prt_order = 0;
-	if (!b->prt || !b->prt_kind)
+	if (!b->prt || !b->prt_kind || b->prt_kind == 18)
 		return;
 	if (forced >= 0)
 	{
@@ -915,6 +934,13 @@ H3_ALIGN static void prt_linear_stored(struct buffer_wanted const *b, long v, fl
 			return;
 		for (k = 0; k < 3; k++)
 			out[k] = (float)(signed char)b->prt[at + ((b->prt_order & 2) ? 2 - k : 1 + k)] / 127.0f;
+	}
+	else if (b->prt_kind == 18)
+	{
+		int k;
+
+		for (k = 0; k < 3; k++)
+			out[k] = prt_short(b, v, 1 + k);
 	}
 	else if (b->prt_kind == 9)
 	{
@@ -963,7 +989,7 @@ H3_ALIGN static void prt_axes_choose(struct buffer_wanted *b)
 	int i, j, p, chosen = 0;
 
 	b->prt_axes_known = FALSE;
-	if (!b->prt || (b->prt_kind != 4 && b->prt_kind != 9) || !b->vertices || b->stride < 18 || b->vertex_count < 8)
+	if (!b->prt || (b->prt_kind != 4 && b->prt_kind != 9 && b->prt_kind != 18) || !b->vertices || b->stride < 18 || b->vertex_count < 8)
 		return;
 	for (v = 0; v < b->vertex_count; v++)
 	{
@@ -1072,7 +1098,7 @@ H3_ALIGN static void prt_log(struct buffer_wanted const *b, long mesh_index, cha
 		long count = (long)(b->index_size / 2), k, pairs = 0, v, open = 0, negative = 0;
 		double sum = 0.0, rough = 0.0;
 
-		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2))
+		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2) || (b->prt_kind == 18 && order > 0))
 			break;
 		for (v = 0; v < b->vertex_count; v++)
 		{
