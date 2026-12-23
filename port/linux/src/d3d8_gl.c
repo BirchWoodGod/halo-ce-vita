@@ -115,7 +115,6 @@ struct halo_h3_frame_parameters;
 static int bg_h3_frame_capable(void);
 static void bg_h3_frame_float(int on);
 static void bg_h3_frame_effects_mark(void);
-static void bg_h3_frame_particles_mark(void);
 static void bg_h3_frame_keep(void);
 static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, float measured[2]);
 /* its decorators (h3_foliage_bgfx.inl) */
@@ -10537,13 +10536,6 @@ static void h3_frame_particles_mark(void)
 	GLint draw = 0, read = 0;
 	GLboolean scissor;
 
-#ifdef HALO_BGFX
-	if (bg_active())
-	{
-		bg_h3_frame_particles_mark();
-		return;
-	}
-#endif
 	h3_frame_state.particles_valid = FALSE;
 	if (!h3_frame_state.before_valid || !device.gl_ready || !h3_frame_state.float_on || !device.render_target ||
 		device.render_target->Data != device.back_buffer.Data || !h3_frame_state.particles)
@@ -10656,8 +10648,6 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform float effects_bloom;\n"     /* (the effects' bloom scale) */
 		"uniform sampler2D particles;\n"     /* (the frame after the particles and contrails) */
 		"uniform int has_particles;\n"
-		"uniform float particles_exposed;\n" /* (the frame's exposure over the bake's, for what the particles drew: 0 as drawn - h3_frame.h) */
-		"uniform int particles_bloom;\n"     /* (the test's bloom from the particles alone) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10692,16 +10682,6 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	vec3 full = max(texelFetch(frame, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
 		"	vec3 c = has_before != 0 ? max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) : full;\n"
 		"	vec3 effects = full - c;\n"
-		"	vec3 p_light = vec3(0.0), p_dark = vec3(0.0);\n"
-		/* (the particles' and contrails' part shown at the frame's exposure, as the level is; the rest as drawn) */
-		"	if (has_before != 0 && has_particles != 0 && particles_exposed > 0.0)\n"
-		"	{\n"
-		"		vec3 drawn = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
-		"		vec3 p = drawn - c;\n"
-		"		p_light = max(p, vec3(0.0)) * particles_exposed;\n"
-		"		p_dark = min(p, vec3(0.0)) * sqrt(particles_exposed);\n"
-		"		effects = full - drawn;\n"
-		"	}\n"
 		"	c *= c;\n"
 		"	float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
 		"	vec2 at = clamp((gl_FragCoord.xy - viewport.xy) / viewport.zw, 0.0, 1.0);\n"
@@ -10798,21 +10778,16 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	if (has_before != 0)\n"
 		"	{\n"
 		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
-		/* (what the particles added is light - Halo 3's added particles drawn as their light at the bake's exposure:
-		h3_effects.inc -, added to the level's and shown at the frame's exposure; added as roots over a lit surface, a
-		flash's faint edge came out several times its light, its glow twice as wide. What they took away - smoke, a casing
-		over a brighter ground - stays a root's difference) */
-		"		vec3 sp = sqrt(s * s + p_light) + p_dark;\n"
-		"		vec3 t = clamp(sp + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
 		/* (as on the 360, effects reach the bloom with no gain - their UNCLIPPED colour goes into the
 		bloom source through the same threshold as everything else. The picture holds them at white (t); the bloom's
 		source takes (s + effects) squared: this target's alpha, the bloom colour's multiplier, held to 1..64 with a
 		floor under a dark pixel's light (without it, a flash later covered by dark smoke made an infinity).
 		effects_bloom (h3_frame.c, 1) scales the unclipped excess; has_particles (HALO_H3_EFFECTS_BLOOM_PARTICLES=1,
 		a test) the older rule: what the particles added, times effects_bloom more) */
-		"		vec3 u = max(sp + effects, vec3(0.0));\n"
+		"		vec3 u = max(s + effects, vec3(0.0));\n"
 		"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
-		"		if (has_particles != 0 && particles_bloom != 0)\n"
+		"		if (has_particles != 0)\n"
 		"		{\n"
 		"			vec3 flash = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
 		"				max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
@@ -11174,8 +11149,6 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 	glBindSampler(4, h3_frame_state.nearest);
 	glUniform1i(glGetUniformLocation(program, "has_particles"), h3_frame_state.before_valid && h3_frame_state.particles_valid);
-	glUniform1f(glGetUniformLocation(program, "particles_exposed"), parameters->particles_exposed);
-	glUniform1i(glGetUniformLocation(program, "particles_bloom"), parameters->particles_bloom);
 	h3_frame_state.particles_valid = FALSE;
 	h3_frame_state.before_valid = FALSE;
 	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */

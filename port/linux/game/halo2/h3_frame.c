@@ -289,6 +289,11 @@ static float frame_screen_effect[9];
 
 boolean h3_menu_scene(void);
 
+/* (h3_frame_effects_begin: this frame's effects are added in the pass as drawn, unexposed; h3_frame_render: the root of
+the frame's exposure over the bake's, for the next frame's added particles - h3_frame_particle_scale) */
+static boolean frame_effects_unexposed;
+static float frame_particle_scale = 1.0f;
+
 void h3_frame_effects_begin(void)
 {
 	static int effects = -1;
@@ -299,8 +304,14 @@ void h3_frame_effects_begin(void)
 	h3_frame_render, after this mark: they were taken for the engine's effects and added after the exposure -
 	the bolts dim, the storm's lid and eye gone - where the menu's own pass (its kept frame) exposes them
 	with the scene) */
-	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
+	frame_effects_unexposed = effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene();
+	if (frame_effects_unexposed)
 		halo_h3_frame_effects_mark();
+}
+
+float h3_frame_particle_scale(void)
+{
+	return h3_level_direct_loaded() ? frame_particle_scale : 1.0f;
 }
 
 /* after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
@@ -312,21 +323,8 @@ void h3_frame_particles_end(void)
 
 	if (particles < 0)
 		particles = setting_on("HALO_H3_EFFECTS_BLOOM_PARTICLES", FALSE);
-	if ((particles || h3_frame_particles_exposed()) && halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
+	if (particles && halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_particles_mark();
-}
-
-/* (the particles' light shown at the frame's exposure: Halo 3 exposes its particles with the level. Made at the bake's
-exposure - the frame's light, h3_effects.inc - and shown as drawn, a flash on Valhalla's sunlit grass came out the
-bake's 3.8 over the frame's 1 too bright, a white sun of a flash, and a blended particle - a casing, smoke - was
-drawn as its own light less the level's under it, unexposed: black over bright grass) */
-int h3_frame_particles_exposed(void)
-{
-	static int exposed = -1;
-
-	if (exposed < 0)
-		exposed = setting_on("HALO_H3_FRAME_EFFECTS", TRUE) && setting_on("HALO_H3_FRAME_PARTICLES_EXPOSED", TRUE);
-	return exposed && h3_frame_enabled();
 }
 
 void h3_frame_visr_set(int on)
@@ -1149,14 +1147,15 @@ void h3_frame_render(void)
 		parameters.exposure *= exp2f(level_stops);
 		parameters.sky_most *= exp2f(level_stops);
 	}
-	parameters.particles_exposed = !h3_menu_scene() && h3_frame_particles_exposed() && parameters.bake_exposure > 0.0f ?
-		parameters.exposure / parameters.bake_exposure : 0.0f;
+	/* (an added Halo 3 particle's light is made at the bake's exposure: the next frame's shown at this one's -
+	the pass adds the effects as drawn) */
 	{
-		static int particles_bloom = -1;
+		static int scaled = -1;
 
-		if (particles_bloom < 0)
-			particles_bloom = setting_on("HALO_H3_EFFECTS_BLOOM_PARTICLES", FALSE);
-		parameters.particles_bloom = particles_bloom;
+		if (scaled < 0)
+			scaled = setting_on("HALO_H3_FX_PARTICLE_EXPOSURE", TRUE);
+		frame_particle_scale = scaled && frame_effects_unexposed && parameters.bake_exposure > 0.0f && parameters.exposure > 0.0f ?
+			sqrtf(parameters.exposure / parameters.bake_exposure) : 1.0f;
 	}
 	halo_h3_frame_pass(&parameters, measured);
 	if (level_stops != 0.0f)

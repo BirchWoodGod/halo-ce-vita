@@ -411,7 +411,30 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	brightest for all of its life, the first-person flashes covered a third of the view. HALO_H2_PARTICLE_GROWS=0: as
 	before) */
 	if (h2_particle_style_grows(definition))
-		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	{
+		int styled = h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+
+		/* (on a Halo 3 level, at the frame's exposure - h3_frame.h's h3_frame_particle_scale, k: the pass shows the level
+		at it and what the effects drew as drawn. An added one's colour times k; a blended one's alpha times k, which
+		shows the blend of the two at the frame's exposure, exactly (its own
+		colour against the level's unexposed light, a casing or smoke was dark over a bright ground); a premultiplied
+		one's both) */
+		if (styled && (blend == 0 || blend == 3 || blend == 7))
+		{
+			extern float h3_frame_particle_scale(void);
+			float k = h3_frame_particle_scale();
+
+			int c;
+
+			/* (held at 1: a colour past it is refused - real_argb_color_to_pixel32 -, and a frame darker than the
+			bake's, k over 1, made one so) */
+			for (c = 1; c <= 3 && blend != 0; c++)
+				argb[c] = argb[c] * k < 1.0f ? argb[c] * k : 1.0f;
+			if (blend != 3)
+				*fade = *fade * k < 1.0f ? *fade * k : 1.0f;
+		}
+		return styled;
+	}
 	/* (a Halo 3 level's particles all are the kind above; any other is drawn so by Halo 2's rules alone) */
 	if (!h2_rules_level())
 		return 0;

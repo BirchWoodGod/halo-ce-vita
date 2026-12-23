@@ -33,10 +33,8 @@ Two things differ from OpenGL's:
   read on Metal only (bg_depth_readable). On the other renderers the screen's
   targets are not multisampled while the pass is on (bg_screen_samples).
 
-The frame after the particles and contrails (bg_h3_frame_particles_mark,
-h3_frame_particles_end) is kept too: what they drew is shown at the frame's
-exposure, as the level is (h3_frame.h's particles_exposed). Not here: the
-test that blooms what they drew alone (HALO_H3_EFFECTS_BLOOM_PARTICLES).
+Not here: the frame after the particles (h3_frame_particles_end, a test's
+alone), which the pass then blooms as the effects.
 */
 
 #include "../game/halo2/h3_frame.h"
@@ -67,7 +65,6 @@ static const char bg_h3f_light_source[] =
 	"uniform sampler2D tex1;\n"          /* its depth */
 	"uniform sampler2D tex2;\n"          /* the frame before its effects */
 	"uniform sampler2D tex3;\n"          /* the frame as the main menu kept it */
-	"uniform sampler2D tex4;\n"          /* the frame after its particles and contrails */
 	"uniform vec4 h3f[36];\n"
 	"#define bounds h3f[0]\n"            /* the 3D view's x, y, width, height in pixels */
 	"#define camera h3f[1]\n"
@@ -91,8 +88,6 @@ static const char bg_h3f_light_source[] =
 	"#define a_mie_theta(a) h3f[28 + a]\n"
 	"#define a_heights(a) h3f[30 + a]\n"   /* sea level, rayleigh height, mie height, g */
 	"#define a_distances(a) h3f[32 + a]\n" /* distance bias, maximum thickness */
-	"#define particles_exposed h3f[34].x\n" /* the frame's exposure over the bake's, for what the particles drew (0: as drawn) */
-	"#define has_particles h3f[34].y\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	"void scatter(int a, vec3 view, vec3 scene, out vec3 extinction, out vec3 inscatter)\n"
 	"{\n"
@@ -133,15 +128,6 @@ static const char bg_h3f_light_source[] =
 	"	vec3 whole = max(texelFetch(tex0, pixel, 0).rgb, vec3(0.0));\n"
 	"	vec3 c = has_before > 0.5 ? max(texelFetch(tex2, pixel, 0).rgb, vec3(0.0)) : whole;\n"
 	"	vec3 effects = whole - c;\n"
-	"	vec3 p_light = vec3(0.0), p_dark = vec3(0.0);\n"
-	"	if (has_before > 0.5 && has_particles > 0.5 && particles_exposed > 0.0)\n"
-	"	{\n"
-	"		vec3 drawn = max(texelFetch(tex4, pixel, 0).rgb, vec3(0.0));\n"
-	"		vec3 p = drawn - c;\n"
-	"		p_light = max(p, vec3(0.0)) * particles_exposed;\n"
-	"		p_dark = min(p, vec3(0.0)) * sqrt(particles_exposed);\n"
-	"		effects = whole - drawn;\n"
-	"	}\n"
 	"	c *= c;\n"
 	"	float d = texelFetch(tex1, pixel, 0).r;\n"
 	"	vec2 at = clamp((gl_FragCoord.xy - bounds.xy) / bounds.zw, 0.0, 1.0);\n"
@@ -243,13 +229,8 @@ static const char bg_h3f_light_source[] =
 	light goes into the bloom's source: this target's alpha, the bloom
 	colour's multiplier) */
 	"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
-	/* (what the particles added is light - Halo 3's added particles drawn as their light at the bake's exposure:
-	h3_effects.inc -, added to the level's and shown at the frame's exposure; added as roots over a lit surface, a
-	flash's faint edge came out several times its light, its glow twice as wide. What they took away - smoke, a casing
-	over a brighter ground - stays a root's difference) */
-	"		vec3 sp = sqrt(s * s + p_light) + p_dark;\n"
-	"		vec3 t = clamp(sp + effects, vec3(0.0), max(s, vec3(1.0)));\n"
-	"		vec3 u = max(sp + effects, vec3(0.0));\n"
+	"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+	"		vec3 u = max(s + effects, vec3(0.0));\n"
 	"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
 	"		c = t * t;\n"
 	"		bloom_more = clamp(1.0 + effects_bloom * dot(extra, vec3(0.299, 0.587, 0.114)) / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.01), 1.0, 64.0);\n"
@@ -456,11 +437,11 @@ static struct
 	BOOL programs_made, failed;
 	/* the pass's targets, of the back buffer's size */
 	unsigned long width, height;
-	bgfx_texture_handle_t light, blooms[3][2], meter, cells, before, kept, particles, meter_read, cells_read;
+	bgfx_texture_handle_t light, blooms[3][2], meter, cells, before, kept, meter_read, cells_read;
 	bgfx_frame_buffer_handle_t light_framebuffer, bloom_framebuffers[3][2], meter_framebuffer, cells_framebuffer;
 	/* (the frames the copies were made in) */
-	unsigned long before_frame, kept_frame, particles_frame;
-	BOOL before_valid, kept_valid, particles_valid;
+	unsigned long before_frame, kept_frame;
+	BOOL before_valid, kept_valid;
 	/* the meter's and its grid's read-backs: asked for, the frame they are
 	there in, the exposure of the frame they are of */
 	uint16_t meter_pixels[BG_H3F_METER_SIDE * BG_H3F_METER_SIDE * 4];
@@ -482,8 +463,8 @@ static void bg_h3f_programs_make(void)
 	int index;
 
 	bg_h3f.values = bgfx_create_uniform("h3f", BGFX_UNIFORM_TYPE_VEC4, BG_H3F_UNIFORMS);
-	bg_h3f.light = bg_h3f.meter = bg_h3f.cells = bg_h3f.before = bg_h3f.kept = bg_h3f.particles = bg_h3f.meter_read =
-		bg_h3f.cells_read = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg_h3f.light = bg_h3f.meter = bg_h3f.cells = bg_h3f.before = bg_h3f.kept = bg_h3f.meter_read = bg_h3f.cells_read =
+		(bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg_h3f.light_framebuffer = bg_h3f.meter_framebuffer = bg_h3f.cells_framebuffer =
 		(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 	for (index = 0; index < 6; index++)
@@ -529,10 +510,8 @@ static void bg_h3f_targets_free(void)
 		bgfx_destroy_texture(bg_h3f.before);
 	if (BGFX_HANDLE_IS_VALID(bg_h3f.kept))
 		bgfx_destroy_texture(bg_h3f.kept);
-	if (BGFX_HANDLE_IS_VALID(bg_h3f.particles))
-		bgfx_destroy_texture(bg_h3f.particles);
 	bg_h3f.light_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
-	bg_h3f.light = bg_h3f.before = bg_h3f.kept = bg_h3f.particles = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg_h3f.light = bg_h3f.before = bg_h3f.kept = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	for (level = 0; level < 3; level++)
 	{
 		for (side = 0; side < 2; side++)
@@ -545,7 +524,7 @@ static void bg_h3f_targets_free(void)
 			bg_h3f.blooms[level][side] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 		}
 	}
-	bg_h3f.before_valid = bg_h3f.kept_valid = bg_h3f.particles_valid = FALSE;
+	bg_h3f.before_valid = bg_h3f.kept_valid = FALSE;
 }
 
 static bgfx_texture_handle_t bg_h3f_target_new(unsigned long width, unsigned long height,
@@ -596,10 +575,8 @@ static BOOL bg_h3f_ready(unsigned long width, unsigned long height)
 		NULL, 0);
 	bg_h3f.kept = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1, BGFX_TEXTURE_FORMAT_RGBA16F, copy,
 		NULL, 0);
-	bg_h3f.particles = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1, BGFX_TEXTURE_FORMAT_RGBA16F, copy,
-		NULL, 0);
 	made = BGFX_HANDLE_IS_VALID(bg_h3f.light_framebuffer) && BGFX_HANDLE_IS_VALID(bg_h3f.before) &&
-		BGFX_HANDLE_IS_VALID(bg_h3f.kept) && BGFX_HANDLE_IS_VALID(bg_h3f.particles);
+		BGFX_HANDLE_IS_VALID(bg_h3f.kept);
 	for (level = 0; made && level < 3; level++)
 	{
 		for (side = 0; made && side < 2; side++)
@@ -632,7 +609,7 @@ static void bg_h3_frame_float(int on)
 	if (!on && bg_h3_frame_float_on)
 	{
 		bg_h3f.measured_valid = bg_h3f.cells_valid = FALSE;
-		bg_h3f.before_valid = bg_h3f.kept_valid = bg_h3f.particles_valid = FALSE;
+		bg_h3f.before_valid = bg_h3f.kept_valid = FALSE;
 	}
 	bg_h3_frame_float_on = on != 0;
 }
@@ -682,14 +659,6 @@ static void bg_h3_frame_effects_mark(void)
 {
 	bg_h3f.before_valid = bg_h3f_copy(bg_h3f.before);
 	bg_h3f.before_frame = device.frame;
-}
-
-/* (h3_frame_particles_end, after the particles and contrails) the frame as
-it stands copied again: what they drew is shown at the frame's exposure */
-static void bg_h3_frame_particles_mark(void)
-{
-	bg_h3f.particles_valid = bg_h3f.before_valid && bg_h3f.before_frame == device.frame && bg_h3f_copy(bg_h3f.particles);
-	bg_h3f.particles_frame = device.frame;
 }
 
 /* (the main menu, before its lightning and digging beams are drawn) */
@@ -776,14 +745,13 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 	uint64_t nearest = BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 	uint64_t linear = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 	unsigned long width, height, quarter_width, quarter_height;
-	BOOL has_before, has_kept, has_particles;
+	BOOL has_before, has_kept;
 	int index, level;
 
 	measured[0] = measured[1] = -20.0f;
 	has_before = bg_h3f.before_valid && bg_h3f.before_frame == device.frame;
 	has_kept = bg_h3f.kept_valid && bg_h3f.kept_frame == device.frame;
-	has_particles = has_before && bg_h3f.particles_valid && bg_h3f.particles_frame == device.frame;
-	bg_h3f.before_valid = bg_h3f.particles_valid = FALSE;
+	bg_h3f.before_valid = FALSE;
 	if (!back_buffer || !device.depth_stencil)
 		return;
 	depth = bg_target_get(device.depth_stencil);
@@ -851,14 +819,11 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 		values[32 + index][0] = atmosphere->distance_bias;
 		values[32 + index][1] = atmosphere->maximum_thickness > 0.0f ? atmosphere->maximum_thickness : 100000.0f;
 	}
-	values[34][0] = parameters->particles_exposed;
-	values[34][1] = has_particles ? 1.0f : 0.0f;
 	bg_h3f_view(bg_h3f.light_framebuffer, width, height);
 	bgfx_set_texture(0, bg.samplers[0], back_buffer->texture, nearest);
 	bgfx_set_texture(1, bg.samplers[1], depth->texture, nearest);
 	bgfx_set_texture(2, bg.samplers[2], has_before ? bg_h3f.before : bg.blank, nearest);
 	bgfx_set_texture(3, bg.samplers[3], has_kept ? bg_h3f.kept : bg.blank, nearest);
-	bgfx_set_texture(4, bg.material_samplers[0], has_particles ? bg_h3f.particles : bg.blank, nearest);
 	bg_h3f_submit(_bg_h3f_light, values, TRUE);
 
 	/* the bloom's source, a quarter the frame */
