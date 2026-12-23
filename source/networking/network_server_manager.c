@@ -6363,6 +6363,16 @@ static boolean network_game_server_add_new_client(
 					a few, so that one machine does not take them all */
 					long waiting_count = 0;
 					long other_index;
+					/* port: the machines connected already (a game of this
+					machine alone takes its own, the first) */
+					long connected_count = 0;
+					extern boolean determinism_check_active(void);
+
+					for (other_index = 0; other_index < MAXIMUM_NETWORK_MACHINE_COUNT; other_index++)
+					{
+						if (server->client_machines[other_index].connection)
+							connected_count++;
+					}
 
 					for (other_index = 0;
 						other_index < MAXIMUM_NETWORK_MACHINE_COUNT &&
@@ -6383,6 +6393,19 @@ static boolean network_game_server_add_new_client(
 					{
 						network_event(
 							"remote system tried to join our server but we are not accepting remote connections: address= '%s'",
+							transport_address_to_string(&client_address));
+					}
+					/* port: a game of this machine alone - a local (split
+					screen) game, or a determinism check's - takes no machine
+					past its own. Loopback is let in for the machine's own
+					client, but another copy of the game on the same computer
+					came in that way too: a phantom player in a split screen
+					game, a player joined to a check's replay */
+					else if (connected_count > 0 &&
+						(!network_game_should_accept_remote_connections() || determinism_check_active()))
+					{
+						network_event(
+							"another machine tried to join a game of this machine alone: address= '%s'",
 							transport_address_to_string(&client_address));
 					}
 					else if (waiting_count >= MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS)

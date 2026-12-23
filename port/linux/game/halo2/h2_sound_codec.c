@@ -1006,7 +1006,7 @@ static enum h2_sound_codec_status wma_stream(
 }
 #else
 /* (port) Halo 2's WMA (its Xbox maps' and the main menu's music): not in this
-build (Project Ark's port/third_party/ffmpeg-wma, LGPL-2.1: PLAN-next) */
+build (Project Ark's port/third_party/ffmpeg-wma, LGPL-2.1: planned) */
 static enum h2_sound_codec_status wma_stream(
 	struct h2_sound_codec_stream const *stream,
 	struct reader *reader,

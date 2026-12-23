@@ -337,9 +337,14 @@ static void upload_finished(void)
 	if (log_send.status && json_string(log_send.response, "error", error, sizeof(error)))
 		snprintf(log_send.failed, sizeof(log_send.failed), "%s", error);
 	else if (!log_send.status)
-		snprintf(log_send.failed, sizeof(log_send.failed), "We couldn't reach the site. Check your connection and try again.");
+		snprintf(log_send.failed, sizeof(log_send.failed), "Can't reach Delta. Check your connection and try again.");
 	else
 		snprintf(log_send.failed, sizeof(log_send.failed), "The site couldn't take them right now. Try again in a while.");
+}
+
+int log_send_available(void)
+{
+	return 1;
 }
 
 int log_send_start(const char *logs_folder, int with_settings, char *error, int error_size)
@@ -382,7 +387,7 @@ int log_send_start(const char *logs_folder, int with_settings, char *error, int 
 	if (!body.data || !files)
 	{
 		free(body.data);
-		snprintf(error, (size_t)error_size, "There's no debug.txt yet. Play once, then send.");
+		snprintf(error, (size_t)error_size, "No logs yet. Play a game first.");
 		return LOG_SEND_NOTHING;
 	}
 	memset(log_send.response, 0, sizeof(log_send.response));
@@ -475,6 +480,11 @@ void log_send_folder_url(const char *path, char *url, int size)
 /* (a build without the game browser's HTTP, the consoles: nothing is sent,
 and the player is told so if a screen asks) */
 #include <string.h>
+
+int log_send_available(void)
+{
+	return 0;
+}
 
 int log_send_start(const char *logs_folder, int with_settings, char *error, int error_size)
 {

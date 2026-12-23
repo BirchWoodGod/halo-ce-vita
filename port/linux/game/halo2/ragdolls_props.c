@@ -431,6 +431,9 @@ struct props_prop
 	bipeds on it this tick - how many, and the sum of where they stand from
 	its origin - and those as it was last awake */
 	short hold_still_ticks;
+	/* (one a phantom holds: its up's lean along its placed forward at the
+	last tick) */
+	real hold_roll;
 	short ride_count, rest_ride_count;
 	real_point3d ride_sum, rest_ride_sum;
 	short particle_count;
@@ -789,6 +792,26 @@ static void props_local_to_world(real_point3d const *origin, real_vector3d const
 	world->x = origin->x + scale * (axes[0].i * local->x + axes[1].i * local->y + axes[2].i * local->z);
 	world->y = origin->y + scale * (axes[0].j * local->x + axes[1].j * local->y + axes[2].j * local->z);
 	world->z = origin->z + scale * (axes[0].k * local->x + axes[1].k * local->y + axes[2].k * local->z);
+}
+
+/* the point of a prop's collision model's box (its bounds, the object's
+frame) nearest a point in the world; the point itself inside it */
+static void props_box_nearest(struct props_prop const *prop, struct object_datum const *object,
+	real_point3d const *point, real_point3d *nearest)
+{
+	real_vector3d axes[3], offset;
+	real_point3d local;
+	real scale = props_object_scale(object);
+	short axis;
+
+	props_object_axes(&object->object.forward, &object->object.up, axes);
+	props_between(&object->object.position, point, &offset);
+	local.x = props_dot(&offset, &axes[0]) / scale;
+	local.y = props_dot(&offset, &axes[1]) / scale;
+	local.z = props_dot(&offset, &axes[2]) / scale;
+	for (axis = 0; axis < 3; axis++)
+		(&local.x)[axis] = PIN((&local.x)[axis], prop->low[axis], prop->high[axis]);
+	props_local_to_world(&object->object.position, axes, scale, &local, nearest);
 }
 
 /* a prop's hull points in the world, where its object is now (0: a kind
@@ -1589,7 +1612,11 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 			short k;
 			long point;
 
-			kind->center_of_mass.x += offset.i, kind->center_of_mass.y += offset.j, kind->center_of_mass.z += offset.k;
+			/* (its shapes moved with the node, not its centre of mass: the Xbox
+			game's platform is held, swings and takes blows about the centre
+			of mass where the body's own frame puts it, at the object's origin
+			- it rests 0.92 across and 1.08 over where the moved centre would
+			put it, and a frag beside it tips it a third as far) */
 			for (k = 0; k < kind->shape_count; k++)
 			{
 				struct props_shape *shape = &props_shapes.shapes[kind->shape_first + k];
@@ -3341,9 +3368,16 @@ void ragdolls_props_note_damage(
 	props_middle(prop, &middle, NULL);
 	if (explosion)
 	{
-		/* (away from the epicentre, lifted; at the epicentre, as Halo 2's
-		point impulse at the damage's origin: its moment the lift's) */
-		props_between(&damage->epicenter, &middle, &direction);
+		/* (Halo 2's: from the epicentre toward the nearest point of the
+		prop's body - its collision model's box here -, lifted; a point
+		impulse at the epicentre. Toward the nearest point, not the middle:
+		a blast on the ground beside a drum kicks out its foot and tips its
+		top back toward the blast, as the Xbox game's drums do, where toward
+		the middle it tipped the top away and the floor threw it up) */
+		real_point3d nearest;
+
+		props_box_nearest(prop, object_get(object_index), &damage->epicenter, &nearest);
+		props_between(&damage->epicenter, &nearest, &direction);
 		if (props_normalize(&direction) < 1e-4f)
 			direction = *global_up3d;
 		direction.k += PROPS_H2_AREA_LIFT;
@@ -4440,6 +4474,9 @@ static boolean props_jolt_on(
 #ifdef HALO_JOLT
 
 #define PROPS_JOLT_METRES 3.048f
+/* the gap the Xbox game's props rest at over the level's floors (world
+units): 0.010 on every floor measured on Zanzibar */
+#define PROPS_JOLT_LEVEL_GAP 0.010f
 #define PROPS_JOLT_VEHICLES 32
 #define PROPS_JOLT_HULL_POINTS 256
 #define PROPS_JOLT_PANES 256
@@ -4719,8 +4756,21 @@ static void props_jolt_mesh_add_bsp(struct props_jolt_mesh *mesh, struct collisi
 		{
 			real_point3d p = corners[k];
 
+			/* (each surface out along its face by the gap the Xbox game's props
+			keep over the level, a one-sided one only: they rest that far over
+			its floors, where on each other they rest touching) */
+			if (!two_sided)
+			{
+				p.x += PROPS_JOLT_LEVEL_GAP * normal.i;
+				p.y += PROPS_JOLT_LEVEL_GAP * normal.j;
+				p.z += PROPS_JOLT_LEVEL_GAP * normal.k;
+			}
 			if (matrix)
-				matrix4x3_transform_point(matrix, &corners[k], &p);
+			{
+				real_point3d local = p;
+
+				matrix4x3_transform_point(matrix, &local, &p);
+			}
 			props_jolt_metres(&p, &mesh->vertices[3 * mesh->vertex_count++]);
 		}
 		for (k = 1; k + 1 < count; k++)
@@ -5548,6 +5598,22 @@ static void props_jolt_phantom(
 		angular[0] += turn.i * pull / TICKS_PER_SECOND;
 		angular[1] += turn.j * pull / TICKS_PER_SECOND;
 		angular[2] += turn.k * pull / TICKS_PER_SECOND;
+		/* (its roll - its up leaning along its placed forward - stops as it
+		comes level: the Xbox game's platform rolls once after a blow and
+		rests level that way, where it keeps rocking the other way) */
+		{
+			real roll = props_dot(&object->object.up, &prop->placed_forward);
+
+			if (prop->hold_roll != 0.f && (roll == 0.f || (roll > 0.f) != (prop->hold_roll > 0.f)))
+			{
+				real about = angular[0] * placed_left.i + angular[1] * placed_left.j + angular[2] * placed_left.k;
+
+				angular[0] -= about * placed_left.i;
+				angular[1] -= about * placed_left.j;
+				angular[2] -= about * placed_left.k;
+			}
+			prop->hold_roll = roll;
+		}
 		speed = sqrtf(angular[0] * angular[0] + angular[1] * angular[1] + angular[2] * angular[2]);
 		if (speed > alignment[2])
 		{
@@ -8447,7 +8513,7 @@ gel and duration) */
 			at.x = x0 + (x1 - x0) * k / 10.f;
 			at.y = y0 + (y1 - y0) * k / 10.f;
 			at.z = z0;
-			snprintf(line + used, sizeof(line) - used, " %.2f", collision_test_vector(FLAG(_collision_test_structure_bit) |
+			snprintf(line + used, sizeof(line) - used, " %.4f", collision_test_vector(FLAG(_collision_test_structure_bit) |
 				FLAG(_collision_test_front_facing_surfaces_bit), &at, &down, NONE, &collision) ? (double)collision.point.z : -99.0);
 		}
 		platform_log("props ground %.1f %.1f -> %.1f %.1f:%s", (double)x0, (double)y0, (double)x1, (double)y1, line);
@@ -8533,8 +8599,9 @@ gel and duration) */
 #endif
 	}
 	/* (put NAME n x y: the prop stood on the ground there; ram x y yaw
-speed: player 0's vehicle (else the nearest Warthog) put on the ground
-there facing yaw degrees, moving at speed m/s - it coasts) */
+speed: player 0's vehicle (else the nearest Warthog to the player, or to
+x y with no player) put on the ground there facing yaw degrees, moving at
+speed m/s - it coasts) */
 	else if (!strcmp(word, "put") || !strcmp(word, "ram"))
 	{
 		boolean ram = !strcmp(word, "ram");
@@ -8559,14 +8626,20 @@ there facing yaw degrees, moving at speed m/s - it coasts) */
 				target_index = target->object.parent_object_index;
 				target = object_try_and_get(target_index);
 			}
-			else if (target)
+			else
 			{
 				/* (not riding: the nearest vehicle to it, empty - no driver to
-				brake it) */
+				brake it; with no player here, a dedicated host's, the nearest
+				to x y) */
 				struct object_iterator iterator;
 				struct object_datum *vehicle;
 				real nearest = 1e9f;
-				real_point3d from = target->object.position;
+				real_point3d from;
+
+				if (target)
+					from = target->object.position;
+				else
+					from.x = x, from.y = y, from.z = 0.f;
 
 				target = NULL;
 				object_iterator_new(&iterator, _object_mask_vehicle, 0);

@@ -45,7 +45,7 @@ struct h3t4_gl_upload
 /* make texture id of the store (generation: the level's - an id of another generation is another texture) from
 upload's levels: 1 made, 0 not (GL refused it: out of memory, a format it lacks - the caller keeps its bytes) */
 extern int (*halo_h3t4_texture_make)(int id, unsigned long generation, struct h3t4_gl_upload const *upload);
-/* bind made texture id at a custom program's extra slot with sampler (RT-7a's code: filter x 9 + address u x 3 + address
+/* bind made texture id at a custom program's extra slot with sampler (its code: filter x 9 + address u x 3 + address
 v; filter 0 trilinear, 1 point, 2 bilinear; address 0 wrap, 1 clamp, 2 mirror): 1 bound, 0 not made */
 extern int (*halo_h3t4_texture_bind)(int slot, int id, unsigned long generation, int sampler);
 /* a stage's texture header drawn from made texture id instead (texture NULL: none at that stage) */
@@ -53,7 +53,7 @@ extern void (*halo_h3t4_stage_set)(int stage, void const *texture, int id, unsig
 /* let go every texture of a generation other than keep (keep 0: all); and texture id alone */
 extern void (*halo_h3t4_release)(unsigned long keep_generation);
 extern void (*halo_h3t4_release_id)(int id);
-/* (review M7) the video memory the driver reports free, MB (-1: not reported) */
+/* the video memory the driver reports free, MB (-1: not reported) */
 extern long (*halo_h3t4_vram_mb)(void);
 /* 1 on a device whose textures have no channel swizzle (bgfx): a format read through one is then made as 8-bit texels
 with every channel already where it is read, and its upload's swizzle is 0 */

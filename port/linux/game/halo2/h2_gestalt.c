@@ -42,7 +42,7 @@ enum
 	CHUNK_SIZE_MASK = 0x1FFFFFFF,
 	GESTALT_GROUP = 'ugh!',
 
-	/* the Xbox's gestalt (read from the owner's retail maps, field by field
+	/* the Xbox's gestalt (read from the retail maps, field by field
 	against MCC's; the block names as the community's Halo 2 Xbox tag layouts
 	name them): 11 blocks - playback parameters 0 (56 bytes), scales 1 (20),
 	import names 2, pitch range parameters 3, pitch ranges 4 (12),

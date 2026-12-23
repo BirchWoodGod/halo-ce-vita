@@ -25,7 +25,10 @@ the head (HEAD), and holds the head against the base:
                  (a file moved to another folder can change how it compiles),
                  each changed unit named with its module (tools/modules.txt)
 
-and prints one PASS or FAIL with what differed. Exit status 0 on PASS.
+and prints one PASS or FAIL with what differed. Exit status 0 on PASS, 1 on
+FAIL. A stage that could not run here (no maps, say) and was not left out
+with --skip or --only makes the verdict INCOMPLETE, exit status 2: nothing
+failed, but not everything asked for was checked.
 
     HALO_DATA_ROOT_SCRIPT=~/halo-maps/new-data-root.sh python3 tools/safety_net.py
     python3 tools/safety_net.py --base origin/main --head my-branch --maps-mcc <MCC>/halo1/maps
@@ -202,6 +205,13 @@ def test_files(tree):
     return files
 
 
+def base_test_files(sha):
+    """test_files for a commit, from its tree (no checkout)"""
+    skip = ci_tests() | {"test_determinism.py"}
+    names = git("ls-tree", "--name-only", sha, "tools/").splitlines()
+    return sorted(name for name in names if re.fullmatch(r"tools/test_\w+\.py", name) and name[6:] not in skip)
+
+
 def run_tests(commits, sha, files, scratch):
     """{test: outcome} for these files at this commit (outcomes kept by commit)"""
     kept_path = commits.kept(sha) / "tests.json"
@@ -259,28 +269,48 @@ def junit(text):
     return results
 
 
+def tests_verdict(results, before, file_count):
+    """(ok, text, detail) for the head's outcomes held against the base's
+    (before: the outcomes on the base of the files that have a failed or
+    skipped test on the head). New: a test that fails and didn't on the
+    base, and one that is skipped and passed on the base (it checks nothing
+    now)"""
+    broken = sorted(name for name, outcome in results.items() if outcome in ("failed", "error"))
+    skipped = sorted(name for name, outcome in results.items() if outcome == "skipped")
+    passed = sum(1 for outcome in results.values() if outcome == "passed")
+    new = [name for name in broken if before.get(name) not in ("failed", "error")]
+    old = [name for name in broken if name not in new]
+    unskipped = [name for name in skipped if before.get(name) == "passed"]
+    skips = f", {len(skipped)} skipped" if skipped else ""
+    detail = [f"new: {name} ({results[name]}" + (", not on the base)" if name not in before else ", passed on the base)")
+              for name in new]
+    detail += [f"new: {name} (skipped, passed on the base)" for name in unskipped]
+    if old:
+        detail.append(f"failing on the base too (not this change): {len(old)}: "
+                      + ", ".join(shorten(old, 8)))
+    if not broken and not unskipped:
+        return True, f"{passed} passed{skips} in {file_count} files", detail
+    text = f"{passed} passed{skips}, {len(new) + len(unskipped)} new failures, {len(old)} failing on the base too"
+    return not new and not unskipped, text, detail
+
+
 def stage_tests(run):
     commits, base, head = run.commits, run.base, run.head
     commits.checkout(head)
     files = test_files(commits.tree)
     results = run_tests(commits, head, files, run.scratch)
-    broken = sorted(name for name, outcome in results.items() if outcome in ("failed", "error"))
-    passed = sum(1 for outcome in results.values() if outcome == "passed")
-    if not broken:
-        return True, f"{passed} passed in {len(files)} files", []
-    # (the base runs only the files that failed on the head)
-    failing_files = sorted({name.split("::")[0] for name in broken})
-    owners = [file for file in files if any(name == file or name.startswith(file) for name in failing_files)]
-    before = run_tests(commits, base, owners, run.scratch)
-    new = [name for name in broken if before.get(name) not in ("failed", "error")]
-    old = [name for name in broken if name not in new]
-    detail = [f"new: {name} ({results[name]}" + (", not on the base)" if name not in before else ", passed on the base)")
-              for name in new]
-    if old:
-        detail.append(f"failing on the base too (not this change): {len(old)}: "
-                      + ", ".join(shorten(old, 8)))
-    text = f"{passed} passed, {len(new)} new failures, {len(old)} failing on the base too"
-    return not new, text, detail
+    # (the base runs only the files with a test that failed or was skipped
+    # on the head)
+    unsure = sorted({name.split("::")[0] for name, outcome in results.items() if outcome != "passed"})
+    owners = [file for file in files if any(name == file or name.startswith(file) for name in unsure)]
+    before = run_tests(commits, base, owners, run.scratch) if owners else {}
+    ok, text, detail = tests_verdict(results, before, len(files))
+    # (a test file the base has and the head doesn't is named, not failed: a
+    # cleanup may take a test out with what it tested)
+    gone = sorted(set(base_test_files(base)) - set(files))
+    if gone:
+        detail.append(f"on the base and not here: {len(gone)}: " + ", ".join(shorten(gone, 8)))
+    return ok, text, detail
 
 
 def shorten(names, most):
@@ -734,6 +764,7 @@ def main():
             shutil.rmtree(run.scratch, ignore_errors=True)
 
     failed = [result for result in results if result[1] is False]
+    word, status = verdict([result[1] for result in results])
     print()
     print(f"Safety net: base {run.base[:9]}, head {run.head[:9]}")
     for stage, ok, text, detail, took in results:
@@ -744,9 +775,22 @@ def main():
     for stage in STAGES:
         if stage not in run.stages:
             print(f"  SKIP  {TITLES[stage]:<15} left out (--skip/--only)")
-    print(f"{'FAIL' if failed else 'PASS'}" + (f" ({len(failed)} of {len(results)} failed)" if failed else "")
+    unrun = [result for result in results if result[1] is None]
+    print(word + (f" ({len(failed)} of {len(results)} failed)" if failed else
+                  f" ({len(unrun)} of {len(results)} could not run here)" if unrun else "")
           + f" in {minutes(time.time() - started)}")
-    return 1 if failed else 0
+    return status
+
+
+def verdict(outcomes):
+    """(the word printed, the exit status) for the stages' outcomes: True
+    for one that passed, False for one that failed, None for one that could
+    not run here (a stage left out with --skip or --only is not among them)"""
+    if any(outcome is False for outcome in outcomes):
+        return "FAIL", 1
+    if any(outcome is None for outcome in outcomes):
+        return "INCOMPLETE", 2
+    return "PASS", 0
 
 
 if __name__ == "__main__":

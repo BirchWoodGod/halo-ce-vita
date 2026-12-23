@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked WRK-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  WRK-1 a destroyed vehicle's respawn: its placement's spawn time (else 30
+this port on the retail maps.
+  (1) a destroyed vehicle's respawn: its placement's spawn time (else 30
         s); as the timer runs out, the wreck to be replaced is left while
         anyone sits in it or a player stands near, tried again a second
-        later (RUL-6). Observe: a wreck left on Coagulation and Zanzibar in
+        later (h2_rules.c). Observe: a wreck left on Coagulation and Zanzibar in
         MCC customs, timed, with and without a player beside it.
-  WRK-2 an effect's acceleration on its vehicle each tick of the event: a
+  (2) an effect's acceleration on its vehicle each tick of the event: a
         direction between the cone's angles from the location's forward, at
         the location, by its acceleration scale. Observe: the tag test's
         Ghost (it rose 1.2 wu in 1.75 s) already gives the size; the
@@ -17,7 +17,7 @@ this port on the owner's maps.
 /*
 H2_VEHICLE_WRECKS.C
 
-port: Halo 2's damaged and destroyed vehicles on a Halo 2 level (the owner's
+port: Halo 2's damaged and destroyed vehicles on a Halo 2 level (in
 MCC frames: a hurt Warthog smokes; a dead one stays a wreck, burning -
 yellow-orange flames over the engine, dark smoke over them - and the game
 brings a new one back where it stood). This engine's vehicles play one
@@ -164,7 +164,7 @@ static void h2_wrecks_level(void)
 	level's own vehicles get once its game state replaces the menus' - one
 	recorded where the scene's Warthog stood, near the origin, brought the
 	level's Warthog back there: "a new one e3ed0064 at -0.0 -0.0 0.0", the
-	owner's Vita) */
+	on the Vita) */
 	if (h2_wrecks.scenario == global_scenario_index && h2_wrecks.generation == halo_map_generation)
 		return;
 	h2_wrecks.scenario = global_scenario_index;
@@ -350,7 +350,7 @@ static long h2_wrecks_warmup_ticks(void)
 
 /* (units.c, each unit's update) where a vehicle first stood; a hurt one's
 smoke (a Warthog's engine burning once its hull is torn, Halo 2's "major"
-hull: the owner's playtest, "the warthog doesn't catch fire before it
+hull: from a playtest, "the warthog doesn't catch fire before it
 explodes"), a dead one's flames and smoke */
 void h2_vehicle_wreck_update(long unit_index)
 {
@@ -414,7 +414,7 @@ void h2_vehicle_wreck_update(long unit_index)
 	powers a dead vehicle's seat down over its powerdown time, a Ghost's
 	antigravity with it - a wreck thrown up by its explosion half held up,
 	tumbling and swinging on its failing hover: "kinda whips around like the
-	gravity device is shorting out", the owner's playtest) */
+	gravity device is shorting out", from a playtest) */
 	if (ghost && body <= 0.0f && TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 	{
 		struct unit_datum *unit = (struct unit_datum *)object;
@@ -559,7 +559,7 @@ void h2_vehicle_wreck_update(long unit_index)
 	/* (a dead Ghost: Halo 2's destroyed hull - sparks and smoke at its torn
 	shell - again and again while it burns, then the smoke; never the
 	Warthog's burning engine, which on a Ghost went off over it as a second
-	explosion a moment after its own: the owner's playtest) */
+	explosion a moment after its own: seen in a playtest) */
 	if (ghost && h2_wrecks.h2_burn != NONE)
 	{
 		if (now >= wreck->next_fire)
@@ -643,7 +643,7 @@ void h2_vehicle_wrecks_respawn(void)
 			continue;
 		/* (its placement's Halo 2 spawn time, h2_rules.c - Zanzibar's are
 		all 30 s, Coagulation's Warthogs 75 s -, else 30 s, Halo 2's default
-		(WRK-1)) */
+		(rule 1)) */
 		{
 			extern long h2_rules_vehicle_respawn_ticks(long definition_index, real_point3d const *home, long ticks);
 			struct object_datum *dead = object_try_and_get(wreck->vehicle);
@@ -653,7 +653,7 @@ void h2_vehicle_wrecks_respawn(void)
 
 			if (now - wreck->died < ticks)
 				continue;
-			/* (Halo 2's rule as its timer runs out, WRK-1: a vehicle to be destroyed for
+			/* (Halo 2's rule as its timer runs out, rule 1: a vehicle to be destroyed for
 			the new one is left while anyone sits in it or a player stands
 			near it, the timer tried again a second later - h2_rules.c) */
 			{
@@ -708,7 +708,7 @@ alone: a Halo 2 level's dead vehicle's own death explosion (its collision
 model's body depleted effect, Halo 2's explosion over the stand-in's damage)
 does not throw its own wreck - this engine's area damage pushed it as hard
 as a grenade at its middle: a Warthog's wreck thrown metres away, a Ghost's
-tossed up and tumbling (Halo 2's wrecks stay where they died, the owner's
+tossed up and tumbling (Halo 2's wrecks stay where they died, in
 MCC frames); NONE: none */
 long h2_vehicle_wreck_explosion_ignore(long owner_object_index)
 {
@@ -725,7 +725,7 @@ long h2_vehicle_wreck_explosion_ignore(long owner_object_index)
 
 /* a Halo 2 effect's acceleration (effects.c) on the vehicle it is on, each tick
 of the event: a direction between the cone's angles from the location's forward,
-at the location, by its acceleration scale (WRK-2).
+at the location, by its acceleration scale (rule 2).
 The Ghost's hull_destroyed_initial_damage holds them, at accel_left and
 accel_right, up its wings: a little for its first 6 s, then 0.4 for 1.75 s - it
 lifts and tumbles. The size is the tag test's Ghost's: it rose 1.2 wu in those
@@ -780,7 +780,7 @@ hlmt's response delay), its delay effect - hull_destroyed_initial_damage:
 the whine, sparks, electric discharge, fiery smoke - playing, its driver
 thrown out (the response's ejecting seat, ghost_d), and only then fires,
 the explosion (hull_destroyed_damage, med_trans_damage) - "we need to pull
-more of the ghost logic on when it does its warm-up explosion", the owner.
+more of the ghost logic on when it does its warm-up explosion", from a playtest.
 Here a Ghost whose body would go below none is held at none, alive (this
 engine's death is a body below none), its riders put out, and its time
 counted (h2_vehicle_wreck_update, which blows it up when it is over, on the
@@ -880,7 +880,7 @@ boolean h2_vehicle_warmup_begin(long vehicle_index, real damage)
 	threshold 0, skip fraction 0, total damage threshold 0 and the one flag
 	"only NOT on special death"; a Ghost stuck with a plasma grenade whines
 	its 8 s and then explodes. This port blew it up at once on a blow of half
-	its body: the owner's "the Ghost doesn't do its second explosion when
+	its body: a playtest's "the Ghost doesn't do its second explosion when
 	blown up" - most Ghosts die of a grenade or a heavy gun) */
 	(void)damage;
 	object->object.body_vitality = 0.0f;

@@ -1,7 +1,7 @@
 /*
 H3_FORGE.H
 
-Halo 3 Forge's palette (multiplayer round 12): a Halo 3 multiplayer map's
+Halo 3 Forge's palette: a Halo 3 multiplayer map's
 own Map Variant palettes - its vehicles, weapons, equipment, scenery and
 teleporters, each with its display name, the most a map variant may hold
 (0 or less: no limit of its own) and its price -, and the map's Sandbox
