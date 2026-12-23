@@ -2,8 +2,9 @@
 a host of those modes tells each machine that has loaded its stamp, one
 number for what the level builders make and for the modes' message layouts,
 and a joiner whose stamp is another leaves the game and says why. Additive: a
-build before it drops the message, a host before it sends none, and a Halo 1
-game never carries it.
+build before it drops the message, a Halo 1 game never carries it, and a
+host before it sends none: its joiner leaves once the game has gone a while
+without one, and says why.
 
 These read the source. HALO_H2_BUILD_STAMP_TEST=<number> on one client of
 tools/h2_loopback_match.py shows the refusal with one build."""
@@ -49,8 +50,21 @@ def test_a_joiner_of_another_build_leaves_and_says_why():
     handle = function(text, "void h2_net_stamp_handle(")
     # (the host's word alone, on a joiner)
     assert "machine_index != NONE" in handle and "global_network_game_server_get()" in handle
-    assert "Update the game to join it." in handle and "Ask its host to update." in handle
+    assert "h2_net_stamp_say(theirs > mine);" in handle
+    say = function(text, "static void h2_net_stamp_say(boolean newer)")
+    assert "Update the game to join it." in say and "Pick another game." in say
     assert "h2_net_stamp.refused = TRUE;" in handle
     client = read(ROOT / "source" / "networking" / "network_client_manager.c")
     idle = function(client, "static boolean network_game_client_idle_ingame(\n\tstruct network_game_client *client)\n{")
-    assert "h2_net_stamp_refused();" in idle and "_error_network_failed_to_join_game" in idle
+    assert "h2_net_stamp_refused(started);" in idle and "_error_network_failed_to_join_game" in idle
+
+
+def test_a_host_from_before_the_stamp_is_left_with_a_reason():
+    text = read(STAMP)
+    refused = function(text, "boolean h2_net_stamp_refused(boolean started)")
+    # (a started game alone, on a joiner of the modes, and a stamp heard
+    # since the last load is enough)
+    assert "if (!started)" in refused and "global_network_game_server_get()" in refused
+    assert "network_game_is_splitscreen_local()" in refused and "h2_net_kinds_on()" in refused
+    assert "H2_NET_STAMP_WAIT" in refused and "h2_net_stamp_say(FALSE);" in refused
+    assert "h2_net_stamp.heard_at = system_milliseconds() | 1;" in function(text, "void h2_net_stamp_handle(")

@@ -498,9 +498,10 @@ void halo2_mode_level_loaded(
 			game_loading_screen_end();
 		else
 		{
-			void h3_loading_end(void);
+			void h3_loading_level_in(void);
 
-			h3_loading_end();
+			/* (kept up to the level's first frame, its bar on: h2_loading.c) */
+			h3_loading_level_in();
 		}
 	}
 	/* (a Halo 3 level's pixels are its make's, h3_level.c; its sounds are
@@ -2058,6 +2059,13 @@ void halo2_mode_menu_update(void)
 	}
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
+	/* (Halo 3's loading screen, a level in whose first frame drew no HUD: gone all the same, h2_loading.c) */
+	if (halo2_mode_game() == 3)
+	{
+		void h3_loading_watch(void);
+
+		h3_loading_watch();
+	}
 	/* (tests: HALO_H2_DUMP_MAP_PICTURES, halo2/h2_map_picture.c) */
 	{
 		extern void h2_map_picture_dump_update(void);
@@ -2244,7 +2252,14 @@ int halo2_mode_menu_draw(void)
 	int h3_menu_draw(void);
 
 	if (halo2_mode_game() == 3)
+	{
+		boolean h3_loading_cover_draw(void);
+
+		/* (a level's first frame: Halo 3's loading screen over it at 100%, its last, h2_loading.c) */
+		if (h3_loading_cover_draw())
+			return 1;
 		return h3_menu_draw() || h3_pause_draw();
+	}
 	return halo2_mode_game() == 2 && h2_menu_draw();
 #else
 	return 0;

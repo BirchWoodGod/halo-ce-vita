@@ -3181,6 +3181,10 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 	{
 		struct h2w_weapon *w;
 		long kind;
+		void h3_load_step_part(float done, float ms);
+
+		/* (the loading screen's bar on by the kinds gone through: h3_level.c) */
+		h3_load_step_part(0.7f * (float)i / (float)H3W_KIND_COUNT, 1500.0f + 4000.0f * (1.0f - (float)i / (float)H3W_KIND_COUNT));
 
 		for (kind = 0; kind < (long)(sizeof(h2w_kinds) / sizeof(h2w_kinds[0])) && strcmp(h2w_kinds[kind].collection, h3w_kinds[i].collection); kind++)
 			;

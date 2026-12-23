@@ -6184,7 +6184,10 @@ main menu is up, else as it next comes up */
 void h2_menu_join_refused(char const *text)
 {
 	snprintf(h2_menu_keyboard.error, sizeof(h2_menu_keyboard.error), "%s", text);
-	if (h2_menu.loaded && !h2_menu.lobby_loading)
+	/* (refused in a game - the host's build another, h2_net_stamp.c -: the
+	dialog when the main menu is back, as the main menu's load would close
+	one opened now) */
+	if (h2_menu.loaded && !h2_menu.lobby_loading && main_menu_is_active())
 	{
 		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
 		h2_menu.stack[1] = H2_MENU_SCREEN_LIVE;
@@ -9320,6 +9323,8 @@ boolean carnage_report_read(struct carnage_report *report)
 	return report->row_count > 0;
 }
 
+boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
+
 boolean h2_menu_postgame_wanted(void)
 {
 	char const *setting = getenv("HALO_H2_PCR");
@@ -9329,6 +9334,11 @@ boolean h2_menu_postgame_wanted(void)
 	down for the other) */
 	if (!game_engine || !game_engine_running() || !game_engine_force_single_screen() || !h2_rules_level() || h2_menu_scene())
 		return FALSE;
+	/* (a dedicated server: no screen and no player of its own, so the report
+	is nobody's - its game's end is still the report's, as this engine's
+	scores aren't drawn either, but its art is never made: h2_menu_postgame_draw) */
+	if (dedicated_server_active())
+		return TRUE;
 	if (setting && !strcmp(setting, "0"))
 		return FALSE;
 	if (!(setting && *setting) && !h2_menu_wanted())
@@ -9979,11 +9989,17 @@ laid out across that, the report ran off the screen's right - the MCC
 report's B DONE gone. Its frame is the 4:3 space's */
 int h2_menu_postgame_draw(void)
 {
-	rectangle2d saved = render.camera.viewport_bounds;
-	short height = (short)(saved.y1 - saved.y0);
-	short wide = (short)((long)height * 4 / 3);
+	rectangle2d saved;
+	short height, wide;
 	int drawn;
 
+	/* (a dedicated server draws no report: drawing it read a tag the server
+	never loaded - "ffffffff is not a tag index" at a game's end) */
+	if (dedicated_server_active())
+		return h2_menu_postgame_wanted();
+	saved = render.camera.viewport_bounds;
+	height = (short)(saved.y1 - saved.y0);
+	wide = (short)((long)height * 4 / 3);
 	if (saved.x1 - saved.x0 > wide && height > 0 && !getenv("HALO_H2_PCR_WIDE"))
 		render.camera.viewport_bounds.x1 = (short)(saved.x0 + wide);
 	drawn = h2_menu_postgame_draw_inner();

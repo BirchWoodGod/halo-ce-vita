@@ -81,6 +81,18 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 	h2_vehicle_damage_definitions_clear();
 }
 
+/* (the loading screen's bar, h3_level.c's h3_load_step: a gather's steps'
+ends in the make's share - a second one's in what is left of the sandbox's,
+from where the bar was when it began) */
+static float h3sb_again_from = -1.0f;
+
+static float h3sb_end(float end)
+{
+	if (h3sb_again_from < 0.0f)
+		return end;
+	return h3sb_again_from + (H3LP_GATHERED_AGAIN - h3sb_again_from) * (end - H3LP_SKY) / (H3LP_EFFECTS - H3LP_SKY);
+}
+
 struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *name, struct h3_cache *cache,
 	struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
@@ -132,15 +144,20 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	h2_build_heap_unit("the Halo 3 level's weapons and vehicles");
 	h3_weapons_level_begin(maps_directory, name, sb->paths, sb->path_count, cache);
 	h3_sandbox_begin_state();
+	h3_load_make_step("weapons", h3sb_end(H3LP_WEAPONS), 4000.0f);
 	h3_weapons_gather(build);
 	weapons_before = h2w.count;
+	h3_load_make_step("vehicles", h3sb_end(H3LP_VEHICLES), 300.0f);
 	h3_vehicles_gather(build);
 	/* (a mission's characters: their models into this build, h3_characters.c) */
+	h3_load_make_step("characters", h3sb_end(H3LP_CHARACTERS), 300.0f);
 	h3c_gather(build, cache, palettes, kit);
 	/* (a multiplayer map's players: its own Spartan and Elite, h3_players.inc) */
+	h3_load_make_step("players", h3sb_end(H3LP_PLAYERS), 1500.0f);
 	h3p_gather(build, cache, kit);
 	/* (Halo 3's own effects for the weapons and grenades: their sheets
 	among the build's bitmaps) */
+	h3_load_make_step("effects", h3sb_end(H3LP_EFFECTS), 1500.0f);
 	sb->effects = h3_effects_gather(build, cache);
 	h3_weapons_level_end();
 	sb->grenades = h3_weapons_grenades_h3();
@@ -206,7 +223,9 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 				"DXT-encoded", name, total / 1024, budget / 1024);
 			h3_sandbox_free(sb);
 			h3_spartan_multipurpose_compact = 1;
+			h3sb_again_from = h3_load_progress() >= 0.0f ? h3_load_progress() / h3_load_make_done() : H3LP_EFFECTS;
 			again = h3_sandbox_gather(maps_directory, name, cache, palettes, kit);
+			h3sb_again_from = -1.0f;
 			h3_spartan_multipurpose_compact = 0;
 			return again;
 		}
