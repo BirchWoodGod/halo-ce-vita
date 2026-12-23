@@ -116,8 +116,11 @@ enum
 	secondary action, 0x1C charging time (plasma pistol 0.8 s, laser 2.5 s),
 	0x20 charged time, 0x24 overcharged action (laser 2: discharge - it fires
 	when charged; plasma pistol 0: held), 0x28 charged illumination 1, 0x2C
-	spew time: Halo 2's trigger's order) */
-	H3W_TRIGGER_SIZE = 0x30,
+	spew time: Halo 2's trigger's order; its charging and discharging
+	effects follow, 0x30 and 0x64, and a trigger is 0x90 long - read at
+	0x30, a second trigger was garbage: the Banshee's bomb trigger and the
+	Hornet's missile trigger, both primary barrel 1, read as barrel 0) */
+	H3W_TRIGGER_SIZE = 0x90,
 	H3W_TRIGGER_SECONDARY_BARREL = 0xA,
 	H3W_TRIGGER_CHARGING_TIME = 0x1C,
 	H3W_TRIGGER_CHARGED_TIME = 0x20,

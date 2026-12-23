@@ -1148,7 +1148,7 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	if (primary < 0 || primary >= count)
 		primary = 0;
 	/* (a level's auto turret of two barrels - Sandbox's Guardians: the warning beam, then the killing one - its second
-	trigger the second barrel's: the trigger block's second trigger is not read at this size) */
+	trigger the second barrel's, as its trigger block says) */
 	if (h2v_kinds[v->kind].seat_names == h3v_auto_turret_seats && count > 1 && (secondary < 0 || secondary >= count || secondary == primary))
 		secondary = primary == 0 ? 1 : 0;
 	barrel = barrels + H3W_BARREL_SIZE * (unsigned long)primary;
