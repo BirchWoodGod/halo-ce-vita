@@ -1128,7 +1128,7 @@ a kind's gun is) and given its Halo 3 rate, error and bolt: a stand-in's
 gun is shared by every vehicle on it, and fires as the stand-in's own.
 HALO_H3_VEHICLE_OWN_GUNS=0: none but a second barrel's (the Banshee's, the
 Hornet's) */
-static char const *const h3v_own_gun_kinds[] = { "ghost", NULL };
+static char const *const h3v_own_gun_kinds[] = { "ghost", "brute_chopper", NULL };
 
 H2_ALIGN static boolean h3v_own_gun_kind(struct h2v_vehicle const *v)
 {
