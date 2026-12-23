@@ -1895,6 +1895,42 @@ static struct
 	{ "mgt", "turret", NULL, TRUE },
 };
 
+/* (a Halo 3 graph) the blend screen an aim or look overlay is read by: the
+layout's screen_used byte, as before - but where that screen's grid of
+frames (yaw frames left and right, pitch frames up and down) does not hold
+the overlay's frames and the overlay's own screen's does, its own. The
+Spartan's graph took the second screen for every overlay, 3 by 3: the
+turret class's aim overlay is 5 by 3 (15 frames, its screen
+combat_turret_aim_still), so the middle of the grid was not the middle of
+the overlay - the carried machine gun turret pointed at the ground, its
+aim turned the gun sideways. HALO_H3_AIM_OWN_SCREEN=0: as before */
+H2_ALIGN static long screen_frames(struct h2_graph *graph, unsigned long screens, long count, long screen)
+{
+	unsigned char const *b;
+
+	if (screen < 0 || screen >= count || !(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * (unsigned long)screen + 4, 24)))
+		return 0;
+	return ((long)read16(b + 8) + (long)read16(b + 10) + 1) * ((long)read16(b + 20) + (long)read16(b + 22) + 1);
+}
+
+H2_ALIGN static long screen_index(struct h2_graph *graph, unsigned char const *e, unsigned long screens, long count)
+{
+	long used = e[LAYOUT(graph)->screen_used], own = (signed char)e[LAYOUT(graph)->a_screen], frames;
+	char const *setting = getenv("HALO_H3_AIM_OWN_SCREEN");
+
+	if (used == own || !LAYOUT(graph)->names_loose || (setting && !atoi(setting)))
+		return used;
+	frames = read16(e + LAYOUT(graph)->a_frames);
+	if (screen_frames(graph, screens, count, used) == frames || screen_frames(graph, screens, count, own) != frames)
+		return used;
+	{
+		char name[64];
+
+		platform_log("h2 animation: %s: its own blend screen %ld (%ld frames), not %ld", string(graph, read32(e), name, sizeof(name)), own, frames, used);
+	}
+	return own;
+}
+
 /* (the PC tier) the animations `more` leads made more variants of those
 `first` leads (this engine's permutations: chosen at random, their chances
 even), unless they are already */
@@ -2236,7 +2272,7 @@ H2_ALIGN static struct ce_seat *seat_make(struct h2_graph *graph, long label, un
 			unsigned char const *b;
 
 			if (src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) &&
-				(signed char)e[LAYOUT(graph)->a_screen] < count && (b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)) != NULL)
+				(signed char)e[LAYOUT(graph)->a_screen] < count && (b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * (unsigned long)screen_index(graph, e, screens, count) + 4, 24)) != NULL)
 			{
 				memcpy(seat->looking, b, 24);
 			}
@@ -2453,7 +2489,7 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 
 			if (src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) &&
 				(signed char)e[LAYOUT(graph)->a_screen] < count &&
-				(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)) != NULL)
+				(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * (unsigned long)screen_index(graph, e, screens, count) + 4, 24)) != NULL)
 			{
 				memcpy(class->aiming, b, 24);
 			}
@@ -2684,7 +2720,7 @@ H2_ALIGN static boolean type_aiming_read(struct h2_graph *graph, unsigned long t
 		(signed char)e[LAYOUT(graph)->a_screen] < 0 ||
 		!src_block(graph, graph->graphs[g].address + LAYOUT(graph)->blend_screens, LAYOUT(graph)->blend_screen_size, &count, &screens) ||
 		(signed char)e[LAYOUT(graph)->a_screen] >= count ||
-		!(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * e[LAYOUT(graph)->screen_used] + 4, 24)))
+		!(b = src_at(graph, screens + LAYOUT(graph)->blend_screen_size * (unsigned long)screen_index(graph, e, screens, count) + 4, 24)))
 	{
 		return FALSE;
 	}

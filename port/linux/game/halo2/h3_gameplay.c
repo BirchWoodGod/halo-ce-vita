@@ -1898,8 +1898,9 @@ static boolean gp_test_command(char const *command)
 			if (!tag || !strstr(tag, name))
 				continue;
 			found = object_get_marker_by_name(it.index, marker, &m, 1);
-			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f", (long)game_time_get(), tag, marker, (int)found,
-				(int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z);
+			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f forward %.3f %.3f %.3f up %.3f %.3f %.3f", (long)game_time_get(), tag,
+				marker, (int)found, (int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z, m.matrix.forward.i,
+				m.matrix.forward.j, m.matrix.forward.k, m.matrix.up.i, m.matrix.up.j, m.matrix.up.k);
 		}
 	}
 	else if (!strncmp(command, "nodes ", 6))
