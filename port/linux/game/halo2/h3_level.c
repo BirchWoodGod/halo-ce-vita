@@ -28326,6 +28326,124 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 	h3_forge_end();
 }
 
+/* ---------- the load's progress (h3_level.h: h3_load_step)
+
+What Halo 3's loading screen shows (h2_loading.c). A level's load is a run of
+steps, each going on from where the bar is toward its own end - 85% of the
+way at an even pace over about the time it takes, the rest ever more slowly,
+never past its end -, so the bar moves while a step runs and never goes back:
+the make's (on its thread: the setup, the pages read, the gather, the light,
+the sky, the sandbox's weapons - counted by kind -, vehicles, characters,
+players and effects - a second gather given the rest of the sandbox's share -,
+its records, the writes), the tags loaded, the native bitmaps asked of the
+texture cache as the level starts (counted), then the first frame, whose
+shaders are made as it draws: the bar held meanwhile, 100% over it. The
+make's share is the bar's less what comes after it: an MCC map's native
+bitmaps' wait and the first frame, or the first frame alone. The ends and
+times are measured ones (Guardian on MCC's and the Xbox 360's files). The
+steps' times since the screen went up are logged when it goes */
+static struct
+{
+	pthread_mutex_t lock;
+	boolean on;
+	float from, base, to, ms, make;
+	unsigned long long at, began;
+	char what[32];
+	char report[640];
+	size_t used;
+} h3lp = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (h3lp.lock held) the bar now: 85% of the way at the step's time, at an
+even pace, then the rest ever more slowly */
+static float h3lp_now(void)
+{
+	float x = (float)(vita_host_time_us() - h3lp.at) / 1000.0f / h3lp.ms;
+	float f = x < 1.0f ? 0.85f * x : 0.85f + 0.15f * (1.0f - expf(1.0f - x));
+
+	return h3lp.base + (h3lp.to - h3lp.base) * f;
+}
+
+void h3_load_progress_begin(void)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	h3lp.on = TRUE;
+	h3lp.base = h3lp.to = 0.0f;
+	h3lp.ms = 1.0f;
+	h3lp.make = H3LP_MAKE_WITH_BITMAPS;
+	h3lp.at = h3lp.began = vita_host_time_us();
+	h3lp.what[0] = 0;
+	h3lp.report[0] = 0;
+	h3lp.used = 0;
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_step(char const *what, float from, float to, float ms)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+	{
+		float now = h3lp_now();
+
+		if (what && strcmp(what, h3lp.what))
+		{
+			snprintf(h3lp.what, sizeof(h3lp.what), "%s", what);
+			if (h3lp.used < sizeof(h3lp.report) - 48)
+				h3lp.used += (size_t)snprintf(h3lp.report + h3lp.used, sizeof(h3lp.report) - h3lp.used, "%s%s %.0f",
+					h3lp.used ? ", " : "", what, (double)(vita_host_time_us() - h3lp.began) / 1000.0);
+		}
+		h3lp.base = h3lp.from = from > now ? from : now;
+		h3lp.to = to > h3lp.base ? to : h3lp.base;
+		h3lp.ms = ms > 1.0f ? ms : 1.0f;
+		h3lp.at = vita_host_time_us();
+	}
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_step_part(float done, float ms)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+	{
+		float now = h3lp_now(), at = h3lp.from + (h3lp.to - h3lp.from) * (done < 0.0f ? 0.0f : done > 1.0f ? 1.0f : done);
+
+		h3lp.base = at > now ? at : now;
+		h3lp.ms = ms > 1.0f ? ms : 1.0f;
+		h3lp.at = vita_host_time_us();
+	}
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
+void h3_load_make_step(char const *what, float to, float ms)
+{
+	h3_load_step(what, 0.0f, to * h3lp.make, ms);
+}
+
+float h3_load_make_done(void)
+{
+	return h3lp.make;
+}
+
+float h3_load_progress(void)
+{
+	float progress = -1.0f;
+
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+		progress = h3lp_now();
+	pthread_mutex_unlock(&h3lp.lock);
+	return progress;
+}
+
+void h3_load_progress_end(char const *name)
+{
+	pthread_mutex_lock(&h3lp.lock);
+	if (h3lp.on)
+		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame %.0f", name, h3lp.report,
+			(double)(vita_host_time_us() - h3lp.began) / 1000.0);
+	h3lp.on = FALSE;
+	pthread_mutex_unlock(&h3lp.lock);
+}
+
 H3_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -28428,6 +28546,13 @@ H3_ALIGN static boolean level_make(
 	h3_lightprobe_small_side = 0;
 	h3_odst = FALSE;
 	h3_x360 = h3_cache_is_x360(build->cache);
+	/* (the loading screen's bar: the make's share of it, less an MCC map's
+	native bitmaps' wait after it - h3_level_native_bitmaps_warm) */
+	{
+		char const *warm = getenv("HALO_H3_NATIVE_WARM");
+
+		h3lp.make = h3_x360 || (warm && !atoi(warm)) ? H3LP_MAKE_ALONE : H3LP_MAKE_WITH_BITMAPS;
+	}
 	build->menu_level = h3_cache_find_tag(build->cache, 'scnr', "levels\\ui\\mainmenu\\mainmenu") != NONE;
 	/* (the Xbox 360's DXN bump maps are UNSIGNED - flat is 128 128; read signed, as MCC's
 	are, the main menu's armour's bump map came out noise (its flat texels -1 -1). Decoded unsigned
@@ -28712,6 +28837,7 @@ part_things_done:
 	if (!part_only)
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
 	phase = vita_host_time_us();
+	h3_load_make_step("read", H3LP_READ, 2500.0f);
 	if (!level_read(build))
 		goto done;
 	make_times.read = vita_host_time_us() - phase;
@@ -28731,6 +28857,7 @@ part_things_done:
 		}
 	}
 	phase = vita_host_time_us();
+	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
 	if (!level_gather(build))
 		goto done;
 	make_times.gather = vita_host_time_us() - phase;
@@ -28755,6 +28882,7 @@ part_things_done:
 	build->decorator_buffers_open = FALSE;
 	HEAP_SAMPLE();
 	phase = vita_host_time_us();
+	h3_load_make_step("light", H3LP_LIGHT, 300.0f);
 	lightprobe_bake(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
@@ -28765,6 +28893,7 @@ part_things_done:
 	make_times.light = vita_host_time_us() - phase;
 	PARTS_CHECK("light");
 	phase = vita_host_time_us();
+	h3_load_make_step("sky", H3LP_SKY, 200.0f);
 	sky_haze_write(build);
 	make_times.sky = vita_host_time_us() - phase;
 	PARTS_CHECK("sky");
@@ -28949,6 +29078,7 @@ part_things_done:
 		/* (its lights as bright as the frame's light, h3_effects.inc) */
 		h3_sandbox_bake_exposure_set(build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
+		h3_load_make_step("records", H3LP_SANDBOX, 1500.0f);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 		/* (h3_obj8.inc: the sandbox's materials' own records) */
@@ -28958,6 +29088,7 @@ part_things_done:
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
+	h3_load_make_step("writes", 1.0f, 300.0f);
 	ng->menu = build->menu_level;
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
@@ -30378,10 +30509,11 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 	while (!__atomic_load_n(&job.done, __ATOMIC_ACQUIRE))
 	{
 		unsigned long long now;
-		/* (the progress a curve toward 90% - the make has no count to go by) */
-		float progress = 0.9f - 0.8f * expf(-(float)((vita_host_time_us() - started) / 1000) / 4000.0f);
+		/* (the progress the make's steps', h3_load_step) */
+		float progress = h3_load_progress();
 
-		game_loading_screen_frame(progress);
+		if (progress >= 0.0f)
+			game_loading_screen_frame(progress);
 		now = vita_host_time_us();
 		if (now - last > longest)
 			longest = now - last;
@@ -30424,6 +30556,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	direct_ranges_free();
 	direct.made = FALSE;
 	pthread_mutex_unlock(&direct.lock);
+	/* (the loading screen's bar: the make begun, h3_load_step) */
+	h3_load_make_step("setup", H3LP_SETUP, 1500.0f);
 	memset(&result, 0, sizeof(result));
 	/* (h3vita: the make may take video memory once user RAM is at its floor
 	- its peak is past the Vita's user RAM beside the game -; the Halo 2
@@ -30464,6 +30598,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
 		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
+	/* (the loading screen's next step: the tags loaded into the tag cache) */
+	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;
 }
 
@@ -30514,11 +30650,16 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 	a texture the cache did not read again is not waited for past it) */
 	{
 		unsigned long long began = vita_host_time_us();
-		long done = 0, target;
+		long done = 0, target, first, counted = NONE;
+		float from = h3_load_make_done() + 0.02f;
 
 		pthread_mutex_lock(&native_workers.lock);
 		target = native.reads + native.failures + asked;
+		first = native.reads + native.failures;
 		pthread_mutex_unlock(&native_workers.lock);
+		/* (the loading screen still up over the wait - h2_loading.c -, its bar
+		on by the bitmaps made, a frame of it each 16 ms at most) */
+		h3_load_step("bitmaps", from, H3LP_FIRST_FRAME, 6000.0f);
 		while (vita_host_time_us() - began < 10000000ULL)
 		{
 			pthread_mutex_lock(&native_workers.lock);
@@ -30526,8 +30667,20 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 			pthread_mutex_unlock(&native_workers.lock);
 			if (done >= target)
 				break;
+			/* (on by the count, and on by the time to the wait's end where the
+			last few are not read again) */
+			if (asked > 0 && done != counted)
+			{
+				counted = done;
+				h3_load_step_part(0.6f * (float)(done - first) / (float)asked,
+					(float)(10000.0 - (double)(vita_host_time_us() - began) / 1000.0));
+			}
+			game_loading_screen_frame(h3_load_progress());
 			Sleep(1);
 		}
+		/* (then the first frame, its shaders made as it draws: the bar held) */
+		h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
+		game_loading_screen_frame(h3_load_progress());
 		platform_log("h3 level: native bitmaps: %ld asked of the texture cache as the level starts, %ld made in %.0f ms", asked,
 			asked - (target - done), (vita_host_time_us() - began) / 1e3);
 	}
