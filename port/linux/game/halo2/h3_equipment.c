@@ -6,7 +6,7 @@ port: Halo 3's equipment picked up, carried and deployed on a Halo 3 level
 
 What is read of the player's map (MCC's layouts; the field names are the
 H3EK's own tag files' - they describe themselves -, the offsets found by
-their values in the owner's guardian.map):
+their values in the retail guardian.map):
 - equipment ('eqip'): the object's bounding radius 4, its model 0x34, the
   multiplayer object block 0xE0 (its spawn time a short at 8); duration
   0x18C, phantom volume activation time 0x190, charges 0x194, flags 0x196
@@ -86,10 +86,10 @@ Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
 roll: Halo 3's is a rigid body); it stands upright; it cannot be shot or
 destroyed; its sounds are not made; AI does not use equipment. (The power
-drainer's field stalls the vehicles in it: h3_vehicle_stall.c.) (Round 15: its model's animations are
+drainer's field stalls the vehicles in it: h3_vehicle_stall.c.) (its model's animations are
 played - h3e_animate -: shut while it flies, its deploy as it lands - the
 bubble's legs and arms open, the grav lift unfolds -, then its emitting
-loop. Round 16: the bubble's dome - its model's "physical" region, on a node
+loop. The bubble's dome - its model's "physical" region, on a node
 h3_level.c adds - is hidden while it flies, grows over half a second as it
 lands and, at its self destruct time, collapses in a quarter second (a made
 "any:collapse": Halo 3's graph has none; its effect's sphere particles do it
@@ -98,7 +98,7 @@ dome whole throughout, as before.) The bubble is, to a projectile, a surface of 
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
 
-In a network game the host decides (round 23; before it each machine played
+In a network game the host decides (pass 23; before it each machine played
 its own, and a joiner's bubble could stand where the host had none): the
 pickups taken and back, what each player carries, each deploy - a joiner's
 button reaches the host with its input, as every button does -, where the
@@ -261,7 +261,7 @@ struct h3e_kind
 	long creation_tag, explosion_tag;
 	char blast_name[96];             /* (its device's own small explosion as it is destroyed at its end) */
 	long blast_tag;
-	/* (round 22) the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
+	/* the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
 	the body's and the shield's most vitality (45 and 200), the shield's stun (5 s) and recharge time
 	(0.1 s), its depleted and recharging effects (fx\shield_collapse, fx\shield_recharge: h3_effects.inc
 	makes them, "h3\<name>"); its render model's "shield" region and its "inactive" / "active"
@@ -293,14 +293,14 @@ struct h3e_deployed
 	boolean forced;                  /* (a test's "@equip setoff": set off as if someone moved by it) */
 	short trigger_ticks;
 	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
-	short animation;                 /* (round 15: what its model plays - h3e_animate's H3E_ANIMATION_*) */
-	long rest_tick;                  /* (round 16: when it came to rest - the bubble's dome grows from then) */
-	/* (round 22, the deployable cover) its shield down (depleted, its collapse played), the shield's
+	short animation;                 /* (what its model plays - h3e_animate's H3E_ANIMATION_*) */
+	long rest_tick;                  /* (when it came to rest - the bubble's dome grows from then) */
+	/* (the deployable cover) its shield down (depleted, its collapse played), the shield's
 	vitality last tick and the tick it last took damage (its stun counts from it) */
 	boolean cover_set, cover_down;
 	float cover_last_shield;
 	long cover_hit_tick;
-	/* (round 23, the network) the host's number for this deploy, which a client's copy has too */
+	/* (the network) the host's number for this deploy, which a client's copy has too */
 	unsigned short net_id;
 };
 
@@ -653,7 +653,7 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 		}
 	}
 	/* (its attached lights and lens flares: h3_effects.inc made each an
-	effect of its own, "h3\\<its name> attachment <k>" - round 14) */
+	effect of its own, "h3\\<its name> attachment <k>") */
 	if (h3_cache_block(cache, d->address + 0xBC, 0x20, &count, &elements))
 	{
 		char const *deployed_name = h3_cache_tag_name(cache, deployed);
@@ -667,7 +667,7 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 		}
 	}
 	h3e_markers_read(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL), kind);
-	/* (round 22: its model's new damage info - the deployable cover's shield) */
+	/* (its model's new damage info - the deployable cover's shield) */
 	{
 		struct h3_cache_tag model;
 		unsigned long info;
@@ -699,7 +699,7 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 	/* (no explosion effect named - the trip mine's, the power drainer's:
 	their mine block's is empty -: the one beside it by name, <its
 	folder>\\fx\\detonation, else \\fx\\transition - h3_effects.inc made it
-	too; also played as a bubble shield collapses. Round 14) */
+	too; also played as a bubble shield collapses) */
 	if (!kind->explosion_name[0] && h3_cache_tag_name(cache, deployed))
 	{
 		char path[160], *slash;
@@ -730,7 +730,7 @@ void h3_equipment_clear(void)
 	h3e_net_reset(TRUE);
 	memset(&h3e, 0, sizeof(h3e));
 	h3e.serial = serial;
-	/* (round 14: the spike's and firebomb's detonations, h3_grenades.c) */
+	/* (the spike's and firebomb's detonations, h3_grenades.c) */
 	h3_grenades_clear();
 	h3e.base_damage_tag = NONE;
 	for (i = 0; i < H3E_MAXIMUM_PLAYERS; i++)
@@ -951,7 +951,7 @@ static void h3e_resolve(void)
 			kind->creation_tag = kind->creation_name[0] ? tag_loaded('effe', kind->creation_name) : NONE;
 			kind->explosion_tag = kind->explosion_name[0] ? tag_loaded('effe', kind->explosion_name) : NONE;
 			kind->blast_tag = kind->blast_name[0] ? tag_loaded('effe', kind->blast_name) : NONE;
-			/* (round 22: the cover's shield's effects, and its model's shield region by name) */
+			/* (the cover's shield's effects, and its model's shield region by name) */
 			kind->cover_depleted_tag = kind->cover_depleted_name[0] ? tag_loaded('effe', kind->cover_depleted_name) : NONE;
 			kind->cover_recharging_tag = kind->cover_recharging_name[0] ? tag_loaded('effe', kind->cover_recharging_name) : NONE;
 			h3e_cover_regions(kind);
@@ -1068,7 +1068,7 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 			data.location = unused.start_location;
 		}
 	}
-	/* (round 23, a network game: the host deals it, whoever deployed it - left to the deployer's machine to
+	/* (a network game: the host deals it, whoever deployed it - left to the deployer's machine to
 	report, as a weapon's hit is, it was dealt by no one; a client that follows its host deals none and
 	shows the host's) */
 	if (h3e_follows())
@@ -1080,7 +1080,7 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 	*definition = saved;
 }
 
-/* (round 22, the tests' "@equip hurt") so many points of damage on an object, as a shot's would land on it
+/* (the tests' "@equip hurt") so many points of damage on an object, as a shot's would land on it
 (the level's borrowed damage effect, its damage set for the call) */
 static void h3e_hurt(long object_index, float points)
 {
@@ -1117,7 +1117,7 @@ static void h3e_hurt(long object_index, float points)
 	*definition = saved;
 }
 
-/* (round 22) the deployable cover's shield region and its permutations in the made model, by name
+/* the deployable cover's shield region and its permutations in the made model, by name
 ("shield": "inactive", "active"); NONE where it has none */
 static void h3e_cover_regions(struct h3e_kind *kind)
 {
@@ -1499,7 +1499,7 @@ static void h3e_pickups_update(void)
 	if (h3e_follows())
 		return;
 
-	/* (multiplayer round 12, Halo 3 Forge: a pickup Forge spawns, or a
+	/* (Halo 3 Forge: a pickup Forge spawns, or a
 	layout played places, is one too - looked for twice a second, taken once
 	and not back by itself (Forge's own respawn is the layout's); one Forge
 	moves is taken where it is; one Forge deletes is gone for good.
@@ -1635,7 +1635,7 @@ static float h3e_distance(real_point3d const *a, float const *offset, real_point
 	return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
-/* (round 15) its model's animations (h3_level.c's prop_animate makes the deployed object's model
+/* its model's animations (h3_level.c's prop_animate makes the deployed object's model
 of its nodes and its graph's animations, Halo 3's names): shut ("any:idle") while it flies, its
 deploy ("any:deploy": the bubble shield's petals open, the grav lift unfolds) once it lands, then
 "any:emitting" again and again while it works; after its self destruct time it holds where it is.
@@ -1689,7 +1689,7 @@ static void h3e_animate(struct h3e_deployed *d)
 
 	if (d->animation == H3E_ANIMATION_DONE)
 		return;
-	/* (round 16: the bubble's dome's collapse - h3_level.c's made "any:collapse" - played once, then held) */
+	/* (the bubble's dome's collapse - h3_level.c's made "any:collapse" - played once, then held) */
 	if (d->animation == H3E_ANIMATION_COLLAPSE)
 	{
 		if (left <= 0)
@@ -1717,7 +1717,7 @@ static void h3e_animate(struct h3e_deployed *d)
 	}
 }
 
-/* (round 16) the bubble's dome's size, 0..1: none while it flies, grown over half a second from
+/* the bubble's dome's size, 0..1: none while it flies, grown over half a second from
 where it came to rest (h3_level.c's prop_dome_growth, the deploy's first 15 frames), whole after;
 whole always with HALO_H3_BUBBLE_DOME=0 or with no animations (as before) */
 static float h3e_dome_size(struct h3e_deployed const *d)
@@ -1907,7 +1907,7 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 	}
 }
 
-/* (round 22) the deployable cover's shield, as Halo 3's model has it (hlmt new damage info): the object takes
+/* the deployable cover's shield, as Halo 3's model has it (hlmt new damage info): the object takes
 damage as the engine's own objects do - its body's and its shield's most vitality set on it as it appears
 (the made collision model has none) -, the shield first. Depleted, its "shield" region shows its
 "inactive" permutation and the shield's depleted effect (fx\shield_collapse) plays at the cover's markers;
@@ -2026,7 +2026,7 @@ static void h3e_deployed_update(void)
 		h3e_effects(d, object);
 		if (d->kind == NONE)
 			continue;
-		/* (round 22: the deployable cover's shield) */
+		/* (the deployable cover's shield) */
 		if (!h3e_cover_update(d, object))
 			continue;
 		/* its explosion at the self destruct time; gone when its duration is up */
@@ -2034,10 +2034,10 @@ static void h3e_deployed_update(void)
 		{
 			h3e_effects_stop(d);
 			/* (one that does not explode - the bubble shield -: its end's effect as it shuts down,
-			and - round 16 - its dome's collapse, h3_level.c's, where its model has one) */
+			and its dome's collapse, h3_level.c's, where its model has one) */
 			if (!kind->explosion.valid)
 			{
-				/* (round 22: the cover's shield collapses at its end, its depleted effect) */
+				/* (the cover's shield collapses at its end, its depleted effect) */
 				if (kind->cover_shield > 0.0f && !d->cover_down && !h3e_setting_off("HALO_H3_COVER_SHIELD"))
 				{
 					d->cover_down = TRUE;
@@ -2085,7 +2085,7 @@ static void h3e_deployed_update(void)
 	}
 }
 
-/* ---------- the network (round 23: _distributed_message_h3_equipment, network_distributed.c)
+/* ---------- the network (_distributed_message_h3_equipment, network_distributed.c)
 
 The host's word on the level's equipment, to its clients. Entries of 44 bytes, little endian, each whole by itself
 (a message is any number of them, in any order; one of a kind not known is passed over):
@@ -2704,9 +2704,9 @@ boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion,
 	return FALSE;
 }
 
-/* ---------- team colours (round 16) */
+/* ---------- team colours */
 
-/* (round 16) a team game's players in Halo 3's own team colours: the multiplayer globals' (h3_level.c reads
+/* a team game's players in Halo 3's own team colours: the multiplayer globals' (h3_level.c reads
 them with the level - red 0, blue 1, ...) as their armour's primary colour, the change colour this engine's
 placement gives a player's unit (A) and the Spartan's and the Elite's multipurpose maps tint by the change
 colour map's red. Their secondary colour stays the player's own, as Halo 3's team games keep it. Before:
@@ -2749,7 +2749,7 @@ static void h3_team_colours_update(void)
 			}
 		}
 	}
-	/* (round 22) the flags of a team game (Capture the Flag: the engine's flag objects, their owner team set
+	/* the flags of a team game (Capture the Flag: the engine's flag objects, their owner team set
 	as they are made) in their team's colour too, as Halo 3's flag takes its team's: the flag's change colour A.
 	HALO_H3_FLAG_COLOURS=0: as before */
 	if (!getenv("HALO_H3_FLAG_COLOURS") || atoi(getenv("HALO_H3_FLAG_COLOURS")))
@@ -2845,12 +2845,12 @@ void h3_equipment_update(void)
 	static long seen_serial = NONE;
 	static long seen_scenario = NONE;
 
-	/* (gameplay round 1's probe, tests only: h3_gameplay.c) */
+	/* (the gameplay probe, tests only: h3_gameplay.c) */
 	h3_gameplay_update();
-	/* (animation round 1: Halo 3's animation rules, h3_anim.c) */
+	/* (Halo 3's animation rules, h3_anim.c) */
 	h3_anim_update();
 	h3_team_colours_update();
-	/* (round 14: the spike's and firebomb's detonations) */
+	/* (the spike's and firebomb's detonations) */
 	h3_grenades_update();
 	h3e_level_effects_update();
 	if (!h3e.any || !h3_level_direct_loaded())
@@ -2972,7 +2972,7 @@ boolean h3_equipment_projectile_line(
 		if (d->kind == NONE || !h3e.kinds[d->kind].bubble || !h3e_working(d) || !(object = object_try_and_get(d->object_index)))
 			continue;
 		kind = &h3e.kinds[d->kind];
-		/* (round 16: as large as its dome is drawn - grown from where it came to rest, as h3_level.c's
+		/* (as large as its dome is drawn - grown from where it came to rest, as h3_level.c's
 		deploy grows it, about the object's origin) */
 		grown = h3e_dome_size(d);
 		if (grown < 0.05f)
@@ -3159,7 +3159,7 @@ boolean h3_equipment_test_command(
 		if (!p || p->unit_index == NONE || !h3_grenades_test_throw(p->unit_index, name, speed))
 			platform_log("test command: equip throw: no %s thrown", name);
 	}
-	/* (round 22) "@equip hurt <points>": an explosion of that much damage (1 unit's reach) just in front of
+	/* "@equip hurt <points>": an explosion of that much damage (1 unit's reach) just in front of
 	the object deployed last - the tests' way to wear down the deployable cover's shield */
 	else if (sscanf(command, "@equip hurt %63s", name) == 1)
 	{

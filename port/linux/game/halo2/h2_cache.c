@@ -19,7 +19,7 @@ lightmap tags; the block's own header has the structure BSP's address at +4,
 the lightmap's at +8 and 'sbsp' at +0xC. A resource reference's top two
 bits pick the file: 0 this map, 1 mainmenu.map, 2 shared.map,
 3 single_player_shared.map; its low 30 bits are the offset.
-(Each field as read off the owner's retail maps - the header, the index,
+(Each field as read off the retail maps - the header, the index,
 the tag entries and the resource selectors: all 21 of the disc's maps and
 the shared maps open and play.)
 */
@@ -265,7 +265,7 @@ H2_ALIGN void h2_cache_io_read_noted(
 card: newlib's stdio on the Vita buffers 1 KB at a time (BUFSIZ, no block
 size from the card's stat), so a 36 KB read was 36 reads of the card -
 the make of 01b read its 138 MB at 1.7 MB/s on the dev Vita, 21 ms a read,
-and 05a's load took 334 s on the owner's. Unbuffered, a read is one */
+and 05a's load took 334 s on another Vita. Unbuffered, a read is one */
 H2_ALIGN void h2_file_unbuffered(
 	FILE *file)
 {
@@ -435,7 +435,7 @@ bytes - listed (compressed size, offset) by the chunk table at +0x310,
 their count at +0x314; decompressed, the index at +0x10, a tag at its
 address less the mask at +0x2D0 plus the index's offset, the tag names'
 count, data, size and offsets at +0x20..+0x2C, the name at +0xB0, the
-scenario's path at +0xD0. (Read from the owner's MCC files; Assembly's
+scenario's path at +0xD0. (Read from MCC's files; Assembly's
 Blamite description of the format as a guide, no code of it.) */
 
 /* (MCC's chunk table) a chunk stored, not deflated: its size negative, the
@@ -1160,7 +1160,7 @@ H2_ALIGN static unsigned char *mcc_bytes(struct h2_cache *cache, unsigned long o
 #endif
 	if (!segment->data)
 		segment->data = malloc(segment->size ? segment->size : 1);
-	/* (neither the window nor the C heap had room - the owner's Vita after
+	/* (neither the window nor the C heap had room - a Vita after
 	03a's make: shared.map's sounds "named no scenario", its index's piece
 	not inflated -: a user RAM block of its own) */
 	if (!segment->data)
@@ -2726,7 +2726,7 @@ H2_ALIGN static void *texture_read(
 		/* (its room made once, for the chunks still to come - each inflates
 		to H2_TEXTURE_CHUNK_BYTES at most -, not doubled as they land: a
 		water ripple sheet just over 8 MB asked a derive worker for 16 MB, the
-		owner's Vita had no room) */
+		test Vita had no room) */
 		if (!k.failed && !k.reduce_log2 && !k.capacity && i < chunks)
 		{
 			unsigned long most_bytes = most ? most + k.skip : 0;
@@ -3338,7 +3338,7 @@ H2_ALIGN void h2_cache_segment_counts(
 	}
 }
 
-/* (feat/h2-level-at-load: a direct level made without its checks) a
+/* (a direct level made without its checks) a
 textures.dat entry's bytes once inflated, without inflating it: every chunk
 but the last inflates to H2_TEXTURE_CHUNK_BYTES (texture_read's own rule),
 the last one - stored as it is (its size negative), or inflated here alone,

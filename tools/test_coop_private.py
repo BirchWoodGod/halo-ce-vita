@@ -47,8 +47,13 @@ def test_every_new_game_reads_its_own_setting():
     # GAME SETUP's PUBLIC goes through the one setter
     assert "host_private_set(!multiplayer.game_private);" in MENUS
     # the consoles' ONLINE CO-OP, which has no GAME SETUP
-    console = function(ENGINE, "console_host_cooperative_choose")
-    assert 'p2p_set_hosting_public(config_boolean("network.coop_public"));' in console
+    # (the level's choice and the difficulty screen's both start the game
+    # through console_host_cooperative_start)
+    start = function(ENGINE, "console_host_cooperative_start")
+    assert 'p2p_set_hosting_public(config_boolean("network.coop_public"));' in start
+    assert start.index("ui_widget_port_cooperative_level_choose(map_name, difficulty)") < start.index("p2p_set_hosting_public(")
+    assert "console_host_cooperative_start(widget, map_name," in function(ENGINE, "console_host_cooperative_choose")
+    assert ENGINE.count("console_host_cooperative_start(widget, map_name,") == 2
 
 
 HARNESS = r"""

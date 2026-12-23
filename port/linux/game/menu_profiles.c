@@ -819,20 +819,31 @@ static void profiles_render(
 	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
 	card_render();
 	{
-		char const *const words[4] = { "create_new", "delete", "back", "select" };
+		struct menu_profile_card card;
+		boolean deletable;
+		char const *words[4] = { "create_new", "delete", "back", "select" };
 		float places[4][4];
 
+		/* (X=DELETE on a profile's row alone: Create New Profile's and
+		DELTA's have nothing to delete) */
+		pc_menu_profiles_card(&card);
+		deletable = card.kind == _menu_profile_row_profile;
+		if (!deletable)
+			words[1] = NULL;
+		memset(menu_profiles.remove, 0, sizeof(menu_profiles.remove));
 		if (menu_screens_prompts(menu_profiles_screen.tag_name, words, 4, places))
 		{
 			memcpy(menu_profiles.create, places[0], sizeof(places[0]));
-			memcpy(menu_profiles.remove, places[1], sizeof(places[1]));
+			if (deletable)
+				memcpy(menu_profiles.remove, places[1], sizeof(places[1]));
 			memcpy(menu_profiles.back, places[2], sizeof(places[2]));
 			memcpy(menu_profiles.select, places[3], sizeof(places[3]));
 		}
 		else
 		{
 			prompt(UI_BUTTON_Y, "CREATE NEW", 18.0f, menu_profiles.create);
-			prompt(UI_BUTTON_X, "DELETE", 206.0f, menu_profiles.remove);
+			if (deletable)
+				prompt(UI_BUTTON_X, "DELETE", 206.0f, menu_profiles.remove);
 			prompt(UI_BUTTON_B, "BACK", 335.0f, menu_profiles.back);
 			prompt(UI_BUTTON_A, "SELECT", 473.0f, menu_profiles.select);
 		}

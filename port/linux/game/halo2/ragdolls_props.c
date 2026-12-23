@@ -431,6 +431,9 @@ struct props_prop
 	bipeds on it this tick - how many, and the sum of where they stand from
 	its origin - and those as it was last awake */
 	short hold_still_ticks;
+	/* (one a phantom holds: its up's lean along its placed forward at the
+	last tick) */
+	real hold_roll;
 	short ride_count, rest_ride_count;
 	real_point3d ride_sum, rest_ride_sum;
 	short particle_count;
@@ -1609,7 +1612,11 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 			short k;
 			long point;
 
-			kind->center_of_mass.x += offset.i, kind->center_of_mass.y += offset.j, kind->center_of_mass.z += offset.k;
+			/* (its shapes moved with the node, not its centre of mass: the Xbox
+			game's platform is held, swings and takes blows about the centre
+			of mass where the body's own frame puts it, at the object's origin
+			- it rests 0.92 across and 1.08 over where the moved centre would
+			put it, and a frag beside it tips it a third as far) */
 			for (k = 0; k < kind->shape_count; k++)
 			{
 				struct props_shape *shape = &props_shapes.shapes[kind->shape_first + k];
@@ -5591,6 +5598,22 @@ static void props_jolt_phantom(
 		angular[0] += turn.i * pull / TICKS_PER_SECOND;
 		angular[1] += turn.j * pull / TICKS_PER_SECOND;
 		angular[2] += turn.k * pull / TICKS_PER_SECOND;
+		/* (its roll - its up leaning along its placed forward - stops as it
+		comes level: the Xbox game's platform rolls once after a blow and
+		rests level that way, where it keeps rocking the other way) */
+		{
+			real roll = props_dot(&object->object.up, &prop->placed_forward);
+
+			if (prop->hold_roll != 0.f && (roll == 0.f || (roll > 0.f) != (prop->hold_roll > 0.f)))
+			{
+				real about = angular[0] * placed_left.i + angular[1] * placed_left.j + angular[2] * placed_left.k;
+
+				angular[0] -= about * placed_left.i;
+				angular[1] -= about * placed_left.j;
+				angular[2] -= about * placed_left.k;
+			}
+			prop->hold_roll = roll;
+		}
 		speed = sqrtf(angular[0] * angular[0] + angular[1] * angular[1] + angular[2] * angular[2]);
 		if (speed > alignment[2])
 		{
@@ -8576,8 +8599,9 @@ gel and duration) */
 #endif
 	}
 	/* (put NAME n x y: the prop stood on the ground there; ram x y yaw
-speed: player 0's vehicle (else the nearest Warthog) put on the ground
-there facing yaw degrees, moving at speed m/s - it coasts) */
+speed: player 0's vehicle (else the nearest Warthog to the player, or to
+x y with no player) put on the ground there facing yaw degrees, moving at
+speed m/s - it coasts) */
 	else if (!strcmp(word, "put") || !strcmp(word, "ram"))
 	{
 		boolean ram = !strcmp(word, "ram");
@@ -8602,14 +8626,20 @@ there facing yaw degrees, moving at speed m/s - it coasts) */
 				target_index = target->object.parent_object_index;
 				target = object_try_and_get(target_index);
 			}
-			else if (target)
+			else
 			{
 				/* (not riding: the nearest vehicle to it, empty - no driver to
-				brake it) */
+				brake it; with no player here, a dedicated host's, the nearest
+				to x y) */
 				struct object_iterator iterator;
 				struct object_datum *vehicle;
 				real nearest = 1e9f;
-				real_point3d from = target->object.position;
+				real_point3d from;
+
+				if (target)
+					from = target->object.position;
+				else
+					from.x = x, from.y = y, from.z = 0.f;
 
 				target = NULL;
 				object_iterator_new(&iterator, _object_mask_vehicle, 0);

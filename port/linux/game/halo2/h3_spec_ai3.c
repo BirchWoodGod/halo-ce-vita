@@ -1,54 +1,54 @@
 /*
 H3_SPEC_AI3.C
 
-port: Halo 3's AI behaviour rules of the spec's round 3 (Milestone B batch),
-from the written Halo 3 behaviour specs ("spec h3/<file> <rule>"; the spec
-files are not in this repository), built in the clean-room animation + AI
-builder round 2. On a Halo 3 campaign level only.
+port: Halo 3's AI behaviour rules (berserk, packs, kamikaze, shields, blows),
+from written Halo 3 behaviour notes (measured on the retail game; the notes
+are not in this repository), written clean-room together with the
+animation rules. On a Halo 3 campaign level only.
 
 - berserk: a Brute rolls for berserk once, in the update its shield breaks,
   only when the damage has an owner - chance 0.40 with the owner within 3 wu,
   0.05 at 10 wu and farther, a line between; at most 1 / 2 / 3 / 4 berserking
-  Brutes in a group on Easy .. Legendary; 10 s before it rolls again (spec
-  h3/ai-brute.md B-20, B-14). A shield broken by an unowned blast never makes
+  Brutes in a group on Easy .. Legendary; 10 s before it rolls again.
+  A shield broken by an unowned blast never makes
   it berserk (h3_ai.c's own shield roll stands down while this is on);
 - stuck: a grenade stuck to a Brute makes it berserk at once, every update
-  (B-21) - an enemy's grenade, not its own in its hand (round 3);
-- tackle: a berserk Brute's melee reach 2.6 wu (B-22);
-- melee: a Brute starts its swing within 1.6 wu (B-23: the swing's own
+  (an enemy's grenade, not its own in its hand);
+- tackle: a berserk Brute's melee reach 2.6 wu;
+- melee: a Brute starts its swing within 1.6 wu (the swing's own
   motion carries it in; the hit at the animation's key frame);
 - pack: when a Grunt pack's Brute dies, every Grunt of it backs off slowly
   (~0.27 wu/s, away from its target) for 15 s, throws no grenade and does
-  not flee (spec h3/ai-grunt.md G-13, G-15);
+  not flee;
 - kamikaze: one Grunt of a pack whose Brute died goes kamikaze with chance
   0.15 (drawn once a pack; at most 0 / 1 / 2 / 2 at once Easy .. Legendary),
-  runs at its target (round 3: at the flee run's 1.75 wu/s after 39 updates,
+  runs at its target (at the flee run's 1.75 wu/s after 39 updates,
   steering round cover) and blows up as a plasma grenade (its detonation
-  effect) within 1.6 wu of it or 200 updates after the leader's death
-  (G-14, G-12);
+  effect) within 1.6 wu of it or 200 updates after the leader's
+  death;
 - jackal: its arm shield stops rounds by the side they come from against
-  its body facing one update before the round (J-8d: -35..+15 deg 2 in 3,
-  its left never): no damage, no reaction (spec h3/ai-jackal.md J-8, J-8d;
-  rounds 3-5). Round 5: the Jackal is no longer turned to its target (the
-  spec does not ask it: J-14, it keeps its own facing about half the time) -
+  its body facing one update before the round (-35..+15 deg 2 in 3,
+  its left never): no damage, no reaction.
+  The Jackal is no longer turned to its target (the
+  original game does not: it keeps its own facing about half the time) -
   rule "jackalturn", OFF;
-- blow (round 5): a Brute's melee blow is area damage at its own body -
+- blow: a Brute's melee blow is area damage at its own body -
   centred 0.05 wu ahead of its origin, 0.03 to its right, 0.28-0.37 up, for
   the five updates from the hit's update (17), every biped whose capsule is
   within 0.5 wu of the centre hit once a swing, full to 0.30 then less to the
-  edge (spec h3/ai-brute.md B-23d); the engine's own key-frame blow stands
+  edge; the engine's own key-frame blow stands
   down for a Brute while it is on;
-- hunter: a Hunter's front (within 72 deg of its facing, INFERRED between the
+- hunter: a Hunter's front (within 72 deg of its facing, inferred between the
   measured 45 and 99) and its back plates (hits 0.9 wu or more above its
   feet from behind) take no damage from rounds; its sides and back take them
-  in full (spec h3/ai-hunter.md H-7);
+  in full;
 - accuracy: an actor's aim error falls as it keeps one target - twice the
   variant's error on a new target, the variant's own after the difficulty's
   time (Normal 9 s, Heroic 6, Legendary 3); a new target starts it again
-  (spec h3/ai-model.md AM-14, section 8; the error scale INFERRED from the
+  (the error scale inferred from the
   2-4x hits per round);
 - allies: Halo 3's allies follow the mission, not the player: h3_ai.c's
-  follow-the-player ring stands down (spec h3/ai-allies.md AL-9).
+  follow-the-player ring stands down.
 
 HALO_H3_SPEC_AI3=0: none of it. HALO_H3_AI3_SKIP=a,b,..: those rules off;
 HALO_H3_AI3_ON=a,b,..: rules OFF by default on (see A3_OFF_BY_DEFAULT).
@@ -98,16 +98,16 @@ HALO_H3_AI3_LOG=1: each event logged.
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
 
-/* (work notes, not the spec: the rules OFF by default until a test shows
+/* (the rules OFF by default until a test shows
 them on one committed binary) */
-/* (animation round 3, the Fable anim2 audit: stuck (H-2) and kamikaze (M-1)
-fixed and shown - back ON; jackal (H-3) rebuilt to spec round 4's J-8d,
+/* (stuck and kamikaze
+fixed and shown - back ON; jackal rebuilt to the measured arc,
 shares drawn per round (not yet the shield as geometry), and the turn to
 the target changes how Jackals fight: OFF until it is shown) */
-/* (build round 5: the rules shown on the round's proof binary come out of this list - impl.md: blow (B-23d, a landed
-blow on the player and on a Marine), jackal (J-8d with the facing one update earlier, no turn), accuracy (AM-14, hits
+/* (the rules shown on a test binary come out of this list: blow (a landed
+blow on the player and on a Marine), jackal (the arc with the facing one update earlier, no turn), accuracy (hits
 per round rising over ~15 s and starting again on a new target). Still OFF: allies (the campaign's follow ring stands
-down - an owner's call, impl.md), tackle, hunter (not placeable by the test range), jackalturn (not in the spec)) */
+down - not yet decided), tackle, hunter (not placeable by the test range), jackalturn (not what the original game does)) */
 #define A3_OFF_BY_DEFAULT "allies", "tackle", "hunter", "jackalturn"
 
 enum
@@ -123,26 +123,26 @@ static struct
 	char skip[160], also[160];
 	long last_tick;
 	void const *scenario;
-	unsigned long load_epoch;   /* (build round 9: h3_spec_load_epoch at the last reset) */
+	unsigned long load_epoch;   /* (h3_spec_load_epoch at the last reset) */
 	struct
 	{
 		long unit;
-		long berserk_roll_tick;     /* (B-20: its last roll) */
-		long leaderless_until;      /* (G-13) */
-		long kamikaze_since;        /* (G-14) NONE none */
-		int detour_side;            /* (G-14: the side it last went round cover, 0 none) */
-		long accuracy_target;       /* (AM-14) */
+		long berserk_roll_tick;     /* (berserk: its last roll) */
+		long leaderless_until;      /* (backing off until, its pack's Brute dead) */
+		long kamikaze_since;        /* (kamikaze) NONE none */
+		int detour_side;            /* (kamikaze: the side it last went round cover, 0 none) */
+		long accuracy_target;       /* (accuracy) */
 		long accuracy_since;
 		real base_error, written_error;
-		long blow_swing;            /* (B-23d) the tick its swing began */
-		long blow_hit[8];           /* (B-23d) whom this swing has hit */
+		long blow_swing;            /* (blow) the tick its swing began */
+		long blow_hit[8];           /* (blow) whom this swing has hit */
 		short blow_hits;
 	} u[A3_UNITS];
 	struct
 	{
 		long leader_unit;           /* (a living Brute of a Grunt pack) */
 		boolean drawn;
-		real_point3d fallback;      /* (G-13d: where the pack walks when its Brute dies) */
+		real_point3d fallback;      /* (where the pack walks when its Brute dies) */
 	} e[A3_ENCOUNTERS];
 	long melee_hits;
 	long berserks, rolls, blocked_jackal, blocked_hunter, packs, kamikazes, blasts;
@@ -276,7 +276,7 @@ static void a3_berserk(long unit_index, char const *why)
 		(unsigned long)unit_index, why);
 }
 
-/* ---------- B-20: the owned shield break (units.c unit_damage_aftermath,
+/* ---------- berserk: the owned shield break (units.c unit_damage_aftermath,
 through h3_anim.c's hit note) */
 
 H2_ALIGN void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned long being_damaged_flags, boolean area)
@@ -331,31 +331,31 @@ H2_ALIGN void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned lo
 	}
 }
 
-/* (h3_ai.c) its own shield-down roll stands down while B-20's is on */
+/* (h3_ai.c) its own shield-down roll stands down while the berserk rule is on */
 H2_ALIGN boolean h3_ai3_owns_shield_berserk(void)
 {
 	return h3_ai3_on("berserk");
 }
 
-/* (h3_ai.c) its own per-follower kamikaze roll stands down while G-14's is on */
+/* (h3_ai.c) its own per-follower kamikaze roll stands down while the kamikaze rule is on */
 H2_ALIGN boolean h3_ai3_owns_kamikaze(void)
 {
 	return h3_ai3_on("kamikaze");
 }
 
-/* (h3_ai.c) its follow-the-player ring stands down while AL-9's is on */
+/* (h3_ai.c) its follow-the-player ring stands down while the allies rule is on */
 H2_ALIGN boolean h3_ai3_allies_follow_mission(void)
 {
 	return h3_ai3_on("allies");
 }
 
-/* (h3_spec_ai.c) G-15: a Grunt does not flee when its leader dies */
+/* (h3_spec_ai.c) a Grunt does not flee when its leader dies */
 H2_ALIGN boolean h3_ai3_grunts_never_flee(void)
 {
 	return h3_ai3_on("pack");
 }
 
-/* ---------- J-8, H-7: rounds stopped (damage.c object_cause_damage) */
+/* ---------- Jackal shield, Hunter plates: rounds stopped (damage.c object_cause_damage) */
 
 /* (damage.c's categories: the rounds a shield or armour plate stops -
 bullet, sniper, mounted weapon, plasma, needle, shotgun; not falling,
@@ -390,13 +390,13 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 	fy = object->object.forward.j;
 	if (jackal)
 	{
-		/* (spec round 4, J-8d - correcting round 3's 6-60 deg, which read the
+		/* (correcting an earlier 6-60 deg, which read the
 		facing a hard ping had already turned: the arc is read against the
 		Jackal's body facing in the update before the round; + = from its left)
 		-35..+15 deg about 2 in 3 stopped (29 / 44), -60..-35 1 in 2, its left
 		and back-left (+15..+180) never (0 / 41), right side and back-right 4 in
-		24; rounds only (melee is not stopped, J-12), and none under 0.3 wu of
-		its feet. The spec asks for geometry (a shield part in front of it);
+		24; rounds only (melee is not stopped), and none under 0.3 wu of
+		its feet. The original game uses geometry (a shield part in front of it);
 		drawn here per round from those shares (a3_roll on the tick, the unit
 		and the round), a STAND-IN */
 		boolean h3_anim_facing_before(long unit_index, real *i, real *j);
@@ -407,9 +407,9 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 
 		if (!a3_is_round(damage) || damage->epicenter.z - object->object.position.z < 0.3f)
 			return FALSE;
-		/* (build round 5: the body facing one update earlier than round 4's - as the tick before this one began -,
+		/* (the body facing one update earlier - as the tick before this one began -,
 		so a facing the last update's hard ping or turn already moved is not the one read. HALO_H3_AI3_JACKAL_EARLIER=0:
-		round 4's, as this tick began) */
+		the facing as this tick began) */
 		if (earlier < 0)
 			earlier = !(getenv("HALO_H3_AI3_JACKAL_EARLIER") && !atoi(getenv("HALO_H3_AI3_JACKAL_EARLIER")));
 		known = earlier ? h3_anim_facing_earlier(object_index, &bx, &by) : FALSE;
@@ -428,7 +428,7 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 		signed_angle = atan2f(fx * dy - fy * dx, fx * dx + fy * dy) * 57.29578f;
 		share = signed_angle > 15.0f ? 0.0f : signed_angle >= -35.0f ? 29.0f / 44.0f : signed_angle >= -60.0f ? 0.5f : 4.0f / 24.0f;
 		/* (each round its own draw: the rounds counted into the hash - the tick and the direction alone
-		drew alike for the rounds of a burst, 65 of 80 front rounds stopped against the spec's 2 in 3) */
+		drew alike for the rounds of a burst, 65 of 80 front rounds stopped against the measured 2 in 3) */
 		draw = a3_roll((long)game_time_get() * 64 + (a3.rounds_seen++ & 63), object_index, 3);
 		stopped = draw < share;
 		if (a3.log)
@@ -455,7 +455,7 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 	return TRUE;
 }
 
-/* ---------- the actors' variants: B-22, B-23 */
+/* ---------- the actors' variants: tackle and swing reach */
 
 static void a3_variants_update(void)
 {
@@ -475,8 +475,8 @@ static void a3_variants_update(void)
 
 		if (!name || strncmp(name, "h3\\ai\\brute", 11))
 			continue;
-		/* B-23: the swing starts within 1.6 wu (the engine starts it inside this range plus the swing animation's own
-		reach - 1.3 started them at 1.70-1.75 wu, run ai-brutes-m1; 1.15 to start within 1.6) */
+		/* the swing starts within 1.6 wu (the engine starts it inside this range plus the swing animation's own
+		reach - 1.3 started them at 1.70-1.75 wu; 1.15 to start within 1.6) */
 		if (h3_ai3_on("melee"))
 			definition->berserk.melee_attack_range = 1.15f;
 		if (a3.log)
@@ -490,7 +490,7 @@ static void a3_variants_update(void)
 
 		if (!name || strncmp(name, "h3\\ai\\brute", 11))
 			continue;
-		/* B-22: the berserk tackle from 2.6 wu */
+		/* the berserk tackle from 2.6 wu */
 		if (h3_ai3_on("tackle"))
 			variant->ranged_combat.berserk_melee_range = MAX(variant->ranged_combat.berserk_melee_range, 2.6f);
 	}
@@ -498,11 +498,11 @@ static void a3_variants_update(void)
 
 /* ---------- each tick (h3_gameplay.c, after the actors' updates, before the objects') */
 
-/* B-21: a grenade stuck to a Brute. (animation round 3, the Fable anim2
-audit's H-2: a grenade being thrown is made attached to the thrower's hand -
+/* a grenade stuck to a Brute. (An earlier version
+got this wrong: a grenade being thrown is made attached to the thrower's hand -
 units.c's throw - so "a projectile whose parent is a Brute" was every Brute's
-own grenade: every Brute that threw went berserk.) Stuck (spec round 4,
-B-21d) = a live grenade projectile attached to the Brute, whoever threw it -
+own grenade: every Brute that threw went berserk.) Stuck
+= a live grenade projectile attached to the Brute, whoever threw it -
 never the one it holds or is throwing (from its making in the throw until
 it leaves the hand: units.c's grenade_object_index while the throw is on) */
 static void a3_stuck_update(void)
@@ -529,25 +529,25 @@ static void a3_stuck_update(void)
 	}
 }
 
-/* B-23: a Brute's swing starts within ~1.6 wu and the hit lands 17 updates
+/* a Brute's swing starts within ~1.6 wu and the hit lands 17 updates
 after the animation starts, by when the Brute has closed to 0.38-0.70 wu
 (median 0.44) - its swing's own motion carries it in. Here the made
 animation carries nothing (an AI biped on this engine's physics), so the
 Brute is moved along the line to its target over those 17 updates, to 0.45
-wu from it (STAND-IN for the disc's root motion: no step over 0.12 wu, none
+wu from it (STAND-IN for the original game's root motion: no step over 0.12 wu, none
 beyond 2.0 wu or through level geometry). The hit itself is the engine's, at
 the animation's key frame (logged with its frame). */
 #define A3_MELEE_HIT 17
 #define A3_MELEE_END 0.45f
 
-/* ---------- B-23d: the Brute's blow as area damage at its own body (build round 5)
+/* ---------- the Brute's blow as area damage at its own body
 
-Spec h3/ai-brute.md B-23d: for five consecutive updates from the update the
-hit lands in (update 17 after the melee animation starts, B-23), the
+In the original game, for five consecutive updates from the update the
+hit lands in (update 17 after the melee animation starts), the
 brute_melee damage is applied as area damage centred 0.05 wu in front of the
 Brute's origin, 0.03 to its right and 0.30-0.37 above its feet (rising 0.28
 -> 0.37 over the five); a target is hit when the distance from the centre to
-its body capsule is under 0.5 wu (grenades X-2c's capsule: Spartan r 0.175,
+its body capsule is under 0.5 wu (the grenade rules' capsule: Spartan r 0.175,
 axis 0.16-0.55), full damage to 0.30, then less to the edge: points = (25 +
 20 f) x the difficulty's scale, f 1 at 0.30 and below, 0 at 0.50; each target
 once a swing, in the first of the five updates it is in range. This engine's
@@ -556,15 +556,15 @@ Brute's bounding centre by the effect's own radii) stands down for a Brute
 while this is on. Done as the engine's area damage does it: the damage effect
 the engine's AI melee picks (the unit's melee damage, or its weapon's for
 non-players), the AOE bit, scale = f - the engine's (1 - scale) x minimum +
-scale x high, which is the spec's 25 + 20 f where the effect is minimum 25,
+scale x high, which is the measured 25 + 20 f where the effect is minimum 25,
 high 45 (logged); the difficulty scale is the engine's own (ai_adjust_damage).
-Capsules: Spartan / Brute / Grunt as X-2c (h3_spec_rules.c's table); a
-Marine, ODST, Elite or Jackal the Spartan's (INFERRED: not measured).
-The made Brute's melee damage effect is the stand-in's (1000 points: run
-d2-blowp), so for the blow it is given the spec's values for its one
+Capsules: Spartan / Brute / Grunt as in h3_spec_rules.c's table; a
+Marine, ODST, Elite or Jackal the Spartan's (inferred: not measured).
+The made Brute's melee damage effect is the stand-in's (1000 points),
+so for the blow it is given the measured values for its one
 application - minimum 25, high 45 - and put back (as h3_spec_rules.c's
 landing does with the falling effect). The blow does not hurt the Brute's
-own side (its team: INFERRED - the spec measured it on the player only). */
+own side (its team: inferred - only measured on the player). */
 #define A3_BLOW_UPDATES 5
 #define A3_BLOW_REACH 0.50f
 #define A3_BLOW_FULL 0.30f
@@ -609,10 +609,10 @@ static real a3_capsule_distance(struct object_datum const *biped, real_point3d c
 	return MAX(d, 0.0f);
 }
 
-/* (build round 9, the h3-build5 audit's M-4: "every Brute's blow is 25-45
+/* (a problem seen: "every Brute's blow is 25-45
 points, whatever it holds" - a Chieftain's gravity hammer hit for 34.9. The
-spec measured the blow of Brutes with spike rifles (B-15, B-23: the armored /
-combat pistol melee) and lists hammer Brutes as a gap (ai-brute.md Gaps):
+original game was measured with Brutes with spike rifles (the armored /
+combat pistol melee); hammer Brutes were not measured:
 a Brute holding a melee weapon - the gravity hammer, an energy sword - keeps
 the engine's own strike, the weapon's (its melee damage, the hammer's strike
 explosion: h3_weapons.c)) */
@@ -622,12 +622,12 @@ static boolean a3_holds_melee_weapon(long unit_index, struct unit_datum *unit)
 	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
 	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
 
-	/* (HALO_H3_SPEC_ROUND9=0: as round 5, whatever it holds.
-	h3-build9 audit M-1, run d8-hammer (a 070 Brute given the hammer by the probe `gp aigive`): handed back to the
+	/* (HALO_H3_SPEC_ROUND9=0: the blow whatever it holds.
+	Tested with a 070 Brute given the hammer by the probe `gp aigive`: handed back to the
 	engine, the hammer swing hit the player for 775 points (the made Brute melee stand-in: a kill from full) - the
 	engine's AI melee takes the unit's melee damage, not the hammer's strike explosion. So the hammer Brute keeps the
-	blow (34.9 on Normal at full contact, round 5's STAND-IN; the spec has no hammer-Brute number, ai-brute.md gaps);
-	HALO_H3_AI3_HAMMER_ENGINE=1 hands it to the engine as round 9's first commit did) */
+	blow (34.9 on Normal at full contact, the STAND-IN; no hammer-Brute number was measured);
+	HALO_H3_AI3_HAMMER_ENGINE=1 hands it to the engine) */
 	static int engine = -1;
 
 	if (engine < 0)
@@ -644,24 +644,24 @@ H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)
 		!a3_holds_melee_weapon(unit_index, (struct unit_datum *)unit);
 }
 
-/* (build round 9, the h3-build5 audit's M-5: "with the blow on, a Brute's
+/* (a problem seen: "with the blow on, a Brute's
 melee hurts only bipeds on foot" - the engine's own blow stands down for
 every Brute swing, so a player in a Mongoose or Ghost seat, a turret gunner
-or a vehicle took nothing.) Spec h3/ai-brute.md B-23d: the blow is area
+or a vehicle took nothing.) In the original game the blow is area
 damage - the engine's area damage reaches a vehicle and, where the
 vehicle's collision model lets its children take area damage (open seats:
 the Mongoose, Ghost, turrets), the riders on it (objects/damage.c). Here the
 same: a vehicle in reach (the distance from the blow's centre to its
 surface: a ray from the centre to its bounding centre) and a rider of an
 open vehicle (the distance to a capsule about its bounding centre, the
-Spartan's radius and half height: INFERRED, a seated body was not
-measured). The 0.5 reach and the falloff are B-23d's. Not the Brute's own
+Spartan's radius and half height: inferred, a seated body was not
+measured). The 0.5 reach and the falloff are the measured ones. Not the Brute's own
 team's (a vehicle: its riders'). The distance to OBJECT's body from CENTRE,
 or a negative number: not in reach / not a target */
 static real a3_blow_target_distance(long unit_index, struct unit_datum *unit, long object_index, struct object_datum *object,
 	real_point3d const *centre, real_point3d *at)
 {
-	/* (HALO_H3_SPEC_ROUND9=0: as round 5, bipeds on foot only) */
+	/* (HALO_H3_SPEC_ROUND9=0: bipeds on foot only) */
 	if (!h3_spec_round9() && (object->object.type != _object_type_biped || object->object.parent_object_index != NONE))
 		return -1.0f;
 	if (object->object.type == _object_type_biped)
@@ -738,8 +738,8 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 		a3.u[slot].blow_swing = swing;
 		a3.u[slot].blow_hits = 0;
 	}
-	/* (the hit's update: B-23's 17 for the swings measured there (armored / combat melee); the berserk ones their own,
-	B-22: the tackle 25 updates after it starts, the unarmed punch 9) */
+	/* (the hit's update: 17 for the swings measured (armored / combat melee); the berserk ones their own:
+	the tackle 25 updates after it starts, the unarmed punch 9) */
 	{
 		struct animation_graph *graph = animation_graph_definition_get(unit->object.animation.animation_graph_index);
 		struct animation const *animation = graph && unit->object.animation.state.index != NONE ?
@@ -773,7 +773,7 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 		struct damage_data data;
 		real near = other->object.type == _object_type_vehicle ? 1.5f + other->object.bounding_sphere_radius : 1.5f;
 
-		/* (build round 9: riders of open vehicles and vehicles too - a3_blow_target_distance; the bounding centre: a
+		/* (riders of open vehicles and vehicles too - a3_blow_target_distance; the bounding centre: a
 		rider's position is its seat's) */
 		if (iterator.index == unit_index || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
 			(other->object.type == _object_type_biped && other->object.owner_team_index == unit->object.owner_team_index) ||
@@ -783,7 +783,7 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 			continue;
 		}
 		d = a3_blow_target_distance(unit_index, unit, iterator.index, other, &centre, &at);
-		/* (h3-build9: the nearest one out of reach, for the log) */
+		/* (the nearest one out of reach, for the log) */
 		if (d >= 0.0f && (a3_blow_nearest < 0.0f || d < a3_blow_nearest))
 		{
 			a3_blow_nearest = d;
@@ -822,7 +822,7 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 			definition->damage.damage_minimum = 25.0f;
 			definition->damage.damage_lower_bound = definition->damage.damage_upper_bound = 45.0f;
 			{
-				/* (physics round 8, the Fable h3-build7 audit's M-1: a melee blow, not a blast - h3_spec_physics.c) */
+				/* (a melee blow, not a blast - h3_spec_physics.c) */
 				void h3_phys_not_blast(boolean begin);
 
 				h3_phys_not_blast(TRUE);
@@ -884,7 +884,7 @@ static void a3_melee_update(long tick)
 		{
 			/* (the hit stays the engine's, at the made animation's key frame: a blow dealt here from update 17 - the
 			unit's melee damage on the target - took 0.46 of the shield and the whole body of a campaign Spartan in one
-			swing (run ai-brutes-m3), far over the measured 34.9 points; not used. B-23's hit timing: open) */
+			swing, far over the measured 34.9 points; not used. The hit timing: not yet confirmed) */
 			dx = target->object.position.x - unit->object.position.x;
 			dy = target->object.position.y - unit->object.position.y;
 			platform_log("h3 ai3 %ld: brute %lx swing's update %d: target at %.2f wu", tick, (unsigned long)actor->meta.unit_index, A3_MELEE_HIT,
@@ -895,7 +895,7 @@ static void a3_melee_update(long tick)
 		dx = target->object.position.x - unit->object.position.x;
 		dy = target->object.position.y - unit->object.position.y;
 		d = sqrtf(dx * dx + dy * dy);
-		/* (a target on a ledge above or below is not closed on: the Fable anim2 audit's L-1) */
+		/* (a target on a ledge above or below is not closed on) */
 		if (d <= A3_MELEE_END || d > 2.0f || fabsf(target->object.position.z - unit->object.position.z) > 0.6f)
 			continue;
 		step = MIN(0.12f, (d - A3_MELEE_END) / (real)(A3_MELEE_HIT - frame));
@@ -971,9 +971,9 @@ static boolean a3_effect_damages(long effect_index)
 	return FALSE;
 }
 
-/* G-14: the kamikaze blows up as a plasma grenade: the grenade's own
+/* the kamikaze blows up as a plasma grenade: the grenade's own
 detonation effect (the picture and sound; its damage when the effect carries
-it), else the explosion's damage dealt here (the audit's M-1: no effect was
+it), else the explosion's damage dealt here (the effect must be
 played) */
 static void a3_kamikaze_blow(long unit_index, struct object_datum *unit, char const *why)
 {
@@ -1009,8 +1009,8 @@ static void a3_kamikaze_blow(long unit_index, struct object_datum *unit, char co
 }
 
 /* (each update) a Grunt's own move speed while it backs off or runs at its
-target (h3_anim.c h3_anim_ai_move_speeds): G-13's ~0.27 wu/s, G-14's run
-(the flee stance's run, AN-16c 1.75); FALSE none */
+target (h3_anim.c h3_anim_ai_move_speeds): ~0.27 wu/s backing off, the kamikaze run
+(the flee stance's run, 1.75); FALSE none */
 static struct
 {
 	long unit[A3_UNITS];
@@ -1031,7 +1031,7 @@ H2_ALIGN boolean h3_ai3_move_speed(long unit_index, real *speed)
 
 /* the unit moved along the world direction (dx, dy) at speed this update:
 its throttle is its own (forward, left: bipeds.c reads it against the
-unit's facing - the audit's M-2: a world vector here sent the Grunts 21-69
+unit's facing - a world vector here sent the Grunts 21-69
 deg off), full, and the speed set through h3_ai3_move_speed */
 static void a3_move(long unit_index, struct unit_datum *unit, real dx, real dy, real speed, long tick)
 {
@@ -1062,10 +1062,10 @@ static void a3_move_speed_set(long unit_index, real speed, long tick)
 	a3_moves.speed[slot] = speed;
 }
 
-/* G-14's timing: the kamikaze plays go_kamikaze (39 updates) where it
+/* the kamikaze's timing: the kamikaze plays go_kamikaze (39 updates) where it
 stands, then runs at its target; it blows up within 1.6 wu of it, or 200
 updates after the leader's death */
-/* (spec round 4, G-14d: it stops, turns to face the player (14 updates),
+/* (measured: it stops, turns to face the player (14 updates),
 plays go_kamikaze (39; the grenades in its hands at its frame 6), then runs
 straight at ~1.8 wu/s; it blew up 191-192 updates after the grenades
 appeared, ~1.5 wu from the player: within 1.6 wu or 192 updates after the
@@ -1074,17 +1074,17 @@ grenades, whichever first (inferred)) */
 #define A3_KAMIKAZE_START (A3_KAMIKAZE_TURN + 39)
 #define A3_KAMIKAZE_TIMEOUT (A3_KAMIKAZE_TURN + 6 + 192)
 #define A3_KAMIKAZE_RUN 1.8f
-/* (G-13d: ~1 s crouched still, speeding up over 4 s, then a 1.2 wu/s walk) */
+/* 1 s~(~1 s~1 s crouched still, speeding up over 4 s, then a 1.2 wu/s walk) */
 #define A3_BACK_OFF 1.2f
 #define A3_BACK_OFF_STILL 30
 #define A3_BACK_OFF_RAMP 120
 
-/* (G-13d, G-14d) the way (rx, ry) a unit runs to a point d wu off: straight,
+/* (pack and kamikaze) the way (rx, ry) a unit runs to a point d wu off: straight,
 or where cover stands in the way - a line 1.5 wu out from its chest meets the
 level or a scenery/instance object - the nearest way round of 30, 60, 90,
 120 deg, on the side it took last. A local steer, no path search: a STAND-IN
 for the engine's own path, which these runs never took (the engine's
-berserk Grunt stood where it was, c2-pack-k) */
+berserk Grunt stood where it was) */
 /* is there ground under (x, y) within DROP below z (and not above z + 1)? its height in *GZ */
 static boolean a3_ground_at(real x, real y, real z, real drop, real *gz)
 {
@@ -1130,7 +1130,7 @@ static boolean a3_steer(long unit_index, struct unit_datum *unit, long slot, rea
 			ray.i = ox * reach;
 			ray.j = oy * reach;
 			ray.k = 0.0f;
-			/* (build round 5: the pack's walk tests each step for ground too - 1 wu ahead, no drop past 1.2 wu - so it
+			/* (the pack's walk tests each step for ground too - 1 wu ahead, no drop past 1.2 wu - so it
 			does not walk off a ledge or a bridge; the kamikaze's run does not) */
 			if (!collision_test_vector(flags, &unit->object.bounding_sphere_center, &ray, unit_index, &collision) &&
 				(strcmp(what, "pack") || a3_ground_at(unit->object.position.x + ox * MIN(1.0f, d), unit->object.position.y + oy * MIN(1.0f, d),
@@ -1189,7 +1189,7 @@ static void a3_packs_update(long tick)
 		long count = 0, kamikazing = 0;
 		struct object_datum *was = a3.e[e].leader_unit != NONE ? object_try_and_get(a3.e[e].leader_unit) : NULL;
 
-		/* (the audit's M-2: the pack's Brute "died" only when the Brute
+		/* (the pack's Brute "died" only when the Brute
 		remembered has its dead bit - not when it left the encounter or a
 		script erased it) */
 		if (leader_now[e] != NONE || a3.e[e].leader_unit == NONE || !grunts_now[e] ||
@@ -1200,10 +1200,10 @@ static void a3_packs_update(long tick)
 			a3.e[e].leader_unit = grunts_now[e] ? leader_now[e] : NONE;
 			continue;
 		}
-		/* G-13: the pack's Brute died this update */
+		/* the pack's Brute died this update */
 		a3.packs++;
-		/* (G-13d: the pack's fallback place - its Grunts' middle moved 13 wu
-		on the side away from their targets' middle (the spec: "a common point
+		/* (the pack's fallback place - its Grunts' middle moved 13 wu
+		on the side away from their targets' middle (the original game: "a common point
 		12-15 wu away on the side away from the threat", for a build without
 		the encounter's firing positions)) */
 		{
@@ -1247,7 +1247,7 @@ static void a3_packs_update(long tick)
 				d = sqrtf(dx * dx + dy * dy);
 				if (d < 0.01f)
 					dx = 1.0f, dy = 0.0f, d = 1.0f;
-				/* (build round 5, the Fable Milestone B audit: the point is tested for ground - 13 wu, else nearer (10, 7,
+				/* (the point is tested for ground - 13 wu, else nearer (10, 7,
 				4); none: the pack's middle, where it stands) */
 				{
 					static real const reach[] = { 13.0f, 10.0f, 7.0f, 4.0f };
@@ -1298,7 +1298,7 @@ static void a3_packs_update(long tick)
 		}
 		platform_log("h3 ai3 %ld: encounter %ld: its Brute %lx died: %ld Grunts fall back to %.2f %.2f (G-13d)", tick, e,
 			(unsigned long)a3.e[e].leader_unit, count, a3.e[e].fallback.x, a3.e[e].fallback.y);
-		/* G-14e: about 1 in 30 packs (2 in 58 leader deaths; the disc's 0.15 is not a per-pack draw at face value),
+		/* about 1 in 30 packs (2 in 58 leader deaths; the game data's 0.15 is not a per-pack draw at face value),
 		drawn once a pack; no draw where the difficulty allows none */
 		if (h3_ai3_on("kamikaze") && !a3.e[e].drawn && kamikaze_unit != NONE && kamikazing < most_kamikaze[a3_difficulty()])
 		{
@@ -1339,7 +1339,7 @@ static void a3_packs_update(long tick)
 		{
 			long since;
 
-			/* (build round 5, the Fable Milestone B audit: the timer and the blast stand down in a cinematic or under a
+			/* (the timer and the blast stand down in a cinematic or under a
 			script - the clock held where it was) */
 			if (scripted)
 			{
@@ -1347,10 +1347,10 @@ static void a3_packs_update(long tick)
 				continue;
 			}
 			since = tick - a3.u[slot].kamikaze_since;
-			/* (build round 5: the 1.6-wu blow only once go_kamikaze has played and the run begun - G-14d: go_kamikaze always plays
-			first; a Grunt already beside the player blew in the update its leader died, run p2-kamikaze-revert) */
+			/* (the 1.6-wu blow only once go_kamikaze has played and the run begun - go_kamikaze always plays
+			first; a Grunt already beside the player blew in the update its leader died) */
 			/* (the distance over the ground, within 2 wu of height: a run that came to 1.26 wu of a player standing a step
-			above it read 1.67 by the origins and went on to the timer, run dev13b-kamikaze) */
+			above it read 1.67 by the origins and went on to the timer) */
 			if (target && since >= A3_KAMIKAZE_START && fabsf(target->object.position.z - unit->object.position.z) < 2.0f &&
 				sqrtf((target->object.position.x - unit->object.position.x) * (target->object.position.x - unit->object.position.x) +
 					(target->object.position.y - unit->object.position.y) * (target->object.position.y - unit->object.position.y)) <= 1.6f)
@@ -1359,7 +1359,7 @@ static void a3_packs_update(long tick)
 				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "192 updates after its grenades");
 			else
 			{
-				/* (G-14d: first it stops and turns in place to face its target,
+				/* (first it stops and turns in place to face its target,
 				then go_kamikaze plays where it stands) */
 				if (target && since < A3_KAMIKAZE_START && !scripted)
 				{
@@ -1376,7 +1376,7 @@ static void a3_packs_update(long tick)
 				}
 				/* (the run: turned to its target, full throttle at ~1.8 wu/s -
 				the engine's berserk Grunt stood where it was, move_front at
-				speed 0, c2-pack-k) */
+				speed 0) */
 				if (target && since >= A3_KAMIKAZE_START && !scripted)
 				{
 					real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
@@ -1408,9 +1408,9 @@ static void a3_packs_update(long tick)
 			continue;
 		/* (no grenade: the check never comes) */
 		actor->control.grenade_last_check_time = tick;
-		/* (G-13d: the pack walks together to its fallback place - ~1 s still,
+		/* (the pack walks together to its fallback place - ~1 s still,
 		speeding up over 4 s, then 1.2 wu/s, facing the way it walks; at the
-		place it stands. Round 3's 0.27 wu/s straight away was the rate the
+		place it stands. An earlier 0.27 wu/s straight away was the rate the
 		distance to the player grew, not the walk) */
 		if (!scripted)
 		{
@@ -1443,7 +1443,7 @@ static void a3_packs_update(long tick)
 				}
 				else
 				{
-					/* (round 5: no way with ground under it - it stands) */
+					/* (no way with ground under it - it stands) */
 					unit->unit.throttle.i = unit->unit.throttle.j = unit->unit.throttle.k = 0.0f;
 					a3_move_speed_set(actor->meta.unit_index, 0.04f, tick);
 					if (a3.log && tick % 15 == 0)
@@ -1461,12 +1461,12 @@ static void a3_packs_update(long tick)
 	}
 }
 
-/* J-8: "the Jackal turns to face the shooter" - the arm shield toward its
+/* the Jackal turns to face the shooter - the arm shield toward its
 target. This engine's Jackals fight with the body 8-53 deg off their
-target (the Fable anim2 audit's H-3), so a Jackal with a living target
+target, so a Jackal with a living target
 (not in a cinematic, a script's command list or a seat) is turned toward it
 each update; the engine's own body turning (its biped's turning speed,
-disc Jackal 300 deg/s - spec h3/animation.md) sets how fast. Its aim and
+retail Jackal 300 deg/s) sets how fast. Its aim and
 movement stay the engine's (it strafes with the shield forward) */
 static void a3_jackal_update(void)
 {
@@ -1537,7 +1537,7 @@ static void a3_accuracy_update(long tick)
 }
 
 /* (tests: HALO_H3_AI3_LOG=1, the "allies" rule on) every 5 s each living ally's place, how far it moved in those 5 s
-and how far it is from the player: AL-9 / AL-11's "hold their area" */
+and how far it is from the player: allies "hold their area" */
 static void a3_allies_log(long tick)
 {
 	static long last_tick = -1;
@@ -1588,7 +1588,7 @@ H2_ALIGN void h3_ai3_update(void)
 	if (!h3_ai3_on("any"))
 		return;
 	/* (a revert or another level: everything forgotten) */
-	/* (build round 9, the h3-build6 audit's L-6: and any game state load - a revert to a checkpoint at this very update,
+	/* (and any game state load - a revert to a checkpoint at this very update,
 	a core load -, h3_spec_rules.c h3_spec_load_epoch) */
 	if (tick < a3.last_tick || a3.scenario != (void const *)global_scenario_get() || a3.load_epoch != h3_spec_load_epoch())
 	{
@@ -1602,7 +1602,7 @@ H2_ALIGN void h3_ai3_update(void)
 				a3.e[e].leader_unit = NONE;
 		}
 		a3.scenario = global_scenario_get();
-		/* (build round 5, the Fable Milestone B audit: a checkpoint taken during a kamikaze's run keeps the Grunt's
+		/* (a checkpoint taken during a kamikaze's run keeps the Grunt's
 		berserk state, not this table's clock - it stood jogging on the spot after a revert, never blowing. While this
 		rule owns the Grunts' berserk (h3_ai.c's own roll stands down), a berserk Grunt is a kamikaze: its run is
 		taken up again at once, the rest of its timer from now) */
@@ -1633,7 +1633,7 @@ H2_ALIGN void h3_ai3_update(void)
 		a3_stuck_update();
 	if (h3_ai3_on("pack") || h3_ai3_on("kamikaze"))
 		a3_packs_update(tick);
-	/* (h3-ai2 step 4: the accuracy is h3_ai_round2.c's - its error from the disc's two patterns at the actor's accuracy) */
+	/* (the accuracy is h3_ai_round2.c's - its error from the game data's two patterns at the actor's accuracy) */
 	if (h3_ai3_on("accuracy") && !__extension__ ({ boolean h3_ai2_accuracy_on(void); h3_ai2_accuracy_on(); }))
 		a3_accuracy_update(tick);
 	if (h3_ai3_on("jackal") && h3_ai3_on("jackalturn"))

@@ -133,7 +133,7 @@ it is picked in the setup screen */
 #define JOIN_REASON_NO_CONNECTION_LINE JOIN_REASON_NO_CONNECTION " " JOIN_HINT_NO_CONNECTION
 
 /* the title of a failed join's message */
-#define JOIN_FAILED_TITLE "Halo: can't join this game"
+#define JOIN_FAILED_TITLE "Can't join this game"
 
 /* a host's neutral label, beside the OpenCE (legacy) marking: an OpenCE
 dedicated server, as its advertisement or public listing says it

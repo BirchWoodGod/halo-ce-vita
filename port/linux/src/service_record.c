@@ -21,6 +21,7 @@ reads a newer file. Every count is clamped to SERVICE_RECORD_MAXIMUM_COUNT.
 */
 
 #include "service_record.h"
+#include "posix.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -283,7 +284,8 @@ int service_record_parse(struct service_record *record, char const *text)
 	return known;
 }
 
-int service_record_load(char const *path, struct service_record *record)
+/* 1 for a record read, 0 for a file that is not one, -1 for no file */
+static int service_record_load_file(char const *path, struct service_record *record)
 {
 	FILE *file;
 	char *text;
@@ -293,7 +295,7 @@ int service_record_load(char const *path, struct service_record *record)
 	service_record_clear(record);
 	file = fopen(path, "rb");
 	if (!file)
-		return 1;
+		return -1;
 	text = (char *)malloc(SERVICE_RECORD_MAXIMUM_FILE + 1);
 	if (!text)
 	{
@@ -305,7 +307,12 @@ int service_record_load(char const *path, struct service_record *record)
 	text[length] = 0;
 	read = service_record_parse(record, text);
 	free(text);
-	return read;
+	return read ? 1 : 0;
+}
+
+int service_record_load(char const *path, struct service_record *record)
+{
+	return service_record_load_file(path, record) != 0;
 }
 
 int service_record_save(char const *path, struct service_record const *record)
@@ -327,7 +334,10 @@ int service_record_save(char const *path, struct service_record const *record)
 		free(text);
 		return 0;
 	}
+	/* (through to the disk before it takes the record's name, so a stop or
+	a power cut leaves the old record or the new one, never an empty file) */
 	written = fwrite(text, 1, (size_t)length, file) == (size_t)length;
+	written = written && fflush(file) == 0 && posix_sync(fileno(file)) == 0;
 	written = fclose(file) == 0 && written;
 	free(text);
 	if (!written)
@@ -335,9 +345,43 @@ int service_record_save(char const *path, struct service_record const *record)
 		remove(temporary);
 		return 0;
 	}
-	/* (Windows' rename keeps a file that is there) */
+	if (posix_replace_file(temporary, path) == 0)
+		return 1;
+	/* (a file layer whose rename never replaces a file: the old one goes
+	first there, and a stop between leaves the whole .tmp, which the next
+	load takes back) */
 	remove(path);
-	return rename(temporary, path) == 0;
+	if (posix_replace_file(temporary, path) == 0)
+		return 1;
+	remove(temporary);
+	return 0;
+}
+
+int service_record_load_or_start_over(char const *path, struct service_record *record)
+{
+	char other[1024];
+	FILE *file;
+
+	/* (no record, but a whole one a stopped save left beside it) */
+	file = fopen(path, "rb");
+	if (file)
+		fclose(file);
+	else if (snprintf(other, sizeof(other), "%s.tmp", path) < (int)sizeof(other) &&
+		service_record_load_file(other, record) == 1 && posix_replace_file(other, path) == 0)
+	{
+		return 1;
+	}
+	if (service_record_load(path, record))
+		return 1;
+	/* (not a record: kept beside it under another name, so the games after
+	it are counted again; one kept there before is written over) */
+	if (snprintf(other, sizeof(other), "%s.bad", path) >= (int)sizeof(other))
+		return 0;
+	remove(other);
+	if (posix_replace_file(path, other) != 0 && remove(path) != 0)
+		return 0;
+	service_record_clear(record);
+	return 2;
 }
 
 long service_record_medal_total(struct service_record const *record)

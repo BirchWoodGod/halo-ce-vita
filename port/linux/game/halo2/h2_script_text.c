@@ -7,7 +7,7 @@ prompts (hud_set_training_text, hud_show_training_text), the objectives
 subtitles (cinematic_subtitle), read from the player's own map as the
 level loads and drawn on the HUD (hud.c, after the messages).
 
-Where MCC's Halo 2 keeps its text (read from the owner's 01a_tutorial.map):
+Where MCC's Halo 2 keeps its text (read from the retail 01a_tutorial.map):
 the globals tag (matg) holds a language pack a language, 0x1C each from
 0x188 - the strings' count at +8, their data's size +0xC, the file offsets
 of their index (+0x10: a string id and the string's offset in the data, 8
@@ -141,13 +141,13 @@ static struct
 	wchar_t profile_end_words[128];
 	long profile_state;
 	long profile_said;
-	boolean xbox_source;      /* (h2-bugfix1) the level's map an Xbox one (h2_map_source_kind) */
+	boolean xbox_source;      /* the level's map an Xbox one (h2_map_source_kind) */
 } h2_text;
 
 /* ---------- private code */
 
 /* Halo 2's strings carry tokens in the font's private characters (MCC's
-EN_Halo2 pack, read from the owner's 01a_tutorial.map): a verb before a
+EN_Halo2 pack, read from the retail 01a_tutorial.map): a verb before a
 control (U+E47C "Press", U+E47D "Hold", U+E47E / U+E47F the same verb's
 other forms), the control an action is on (pick up, melee, the sticks'
 directions...), a line break (U+E486) and values the game fills (a
@@ -410,9 +410,9 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 			text_from_utf8(saving, h2_text.profile_words, (long)NUMBEROF(h2_text.profile_words));
 			text_from_utf8(saved ? saved : "", h2_text.profile_end_words, (long)NUMBEROF(h2_text.profile_end_words));
 			h2_text.profile_state = 1;
-			/* (h2-bugfix1, bugs.md H-03: the Xbox's words are "Updating profile (Do not turn off your Xbox)..." - on
+			/* (the Xbox's words are "Updating profile (Do not turn off your Xbox)..." - on
 			this PC the console's warning left out, "Updating profile...", as MCC's PC text has its own machine
-			there. INFERRED: the owner's report; no spec. HALO_H2_PC_WORDS=0: as the disc has them) */
+			there. Inferred from a playtest report, not measured. HALO_H2_PC_WORDS=0: as the disc has them) */
 			{
 				int h2_bugfix1_switch(char const *name);
 				wchar_t *open = NULL, *close = NULL, *w;
@@ -960,14 +960,14 @@ void h2_script_text_draw(short local_player_index)
 					boolean h2_menu_hud_text_metrics(short custom_font, real scale, real *ascent, real *line_height);
 					int h2_bugfix1_switch(char const *name);
 
-					/* (h2-bugfix1, bugs.md H-01: the Xbox's chapter title box is (422, 0, 480, 590) - its bottom the
+					/* (the Xbox's chapter title box is (422, 0, 480, 590) - its bottom the
 					screen's -, and the last line's baseline set on it cut every title's descenders and shadow off at
 					the screen's bottom edge ("Helljumpers", "Testament", "Inside Job"). The text is set in the box
 					from its top, as the tag-test build's draw above says: the first line's ascent under the box's
 					top, each line below it. HALO_H2_TITLE_FROM_TOP=0: the baseline on the box's bottom, as before) */
 					if (from_top < 0)
 						from_top = h2_bugfix1_switch("TITLE_FROM_TOP");
-					/* (Xbox maps only - its audit M-4: MCC's bounds are insets, (225, 1024, 40, 80), and from the top
+					/* (Xbox maps only - MCC's bounds are insets, (225, 1024, 40, 80), and from the top
 					they put the title at mid-screen; unchecked there, so as before) */
 					if (from_top && h2_text.xbox_source &&
 						h2_menu_hud_text_metrics(title->font, scale, &ascent, &line_height))
@@ -978,7 +978,7 @@ void h2_script_text_draw(short local_player_index)
 						for (k = 0; ascii[k]; k++)
 							lines += ascii[k] == '\n';
 						baseline = picture_top + picture - (real)title->bounds[0] * picture / 480.0f + ascent + (real)(lines - 1) * line_height;
-						/* (L-6: three lines or more, pulled up so the last line's descent stays in the box) */
+						/* (three lines or more, pulled up so the last line's descent stays in the box) */
 						if (baseline + descent > picture_top + picture - (real)title->bounds[2] * picture / 480.0f)
 							baseline = picture_top + picture - (real)title->bounds[2] * picture / 480.0f - descent;
 					}
