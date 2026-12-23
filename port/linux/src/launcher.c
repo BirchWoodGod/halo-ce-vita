@@ -38,8 +38,9 @@ upload, which have threads of their own.
 #include "xgpu.h"
 #include "ui_overlay.h"
 #ifdef HALO_GAME_BROWSER
-/* (posix_ui_image_decode: a banner's picture) */
+/* (posix_ui_image_decode: a banner's picture; posix_browser_send: SteamGridDB's) */
 #include "ui_font.h"
+#include "browser_http.h"
 #endif
 #include "build_identity.h"
 #include "about.h"
@@ -214,6 +215,11 @@ enum
 	_action_spv3_keep_files,
 	_action_spv3_replace_files,
 	_action_close_dialog,
+	/* the shelf's art (argument: the mode) */
+	_action_get_art,
+	_action_open_banners,
+	/* Settings': the player's SteamGridDB key, from the clipboard */
+	_action_steamgriddb_key,
 };
 
 /* a family of maps, as its folder holds it */
@@ -344,6 +350,8 @@ enum
 	_dialog_sent,
 	_dialog_mode_question,
 	_dialog_spv3_replace,
+	/* the shelf's Y with a SteamGridDB key: GET ART, or the banners folder */
+	_dialog_art,
 };
 
 /* the file chooser's answer (SDL's dialogs answer through a callback, on
@@ -1845,6 +1853,433 @@ static int shelf_art_find(int kind, const char *data_root, const char *id, int f
 static int shelf_shown(void);
 static void shelf_rows(void);
 static void shelf_played(int mode);
+static int shelf_can_fetch(const struct row *row);
+static void shelf_art_question(int mode);
+static void shelf_open_banners(int mode);
+#ifdef HALO_GAME_BROWSER
+static void shelf_key_row(void);
+static const char *shelf_key(void);
+static void shelf_key_paste(void);
+static void shelf_key_forget(void);
+static void shelf_fetch_start(int mode);
+static void shelf_fetch_poll(void);
+#endif
+
+/* ---------- SteamGridDB art
+
+A title's art from SteamGridDB, its community's banners and heroes, got
+with the player's own API key (made in their SteamGridDB preferences, kept
+in the save folder, readable by them alone): asked for only when they pick
+GET ART on the shelf, for a title of shelf_fetch_games, with nothing but
+its SteamGridDB game id and the key. The top picture of each kind (no adult,
+joke or flashing art) is downloaded, at most SHELF_FETCH_LARGEST bytes,
+checked to be a PNG or JPEG picture, and written to banners/ as <id> and
+<id>_hero, never over a file there: a title with both of the player's own
+is left as it is. Off the main thread (shelf_fetch_start). */
+#ifdef HALO_GAME_BROWSER
+
+#define SHELF_FETCH_API "https://www.steamgriddb.com/api/v2"
+#define SHELF_FETCH_FILTERS "mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false&epilepsy=false"
+/* (Steam's banner sizes, then any: a game of few pictures may have none) */
+#define SHELF_FETCH_SIZES "dimensions=460x215,920x430&"
+
+enum
+{
+	/* a picture's file, at most (a hero is about 3 MB) */
+	SHELF_FETCH_LARGEST = 8 * 1024 * 1024,
+	/* an answer's, at most (a page of 50 is about 40 KB) */
+	SHELF_FETCH_ANSWER = 512 * 1024,
+	SHELF_FETCH_FOLDER = 1024,
+};
+
+/* what a fetch came to */
+enum
+{
+	SHELF_FETCH_SAVED,
+	/* the player's own pictures of it, both: nothing asked for */
+	SHELF_FETCH_KEPT,
+	SHELF_FETCH_NONE,
+	SHELF_FETCH_KEY_REFUSED,
+	SHELF_FETCH_FAILED,
+	/* no key: nothing asked for */
+	SHELF_FETCH_NO_KEY,
+};
+
+/* the titles SteamGridDB has a game of, by mode id (CE+ Xbox is Halo's) */
+static const struct
+{
+	const char *mode;
+	unsigned long game;
+} shelf_fetch_games[] =
+{
+	{ "vanilla", 38383 },
+	{ "cex", 38383 },
+	{ "halo2", 35275 },
+	{ "halo3", 37017 },
+	{ "stubbs", 24676 },
+	{ "spv3", 5252528 },
+};
+
+static unsigned long shelf_fetch_game(const char *mode)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(shelf_fetch_games) / sizeof(*shelf_fetch_games); index++)
+	{
+		if (!strcmp(shelf_fetch_games[index].mode, mode))
+			return shelf_fetch_games[index].game;
+	}
+	return 0;
+}
+
+/* a key as SteamGridDB makes them (letters and digits), from text with
+spaces or a line's end around it: 1 with it in key */
+static int shelf_fetch_key_take(const char *text, char *key, size_t size)
+{
+	size_t length;
+
+	text += strspn(text, " \t\r\n");
+	length = strspn(text, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+	if (length < 16 || length >= size || length > 64 || text[length + strspn(text + length, " \t\r\n")])
+		return 0;
+	memcpy(key, text, length);
+	key[length] = '\0';
+	return 1;
+}
+
+/* past a JSON string at text (at its quote), its characters copied into out
+(\" \\ \/ undone; a \u.... is a ?); NULL if it doesn't end */
+static const char *shelf_json_string(const char *text, char *out, size_t size)
+{
+	size_t used = 0;
+
+	for (text++; *text && *text != '"'; )
+	{
+		char character = *text++;
+
+		if (character == '\\')
+		{
+			character = *text++;
+			if (!character)
+				return NULL;
+			if (character == 'u')
+			{
+				int digit;
+
+				for (digit = 0; digit < 4 && *text; digit++)
+					text++;
+				character = '?';
+			}
+			else if (character != '"' && character != '\\' && character != '/')
+				character = ' ';
+		}
+		if (out && used + 1 < size)
+			out[used++] = character;
+	}
+	if (out && size)
+		out[used] = '\0';
+	return *text == '"' ? text + 1 : NULL;
+}
+
+/* past the JSON value at text, or NULL */
+static const char *shelf_json_skip(const char *text)
+{
+	int depth = 0;
+
+	text += strspn(text, " \t\r\n");
+	do
+	{
+		if (!*text)
+			return NULL;
+		if (*text == '"')
+		{
+			if (!(text = shelf_json_string(text, NULL, 0)))
+				return NULL;
+		}
+		else if (*text == '{' || *text == '[')
+		{
+			depth++;
+			text++;
+		}
+		else if (*text == '}' || *text == ']')
+		{
+			if (!depth)
+				return NULL;
+			depth--;
+			text++;
+		}
+		else if (!depth)
+			text += strcspn(text, ",}] \t\r\n");
+		else
+			text++;
+	} while (depth);
+	return text;
+}
+
+/* the value of the object at text's member name (its own, not one of an
+object inside it), or NULL */
+static const char *shelf_json_member(const char *text, const char *name)
+{
+	char key[32];
+
+	text += strspn(text, " \t\r\n");
+	if (*text != '{')
+		return NULL;
+	for (text++; ; )
+	{
+		text += strspn(text, " \t\r\n,");
+		if (*text != '"' || !(text = shelf_json_string(text, key, sizeof(key))))
+			return NULL;
+		text += strspn(text, " \t\r\n");
+		if (*text++ != ':')
+			return NULL;
+		text += strspn(text, " \t\r\n");
+		if (!strcmp(key, name))
+			return text;
+		if (!(text = shelf_json_skip(text)))
+			return NULL;
+	}
+}
+
+/* the first picture's address in an answer of SteamGridDB's
+({"success":true,"data":[{...,"url":"..."},...]}): 1 with it in url, 0 if
+it has none, -1 for an answer not of that shape */
+static int shelf_fetch_first_url(const char *json, char *url, size_t size)
+{
+	const char *value = shelf_json_member(json, "success");
+
+	if (!value || strncmp(value, "true", 4))
+		return -1;
+	value = shelf_json_member(json, "data");
+	if (!value || *value != '[')
+		return -1;
+	value++;
+	value += strspn(value, " \t\r\n");
+	if (*value == ']')
+		return 0;
+	value = shelf_json_member(value, "url");
+	if (!value || *value != '"' || !shelf_json_string(value, url, size) || !url[0])
+		return -1;
+	return 1;
+}
+
+struct shelf_fetch
+{
+	/* (the API's address: SHELF_FETCH_API, or a test's) */
+	char api[256];
+	char key[72];
+	/* the banners folder, and the title's mode id */
+	char folder[SHELF_FETCH_FOLDER];
+	char id[32];
+	unsigned long game;
+	/* what it came to, which pictures were saved, and why it failed */
+	int result;
+	int saved[2];
+	char why[160];
+};
+
+/* the picture at folder/name, of either kind of file */
+static int shelf_fetch_have(const char *folder, const char *name)
+{
+	static const char *const kinds[] = { ".png", ".jpg" };
+	size_t index;
+
+	for (index = 0; index < 2; index++)
+	{
+		char path[SHELF_FETCH_FOLDER + 80];
+		FILE *file;
+
+		snprintf(path, sizeof(path), "%s/%s%s", folder, name, kinds[index]);
+		file = fopen(path, "rb");
+		if (file)
+		{
+			fclose(file);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* SteamGridDB's first picture of a kind of the game's (what: "grids" or
+"heroes"), of Steam's banner sizes when sized: 1 with its address in url,
+else SHELF_FETCH_NONE, _KEY_REFUSED or _FAILED */
+static int shelf_fetch_ask(struct shelf_fetch *fetch, const char *what, int sized, char *url, size_t url_size)
+{
+	char address[512], headers[160], error[160];
+	char *answer = malloc(SHELF_FETCH_ANSWER);
+	int status, found;
+
+	if (!answer)
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "out of memory");
+		return SHELF_FETCH_FAILED;
+	}
+	snprintf(address, sizeof(address), "%s/%s/game/%lu?%s%s", fetch->api, what, fetch->game,
+		sized ? SHELF_FETCH_SIZES : "", SHELF_FETCH_FILTERS);
+	snprintf(headers, sizeof(headers), "Authorization: Bearer %s\r\nAccept: application/json\r\n", fetch->key);
+	status = posix_browser_send(address, NULL, 0, NULL, headers, answer, SHELF_FETCH_ANSWER, error, sizeof(error));
+	memset(headers, 0, sizeof(headers));
+	if (status == 401 || status == 403)
+	{
+		free(answer);
+		return SHELF_FETCH_KEY_REFUSED;
+	}
+	if (status == 404)
+	{
+		free(answer);
+		return SHELF_FETCH_NONE;
+	}
+	if (status != 200)
+	{
+		if (status)
+			snprintf(fetch->why, sizeof(fetch->why), "SteamGridDB answered %d", status);
+		else
+			snprintf(fetch->why, sizeof(fetch->why), "no answer (%s)", error);
+		free(answer);
+		return SHELF_FETCH_FAILED;
+	}
+	found = shelf_fetch_first_url(answer, url, url_size);
+	free(answer);
+	if (found < 0)
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "an answer that isn't SteamGridDB's");
+		return SHELF_FETCH_FAILED;
+	}
+	return found ? 1 : SHELF_FETCH_NONE;
+}
+
+/* the picture at url downloaded and checked, and kept as folder/name and
+its kind's ending: 1, else 0 with why */
+static int shelf_fetch_download(struct shelf_fetch *fetch, const char *url, const char *name)
+{
+	char error[160], path[SHELF_FETCH_FOLDER + 80], part[SHELF_FETCH_FOLDER + 88];
+	unsigned char *data, *pixels;
+	const char *ending;
+	int status = 0, length = -1, used = 0, count = 0, width, height, download;
+	FILE *file;
+
+	/* (the pictures come from SteamGridDB's own servers, over HTTPS: a
+	test's API, at an http:// address of this computer's, may send its own) */
+	if (strncmp(url, "https://", 8) && strncmp(fetch->api, "http://", 7))
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "a picture not at an https:// address");
+		return 0;
+	}
+	download = posix_browser_download_open(url, build_identity_user_agent(), &status, &length, error, sizeof(error));
+	if (!download)
+	{
+		if (status)
+			snprintf(fetch->why, sizeof(fetch->why), "the picture's server answered %d", status);
+		else
+			snprintf(fetch->why, sizeof(fetch->why), "no picture (%s)", error);
+		return 0;
+	}
+	/* (not the hours a map is given: other requests wait while it is open) */
+	posix_browser_download_deadline(download, 60 * 1000);
+	if (length > SHELF_FETCH_LARGEST)
+	{
+		posix_browser_download_close(download);
+		snprintf(fetch->why, sizeof(fetch->why), "a picture too large (%d bytes)", length);
+		return 0;
+	}
+	data = malloc(SHELF_FETCH_LARGEST + 1);
+	if (!data)
+	{
+		posix_browser_download_close(download);
+		snprintf(fetch->why, sizeof(fetch->why), "out of memory");
+		return 0;
+	}
+	/* (one byte past the most, so a body that goes on is seen) */
+	while (used <= SHELF_FETCH_LARGEST && (count = posix_browser_download_read(download, data + used,
+		SHELF_FETCH_LARGEST + 1 - used < 65536 ? SHELF_FETCH_LARGEST + 1 - used : 65536)) > 0)
+	{
+		used += count;
+	}
+	posix_browser_download_close(download);
+	if (used > SHELF_FETCH_LARGEST)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "a picture too large");
+		return 0;
+	}
+	if (count < 0 || !used)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "the picture's download broke off");
+		return 0;
+	}
+	ending = used > 8 && !memcmp(data, "\x89PNG\r\n\x1A\n", 8) ? ".png" :
+		used > 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF ? ".jpg" : NULL;
+	pixels = ending ? posix_ui_image_decode_up_to(data, used, 4096, &width, &height) : NULL;
+	if (!pixels)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "not a PNG or JPEG picture");
+		return 0;
+	}
+	posix_ui_image_free(pixels);
+	snprintf(path, sizeof(path), "%s/%s%s", fetch->folder, name, ending);
+	snprintf(part, sizeof(part), "%s.part", path);
+	file = fopen(part, "wb");
+	if (!file || fwrite(data, 1, (size_t)used, file) != (size_t)used || fclose(file) != 0 ||
+		posix_replace_file(part, path) != 0)
+	{
+		if (file)
+			remove(part);
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "the picture couldn't be written");
+		return 0;
+	}
+	free(data);
+	return 1;
+}
+
+/* the fetch: the banner and the hero the player has none of, from
+SteamGridDB (fetch->result and fetch->saved say what it came to) */
+static void shelf_fetch_run(struct shelf_fetch *fetch)
+{
+	static const char *const kinds[2] = { "grids", "heroes" };
+	int kind, failed = 0, refused = 0, wanted = 0;
+
+	fetch->saved[0] = fetch->saved[1] = 0;
+	fetch->why[0] = '\0';
+	if (!fetch->key[0] || !fetch->game)
+	{
+		fetch->result = SHELF_FETCH_NO_KEY;
+		return;
+	}
+	for (kind = 0; kind < 2 && !refused; kind++)
+	{
+		char name[48], url[1024];
+		int found;
+
+		snprintf(name, sizeof(name), "%s%s", fetch->id, kind ? "_hero" : "");
+		if (shelf_fetch_have(fetch->folder, name))
+			continue;
+		wanted++;
+		found = shelf_fetch_ask(fetch, kinds[kind], !kind, url, sizeof(url));
+		/* (a banner of any size, cut to the shelf's as a picture of the
+		player's is) */
+		if (found == SHELF_FETCH_NONE && !kind)
+			found = shelf_fetch_ask(fetch, kinds[kind], 0, url, sizeof(url));
+		if (found == SHELF_FETCH_KEY_REFUSED)
+			refused = 1;
+		else if (found == SHELF_FETCH_FAILED)
+			failed = 1;
+		else if (found == 1)
+		{
+			if (shelf_fetch_download(fetch, url, name))
+				fetch->saved[kind] = 1;
+			else
+				failed = 1;
+		}
+	}
+	memset(fetch->key, 0, sizeof(fetch->key));
+	fetch->result = !wanted ? SHELF_FETCH_KEPT : refused ? SHELF_FETCH_KEY_REFUSED :
+		fetch->saved[0] || fetch->saved[1] ? SHELF_FETCH_SAVED : failed ? SHELF_FETCH_FAILED : SHELF_FETCH_NONE;
+}
+
+#endif
 
 /* ---------- the rows of each screen */
 
@@ -2057,6 +2492,11 @@ static void settings_rows_build(void)
 	{
 	case _tab_display:
 		page_rows(SETTINGS_PAGE_DISPLAY, SETTINGS_GROUP_DISPLAY);
+#ifdef HALO_GAME_BROWSER
+		/* (the shelf's: its art from SteamGridDB, with the player's key) */
+		if (shelf_shown())
+			shelf_key_row();
+#endif
 		break;
 	case _tab_sound:
 		page_rows(SETTINGS_PAGE_SOUND, SETTINGS_GROUP_AUDIO);
@@ -3752,6 +4192,12 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "KEEP", 1, _button_b);
 		return;
 	}
+	if (launcher.dialog == _dialog_art)
+	{
+		prompt_add(UI_BUTTON_A, "SELECT", 1, _button_a);
+		prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
+		return;
+	}
 	if (launcher.dialog == _dialog_message)
 	{
 		prompt_add(UI_BUTTON_A, "OK", 1, _button_a);
@@ -3799,7 +4245,8 @@ static void draw_prompts(void)
 	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play && shelf_shown() && row &&
 		!launcher.modes[row->argument].installed ? "INSTALL" : launcher.screen == _screen_play ? "PLAY" :
 		launcher.screen == _screen_logs && row && row->action == _action_send_logs ? "SEND" :
-		row && row->action == _action_open_path ? "OPEN" : row && row->cycles ? "CHANGE" : "SELECT",
+		row && row->action == _action_open_path ? "OPEN" : row && row->action == _action_steamgriddb_key ? "PASTE" :
+		row && row->cycles ? "CHANGE" : "SELECT",
 		row && row->action != _action_none, _button_a);
 	prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
 	if (launcher.screen == _screen_play && row && row->action == _action_play_mode &&
@@ -3808,7 +4255,11 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_X, "MAKE DEFAULT", 1, _button_x);
 	}
 	if (launcher.screen == _screen_play && shelf_shown())
-		prompt_add(UI_BUTTON_Y, "BANNERS FOLDER", 1, _button_y);
+		prompt_add(UI_BUTTON_Y, shelf_can_fetch(row) ? "GET ART" : "BANNERS FOLDER", 1, _button_y);
+#ifdef HALO_GAME_BROWSER
+	if (launcher.screen == _screen_settings && row && row->action == _action_steamgriddb_key && shelf_key())
+		prompt_add(UI_BUTTON_Y, "FORGET", 1, _button_y);
+#endif
 	if ((launcher.screen == _screen_settings || launcher.screen == _screen_setting_keys) && row)
 	{
 		if (row->setting || (row->key[0] && row->action == _action_setting_key))
@@ -3925,6 +4376,9 @@ static void draw(void)
 	float width = layout_width();
 
 	launcher.target_count = 0;
+#ifdef HALO_GAME_BROWSER
+	shelf_fetch_poll();
+#endif
 	ui_style_clock((unsigned int)SDL_GetTicks());
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
 	build_rows();
@@ -3989,6 +4443,246 @@ static void message(const char *title, unsigned int color, const char *text)
 	launcher.dialog_text_color = color;
 	launcher.dialog_row_count = 0;
 }
+
+/* ---------- the shelf's art: the banners folder, and SteamGridDB's */
+
+static void shelf_open_banners(int mode)
+{
+	char path[PATH_SIZE + 16];
+
+	snprintf(path, sizeof(path), "%s/banners", launcher.root);
+	open_folder(path);
+	launcher.shelf_art_stale = 1;
+	if (!launcher.status[0] && mode >= 0 && mode < launcher.mode_count)
+		set_status(COLOR_WHITE, "Banners go in this folder as %s.png or .jpg, and %s_hero.png for the wide one.",
+			launcher.modes[mode].id, launcher.modes[mode].id);
+}
+
+#ifdef HALO_GAME_BROWSER
+
+/* the player's SteamGridDB key, in the save folder (readable by them
+alone), read once; NULL if they have none */
+static char shelf_key_text[72];
+static int shelf_key_read;
+static SDL_AtomicInt shelf_fetch_state;
+static struct shelf_fetch shelf_fetching;
+
+static void shelf_key_path(char *path, size_t size)
+{
+	snprintf(path, size, "%s/steamgriddb_key", platform_save_root());
+}
+
+static const char *shelf_key(void)
+{
+	if (!shelf_key_read)
+	{
+		char path[PATH_SIZE + 32], text[128];
+		FILE *file;
+		size_t length = 0;
+
+		shelf_key_read = 1;
+		shelf_key_path(path, sizeof(path));
+		file = fopen(path, "rb");
+		if (file)
+		{
+			length = fread(text, 1, sizeof(text) - 1, file);
+			fclose(file);
+		}
+		text[length] = '\0';
+		if (!shelf_fetch_key_take(text, shelf_key_text, sizeof(shelf_key_text)))
+			shelf_key_text[0] = '\0';
+		memset(text, 0, sizeof(text));
+	}
+	return shelf_key_text[0] ? shelf_key_text : NULL;
+}
+
+/* SETTINGS' row of it: shown by its last four letters alone */
+static void shelf_key_row(void)
+{
+	const char *key = shelf_key();
+	struct row *row = row_add(_action_steamgriddb_key, "STEAMGRIDDB KEY");
+
+	if (key)
+	{
+		snprintf(row->value, sizeof(row->value), "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2%s",
+			key + strlen(key) - 4);
+	}
+	else
+	{
+		snprintf(row->value, sizeof(row->value), "Not set");
+		row->value_color = COLOR_GREY;
+	}
+	snprintf(row->help, sizeof(row->help), "Your own key, for GET ART on the shelf: make one in your SteamGridDB "
+		"preferences, copy it, then paste it here. It stays on this computer and goes only to SteamGridDB.");
+}
+
+static void shelf_key_paste(void)
+{
+	char *clipboard = SDL_GetClipboardText();
+	char key[72], path[PATH_SIZE + 32];
+
+	if (!clipboard || !shelf_fetch_key_take(clipboard, key, sizeof(key)))
+	{
+		if (clipboard)
+		{
+			memset(clipboard, 0, strlen(clipboard));
+			SDL_free(clipboard);
+		}
+		set_status(COLOR_AMBER, "Copy your key from your SteamGridDB preferences first.");
+		return;
+	}
+	memset(clipboard, 0, strlen(clipboard));
+	SDL_free(clipboard);
+	shelf_key_path(path, sizeof(path));
+	if (!posix_browser_replace_key(path, (const unsigned char *)key, (int)strlen(key)))
+	{
+		memset(key, 0, sizeof(key));
+		platform_log("launcher: the SteamGridDB key couldn't be saved");
+		set_status(COLOR_AMBER, "We couldn't save your key.");
+		return;
+	}
+	snprintf(shelf_key_text, sizeof(shelf_key_text), "%s", key);
+	shelf_key_read = 1;
+	memset(key, 0, sizeof(key));
+	platform_log("launcher: a SteamGridDB key was saved");
+	set_status(COLOR_GREEN, "Your key is saved. GET ART is on the shelf.");
+}
+
+static void shelf_key_forget(void)
+{
+	char path[PATH_SIZE + 32];
+
+	shelf_key_path(path, sizeof(path));
+	remove(path);
+	memset(shelf_key_text, 0, sizeof(shelf_key_text));
+	shelf_key_read = 1;
+	platform_log("launcher: the SteamGridDB key was forgotten");
+	set_status(COLOR_GREEN, "Your key is gone from this computer.");
+}
+
+static int shelf_fetch_thread(void *argument)
+{
+	shelf_fetch_run(argument);
+	SDL_SetAtomicInt(&shelf_fetch_state, 2);
+	return 0;
+}
+
+static void shelf_fetch_start(int mode)
+{
+	const char *key = shelf_key(), *api = getenv("HALO_STEAMGRIDDB_API");
+	SDL_Thread *thread;
+
+	if (mode < 0 || mode >= launcher.mode_count || !key || !shelf_fetch_game(launcher.modes[mode].id))
+		return;
+	if (SDL_GetAtomicInt(&shelf_fetch_state))
+	{
+		set_status(COLOR_WHITE, "Getting art\xE2\x80\xA6");
+		return;
+	}
+	memset(&shelf_fetching, 0, sizeof(shelf_fetching));
+	/* (a test's stand-in for SteamGridDB, on this computer, or over HTTPS) */
+	if (api && (!strncmp(api, "https://", 8) || !strncmp(api, "http://127.0.0.1:", 17) ||
+		!strncmp(api, "http://localhost:", 17)))
+	{
+		snprintf(shelf_fetching.api, sizeof(shelf_fetching.api), "%s", api);
+	}
+	else
+		snprintf(shelf_fetching.api, sizeof(shelf_fetching.api), "%s", SHELF_FETCH_API);
+	snprintf(shelf_fetching.key, sizeof(shelf_fetching.key), "%s", key);
+	snprintf(shelf_fetching.folder, sizeof(shelf_fetching.folder), "%s/banners", launcher.root);
+	snprintf(shelf_fetching.id, sizeof(shelf_fetching.id), "%s", launcher.modes[mode].id);
+	shelf_fetching.game = shelf_fetch_game(launcher.modes[mode].id);
+	make_directories(shelf_fetching.folder);
+	SDL_SetAtomicInt(&shelf_fetch_state, 1);
+	thread = SDL_CreateThread(shelf_fetch_thread, "steamgriddb", &shelf_fetching);
+	if (!thread)
+	{
+		memset(shelf_fetching.key, 0, sizeof(shelf_fetching.key));
+		SDL_SetAtomicInt(&shelf_fetch_state, 0);
+		set_status(COLOR_AMBER, "We couldn't get the art.");
+		return;
+	}
+	SDL_DetachThread(thread);
+	platform_log("launcher: getting SteamGridDB art for %s", shelf_fetching.id);
+	set_status(COLOR_WHITE, "Getting art\xE2\x80\xA6");
+}
+
+/* a fetch done: what it came to, in the status line */
+static void shelf_fetch_poll(void)
+{
+	struct shelf_fetch *fetch = &shelf_fetching;
+
+	if (SDL_GetAtomicInt(&shelf_fetch_state) != 2)
+		return;
+	SDL_SetAtomicInt(&shelf_fetch_state, 0);
+	switch (fetch->result)
+	{
+	case SHELF_FETCH_SAVED:
+		platform_log("launcher: SteamGridDB art for %s: saved %s%s%s%s%s", fetch->id, fetch->saved[0] ? "the banner" : "",
+			fetch->saved[0] && fetch->saved[1] ? " and " : "", fetch->saved[1] ? "the hero" : "",
+			fetch->why[0] ? "; " : "", fetch->why);
+		shelf_art_again();
+		set_status(COLOR_GREEN, "Art saved.");
+		break;
+	case SHELF_FETCH_KEPT:
+		platform_log("launcher: SteamGridDB art for %s: the player's own pictures kept", fetch->id);
+		set_status(COLOR_WHITE, "You have banners of your own for this. They're kept.");
+		break;
+	case SHELF_FETCH_NONE:
+		platform_log("launcher: SteamGridDB art for %s: none found", fetch->id);
+		set_status(COLOR_AMBER, "No art found.");
+		break;
+	case SHELF_FETCH_KEY_REFUSED:
+		platform_log("launcher: SteamGridDB art for %s: the key was not accepted", fetch->id);
+		set_status(COLOR_AMBER, "Key not accepted.");
+		break;
+	default:
+		platform_log("launcher: SteamGridDB art for %s: failed: %s", fetch->id, fetch->why);
+		set_status(COLOR_AMBER, "We couldn't get the art.");
+		break;
+	}
+}
+
+static int shelf_can_fetch(const struct row *row)
+{
+	return row && row->argument >= 0 && row->argument < launcher.mode_count && shelf_key() &&
+		shelf_fetch_game(launcher.modes[row->argument].id);
+}
+
+/* the shelf's Y with a key: GET ART, or the banners folder */
+static void shelf_art_question(int mode)
+{
+	launcher.dialog = _dialog_art;
+	launcher.dialog_selected = 0;
+	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "ART FOR %s", launcher.modes[mode].title);
+	upper(launcher.dialog_title);
+	snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
+		"Banners made by SteamGridDB's community, saved on this computer. Your own pictures are kept.");
+	launcher.dialog_text_color = COLOR_WHITE;
+	launcher.dialog_row_count = 2;
+	memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
+	launcher.dialog_rows[0].action = _action_get_art;
+	launcher.dialog_rows[0].argument = mode;
+	snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "GET ART FROM STEAMGRIDDB");
+	launcher.dialog_rows[1].action = _action_open_banners;
+	launcher.dialog_rows[1].argument = mode;
+	snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "OPEN BANNERS FOLDER");
+}
+
+#else
+
+static int shelf_can_fetch(const struct row *row)
+{
+	(void)row;
+	return 0;
+}
+
+static void shelf_art_question(int mode)
+{
+	(void)mode;
+}
+
+#endif
 
 /* the welcome done: Home (PLAY), the maps ready */
 static void go_home(void)
@@ -4792,6 +5486,17 @@ static void act(const struct row *row)
 		logs_folder(path, sizeof(path));
 		open_folder(path);
 		break;
+	case _action_open_banners:
+		shelf_open_banners(row->argument);
+		break;
+#ifdef HALO_GAME_BROWSER
+	case _action_get_art:
+		shelf_fetch_start(row->argument);
+		break;
+	case _action_steamgriddb_key:
+		shelf_key_paste();
+		break;
+#endif
 	case _action_open_crashes:
 		logs_folder(path, sizeof(path));
 		strncat(path, "/crashes", sizeof(path) - strlen(path) - 1);
@@ -5025,7 +5730,7 @@ static void dialog_input(int button)
 		return;
 	}
 	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question &&
-		launcher.dialog != _dialog_spv3_replace)
+		launcher.dialog != _dialog_spv3_replace && launcher.dialog != _dialog_art)
 	{
 		return;
 	}
@@ -5062,6 +5767,8 @@ static void dialog_input(int button)
 			spv3_installer_replace_others(1);
 			import_file(launcher.import_path);
 		}
+		else if (action == _action_get_art || action == _action_open_banners)
+			act(&launcher.dialog_rows[launcher.dialog_selected]);
 		else if (action == _action_always_play)
 		{
 			mode_make_default(launcher.mode);
@@ -5300,17 +6007,14 @@ static void input_taken(int button)
 	case _button_y:
 		if (launcher.screen == _screen_welcome)
 			open_folder(launcher.root);
+		else if (launcher.screen == _screen_play && shelf_shown() && shelf_can_fetch(row))
+			shelf_art_question(row->argument);
 		else if (launcher.screen == _screen_play && shelf_shown())
-		{
-			char path[PATH_SIZE + 16];
-
-			snprintf(path, sizeof(path), "%s/banners", launcher.root);
-			open_folder(path);
-			launcher.shelf_art_stale = 1;
-			if (!launcher.status[0] && row)
-				set_status(COLOR_WHITE, "Banners go in this folder as %s.png or .jpg, and %s_hero.png for the wide one.",
-					launcher.modes[row->argument].id, launcher.modes[row->argument].id);
-		}
+			shelf_open_banners(row ? row->argument : -1);
+#ifdef HALO_GAME_BROWSER
+		else if (launcher.screen == _screen_settings && row && row->action == _action_steamgriddb_key)
+			shelf_key_forget();
+#endif
 		else if (launcher.screen == _screen_maps && row && row->action == _action_family)
 		{
 			char path[PATH_SIZE];
