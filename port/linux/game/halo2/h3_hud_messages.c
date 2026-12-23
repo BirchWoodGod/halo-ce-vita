@@ -881,7 +881,7 @@ void h3_hud_messages_draw(short local_player_index)
 	baseline starts at the measured place, the older ones a line further
 	down the canvas, and each leans as the curve does there; a dead
 	player's are flat) */
-	curved = !dead && h3_font_ready() && h3hm_curve_at(H3HM_LINE_LEFT * scale, H3HM_LINE_BASELINE * scale, &canvas_x, &canvas_y);
+	curved = !dead && (h3_font_ready() || h3_font_has(H3_FONT_OURS, L'A')) && h3hm_curve_at(H3HM_LINE_LEFT * scale, H3HM_LINE_BASELINE * scale, &canvas_x, &canvas_y);
 	if (h3hm.shown[local_player_index].count > 0 && h3hm.shown[local_player_index].lines[0].start > now)
 		h3hm.shown[local_player_index].count = 0;
 	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
@@ -921,6 +921,18 @@ void h3_hud_messages_draw(short local_player_index)
 				if (c == length)
 					font = fonts[f];
 			}
+		}
+		/* (else our own small-text face, in mixed case as Halo 3's lines are - MCC's files have no Halo 3 font -;
+		the stroke text's capitals only where it lacks a letter. HALO_H3_FONT_OURS=0: the stroke text) */
+		if (font == NONE && h3_font_has(H3_FONT_OURS, L'A'))
+		{
+			for (c = 0; c < length; c++)
+			{
+				if (line->text[c] != ' ' && !h3_font_has(H3_FONT_OURS, line->text[c]))
+					break;
+			}
+			if (c == length)
+				font = H3_FONT_OURS;
 		}
 		if (font != NONE)
 		{
