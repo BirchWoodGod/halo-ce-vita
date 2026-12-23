@@ -1645,9 +1645,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			most[c] = light_most[c] * light_birth_most[c];
 		}
 		/* (the bubble shield's two spheres: the hexagons drawn at an eighth of their light - Halo 3 dims both by their
-		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares) */
+		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares.
+		The fill at 2.7: at 1 the light it adds over a dark background, seen face on from outside, was 0.024 0.021 0.009
+		where the original adds 0.055 0.044 0.019 at the same exposure, and the dome read green; at 2.5 it measured
+		0.049 0.039 0.016) */
 		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 1.0f;
+			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 2.7f;
 		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
 			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.12f;
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
