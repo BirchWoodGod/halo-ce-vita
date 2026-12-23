@@ -1289,6 +1289,82 @@ static void art_halve(unsigned char *pixels, unsigned long *width, unsigned long
 	*height = half_height;
 }
 
+/* a picture too large for the atlas made the size the window draws it at
+(draw_width by draw_height of the layout), where halving it would leave
+fewer pixels than that: at most a quarter of the atlas's pixels, and never
+smaller than its half. Nonzero when it was (*pixels a new block, the old
+one freed); 0 when halving it is as good */
+static int art_fit_to_window(unsigned char **pixels, unsigned long *width, unsigned long *height, float draw_width,
+	float draw_height)
+{
+	double want_width, want_height, most = (double)(ART_SIZE / 2) * (double)(ART_SIZE / 2);
+	unsigned long to_width, to_height, row, column;
+	unsigned char *to;
+
+	if (draw_width <= 0.0f || draw_height <= 0.0f || overlay.last_scale <= 0.0f || *width < 2 || *height < 2)
+		return 0;
+	want_width = (double)draw_width * overlay.last_scale;
+	want_height = (double)draw_height * overlay.last_scale;
+	if ((double)(*width / 2) >= want_width && (double)(*height / 2) >= want_height)
+		return 0;
+	/* (no larger than it is, nor than the atlas has room for) */
+	if (want_width > (double)*width || want_height > (double)*height)
+	{
+		double shrink = MIN((double)*width / want_width, (double)*height / want_height);
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	if (want_width * want_height > most)
+	{
+		double shrink = sqrt(most / (want_width * want_height));
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	to_width = (unsigned long)want_width;
+	to_height = (unsigned long)want_height;
+	if (to_width > ART_SIZE - 2 * ART_GAP - ART_COLUMN)
+		to_width = ART_SIZE - 2 * ART_GAP - ART_COLUMN;
+	if (to_height > ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP)
+		to_height = ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP;
+	if (to_width <= (*width + 1) / 2 || to_height <= (*height + 1) / 2)
+		return 0;
+	to = malloc((size_t)to_width * (size_t)to_height * 4);
+	if (!to)
+		return 0;
+	/* (each texel the four nearest its middle, weighed: it is made smaller by
+	less than half) */
+	for (row = 0; row < to_height; row++)
+	{
+		double y = ((double)row + 0.5) * (double)*height / (double)to_height - 0.5;
+		unsigned long y0 = y > 0.0 ? (unsigned long)y : 0, y1 = MIN(y0 + 1, *height - 1);
+		double fy = y > 0.0 ? y - (double)y0 : 0.0;
+
+		for (column = 0; column < to_width; column++)
+		{
+			double x = ((double)column + 0.5) * (double)*width / (double)to_width - 0.5;
+			unsigned long x0 = x > 0.0 ? (unsigned long)x : 0, x1 = MIN(x0 + 1, *width - 1), channel;
+			double fx = x > 0.0 ? x - (double)x0 : 0.0;
+			const unsigned char *a = *pixels + (y0 * *width + x0) * 4, *b = *pixels + (y0 * *width + x1) * 4;
+			const unsigned char *c = *pixels + (y1 * *width + x0) * 4, *d = *pixels + (y1 * *width + x1) * 4;
+
+			for (channel = 0; channel < 4; channel++)
+			{
+				double top = a[channel] + (b[channel] - a[channel]) * fx;
+				double bottom = c[channel] + (d[channel] - c[channel]) * fx;
+
+				to[(row * to_width + column) * 4 + channel] = (unsigned char)(top + (bottom - top) * fy + 0.5);
+			}
+		}
+	}
+	free(*pixels);
+	*pixels = to;
+	*width = to_width;
+	*height = to_height;
+	return 1;
+}
+
 /* a piece put in the atlas, room made for it when it is full: its index, -1
 when it isn't drawn this frame. The atlas is made again at once only while
 no piece of it is drawn this frame: the quads gathered before read their
@@ -1503,6 +1579,12 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 			width / 2 >= (unsigned long)(draw_width * overlay.last_scale) &&
 			height / 2 >= (unsigned long)(draw_height * overlay.last_scale)))
 	{
+		/* (one that halved would have fewer pixels than the window draws it
+		with, the main menu's logo, 1440 wide at 1080 lines: made the
+		window's size instead, as many pixels as a quarter of the atlas at
+		most, and not stretched up from the half) */
+		if (art_fit_to_window(&pixels, &width, &height, draw_width, draw_height))
+			break;
 		art_halve(pixels, &width, &height);
 	}
 	index = art_place(key, pixels, NULL, &width, &height);
