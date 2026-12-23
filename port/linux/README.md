@@ -225,13 +225,30 @@ for the title picked (the one played last from the shelf when Play opens)
 with its PLAY, or INSTALL FROM MAPS for one that isn't installed, and a
 banner for each title below, the installed ones first, four to a line. The
 D-pad, the arrow keys and the mouse move between them; A or Enter plays, and
-a click on the banner picked plays it too. Each banner is drawn in the
-title's own colors with its tag. To use a picture of your own, put a PNG
-named for the mode's id in a `banners` folder in the game data folder:
-`banners/vanilla.png` for Halo, `banners/cex.png` for Halo CE+ Xbox,
-`banners/spv3.png`, `banners/stubbs.png`, or a pack's folder name without
-`maps_`. It is cut to the banner's shape. The title played last is kept in
-the save folder's `launcher_last_played.txt`.
+a click on the banner picked plays it too. Y (BANNERS FOLDER) makes the
+`banners` folder in the game data folder if it isn't there and opens it.
+
+Each banner is drawn in the title's own colors with its tag, unless there
+is a picture for it. Pictures are PNG or JPEG files you put in `banners`
+yourself, named for the title's mode id: `vanilla` for Halo, `cex` for Halo
+CE+ Xbox, `spv3`, `stubbs`, `s` for Shadowrun, `halo2` and `halo3`, or a
+pack's folder name without `maps_`:
+
+- `banners/<id>.png` (or `.jpg`): the small banner, about 460x215, and the
+  wide one too when there is no `_hero` file.
+- `banners/<id>_hero.png` (or `.jpg`): the wide banner over PLAY, about
+  1920x620.
+
+Pictures are cut to the banner's shape, never stretched, and read where
+they are each run. You can make your own or use community art (from
+SteamGridDB, for example); Chupathingy never comes with, downloads or hosts
+any, so you have to download it and put it in the folder yourself. A title played from MCC's own files in a Steam
+library (Halo 2 and Halo 3 from your MCC install) with no picture of yours
+shows the art Steam's library already keeps for MCC on your computer, read
+in place from Steam's `appcache/librarycache` (its library hero for the
+wide banner, its header for the small one). Nothing is copied or downloaded
+for it. Titles played from your own Xbox files never use Steam's art. The
+title played last is kept in the save folder's `launcher_last_played.txt`.
 
 Stubbs mode is in the Play section too, for testing, when an `assets_stubbs/maps/`
 folder beside `assets_halo` holds your own Stubbs the Zombie Xbox maps (no game
@@ -785,7 +802,7 @@ the setting for one start of the game. It has priority over the file.
 | `game.move_old_map_folders` | `"ask"` | `HALO_MOVE_OLD_MAP_FOLDERS` | Moves maps from the old `maps/ce` and `md_maps` folders into `assets_halo/ce/` and `assets_halo/md/`: `"ask"`, `"yes"` or `"no"`. |
 | `launcher.show_at_start` | `"when_needed"` | `HALO_LAUNCHER_SHOW` | When the setup screen opens before the game: `"when_needed"` (the first start, missing maps, `--setup`, or Shift or a controller's Back held at start) or `"always"`. Refer to "Start the game". |
 | `launcher.hold_to_open` | `true` | `HALO_LAUNCHER_HOLD` | `true`: Shift or a controller's Back held at start opens the setup screen. |
-| `launcher.game_list` | `"list"` | `HALO_LAUNCHER_GAME_LIST` | How the setup screen's Play shows the ways to play: `"list"` (rows) or `"shelf"` (banners, with a picture of your own from `banners/<id>.png` in the game data folder). GAME LIST in the setup screen's SETTINGS. Refer to "Start the game". |
+| `launcher.game_list` | `"list"` | `HALO_LAUNCHER_GAME_LIST` | How the setup screen's Play shows the ways to play: `"list"` (rows) or `"shelf"` (banners, with pictures of your own from `banners/<id>.png` and `banners/<id>_hero.png` in the game data folder). GAME LIST in the setup screen's SETTINGS. Refer to "Start the game". |
 | `launcher.menu_entry` | `true` | `HALO_LAUNCHER_MENU_ENTRY` | `true`: ADVANCED SETUP in the menus' settings starts the game again on the setup screen. `false`: it is left out. |
 | `launcher.mode` | `"ask"` | `HALO_LAUNCHER_MODE` | With more than one way to play (a pack with its own menus): `"ask"` picks on the setup screen at each start, or the way to start in: `"vanilla"`, or a pack's id such as `"cex"`. Until v0.9.3 this was two settings, `launcher.mode_choice` (`"ask"` or `"default"`) and `launcher.default_mode`: a file that has them and not `launcher.mode` starts as they say. Their variables still work: while `HALO_LAUNCHER_MODE` isn't set, `HALO_LAUNCHER_MODE_CHOICE` decides whether it asks and `HALO_LAUNCHER_DEFAULT_MODE` the mode it names, over the file's `launcher.mode`. A pick on the setup screen writes `launcher.mode` and comments the older lines out (a mode, both; ALWAYS ASK, `mode_choice` only). With `"ask"`, Play shows an older file's `default_mode` first, and Steam Deck Game Mode plays it; once a mode has been picked and then ALWAYS ASK, that older line is gone, so Play shows Vanilla first and Game Mode plays it (or the pack `game.pack_menus` names). Refer to "Start the game". |
 | `game.language` | `""` | `HALO_LANGUAGE` | The language of the menus: `ja`, `de`, `fr`, `es` or `it`. Empty: English. |

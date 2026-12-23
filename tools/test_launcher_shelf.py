@@ -3,8 +3,13 @@ port/linux/src/launcher.c): the installed titles first, then the others,
 four to a line; the D-pad and arrows move across a line and between the
 lines and the two shelves, keeping the column, and left of the first column
 goes out to the sections; the lines shown scroll so the title picked shows,
-with its shelf's heading when it is on its shelf's first line. The shelf's
-logic, taken from the source, compiled and run here.
+with its shelf's heading when it is on its shelf's first line. A title's
+picture is the player's own (banners/<id>_hero for the wide one, then
+banners/<id>, .png then .jpg), then for a title played from MCC's own files
+Steam's library art for MCC, read in place from appcache/librarycache by its
+older flat names, then its newer folder of the app's; else none (the banner
+is drawn). The shelf's logic, taken from the source, compiled and run here,
+on folders made for the test.
 
     python3 -m pytest tools/test_launcher_shelf.py
 """
@@ -32,9 +37,47 @@ def maximum_modes():
 
 
 PROGRAM = r"""
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 enum { MAXIMUM_MODES = %d };
+/* (posix.h's, stood in for) */
+static void *posix_directory_open(const char *path) { return opendir(path); }
+static int posix_directory_next(void *directory, char *name, unsigned long size)
+{
+	struct dirent *entry;
+
+	while ((entry = readdir(directory)) != NULL)
+	{
+		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+		{
+			snprintf(name, size, "%%s", entry->d_name);
+			return 1;
+		}
+	}
+	return 0;
+}
+static void posix_directory_close(void *directory) { closedir(directory); }
+static int posix_find_entry_case_insensitive(const char *folder, const char *name, char *result, unsigned long size)
+{
+	char found[256];
+	void *directory = posix_directory_open(folder);
+	int got = 0;
+
+	while (directory && !got && posix_directory_next(directory, found, sizeof(found)))
+	{
+		if (!strcasecmp(found, name))
+		{
+			snprintf(result, size, "%%s", found);
+			got = 1;
+		}
+	}
+	if (directory)
+		posix_directory_close(directory);
+	return got;
+}
 %s
 int main(int argc, char **argv)
 {
@@ -74,6 +117,18 @@ int main(int argc, char **argv)
 			heights[index] = lines[index] < 0 ? 15.0f : 60.0f;
 		printf("%%d\n", shelf_scroll(lines, heights, count, atoi(argv[3]), atoi(argv[4]), atoi(argv[5]),
 			(float)atof(argv[6])));
+	}
+	else if (argc >= 6 && argv[1][0] == 'a')
+	{
+		/* art <hero|banner> <data root> <id> <from mcc> [steam folder...] */
+		char steam[8][SHELF_STEAM_PATH], path[1024] = "";
+		int count = 0, found;
+
+		for (index = 6; index < argc && count < 8; index++)
+			snprintf(steam[count++], SHELF_STEAM_PATH, "%%s", argv[index]);
+		found = shelf_art_find(argv[2][0] == 'h' ? SHELF_ART_HERO : SHELF_ART_BANNER, argv[3], argv[4],
+			atoi(argv[5]), (const char (*)[SHELF_STEAM_PATH])steam, count, path, sizeof(path));
+		printf("%%d %%s\n", found, found ? path : "-");
 	}
 	else
 		return 2;
@@ -165,3 +220,52 @@ def test_scroll_keeps_the_picked_shown(program):
 	assert scroll(program, 8, 6, 1, 2, 167) == 0
 	# a scroll past what's needed comes back when there is room
 	assert scroll(program, 4, 2, 0, 3, 167) == 0
+
+
+def art(program, kind, root, mode, from_mcc, *steam):
+	found, path = run(program, "a", kind, root, mode, from_mcc, *steam)
+	return int(found), path
+
+
+def touch(path):
+	path.parent.mkdir(parents=True, exist_ok=True)
+	path.write_bytes(b"")
+
+
+def test_art_search_order(program, tmp_path):
+	data = tmp_path / "data"
+	data.mkdir()
+	steam = tmp_path / "Steam"
+	other = tmp_path / "Library2"
+	cache = steam / "appcache" / "librarycache"
+	# nothing anywhere: drawn
+	assert art(program, "hero", data, "halo2", 1, steam, other) == (0, "-")
+	# Steam's newer folder, in a hashed folder inside the app's
+	touch(cache / "976730" / "0f3a9c" / "library_hero.jpg")
+	touch(cache / "976730" / "0f3a9c" / "header.jpg")
+	assert art(program, "hero", data, "halo2", 1, other, steam) == (3, str(cache / "976730" / "0f3a9c" / "library_hero.jpg"))
+	assert art(program, "banner", data, "halo2", 1, other, steam) == (3, str(cache / "976730" / "0f3a9c" / "header.jpg"))
+	# ... or in the app's folder itself, which comes first
+	touch(cache / "976730" / "library_hero.jpg")
+	assert art(program, "hero", data, "halo2", 1, steam) == (3, str(cache / "976730" / "library_hero.jpg"))
+	# the older flat names come before the folder
+	touch(cache / "976730_header.jpg")
+	assert art(program, "hero", data, "halo2", 1, steam) == (2, str(cache / "976730_header.jpg")), \
+		"the flat header, before the folder's hero"
+	assert art(program, "banner", data, "halo2", 1, steam) == (2, str(cache / "976730_header.jpg"))
+	touch(cache / "976730_library_hero.jpg")
+	assert art(program, "hero", data, "halo2", 1, steam) == (2, str(cache / "976730_library_hero.jpg"))
+	# a title not played from MCC's files never takes Steam's
+	assert art(program, "hero", data, "vanilla", 0, steam) == (0, "-")
+	# the player's own over everything: <id>, then <id>_hero for the wide one, .png before .jpg, any case
+	touch(data / "Banners" / "halo2.JPG")
+	assert art(program, "hero", data, "halo2", 1, steam) == (1, str(data / "Banners" / "halo2.JPG"))
+	assert art(program, "banner", data, "halo2", 1, steam) == (1, str(data / "Banners" / "halo2.JPG"))
+	touch(data / "Banners" / "halo2.png")
+	assert art(program, "banner", data, "halo2", 1, steam) == (1, str(data / "Banners" / "halo2.png"))
+	touch(data / "Banners" / "halo2_hero.jpg")
+	assert art(program, "hero", data, "halo2", 1, steam) == (1, str(data / "Banners" / "halo2_hero.jpg"))
+	assert art(program, "banner", data, "halo2", 1, steam) == (1, str(data / "Banners" / "halo2.png")), \
+		"the wide one's file is the hero's alone"
+	touch(data / "Banners" / "vanilla.png")
+	assert art(program, "hero", data, "vanilla", 0, steam) == (1, str(data / "Banners" / "vanilla.png"))
