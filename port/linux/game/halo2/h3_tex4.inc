@@ -757,17 +757,20 @@ its own environment_map cube - Sandtrap's stone and copper, cube_icecave_a_cubem
 cube, and its reflection is the white glare on the stone. It was folded into the layers' light as a share
 (h3t4_layer_share), which gives no glare. Now the cube is drawn by this engine's reflection pass over the surface
 (shader_environment's reflection, part_tags_write_b; the lightmap over it, as the pass's mask takes it) and the share keeps
-the area specular alone. The cube's light times the layer's specular coefficient x environment contribution is far under
-the original's glare (a Y8 cube, 1 at most: 0.08 on Sandtrap's stone); what else Halo 3 multiplies it by is not read. A
-STAND-IN: 8 times, fitted to the original's glare on Sandtrap's walls and pillars. Not on the main menu.
-HALO_H3_TERRAIN_ENV_CUBE: that factor (0: the share, as before) */
+the area specular alone. Not on the main menu. HALO_H3_TERRAIN_ENV_CUBE: a factor on the gain below (0: the share, as before) */
+/* (the gain on the cube's light. The material gives no second strength, no exposure term and no transform for the cube
+(its entry: clamped, no transform); the cube is Y8, stored linear (curve 3), 1 at most; its light x specular coefficient x
+environment contribution (0.08 on Sandtrap's stone) x the light at the surface still leaves the glare about three times
+under the original's. A STAND-IN, fitted to the original's Sandtrap frames: it needs a spec measurement of the original's
+environment term) */
+#define H3T4_TERRAIN_CUBE_GAIN 3.0f
 H3_ALIGN static void h3t4_terrain_cube_find(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag)
 {
 	float scale[2];
 	unsigned char image[0x30];
 	long cube;
 
-	if (build->menu_level || h3_odst || template_option(build, template_tag, 1) != 1 || env_float("HALO_H3_TERRAIN_ENV_CUBE", 8.0f) <= 0.0f)
+	if (build->menu_level || h3_odst || template_option(build, template_tag, 1) != 1 || env_float("HALO_H3_TERRAIN_ENV_CUBE", 1.0f) <= 0.0f)
 		return;
 	cube = shader_texture(build, postprocess, template_tag, "environment_map", scale);
 	if (cube != NONE && bitmap_image_header(build, cube, image) && read16(image + 0xA) == 2)
@@ -819,7 +822,7 @@ H3_ALIGN static void h3t4_terrain_cube_strengths(struct build *build, struct h3t
 		for (k = 0; k < 3; k++)
 			r->env_tint[k] = PIN(tint[k] * env_tint[k], 0.0f, 1.0f);
 	}
-	r->env_strength = most * env_float("HALO_H3_TERRAIN_ENV_CUBE", 8.0f);
+	r->env_strength = most * H3T4_TERRAIN_CUBE_GAIN * env_float("HALO_H3_TERRAIN_ENV_CUBE", 1.0f);
 	for (i = 0; i < 4; i++)
 		r->env_gloss[i] = strength[i] / most;
 	platform_log("h3 tex4: terrain %s: its static cube %s reflected, strength %.3f (layer %d), colour %.2f %.2f %.2f; layers %.2f %.2f %.2f %.2f",

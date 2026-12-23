@@ -814,6 +814,8 @@ struct build
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
+	double air_light_sum[4][3];  /* (the air and scenery probes, summed: L0 and the three linear terms of each colour, as x y z - the dominant light's in -) and their number (h3t4 terrain cubes: the light along a ray) */
+	long air_light_count;
 	double fake_light_sum[3];    /* (a fake lightmap's: its texels' light summed, lightprobe_bake - the main menu's one light) */
 	long fake_light_count;
 	double fake_light_up[3], fake_light_down[3];   /* (the same on a surface facing up / down) */
@@ -9611,6 +9613,17 @@ H3_ALIGN static void object_light_gather(struct build *build)
 				}
 				scenery++;
 			}
+			/* (the level's mean light by direction, over its air and scenery probes: L0 (the dominant light in it, as
+			stored) and the linear terms as the object pass takes them - x the fourth term, y the second, z minus the
+			third, plus the dominant light's own along its direction: object_probe_light) */
+			for (k = 0; k < 3; k++)
+			{
+				build->air_light_sum[0][k] += terms[0][k];
+				build->air_light_sum[1][k] += terms[3][k] + 0.4886025f * direction[0] * intensity[k];
+				build->air_light_sum[2][k] += terms[1][k] + 0.4886025f * direction[1] * intensity[k];
+				build->air_light_sum[3][k] += -terms[2][k] + 0.4886025f * direction[2] * intensity[k];
+			}
+			build->air_light_count++;
 			/* (a test: HALO_H3_PROBE_DUMP=1 - each probe as stored, to set beside the 360's object constants) */
 			if (getenv("HALO_H3_PROBE_DUMP"))
 				platform_log("h3 probe %s %ld at %.2f %.2f %.2f: direction %.4f %.4f %.4f intensity %.4f %.4f %.4f L00 %.4f %.4f %.4f L1 r %.4f %.4f %.4f",
@@ -17144,12 +17157,16 @@ H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
 	free(rgba);
 }
 
-/* a stored code as light by a curve code (h3t4's: 0 the 360's piecewise curve, 1 linear, else sRGB) */
+/* a stored code as light by the image's curve byte (0x15), as the store textures take it (h3t4_curve, h3t4_mip_curve):
+3 linear, 5 sRGB, any other the 360's piecewise curve */
 H3_ALIGN static float cube_code_light(unsigned char code, int curve)
 {
 	float v = code / 255.0f;
 
-	if (curve == 0)
+	if (curve == 3)
+		return v;
+	if (curve == 5)
+		return v < 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
 	{
 		float k = (float)code, scale = k < 64.0f ? 1.0f : k < 96.0f ? 2.0f : k < 192.0f ? 4.0f : 8.0f;
 		float base = k < 64.0f ? 0.0f : k < 96.0f ? 64.0f : k < 192.0f ? 256.0f : 1024.0f;
@@ -17157,9 +17174,6 @@ H3_ALIGN static float cube_code_light(unsigned char code, int curve)
 
 		return (l + l * scale / 1024.0f) / 1023.0f;
 	}
-	if (curve == 1)
-		return v;
-	return v < 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
 }
 
 /* a cube's direction at a face's texel place (s, t in 0..1), D3D's faces: +x -x +y -y +z -z */
@@ -17222,10 +17236,12 @@ by the level cubes' reader (h3cube_atlas_format: the 360's tiles, MCC's faces' t
 the object pass makes a static cube's (with alpha: the 360 curve x alpha x 256; without, the bitmap's own curve), times the
 terrain's strength (product_tint[0]) at the level's bake exposure, its square root stored: the six faces in D3D's order,
 swizzled, as the water's cube. The reflection pass looks the cube up along the world's reflected ray (seen with a cube of
-six coloured faces); the cube's own axes are not the world's. Which they are is FITTED, not read: against the original's
-three Sandtrap frames with the glare (m270, s270, f270), of the 48 signed orders of the axes the cube's x = -y, y = -z,
-z = -x of the world put the glare where the original has it on the walls and the pillar (the floor in f270 takes some the
-original does not). HALO_H3_TERRAIN_ENV_CUBE_AXES="x -y z" ...: another order, a test */
+six coloured faces); the cube's own axes are not the world's. The cube is a whole cube as read on the 360 (its faces meet at
+their edges: a mean step of 5.5 codes across them, 87 with the faces shuffled) and the material gives it no transform; the
+object pass's rule (y negated) and the world's own axes both drew the floors white where the original has no glare. The
+axes are FITTED: against the original's three Sandtrap frames with the glare (m270, s270, f270), of the 48 signed orders the
+cube's x = -y, y = -z, z = -x of the world put the glare where the original has it on the walls and the pillar (f270's floor
+plaster keeps a smaller patch the original does not have). HALO_H3_TERRAIN_ENV_CUBE_AXES="x -y z" ...: another order, a test */
 H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitmap *b)
 {
 	int side = 0, curve = 0, format = 0, image_curve = 0, face;
@@ -17236,6 +17252,27 @@ H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitma
 	long k, texels;
 	double sum = 0.0, most = 0.0;
 	int axis[3], sign[3];
+	/* (the area light: Halo 3 multiplies an environment cube by the area light along the reflection (the object pass,
+	h3_obj8.inc: env = cube(R) x ... x area); here its shape alone, from the level's probes' mean - its size is the lightmap's,
+	which the reflection's mask takes. HALO_H3_TERRAIN_ENV_AREA=0: none) */
+	boolean area = env_float("HALO_H3_TERRAIN_ENV_AREA", 1.0f) != 0.0f && build->air_light_count > 0;
+	float l0 = 0.0f, l1[3] = { 0.0f, 0.0f, 0.0f }, along = 1.0f;
+
+	if (area)
+	{
+		static float const luma[3] = { 0.2126f, 0.7152f, 0.0722f };
+		int c, a;
+
+		for (c = 0; c < 3; c++)
+		{
+			l0 += luma[c] * (float)(build->air_light_sum[0][c] / build->air_light_count);
+			for (a = 0; a < 3; a++)
+				l1[a] += luma[c] * (float)(build->air_light_sum[1 + a][c] / build->air_light_count);
+		}
+		area = l0 > 1e-6f;
+		platform_log("h3 level: %s: the probes' mean light, L0 %.3f, linear %.3f %.3f %.3f (%ld probes)", b->path, l0, l1[0], l1[1], l1[2],
+			build->air_light_count);
+	}
 
 	if (!atlas || side < 4 || side > 256)
 	{
@@ -17285,15 +17322,27 @@ H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitma
 				long sx, sy;
 
 				cube_face_direction(face, (x + 0.5f) / side, (y + 0.5f) / side, d);
+				/* (the light along the ray, over the mean: the object pass's area light along R from the level's air probes) */
+				{
+					float length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+					along = area ? 1.0f + 1.7320508f * -(l1[0] * d[0] + l1[1] * d[1] + l1[2] * d[2]) / (length * l0) : 1.0f;
+					along = along > 0.0f ? along : 0.0f;
+				}
 				for (c = 0; c < 3; c++)
 					e[c] = sign[c] * d[axis[c]];
 				cube_direction_texel(e, side, &from, &sx, &sy);
+				/* (MCC's cube: its second and third faces stored the other way round - read so, the faces do not meet at
+				their edges (Sandtrap's icecave cube: a mean step of 43 codes across the twelve edges, 5.5 with the two
+				traded back, 5.5 the 360's as read) */
+				if (!h3_x360 && env_float("HALO_H3_TERRAIN_ENV_MCC_FACES", 1.0f) != 0.0f && (from == 1 || from == 2))
+					from = 3 - from;
 				in = atlas + 4 * (sy * 6L * side + (long)from * side + sx);
 				for (c = 0; c < 3; c++)
 				{
 					/* (the atlas is B G R A) */
 					float light = cube_code_light(in[c], alpha ? 0 : image_curve) * (alpha ? in[3] / 255.0f * 256.0f : 1.0f);
-					float v = light * strength * exposure;
+					float v = light * along * strength * exposure;
 
 					sum += v;
 					most = v > most ? v : most;
@@ -17311,8 +17360,8 @@ H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitma
 			}
 		}
 	}
-	platform_log("h3 level: %s: %d a side, format %d, %s, mean light %.3f, most %.2f (strength %.3f, exposure %.2f)", b->path, side,
-		format, alpha ? "alpha x 256" : "no alpha", sum / (3.0 * texels), most, strength, exposure);
+	platform_log("h3 level: %s: %d a side, format %d, curve %d, %s, mean light %.3f, most %.2f (strength %.3f, exposure %.2f)", b->path, side,
+		format, image_curve, alpha ? "alpha x 256" : "no alpha", sum / (3.0 * texels), most, strength, exposure);
 	free(atlas);
 	b->format = 11;
 	b->mipmaps = 0;
