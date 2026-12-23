@@ -1123,6 +1123,27 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 	}
 }
 
+/* the Halo 3 vehicles whose gun is made their own (the stand-in's copied, as
+a kind's gun is) and given its Halo 3 rate, error and bolt: a stand-in's
+gun is shared by every vehicle on it, and fires as the stand-in's own.
+HALO_H3_VEHICLE_OWN_GUNS=0: none but a second barrel's (the Banshee's, the
+Hornet's) */
+static char const *const h3v_own_gun_kinds[] = { "ghost", NULL };
+
+H2_ALIGN static boolean h3v_own_gun_kind(struct h2v_vehicle const *v)
+{
+	long i;
+
+	if (getenv("HALO_H3_VEHICLE_OWN_GUNS") && !atoi(getenv("HALO_H3_VEHICLE_OWN_GUNS")))
+		return FALSE;
+	for (i = 0; h3v_own_gun_kinds[i]; i++)
+	{
+		if (!strcmp(h2v_kinds[v->kind].collection, h3v_own_gun_kinds[i]))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the gun: a vehi's unit weapon (its 0x24C block's weap) read into the
 h2v_vehicle gun values a Gauss Warthog's are (h2v_vehicle_make's gun part),
 with h3_weapons.c's weap, proj and jpt! layouts */
@@ -1156,6 +1177,8 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 				v->own_gun = h3->own_gun = TRUE;
 		}
 	}
+	if (!h2v_kinds[v->kind].gun && h3v_own_gun_kind(v))
+		v->own_gun = h3->own_gun = TRUE;
 	if (primary < 0 || primary >= count)
 		primary = 0;
 	/* (a level's auto turret of two barrels - Sandbox's Guardians: the warning beam, then the killing one - its second
