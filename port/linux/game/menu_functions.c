@@ -6994,6 +6994,19 @@ void pc_menu_profiles_row(short item, char *text, int size)
 	game_report_utf8((unsigned short const *)wide, ROW_TEXT_LENGTH, text, size);
 }
 
+short pc_menu_profiles_row_kind(short item)
+{
+	return item < profile_list.count ? _menu_profile_row_profile :
+		item == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+}
+
+short pc_menu_profiles_row_color(short item)
+{
+	if (item < 0 || item >= profile_list.count)
+		return NONE;
+	return (short)PIN(profile_list.profiles[item].primary_color_index, 0, COLOR_COUNT - 1);
+}
+
 /* the card of the row chosen */
 void pc_menu_profiles_card(struct menu_profile_card *card)
 {
@@ -7003,8 +7016,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 	card->color = NONE;
 	card->level = NONE;
 	card->difficulty = NONE;
-	card->kind = chosen < profile_list.count ? _menu_profile_row_profile :
-		chosen == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+	card->kind = pc_menu_profiles_row_kind(chosen);
 	if (card->kind == _menu_profile_row_profile)
 	{
 		struct player_profile *profile = &profile_list.profiles[chosen];
@@ -7015,6 +7027,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 		card->color = (short)PIN(profile->primary_color_index, 0, COLOR_COUNT - 1);
 		card->level = (short)PIN(profile->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
 		card->inverted = profile->controller_settings.invert_look != 0;
+		card->button_preset = profile->controller_settings.button_preset;
 		player_profile_get_highest_completed_solo_level(profile, &level, &difficulty);
 		if (level != NONE)
 			card->difficulty = difficulty;

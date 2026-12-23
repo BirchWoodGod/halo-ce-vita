@@ -1,136 +1,204 @@
-#define SELECTION_BLUE 0xFF2896FFUL
+/*
+MENU_PROFILE_CARDS.H
+
+The Chupathingy menus' SELECT PROFILE as cards (menu_profiles.c draws it):
+the list's rows as cards, each with its profile's Spartan in its color (the
+head and shoulders) and its name, Create New Profile's with the outline
+and its question mark; and beside them the panel of the row chosen, its
+name, its whole Spartan, and its Controls, Difficulty and Current Level.
+The places, in the menus' 640 by 480, are chester's filmstrip of profiles
+(OpenCE, relicensed GPL-3 under his grant): five rows 56 high between 86
+and 394, from 20 to 389, the panel from 400 to 620. Here as plain numbers,
+drawn by our overlay, so the layout can be checked without the game
+(tools/test_menu_profile_cards.py).
+*/
+
+#ifndef MENU_PROFILE_CARDS_H
+#define MENU_PROFILE_CARDS_H
 
 enum
 {
-	PREVIEW_TOP = 86,
-	PREVIEW_BOTTOM = 480 - PREVIEW_TOP,
-	FILMSTRIP_ROWS = 5
+	PROFILE_CARDS_TOP = 86,
+	PROFILE_CARDS_BOTTOM = 480 - PROFILE_CARDS_TOP,
+	PROFILE_CARDS_ROWS = 5,
+	PROFILE_CARD_HEIGHT = 56,
+	PROFILE_CARD_LEFT = 20,
+	PROFILE_CARD_RIGHT = 389,
+	PROFILE_PANEL_LEFT = 400,
+	PROFILE_PANEL_RIGHT = 620,
+	/* the Spartan's art: the first 143 by 294 texels of each frame of
+	player_color_marine_large, its last frame the outline of Create New
+	Profile, its question mark on the chest, 44 texels further down than
+	a Spartan's head */
+	PROFILE_ART_WIDTH = 143,
+	PROFILE_ART_HEIGHT = 294,
+	PROFILE_ART_PORTRAIT = 82,
+	PROFILE_ART_EMPTY_TOP = 44,
+	/* the panel's text: a label's line, a value's, the space after a value */
+	PROFILE_LABEL_LINE = 18,
+	PROFILE_VALUE_LINE = 17,
+	PROFILE_VALUE_GAP = 7,
+	PROFILE_VALUE_LINES = 2,
+	/* a value's box, this far in from the panel's sides (a label's: 8) */
+	PROFILE_VALUE_MARGIN = 4,
+	PROFILE_PANEL_DATA = 3,
 };
 
-enum { PLAYER_SELECTION_ROWS = 11 };
-
-struct player_selection_view
+struct profile_card_box
 {
-	boolean profiles;
-	short count, selected;
-	wchar_t const *names[PLAYER_SELECTION_ROWS];
-	short colors[PLAYER_SELECTION_ROWS];
-	wchar_t const *controls, *difficulty, *level;
+	float x0, y0, x1, y1;
 };
 
-short menu_player_selection_rows(void);
-void menu_player_selection_bounds(short row, rectangle2d *bounds);
-void menu_player_selection_draw(struct player_selection_view const *view, point2d offset);
-
-short menu_player_selection_rows(void)
+/* the panel of the row chosen laid out: its title's box, its Spartan's,
+and each line of data's label and value (shown[i] 0: none) and the
+"Delta:" line's (shown_delta) */
+struct profile_card_panel
 {
-	return menu_map_selection_rows() == FILMSTRIP_ROWS ? FILMSTRIP_ROWS : PLAYER_SELECTION_ROWS;
+	struct profile_card_box title;
+	struct profile_card_box picture;
+	int shown[PROFILE_PANEL_DATA];
+	struct profile_card_box label[PROFILE_PANEL_DATA];
+	struct profile_card_box value[PROFILE_PANEL_DATA];
+	int shown_delta;
+	struct profile_card_box delta;
+};
+
+static void profile_card_box_set(struct profile_card_box *box, float x0, float y0, float x1, float y1)
+{
+	box->x0 = x0;
+	box->y0 = y0;
+	box->x1 = x1;
+	box->y1 = y1;
 }
 
-void menu_player_selection_bounds(short row, rectangle2d *bounds)
+/* the row-th card shown (0 to PROFILE_CARDS_ROWS - 1), spread evenly from
+the top to the bottom */
+static void profile_card_row(int row, struct profile_card_box *box)
 {
-	short rows = menu_player_selection_rows();
-	boolean strip = rows == FILMSTRIP_ROWS;
-	short height = strip ? 56 : 26;
-	short travel = PREVIEW_BOTTOM - PREVIEW_TOP - height;
-	short top = PREVIEW_TOP + (row * travel + (rows - 1) / 2) / (rows - 1);
+	int travel = PROFILE_CARDS_BOTTOM - PROFILE_CARDS_TOP - PROFILE_CARD_HEIGHT;
+	int top = PROFILE_CARDS_TOP + (row * travel + (PROFILE_CARDS_ROWS - 1) / 2) / (PROFILE_CARDS_ROWS - 1);
 
-	set_rectangle2d(bounds, 20, top, strip ? 389 : 400, top + height);
+	profile_card_box_set(box, PROFILE_CARD_LEFT, (float)top, PROFILE_CARD_RIGHT, (float)(top + PROFILE_CARD_HEIGHT));
 }
 
-/* the figure occupies the first 143 by 294 texels of each frame,
-including the last frame's silhouette for a new profile */
-static void player_picture(short color, rectangle2d box, boolean portrait)
+/* the row shown at x, y; -1 none */
+static int profile_card_row_at(float x, float y, int rows_shown)
 {
-	struct bitmap_data *bitmap = menu_panel_bitmap(
-		"ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\player_color_marine_large",
-		color == NONE ? COLOR_COUNT : color);
-	rectangle2d source;
+	int row;
 
-	if (!bitmap)
-		return;
-	set_rectangle2d(&source, 0, 0, 143, 294);
-	if (portrait)
+	for (row = 0; row < rows_shown && row < PROFILE_CARDS_ROWS; row++)
 	{
-		/* (the question mark is centred on the chest, 85 texels down) */
-		source.y0 = color == NONE ? 44 : 0;
-		source.y1 = source.y0 + 82;
-		box.x0 += 5;
-		box.x1 = box.x0 + 91;
-		box.y0 += 2;
-		box.y1 -= 2;
+		struct profile_card_box box;
+
+		profile_card_row(row, &box);
+		if (x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1)
+			return row;
 	}
-	ui_widget_port_draw_portrait(bitmap, &box, &source);
+	return -1;
 }
 
-static void player_details(struct player_selection_view const *view, rectangle2d panel)
+/* the first row shown, so the one chosen is on the list */
+static int profile_cards_first(int first, int chosen, int items)
 {
-	short row = view->selected;
-	short color = view->colors[row];
-	short x = (panel.x0 + panel.x1) / 2, y = panel.y0;
-	short width = view->profiles ? 66 : 132;
-	rectangle2d box;
-
-	set_rectangle2d(&box, panel.x0 + 8, y + 8, panel.x1 - 8, y + 36);
-	menu_panel_text(&box, color == NONE ? L"Create New" : view->names[row], TRUE, TRUE, 1.0f, SELECTION_BLUE);
-	set_rectangle2d(&box, x - width / 2, y + 34, x + width / 2, y + (view->profiles ? 166 : 303));
-	player_picture(color, box, FALSE);
-	if (view->profiles)
-	{
-		wchar_t const *labels[] = { L"Controls:", L"Difficulty:", L"Current Level:" };
-		wchar_t const *values[] = { view->controls, view->difficulty, view->level };
-		short i;
-
-		set_rectangle2d(&box, panel.x0 + 8, y + 168, panel.x1 - 8, panel.y1 - 4);
-		if (color == NONE)
-		{
-			box.y0 += 16;
-			selection_lines(box, L"Create a new player profile.", FALSE, 2, 1.0f, 19);
-			return;
-		}
-		for (i = 0; i < NUMBEROF(labels); i++)
-		{
-			if (!values[i])
-				continue;
-			box.y0 = selection_lines(box, labels[i], TRUE, 1, 0.84f, 18);
-			box.y0 = selection_lines(box, values[i], FALSE, 2, 1.0f, 17) + 7;
-		}
-	}
+	if (chosen < first)
+		first = chosen;
+	else if (chosen >= first + PROFILE_CARDS_ROWS)
+		first = chosen - PROFILE_CARDS_ROWS + 1;
+	if (first > items - PROFILE_CARDS_ROWS)
+		first = items - PROFILE_CARDS_ROWS;
+	return first < 0 ? 0 : first;
 }
 
-void menu_player_selection_draw(struct player_selection_view const *view, point2d offset)
+static void profile_card_panel_box(struct profile_card_box *box)
 {
-	boolean strip = menu_player_selection_rows() == FILMSTRIP_ROWS;
-	real scale = strip ? 0.86f : 0.95f;
-	rectangle2d panel;
-	short row;
-
-	set_rectangle2d(&panel, 400, PREVIEW_TOP, 620, PREVIEW_BOTTOM);
-	offset_rectangle2d(&panel, offset.x, offset.y);
-	menu_panel_draw(&panel);
-	for (row = 0; row < view->count; row++)
-	{
-		boolean selected = row == view->selected;
-		rectangle2d box, text;
-
-		menu_player_selection_bounds(row, &box);
-		offset_rectangle2d(&box, offset.x, offset.y);
-		text = box;
-		if (strip || selected)
-		{
-			box.x1 = panel.x0 - 11;
-			menu_panel_draw(&box);
-			if (selected)
-				menu_panel_join(&panel, box);
-		}
-		if (strip)
-		{
-			player_picture(view->colors[row], box, TRUE);
-			text.x0 += 96;
-		}
-		menu_panel_name(&text, view->names[row], MENU_PANEL_CENTER, scale,
-			strip ? 0xFF58B8FF : SELECTION_BLUE, TRUE, selected);
-	}
-	if (view->selected >= 0 && view->selected < view->count)
-		player_details(view, panel);
+	profile_card_box_set(box, PROFILE_PANEL_LEFT, PROFILE_CARDS_TOP, PROFILE_PANEL_RIGHT, PROFILE_CARDS_BOTTOM);
 }
+
+/* a card's Spartan, its head and shoulders, at its left (empty: Create New
+Profile's outline, around its question mark), the share of the frame
+drawn in texels (source), and where its name goes (text) */
+static void profile_card_portrait(struct profile_card_box const *card, int empty, struct profile_card_box *picture,
+	struct profile_card_box *source, struct profile_card_box *text)
+{
+	float top = empty ? PROFILE_ART_EMPTY_TOP : 0;
+
+	profile_card_box_set(source, 0, top, PROFILE_ART_WIDTH, top + PROFILE_ART_PORTRAIT);
+	profile_card_box_set(picture, card->x0 + 5, card->y0 + 2, card->x0 + 96, card->y1 - 2);
+	profile_card_box_set(text, card->x0 + 96, card->y0, card->x1 - 8, card->y1);
+}
+
+/* the panel laid out for the lines its data takes (lines[i]: the value's,
+0 none) and the "Delta:" line (delta): the title, the Spartan (as tall as
+fits, at most 132 high, as wide as its art is for that), then the data,
+then the "Delta:" line at the panel's bottom */
+static void profile_card_panel_layout(int const lines[PROFILE_PANEL_DATA], int delta, struct profile_card_panel *panel)
+{
+	struct profile_card_box box;
+	float x, y, needed = 0, height, width, bottom;
+	int i;
+
+	profile_card_panel_box(&box);
+	x = (box.x0 + box.x1) / 2;
+	bottom = box.y1 - 4;
+	profile_card_box_set(&panel->title, box.x0 + 8, box.y0 + 8, box.x1 - 8, box.y0 + 34);
+	for (i = 0; i < PROFILE_PANEL_DATA; i++)
+	{
+		int shown = lines[i] < PROFILE_VALUE_LINES ? lines[i] : PROFILE_VALUE_LINES;
+
+		if (shown > 0)
+			needed += PROFILE_LABEL_LINE + shown * PROFILE_VALUE_LINE + PROFILE_VALUE_GAP;
+	}
+	if (delta)
+		needed += PROFILE_VALUE_LINE;
+	height = bottom - needed - 2 - (box.y0 + 36);
+	if (height > 132)
+		height = 132;
+	if (height < 0)
+		height = 0;
+	width = height * PROFILE_ART_WIDTH / PROFILE_ART_HEIGHT;
+	profile_card_box_set(&panel->picture, x - width / 2, box.y0 + 36, x + width / 2, box.y0 + 36 + height);
+	y = panel->picture.y1 + 2;
+	for (i = 0; i < PROFILE_PANEL_DATA; i++)
+	{
+		int shown = lines[i] < PROFILE_VALUE_LINES ? lines[i] : PROFILE_VALUE_LINES;
+
+		panel->shown[i] = shown > 0;
+		if (shown <= 0)
+		{
+			profile_card_box_set(&panel->label[i], 0, 0, 0, 0);
+			profile_card_box_set(&panel->value[i], 0, 0, 0, 0);
+			continue;
+		}
+		profile_card_box_set(&panel->label[i], box.x0 + 8, y, box.x1 - 8, y + PROFILE_LABEL_LINE);
+		y += PROFILE_LABEL_LINE;
+		profile_card_box_set(&panel->value[i], box.x0 + PROFILE_VALUE_MARGIN, y, box.x1 - PROFILE_VALUE_MARGIN,
+			y + shown * PROFILE_VALUE_LINE);
+		y += shown * PROFILE_VALUE_LINE + PROFILE_VALUE_GAP;
+	}
+	panel->shown_delta = delta;
+	if (delta)
+		profile_card_box_set(&panel->delta, box.x0 + 8, bottom - PROFILE_VALUE_LINE, box.x1 - 8, bottom);
+	else
+		profile_card_box_set(&panel->delta, 0, 0, 0, 0);
+}
+
+/* a layout's name as the Xbox's card words it ("BUMPER JUMPER": "Bumper
+Jumper"), a word's first letter kept as it is, the rest made small */
+static void profile_card_title_case(char const *text, char *out, int size)
+{
+	int used = 0, first = 1;
+
+	for (; text && *text && used < size - 1; text++)
+	{
+		char c = *text;
+
+		if (!first && c >= 'A' && c <= 'Z')
+			c = (char)(c - 'A' + 'a');
+		first = c == ' ' || c == '-' || c == '/';
+		out[used++] = c;
+	}
+	if (size > 0)
+		out[used] = '\0';
+}
+
+#endif
