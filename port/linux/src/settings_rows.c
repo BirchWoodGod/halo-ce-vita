@@ -1361,6 +1361,14 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "HEADPHONES ONLY");
 		return;
 	}
+	/* (an output or a microphone not plugged in now: the system's plays,
+	as the old Audio Setup showed it; the name stays in config.toml for
+	when it is back) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+	{
+		snprintf(text, (size_t)size, "%s", values.name[0]);
+		return;
+	}
 	shown(value, text, size);
 }
 
@@ -1825,6 +1833,10 @@ static int choice_of(const struct settings_row *row, const char *stored)
 		if (same(values.value[index], value) || same_number(values.value[index], value))
 			return index;
 	}
+	/* (an output or a microphone not plugged in now: SYSTEM DEFAULT, what
+	plays, chosen; left as it is, the name is kept) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+		return 0;
 	return -1;
 }
 
