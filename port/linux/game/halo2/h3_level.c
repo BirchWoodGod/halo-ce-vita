@@ -1782,6 +1782,13 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		s->parts[i].count = 0;
 		if (!p || first > total || count > total - first)
 			continue;
+		/* (a level geometry part of type 5 is there for the lightmap alone - a glowing surface whose light
+		the lightmap holds, never drawn: Construct's lift columns, waste_beam, an opaque purple column the
+		original never draws over the lift's white core; the invisible light cards z_invis_lightquad on
+		Guardian, Valhalla, Isolation and others; a copy of a lit panel or beam cast into the lightmap beside
+		the drawn one. Left out of the triangles. HALO_H3_LIGHTMAP_ONLY_PARTS=1: drawn, as before) */
+		if (g == &build->bsp_geometry && s->parts[i].type == 5 && env_float("HALO_H3_LIGHTMAP_ONLY_PARTS", 0.0f) == 0.0f)
+			continue;
 		if (ib->type == 3)
 		{
 			for (k = 0; k + 2 < count; k += 3)
