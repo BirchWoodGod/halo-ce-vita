@@ -256,10 +256,12 @@ source/game/players.c 8b4c07f77b648152
 source/game/players.c 8e03132b00bf4aa3
 source/game/players.c 8e4ec1544a75d13d
 source/game/players.c 984501e34193392a
+source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
 source/game/players.c d94f3cba3308f1d5
+source/game/players.c dd5e7bb2eeb4c323
 source/game/players.c e4fc6fa708ac47dc
 source/game/players.c f555df8f7b1e573f
 source/hs/hs.c 5101b7723a5ee6e8

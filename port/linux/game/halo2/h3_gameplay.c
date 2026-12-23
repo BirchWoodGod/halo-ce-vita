@@ -438,6 +438,7 @@ void h3_gameplay_map_loaded(void)
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "items/equipment_definitions.h"
+#include "items/equipment.h"
 #include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
@@ -4130,6 +4131,105 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 		item->item.last_owned_time = game_time_get();
 }
 
+/* ---------- a powerup's reach
+
+Halo 3 gives a player on foot a powerup in the update after a point POWERUP_REACH_HEIGHT over his feet comes within
+POWERUP_REACH of the powerup's place. Measured on the original, walking slowly into powerups hung at set heights over
+a flat floor, the distance along the floor at which each was taken, by its height over the floor: 0.05: 0.80,
+0.2: 0.85, 0.33 (where the maps hang them): 0.87, 0.6: 0.84, 0.75: 0.80, 0.9: 0.71, 1.1 and 1.3: not taken; the
+camouflage and the overshield alike. This engine gave it as their two bounding spheres touched: 0.58 away from one
+side and 0.40 from the other at 0.33, and nothing 0.7 to its side. HALO_H3_POWERUP_REACH=0: as before */
+#define POWERUP_REACH 0.875f
+#define POWERUP_REACH_HEIGHT 0.39f
+
+enum { POWERUP_REACHES = 64 };
+static struct
+{
+	long unit_index, item_index;
+	long first_tick, last_tick;   /* in reach in every update from the first to the last */
+} powerup_reaches[POWERUP_REACHES];
+static unsigned long powerup_reaches_generation;
+static long powerup_reaches_tick = NONE;
+
+static boolean powerup_reach_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_POWERUP_REACH");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+/* (players.c, each item in the player's sphere) TRUE: a Halo 3 level's powerup, taken by the rule here alone */
+boolean h3_gameplay_powerup_reach_rules(long item_index)
+{
+	struct item_datum *item;
+	short type;
+
+	if (!h3_level_direct_loaded() || !powerup_reach_on() || !(item = equipment_try_and_get(item_index)))
+		return FALSE;
+	type = equipment_definition_get(item->definition_index)->equipment.powerup_type;
+	return type != _equipment_powerup_none && type != _equipment_powerup_grenade;
+}
+
+/* (players.c, each update, each player on foot) the powerups in his reach, one a call: the n-th, NONE no more */
+long h3_gameplay_powerup_in_reach(long unit_index, short n)
+{
+	extern unsigned long halo_map_generation;
+	struct object_iterator iterator;
+	struct object_datum *unit;
+	long now = (long)game_time_get(), i;
+
+	if (!h3_level_direct_loaded() || !powerup_reach_on() || !(unit = object_try_and_get(unit_index)))
+		return NONE;
+	if (powerup_reaches_generation != halo_map_generation || now < powerup_reaches_tick)
+	{
+		for (i = 0; i < POWERUP_REACHES; i++)
+			powerup_reaches[i].unit_index = powerup_reaches[i].item_index = powerup_reaches[i].first_tick = powerup_reaches[i].last_tick = NONE;
+		powerup_reaches_generation = halo_map_generation;
+	}
+	powerup_reaches_tick = now;
+	object_iterator_new(&iterator, _object_mask_equipment, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct object_datum *item = object_get(iterator.index);
+		real dx, dy, dz;
+		long found = NONE, oldest = 0;
+
+		if (item->object.parent_object_index != NONE || !h3_gameplay_powerup_reach_rules(iterator.index))
+			continue;
+		dx = item->object.position.x - unit->object.position.x;
+		dy = item->object.position.y - unit->object.position.y;
+		dz = item->object.position.z - (unit->object.position.z + POWERUP_REACH_HEIGHT);
+		if (dx * dx + dy * dy + dz * dz > POWERUP_REACH * POWERUP_REACH)
+			continue;
+		for (i = 0; i < POWERUP_REACHES && found == NONE; i++)
+		{
+			if (powerup_reaches[i].unit_index == unit_index && powerup_reaches[i].item_index == iterator.index)
+				found = i;
+			else if (powerup_reaches[i].last_tick == NONE || powerup_reaches[i].last_tick < powerup_reaches[oldest].last_tick)
+				oldest = i;
+		}
+		if (found == NONE)
+		{
+			found = oldest;
+			powerup_reaches[found].unit_index = unit_index;
+			powerup_reaches[found].item_index = iterator.index;
+			powerup_reaches[found].last_tick = NONE;
+		}
+		if (powerup_reaches[found].last_tick != now && powerup_reaches[found].last_tick != now - 1)
+			powerup_reaches[found].first_tick = now;
+		powerup_reaches[found].last_tick = now;
+		if (now - powerup_reaches[found].first_tick >= 1 && n-- == 0)
+			return iterator.index;
+	}
+	return NONE;
+}
+
 void h3_gameplay_update(void)
 {
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
@@ -4540,6 +4640,19 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 {
 	(void)unit_index;
 	(void)item_index;
+}
+
+boolean h3_gameplay_powerup_reach_rules(long item_index)
+{
+	(void)item_index;
+	return FALSE;
+}
+
+long h3_gameplay_powerup_in_reach(long unit_index, short n)
+{
+	(void)unit_index;
+	(void)n;
+	return NONE;
 }
 
 boolean h3_gameplay_death_is_own(long dead_unit_index)
