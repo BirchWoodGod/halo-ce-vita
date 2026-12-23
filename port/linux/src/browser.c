@@ -59,7 +59,9 @@ with it under the lock.
 /* (every build with the game list: the list's games are read by this copy's
 title with or without Delta Peer's identity) */
 #include "titles.h"
+#include "halo2_files.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_content.h"
 #include "delta_services/adapters/delta_adapters.h"
 #ifdef HALO_HALO2
 /* (port/linux/game/halo2_mode.c) whether a title's multiplayer maps, in the
@@ -2883,6 +2885,59 @@ static void badge_fields(char *form, int size, const char *invite)
 }
 #endif
 
+const char *browser_files_set(int title)
+{
+	if (title == TITLE_HALO2)
+		return halo2_files_set();
+	if (title == TITLE_HALO3)
+		return halo3_files_set();
+	return NULL;
+}
+
+const char *browser_files_tag(const char *files)
+{
+	if (!files || !files[0])
+		return NULL;
+	if (!strcmp(files, HALO2_FILES_SET_MCC))
+		return "MCC";
+	if (!strcmp(files, HALO2_FILES_SET_XBOX))
+		return "Xbox";
+	if (!strcmp(files, HALO2_FILES_SET_XBOX360))
+		return "360";
+	return NULL;
+}
+
+/* (a set's kind in a map identity, delta_content.h; 0 for none) */
+static unsigned long files_kind(const char *files)
+{
+	if (!files)
+		return 0;
+	if (!strcmp(files, HALO2_FILES_SET_MCC))
+		return DELTA_CONTENT_KIND_MCC;
+	if (!strcmp(files, HALO2_FILES_SET_XBOX))
+		return DELTA_CONTENT_KIND_XBOX;
+	if (!strcmp(files, HALO2_FILES_SET_XBOX360))
+		return DELTA_CONTENT_KIND_XBOX360;
+	return 0;
+}
+
+int browser_files_differ(const struct browser_game *game, int title, char *text, int size)
+{
+	unsigned long host = files_kind(game->files), mine = files_kind(browser_files_set(title));
+
+	if (text && size > 0)
+		text[0] = 0;
+	/* (either not said: nothing to tell, the join's own check stands) */
+	if (!host || !mine || host == mine)
+		return 0;
+	if (text && size > 0)
+	{
+		delta_content_refusal(title, DELTA_CONTENT_OTHER_FILES, host << DELTA_CONTENT_KIND_SHIFT,
+			mine << DELTA_CONTENT_KIND_SHIFT, NULL, text, size);
+	}
+	return 1;
+}
+
 static void announce(const char *invite, const struct hosted_game *game)
 {
 	/* (the form: a roster of BROWSER_HOSTED_ROSTER names, URL encoded) */
@@ -2939,6 +2994,10 @@ static void announce(const char *invite, const struct hosted_game *game)
 	none, as before: titles.h) */
 	if (titles_report_key(title_current()))
 		form_add(form, sizeof(form), "title", titles_report_key(title_current()));
+	/* (and which files it plays, "mcc", "xbox" or "xbox360": a field older
+	lists ignore, halo2_files.h) */
+	if (browser_files_set(title_current()))
+		form_add(form, sizeof(form), "files", browser_files_set(title_current()));
 	/* (another title's game with the closed bit: no Halo build lists it,
 	titles.h) */
 	snprintf(text, sizeof(text), "%u", title_advertised_version((unsigned int)delta_legacy_announce()));
@@ -3272,16 +3331,17 @@ capabilities, an Xbox map pack's map's name, pack and tag, (?fields=23)
 the playlist, (?fields=24) "opence_server" for an OpenCE dedicated
 server's game, (?fields=25) 1 when the host's joins are locked,
 (?fields=27) a server badge and its label, (?fields=28) the server
-key its certificate names, and (?fields=29) the game's title's key, as its
-host advertised it (a list from before them sends 19, 22, 23, 24, 25, 27
-or 28) */
+key its certificate names, (?fields=29) the game's title's key, as its
+host advertised it, and (?fields=30) the files a Halo 2 or Halo 3 game
+plays ("mcc", "xbox", "xbox360"; empty when not said). A list from before
+them sends 19, 22, 23, 24, 25, 27, 28 or 29 */
 static int parse_game(char *line, struct browser_game *game)
 {
-	char *fields[29];
+	char *fields[30];
 	int count = 0;
 	char *cursor = line;
 
-	while (count < 29)
+	while (count < 30)
 	{
 		fields[count++] = cursor;
 		cursor = strchr(cursor, '\t');
@@ -3363,6 +3423,15 @@ static int parse_game(char *line, struct browser_game *game)
 		{
 			fields[28][strcspn(fields[28], "\r\n")] = 0;
 			title = titles_from_key(fields[28]);
+		}
+		if (count >= 30)
+		{
+			fields[29][strcspn(fields[29], "\r\n")] = 0;
+			if (!strcmp(fields[29], HALO2_FILES_SET_MCC) || !strcmp(fields[29], HALO2_FILES_SET_XBOX) ||
+				!strcmp(fields[29], HALO2_FILES_SET_XBOX360))
+			{
+				snprintf(game->files, sizeof(game->files), "%s", fields[29]);
+			}
 		}
 		if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))
 			title = listed_title_unsaid(game->engine, game->capabilities, game->version, game->map);
@@ -3475,7 +3544,7 @@ static void update_list(void)
 	co-op games, which the list sends only when asked, for the lists' filter.
 	Every title's games: a list files a host that names no title as Halo 1's,
 	and parse_game keeps this copy's own title's alone) */
-	server_url("/v1/games.txt?fields=29&coop=1&title=all", url, sizeof(url));
+	server_url("/v1/games.txt?fields=30&coop=1&title=all", url, sizeof(url));
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;

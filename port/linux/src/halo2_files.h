@@ -15,6 +15,17 @@ place.
 /* the data root's folder for them */
 #define HALO2_FILES_FOLDER "maps_halo2"
 
+/* the data root's folders for them by set of files (the older single
+folder above still read, holding either set) */
+#define HALO2_FILES_FOLDER_MCC "maps_halo2_mcc"
+#define HALO2_FILES_FOLDER_XBOX "maps_halo2_xbox"
+
+/* the sets of files, as a game's listing names them (its announcement's
+files field: docs/delta/list.md) and HALO_FILES_SET picks one of several */
+#define HALO2_FILES_SET_MCC "mcc"
+#define HALO2_FILES_SET_XBOX "xbox"
+#define HALO2_FILES_SET_XBOX360 "xbox360"
+
 /* MCC's folder of them, in its install */
 #define HALO2_FILES_MCC_FOLDER "halo2/h2_maps_win64_dx11"
 
@@ -25,6 +36,13 @@ int halo2_files_folder(char *path, unsigned long size);
 
 /* whether that folder is the data root's own (0: MCC's, or none) */
 int halo2_files_local(void);
+
+/* whether that folder is the data root's older maps_halo2 itself, which
+the mode's game paths name (0: they are translated to the found folder) */
+int halo2_files_in_place(void);
+
+/* the found folder's set of files (HALO2_FILES_SET_*), NULL for none */
+const char *halo2_files_set(void);
 
 /* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
 from (port/linux/game/halo2/h2_level.c's kit_open), and the sentence
@@ -48,8 +66,12 @@ and one of its own levels */
 #define HALO3_FILES_MODE_ID "halo3"
 #define HALO3_FILES_FOLDER "maps_halo3"
 #define HALO3_FILES_MCC_FOLDER "halo3/maps"
+#define HALO3_FILES_FOLDER_MCC "maps_halo3_mcc"
+#define HALO3_FILES_FOLDER_XBOX360 "maps_halo3_xbox360"
 int halo3_files_folder(char *path, unsigned long size);
 int halo3_files_local(void);
+int halo3_files_in_place(void);
+const char *halo3_files_set(void);
 
 /* Halo 3: ODST's the same way (its halo3odst id; not on the Play list):
 the data root's maps_halo3odst, else MCC's own halo3odst/maps; a folder

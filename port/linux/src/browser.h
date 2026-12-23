@@ -148,7 +148,21 @@ struct browser_game
 	the host's proof on joining; has_badge_key 0 from a list without it */
 	unsigned char has_badge_key;
 	unsigned char badge_key[32];
+	/* the files a Halo 2 or Halo 3 game plays, as its host announced them
+	(field 30: halo2_files.h's "mcc", "xbox", "xbox360"; empty when not said) */
+	char files[8];
 };
+
+/* the files this copy plays a title's games with (halo2_files.h's sets),
+NULL for a title that has none to say (Halo 1's) or none found */
+const char *browser_files_set(int title);
+/* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
+when not said */
+const char *browser_files_tag(const char *files);
+/* whether a listed game's files are said and not this copy's for its
+title: then the line the player reads ("This server uses MCC's Halo 2
+files. Yours are the Xbox files.") into text, and 1 */
+int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);

@@ -400,6 +400,11 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	entry->score_limit = game->score_limit;
 	entry->bots = game->bots;
 	entry->compatible = !game->joins_locked;
+	/* (its files' tag, and when they are not this copy's - MCC's and the
+	Xbox's - it says so before joining: the join's own check's line) */
+	snprintf(entry->files, sizeof(entry->files), "%s", browser_files_tag(game->files) ? browser_files_tag(game->files) : "");
+	if (!game->joins_locked && browser_files_differ(game, TITLE_HALO2, entry->rules, (int)sizeof(entry->rules)))
+		entry->compatible = 0;
 	entry->locked = game->locked;
 	entry->halo2 = 1;
 	entry->engine = game->engine;
