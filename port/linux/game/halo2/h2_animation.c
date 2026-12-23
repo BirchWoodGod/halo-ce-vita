@@ -1889,6 +1889,10 @@ static struct
 	Halo 3 holds it by the support class's "any"; without this the weapon could
 	not be picked up) */
 	{ "sb", "support", NULL, TRUE },
+	/* (Halo 3's machine gun turret carried off its stand: the Spartan's graph
+	has no "mgt" type, Halo 3 holds it by the turret class's "any" - the
+	Elite's graph has its own "mgt", which is kept) */
+	{ "mgt", "turret", NULL, TRUE },
 };
 
 /* (the PC tier) the animations `more` leads made more variants of those
