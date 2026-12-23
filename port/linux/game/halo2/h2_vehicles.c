@@ -856,6 +856,7 @@ static struct
 	long count;
 	struct h2v_vehicle *vehicles[H2V_MAXIMUM_VEHICLES];
 	long kit_rocket;            /* (the gauss cannon's bolt's stand-in: its detonation) */
+	long kit_bullet;            /* (the kit Warthog's chaingun bullet: on a Halo 3 level, Halo 3's gun's speed) */
 	long kit_bolt;              /* (its look: the plasma rifle's charged bolt's attachments - its glow, its light) */
 	long kit_smoke, kit_fire_explosion;   /* (a vehicle's damage smoke, its death: the frag grenade's) */
 	long kit_item;              /* (the debris' item fields: the assault rifle's - its bounce sound, its material effects) */
@@ -3577,7 +3578,7 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 	h2v.count = 0;
 	h2v.script_damage_count = 0;
 	h2v.cache_for_names = build->cache;
-	h2v.kit_rocket = h2v.kit_bolt = h2v.kit_smoke = h2v.kit_fire_explosion = NONE;
+	h2v.kit_rocket = h2v.kit_bolt = h2v.kit_smoke = h2v.kit_fire_explosion = h2v.kit_bullet = NONE;
 	/* (the players' collision damage limits: a player is what a vehicle
 	splatters, the Spartan's and the Elite's the same) */
 	{
@@ -4098,6 +4099,7 @@ H2_ALIGN static void h2_vehicles_kit_find(unsigned char *kit)
 	for (i = 0; i < h2v.count; i++)
 		h2v.vehicles[i]->base_vehicle = scene_pack_find(kit, 'vehi', h2v_kinds[h2v.vehicles[i]->kind].base);
 	h2v.kit_rocket = scene_pack_find(kit, 'proj', "weapons\\rocket launcher\\rocket");
+	h2v.kit_bullet = scene_pack_find(kit, 'proj', "vehicles\\warthog\\bullet");
 	h2v.kit_bolt = scene_pack_find(kit, 'proj', "weapons\\plasma rifle\\charged bolt");
 	h2v.kit_item = scene_pack_find(kit, 'weap', "weapons\\assault rifle\\assault rifle");
 	h2v.kit_damage = scene_pack_find(kit, 'jpt!', "weapons\\assault rifle\\bullet");
@@ -5509,6 +5511,39 @@ H2_ALIGN static void h2v_collision_damage_write(struct region *r, unsigned long 
 	}
 }
 
+/* (a Halo 3 level) the kit Warthog's chaingun bullet, which a Halo 3 vehicle of a stand-in gun fires - the Warthog's
+chaingun, the troop hog's, the turret's -, at the speed of Halo 3's gun of the first of them made (the order the effects
+take theirs in, h3_effects.inc's h3fx_kit_guns): Halo 3's chaingun's 800 wu/s where the kit's flew at 257, its tracer
+gone from a 14 wu look round the gun within a tick of its shot. HALO_H3_GUN_SPEED=0: the kit's */
+H2_ALIGN static void h2v_kit_bullet_write(struct region *r, unsigned long instances)
+{
+	static char const *const order[] = { "warthog", "warthog_troop", "machinegun_turret", "mauler", "shade", "plasma_cannon" };
+	unsigned long root;
+	unsigned long k;
+	long i;
+
+	if (h2v.kit_bullet == NONE || r->b.failed || (getenv("HALO_H3_GUN_SPEED") && !atoi(getenv("HALO_H3_GUN_SPEED"))) ||
+		(root = h2w_root(r, instances, h2v.kit_bullet)) == 0)
+		return;
+	for (k = 0; k < sizeof(order) / sizeof(order[0]); k++)
+	{
+		for (i = 0; i < h2v.count; i++)
+		{
+			struct h2v_vehicle *v = h2v.vehicles[i];
+
+			if (h2v_kinds[v->kind].h3 && !h2v_kinds[v->kind].gun && !strcmp(h2v_kinds[v->kind].collection, order[k]) &&
+				!strcmp(h2v_kinds[v->kind].base, "vehicles\\warthog\\warthog") && v->gun_velocity > 0.0f)
+			{
+				platform_log("h2 vehicles: the kit's chaingun bullet at the %s's gun's %.0f wu/s (the kit's %.0f)", order[k], v->gun_velocity,
+					30.0f * readf(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity))));
+				writef(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun_velocity / 30.0f);
+				writef(region_at(r, root + offsetof(struct projectile_definition, projectile.final_velocity)), v->gun_velocity / 30.0f);
+				return;
+			}
+		}
+	}
+}
+
 H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, unsigned long instances, long first, long model_first)
 {
 	long i;
@@ -6618,6 +6653,7 @@ Halo 2's is) */
 	/* (the boarders' blow on a hatch: Halo 2's damage) */
 	if (h2v.board_melee != NONE && !r->b.failed)
 		h2w_damage_make(build, r, instances, first + h2_vehicles_tag_count() - 1, h2v.kit_damage, h2v.board_melee);
+	h2v_kit_bullet_write(r, instances);
 }
 
 H2_ALIGN static void h2_vehicles_dispose(void)
