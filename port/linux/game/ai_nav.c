@@ -1061,6 +1061,15 @@ static long nav_region_below(real_point3d const *point, real depth, real *z)
 	return collision.surface_index >= 0 && collision.surface_index < nav.surface_count ? nav.region[collision.surface_index] : NONE;
 }
 
+/* (debug: HALO_MPBOT_NAV_LOG) which of a jump's tests it failed, in their order */
+static short nav_rejected_test;
+
+static boolean nav_rejected(short test)
+{
+	nav_rejected_test = test;
+	return FALSE;
+}
+
 /* a jump's rays: where it is taken from (on the ground of its region, back
 from the edge), room to rise there, over the lip at the landing's height (a
 railing in the way of a walk off it, cleared by a jump), nothing between
@@ -1083,19 +1092,19 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		takeoff.y = candidate->edge.y - candidate->out.j * 0.15f;
 		region = nav_region_below(&takeoff, 0.6f, &z);
 		if (region != candidate->from_region || fabs(z - candidate->edge.z) > 0.35f)
-			return FALSE;
+			return nav_rejected(1);
 	}
 	takeoff.z = z;
 	/* (the landing's ground, and room to stand there: a biped's height) */
 	region = nav_region_below(&candidate->landing, 0.6f, &z);
 	if (region != candidate->to_region || fabs(z - candidate->landing.z) > 0.35f)
-		return FALSE;
+		return nav_rejected(2);
 	a = candidate->landing;
 	a.z = z + 0.1f;
 	b = a;
 	b.z += 0.65f;
 	if (!nav_ray(&a, &b))
-		return FALSE;
+		return nav_rejected(3);
 	if (candidate->kind == _ai_nav_hop_jump_up)
 	{
 		/* (room to rise at the edge, up to over the landing's floor with
@@ -1106,13 +1115,13 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		b = takeoff;
 		b.z = top;
 		if (!nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(4);
 		a = takeoff;
 		a.z = candidate->landing.z + 0.3f;
 		b = candidate->landing;
 		b.z += 0.3f;
 		if (!nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(5);
 		needs_jump = TRUE;
 	}
 	else
@@ -1128,10 +1137,10 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 			a.z = takeoff.z + MIN(nav.jump_height * 0.8f, 0.8f);
 			b.z = a.z;
 			if (!nav_ray(&a, &b))
-				return FALSE;
+				return nav_rejected(6);
 			/* (the fall after a hop is the higher: unharmed still) */
 			if (-candidate->rise + nav.jump_height > nav.safe_drop)
-				return FALSE;
+				return nav_rejected(7);
 			needs_jump = TRUE;
 		}
 		/* (down to the ground beyond: nothing between) */
@@ -1139,7 +1148,7 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		b = candidate->landing;
 		b.z += 0.15f;
 		if (candidate->rise < -0.3f && !nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(8);
 		if (candidate->kind == _ai_nav_hop_gap && candidate->distance > 0.8f)
 			needs_jump = TRUE;
 	}
@@ -1180,6 +1189,11 @@ static boolean nav_tests_step(void)
 		if (!nav_candidate_test(candidate, &hop))
 		{
 			nav.rejected++;
+			if (getenv("HALO_MPBOT_NAV_LOG"))
+				platform_log("ai nav: no hop (test %d) %s from (%.2f %.2f %.2f) r%ld to (%.2f %.2f %.2f) r%ld, %.2f across, %+.2f",
+					(int)nav_rejected_test, candidate->kind == _ai_nav_hop_jump_up ? "up" : candidate->kind == _ai_nav_hop_drop ? "drop" : "gap",
+					candidate->edge.x, candidate->edge.y, candidate->edge.z, candidate->from_region, candidate->landing.x,
+					candidate->landing.y, candidate->landing.z, candidate->to_region, candidate->distance, candidate->rise);
 			continue;
 		}
 		nav.hops[nav.hop_count++] = hop;
@@ -1241,7 +1255,7 @@ static void nav_index_hops(void)
 
 /* ---------- the tick's step */
 
-void ai_nav_update(void)
+static void nav_update_step(void)
 {
 	long now = game_time_get();
 
@@ -1321,6 +1335,24 @@ void ai_nav_update(void)
 		break;
 	default:
 		break;
+	}
+}
+
+/* A level with added floors (a Halo 3 level's: ten thousand surfaces and more, a thousand jumps to
+test) is made several steps a tick: at a step a tick The Pit's hops were not known until two minutes
+into a game, and a bot that began on a roof found no way down from it until then. */
+#define NAV_STEPS_A_TICK_ADDED 4
+
+void ai_nav_update(void)
+{
+	long steps = nav.phase != _nav_phase_done && nav.phase != _nav_phase_none && ai_nav_added_surfaces() ? NAV_STEPS_A_TICK_ADDED : 1;
+	long step;
+
+	for (step = 0; step < steps; step++)
+	{
+		nav_update_step();
+		if (nav.phase == _nav_phase_done || nav.phase == _nav_phase_none)
+			break;
 	}
 }
 
