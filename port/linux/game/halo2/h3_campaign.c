@@ -1952,7 +1952,6 @@ struct h3cin_scene
 	long bsp;                       /* (the structure BSP its anchor is in: switched to as it plays; NONE not known yet, -2 none) */
 	long shot_count;
 	struct h3cin_shot shots[H3CIN_SHOTS];
-	unsigned long shots_played;     /* (the cinematic's flags for this scene's shots) */
 };
 
 struct h3cin_cinematic
@@ -2031,10 +2030,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 	h3_cache_block(cache, scenario + H3CIN_SCNR_CUTSCENE_FLAGS, 0x1C, &flag_count, &flags);
 	for (i = 0; i < count && h3cin.count < H3CIN_MAXIMUM; i++)
 	{
-		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, shot_count = 0, k;
+		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, k;
 		struct h3_cache_tag t;
 		struct h3cin_cinematic *c;
-		unsigned long scenes = 0, shot_flags = 0;
+		unsigned long scenes = 0;
 		char const *name;
 
 		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'cine' || !t.address)
@@ -2043,7 +2042,6 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 		memset(c, 0, sizeof(*c));
 		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x24));
 		snprintf(c->name, sizeof(c->name), "%s", name ? name : "");
-		h3_cache_block(cache, t.address + 0x04, 4, &shot_count, &shot_flags);
 		if (!h3_cache_block(cache, t.address + 0x7C, 0x10, &scene_count, &scenes))
 			scene_count = 0;
 		for (k = 0; k < scene_count && c->scene_count < H3CIN_SCENES; k++)
@@ -2075,7 +2073,6 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					break;
 				}
 			}
-			scene->shots_played = k < shot_count ? h3_cache_read32(cache, shot_flags + 4 * k) : 0xFFFFFFFFUL;
 			if (!h3_cache_block(cache, st.address + 0x48, 0xA4, &shots_n, &shots))
 				shots_n = 0;
 			for (n = 0; n < shots_n && scene->shot_count < H3CIN_SHOTS; n++)
@@ -2116,8 +2113,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					}
 					shot->line_count = shot->lines ? line_count : 0;
 				}
-				if (scene->shots_played & (1UL << scene->shot_count))
-					c->frames += shot->frame_count;
+				/* (every shot is played, one after another. The cinematic's own lists of scenes and shots - its
+				"custom playback" - choose what an editor's preview plays, not the game: they are left as they were last
+				used there, empty for 030la_highway and 120la_halo_arrival, part of the shots for 050lb_hanger_scene) */
+				c->frames += shot->frame_count;
 				scene->shot_count++;
 			}
 			c->scenes[c->scene_count++] = scene;
@@ -2177,10 +2176,26 @@ boolean h3_campaign_cinematic_playing(void)
 	return h3cin.playing != NONE;
 }
 
-/* (a script's call of a cinematic) played: the calling thread sleeps until it ends */
+/* a cinematic's kind by its name - the mission's number, then 'l' a
+cutscene (letterbox bars, the player hidden), 'p' a perspective (a shot the
+mission cuts to while the level runs), 'c' or 'g' a Cortana or Gravemind
+moment (the player keeps control); 0 where the name is not of that pattern */
+static char h3cin_kind(char const *name)
+{
+	while (name && *name >= '0' && *name <= '9')
+		name++;
+	while (name && *name == '_')
+		name++;
+	return name && (*name == 'l' || *name == 'p' || *name == 'c' || *name == 'g') ? *name : 0;
+}
+
+/* (a script's call of a cinematic) played: the calling thread sleeps until it ends.
+Cutscenes alone: a perspective or a moment has frames as well, and is not played as a cutscene */
 static boolean h3cin_start(long c, long thread)
 {
 	if (!h3cin_enabled() || c < 0 || c >= h3cin.count || !h3cin.list[c].frames || h3cin.playing != NONE)
+		return FALSE;
+	if (h3cin_kind(h3cin.list[c].name) != 'l' && h3cin_kind(h3cin.list[c].name) != 0)
 		return FALSE;
 	h3cin.playing = c;
 	h3cin.started = h3s.clock;
@@ -2215,7 +2230,7 @@ static struct h3cin_frame const *h3cin_frame_now(struct h3cin_scene const **scen
 		{
 			struct h3cin_shot const *shot = &scene->shots[n];
 
-			if (!(scene->shots_played & (1UL << n)) || !shot->frame_count)
+			if (!shot->frame_count)
 				continue;
 			if (left < shot->frame_count)
 			{
@@ -5895,7 +5910,8 @@ static void script_run_steps(long script, long tick)
 			player0_start at 72.8 s (the "climb" blocker after it). cinematic_skip_start answered yes, so the
 			skip is here. HALO_H3_CINEMATIC_EMPTY_SKIP=0: its body run, as before) */
 			if (step->a >= 0 && step->a < h3s.script_count && h3cin_named(h3s.scripts[step->a].name) != NONE && h3cin_enabled() &&
-				!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames &&
+				(!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames ||
+					(h3cin_kind(h3s.scripts[step->a].name) != 'l' && h3cin_kind(h3s.scripts[step->a].name) != 0)) &&
 				!(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP") && !atoi(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP"))))
 			{
 				/* (one with scenes is a real cutscene whose frames this port does not read - 120la,
@@ -5915,16 +5931,24 @@ static void script_run_steps(long script, long tick)
 					if (strcmp(h3s.scripts[step->a].name, perspectives[k].name) ||
 						(getenv("HALO_H3_PERSPECTIVE_LENGTH") && !atoi(getenv("HALO_H3_PERSPECTIVE_LENGTH"))))
 						continue;
-					run_event("cinematic", "%s calls the perspective %s: its frames not read here; the mission waits its disc length, %ld updates "
-						"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, perspectives[k].frames, perspectives[k].frames / 30.0);
-					s->pc++;
-					s->wake_tick = tick + perspectives[k].frames;
+					{
+						/* (its length: its shots' frames as read; the table's where none were) */
+						long frames = h3cin.list[c].frames > 0 ? h3cin.list[c].frames : perspectives[k].frames;
+
+						run_event("cinematic", "%s calls the perspective %s: its camera not shown here; the mission waits its length, %ld updates "
+							"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, frames, frames / 30.0);
+						s->pc++;
+						s->wake_tick = tick + frames;
+					}
 					perspective_thread = (long)(s - h3s.scripts);
 					perspective_end = s->wake_tick;
 					return;
 				}
-				if (h3cin.list[c].scene_count > 0)
-					run_event("cinematic", "%s calls %s: %ld scenes, frames not read here (a known gap: the cutscene is not shown) - passed over",
+				if (h3cin.list[c].frames > 0)
+					run_event("cinematic", "%s calls %s: %ld frames, not a cutscene (the player keeps control): its camera not shown here - passed over",
+						s->name, h3s.scripts[step->a].name, h3cin.list[c].frames);
+				else if (h3cin.list[c].scene_count > 0)
+					run_event("cinematic", "%s calls %s: %ld scenes, no frames in them - passed over",
 						s->name, h3s.scripts[step->a].name, (long)h3cin.list[c].scene_count);
 				else
 					run_event("cinematic", "%s calls %s: no scenes or frames in it - passed over", s->name, h3s.scripts[step->a].name);
