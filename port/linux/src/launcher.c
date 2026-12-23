@@ -3136,7 +3136,7 @@ static const char *shelf_ways(int mode_index)
 		return "Multiplayer \xC2\xB7 Campaign (early)";
 #ifdef HALO_HALO2
 	if (!strcmp(mode->id, HALO2_FILES_MODE_ID))
-		return "Multiplayer \xC2\xB7 Split screen \xC2\xB7 Online";
+		return "Multiplayer \xC2\xB7 Online";
 	if (!strcmp(mode->id, HALO3_FILES_MODE_ID))
 		return "Multiplayer \xC2\xB7 Campaign (early) \xC2\xB7 Online";
 #endif
