@@ -29,6 +29,8 @@ struct swap_region
 	unsigned long elements;
 	unsigned long bad_blocks;
 	unsigned long reports;
+	/* elements reached again and not followed again (swap_layout) */
+	unsigned long revisits;
 };
 
 static unsigned short swap16(unsigned short value)
@@ -161,14 +163,18 @@ int tag_byte_swap_mark(const void *at, unsigned long size)
 	return 1;
 }
 
-static void swap_fields(unsigned char *at, unsigned long op, unsigned long count)
+/* count fields of op bytes each swapped: how many of them were not swapped
+before */
+static unsigned long swap_fields(unsigned char *at, unsigned long op, unsigned long count)
 {
 	unsigned long index;
+	unsigned long swapped = 0;
 
 	for (index = 0; index < count; index++, at += op)
 	{
 		if (swap_done_mark(at, op))
 			continue;
+		swapped++;
 		TEST_COUNT(at, op);
 		switch (op)
 		{
@@ -192,6 +198,7 @@ static void swap_fields(unsigned char *at, unsigned long op, unsigned long count
 		}
 		}
 	}
+	return swapped;
 }
 
 /* whether [address, address + size) is inside the region */
@@ -221,6 +228,7 @@ static void swap_layout(struct swap_region *region, unsigned long layout_index, 
 	const struct tag_swap_layout *layout = &tag_swap_layouts[layout_index];
 	unsigned char *at = region->base + (address - region->address);
 	unsigned long op_index;
+	unsigned long fields = 0, swapped = 0;
 
 	/* the fields first: the blocks' counts and addresses among them */
 	for (op_index = 0; op_index < layout->op_count; op_index++)
@@ -228,10 +236,22 @@ static void swap_layout(struct swap_region *region, unsigned long layout_index, 
 		const struct tag_swap_op *op = &tag_swap_ops[layout->first_op + op_index];
 
 		if (op->op)
-			swap_fields(at + op->offset, op->op, op->argument);
+		{
+			fields += op->argument;
+			swapped += swap_fields(at + op->offset, op->op, op->argument);
+		}
 	}
 	if (depth >= MAXIMUM_DEPTH)
 		return;
+	/* (an element reached before, every field of it swapped then: its
+	blocks were followed then too. Halo CE+'s maps share elements between
+	blocks; a block that points back at an element above it would otherwise
+	be followed again at every depth, each time count times over) */
+	if (swap_done && fields && !swapped)
+	{
+		region->revisits++;
+		return;
+	}
 	for (op_index = 0; op_index < layout->op_count; op_index++)
 	{
 		const struct tag_swap_op *op = &tag_swap_ops[layout->first_op + op_index];
@@ -259,6 +279,14 @@ static void swap_layout(struct swap_region *region, unsigned long layout_index, 
 
 static void swap_element(struct swap_region *region, unsigned long layout_index, unsigned long address, int depth)
 {
+	/* (no more elements than the region has bytes: with no memory for the
+	marks nothing says an element was reached before, and this is what
+	ends a walk of blocks that point back at themselves) */
+	if (region->elements >= region->size)
+	{
+		region->revisits++;
+		return;
+	}
 	region->elements++;
 	swap_layout(region, layout_index, address, depth);
 }

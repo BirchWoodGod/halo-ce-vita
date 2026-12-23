@@ -203,18 +203,14 @@ void mcc_workshop_refusal_text(enum mcc_workshop_refusal kind, struct mcc_worksh
     case MCC_WORKSHOP_MISSING:
         /* (said when the Workshop download is not offered: network.workshop_downloads
          * "never", or a build without the Workshop) */
-        snprintf(text,size,"You don't have %s, Steam Workshop item %s. "
-            "Get it in the Delta Guide's Workshop, or turn Workshop downloads on when you join.",title,item->id);
+        snprintf(text,size,"You don't have %s. Get it in the Guide's Workshop.",title);
         break;
     case MCC_WORKSHOP_DIFFERS:
-        snprintf(text,size,"Your copy of %s, Steam Workshop item %s, doesn't match the host's. "
-            "Update it in the Delta Guide's Workshop, or get the host's version.",
-            title,item->id);
+        snprintf(text,size,"Your %s doesn't match the host's. Update it in the Guide's Workshop.",title);
         break;
     default:
         /* (the host's package carries no Workshop item: nothing to fetch) */
-        snprintf(text,size,"The host's MCC map %s isn't on the Steam Workshop. "
-            "You need the same package in " GAME_ASSETS_SHOWN_MCC ".",level);
+        snprintf(text,size,"%s isn't on the Steam Workshop. Get the same files from the host.",level);
         break;
     }
 }

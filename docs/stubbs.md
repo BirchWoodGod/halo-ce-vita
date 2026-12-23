@@ -2,7 +2,7 @@
 
 Wideload's Stubbs the Zombie (2005) was built on Halo's engine too.
 Chupathingy plays its campaign as a game of its own, listed as **Stubbs the
-Zombie (early)**. It's early: some things don't work yet, and we want your
+Zombie (Beta)**. It's a beta: some things don't work yet, and we want your
 bug reports.
 
 ![Stubbs the Zombie in Chupathingy](screenshots/game-stubbs.jpg)
@@ -24,7 +24,7 @@ We don't include any Stubbs files, and the game never downloads them.
 2. Make the folder `assets_stubbs/maps` in it.
 3. Copy Stubbs's Xbox maps into it, `ui.map` too.
 4. Start Chupathingy. It opens the setup screen and asks how you want to
-   play. Pick **ASK EACH TIME**, then **Stubbs the Zombie (early)**.
+   play. Pick **ASK EACH TIME**, then **Stubbs the Zombie (Beta)**.
 
 To switch games later, hold **Shift** (or **Back** on a controller) while
 Chupathingy starts and pick another one in **PLAY**. **START WITH** picks

@@ -1,8 +1,8 @@
 /*
 H3_GAMEPLAY.H
 
-port: Halo 3's gameplay rules where this engine's differ, and gameplay round
-1's probe (h3_gameplay.c, which says what each is and how it was measured).
+port: Halo 3's gameplay rules where this engine's differ, and the first gameplay
+probe (h3_gameplay.c, which says what each is and how it was measured).
 */
 
 #ifndef __H3_GAMEPLAY_H

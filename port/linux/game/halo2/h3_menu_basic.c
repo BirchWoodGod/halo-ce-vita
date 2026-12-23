@@ -50,6 +50,7 @@ interface font.
 #include "../../src/ui_overlay.h"
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
+#include "titles.h"
 #endif
 
 #ifndef _WIN32
@@ -135,6 +136,8 @@ enum { BASIC_SCORES = 14 };
 static long const basic_kills[BASIC_SCORES] = { 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 0 };
 static long const basic_counts[BASIC_SCORES] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0 };
 static long const basic_points[BASIC_SCORES] = { 25, 50, 75, 100, 150, 200, 250, 300, 500, 0 };
+/* (Infection ends by its rounds, not its score: the one value is the variant's own) */
+static long const basic_infection[BASIC_SCORES] = { 1000, 0 };
 static struct
 {
 	char const *label;
@@ -153,8 +156,12 @@ static struct
 	{ "KING OF THE HILL", "king", FALSE, "SCORE TO WIN", basic_points, 100 },
 	{ "TEAM KING", "team_king", TRUE, "SCORE TO WIN", basic_points, 150 },
 	{ "ASSAULT", "bomb", TRUE, "DETONATIONS TO WIN", basic_counts, 3 },
+	{ "TERRITORIES", "territories", TRUE, "SCORE TO WIN", basic_points, 300 },
+	{ "JUGGERNAUT", "juggernaut", FALSE, "SCORE TO WIN", basic_counts, 10 },
+	{ "INFECTION", "infection", TRUE, "SCORE TO WIN", basic_infection, 1000 },
+	{ "VIP", "vip", TRUE, "SCORE TO WIN", basic_counts, 10 },
 };
-#define BASIC_GAMES 8
+#define BASIC_GAMES 12
 /* (TIME LIMIT's minutes, 0 no limit; BOT SKILL's names, mpbots.skill's) */
 static short const basic_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
 static char const *const basic_skills[] = { "easy", "normal", "heroic", "legendary" };
@@ -395,7 +402,8 @@ static void online_fill(void)
 		short map;
 		long c;
 
-		if (games[k].title || !browser_game_shown(&games[k]) || !halo2_mode_multiplayer_map(games[k].map))
+		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]) ||
+			!halo2_mode_multiplayer_map(games[k].map))
 			continue;
 		memset(row, 0, sizeof(*row));
 		snprintf(row->invite, sizeof(row->invite), "%s", games[k].invite);
@@ -541,7 +549,7 @@ static short row_count(void)
 	return 0;
 }
 
-static void accept(void)
+static void basic_accept(void)
 {
 	short focus = basic.focus[basic.screen];
 	struct h3_net_game game;
@@ -941,6 +949,10 @@ static char const *host_game_label(struct h3_net_game const *game)
 	if (!strcmp(game->variant, "oddball")) return game->teams ? "TEAM ODDBALL" : "ODDBALL";
 	if (!strcmp(game->variant, "king")) return game->teams ? "TEAM KING" : "KING OF THE HILL";
 	if (!strcmp(game->variant, "bomb")) return "ASSAULT";
+	if (!strcmp(game->variant, "territories")) return "TERRITORIES";
+	if (!strcmp(game->variant, "juggernaut")) return "JUGGERNAUT";
+	if (!strcmp(game->variant, "infection")) return "INFECTION";
+	if (!strcmp(game->variant, "vip")) return "VIP";
 	if (!strcmp(game->variant, "race")) return "RACE";
 	return "CUSTOM GAME";
 }
@@ -1131,7 +1143,7 @@ void h3_menu_basic_update(void)
 				option_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
 			break;
 		case _basic_accept:
-			accept();
+			basic_accept();
 			break;
 		case _basic_back:
 			back();

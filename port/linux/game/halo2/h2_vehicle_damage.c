@@ -1,18 +1,18 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VDM-n here were
+/* Not yet confirmed against the original game. The rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  VDM-1 a response's effect at its effect marker (the effect's "replace"),
+this port on the retail maps.
+  1) a response's effect at its effect marker (the effect's "replace"),
         facing its way; else the region's middle; else the object's.
         Observe: a Warthog shot apart in MCC: where each section's effects
         start.
-  VDM-2 a section's responses fire as its health falls past them whatever
+  2) a section's responses fire as its health falls past them whatever
         the damage (area or hit; the response's type not tested). Observe:
-        the owner's MCC frames already show a Ghost's bolts tearing the
+        frames captured in MCC already show a Ghost's bolts tearing the
         Warthog's hull through its "area effect" responses; the rest by each
         response kind.
-  VDM-3 garbage a response's transition effect throws: made at its
+  3) garbage a response's transition effect throws: made at its
         location's marker facing its way, its speed between the part's
         velocity bounds along the marker's forward turned by up to its cone
         angle, a random spin axis between its angular velocity bounds, the
@@ -47,7 +47,7 @@ HALO_H2_NO_VEHICLE_DAMAGE: none of it.
 */
 
 #include "cseries.h"
-#include "render_epoch.h" /* HALO_ENV_ONCE (perf/grunt-tick-2: the switches read again only when the settings change) */
+#include "render_epoch.h" /* HALO_ENV_ONCE (the switches read again only when the settings change) */
 #include "game/game.h"
 #include "models/model_definitions.h"
 #include "objects/damage.h"
@@ -148,7 +148,7 @@ static struct h2vd_kind const h2vd_kinds[] =
 			{ 0.0f, "windshield", "medium", NULL }, { 0.0f, "hull", "destroyed", NULL }, { 0.0f, "sides", "major", NULL },
 			/* (Halo 2's main section takes the wheels to "destroyed" - bare
 			rims - and each wheel's tires_destroyed effect throws its tire,
-			Halo 2's garbage tire: the owner's playtest, "the tires don't
+			Halo 2's garbage tire: from a playtest, "the tires don't
 			fall off the warthog like they are supposed to") */
 			{ 0.0f, "lf wheel", "destroyed", "tire" }, { 0.0f, "rb wheel", "destroyed", "tire" },
 			{ 0.0f, "rf wheel", "destroyed", "tire" }, { 0.0f, "lb wheel", "destroyed", "tire" },
@@ -358,7 +358,7 @@ static void h2vd_random_direction(real_vector3d *direction)
 }
 
 /* a piece thrown off the vehicle. Halo 2's (piece, the part of the
-response's transition effect that throws it: VDM-3) at its
+response's transition effect that throws it; not yet confirmed) at its
 location's marker, facing the marker's way, its speed between the part's
 velocity bounds along the marker's forward turned about a random axis by
 up to its cone angle, the vehicle's velocity added, spinning about a random
@@ -615,7 +615,7 @@ static long h2vd_effect_tag(struct h2vd_definition const *d, short name)
 }
 
 /* an effect at a point of the vehicle (at marker - Halo 2's response's
-effect marker, the effect's "replace" -, facing its way: VDM-1;
+effect marker, the effect's "replace" -, facing its way (not yet confirmed);
 else its region's middle; its own middle) */
 static void h2vd_effect_at_marker(long effect, long vehicle_index, struct object_datum *object, struct model *model, short region,
 	char const *marker_name)
@@ -927,11 +927,11 @@ static void h2vd_definition_damage(long slot, struct object_datum *object, struc
 		{
 			struct h2vd_definition_response const *response = &section->responses[k];
 			/* (whatever the damage: Halo 2 fires a section's responses as its
-			health falls past them, area damage or a hit - VDM-2: a
+			health falls past them, area damage or a hit (not yet confirmed): a
 			response's type is not tested
 			(+0): a Ghost's bolts tear the Warthog's hull, its "receives area
 			effect damage" responses, and throw its sail panels and winch, the
-			owner's MCC frames. HALO_H2_RESPONSE_TYPES: only the damage its
+			frames captured in MCC. HALO_H2_RESPONSE_TYPES: only the damage its
 			type names, as before) */
 			boolean kind = !HALO_ENV_ONCE("HALO_H2_RESPONSE_TYPES") || response->type == _h2vd_response_all_damage ||
 				(response->type == _h2vd_response_area_damage && area) || (response->type == _h2vd_response_local_damage && !area);
@@ -1652,7 +1652,7 @@ Halo 2's do - a few metres from the wreck, a bounce or two, then still. Halo
 second in a 35 degree cone, a hubcap 1.8 to 1.95, the Ghost's seat 2 to 5);
 this engine's garbage, light, was then thrown again by the vehicle's own
 explosion beside it - as a grenade at its feet throws a weapon -, and slid
-and bounced on ("even the debris just shoots around the map", the owner).
+and bounced on ("even the debris just shoots around the map", a playtest).
 Each piece's speed is held to Halo 2's most (H2VD_DEBRIS_SPEED), a bounce
 takes half its speed along the ground, and after its third (or two
 seconds) it slows to a stop within a second */
@@ -1817,8 +1817,8 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 	long damage_index = tag_loaded('jpt!', "h2\\vehicles\\boarding melee");
 	struct damage_data damage;
 
-	/* (vehicles round 2: a Halo 3 level makes no "boarding melee" - the
-	disc's masterchief_boarding_melee is not made -: the blow the boarder's
+	/* (a Halo 3 level makes no "boarding melee" - the
+	game's masterchief_boarding_melee is not made -: the blow the boarder's
 	weapon's own melee damage, a STAND-IN (the Wraith's hull boarder beat
 	on its hatch and nothing happened); HALO_H3_HULL_BLOW=0: none, as before) */
 	if (damage_index == NONE && !(getenv("HALO_H3_HULL_BLOW") && !atoi(getenv("HALO_H3_HULL_BLOW"))))

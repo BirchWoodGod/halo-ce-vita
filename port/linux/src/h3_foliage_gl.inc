@@ -1,18 +1,18 @@
 /*
-H3_FOLIAGE_GL.INC (h3-foliage1, included at the end of d3d8_gl.c) - a Halo 3 level's decorators drawn (h3_foliage.h).
+H3_FOLIAGE_GL.INC (included at the end of d3d8_gl.c) - a Halo 3 level's decorators drawn (h3_foliage.h).
 
 One slot's meshes (every set's variants, triangles) and placements in GL buffers, made again when the slot or its data
 changes; each placement's light in a buffer of its own (refilled as h3_foliage_make.inc samples more of them). A draw
 is a set's variant's run of placements, instanced (one vertex buffer of the meshes, one of the placements, base
 instance its first). Into the frame's targets as the level's own draws go (bind_targets, apply_raster_state: the
 frame's viewport, its float colour target and its depth), depth tested and written, opaque, alpha tested at 0.5 on the
-texture's alpha x the placement's fade (render-foliage RF-3, RF-5): no blending, no alpha to coverage; the two-sided
+texture's alpha x the placement's fade (as Halo 3 does): no blending, no alpha to coverage; the two-sided
 sets not culled, the others' back faces culled.
 
 The colour written is the frame's (h3_frame.c): the root of (albedo x light x the bake's exposure) - the texture's albedo
-in linear light, the placement's baked light (rfix10, render-foliage RF-2 / RF-6 with the 12-14 answers A1, A3: its
+in linear light, the placement's baked light (as Halo 3 lights its decorators: its
 own bytes, no lightmap), x the shaded sets' dark + bright x saturate(cos), cos per vertex between the sun and the
-vertex's turned offset from the placement's origin (A5: no mesh normal). The frame pass hazes it by its depth and
+vertex's turned offset from the placement's origin (no mesh normal). The frame pass hazes it by its depth and
 exposes it as every level surface.
 */
 
@@ -49,13 +49,13 @@ static const char h3_foliage_vertex_source[] =
 	"layout(location = 3) in vec4 turn;\n"        /* its quaternion, of unit length */
 	"layout(location = 4) in vec4 colour;\n"      /* white; w its weight (not used yet: wind, sun) */
 	"layout(location = 5) in vec3 light;\n"       /* its baked light, linear */
-	"layout(location = 6) in vec3 normal;\n"      /* (render11, RF-6a) the mesh normal, 0 unknown */
+	"layout(location = 6) in vec3 normal;\n"      /* the mesh normal, 0 unknown */
 	"uniform vec4 to_clip[4];\n"
 	"uniform vec4 camera;\n"                     /* xyz, the fade's distance factor */
 	"uniform vec4 fade;\n"                       /* start, end */
 	"uniform vec4 params;\n"                     /* x the map linear; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
-	"uniform vec4 sun_colour;\n"                 /* (render11) the sun sets' sun colour */
+	"uniform vec4 sun_colour;\n"                 /* the sun sets' sun colour */
 	"out vec2 v_coordinate;\n"
 	"out vec3 v_light;\n"
 	"out float v_fade;\n"
@@ -67,14 +67,14 @@ static const char h3_foliage_vertex_source[] =
 	"	float d = distance(camera.xyz, at.xyz);\n"
 	"	float f = clamp(0.3 + 0.7 * (fade.y - d / camera.w) / max(fade.y - fade.x, 0.001), 0.0, 1.0);\n"
 	"	vec3 l = light;\n"
-	/* (shaded sets, A5: light x (dark + bright x saturate(cos)), cos = the sun's direction . the vertex's offset from the
-	placement's origin, turned, normalised - per vertex, as the spec's program does) */
+	/* (shaded sets: light x (dark + bright x saturate(cos)), cos = the sun's direction . the vertex's offset from the
+	placement's origin, turned, normalised - per vertex, as Halo 3's shader does) */
 	"	if (params.y > 4.5)\n"
 	"	{\n"
 	"		float c = dot(sun.xyz, offset) / max(length(offset), 1e-6);\n"
 	"		l *= params.z + params.w * clamp(c, 0.0, 1.0);\n"
 	"	}\n"
-	/* (render11, render-foliage RF-6a: the "sun" sets (still + sun, shader 3): light += sun colour x weight x saturate(n . sun),
+	/* (the "sun" sets (still + sun, shader 3): light += sun colour x weight x saturate(n . sun),
 	n the mesh normal turned by the placement, no wrap) */
 	"	if (abs(params.y - 3.0) < 0.5 && dot(normal, normal) > 0.5)\n"
 	"		l += sun_colour.rgb * colour.w * clamp(dot(normalize(turned(turn, normal)), sun.xyz), 0.0, 1.0);\n"

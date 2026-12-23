@@ -2,27 +2,27 @@
 H3_ANIM.C
 
 port: Halo 3's animation rules that change play, from the written Halo 3
-behaviour specs (clean-room builder, animation round 1: spec h3/animation.md,
-animation-graphs.md, animation-gameplay.md). On a Halo 3 level only;
+behaviour notes (written clean-room: animation, animation graphs and
+animation in play). On a Halo 3 level only;
 HALO_H3_ANIM_SPEC=0 turns every rule here off (the engine's own timing, as
-before this round). The animations' lengths and key frames are the made
-graphs' own (h3_animation.c reads them from the disc's graphs).
+before these rules). The animations' lengths and key frames are the made
+graphs' own (h3_animation.c reads them from the game's graphs).
 
 - grenade: in the hand in update 1, let go on the third-person key frame
-  (update 8), the weapon back on the throw's last frame (37)  (AN-8, A-3, A-7)
-- melee: ready again at max(first-person, third-person - 1) frames  (AN-7, A-9)
+  (update 8), the weapon back on the throw's last frame (37)
+- melee: ready again at max(first-person, third-person - 1) frames
 - reload: usable at the first-person allow-interrupt frame or the
-  third-person reload's end, the earlier  (AN-6, A-8; h3_gameplay.c's reload)
+  third-person reload's end, the earlier  (h3_gameplay.c's reload)
 - switch: begins on Y's release; put-away, then in the hand, then ready
-  (25 / 24 updates)  (AN-9, A-10; player_control.c, units.c)
+  (25 / 24 updates)  (player_control.c, units.c)
 - seats: the exit animation from its frame 0, the unit let go on its last
-  frame  (AN-14, A-11)
-- movement: the move cycle's playback rate by speed (AN-1 table), crouching
-  at a full stick (AN-2), turning in place past 80 degrees (AN-3)
+  frame
+- movement: the move cycle's playback rate by speed (a measured table), crouching
+  at a full stick, turning in place past 80 degrees
 - poses: the upper body 60 degrees off the body running forward, the head
-  45 (AN-4, pose only)
-- hits: Spartans never flinch (AN-11)
-- AI: an AI biped moves at its move animation's own speed (AN-16)
+  45 (pose only)
+- hits: Spartans never flinch
+- AI: an AI biped moves at its move animation's own speed
 
 Logs: HALO_H3_ANIM_LOG=1 (2: also the AI's speeds).
 
@@ -106,12 +106,12 @@ boolean h3_anim_spec(void)
 
 /* (diagnosis) HALO_H3_ANIM_SKIP=a,b,...: these rules left off - throw,
 melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai,
-push (round 3: a round's push on a living biped, no turn or lift).
-Combined build, the Fable anim1/camp5 audit's A3: switch (stacks with
-h3_spec_player.c's W-13 gate: every switch 3-4 updates slow; A-1/A-5),
-cycles (the playback rate re-fires and skips frame events: A-2) and poses
+push (a bullet's push on a living biped, no turn or lift).
+Switch (stacks with
+h3_spec_player.c's switch gate: every switch 3-4 updates slow),
+cycles (the playback rate re-fires and skips frame events) and poses
 (never shown to do anything) are OFF by default; HALO_H3_ANIM_ON=a,b,...
-turns them on. The environment is read once (A-8) */
+turns them on. The environment is read once */
 #define AN_OFF_BY_DEFAULT "blend", "poses", "enterside"
 
 static boolean an_on(char const *rule)
@@ -130,8 +130,8 @@ static boolean an_on(char const *rule)
 	}
 	if (!h3_anim_spec() || (skip[0] && strstr(skip, rule)))
 		return FALSE;
-	/* (animation round 2: the groups OFF by default, each until its tests
-	pass on one committed binary - work notes, not the spec) */
+	/* (the groups OFF by default, each until its tests
+	pass on one build) */
 	{
 		static char const *const off_by_default[] = { AN_OFF_BY_DEFAULT };
 		size_t k;
@@ -169,7 +169,7 @@ static struct animation const *an_animation(long graph_index, short animation_in
 
 /* ---------- the unit's animations by the engine's lookup (its stance:
 seat, weapon class, weapon type), h3_animation.c's graph made from the
-disc's */
+game's */
 
 static struct animation_graph_weapon_class *an_weapon_class(struct unit_datum *unit, struct animation_graph **graph_out)
 {
@@ -256,10 +256,10 @@ static int an_log(void)
 	return asked;
 }
 
-/* ---------- player weapon actions (spec h3/animation.md AN-6..AN-9,
-animation-gameplay.md A-3, A-7..A-10) */
+/* ---------- player weapon actions (reload, melee, grenade throw,
+weapon switch) */
 
-/* spec h3/animation-gameplay.md A-3, animation.md AN-8: on a Halo 3 level
+/* on a Halo 3 level
 the grenade is in the hand in update 1 and leaves it on the third-person
 throw's key frame (update 8, frame 8 of 38) - this engine made it in update
 2 and let go on the update before the key frame was shown (7) */
@@ -288,7 +288,7 @@ boolean h3_anim_throw_release(long unit_index)
 	return TRUE;
 }
 
-/* spec h3/animation.md AN-7, animation-gameplay.md A-9: the weapon is
+/* the weapon is
 ready again in update max(first-person strike frames, third-person strike
 frames - 1) - AR 30, magnum 29 -; this engine's player melee ran 3/4 of the
 first-person strike (AR 23). The strike's hit keeps its update (the ticks
@@ -322,7 +322,7 @@ void h3_anim_player_melee(long biped_index, long weapon_index, char *ticks, char
 			(long)game_time_get(), (unsigned long)biped_index, (int)first_person, (int)third_person, (int)ready, (int)hit);
 }
 
-/* spec h3/animation.md AN-6, animation-gameplay.md A-8: a reload lets the
+/* a reload lets the
 weapon fire at the first-person allow-interrupt frame (FIRE) or at the end
 of the holder's third-person reload, whichever comes first (AR/BR: frame 52
 and a 51-frame reload: 51; the magnum 47 of 51, sniper 55 of 73 ...) */
@@ -345,7 +345,7 @@ short h3_anim_reload_ready_cap(long weapon_index, short fire)
 	return fire;
 }
 
-/* spec h3/animation.md AN-9, animation-gameplay.md A-10: a switch puts the
+/* a switch puts the
 old weapon away (the stance's put_away, rifle 6 / pistol 5 frames) and the
 new one is in the hand when that ends; it fires once the new stance's ready
 (19 frames) is over: 25 updates rifle -> pistol, 24 pistol -> rifle from the
@@ -380,12 +380,12 @@ static long an_switch_find(long unit_index, boolean create)
 	return i;
 }
 
-/* spec h3/weapons.md W-13c, animation.md AN-9c: the put-away lasts 6
+/* the put-away lasts 6
 updates for an assault rifle, battle rifle, sniper rifle or shotgun being
 put away, 5 for the magnum or the rocket launcher (other weapons: the
-stance's own put_away, INFERRED); the new weapon's first round comes at the
+stance's own put_away, inferred); the new weapon's first round comes at the
 19-update ready's end plus its own wait - AR/BR 0, sniper 1, magnum 2,
-shotgun 3, rocket launcher 6 (others 0, INFERRED) */
+shotgun 3, rocket launcher 6 (others 0, inferred) */
 static boolean an_weapon_is(long weapon_index, char const *name)
 {
 	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
@@ -422,8 +422,8 @@ static short an_weapon_wait(long weapon_index)
 }
 
 /* (h3_spec_player.c) the switch's timing is this file's when its rule is
-on: h3_spec_player.c's W-13 gate (counted from the press) stands down, so
-the two do not add up (the Fable anim1/camp5 audit's A-1) */
+on: h3_spec_player.c's switch gate (counted from the press) stands down, so
+the two do not add up) */
 boolean h3_anim_switch_owns(void)
 {
 	return an_on("switch");
@@ -436,7 +436,7 @@ boolean h3_anim_switch_put_away(long unit_index)
 
 	if (!unit || !an_on("switch") || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE)
 		return FALSE;
-	/* (combined build, the Fable anim1/camp5 audit's A-5: a new level or a revert - time going back - forgets every
+	/* (a new level or a revert - time going back - forgets every
 	put-away, and one ending more than 60 ticks ahead is stale: it blocked switching until game time caught up) */
 	{
 		extern unsigned long halo_map_generation;
@@ -500,13 +500,13 @@ void h3_anim_switch_ready(long unit_index)
 			(int)frames, (int)(weapon->weapon.state_timer - frames));
 }
 
-/* spec h3/weapons.md W-15: picking a weapon up while holding two, RB held
+/* picking a weapon up while holding two, RB held
 by it: the swap happens in the 12th update after RB is first seen (the
 13th for the rocket launcher), the old weapon dropped with no put-away and
 the new one in the hand with its ready under way; its first round with RT
 held: battle rifle and SMG RB update + 31, shotgun + 35, rocket launcher +
 39 - the swap's update + 19 + a wait of 0 / 4 / 7 (sniper 2, magnum 3:
-INFERRED, W-13c's wait + 1 as the shotgun's and the rocket's). The
+inferred, the switch's wait + 1 as the shotgun's and the rocket's). The
 button's count is 1 in the update that first sees it (update 0): the swap
 needs it at 13 (14). Players on a Halo 3 level, rule "pickup". */
 #define AN_PICKUP_HELD 13
@@ -536,8 +536,8 @@ short h3_anim_swap_ticks_extra(long unit_index, short engine_ticks, short held)
 	{
 		for (k = 0; k < 4 && counts.unit[k] != 0; k++)
 			;
-		/* (all four in use: the one read longest ago - the Fable anim2
-		audit's L-5: by tick & 3 a held count could be taken in split screen) */
+		/* (all four in use: the one read longest ago -
+		by tick & 3 a held count could be taken in split screen) */
 		if (k == 4)
 		{
 			int j;
@@ -591,7 +591,7 @@ void h3_anim_pickup_swapped(long unit_index, long weapon_index)
 			an_short_name(weapon->definition_index), (int)weapon->weapon.state_timer);
 }
 
-/* (player_control.c, each read of a pad) spec h3/animation.md AN-9: the
+/* (player_control.c, each read of a pad) the
 switch begins in the first update that sees Y released, not on the press:
 TRUE and *rotate (Y just let go) on a Halo 3 level, FALSE where this
 engine's press rule stays */
@@ -833,10 +833,10 @@ static void an_script_update(void)
 	}
 }
 
-/* ---------- turning in place (spec h3/animation.md AN-3) */
+/* ---------- turning in place */
 
 /* (bipeds.c, a standing biped's turn) the legs stay put while the aim
-swings until aim - facing exceeds 80 degrees (the disc's Spartan
+swings until aim - facing exceeds 80 degrees (the game's Spartan
 "stationary turning threshold"; this engine's made biped turned past 60),
 then the 8-frame turn (90 degrees, 11.25 an update) plays. Players only
 (measured on the Spartan); exact-facing turns keep the engine's. */
@@ -850,7 +850,7 @@ boolean h3_anim_turn_threshold(long biped_index, real *cosine_threshold)
 	return TRUE;
 }
 
-/* ---------- AI movement (spec h3/animation.md AN-16) */
+/* ---------- AI movement */
 
 /* an animation's own speed, wu/s at a frame an update: the root motion its
 frame info carries (dx, dy a frame), over its frames; 0 none */
@@ -869,7 +869,7 @@ static real an_root_speed(long graph_index, short animation_index)
 
 	if (!animation || animation->frame_count <= 0)
 		return 0.0f;
-	/* (combined build, the Fable anim1/camp5 audit's A-6: forgotten on a new level, whose made graphs may reuse the
+	/* (forgotten on a new level, whose made graphs may reuse the
 	tag indices) */
 	{
 		extern unsigned long halo_map_generation;
@@ -900,13 +900,13 @@ static real an_root_speed(long graph_index, short animation_index)
 
 /* (bipeds.c, an AI biped on this engine's player physics - Halo 3's made
 characters) the AI's speed is its move animation's own, at playback rate 1
-(AN-16: ODST run 1.59, Brute 1.64, Grunt var1 0.90 / var0 0.63, Grunt flee
+(measured: ODST run 1.59, Brute 1.64, Grunt var1 0.90 / var0 0.63, Grunt flee
 run 1.74, Arbiter 2.08 ...): the playing move cycle's root motion (its
 variation's), else the stance's move animation for the way the throttle
 points. This engine moved them at the player's 2.25 / 2.0. Players keep
-theirs (AN-1). */
+theirs. */
 /* (the move length at which an AI takes its situation's median speed:
-INFERRED, tuned so the moving medians match AN-16c's) */
+inferred, tuned so the moving medians match the measured ones) */
 #ifndef AN_MOVE_TYPICAL
 #define AN_MOVE_TYPICAL 3.0f
 #endif
@@ -923,8 +923,8 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 
 	if (!unit || unit->unit.player_index != NONE)
 		return;
-	/* (animation round 3: a Grunt backing off (G-13) or running kamikaze
-	(G-14) moves at the speed h3_spec_ai3.c set for it this update) */
+	/* (a Grunt backing off or running kamikaze
+	moves at the speed h3_spec_ai3.c set for it this update) */
 	{
 		boolean h3_ai3_move_speed(long unit_index, real *speed);
 		real own;
@@ -938,16 +938,16 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	}
 	if (!an_on("ai"))
 		return;
-	/* (the environment read once: the Fable anim2 audit's L-4) */
+	/* (the environment read once) */
 	if (walk_old < 0)
 	{
 		walk_old = getenv("HALO_H3_ANIM_AI_WALK_OLD") && atoi(getenv("HALO_H3_ANIM_AI_WALK_OLD"));
 		situation = !(getenv("HALO_H3_ANIM_AI_SITUATION") && !atoi(getenv("HALO_H3_ANIM_AI_SITUATION")));
 		cap = !(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP")));
 	}
-	/* (combined build, the Fable anim1/camp5 audit's A-3: the engine's calm walk - the alert-seat 0.512 - and any
+	/* (the engine's calm walk - the alert-seat 0.512 - and any
 	speed during a cinematic or a scripted move stay the engine's; the rule sets the run's speed only.
-	HALO_H3_ANIM_AI_WALK_OLD=1: as round 1, every move at its cycle's speed) */
+	HALO_H3_ANIM_AI_WALK_OLD=1: every move at its cycle's speed) */
 	if (!walk_old)
 	{
 		extern boolean cinematic_in_progress(void);
@@ -974,25 +974,25 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 		return;
 	*forward_speed = speed;
 	*sideways_speed = speed;
-	/* (round 2) spec h3/animation.md AN-16c: the speed is the AI's own choice
+	/* the speed is the AI's own choice
 	by what it is doing, the animation follows (an_cycle_rate). This engine's
-	actors move at a fixed top speed; round 2 set it to the situation's
-	median - a hard cap (the Fable anim2 audit's L-2: a fighting Grunt never
-	past 0.52, spec p90 1.13). Round 3: the speed is chosen per move from the
-	situation's measured spread (median, p10-p90): AN-16c's one stated rule is
+	actors move at a fixed top speed; a fixed cap at the situation's
+	median was too slow (a fighting Grunt never went
+	past 0.52, where the original reaches p90 1.13). So the speed is chosen per move from the
+	situation's measured spread (median, p10-p90): the one stated rule is
 	that a short move is slower ("walks ~0.9 wu/s when the move is short") -
 	so the median at a move of AN_MOVE_TYPICAL wu, scaled by the square root
 	of the move's length (the path's original distance), held within the
-	situation's p10-p90 (INFERRED: the spread is the spec's, the length rule
+	situation's p10-p90 (inferred: the spread is measured, the length rule
 	a reading of it). Situations: Grunt fighting 0.52 (0.23-1.13),
 	repositioning 0.81 (0.32-1.02), fleeing 1.75 (1.05-2.18); Jackal fighting
 	0.40 (0.03-0.71), patrol 0.53 (0.27-0.61); Brute fighting or not
-	berserk 1.15 (0.15-1.94, armoured; the spec gives no other Brute speed
-	but the shield-less cycle "seen at 0.2-1.5": the same spread, INFERRED);
+	berserk 1.15 (0.15-1.94, armoured; no other Brute speed was measured
+	but the shield-less cycle "seen at 0.2-1.5": the same spread, inferred);
 	ODST/Marine running to a position 1.61 (1.48-1.79), regrouping 1.59
-	(0.90-1.76); others their cycle's own (round 1). Replaces the combined
-	build's STAND-IN Grunt/Jackal caps. HALO_H3_ANIM_AI_SITUATION=0: round 1's
-	cycle speeds with those caps; HALO_H3_ANIM_AI_MEDIAN=1: round 2's medians */
+	(0.90-1.76); others their cycle's own. Replaces the fixed
+	Grunt/Jackal caps. HALO_H3_ANIM_AI_SITUATION=0: the plain
+	cycle speeds with those caps; HALO_H3_ANIM_AI_MEDIAN=1: the fixed medians */
 	if (situation)
 	{
 		struct actor_datum *actor = unit->unit.actor_index != NONE ? actor_try_and_get(unit->unit.actor_index) : NULL;
@@ -1022,8 +1022,8 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 		}
 		else if (kind == AN_KIND_BRUTE && !(actor && actor->emotions.berserk))
 		{
-			/* (spec round 4, AN-16d: armoured fighting 1.0-1.4, p90 1.9; not fighting -
-			searching - median 1.1-1.35, p90 1.6-1.9; p10 not given: round 3's 0.15) */
+			/* (measured: armoured fighting 1.0-1.4, p90 1.9; not fighting -
+			searching - median 1.1-1.35, p90 1.6-1.9; p10 not measured: 0.15 kept) */
 			if (fighting)
 				median = 1.2f, low = 0.15f, high = 1.9f;
 			else
@@ -1050,7 +1050,7 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	}
 	else if (cap)
 	{
-		/* (combined build, the Fable anim1/camp5 audit's A-4, STAND-IN: Grunt 0.90 / 0.65, Jackal 0.78) */
+		/* (stand-in caps: Grunt 0.90 / 0.65, Jackal 0.78) */
 		char const *name = an_short_name(unit->definition_index);
 
 		if (strstr(name, "grunt"))
@@ -1072,35 +1072,35 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	}
 }
 
-/* ---------- a round's push on a living biped (animation round 3, the
-Fable anim2 audit's H-1)
+/* ---------- a bullet's push on a living biped
+(no turn, no lift)
 
 (damage.c object_damage_aftermath, before biped_accelerate) Halo CE's
 bullets carry no instantaneous acceleration, so only blasts ever reached
 bipeds.c's biped_accelerate, which turns a living biped to face along the
 push and marks it airborne and slipping (a thrown body). Halo 3's damage
-effects made from the disc carry their own acceleration on rounds and
+effects made from the game data carry their own acceleration on rounds and
 melee too: every AR round turned its living target to face along the
 round's travel ("from behind"), lifted it off the ground (its next death
 an airborne one), and a Brute shot in the chest turned its back and walked
 away; the Chief's body snapped round on every AI hit. Halo 3's living units
-are not turned or lifted by a round (spec h3/animation.md AN-29: a soft
+are not turned or lifted by a round (the original: a soft
 overlay or a hard ping in place, the direction word the side the round came
-from; J-8: a stopped round no stagger). So on a Halo 3 level a living
+from; a stopped round makes no stagger). So on a Halo 3 level a living
 biped hit by anything but a blast keeps its facing and its footing: it gets
 only the push's velocity (the engine's living halving kept; the ground
 physics then brakes it at its own acceleration). The round that kills it
-too: its death is AN-30's s_kill where it stands, not thrown airborne
+too: its death is the s_kill where it stands, not thrown airborne
 (the dead bit is already set when the push comes; the body gets the
 engine's full dead push, no spin). Blasts, bodies already dying and other
 levels keep biped_accelerate. Rule group "push" (HALO_H3_ANIM_SKIP=push:
-the old turn and lift). Halo 2 mode's made damage effects carry the disc's
+the old turn and lift). Halo 2 mode's made damage effects carry the game's
 acceleration as well (h2_weapons.c); it is not touched here. */
-/* (build round 5, the Fable Milestone B audit: "the push rule covers every direct hit, not only bullets" - a rocket's or
-a brute shot grenade's direct impact, a player's melee. AN-31 measured rounds only (AR, BR, magnum, SMG, spike rifle,
+/* (round hits only: otherwise the rule would cover every direct hit - a rocket's or
+a brute shot grenade's direct impact, a player's melee. Only rounds were measured (AR, BR, magnum, SMG, spike rifle,
 plasma pistol, shotgun, sniper, beam rifle): the rule now takes the round categories alone - bullet, sniper, mounted
 weapon, plasma, needle, shotgun (the damage effect's own category); every other direct hit keeps the engine's push.
-HALO_H3_ANIM_PUSH_ALL=1: round 3's every direct hit) */
+HALO_H3_ANIM_PUSH_ALL=1: every direct hit) */
 static boolean an_push_is_round(long definition_index)
 {
 	static int all = -1;
@@ -1130,7 +1130,7 @@ boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, long 
 	if (!biped || biped->object.type != _object_type_biped)
 		return FALSE;
 	/* (a body already dying - a corpse shot - keeps the engine's push; the
-	round that kills it is still a round: AN-30's bullet deaths play
+	round that kills it is still a round: its bullet deaths play
 	s_kill:<side> where the unit stands - not thrown airborne, not turned -
 	with the round's full push on the body, as the engine's dead push) */
 	dead = TEST_FLAG(biped->object.damage_flags, _object_dead_bit) != 0;
@@ -1139,9 +1139,9 @@ boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, long 
 		return FALSE;
 	if (TEST_FLAG(unit_definition_get(biped->definition_index)->unit.flags, _unit_is_special_bit))
 		return TRUE;
-	/* (spec round 4, AN-31: bullets do not push, turn or lift a living biped
-	at all - 0.00 wu/s along the round on 167 hits, 11 weapons; round 3 kept
-	the push's velocity: no more. The round that kills it keeps the engine's
+	/* (measured: bullets do not push, turn or lift a living biped
+	at all - 0.00 wu/s along the round on 167 hits, 11 weapons; so not even
+	the push's velocity is kept. The round that kills it keeps the engine's
 	dead push on the body) */
 	scale = dead ? 1.0f : 0.0f;
 	biped->object.translational_velocity.i += acceleration->i * scale;
@@ -1159,8 +1159,8 @@ boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, long 
 	return TRUE;
 }
 
-/* ---------- hit reactions and deaths per character (spec h3/animation.md
-AN-11c, AN-29, AN-30; ai-jackal.md J-9, ai-hunter.md H-7, ai-elite.md EL-5) */
+/* ---------- hit reactions and deaths per character (Grunt, Jackal,
+Brute, Hunter, Elite, human, Spartan) */
 
 /* the last hit of each unit (units.c unit_damage_aftermath, before its ping):
 blast or not, its owner, when */
@@ -1175,18 +1175,18 @@ static struct
 } an_hits;
 
 /* each biped's facing as the tick began (h3_anim_update, before the objects'
-update): the hit's side is read against it. (Round 2 found nearly every hit
-read "from behind" and blamed a hard ping's or a death's alignment earlier
-in the tick; the Fable anim2 audit's H-1 found the cause: every Halo 3 round
+update): the hit's side is read against it. (Nearly every hit once
+read "from behind", seemingly from a hard ping's or a death's alignment earlier
+in the tick; the real cause: every Halo 3 round
 turned its target to face along it in bipeds.c's biped_accelerate - fixed at
-the source in round 3, h3_anim_bullet_push. What is left for this rule: a
+the source by h3_anim_bullet_push. What is left for this rule: a
 second hit in one tick after a hard ping's or a death's alignment.) */
 static struct
 {
 	long unit[AN_UNITS];
 	long tick[AN_UNITS];
 	real_vector2d forward[AN_UNITS];
-	/* (build round 5) the snapshot of the tick before (the facing one update earlier) and its tick */
+	/* the snapshot of the tick before (the facing one update earlier) and its tick */
 	long earlier_tick[AN_UNITS];
 	real_vector2d earlier[AN_UNITS];
 } an_facings;
@@ -1216,7 +1216,7 @@ static void an_facings_update(void)
 	}
 }
 
-/* (h3_spec_ai3.c, spec round 4 J-8d) the unit's facing in the update before
+/* (h3_spec_ai3.c, a Jackal's turn) the unit's facing in the update before
 this one's objects moved: FALSE when not known */
 boolean h3_anim_facing_before(long unit_index, real *i, real *j)
 {
@@ -1229,7 +1229,7 @@ boolean h3_anim_facing_before(long unit_index, real *i, real *j)
 	return TRUE;
 }
 
-/* (h3_spec_ai3.c, build round 5) the unit's facing one update earlier than h3_anim_facing_before's: as the tick before
+/* (h3_spec_ai3.c) the unit's facing one update earlier than h3_anim_facing_before's: as the tick before
 this one began; FALSE when not known */
 boolean h3_anim_facing_earlier(long unit_index, real *i, real *j)
 {
@@ -1266,7 +1266,7 @@ void h3_anim_hit_note(long unit_index, unsigned long damage_flags, long owner_in
 	an_hits.unit[slot] = unit_index;
 	an_hits.tick[slot] = (long)game_time_get();
 	an_hits.area[slot] = TEST_FLAG(damage_flags, 0) != 0 /* (damage.h _damage_area_of_effect_bit) */ &&
-		!__extension__ ({ boolean h3_phys_in_not_blast(void); h3_phys_in_not_blast(); }); /* (physics round 10, audit L-e: a melee blow or a ram is no blast death) */
+		!__extension__ ({ boolean h3_phys_in_not_blast(void); h3_phys_in_not_blast(); }); /* (a melee blow or a ram is no blast death) */
 	an_hits.owner[slot] = owner_index;
 	an_hits.shield[slot] = shield_damage;
 	an_hits.body[slot] = body_damage;
@@ -1290,7 +1290,7 @@ static boolean an_hit_is_blast(long unit_index)
 	return an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get() && an_hits.area[slot];
 }
 
-/* (builder round 7, h3_spec_physics.c's deaths by side) this update's hit on the unit was a blast */
+/* (h3_spec_physics.c's deaths by side) this update's hit on the unit was a blast */
 boolean h3_anim_hit_was_blast(long unit_index)
 {
 	return an_hit_is_blast(unit_index);
@@ -1325,17 +1325,17 @@ static int an_kind(struct unit_datum *unit)
 
 /* (units.c unit_ping_animation, after the engine chose: ping, hard_ping,
 direction 0 front 1 left 2 right 3 back)
-- AN-29 (aimed AR rounds): the Grunt plays a soft overlay on every hit and a
+- aimed AR rounds: the Grunt plays a soft overlay on every hit and a
   hard one on a heavier round (carbine 0.40 of its body; AR 0.30 soft): hard
-  past 0.35 of its body in one hit (INFERRED, the measured edge lies between);
-  the Jackal a hard base reaction on every hit that reaches its body (J-9);
-  (round 4, AN-29d: the Grunt's edge is 1/3 of its maximum body);
-  the Brute, the ODST/Marine, the Elite and the Arbiter (EL-5), the Hunter on
-  its open sides (H-7) a soft overlay on every hit; the campaign Master Chief
-  soft on hits (AN-11c); the multiplayer Spartan none (AN-11), an Elite player
-  soft. A blast that does not kill keeps the engine's choice (AN-17: airborne
+  past 0.35 of its body in one hit (inferred, the measured edge lies between);
+  the Jackal a hard base reaction on every hit that reaches its body;
+  (measured later: the Grunt's edge is 1/3 of its maximum body);
+  the Brute, the ODST/Marine, the Elite and the Arbiter, the Hunter on
+  its open sides a soft overlay on every hit; the campaign Master Chief
+  soft on hits; the multiplayer Spartan none, an Elite player
+  soft. A blast that does not kill keeps the engine's choice (airborne
   or a hard ping);
-- AN-30: a Grunt killed from behind plays the right-side death (it has no
+- a Grunt killed from behind plays the right-side death (it has no
   back death).
 Rule groups "reactions" and "deaths". */
 void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean *hard_ping, short *damage_direction)
@@ -1348,10 +1348,10 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 		return;
 	kind = an_kind(unit);
 	/* (the side the round came from, against the facing the tick began
-	with: spec h3/animation.md AN-29 "direction word = side the round came
+	with: the original's "direction word = side the round came
 	from") */
 	/* (not in multiplayer: the engine's own read - its head-shot kill
-	falling left, units.c - stands there; the Fable anim2 audit's L-3) */
+	falling left, units.c - stands there) */
 	if (an_on("sides") && !game_engine_running())
 	{
 		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
@@ -1376,12 +1376,12 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 	}
 	if (killed)
 	{
-		/* (AN-30, AN-17: a blast death is a hard kill - h_kill, then airborne_dead / landing_dead where the seat has them) */
+		/* (a blast death is a hard kill - h_kill, then airborne_dead / landing_dead where the seat has them) */
 		if (an_on("deaths") && an_hit_is_blast(unit_index) && unit->unit.player_index == NONE)
 			*hard_ping = TRUE;
 		/* (only a kill with a real direction across the ground: a script's
-		kill, a fall or a kill volume reads "behind" with none - the Fable
-		anim2 audit's M-5 - and keeps the engine's choice) */
+		kill, a fall or a kill volume reads "behind" with none -
+		and keeps the engine's choice) */
 		if (an_on("deaths") && kind == AN_KIND_GRUNT && *damage_direction == 3 && an_hit_has_direction(unit_index))
 		{
 			*damage_direction = 2;
@@ -1411,7 +1411,7 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 	{
 	case AN_KIND_GRUNT:
 		*ping = body > 0.0f || shield > 0.0f;
-		/* (spec round 4, AN-29d: from one third of its maximum body; round 2 used 0.35, INFERRED) */
+		/* (from one third of its maximum body, measured; 0.35 before, inferred) */
 		*hard_ping = body >= 0.333f;
 		break;
 	case AN_KIND_JACKAL:
@@ -1437,11 +1437,11 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 			an_short_name(unit->definition_index), body, shield, (int)*damage_direction, *hard_ping ? "hard" : *ping ? "soft" : "none");
 }
 
-/* ---------- hits (spec h3/animation.md AN-11) */
+/* ---------- hits */
 
 /* a Spartan (a player's unit, a multiplayer bot's, the masterchief/
 Spartan bipeds) plays no soft or hard ping when hit and not killed - 24
-assault-rifle hits and blasts on a Spartan, none; the disc's Spartan ping
+assault-rifle hits and blasts on a Spartan, none; the game's Spartan ping
 thresholds are 0 (none). This engine pinged it on any damage (a hard ping
 replaces the base: it cut a throw or a melee). Deaths keep theirs. */
 boolean h3_anim_no_flinch(long unit_index)
@@ -1451,7 +1451,7 @@ boolean h3_anim_no_flinch(long unit_index)
 
 	if (!unit || !an_on("flinch"))
 		return FALSE;
-	/* (round 2, spec h3/animation.md AN-11c: only the multiplayer Spartan;
+	/* (only the multiplayer Spartan never flinches;
 	the campaign Master Chief and an Elite player flinch - h3_anim_ping_rules) */
 	if (an_on("reactions"))
 		return game_engine_running() && an_kind(unit) == AN_KIND_SPARTAN;
@@ -1461,11 +1461,11 @@ boolean h3_anim_no_flinch(long unit_index)
 	return name && (strstr(name, "spartan") || strstr(name, "masterchief") || strstr(name, "cyborg"));
 }
 
-/* ---------- aim and look poses (spec h3/animation.md AN-4) */
+/* ---------- aim and look poses */
 
 /* (units.c, as the pose is made: angles in radians, relative to the body -
 the head's relative to the upper body's aim) the Spartan's upper body aims
-at most 60 degrees off the body while running forward (the disc's
+at most 60 degrees off the body while running forward (the game's
 base60movefrontrifle screen; 90 standing, the graph's own), the head looks
 at most 45 degrees (yaw and pitch, measured clamp 0.785 rad; this engine's
 graph screen gave 90). The pose only: the unit's aim, the view and the
@@ -1485,12 +1485,12 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 
 	if (head)
 	{
-		/* (round 2, spec h3/animation.md AN-4c: the head's 45 deg is relative to
+		/* (the head's 45 deg is relative to
 		the body, the aim's reference - the engine's head angles are relative to
 		the upper body's aim as drawn (units.c takes the drawn aim off the look),
 		so the aim's yaw (this unit's upper-body call just before) is added,
-		clamped, and taken off again. Build round 5: the pitch the same way - it
-		was clamped against the aim, not the body) */
+		clamped, and taken off again. The pitch the same way - it
+		was once clamped against the aim, not the body) */
 		base = aim_unit == unit_index ? aim_yaw : 0.0f;
 		base_pitch = aim_unit == unit_index ? aim_pitch : 0.0f;
 		*yaw = PIN(*yaw + base, -0.7853982f, 0.7853982f) - base;
@@ -1515,8 +1515,8 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 	}
 }
 
-/* ---------- vehicle seats (spec h3/animation.md AN-13..AN-15,
-animation-gameplay.md A-11) */
+/* ---------- vehicle seats (enter side, exit timing)
+*/
 
 /* the units' animation states of the last tick (by the object's absolute
 index) */
@@ -1528,11 +1528,11 @@ static struct
 	unsigned long generation;
 } an_units;
 
-/* spec h3/animation.md AN-15c/AN-15d: "enter" or "enter_a" by the side the
+/* "enter" or "enter_a" by the side the
 unit stands on - the Ghost from its left plays enter_a, from its right enter;
 the Mongoose, Scorpion and Wraith drivers and the Mauler gunner seat from the
 left enter, from the right enter_a; the Mauler driver from behind enter_a
-(build round 5: AN-15d's table). Other seats keep the engine's. The side: where the unit stood the
+(as measured). Other seats keep the engine's. The side: where the unit stood the
 update before it was attached, against the vehicle's facing. Rule "enterside" */
 static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d const *before)
 {
@@ -1552,10 +1552,10 @@ static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d
 	dy = before->y - vehicle->object.position.y;
 	side = vehicle->object.forward.i * dy - vehicle->object.forward.j * dx;    /* (> 0: on its left) */
 	ahead = vehicle->object.forward.i * dx + vehicle->object.forward.j * dy;
-	/* (build round 5, spec h3/animation.md AN-15d: by the side alone on every seat that has both, which side gets
+	/* (by the side alone on every seat that has both, which side gets
 	enter_a the seat's own - Ghost driver enter_a from its left; Mongoose, Scorpion and Wraith drivers and the Prowler
-	gunner enter_a from their right; the Prowler driver from behind enter_a. Round 4's "Mongoose always enter_a" was
-	round 1's board with no side) */
+	gunner enter_a from their right; the Prowler driver from behind enter_a. "Mongoose always enter_a" was
+	wrong: a reading with no side) */
 	if ((seat = strstr(animation->name, "ghost_d:")) != NULL)
 		use_a = side > 0.0f;
 	else if ((seat = strstr(animation->name, "mauler_g:")) != NULL || (seat = strstr(animation->name, "mongoose_d:")) != NULL ||
@@ -1604,12 +1604,12 @@ static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d
 	}
 }
 
-/* AN-14: the seat's exit animation starts in update 0 and the unit is let
+/* the seat's exit animation starts in update 0 and the unit is let
 go on its last frame, exit frames - 1 updates later (Warthog driver 26
 frames: update 25). This engine showed the exit's frame 1 after update 0
 and let go a frame early (update 24): an exit just begun starts again at
 its frame 0. (The enter needs nothing: attached in the update of the
-press's action, the seat idle frames - 1 updates later, as AN-13.) */
+press's action, the seat idle frames - 1 updates later, as measured.) */
 static void an_seats_update(void)
 {
 	extern unsigned long halo_map_generation;
@@ -1642,18 +1642,18 @@ static void an_seats_update(void)
 	}
 }
 
-/* ---------- movement cycles: playback rate and the walk/run blend (spec
-h3/animation.md AN-1, AN-1c, AN-2, AN-16c)
+/* ---------- movement cycles: playback rate and the walk/run blend
+(player and AI)
 
 One playback rate drives the move cycle (and the walk cycle blended in):
-- the player forward by AN-1's table (speed -> rate, walk share), sideways
-  and back by AN-1c's (right / left / back), crouched 0.90 wu/s at 1.10;
-- an AI (AN-16c): rate = its speed over the cycle's own (down to 0.25, at
+- the player forward by a measured table (speed -> rate, walk share), sideways
+  and back by its own (right / left / back), crouched 0.90 wu/s at 1.10;
+- an AI: rate = its speed over the cycle's own (down to 0.25, at
   most 1.0 - an AI faster than its cycle keeps rate 1), the walk share 1 at
   a slow speed, ~0.3 at 0.8-1.0 wu/s, ~0.05 at 1.4.
-Round 1 set the frame each update from a running phase, so a frame was
+Setting the frame each update from a running phase meant a frame was
 entered several updates in a row at a slow walk (its footstep sounded each
-time) and skipped at rates over 1 (the Fable anim1/camp5 audit's A-2). Now
+time) and skipped at rates over 1. Now
 the engine's own update steps the cycle by the whole frames the phase
 crossed in the update - 0, 1 or 2 (units.c unit_animation_update) - so each
 frame's events come once, none lost, and a wrap draws once. Rule "cycles";
@@ -1674,7 +1674,7 @@ static struct an_curve const an_left[] = { { 0.0f, 0.25f, 1.0f }, { 0.13f, 0.25f
 	{ 0.92f, 0.79f, 0.42f }, { 1.45f, 0.95f, 0.10f }, { 1.97f, 1.01f, 0.0f } };
 static struct an_curve const an_back[] = { { 0.0f, 0.25f, 0.98f }, { 0.13f, 0.25f, 0.98f }, { 0.27f, 0.31f, 0.84f }, { 0.66f, 0.61f, 0.48f },
 	{ 0.93f, 0.76f, 0.30f }, { 1.46f, 0.95f, 0.06f }, { 1.99f, 1.05f, 0.0f } };
-/* (builder round 7, spec h3/physics.md P-7: walk share and rate exact per
+/* (walk share and rate exact per
 stick step - forward, back, right; left taken as right's mirror (only right
 measured); switch "steps", h3_spec_physics.c) */
 static struct an_curve const an_p7_forward[] = { { 0.0f, 0.25f, 1.0f }, { 0.146f, 0.250f, 0.995f }, { 0.299f, 0.298f, 0.860f },
@@ -1687,7 +1687,7 @@ static struct an_curve const an_p7_side[] = { { 0.0f, 0.25f, 1.0f }, { 0.133f, 0
 	{ 0.666f, 0.677f, 0.645f }, { 0.933f, 0.801f, 0.398f }, { 1.466f, 0.959f, 0.082f }, { 2.000f, 1.050f, 0.0f } };
 boolean h3_phys_steps(void);
 
-/* (AN-16c's AI share; the rate is speed over the cycle's own) */
+/* (the AI's share; the rate is speed over the cycle's own) */
 static struct an_curve const an_ai[] = { { 0.0f, 0.0f, 1.0f }, { 0.6f, 0.0f, 1.0f }, { 0.9f, 0.0f, 0.3f }, { 1.4f, 0.0f, 0.05f }, { 1.6f, 0.0f, 0.0f } };
 
 static void an_curve_at(struct an_curve const *curve, int count, real speed, real *rate, real *walk)
@@ -1799,12 +1799,12 @@ short h3_anim_base_steps(long unit_index, struct animation_state const *state)
 
 	if (!(unit = unit_try_and_get(unit_index)) || state != &unit->object.animation.state)
 		return 1;
-	/* spec h3/animation.md AN-30: an AI's death animation plays to its last
+	/* an AI's death animation plays to its last
 	frame (frames - 1 updates) and holds it - no relaxation pose. This engine's
 	finished death (its "ignore translation" mark) steps on each update and is
 	put back a frame - the frame before the last, held. Here a finished AI
 	death is put on its last frame and not stepped again. Rule "deaths" (AI
-	only: the player's Spartan hands over to its relaxation pose, AN-12). */
+	only: the player's Spartan hands over to its relaxation pose). */
 	if (unit->unit.player_index == NONE && unit->unit.animation.state == _unit_state_dying &&
 		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) &&
 		TEST_FLAG(unit->unit.animation.flags, _unit_animation_ignore_translation_bit) && an_on("deaths"))
@@ -1822,7 +1822,7 @@ short h3_anim_base_steps(long unit_index, struct animation_state const *state)
 					platform_log("h3 anim %ld: unit %lx holds its death's last frame %d", (long)game_time_get(), (unsigned long)unit_index,
 						(int)animation->frame_count - 1);
 			}
-			/* (the Fable anim2 audit's M-6: the engine's finished death runs
+			/* (the engine's finished death runs
 			units.c's finish every update - a destroyed-after-dying unit
 			destroyed once at rest or on the ground, a biped's limp body
 			started again after a later blast stopped it. The hold skips the
@@ -1982,8 +1982,8 @@ void h3_anim_blend_walk(long unit_index, struct real_orientation *node_orientati
 }
 
 
-/* ---------- the probe's tracking aim (tests only; animation round 3, the
-Fable anim2 audit's corrections 9-10): "@equip an track NAME TICKS [DZ]"
+/* ---------- the probe's tracking aim (tests only):
+"@equip an track NAME TICKS [DZ]"
 turns the first local player each game tick, for TICKS ticks, to the
 nearest living biped whose tag name holds NAME (its bounding sphere's
 centre, DZ wu higher), and logs every 15 ticks whether the line from the
@@ -2133,7 +2133,7 @@ static void an_behind(char const *name, real d, real side)
 		side > 0.0f ? "behind" : "in front of", atan2f(fy, fx) * 57.29578f);
 }
 
-/* (tests, build round 5) "bring NAME TARGET D": the living biped nearest the player whose tag name holds NAME put D wu in
+/* (tests) "bring NAME TARGET D": the living biped nearest the player whose tag name holds NAME put D wu in
 front of the one whose name holds TARGET, facing it (an ally beside a Brute for the blow's test) */
 static void an_bring(char const *name, char const *target_name, real d)
 {
@@ -2259,7 +2259,7 @@ boolean h3_anim_test_command(char const *command)
 	}
 	if (!strncmp(command, "heal ", 5))
 	{
-		/* (tests, build round 5) "heal NAME": every living biped whose tag name holds NAME back to full body and shield
+		/* (tests) "heal NAME": every living biped whose tag name holds NAME back to full body and shield
 		(a long arm-shield sample from one pair of Jackals) */
 		char name[48] = "";
 		struct object_iterator iterator;
@@ -2282,7 +2282,7 @@ boolean h3_anim_test_command(char const *command)
 	}
 	if (!strncmp(command, "at ", 3))
 	{
-		/* (tests, build round 5) "at NAME D ANGLE": the player put D wu from the biped NAME at ANGLE degrees off its
+		/* (tests) "at NAME D ANGLE": the player put D wu from the biped NAME at ANGLE degrees off its
 		facing (+ its left, 0 in front, 180 behind), facing it */
 		char name[48] = "";
 		float d = 3.0f, angle = 0.0f;

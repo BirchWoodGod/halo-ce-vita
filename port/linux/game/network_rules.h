@@ -296,6 +296,14 @@ the effects as a 16-bit value (0 stock to 6; 6 leaves each machine its own playe
 #define NETWORK_RULES_SHIELD_EFFECTS_SIZE 12
 #define NETWORK_RULES_SHIELD_EFFECTS_MAXIMUM 6
 
+/* OpenCE's shield look permission (message 113, from their network version
+46's 1.1.0c on, reliable, host to client, docs/opence-compat.md): the header,
+a 16-bit value (1: the host lets each player draw their own shield look, 0:
+the stock look) and 16 bits that are 0. A host that never sends it allows
+none */
+#define NETWORK_RULES_SHIELD_LOOK_KIND 113
+#define NETWORK_RULES_SHIELD_LOOK_SIZE 12
+
 /* how far (world units) past a static target's bounding sphere a host's
 event on another copy of one reaches, before an area effect's cutoff */
 #define NETWORK_RULES_STATIC_EVENT_REACH 2.0f
@@ -366,6 +374,11 @@ after them 0, not from a datagram. Returns whether to take it, and in
 *effects what it says. */
 int network_rules_shield_effects_read(uint8_t const *message, int size, int from_datagram, int maximum,
 	int *effects);
+/* checks the shield look permission from the host the same way: the size,
+the data type, kind 113, one entry, the value 0 or 1, the 16 bits after it
+0, not from a datagram. Returns whether to take it, and in *allowed what it
+says. */
+int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed);
 
 /* (a client) how far past a static target's bounding sphere the host's event
 on another copy of one reaches: NETWORK_RULES_STATIC_EVENT_REACH, and an area
@@ -843,6 +856,23 @@ void network_rules_lobby_budget_reset(struct network_rules_lobby_budget *budget)
 clock that wraps at 2^32) is in its budget, which it takes from: 0 if it
 is over it (the message to drop) */
 int network_rules_lobby_budget_take(struct network_rules_lobby_budget *budget, uint32_t now);
+
+/* ---------- a host's budget for a client machine's "ready" */
+
+/* a client says it is ready (loaded: the host's objects, please) once when
+it has loaded, and again no sooner than a second later while the objects
+have not all arrived (network_objects.c: CLIENT_READY_INTERVAL_TICKS,
+CLIENT_RETRY_TICKS). Each one makes its host send it the game's state
+again, so a host takes this many in a burst (asks that were sent apart and
+arrive together) and one more each second after it */
+#define NETWORK_RULES_READY_BURST 4
+#define NETWORK_RULES_READY_PER_SECOND 1
+
+/* whether a "ready" the machine sends at now (milliseconds, any clock that
+wraps at 2^32) is in its budget (a lobby budget's fields, reset the same
+way), which it takes from: 0 if it is over it (the message to drop; the
+client asks again by itself) */
+int network_rules_ready_budget_take(struct network_rules_lobby_budget *budget, uint32_t now);
 
 /* ---------- a host's limit on the machines of one address */
 

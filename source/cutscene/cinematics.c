@@ -59,6 +59,7 @@ symbols in this file:
 #include "ai/ai.h"
 #include "bitmaps/bitmaps.h"
 #include "bitmaps/bitmap_group.h"
+#include "cache/cache_files.h"
 #include "editor/editor_stubs.h"
 #include "game/game.h"
 #include "game/game_globals.h"
@@ -348,6 +349,81 @@ static real cinematic_title_fade_out_start(
 	return title->up_time;
 }
 
+/* port: (Stubbs) the picture a title shows: Stubbs's titles carry a bitmap
+reference, kept in the unused bytes at 0x50 (stubbs_mode.c); NONE for a
+title of text */
+static long cinematic_title_picture(
+	struct scenario_cutscene_title const *title)
+{
+	struct tag_reference reference;
+
+	if (!stubbs_mode_active())
+		return NONE;
+	memcpy(&reference, title->unused50, sizeof(reference));
+	if (reference.group_tag != BITMAP_GROUP_TAG || reference.index == NONE ||
+		tag_get_group_tag(reference.index) != BITMAP_GROUP_TAG)
+	{
+		return NONE;
+	}
+	return reference.index;
+}
+
+/* port: (Stubbs) a title's picture over the window: the first bitmap of
+its group at the window's height and 4:3 (Stubbs's screen), centered, the
+rest of a wider window black. Faded as the text is */
+static void cinematic_title_picture_draw(
+	long bitmap_group_index,
+	real fade_amount)
+{
+	struct bitmap_group *group = bitmap_group_get(bitmap_group_index);
+	struct bitmap_data *bitmap;
+	rectangle2d const *window = &render.camera.viewport_bounds;
+	struct dynamic_screen_vertex vertices[NUMBER_OF_POINTS_PER_RECTANGLE];
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+	pixel32 alpha;
+	real width, x0, x1;
+	short vertex_index;
+
+	if (!group || group->bitmaps.count < 1 || window->y1 <= window->y0)
+		return;
+	bitmap = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+	alpha = (pixel32)PIN(fast_ftol(fade_amount * 255.0f), 0, 255) << 24;
+	width = MIN((real)(window->y1 - window->y0) * 4.0f / 3.0f, (real)(window->x1 - window->x0));
+	x0 = (real)(window->x0 + window->x1) * 0.5f - width * 0.5f;
+	x1 = x0 + width;
+	if (x0 > (real)window->x0 + 0.5f)
+	{
+		rectangle2d bar = *window;
+
+		bar.x1 = (short)fast_ftol(x0);
+		draw_quad(&bar, alpha);
+		bar.x0 = (short)fast_ftol(x1);
+		bar.x1 = window->x1;
+		draw_quad(&bar, alpha);
+	}
+	for (vertex_index = 0; vertex_index < NUMBER_OF_POINTS_PER_RECTANGLE; vertex_index++)
+	{
+		real u = ((vertex_index + 1) & 2) ? 1.0f : 0.0f;
+		real v = vertex_index > 1 ? 1.0f : 0.0f;
+
+		vertices[vertex_index].position.x = u ? x1 : x0;
+		vertices[vertex_index].position.y = v ? (real)window->y1 : (real)window->y0;
+		vertices[vertex_index].texture_coordinates.u = u;
+		vertices[vertex_index].texture_coordinates.v = v;
+		vertices[vertex_index].color = alpha | 0x00FFFFFF;
+	}
+	csmemset(&parameters, 0, sizeof(parameters));
+	parameters.map_scale[0].i = parameters.map_scale[0].j =
+		parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+	parameters.meter_parameters = NULL;
+	parameters.point_sampled = FALSE;
+	parameters.framebuffer_blend_function = 0; /* alpha blend, as draw_quad */
+	parameters.map[0] = bitmap;
+	rasterizer_globals.current_lock_operation = _rasterizer_lock_cinematics;
+	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+	rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
+}
+
 /* port: whether a title holds on screen: in Stubbs mode one whose up time
 is 0 stays once faded in, until cinematic_clear_title moves its time on
 (stubbs_functions.c) */
@@ -476,6 +552,7 @@ void cinematic_render(
 			rectangle2d const *title_bounds;
 			long font_index;
 			long help_text_tag_index;
+			long picture_index;
 			real fade_amount;
 
 			active_title =
@@ -492,6 +569,25 @@ void cinematic_render(
 				&global_scenario_get()->cutscene_chapter_titles,
 				active_title->title_index,
 				struct scenario_cutscene_title);
+
+			/* port: (Stubbs) a picture instead of text, then its time as a
+			text title's */
+			picture_index = cinematic_title_picture(title);
+			if (picture_index != NONE)
+			{
+				if (!ui_widgets_active() && active_title->time >= 0)
+				{
+					real title_time = (real)active_title->time;
+
+					fade_amount = 1.0f;
+					if (title_time < title->fade_in_time)
+						fade_amount = title_time / title->fade_in_time;
+					else if (title_time > cinematic_title_fade_out_start(title) && title->fade_out_time > 0.0f)
+						fade_amount = 1.0f - (title_time - cinematic_title_fade_out_start(title)) / title->fade_out_time;
+					cinematic_title_picture_draw(picture_index, PIN(fade_amount, 0.0f, 1.0f));
+				}
+				goto picture_done;
+			}
 
 			help_text_tag_index =
 				global_scenario_get()->ingame_help_text.index;
@@ -606,6 +702,7 @@ void cinematic_render(
 				rasterizer_text_set_shadow_color(0);
 			}
 
+		picture_done:
 			if (cinematic_title_holding(title, active_title->time))
 			{
 				/* port: (Stubbs) up to the end of its fade in, no further */

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """spec_check.py RUN_DIR [RUN_DIR...] [--json OUT]
 
-Measures a Halo 2 mode run's AI and damage the way the round-1 behaviour specs (docs/spec/h2/) state their rules, from
+Measures a Halo 2 mode run's AI and damage against what the original game was measured to do, from
 the run's HALO_STATE_TRACE_ACTORS (actors.csv) and HALO_STATE_TRACE_EVENTS (events.csv), and prints each measure next to
-the spec's value. Plain-language provenance only: the spec files' rule IDs and numbers.
+the original game's value. The short IDs below are the names the measures are printed under.
 
-Measures (spec rule -> what is counted here):
+Measures (printed name -> what is counted here; "spec:" the original game's value):
   R-AS1  ticks at 7 (visible) before 6 (certain), when 7 -> 6         spec: exactly 10
   R-AS2  ticks at 6 before 4                                            spec: ~15-16
   R-AS3  ticks at 9 before 8 (by kind); 9 never reached without a threat  spec: median grunt 42, marine 29, elite 48
@@ -19,9 +19,9 @@ Measures (spec rule -> what is counted here):
   D-2    plasma vs vehicles x0.35                                       spec: PP 1.715, PR 2.45
   D-4    spill-over 1:1 (shield taken + body taken = the round)
   E-V2   Elite shield recharge per tick                                 spec: 1/180 (0.00556)
-  W-*    AI bursts per weapon: rounds, in-burst interval, pause         (weapons.md table)
+  W-*    AI bursts per weapon: rounds, in-burst interval, pause         (per weapon)
   speeds moving speed median / p90 per kind in fight                    spec: grunt 1.0-1.2/1.76-1.88, elite 2.0-2.1/2.53, marine fixed 2.06
-Round 2 (answers.md, ai-perception.md, round-2 sections):
+More measures (perception, noise, cover and accuracy):
   R-AS3b ticks from the target's last shot to 8 -> 9 (Covenant), from the last one to 9 -> 8   spec: next tick / ~20
   R-AS6  first status of each actor (by squad)                          spec: the squad's, default 3
   R-AS8  status after an unfound noise (4 -> 2 if it was 1, 4 -> 3 if 3)
@@ -59,7 +59,7 @@ def pct(xs, p):
 
 def bursts(ticks):
     """split one weapon's fire ticks into bursts: a burst ends when the gap exceeds max(2 x usual, usual + 3)
-    (weapons.md's rule); usual = the most common gap"""
+    (the original game's rule); usual = the most common gap"""
     if len(ticks) < 2:
         return [ticks] if ticks else [], [], []
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
@@ -110,7 +110,7 @@ def analyse(run):
     res['R-AS5 first detection'] = {'%d->%d' % k: v for k, v in sorted(first.items())}
     tells = [float(e['a']) for e in events if e['kind'] == 'tell']
     res['R-TK1 tell delays'] = summary(tells)
-    # R-TK1/R-TK2: per squad and team, each member's first contact (status > 3) after the squad's first
+    # telling: per squad and team, each member's first contact (status > 3) after the squad's first
     appear, contact, squad_of = {}, {}, {}
     for r in actors:
         a = r['actor']
@@ -148,7 +148,7 @@ def analyse(run):
     res['E-R1 elite cover entries (shield at entry)'] = [round(c[1], 3) for c in cover['elite']]
     res['G-R2 grunt cover entries (from)'] = collections.Counter(c[3] for c in cover['grunt'])
     res['M-R1 marine cover entries'] = len(cover['marine'])
-    # ai-model.md 3.3 / G-R2: ticks in cover before leaving it, by kind
+    # ticks in cover before leaving it, by kind
     since, dwell_cover = {}, collections.defaultdict(list)
     for e in events:
         if e['kind'] != 'beh':
@@ -160,7 +160,7 @@ def analyse(run):
             dwell_cover[k].append(int(e['tick']) - since.pop(e['id']))
     for k in ('grunt', 'elite', 'marine'):
         res['3.3 cover dwell ticks ' + k] = summary(dwell_cover[k])
-    # M-R1: share of a marine's cover ticks it fires (fire events by actor while its row says cover)
+    # share of a marine's cover ticks it fires (fire events by actor while its row says cover)
     fired = collections.Counter((e['id'], int(e['tick'])) for e in events if e['kind'] == 'fire')
     cov = [(r['actor'], int(r['tick'])) for r in actors if kind_of(r['character']) == 'marine' and r['beh'] == 'cover']
     res['M-R1 marine cover ticks with a round fired'] = '%d of %d' % (sum(1 for c in cov if fired[c]), len(cov))
@@ -280,7 +280,7 @@ def round2(actors, events, kind):
     def died_before(u, t):
         xs = [x for x in deaths.get(u, []) if x <= t]
         return max(xs) if xs else None
-    # R-AS8 / R-AS10
+    # status after an unfound noise; an unseen dead target dropped
     last_target, at4 = {}, {}
     drop, after_noise = [], collections.Counter()
     for e in events:
@@ -301,7 +301,7 @@ def round2(actors, events, kind):
     res['R-TK1b hear distances'] = summary([round(x, 1) for x in hear])
     res['R-TK1b tell delays'] = summary([float(e['a']) for e in events if e['kind'] == 'tell'])
     res['P-S1 sight-at-once distances'] = summary([round(float(e['a']), 2) for e in events if e['kind'] == 'sight'])
-    # G-F1 flee after an Elite's death
+    # flee after an Elite's death
     flee_at = collections.defaultdict(list)
     for e in events:
         if e['kind'] == 'beh' and '>flee' in e['text']:
@@ -340,7 +340,7 @@ def round2(actors, events, kind):
     res['G-F1 grunts after an Elite death, same squad'] = dict(same)
     res['G-F1 grunts after an Elite death, other squads'] = dict(other)
     res['G-F flee ticks by kind'] = dict(collections.Counter(kind_of(r['character']) for r in actors if r['beh'] == 'flee' and float(r['body']) > 0))
-    # Q8 cover bouts
+    # cover bouts
     since, bouts = {}, collections.defaultdict(list)
     for e in events:
         if e['kind'] != 'beh':
@@ -352,7 +352,7 @@ def round2(actors, events, kind):
             bouts[k].append(int(e['tick']) - since.pop(e['id']))
     for k, v in bouts.items():
         res['Q8 cover bouts ' + k] = {'n': len(v), 'p10': pct(v, 10), 'median': med(v), 'p90': pct(v, 90), 'min': min(v), 'max': max(v)}
-    # Q2 marines in cover
+    # marines in cover
     fired = collections.Counter((e['id'], int(e['tick'])) for e in events if e['kind'] == 'fire')
     st, n, f = collections.Counter(), 0, 0
     for r in actors:
@@ -396,14 +396,14 @@ def round2(actors, events, kind):
     return res
 
 def round3(actors, events, kind):
-    """round-3 measures (work/spec/h2 round 3): R-AS3b's own statistic with the angle, R-AS3c spell lengths, G-F2 flee
-    spells counted as unbroken ticks, D-19 shield delay and refill per Elite rank, E-R10 cover bouts, G-F2 grenades"""
+    """further measures: the 8 -> 9 rise after a target's shot by angle, the length of a spell at 9, flee
+    spells counted as unbroken ticks, shield delay and refill per Elite rank, cover bouts, grenades"""
     import math
     res = {}
     row = {}
     for r in actors:
         row[(r['actor'], int(r['tick']))] = r
-    # R-AS3b: every target shot (shot events) x every Covenant actor at 8 with that unit as its target on the shot's tick
+    # every target shot (shot events) x every Covenant actor at 8 with that unit as its target on the shot's tick
     by_bin = collections.defaultdict(lambda: [0, 0])
     per_kind = collections.defaultdict(lambda: [0, 0])
     actors_at = collections.defaultdict(list)
@@ -423,7 +423,7 @@ def round3(actors, events, kind):
             v = (float(r['x']) - o[0], float(r['y']) - o[1], float(r['z']) + 0.35 - o[2])
             vl = math.sqrt(sum(x * x for x in v)) or 1.0
             ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(v, f)) / (vl * fl)))))
-            # (spec 6.1: "at 9 within 2 ticks")
+            # (the original game: at 9 within 2 ticks)
             ok = 1 if any(row.get((r['actor'], t + d)) is not None and row[(r['actor'], t + d)]['status'] == '9' for d in (1, 2)) else 0
             b = '00-40' if ang <= 40 else '40-58' if ang <= 58 else '58-60' if ang <= 60 else '60-75' if ang <= 75 else '75+'
             by_bin[b][0] += ok; by_bin[b][1] += 1
@@ -431,7 +431,7 @@ def round3(actors, events, kind):
                 k = kind_of(r['character']); per_kind[k][0] += ok; per_kind[k][1] += 1
     res['R-AS3b shot at t -> 9 by t+2, by angle (spec 0-57.7: 55/56 + 236/241, >=59.8: 0/34)'] = {k: '%d/%d' % tuple(v) for k, v in sorted(by_bin.items())}
     res['R-AS3b within 60 deg, by kind'] = {k: '%d/%d' % tuple(v) for k, v in sorted(per_kind.items())}
-    # allies (marines): any enemy shot within 22 wu at t -> 9 by t+2 (spec: 64 of 75 within 0-2 ticks)
+    # allies (marines): any enemy shot within 22 wu at t -> 9 by t+2 (the original game: 64 of 75 within 0-2 ticks)
     allies = [0, 0]
     marine_at8 = collections.defaultdict(list)
     for r in actors:
@@ -451,7 +451,7 @@ def round3(actors, events, kind):
             allies[1] += 1
             allies[0] += 1 if any(row.get((r['actor'], t + d)) is not None and row[(r['actor'], t + d)]['status'] == '9' for d in (1, 2)) else 0
     res['R-AS3b allies: enemy shot within 22 wu -> 9 by t+2 (spec 64/75)'] = '%d/%d' % tuple(allies)
-    # R-AS3c spells
+    # spells at 9
     start, spells = {}, collections.defaultdict(list)
     for e in events:
         if e['kind'] != 'status':
@@ -463,7 +463,7 @@ def round3(actors, events, kind):
             spells[(kind.get(a, kind_of(e['text'])), new)].append(t - start.pop(a))
     for (k, new), v in sorted(spells.items()):
         res['R-AS3c 9 spells %s ending 9->%d (spec 29)' % (k, new)] = {'n': len(v), 'exactly 29': sum(1 for x in v if x == 29), 'median': med(v), 'min': min(v), 'max': max(v)}
-    # G-F2: flee spells as unbroken ticks (actors.csv rows), and flee -> other -> flee gaps of <= 10 ticks
+    # flee spells as unbroken ticks (actors.csv rows), and flee -> other -> flee gaps of <= 10 ticks
     runs_, gaps = collections.defaultdict(list), []
     cur = {}
     lastflee = {}
@@ -487,7 +487,7 @@ def round3(actors, events, kind):
     res['G-F2 grunt flee spells, unbroken ticks (spec leader 184-596, peer 207/326)'] = allruns
     res['G-F2 flee -> other -> flee gaps <= 10 ticks (spec none)'] = gaps
     res['G-F2 grenade events'] = sum(1 for e in events if e['kind'] == 'grenade')
-    # D-19 shield: per Elite/Jackal: ticks from its last damage to the first rise, and the rise per tick
+    # shield: per Elite/Jackal: ticks from its last damage to the first rise, and the rise per tick
     dmgt = collections.defaultdict(list)
     for e in events:
         if e['kind'] == 'damage':

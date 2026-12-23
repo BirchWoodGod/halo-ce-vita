@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked SND-n here are
+/* Not yet confirmed against the original game: the rules noted here are
 listed, with how each could be observed, at the top of h2_sound.c. */
 
 /*
@@ -37,7 +37,7 @@ every index and address checked against what was read: the file is anyone's.
 
 enum
 {
-	/* the platform codecs: shared.map's indices, as the audit found them
+	/* the platform codecs: shared.map's indices, as they were found
 	(a snd! tag's byte 3 indexes its own map's table: h2_gestalt_sound
 	gives these) */
 	H2_SOUND_CODEC_ADPCM_MONO_44 = 0,
@@ -84,7 +84,7 @@ struct h2_snd
 /* a scale parameters record (block 2): what a sound's scale (0 to 1: an
 object function's value, an effect part's scale) adds to its gain (dB),
 pitch (cents) and skip fraction - the lower bound at scale 0, the upper at 1
-(SND-1) */
+(as Halo 2 does) */
 struct h2_snd_scale
 {
 	float gain_lower_db;

@@ -655,6 +655,8 @@ boolean network_game_distributed_client(void);
 /* port/linux/game/network_distributed.c's */
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
 boolean network_damage_killer_score(long player_index, long *score);
 /* port/linux/game/team_change.c's */
@@ -2561,7 +2563,11 @@ static void game_engine_rasterize_scoreboard(
 				status_string = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x8B) : L"";
 		}
 		ping_string[0] = 0;
-		if (network)
+		/* port: a bot (it has no ping): BOT in the ping column, its name as
+		it is */
+		if (scoreboard_player_bot(player))
+			usprintf(ping_string, L"BOT");
+		else if (network)
 		{
 			long ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(entry->player_index));
 
@@ -2573,7 +2579,8 @@ static void game_engine_rasterize_scoreboard(
 			else
 				usprintf(ping_string, L"%ld", ping);
 		}
-		shown_name = scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
+		shown_name = scoreboard_player_bot(player) ? player->name :
+			scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
@@ -5327,9 +5334,9 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
-/* port: Halo PC's countdown of a time limit's end, on a Custom Edition or
-Halo PC map alone (the Xbox game had no time limit: its maps, Stubbs' and
-CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition,
+Halo PC or MCC map alone, as their games show it (the Xbox game had no
+time limit: its maps, Stubbs' and CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
 fifteen and ten minutes are left, at each whole minute from five down to
 one, and with thirty seconds left, then at each whole second from
 GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
@@ -5358,7 +5365,8 @@ static void game_engine_update_time_remaining(
 	long left = game_engine_time_limit_ticks_left();
 	long second;
 
-	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active || !CACHE_FILE_TAGS_ARE_CE())
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active ||
+		(!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded()))
 	{
 		game_engine_time_remaining_second = NONE;
 		return;
@@ -5789,7 +5797,8 @@ void game_engine_player_killed(
 	penalty is for suicides and deaths nobody caused. The betrayer takes it
 	instead, on their next respawn (below). The Xbox gave it to the betrayed
 	player too (owner's call, 2026-11-03: someone killed them) */
-	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player))
+	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player)
+		HALO2(&& __extension__ ({ extern boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_index) __attribute__((weak)); extern boolean h3_level_direct_loaded(void) __attribute__((weak)); !(h3_level_direct_loaded && h3_level_direct_loaded()) || !h3_gameplay_death_penalized || h3_gameplay_death_penalized(killing_player_index, dead_player_index); /* port: on a Halo 3 level a blast nobody owns is not a suicide (h3_gameplay.c) */ })))
 		dead_player->respawn_timer += global_variant.universal_variant.suicide_penalty;
 
 	/* port: a team change waiting for the death (team_change.c): the player
@@ -5962,6 +5971,20 @@ void game_engine_player_killed(
 			message = (killing_player->statistics.kills_in_a_row % 5)
 				? _game_engine_message_killed_enemy
 				: _game_engine_message_ten_kills_in_a_row;
+		}
+		/* port: the host tells everyone's chat a multi-kill or kills in a
+		row, as the announcer names them (network_distributed.c) */
+		if (message == _game_engine_message_double_kill || message == _game_engine_message_triple_kill ||
+			message == _game_engine_message_multi_kill)
+		{
+			distributed_announce_multiple_kills(killing_player_index,
+				killing_player->statistics.multiple_kills);
+		}
+		else if (message == _game_engine_message_five_kills_in_row ||
+			message == _game_engine_message_ten_kills_in_a_row)
+		{
+			distributed_announce_kills_in_a_row(killing_player_index,
+				killing_player->statistics.kills_in_a_row);
 		}
 
 		game_show_score_extended(
@@ -9283,13 +9306,26 @@ long game_engine_remap_weapon(
 
 	/* (port: and the gravity rifle, a cut weapon, as the flamethrower,
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
-	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
-	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle; MCC maps too, such as the Aerial pack's chaingun; and the Shadowrun
-	prototype's maps, whose slots hold its own, as R6's flechette pistol) */
-	if (!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded() && !shadowrun_mode_active() &&
-		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
+	Halo PC and HaloMD maps put weapons of their own in those slots, such as
+	Halo 2's battle rifle, and MCC maps too, such as the Aerial pack's
+	chaingun: the map's choice is kept unless the weapon set restricts it
+	(Normal, No Grenades and custom loadouts keep it; Classic, Covenant and
+	the other sets get the Xbox's replacement, then the set's own). The
+	Shadowrun prototype's maps keep theirs, as R6's flechette pistol, then
+	the set's) */
+	if ((weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle) &&
+		!shadowrun_mode_active())
+	{
+		long weapon_set = global_variant.universal_variant.weapon_set;
+
+		if ((CACHE_FILE_TAGS_ARE_CE() || mcc_cache_tags_loaded()) &&
+			(weapon_set == _game_engine_weapons_normal || weapon_set == _game_engine_weapons_no_grenades ||
+				game_variant_options_get()->loadout == _loadout_custom))
+		{
+			return weapon_definition_index;
+		}
 		weapon_list_index = _weapon_list_rocket_launcher;
+	}
 
 	/* port: a custom loadout (game_variant_options) has no weapon set */
 	if (game_variant_options_get()->loadout == _loadout_custom)

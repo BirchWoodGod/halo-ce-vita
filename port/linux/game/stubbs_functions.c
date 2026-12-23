@@ -19,6 +19,7 @@ and return none, 0 or false.
 #include "errors.h"
 #include "hs/hs.h"
 #include "hs/object_lists.h"
+#include "memory/data.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "ai/ai_script.h"
@@ -83,8 +84,9 @@ static struct stubbs_function stubbs_functions[] =
 {
 	/* (Halo's, taking a second argument in Stubbs: run as Halo's) */
 	STUBBS_FUNCTION("camera_control", _hs_type_void, 2, "camera_control", { _hs_type_boolean, _hs_type_short_integer }),
+	/* (the units the players drive now: Halo's players) */
 	STUBBS_FUNCTION("players_current", _hs_type_object_list, 0, "players", { 0 }),
-	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("effect_new_on_flag", _hs_type_void, 2, "effect_new", { _hs_type_effect, _hs_type_cutscene_flag }),
 	STUBBS_FUNCTION("cinematic_clear_title", _hs_type_void, 1, NULL, { _hs_type_cutscene_title }),
 	STUBBS_FUNCTION("object_get_health", _hs_type_real, 1, "unit_get_health", { _hs_type_object }),
@@ -94,7 +96,7 @@ static struct stubbs_function stubbs_functions[] =
 	STUBBS_FUNCTION("objects_cannot_take_damage", _hs_type_void, 2, NULL, { _hs_type_object_list, _hs_type_boolean }),
 	STUBBS_FUNCTION("object_activation_clear", _hs_type_void, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_distance_to_camera_point", _hs_type_real, 2, NULL, { _hs_type_cutscene_camera_point, _hs_type_object }),
-	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_is_instance", _hs_type_boolean, 2, NULL, { _hs_type_object, _hs_type_object_definition }),
 	STUBBS_FUNCTION("image_effect_set", _hs_type_void, 1, NULL, { _hs_type_string }),
 	STUBBS_FUNCTION("effect_new_on_object", _hs_type_void, 2, NULL, { _hs_type_effect, _hs_type_object }),
@@ -224,6 +226,7 @@ static boolean stubbs_function_routed(
 		_stricmp(name, "image_effect_set") && _stricmp(name, "image_effect_start_blend") &&
 		_stricmp(name, "image_effect_end") && _stricmp(name, "unit_finishing_move") &&
 		_stricmp(name, "ai_set_resurrection_group") && _stricmp(name, "unit_special_attack") &&
+		_stricmp(name, "unit_special_attack_animated") &&
 		_stricmp(name, "unit_special_attack_get_count") && _stricmp(name, "unit_special_attack_set_count") &&
 		_stricmp(name, "player_move_origin") && _stricmp(name, "camera_video_enable") &&
 		_stricmp(name, "camera_video_set"))
@@ -252,12 +255,15 @@ static boolean stubbs_function_routed(
 		stubbs_image_effect_start_blend((char const *)xbox_pointer((unsigned long)arguments[0]), seconds);
 	}
 	/* the special attacks (stubbs_engine.c): (unit_special_attack <unit>
-	<index>) throws one at once, (unit_special_attack_get_count <unit>
+	<index>) throws one at once, (unit_special_attack_animated <unit>
+	<index>) with the unit's animation, (unit_special_attack_get_count <unit>
 	<index>) and (unit_special_attack_set_count <unit> <index> <count>) read
 	and set how many the unit has, (player_move_origin <from> <to>) moves a
 	player's own body to another unit */
 	else if (!_stricmp(name, "unit_special_attack"))
-		stubbs_engine_special_attack(arguments[0], (short)arguments[1]);
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], FALSE);
+	else if (!_stricmp(name, "unit_special_attack_animated"))
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], TRUE);
 	else if (!_stricmp(name, "unit_special_attack_get_count"))
 		value = stubbs_engine_special_attack_get_count(arguments[0], (short)arguments[1]);
 	else if (!_stricmp(name, "unit_special_attack_set_count"))
@@ -280,6 +286,41 @@ static boolean stubbs_function_routed(
 	else
 		stubbs_image_effect_end();
 	hs_return(thread_index, value);
+	return TRUE;
+}
+
+/* a Stubbs player has two units: his origin (Stubbs's own body) and the
+one he drives now (his body, his hand or head, or a human the hand has
+taken). (players_origin): every player's body, wherever he is. (players_nonorigin):
+the unit of every player who is out of his body, so none while everyone is
+home. (players_current), what each drives now, is Halo's players.
+returns TRUE once it has returned the call's value */
+static boolean stubbs_function_players(
+	char const *name,
+	long thread_index)
+{
+	boolean origin = !_stricmp(name, "players_origin");
+	long object_list_index;
+	long player_index;
+
+	if (!origin && _stricmp(name, "players_nonorigin"))
+		return FALSE;
+	object_list_index = object_list_new();
+	for (player_index = data_next_index(player_data, NONE); player_index != NONE && object_list_index != NONE;
+		player_index = data_next_index(player_data, player_index))
+	{
+		struct player_datum *player = player_get(player_index);
+		long origin_unit_index = stubbs_engine_player_origin_unit(player_index);
+
+		if (origin)
+		{
+			if (origin_unit_index != NONE)
+				object_list_add(object_list_index, origin_unit_index);
+		}
+		else if (player->unit_index != NONE && player->unit_index != origin_unit_index)
+			object_list_add(object_list_index, player->unit_index);
+	}
+	hs_return(thread_index, object_list_index);
 	return TRUE;
 }
 
@@ -355,6 +396,9 @@ enum
 	_stubbs_action_dance_right_bit,
 	_stubbs_action_abandon_bit,
 	_stubbs_action_limb_tear_bit,
+	_stubbs_action_whistle_bit,
+	_stubbs_action_shove_bit,
+	_stubbs_action_shove_offered_bit,
 };
 
 /* how far the stick goes before a dance step counts (and it must be the
@@ -425,15 +469,34 @@ void stubbs_functions_action_note_limb_tear(
 {
 	stubbs_action_flags |= FLAG(_stubbs_action_limb_tear_bit);
 }
+
+void stubbs_functions_action_note_whistle(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_whistle_bit);
+}
+
+void stubbs_functions_action_note_shove(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_bit) | FLAG(_stubbs_action_shove_offered_bit);
+}
+
+void stubbs_functions_action_note_shove_offered(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_offered_bit);
+}
 #endif
 
 /* the action tests by name, and what each is true for (the retail game's
 own descriptions of them): its button pressed since the last reset. The
-ones of Stubbs's context actions (whistle, shove, possess, entering a
-vehicle) are "the action key while it offers that"; with none of those
-offers worked out yet, every press of the action key counts, and the
-"_enabled" ones (the offer was made) are true: a tutorial that waits on
-them moves on when the player does what it says */
+ones of Stubbs's context actions are "the action key while it offers
+that". The whistle and the shove are real (stubbs_horde.c): true once he
+whistled or shoved a zombie, and the shove's "_enabled" once a zombie has
+stood in front of him to shove. He can whistle whenever he is in his own
+body, so its "_enabled" is true. Possessing and entering a vehicle have no
+offer worked out yet: every press of the action key counts */
 static struct
 {
 	char const *name;
@@ -455,12 +518,12 @@ static struct
 	{ "player_action_test_dance_down", _stubbs_action_dance_down_bit },
 	{ "player_action_test_dance_left", _stubbs_action_dance_left_bit },
 	{ "player_action_test_dance_right", _stubbs_action_dance_right_bit },
-	{ "player_action_test_whistle", _stubbs_action_action_bit },
-	{ "player_action_test_shove", _stubbs_action_action_bit },
+	{ "player_action_test_whistle", _stubbs_action_whistle_bit },
+	{ "player_action_test_shove", _stubbs_action_shove_bit },
 	{ "player_action_test_possess", _stubbs_action_action_bit },
 	{ "player_action_test_vehicle_enter", _stubbs_action_action_bit },
 	{ "player_action_test_whistle_enabled", NONE },
-	{ "player_action_test_shove_enabled", NONE },
+	{ "player_action_test_shove_enabled", _stubbs_action_shove_offered_bit },
 	/* (a limb tear started: stubbs_horde.c) */
 	{ "player_action_test_limb_tear", _stubbs_action_limb_tear_bit },
 	{ "player_action_test_limb_tear_enabled", NONE },
@@ -511,31 +574,27 @@ fill it again). (objects_cannot_lose_regions <objects> <boolean>): his
 regions (an arm) stay on however hurt. (objects_cannot_be_finished
 <objects> <boolean>) and (objects_cannot_be_possessed <objects> <boolean>):
 no brains eaten, no hand on his head (stubbs_horde.c, stubbs_possession.c).
-Kept here by object index, outside the game state: a saved game loaded
-later forgets them, as it does the scripts' other asides. A new map (its
-time starting over) clears them. */
+Kept by object index in the game state (Stubbs mode only, allocated with
+the activation list below), so a checkpoint put back or a saved game loaded
+has them as they were when it was made. A new map clears them. An object
+gone gives its slot back. */
 
 enum
 {
 	MAXIMUM_STUBBS_OBJECT_FLAGS = 64,
 };
 
-static struct
+struct stubbs_object_flag_list
 {
-	long object_index;
-	unsigned long flags;
-} stubbs_object_flags[MAXIMUM_STUBBS_OBJECT_FLAGS];
-static long stubbs_object_flags_time = -1;
+	struct
+	{
+		long object_index;
+		unsigned long flags; /* (none: a free slot) */
+	} entries[MAXIMUM_STUBBS_OBJECT_FLAGS];
+};
 
-static void stubbs_object_flags_forget_old(
-	void)
-{
-	long time = game_time_get();
-
-	if (time < stubbs_object_flags_time)
-		memset(stubbs_object_flags, 0, sizeof(stubbs_object_flags));
-	stubbs_object_flags_time = time;
-}
+static struct stubbs_object_flag_list *stubbs_object_flags;
+static boolean stubbs_object_flags_full_logged;
 
 static void stubbs_object_flag_set(
 	long object_index,
@@ -544,21 +603,37 @@ static void stubbs_object_flag_set(
 {
 	long index, free_index = NONE;
 
-	stubbs_object_flags_forget_old();
+	if (!stubbs_object_flags || object_index == NONE)
+		return;
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
 		{
-			SET_FLAG(stubbs_object_flags[index].flags, bit, set);
+			SET_FLAG(stubbs_object_flags->entries[index].flags, bit, set);
 			return;
 		}
-		if (!stubbs_object_flags[index].flags && free_index == NONE)
+		/* (an object gone: its slot is free again) */
+		if (stubbs_object_flags->entries[index].flags &&
+			!object_try_and_get(stubbs_object_flags->entries[index].object_index))
+		{
+			stubbs_object_flags->entries[index].flags = 0;
+		}
+		if (!stubbs_object_flags->entries[index].flags && free_index == NONE)
 			free_index = index;
 	}
-	if (set && free_index != NONE)
+	if (!set)
+		return;
+	if (free_index != NONE)
 	{
-		stubbs_object_flags[free_index].object_index = object_index;
-		stubbs_object_flags[free_index].flags = FLAG(bit);
+		stubbs_object_flags->entries[free_index].object_index = object_index;
+		stubbs_object_flags->entries[free_index].flags = FLAG(bit);
+	}
+	else if (!stubbs_object_flags_full_logged)
+	{
+		stubbs_object_flags_full_logged = TRUE;
+		stubbs_mode_log("the scripts' object flags are full (%d objects): one more is not kept",
+			MAXIMUM_STUBBS_OBJECT_FLAGS);
 	}
 }
 
@@ -569,13 +644,15 @@ boolean stubbs_functions_object_cannot(
 {
 	long index;
 
-	if (object_index == NONE || !game_in_progress())
+	if (!stubbs_object_flags || object_index == NONE || !game_in_progress())
 		return FALSE;
-	stubbs_object_flags_forget_old();
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
-			return TEST_FLAG(stubbs_object_flags[index].flags, what) ? TRUE : FALSE;
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
+		{
+			return TEST_FLAG(stubbs_object_flags->entries[index].flags, what) ? TRUE : FALSE;
+		}
 	}
 	return FALSE;
 }
@@ -1103,6 +1180,9 @@ void stubbs_functions_activation_initialize(
 	stubbs_activations = game_state_malloc("stubbs activations", "list", sizeof(*stubbs_activations));
 	csmemset(stubbs_activations, 0, sizeof(*stubbs_activations));
 	stubbs_mode_log("the objects' activation list: %d entries in the game state", MAXIMUM_STUBBS_ACTIVATIONS);
+	/* (and what the scripts say an object cannot do) */
+	stubbs_object_flags = game_state_malloc("stubbs object flags", "list", sizeof(*stubbs_object_flags));
+	csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
 }
 
 void stubbs_functions_activation_initialize_for_new_map(
@@ -1110,6 +1190,9 @@ void stubbs_functions_activation_initialize_for_new_map(
 {
 	if (stubbs_activations)
 		stubbs_activations->count = 0;
+	if (stubbs_object_flags)
+		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+	stubbs_object_flags_full_logged = FALSE;
 }
 
 void stubbs_functions_activation_pvs(
@@ -1360,6 +1443,8 @@ static void stubbs_function_evaluate(
 			return;
 		}
 	}
+	if (stubbs_function_players(function->definition.name, thread_index))
+		return;
 	if (stubbs_function_routed(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_native(function->definition.name, function_index, thread_index, initialize))

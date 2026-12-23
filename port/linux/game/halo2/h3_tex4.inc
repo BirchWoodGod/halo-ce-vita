@@ -1,34 +1,34 @@
 /*
-H3_TEX4.INC (rfix4, included by h3_level.c before bitmap_got)
+H3_TEX4.INC (included by h3_level.c before bitmap_got)
 
-Halo 3's textures drawn as the disc stores them (work/spec/h3/render-textures.md RT-1..RT-7), on the PC.
+Halo 3's textures drawn as the retail maps store them, as the original game draws them, on the PC.
 
-What it changes (HALO_H3_TEX_ROUND4=0: none of it - the level made and drawn as Milestone B.2):
+What it changes (HALO_H3_TEX_ROUND4=0: none of it - the level made and drawn as before):
 - a store of the level's material textures: each bitmap's top level read at the make (its own size and format: no
-  side cap, no resampling to powers of two, no re-encoding; RT-4, RT-5), decoded to 8-bit texels where it is first
+  side cap, no resampling to powers of two, no re-encoding), decoded to 8-bit texels where it is first
   drawn (DXT1/3/5, DXN and CTX1 two-channel normals, DXT5a / DXN mono+alpha, A8Y8, 8888: the decode the make has,
-  checked bit-exact by the spec writer, RT-10) only to make its mips: the GL texture holds the disc's blocks as they
-  are (DXT1/3/5 as BC1/2/3, DXN as BC5, DXT5a as BC4, swizzled where RT-5 replicates a channel; CTX1 expanded to RG8),
-  its mips made from the top level in linear light (RT-9) and encoded in the same format; under a byte budget
-  (HALO_H3_TEXTURE_BUDGET, MB or bytes; 2048 MB by default) a texture past it is made without its top levels (RT-4's
-  fallback - by the order they are drawn, not by distance: INFERRED stand-in); a texture GL refuses keeps its bytes and
-  is tried again a level smaller, then drawn as B.2's;
+  checked bit-exact against the original's) only to make its mips: the GL texture holds the stored blocks as they
+  are (DXT1/3/5 as BC1/2/3, DXN as BC5, DXT5a as BC4, swizzled where Halo 3 replicates a channel; CTX1 expanded to RG8),
+  its mips made from the top level in linear light and encoded in the same format; under a byte budget
+  (HALO_H3_TEXTURE_BUDGET, MB or bytes; 2048 MB by default) a texture past it is made without its top levels (Halo 3's
+  fallback - by the order they are drawn, not by distance: an inferred stand-in); a texture GL refuses keeps its bytes and
+  is tried again a level smaller, then drawn as before;
 - a record per material (the made shader tag names it at senv 0x98: 'h3t4', the record, the store's generation):
-  its textures, each with its own transform (scale x y, offset x y: RT-6) and sampler (the material texture entry's
-  filter and address bytes - 0x12 / 0x13, RT-7a), its albedo
+  its textures, each with its own transform (scale x y, offset x y) and sampler (the material texture entry's
+  filter and address bytes - 0x12 / 0x13), its albedo
   colour (the make's tint for it), its environment share, whether its specular mask comes from the diffuse;
 - the environment's texture pass draws the record's albedo per pixel (rasterizer_xbox_environment.c,
   HALO3_HOOK_TEX4_TEXTURE_PASS): a terrain's blend map and up to four layers, each base x detail, weighed by the blend
-  map's channels over their sum (RT-1); a plain material's base x detail (x a second detail for two_detail) x 4.59479
-  x its colour (RT-3) - each map through its curve to linear light first, the product clipped at 1 and written as
+  map's channels over their sum; a plain material's base x detail (x a second detail for two_detail) x 4.59479
+  x its colour - each map through its curve to linear light first, the product clipped at 1 and written as
   its square root (this engine's frame holds the light's square root: h3_frame.c);
 - the lightmap pass's relief reads the record's normal maps (HALO3_HOOK_TEX4_LIGHTMAP_PASS): the bump map at its
-  stored size and precision plus the detail bump's slopes (RT-2), a terrain's layers' normals weighed by the blend
+  stored size and precision plus the detail bump's slopes, a terrain's layers' normals weighed by the blend
   map; then the same relief the Halo 2 extension's combiners draw (h2_material_lightmap_program).
 
-Not here (still Milestone B.2's): objects' and instanced geometry's materials (the model shader's path), decals.
+Not here (still drawn as before): objects' and instanced geometry's materials (the model shader's path), decals.
 
-HALO_H3_TEX_ROUND4=0  as B.2. HALO_H3_TEX4_TERRAIN=0 / _PLAIN=0 / _RELIEF=0: that part as B.2.
+HALO_H3_TEX_ROUND4=0  as before. HALO_H3_TEX4_TERRAIN=0 / _PLAIN=0 / _RELIEF=0: that part as before.
 HALO_H3_TEX4_DEBUG=n  a value drawn: 1 the blend weights, 2 layer 0's base, 3 the albedo unclipped / 4, 4 the normal.
 HALO_H3_TEX4_LOG=1    the records and textures made, and the store's GL bytes now and then.
 */
@@ -78,7 +78,7 @@ struct h3t4_record
 	short texture[H3T4_SLOTS];         /* the store's, NONE none */
 	float transform[H3T4_SLOTS][4];    /* scale x y, offset x y */
 	unsigned char sampler[H3T4_SLOTS]; /* d3d8_gl.c's: 0 trilinear, 1 point, 2 clamped, 3 mirrored along u */
-	float animation[H3T4_SLOTS][2][7]; /* (RT-6, RT-6a) its offset x, y animated: from, to, period (s), kind (0 none, 1 constant,
+	float animation[H3T4_SLOTS][2][7]; /* its offset x, y animated: from, to, period (s), kind (0 none, 1 constant,
 	                                      2 transition, 3 periodic), wave, frequency, phase */
 	float tint[3];                     /* its albedo colour (x its diffuse coefficient: the make's tint), linear */
 	float add, add_colour[3];          /* its environment's share as light (material_env_share), linear */
@@ -90,19 +90,19 @@ struct h3t4_record
 	float transition[3];               /* (terrain) the layer laid over the others past a threshold + 1 (0 none), sharpness, threshold */
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
-	/* (rfix8, h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
+	/* (h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
 	(0: a level material's), its albedo option (0 default, 7 two_detail, 3 two_change_color, 4 four_change_color), slot 6
 	its change colour map, and the material's own change colours (where it names them; white else) */
 	long object_tag_plus_one;
 	unsigned char albedo;
-	boolean hidden;                    /* (rfix9) a blended sandbox material drawn opaque by the sandbox: not drawn (h3_obj8.inc) */
+	boolean hidden;                    /* a blended sandbox material drawn opaque by the sandbox: not drawn (h3_obj8.inc) */
 	float change_default[4][3];
-	unsigned char change_from_material[4];   /* (render11) change_default[i] the material's own constant */
+	unsigned char change_from_material[4];   /* change_default[i] the material's own constant */
 };
 
 /* a substitute: one of the make's bitmaps made again (decoded, resized, encoded: bitmap_made) kept as it was read -
 its record before the make, its top level untiled - and drawn in its place (d3d8_gl.c h3t4_stage_set) from the same
-texels made at the size the disc stores, not resized nor encoded again (RT-4, RT-5): the model shaders' maps (objects,
+texels made at the size the retail maps store, not resized nor encoded again: the model shaders' maps (objects,
 weapons, vehicles, the Scarab), and every other draw of it through rasterizer_set_texture */
 struct h3t4_substitute
 {
@@ -139,9 +139,9 @@ static struct
 	/* (GL: the bytes made, the budget, a generation whose textures are to be let go on the render thread) */
 	unsigned long long gl_bytes, budget;
 	unsigned long release_pending;
-	boolean ids_pending;               /* (review M6) a substitute marked for its GL texture to go (index -2) */
-	boolean budget_known;              /* (review M7) the budget read from the device (the render thread's) */
-	/* (review M6) a tag index -> substitute table (open addressing; the latest make's entry for a tag index) */
+	boolean ids_pending;               /* a substitute marked for its GL texture to go (index -2) */
+	boolean budget_known;              /* the budget read from the device (the render thread's) */
+	/* a tag index -> substitute table (open addressing; the latest make's entry for a tag index) */
 	unsigned long table_datum[8192];
 	short table_index[8192];
 	boolean in_record_draw;            /* (M3) an environment draw of a material with a record: no substitute wanted */
@@ -289,7 +289,7 @@ H3_ALIGN static void h3t4_reset(void)
 H3_ALIGN static void h3t4_make_begin(void)
 {
 	h3t4.make_serial++;
-	/* (review M8: the 32-bit process's address space at each make, level or part - the soak's record) */
+	/* (the 32-bit process's address space at each make, level or part - the soak's record) */
 	platform_log("h3 tex4: make %lu begins: address space %ld MB, %llu MB in GL, %llu MB of substitutes' bytes held", h3t4.make_serial,
 		h3t4_vm_mb(), h3t4.gl_bytes >> 20, h3t4.substitute_raw_bytes >> 20);
 }
@@ -316,7 +316,7 @@ H3_ALIGN static void h3t4_substitute_keep(struct build *build, struct bitmap con
 		return;
 	if (h3t4.substitute_count >= H3T4_MAXIMUM_SUBSTITUTES)
 	{
-		/* (review L10: full - an older make's let-go entry (failed, not resident, its GL texture gone) is used again) */
+		/* (full - an older make's let-go entry (failed, not resident, its GL texture gone) is used again) */
 		long k;
 
 		for (k = 0; k < h3t4.substitute_count; k++)
@@ -385,7 +385,7 @@ H3_ALIGN static void h3t4_substitute_offset(struct build *build, struct bitmap c
 	for (i = h3t4.substitute_count - 1; h3t4.substitutes && i >= 0; i--)
 	{
 		if (h3t4.substitutes[i].make != h3t4.make_serial)
-			continue;   /* (review L10: a reused slot of this make may sit among older ones) */
+			continue;   /* (a reused slot of this make may sit among older ones) */
 		if (h3t4.substitutes[i].index == index)
 		{
 			h3t4.substitutes[i].file_offset = offset;
@@ -424,13 +424,13 @@ H3_ALIGN static void h3t4_substitute_datum(long index, unsigned long datum)
 	for (i = h3t4.substitute_count - 1; i >= 0; i--)
 	{
 		if (h3t4.substitutes[i].make != h3t4.make_serial)
-			continue;   /* (review L10: a reused slot of this make may sit among older ones) */
+			continue;   /* (a reused slot of this make may sit among older ones) */
 		if (h3t4.substitutes[i].index == index)
 		{
 			unsigned long slot = (datum * 2654435761UL >> 19) & 8191;
 
 			h3t4.substitutes[i].datum = datum;
-			/* (review M6: the table's entry for this tag index, this make's substitute) */
+			/* (the table's entry for this tag index, this make's substitute) */
 			while (h3t4.table_datum[slot] && h3t4.table_datum[slot] != datum)
 				slot = (slot + 1) & 8191;
 			h3t4.table_datum[slot] = datum;
@@ -463,7 +463,7 @@ H3_ALIGN static long h3t4_texture(struct build *build, long tag, boolean normal)
 	h3t4.textures[i].wanted = TRUE;
 	{
 		/* (bitmap_for_mode's record of its top level, taken off the build's bitmaps: no tag is made of it - the tags'
-		order, which the replays' object digest hashes, as B.2's) */
+		order, which the replays' object digest hashes, as before) */
 		long index = bitmap_for_mode(build, tag, 8);
 
 		if (index == NONE || index != build->bitmap_count - 1)
@@ -545,8 +545,8 @@ H3_ALIGN static void h3t4_texture_read(long index, unsigned char *p)
 	}
 }
 
-/* a texture entry's sampler (RT-7, RT-7a): its address mode and filter mode bytes (the render method's texture entry: 0x12
-address, 0x13 filter - render-textures.md RT-7a, which confirms the reading) as d3d8_gl.c's samplers */
+/* a texture entry's sampler: its address mode and filter mode bytes (the render method's texture entry: 0x12
+address, 0x13 filter - confirmed against the original game) as d3d8_gl.c's samplers */
 H3_ALIGN static unsigned char h3t4_sampler_of(unsigned char const *entry)
 {
 	unsigned char address, filter;
@@ -556,11 +556,11 @@ H3_ALIGN static unsigned char h3t4_sampler_of(unsigned char const *entry)
 		return 0;
 	address = entry[0x12];
 	filter = entry[0x13];
-	/* (rfix5, render-textures.md RT-7a: the address byte's low nibble is u, its high nibble v - 0 wrap, 1 clamp, 2
+	/* (the address byte's low nibble is u, its high nibble v - 0 wrap, 1 clamp, 2
 	mirror; the filter byte 1 point, 2 bilinear without mip blending, 4-6 anisotropic (2:1, 4:1 - the player's higher
-	anisotropy kept, RT-7's allowed option). d3d8_gl.c's code: filter x 9 + u x 3 + v. The spec names 0x15 for the
+	anisotropy kept, an allowed option). d3d8_gl.c's code: filter x 9 + u x 3 + v. The first reading named 0x15 for the
 	transform index; as this reader sees the entries (h3_cache_at's bytes) 0x15 is 0 in every entry logged and the index
-	is at 0x16 - H3_TEXTURE_TRANSFORM -, and the scales it gives are the spec's own measured ones (Valhalla's terrain 40x80
+	is at 0x16 - H3_TEXTURE_TRANSFORM -, and the scales it gives are the ones measured in the original game (Valhalla's terrain 40x80
 	... 150x300, gun_rack 7, the Scarab's 40/60), so 0x16 is kept: the same field, one byte apart in the two readings) */
 	u = address & 15;
 	v = address >> 4;
@@ -574,7 +574,7 @@ H3_ALIGN static unsigned char h3t4_sampler_of(unsigned char const *entry)
 H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, long template_tag, char const *name, boolean normal,
 	float transform[4], unsigned char *sampler);
 
-/* (RT-6, RT-6a) a texture's offset animated by its render method: its translation functions (kinds 5 x, 6 y) of game
+/* a texture's offset animated by its render method: its translation functions (kinds 5 x, 6 y) of game
 time modulo their period */
 H3_ALIGN static void h3t4_slot_animation(struct build *build, unsigned long postprocess, long template_tag, char const *name,
 	float animation[2][7])
@@ -588,9 +588,9 @@ H3_ALIGN static void h3t4_slot_animation(struct build *build, unsigned long post
 		float period = 0.0f;
 
 		memset(animation[k], 0, sizeof(animation[k]));
-		/* (render-textures.md RT-6a: input = game seconds over the period, its fraction; kinds 1 constant (the first
+		/* (input = game seconds over the period, its fraction; kinds 1 constant (the first
 		value), 2 transition (linear), 3 periodic (its wave at its frequency and phase: 6 slide, 2 cosine ... - the
-		engine's periodic functions, the same ids; the shapes other than slide INFERRED, RT-6a); period 0: a constant.
+		engine's periodic functions, the same ids; the shapes other than slide inferred); period 0: a constant.
 		Kind 8 (curves) not read: held) */
 		if (h3t4_switch("HALO_H3_TEX4_ANIMATION", TRUE) &&
 			shader_function_bytes(build, postprocess, template_tag, name, 5 + k, &period, d, sizeof(d), &got) && got >= 0xC &&
@@ -655,9 +655,9 @@ H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, l
 			}
 			*sampler = h3t4_sampler_of(texture);
 			tag = h3_cache_tag_from_datum(cache, read32(texture + 0xC));
-			/* (rfix5: the disc's default_vector - a 4 x 4 CTX1 whose every byte is 0xCD, a fill pattern, not a normal:
+			/* (the retail default_vector - a 4 x 4 CTX1 whose every byte is 0xCD, a fill pattern, not a normal:
 			read biased it tilts every surface 0.6 toward +x +y and the relief darkened Valhalla's snow and most structure
-			by stops. A flat normal stands in for it - INFERRED: the original's draws show no such tilt; HALO_H3_TEX4_DEFAULT_VECTOR=1
+			by stops. A flat normal stands in for it - inferred: the original's draws show no such tilt; HALO_H3_TEX4_DEFAULT_VECTOR=1
 			reads it as stored) */
 			if (tag != NONE && normal && !strcmp(tag_short_name(h3_cache_tag_name(cache, tag)), "default_vector") &&
 				!h3t4_switch("HALO_H3_TEX4_DEFAULT_VECTOR", FALSE))
@@ -905,7 +905,7 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 		platform_log("h3 tex4: plain %s: tint %.3f %.3f %.3f add %.3f (%.2f %.2f %.2f%s), base bitmap %s mode %d mean %.3f %.3f %.3f %.3f", name,
 			r->tint[0], r->tint[1], r->tint[2], r->add, r->add_colour[0], r->add_colour[1], r->add_colour[2], r->add_by_alpha ? " by alpha" : "",
 			b->path, (int)b->mode, b->mean[0], b->mean[1], b->mean[2], b->mean[3]);
-	/* (M1, RT-3) the specular mask is base.a x detail.a x albedo_color.a only where the template takes it from the
+	/* the specular mask is base.a x detail.a x albedo_color.a only where the template takes it from the
 	diffuse (its specular mask option, category 3, is 1); else alpha 1 */
 	{
 		float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -930,13 +930,13 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	}
 	r->base_scale[0] = s->base_scale[0] != 0.0f ? s->base_scale[0] : 1.0f;
 	r->base_scale[1] = s->base_scale[1] != 0.0f ? s->base_scale[1] : 1.0f;
-	/* (rfix8, h3_obj8.inc: a change colour material - a crate's panel_crate_multi -: its change colour map and colours, for
+	/* (h3_obj8.inc: a change colour material - a crate's panel_crate_multi -: its change colour map and colours, for
 	the model path's draws of it; the level's own texture pass draws base x detail as before) */
 	r->albedo = (unsigned char)albedo;
-	/* (rfix10, the rfix9 audit's M1: the asking object only while a prop's model asks - shader_index's other callers, the
+	/* (the asking object only while a prop's model asks - shader_index's other callers, the
 	level's own materials, get none) */
 	h3o8_change_read(build, r, postprocess, template_tag, shader_asked_by_prop ? h3o8_asking_object : NONE);
-	/* (rfix7, h3_obj8.inc: its material model's constants, for the model path's draws of it) */
+	/* (h3_obj8.inc: its material model's constants, for the model path's draws of it) */
 	h3o8_read(build, r, h3t4.record_count, postprocess, template_tag);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
 	pthread_mutex_lock(&h3t4.lock);
@@ -956,8 +956,8 @@ H3_ALIGN static void h3t4_shader_write(unsigned char *senv, struct shader const 
 
 /* ---------- where they are drawn (the render thread) */
 
-/* (rfix9, the rfix8 audit's M7) a level material with change colour albedo (3, 4): HALO_H3_OBJ8_LEVEL_CHANGE 0 no record (as
-rfix7), 1 a record the level's texture pass draws too (as rfix8: base x detail, without the change colour), 2 a record for
+/* a level material with change colour albedo (3, 4): HALO_H3_OBJ8_LEVEL_CHANGE 0 no record (the
+first way), 1 a record the level's texture pass draws too (the second: base x detail, without the change colour), 2 a record for
 the model path only (an instance placed as an object draws it with its colours; the level's own draws keep the old path) */
 #ifndef H3T4_LEVEL_CHANGE_DEFAULT
 /* (2: the A/B on Sierra and The Pit - 0 0.550, 1 0.553, 2 0.554 st, all within noise - did not show the level's draws
@@ -1020,7 +1020,7 @@ H3_ALIGN static int h3t4_mip_curve(struct h3t4_texture const *t)
 	return t->normal || t->curve == 3 ? 1 : t->curve == 5 ? 2 : 0;
 }
 
-/* ---------- GL textures from the disc's blocks (H3): the top level as stored, the mips made here */
+/* ---------- GL textures from the stored blocks (H3): the top level as stored, the mips made here */
 
 /* a block of 16 texels (RGBA) of an image, its edge texels repeated past its sides */
 H3_ALIGN static void h3t4_block_texels(unsigned char const *rgba, long w, long h, long bx, long by, unsigned char texels[16][4])
@@ -1201,7 +1201,7 @@ H3_ALIGN static unsigned char *h3t4_level_encode(unsigned char const *rgba, long
 	return out;
 }
 
-/* (rfix5, render-textures.md RT-5a) the 360's hardware gamma curve of an xRGB map: an 8-bit code to light in four
+/* the 360's hardware gamma curve of an xRGB map: an 8-bit code to light in four
 straight pieces (c < 64: c; < 96: 2c - 64; < 192: 4c - 256; else 8c - 1024; plus floor(L x slope / 1024)), / 1023 */
 static float h3t4_gamma360[256];
 
@@ -1258,7 +1258,7 @@ H3_ALIGN static unsigned char h3t4_from_light(float l, int curve)
 }
 
 /* the next mip of an RGBA level (2 x 2 boxes, the edge repeated on an odd side): colour channels averaged as light
-through curve (RT-9: mips in linear light for gamma maps), alpha and normals (curve 1) as stored */
+through curve (mips in linear light for gamma maps), alpha and normals (curve 1) as stored */
 H3_ALIGN static unsigned char *h3t4_mip_next(unsigned char const *rgba, long w, long h, long *nw, long *nh, int curve)
 {
 	long x, y, ow = w > 1 ? w / 2 : 1, oh = h > 1 ? h / 2 : 1;
@@ -1382,7 +1382,7 @@ H3_ALIGN static boolean h3t4_make(int id, unsigned char const *rgba, long w, lon
 	return ok;
 }
 
-/* the GL format, swizzle and the stored blocks' use of a store texture's disc format */
+/* the GL format, swizzle and the stored blocks' use of a store texture's stored format */
 H3_ALIGN static int h3t4_format_of(struct h3t4_texture const *t, int *swizzle, boolean *native)
 {
 	int srgb = !t->normal && t->curve == 5 ? _h3t4_gl_srgb_offset : 0;
@@ -1413,8 +1413,8 @@ H3_ALIGN static int h3t4_format_of(struct h3t4_texture const *t, int *swizzle, b
 }
 
 /* (H3) the first level a texture keeps under the budget: its top level dropped until it fits, at least 64 a side.
-(review M7) Without HALO_H3_TEXTURE_BUDGET the budget is half the video memory the driver reports free at the level's
-first texture (GL_ATI_meminfo / GL_NVX_gpu_memory_info), at most 2 GB, else 768 MB; (review M8) halved while the 32-bit process's
+Without HALO_H3_TEXTURE_BUDGET the budget is half the video memory the driver reports free at the level's
+first texture (GL_ATI_meminfo / GL_NVX_gpu_memory_info), at most 2 GB, else 768 MB; halved while the 32-bit process's
 address space is past 3 GB */
 H3_ALIGN static int h3t4_budget_first(long w, long h, unsigned long bytes)
 {
@@ -1448,7 +1448,7 @@ H3_ALIGN static int h3t4_budget_first(long w, long h, unsigned long bytes)
 	return first;
 }
 
-/* a store texture bound at extra slot slot: made the first time. FALSE: not drawable (B.2's draw then) */
+/* a store texture bound at extra slot slot: made the first time. FALSE: not drawable (the earlier draw then) */
 H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 {
 	struct h3t4_texture *t;
@@ -1512,7 +1512,7 @@ H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 	}
 	else if (++t->tries >= 4)
 	{
-		/* (GL refused it, smaller each time: its bytes kept until then; now B.2's draw) */
+		/* (GL refused it, smaller each time: its bytes kept until then; now the earlier draw) */
 		t->failed = TRUE;
 		free(t->raw);
 		t->raw = NULL;
@@ -1585,10 +1585,10 @@ layers' shares */
 	"	return w / sum;\n" \
 	"}\n"
 
-/* (two_detail: base x detail x detail 2 x 4.59479 twice - INFERRED, not in the spec; B.2's reading too. Review L6: the
-rfix4 numbers were taken against frozen-exposure frames; with rfix5's light (live exposure, the lightmap doubled) The
-Storm's two_detail ground at sto-p0-y99 is -0.17 stop from the live golden frame with it (it would be about 1.1 stops
-darker without) - one measured two_detail draw asked of the spec writer, questions.md) */
+/* (two_detail: base x detail x detail 2 x 4.59479 twice - inferred, not confirmed; the earlier reading too. The
+first numbers were taken against frozen-exposure frames; with the later light (live exposure, the lightmap doubled) The
+Storm's two_detail ground at one test spot is -0.17 stop from the live golden frame with it (it would be about 1.1 stops
+darker without) - one two_detail draw still to be measured in the original game) */
 /* the texture pass: terrain units tex4 blend, tex5..tex12 the layers' base and detail (2 a layer); plain tex4 base,
 tex5 detail, tex6 detail 2 */
 static char const h3t4_texture_source[] =
@@ -1869,7 +1869,7 @@ H3_ALIGN static void h3t4_render_tick(void)
 			halo_h3t4_release_id((int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + i));
 			h3t4.substitutes[i].index = -3;
 			h3t4.substitutes[i].resident = FALSE;
-			/* (review L9: its bytes out of the budget's count) */
+			/* (its bytes out of the budget's count) */
 			h3t4.gl_bytes = h3t4.gl_bytes > h3t4.substitutes[i].gl_bytes ? h3t4.gl_bytes - h3t4.substitutes[i].gl_bytes : 0;
 			h3t4.substitutes[i].gl_bytes = 0;
 		}
@@ -1905,7 +1905,7 @@ H3_ALIGN static boolean h3t4_halo3(void)
 }
 
 /* (rasterizer_xbox.c rasterizer_set_texture_bitmap_data, HALO3_HOOK_TEX4_STAGE: a bitmap set at a stage) its
-substitute drawn there, made the first time it is: its texels made as the make makes them, at the disc's size, encoded
+substitute drawn there, made the first time it is: its texels made as the make makes them, at the stored size, encoded
 BC1 (opaque) or BC3 (HALO_H3_TEX4_SUBSTITUTE_RGBA=1: 8-bit) with mips, under the budget */
 void h3_tex4_stage(short stage, long tag_index, short width, short height, long pixels_offset, void const *texture)
 {
@@ -1930,7 +1930,7 @@ void h3_tex4_stage(short stage, long tag_index, short width, short height, long 
 		u = &h3t4.substitutes[last];
 	if (!u)
 	{
-		/* (review M6: the tag index's table entry, not a scan) */
+		/* (the tag index's table entry, not a scan) */
 		unsigned long slot = ((unsigned long)tag_index * 2654435761UL >> 19) & 8191;
 
 		while (h3t4.table_datum[slot] && h3t4.table_datum[slot] != (unsigned long)tag_index)

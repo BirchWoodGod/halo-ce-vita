@@ -99,6 +99,9 @@ LOOPS = {
         "local deep = string.rep('d/', 20) .. 'x.txt'\n"
         "console_out('quota: deep ' .. tostring(io.open(deep, 'w')))\n"
         "console_out('quota: shallow ' .. tostring(io.open('a/b/ok.txt', 'w') ~= nil))\n"
+        "console_out('quota: names ' .. tostring(io.open('nul', 'w')) .. ' ' .. tostring(io.open('a/COM1.txt', 'w')) ..\n"
+        "  ' ' .. tostring(io.open('Aux.log', 'r')) .. ' ' .. tostring(io.open('trail. ', 'w')) .. ' ' ..\n"
+        "  tostring(io.open('console.txt', 'w') ~= nil))\n"
     ),
     "c_loops.lua": (
         "clua_version = 2.056\n"
@@ -172,6 +175,50 @@ SANDBOX = {
     ),
 }
 
+
+
+def script_lists():
+    """the names the game keeps from a map's scripts, read from its source:
+    (what no map may call, what no map may set), and the same two for a
+    downloaded map"""
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source", "hs")
+
+    def names(file_name, list_name):
+        with open(os.path.join(source, file_name)) as file:
+            text = file.read()
+        body = re.search(r"static char const \*const " + list_name + r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        return re.findall(r'"([^"]+)"', body)
+
+    functions = [name for name in names("hs.c", "hs_functions_denied_to_maps") if name != "cond"]
+    return (functions, names("hs_globals_external.c", "hs_external_globals_denied_to_maps"),
+        names("hs.c", "hs_functions_denied_to_downloaded_maps"), names("hs.c", "hs_globals_denied_to_downloaded_maps"))
+
+
+def script_refused(log, name):
+    """whether the log has the name refused: by itself, or (logged once for
+    them all) another name with the same first part, for the first parts a
+    sandboxed script is refused by (lua_scripting.c's core_, sv_ and such)"""
+    if f"execute_script: {name} is not allowed" in log:
+        return True
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "port", "linux", "game", "lua_scripting.c")) as file:
+        body = re.search(r"lua_sandbox_refused_names\[\]\s*=\s*\{(.*?)\};", file.read(), re.S).group(1)
+    firsts = [first for first in re.findall(r'"([^"]+)"', body) if first.endswith("_") and name.startswith(first)]
+    return any(re.search(r"execute_script: " + re.escape(first) + r"\w* is not allowed", log) for first in firsts)
+
+
+def script_lists_script(functions, global_names):
+    """a script that names each in execute_script"""
+    lines = ["clua_version = 2.056", "function OnTick()"]
+    for name in functions:
+        lines.append(f"  execute_script('(begin ({name}))')")
+    for name in global_names:
+        lines.append(f"  execute_script('(set {name} 0)')")
+    lines += ["  execute_script('(cond (true (print 1)))')", "  console_out('lists: done')",
+        "  set_callback('tick', '')", "end", "set_callback('tick', 'OnTick')", ""]
+    return {"lists.lua": "\n".join(lines)}
+
+
 # (an Xbox map's tag index: a tag's group, id and path and spawn_object work; its
 # tag data, laid out as the Xbox has it, is not read)
 TAGS = {
@@ -191,6 +238,39 @@ TAGS = {
         "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
         "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
         "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (what a script may write in an object and a player: a map's own script
+# plain values alone, the other scripts all of it. Each write is of the
+# value there plus one, read back, then put back as it was)
+WRITES = {
+    "writes.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "local function took(address, read, write)\n"
+        "  local was = read(address)\n"
+        "  write(address, was + 1)\n"
+        "  local now = read(address)\n"
+        "  write(address, was)\n"
+        "  return tostring(now ~= was)\n"
+        "end\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  local object, player = get_dynamic_player(), get_player()\n"
+        "  if n < 60 or not object or not player then return end\n"
+        "  console_out('writes: position ' .. took(object + 0x5C, read_float, write_float) ..\n"
+        "    ' vitality ' .. took(object + 0xE0, read_float, write_float) ..\n"
+        "    ' speed ' .. took(player + 0x6C, read_float, write_float))\n"
+        "  console_out('writes: name ' .. took(player + 0x1A, read_word, write_word))\n"
+        "  if sandboxed then\n"
+        "    console_out('writes: definition ' .. took(object, read_dword, write_dword) ..\n"
+        "      ' type ' .. took(object + 0xB4, read_word, write_word) ..\n"
+        "      ' unit ' .. took(player + 0x34, read_dword, write_dword))\n"
+        "  end\n"
         "  set_callback('tick', '')\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
@@ -457,6 +537,8 @@ def check_all(run, report):
     check("pattern: gmatch false" in log and "pattern: gsub false" in log, "pattern: gmatch and gsub stop")
     check("pattern: plain 5" in log, "pattern: plain patterns work")
     check("quota: deep nil" in log and "quota: shallow true" in log, "quota: a path too deep is refused")
+    check("quota: names nil nil nil nil true" in log and "has a name a file cannot have on every system" in log,
+        "quota: a Windows device's name, or one ending in a dot or a space, is refused; console.txt is a file")
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
@@ -515,6 +597,23 @@ def check_all(run, report):
     check("8.8.8.8" not in line and "192.168.1.5" not in line and "2001:db8" not in line and line.count("addr#") == 3,
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
+    # (the names the game keeps from a map's own scripts are kept from its
+    # Lua script's execute_script too; a downloaded map's on a downloaded map)
+    functions, global_names, downloaded_functions, downloaded_globals = script_lists()
+    check(len(functions) > 10 and len(global_names) > 3 and downloaded_functions and downloaded_globals,
+        "lists: the game's lists were read from its source")
+    log, ticks = run("lists", script_lists_script(functions, global_names), {"HALO_LUA_SANDBOX_ALL": "1"})
+    check(ticks == TICKS, f"lists: the game played all {TICKS} ticks ({ticks})")
+    missed = [name for name in functions + global_names if not script_refused(log, name)]
+    check(not missed, f"lists: what no map's scripts may call or set is refused ({len(functions) + len(global_names)} names): {missed}")
+    check("execute_script: cond is not allowed" not in log, "lists: cond, which the console compiles to if, is not refused")
+    check("lists: done" in log, "lists: the script and the game go on")
+    log, ticks = run("lists-downloaded", script_lists_script(downloaded_functions, downloaded_globals),
+        {"HALO_LUA_SANDBOX_ALL": "1", "HALO_DOWNLOADED_MAPS": "*"})
+    check(ticks == TICKS, f"lists, downloaded: the game played all {TICKS} ticks ({ticks})")
+    missed = [name for name in downloaded_functions + downloaded_globals if not script_refused(log, name)]
+    check(not missed, f"lists: what a downloaded map's scripts may not call or set is refused: {missed}")
+    check("lists: done" in log, "lists, downloaded: the script and the game go on")
 
     log, ticks = run("tags", TAGS, {})
     check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
@@ -522,6 +621,17 @@ def check_all(run, report):
     check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
     check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
     check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
+
+    log, ticks = run("writes", WRITES, {})
+    check(ticks == TICKS, f"writes: the game played all {TICKS} ticks ({ticks})")
+    check("writes: position true vitality true speed true" in log and "writes: name true" in log,
+        "writes: a script that is not a map's own writes an object and a player as before")
+    log, ticks = run("writes-map", WRITES, {"HALO_LUA_SANDBOX_ALL": "1"})
+    check(ticks == TICKS, f"writes-map: the game played all {TICKS} ticks ({ticks})")
+    check("writes: position true vitality true speed true" in log,
+        "writes-map: a map's own script writes an object's position and vitality and a player's speed")
+    check("writes: name false" in log and "writes: definition false type false unit false" in log,
+        "writes-map: not an object's definition or type, nor a player's name or unit")
 
     return bool(failed)
 
