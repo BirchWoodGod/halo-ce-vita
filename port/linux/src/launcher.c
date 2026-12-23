@@ -12,7 +12,8 @@ the renderer (xgpu_bgfx_launcher_frame).
 
 Screens: Welcome (the first start), and PLAY, MAPS, SETTINGS, LOGS & HELP
 and ABOUT (about.c's page) with QUIT, as a list of sections on the left and the open one in a panel on the
-right. Maps shows each family of maps (halo_map_families.h) by its folder,
+right (PLAY a list of the ways to play, or with launcher.game_list =
+"shelf" a shelf of banners: draw_shelf). Maps shows each family of maps (halo_map_families.h) by its folder,
 with its state read from the files' headers; a family's own screen opens
 its folder, checks its maps and adds them from a file (xiso.c, pc_disc.c,
 ce_installer.c, through sdl_platform.c's import thread). Logs & help sends
@@ -36,6 +37,10 @@ upload, which have threads of their own.
 #include "gl.h"
 #include "xgpu.h"
 #include "ui_overlay.h"
+#ifdef HALO_GAME_BROWSER
+/* (posix_ui_image_decode: a banner's picture) */
+#include "ui_font.h"
+#endif
 #include "build_identity.h"
 #include "about.h"
 #include "settings_rows.h"
@@ -300,6 +305,9 @@ enum
 	_target_dialog_row,
 	_target_button,
 	_target_tab,
+	/* (the shelf's: a title's banner, by its place; the banner's PLAY) */
+	_target_shelf_title,
+	_target_shelf_play,
 };
 
 struct target
@@ -391,6 +399,10 @@ static struct
 	int installed_modes;
 	/* the mode PLAY starts (the last one picked, else the default) */
 	int mode;
+	/* the shelf (launcher.game_list): whether the title picked was placed
+	since PLAY opened, and its first line shown */
+	int shelf_placed;
+	int shelf_scroll;
 
 	/* Settings: the tab, ALL's section (its name) and row, and whether a
 	setting that shows only after a restart was changed */
@@ -1581,6 +1593,148 @@ static void mode_make_default(int index)
 	config_launcher_mode_choose(launcher.modes[index].id);
 }
 
+/* ---------- PLAY as a shelf (launcher.game_list = "shelf"): the title
+picked in a banner over its PLAY, and every way to play as a banner of its
+own below, the installed ones first, four to a line. The rows are Play's
+list's (one for each mode, in the shelf's order), so A, X and the prompts
+do what they do there; only the drawing and the moves differ. The logic
+just below is plain C (tools/test_launcher_shelf.py runs it) */
+
+enum
+{
+	SHELF_COLUMNS = 4,
+	/* (a line of the shelf: a heading, or a line of banners) */
+	SHELF_MAXIMUM_LINES = 2 + 2 * ((MAXIMUM_MODES + SHELF_COLUMNS - 1) / SHELF_COLUMNS),
+};
+
+/* the shelf's order of count modes: the installed ones, then the others,
+each in the list's order; how many are installed */
+static int shelf_order(const int *installed, int count, int *order)
+{
+	int index, placed = 0, ready;
+
+	for (index = 0; index < count; index++)
+	{
+		if (installed[index])
+			order[placed++] = index;
+	}
+	ready = placed;
+	for (index = 0; index < count; index++)
+	{
+		if (!installed[index])
+			order[placed++] = index;
+	}
+	return ready;
+}
+
+/* a move on the shelf (dx or dy, -1 or 1) from a place in its order, of
+count, the first ready installed: the place it lands on, the same where it
+can't go that way, or -1 left of the first column (out to the sections).
+Up and down keep the column, as near as the line below has one, and go
+from one shelf to the other */
+static int shelf_move(int place, int count, int ready, int dx, int dy)
+{
+	int start = place < ready ? 0 : ready;
+	int length = place < ready ? ready : count - ready;
+	int line = (place - start) / SHELF_COLUMNS, column = (place - start) % SHELF_COLUMNS;
+
+	if (place < 0 || place >= count)
+		return count ? 0 : -1;
+	if (dx < 0)
+		return column ? place - 1 : -1;
+	if (dx > 0)
+		return column + 1 < SHELF_COLUMNS && place + 1 < start + length ? place + 1 : place;
+	if (dy > 0)
+	{
+		if ((line + 1) * SHELF_COLUMNS < length)
+		{
+			int below = (line + 1) * SHELF_COLUMNS + column;
+
+			return start + (below < length ? below : length - 1);
+		}
+		if (start == 0 && count > ready)
+			return ready + (column < count - ready ? column : count - ready - 1);
+		return place;
+	}
+	if (dy < 0)
+	{
+		if (line > 0)
+			return place - SHELF_COLUMNS;
+		if (start == ready && ready > 0)
+		{
+			int last = (ready - 1) / SHELF_COLUMNS * SHELF_COLUMNS + column;
+
+			return last < ready ? last : ready - 1;
+		}
+		return place;
+	}
+	return place;
+}
+
+/* the shelf's lines, top to bottom: a heading (-1 INSTALLED, -2 NOT
+INSTALLED) before each shelf that has any, then its lines of banners (the
+place of each line's first); how many */
+static int shelf_lines(int count, int ready, int *lines)
+{
+	int line_count = 0, place;
+
+	if (ready > 0)
+		lines[line_count++] = -1;
+	for (place = 0; place < ready; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	if (count > ready)
+		lines[line_count++] = -2;
+	for (place = ready; place < count; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	return line_count;
+}
+
+/* the first line shown (from scroll, the last one's), so that the picked
+place's line shows, with its heading when it is its shelf's first, in room
+(each line heights[] high) */
+static int shelf_scroll(const int *lines, const float *heights, int line_count, int ready, int place, int scroll,
+	float room)
+{
+	int picked = 0, top, index;
+	float used;
+
+	for (index = 0; index < line_count; index++)
+	{
+		if (lines[index] >= 0 && place >= lines[index] && place < lines[index] + SHELF_COLUMNS &&
+			(lines[index] < ready) == (place < ready))
+		{
+			picked = index;
+		}
+	}
+	top = picked > 0 && lines[picked - 1] < 0 ? picked - 1 : picked;
+	if (scroll > top)
+		scroll = top;
+	if (scroll < 0)
+		scroll = 0;
+	for (;;)
+	{
+		for (used = 0.0f, index = scroll; index <= picked; index++)
+			used += heights[index];
+		if (used <= room || scroll >= top)
+			break;
+		scroll++;
+	}
+	/* (and no room left empty below while lines above are hidden) */
+	while (scroll > 0)
+	{
+		for (used = heights[scroll - 1], index = scroll; index < line_count; index++)
+			used += heights[index];
+		if (used > room)
+			break;
+		scroll--;
+	}
+	return scroll;
+}
+
+static int shelf_shown(void);
+static void shelf_rows(void);
+static void shelf_played(int mode);
+
 /* ---------- the rows of each screen */
 
 static struct row *row_add(int action, const char *label)
@@ -2001,6 +2155,11 @@ static void build_rows(void)
 		row_add(_action_pick_folder, "I ALREADY HAVE A MAPS FOLDER");
 		break;
 	case _screen_play:
+		if (shelf_shown())
+		{
+			shelf_rows();
+			break;
+		}
 		for (index = 0; index < launcher.mode_count; index++)
 		{
 			const struct mode *mode = &launcher.modes[index];
@@ -2733,6 +2892,566 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 	}
 }
 
+/* whether PLAY is the shelf (launcher.game_list) */
+static int shelf_shown(void)
+{
+	return !SDL_strcasecmp(config_string("launcher.game_list"), "shelf");
+}
+
+/* the shelf's order of the modes, and how many are installed */
+static int shelf_modes(int *order)
+{
+	int installed[MAXIMUM_MODES], index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+		installed[index] = launcher.modes[index].installed;
+	return shelf_order(installed, launcher.mode_count, order);
+}
+
+/* the title played last from the shelf (its id, in the save folder's
+launcher_last_played.txt), read once a run; "" for none */
+static const char *shelf_last_played(void)
+{
+	static int read;
+	static char id[16];
+
+	if (!read)
+	{
+		char path[PATH_SIZE];
+		FILE *file;
+
+		read = 1;
+		snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+		file = fopen(path, "rb");
+		if (file)
+		{
+			if (fgets(id, sizeof(id), file))
+				id[strcspn(id, "\r\n")] = '\0';
+			fclose(file);
+		}
+	}
+	return id;
+}
+
+static void shelf_played(int mode)
+{
+	char path[PATH_SIZE];
+	FILE *file;
+
+	if (mode < 0 || mode >= launcher.mode_count)
+		return;
+	shelf_last_played();
+	snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+	file = fopen(path, "wb");
+	if (file)
+	{
+		fprintf(file, "%s\n", launcher.modes[mode].id);
+		fclose(file);
+	}
+}
+
+/* a title's colors for its banner without a picture: top and bottom */
+static void shelf_colors(const char *id, unsigned int *top, unsigned int *bottom)
+{
+	static const struct
+	{
+		const char *id;
+		unsigned int top, bottom;
+	} known[] =
+	{
+		{ "vanilla", 0x4FB3C9FF, 0x0D2E3AFF },
+		{ "halo2", 0xF0A24AFF, 0x2A1208FF },
+		{ "halo3", 0xF3CF72FF, 0x0C1A35FF },
+		{ "spv3", 0xD85A6AFF, 0x1A0614FF },
+		{ "cex", 0x7CC25AFF, 0x0C2209FF },
+		{ "stubbs", 0xB7D36AFF, 0x1A0F24FF },
+		{ "s", 0xB98AE0FF, 0x150A26FF },
+	};
+	unsigned int hash = 2166136261u;
+	size_t index;
+	float hue, red, green, blue;
+
+	for (index = 0; index < sizeof(known) / sizeof(*known); index++)
+	{
+		if (!SDL_strcasecmp(known[index].id, id))
+		{
+			*top = known[index].top;
+			*bottom = known[index].bottom;
+			return;
+		}
+	}
+	/* (any other: a hue of its own, from its id) */
+	for (; *id; id++)
+		hash = (hash ^ (unsigned char)tolower((unsigned char)*id)) * 16777619u;
+	hue = (float)(hash % 360u) / 60.0f;
+	red = fabsf(fmodf(hue, 6.0f) - 3.0f) - 1.0f;
+	green = 2.0f - fabsf(fmodf(hue, 6.0f) - 2.0f);
+	blue = 2.0f - fabsf(fmodf(hue, 6.0f) - 4.0f);
+	red = red < 0.0f ? 0.0f : red > 1.0f ? 1.0f : red;
+	green = green < 0.0f ? 0.0f : green > 1.0f ? 1.0f : green;
+	blue = blue < 0.0f ? 0.0f : blue > 1.0f ? 1.0f : blue;
+	*top = (unsigned int)(60.0f + red * 170.0f) << 24 | (unsigned int)(60.0f + green * 170.0f) << 16 |
+		(unsigned int)(60.0f + blue * 170.0f) << 8 | 0xFF;
+	*bottom = (unsigned int)(8.0f + red * 30.0f) << 24 | (unsigned int)(8.0f + green * 30.0f) << 16 |
+		(unsigned int)(8.0f + blue * 30.0f) << 8 | 0xFF;
+}
+
+/* a color made dim and grey (a title not installed) */
+static unsigned int shelf_dim(unsigned int color)
+{
+	unsigned int red = color >> 24, green = color >> 16 & 0xFF, blue = color >> 8 & 0xFF;
+	unsigned int grey = (red * 3 + green * 6 + blue) / 10;
+
+	red = (red + grey * 3) / 4 * 3 / 5;
+	green = (green + grey * 3) / 4 * 3 / 5;
+	blue = (blue + grey * 3) / 4 * 3 / 5;
+	return red << 24 | green << 16 | blue << 8 | (color & 0xFF);
+}
+
+/* a title's ways to play, in a line */
+static const char *shelf_ways(int mode_index)
+{
+	static char text[96];
+	const struct mode *mode = &launcher.modes[mode_index];
+	const struct xbox_mod_pack *pack;
+
+	if (!strcmp(mode->id, "vanilla"))
+		return "Campaign \xC2\xB7 Co-op \xC2\xB7 Multiplayer \xC2\xB7 Online";
+	if (!strcmp(mode->id, "spv3"))
+		return "Campaign \xC2\xB7 Firefight";
+	if (!strcmp(mode->id, "stubbs"))
+		return "Campaign";
+	if (!strcmp(mode->id, "s"))
+		return "Multiplayer \xC2\xB7 Campaign (early)";
+#ifdef HALO_HALO2
+	if (!strcmp(mode->id, HALO2_FILES_MODE_ID))
+		return "Multiplayer \xC2\xB7 Split screen \xC2\xB7 Online";
+	if (!strcmp(mode->id, HALO3_FILES_MODE_ID))
+		return "Multiplayer \xC2\xB7 Campaign (early) \xC2\xB7 Online";
+#endif
+	pack = known_pack(mode->id);
+	if (pack && pack->team && pack->team[0])
+	{
+		snprintf(text, sizeof(text), "Xbox map pack by %s", pack->team);
+		return text;
+	}
+	return "Map pack with its own menus";
+}
+
+/* a title's picture of the player's own, banners/<id>.png in the game data
+folder, read once (at most 480 pixels wide kept); NULL for none */
+#define SHELF_ART_KEY 0x5348454C
+
+#ifdef HALO_GAME_BROWSER
+static struct
+{
+	char id[16];
+	int tried;
+	unsigned char *pixels;
+	int width, height;
+} shelf_pictures[MAXIMUM_MODES];
+#endif
+
+static const unsigned char *shelf_picture(int mode_index, int *width, int *height)
+{
+#ifdef HALO_GAME_BROWSER
+	struct mode *mode = &launcher.modes[mode_index];
+	int slot = mode_index;
+
+	if (strcmp(shelf_pictures[slot].id, mode->id))
+	{
+		if (shelf_pictures[slot].pixels)
+			free(shelf_pictures[slot].pixels);
+		memset(&shelf_pictures[slot], 0, sizeof(shelf_pictures[slot]));
+		snprintf(shelf_pictures[slot].id, sizeof(shelf_pictures[slot].id), "%s", mode->id);
+		/* (its key's art is another picture now) */
+		ui_overlay_art_forget();
+	}
+	if (!shelf_pictures[slot].tried)
+	{
+		char folder[PATH_SIZE + 16], name[32], on_disk[256], path[PATH_SIZE + 300];
+		unsigned char *data = NULL, *pixels;
+		long size = 0;
+		int decoded_width = 0, decoded_height = 0;
+		FILE *file = NULL;
+
+		shelf_pictures[slot].tried = 1;
+		snprintf(folder, sizeof(folder), "%s/banners", launcher.root);
+		snprintf(name, sizeof(name), "%s.png", mode->id);
+		if (posix_find_entry_case_insensitive(launcher.root, "banners", on_disk, sizeof(on_disk)))
+		{
+			snprintf(folder, sizeof(folder), "%s/%s", launcher.root, on_disk);
+			if (posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)))
+			{
+				snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
+				file = fopen(path, "rb");
+			}
+		}
+		if (file && !fseek(file, 0, SEEK_END) && (size = ftell(file)) > 0 && size <= 16L * 1024 * 1024 &&
+			!fseek(file, 0, SEEK_SET) && (data = malloc((size_t)size)) != NULL &&
+			fread(data, 1, (size_t)size, file) == (size_t)size)
+		{
+			pixels = posix_ui_image_decode(data, (int)size, &decoded_width, &decoded_height);
+			if (pixels)
+			{
+				/* (kept small: the overlay's art shares one texture) */
+				int kept_width = decoded_width > 480 ? 480 : decoded_width;
+				int kept_height = (int)((long)decoded_height * kept_width / decoded_width);
+				unsigned char *kept = kept_height > 0 ? malloc((size_t)kept_width * (size_t)kept_height * 4) : NULL;
+				int x, y;
+
+				if (kept)
+				{
+					for (y = 0; y < kept_height; y++)
+					{
+						for (x = 0; x < kept_width; x++)
+						{
+							int from_x = (int)((long)x * decoded_width / kept_width);
+							int from_y = (int)((long)y * decoded_height / kept_height);
+
+							memcpy(kept + ((size_t)y * (size_t)kept_width + (size_t)x) * 4,
+								pixels + ((size_t)from_y * (size_t)decoded_width + (size_t)from_x) * 4, 4);
+						}
+					}
+					shelf_pictures[slot].pixels = kept;
+					shelf_pictures[slot].width = kept_width;
+					shelf_pictures[slot].height = kept_height;
+					platform_log("launcher: banner picture for %s: %dx%d", mode->id, decoded_width, decoded_height);
+				}
+				posix_ui_image_free(pixels);
+			}
+			else
+				platform_log("launcher: banners/%s isn't a picture this build reads", name);
+		}
+		free(data);
+		if (file)
+			fclose(file);
+	}
+	*width = shelf_pictures[slot].width;
+	*height = shelf_pictures[slot].height;
+	return shelf_pictures[slot].pixels;
+#else
+	(void)mode_index;
+	*width = *height = 0;
+	return NULL;
+#endif
+}
+
+/* a title's banner art in a box: its picture (filling the box, its middle
+kept), else its colors, with its tag's big faint letters at the right */
+static void shelf_art(int mode_index, float x, float y, float width, float height, float radius, float tag_size,
+	int dim)
+{
+	const struct mode *mode = &launcher.modes[mode_index];
+	const unsigned char *pixels;
+	int picture_width, picture_height;
+	unsigned int top, bottom;
+
+	shelf_colors(mode->id, &top, &bottom);
+	if (dim)
+	{
+		top = shelf_dim(top);
+		bottom = shelf_dim(bottom);
+	}
+	pixels = shelf_picture(mode_index, &picture_width, &picture_height);
+	if (pixels)
+	{
+		/* (cut to the box's shape) */
+		float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+		float box = width / height, picture = (float)picture_width / (float)picture_height;
+
+		if (picture > box)
+		{
+			u0 = (1.0f - box / picture) * 0.5f;
+			u1 = 1.0f - u0;
+		}
+		else
+		{
+			v0 = (1.0f - picture / box) * 0.5f;
+			v1 = 1.0f - v0;
+		}
+		ui_overlay_rect(x, y, width, height, radius, bottom);
+		ui_overlay_art_part(SHELF_ART_KEY + mode_index, pixels, picture_width, picture_height, u0, v0, u1, v1, x, y,
+			width, height, dim ? 0x8C8C8CFF : 0xFFFFFFFF);
+		return;
+	}
+	ui_overlay_gradient(x, y, width, height, radius, top, bottom);
+	text_fit(UI_FONT_MENU, tag_size, x + width - tag_size * 0.18f, y + tag_size * 0.02f, UI_ALIGN_RIGHT,
+		dim ? 0xFFFFFF1C : 0xFFFFFF24, 0, width * 0.8f, mode->tag);
+}
+
+/* a name wrapped at its spaces to width at size: where its first maximum
+lines start and how long each is; how many lines it takes */
+static int shelf_wrap(float size, float width, const char *name, int maximum, size_t *starts, size_t *lengths)
+{
+	size_t at = 0;
+	int count = 0;
+	char line[96];
+
+	for (;;)
+	{
+		size_t taken = 0, end;
+
+		while (name[at] == ' ')
+			at++;
+		if (!name[at])
+			break;
+		for (;;)
+		{
+			end = taken;
+			while (name[at + end] == ' ')
+				end++;
+			while (name[at + end] && name[at + end] != ' ')
+				end++;
+			if (end == taken)
+				break;
+			snprintf(line, sizeof(line), "%.*s", (int)end, name + at);
+			if (taken && ui_overlay_text_width(UI_FONT_MENU, size, line) > width)
+				break;
+			taken = end;
+		}
+		if (count < maximum)
+		{
+			starts[count] = at;
+			lengths[count] = taken;
+		}
+		count++;
+		at += taken;
+	}
+	return count;
+}
+
+/* a title's name in up to lines lines of width at size, wrapped at its
+words (made smaller, to 70%, so it fits); the height it takes (draw 0:
+only that) */
+static float shelf_name(int draw, float size, float x, float y, float width, int lines, unsigned int color,
+	unsigned int glow, const char *name)
+{
+	size_t starts[4], lengths[4];
+	float fitted = size;
+	char line[96];
+	int count, index, fits;
+
+	if (lines > 4)
+		lines = 4;
+	for (;;)
+	{
+		count = shelf_wrap(fitted, width, name, lines, starts, lengths);
+		fits = count <= lines;
+		for (index = 0; fits && index < count; index++)
+		{
+			snprintf(line, sizeof(line), "%.*s", (int)lengths[index], name + starts[index]);
+			fits = ui_overlay_text_width(UI_FONT_MENU, fitted, line) <= width;
+		}
+		if (fits || fitted <= size * 0.71f)
+			break;
+		fitted -= size * 0.05f;
+	}
+	if (count > lines)
+		count = lines;
+	for (index = 0; draw && index < count; index++)
+	{
+		/* (the last line: the rest, cut if it must be) */
+		snprintf(line, sizeof(line), "%.*s", index == count - 1 ? (int)strlen(name + starts[index]) :
+			(int)lengths[index], name + starts[index]);
+		text_fit(UI_FONT_MENU, fitted, x, y + (float)index * fitted * 1.08f, UI_ALIGN_LEFT, color, glow, width, line);
+	}
+	return (float)count * fitted * 1.08f;
+}
+
+/* what the banner says over a title's name, and its color */
+static const char *shelf_kicker(int mode_index, unsigned int *color)
+{
+	static char text[48];
+	const struct mode *mode = &launcher.modes[mode_index];
+
+	if (!mode->installed)
+	{
+		*color = COLOR_GREY;
+		return "NOT INSTALLED";
+	}
+	if (!mode_maps_ready(mode_index))
+	{
+		*color = COLOR_AMBER;
+		snprintf(text, sizeof(text), "%s", !strcmp(mode->id, "s") ? "SHADOWRUN MAPS NEEDED" :
+			!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "HALO CE MAPS NEEDED" : "XBOX MAPS NEEDED");
+		return text;
+	}
+	*color = with_alpha(COLOR_WHITE, 0xD0);
+	return !SDL_strcasecmp(shelf_last_played(), mode->id) ? "LAST PLAYED" : "READY";
+}
+
+/* Play's rows as the shelf has them: a row for each mode, in the shelf's
+order; the first time, the one picked is the title played last (else the
+mode PLAY starts), and after that the mode PLAY starts */
+static void shelf_rows(void)
+{
+	static int first = 1;
+	int order[MAXIMUM_MODES], place;
+
+	shelf_modes(order);
+	for (place = 0; place < launcher.mode_count; place++)
+	{
+		const struct mode *mode = &launcher.modes[order[place]];
+		struct row *row = row_add(_action_play_mode, mode->name);
+
+		row->argument = order[place];
+		snprintf(row->tag, sizeof(row->tag), "%s", mode->tag);
+		row->dim = !mode->installed;
+		if (mode->installed && !mode_maps_ready(order[place]))
+			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(order[place]));
+	}
+	if (!launcher.shelf_placed && launcher.row_count)
+	{
+		int wanted = launcher.mode;
+
+		if (first)
+		{
+			int last = mode_find(shelf_last_played());
+
+			if (last >= 0 && launcher.modes[last].installed)
+				wanted = launcher.mode = last;
+			first = 0;
+		}
+		for (place = 0; place < launcher.row_count; place++)
+		{
+			if (launcher.rows[place].argument == wanted)
+				launcher.selected = place;
+		}
+		launcher.shelf_placed = 1;
+	}
+	if (launcher.selected >= launcher.row_count)
+		launcher.selected = launcher.row_count ? launcher.row_count - 1 : 0;
+}
+
+/* the shelf, in Play's panel's place: the banner of the title picked, then
+INSTALLED's banners and NOT INSTALLED's, scrolled to the one picked, then
+the last action's result */
+static void draw_shelf(float x0, float y0, float x1, float y1)
+{
+	float width = x1 - x0;
+	float hero_height = 130.0f, pad = 14.0f, gap = 8.0f, radius = 7.0f;
+	float banner_width = (width - gap * (float)(SHELF_COLUMNS - 1)) / (float)SHELF_COLUMNS;
+	float banner_height = 52.0f, heading_height = 15.0f;
+	float text_width = width * 0.64f - pad * 2.0f;
+	float y, bottom = y1, button_y, button_width, name_height, ways_y;
+	int lines[SHELF_MAXIMUM_LINES], line_count, first, index;
+	float heights[SHELF_MAXIMUM_LINES], room;
+	int order[MAXIMUM_MODES], ready, lit = launcher.in_panel;
+	int picked = launcher.row_count ? launcher.rows[launcher.selected].argument : -1;
+	unsigned int kicker_color;
+	const char *kicker, *action, *ways;
+	unsigned int ways_color = with_alpha(COLOR_WHITE, 0xD8);
+
+	ready = shelf_modes(order);
+	(void)order;
+	if (picked < 0)
+		return;
+	/* ---- the banner */
+	shelf_art(picked, x0, y0, width, hero_height, radius + 3.0f, 80.0f, !launcher.modes[picked].installed);
+	/* (dark under its words) */
+	ui_overlay_gradient(x0, y0, width, hero_height, radius + 3.0f, 0x02061060, 0x020610E8);
+	if (lit)
+		ui_overlay_outline(x0 - 3.0f, y0 - 3.0f, width + 6.0f, hero_height + 6.0f, radius + 6.0f, 3.0f,
+			COLOR_SELECTED_GLOW);
+	ui_overlay_outline(x0, y0, width, hero_height, radius + 3.0f, 1.5f, lit ? 0x9AD0FFFF : with_alpha(COLOR_NAV, 0xB0));
+	kicker = shelf_kicker(picked, &kicker_color);
+	action = launcher.modes[picked].installed ? "PLAY" : "INSTALL FROM MAPS";
+	ways = shelf_ways(picked);
+	if (launcher.modes[picked].installed && !mode_maps_ready(picked))
+	{
+		ways = mode_maps_wanted(picked);
+		ways_color = COLOR_AMBER;
+	}
+	button_width = ui_overlay_text_width(UI_FONT_MENU, 13.0f, action) + 40.0f;
+	if (button_width < 96.0f)
+		button_width = 96.0f;
+	button_y = y0 + hero_height - pad - 24.0f;
+	ui_style_row(x0 + pad, button_y, button_width, 24.0f, lit);
+	text_fit(UI_FONT_MENU, 13.0f, x0 + pad + button_width * 0.5f, button_y + 5.5f, UI_ALIGN_CENTER, COLOR_WHITE,
+		lit ? COLOR_ROW_GLOW : 0, button_width - 12.0f, action);
+	target_add(x0 + pad, button_y, x0 + pad + button_width, button_y + 24.0f, _target_shelf_play, 0);
+	ways_y = button_y - 8.0f - 10.0f;
+	text_fit(UI_FONT_MENU, 9.5f, x0 + pad, ways_y, UI_ALIGN_LEFT, ways_color, 0, width - pad * 2.0f, ways);
+	name_height = shelf_name(0, 19.0f, 0, 0, text_width, 2, 0, 0, launcher.modes[picked].name);
+	shelf_name(1, 19.0f, x0 + pad, ways_y - 5.0f - name_height, text_width, 2, COLOR_WHITE, 0,
+		launcher.modes[picked].name);
+	text_fit(UI_FONT_MENU, 9.0f, x0 + pad, ways_y - 5.0f - name_height - 13.0f, UI_ALIGN_LEFT, kicker_color, 0,
+		text_width, kicker);
+	/* ---- the shelves */
+	y = y0 + hero_height + 11.0f;
+	if (launcher.status[0])
+	{
+		float status_height = 14.5f * (float)(ui_overlay_text_width(UI_FONT_MENU, 11.5f, launcher.status) > width ?
+			2 : 1);
+
+		bottom -= status_height + 3.0f;
+		text_wrapped(UI_FONT_MENU, 11.5f, x0 + 2.0f, bottom + 4.0f, width - 4.0f, 14.5f, 2, launcher.status_color,
+			launcher.status);
+	}
+	line_count = shelf_lines(launcher.row_count, ready, lines);
+	for (index = 0; index < line_count; index++)
+		heights[index] = lines[index] < 0 ? heading_height : banner_height + gap;
+	room = bottom - y + gap;
+	first = launcher.shelf_scroll = shelf_scroll(lines, heights, line_count, ready, launcher.selected,
+		launcher.shelf_scroll, room);
+	if (first > 0)
+		draw_arrow_vertical(x1 - 4.0f, y - 6.0f, 1, COLOR_GREY);
+	for (index = first; index < line_count; index++)
+	{
+		int column;
+
+		/* (a heading only with its first line under it) */
+		if (y + heights[index] - (lines[index] < 0 ? 0.0f : gap) > bottom + 0.5f ||
+			(lines[index] < 0 && index + 1 < line_count && y + heights[index] + banner_height > bottom + 0.5f))
+		{
+			draw_arrow_vertical(x1 - 4.0f, bottom + 1.0f, 0, COLOR_GREY);
+			break;
+		}
+		if (lines[index] < 0)
+		{
+			ui_style_text(UI_TEXT_HEADING, x0 + 1.0f, y, UI_ALIGN_LEFT, lines[index] == -1 ? "INSTALLED" :
+				"NOT INSTALLED");
+			y += heights[index];
+			continue;
+		}
+		for (column = 0; column < SHELF_COLUMNS; column++)
+		{
+			int place = lines[index] + column;
+			const struct row *row;
+			const struct mode *mode;
+			float bx = x0 + (banner_width + gap) * (float)column, name_y;
+			int selected = place == launcher.selected;
+
+			if (place >= launcher.row_count || (place < ready) != (lines[index] < ready))
+				break;
+			row = &launcher.rows[place];
+			mode = &launcher.modes[row->argument];
+			shelf_art(row->argument, bx, y, banner_width, banner_height, radius, banner_height * 0.42f,
+				!mode->installed);
+			ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius, 0x02061000,
+				0x020610E6);
+			name_y = y + banner_height - 6.0f - shelf_name(0, 10.5f, 0, 0, banner_width - 14.0f, 2, 0, 0, mode->name);
+			shelf_name(1, 10.5f, bx + 7.0f, name_y, banner_width - 14.0f, 2,
+				mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			if (selected && lit)
+			{
+				ui_overlay_outline(bx - 3.0f, y - 3.0f, banner_width + 6.0f, banner_height + 6.0f, radius + 3.0f, 3.0f,
+					COLOR_SELECTED_GLOW);
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.8f,
+					0x9AD0FFFF);
+			}
+			else if (selected)
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.4f,
+					with_alpha(COLOR_NAV, 0xC0));
+			else
+				ui_overlay_outline(bx, y, banner_width, banner_height, radius, 0.9f, COLOR_SEPARATOR);
+			target_add(bx, y, bx + banner_width, y + banner_height, _target_shelf_title, place);
+		}
+		y += heights[index];
+	}
+}
+
 /* the prompt bar's prompts (ui_style_prompts), from the right: each a
 button's glyph, then =WORD; smaller when the screen is too narrow for them */
 static struct ui_style_prompt prompts[6];
@@ -2852,7 +3571,8 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
 		return;
 	}
-	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play ? "PLAY" :
+	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play && shelf_shown() && row &&
+		!launcher.modes[row->argument].installed ? "INSTALL" : launcher.screen == _screen_play ? "PLAY" :
 		launcher.screen == _screen_logs && row && row->action == _action_send_logs ? "SEND" :
 		row && row->action == _action_open_path ? "OPEN" : row && row->cycles ? "CHANGE" : "SELECT",
 		row && row->action != _action_none, _button_a);
@@ -2988,7 +3708,10 @@ static void draw(void)
 	else
 	{
 		draw_sections();
-		draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		if (launcher.screen == _screen_play && shelf_shown())
+			draw_shelf(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		else
+			draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
 	}
 	draw_prompts();
 	draw_dialog();
@@ -3048,6 +3771,7 @@ static void go_home(void)
 	launcher.in_panel = 1;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 }
 
 static void make_folders(void)
@@ -3427,6 +4151,7 @@ static void enter_screen(int screen)
 	launcher.screen = screen;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 	launcher.status[0] = '\0';
 }
 
@@ -3718,6 +4443,8 @@ static void play(void)
 		return;
 	}
 	platform_log("launcher: play");
+	if (shelf_shown())
+		shelf_played(launcher.mode);
 	mode_apply(launcher.mode, 1);
 	/* (SPV3 mode on bgfx when no renderer was chosen: spv3_renderer_preference) */
 	if (spv3_renderer_preference() ||
@@ -4242,6 +4969,27 @@ static void input_taken(int button)
 		}
 		return;
 	}
+	/* (the shelf: its moves; A, B and X as Play's list has them) */
+	if (launcher.screen == _screen_play && shelf_shown() && launcher.row_count &&
+		(button == _button_up || button == _button_down || button == _button_left || button == _button_right))
+	{
+		int order[MAXIMUM_MODES];
+		int place = shelf_move(launcher.selected, launcher.row_count, shelf_modes(order),
+			button == _button_left ? -1 : button == _button_right ? 1 : 0,
+			button == _button_up ? -1 : button == _button_down ? 1 : 0);
+
+		if (place < 0)
+			launcher.in_panel = 0;
+		else if (place != launcher.selected)
+		{
+			launcher.selected = place;
+			launcher.status[0] = '\0';
+			/* (PLAY starts the title picked) */
+			if (launcher.modes[launcher.rows[place].argument].installed)
+				launcher.mode = launcher.rows[place].argument;
+		}
+		return;
+	}
 	switch (button)
 	{
 	case _button_up:
@@ -4383,12 +5131,21 @@ static const struct target *target_at(float x, float y)
 	return NULL;
 }
 
+static void point_at_layout(float layout_x, float layout_y, int click);
+
 static void point_at(float x, float y, int click)
 {
 	float layout_x, layout_y;
-	const struct target *target;
 
 	layout_point(x, y, &layout_x, &layout_y);
+	point_at_layout(layout_x, layout_y, click);
+}
+
+/* (a place of the layout, debug.launcher_test's click:<x>:<y> too) */
+static void point_at_layout(float layout_x, float layout_y, int click)
+{
+	const struct target *target;
+
 	target = target_at(layout_x, layout_y);
 	if (!target)
 		return;
@@ -4430,6 +5187,37 @@ static void point_at(float x, float y, int click)
 	case _target_button:
 		if (click)
 			input(target->index);
+		break;
+	case _target_shelf_title:
+		/* (a click picks the title; on the one picked, plays it) */
+		if (!click)
+			break;
+		if (launcher.in_panel && target->index == launcher.selected)
+		{
+			input(_button_a);
+			break;
+		}
+		{
+			struct used_state before;
+
+			used_state_read(&before);
+			launcher.in_panel = 1;
+			launcher.selected = target->index;
+			launcher.status[0] = '\0';
+			if (target->index < launcher.row_count &&
+				launcher.modes[launcher.rows[target->index].argument].installed)
+			{
+				launcher.mode = launcher.rows[target->index].argument;
+			}
+			used_check(&before);
+		}
+		break;
+	case _target_shelf_play:
+		if (click)
+		{
+			launcher.in_panel = 1;
+			input(_button_a);
+		}
 		break;
 	}
 }
@@ -4866,6 +5654,8 @@ static void script_step(void)
 		snprintf(current_chooser()->path, sizeof(current_chooser()->path), "%s", strchr(step, ':') + 1);
 		SDL_SetAtomicInt(&current_chooser()->done, 1);
 	}
+	else if (!strncmp(step, "click:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 1);
 	else if (!strcmp(step, "quit"))
 	{
 		platform_log("launcher: debug.launcher_test is done");
