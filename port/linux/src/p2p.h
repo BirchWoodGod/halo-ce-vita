@@ -78,6 +78,10 @@ enum
 	P2P_JOIN_NO_CONNECTION = 2,
 };
 int p2p_join_failure(void);
+/* hosting: how many players' joins failed since it was last asked (the
+host answered, and the tunnel never got through: a strict NAT on either
+side), and none until the next */
+int p2p_take_failed_joins(void);
 
 /* this machine's identifier, which its XNADDR carries (6 bytes) */
 const unsigned char *p2p_identifier(void);

@@ -132,6 +132,12 @@ it is picked in the setup screen */
 /* a failed connection's reason and hint, as one line */
 #define JOIN_REASON_NO_CONNECTION_LINE JOIN_REASON_NO_CONNECTION " " JOIN_HINT_NO_CONNECTION
 
+/* the host's toast when players' joins failed that way (guide.c, from
+p2p_take_failed_joins): a count of them, then the same hint */
+#define JOIN_HOST_FAILED_ONE "Someone couldn't join your game."
+/* %d: how many, 2 or more */
+#define JOIN_HOST_FAILED_SOME "%d players couldn't join your game."
+
 /* the title of a failed join's message */
 #define JOIN_FAILED_TITLE "Can't join this game"
 
