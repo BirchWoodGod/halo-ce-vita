@@ -49,6 +49,7 @@ enum
 	detonations' damage and effects - h2w_projectile_write's slots
 	H2W_SLOT_DETONATION_DAMAGE..H2W_SLOT_SUPER_EFFECT) */
 	H2V_BOMB_TAGS = 2 + H2W_SLOT_SUPER_EFFECT - H2W_SLOT_DETONATION_DAMAGE + 1,
+	H2V_BARREL_STAGGERED_BIT = 12,     /* (a barrel's flags, Halo 2's and Halo 3's: "stagger fire across multiple markers") */
 	H2V_GUN_TAGS = 6,                  /* (a vehicle with a gun of its own) its gun, the gun's projectile and damage, its firing effect,
 	                                      its projectile's detonation damage and detonation effect */
 	H2V_MAXIMUM_PIECES = 3,
@@ -677,6 +678,7 @@ struct h2v_vehicle
 	float gun_rate_times[2];    /* (its barrel's spin up and down, seconds) */
 	float gun_error[2];         /* (its barrel's error angles, radians) */
 	float gun_error_times[2], gun_error_minimum;   /* (its barrel's error rise and fall times, seconds, and least error, radians) */
+	unsigned long gun_barrel_flags;   /* (its barrel's @0 flags, Halo 2's and Halo 3's: bit 12 its fire staggered across its markers, one a shot) */
 	float gun_velocity;
 	float gun_tag_range;        /* (its projectile's maximum range, Halo 2's proj @E0, world units) */
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
@@ -3383,6 +3385,8 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			}
 			if (v->gun_sound == NONE && k->gun_bolt)
 				v->gun_sound = h2w_sound(cache, h2v_tag_named(cache, 'snd!', "sound\\weapons\\gauss_rifle\\fire"));
+			v->gun_barrel_flags = h2_cache_read32(cache, block);
+			platform_log("h2 vehicles: %s: its gun's barrel flags %lx", v->name, v->gun_barrel_flags);
 			v->gun_rounds_per_second = h2w_read_real(cache, block + 4);
 			v->gun_illumination_recovery = h2w_read_real(cache, block + 0xA0);
 			/* (a chaingun's spin: its rate from the minimum to the
@@ -6169,6 +6173,17 @@ Halo 2's is) */
 			writef(region_at(r, root + offsetof(struct unit_definition, unit.aiming_acceleration_maximum)), 3.0f * turn * 0.01745329f);
 			if (!h2v_kinds[v->kind].gun)
 				memset(region_at(r, root + offsetof(struct unit_definition, unit.initial_weapons)), 0, 12);
+		}
+		/* (a gun whose barrel staggers its fire across its markers - the
+		Ghost's two guns, Halo 2's and Halo 3's barrel flag 12 -: fires one
+		marker a shot, the guns in turn, h2_burst.c; the gun itself may be
+		the stand-in's, shared, so the vehicle carries it) */
+		if (v->gun_barrel_flags & (1UL << H2V_BARREL_STAGGERED_BIT))
+		{
+			unsigned long at = root + offsetof(struct unit_definition, unit.flags);
+
+			write32(region_at(r, at), read32(region_at(r, at)) | (1UL << H2_UNIT_GUN_STAGGERED_BIT));
+			platform_log("h2 vehicles: %s: its gun's barrel staggers its fire (flags %lx): one marker a shot", v->name, v->gun_barrel_flags);
 		}
 		/* its gun: the stand-in's, or (a Gauss Warthog) one made from it */
 		{

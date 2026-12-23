@@ -28,6 +28,12 @@ round, one more when the carried fraction is due: the battle rifle's bursts
 the magnum's shots 5 apart (0.1 s); the carbine (0.14 s, soft 0.8) 7, the
 plasma pistol (0.05 s, all soft) 4. The carried fraction (tenths) is kept in bits 24..27 of the
 trigger's flags and the extra tick it owes in bit 21.
+
+A barrel that staggers its fire across its markers (its flag 12, Halo 2's
+and Halo 3's: the Ghost's two guns) fires from one marker a shot, the
+markers in turn (Kirk's Halo 2 decompilation, the barrel's projectiles: its
+shot count modulo the markers found). The marker last fired is kept in bits
+8..15 of the trigger's flags (h2_burst_stagger_marker).
 */
 
 #include "cseries.h"
@@ -38,11 +44,13 @@ trigger's flags and the extra tick it owes in bit 21.
 
 #include "items/weapon_datum_flags.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "items/h2_weapon_fields.h"
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
 
 #include <math.h>
+#include <stdlib.h>
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -64,6 +72,9 @@ enum
 	H2_RELEASE_MASK = 0xF,
 	H2_RECOVERY_CARRY_SHIFT = 24,
 	H2_RECOVERY_CARRY_MASK = 0xF,
+	/* (a staggered gun's marker last fired) */
+	H2_STAGGER_TURN_SHIFT = 8,
+	H2_STAGGER_TURN_MASK = 0xFF,
 };
 
 void h2_burst_stop(long weapon_index, short trigger_index);
@@ -478,4 +489,36 @@ H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 		return heat_loss;
 	fields = h2_weapon_fields_get(weapon->definition_index);
 	return fields && fields->overheated_heat_loss > 0.0f ? fields->overheated_heat_loss / TICKS_PER_SECOND : heat_loss;
+}
+
+/* (weapons.c, a shot's projectiles) the one marker of marker_count a
+staggered gun fires this shot, the next in turn - its vehicle's unit flag,
+h2_vehicles.c, set from its barrel's flag 12 -; NONE: every marker, as
+before (a Halo 1 level, a gun that does not stagger, one marker;
+HALO_H2_STAGGER_FIRE=0: as before) */
+H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count)
+{
+	boolean h2_rules_level(void);
+	boolean h3_level_direct_loaded(void);
+	struct weapon_datum *weapon;
+	struct unit_datum *owner;
+	struct weapon_trigger *trigger;
+	unsigned long turn;
+
+	if (marker_count < 2 || trigger_index != 0 || owner_object_index == NONE || !(h2_rules_level() || h3_level_direct_loaded()))
+		return NONE;
+	{
+		char const *off = HALO_ENV_ONCE("HALO_H2_STAGGER_FIRE");
+
+		if (off && !atoi(off))
+			return NONE;
+	}
+	owner = unit_try_and_get(owner_object_index);
+	if (!owner || !TEST_FLAG(unit_definition_get(owner->definition_index)->unit.flags, H2_UNIT_GUN_STAGGERED_BIT))
+		return NONE;
+	weapon = weapon_get(weapon_index);
+	trigger = &weapon->weapon.triggers[trigger_index];
+	turn = (((trigger->flags >> H2_STAGGER_TURN_SHIFT) & H2_STAGGER_TURN_MASK) + 1) % (unsigned long)marker_count;
+	trigger->flags = (trigger->flags & ~((unsigned long)H2_STAGGER_TURN_MASK << H2_STAGGER_TURN_SHIFT)) | (turn << H2_STAGGER_TURN_SHIFT);
+	return (short)turn;
 }

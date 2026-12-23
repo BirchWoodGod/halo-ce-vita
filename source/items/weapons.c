@@ -2557,6 +2557,7 @@ static void trigger_create_projectiles(
 	{
 		marker_count= 1;
 	}
+	HALO2({ short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count); /* port: a Halo 2 or Halo 3 gun whose barrel staggers its fire shoots from one marker a shot, in turn (h2_burst.c) */ short h2_stagger= h2_burst_stagger_marker(weapon_index, trigger_index, owner_object_index, marker_count); if (h2_stagger!=NONE) { markers[0]= markers[h2_stagger]; marker_count= 1; } })
 
 	for (marker_index= 0; marker_index<marker_count; marker_index++)
 	{
