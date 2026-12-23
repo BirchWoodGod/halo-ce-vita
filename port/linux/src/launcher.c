@@ -1776,7 +1776,7 @@ static int shelf_art_find(int kind, const char *data_root, const char *id, int f
 		[SHELF_ART_HERO] = { "library_hero.jpg", "header.jpg" },
 		[SHELF_ART_BANNER] = { "header.jpg", "library_600x900.jpg" },
 	};
-	char folder[SHELF_STEAM_PATH + 64], name[64];
+	char folder[SHELF_STEAM_PATH + 64], appcache[SHELF_STEAM_PATH + 32], name[64];
 	int pass, ending, root, which;
 
 	/* the player's */
@@ -1797,8 +1797,8 @@ static int shelf_art_find(int kind, const char *data_root, const char *id, int f
 	/* Steam's, by its older names */
 	for (root = 0; root < steam_count; root++)
 	{
-		if (!shelf_art_entry(steam[root], "appcache", folder, sizeof(folder)) ||
-			!shelf_art_entry(folder, "librarycache", folder, sizeof(folder)))
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)))
 		{
 			continue;
 		}
@@ -1815,8 +1815,8 @@ static int shelf_art_find(int kind, const char *data_root, const char *id, int f
 		char app[SHELF_STEAM_PATH + 96], inner[SHELF_STEAM_PATH + 384], entry[256];
 		void *directory;
 
-		if (!shelf_art_entry(steam[root], "appcache", folder, sizeof(folder)) ||
-			!shelf_art_entry(folder, "librarycache", folder, sizeof(folder)) ||
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)) ||
 			!shelf_art_entry(folder, SHELF_STEAM_APP, app, sizeof(app)))
 		{
 			continue;
