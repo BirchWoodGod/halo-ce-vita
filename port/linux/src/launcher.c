@@ -1782,7 +1782,9 @@ static int shelf_art_find(int kind, const char *data_root, const char *id, int f
 	static const char *const steam_names[NUMBER_OF_SHELF_ARTS][2] =
 	{
 		[SHELF_ART_HERO] = { "library_hero.jpg", "header.jpg" },
-		[SHELF_ART_BANNER] = { "header.jpg", "library_600x900.jpg" },
+		/* (its hero for a banner too: its header carries MCC's logo, and
+		the banner's name says which title it is) */
+		[SHELF_ART_BANNER] = { "library_hero.jpg", "header.jpg" },
 	};
 	char folder[SHELF_STEAM_PATH + 64], appcache[SHELF_STEAM_PATH + 32], name[64];
 	int pass, ending, root, which;
@@ -3988,6 +3990,9 @@ static void shelf_rows(void)
 		launcher.selected = launcher.row_count ? launcher.row_count - 1 : 0;
 }
 
+/* the strip under a banner's picture its name is on */
+#define SHELF_NAME_STRIP 16.0f
+
 /* the shelf, in Play's panel's place: the banner of the title picked, then
 INSTALLED's banners and NOT INSTALLED's, scrolled to the one picked, then
 the last action's result */
@@ -4086,19 +4091,36 @@ static void draw_shelf(float x0, float y0, float x1, float y1)
 			const struct row *row;
 			const struct mode *mode;
 			float bx = x0 + (banner_width + gap) * (float)column, name_y;
-			int selected = place == launcher.selected;
+			int selected = place == launcher.selected, picture_width, picture_height;
+			unsigned int mean;
 
 			if (place >= launcher.row_count || (place < ready) != (lines[index] < ready))
 				break;
 			row = &launcher.rows[place];
 			mode = &launcher.modes[row->argument];
-			shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height, radius, banner_height * 0.42f,
-				!mode->installed);
-			ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius, 0x02061000,
-				0x020610E6);
-			name_y = y + banner_height - 6.0f - shelf_name(0, 10.5f, 0, 0, banner_width - 14.0f, 2, 0, 0, mode->name);
-			shelf_name(1, 10.5f, bx + 7.0f, name_y, banner_width - 14.0f, 2,
-				mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			if (shelf_picture(row->argument, SHELF_ART_BANNER, &picture_width, &picture_height, &mean))
+			{
+				/* (a picture carries its own logo, and the name never goes
+				over it: the picture above, the name on a strip under it) */
+				ui_overlay_rect(bx, y, banner_width, banner_height, radius, 0x050B18FF);
+				shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height - SHELF_NAME_STRIP,
+					radius, 0.0f, !mode->installed);
+				name_y = y + banner_height - SHELF_NAME_STRIP * 0.5f -
+					shelf_name(0, 10.0f, 0, 0, banner_width - 14.0f, 1, 0, 0, mode->name) * 0.5f + 0.5f;
+				shelf_name(1, 10.0f, bx + 7.0f, name_y, banner_width - 14.0f, 1,
+					mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			}
+			else
+			{
+				shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height, radius,
+					banner_height * 0.42f, !mode->installed);
+				ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius,
+					0x02061000, 0x020610E6);
+				name_y = y + banner_height - 6.0f - shelf_name(0, 10.5f, 0, 0, banner_width - 14.0f, 2, 0, 0,
+					mode->name);
+				shelf_name(1, 10.5f, bx + 7.0f, name_y, banner_width - 14.0f, 2,
+					mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			}
 			if (selected && lit)
 			{
 				ui_overlay_outline(bx - 3.0f, y - 3.0f, banner_width + 6.0f, banner_height + 6.0f, radius + 3.0f, 3.0f,
@@ -6083,7 +6105,8 @@ static void point_at(float x, float y, int click)
 	point_at_layout(layout_x, layout_y, click);
 }
 
-/* (a place of the layout, debug.launcher_test's click:<x>:<y> too) */
+/* (a place of the layout, debug.launcher_test's click:<x>:<y> and point:<x>:<y>
+too) */
 static void point_at_layout(float layout_x, float layout_y, int click)
 {
 	const struct target *target;
@@ -6094,9 +6117,11 @@ static void point_at_layout(float layout_x, float layout_y, int click)
 	switch (target->kind)
 	{
 	case _target_row:
-		if (launcher.screen != _screen_welcome && !launcher.in_panel)
-			launcher.in_panel = click;
-		if (target->index != launcher.selected && (launcher.in_panel || launcher.screen == _screen_welcome))
+		/* (the mouse over a row chooses it, as the menus' rows do, and goes
+		into the panel; a click is its A) */
+		if (launcher.screen != _screen_welcome)
+			launcher.in_panel = 1;
+		if (target->index != launcher.selected)
 		{
 			launcher.selected = target->index;
 			launcher.status[0] = '\0';
@@ -6515,7 +6540,9 @@ static void poll_work(void)
 showcase and for checking the layout at sizes (comma-separated steps: up,
 down, left, right, a, b, x, y, lb, rb; shot:<name> into
 debug.screenshot_directory; size:<width>x<height>; wait:<ms>; pick:<file>
-and folder:<folder>, the answer of the file dialog open; quit) */
+and folder:<folder>, the answer of the file dialog open; click:<x>:<y>
+and point:<x>:<y>, the mouse's click or move at a place of the layout;
+quit) */
 
 static void screenshot(const char *name)
 {
@@ -6605,6 +6632,8 @@ static void script_step(void)
 	}
 	else if (!strncmp(step, "click:", 6) && strchr(step + 6, ':'))
 		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 1);
+	else if (!strncmp(step, "point:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 0);
 	else if (!strcmp(step, "quit"))
 	{
 		platform_log("launcher: debug.launcher_test is done");

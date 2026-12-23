@@ -431,7 +431,7 @@ final class MapImporter {
         if (folder == null) {
             boolean yelo = endsWith(name, ".yelo") || (headerSize >= OPENSAUCE_HEADER + 4
                 && littleEndian(header, OPENSAUCE_HEADER) == OPENSAUCE_SIGNATURE);
-            report.skipped.add(from + name + (yelo ? ": an OpenSauce map this app can't play (or a mod's menus)"
+            report.skipped.add(from + name + (yelo ? ": OpenSauce map, not played on Android"
                 : ": not a Halo map"));
             return;
         }

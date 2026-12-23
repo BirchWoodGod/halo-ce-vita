@@ -118,6 +118,7 @@ source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 7565e1bc952e1953
 source/effects/effects.c 8216509a30656044
+source/effects/effects.c 884aeab0f9bc3baa
 source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
 source/effects/effects.c f47086e572bf13c4
@@ -256,10 +257,12 @@ source/game/players.c 8b4c07f77b648152
 source/game/players.c 8e03132b00bf4aa3
 source/game/players.c 8e4ec1544a75d13d
 source/game/players.c 984501e34193392a
+source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
 source/game/players.c d94f3cba3308f1d5
+source/game/players.c dd5e7bb2eeb4c323
 source/game/players.c e4fc6fa708ac47dc
 source/game/players.c f555df8f7b1e573f
 source/hs/hs.c 5101b7723a5ee6e8
@@ -459,7 +462,7 @@ source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
 source/models/models.c 32683c3892fbf500
 source/models/models.c 8a96824f56349441
-source/networking/network_client_manager.c 8dc637ac5e01cd3c
+source/networking/network_client_manager.c 9601722f9a2b0c4a
 source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
 source/networking/network_server_manager.c f1dee2d9e1acbff7
@@ -592,6 +595,8 @@ source/rasterizer/rasterizer_text.c c20fc4158493a38a
 source/rasterizer/rasterizer_text.c c8dd83e10401b00e
 source/rasterizer/xbox/rasterizer_xbox.c 53caf2ad479003f1
 source/rasterizer/xbox/rasterizer_xbox.c f1dee2d9e1acbff7
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 0dd4114bcf726ffa
+source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 9423adce8c18cac1
 source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_decals.c 2eb9867b0bb161d5
 source/rasterizer/xbox/rasterizer_xbox_detail_objects.c 89d39b0dac897c53

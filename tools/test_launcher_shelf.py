@@ -6,8 +6,9 @@ goes out to the sections; the lines shown scroll so the title picked shows,
 with its shelf's heading when it is on its shelf's first line. A title's
 picture is the player's own (banners/<id>_hero for the wide one, then
 banners/<id>, .png then .jpg), then for a title played from MCC's own files
-Steam's library art for MCC, read in place from appcache/librarycache by its
-older flat names, then its newer folder of the app's; else none (the banner
+Steam's library art for MCC (its hero for both: its header carries MCC's
+logo), read in place from appcache/librarycache by its older flat names,
+then its newer folder of the app's; else none (the banner
 is drawn). The shelf's logic, taken from the source, compiled and run here,
 on folders made for the test.
 
@@ -244,7 +245,8 @@ def test_art_search_order(program, tmp_path):
 	touch(cache / "976730" / "0f3a9c" / "library_hero.jpg")
 	touch(cache / "976730" / "0f3a9c" / "header.jpg")
 	assert art(program, "hero", data, "halo2", 1, other, steam) == (3, str(cache / "976730" / "0f3a9c" / "library_hero.jpg"))
-	assert art(program, "banner", data, "halo2", 1, other, steam) == (3, str(cache / "976730" / "0f3a9c" / "header.jpg"))
+	# a banner takes Steam's hero too (its header carries MCC's logo, under the title's name)
+	assert art(program, "banner", data, "halo2", 1, other, steam) == (3, str(cache / "976730" / "0f3a9c" / "library_hero.jpg"))
 	# ... or in the app's folder itself, which comes first
 	touch(cache / "976730" / "library_hero.jpg")
 	assert art(program, "hero", data, "halo2", 1, steam) == (3, str(cache / "976730" / "library_hero.jpg"))
@@ -255,6 +257,7 @@ def test_art_search_order(program, tmp_path):
 	assert art(program, "banner", data, "halo2", 1, steam) == (2, str(cache / "976730_header.jpg"))
 	touch(cache / "976730_library_hero.jpg")
 	assert art(program, "hero", data, "halo2", 1, steam) == (2, str(cache / "976730_library_hero.jpg"))
+	assert art(program, "banner", data, "halo2", 1, steam) == (2, str(cache / "976730_library_hero.jpg"))
 	# a title not played from MCC's files never takes Steam's
 	assert art(program, "hero", data, "vanilla", 0, steam) == (0, "-")
 	# the player's own over everything: <id>, then <id>_hero for the wide one, .png before .jpg, any case

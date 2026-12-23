@@ -2905,6 +2905,10 @@ static void effect_build_locations(
 			NUMBEROF(markers));
 		short marker_index;
 
+		/* port: on a Halo 3 level an object with no model has no markers, and an effect on it is made at its origin
+		whatever its locations are called: the flamethrower's stream, a projectile with no model, has its fire at
+		"up" and "root" */
+		HALO2(if (marker_count == 0 && get_markers_by_name == object_get_marker_by_name && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); }) && object_definition_get(object_get(effect->object_index)->definition_index)->object.model.index == NONE) marker_count = get_markers_by_name(effect->object_index, "", markers, NUMBEROF(markers));)
 		for (marker_index = 0; marker_index < marker_count; marker_index++)
 		{
 			if (effect_build_location(

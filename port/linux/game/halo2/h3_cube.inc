@@ -131,7 +131,7 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	unsigned long size = 0;
 	int slot = -1;
 	unsigned char *bytes = h3cube_image_bytes(build, tag, image_index, image, &size, &slot);
-	unsigned long side, format, block, across, tile, last, top, bs, tw;
+	unsigned long side, format, block, across, tile, last, top, bs, tw, chain = 0;
 	unsigned char *linear, *face, *atlas;
 	int f;
 	boolean ok = TRUE;
@@ -156,14 +156,27 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	linear = malloc(top);
 	face = malloc(tw * bs * tw * bs * 4);
 	atlas = malloc(6 * side * side * 4);
-	if (!linear || !face || !atlas || !h3_x360 || size < 5 * tile + last)
+	/* (an MCC map's cube: not tiled, in its required page, each face's levels one after another and the faces in
+	D3D's order - the layout the water's cube reader takes for MCC's (bitmap_water_cube_write). Before, only the
+	360's tiled faces were read: on MCC's files no level cube was made, and every object fell back to the stand-in
+	reflection - the Spartan's armour brighter and patchier than on the 360's files. A shared resource is the 360's
+	alone) */
+	if (!h3_x360)
+	{
+		int k;
+
+		for (k = 0; k <= image[0x14]; k++)
+			chain += mip_bytes((unsigned short)format, side >> k, side >> k);
+	}
+	if (!linear || !face || !atlas || (h3_x360 ? size < 5 * tile + last : slot >= 0 || !chain || size < 6 * chain))
 		ok = FALSE;
 	for (f = 0; ok && f < 6; f++)
 	{
-		unsigned long have = size - (unsigned long)f * tile, y, ox = 0, oy = 0, fw = tw * bs;
+		unsigned long have = h3_x360 ? size - (unsigned long)f * tile : 0, y, ox = 0, oy = 0, fw = tw * bs;
 
-		if (!h3x_untile(bytes + (unsigned long)f * tile, have < tile ? have : tile, linear, tw, tw, block, block == 4 && bs == 1 ? 4 : 2) ||
-			!image_decode((unsigned short)format, fw, fw, linear, top, face))
+		if (h3_x360 ? !h3x_untile(bytes + (unsigned long)f * tile, have < tile ? have : tile, linear, tw, tw, block, block == 4 && bs == 1 ? 4 : 2) ||
+				!image_decode((unsigned short)format, fw, fw, linear, top, face) :
+			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * chain, chain, face))
 		{
 			ok = FALSE;
 			break;
@@ -402,6 +415,25 @@ H3_ALIGN static void h3cube_make(struct build *build)
 
 			if (!atlas)
 				continue;
+			/* (a cube whose mean radiance - rgb x alpha x 256 - is far above any level's: a read from the wrong place in
+			its resource. The second cube of each pair in Last Resort's shared resources (64 a side, the 360's files) reads
+			so, about 40 against its neighbours' 1, and every object near one - the Mongooses at the beach - reflected
+			saturated gold. Such a cube is left out, and its points with it: the objects take the nearest cube that read
+			well. The pair's true place in the resource is open) */
+			{
+				double sum = 0.0;
+				long n = 6L * side * side, q;
+
+				for (q = 0; q < n; q++)
+					sum += (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 3] / 255.0) * 256.0;
+				if (n > 0 && sum / (double)n > 16.0)
+				{
+					platform_log("h3 cube: %s cube %ld left out: mean radiance %.1f, not a cube's", h3_cache_tag_name(cache, tag), k,
+						sum / (double)n);
+					free(atlas);
+					continue;
+				}
+			}
 			/* (logged: each face's mean radiance - rgb x alpha x 256, the codes through a 2.2 power for the log only) */
 			if (getenv("HALO_H3_OBJ8_LOG") && k < 4)
 			{
@@ -553,8 +585,12 @@ H3_ALIGN static void h3cube_tables_read(struct build *build)
 		unsigned char *bytes = tag != NONE ? h3cube_image_bytes(build, tag, 0, image, &size, &slot) : NULL;
 		unsigned char *linear = malloc(8192), *texels = malloc(32 * 64 * 4);
 
+		/* (an MCC map's tables: not tiled, little-endian - taken as they are. Untiled as the 360's were, MCC's
+		values came out scrambled, and every object's area and environment light several times too bright) */
+		if (bytes && linear && !h3_x360 && size >= 8192)
+			memcpy(linear, bytes, 8192);
 		if (!bytes || !linear || !texels || size < 8192 || (unsigned short)read16(image + 4) != 32 || (unsigned short)read16(image + 6) != 32 ||
-			!h3x_untile(bytes, size, linear, 32, 32, 8, 2))
+			(h3_x360 && !h3x_untile(bytes, size, linear, 32, 32, 8, 2)))
 		{
 			platform_log("h3 cube: the area table %s not read", names[n]);
 			free(bytes);

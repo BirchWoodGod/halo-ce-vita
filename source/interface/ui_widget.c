@@ -12892,6 +12892,21 @@ long ui_widget_port_history_top(
 {
 	return widget_globals.widget_stack[0] ? widget_globals.widget_stack[0]->data.previous_widget_tag : NONE;
 }
+
+/* the screen right under the one up taken out of the first player's
+history when it is screen and another is under it: back then skips it.
+FALSE (the history left as it was) otherwise */
+boolean ui_widget_port_history_drop_top(
+	long screen)
+{
+	struct widget_stack_node **top = &widget_globals.widget_stack[0];
+	struct widget_stack_data data;
+
+	if (screen == NONE || !*top || !(*top)->next || (*top)->data.previous_widget_tag != screen)
+		return FALSE;
+	pop_widget(top, &data);
+	return TRUE;
+}
 #endif
 
 #ifdef HALO_GAME_BROWSER

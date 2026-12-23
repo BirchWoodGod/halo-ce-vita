@@ -10,6 +10,11 @@ font is named by Halo 3's text widget "custom font" id (0 terminal, 1 body,
 #ifndef __H3_FONT_H
 #define __H3_FONT_H
 
+/* (a font id past Halo 3's: this port's own small-text face, Cyborg Interface Gothic, as a Halo 3 font - a capital
+11 font pixels tall, Halo 3's HUD lines' -, for text that has no Halo 3 font to draw it: MCC's files have no font
+package. Ready by itself, whatever h3_font_ready says; none where the build has no overlay fonts) */
+#define H3_FONT_OURS 16
+
 boolean h3_font_ready(void);
 boolean h3_font_has(short font_id, wchar_t character);
 short h3_font_ascent(short font_id);
