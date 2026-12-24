@@ -859,6 +859,12 @@ struct mpbots_bot
 	/* the goal must be stood on (a flag stand, a flag to return): the last
 	bit walked straight */
 	boolean goal_exact;
+	/* King: the hill's nav point it was last shown, and the ground and
+	surface under it (NONE for none yet): where it stays while it is on the
+	hill */
+	real_point3d hill_nav_point;
+	real_point3d hill_point;
+	long hill_surface_index;
 	short roam_index;
 	/* the roaming place is towards an enemy (looked at again sooner) */
 	boolean hunting;
@@ -6238,6 +6244,43 @@ static boolean mpbots_spawn_goal(struct mpbots_bot *bot, struct unit_datum *unit
 
 /* where the bot goes: the game's nav points for it, the enemy last seen, or
 about the map (port: or a vehicle it goes for, or a powerup) */
+/* King on a Halo 2 level: a bot on the hill (the game shows it the hill's nav
+point only while it is off it) stays there, on the ground under the nav point
+it was last shown, and fights from it; it left for the map's weapons or after
+an enemy within a second or two of stepping on, and nobody held a hill. TRUE
+when set */
+static boolean mpbots_king_stays(struct mpbots_bot *bot, long player_index)
+{
+#ifdef HALO_HALO2
+	extern boolean h2_rules_level(void);
+	extern boolean territories_active(void);
+	real_point3d goals[4];
+
+	if (game_engine_get_variant()->game_engine_index != game_engine_king || !h2_rules_level() || territories_active())
+		return FALSE;
+	if (game_engine_port_player_goals(player_index, goals, NUMBEROF(goals)) > 0)
+	{
+		/* (off the hill: where it is, kept; the ground under it looked for
+		when the nav point has moved) */
+		if (bot->hill_surface_index == NONE || mpbots_distance3d(&bot->hill_nav_point, &goals[0]) > 0.05f)
+		{
+			bot->hill_nav_point = goals[0];
+			bot->hill_surface_index = mpbots_surface_below(&goals[0], &bot->hill_point);
+		}
+		return FALSE;
+	}
+	if (bot->hill_surface_index == NONE)
+		return FALSE;
+	mpbots_set_goal(bot, _mpbots_goal_objective, &bot->hill_point, bot->hill_surface_index);
+	bot->goal_exact = TRUE;
+	return TRUE;
+#else
+	(void)bot;
+	(void)player_index;
+	return FALSE;
+#endif
+}
+
 static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_point3d const *position, boolean fighting)
 {
 	real_point3d goals[8];
@@ -6253,6 +6296,8 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 	/* port: a health pack when hurt, an overshield or camouflage near: before
 	the game's goals, but for the flag or the ball it carries */
 	if (!bot->held_objective && mpbots_powerup_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
+		return;
+	if (mpbots_king_stays(bot, player_index))
 		return;
 	/* port: the map's item spawns: a power weapon, an overshield, camouflage
 	(across the map in Slayer), a better weapon near; their next items timed */
@@ -6794,6 +6839,7 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	bot->target_player_index = NONE;
 	bot->target_last_surface_index = NONE;
 	bot->goal_surface_index = NONE;
+	bot->hill_surface_index = NONE;
 	bot->goal_serial = serial + 1;
 	bot->random = 0x2545F491UL * (unsigned long)(bot_index + 1) ^ (unsigned long)network_game_get_random_seed();
 	/* port: (debug) HALO_MPBOT_SEED=<n>: the bots' numbers otherwise, for runs
