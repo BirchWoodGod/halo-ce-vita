@@ -500,6 +500,236 @@ int h2_host_pthread_setattr_default_np(pthread_attr_t const *attributes)
 
 void platform_log(char const *format, ...);
 
+#ifdef HALO_WINDOW_TRANSLATED
+
+/* ---------- a console whose Xbox addresses are a window of its memory
+(xbox_address.h's HALO_WINDOW_TRANSLATED: the Vita): the heap is TLSF over
+chunks of the game's own heap, the window's part below the contiguous
+memory (port/linux/src/xbox_heap.c), which never gives a freed block's
+pages to another size; a block too large for a chunk is the game's heap's
+own. What that has no room for is the C library's, outside the window */
+
+void *xbox_heap_allocate(size_t size, int zero);
+void xbox_heap_free(void *pointer);
+size_t xbox_heap_capacity(void *pointer);
+
+enum
+{
+	H2_HEAP_CHUNK_SIZE = 8 * 1024 * 1024,
+	H2_HEAP_CHUNKS_MAXIMUM = 32,
+	/* (what a chunk holds in one block, less TLSF's own) */
+	H2_HEAP_LARGEST_IN_CHUNK = H2_HEAP_CHUNK_SIZE / 2,
+};
+
+static pthread_mutex_t h2_heap_lock = PTHREAD_MUTEX_INITIALIZER;
+static tlsf_t h2_heap_tlsf;
+static unsigned char *h2_heap_chunks[H2_HEAP_CHUNKS_MAXIMUM];
+static int h2_heap_chunk_count;
+static size_t h2_heap_in_use, h2_heap_peak, h2_heap_large_in_use;
+
+static int h2_heap_in_window(void const *pointer)
+{
+	unsigned int address = (unsigned int)(uintptr_t)pointer - xbox_address_space_base;
+
+	return pointer && address - XBOX_WINDOW_LOW < XBOX_WINDOW_SIZE;
+}
+
+/* (the lock held) whether a chunk has the pointer */
+static int h2_heap_owns(void const *pointer)
+{
+	int k;
+
+	for (k = 0; k < h2_heap_chunk_count; k++)
+	{
+		if ((unsigned char const *)pointer >= h2_heap_chunks[k] &&
+			(unsigned char const *)pointer < h2_heap_chunks[k] + H2_HEAP_CHUNK_SIZE)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* (the lock held) one more chunk */
+static int h2_heap_grow(void)
+{
+	unsigned char *chunk;
+
+	if (h2_heap_chunk_count >= H2_HEAP_CHUNKS_MAXIMUM || !(chunk = xbox_heap_allocate(H2_HEAP_CHUNK_SIZE, 0)))
+	{
+		platform_log("halo2: no chunk more for the heap: %d chunks (%lu KB of them in use), %lu KB in blocks of the game's "
+			"heap's own, %lu KB at most", h2_heap_chunk_count, (unsigned long)(h2_heap_in_use >> 10),
+			(unsigned long)(h2_heap_large_in_use >> 10), (unsigned long)(h2_heap_peak >> 10));
+		return 0;
+	}
+	if (!h2_heap_tlsf)
+		h2_heap_tlsf = tlsf_create_with_pool(chunk, H2_HEAP_CHUNK_SIZE);
+	else if (!tlsf_add_pool(h2_heap_tlsf, chunk, H2_HEAP_CHUNK_SIZE))
+		return 0;
+	if (!h2_heap_tlsf)
+		return 0;
+	h2_heap_chunks[h2_heap_chunk_count++] = chunk;
+	platform_log("halo2: the heap has %d chunks of the game's heap (%d MB)", h2_heap_chunk_count,
+		h2_heap_chunk_count * (H2_HEAP_CHUNK_SIZE >> 20));
+	return 1;
+}
+
+static void *h2_heap_take(size_t alignment, size_t size)
+{
+	void *pointer = NULL;
+
+	if (!size)
+		size = 1;
+	pthread_mutex_lock(&h2_heap_lock);
+	if (size <= H2_HEAP_LARGEST_IN_CHUNK)
+	{
+		do
+		{
+			if (h2_heap_tlsf && (pointer = alignment ? tlsf_memalign(h2_heap_tlsf, alignment, size) :
+				tlsf_malloc(h2_heap_tlsf, size)) != NULL)
+			{
+				break;
+			}
+		}
+		while (h2_heap_grow());
+		if (pointer)
+			h2_heap_in_use += tlsf_block_size(pointer);
+	}
+	else if (alignment <= 16 && (pointer = xbox_heap_allocate(size, 0)) != NULL)
+	{
+		h2_heap_large_in_use += xbox_heap_capacity(pointer);
+	}
+	if (h2_heap_in_use + h2_heap_large_in_use > h2_heap_peak)
+		h2_heap_peak = h2_heap_in_use + h2_heap_large_in_use;
+	pthread_mutex_unlock(&h2_heap_lock);
+	return pointer;
+}
+
+void *h2_heap_malloc(size_t size)
+{
+	void *pointer = h2_heap_take(0, size);
+
+	if (!pointer)
+	{
+		static int told;
+
+		if (!told)
+		{
+			told = 1;
+			platform_log("halo2: the heap is full (%lu KB in use, %lu KB asked): the C library's from here, which a "
+				"32-bit field cannot hold", (unsigned long)((h2_heap_in_use + h2_heap_large_in_use) >> 10),
+				(unsigned long)(size >> 10));
+		}
+		pointer = malloc(size);
+	}
+	return pointer;
+}
+
+void *h2_heap_aligned_alloc(size_t alignment, size_t size)
+{
+	return h2_heap_take(alignment, size);
+}
+
+void *h2_heap_calloc(size_t count, size_t size)
+{
+	void *pointer;
+
+	if (size && count > ((size_t)-1) / size)
+		return NULL;
+	if ((pointer = h2_heap_malloc(count * size)) != NULL)
+		memset(pointer, 0, count * size);
+	return pointer;
+}
+
+/* the block's size, and (the lock held) whose it is: 1 a chunk's, 2 the
+game's heap's own, 0 the C library's */
+static int h2_heap_kind(void *pointer, size_t *had)
+{
+	if (h2_heap_owns(pointer))
+	{
+		*had = tlsf_block_size(pointer);
+		return 1;
+	}
+	if (h2_heap_in_window(pointer))
+	{
+		*had = xbox_heap_capacity(pointer);
+		return 2;
+	}
+	*had = 0;
+	return 0;
+}
+
+void h2_heap_free(void *pointer)
+{
+	size_t had;
+	int kind;
+
+	if (!pointer)
+		return;
+	pthread_mutex_lock(&h2_heap_lock);
+	kind = h2_heap_kind(pointer, &had);
+	if (kind == 1)
+	{
+		h2_heap_in_use -= had;
+		tlsf_free(h2_heap_tlsf, pointer);
+	}
+	else if (kind == 2)
+	{
+		h2_heap_large_in_use -= had < h2_heap_large_in_use ? had : h2_heap_large_in_use;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	if (kind == 2)
+		xbox_heap_free(pointer);
+	else if (!kind)
+		free(pointer);
+}
+
+void *h2_heap_realloc(void *pointer, size_t size)
+{
+	void *moved;
+	size_t had;
+	int kind;
+
+	if (!pointer)
+		return h2_heap_malloc(size);
+	if (!size)
+	{
+		h2_heap_free(pointer);
+		return NULL;
+	}
+	pthread_mutex_lock(&h2_heap_lock);
+	kind = h2_heap_kind(pointer, &had);
+	pthread_mutex_unlock(&h2_heap_lock);
+	if (!kind)
+		return realloc(pointer, size); /* (the C library's block stays the C library's) */
+	if (size <= had)
+		return pointer;
+	if (!(moved = h2_heap_malloc(size)))
+		return NULL;
+	memcpy(moved, pointer, had < size ? had : size);
+	h2_heap_free(pointer);
+	return moved;
+}
+
+unsigned int h2_heap_address_for(void const *data, size_t size, void **copy)
+{
+	*copy = NULL;
+	if (!data)
+		return 0;
+	if (h2_heap_in_window(data))
+		return (unsigned int)(uintptr_t)data - xbox_address_space_base;
+	if (!(*copy = h2_heap_malloc(size)) || !h2_heap_in_window(*copy))
+	{
+		h2_heap_free(*copy);
+		*copy = NULL;
+		return 0;
+	}
+	memcpy(*copy, data, size);
+	return (unsigned int)(uintptr_t)*copy - xbox_address_space_base;
+}
+
+#else
+
 /* the heap's ranges, as Xbox addresses */
 static struct
 {
@@ -696,6 +926,8 @@ unsigned int h2_heap_address_for(void const *data, size_t size, void **copy)
 	memcpy(*copy, data, size);
 	return (unsigned int)((uintptr_t)*copy - (uintptr_t)XBOX_ADDRESS_SPACE_BASE);
 }
+
+#endif
 
 char *h2_heap_strdup(char const *text)
 {

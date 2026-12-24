@@ -91,11 +91,13 @@ int halo_game_thread_index(void)
 }
 
 /* (port/linux/src/d3d8_gl.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 void halo_d3d_buffer_in_place(const void *buffer, int in_place)
 {
 	(void)buffer;
 	(void)in_place;
 }
+#endif
 
 /* (source/ai/ai.c) */
 boolean ai_globals_dialogue_triggers_are_enabled(void)
@@ -307,10 +309,12 @@ void halo_menus_file_free(unsigned char *data)
 }
 
 /* (source/main/main.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 int halo_main_menu_loaded(void)
 {
 	return 0;
 }
+#endif
 
 /* (port/linux/game/load_profile.c) */
 unsigned long long halo_load_profile_now(void)
@@ -504,11 +508,13 @@ void platform_contiguous_census(const char *when)
 }
 
 /* (port/linux/src/xbox_memory.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 unsigned long platform_contiguous_block_size(const void *address)
 {
 	(void)address;
 	return 0;
 }
+#endif
 
 /* (source/physics/physics.c) */
 
@@ -564,10 +570,12 @@ void halo_world_geometry_release(void *address)
 }
 
 /* (port/linux/src/d3d8_gl.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 float halo_ui_pixel_scale(void)
 {
 	return 0.0f;
 }
+#endif
 
 /* (port/linux/game/tick_thread.c) */
 void halo_tick_wake_game_for_futures(void)

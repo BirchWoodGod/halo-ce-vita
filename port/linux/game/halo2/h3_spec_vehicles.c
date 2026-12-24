@@ -2477,6 +2477,8 @@ boolean h3_camera_switch_by_pad(void)
 
 #else
 
+#include "math/real_math.h"
+
 void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 {
 	(void)vehicle_index;

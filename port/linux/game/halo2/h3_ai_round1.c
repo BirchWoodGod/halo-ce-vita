@@ -2643,7 +2643,6 @@ void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario) { (v
 void h3_ai1_objective_reset(long objective, long task) { (void)objective; (void)task; }
 boolean h3_ai1_writes_positions(void) { return FALSE; }
 boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value) { (void)ai_value; (void)what; (void)value; return FALSE; }
-struct real_point3d;
 boolean h3_ai1_actor_area_point(long actor_index, void const *near, void *point) { (void)actor_index; (void)near; (void)point; return FALSE; }
 boolean h3_ai1_objectives_loaded(void) { return FALSE; }
 boolean h3_ai1_actor_task_flags(long actor_index, unsigned short *flags) { (void)actor_index; (void)flags; return FALSE; }

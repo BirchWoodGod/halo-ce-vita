@@ -219,6 +219,13 @@ struct cache_file_structure_bsp_header
 	unsigned long signature;
 };
 
+#if !defined(HALO_CUSTOM_EDITION) && (defined(HALO_ARK) || defined(HALO_HALO2))
+/* port: (a build with the mode and without Halo PC's maps: a console's) */
+#include "ark_direct.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h"
+#endif
+#endif
 #ifdef HALO_CUSTOM_EDITION
 /* port: Custom Edition maps (Halo PC's): their version, their tag cache
 (platform.h), and their tag header, which has the models' vertices and

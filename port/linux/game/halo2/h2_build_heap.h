@@ -34,7 +34,10 @@ before: the C library's allocator.
 
 #include <stddef.h>
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+/* (not where Xbox addresses are a window of the console's memory,
+HALO_WINDOW_TRANSLATED: what the builder makes is linked by its address, so it
+comes from the units' heap in the window, h2_heap.h, as on the 64-bit builds) */
+#if (defined(HALO_VITA) && !defined(HALO_WINDOW_TRANSLATED)) || defined(HALO_GXM_NULL)
 #define H2_BUILD_HEAP 1
 #else
 #define H2_BUILD_HEAP 0

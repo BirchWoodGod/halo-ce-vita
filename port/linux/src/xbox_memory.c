@@ -204,7 +204,8 @@ static void xbox_address_space_reserve(void)
 
 void xbox_address_out_of_range(void const *pointer)
 {
-	platform_log("pointer %p is outside the Xbox window and has no Xbox address", pointer);
+	platform_log("pointer %p is outside the Xbox window and has no Xbox address (asked from %p)", pointer,
+		__builtin_return_address(0));
 	abort();
 }
 

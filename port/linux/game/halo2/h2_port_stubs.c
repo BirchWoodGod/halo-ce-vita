@@ -8,8 +8,10 @@
 #include <stdio.h>
 #include "h2_cache.h"
 
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 unsigned long halo_map_generation = 1;
 volatile unsigned long halo_settings_generation = 1;
+#endif
 
 /* (render_epoch.h) this engine's one game thread */
 int halo_thread_index(void)
@@ -21,8 +23,9 @@ int halo_thread_index(void)
 microseconds, for the level builder's timings */
 /* (the C library's struct timespec: two longs of the host's - 64-bit on the
 64-bit builds, whose copies of these units spell long as int) */
-#ifdef _WIN32
-/* (Windows: the platform layer's clock_gettime and struct timespec) */
+#if defined(_WIN32) || defined(HALO_VITA)
+/* (Windows: the platform layer's clock_gettime and struct timespec; the Vita:
+its C library's) */
 #include <time.h>
 #define h2_timespec timespec
 #define seconds tv_sec
@@ -47,6 +50,7 @@ int clock_gettime(int clock, struct h2_timespec *now);
 #define H2_CLOCK_MONOTONIC 1
 #endif
 #endif
+#ifndef HALO_VITA_CONSOLE /* (the Vita's host has its own) */
 unsigned long long vita_host_time_us(void)
 {
 	struct h2_timespec now;
@@ -55,6 +59,7 @@ unsigned long long vita_host_time_us(void)
 		return 0;
 	return (unsigned long long)now.seconds * 1000000ULL + (unsigned long long)(now.nanoseconds / 1000);
 }
+#endif
 #ifdef _WIN32
 #undef h2_timespec
 #undef seconds
@@ -310,11 +315,13 @@ struct h2_port_mallinfo2 h2_port_mallinfo2(void)
 }
 #endif
 
+#ifndef HALO_VITA_CONSOLE /* (the Vita's host has its own) */
 /* (Ark's Vita host) pins a builder thread to a core: nothing to do here */
 void vita_host_pin_current_thread(int core)
 {
 	(void)core;
 }
+#endif
 
 /* (Halo 2's front end, h2_menu.c, offline: halo2_menu_port.h) no online
 game to give a code for, list or join */

@@ -26616,6 +26616,10 @@ H2_ALIGN static boolean level_make(
 		/* (a campaign level's tags 18-28 MB, a multiplayer level's 15-21 MB;
 		less if there is no room for that much, 2 MB at a time) */
 		{
+#ifndef TAG_CACHE_FIXED_SIZE
+/* (the Xbox's tag cache, 22 MB: what Ark's engine called its own) */
+#define TAG_CACHE_FIXED_SIZE 0x1600000UL
+#endif
 			unsigned long reserve = build->bsps ? 0x1C00000UL : (unsigned long)TAG_CACHE_FIXED_SIZE;
 
 			for (; reserve >= 0x1000000UL && tags.b.capacity < reserve; reserve -= 0x200000UL)

@@ -91,7 +91,12 @@ enum
 	H2_HUD_GENERAL_BOARDED_VEHICLE = 44,
 };
 
+#ifdef HALO_CONSOLE
+/* (a console's game has fewer players than the records hold) */
+typedef char h2_medals_players_check[H2_MEDALS_PLAYERS >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS ? 1 : -1];
+#else
 typedef char h2_medals_players_check[H2_MEDALS_PLAYERS == HALO_PORT_MAXIMUM_NETWORK_PLAYERS ? 1 : -1];
+#endif
 
 /* ---------- globals */
 

@@ -155,6 +155,29 @@ int h3_hud_draw(short local_player_index, long unit_index)
 	return FALSE;
 }
 
+/* (and its parts, h3_hud_parts.h: never ready, nothing drawn) */
+boolean h3_hud_parts_ready(void) { return FALSE; }
+unsigned long h3_hud_parts_serial(void) { return 0; }
+struct h3_cache *h3_hud_parts_cache(void) { return NULL; }
+float h3_hud_parts_width(void) { return 640.0f; }
+float h3_hud_parts_height(void) { return 480.0f; }
+float h3_hud_parts_scale(void) { return 1.0f; }
+void h3_hud_parts_point(float x, float y, boolean curved, float *screen_x, float *screen_y) { (void)curved; *screen_x = x; *screen_y = y; }
+float const *h3_hud_parts_global_color(short index) { static float const white[4] = { 1.0f, 1.0f, 1.0f, 1.0f }; (void)index; return white; }
+float h3_hud_parts_encode(float c) { return c; }
+void h3_hud_parts_sensor(float *center, float *radius) { center[0] = center[1] = 0.0f; *radius = 0.0f; }
+struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra) { (void)width; (void)height; (void)bgra; return NULL; }
+void h3_hud_parts_texture_update(struct bitmap_data *bitmap, unsigned char const *bgra) { (void)bitmap; (void)bgra; }
+void h3_hud_parts_texture_free(struct bitmap_data *bitmap) { (void)bitmap; }
+void h3_hud_parts_quad(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied) { }
+void h3_hud_parts_rectangle(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+	pixel32 color, boolean curved) { }
+float h3_hud_parts_text_width(char const *text, float height) { return 0.0f; }
+void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha) { }
+boolean h3_hud_parts_premultiplied(void) { return FALSE; }
+pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied) { return 0; }
+
 #else
 
 #undef malloc
@@ -3722,7 +3745,6 @@ int h3_hud_sandbox_draw(
 	return TRUE;
 }
 
-#endif
 
 /* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
 
@@ -3863,3 +3885,5 @@ pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied)
 	}
 	return color;
 }
+
+#endif

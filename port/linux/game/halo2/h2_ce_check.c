@@ -28,7 +28,12 @@ boolean tag_validate_custom_edition_tags_isolated(
 	char const *map_name,
 	long *corrections)
 {
+#ifdef HALO_CUSTOM_EDITION
 	struct tag_schema_layout layout = tag_schema_pc_layout;
+#else
+	/* (a build without Halo PC's maps: the Xbox's layout) */
+	struct tag_schema_layout layout = tag_schema_xbox_layout;
+#endif
 	boolean valid;
 
 	if (corrections)

@@ -350,6 +350,11 @@ static FILE *memory_open(char const *path, char const *mode)
 
 FILE *h2_files_fopen(char const *path, char const *mode)
 {
+#ifdef HALO_VITA
+	/* (the Vita has no memory for the mode's files - the kit alone is 32 MB:
+	they are files on its card, as Project Ark's Vita builds kept them) */
+	return halo_linux_fopen(path, mode);
+#endif
 	if (!path || !mode || !xbox_path(path) || player_file(path))
 		return halo_linux_fopen(path, mode);
 	return memory_open(path, mode);
@@ -359,6 +364,14 @@ int h2_files_remove(char const *path)
 {
 	char *name;
 	struct memory_file *file;
+
+#ifdef HALO_VITA
+	{
+		int halo_linux_remove(const char *path);
+
+		return path && xbox_path(path) ? halo_linux_remove(path) : remove(path);
+	}
+#endif
 
 	if (!path || !xbox_path(path))
 		return remove(path);
@@ -389,6 +402,15 @@ int h2_files_rename(char const *old_path, char const *new_path)
 {
 	char *old_name, *new_name;
 	struct memory_file *file, *there;
+
+#ifdef HALO_VITA
+	{
+		int halo_linux_rename(const char *old_path, const char *new_path);
+
+		return old_path && new_path && xbox_path(old_path) && xbox_path(new_path) ?
+			halo_linux_rename(old_path, new_path) : rename(old_path, new_path);
+	}
+#endif
 
 	if (!old_path || !new_path || !xbox_path(old_path) || !xbox_path(new_path))
 		return rename(old_path, new_path);
