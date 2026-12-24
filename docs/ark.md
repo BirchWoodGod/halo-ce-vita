@@ -1,7 +1,7 @@
 # Project Ark (the `--ark` test build)
 
-Halo 2 and Halo 3 as they ship, in the 64-bit Windows, Mac and Linux builds,
-are on [halo2.md](halo2.md). This page is about the older test build only.
+Halo 2 and Halo 3 as they ship, in the 64-bit Windows, Mac and Linux builds
+and the Android app, are on [halo2.md](halo2.md). This page is about the older test build only.
 
 Project Ark is an early mode. Project Ark (Halo 2) plays Halo 2's maps from
 the player's own copy of Halo: The Master Chief Collection on this engine

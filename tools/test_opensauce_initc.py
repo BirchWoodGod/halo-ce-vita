@@ -60,4 +60,10 @@ def test_downloads_unpack_the_map_alone():
 def test_android_import_takes_maps_and_scripts_alone():
     text = (ROOT / "port/android/app/src/main/java/com/halo/decomp/MapImporter.java").read_text()
     endings = set(re.findall(r'endsWith\(\w+, "([^"]+)"\)', text))
-    assert endings and endings <= {".map", ".yelo", ".lua", ".zip"}, endings
+    # (.dat: the files beside Halo 2's maps; .iso and .xiso: disc images,
+    # whose maps folder alone is copied out - XisoExtractor)
+    assert endings and endings <= {".map", ".yelo", ".lua", ".zip", ".dat", ".iso", ".xiso"}, endings
+    # (and Halo 2's and Halo 3's files beside their maps are never a .txt,
+    # Halo2Files.Import.beside)
+    halo = (ROOT / "port/android/app/src/main/java/com/halo/decomp/Halo2Files.java").read_text()
+    assert '!lower.endsWith(".txt")' in halo

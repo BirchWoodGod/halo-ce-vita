@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.WindowManager;
 import android.widget.TextView;
@@ -69,9 +70,17 @@ import java.util.zip.ZipInputStream;
  * scripts under a map folder, and chimera/lua/modules for a zip's modules
  * (port/linux/game/lua_scripting.c). A map's own script needs nothing:
  * it is in the map.
+ *
+ * Halo 2's and Halo 3's maps (MCC's maps folders, or the Xbox's and the
+ * Xbox 360's) go in their set's folder beside assets_halo, as the game reads
+ * them on a computer (Halo2Files), with the .dat files and folders beside
+ * them: picked as files, as a .zip, or as the folder itself ("A folder",
+ * the system's folder picker, which reads it in place). A disc image (.iso,
+ * .xiso) of Halo, Halo 2 or Halo 3 has its maps folder copied out of it,
+ * read where it is a piece at a time (XisoExtractor.extractDisc).
  */
 final class MapImporter {
-    static final int REQUEST_CODE = 403;
+    static final int REQUEST_CODE = 403, REQUEST_CODE_FOLDER = 404;
 
     private static final int CACHE_SIGNATURE = 0x68656164; // 'head'
     private static final int XBOX_VERSION = 5;
@@ -80,16 +89,47 @@ final class MapImporter {
     /** OpenSauce's header in the cache header's padding: its signature, 'yelo' */
     private static final int OPENSAUCE_HEADER = 0x70;
     private static final int OPENSAUCE_SIGNATURE = 0x79656C6F;
-    /** what is read of a map's header to place it */
-    private static final int HEADER_SIZE = 0x80;
     /** a map file, at most (the largest community maps are a few hundred MB) */
     private static final long MAXIMUM_MAP_SIZE = 2048L << 20;
 
     private MapImporter() {
     }
 
+    /** whether a request code is one of the import's pickers' */
+    static boolean isRequest(int requestCode) {
+        return requestCode == REQUEST_CODE || requestCode == REQUEST_CODE_FOLDER;
+    }
+
+    /**
+     * files (the system's file picker: one or more .map, .zip, .lua or
+     * disc image files) or a folder (its folder picker: a maps folder, a
+     * Halo 2 or Halo 3 one too), as the player picks; cancelled runs (on the
+     * UI thread) when the player picks neither
+     */
+    static void choose(Activity activity, Runnable cancelled) {
+        new AlertDialog.Builder(activity).setTitle("Import")
+            .setItems(new String[] { "Files", "A folder" }, (dialog, which) -> {
+                if (!(which == 0 ? chooseFiles(activity) : chooseFolder(activity)) && cancelled != null)
+                    cancelled.run();
+            })
+            .setOnCancelListener(dialog -> { if (cancelled != null) cancelled.run(); })
+            .show();
+    }
+
+    private static boolean chooseFolder(Activity activity) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        try {
+            activity.startActivityForResult(intent, REQUEST_CODE_FOLDER);
+            return true;
+        } catch (android.content.ActivityNotFoundException e) {
+            new AlertDialog.Builder(activity).setTitle("Import")
+                .setMessage("No folder picker is available.").setPositiveButton("OK", null).show();
+            return false;
+        }
+    }
+
     /** the system's file picker, for one or more .map or .zip files */
-    static boolean choose(Activity activity) {
+    private static boolean chooseFiles(Activity activity) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         // (maps have no MIME type of their own: any file, checked when read)
@@ -112,7 +152,12 @@ final class MapImporter {
      */
     static void handleResult(Activity activity, int resultCode, Intent data, Runnable done) {
         List<Uri> picked = new ArrayList<>();
-        if (resultCode == Activity.RESULT_OK && data != null) {
+        Uri folder = null;
+        if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null
+                && DocumentsContract.isTreeUri(data.getData())) {
+            folder = data.getData();
+            picked.add(folder);
+        } else if (resultCode == Activity.RESULT_OK && data != null) {
             ClipData clip = data.getClipData();
             if (clip != null) {
                 for (int i = 0; i < clip.getItemCount(); i++)
@@ -139,16 +184,23 @@ final class MapImporter {
         // (an SPV3 install takes minutes: the screen stays on through it)
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        Uri tree = folder;
         new Thread(() -> {
             Report report = new Report();
             Packs packs = Packs.load(activity);
+            Status status = line -> handler.post(() -> text.setText(line));
             // (the .map files picked as files: one group, as a .zip is)
-            Group loose = new Group("");
-            for (Uri uri : picked)
-                importDocument(activity, uri, dataRoot, report,
-                    status -> handler.post(() -> text.setText(status)), packs, loose);
+            Group loose = new Group("", dataRoot);
+            if (tree != null) {
+                importFolder(activity, tree, dataRoot, report, status, packs);
+            } else {
+                for (Uri uri : picked)
+                    importDocument(activity, uri, dataRoot, report, status, packs, loose);
+            }
             placeXboxMaps(loose, dataRoot, packs, report);
+            loose.halo.place(report.games, report.skipped);
             deleteTree(new File(dataRoot, STAGING));
+            deleteTree(new File(dataRoot, Halo2Files.STAGING));
             handler.post(() -> {
                 if (activity.isFinishing() || activity.isDestroyed())
                     return;
@@ -162,8 +214,7 @@ final class MapImporter {
         }, "halo-map-import").start();
     }
 
-    interface Status {
-        void show(String text);
+    interface Status extends Halo2Files.Status {
     }
 
     /** what an import did, for the player */
@@ -172,23 +223,35 @@ final class MapImporter {
         final List<String> scripts = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();
         String spv3;
+        /** a disc image's maps copied: what, for the player */
+        String disc;
+        /** Halo 2's and Halo 3's sets imported, a line a set (Halo2Files.Import.place) */
+        final List<String> games = new ArrayList<>();
 
         String summary() {
             StringBuilder text = new StringBuilder();
             if (spv3 != null)
                 text.append(spv3).append("\n\n");
+            if (disc != null)
+                text.append(disc).append("\n\n");
+            if (!games.isEmpty())
+                text.append("Imported Halo 2 and Halo 3 maps:\n").append(String.join("\n", games))
+                    .append("\n\nStart the game again and choose them in Play.\n\n");
             if (!scripts.isEmpty())
                 text.append("Imported ").append(scripts.size()).append(scripts.size() == 1 ? " script:\n" : " scripts:\n")
                     .append(String.join("\n", scripts)).append("\n\nThey run the next time the game starts.\n\n");
             if (imported.isEmpty()) {
-                if (spv3 == null && scripts.isEmpty())
+                if (spv3 == null && disc == null && games.isEmpty() && scripts.isEmpty())
                     text.append("No maps were imported.");
             } else
                 text.append("Imported ").append(imported.size()).append(imported.size() == 1 ? " map:\n" : " maps:\n")
                     .append(String.join("\n", imported))
                     .append("\n\nThey are listed in the multiplayer map list the next time it opens.");
-            if (!skipped.isEmpty())
-                text.append("\n\nLeft out:\n").append(String.join("\n", skipped));
+            if (!skipped.isEmpty()) {
+                while (text.length() > 0 && text.charAt(text.length() - 1) == '\n')
+                    text.setLength(text.length() - 1);
+                text.append(text.length() > 0 ? "\n\n" : "").append("Left out:\n").append(String.join("\n", skipped));
+            }
             return text.toString().trim();
         }
     }
@@ -233,17 +296,27 @@ final class MapImporter {
             importZip(activity, uri, name, dataRoot, report, status, packs);
             return;
         }
+        if (endsWith(name, ".iso") || endsWith(name, ".xiso")) {
+            importDisc(activity, uri, name, dataRoot, report, status);
+            return;
+        }
+        if (Halo2Files.unused(name)) {
+            report.skipped.add(name + ": not used by the game");
+            return;
+        }
         try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("it could not be opened");
             if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
-                importMap(input, name, dataRoot, report, status, "", loose);
+                importMap(input, name, name, dataRoot, report, status, "", loose);
             } else if (name.equalsIgnoreCase("maplist.txt")) {
                 loose.maplist = readSmall(input);
             } else if (endsWith(name, ".lua")) {
                 importScript(input, name, dataRoot, report);
+            } else if (endsWith(name, ".dat")) {
+                loose.halo.other(name, input, status);
             } else {
-                report.skipped.add(name + ": not a .map, .lua or .zip file");
+                report.skipped.add(name + ": not a .map, .lua, .zip or disc image file");
             }
         } catch (IOException | RuntimeException e) {
             report.skipped.add(name + ": " + e.getMessage());
@@ -259,29 +332,8 @@ final class MapImporter {
     private static void importZip(Activity activity, Uri uri, String name, File dataRoot, Report report,
             Status status, Packs packs) {
         int[] found = { 0 };
-        Group group = new Group(name);
-        ZipEntries.Visitor visitor = (path, directory, source) -> {
-            String entryName = baseName(path);
-            if (directory)
-                return;
-            boolean script = endsWith(entryName, ".lua");
-            boolean map = endsWith(entryName, ".map") || endsWith(entryName, ".yelo");
-            boolean maplist = entryName.equalsIgnoreCase("maplist.txt");
-            if (!script && !map && !maplist)
-                return;
-            if (!maplist)
-                found[0]++;
-            try (InputStream data = source.open()) {
-                if (script)
-                    importScript(data, path, dataRoot, report);
-                else if (map)
-                    importMap(data, entryName, dataRoot, report, status, name + ": ", group);
-                else
-                    group.maplist = readSmall(data);
-            } catch (IOException e) {
-                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
-            }
-        };
+        Group group = new Group(name, dataRoot);
+        ZipEntries.Visitor visitor = visitor(name, dataRoot, report, status, group, found);
         try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
             if (descriptor == null)
                 throw new IOException("it could not be opened");
@@ -311,8 +363,139 @@ final class MapImporter {
             return;
         }
         placeXboxMaps(group, dataRoot, packs, report);
+        group.halo.place(report.games, report.skipped);
         if (found[0] == 0)
             report.skipped.add(name + ": no .map or .lua files in it");
+    }
+
+    /**
+     * what a .zip's or a folder's files are read by (named name to the
+     * player): each map, script and maplist.txt, and the files beside Halo
+     * 2's and Halo 3's maps, into group; found counts the maps and scripts
+     */
+    private static ZipEntries.Visitor visitor(String name, File dataRoot, Report report, Status status, Group group,
+            int[] found) {
+        return (path, directory, source) -> {
+            String entryName = baseName(path);
+            if (directory)
+                return;
+            String font = Halo2Files.Import.fontPath(path);
+            if (font != null) {
+                found[0]++;
+                try (InputStream data = source.open()) {
+                    group.halo.font(font, data, status);
+                } catch (IOException e) {
+                    report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
+                }
+                return;
+            }
+            boolean script = endsWith(entryName, ".lua");
+            boolean map = endsWith(entryName, ".map") || endsWith(entryName, ".yelo");
+            boolean maplist = entryName.equalsIgnoreCase("maplist.txt");
+            boolean beside = !script && !map && !maplist && Halo2Files.Import.beside(path);
+            if (!script && !map && !maplist && !beside)
+                return;
+            if (Halo2Files.unused(entryName)) {
+                report.skipped.add(name + ": " + entryName + ": not used by the game");
+                return;
+            }
+            if (script || map)
+                found[0]++;
+            try (InputStream data = source.open()) {
+                if (script)
+                    importScript(data, path, dataRoot, report);
+                else if (map)
+                    importMap(data, path, entryName, dataRoot, report, status, name + ": ", group);
+                else if (maplist)
+                    group.maplist = readSmall(data);
+                else
+                    group.halo.other(path, data, status);
+            } catch (IOException e) {
+                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
+            }
+        };
+    }
+
+    /** the most files and folders deep a picked folder is read */
+    private static final int MAXIMUM_FOLDER_FILES = 8192, MAXIMUM_FOLDER_DEPTH = 8;
+
+    /**
+     * A folder picked with the system's folder picker (a maps folder: an
+     * Xbox one, MCC's Halo 2 or Halo 3 one): its files read in place, each as
+     * a .zip's are, with their paths below the folder's parent (so a Halo 3
+     * folder's info and fonts keep their place)
+     */
+    private static void importFolder(Activity activity, Uri tree, File dataRoot, Report report, Status status,
+            Packs packs) {
+        String rootId = DocumentsContract.getTreeDocumentId(tree);
+        String name = baseName(displayName(activity, DocumentsContract.buildDocumentUriUsingTree(tree, rootId)));
+        int[] found = { 0 };
+        Group group = new Group(name, dataRoot);
+        ZipEntries.Visitor visitor = visitor(name, dataRoot, report, status, group, found);
+        status.show("Reading " + name);
+        try {
+            walkFolder(activity, tree, rootId, name, 0, visitor, new int[] { 0 });
+        } catch (IOException | RuntimeException e) {
+            report.skipped.add(name + ": " + e.getMessage());
+        }
+        placeXboxMaps(group, dataRoot, packs, report);
+        group.halo.place(report.games, report.skipped);
+        if (found[0] == 0)
+            report.skipped.add(name + ": no .map or .lua files in it");
+    }
+
+    private static void walkFolder(Activity activity, Uri tree, String id, String path, int depth,
+            ZipEntries.Visitor visitor, int[] count) throws IOException {
+        if (depth > MAXIMUM_FOLDER_DEPTH)
+            return;
+        List<String[]> children = new ArrayList<>();
+        try (Cursor cursor = activity.getContentResolver().query(
+                DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
+                new String[] { DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE },
+                null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (++count[0] > MAXIMUM_FOLDER_FILES)
+                    throw new IOException("more files than a maps folder has");
+                children.add(new String[] { cursor.getString(0), cursor.getString(1), cursor.getString(2) });
+            }
+        }
+        for (String[] child : children) {
+            String childPath = path + "/" + child[1];
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(child[2])) {
+                walkFolder(activity, tree, child[0], childPath, depth + 1, visitor, count);
+                continue;
+            }
+            Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, child[0]);
+            visitor.entry(childPath, false, () -> {
+                InputStream input = activity.getContentResolver().openInputStream(document);
+                if (input == null)
+                    throw new IOException("it could not be opened");
+                return input;
+            });
+        }
+    }
+
+    /**
+     * a disc image (Halo's Xbox disc, Halo 2's, Halo 3's Xbox 360 disc):
+     * its maps folder copied out where the game reads it, the image read in
+     * place (XisoExtractor.extractDisc)
+     */
+    private static void importDisc(Activity activity, Uri uri, String name, File dataRoot, Report report,
+            Status status) {
+        try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor == null || descriptor.getStatSize() < 0)
+                throw new IOException("it can't be read in place (copy it to the device first)");
+            try (FileInputStream file = new FileInputStream(descriptor.getFileDescriptor())) {
+                int game = XisoExtractor.extractDisc(file.getChannel(), dataRoot, (path, done, total) ->
+                    status.show("Copying maps/" + path + " (" + (done >> 20) + " of " + (total >> 20) + " MB)"));
+                report.disc = game == XisoExtractor.GAME_HALO ? "Copied Halo's maps from " + name + "."
+                    : "Copied " + (game == XisoExtractor.GAME_HALO3 ? "Halo 3" : "Halo 2") + "'s maps from " + name
+                        + ". Start the game again to play them.";
+            }
+        } catch (IOException | RuntimeException e) {
+            report.skipped.add(name + ": " + e.getMessage());
+        }
     }
 
     /** the most a script, or a module, may be (the game reads 4 MB at most) */
@@ -423,11 +606,17 @@ final class MapImporter {
         return null;
     }
 
-    private static void importMap(InputStream input, String name, File dataRoot, Report report, Status status,
-            String from, Group group) throws IOException {
-        byte[] header = new byte[HEADER_SIZE];
+    private static void importMap(InputStream input, String path, String name, File dataRoot, Report report,
+            Status status, String from, Group group) throws IOException {
+        // (enough for Halo 3's header, which ends at 0x4000: Halo2Files.kind)
+        byte[] header = new byte[Halo2Files.HEADER_SIZE];
         int headerSize = readFully(input, header);
         String folder = folderFor(name, header, headerSize);
+        int haloKind = folder == null ? Halo2Files.kind(header, headerSize) : Halo2Files.NONE;
+        if (haloKind != Halo2Files.NONE) {
+            group.halo.map(path, haloKind, header, headerSize, input, status);
+            return;
+        }
         if (folder == null) {
             boolean yelo = endsWith(name, ".yelo") || (headerSize >= OPENSAUCE_HEADER + 4
                 && littleEndian(header, OPENSAUCE_HEADER) == OPENSAUCE_SIGNATURE);
@@ -484,11 +673,19 @@ final class MapImporter {
 
     /** the Xbox maps of one .zip, or of the files picked */
     private static final class Group {
+        private static int count;
         final String name;
         final List<File> xboxMaps = new ArrayList<>();
         /** its maplist.txt, if it has one: a map pack */
         byte[] maplist;
-        Group(String name) { this.name = name; }
+        /** its Halo 2 and Halo 3 files */
+        final Halo2Files.Import halo;
+        Group(String name, File dataRoot) {
+            this.name = name;
+            synchronized (Group.class) {
+                halo = new Halo2Files.Import(dataRoot, ++count);
+            }
+        }
     }
 
     /** the library of known Xbox map packs (port/assets/maps/README.md), from the app's assets */

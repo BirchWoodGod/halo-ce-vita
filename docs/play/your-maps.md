@@ -71,6 +71,8 @@ Pick `.map` files or a `.zip` of them. The app puts each map in the right folder
 
 Import also takes Xbox map packs, such as Halo CE+ Xbox. The app recognizes the pack and puts it in a folder of its own, never over your Xbox maps. Then it asks which one to play when it starts.
 
+Halo 2 and Halo 3 (Beta): choose **A folder** and pick a copy of your MCC `halo2` or `halo3` folder, or pick a Halo 2 or Halo 3 disc image as a file. See [Halo 2 on Android](../halo2.md#on-android).
+
 ## On a console
 
 Each console page says where the maps go: [Original Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme), [Switch](https://github.com/ChupathingyCE/warthog-switch#readme). The consoles keep the older folder names (`maps`, `maps_ce` and so on).

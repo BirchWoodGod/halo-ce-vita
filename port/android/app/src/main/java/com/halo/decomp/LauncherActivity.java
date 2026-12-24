@@ -219,7 +219,8 @@ public class LauncherActivity extends Activity {
      * pack folder in assets_halo (or maps_&lt;pack&gt; beside it, as before 0.9.3)
      * with its own menus: a ui.map (Halo CE+ Xbox and other Xbox map packs),
      * or a ui.yelo (SPV3 and other OpenSauce mods); then Stubbs the Zombie
-     * with the player's own copy. Each is { id for --mode, name }.
+     * with the player's own copy; then Halo 2's and Halo 3's sets of maps
+     * (Halo2Files). Each is { id for --mode, name }.
      */
     private List<String[]> modes() {
         List<String[]> modes = new ArrayList<>();
@@ -258,6 +259,8 @@ public class LauncherActivity extends Activity {
         if (new File(dataRoot, "assets_stubbs/maps/ui.map").isFile()
             || new File(dataRoot, "maps_stubbs/ui.map").isFile())
             modes.add(new String[] { "stubbs", "Stubbs the Zombie (Beta)" });
+        // (Halo 2's and Halo 3's maps, by set: Project Ark's modes)
+        modes.addAll(Halo2Files.modes(dataRoot));
         return modes;
     }
 
@@ -411,8 +414,8 @@ public class LauncherActivity extends Activity {
         // (the maps folder's files, or a .zip of them: MapImporter puts each
         // Xbox map in assets_halo/maps, as the disc image's go)
         pickMaps = new Button(this);
-        pickMaps.setText("Choose map files");
-        pickMaps.setOnClickListener(v -> MapImporter.choose(this));
+        pickMaps.setText("Choose maps");
+        pickMaps.setOnClickListener(v -> MapImporter.choose(this, null));
         LinearLayout.LayoutParams mapsLayout = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
         mapsLayout.topMargin = dp(8);
@@ -447,7 +450,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == MapImporter.REQUEST_CODE) {
+        if (MapImporter.isRequest(requestCode)) {
             // (the buttons off while it copies: onResume starts the game
             // only once it is done)
             pick.setEnabled(false);
@@ -499,17 +502,21 @@ public class LauncherActivity extends Activity {
             try (FileInputStream in = new FileInputStream(descriptor.getFileDescriptor())) {
                 FileChannel channel = in.getChannel();
 
-                XisoExtractor.extractMaps(channel, dataRoot, (file, done, total) ->
+                int game = XisoExtractor.extractDisc(channel, dataRoot, (file, done, total) ->
                     report("Extracting maps/" + file + " (" + (done >> 20) + " of " + (total >> 20) + " MB)",
                         total > 0 ? (int) (done * 1000 / total) : 0));
+                handler.post(() -> {
+                    if (haveData()) {
+                        startGameAfterDriver();
+                    } else if (game != XisoExtractor.GAME_HALO) {
+                        // (Halo 2's and Halo 3's modes play on Halo's own data)
+                        fail((game == XisoExtractor.GAME_HALO3 ? "Halo 3" : "Halo 2")
+                            + "'s maps are in. The game also needs Halo's maps: choose its disc image or its map files.");
+                    } else {
+                        fail("The extraction finished but assets_halo/maps/ui.map is missing.");
+                    }
+                });
             }
-            handler.post(() -> {
-                if (haveData()) {
-                    startGameAfterDriver();
-                } else {
-                    fail("The extraction finished but assets_halo/maps/ui.map is missing.");
-                }
-            });
         } catch (XisoExtractor.ExtractException exception) {
             fail(exception.getMessage());
         } catch (Exception exception) {

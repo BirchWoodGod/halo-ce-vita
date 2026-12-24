@@ -18,9 +18,8 @@ public class MapImportActivity extends Activity {
         super.onCreate(savedInstanceState);
         picking = savedInstanceState != null && savedInstanceState.getBoolean("picking");
         if (!picking) {
-            picking = MapImporter.choose(this);
-            if (!picking)
-                finish();
+            picking = true;
+            MapImporter.choose(this, this::finish);
         }
     }
 
@@ -33,7 +32,7 @@ public class MapImportActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != MapImporter.REQUEST_CODE)
+        if (!MapImporter.isRequest(requestCode))
             return;
         MapImporter.handleResult(this, resultCode, data, this::finish);
     }

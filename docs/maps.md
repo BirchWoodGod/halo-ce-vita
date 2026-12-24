@@ -245,7 +245,7 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 - Stubbs the Zombie (Beta), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
 - Shadowrun, if you add your own Shadowrun maps.
 - Halo 2 (MCC), Halo 2 (Xbox), Halo 3 (MCC) and Halo 3 (Xbox 360), on the 64-bit Windows, Mac and Linux builds
-  ([below](#halo-2-and-halo-3-files)).
+  and the Android app ([below](#halo-2-and-halo-3-files)).
 
 Once you have more than one, the game asks once whether to pick each time or always play the one you have.
 **START WITH** changes that later (ASK EACH TIME, or one of them), and X (**MAKE DEFAULT**) makes the selected one the
