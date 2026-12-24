@@ -152,10 +152,11 @@ Each pick's row in PLAY says what it has:
 | Row says | What it means |
 | --- | --- |
 | Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo." |
-| Halo CE maps needed (Halo 2), Xbox maps needed (Halo 3) | The files are here, but not Halo's Xbox `bloodgulch.map`: "Halo 2 needs bloodgulch.map from your Halo Xbox maps, in assets_halo/maps." |
+| bloodgulch.map needed | The files are here, but not Halo's `bloodgulch.map` (the Xbox's, Custom Edition's or MCC's): "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in assets_halo/maps, or Custom Edition's, or MCC's." |
 | Ready | It plays. A help line may say what the files lack, below. |
 
-What a Ready pick's help line can say:
+What a pick's help line can say about its own files (after what it needs
+of Halo's, when it needs something):
 
 - **Missing mainmenu.map: Halo 3 uses its basic menu.** The game's own menus
   come from `mainmenu.map`. MCC's Halo 3 has none, so it always gets our
