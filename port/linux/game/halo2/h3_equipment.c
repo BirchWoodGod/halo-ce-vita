@@ -1956,15 +1956,17 @@ static boolean h3e_cover_update(struct h3e_deployed *d, struct object_datum *obj
 		object->object.maximum_shield_vitality = kind->cover_shield;
 		object->object.body_vitality = 1.0f;
 		object->object.shield_vitality = 1.0f;
-		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, FALSE);
+		/* (a client that follows its host takes no damage on its copy: its shield is the host's - h3e_net_follow_deployed -
+		and its end comes on the host's word) */
+		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, h3e_follows() && !h3e_setting_off("HALO_H3_COVER_NET"));
 		d->cover_last_shield = 1.0f;
 		d->cover_down = TRUE;
 		h3e_cover_permutation(d, kind->cover_inactive);
 	}
 	if (!d->resting)
 		return TRUE;
-	/* (its body gone: the collapse, and gone) */
-	if (object->object.body_vitality <= 0.0f)
+	/* (its body gone: the collapse, and gone - a following client's on the host's word alone) */
+	if (object->object.body_vitality <= 0.0f && !(h3e_follows() && !h3e_setting_off("HALO_H3_COVER_NET")))
 	{
 		if (kind->cover_depleted_tag != NONE && !d->cover_down)
 			h3e_effect_play(d, kind->cover_depleted_tag);
@@ -2107,7 +2109,8 @@ The host's word on the level's equipment, to its clients. Entries of 44 bytes, l
 	2	flags: bit 0 there (a player carries it, the pickup lies there, the object is deployed); a pickup's
 		bit 1: one a player dropped; a deployed object's bit 1: at rest, bit 2 (not there): it ended in its
 		explosion
-	3	0
+	3	a deployable cover's shield, at rest: bit 7 down (collapsed, not yet back), bits 0-4 how much of it is left in
+		31sts (0 for the rest)
 	4	the equipment's kind: its deployed object's name's hash (FNV-1a, 32 bits; 0 none)
 	8	its place (3 floats, world units)
 	20	a deployed object's age (ticks)
@@ -2311,6 +2314,14 @@ static boolean h3e_net_entry(int which, unsigned char *entry)
 			return TRUE;
 		}
 		entry[2] = (unsigned char)(H3E_NET_THERE | (d->resting ? H3E_NET_RESTING : 0));
+		/* (a deployable cover's shield, the host's: its clients' were each their own, so a cover the host's shots had
+		brought down still stood whole on every client) */
+		if (h3e.kinds[d->kind].cover_shield > 0.0f && d->resting && d->cover_set && !h3e_setting_off("HALO_H3_COVER_NET"))
+		{
+			float left = object->object.shield_vitality < 0.0f ? 0.0f : object->object.shield_vitality > 1.0f ? 1.0f : object->object.shield_vitality;
+
+			entry[3] = (unsigned char)((d->cover_down ? 0x80 : 0) | (unsigned char)(left * 31.0f + 0.5f));
+		}
 		h3e_net_put32(entry + 4, h3e_net_hash(h3e.kinds[d->kind].name));
 		h3e_net_put_real(entry + 8, object->object.position.x);
 		h3e_net_put_real(entry + 12, object->object.position.y);
@@ -2617,6 +2628,23 @@ static void h3e_net_client_deployed(unsigned char const *entry)
 			memset(&d->velocity, 0, sizeof(d->velocity));
 			platform_log("h3 equipment: %s at rest at %.2f %.2f %.2f at tick %ld (the host's word)", h3e.kinds[d->kind].name, at.x, at.y, at.z,
 				(long)game_time_get());
+		}
+		/* (a deployable cover's shield, the host's: this machine's cover then goes down and comes back with it,
+		h3e_cover_update - its own permutation and effects -, a client's shots dealing nothing it keeps) */
+		if (h3e.kinds[d->kind].cover_shield > 0.0f && d->cover_set && entry[3] && !h3e_setting_off("HALO_H3_COVER_NET"))
+		{
+			float left = (float)(entry[3] & 0x1F) / 31.0f;
+			boolean down = (entry[3] & 0x80) != 0;
+
+			if (down && !d->cover_down)
+				left = 0.0f;
+			if (fabsf(object->object.shield_vitality - left) > 0.5f / 31.0f || (down && !d->cover_down) || (!down && d->cover_down && left >= 1.0f))
+			{
+				object->object.shield_vitality = left;
+				if (h3e_log())
+					platform_log("h3 equipment: %s's shield %.2f%s at tick %ld (the host's word)", h3e.kinds[d->kind].name, left,
+						down ? " (down)" : "", (long)game_time_get());
+			}
 		}
 	}
 	else if (d->resting || h3e_distance(&object->object.position, NULL, &at) > 1.0f)
