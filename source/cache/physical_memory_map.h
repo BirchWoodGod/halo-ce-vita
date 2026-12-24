@@ -24,7 +24,13 @@ Halo 2 mode or Halo's ran into their game states) */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
 #define TAG_CACHE_SIZE (halo2_mode_tag_cache_size(0x1600000UL))
 #define TAG_CACHE_MAXIMUM_SIZE (halo2_mode_tag_cache_size(0x1648000UL))
+#ifdef HALO_VITA_CONSOLE
+/* (the Vita's largest is Halo 2 mode's 64 MB: its Halo 3 mode's is 56 MB,
+halo2_mode.h) */
+#define TAG_CACHE_LARGEST_SIZE 0x4000000
+#else
 #define TAG_CACHE_LARGEST_SIZE 0x6000000
+#endif
 #else
 #define TAG_CACHE_SIZE 0x1600000
 #endif

@@ -302,7 +302,12 @@ static struct
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
 is shared, and a map that shares is refused as one that overlaps */
-#ifndef HALO_XBOX_CONSOLE
+/* (on the heap: the Xbox, and the Vita, whose user memory the static tables
+took - 2.75 MB of claims - where its game heap has the room) */
+#if defined(HALO_XBOX_CONSOLE) || defined(HALO_VITA_CONSOLE)
+#define TAG_VALIDATE_ON_HEAP 1
+#endif
+#ifndef TAG_VALIDATE_ON_HEAP
 static struct shared_extent tag_validate_shared_tags[SHARED_EXTENT_TAG_ENTRIES];
 static struct shared_extent tag_validate_shared_bsp[SHARED_EXTENT_BSP_ENTRIES];
 static struct shared_overlap tag_validate_overlaps[MAXIMUM_SHARED_OVERLAPS];
@@ -324,7 +329,7 @@ static long tag_validate_tag_as_other_count;
 
 /* a bit for each byte of the tag cache that a tag's root, block or data
 holds */
-#ifndef HALO_XBOX_CONSOLE
+#ifndef TAG_VALIDATE_ON_HEAP
 static unsigned long tag_validate_claims[CLAIM_WORDS];
 #else
 /* port: on the console, 2.75 MB of the heap, made at the first map's load
@@ -345,7 +350,11 @@ static boolean claims_ready(
 	if (refused)
 		return FALSE;
 	refused = TRUE;
+#ifdef HALO_VITA_CONSOLE
+	if (FALSE)
+#else
 	if (!HALO_CONSOLE_MEMORY_EXTRAS(FALSE, TRUE))
+#endif
 	{
 		error(_error_silent, "maps load without the tag checks: a 64 MB console has no room for them (%lu KB)",
 			(unsigned long)(CLAIM_WORDS * sizeof(unsigned long)) >> 10);
@@ -2269,7 +2278,7 @@ static boolean validate_tags_once(
 	if (layout == &tag_schema_xbox_layout)
 		tag_validate_globals.tag_cache_size = MIN(tag_validate_globals.tag_cache_size, (unsigned long)TAG_CACHE_SIZE);
 #endif
-#ifdef HALO_XBOX_CONSOLE
+#ifdef TAG_VALIDATE_ON_HEAP
 	tag_validate_skipped = !claims_ready();
 	if (tag_validate_skipped)
 		return TRUE;
@@ -2480,7 +2489,7 @@ boolean tag_validate_structure_bsp(
 	struct tag_validation validation;
 	unsigned long tag_cache_offset = (unsigned long)(POINTER_BITS(base) - POINTER_BITS(header));
 
-#ifdef HALO_XBOX_CONSOLE
+#ifdef TAG_VALIDATE_ON_HEAP
 	/* (the map's tags were not checked either: tag_validate_tags) */
 	if (tag_validate_skipped)
 		return TRUE;
