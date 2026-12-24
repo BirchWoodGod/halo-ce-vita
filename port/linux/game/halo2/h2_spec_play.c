@@ -25,7 +25,9 @@ Rules here:
   weapon's put_away (4 frames; 5 for the pistol, missile and support
   classes and the plasma rifle, from the
   animation graphs), its ready 20 updates after that (press ->
-  ready done 27, 28 from a pistol).
+  ready done 27, 28 from a pistol); it may fire from its ready's type 4
+  frame event, 16 updates after it is in hand where the Spartan's ready
+  has one at 15 (READY_INTERRUPT, the decompiled rule).
 - RELOAD: rounds go in when the weapon's reload time ends, counted from the
   reload's start: BR 57, SMG 49, magnum 46, needler 43,
   carbine 61, sniper 70, brute shot 70, rocket launcher 104.
@@ -2624,6 +2626,37 @@ real h2_spec_dual_projectile_scale(long projectile_index)
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */
 
+/* the weapon's first-person ready's type 4 frame event (h2_weapons.c keeps it in the animation's first unused
+rotation word, the frame + 1), 0 none; its frames and key frame */
+static short spec_ready_interrupt_frame(long weapon_index, short *frames, short *key)
+{
+	struct weapon_definition *definition;
+	struct animation_graph *graph;
+	struct spec_first_person_animations { long unused[4]; struct tag_block animations; } *set;
+	struct animation *animation;
+	short index;
+
+	*frames = *key = 0;
+	if (weapon_index == NONE)
+		return 0;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	if (definition->weapon.interface_definition.first_person_animations.index == NONE)
+		return 0;
+	graph = animation_graph_definition_get(definition->weapon.interface_definition.first_person_animations.index);
+	if (graph->first_person_weapon_animations.count < 1)
+		return 0;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct spec_first_person_animations);
+	if (_first_person_weapon_animation_ready >= set->animations.count)
+		return 0;
+	index = animation_graph_animation_index_get(&set->animations)[_first_person_weapon_animation_ready].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return 0;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	return animation->unused_rotation[0] > 1 && animation->unused_rotation[0] <= animation->frame_count ? (short)(animation->unused_rotation[0] - 1) : 0;
+}
+
 /* updates from the reload's start to the rounds in */
 static short spec_reload_ticks(long definition_index)
 {
@@ -2896,6 +2929,19 @@ void h2_spec_play_tick_end(void)
 			if (weapon && te[slot].ready_weapon != NONE && unit->object.parent_object_index == NONE && weapon->weapon.state_timer > 0 &&
 				weapon->weapon.state_timer < 40)
 			{
+				short frames, key, interrupt = spec_ready_interrupt_frame(weapon_index, &frames, &key);
+
+				/* (READY_INTERRUPT: Halo 2 lets the weapon fire from its first-person ready's type 4 frame event -
+				15 of the Spartan's 19 to 20 -, the animation playing on; at its end without one - Kirk's Halo 2
+				decompilation, a weapon readied. The tag's ready time, @13C, is read by nothing there.
+				HALO_H2_READY_INTERRUPT_OLD=1: the whole animation, as before) */
+				if (interrupt > 0 && interrupt < weapon->weapon.state_timer && !HALO_ENV_ONCE("HALO_H2_READY_INTERRUPT_OLD"))
+				{
+					if (sw.log)
+						platform_log("h2 spec play %ld: %s ready: its animation's type 4 frame %d of %d", tick, spec_short_name(weapon->definition_index),
+							(int)interrupt, (int)frames);
+					weapon->weapon.state_timer = interrupt;
+				}
 				weapon->weapon.state_timer++;
 				if (sw.log)
 					platform_log("h2 spec play %ld: %s ready to %d", tick, spec_short_name(weapon->definition_index), (int)weapon->weapon.state_timer);
