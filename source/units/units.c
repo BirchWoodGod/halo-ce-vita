@@ -13095,21 +13095,67 @@ static struct
 	long unit_index;
 	long vehicle_index;
 	long out_tick;
+	short animation_index;  /* (its ejection, in its graph) */
 } unit_boarding_victims[UNIT_BOARDING_MAXIMUM_VICTIMS];
 
-/* port: a thrown-out rider out of its seat, pushed a little away from the
-vehicle's side and up, with the vehicle's speed: it lands on its feet beside
-the vehicle (no push on the vehicle: the rider leaves it, as any exit does) */
+/* port: (Halo 2) the motion a tick of a thrown-out rider's ejection (ANIMATION_INDEX, its graph's) at its last
+frame - its root node's way from the frame before -, turned from the rider's axes to the world's, as a seat's exit
+animation's (unit_update's exiting seat); FALSE: none */
+static boolean unit_boarding_ejection_motion(
+	long unit_index,
+	short animation_index,
+	real_vector3d *motion)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
+	struct animation_graph *graph;
+	struct animation const *animation;
+	real_matrix4x3 world_matrix;
+
+	if (animation_index == NONE || unit->object.animation.animation_graph_index == NONE || unit_definition->object.model.index == NONE)
+		return FALSE;
+	graph = animation_graph_definition_get(unit->object.animation.animation_graph_index);
+	if (!VALID_INDEX(animation_index, graph->animations.count))
+		return FALSE;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+	if (animation->type != _animation_base || animation->frame_count < 2)
+		return FALSE;
+	animation_get_root_velocity(model_definition_get(unit_definition->object.model.index), animation, (short)(animation->frame_count - 1), motion);
+	matrix4x3_transform_vector(object_get_world_matrix(unit_index, &world_matrix), motion, motion);
+	return TRUE;
+}
+
+/* port: a thrown-out rider out of its seat with the vehicle's speed. Halo 2
+(Kirk's Halo 2 decompilation, a unit's ejection ending) adds the ejection's
+own motion at its frame, turned to the world, to the velocity it leaves
+with; where its ejection has none (or HALO_H2_EJECT_PUSH_OLD=1, or a Halo 3
+level), pushed a little away from the vehicle's side and up, as before: it
+lands on its feet beside the vehicle (no push on the vehicle: the rider
+leaves it, as any exit does) */
 static void unit_boarding_victim_out(
 	long occupant_index,
-	long vehicle_index)
+	long vehicle_index,
+	short animation_index)
 {
 	struct unit_datum *occupant;
 	struct object_datum *vehicle = object_get(vehicle_index);
-	real_vector3d away;
+	real_vector3d away, motion;
+	boolean animated;
 
+	animated = !getenv("HALO_H2_EJECT_PUSH_OLD") &&
+		!__extension__ ({ extern boolean h3_level_direct_loaded(void) __attribute__((weak)); h3_level_direct_loaded && h3_level_direct_loaded(); }) &&
+		unit_boarding_ejection_motion(occupant_index, animation_index, &motion);
 	unit_exit_seat_end(occupant_index);
 	occupant = unit_get(occupant_index);
+	if (animated)
+	{
+		occupant->object.translational_velocity.i = vehicle->object.translational_velocity.i + motion.i;
+		occupant->object.translational_velocity.j = vehicle->object.translational_velocity.j + motion.j;
+		occupant->object.translational_velocity.k = vehicle->object.translational_velocity.k + motion.k;
+		platform_log("boarding: unit %08lx out of %08lx, its ejection's motion %.3f %.3f %.3f a tick", (unsigned long)occupant_index,
+			(unsigned long)vehicle_index, motion.i, motion.j, motion.k);
+		return;
+	}
 	vector_from_points3d(&vehicle->object.position, &occupant->object.position, &away);
 	away.k = 0.f;
 	if (normalize3d(&away) == 0.f)
@@ -13131,7 +13177,7 @@ static void unit_boarding_eject(
 	struct unit_datum *occupant = unit_get(occupant_index);
 	long graph_index = unit_definition_get(occupant->definition_index)->object.animation_graph.index;
 	char ejection[TAG_STRING_LENGTH + 1];
-	short frames = 0;
+	short frames = 0, ejection_index = NONE;
 	long k;
 
 	ejection[0] = 0;
@@ -13156,6 +13202,7 @@ static void unit_boarding_eject(
 
 						csstrncpy(ejection, animation->name, TAG_STRING_LENGTH);
 						frames = animation->frame_count;
+						ejection_index = animation_index;
 					}
 					ejection[TAG_STRING_LENGTH] = 0;
 				}
@@ -13171,9 +13218,10 @@ static void unit_boarding_eject(
 		unit_boarding_victims[k].unit_index = occupant_index;
 		unit_boarding_victims[k].vehicle_index = vehicle_index;
 		unit_boarding_victims[k].out_tick = game_time_get() + frames;
+		unit_boarding_victims[k].animation_index = ejection_index;
 	}
 	else
-		unit_boarding_victim_out(occupant_index, vehicle_index);
+		unit_boarding_victim_out(occupant_index, vehicle_index, NONE);
 	platform_log("boarding: unit %08lx thrown out of '%s' of %08lx%s%s", (unsigned long)occupant_index, seat_label,
 		(unsigned long)vehicle_index, ejection[0] ? ", playing " : "", ejection);
 }
@@ -13200,7 +13248,7 @@ static void unit_boarding_victims_update(
 		if (now >= unit_boarding_victims[k].out_tick)
 		{
 			unit_boarding_victims[k].unit_index = NONE;
-			unit_boarding_victim_out(unit_index, unit_boarding_victims[k].vehicle_index);
+			unit_boarding_victim_out(unit_index, unit_boarding_victims[k].vehicle_index, unit_boarding_victims[k].animation_index);
 		}
 	}
 }
@@ -13334,7 +13382,7 @@ void units_boarding_update(
 				}
 			}
 			if (occupant_index != NONE)
-				unit_boarding_victim_out(occupant_index, vehicle_index);
+				unit_boarding_victim_out(occupant_index, vehicle_index, NONE);
 			unit_exit_seat_end(unit_index);
 			{
 				/* (Halo 3's Warthog: the hijacker drops off beside it and has to get in himself: h3_spec_vehicles.c) */

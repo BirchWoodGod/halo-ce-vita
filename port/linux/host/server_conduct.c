@@ -39,6 +39,11 @@ id, to know a second kick from a first.
 #include <string.h>
 #include <time.h>
 
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
+
 #ifndef HALO_SERVER
 /* (the game's own dedicated mode: no roles, audit or Delta Control) */
 #define server_audit(via, actor, role, action, target, reason, ok, detail) ((void)0)
@@ -391,6 +396,11 @@ void server_conduct_update(
 		{
 			continue;
 		}
+#if HALO_MPBOTS
+		/* (a multiplayer bot, mpbots.dedicated: no one to warn or kick) */
+		if (mpbots_machine_is_bot(machine_index))
+			continue;
+#endif
 		present[absolute] = TRUE;
 		slot = absolute;
 		/* (a player new to the slot: from now, and their betrayals as they are) */

@@ -310,6 +310,7 @@ struct h2w_animation
 	short parent;
 	short key_frame;
 	short second_key_frame;     /* (a melee's end: Halo 2's next melee may start there) */
+	short interrupt_frame;      /* (its type 4 frame event, NONE none: a ready may end there - h2_weapon_interrupt_frame) */
 	short slot;
 	short set;
 	short sound;                /* (h2w.sounds') its first sound event's, NONE none */
@@ -4452,17 +4453,20 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			long event_count, e;
 			unsigned long events;
 
-			a->second_key_frame = NONE;
+			a->second_key_frame = a->interrupt_frame = NONE;
 			if (h2_cache_block(cache, animations + H2W_JMAD_ENTRY(cache) * i + H2W_JMAD_FIELD(cache, 0x40), 4, &event_count, &events))
 			{
 				for (e = event_count - 1; e >= 0; e--)
 				{
-					/* (type 0 the primary key frame, 1 the secondary: the
-					first of each) */
+					/* (type 0 the primary key frame, 1 the secondary, 4 the
+					one Halo 2's first-person ready ends at: the first of
+					each) */
 					if (h2w_read_short(cache, events + 4 * e) == 0)
 						a->key_frame = h2w_read_short(cache, events + 4 * e + 2);
 					else if (h2w_read_short(cache, events + 4 * e) == 1)
 						a->second_key_frame = h2w_read_short(cache, events + 4 * e + 2);
+					else if (h2w_read_short(cache, events + 4 * e) == 4)
+						a->interrupt_frame = h2w_read_short(cache, events + 4 * e + 2);
 				}
 			}
 		}
@@ -4611,6 +4615,10 @@ H2_ALIGN static void h2w_graph_write(struct region *r, unsigned long root, struc
 			sound_first != NONE && a->graph_sound != NONE ? (a->sound_frame >= 0 && a->sound_frame < a->frame_count ? a->sound_frame : 0) : NONE);
 		region_at(r, o + offsetof(struct animation, private_left_foot_frame_index))[0] = 0xFF;
 		region_at(r, o + offsetof(struct animation, private_right_foot_frame_index))[0] = 0xFF;
+		/* (its type 4 frame event, kept in the animation's first unused rotation word as the frame + 1, 0 none:
+		h2_weapon_interrupt_frame) */
+		write32(region_at(r, o + offsetof(struct animation, unused_rotation)),
+			(unsigned long)(a->interrupt_frame > 0 && a->interrupt_frame < a->frame_count ? a->interrupt_frame + 1 : 0));
 		write16(region_at(r, o + offsetof(struct animation, runtime_parent_animation_index)),
 			a->parent != NONE ? a->parent : i < H2W_MAXIMUM_ANIMATIONS ? parents[i] : (short)i);
 		writef(region_at(r, o + offsetof(struct animation, runtime_normalized_weight)), a->normalized_weight);

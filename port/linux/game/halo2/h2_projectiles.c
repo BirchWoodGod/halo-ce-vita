@@ -63,7 +63,10 @@ enum
 {
 	/* rule 1: locking takes half a second, a lock is kept a second without
 	its target, a target is available a second after it was last in the
-	reticle */
+	reticle. Checked against Kirk's Halo 2 decompilation: the trigger's
+	locking state starts a half-second timer, its locked state is kept a
+	second with its target out of the reticle, and the unit's target counts
+	for a second after it was last seen */
 	H2_LOCK_LOCKING_TICKS = TICKS_PER_SECOND / 2,
 	H2_LOCK_LOCKED_TICKS = TICKS_PER_SECOND,
 	H2_LOCK_AVAILABLE_TICKS = TICKS_PER_SECOND,

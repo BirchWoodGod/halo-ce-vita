@@ -25,10 +25,13 @@ Rules here:
   weapon's put_away (4 frames; 5 for the pistol, missile and support
   classes and the plasma rifle, from the
   animation graphs), its ready 20 updates after that (press ->
-  ready done 27, 28 from a pistol).
-- RELOAD: rounds go in when the weapon's reload time ends, counted from the
-  reload's start: BR 57, SMG 49, magnum 46, needler 43,
-  carbine 61, sniper 70, brute shot 70, rocket launcher 104.
+  ready done 27, 28 from a pistol); it may fire from its ready's type 4
+  frame event, 16 updates after it is in hand where the Spartan's ready
+  has one at 15 (READY_INTERRUPT, the decompiled rule).
+- RELOAD: rounds go in at the first-person reload animation's key frame
+  (its end without one), counted from the reload's start: BR 57, SMG 49,
+  magnum 46, needler 43, carbine 61, sniper 71, brute shot 94; the rocket
+  launcher's measured 102 (spec_reload_ticks).
 - FRAG: a player's frag grenade explodes at the later of the throw's action
   update + 46 and its first contact + 15 (AN-G, spec pass 4; was + 51):
   the Xbox maps' arming time and timer; each map's own (MCC's arms sooner).
@@ -1205,7 +1208,8 @@ static struct { real held; long tick; long unit; long vehicle; unsigned long gen
 /* (player_control.c, a local player's look from the pad: after the engine's rate, its look acceleration and the stun
 penalty, BEFORE aim assist) a Halo 2 player on foot turns by Halo 2's ramp: the engine's own ramp (its acceleration time
 by each frame's wall time, under the 10-an-update clamp) wobbled 118..232 deg/s with 0 and 641 single-update pairs.
-The base rate a frame, in degrees an update: full stick 4.0 growing 0.26 an update held to
+The base rate a frame, in degrees an update, is the globals' look (spec_foot_look_from_globals); the measured
+table, kept for globals without a look function: full stick 4.0 growing 0.26 an update held to
 10.0 (300 deg/s, after 24 updates); 0.75 -> 1.36, 0.5 -> 0.31, 0.25 and below nothing (constant). Between 0.75 and full
 stick (no on-foot data: inferred) the seat look's measured shape scaled to the foot's top (measured:
 a ramping row at 0.9 - starts at 0.32 of the top, grows 0.0178 of it an update, caps at 0.71 - and the full row
@@ -1217,6 +1221,41 @@ globals' default); the stun penalty is the engine's (its body stun x the globals
 friction and adhesion then act on it as on the engine's rate (the first version overwrote the yaw after them).
 Zoomed: the engine's. HALO_H2_FOOT_LOOK_RAMP=0: the engine's ramp under the clamp, as before */
 static struct { real held; long tick; long unit; unsigned long generation; double clock; boolean set_frame; real ramp_yaw; } foot_look[4];
+
+/* FOOT_LOOK_RAMP's rate from the globals' look: RAW the raw stick (0..1), *HELD the updates held at or past the
+pegging threshold (grown by SHARE, reset under it), *RATE degrees an update; FALSE: no usable globals */
+static boolean spec_foot_look_from_globals(real raw, real *held, real share, real *rate)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	struct game_globals_player_control *constants;
+	real const *points;
+	real stick, position, scale = 1.0f;
+	long count, index;
+
+	if (HALO_ENV_ONCE("HALO_H2_FOOT_LOOK_TABLE") || !globals || globals->player_control.count < 1)
+		return FALSE;
+	constants = TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control);
+	count = constants->look_function.count;
+	if (count < 2 || count > 32 || constants->look_default_yaw_rate <= 0.0f)
+		return FALSE;
+	points = TAG_BLOCK_GET_ELEMENT(&constants->look_function, 0, real);
+	/* (Halo 2's stick: a quarter of it dead, the rest linear - its left stick's, h2_spec_left_stick_dead_range) */
+	stick = PIN((raw - 0.25f) / 0.75f, 0.0f, 1.0f);
+	position = stick * (real)(count - 1);
+	index = MIN((long)position, count - 1);
+	*rate = points[index] + (points[MIN(index + 1, count - 1)] - points[index]) * (position - (real)index);
+	if (constants->look_pegging_threshold > 0.0f && stick >= constants->look_pegging_threshold)
+	{
+		if (constants->look_acceleration_time > 0.0f)
+			scale = 1.0f + (constants->look_acceleration_scale - 1.0f) * PIN(*held / (constants->look_acceleration_time * TICKS_PER_SECOND), 0.0f, 1.0f);
+		if (*held < 1000.0f)
+			*held += share;
+	}
+	else
+		*held = 0.0f;
+	*rate *= constants->look_default_yaw_rate / TICKS_PER_SECOND * scale;
+	return TRUE;
+}
 
 void h2_spec_foot_look(long unit_index, short local_player_index, real stick_yaw, real time_delta_sec, real *yaw_delta)
 {
@@ -1260,6 +1299,14 @@ void h2_spec_foot_look(long unit_index, short local_player_index, real stick_yaw
 		foot_look[local_player_index].held = 0.0f;
 		return;
 	}
+	/* (the look from the globals - Kirk's Halo 2 decompilation, a player's look: the stick past its dead quarter,
+	read through the look function, times the default yaw rate; held at or past the pegging threshold it grows
+	to the acceleration scale times over the acceleration time. MCC's globals: the function 0, .05, .1, .25, .58,
+	1 across the stick, 120 deg/s, x2.5 over 0.8 s from 0.85 - full stick 4.0 deg an update growing 0.25 an
+	update to 10, 0.75 of the raw stick 1.44, 0.5 of it 0.33, 0.9 of it 2.9 growing to 7.2; the measured table
+	gave 4.0 + 0.26 to 10, 1.36, 0.31, 3.2 to 7.1. HALO_H2_FOOT_LOOK_TABLE=1, or globals without a look function:
+	the measured table) */
+	if (!spec_foot_look_from_globals(raw, &foot_look[local_player_index].held, share, &rate))
 	{
 		real held = foot_look[local_player_index].held;
 		real at_9 = MIN(3.2f + 0.178f * held, 7.1f);
@@ -2580,8 +2627,66 @@ real h2_spec_dual_projectile_scale(long projectile_index)
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */
 
-/* updates from the reload's start to the rounds in */
-static short spec_reload_ticks(long definition_index)
+/* a weapon's first-person animation of TYPE; NULL without one */
+static struct animation *spec_first_person_animation(long weapon_index, short type)
+{
+	struct weapon_definition *definition;
+	struct animation_graph *graph;
+	struct spec_first_person_animations { long unused[4]; struct tag_block animations; } *set;
+	short index;
+
+	if (weapon_index == NONE)
+		return NULL;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	if (definition->weapon.interface_definition.first_person_animations.index == NONE)
+		return NULL;
+	graph = animation_graph_definition_get(definition->weapon.interface_definition.first_person_animations.index);
+	if (graph->first_person_weapon_animations.count < 1)
+		return NULL;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct spec_first_person_animations);
+	if (type < 0 || type >= set->animations.count)
+		return NULL;
+	index = animation_graph_animation_index_get(&set->animations)[type].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return NULL;
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+}
+
+/* a weapon's first-person animation of TYPE: its frames and its key frame (NONE none); FALSE without one */
+static boolean spec_first_person_frames(long weapon_index, short type, short *frames, short *key)
+{
+	struct animation *animation = spec_first_person_animation(weapon_index, type);
+
+	if (!animation)
+		return FALSE;
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	return *frames > 0;
+}
+
+/* the weapon's first-person ready's type 4 frame event (h2_weapons.c keeps it in the animation's first unused
+rotation word, the frame + 1), 0 none; its frames and key frame */
+static short spec_ready_interrupt_frame(long weapon_index, short *frames, short *key)
+{
+	struct animation *animation = spec_first_person_animation(weapon_index, _first_person_weapon_animation_ready);
+
+	*frames = *key = 0;
+	if (!animation)
+		return 0;
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	return animation->unused_rotation[0] > 1 && animation->unused_rotation[0] <= animation->frame_count ? (short)(animation->unused_rotation[0] - 1) : 0;
+}
+
+/* updates from the reload's start to the rounds in. Halo 2 (Kirk's Halo 2 decompilation, a magazine's
+reload) puts the rounds in when its first-person reload animation's key frame is reached - the reload of an
+empty magazine's or of a magazine with rounds left's -, at its end where it has none; this engine's count is
+one less (the reload's first update seen at its end). The measured counts are what the rule gives: BR 57 (58
+frames), SMG 49 (50), magnum 46 (47), sniper 71 (72), brute shot 94 (95), needler 43 (its key frame 44 of 64),
+carbine 61 (62 of 69). Kept as measured: the rocket launcher's 102 (its animation's 112 frames, no key frame,
+give 111) and the shotgun's first shell, 34 (SHELLS). A weapon whose animation is not found: the table.
+HALO_H2_RELOAD_KEY_OLD=1: the table alone, as before (a weapon not in it the engine's own time) */
+static short spec_reload_ticks(long weapon_index)
 {
 	static struct { char const *name; short ticks; } const table[] = {
 		{ "battle_rifle", 57 }, { "smg", 49 }, { "magnum", 46 }, { "needler", 43 }, { "covenant_carbine", 61 }, { "carbine", 61 },
@@ -2593,7 +2698,9 @@ static short spec_reload_ticks(long definition_index)
 		{ "shotgun", 34 } };
 	static struct { char const *name; short ticks; } const older[] = {
 		{ "sniper_rifle", 70 }, { "brute_shot", 70 }, { "rocket_launcher", 104 } };
-	char const *name = spec_short_name(definition_index);
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	char const *name = spec_short_name(weapon->definition_index);
+	short frames, key;
 	int k;
 
 	if (!sw.reload_factory)
@@ -2603,6 +2710,18 @@ static short spec_reload_ticks(long definition_index)
 			if (!strcmp(name, older[k].name))
 				return older[k].ticks;
 		}
+	}
+	if (!HALO_ENV_ONCE("HALO_H2_RELOAD_KEY_OLD") && strcmp(name, "rocket_launcher") && strcmp(name, "shotgun") &&
+		spec_first_person_frames(weapon_index, weapon->weapon.magazines[0].rounds_loaded > 0 ?
+			_first_person_weapon_animation_reload_while_full : _first_person_weapon_animation_reload_while_empty, &frames, &key))
+	{
+		short at = key > 0 && key < frames ? key : frames;
+
+		if (sw.log)
+			platform_log("h2 spec play %ld: %s reload: its animation's %s %d of %d frames -> rounds in at +%d", (long)game_time_get(), name,
+				key > 0 && key < frames ? "key frame" : "end", (int)at, (int)frames, (int)(at - 1));
+		if (at > 1)
+			return (short)(at - 1);
 	}
 	for (k = 0; k < (int)(sizeof(table) / sizeof(table[0])); k++)
 	{
@@ -2678,7 +2797,7 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 	/* (the reload's first update, seen at its end: this engine's rounds go in the update the timer seen now
 	minus 1 later - measured, BR 57 -> +56, SMG 49 -> +48 - so the timer now is the measured count + 1) */
 	te[slot].reloading[k] = TRUE;
-	ticks = spec_reload_ticks(weapon->definition_index);
+	ticks = spec_reload_ticks(weapon_index);
 	if (!sw.shells && !strcmp(spec_short_name(weapon->definition_index), "shotgun"))
 		ticks = 0;
 	counted = (short)(magazine->original_time - magazine->state_timer);
@@ -2852,6 +2971,19 @@ void h2_spec_play_tick_end(void)
 			if (weapon && te[slot].ready_weapon != NONE && unit->object.parent_object_index == NONE && weapon->weapon.state_timer > 0 &&
 				weapon->weapon.state_timer < 40)
 			{
+				short frames, key, interrupt = spec_ready_interrupt_frame(weapon_index, &frames, &key);
+
+				/* (READY_INTERRUPT: Halo 2 lets the weapon fire from its first-person ready's type 4 frame event -
+				15 of the Spartan's 19 to 20 -, the animation playing on; at its end without one - Kirk's Halo 2
+				decompilation, a weapon readied. The tag's ready time, @13C, is read by nothing there.
+				HALO_H2_READY_INTERRUPT_OLD=1: the whole animation, as before) */
+				if (interrupt > 0 && interrupt < weapon->weapon.state_timer && !HALO_ENV_ONCE("HALO_H2_READY_INTERRUPT_OLD"))
+				{
+					if (sw.log)
+						platform_log("h2 spec play %ld: %s ready: its animation's type 4 frame %d of %d", tick, spec_short_name(weapon->definition_index),
+							(int)interrupt, (int)frames);
+					weapon->weapon.state_timer = interrupt;
+				}
 				weapon->weapon.state_timer++;
 				if (sw.log)
 					platform_log("h2 spec play %ld: %s ready to %d", tick, spec_short_name(weapon->definition_index), (int)weapon->weapon.state_timer);

@@ -2307,6 +2307,7 @@ static const struct
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
 	{ "network.events_part_minutes", "a dedicated server's" },
+	{ "mpbots.dedicated", "a dedicated server's" },
 	/* (a number typed in: Server Setup's PORT has it in the menus) */
 	{ "network.tunnel_port", "a port number" },
 };

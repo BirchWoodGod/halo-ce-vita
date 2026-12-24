@@ -1622,6 +1622,7 @@ enum
 extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
 boolean halo3_mode_active(void);
 boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2]);
+unsigned char const *h3_level_water_coordinate_map(long *side, float at[4]);
 struct h3_water_particle_draw
 {
 	float x, y, z, size, alpha, rotation;
@@ -1818,7 +1819,8 @@ static char const h3_water_fragment_source[] =
 	"uniform vec4 texture_scale[4];\n"
 	"uniform vec4 fog_color;\n"
 	"uniform sampler2D tex9;\n"
-	"uniform vec4 h2u[26];\n"
+	"uniform sampler2D tex10;\n"
+	"uniform vec4 h2u[27];\n"
 	"vec2 cell(vec2 tc, float i, float lod)\n"
 	"{\n"
 	"	vec2 c = vec2(mod(i, 4.0), floor(i / 4.0));\n"
@@ -1871,13 +1873,22 @@ static char const h3_water_fragment_source[] =
 	"	inc /= dist;\n"
 	"	float mip = max(dist / h2u[9].w, 1.0);\n"
 	"	vec3 T = vec3(xT1.x, xT2.x, xT3.x), B = vec3(xT1.y, xT2.y, xT3.y), N = vec3(xT1.z, xT2.z, xT3.z);\n"
+	"	vec2 vertex_base = vec2(0.5);\n"
+	"	bool vertex_maps = false;\n"
+	/* (a water whose vertices hold its maps' coordinates (h2u[18].w 2): its place in the map of them, tex10 over h2u[26]) */
+	"	if (h2u[18].w > 1.5 && h2u[26].z > 0.0) {\n"
+	"		vec4 m = texture(tex10, (P.xy - h2u[26].xy) * h2u[26].zw / float(textureSize(tex10, 0).x));\n"
+	"		if (m.b > 0.05) { vertex_base = m.rg / m.b; vertex_maps = true; }\n"
+	"	}\n"
 	"	if (dot(N, N) < 0.01 || dot(T, T) < 0.01 || dot(B, B) < 0.01) { T = vec3(1.0, 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); N = vec3(0.0, 0.0, 1.0); }\n"
 	"	T = normalize(T); B = normalize(B); N = normalize(N);\n"
 	"	if (N.z < 0.0) N = -N;\n"
 	"	vec2 tc = xT0.xy;\n"
 	"	vec2 base = vec2(dot(h2u[18].xyz, vec3(P.xy, 1.0)), dot(h2u[19].xyz, vec3(P.xy, 1.0)));\n"
-	"	if (h2u[18].w < 0.5) base = vec2(0.5);\n"
-	"	vec4 shape = h2u[18].w < 0.5 ? textureLod(tex6, base, 16.0) : texture(tex6, base);\n"
+	"	bool base_middle = h2u[18].w < 0.5 || (h2u[18].w > 1.5 && !vertex_maps);\n"
+	"	if (h2u[18].w > 1.5) base = vertex_base;\n"
+	"	if (base_middle) base = vec2(0.5);\n"
+	"	vec4 shape = base_middle ? textureLod(tex6, base, 16.0) : texture(tex6, base);\n"
 	"	if (h2u[21].w < 0.5) shape = vec4(1.0, 1.0, 0.0, 0.0);\n"
 	"	float scene_d = depth_at(uv);\n"
 	"	vec3 bed_point = camera + ray * view_depth(scene_d);\n"
@@ -1910,7 +1921,7 @@ static char const h3_water_fragment_source[] =
 	"	vec3 nt = normalize(vec3(slope_shading, 1.0));\n"
 	"	vec3 normal = normalize(T * nt.x + B * nt.y + N * nt.z);\n"
 	"	vec3 light = h2u[24].rgb;\n"
-	"	vec4 colour_map = h2u[18].w < 0.5 ? textureLod(tex1, base, 16.0) : texture(tex1, base);\n"
+	"	vec4 colour_map = base_middle ? textureLod(tex1, base, 16.0) : texture(tex1, base);\n"
 	"	vec3 water_color = h2u[20].y > 0.5 ? colour_map.rgb * colour_map.rgb * h2u[11].w : h2u[11].rgb;\n"
 	"	water_color *= light;\n"
 	"	vec3 refraction = water_color, bed = water_color;\n"
@@ -1977,6 +1988,10 @@ static char const h3_water_fragment_source[] =
 	"	c = c * (1.0 - fogged) + fog_color.rgb * fog_color.rgb * fogged * (1.0 - bed_share);\n"
 	"	c += bed * bed_share;\n"
 	"	float debug = h2u[19].w;\n"
+	"	if (debug > 13.5) { fragment_color = vec4(fract(xT0.xy), 0.0, 1.0); return; }\n"
+	"	if (debug > 12.5) { fragment_color = vec4(xT3.xyz * 0.5 + 0.5, 1.0); return; }\n"
+	"	if (debug > 11.5) { fragment_color = vec4(xT2.xyz * 0.5 + 0.5, 1.0); return; }\n"
+	"	if (debug > 10.5) { fragment_color = vec4(xT1.xyz * 0.5 + 0.5, 1.0); return; }\n"
 	"	if (debug > 9.5) { fragment_color = vec4(shape.rgb, 1.0); return; }\n"
 	"	if (debug > 8.5) { fragment_color = vec4(fract(tc), 0.0, 1.0); return; }\n"
 	"	if (debug > 7.5) { fragment_color = vec4(vec3(fresnel), 1.0); return; }\n"
@@ -2017,7 +2032,7 @@ static void h3_water_stage(int stage, boolean wrap, boolean mips)
 static boolean h3_water_pass_draw(struct transparent_geometry_group *group, struct shader_transparent_water_definition *water,
 	short vertex_type, short permutation_index, boolean write_depth)
 {
-	float u[25][4];
+	float u[26][4];
 	long maps[2] = { NONE, NONE };
 	struct render_fog const *fog = &global_window_parameters.fog;
 	struct render_camera const *camera = &global_window_parameters.camera;
@@ -2117,7 +2132,19 @@ static boolean h3_water_pass_draw(struct transparent_geometry_group *group, stru
 			u[22][2] = h2_water_env("HALO_H3_WATER_UNDER_TINT", 0.25f);
 		}
 	}
-	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 25);
+	/* (the map of the water's colour and shape map coordinates by world place, tex10: u[25] where it lies) */
+	u[25][0] = u[25][1] = u[25][2] = u[25][3] = 0.0f;
+	if (halo_custom_fragment_image)
+	{
+		long side = 0;
+		unsigned char const *map = h3_level_water_coordinate_map(&side, u[25]);
+
+		if (map)
+			halo_custom_fragment_image(6, (int)side, (int)side, map);
+		else
+			u[25][2] = u[25][3] = 0.0f;
+	}
+	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 26);
 	rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
 	halo_custom_fragment_program(NULL, NULL, 0);
 	/* (the splashes' particles, once a frame, over the water: the scene's

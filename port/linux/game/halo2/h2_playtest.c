@@ -2582,6 +2582,10 @@ static int action_test_buttons(real *rx, real *ry, real *lx, real *ly)
 			}
 			else
 				*rx = tests[k].rx, *ry = tests[k].ry, *lx = tests[k].lx, *ly = tests[k].ly;
+			/* (HALO_H2_PLAY_LOOK_INVERTED=1, a test: asked to look up or down he pushes the stick the other way, as
+			a player who wants the look inverted does - the look training sets the invert from it) */
+			if (k >= 19 && getenv("HALO_H2_PLAY_LOOK_INVERTED") && atoi(getenv("HALO_H2_PLAY_LOOK_INVERTED")))
+				*ry = -*ry;
 			return tests[k].buttons | 0x10000;
 		}
 	}
@@ -2714,6 +2718,44 @@ static void probe_log(long unit)
 				object->object.forward.i, object->object.forward.j, object->object.forward.k, object->object.up.i, object->object.up.j, object->object.up.k,
 				object->object.scale);
 		}
+		setting = strchr(setting, ';');
+		if (setting)
+			setting++;
+	}
+	/* (HALO_H2_PLAY_PROBE_SECTORS="n n ...": each mesh sector's flags, links and hops - why a route does not cross) */
+	setting = getenv("HALO_H2_PLAY_PROBE_SECTORS");
+	while (setting && *setting)
+	{
+		void h2_ai_play_sector_log(long sector);
+		char *end;
+		long sector = strtol(setting, &end, 10);
+
+		if (end == setting)
+			break;
+		h2_ai_play_sector_log(sector);
+		setting = end;
+	}
+	/* (HALO_H2_PLAY_PROBE_ROUTES="x y z x y z; ...": the walker's route between each pair, and whether the foot
+	rules found it or only the old rule) */
+	setting = getenv("HALO_H2_PLAY_PROBE_ROUTES");
+	while (setting && *setting)
+	{
+		extern long h2_ai_play_route_loose;
+		real_point3d a, b, out[64];
+		unsigned char kinds[64];
+		long loose = h2_ai_play_route_loose;
+		short count, k;
+		char line[900];
+		int used = 0;
+
+		if (sscanf(setting, " %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6)
+			break;
+		count = h2_ai_play_route(&a, &b, out, 64, kinds);
+		line[0] = 0;
+		for (k = 0; k < count && used < (int)sizeof(line) - 40; k++)
+			used += snprintf(line + used, sizeof(line) - used, " %.1f,%.1f,%.1f%s", out[k].x, out[k].y, out[k].z, kinds[k] ? "J" : "");
+		h2_run_log("play", "probe: route %.1f %.1f %.1f to %.1f %.1f %.1f: %d points%s:%s", a.x, a.y, a.z, b.x, b.y, b.z, (int)count,
+			h2_ai_play_route_loose != loose ? " (the old rule only)" : "", line);
 		setting = strchr(setting, ';');
 		if (setting)
 			setting++;
@@ -3738,8 +3780,12 @@ void h2_play_update(void)
 
 				from.z += 0.3f;
 				ahead.x += cosf(move_yaw), ahead.y += sinf(move_yaw), ahead.z += 0.5f;
+				/* (a point ahead outside the BSP is in a wall, not over a drop: he walks on and slides along it -
+				01b's atrium door, its corner between him and the route's next point, refused every step for good.
+				HALO_H2_PLAY_DROPS_WALL_OLD=1: refused as before) */
 				if (collision_test_vector(floor_flags, &from, &down, unit, &collision) &&
-					!collision_test_vector(floor_flags, &ahead, &far_down, unit, &collision))
+					!collision_test_vector(floor_flags, &ahead, &far_down, unit, &collision) &&
+					(scenario_leaf_index_from_point(&ahead) != NONE || getenv("HALO_H2_PLAY_DROPS_WALL_OLD")))
 				{
 					hp.drop_refusals++;
 					if (now - hp.drop_logged > 300 || now < hp.drop_logged)

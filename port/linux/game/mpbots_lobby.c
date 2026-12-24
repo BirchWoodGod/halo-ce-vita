@@ -19,12 +19,27 @@ Custom Edition client has). This machine alone runs the bots
   mpbots.count. In the lobby at once; in a game under way one at a time,
   a few seconds apart, the leaving bot from the larger team. Not in a public
   internet game (one anyone may join from the game list) unless
-  mpbots.public says so, nor in co-op, nor on a dedicated server, nor in a
-  game this machine joined. Every other machine sees each bot as an
+  mpbots.public says so, nor in co-op, nor on a dedicated server unless
+  mpbots.dedicated says so (below), nor in a game this machine joined. Every other machine sees each bot as an
   ordinary machine with one player (no new message for an older build or
   OpenCE's); a Delta client that agreed to platform is told which
   machines are bots (delta_peer.c's roster, flag 0x08), to mark them.
 - In co-op (no game engine) the bots play nothing.
+- A dedicated server (the server program, HALO_SERVER, or a game browser
+  build's director, HALO_DEDICATED: dedicated.c) takes them only with
+  mpbots.dedicated on, and never as a matchmaking server, whose games are
+  its matches' people, nor with a server module's bots of its own
+  (HALO_SERVER_BOTS). It took none at all before: its games are the ones
+  the game list, the statistics and the swap-when-empty tools count
+  people in, and the director starts, ends and moves its playlist on by
+  its players. With bots, those count people alone: the game list's
+  players (browser.c: the bots apart, as "bots"), the director's countdown
+  and its empty game (dedicated.c: no game starts until a person is in,
+  and a game everyone left ends as before), and Delta Stats never take a
+  game with bots (mpbots_game_has_bots). The server has no player of its
+  own, so the bots wait in its lobby before anyone is in, mpbots.count of
+  them, and keep a slot free for the next person (one leaves once that
+  person is in), so a joiner is never turned away for a bot.
 
 The bots' machine indices are mpbots.c's (mpbots_set_machine): only this host
 knows which players are bots.
@@ -58,6 +73,10 @@ unsigned long system_milliseconds(void);
 int p2p_hosting_public_game(void);
 /* (delta_peer_game.c's) the most players the hosted game's machines take */
 int delta_peer_host_player_limit(void);
+/* (port/linux/host's: the dedicated server's director runs here; it is a
+matchmaking server) */
+boolean dedicated_server_active(void);
+boolean server_matchmaking_active(void);
 #endif
 
 enum
@@ -140,14 +159,38 @@ static long mpbots_lobby_counts(struct network_game *game, long *team_counts, lo
 	return people;
 }
 
+/* this machine is a dedicated server: the server program, or a game browser
+build's director (HALO_DEDICATED) */
+static boolean mpbots_lobby_dedicated(void)
+{
+#ifdef HALO_SERVER
+	return TRUE;
+#elif defined(HALO_GAME_BROWSER)
+	return dedicated_server_active();
+#else
+	return FALSE;
+#endif
+}
+
 char const *mpbots_lobby_refusal(void)
 {
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game;
+	boolean dedicated = mpbots_lobby_dedicated();
 
-#ifdef HALO_SERVER
-	return "dedicated server";
-#else
+	if (dedicated)
+	{
+#ifdef HALO_SERVER_BOTS
+		/* (the server module's bots play here: server_bots_hooks.h) */
+		return "the server's own bots";
+#endif
+		if (!config_boolean("mpbots.dedicated"))
+			return "dedicated server";
+#ifdef HALO_GAME_BROWSER
+		if (server_matchmaking_active())
+			return "matchmaking server";
+#endif
+	}
 	if (!server)
 		return "no game hosted here";
 	if (network_game_is_splitscreen_local())
@@ -156,11 +199,30 @@ char const *mpbots_lobby_refusal(void)
 	if (!game || !game->variant.game_engine_index)
 		return "co-op";
 #ifdef HALO_GAME_BROWSER
-	if (p2p_hosting_public_game() && !config_boolean("mpbots.public"))
+	/* (a dedicated server's game is public unless its owner says not:
+	mpbots.dedicated is the say) */
+	if (!dedicated && p2p_hosting_public_game() && !config_boolean("mpbots.public"))
 		return "public game";
 #endif
 	return NULL;
-#endif
+}
+
+long mpbots_lobby_bot_players(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long slot, bots = 0;
+
+	if (!game)
+		return 0;
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		struct network_player *player = &game->players[slot];
+
+		if (network_player_is_valid(player) && mpbots_machine_is_bot(player->machine_index))
+			bots++;
+	}
+	return bots;
 }
 
 /* the players and machines a hosted game has room for now, past those in
@@ -184,18 +246,20 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 {
 	long wanted = 0;
 	char const *refused = mpbots_lobby_refusal();
+	boolean dedicated = mpbots_lobby_dedicated();
 
 	(void)server;
-#ifndef HALO_SERVER
 	if (!refused)
 		wanted = mpbots_wanted_count();
 	/* (a hosted game: people first. The bots in it and the room left: BOTS
 	at 15 fills a 16 player game, as split screen's does; public games take
-	no bots at all) */
+	no bots at all. A dedicated server keeps a slot free for the next
+	person: its players are all people who came from elsewhere) */
 	if (wanted && !network_game_is_splitscreen_local())
-		wanted = MIN(wanted, bots + mpbots_lobby_room(game));
-	/* (no bots before a person is in: the lobby's own first player) */
-	if (people <= 0)
+		wanted = MIN(wanted, bots + mpbots_lobby_room(game) - (dedicated ? 1 : 0));
+	/* (no bots before a person is in: the lobby's own first player. A
+	dedicated server has no player of its own: the bots wait for people) */
+	if (people <= 0 && !dedicated)
 		wanted = 0;
 	wanted = PIN(wanted, 0, MPBOTS_MAXIMUM);
 	if (refused != mpbots_lobby.refused && refused && mpbots_wanted_count())
@@ -204,14 +268,9 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 	if (wanted != mpbots_lobby.said)
 	{
 		mpbots_lobby.said = wanted;
-		platform_log("mpbots: %ld wanted in this %s game", wanted, network_game_is_splitscreen_local() ? "local" : "hosted");
+		platform_log("mpbots: %ld wanted in this %s game", wanted, network_game_is_splitscreen_local() ? "local" :
+			dedicated ? "dedicated server's" : "hosted");
 	}
-#else
-	(void)game;
-	(void)people;
-	(void)bots;
-	(void)refused;
-#endif
 	return PIN(wanted, 0, MPBOTS_MAXIMUM);
 }
 

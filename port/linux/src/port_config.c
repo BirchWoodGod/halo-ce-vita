@@ -2001,6 +2001,12 @@ static const struct config_setting config_settings[] =
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
 		"screen and system link games, and private ones." },
+	{ "mpbots.dedicated", _config_boolean, "false", "HALO_MPBOTS_DEDICATED", _environment_value, _platform_desktop,
+		"Bots on a dedicated server too: mpbots.count of them wait in its\n"
+		"lobby and play its games, a slot kept free for the next person, one\n"
+		"leaving as each person joins. The game list counts people alone, and\n"
+		"a server with only bots waits as an empty one does. false (the\n"
+		"default): none, as before. Never on a matchmaking server." },
 	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"

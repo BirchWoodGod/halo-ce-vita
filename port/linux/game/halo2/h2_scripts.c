@@ -86,6 +86,7 @@ is used for. No Bungie text is kept here.
 #include "scenario/scenario.h"
 #include "objects/object_types.h"
 #include "game/player_control.h"
+#include "interface/player_ui.h"
 #include "sound/game_sound.h"
 #include "sound/sound_manager.h"
 #include "devices/devices.h"
@@ -1460,8 +1461,80 @@ H2_ALIGN static void player0_looking_evaluate(short function_index, long thread_
 	hs_return(thread_index, return_boolean(function && strstr(function->name, "_up") ? pitch > threshold : pitch < -threshold));
 }
 
+/* Halo 2's look test (01a's calibration, from the game's player control):
+player_action_test_look_up_begin (_down_begin) makes the view turn only up
+(down) whichever way the look stick is pushed, until the action tests are
+reset, and holds its turn sideways until player_action_test_look_pitch_end.
+The stick's own push up or down - before the player's invert setting - is
+noted every update until the reset, for player_action_test_lookstick_forward
+and _backward: the training asks him to look up and sets the invert by the
+way he pushed. Kept outside the game state, cleared with the level and at a
+revert */
+static struct
+{
+	boolean pitch_up, pitch_down;
+	boolean yaw_held;
+	boolean pushed_forward, pushed_backward;
+} look_test;
+
+/* (player_control.c, each local player's look change before it turns the
+view: noted, and shaped while the test runs - a Halo 2 level only) */
+void h2_scripts_look_test_input(real *yaw, real *pitch)
+{
+	real pushed;
+
+	if (!h2_scripts_level() || HALO_ENV_ONCE("HALO_H2_LOOK_TEST_OLD"))
+		return;
+	pushed = player0_look_pitch_is_inverted() ? -*pitch : *pitch;
+	if (pushed > 0.0f)
+		look_test.pushed_forward = TRUE;
+	else if (pushed < 0.0f)
+		look_test.pushed_backward = TRUE;
+	if (look_test.pitch_up)
+		*pitch = (real)fabs(*pitch);
+	else if (look_test.pitch_down)
+		*pitch = -(real)fabs(*pitch);
+	if (look_test.yaw_held)
+		*yaw = 0.0f;
+}
+
+/* player_action_test_look_up_begin, _down_begin, _pitch_end */
+H2_ALIGN static void look_test_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	long *a = arguments_get(function_index, thread_index, initialize);
+	struct h2_function *function = function_from_index(function_index);
+
+	if (!a)
+		return;
+	if (function && strstr(function->name, "pitch_end"))
+		look_test.yaw_held = FALSE;
+	else if (function)
+	{
+		look_test.yaw_held = TRUE;
+		if (strstr(function->name, "look_up"))
+			look_test.pitch_up = TRUE;
+		else
+			look_test.pitch_down = TRUE;
+	}
+	hs_return(thread_index, 0);
+}
+
+/* player_action_test_reset: this engine's action tests, and the look
+test's turn and pushes */
+H2_ALIGN static void action_test_reset_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	long *a = arguments_get(function_index, thread_index, initialize);
+
+	if (!a)
+		return;
+	player_control_action_test_reset();
+	memset(&look_test, 0, sizeof(look_test));
+	hs_return(thread_index, 0);
+}
+
 /* player_action_test_lookstick_forward / _backward: the look stick pushed
-up or down since the action tests were reset (this engine's test) */
+up or down (as the stick goes, not the view) since the action tests were
+reset */
 H2_ALIGN static void lookstick_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -1469,11 +1542,19 @@ H2_ALIGN static void lookstick_evaluate(short function_index, long thread_index,
 
 	if (!a)
 		return;
+	/* (HALO_H2_LOOK_TEST_OLD=1: as before - this engine's look tests, the view's turn after the invert, and the
+	view turned as the stick goes) */
+	if (HALO_ENV_ONCE("HALO_H2_LOOK_TEST_OLD"))
+	{
+		hs_return(thread_index, return_boolean(function && strstr(function->name, "forward") ?
+			player_control_action_test_look_relative_up() : player_control_action_test_look_relative_down()));
+		return;
+	}
 	hs_return(thread_index, return_boolean(function && strstr(function->name, "forward") ?
-		player_control_action_test_look_relative_up() : player_control_action_test_look_relative_down()));
+		look_test.pushed_forward : look_test.pushed_backward));
 }
 
-/* the look test's begin and end: nothing to set up here */
+/* a function with nothing to do here: it answers nothing */
 H2_ALIGN static void nothing_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -4064,8 +4145,12 @@ static struct native_function const native_functions[] =
 		{ _hs_type_trigger_volume, _hs_type_long_integer } },
 	{ "object_get_parent", _hs_type_object, object_get_parent_evaluate, 1, { _hs_type_object } },
 	{ "unit_in_vehicle", _hs_type_boolean, unit_in_vehicle_evaluate, 1, { _hs_type_unit } },
+	/* (MCC's, for its 60 Hz: this engine's 30 Hz tick) */
 	{ "game_tick_rate_scalar", _hs_type_long_integer, one_evaluate, 0, { 0 } },
+	/* (the game's playtest flag, never set in a released game) */
 	{ "game_is_playtest", _hs_type_boolean, false_evaluate, 0, { 0 } },
+	/* (Halo 2's: the unit doing its "emit" action, a Sentinel generator letting a Sentinel out as ai_place puts one
+	at it; this engine's ai_place puts the actor there at once, so no unit is ever partway through one - 06a) */
 	{ "unit_is_emitting", _hs_type_boolean, false_evaluate, 1, { _hs_type_unit } },
 	{ "game_tick_rate", _hs_type_long_integer, thirty_evaluate, 0, { 0 } },
 	{ "activate_team_nav_point_object", _hs_type_void, nav_point_activate_evaluate, 4,
@@ -4096,6 +4181,10 @@ static struct native_function const native_functions[] =
 	{ "object_clear_function_variable", _hs_type_void, object_clear_function_variable_evaluate, 2, { _hs_type_object, _hs_type_string } },
 	{ "object_clear_all_function_variables", _hs_type_void, object_clear_function_variable_evaluate, 1, { _hs_type_object } },
 	{ "objectives_clear", _hs_type_void, objectives_clear_evaluate, 0, { 0 } },
+	/* (Halo 2's: how many of the model's targets of that marker name the object and its children have lost their
+	marker - its region destroyed. This engine takes a section apart only on the Warthog and the Ghost
+	(h2_vehicle_damage.c), not a Phantom's turret, so none is ever lost; 03a's Phantom leaves by its health or its
+	minute instead) */
 	{ "object_model_targets_destroyed", _hs_type_short_integer, zero_evaluate, 2, { _hs_type_object, _hs_type_string } },
 	{ "device_animate_overlay", _hs_type_void, device_animate_overlay_evaluate, 5,
 		{ _hs_type_device, _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_real } },
@@ -4161,6 +4250,8 @@ static struct native_function const native_functions[] =
 	{ "cinematic_subtitle", _hs_type_void, text_evaluate, 2, { _hs_type_string, _hs_type_real } },
 	{ "cinematic_set_title", _hs_type_void, text_evaluate, 1, { _hs_type_cutscene_title } },
 	{ "hud_cinematic_fade", _hs_type_void, hud_cinematic_fade_evaluate, 2, { _hs_type_real, _hs_type_real } },
+	/* (Halo 2's gate for its automatic hints on Easy and Normal - the unit requests: a button to press, from the
+	player's request state -, a system this engine does not have; the scripts' training text is text_evaluate's) */
 	{ "hud_enable_training", _hs_type_void, nothing_evaluate, 1, { _hs_type_boolean } },
 	{ "device_animate_position", _hs_type_void, device_animate_position_evaluate, 6,
 		{ _hs_type_device, _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_boolean } },
@@ -4177,9 +4268,10 @@ static struct native_function const native_functions[] =
 	{ "sound_looping_set_alternate", _hs_type_void, sound_looping_evaluate, 2, { _hs_type_looping_sound, _hs_type_boolean } },
 	{ "player0_looking_up", _hs_type_boolean, player0_looking_evaluate, 0, { 0 } },
 	{ "player0_looking_down", _hs_type_boolean, player0_looking_evaluate, 0, { 0 } },
+	{ "player_action_test_reset", _hs_type_void, action_test_reset_evaluate, 0, { 0 } },
 	{ "player_action_test_lookstick_forward", _hs_type_boolean, lookstick_evaluate, 0, { 0 } },
 	{ "player_action_test_lookstick_backward", _hs_type_boolean, lookstick_evaluate, 0, { 0 } },
-	{ "player_action_test_look_up_begin", _hs_type_void, nothing_evaluate, 0, { 0 } },
+	{ "player_action_test_look_up_begin", _hs_type_void, look_test_evaluate, 0, { 0 } },
 	{ "cinematic_clone_players_weapon", _hs_type_void, cinematic_clone_players_weapon_evaluate, 3,
 		{ _hs_type_object, _hs_type_string, _hs_type_string } },
 	{ "damage_object", _hs_type_void, damage_object_evaluate, NONE, { 0 } },
@@ -4192,7 +4284,8 @@ static struct native_function const native_functions[] =
 	{ "ice_cream_flavor_available", _hs_type_boolean, ice_cream_flavor_available_evaluate, 1, { _hs_type_long_integer } },
 	{ "object_dynamic_simulation_disable", _hs_type_void, object_dynamic_simulation_disable_evaluate, NONE, { 0 } },
 	{ "unit_only_takes_damage_from_players_team", _hs_type_void, unit_only_takes_damage_from_players_team_evaluate, NONE, { 0 } },
-	/* (a local frame of motion for physics that respects it, 04b's plummet: nothing here respects one) */
+	/* (a frame of motion: Halo 2's hover vehicles measure their speed against it, 04b's falling station; this
+	engine's vehicle physics has no frame) */
 	{ "physics_set_velocity_frame", _hs_type_void, nothing_evaluate, 3, { _hs_type_real, _hs_type_real, _hs_type_real } },
 	{ "object_at_marker", _hs_type_object, object_at_marker_evaluate, 2, { _hs_type_object, _hs_type_string } },
 	{ "texture_camera_set_object_marker", _hs_type_void, texture_camera_evaluate, 3, { _hs_type_object, _hs_type_string, _hs_type_real } },
@@ -4204,13 +4297,15 @@ static struct native_function const native_functions[] =
 	{ "player_flashlight_on", _hs_type_boolean, player_flashlight_on_evaluate, 0, { 0 } },
 	{ "physics_set_gravity", _hs_type_void, physics_set_gravity_evaluate, 1, { _hs_type_real } },
 	{ "device_closes_automatically_set", _hs_type_void, device_closes_automatically_evaluate, 2, { _hs_type_device, _hs_type_boolean } },
-	/* (Halo 2's phantom power latch, a look; no-ops here) */
+	/* (an object's flag and a time the physics library reads - its phantom shapes, a dropship's lift; its character
+	proxies' hold on the ground, 04b's turning cable room -; no game code reads them, nor anything of this engine's) */
 	{ "object_set_phantom_power", _hs_type_void, nothing_evaluate, 2, { _hs_type_object, _hs_type_boolean } },
 	{ "physics_disable_character_ground_adhesion_forces", _hs_type_void, nothing_evaluate, 1, { _hs_type_real } },
+	/* (four gains and two values given to the sound driver, not the game's sound code) */
 	{ "set_global_sound_environment", _hs_type_void, nothing_evaluate, 6,
 		{ _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_long_integer, _hs_type_real } },
-	{ "player_action_test_look_down_begin", _hs_type_void, nothing_evaluate, 0, { 0 } },
-	{ "player_action_test_look_pitch_end", _hs_type_void, nothing_evaluate, 0, { 0 } },
+	{ "player_action_test_look_down_begin", _hs_type_void, look_test_evaluate, 0, { 0 } },
+	{ "player_action_test_look_pitch_end", _hs_type_void, look_test_evaluate, 0, { 0 } },
 };
 
 /* Halo 2's names for functions of this engine's that do the same */
@@ -4245,6 +4340,8 @@ static char const *const engine_refused[] =
 	"camera_control", "camera_set", "camera_time", "unit_get_custom_animation_time", "scenery_get_animation_time",
 	"unit_stop_custom_animation", "switch_bsp", "structure_bsp_index", "print",
 	"cinematic_set_title",
+	/* (the look test's state goes with it: action_test_reset_evaluate) */
+	"player_action_test_reset",
 };
 
 /* nothing to do here (no stand-in logged): predicting, lighting and
@@ -5626,6 +5723,7 @@ void h2_scripts_dispose_from_old_map(void)
 		global_gravity = h2_scripts_globals.standard_gravity;
 	h2_scripts_globals.standard_gravity = 0.0f;
 	player_control_set_movement_disabled(FALSE);
+	memset(&look_test, 0, sizeof(look_test));
 	h2_bloom_override_enable(FALSE);
 	h2_bloom_override_reset();
 	h2_ai_dispose_from_old_map();
@@ -5772,6 +5870,7 @@ void h2_scripts_game_state_reverted(void)
 	h2_bloom_override_enable(FALSE);
 	h2_bloom_override_reset();
 	kill_volumes_forget();
+	memset(&look_test, 0, sizeof(look_test));
 	h2_cinematics_reset();
 	/* (the AI's command scripts and orders: h2_ai.c) */
 	h2_ai_game_state_reverted();
