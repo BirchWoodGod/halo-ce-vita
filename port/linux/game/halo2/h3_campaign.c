@@ -234,6 +234,11 @@ enum
 	_h3s_bink_on,           /* (play_credits_unskippable / play_bink_movie - a movie this port does not play) */
 	_h3s_zone_volume_enable, /* (zone_set_trigger_volume_enable) */
 	_h3s_bink_off,          /* (stop_bink_movie) */
+	_h3s_text_title,        /* (cinematic_set_title: a chapter title, h3_campaign_text.c) */
+	_h3s_text_line,         /* (cinematic_set_chud_objective: the HUD's objective line) */
+	_h3s_objectives_show,   /* (objectives_show_up_to) */
+	_h3s_objectives_finish, /* (objectives_finish_up_to) */
+	_h3s_objectives_clear,  /* (objectives_clear) */
 	_h3s_ai_combat_status,
 	_h3s_vignette_running,  /* (vs_running_atom..: no vignette runs here - none is running) */
 	_h3s_game_save,         /* (game_save and its kinds: the engine's checkpoint, the scripts' state with it) */
@@ -316,6 +321,8 @@ static struct
 	{ "vs_running_atom_movement", _h3s_vignette_running }, { "vs_running_atom_action", _h3s_vignette_running },
 	{ "vs_running_atom_dialogue", _h3s_vignette_running },
 	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
+	{ "cinematic_set_title", _h3s_text_title }, { "cinematic_set_chud_objective", _h3s_text_line }, { "objectives_show_up_to", _h3s_objectives_show },
+	{ "objectives_finish_up_to", _h3s_objectives_finish }, { "objectives_clear", _h3s_objectives_clear },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
 	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
@@ -403,6 +410,7 @@ enum
 	_step_objective,        /* a: the AI value, b: the objective */
 	_step_won,              /* (game_won: the mission's end) */
 	_step_bink,             /* (a: 1 a movie begins, 0 it ends) */
+	_step_text,             /* (a: the function - a title, the objective line, the objectives known, done or cleared; b: its argument) */
 	_step_zone_volume,      /* (a: the volume name's expression, b: the value's) */
 	_step_save,             /* (game_save: a: 1 game_save_no_timeout/immediate, 0 the safe kind) */
 	_step_device,           /* (device_set_position: a: the object name's index, b: the expression of its position) */
@@ -3764,6 +3772,13 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_bink_off:
 		step_add(_step_bink, function == _h3s_bink_on, 0);
 		break;
+	case _h3s_text_title:
+	case _h3s_text_line:
+	case _h3s_objectives_show:
+	case _h3s_objectives_finish:
+	case _h3s_objectives_clear:
+		step_add(_step_text, function, (long)argument);
+		break;
 	case _h3s_device_set_position:
 	{
 		unsigned char const *device = expression_at(argument);
@@ -5474,6 +5489,34 @@ static void script_run_steps(long script, long tick)
 			}
 			s->pc++;
 			break;
+		case _step_text:
+		{
+			unsigned char const *e = expression_at((unsigned long)step->b);
+
+			if (step->a == _h3s_text_title || step->a == _h3s_text_line)
+			{
+				/* (the argument is a cutscene title: its name the expression's text, its index the value) */
+				long title = e ? h3_campaign_text_title_named(expression_text(e), (long)(short)(get32(e + 0x10) & 0xFFFF)) : NONE;
+				boolean shown = step->a == _h3s_text_title ? h3_campaign_text_title_show(title) : h3_campaign_text_line_show(title);
+
+				run_event("text", "%s: %s %s: %s\"%s\"", s->name, step->a == _h3s_text_title ? "chapter title" : "the HUD's objective line",
+					e ? expression_text(e) : "?", shown ? "" : "no such title ", h3_campaign_text_title_words(title));
+			}
+			else if (step->a == _h3s_objectives_clear)
+			{
+				h3_campaign_text_objectives(H3_CAMPAIGN_TEXT_OBJECTIVES_CLEAR, NONE);
+				run_event("text", "%s: the objectives cleared", s->name);
+			}
+			else if (evaluate((unsigned long)step->b, &value, 0))
+			{
+				h3_campaign_text_objectives(step->a == _h3s_objectives_show ? H3_CAMPAIGN_TEXT_OBJECTIVES_SHOW : H3_CAMPAIGN_TEXT_OBJECTIVES_FINISH,
+					(long)value);
+				run_event("text", "%s: objectives %s up to %ld: \"%s\"", s->name, step->a == _h3s_objectives_show ? "shown" : "done", (long)value,
+					h3_campaign_text_objective_words((long)value));
+			}
+			s->pc++;
+			break;
+		}
 		case _step_won:
 			if (!h3s.won)
 			{
@@ -6447,6 +6490,7 @@ static void checkpoint_take(void)
 {
 	h3s.remake_deaths = 0;
 	checkpoint_free();
+	h3_campaign_text_checkpoint(FALSE);
 	h3s.checkpoint.scripts = malloc(sizeof(*h3s.scripts) * (size_t)(h3s.script_count + 1));
 	h3s.checkpoint.globals = malloc(sizeof(*h3s.globals) * (size_t)(h3s.global_count + 1));
 	h3s.checkpoint.squads = malloc(sizeof(*h3s.squads) * (size_t)(h3s.squad_count + 1));
@@ -6534,6 +6578,7 @@ static boolean checkpoint_restore(void)
 			h3s.checkpoint.tick);
 		return FALSE;
 	}
+	h3_campaign_text_checkpoint(TRUE);
 	memcpy(h3s.scripts, h3s.checkpoint.scripts, sizeof(*h3s.scripts) * (size_t)h3s.script_count);
 	if (h3s.global_count)
 		memcpy(h3s.globals, h3s.checkpoint.globals, sizeof(*h3s.globals) * (size_t)h3s.global_count);
@@ -6825,6 +6870,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 void h3_campaign_clear(void)
 {
 	h3cin_clear();
+	h3_campaign_text_clear();
 	arrival_free();
 	checkpoint_free();
 	free(h3s.expressions);
@@ -7132,6 +7178,7 @@ void h3_campaign_gather(
 	objective_places_gather(cache, scenario);
 	h3_ai1_objectives_load(cache, scenario);
 	h3_ai2_load(cache, scenario);
+	h3_campaign_text_load(cache, scenario);
 	vehicles_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
@@ -9939,7 +9986,7 @@ remake_later:
 		/* (no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
-			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
+			"zone set", "allegiance", "objective", "won", "bink", "text", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
 			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
