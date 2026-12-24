@@ -792,7 +792,7 @@ Banshee, Hornet, Chopper, Wraith on the Ghost's body, the Mongoose and the
 Prowler on the Warthog's; HALO_H3_HULL_SPHERES=0: none, as before */
 H2_ALIGN static void h3v_hull_boxes(struct h2v_vehicle *v)
 {
-	static char const *const wanted[] = { "banshee", "hornet", "brute_chopper", "wraith", "mongoose", "mauler" };
+	static char const *const wanted[] = { "banshee", "hornet", "brute_chopper", "wraith", "wraith_anti_air", "mongoose", "mauler" };
 	struct h2vp_definition const *p = &v->physics;
 	long s, w;
 
@@ -1147,7 +1147,7 @@ a kind's gun is) and given its Halo 3 rate, error and bolt: a stand-in's
 gun is shared by every vehicle on it, and fires as the stand-in's own.
 HALO_H3_VEHICLE_OWN_GUNS=0: none but a second barrel's (the Banshee's, the
 Hornet's) */
-static char const *const h3v_own_gun_kinds[] = { "ghost", "brute_chopper", "shade", "wraith", NULL };
+static char const *const h3v_own_gun_kinds[] = { "ghost", "brute_chopper", "shade", "wraith", "wraith_anti_air", NULL };
 
 H2_ALIGN static boolean h3v_own_gun_kind(struct h2v_vehicle const *v)
 {
@@ -2161,6 +2161,13 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 			continue;
 		if (getenv("HALO_H3_VEHICLES_MORE") && !atoi(getenv("HALO_H3_VEHICLES_MORE")) && (!strcmp(h2v_kinds[k].collection, "mauler") ||
 			!strcmp(h2v_kinds[k].collection, "behemoth") || !strcmp(h2v_kinds[k].collection, "warthog_troop")))
+		{
+			continue;
+		}
+		/* (the anti-air Wraith on multiplayer levels only: a campaign level's - its crew, what it fires at - is
+		not tried yet; HALO_H3_WRAITH_AA_CAMPAIGN=1 makes it there too) */
+		if (h3_sandbox_mission_level && !strcmp(h2v_kinds[k].collection, "wraith_anti_air") &&
+			!(getenv("HALO_H3_WRAITH_AA_CAMPAIGN") && atoi(getenv("HALO_H3_WRAITH_AA_CAMPAIGN"))))
 		{
 			continue;
 		}

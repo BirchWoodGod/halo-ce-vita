@@ -602,6 +602,15 @@ static struct h2v_kind
 		{ { "objects\\vehicles\\wraith\\wraith", { 0.0f, 0.0f, 0.0f } } },
 		NULL, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, h2v_wraith_seats, TRUE, NULL, TRUE,
 	},
+	/* (the anti-air Wraith: the Wraith's hull under its anti-air turret, a
+	vehi of its own - where a level's files name it: the Forge palettes of the
+	later Sandbox, Foundry and Avalanche, campaign levels. Its gun its
+	turret's own, no mortar: the stand-in gun's bolt at its turret's values) */
+	{
+		"wraith_anti_air", "vehicles\\ghost\\ghost_mp", NULL, 0, NULL,
+		{ { "objects\\vehicles\\wraith\\wraith_anti_air", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h2v_wraith_seats, TRUE, NULL, TRUE,
+	},
 	{
 		"scorpion", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
 		{ { "objects\\vehicles\\scorpion\\scorpion", { 0.0f, 0.0f, 0.0f } } },
