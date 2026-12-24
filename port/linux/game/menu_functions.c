@@ -2237,6 +2237,25 @@ boolean pc_menu_duct_tape_logo(int *drop)
 		ui_play_audio_feedback_sound(SOUND_CURSOR);
 	return frame == DUCT_TAPE_LOGO_TAPE_FRAME;
 }
+#elif defined(HALO_GUIDE)
+/* (a console with the overlay's main menu, menu_main.c: no code, no tape) */
+boolean pc_menu_konami_event(boolean button, short index, short value)
+{
+	(void)button;
+	(void)index;
+	(void)value;
+	return FALSE;
+}
+
+void pc_menu_konami_keys(void)
+{
+}
+
+boolean pc_menu_duct_tape_logo(int *drop)
+{
+	*drop = 0;
+	return FALSE;
+}
 #endif
 
 /* ---------- Profiles: the player profiles, and a row to make one (as the

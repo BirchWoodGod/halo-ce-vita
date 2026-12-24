@@ -874,6 +874,12 @@ static boolean pauses_game(void)
 	return !main_menu_is_active() && game_in_progress() && game_connection() == _game_connection_local;
 }
 
+#ifdef HALO_CONSOLE_NO_DELTA_PROFILE
+/* (a console's Guide signs in with its own Quick Connect code: where the
+others ask whether the Delta Profile screen is there to sign in on, it is) */
+#define profile_screen_available() TRUE
+#endif
+
 static boolean in_game(void)
 {
 	return !main_menu_is_active() && game_in_progress();

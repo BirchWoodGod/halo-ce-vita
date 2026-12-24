@@ -9993,6 +9993,20 @@ next frame's events (queue_event keeps the latest) */
 static short ui_widget_port_press_controller = NONE;
 static short ui_widget_port_press_button;
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+/* port: a press posted for the next frame's events (menu_functions.c: what
+the system's keyboard entered is the row's A) */
+void ui_widget_port_post_button(
+	short controller_index,
+	short button_index)
+{
+	ui_widget_port_press_controller = controller_index;
+	ui_widget_port_press_button = button_index;
+
+	return;
+}
+#endif
+
 /* logs a tap while the virtual keyboard is up: the key or legend that took it */
 static void ui_debug_log_keyboard_tap(
 	short x,
@@ -11087,6 +11101,7 @@ void render_ui_widgets(
 		if (shadowrun_mode_active() && !menu_screens_active())
 		{
 			extern void shadowrun_settings_pause_prompt(long screen_tag);
+			long ui_widget_port_active_screen_tag(void);
 
 			shadowrun_settings_pause_prompt(ui_widget_port_active_screen_tag());
 		}
@@ -12716,7 +12731,8 @@ void process_ui_widgets(
 	return;
 }
 
-#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+/* (a console's Guide without MCC maps has the overlay's menus, which ask too) */
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC || defined(HALO_CONSOLE_GUIDE))
 /* port: the screen the Delta Guide's Workshop PLAY opened
 (port/linux/game/menu_functions.c): the first player's screen now, and
 whether a screen is still up or behind the one up (its history, which back
