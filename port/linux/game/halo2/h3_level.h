@@ -178,6 +178,7 @@ struct h3_level_water
 	float bankalpha_infuence_depth, globalshape_infuence_depth, foam_height, foam_pow;
 	float base_map[6];               /* the colour and shape maps' coordinates of a world x y: u = [0] x + [1] y + [2], v = [3] x + [4] y + [5] */
 	boolean base_map_fitted;
+	boolean base_map_vertices;       /* its vertices hold their own coordinates in the colour and shape maps (the pass reads them from each vertex) */
 	float exposure;
 	float light[3];                  /* the lightmap's light on it (the lightprobe's first coefficient, its water vertices' mean) */
 	float cube_mips;                 /* its environment map's mip levels under the first (the reflection's most blur) */
