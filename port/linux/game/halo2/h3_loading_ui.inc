@@ -17,8 +17,20 @@ map's globals are there mid-load, so this engine's interface font cannot
 stand in. A build without the built-in faces draws the words in that font
 once the globals are there, else none.
 
+On December 25 (the local date, HALO_DATE=MM-DD to try another), both
+sticks clicked in during the load - or the keyboard's Crouch and Zoom held -
+put up Halo 3's hidden birthday line, as the Xbox 360's loading screen does
+on that day, for the rest of the load.
+
 HALO_H3_LOADING=0: Halo CE's loading screen, as before.
 */
+
+/* (h2_weapon_counter.c: the local date's month and day; xinput_sdl.c: both
+stick clicks held now) */
+void halo_local_date(int *month, int *day);
+int halo_stick_clicks_held(void);
+
+static wchar_t const h3lu_date_egg_line[] = L"Happy Birthday, Lauren!";
 
 enum
 {
@@ -62,6 +74,8 @@ static struct
 	wchar_t title[48], description[128];
 	unsigned long began;
 	float progress;
+	/* (December 25's load: the sticks' line asked for, and shown) */
+	boolean date_egg_day, date_egg_shown;
 	/* (the built-in face's words: tried at this scale, the texture, the characters in it) */
 	float face_scale;
 	boolean face_tried;
@@ -161,6 +175,8 @@ static boolean h3lu_face_make(void)
 	h3lu_glyphs_add(0, h3lu.title, TRUE);
 	h3lu_glyphs_add(1, h3lu.description, FALSE);
 	h3lu_glyphs_add(1, progress, FALSE);
+	if (h3lu.date_egg_day)
+		h3lu_glyphs_add(0, h3lu_date_egg_line, FALSE);
 	/* (each character's box: measured, then placed in rows of the texture's width) */
 	for (k = 0; k < h3lu.glyph_count; k++)
 	{
@@ -366,6 +382,12 @@ boolean h3_loading_level_begin(char const *name)
 		h3lu.white = texture_new(4, 4, pixels);
 	}
 	mapinfo_read(name, h3lu.title, (long)NUMBEROF(h3lu.title), h3lu.description, (long)NUMBEROF(h3lu.description));
+	{
+		int month, day;
+
+		halo_local_date(&month, &day);
+		h3lu.date_egg_day = month == 12 && day == 25;
+	}
 	h3lu.active = TRUE;
 	h3lu.began = system_milliseconds();
 	platform_log("h3 loading: %s: the screen up (picture %s%s)", name, picture, h3lu.picture.bitmap ? "" : ": not read");
@@ -444,6 +466,26 @@ void h3_loading_draw(float progress)
 			H3LU_FACE_DRAW(1, h3lu.description, bounds, ink, FALSE, TRUE);
 		else
 			text_draw(h3lu.description, bounds, nowhere, ink, FLAG(3), 1);
+	}
+	/* (December 25: both sticks clicked in, the birthday line over the level's name) */
+	if (h3lu.date_egg_day && !h3lu.date_egg_shown && halo_stick_clicks_held())
+	{
+		h3lu.date_egg_shown = TRUE;
+		platform_log("h3 loading: %s: both sticks on December 25", h3lu.name);
+	}
+	if (h3lu.date_egg_shown)
+	{
+		long k;
+
+		for (k = 0; k < (long)NUMBEROF(line) - 1 && h3lu_date_egg_line[k]; k++)
+			line[k] = h3lu_date_egg_line[k];
+		line[k] = 0;
+		bounds[0] = (short)(H3LU_PICTURE_TOP - 110), bounds[1] = (short)((H3M_FRAME_WIDTH - H3LU_PICTURE_WIDTH) / 2);
+		bounds[2] = (short)(H3LU_PICTURE_TOP - 64), bounds[3] = (short)((H3M_FRAME_WIDTH + H3LU_PICTURE_WIDTH) / 2);
+		if (face)
+			H3LU_FACE_DRAW(0, line, bounds, white, FALSE, FALSE);
+		else
+			text_draw(line, bounds, nowhere, white, FLAG(3) | FLAG(18), 2);
 	}
 	/* the progress, as the lobby's status line has it */
 	snprintf(ascii, sizeof(ascii), "Loading... %d%%", (int)(h3lu.progress * 100.0f + 0.5f) > 100 ? 100 : (int)(h3lu.progress * 100.0f));

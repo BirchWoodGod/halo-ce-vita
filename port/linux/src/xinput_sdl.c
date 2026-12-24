@@ -4059,3 +4059,38 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 }
 #endif
+
+#ifdef HALO_HALO2
+/* whether both sticks are clicked in now, on any pad, or the keyboard's
+Crouch and Zoom are held (the stick clicks' actions) - for a screen drawn
+while nothing else reads input (Halo 3's loading screen's date egg). Reads
+the pads as they are, taking no taps from the game's own reading */
+int halo_stick_clicks_held(void)
+{
+	SDL_Gamepad *gamepads[PORT_COUNT];
+	struct platform_input_state input;
+	int count, k, slot, crouch = 0, zoom = 0;
+
+	if (input_blocked())
+		return 0;
+#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_NO_TEST_GAMEPADS)
+	test_virtual_pads_update();
+#endif
+	platform_pump_events();
+	count = sdl_gamepads(gamepads);
+	for (k = 0; k < count; k++)
+	{
+		if (gamepads[k] && SDL_GetGamepadButton(gamepads[k], SDL_GAMEPAD_BUTTON_LEFT_STICK) &&
+			SDL_GetGamepadButton(gamepads[k], SDL_GAMEPAD_BUTTON_RIGHT_STICK))
+			return 1;
+	}
+	platform_input_read(&input, FALSE);
+	bindings_read();
+	for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
+	{
+		crouch |= input_held(&input, bindings[HALO_KEYBOARD_CROUCH][slot]) != 0;
+		zoom |= input_held(&input, bindings[HALO_KEYBOARD_ZOOM][slot]) != 0;
+	}
+	return crouch && zoom;
+}
+#endif
