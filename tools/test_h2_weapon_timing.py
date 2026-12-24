@@ -322,3 +322,28 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def foot_look(raw, held, function=(0.0, 0.05, 0.1, 0.25, 0.58, 1.0), yaw_rate=120.0, peg=0.85, time=0.8, scale=2.5):
+    """Halo 2's look on foot, degrees an update, from the globals (MCC's
+    by default): the raw stick past its dead quarter through the look
+    function, times the yaw rate; from the pegging threshold it grows to
+    SCALE times over TIME seconds held (HELD updates)"""
+    stick = min(max((raw - 0.25) / 0.75, 0.0), 1.0)
+    position = stick * (len(function) - 1)
+    index = min(int(position), len(function) - 1)
+    value = function[index] + (function[min(index + 1, len(function) - 1)] - function[index]) * (position - index)
+    grow = 1.0 + (scale - 1.0) * min(held / (time * 30), 1.0) if stick >= peg else 1.0
+    return value * yaw_rate / 30 * grow
+
+
+def test_the_look_on_foot_is_the_globals():
+    # (the measured table: full stick 4.0 + 0.26 an update to 10; 0.9 3.2 to 7.1; 0.75 1.36; 0.5 0.31)
+    assert round(foot_look(1.0, 0), 2) == 4.0 and round(foot_look(1.0, 1), 2) == 4.25 and round(foot_look(1.0, 24), 2) == 10.0
+    assert round(foot_look(0.9, 0), 2) == 2.88 and round(foot_look(0.9, 24), 2) == 7.2
+    assert round(foot_look(0.75, 0), 2) == 1.44
+    assert round(foot_look(0.5, 0), 2) == 0.33
+    assert foot_look(0.25, 0) == 0.0
+    text = read(SPEC_PLAY)
+    assert "static boolean spec_foot_look_from_globals(real raw, real *held, real share, real *rate)" in text
+    assert "HALO_H2_FOOT_LOOK_TABLE" in text
