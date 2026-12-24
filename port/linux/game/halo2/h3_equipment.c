@@ -2150,8 +2150,10 @@ static struct
 	boolean sent_known[H3E_NET_SLOTS];
 	short refresh_next;
 	long refresh_time;
-	/* (the host) each deployed slot's last: its number, whether it exploded, where */
+	/* (the host) each deployed slot's last: its number, whether it exploded, where (and, on a client, whether one
+	has ended there this level: a word of the host's about that number after it is stale) */
 	unsigned short ended_id[H3E_MAXIMUM_DEPLOYED];
+	boolean ended_known[H3E_MAXIMUM_DEPLOYED];
 	boolean ended_exploded[H3E_MAXIMUM_DEPLOYED];
 	real_point3d ended_at[H3E_MAXIMUM_DEPLOYED];
 	/* (a client) its host heard this level; the host's last word on each entry, and whether it is yet to be
@@ -2174,6 +2176,7 @@ static void h3e_net_reset(boolean told_too)
 		memset(&h3e_net, 0, sizeof(h3e_net));
 	memset(h3e_net.sent_known, 0, sizeof(h3e_net.sent_known));
 	memset(h3e_net.ended_id, 0, sizeof(h3e_net.ended_id));
+	memset(h3e_net.ended_known, 0, sizeof(h3e_net.ended_known));
 	memset(h3e_net.ended_exploded, 0, sizeof(h3e_net.ended_exploded));
 	memset(h3e_net.pickup_taken, 0, sizeof(h3e_net.pickup_taken));
 	for (i = 0; i < H3E_MAXIMUM_PICKUPS; i++)
@@ -2202,6 +2205,7 @@ static void h3e_net_ended(struct h3e_deployed const *d)
 	if (slot < 0 || slot >= H3E_MAXIMUM_DEPLOYED)
 		return;
 	h3e_net.ended_id[slot] = d->net_id;
+	h3e_net.ended_known[slot] = TRUE;
 	h3e_net.ended_exploded[slot] = d->exploded;
 	if (d->object_index != NONE && (object = object_try_and_get(d->object_index)) != NULL)
 		h3e_net.ended_at[slot] = object->object.position;
@@ -2577,6 +2581,11 @@ static void h3e_net_client_deployed(unsigned char const *entry)
 
 		/* (one this machine ended late, told once more before the host's end came) */
 		if (end > 0.0f && (float)age / (float)TICKS_PER_SECOND >= end)
+			return;
+		/* (one this machine has ended already - at its self destruct, as the host does - told once more by a refresh
+		the host sent before its end: made again, it stood a tick where the host's had been before it went, a
+		regenerator on Construct. HALO_H3_EQUIPMENT_STALE=0: made again, as before) */
+		if (!object && h3e_net.ended_known[entry[1]] && h3e_net.ended_id[entry[1]] == id && !h3e_setting_off("HALO_H3_EQUIPMENT_STALE"))
 			return;
 		facing.i = cosf(turn), facing.j = sinf(turn), facing.k = 0.0f;
 		velocity.i = h3e_net_get_real(entry + 32) * (float)TICKS_PER_SECOND;
