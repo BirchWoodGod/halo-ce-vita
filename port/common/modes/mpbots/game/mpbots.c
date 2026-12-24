@@ -951,6 +951,8 @@ struct mpbots_bot
 	long h2_escape_tick;
 	long h2_led_tick;
 	real h2_led_direction;
+	/* ... King: the tick it last held the hill (mpbots_king_stays) */
+	long h2_hill_tick;
 	/* ... a jump or drop it took as a shortcut (mpbots_jump_shortcut; the
 	hop's index and one, 0 for none), the walk it had to that goal before,
 	and the hops whose landing left it no nearer, not taken again a while */
@@ -1344,6 +1346,8 @@ static struct
 		long h2_footing_kept;
 		long h2_hops_fell;
 		long h2_steps_blocked;
+		/* ... King: ticks a bot holding the hill was kept within it */
+		long h2_hill_kept;
 #endif
 		/* port: seconds of aim at the head, and at the feet */
 		long aim_spots[3];
@@ -6403,6 +6407,7 @@ static boolean mpbots_king_stays(struct mpbots_bot *bot, long player_index)
 	extern boolean h2_rules_level(void);
 	extern boolean territories_active(void);
 	real_point3d goals[4];
+	long now_tick = game_time_get();
 
 	if (game_engine_get_variant()->game_engine_index != game_engine_king || !h2_rules_level() || territories_active())
 		return FALSE;
@@ -6421,6 +6426,7 @@ static boolean mpbots_king_stays(struct mpbots_bot *bot, long player_index)
 		return FALSE;
 	mpbots_set_goal(bot, _mpbots_goal_objective, &bot->hill_point, bot->hill_surface_index);
 	bot->goal_exact = TRUE;
+	bot->h2_hill_tick = now_tick;
 	return TRUE;
 #else
 	(void)bot;
@@ -6443,9 +6449,11 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 		return;
 	/* port: a health pack when hurt, an overshield or camouflage near: before
 	the game's goals, but for the flag or the ball it carries */
-	if (!bot->held_objective && mpbots_powerup_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
-		return;
+	/* (King on a Halo 2 level: the hill it holds first - an overshield near
+	took it off the hill; FALSE at once in any other game) */
 	if (mpbots_king_stays(bot, player_index))
+		return;
+	if (!bot->held_objective && mpbots_powerup_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
 		return;
 	/* port: the map's item spawns: a power weapon, an overshield, camouflage
 	(across the map in Slayer), a better weapon near; their next items timed */
@@ -9836,6 +9844,23 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	mpbots_profile_part(_mpbots_part_walk, &started);
 
 #ifdef HALO_HALO2
+	/* King on a Halo 2 level: holding the hill, its strafe kept within the
+	hill's outline, and no jump, which lifts it out of the hill's height */
+	if (vehicle_index == NONE && bot->h2_hill_tick == tick.now)
+	{
+		short keep = tick.moving && (bot->h2_led_tick != tick.now || tick.move_direction != bot->h2_led_direction) ?
+			h2_bots_hill_keep(tick.player->unit_index, &tick.move_direction) : 0;
+
+		tick.flags &= ~FLAG(_unit_control_jump_bit);
+		if (keep)
+		{
+			mpbots_globals.play.h2_hill_kept++;
+			bot->strafe_sign = -bot->strafe_sign;
+			bot->strafe_until_tick = tick.now + TICKS_PER_SECOND / 2;
+			if (keep == 2)
+				tick.moving = FALSE;
+		}
+	}
 	/* a Halo 2 level, on foot, off its path (a strafe, a step back, getting
 	unstuck, straight on where a path ended short): not off the level - the
 	way turned to one with ground under it, or stood; a strafe goes the
@@ -10068,6 +10093,8 @@ static void mpbots_report(void)
 			"off the level %ld; paths with a step no biped walks %ld", now, mpbots_globals.play.h2_footing_kept,
 			mpbots_globals.play.h2_hops_fell, mpbots_globals.play.h2_steps_blocked);
 	}
+	if (mpbots_globals.play.h2_hill_kept)
+		platform_log("mpbots: hill at tick %ld: kept within the hill %ld ticks", now, mpbots_globals.play.h2_hill_kept);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
 		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],

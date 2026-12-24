@@ -49,4 +49,9 @@ real h2_bots_drop_pace(real_point3d const *position, real_point3d const *edge, r
 far under its `landing` */
 boolean h2_bots_hop_fell(real_point3d const *came_out, real_point3d const *landing);
 
+/* King: a bot holding the hill about to walk `direction` (a strafe): 0 when
+that keeps it within the hill's outline; 1 when *direction was turned to a
+way that does; 2 when none does (it stands) */
+short h2_bots_hill_keep(long unit_index, real *direction);
+
 #endif

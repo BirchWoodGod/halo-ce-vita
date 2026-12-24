@@ -34,6 +34,9 @@ were written for Halo CE's levels; on these:
 - A tall drop walked off at a run carried the bot past its landing, a ledge
   over the chasm. h2_bots_drop_pace slows it at the edge; h2_bots_hop_fell
   tells a jump or drop that ended off the level, which is then closed.
+- King: a bot holding the hill strafed out of it as it fought (a hill is a
+  few units across). h2_bots_hill_keep turns its strafe to stay within the
+  hill's outline.
 
 Every function here answers for a Halo 2 level alone (h2_rules_level).
 */
@@ -87,6 +90,13 @@ is walked off at instead, and how far under a landing a bot is off the level */
 #define H2_BOTS_TALL_DROP 1.5f
 #define H2_BOTS_DROP_PACE 0.4f
 #define H2_BOTS_FELL_UNDER 3.0f
+
+/* King: how far ahead of a bot on the hill its place is tested: a few ticks'
+walk */
+#define H2_BOTS_HILL_AHEAD 0.45f
+
+/* game_engine_king.c's: a point within the hill in play */
+boolean game_engine_king_point_on_hill(real_point3d const *position);
 
 /* ---------- code */
 
@@ -262,4 +272,39 @@ boolean h2_bots_jump_lands(long unit_index, real_point3d const *position, real d
 		}
 	}
 	return TRUE;
+}
+
+short h2_bots_hill_keep(long unit_index, real *direction)
+{
+	static real const turns[] = { 0.25f, -0.25f, 0.5f, -0.5f, 0.75f, -0.75f, 1.0f };
+	struct object_datum *object;
+	real_point3d place;
+	long turn;
+
+	if (!h2_rules_level() || game_engine_get_variant()->game_engine_index != game_engine_king)
+		return 0;
+	object = object_try_and_get(unit_index);
+	/* (the hill's test is of the unit's middle, as the game's is; a bot not
+	on it now is the path's to bring back) */
+	if (!object || !game_engine_king_point_on_hill(&object->object.bounding_sphere_center))
+		return 0;
+	place = object->object.bounding_sphere_center;
+	place.x += (real)cos(*direction) * H2_BOTS_HILL_AHEAD;
+	place.y += (real)sin(*direction) * H2_BOTS_HILL_AHEAD;
+	if (game_engine_king_point_on_hill(&place))
+		return 0;
+	for (turn = 0; turn < (long)NUMBEROF(turns); turn++)
+	{
+		real turned = *direction + turns[turn] * H2_BOTS_PI;
+
+		place = object->object.bounding_sphere_center;
+		place.x += (real)cos(turned) * H2_BOTS_HILL_AHEAD;
+		place.y += (real)sin(turned) * H2_BOTS_HILL_AHEAD;
+		if (game_engine_king_point_on_hill(&place))
+		{
+			*direction = turned;
+			return 1;
+		}
+	}
+	return 2;
 }
