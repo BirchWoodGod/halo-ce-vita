@@ -74,11 +74,12 @@ const char *halo2_files_set(void);
 /* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
 from (port/linux/game/halo2/h2_level.c's kit_open), Halo 3 mode's too, and
 the sentences shown when it is not here (folder: where the Xbox maps go,
-game_assets.h's GAME_ASSETS_SHOWN_XBOX). Halo 3 mode also starts on this
-engine's main menu, Halo's Xbox ui.map */
+game_assets.h's GAME_ASSETS_SHOWN_XBOX). Halo 3 mode needs no ui.map:
+without it its main menu's map is bloodgulch.map or one of Halo 3's own
+levels, halo2_mode.c's halo3_mode_without_ui_map */
 #define HALO2_FILES_KIT_MAP "bloodgulch.map"
 #define HALO2_FILES_KIT_NEEDED(folder) "Halo 2 needs bloodgulch.map from your Halo Xbox maps, in " folder "."
-#define HALO3_FILES_HALO_NEEDED(folder) "Halo 3 needs ui.map and bloodgulch.map from your Halo Xbox maps, in " folder "."
+#define HALO3_FILES_HALO_NEEDED(folder) "Halo 3 needs bloodgulch.map from your Halo Xbox maps, in " folder "."
 
 /* MCC's own install folder (the one holding halo1, halo2 ...) in a Steam
 library: 1 and the path, or 0 with none. Looked for once a run. */

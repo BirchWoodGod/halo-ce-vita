@@ -529,10 +529,11 @@ static void data_check_maps(void)
 	}
 	platform_maps_folder_check(&maps);
 #ifdef HALO_HALO2
-	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2
-	files it needs only the Xbox bloodgulch.map for its kit, h2_level.c's
-	kit_open. Halo 3 mode needs that kit too, and starts on this engine's
-	main menu, ui.map: without the Xbox maps it never plays, said so) */
+	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
+	it needs only a bloodgulch.map for its kit (halo2_files_kit_source,
+	h2_level.c's kit_open). Halo 3 mode likewise with Halo 3's: with no
+	ui.map its main menu's map is the maps folder's bloodgulch.map, else one
+	of Halo 3's own levels, halo2_mode.c's halo3_mode_without_ui_map) */
 	{
 		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;
 		const char *needed = title == 3 ? HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) :
@@ -540,7 +541,24 @@ static void data_check_maps(void)
 
 		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
 		{
-			if (title == 2 && halo2_files_kit_source())
+			/* (no maps folder at all - a data root with only Halo 2's or Halo 3's files -: an empty one made,
+			as the game's cache stops with "no valid map directory exists" without it, cache_files.c. Made where
+			it is not there only: an existing folder is left as it is) */
+			{
+				char folder[1100], *slash;
+
+				platform_translate_path("d:\\maps", folder, sizeof(folder));
+				if ((slash = strrchr(folder, '/')) && slash > folder)
+				{
+					*slash = 0;
+					posix_make_directory(folder);
+					*slash = '/';
+				}
+				if (posix_make_directory(folder) == 0)
+					platform_log("maps folder: %s made, empty (Halo %d mode needs none of its maps but the kit's)",
+						folder, title);
+			}
+			if (halo2_files_kit_source())
 			{
 				platform_log("maps folder: %s is not the Xbox maps, but Halo %d mode doesn't need them", maps.maps_folder,
 					title);

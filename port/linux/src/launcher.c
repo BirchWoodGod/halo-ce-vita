@@ -1469,8 +1469,9 @@ struct launcher_title
 	/* the files, as said to the player ("Xbox maps") */
 	const char *files;
 	/* what it needs of Halo's own Xbox maps: bloodgulch.map for its kit
-	(halo2_files_kit_source), and ui.map too where the game starts on this
-	engine's main menu (Halo 3's); said so by needed when missing */
+	(halo2_files_kit_source), and ui.map too where the game needs it (none
+	now: Halo 3 mode's main menu's map is bloodgulch.map without it,
+	halo2_mode.c); said so by needed when missing */
 	int needs_ui;
 	const char *needed;
 };
@@ -1485,9 +1486,9 @@ static const struct launcher_title launcher_titles[] =
 	{ 2, HALO2_FILES_MODE_ID_XBOX, "Halo 2 (Xbox)", "H2X", "Halo 2", HALO2_FILES_MODE_ID, HALO2_FILES_SET_XBOX,
 		HALO2_FILES_FOLDER_XBOX, "Xbox maps", 0, HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 	{ 3, HALO3_FILES_MODE_ID_MCC, "Halo 3 (MCC)", "H3", "Halo 3", HALO3_FILES_MODE_ID, HALO2_FILES_SET_MCC,
-		HALO3_FILES_FOLDER_MCC, "MCC maps", 1, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+		HALO3_FILES_FOLDER_MCC, "MCC maps", 0, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 	{ 3, HALO3_FILES_MODE_ID_XBOX360, "Halo 3 (Xbox 360)", "H3X", "Halo 3", HALO3_FILES_MODE_ID, HALO2_FILES_SET_XBOX360,
-		HALO3_FILES_FOLDER_XBOX360, "Xbox 360 maps", 1, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+		HALO3_FILES_FOLDER_XBOX360, "Xbox 360 maps", 0, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)
