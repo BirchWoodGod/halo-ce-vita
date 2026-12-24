@@ -1144,6 +1144,19 @@ H2_ALIGN static boolean h3v_own_gun_kind(struct h2v_vehicle const *v)
 	return FALSE;
 }
 
+/* a barrel's shots a second with its fire recovery (0x20) counted: n shots (its
+shots a fire, 0x1C, at least one) at its rate, then the recovery; the rate as
+given where it has none. HALO_H3_VEHICLE_BURST_RATE=0: the rate as given */
+H2_ALIGN static float h3v_barrel_rate(struct h3_cache *cache, unsigned long barrel, float rate)
+{
+	short shots = h3_cache_read16(cache, barrel + H3W_BARREL_SHOTS);
+	float recovery = h3_cache_readf(cache, barrel + 0x20), n = shots > 1 ? (float)shots : 1.0f;
+
+	if (recovery <= 0.0f || rate <= 0.0f || (getenv("HALO_H3_VEHICLE_BURST_RATE") && !atoi(getenv("HALO_H3_VEHICLE_BURST_RATE"))))
+		return rate;
+	return n / (n / rate + recovery);
+}
+
 /* the gun: a vehi's unit weapon (its 0x24C block's weap) read into the
 h2v_vehicle gun values a Gauss Warthog's are (h2v_vehicle_make's gun part),
 with h3_weapons.c's weap, proj and jpt! layouts */
@@ -1196,6 +1209,13 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	v->gun_error[1] = h3_cache_readf(cache, barrel + 0x84);
 	if (v->gun_rounds_per_second <= 0.0f && h3_cache_readf(cache, barrel + 0x20) > 0.0f)
 		v->gun_rounds_per_second = 1.0f / h3_cache_readf(cache, barrel + 0x20);
+	/* (a barrel with a fire recovery - the Wraith's mortar: one shot, then 2 s -: its
+	shots over the burst's time and the recovery, not the rate within a burst; MCC's
+	files give such barrels 30 a second there, the 360's 0) */
+	if (h3_cache_readf(cache, barrel + 4) > 0.0f)
+		v->gun_rounds_per_second = h3v_barrel_rate(cache, barrel, v->gun_rounds_per_second);
+	if (v->gun_rounds_per_second_maximum > v->gun_rounds_per_second && h3_cache_readf(cache, barrel + 0x20) > 0.0f)
+		v->gun_rounds_per_second_maximum = v->gun_rounds_per_second;
 	{
 		long projectile = h3_cache_reference(cache, barrel + H3W_BARREL_PROJECTILE);
 
@@ -1252,7 +1272,7 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 		{
 			float recovery = h3_cache_readf(cache, barrel2 + 0x20);
 
-			v->gun2_rate = h3_cache_readf(cache, barrel2 + 4);
+			v->gun2_rate = h3v_barrel_rate(cache, barrel2, h3_cache_readf(cache, barrel2 + 4));
 			if (v->gun2_rate <= 0.0f && recovery > 0.0f)
 				v->gun2_rate = 1.0f / recovery;
 			v->gun2_velocity = h3_cache_readf(cache, pt.address + H3W_PROJ_VELOCITY);
