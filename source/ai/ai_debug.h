@@ -34,12 +34,14 @@ enum
 	MAXIMUM_AI_DEBUG_LINEOFSIGHT_PAIRS = 128,
 #endif
 	NUMBER_OF_AI_DEBUG_ACTOR_RECORDS = 512,
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_AI_DEBUG_SHARED)
 	MAXIMUM_AI_DEBUG_PATH_STORAGE = 32,
 #else
 	/* port: none on the console (ai_debug_get_path_storage gives the path
 	finder no copy to keep): each was 117 KB, 3.7 MB of a 64 MB Xbox's
-	heap, and its clearing on every path found */
+	heap, and its clearing on every path found. HALO_CONSOLE_AI_DEBUG_SHARED:
+	another console that asks for the same (the Vita: with its 1024 actor
+	records these two arrays were 29.6 MB of its game heap) */
 	MAXIMUM_AI_DEBUG_PATH_STORAGE = 0,
 #endif
 };
@@ -645,7 +647,7 @@ extern struct actor_debug_info *actor_debug_array;
 actor writes to (they are only read by the AI debug displays and
 messages): one for each actor was 26 KB each, 6.5 MB of a 64 MB Xbox's
 heap */
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_AI_DEBUG_SHARED)
 #define AI_DEBUG_ACTOR_RECORD_COUNT MAXIMUM_NUMBER_OF_ACTORS
 #define ACTOR_DEBUG_INFO_GET(actor_index) (&actor_debug_array[DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index)])
 #else

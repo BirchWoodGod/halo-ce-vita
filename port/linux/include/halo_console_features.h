@@ -169,6 +169,13 @@ HALO_CONSOLE_LOG_BUFFER
 	the first waits, and at once for an exception, an exit or a crash
 	(error_log_flush and error_log_update, source/cseries/errors.c;
 	console.log_flush)
+HALO_CONSOLE_AI_DEBUG_SHARED
+	the AI's debug records as the original Xbox's build keeps them
+	(source/ai/ai_debug.h): one record that every actor writes to, made
+	when a map's first actor needs it, and no kept paths. They are read
+	only by the AI debug displays. One record an actor is 26 KB: 26 MB of
+	the game's heap at start-up with this layout's 1024 actors, and the 32
+	paths 3.7 MB more
 HALO_CONSOLE_WINDOW_LOW
 	a console of the 64-bit layout on 32 bits (HALO_64BIT with
 	HALO_WINDOW_TRANSLATED: source/cseries/xbox_address.h) with less
