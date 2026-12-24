@@ -4727,6 +4727,23 @@ void platform_test_pointer_event(float x, float y, int button, int wheel)
 	SDL_PushEvent(&event);
 }
 
+/* ... and one button only pressed (down) or let go of, at a point of the
+window, so a test can drag between the two */
+void platform_test_pointer_button(float x, float y, int button, int down)
+{
+	SDL_Event event;
+
+	memset(&event, 0, sizeof(event));
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.windowID = platform_window ? SDL_GetWindowID(platform_window) : 0;
+	event.button.button = (Uint8)button;
+	event.button.down = down != 0;
+	event.button.clicks = 1;
+	event.button.x = x;
+	event.button.y = y;
+	SDL_PushEvent(&event);
+}
+
 /* what the pointer did since the last call; FALSE when it is not active */
 BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer)
 {

@@ -1725,9 +1725,11 @@ BOOL halo_ui_point_to_window(short x, short y, float *window_x, float *window_y)
 void halo_test_screenshot(void);
 
 /* the mouse's tokens of debug.test_input "menu:": move:<x>:<y>,
-click:<x>:<y>, rclick:<x>:<y> and wheel:<notches> (positive away from the
-user), at a point of the menus' 640x480 (the middle 640 of a wide screen);
-a click moves there first and clicks 300 ms later. And shot saves the
+click:<x>:<y>, rclick:<x>:<y>, grab:<x>:<y> and drop:<x>:<y> (the left
+button pressed and held, then let go of: a drag between them) and
+wheel:<notches> (positive away from the user), at a point of the menus'
+640x480 (the middle 640 of a wide screen); a click moves there first and
+clicks 300 ms later. And shot saves the
 window to debug.screenshot_directory. Each acts once in its second. */
 static void test_input_type(const char *text)
 {
@@ -1862,7 +1864,8 @@ static void test_input_menu_pointer(void)
 		return;
 	}
 	if (sscanf(text, "move:%d:%d", &x, &y) != 2 && sscanf(text, "click:%d:%d", &x, &y) != 2 &&
-		sscanf(text, "rclick:%d:%d", &x, &y) != 2)
+		sscanf(text, "rclick:%d:%d", &x, &y) != 2 && sscanf(text, "grab:%d:%d", &x, &y) != 2 &&
+		sscanf(text, "drop:%d:%d", &x, &y) != 2)
 	{
 		return;
 	}
@@ -1877,7 +1880,12 @@ static void test_input_menu_pointer(void)
 	if (text[0] != 'm' && click_step != step && elapsed % 1000 >= 300)
 	{
 		click_step = step;
-		platform_test_pointer_event(window_x, window_y, text[0] == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, 0);
+		/* (grab: the left button pressed there and held, until a drop lets
+		it go: a drag between them) */
+		if (text[0] == 'g' || text[0] == 'd')
+			platform_test_pointer_button(window_x, window_y, SDL_BUTTON_LEFT, text[0] == 'g');
+		else
+			platform_test_pointer_event(window_x, window_y, text[0] == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, 0);
 	}
 }
 #endif
