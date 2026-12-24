@@ -22,7 +22,11 @@ What raises them:
   while the line is up, for the entry's up time);
 - objectives_show_up_to n / objectives_finish_up_to n / objectives_clear:
   which primary objectives are known and which are done (kept with a
-  checkpoint, put back by a revert).
+  checkpoint, put back by a revert);
+- hud_activate_team_nav_point_flag team flag offset /
+  hud_deactivate_team_nav_point_flag team flag: a navigation point over a
+  cutscene flag's place, drawn as Halo 3's waypoint (h3_hud_waypoints.c),
+  kept and put back the same way.
 
 HALO_H3_CAMPAIGN_TEXT=0: none of it drawn (the calls still logged).
 HALO_H3_CAMPAIGN_TEXT_LOG=1: what was read, and each call, in the log.
@@ -57,6 +61,7 @@ enum
 	H3CT_TEXT = 256,
 	H3CT_NAME = 48,
 	H3CT_MAXIMUM_LINES = 6,
+	H3CT_MAXIMUM_NAV_POINTS = 16,
 };
 
 /* ---------- structures */
@@ -75,6 +80,13 @@ struct h3ct_title
 struct h3ct_kept
 {
 	long shown_up_to, finished_up_to;
+	/* the navigation points raised: each a cutscene flag (NONE: a free
+	place), its place and how far over it the marker sits */
+	struct
+	{
+		long flag;
+		float position[3], offset;
+	} nav_points[H3CT_MAXIMUM_NAV_POINTS];
 };
 
 /* ---------- globals */
@@ -97,6 +109,7 @@ static struct
 } h3ct;
 
 void platform_log(char const *format, ...);
+boolean h3_hud_waypoints_point(short local_player_index, real_point3d const *position);
 
 /* ---------- private code */
 
@@ -158,6 +171,12 @@ static void h3ct_forget(void)
 	h3ct.title = h3ct.line = NONE;
 	h3ct.title_start = h3ct.line_start = 0;
 	h3ct.now.shown_up_to = h3ct.now.finished_up_to = NONE;
+	{
+		int k;
+
+		for (k = 0; k < H3CT_MAXIMUM_NAV_POINTS; k++)
+			h3ct.now.nav_points[k].flag = NONE;
+	}
 	h3ct.checkpoint = h3ct.now;
 }
 
@@ -330,7 +349,36 @@ char const *h3_campaign_text_objective_words(long index)
 	return plain;
 }
 
-/* a checkpoint keeps which objectives are known and done; a revert puts
+/* a navigation point raised over a cutscene flag (on), or taken down */
+void h3_campaign_text_nav_point(boolean on, long flag, float const *position, float offset)
+{
+	int k, spare = NONE;
+
+	for (k = 0; k < H3CT_MAXIMUM_NAV_POINTS; k++)
+	{
+		if (h3ct.now.nav_points[k].flag == flag)
+			break;
+		if (h3ct.now.nav_points[k].flag == NONE && spare == NONE)
+			spare = k;
+	}
+	if (k == H3CT_MAXIMUM_NAV_POINTS)
+		k = spare;
+	if (k == NONE || flag < 0)
+		return;
+	if (!on)
+	{
+		h3ct.now.nav_points[k].flag = NONE;
+		return;
+	}
+	h3ct.now.nav_points[k].flag = flag;
+	h3ct.now.nav_points[k].position[0] = position[0];
+	h3ct.now.nav_points[k].position[1] = position[1];
+	h3ct.now.nav_points[k].position[2] = position[2];
+	h3ct.now.nav_points[k].offset = offset;
+}
+
+/* a checkpoint keeps which objectives are known and done and the
+navigation points raised; a revert puts
 them back and takes what was showing off the screen */
 void h3_campaign_text_checkpoint(boolean restore)
 {
@@ -542,6 +590,23 @@ void h3_campaign_text_draw(short local_player_index)
 	long now;
 	boolean over;
 
+	if (h3ct.loaded && h3ct_drawn())
+	{
+		int k;
+
+		for (k = 0; k < H3CT_MAXIMUM_NAV_POINTS; k++)
+		{
+			if (h3ct.now.nav_points[k].flag != NONE)
+			{
+				real_point3d point;
+
+				point.x = h3ct.now.nav_points[k].position[0];
+				point.y = h3ct.now.nav_points[k].position[1];
+				point.z = h3ct.now.nav_points[k].position[2] + h3ct.now.nav_points[k].offset;
+				h3_hud_waypoints_point(local_player_index, &point);
+			}
+		}
+	}
 	if (!h3ct.loaded || h3ct.title == NONE)
 		return;
 	now = game_time_get();

@@ -239,6 +239,8 @@ enum
 	_h3s_objectives_show,   /* (objectives_show_up_to) */
 	_h3s_objectives_finish, /* (objectives_finish_up_to) */
 	_h3s_objectives_clear,  /* (objectives_clear) */
+	_h3s_nav_point_on,      /* (hud_activate_team_nav_point_flag: a navigation point over a cutscene flag) */
+	_h3s_nav_point_off,     /* (hud_deactivate_team_nav_point_flag) */
 	_h3s_ai_combat_status,
 	_h3s_vignette_running,  /* (vs_running_atom..: no vignette runs here - none is running) */
 	_h3s_game_save,         /* (game_save and its kinds: the engine's checkpoint, the scripts' state with it) */
@@ -323,6 +325,7 @@ static struct
 	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
 	{ "cinematic_set_title", _h3s_text_title }, { "cinematic_set_chud_objective", _h3s_text_line }, { "objectives_show_up_to", _h3s_objectives_show },
 	{ "objectives_finish_up_to", _h3s_objectives_finish }, { "objectives_clear", _h3s_objectives_clear },
+	{ "hud_activate_team_nav_point_flag", _h3s_nav_point_on }, { "hud_deactivate_team_nav_point_flag", _h3s_nav_point_off },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
 	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
@@ -3777,6 +3780,8 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_objectives_show:
 	case _h3s_objectives_finish:
 	case _h3s_objectives_clear:
+	case _h3s_nav_point_on:
+	case _h3s_nav_point_off:
 		step_add(_step_text, function, (long)argument);
 		break;
 	case _h3s_device_set_position:
@@ -5501,6 +5506,23 @@ static void script_run_steps(long script, long tick)
 
 				run_event("text", "%s: %s %s: %s\"%s\"", s->name, step->a == _h3s_text_title ? "chapter title" : "the HUD's objective line",
 					e ? expression_text(e) : "?", shown ? "" : "no such title ", h3_campaign_text_title_words(title));
+			}
+			else if (step->a == _h3s_nav_point_on || step->a == _h3s_nav_point_off)
+			{
+				/* (a team, a cutscene flag and - raising it - how far over the flag the point sits) */
+				unsigned char const *flag_expression = e ? expression_at(expression_next(e)) : NULL;
+				long flag = expression_index(flag_expression);
+				float offset = 0.0f;
+
+				if (flag_expression && step->a == _h3s_nav_point_on)
+					evaluate(expression_next(flag_expression), &offset, 0);
+				if (flag >= 0 && flag < h3s.flag_count)
+				{
+					h3_campaign_text_nav_point(step->a == _h3s_nav_point_on, flag, h3s.flags[flag], offset);
+					run_event("text", "%s: the navigation point at flag %s (%.1f %.1f %.1f, %.2f over it) %s", s->name, expression_text(flag_expression),
+						(double)h3s.flags[flag][0], (double)h3s.flags[flag][1], (double)h3s.flags[flag][2], (double)offset,
+						step->a == _h3s_nav_point_on ? "raised" : "taken down");
+				}
 			}
 			else if (step->a == _h3s_objectives_clear)
 			{
