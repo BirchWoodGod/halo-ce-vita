@@ -11,6 +11,16 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Bots on a dedicated server, for playtesting: `HALO_MPBOTS_DEDICATED=true`
+  with `HALO_MPBOTS_COUNT=<n>` puts that many bots in the lobby, with a
+  slot kept free for the next person; one leaves as each person joins and
+  comes back when they go. The game list, `sv_status` and `/v1/status`
+  count people alone (the bots as `bots`, and `"bot": true` in
+  `/v1/players`), no game starts until a person is in, and a game everyone
+  left ends as before, so a server with only bots waits like an empty one.
+  Games with bots never go to Delta Stats. Off unless set; never on a
+  matchmaking server.
+
 ## 0.9.3
 
 - `delta_only`: a server can take Delta players alone. A game without

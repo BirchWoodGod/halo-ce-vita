@@ -29,6 +29,11 @@ screen. Each frame (main.c, beside the user interface) the director:
   - leaves a team entry for the next one without teams while a single
     player waits (a team game needs players on both teams; joining players
     are put on the smaller team, network_server_manager.c).
+With mpbots.dedicated on, the multiplayer bots wait in the lobby
+(port/linux/game/mpbots_lobby.c); the director counts people without
+them: no countdown until a person is in (with them, the bots count toward
+the players a game waits for), and a game the people left ends as an empty
+one does, so a server with only bots waits on its entry as an empty one.
 The game list (port/linux/src/browser.c) lists the game as it does any
 hosted game, and a finished game's carnage report goes out as usual. Unless
 HALO_DEDICATED_PUBLIC is false, the game is public too: its signed listing
@@ -140,6 +145,11 @@ enum
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
 
 /* ---------- constants */
 
@@ -295,9 +305,48 @@ static struct
 	unsigned long none_playable_time;
 	/* (matchmaking's) the countdown held until the match's players are in */
 	boolean hold_countdown;
+	/* the people and bots in the game, as last logged */
+	long people_said;
+	long bots_said;
 } dedicated;
 
 /* ---------- private code */
+
+/* the game's bots (mpbots.dedicated: mpbots_lobby.c), and its people: its
+players without them */
+static long game_bots(
+	void)
+{
+#if HALO_MPBOTS
+	return mpbots_lobby_bot_players();
+#else
+	return 0;
+#endif
+}
+
+static long game_people(
+	struct network_game const *game)
+{
+	long people = game ? game->player_count - game_bots() : 0;
+
+	return people > 0 ? people : 0;
+}
+
+/* (said in the log when either changes, with bots in: what the game list
+counts) */
+static void say_people(
+	struct network_game const *game)
+{
+	long people = game_people(game);
+	long bots = game ? game_bots() : 0;
+
+	if (people == dedicated.people_said && bots == dedicated.bots_said)
+		return;
+	if (bots || dedicated.bots_said > 0)
+		error(_error_silent, "dedicated: %ld people and %ld bots in the game", people, bots);
+	dedicated.people_said = people;
+	dedicated.bots_said = bots;
+}
 
 /* a map as the game loads it (a bare name is a multiplayer level's:
 levels\test\<name>\<name>; a Halo PC map's, <name>@ce, <name>@md or
@@ -1029,8 +1078,11 @@ static void skip_team_entry_for_one_player(
 
 	/* (a matchmaking server's game is its match's: its players come in
 	one by one, and it starts only once they are in) */
-	if (!dedicated.entry_teams || !game || game->player_count != 1 || server_matchmaking_active())
+	if (!dedicated.entry_teams || !game || game->player_count != 1 || game_people(game) != 1 ||
+		server_matchmaking_active())
+	{
 		return;
+	}
 	/* (a team game a command chose too: the playlist's goes on, from its
 	entry, if that one is played alone) */
 	if (dedicated.chosen_playing)
@@ -1548,9 +1600,11 @@ void dedicated_server_update(
 					game->minimum_players = (byte)dedicated.minimum_players;
 			}
 			/* the countdown, started once it may (enough players, teams): a
-			lobby's players start it, and the server has none of its own */
+			lobby's players start it, and the server has none of its own
+			(bots alone never: a person first) */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players || dedicated.hold_countdown);
+				!game || game->player_count < dedicated.minimum_players || game_people(game) < 1 ||
+				dedicated.hold_countdown);
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)
@@ -1590,9 +1644,9 @@ void dedicated_server_update(
 			error(_error_silent, "dedicated: a command ends the game");
 			game_engine_end_game();
 		}
-		/* everyone left: the game ends (as the score limit ends it) and the
-		next entry's lobby opens */
-		if (game && game->player_count == 0)
+		/* everyone left (the bots aside): the game ends (as the score limit
+		ends it) and the next entry's lobby opens */
+		if (game && game_people(game) == 0)
 		{
 			if (!dedicated.empty_time)
 				dedicated.empty_time = now;
@@ -1646,6 +1700,7 @@ void dedicated_server_update(
 			network_game_server_reset_to_pregame(server);
 		}
 	}
+	say_people(network_game_server_get_game(server));
 	dedicated.last_state = state;
 }
 

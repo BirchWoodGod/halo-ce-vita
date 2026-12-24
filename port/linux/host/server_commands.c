@@ -100,6 +100,11 @@ types only) */
 #include <string.h>
 #include <time.h>
 
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
+
 void platform_log(const char *format, ...);
 
 #ifndef HALO_SERVER
@@ -1033,8 +1038,14 @@ static void print_status(
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	long players = game ? game->player_count : 0;
+	long bots = 0;
 	char uptime[32], following[64];
 
+#if HALO_MPBOTS
+	/* (the multiplayer bots apart, mpbots.dedicated: players are people) */
+	bots = game ? mpbots_lobby_bot_players() : 0;
+	players = players > bots ? players - bots : 0;
+#endif
 	dedicated_server_get_status(&status);
 	if (json)
 	{
@@ -1064,6 +1075,9 @@ static void print_status(
 			"\"minimum_players\": %ld, \"public\": %s, \"idle_limit_minutes\": %ld, \"uptime_seconds\": %lu",
 			status.entry + 1, status.entry_count, players, status.maximum_players, status.minimum_players,
 			status.public_game ? "true" : "false", status.idle_limit, status.uptime_seconds);
+		/* (additive: the bots, when there are any) */
+		if (bots > 0)
+			command_output_printf(output, ", \"bots\": %ld", bots);
 		/* (additive: joins locked, late joiners waiting, open reports) */
 		command_output_printf(output, ", \"locked\": %s, \"late_join_hold\": %s", host_rules_joins_locked() ? "true" :
 			"false", host_rules_host_late_join_hold() ? "true" : "false");
@@ -1103,6 +1117,8 @@ static void print_status(
 		status.entry_count);
 	command_output_printf(output, "players: %ld of %ld (a game starts with %ld)\n", players, status.maximum_players,
 		status.minimum_players);
+	if (bots > 0)
+		command_output_printf(output, "bots: %ld (mpbots.dedicated)\n", bots);
 	command_output_printf(output, "public: %s\n", status.public_game ? "yes (in the Server Browser)" : "no");
 	if (host_rules_joins_locked())
 		command_output_printf(output, "joins: locked (sv_unlock)\n");
@@ -1270,7 +1286,13 @@ static boolean command_players(
 		{
 			command_output_printf(output, "%s{\"number\": %ld, \"name\": ", index ? ", " : "", player->number);
 			command_output_json_string(output, player->name);
-			command_output_printf(output, ", \"machine\": %ld, \"team\": ", player->machine_index);
+			command_output_printf(output, ", \"machine\": %ld, ", player->machine_index);
+#if HALO_MPBOTS
+			/* (a multiplayer bot, mpbots.dedicated: no person) */
+			if (mpbots_machine_is_bot(player->machine_index))
+				command_output_printf(output, "\"bot\": true, ");
+#endif
+			command_output_printf(output, "\"team\": ");
 			if (team)
 				command_output_json_string(output, team);
 			else

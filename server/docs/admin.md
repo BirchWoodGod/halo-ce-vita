@@ -350,7 +350,9 @@ then twice as long each time, up to 5 minutes.
 `state` is `starting`, `lobby`, `loading`, `in_game` or `postgame`. In
 `/v1/players`, `team` is `red`, `blue` or `null` (no teams), and `score` and
 `ping` are `null` outside a game; `id` is the machine's hardware id, or
-`null` if it told none.
+`null` if it told none. A bot (`mpbots.dedicated`, `HALO_MPBOTS_DEDICATED=true`) has
+`"bot": true`; `/v1/status`'s `players` counts people alone, with
+`"bots": <n>` beside it while bots are in.
 
 ### A token for each admin
 

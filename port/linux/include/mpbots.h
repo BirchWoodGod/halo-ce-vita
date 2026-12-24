@@ -71,5 +71,9 @@ void mpbots_lobby_update(void);
 ...), or NULL when it takes them (mpbots.count of them, as far as it has
 room); the lobby's BOTS row says it */
 char const *mpbots_lobby_refusal(void);
+/* the players of the game this machine hosts who are bots (0: none, or no
+game hosted): a dedicated server's game list and director count people
+without them (browser.c, dedicated.c) */
+long mpbots_lobby_bot_players(void);
 
 #endif

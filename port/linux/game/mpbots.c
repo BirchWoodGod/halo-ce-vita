@@ -9345,16 +9345,16 @@ static void mpbots_report(void)
 }
 
 /* where bots play: the games mpbots_lobby.c adds them to, a local (split
-screen) game and a game this machine hosts for others (system link, never a
-dedicated server's). A client's game has none, so it skips the walk over its
-players every tick */
+screen) game and a game this machine hosts for others (system link; a
+dedicated server's with mpbots.dedicated on). A client's game has none, so
+it skips the walk over its players every tick */
 static boolean mpbots_play_here(void)
 {
 #ifdef HALO_SERVER
-	return FALSE;
-#else
-	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;
+	if (!config_boolean("mpbots.dedicated"))
+		return FALSE;
 #endif
+	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;
 }
 
 void mpbots_update_actions(struct player_action *actions)
