@@ -134,6 +134,44 @@ def test_the_lunge_ends_short_of_him():
     assert "HALO_H2_LUNGE_END_OLD" in text
 
 
+def lunge_ease_ticks(gap):
+    """the updates Halo 2's lunge ease takes over GAP (wu between the two
+    bodies) to a body that stands still: its top 0.375 of the gap, at most
+    12 wu/s for a sword; up a third of it an update, held, then down a
+    quarter of the way to a walk an update from its braking distance or
+    four updates before its time (13 + the gap past the climb and fall at
+    the top); over when they touch or less than half an update is left
+    once braking"""
+    top, slow = max(min(gap * 0.375, 12 / 30), 0.001), 0.75 / 30
+    time = int(13 + max(gap - 3 * top, 0) / top)
+    count, braking, speed, fall, ticks = 0, False, 0.0, 0.0, 0
+    while ticks < 60:
+        if gap <= 0.002 or count >= time + 6 or (braking and gap < 0.5 * top):
+            break
+        if not braking and (1.5 * (speed - top / 3) > gap or time - count <= 4):
+            braking, fall = True, max(speed - slow, slow) * 0.25
+        speed = max(speed - fall, 0.0) if braking else min(speed + top / 3, top) if count < 5 else speed
+        count += 1
+        if speed <= 0.001:
+            break
+        gap -= min(speed, gap)
+        ticks += 1
+    return ticks
+
+
+def test_the_sword_dash_is_the_lunge_ease():
+    # (the dash climbs to 12 wu/s over three updates and brakes before him,
+    # where it ran at 12 wu/s from its first update)
+    assert lunge_ease_ticks(1.0) == 4
+    assert lunge_ease_ticks(2.0) == 6
+    assert lunge_ease_ticks(3.0) == 9
+    assert lunge_ease_ticks(5.0) == 14
+    text = read(SWORD)
+    assert "#define SWORD_DASH_GAP_SHARE 0.375f" in text and "#define SWORD_DASH_STEP (12.0f / 30.0f)" in text
+    assert "ease->duration = (short)(13.0f + MAX(gap - 3.0f * ease->peak, 0.0f) / ease->peak);" in text
+    assert "HALO_H2_SWORD_DASH_OLD" in text
+
+
 def melee_ready(frames, key, end):
     """ticks from a player's strike to the next: its end frame (or its
     whole length without one), and half a second after its blow"""

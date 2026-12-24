@@ -7,8 +7,8 @@ sword and gravity hammer. It has no triggers of its own:
 - its fire button swings it, as the melee button does;
 - a swing with an enemy in its lunge's reach (port_lunge_range, within
   port_lunge_angle of the aim) and farther than a strike reaches carries
-  the player to him first - the dash, at 12 world units a second - and
-  strikes when he is there, with the weapon's lunge damage
+  the player to him first - the dash, Halo 2's lunge ease up to 12 world
+  units a second (sword_ease) - and strikes when he is there, with the weapon's lunge damage
   (port_lunge_damage) where it has one;
 - two swords swung at each other do not clash: the first blow kills, and
   the one killed strikes nothing (measured on Halo 2);
@@ -34,6 +34,7 @@ button, no lunge). HALO_H2_SWORD_LOG=1: a line per swing, lunge and strike.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
+#include "units/biped_definitions.h"
 #include "h2_level_fast.h"
 
 #include <math.h>
@@ -56,9 +57,31 @@ enum
 	SWORD_LUNGE_SHORT_AIRBORNE_TICKS = 7,
 };
 /* (world units: a strike's own reach - nearer than this it strikes where
-it stands; and the dash's speed a tick, 12 wu a second) */
+it stands; and the dash's top speed a tick, 12 wu a second) */
 #define SWORD_STRIKE_REACH 0.9f
 #define SWORD_DASH_STEP (12.0f / 30.0f)
+/* (the lunge's ease: the share of the gap it may cover in an update, and
+the walk it brakes toward, 0.75 wu a second) */
+#define SWORD_DASH_GAP_SHARE 0.375f
+#define SWORD_DASH_SLOW (0.75f / 30.0f)
+#define SWORD_GROUND_BRAKING (0.32f / 30.0f)
+
+/* the dash's ease (Halo 2's melee physics mode, the one a lunge switches
+the body to): the gap between the two bodies is closed at a speed that
+climbs a third of its top an update, holds, and from where what is left is
+its braking distance, or four updates before its time is up, falls off a
+quarter of the way to a walk an update. Its top is 0.375 of the gap, at
+most 12 wu/s for a sword's lunge (a plain strike's 8, h2_spec_play.c); its
+time the updates the gap takes at the top past the climb and fall, and 13
+(a sword's lunge 7 more than a strike's). It is over when the bodies touch,
+when less than half an update at its top is left once braking, or 6
+updates past its time */
+struct sword_ease
+{
+	boolean braking;
+	short count, duration;
+	real contact, peak, speed, fall;
+};
 
 static struct
 {
@@ -68,6 +91,8 @@ static struct
 	boolean dashing;
 	boolean lunged;      /* (the strike to come is a lunge's) */
 	short short_ticks;   /* (the dash's ticks the strike overlaps) */
+	boolean eased;       /* (the dash is Halo 2's ease, not the fixed step) */
+	struct sword_ease ease;
 } sword[SWORD_PLAYERS];
 
 static boolean sword_switch_on(void)
@@ -188,6 +213,63 @@ static long sword_lunge_target(long biped_index, struct weapon_definition const 
 	return best;
 }
 
+/* a biped's body radius (its definition's; a Spartan's 0.19 where it has none) */
+static real sword_body_radius(struct object_datum const *object)
+{
+	real radius = object->object.type == _object_type_biped ? biped_definition_get(object->definition_index)->biped.collision_radius : 0.0f;
+
+	return radius > 0.01f ? radius : 0.19f;
+}
+
+static void sword_ease_start(struct sword_ease *ease, real gap, real contact)
+{
+	ease->peak = MAX(MIN(gap * SWORD_DASH_GAP_SHARE, SWORD_DASH_STEP), 0.001f);
+	ease->duration = (short)(13.0f + MAX(gap - 3.0f * ease->peak, 0.0f) / ease->peak);
+	ease->count = 0;
+	ease->braking = FALSE;
+	ease->speed = ease->fall = 0.0f;
+	ease->contact = contact;
+}
+
+/* one update of the ease with GAP left between the bodies: the distance
+it covers (*step); FALSE: it is over */
+static boolean sword_ease_step(struct sword_ease *ease, real gap, real *step)
+{
+	*step = 0.0f;
+	if (gap <= 0.002f || ease->count >= ease->duration + 6 || (ease->braking && gap < 0.5f * ease->peak))
+		return FALSE;
+	if (!ease->braking && (1.5f * (ease->speed - ease->peak / 3.0f) > gap || ease->duration - ease->count <= 4))
+	{
+		ease->braking = TRUE;
+		ease->fall = MAX(ease->speed - SWORD_DASH_SLOW, SWORD_DASH_SLOW) * 0.25f;
+	}
+	if (ease->braking)
+		ease->speed = MAX(ease->speed - ease->fall, 0.0f);
+	else if (ease->count < 5)
+		ease->speed = MIN(ease->speed + ease->peak / 3.0f, ease->peak);
+	ease->count++;
+	if (ease->speed <= 0.001f)
+		return FALSE;
+	*step = MIN(ease->speed, gap);
+	return TRUE;
+}
+
+/* the updates the ease takes over GAP to a body that stands still */
+static long sword_ease_ticks(real gap, real contact)
+{
+	struct sword_ease ease;
+	real step;
+	long ticks = 0;
+
+	sword_ease_start(&ease, gap, contact);
+	while (ticks < SWORD_MAXIMUM_DASH_TICKS && sword_ease_step(&ease, gap, &step))
+	{
+		gap -= step;
+		ticks++;
+	}
+	return ticks;
+}
+
 /* (a Halo 3 level's gravity hammer swung at no one in its lunge's reach) how many updates sooner its blow comes */
 #define HAMMER_PLAIN_SWING_SOONER 2
 
@@ -244,6 +326,27 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	sword[slot].target = target;
 	sword[slot].lunged = TRUE;
 	dash_ticks = distance > SWORD_STRIKE_REACH ? (long)ceilf((distance - SWORD_STRIKE_REACH) / SWORD_DASH_STEP) : 0;
+	/* (Halo 2: the dash is the melee physics' ease over the gap between
+	the two bodies, level, with a sword's lunge's top speed - Kirk's Halo 2
+	decompilation, the biped's melee physics mode. HALO_H2_SWORD_DASH_OLD=1:
+	12 wu/s from the first update to a strike's reach, as before) */
+	sword[slot].eased = FALSE;
+	if (!h3_level_direct_loaded() && !HALO_ENV_ONCE("HALO_H2_SWORD_DASH_OLD"))
+	{
+		struct object_datum const *other = object_get(target);
+		real dx = other->object.position.x - unit->object.position.x, dy = other->object.position.y - unit->object.position.y;
+		real contact = sword_body_radius((struct object_datum const *)unit) + sword_body_radius(other);
+		real gap = sqrtf(dx * dx + dy * dy) - contact;
+
+		if (gap > 0.002f)
+		{
+			sword[slot].eased = TRUE;
+			sword_ease_start(&sword[slot].ease, gap, contact);
+			dash_ticks = sword_ease_ticks(gap, contact);
+		}
+		else
+			dash_ticks = 0;
+	}
 	/* (a Halo 3 level: the blow lands when the original's does. Its sword strikes 7 updates after the trigger out to
 	1.5 units and an update later for each half unit past that (8 at 2, 9 at 2.5, 10 at 2.6); its hammer 8 updates
 	after it out to 1.6 units and 9 at 1.7 and 1.8. This engine's swing strikes 7 and 6 updates after the trigger) */
@@ -322,6 +425,29 @@ void h2_sword_update(void)
 			normalize3d(&aim);
 			unit->unit.desired_aiming_vector = aim;
 			unit->unit.desired_facing_vector = aim;
+		}
+		if (sword[slot].eased)
+		{
+			real dx = to.i, dy = to.j, level = sqrtf(dx * dx + dy * dy), step;
+			boolean airborne = unit->object.type == _object_type_biped && TEST_FLAG(((struct biped_datum const *)unit)->biped.flags, _biped_airborne_bit);
+
+			if (level < 0.01f || !sword_ease_step(&sword[slot].ease, level - sword[slot].ease.contact, &step))
+			{
+				/* (over: stopped where it ended, on the ground) */
+				if (!airborne)
+					unit->object.translational_velocity.i = unit->object.translational_velocity.j = 0.0f;
+				sword[slot].dashing = FALSE;
+				continue;
+			}
+			/* (+ what the ground's braking takes off it this update on foot: 0.32 wu/s an update, as the plain
+			strike's lunge) */
+			unit->object.translational_velocity.i = dx / level * (step + (airborne ? 0.0f : SWORD_GROUND_BRAKING));
+			unit->object.translational_velocity.j = dy / level * (step + (airborne ? 0.0f : SWORD_GROUND_BRAKING));
+			SET_FLAG(unit->object.flags, _object_at_rest_bit, FALSE);
+			if (sword_logging())
+				platform_log("h2 sword %ld: dash update %d: %.3f wu (%.1f wu/s), %.2f wu between the bodies%s", (long)now,
+					(int)sword[slot].ease.count, step, step * 30.0f, level - sword[slot].ease.contact, sword[slot].ease.braking ? ", braking" : "");
+			continue;
 		}
 		if (d <= SWORD_STRIKE_REACH)
 		{
