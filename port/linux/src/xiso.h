@@ -23,4 +23,24 @@ thread */
 int xiso_extract_maps(const char *image_path, const char *destination, xiso_progress_proc progress, void *context,
 	char *error, int error_size);
 
+/* which game's disc an image is, by its maps folder: Halo's (ui.map),
+Halo 2's Xbox disc or Halo 3's Xbox 360 disc (shared.map and mainmenu.map
+of that game's kind, and for Halo 3 one of its own levels), or none */
+enum
+{
+	XISO_GAME_NONE = 0,
+	XISO_GAME_HALO = 1,
+	XISO_GAME_HALO2 = 2,
+	XISO_GAME_HALO3 = 3,
+};
+int xiso_game(const char *image_path);
+
+/* copies the image's folder of that name in its root, and every folder in
+it, to the destination folder (as <destination>.partial first, then
+renamed); refuses a destination that has files, an image that stops short
+of a file, and a drive without room. Nonzero on success, or 0 with the
+reason (for the player) in error. Called from any thread */
+int xiso_copy_folder(const char *image_path, const char *folder, const char *destination,
+	xiso_progress_proc progress, void *context, char *error, int error_size);
+
 #endif

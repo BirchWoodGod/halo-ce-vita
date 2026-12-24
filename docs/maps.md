@@ -91,6 +91,16 @@ each pick has its own folder in the data folder, beside `assets_halo`:
 
 Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in `assets_halo`.
 
+- **From your disc image.** On the setup screen's MAPS page, ADD MAPS FROM A
+  FILE takes a Halo 2 Xbox or Halo 3 Xbox 360 disc image (`.iso`, a whole
+  disc's or its game partition's) as well as Halo's. The game is told by the
+  image's `maps` folder, and that folder is copied whole, with the folders
+  in it (Halo 3's `info`, `images` and `fonts`), into `maps_halo2_xbox` or
+  `maps_halo3_xbox360`. The image is read where it is. A folder that already
+  has files is left as it is: move them aside first. Halo 3's maps are about
+  6 GB, and the copy needs that much free space. The pick shows Ready when
+  it's done.
+
 - **A `maps` folder inside works too.** Copy the disc's or MCC's `maps`
   folder whole into the pick's folder (`maps_halo3_xbox360/maps/shared.map`)
   and it's found.
@@ -151,7 +161,7 @@ Each pick's row in PLAY says what it has:
 
 | Row says | What it means |
 | --- | --- |
-| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo." |
+| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." |
 | bloodgulch.map needed | The files are here, but not Halo's `bloodgulch.map` (the Xbox's, Custom Edition's or MCC's): "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in assets_halo/maps, or Custom Edition's, or MCC's." |
 | Ready | It plays. A help line may say what the files lack, below. |
 

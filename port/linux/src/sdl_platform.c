@@ -1096,6 +1096,8 @@ enum
 	_data_halo_pc_disc = PLATFORM_IMPORT_HALO_PC_DISC,
 	_data_custom_edition_installer = PLATFORM_IMPORT_CE_INSTALLER,
 	_data_spv3 = PLATFORM_IMPORT_SPV3,
+	_data_halo2_disc = PLATFORM_IMPORT_HALO2_DISC,
+	_data_halo3_disc = PLATFORM_IMPORT_HALO3_DISC,
 };
 
 struct data_extraction
@@ -1148,6 +1150,19 @@ static void *data_extraction_thread(void *context)
 		succeeded = spv3_installer_install(extraction->image, extraction->destination, data_extraction_progress,
 			extraction, extraction->error, sizeof(extraction->error)) != 0;
 		break;
+	case _data_halo2_disc:
+	case _data_halo3_disc:
+	{
+		/* (the disc's maps folder whole, into the folder of its set beside
+		assets_halo: halo2_files.h) */
+		char folder[sizeof(extraction->destination) + 64];
+
+		snprintf(folder, sizeof(folder), "%s/%s", extraction->destination,
+			extraction->kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360);
+		succeeded = xiso_copy_folder(extraction->image, "maps", folder, data_extraction_progress, extraction,
+			extraction->error, sizeof(extraction->error)) != 0;
+		break;
+	}
 	default:
 		succeeded = xiso_extract_maps(extraction->image, extraction->destination, data_extraction_progress,
 			extraction, extraction->error, sizeof(extraction->error)) != 0;
@@ -1240,6 +1255,7 @@ static BOOL data_extract(int kind, const char *image, const char *destination, u
 {
 	const char *title = kind == _data_halo_pc_disc ? "Importing Halo PC maps..." :
 		kind == _data_custom_edition_installer ? "Importing Custom Edition maps..." :
+		kind == _data_halo2_disc ? "Importing Halo 2 maps..." : kind == _data_halo3_disc ? "Importing Halo 3 maps..." :
 		"Extracting the maps folder...";
 	SDL_Window *window;
 	SDL_Renderer *renderer = NULL;
@@ -1373,7 +1389,22 @@ system too, so it is looked for first) */
 int platform_import_kind(const char *path)
 {
 	if (xiso_is_image(path))
+	{
+#ifdef HALO_HALO2
+		/* (Halo 2's and Halo 3's discs, by their maps folder; any other
+		Xbox disc is Halo's, which says what it lacks) */
+		switch (xiso_game(path))
+		{
+		case XISO_GAME_HALO2:
+			return _data_halo2_disc;
+		case XISO_GAME_HALO3:
+			return _data_halo3_disc;
+		default:
+			break;
+		}
+#endif
 		return _data_xbox_disc;
+	}
 	if (ce_installer_is_installer(path))
 		return _data_custom_edition_installer;
 	if (pc_disc_is_image(path))
@@ -1563,6 +1594,20 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		{
 			platform_log("extracted the maps folder");
 			return TRUE;
+		}
+		if (kind == _data_halo2_disc || kind == _data_halo3_disc)
+		{
+			const char *folder = kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360;
+			char done[400];
+
+			platform_log("imported %llu MB of maps into %s/%s", written >> 20, destination, folder);
+			halo2_files_forget();
+			snprintf(done, sizeof(done), "The %s maps are in %s.%s", kind == _data_halo2_disc ? "Halo 2" : "Halo 3",
+				folder, data_has_xbox_maps(destination) ? "" : "\n\nNext, add the Xbox maps: choose Xbox disc image.");
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Chupathingy", done, NULL);
+			if (data_has_xbox_maps(destination))
+				return TRUE;
+			continue;
 		}
 		{
 			const char *folder = kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC : GAME_ASSETS_SHOWN_CE;
