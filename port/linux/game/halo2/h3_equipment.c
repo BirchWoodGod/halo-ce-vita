@@ -986,11 +986,15 @@ static void h3e_resolve(void)
 		}
 	}
 	/* a loaded damage effect an explosion borrows the rest of (its screen
-	shake, its materials): the widest of the level's */
+	shake, its materials): the widest of the level's frag grenade's that deals damage. (The widest of them all is
+	the kit's frag "shock wave", which deals none: its material modifiers are 0, so every equipment explosion - the
+	trip mine's, the power drainer's - stunned and pushed the units in reach and took nothing from them.
+	HALO_H3_EQUIPMENT_BLAST_DAMAGING=0: the widest whatever it deals, as before) */
 	{
 		struct tag_iterator tags;
 		long tag;
 		float widest = 0.0f;
+		boolean damaging = !h3e_setting_off("HALO_H3_EQUIPMENT_BLAST_DAMAGING");
 
 		tag_iterator_new(&tags, DAMAGE_EFFECT_DEFINITION_TAG);
 		while ((tag = tag_iterator_next(&tags)) != NONE)
@@ -998,6 +1002,9 @@ static void h3e_resolve(void)
 			struct damage_effect_definition *definition = damage_effect_definition_get(tag);
 			char const *name = tag_get_name(tag);
 
+			/* (and not the one a grenade stuck to a unit deals that unit) */
+			if (damaging && (!(definition->damage.damage_upper_bound > 0.0f) || (name && strstr(name, "attached"))))
+				continue;
 			if (definition->cutoff_radius > widest && name && strstr(name, "frag"))
 				widest = definition->cutoff_radius, h3e.base_damage_tag = tag;
 		}
@@ -1008,8 +1015,14 @@ static void h3e_resolve(void)
 				h3e.base_damage_tag = tag;
 		}
 	}
-	platform_log("h3 equipment: %d kinds, %d pickups in the level; explosions through %s", (int)h3e.kind_count, (int)h3e.pickup_count,
-		h3e.base_damage_tag != NONE ? tag_get_name(h3e.base_damage_tag) : "nothing (no damage effect loaded)");
+	platform_log("h3 equipment: %d kinds, %d pickups in the level; explosions through %s (damage %.1f, material modifiers %.2f %.2f %.2f %.2f)",
+		(int)h3e.kind_count, (int)h3e.pickup_count,
+		h3e.base_damage_tag != NONE ? tag_get_name(h3e.base_damage_tag) : "nothing (no damage effect loaded)",
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.damage_upper_bound : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[0] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[1] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[2] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[3] : 0.0f);
 }
 
 static long h3e_object_make(long definition, real_point3d const *position, real_vector3d const *forward, real_vector3d const *up)
@@ -2137,8 +2150,10 @@ static struct
 	boolean sent_known[H3E_NET_SLOTS];
 	short refresh_next;
 	long refresh_time;
-	/* (the host) each deployed slot's last: its number, whether it exploded, where */
+	/* (the host) each deployed slot's last: its number, whether it exploded, where (and, on a client, whether one
+	has ended there this level: a word of the host's about that number after it is stale) */
 	unsigned short ended_id[H3E_MAXIMUM_DEPLOYED];
+	boolean ended_known[H3E_MAXIMUM_DEPLOYED];
 	boolean ended_exploded[H3E_MAXIMUM_DEPLOYED];
 	real_point3d ended_at[H3E_MAXIMUM_DEPLOYED];
 	/* (a client) its host heard this level; the host's last word on each entry, and whether it is yet to be
@@ -2161,6 +2176,7 @@ static void h3e_net_reset(boolean told_too)
 		memset(&h3e_net, 0, sizeof(h3e_net));
 	memset(h3e_net.sent_known, 0, sizeof(h3e_net.sent_known));
 	memset(h3e_net.ended_id, 0, sizeof(h3e_net.ended_id));
+	memset(h3e_net.ended_known, 0, sizeof(h3e_net.ended_known));
 	memset(h3e_net.ended_exploded, 0, sizeof(h3e_net.ended_exploded));
 	memset(h3e_net.pickup_taken, 0, sizeof(h3e_net.pickup_taken));
 	for (i = 0; i < H3E_MAXIMUM_PICKUPS; i++)
@@ -2189,6 +2205,7 @@ static void h3e_net_ended(struct h3e_deployed const *d)
 	if (slot < 0 || slot >= H3E_MAXIMUM_DEPLOYED)
 		return;
 	h3e_net.ended_id[slot] = d->net_id;
+	h3e_net.ended_known[slot] = TRUE;
 	h3e_net.ended_exploded[slot] = d->exploded;
 	if (d->object_index != NONE && (object = object_try_and_get(d->object_index)) != NULL)
 		h3e_net.ended_at[slot] = object->object.position;
@@ -2564,6 +2581,11 @@ static void h3e_net_client_deployed(unsigned char const *entry)
 
 		/* (one this machine ended late, told once more before the host's end came) */
 		if (end > 0.0f && (float)age / (float)TICKS_PER_SECOND >= end)
+			return;
+		/* (one this machine has ended already - at its self destruct, as the host does - told once more by a refresh
+		the host sent before its end: made again, it stood a tick where the host's had been before it went, a
+		regenerator on Construct. HALO_H3_EQUIPMENT_STALE=0: made again, as before) */
+		if (!object && h3e_net.ended_known[entry[1]] && h3e_net.ended_id[entry[1]] == id && !h3e_setting_off("HALO_H3_EQUIPMENT_STALE"))
 			return;
 		facing.i = cosf(turn), facing.j = sinf(turn), facing.k = 0.0f;
 		velocity.i = h3e_net_get_real(entry + 32) * (float)TICKS_PER_SECOND;

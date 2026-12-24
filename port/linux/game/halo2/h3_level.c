@@ -464,6 +464,7 @@ struct bitmap
 	boolean convert;             /* made again: decoded, resized, encoded */
 	boolean x360_tiled;          /* (an Xbox 360 map's: its top level as the 360 tiles it, h3_x360.h) */
 	boolean x360_linear;         /* (and stored linear, not tiled) */
+	unsigned char x360_packed[2];  /* (and its top level packed with its smaller ones in one tile: its place, blocks x y) */
 	boolean generated;           /* made here (the sky's gradient) */
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
@@ -2243,6 +2244,23 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		boolean stored_linear = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 		unsigned long tiled = stored_linear ? h3x_linear_size((top_w + side - 1) / side, (top_h + side - 1) / side, block) :
 			h3x_tiled_extent((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+		/* (a small texture's - its shorter side 16 texels or less, with smaller levels -: the 360 packs its levels in one
+		tile, each at its own place - the top level beside the others, its own width (in blocks for a block format) to
+		the right where it is as tall as wide or taller, its own height down where it is wider. Read at the level's own
+		place before, 32 bytes of an 8 x 8 DXT1 - color_black came out grey-brown (0.20 0.18 0.10, alpha 0.33; MCC's 0 0 0
+		1), every such map so. The places are those of the 360's 16-pixel cube faces, h3_cube.inc's) */
+		unsigned char packed[2] = { 0, 0 };
+
+		if (!stored_linear && levels > 1 && (top_w <= 16 || top_h <= 16) && top_w >= 4 && top_h >= 4)
+		{
+			unsigned long bw = (top_w + side - 1) / side, bh = (top_h + side - 1) / side;
+
+			if (top_w > top_h)
+				packed[1] = (unsigned char)bh;
+			else
+				packed[0] = (unsigned char)bw;
+			tiled = h3x_tiled_extent(bw + packed[0], bh + packed[1], block);
+		}
 
 		if (top_w > limit || top_h > limit)
 			convert = TRUE;
@@ -2300,6 +2318,8 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		b->size = tiled;
 		b->x360_tiled = TRUE;
 		b->x360_linear = stored_linear;
+		b->x360_packed[0] = packed[0];
+		b->x360_packed[1] = packed[1];
 		b->convert = convert;
 		if (convert)
 		{
@@ -2558,11 +2578,14 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 				}
 				else if (format == 34)
 				{
-					/* (CTX1, the 360's two-channel normal map: two x y end
+					/* (CTX1, the 360's two-channel normal map: two end
 					points, a byte each, then two bits a texel - the end points
 					and the thirds between -; z made from x and y. Layout after
 					Xenia's texture conversion (BSD-3), on the word-swapped
-					bytes) */
+					bytes - each end point y then x: the same maps on MCC's
+					files (DXN, x then y) match it so, correlation 0.95 and 0.97
+					channel for channel (High Ground's rock_horiz_bump), -0.06
+					with x first as it was read, its relief lit from the side) */
 					unsigned char points[4][2];
 					unsigned long bits = (unsigned long)block[4] | ((unsigned long)block[5] << 8) | ((unsigned long)block[6] << 16) |
 						((unsigned long)block[7] << 24);
@@ -2570,10 +2593,10 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 
 					for (c = 0; c < 2; c++)
 					{
-						points[0][c] = block[c];
-						points[1][c] = block[2 + c];
-						points[2][c] = (unsigned char)((2 * block[c] + block[2 + c] + 1) / 3);
-						points[3][c] = (unsigned char)((block[c] + 2 * block[2 + c] + 1) / 3);
+						points[0][c] = block[1 - c];
+						points[1][c] = block[3 - c];
+						points[2][c] = (unsigned char)((2 * block[1 - c] + block[3 - c] + 1) / 3);
+						points[3][c] = (unsigned char)((block[1 - c] + 2 * block[3 - c] + 1) / 3);
 					}
 					for (i = 0; i < 16; i++)
 					{
@@ -14666,6 +14689,27 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 			fwrite(tiled, 1, b->size, f);
 			fclose(f);
 		}
+	}
+	/* (a packed small texture: the surface to its place's far corner untiled, its own blocks taken from it) */
+	if (!b->x360_linear && (b->x360_packed[0] || b->x360_packed[1]))
+	{
+		unsigned long bw = (b->width + side - 1) / side, bh = (b->height + side - 1) / side;
+		unsigned long sw = bw + b->x360_packed[0], sh = bh + b->x360_packed[1], y;
+		unsigned char *surface = malloc(sw * sh * block);
+
+		if (surface && h3x_untile(tiled, b->size, surface, sw, sh, block, block == 4 && side == 1 ? 4 : 2))
+		{
+			for (y = 0; y < bh; y++)
+				memcpy(p + y * bw * block, surface + ((y + b->x360_packed[1]) * sw + b->x360_packed[0]) * block, bw * block);
+			free(surface);
+			free(tiled);
+			return;
+		}
+		free(surface);
+		platform_log("h3 level: %s: its packed 360 tiles could not be untiled: black", b->path);
+		memset(p, 0, linear);
+		free(tiled);
+		return;
 	}
 	if (!(b->x360_linear ? h3x_unlinear : h3x_untile)(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side,
 		block, block == 4 && side == 1 ? 4 : 2))

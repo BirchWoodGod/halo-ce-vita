@@ -145,6 +145,7 @@ void h3fxt_function_read(struct h3_cache *cache, unsigned long address, struct h
 		}
 	}
 	f->present = TRUE;
+	f->little = !h3_cache_is_x360(cache);
 	f->type = bytes[0];
 	f->flags = bytes[1];
 	f->ranged = (bytes[1] & 1) != 0;
@@ -177,7 +178,7 @@ static unsigned int h3fxt_word(float const *s)
 	return u;
 }
 
-float h3fxt_curve(float const *s, long words, float x, long *used, float *split, long *segments, int *status)
+float h3fxt_curve(float const *s, long words, boolean little, float x, long *used, float *split, long *segments, int *status)
 {
 	long count, k, at = 1;
 	float value = 0.0f;
@@ -203,7 +204,10 @@ float h3fxt_curve(float const *s, long words, float x, long *used, float *split,
 			return value;
 		}
 		w = h3fxt_word(s + at);
-		kind = (w >> 24) & 0xFF ? (w >> 24) & 0xFF : w & 0xFF;
+		/* (its first byte: read as the top byte unless that was 0, MCC's padding - 0xCD - was taken for the kind and every
+		curve of MCC's files counted bad: its value 1 - a particle's fade over its life held at full, Narrows' man cannon's
+		smoke and glow drawn as bright squares, a contrail's colour and width kept to their ends) */
+		kind = little ? w & 0xFF : (w >> 24) & 0xFF;
 		end = s[at + 1];
 		at += 2;
 		if (k == 0 && count > 1)
@@ -261,10 +265,10 @@ float h3fxt_fraction(struct h3fxt_function const *f, float const *inputs, long i
 		case 1:
 			return basic;
 		case 8:
-			a = h3fxt_curve(f->words, f->word_count, x, &used, &split, &segments, &status);
+			a = h3fxt_curve(f->words, f->word_count, f->little, x, &used, &split, &segments, &status);
 			if (f->ranged && used < f->word_count)
 			{
-				b = h3fxt_curve(f->words + used, f->word_count - used, x, &more, &split, &segments, &status);
+				b = h3fxt_curve(f->words + used, f->word_count - used, f->little, x, &more, &split, &segments, &status);
 				a += (b - a) * r;
 			}
 			return (rules & H3FXT_RULE_UNCLAMPED) ? a : h3fxt_clamp01(a);
@@ -275,7 +279,8 @@ float h3fxt_fraction(struct h3fxt_function const *f, float const *inputs, long i
 
 			if (f->word_count < 5)
 				return 0.0f;
-			kind = (h3fxt_word(f->words) >> 24) & 0xFF;
+			/* (its first byte, as a curve's kind: MCC's padding read as the kind made every periodic one noise) */
+			kind = f->little ? h3fxt_word(f->words) & 0xFF : (h3fxt_word(f->words) >> 24) & 0xFF;
 			if (kind == 0)
 				v = 1.0f;
 			else if (kind == 1)

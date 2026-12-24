@@ -1285,6 +1285,23 @@ static void variant_name(wchar_t *out, long size)
 		global_variant.human_readable_game_description[k]; k++)
 		out[k] = global_variant.human_readable_game_description[k];
 	out[k] = 0;
+	/* (by the name Halo 3's lobby gives the game type: Juggernaut is an Oddball variant with no name of its own - it
+	read "Oddball" -, and Assault is this engine's Bomb, whose stock variant is named so) */
+	{
+		char const *h3_gametypes_variant_name(struct game_variant const *variant);
+		char const *played = h3_gametypes_variant_name(&global_variant);
+		static wchar_t const bomb[] = L"Bomb";
+
+		if (played && !strcmp(played, "juggernaut") && !k)
+		{
+			wide_from_ascii(out, size, "Juggernaut");
+			k = 1;
+		}
+#ifdef HALO_GAME_BROWSER
+		else if (engine == game_engine_bomb && !memcmp(out, bomb, sizeof(bomb)))
+			wide_from_ascii(out, size, "Assault");
+#endif
+	}
 	if (!k)
 		wide_from_ascii(out, size, engine > 0 && engine < (long)NUMBEROF(names) ? names[engine] : "");
 }
