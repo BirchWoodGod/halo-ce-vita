@@ -494,6 +494,61 @@ static int halo2_mode_wanted(void)
 #endif
 	return halo2_mode_is_id(config_string("game.pack_menus"));
 }
+
+/* the maps folder (d:\maps) a Halo 2 or Halo 3 pick plays with, made empty
+when the data root has none: the game's cache stops with "no valid map
+directory exists" without one (cache_files.c), though neither mode reads
+Halo's maps from it. Made where it is not there only: an existing folder is
+left as it is. FALSE when it isn't there and can't be made (a data root
+that can't be written to), folder saying where */
+static BOOL title_maps_folder_make(int title, char *where, size_t where_size)
+{
+	struct posix_file_information information;
+	char folder[1100], *slash;
+
+	platform_translate_path("d:\\maps", folder, sizeof(folder));
+	if (where && where_size)
+		snprintf(where, where_size, "%s", folder);
+	if (posix_stat(folder, &information) == 0)
+		return TRUE;
+	if ((slash = strrchr(folder, '/')) && slash > folder)
+	{
+		*slash = 0;
+		if (posix_stat(folder, &information) != 0)
+			posix_make_directory(folder);
+		*slash = '/';
+	}
+	if (posix_make_directory(folder) != 0 && posix_stat(folder, &information) != 0)
+	{
+		platform_log("maps folder: %s could not be made: Halo %d mode needs it, even empty", folder, title);
+		return FALSE;
+	}
+	platform_log("maps folder: %s made, empty (Halo %d mode needs none of its maps but the kit's)", folder, title);
+	return TRUE;
+}
+
+/* once the run's pick is final - after the setup screen, where it may be
+picked; title switching, --mode and HALO_PACK_MENUS start the game again
+with it set, data_check_maps -, a Halo 2 or Halo 3 pick's maps folder made
+(title_maps_folder_make). Halo: Combat Evolved's picks need the Xbox maps
+there, the setup screen's MAPS says so: none made for them. One that can't
+be made is said plainly, rather than the cache's halt */
+static void title_maps_folder_ready(void)
+{
+	char folder[1100], message[1400];
+	int title = halo2_mode_is_id(config_string("game.pack_menus"));
+
+	if (!title || title_maps_folder_make(title, folder, sizeof(folder)))
+		return;
+	snprintf(message, sizeof(message),
+		"Chupathingy can't make the folder %s. Halo %d needs it there, even empty.\n\n"
+		"Make that folder, or let Chupathingy write to its game folder, then start it again.",
+		folder, title);
+	platform_log("maps folder: quitting: %s", message);
+	if (!platform_run_is_quiet())
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", message, NULL);
+	exit(EXIT_FAILURE);
+}
 #endif
 
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
@@ -542,23 +597,9 @@ static void data_check_maps(void)
 
 		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
 		{
-			/* (no maps folder at all - a data root with only Halo 2's or Halo 3's files -: an empty one made,
-			as the game's cache stops with "no valid map directory exists" without it, cache_files.c. Made where
-			it is not there only: an existing folder is left as it is) */
-			{
-				char folder[1100], *slash;
-
-				platform_translate_path("d:\\maps", folder, sizeof(folder));
-				if ((slash = strrchr(folder, '/')) && slash > folder)
-				{
-					*slash = 0;
-					posix_make_directory(folder);
-					*slash = '/';
-				}
-				if (posix_make_directory(folder) == 0)
-					platform_log("maps folder: %s made, empty (Halo %d mode needs none of its maps but the kit's)",
-						folder, title);
-			}
+			/* (no maps folder at all - a data root with only Halo 2's or Halo 3's files -: an empty one made.
+			One that can't be made is said once the pick is final: title_maps_folder_ready) */
+			title_maps_folder_make(title, NULL, 0);
 			if (halo2_files_kit_source())
 			{
 				platform_log("maps folder: %s is not the Xbox maps, but Halo %d mode doesn't need them", maps.maps_folder,
@@ -2936,6 +2977,10 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	{
 		platform_event_thread = SDL_GetCurrentThreadID();
 		platform_log("renderer: vulkan (the window is made; the backend starts with the device)");
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+		title_maps_folder_ready();
+#endif
 #ifdef HALO_ARK
 		platform_ark_game_logged();
 #endif
@@ -2951,6 +2996,10 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #ifdef HALO_LAUNCHER
 		/* (the launcher starts bgfx itself to draw: xgpu_bgfx_launcher_frame) */
 		launcher_at_start();
+#endif
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+		title_maps_folder_ready();
 #endif
 #ifdef HALO_ARK
 		platform_ark_game_logged();
@@ -3078,6 +3127,10 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	/* the launcher, before the game draws or loads anything, when it was
 	asked for (--setup, a key held, the maps not right) */
 	launcher_at_start();
+#endif
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+	/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+	title_maps_folder_ready();
 #endif
 #ifdef HALO_ARK
 	platform_ark_game_logged();

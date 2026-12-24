@@ -255,3 +255,28 @@ def test_quit_goes_back_to_the_game_picker():
     setup = read(ROOT / "port" / "linux" / "game" / "menu_functions.c")
     opened = setup[setup.index("boolean pc_menu_setup_open(void)\n{"):]
     assert "return launcher_restart_to_setup() != 0;" in opened[:opened.index("\n}\n")]
+
+
+def test_a_pick_made_in_the_setup_screen_gets_its_maps_folder():
+    # (a Halo 2 or Halo 3 pick plays with an empty maps folder where the data
+    # root has none, else the cache halts with "no valid map directory
+    # exists": made once the pick is final, after the setup screen on every
+    # renderer's path, not only when the pick was set before it - #3684)
+    platform = read(ROOT / "port" / "linux" / "src" / "sdl_platform.c")
+    video = platform[platform.index("BOOL platform_video_initialize(unsigned long width, unsigned long height)\n{"):]
+    video = video[:video.index("\n}\n")]
+    returns = video.count("platform_ark_game_logged();")
+    assert returns == 3
+    assert video.count("title_maps_folder_ready();") == returns
+    for at in [m.start() for m in re.finditer(r"launcher_at_start\(\);", video)]:
+        assert video.index("title_maps_folder_ready();", at) < video.index("return TRUE;", at)
+    ready = platform[platform.index("static void title_maps_folder_ready(void)\n{"):]
+    ready = ready[:ready.index("\n}\n")]
+    # (by the pick as set now, game.pack_menus, and only for Halo 2's and
+    # Halo 3's: Halo's own picks still need the Xbox maps there)
+    assert 'halo2_mode_is_id(config_string("game.pack_menus"))' in ready
+    assert "if (!title || title_maps_folder_make(" in ready
+    # (one that can't be made said plainly, not the cache's halt)
+    assert "SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR" in ready and "exit(EXIT_FAILURE);" in ready
+    check = platform[platform.index("static void data_check_maps(void)\n{"):]
+    assert "title_maps_folder_make(title, NULL, 0);" in check[:check.index("\n}\n")]
