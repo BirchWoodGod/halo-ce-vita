@@ -4128,7 +4128,24 @@ memo_taken:
 			}
 		}
 		if (!source)
+		{
+			/* (a stage whose texture the decoder did not make samples zeros:
+			a level's texture pass then multiplies its surfaces to black.
+			The first ones are logged) */
+			if (!command->immediate)
+			{
+				static unsigned long logged;
+
+				if (logged++ < 16)
+				{
+					xgpu_texture_describe(header[3], header[4], &description);
+					platform_log("black stage: texture %08lx format %02lx %lux%lu levels %lu (cube %d) not decoded (stage %d)",
+						(unsigned long)header[1], (unsigned long)description.format, description.width, description.height,
+						description.levels, (int)description.cube_map, stage);
+				}
+			}
 			continue;
+		}
 		if (description.levels <= 1)
 			state[2] = D3DTEXF_NONE;
 		/* a chained target samples the levels the game declares now, and
