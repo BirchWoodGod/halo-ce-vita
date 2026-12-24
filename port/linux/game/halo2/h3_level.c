@@ -3203,7 +3203,7 @@ H3_ALIGN static boolean image_encode(unsigned char *rgba, unsigned long w, unsig
 			break;
 		levels++;
 	}
-	*out = malloc(total);
+	*out = h2_heap_scratch_malloc(total);
 	if (!*out)
 		return FALSE;
 	for (mw = w, mh = h; ; )
@@ -14345,9 +14345,9 @@ H3_ALIGN static unsigned char *bump_p8_make(unsigned char const *rgba, unsigned 
 		if (lw == 1 && lh == 1)
 			break;
 	}
-	out = malloc(total);
-	normals = malloc(w * h * 3 * sizeof(float));
-	next = malloc(w * h * 3 * sizeof(float));
+	out = h2_heap_scratch_malloc(total);
+	normals = h2_heap_scratch_malloc(w * h * 3 * sizeof(float));
+	next = h2_heap_scratch_malloc(w * h * 3 * sizeof(float));
 	if (!out || !normals || !next)
 	{
 		free(out);
@@ -14498,8 +14498,8 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 	}
 	if (b->convert)
 	{
-		unsigned char *rgba = malloc((unsigned long)b->width * b->height * 4);
-		unsigned char *resized = malloc((unsigned long)b->made_width * b->made_height * 4);
+		unsigned char *rgba = h2_heap_scratch_malloc((unsigned long)b->width * b->height * 4);
+		unsigned char *resized = h2_heap_scratch_malloc((unsigned long)b->made_width * b->made_height * 4);
 		unsigned long made_size;
 		unsigned short format, mipmaps;
 
@@ -14773,7 +14773,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 
 				for (lw = b->made_width; lw >= 16 && levels < 4; lw /= 2, levels++)
 					total += lw * lw * 4;
-				made = malloc(total);
+				made = h2_heap_scratch_malloc(total);
 				if (made && b->made_width == b->made_height)
 				{
 					for (i = 0; i < n; i++)
@@ -14868,7 +14868,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 		unsigned long bpp = b->format == 10 || b->format == 11 ? 4 : b->format == 3 || b->format == 6 ||
 			b->format == 8 || b->format == 9 ? 2 : 1;
 		unsigned long w = b->width, h = b->height, x, y, m = w < h ? w : h;
-		unsigned char *swizzled = got < w * h * bpp ? NULL : malloc(w * h * bpp);
+		unsigned char *swizzled = got < w * h * bpp ? NULL : h2_heap_scratch_malloc(w * h * bpp);
 
 		if (swizzled)
 		{
@@ -31273,6 +31273,13 @@ done:
 	free(soso_shader);
 	free(build);
 	result->heap_peak = heap_peak - heap_base;
+#ifdef HALO_WINDOW_TRANSLATED
+	{
+		void h2_heap_census(char const *why);
+
+		h2_heap_census("the make's end");
+	}
+#endif
 	platform_log("h3 level: memory: the build's heap peak about %lu KB (the samples' most less the %lu KB before)",
 		(heap_peak - heap_base) / 1024, heap_base / 1024);
 	platform_log("h3 level: %s: the make's ms: read %.0f (the pages' reads %.0f, of them the bitmaps' pixels made %.0f; the made albedos "

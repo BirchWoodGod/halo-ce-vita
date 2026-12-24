@@ -502,6 +502,23 @@ void *debug_malloc(
 		}
 	}
 
+#ifdef HALO_CONSOLE_WINDOW_LOW
+	/* port: (HALO_HEAP_LOG=n, as xbox_heap.c's: each block of n KB or more,
+	and the line that asked) */
+	{
+		static long log_from = -1;
+
+		if (log_from < 0)
+			log_from = getenv("HALO_HEAP_LOG") ? atol(getenv("HALO_HEAP_LOG")) * 1024 : 0;
+		if (log_from > 0 && size >= (unsigned long)log_from)
+		{
+			void platform_log(char const *format, ...);
+
+			platform_log("debug_malloc: %lu KB at %p for %s:%ld", (unsigned long)(size >> 10), pointer, file ? file : "?", line);
+		}
+	}
+#endif
+
 #ifdef HALO_XBOX_CONSOLE
 	/* port: the console's large allocations, and any that fails, in
 	debug.txt (port/xbox/src/xbox_memory.c): what a 64 MB console runs out

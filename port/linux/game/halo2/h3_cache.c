@@ -1531,7 +1531,7 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 			/* stored: each read where it is */
 			for (i = first; i < last && ok; i++)
 			{
-				if (!sorted[i]->out && !(sorted[i]->out = malloc(sorted[i]->size + 1)))
+				if (!sorted[i]->out && !(sorted[i]->out = h2_heap_scratch_malloc(sorted[i]->size + 1)))
 				{
 					why_set(why, why_size, "out of memory");
 					ok = FALSE;
@@ -1724,7 +1724,7 @@ H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, uns
 		a->points = grown;
 		a->capacity = capacity;
 	}
-	window = malloc(size ? size : 1);
+	window = h2_heap_scratch_malloc(size ? size : 1);
 	if (!window)
 		return;
 	/* (the circle holds the output's last H3_ACCESS_WINDOW bytes, the

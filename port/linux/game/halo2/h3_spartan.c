@@ -432,7 +432,7 @@ from two end points and the thirds between, z made from them, as the level's rea
 Before, such a sheet could not be read on the 360's files and its distortion emitters were left out) */
 	if (format == H3_FORMAT_CTX1)
 	{
-		if (mip_bytes(format, w, h) > size || !(out = malloc(w * h * 4)))
+		if (mip_bytes(format, w, h) > size || !(out = h2_heap_scratch_malloc(w * h * 4)))
 			return NULL;
 		for (y = 0; y < bh; y++)
 		{
@@ -468,7 +468,7 @@ Before, such a sheet could not be read on the 360's files and its distortion emi
 	{
 		unsigned long n = w * h, i;
 
-		if (mip_bytes(format, w, h) > size || !(out = malloc(n * 4)))
+		if (mip_bytes(format, w, h) > size || !(out = h2_heap_scratch_malloc(n * 4)))
 			return NULL;
 		for (i = 0; i < n; i++)
 		{
@@ -503,7 +503,7 @@ Before, such a sheet could not be read on the 360's files and its distortion emi
 	}
 	/* (block formats alone: mip_bytes sizes V8U8 by the texel, this reads blocks) */
 	if ((format != 14 && format != 15 && format != 16 && format != H3_FORMAT_DXN && !single) ||
-		mip_bytes(format, w, h) == 0 || mip_bytes(format, w, h) > size || !(out = malloc(w * h * 4)))
+		mip_bytes(format, w, h) == 0 || mip_bytes(format, w, h) > size || !(out = h2_heap_scratch_malloc(w * h * 4)))
 	{
 		return NULL;
 	}
@@ -1599,7 +1599,7 @@ H3_ALIGN static short argb_bitmap_make(struct h3_spartan *spartan, char const *n
 
 	for (s = side; s >= 4; s /= 2)
 		size += s * s * 4, levels++;
-	if (spartan->bitmap_count >= H3_SPARTAN_MAXIMUM_BITMAPS || !(out = malloc(size)))
+	if (spartan->bitmap_count >= H3_SPARTAN_MAXIMUM_BITMAPS || !(out = h2_heap_scratch_malloc(size)))
 	{
 		free(rgba);
 		return NONE;

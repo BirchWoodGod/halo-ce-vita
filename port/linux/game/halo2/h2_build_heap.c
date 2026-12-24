@@ -1623,6 +1623,110 @@ void *h2_build_heap_realloc(void *pointer, size_t size)
 	return realloc(pointer, size);
 }
 
+#ifdef HALO_VITA
+/* (the Vita whose Xbox addresses are a window of its memory: no heap of the
+build's own - what the builder makes is linked by its address - but the
+blocks of their own are the system's all the same: what a level keeps to be
+read as its file, outside the window) */
+void *vita_host_block_alloc(const char *name, unsigned long size, int *uid);
+void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *uid);
+void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid);
+void vita_host_block_free(int uid);
+unsigned long vita_host_free_user_bytes(void);
+
+enum { WINDOW_BLOCKS_MAXIMUM = 512, WINDOW_BLOCKS_SPARE_MB = 4, WINDOW_BLOCKS_PAGE = 4096 };
+static struct
+{
+	pthread_mutex_t lock;
+	struct { void *base; int uid; } blocks[WINDOW_BLOCKS_MAXIMUM];
+} window_blocks = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (kind 0 user RAM - never its last WINDOW_BLOCKS_SPARE_MB -, 1 contiguous
+main memory, 2 video memory) */
+static void *window_block_alloc_kind(char const *name, unsigned long size, int kind)
+{
+	unsigned long bytes = (size + WINDOW_BLOCKS_PAGE - 1) & ~(unsigned long)(WINDOW_BLOCKS_PAGE - 1);
+	void *base = NULL;
+	int uid = -1, k;
+
+	if (!bytes)
+		bytes = WINDOW_BLOCKS_PAGE;
+	if (kind == 0 && vita_host_free_user_bytes() < bytes + WINDOW_BLOCKS_SPARE_MB * 1024UL * 1024UL)
+		return NULL;
+	pthread_mutex_lock(&window_blocks.lock);
+	for (k = 0; k < WINDOW_BLOCKS_MAXIMUM && window_blocks.blocks[k].base; k++)
+		;
+	if (k < WINDOW_BLOCKS_MAXIMUM)
+	{
+		base = kind == 0 ? vita_host_block_alloc(name, bytes, &uid) : kind == 1 ? vita_host_phycont_block_alloc(name, bytes, &uid) :
+			vita_host_cdram_block_alloc(name, bytes, &uid);
+		if (base)
+		{
+			window_blocks.blocks[k].base = base;
+			window_blocks.blocks[k].uid = uid;
+		}
+	}
+	pthread_mutex_unlock(&window_blocks.lock);
+	return base;
+}
+
+void *h2_user_block_alloc(unsigned long size)
+{
+	return window_block_alloc_kind("halo_h2_cache_pieces", size, 0);
+}
+
+void *h2_user_block_alloc_named(char const *name, unsigned long size)
+{
+	return window_block_alloc_kind(name, size, 0);
+}
+
+void *h2_phycont_block_alloc_named(char const *name, unsigned long size)
+{
+	return window_block_alloc_kind(name, size, 1);
+}
+
+void *h2_video_block_alloc_named(char const *name, unsigned long size)
+{
+	return window_block_alloc_kind(name, size, 2);
+}
+
+void *h2_any_block_alloc_named(char const *name, unsigned long size, int *where)
+{
+	int kind;
+
+	for (kind = 0; kind < 3; kind++)
+	{
+		void *base = window_block_alloc_kind(name, size, kind);
+
+		if (base)
+		{
+			if (where)
+				*where = kind;
+			return base;
+		}
+	}
+	return NULL;
+}
+
+int h2_user_block_free(void *data)
+{
+	int k, found = 0;
+
+	if (!data)
+		return 0;
+	pthread_mutex_lock(&window_blocks.lock);
+	for (k = 0; k < WINDOW_BLOCKS_MAXIMUM && window_blocks.blocks[k].base != data; k++)
+		;
+	if (k < WINDOW_BLOCKS_MAXIMUM)
+	{
+		vita_host_block_free(window_blocks.blocks[k].uid);
+		window_blocks.blocks[k].base = NULL;
+		found = 1;
+	}
+	pthread_mutex_unlock(&window_blocks.lock);
+	return found;
+}
+#else
 void *h2_user_block_alloc(unsigned long size)
 {
 	(void)size;
@@ -1663,6 +1767,8 @@ int h2_user_block_free(void *data)
 	(void)data;
 	return 0;
 }
+
+#endif
 
 void *h2_build_heap_keep(void *pointer)
 {

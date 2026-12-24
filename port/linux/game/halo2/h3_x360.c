@@ -445,7 +445,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	/* (the output a little larger than the input: MCC's structures are) */
 	t.out_budget = h3x_output_budget(tags_size);
 	t.out_capacity = tags_size + tags_size / 4 + (1UL << 20);
-	t.out = calloc(1, t.out_capacity);
+	t.out = h2_heap_scratch_calloc(1, t.out_capacity);
 	if (!t.out)
 		goto no_memory;
 	t.out_size = 16;

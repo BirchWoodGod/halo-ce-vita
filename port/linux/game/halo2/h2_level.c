@@ -30027,6 +30027,13 @@ done:
 
 		platform_heap_census_log("h2 level build end");
 	}
+#ifdef HALO_WINDOW_TRANSLATED
+	{
+		void h2_heap_census(char const *why);
+
+		h2_heap_census("the make's end");
+	}
+#endif
 	platform_log("h2 level: memory: the build's heap peak about %lu KB (the samples' most less the %lu KB before); "
 		"memory window %lu KB at most (%lu KB still held)", (heap_peak - heap_base) / 1024, heap_base / 1024,
 		bytes_window_peak / 1024, bytes_window_in_use / 1024);

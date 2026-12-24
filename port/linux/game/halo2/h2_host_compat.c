@@ -566,6 +566,174 @@ static size_t h2_heap_chunk_sizes[H2_HEAP_CHUNKS_MAXIMUM];
 static int h2_heap_chunk_count;
 static size_t h2_heap_in_use, h2_heap_peak, h2_heap_large_in_use;
 
+/* ---------- (HALO_HEAP_LOG=n) who holds the heap's blocks of n KB or more:
+each one's size and the address that asked, listed when the heap first
+runs out and when a level's make ends (h2_heap_census) */
+enum { H2_HEAP_CENSUS_MAXIMUM = 512 };
+static struct
+{
+	void *pointer;
+	size_t size;
+	void *asker;
+} h2_heap_census_blocks[H2_HEAP_CENSUS_MAXIMUM];
+static long h2_heap_census_from = -1;
+
+/* (HALO_HEAP_CENSUS_ALL=1, with HALO_HEAP_LOG) every block, whatever its
+size, in a table by its address: the census then adds the bytes each asker
+holds and lists the largest holders */
+enum { H2_HEAP_CENSUS_ALL_SLOTS = 1 << 19 };
+static struct h2_heap_census_slot
+{
+	void *pointer; /* (NULL: never used; 1: let go) */
+	unsigned int size;
+	void *asker;
+} *h2_heap_census_all;
+static int h2_heap_census_all_asked;
+
+static unsigned int h2_heap_census_slot(void const *pointer)
+{
+	return (unsigned int)(((uintptr_t)pointer >> 3) * 2654435761U) >> 13;
+}
+
+static void h2_heap_census_note(void *pointer, size_t size, void *asker)
+{
+	int k;
+
+	if (h2_heap_census_from < 0)
+		h2_heap_census_from = getenv("HALO_HEAP_LOG") ? atol(getenv("HALO_HEAP_LOG")) * 1024 : 0;
+	if (pointer && h2_heap_census_from > 0)
+	{
+		pthread_mutex_lock(&h2_heap_lock);
+		if (!h2_heap_census_all_asked)
+		{
+			h2_heap_census_all_asked = 1;
+			if (getenv("HALO_HEAP_CENSUS_ALL") && atoi(getenv("HALO_HEAP_CENSUS_ALL")))
+				h2_heap_census_all = (calloc)(H2_HEAP_CENSUS_ALL_SLOTS, sizeof(*h2_heap_census_all));
+		}
+		if (h2_heap_census_all)
+		{
+			unsigned int slot = h2_heap_census_slot(pointer), tries;
+
+			for (tries = 0; tries < H2_HEAP_CENSUS_ALL_SLOTS; tries++, slot = (slot + 1) & (H2_HEAP_CENSUS_ALL_SLOTS - 1))
+			{
+				if ((uintptr_t)h2_heap_census_all[slot].pointer <= 1)
+				{
+					h2_heap_census_all[slot].pointer = pointer;
+					h2_heap_census_all[slot].size = (unsigned int)size;
+					h2_heap_census_all[slot].asker = asker;
+					break;
+				}
+			}
+		}
+		pthread_mutex_unlock(&h2_heap_lock);
+	}
+	if (!pointer || !h2_heap_census_from || size < (size_t)h2_heap_census_from)
+		return;
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; k < H2_HEAP_CENSUS_MAXIMUM && h2_heap_census_blocks[k].pointer; k++)
+		;
+	if (k < H2_HEAP_CENSUS_MAXIMUM)
+	{
+		h2_heap_census_blocks[k].pointer = pointer;
+		h2_heap_census_blocks[k].size = size;
+		h2_heap_census_blocks[k].asker = asker;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+}
+
+/* (the lock held) */
+static void h2_heap_census_forget(void *pointer)
+{
+	int k;
+
+	if (h2_heap_census_from <= 0)
+		return;
+	for (k = 0; k < H2_HEAP_CENSUS_MAXIMUM; k++)
+		if (h2_heap_census_blocks[k].pointer == pointer)
+			h2_heap_census_blocks[k].pointer = NULL;
+	if (h2_heap_census_all)
+	{
+		unsigned int slot = h2_heap_census_slot(pointer), tries;
+
+		for (tries = 0; tries < H2_HEAP_CENSUS_ALL_SLOTS && h2_heap_census_all[slot].pointer;
+			tries++, slot = (slot + 1) & (H2_HEAP_CENSUS_ALL_SLOTS - 1))
+		{
+			if (h2_heap_census_all[slot].pointer == pointer)
+			{
+				h2_heap_census_all[slot].pointer = (void *)1;
+				break;
+			}
+		}
+	}
+}
+
+static int h2_heap_in_window(void const *pointer);
+
+void h2_heap_census(char const *why)
+{
+	size_t total = 0;
+	int k, count = 0;
+
+	if (h2_heap_census_from <= 0)
+		return;
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; k < H2_HEAP_CENSUS_MAXIMUM; k++)
+	{
+		if (h2_heap_census_blocks[k].pointer)
+		{
+			platform_log("halo2: heap census (%s): %lu KB at %p (%s) for %p", why,
+				(unsigned long)(h2_heap_census_blocks[k].size >> 10), h2_heap_census_blocks[k].pointer,
+				h2_heap_in_window(h2_heap_census_blocks[k].pointer) ? "window" : "outside", h2_heap_census_blocks[k].asker);
+			total += h2_heap_census_blocks[k].size;
+			count++;
+		}
+	}
+	if (h2_heap_census_all)
+	{
+		enum { ASKERS = 1024, LISTED = 40 };
+		static struct { void *asker; size_t window, outside; unsigned int count; } askers[ASKERS];
+		unsigned int slot, used = 0, n, listed;
+
+		memset(askers, 0, sizeof(askers));
+		for (slot = 0; slot < H2_HEAP_CENSUS_ALL_SLOTS; slot++)
+		{
+			struct h2_heap_census_slot const *block = &h2_heap_census_all[slot];
+
+			if ((uintptr_t)block->pointer <= 1)
+				continue;
+			for (n = 0; n < used && askers[n].asker != block->asker; n++)
+				;
+			if (n == ASKERS)
+				continue;
+			if (n == used)
+				askers[used++].asker = block->asker;
+			if (h2_heap_in_window(block->pointer))
+				askers[n].window += block->size;
+			else
+				askers[n].outside += block->size;
+			askers[n].count++;
+		}
+		for (listed = 0; listed < LISTED; listed++)
+		{
+			unsigned int best = 0;
+
+			for (n = 1; n < used; n++)
+				if (askers[n].window + askers[n].outside > askers[best].window + askers[best].outside)
+					best = n;
+			if (!used || !(askers[best].window + askers[best].outside))
+				break;
+			platform_log("halo2: heap holders (%s): %lu KB in the window, %lu KB outside, %u blocks for %p", why,
+				(unsigned long)(askers[best].window >> 10), (unsigned long)(askers[best].outside >> 10), askers[best].count,
+				askers[best].asker);
+			askers[best].window = askers[best].outside = 0;
+		}
+	}
+	platform_log("halo2: heap census (%s): %d blocks of %ld KB or more hold %lu KB; the chunks' %lu KB in use, %lu KB in "
+		"blocks of the game's heap's own, %lu KB at most", why, count, h2_heap_census_from >> 10, (unsigned long)(total >> 10),
+		(unsigned long)(h2_heap_in_use >> 10), (unsigned long)(h2_heap_large_in_use >> 10), (unsigned long)(h2_heap_peak >> 10));
+	pthread_mutex_unlock(&h2_heap_lock);
+}
+
 #ifdef HALO_VITA
 /* ---------- the Vita: a block of 1 MB or more the window has no room for
 is a memory block of its own, of video memory (CDRAM, which the game leaves
@@ -578,7 +746,7 @@ void vita_host_block_free(int uid);
 void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *uid);
 void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid);
 
-enum { H2_HEAP_OUTSIDE_MAXIMUM = 64, H2_HEAP_OUTSIDE_MINIMUM = 1024 * 1024 };
+enum { H2_HEAP_OUTSIDE_MAXIMUM = 256, H2_HEAP_OUTSIDE_MINIMUM = 1024 * 1024 };
 static struct
 {
 	void *base;
@@ -626,6 +794,101 @@ static void *h2_heap_outside_take(size_t size)
 	}
 	pthread_mutex_unlock(&h2_heap_lock);
 	return base;
+}
+#endif
+
+#ifdef HALO_VITA
+/* ---------- the Vita: a make's scratch (h2_heap_scratch_malloc) under
+4 MB comes from TLSF over 8 MB memory blocks outside the window, made as
+they fill and given back together when the last piece of scratch is freed */
+enum { H2_HEAP_SCRATCH_POOL = 8 * 1024 * 1024, H2_HEAP_SCRATCH_POOLS = 24, H2_HEAP_SCRATCH_LARGEST = 4 * 1024 * 1024 };
+static struct
+{
+	tlsf_t tlsf;
+	void *pools[H2_HEAP_SCRATCH_POOLS];
+	int uids[H2_HEAP_SCRATCH_POOLS];
+	int count;
+	size_t in_use, peak;
+	unsigned long blocks;
+} h2_heap_scratch;
+
+/* (the lock held) */
+static int h2_heap_scratch_owns(void const *pointer)
+{
+	int k;
+
+	for (k = 0; k < h2_heap_scratch.count; k++)
+		if ((unsigned char const *)pointer >= (unsigned char const *)h2_heap_scratch.pools[k] &&
+			(unsigned char const *)pointer < (unsigned char const *)h2_heap_scratch.pools[k] + H2_HEAP_SCRATCH_POOL)
+			return 1;
+	return 0;
+}
+
+static void *h2_heap_scratch_take(size_t size)
+{
+	void *pointer = NULL;
+
+	if (!size)
+		size = 1;
+	if (size > H2_HEAP_SCRATCH_LARGEST)
+		return NULL;
+	pthread_mutex_lock(&h2_heap_lock);
+	if (h2_heap_scratch.tlsf)
+		pointer = tlsf_malloc(h2_heap_scratch.tlsf, size);
+	if (!pointer && h2_heap_scratch.count < H2_HEAP_SCRATCH_POOLS)
+	{
+		int uid = -1;
+		void *pool = vita_host_cdram_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
+
+		if (!pool)
+			pool = vita_host_phycont_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
+		if (!pool)
+			pool = vita_host_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
+		if (pool)
+		{
+			if (!h2_heap_scratch.tlsf)
+				h2_heap_scratch.tlsf = tlsf_create_with_pool(pool, H2_HEAP_SCRATCH_POOL);
+			else if (!tlsf_add_pool(h2_heap_scratch.tlsf, pool, H2_HEAP_SCRATCH_POOL))
+			{
+				vita_host_block_free(uid);
+				pool = NULL;
+			}
+			if (pool && h2_heap_scratch.tlsf)
+			{
+				h2_heap_scratch.pools[h2_heap_scratch.count] = pool;
+				h2_heap_scratch.uids[h2_heap_scratch.count++] = uid;
+				pointer = tlsf_malloc(h2_heap_scratch.tlsf, size);
+			}
+		}
+	}
+	if (pointer)
+	{
+		h2_heap_scratch.in_use += tlsf_block_size(pointer);
+		h2_heap_scratch.blocks++;
+		if (h2_heap_scratch.in_use > h2_heap_scratch.peak)
+			h2_heap_scratch.peak = h2_heap_scratch.in_use;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	return pointer;
+}
+
+/* (the lock held) */
+static void h2_heap_scratch_give(void *pointer)
+{
+	h2_heap_scratch.in_use -= tlsf_block_size(pointer);
+	tlsf_free(h2_heap_scratch.tlsf, pointer);
+	if (!--h2_heap_scratch.blocks)
+	{
+		int k;
+
+		platform_log("halo2: the scratch outside the window given back: %d blocks of 8 MB, %lu KB of them in use at most",
+			h2_heap_scratch.count, (unsigned long)(h2_heap_scratch.peak >> 10));
+		for (k = 0; k < h2_heap_scratch.count; k++)
+			vita_host_block_free(h2_heap_scratch.uids[k]);
+		h2_heap_scratch.count = 0;
+		h2_heap_scratch.tlsf = NULL;
+		h2_heap_scratch.in_use = 0;
+	}
 }
 #endif
 
@@ -693,9 +956,23 @@ static int h2_heap_grow(void)
 	return 1;
 }
 
-static void *h2_heap_take(size_t alignment, size_t size)
+/* (chunks_only: nothing of the game's heap's own - the caller asks the
+memory outside the window before that) */
+static void *h2_heap_take_from(size_t alignment, size_t size, int chunks_only)
 {
 	void *pointer = NULL;
+#ifdef HALO_VITA
+	/* (the Vita: the first chunk is the heap's all, HALO_H2_HEAP_GROW=1 as
+	before - a chunk more, and a block of the game's heap's own once freed,
+	are the game's heap's for good, and the level's own load after the make
+	found no 5 MB left in it) */
+	static int grows = -1;
+
+	if (grows < 0)
+		grows = getenv("HALO_H2_HEAP_GROW") && atoi(getenv("HALO_H2_HEAP_GROW")) != 0;
+#else
+	enum { grows = 1 };
+#endif
 
 	if (!size)
 		size = 1;
@@ -708,9 +985,14 @@ static void *h2_heap_take(size_t alignment, size_t size)
 			break;
 		}
 	}
-	while ((!h2_heap_chunk_count || size <= H2_HEAP_LARGEST_IN_CHUNK) && h2_heap_grow());
+	while ((!h2_heap_chunk_count || (grows && size <= H2_HEAP_LARGEST_IN_CHUNK)) && h2_heap_grow());
 	if (pointer)
 		h2_heap_in_use += tlsf_block_size(pointer);
+	else if (chunks_only)
+	{
+		pthread_mutex_unlock(&h2_heap_lock);
+		return NULL;
+	}
 	else if (alignment <= 16 && (pointer = xbox_heap_try_allocate(size)) != NULL)
 		h2_heap_large_in_use += xbox_heap_capacity(pointer);
 	if (h2_heap_in_use + h2_heap_large_in_use > h2_heap_peak)
@@ -728,9 +1010,30 @@ static void *h2_heap_take(size_t alignment, size_t size)
 	return pointer;
 }
 
-void *h2_heap_malloc(size_t size)
+static void *h2_heap_take(size_t alignment, size_t size)
 {
-	void *pointer = h2_heap_take(0, size);
+	return h2_heap_take_from(alignment, size, 0);
+}
+
+static void *h2_heap_malloc_for(size_t size, void *asker)
+{
+	void *pointer = NULL;
+
+#ifdef HALO_VITA
+	/* (a block of 1 MB or more the chunks have no room for: outside the
+	window before the game's heap's own, which never gives it back) */
+	if (size >= H2_HEAP_OUTSIDE_MINIMUM)
+	{
+		if (!(pointer = h2_heap_take_from(0, size, 1)))
+			pointer = h2_heap_outside_take(size);
+		if (pointer)
+		{
+			h2_heap_census_note(pointer, size, asker);
+			return pointer;
+		}
+	}
+#endif
+	pointer = h2_heap_take(0, size);
 
 	if (!pointer)
 	{
@@ -742,27 +1045,67 @@ void *h2_heap_malloc(size_t size)
 			platform_log("halo2: the heap is full (%lu KB in use, %lu KB asked): the C library's from here, which a "
 				"32-bit field cannot hold", (unsigned long)((h2_heap_in_use + h2_heap_large_in_use) >> 10),
 				(unsigned long)(size >> 10));
+			h2_heap_census("the heap full");
 		}
 #ifdef HALO_VITA
 		if (!(pointer = h2_heap_outside_take(size)))
 #endif
 		pointer = malloc(size);
 	}
+	h2_heap_census_note(pointer, size, asker);
 	return pointer;
 }
 
-void *h2_heap_aligned_alloc(size_t alignment, size_t size)
+__attribute__((noinline)) void *h2_heap_malloc(size_t size)
 {
-	return h2_heap_take(alignment, size);
+	return h2_heap_malloc_for(size, __builtin_return_address(0));
 }
 
-void *h2_heap_calloc(size_t count, size_t size)
+__attribute__((noinline)) void *h2_heap_aligned_alloc(size_t alignment, size_t size)
+{
+	void *pointer = h2_heap_take(alignment, size);
+
+	h2_heap_census_note(pointer, size, __builtin_return_address(0));
+	return pointer;
+}
+
+__attribute__((noinline)) void *h2_heap_calloc(size_t count, size_t size)
 {
 	void *pointer;
 
 	if (size && count > ((size_t)-1) / size)
 		return NULL;
-	if ((pointer = h2_heap_malloc(count * size)) != NULL)
+	if ((pointer = h2_heap_malloc_for(count * size, __builtin_return_address(0))) != NULL)
+		memset(pointer, 0, count * size);
+	return pointer;
+}
+
+/* (h2_heap.h) a make's scratch: outside the window first on the Vita
+(HALO_H2_HEAP_SCRATCH_OUTSIDE=0: the heap's, as before) */
+__attribute__((noinline)) void *h2_heap_scratch_malloc(size_t size)
+{
+#ifdef HALO_VITA
+	static int outside = -1;
+	void *pointer;
+
+	if (outside < 0)
+		outside = !getenv("HALO_H2_HEAP_SCRATCH_OUTSIDE") || atoi(getenv("HALO_H2_HEAP_SCRATCH_OUTSIDE")) != 0;
+	if (outside && ((pointer = h2_heap_scratch_take(size)) != NULL || (pointer = h2_heap_outside_take(size)) != NULL))
+	{
+		h2_heap_census_note(pointer, size, __builtin_return_address(0));
+		return pointer;
+	}
+#endif
+	return h2_heap_malloc_for(size, __builtin_return_address(0));
+}
+
+__attribute__((noinline)) void *h2_heap_scratch_calloc(size_t count, size_t size)
+{
+	void *pointer;
+
+	if (size && count > ((size_t)-1) / size)
+		return NULL;
+	if ((pointer = h2_heap_scratch_malloc(count * size)) != NULL)
 		memset(pointer, 0, count * size);
 	return pointer;
 }
@@ -782,6 +1125,11 @@ static int h2_heap_kind(void *pointer, size_t *had)
 		return 2;
 	}
 #ifdef HALO_VITA
+	if (h2_heap_scratch_owns(pointer))
+	{
+		*had = tlsf_block_size(pointer);
+		return 4;
+	}
 	{
 		int k = h2_heap_outside_find(pointer);
 
@@ -804,6 +1152,7 @@ void h2_heap_free(void *pointer)
 	if (!pointer)
 		return;
 	pthread_mutex_lock(&h2_heap_lock);
+	h2_heap_census_forget(pointer);
 	kind = h2_heap_kind(pointer, &had);
 	if (kind == 1)
 	{
@@ -823,6 +1172,8 @@ void h2_heap_free(void *pointer)
 		h2_heap_outside[k].base = NULL;
 		h2_heap_outside_in_use -= had;
 	}
+	else if (kind == 4)
+		h2_heap_scratch_give(pointer);
 #endif
 	pthread_mutex_unlock(&h2_heap_lock);
 	if (kind == 2)
@@ -831,14 +1182,14 @@ void h2_heap_free(void *pointer)
 		free(pointer);
 }
 
-void *h2_heap_realloc(void *pointer, size_t size)
+__attribute__((noinline)) void *h2_heap_realloc(void *pointer, size_t size)
 {
 	void *moved;
 	size_t had;
 	int kind;
 
 	if (!pointer)
-		return h2_heap_malloc(size);
+		return h2_heap_malloc_for(size, __builtin_return_address(0));
 	if (!size)
 	{
 		h2_heap_free(pointer);
@@ -851,7 +1202,8 @@ void *h2_heap_realloc(void *pointer, size_t size)
 		return realloc(pointer, size); /* (the C library's block stays the C library's) */
 	if (size <= had)
 		return pointer;
-	if (!(moved = h2_heap_malloc(size)))
+	/* (a block outside the window - a make's scratch - grows outside it) */
+	if (!(moved = kind >= 3 ? h2_heap_scratch_malloc(size) : h2_heap_malloc_for(size, __builtin_return_address(0))))
 		return NULL;
 	memcpy(moved, pointer, had < size ? had : size);
 	h2_heap_free(pointer);
@@ -1001,6 +1353,16 @@ void *h2_heap_calloc(size_t count, size_t size)
 	if ((pointer = h2_heap_malloc(count * size)) != NULL)
 		memset(pointer, 0, count * size);
 	return pointer;
+}
+
+void *h2_heap_scratch_malloc(size_t size)
+{
+	return h2_heap_malloc(size);
+}
+
+void *h2_heap_scratch_calloc(size_t count, size_t size)
+{
+	return h2_heap_calloc(count, size);
 }
 
 void h2_heap_free(void *pointer)
