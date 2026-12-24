@@ -375,6 +375,22 @@ boolean h2_cache_tag_replace(
 again in MCC's (HALO_H2_XBOX_TRANSLATE=0: not) */
 void h2_xbox_tags_translate(
 	struct h2_cache *cache);
+/* (port, MCC's) the tag at index's address in this map, 0 where the map
+lists it without its data (a shared map has it) or an Xbox map */
+unsigned long h2_cache_tag_own_address(
+	struct h2_cache const *cache,
+	long index);
+/* (port, MCC's: h2_xbox_values_apply) the word at address, in this map's
+own tags, read as bits (little-endian) from now on; FALSE if not MCC's, not
+this map's, or the table is full */
+boolean h2_cache_value_set(
+	struct h2_cache *cache,
+	unsigned long address,
+	unsigned long bits);
+/* (h2_xbox_tags.c) an MCC map's gameplay values that differ from the Xbox
+map's read as the Xbox's (HALO_H2_MCC_VALUES=1: MCC's own) */
+void h2_xbox_values_apply(
+	struct h2_cache *cache);
 
 void h2_cache_io_read_noted(
 	unsigned long bytes,
