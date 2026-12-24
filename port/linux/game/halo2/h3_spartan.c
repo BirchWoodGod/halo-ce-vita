@@ -4469,10 +4469,20 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 							unsigned char red[16][4], green[16][4];
 							unsigned long t;
 
-							/* (a distortion map's: unsigned, 0x80 no offset - read
-							signed, its still middle came out a full offset) */
-							dxt_alpha(b, red);
-							dxt_alpha(b + 8, green);
+							/* (a distortion map's: unsigned on the 360's files, 0x80 no offset - read
+							signed, its still middle came out a full offset -; signed on MCC's, 0 no offset,
+							made unsigned - read unsigned, Narrows' man cannon shimmer and every distortion
+							ring were near full offsets everywhere, bright squares where they drew) */
+							if (h3_cache_is_x360(cache))
+							{
+								dxt_alpha(b, red);
+								dxt_alpha(b + 8, green);
+							}
+							else
+							{
+								dxn_channel(b, red);
+								dxn_channel(b + 8, green);
+							}
 							for (t = 0; t < 16; t++)
 							{
 								unsigned long px = bx * 4 + (t & 3), py = by * 4 + (t >> 2);
