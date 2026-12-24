@@ -1,0 +1,265 @@
+/*
+H2_BOTS.C
+
+port: what the multiplayer bots (mpbots.c) do differently on a Halo 2 level.
+
+Halo 2's multiplayer levels are built over drops no player survives
+(Lockout hangs over a chasm, Ascension and Colossus over open air), in floors
+one over another, and much of their walls, railings and floor trims is
+instanced geometry, which this engine places as scenery objects. The bots
+were written for Halo CE's levels; on these:
+
+- A bot off its path - strafing in a fight, backing off, getting unstuck,
+  or walking straight on from where a path ended short of its goal - walked
+  off the level. On Lockout most of the bots' deaths were falls, and a flag
+  or a bomb seldom reached the other base. h2_bots_footing looks for ground
+  the way the bot is about to walk and turns it, or stops it, when there is
+  none; h2_bots_jump_lands does the same for a jump.
+- A path that failed once (another bot standing in the way is enough) made
+  the bots learn the scenery about them to be in the way, and close the
+  walkable surfaces beside it to their searches for the rest of the map
+  (mpbots_paths_learn: right for Halo CE's scenery, a blast door across a
+  canyon). A railing or a pane beside a walkway closed the walkway, the
+  searches ended short of it, and no drop or jump was planned across, as
+  the regions still joined it. h2_bots_level_piece names the level's own
+  pieces, which are left out of that.
+- The searches' smoothing made one straight step of a way that turns
+  between two floors, and the bot walked into the wall under its goal's
+  floor, searched again, and walked back. h2_bots_walk_blocked walks a step
+  along the ground; the bots join the search's own steps by it instead.
+- A drop taken as a shortcut is weighed by the straight line from its
+  landing, which says nothing of the floors between: a bot under its goal's
+  floor walked back up and dropped again. h2_bots_shortcut_no_gain compares
+  the walks before and after, and such a drop is left a while.
+- A tall drop walked off at a run carried the bot past its landing, a ledge
+  over the chasm. h2_bots_drop_pace slows it at the edge; h2_bots_hop_fell
+  tells a jump or drop that ended off the level, which is then closed.
+
+Every function here answers for a Halo 2 level alone (h2_rules_level).
+*/
+
+#include "cseries.h"
+#include "game/game_engine.h"
+#include "game/players.h"
+#include "math/real_math.h"
+#include "memory/data.h"
+#include "objects/objects.h"
+#include "physics/collisions.h"
+#include "tag_files/tag_groups.h"
+
+#include "h2_bots.h"
+#include "h2_rules.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------- constants */
+
+#define H2_BOTS_PI 3.14159265f
+/* a biped's chest over its feet, where the way ahead is looked along */
+#define H2_BOTS_CHEST_HEIGHT 0.4f
+/* how far ahead of a bot the ground is looked for: a few ticks' walk */
+#define H2_BOTS_FOOTING_AHEAD 0.6f
+/* how far below its feet ground still counts: a step or a low ledge it
+walks off and back up; a drop beyond is the path's to plan (ai_nav.c's
+drops), not a strafe's */
+#define H2_BOTS_FOOTING_DROP 1.5f
+/* a jump's reach and how high it clears (a biped jumps a little over a
+unit: ai_nav.c measures 1.14 on Lockout), and the steps its reach is looked
+along: no jump with the ground ending within it */
+#define H2_BOTS_JUMP_REACH 2.1f
+#define H2_BOTS_JUMP_HEIGHT 1.0f
+#define H2_BOTS_JUMP_STEPS 3
+/* the steepest ground that counts (its normal's height): a biped slides
+down anything steeper */
+#define H2_BOTS_GROUND_NORMAL 0.64f
+
+/* a path's step walked along the ground: the places looked at, how far up
+the ground may step between two of them and how far down */
+#define H2_BOTS_WALK_STEP 0.5f
+#define H2_BOTS_WALK_RISE 0.9f
+#define H2_BOTS_WALK_FALL 1.3f
+
+/* a drop tall enough that a walk's speed off its edge carries a biped past
+its landing (ai_nav.c lands it under a unit beyond the edge), the pace it
+is walked off at instead, and how far under a landing a bot is off the level */
+#define H2_BOTS_TALL_DROP 1.5f
+#define H2_BOTS_DROP_PACE 0.4f
+#define H2_BOTS_FELL_UNDER 3.0f
+
+/* ---------- code */
+
+boolean h2_bots_level_piece(long object_index)
+{
+	struct object_datum *object;
+	char const *name;
+
+	if (!h2_rules_level())
+		return FALSE;
+	object = object_try_and_get(object_index);
+	name = object ? tag_get_name(object->definition_index) : NULL;
+	return name && !strncmp(name, "h2\\instances\\", 13);
+}
+
+boolean h2_bots_shortcut_no_gain(real walk_before, real walk_after)
+{
+	/* (a shortcut is taken for 70% of the walk at most) */
+	return h2_rules_level() && walk_after > walk_before * 0.8f;
+}
+
+boolean h2_bots_shortcut_left(long ticks)
+{
+	return h2_rules_level() && ticks < TICKS_PER_SECOND * 120;
+}
+
+boolean h2_bots_walk_blocked(long unit_index, real_point3d const *from, real_point3d const *to)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit);
+	real dx = to->x - from->x, dy = to->y - from->y;
+	real length = (real)sqrt(dx * dx + dy * dy);
+	long parts = (long)(length / H2_BOTS_WALK_STEP) + 1, part;
+	real_point3d place = *from;
+
+	if (!h2_rules_level() || length < H2_BOTS_WALK_STEP * 2.0f)
+		return FALSE;
+	for (part = 1; part <= parts; part++)
+	{
+		struct collision_result collision;
+		real_point3d next, knee = place, above;
+		real_vector3d along, down = { 0.0f, 0.0f, -(H2_BOTS_WALK_RISE + H2_BOTS_WALK_FALL) };
+
+		next.x = from->x + dx * (real)part / (real)parts;
+		next.y = from->y + dy * (real)part / (real)parts;
+		next.z = place.z;
+		/* (the ground under the next place: none within a step up and a
+		low ledge down, the line runs off this floor) */
+		above = next;
+		above.z += H2_BOTS_WALK_RISE;
+		if (!collision_test_vector(flags, &above, &down, unit_index, &collision))
+			return TRUE;
+		if (collision.type == _collision_result_object && !h2_bots_level_piece(collision.object_index))
+			next.z = place.z;
+		else
+			next.z = collision.point.z;
+		/* (and nothing of the level between the two at knee height: a wall,
+		a railing, a pane) */
+		knee.z += H2_BOTS_CHEST_HEIGHT;
+		along.i = next.x - place.x;
+		along.j = next.y - place.y;
+		along.k = next.z - place.z;
+		if (collision_test_vector(flags, &knee, &along, unit_index, &collision) &&
+			(collision.type != _collision_result_object || h2_bots_level_piece(collision.object_index)) &&
+			collision.plane.n.k < H2_BOTS_GROUND_NORMAL)
+		{
+			return TRUE;
+		}
+		place = next;
+	}
+	/* (and it ends on the floor the step is on) */
+	return fabs(place.z - to->z) > H2_BOTS_WALK_FALL;
+}
+
+real h2_bots_drop_pace(real_point3d const *position, real_point3d const *edge, real_point3d const *landing)
+{
+	real dx, dy;
+
+	if (!h2_rules_level() || edge->z - landing->z < H2_BOTS_TALL_DROP)
+		return 1.0f;
+	/* (in the air: on to the landing, and still over it) */
+	if (position->z < edge->z - 0.3f)
+	{
+		dx = landing->x - position->x;
+		dy = landing->y - position->y;
+		return dx * dx + dy * dy < 0.25f * 0.25f ? 0.0f : 1.0f;
+	}
+	dx = edge->x - position->x;
+	dy = edge->y - position->y;
+	return dx * dx + dy * dy < 0.7f * 0.7f ? H2_BOTS_DROP_PACE : 1.0f;
+}
+
+boolean h2_bots_hop_fell(real_point3d const *came_out, real_point3d const *landing)
+{
+	return h2_rules_level() && came_out->z < landing->z - H2_BOTS_FELL_UNDER;
+}
+
+/* whether a bot walking `direction` from `position` has ground under it
+`distance` on: a wall before that is ground enough (it walks no further),
+else something to stand on within H2_BOTS_FOOTING_DROP below its feet */
+static boolean h2_bots_ground_ahead(long unit_index, real_point3d const *position, real direction, real distance)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit);
+	struct collision_result collision;
+	real_point3d chest = *position, ahead;
+	real_vector3d along = { (real)cos(direction) * distance, (real)sin(direction) * distance, 0.0f };
+	real_vector3d down = { 0.0f, 0.0f, -(H2_BOTS_CHEST_HEIGHT + H2_BOTS_FOOTING_DROP) };
+
+	chest.z += H2_BOTS_CHEST_HEIGHT;
+	if (collision_test_vector(flags, &chest, &along, unit_index, &collision))
+		return TRUE;
+	ahead.x = chest.x + along.i;
+	ahead.y = chest.y + along.j;
+	ahead.z = chest.z;
+	return collision_test_vector(flags, &ahead, &down, unit_index, &collision) &&
+		collision.plane.n.k >= H2_BOTS_GROUND_NORMAL;
+}
+
+short h2_bots_footing(long unit_index, real_point3d const *position, real *direction)
+{
+	/* (the ways tried in turn: a little off the one wanted first, then
+	across, then back) */
+	static real const turns[] = { 0.25f, -0.25f, 0.5f, -0.5f, 0.75f, -0.75f, 1.0f };
+	long turn;
+
+	if (!h2_rules_level() || h2_bots_ground_ahead(unit_index, position, *direction, H2_BOTS_FOOTING_AHEAD))
+		return 0;
+	for (turn = 0; turn < (long)NUMBEROF(turns); turn++)
+	{
+		real turned = *direction + turns[turn] * H2_BOTS_PI;
+
+		if (h2_bots_ground_ahead(unit_index, position, turned, H2_BOTS_FOOTING_AHEAD))
+		{
+			*direction = turned;
+			return 1;
+		}
+	}
+	return 2;
+}
+
+boolean h2_bots_jump_lands(long unit_index, real_point3d const *position, real direction)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit);
+	real_vector3d down = { 0.0f, 0.0f, -(H2_BOTS_JUMP_HEIGHT + H2_BOTS_FOOTING_DROP) };
+	long step;
+
+	if (!h2_rules_level())
+		return TRUE;
+	/* (a jump clears a railing a walk stops at: the ground looked for at
+	each step of its reach, from over the railing's height, until a wall
+	too tall to clear ends the reach) */
+	for (step = 1; step <= H2_BOTS_JUMP_STEPS; step++)
+	{
+		real distance = H2_BOTS_JUMP_REACH * (real)step / (real)H2_BOTS_JUMP_STEPS;
+		real_vector3d along = { (real)cos(direction) * distance, (real)sin(direction) * distance, 0.0f };
+		struct collision_result collision;
+		real_point3d high = *position, over;
+
+		high.z += H2_BOTS_JUMP_HEIGHT;
+		if (collision_test_vector(flags, &high, &along, unit_index, &collision))
+			return TRUE;
+		over.x = high.x + along.i;
+		over.y = high.y + along.j;
+		over.z = high.z;
+		if (!collision_test_vector(flags, &over, &down, unit_index, &collision) ||
+			collision.plane.n.k < H2_BOTS_GROUND_NORMAL)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}

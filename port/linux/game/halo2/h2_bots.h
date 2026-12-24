@@ -1,0 +1,52 @@
+/*
+H2_BOTS.H
+
+port: what the multiplayer bots (mpbots.c) do differently on a Halo 2 level
+(h2_bots.c). Every call here answers FALSE, or leaves its arguments alone,
+on a level that is not Halo 2's, so the bots of the other games play as
+before.
+*/
+
+#ifndef __H2_BOTS_H
+#define __H2_BOTS_H
+#pragma once
+
+#include "math/real_math.h"
+
+/* an object is a piece of a Halo 2 level's own geometry (its instanced
+geometry, which this engine places as scenery): the bots' searches never
+learn it to be in the way */
+boolean h2_bots_level_piece(long object_index);
+
+/* a bot on foot about to walk `direction` (radians) off its path: 0 when
+there is ground to walk onto that way; 1 when there is none and *direction
+was turned to a way that has ground; 2 when no way about it has any (it
+stands) */
+short h2_bots_footing(long unit_index, real_point3d const *position, real *direction);
+/* a bot on foot about to jump as it walks `direction`, on its path or off
+it: whether the ground goes on as far as the jump carries it (a jump clears
+the railing that stops a walk) */
+boolean h2_bots_jump_lands(long unit_index, real_point3d const *position, real direction);
+
+/* a bot took a jump or drop as a shortcut with `walk_before` to walk to its
+goal, and from the landing has `walk_after`: whether that left it no nearer */
+boolean h2_bots_shortcut_no_gain(real walk_before, real walk_after);
+/* ... and whether such a hop, found so `ticks` ago, is still left alone */
+boolean h2_bots_shortcut_left(long ticks);
+
+/* a step of a bot's path, from one place straight to the next: whether a
+biped cannot walk it - the ground ends or steps too far along it, the level
+stands in it, or it ends on another floor. The searches' smoothing makes
+one straight step of a way that turns between floors; the caller then joins
+the search's own steps by this */
+boolean h2_bots_walk_blocked(long unit_index, real_point3d const *from, real_point3d const *to);
+
+/* a bot at `position` walking off a drop's `edge` to its `landing`: how fast
+(1 as it walks; less off a tall drop's edge, whose landing a walk's speed
+carries it past, and 0 in the air over the landing) */
+real h2_bots_drop_pace(real_point3d const *position, real_point3d const *edge, real_point3d const *landing);
+/* a bot's jump or drop ended at `came_out`: whether that is off the level,
+far under its `landing` */
+boolean h2_bots_hop_fell(real_point3d const *came_out, real_point3d const *landing);
+
+#endif
