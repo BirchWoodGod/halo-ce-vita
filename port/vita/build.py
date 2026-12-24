@@ -117,7 +117,9 @@ ABI_FLAGS = [
 # contiguous memory: a 32 MB tag cache (Lockout's tags and structure BSP
 # are 21 MB), the 16 MB game state, the 22 MB texture cache and 26 MB for
 # the vertex and index buffers, sounds and decals - what the 128 MB layout
-# leaves them with its 64 MB tag cache.
+# leaves them with its 64 MB tag cache. The host's files get
+# HALO_VITA_SMALL_BUFFERS: 16 MB of frame rings and shader patcher in place
+# of 46 (host/vita_gxm.c).
 HALO2_DEVICE_WINDOW = {
     "low": "0x7B800000U",
     "high": "0x86000000U",
@@ -912,7 +914,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         add(source, "vita_cc", musl_math)
 
     # ---------- the Vita side, with the SDK's ABI
-    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [
+    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
+                           (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) else []) + [
         version_define,
         f"'-DVITA_TITLE_ID=\"{title_id}\"'",
         f"'-DVITA_DATA_DIRECTORY=\"{data_directory}\"'",

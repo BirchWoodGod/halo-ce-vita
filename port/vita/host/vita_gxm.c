@@ -71,10 +71,19 @@ start-up, in KB (buffer_sizes_configure): HALO_GXM_RING_KB,
 HALO_GXM_WORKER_RING_KB, HALO_GXM_PATCHER_KB, HALO_GXM_PATCHER_USSE_KB. A
 frame's most of each ring is in the 300-frame line (ring, worker ring); a
 ring that fills says so and drops what asked. */
+#ifdef HALO_VITA_SMALL_BUFFERS
+/* (build.py's --vita-halo2-device: 16 MB. Lockout on the device fills
+357 KB of a frame ring, 16 KB of a worker ring and 13 KB of the patcher) */
+#define RING_SIZE_DEFAULT (2 * 1024 * 1024)
+#define WORKER_RING_SIZE_DEFAULT (1024 * 1024)
+#define PATCHER_BUFFER_SIZE_DEFAULT (2 * 1024 * 1024)
+#define PATCHER_USSE_SIZE_DEFAULT (1024 * 1024)
+#else
 #define RING_SIZE_DEFAULT (6 * 1024 * 1024)
 #define WORKER_RING_SIZE_DEFAULT (2 * 1024 * 1024)
 #define PATCHER_BUFFER_SIZE_DEFAULT (6 * 1024 * 1024)
 #define PATCHER_USSE_SIZE_DEFAULT (4 * 1024 * 1024)
+#endif
 static unsigned int ring_size = RING_SIZE_DEFAULT, worker_ring_size = WORKER_RING_SIZE_DEFAULT;
 static unsigned int patcher_buffer_size = PATCHER_BUFFER_SIZE_DEFAULT, patcher_usse_size = PATCHER_USSE_SIZE_DEFAULT;
 static unsigned int worker_ring_offset_peak;
@@ -814,8 +823,8 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 
 /* ---------- memory */
 
-/* (the sizes above) env.txt's, each from 256 KB up to its default's four
-times; logged when any is not the default */
+/* (the sizes above) env.txt's, each from 256 KB up to 32 MB; logged when
+any is set */
 static void buffer_sizes_configure(void)
 {
 	static const struct { const char *name; unsigned int *size; } settings[] = {
@@ -828,7 +837,7 @@ static void buffer_sizes_configure(void)
 		const char *setting = getenv(settings[index].name);
 		long kilobytes = setting ? atol(setting) : 0;
 
-		if (kilobytes >= 256 && (unsigned long)kilobytes * 1024 <= *settings[index].size * 4UL)
+		if (kilobytes >= 256 && kilobytes <= 32 * 1024)
 		{
 			*settings[index].size = (unsigned int)kilobytes * 1024;
 			changed = 1;
