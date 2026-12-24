@@ -64,10 +64,25 @@ first asks for it (vgxm_display_buffering) */
 #define DISPLAY_BUFFER_COUNT 3
 #define DISPLAY_BUFFERS_AT_START 2
 #define RING_COUNT 4
-#define RING_SIZE (6 * 1024 * 1024)
-#define WORKER_RING_SIZE (2 * 1024 * 1024)
-#define PATCHER_BUFFER_SIZE (6 * 1024 * 1024)
-#define PATCHER_USSE_SIZE (4 * 1024 * 1024)
+/* the per-frame rings' and the shader patcher's sizes, all user RAM held
+for the whole run (RING_COUNT of each ring; a patcher buffer and two USSE
+blocks): 46 MB with these. A build with less to spare sets smaller ones at
+start-up, in KB (buffer_sizes_configure): HALO_GXM_RING_KB,
+HALO_GXM_WORKER_RING_KB, HALO_GXM_PATCHER_KB, HALO_GXM_PATCHER_USSE_KB. A
+frame's most of each ring is in the 300-frame line (ring, worker ring); a
+ring that fills says so and drops what asked. */
+#define RING_SIZE_DEFAULT (6 * 1024 * 1024)
+#define WORKER_RING_SIZE_DEFAULT (2 * 1024 * 1024)
+#define PATCHER_BUFFER_SIZE_DEFAULT (6 * 1024 * 1024)
+#define PATCHER_USSE_SIZE_DEFAULT (4 * 1024 * 1024)
+static unsigned int ring_size = RING_SIZE_DEFAULT, worker_ring_size = WORKER_RING_SIZE_DEFAULT;
+static unsigned int patcher_buffer_size = PATCHER_BUFFER_SIZE_DEFAULT, patcher_usse_size = PATCHER_USSE_SIZE_DEFAULT;
+static unsigned int worker_ring_offset_peak;
+static void buffer_sizes_configure(void);
+#define RING_SIZE ring_size
+#define WORKER_RING_SIZE worker_ring_size
+#define PATCHER_BUFFER_SIZE patcher_buffer_size
+#define PATCHER_USSE_SIZE patcher_usse_size
 /* (Warthog) the data folder of this build (port/vita/build.py), never Halo CE
 Vita's: its shader cache and its retired copies are this app's alone */
 #define SHADER_PARENT VITA_DATA_DIRECTORY
@@ -715,6 +730,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 	gxm.back_buffer = 0;
 	gxm.front_buffer = DISPLAY_BUFFERS_AT_START - 1;
 
+	buffer_sizes_configure();
 	/* the shader patcher */
 	if (!block_allocate(&gxm.patcher_buffer, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, PATCHER_BUFFER_SIZE, 1, "patcher") ||
 		!block_allocate(&gxm.patcher_vertex_usse, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, PATCHER_USSE_SIZE, 0, "patcher vertex usse") ||
@@ -798,6 +814,31 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 
 /* ---------- memory */
 
+/* (the sizes above) env.txt's, each from 256 KB up to its default's four
+times; logged when any is not the default */
+static void buffer_sizes_configure(void)
+{
+	static const struct { const char *name; unsigned int *size; } settings[] = {
+		{ "HALO_GXM_RING_KB", &ring_size }, { "HALO_GXM_WORKER_RING_KB", &worker_ring_size },
+		{ "HALO_GXM_PATCHER_KB", &patcher_buffer_size }, { "HALO_GXM_PATCHER_USSE_KB", &patcher_usse_size } };
+	unsigned int index, changed = 0;
+
+	for (index = 0; index < sizeof(settings) / sizeof(settings[0]); index++)
+	{
+		const char *setting = getenv(settings[index].name);
+		long kilobytes = setting ? atol(setting) : 0;
+
+		if (kilobytes >= 256 && (unsigned long)kilobytes * 1024 <= *settings[index].size * 4UL)
+		{
+			*settings[index].size = (unsigned int)kilobytes * 1024;
+			changed = 1;
+		}
+	}
+	if (changed)
+		log_line("gxm: frame rings %u KB each, worker rings %u KB each, shader patcher %u KB + 2 x %u KB (env.txt)",
+			ring_size / 1024, worker_ring_size / 1024, patcher_buffer_size / 1024, patcher_usse_size / 1024);
+}
+
 void *vgxm_ring_alloc(unsigned long size, unsigned long alignment)
 {
 	/* (two threads allocate: the game's records and the worker's own) */
@@ -831,6 +872,8 @@ void *vgxm_worker_alloc(unsigned long size, unsigned long alignment)
 		return NULL;
 	}
 	gxm.worker_ring_offset = offset + (unsigned int)size;
+	if (gxm.worker_ring_offset > worker_ring_offset_peak)
+		worker_ring_offset_peak = gxm.worker_ring_offset;
 	return (unsigned char *)gxm.worker_rings[gxm.worker_ring_index].base + offset;
 }
 
@@ -6917,8 +6960,8 @@ void vgxm_present(unsigned long color_target, unsigned long width, unsigned long
 		{
 			unsigned long long elapsed = sceKernelGetProcessTimeWide() - started;
 
-			log_line("gxm: %u frames in %llu ms: %.2f ms/frame waiting for the GPU, %.1f scenes/frame (%.1f splits), ring %u KB; present: end-scene %.2f begin-display %.2f blit+end %.2f queue %.2f ms/frame",
-				frames, elapsed / 1000, waited / 1000.0 / frames, (double)gxm_scene_count / frames, (double)gxm_scene_splits / frames, gxm.ring_offset_peak / 1024,
+			log_line("gxm: %u frames in %llu ms: %.2f ms/frame waiting for the GPU, %.1f scenes/frame (%.1f splits), ring %u KB, worker ring %u KB; present: end-scene %.2f begin-display %.2f blit+end %.2f queue %.2f ms/frame",
+				frames, elapsed / 1000, waited / 1000.0 / frames, (double)gxm_scene_count / frames, (double)gxm_scene_splits / frames, gxm.ring_offset_peak / 1024, worker_ring_offset_peak / 1024,
 				present_step_us[0] / 1000.0 / frames, present_step_us[1] / 1000.0 / frames, present_step_us[2] / 1000.0 / frames, present_step_us[3] / 1000.0 / frames);
 			/* (a session's memory as it goes: the C heap, which the game,
 			the system's libraries and the shader compiler share, and the
@@ -6972,6 +7015,7 @@ void vgxm_present(unsigned long color_target, unsigned long width, unsigned long
 			started = 0;
 			gxm_scene_count = 0;
 			gxm.ring_offset_peak = 0;
+			worker_ring_offset_peak = 0;
 		}
 	}
 	/* this frame's visibility counts are known once its notification is */
