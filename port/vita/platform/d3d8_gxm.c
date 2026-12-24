@@ -129,6 +129,24 @@ void halo_screen_ui_offset(unsigned char centered)
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
 }
 
+/* (d3d8_gl.c's) a split screen quarter's menus centred in the quarter, not
+shifted by the whole screen's margin */
+long halo_screen_ui_view_offset(long view_width)
+{
+	long width = halo_screen_width();
+
+	if (width <= 640)
+		return 0;
+	if (view_width <= 0 || view_width >= width)
+		return (width - 640) / 2;
+	return (width - 640) * view_width / width / 2;
+}
+
+void halo_screen_ui_offset_view(long view_width)
+{
+	ui_offset = halo_screen_ui_view_offset(view_width);
+}
+
 static void screen_settings_apply(void);
 /* the screen's targets were made below the scale asked for; the full size
 to be tried again at the next present, a map gone (screen_settings_apply) */

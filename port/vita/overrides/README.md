@@ -1,12 +1,13 @@
 # Overrides of the game's files
 
 **The submodule's pin.** `chupathingyce` is pinned to a local branch,
-`birchwood-vita-perf-2-chupathingy` (`birchwood-vita-perf-sub-chupathingy`
-plus the handheld detail settings, the console's level walks and tag lookups): upstream main (94a78833e, Dec 2) with
-the Vita's console commits not yet upstream (the tick beside the render, the
-Guide and overlay on consoles, the consoles' HTTPS game list, the model
-parts, the mixer's blocks, the system keyboard, the map search) and the open
-pull requests #2140 and #2180 merged in.
+`birchwood-vita-093-chupathingy`: upstream's `release-093` (Chupathingy
+0.9.3, 8e4f73f49) merged into `birchwood-vita-perf-2-chupathingy`, which
+holds the Vita's console commits not yet upstream (the tick beside the
+render, the Guide and overlay on consoles, the consoles' HTTPS game list,
+the model parts, the decal batches, the mixer's blocks, the system keyboard,
+the handheld detail settings, the console's level walks and tag lookups),
+and one commit that lets a console with the Guide link without MCC maps.
 
 Fixes the Vita needs in the game itself (the `chupathingyce` submodule), each
 kept here as a whole copy of the fixed file until upstream has it, laid out
@@ -67,7 +68,10 @@ Halo PC's maps refused with a reason that says so), asks for the copy's size
 first (`xiso_check_image`), leaves the movies out (the Vita plays none yet)
 and lets the player cancel (`xiso_extract_maps_with`); a copy that fails or
 is cancelled removes what it wrote. The free space check is the Vita's own
-(`XISO_EXTRACT_NO_SPACE_CHECK`). Upstream PR candidate, prepared: "xiso:
+(`XISO_EXTRACT_NO_SPACE_CHECK`). This copy is still the one made on the game
+of Dec 2: 0.9.3's own `xiso.c` (the copy into `assets_halo`, its
+`maps.partial` clean-up, Halo 2's and Halo 3's discs) is not merged into it
+yet, and nothing in the Vita's build calls the functions it adds. Upstream PR candidate, prepared: "xiso:
 check the disc is Halo's Xbox disc and that there is room, and let a copy be
 cancelled" (branch `birchwood-xiso-import-checks`, with
 `tools/test_xiso_import.py`).

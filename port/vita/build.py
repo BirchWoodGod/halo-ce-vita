@@ -29,6 +29,7 @@ import shlex
 from pathlib import Path
 from typing import Any, List, Optional, Set
 
+from tools.modules import manifest
 from tools.console_build import ConsolePort, console_defines, console_https_flags, console_https_sources
 from tools.ninja_syntax import Writer
 from tools.version import base_version, version
@@ -703,10 +704,9 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the dedicated server's units, which the game list's builds share (its
     # game type parser, the probe), as every build with the game list has them
     if guide:
-        for source in sorted((game / "server" / "src").glob("*.c")):
-            if source.name == "main.c":
-                continue
-            add(override_of(source), "vita_cc", f"{game_cflags} -I{_quote(game / 'server' / 'src')}")
+        # (port/linux/host: the module manifest's director set)
+        for source in manifest(game).units("director"):
+            add(override_of(source), "vita_cc", f"{game_cflags} -I{_quote(game / 'port' / 'linux' / 'host')}")
     for name in sorted(additions):
         overrides_left.discard(name)
         add(overrides_dir / name, "vita_cc", game_cflags)
@@ -757,6 +757,12 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if source.name in ALIGNED_PLATFORM_SOURCES:
             cflags = cflags.replace(" -fmax-type-align=1 ", " ")
         add(override_of(source), "vita_cc", cflags)
+    # Delta's services and their Halo CE adapter (port/linux/src/delta_services:
+    # the manifest's platform set's units there; the Halo 2 and Halo 3 modes'
+    # adapters are those modes' set)
+    for source in manifest(game).units("platform"):
+        if "delta_services" in source.parts:
+            add(source, "vita_cc", platform_cflags)
     add(game / CONSOLE_LINK / "console_link.c", "vita_cc", f"{platform_cflags} -I{_quote(game / CONSOLE_LINK)}")
     add(hud_assets, "vita_cc", platform_cflags)
     if guide:

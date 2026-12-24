@@ -49,6 +49,34 @@ unsigned char *xgpu_texture_rgba(const DWORD *resource, unsigned long *width, un
 	return NULL;
 }
 
+/* (xbox_textures.c's) the high-res picture the texture cache draws in a
+texture's place: none on the Vita */
+unsigned char *xgpu_texture_override_rgba(const DWORD *resource, unsigned long *width, unsigned long *height)
+{
+	(void)resource;
+	*width = *height = 0;
+	return NULL;
+}
+
+/* (sdl_platform.c's) the Vita's one window is never in the background
+while the game runs */
+BOOL platform_window_unfocused(void)
+{
+	return FALSE;
+}
+
+/* (xinput_sdl.c's) the lobby's ADD PLAYERS making another controller
+player 1's: the Vita's own controls are always player 1's
+(input.paired_controllers, platform/vita_xinput.c) */
+void platform_gamepad_make_first(int port)
+{
+	(void)port;
+}
+
+void platform_gamepad_first_reset(void)
+{
+}
+
 #endif
 
 #if defined(HALO_GAME_BROWSER) && defined(HALO_MCC) && HALO_MCC
