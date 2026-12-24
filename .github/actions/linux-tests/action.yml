@@ -53,7 +53,7 @@ runs:
           tools/test_mod_hud_pictures.py tools/test_opence_join_features.py tools/test_opence_utf8_chat.py \
           tools/test_opence_wire.py tools/test_periodic_negative_time.py tools/test_scenery_permutations.py \
           tools/test_server_combat.py tools/test_server_line_repeats.py tools/test_server_load_times.py \
-          tools/test_server_lua.py tools/test_server_ops.py tools/test_sound_listener_leave.py \
+          tools/test_server_lua.py tools/test_server_ops.py tools/test_server_title.py tools/test_sound_listener_leave.py \
           tools/test_split_screen_blur.py tools/test_split_screen_join.py tools/test_starting_grenades.py \
           tools/test_state_trace_diff.py tools/test_time_remaining.py tools/test_too_many_lights.py \
           tools/test_unit_lost_child.py tools/test_voice_cut_fade.py \

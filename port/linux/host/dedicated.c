@@ -228,6 +228,8 @@ enum
 static struct
 {
 	boolean initialized;
+	/* (the log's line of what the server plays: said once) */
+	boolean said_what_it_plays;
 	boolean active;
 	long entry_count;
 	char maps[MAXIMUM_ENTRIES][DEDICATED_MAP_SIZE];
@@ -1472,6 +1474,12 @@ void dedicated_server_update(
 	the main thread */
 	server_commands_update();
 	server_matchmaking_update();
+	/* (once, as the game runs: its mode and files chosen by now) */
+	if (!dedicated.said_what_it_plays)
+	{
+		dedicated.said_what_it_plays = TRUE;
+		server_commands_say_what_it_plays();
+	}
 
 	server = global_network_game_server_get();
 	if (!server)

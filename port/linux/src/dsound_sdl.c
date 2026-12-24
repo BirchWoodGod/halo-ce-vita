@@ -2425,6 +2425,16 @@ static void mix_cost_say(void)
 	hrtf_voices = __atomic_exchange_n(&mix_cost.hrtf_voices, 0, __ATOMIC_RELAXED);
 	if (!frames)
 		return;
+#ifdef HALO_GAME_BROWSER
+	/* (not on a dedicated server or the probe, where nobody hears it: its
+	log had this line every minute) */
+	{
+		int browser_headless(void);
+
+		if (browser_headless())
+			return;
+	}
+#endif
 	platform_log("audio: the mixer took %.1f%% of a core over the last minute (its slowest mix %.1f%% of the "
 		"time it played), up to %lu 3D voices at once, %lu of them through the HRTF",
 		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);

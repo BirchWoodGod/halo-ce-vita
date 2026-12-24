@@ -43,6 +43,14 @@ void server_commands_set_name_filter(boolean name_filter);
 from now; reserved_names.txt read again when it is turned on) */
 void server_commands_set_reserved_names(boolean on);
 boolean server_commands_reserved_names(void);
+/* (server_commands.c's: the game the server plays, for sv_status and the
+start of its log: its id (halo, halo2, halo3, halo3odst, shadowrun), its
+name for people ("Halo 3"), and its set of files (mcc, xbox, xbox360) with
+their name ("MCC"), NULL for a game with one set) */
+void server_commands_title(char const **id, char const **name, char const **files, char const **files_name);
+/* (server_commands.c's: the log's line of what the server plays, once at
+its start: the game and its files, the playlist, the players and the bots) */
+void server_commands_say_what_it_plays(void);
 /* (server_commands.c's: the game's players for the status queries: each
 one's name (name_size bytes a name, in names), score, ping (NONE: not
 known) and team; how many, at most maximum) */
