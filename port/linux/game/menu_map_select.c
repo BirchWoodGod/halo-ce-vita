@@ -40,6 +40,7 @@ In the Xbox's menus the cards stay as the Xbox drew them, and the set's name
 #include "networking/network_game_manager.h"
 #include "tag_files/tag_files.h"
 #include "tag_files/tag_groups.h"
+#include "../src/guide_layout.h"
 #include "../src/map_facts.h"
 #include "../src/ui_overlay.h"
 #include "halo_ui_map_list.h"
@@ -167,6 +168,8 @@ static struct
 	short first;
 	short target_count;
 	struct target targets[MAXIMUM_TARGETS];
+	/* (the list's scroll bar, as last drawn, for the mouse) */
+	struct guide_scroll_bar bar;
 	struct details details;
 	/* (the Xbox's menus: their prompts' and set name's places) */
 	short xbox_target_count;
@@ -765,15 +768,24 @@ static void list_render(
 			LIST_X + 12.0f, y + 2.0f, UI_ALIGN_LEFT, lit ? COLOR_LIT : COLOR_TEXT, name);
 		add_target(LIST_X, y, LIST_X + LIST_WIDTH, y + ROW_HEIGHT, row, NONE, NONE);
 	}
-	/* (more rows than fit: where the window is, as a thin bar) */
-	if (count > shown)
+	/* (more rows than fit: where the window is, as a thin bar the mouse
+	drags, or clicks above or below its thumb for a page) */
+	menu_map_select.bar.track.x = LIST_X + LIST_WIDTH + 4.0f;
+	menu_map_select.bar.track.y = LIST_Y;
+	menu_map_select.bar.track.width = 3.0f;
+	menu_map_select.bar.track.height = shown * ROW_SPACING - (ROW_SPACING - ROW_HEIGHT);
+	menu_map_select.bar.count = count;
+	menu_map_select.bar.shown = shown;
+	if (guide_layout_scroll_thumb(menu_map_select.bar.track, count, shown, menu_map_select.first, 12.0f,
+		&menu_map_select.bar.thumb))
 	{
-		float track = shown * ROW_SPACING - (ROW_SPACING - ROW_HEIGHT);
-		float height = MAX(12.0f, track * shown / count);
-		float top = LIST_Y + (track - height) * menu_map_select.first / MAX(1, count - shown);
+		struct guide_rect const *track = &menu_map_select.bar.track, *thumb = &menu_map_select.bar.thumb;
+		/* (under the pointer or dragged: wider and brighter) */
+		float wide = menu_map_select.bar.hover ? 2.0f : 0.0f;
 
-		ui_overlay_rect(LIST_X + LIST_WIDTH + 4.0f, LIST_Y, 3.0f, track, 1.5f, 0x2E8BFF30);
-		ui_overlay_rect(LIST_X + LIST_WIDTH + 4.0f, top, 3.0f, height, 1.5f, 0x2E8BFFC0);
+		ui_overlay_rect(track->x, track->y, track->width, track->height, 1.5f, 0x2E8BFF30);
+		ui_overlay_rect(thumb->x - wide * 0.5f, thumb->y, thumb->width + wide, thumb->height, 1.5f + wide * 0.5f,
+			menu_map_select.bar.hover ? 0x6FB4FFFF : 0x2E8BFFC0);
 	}
 }
 
@@ -832,6 +844,8 @@ static void map_select_render(
 	boolean offered = ui_widget_port_map_select_sets(sets, MAXIMUM_SETS) > 1;
 
 	menu_map_select.target_count = 0;
+	/* (no bar until the list draws one) */
+	menu_map_select.bar.thumb.height = 0.0f;
 	/* (the search's keyboard is a page of its own, over this one) */
 	if (virtual_keyboard_active())
 		return;
@@ -859,6 +873,7 @@ static void map_select_open(
 	menu_map_select.pointer_x = menu_map_select.pointer_y = 0;
 	menu_map_select.target_count = 0;
 	menu_map_select.first = 0;
+	memset(&menu_map_select.bar, 0, sizeof(menu_map_select.bar));
 	menu_map_select.details.map[0] = 0;
 }
 
@@ -955,11 +970,48 @@ static struct target const *target_at(
 	return NULL;
 }
 
+/* the list's scroll bar under the mouse: a press on its thumb drags it, one
+above or below it pages (guide_layout_scroll_bar_pointer). The map chosen
+stays among the rows shown: the nearest one, when the window moves off it.
+TRUE when the press was the bar's, or the thumb is being dragged */
+static boolean bar_pointer(
+	struct halo_ui_pointer const *pointer)
+{
+	int taken = 0, scroll;
+
+	if (pointer->touch)
+	{
+		menu_map_select.bar.hover = menu_map_select.bar.dragging = 0;
+		return FALSE;
+	}
+	scroll = guide_layout_scroll_bar_pointer(&menu_map_select.bar, menu_map_select.first, pointer->x, pointer->y,
+		pointer->left_down, pointer->left_clicks > 0, pointer->click_x, pointer->click_y, &taken);
+	if (scroll >= 0)
+	{
+		short chosen = ui_widget_port_map_select_chosen();
+		short last = (short)(scroll + menu_map_select.bar.shown - 1);
+
+		menu_map_select.first = (short)scroll;
+		if (chosen < scroll)
+			ui_widget_port_map_select_choose((short)scroll);
+		else if (chosen > last)
+			ui_widget_port_map_select_choose(last);
+	}
+	return taken || menu_map_select.bar.dragging;
+}
+
 static void map_select_pointer(
 	struct halo_ui_pointer const *pointer)
 {
 	struct target const *target;
 
+	/* (the bar's press or drag: not the rows' hover or click under it) */
+	if (bar_pointer(pointer))
+	{
+		menu_map_select.pointer_x = pointer->x;
+		menu_map_select.pointer_y = pointer->y;
+		return;
+	}
 	if (pointer->right_clicks)
 	{
 		map_select_press(_gamepad_analog_button_b);
