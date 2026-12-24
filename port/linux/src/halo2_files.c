@@ -146,20 +146,8 @@ static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: 
 	"halo3odst: the player's Halo 3: ODST"};
 static const char *const game_titles[3] = {"Halo 2", "Halo 3", "Halo 3: ODST"};
 
-/* Halo 3's own levels by their files' names, its campaign's and its
-multiplayer maps': none is the name of a level of Halo 2, ODST, Reach or
-Halo 4 (Halo 2's zanzibar, lockout and midship, which Halo 3 reused, are
-left out). MCC's Halo 3 and ODST headers may be alike, so a Halo 3 folder
-also holds one of these (Project Ark's ark_files.c) */
-static const char *const halo3_levels[] =
-{
-	"010_jungle.map", "020_base.map", "030_outskirts.map", "040_voi.map", "050_floodvoi.map",
-	"070_waste.map", "100_citadel.map", "110_hc.map", "120_halo.map",
-	"armory.map", "bunkerworld.map", "chill.map", "chillout.map", "construct.map", "cyberdyne.map",
-	"deadlock.map", "descent.map", "docks.map", "fortress.map", "ghosttown.map", "guardian.map",
-	"isolation.map", "riverworld.map", "salvation.map", "sandbox.map", "shrine.map", "sidewinder.map",
-	"snowbound.map", "spacecamp.map", "warehouse.map"
-};
+/* Halo 3's own levels (halo2_files.h) */
+static const char *const halo3_levels[] = { HALO3_FILES_LEVELS };
 
 /* ODST's own levels by their files' names (the hub, its missions and its
 two cinematics): none is a level of Halo 2, Halo 3, Reach or Halo 4. Its

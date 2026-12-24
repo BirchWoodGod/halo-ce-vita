@@ -63,15 +63,20 @@ data itself) */
 /* Built for the Switch host, which calls this from its own start-up rather
  * than from inside the game. platform.h is the game's platform layer and
  * brings the SDK's headers with it, which the host build has no business
- * seeing; of everything in it this file uses one function, declared here and
+ * seeing; of everything in it this file uses three functions, declared here and
  * supplied by the host. posix.h and xiso.h are its own and are used as they
  * are. */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* (and the data root's assets_halo folders, game_assets.h, as platform.h
+declares them) */
+int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size);
+int platform_assets_folder_make(const char *root, const char *name, char *path, unsigned long size);
 #else
 #include "platform.h"
 #endif
 #include "posix.h"
 #include "xiso.h"
+#include "halo2_files.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -79,6 +84,7 @@ void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)))
 #include <string.h>
 #include <unistd.h>
 #include "../game/content_bytes.h"
+#include "../game/content_map_header.h"
 
 #ifndef O_LARGEFILE
 #define O_LARGEFILE 0
@@ -136,6 +142,11 @@ struct xiso_list
 	int count;
 	int capacity;
 	int damaged;
+	/* the entries the walk of the table being listed may still visit: a
+	sound tree visits each once, and a table holds at most one per 16 bytes
+	(a 14-byte header and a name, 4-byte aligned); a damaged one whose
+	subtrees point at the same entries would be walked without end */
+	unsigned int visits;
 };
 
 /* sets the player's reason and returns 0. A file is named without its
@@ -287,6 +298,11 @@ static void walk_tree(const unsigned char *table, unsigned int size, unsigned in
 
 	if (list->damaged)
 		return;
+	if (!list->visits--)
+	{
+		list->damaged = 1;
+		return;
+	}
 	if (depth > MAXIMUM_TREE_DEPTH || position + ENTRY_HEADER_SIZE > size)
 	{
 		list->damaged = 1;
@@ -348,7 +364,10 @@ static int list_directory(struct xiso_image *image, unsigned int sector, unsigne
 	if (!table)
 		return 0;
 	if (size)
+	{
+		list->visits = size / 4 + 1;
 		walk_tree(table, size, 0, 0, prefix, list);
+	}
 	free(table);
 	if (list->damaged)
 		return 0;
@@ -485,7 +504,7 @@ lacks, into movies */
 static void list_missing_movies(struct xiso_image *image, const struct xiso_list *root, const char *destination,
 	struct xiso_list *movies)
 {
-	struct xiso_list all = { NULL, 0, 0, 0 };
+	struct xiso_list all = { NULL, 0, 0, 0, 0 };
 	char folder[MAXIMUM_PATH];
 	int index, movie;
 
@@ -531,9 +550,9 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	char *error, int error_size)
 {
 	struct xiso_image image;
-	struct xiso_list root = { NULL, 0, 0, 0 };
-	struct xiso_list files = { NULL, 0, 0, 0 };
-	struct xiso_list movies = { NULL, 0, 0, 0 };
+	struct xiso_list root = { NULL, 0, 0, 0, 0 };
+	struct xiso_list files = { NULL, 0, 0, 0, 0 };
+	struct xiso_list movies = { NULL, 0, 0, 0, 0 };
 	const struct xiso_entry *maps;
 	unsigned char *buffer = NULL;
 	unsigned int root_sector, root_size;
@@ -653,6 +672,251 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 done:
 	close(image.descriptor);
 	free(movies.entries);
+	free(root.entries);
+	free(files.entries);
+	free(buffer);
+	return result;
+}
+
+/* ---------- Halo 2's and Halo 3's discs
+
+Halo 2's Xbox disc and Halo 3's Xbox 360 disc are told apart by their maps
+folder: Halo's has ui.map; Halo 2's and Halo 3's have shared.map and
+mainmenu.map, shared.map's header being that game's (content_map_kind_of),
+and Halo 3's one of its own levels too (halo2_files.h's
+HALO3_FILES_LEVELS). Their maps folder, and all the folders in it (Halo 3's
+info, images and fonts), is copied whole into the folder its set of files
+is read from (halo2_files.c), never over files there. */
+
+static const char *const halo3_levels[] = { HALO3_FILES_LEVELS };
+
+/* the root's folder of that name */
+static const struct xiso_entry *find_folder(const struct xiso_list *root, const char *name)
+{
+	int index;
+
+	for (index = 0; index < root->count; index++)
+	{
+		if (root->entries[index].directory && same_name(root->entries[index].path, name))
+			return &root->entries[index];
+	}
+	return NULL;
+}
+
+static const struct xiso_entry *find_file(const struct xiso_list *list, const char *name)
+{
+	int index;
+
+	for (index = 0; index < list->count; index++)
+	{
+		if (!list->entries[index].directory && same_name(list->entries[index].path, name))
+			return &list->entries[index];
+	}
+	return NULL;
+}
+
+/* a cache file's kind (content_map_kind_of) by its header in the image */
+static int map_kind(struct xiso_image *image, const struct xiso_entry *map)
+{
+	unsigned char *header;
+	unsigned int size = map->size < CONTENT_MAP_KIND_HEADER_SIZE ? map->size : CONTENT_MAP_KIND_HEADER_SIZE;
+	int kind = CONTENT_MAP_KIND_UNKNOWN;
+
+	header = malloc(CONTENT_MAP_KIND_HEADER_SIZE);
+	if (header && image_read(image, (unsigned long long)map->sector * SECTOR_SIZE, header, size))
+		kind = content_map_kind_of(header, size, NULL);
+	free(header);
+	return kind;
+}
+
+/* the game of an image's maps folder (its entries, not those below it) */
+static int game_of_maps(struct xiso_image *image, const struct xiso_list *maps)
+{
+	const struct xiso_entry *shared = find_file(maps, "shared.map");
+	int kind;
+	size_t index;
+
+	if (find_file(maps, "ui.map"))
+		return XISO_GAME_HALO;
+	if (!shared || !find_file(maps, "mainmenu.map"))
+		return XISO_GAME_NONE;
+	kind = map_kind(image, shared);
+	if (kind == CONTENT_MAP_KIND_HALO2_XBOX)
+		return XISO_GAME_HALO2;
+	if (kind != CONTENT_MAP_KIND_HALO3_X360)
+		return XISO_GAME_NONE;
+	for (index = 0; index < sizeof(halo3_levels) / sizeof(*halo3_levels); index++)
+	{
+		if (find_file(maps, halo3_levels[index]))
+			return XISO_GAME_HALO3;
+	}
+	return XISO_GAME_NONE;
+}
+
+static int open_image(struct xiso_image *image, const char *image_path, char *error, int error_size)
+{
+	image->error = error;
+	image->error_size = error_size;
+	image->descriptor = open(image_path, O_RDONLY | O_LARGEFILE | O_CLOEXEC);
+	if (image->descriptor < 0)
+		return fail(image, "Could not open %s.", image_path);
+	return 1;
+}
+
+int xiso_game(const char *image_path)
+{
+	struct xiso_image image;
+	struct xiso_list root = { NULL, 0, 0, 0, 0 };
+	struct xiso_list maps = { NULL, 0, 0, 0, 0 };
+	const struct xiso_entry *folder;
+	unsigned int root_sector, root_size;
+	char error[128];
+	int game = XISO_GAME_NONE;
+
+	if (!open_image(&image, image_path, error, sizeof(error)))
+		return XISO_GAME_NONE;
+	if (find_volume(&image, &root_sector, &root_size) &&
+		list_directory(&image, root_sector, root_size, "", 0, 0, &root) &&
+		(folder = find_folder(&root, "maps")) != NULL &&
+		list_directory(&image, folder->sector, folder->size, "", 0, 0, &maps))
+	{
+		game = game_of_maps(&image, &maps);
+	}
+	close(image.descriptor);
+	free(root.entries);
+	free(maps.entries);
+	return game;
+}
+
+/* whether a folder has anything in it (0 when it is not there) */
+static int folder_has_files(const char *path)
+{
+	void *folder = posix_directory_open(path);
+	char name[256];
+	int found;
+
+	if (!folder)
+		return 0;
+	found = posix_directory_next(folder, name, sizeof(name));
+	posix_directory_close(folder);
+	return found;
+}
+
+int xiso_copy_folder(const char *image_path, const char *folder, const char *destination,
+	xiso_progress_proc progress, void *context, char *error, int error_size)
+{
+	struct xiso_image image;
+	struct xiso_list root = { NULL, 0, 0, 0, 0 };
+	struct xiso_list files = { NULL, 0, 0, 0, 0 };
+	const struct xiso_entry *source;
+	unsigned char *buffer = NULL;
+	unsigned int root_sector, root_size;
+	unsigned long long total = 0, done = 0, image_size, end;
+	char partial[MAXIMUM_PATH], parent[MAXIMUM_PATH], path[MAXIMUM_PATH * 2];
+	posix_ulong free_low, free_high, total_low, total_high, low, high;
+	char *slash;
+	int result = 0;
+	int index;
+
+	image.error = error;
+	image.error_size = error_size;
+	if (folder_has_files(destination))
+		return fail(&image, "%s already has files. Move them aside, then try again.", destination);
+	if (!open_image(&image, image_path, error, error_size))
+		return 0;
+	if (posix_seek(image.descriptor, 0, 0, SEEK_END, &low, &high) != 0)
+	{
+		fail(&image, "Could not read the disc image.%s", NULL);
+		goto done;
+	}
+	image_size = ((unsigned long long)high << 32) | low;
+	buffer = malloc(COPY_BUFFER_SIZE);
+	if (!buffer)
+	{
+		fail(&image, "Out of memory.%s", NULL);
+		goto done;
+	}
+	if (!find_volume(&image, &root_sector, &root_size))
+		goto done;
+	if (!list_directory(&image, root_sector, root_size, "", 0, 0, &root))
+	{
+		fail(&image, "The disc image's file system is damaged.%s", NULL);
+		goto done;
+	}
+	source = find_folder(&root, folder);
+	if (!source)
+	{
+		fail(&image, "The disc image has no %s folder.", folder);
+		goto done;
+	}
+	if (!list_directory(&image, source->sector, source->size, "", 1, 0, &files))
+	{
+		fail(&image, "The disc image's %s folder is damaged.", folder);
+		goto done;
+	}
+	/* (every file inside the image before anything is written: a cut-short
+	image fails now, not part way through) */
+	for (index = 0; index < files.count; index++)
+	{
+		const struct xiso_entry *entry = &files.entries[index];
+
+		if (entry->directory)
+			continue;
+		end = image.partition + (unsigned long long)entry->sector * SECTOR_SIZE + entry->size;
+		if (end > image_size)
+		{
+			fail(&image, "The disc image stops short of %s. Is it complete?", entry->path);
+			goto done;
+		}
+		total += entry->size;
+	}
+
+	/* (room for it all, on the drive the folder goes on) */
+	snprintf(parent, sizeof(parent), "%s", destination);
+	slash = strrchr(parent, '/');
+	if (slash && slash != parent)
+		*slash = 0;
+	if (posix_disk_space(parent, &free_low, &free_high, &total_low, &total_high) == 0 &&
+		(((unsigned long long)free_high << 32) | free_low) < total + (64ull << 20))
+	{
+		platform_log("the disc image: %llu MB to copy, %llu MB free", total >> 20,
+			(((unsigned long long)free_high << 32) | free_low) >> 20);
+		snprintf(error, (size_t)error_size, "There isn't room: this needs %llu MB free.",
+			(total >> 20) + 64);
+		goto done;
+	}
+
+	if (snprintf(partial, sizeof(partial), "%s.partial", destination) >= (int)sizeof(partial))
+	{
+		fail(&image, "Could not make %s.", destination);
+		goto done;
+	}
+	posix_make_directory(partial);
+	for (index = 0; index < files.count; index++)
+	{
+		const struct xiso_entry *entry = &files.entries[index];
+
+		snprintf(path, sizeof(path), "%s/%s", partial, entry->path);
+		if (entry->directory)
+		{
+			posix_make_directory(path);
+			continue;
+		}
+		platform_log("extracting %s/%s (%u bytes)", folder, entry->path, entry->size);
+		if (!copy_file(&image, entry, path, buffer, &done, total, progress, context))
+			goto done;
+	}
+	/* (over an empty folder, or none) */
+	if (rename(partial, destination) != 0 && (rmdir(destination) != 0 || rename(partial, destination) != 0))
+	{
+		platform_log("the disc image: could not make %s", destination);
+		fail(&image, "Could not make %s. Move the old one aside.", destination);
+		goto done;
+	}
+	result = 1;
+
+done:
+	close(image.descriptor);
 	free(root.entries);
 	free(files.entries);
 	free(buffer);

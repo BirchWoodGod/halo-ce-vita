@@ -3007,8 +3007,9 @@ static void build_rows(void)
 					const struct launcher_title *title = launcher_title_find(mode->id);
 
 					if (title)
-						snprintf(row->help, sizeof(row->help), "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO ".",
-							title->files, title->set_folder);
+						snprintf(row->help, sizeof(row->help), "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO
+							".%s", title->files, title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ?
+							" Or add your disc image in MAPS." : "");
 				}
 #endif
 			}
@@ -5259,7 +5260,8 @@ static void import_file(const char *path)
 	}
 	platform_log("launcher: importing maps (%s)", kind == PLATFORM_IMPORT_XBOX_DISC ? "Xbox disc image" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "Halo PC CD image" : kind == PLATFORM_IMPORT_SPV3 ? "SPV3's release" :
-		"Custom Edition installer");
+		kind == PLATFORM_IMPORT_HALO2_DISC ? "Halo 2 disc image" : kind == PLATFORM_IMPORT_HALO3_DISC ?
+		"Halo 3 disc image" : "Custom Edition installer");
 	launcher.import_kind = kind;
 	snprintf(launcher.import_path, sizeof(launcher.import_path), "%s", path);
 	launcher.import_file[0] = '\0';
@@ -5268,7 +5270,9 @@ static void import_file(const char *path)
 	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "%s",
 		kind == PLATFORM_IMPORT_XBOX_DISC ? "COPYING YOUR XBOX MAPS" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "COPYING YOUR HALO PC MAPS" :
-		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : "COPYING THE CE MAPS");
+		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : kind == PLATFORM_IMPORT_HALO2_DISC ?
+		"COPYING YOUR HALO 2 MAPS" : kind == PLATFORM_IMPORT_HALO3_DISC ? "COPYING YOUR HALO 3 MAPS" :
+		"COPYING THE CE MAPS");
 }
 
 /* SPV3's install found files in its folder that aren't the release's own
@@ -5297,6 +5301,12 @@ static void spv3_replace_question(int kept, const char *names)
 static void import_finished(int succeeded, const char *error)
 {
 	launcher.dialog = _dialog_none;
+	/* (Halo 2's and Halo 3's picks look for their files again) */
+	if (succeeded && (launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC ||
+		launcher.import_kind == PLATFORM_IMPORT_HALO3_DISC))
+	{
+		halo2_files_forget();
+	}
 	scan();
 	if (!succeeded)
 	{
@@ -5309,6 +5319,22 @@ static void import_finished(int succeeded, const char *error)
 	{
 		set_status(COLOR_GREEN, launcher.import_done ? "Your Xbox maps are in." : "You had these maps already.");
 		if (launcher.screen == _screen_welcome && xbox_maps_ready())
+		{
+			char status[sizeof(launcher.status)];
+
+			snprintf(status, sizeof(status), "%s", launcher.status);
+			go_home();
+			set_status(COLOR_GREEN, "%s", status);
+		}
+		return;
+	}
+	if (launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC || launcher.import_kind == PLATFORM_IMPORT_HALO3_DISC)
+	{
+		set_status(COLOR_GREEN, launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC ?
+			"The Halo 2 maps are in " HALO2_FILES_FOLDER_XBOX "." : "The Halo 3 maps are in " HALO3_FILES_FOLDER_XBOX360 ".");
+		/* (the game starts without Halo's maps for these: the pick says
+		what it needs of them, xbox_files.c's has_halo2_files) */
+		if (launcher.screen == _screen_welcome)
 		{
 			char status[sizeof(launcher.status)];
 
