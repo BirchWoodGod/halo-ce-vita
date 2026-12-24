@@ -302,11 +302,6 @@ static struct
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
 is shared, and a map that shares is refused as one that overlaps */
-/* (on the heap: the Xbox, and the Vita, whose user memory the static tables
-took - 2.75 MB of claims - where its game heap has the room) */
-#if defined(HALO_XBOX_CONSOLE) || defined(HALO_VITA_CONSOLE)
-#define TAG_VALIDATE_ON_HEAP 1
-#endif
 #ifndef TAG_VALIDATE_ON_HEAP
 static struct shared_extent tag_validate_shared_tags[SHARED_EXTENT_TAG_ENTRIES];
 static struct shared_extent tag_validate_shared_bsp[SHARED_EXTENT_BSP_ENTRIES];
@@ -350,11 +345,7 @@ static boolean claims_ready(
 	if (refused)
 		return FALSE;
 	refused = TRUE;
-#ifdef HALO_VITA_CONSOLE
-	if (FALSE)
-#else
-	if (!HALO_CONSOLE_MEMORY_EXTRAS(FALSE, TRUE))
-#endif
+	if (TAG_VALIDATE_CLAIMS_REFUSED())
 	{
 		error(_error_silent, "maps load without the tag checks: a 64 MB console has no room for them (%lu KB)",
 			(unsigned long)(CLAIM_WORDS * sizeof(unsigned long)) >> 10);

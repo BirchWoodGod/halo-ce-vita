@@ -42,4 +42,17 @@ them (read at run time: make it once, at its start) */
 #define HALO_CONSOLE_MEMORY_EXTRAS(baseline, extras) (baseline)
 #endif
 
+
+/* the map checks' tables (port/linux/game/tag_validate.c) are made on the heap
+on the Xbox, and on the Vita, whose user memory the static tables took (2.75 MB
+of claims) where its game heap has the room; the Vita's claims are never refused */
+#if defined(HALO_XBOX_CONSOLE) || defined(HALO_VITA_CONSOLE)
+#define TAG_VALIDATE_ON_HEAP 1
+#endif
+#ifdef HALO_VITA_CONSOLE
+#define TAG_VALIDATE_CLAIMS_REFUSED() FALSE
+#else
+#define TAG_VALIDATE_CLAIMS_REFUSED() (!HALO_CONSOLE_MEMORY_EXTRAS(FALSE, TRUE))
+#endif
+
 #endif /* __HALO_CONSOLE_MEMORY_H */
