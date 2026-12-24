@@ -109,6 +109,21 @@ ABI_FLAGS = [
     )),
 ]
 
+# --vita-halo2-device: the Halo 2/3 build's memory window on a real Vita,
+# which has about 320 MB of user RAM beside the program and commits the
+# whole window at once. A 72 MB game heap (Lockout's make peaks at 51 MB of
+# the modes' heap beside 9 MB of the game's own; larger scratch goes to
+# video and physically contiguous memory outside the window), and 96 MB of
+# contiguous memory: a 32 MB tag cache (Lockout's tags and structure BSP
+# are 21 MB), the 16 MB game state, the 22 MB texture cache and 26 MB for
+# the vertex and index buffers, sounds and decals - what the 128 MB layout
+# leaves them with its 64 MB tag cache.
+HALO2_DEVICE_WINDOW = {
+    "low": "0x7B800000U",
+    "high": "0x86000000U",
+    "tag_cache": "0x2000000UL",
+}
+
 # what the Vita asks of the shared code (the game's
 # port/linux/include/halo_console_features.h lists each capability)
 CONSOLE_FEATURES = [
@@ -488,6 +503,10 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-halo2", action="store_true",
                         help="the game's Halo 2 and Halo 3 modes (HALO_HALO2: port/linux/game/halo2), an experiment "
                              "on the Vita: without Jolt's physics (the modes' own particle solver)")
+    parser.add_argument("--vita-halo2-device", action="store_true",
+                        help="with --vita-halo2: the memory window sized for a real Vita and Halo 2's multiplayer "
+                             "maps (HALO2_DEVICE_WINDOW: a smaller game heap, tag cache and contiguous memory); "
+                             "without it the window is the 256 MB that only the emulator has room for")
     parser.add_argument("--vita-delta-standin", action="store_true",
                         help="a dev build whose HTTPS can be pointed at a stand-in for the site in env.txt "
                              "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release")
@@ -650,9 +669,16 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the window, where a 32-bit field can hold their pointers
     # (h2_host_compat.c): 128 MB of it in place of 48, a 256 MB window, and
     # a C heap of 24 MB in place of 40, host/vita_main.c)
+    halo2_device = bool(getattr(sln.args, "vita_halo2_device", False))
+    if halo2_device and not halo2:
+        raise SystemExit("--vita-halo2-device: with --vita-halo2 only")
     if halo2:
-        defines = ["-DHALO_CONSOLE_WINDOW_LOW=0x78000000U" if flag.startswith("-DHALO_CONSOLE_WINDOW_LOW=") else flag
+        low = HALO2_DEVICE_WINDOW["low"] if halo2_device else "0x78000000U"
+        defines = [f"-DHALO_CONSOLE_WINDOW_LOW={low}" if flag.startswith("-DHALO_CONSOLE_WINDOW_LOW=") else flag
                    for flag in defines]
+        if halo2_device:
+            defines += [f"-DHALO_CONSOLE_WINDOW_HIGH={HALO2_DEVICE_WINDOW['high']}",
+                        f"-DHALO_CONSOLE_HALO2_TAG_CACHE_SIZE={HALO2_DEVICE_WINDOW['tag_cache']}"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
