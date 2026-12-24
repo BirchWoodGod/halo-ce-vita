@@ -6533,14 +6533,24 @@ Halo 2's is) */
 
 						if (v->gun_detonation_tag != NONE)
 							h2w_damage_make(build, r, instances, index + 5, effect_damage >= 0 ? effect_damage : h2v.kit_damage, v->gun_detonation_tag);
+						/* (a Halo 3 vehicle's own gun whose projectile's damage is its
+						detonation's - the Wraith's mortar, the Chopper's rounds -: the
+						made damage, the detonation's damage and radii, is the
+						detonation's area damage, not a hit's alone) */
+						boolean h3_area = h2v_kinds[v->kind].h3 && v->own_gun && !v->gun_impact && damage_root && v->gun_radius[1] > 0.0f &&
+							!(getenv("HALO_H3_VEHICLE_GUN_AREA") && !atoi(getenv("HALO_H3_VEHICLE_GUN_AREA")));
+
 						if (stand_in_effect >= 0 && h2w_root(r, instances, stand_in_effect))
 						{
 							h2w_effect_damage_copy(r, instances, stand_in_effect, index + 6,
-								v->gun_detonation_tag != NONE ? tag_id(index + 5) : 0xFFFFFFFFUL);
+								v->gun_detonation_tag != NONE ? tag_id(index + 5) : h3_area ? tag_id(index + 3) : 0xFFFFFFFFUL);
 							region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.effect), 'effe', tag_id(index + 6));
 						}
-						if (!v->gun_impact && v->gun_detonation_tag != NONE)
+						if (!v->gun_impact && (v->gun_detonation_tag != NONE || h3_area))
 							region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.impact_damage), 0, 0xFFFFFFFFUL);
+						if (h3_area)
+							platform_log("h2 vehicles: %s: its gun's detonation deals its damage %.1f..%.1f over %.2f..%.2f wu", v->name,
+								v->gun_damage[1], v->gun_damage[2], v->gun_radius[0], v->gun_radius[1]);
 					}
 				}
 				/* (a second barrel: a second trigger, the first's copied -
