@@ -54,7 +54,11 @@ xbox_heap.c), so this is smaller than Halo CE Vita's 48 MB, which held both */
 larger for them: build.py; 24 MB left the texture decoder 1.4 MB on Lockout) */
 unsigned int _newlib_heap_size_user = 32 * 1024 * 1024;
 #else
-unsigned int _newlib_heap_size_user = 40 * 1024 * 1024;
+/* (34 MB, 40 until 0.9.3: the game's own static data grew by 6.7 MB with
+0.9.3 - the map checks' claims, the node matrix memos - and the Vita had no
+user RAM left at the main menu; the C heap's most on the device is 27.5 MB,
+on b30) */
+unsigned int _newlib_heap_size_user = 34 * 1024 * 1024;
 #endif
 
 /* the game's frames are large (the AI's firing position search overflowed
