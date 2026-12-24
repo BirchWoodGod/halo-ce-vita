@@ -2580,6 +2580,19 @@ int halo2_mode_version_shown(void)
 	return -1;
 }
 
+/* how far the version in the corner is drawn above its place (main.c): on Halo 3's own main menu, above its BUNGIE
+logo, which is in that corner; 0 elsewhere */
+int halo2_mode_version_raised(void)
+{
+#ifdef HALO_HALO2
+	boolean h3_menu_main_up(void);
+
+	if (halo2_mode_game() == 3 && h3_menu_main_up())
+		return 40;
+#endif
+	return 0;
+}
+
 /* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu
 is Halo 2's front end's stand-in, never heard; Halo 3 mode's basic front end
 stands over it likewise (halo2/h3_menu_basic.c) */

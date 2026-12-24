@@ -94,6 +94,13 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 char *realpath(char const *path, char *resolved);
 extern real bink_playback_crop_aspect;
 #include "render/render_cameras_internal.h"
+#if defined(HALO_GAME_BROWSER)
+#include "../../src/browser.h"
+#include "../../src/delta_services/adapters/delta_adapters.h"
+#include "titles.h"
+long player_models_first_profile(void);
+#endif
+char const *network_game_client_refusal(void);
 
 #include <math.h>
 #include <stdio.h>
@@ -128,6 +135,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 }
 
 boolean h3_menu_scene(void) { return FALSE; }
+boolean h3_menu_main_up(void) { return FALSE; }
 boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient) { (void)position; (void)direction; (void)light; (void)ambient; return FALSE; }
 boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return FALSE; }
 void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
@@ -4130,7 +4138,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		if (row == _h3m_lobby_switch)
 			snprintf(line, sizeof(line), "Switch Lobby");
 		else if (row == _h3m_lobby_network)
-			snprintf(line, sizeof(line), "Network: %s", h3o_system_link() ? "System Link" : "Local");
+			snprintf(line, sizeof(line), "Network: %s", h3o.live ? "Xbox LIVE" : h3o_system_link() ? "System Link" : "Local");
 		else if (row == _h3m_lobby_game)
 			snprintf(line, sizeof(line), "Game: %s", h3o_game_label());
 		else if (row == _h3m_lobby_map)
@@ -5031,10 +5039,13 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				if (!string_by_text(line, text, H3M_TEXT))
 					wide_from_ascii(text, H3M_TEXT, line);
 			}
+			/* (Xbox LIVE's: Delta's line for the profile - who plays, friends, the playlist -, as Halo 2's XBOX LIVE says it) */
 			else if (which == _h3m_screen_network && focus == 0)
-				wide_from_ascii(text, H3M_TEXT, "Xbox LIVE is not offered here: play on System Link or Local.");
+				h3o_live_description(text, H3M_TEXT);
 			else if (which == _h3m_screen_options)
 				h3o_row_description(focus, text, H3M_TEXT);
+			else if (which == _h3m_screen_browser && h3o.live_list)
+				h3o_online_description(focus, text, H3M_TEXT);
 			else if (which == _h3m_screen_browser)
 			{
 				char made[256];
@@ -5055,7 +5066,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map || which == _h3m_screen_network ||
 			which == _h3m_screen_browser || which == _h3m_screen_options) && !strcmp(t->name, "title"))
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : which == _h3m_screen_network ? "SELECT NETWORK MODE" :
-				which == _h3m_screen_browser ? "SYSTEM LINK GAMES" : which == _h3m_screen_options ? "OPTIONS" : "SELECT GAME TYPE");
+				which == _h3m_screen_browser ? (h3o.live_list ? "XBOX LIVE GAMES" : "SYSTEM LINK GAMES") : which == _h3m_screen_options ? "OPTIONS" : "SELECT GAME TYPE");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
 		{
 			/* ("Slayer on Construct", as a 360's lobby names the game under the map's picture) */
@@ -5195,7 +5206,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				if (seconds > 0)
 					snprintf(made, sizeof(made), "Game starting in %d\nThe party leader started the game.", (int)seconds);
 				else
-					snprintf(made, sizeof(made), "Waiting for the party leader to start the game.\nThis party is open to system link.");
+					snprintf(made, sizeof(made), "Waiting for the party leader to start the game.%s", h3o.live ? "" :
+						"\nThis party is open to system link.");
 				wide_from_ascii(text, H3M_TEXT, made);
 			}
 			else if (which == _h3m_screen_lobby && h3o_system_link())
@@ -5471,10 +5483,10 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
 		/* (as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
-		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
+		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's XBOX LIVE from a lobby only) */
 		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
 			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
-			(which != _h3m_screen_network || row != 0) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
+			(which != _h3m_screen_network || row != 0 || h3o_live_offered()) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
 			h3_net_mode() != H3_NET_JOINED) && (which != _h3m_screen_browser || (h3o.listed[row].open && h3o.listed[row].compatible)) &&
 			(which != _h3m_screen_selection || (type_of_row(row) >= 0 && h3m_types[type_of_row(row)].game >= 0)) &&
 			(which != _h3m_screen_selection_map || map_of_row(row) >= 0), focused = row == focus;
@@ -5549,6 +5561,10 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 					variant[n++] = map[j];
 				snprintf(line, sizeof(line), "  %d/%d%s", (int)h3o.listed[row].players, (int)h3o.listed[row].maximum,
 					h3o.listed[row].playing ? "  (in game)" : "");
+				/* (Xbox LIVE's: the bots counted apart) */
+				if (h3o.live_list && h3o.online[row].bots > 0)
+					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  +%d bot%s", (int)h3o.online[row].bots,
+						h3o.online[row].bots == 1 ? "" : "s");
 				for (j = 0; line[j] && n < (long)NUMBEROF(variant) - 1; j++)
 					variant[n++] = (wchar_t)line[j];
 				variant[n] = 0;
@@ -6784,6 +6800,7 @@ static void lobby_switch(short lobby)
 	{
 		h3_net_leave("another lobby chosen");
 		h3o.network = H3_NET_LOCAL;
+		h3o.live = FALSE;
 	}
 	if (h3m.stack[h3m.depth - 1] == screens[lobby])
 	{
@@ -6875,8 +6892,8 @@ static boolean h3o_lobby_start(void)
 	return TRUE;
 }
 
-/* SELECT NETWORK MODE's A: SYSTEM LINK into its column (HOST GAME, FIND GAME...), LOCAL - Xbox LIVE not offered; System
-Link from the custom games lobby alone */
+/* SELECT NETWORK MODE's A: XBOX LIVE its games (Delta's game list: XBOX LIVE GAMES), SYSTEM LINK into its column
+(HOST GAME, FIND GAME...), LOCAL; Xbox LIVE and System Link from the custom games lobby alone */
 static boolean h3o_network_accept(short focus)
 {
 	short under = h3m.depth >= 2 ? h3m.stack[h3m.depth - 2] : NONE;
@@ -6885,14 +6902,28 @@ static boolean h3o_network_accept(short focus)
 	h3o_defaults();
 	if (focus == 0)
 	{
-		platform_log("h3 menu: network: Xbox LIVE is not offered");
-		return FALSE;
+		if (!h3o_live_offered())
+		{
+			platform_log("h3 menu: network: Xbox LIVE is offered in the custom games lobby");
+			return FALSE;
+		}
+		h3o.sub = NONE;
+		h3o.live_list = TRUE;
+		h3o.online_at = 0;
+		h3o.live_note[0] = 0;
+		h3o.live_note_row = NONE;
+		h3o.live_join_asked = 0;
+		h3o_browser_fill();
+		platform_log("h3 menu: network: Xbox LIVE: the game list's games (%ld)", h3o.listed_count);
+		screen_open(_h3m_screen_browser, 0);
+		return TRUE;
 	}
 	if (focus == H3M_NETWORK_LOCAL)
 	{
 		if (h3_net_mode() != H3_NET_NONE)
 			h3_net_leave("LOCAL chosen");
 		h3o.network = H3_NET_LOCAL;
+		h3o.live = FALSE;
 		h3o.sub = NONE;
 		platform_log("h3 menu: network: Local");
 		screen_close();
@@ -6920,11 +6951,13 @@ static boolean h3o_network_accept(short focus)
 		if (!h3_net_host(H3_NET_SYSTEM_LINK, &game))
 			return FALSE;
 		h3o.network = H3_NET_SYSTEM_LINK;
+		h3o.live = FALSE;
 		platform_log("h3 menu: network: System Link, HOST GAME");
 		screen_close();
 		return TRUE;
 	}
 	h3o.sub = NONE;
+	h3o.live_list = FALSE;
 	h3_net_search(TRUE);
 	h3o_browser_fill();
 	platform_log("h3 menu: network: System Link, FIND GAME...");
@@ -6935,9 +6968,13 @@ static boolean h3o_network_accept(short focus)
 /* SYSTEM LINK GAMES' A, Join Game: the game joined, the lobby its (SELECT NETWORK MODE closed under it) */
 static boolean h3o_browser_accept(short focus)
 {
+	/* (XBOX LIVE GAMES': joined by its invite, the lobby opened once the join has begun) */
+	if (h3o.live_list)
+		return h3o_online_join(focus);
 	if (focus < 0 || focus >= h3o.listed_count || !h3_net_join(focus))
 		return FALSE;
 	h3o.network = H3_NET_SYSTEM_LINK;
+	h3o.live = FALSE;
 	screen_close();
 	if (h3m.depth >= 2 && h3m.stack[h3m.depth - 1] == _h3m_screen_network)
 		screen_close();
@@ -6992,6 +7029,43 @@ static void h3o_update(short screen)
 				h3o.teams[game] = joined.teams;
 				platform_log("h3 menu: the host's game: %s", h3o_game_label());
 			}
+		}
+	}
+	/* (an Xbox LIVE lobby's game gone - its host left, the join refused or not reached -: XBOX LIVE GAMES again, its
+	line saying so, as the basic front end's ONLINE GAMES) */
+	if (h3o.live && h3_net_mode() == H3_NET_JOINED)
+	{
+		struct h3_net_game joined;
+
+		if (!h3o.live_reached && h3_net_game_get(&joined) && joined.map[0])
+			h3o.live_reached = TRUE;
+	}
+	if (h3o.live && screen == _h3m_screen_lobby && !h3_net_lobby_kept(NULL))
+	{
+		/* (never reached: the host's refusal said - another version, full, files -, as Halo 2's join says it) */
+		char const *refusal = !h3o.live_reached ? network_game_client_refusal() : "";
+		char line[96];
+
+		snprintf(line, sizeof(line), "%s", h3o.live_reached ? "The game is no longer available." : refusal && refusal[0] ? refusal :
+			"That game could not be joined.");
+		h3o.live = FALSE;
+		h3o.network = H3_NET_LOCAL;
+		h3o.start_pending = FALSE;
+		platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+		screen_open(_h3m_screen_network, 0);
+		h3o_network_accept(0);
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
+		h3o.live_note_row = NONE;
+		return;
+	}
+	/* (XBOX LIVE GAMES' join asked for and not begun - internet play off, the invite cut short -: said) */
+	if (screen == _h3m_screen_browser && h3o.live_list && h3o.live_join_asked && system_milliseconds() - h3o.live_join_asked > 4000)
+	{
+		h3o.live_join_asked = 0;
+		if (h3_net_mode() != H3_NET_JOINED)
+		{
+			snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
+			platform_log("h3 menu: xbox live: the join did not begin");
 		}
 	}
 	if (screen == _h3m_screen_browser)
@@ -7382,6 +7456,7 @@ static void back(void)
 	{
 		h3_net_leave("the lobby left");
 		h3o.network = H3_NET_LOCAL;
+		h3o.live = FALSE;
 		h3o.start_pending = FALSE;
 	}
 	if (h3m.depth > 1)
@@ -7504,6 +7579,13 @@ boolean h3_menu_scene(void)
 	return name && !strncmp(name, "h3\\", 3) && strstr(name, "mainmenu") != NULL;
 }
 
+/* (halo2_mode.c, the build's version in the corner) whether the front end's main menu is up - its BUNGIE logo in the
+bottom right corner, where the version would be drawn over it */
+boolean h3_menu_main_up(void)
+{
+	return h3_menu_scene() && h3m.loaded && h3m.depth == 1 && h3m.stack[0] == _h3m_screen_main;
+}
+
 boolean h3_menu_wanted(void)
 {
 	char const *setting = getenv("HALO_H3_MENU");
@@ -7587,6 +7669,12 @@ void h3_menu_update(void)
 		h3m.depth = 1;
 		h3o_defaults();
 		h3o.network = H3_NET_SYSTEM_LINK;
+		/* (an invite's game is the internet's: the lobby's NETWORK Xbox LIVE - Delta's, as Halo 2's XBOX LIVE) */
+		h3o.live = TRUE;
+		h3o.live_reached = FALSE;
+		h3o.live_join_asked = 0;
+		h3o.live_list = FALSE;
+		h3o.live_note[0] = 0;
 		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
 		h3m.leaving = NONE;
 		platform_log("h3 menu: the custom games lobby for a game joined by its invite");
