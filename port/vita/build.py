@@ -129,7 +129,10 @@ CONSOLE_FEATURES = [
     # to its own build)
     "-DHALO_64BIT",
     "-DHALO_WINDOW_TRANSLATED",
-    "-DHALO_CONSOLE_WINDOW_LOW=0x7D000000U",
+    # (a 24 MB game heap, 48 until the AI debug records became one shared
+    # record: they were 29.6 MB of it, so a level that fitted 48 MB needs
+    # 18.4 MB at most; b30 carves 10.7 MB. The 24 MB go back to the system)
+    "-DHALO_CONSOLE_WINDOW_LOW=0x7E800000U",
     "-DHALO_CONSOLE_XBOX_RENDER_SIZES",
     # Delta Peer as a client, the Vita's platform number (11, the registry's)
     "-DHALO_CONSOLE_DELTA",
