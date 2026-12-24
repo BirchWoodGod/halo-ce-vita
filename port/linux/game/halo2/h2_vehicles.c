@@ -681,6 +681,8 @@ struct h2v_vehicle
 	unsigned long gun_barrel_flags;   /* (its barrel's @0 flags, Halo 2's and Halo 3's: bit 12 its fire staggered across its markers, one a shot) */
 	float gun_velocity;
 	float gun_tag_range;        /* (its projectile's maximum range, Halo 2's proj @E0, world units) */
+	float gun_h3_range;         /* (a Halo 3 row's gun's projectile's maximum range, world units: h2v_kit_bullet_write) */
+	float gun_h3_damage_range[2]; /* (its air damage range, world units) */
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
 	/* (its second barrel's - the Banshee's fuel rod bomb, on the melee
 	button: its shots a second - one each fire recovery time -, its
@@ -5538,6 +5540,31 @@ H2_ALIGN static void h2v_kit_bullet_write(struct region *r, unsigned long instan
 					30.0f * readf(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity))));
 				writef(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun_velocity / 30.0f);
 				writef(region_at(r, root + offsetof(struct projectile_definition, projectile.final_velocity)), v->gun_velocity / 30.0f);
+				/* (and how far it flies: the kit's bullet has no range - it is gone once it slows to its final speed,
+				or, at that speed, once it has flown its damage distance (projectiles.c reads that from the water
+				bound, a preserved bug). At its final speed from the muzzle and the kit's bounds it was gone after its
+				first tick, never seen in flight. Halo 3's bullet: its range, else (none - the warthog's) its air damage
+				range, as both bounds) */
+				if (!(getenv("HALO_H3_GUN_RANGE") && !atoi(getenv("HALO_H3_GUN_RANGE"))))
+				{
+					platform_log("h2 vehicles: the kit's chaingun bullet's range %.1f, damage range %.1f..%.1f wu, the %s's gun's (the kit's %.1f, "
+						"%.1f..%.1f, water %.1f)", v->gun_h3_range, v->gun_h3_damage_range[0], v->gun_h3_damage_range[1], order[k],
+						readf(region_at(r, root + offsetof(struct projectile_definition, projectile.maximum_range))),
+						readf(region_at(r, root + offsetof(struct projectile_definition, projectile.air_damage_range_lower_bound))),
+						readf(region_at(r, root + offsetof(struct projectile_definition, projectile.air_damage_range_upper_bound))),
+						readf(region_at(r, root + offsetof(struct projectile_definition, projectile.water_damage_range_upper_bound))));
+					if (v->gun_h3_range > 0.0f)
+						writef(region_at(r, root + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun_h3_range);
+					if (v->gun_h3_damage_range[1] > 0.0f)
+					{
+						writef(region_at(r, root + offsetof(struct projectile_definition, projectile.air_damage_range_lower_bound)),
+							v->gun_h3_damage_range[0]);
+						writef(region_at(r, root + offsetof(struct projectile_definition, projectile.air_damage_range_upper_bound)),
+							v->gun_h3_damage_range[1]);
+						writef(region_at(r, root + offsetof(struct projectile_definition, projectile.water_damage_range_upper_bound)),
+							v->gun_h3_damage_range[1]);
+					}
+				}
 				return;
 			}
 		}
