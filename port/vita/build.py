@@ -478,6 +478,9 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-mcc", action="store_true",
                         help="MCC maps and the Delta Guide's WORKSHOP section (HALO_MCC=1; a work in progress on "
                              "the Vita: MCC maps' textures are not drawn by its renderer yet)")
+    parser.add_argument("--vita-halo2", action="store_true",
+                        help="the game's Halo 2 and Halo 3 modes (HALO_HALO2: port/linux/game/halo2), an experiment "
+                             "on the Vita: without Jolt's physics (the modes' own particle solver)")
     parser.add_argument("--vita-delta-standin", action="store_true",
                         help="a dev build whose HTTPS can be pointed at a stand-in for the site in env.txt "
                              "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release")
@@ -632,8 +635,17 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     mcc = bool(getattr(sln.args, "vita_mcc", False))
     if mcc and not guide:
         raise SystemExit("--vita-mcc: with the Guide only")
+    halo2 = bool(getattr(sln.args, "vita_halo2", False))
     defines = [*console_defines(sln), *CONSOLE_FEATURES, *(GUIDE_FEATURES if guide else []),
-               *(["-DHALO_MCC=1", "-DMCC_MAPS_MAXIMUM=256"] if mcc else [])]
+               *(["-DHALO_MCC=1", "-DMCC_MAPS_MAXIMUM=256"] if mcc else []),
+               *(["-DHALO_HALO2"] if halo2 else [])]
+    # (the Halo 2 and Halo 3 modes' units allocate from the game's heap in
+    # the window, where a 32-bit field can hold their pointers
+    # (h2_host_compat.c): 128 MB of it in place of 48, a 256 MB window, and
+    # a C heap of 24 MB in place of 40, host/vita_main.c)
+    if halo2:
+        defines = ["-DHALO_CONSOLE_WINDOW_LOW=0x78000000U" if flag.startswith("-DHALO_CONSOLE_WINDOW_LOW=") else flag
+                   for flag in defines]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
@@ -663,6 +675,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         f"-I{_quote(game / LINUX_INCLUDE)}",
         f"-I{_quote(game / CONSOLE_INCLUDE)}",
         f"-iquote {_quote(game / LINUX_GAME)}",
+        *([f"-iquote {_quote(game / LINUX_GAME / 'halo2')}"] if halo2 else []),
         port.game_defines_and_includes(config, _quote),
         sdk_flags,
     ])
@@ -707,6 +720,17 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         # (port/linux/host: the module manifest's director set)
         for source in manifest(game).units("director"):
             add(override_of(source), "vita_cc", f"{game_cflags} -I{_quote(game / 'port' / 'linux' / 'host')}")
+    # the Halo 2 and Halo 3 modes' units (the manifest's halo2 set), as the
+    # desktop builds compile them: h2_port.h ahead of each, the WMA decoder
+    if halo2:
+        halo2_dir = game / LINUX_GAME / "halo2"
+        wma_dir = game / "port" / "third_party" / "ffmpeg-wma"
+        halo2_cflags = (f"{game_cflags} -iquote {_quote(halo2_dir)} -DHALO2_UNIT -DHALO_H2_WMA -I{_quote(wma_dir)} "
+                        f"-I{_quote(port_dir / 'include')} -idirafter {_quote(port_dir / 'include' / 'posix')} "
+                        f"-include {_quote(halo2_dir / 'h2_port.h')}")
+        for source in manifest(game).units("halo2"):
+            add(source, "vita_cc", halo2_cflags)
+        add(wma_dir / "wma_decoder.c", "vita_cc", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
     for name in sorted(additions):
         overrides_left.discard(name)
         add(overrides_dir / name, "vita_cc", game_cflags)
@@ -855,7 +879,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         add(source, "vita_cc", musl_math)
 
     # ---------- the Vita side, with the SDK's ABI
-    host_cflags = " ".join(HOST_FLAGS + [
+    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [
         version_define,
         f"'-DVITA_TITLE_ID=\"{title_id}\"'",
         f"'-DVITA_DATA_DIRECTORY=\"{data_directory}\"'",
@@ -909,7 +933,9 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         add(source, "vita_host_cc", setup_cflags)
     add(setup_fonts, "vita_host_cc", setup_cflags)
     # the shader compiler's heap (vita_gxm.c): TLSF (third_party/tlsf, BSD)
-    add(TLSF_DIR / "tlsf.c", "vita_host_cc", " ".join(HOST_FLAGS + ["-DNDEBUG", "-w"]))
+    # (with the Halo 2 mode its own copy of TLSF is the one linked: h2_tlsf.c)
+    if not halo2:
+        add(TLSF_DIR / "tlsf.c", "vita_host_cc", " ".join(HOST_FLAGS + ["-DNDEBUG", "-w"]))
 
     if overrides_left:
         raise SystemExit("Vita: overrides of no game file: " + ", ".join(sorted(overrides_left)))

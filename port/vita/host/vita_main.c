@@ -49,7 +49,13 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 /* newlib's heap (malloc): the platform layer's and the libraries'. The game's
 own allocations are in the Xbox window's heap (the translated layout's
 xbox_heap.c), so this is smaller than Halo CE Vita's 48 MB, which held both */
+#ifdef HALO_HALO2
+/* (the Halo 2 and Halo 3 modes' units allocate in the window, which is 80 MB
+larger for them: build.py; 24 MB left the texture decoder 1.4 MB on Lockout) */
+unsigned int _newlib_heap_size_user = 32 * 1024 * 1024;
+#else
 unsigned int _newlib_heap_size_user = 40 * 1024 * 1024;
+#endif
 
 /* the game's frames are large (the AI's firing position search overflowed
 the main thread's default stack on hardware; Linux gives 8 MB) */
@@ -200,6 +206,75 @@ void vita_host_block_free(int uid)
 {
 	if (uid >= 0)
 		sceKernelFreeMemBlock(uid);
+}
+
+/* ---------- what the Halo 2 mode's level builder asks (the game's
+port/linux/game/halo2/h2_build_heap.c, as Project Ark's Vita host answered) */
+
+static void free_memory(SceKernelFreeMemorySizeInfo *info)
+{
+	memset(info, 0, sizeof(*info));
+	info->size = sizeof(*info);
+	sceKernelGetFreeMemorySize(info);
+}
+
+unsigned long vita_host_free_user_bytes(void)
+{
+	SceKernelFreeMemorySizeInfo info;
+
+	free_memory(&info);
+	return info.size_user > 0 ? (unsigned long)info.size_user : 0;
+}
+
+unsigned long vita_host_free_cdram_bytes(void)
+{
+	SceKernelFreeMemorySizeInfo info;
+
+	free_memory(&info);
+	return info.size_cdram > 0 ? (unsigned long)info.size_cdram : 0;
+}
+
+unsigned long vita_host_free_phycont_bytes(void)
+{
+	SceKernelFreeMemorySizeInfo info;
+
+	free_memory(&info);
+	return info.size_phycont > 0 ? (unsigned long)info.size_phycont : 0;
+}
+
+/* physically contiguous main memory, a pool beside user RAM (26 MB free on
+the hardware), in whole megabytes; NULL: none */
+void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *uid)
+{
+	SceUID block;
+	void *base = NULL;
+
+	if (!size)
+		return NULL;
+	size = (size + 0xFFFFFUL) & ~0xFFFFFUL;
+	block = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, size, NULL);
+	if (block < 0)
+		return NULL;
+	sceKernelGetMemBlockBase(block, &base);
+	*uid = block;
+	return base;
+}
+
+/* video memory the CPU uses, in 256 KB steps; NULL: none */
+void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid)
+{
+	SceUID block;
+	void *base = NULL;
+
+	if (!size)
+		return NULL;
+	size = (size + 0x3FFFFUL) & ~0x3FFFFUL;
+	block = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, size, NULL);
+	if (block < 0)
+		return NULL;
+	sceKernelGetMemBlockBase(block, &base);
+	*uid = block;
+	return base;
 }
 
 void vita_host_log_memory(const char *when)

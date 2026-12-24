@@ -176,6 +176,10 @@ def main() -> None:
     parser.add_argument("--stamp", type=Path, help="a pack to copy to --output with this build's generator id")
     parser.add_argument("--generator-header", type=Path,
                         help="with --stamp: the build's vita_shader_generator_id.h (default: the id of the tree)")
+    parser.add_argument("--merge", type=Path, action="append",
+                        help="packs of this format to put together in --output, with --programs' cache files too "
+                             "(every one of them, no sources needed): all of one compile id; of a program in "
+                             "several, the last named is kept")
     parser.add_argument("--check", type=Path, help="a pack to check against --sources (how many it has)")
     args = parser.parse_args()
 
@@ -207,6 +211,29 @@ def main() -> None:
               + (f"; lacking: {' '.join(lacking)}" if lacking else ""))
         sys.exit(1 if lacking else 0)
 
+    if args.merge:
+        programs = {}
+        ids = set()
+        generator_id = 0
+        for pack in args.merge:
+            data, entries = read_pack(pack)
+            ids.add(struct.unpack_from("<Q", data, 16)[0])
+            generator_id = struct.unpack_from("<Q", data, 24)[0]
+            for value, (offset, size) in entries.items():
+                programs[value] = data[offset:offset + size]
+        added = 0
+        if args.programs:
+            for path in sorted(args.programs.glob("*.gxp")):
+                value = int(path.stem, 16)
+                compile_id, generator_id, program = read_cache_file(path, value)
+                ids.add(compile_id)
+                added += value not in programs
+                programs[value] = program
+        if len(ids) != 1:
+            sys.exit(f"the packs and programs are of {len(ids)} compile ids: only programs of one compiler setting go together")
+        size = write_pack(args.output, programs, ids.pop(), generator_id)
+        print(f"{args.output}: {len(programs)} programs ({added} new from the cache), {size} bytes")
+        return
     if args.repack:
         if not args.compile_id:
             sys.exit("--repack needs --compile-id")
