@@ -786,10 +786,11 @@ static int title_look(int title)
 	if (title == STEAM_TITLE_HALO1)
 		return workshop.mcc_count > 0;
 #ifdef HALO_HALO2
+	/* (MCC's set alone: the Xbox or Xbox 360 files are their own rows' on PLAY) */
 	if (title == STEAM_TITLE_HALO2)
-		return halo2_files_folder(NULL, 1024);
+		return halo2_files_set_folder(2, HALO2_FILES_SET_MCC, NULL, 1024);
 	if (title == STEAM_TITLE_HALO3)
-		return halo3_files_folder(NULL, 1024);
+		return halo2_files_set_folder(3, HALO2_FILES_SET_MCC, NULL, 1024);
 	{
 		char folder[STEAM_BRIDGE_PATH_SIZE], relative[128], on_disk[256];
 		char *slash;
