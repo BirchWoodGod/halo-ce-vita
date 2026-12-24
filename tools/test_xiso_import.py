@@ -4,7 +4,9 @@ an xiso's 0, the original Xbox's XGD1, the Xbox 360's XGD2 and XGD3), through
 port/linux/tests/xiso_tool.c: Halo's import as it was, Halo 2's and Halo 3's
 discs told apart and their maps folder copied whole, and damaged images
 (cut short, a directory that holds itself, a table that loops, names that
-would leave the folder) refused without writing outside the destination.
+would leave the folder, Windows device names) refused without writing
+outside the destination, and the copy's .partial folder: one left from
+before cleared, a link there never followed, a failed copy's taken away.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -391,3 +393,95 @@ def test_names_that_leave_the_folder(tool, tmp_path):
     assert run(tool, "copy", path, "maps", destination) == "ok"
     assert files_of(destination) == flatten(halo2_tree()["maps"])
     assert sorted(path.name for path in outside.iterdir()) == ["maps_halo2_xbox"]
+
+
+# ---------- the copy's .partial folder
+
+def test_stale_partial_removed(tool, tmp_path):
+    """A .partial left by an earlier copy is cleared first, never merged."""
+    image = Image(halo2_tree()).write(tmp_path / "disc.iso")
+    destination = tmp_path / "maps_halo2_xbox"
+    stale = tmp_path / "maps_halo2_xbox.partial"
+    (stale / "fonts").mkdir(parents=True)
+    (stale / "extra.map").write_bytes(b"old")
+    (stale / "fonts" / "old-font").write_bytes(b"old")
+    assert run(tool, "copy", image, "maps", destination) == "ok"
+    assert files_of(destination) == flatten(halo2_tree()["maps"])
+    assert not stale.exists()
+
+    image = Image(halo_tree()).write(tmp_path / "halo.iso")
+    stale = tmp_path / "root" / "assets_halo" / "maps.partial"
+    stale.mkdir(parents=True)
+    (stale / "extra.map").write_bytes(b"old")
+    assert run(tool, "halo", image, tmp_path / "root") == "ok"
+    assert "extra.map" not in files_of(tmp_path / "root" / "assets_halo" / "maps")
+    assert not stale.exists()
+
+
+@pytest.mark.parametrize("kind", ["copy", "halo"])
+def test_partial_link_not_followed(tool, tmp_path, kind):
+    """A .partial that is a link is taken away; what it reaches is left as
+    it is."""
+    target = tmp_path / "elsewhere"
+    (target / "inside").mkdir(parents=True)
+    (target / "keep.txt").write_bytes(b"keep")
+    (target / "inside" / "keep2.txt").write_bytes(b"keep2")
+    before = files_of(target)
+    if kind == "copy":
+        image = Image(halo2_tree()).write(tmp_path / "disc.iso")
+        destination = tmp_path / "maps_halo2_xbox"
+        link = tmp_path / "maps_halo2_xbox.partial"
+        link.symlink_to(target, target_is_directory=True)
+        assert run(tool, "copy", image, "maps", destination) == "ok"
+        assert files_of(destination) == flatten(halo2_tree()["maps"])
+    else:
+        image = Image(halo_tree()).write(tmp_path / "halo.iso")
+        (tmp_path / "root" / "assets_halo").mkdir(parents=True)
+        link = tmp_path / "root" / "assets_halo" / "maps.partial"
+        link.symlink_to(target, target_is_directory=True)
+        assert run(tool, "halo", image, tmp_path / "root") == "ok"
+        assert "ui.map" in files_of(tmp_path / "root" / "assets_halo" / "maps")
+    assert not link.exists() and not link.is_symlink()
+    assert files_of(target) == before
+
+
+def test_failed_copy_leaves_no_partial(tool, tmp_path):
+    """A copy that stops part way takes its .partial away."""
+    # (Halo's import reads as it goes: a cut-short image fails at ui.map)
+    image = Image(halo_tree())
+    path = image.write(tmp_path / "halo.iso")
+    with open(path, "r+b") as file:
+        file.truncate(os.path.getsize(path) - 2 * SECTOR)
+    result = run(tool, "halo", path, tmp_path / "root")
+    assert result.startswith("failed: Could not read ui.map"), result
+    assert not (tmp_path / "root" / "assets_halo" / "maps.partial").exists()
+    assert not files_of(tmp_path / "root" / "assets_halo" / "maps")
+
+    # (a file named as a folder already copied: its write fails)
+    tree = halo2_tree()
+    tree["maps"]["fontz"] = b"z" * 10
+    image = Image(tree)
+    path = image.write(tmp_path / "disc.iso")
+    with open(path, "r+b") as file:
+        file.seek(image.entries["maps/fontz"][0] + 14)
+        file.write(b"fonts")
+    destination = tmp_path / "maps_halo2_xbox"
+    result = run(tool, "copy", path, "maps", destination)
+    assert result.startswith("failed: Could not write"), result
+    assert not destination.exists() and not (tmp_path / "maps_halo2_xbox.partial").exists()
+
+
+def test_windows_device_names_left_out(tool, tmp_path):
+    """CON, NUL.txt, com3.map, LPT9 and names ending in '.' or ' ' are never
+    written, on any system."""
+    tree = halo2_tree()
+    refused = ["CON", "nul.txt", "com3.map", "LPT9", "Aux.Map.x", "prn", "trail.", "space "]
+    tree["maps"].update({name: b"d" for name in refused})
+    tree["maps"]["fonts"]["CON"] = b"d"
+    tree["maps"].update({"COM0": b"k", "console.map": b"k", "lpt10": b"k"})
+    image = Image(tree).write(tmp_path / "disc.iso")
+    destination = tmp_path / "maps_halo2_xbox"
+    assert run(tool, "copy", image, "maps", destination) == "ok"
+    expected = flatten(halo2_tree()["maps"])
+    expected.update({"COM0": b"k", "console.map": b"k", "lpt10": b"k"})
+    assert files_of(destination) == expected
