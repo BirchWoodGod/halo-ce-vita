@@ -81,6 +81,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
 - Split screen, with each player's own profile.
+- Multiplayer plays the Xbox's last title update's numbers (weapon spread,
+  grenades, melee and bullet damage), on Xbox and MCC maps alike:
+  `halo2.gameplay = "disc"` plays the disc's from before the update.
 
 ## What is early
 

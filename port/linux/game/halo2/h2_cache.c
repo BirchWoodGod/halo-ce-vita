@@ -1361,7 +1361,8 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 		(void)path;
 		cache->textures = textures_dat_open(cache->directory);
 	}
-	/* (the Xbox map's gameplay values where MCC's tags differ: h2_xbox_tags.c) */
+	/* (HALO_H2_GAMEPLAY=disc: the Xbox disc's gameplay values where MCC's
+	tags have the title update's: h2_xbox_tags.c) */
 	h2_xbox_values_apply(cache);
 
 	return TRUE;
@@ -1535,6 +1536,9 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 	makers read: h2_xbox_tags.c) */
 	if (!getenv("HALO_H2_XBOX_TRANSLATE") || atoi(getenv("HALO_H2_XBOX_TRANSLATE")) != 0)
 		h2_xbox_tags_translate(cache);
+	/* (a multiplayer map's tags as the Xbox's last title update set them:
+	h2_xbox_tags.c) */
+	h2_xbox_values_apply(cache);
 
 	return cache;
 
@@ -1958,8 +1962,16 @@ H2_ALIGN unsigned long h2_cache_tag_own_address(
 {
 	unsigned char const *entry;
 
-	if (!cache || !cache->mcc || index < 0 || index >= cache->tag_count)
+	if (!cache || index < 0 || index >= cache->tag_count)
 		return 0;
+	/* (the Xbox's: every tag is the map's own; a translated one at its
+	overlay copy, where the makers read it - h2_cache_tag_get) */
+	if (!cache->mcc)
+	{
+		struct h2_cache_tag tag;
+
+		return h2_cache_tag_get(cache, index, &tag) ? tag.address : 0;
+	}
 	entry = mcc_bytes((struct h2_cache *)cache, cache->index_offset + (cache->tags_address - H2_CACHE_BASE_ADDRESS) + 16 * index, 16);
 	return entry ? read_le32(entry + 8) : 0;
 }
@@ -1971,7 +1983,21 @@ H2_ALIGN boolean h2_cache_value_set(
 {
 	long i;
 
-	if (!cache || !cache->mcc || !h2_cache_at(cache, address, 4))
+	/* (the Xbox's tag data is read whole into memory as the map is opened,
+	and never again: the word written into it) */
+	if (cache && !cache->mcc)
+	{
+		unsigned char *p = (unsigned char *)h2_cache_at(cache, address, 4);
+
+		if (!p)
+			return FALSE;
+		p[0] = (unsigned char)bits;
+		p[1] = (unsigned char)(bits >> 8);
+		p[2] = (unsigned char)(bits >> 16);
+		p[3] = (unsigned char)(bits >> 24);
+		return TRUE;
+	}
+	if (!cache || !h2_cache_at(cache, address, 4))
 		return FALSE;
 	for (i = 0; i < cache->value_count && cache->values[i].address != address; i++)
 		;

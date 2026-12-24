@@ -21,15 +21,15 @@ is applied: an Xbox struct is read whole or the tag is left as it is.
 
 HALO_H2_XBOX_TRANSLATE=0 (h2_cache.c): no tag translated.
 
-The Xbox's gameplay values on MCC's maps (h2_xbox_values_apply): where a
-multiplayer tag's value the makers read differs between the Xbox disc's
-maps and MCC's (weapon spread, grenade fuses, damage), an MCC map reads the
-Xbox's. Found by dumping both maps' tags with HALO_H2_TAG_DUMP and
-comparing them; MCC's bytes are written over as they are read
-(h2_cache_value_set), the file is left as it is. Multiplayer maps and the
-shared map only: the campaign's tags were not compared.
-HALO_H2_MCC_VALUES=1 (or all): MCC's own values; a list of kinds -
-spread, dual, grenades, melee, bullets - MCC's for those alone.
+The Xbox's last title update's gameplay values (h2_xbox_values_apply):
+the update sets some of a multiplayer level's tag values as the level loads
+(weapon spread, grenade fuses and blasts, melee and bullet damage, Beaver
+Creek's teleporter exits). An Xbox map read here would keep the disc's,
+so a multiplayer one gets the update's, written into its tag data as it is
+opened; MCC's multiplayer maps have them already. HALO_H2_GAMEPLAY (the
+setting halo2.gameplay) "disc": the disc's values on every multiplayer map
+instead (HALO_H2_MCC_VALUES, set to anything, keeps MCC's - the update's), an MCC map's written over its bytes as they are read
+(h2_cache_value_set). The map files are left as they are.
 */
 
 /* ---------- headers */
@@ -205,7 +205,7 @@ H2_ALIGN void h2_xbox_tags_translate(
 			h2_cache_name(cache), translated, h2x_counts.structs, h2x_counts.bytes / 1024, h2x_counts.failures);
 }
 
-/* ---------- the Xbox's gameplay values on MCC's maps */
+/* ---------- the Xbox's last title update's gameplay values */
 
 struct h2x_value
 {
@@ -215,97 +215,104 @@ struct h2x_value
 	element size and which element; 0, 0, 0 the root) */
 	unsigned short block, element_size, element;
 	unsigned short offset;
-	float xbox_value, mcc_value;
-	/* (HALO_H2_MCC_VALUES's name for it) */
-	char const *kind;
+	/* the Xbox disc's value (its maps') and the title update's */
+	float disc_value, update_value;
+	/* (where the update's value is: its default.xbe's file offset) */
+	unsigned long xbe_offset;
 };
 
-#define H2X_JPT_DAMAGE(tag, lower, upper, mcc_lower, mcc_upper, kind) \
-	{ 'jpt!', tag, 0, 0, 0, 0x1C, lower, mcc_lower, kind }, \
-	{ 'jpt!', tag, 0, 0, 0, 0x20, upper, mcc_upper, kind }, \
-	{ 'jpt!', tag, 0, 0, 0, 0x24, upper, mcc_upper, kind }
-
-/* (Lockout's tags, the Xbox disc's and MCC's; the multiplayer weapons are
-the same on every map. Weapon barrels at 0x2D0, 0xEC an element) */
+/* The Xbox's last title update (its default.xbe of 2005-03-22) sets these
+words of a multiplayer level's tags as the level is loaded - the maps on
+the disc, and the downloaded ones, keep the disc's; MCC's multiplayer maps
+have the update's in their files, its campaign maps the disc's (the update
+leaves the campaign as it was). Each value as the update's code writes it,
+found by following its reads from the globals through the tags they name;
+the code is not in this file. Weapon barrels at 0x2D0, 0xEC an element. */
 static struct h2x_value const h2x_values[] =
 {
-	/* the battle rifle's spread: 0.3..0.6 degrees, MCC's 0.1 */
-	{ 'weap', "objects\\weapons\\rifle\\battle_rifle\\battle_rifle", 0x2D0, 0xEC, 0, 0x74, 0.0052359877f, 0.0017453292f, "spread" },
-	{ 'weap', "objects\\weapons\\rifle\\battle_rifle\\battle_rifle", 0x2D0, 0xEC, 0, 0x78, 0.0104719754f, 0.0017453292f, "spread" },
+	/* the battle rifle's spread: 0.3..0.6 degrees on the disc, 0.1 */
+	{ 'weap', "objects\\weapons\\rifle\\battle_rifle\\battle_rifle", 0x2D0, 0xEC, 0, 0x74, 0.00523598772f, 0.00174532924f, 0x461774 },
+	{ 'weap', "objects\\weapons\\rifle\\battle_rifle\\battle_rifle", 0x2D0, 0xEC, 0, 0x78, 0.0104719754f, 0.00174532924f, 0x461774 },
+	/* the melee damage effects' first hits (standing its lower bound, running
+	or in the air toward the upper): the slice (the sword's swing, the brute
+	shot's blade), the smash (the rocket launcher's, the flag's, the ball's,
+	the bomb's), the strike (every other gun's) */
+	{ 'jpt!', "objects\\weapons\\damage_effects\\slice_melee", 0, 0, 0, 0x1C, 70.0f, 90.0f, 0x461770 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\slice_melee", 0, 0, 0, 0x20, 70.0f, 120.0f, 0x44D630 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\slice_melee", 0, 0, 0, 0x24, 70.0f, 120.0f, 0x44D630 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\smash_melee", 0, 0, 0, 0x1C, 40.0f, 55.0f, 0x46176C },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\smash_melee", 0, 0, 0, 0x20, 120.0f, 90.0f, 0x461770 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\smash_melee", 0, 0, 0, 0x24, 120.0f, 90.0f, 0x461770 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\strike_melee", 0, 0, 0, 0x1C, 20.0f, 55.0f, 0x46176C },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\strike_melee", 0, 0, 0, 0x20, 60.0f, 75.0f, 0x461768 },
+	{ 'jpt!', "objects\\weapons\\damage_effects\\strike_melee", 0, 0, 0, 0x24, 60.0f, 75.0f, 0x461768 },
+	/* the grenades: their blasts' radii, damage and what reaches a vehicle's
+	riders; their arming time and the plasma grenade's fuse */
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x00, 0.75f, 0.5f, 0x4614CC },
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x20, 150.0f, 160.0f, 0x461760 },
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x24, 150.0f, 160.0f, 0x461760 },
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x44, 1.0f, 1.5f, 0x4429E8 },
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x48, 0.5f, 0.75f, 0x46153C },
+	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x4C, 0.5f, 0.75f, 0x46153C },
+	{ 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade", 0, 0, 0, 0xCC, 1.5f, 1.29999995f, 0x46175C },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x00, 0.75f, 0.5f, 0x4614CC },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x04, 1.5f, 1.75f, 0x461764 },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x20, 120.0f, 200.0f, 0x461758 },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x24, 120.0f, 200.0f, 0x461758 },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x44, 1.0f, 1.5f, 0x4429E8 },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x48, 0.5f, 0.75f, 0x46153C },
+	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x4C, 0.5f, 0.75f, 0x46153C },
+	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xCC, 1.5f, 1.29999995f, 0x46175C },
+	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xD4, 1.5f, 0.899999976f, 0x461594 },
+	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xD8, 1.5f, 0.899999976f, 0x461594 },
+	/* the magnum's damage, the SMG's, the brute shot's grenade's */
+	{ 'jpt!', "objects\\weapons\\pistol\\magnum\\damage_effects\\magnum_bullet", 0, 0, 0, 0x1C, 8.0f, 5.5f, 0x461754 },
+	{ 'jpt!', "objects\\weapons\\pistol\\magnum\\damage_effects\\magnum_bullet", 0, 0, 0, 0x20, 8.0f, 5.5f, 0x461754 },
+	{ 'jpt!', "objects\\weapons\\pistol\\magnum\\damage_effects\\magnum_bullet", 0, 0, 0, 0x24, 8.0f, 5.5f, 0x461754 },
+	{ 'jpt!', "objects\\weapons\\rifle\\smg\\damage_effects\\smg_bullet", 0, 0, 0, 0x20, 4.75f, 4.625f, 0x461750 },
+	{ 'jpt!', "objects\\weapons\\rifle\\smg\\damage_effects\\smg_bullet", 0, 0, 0, 0x24, 4.75f, 4.625f, 0x461750 },
+	{ 'jpt!', "objects\\weapons\\support_low\\brute_shot\\damage_effects\\shot_grenade_explosion", 0, 0, 0, 0x1C, 25.0f, 30.0f, 0x46160C },
+	{ 'jpt!', "objects\\weapons\\support_low\\brute_shot\\damage_effects\\shot_grenade_explosion", 0, 0, 0, 0x20, 50.0f, 60.0f, 0x44D634 },
+	{ 'jpt!', "objects\\weapons\\support_low\\brute_shot\\damage_effects\\shot_grenade_explosion", 0, 0, 0, 0x24, 50.0f, 60.0f, 0x44D634 },
 	/* the plasma rifle's damage dual wielded */
-	{ 'weap', "objects\\weapons\\rifle\\plasma_rifle\\plasma_rifle", 0x2D0, 0xEC, 0, 0x64, 0.75f, 0.7f, "dual" },
-	/* the grenades' arming time and the plasma grenade's fuse */
-	{ 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade", 0, 0, 0, 0xCC, 1.5f, 1.3f, "grenades" },
-	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xCC, 1.5f, 1.3f, "grenades" },
-	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xD4, 1.5f, 0.9f, "grenades" },
-	{ 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", 0, 0, 0, 0xD8, 1.5f, 0.9f, "grenades" },
-	/* the grenades' blasts: radii, damage, what reaches a vehicle's riders */
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x00, 0.75f, 0.5f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x20, 150.0f, 160.0f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x24, 150.0f, 160.0f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x44, 1.0f, 1.5f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x48, 0.5f, 0.75f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\frag_grenade\\damage_effects\\frag_grenade_explosion", 0, 0, 0, 0x4C, 0.5f, 0.75f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x00, 0.75f, 0.5f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x04, 1.5f, 1.75f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x20, 120.0f, 200.0f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x24, 120.0f, 200.0f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x44, 1.0f, 1.5f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x48, 0.5f, 0.75f, "grenades" },
-	{ 'jpt!', "objects\\weapons\\grenade\\plasma_grenade\\damage_effects\\plasma_grenade_explosion", 0, 0, 0, 0x4C, 0.5f, 0.75f, "grenades" },
-	/* melee, the first hit's (standing its lower bound, running or in the
-	air toward the upper): the strike (every gun's), the smash (the rocket
-	launcher's, the flag's, the ball's, the bomb's), the slice (the sword's
-	swing, the brute shot's blade) */
-	H2X_JPT_DAMAGE("objects\\weapons\\damage_effects\\strike_melee", 20.0f, 60.0f, 55.0f, 75.0f, "melee"),
-	H2X_JPT_DAMAGE("objects\\weapons\\damage_effects\\smash_melee", 40.0f, 120.0f, 55.0f, 90.0f, "melee"),
-	H2X_JPT_DAMAGE("objects\\weapons\\damage_effects\\slice_melee", 70.0f, 70.0f, 90.0f, 120.0f, "melee"),
-	/* bullets and the brute shot's grenade */
-	H2X_JPT_DAMAGE("objects\\weapons\\pistol\\magnum\\damage_effects\\magnum_bullet", 8.0f, 8.0f, 5.5f, 5.5f, "bullets"),
-	{ 'jpt!', "objects\\weapons\\rifle\\smg\\damage_effects\\smg_bullet", 0, 0, 0, 0x20, 4.75f, 4.625f, "bullets" },
-	{ 'jpt!', "objects\\weapons\\rifle\\smg\\damage_effects\\smg_bullet", 0, 0, 0, 0x24, 4.75f, 4.625f, "bullets" },
-	H2X_JPT_DAMAGE("objects\\weapons\\support_low\\brute_shot\\damage_effects\\shot_grenade_explosion", 25.0f, 50.0f, 30.0f, 60.0f, "bullets"),
+	{ 'weap', "objects\\weapons\\rifle\\plasma_rifle\\plasma_rifle", 0x2D0, 0xEC, 0, 0x64, 0.75f, 0.699999988f, 0x46162C },
+	/* the stationary gun's bounding radius */
+	{ 'vehi', "objects\\vehicles\\h_turret_ap\\h_turret_ap", 0, 0, 0, 0x04, 0.419999987f, 0.5f, 0x4614CC },
+	/* Beaver Creek: its two teleporters' exits (netgame flags 5 and 6, type
+	8) moved 0.75 out from where they stand - the update finds each by the
+	disc's point (at the offset given) and moves it */
+	{ 'scnr', "scenarios\\multi\\halo\\beavercreek\\beavercreek", 0x118, 0x20, 5, 0x00, 18.3941002f, 19.1441002f, 0x4619B8 },
+	{ 'scnr', "scenarios\\multi\\halo\\beavercreek\\beavercreek", 0x118, 0x20, 6, 0x00, -16.4426994f, -17.1926994f, 0x4619B0 },
 };
 
-/* whether kind is one of list's comma-separated names */
-static boolean h2x_named(char const *list, char const *kind)
+static boolean h2x_same(float a, float b)
 {
-	size_t length = strlen(kind);
-
-	while (*list)
-	{
-		size_t n = strcspn(list, ",");
-
-		if (n == length && !strncmp(list, kind, n))
-			return TRUE;
-		list += n;
-		list += *list == ',';
-	}
-	return FALSE;
+	return fabsf(a - b) <= 0.0001f * fmaxf(1.0f, fabsf(b));
 }
 
 H2_ALIGN void h2_xbox_values_apply(
 	struct h2_cache *cache)
 {
 	char const *scenario = h2_cache_scenario_path(cache), *name = h2_cache_name(cache);
-	char const *mcc_values = getenv("HALO_H2_MCC_VALUES");
-	long k, set = 0, skipped = 0;
+	char const *gameplay = getenv("HALO_H2_GAMEPLAY");
+	/* (HALO_H2_MCC_VALUES, the older switch: MCC's numbers, which are the
+	update's - "xbox" - whatever kinds it names) */
+	boolean disc = gameplay && !strcmp(gameplay, "disc") && !getenv("HALO_H2_MCC_VALUES");
+	boolean mcc = h2_cache_is_mcc(cache), debug = getenv("HALO_H2_DEBUG") != NULL;
+	long k, set = 0, already = 0, left = 0;
 
-	if (!h2_cache_is_mcc(cache) || (mcc_values && (atoi(mcc_values) || !strcmp(mcc_values, "all"))))
-		return;
-	if (!(name && !strcmp(name, "shared")) && !(scenario && strstr(scenario, "\\multi\\")))
+	/* (a multiplayer level's, and MCC's shared map's, which holds the
+	multiplayer weapons' tags; the campaign plays the disc's everywhere) */
+	if (!(mcc && name && !strcmp(name, "shared")) && !(scenario && strstr(scenario, "\\multi\\")))
 		return;
 	for (k = 0; k < H2X_COUNT(h2x_values); k++)
 	{
 		struct h2x_value const *v = &h2x_values[k];
 		long index = h2_cache_tag_find(cache, v->group_tag, v->tag);
 		unsigned long address = index != NONE ? h2_cache_tag_own_address(cache, index) : 0, bits;
-		float now;
+		float now, after, from = disc ? v->update_value : v->disc_value, to = disc ? v->disc_value : v->update_value;
 
-		/* (HALO_H2_MCC_VALUES=melee,grenades: those kinds MCC's) */
-		if (mcc_values && *mcc_values && h2x_named(mcc_values, v->kind))
-			continue;
-		/* (a tag this map lists but a shared map holds: the shared map's own) */
+		/* (not this map's tag, or one a shared map holds: that map's own) */
 		if (!address)
 			continue;
 		if (v->block)
@@ -315,7 +322,7 @@ H2_ALIGN void h2_xbox_values_apply(
 
 			if (!h2_cache_block(cache, address + v->block, v->element_size, &count, &elements) || v->element >= count)
 			{
-				skipped++;
+				left++;
 				continue;
 			}
 			address = elements + (unsigned long)v->element * v->element_size;
@@ -323,20 +330,33 @@ H2_ALIGN void h2_xbox_values_apply(
 		address += v->offset;
 		bits = h2_cache_read32(cache, address);
 		memcpy(&now, &bits, sizeof(now));
-		/* (only MCC's value as it was compared: a map with its own tuning keeps it) */
-		if (fabsf(now - v->mcc_value) > 0.0001f * fmaxf(1.0f, fabsf(v->mcc_value)))
-		{
-			skipped++;
-			continue;
-		}
-		memcpy(&bits, &v->xbox_value, sizeof(bits));
-		if (h2_cache_value_set(cache, address, bits))
-			set++;
+		after = now;
+		/* (a map with its own tuning - neither value - keeps it) */
+		if (h2x_same(now, to))
+			already++;
+		else if (!h2x_same(now, from))
+			left++;
 		else
-			skipped++;
+		{
+			memcpy(&bits, &to, sizeof(bits));
+			if (h2_cache_value_set(cache, address, bits))
+			{
+				set++;
+				after = to;
+			}
+			else
+				left++;
+		}
+		if (debug && v->block)
+			platform_log("h2 gameplay: %s: %s block 0x%X[%u] +0x%X: %g -> %g", name ? name : "", v->tag,
+				(unsigned)v->block, (unsigned)v->element, (unsigned)v->offset, (double)now, (double)after);
+		else if (debug)
+			platform_log("h2 gameplay: %s: %s +0x%X: %g -> %g", name ? name : "", v->tag, (unsigned)v->offset,
+				(double)now, (double)after);
 	}
-	if (set || skipped)
-		platform_log("h2 xbox values: %s: %ld of MCC's gameplay values read as the Xbox's, %ld left as they are (HALO_H2_MCC_VALUES=1: none)",
-			name ? name : "", set, skipped);
+	/* (an MCC map, already the update's, says nothing: its shared map opens
+	again and again) */
+	if (set || left || (debug && already))
+		platform_log("h2 gameplay: %s: %s: %ld values set, %ld already so, %ld the map's own", name ? name : "",
+			disc ? "the Xbox disc's (halo2.gameplay \"disc\")" : "the Xbox's last title update's", set, already, left);
 }
-
