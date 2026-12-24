@@ -5709,6 +5709,45 @@ void launcher_title_return(void)
 	title_restart(!strcmp(mode, "vanilla") ? "" : mode);
 }
 
+void launcher_title_return_name(char *text, size_t size)
+{
+	const char *back = getenv("HALO_TITLE_RETURN");
+	int index;
+
+	if (!text || !size)
+		return;
+	if (!back || !back[0] || !strcmp(back, "vanilla"))
+	{
+		snprintf(text, size, "Halo: Combat Evolved");
+		return;
+	}
+#ifdef HALO_HALO2
+	{
+		const struct launcher_title *title = launcher_title_find(back);
+
+		if (title)
+		{
+			snprintf(text, size, "%s", title->title);
+			return;
+		}
+		if (!strcmp(back, HALO2_FILES_MODE_ID) || !strcmp(back, HALO3_FILES_MODE_ID))
+		{
+			snprintf(text, size, "Halo %c", back[4]);
+			return;
+		}
+	}
+#endif
+	for (index = 0; index < launcher.mode_count; index++)
+	{
+		if (!SDL_strcasecmp(launcher.modes[index].id, back))
+		{
+			snprintf(text, size, "%s", launcher.modes[index].title);
+			return;
+		}
+	}
+	snprintf(text, size, "the game you came from");
+}
+
 static void play(void)
 {
 	if (!mode_maps_ready(launcher.mode))
