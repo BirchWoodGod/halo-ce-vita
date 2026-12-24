@@ -30293,6 +30293,12 @@ void h2_level_folder_create(void)
 {
 	/* (port, Halo 2 mode: the levels folder is in memory, h2_memory_files.c:
 	no folder is made on disk) */
+#ifdef HALO_VITA
+	/* (but on the Vita, whose mode's files are on its card: a card that
+	never played the mode has no folder, and the emblems and the kit could
+	not be written - no Halo 2 level was made) */
+	CreateDirectoryA(H2_LEVEL_FOLDER, NULL);
+#endif
 }
 
 void h2_level_folder_file(char const *file, char *path, long path_size)

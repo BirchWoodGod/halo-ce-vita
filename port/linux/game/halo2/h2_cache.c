@@ -283,19 +283,219 @@ H2_ALIGN void h2_file_unbuffered(
 		setvbuf(file, NULL, _IONBF, 0);
 }
 
+H2_ALIGN static boolean file_read_at_card(
+	FILE *file,
+	unsigned long offset,
+	void *out,
+	unsigned long size,
+	unsigned long *got)
+{
+	unsigned long long started = vita_host_time_us();
+	unsigned long read = fseek(file, (long)offset, SEEK_SET) == 0 ? (unsigned long)fread(out, 1, size, file) : 0;
+
+	if (got)
+		*got = read;
+	__atomic_add_fetch(&io.reads, 1UL, __ATOMIC_RELAXED);
+	__atomic_add_fetch(&io.read_bytes, read, __ATOMIC_RELAXED);
+	__atomic_add_fetch(&io.read_us, (unsigned long)(vita_host_time_us() - started), __ATOMIC_RELAXED);
+	return read == size;
+}
+
+#ifdef HALO_VITA
+/* The Vita's small reads of a map, from pages read whole. A read of the card
+is about half a millisecond whatever its size, and a level's make walks its
+map's tags a block at a time: Lockout's make was 232,000 reads of 141 bytes
+on average, 107 of its 124 seconds on the dev Vita. A read of up to a
+quarter page of a map this unit opened (file_pages_keep) is taken from 64 KB
+pages, sixteen of them kept, the least lately used read again; a larger read
+goes to the card as before. The pages are 1 MB of the Vita's physically
+contiguous memory (26 MB of it free beside the game), else of its video
+memory; with neither, every read is the card's. The maps are the player's,
+read only: a page never goes stale while its file is open, and a file's
+pages are forgotten as it closes (file_pages_forget: this unit's fclose). */
+#define FILE_PAGE_BYTES 0x10000UL
+#define FILE_PAGE_COUNT 16
+#define FILE_PAGE_FILES 12
+
+void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *uid);
+void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid);
+
+static struct
+{
+	pthread_mutex_t lock;
+	FILE *files[FILE_PAGE_FILES];
+	unsigned char *memory;
+	int tried;
+	struct
+	{
+		FILE *file;
+		unsigned long offset, bytes, used;
+	} pages[FILE_PAGE_COUNT];
+	unsigned long clock;
+} file_pages = { PTHREAD_MUTEX_INITIALIZER };
+
+H2_ALIGN static void file_pages_keep(
+	FILE *file)
+{
+	int index;
+
+	if (!file)
+		return;
+	pthread_mutex_lock(&file_pages.lock);
+	for (index = 0; index < FILE_PAGE_FILES && file_pages.files[index] != file; index++)
+		;
+	for (index = index < FILE_PAGE_FILES ? FILE_PAGE_FILES : 0; index < FILE_PAGE_FILES; index++)
+	{
+		if (!file_pages.files[index])
+		{
+			file_pages.files[index] = file;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&file_pages.lock);
+}
+
+H2_ALIGN static void file_pages_forget(
+	FILE *file)
+{
+	int index;
+
+	if (!file)
+		return;
+	pthread_mutex_lock(&file_pages.lock);
+	for (index = 0; index < FILE_PAGE_FILES; index++)
+	{
+		if (file_pages.files[index] == file)
+			file_pages.files[index] = NULL;
+	}
+	for (index = 0; index < FILE_PAGE_COUNT; index++)
+	{
+		if (file_pages.pages[index].file == file)
+			file_pages.pages[index].file = NULL;
+	}
+	pthread_mutex_unlock(&file_pages.lock);
+}
+
+/* (the lock held) the page of the file that starts at offset, read if it is
+not kept; NULL when it cannot be read */
+H2_ALIGN static unsigned char const *file_page(
+	FILE *file,
+	unsigned long offset,
+	unsigned long *bytes)
+{
+	int index, oldest = 0;
+
+	for (index = 0; index < FILE_PAGE_COUNT; index++)
+	{
+		if (file_pages.pages[index].file == file && file_pages.pages[index].offset == offset)
+		{
+			file_pages.pages[index].used = ++file_pages.clock;
+			*bytes = file_pages.pages[index].bytes;
+			return file_pages.memory + (unsigned long)index * FILE_PAGE_BYTES;
+		}
+		if (!file_pages.pages[index].file || (file_pages.pages[oldest].file &&
+			file_pages.pages[index].used < file_pages.pages[oldest].used))
+		{
+			oldest = index;
+		}
+	}
+	file_pages.pages[oldest].file = NULL;
+	file_read_at_card(file, offset, file_pages.memory + (unsigned long)oldest * FILE_PAGE_BYTES, FILE_PAGE_BYTES, bytes);
+	if (!*bytes)
+		return NULL;
+	file_pages.pages[oldest].file = file;
+	file_pages.pages[oldest].offset = offset;
+	file_pages.pages[oldest].bytes = *bytes;
+	file_pages.pages[oldest].used = ++file_pages.clock;
+	return file_pages.memory + (unsigned long)oldest * FILE_PAGE_BYTES;
+}
+
+/* 1 when the read was made from the pages (ok: whether all of it was there),
+0 when it is the card's to make */
+H2_ALIGN static int file_pages_read(
+	FILE *file,
+	unsigned long offset,
+	unsigned char *out,
+	unsigned long size,
+	boolean *ok)
+{
+	int index;
+
+	if (!size || size > FILE_PAGE_BYTES / 4 || offset + size < offset)
+		return 0;
+	pthread_mutex_lock(&file_pages.lock);
+	for (index = 0; index < FILE_PAGE_FILES && file_pages.files[index] != file; index++)
+		;
+	if (index == FILE_PAGE_FILES)
+	{
+		pthread_mutex_unlock(&file_pages.lock);
+		return 0;
+	}
+	if (!file_pages.tried)
+	{
+		int uid;
+
+		file_pages.tried = 1;
+		if (!(file_pages.memory = vita_host_phycont_block_alloc("h2 map pages", FILE_PAGE_COUNT * FILE_PAGE_BYTES, &uid)))
+			file_pages.memory = vita_host_cdram_block_alloc("h2 map pages", FILE_PAGE_COUNT * FILE_PAGE_BYTES, &uid);
+	}
+	if (!file_pages.memory)
+	{
+		pthread_mutex_unlock(&file_pages.lock);
+		return 0;
+	}
+	*ok = TRUE;
+	while (size)
+	{
+		unsigned long start = offset & ~(FILE_PAGE_BYTES - 1), within = offset - start, bytes = 0, take;
+		unsigned char const *page = file_page(file, start, &bytes);
+
+		if (!page || within >= bytes)
+		{
+			*ok = FALSE;
+			break;
+		}
+		take = bytes - within < size ? bytes - within : size;
+		memcpy(out, page + within, take);
+		out += take;
+		offset += take;
+		size -= take;
+		/* (a short page is the file's end) */
+		if (size && bytes < FILE_PAGE_BYTES)
+		{
+			*ok = FALSE;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&file_pages.lock);
+	return 1;
+}
+
+/* (this unit's files close through here) */
+H2_ALIGN static int file_pages_fclose(
+	FILE *file)
+{
+	file_pages_forget(file);
+	return fclose(file);
+}
+#define fclose(file) file_pages_fclose(file)
+#else
+#define file_pages_keep(file) ((void)(file))
+#endif
+
 H2_ALIGN static boolean file_read_at(
 	FILE *file,
 	unsigned long offset,
 	void *out,
 	unsigned long size)
 {
-	unsigned long long started = vita_host_time_us();
-	boolean ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
+#ifdef HALO_VITA
+	boolean ok;
 
-	__atomic_add_fetch(&io.reads, 1UL, __ATOMIC_RELAXED);
-	__atomic_add_fetch(&io.read_bytes, size, __ATOMIC_RELAXED);
-	__atomic_add_fetch(&io.read_us, (unsigned long)(vita_host_time_us() - started), __ATOMIC_RELAXED);
-	return ok;
+	if (file_pages_read(file, offset, out, size, &ok))
+		return ok;
+#endif
+	return file_read_at_card(file, offset, out, size, NULL);
 }
 
 /* (the lock held) a textures.dat entry's head - its chunk count, then each
@@ -387,6 +587,7 @@ H2_ALIGN static FILE *resource_file(
 		{
 			cache->files[selector] = fopen(path, "rb");
 			h2_file_unbuffered(cache->files[selector]);
+			file_pages_keep(cache->files[selector]);
 			if (cache->files[selector] && fseek(cache->files[selector], 0, SEEK_END) == 0)
 				cache->file_sizes[selector] = (unsigned long)ftell(cache->files[selector]);
 		}
@@ -1381,6 +1582,7 @@ H2_ALIGN static struct h2_cache *mcc_open(char const *maps_directory, char const
 	snprintf(cache->path, sizeof(cache->path), "%s", path);
 	cache->files[0] = fopen(path, "rb");
 	h2_file_unbuffered(cache->files[0]);
+	file_pages_keep(cache->files[0]);
 	cache->file_tried[0] = TRUE;
 	if (!cache->files[0] || fseek(cache->files[0], 0, SEEK_END) != 0)
 	{
@@ -1420,6 +1622,7 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 	snprintf(cache->path, sizeof(cache->path), "%s", path);
 	cache->files[0] = fopen(path, "rb");
 	h2_file_unbuffered(cache->files[0]);
+	file_pages_keep(cache->files[0]);
 	cache->file_tried[0] = TRUE;
 	if (!cache->files[0] || fseek(cache->files[0], 0, SEEK_END) != 0)
 	{
@@ -1700,6 +1903,7 @@ H2_ALIGN struct h2_cache *h2_cache_open_view(
 	snprintf(view->path, sizeof(view->path), "%s", base->path);
 	view->files[0] = fopen(base->path, "rb");
 	h2_file_unbuffered(view->files[0]);
+	file_pages_keep(view->files[0]);
 	view->file_tried[0] = TRUE;
 	view->compressed = malloc(H2_MCC_CHUNK_SIZE * 2);
 	if (!view->files[0] || !view->compressed)
