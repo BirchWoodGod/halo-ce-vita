@@ -2558,11 +2558,14 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 				}
 				else if (format == 34)
 				{
-					/* (CTX1, the 360's two-channel normal map: two x y end
+					/* (CTX1, the 360's two-channel normal map: two end
 					points, a byte each, then two bits a texel - the end points
 					and the thirds between -; z made from x and y. Layout after
 					Xenia's texture conversion (BSD-3), on the word-swapped
-					bytes) */
+					bytes - each end point y then x: the same maps on MCC's
+					files (DXN, x then y) match it so, correlation 0.95 and 0.97
+					channel for channel (High Ground's rock_horiz_bump), -0.06
+					with x first as it was read, its relief lit from the side) */
 					unsigned char points[4][2];
 					unsigned long bits = (unsigned long)block[4] | ((unsigned long)block[5] << 8) | ((unsigned long)block[6] << 16) |
 						((unsigned long)block[7] << 24);
@@ -2570,10 +2573,10 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 
 					for (c = 0; c < 2; c++)
 					{
-						points[0][c] = block[c];
-						points[1][c] = block[2 + c];
-						points[2][c] = (unsigned char)((2 * block[c] + block[2 + c] + 1) / 3);
-						points[3][c] = (unsigned char)((block[c] + 2 * block[2 + c] + 1) / 3);
+						points[0][c] = block[1 - c];
+						points[1][c] = block[3 - c];
+						points[2][c] = (unsigned char)((2 * block[1 - c] + block[3 - c] + 1) / 3);
+						points[3][c] = (unsigned char)((block[1 - c] + 2 * block[3 - c] + 1) / 3);
 					}
 					for (i = 0; i < 16; i++)
 					{
