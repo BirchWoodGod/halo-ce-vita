@@ -66,6 +66,8 @@ boolean h3_menu_basic_active(void);
 boolean h3_menu_basic_shown(void);
 void h3_menu_basic_update(void);
 int h3_menu_basic_draw(void const *bounds);
+char const *h3_menu_basic_map_title(char const *file);
+unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -73,6 +75,8 @@ boolean h3_menu_basic_active(void) { return FALSE; }
 boolean h3_menu_basic_shown(void) { return FALSE; }
 void h3_menu_basic_update(void) {}
 int h3_menu_basic_draw(void const *bounds) { (void)bounds; return FALSE; }
+char const *h3_menu_basic_map_title(char const *file) { (void)file; return NULL; }
+unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial) { (void)file; *width = *height = *serial = 0; return NULL; }
 
 #else
 
@@ -439,6 +443,93 @@ static short map_of_file(char const *name)
 			return k;
 	}
 	return NONE;
+}
+
+/* ---------- public code: a map's name and picture for this engine's lobby (browser_screen.c)
+
+After a game started outside Halo 3's front end (a split screen game this engine's lobby made) the lobby's card
+named the map by its file, "CYBERDYNE", on a plain card. Its name is the menus' (maps\info's, else the names
+above) and its picture the one Halo 3's loading screen and pause show, maps\images\m_<file>.blf (a JPEG in its
+"mapi" chunk: size at 0x40, data at 0x44), read once a map */
+
+#if defined(HALO_GAME_BROWSER)
+unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
+void posix_ui_image_free(unsigned char *pixels);
+char const *h3_maps_directory_of(char const *name);
+#endif
+
+char const *h3_menu_basic_map_title(char const *file)
+{
+	short k;
+
+	if (!halo3_mode_active() || !file || !file[0])
+		return NULL;
+	maps_read();
+	k = map_of_file(file);
+	return k != NONE ? basic.maps[k].title : NULL;
+}
+
+unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial)
+{
+#if defined(HALO_GAME_BROWSER)
+	static struct
+	{
+		char file[32];
+		unsigned char *pixels;
+		int width, height, serial;
+	} picture;
+	static int serials;
+
+	*width = *height = *serial = 0;
+	if (!halo3_mode_active() || !file || !file[0] || strlen(file) >= sizeof(picture.file) || map_of_file(file) == NONE)
+		return NULL;
+	if (_stricmp(picture.file, file))
+	{
+		char path[512];
+		unsigned char header[0x44], *data = NULL;
+		unsigned long size;
+		FILE *in;
+
+		if (picture.pixels)
+			posix_ui_image_free(picture.pixels);
+		memset(&picture, 0, sizeof(picture));
+		snprintf(picture.file, sizeof(picture.file), "%s", file);
+		snprintf(path, sizeof(path), "%simages\\m_%s.blf", h3_maps_directory_of(file), file);
+		if ((in = fopen(path, "rb")) != NULL)
+		{
+			if (fread(header, 1, sizeof(header), in) == sizeof(header) && !memcmp(header + 0x30, "mapi", 4) &&
+				(size = ((unsigned long)header[0x40] << 24) | ((unsigned long)header[0x41] << 16) |
+				((unsigned long)header[0x42] << 8) | header[0x43]) > 0 && size < (4UL << 20) &&
+				(data = malloc(size)) != NULL && fread(data, 1, size, in) == size)
+			{
+				picture.pixels = posix_ui_image_decode(data, (int)size, &picture.width, &picture.height);
+			}
+			fclose(in);
+		}
+		/* (this engine's free halts on NULL: none read without the file) */
+		if (data)
+			free(data);
+		if (picture.pixels && (picture.width <= 0 || picture.height <= 0 || picture.width > 2048 || picture.height > 2048))
+		{
+			posix_ui_image_free(picture.pixels);
+			picture.pixels = NULL;
+		}
+		/* (a serial of its own for each picture read, ui_overlay_picture's) */
+		picture.serial = 0x48330000 + (++serials & 0xFFFF);
+		platform_log("h3 menu: the lobby's picture of %s: %dx%d%s", file, picture.width, picture.height,
+			picture.pixels ? "" : " (none)");
+	}
+	if (!picture.pixels)
+		return NULL;
+	*width = picture.width;
+	*height = picture.height;
+	*serial = picture.serial;
+	return picture.pixels;
+#else
+	(void)file;
+	*width = *height = *serial = 0;
+	return NULL;
+#endif
 }
 
 /* ---------- private code: the game list */
