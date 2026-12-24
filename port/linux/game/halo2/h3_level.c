@@ -18942,14 +18942,23 @@ H3_ALIGN static boolean slot_dropship_name(struct build const *build, long slot,
 }
 
 /* (Halo 3 Forge) whether the Map Variant palettes'
-kinds no placement makes are made too: a multiplayer map's (scnr type 1)
-with Forge on (game.forge); HALO_H3_FORGE_KINDS=0 never */
+kinds no placement makes are made too: on a multiplayer map (scnr type 1),
+whether Forge is on or not. They are tags of the made level, and a network
+game needs the same tags on every machine: with Forge's setting deciding, a
+dedicated server (Forge off by default) made fewer tags than a joining
+computer (Forge on), every weapon after them had another number there, and
+the joiner spawned with no weapon. Not on the Vita (its memory: Forge's
+rule, game.forge, stays). HALO_H3_FORGE_KINDS=0 never */
 int config_boolean(char const *name);
 H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 {
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
-	return h3_cache_read16(build->cache, build->scenario) == 1 && config_boolean("game.forge") != 0;
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	if (!config_boolean("game.forge"))
+		return FALSE;
+#endif
+	return h3_cache_read16(build->cache, build->scenario) == 1;
 }
 
 /* (mp-gaps) whether a multiplayer map's Map Variant weapon palette's kinds are made whether Forge is on or not: the
