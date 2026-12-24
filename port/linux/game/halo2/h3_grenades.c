@@ -44,7 +44,8 @@ projectiles (no projectile of their own is made): they are not networked,
 not seen by AI, and their directions are drawn about one axis (the parts'
 locations - the grenade's markers - not read). Their damage borrows the
 level's frag grenade damage effect for its other fields (its materials,
-screen shake), as h3_equipment.c's explosions do.
+screen shake), as h3_equipment.c's explosions do: the widest one that deals
+damage and is not the one a stuck grenade deals its carrier.
 */
 
 #include "cseries.h"
@@ -561,11 +562,16 @@ static void h3g_resolve(void)
 		}
 		platform_log("h3 grenades: %s %s", type->made, type->made_tag != NONE ? "watched" : "not made: nothing done");
 	}
-	/* (a loaded damage effect the damage borrows the rest of: the level's widest frag's) */
+	/* (a loaded damage effect the damage borrows the rest of: the widest of the level's frag grenade's that deals
+	damage. The widest of them all is the kit's frag "shock wave", which deals none: its material modifiers are 0, so
+	a spike's fragments and a firebomb's fires hit and took nothing. Nor the one a grenade stuck to a unit deals that
+	unit. HALO_H3_GRENADE_DAMAGING=0: the widest whatever it deals, as before) */
 	{
 		struct tag_iterator tags;
 		long tag;
 		float widest = 0.0f;
+		char const *setting = getenv("HALO_H3_GRENADE_DAMAGING");
+		boolean damaging = !(setting && !atoi(setting));
 
 		tag_iterator_new(&tags, DAMAGE_EFFECT_DEFINITION_TAG);
 		while ((tag = tag_iterator_next(&tags)) != NONE)
@@ -573,8 +579,21 @@ static void h3g_resolve(void)
 			struct damage_effect_definition *definition = damage_effect_definition_get(tag);
 			char const *name = tag_get_name(tag);
 
+			if (damaging && (!(definition->damage.damage_upper_bound > 0.0f) || (name && strstr(name, "attached"))))
+				continue;
 			if (definition->cutoff_radius > widest && name && strstr(name, "frag"))
 				widest = definition->cutoff_radius, h3g.base_damage_tag = tag;
+		}
+		if (h3g_log())
+		{
+			struct damage_effect_definition const *base =
+				h3g.base_damage_tag != NONE ? damage_effect_definition_get(h3g.base_damage_tag) : NULL;
+
+			platform_log("h3 grenades: damage through %s (damage %.1f, material modifiers %.2f %.2f %.2f %.2f)",
+				base ? tag_get_name(h3g.base_damage_tag) : "nothing (no damage effect loaded)",
+				base ? base->damage.damage_upper_bound : 0.0f,
+				base ? base->damage.material_modifiers[0] : 0.0f, base ? base->damage.material_modifiers[1] : 0.0f,
+				base ? base->damage.material_modifiers[2] : 0.0f, base ? base->damage.material_modifiers[3] : 0.0f);
 		}
 	}
 }
