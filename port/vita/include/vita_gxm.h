@@ -77,6 +77,9 @@ enum
 	_vgxm_texture_dxt1,
 	_vgxm_texture_dxt3,
 	_vgxm_texture_dxt5,
+	_vgxm_texture_rgb565,     /* 16-bit R5G6B5 words (Direct3D's R5G6B5): lightmaps */
+	_vgxm_texture_p8,         /* 8-bit palette indices; data = the 256-entry D3DCOLOR palette
+	                             (1024 bytes, 64-byte aligned), the indices after it: bump maps */
 };
 
 enum

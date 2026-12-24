@@ -2307,6 +2307,7 @@ int vgxm_texture_initialize(struct vgxm_texture *texture, const void *data, unsi
 {
 	SceGxmTexture *gxm_texture = (SceGxmTexture *)texture;
 	SceGxmTextureFormat texture_format;
+	const void *palette = NULL;
 	int result;
 
 	switch (format)
@@ -2314,6 +2315,27 @@ int vgxm_texture_initialize(struct vgxm_texture *texture, const void *data, unsi
 	case _vgxm_texture_dxt1: texture_format = SCE_GXM_TEXTURE_FORMAT_UBC1_ABGR; break;
 	case _vgxm_texture_dxt3: texture_format = SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR; break;
 	case _vgxm_texture_dxt5: texture_format = SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR; break;
+	/* (Direct3D's R5G6B5 words, R in the top bits: U5U6U5_RGB on the
+	hardware - the dev Vita, Nov 8 2026: Cairo's lightmaps kept 16-bit drew
+	pixel for pixel what their BGRA decode draws, where _BGR swapped red and
+	blue. Vita3K reads them the other way round: HALO_TEX_565_RGB=0 there) */
+	case _vgxm_texture_rgb565:
+	{
+		static int rgb = -1;
+
+		if (rgb < 0)
+			rgb = !getenv("HALO_TEX_565_RGB") || atoi(getenv("HALO_TEX_565_RGB")) != 0;
+		texture_format = rgb ? SCE_GXM_TEXTURE_FORMAT_U5U6U5_RGB : SCE_GXM_TEXTURE_FORMAT_U5U6U5_BGR;
+		break;
+	}
+	/* (a palettized texture: its 256 D3DCOLOR entries - B,G,R,A bytes, as
+	U8U8U8U8_ARGB reads the BGRA textures - first, the indices after them;
+	the GPU looks each index up and filters the colours, HALO_TEX_NATIVE_FORMATS) */
+	case _vgxm_texture_p8:
+		texture_format = SCE_GXM_TEXTURE_FORMAT_P8_ARGB;
+		palette = data;
+		data = (const unsigned char *)data + 1024;
+		break;
 	default: texture_format = SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB; break;
 	}
 	switch (layout)
@@ -2332,6 +2354,11 @@ int vgxm_texture_initialize(struct vgxm_texture *texture, const void *data, unsi
 	{
 		log_line("gxm: texture %lux%lu format %lu layout %lu levels %lu: 0x%08x", width, height, format, layout,
 			levels, (unsigned)result);
+		return -1;
+	}
+	if (palette && (result = sceGxmTextureSetPalette(gxm_texture, palette)) < 0)
+	{
+		log_line("gxm: texture %lux%lu: palette refused: 0x%08x", width, height, (unsigned)result);
 		return -1;
 	}
 	return 0;

@@ -298,6 +298,20 @@ static unsigned long spread(unsigned long mask, unsigned long value)
 
 static unsigned long expand5(unsigned long v) { return (v << 3) | (v >> 2); }
 static unsigned long expand6(unsigned long v) { return (v << 2) | (v >> 4); }
+/* (HALO_TEX_565_ROUND=1, a test: R5G6B5 texels widened to the nearest 8-bit
+level, v * 255 / 31 rounded - 4 of the 32 5-bit and 10 of the 64 6-bit
+values one level off the bit copy above - to see which way the GPU widens
+the 16-bit lightmaps it is given (HALO_TEX_NATIVE_FORMATS); read again on
+a settings change) */
+static int round_565 = -1;
+static int rounding_565(void)
+{
+	if (round_565 < 0)
+		round_565 = getenv("HALO_TEX_565_ROUND") && atoi(getenv("HALO_TEX_565_ROUND")) != 0;
+	return round_565;
+}
+static unsigned long widen5_565(unsigned long v) { return rounding_565() ? (v * 510 + 31) / 62 : expand5(v); }
+static unsigned long widen6_565(unsigned long v) { return rounding_565() ? (v * 510 + 63) / 126 : expand6(v); }
 static unsigned long expand4(unsigned long v) { return v * 0x11; }
 
 static unsigned long argb(unsigned long a, unsigned long r, unsigned long g, unsigned long b)
@@ -329,7 +343,7 @@ static unsigned long convert_texel(unsigned char kind, const unsigned char *sour
 	{
 	case _texel_a8r8g8b8: return v32;
 	case _texel_x8r8g8b8: return v32 | 0xff000000UL;
-	case _texel_r5g6b5: return argb(255, expand5(v16 >> 11), expand6((v16 >> 5) & 0x3f), expand5(v16 & 0x1f));
+	case _texel_r5g6b5: return argb(255, widen5_565(v16 >> 11), widen6_565((v16 >> 5) & 0x3f), widen5_565(v16 & 0x1f));
 	case _texel_a1r5g5b5: return argb((v16 & 0x8000) ? 255 : 0, expand5((v16 >> 10) & 0x1f), expand5((v16 >> 5) & 0x1f), expand5(v16 & 0x1f));
 	case _texel_x1r5g5b5: return argb(255, expand5((v16 >> 10) & 0x1f), expand5((v16 >> 5) & 0x1f), expand5(v16 & 0x1f));
 	case _texel_a4r4g4b4: return argb(expand4(v16 >> 12), expand4((v16 >> 8) & 0xf), expand4((v16 >> 4) & 0xf), expand4(v16 & 0xf));
@@ -635,6 +649,220 @@ static void twiddle_level(unsigned long *destination, const unsigned long *sourc
 	}
 }
 
+/* one level of 16-bit texels in the Xbox's swizzle (x's bit first) to GXM's
+twiddled order (y's first), written in order, a 4x4 block at a time where
+both sides are 4 or more; FALSE when the offsets' tables find no heap (a
+few KB) */
+static BOOL twiddle_level16(void *destination, const void *source, unsigned long width, unsigned long height)
+{
+	static const unsigned char block_x[16] = { 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3 };
+	static const unsigned char block_y[16] = { 0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3 };
+	struct swizzle_masks masks = swizzle_masks(width, height, 1);
+	const unsigned short *from = (const unsigned short *)source;
+	unsigned short *to = (unsigned short *)destination;
+	unsigned long *x_offsets = malloc((width + height) * sizeof(unsigned long)), *y_offsets;
+	unsigned long count = width * height, index, x, y, k;
+
+	if (!x_offsets)
+		return FALSE;
+	y_offsets = x_offsets + width;
+	for (x = 0; x < width; x++)
+		x_offsets[x] = spread(masks.x, x);
+	for (y = 0; y < height; y++)
+		y_offsets[y] = spread(masks.y, y);
+	if (width >= 4 && height >= 4)
+	{
+		for (index = 0; index < count; index += 16)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			for (k = 0; k < 16; k++)
+				to[index + k] = from[x_offsets[x + block_x[k]] | y_offsets[y + block_y[k]]];
+		}
+	}
+	else
+	{
+		for (index = 0; index < count; index++)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			to[index] = from[x_offsets[x] | y_offsets[y]];
+		}
+	}
+	free(x_offsets);
+	return TRUE;
+}
+
+/* HALO_TEX_565=1: single-level R5G6B5 textures kept 16-bit (off unless set;
+GXM's U5U6U5_RGB, the hardware's order - HALO_TEX_565_RGB, vita_gxm.c); read again when the settings change - the
+tests' @set -, every texture then decoded again: vita_texture_frame_end */
+/* twiddle_level16's walk for 8-bit texels (P8 indices) */
+static BOOL twiddle_level8(void *destination, const void *source, unsigned long width, unsigned long height)
+{
+	static const unsigned char block_x[16] = { 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3 };
+	static const unsigned char block_y[16] = { 0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3 };
+	struct swizzle_masks masks = swizzle_masks(width, height, 1);
+	const unsigned char *from = (const unsigned char *)source;
+	unsigned char *to = (unsigned char *)destination;
+	unsigned long *x_offsets = malloc((width + height) * sizeof(unsigned long)), *y_offsets;
+	unsigned long count = width * height, index, x, y, k;
+
+	if (!x_offsets)
+		return FALSE;
+	y_offsets = x_offsets + width;
+	for (x = 0; x < width; x++)
+		x_offsets[x] = spread(masks.x, x);
+	for (y = 0; y < height; y++)
+		y_offsets[y] = spread(masks.y, y);
+	if (width >= 4 && height >= 4)
+	{
+		for (index = 0; index < count; index += 16)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			for (k = 0; k < 16; k++)
+				to[index + k] = from[x_offsets[x + block_x[k]] | y_offsets[y + block_y[k]]];
+		}
+	}
+	else
+	{
+		for (index = 0; index < count; index++)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			to[index] = from[x_offsets[x] | y_offsets[y]];
+		}
+	}
+	free(x_offsets);
+	return TRUE;
+}
+
+/* HALO_TEX_NATIVE_FORMATS (on by default since Nov 8 2026, the owner's call
+after the dev Vita showed 0 differing pixels against the decode in every Cairo
+and Outskirts view; =0 goes back to the 32-bit decode): R5G6B5 kept
+16-bit as HALO_TEX_565=1 does, and P8 textures (Halo 2's palettized bump
+maps) kept 8-bit with their palette, every level, in GXM's palette format -
+a quarter of the BGRA's pool, no per-texel decode. Read again with
+HALO_TEX_565 on a settings change */
+static unsigned long textures_565_made, textures_565_bytes, textures_p8_made, textures_p8_bytes;
+static int textures_565_enabled = -1, textures_native_enabled = -1;
+static int textures_native_setting(void)
+{
+	const char *setting = getenv("HALO_TEX_NATIVE_FORMATS");
+
+	/* (on by default in the build with the Halo 2 and Halo 3 modes, whose
+	levels need the pool's room; the Halo CE build decodes to 32 bits as it
+	always has unless it is set) */
+#ifdef HALO_HALO2
+	return !setting || atoi(setting) != 0;
+#else
+	return setting && atoi(setting) != 0;
+#endif
+}
+static int textures_565_setting(void)
+{
+	const char *setting = getenv("HALO_TEX_565");
+
+	return (setting && atoi(setting) != 0) || textures_native_setting();
+}
+static int textures_565(void)
+{
+	if (textures_565_enabled < 0)
+		textures_565_enabled = textures_565_setting();
+	return textures_565_enabled;
+}
+static int textures_native(void)
+{
+	if (textures_native_enabled < 0)
+		textures_native_enabled = textures_native_setting();
+	return textures_native_enabled;
+}
+
+/* one level of R5G6B5 texels in the Xbox's swizzle straight to GXM's
+twiddled BGRA (twiddle_level16's walk, each texel widened as convert_texel
+widens it): no level of scratch, no second pass. A Halo 2 level's lightmap
+atlas (1024x1024) took 115-130 ms on the Vita's render worker each time the
+pool let it go, through a 4 MB scratch in the C heap; FALSE when the
+offsets' tables find no heap (a few KB) */
+static BOOL twiddle_level565_bgra(unsigned long *destination, const void *source, unsigned long width,
+	unsigned long height)
+{
+	static const unsigned char block_x[16] = { 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3 };
+	static const unsigned char block_y[16] = { 0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3 };
+	struct swizzle_masks masks = swizzle_masks(width, height, 1);
+	const unsigned char *from = (const unsigned char *)source;
+	unsigned long *x_offsets = malloc((width + height) * sizeof(unsigned long)), *y_offsets;
+	unsigned long count = width * height, index, x, y, k;
+
+	if (!x_offsets)
+		return FALSE;
+	y_offsets = x_offsets + width;
+	for (x = 0; x < width; x++)
+		x_offsets[x] = spread(masks.x, x);
+	for (y = 0; y < height; y++)
+		y_offsets[y] = spread(masks.y, y);
+#define TEXEL565(offset) do { const unsigned char *t_ = from + 2 * (offset); unsigned long v_ = (unsigned long)t_[0] | \
+	(unsigned long)t_[1] << 8; *destination++ = argb(255, widen5_565(v_ >> 11), widen6_565((v_ >> 5) & 0x3f), widen5_565(v_ & 0x1f)); } while (0)
+	if (width >= 4 && height >= 4)
+	{
+		for (index = 0; index < count; index += 16)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			for (k = 0; k < 16; k++)
+				TEXEL565(x_offsets[x + block_x[k]] | y_offsets[y + block_y[k]]);
+		}
+	}
+	else
+	{
+		for (index = 0; index < count; index++)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			TEXEL565(x_offsets[x] | y_offsets[y]);
+		}
+	}
+#undef TEXEL565
+	free(x_offsets);
+	return TRUE;
+}
+
+/* (the other uncompressed formats: P8 - Halo 2's palettized bump maps,
+35-45 ms each on the Vita's render worker -, A8R8G8B8, A8...) the same walk,
+each texel converted by convert_texel itself */
+static BOOL twiddle_level_convert(unsigned long *destination, const void *source, unsigned long width,
+	unsigned long height, unsigned char kind, unsigned long bytes, const D3DCOLOR *palette)
+{
+	static const unsigned char block_x[16] = { 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3 };
+	static const unsigned char block_y[16] = { 0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3 };
+	struct swizzle_masks masks = swizzle_masks(width, height, 1);
+	const unsigned char *from = (const unsigned char *)source;
+	unsigned long *x_offsets = malloc((width + height) * sizeof(unsigned long)), *y_offsets;
+	unsigned long count = width * height, index, x, y, k;
+
+	if (!x_offsets)
+		return FALSE;
+	y_offsets = x_offsets + width;
+	for (x = 0; x < width; x++)
+		x_offsets[x] = spread(masks.x, x) * bytes;
+	for (y = 0; y < height; y++)
+		y_offsets[y] = spread(masks.y, y) * bytes;
+	if (width >= 4 && height >= 4)
+	{
+		for (index = 0; index < count; index += 16)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			for (k = 0; k < 16; k++)
+				*destination++ = convert_texel(kind, from + (x_offsets[x + block_x[k]] | y_offsets[y + block_y[k]]), palette, 0,
+					NULL);
+		}
+	}
+	else
+	{
+		for (index = 0; index < count; index++)
+		{
+			gxm_twiddle_position(width, height, index, &x, &y);
+			*destination++ = convert_texel(kind, from + (x_offsets[x] | y_offsets[y]), palette, 0, NULL);
+		}
+	}
+	free(x_offsets);
+	return TRUE;
+}
+
 /* one level of DXT blocks, NV2A row order to GXM twiddled order */
 static void reorder_blocks(const unsigned char *source, unsigned char *destination, unsigned long width,
 	unsigned long height, unsigned long block_bytes)
@@ -702,6 +930,10 @@ struct texture_entry
 	/* (Warthog) hud_hires_settings() when it was last built: the high-res
 	HUD's settings changed since, it is looked up again */
 	unsigned long hud_settings;
+	/* its texels could not be decoded whole (the C heap without the room
+	for a level's scratch - a 1024x1024 lightmap's 4 MB): drawn from its
+	stand-in meanwhile, decoded again at this frame (0: decoded whole) */
+	unsigned long retry_frame;
 };
 
 #define TEXTURE_BUCKET_COUNT 4096
@@ -753,6 +985,10 @@ static unsigned long pool_last_size;
 their bytes in the pool, and the times the pool was emptied and a segment
 of it recycled */
 static unsigned long stats_builds, stats_build_bytes, stats_pool_resets, stats_pool_recycles;
+/* (texture_decode) twiddled textures decoded as rows for want of the C heap's
+scratch; textures drawn from their stand-in after a decode failed, and
+decoded again later (vita_texture_get) */
+static unsigned long swizzle_scratch_refused, failed_stand_ins, failed_retries;
 
 /* (the pool's segments: vgxm_memory.h) a full pool frees one at a time,
 this many at most for one texture before it is emptied */
@@ -882,6 +1118,18 @@ struct texture_build
 	unsigned long format, layout, width, height, levels;
 };
 
+/* HALO_TEX_CUBE_COMPRESSED=1: a DXT cube kept compressed (below); off until the
+layout is seen on the hardware (dev Vita rig run 3, cut10-runs/NOTES.md) -
+Vita3K drew the bridge differently from run to run and could not judge it */
+static int cube_compressed_setting(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+		setting = getenv("HALO_TEX_CUBE_COMPRESSED") && atoi(getenv("HALO_TEX_CUBE_COMPRESSED")) != 0;
+	return setting;
+}
+
 static void *build_alloc(struct texture_build *build, unsigned long size)
 {
 	void *memory;
@@ -974,9 +1222,10 @@ static int texture_initialize(struct vgxm_texture *texture, const struct texture
 		{
 			unsigned long w = level_dimension(width, index), h = level_dimension(height, index);
 			unsigned long pitch = format == _vgxm_texture_bgra8 ?
-				(layout == _vgxm_texture_linear ? LINEAR_ROW(w) : w) * 4 :
+				(layout == _vgxm_texture_linear ? LINEAR_ROW(w) : w) * 4 : format == _vgxm_texture_rgb565 ? w * 2 : format == _vgxm_texture_p8 ? w :
 				((w + 3) / 4) * (format == _vgxm_texture_dxt1 ? 8 : 16);
-			unsigned long bytes = pitch * (format == _vgxm_texture_bgra8 ? h : (h + 3) / 4);
+			unsigned long bytes = pitch * (format == _vgxm_texture_bgra8 || format == _vgxm_texture_rgb565 || format == _vgxm_texture_p8 ? h :
+				(h + 3) / 4);
 			fprintf(file, "gpu_mip level=%lu offset=%lu bytes=%lu row_bytes=%lu\n", index, offset, bytes, pitch);
 			offset += bytes;
 		}
@@ -1015,6 +1264,65 @@ static BOOL texture_decode(struct texture_build *build)
 	unsigned char channel_order = build->channel_order;
 	/* (the rows below: decoded in place, no copy in the C heap) */
 	BOOL direct;
+
+	if (description->cube_map && description->compressed && channel_order == _custom_edition_channels_xbox &&
+		width == height && power_of_two(width) && width >= 16 && cube_compressed_setting())
+	{
+		/* a block-compressed cube kept compressed: six faces, each its
+		chain of levels in GXM's block order (reorder_blocks, as the 2D
+		DXT path lays them), the faces laid out as the BGRA cube below -
+		every level down to 1x1 (one block where the level is under 4x4),
+		each face 2 KB-aligned. Decoded to BGRA, a 256x256 DXT1 cube took
+		2.1 MB of the pool (and a 256 KB scratch of the C heap) and was
+		refused when the pool was full: Cairo Station's bridge cube
+		("texture ... format 0c 256x256 (cube 1) not handled", 13 times
+		through the x02 cutscene, the bridge screens drawn without their
+		reflection). Compressed it is 270 KB. The mip count given to GXM
+		stops at the Xbox's levels of 4x4 or more, as the 2D path's does */
+		unsigned long block_bytes = information.bytes;
+		unsigned long format = information.kind == _texel_dxt1 ? _vgxm_texture_dxt1 :
+			information.kind == _texel_dxt3 ? _vgxm_texture_dxt3 : _vgxm_texture_dxt5;
+		unsigned long face_size = xgpu_texture_face_size(description), face;
+		unsigned long chain = 0, face_stride, level_count = 0, original_levels, used_levels, l;
+
+		for (l = 0; (width >> l) > 0; l++)
+		{
+			unsigned long d = width >> l, blocks = (d + 3) / 4;
+
+			chain += blocks * blocks * block_bytes;
+			level_count++;
+		}
+		original_levels = levels < 1 ? 1 : levels > level_count ? level_count : levels;
+		used_levels = original_levels;
+		while (used_levels > 1 && (width >> (used_levels - 1)) < 4)
+			used_levels--;
+		face_stride = (chain + 2047) & ~2047UL;
+		memory = build_alloc(build, face_stride * 6);
+		if (!memory)
+			return FALSE;
+		for (face = 0; face < 6; face++)
+		{
+			unsigned char *face_memory = memory + face * face_stride;
+			unsigned long offset = 0;
+
+			for (l = 0; l < level_count; l++)
+			{
+				unsigned long d = width >> l, blocks = (d + 3) / 4, bytes = blocks * blocks * block_bytes;
+				const unsigned char *source = base + face * face_size + xgpu_texture_level_offset(description, l);
+
+				if (l < original_levels && d >= 4)
+					reorder_blocks(source, face_memory + offset, d, d, block_bytes);
+				else if (l < original_levels)
+					memcpy(face_memory + offset, source, bytes);
+				else
+					memset(face_memory + offset, 0, bytes);
+				offset += bytes;
+			}
+			if (face_stride > chain)
+				memset(face_memory + chain, 0, face_stride - chain);
+		}
+		return build_layout(build, memory, format, _vgxm_texture_cube, width, height, used_levels);
+	}
 
 	if (description->cube_map)
 	{
@@ -1231,6 +1539,61 @@ static BOOL texture_decode(struct texture_build *build)
 			atlas_width, height, 1);
 	}
 
+	if (!description->linear && !description->compressed && description->depth <= 1 && palette &&
+		power_of_two(width) && power_of_two(height) && information.kind == _texel_p8 &&
+		channel_order == _custom_edition_channels_xbox && swizzled_textures() && textures_native())
+	{
+		/* A P8 texture (Halo 2's bump maps: 512x512, its palette the
+		normals) kept 8-bit: its palette's 256 D3DCOLOR entries (1 KB, the
+		pool's 128-byte alignment) then each level's indices moved from the
+		Xbox's swizzle to GXM's twiddle as they are, the levels one after
+		another as the BGRA ones are; GXM looks the indices up and filters
+		the colours (_vgxm_texture_p8). A quarter of the BGRA's pool, and
+		no texel converted (35-45 ms a 512x512 on the Vita's worker) */
+		unsigned char *to;
+
+		size = 1024;
+		for (level = 0; level < levels; level++)
+			size += level_dimension(width, level) * level_dimension(height, level);
+		memory = build_alloc(build, size);
+		if (!memory)
+			return FALSE;
+		memcpy(memory, palette, 1024);
+		to = (unsigned char *)memory + 1024;
+		for (level = 0; level < levels; level++)
+		{
+			unsigned long level_width = level_dimension(width, level), level_height = level_dimension(height, level);
+
+			if (!twiddle_level8(to, base + xgpu_texture_level_offset(description, level), level_width, level_height))
+				return FALSE;
+			to += level_width * level_height;
+		}
+		textures_p8_made++;
+		textures_p8_bytes += size;
+		return build_layout(build, memory, _vgxm_texture_p8, _vgxm_texture_swizzled, width, height, levels);
+	}
+
+	if (!description->linear && !description->compressed && description->depth <= 1 && levels == 1 &&
+		power_of_two(width) && power_of_two(height) && information.kind == _texel_r5g6b5 &&
+		channel_order == _custom_edition_channels_xbox && swizzled_textures() && textures_565())
+	{
+		/* An R5G6B5 texture of one level (a Halo 2 level's lightmap pages:
+		1024x1024, 2 MB) kept 16-bit, its texels moved from the Xbox's
+		swizzle (x first) to GXM's twiddle (y first) as they are: half the
+		pool of the BGRA it was decoded to, and no 4 MB level of scratch in
+		the C heap (a failure there drew Outskirts black). GXM widens the
+		channels as the BGRA decode did (HALO_TEX_565=1; off by default: decoded
+		to BGRA, as before) */
+		memory = build_alloc(build, width * height * 2);
+		if (!memory)
+			return FALSE;
+		if (!twiddle_level16(memory, base, width, height))
+			return FALSE;
+		textures_565_made++;
+		textures_565_bytes += width * height * 2;
+		return build_layout(build, memory, _vgxm_texture_rgb565, _vgxm_texture_swizzled, width, height, 1);
+	}
+
 	if (!description->linear && description->depth <= 1 && power_of_two(width) && power_of_two(height) &&
 		swizzled_textures())
 	{
@@ -1244,15 +1607,52 @@ static BOOL texture_decode(struct texture_build *build)
 		frame) were the only ones the GPU read that way. */
 		unsigned long *destination;
 
+		/* (the level's scratch first: a heap without that room in one piece
+		- 4 MB for a 1024x1024 lightmap, which a checkpoint's revert left
+		the Vita's heap too broken up for - draws it as the rows below, which
+		an uncompressed texture in the Xbox's order decodes straight into
+		its memory, with no scratch: a lightmap that failed here was never
+		decoded again and drew black, the whole world dark) */
+		/* (HALO_TEX_SCRATCH_LIMIT_KB=n, the tests: a scratch over n KB refused,
+		as the Vita's heap does after a revert) */
+		static long scratch_limit = -2;
+
+		if (scratch_limit == -2)
+			scratch_limit = getenv("HALO_TEX_SCRATCH_LIMIT_KB") ? atol(getenv("HALO_TEX_SCRATCH_LIMIT_KB")) : -1;
+		/* (R5G6B5 in the Xbox's channels - a Halo 2 lightmap atlas - needs no
+		scratch: twiddle_level565_bgra; HALO_TEX_565_FAST=0 the old way) */
+		static int fast_565_setting = -1, fast_565_verify = -1;
+		static unsigned long fast_565_checked, fast_565_mismatches;
+		BOOL fast_565;
+
+		if (fast_565_setting < 0)
+		{
+			fast_565_setting = !getenv("HALO_TEX_565_FAST") || atoi(getenv("HALO_TEX_565_FAST")) != 0;
+			fast_565_verify = getenv("HALO_TEX_565_VERIFY") && atoi(getenv("HALO_TEX_565_VERIFY")) != 0;
+		}
+		fast_565 = fast_565_setting && !description->compressed && description->depth <= 1 &&
+			channel_order == _custom_edition_channels_xbox && information.kind != _texel_yuy2 && information.kind != _texel_uyvy;
+		scratch = build->measure || (fast_565 && !fast_565_verify) ||
+			(scratch_limit >= 0 && width * height * 4 / 1024 > (unsigned long)scratch_limit) ? NULL : malloc(width * height * 4);
+		if (!build->measure && !scratch && !fast_565)
+		{
+			static unsigned long logged;
+
+			swizzle_scratch_refused++;
+			if (logged++ < 8)
+				platform_log("texture %lux%lu: no %lu KB of C heap for its twiddling: decoded as rows", width, height,
+					width * height * 4 / 1024);
+			goto rows;
+		}
 		size = 0;
 		for (level = 0; level < levels; level++)
 			size += level_dimension(width, level) * level_dimension(height, level) * 4;
 		memory = build_alloc(build, size);
 		if (!memory)
+		{
+			free(scratch);
 			return FALSE;
-		scratch = malloc(width * height * 4);
-		if (!scratch)
-			return FALSE;
+		}
 		destination = (unsigned long *)memory;
 		for (level = 0; level < levels; level++)
 		{
@@ -1261,6 +1661,59 @@ static BOOL texture_decode(struct texture_build *build)
 			const unsigned char *source = base + xgpu_texture_level_offset(description, level);
 			unsigned long count = level_width * level_height;
 
+			/* (R5G6B5 in the Xbox's channels: widened straight into its
+			twiddled place - the same texels, HALO_TEX_565_VERIFY=1 compares) */
+			if (fast_565 && (information.kind == _texel_r5g6b5 ?
+				twiddle_level565_bgra(destination, source, level_width, level_height) :
+				twiddle_level_convert(destination, source, level_width, level_height, information.kind, information.bytes, palette)))
+			{
+				if (fast_565_verify && scratch)
+				{
+					unsigned long *check = malloc(count * 4);
+
+					decode_level(description, level, source, palette, scratch, 0);
+					if (check)
+					{
+						twiddle_level(check, scratch, level_width, level_height);
+						fast_565_checked++;
+						if (memcmp(check, destination, count * 4))
+						{
+							unsigned long first;
+
+							for (first = 0; first < count && check[first] == destination[first]; first++)
+								;
+							/* (the texels changed between the two decodes - a texture the
+							game writes as it is drawn -: decoded straight again, alike) */
+							if (information.kind == _texel_r5g6b5 ?
+								twiddle_level565_bgra(destination, source, level_width, level_height) :
+								twiddle_level_convert(destination, source, level_width, level_height, information.kind,
+									information.bytes, palette))
+							{
+								if (memcmp(check, destination, count * 4))
+								{
+									fast_565_mismatches++;
+									platform_log("texture straight check: %08lx kind %d %lux%lu level %lu: texel %lu %08lx, "
+										"as before %08lx", (unsigned long)base, (int)information.kind, level_width, level_height,
+										level, first, destination[first], check[first]);
+								}
+								else
+									platform_log("texture straight check: %08lx %lux%lu changed between the decodes; decoded "
+										"again, alike", (unsigned long)base, level_width, level_height);
+							}
+						}
+						if ((fast_565_checked & 63) == 1 || fast_565_mismatches)
+							platform_log("texture straight check: %lu levels decoded straight into place, %lu not alike", fast_565_checked,
+								fast_565_mismatches);
+						free(check);
+					}
+				}
+				destination += count;
+				continue;
+			}
+			if (!scratch)
+				scratch = malloc(width * height * 4);
+			if (!scratch)
+				return FALSE;
 			if (description->compressed)
 				dxt_decode_level(information.kind, source, level_width, level_height, 1, scratch);
 			else
@@ -1280,6 +1733,7 @@ static BOOL texture_decode(struct texture_build *build)
 	}
 
 	/* everything else as BGRA rows, every Xbox level */
+rows:
 	if (description->linear || !power_of_two(width) || !power_of_two(height))
 		levels = 1;
 	size = 0;
@@ -1438,6 +1892,16 @@ static BOOL texture_build(struct texture_entry *entry, const unsigned char *base
 	build.format_word = entry->format_word;
 	build.size_word = entry->size_word;
 	build.bytes = bytes;
+	{
+		/* (HALO_TEX_FAIL_OVER_KB=n, the tests: a texture over n KB fails to
+		decode on the worker, as when the pool or the heap has no room) */
+		static long fail_over = -2;
+
+		if (fail_over == -2)
+			fail_over = getenv("HALO_TEX_FAIL_OVER_KB") ? atol(getenv("HALO_TEX_FAIL_OVER_KB")) : -1;
+		if (fail_over >= 0 && bytes / 1024 > (unsigned long)fail_over)
+			return FALSE;
+	}
 	return texture_decode(&build) && texture_initialize(&entry->texture, &build) == 0;
 }
 
@@ -1467,6 +1931,8 @@ its "Visibility tests read on the CPU no longer stall for the GPU" keeps the
 last result until the new one is ready, the same idea for queries.) */
 #define STAND_IN_SIZE 32
 #define DECODE_JOBS 96
+/* a texture whose decode failed is decoded again this many frames later */
+#define TEXTURE_RETRY_FRAMES 30
 
 enum
 {
@@ -1727,6 +2193,13 @@ could not hold the view at full size would not hold it again. */
 
 static int texture_pressure;
 static unsigned long pressure_soon_bytes, pressure_window_start, pressure_lowered, pressure_lowered_bytes;
+/* (the pressure eased) the last frame a texture was decoded again soon after
+being forgotten: PRESSURE_EASE_FRAMES without one, the view fits again and
+the pressure goes down a level - the Halo 2 streaming's detail, held while
+the pool was too small for the view (Outskirts held it 436131 times and
+never asked again), comes in once the pool has the room */
+static unsigned long pressure_last_soon;
+#define PRESSURE_EASE_FRAMES 600
 
 static int pressure_maximum(void)
 {
@@ -1753,6 +2226,7 @@ static void pool_pressure_note(struct texture_entry *entry)
 	entry->forgotten_frame = 0;
 	if (!forgotten || texture_frame + 1 - forgotten > PRESSURE_SOON_FRAMES)
 		return;
+	pressure_last_soon = texture_frame;
 	if (texture_frame - pressure_window_start > PRESSURE_WINDOW_FRAMES)
 	{
 		pressure_window_start = texture_frame;
@@ -2782,6 +3256,14 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 	for a draw that wants it whole) */
 	if (entry->job)
 		decode_job_poll(entry, !streamed);
+	/* (a texture drawn from its stand-in after its decode failed: decoded
+	again when due) */
+	if (entry->retry_frame && texture_frame >= entry->retry_frame && !entry->job)
+	{
+		entry->retry_frame = 0;
+		entry->generation = 0;
+		failed_retries++;
+	}
 	if (entry->valid && entry->generation && entry->pool_serial == pool_serial && entry->checked_serial == memory_watch_serial()
 #ifdef HALO_CONSOLE_HOST_ART
 		&& entry->art_serial == menu_art_serial() && entry->hud_settings == hud_hires_settings()
@@ -2904,7 +3386,25 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 				vita_texture_build_bytes += entry->size;
 			}
 			entry->pool_serial = pool_serial;
-			if (!entry->valid)
+			if (!entry->valid && entry->description.width > STAND_IN_SIZE && !entry->description.cube_map &&
+				stand_in_build(entry, custom_edition_texels_order(entry->address)))
+			{
+				/* (its decode failed - the pool or the C heap without the
+				room for it now: its stand-in, its own texels sampled down to
+				STAND_IN_SIZE, rather than black; decoded again a second
+				later) */
+				static unsigned long reported;
+
+				entry->valid = TRUE;
+				entry->pool_serial = pool_serial;
+				entry->retry_frame = texture_frame + TEXTURE_RETRY_FRAMES;
+				failed_stand_ins++;
+				if (reported++ < 16)
+					platform_log("texture %08lx format %02lx %lux%lu not decoded: drawn from its stand-in, decoded again "
+						"in %d frames", (unsigned long)data, (unsigned long)entry->description.format,
+						entry->description.width, entry->description.height, TEXTURE_RETRY_FRAMES);
+			}
+			else if (!entry->valid)
 			{
 				static unsigned long reported;
 
@@ -2912,6 +3412,9 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 					platform_log("texture %08lx format %02lx %lux%lu (cube %d) not handled", (unsigned long)data,
 						(unsigned long)entry->description.format, entry->description.width,
 						entry->description.height, entry->description.cube_map);
+				/* (tried again a second later, not never: a failed decode
+				drew black for the rest of the level) */
+				entry->retry_frame = texture_frame + TEXTURE_RETRY_FRAMES;
 			}
 		}
 	}
@@ -2932,10 +3435,12 @@ void halo_texture_stats_report(void)
 	extern volatile unsigned long halo_texture_cache_loads, halo_texture_cache_load_bytes, halo_texture_cache_evictions;
 
 	platform_log("texture-stats: game cache %lu reads (%lu KB), %lu evicted | pool %lu decodes (%lu KB), at %lu KB, "
-		"%lu segments recycled, emptied %lu times; pressure %d (%lu textures drawn smaller, %lu KB less)",
+		"%lu segments recycled, emptied %lu times; pressure %d (%lu textures drawn smaller, %lu KB less); decoded as rows "
+		"for want of heap %lu, drawn from a stand-in after a failed decode %lu (%lu decoded again); R5G6B5 kept 16-bit %lu (%lu KB), P8 kept 8-bit %lu (%lu KB)",
 		halo_texture_cache_loads, halo_texture_cache_load_bytes / 1024, halo_texture_cache_evictions, stats_builds,
 		stats_build_bytes / 1024, (unsigned long)(vgxm_pool_used() / 1024), stats_pool_recycles, stats_pool_resets,
-		texture_pressure, pressure_lowered, pressure_lowered_bytes / 1024);
+		texture_pressure, pressure_lowered, pressure_lowered_bytes / 1024, swizzle_scratch_refused, failed_stand_ins,
+		failed_retries, textures_565_made, textures_565_bytes / 1024, textures_p8_made, textures_p8_bytes / 1024);
 	platform_log("texture decoding on the worker: %lu textures (%lu KB); in play, frames it held up over 33 ms %lu, over "
 		"100 ms %lu, longest %.1f ms; %.1f ms in %lu frames of a map's or a revert's first 2 s; on the worker for: the "
 		"streaming off %lu, small %lu, not power-of-two 2D %lu, not the map's bitmaps %lu", stream_worker_builds,
@@ -3032,6 +3537,41 @@ void vita_texture_cache_begin_frame(void)
 	frame_decode_us = 0;
 	frame_decode_loading = 0;
 	texture_frame++;
+	{
+		extern volatile unsigned long halo_settings_generation;
+		static unsigned long settings_seen;
+
+		if (settings_seen != halo_settings_generation)
+		{
+			int enabled = textures_565_setting(), native = textures_native_setting();
+			int rounded = getenv("HALO_TEX_565_ROUND") && atoi(getenv("HALO_TEX_565_ROUND")) != 0;
+
+			if (round_565 >= 0 && rounded != round_565)
+			{
+				platform_log("textures: R5G6B5 widened %s; all decoded again", rounded ? "to the nearest level" : "by bit copy");
+				pool_serial++;
+			}
+			round_565 = rounded;
+
+			settings_seen = halo_settings_generation;
+			if ((textures_565_enabled >= 0 && enabled != textures_565_enabled) ||
+				(textures_native_enabled >= 0 && native != textures_native_enabled))
+			{
+				platform_log("textures: R5G6B5 %s, P8 %s; all decoded again", enabled ? "kept 16-bit" : "decoded to BGRA",
+					native ? "kept 8-bit with its palette" : "decoded to BGRA");
+				pool_serial++;
+			}
+			textures_565_enabled = enabled;
+			textures_native_enabled = native;
+		}
+	}
+	if (texture_pressure > 0 && texture_frame - pressure_last_soon > PRESSURE_EASE_FRAMES)
+	{
+		texture_pressure--;
+		pressure_last_soon = texture_frame;
+		platform_log("texture pool: the view fits again (no texture decoded again soon after being forgotten in %d "
+			"frames): pressure %d", PRESSURE_EASE_FRAMES, texture_pressure);
+	}
 	if (rebuild_at == -2)
 		rebuild_at = getenv("HALO_TEX_REBUILD_AT") ? atol(getenv("HALO_TEX_REBUILD_AT")) : -1;
 	if (rebuild_at > 0 && texture_frame == (unsigned long)rebuild_at)
