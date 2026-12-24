@@ -3333,6 +3333,9 @@ cache miss - then what the worker fills in) */
 struct draw_segment
 {
 	unsigned long first_index, index_count, visibility_index;
+	/* (perf/vita-draw-cost: a merged draw's - stream_merge_add) the
+	segment's own indices; NULL: the draw's from first_index */
+	const unsigned short *indices;
 };
 
 struct render_command
@@ -5328,7 +5331,8 @@ static void issue_draw(const struct render_command *command, struct vgxm_draw *d
 
 		for (segment = 0; segment < command->segment_count; segment++)
 		{
-			draw->indices = indices + command->segments[segment].first_index;
+			draw->indices = command->segments[segment].indices ? command->segments[segment].indices :
+				indices + command->segments[segment].first_index;
 			draw->index_count = command->segments[segment].index_count;
 			draw->visibility_index = count_visibility ? command->segments[segment].visibility_index : 0;
 			if (halo_fill_stats_sampled())
@@ -6612,11 +6616,15 @@ static const struct record_targets *record_targets_current(const D3DSurface *col
 	return block;
 }
 
+static void stream_commit_held(void);
+
 static struct render_record *command_begin(unsigned long kind)
 {
 	struct render_record *command;
 
-	/* (the held immediate draw goes first, in its place) */
+	/* (the held stream draw and the held immediate draw go first, in their
+	place - at most one of the two is held) */
+	stream_commit_held();
 	immediate_commit_held();
 
 	if (worker_enabled < 0)
@@ -6929,6 +6937,8 @@ static void small_target_wave(struct render_record *command)
 
 /* (the record census) a draw's ring entry: the bytes the game's thread
 wrote and the lines they span */
+static unsigned long merge_census_same[64], merge_census_other[64], merge_census_contiguous[3], merge_census_apart[3];
+
 static void record_census_draw(const struct render_record *command)
 {
 	unsigned long offset = (unsigned long)((const unsigned char *)command - (const unsigned char *)commands), span;
@@ -6968,6 +6978,44 @@ static void record_census_draw(const struct render_record *command)
 				stats.record_twins++;
 		}
 		previous = *command;
+	}
+	{
+		/* (perf/vita-draw-cost census) a draw whose every state is the draw
+		before's - state block, cull, program, targets, view, vertex
+		uniforms and chunks, layout, primitive, visibility slot - so that one
+		draw could stand for both: by the draw before's vertex stream (the
+		same, or another) and by phase */
+		static struct render_record last;
+		static int have_last;
+		int chunk;
+
+		if (have_last && last.kind == _command_draw && command->draw.state && last.draw.state == command->draw.state &&
+			last.cull == command->cull && last.draw.program == command->draw.program && last.targets == command->targets &&
+			last.draw.view == command->draw.view && last.primitive == command->primitive &&
+			last.stream_count == command->stream_count && last.draw.layout == command->draw.layout &&
+			last.draw.vertex_uniforms == command->draw.vertex_uniforms && last.visibility_index == command->visibility_index &&
+			last.immediate == command->immediate && last.phase == command->phase &&
+			!memcmp(last.texture_version, command->texture_version, sizeof(last.texture_version)))
+		{
+			for (chunk = 0; chunk < VITA_VC_CHUNKS; chunk++)
+				if (last.draw.vertex_chunks[chunk] != command->draw.vertex_chunks[chunk])
+					break;
+			if (chunk == VITA_VC_CHUNKS && command->phase >= 0 && command->phase < 64)
+			{
+				if (last.draw.streams[0] == command->draw.streams[0])
+				{
+					merge_census_same[command->phase]++;
+					if (last.draw.indices + last.draw.index_count == command->draw.indices)
+						merge_census_contiguous[command->primitive == D3DPT_TRIANGLELIST ? 0 : command->primitive == D3DPT_TRIANGLESTRIP ? 1 : 2]++;
+					else
+						merge_census_apart[command->primitive == D3DPT_TRIANGLELIST ? 0 : command->primitive == D3DPT_TRIANGLESTRIP ? 1 : 2]++;
+				}
+				else
+					merge_census_other[command->phase]++;
+			}
+		}
+		last = *command;
+		have_last = 1;
 	}
 }
 
@@ -10112,6 +10160,288 @@ static void index_census(const WORD *indices, unsigned long count)
 	}
 }
 
+/* (the draw merge) consecutive indexed triangle-list draws made with
+every input the same - the render and stage states (d3d_state_serial: no
+value changed), the textures (their headers too) and palettes, the program
+and declaration, the vertex streams and base vertex, the vertex constants
+(constant_generation) and registers, the targets, viewport, scissor, the
+visibility test, the phase - recorded as one: the first is recorded and
+held (not committed), and the next ones join it as segments of their own
+indices, until a draw that differs, or any other record, commits it
+(command_begin). The worker binds the state once and draws each segment in
+order (issue_draw): the same GXM draws of the same triangles, in the same
+order, with the same state - the same picture, with one record to make and
+to set up instead of several (the structure's lightmap, diffuse, dynamic light and specular passes
+over a material's clusters). Never a draw whose blend takes two passes
+(blend_constant_plan: they would run pass by pass over all the segments),
+nor one whose vertices were copied into the ring (they hold its own range).
+Not while the record thread has a pass (HALO_RECORD_THREAD: the states' serial is the game's thread's).
+Off by default: on this game's levels no draw joins (b30 and Halo 2 mode's
+Lockout: 57-66 draws a frame held, none with the next draw's inputs - each
+material's surfaces have a vertex stream of their own; the census in the GPU
+stats counts 25-33 draws a frame the same but for the stream).
+HALO_DRAW_MERGE=1: on; =0: every draw its own record (re-read at @set); =2 (check):
+each such draw recorded on its own as before, and its record compared with
+the held one's (draw merge line in the GPU stats). */
+#define DRAW_MERGE_SEGMENT_MAXIMUM 256
+
+static struct
+{
+	struct render_record *command;
+	unsigned long serial, constants;
+	struct vertex_shader_object *program, *declaration;
+	D3DBaseTexture *textures[D3DTSS_MAXSTAGES];
+	DWORD headers[D3DTSS_MAXSTAGES][3];
+	D3DPalette *palettes[D3DTSS_MAXSTAGES];
+	D3DSurface *render_target, *depth_stencil;
+	D3DVIEWPORT8 viewport;
+	float viewport_scale[4], viewport_offset[4];
+	int scissor_on;
+	float scissor[4];
+	BOOL visibility_active;
+	unsigned long visibility_index;
+	long ui_offset;
+	int phase, sky_depth;
+	DWORD logicop;
+	DWORD stream_data[16];
+	UINT stream_stride[16];
+	BOOL stream_in_place[16];
+	UINT base_vertex_index;
+	/* (how far the node matrices go: chunk D's snapshot takes them, and a
+	write of the same values moves them without a new generation) */
+	unsigned long d_extent_frame, d_last_object_extent;
+	/* (the segments: the held draw's own indices, then each joined draw's) */
+	struct draw_segment segments[DRAW_MERGE_SEGMENT_MAXIMUM];
+	unsigned long segment_count, index_total;
+} held_stream;
+
+static unsigned long draw_merge_merged, draw_merge_held, draw_merge_checked, draw_merge_differed;
+
+static int draw_merge_mode(void)
+{
+	extern volatile unsigned long halo_settings_generation;
+	static unsigned long settings_seen = ~0UL;
+	static int mode = 0;
+
+	if (settings_seen != halo_settings_generation)
+	{
+		const char *setting = getenv("HALO_DRAW_MERGE");
+
+		settings_seen = halo_settings_generation;
+		mode = setting ? atoi(setting) : 0;
+	}
+	return mode;
+}
+
+/* the device's inputs to a draw as they are now equal the held draw's */
+static BOOL stream_merge_inputs_same(void)
+{
+	int stage;
+
+	if (held_stream.serial != d3d_state_serial || held_stream.constants != constant_generation ||
+		device.vertex_attributes_changed || held_stream.program != current_program() ||
+		held_stream.declaration != device.vertex_shader || held_stream.render_target != device.render_target ||
+		held_stream.depth_stencil != device.depth_stencil || held_stream.visibility_active != device.visibility_test_active ||
+		held_stream.visibility_index != device.visibility_index || held_stream.ui_offset != ui_offset ||
+		held_stream.phase != halo_render_phase || held_stream.sky_depth != device_sky_depth ||
+		held_stream.logicop != D3D__RenderState[D3DRS_LOGICOP] ||
+		held_stream.base_vertex_index != device.base_vertex_index || simple_fragment ||
+		held_stream.d_extent_frame != device.d_extent_frame || held_stream.d_last_object_extent != device.d_last_object_extent ||
+		device.extra_attribute_reg >= 0 || held_stream.scissor_on != device_scissor_on ||
+		memcmp(&held_stream.viewport, &device.viewport, sizeof(device.viewport)) ||
+		memcmp(held_stream.viewport_scale, device.viewport_scale, sizeof(held_stream.viewport_scale)) ||
+		memcmp(held_stream.viewport_offset, device.viewport_offset, sizeof(held_stream.viewport_offset)) ||
+		(device_scissor_on && memcmp(held_stream.scissor, device_scissor, sizeof(held_stream.scissor))))
+	{
+		return FALSE;
+	}
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const D3DBaseTexture *texture = device.textures[stage];
+
+		if (held_stream.textures[stage] != texture || held_stream.palettes[stage] != device.palettes[stage])
+			return FALSE;
+		if (texture && (held_stream.headers[stage][0] != texture->Data || held_stream.headers[stage][1] != texture->Format ||
+			held_stream.headers[stage][2] != texture->Size))
+		{
+			return FALSE;
+		}
+	}
+	for (stage = 0; stage < 16; stage++)
+	{
+		if (held_stream.stream_data[stage] != device.streams[stage].data ||
+			held_stream.stream_stride[stage] != device.streams[stage].stride ||
+			held_stream.stream_in_place[stage] != device.streams[stage].in_place)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/* the held draw, committed: with its segments, if draws joined it */
+static void stream_commit_held(void)
+{
+	struct render_record *command = held_stream.command;
+
+	if (!command)
+		return;
+	held_stream.command = NULL;
+	if (held_stream.segment_count > 1)
+	{
+		struct draw_segment *segments = vgxm_ring_alloc(held_stream.segment_count * sizeof(*segments), 16);
+
+		if (segments)
+		{
+			memcpy(segments, held_stream.segments, held_stream.segment_count * sizeof(*segments));
+			command->draw.segments = segments;
+			command->segment_count = (unsigned short)held_stream.segment_count;
+		}
+		else
+		{
+			static int warned;
+
+			if (!warned++)
+				platform_log("draw merge: no ring room for the segments: the draws joined are not drawn");
+		}
+	}
+	held_stream.segment_count = 0;
+	command_commit(command);
+}
+
+/* a recorded draw held for the next to join, if it may be: FALSE to commit it */
+static BOOL stream_hold(struct render_record *command)
+{
+	const DWORD *rs = D3D__RenderState;
+	struct blend_plan plan;
+	int stage;
+
+	if (command->kind != _command_draw || command->primitive != D3DPT_TRIANGLELIST || command->segment_count > 1 || device.extra_attribute_reg >= 0)
+	{
+		return FALSE;
+	}
+	/* (a blend made of passes runs each pass over the whole draw) */
+	if (rs[D3DRS_ALPHABLENDENABLE] && blend_constant_plan(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND], rs[D3DRS_BLENDOP],
+		rs[D3DRS_COLORWRITEENABLE], rs[D3DRS_BLENDCOLOR], &plan))
+	{
+		return FALSE;
+	}
+	/* (not a draw that samples a render target: their versions move as
+	things are drawn) */
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const D3DBaseTexture *texture = device.textures[stage];
+
+		if (command->texture_version[stage] || (texture && render_target_entry_find(texture->Data)))
+			return FALSE;
+		held_stream.textures[stage] = device.textures[stage];
+		held_stream.palettes[stage] = device.palettes[stage];
+		if (texture)
+		{
+			held_stream.headers[stage][0] = texture->Data;
+			held_stream.headers[stage][1] = texture->Format;
+			held_stream.headers[stage][2] = texture->Size;
+		}
+	}
+	held_stream.command = command;
+	held_stream.serial = d3d_state_serial;
+	held_stream.constants = constant_generation;
+	held_stream.program = current_program();
+	held_stream.declaration = device.vertex_shader;
+	held_stream.render_target = device.render_target;
+	held_stream.depth_stencil = device.depth_stencil;
+	held_stream.viewport = device.viewport;
+	memcpy(held_stream.viewport_scale, device.viewport_scale, sizeof(held_stream.viewport_scale));
+	memcpy(held_stream.viewport_offset, device.viewport_offset, sizeof(held_stream.viewport_offset));
+	held_stream.scissor_on = device_scissor_on;
+	memcpy(held_stream.scissor, device_scissor, sizeof(held_stream.scissor));
+	held_stream.visibility_active = device.visibility_test_active;
+	held_stream.visibility_index = device.visibility_index;
+	held_stream.ui_offset = ui_offset;
+	held_stream.phase = halo_render_phase;
+	held_stream.sky_depth = device_sky_depth;
+	held_stream.logicop = D3D__RenderState[D3DRS_LOGICOP];
+	for (stage = 0; stage < 16; stage++)
+	{
+		held_stream.stream_data[stage] = device.streams[stage].data;
+		held_stream.stream_stride[stage] = device.streams[stage].stride;
+		held_stream.stream_in_place[stage] = device.streams[stage].in_place;
+	}
+	held_stream.base_vertex_index = device.base_vertex_index;
+	held_stream.d_extent_frame = device.d_extent_frame;
+	held_stream.d_last_object_extent = device.d_last_object_extent;
+	held_stream.segment_count = 1;
+	held_stream.segments[0].first_index = 0;
+	held_stream.segments[0].index_count = command->draw.index_count;
+	held_stream.segments[0].visibility_index = command->visibility_index;
+	held_stream.segments[0].indices = command->draw.indices;
+	held_stream.index_total = command->draw.index_count;
+	draw_merge_held++;
+	return TRUE;
+}
+
+/* the draw joins the held one as a segment of its indices (where the game
+keeps them, else a copy in the ring, as a draw of its own takes them):
+FALSE when it cannot */
+static BOOL stream_merge_add(CONST WORD *index_data, unsigned long count)
+{
+	struct draw_segment *segment;
+	const unsigned short *indices;
+
+	if (held_stream.segment_count >= DRAW_MERGE_SEGMENT_MAXIMUM)
+		return FALSE;
+	if (memory_is_static(index_data, count * sizeof(WORD)))
+		indices = index_data;
+	else if ((indices = index_reuse_find(index_data, count)) != NULL)
+		stats.reused_indices += count * sizeof(WORD);
+	else
+	{
+		unsigned short *copy = ring_copy(index_data, count * sizeof(WORD));
+
+		if (!copy)
+			return FALSE;
+		stats.copied_indices += count * sizeof(WORD);
+		index_reuse_keep(index_data, count, copy);
+		indices = copy;
+	}
+	segment = &held_stream.segments[held_stream.segment_count++];
+	segment->first_index = held_stream.index_total;
+	segment->index_count = count;
+	segment->visibility_index = held_stream.visibility_active ? held_stream.visibility_index : 0;
+	segment->indices = indices;
+	held_stream.index_total += count;
+	return TRUE;
+}
+
+/* (check mode) the draw recorded on its own against the held one it would
+have joined: the same record but for its indices */
+static void stream_merge_check(const struct render_record *held, const struct render_record *command)
+{
+	int chunk, stage, same = held->kind == command->kind && held->draw.state == command->draw.state &&
+		(!held->draw.full) == (!command->draw.full) &&
+		held->draw.program == command->draw.program && held->draw.provided_mask == command->draw.provided_mask &&
+		held->draw.packed_mask == command->draw.packed_mask && held->draw.color_mask == command->draw.color_mask &&
+		held->draw.view == command->draw.view && held->draw.vertex_uniforms == command->draw.vertex_uniforms &&
+		held->draw.layout == command->draw.layout && held->targets == command->targets &&
+		held->has_depth == command->has_depth && held->simple == command->simple && held->phase == command->phase &&
+		held->sky_depth == command->sky_depth && held->immediate == command->immediate &&
+		held->attribute_count == command->attribute_count && held->stream_count == command->stream_count &&
+		held->cull == command->cull && held->primitive == command->primitive && held->color_version == command->color_version &&
+		held->visibility_index == command->visibility_index && held->vertex_chunk_d_registers == command->vertex_chunk_d_registers &&
+		held->segment_count == command->segment_count &&
+		!memcmp(held->texture_version, command->texture_version, sizeof(held->texture_version));
+
+	for (chunk = 0; same && chunk < VITA_VC_CHUNKS; chunk++)
+		same = held->draw.vertex_chunks[chunk] == command->draw.vertex_chunks[chunk];
+	for (stage = 0; same && stage < command->stream_count; stage++)
+		same = held->draw.streams[stage] == command->draw.streams[stage] && held->draw.strides[stage] == command->draw.strides[stage];
+	if (same && !command->draw.layout)
+		same = !memcmp(held->draw.attributes, command->draw.attributes, command->attribute_count * sizeof(command->draw.attributes[0]));
+	draw_merge_checked++;
+	if (!same && draw_merge_differed++ < 8)
+		platform_log("draw merge check: a draw found the same differs from the held one's record (phase %d)", command->phase);
+}
+
 static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
 	struct render_record *command;
@@ -10122,7 +10452,28 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 	const WORD *index_source = a2_index_source ? a2_index_source : index_data;
 
 	unsigned long long profile_from;
+	/* (the draw merge: not with the record thread at work) */
+	int merge_mode = a2_mask_now || a2_replay_phase >= 0 ? 0 : draw_merge_mode();
+	struct render_record *check_held = NULL;
 
+	if (held_stream.command)
+	{
+		if (merge_mode && primitive_type == D3DPT_TRIANGLELIST && vertex_count && index_data && stream_merge_inputs_same())
+		{
+			if (merge_mode != 2)
+			{
+				if (stream_merge_add(index_data, vertex_count))
+				{
+					draw_merge_merged++;
+					stats.draws++;
+					draw_counter_stream++;
+					return;
+				}
+			}
+			else
+				check_held = held_stream.command;
+		}
+	}
 	if (!vertex_count || !index_data || !(command = record_draw(FALSE)))
 		return;
 	profile_from = DRAW_PROFILE_NOW();
@@ -10191,7 +10542,12 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 		}
 	}
 	DRAW_PROFILE_ADD(3, profile_from);
-	command_commit(command);
+	if (check_held)
+		stream_merge_check(check_held, command);
+	/* (held only with its vertex streams where the game keeps them: a
+	stream copied into the ring holds only this draw's vertices) */
+	if (!(merge_mode && streams_static && stream_hold(command)))
+		command_commit(command);
 	DRAW_PROFILE_ADD(10, profile_from);
 }
 
@@ -10321,6 +10677,7 @@ static int held_segment_add(unsigned long first_index, unsigned long visibility_
 	}
 	held_immediate.segments[held_immediate.segment_count].first_index = first_index;
 	held_immediate.segments[held_immediate.segment_count].visibility_index = visibility_index;
+	held_immediate.segments[held_immediate.segment_count].indices = NULL;
 	held_immediate.segment_count++;
 	return 1;
 }
@@ -11277,6 +11634,30 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 				stats.chunk_snapshots[4] / frames, stats.chunk_dup_last[4] / frames, stats.chunk_dup_recent[4] / frames,
 				stats.chunk_snapshots[5] / frames, stats.chunk_dup_last[5] / frames, stats.chunk_dup_recent[5] / frames,
 				stats.chunk_dup_recent_bytes / 1024.0 / frames);
+			{
+				extern const char *halo_render_phase_names[64];
+				char line[1024];
+				int phase, n = 0;
+
+				line[0] = 0;
+				for (phase = 0; phase < 64 && n < (int)sizeof(line) - 64; phase++)
+				{
+					if (merge_census_same[phase] || merge_census_other[phase])
+						n += snprintf(line + n, sizeof(line) - n, " %s %.1f+%.1f",
+							halo_render_phase_names[phase] ? halo_render_phase_names[phase] : "?",
+							merge_census_same[phase] / frames, merge_census_other[phase] / frames);
+					merge_census_same[phase] = merge_census_other[phase] = 0;
+				}
+				platform_log("draw merge (per frame): %.1f held, %.1f draws added to the one held (HALO_DRAW_MERGE); checked %lu, %lu different",
+					draw_merge_held / frames, draw_merge_merged / frames, draw_merge_checked, draw_merge_differed);
+				draw_merge_held = draw_merge_merged = 0;
+				platform_log("draws in every state the draw before's (per frame, same vertex stream + another):%s; same stream's indices "
+					"right after the draw before's: lists %.1f strips %.1f other %.1f, elsewhere: lists %.1f strips %.1f other %.1f", line,
+					merge_census_contiguous[0] / frames, merge_census_contiguous[1] / frames, merge_census_contiguous[2] / frames,
+					merge_census_apart[0] / frames, merge_census_apart[1] / frames, merge_census_apart[2] / frames);
+				memset(merge_census_contiguous, 0, sizeof(merge_census_contiguous));
+				memset(merge_census_apart, 0, sizeof(merge_census_apart));
+			}
 			platform_log("record census per frame: new state blocks %lu, equal to one of the last 8 %.0f, 64 %.0f; new values blocks %lu, equal to one of the last 8 %.0f, 64 %.0f; draws the draw before made but for the cull mode and chunk B %.0f",
 				stats.state_new / stats.presents, stats.state_dup8 / frames, stats.state_dup64 / frames,
 				stats.values_new / stats.presents, stats.values_dup8 / frames, stats.values_dup64 / frames, stats.record_twins / frames);
