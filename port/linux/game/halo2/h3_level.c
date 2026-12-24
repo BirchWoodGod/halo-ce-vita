@@ -1970,6 +1970,51 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 			else if (order < 0)
 				platform_log("h3 level: water: mesh %ld's water corners (%lu) and vertices (%lu) do not fit one another: its maps' middles read", mesh_index, corners, records);
 		}
+		/* (an MCC map's water: its triangle buffer is not filled (0xCD bytes), and its eighth buffer holds a record of 24
+		bytes for each place of the mesh's index strip - its waves' scale and the water's depth there, then its colour and
+		shape maps' coordinates at 12 and 16; a place that is not water's all zero. Each strip triangle whose three places
+		are water's goes into the map of the coordinates as the 360's water triangles do: h3_water_coordinates_make) */
+		else if (!h3_x360 && w && w->data && w->size >= 72 && ib->data && env_float("HALO_H3_WATER_MCC_CORNERS", 1.0f) != 0.0f)
+		{
+			unsigned long records = (unsigned long)(w->size / 24), total = (unsigned long)(ib->size / 2), j, taken = 0;
+			unsigned short const *strip = (unsigned short const *)ib->data;
+
+			for (j = 0; j + 2 < records && j + 2 < total; j++)
+			{
+				unsigned char const *e[3] = { w->data + 24 * j, w->data + 24 * (j + 1), w->data + 24 * (j + 2) };
+				unsigned short v[3] = { strip[j], strip[j + 1], strip[j + 2] };
+				int k;
+
+				if (!read32(e[0]) || !read32(e[1]) || !read32(e[2]) || v[0] == v[1] || v[1] == v[2] || v[0] == v[2] ||
+					v[0] >= s->vertex_count || v[1] >= s->vertex_count || v[2] >= s->vertex_count)
+				{
+					continue;
+				}
+				if (h3_water_corner_count + 3 > h3_water_corner_room)
+				{
+					long room = h3_water_corner_room ? 2 * h3_water_corner_room : 4096;
+					float *grown = realloc(h3_water_corners, (size_t)room * 4 * sizeof(float));
+
+					if (!grown)
+						break;
+					h3_water_corners = grown;
+					h3_water_corner_room = room;
+				}
+				for (k = 0; k < 3; k++)
+				{
+					float *o = h3_water_corners + 4 * h3_water_corner_count++;
+
+					o[0] = s->positions[3 * v[k]];
+					o[1] = s->positions[3 * v[k] + 1];
+					o[2] = readf(e[k] + 12);
+					o[3] = readf(e[k] + 16);
+				}
+				taken++;
+			}
+			h3_water_vertex_count += (long)(3 * taken);
+			if (getenv("HALO_H3_WATER_BUFFER_LOG"))
+				platform_log("h3 level: water: mesh %ld: %lu strip triangles with MCC's water records", mesh_index, taken);
+		}
 	}
 	s->part_count = part_count;
 	s->indices = list;
