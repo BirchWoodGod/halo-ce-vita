@@ -77,7 +77,13 @@ with the check as they load.
 #include "map_kind.h"
 #ifdef HALO_HALO2
 #include "ce_map_tags.h"
+#ifdef _WIN32
+/* (the Windows build gives this file no POSIX include folder: the port's
+own pthread layer, win32_posix.c) */
+#include "../../windows/include/posix/pthread.h"
+#else
 #include <pthread.h>
+#endif
 #endif
 
 #include <stdarg.h>
