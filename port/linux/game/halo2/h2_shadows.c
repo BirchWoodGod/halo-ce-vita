@@ -537,7 +537,7 @@ static boolean h2_shadows_split_screen_kept(
 	{
 		char const *value = getenv("HALO_H2_SPLIT_SCREEN_SHADOWS");
 
-		setting = value && atoi(value) != 0;
+		setting = !value || !*value || atoi(value) != 0;
 	}
 	return setting != 0;
 }
@@ -550,11 +550,12 @@ float h2_shadows_view_alpha(
 	float alpha;
 	short k;
 
-	/* (split screen: Halo 2 draws no object's shadow when two or more
-	views share the screen - its split-screen detail turns the shadows off
-	with the passes before and after the lights. The rule follows Kirk's
-	Halo 2 decompilation. HALO_H2_SPLIT_SCREEN_SHADOWS=1: drawn in every
-	view, as before) */
+	/* (split screen: the Xbox game draws no object's shadow when two or
+	more views share the screen - its split-screen detail turns the shadows
+	off with the passes before and after the lights, to save the Xbox's
+	frame time (Kirk's Halo 2 decompilation). A look, not a rule of play:
+	here they are kept in every view. HALO_H2_SPLIT_SCREEN_SHADOWS=0: none
+	in split screen, as the Xbox) */
 	if (local_player_count() > 1 && h2_shadows_level() && !h2_shadows_split_screen_kept())
 		return 0.0f;
 	if (!h2_shadows_sun())
