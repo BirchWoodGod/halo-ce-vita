@@ -1348,6 +1348,8 @@ static struct
 		long h2_steps_blocked;
 		/* ... King: ticks a bot holding the hill was kept within it */
 		long h2_hill_kept;
+		/* ... Juggernaut: ticks a shot or a blow was held for a player in its way */
+		long h2_shots_held;
 #endif
 		/* port: seconds of aim at the head, and at the feet */
 		long aim_spots[3];
@@ -7295,6 +7297,22 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		if (bot->held_objective && h2_rules_level())
 			tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
 	}
+	/* (Juggernaut on a Halo 2 level: no shot with a player who is not the
+	juggernaut in the line of fire, along where it faces - h2_bots.c) */
+	if (TEST_FLAG(tick->flags, _unit_control_weapon_primary_trigger_bit) && h2_bots_juggernaut_allies_game())
+	{
+		real_point3d facing_point = tick->eye;
+
+		facing_point.x += (real)(cos(bot->yaw) * cos(bot->pitch)) * tick->target_distance;
+		facing_point.y += (real)(sin(bot->yaw) * cos(bot->pitch)) * tick->target_distance;
+		facing_point.z += (real)sin(bot->pitch) * tick->target_distance;
+		if (h2_bots_juggernaut_hold_fire(tick->player->unit_index, target_player->unit_index, &tick->eye, &facing_point,
+				mpbots_weapon_precision(tick->weapon_index) == _mpbots_precision_heavy))
+		{
+			tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
+			mpbots_globals.play.h2_shots_held++;
+		}
+	}
 #endif
 	/* a blow close up */
 if (tick->target_distance < 1.1f && now >= bot->melee_tick)
@@ -7302,6 +7320,18 @@ if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 		tick->flags |= FLAG(_unit_control_use_equipment_bit);
 		bot->melee_tick = now + (long)(TICKS_PER_SECOND * skill->melee_rest_seconds + 0.5f);
 	}
+#ifdef HALO_HALO2
+	/* (Juggernaut on a Halo 2 level: no blow with a player who is not the
+	juggernaut within its reach in front - a blow lands on whoever is nearest,
+	and in the crowd about the juggernaut that was one of the others; every
+	kill of an ally by a living bot was a blow, h2_bots.c) */
+	if (TEST_FLAG(tick->flags, _unit_control_use_equipment_bit) &&
+		h2_bots_juggernaut_hold_blow(tick->player->unit_index, target_player->unit_index, &tick->eye, bot->yaw))
+	{
+		tick->flags &= ~FLAG(_unit_control_use_equipment_bit);
+		mpbots_globals.play.h2_shots_held++;
+	}
+#endif
 	/* (port: grenades are mpbots_grenade_update's, by the fight's situation) */
 	/* strafing, to a side for a while; nearer or further to keep its
 	weapon's distance; a jump now and then. Port: as a player strafes - from
@@ -7445,8 +7475,14 @@ static boolean mpbots_grenade_friendly(struct player_datum *player, real_point3d
 {
 	struct data_iterator iterator;
 	struct player_datum *other;
+	boolean juggernaut_allies = FALSE;
 
-	if (!game_engine_has_teams())
+#ifdef HALO_HALO2
+	/* (Juggernaut on a Halo 2 level: everyone but the juggernaut is on the
+	thrower's side, h2_bots.c) */
+	juggernaut_allies = h2_bots_juggernaut_allies_game();
+#endif
+	if (!game_engine_has_teams() && !juggernaut_allies)
 		return FALSE;
 	data_iterator_new(&iterator, player_data);
 	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -7455,7 +7491,9 @@ static boolean mpbots_grenade_friendly(struct player_datum *player, real_point3d
 		real_vector3d to, along;
 		real length, t;
 
-		if (other == player || other->unit_index == NONE || other->team_index != player->team_index)
+		if (other == player || other->unit_index == NONE)
+			continue;
+		if (juggernaut_allies ? mpbots_is_enemy(player, other) : other->team_index != player->team_index)
 			continue;
 		object = object_get(other->unit_index);
 		if (mpbots_distance3d(&object->object.position, point) < 4.0f)
@@ -10095,6 +10133,8 @@ static void mpbots_report(void)
 	}
 	if (mpbots_globals.play.h2_hill_kept)
 		platform_log("mpbots: hill at tick %ld: kept within the hill %ld ticks", now, mpbots_globals.play.h2_hill_kept);
+	if (mpbots_globals.play.h2_shots_held)
+		platform_log("mpbots: allies at tick %ld: shots and blows held for an ally %ld ticks", now, mpbots_globals.play.h2_shots_held);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
 		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],

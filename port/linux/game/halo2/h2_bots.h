@@ -54,4 +54,17 @@ that keeps it within the hill's outline; 1 when *direction was turned to a
 way that does; 2 when none does (it stands) */
 short h2_bots_hill_keep(long unit_index, real *direction);
 
+/* Juggernaut, where a kill between two players who are not the juggernaut
+loses a point: whether the game is one */
+boolean h2_bots_juggernaut_allies_game(void);
+/* ... and whether a bot's shot from `eye` at `aim_point` is held: its target
+is no longer the juggernaut, or a player who is not stands in or near the
+line of fire (`splash`: or near where a rocket would land) */
+boolean h2_bots_juggernaut_hold_fire(long unit_index, long target_unit_index, real_point3d const *eye,
+	real_point3d const *aim_point, boolean splash);
+/* ... and whether its blow close up is held: its target is no longer the
+juggernaut, or a player who is not is within the blow's reach in front of it
+(`yaw`: the way it faces) */
+boolean h2_bots_juggernaut_hold_blow(long unit_index, long target_unit_index, real_point3d const *eye, real yaw);
+
 #endif

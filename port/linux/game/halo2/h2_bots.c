@@ -37,6 +37,13 @@ were written for Halo CE's levels; on these:
 - King: a bot holding the hill strafed out of it as it fought (a hill is a
   few units across). h2_bots_hill_keep turns its strafe to stay within the
   hill's outline.
+- Juggernaut: everyone but the juggernaut are allies, and a kill between
+  them loses a point; shots and grenades meant for the juggernaut killed
+  the others beside and behind him, and in the crowd about him a blow
+  close up landed on one of them: every kill of an ally by a living bot
+  was a blow. h2_bots_juggernaut_hold_fire holds a shot with one of them
+  in the line of fire, h2_bots_juggernaut_hold_blow a blow with one within
+  its reach.
 
 Every function here answers for a Halo 2 level alone (h2_rules_level).
 */
@@ -94,6 +101,15 @@ is walked off at instead, and how far under a landing a bot is off the level */
 /* King: how far ahead of a bot on the hill its place is tested: a few ticks'
 walk */
 #define H2_BOTS_HILL_AHEAD 0.45f
+/* Juggernaut: how near the line of fire an ally is in it (a biped's width
+and the aim's wander), how far past the target the line is looked along,
+and how near a rocket's landing an ally is caught */
+#define H2_BOTS_FIRE_LINE_WIDTH 0.7f
+#define H2_BOTS_FIRE_LINE_PAST 8.0f
+#define H2_BOTS_SPLASH_RADIUS 3.0f
+/* ... and how near in front of a bot an ally is within its blow's reach (a
+blow reaches a little over a unit: the bots strike from 1.1) */
+#define H2_BOTS_BLOW_REACH 1.4f
 
 /* game_engine_king.c's: a point within the hill in play */
 boolean game_engine_king_point_on_hill(real_point3d const *position);
@@ -307,4 +323,110 @@ short h2_bots_hill_keep(long unit_index, real *direction)
 		}
 	}
 	return 2;
+}
+
+boolean h2_bots_juggernaut_allies_game(void)
+{
+	struct game_variant const *variant;
+
+	if (!h2_rules_level() || h2_rules_juggernaut_ally_kill_points() >= 0)
+		return FALSE;
+	variant = game_engine_get_variant();
+	return variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
+}
+
+boolean h2_bots_juggernaut_hold_fire(long unit_index, long target_unit_index, real_point3d const *eye,
+	real_point3d const *aim_point, boolean splash)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+	real_vector3d along;
+	real reach;
+
+	if (!h2_bots_juggernaut_allies_game())
+		return FALSE;
+	/* (the target an ally now: the juggernaut it shot at died, and another
+	player is it) */
+	if (h2_rules_juggernaut_allies(unit_index, target_unit_index))
+		return TRUE;
+	along.i = aim_point->x - eye->x;
+	along.j = aim_point->y - eye->y;
+	along.k = aim_point->z - eye->z;
+	reach = (real)sqrt(along.i * along.i + along.j * along.j + along.k * along.k);
+	if (reach < 0.01f)
+		return FALSE;
+	along.i /= reach;
+	along.j /= reach;
+	along.k /= reach;
+	data_iterator_new(&iterator, player_data);
+	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *object;
+		real_vector3d to;
+		real t, dx, dy, dz;
+
+		if (other->unit_index == NONE || other->unit_index == unit_index || other->unit_index == target_unit_index ||
+			!h2_rules_juggernaut_allies(unit_index, other->unit_index))
+		{
+			continue;
+		}
+		object = object_try_and_get(other->unit_index);
+		if (!object)
+			continue;
+		to.i = object->object.bounding_sphere_center.x - eye->x;
+		to.j = object->object.bounding_sphere_center.y - eye->y;
+		to.k = object->object.bounding_sphere_center.z - eye->z;
+		if (splash)
+		{
+			dx = object->object.bounding_sphere_center.x - aim_point->x;
+			dy = object->object.bounding_sphere_center.y - aim_point->y;
+			dz = object->object.bounding_sphere_center.z - aim_point->z;
+			if (dx * dx + dy * dy + dz * dz < H2_BOTS_SPLASH_RADIUS * H2_BOTS_SPLASH_RADIUS)
+				return TRUE;
+		}
+		/* (the ally's nearest point to the line, from the muzzle to a way
+		past the target: a miss goes on) */
+		t = to.i * along.i + to.j * along.j + to.k * along.k;
+		if (t < 0.0f || t > reach + H2_BOTS_FIRE_LINE_PAST)
+			continue;
+		dx = to.i - along.i * t;
+		dy = to.j - along.j * t;
+		dz = to.k - along.k * t;
+		if (dx * dx + dy * dy + dz * dz < H2_BOTS_FIRE_LINE_WIDTH * H2_BOTS_FIRE_LINE_WIDTH)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean h2_bots_juggernaut_hold_blow(long unit_index, long target_unit_index, real_point3d const *eye, real yaw)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+	real facing_i = (real)cos(yaw), facing_j = (real)sin(yaw);
+
+	if (!h2_bots_juggernaut_allies_game())
+		return FALSE;
+	if (h2_rules_juggernaut_allies(unit_index, target_unit_index))
+		return TRUE;
+	data_iterator_new(&iterator, player_data);
+	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *object;
+		real dx, dy, dz;
+
+		if (other->unit_index == NONE || other->unit_index == unit_index || other->unit_index == target_unit_index ||
+			!h2_rules_juggernaut_allies(unit_index, other->unit_index))
+		{
+			continue;
+		}
+		object = object_try_and_get(other->unit_index);
+		if (!object)
+			continue;
+		dx = object->object.bounding_sphere_center.x - eye->x;
+		dy = object->object.bounding_sphere_center.y - eye->y;
+		dz = object->object.bounding_sphere_center.z - eye->z;
+		if (dx * dx + dy * dy + dz * dz < H2_BOTS_BLOW_REACH * H2_BOTS_BLOW_REACH && dx * facing_i + dy * facing_j > 0.0f)
+			return TRUE;
+	}
+	return FALSE;
 }
