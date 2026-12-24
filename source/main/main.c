@@ -3995,7 +3995,8 @@ void main_version_box_drawn(
 in the bottom right corner, where the Xbox's build number was, clear of the
 HUD: on the main menu's own screen (none of the screens it leads to, whose
 button prompts are there), and in a game with display.version_watermark
-while no menu is up */
+while no menu is up; above Halo 3's BUNGIE logo on its own main menu
+(halo2_mode_version_raised) */
 static void main_version_watermark_render(
 	void)
 {
@@ -4041,6 +4042,7 @@ static void main_version_watermark_render(
 	bounds.x1 = (short)(bounds.x1 - 8);
 	bounds.y0 = (short)(bounds.y1 - 22);
 	bounds.y1 = (short)(bounds.y1 - 4);
+	HALO2(extern int halo2_mode_version_raised(void); bounds.y0 = (short)(bounds.y0 - halo2_mode_version_raised()); bounds.y1 = (short)(bounds.y1 - halo2_mode_version_raised());)
 	draw_string_set_format(NONE, _text_justification_right, 0);
 	draw_string_set_color(&color);
 	draw_string_set_font(font_tag_index);

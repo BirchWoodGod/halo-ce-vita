@@ -84,6 +84,7 @@ void platform_log(char const *format, ...);
 extern unsigned long halo_map_generation;
 extern struct game_variant global_variant;   /* (game_engine.c) */
 int h3_net_score_seconds(void);
+boolean h3_gametypes_scored_by_player(void); /* (h3_gametypes.c) */
 
 /* ---------- constants */
 
@@ -1014,7 +1015,9 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 {
 	struct h3sb_row players[H3SB_MAXIMUM_PLAYERS], teams[H3SB_TEAMS];
 	short player_count = 0, team_count = 0, count = 0, i, k;
-	boolean has_teams = game_engine_has_teams();
+	/* (Infection: its two teams' players listed as a free for all's, in their teams' colours) */
+	boolean team_colors = game_engine_has_teams();
+	boolean has_teams = team_colors && !h3_gametypes_scored_by_player();
 	long viewer_team = NONE;
 	struct data_iterator iterator;
 	struct player_datum *player;
@@ -1034,7 +1037,7 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 		if (iterator.datum_index == viewer_index)
 			viewer_team = player->team_index;
 		row->dead = player->unit_index == NONE;
-		if (has_teams)
+		if (team_colors)
 			team_color(player->team_index, row->color);
 		else
 			player_color(iterator.datum_index, row->color);
@@ -1520,7 +1523,7 @@ boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scorebo
 		return FALSE;
 	/* (the map's team colours and strings) */
 	h3sb_load();
-	values->teams = game_engine_has_teams();
+	values->teams = game_engine_has_teams() && !h3_gametypes_scored_by_player();
 	values->goal = score_goal();
 	if (values->teams)
 	{

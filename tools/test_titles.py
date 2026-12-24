@@ -236,6 +236,22 @@ def test_listing_says_the_files():
     assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
 
 
+def test_back_prompt_names_the_title_it_restarts_in():
+    # (after a game of another title or set of files, the back prompt names
+    # the pick launcher_title_return starts again in, not always Halo)
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    ask = mode[mode.index("static void halo2_mode_switch_update("):]
+    ask = ask[:ask.index("halo2_mode_switch_answer);")]
+    assert "launcher_title_return_name(back, sizeof(back));" in ask
+    assert '"Chupathingy restarts in %s."' in ask
+    assert "Chupathingy restarts in Halo: Combat Evolved." not in ask
+    launcher = (ROOT / "port/linux/src/launcher.c").read_text(encoding="utf-8")
+    name = launcher[launcher.index("void launcher_title_return_name("):]
+    name = name[:name.index("\n}\n")]
+    assert 'getenv("HALO_TITLE_RETURN")' in name
+    assert '"Halo: Combat Evolved"' in name and "launcher_title_find(back)" in name and "title->title" in name
+
+
 def test_folders_by_files_keep_the_older_one():
     # (maps_halo2_mcc / maps_halo2_xbox and maps_halo3_mcc /
     # maps_halo3_xbox360 beside the older single folder, still read; the

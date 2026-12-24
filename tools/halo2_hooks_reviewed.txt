@@ -78,8 +78,16 @@ source/ai/encounters.c 65a4a0d63a80176f
 source/ai/encounters.c 78fec6c4cd83150b
 source/ai/encounters.c 94760887ec0831c4
 source/ai/encounters.c cd9d95be2b80ea25
+source/ai/path.c 06b754e5ef02498c
+source/ai/path.c ac8e7537a4898244
+source/ai/path.c e0cf26086f936f99
 source/ai/path_obstacles.c a77f52c81263ed49
 source/ai/path_structure_bsp.c 3fc53613ffe8c129
+source/ai/path_structure_bsp.c 42704bac0d62d280
+source/ai/path_structure_bsp.c 8c09da87d3489e3b
+source/ai/path_structure_bsp.c aae66f59b7dbf067
+source/ai/path_structure_bsp.c b66448cb806a1b51
+source/ai/path_structure_bsp.c e9be767ebd0cdc6f
 source/cache/cache_files.c 97f5b4fe3c71dffe
 source/cache/cache_files.c a688af74ad0ec532
 source/cache/cache_files.c eb506a7bf6ef6961
@@ -153,7 +161,6 @@ source/game/game_engine.c 337a040b6d0163a6
 source/game/game_engine.c 33a93d40f5777c92
 source/game/game_engine.c 33ec04f5e2921d88
 source/game/game_engine.c 35049efb2b6ed864
-source/game/game_engine.c 37c59bfbc2a9338a
 source/game/game_engine.c 43d98a8e676e5559
 source/game/game_engine.c 4549dd64139fffc3
 source/game/game_engine.c 4ac2b1a43798fa64
@@ -170,6 +177,7 @@ source/game/game_engine.c 7fb0fd28455200a2
 source/game/game_engine.c 84fc160a4b607bb5
 source/game/game_engine.c 864fca1c733d5e7b
 source/game/game_engine.c 9677d7a3a7b10189
+source/game/game_engine.c 9754855311ed8c98
 source/game/game_engine.c 9d60ad6b3a339f29
 source/game/game_engine.c a55a705fd1cc10ef
 source/game/game_engine.c a726761f46331c3e
@@ -446,6 +454,7 @@ source/main/main.c 109e73f526910e6c
 source/main/main.c 1b856aa9625bfea4
 source/main/main.c 230b9c0443ac1445
 source/main/main.c 2b57c068b261990b
+source/main/main.c 2e935e87e2bbff08
 source/main/main.c 34c9c636e77ca345
 source/main/main.c 3d2085239e1350df
 source/main/main.c 44e5b0843bda50fe
@@ -533,8 +542,8 @@ source/objects/object_lights.c 62c49807a730c372
 source/objects/object_lights.c 6ce9355089c7b013
 source/objects/object_lights.c 6fb787df868a1f9e
 source/objects/object_lights.c 994269f062abafa5
+source/objects/object_lights.c a425b01fac291af0
 source/objects/object_lights.c f1dee2d9e1acbff7
-source/objects/object_lights.c f763db81e396db67
 source/objects/object_types.c 1155885a44b5cb38
 source/objects/object_types.c 2dde6874ae73656c
 source/objects/object_types.c 433d0d864cfdf5e7
@@ -656,6 +665,7 @@ source/render/render_particles.c 1788bcb8a24120f7
 source/render/render_particles.c 1d333a8851c0ed9b
 source/render/render_particles.c 3596e079f6e3a3e3
 source/render/render_particles.c 412e445adfb1fefe
+source/render/render_particles.c 48fb064f94204371
 source/render/render_particles.c 61772277e040b94a
 source/render/render_particles.c 70b7a6faabadd62f
 source/render/render_particles.c a54d868cff4ab424
@@ -730,6 +740,7 @@ source/units/bipeds.c 72c5096e2a20077d
 source/units/bipeds.c 7853939d102480d3
 source/units/bipeds.c 7b5f8ac17bce6e5f
 source/units/bipeds.c 8579490bbf2d4462
+source/units/bipeds.c 887c992d9869203f
 source/units/bipeds.c 8a2cb960e28ee311
 source/units/bipeds.c 90155f6a63effa72
 source/units/bipeds.c 99d345046939164a

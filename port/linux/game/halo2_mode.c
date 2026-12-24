@@ -30,6 +30,9 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "content_sha256.h"
 #include "titles.h"
 #include "../src/delta_services/delta_content.h"
+/* (HALO_LAUNCHER: the setup screen, which starts the game again in another
+mode; the builds without it - Android - stay in the mode they started in) */
+#include "../src/launcher.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
 #include "input/input_abstraction.h"
@@ -108,7 +111,7 @@ static void halo2_mode_files_refused(
 	char line[512];
 
 	snprintf(line, sizeof(line), "Halo %d's files aren't here. %s", game, halo2_files_none_why(game, set));
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (!(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && !platform_run_is_unwatched())
 	{
 		setenv("HALO_SETUP_STATUS", line, 1);
@@ -1918,6 +1921,7 @@ int halo2_mode_title_playable(
 int launcher_switch_title(const char *mode, const char *link, const char *address);
 int launcher_title_switched(void);
 void launcher_title_return(void);
+void launcher_title_return_name(char *text, size_t size);
 #endif
 
 boolean halo2_mode_switch_to_title(
@@ -1925,7 +1929,7 @@ boolean halo2_mode_switch_to_title(
 	char const *link,
 	unsigned long address)
 {
-#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
 	char text[24];
 
 	if (!halo2_mode_title_playable(title) || title == halo2_mode_game())
@@ -1951,7 +1955,7 @@ boolean halo2_mode_switch_to_files(
 	char const *link,
 	unsigned long address)
 {
-#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
 	char text[24];
 	char const *set = NULL;
 	int title = halo2_files_pick(pick, &set);
@@ -1986,7 +1990,7 @@ from, B stays in this one) */
 static void halo2_mode_switch_answer(
 	boolean yes)
 {
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (yes)
 	{
 		launcher_title_return();
@@ -2012,7 +2016,7 @@ static void halo2_mode_switch_answer(
 static void halo2_mode_switch_update(
 	void)
 {
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	enum { JOIN_WAIT = 90000, TEST_ANSWER_WAIT = 4000 };
 	extern boolean main_menu_is_active(void);
 	extern boolean game_in_progress(void);
@@ -2060,11 +2064,16 @@ static void halo2_mode_switch_update(
 		(halo2_mode_game() != 2 || h2_menu_scene() || system_milliseconds() - menu_since > 10000) &&
 		system_milliseconds() - menu_since > 1000)
 	{
+		/* (the pick it came from, which launcher_title_return starts again
+		in: Halo, or Halo 2 or 3 on its other set of files) */
+		char back[64], detail[96];
+
+		launcher_title_return_name(back, sizeof(back));
+		snprintf(detail, sizeof(detail), "Chupathingy restarts in %s.", back);
 		asked = TRUE;
-		platform_log("halo2: the game list's server left: asking whether to go back");
+		platform_log("halo2: the game list's server left: asking whether to go back (to %s)", back);
 		invite_prompt_ask_words(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to the game list?",
-			"Chupathingy restarts in Halo: Combat Evolved.", "YES", "STAY",
-			halo2_mode_switch_answer);
+			detail, "YES", "STAY", halo2_mode_switch_answer);
 		return;
 	}
 	/* (tests: the network test answers yes after a moment) */
@@ -2518,7 +2527,7 @@ char const *halo2_mode_movie_path(short movie)
 		platform_log("halo2: movie %d: none (a dedicated server)", (int)movie);
 		return path;
 	}
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (movie == _bink_intro_movie && launcher_title_switched())
 	{
 		platform_log("halo2: movie %d: none (started again to join a game)", (int)movie);
@@ -2572,6 +2581,19 @@ int halo2_mode_version_shown(void)
 		return 0;
 #endif
 	return -1;
+}
+
+/* how far the version in the corner is drawn above its place (main.c): on Halo 3's own main menu, above its BUNGIE
+logo, which is in that corner; 0 elsewhere */
+int halo2_mode_version_raised(void)
+{
+#ifdef HALO_HALO2
+	boolean h3_menu_main_up(void);
+
+	if (halo2_mode_game() == 3 && h3_menu_main_up())
+		return 40;
+#endif
+	return 0;
 }
 
 /* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu

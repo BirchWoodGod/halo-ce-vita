@@ -89,9 +89,11 @@ types only) */
 #include "shadowrun_mode.h"
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#include "../src/halo2_files.h"
 #endif
 
 #include "../game/content_sha256.h"
+#include "../src/port_config.h"
 #include "../src/posix.h"
 #include "chat.h"
 #include <ctype.h>
@@ -325,7 +327,7 @@ static struct server_command const server_commands[] =
 	{ "sv_workshop_get", "sv_workshop_get <item id>", "Downloads an MCC Workshop item (its id from its Steam page) "
 		"into the server's data folder; its maps then go in sv_mapcycle_add as mcc_maps\\<id>\\<map>.", 2, 2, FALSE,
 		command_workshop_get, HELP_GROUP_MAPS, "sv_workshop_get 1234567890" },
-	{ "sv_status", "sv_status", "The server: its name, version, map and game type, players and uptime.", 1, 1, FALSE,
+	{ "sv_status", "sv_status", "The server: its name, game, version, map and game type, players and uptime.", 1, 1, FALSE,
 		command_status, HELP_GROUP_PLAYERS, "sv_status" },
 	{ "sv_players", "sv_players", "The players: number, name, team, score, ping and hardware id.", 1, 1, FALSE,
 		command_players, HELP_GROUP_PLAYERS, "sv_players" },
@@ -953,9 +955,29 @@ boolean server_map_playable(
 		if (!halo2_mode_multiplayer_map(map))
 		{
 			boolean halo3 = halo2_mode_game() == 3;
+			char folder[1024];
+			char const *shown = halo3 ? HALO3_MODE_FOLDER : HALO2_MODE_FOLDER;
 
+			/* (the folder the files were found in: the data folder's
+			maps_halo3_mcc, say, by its name alone, or MCC's own) */
+			if (halo3 ? !halo3odst_mode_active() && halo3_files_folder(folder, sizeof(folder)) && !halo3_files_local() :
+				halo2_files_folder(folder, sizeof(folder)) && !halo2_files_local())
+			{
+				shown = halo3 ? "MCC's " HALO3_FILES_MCC_FOLDER " folder" : "MCC's " HALO2_FILES_MCC_FOLDER " folder";
+			}
+			else if (halo3 ? halo3_files_folder(folder, sizeof(folder)) : halo2_files_folder(folder, sizeof(folder)))
+			{
+				char *end = folder + strlen(folder);
+
+				while (end > folder && (end[-1] == '/' || end[-1] == '\\'))
+					*--end = 0;
+				while (end > folder && end[-1] != '/' && end[-1] != '\\')
+					end--;
+				if (*end)
+					shown = end;
+			}
 			command_output_printf(output, "no Halo %d multiplayer map %s in %s (sv_maps lists the maps it can "
-				"play)\n", halo3 ? 3 : 2, map, halo3 ? HALO3_MODE_FOLDER : HALO2_MODE_FOLDER);
+				"play)\n", halo3 ? 3 : 2, map, shown);
 			return FALSE;
 		}
 		return TRUE;
@@ -1030,6 +1052,76 @@ boolean server_map_playable(
 #endif
 }
 
+/* the game the server plays (server_admin.h) */
+void server_commands_title(
+	char const **id,
+	char const **name,
+	char const **files,
+	char const **files_name)
+{
+	char const *set = NULL;
+
+	*id = "halo";
+	*name = "Halo";
+	if (shadowrun_mode_active())
+	{
+		*id = "shadowrun";
+		*name = "Shadowrun";
+	}
+#ifdef HALO_HALO2
+	else if (halo2_mode_active())
+	{
+		boolean odst = halo3odst_mode_active();
+		boolean halo3 = halo3_mode_active();
+
+		*id = odst ? "halo3odst" : halo3 ? "halo3" : "halo2";
+		*name = odst ? "Halo 3: ODST" : halo3 ? "Halo 3" : "Halo 2";
+		set = odst ? NULL : halo3 ? halo3_files_set() : halo2_files_set();
+	}
+#endif
+	*files = set;
+	*files_name = !set ? NULL : !strcmp(set, "mcc") ? "MCC" : !strcmp(set, "xbox360") ? "Xbox 360" :
+		!strcmp(set, "xbox") ? "Xbox" : set;
+}
+
+/* the playlist's title for the lobby's card (Halo 2 and Halo 3 modes), or
+NULL for none */
+static char const *playlist_title(
+	void)
+{
+	char const *title = getenv("HALO_DEDICATED_PLAYLIST_TITLE");
+
+	return title && title[0] ? title : NULL;
+}
+
+void server_commands_say_what_it_plays(
+	void)
+{
+	struct dedicated_status status;
+	char const *id, *name, *files, *files_name;
+	char const *title = playlist_title();
+	char game[48], bots[96] = "";
+
+	dedicated_server_get_status(&status);
+	server_commands_title(&id, &name, &files, &files_name);
+	if (files_name)
+		snprintf(game, sizeof(game), "%s (%s files)", name, files_name);
+	else
+		snprintf(game, sizeof(game), "%s", name);
+#if HALO_MPBOTS
+	if (config_boolean("mpbots.dedicated") && config_integer("mpbots.count") > 0 && !server_matchmaking_active())
+	{
+		long count = (long)config_integer("mpbots.count");
+
+		snprintf(bots, sizeof(bots), "; %ld bot%s, one leaving as each person joins (mpbots.dedicated)", count,
+			count == 1 ? "" : "s");
+	}
+#endif
+	platform_log("dedicated: plays %s: the playlist %s%s%s%s, %ld game%s; up to %ld players%s", game, status.playlist,
+		title ? " (\"" : "", title ? title : "", title ? "\")" : "", status.entry_count, status.entry_count == 1 ? "" : "s",
+		status.maximum_players, bots);
+}
+
 static void print_status(
 	struct command_output *output,
 	boolean json)
@@ -1040,6 +1132,7 @@ static void print_status(
 	long players = game ? game->player_count : 0;
 	long bots = 0;
 	char uptime[32], following[64];
+	char const *title_id, *title_name, *files, *files_name;
 
 #if HALO_MPBOTS
 	/* (the multiplayer bots apart, mpbots.dedicated: players are people) */
@@ -1047,6 +1140,7 @@ static void print_status(
 	players = players > bots ? players - bots : 0;
 #endif
 	dedicated_server_get_status(&status);
+	server_commands_title(&title_id, &title_name, &files, &files_name);
 	if (json)
 	{
 		command_output_printf(output, "{\"name\": ");
@@ -1075,6 +1169,18 @@ static void print_status(
 			"\"minimum_players\": %ld, \"public\": %s, \"idle_limit_minutes\": %ld, \"uptime_seconds\": %lu",
 			status.entry + 1, status.entry_count, players, status.maximum_players, status.minimum_players,
 			status.public_game ? "true" : "false", status.idle_limit, status.uptime_seconds);
+		/* (additive: the game and its set of files, null for a game with
+		one; the playlist's title, null for none) */
+		command_output_printf(output, ", \"game\": \"%s\", \"files\": ", title_id);
+		if (files)
+			command_output_printf(output, "\"%s\"", files);
+		else
+			command_output_printf(output, "null");
+		command_output_printf(output, ", \"playlist_title\": ");
+		if (playlist_title())
+			command_output_json_string(output, playlist_title());
+		else
+			command_output_printf(output, "null");
 		/* (additive: the bots, when there are any) */
 		if (bots > 0)
 			command_output_printf(output, ", \"bots\": %ld", bots);
@@ -1104,6 +1210,10 @@ static void print_status(
 	}
 	command_line_duration_text((long)status.uptime_seconds, uptime, sizeof(uptime));
 	command_output_printf(output, "name: %s\n", status.name);
+	if (files_name)
+		command_output_printf(output, "game: %s (%s files)\n", title_name, files_name);
+	else
+		command_output_printf(output, "game: %s\n", title_name);
 	delta_legacy_following(following, (int)sizeof(following));
 	command_output_printf(output, "version: %s (network version %d; %s)\n", updater_version(), delta_legacy_announce(),
 		following);
@@ -1115,6 +1225,8 @@ static void print_status(
 			status.next_variant);
 	command_output_printf(output, "playlist: %s, entry %ld of %ld\n", status.playlist, status.entry + 1,
 		status.entry_count);
+	if (playlist_title())
+		command_output_printf(output, "playlist title: %s\n", playlist_title());
 	command_output_printf(output, "players: %ld of %ld (a game starts with %ld)\n", players, status.maximum_players,
 		status.minimum_players);
 	if (bots > 0)

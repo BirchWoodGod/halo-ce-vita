@@ -230,6 +230,7 @@ enum
 {
 	_shader_effect_uses_nonlinear_tint_bit = 1,
 	_shader_effect_flags_dont_overdraw_first_person_weapon_bit,
+	_shader_effect_halo3_particle_bit = 10,   /* port: (a Halo 3 level's made particles) */
 	_shader_effect_halo3_soft_add_bit = 11,   /* port: (Halo 3 mode's made particles alone) */
 };
 
@@ -1745,6 +1746,21 @@ void rasterizer_transparent_geometry_group_draw(
 								SetRenderStateSmart(
 									D3DRS_COLORWRITEENABLE,
 									D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);
+#ifdef HALO_HALO2
+								/* port: a Halo 3 level's particle also adds its alpha to the frame's, which the frame pass
+								reads (the frame after the effects against the frame before them) as where particles were
+								drawn: only there do the effects bloom past white, not on a level's own added surfaces
+								drawn among them (h3_frame.c) */
+								{
+									extern boolean halo3_mode_active(void);
+
+									if (TEST_FLAG(shader_effect->flags, _shader_effect_halo3_particle_bit) && halo3_mode_active())
+									{
+										SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|
+											D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_ALPHA);
+									}
+								}
+#endif
 								SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
 								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 								rasterizer_set_framebuffer_blend_function(

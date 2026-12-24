@@ -122,7 +122,7 @@ def main() -> int:
     args = parser.parse_args()
     server = args.platform.startswith("server-")
     if args.halo2 and args.platform not in ("server-x64", "server-arm64"):
-        parser.error("--halo2 is for the 64-bit servers (the desktop builds always have it)")
+        parser.error("--halo2 is for the 64-bit servers (the desktop builds and android64 always have it)")
     if args.alpine:
         if not server:
             parser.error("--alpine builds the servers only")
@@ -142,9 +142,9 @@ def main() -> int:
         configure += ["--compiler-launcher", launcher]
     if args.without_ragdolls:
         configure.append("--without-ragdolls")
-    # (the desktop 64-bit builds carry Halo 2 mode, which stays off until
-    # the player picks it: configure.py --halo2)
-    if args.platform in ("macos", "linux64", "windows64") or args.halo2:
+    # (the desktop 64-bit builds and the 64-bit Android app carry Halo 2
+    # mode, which stays off until the player picks it: configure.py --halo2)
+    if args.platform in ("macos", "linux64", "windows64", "android64") or args.halo2:
         configure.append("--halo2")
     if args.window_rebase:
         if args.platform != "windows":

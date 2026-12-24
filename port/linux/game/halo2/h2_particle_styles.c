@@ -32,6 +32,7 @@ enum
 	STYLE_GRAVITY = 0x7C,   /* (reserved7C) */
 	STYLE_DRAG = 0x94,      /* (reserved94) */
 	STYLE_BEAM = 0xAE,      /* (padAE) 1 a piece of a beam: the flags' byte is full */
+	STYLE_MOTION_BLUR = 0xAF, /* (padAE's second byte) a Halo 3 particle's motion blur translation scale, 25ths (0 none) */
 	STYLE_MESH = 0x34,      /* (reserved34) a particle model's mesh's address, 0 none */
 	/* an attached particle system (h2_particle_child): the child's tag
 	index after the colour samples; its rate a tick after the distortion
@@ -108,6 +109,7 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 	}
 	p[STYLE_FLAGS + 3] = 0;
 	p[STYLE_BEAM] = (style->flags & H2_PARTICLE_STYLE_BEAM) != 0;
+	p[STYLE_MOTION_BLUR] = (unsigned char)(style->motion_blur <= 0.0f ? 0 : style->motion_blur >= 10.2f ? 255 : (int)(style->motion_blur * 25.0f + 0.5f));
 	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
 	if (style->edge_fade[0] > 0.0f)
 	{
@@ -409,7 +411,30 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	brightest for all of its life, the first-person flashes covered a third of the view. HALO_H2_PARTICLE_GROWS=0: as
 	before) */
 	if (h2_particle_style_grows(definition))
-		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	{
+		int styled = h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+
+		/* (on a Halo 3 level, at the frame's exposure - h3_frame.h's h3_frame_particle_scale, k: the pass shows the level
+		at it and what the effects drew as drawn. An added one's colour times k; a blended one's alpha times k, which
+		shows the blend of the two at the frame's exposure, exactly (its own
+		colour against the level's unexposed light, a casing or smoke was dark over a bright ground); a premultiplied
+		one's both) */
+		if (styled && (blend == 0 || blend == 3 || blend == 7))
+		{
+			extern float h3_frame_particle_scale(void);
+			float k = h3_frame_particle_scale();
+
+			int c;
+
+			/* (held at 1: a colour past it is refused - real_argb_color_to_pixel32 -, and a frame darker than the
+			bake's, k over 1, made one so) */
+			for (c = 1; c <= 3 && blend != 0; c++)
+				argb[c] = argb[c] * k < 1.0f ? argb[c] * k : 1.0f;
+			if (blend != 3)
+				*fade = *fade * k < 1.0f ? *fade * k : 1.0f;
+		}
+		return styled;
+	}
 	/* (a Halo 3 level's particles all are the kind above; any other is drawn so by Halo 2's rules alone) */
 	if (!h2_rules_level())
 		return 0;
@@ -418,7 +443,45 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, (size == 2 ? drawn_whole : size) ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
 
+/* (h3_particle_motion_set's, for the next stretch: how many times, along which side) */
+static float motion_pending = 1.0f;
+static int motion_pending_side;
+
+void h3_particle_motion_set(void const *definition, float const velocity[3], float radius, float drawn, float unscaled)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	float speed, length;
+
+	motion_pending = 1.0f;
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_MOTION_BLUR] || !(radius > 0.0f))
+		return;
+	speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+	/* (its length as drawn: twice its radius, as large as the minimum pixel size made it) */
+	length = 2.0f * radius * (unscaled > 0.0f && drawn > unscaled ? drawn / unscaled : 1.0f);
+	if (!(speed > 0.0f) || !(length > 0.0f))
+		return;
+	/* (a frame: the game's tick) */
+	motion_pending = 1.0f + speed / 30.0f * ((float)p[STYLE_MOTION_BLUR] / 25.0f) / length;
+	if (motion_pending > 64.0f)
+		motion_pending = 64.0f;
+	motion_pending_side = (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) ? 2 : 1;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
+
 void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3])
+{
+	float motion = motion_pending;
+
+	motion_pending = 1.0f;
+	style_stretch(definition, age, lifespan, stretch);
+	if (motion != 1.0f)
+		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])
 {
 	extern unsigned char halo3_mode_active(void);
 	unsigned char const *p = (unsigned char const *)definition;

@@ -29,6 +29,7 @@ game list (HALO_CONSOLE) has neither: its own start, as before.
 #endif
 
 #ifdef HALO_LAUNCHER
+#include <stddef.h>
 /* the first start without the Xbox maps (platform_offer_game_data): Welcome,
 for the game folder destination (size bytes). Nonzero once destination has
 the Xbox maps; the player may point at a folder that has them elsewhere
@@ -58,6 +59,9 @@ int launcher_switch_title(const char *mode, const char *link, const char *addres
 again in the mode it came from */
 int launcher_title_switched(void);
 void launcher_title_return(void);
+/* the title launcher_title_return starts again in, as players read it
+("Halo 2 (Xbox)", "Halo: Combat Evolved") */
+void launcher_title_return_name(char *text, size_t size);
 #endif
 
 #endif

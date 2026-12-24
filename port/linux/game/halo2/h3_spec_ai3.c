@@ -635,13 +635,65 @@ static boolean a3_holds_melee_weapon(long unit_index, struct unit_datum *unit)
 	return engine && h3_spec_round9() && name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
 }
 
+/* ---------- a strike with the character's own melee damage
+
+A made character's unit melee damage effect is the kit's stand-in (the stock
+cyborg's, 1000 points): an AI whose strike falls to it - one with no weapon,
+as a Flood combat form that carries none, or one whose weapon gives no melee
+damage of its own, as a marine's rifle - killed a Spartan at full shield in
+one blow (110_hc's pelican hill: the player dead 14 to 16 times in ten
+minutes, each from full shield and body). Here that strike is this engine's
+own, at its own key frame and reach, with the effect's three damage values
+replaced for the one strike by the character's own melee damage effect's as
+its Halo 3 biped names it (h3_characters.c reads them with the biped), and
+put back. STAND-IN: the damage values alone are the character's - the
+effect's material modifiers, its timing and its reach stay the kit's, and a
+combat form's blow on the player has not been measured in the original game.
+A character whose biped names no melee damage keeps the strike as it was.
+Brutes have their own measured blow (above). HALO_H3_AI3_SKIP=strike: as
+before. */
+static boolean a3_own_strike(long unit_index, struct unit_datum *unit)
+{
+	boolean h3_characters_melee_damage(char const *biped_tag_name, float *damage);
+	void unit_cause_melee_damage(long unit_index, boolean melee_hit, long target_object_index, short node_index, short region_index,
+		short material_index, real_vector3d const *object_normal);
+	long effect = a3_melee_effect(unit_index, unit);
+	char const *effect_name = effect != NONE ? tag_get_name(effect) : NULL;
+	struct damage_effect_definition *definition;
+	struct damage_definition saved;
+	float own[3];
+
+	if (unit->unit.player_index != NONE || unit->unit.actor_index == NONE || !effect_name || !strstr(effect_name, "cyborg") ||
+		!h3_ai3_on("strike") || !h3_characters_melee_damage(tag_get_name(unit->definition_index), own))
+	{
+		return FALSE;
+	}
+	definition = (struct damage_effect_definition *)tag_get('jpt!', effect);
+	saved = definition->damage;
+	definition->damage.damage_minimum = own[0];
+	definition->damage.damage_lower_bound = own[1];
+	definition->damage.damage_upper_bound = own[2];
+	unit_cause_melee_damage(unit_index, FALSE, NONE, NONE, NONE, NONE, NULL);
+	definition->damage = saved;
+	if (a3.log)
+		platform_log("h3 ai3 %ld: %s %lx strikes with its own melee damage (%.1f, %.1f..%.1f; the stand-in's %.0f)", (long)game_time_get(),
+			a3_short_name(unit->definition_index), (unsigned long)unit_index, own[0], own[1], own[2], saved.damage_upper_bound);
+	return TRUE;
+}
+
 H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)
 {
 	struct object_datum *unit = object_try_and_get(unit_index);
 
-	return unit && TEST_FLAG(_object_mask_unit, unit->object.type) && a3_is(unit, "brute") &&
-		((struct unit_datum *)unit)->unit.player_index == NONE && h3_ai3_on("blow") &&
-		!a3_holds_melee_weapon(unit_index, (struct unit_datum *)unit);
+	if (!unit || !TEST_FLAG(_object_mask_unit, unit->object.type))
+		return FALSE;
+	if (a3_is(unit, "brute") && ((struct unit_datum *)unit)->unit.player_index == NONE && h3_ai3_on("blow") &&
+		!a3_holds_melee_weapon(unit_index, (struct unit_datum *)unit))
+	{
+		return TRUE;
+	}
+	/* (any other AI's, and a Brute's with the blow off: its strike made here with its own damage) */
+	return a3_own_strike(unit_index, (struct unit_datum *)unit);
 }
 
 /* (a problem seen: "with the blow on, a Brute's

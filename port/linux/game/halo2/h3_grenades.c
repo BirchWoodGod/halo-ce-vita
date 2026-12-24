@@ -92,7 +92,7 @@ enum
 	H3G_MAXIMUM_WATCHED = 48,
 	H3G_MAXIMUM_THROWN = 96,
 	H3G_MAXIMUM_EFFECTS = 12,
-	H3G_TRAIL_EVERY = 2,             /* (ticks) */
+	H3G_TRAIL_EVERY = 1,             /* (ticks: a fragment's streak is drawn where it is each tick, as its attached effect is in Halo 3) */
 	H3G_PROJECTILE_ATTACHED_BIT = 3  /* (projectiles.c's _projectile_attached_bit) */
 };
 

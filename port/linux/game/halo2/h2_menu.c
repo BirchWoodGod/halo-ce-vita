@@ -9151,6 +9151,7 @@ place), each with the game's statistics and Halo 2's counts (h2_medals.c);
 a team game's teams' rows over them, ranked by the teams' scores. A
 joiner's numbers are the host's, as the distributed netcode gives them */
 extern struct game_variant global_variant;
+boolean h3_gametypes_scored_by_player(void); /* (h3_gametypes.c) */
 
 boolean carnage_report_read(struct carnage_report *report)
 {
@@ -9165,7 +9166,8 @@ boolean carnage_report_read(struct carnage_report *report)
 	if (!game_engine || !player_data)
 		return FALSE;
 	report->type = global_variant.game_engine_index;
-	report->teams = global_variant.universal_variant.teams ? TRUE : FALSE;
+	/* (Halo 3's Infection: two teams, scored by the player) */
+	report->teams = global_variant.universal_variant.teams && !h3_gametypes_scored_by_player() ? TRUE : FALSE;
 	report->h2 = h2_medals_active();
 	memset(team_players, 0, sizeof(team_players));
 	data_iterator_new(&iterator, player_data);

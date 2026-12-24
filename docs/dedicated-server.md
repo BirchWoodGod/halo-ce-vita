@@ -8,6 +8,9 @@ the [Chupathingy Dedicated Server](../server/README.md) page, with which
 download fits your machine, a quick start, playlists, settings, Docker and
 systemd.
 
+For a Halo 2 or Halo 3 server, see
+[Halo 2 and Halo 3 servers](../server/docs/quickstart.md#halo-2-and-halo-3-servers).
+
 ## On a desktop
 
 The game itself (Windows, Mac or Linux) still turns into a dedicated server

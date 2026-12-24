@@ -690,6 +690,8 @@ struct h2v_vehicle
 	float gun2_rate, gun2_velocity, gun2_gravity, gun2_guided;
 	float gun2_range;           /* (a Halo 3 second barrel's projectile: its maximum range; 0 the stand-in's) */
 	long gun2_projectile;       /* (Halo 2's: its damage and effects, h2w_projectile_write) */
+	boolean own_gun;            /* (a Halo 3 vehicle) a gun of its own though its kind has none: the stand-in's copied, as a
+	                               kind's gun is - the Banshee's and the Hornet's, for their second barrel's trigger */
 	float gun_damage[3];
 	float gun_radius[2];
 	long gun_damage_tag;        /* Halo 2's gun's damage effect (NONE: none): its damage groups (h2_damage.c) */
@@ -906,6 +908,22 @@ H2_ALIGN static long h2v_h3_kind_first(void)
 /* ---------- private code */
 
 static long h2v_tags(struct h2v_vehicle const *v);
+
+/* whether the vehicle's gun is its own (its kind's, or a Halo 3 vehicle's
+own_gun): the stand-in's gun copied into its own tags and made its own -
+its rate, its bolt, a second barrel's trigger and bomb. Every tag of the
+gun and of its bomb is counted only on such a vehicle: they are written
+only there (h2_vehicles_write) */
+H2_ALIGN static boolean h2v_gun_own(struct h2v_vehicle const *v)
+{
+	return h2v_kinds[v->kind].gun != NULL || v->own_gun;
+}
+
+/* whether the vehicle's second barrel's bomb is made: its tags too */
+H2_ALIGN static boolean h2v_bomb_made(struct h2v_vehicle const *v)
+{
+	return v->gun2_rate > 0.0f && h2v_gun_own(v);
+}
 
 H2_ALIGN static long h2v_tag_named(struct h2_cache *cache, unsigned long group, char const *name)
 {
@@ -3875,8 +3893,8 @@ H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
 {
 	/* (its vehicle, its gun's, its force model's values, and (own
 	collision) its collision model and its seat's camera track) */
-	return (h2v_kinds[v->kind].gun ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0) + (h2v_kinds[v->kind].own_body ? 1 : 0) +
-		(v->has_h3_collision ? 1 : 0) + (v->graph ? 1 : 0) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
+	return (h2v_gun_own(v) ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0) + (h2v_kinds[v->kind].own_body ? 1 : 0) +
+		(v->has_h3_collision ? 1 : 0) + (v->graph ? 1 : 0) + (h2v_bomb_made(v) ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
 }
 
 /* (own graph) its graph's tag: after its body's */
@@ -3896,7 +3914,7 @@ H2_ALIGN static long h2v_gun2_tag(struct h2v_vehicle const *v)
 each seat's track_slot): its last, after its bomb's */
 H2_ALIGN static long h2v_seat_track_tag(struct h2v_vehicle const *v, long slot)
 {
-	return h2v_gun2_tag(v) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + slot;
+	return h2v_gun2_tag(v) + (h2v_bomb_made(v) ? H2V_BOMB_TAGS : 0) + slot;
 }
 
 /* the seat (its own, or its child objects') whose camera track is slot n,
@@ -3919,14 +3937,14 @@ H2_ALIGN static struct h2v_seat const *h2v_camera_seat(struct h2v_vehicle const 
 collision model and camera track */
 H2_ALIGN static long h2v_body_tag(struct h2v_vehicle const *v)
 {
-	return v->tag + (h2v_kinds[v->kind].gun ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0);
+	return v->tag + (h2v_gun_own(v) ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0);
 }
 
 /* the force model's values' tag (from the vehicles' first; its collision
 model's and camera track's after it) */
 H2_ALIGN static long h2v_physics_tag(struct h2v_vehicle const *v)
 {
-	return v->tag + (h2v_kinds[v->kind].gun ? 1 + H2V_GUN_TAGS : 1);
+	return v->tag + (h2v_gun_own(v) ? 1 + H2V_GUN_TAGS : 1);
 }
 
 /* (h2_models_load.inc) the vehicles' own collision models' tags (from the
@@ -4038,7 +4056,7 @@ H2_ALIGN static void h2_vehicles_tag_name(long index, unsigned long *group, char
 		snprintf(text, size, "h2\\vehicles\\%s physics", h2v.vehicles[i]->name);
 		return;
 	}
-	if (h2v.vehicles[i]->gun2_rate > 0.0f && index >= h2v_gun2_tag(h2v.vehicles[i]) && index < h2v_gun2_tag(h2v.vehicles[i]) + H2V_BOMB_TAGS)
+	if (h2v_bomb_made(h2v.vehicles[i]) && index >= h2v_gun2_tag(h2v.vehicles[i]) && index < h2v_gun2_tag(h2v.vehicles[i]) + H2V_BOMB_TAGS)
 	{
 		static char const *const bomb_kinds[H2V_BOMB_TAGS] = { "", " impact", " detonation", " attached", " super", " attached super",
 			" detonation effect", " super effect" };
@@ -6254,7 +6272,7 @@ Halo 2's is) */
 
 			if (weapon_count > 0 && weapons)
 				gun = (short)read16(region_at(r, weapons - r->link + 12));
-			if (h2v_kinds[v->kind].gun && gun >= 0 && (gun_root = h2w_root(r, instances, gun)) != 0)
+			if (h2v_gun_own(v) && gun >= 0 && (gun_root = h2w_root(r, instances, gun)) != 0)
 			{
 				unsigned long triggers;
 				long base_projectile, stand_in_damage = NONE;
@@ -6515,14 +6533,24 @@ Halo 2's is) */
 
 						if (v->gun_detonation_tag != NONE)
 							h2w_damage_make(build, r, instances, index + 5, effect_damage >= 0 ? effect_damage : h2v.kit_damage, v->gun_detonation_tag);
+						/* (a Halo 3 vehicle's own gun whose projectile's damage is its
+						detonation's - the Wraith's mortar, the Chopper's rounds -: the
+						made damage, the detonation's damage and radii, is the
+						detonation's area damage, not a hit's alone) */
+						boolean h3_area = h2v_kinds[v->kind].h3 && v->own_gun && !v->gun_impact && damage_root && v->gun_radius[1] > 0.0f &&
+							!(getenv("HALO_H3_VEHICLE_GUN_AREA") && !atoi(getenv("HALO_H3_VEHICLE_GUN_AREA")));
+
 						if (stand_in_effect >= 0 && h2w_root(r, instances, stand_in_effect))
 						{
 							h2w_effect_damage_copy(r, instances, stand_in_effect, index + 6,
-								v->gun_detonation_tag != NONE ? tag_id(index + 5) : 0xFFFFFFFFUL);
+								v->gun_detonation_tag != NONE ? tag_id(index + 5) : h3_area ? tag_id(index + 3) : 0xFFFFFFFFUL);
 							region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.effect), 'effe', tag_id(index + 6));
 						}
-						if (!v->gun_impact && v->gun_detonation_tag != NONE)
+						if (!v->gun_impact && (v->gun_detonation_tag != NONE || h3_area))
 							region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.impact_damage), 0, 0xFFFFFFFFUL);
+						if (h3_area)
+							platform_log("h2 vehicles: %s: its gun's detonation deals its damage %.1f..%.1f over %.2f..%.2f wu", v->name,
+								v->gun_damage[1], v->gun_damage[2], v->gun_radius[0], v->gun_radius[1]);
 					}
 				}
 				/* (a second barrel: a second trigger, the first's copied -
@@ -6641,7 +6669,7 @@ Halo 2's is) */
 		if (v->damage)
 			h2_vehicle_damage_define(v->damage);
 		/* (its gun's detonation tags none was made for: empty) */
-		if (h2v_kinds[v->kind].gun)
+		if (h2v_gun_own(v))
 		{
 			long k;
 
@@ -6656,9 +6684,31 @@ Halo 2's is) */
 					write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (index + k) + 20), r->link + empty);
 			}
 		}
+		/* (its bomb's tags, counted, where its second trigger could not be made - no kit
+		rocket, a stand-in gun of two triggers -: empty, as a tag of no data is no tag
+		and every name after it is lost) */
+		if (h2v_bomb_made(v))
+		{
+			long k;
+
+			for (k = 0; k < H2V_BOMB_TAGS && !r->b.failed; k++)
+			{
+				long slot = first + h2v_gun2_tag(v) + k;
+				unsigned long empty;
+
+				if (read32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * slot + 20)))
+					continue;
+				empty = k == 0 ? region_alloc(r, sizeof(struct projectile_definition)) :
+					k >= 2 + H2W_SLOT_DETONATION_EFFECT - H2W_SLOT_DETONATION_DAMAGE ? region_alloc(r, sizeof(struct effect_definition)) :
+					region_alloc(r, sizeof(struct damage_effect_definition));
+				if (!r->b.failed)
+					write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * slot + 20), r->link + empty);
+				platform_log("h2 vehicles: %s: its bomb's tag %ld not made: empty", v->name, k);
+			}
+		}
 		platform_log("h2 vehicles: %s made: %ld nodes, %ld parts, %ld regions%s", v->name, v->model.node_count,
 			build->models[v->model.model].part_count, build->models[v->model.model].regions ? build->models[v->model.model].regions->count : 1L,
-			h2v_kinds[v->kind].gun_bolt ? ", its gun Halo 2's gauss cannon" : h2v_kinds[v->kind].gun ? ", its gun Halo 2's" : "");
+			h2v_kinds[v->kind].gun_bolt ? ", its gun Halo 2's gauss cannon" : h2v_gun_own(v) ? ", its gun Halo 2's" : "");
 	}
 	/* (the damage responses' blasts: Halo 2's damage effects) */
 	{

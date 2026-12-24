@@ -70,6 +70,10 @@ struct halo_h3_frame_parameters
 	float *meter_cells;
 	/* (> 0 the composite takes frame x bloom.a + bloom with the main menu's one-blur bloom - d3d8_gl.c) */
 	float bloom_alpha;
+	/* (HALO_H3_EFFECTS_BLOOM_ALL=1: everything drawn after the effects' mark blooms past white, as before; 0: only
+	where a Halo 3 level's particles were drawn - the alpha they add to the frame's, rasterizer_xbox_transparent_geometry.c) */
+	int effects_bloom_all;
+	int particles_linear;        /* (HALO_H3_FX_LINEAR: a Halo 3 level's added particles draw their light, the pass adds it to the level's - h3_frame_particles_linear) */
 };
 #define H3_FRAME_CELLS_X 18
 #define H3_FRAME_CELLS_Y 10
@@ -94,12 +98,18 @@ as it was drawn, not times the frame's exposure (a muzzle flash's sprites
 summed past white and exposed up in a dark place drew a white-yellow blot).
 HALO_H3_FRAME_EFFECTS=0: the effects exposed as the level */
 void h3_frame_effects_begin(void);
+/* the factor an added Halo 3 particle's colour is drawn times (h2_particle_styles.c): the root of the frame's exposure
+over the bake's while the pass adds the effects as drawn (its light made at the bake's: h3_effects.inc), else 1.
+HALO_H3_FX_PARTICLE_EXPOSURE=0: 1 */
+float h3_frame_particle_scale(void);
 extern void (*halo_h3_frame_effects_mark)(void);
 /* whether the pass draws the level's atmosphere (h3_level.c: then the made
 level has no fog of this engine's) */
 int h3_frame_atmosphere_enabled(void);
 /* whether the pass is on at all (HALO_H3_FRAME=0: off, the frame as before) */
 int h3_frame_enabled(void);
+/* whether a Halo 3 level's added particles draw their light itself, for the pass to add to the level's (HALO_H3_FX_LINEAR) */
+int h3_frame_particles_linear(void);
 /* (the main menu's picture from the data rather than the older tuned one - h3_frame.c) */
 int h3_frame_menu_from_data(void);
 

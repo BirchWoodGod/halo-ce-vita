@@ -23,9 +23,10 @@ int halo_thread_index(void)
 microseconds, for the level builder's timings */
 /* (the C library's struct timespec: two longs of the host's - 64-bit on the
 64-bit builds, whose copies of these units spell long as int) */
-#if defined(_WIN32) || defined(HALO_VITA)
-/* (Windows: the platform layer's clock_gettime and struct timespec; the Vita:
-its C library's) */
+#if defined(_WIN32) || defined(CLOCK_MONOTONIC) || defined(HALO_VITA)
+/* (Windows: the platform layer's clock_gettime and struct timespec; a C
+library whose time.h declares them in strict C too, as bionic's does and
+the Vita's) */
 #include <time.h>
 #define h2_timespec timespec
 #define seconds tv_sec

@@ -56,7 +56,7 @@ short h2_shadows_active(void);
 /* (render_objects.c, a Halo 2 level) a view's shadows begun: the objects
 drawn in it ranked, four at most to cast one (h2_shadows.c); then each
 object's share of its shadow, 0 none to 1 whole - its place among the four
-and its distance's fade */
+and its distance's fade; in split screen too (HALO_H2_SPLIT_SCREEN_SHADOWS=0: none, as the Xbox) */
 void h2_shadows_view_begin(long const *object_indices, short object_count, float (*object_pixels)(long object_index),
 	unsigned char (*object_is_first_person)(long object_index));
 float h2_shadows_view_alpha(long object_index);

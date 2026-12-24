@@ -234,6 +234,13 @@ enum
 	_h3s_bink_on,           /* (play_credits_unskippable / play_bink_movie - a movie this port does not play) */
 	_h3s_zone_volume_enable, /* (zone_set_trigger_volume_enable) */
 	_h3s_bink_off,          /* (stop_bink_movie) */
+	_h3s_text_title,        /* (cinematic_set_title: a chapter title, h3_campaign_text.c) */
+	_h3s_text_line,         /* (cinematic_set_chud_objective: the HUD's objective line) */
+	_h3s_objectives_show,   /* (objectives_show_up_to) */
+	_h3s_objectives_finish, /* (objectives_finish_up_to) */
+	_h3s_objectives_clear,  /* (objectives_clear) */
+	_h3s_nav_point_on,      /* (hud_activate_team_nav_point_flag: a navigation point over a cutscene flag) */
+	_h3s_nav_point_off,     /* (hud_deactivate_team_nav_point_flag) */
 	_h3s_ai_combat_status,
 	_h3s_vignette_running,  /* (vs_running_atom..: no vignette runs here - none is running) */
 	_h3s_game_save,         /* (game_save and its kinds: the engine's checkpoint, the scripts' state with it) */
@@ -316,6 +323,9 @@ static struct
 	{ "vs_running_atom_movement", _h3s_vignette_running }, { "vs_running_atom_action", _h3s_vignette_running },
 	{ "vs_running_atom_dialogue", _h3s_vignette_running },
 	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
+	{ "cinematic_set_title", _h3s_text_title }, { "cinematic_set_chud_objective", _h3s_text_line }, { "objectives_show_up_to", _h3s_objectives_show },
+	{ "objectives_finish_up_to", _h3s_objectives_finish }, { "objectives_clear", _h3s_objectives_clear },
+	{ "hud_activate_team_nav_point_flag", _h3s_nav_point_on }, { "hud_deactivate_team_nav_point_flag", _h3s_nav_point_off },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
 	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
@@ -403,6 +413,7 @@ enum
 	_step_objective,        /* a: the AI value, b: the objective */
 	_step_won,              /* (game_won: the mission's end) */
 	_step_bink,             /* (a: 1 a movie begins, 0 it ends) */
+	_step_text,             /* (a: the function - a title, the objective line, the objectives known, done or cleared; b: its argument) */
 	_step_zone_volume,      /* (a: the volume name's expression, b: the value's) */
 	_step_save,             /* (game_save: a: 1 game_save_no_timeout/immediate, 0 the safe kind) */
 	_step_device,           /* (device_set_position: a: the object name's index, b: the expression of its position) */
@@ -1630,6 +1641,13 @@ static void point_resolve(real_point3d const *point, short *cluster_index, long 
 		/* (a point on instanced geometry - an object here: the structure's floor under it) */
 		down.k = -4.0f;
 	}
+	/* (no surface of the level's under it: the navigation's added floor there, an instanced floor's) */
+	{
+		long h3_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point);
+		real_point3d ground;
+
+		*surface_index = h3_nav_actor_ground_surface(point, &ground);
+	}
 }
 
 static void encounter_prepare(short encounter_index)
@@ -1941,7 +1959,6 @@ struct h3cin_scene
 	long bsp;                       /* (the structure BSP its anchor is in: switched to as it plays; NONE not known yet, -2 none) */
 	long shot_count;
 	struct h3cin_shot shots[H3CIN_SHOTS];
-	unsigned long shots_played;     /* (the cinematic's flags for this scene's shots) */
 };
 
 struct h3cin_cinematic
@@ -2020,10 +2037,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 	h3_cache_block(cache, scenario + H3CIN_SCNR_CUTSCENE_FLAGS, 0x1C, &flag_count, &flags);
 	for (i = 0; i < count && h3cin.count < H3CIN_MAXIMUM; i++)
 	{
-		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, shot_count = 0, k;
+		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, k;
 		struct h3_cache_tag t;
 		struct h3cin_cinematic *c;
-		unsigned long scenes = 0, shot_flags = 0;
+		unsigned long scenes = 0;
 		char const *name;
 
 		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'cine' || !t.address)
@@ -2032,7 +2049,6 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 		memset(c, 0, sizeof(*c));
 		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x24));
 		snprintf(c->name, sizeof(c->name), "%s", name ? name : "");
-		h3_cache_block(cache, t.address + 0x04, 4, &shot_count, &shot_flags);
 		if (!h3_cache_block(cache, t.address + 0x7C, 0x10, &scene_count, &scenes))
 			scene_count = 0;
 		for (k = 0; k < scene_count && c->scene_count < H3CIN_SCENES; k++)
@@ -2064,7 +2080,6 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					break;
 				}
 			}
-			scene->shots_played = k < shot_count ? h3_cache_read32(cache, shot_flags + 4 * k) : 0xFFFFFFFFUL;
 			if (!h3_cache_block(cache, st.address + 0x48, 0xA4, &shots_n, &shots))
 				shots_n = 0;
 			for (n = 0; n < shots_n && scene->shot_count < H3CIN_SHOTS; n++)
@@ -2105,8 +2120,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					}
 					shot->line_count = shot->lines ? line_count : 0;
 				}
-				if (scene->shots_played & (1UL << scene->shot_count))
-					c->frames += shot->frame_count;
+				/* (every shot is played, one after another. The cinematic's own lists of scenes and shots - its
+				"custom playback" - choose what an editor's preview plays, not the game: they are left as they were last
+				used there, empty for 030la_highway and 120la_halo_arrival, part of the shots for 050lb_hanger_scene) */
+				c->frames += shot->frame_count;
 				scene->shot_count++;
 			}
 			c->scenes[c->scene_count++] = scene;
@@ -2166,10 +2183,26 @@ boolean h3_campaign_cinematic_playing(void)
 	return h3cin.playing != NONE;
 }
 
-/* (a script's call of a cinematic) played: the calling thread sleeps until it ends */
+/* a cinematic's kind by its name - the mission's number, then 'l' a
+cutscene (letterbox bars, the player hidden), 'p' a perspective (a shot the
+mission cuts to while the level runs), 'c' or 'g' a Cortana or Gravemind
+moment (the player keeps control); 0 where the name is not of that pattern */
+static char h3cin_kind(char const *name)
+{
+	while (name && *name >= '0' && *name <= '9')
+		name++;
+	while (name && *name == '_')
+		name++;
+	return name && (*name == 'l' || *name == 'p' || *name == 'c' || *name == 'g') ? *name : 0;
+}
+
+/* (a script's call of a cinematic) played: the calling thread sleeps until it ends.
+Cutscenes alone: a perspective or a moment has frames as well, and is not played as a cutscene */
 static boolean h3cin_start(long c, long thread)
 {
 	if (!h3cin_enabled() || c < 0 || c >= h3cin.count || !h3cin.list[c].frames || h3cin.playing != NONE)
+		return FALSE;
+	if (h3cin_kind(h3cin.list[c].name) != 'l' && h3cin_kind(h3cin.list[c].name) != 0)
 		return FALSE;
 	h3cin.playing = c;
 	h3cin.started = h3s.clock;
@@ -2204,7 +2237,7 @@ static struct h3cin_frame const *h3cin_frame_now(struct h3cin_scene const **scen
 		{
 			struct h3cin_shot const *shot = &scene->shots[n];
 
-			if (!(scene->shots_played & (1UL << n)) || !shot->frame_count)
+			if (!shot->frame_count)
 				continue;
 			if (left < shot->frame_count)
 			{
@@ -3763,6 +3796,15 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_bink_on:
 	case _h3s_bink_off:
 		step_add(_step_bink, function == _h3s_bink_on, 0);
+		break;
+	case _h3s_text_title:
+	case _h3s_text_line:
+	case _h3s_objectives_show:
+	case _h3s_objectives_finish:
+	case _h3s_objectives_clear:
+	case _h3s_nav_point_on:
+	case _h3s_nav_point_off:
+		step_add(_step_text, function, (long)argument);
 		break;
 	case _h3s_device_set_position:
 	{
@@ -5474,6 +5516,51 @@ static void script_run_steps(long script, long tick)
 			}
 			s->pc++;
 			break;
+		case _step_text:
+		{
+			unsigned char const *e = expression_at((unsigned long)step->b);
+
+			if (step->a == _h3s_text_title || step->a == _h3s_text_line)
+			{
+				/* (the argument is a cutscene title: its name the expression's text, its index the value) */
+				long title = e ? h3_campaign_text_title_named(expression_text(e), (long)(short)(get32(e + 0x10) & 0xFFFF)) : NONE;
+				boolean shown = step->a == _h3s_text_title ? h3_campaign_text_title_show(title) : h3_campaign_text_line_show(title);
+
+				run_event("text", "%s: %s %s: %s\"%s\"", s->name, step->a == _h3s_text_title ? "chapter title" : "the HUD's objective line",
+					e ? expression_text(e) : "?", shown ? "" : "no such title ", h3_campaign_text_title_words(title));
+			}
+			else if (step->a == _h3s_nav_point_on || step->a == _h3s_nav_point_off)
+			{
+				/* (a team, a cutscene flag and - raising it - how far over the flag the point sits) */
+				unsigned char const *flag_expression = e ? expression_at(expression_next(e)) : NULL;
+				long flag = expression_index(flag_expression);
+				float offset = 0.0f;
+
+				if (flag_expression && step->a == _h3s_nav_point_on)
+					evaluate(expression_next(flag_expression), &offset, 0);
+				if (flag >= 0 && flag < h3s.flag_count)
+				{
+					h3_campaign_text_nav_point(step->a == _h3s_nav_point_on, flag, h3s.flags[flag], offset);
+					run_event("text", "%s: the navigation point at flag %s (%.1f %.1f %.1f, %.2f over it) %s", s->name, expression_text(flag_expression),
+						(double)h3s.flags[flag][0], (double)h3s.flags[flag][1], (double)h3s.flags[flag][2], (double)offset,
+						step->a == _h3s_nav_point_on ? "raised" : "taken down");
+				}
+			}
+			else if (step->a == _h3s_objectives_clear)
+			{
+				h3_campaign_text_objectives(H3_CAMPAIGN_TEXT_OBJECTIVES_CLEAR, NONE);
+				run_event("text", "%s: the objectives cleared", s->name);
+			}
+			else if (evaluate((unsigned long)step->b, &value, 0))
+			{
+				h3_campaign_text_objectives(step->a == _h3s_objectives_show ? H3_CAMPAIGN_TEXT_OBJECTIVES_SHOW : H3_CAMPAIGN_TEXT_OBJECTIVES_FINISH,
+					(long)value);
+				run_event("text", "%s: objectives %s up to %ld: \"%s\"", s->name, step->a == _h3s_objectives_show ? "shown" : "done", (long)value,
+					h3_campaign_text_objective_words((long)value));
+			}
+			s->pc++;
+			break;
+		}
 		case _step_won:
 			if (!h3s.won)
 			{
@@ -5830,7 +5917,8 @@ static void script_run_steps(long script, long tick)
 			player0_start at 72.8 s (the "climb" blocker after it). cinematic_skip_start answered yes, so the
 			skip is here. HALO_H3_CINEMATIC_EMPTY_SKIP=0: its body run, as before) */
 			if (step->a >= 0 && step->a < h3s.script_count && h3cin_named(h3s.scripts[step->a].name) != NONE && h3cin_enabled() &&
-				!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames &&
+				(!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames ||
+					(h3cin_kind(h3s.scripts[step->a].name) != 'l' && h3cin_kind(h3s.scripts[step->a].name) != 0)) &&
 				!(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP") && !atoi(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP"))))
 			{
 				/* (one with scenes is a real cutscene whose frames this port does not read - 120la,
@@ -5850,16 +5938,24 @@ static void script_run_steps(long script, long tick)
 					if (strcmp(h3s.scripts[step->a].name, perspectives[k].name) ||
 						(getenv("HALO_H3_PERSPECTIVE_LENGTH") && !atoi(getenv("HALO_H3_PERSPECTIVE_LENGTH"))))
 						continue;
-					run_event("cinematic", "%s calls the perspective %s: its frames not read here; the mission waits its disc length, %ld updates "
-						"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, perspectives[k].frames, perspectives[k].frames / 30.0);
-					s->pc++;
-					s->wake_tick = tick + perspectives[k].frames;
+					{
+						/* (its length: its shots' frames as read; the table's where none were) */
+						long frames = h3cin.list[c].frames > 0 ? h3cin.list[c].frames : perspectives[k].frames;
+
+						run_event("cinematic", "%s calls the perspective %s: its camera not shown here; the mission waits its length, %ld updates "
+							"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, frames, frames / 30.0);
+						s->pc++;
+						s->wake_tick = tick + frames;
+					}
 					perspective_thread = (long)(s - h3s.scripts);
 					perspective_end = s->wake_tick;
 					return;
 				}
-				if (h3cin.list[c].scene_count > 0)
-					run_event("cinematic", "%s calls %s: %ld scenes, frames not read here (a known gap: the cutscene is not shown) - passed over",
+				if (h3cin.list[c].frames > 0)
+					run_event("cinematic", "%s calls %s: %ld frames, not a cutscene (the player keeps control): its camera not shown here - passed over",
+						s->name, h3s.scripts[step->a].name, h3cin.list[c].frames);
+				else if (h3cin.list[c].scene_count > 0)
+					run_event("cinematic", "%s calls %s: %ld scenes, no frames in them - passed over",
 						s->name, h3s.scripts[step->a].name, (long)h3cin.list[c].scene_count);
 				else
 					run_event("cinematic", "%s calls %s: no scenes or frames in it - passed over", s->name, h3s.scripts[step->a].name);
@@ -6447,6 +6543,7 @@ static void checkpoint_take(void)
 {
 	h3s.remake_deaths = 0;
 	checkpoint_free();
+	h3_campaign_text_checkpoint(FALSE);
 	h3s.checkpoint.scripts = malloc(sizeof(*h3s.scripts) * (size_t)(h3s.script_count + 1));
 	h3s.checkpoint.globals = malloc(sizeof(*h3s.globals) * (size_t)(h3s.global_count + 1));
 	h3s.checkpoint.squads = malloc(sizeof(*h3s.squads) * (size_t)(h3s.squad_count + 1));
@@ -6534,6 +6631,7 @@ static boolean checkpoint_restore(void)
 			h3s.checkpoint.tick);
 		return FALSE;
 	}
+	h3_campaign_text_checkpoint(TRUE);
 	memcpy(h3s.scripts, h3s.checkpoint.scripts, sizeof(*h3s.scripts) * (size_t)h3s.script_count);
 	if (h3s.global_count)
 		memcpy(h3s.globals, h3s.checkpoint.globals, sizeof(*h3s.globals) * (size_t)h3s.global_count);
@@ -6825,6 +6923,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 void h3_campaign_clear(void)
 {
 	h3cin_clear();
+	h3_campaign_text_clear();
 	arrival_free();
 	checkpoint_free();
 	free(h3s.expressions);
@@ -6845,6 +6944,38 @@ void h3_campaign_clear(void)
 	free(h3s.flags);
 	memset(&h3s, 0, sizeof(h3s));
 	vehicles_clear();
+}
+
+/* whether an expression is numbers under sums, differences, products,
+quotients, min and max alone: a value known before the game begins */
+static boolean initial_is_arithmetic(unsigned long datum, int depth)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument = 0xFFFFFFFFUL;
+	float ignored;
+	short function;
+
+	if (!e || depth > 8)
+		return FALSE;
+	if ((get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
+		return literal_number(e, &ignored);
+	if ((get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP)
+		return FALSE;
+	function = group_function(e, &argument);
+	if (function != _h3s_add && function != _h3s_subtract && function != _h3s_multiply && function != _h3s_divide && function != _h3s_min &&
+		function != _h3s_max)
+	{
+		return FALSE;
+	}
+	while (argument != 0xFFFFFFFFUL)
+	{
+		unsigned char const *a = expression_at(argument);
+
+		if (!a || !initial_is_arithmetic(argument, depth + 1))
+			return FALSE;
+		argument = expression_next(a);
+	}
+	return TRUE;
 }
 
 void h3_campaign_gather(
@@ -7101,10 +7232,20 @@ void h3_campaign_gather(
 			if (!g)
 				continue;
 			memcpy(h3s.globals[i].name, g, 31);
-			/* (a plain value alone: the rest are worked out by the game) */
+			/* (a plain value, or sums and products of plain values - a wait's
+			length written (* 30 60 2): 010's g_nav_sleep, the time before a
+			navigation point is raised, was not known and the wait was none.
+			The rest are worked out by the game. HALO_H3_GLOBAL_ARITHMETIC=0: plain values alone) */
 			e = expression_at(get32(g + 0x24));
 			if (e && (get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
 				h3s.globals[i].initial_known = literal_number(e, &h3s.globals[i].initial);
+			else if (e && initial_is_arithmetic(get32(g + 0x24), 0) && !(getenv("HALO_H3_GLOBAL_ARITHMETIC") && !atoi(getenv("HALO_H3_GLOBAL_ARITHMETIC"))))
+			{
+				h3s.globals[i].initial_known = evaluate(get32(g + 0x24), &h3s.globals[i].initial, 0);
+				if (h3s.globals[i].initial_known)
+					platform_log("h3 campaign: the global %s begins at %g (worked out from its numbers)", h3s.globals[i].name,
+						(double)h3s.globals[i].initial);
+			}
 		}
 	}
 	/* (a global only command scripts set: not known here) */
@@ -7132,6 +7273,7 @@ void h3_campaign_gather(
 	objective_places_gather(cache, scenario);
 	h3_ai1_objectives_load(cache, scenario);
 	h3_ai2_load(cache, scenario);
+	h3_campaign_text_load(cache, scenario);
 	vehicles_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
@@ -9939,7 +10081,7 @@ remake_later:
 		/* (no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
-			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
+			"zone set", "allegiance", "objective", "won", "bink", "text", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
 			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];

@@ -2448,6 +2448,16 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: in a campaign, what every enemy drops when it\n"
 		"dies, as the 2005 build's ai_drop_equipment_when_dead does for one\n"
 		"encounter: 0 nothing, 7 a Teleport spell, 5 a health pack." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's multiplayer numbers: port/linux/game/halo2/h2_xbox_tags.c) */
+	{ "halo2.gameplay", _config_string, "\"xbox\"", "HALO_H2_GAMEPLAY", _environment_value,
+		_platform_desktop | _platform_server | _platform_when_used,
+		"Halo 2 mode only: the multiplayer numbers (weapon spread, grenades,\n"
+		"melee and bullet damage, Beaver Creek's teleporter exits). \"xbox\" (the\n"
+		"default): the Xbox's last title update's, on Xbox and MCC maps alike;\n"
+		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
+		"update. From the next map. Set it as the host has it." },
+#endif
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
@@ -3367,6 +3377,10 @@ static const struct
 #endif
 	{ "shadowrun", 0,
 		"The Shadowrun prototype's mode: which build's look, where they differ." },
+#ifdef HALO_HALO2
+	{ "halo2", 0,
+		"Halo 2 mode's own." },
+#endif
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -6101,6 +6115,9 @@ static const struct
 		NULL }, "\"2004\"" },
 	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
+#ifdef HALO_HALO2
+	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
+#endif
 	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
 	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },

@@ -29,6 +29,7 @@ think ... is a tag index" halt, Oct 23). HALO_H2_NO_WEAPON_COUNTERS: none
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 boolean h3_hud1_enabled(void);
 
@@ -64,7 +65,7 @@ static struct
 	struct
 	{
 		long base, shader;
-		short input;     /* 0 position, 1 power, 2 random constant, 3 the vehicle's model variant (its number: index + 1) */
+		short input;     /* 0 position, 1 power, 2 random constant, 3 the vehicle's model variant (its number: index + 1), 4 holiday */
 		float low, high;
 	} images[H2_SHADER_IMAGES];
 } h2si = { NONE };
@@ -89,7 +90,8 @@ static void h2_shader_images_find(void)
 		long base;
 
 		if (!mark || strncmp(name, "h2\\", 3) || sscanf(mark + 7, "%d %31s %f %f%n", &image, input, &low, &high, &used) != 4 ||
-			image < 1 || (strcmp(input, "position") && strcmp(input, "power") && strcmp(input, "random_constant") && strcmp(input, "variant")) ||
+			image < 1 || (strcmp(input, "position") && strcmp(input, "power") && strcmp(input, "random_constant") && strcmp(input, "variant") &&
+			strcmp(input, "holiday")) ||
 			mark - name >= (long)sizeof(base_name) - 8)
 		{
 			continue;
@@ -103,7 +105,8 @@ static void h2_shader_images_find(void)
 			continue;
 		h2si.images[h2si.count].base = base;
 		h2si.images[h2si.count].shader = tag_index;
-		h2si.images[h2si.count].input = (short)(!strcmp(input, "position") ? 0 : !strcmp(input, "power") ? 1 : !strcmp(input, "variant") ? 3 : 2);
+		h2si.images[h2si.count].input = (short)(!strcmp(input, "position") ? 0 : !strcmp(input, "power") ? 1 : !strcmp(input, "variant") ? 3 :
+			!strcmp(input, "holiday") ? 4 : 2);
 		h2si.images[h2si.count].low = low;
 		h2si.images[h2si.count].high = high;
 		h2si.count++;
@@ -119,6 +122,57 @@ static real h2_object_random_constant(long object_index)
 	unsigned long step = (unsigned long)object_index * 0x19660DUL + 0x3C6EF35FUL;
 
 	return (real)((step & 0xFFFFFFFFUL) >> 16) / 65535.0f;
+}
+
+/* the local date, as the Xbox's clock gives it (GetLocalTime): its month
+1..12 and day 1..31. HALO_DATE=MM-DD stands in for it (to see a date's
+easter eggs on another day). The same on every machine only if their clocks
+agree: what it picks is drawn, never sent */
+void halo_local_date(int *month, int *day)
+{
+	char const *forced = getenv("HALO_DATE");
+	int m = 0, d = 0;
+	time_t now;
+	struct tm *local;
+
+	if (forced && sscanf(forced, "%d-%d", &m, &d) == 2 && m >= 1 && m <= 12 && d >= 1 && d <= 31)
+	{
+		*month = m;
+		*day = d;
+		return;
+	}
+	now = time(NULL);
+	local = localtime(&now);
+	*month = local ? local->tm_mon + 1 : 1;
+	*day = local ? local->tm_mday : 1;
+}
+
+/* Halo 2's holiday of the local date: 1 December 25, 2
+January 1, 3 October 31, 4 July 7, 5 July 4, 6 December 12, else 0 */
+static int halo_holiday_today(void)
+{
+	int month, day;
+
+	halo_local_date(&month, &day);
+	return month == 12 && day == 25 ? 1 : month == 1 && day == 1 ? 2 : month == 10 && day == 31 ? 3 : month == 7 && day == 7 ? 4 :
+		month == 7 && day == 4 ? 5 : month == 12 && day == 12 ? 6 : 0;
+}
+
+/* an object's "holiday" (Halo 2's object function input): the
+first four holidays' quarters, 0 any other day (July 4 and December 12
+too) - Zanzibar's beach sign, whose bitmap's other images are December 25's,
+January 1's, October 31's and July 7's. Read when an object is drawn, as
+Halo 2 does, so the sign changes at midnight */
+static real h2_object_holiday(void)
+{
+	switch (halo_holiday_today())
+	{
+	case 1: return 0.25f;
+	case 2: return 0.5f;
+	case 3: return 0.75f;
+	case 4: return 1.0f;
+	}
+	return 0.0f;
 }
 
 /* the shader to draw a part of shader with: its image the object's input picks */
@@ -140,7 +194,9 @@ static long h2_shader_image_shader(long object_index, long shader)
 
 		if (h2si.images[k].base != shader)
 			continue;
-		if (h2si.images[k].input == 2)
+		if (h2si.images[k].input == 4)
+			value = h2_object_holiday();
+		else if (h2si.images[k].input == 2)
 			value = h2_object_random_constant(object_index);
 		else if (h2si.images[k].input == 3)
 			value = (real)object_get(object_index)->object.variant_number;
@@ -159,7 +215,7 @@ static long h2_shader_image_shader(long object_index, long shader)
 			{
 				logged = value;
 				platform_log("h2 shader image: object %08lx %s %.3f", (unsigned long)object_index,
-					h2si.images[k].input == 3 ? "variant" : h2si.images[k].input == 2 ? "random constant" : h2si.images[k].input ? "power" : "position", value);
+					h2si.images[k].input == 4 ? "holiday" : h2si.images[k].input == 3 ? "variant" : h2si.images[k].input == 2 ? "random constant" : h2si.images[k].input ? "power" : "position", value);
 			}
 		}
 		if (value >= h2si.images[k].low - 0.0005f && value <= h2si.images[k].high + 0.0005f)

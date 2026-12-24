@@ -289,6 +289,11 @@ static float frame_screen_effect[9];
 
 boolean h3_menu_scene(void);
 
+/* (h3_frame_effects_begin: this frame's effects are added in the pass as drawn, unexposed; h3_frame_render: the root of
+the frame's exposure over the bake's, for the next frame's added particles - h3_frame_particle_scale) */
+static boolean frame_effects_unexposed;
+static float frame_particle_scale = 1.0f;
+
 void h3_frame_effects_begin(void)
 {
 	static int effects = -1;
@@ -299,8 +304,25 @@ void h3_frame_effects_begin(void)
 	h3_frame_render, after this mark: they were taken for the engine's effects and added after the exposure -
 	the bolts dim, the storm's lid and eye gone - where the menu's own pass (its kept frame) exposes them
 	with the scene) */
-	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
+	frame_effects_unexposed = effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene();
+	if (frame_effects_unexposed)
 		halo_h3_frame_effects_mark();
+}
+
+/* whether a Halo 3 level's added particles draw their light itself (not its root) for the pass to add to the level's
+light (HALO_H3_FX_LINEAR) */
+int h3_frame_particles_linear(void)
+{
+	static int linear = -1;
+
+	if (linear < 0)
+		linear = setting_on("HALO_H3_FX_LINEAR", TRUE);
+	return linear && h3_frame_enabled();
+}
+
+float h3_frame_particle_scale(void)
+{
+	return h3_level_direct_loaded() ? frame_particle_scale : 1.0f;
 }
 
 /* after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
@@ -1063,6 +1085,14 @@ void h3_frame_render(void)
 	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
 	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
 	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
+	{
+		static int bloom_all = -1;
+
+		if (bloom_all < 0)
+			bloom_all = setting_on("HALO_H3_EFFECTS_BLOOM_ALL", FALSE);
+		parameters.effects_bloom_all = bloom_all;
+	}
+	parameters.particles_linear = h3_frame_particles_linear() && frame_effects_unexposed;
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
@@ -1135,6 +1165,17 @@ void h3_frame_render(void)
 	{
 		parameters.exposure *= exp2f(level_stops);
 		parameters.sky_most *= exp2f(level_stops);
+	}
+	/* (an added Halo 3 particle's light is made at the bake's exposure: the next frame's shown at this one's -
+	the pass adds the effects as drawn) */
+	{
+		static int scaled = -1;
+
+		if (scaled < 0)
+			scaled = setting_on("HALO_H3_FX_PARTICLE_EXPOSURE", TRUE);
+		frame_particle_scale = scaled && frame_effects_unexposed && parameters.bake_exposure > 0.0f && parameters.exposure > 0.0f ?
+			(h3_frame_particles_linear() ? parameters.exposure / parameters.bake_exposure :
+			sqrtf(parameters.exposure / parameters.bake_exposure)) : 1.0f;
 	}
 	halo_h3_frame_pass(&parameters, measured);
 	if (level_stops != 0.0f)

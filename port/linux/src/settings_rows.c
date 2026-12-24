@@ -2141,6 +2141,10 @@ static const struct
 	  "none|normal|overshield", NULL, NULL },
 	{ "game.bomb_open_pitch_fumble", "FUMBLE", "Grifball Open Pitch: a melee knocks the bomb loose.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "halo2.gameplay", "HALO 2 GAMEPLAY", "Multiplayer's numbers: the last Xbox update's, or the disc's.", NULL, NULL,
+	  NULL },
+#endif
 	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
 	console's tables, configure.py --console-limits, stops at the console's
 	numbers, as port_config.c's help says) */

@@ -11,8 +11,8 @@ before these rules). Each rule below names what it changes and the
 measurement behind it.
 
 Rules here:
-- MOVE: the left stick's dead zone 25 %, then linear
-  (speed = 2.25 x (s - 0.25) / 0.75); strafe 1.71 wu/s with a 0.27 a
+- MOVE: the left stick's dead zone the Xbox's 9000 of 32767, then linear
+  (HALO_H2_STICK_QUARTER=1: the 25 % first measured); strafe 1.71 wu/s with a 0.27 a
   tick ramp; forward 2.25 / back 2.00 / crouch 0.90 and the 0.32
   ramp are Halo 2's own globals already (h2_biped.c).
 - ACTION: a press acts in the update after the one it is first seen in
@@ -312,14 +312,30 @@ static char const *spec_short_name(long definition_index)
 
 /* ---------- MOVE */
 
-/* (input_xbox.c) the left stick's dead range on a Halo 2 level: 25 % of the
-stick (8192 of 32767), the rest linear - this engine's 9000 elsewhere */
+/* (input_xbox.c) the left stick's dead range on a Halo 2 level: the Xbox
+game's 9000 of 32767 on every stick, the rest linear (Kirk's Halo 2
+decompilation, the pad's read) - this engine's own, as the right stick and
+the on-foot look already have it. The 25 % (8192) the movement was first
+measured at is not the Xbox's: HALO_H2_STICK_QUARTER=1 keeps it */
+static boolean spec_stick_quarter(void)
+{
+	static int quarter = -1;
+
+	if (quarter < 0)
+	{
+		char const *value = getenv("HALO_H2_STICK_QUARTER");
+
+		quarter = value && atoi(value) != 0;
+	}
+	return quarter != 0;
+}
+
 short h2_spec_left_stick_dead_range(short fallback)
 {
 	if (!h2_player_physics_level_fast())
 		return fallback;
 	spec_switches();
-	return sw.move ? (short)8192 : fallback;
+	return sw.move && spec_stick_quarter() ? (short)8192 : fallback;
 }
 
 /* (player_control.c) whether a full stick keeps the crouch button (this engine's Xbox rule drops it past 0.98 of
@@ -1239,8 +1255,13 @@ static boolean spec_foot_look_from_globals(real raw, real *held, real share, rea
 	if (count < 2 || count > 32 || constants->look_default_yaw_rate <= 0.0f)
 		return FALSE;
 	points = TAG_BLOCK_GET_ELEMENT(&constants->look_function, 0, real);
-	/* (Halo 2's stick: a quarter of it dead, the rest linear - its left stick's, h2_spec_left_stick_dead_range) */
-	stick = PIN((raw - 0.25f) / 0.75f, 0.0f, 1.0f);
+	/* (the Xbox game's stick past its dead range, 9000 of 32767 - the look function is read at the stick as the pad
+	gives it, no second dead zone (Kirk's Halo 2 decompilation); HALO_H2_STICK_QUARTER=1: a quarter of it dead, as
+	first measured, h2_spec_left_stick_dead_range) */
+	if (spec_stick_quarter())
+		stick = PIN((raw - 0.25f) / 0.75f, 0.0f, 1.0f);
+	else
+		stick = PIN((raw - 0.2747f) / (1.0f - 0.2747f), 0.0f, 1.0f);
 	position = stick * (real)(count - 1);
 	index = MIN((long)position, count - 1);
 	*rate = points[index] + (points[MIN(index + 1, count - 1)] - points[index]) * (position - (real)index);

@@ -88,6 +88,77 @@ warn, kick and ban for up to 7 days. `sv_mod_list` shows everyone with a
 role. To manage moderators from your profile on the site instead, link the
 server with `sv_link` ([Link it to your profile](hosting.md#link-it-to-your-profile)).
 
+## Halo 2 and Halo 3 servers
+
+A Halo 2 or Halo 3 server is the same server, built with Halo 2 mode in
+it. The release's server downloads and Docker image don't have it yet, so
+build it from the source:
+
+```sh
+python3 tools/ci_build.py server-x64 release --alpine --halo2
+```
+
+That needs Docker, and works on 64-bit servers only (x64 or arm64). The
+server lands in `dist/chupathingyce-server-linux-x64/`
+([Building](building.md)). One server runs Halo 2 or Halo 3, not both.
+
+**The files.** The players' own game files, read in place. Nothing is
+downloaded.
+
+- `maps` holds Halo's `ui.map` and `bloodgulch.map`. A Halo 2 or Halo 3
+  server needs both: it waits between games on `ui.map`, and makes its
+  kit of effects and sounds from `bloodgulch.map`. (The Halo 3
+  game can start without `ui.map`. Its server can't.)
+- Halo 2's maps go in `maps_halo2_mcc` (MCC's `halo2/h2_maps_win64_dx11`
+  folder) or `maps_halo2_xbox` (the Xbox game's maps).
+- Halo 3's maps go in `maps_halo3_mcc` (MCC's `halo3/maps` folder) or
+  `maps_halo3_xbox360` (the Xbox 360 game's maps).
+- One folder named `maps_halo2` or `maps_halo3` works too. The server
+  tells the set by its `shared.map`.
+
+Players join a server with the same set of files as theirs: MCC, Xbox or
+Xbox 360.
+
+**The settings.** Add these to the usual ones:
+
+| Setting | What it does |
+| --- | --- |
+| `HALO_PACK_MENUS=halo2` or `halo3` | Runs Halo 2 or Halo 3. `halo2_mcc`, `halo2_xbox`, `halo3_mcc` and `halo3_xbox360` pick one set of files too. |
+| `HALO_FILES_SET=mcc`, `xbox` or `xbox360` | Which set of files to play, when the data folder has more than one. Without it, MCC's comes first. |
+| `HALO_MPBOTS_DEDICATED=true` and `HALO_MPBOTS_COUNT=4` | Bots in the lobby and in games, with a slot kept free for the next person. One leaves as each person joins. A game starts once a person is in. The game list counts people alone. Off unless set. |
+| `HALO_NET_PREGAME_LOAD_TIMEOUT=180` | How long the server waits for a slow machine to load the map. The default is 90 seconds. Halo 3 needs more (see below). |
+
+**Playlists.** Use the map's file name and a game type, one entry a line,
+as for Halo. `halo3_beta.txt` in `playlists` is a Halo 3 one:
+
+```
+riverworld       slayer
+cyberdyne        slayer
+construct        ctf
+```
+
+A Halo 2 one names Halo 2's maps: `lockout slayer`, `coagulation ctf`,
+`zanzibar team_slayer`, and so on.
+
+**Start it:**
+
+```sh
+cd /path/to/data
+HALO_PACK_MENUS=halo3 HALO_DEDICATED=playlists/halo3_beta.txt \
+  HALO_DEDICATED_NAME="My Halo 3" HALO_MPBOTS_DEDICATED=true HALO_MPBOTS_COUNT=4 \
+  HALO_NET_PREGAME_LOAD_TIMEOUT=180 /path/to/chupathingyce-server
+```
+
+**What to expect.**
+
+- A Halo 3 level is made from its map file as it loads, on the server and
+  on each player's machine. Loads take longer than Halo's, which is why
+  the longer load time above helps.
+- Memory: plan on about 1 GB for a Halo 3 server with a game going, and
+  about 400 MB for a Halo 2 server. A Halo server needs much less.
+- `sv_status` and the start of the log say which game and files the
+  server plays.
+
 ## If something's wrong
 
 The server's

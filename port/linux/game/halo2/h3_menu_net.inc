@@ -64,6 +64,21 @@ enum
 };
 enum { _h3o_page_main, _h3o_page_general, _h3o_page_bots };
 
+/* XBOX LIVE's rows: the game list's Halo 3 games, as the basic front end's ONLINE GAMES lists them (h3_menu_basic.c) -
+Delta, this port's network, under the 360's Xbox LIVE */
+enum { H3O_ONLINE_GAMES = 16 };
+struct h3o_online
+{
+	char invite[80];
+	short bots;
+	boolean closed;
+	/* (its files when not this copy's: the line saying so; or, with those files here too under their own pick, that
+	pick and its line - browser.h's browser_files_differ, browser_files_switch) */
+	char files_differ[96];
+	char files_pick[16];
+	char files_switch[48];
+};
+
 static struct
 {
 	boolean set;
@@ -80,9 +95,18 @@ static struct
 	short row_count;
 	short page;
 	boolean forge;
-	/* SYSTEM LINK GAMES' rows */
-	struct h3_net_listed listed[9];
+	/* SYSTEM LINK GAMES' rows (XBOX LIVE's: the game list's games, the same rows made of them) */
+	struct h3_net_listed listed[H3O_ONLINE_GAMES];
 	long listed_count;
+	/* XBOX LIVE: the list opened from SELECT NETWORK MODE's XBOX LIVE (its rows the game list's); the lobby's game joined
+	there or by an invite (NETWORK: XBOX LIVE); the line its row's description says after a join that failed */
+	boolean live_list, live;
+	struct h3o_online online[H3O_ONLINE_GAMES];
+	unsigned long online_at;
+	char live_note[96];
+	short live_note_row;    /* (the row it is said on; NONE: every row's) */
+	boolean live_reached;   /* (the joined game's lobby heard: its map) */
+	unsigned long live_join_asked;
 	/* LOCAL's START GAME: the game hosted, its start asked for once this machine's player and the bots are in */
 	boolean start_pending;
 	unsigned long start_asked;
@@ -369,9 +393,172 @@ static void h3o_change(short row, short delta)
 }
 
 /* SYSTEM LINK GAMES' rows: the games heard, again each frame */
+static void h3o_online_fill(void);
+
 static void h3o_browser_fill(void)
 {
-	h3o.listed_count = h3_net_games(h3o.listed, (long)NUMBEROF(h3o.listed));
+	if (h3o.live_list)
+		h3o_online_fill();
+	else
+		h3o.listed_count = h3_net_games(h3o.listed, (long)NUMBEROF(h3o.listed));
+}
+
+/* XBOX LIVE's rows, each second: the game list's games this copy plays as its own title - those on a Halo 3
+multiplayer map of its files -, as the basic front end's ONLINE GAMES (the same games, the same lines); the players
+counted without the bots, which the description says apart */
+static void h3o_online_fill(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	static struct browser_game games[BROWSER_MAXIMUM_GAMES];
+	unsigned long now = system_milliseconds();
+	int count, k;
+
+	if (h3o.online_at && now - h3o.online_at < 1000)
+		return;
+	h3o.online_at = now | 1;
+	h3o.listed_count = 0;
+	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
+	for (k = 0; k < count && h3o.listed_count < H3O_ONLINE_GAMES; k++)
+	{
+		struct h3_net_listed *row = &h3o.listed[h3o.listed_count];
+		struct h3o_online *online = &h3o.online[h3o.listed_count];
+		char const *file = strrchr(games[k].map, '\\'), *pick;
+		long c;
+
+		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]) ||
+			!halo2_mode_multiplayer_map(games[k].map))
+			continue;
+		memset(row, 0, sizeof(*row));
+		memset(online, 0, sizeof(*online));
+		snprintf(online->invite, sizeof(online->invite), "%s", games[k].invite);
+		for (c = 0; c < (long)sizeof(row->leader) - 1 && c < BROWSER_NAME_LENGTH && games[k].name[c]; c++)
+			row->leader[c] = games[k].name[c] >= 32 && games[k].name[c] < 127 ? (char)games[k].name[c] : '?';
+		if (!row->leader[0])
+			snprintf(row->leader, sizeof(row->leader), "Halo 3");
+		snprintf(row->map, sizeof(row->map), "%s", file ? file + 1 : games[k].map);
+		row->engine = games[k].engine;
+		online->bots = (short)(games[k].bots > 0 && games[k].bots <= games[k].players ? games[k].bots : 0);
+		row->players = (short)(games[k].players - online->bots);
+		/* (Halo 3's games hold 16 players: this engine advertises its own most) */
+		row->maximum = (short)(games[k].maximum_players > 16 ? 16 : games[k].maximum_players);
+		online->closed = games[k].joins_locked || games[k].locked;
+		browser_files_differ(&games[k], TITLE_HALO3, online->files_differ, (int)sizeof(online->files_differ));
+		pick = browser_files_switch(&games[k], TITLE_HALO3, online->files_switch, (int)sizeof(online->files_switch));
+		snprintf(online->files_pick, sizeof(online->files_pick), "%s", pick ? pick : "");
+		row->open = !online->closed;
+		row->compatible = !online->files_differ[0];
+		h3o.listed_count++;
+	}
+#else
+	h3o.listed_count = 0;
+#endif
+}
+
+/* XBOX LIVE's A on a row: its game joined by its invite, as the basic front end's ONLINE GAMES joins one (the same
+refusals, the same lines); the custom games lobby opens once the join has begun (h3_net_outside_join_take) */
+static boolean h3o_online_join(short row)
+{
+#if defined(HALO_GAME_BROWSER)
+	struct h3o_online const *online = row >= 0 && row < h3o.listed_count ? &h3o.online[row] : NULL;
+	boolean halo2_mode_join_invite(char const *link, int open);
+
+	if (!online)
+		return FALSE;
+	h3o.live_note_row = row;
+	if (online->closed)
+	{
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game takes no new players now.");
+		return FALSE;
+	}
+	if (online->files_differ[0])
+	{
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_differ);
+		return FALSE;
+	}
+	/* (on the other set of Halo 3's files, which this copy has too: started again in that set's pick, which joins it) */
+	if (online->files_pick[0])
+	{
+		platform_log("h3 menu: xbox live: joining the listed game \"%s\" with the %s pick", h3o.listed[row].leader, online->files_pick);
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_switch);
+		if (halo2_mode_switch_to_files(online->files_pick, online->invite, 0))
+			return TRUE;
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
+		return FALSE;
+	}
+	platform_log("h3 menu: xbox live: joining the listed game \"%s\"", h3o.listed[row].leader);
+	if (!halo2_mode_join_invite(online->invite, 0))
+	{
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
+		return FALSE;
+	}
+	snprintf(h3o.live_note, sizeof(h3o.live_note), "Joining the game...");
+	h3o.live_join_asked = system_milliseconds() | 1;
+	return TRUE;
+#else
+	(void)row;
+	return FALSE;
+#endif
+}
+
+/* whether SELECT NETWORK MODE offers XBOX LIVE: a build with the game list, from the custom games lobby (as System
+Link) */
+static boolean h3o_live_offered(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	return h3m.depth >= 2 && h3m.stack[h3m.depth - 2] == _h3m_screen_lobby;
+#else
+	return FALSE;
+#endif
+}
+
+/* XBOX LIVE's description: Delta's line for the profile (who plays, their friends, the playlist), as Halo 2's XBOX LIVE
+says it (ark_halo3.c); not offered: why */
+static void h3o_live_description(wchar_t *out, long size)
+{
+#if defined(HALO_GAME_BROWSER)
+	if (h3o_live_offered())
+	{
+		struct ark_menu_live live;
+		char line[256];
+
+		/* (Halo 2's line's parts, one a line) */
+		ark_halo3_menu_live(player_models_first_profile(), &live);
+		snprintf(line, sizeof(line), "%s %s\n%s\n%s", live.player.delta ? "Signed in to Delta as" : "Playing as", live.player.name,
+			live.friends, live.playlist);
+		wide_from_ascii(out, size, line);
+		return;
+	}
+	wide_from_ascii(out, size, "Xbox LIVE is offered in Custom Games.");
+#else
+	wide_from_ascii(out, size, "Xbox LIVE is not offered here: play on System Link or Local.");
+#endif
+}
+
+static char const *h3o_engine_name(short engine);
+
+/* XBOX LIVE GAMES' description: the focused game's (its party leader - the server's name -, game, map, players and
+bots apart), its line when it can't be joined, or the line of a join just tried */
+static void h3o_online_description(short focus, wchar_t *out, long size)
+{
+	char made[384];
+
+	if (focus >= 0 && focus < h3o.listed_count)
+	{
+		struct h3_net_listed const *g = &h3o.listed[focus];
+		struct h3o_online const *online = &h3o.online[focus];
+		char const *line = h3o.live_note[0] && (h3o.live_note_row == NONE || h3o.live_note_row == focus) ? h3o.live_note : online->closed ? "That game takes no new players now." :
+			online->files_differ[0] ? online->files_differ : online->files_switch;
+
+		snprintf(made, sizeof(made), "Party Leader: %s\nMode: Custom Game\nGame: %s\nPlayers: %d/%d", g->leader,
+			h3o_engine_name(g->engine), (int)g->players, (int)g->maximum);
+		if (online->bots > 0)
+			snprintf(made + strlen(made), sizeof(made) - strlen(made), "\nBots: %d", (int)online->bots);
+		if (line[0])
+			snprintf(made + strlen(made), sizeof(made) - strlen(made), "\n%s", line);
+	}
+	else
+		snprintf(made, sizeof(made), "%s", h3o.live_note[0] ? h3o.live_note : "No Halo 3 games on the game list.");
+	wide_from_ascii(out, size, made);
 }
 
 static char const *h3o_engine_name(short engine)
