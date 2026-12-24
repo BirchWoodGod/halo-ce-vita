@@ -9408,9 +9408,27 @@ plasma_done:;
 		cloud sheet) */
 		if (s->bitmap != NONE && strstr(template_name, "\\transparent\\two_alpha_env_detail") && !getenv("HALO_H2_ALPHA_DETAIL_OLD"))
 		{
-			long definition_count, constant_count;
-			unsigned long definitions, constants;
+			long definition_count, constant_count, bitmap_count;
+			unsigned long definitions, constants, bitmaps;
 
+			/* (its alpha_blend_map is the pass's fourth map: the first is
+			its reflection cube - Coagulation's ch_centre_lights' hazard_light,
+			drawn in place of the lights - the third its detail, here not
+			drawn (a default detail, twice its grey, leaves the map as it is).
+			HALO_H2_ALPHA_DETAIL_MAP_OLD=1: the first map, as before) */
+			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+				h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps) && bitmap_count > 3 &&
+				!getenv("HALO_H2_ALPHA_DETAIL_MAP_OLD"))
+			{
+				long blend_map = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * 3));
+				long made = blend_map != NONE ? bitmap_for(build, blend_map) : NONE;
+
+				if (made != NONE)
+				{
+					map = blend_map;
+					s->bitmap = made;
+				}
+			}
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2)
 			{
