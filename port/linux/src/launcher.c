@@ -3014,11 +3014,25 @@ static void build_rows(void)
 			}
 			else if (!mode_maps_ready((int)index))
 			{
+				/* (Halo 2's and Halo 3's kit is made from Halo's
+				bloodgulch.map, the Xbox's, Custom Edition's or MCC's:
+				halo2_files_kit_source) */
 				snprintf(row->value, sizeof(row->value), "%s",
 					!strcmp(mode->id, "s") ? "Shadowrun maps needed" :
-					halo2_files_pick(mode->id, NULL) == 2 ? "Halo CE maps needed" : "Xbox maps needed");
+					halo2_files_pick(mode->id, NULL) ? "bloodgulch.map needed" : "Xbox maps needed");
 				row->value_color = COLOR_AMBER;
 				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
+#ifdef HALO_HALO2
+				/* (and what the pick's own files lack, after it) */
+				{
+					char missing[sizeof(row->help)];
+					size_t used = strlen(row->help);
+
+					title_missing_help(mode->id, missing, sizeof(missing));
+					if (missing[0])
+						snprintf(row->help + used, sizeof(row->help) - used, "%s%s", used ? " " : "", missing);
+				}
+#endif
 			}
 			else
 			{
