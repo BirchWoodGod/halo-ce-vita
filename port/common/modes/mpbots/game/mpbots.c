@@ -5415,6 +5415,20 @@ stand - the flags change bases (ctf_engine_initialize_for_new_map's flag
 slots), so a team takes the flag lying at its own base and runs it to the
 other's (the bots took it and stood on the stand they took it from, issue
 #40). FALSE for none */
+/* Halo 2's Assault (a CTF variant: h2_assault.c) is the running game: its
+bomb is a flag among the weapons, but it goes to the other team's plate, not
+home, and its goals are the game type's own (assault_bot_goals) */
+static boolean mpbots_assault_game(void)
+{
+#ifdef HALO_HALO2
+	extern boolean assault_active(void);
+
+	return assault_active();
+#else
+	return FALSE;
+#endif
+}
+
 static boolean mpbots_ctf_stand(long team_index, real_point3d *position)
 {
 	struct scenario *scenario = global_scenario_get();
@@ -5535,7 +5549,7 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	long chase_index = NONE, escort_index = NONE;
 	long flag_index, flag_position = 0;
 
-	if (game_engine_get_variant()->game_engine_index != game_engine_ctf ||
+	if (game_engine_get_variant()->game_engine_index != game_engine_ctf || mpbots_assault_game() ||
 		!mpbots_ctf_stand(player->team_index, &stand))
 	{
 		return FALSE;
@@ -6300,7 +6314,8 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
 			/* (a hill is to be stood in, not beside: Chiron TL34's is a
 			metre across, and a bot a metre from its middle held nothing) */
-			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king;
+			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king ||
+				(bot->held_objective && mpbots_assault_game());
 			return;
 		}
 	}
@@ -9634,6 +9649,12 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		tick.flags &= ~(bot->previous_control_flags & pressed);
 		bot->previous_control_flags = tick.flags;
 	}
+	/* (the flag, the ball or the bomb in hand is asked for again, as a
+	player's controls ask for the weapon held: an action asking for no weapon
+	is the weapon switch that lets Halo 2's bomb go, and a bot dropped it the
+	tick it took it) */
+	if (bot->held_objective && tick.unit && tick.unit->unit.current_weapon_index != NONE)
+		action->desired_weapon_index = tick.unit->unit.current_weapon_index;
 	action->control_flags = tick.flags;
 	action->primary_trigger = TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit) ? 1.0f : 0.0f;
 	if (TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit))
