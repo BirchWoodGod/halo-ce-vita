@@ -268,19 +268,6 @@ boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 	return title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text);
 }
 
-/* (Ark's scene_pack_ce.c: Custom Edition maps as scene packs - this mode builds
-its kit from an Xbox map) */
-boolean (*scene_pack_ce_mcc_sound_open)(unsigned long combined_offset, unsigned long bank_bytes, char *reason,
-	long reason_size) = NULL;
-void (*scene_pack_ce_mcc_sound_close)(void) = NULL;
-
-char const *scene_pack_ce_tag_name(struct scene_pack_ce *ce, long source_index, char const *name)
-{
-	(void)ce;
-	(void)source_index;
-	return name;
-}
-
 /* (Ark's physical_memory_map.c) the large tag cache's relocation bits: this
 engine has no large tag cache */
 unsigned char *physical_memory_tag_cache_relocation_bits(void)

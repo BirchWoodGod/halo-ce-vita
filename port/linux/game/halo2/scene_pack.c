@@ -4493,7 +4493,8 @@ static boolean scene_pack_build_custom_edition_from(
 		if (!state.failed && (fseek(file, 0, SEEK_SET) || fwrite(pack_header, 1, sizeof(pack_header), file) != sizeof(pack_header)))
 			build_fail(&state, "the pack cannot be written%s", NULL);
 	}
-	free(before);
+	if (before)
+		free(before);
 	phase[2] = vita_host_time_us();
 	if (getenv("HALO_SCENE_PACK_BUILD_LOG"))
 		platform_log("scene packs: %s: the Custom Edition build: tags %llu ms, pixels and samples made and written %llu ms, "

@@ -35,7 +35,10 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 4. Each level is made in memory from your MCC map as it loads (about a
    second for a multiplayer map), and nothing is written: no level file, no
    cache. The kit of Halo 1 effects and sounds a level uses is made from
-   your own `bloodgulch.map` once a run, in memory too.
+   your own `bloodgulch.map` once a run, in memory too: the Xbox map in
+   `maps` if you have it, else Halo Custom Edition's in `maps_ce`, else
+   MCC's own Halo 1 map. From MCC's map, the sounds kept in its CELT banks
+   (dialogue and music) are silent.
 
 ## What works
 
