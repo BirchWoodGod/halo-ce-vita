@@ -30,6 +30,9 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "content_sha256.h"
 #include "titles.h"
 #include "../src/delta_services/delta_content.h"
+/* (HALO_LAUNCHER: the setup screen, which starts the game again in another
+mode; the builds without it - Android - stay in the mode they started in) */
+#include "../src/launcher.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
 #include "input/input_abstraction.h"
@@ -108,7 +111,7 @@ static void halo2_mode_files_refused(
 	char line[512];
 
 	snprintf(line, sizeof(line), "Halo %d's files aren't here. %s", game, halo2_files_none_why(game, set));
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (!(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && !platform_run_is_unwatched())
 	{
 		setenv("HALO_SETUP_STATUS", line, 1);
@@ -1926,7 +1929,7 @@ boolean halo2_mode_switch_to_title(
 	char const *link,
 	unsigned long address)
 {
-#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
 	char text[24];
 
 	if (!halo2_mode_title_playable(title) || title == halo2_mode_game())
@@ -1952,7 +1955,7 @@ boolean halo2_mode_switch_to_files(
 	char const *link,
 	unsigned long address)
 {
-#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
 	char text[24];
 	char const *set = NULL;
 	int title = halo2_files_pick(pick, &set);
@@ -1987,7 +1990,7 @@ from, B stays in this one) */
 static void halo2_mode_switch_answer(
 	boolean yes)
 {
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (yes)
 	{
 		launcher_title_return();
@@ -2013,7 +2016,7 @@ static void halo2_mode_switch_answer(
 static void halo2_mode_switch_update(
 	void)
 {
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	enum { JOIN_WAIT = 90000, TEST_ANSWER_WAIT = 4000 };
 	extern boolean main_menu_is_active(void);
 	extern boolean game_in_progress(void);
@@ -2524,7 +2527,7 @@ char const *halo2_mode_movie_path(short movie)
 		platform_log("halo2: movie %d: none (a dedicated server)", (int)movie);
 		return path;
 	}
-#if !defined(HALO_SERVER)
+#if defined(HALO_LAUNCHER)
 	if (movie == _bink_intro_movie && launcher_title_switched())
 	{
 		platform_log("halo2: movie %d: none (started again to join a game)", (int)movie);

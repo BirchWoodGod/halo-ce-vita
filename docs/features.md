@@ -52,8 +52,8 @@ Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
   textures and sounds, and MCC's files, if you have them, come second. In our
   tests today, Cairo Station and Metropolis were played to the end on the
   Xbox files.
-- Windows, Mac and Linux, 64-bit. Not on Android, the 32-bit builds or the
-  consoles.
+- Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app
+  ([how](halo2.md#on-android)). Not on the 32-bit builds or the consoles.
 
 ### The glitches people love
 
@@ -86,8 +86,8 @@ game's maps. [How](halo2.md#halo-3-beta).
   Matchmaking and Theater are left off.
 - Online: custom games host and join from Halo 3's own game list.
 - The campaign opens from Halo 3's own menu. It is early.
-- Windows, Mac and Linux, 64-bit. Not on Android, the 32-bit builds or the
-  consoles.
+- Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app
+  ([how](halo2.md#on-android)). Not on the 32-bit builds or the consoles.
 
 ## Stubbs the Zombie
 
@@ -113,4 +113,5 @@ The SPV3 team's campaign mod, version 3.3.0. [How](spv3.md).
 
 - [Shadowrun](shadowrun.md): FASA's prototype, multiplayer and its
   campaign levels, early. Windows, Mac and Linux.
-- Android plays Halo CE and SPV3. FreeBSD plays Halo CE.
+- Android plays Halo CE, SPV3, and Halo 2 and Halo 3 early. FreeBSD plays
+  Halo CE.

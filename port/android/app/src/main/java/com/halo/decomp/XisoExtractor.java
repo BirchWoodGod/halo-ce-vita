@@ -33,6 +33,16 @@ import java.util.Locale;
  * maps, each as <name>.partial first, and never over a file already there.
  * A disc without a bink folder, or a movie that cannot be copied, does not
  * fail the extraction.
+ *
+ * Halo 2's Xbox disc and Halo 3's Xbox 360 disc are told apart from Halo's
+ * by their maps folder, as xiso.c's game_of_maps tells them: Halo's has
+ * ui.map; theirs have shared.map and mainmenu.map, shared.map's header being
+ * that game's (Halo2Files.kind), and Halo 3's one of its own levels too.
+ * Their maps folder, with every folder in it, is copied whole into its set's
+ * folder (Halo2Files.folder: maps_halo2_xbox, maps_halo3_xbox360), first as
+ * that folder's name with .partial, never over files already there
+ * (extractDisc). The image is read a piece at a time, never whole: a Halo 3
+ * disc is 7 GB.
  */
 final class XisoExtractor {
     private static final int SECTOR_SIZE = 2048;
@@ -100,6 +110,111 @@ final class XisoExtractor {
 
     static void extractMaps(FileChannel image, File destination, Progress progress) throws IOException {
         new XisoExtractor(image).extract(destination, progress);
+    }
+
+    /** a disc's game (extractDisc) */
+    static final int GAME_HALO = 1, GAME_HALO2 = 2, GAME_HALO3 = 3;
+
+    /**
+     * the maps of any of the three games' discs where the game reads them:
+     * Halo's as extractMaps copies them, Halo 2's and Halo 3's maps folder
+     * whole into its set's folder in destination; returns which game's
+     */
+    static int extractDisc(FileChannel image, File destination, Progress progress) throws IOException {
+        XisoExtractor extractor = new XisoExtractor(image);
+        long[] root = extractor.findVolume();
+        List<Entry> rootEntries = new ArrayList<>();
+        extractor.listDirectory(root[0], root[1], "", false, 0, rootEntries, "The disc image's file system is damaged.");
+        Entry maps = null;
+        for (Entry entry : rootEntries) {
+            if (entry.directory && entry.path.equalsIgnoreCase("maps"))
+                maps = entry;
+        }
+        if (maps != null) {
+            List<Entry> files = new ArrayList<>();
+            extractor.listDirectory(maps.sector, maps.size, "", false, 0, files, "The disc image's maps folder is damaged.");
+            int kind = extractor.gameOfMaps(files);
+            if (kind != Halo2Files.NONE) {
+                extractor.copyFolder(maps, new File(destination, Halo2Files.folder(kind)), progress);
+                return kind == Halo2Files.HALO2_XBOX ? GAME_HALO2 : GAME_HALO3;
+            }
+        }
+        extractor.extract(destination, progress);
+        return GAME_HALO;
+    }
+
+    /* Halo 2's or Halo 3's set, by a maps folder's own entries; NONE for
+    Halo's, or neither */
+    private int gameOfMaps(List<Entry> files) throws IOException {
+        Entry shared = null;
+        boolean menu = false, level = false;
+        for (Entry entry : files) {
+            if (entry.directory)
+                continue;
+            String name = entry.path.toLowerCase(Locale.ROOT);
+            if (name.equals("ui.map"))
+                return Halo2Files.NONE;
+            if (name.equals("shared.map"))
+                shared = entry;
+            menu |= name.equals("mainmenu.map");
+            level |= Halo2Files.HALO3_LEVELS.contains(name);
+        }
+        if (shared == null || !menu)
+            return Halo2Files.NONE;
+        ByteBuffer header = ByteBuffer.allocate((int) Math.min(shared.size, Halo2Files.HEADER_SIZE));
+        readAt(shared.sector * SECTOR_SIZE, header);
+        byte[] bytes = new byte[header.remaining()];
+        header.get(bytes);
+        int kind = Halo2Files.kind(bytes, bytes.length);
+        if (kind == Halo2Files.HALO2_XBOX || (kind == Halo2Files.HALO3_XBOX360 && level))
+            return kind;
+        return Halo2Files.NONE;
+    }
+
+    /* a folder of the image, with every folder in it, into target (as
+    target.partial first, renamed once whole); never over files there */
+    private void copyFolder(Entry folder, File target, Progress progress) throws IOException {
+        String[] there = target.list();
+        if (there != null && there.length > 0)
+            throw new ExtractException(target.getName() + " already has files. Move them aside, then try again.");
+        List<Entry> entries = new ArrayList<>();
+        listDirectory(folder.sector, folder.size, "", true, 0, entries, "The disc image's maps folder is damaged.");
+        long total = 0;
+        for (Entry entry : entries) {
+            if (!entry.directory)
+                total += entry.size;
+        }
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+            throw new ExtractException("Could not create " + parent + ".");
+        long free = parent.getUsableSpace();
+        if (free < total + (256L << 20))
+            throw new ExtractException("Not enough storage: the maps take " + (total >> 20) + " MB, and "
+                + (free >> 20) + " MB is free.");
+        File partial = new File(parent, target.getName() + ".partial");
+        Halo2Files.delete(partial);
+        if (!partial.mkdirs())
+            throw new ExtractException("Could not create " + partial + ".");
+        ByteBuffer buffer = ByteBuffer.allocateDirect(COPY_BUFFER_SIZE);
+        long done = 0;
+        try {
+            for (Entry entry : entries) {
+                File path = new File(partial, entry.path);
+                if (entry.directory) {
+                    if (!path.isDirectory() && !path.mkdirs())
+                        throw new ExtractException("Could not create " + path + ".");
+                    continue;
+                }
+                done = copyFile(entry, path, buffer, done, total, progress);
+            }
+        } catch (IOException e) {
+            // (nothing half-copied left taking the storage)
+            Halo2Files.delete(partial);
+            throw e;
+        }
+        target.delete();
+        if (!partial.renameTo(target))
+            throw new ExtractException("Could not move the maps into " + target + ".");
     }
 
     /* reads buffer.remaining() bytes at offset in the game partition */

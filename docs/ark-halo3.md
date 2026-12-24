@@ -1,6 +1,7 @@
 # Project Ark (Halo 3), the `--ark` test build
 
-Halo 3 as it ships, in the 64-bit Windows, Mac and Linux builds, is on
+Halo 3 as it ships, in the 64-bit Windows, Mac and Linux builds and the
+Android app, is on
 [halo2.md](halo2.md#halo-3-beta). This page is about the older test build
 only.
 

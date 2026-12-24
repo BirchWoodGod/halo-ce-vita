@@ -26,12 +26,18 @@
 
 #define H2_HEAP_IMPLEMENTATION
 
-#if defined(__linux__) && defined(HALO_MUSL)
-/* (musl: its own file calls take 64-bit offsets already; it has no arenas to
-cap, so mallopt does nothing and says so) */
+#if defined(__linux__) && (defined(HALO_MUSL) || defined(__BIONIC__))
+/* (musl and bionic: their own file calls take 64-bit offsets already (off_t
+is 64 bits on the 64-bit builds); no arenas to cap, so mallopt does nothing
+and says so) */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+/* (the C library's own names in its headers: bionic declares them) */
+#undef pread64
+#undef pwrite64
+#undef ftruncate64
+#undef fallocate64
 #include <fcntl.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -64,6 +70,15 @@ int h2_host_mallopt(int parameter, int value)
 	(void)value;
 	return 0;
 }
+
+#ifdef H2_HOST_MEMFD_SYSCALL
+#include <sys/syscall.h>
+
+int h2_host_memfd_create(char const *name, unsigned int flags)
+{
+	return (int)syscall(__NR_memfd_create, name, flags);
+}
+#endif
 #endif
 
 #if !defined(__linux__)
@@ -289,6 +304,21 @@ int h2_host_close(int fd)
 	pthread_mutex_unlock(&host_lock);
 	return close(fd);
 }
+#endif
+
+#if !defined(__linux__) || defined(__BIONIC__)
+/* (and bionic, Android's C library: fopencookie only from Android 12L on,
+and no pthread_setattr_default_np) */
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(__BIONIC__)
+/* (bionic's, which strict C leaves undeclared) */
+FILE *funopen(const void *cookie, int (*readfn)(void *, char *, int), int (*writefn)(void *, const char *, int),
+	fpos_t (*seekfn)(void *, fpos_t, int), int (*closefn)(void *));
+#endif
 
 /* fopencookie's functions, as glibc declares them (h2_memory_files.c's) */
 struct h2_host_cookie_functions
@@ -457,6 +487,15 @@ FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_
 
 #endif
 
+int h2_host_pthread_setattr_default_np(pthread_attr_t const *attributes)
+{
+	(void)attributes;
+	return -1;
+}
+#endif
+
+#if !defined(__linux__)
+
 /* (the C heap's figures: none kept on this host; the logs read zero) */
 struct h2_host_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
 struct h2_host_mallinfo2 h2_host_mallinfo2(void) __asm__("mallinfo2");
@@ -473,12 +512,6 @@ int h2_host_mallopt(int parameter, int value)
 	(void)parameter;
 	(void)value;
 	return 0;
-}
-
-int h2_host_pthread_setattr_default_np(pthread_attr_t const *attributes)
-{
-	(void)attributes;
-	return -1;
 }
 
 #endif

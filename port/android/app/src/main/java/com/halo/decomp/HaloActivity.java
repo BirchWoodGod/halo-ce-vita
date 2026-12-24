@@ -115,12 +115,12 @@ public class HaloActivity extends SDLActivity {
     public void chooseMapFiles() {
         runOnUiThread(() -> {
             if (!isFinishing() && !isDestroyed())
-                MapImporter.choose(this);
+                MapImporter.choose(this, null);
         });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (request == MapImporter.REQUEST_CODE) {
+        if (MapImporter.isRequest(request)) {
             MapImporter.handleResult(this, result, data, null); return;
         }
         if (request != EXPORT_LAYOUT && request != IMPORT_LAYOUT) {

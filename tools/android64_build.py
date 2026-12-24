@@ -170,6 +170,12 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         # Chimera's scripts, global and a map's own, and SPV3's HUD, skulls
         # and abilities, in the same sandbox
         lua=True,
+        # Rukus's Jolt Physics (port/third_party/rukus) with Halo 2 mode,
+        # whose physics are built on it (the ragdolls come with it, as on
+        # the desktop); without the mode the app is as it was
+        jolt=getattr(sln, "halo2", False) and getattr(sln, "with_ragdolls", True),
+        # (Halo 2 mode's units: configure.py --halo2)
+        halo2=getattr(sln, "halo2", False),
         excluded=set(lp64_excluded()),
         # the app's entry point and services (port/android/native64), and the
         # OpenGL ES helpers and touch controls shared with the guest build's
@@ -210,11 +216,12 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                 # 16 KB pages (Android 15 and later), as the guest build's
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",
-                # (the C++ runtime only for bgfx, linked in: the game is C)
+                # (the C++ runtime only for bgfx and Jolt, linked in: the
+                # game is C)
             ]),
             "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs, f"-L{ANDROID_SDL.parent}",
                               *(f"-l{lib}" for lib in LIBRARIES),
-                              *(["-lc++_static", "-lc++abi"] if bgfx_libraries else [])]),
+                              *(["-lc++_static", "-lc++abi"] if bgfx_libraries or getattr(sln, "halo2", False) else [])]),
         },
     )
     n.rule(name="android64_copy", command="cp $in $out", description="ANDROID64 STAGE $out")

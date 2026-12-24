@@ -11570,4 +11570,26 @@ __attribute__((constructor)) static void halo3_screen_blur_install(void)
 }
 /* (h3-foliage1) a Halo 3 level's decorators */
 #include "h3_foliage_gl.inc"
+#elif defined(HALO_HALO2)
+/* (port) OpenGL ES (Android's fallback renderer): none of Halo 2 mode's own
+passes above - the bgfx renderer has them - so a draw keeps its translated
+program and its uniforms, and the hooks the passes install stay unset */
+int halo_h3_model_scale_draw;
+
+struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
+{
+	(void)program;
+	(void)immediate;
+	return NULL;
+}
+
+void halo2_custom_uniforms(struct program_entry *entry)
+{
+	(void)entry;
+}
+
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry)
+{
+	return entry;
+}
 #endif

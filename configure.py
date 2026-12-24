@@ -101,7 +101,8 @@ parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
     default=False,
-    help="the Linux and macOS desktop builds and the 64-bit dedicated servers: Project Ark's Halo 2 mode, an early look (HALO_HALO2; "
+    help="the 64-bit desktop builds, the 64-bit Android app (android64) and the 64-bit dedicated servers: Project Ark's "
+    "Halo 2 and Halo 3 modes, an early look (HALO_HALO2; "
     "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2 and never with "
     "--ark; without it every unit is as it is without the mode",
 )
