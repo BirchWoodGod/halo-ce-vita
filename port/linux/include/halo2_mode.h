@@ -76,7 +76,14 @@ first allocation, the same all run */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
 /* (Halo 3 mode only: its missions' tags and a structure BSP's part; no more
 than physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
+#ifdef HALO_VITA_CONSOLE
+/* (the Vita: its 128 MB of contiguous memory holds the game state and the
+texture cache too. 56 MB: a multiplayer map's tags and structure BSP -
+Guardian's are 47 MB -, no mission's) */
+#define HALO3_MODE_TAG_CACHE_SIZE 0x3800000UL
+#else
 #define HALO3_MODE_TAG_CACHE_SIZE 0x6000000UL
+#endif
 
 /* (halo_port_capacity.h) the game state's address: Halo 2 mode's, above its
 tag cache, else halo_base */

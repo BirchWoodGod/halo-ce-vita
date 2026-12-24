@@ -506,10 +506,15 @@ void platform_log(char const *format, ...);
 (xbox_address.h's HALO_WINDOW_TRANSLATED: the Vita): the heap is TLSF over
 chunks of the game's own heap, the window's part below the contiguous
 memory (port/linux/src/xbox_heap.c), which never gives a freed block's
-pages to another size; a block too large for a chunk is the game's heap's
-own. What that has no room for is the C library's, outside the window */
+pages to another size nor joins two freed blocks: a buffer grown a quarter
+at a time left every size it passed through behind. So the first chunk is
+most of what the game's heap has left when the mode starts
+(HALO_H2_HEAP_MB, 76 by default; less, 8 MB at a time, if there is not that
+much), the later ones 8 MB; a block no chunk has room for is the game's
+heap's own. What that has no room for is the C library's, outside the
+window */
 
-void *xbox_heap_allocate(size_t size, int zero);
+void *xbox_heap_try_allocate(size_t size);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
 
@@ -524,6 +529,7 @@ enum
 static pthread_mutex_t h2_heap_lock = PTHREAD_MUTEX_INITIALIZER;
 static tlsf_t h2_heap_tlsf;
 static unsigned char *h2_heap_chunks[H2_HEAP_CHUNKS_MAXIMUM];
+static size_t h2_heap_chunk_sizes[H2_HEAP_CHUNKS_MAXIMUM];
 static int h2_heap_chunk_count;
 static size_t h2_heap_in_use, h2_heap_peak, h2_heap_large_in_use;
 
@@ -542,7 +548,7 @@ static int h2_heap_owns(void const *pointer)
 	for (k = 0; k < h2_heap_chunk_count; k++)
 	{
 		if ((unsigned char const *)pointer >= h2_heap_chunks[k] &&
-			(unsigned char const *)pointer < h2_heap_chunks[k] + H2_HEAP_CHUNK_SIZE)
+			(unsigned char const *)pointer < h2_heap_chunks[k] + h2_heap_chunk_sizes[k])
 		{
 			return 1;
 		}
@@ -553,9 +559,25 @@ static int h2_heap_owns(void const *pointer)
 /* (the lock held) one more chunk */
 static int h2_heap_grow(void)
 {
-	unsigned char *chunk;
+	unsigned char *chunk = NULL;
+	size_t size = H2_HEAP_CHUNK_SIZE;
 
-	if (h2_heap_chunk_count >= H2_HEAP_CHUNKS_MAXIMUM || !(chunk = xbox_heap_allocate(H2_HEAP_CHUNK_SIZE, 0)))
+	if (h2_heap_chunk_count >= H2_HEAP_CHUNKS_MAXIMUM)
+		return 0;
+	if (!h2_heap_chunk_count)
+	{
+		char const *setting = getenv("HALO_H2_HEAP_MB");
+		long megabytes = setting ? atol(setting) : 76;
+
+		for (; megabytes > 8 && !chunk; megabytes -= 8)
+		{
+			size = (size_t)megabytes << 20;
+			chunk = xbox_heap_try_allocate(size);
+		}
+		if (!chunk)
+			size = H2_HEAP_CHUNK_SIZE;
+	}
+	if (!chunk && !(chunk = xbox_heap_try_allocate(size)))
 	{
 		platform_log("halo2: no chunk more for the heap: %d chunks (%lu KB of them in use), %lu KB in blocks of the game's "
 			"heap's own, %lu KB at most", h2_heap_chunk_count, (unsigned long)(h2_heap_in_use >> 10),
@@ -563,14 +585,15 @@ static int h2_heap_grow(void)
 		return 0;
 	}
 	if (!h2_heap_tlsf)
-		h2_heap_tlsf = tlsf_create_with_pool(chunk, H2_HEAP_CHUNK_SIZE);
-	else if (!tlsf_add_pool(h2_heap_tlsf, chunk, H2_HEAP_CHUNK_SIZE))
+		h2_heap_tlsf = tlsf_create_with_pool(chunk, size);
+	else if (!tlsf_add_pool(h2_heap_tlsf, chunk, size))
 		return 0;
 	if (!h2_heap_tlsf)
 		return 0;
-	h2_heap_chunks[h2_heap_chunk_count++] = chunk;
-	platform_log("halo2: the heap has %d chunks of the game's heap (%d MB)", h2_heap_chunk_count,
-		h2_heap_chunk_count * (H2_HEAP_CHUNK_SIZE >> 20));
+	h2_heap_chunks[h2_heap_chunk_count] = chunk;
+	h2_heap_chunk_sizes[h2_heap_chunk_count++] = size;
+	platform_log("halo2: the heap has %d chunks of the game's heap, the last %lu MB (%lu KB in use)", h2_heap_chunk_count,
+		(unsigned long)(size >> 20), (unsigned long)(h2_heap_in_use >> 10));
 	return 1;
 }
 
@@ -581,26 +604,30 @@ static void *h2_heap_take(size_t alignment, size_t size)
 	if (!size)
 		size = 1;
 	pthread_mutex_lock(&h2_heap_lock);
-	if (size <= H2_HEAP_LARGEST_IN_CHUNK)
+	do
 	{
-		do
+		if (h2_heap_tlsf && (pointer = alignment ? tlsf_memalign(h2_heap_tlsf, alignment, size) :
+			tlsf_malloc(h2_heap_tlsf, size)) != NULL)
 		{
-			if (h2_heap_tlsf && (pointer = alignment ? tlsf_memalign(h2_heap_tlsf, alignment, size) :
-				tlsf_malloc(h2_heap_tlsf, size)) != NULL)
-			{
-				break;
-			}
+			break;
 		}
-		while (h2_heap_grow());
-		if (pointer)
-			h2_heap_in_use += tlsf_block_size(pointer);
 	}
-	else if (alignment <= 16 && (pointer = xbox_heap_allocate(size, 0)) != NULL)
-	{
+	while ((!h2_heap_chunk_count || size <= H2_HEAP_LARGEST_IN_CHUNK) && h2_heap_grow());
+	if (pointer)
+		h2_heap_in_use += tlsf_block_size(pointer);
+	else if (alignment <= 16 && (pointer = xbox_heap_try_allocate(size)) != NULL)
 		h2_heap_large_in_use += xbox_heap_capacity(pointer);
-	}
 	if (h2_heap_in_use + h2_heap_large_in_use > h2_heap_peak)
 		h2_heap_peak = h2_heap_in_use + h2_heap_large_in_use;
+	if (!pointer)
+	{
+		static int told;
+
+		if (told++ < 16)
+			platform_log("halo2: the heap has no %lu KB: %lu KB of its chunks in use, %lu KB in blocks of the game's "
+				"heap's own, %lu KB at most", (unsigned long)(size >> 10), (unsigned long)(h2_heap_in_use >> 10),
+				(unsigned long)(h2_heap_large_in_use >> 10), (unsigned long)(h2_heap_peak >> 10));
+	}
 	pthread_mutex_unlock(&h2_heap_lock);
 	return pointer;
 }

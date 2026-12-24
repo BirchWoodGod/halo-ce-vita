@@ -306,7 +306,8 @@ static BOOL heap_commit(unsigned char *start, unsigned char *end)
 }
 
 #endif
-static struct heap_block *carve(size_t capacity)
+/* (halt: a console's full heap stops the game here; without, NULL) */
+static struct heap_block *carve(size_t capacity, BOOL halt)
 {
 	struct heap_block *block;
 
@@ -321,6 +322,8 @@ static struct heap_block *carve(size_t capacity)
 	if ((size_t)(heap_end - heap_next) < sizeof(*block) + capacity)
 	{
 #ifdef HALO_CONSOLE_WINDOW_LOW
+		if (!halt)
+			return NULL;
 		/* (a console whose heap is smaller than the Xbox 360's: halt here,
 		saying why, rather than leave the game a NULL it takes for a
 		damaged map or a data array's assert much later) */
@@ -413,7 +416,21 @@ int xbox_heap_texture_cache_size_standard(void)
 }
 #endif
 
+static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker);
+
 void *xbox_heap_allocate(size_t size, BOOL zero)
+{
+	return heap_allocate(size, zero, TRUE, __builtin_return_address(0));
+}
+
+/* (port: Halo 2 mode's units' heap on a console, h2_host_compat.c) a block,
+or NULL when the heap has no room for it: never a halt */
+void *xbox_heap_try_allocate(size_t size)
+{
+	return heap_allocate(size, FALSE, FALSE, __builtin_return_address(0));
+}
+
+static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker)
 {
 	struct heap_block *block = NULL;
 	int index = small_class(size ? size : 1);
@@ -430,7 +447,7 @@ void *xbox_heap_allocate(size_t size, BOOL zero)
 			}
 			else
 			{
-				block = carve((size_t)16 << index);
+				block = carve((size_t)16 << index, halt);
 			}
 		}
 		else
@@ -448,7 +465,7 @@ void *xbox_heap_allocate(size_t size, BOOL zero)
 				}
 			}
 			if (!block)
-				block = carve(capacity);
+				block = carve(capacity, halt);
 		}
 	}
 	if (block)
@@ -456,9 +473,22 @@ void *xbox_heap_allocate(size_t size, BOOL zero)
 	pthread_mutex_unlock(&heap_lock);
 	if (!block)
 	{
-		platform_log("Xbox heap exhausted (%lu bytes requested)", (unsigned long)size);
+		if (halt)
+			platform_log("Xbox heap exhausted (%lu bytes requested)", (unsigned long)size);
 		return NULL;
 	}
+#ifdef HALO_CONSOLE_WINDOW_LOW
+	/* (HALO_HEAP_LOG=n: each block of n KB or more, and who asked) */
+	{
+		static long log_from = -1;
+
+		if (log_from < 0)
+			log_from = getenv("HALO_HEAP_LOG") ? atol(getenv("HALO_HEAP_LOG")) * 1024 : 0;
+		if (log_from > 0 && size >= (size_t)log_from)
+			platform_log("Xbox heap: %lu KB for %p (%lu KB carved)", (unsigned long)(size >> 10), asker,
+				(unsigned long)((size_t)(heap_next - (unsigned char *)xbox_pointer(heap_base)) >> 10));
+	}
+#endif
 	if (zero)
 		memset(block + 1, 0, size);
 	return block + 1;
