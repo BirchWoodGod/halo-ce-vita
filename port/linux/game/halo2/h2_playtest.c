@@ -2582,6 +2582,10 @@ static int action_test_buttons(real *rx, real *ry, real *lx, real *ly)
 			}
 			else
 				*rx = tests[k].rx, *ry = tests[k].ry, *lx = tests[k].lx, *ly = tests[k].ly;
+			/* (HALO_H2_PLAY_LOOK_INVERTED=1, a test: asked to look up or down he pushes the stick the other way, as
+			a player who wants the look inverted does - the look training sets the invert from it) */
+			if (k >= 19 && getenv("HALO_H2_PLAY_LOOK_INVERTED") && atoi(getenv("HALO_H2_PLAY_LOOK_INVERTED")))
+				*ry = -*ry;
 			return tests[k].buttons | 0x10000;
 		}
 	}

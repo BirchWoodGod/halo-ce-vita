@@ -844,6 +844,7 @@ static void handle_one_player_input(
 				player->zoom_level);
 		}
 
+		HALO2({ void h2_scripts_look_test_input(real *, real *); /* port: Halo 2's look test (01a): the stick's push noted, the view turned only up or down while it runs (h2_scripts.c; a Halo 2 level only) */ h2_scripts_look_test_input(&input.facing_delta.yaw, &input.facing_delta.pitch); })
 		if (!director_inhibited_facing(local_player_index))
 		{
 			player_control_angle_step_ticks = time_delta_sec * TICKS_PER_SECOND;
