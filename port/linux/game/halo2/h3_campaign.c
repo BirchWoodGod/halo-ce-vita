@@ -1641,6 +1641,13 @@ static void point_resolve(real_point3d const *point, short *cluster_index, long 
 		/* (a point on instanced geometry - an object here: the structure's floor under it) */
 		down.k = -4.0f;
 	}
+	/* (no surface of the level's under it: the navigation's added floor there, an instanced floor's) */
+	{
+		long h3_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point);
+		real_point3d ground;
+
+		*surface_index = h3_nav_actor_ground_surface(point, &ground);
+	}
 }
 
 static void encounter_prepare(short encounter_index)

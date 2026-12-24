@@ -2436,6 +2436,235 @@ boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to
 	return TRUE;
 }
 
+/* ---------- the added floors for the engine's own searches
+
+The engine's actors (a campaign's allies and enemies) search the level's structure itself, from the
+surface they stand on to a firing position's or an order's - the level's own surfaces, which on a Halo 3
+level are often no more than its shell: an actor on an instanced floor stood on nothing walkable, and a
+way across such a floor was never found. Here a search's two ends are put on the added floors (path.c
+asks as a search begins, a destination is given to one already made, or a distance is asked of one): the
+added surface under each end's point, or beside it within a step. Both ends, or neither: when no added
+floor is under an end that is on a walkable surface of the level's own, the search is left on the
+level's own surfaces as before, so no actor is left with a start and a goal that no search joins. The
+level's own flags stay as they are (bipeds.c's standing surfaces are the level's). A point's answer is
+kept (a firing position is asked about again and again). HALO_H3_NAV_ACTORS=0: off. The bots' searches
+have their own copies of the structure and are left alone, as is any search off the game's own thread
+(the bots' helper). */
+
+#define AI_NAV_ACTOR_MEMO 8192
+
+static struct
+{
+	short enabled; /* 0: not read yet; 1 on; -1 off */
+	const struct structure_bsp *structure;
+	long surface_count;
+	struct
+	{
+		real_point3d point;
+		long given;
+		long answer;
+		boolean valid;
+	} memo[AI_NAV_ACTOR_MEMO];
+	/* debug.txt's line */
+	long searches_added;
+	long searches_own;
+	long start_misses;
+	long end_misses;
+	long estimates_added;
+	long bipeds_found;
+	long reported_tick;
+	long reported_total;
+} ai_nav_actor;
+
+static __thread boolean ai_nav_helper_thread_flag;
+
+void ai_nav_helper_thread(void)
+{
+	ai_nav_helper_thread_flag = TRUE;
+}
+
+static boolean ai_nav_actor_surface_added(struct structure_bsp const *structure, long surface_index)
+{
+	byte const *flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+
+	return surface_index >= 0 && surface_index < structure->pathfinding_surfaces.count &&
+		TEST_FLAG(flags[surface_index], AI_NAV_ADDED_FLAG_BIT);
+}
+
+static boolean ai_nav_actor_surface_walkable(struct structure_bsp const *structure, long surface_index)
+{
+	byte const *flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+
+	return surface_index >= 0 && surface_index < structure->pathfinding_surfaces.count &&
+		TEST_FLAG(flags[surface_index], NAV_WALKABLE_BIT);
+}
+
+/* whether the engine's searches are put on the added floors here and now */
+static boolean ai_nav_actor_on(void)
+{
+	if (!ai_nav_actor.enabled)
+	{
+		char const *setting = getenv("HALO_H3_NAV_ACTORS");
+
+		ai_nav_actor.enabled = setting && !atoi(setting) ? -1 : 1;
+	}
+	if (ai_nav_actor.enabled < 0 || ai_nav_helper_thread_flag || !ai_nav_added_ready())
+		return FALSE;
+	if (ai_nav_actor.structure != ai_nav_added.structure || ai_nav_actor.surface_count != ai_nav_added.surface_count)
+	{
+		long index;
+
+		ai_nav_actor.structure = ai_nav_added.structure;
+		ai_nav_actor.surface_count = ai_nav_added.surface_count;
+		for (index = 0; index < AI_NAV_ACTOR_MEMO; index++)
+			ai_nav_actor.memo[index].valid = FALSE;
+	}
+	return TRUE;
+}
+
+/* the added surface for a point given with a surface of the level's own (or none): the one under the
+point, else under a place a step to a side of it; NONE for none */
+static long ai_nav_actor_surface(real_point3d const *point, long surface_index)
+{
+	static real const sides[8][2] = { { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+		{ 0.7f, 0.7f }, { -0.7f, 0.7f }, { 0.7f, -0.7f }, { -0.7f, -0.7f } };
+	unsigned long key;
+	real_point3d from = *point;
+	long answer, ring, side;
+
+	if (ai_nav_actor_surface_added(ai_nav_added.structure, surface_index))
+		return surface_index;
+	key = ((unsigned long)(long)floor(point->x * 16.0f) * 73856093UL ^ (unsigned long)(long)floor(point->y * 16.0f) * 19349663UL ^
+		(unsigned long)(long)floor(point->z * 16.0f) * 83492791UL ^ (unsigned long)surface_index * 2654435761UL) % AI_NAV_ACTOR_MEMO;
+	if (ai_nav_actor.memo[key].valid && ai_nav_actor.memo[key].given == surface_index &&
+		ai_nav_actor.memo[key].point.x == point->x && ai_nav_actor.memo[key].point.y == point->y &&
+		ai_nav_actor.memo[key].point.z == point->z)
+	{
+		return ai_nav_actor.memo[key].answer;
+	}
+	from.z += 0.35f;
+	answer = ai_nav_added_surface(&from, 1.0f, NULL);
+	for (ring = 1; ring <= 2 && answer == NONE; ring++)
+	{
+		for (side = 0; side < 8 && answer == NONE; side++)
+		{
+			from.x = point->x + sides[side][0] * 0.35f * (real)ring;
+			from.y = point->y + sides[side][1] * 0.35f * (real)ring;
+			answer = ai_nav_added_surface(&from, 1.0f, NULL);
+		}
+	}
+	ai_nav_actor.memo[key].point = *point;
+	ai_nav_actor.memo[key].given = surface_index;
+	ai_nav_actor.memo[key].answer = answer;
+	ai_nav_actor.memo[key].valid = TRUE;
+	return answer;
+}
+
+static void ai_nav_actor_report(void)
+{
+	long now = game_time_get();
+	long total = ai_nav_actor.searches_added + ai_nav_actor.searches_own + ai_nav_actor.estimates_added + ai_nav_actor.bipeds_found;
+
+	if (now < ai_nav_actor.reported_tick)
+		ai_nav_actor.reported_tick = now;
+	if (now - ai_nav_actor.reported_tick < 30 * 30 || total == ai_nav_actor.reported_total)
+		return;
+	ai_nav_actor.reported_tick = now;
+	ai_nav_actor.reported_total = total;
+	platform_log("ai nav: actors at tick %ld: searches on the added floors %ld, left on the level's own %ld (no added floor "
+		"under the start %ld, under the goal %ld); distances asked on the added floors %ld; bipeds and firing "
+		"positions given an added surface %ld", now, ai_nav_actor.searches_added, ai_nav_actor.searches_own, ai_nav_actor.start_misses,
+		ai_nav_actor.end_misses, ai_nav_actor.estimates_added, ai_nav_actor.bipeds_found);
+}
+
+/* (path.c: path_state_find as a search begins - begin -, and path_state_destination, whose state may be
+one already searched) */
+void ai_nav_actor_path(struct path_state *state, boolean begin)
+{
+	long start, end, start_added, end_added = NONE;
+
+	if (!state || state->structure != global_structure_bsp_get() || !state->input.start_valid || !ai_nav_actor_on() ||
+		state->structure != ai_nav_added.structure)
+	{
+		return;
+	}
+	start = state->input.start_surface_index;
+	end = state->destination_valid ? state->destination.surface_index : NONE;
+	if (!begin)
+	{
+		/* (a destination given to a search made already: put where the search went) */
+		if (state->node_count > 0 && state->destination_valid && ai_nav_actor_surface_added(state->structure, start) &&
+			!ai_nav_actor_surface_added(state->structure, end))
+		{
+			end_added = ai_nav_actor_surface(&state->destination.point, end);
+			if (end_added != NONE)
+				state->destination.surface_index = end_added;
+			else
+				ai_nav_actor.end_misses++;
+		}
+		return;
+	}
+	start_added = ai_nav_actor_surface(&state->input.start_point, start);
+	if (state->destination_valid)
+		end_added = ai_nav_actor_surface(&state->destination.point, end);
+	if (start_added == NONE)
+	{
+		ai_nav_actor.searches_own++;
+		ai_nav_actor.start_misses++;
+	}
+	else if (state->destination_valid && end_added == NONE && ai_nav_actor_surface_walkable(state->structure, end) &&
+		ai_nav_actor_surface_walkable(state->structure, start) && !ai_nav_actor_surface_added(state->structure, start))
+	{
+		/* (the goal on a floor of the level's own with no added one under it: as before) */
+		ai_nav_actor.searches_own++;
+		ai_nav_actor.end_misses++;
+	}
+	else
+	{
+		state->input.start_surface_index = start_added;
+		if (end_added != NONE)
+			state->destination.surface_index = end_added;
+		ai_nav_actor.searches_added++;
+	}
+	ai_nav_actor_report();
+}
+
+/* (path.c: path_state_estimated_distance) the surface a distance is asked to, where the search went */
+long ai_nav_actor_path_end(struct path_state const *state, real_point3d const *point, long surface_index)
+{
+	long added;
+
+	if (!state || !point || state->structure != global_structure_bsp_get() || !ai_nav_actor_on() ||
+		state->structure != ai_nav_added.structure || !ai_nav_actor_surface_added(state->structure, state->input.start_surface_index) ||
+		ai_nav_actor_surface_added(state->structure, surface_index))
+	{
+		return surface_index;
+	}
+	added = ai_nav_actor_surface(point, surface_index);
+	if (added == NONE)
+		return surface_index;
+	ai_nav_actor.estimates_added++;
+	return added;
+}
+
+/* (bipeds.c, and a firing position made ready: a biped or a point with no surface of the level's under
+it - on an instanced floor) the added surface under it and the point on it; NONE for none */
+long ai_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point)
+{
+	real_point3d from = *origin, ground;
+	long added;
+
+	if (!ai_nav_actor_on())
+		return NONE;
+	from.z += 0.4f;
+	added = ai_nav_added_surface(&from, 2.4f, &ground);
+	if (added == NONE)
+		return NONE;
+	*point = ground;
+	ai_nav_actor.bipeds_found++;
+	return added;
+}
+
 /* ---------- the walkable copy: public code */
 
 void ai_nav_set_release(void (*release)(void))

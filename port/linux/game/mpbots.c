@@ -3652,6 +3652,7 @@ static void mpbots_search_run(struct mpbots_search *search)
 static void *mpbots_helper_main(void *argument)
 {
 	(void)argument;
+	ai_nav_helper_thread();
 	for (;;)
 	{
 		long index;

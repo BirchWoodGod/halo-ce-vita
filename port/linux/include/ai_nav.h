@@ -127,6 +127,17 @@ long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *gr
 foot) by what it lacks of the margin; TRUE when moved */
 boolean ai_nav_added_edge_margin(real_point3d *point, real margin);
 boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to);
+/* The engine's own searches (its actors') on a level with added floors: a
+search's start and goal put on the added floors where they are over both
+(path.c, as a search begins - begin - and as a goal is given to one made);
+the surface a distance is asked to, likewise; and the added surface under a
+biped that stands on none of the level's own (NONE for none). A thread that
+searches for itself (the bots' helper) says so once and is left alone. */
+struct path_state;
+void ai_nav_actor_path(struct path_state *state, boolean begin);
+long ai_nav_actor_path_end(struct path_state const *state, real_point3d const *point, long surface_index);
+long ai_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point);
+void ai_nav_helper_thread(void);
 
 /* the level's surface under a point, and the ground there (NONE: none
 within a few units) */
