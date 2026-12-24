@@ -2434,7 +2434,11 @@ int halo2_mode_menu_scene(void)
 #endif
 }
 
-int halo2_mode_menu_draw(void)
+/* whether the last view's HUD was a Halo 2 or Halo 3 menu (its pause, its
+front end) drawn in its place: halo2_mode_menu_over_hud */
+static int menu_over_hud;
+
+static int menu_draw(void)
 {
 #ifdef HALO_HALO2
 	int h3_menu_draw(void);
@@ -2452,6 +2456,21 @@ int halo2_mode_menu_draw(void)
 #else
 	return 0;
 #endif
+}
+
+int halo2_mode_menu_draw(void)
+{
+	menu_over_hud = menu_draw();
+	return menu_over_hud;
+}
+
+/* (hud.c, the name of the player under the reticle, drawn after the HUD by
+game_engine.c) whether the view's HUD was a menu drawn in its place: the
+name then not drawn over it (Halo 1's pause screen is drawn after the HUD
+and the names, over them) */
+int halo2_mode_menu_over_hud(void)
+{
+	return menu_over_hud;
 }
 
 int halo2_mode_menu_lobby_shown(void)
