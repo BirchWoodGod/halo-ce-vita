@@ -43,7 +43,9 @@ English's, else the first. Every file in it, and in any folders inside it,
 is written to <destination>/assets_halo/maps.partial, which becomes
 <destination>/assets_halo/maps (in place of an empty maps folder) once all
 of them are there, so an interrupted copy never leaves maps/ui.map behind
-and the next start asks again.
+and the next start asks again. A maps.partial from an earlier copy is
+removed first (a link there taken away, never followed), and a copy that
+fails removes its own.
 
 The disc's bink folder holds the movies (intro.bik, credits.bik, attract1.bik
 to attract3.bik, and one more of each per language on some discs). Each .bik
@@ -229,14 +231,44 @@ static unsigned char *read_table(struct xiso_image *image, unsigned int sector, 
 	return table;
 }
 
+/* whether a name, before its first '.', is one of Windows's device names
+(CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9), whatever the case: Windows
+opens the device for it, with or without an extension */
+static int name_is_device(const char *name)
+{
+	static const char *const devices[] = { "con", "prn", "aux", "nul" };
+	char base[5];
+	size_t length = strcspn(name, ".");
+	size_t index;
+
+	if (length < 3 || length > 4)
+		return 0;
+	for (index = 0; index < length; index++)
+		base[index] = name[index] >= 'A' && name[index] <= 'Z' ? (char)(name[index] - 'A' + 'a') : name[index];
+	base[length] = 0;
+	if (length == 3)
+	{
+		for (index = 0; index < sizeof(devices) / sizeof(*devices); index++)
+		{
+			if (!strcmp(base, devices[index]))
+				return 1;
+		}
+		return 0;
+	}
+	return (!strncmp(base, "com", 3) || !strncmp(base, "lpt", 3)) && base[3] >= '1' && base[3] <= '9';
+}
+
 /* whether a name is one to write as a file or folder name: no path, no "."
 or "..", and only printable ASCII that every desktop file system takes as
-a plain name (a disc's maps folder holds .map files and loading.tga) */
+a plain name (a disc's maps folder holds .map files and loading.tga): not
+a Windows device name, nor one ending in a '.' or a space, which Windows
+drops (on every build: no disc has one) */
 static int name_is_plain(const char *name)
 {
 	const char *at;
+	size_t length = strlen(name);
 
-	if (!*name || !strcmp(name, ".") || !strcmp(name, ".."))
+	if (!length || name[length - 1] == '.' || name[length - 1] == ' ' || name_is_device(name))
 		return 0;
 	for (at = name; *at; at++)
 	{
@@ -546,6 +578,69 @@ int xiso_is_image(const char *image_path)
 	return result;
 }
 
+/* removes path, and for a folder everything in it: a link (or on Windows a
+junction) is taken away, never followed, so what it reaches is left as it
+is. Folders deeper than a disc's are left, and their folder's rmdir fails */
+static void remove_tree(const char *path, int depth)
+{
+	struct posix_file_information information;
+	char name[256];
+	char child[MAXIMUM_PATH * 2];
+	void *folder;
+
+	if (posix_is_link(path))
+	{
+		posix_remove_link(path);
+		return;
+	}
+	if (posix_stat(path, &information) != 0)
+		return;
+	if (!(information.flags & _posix_file_is_directory))
+	{
+		unlink(path);
+		return;
+	}
+	if (depth <= MAXIMUM_FOLDER_DEPTH && (folder = posix_directory_open(path)) != NULL)
+	{
+		while (posix_directory_next(folder, name, sizeof(name)))
+		{
+			if (snprintf(child, sizeof(child), "%s/%s", path, name) < (int)sizeof(child))
+				remove_tree(child, depth + 1);
+		}
+		posix_directory_close(folder);
+	}
+	rmdir(path);
+}
+
+/* makes the copy's <folder>.partial new and empty. One left by an earlier
+copy that stopped is removed first, so its files never end up in the
+folder; one that is a link is taken away, not followed. 0, with the
+player's reason, if it cannot be made */
+static int partial_begin(struct xiso_image *image, const char *partial)
+{
+	struct posix_file_information information;
+
+	if (posix_is_link(partial) || posix_stat(partial, &information) == 0)
+	{
+		platform_log("the disc image: removing %s, left by an earlier copy", partial);
+		remove_tree(partial, 0);
+	}
+	if (posix_make_directory(partial) != 0)
+	{
+		platform_log("the disc image: could not make %s", partial);
+		return fail(image, "Could not make %s. Move it aside, then try again.", partial);
+	}
+	return 1;
+}
+
+/* a copy that failed after partial_begin: its files taken away, so they
+neither fill the disk nor count against the next try's free space */
+static void partial_abandon(const char *partial)
+{
+	platform_log("the disc image: the copy stopped; removing %s", partial);
+	remove_tree(partial, 0);
+}
+
 int xiso_extract_maps(const char *image_path, const char *destination, xiso_progress_proc progress, void *context,
 	char *error, int error_size)
 {
@@ -559,6 +654,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	unsigned long long total = 0, done = 0;
 	char partial[MAXIMUM_PATH], final[MAXIMUM_PATH], path[MAXIMUM_PATH * 2];
 	int has_ui = 0;
+	int made_partial = 0;
 	int result = 0;
 	int index;
 
@@ -622,8 +718,14 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	/* (the Xbox maps' folder: assets_halo/maps, game_assets.h; made empty
 	first, with assets_halo, and the copy put in its place) */
 	platform_assets_folder_make(destination, "maps", final, sizeof(final));
-	snprintf(partial, sizeof(partial), "%s.partial", final);
-	posix_make_directory(partial);
+	if (snprintf(partial, sizeof(partial), "%s.partial", final) >= (int)sizeof(partial))
+	{
+		fail(&image, "Could not make the maps folder.%s", NULL);
+		goto done;
+	}
+	if (!partial_begin(&image, partial))
+		goto done;
+	made_partial = 1;
 	for (index = 0; index < files.count; index++)
 	{
 		const struct xiso_entry *entry = &files.entries[index];
@@ -670,6 +772,8 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 
 done:
+	if (made_partial && !result)
+		partial_abandon(partial);
 	close(image.descriptor);
 	free(movies.entries);
 	free(root.entries);
@@ -802,6 +906,26 @@ static int folder_has_files(const char *path)
 	return found;
 }
 
+/* the folder a path is in, for its drive's free space: split at its last
+'/' or '\', keeping a root ("/", or "C:\" of "C:\x"); "." for a bare name */
+static void parent_folder(const char *path, char *parent, size_t size)
+{
+	char *at, *slash = NULL;
+
+	snprintf(parent, size, "%s", path);
+	for (at = parent; *at; at++)
+	{
+		if (*at == '/' || *at == '\\')
+			slash = at;
+	}
+	if (!slash)
+		snprintf(parent, size, ".");
+	else if (slash == parent || (slash == parent + 2 && parent[1] == ':'))
+		slash[1] = 0;
+	else
+		*slash = 0;
+}
+
 int xiso_copy_folder(const char *image_path, const char *folder, const char *destination,
 	xiso_progress_proc progress, void *context, char *error, int error_size)
 {
@@ -814,7 +938,7 @@ int xiso_copy_folder(const char *image_path, const char *folder, const char *des
 	unsigned long long total = 0, done = 0, image_size, end;
 	char partial[MAXIMUM_PATH], parent[MAXIMUM_PATH], path[MAXIMUM_PATH * 2];
 	posix_ulong free_low, free_high, total_low, total_high, low, high;
-	char *slash;
+	int made_partial = 0;
 	int result = 0;
 	int index;
 
@@ -872,17 +996,24 @@ int xiso_copy_folder(const char *image_path, const char *folder, const char *des
 	}
 
 	/* (room for it all, on the drive the folder goes on) */
-	snprintf(parent, sizeof(parent), "%s", destination);
-	slash = strrchr(parent, '/');
-	if (slash && slash != parent)
-		*slash = 0;
-	if (posix_disk_space(parent, &free_low, &free_high, &total_low, &total_high) == 0 &&
-		(((unsigned long long)free_high << 32) | free_low) < total + (64ull << 20))
+	parent_folder(destination, parent, sizeof(parent));
+	if (posix_disk_space(parent, &free_low, &free_high, &total_low, &total_high) == 0)
 	{
-		platform_log("the disc image: %llu MB to copy, %llu MB free", total >> 20,
-			(((unsigned long long)free_high << 32) | free_low) >> 20);
-		snprintf(error, (size_t)error_size, "There isn't room: this needs %llu MB free.",
-			(total >> 20) + 64);
+		if ((((unsigned long long)free_high << 32) | free_low) < total + (64ull << 20))
+		{
+			platform_log("the disc image: %llu MB to copy, %llu MB free", total >> 20,
+				(((unsigned long long)free_high << 32) | free_low) >> 20);
+			snprintf(error, (size_t)error_size, "There isn't room: this needs %llu MB free.",
+				(total >> 20) + 64);
+			goto done;
+		}
+	}
+	else if (total > image_size)
+	{
+		/* (no free space to go by: files more than the image holds are
+		entries over one another, which would fill the disk) */
+		platform_log("the disc image: %llu MB to copy from a %llu MB image", total >> 20, image_size >> 20);
+		fail(&image, "The disc image's %s folder is damaged.", folder);
 		goto done;
 	}
 
@@ -891,7 +1022,9 @@ int xiso_copy_folder(const char *image_path, const char *folder, const char *des
 		fail(&image, "Could not make %s.", destination);
 		goto done;
 	}
-	posix_make_directory(partial);
+	if (!partial_begin(&image, partial))
+		goto done;
+	made_partial = 1;
 	for (index = 0; index < files.count; index++)
 	{
 		const struct xiso_entry *entry = &files.entries[index];
@@ -916,6 +1049,8 @@ int xiso_copy_folder(const char *image_path, const char *folder, const char *des
 	result = 1;
 
 done:
+	if (made_partial && !result)
+		partial_abandon(partial);
 	close(image.descriptor);
 	free(root.entries);
 	free(files.entries);
