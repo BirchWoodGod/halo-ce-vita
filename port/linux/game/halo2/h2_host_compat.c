@@ -542,7 +542,7 @@ memory (port/linux/src/xbox_heap.c), which never gives a freed block's
 pages to another size nor joins two freed blocks: a buffer grown a quarter
 at a time left every size it passed through behind. So the first chunk is
 most of what the game's heap has left when the mode starts
-(HALO_H2_HEAP_MB, 76 by default; less, 8 MB at a time, if there is not that
+(HALO_H2_HEAP_MB, 96 by default; less, 8 MB at a time, if there is not that
 much), the later ones 8 MB; a block no chunk has room for is the game's
 heap's own. What that has no room for is the C library's, outside the
 window */
@@ -926,7 +926,9 @@ static int h2_heap_grow(void)
 	if (!h2_heap_chunk_count)
 	{
 		char const *setting = getenv("HALO_H2_HEAP_MB");
-		long megabytes = setting ? atol(setting) : 76;
+		/* (96 MB of the Vita's 128 MB game heap: 5 MB of it is the game's at
+		start-up, and a level's own load after the make takes up to 20 MB) */
+		long megabytes = setting ? atol(setting) : 96;
 
 		for (; megabytes > 8 && !chunk; megabytes -= 8)
 		{

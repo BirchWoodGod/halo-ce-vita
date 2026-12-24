@@ -13757,10 +13757,13 @@ H3_ALIGN static unsigned char *kept_alloc(unsigned long size)
 	unsigned char *at;
 	long i;
 
-#if !H2_BUILD_HEAP
+#if !H2_BUILD_HEAP && !(defined(HALO_VITA) && defined(HALO_WINDOW_TRANSLATED))
 	if (!getenv("HALO_H3_KEPT_BLOCKS") || !atoi(getenv("HALO_H3_KEPT_BLOCKS")))
 		return NULL;
 #else
+	/* (on by default where the build has a heap of its own, and on the Vita
+	whose Xbox addresses are a window: what the level keeps to be read as its
+	file leaves the window's heap to what the game points at) */
 	if (getenv("HALO_H3_KEPT_BLOCKS") && !atoi(getenv("HALO_H3_KEPT_BLOCKS")))
 		return NULL;
 #endif
