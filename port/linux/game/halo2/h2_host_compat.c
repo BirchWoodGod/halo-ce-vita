@@ -566,6 +566,69 @@ static size_t h2_heap_chunk_sizes[H2_HEAP_CHUNKS_MAXIMUM];
 static int h2_heap_chunk_count;
 static size_t h2_heap_in_use, h2_heap_peak, h2_heap_large_in_use;
 
+#ifdef HALO_VITA
+/* ---------- the Vita: a block of 1 MB or more the window has no room for
+is a memory block of its own, of video memory (CDRAM, which the game leaves
+tens of MB of), else of the contiguous pool, else of user RAM - outside the
+window, as the C library's on the other builds: scratch the level's make
+decodes into (a 2048 x 2048 source is 16 MB), given back to the system when
+freed. A pointer to one has no Xbox address (xbox_address halts, saying so) */
+void *vita_host_block_alloc(const char *name, unsigned long size, int *uid);
+void vita_host_block_free(int uid);
+void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *uid);
+void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid);
+
+enum { H2_HEAP_OUTSIDE_MAXIMUM = 64, H2_HEAP_OUTSIDE_MINIMUM = 1024 * 1024 };
+static struct
+{
+	void *base;
+	size_t size;
+	int uid;
+} h2_heap_outside[H2_HEAP_OUTSIDE_MAXIMUM];
+static size_t h2_heap_outside_in_use, h2_heap_outside_peak;
+
+/* (the lock held) */
+static int h2_heap_outside_find(void const *pointer)
+{
+	int k;
+
+	for (k = 0; k < H2_HEAP_OUTSIDE_MAXIMUM; k++)
+		if (h2_heap_outside[k].base && h2_heap_outside[k].base == pointer)
+			return k;
+	return -1;
+}
+
+static void *h2_heap_outside_take(size_t size)
+{
+	void *base = NULL;
+	int uid = -1, k;
+
+	if (size < H2_HEAP_OUTSIDE_MINIMUM)
+		return NULL;
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; k < H2_HEAP_OUTSIDE_MAXIMUM && h2_heap_outside[k].base; k++)
+		;
+	if (k < H2_HEAP_OUTSIDE_MAXIMUM &&
+		((base = vita_host_cdram_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
+		(base = vita_host_phycont_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
+		(base = vita_host_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL))
+	{
+		h2_heap_outside[k].base = base;
+		h2_heap_outside[k].size = size;
+		h2_heap_outside[k].uid = uid;
+		h2_heap_outside_in_use += size;
+		if (h2_heap_outside_in_use > h2_heap_outside_peak)
+		{
+			h2_heap_outside_peak = h2_heap_outside_in_use;
+			platform_log("halo2: the heap's blocks outside the window: %lu KB (the last %lu KB)",
+				(unsigned long)(h2_heap_outside_peak >> 10), (unsigned long)(size >> 10));
+		}
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	return base;
+}
+#endif
+
 static int h2_heap_in_window(void const *pointer)
 {
 	unsigned int address = (unsigned int)(uintptr_t)pointer - xbox_address_space_base;
@@ -680,6 +743,9 @@ void *h2_heap_malloc(size_t size)
 				"32-bit field cannot hold", (unsigned long)((h2_heap_in_use + h2_heap_large_in_use) >> 10),
 				(unsigned long)(size >> 10));
 		}
+#ifdef HALO_VITA
+		if (!(pointer = h2_heap_outside_take(size)))
+#endif
 		pointer = malloc(size);
 	}
 	return pointer;
@@ -715,6 +781,17 @@ static int h2_heap_kind(void *pointer, size_t *had)
 		*had = xbox_heap_capacity(pointer);
 		return 2;
 	}
+#ifdef HALO_VITA
+	{
+		int k = h2_heap_outside_find(pointer);
+
+		if (k >= 0)
+		{
+			*had = h2_heap_outside[k].size;
+			return 3;
+		}
+	}
+#endif
 	*had = 0;
 	return 0;
 }
@@ -737,6 +814,16 @@ void h2_heap_free(void *pointer)
 	{
 		h2_heap_large_in_use -= had < h2_heap_large_in_use ? had : h2_heap_large_in_use;
 	}
+#ifdef HALO_VITA
+	else if (kind == 3)
+	{
+		int k = h2_heap_outside_find(pointer);
+
+		vita_host_block_free(h2_heap_outside[k].uid);
+		h2_heap_outside[k].base = NULL;
+		h2_heap_outside_in_use -= had;
+	}
+#endif
 	pthread_mutex_unlock(&h2_heap_lock);
 	if (kind == 2)
 		xbox_heap_free(pointer);

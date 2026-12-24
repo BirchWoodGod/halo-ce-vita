@@ -2087,6 +2087,13 @@ calls, here so that a build without the navigation module still links. */
 #endif
 struct path_state;
 
+#if !(defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL))
+/* (a build this file's game headers are not read in: no count) */
+#include "math/real_math.h"
+static void h3_nav_actor_moves(void)
+{
+}
+#else
 /* (debug: HALO_H3_ACTOR_MOVES=1) how far the living actors' bipeds moved in the last five seconds, by team:
 tells a level whose actors stand still (no way found on its floors) from one whose actors walk */
 static void h3_nav_actor_moves(void)
@@ -2137,6 +2144,7 @@ static void h3_nav_actor_moves(void)
 	}
 	last_tick = now;
 }
+#endif
 
 void h3_nav_actor_path(struct path_state *state, boolean begin)
 {

@@ -56,6 +56,7 @@ boolean h3_font_ready(void) { return FALSE; }
 void h3_font_discard(void) {}
 void h3_font_transform(float const *matrix) { (void)matrix; }
 float h3_font_measure(short font_id, wchar_t const *text, long count) { (void)font_id; (void)text; (void)count; return 0.0f; }
+boolean h3_font_has(short font_id, wchar_t character) { (void)font_id; (void)character; return FALSE; }
 short h3_font_ascent(short font_id) { (void)font_id; return 0; }
 short h3_font_descent(short font_id) { (void)font_id; return 0; }
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
