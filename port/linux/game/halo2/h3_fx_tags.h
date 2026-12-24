@@ -151,6 +151,7 @@ struct h3fxt_function
 	float color[4][3];                      /* (r g b, 0..1) */
 	float constant;                         /* (the property's word at 0x18) */
 	unsigned long size;                     /* (its data's bytes as stored) */
+	boolean little;                         /* (MCC's map: its words little-endian as stored - h3fxt_curve's little) */
 	long word_count;
 	float words[H3FXT_FUNCTION_WORDS];      /* (from 0x20) */
 };
@@ -189,7 +190,9 @@ enum
 void h3fxt_function_read(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f);
 
 /* a type 8 curve's (its words at s: a segment count, then each segment a
-kind - a byte, the word's top as the 360 stores it, else its bottom (MCC) -,
+kind - a byte, its word's first: the word's top on a 360 map (its words made
+the host's), its bottom on MCC's (little: its words as stored), whose other
+three bytes are padding, 0xCD in MCC's files -,
 its end x, then by kind: 4 a line's two coefficients, 7 a cubic's four of
 x (x^3 first), 10 a cubic's four of the segment's own 0..1, its start x, its
 width and a word not read) value at x: the first segment whose end is past
@@ -204,7 +207,7 @@ enum
 	H3FXT_CURVE_SHORT,          /* (its words end inside it) */
 	H3FXT_CURVE_KIND            /* (a kind not 4, 7, 10) */
 };
-float h3fxt_curve(float const *s, long words, float x, long *used, float *split, long *segments, int *status);
+float h3fxt_curve(float const *s, long words, boolean little, float x, long *used, float *split, long *segments, int *status);
 
 /* a function's 0..1 (its fraction from its least to its most), its value
 and its colour (r g b), at its inputs (input_count of them, the user's

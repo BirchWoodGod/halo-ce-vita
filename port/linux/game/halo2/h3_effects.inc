@@ -252,10 +252,10 @@ H2_ALIGN static short h3fx_input(unsigned char input)
 /* a type 8 curve's value at x (h3_fx_tags.c's h3fxt_curve: the first
 segment's end in *split, 1 when one; the words it takes in *used and its
 segment count): a bad one 1 (an unknown kind counted), its words all used */
-H2_ALIGN static float h3fx_segments_value(float const *s, long words, float x, long *used, float *split, long *segments)
+H2_ALIGN static float h3fx_segments_value(float const *s, long words, boolean little, float x, long *used, float *split, long *segments)
 {
 	int status;
-	float value = h3fxt_curve(s, words, x, used, split, segments, &status);
+	float value = h3fxt_curve(s, words, little, x, used, split, segments, &status);
 
 	if (status == H3FXT_CURVE_KIND)
 		h3fx.function_types[15]++;
@@ -322,14 +322,14 @@ H2_ALIGN static void h3fx_function_made(struct h3fxt_function const *g, struct h
 				long q;
 				float keys[4];
 
-				h3fx_segments_value(t, left, 0.0f, &used, &split, &segments);
+				h3fx_segments_value(t, left, g->little, 0.0f, &used, &split, &segments);
 				if (split <= 0.02f || split >= 0.98f)
 					split = 1.0f / 3.0f;
 				keys[0] = 0.0f, keys[1] = split, keys[2] = split + 0.5f * (1.0f - split), keys[3] = 1.0f;
 				for (q = 0; q < 4; q++)
 				{
 					f->data[20 * c + 2 * q] = keys[q];
-					f->data[20 * c + 2 * q + 1] = h3fx_segments_value(t, left, keys[q], &used, &split, &segments);
+					f->data[20 * c + 2 * q + 1] = h3fx_segments_value(t, left, g->little, keys[q], &used, &split, &segments);
 				}
 				t += used, left -= used;
 			}
