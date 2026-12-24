@@ -913,6 +913,7 @@ corner) and the HUD's scale: Halo 2's 640x480 layout over the screen's
 height, its corners a small margin in from the screen's (Halo 2's own,
 narrower than this engine's title-safe one) */
 double config_real(const char *name);
+int config_default(const char *name, char *text, size_t size);
 extern volatile unsigned long halo_settings_generation;
 
 /* the player's HUD size (display.hud_scale, HALO_HUD_SCALE: 1 Halo 2's own,
@@ -925,9 +926,13 @@ static real h2_hud_user_scale(void)
 	if (value < 0.0f || settings_seen != halo_settings_generation)
 	{
 		char const *setting = getenv("HALO_HUD_SCALE");
+		char known[16];
 
 		settings_seen = halo_settings_generation;
-		value = setting && *setting ? (real)atof(setting) : (real)config_real("display.hud_scale");
+		/* (the setting asked only where the game has it: the log said "no
+		such setting" each time otherwise, a server's too) */
+		value = setting && *setting ? (real)atof(setting) :
+			config_default("display.hud_scale", known, sizeof(known)) ? (real)config_real("display.hud_scale") : 1.0f;
 		if (!(value >= 0.5f && value <= 2.0f))
 			value = 1.0f;
 	}

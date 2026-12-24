@@ -353,6 +353,10 @@ then twice as long each time, up to 5 minutes.
 `null` if it told none. A bot (`mpbots.dedicated`, `HALO_MPBOTS_DEDICATED=true`) has
 `"bot": true`; `/v1/status`'s `players` counts people alone, with
 `"bots": <n>` beside it while bots are in.
+`game` is the game the server plays (`halo`, `halo2`, `halo3`, or
+`shadowrun`), and `files` its set of files (`mcc`, `xbox` or `xbox360`),
+`null` for Halo. `playlist_title` is `HALO_DEDICATED_PLAYLIST_TITLE`, or
+`null`.
 
 ### A token for each admin
 

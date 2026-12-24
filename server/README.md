@@ -80,6 +80,8 @@ itself), and its saves in `~/.local/share/chupathingyce` unless
 
 New to hosting? [Run your own server: quick start](docs/quickstart.md) is four
 steps: start it, send commands, set a welcome, make yourself a moderator.
+For Halo 2 and Halo 3, see
+[Halo 2 and Halo 3 servers](docs/quickstart.md#halo-2-and-halo-3-servers).
 [Host a server](docs/hosting.md) is the short path, from
 maps to moderators. To keep a server running all the time, with restarts and several servers on
 one machine, use [Docker or systemd](docs/docker.md). Each release has a

@@ -48,6 +48,15 @@ int halo_linux_mouse_aiming(short gamepad_index)
 	return FALSE;
 }
 
+#ifdef HALO_HALO2
+/* (Halo 3's loading screen's date egg asks whether both sticks are clicked
+in, xinput_sdl.c's on the game: no one is at a server's controllers) */
+int halo_stick_clicks_held(void)
+{
+	return FALSE;
+}
+#endif
+
 /* the debug camera's mouse and keyboard (director.c): none */
 int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up, int *down, int *switch_key,
 	float *wheel)
