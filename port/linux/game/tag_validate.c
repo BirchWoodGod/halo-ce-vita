@@ -2190,7 +2190,24 @@ boolean tag_validate_other_tags(
 	long file_length,
 	char const *map_name)
 {
-	struct tag_validate_kept_state *kept = tag_validate_kept;
+	if (!tag_validate_kept)
+	{
+		error(_error_silent, "the map '%s''s tags cannot be checked: no room for the loaded map's check (%lu KB)",
+			map_name, (unsigned long)(sizeof(*tag_validate_kept) >> 10));
+		return FALSE;
+	}
+	return tag_validate_other_tags_layout(tag_validate_mode_layout(), tag_header, tag_data_size, file_length, map_name);
+}
+
+boolean tag_validate_other_tags_layout(
+	struct tag_schema_layout const *layout,
+	void *tag_header,
+	long tag_data_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the room tag_validate_other_tags_room made, or this check's own) */
+	struct tag_validate_kept_state *kept = tag_validate_kept ? tag_validate_kept : malloc(sizeof(*kept));
 	boolean valid;
 
 	if (!kept)
@@ -2211,8 +2228,7 @@ boolean tag_validate_other_tags(
 	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
-	valid = tag_validate_tags_layout(tag_validate_mode_layout(),
-		tag_header, tag_data_size, file_length, map_name);
+	valid = tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
 	tag_validate_globals = kept->globals;
 	memcpy(tag_validate_shared_tags, kept->shared_tags, sizeof(kept->shared_tags));
 	memcpy(tag_validate_shared_bsp, kept->shared_bsp, sizeof(kept->shared_bsp));
@@ -2225,6 +2241,8 @@ boolean tag_validate_other_tags(
 	memcpy(tag_validate_claims, kept->claims, sizeof(kept->claims));
 	memcpy(tag_validate_shared_roots, kept->shared_roots, sizeof(kept->shared_roots));
 	tag_validate_copies = kept->copies;
+	if (kept != tag_validate_kept)
+		free(kept);
 	return valid;
 }
 #endif

@@ -78,16 +78,20 @@ game_assets.h's GAME_ASSETS_SHOWN_XBOX). Halo 3 mode needs no ui.map:
 without it its main menu's map is bloodgulch.map or one of Halo 3's own
 levels, halo2_mode.c's halo3_mode_without_ui_map */
 #define HALO2_FILES_KIT_MAP "bloodgulch.map"
-#define HALO2_FILES_KIT_NEEDED(folder) "Halo 2 needs bloodgulch.map from your Halo Xbox maps, in " folder "."
-#define HALO3_FILES_HALO_NEEDED(folder) "Halo 3 needs bloodgulch.map from your Halo Xbox maps, in " folder "."
+#define HALO2_FILES_KIT_NEEDED(folder) "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in " folder \
+	", or Custom Edition's, or MCC's."
+#define HALO3_FILES_HALO_NEEDED(folder) "Halo 3 needs Halo's bloodgulch.map: from your Xbox maps in " folder \
+	", or Custom Edition's, or MCC's."
 
 /* MCC's own install folder (the one holding halo1, halo2 ...) in a Steam
 library: 1 and the path, or 0 with none. Looked for once a run. */
 int halo2_files_mcc_install(char *path, unsigned long size);
 
 /* whether a map the kit can be made from is here: bloodgulch.map in the
-Xbox maps folder (this build makes the kit from the Xbox map alone: its
-Custom Edition and MCC reader, scene_pack_ce, is not in it) */
+Xbox maps folder, else Custom Edition's in its maps folder, else MCC's own
+Halo 1 map (the data root's mcc folder or MCC's install), each checked by
+its header as kit_open takes it (Custom Edition's and MCC's through the
+kit reader, scene_pack_ce.c) */
 int halo2_files_kit_source(void);
 
 /* Halo 3's the same way (Halo 3 mode, the halo3 id): the data root's

@@ -705,9 +705,9 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder);
 }
 
-/* mcc\... (the Halo content folder Halo 2 mode's kit looks in for MCC's own
-bloodgulch.map, h2_level.c) where the data root has no mcc folder: MCC's
-install in the player's Steam library, read in place. Halo 2 mode only */
+/* mcc\... (the Halo content folder Halo 2 and Halo 3 modes' kit looks in for
+MCC's own bloodgulch.map, h2_level.c) where the data root has no mcc folder:
+MCC's install in the player's Steam library, read in place. Those modes only */
 static void translate_mcc_install(const char *cursor, char *resolved, unsigned long size, const char **rest)
 {
 	const char *pack = config_string("game.pack_menus");
@@ -715,7 +715,7 @@ static void translate_mcc_install(const char *cursor, char *resolved, unsigned l
 
 	while (*cursor == '\\' || *cursor == '/')
 		cursor++;
-	if (halo2_files_pick(pack, NULL) != 2)
+	if (!pack || !halo2_files_pick(pack, NULL))
 		return;
 	if (strncasecmp(cursor, "mcc", 3) || (cursor[3] && cursor[3] != '\\' && cursor[3] != '/'))
 		return;

@@ -75,6 +75,10 @@ with the check as they load.
 #include "content_map_header.h"
 #include "../../port/third_party/zlib/zlib_prefixed.h"
 #include "map_kind.h"
+#ifdef HALO_HALO2
+#include "ce_map_tags.h"
+#include <pthread.h>
+#endif
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -162,6 +166,8 @@ enum
 	CE_HALO_CE_OPENSAUCE_MAXIMUM_TAG_COUNT = 7680,
 	CE_HEADER_NAME_OFFSET = 0x20,
 	CE_HEADER_NAME_SIZE = 0x20,
+	/* (the checksum its tools wrote in its header: c20's map file header) */
+	CE_HEADER_CHECKSUM_OFFSET = 0x64,
 };
 
 /* ---------- structures */
@@ -271,6 +277,21 @@ static boolean ce_checked_stale;
 static boolean ce_load_changed;
 
 long ce_map_cache_version = CE_CACHE_VERSION_CUSTOM_EDITION;
+
+#ifdef HALO_HALO2
+/* where the check keeps its image of the tag cache for ce_map_tags_read
+(ce_map_tags.h); NULL when the game checks a map to open it */
+static struct ce_map_tags *ce_kept_tags;
+/* one check at a time: the game's (to open a map, on its thread) and the
+kit reader's (on its builder's), which share the check's state */
+static pthread_mutex_t ce_check_lock = PTHREAD_MUTEX_INITIALIZER;
+/* (a check for ce_map_tags_read: of no map the game opens, off its
+thread - so it tells the game nothing: no survey, no console, no mod data
+set or note for the map it has open; only the log) */
+#define CE_KEEPING() (ce_kept_tags != NULL)
+#else
+#define CE_KEEPING() FALSE
+#endif
 
 /* ---------- private code */
 
@@ -903,6 +924,24 @@ static boolean ce_map_check_tags(
 
 done:
 	ce_tags_guard_end();
+#ifdef HALO_HALO2
+	/* (ce_map_tags_read's: the image as checked, given to the reader) */
+	if (valid && ce_kept_tags && image.data)
+	{
+		ce_kept_tags->data = image.data;
+		ce_kept_tags->base = image.base;
+		ce_kept_tags->size = image.size;
+		ce_kept_tags->tags_size = tag_data_size + ce_checking_digests.tags_tail;
+		ce_kept_tags->tag_instances = header.tag_instances;
+		ce_kept_tags->scenario_tag_index = header.scenario_tag_index;
+		ce_kept_tags->checksum = header.checksum;
+		ce_kept_tags->tag_count = (int32_t)header.tag_count;
+		ce_kept_tags->model_data_file_offset = header.model_data_file_offset;
+		ce_kept_tags->model_data_size = header.model_data_size;
+		ce_kept_tags->vertex_data_size = header.vertex_data_size;
+		image.data = NULL;
+	}
+#endif
 	ce_model_data_end(&models);
 	if (model_data)
 		free(model_data);
@@ -1410,7 +1449,11 @@ static void ce_map_note_limits(
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),
 checked as above before it is opened: FALSE, with the reason logged and shown,
 if it is refused */
+#ifdef HALO_HALO2
+static boolean ce_map_check_one(
+#else
 boolean ce_map_check(
+#endif
 	HANDLE file,
 	char const *map_name,
 	long file_length,
@@ -1438,7 +1481,7 @@ boolean ce_map_check(
 	memset(&ce_checking_digests, 0, sizeof(ce_checking_digests));
 	/* (an OpenSauce map's survey, logged before the checks: nothing for
 	other maps outside SPV3 mode) */
-	if (file_size != INVALID_FILE_SIZE && !file_size_high)
+	if (file_size != INVALID_FILE_SIZE && !file_size_high && !CE_KEEPING())
 		ce_survey(file, map_name, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	if (file_size == INVALID_FILE_SIZE || file_size_high || file_size > CE_MAXIMUM_FILE_SIZE)
 		valid = ce_refuse("its size could not be read, or is over 2 GB");
@@ -1475,14 +1518,18 @@ boolean ce_map_check(
 	else
 		valid = ce_map_check_tags(file, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	ce_checking = FALSE;
-	map_kind_check_done(valid);
+	/* (as a refused map's: the mod data set opened stays the open map's) */
+	map_kind_check_done(CE_KEEPING() ? FALSE : valid);
 	if (!valid && ce_retry)
 		ce_message[0] = 0;
 	else if (!valid)
 	{
 		error(_error_silent, "%s map %s refused: %s", family, map_name, ce_refusal);
-		map_kind_checked(map_name, ce_refusal);
-		console_warning("%s map %s refused: %s", family, map_name, ce_refusal);
+		if (!CE_KEEPING())
+		{
+			map_kind_checked(map_name, ce_refusal);
+			console_warning("%s map %s refused: %s", family, map_name, ce_refusal);
+		}
 		/* (the game shows it in place of the damaged disc error:
 		cache_files_windows.c) */
 		if (ce_explanation[0])
@@ -1504,11 +1551,132 @@ boolean ce_map_check(
 		ce_checked_digests = ce_checking_digests;
 		ce_checked_stale = FALSE;
 		error(_error_silent, "%s map %s: checked (%lu ms)", family, map_name, system_milliseconds() - started);
-		ce_map_note_limits(file, map_name, file_size, opensauce_flags);
-		map_kind_checked(map_name, NULL);
+		if (!CE_KEEPING())
+		{
+			ce_map_note_limits(file, map_name, file_size, opensauce_flags);
+			map_kind_checked(map_name, NULL);
+		}
 	}
 	return valid;
 }
+
+#ifdef HALO_HALO2
+/* (one check at a time: ce_map_tags_read's on the kit's builder thread
+shares the check's state) */
+boolean ce_map_check(
+	HANDLE file,
+	char const *map_name,
+	long file_length,
+	long tag_data_offset,
+	long tag_data_size)
+{
+	boolean valid;
+
+	pthread_mutex_lock(&ce_check_lock);
+	valid = ce_map_check_one(file, map_name, file_length, tag_data_offset, tag_data_size);
+	pthread_mutex_unlock(&ce_check_lock);
+	return valid;
+}
+
+void ce_map_tags_free(
+	struct ce_map_tags *tags)
+{
+	if (tags->data)
+		free(tags->data);
+	tags->data = NULL;
+	tags->size = 0;
+}
+
+int ce_map_tags_read(
+	char const *path,
+	char const *map_name,
+	struct ce_map_tags *tags)
+{
+	/* (the state the game's last check left, for the map it opens: put
+	back as it was after this one) */
+	static struct ce_bsp_reference saved_bsps[CE_MAXIMUM_BSPS];
+	static struct ce_map_digests saved_digests;
+	long saved_bsp_count;
+	boolean saved_stale;
+	char saved_refusal[sizeof(ce_refusal)], saved_explanation[sizeof(ce_explanation)], saved_message[sizeof(ce_message)];
+	boolean saved_retry;
+	long saved_version;
+	byte bytes[CE_HEADER_SIZE];
+	struct content_map_info info;
+	unsigned long file_size, file_size_high = 0, bytes_read = 0;
+	long file_length, tag_data_offset, tag_data_size;
+	HANDLE file;
+	boolean valid;
+
+	memset(tags, 0, sizeof(*tags));
+	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		snprintf(tags->reason, sizeof(tags->reason), "it cannot be read");
+		return 0;
+	}
+	file_size = GetFileSize(file, &file_size_high);
+	if (file_size == INVALID_FILE_SIZE || file_size_high || !ReadFile(file, bytes, sizeof(bytes), &bytes_read, NULL) ||
+		bytes_read != sizeof(bytes) || !content_map_probe(bytes, sizeof(bytes), &info) || info.footer != 1 ||
+		info.compressed || info.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION)
+	{
+		CloseHandle(file);
+		snprintf(tags->reason, sizeof(tags->reason), "it is not a Custom Edition map");
+		return 0;
+	}
+	/* (its length and tag data as the game reads them before it checks a
+	map: cache_files_windows.c) */
+	file_length = (long)info.file_length;
+	if (!file_length && file_size <= 0x7fffffff)
+		file_length = (long)file_size;
+	file_length = ce_map_header_file_length((long)info.version, file_length, (long)info.tag_data_offset,
+		(long)info.tag_data_size, file_size);
+	tag_data_offset = (long)info.tag_data_offset;
+	tag_data_size = ce_map_header_tag_data_size((long)info.version, file_length, tag_data_offset,
+		(long)info.tag_data_size);
+	tags->file_size = file_size;
+	memcpy(&tags->header_checksum, bytes + CE_HEADER_CHECKSUM_OFFSET, sizeof(tags->header_checksum));
+	memcpy(tags->name, bytes + CE_HEADER_NAME_OFFSET, sizeof(tags->name) - 1);
+
+	pthread_mutex_lock(&ce_check_lock);
+	memcpy(saved_bsps, ce_checked_bsps, sizeof(saved_bsps));
+	saved_bsp_count = ce_checked_bsp_count;
+	saved_digests = ce_checked_digests;
+	saved_stale = ce_checked_stale;
+	memcpy(saved_refusal, ce_refusal, sizeof(saved_refusal));
+	memcpy(saved_explanation, ce_explanation, sizeof(saved_explanation));
+	memcpy(saved_message, ce_message, sizeof(saved_message));
+	saved_retry = ce_retry;
+	saved_version = ce_map_cache_version;
+
+	ce_map_cache_version = CE_CACHE_VERSION_CUSTOM_EDITION;
+	ce_kept_tags = tags;
+	valid = ce_map_check_one(file, map_name, file_length, tag_data_offset, tag_data_size);
+	ce_kept_tags = NULL;
+	if (!valid)
+		snprintf(tags->reason, sizeof(tags->reason), "%s", ce_refusal[0] ? ce_refusal : "it was refused");
+	else if (!tags->data)
+	{
+		valid = FALSE;
+		snprintf(tags->reason, sizeof(tags->reason), "its checked tags were not kept");
+	}
+
+	memcpy(ce_checked_bsps, saved_bsps, sizeof(saved_bsps));
+	ce_checked_bsp_count = saved_bsp_count;
+	ce_checked_digests = saved_digests;
+	ce_checked_stale = saved_stale;
+	memcpy(ce_refusal, saved_refusal, sizeof(saved_refusal));
+	memcpy(ce_explanation, saved_explanation, sizeof(saved_explanation));
+	memcpy(ce_message, saved_message, sizeof(saved_message));
+	ce_retry = saved_retry;
+	ce_map_cache_version = saved_version;
+	pthread_mutex_unlock(&ce_check_lock);
+	CloseHandle(file);
+	if (!valid)
+		ce_map_tags_free(tags);
+	return valid ? 1 : 0;
+}
+#endif
 
 /* a Custom Edition map's tags as they loaded (cache_files.c), after their
 conversions, which write in place: what the game reads of them trusting the
