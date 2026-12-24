@@ -448,9 +448,10 @@ Before, such a sheet could not be read on the 360's files and its distortion emi
 					if (px >= w || py >= h)
 						continue;
 					o = out + 4 * (py * w + px);
+					/* (each end point y then x, as the level's reader) */
 					for (c = 0; c < 2; c++)
-						o[c] = which == 0 ? b[c] : which == 1 ? b[2 + c] : which == 2 ? (unsigned char)((2 * b[c] + b[2 + c] + 1) / 3) :
-							(unsigned char)((b[c] + 2 * b[2 + c] + 1) / 3);
+						o[c] = which == 0 ? b[1 - c] : which == 1 ? b[3 - c] : which == 2 ? (unsigned char)((2 * b[1 - c] + b[3 - c] + 1) / 3) :
+							(unsigned char)((b[1 - c] + 2 * b[3 - c] + 1) / 3);
 					nx = o[0] / 127.5f - 1.0f, ny = o[1] / 127.5f - 1.0f, zz = 1.0f - nx * nx - ny * ny;
 					o[2] = (unsigned char)(127.5f + 127.5f * (zz > 0.0f ? sqrtf(zz) : 0.0f));
 					o[3] = 255;
@@ -1812,12 +1813,13 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 				unsigned long i;
 				int c;
 
+				/* (each end point y then x, as the level's reader) */
 				for (c = 0; c < 2; c++)
 				{
-					points[0][c] = b[c];
-					points[1][c] = b[2 + c];
-					points[2][c] = (unsigned char)((2 * b[c] + b[2 + c] + 1) / 3);
-					points[3][c] = (unsigned char)((b[c] + 2 * b[2 + c] + 1) / 3);
+					points[0][c] = b[1 - c];
+					points[1][c] = b[3 - c];
+					points[2][c] = (unsigned char)((2 * b[1 - c] + b[3 - c] + 1) / 3);
+					points[3][c] = (unsigned char)((b[1 - c] + 2 * b[3 - c] + 1) / 3);
 				}
 				for (i = 0; i < 16; i++)
 				{
