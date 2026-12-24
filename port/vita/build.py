@@ -114,6 +114,10 @@ ABI_FLAGS = [
 CONSOLE_FEATURES = [
     "-DHALO_CONSOLE",
     "-DHALO_VITA_CONSOLE",
+    # one AI debug record that every actor writes to and no kept paths, as
+    # the original Xbox's build has them (source/ai/ai_debug.h): an array of
+    # 1024 records and 32 paths was 29.6 MB of the game's heap at start-up
+    "-DHALO_CONSOLE_AI_DEBUG_SHARED",
     # (the Vita side's own switch, as Halo CE Vita's code has it: the game
     # does not test it)
     "-DHALO_VITA=1",
