@@ -7056,6 +7056,17 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			tick->flags |= FLAG(_unit_control_weapon_primary_trigger_bit);
 		}
 	}
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's flag or ball in hand: no trigger, which lets it go;
+	a carrier that saw an enemy dropped it within a second or two. The blow
+	close up is all it fights with, as a player's who keeps it) */
+	{
+		extern boolean h2_rules_level(void);
+
+		if (bot->held_objective && h2_rules_level())
+			tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
+	}
+#endif
 	/* a blow close up */
 if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 	{
