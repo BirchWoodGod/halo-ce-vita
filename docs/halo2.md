@@ -11,8 +11,10 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 ## Playing it
 
 1. Have Halo 2 in MCC on Steam, or copy MCC's
-   `halo2/h2_maps_win64_dx11` folder beside `maps` and name it
+   `halo2/h2_maps_win64_dx11` folder beside `assets_halo` and name it
    `maps_halo2_mcc`. The original Xbox game's maps go in `maps_halo2_xbox`.
+   Each folder, and what Halo 2 needs of Halo's maps, is in
+   [Maps](maps.md#halo-2-and-halo-3-files).
    An older `maps_halo2` folder is moved into the right one at start. The
    game reads the files where they are and never copies or changes them.
    MCC's maps need `shared.map`, `textures.dat` and the sound banks beside
@@ -90,8 +92,10 @@ multiplayer.
 Halo 3 is a mode the same way, from the same units:
 
 1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
-   `info` folder) beside `maps` and name it `maps_halo3_mcc`. The Xbox 360
-   game's maps go in `maps_halo3_xbox360`.
+   `info` folder) beside `assets_halo` and name it `maps_halo3_mcc`. The
+   Xbox 360 game's maps go in `maps_halo3_xbox360`. Halo 3 needs Halo's Xbox
+   `bloodgulch.map` too, and no `ui.map`
+   ([Maps](maps.md#halo-2-and-halo-3-files)).
 2. **Play** lists **Halo 3 (MCC)** and **Halo 3 (Xbox 360)**, each once its
    files are found (`--mode halo3_mcc`, `--mode halo3_xbox360`; a bare
    `halo3` plays the set in the data folder first). The Xbox 360 pick
