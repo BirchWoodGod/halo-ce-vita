@@ -362,6 +362,25 @@ if __name__ == "__main__":
     main()
 
 
+def reload_rounds_in(frames, key):
+    """the update after a reload's start its rounds go in: the first-person
+    reload animation's key frame, its end without one (this engine counts
+    one less)"""
+    return (key if 0 < key < frames else frames) - 1
+
+
+def test_the_reload_puts_its_rounds_in_at_the_key_frame():
+    # (Lockout's animations and the counts measured on retail)
+    measured = {"battle_rifle": (58, 0, 57), "smg": (50, 0, 49), "magnum": (47, 0, 46), "sniper_rifle": (72, 0, 71),
+                "brute_shot": (95, 0, 94), "needler": (64, 44, 43), "covenant_carbine": (69, 62, 61)}
+    for name, (frames, key, ticks) in measured.items():
+        assert reload_rounds_in(frames, key) == ticks, name
+    text = read(SPEC_PLAY)
+    assert "static boolean spec_first_person_frames(long weapon_index, short type, short *frames, short *key)" in text
+    assert "short at = key > 0 && key < frames ? key : frames;" in text
+    assert "HALO_H2_RELOAD_KEY_OLD" in text
+
+
 H2_WEAPONS = ROOT / "port" / "linux" / "game" / "halo2" / "h2_weapons.c"
 
 
