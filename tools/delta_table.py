@@ -62,7 +62,16 @@ Its signature,
 legacy.json.sig: the Ed25519 signature of legacy.json's exact bytes, as 128
 hex digits and a line feed. A build reads only its own wire's row
 (DELTA_WIRE in port/linux/include/delta.h), and takes it only if it widens
-the numbers the build was made with. At most 16384 bytes.
+the numbers the build was made with. At most 16384 bytes (PUBLISH_SIZE): the
+game reads up to 64 KB from the build with layout aliases on
+(DELTA_LEGACY_DOCUMENT_SIZE), and builds before it 16 KB, so tables stay
+under 16 KB until those builds are gone.
+
+A layout may name another of its row's versions instead of a fact
+("46": "44", an alias: that version's fact). Builds of wires from
+chupa-45b on (ALIAS_WIRE) read it; older ones refuse the whole table, so this
+tool writes and takes an alias only in such a wire's row, and make writes
+one for each layout equal to an earlier one of its row.
 
     delta_table.py make --serial N [--from OLD.json] [--row WIRE=A,MIN,MAX[@build-N] ...] [--out legacy.json]
         this build's wire and numbers (delta.h, halo_port_limits.h) as a
@@ -120,7 +129,10 @@ LIMITS = ROOT / "port" / "linux" / "include" / "halo_port_limits.h"
 KEY_HEADER = ROOT / "port" / "linux" / "src" / "delta_key.h"
 
 FORMAT = 1
-DOCUMENT_SIZE = 16384
+# the largest table this tool publishes: the game's DELTA_LEGACY_DOCUMENT_SIZE
+# of builds before 64 KB (it stays this until they are gone)
+PUBLISH_SIZE = 16384
+DOCUMENT_SIZE = PUBLISH_SIZE
 MAXIMUM_VERSION = 65535
 # platform_policy (reserved for Delta Peer's per-platform limits): platform
 # and limit names, and each limit a small whole number
@@ -145,6 +157,8 @@ FLOOR_FIELDS = ("network",)
 # the first wire whose builds read a row's layouts, and their join request's
 # length in them
 LAYOUT_WIRE = (38, "a")
+# the first wire whose every build reads a layout alias ("46": "44")
+ALIAS_WIRE = (45, "b")
 JOIN_LAYOUT_WIRE = (41, "a")
 WIRE_ID = re.compile(r"chupa-(\d{1,3})([a-z])")
 LAYOUT_FIELDS = ("settings_size", "options_size", "shield_effects_maximum")
@@ -352,6 +366,38 @@ def check_generic_fact(where: str, fact: dict) -> None:
         if UNIT_PARTS_BUILT_IN & (1 << part["bit"]) or part["bit"] in bits:
             raise TableError(f"{where}'s unit state part {part['bit']} is built in or named twice")
         bits.add(part["bit"])
+
+
+def reads_aliases(name: str) -> bool:
+    """whether a wire's builds read layout aliases (ALIAS_WIRE on)"""
+    match = WIRE_ID.fullmatch(name)
+    return bool(match) and (int(match.group(1)), match.group(2)) >= ALIAS_WIRE
+
+
+def resolve_aliases(name: str, layouts: dict) -> dict:
+    """a row's layouts with each alias its version's copy of the fact it
+    names, which must be one of the row's own facts (delta.c's json_layouts)"""
+    resolved = {}
+    for version, fact in layouts.items():
+        if isinstance(fact, str):
+            if not re.fullmatch(r"[1-9]\d{0,4}", fact) or fact == version:
+                raise TableError(f"wire {name}'s layout {version} names {fact!r}, not another version")
+            target = layouts.get(fact)
+            if not isinstance(target, dict):
+                raise TableError(f"wire {name}'s layout {version} names {fact}, which is no fact of the row")
+            fact = target
+        resolved[version] = fact
+    return resolved
+
+
+def alias_layouts(layouts: dict) -> dict:
+    """a row's layouts with each fact equal to an earlier one's written as
+    an alias of the earliest such"""
+    out = {}
+    for version, fact in sorted(layouts.items(), key=lambda item: int(item[0])):
+        earlier = next((other for other, value in out.items() if isinstance(value, dict) and value == fact), None)
+        out[version] = earlier if earlier is not None and isinstance(fact, dict) else fact
+    return out
 
 
 def reads_layouts(name: str) -> bool:
@@ -570,11 +616,17 @@ def check_layouts(name: str, layouts) -> None:
         raise TableError(f"wire {name}'s layouts is not an object")
     if len(layouts) > limits()["facts"]:
         raise TableError(f"wire {name} has more than {limits()['facts']} layout facts")
+    if any(isinstance(fact, str) for fact in layouts.values()) and not reads_aliases(name):
+        raise TableError(f"wire {name}'s layouts have an alias, which its builds refuse (wires from chupa-"
+                         f"{ALIAS_WIRE[0]}{ALIAS_WIRE[1]} on read them)")
+    resolve_aliases(name, layouts)
     for version, fact in layouts.items():
+        if isinstance(fact, str):
+            continue
         if not re.fullmatch(r"[1-9]\d{0,4}", version) or int(version) > MAXIMUM_VERSION:
             raise TableError(f"wire {name}'s layout {version!r} is not a version")
         if not isinstance(fact, dict):
-            raise TableError(f"wire {name}'s layout {version} is not an object")
+            raise TableError(f"wire {name}'s layout {version} is not an object or a version's name")
         for field in LAYOUT_FIELDS:
             if field in fact:
                 _integer(fact[field], 0, MAXIMUM_VERSION, f"wire {name}'s layout {version}'s {field}")
@@ -709,6 +761,11 @@ def numbers(row: dict) -> dict:
 def make(serial: int, issued: int = None, previous: dict = None, rows: dict = None, take_back: dict = None,
          layouts: list = None, hosting: list = None, requires: list = None, floors: list = None) -> bytes:
     wires = {name: dict(row) for name, row in previous["wires"].items()} if previous else {}
+    # (aliases read as their facts while the rows are made; written again
+    # below for the wires that read them)
+    for name, row in wires.items():
+        if "layouts" in row:
+            row["layouts"] = resolve_aliases(name, row["layouts"])
     old = wires.get(wire())
     wires[wire()] = built_in()
     if old and widens(old, wires[wire()]):
@@ -783,6 +840,9 @@ def make(serial: int, issued: int = None, previous: dict = None, rows: dict = No
         if refused:
             raise TableError(f"--layout {name}={version}: past what its builds take: {', '.join(refused)}")
         wires[name]["layouts"] = dict(sorted(facts.items(), key=lambda item: int(item[0])))
+    for name, row in wires.items():
+        if "layouts" in row and reads_aliases(name):
+            row["layouts"] = alias_layouts(row["layouts"])
     table = {
         "delta_legacy": FORMAT,
         "serial": serial,

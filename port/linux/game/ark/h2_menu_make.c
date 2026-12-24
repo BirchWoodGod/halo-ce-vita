@@ -34,8 +34,7 @@ same tags):
   leading), each character's glyph's index at 0x400 (4 bytes, 65536 of
   them), the glyphs at 0x40400 (16 bytes: advance, its pixels' size, width,
   height, origin x and y, the pixels' file offset), the pixels run-length
-  coded 16-bit A4R4G4B4 (halo2-upstream-work src/font_loading.cpp, the
-  decoder function_122610, and src/unknown_1406b0.cpp).
+  coded 16-bit A4R4G4B4 (read from the player's MCC font files).
 */
 
 #ifdef H2_LEVEL_INTERNAL
@@ -474,7 +473,7 @@ H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, 
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
-counted only) - halo2-upstream-work's function_122610 */
+counted only) */
 static unsigned short h2m_font_pixel(long alpha, long color)
 {
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);

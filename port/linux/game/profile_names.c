@@ -441,7 +441,7 @@ boolean profile_names_verified(
 		verified_name(&identity, text, (int)sizeof(text), clan, (int)sizeof(clan), &looks_like) && !looks_like;
 }
 
-boolean profile_names_developer(
+int profile_names_flame_role(
 	long player_index)
 {
 	struct network_game *game;
@@ -456,17 +456,17 @@ boolean profile_names_developer(
 	card.names_on = config_boolean("display.profile_names");
 	card.on_delta = profile_screen_available() && delta_peer_game_on_delta();
 	if (!card.option_on || !card.names_on || !card.on_delta)
-		return FALSE;
+		return DEVELOPER_FLAMES_NONE;
 	game = current_game();
 	if (!game || player_index < 0 || player_index >= (long)NUMBEROF(game->players))
-		return FALSE;
+		return DEVELOPER_FLAMES_NONE;
 	player = &game->players[player_index];
 	/* (a card this copy checked, its player shown by their verified name
 	exactly where the Delta mark would be: profile_names_verified) */
 	card.checked = network_player_is_valid(player) &&
 		delta_peer_game_player_identity(player->machine_index, player->controller_index, &identity);
 	if (!card.checked)
-		return FALSE;
+		return DEVELOPER_FLAMES_NONE;
 	card.name_shown = verified_name(&identity, text, (int)sizeof(text), clan, (int)sizeof(clan), &looks_like);
 	card.looks_like = looks_like;
 	card.other_network = identity.other_network;
@@ -474,7 +474,7 @@ boolean profile_names_developer(
 	by the host) */
 	card.bound = identity.bound;
 	card.capabilities = (unsigned long)identity.capabilities;
-	return developer_flames_card_shows(&card) ? TRUE : FALSE;
+	return developer_flames_card_role(&card);
 }
 
 /* (profile_names_player's) a verified name and its clan tag into name,

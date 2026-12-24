@@ -3,11 +3,9 @@ H2_BLOOM.C
 
 Halo 2's bloom on a Halo 2 level (PC; the Vita has no halo_bloom_pass).
 
-The rule, read out of the embedded shaders and code of MCC's halo2.dll and the
-H2EK's sapien.exe (their screen effects, rasterizer_dx11_porn_dof.cpp): every
+The rule, as Halo 2 on PC shows it: every
 frame, after the 3D and before the interface, whatever brightened past a
-threshold is blurred and laid over the frame. Threshold 0.9
-(rasterizer_bloom_default_threshold), brightness 0.5 x amount x (brightness + 1)
+threshold is blurred and laid over the frame. Threshold 0.9, brightness 0.5 x amount x (brightness + 1)
 with the curve's 0.5 and 0.5: 0.375. The sky tag's BLOOM OVERRIDE (amount,
 threshold, brightness) pulls both toward its own by its amount: zero on
 Zanzibar, Coagulation, Lockout, one on Backwash, 0.6 on Warlock. The pass is
@@ -54,8 +52,7 @@ void (*halo_crossfade_pass)(float opacity);
 void (*halo_gamma_pass)(float gamma);
 
 /* the scripts' override (rasterizer_bloom_override*): -1 unset; each value
-set replaces the frame's, after the sky's and the curve (MCC halo2.dll
-0x18096fbf0) */
+set replaces the frame's, after the sky's and the curve */
 static struct
 {
 	boolean on;

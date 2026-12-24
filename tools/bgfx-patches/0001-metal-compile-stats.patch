@@ -1,14 +1,15 @@
 diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
-index 966da2f0..785128e6 100644
 --- a/src/renderer_mtl.cpp
 +++ b/src/renderer_mtl.cpp
-@@ -22,6 +22,18 @@
+@@ -22,6 +22,39 @@
  #	include <IOKit/IOKitLib.h>
  #endif // BX_PLATFORM_OSX
  
 +// Shader libraries and pipeline states Metal has compiled, and the time it
 +// took, for the application to read (it declares the same struct). The
-+// slowest of each is the longest single compile so far.
++// slowest of each is the longest single compile so far. Compiles that ran on
++// the application's threads (CallbackI::parallelFor) are added up here on
++// the render thread, each with its own time.
 +struct bgfx_mtl_stats_t
 +{
 +	uint32_t libraries, pipelines;
@@ -18,38 +19,104 @@ index 966da2f0..785128e6 100644
 +extern "C" bgfx_mtl_stats_t bgfx_mtl_stats;
 +bgfx_mtl_stats_t bgfx_mtl_stats;
 +
++static void mtlStatsLibrary(double _seconds)
++{
++	bgfx_mtl_stats.libraries++;
++	bgfx_mtl_stats.library_seconds += _seconds;
++	bgfx_mtl_stats.library_slowest = bx::max(bgfx_mtl_stats.library_slowest, _seconds);
++}
++
++static void mtlStatsPipeline(double _seconds)
++{
++	bgfx_mtl_stats.pipelines++;
++	bgfx_mtl_stats.pipeline_seconds += _seconds;
++	bgfx_mtl_stats.pipeline_slowest = bx::max(bgfx_mtl_stats.pipeline_slowest, _seconds);
++}
++
++static double mtlStatsSince(int64_t _start)
++{
++	return double(bx::getHPCounter() - _start) / double(bx::getHPFrequency() );
++}
++
  namespace bgfx { namespace mtl
  {
  	struct PrimInfo
-@@ -3499,7 +3511,12 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
- 
- 				{
- 					MTL::RenderPipelineReflection* reflection = NULL;
-+					const int64_t start = bx::getHPCounter();
- 					pso->m_rps = newRenderPipelineStateWithDescriptor(m_device, pd, MTL::PipelineOptionBufferTypeInfo, &reflection);
-+					const double seconds = double(bx::getHPCounter() - start) / double(bx::getHPFrequency() );
-+					bgfx_mtl_stats.pipelines++;
-+					bgfx_mtl_stats.pipeline_seconds += seconds;
-+					bgfx_mtl_stats.pipeline_slowest = bx::max(bgfx_mtl_stats.pipeline_slowest, seconds);
+@@ -3718,10 +3751,13 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 						pso->m_rps     = request->m_rps;
+ 						reflection     = request->m_reflection;
+ 						request->m_rps = NULL;
++						mtlStatsPipeline(request->m_seconds);
+ 					}
+ 					else
+ 					{
++						const int64_t start = bx::getHPCounter();
+ 						pso->m_rps = newRenderPipelineStateWithDescriptor(m_device, pd, MTL::PipelineOptionBufferTypeInfo, &reflection);
++						mtlStatsPipeline(mtlStatsSince(start) );
+ 					}
  
  					BGFX_FATAL(NULL != pso->m_rps, Fatal::InvalidShader, "Failed to create graphics PSO: %s", s_lastPipelineError);
+@@ -3898,7 +3934,9 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 				}
  
-@@ -4096,6 +4113,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
- 		const char* code = (const char*)reader.getDataPtr();
- 		bx::skip(&reader, shaderSize+1);
+ 				MTL::RenderPipelineReflection* reflection = NULL;
++				const int64_t start = bx::getHPCounter();
+ 				request.m_rps = context.m_device->newRenderPipelineState(request.m_descriptor, MTL::PipelineOptionBufferTypeInfo, &reflection, NULL);
++				request.m_seconds = mtlStatsSince(start);
  
-+		const int64_t start = bx::getHPCounter();
+ 				if (NULL != reflection)
+ 				{
+@@ -4819,12 +4857,14 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
  		if (shaderSize >= 4
  		&&  0 == bx::memCmp(code, "MTLB", 4) )
  		{
-@@ -4105,6 +4123,10 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
- 		{
- 			m_lib = newLibraryWithSource(s_renderMtl->m_device, code);
- 		}
-+		const double seconds = double(bx::getHPCounter() - start) / double(bx::getHPFrequency() );
-+		bgfx_mtl_stats.libraries++;
-+		bgfx_mtl_stats.library_seconds += seconds;
-+		bgfx_mtl_stats.library_slowest = bx::max(bgfx_mtl_stats.library_slowest, seconds);
++			const int64_t start = bx::getHPCounter();
+ 			lib = newLibraryWithData(device, code, shaderSize);
  
- 		if (NULL != m_lib)
+ 			if (NULL != lib)
+ 			{
+ 				function = lib->newFunction(nsstr(SHADER_FUNCTION_NAME) );
+ 			}
++			mtlStatsLibrary(mtlStatsSince(start) );
+ 		}
+ 		else
  		{
+@@ -4879,7 +4919,9 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 
+ 		if (NULL != m_source)
+ 		{
++			const int64_t start = bx::getHPCounter();
+ 			m_lib = newLibraryWithSource(_device, m_source);
++			m_seconds = bx::max(mtlStatsSince(start), 1e-9);
+ 			release(m_source);
+ 			m_source = NULL;
+ 		}
+@@ -4902,6 +4944,10 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 
+ 		m_lib      = m_request->m_lib;
+ 		m_function = m_request->m_function;
++		if (0.0 < m_request->m_seconds)
++		{
++			mtlStatsLibrary(m_request->m_seconds);
++		}
+ 
+ 		bx::deletePtr(m_request);
+ 		m_request = NULL;
+diff --git a/src/renderer_mtl.h b/src/renderer_mtl.h
+--- a/src/renderer_mtl.h
++++ b/src/renderer_mtl.h
+@@ -367,6 +367,7 @@ namespace bgfx { namespace mtl
+ 		MTL::Function* m_function;
+ 		NS::String*    m_source;
+ 		bool           m_compiled;
++		double         m_seconds;
+ 	};
+ 
+ 	struct ShaderMtl
+@@ -439,6 +440,7 @@ namespace bgfx { namespace mtl
+ 		uint8_t                         m_mrtMask;
+ 		uint8_t                         m_mrtFormatMask;
+ 		const VertexLayout*             m_layouts[BGFX_CONFIG_MAX_VERTEX_STREAMS];
++		double                          m_seconds;
+ 	};
+ 
+ 	struct ProgramMtl

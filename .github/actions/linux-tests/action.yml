@@ -1,0 +1,66 @@
+name: Tests
+description: >-
+  The few tests that have caught real breaks, against the 32-bit Linux
+  build's tree: the console gates, the network version guard and the
+  platform layer's build checks, the server's control API, the Delta docs
+  against the code, the host's fuzz targets replaying their saved inputs
+  (fuzz.yml fuzzes them every night), the renderer interface's contract, the
+  lowering of the game's state to it and the call trace of the files moved
+  onto it, the clips' VAAPI encoder against a stand-in for libva, Halo 2 mode's
+  gates, the small tests of single fixes, and the settings test.
+runs:
+  using: composite
+  steps:
+    # (HALO_SANITIZERS_REQUIRED: a test without its sanitizers' runtime or
+    # libFuzzer fails instead of building unsanitized or skipping)
+    - shell: bash
+      env:
+        HALO_SANITIZERS_REQUIRED: "1"
+      run: |
+        python3 -m pytest -q -n auto -rs --durations=10 \
+          tools/test_console_gates.py tools/test_console_plain_list_only.py tools/test_linux_port.py tools/test_server_control.py \
+          tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
+          tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
+          tools/test_assert_side_effects.py tools/test_titles.py tools/test_online_off_table.py \
+          tools/test_clips_vaapi.py tools/test_opensauce_initc.py tools/test_bgfx_backend_order.py \
+          tools/test_client_ready_budget.py tools/test_spv3_known_lua.py tools/test_tag_swap_revisits.py \
+          tools/test_pinned_fetches.py tools/test_crash_thread_stack.py tools/test_save_folder_whole.py \
+          tools/test_worker_pool_start.py tools/test_voice_mix_chunk.py tools/test_map_share_spv3.py \
+          tools/test_spv3_updates_release.py tools/test_spv3_updates_hashes.py tools/test_spv3_installer_keeps.py \
+          tools/test_probe_names.py \
+          tools/test_online_off_workshop.py \
+          tools/test_title_overrides.py \
+          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py \
+          tools/test_h2_dual_wield_asks.py tools/test_h3_x360_output_budget.py
+    # (the small tests of single fixes: each reads the code or builds a few of
+    # its functions into a harness, none plays the game, and together they
+    # take well under a minute. The ones that need a played game, maps or
+    # Steam stay with tools/safety_net.py)
+    - shell: bash
+      run: |
+        python3 -m pytest -q -n auto -rs --durations=10 \
+          tools/test_ally_marker_bitmap.py tools/test_announcer_chat_lines.py \
+          tools/test_bsp_switch_activation.py tools/test_ce_joins.py tools/test_chat_carnage_report.py \
+          tools/test_client_clock.py tools/test_console_byte_swap.py tools/test_console_tag_refs.py \
+          tools/test_contrail_fade.py \
+          tools/test_coop_cutscene_sound.py tools/test_coop_death_camera.py tools/test_coop_nav_points.py \
+          tools/test_coop_off_map_objects.py tools/test_coop_server_sound_end.py tools/test_dead_unit_actor.py \
+          tools/test_find_link.py tools/test_gamespy_listing.py tools/test_headhunter_rules.py \
+          tools/test_host_datagram_source.py tools/test_input_stall_latched.py tools/test_legacy_table_alias.py \
+          tools/test_lens_flare_bsp_switch.py tools/test_lobby_teams.py tools/test_look_table.py \
+          tools/test_loop_source_occlusion.py tools/test_mcc_encounter_limits.py tools/test_mcc_model_strip.py \
+          tools/test_mcc_settings_leftover.py tools/test_mcc_weapon_slots.py tools/test_menu_closing_child.py \
+          tools/test_mod_hud_pictures.py tools/test_opence_join_features.py tools/test_opence_utf8_chat.py \
+          tools/test_opence_wire.py tools/test_periodic_negative_time.py tools/test_scenery_permutations.py \
+          tools/test_server_combat.py tools/test_server_line_repeats.py tools/test_server_load_times.py \
+          tools/test_server_lua.py tools/test_server_ops.py tools/test_sound_listener_leave.py \
+          tools/test_split_screen_blur.py tools/test_split_screen_join.py tools/test_starting_grenades.py \
+          tools/test_state_trace_diff.py tools/test_time_remaining.py tools/test_too_many_lights.py \
+          tools/test_unit_lost_child.py tools/test_voice_cut_fade.py \
+          tools/test_service_record.py tools/test_safety_net.py tools/test_gamepad_ports.py \
+          tools/test_spv3_update_page.py tools/test_cache_copy_header.py tools/test_android_raw_hid.py \
+          tools/test_coop_private.py
+    # (the settings' table and config.toml handling, for every kind of
+    # build; a script, not a pytest module: tools/test_port_config.py)
+    - shell: bash
+      run: python3 tools/test_port_config.py

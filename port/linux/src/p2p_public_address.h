@@ -8,8 +8,7 @@ through a relay or a tunnel with its own address (frp, a VPS forwarding UDP,
 a Docker bridge), where STUN finds the address of the connection out, which
 no player can reach (#348).
 
-Header only, so that every build that has p2p.c has it; tested by
-port/linux/tests/p2p_public_address_test.c.
+Header only, so that every build that has p2p.c has it.
 */
 
 #ifndef P2P_PUBLIC_ADDRESS_H

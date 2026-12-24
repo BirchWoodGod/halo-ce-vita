@@ -12,7 +12,9 @@ its value in white, the row chosen outlined, the help under the rows and
 the prompts at the bottom. The Gearbox and Chupathingy menus have the same
 two pages as their own widgets instead, in one list (tools/port_settings.py's
 Controls Setup: DEVICE and SHOW choose them; menu_functions.c drives it),
-with the same rows and words.
+with the same rows and words. The Chupathingy menus' CONTROLS SETUP drawn on
+the overlay (menu_controls.c) shows and changes the keys and buttons with
+this file's code (controls_shared_*, at the end).
 
 The controller's page: BUTTON LAYOUT (left and right choose one of the
 profile's layouts: the Xbox's five, Bumper Jumper, Custom), then each
@@ -166,11 +168,22 @@ static struct
 	{ "controls.chat_log", "CHAT LOG", 2 },
 	{ "controls.push_to_talk", "PUSH TO TALK", 2 },
 	{ "controls.voice_channel", "VOICE CHANNEL", 2 },
+#ifdef HALO_HALO2
+	/* (Halo 2 and Halo 3 modes' own, their group: [controls_halo2]'s and
+	[controls_halo3]'s alone, shown with the game chosen: controls_shared_set_game) */
+	{ "controls.dual_wield", "DUAL WIELD", 3 },
+	{ "controls.fire_left", "FIRE LEFT WEAPON", 3 },
+	{ "controls.reload_left", "RELOAD LEFT WEAPON", 3 },
+	{ "controls.equipment", "USE EQUIPMENT", 3 },
+#endif
 };
 
 #define KEY_COUNT ((short)NUMBEROF(keys))
 
 static char const *const key_groups[] = { "MOVEMENT", "WEAPONS", "ACTIONS" };
+/* (the keys of Halo 2 and Halo 3 modes' own group: never this screen's, nor
+Halo's) */
+#define KEY_GROUP_GAME 3
 
 /* ---------- globals */
 
@@ -194,11 +207,16 @@ static struct
 	short capture_button;
 	unsigned long capture_time;
 
-	/* the keyboard's */
+	/* the keyboard's: the key asked for, and its slot */
 	short group;
 	short key_slot;
 	boolean key_capturing;
+	short capture_key;
+	short capture_slot;
 	char bindings[NUMBEROF(keys)][KEY_BINDINGS][KEY_NAME_LENGTH];
+	/* the game whose keys are shown and changed (controls_shared_set_game):
+	0 Halo's, [controls]; 2 and 3 Halo 2's and Halo 3's own tables */
+	short game;
 
 	/* where the pointer presses: a row (picked, then A), or a button */
 	short target_count;
@@ -222,6 +240,50 @@ static void read_controller(
 	controller_layout_preset(controls_screen.button_preset, config_string("controls.controller_layout"),
 		controls_screen.layout);
 	controls_screen.kind = platform_gamepad_describe(-1, controls_screen.pad_name, sizeof(controls_screen.pad_name));
+}
+
+/* whether the action has keys in the game shown: Halo 2 and Halo 3 modes'
+own only in theirs (Halo 3's equipment in Halo 3's alone) */
+static boolean key_shown(
+	short key)
+{
+	if (keys[key].group != KEY_GROUP_GAME)
+		return TRUE;
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return FALSE;
+	return controls_screen.game == 3 || strcmp(keys[key].setting, "controls.equipment");
+}
+
+/* the setting the action's keys are written to: [controls]', or the table
+of the game shown's ("controls_halo2.jump") */
+static char const *key_setting(
+	short key,
+	char *name,
+	size_t size)
+{
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return keys[key].setting;
+	snprintf(name, size, "controls_halo%d.%s", (int)controls_screen.game, keys[key].setting + 9);
+	return name;
+}
+
+/* the keys in force for the action in the game shown, as text: the game's
+own table's when it names any ("None": no key), else [controls]', which an
+empty one follows (port_config.c's config_game_binding) */
+static char const *key_text(
+	short key)
+{
+	char name[64];
+	char const *own;
+
+	if (controls_screen.game != 2 && controls_screen.game != 3)
+		return config_string(keys[key].setting);
+	own = config_string(key_setting(key, name, sizeof(name)));
+	if (keys[key].group == KEY_GROUP_GAME)
+		return own;
+	if (!own[0])
+		return config_string(keys[key].setting);
+	return _stricmp(own, "None") ? own : "";
 }
 
 /* a key setting's two bindings ("Left Ctrl, C") */
@@ -257,22 +319,51 @@ static void write_key(
 	char text[2 * KEY_NAME_LENGTH + 4];
 
 	snprintf(text, sizeof(text), "%s%s%s", *first ? first : second, *first && *second ? ", " : "", *first ? second : "");
+	if (controls_screen.game == 2 || controls_screen.game == 3)
+	{
+		char name[64];
+		char const *setting = key_setting(key, name, sizeof(name));
+
+		/* (a game's own table: written only when the keys in force change,
+		[controls] never; the same keys as [controls]' follow it again, and
+		no key at all is "None", which an empty one would not be) */
+		if (!strcmp(text, key_text(key)))
+			return;
+		if (keys[key].group != KEY_GROUP_GAME)
+		{
+			if (!strcmp(text, config_string(keys[key].setting)))
+				text[0] = 0;
+			else if (!text[0])
+				snprintf(text, sizeof(text), "None");
+		}
+		if (config_write(setting, text))
+			platform_log("controls: %s = %s", setting, text);
+		return;
+	}
 	if (strcmp(text, config_string(keys[key].setting)) && config_write(keys[key].setting, text))
 		platform_log("controls: %s = %s", keys[key].setting, text);
 }
 
-/* the keyboard's group's nth action, or NONE */
-static short key_of_row(
+/* a group's nth action, or NONE */
+static short key_in_group(
+	short group,
 	short row)
 {
 	short key;
 
 	for (key = 0; key < KEY_COUNT && row >= 0; key++)
 	{
-		if (keys[key].group == controls_screen.group && row-- == 0)
+		if (keys[key].group == group && key_shown(key) && row-- == 0)
 			return key;
 	}
 	return NONE;
+}
+
+/* the keyboard's group's nth action, or NONE */
+static short key_of_row(
+	short row)
+{
+	return key_in_group(controls_screen.group, row);
 }
 
 static short page_rows(
@@ -391,7 +482,7 @@ the slot's old one */
 static void key_capture_update(
 	void)
 {
-	short key = key_of_row((short)(controls_screen.row[_page_keyboard] - 1)), slot = controls_screen.key_slot;
+	short key = controls_screen.capture_key, slot = controls_screen.capture_slot;
 	int input = -1, result;
 
 	if (!controls_screen.key_capturing || !(result = platform_binding_capture_poll(&input)))
@@ -412,6 +503,8 @@ static void key_capture_update(
 		{
 			for (other_slot = 0; other_slot < KEY_BINDINGS; other_slot++)
 			{
+				if (!key_shown(other))
+					continue;
 				if ((other != key || other_slot != slot) && !_stricmp(controls_screen.bindings[other][other_slot], name))
 				{
 					snprintf(controls_screen.bindings[other][other_slot], KEY_NAME_LENGTH, "%s", old);
@@ -443,6 +536,33 @@ static void step_side(
 		controls_screen.key_slot = (short)(1 - controls_screen.key_slot);
 }
 
+/* the next key or mouse button pressed asked for, for the key's slot */
+static void key_capture_begin(
+	short key,
+	short slot)
+{
+	if (key == NONE)
+		return;
+	controls_screen.capture_key = key;
+	controls_screen.capture_slot = slot;
+	controls_screen.key_capturing = TRUE;
+	platform_binding_capture_begin();
+}
+
+/* the next button pressed asked for, for the action of the controller's
+row (0 FIRE's); FALSE with no controller */
+static boolean button_capture_begin(
+	short row)
+{
+	if (row < 0 || row >= BUTTON_ROWS || platform_gamepad_count() <= 0)
+		return FALSE;
+	controls_screen.capture_action = button_row_actions[row];
+	controls_screen.capture_button = NONE;
+	controls_screen.capture = _capture_release;
+	controls_screen.capture_time = system_milliseconds();
+	return TRUE;
+}
+
 static void row_accept(
 	void)
 {
@@ -455,32 +575,57 @@ static void row_accept(
 	}
 	if (controls_screen.page == _page_keyboard)
 	{
-		controls_screen.key_capturing = TRUE;
-		platform_binding_capture_begin();
+		key_capture_begin(key_of_row((short)(row - 1)), controls_screen.key_slot);
 		return;
 	}
-	if (platform_gamepad_count() <= 0)
-		return;
-	controls_screen.capture_action = button_row_actions[row - 1];
-	controls_screen.capture_button = NONE;
-	controls_screen.capture = _capture_release;
-	controls_screen.capture_time = system_milliseconds();
+	button_capture_begin((short)(row - 1));
 }
+
+static void keys_default(
+	void);
 
 static void defaults(
 	void)
 {
-	short key;
-
 	if (controls_screen.page == _page_controller)
 	{
 		set_layouts(_button_preset_standard);
+		return;
+	}
+	keys_default();
+}
+
+/* every key back to its default, written */
+static void keys_default(
+	void)
+{
+	short key;
+
+	if (controls_screen.game == 2 || controls_screen.game == 3)
+	{
+		/* (a game's own table: every key of it back to its default, which
+		follows [controls]; [controls] itself is left as it is) */
+		for (key = 0; key < KEY_COUNT; key++)
+		{
+			char name[64], text[128];
+			char const *setting = key_setting(key, name, sizeof(name));
+
+			if (key_shown(key) && config_default(setting, text, sizeof(text)) && strcmp(text, config_string(setting)) &&
+				config_write(setting, text))
+			{
+				platform_log("controls: %s = %s", setting, text);
+			}
+		}
+		for (key = 0; key < KEY_COUNT; key++)
+			read_key(key, key_shown(key) ? key_text(key) : "");
 		return;
 	}
 	for (key = 0; key < KEY_COUNT; key++)
 	{
 		char text[128];
 
+		if (!key_shown(key))
+			continue;
 		if (config_default(keys[key].setting, text, sizeof(text)))
 		{
 			read_key(key, text);
@@ -660,7 +805,7 @@ static void render_controller(
 {
 	short focused = controls_screen.row[_page_controller];
 	short other = NONE, index;
-	char text[128], help[128];
+	char text[128];
 
 	render_row(0, "BUTTON LAYOUT:", controller_layout_preset_title(controls_screen.button_preset), NULL, TRUE);
 	if (controls_screen.capture >= _capture_confirm_release)
@@ -749,6 +894,22 @@ static void render_keyboard(
 
 /* ---------- public code */
 
+void controls_shared_begin(
+	short local_player_index)
+{
+	short key;
+
+	controls_screen.local_player = local_player_index >= 0 && local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ?
+		local_player_index : 0;
+	controls_screen.capture = _capture_none;
+	controls_screen.key_capturing = FALSE;
+	read_controller();
+	/* (Halo's keys until a game is chosen: controls_shared_set_game) */
+	controls_screen.game = 0;
+	for (key = 0; key < KEY_COUNT; key++)
+		read_key(key, key_shown(key) ? config_string(keys[key].setting) : "");
+}
+
 boolean controls_screen_active(
 	void)
 {
@@ -761,21 +922,13 @@ void controls_screen_open(
 	short local_player_index,
 	short page)
 {
-	short key;
-
 	controls_screen.active = TRUE;
 	controls_screen.opened_time = system_milliseconds();
-	controls_screen.local_player = local_player_index >= 0 && local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ?
-		local_player_index : 0;
 	controls_screen.page = page >= 0 ? page : platform_input_scheme() == 0 ? _page_keyboard : _page_controller;
 	controls_screen.row[0] = controls_screen.row[1] = 0;
 	controls_screen.group = 0;
 	controls_screen.key_slot = 0;
-	controls_screen.capture = _capture_none;
-	controls_screen.key_capturing = FALSE;
-	read_controller();
-	for (key = 0; key < KEY_COUNT; key++)
-		read_key(key, config_string(keys[key].setting));
+	controls_shared_begin(local_player_index);
 	/* (the A that opened it is not this screen's) */
 	event_manager_flush();
 }
@@ -892,7 +1045,7 @@ void controls_screen_render(
 	controls_screen.target_count = 0;
 	ui_overlay_rect(-400, -100, 1440, 680, 0, COLOR_SHADE);
 	ui_overlay_text_glow(UI_FONT_TITLE, 21.0f, TITLE_X, 33, UI_ALIGN_LEFT, COLOR_LABEL, 0x2E8BFF90,
-		controls_screen.page == _page_controller ? "CONTROLLER SETUP" : "CONTROLS SETUP");
+		"CONTROLS SETUP");
 	ui_overlay_band(-400, 1040, 68, BAR_TOP - 2);
 	ui_overlay_prompt_bar(-400, 1040, BAR_TOP, BAR_TOP + 36);
 	if (controls_screen.page == _page_controller)
@@ -904,6 +1057,191 @@ void controls_screen_render(
 	x += prompt(UI_BUTTON_X, _gamepad_analog_button_x, controls_screen.page == _page_controller ? "KEYBOARD" : "BUTTONS", x);
 	x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, "BACK", x);
 	prompt(UI_BUTTON_A, _gamepad_analog_button_a, "CHANGE", x);
+}
+
+/* ---------- the same keys and buttons, for the Chupathingy menus'
+CONTROLS SETUP drawn on the overlay (menu_controls.c): its rows show and
+change them as this screen's do, a group of keys or the controller's
+buttons by their row */
+
+boolean controls_shared_poll(
+	void)
+{
+	read_controller();
+	key_capture_update();
+	return capture_update();
+}
+
+boolean controls_shared_capturing(
+	void)
+{
+	return controls_screen.capture != _capture_none || controls_screen.key_capturing;
+}
+
+short controls_shared_key_rows(
+	short group)
+{
+	short rows = 0;
+
+	while (key_in_group(group, rows) != NONE)
+		rows++;
+	return rows;
+}
+
+char const *controls_shared_key_label(
+	short group,
+	short row)
+{
+	short key = key_in_group(group, row);
+
+	return key != NONE ? keys[key].label : "";
+}
+
+void controls_shared_key_shown(
+	short group,
+	short row,
+	short slot,
+	char *text,
+	size_t size)
+{
+	short key = key_in_group(group, row);
+	char const *binding = key != NONE && slot >= 0 && slot < KEY_BINDINGS ? controls_screen.bindings[key][slot] : "";
+
+	/* (the key as the keyboard's layout labels it: xinput_sdl.c) */
+	if (*binding)
+		halo_input_shown_name(binding, text, size);
+	else
+		snprintf(text, size, "-");
+}
+
+short controls_shared_key_capture_slot(
+	short group,
+	short row)
+{
+	short key = key_in_group(group, row);
+
+	return controls_screen.key_capturing && key != NONE && key == controls_screen.capture_key ?
+		controls_screen.capture_slot : NONE;
+}
+
+void controls_shared_key_capture(
+	short group,
+	short row,
+	short slot)
+{
+	key_capture_begin(key_in_group(group, row), slot);
+}
+
+void controls_shared_keys_default(
+	void)
+{
+	keys_default();
+}
+
+/* the game whose keys the rows show and change: 0 Halo's ([controls], as
+ever), 2 Halo 2's and 3 Halo 3's own tables ([controls_halo2],
+[controls_halo3]: a key changed there is that game's alone, and the rest
+follow [controls]); group 3 is their own actions' */
+void controls_shared_set_game(
+	short game)
+{
+	short key;
+
+#ifdef HALO_HALO2
+	controls_screen.game = game == 2 || game == 3 ? game : 0;
+#else
+	(void)game;
+	controls_screen.game = 0;
+#endif
+	controls_screen.key_capturing = FALSE;
+	for (key = 0; key < KEY_COUNT; key++)
+		read_key(key, key_shown(key) ? key_text(key) : "");
+}
+
+short controls_shared_button_preset(
+	void)
+{
+	return controls_screen.button_preset;
+}
+
+void controls_shared_set_button_preset(
+	short button_preset)
+{
+	set_layouts((short)((button_preset + CONTROLLER_PRESET_COUNT) % CONTROLLER_PRESET_COUNT));
+}
+
+void controls_shared_button_label(
+	short row,
+	char *text,
+	size_t size)
+{
+	snprintf(text, size, "%s:", row >= 0 && row < BUTTON_ROWS ? controller_layout_action_title(button_row_actions[row]) : "");
+}
+
+void controls_shared_button_shown(
+	short row,
+	char *text,
+	size_t size)
+{
+	short action = row >= 0 && row < BUTTON_ROWS ? button_row_actions[row] : NONE;
+	short other = NONE;
+
+	if (action == NONE)
+	{
+		snprintf(text, size, "-");
+		return;
+	}
+	if (controls_screen.capture >= _capture_confirm_release)
+		other = (short)controller_layout_action_on(controls_screen.layout, controls_screen.capture_button);
+	if (controls_screen.capture != _capture_none && action == controls_screen.capture_action)
+	{
+		if (controls_screen.capture < _capture_confirm_release)
+			snprintf(text, size, "PRESS A BUTTON");
+		else
+			snprintf(text, size, "> %s <", controller_layout_button_name(controls_screen.kind, controls_screen.capture_button));
+	}
+	else if (other != NONE && action == other)
+		snprintf(text, size, "> %s <", controller_layout_button_name(controls_screen.kind,
+			controls_screen.layout[controls_screen.capture_action]));
+	else
+		snprintf(text, size, "%s", controller_layout_button_name(controls_screen.kind, controls_screen.layout[action]));
+}
+
+boolean controls_shared_button_capture(
+	short row)
+{
+	return button_capture_begin(row);
+}
+
+short controls_shared_button_capture_state(
+	void)
+{
+	if (controls_screen.capture == _capture_none)
+		return 0;
+	return controls_screen.capture < _capture_confirm_release ? 1 : 2;
+}
+
+char const *controls_shared_pad_name(
+	void)
+{
+	return controls_screen.kind >= 0 ? controls_screen.pad_name : NULL;
+}
+
+/* (debug.menu_open's "...#rebind": MELEE asked for, LT pressed, to look at it) */
+void controls_shared_show_rebind(
+	void)
+{
+	controls_screen.capture_action = CONTROLLER_ACTION_MELEE;
+	controls_screen.capture_button = CONTROLLER_BUTTON_LEFT_TRIGGER;
+	controls_screen.capture = _capture_confirm;
+	controls_screen.capture_time = system_milliseconds();
+}
+
+void controls_shared_end(
+	void)
+{
+	controls_screen.capture = _capture_none;
+	controls_screen.key_capturing = FALSE;
 }
 
 #endif

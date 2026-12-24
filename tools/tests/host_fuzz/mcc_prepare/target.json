@@ -19,7 +19,8 @@
     "port/linux/game/tag_schema_models.c",
     "port/linux/game/tag_schema_objects.c",
     "port/linux/game/tag_schema_render.c",
-    "port/linux/game/tag_schema_scenario.c"
+    "port/linux/game/tag_schema_scenario.c",
+    "port/linux/game/tag_schema_shadowrun.c"
   ],
   "game_flags": [
     "-DXBOX_ADDRESS_SPACE_BASE=0x300000000000ULL",

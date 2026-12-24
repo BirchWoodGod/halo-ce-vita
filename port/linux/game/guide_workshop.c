@@ -14,7 +14,8 @@ stands here. The player flow it follows: workshop-flow.md.
 - The right pane is the chosen item's page: its title, kind, size, author,
   where it stands, picture, the author's whole description (it scrolls)
   and a line over its buttons. The buttons are fixed by where the item
-  stands: GET; CANCEL while getting it; RETRY once that failed; STORE when
+  stands: GET; STOP while getting it (CANCEL where Steam itself gets it);
+  RESUME and DELETE once stopped; RETRY once that failed; STORE when
   the account doesn't own MCC; PLAY and REMOVE once installed (UPDATE
   between them when Steam has a newer one). An item Steam itself installed
   has OPEN IN STEAM in REMOVE's place (workshop_decisions.h).
@@ -123,6 +124,10 @@ enum
 {
 	_row_retry,
 	_row_steam,
+	/* a game's files from the player's own MCC (its row_view: STEAM_TITLE_*) */
+	_row_title,
+	/* DELETE for a title's stopped or failed download (its row_view: STEAM_TITLE_*) */
+	_row_title_discard,
 	_row_search,
 	_row_show,
 	_row_sort,
@@ -130,13 +135,15 @@ enum
 	_row_page,
 };
 
-#define MAXIMUM_ROWS (WORKSHOP_BROWSER_MAXIMUM_ITEMS + 8)
+#define MAXIMUM_ROWS (WORKSHOP_BROWSER_MAXIMUM_ITEMS + 8 + 2 * STEAM_TITLE_COUNT)
 
 /* where an item stands, for its page's buttons and its row's word */
 enum
 {
 	_page_not_installed,
 	_page_getting,
+	/* the game's own download stopped partway: its part kept */
+	_page_stopped,
 	_page_failed,
 	_page_needs_mcc,
 	_page_installed,
@@ -149,6 +156,8 @@ enum
 {
 	_option_get,
 	_option_cancel,
+	_option_resume,
+	_option_discard,
 	_option_retry,
 	_option_store,
 	_option_play,
@@ -172,6 +181,7 @@ enum
 {
 	_confirm_none,
 	_confirm_remove,
+	_confirm_discard,
 };
 
 static struct
@@ -288,6 +298,29 @@ static void rows_build(void)
 	{
 		workshop_view.row_kind[rows] = _row_steam;
 		workshop_view.row_view[rows++] = -1;
+	}
+	/* (each game the build offers, its files here or not; without the
+	Halo 2 mode, Halo CE's alone, when a map needed them or while they come) */
+	for (index = 0; index < STEAM_TITLE_COUNT; index++)
+	{
+		int state = workshop_browser_title(index, NULL, 0);
+
+		if (state == WORKSHOP_TITLE_OFF)
+			continue;
+#ifndef HALO_HALO2
+		if (state == WORKSHOP_TITLE_READY ||
+			(index == STEAM_TITLE_HALO1 && state != WORKSHOP_TITLE_GETTING && !steam_workshop_shared_missing()))
+		{
+			continue;
+		}
+#endif
+		workshop_view.row_kind[rows] = _row_title;
+		workshop_view.row_view[rows++] = index;
+		if (workshop_browser_title_part_kept(index))
+		{
+			workshop_view.row_kind[rows] = _row_title_discard;
+			workshop_view.row_view[rows++] = index;
+		}
 	}
 	workshop_view.row_kind[rows] = _row_search;
 	workshop_view.row_view[rows++] = -1;
@@ -426,6 +459,8 @@ static short page_state(struct workshop_browser_item const *item, short view)
 	}
 	if (item->steam_error[0])
 		return !strcmp(item->steam_error, "Not owned") ? _page_needs_mcc : _page_failed;
+	if (item->state == WORKSHOP_ITEM_STOPPED)
+		return _page_stopped;
 	if (item->state == WORKSHOP_ITEM_WAITING || item->state == WORKSHOP_ITEM_DOWNLOADING ||
 		item->state == WORKSHOP_ITEM_INSTALLING)
 	{
@@ -437,7 +472,7 @@ static short page_state(struct workshop_browser_item const *item, short view)
 /* a failure in the player's words: the downloader's, as few as there are */
 static char const *failure_word(char const *error)
 {
-	static char const *const kept[] = { "Offline", "Disk full", "Too large", "Not owned" };
+	static char const *const kept[] = { "Offline", "Steam busy", "Disk full", "Too large", "Not owned" };
 	short index;
 
 	for (index = 0; index < (short)NUMBEROF(kept); index++)
@@ -499,8 +534,15 @@ static short options_of(struct workshop_browser_item const *item, short view, sh
 	case _page_getting:
 		options[count++] = _option_cancel;
 		break;
+	case _page_stopped:
+		options[count++] = _option_resume;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
+		break;
 	case _page_failed:
 		options[count++] = _option_retry;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
 		break;
 	case _page_needs_mcc:
 		options[count++] = _option_store;
@@ -534,7 +576,10 @@ static char const *option_label(short view, short option)
 	switch (option)
 	{
 	case _option_get: return "GET";
-	case _option_cancel: return "CANCEL";
+	/* (the game's own download keeps its part: STOP; Steam's own: CANCEL) */
+	case _option_cancel: return workshop_browser_link_offered() ? "STOP" : "CANCEL";
+	case _option_resume: return "RESUME";
+	case _option_discard: return "DELETE";
 	case _option_retry: return "RETRY";
 	case _option_store: return "STORE";
 	case _option_play: return "PLAY";
@@ -766,7 +811,13 @@ static void link_follow(void)
 		if (!workshop_view.link_done_time)
 		{
 			workshop_view.link_done_time = now ? now : 1;
-			if (workshop_view.get_after_link[0])
+			/* (a game's files from MCC, LINK pressed on its row: "title:<n>") */
+			if (!strncmp(workshop_view.get_after_link, "title:", 6))
+			{
+				workshop_browser_title_press(atoi(workshop_view.get_after_link + 6));
+				workshop_view.get_after_link[0] = 0;
+			}
+			else if (workshop_view.get_after_link[0])
 			{
 				short view = view_of(workshop_view.get_after_link);
 
@@ -839,12 +890,23 @@ void guide_workshop_link_modal_press(void)
 	int link;
 
 	/* (a question: the left button CANCEL, the right its yes) */
-	if (workshop_view.confirm == _confirm_remove)
+	/* (a title's download: its part deleted) */
+	if (workshop_view.confirm == _confirm_discard && !strncmp(workshop_view.confirm_id, "title:", 6))
+	{
+		if (workshop_view.modal_option)
+			workshop_browser_title_discard(atoi(workshop_view.confirm_id + 6));
+		confirm_close();
+		return;
+	}
+	if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 	{
 		short view = view_of(workshop_view.confirm_id);
 
-		if (workshop_view.modal_option && view != NONE && workshop_browser_remove(view))
+		if (workshop_view.modal_option && view != NONE && (workshop_view.confirm == _confirm_remove ?
+			workshop_browser_remove(view) : workshop_browser_discard(view)))
+		{
 			workshop_view.option = 0;
+		}
 		confirm_close();
 		return;
 	}
@@ -897,7 +959,7 @@ char const *guide_workshop_link_note(void)
 {
 	/* (linked, with no keyring or Keychain to take the sign-in: said) */
 	if (steam_link_linked(NULL, 0) && !steam_link_store_secure())
-		return "Your Steam sign-in is kept in a private file, not encrypted";
+		return "Steam sign-in saved on this device";
 	return NULL;
 }
 
@@ -1030,7 +1092,7 @@ static void modal_button(struct guide_rect box, char const *word, boolean on, sh
 void guide_workshop_link_modal_render(float left, float top, float right, float bottom,
 	void (*target)(float x0, float y0, float x1, float y1, short kind, short index))
 {
-	char text[256], error[24], status[48], question[96], line[160];
+	char text[256], error[24], status[48], question[96], line[WORKSHOP_BROWSER_TITLE_SIZE + 64];
 	int link = steam_link_poll(text, sizeof(text), error, sizeof(error));
 	boolean asking = workshop_view.confirm != _confirm_none || unlink_asked();
 	struct guide_rect area = { left, top, right - left, bottom - top };
@@ -1055,7 +1117,7 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 		int count, index;
 		char const *yes;
 
-		if (workshop_view.confirm == _confirm_remove)
+		if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 		{
 			char shown[WORKSHOP_BROWSER_TITLE_SIZE];
 
@@ -1065,9 +1127,18 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 				snprintf(shown, sizeof(shown), "this item");
 			for (length = strlen(shown); length > 0 && shown[length - 1] == ' '; length--)
 				shown[length - 1] = 0;
-			snprintf(question, sizeof(question), "Remove %s?", shown);
-			snprintf(line, sizeof(line), "Its files are deleted.");
-			yes = "REMOVE";
+			if (workshop_view.confirm == _confirm_remove)
+			{
+				snprintf(question, sizeof(question), "Remove %s?", shown);
+				snprintf(line, sizeof(line), "Its files are deleted.");
+				yes = "REMOVE";
+			}
+			else
+			{
+				snprintf(question, sizeof(question), "Delete the download?");
+				snprintf(line, sizeof(line), "The part of %s downloaded so far is deleted.", shown);
+				yes = "DELETE";
+			}
 		}
 		else
 		{
@@ -1229,6 +1300,7 @@ static void option_run(short option)
 	switch (option)
 	{
 	case _option_get:
+	case _option_resume:
 	case _option_old_subscribe:
 		/* (not linked: the sign-in window, and the item once it's scanned) */
 		if (link_needed())
@@ -1243,6 +1315,13 @@ static void option_run(short option)
 	case _option_cancel:
 		workshop_browser_cancel(view);
 		workshop_view.option = 0;
+		return;
+	case _option_discard:
+		/* (asked first, the focus on CANCEL) */
+		workshop_view.confirm = _confirm_discard;
+		workshop_view.modal_option = 0;
+		snprintf(workshop_view.confirm_id, sizeof(workshop_view.confirm_id), "%s", item->id);
+		snprintf(workshop_view.confirm_title, sizeof(workshop_view.confirm_title), "%s", item->title);
 		return;
 	case _option_retry:
 		if (link_needed())
@@ -1308,6 +1387,7 @@ static unsigned int state_color(short state)
 	case _page_installed:
 	case _page_update: return COLOR_INSTALLED;
 	case _page_getting:
+	case _page_stopped:
 	case _page_updating:
 	case _page_failed:
 	case _page_needs_mcc: return COLOR_WAITING;
@@ -1320,6 +1400,7 @@ static char const *state_word(short state)
 	switch (state)
 	{
 	case _page_getting: return "Getting";
+	case _page_stopped: return "Stopped";
 	case _page_failed: return "Failed";
 	case _page_needs_mcc: return "Needs MCC";
 	case _page_installed: return "Installed";
@@ -1621,6 +1702,35 @@ static void row_press(void)
 	case _row_steam:
 		link_begin(NULL);
 		return;
+	case _row_title:
+	{
+		short title = workshop_view.row_view[workshop_view.row];
+
+		if (workshop_browser_title(title, NULL, 0) == WORKSHOP_TITLE_LINK)
+		{
+			char get[WORKSHOP_BROWSER_ID_SIZE];
+
+			snprintf(get, sizeof(get), "title:%d", title);
+			link_begin(get);
+		}
+		else
+			workshop_browser_title_press(title);
+		return;
+	}
+	case _row_title_discard:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[workshop_view.row]);
+
+		/* (asked first, the focus on CANCEL) */
+		if (!title)
+			return;
+		workshop_view.confirm = _confirm_discard;
+		workshop_view.modal_option = 0;
+		snprintf(workshop_view.confirm_id, sizeof(workshop_view.confirm_id), "title:%d",
+			workshop_view.row_view[workshop_view.row]);
+		snprintf(workshop_view.confirm_title, sizeof(workshop_view.confirm_title), "%s", title->name);
+		return;
+	}
 	case _row_search:
 		search_start();
 		return;
@@ -1838,6 +1948,13 @@ char const *guide_workshop_prompt(void)
 	case _row_page: return workshop_browser_page_offered(1) ? "NEXT PAGE" : "PREVIOUS";
 	case _row_search: return "SEARCH";
 	case _row_steam: return "LINK";
+	case _row_title:
+	{
+		char const *word = workshop_browser_title_button(workshop_view.row_view[workshop_view.row]);
+
+		return word ? word : "";
+	}
+	case _row_title_discard: return "DELETE";
 	case _row_retry: return "RETRY";
 	default: return "OPEN";
 	}
@@ -2079,7 +2196,9 @@ static char const *page_note(struct workshop_browser_item const *item, short vie
 
 		workshop_browser_size_text((long long)item->downloaded, done, sizeof(done));
 		workshop_browser_size_text((long long)item->total, total, sizeof(total));
-		snprintf(line, (size_t)size, "%s %d%% - %s of %s", state == _page_updating ? "Updating" : "Getting",
+		/* (a chunk being tried again: Retrying, not a failure yet) */
+		snprintf(line, (size_t)size, "%s %d%% - %s of %s", item->retrying ? "Retrying..." :
+			state == _page_updating ? "Updating" : "Getting",
 			(int)(item->downloaded * 100 / item->total), done[0] ? done : "0 MB", total);
 		*bar = (float)item->downloaded / (float)item->total;
 		*bar = *bar < 0 ? 0 : *bar > 1 ? 1 : *bar;
@@ -2169,6 +2288,40 @@ static void control_render(short row, float left, float y, boolean on,
 		ui_style_setting_plain();
 		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "STEAM", NULL, "NOT LINKED", on);
 		return;
+	case _row_title:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[row]);
+		char label[64], state[32];
+
+		if (!title)
+			return;
+		snprintf(label, sizeof(label), "%s FROM YOUR MCC", title->name);
+		upper(label, label, sizeof(label));
+		switch (workshop_browser_title(workshop_view.row_view[row], state, sizeof(state)))
+		{
+		case WORKSHOP_TITLE_GET: upper(title->size, value, sizeof(value)); break;
+		case WORKSHOP_TITLE_LINK: snprintf(value, sizeof(value), "LINK STEAM"); break;
+		case WORKSHOP_TITLE_NOT_OWNED: snprintf(value, sizeof(value), "NOT OWNED"); break;
+		case WORKSHOP_TITLE_STEAM: snprintf(value, sizeof(value), "IN STEAM"); break;
+		default: snprintf(value, sizeof(value), "%s", state); break;
+		}
+		ui_style_setting_plain();
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, label, NULL, value, on);
+		return;
+	}
+	case _row_title_discard:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[row]);
+		char label[64];
+
+		if (!title)
+			return;
+		snprintf(label, sizeof(label), "%s DOWNLOAD", title->name);
+		upper(label, label, sizeof(label));
+		ui_style_setting_plain();
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, label, NULL, "DELETE", on);
+		return;
+	}
 	case _row_search:
 		if (workshop_view.searching)
 		{

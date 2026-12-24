@@ -19,14 +19,26 @@ and return none, 0 or false.
 #include "errors.h"
 #include "hs/hs.h"
 #include "hs/object_lists.h"
+#include "memory/data.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "ai/ai_script.h"
+#include "ai/actions.h"
+#include "ai/actors.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "saved games/game_state.h"
+#include "structures/structure_bsp_definitions.h"
+#include "structures/structures.h"
+#include "cutscene/cinematics.h"
+#include "interface/first_person_weapons.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "effects/effects.h"
+#include "units/bipeds.h"
 #include "models/model_definitions.h"
 #include "objects/object_types.h"
 #include "game/game.h"
@@ -34,8 +46,11 @@ and return none, 0 or false.
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h"
 #include "stubbs_player.h"
+#include "stubbs_looks.h"
 #include "stubbs_horde.h"
 #include "stubbs_engine.h"
+#include "shadowrun_mode.h"
+#include "shadowrun_functions.h" /* port: the Shadowrun prototype's, in its mode */
 
 #include <string.h>
 
@@ -69,8 +84,9 @@ static struct stubbs_function stubbs_functions[] =
 {
 	/* (Halo's, taking a second argument in Stubbs: run as Halo's) */
 	STUBBS_FUNCTION("camera_control", _hs_type_void, 2, "camera_control", { _hs_type_boolean, _hs_type_short_integer }),
+	/* (the units the players drive now: Halo's players) */
 	STUBBS_FUNCTION("players_current", _hs_type_object_list, 0, "players", { 0 }),
-	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_origin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("effect_new_on_flag", _hs_type_void, 2, "effect_new", { _hs_type_effect, _hs_type_cutscene_flag }),
 	STUBBS_FUNCTION("cinematic_clear_title", _hs_type_void, 1, NULL, { _hs_type_cutscene_title }),
 	STUBBS_FUNCTION("object_get_health", _hs_type_real, 1, "unit_get_health", { _hs_type_object }),
@@ -80,7 +96,7 @@ static struct stubbs_function stubbs_functions[] =
 	STUBBS_FUNCTION("objects_cannot_take_damage", _hs_type_void, 2, NULL, { _hs_type_object_list, _hs_type_boolean }),
 	STUBBS_FUNCTION("object_activation_clear", _hs_type_void, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_distance_to_camera_point", _hs_type_real, 2, NULL, { _hs_type_cutscene_camera_point, _hs_type_object }),
-	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, "players", { 0 }),
+	STUBBS_FUNCTION("players_nonorigin", _hs_type_object_list, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("object_is_instance", _hs_type_boolean, 2, NULL, { _hs_type_object, _hs_type_object_definition }),
 	STUBBS_FUNCTION("image_effect_set", _hs_type_void, 1, NULL, { _hs_type_string }),
 	STUBBS_FUNCTION("effect_new_on_object", _hs_type_void, 2, NULL, { _hs_type_effect, _hs_type_object }),
@@ -146,6 +162,9 @@ static struct stubbs_function stubbs_functions[] =
 	STUBBS_FUNCTION("ai_end_flee", _hs_type_void, 1, NULL, { _hs_type_ai }),
 	STUBBS_FUNCTION("objects_distance", _hs_type_real, 2, NULL, { _hs_type_object_list, _hs_type_object }),
 	STUBBS_FUNCTION("player_action_test_possess", _hs_type_boolean, 0, NULL, { 0 }),
+	/* (in the retail game's table, though no map calls them) */
+	STUBBS_FUNCTION("player_action_test_limb_tear", _hs_type_boolean, 0, NULL, { 0 }),
+	STUBBS_FUNCTION("player_action_test_limb_tear_enabled", _hs_type_boolean, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("breakable_surfaces_broken", _hs_type_boolean, 1, NULL, { _hs_type_string }),
 	STUBBS_FUNCTION("ui_map_first_load", _hs_type_boolean, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("main_menu_show", _hs_type_void, 0, NULL, { 0 }),
@@ -188,7 +207,8 @@ static long stubbs_objects_each(long object_list, void (*each)(long object_index
 }
 
 /* the functions another part of the mode makes real, each through its hook
-(stubbs_campaign.c, stubbs_player.c, stubbs_image_effects.c): TRUE once it
+(stubbs_campaign.c, stubbs_player.c, stubbs_image_effects.c,
+stubbs_looks.c): TRUE once it
 has returned the call's value. Each argument is a script value's 32 bits
 (a string's an Xbox address, a real's its bits) */
 static boolean stubbs_function_routed(
@@ -206,8 +226,10 @@ static boolean stubbs_function_routed(
 		_stricmp(name, "image_effect_set") && _stricmp(name, "image_effect_start_blend") &&
 		_stricmp(name, "image_effect_end") && _stricmp(name, "unit_finishing_move") &&
 		_stricmp(name, "ai_set_resurrection_group") && _stricmp(name, "unit_special_attack") &&
+		_stricmp(name, "unit_special_attack_animated") &&
 		_stricmp(name, "unit_special_attack_get_count") && _stricmp(name, "unit_special_attack_set_count") &&
-		_stricmp(name, "player_move_origin"))
+		_stricmp(name, "player_move_origin") && _stricmp(name, "camera_video_enable") &&
+		_stricmp(name, "camera_video_set"))
 	{
 		return FALSE;
 	}
@@ -233,12 +255,15 @@ static boolean stubbs_function_routed(
 		stubbs_image_effect_start_blend((char const *)xbox_pointer((unsigned long)arguments[0]), seconds);
 	}
 	/* the special attacks (stubbs_engine.c): (unit_special_attack <unit>
-	<index>) throws one at once, (unit_special_attack_get_count <unit>
+	<index>) throws one at once, (unit_special_attack_animated <unit>
+	<index>) with the unit's animation, (unit_special_attack_get_count <unit>
 	<index>) and (unit_special_attack_set_count <unit> <index> <count>) read
 	and set how many the unit has, (player_move_origin <from> <to>) moves a
 	player's own body to another unit */
 	else if (!_stricmp(name, "unit_special_attack"))
-		stubbs_engine_special_attack(arguments[0], (short)arguments[1]);
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], FALSE);
+	else if (!_stricmp(name, "unit_special_attack_animated"))
+		stubbs_engine_special_attack(arguments[0], (short)arguments[1], TRUE);
 	else if (!_stricmp(name, "unit_special_attack_get_count"))
 		value = stubbs_engine_special_attack_get_count(arguments[0], (short)arguments[1]);
 	else if (!_stricmp(name, "unit_special_attack_set_count"))
@@ -251,10 +276,51 @@ static boolean stubbs_function_routed(
 		stubbs_horde_unit_finishing_move(arguments[0]);
 	else if (!_stricmp(name, "ai_set_resurrection_group"))
 		stubbs_horde_set_resurrection_group(arguments[0]);
+	/* the TVs' video camera (stubbs_looks.c): (camera_video_enable
+	<boolean>) and (camera_video_set <cutscene camera point>) */
+	else if (!_stricmp(name, "camera_video_enable"))
+		stubbs_looks_video_enable((boolean)(arguments[0] & 0xFF));
+	else if (!_stricmp(name, "camera_video_set"))
+		stubbs_looks_video_set((short)arguments[0]);
 	/* (image_effect_end) */
 	else
 		stubbs_image_effect_end();
 	hs_return(thread_index, value);
+	return TRUE;
+}
+
+/* a Stubbs player has two units: his origin (Stubbs's own body) and the
+one he drives now (his body, his hand or head, or a human the hand has
+taken). (players_origin): every player's body, wherever he is. (players_nonorigin):
+the unit of every player who is out of his body, so none while everyone is
+home. (players_current), what each drives now, is Halo's players.
+returns TRUE once it has returned the call's value */
+static boolean stubbs_function_players(
+	char const *name,
+	long thread_index)
+{
+	boolean origin = !_stricmp(name, "players_origin");
+	long object_list_index;
+	long player_index;
+
+	if (!origin && _stricmp(name, "players_nonorigin"))
+		return FALSE;
+	object_list_index = object_list_new();
+	for (player_index = data_next_index(player_data, NONE); player_index != NONE && object_list_index != NONE;
+		player_index = data_next_index(player_data, player_index))
+	{
+		struct player_datum *player = player_get(player_index);
+		long origin_unit_index = stubbs_engine_player_origin_unit(player_index);
+
+		if (origin)
+		{
+			if (origin_unit_index != NONE)
+				object_list_add(object_list_index, origin_unit_index);
+		}
+		else if (player->unit_index != NONE && player->unit_index != origin_unit_index)
+			object_list_add(object_list_index, player->unit_index);
+	}
+	hs_return(thread_index, object_list_index);
 	return TRUE;
 }
 
@@ -329,6 +395,10 @@ enum
 	_stubbs_action_dance_left_bit,
 	_stubbs_action_dance_right_bit,
 	_stubbs_action_abandon_bit,
+	_stubbs_action_limb_tear_bit,
+	_stubbs_action_whistle_bit,
+	_stubbs_action_shove_bit,
+	_stubbs_action_shove_offered_bit,
 };
 
 /* how far the stick goes before a dance step counts (and it must be the
@@ -393,15 +463,40 @@ void stubbs_functions_action_reset(
 {
 	stubbs_action_flags = 0;
 }
+
+void stubbs_functions_action_note_limb_tear(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_limb_tear_bit);
+}
+
+void stubbs_functions_action_note_whistle(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_whistle_bit);
+}
+
+void stubbs_functions_action_note_shove(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_bit) | FLAG(_stubbs_action_shove_offered_bit);
+}
+
+void stubbs_functions_action_note_shove_offered(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_shove_offered_bit);
+}
 #endif
 
 /* the action tests by name, and what each is true for (the retail game's
 own descriptions of them): its button pressed since the last reset. The
-ones of Stubbs's context actions (whistle, shove, possess, entering a
-vehicle) are "the action key while it offers that"; with none of those
-offers worked out yet, every press of the action key counts, and the
-"_enabled" ones (the offer was made) are true: a tutorial that waits on
-them moves on when the player does what it says */
+ones of Stubbs's context actions are "the action key while it offers
+that". The whistle and the shove are real (stubbs_horde.c): true once he
+whistled or shoved a zombie, and the shove's "_enabled" once a zombie has
+stood in front of him to shove. He can whistle whenever he is in his own
+body, so its "_enabled" is true. Possessing and entering a vehicle have no
+offer worked out yet: every press of the action key counts */
 static struct
 {
 	char const *name;
@@ -423,12 +518,15 @@ static struct
 	{ "player_action_test_dance_down", _stubbs_action_dance_down_bit },
 	{ "player_action_test_dance_left", _stubbs_action_dance_left_bit },
 	{ "player_action_test_dance_right", _stubbs_action_dance_right_bit },
-	{ "player_action_test_whistle", _stubbs_action_action_bit },
-	{ "player_action_test_shove", _stubbs_action_action_bit },
+	{ "player_action_test_whistle", _stubbs_action_whistle_bit },
+	{ "player_action_test_shove", _stubbs_action_shove_bit },
 	{ "player_action_test_possess", _stubbs_action_action_bit },
 	{ "player_action_test_vehicle_enter", _stubbs_action_action_bit },
 	{ "player_action_test_whistle_enabled", NONE },
-	{ "player_action_test_shove_enabled", NONE },
+	{ "player_action_test_shove_enabled", _stubbs_action_shove_offered_bit },
+	/* (a limb tear started: stubbs_horde.c) */
+	{ "player_action_test_limb_tear", _stubbs_action_limb_tear_bit },
+	{ "player_action_test_limb_tear_enabled", NONE },
 };
 
 /* returns TRUE once it has returned the call's value */
@@ -476,31 +574,27 @@ fill it again). (objects_cannot_lose_regions <objects> <boolean>): his
 regions (an arm) stay on however hurt. (objects_cannot_be_finished
 <objects> <boolean>) and (objects_cannot_be_possessed <objects> <boolean>):
 no brains eaten, no hand on his head (stubbs_horde.c, stubbs_possession.c).
-Kept here by object index, outside the game state: a saved game loaded
-later forgets them, as it does the scripts' other asides. A new map (its
-time starting over) clears them. */
+Kept by object index in the game state (Stubbs mode only, allocated with
+the activation list below), so a checkpoint put back or a saved game loaded
+has them as they were when it was made. A new map clears them. An object
+gone gives its slot back. */
 
 enum
 {
 	MAXIMUM_STUBBS_OBJECT_FLAGS = 64,
 };
 
-static struct
+struct stubbs_object_flag_list
 {
-	long object_index;
-	unsigned long flags;
-} stubbs_object_flags[MAXIMUM_STUBBS_OBJECT_FLAGS];
-static long stubbs_object_flags_time = -1;
+	struct
+	{
+		long object_index;
+		unsigned long flags; /* (none: a free slot) */
+	} entries[MAXIMUM_STUBBS_OBJECT_FLAGS];
+};
 
-static void stubbs_object_flags_forget_old(
-	void)
-{
-	long time = game_time_get();
-
-	if (time < stubbs_object_flags_time)
-		memset(stubbs_object_flags, 0, sizeof(stubbs_object_flags));
-	stubbs_object_flags_time = time;
-}
+static struct stubbs_object_flag_list *stubbs_object_flags;
+static boolean stubbs_object_flags_full_logged;
 
 static void stubbs_object_flag_set(
 	long object_index,
@@ -509,21 +603,37 @@ static void stubbs_object_flag_set(
 {
 	long index, free_index = NONE;
 
-	stubbs_object_flags_forget_old();
+	if (!stubbs_object_flags || object_index == NONE)
+		return;
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
 		{
-			SET_FLAG(stubbs_object_flags[index].flags, bit, set);
+			SET_FLAG(stubbs_object_flags->entries[index].flags, bit, set);
 			return;
 		}
-		if (!stubbs_object_flags[index].flags && free_index == NONE)
+		/* (an object gone: its slot is free again) */
+		if (stubbs_object_flags->entries[index].flags &&
+			!object_try_and_get(stubbs_object_flags->entries[index].object_index))
+		{
+			stubbs_object_flags->entries[index].flags = 0;
+		}
+		if (!stubbs_object_flags->entries[index].flags && free_index == NONE)
 			free_index = index;
 	}
-	if (set && free_index != NONE)
+	if (!set)
+		return;
+	if (free_index != NONE)
 	{
-		stubbs_object_flags[free_index].object_index = object_index;
-		stubbs_object_flags[free_index].flags = FLAG(bit);
+		stubbs_object_flags->entries[free_index].object_index = object_index;
+		stubbs_object_flags->entries[free_index].flags = FLAG(bit);
+	}
+	else if (!stubbs_object_flags_full_logged)
+	{
+		stubbs_object_flags_full_logged = TRUE;
+		stubbs_mode_log("the scripts' object flags are full (%d objects): one more is not kept",
+			MAXIMUM_STUBBS_OBJECT_FLAGS);
 	}
 }
 
@@ -534,13 +644,15 @@ boolean stubbs_functions_object_cannot(
 {
 	long index;
 
-	if (object_index == NONE || !game_in_progress())
+	if (!stubbs_object_flags || object_index == NONE || !game_in_progress())
 		return FALSE;
-	stubbs_object_flags_forget_old();
 	for (index = 0; index < MAXIMUM_STUBBS_OBJECT_FLAGS; index++)
 	{
-		if (stubbs_object_flags[index].flags && stubbs_object_flags[index].object_index == object_index)
-			return TEST_FLAG(stubbs_object_flags[index].flags, what) ? TRUE : FALSE;
+		if (stubbs_object_flags->entries[index].flags &&
+			stubbs_object_flags->entries[index].object_index == object_index)
+		{
+			return TEST_FLAG(stubbs_object_flags->entries[index].flags, what) ? TRUE : FALSE;
+		}
 	}
 	return FALSE;
 }
@@ -632,6 +744,505 @@ static boolean stubbs_function_object_flags(
 	hs_return(thread_index, value);
 	return TRUE;
 }
+
+/* ---------- the scripts' pushes
+
+(apply_impulse <volume> <cutscene flag> <speed> <rate> <damage>): the
+levels run it every tick where something should carry what stands in a
+volume: a40's air vents blow the hand along the duct and down out of it,
+a60's escalators carry the people on them. As in the retail game, every
+biped and vehicle in the volume (with no parent) is pushed toward moving at
+<speed> world units a tick the way the flag faces: it gains the difference
+times <rate>. What the retail game does with the push, by kind:
+- a special biped: no push (it still takes the damage effect);
+- a dead biped: its limp body stops, the push is added to its velocity
+whole, it is airborne and slipping, and it spins a little at random (the
+retail game's own biped accelerate, which unlike Halo's does not halve the
+push or turn the biped to face it);
+- a living biped: the retail game keeps the push in a field of its own and
+lets the biped slip; here the push goes into its velocity and it slips;
+- every pushed biped takes the damage effect (the tubes' lift: no damage, a
+tint and a sound);
+- a vehicle: the push is added to its velocity and it spins a little at
+random, as a thrown object does.
+The rate is held to 0..1 and the speed to a few world units a tick, so a
+map's script can't fling things out of the world (the levels use 0.125 and
+0.2, 0.09 and 0.2). */
+
+#define STUBBS_IMPULSE_MAXIMUM_SPEED 4.0f
+
+static void stubbs_apply_impulse(
+	short volume,
+	short flag_index,
+	real speed,
+	real rate,
+	long damage_definition_index)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct scenario_cutscene_flag const *flag;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_vector3d target;
+	real cosine_pitch;
+
+	if (!scenario || volume == NONE || !VALID_INDEX(flag_index, scenario->cutscene_flags.count) ||
+		!valid_real(speed) || !valid_real(rate))
+	{
+		return;
+	}
+	speed = PIN(speed, -STUBBS_IMPULSE_MAXIMUM_SPEED, STUBBS_IMPULSE_MAXIMUM_SPEED);
+	rate = PIN(rate, 0.0f, 1.0f);
+	flag = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_flags, flag_index, struct scenario_cutscene_flag);
+	cosine_pitch = cosine(flag->facing.pitch);
+	target.i = cosine(flag->facing.yaw) * cosine_pitch * speed;
+	target.j = sine(flag->facing.yaw) * cosine_pitch * speed;
+	target.k = sine(flag->facing.pitch) * speed;
+	object_iterator_new(&iterator, FLAG(_object_type_biped) | FLAG(_object_type_vehicle), 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d push;
+
+		if (object->object.parent_object_index != NONE ||
+			!scenario_trigger_volume_test_object(volume, iterator.index))
+		{
+			continue;
+		}
+		subtract_vectors3d(&target, &object->object.translational_velocity, &push);
+		scale_vector3d(&push, rate, &push);
+		if (object->object.type == _object_type_biped)
+		{
+			struct biped_datum *biped = biped_get(iterator.index);
+			boolean dead = TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+
+			boolean special = TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit);
+
+			if (!special && dead)
+				biped_stop_limp_body_physics(iterator.index);
+			if (!special)
+			{
+				add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+				SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+				SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
+			}
+			if (!special && dead)
+			{
+				real_vector3d axis;
+
+				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+				cross_product3d(global_up3d, &push, &axis);
+				normalize3d(&axis);
+				scale_vector3d(&axis, real_random() * magnitude3d(&push) * (_pi / 2), &axis);
+				add_vectors3d(&object->object.angular_velocity, &axis, &object->object.angular_velocity);
+			}
+			if (damage_definition_index != NONE)
+			{
+				struct damage_data damage;
+
+				damage_data_new(&damage, damage_definition_index);
+				damage.origin = object->object.bounding_sphere_center;
+				damage.epicenter = object->object.bounding_sphere_center;
+				object_cause_damage(&damage, iterator.index, NONE, NONE, NONE, NULL);
+			}
+		}
+		else
+		{
+			real_vector3d spin;
+
+			add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+			SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+			random_direction3d(&spin);
+			scale_vector3d(&spin, magnitude3d(&push) * real_random() * (_pi / 2), &spin);
+			add_vectors3d(&object->object.angular_velocity, &spin, &object->object.angular_velocity);
+		}
+	}
+}
+
+static boolean stubbs_function_push(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	real speed, rate;
+
+	if (_stricmp(name, "apply_impulse"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	memcpy(&speed, &arguments[2], sizeof(speed));
+	memcpy(&rate, &arguments[3], sizeof(rate));
+	stubbs_apply_impulse((short)arguments[0], (short)arguments[1], speed, rate, arguments[4]);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* (cache_files.c) */
+boolean tag_index_is_group(long tag_index, long group_tag);
+
+/* ---------- the scripts' weapons and effects
+
+(unit_set_weapon <unit> <object definition>): c50 swaps the weapon of
+Monday's desk (its cannon, then the double barrel), c30 gives Dr. Wye his
+backpack, and the cinematics empty their actors' hands with none. As in the
+retail game, every weapon the unit has goes first, the one in its hands
+too, and then the new weapon (only a weapon tag is made) is put in its
+hands. (Halo's unit_delete_all_weapons keeps the one in hand, so the
+weapons are deleted here, none of them dropped.)
+
+(effect_new_on_object <effect> <object>): the cinematics' pistol shots and
+b10's match. As in the retail game, the effect starts on the object (no
+marker), at full scale. */
+
+static void stubbs_unit_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		/* (the one in hand put away first, as unit_drop_weapon does) */
+		if (slot == unit->unit.current_weapon_index)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		object_delete(weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
+}
+
+static boolean stubbs_function_spawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	boolean set_weapon = !_stricmp(name, "unit_set_weapon");
+
+	if (!set_weapon && _stricmp(name, "effect_new_on_object"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (set_weapon)
+	{
+		long unit_index = arguments[0];
+		long definition_index = arguments[1];
+
+		/* (with none, the weapons go; with a weapon tag, they go and it
+		comes) */
+		if (unit_index != NONE && unit_try_and_get(unit_index) &&
+			(definition_index == NONE || tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG)))
+		{
+			stubbs_unit_delete_weapons(unit_index);
+		}
+		if (unit_index != NONE && unit_try_and_get(unit_index) && definition_index != NONE &&
+			tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG))
+		{
+			struct object_placement_data placement;
+			long weapon_index;
+
+			object_placement_data_new(&placement, definition_index, unit_index);
+			weapon_index = object_new(&placement);
+			if (weapon_index != NONE &&
+				(object_get(weapon_index)->object.type != _object_type_weapon ||
+				!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_replace)))
+			{
+				object_delete(weapon_index);
+			}
+		}
+	}
+	else if (arguments[0] != NONE && arguments[1] != NONE && object_try_and_get(arguments[1]))
+		effect_new_from_object(arguments[0], NONE, arguments[1], NONE, 1.f, 1.f, NULL, NULL);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the scripts' titles
+
+(cinematic_clear_title <title>): a10's opening film countdown sets a title a
+tick and clears it before the next. As in the retail game, the first queued
+title of that name ends: one with a fade out starts fading out now, one
+without leaves the screen at once. */
+
+static boolean stubbs_function_title(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	short slot;
+
+	if (_stricmp(name, "cinematic_clear_title"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
+	{
+		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
+		real fade_in_time, up_time, fade_out_time;
+
+		if (queued->title_index != (short)arguments[0])
+			continue;
+		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
+			fade_out_time != 0.f)
+		{
+			/* (fade in + up + 1: the titles are drawn on Stubbs's timing,
+			which counts the up time after the fade in, cinematics.c) */
+			real start = fade_in_time + up_time + 1.f;
+
+			start = PIN(start, 0.f, 32767.f);
+			if ((real)queued->time < start)
+				queued->time = (short)start;
+			break;
+		}
+		queued->title_index = NONE;
+		queued->time = NONE;
+		break;
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the objects' activation
+
+(object_activation_add_camera <camera point>), (object_activation_add_object
+<object>), (object_activation_clear): every level's cutscenes. Halo keeps
+the objects that can be seen from one cluster awake besides the players'
+(object_pvs_set_camera, object_pvs_set_object); the retail Stubbs game keeps
+a list of camera points and objects instead, and each one's cluster wakes
+the objects it can see. As in the retail game the list is in the game state,
+so a saved game and a revert bring it back as it was; a new map or a reset
+starts it empty. An object gone drops out, and a full list takes no more.
+The list is allocated only in Stubbs mode (which a process keeps from its
+start), so Halo's game state is laid out as before.
+The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
+one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+cutscene that adds more than 4 keeps them all here. As in the retail game
+an add is not checked against the list. */
+
+enum
+{
+	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	_stubbs_activation_object = 0,
+	_stubbs_activation_camera_point,
+};
+
+struct stubbs_activation_list
+{
+	short count;
+	short pad;
+	struct
+	{
+		short type;
+		short pad;
+		long index;
+	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+};
+
+static struct stubbs_activation_list *stubbs_activations;
+
+static boolean stubbs_function_activation(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	static long no_arguments[1];
+	long *arguments;
+	short type;
+
+	if (!_stricmp(name, "object_activation_add_camera"))
+		type = _stubbs_activation_camera_point;
+	else if (!_stricmp(name, "object_activation_add_object"))
+		type = _stubbs_activation_object;
+	else if (!_stricmp(name, "object_activation_clear"))
+		type = NONE;
+	else
+		return FALSE;
+	/* (none to read for clear, which has no arguments) */
+	arguments = type != NONE ? hs_macro_function_evaluate(function_index, thread_index, initialize) : no_arguments;
+	if (!arguments)
+		return TRUE;
+	if (stubbs_activations && type == NONE)
+		stubbs_activations->count = 0;
+	else if (stubbs_activations && arguments[0] != NONE)
+	{
+		if (stubbs_activations->count < MAXIMUM_STUBBS_ACTIVATIONS)
+		{
+			stubbs_activations->entries[stubbs_activations->count].type = type;
+			stubbs_activations->entries[stubbs_activations->count].index = type == _stubbs_activation_camera_point ?
+				(short)arguments[0] : arguments[0];
+			stubbs_activations->count++;
+		}
+		else
+		{
+			static boolean logged;
+
+			if (!logged)
+			{
+				logged = TRUE;
+				stubbs_mode_log("the objects' activation list is full (%d): no more taken", MAXIMUM_STUBBS_ACTIVATIONS);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the scripted flee
+
+(ai_begin_flee <ai> <keep> <ticks>), (ai_begin_flee_with_cower_chance <ai>
+<keep> <ticks> <cower> <chance>) and (ai_end_flee <ai>): civilians and
+inmates panic and run (a40's lineup, a50, a60's mall, b30's lecture, c40,
+c50). As the retail Stubbs game does it, each actor of the ai is set to flee
+(source/ai/action_flee.c, action_flee_setup_stubbs_scripted): it runs to a
+place to flee to, or with none it cowers in place for a moment by a chance
+(the script's, or the actor's own), or else runs blindly. It keeps fleeing
+for the ticks given, or with keep until ai_end_flee; with cower it never
+looks for a place to run to. ai_end_flee ends the forced time. */
+
+enum
+{
+	/* (keep: the retail game's forced time is its counter's largest, which
+	runs out after half an hour; ours is a signed short) */
+	STUBBS_FLEE_KEEP_TICKS = SHORT_MAX,
+};
+
+static boolean stubbs_function_flee(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct ai_script_actor_reference_iterator iterator;
+	struct actor_datum *actor;
+	long *arguments;
+	boolean end = !_stricmp(name, "ai_end_flee");
+	boolean with_chance = !_stricmp(name, "ai_begin_flee_with_cower_chance");
+
+	if (!end && !with_chance && _stricmp(name, "ai_begin_flee"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (arguments[0] != NONE)
+	{
+		ai_index_actor_iterator_new(arguments[0], &iterator);
+		for (actor = ai_index_actor_iterator_next(&iterator); actor; actor = ai_index_actor_iterator_next(&iterator))
+		{
+			if (end)
+			{
+				if (actor->state.action == _actor_action_flee)
+					actor->state.action_data.flee.forced_flee_ticks = 0;
+			}
+			else
+			{
+				struct action_state_data state;
+				boolean keep = (boolean)(arguments[1] & 0xFF);
+				short ticks = (short)arguments[2];
+				boolean cower = with_chance && (arguments[3] & 0xFF);
+				real chance = 0.0f;
+				real chance_used;
+
+				if (with_chance)
+					csmemcpy(&chance, &arguments[4], sizeof(chance));
+				if (!action_flee_setup_stubbs_scripted(iterator.actor_index, cower, with_chance, chance, &state.flee,
+					&chance_used))
+				{
+					continue;
+				}
+				state.flee.forced_flee_ticks = keep ? STUBBS_FLEE_KEEP_TICKS : MAX(ticks, 0);
+				actor_action_change(iterator.actor_index, _actor_action_flee, &state);
+				action_flee_stubbs_scripted_begun(iterator.actor_index, chance_used);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_activation_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	stubbs_activations = game_state_malloc("stubbs activations", "list", sizeof(*stubbs_activations));
+	csmemset(stubbs_activations, 0, sizeof(*stubbs_activations));
+	stubbs_mode_log("the objects' activation list: %d entries in the game state", MAXIMUM_STUBBS_ACTIVATIONS);
+	/* (and what the scripts say an object cannot do) */
+	stubbs_object_flags = game_state_malloc("stubbs object flags", "list", sizeof(*stubbs_object_flags));
+	csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+}
+
+void stubbs_functions_activation_initialize_for_new_map(
+	void)
+{
+	if (stubbs_activations)
+		stubbs_activations->count = 0;
+	if (stubbs_object_flags)
+		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+	stubbs_object_flags_full_logged = FALSE;
+}
+
+void stubbs_functions_activation_pvs(
+	unsigned long *pvs)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	short index = 0;
+
+	if (!stubbs_activations || !scenario || !structure_bsp)
+		return;
+	while (index < stubbs_activations->count)
+	{
+		short cluster_index = NONE;
+		long entry_index = stubbs_activations->entries[index].index;
+
+		if (stubbs_activations->entries[index].type == _stubbs_activation_camera_point)
+		{
+			if (VALID_INDEX(entry_index, scenario->cutscene_camera_points.count))
+			{
+				struct scenario_cutscene_camera_point *point = TAG_BLOCK_GET_ELEMENT(
+					&scenario->cutscene_camera_points, entry_index, struct scenario_cutscene_camera_point);
+				struct location location;
+
+				scenario_location_from_point(&location, &point->position);
+				cluster_index = location.cluster_index;
+			}
+		}
+		else if (object_try_and_get(entry_index))
+		{
+			struct object_datum *root = object_get(object_get_ultimate_parent(entry_index));
+
+			if (TEST_FLAG(root->object.flags, _object_connected_to_map_bit))
+				cluster_index = root->object.location.cluster_index;
+		}
+		else
+		{
+			/* (an object gone: out of the list) */
+			stubbs_activations->entries[index] = stubbs_activations->entries[--stubbs_activations->count];
+			continue;
+		}
+		if (VALID_INDEX(cluster_index, structure_bsp->clusters.count))
+		{
+			bit_vector_or((short)structure_bsp->clusters.count, pvs,
+				structure_bsp_get_cluster_pvs(structure_bsp, cluster_index), pvs);
+		}
+		index++;
+	}
+}
+#endif
 
 /* ---------- the questions the scripts ask about objects
 
@@ -774,12 +1385,16 @@ static void stubbs_functions_prepare(
 long stubbs_function_count(
 	void)
 {
+	if (shadowrun_mode_active())
+		return shadowrun_function_count();
 	return stubbs_mode_active() ? (long)(sizeof(stubbs_functions) / sizeof(*stubbs_functions)) : 0;
 }
 
 struct hs_function_definition *stubbs_function_get(
 	long index)
 {
+	if (shadowrun_mode_active())
+		return shadowrun_function_get(index);
 	if (index < 0 || index >= stubbs_function_count())
 		return NULL;
 	stubbs_functions_prepare();
@@ -791,6 +1406,8 @@ long stubbs_function_find(
 {
 	long index;
 
+	if (shadowrun_mode_active())
+		return shadowrun_function_find(name);
 	for (index = 0; name && index < stubbs_function_count(); index++)
 	{
 		if (!_stricmp(stubbs_functions[index].definition.name, name))
@@ -826,6 +1443,8 @@ static void stubbs_function_evaluate(
 			return;
 		}
 	}
+	if (stubbs_function_players(function->definition.name, thread_index))
+		return;
 	if (stubbs_function_routed(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_native(function->definition.name, function_index, thread_index, initialize))
@@ -835,6 +1454,16 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_action_test(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_query(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

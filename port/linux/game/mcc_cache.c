@@ -11,6 +11,7 @@
 #include "scenario/scenario_definitions.h"
 #include "interface/ui_widget.h"
 #include "mcc_cache.h"
+#include "map_kind.h"
 #include "mcc_network_messages.h"
 #include "mcc_identity.h"
 #include "mcc_maps.h"
@@ -186,7 +187,20 @@ static FILE *mcc_open_explain(char const *name, struct mcc_cache_source *source,
     if (fseek(stream, 0, SEEK_END) || (size = ftell(stream)) < 0 ||
         !mcc_file_read(stream, 0, sizeof(header), header) ||
         (status=mcc_cache_identify(header, sizeof(header), (uint64_t)size, identity)) != MCC_CACHE_OK) {
-        if (reason && reason_size) snprintf(reason,reason_size,"%s",mcc_status_explanation(status));
+        char const *game = NULL;
+        if (size > 0 && (status == MCC_CACHE_BAD_HEADER || status == MCC_CACHE_OTHER_GAME)) {
+            /* (another game's map: say which, from as much of its header as
+             * tells, mcc_cache_other_game_read) */
+            struct mcc_cache_source whole;
+            whole.context = stream;
+            whole.read = mcc_file_read;
+            whole.size = (uint64_t)size;
+            game = mcc_cache_other_game_read(&whole);
+        }
+        if (reason && reason_size) {
+            if (game) snprintf(reason,reason_size,"It is a %s map, not a Halo 1 MCC map.",game);
+            else snprintf(reason,reason_size,"%s",mcc_status_explanation(status));
+        }
         fclose(stream);
         return NULL;
     }
@@ -251,7 +265,7 @@ boolean mcc_cache_present(char const *name, unsigned long checksum, char *messag
     uint32_t actual;
     char reason[320];
     if (!mcc_identity_check(name)) {
-        snprintf(message,(size_t)size,"The resolved MCC map or resources changed since admission. Rejoin with the host's matching package.");
+        snprintf(message,(size_t)size,"The MCC map or its resources changed after joining. Rejoin with the host's matching package.");
         return FALSE;
     }
     name=mcc_identity_local_name(name);
@@ -348,7 +362,7 @@ void *mcc_runtime_allocate(struct mcc_runtime *runtime, uint32_t bytes)
     return result;
 }
 
-boolean mcc_cache_tags_loaded(void) { return mcc_loaded; }
+boolean mcc_cache_tags_loaded(void) { return map_kind_is(MAP_KIND_MCC); }
 
 short mcc_cache_scenario_type(void)
 {
@@ -376,6 +390,7 @@ void mcc_cache_tags_unload(void)
     mcc_object_names_clear();
     mcc_parameters_dispose();
     mcc_loaded = FALSE;
+    map_kind_mcc_unloaded();
     mcc_texture_cache_dispose();
     mcc_geometry_dispose(&mcc_loaded_cache);
     mcc_audio_dispose(&mcc_loaded_cache);
@@ -392,6 +407,8 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
 {
     struct mcc_runtime *runtime = &mcc_loaded_cache;
     struct mcc_cache_identity identity;
+    struct scenario *scenario;
+    void *thread_storage;
     unsigned char *raw = NULL;
     enum mcc_cache_status status;
     uint32_t package_checksum;
@@ -425,7 +442,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
         mcc_cache_status_string(status),(unsigned long)runtime->report.problem_tag,
         (unsigned long)runtime->report.problem_location);
     if (status != MCC_CACHE_OK) goto failed;
-    problem = "Its MCC resources could not be selected. See debug.txt for the failing check.";
+    problem = "Its MCC resources could not be selected.";
     /* (a joined game's base resources: the sets that matched the host's SHA-256) */
     if (!mcc_resources_select_paths(runtime,raw,
         mcc_identity_resources(name,resource_paths) ? (char const (*)[128])resource_paths : NULL)) goto failed;
@@ -446,7 +463,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
             (unsigned long)(runtime->capacity >> 20), strerror(errno));
         problem = memory_problem;
         snprintf(runtime->failure,sizeof(runtime->failure),
-            "The memory address range needed by this MCC map is unavailable. Restart GulchCE and try again.");
+            "The memory address range needed by this MCC map is unavailable. Restart Chupathingy and try again.");
         goto failed;
     }
     memcpy(runtime->tags, raw, identity.tag_data_size);
@@ -454,22 +471,22 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     runtime->tag_index = runtime->tags + 40;
     free(raw);
     raw = NULL;
-    problem = "Its saved-game identity could not be prepared. See debug.txt for details.";
+    problem = "Its saved-game identity could not be prepared.";
     if (!mcc_scenario_identity(runtime, name)) goto failed;
-    problem = "Its map data could not be converted. Check for an updated map; debug.txt has the failing check.";
+    problem = "Its map data could not be converted. Check for an updated map.";
     mcc_loading_stage(MCC_LOADING_TAGS);
     if (!mcc_hud_bitmaps_prepare(runtime) || !mcc_tags_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_SCRIPTS);
-    problem = "Its scripts could not be prepared. Check for an updated map; debug.txt names the failing script check.";
+    problem = "Its scripts could not be prepared. Check for an updated map.";
     if (!mcc_scripts_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_GEOMETRY);
-    problem = "Its level geometry could not be prepared. See debug.txt for the failing geometry check.";
+    problem = "Its level geometry could not be prepared.";
     if (!mcc_geometry_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_AUDIO);
-    problem = "Its sounds could not be converted. See debug.txt for the failing sound check.";
+    problem = "Its sounds could not be converted.";
     if (!mcc_audio_prepare(runtime)) goto failed;
     mcc_loading_stage(MCC_LOADING_BITMAPS);
-    problem = "Its textures could not be converted. See debug.txt for the failing texture check.";
+    problem = "Its textures could not be converted.";
     if (!mcc_bitmaps_prepare(runtime)) goto failed;
     /* The runtime tag table is stock-shaped. The independent wire reader's
      * report retains model offsets; no other loader sees an MCC header. */
@@ -477,7 +494,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     memcpy(runtime->tags, &runtime->tag_index, 4);
     memcpy(runtime->tags + 12, &runtime->report.tag_count, 4);
     memcpy(runtime->tags + 32, "sgat", 4);
-    problem = "Its converted map data failed validation. Check for an updated map; debug.txt has the failing check.";
+    problem = "Its converted map data failed validation. Check for an updated map.";
     mcc_loading_stage(MCC_LOADING_VALIDATION);
     if (!mcc_tags_validate(runtime)) goto failed;
     if (!mcc_runtime_read(runtime, 0, MCC_CACHE_HEADER_BYTES, header)) {
@@ -487,8 +504,13 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     /* The cache header checksum feeds native save validation as well as the lobby. */
     memcpy((unsigned char *)header + 0x64, &package_checksum, 4);
     problem = "Not enough memory to prepare its scripts. Close other applications and try again.";
-    if (!mcc_script_threads_prepare()) goto failed;
+    thread_storage = mcc_script_threads_prepare();
+    if (!thread_storage) goto failed;
+    scenario = mcc_validation_tag_get(NULL, runtime->report.scenario_handle, SCENARIO_TAG);
+    problem = "Not enough game-state memory for this map's squads and platoons.";
+    if (!scenario || !mcc_checkpoint_prepare_encounters(&scenario->ai_encounters, thread_storage)) goto failed;
     mcc_loaded = TRUE;
+    map_kind_mcc_loaded(cache_file_loaded_map_name());
     mcc_loading_stage(MCC_LOADING_SCENARIO);
     mcc_bitmaps_prepare_gpu(runtime);
     mcc_campaign_begin();

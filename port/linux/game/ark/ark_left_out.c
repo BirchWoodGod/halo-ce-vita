@@ -131,156 +131,6 @@ boolean h3_animation_wanted(
 	return FALSE;
 }
 
-void const *h3_cache_at(
-	struct h3_cache *cache,
-	unsigned long address,
-	unsigned long size)
-{
-	(void)cache;
-	(void)address;
-	(void)size;
-	return NULL;
-}
-
-boolean h3_cache_block(
-	struct h3_cache *cache,
-	unsigned long address,
-	unsigned long element_size,
-	long *count,
-	unsigned long *elements)
-{
-	(void)cache;
-	(void)address;
-	(void)element_size;
-	if (count)
-		*count = 0;
-	if (elements)
-		*elements = 0;
-	return FALSE;
-}
-
-void h3_cache_close(
-	struct h3_cache *cache)
-{
-	(void)cache;
-}
-
-long h3_cache_find_tag(
-	struct h3_cache const *cache,
-	unsigned long group_tag,
-	char const *name)
-{
-	(void)cache;
-	(void)group_tag;
-	(void)name;
-	return -1;
-}
-
-char const *h3_cache_name(
-	struct h3_cache const *cache)
-{
-	(void)cache;
-	return "";
-}
-
-struct h3_cache *h3_cache_open(
-	char const *maps_directory,
-	char const *name,
-	char *why,
-	long why_size)
-{
-	(void)maps_directory;
-	(void)name;
-	if (why && why_size > 0)
-		snprintf(why, (size_t)why_size, "not in this build");
-	return NULL;
-}
-
-boolean h3_cache_read(
-	struct h3_cache *cache,
-	unsigned long address,
-	unsigned long size,
-	void *out)
-{
-	(void)cache;
-	(void)address;
-	(void)size;
-	(void)out;
-	return FALSE;
-}
-
-short h3_cache_read16(
-	struct h3_cache *cache,
-	unsigned long address)
-{
-	(void)cache;
-	(void)address;
-	return 0;
-}
-
-unsigned long h3_cache_read32(
-	struct h3_cache *cache,
-	unsigned long address)
-{
-	(void)cache;
-	(void)address;
-	return 0;
-}
-
-float h3_cache_readf(
-	struct h3_cache *cache,
-	unsigned long address)
-{
-	(void)cache;
-	(void)address;
-	return 0.0f;
-}
-
-long h3_cache_reference(
-	struct h3_cache *cache,
-	unsigned long address)
-{
-	(void)cache;
-	(void)address;
-	return -1;
-}
-
-char const *h3_cache_string(
-	struct h3_cache const *cache,
-	unsigned long string_id)
-{
-	(void)cache;
-	(void)string_id;
-	return "";
-}
-
-long h3_cache_tag_count(
-	struct h3_cache const *cache)
-{
-	(void)cache;
-	return 0;
-}
-
-boolean h3_cache_tag_get(
-	struct h3_cache const *cache,
-	long index,
-	struct h3_cache_tag *tag)
-{
-	(void)cache;
-	(void)index;
-	(void)tag;
-	return FALSE;
-}
-
-char const *h3_cache_tag_name(
-	struct h3_cache const *cache,
-	long index)
-{
-	(void)cache;
-	(void)index;
-	return "";
-}
-
 void h3_campaign_clear(void)
 {
 }
@@ -323,8 +173,48 @@ boolean h3_level_direct_prepare(char const *maps_directory, char const *name, ch
 	(void)path;
 	(void)path_size;
 	if (why && why_size > 0)
-		snprintf(why, (size_t)why_size, "not in this build");
+		snprintf(why, (size_t)why_size, "Halo 3's levels are not made in this build yet");
 	return FALSE;
+}
+
+/* (the engine's direct level path, ark_mode.c: no Halo 3 level is prepared
+here, so none has a header, a virtual file or tags to make) */
+boolean h3_level_direct_header(char const *name, void *header)
+{
+	(void)name;
+	(void)header;
+	return FALSE;
+}
+
+boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
+	long why_size)
+{
+	(void)name;
+	(void)tags;
+	(void)room;
+	(void)header;
+	if (why && why_size > 0)
+		snprintf(why, (size_t)why_size, "Halo 3's levels are not made in this build yet");
+	return FALSE;
+}
+
+boolean h3_level_direct_read(unsigned long offset, unsigned long size, void *buffer)
+{
+	(void)offset;
+	(void)size;
+	(void)buffer;
+	return FALSE;
+}
+
+void h3_level_direct_unload_named(char const *name)
+{
+	(void)name;
+}
+
+void h3_level_direct_room_remember(char const *name, unsigned long room)
+{
+	(void)name;
+	(void)room;
 }
 
 struct h3_spartan *h3_model_read(

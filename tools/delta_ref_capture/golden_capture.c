@@ -74,6 +74,7 @@ int main(void)
 	hello.legacy_table_serial = 0xFFFFFFFFu;
 	key_of(&hello.key, _delta_platform_n64, 0, 0, 8, 16, 3);
 	strcpy(hello.build, "n64-port 0.1");
+	hello.local_players = 1;
 	size = delta_wire_write_hello(data, 0x1234ABCDu, &hello);
 	array("golden_hello_port", data, size);
 
@@ -86,6 +87,7 @@ int main(void)
 	key_of(&hello.key, _delta_platform_pc_linux, 0, 128, 128, 128, 12);
 	strcpy(hello.build, "0.9.2");
 	hello.modes = 3;
+	hello.local_players = 2;
 	size = delta_wire_write_hello(data, 0x89ABCDEFu, &hello);
 	array("golden_hello_pc", data, size);
 

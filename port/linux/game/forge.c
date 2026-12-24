@@ -29,8 +29,15 @@ ends it. The lobby (or "forge start <map> <layout>") starts it with a saved
 layout placed; its PLAY (or "forge play <map> <layout> [game type]") plays
 one as a game of that type.
 
-The monitor and the Spartan, flipped by Back and the right stick's click
-together (controls.forge_monitor on the keyboard, or "forge" alone): as the
+The monitor and the Spartan, flipped by the d-pad's up, as Halo 3's and
+Reach's Forge do, or Back and the right stick's click together
+(controls.forge_monitor on the keyboard, or "forge" alone). In a Forge
+session the d-pad's up is Forge's alone, on its player's controller: the
+Spartan does not step forward by it (input_abstraction.c) and the quick chat
+lines do not open on it (chat.c); outside Forge, and on the other split
+screen players' controllers, it is as ever. While the Forge menu or the
+Delta Guide is open it is theirs (their lists), and a press held from one of
+them closing does not flip (forge_dpad_toggle). As the
 monitor the player's unit stays where it stood, hidden and unhurt, its
 controls not read, and the director flies the flying camera from where the
 player's eyes were, by the monitor's controls (forge_camera_input). Flipped
@@ -179,6 +186,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players.h"
 #include "input/input.h"
 #include "interface/hud_messaging.h"
+#include "interface/hud.h"
+#include "interface/hud_definitions.h"
 #include "items/equipment_definitions.h"
 #include "items/item_definitions.h"
 #include "items/items.h"
@@ -205,8 +214,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "text/font_group.h"
+#include "text/text_group.h"
 #include "units/unit_control_data.h"
 #include "units/bipeds.h"
+#include "units/biped_definitions.h"
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/unit_definitions.h"
@@ -220,6 +231,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c */
 #include "halo_keyboard.h"
+#ifdef HALO_GUIDE
+#include "guide.h"
+#endif
 
 #include <math.h>
 #include <stdarg.h>
@@ -234,6 +248,59 @@ calls unused, the 360's links every one, so they are nothing here) */
 #define director_forge_camera(local_player_index, fly, position, forward) \
 	((void)(local_player_index), (void)(fly), (void)(position), (void)(forward))
 #define halo_forge_keys() 0UL
+/* (nor forge_ai_tags.c, Forge's characters and other maps' objects, nor
+game_engine.c's vehicle home forget: the answers a build without them
+gives, here, so that no console needs them made up for it) */
+#define forge_ai_tags_update forge_left_out_update
+#define forge_ai_tags_pending forge_left_out_pending
+#define forge_ai_tags_source_map forge_left_out_source_map
+#define forge_ai_tags_faction_count forge_left_out_faction_count
+#define forge_ai_tags_faction forge_left_out_faction
+#define forge_ai_tags_faction_category forge_left_out_faction_category
+#define forge_ai_tags_offered forge_left_out_offered
+#define forge_ai_tags_faction_of forge_left_out_faction_of
+#define forge_ai_tags_catalog forge_left_out_catalog
+#define forge_ai_tags_map_readable forge_left_out_map_readable
+#define forge_ai_tags_import forge_left_out_import
+#define forge_ai_tags_imported forge_left_out_imported
+#define game_engine_vehicle_home_forget forge_left_out_vehicle_home_forget
+static boolean forge_left_out_update(void) { return FALSE; }
+static boolean forge_left_out_pending(void) { return FALSE; }
+static char const *forge_left_out_source_map(long tag_index) { (void)tag_index; return NULL; }
+static short forge_left_out_faction_count(void) { return 0; }
+static boolean forge_left_out_faction(short faction, char const **name, char const **map)
+{
+	(void)faction;
+	if (name)
+		*name = NULL;
+	if (map)
+		*map = NULL;
+	return FALSE;
+}
+static short forge_left_out_faction_category(short faction) { (void)faction; return 0; }
+/* (every tag the map's own: Forge offers what it always did) */
+static boolean forge_left_out_offered(long tag_index) { (void)tag_index; return TRUE; }
+static short forge_left_out_faction_of(long tag_index) { (void)tag_index; return NONE; }
+static long forge_left_out_catalog(char const *map, struct forge_ai_catalog_entry const **entries)
+{
+	(void)map;
+	if (entries)
+		*entries = NULL;
+	return 0;
+}
+static boolean forge_left_out_map_readable(char const *map) { (void)map; return FALSE; }
+static long forge_left_out_import(char const *map, unsigned long group_tag, char const *path, char *why,
+	int why_size)
+{
+	(void)map;
+	(void)group_tag;
+	(void)path;
+	if (why && why_size > 0)
+		snprintf(why, (size_t)why_size, "%s", "not on this console");
+	return NONE;
+}
+static boolean forge_left_out_imported(long tag_index) { (void)tag_index; return FALSE; }
+static void forge_left_out_vehicle_home_forget(long object_index) { (void)object_index; }
 #endif
 
 void platform_log(const char *format, ...);
@@ -249,6 +316,25 @@ long hud_get_font_index(void);
 unsigned long system_milliseconds(void);
 /* ui_widget.c's: a menu, or a screen of code over them, takes the input */
 boolean ui_widgets_take_input(void);
+
+/* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
+here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
+static boolean forge_connection_local(
+	void)
+{
+	if (game_connection() == _game_connection_local)
+		return TRUE;
+#ifdef HALO_HALO2
+	{
+		boolean halo3_mode_active(void);
+		boolean network_game_is_splitscreen_local(void);
+
+		if (halo3_mode_active() && game_connection() == _game_connection_network_server && network_game_is_splitscreen_local())
+			return TRUE;
+	}
+#endif
+	return FALSE;
+}
 /* game_engine.c's built-in game types */
 struct game_variant *build_game_variant_slayer(struct game_variant *variant);
 struct game_variant *build_game_variant_team_slayer(struct game_variant *variant);
@@ -263,7 +349,7 @@ enum
 {
 	/* the palette's most tags (a multiplayer map has some 60 of these
 	groups' tags, a campaign mission some 300) */
-	MAXIMUM_FORGE_PALETTE_TAGS = 512,
+	MAXIMUM_FORGE_PALETTE_TAGS = 1024,
 	/* the movement speeds (White) */
 	_forge_speed_slow = 0,
 	_forge_speed_normal,
@@ -292,6 +378,11 @@ enum
 #define FORGE_CAMERA_THRUST 4.f
 #define FORGE_CAMERA_LOOK_RATE 2.5f
 #define FORGE_PICK_RANGE 60.f
+/* (a Forge game's first view, forge_start_view) how far above the
+player's eyes it starts, and how far its look must reach before the
+structure for its way to the map's middle to stay */
+#define FORGE_START_RAISE 3.f
+#define FORGE_START_CLEAR 8.f
 /* (game.forge_grab_range) how far the crosshair takes an object or a
 marker: "near", "medium", or "far" (FORGE_PICK_RANGE, the default) */
 #define FORGE_GRAB_RANGE_NEAR 20.f
@@ -378,13 +469,24 @@ enum
 static char const *const forge_category_names[NUMBER_OF_FORGE_CATEGORIES] =
 {
 	"VEHICLES", "WEAPONS", "EQUIPMENT", "SCENERY", "AI", "CAMPAIGN VEHICLES", "CAMPAIGN OBJECTS", "TELEPORTERS",
-	"OBJECTIVES", "SPAWNING", "AI ROUTES", "VOLUMES", "EFFECTS", "DECALS",
+	"OBJECTIVES", "SPAWNING", "AI ROUTES", "VOLUMES", "EFFECTS", "DECALS", "DEVICES", "BIPEDS", "OTHER MAPS",
 };
 /* (the log's and the console's) */
 static char const *const forge_category_log_names[NUMBER_OF_FORGE_CATEGORIES] =
 {
 	"vehicles", "weapons", "equipment", "scenery", "ai", "campaign_vehicles", "campaign_objects", "teleporters",
-	"objectives", "spawning", "ai_routes", "volumes", "effects", "decals",
+	"objectives", "spawning", "ai_routes", "volumes", "effects", "decals", "devices", "bipeds", "other_maps",
+};
+/* (game.forge_full_list) the Forge menu's categories in its order: DEVICES
+and BIPEDS after SCENERY, OTHER MAPS after the campaign's. With it off, the
+first NUMBER_OF_FORGE_CATEGORIES - 3 in forge.h's order, as before */
+static short const forge_category_full_order[NUMBER_OF_FORGE_CATEGORIES] =
+{
+	_forge_category_vehicles, _forge_category_weapons, _forge_category_equipment, _forge_category_scenery,
+	_forge_category_devices, _forge_category_bipeds, _forge_category_ai, _forge_category_campaign_vehicles,
+	_forge_category_campaign_objects, _forge_category_other_maps, _forge_category_teleporters,
+	_forge_category_objectives, _forge_category_spawning, _forge_category_ai_routes, _forge_category_volumes,
+	_forge_category_effects, _forge_category_decals,
 };
 /* (forge_spawns.inc) the markers' categories' items (SPAWNING's,
 TELEPORTERS', OBJECTIVES'), its kinds' names */
@@ -448,6 +550,9 @@ static struct
 	char const *path;
 	char const *name;
 	boolean campaign;
+	/* (Halo 3 mode's multiplayer maps, from the Xbox 360 disc: offered in that
+	mode only, and the Xbox's maps only outside it - forge_map_in_mode) */
+	boolean halo3;
 } const forge_maps[] =
 {
 	{ "levels\\test\\beavercreek\\beavercreek", "Battle Creek" },
@@ -461,11 +566,11 @@ static struct
 	{ "levels\\test\\boardingaction\\boardingaction", "Boarding Action" },
 	{ "levels\\test\\bloodgulch\\bloodgulch", "Blood Gulch" },
 	{ "levels\\test\\wizard\\wizard", "Wizard" },
-	{ "levels\\test\\putput\\putput", "Chiron TL-34" },
+	{ "levels\\test\\putput\\putput", "Chiron TL34" },
 	{ "levels\\test\\longest\\longest", "Longest" },
-	{ "levels\\a10\\a10", "Pillar of Autumn", TRUE },
+	{ "levels\\a10\\a10", "The Pillar of Autumn", TRUE },
 	{ "levels\\a30\\a30", "Halo", TRUE },
-	{ "levels\\a50\\a50", "Truth and Reconciliation", TRUE },
+	{ "levels\\a50\\a50", "The Truth and Reconciliation", TRUE },
 	{ "levels\\b30\\b30", "The Silent Cartographer", TRUE },
 	{ "levels\\b40\\b40", "Assault on the Control Room", TRUE },
 	{ "levels\\c10\\c10", "343 Guilty Spark", TRUE },
@@ -473,6 +578,17 @@ static struct
 	{ "levels\\c40\\c40", "Two Betrayals", TRUE },
 	{ "levels\\d20\\d20", "Keyes", TRUE },
 	{ "levels\\d40\\d40", "The Maw", TRUE },
+	{ "levels\\multi\\construct\\construct", "Construct", FALSE, TRUE },
+	{ "levels\\multi\\chill\\chill", "Narrows", FALSE, TRUE },
+	{ "levels\\multi\\cyberdyne\\cyberdyne", "The Pit", FALSE, TRUE },
+	{ "levels\\multi\\deadlock\\deadlock", "High Ground", FALSE, TRUE },
+	{ "levels\\multi\\guardian\\guardian", "Guardian", FALSE, TRUE },
+	{ "levels\\multi\\isolation\\isolation", "Isolation", FALSE, TRUE },
+	{ "levels\\multi\\riverworld\\riverworld", "Valhalla", FALSE, TRUE },
+	{ "levels\\multi\\salvation\\salvation", "Epitaph", FALSE, TRUE },
+	{ "levels\\multi\\shrine\\shrine", "Sandtrap", FALSE, TRUE },
+	{ "levels\\multi\\snowbound\\snowbound", "Snowbound", FALSE, TRUE },
+	{ "levels\\multi\\zanzibar\\zanzibar", "Last Resort", FALSE, TRUE },
 };
 
 /* our own names for the multiplayer maps' objects, by the last part of
@@ -603,8 +719,8 @@ struct forge_pad
 	/* the mouse's look this frame, radians */
 	real look_yaw;
 	real look_pitch;
-	/* the monitor and the Spartan's combo held (Back + the right stick's
-	click, or controls.forge_monitor) */
+	/* the monitor and the Spartan's button held (the d-pad's up, Back + the
+	right stick's click, or controls.forge_monitor) */
 	boolean toggle;
 	/* the keyboard's: controls.forge_fast held (thrust, as the left trigger
 	is with nothing held), and controls.forge_nearer and _farther's wheel
@@ -816,6 +932,9 @@ static struct
 	/* the buttons down last frame */
 	boolean was_down[NUMBER_OF_GAMEPAD_BUTTONS];
 	boolean toggle_was_down;
+	/* the d-pad's up held since the Forge menu or the Guide had it (its press
+	theirs: no flip until it is let go) */
+	boolean dpad_up_theirs;
 	boolean nearer_was_down;
 	boolean farther_was_down;
 	/* (forge press, forge stick) the buttons and sticks the tests hold */
@@ -937,7 +1056,17 @@ static struct
 	boolean following;
 	real follow_yaw;
 	real_vector3d follow_forward;
-} forge_globals = { FALSE, "", FALSE, FALSE, FALSE, 0, NONE, FALSE, NONE, 0.f, { 0.f }, { 0.f }, _forge_speed_normal };
+} forge_globals =
+{
+	/* (by name: a field added above must not move the others' values; the
+	rest start at zero - FALSE, empty, 0 for no marker) */
+	.unit_index = NONE,
+	.held_object_index = NONE,
+	.speed = _forge_speed_normal,
+	.nudge_object = NONE,
+	.properties_object_index = NONE,
+	.follow_object_index = NONE,
+};
 
 /* ---------- private code */
 
@@ -1020,6 +1149,18 @@ static char const *const forge_physics_log_names[NUMBER_OF_FORGE_PHYSICS_MODES] 
 static void forge_netgame_log(void);
 static char const *forge_netgame_flags_warning(void);
 static void forge_spawn_remove(struct forge_spawn *spawn);
+/* (forge_halo3.inc: Halo 3 Forge's palette and budget) */
+static boolean forge_halo3_palette_build(void);
+static boolean forge_halo3_built(void);
+static boolean forge_halo3_room(long tag_index, boolean quiet);
+static boolean forge_halo3_budget_words(char *words, int size);
+static boolean forge_halo3_item_words(long tag_index, char *words, int size);
+static short forge_halo3_run_time_respawn(struct forge_placed const *placed);
+static boolean forge_halo3_hud_draw(short local_player_index);
+struct scenario_netgame_flag;
+static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
+static boolean forge_halo3_placed_teleporter(struct forge_placed const *placed);
+static unsigned long forge_halo3_teleporter_hash(void);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
 static void forge_map_objects_start(struct forge_file_layout const *layout);
@@ -1036,6 +1177,8 @@ static boolean forge_placed_dead(struct forge_placed const *placed);
 static short forge_packs_of(short pack_category);
 static void forge_campaign_seats_tune(void);
 static void forge_flyable_tune(void);
+static void forge_flyable_map_loaded(void);
+static void forge_flyable_mission_update(void);
 static void forge_ai_count(void);
 static short forge_ai_alive(void);
 static short forge_ai_dead_only(void);
@@ -1053,10 +1196,13 @@ static void forge_ai_move_from_record(struct forge_placed *placed, struct forge_
 static void forge_ai_move_properties_get(struct forge_placed const *placed, struct forge_properties *properties);
 static boolean forge_ai_move_property_apply(struct forge_placed *placed, short property, short step);
 static void forge_ai_move_log(void);
-static boolean forge_campaign_map_loaded(void);
 static short forge_campaign_spawn_location(long player_index, struct player_starting_location *location);
 static void forge_category_choose(short category, short item_index);
 static short forge_map_of_level(char const *level_name);
+static boolean forge_full_list(void);
+static void forge_campaign_seats_tune(void);
+static void forge_variant_capture_packs(struct forge_file_layout *layout);
+static void forge_variant_bring_in(struct forge_file_layout const *layout);
 static void forge_rotate_snap_text(char *text, size_t size);
 /* ---- the sky and fog (forge_environment.inc) */
 static void forge_environment_clear(void);
@@ -1115,17 +1261,18 @@ static void forge_name_words(
 	name[length] = 0;
 }
 
-/* a tag's readable name (forge_names, else its last part as words) */
-static void forge_tag_readable_name(
-	long tag_index,
+/* a tag path's readable name (forge_names, else its last part as words) */
+static void forge_path_readable_name(
+	char const *path,
 	char *name,
 	size_t size)
 {
 	char leaf[FORGE_NAME_SIZE];
 	char const *found;
+	char const *slash = path ? strrchr(path, '\\') : NULL;
 	size_t length;
 
-	csstrncpy(leaf, forge_tag_leaf(tag_index), sizeof(leaf) - 1);
+	csstrncpy(leaf, slash ? slash + 1 : (path ? path : "?"), sizeof(leaf) - 1);
 	leaf[sizeof(leaf) - 1] = 0;
 	length = strlen(leaf);
 	if (length > 3 && !strcmp(leaf + length - 3, "_mp"))
@@ -1149,6 +1296,15 @@ static void forge_tag_readable_name(
 		snprintf(name, size, "%s", found);
 	else
 		forge_name_words(leaf, name, size);
+}
+
+/* a tag's readable name (forge_names, else its last part as words) */
+static void forge_tag_readable_name(
+	long tag_index,
+	char *name,
+	size_t size)
+{
+	forge_path_readable_name(tag_get_name(tag_index), name, size);
 }
 
 /* whether no trigger of a weapon tag can be aimed (each fires along its
@@ -1226,21 +1382,30 @@ static short forge_tag_category(
 	unsigned long group_tag = tag_get_group_tag(tag_index);
 	char const *name = tag_get_name(tag_index);
 
-	if (!name || strstr(name, "cinematic"))
+	/* (game.forge_full_list: a cinematic's objects too, not its characters) */
+	if (!name || (strstr(name, "cinematic") && (!forge_full_list() || group_tag == ACTOR_VARIANT_DEFINITION_TAG)))
 		return NONE;
 	/* (a tag brought in from a campaign map: a character, or one of a
 	pack's own vehicles or objects, in the campaign's categories; what they
-	need - their weapons, effects - none: forge_ai_tags.c) */
+	need - their weapons, effects - none: forge_ai_tags.c. An object
+	brought in from another map by OTHER MAPS: in its group's category) */
 	if (forge_ai_tags_source_map(tag_index))
 	{
 		if (!forge_ai_tags_offered(tag_index))
 			return NONE;
-		if (group_tag == VEHICLE_DEFINITION_TAG)
-			return _forge_category_campaign_vehicles;
-		if (group_tag == FORGE_SCENERY_DEFINITION_TAG || group_tag == MACHINE_DEFINITION_TAG ||
-			group_tag == CONTROL_DEFINITION_TAG || group_tag == LIGHT_FIXTURE_DEFINITION_TAG)
+		if (!forge_ai_tags_imported(tag_index))
 		{
-			return _forge_category_campaign_objects;
+			/* (a faction's biped: its character is offered, not the body -
+			a hunter's biped is named as its actor variant is) */
+			if (group_tag == BIPED_DEFINITION_TAG)
+				return NONE;
+			if (group_tag == VEHICLE_DEFINITION_TAG)
+				return _forge_category_campaign_vehicles;
+			if (group_tag == FORGE_SCENERY_DEFINITION_TAG || group_tag == MACHINE_DEFINITION_TAG ||
+				group_tag == CONTROL_DEFINITION_TAG || group_tag == LIGHT_FIXTURE_DEFINITION_TAG)
+			{
+				return _forge_category_campaign_objects;
+			}
 		}
 	}
 	switch (group_tag)
@@ -1279,9 +1444,16 @@ static short forge_tag_category(
 			return NONE;
 		return strstr(name, "grenade") ? _forge_category_weapons : _forge_category_equipment;
 	case FORGE_SCENERY_DEFINITION_TAG:
+		return _forge_category_scenery;
 	case MACHINE_DEFINITION_TAG:
 	case CONTROL_DEFINITION_TAG:
-		return _forge_category_scenery;
+		return forge_full_list() ? _forge_category_devices : _forge_category_scenery;
+	/* (game.forge_full_list: the map's light fixtures, and its bipeds - each
+	a unit that stands where it is put, no AI -) */
+	case LIGHT_FIXTURE_DEFINITION_TAG:
+		return forge_full_list() ? _forge_category_devices : NONE;
+	case BIPED_DEFINITION_TAG:
+		return forge_full_list() ? _forge_category_bipeds : NONE;
 	case ACTOR_VARIANT_DEFINITION_TAG:
 		/* (an AI character: one that names its unit, not a vehicle's crew
 		- a dropship's gunner, a turret's) */
@@ -1313,12 +1485,16 @@ static void forge_palette_build(
 	{
 		VEHICLE_DEFINITION_TAG, WEAPON_DEFINITION_TAG, EQUIPMENT_DEFINITION_TAG, FORGE_SCENERY_DEFINITION_TAG,
 		MACHINE_DEFINITION_TAG, CONTROL_DEFINITION_TAG, ACTOR_VARIANT_DEFINITION_TAG, LIGHT_FIXTURE_DEFINITION_TAG,
+		BIPED_DEFINITION_TAG,
 	};
 	short group_index;
 	short index;
 	short category;
 
 	forge_globals.palette_count = 0;
+	/* (a Halo 3 map's: its own Map Variant palettes, forge_halo3.inc) */
+	if (forge_halo3_palette_build())
+		goto sort;
 	for (group_index = 0; group_index < (short)NUMBEROF(groups); group_index++)
 	{
 		struct tag_iterator iterator;
@@ -1340,8 +1516,14 @@ static void forge_palette_build(
 			forge_tag_readable_name(tag_index, entry->name, sizeof(entry->name));
 		}
 	}
-	qsort(forge_globals.palette, (size_t)forge_globals.palette_count, sizeof(forge_globals.palette[0]),
-		forge_palette_compare);
+sort:
+	/* (a Halo 3 palette keeps the map's own order: forge_halo3.inc's entries
+	follow the palette's indices) */
+	if (!forge_halo3_built())
+	{
+		qsort(forge_globals.palette, (size_t)forge_globals.palette_count, sizeof(forge_globals.palette[0]),
+			forge_palette_compare);
+	}
 	for (category = 0; category < NUMBER_OF_FORGE_CATEGORIES; category++)
 	{
 		forge_globals.palette_first[category] = 0;
@@ -1864,7 +2046,7 @@ static short forge_group_delete(
 	if (!deleted && !kept)
 		forge_menu_notice(("No %s to delete"), forge_category_name(category));
 	else if (kept)
-		forge_menu_notice(("Deleted all %s: %d (%d in use kept)"), forge_category_name(category), deleted, kept);
+		forge_menu_notice(("Deleted all %s: %d, kept %d in use"), forge_category_name(category), deleted, kept);
 	else
 		forge_menu_notice(("Deleted all %s: %d"), forge_category_name(category), deleted);
 	return deleted;
@@ -1882,6 +2064,28 @@ static short forge_placed_of_tag(
 			count++;
 	}
 	return count;
+}
+
+/* the d-pad's up as the monitor and the Spartan's button (forge_pad_get): not
+while the Forge menu or the Delta Guide is open, whose lists it moves through,
+nor while a press begun there is still held */
+static boolean forge_dpad_toggle(
+	boolean down)
+{
+	boolean theirs = forge_menu_game_open()
+#ifdef HALO_GUIDE
+		|| guide_active()
+#endif
+		;
+
+	if (!down)
+	{
+		forge_globals.dpad_up_theirs = FALSE;
+		return FALSE;
+	}
+	if (theirs)
+		forge_globals.dpad_up_theirs = TRUE;
+	return !forge_globals.dpad_up_theirs;
 }
 
 /* ---- the controller */
@@ -1921,9 +2125,10 @@ static void forge_pad_get(
 			}
 		}
 	}
-	/* (Back and the right stick's click together: the monitor and the
-	Spartan flipped) */
+	/* (the d-pad's up, Halo 3's and Reach's, or Back and the right stick's
+	click together: the monitor and the Spartan flipped) */
 	pad->toggle = pad->down[_gamepad_binary_button_back] && pad->down[_gamepad_binary_button_right_thumb];
+	pad->toggle |= forge_dpad_toggle(pad->down[_gamepad_binary_button_dpad_up]);
 	/* (the keyboard and mouse, the first controller's: Forge's own keys,
 	controls.forge_*, as the buttons they stand for, and the movement keys
 	as the left stick) */
@@ -2156,6 +2361,76 @@ static real forge_structure_distance(
 		return collision.t * FORGE_PICK_RANGE;
 	}
 	return FORGE_PICK_RANGE;
+}
+
+/* a Forge game's first view, from the player's eyes as they spawned:
+above them (below a ceiling), looking a little down toward the map's
+middle (its structure's bounds'), or, if the structure is near that way (a
+wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
+sees farthest */
+static void forge_start_view(
+	real_point3d *position,
+	real_vector3d *forward)
+{
+	/* (the sixteen ways around, a 22.5 degree step) */
+	static real const ways[16][2] =
+	{
+		{ 1.f, 0.f }, { 0.92388f, 0.38268f }, { 0.70711f, 0.70711f }, { 0.38268f, 0.92388f },
+		{ 0.f, 1.f }, { -0.38268f, 0.92388f }, { -0.70711f, 0.70711f }, { -0.92388f, 0.38268f },
+		{ -1.f, 0.f }, { -0.92388f, -0.38268f }, { -0.70711f, -0.70711f }, { -0.38268f, -0.92388f },
+		{ 0.f, -1.f }, { 0.38268f, -0.92388f }, { 0.70711f, -0.70711f }, { 0.92388f, -0.38268f },
+	};
+	struct collision_result collision;
+	real_vector3d up, level, best;
+	real reach, best_reach;
+	short way;
+
+	up.i = 0.f;
+	up.j = 0.f;
+	up.k = FORGE_START_RAISE;
+	position->z += collision_test_vector(FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit), position, &up, NONE, &collision) ?
+		MAX(0.f, collision.t * FORGE_START_RAISE - 0.25f) : FORGE_START_RAISE;
+	best.i = forward->i;
+	best.j = forward->j;
+	best.k = 0.f;
+	{
+		struct structure_bsp *structure = global_structure_bsp_get();
+
+		if (structure)
+		{
+			real_vector3d middle;
+
+			middle.i = (structure->world_bounds.x0 + structure->world_bounds.x1) * 0.5f - position->x;
+			middle.j = (structure->world_bounds.y0 + structure->world_bounds.y1) * 0.5f - position->y;
+			middle.k = 0.f;
+			if (magnitude3d(&middle) > 1.f)
+				best = middle;
+		}
+	}
+	if (magnitude3d(&best) < 0.01f)
+	{
+		best.i = 1.f;
+		best.j = 0.f;
+	}
+	fast_normalize3d(&best);
+	best_reach = forge_structure_distance(position, &best);
+	for (way = 0; best_reach < FORGE_START_CLEAR && way < (short)NUMBEROF(ways); way++)
+	{
+		level.i = ways[way][0];
+		level.j = ways[way][1];
+		level.k = 0.f;
+		reach = forge_structure_distance(position, &level);
+		if (reach > best_reach)
+		{
+			best = level;
+			best_reach = reach;
+		}
+	}
+	/* (about 14 degrees down) */
+	forward->i = best.i * 0.97f;
+	forward->j = best.j * 0.97f;
+	forward->k = -0.243f;
 }
 
 /* the object under the crosshair: the first the camera's line meets - by
@@ -2745,6 +3020,13 @@ static long forge_place(
 	else
 		forge_tag_readable_name(tag_index, name, sizeof(name));
 	forge_placed_update();
+	/* (a Halo 3 map's own budget: each kind's most and its money,
+	forge_halo3.inc) */
+	if (!forge_halo3_room(tag_index, quiet))
+	{
+		*refusal = _forge_place_budget;
+		return NONE;
+	}
 	if (forge_objects_counted() >= forge_objects_budget() || forge_globals.placed_count >= FORGE_MAXIMUM_OBJECTS)
 	{
 		*refusal = _forge_place_budget;
@@ -2979,7 +3261,7 @@ static boolean forge_begin(
 
 	if (forge_globals.active)
 		return TRUE;
-	if (game_connection() != _game_connection_local || !forge_globals.game_active || forge_globals.playing)
+	if (!forge_connection_local() || !forge_globals.game_active || forge_globals.playing)
 	{
 		platform_log("forge: the monitor is only in a Forge game (forge start <map>)");
 		return FALSE;
@@ -3060,13 +3342,11 @@ void forge_level_name(
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	short map_index;
 
-	for (map_index = 0; scenario && map_index < forge_map_count(); map_index++)
+	map_index = forge_map_of_level(scenario);
+	if (map_index != NONE)
 	{
-		if (!_stricmp(scenario, forge_maps[map_index].path))
-		{
-			snprintf(name, size, "%s", (forge_maps[map_index].name));
-			return;
-		}
+		snprintf(name, size, "%s", (forge_maps[map_index].name));
+		return;
 	}
 	{
 		char const *slash = scenario ? strrchr(scenario, '\\') : NULL;
@@ -3102,11 +3382,32 @@ static void forge_hud_update(
 	else
 		snprintf(forge_globals.hud_budget, sizeof(forge_globals.hud_budget), "Objects %d/%d", forge_objects_counted(),
 			forge_objects_budget());
+	/* (a Halo 3 map's money too: "Objects 3/512, Budget $40 / $1000") */
+	{
+		char money[48];
+		size_t length = strlen(forge_globals.hud_budget);
+
+		if (forge_halo3_budget_words(money, sizeof(money)) && length < sizeof(forge_globals.hud_budget))
+			snprintf(forge_globals.hud_budget + length, sizeof(forge_globals.hud_budget) - length, ", Budget %s", money);
+	}
 	forge_globals.hud_label[0] = 0;
 	forge_globals.hud_label_held = object_try_and_get(forge_globals.held_object_index) != NULL;
 	object_index = forge_globals.hud_label_held ? forge_globals.held_object_index : forge_object_under_crosshair();
 	if (object_index != NONE)
+	{
+		char words[64];
+		size_t length;
+
 		forge_object_name(object_index, forge_globals.hud_label, sizeof(forge_globals.hud_label));
+		/* (a Halo 3 kind held: its price and how many the map allows) */
+		length = strlen(forge_globals.hud_label);
+		if (forge_globals.hud_label_held && object_try_and_get(object_index) &&
+			forge_halo3_item_words(object_get(object_index)->definition_index, words, sizeof(words)) &&
+			length < sizeof(forge_globals.hud_label))
+		{
+			snprintf(forge_globals.hud_label + length, sizeof(forge_globals.hud_label) - length, " (%s)", words);
+		}
+	}
 	/* (a marker held, or under the crosshair before what is behind it:
 	"Initial Spawn, Red") */
 	{
@@ -3635,6 +3936,14 @@ static void forge_property_apply(
 	switch (property)
 	{
 	case _forge_property_team:
+		/* (a Halo 3 teleporter node: its channel, forge_halo3.inc - neutral the first) */
+		if (forge_halo3_placed_teleporter(placed))
+		{
+			short channel = (short)(placed->team < 0 ? 0 : placed->team);
+
+			placed->team = (signed char)((channel + step + FORGE_TELEPORTER_CHANNELS) % FORGE_TELEPORTER_CHANNELS);
+			break;
+		}
 		/* (neutral, red, blue) */
 		placed->team = (signed char)(((placed->team + 1 + step + 3) % 3) - 1);
 		break;
@@ -3916,6 +4225,8 @@ static boolean forge_variant_capture(
 		/* (the map's own objects it takes away) */
 		forge_map_objects_capture(layout);
 	}
+	/* (the maps its objects from other maps came from: OTHER MAPS) */
+	forge_variant_capture_packs(layout);
 	if (skipped)
 		platform_log("forge: %d placed objects left out of the layout", skipped);
 	snprintf(layout->title, sizeof(layout->title), "%s", title);
@@ -4006,7 +4317,10 @@ static void forge_variant_apply(
 	/* (its effects and decals of the campaign maps' tags, brought in after
 	the map's load: forge_effects.inc) */
 	if (!round)
+	{
 		forge_effects_from_layout_brought_in(layout);
+		forge_variant_bring_in(layout);
+	}
 	for (index = 0; index < layout->path_count && index < FORGE_FILE_MAXIMUM_PATHS; index++)
 	{
 		short entry;
@@ -4201,7 +4515,7 @@ static void forge_session_update(
 	if (forge_ai_tags_pending())
 		return;
 	/* (a local game only: never a network game's, hosted or joined) */
-	if (game_connection() != _game_connection_local)
+	if (!forge_connection_local())
 	{
 		forge_globals.game_active = FALSE;
 		forge_globals.game_requested = FALSE;
@@ -4229,7 +4543,18 @@ static void forge_session_update(
 		player_index = local_player_get_player_index(0);
 		if (player_index != NONE && player_get(player_index)->unit_index != NONE && forge_begin())
 		{
+			real_point3d position;
+			real_vector3d forward;
+
 			forge_globals.game_requested = FALSE;
+			/* (the monitor's first view: forge_start_view) */
+			if (forge_camera_get(&position, &forward))
+			{
+				forge_start_view(&position, &forward);
+				director_forge_camera(forge_globals.local_player_index, TRUE, &position, &forward);
+				platform_log("forge: the first view at %.2f %.2f %.2f, facing %.2f %.2f", position.x, position.y,
+					position.z, forward.i, forward.j);
+			}
 			platform_log("forge: the Forge game of %s starts", forge_globals.game_map);
 			/* (a multiplayer map: the AI characters its campaign maps gave,
 			said, and the factions none of whose campaign maps is there) */
@@ -4350,13 +4675,484 @@ boolean forge_enabled(
 	return config_boolean("game.forge") != 0;
 }
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* xinput_sdl.c's: a controller in use */
+int platform_gamepad_in_use(void);
+#endif
+
+/* whether the Multiplayer menu offers FORGE (ui_widget.c): on 64-bit
+Android only with a controller, which Forge's buttons are made for; the
+touch controls have none of them yet */
+boolean forge_offered(
+	void)
+{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	if (!platform_gamepad_in_use())
+		return FALSE;
+#endif
+	return forge_enabled();
+}
+
+/* game.forge_full_list (HALO_FORGE_FULL_LIST): the Forge menu lists every
+object the map's tags have (DEVICES, BIPEDS, a cinematic's objects), and
+OTHER MAPS brings in objects of the other maps in the maps folder
+(forge_ai_tags_import). Off, the menu is as it was */
+static boolean forge_full_list(
+	void)
+{
+	return forge_enabled() && config_boolean("game.forge_full_list") != 0;
+}
+
+/* (forge_ai_tags.c) objects of other maps brought in only with the setting
+on, in a Forge game or a layout played, local (as all of Forge is) */
+boolean forge_ai_tags_import_allowed(
+	void)
+{
+	return forge_full_list() && (forge_globals.game_active || forge_globals.game_requested) &&
+		game_connection() == _game_connection_local;
+}
+
+/* (forge_ai_tags.c) whether OTHER MAPS offers a tag of another map: one of
+the groups Forge places (not an AI character: the factions bring those),
+a path a layout can name, and none the palette leaves out by name (a
+vehicle's gun, the flag, the ball, a character's weapon, the unfinished
+gravity rifle, a cinematic's) */
+boolean forge_ai_tags_catalog_offers(
+	unsigned long group_tag,
+	char const *path)
+{
+	switch (group_tag)
+	{
+	case VEHICLE_DEFINITION_TAG:
+	case EQUIPMENT_DEFINITION_TAG:
+	case FORGE_SCENERY_DEFINITION_TAG:
+	case MACHINE_DEFINITION_TAG:
+	case CONTROL_DEFINITION_TAG:
+	case LIGHT_FIXTURE_DEFINITION_TAG:
+	case BIPED_DEFINITION_TAG:
+		break;
+	case WEAPON_DEFINITION_TAG:
+		if (!strncmp(path, "vehicles\\", 9) || !strncmp(path, "weapons\\flag\\", 13) ||
+			!strncmp(path, "weapons\\ball\\", 13) || !strncmp(path, "characters\\", 11) ||
+			!strncmp(path, "weapons\\gravity rifle\\", 22))
+		{
+			return FALSE;
+		}
+		break;
+	default:
+		return FALSE;
+	}
+	return !strstr(path, "cinematic") && forge_file_path_valid(path, (int)strlen(path));
+}
+
+/* ---- OTHER MAPS (game.forge_full_list): the maps in the maps folder, and
+the objects of the one chosen that Forge brings in */
+
+/* (forge_ai_tags.c's FORGE_AI_MAXIMUM_CATALOG) */
+#define FORGE_OTHER_MAP_MAXIMUM_ITEMS 1024
+
+static struct
+{
+	/* the maps listed (forge_maps' indices), once a session */
+	boolean listed;
+	short maps[NUMBEROF(forge_maps)];
+	short map_count;
+	/* the map chosen (forge_maps' index), NONE: the maps are listed */
+	short map;
+	/* its objects: the catalog's entries this map has not of its own, in
+	the order shown */
+	short items[FORGE_OTHER_MAP_MAXIMUM_ITEMS];
+	short item_count;
+} forge_other_maps = { FALSE, { 0 }, 0, NONE, { 0 }, 0 };
+
+static void forge_other_maps_reset(
+	void)
+{
+	forge_other_maps.listed = FALSE;
+	forge_other_maps.map_count = 0;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+}
+
+/* the maps in the maps folder Forge reads objects from, but this one */
+static void forge_other_maps_list(
+	void)
+{
+	short map_index;
+	short current = forge_globals.game_active ? forge_map_of_level(forge_globals.game_map) : NONE;
+
+	if (forge_other_maps.listed)
+		return;
+	forge_other_maps.listed = TRUE;
+	forge_other_maps.map_count = 0;
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		if (map_index != current && forge_ai_tags_map_readable(forge_map_short(map_index)))
+			forge_other_maps.maps[forge_other_maps.map_count++] = map_index;
+	}
+}
+
+/* (the order a map's objects are shown in) a group's place */
+static short forge_other_maps_group_order(
+	unsigned long group_tag)
+{
+	static unsigned long const groups[] =
+	{
+		VEHICLE_DEFINITION_TAG, WEAPON_DEFINITION_TAG, EQUIPMENT_DEFINITION_TAG, FORGE_SCENERY_DEFINITION_TAG,
+		MACHINE_DEFINITION_TAG, CONTROL_DEFINITION_TAG, LIGHT_FIXTURE_DEFINITION_TAG, BIPED_DEFINITION_TAG,
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(groups); index++)
+	{
+		if (groups[index] == group_tag)
+			return index;
+	}
+	return (short)NUMBEROF(groups);
+}
+
+static char const *forge_other_maps_group_name(
+	unsigned long group_tag)
+{
+	static char const *const names[] =
+	{
+		"Vehicle", "Weapon", "Equipment", "Scenery", "Machine", "Control", "Light", "Biped", "Object",
+	};
+
+	return names[forge_other_maps_group_order(group_tag)];
+}
+
+/* (sorting the items) the catalog sorted */
+static struct forge_ai_catalog_entry const *forge_other_maps_sorting;
+
+static int forge_other_maps_compare(
+	void const *a,
+	void const *b)
+{
+	struct forge_ai_catalog_entry const *left = &forge_other_maps_sorting[*(short const *)a];
+	struct forge_ai_catalog_entry const *right = &forge_other_maps_sorting[*(short const *)b];
+	short left_order = forge_other_maps_group_order(left->group_tag);
+	short right_order = forge_other_maps_group_order(right->group_tag);
+	char left_name[FORGE_NAME_SIZE];
+	char right_name[FORGE_NAME_SIZE];
+	int result;
+
+	if (left_order != right_order)
+		return left_order - right_order;
+	forge_path_readable_name(left->path, left_name, sizeof(left_name));
+	forge_path_readable_name(right->path, right_name, sizeof(right_name));
+	result = strcmp(left_name, right_name);
+	return result ? result : strcmp(left->path, right->path);
+}
+
+/* the chosen map's objects: those this map has not of its own (nor of the
+factions': the campaign's categories list those), or that were brought in
+from it */
+static boolean forge_other_maps_items(
+	short map_index)
+{
+	struct forge_ai_catalog_entry const *entries = NULL;
+	long count = forge_ai_tags_catalog(forge_map_short(map_index), &entries);
+	long index;
+
+	forge_other_maps.item_count = 0;
+	for (index = 0; entries && index < count && forge_other_maps.item_count < FORGE_OTHER_MAP_MAXIMUM_ITEMS; index++)
+	{
+		long tag_index = tag_loaded((long)entries[index].group_tag, entries[index].path);
+
+		if (tag_index == NONE || forge_ai_tags_imported(tag_index))
+			forge_other_maps.items[forge_other_maps.item_count++] = (short)index;
+	}
+	forge_other_maps_sorting = entries;
+	qsort(forge_other_maps.items, (size_t)forge_other_maps.item_count, sizeof(forge_other_maps.items[0]),
+		forge_other_maps_compare);
+	return forge_other_maps.item_count > 0;
+}
+
+boolean forge_other_maps_in_map(
+	void)
+{
+	return forge_other_maps.map != NONE;
+}
+
+boolean forge_other_maps_open(
+	short item_index)
+{
+	if (!forge_full_list() || forge_other_maps.map != NONE)
+		return FALSE;
+	forge_other_maps_list();
+	if (item_index < 0 || item_index >= forge_other_maps.map_count)
+		return FALSE;
+	if (!forge_other_maps_items(forge_other_maps.maps[item_index]))
+	{
+		forge_menu_notice(("No objects to bring in from %s"), forge_maps[forge_other_maps.maps[item_index]].name);
+		return FALSE;
+	}
+	forge_other_maps.map = forge_other_maps.maps[item_index];
+	platform_log("forge: OTHER MAPS: %s, %d objects to bring in", forge_map_short(forge_other_maps.map),
+		forge_other_maps.item_count);
+	return TRUE;
+}
+
+boolean forge_other_maps_back(
+	void)
+{
+	if (forge_other_maps.map == NONE)
+		return FALSE;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+	return TRUE;
+}
+
+static short forge_other_maps_count(
+	void)
+{
+	if (!forge_full_list() || !forge_globals.game_active || forge_globals.playing)
+		return 0;
+	if (forge_other_maps.map != NONE)
+		return forge_other_maps.item_count;
+	forge_other_maps_list();
+	return forge_other_maps.map_count;
+}
+
+/* the catalog's entry of an item of the chosen map, NULL */
+static struct forge_ai_catalog_entry const *forge_other_maps_entry(
+	short item_index)
+{
+	struct forge_ai_catalog_entry const *entries = NULL;
+	long count;
+
+	if (forge_other_maps.map == NONE || item_index < 0 || item_index >= forge_other_maps.item_count)
+		return NULL;
+	count = forge_ai_tags_catalog(forge_map_short(forge_other_maps.map), &entries);
+	return entries && forge_other_maps.items[item_index] < count ? &entries[forge_other_maps.items[item_index]] : NULL;
+}
+
+static boolean forge_other_maps_item(
+	short item_index,
+	struct forge_item *item)
+{
+	struct forge_ai_catalog_entry const *entry;
+	long tag_index;
+
+	if (forge_other_maps.map == NONE)
+	{
+		short map_index;
+
+		if (item_index < 0 || item_index >= forge_other_maps.map_count)
+			return FALSE;
+		map_index = forge_other_maps.maps[item_index];
+		snprintf(item->name, sizeof(item->name), "%s", forge_maps[map_index].name);
+		snprintf(item->faction, sizeof(item->faction), "%s", forge_maps[map_index].campaign ? "Campaign" : "Multiplayer");
+		return TRUE;
+	}
+	entry = forge_other_maps_entry(item_index);
+	if (!entry)
+		return FALSE;
+	forge_path_readable_name(entry->path, item->name, sizeof(item->name));
+	snprintf(item->faction, sizeof(item->faction), "%s", forge_other_maps_group_name(entry->group_tag));
+	snprintf(item->from, sizeof(item->from), "%s", forge_maps[forge_other_maps.map].name);
+	tag_index = tag_loaded((long)entry->group_tag, entry->path);
+	item->placed = tag_index != NONE ? forge_placed_of_tag(tag_index) : 0;
+	return TRUE;
+}
+
+/* (the Forge menu's choice, the console's forge import) an object of
+another map brought in and placed in the monitor's hand: its tag, NONE */
+static long forge_other_maps_place(
+	short map_index,
+	unsigned long group_tag,
+	char const *path)
+{
+	char why[160];
+	char name[FORGE_NAME_SIZE];
+	long tag_index;
+
+	forge_path_readable_name(path, name, sizeof(name));
+	tag_index = forge_ai_tags_import(forge_map_short(map_index), group_tag, path, why, sizeof(why));
+	if (tag_index == NONE)
+	{
+		forge_menu_notice(("%s can't be brought in: %s"), name, why);
+		return NONE;
+	}
+	/* (the palette has it now; a Wraith's driver's seat a player's) */
+	forge_globals.palette_built = FALSE;
+	forge_palette_ready();
+	forge_campaign_seats_tune();
+	if (forge_palette_of_tag(tag_index) == NONE)
+	{
+		forge_menu_notice(("%s can't be placed"), name);
+		platform_log("forge: %s from %s is not one Forge places", path, forge_map_short(map_index));
+		return NONE;
+	}
+	if (forge_globals.held_marker_id)
+		forge_marker_drop();
+	if (object_try_and_get(forge_globals.held_object_index))
+		forge_drop();
+	return forge_spawn(tag_index);
+}
+
+/* (a layout read, before its paths are found) the objects of other maps it
+places, brought in from the maps its packs name (forge_files.h
+FORGE_FILE_PACK_RECIPE_MAP): each path this map lacks from the first of
+them that has it. With game.forge_full_list off they are skipped, said */
+static void forge_variant_bring_in(
+	struct forge_file_layout const *layout)
+{
+	short maps = 0;
+	short index;
+	short brought = 0;
+
+	for (index = 0; index < layout->pack_count; index++)
+		maps += layout->packs[index].recipe[0] == FORGE_FILE_PACK_RECIPE_MAP ? 1 : 0;
+	if (!maps)
+		return;
+	if (!forge_full_list())
+	{
+		platform_log("forge: the layout has objects from %d other maps: skipped (game.forge_full_list is off)", maps);
+		forge_warning_hud("This layout has objects from other maps: turn on FULL OBJECT LIST to place them.");
+		return;
+	}
+	for (index = 0; index < layout->path_count && index < FORGE_FILE_MAXIMUM_PATHS; index++)
+	{
+		struct forge_file_path const *path = &layout->paths[index];
+		short pack;
+
+		if (!forge_file_group_allowed(path->group_tag) || path->group_tag == (unsigned int)ACTOR_VARIANT_DEFINITION_TAG ||
+			tag_loaded((long)path->group_tag, path->path) != NONE)
+		{
+			continue;
+		}
+		for (pack = 0; pack < layout->pack_count; pack++)
+		{
+			char why[160];
+			short map_index;
+
+			if (layout->packs[pack].recipe[0] != FORGE_FILE_PACK_RECIPE_MAP)
+				continue;
+			map_index = forge_map_of_short(layout->packs[pack].name);
+			if (map_index == NONE || !forge_ai_tags_map_readable(layout->packs[pack].name))
+				continue;
+			if (forge_ai_tags_import(layout->packs[pack].name, (unsigned long)path->group_tag, path->path, why,
+				sizeof(why)) != NONE)
+			{
+				brought++;
+				break;
+			}
+		}
+	}
+	if (brought)
+	{
+		forge_globals.palette_built = FALSE;
+		forge_palette_ready();
+		forge_campaign_seats_tune();
+	}
+	platform_log("forge: the layout's objects from other maps: %d brought in", brought);
+}
+
+/* (a layout saved) the maps its objects from other maps came from, as its
+packs (forge_files.h FORGE_FILE_PACK_RECIPE_MAP; at most
+FORGE_FILE_MAXIMUM_PACKS: an object of a ninth map is saved, and skipped
+when read without it) */
+static void forge_variant_capture_packs(
+	struct forge_file_layout *layout)
+{
+	short index;
+
+	for (index = 0; index < layout->path_count; index++)
+	{
+		long tag_index = tag_loaded((long)layout->paths[index].group_tag, layout->paths[index].path);
+		char const *map = tag_index != NONE && forge_ai_tags_imported(tag_index) ? forge_ai_tags_source_map(tag_index) : NULL;
+		short pack;
+
+		if (!map)
+			continue;
+		for (pack = 0; pack < layout->pack_count && strcmp(layout->packs[pack].name, map); pack++)
+			;
+		if (pack < layout->pack_count || layout->pack_count >= FORGE_FILE_MAXIMUM_PACKS ||
+			strlen(map) > FORGE_FILE_PACK_NAME_SIZE)
+		{
+			continue;
+		}
+		layout->packs[pack].recipe[0] = FORGE_FILE_PACK_RECIPE_MAP;
+		layout->packs[pack].recipe[1] = 0;
+		snprintf(layout->packs[pack].name, sizeof(layout->packs[pack].name), "%s", map);
+		layout->pack_count++;
+	}
+}
+
+void forge_full_list_changed(
+	void)
+{
+	forge_globals.palette_built = FALSE;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+	platform_log("forge: the full object list %s", config_boolean("game.forge_full_list") ? "on" : "off");
+}
+
+short forge_category_count(
+	void)
+{
+	return forge_full_list() ? (short)NUMBEROF(forge_category_full_order) : _forge_category_devices;
+}
+
+short forge_category_at(
+	short row)
+{
+	if (row < 0 || row >= forge_category_count())
+		return NONE;
+	return forge_full_list() ? forge_category_full_order[row] : row;
+}
+
 short forge_map_count(
 	void)
 {
 	return (short)NUMBEROF(forge_maps);
 }
 
-/* the map whose level `level_name` is, else NONE */
+boolean cache_files_map_installed(char const *map_name);
+
+/* whether a map of the table is this mode's: Halo 3 mode's maps only in
+Halo 3 mode (port/linux/game/halo2_mode.c), the Xbox's outside it */
+static boolean forge_map_in_mode(
+	short map_index)
+{
+#ifdef HALO_HALO2
+	boolean halo3_mode_active(void);
+
+	return forge_maps[map_index].halo3 == (halo3_mode_active() != 0);
+#else
+	return !forge_maps[map_index].halo3;
+#endif
+}
+
+/* whether the map is offered: this mode's, and installed */
+boolean forge_map_available(
+	short map_index)
+{
+	return map_index >= 0 && map_index < forge_map_count() && forge_map_in_mode(map_index) &&
+		cache_files_map_installed(forge_maps[map_index].path);
+}
+
+/* whether a map is the table's Halo 3 map (h3_forge.c reads its palette) */
+boolean forge_map_is_halo3(
+	short map_index)
+{
+	return map_index >= 0 && map_index < forge_map_count() && forge_maps[map_index].halo3;
+}
+
+/* the last part of a level's path (levels\multi\construct\construct: construct) */
+static char const *forge_level_file(
+	char const *level_name)
+{
+	char const *slash = level_name ? strrchr(level_name, '\\') : NULL;
+
+	return slash ? slash + 1 : level_name ? level_name : "";
+}
+
+/* the map whose level `level_name` is, else NONE (a Halo 3 map by its file
+alone: the mode loads levels\multi\<map>\<map> as levels\test\<map>\<map>
+too, the network's name for it) */
 static short forge_map_of_level(
 	char const *level_name)
 {
@@ -4364,10 +5160,30 @@ static short forge_map_of_level(
 
 	for (map_index = 0; level_name && map_index < forge_map_count(); map_index++)
 	{
-		if (!_stricmp(level_name, forge_maps[map_index].path))
+		if (!forge_map_in_mode(map_index))
+			continue;
+		if (!_stricmp(level_name, forge_maps[map_index].path) ||
+			(forge_maps[map_index].halo3 && !_stricmp(forge_level_file(level_name), forge_level_file(forge_maps[map_index].path))))
+		{
 			return map_index;
+		}
 	}
 	return NONE;
+}
+
+/* whether two levels' names are the same level (forge_map_of_level's way) */
+static boolean forge_level_same(
+	char const *a,
+	char const *b)
+{
+	short map_index;
+
+	if (!a || !b)
+		return FALSE;
+	if (!_stricmp(a, b))
+		return TRUE;
+	map_index = forge_map_of_level(a);
+	return map_index != NONE && forge_maps[map_index].halo3 && map_index == forge_map_of_level(b);
 }
 
 /* a map by its index, its short name (bloodgulch) or its level path, NONE */
@@ -4420,7 +5236,7 @@ short forge_map_of_short(
 
 	for (map_index = 0; map_name && map_index < forge_map_count(); map_index++)
 	{
-		if (!_stricmp(map_name, forge_map_short(map_index)))
+		if (forge_map_in_mode(map_index) && !_stricmp(map_name, forge_map_short(map_index)))
 			return map_index;
 	}
 	return NONE;
@@ -4458,9 +5274,22 @@ static boolean forge_layout_read(
 	snprintf(forge_globals.variant_title, sizeof(forge_globals.variant_title), "%s", forge_variant_layout.title);
 	snprintf(forge_globals.variant_file, sizeof(forge_globals.variant_file), "%s", variant_file);
 	forge_globals.variant_pending = TRUE;
-	if (forge_variant_layout.pack_count)
-		platform_log("forge: the layout names %d scene packs, which this build has not: their objects are skipped",
-			forge_variant_layout.pack_count);
+	{
+		short pack;
+		short maps = 0;
+
+		for (pack = 0; pack < forge_variant_layout.pack_count; pack++)
+		{
+			if (forge_variant_layout.packs[pack].recipe[0] == FORGE_FILE_PACK_RECIPE_MAP)
+			{
+				maps++;
+				platform_log("forge: the layout has objects from %s", forge_variant_layout.packs[pack].name);
+			}
+		}
+		if (forge_variant_layout.pack_count > maps)
+			platform_log("forge: the layout names %d scene packs, which this build has not: their objects are skipped",
+				forge_variant_layout.pack_count - maps);
+	}
 	platform_log("forge: layout \"%s\" (%s, %d records)", forge_variant_layout.title, variant_file,
 		forge_variant_layout.record_count);
 	return TRUE;
@@ -4487,6 +5316,35 @@ static void forge_game_ask(
 	main_menu_switch_to_single_player();
 }
 
+#ifdef HALO_HALO2
+/* port: (Halo 3 mode) a Forge game of the map asked for as forge_game_start asks, but its map loaded by the split
+screen game Halo 3's Forge lobby hosts (halo2/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
+Forge's */
+boolean forge_game_request_hosted(
+	short map_index,
+	char *why,
+	int why_size)
+{
+	if (map_index < 0 || map_index >= forge_map_count())
+		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
+	forge_globals.playing = FALSE;
+	forge_globals.variant_pending = FALSE;
+	forge_globals.variant_title[0] = 0;
+	forge_globals.variant_file[0] = 0;
+	csstrncpy(forge_globals.game_map, forge_maps[map_index].path, sizeof(forge_globals.game_map) - 1);
+	forge_globals.game_map[sizeof(forge_globals.game_map) - 1] = 0;
+	forge_globals.game_requested = TRUE;
+	forge_globals.reload_pending = forge_globals.game_active;
+	platform_log("forge: a Forge game of %s asked for (hosted, split screen)", forge_globals.game_map);
+	return TRUE;
+}
+#endif
+
 boolean forge_game_start(
 	short map_index,
 	char const *variant_file,
@@ -4497,6 +5355,11 @@ boolean forge_game_start(
 
 	if (map_index < 0 || map_index >= forge_map_count())
 		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
 	forge_globals.playing = FALSE;
 	forge_globals.variant_pending = FALSE;
 	forge_globals.variant_title[0] = 0;
@@ -4537,6 +5400,11 @@ boolean forge_play_start(
 
 	if (map_index < 0 || map_index >= forge_map_count())
 		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
 	if (game_type && game_type[0])
 	{
 		for (type = 0; type < (short)NUMBEROF(forge_play_types); type++)
@@ -4610,6 +5478,11 @@ boolean forge_properties_get(
 	}
 	forge_object_name(placed->object_index, properties->name, sizeof(properties->name));
 	properties->team = placed->team;
+	if (forge_halo3_placed_teleporter(placed))
+	{
+		properties->halo3_teleporter = TRUE;
+		properties->channel = (short)(placed->team < 0 ? 0 : placed->team);
+	}
 	properties->respawn_seconds = placed->respawn_seconds;
 	properties->place_at_start = (placed->flags & FORGE_RECORD_PLACE_AT_START) != 0;
 	{
@@ -4722,6 +5595,7 @@ void forge_map_loaded(
 	forge_globals.menu_status[0] = 0;
 	forge_globals.palette_built = FALSE;
 	forge_effect_palette_reset();
+	forge_other_maps_reset();
 	forge_globals.spawned_count = 0;
 	forge_globals.deleted_count = 0;
 	forge_globals.notice[0] = 0;
@@ -4742,7 +5616,7 @@ void forge_map_loaded(
 	/* (the map asked for is the one loaded, by its path; a local game only) */
 	forge_globals.reload_pending = FALSE;
 	forge_globals.game_active = forge_globals.game_requested && scenario_name &&
-		!_stricmp(scenario_name, forge_globals.game_map) && game_connection() == _game_connection_local;
+		forge_level_same(scenario_name, forge_globals.game_map) && forge_connection_local();
 	if (forge_globals.game_requested && !forge_globals.game_active)
 		platform_log("forge: a Forge game of %s was asked for, but %s loaded", forge_globals.game_map,
 			scenario_name ? scenario_name : "nothing");
@@ -4751,6 +5625,9 @@ void forge_map_loaded(
 		forge_maps[forge_map_of_level(scenario_name)].campaign;
 	if (forge_globals.campaign)
 		platform_log("forge: %s is a campaign mission: its scripts and encounters are left out", scenario_name);
+	/* (the Pelican and dropship a player flies: none of the last map's,
+	forge_flyable.inc) */
+	forge_flyable_map_loaded();
 	/* (the layout's markers: the layout's, before anyone spawns -
 	forge_spawns.inc; none of another map's, nor in another game) */
 	forge_spawns_clear();
@@ -4818,6 +5695,17 @@ boolean forge_monitor_takes_mouse(
 	return forge_globals.active && local_player_index == forge_globals.local_player_index;
 }
 
+boolean forge_takes_dpad_up(
+	short gamepad_index)
+{
+	long player_index;
+
+	if (!forge_game_active())
+		return FALSE;
+	player_index = local_player_get_player_index(forge_globals.local_player_index);
+	return player_index != NONE && player_get(player_index)->local_player_index == gamepad_index;
+}
+
 char const *forge_category_name(
 	short category)
 {
@@ -4829,6 +5717,9 @@ short forge_category_item_count(
 {
 	if (category < 0 || category >= NUMBER_OF_FORGE_CATEGORIES)
 		return 0;
+	/* (OTHER MAPS: the maps, or the chosen one's objects) */
+	if (category == _forge_category_other_maps)
+		return forge_other_maps_count();
 	/* (EFFECTS, DECALS: the map's, in a Forge game) */
 	if (category == _forge_category_effects || category == _forge_category_decals)
 		return forge_globals.game_active && !forge_globals.playing ? forge_effect_category_count(category) : 0;
@@ -4850,6 +5741,8 @@ boolean forge_category_item(
 	if (item_index < 0 || item_index >= forge_category_item_count(category))
 		return FALSE;
 	csmemset(item, 0, sizeof(*item));
+	if (category == _forge_category_other_maps)
+		return forge_other_maps_item(item_index, item);
 	if (category == _forge_category_effects || category == _forge_category_decals)
 		return forge_effect_category_item(category, item_index, item);
 	if (forge_marker_category_first(category) != NONE)
@@ -4863,8 +5756,18 @@ boolean forge_category_item(
 	entry = &forge_globals.palette[forge_globals.palette_first[category] + item_index];
 	csmemcpy(item->name, entry->name, sizeof(item->name));
 	item->placed = forge_placed_of_tag(entry->tag_index);
+	/* (a Halo 3 map's kind: its price and most) */
+	forge_halo3_item_words(entry->tag_index, item->cost, sizeof(item->cost));
 	/* (brought in from a campaign map: its faction, or pack, and mission) */
-	if (forge_ai_tags_source_map(entry->tag_index))
+	if (forge_ai_tags_source_map(entry->tag_index) && forge_ai_tags_imported(entry->tag_index))
+	{
+		short map_index = forge_map_of_short(forge_ai_tags_source_map(entry->tag_index));
+
+		snprintf(item->faction, sizeof(item->faction), "%s", "Other map");
+		snprintf(item->from, sizeof(item->from), "%s", map_index != NONE ? forge_maps[map_index].name :
+			forge_ai_tags_source_map(entry->tag_index));
+	}
+	else if (forge_ai_tags_source_map(entry->tag_index))
 	{
 		short faction = forge_ai_tags_faction_of(entry->tag_index);
 		char const *name = "";
@@ -4884,12 +5787,14 @@ boolean forge_ai_tags_wanted(
 	short map_index;
 
 	if (!forge_enabled() || !forge_globals.game_requested || !scenario_name ||
-		_stricmp(scenario_name, forge_globals.game_map) || game_connection() != _game_connection_local)
+		!forge_level_same(scenario_name, forge_globals.game_map) || !forge_connection_local())
 	{
 		return FALSE;
 	}
 	map_index = forge_map_of_level(scenario_name);
-	return map_index != NONE && !forge_maps[map_index].campaign;
+	/* (not a Halo 3 map's: the Xbox's campaign characters are Halo CE's, and
+	a Halo 3 level's tag cache has no room of theirs) */
+	return map_index != NONE && !forge_maps[map_index].campaign && !forge_maps[map_index].halo3;
 }
 
 char const *forge_mission_title(
@@ -4917,7 +5822,8 @@ static short forge_packs_of(
 	short faction;
 	short count = 0;
 
-	if (map_index == NONE || forge_maps[map_index].campaign)
+	/* (none on a Halo 3 map: the Xbox's campaign characters are Halo CE's) */
+	if (map_index == NONE || forge_maps[map_index].campaign || forge_maps[map_index].halo3)
 		return 0;
 	for (faction = 0; faction < forge_ai_tags_faction_count(); faction++)
 		count += pack_category == NONE || forge_ai_tags_faction_category(faction) == pack_category ? 1 : 0;
@@ -5015,6 +5921,18 @@ static void forge_category_choose(
 {
 	if (!forge_globals.active || item_index < 0 || item_index >= forge_category_item_count(category))
 		return;
+	/* (OTHER MAPS: a map's row opens its objects; an object is brought in
+	and placed) */
+	if (category == _forge_category_other_maps)
+	{
+		struct forge_ai_catalog_entry const *entry = forge_other_maps_entry(item_index);
+
+		if (forge_other_maps.map == NONE)
+			forge_other_maps_open(item_index);
+		else if (entry)
+			forge_other_maps_place(forge_other_maps.map, entry->group_tag, entry->path);
+		return;
+	}
 	if (forge_globals.held_marker_id)
 		forge_marker_drop();
 	if (object_try_and_get(forge_globals.held_object_index))
@@ -5156,10 +6074,16 @@ static void forge_item_life_update(
 			platform_log("forge: %s (#%ld) gone from its spot: back in %d s", forge_tag_leaf(placed->tag_index), placed->id,
 				(int)placed->respawn_seconds);
 		}
-		if (!placed->has_home || !placed->respawn_seconds ||
-			now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)
+		/* (Halo 3's run-time counts, forge_halo3.inc: back now under the kind's minimum, waiting at its
+		maximum; else its own respawn time) */
 		{
-			continue;
+			short run_time = forge_halo3_run_time_respawn(placed);
+
+			if (!placed->has_home || run_time < 0 || (run_time == 0 && (!placed->respawn_seconds ||
+				now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)))
+			{
+				continue;
+			}
 		}
 		kept = *placed;
 		forge_placed_remove(index);
@@ -5222,6 +6146,8 @@ void forge_update(
 		forge_campaign_seats_tune();
 		forge_flyable_tune();
 	}
+	/* (a campaign mission's own Pelican and dropship: forge_flyable.inc) */
+	forge_flyable_mission_update();
 	forge_session_update();
 	/* (the layout's teleporters and flags the engine's, before the tick) */
 	forge_netgame_update();
@@ -5231,7 +6157,7 @@ void forge_update(
 	{
 		forge_globals.round_requested = FALSE;
 		if (!forge_globals.game_requested && local_player_get_player_index(forge_globals.local_player_index) != NONE &&
-			game_connection() == _game_connection_local)
+			forge_connection_local())
 		{
 			forge_placed_update();
 			forge_homes_update();
@@ -5266,7 +6192,7 @@ void forge_update(
 		}
 	}
 	player_index = local_player_get_player_index(forge_globals.local_player_index);
-	if (player_index == NONE || game_connection() != _game_connection_local)
+	if (player_index == NONE || !forge_connection_local())
 	{
 		/* (no player, or not a local game: the monitor's state is gone; the
 		player's own camera is the director's again) */
@@ -5555,7 +6481,7 @@ static void forge_draw_prompts(
 	do { prompts[count].button = (button_); prompts[count].key = (key_); prompts[count++].word = (word_); } while (0)
 	if (!forge_globals.active)
 	{
-		FORGE_PROMPT(UI_BUTTON_BACK, HALO_FORGE_KEY_MONITOR, "+ RS: MONITOR");
+		FORGE_PROMPT(NONE, HALO_FORGE_KEY_MONITOR, "D-PAD UP: MONITOR");
 	}
 	else if (forge_globals.rotating)
 	{
@@ -5586,7 +6512,7 @@ static void forge_draw_prompts(
 		}
 		FORGE_PROMPT(UI_BUTTON_X, HALO_FORGE_KEY_MENU, forge_globals.hud_properties ? "PROPERTIES" : "FORGE MENU");
 		FORGE_PROMPT(UI_BUTTON_LEFT_SHOULDER, HALO_FORGE_KEY_SPEED, speed);
-		FORGE_PROMPT(UI_BUTTON_BACK, HALO_FORGE_KEY_MONITOR, "+ RS: SPARTAN");
+		FORGE_PROMPT(NONE, HALO_FORGE_KEY_MONITOR, "D-PAD UP: SPARTAN");
 	}
 #undef FORGE_PROMPT
 	forge_menu_draw_prompts(prompts, count);
@@ -5599,12 +6525,17 @@ void forge_draw(
 	rectangle2d bounds;
 	rectangle2d window;
 	short height;
+	boolean halo3_hud = FALSE;
 
 	if (local_player_index != forge_globals.local_player_index || forge_globals.hud_hidden)
 		return;
-	/* (the Forge menu open: its panel alone, none of the monitor's lines) */
+	/* (the Forge menu open: its panel alone, none of the monitor's lines; on
+	a Halo 3 map, Halo 3's own screens, drawn here with the HUD) */
 	if (forge_menu_game_open())
+	{
+		forge_menu_halo3_draw();
 		return;
+	}
 	/* (the Spartan of a Forge game: how to be the monitor again) */
 	if (!forge_globals.active)
 	{
@@ -5617,6 +6548,9 @@ void forge_draw(
 		return;
 	height = forge_font_height(font_index);
 	window = render.camera.window_bounds;
+	/* (a Halo 3 map's: Halo 3 Forge's own HUD - its reticles, its budget -, forge_halo3.inc; this
+	one's crosshair and budget lines then not drawn) */
+	halo3_hud = forge_halo3_hud_draw(local_player_index);
 
 	/* the map and the budget, top left */
 	bounds = window;
@@ -5626,7 +6560,8 @@ void forge_draw(
 	forge_draw_line(font_index, &bounds, 0, 0.93f, 0.95f, 0.97f, forge_globals.hud_title);
 	bounds.y0 = bounds.y1;
 	bounds.y1 = (short)(bounds.y0 + height);
-	forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
+	if (!halo3_hud)
+		forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
 	/* the notice, a while, at the left below the middle */
 	if (forge_globals.notice[0] && system_milliseconds() < forge_globals.notice_until)
 	{
@@ -5650,7 +6585,9 @@ void forge_draw(
 	bounds = window;
 	bounds.y0 = (short)((window.y0 + window.y1) / 2 - height / 2);
 	bounds.y1 = (short)(bounds.y0 + height);
-	if (forge_globals.hud_label_held)
+	if (halo3_hud)
+		;
+	else if (forge_globals.hud_label_held)
 		forge_draw_line(font_index, &bounds, 2, 0.95f, 0.62f, 0.30f, "[ + ]");
 	else if (forge_globals.hud_label[0])
 		forge_draw_line(font_index, &bounds, 2, 0.47f, 0.84f, 1.f, "[ + ]");
@@ -5863,7 +6800,21 @@ boolean forge_command(
 		{
 			platform_log("forge: palette %s: %d", forge_category_log_names[category],
 				forge_marker_category_first(category) != NONE ? forge_marker_category_count(category) :
-				forge_globals.palette_counts[category]);
+				category == _forge_category_other_maps ? forge_other_maps_count() : forge_globals.palette_counts[category]);
+			/* (OTHER MAPS: the maps, or the chosen one's objects) */
+			if (category == _forge_category_other_maps && !strcmp(rest, forge_category_log_names[category]))
+			{
+				struct forge_item item;
+
+				for (index = 0; index < forge_other_maps_count(); index++)
+				{
+					csmemset(&item, 0, sizeof(item));
+					if (forge_other_maps_item(index, &item))
+						platform_log("forge: other_maps %d: %s (%s%s%s)", index, item.name, item.faction, item.from[0] ? ", " : "",
+							item.from);
+				}
+				continue;
+			}
 			if (strcmp(rest, forge_category_log_names[category]) || forge_marker_category_first(category) != NONE)
 				continue;
 			for (index = 0; index < forge_globals.palette_counts[category]; index++)
@@ -6118,6 +7069,9 @@ boolean forge_command(
 		}
 		else if (!strcmp(rest, "close"))
 			forge_menu_game_close();
+		/* (the tests': "menu press <a|b|x|y|up|down|left|right|lb|rb>", one press into the open menu) */
+		else if (!strncmp(rest, "press ", 6))
+			return forge_menu_test_press(rest + 6);
 		else
 			return FALSE;
 		return TRUE;
@@ -6181,6 +7135,67 @@ boolean forge_command(
 		if (object_try_and_get(forge_globals.held_object_index))
 			forge_drop();
 		return forge_spawn(forge_globals.palette[entry].tag_index) != NONE;
+	}
+	if (!strcmp(word, "othermaps"))
+	{
+		/* (game.forge_full_list) "forge othermaps [<map>]": OTHER MAPS' maps
+		listed, or that map's objects (as the menu's A on its row), in the
+		log as "forge list other_maps" says them */
+		short map_index = rest[0] ? forge_map_of_word(rest) : NONE;
+		short row;
+
+		forge_other_maps_back();
+		if (map_index == NONE)
+			return forge_command("list other_maps");
+		forge_other_maps_list();
+		for (row = 0; row < forge_other_maps.map_count && forge_other_maps.maps[row] != map_index; row++)
+			;
+		return forge_other_maps_open(row) && forge_command("list other_maps");
+	}
+	if (!strcmp(word, "import"))
+	{
+		/* (game.forge_full_list) "forge import <map> <path or name>": an
+		object of another map brought in and held */
+		char map_word[32];
+		char const *what = rest;
+		struct forge_ai_catalog_entry const *entries = NULL;
+		short map_index;
+		long count;
+		long index;
+		long found = NONE;
+
+		if (!forge_globals.active || !forge_full_list())
+		{
+			platform_log("forge: import: needs the monitor and game.forge_full_list");
+			return FALSE;
+		}
+		if (!forge_word(&what, map_word, sizeof(map_word)) || (map_index = forge_map_of_word(map_word)) == NONE)
+		{
+			platform_log("forge: import: no map %s", map_word);
+			return FALSE;
+		}
+		while (*what == ' ')
+			what++;
+		count = forge_ai_tags_catalog(forge_map_short(map_index), &entries);
+		for (index = 0; entries && index < count && found == NONE; index++)
+		{
+			if (!_stricmp(entries[index].path, what))
+				found = index;
+		}
+		for (index = 0; entries && index < count && found == NONE; index++)
+		{
+			char name[FORGE_NAME_SIZE];
+
+			forge_path_readable_name(entries[index].path, name, sizeof(name));
+			if (!_stricmp(name, what) || strstr(entries[index].path, what))
+				found = index;
+		}
+		if (found == NONE)
+		{
+			platform_log("forge: import: %s has no %s to bring in", forge_map_short(map_index), what);
+			return FALSE;
+		}
+		return forge_other_maps_place(map_index, entries[found].group_tag, entries[found].path) != NONE;
 	}
 	if (!strcmp(word, "effect") || !strcmp(word, "decal"))
 	{
@@ -6395,3 +7410,4 @@ with this file's) */
 #include "forge_effects.inc"
 #include "forge_menu_link.inc"
 #include "forge_map_objects.inc"
+#include "forge_halo3.inc"

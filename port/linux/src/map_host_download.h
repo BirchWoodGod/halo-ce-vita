@@ -2,8 +2,8 @@
 MAP_HOST_DOWNLOAD.H
 
 The rules of a Custom Edition map downloaded from a game's host, peer to
-peer (map_download.c, "From the host"), apart from the game so the tests
-build them alone (tools/test_map_host_download.py):
+peer (map_download.c, "From the host"), apart from the game so that
+they build alone:
 
 - network.map_downloads_from_host's words ("off", the default, "ask",
   "always");

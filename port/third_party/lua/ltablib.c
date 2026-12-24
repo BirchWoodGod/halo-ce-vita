@@ -58,6 +58,16 @@ static void checktab (lua_State *L, int arg, int what) {
 }
 
 
+/*
+** Chupathingy: the most elements insert, remove, move and sort walk. Their
+** loops run in C, where no hook can stop them, and a table with a __len
+** (or move's own range) can ask for 2^63 steps that take no memory
+*/
+#if !defined(LUA_TABLE_STEPS)
+#define LUA_TABLE_STEPS	((lua_Integer)1 << 24)
+#endif
+
+
 static int tinsert (lua_State *L) {
   lua_Integer pos;  /* where to insert new element */
   lua_Integer e = aux_getn(L, 1, TAB_RW);
@@ -73,6 +83,8 @@ static int tinsert (lua_State *L) {
       /* check whether 'pos' is in [1, e] */
       luaL_argcheck(L, (lua_Unsigned)pos - 1u < (lua_Unsigned)e, 2,
                        "position out of bounds");
+      luaL_argcheck(L, e - pos <= LUA_TABLE_STEPS, 1,
+                       "too many elements to move");  /* Chupathingy */
       for (i = e; i > pos; i--) {  /* move up elements */
         lua_geti(L, 1, i - 1);
         lua_seti(L, 1, i);  /* t[i] = t[i - 1] */
@@ -95,6 +107,8 @@ static int tremove (lua_State *L) {
     /* check whether 'pos' is in [1, size + 1] */
     luaL_argcheck(L, (lua_Unsigned)pos - 1u <= (lua_Unsigned)size, 2,
                      "position out of bounds");
+  luaL_argcheck(L, size - pos <= LUA_TABLE_STEPS, 1,
+                   "too many elements to move");  /* Chupathingy */
   lua_geti(L, 1, pos);  /* result = t[pos] */
   for ( ; pos < size; pos++) {
     lua_geti(L, 1, pos + 1);
@@ -124,6 +138,8 @@ static int tmove (lua_State *L) {
     luaL_argcheck(L, f > 0 || e < LUA_MAXINTEGER + f, 3,
                   "too many elements to move");
     n = e - f + 1;  /* number of elements to move */
+    luaL_argcheck(L, n <= LUA_TABLE_STEPS, 3,
+                  "too many elements to move");  /* Chupathingy */
     luaL_argcheck(L, t <= LUA_MAXINTEGER - n + 1, 4,
                   "destination wrap around");
     if (t > e || t <= f || (tt != 1 && !lua_compare(L, 1, tt, LUA_OPEQ))) {
@@ -399,7 +415,8 @@ static void auxsort (lua_State *L, IdxT lo, IdxT up,
 static int sort (lua_State *L) {
   lua_Integer n = aux_getn(L, 1, TAB_RW);
   if (n > 1) {  /* non-trivial interval? */
-    luaL_argcheck(L, n < INT_MAX, 1, "array too big");
+    luaL_argcheck(L, n < INT_MAX && n <= LUA_TABLE_STEPS, 1,
+                  "array too big");  /* Chupathingy: LUA_TABLE_STEPS */
     if (!lua_isnoneornil(L, 2))  /* is there a 2nd argument? */
       luaL_checktype(L, 2, LUA_TFUNCTION);  /* must be a function */
     lua_settop(L, 2);  /* make sure there are two arguments */

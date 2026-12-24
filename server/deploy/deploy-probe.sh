@@ -12,6 +12,18 @@ host=$1
 binary=$2
 key=${3:-}
 here=$(dirname "$0")
+# (exactly one OpenSSH public key on one line: a type, the key, and at most
+# a plain comment)
+newline='
+'
+if [ -n "$key" ]; then
+	case "$key" in
+	*"$newline"* | *"$(printf '\r')"*)
+		echo "deploy-probe.sh: the site's key must be one line" >&2; exit 1 ;;
+	esac
+	printf '%s\n' "$key" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [ -~]*)?$' \
+		|| { echo "deploy-probe.sh: the site's key isn't one OpenSSH public key" >&2; exit 1; }
+fi
 # the image's platform: the server's architecture
 arch=$("$here/server-arch.sh" "$binary")
 

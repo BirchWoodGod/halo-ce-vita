@@ -340,7 +340,7 @@ static void act(
 			network_game_server_host_kick_machine(target, reason) :
 			network_game_server_host_ban_machine(target, choice->minutes, reason);
 
-		snprintf(text, sizeof(text), done ? "%s: %s, done." : "%s: could not do that to %s.", choice->name,
+		snprintf(text, sizeof(text), done ? "%s: %s" : "%s: could not do that to %s.", choice->name,
 			moderation_screen.players[moderation_screen.selected].name);
 		platform_log("moderation: the host's %s of %s%s%s: %s", choice->name,
 			moderation_screen.players[moderation_screen.selected].name, reason[0] ? ", " : "", reason,
@@ -496,26 +496,6 @@ static void open_screen(
 }
 
 /* ---------- public code */
-
-/* whether a player of another machine is in the game (the pause menu's
-MODERATION has someone to act on: menu_tags.c) */
-boolean moderation_screen_others_in_game(
-	void)
-{
-	struct network_game_client *client = global_network_game_client_get();
-	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
-	short local_machine = network_game_client_get_local_machine_index();
-	long index;
-
-	if (!game)
-		return FALSE;
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
-	{
-		if (network_player_is_valid(&game->players[index]) && game->players[index].machine_index != local_machine)
-			return TRUE;
-	}
-	return FALSE;
-}
 
 boolean moderation_screen_active(
 	void)
@@ -870,9 +850,9 @@ void moderation_screen_render(
 		snprintf(text, sizeof(text), "Server: %s", moderation->bind_server);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 11.5f, 120, y + 46, UI_ALIGN_LEFT, COLOR_TEXT, text);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, 120, y + 76, UI_ALIGN_LEFT, COLOR_DIM,
-			"Link only if you asked for it in the server's control panel.");
-		x = prompt(UI_BUTTON_A, "Link", 120, 392);
-		prompt(UI_BUTTON_B, "Decline", x, 392);
+			"Only link if you asked for this.");
+		x = prompt(UI_BUTTON_A, "LINK", 120, 392);
+		prompt(UI_BUTTON_B, "DECLINE", x, 392);
 		return;
 	}
 	if (!moderation_screen.host && !moderation->signed_in)
@@ -892,14 +872,14 @@ void moderation_screen_render(
 		}
 		if (moderation_screen.status[0])
 			ui_overlay_text(UI_FONT_MENU_SMALL, 10.5f, 120, 360, UI_ALIGN_LEFT, COLOR_DIM, moderation_screen.status);
-		x = prompt(UI_BUTTON_A, "Sign in", 120, 392);
-		prompt(UI_BUTTON_B, "Back", x, 392);
+		x = prompt(UI_BUTTON_A, "SIGN IN", 120, 392);
+		prompt(UI_BUTTON_B, "BACK", x, 392);
 		return;
 	}
 	if (!moderation_screen.host && !moderation->has_state)
 	{
 		ui_overlay_text(UI_FONT_MENU_SMALL, 11.5f, 120, y, UI_ALIGN_LEFT, COLOR_TEXT, "Signing in...");
-		prompt(UI_BUTTON_B, "Back", 120, 392);
+		prompt(UI_BUTTON_B, "BACK", 120, 392);
 		return;
 	}
 	/* (the role's source, as the server told this player) */
@@ -912,7 +892,7 @@ void moderation_screen_render(
 	{
 		ui_overlay_text(UI_FONT_MENU_SMALL, 11.5f, 120, y, UI_ALIGN_LEFT, COLOR_TEXT,
 			"Your moderator key has no role on this server.");
-		prompt(UI_BUTTON_B, "Back", 120, 392);
+		prompt(UI_BUTTON_B, "BACK", 120, 392);
 		return;
 	}
 
@@ -972,9 +952,9 @@ void moderation_screen_render(
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.5f, 120, 360, UI_ALIGN_LEFT, moderation->result_ok ? COLOR_OK : COLOR_BAD,
 			moderation->result);
 	}
-	x = prompt(UI_BUTTON_A, moderation_screen.confirming ? "Confirm" : "Choose", 120, 392);
+	x = prompt(UI_BUTTON_A, moderation_screen.confirming ? "CONFIRM" : "CHOOSE", 120, 392);
 	x = prompt_left_right(moderation_screen.confirming ? "Reason" : "Action", x, 392);
-	prompt(UI_BUTTON_B, moderation_screen.confirming ? "Cancel" : "Back", x, 392);
+	prompt(UI_BUTTON_B, moderation_screen.confirming ? "CANCEL" : "BACK", x, 392);
 }
 
 /* the menus' pointer while the screen is up (ui_widget.c's

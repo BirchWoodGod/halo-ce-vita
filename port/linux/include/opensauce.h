@@ -22,6 +22,12 @@ is used for a map without an OpenSauce header.
 
 /* ---------- constants */
 
+/* OpenSauce's groups its game reads none of (opensauce_map.c) */
+enum
+{
+	NUMBER_OF_OPENSAUCE_HELD_GROUPS = 5,
+};
+
 /* the game state's unused tail (game_state_port_cpu_region), past every
 allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
 the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
@@ -35,9 +41,9 @@ enum
 
 enum
 {
-	/* where it is in a cache's header, and its signature there */
+	/* where it is in a cache's header (its signature there:
+	content_map_header.h's content_map_has_opensauce) */
 	OPENSAUCE_HEADER_OFFSET = 0x70,
-	OPENSAUCE_HEADER_SIGNATURE = 'yelo',
 
 	/* its flags (cache_files_structures_yelo.hpp) */
 	_opensauce_header_uses_memory_upgrades_bit = 0,
@@ -73,6 +79,12 @@ struct opensauce_header
 };
 
 /* ---------- prototypes/OPENSAUCE_MAP.C */
+
+/* its hooks in the map code (map_kind.h: its header, maps_os and a mod's
+folder, its checks, tag cache and resource maps), registered at the start
+(shell_xbox.c), on every build */
+void opensauce_map_register(
+	void);
 
 /* whether a cache's header (its 0x800 bytes) has OpenSauce's, read into
 header if so */
@@ -146,6 +158,27 @@ its project_yellow_globals', as OpenSauce finds it; NONE if neither has one
 of that name with a definition, or the map isn't OpenSauce's */
 long opensauce_map_scripted_widget(
 	char const *name);
+
+/* the loaded map's project_yellow gameplay flags (bit 0: multiteam vehicles
+prohibited), 0 if it has none or isn't OpenSauce's (opensauce_units.c) */
+#ifdef HALO_CUSTOM_EDITION
+unsigned long opensauce_map_gameplay_flags(
+	void);
+
+/* whether a tag handle read from an OpenSauce map's own data (padding the
+game's checks don't walk) is a loaded tag of that group */
+boolean opensauce_map_tag_is_group(
+	long tag_index,
+	unsigned long group_tag);
+#endif
+
+/* how many tags of a group OpenSauce's game reads none of (gelc, eqhi,
+unic, sily, sidy) the loaded OpenSauce map has: they are held as they are,
+for what may read them later; 0 for any other group or map */
+#ifdef HALO_CUSTOM_EDITION
+long opensauce_map_held_tag_count(
+	unsigned long group_tag);
+#endif
 
 /* whether the loaded map is OpenSauce's and its globals list more than
 Halo's two grenade types (OpenSauce allows four): their counts are kept by

@@ -53,6 +53,12 @@ LOADER_ALIGN static short format_of_header(unsigned char const *h, long n)
 {
 	unsigned long version;
 
+	/* (the Xbox 360's Halo 3: 'head' and version 11 big-endian, 'foot' at 0x2FFC) */
+	if (n >= 0x3000 && h[0] == 'h' && h[1] == 'e' && h[2] == 'a' && h[3] == 'd' && h[4] == 0 && h[5] == 0 && h[6] == 0 &&
+		h[7] == 11 && h[0x2FFC] == 'f' && h[0x2FFD] == 'o' && h[0x2FFE] == 'o' && h[0x2FFF] == 't')
+	{
+		return _map_format_halo3_xbox360;
+	}
 	if (n < 0x800 || le32(h) != HEADER_SIGNATURE)
 		return _map_format_unknown;
 	version = le32(h + 4);
@@ -158,6 +164,13 @@ LOADER_ALIGN static boolean halo3_mcc_describe(char const *path, struct map_load
 	return describe_as(path, entry, _map_format_halo3_mcc, 0xC0, 0xE0);
 }
 
+/* Halo 3 (Xbox 360): the name at 0x18C, the scenario at 0x1B0; read as
+MCC's (h3_x360.h), the same direct level */
+LOADER_ALIGN static boolean halo3_xbox360_describe(char const *path, struct map_loader_entry *entry)
+{
+	return describe_as(path, entry, _map_format_halo3_xbox360, 0x18C, 0x1B0);
+}
+
 LOADER_ALIGN static boolean halo3_resolve(char const *maps_directory, char const *name, char *path, long path_size,
 	char *why, long why_size)
 {
@@ -177,6 +190,7 @@ static struct map_loader const loaders[] =
 	{ _map_format_halo2_xbox, "Halo 2 (Xbox)", halo2_xbox_describe, halo2_resolve },
 	{ _map_format_halo2_mcc, "Halo 2", halo2_mcc_describe, halo2_resolve },
 	{ _map_format_halo3_mcc, "Halo 3", halo3_mcc_describe, halo3_resolve },
+	{ _map_format_halo3_xbox360, "Halo 3 (Xbox 360)", halo3_xbox360_describe, halo3_resolve },
 };
 
 /* ---------- public code */

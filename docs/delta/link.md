@@ -46,9 +46,9 @@ under Delta Peer.
 | Player key (legacy) | Existing copies, as today | Nothing new. Sent once more, to enroll |
 
 A build trusts both root keys (`identity_key.h`: the primary
-`9c1c4454...468e` and the recovery `a3124502...d29f` of command's
-`keys/identity.pub.json`, made 2026-11-09). The issuer key changes every few months: the site makes a new
-pair and command's `identity-issuer.yml` signs a CISS for it with the root
+`9c1c4454...468e` and the recovery `a3124502...d29f` of the project's
+published key file, made 2026-11-09). The issuer key changes every few months: the site makes a new
+pair and the project's key workflow signs a CISS for it with the root
 key. A device certificate verifies while the issuer certificate that
 vouches for it is in date.
 
@@ -120,8 +120,11 @@ emblem and clan aren't in it; they change, and peers fetch them as today.
 
 **Account marks.** The capabilities field's top byte (bits 24 to 31,
 0xFF000000) holds account marks: facts the issuing network vouches for about
-the account. The one mark so far is 0x01000000 `developer`, a developer of
-the issuing network's project ([registry.md](registry.md#device-certificates)).
+the account: 0x01000000 `developer`, a developer of the issuing network's
+project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
+project lead ([registry.md](registry.md#device-certificates)). A
+certificate may carry more than one; Chupathingy draws the highest (owner,
+then developer, then tester) as a white, red or blue flame on the helmet.
 - A mark grants nothing: no capability, no permission, and never a role for
   moderation or bans. It is display data, like the handle it rides with.
 - A mark means something only together with the network whose root keys
@@ -283,8 +286,8 @@ use the times 1790000000 (valid from), 1797776000 (valid until), 1790100000
 legacy enrolled; the list names the test device and sixteen 0x11 bytes.
 The nonce is the bytes 00 to 0f and the audience `stats.chupathingy.org`.
 The same values are in
-`port/linux/tests/identity_vectors.json`, and the game's, the site's and
-command's tests all check them.
+`port/linux/tests/identity_vectors.json`, and the game's and the site's
+tests both check them.
 
 ```
 root public        12762975a2781f981d53c9bfd7625f10b56137eee3235fb5f3eb92c966f023fa
@@ -525,16 +528,16 @@ stops a device, and nobody is locked out:
   falls back to the old Link Profile with the key only when the site's
   `/v1/identity/nonce` is a 404.
 
-**More than one account on a copy.** Each Halo profile on a copy may sign
-in to its own Delta profile. A copy has one device key per account it signs
-in to: the copy's own (`delta_device.key`, the one stage A enrolls) and,
-for each Halo profile that signs in elsewhere, its own
-(`delta_device_<n>.key` and `.cert`, n from 1), signed in by code with no
-copy. The site needs nothing more, since each key is a device of its own
-account, and two accounts can't be tied together by a shared key.
-`delta_accounts.txt` in the save root maps a Halo profile (by its save
-folder's name) to n; a Halo profile not in it uses the copy's own. Builds of
-0.9.1 keep the file and its parsing, and show one account per copy.
+**More than one account on a copy (planned, not built).** A copy signs in
+to one Delta account: every Halo profile on it uses the copy's own device
+key (`delta_device.key`). The plan is for each Halo profile to be able to
+sign in to its own Delta profile, with a device key per account the copy
+signs in to: the copy's own (the one stage A enrolls) and, for each Halo
+profile that signs in elsewhere, its own (`delta_device_<n>.key` and
+`.cert`, n from 1), signed in by code with no copy. The site needs nothing
+more, since each key is a device of its own account, and two accounts can't
+be tied together by a shared key. No build reads or writes a file mapping
+Halo profiles to those keys yet.
 
 **Test vectors** (the device of "Device identity", its nonce as the code
 nonce and the nonce, handle `milenko`):
@@ -623,9 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Tests: `tools/test_doorbell.py`
-  (signalling against a local mosquitto with the brokers' ACL, when
-  installed), `tools/test_c_units.py`, and puma's `test_doorbell.py`.
+  ring's poll), and the site's `doorbell.py`. The site's own tests cover its side.
 
 ## Clans
 

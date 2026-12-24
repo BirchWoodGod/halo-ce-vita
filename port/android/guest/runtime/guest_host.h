@@ -101,8 +101,8 @@ void host_gl_get_string(unsigned int name, int index, char *buffer, unsigned int
 /* nonzero if the context supports the named extension */
 int host_gl_has_extension(const char *name);
 /* copies size bytes at offset of a GL buffer object into data, waiting for
-the GPU's writes to it */
-void host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data);
+the GPU's writes to it; 0 (data zeroed) where it can't be read */
+int host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data);
 /* unsynchronized write into the buffer bound to target */
 void host_gl_buffer_write(unsigned int target, unsigned int offset, unsigned int size, const void *data);
 /* fences the GPU work queued so far as that of ring slot `slot`; waits for
@@ -124,7 +124,8 @@ void host_gesture_insets(int *insets);
 /* the overlay's controller: the SDL axes (left x, y, right x, y, left
 trigger, right trigger) and the SDL button bits, into state[7] */
 void host_touch_read(int *state);
-/* the overlay's view swipe since the last read, into delta[2] */
+/* the overlay's view swipe since the last read, into delta[0..1], and the
+phone gyroscope's turn (yaw, pitch; radians) into delta[2..3] */
 void host_touch_look_read(float *delta);
 /* port 0's motors, for the phone's vibration */
 void host_touch_rumble(unsigned int low, unsigned int high);
@@ -132,5 +133,8 @@ void host_touch_rumble(unsigned int low, unsigned int high);
 void host_touch_scene(int scene);
 /* 1 while the overlay's Options or layout editor is open: the game pauses */
 int host_touch_overlay_open(void);
+/* opens the map importer's file picker (HaloActivity.chooseMapFiles): 1 if
+it was asked, else 0 */
+int host_choose_map_files(void);
 
 #endif

@@ -577,6 +577,9 @@ class Layouts:
             return self.record_size(type_)
         if type_ in COMPOSITES:
             return COMPOSITES[type_][0]
+        record = schema_records_typedef(self.records, type_)
+        if record:
+            return self.record_size(record)
         return None
 
     def layout(self, type_: str):
@@ -644,7 +647,7 @@ class Layouts:
             element = array.group(1).strip()
             element_size = self.size_of(element)
             if element_size is None:
-                self.unknown_types.add(element)
+                self.unknown_types.add(f"{element} ({owner}.{field})")
                 return
             for index in range(int(array.group(2))):
                 self._add_type(element, offset + index * element_size, owner, field, candidates, blocks, rank)
@@ -661,14 +664,17 @@ class Layouts:
         if type_.endswith("*") or type_.startswith("enum "):
             candidates.append((offset, 4, rank))
             return
-        if type_ in self.records:
-            _, element_scalars, element_blocks = self.layout(type_)
+        # (a record named by its typedef, as an array's elements are:
+        # `real_vector2d map_scale[3]`)
+        record = type_ if type_ in self.records else schema_records_typedef(self.records, type_)
+        if record:
+            _, element_scalars, element_blocks = self.layout(record)
             for at, (width, element_rank) in element_scalars.items():
                 candidates.append((offset + at, width, max(rank, element_rank)))
             for at, key in element_blocks.items():
                 blocks[offset + at] = combine(blocks.get(offset + at), key)
             return
-        self.unknown_types.add(type_)
+        self.unknown_types.add(f"{type_} ({owner}.{field})")
 
     def _walk(self, node: Node, owner: str, candidates, blocks, rank: int = RANK_GAME) -> None:
         """a record's fields (a union's alternatives all go in: resolve
@@ -815,7 +821,11 @@ def main() -> int:
               f"{game_width} (the game's is swapped)", file=sys.stderr)
     for name in sorted(layouts.bitfields):
         print("note: bitfield (its bits are not the Xbox's on a big-endian target):", name, file=sys.stderr)
-    return 0
+    # (a field of a type it cannot size is not swapped: the tables would
+    # leave it little-endian without a word, so the run fails)
+    for name in sorted(layouts.unknown_types):
+        print("error: a field of a type with no layout, left unswapped:", name, file=sys.stderr)
+    return 1 if layouts.unknown_types else 0
 
 
 SCHEMA_UNITS = "port/linux/game/tag_schema"
@@ -868,6 +878,11 @@ def schema_records_typedef(records: Dict[str, List[Tuple[int, Node]]], name: str
 
 def schema_record(records: Dict[str, List[Tuple[int, Node]]], type_: str) -> Optional[str]:
     if type_.startswith(("struct ", "union ")):
+        return type_
+    # (a scalar typedef is the scalar: `word` is a detail object count, not
+    # the drop-down console's own `struct word` (console_shell.c), which
+    # made the counts three longs)
+    if type_ in SCALARS:
         return type_
     return schema_records_typedef(records, type_)
 

@@ -79,21 +79,29 @@ static boolean folder_offered(void)
 
 short guide_logs_rows(void)
 {
-	return (short)(folder_offered() ? NUMBER_OF_GUIDE_LOGS_ROWS : 1);
+	return (short)((log_send_available() ? 1 : 0) + (folder_offered() ? 1 : 0));
+}
+
+/* a row as guide_logs.h names it: SEND MY LOGS is left off a build that
+can't send them (log_send_available), and OPEN LOGS FOLDER is then first */
+static short logs_row_kind(short row)
+{
+	return (short)(log_send_available() ? row : row + 1);
 }
 
 char const *guide_logs_row_label(short row)
 {
-	return row == _guide_logs_row_folder ? "OPEN LOGS FOLDER" : "SEND MY LOGS";
+	return logs_row_kind(row) == _guide_logs_row_folder ? "OPEN LOGS FOLDER" : "SEND MY LOGS";
 }
 
 char const *guide_logs_row_word(short row)
 {
-	return row == _guide_logs_row_folder ? "OPEN" : "SEND";
+	return logs_row_kind(row) == _guide_logs_row_folder ? "OPEN" : "SEND";
 }
 
 char const *guide_logs_row_activate(short row)
 {
+	row = logs_row_kind(row);
 	if (row == _guide_logs_row_folder)
 	{
 		char url[3 * 1024 + 16];
@@ -291,7 +299,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 	{
 	case _logs_asked:
 		title = "SEND MY LOGS";
-		text = "Send your debug.txt and latest crash report to the Chupathingy team? Your computer's account name and network addresses are removed.";
+		text = "Send your logs to the Chupathingy team? Your account name and network addresses are removed.";
 		break;
 	case _logs_sending:
 		title = "SEND MY LOGS";
@@ -300,7 +308,9 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		break;
 	case _logs_sent:
 		title = "SENT";
-		text = "Paste this code in #bug-reports with your report.";
+		/* (a log with nothing of this run: said instead, the code still
+		shown to paste) */
+		text = log_send_stale() ? LOG_SEND_STALE_TEXT : "Paste this code in your bug report.";
 		extra = 40 + gap;
 		break;
 	case _logs_failed:

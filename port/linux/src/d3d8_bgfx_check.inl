@@ -11,14 +11,27 @@ found on a machine that draws with it.
 What it compiles, through the very functions a draw's shaders go through
 (bg_vulkan_glsl, bg_compile):
 
-- the port's own: the present's blit, HDR tone mapping, the copy, the CRT
-  filter, the overlay, FXAA and SMAA's three passes;
+- the port's own: the present's blit, HDR tone mapping, display.glow's four
+  passes, the copy, the CRT filter, the overlay, FXAA and SMAA's three
+  passes;
 - each of the game's vertex programs (rasterizer_xbox_vertex_shaders.c's
   table), as bg_vertex_shader translates them;
 - the pixel shader of every key in the stock maps' list
   (port/assets/shaders/stock.keys), as bg_fragment_shader is asked for it
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
-  without display.hdr's glow.
+  without display.hdr's glow;
+- in a build with Halo 2 mode, the programs of its own passes
+  (bg_check_halo2, Halo 3's water program with Halo 2's), of a Halo 3
+  level's frame pass and decorators (bg_check_halo3_frame) and of its
+  material passes and the water's sprites (bg_check_halo3_materials), and
+  one stock pixel key in eight as a sky's layer with an atmosphere of its
+  own, laid over and added (bg_check_halo3_sky_layers);
+- an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
+  each model lighting program lit for each pixel with its world position
+  handed on, and a model pixel key of the stock list with each mix of the
+  model shader extensions' parts (with the ambient and distant lights
+  alone, with the point lights, with the Light effects) and a lightmap pixel
+  key with the directional lightmaps (with and without the bump map).
 
 The backends: Vulkan (SPIR-V in bgfx's container) everywhere but macOS;
 Direct3D 11 on Windows (SPIRV-Cross's HLSL compiled by d3dcompiler_47.dll);
@@ -195,6 +208,237 @@ static struct xgpu_program_key *bg_check_stock_keys(unsigned long *count)
 	return keys;
 }
 
+/* an OpenSauce map's forms (opensauce_shader_extensions.h): the model lighting
+programs' lit forms that hand on the world position, and a model pixel key
+of the stock list (its reflection cube map at texture 3) with the
+extensions' parts */
+static void bg_check_opensauce(const struct xgpu_program_key *keys, unsigned long key_count)
+{
+	static const unsigned char models[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x08, 0x09, 0x0b, 0x0d, 0x0f };
+	const struct nv2a_pixel_shader_key *model = NULL, *lightmap = NULL;
+	unsigned long index, vertex = 0, pixel = 0;
+	char name[64];
+	int lights, form, combiner;
+
+	for (index = 0; index < BG_CHECK_VERTEX_PROGRAMS; index++)
+	{
+		const DWORD *code = vertex_shader_table[index].code;
+		struct nv2a_vertex_lighting lighting;
+		char *glsl;
+
+		if (!code || !nv2a_vertex_shader_lighting(code + 1, code[0] >> 16, &lighting) ||
+			(lighting.lights != 2 && !lighting.world_found))
+		{
+			continue;
+		}
+		lighting.world_wanted = TRUE;
+		glsl = nv2a_vertex_shader_to_glsl(code + 1, code[0] >> 16, 0, &lighting, FALSE);
+		snprintf(name, sizeof(name), "vertex_%02lu_opensauce", index);
+		bg_check_shader(glsl, FALSE, 0, name);
+		free(glsl);
+		vertex++;
+	}
+	for (index = 0; index < key_count && (!model || !lightmap); index++)
+	{
+		const struct nv2a_pixel_shader_key *key = &keys[index].pixel;
+		DWORD modes = key->texture_modes;
+
+		if (!model && ((modes >> 15) & 0x1f) == 0x03 && key->sampler_type[3] == _xgpu_sampler_cube)
+			model = key;
+		/* (the lightmap pass: its lightmap at texture 2, its bump against
+		the incident direction) */
+		for (combiner = 0; !lightmap && combiner < (int)(key->combiner_state[D3DRS_PSCOMBINERCOUNT] & 0xff) &&
+			combiner < 8; combiner++)
+		{
+			if (((modes >> 10) & 0x1f) == 0x01 && key->combiner_state[D3DRS_PSRGBINPUTS0 + combiner] == 0x484B0A01)
+				lightmap = key;
+		}
+	}
+	if (!model || !lightmap)
+	{
+		bg_check.failed++;
+		fprintf(bg_check.report, "%s: opensauce FAILED: the stock list has no %s key\n", bg_check.backend,
+			!model ? "model" : "lightmap");
+		return;
+	}
+	for (lights = 1; lights <= 3; lights++)
+	{
+		for (form = 0; form < (int)sizeof(models); form++)
+		{
+			struct nv2a_pixel_shader_key key = *model;
+			char *glsl;
+
+			/* (3: the point lights with the Light effects) */
+			key.per_pixel_lighting = (unsigned char)(lights == 1 ? 1 : 2);
+			key.plasma_model = lights == 3;
+			key.opensauce_model = models[form];
+			nv2a_pixel_shader_lod_bias = TRUE;
+			glsl = nv2a_pixel_shader_to_glsl(&key);
+			nv2a_pixel_shader_lod_bias = FALSE;
+			snprintf(name, sizeof(name), "pixel_opensauce_model_%d_%02x", lights, models[form]);
+			bg_check_shader(glsl, TRUE, 0, name);
+			free(glsl);
+			pixel++;
+		}
+	}
+	for (form = 0; form < 2; form++)
+	{
+		struct nv2a_pixel_shader_key key = *lightmap;
+		char *glsl;
+
+		key.opensauce_lightmap = (unsigned char)(form ? 0x11 : 0x10);
+		nv2a_pixel_shader_lod_bias = TRUE;
+		glsl = nv2a_pixel_shader_to_glsl(&key);
+		nv2a_pixel_shader_lod_bias = FALSE;
+		snprintf(name, sizeof(name), "pixel_opensauce_lightmap_%02x", key.opensauce_lightmap);
+		bg_check_shader(glsl, TRUE, 0, name);
+		free(glsl);
+		pixel++;
+	}
+	fprintf(bg_check.report, "%s: opensauce: %lu vertex, %lu pixel\n", bg_check.backend, vertex, pixel);
+}
+
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* Halo 2 mode's own passes' programs (bg_h2), as a draw's are made: a
+vertex program as bgfx stages its registers, a fragment program plain and
+with a biased draw's depth. A build without the mode has none */
+static void bg_check_halo2_source(const char *source, BOOL fragment, const char *name)
+{
+	char biased[80];
+
+	if (!fragment)
+	{
+		char *staged = bg_h2_vertex_staged(source);
+
+		bg_check_shader(staged, FALSE, 0, name);
+		free(staged);
+		return;
+	}
+	{
+		char *held = bg_h2_fragment_held(source);
+
+		bg_check_shader(held, TRUE, 0, name);
+		snprintf(biased, sizeof(biased), "%s_biased", name);
+		bg_check_shader(held, TRUE, _bg_shader_depth_bias, biased);
+		free(held);
+	}
+}
+
+static void bg_check_halo2(void)
+{
+	char const *rasterizer_halo2_water_program_source(int index);
+	char const *h2_material_model_pass_source(int index, boolean *fragment);
+	char const *halo2_plasma_chicago_program_source(int index);
+	char const *h2_material_specular_source(void);
+	const char *source;
+	char name[64];
+	boolean fragment;
+	int index;
+
+	for (index = 0; (source = rasterizer_halo2_water_program_source(index)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_water_%d_pixel", index);
+		bg_check_halo2_source(source, TRUE, name);
+	}
+	for (index = 0; (source = h2_material_model_pass_source(index, &fragment)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_model_pass_%d_%s", index, fragment ? "pixel" : "vertex");
+		bg_check_halo2_source(source, fragment, name);
+	}
+	for (index = 0; (source = halo2_plasma_chicago_program_source(index)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_plasma_%d_pixel", index);
+		bg_check_halo2_source(source, TRUE, name);
+	}
+	bg_check_halo2_source(h2_material_specular_source(), TRUE, "halo2_lightmap_specular_pixel");
+}
+#endif
+
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's frame pass (h3_frame_bgfx.inl): each pass's program */
+static void bg_check_halo3_frame(void)
+{
+	static const char *const names[BG_H3F_PROGRAMS] =
+	{
+		"halo3_frame_light_pixel", "halo3_frame_source_pixel", "halo3_frame_down_pixel", "halo3_frame_blur_pixel",
+		"halo3_frame_meter_pixel", "halo3_frame_cells_pixel", "halo3_frame_composite_pixel"
+	};
+	int index;
+
+	for (index = 0; index < BG_H3F_PROGRAMS; index++)
+		bg_check_shader(bg_h3f_sources[index], TRUE, 0, names[index]);
+	/* (and its decorators': h3_foliage_bgfx.inl) */
+	bg_check_shader(bg_h3fo_vertex_source, FALSE, 0, "halo3_decorators_vertex");
+	bg_check_shader(bg_h3fo_fragment_source, TRUE, 0, "halo3_decorators_pixel");
+}
+#endif
+
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* Halo 3 mode's material passes (h3_materials_bgfx.inl): each pass's
+fragment program, plain and with a biased draw's depth, and each of the
+game's vertex programs as an object material's draw takes it, handing on
+the vertex's light transfer */
+static void bg_check_halo3_materials(void)
+{
+	char const *h3_menu_character_pass_source(void);
+	static const char *const names[BG_H3M_PROGRAMS] =
+	{
+		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel"
+	};
+	const char *source;
+	unsigned long index;
+	char name[64];
+
+	for (index = 0; index < BG_H3M_PROGRAMS && (source = h3_material_pass_source((int)index)) != NULL; index++)
+		bg_check_halo2_source(source, TRUE, names[index]);
+	/* (and the main menu's characters', set the same way) */
+	bg_check_halo2_source(h3_menu_character_pass_source(), TRUE, "halo3_menu_character_pixel");
+	/* (the water's sprites' own program; the water's fragment program is Halo 2's water's third, bg_check_halo2) */
+	bg_check_shader(bg_h3w_sprite_vertex_source, FALSE, 0, "halo3_water_sprites_vertex");
+	bg_check_shader(bg_h3w_sprite_fragment_source, TRUE, 0, "halo3_water_sprites_pixel");
+	for (index = 0; index < BG_CHECK_VERTEX_PROGRAMS; index++)
+	{
+		const DWORD *code = vertex_shader_table[index].code;
+		char *glsl;
+
+		if (!code)
+			continue;
+		nv2a_vertex_extra_output = 1;
+		glsl = nv2a_vertex_shader_to_glsl(code + 1, code[0] >> 16, 0, NULL, FALSE);
+		nv2a_vertex_extra_output = 0;
+		snprintf(name, sizeof(name), "vertex_%02lu_halo3_material", index);
+		bg_check_shader(glsl, FALSE, 0, name);
+		free(glsl);
+	}
+}
+
+/* a Halo 3 sky's layers (h3_sky_layer.h): stock pixel keys without the
+glow, with each of the two tags */
+static void bg_check_halo3_sky_layers(const struct xgpu_program_key *keys, unsigned long key_count)
+{
+	unsigned long index, plain = 0;
+	char name[64];
+	int added;
+
+	for (index = 0; index < key_count; index++)
+	{
+		if (keys[index].pixel.hdr != _xgpu_hdr_tag_none || plain++ % 8)
+			continue;
+		for (added = 0; added < 2; added++)
+		{
+			struct nv2a_pixel_shader_key key = keys[index].pixel;
+			char *glsl;
+
+			key.hdr = (unsigned char)(added ? H3_SKY_LAYER_ADDED_TAG : H3_SKY_LAYER_TAG);
+			glsl = nv2a_pixel_shader_to_glsl(&key);
+			snprintf(name, sizeof(name), "pixel_%04lu_halo3_sky%s", index, added ? "_added" : "");
+			bg_check_shader(glsl, TRUE, 0, name);
+			free(glsl);
+		}
+	}
+}
+#endif
+
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
@@ -210,6 +454,10 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 	bg_check_shader(bg_blit_vertex_source, FALSE, 0, "blit_vertex");
 	bg_check_shader(bg_blit_fragment_source, TRUE, 0, "blit_pixel");
 	bg_check_shader(bg_tone_map_fragment_source, TRUE, 0, "tone_map_pixel");
+	bg_check_shader(bg_glow_bright_fragment_source, TRUE, 0, "glow_bright_pixel");
+	bg_check_shader(bg_glow_down_fragment_source, TRUE, 0, "glow_down_pixel");
+	bg_check_shader(bg_glow_up_fragment_source, TRUE, 0, "glow_up_pixel");
+	bg_check_shader(bg_glow_combine_fragment_source, TRUE, 0, "glow_combine_pixel");
 	bg_check_shader(bg_copy_fragment_source, TRUE, 0, "copy_pixel");
 	bg_check_shader(bg_crt_fragment_source, TRUE, 0, "crt_pixel");
 	bg_check_shader(bg_overlay_vertex_source, FALSE, 0, "overlay_vertex");
@@ -246,6 +494,13 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 		bg_check_shader(glsl, TRUE, keys[index].flags & _xgpu_key_depth_bias_bit ? _bg_shader_depth_bias : 0, name);
 		free(glsl);
 	}
+	bg_check_opensauce(keys, key_count);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_check_halo2();
+	bg_check_halo3_frame();
+	bg_check_halo3_materials();
+	bg_check_halo3_sky_layers(keys, key_count);
+#endif
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);
 	fprintf(stderr, "bgfx shader check: %s: %lu shaders, %lu failed\n", backend,

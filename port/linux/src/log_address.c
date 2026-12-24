@@ -167,6 +167,11 @@ const char *log_address_ipv4_peer(unsigned long network_address, unsigned short 
 	return write_address(bytes, 4, network_port ? (port[0] << 8 | port[1]) : -1, text, size, 0);
 }
 
+const char *log_address_peer(const unsigned char *bytes, int length, int port, char *text, int size)
+{
+	return write_address(bytes, length, port, text, size, 0);
+}
+
 const char *log_address_name(const char *name, char *text, int size)
 {
 	unsigned char data[SALT_SIZE + 1 + 256];

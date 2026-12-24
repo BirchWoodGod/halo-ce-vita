@@ -2,7 +2,7 @@
 PC_DISC.C
 
 Writes the maps of Halo PC's retail CD, from an image of it (an ".iso"),
-into maps_pc beside the maps folder, for the desktop ports' optional import
+into assets_halo/pc beside the Xbox maps, for the desktop ports' optional import
 of Halo PC's maps (sdl_platform.c). The game needs only the Xbox's maps
 (xiso.c); Halo PC's are played as <name>@pc (halo_map_families.h).
 

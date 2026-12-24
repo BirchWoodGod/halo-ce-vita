@@ -168,7 +168,7 @@ struct guard_state_data
 	};
 
 	long guard_look_prop_index;
-	boolean guard_look_until_reached_point;
+	boolean guard_look_until_reached_point; HALO2(short h2_cower_forced_ticks; short h2_cower_voice_ticks; boolean h2_cower;)
 };
 
 struct flee_state_data
@@ -188,7 +188,7 @@ struct flee_state_data
 	long flee_timer;
 	long flee_prop_index;
 	boolean has_approach_point;
-	real_point3d approach_point;
+	real_point3d approach_point; HALO2(boolean h2_retreat; short h2_retreat_forced_ticks; short h2_retreat_timeout_ticks;)
 };
 
 struct pursuit_location
@@ -624,6 +624,20 @@ void action_flee_replace_prop(
 	long replacement_prop_index);
 boolean action_flee_blind_panic(
 	short panic_type);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: Stubbs's scripted flee (action_flee.c), Stubbs mode only */
+boolean action_flee_setup_stubbs_scripted(
+	long actor_index,
+	boolean cower,
+	boolean chance_given,
+	real chance,
+	struct flee_state_data *state_data,
+	real *chance_used);
+/* (the flee begun: its chance kept with it) */
+void action_flee_stubbs_scripted_begun(
+	long actor_index,
+	real chance);
+#endif
 
 /* ---------- prototypes/ACTION_CONVERSE.C */
 

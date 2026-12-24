@@ -606,7 +606,7 @@ def main():
                         help="settings for the reference run (the same build, unless --reference-build)")
     parser.add_argument("--env", action="append", metavar="NAME=VALUE", help="settings for the checked build's run")
     parser.add_argument("--renderer", choices=("gl", "bgfx"), help="the renderer the checked build draws with "
-                        "(display.renderer; default the build's own, OpenGL)")
+                        "(display.renderer; default the build's own, bgfx on the 64-bit builds)")
     parser.add_argument("--reference-renderer", choices=("gl", "bgfx"), help="the renderer the reference draws "
                         "with; alone, the reference is the checked build drawing with it (bgfx against OpenGL: "
                         "--renderer bgfx --reference-renderer gl)")

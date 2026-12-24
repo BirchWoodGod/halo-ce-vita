@@ -44,6 +44,10 @@ main_get_solo_level_from_name), whatever its path or pack: NONE for a map
 not in Stubbs's campaign */
 short stubbs_campaign_level_from_name(char const *name, short halo_level);
 
+/* the GAMEPLAY HELP screen of the level a scenario is (ui_widget.c's
+display_scenario_help): NULL for a map not in Stubbs's campaign */
+char const *stubbs_campaign_help_screen(char const *scenario_name);
+
 /* the script function (map_completed <difficulty>) (stubbs_functions.c):
 whether player 1's profile has finished this level on that difficulty or a
 harder one */
@@ -80,6 +84,7 @@ static __inline char const *stubbs_campaign_level_won(char const *map_name, shor
 { (void)map_name; (void)local_player_count; return NULL; }
 static __inline char const *stubbs_campaign_level_name(short level, char const *halo_name) { (void)level; return halo_name; }
 static __inline short stubbs_campaign_level_from_name(char const *name, short halo_level) { (void)name; return halo_level; }
+static __inline char const *stubbs_campaign_help_screen(char const *scenario_name) { (void)scenario_name; return NULL; }
 static __inline boolean stubbs_campaign_map_completed(short difficulty) { (void)difficulty; return FALSE; }
 static __inline boolean stubbs_campaign_event_function(struct widget_instance *widget, struct event_record *event,
 	word function_index, boolean *widget_deleted, boolean *result)

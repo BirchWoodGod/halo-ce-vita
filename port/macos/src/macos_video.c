@@ -188,7 +188,8 @@ void macos_metal_capture_stop(void)
 		((object_message)objc_msgSend)(manager, sel_registerName("stopCapture"));
 }
 
-/* (Metal.framework's) */
+#ifdef HALO_BGFX
+/* (Metal.framework's, linked only into the bgfx builds) */
 void *MTLCreateSystemDefaultDevice(void);
 
 /* the system's default Metal device (an MTLDevice, retained), or NULL: for
@@ -197,3 +198,4 @@ void *macos_metal_default_device(void)
 {
 	return MTLCreateSystemDefaultDevice();
 }
+#endif

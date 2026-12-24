@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 /**
- * The launcher icon's "Import maps" shortcut (LauncherActivity adds it):
+ * The launcher icon's "Import maps, SPV3, Lua" shortcut (LauncherActivity adds it):
  * the system's file picker for Halo PC maps (MapImporter), then back to
  * where the player was. In the game, the touch controls' Options has the
  * same import.

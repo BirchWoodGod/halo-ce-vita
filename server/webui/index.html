@@ -43,13 +43,13 @@
         <input id="token" name="token" type="password" spellcheck="false" autocapitalize="off" placeholder="chce_...">
         <button type="submit">Log in with the token</button>
       </form>
-      <p>The server printed one the first time its control API was turned on; <code>sv_admin_add</code> on its console makes more. A token acts as the owner.</p>
+      <p>The server printed one the first time its control panel was on, and keeps it in <code>control_token.txt</code> in its data folder: <code>chupathingyce-server token</code> shows it. <code>sv_admin_add</code> on its console makes more. A token can do everything.</p>
     </details>
     <p class="hint" id="fingerprint-hint" hidden></p>
   </section>
 
   <section id="setup" class="panel login" hidden>
-    <h1 id="setup-title">Make the owner's account</h1>
+    <h1 id="setup-title">Make your account</h1>
     <p class="hint" id="setup-hint">Enter the one-time code from the server's output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.</p>
     <form id="setup-form" autocomplete="on">
       <label for="setup-code">Code</label>
@@ -98,6 +98,7 @@
       <button type="button" role="tab" data-tab="maps">Maps</button>
       <button type="button" role="tab" data-tab="reports" data-needs="2">Reports <span class="badge" id="reports-badge" hidden></span></button>
       <button type="button" role="tab" data-tab="bans">Bans</button>
+      <button type="button" role="tab" data-tab="history" data-needs="16">History</button>
       <button type="button" role="tab" data-tab="log">Log</button>
       <button type="button" role="tab" data-tab="playlists" data-needs="64">Playlists</button>
       <button type="button" role="tab" data-tab="settings">Settings</button>
@@ -109,7 +110,7 @@
     <p class="notice" id="notice" role="status" hidden></p>
 
     <div class="notice nudge" id="totp-nudge" hidden>
-      <p>Your owner account has no second factor. Anyone with your password could run this server: set up an authenticator app now (it takes a minute).</p>
+      <p>Your account has no second factor. Anyone with your password could run this server: set up an authenticator app now (it takes a minute).</p>
       <div class="row">
         <button type="button" class="primary small" id="totp-nudge-go">Set it up</button>
         <button type="button" class="quiet" id="totp-nudge-later">Not now</button>
@@ -198,6 +199,27 @@
           <tbody id="shared-body"></tbody>
         </table>
       </div>
+      <div id="file-bans" hidden>
+        <h2>Shared bans file <span class="count" id="file-count"></span></h2>
+        <p class="hint">Bans every server reading this file keeps. Unban lifts one on all of them.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Banned on</th><th>Players</th><th>Left</th><th>Reason</th><th></th></tr></thead>
+            <tbody id="file-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="history" hidden>
+      <h2>Join history <span class="count" id="history-count"></span></h2>
+      <form id="history-form" class="row">
+        <label>Player, name or hardware id <input id="history-query" maxlength="60" required></label>
+        <button type="submit" class="primary">Look up</button>
+      </form>
+      <p class="hint" id="history-state"></p>
+      <div id="history-results"></div>
+      <p class="hint">Every name a machine used here, and every machine a name was used from, matched by hardware id or address. A player's number (from Players) looks up their machine. Addresses show as tags (addr#...), the same for the same address until the server restarts: search a tag to see who else came from it.</p>
     </section>
 
     <section class="panel" data-panel="log" hidden>
@@ -207,6 +229,13 @@
         <button type="button" class="quiet" id="log-clear">Clear view</button>
       </div>
       <pre class="log" id="log-lines"></pre>
+      <h2 id="command-title">Run a command</h2>
+      <form id="command-form" class="row" autocomplete="off">
+        <label class="grow">Command <input id="command-line" spellcheck="false" autocapitalize="off" placeholder="help" maxlength="250"></label>
+        <button type="submit" class="primary">Run</button>
+      </form>
+      <p class="hint">The same commands as the server's console, as far as your role allows. <code>help</code> lists them.</p>
+      <pre class="log command-output" id="command-output" hidden></pre>
     </section>
 
     <section class="panel" data-panel="playlists" hidden>
@@ -396,6 +425,7 @@
     <label id="confirm-reason-label" hidden>Reason
       <input id="confirm-reason" maxlength="127">
     </label>
+    <label class="check" id="confirm-shared-label" hidden><input type="checkbox" id="confirm-shared"> On every server sharing the bans file</label>
     <div class="row end">
       <button value="cancel" type="submit">Cancel</button>
       <button value="ok" type="submit" class="danger" id="confirm-ok">Confirm</button>

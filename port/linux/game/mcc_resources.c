@@ -1,6 +1,7 @@
-/* MCC resource cache reader. The on-disk header and twelve-byte entries are
- * the game's one resource map reader's (content_resource_map.h); MCC's own
- * rules for them, and its files and shared sets, are here. */
+/* MCC resource cache reader. The on-disk header and twelve-byte entries, the
+ * table kept in memory and the lookups in it are the game's one resource map
+ * reader's (content_resource_map.h); MCC's own rules for them, and its files
+ * and shared sets, are here. */
 #ifndef HALO_MCC
 #include "../include/halo_port_features.h"
 #endif
@@ -28,12 +29,14 @@ unsigned long system_milliseconds(void);
 #undef free
 
 #define MCC_RESOURCE_METADATA_LIMIT 0x1000000u
-struct mcc_resource_item { uint32_t name, size, offset; };
 struct mcc_resource_file {
     FILE *stream;
-    char *names;
-    struct mcc_resource_item *items;
-    uint32_t count,data_bytes;
+    /* (its entries in the order of where they are, and its names) */
+    struct content_resource_table table;
+    uint32_t data_bytes;
+    /* port: the package's own file, not one of MCC's shared sets
+     * (mcc_resource_read_from's read by position) */
+    int own;
     char path[128];
 };
 /* port: each type's file, and (a Workshop item's "InheritSharedFiles":
@@ -44,14 +47,7 @@ struct mcc_resources { struct mcc_resource_file files[2]; struct mcc_resource_fi
 static void mcc_resource_close(struct mcc_resource_file *file)
 {
     if (file->stream) fclose(file->stream);
-    free(file->names);free(file->items);memset(file,0,sizeof(*file));
-}
-
-static int mcc_resource_compare(void const *a,void const *b)
-{
-    uint32_t x=((struct mcc_resource_item const *)a)->offset;
-    uint32_t y=((struct mcc_resource_item const *)b)->offset;
-    return x<y ? -1 : x>y;
+    free(file->table.paths);free(file->table.entries);memset(file,0,sizeof(*file));
 }
 
 static int mcc_resource_open(struct mcc_resource_file *file,unsigned type,char const *level,char const *explicit_path,
@@ -77,31 +73,32 @@ static int mcc_resource_open(struct mcc_resource_file *file,unsigned type,char c
     content_resource_header_read(header,&map);
     names=map.paths_offset;index=map.table_offset;count=map.count;
     if (map.type!=type || names<CONTENT_RESOURCE_HEADER_SIZE || !count ||
-        count>MCC_RESOURCE_METADATA_LIMIT/sizeof(*file->items) ||
+        count>MCC_RESOURCE_METADATA_LIMIT/sizeof(*file->table.entries) ||
         !content_resource_header_within(&map,(uint32_t)length)) goto failed;
     names_bytes=index-names;
     if (!names_bytes || names_bytes>MCC_RESOURCE_METADATA_LIMIT) goto failed;
-    file->names=malloc(names_bytes);file->items=malloc(count*sizeof(*file->items));
-    if (!file->names || !file->items) {
+    file->table.paths=malloc(names_bytes+1);file->table.entries=malloc(count*sizeof(*file->table.entries));
+    if (!file->table.paths || !file->table.entries) {
         if (reason && reason_size) snprintf(reason,reason_size,"Not enough memory to inspect MCC resources. Close other applications.");
         goto failed;
     }
     if (fseek(file->stream,(long)names,SEEK_SET) ||
-        fread(file->names,1,names_bytes,file->stream)!=names_bytes) goto failed;
+        fread(file->table.paths,1,names_bytes,file->stream)!=names_bytes) goto failed;
+    file->table.paths[names_bytes]=0;
+    file->table.paths_size=names_bytes;
     for (i=0;i<count;i++) {
-        struct mcc_resource_item *item=&file->items[i];
-        struct content_resource_entry read;
+        struct content_resource_entry *item=&file->table.entries[i];
         if (fread(entry,1,sizeof(entry),file->stream)!=sizeof(entry)) goto failed;
-        content_resource_entry_read(entry,&read);
-        item->name=read.path_offset;item->size=read.size;item->offset=read.offset;
-        if (item->name>=names_bytes || !memchr(file->names+item->name,0,
-            names_bytes-item->name<320 ? names_bytes-item->name : 320) ||
+        content_resource_entry_read(entry,item);
+        if (item->path_offset>=names_bytes || !memchr(file->table.paths+item->path_offset,0,
+            names_bytes-item->path_offset<320 ? names_bytes-item->path_offset : 320) ||
             item->offset<16 || item->offset>names || item->size>names-item->offset) goto failed;
     }
-    file->count=count;
+    file->table.count=count;
     file->data_bytes=names;
-    qsort(file->items,count,sizeof(*file->items),mcc_resource_compare);
+    qsort(file->table.entries,count,sizeof(*file->table.entries),content_resource_offset_compare);
     strcpy(file->path,path);
+    file->own=!mcc_package_shared_resource(path,type);
     return 1;
 failed:
     error(_error_silent,"mcc resources: invalid resource file %s (required by %s)",path,level);
@@ -141,27 +138,40 @@ item's offsets are of its own file's layout, not the set's) */
 static int mcc_resource_read_from(struct mcc_resource_file *file,char const *name,
     uint32_t offset,uint32_t bytes,void *out,char const *group_name,int shared)
 {
+    long index;
     uint32_t i;
-    struct mcc_resource_item const *found=NULL;
+    struct content_resource_entry const *found=NULL;
     if (!name || !bytes || offset<16 || offset>file->data_bytes || bytes>file->data_bytes-offset) return 0;
-    for (i=0;i<file->count;i++) if (!strcmp(file->names+file->items[i].name,name)) {
-        if (found) return 0;
-        found=&file->items[i];
-    }
-    if (found) {
+    index=content_resource_find_only(&file->table,name,strcmp);
+    if (index==-2) return 0;
+    if (index>=0) {
+        found=&file->table.entries[index];
         /* Only whole, uniquely named members may be relocated. */
         if (bytes>found->size || (offset!=found->offset && bytes!=found->size)) return 0;
         offset=found->offset;
     } else {
         /* Grouped MCC resources require the original, bounded slice. */
-        if (!group_name) return 0;
-        for (i=0;i<file->count;i++) if (!strcmp(file->names+file->items[i].name,group_name)) {
-            if (found) return 0;
-            found=&file->items[i];
+        index=group_name ? content_resource_find_only(&file->table,group_name,strcmp) : -1;
+        if (index==-2) return 0;
+        if (index>=0) found=&file->table.entries[index];
+        if (!found) {
+            /* port: neither its name nor its group's in the file: a map
+             * built after a tag was renamed or moved has its data stored
+             * under another tag's name, at the very offset and size it asks
+             * for, and MCC reads by offset ("Bigass Autumn"'s sprint sounds).
+             * The one member that starts exactly there is taken, whole when
+             * checked (a decoder may read less of it, the raw size), in the
+             * package's own file only: a shared set's bytes at that place
+             * are another map's */
+            if (shared || !file->own) return 0;
+            i=content_resource_first_at(file->table.entries,file->table.count,offset);
+            if (i>=file->table.count || file->table.entries[i].offset!=offset ||
+                (i+1<file->table.count && file->table.entries[i+1].offset==offset)) return 0;
+            found=&file->table.entries[i];
+            if (out ? bytes>found->size : bytes!=found->size) return 0;
         }
-        if (found && shared && bytes==found->size) offset=found->offset;
-        else if (!found || offset<found->offset || offset-found->offset>found->size ||
-            bytes>found->size-(offset-found->offset)) return 0;
+        else if (shared && bytes==found->size) offset=found->offset;
+        else if (!content_resource_holds(found,offset,bytes)) return 0;
     }
     return !out || (!fseek(file->stream,(long)offset,SEEK_SET) && fread(out,1,bytes,file->stream)==bytes);
 }

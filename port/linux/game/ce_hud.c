@@ -81,6 +81,7 @@ hud_definitions.hpp agrees).
 #include <stdio.h>
 #include <stdlib.h>
 #include "content_bytes.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -156,6 +157,16 @@ enum
 	HUD_GLOBALS_BUTTON_ICONS_OFFSET = 0xc4,
 	HUD_GLOBALS_BUTTON_ICON_SIZE = 0x10,
 
+	/* the globals' interface bitmaps (one element), its HUD digits (a HUD
+	number: its digits' bitmap, then its six widths and offsets, a byte
+	each) */
+	GLOBALS_INTERFACE_BITMAPS_OFFSET = 0x140,
+	GLOBALS_INTERFACE_BITMAPS_SIZE = 0x130,
+	GLOBALS_INTERFACE_HUD_DIGITS_OFFSET = 0xb0,
+	HUD_NUMBER_SIZE = 0x64,
+	HUD_NUMBER_BITMAP_OFFSET = 0x00,
+	HUD_NUMBER_WIDTHS_OFFSET = 0x10,
+	HUD_NUMBER_WIDTHS_COUNT = 6,
 	/* a bitmap group: its header, sequences (each a block of sprites) and
 	bitmaps */
 	BITMAP_GROUP_SIZE = 0x6c,
@@ -172,15 +183,13 @@ enum
 	BITMAP_SPRITE_SIZE = 0x20,
 	BITMAP_SIZE = 0x30,
 
-	/* ui.map, an Xbox cache file: its header ('head', version 5, its
-	length; its tags' offset and size), its body after the header
-	compressed (zlib), its tags at the Xbox's tag cache's address; its
-	tags' header (the tag instances' address and count) */
-	XBOX_MAP_HEADER_SIZE = 0x800,
-	XBOX_MAP_HEADER_SIGNATURE = 'head',
-	XBOX_MAP_VERSION = 5,
+	/* ui.map, an Xbox cache file (content_map_header.h): its header, its
+	body after the header compressed (zlib), its tags at the Xbox's tag
+	cache's address; its tags' header (the tag instances' address and
+	count) */
+	XBOX_MAP_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
 	XBOX_MAP_MAXIMUM_LENGTH = 0x10000000,
-	XBOX_TAG_CACHE_BASE = 0x803a6000,
+	XBOX_TAG_CACHE_BASE = CONTENT_MAP_TAG_BASE_XBOX,
 	XBOX_TAGS_INSTANCES_OFFSET = 0x00,
 	XBOX_TAGS_COUNT_OFFSET = 0x0c,
 	XBOX_MAXIMUM_TAGS = 0x10000,
@@ -693,7 +702,7 @@ static boolean ce_hud_xbox_button_icons(
 	char path[256];
 	HANDLE file;
 	unsigned long file_size, file_size_high = 0, bytes_read = 0;
-	unsigned long header[6];
+	struct content_map_info header;
 	byte *compressed = NULL, *map = NULL;
 	z_stream stream;
 	boolean inflated = FALSE;
@@ -727,12 +736,12 @@ static boolean ce_hud_xbox_button_icons(
 	}
 	if (compressed && ReadFile(file, compressed, file_size, &bytes_read, NULL) && bytes_read == file_size)
 	{
-		memcpy(header, compressed, sizeof(header));
-		if (header[0] == XBOX_MAP_HEADER_SIGNATURE && header[1] == XBOX_MAP_VERSION &&
-			header[2] > XBOX_MAP_HEADER_SIZE && header[2] <= XBOX_MAP_MAXIMUM_LENGTH &&
-			ce_range_within(header[4], header[5], header[2]))
+		if (content_map_probe(compressed, file_size, &header) && !header.compressed &&
+			header.family == CONTENT_MAP_FAMILY_XBOX && header.file_length > XBOX_MAP_HEADER_SIZE &&
+			header.file_length <= XBOX_MAP_MAXIMUM_LENGTH &&
+			ce_range_within(header.tag_data_offset, header.tag_data_size, header.file_length))
 		{
-			map = system_malloc(header[2]);
+			map = system_malloc(header.file_length);
 		}
 	}
 	CloseHandle(file);
@@ -743,18 +752,18 @@ static boolean ce_hud_xbox_button_icons(
 		stream.next_in = compressed + XBOX_MAP_HEADER_SIZE;
 		stream.avail_in = file_size - XBOX_MAP_HEADER_SIZE;
 		stream.next_out = map + XBOX_MAP_HEADER_SIZE;
-		stream.avail_out = header[2] - XBOX_MAP_HEADER_SIZE;
+		stream.avail_out = header.file_length - XBOX_MAP_HEADER_SIZE;
 		if (inflateInit(&stream) == Z_OK)
 		{
 			int result = inflate(&stream, Z_FINISH);
 
 			inflated = (result == Z_STREAM_END || result == Z_BUF_ERROR) &&
-				stream.total_out == header[2] - XBOX_MAP_HEADER_SIZE;
+				stream.total_out == header.file_length - XBOX_MAP_HEADER_SIZE;
 			inflateEnd(&stream);
 		}
 	}
 	system_free(compressed);
-	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header[2]);
+	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header.file_length);
 	system_free(map);
 	if (!ce_xbox_button_icons.ready)
 		error(_error_silent, "Custom Edition maps: %s has no button icons this can read; HUD messages draw no "
@@ -939,6 +948,66 @@ static void ce_hud_bitmap_scale_flags_clear(
 		cleared);
 }
 
+/* a map on Chimera's list whose HUD numbers were made for an older scale
+(ce_gearbox_maps.c, hud_number_scale): its digits' bitmap is twice the
+size, so that bitmap is given the 0.5 HUD scale, and the HUD number's
+widths and offsets are halved (rounded up), as Chimera does for it
+(fix/jason_jones_hacks.cpp, SnowyMouse; GPL-3.0). A number's own high
+resolution flag then no longer halves it (hud_draw_numbers). The HUD
+number is the one the globals' interface bitmaps name */
+static void ce_hud_number_scale(
+	void *tag_instances,
+	long tag_count)
+{
+	long index;
+
+	for (index = 0; index < tag_count; index++)
+	{
+		struct ce_tag_instance const *instance = (struct ce_tag_instance const *)((byte const *)tag_instances +
+			index * CE_TAG_INSTANCE_SIZE);
+		struct ce_tag_instance const *number_instance;
+		byte *globals, *references, *number, *group;
+		long count, number_index, field;
+		unsigned short flags;
+
+		if (instance->group_tag != 'matg' || !instance->base_address)
+			continue;
+		globals = ce_loaded_pointer(instance->base_address, GLOBALS_INTERFACE_BITMAPS_OFFSET + TAG_BLOCK_SIZE);
+		references = globals ? ce_hud_block_elements(globals + GLOBALS_INTERFACE_BITMAPS_OFFSET,
+			GLOBALS_INTERFACE_BITMAPS_SIZE, &count) : NULL;
+		if (!references)
+			return;
+		number_index = (long)content_u32(references + GLOBALS_INTERFACE_HUD_DIGITS_OFFSET + TAG_REFERENCE_INDEX_OFFSET);
+		if (number_index == -1 || (number_index & 0xffff) >= tag_count)
+			return;
+		number_instance = (struct ce_tag_instance const *)((byte const *)tag_instances +
+			(number_index & 0xffff) * CE_TAG_INSTANCE_SIZE);
+		if (number_instance->group_tag != 'hud#' || number_instance->tag_index != (unsigned long)number_index ||
+			!number_instance->base_address)
+		{
+			return;
+		}
+		number = ce_loaded_pointer(number_instance->base_address, HUD_NUMBER_SIZE);
+		group = number ? ce_hud_bitmap_group(number + HUD_NUMBER_BITMAP_OFFSET) : NULL;
+		if (!group || !ce_tags_writable(group + BITMAP_GROUP_FLAGS_OFFSET, sizeof(flags)) ||
+			!ce_tags_writable(number + HUD_NUMBER_WIDTHS_OFFSET, HUD_NUMBER_WIDTHS_COUNT))
+		{
+			return;
+		}
+		flags = (unsigned short)ce_read_short(group + BITMAP_GROUP_FLAGS_OFFSET);
+		ce_write_short(group + BITMAP_GROUP_FLAGS_OFFSET, (short)(flags | BITMAP_GROUP_HALF_HUD_SCALE_FLAG));
+		for (field = 0; field < HUD_NUMBER_WIDTHS_COUNT; field++)
+		{
+			signed char *value = (signed char *)(number + HUD_NUMBER_WIDTHS_OFFSET + field);
+
+			/* (half, rounded up) */
+			*value = (signed char)(*value > 0 ? (*value + 1) / 2 : *value / 2);
+		}
+		error(_error_silent, "Custom Edition maps: HUD numbers at half their scale, as Chimera draws them for this map");
+		return;
+	}
+}
+
 /* ---------- public code */
 
 /* a Custom Edition map's HUD interfaces made the Xbox's (cache_files.c),
@@ -957,6 +1026,8 @@ void ce_hud_tags_loaded(
 	ce_tags_guard_begin_loaded(tag_instances, tag_count);
 	if (ce_gearbox_map_relies_on(_ce_look_disable_bitmap_hud_scale_flags))
 		ce_hud_bitmap_scale_flags_clear(tag_instances, tag_count);
+	if (ce_gearbox_map_relies_on(_ce_look_hud_number_scale))
+		ce_hud_number_scale(tag_instances, tag_count);
 	ce_hud_meter_bitmap_count = 0;
 	/* (the button icons first: a message icons bitmap's bitmaps are moved,
 	and the meters' are listed by where they are) */

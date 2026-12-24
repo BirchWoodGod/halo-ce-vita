@@ -17,6 +17,10 @@ used as it is. Each is resolved by the twiddlings table to one of:
     things are not as Halo PC had them: gbxmodels made Xbox models
     (ce_models.c), the HUD's high-resolution scale flags (ce_hud.c) and the
     BSPs' vertices (ce_bsp.c);
+  - an Xbox map's tag index alone (while a game runs): its instances (a
+    tag's group, id and path), so get_tag and spawn_object work as on a
+    Custom Edition map, at the Xbox's addresses. Its tag data is laid out as
+    the Xbox has it, not as Halo PC, so it reads 0 and is refused to write;
   - a named Halo PC global the game has as a variable of its own (the
     difficulty, the players' look rates, the first-person camera, the
     checkpoint count, the players' digital forward throttle, which
@@ -46,11 +50,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files.h"
 #include "camera/director.h"
 #include "game/game.h"
+#include "map_kind.h"
 #include "game/game_engine.h"
 #include "game/game_engine_race.h"
 #include "game/players.h"
 #include "hs/hs.h"
 #include "input/input_abstraction.h"
+#include "physics/physics.h"
 #include "saved games/game_state.h"
 
 #include "lua_internal.h"
@@ -83,6 +89,10 @@ map): the header at the tag cache's base, its instances 0x20 bytes each */
 loader keeps the instances elsewhere (the header says where), so a script's
 address in Halo PC's index is moved onto them */
 #define PC_TAG_INSTANCES_OFFSET 0x28
+/* where a map's tag paths may be (Chimera's map_is_protected: the stock
+tag cache's size, past which tag paths are not looked for) */
+#define TWIDDLINGS_TAG_PATH_REGION 0x01700000u
+#define TWIDDLINGS_TAG_PATH_LENGTH 256u
 /* a Custom Edition map's models are gbxmodels; this game's loader makes
 them models (ce_models.c), group and all, so the tag index answers Halo PC's
 group for them and get_tag finds them by it */
@@ -131,6 +141,8 @@ static boolean twiddlings_race(enum twiddlings_access access, short index, unsig
 static boolean twiddlings_retail_game_variant(enum twiddlings_access access, short index, unsigned int offset,
 	void *value, unsigned int size);
 static boolean twiddlings_retail_race(enum twiddlings_access access, short index, unsigned int offset, void *value,
+	unsigned int size);
+static boolean twiddlings_gravity(enum twiddlings_access access, short index, unsigned int offset, void *value,
 	unsigned int size);
 static void twiddlings_set_digital_forward_throttle_evaluate(short function_index, long thread_index,
 	boolean initialize);
@@ -216,7 +228,19 @@ static struct twiddlings_global const twiddlings_globals[] =
 		twiddlings_retail_game_variant },
 	{ 0x0087A520, 0, 1, PC_RACE_GLOBALS_SIZE, "retail Halo PC's race globals",
 		twiddlings_retail_race },
+	/* the gravity (haloce.exe's physics globals' first, as the game's
+	physics.c global_gravity: 0.003565, a world unit a tick a tick), which
+	forge scripts change for a game on the server and, told over rcon, on
+	each player's game alike. Back as it was when the map ends */
+	{ 0x00637BE4, 0, 1, sizeof(real), "gravity", twiddlings_gravity },
 };
+
+/* the gravity a script may set, at most (ten times Halo's own) */
+#define TWIDDLINGS_MAXIMUM_GRAVITY 0.035651792f
+
+/* the gravity as the map began, while a script has changed it */
+static boolean twiddlings_gravity_changed = FALSE;
+static real twiddlings_gravity_before = 0.0f;
 
 /* Halo PC's first-person camera update function (haloce.exe 1.0.10) */
 #define PC_FIRST_PERSON_CAMERA_UPDATE 0x004476C0u
@@ -267,6 +291,30 @@ static boolean twiddlings_tag_cache(
 #endif
 }
 
+/* the tag cache a script may look the tag INDEX up in: a Custom Edition
+map's (all of it, twiddlings_tag_cache) or an Xbox map's, while a game is
+running. An Xbox map's tags are laid out as the Xbox has them, not Halo PC,
+so its tag data is not a script's to read or write: the index's instances (a
+tag's group, id and path: get_tag, spawn_object) and its paths alone */
+static boolean twiddlings_tag_index_cache(
+	unsigned int *base,
+	unsigned int *end)
+{
+	unsigned long size = 0;
+	void *cache;
+
+	if (twiddlings_tag_cache(base, end))
+		return TRUE;
+	if (!map_kind_is(MAP_KIND_XBOX) || map_kind_is(MAP_KIND_HALO_PC | MAP_KIND_MCC) || !game_time_initialized())
+		return FALSE;
+	cache = cache_files_tag_cache(&size);
+	if (!cache || !size)
+		return FALSE;
+	*base = twiddlings_address_of(cache);
+	*end = *base + (unsigned int)size;
+	return TRUE;
+}
+
 /* the tag index's instances, as this game has them, and their count */
 static boolean twiddlings_tag_index(
 	unsigned int *instances,
@@ -274,7 +322,7 @@ static boolean twiddlings_tag_index(
 {
 	unsigned int base, end;
 
-	if (!twiddlings_tag_cache(&base, &end))
+	if (!twiddlings_tag_index_cache(&base, &end))
 		return FALSE;
 	*instances = *(unsigned int const *)twiddlings_pointer(base + TAG_HEADER_INSTANCES_OFFSET);
 	*count = *(unsigned int const *)twiddlings_pointer(base + TAG_HEADER_COUNT_OFFSET);
@@ -290,7 +338,7 @@ static boolean twiddlings_tag_index_read(
 {
 	unsigned int base, end, instances, count, first;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return FALSE;
 	/* the header's instances pointer: Halo PC's */
 	if (address == base + TAG_HEADER_INSTANCES_OFFSET && size == sizeof(unsigned int))
@@ -412,6 +460,42 @@ static boolean twiddlings_real(
 	else
 		memcpy(variable, value, sizeof(real));
 	return TRUE;
+}
+
+static boolean twiddlings_gravity(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	real gravity;
+
+	(void)index;
+	if (offset || size != sizeof(real))
+		return FALSE;
+	if (access == _twiddlings_read)
+		return twiddlings_real(&global_gravity, access, offset, value, size);
+	memcpy(&gravity, value, sizeof(gravity));
+	if (!(gravity >= 0.0f && gravity <= TWIDDLINGS_MAXIMUM_GRAVITY))
+		return FALSE;
+	if (!twiddlings_gravity_changed)
+	{
+		twiddlings_gravity_before = global_gravity;
+		twiddlings_gravity_changed = TRUE;
+	}
+	global_gravity = gravity;
+	return TRUE;
+}
+
+void twiddlings_map_unload(
+	void)
+{
+	if (twiddlings_gravity_changed)
+	{
+		global_gravity = twiddlings_gravity_before;
+		twiddlings_gravity_changed = FALSE;
+	}
 }
 
 static boolean twiddlings_look_yaw_rate(
@@ -677,7 +761,13 @@ static void twiddlings_refused(
 	char key[48];
 
 	snprintf(key, sizeof(key), "twiddlings %c %08x", access == _twiddlings_read ? 'r' : 'w', address);
-	if (access == _twiddlings_read)
+	/* (a few bytes past 0: a field of a tag or object the script didn't
+	find, get_tag's 0 for one that isn't there under the API scripts as old
+	as SPV3's ask for. It reads 0, said as such) */
+	if (access == _twiddlings_read && address < 0x1000)
+		lua_log_once(key, "twiddlings: read at 0x%08x, a field of nothing (a tag or object the script didn't find): 0",
+			address);
+	else if (access == _twiddlings_read)
 		lua_log_once(key, "twiddlings: unknown read at 0x%08x", address);
 	else
 		lua_log_once(key, "twiddlings: write refused at 0x%08x", address);
@@ -747,6 +837,16 @@ boolean twiddlings_write(
 	pointer = twiddlings_tag_cache_pointer(address, size);
 	if (pointer)
 	{
+		unsigned int base, end;
+
+		/* (a map's own script, sandboxed, leaves the tag header alone: the
+		tag index's place, count and scenario, which the game reads) */
+		if (lua_running_script && lua_running_script->sandbox && twiddlings_tag_cache(&base, &end) &&
+			address < base + PC_TAG_INSTANCES_OFFSET && address + size > base)
+		{
+			twiddlings_refused(_twiddlings_write, address);
+			return FALSE;
+		}
 		memcpy(pointer, value, size);
 		return TRUE;
 	}
@@ -796,7 +896,7 @@ boolean twiddlings_read_string(
 			return TRUE;
 		}
 	}
-	if (!twiddlings_enabled() || !twiddlings_tag_cache(&base, &end) || address < base || address >= end)
+	if (!twiddlings_enabled() || !twiddlings_tag_index_cache(&base, &end) || address < base || address >= end)
 	{
 		twiddlings_refused(_twiddlings_read, address);
 		return FALSE;
@@ -820,6 +920,18 @@ boolean twiddlings_write_string(
 		twiddlings_refused(_twiddlings_write, address);
 		return FALSE;
 	}
+	{
+		unsigned int base, end;
+
+		/* (a map's own script leaves the tag header alone, as in
+		twiddlings_write) */
+		if (lua_running_script && lua_running_script->sandbox && twiddlings_tag_cache(&base, &end) &&
+			address < base + PC_TAG_INSTANCES_OFFSET && address + length > base)
+		{
+			twiddlings_refused(_twiddlings_write, address);
+			return FALSE;
+		}
+	}
 	memcpy(pointer, text, length);
 	return TRUE;
 }
@@ -829,7 +941,7 @@ unsigned int twiddlings_tag_instance_address(
 {
 	unsigned int base, end, instances, count, absolute_index, instance;
 
-	if (tag_index == NONE || !twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (tag_index == NONE || !twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return 0;
 	absolute_index = (unsigned int)tag_index & 0xFFFF;
 	if (absolute_index >= count)
@@ -845,13 +957,82 @@ unsigned int twiddlings_tag_instance_address(
 	return base + PC_TAG_INSTANCES_OFFSET + absolute_index * TAG_INSTANCE_SIZE;
 }
 
+boolean twiddlings_tag_index_count(
+	unsigned int *count,
+	long *scenario_tag_index)
+{
+	unsigned int base, end, instances;
+
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, count))
+		return FALSE;
+#ifdef HALO_CUSTOM_EDITION
+	/* (the map's own, not the menus' the game added: cache_files.h) */
+	if (cache_file_tags_are_ce() && *count > (unsigned int)cache_file_ce_own_tag_count())
+		*count = (unsigned int)cache_file_ce_own_tag_count();
+#endif
+	*scenario_tag_index = (long)*(int const *)twiddlings_pointer(base + 0x4);
+	return TRUE;
+}
+
+boolean twiddlings_tag_data_read(
+	unsigned int address,
+	void *value,
+	unsigned int size)
+{
+	void *pointer = twiddlings_tag_cache_pointer(address, size);
+
+	if (!pointer)
+	{
+		memset(value, 0, size);
+		return FALSE;
+	}
+	memcpy(value, pointer, size);
+	return TRUE;
+}
+
+boolean twiddlings_tag_entry(
+	unsigned int index,
+	unsigned long *group,
+	unsigned int *data,
+	char const **path)
+{
+	unsigned int base, end, instances, count, instance, name, at, last;
+
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
+		return FALSE;
+	instance = instances + index * TAG_INSTANCE_SIZE;
+	*group = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_GROUP_OFFSET);
+	if (*group == (unsigned long)CONVERTED_MODEL_GROUP)
+		*group = PC_GBXMODEL_GROUP;
+	*data = *(unsigned int const *)twiddlings_pointer(instance + 0x14);
+	name = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_NAME_OFFSET);
+	*path = NULL;
+	/* (paths in the first 0x1700000 bytes alone, as Chimera looks: no
+	longer a walk than that) */
+	last = end - base > TWIDDLINGS_TAG_PATH_REGION ? base + TWIDDLINGS_TAG_PATH_REGION : end;
+	if (name < base || name >= last)
+		return TRUE;
+	/* (and no path longer than 256 bytes) */
+	if (last - name > TWIDDLINGS_TAG_PATH_LENGTH)
+		last = name + TWIDDLINGS_TAG_PATH_LENGTH;
+	for (at = name; at < last; at++)
+	{
+		if (!*(char const *)twiddlings_pointer(at))
+		{
+			*path = (char const *)twiddlings_pointer(name);
+			break;
+		}
+	}
+	return TRUE;
+}
+
 unsigned int twiddlings_tag_instance_address_by_name(
 	unsigned long group_tag,
 	char const *path)
 {
 	unsigned int base, end, instances, count, index;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return 0;
 	for (index = 0; index < count; index++)
 	{

@@ -123,6 +123,39 @@ void delta_back_hold_cancel(struct delta_back_hold *hold)
 		hold->opened = 2;
 }
 
+int delta_back_start_step(struct delta_back_start *hold, int back_down, int start_down, int armed, unsigned long now)
+{
+	int result = 0;
+
+	if (back_down && start_down)
+	{
+		if (!hold->both)
+		{
+			hold->both = 1;
+			hold->since = now;
+			hold->opened = 0;
+		}
+		hold->taken = 1;
+		if (!hold->opened && armed && now - hold->since >= DELTA_BACK_START_HOLD)
+		{
+			hold->opened = 1;
+			result |= DELTA_BACK_START_OPEN;
+		}
+	}
+	else
+	{
+		hold->both = 0;
+		hold->opened = 0;
+		/* (kept from the games until both are let go: the one still down
+		is no press of its own) */
+		if (!back_down && !start_down)
+			hold->taken = 0;
+	}
+	if (hold->taken)
+		result |= DELTA_BACK_START_TAKE;
+	return result;
+}
+
 int delta_hint_due(int shown, int menu_item)
 {
 	return !menu_item && shown >= 0 && shown < DELTA_HINT_TIMES;
@@ -165,7 +198,7 @@ void delta_hint_text(char *text, int size, int pad, const char *key, int guide_b
 	if (pad && hold_back)
 		snprintf(text, (size_t)size, "Hold %s for the Delta Guide", delta_pad_back_name(pad));
 	else if (pad && guide_button)
-		snprintf(text, (size_t)size, "Press %s", delta_pad_guide_name(pad));
+		snprintf(text, (size_t)size, "Press %s for the Delta Guide", delta_pad_guide_name(pad));
 	else
 		snprintf(text, (size_t)size, "Press %s for the Delta Guide", key && key[0] ? key : "F3");
 }

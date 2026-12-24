@@ -197,12 +197,14 @@ struct delta_profile
 	int show_clan_tag;
 	/* its friends' privacy (friends.py): appearing offline, who may send
 	requests ("everyone", "friends_of_friends", "nobody"), who may join
-	("anyone", "friends", "invite") and who sees its status ("friends",
-	"friends_and_clan"); "" while the site doesn't say */
+	("anyone", "friends", "invite"), who sees its status ("friends",
+	"friends_and_clan") and who sees its game on its page on the site
+	("friends", "everyone"); "" while the site doesn't say */
 	int appear_offline;
 	char friend_requests[24];
 	char who_can_join[24];
 	char clan_presence[24];
+	char page_presence[24];
 	/* its clan (has_clan), and the clans that invited it */
 	int has_clan;
 	struct delta_profile_clan clan;
@@ -254,6 +256,9 @@ int delta_profile_parse_social(const char *text, struct social_state *state);
 /* /v1/party's answer ({"party", "party_invites"}) into state's party and
 party invites (the rest left as it is): 1, or 0 if not that answer */
 int delta_profile_parse_party(const char *text, struct social_state *state);
+/* /v1/match's answer (a GET's playlists, or a POST's state too) into
+match: 1, or 0 when it is not one */
+int delta_profile_parse_match(const char *text, struct social_match *match);
 /* a string member of an answer's top ({"error", "reason"}: "reason") into
 text ("" for none) */
 void delta_profile_parse_text(const char *answer, const char *name, char *text, int size);

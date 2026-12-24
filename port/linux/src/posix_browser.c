@@ -1202,6 +1202,12 @@ int posix_browser_device_key(const char *path, unsigned char *key, int size)
 	return posix_browser_private_key(path, key, size);
 }
 
+/* the key bans' addresses are kept with (network_distributed.c): the same */
+int posix_browser_ban_key(const char *path, unsigned char *key, int size)
+{
+	return posix_browser_private_key(path, key, size);
+}
+
 /* a player key put in place of the one at path (a restored key): written
 to a new file beside it, then moved over it */
 int posix_browser_replace_key(const char *path, const unsigned char *key, int size)
@@ -1323,6 +1329,11 @@ int posix_browser_private_key(const char *path, unsigned char *key, int size)
 int posix_browser_device_key(const char *path, unsigned char *key, int size)
 {
 	return private_key(path, key, size, "the device key", 0);
+}
+
+int posix_browser_ban_key(const char *path, unsigned char *key, int size)
+{
+	return private_key(path, key, size, "the bans' address key", 0);
 }
 
 /* a player key put in place of the one at path (a restored key): written

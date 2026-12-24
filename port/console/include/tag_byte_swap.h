@@ -51,4 +51,22 @@ region_size) its data was read into */
 void tag_byte_swap_structure_bsp(void *bsp, unsigned long bsp_address, unsigned long region_address,
 	unsigned long region_size);
 
+/* while the tags are swapped: whether the size bytes at at were swapped
+already, marking them swapped if not (0 for bytes outside the tags, or with
+no memory for the marks: they are swapped each time) */
+int tag_byte_swap_mark(const void *at, unsigned long size);
+
+/* what the swaps above write, as a number: a hash of the tables and of
+TAG_BYTE_SWAP_CODE_VERSION. A console's copy of a map's swapped tags, kept
+from an earlier load (HALO_CONSOLE_MAP_SWAP_CACHE), is used only when it was
+made with the same number. Raise TAG_BYTE_SWAP_CODE_VERSION with any change
+to what tag_byte_swap.c, cache_byte_swap.c or model_animations.c's
+animation_byte_swap write (the tables count themselves) */
+#define TAG_BYTE_SWAP_CODE_VERSION 2
+unsigned long tag_byte_swap_version(void);
+
+/* whether the last swap above had the memory to swap shared bytes once (a
+Halo CE+ map's tags can share their data); a swap that did not is not kept */
+int tag_byte_swap_last_complete(void);
+
 #endif

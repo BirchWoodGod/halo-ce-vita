@@ -164,7 +164,7 @@ final class UploadServer {
       return
     }
     guard !busy else {
-      reply(connection, 409, "Another file is coming in or being imported: try again once it is done.")
+      reply(connection, 409, "Another file is still coming in. Try again when it's done.")
       return
     }
     let folder = GameData.root.appendingPathComponent("upload")

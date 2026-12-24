@@ -119,6 +119,24 @@ struct structure_bsp *ai_nav_structure(boolean vehicle);
 /* the level's surface under a point, and the ground there (NONE: none
 within a few units) */
 long ai_nav_ground_surface(real_point3d const *point, real_point3d *ground);
+/* whether a walkable surface is open in the copy a search walks (the
+bipeds' or the vehicles'): FALSE when closed, or no copy is made yet */
+boolean ai_nav_walkable(long surface_index, boolean vehicle);
+/* what a user learns is in the way, from now on for the map: the walkable
+surfaces an object stands across closed in both copies (scenery or a machine
+a path's obstacle avoidance found no way past: Sidewinder's blast door is
+scenery); why: for the log */
+void ai_nav_close_object(long object_index, char const *why);
+/* a vehicle stuck with the level before it (a bank a biped walks up, a
+ledge's foot): the walkable surfaces just before it (point) closed to the
+vehicles' copy alone, as far about as the vehicle is wide (1.5 units at
+least), those under it and near its goal left open */
+void ai_nav_close_for_vehicles(real_point3d const *point, real_point3d const *vehicle_point,
+	real_point3d const *goal_point, real vehicle_radius);
+/* a user whose searches read the copies on another thread: called before
+the copies are let go (a map's end, a new structure, a game started again),
+to stop them first. One user's; NULL for none */
+void ai_nav_set_release(void (*release)(void));
 /* (debug.ai_nav_test, network_test.c) the map's navigation made in a
 network test's game and a path searched between its two starting
 locations furthest apart: the log says what was found */

@@ -22,10 +22,10 @@ signed with the release key, which the feeds accept.
 #ifndef UPDATE_PRERELEASE_KEY_H
 #define UPDATE_PRERELEASE_KEY_H
 
-#if defined(HALO_PORT_UPDATE_API) && !defined(HALO_UPDATE_TEST_KEY)
+#if defined(HALO_PORT_UPDATE_API)
 /* (a console port's own releases have no channels: no prerelease key) */
 static const unsigned char update_prerelease_public_keys[][32] = { { 0 } };
-#elif !defined(HALO_UPDATE_TEST_KEY)
+#else
 static const unsigned char update_prerelease_public_keys[][32] =
 {
 	/* the prerelease key (not made yet) */
@@ -34,11 +34,6 @@ static const unsigned char update_prerelease_public_keys[][32] =
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	},
 };
-#elif defined(HALO_UPDATE_TEST_PRERELEASE_KEY)
-/* (a test's, given by the test's build: HALO_UPDATE_TEST_PRERELEASE_KEY is its bytes) */
-static const unsigned char update_prerelease_public_keys[][32] = { { HALO_UPDATE_TEST_PRERELEASE_KEY } };
-#else
-static const unsigned char update_prerelease_public_keys[][32] = { { 0 } };
 #endif
 
 #endif

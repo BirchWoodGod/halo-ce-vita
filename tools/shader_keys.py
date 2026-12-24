@@ -50,7 +50,9 @@ SETTLE_SECONDS = 12
 
 def read_keys(text, only_map=None):
     """{map or None: set of (vertex, flags, packed, pixel)} of a list: pixel
-    is the pixel key's slots as a tuple of (slot, value) pairs."""
+    is the pixel key's slots as a tuple of (slot, value) pairs. A pipeline
+    ("s" line, bgfx's) is (vertex, flags, packed, pixel, state, stencil,
+    target) in the same set."""
     lines = text.splitlines()
     if not lines or not lines[0].startswith(HEADER):
         raise ValueError("not a shader key list of this format")
@@ -74,6 +76,12 @@ def read_keys(text, only_map=None):
                 raise ValueError(f"line {number}: a key without its pixel key: {line}")
             maps.setdefault(current, set()).add((int(fields[1], 16), int(fields[2], 16), int(fields[3], 16),
                                                  numbers[int(fields[4])]))
+        elif fields[0] == "s":
+            if len(fields) != 8 or int(fields[4]) not in numbers:
+                raise ValueError(f"line {number}: a pipeline without its pixel key: {line}")
+            maps.setdefault(current, set()).add((int(fields[1], 16), int(fields[2], 16), int(fields[3], 16),
+                                                 numbers[int(fields[4])], int(fields[5], 16), int(fields[6], 16),
+                                                 int(fields[7], 16)))
         else:
             raise ValueError(f"line {number}: not a record: {line}")
     return maps
@@ -90,9 +98,13 @@ def write_keys(maps):
         out.append(f"p {number[pixel]} " + " ".join(f"{slot}:{value:x}" for slot, value in pixel))
     for name in sorted(maps):
         out.append(f"map {name}")
-        for vertex, flags, packed, pixel in sorted(maps[name], key=lambda key: (key[0], key[1], key[2],
-                                                                                 number[key[3]])):
-            out.append(f"k {vertex:016x} {flags:x} {packed:x} {number[pixel]}")
+        ordered = sorted(maps[name], key=lambda key: (len(key), key[0], key[1], key[2], number[key[3]], key[4:]))
+        for key in ordered:
+            vertex, flags, packed, pixel = key[:4]
+            if len(key) == 4:
+                out.append(f"k {vertex:016x} {flags:x} {packed:x} {number[pixel]}")
+            else:
+                out.append(f"s {vertex:016x} {flags:x} {packed:x} {number[pixel]} {key[4]:x} {key[5]:x} {key[6]:x}")
     return "\n".join(out) + "\n"
 
 
@@ -105,7 +117,8 @@ def merge(output, folders):
     text = write_keys(maps)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)
-    print(f"{output}: {len(maps)} maps, {sum(len(keys) for keys in maps.values())} keys, "
+    print(f"{output}: {len(maps)} maps, {sum(1 for keys in maps.values() for key in keys if len(key) == 4)} keys, "
+          f"{sum(1 for keys in maps.values() for key in keys if len(key) == 7)} pipelines, "
           f"{len({key[3] for keys in maps.values() for key in keys})} pixel keys, {len(text) // 1024} KB")
 
 
@@ -113,7 +126,8 @@ def check(path):
     maps = read_keys(Path(path).read_text())
     if None in maps:
         sys.exit(f"{path}: keys outside a map")
-    print(f"{path}: {len(maps)} maps, {sum(len(keys) for keys in maps.values())} keys")
+    print(f"{path}: {len(maps)} maps, {sum(1 for keys in maps.values() for key in keys if len(key) == 4)} keys, "
+          f"{sum(1 for keys in maps.values() for key in keys if len(key) == 7)} pipelines")
 
 
 def stage(build, scratch):
@@ -167,7 +181,7 @@ def record(args):
             env = dict(os.environ, HALO_SAVE_ROOT=str(save), HALO_DATA_ROOT=str(data), HOME=str(save),
                        HALO_UPDATE_AUTO="false", HALO_DISPLAY_MODE="windowed", HALO_WINDOW_SIZE="1280x720",
                        HALO_SOLO_GAME="1", HALO_SKIP_INTRO="true", HALO_DRAW_EVERY_SHADER="1",
-                       HALO_PREPARE_SHADERS="false", HALO_RENDERER="gl", HALO_VOLUME="0", HALO_NET_ONLINE="0",
+                       HALO_PREPARE_SHADERS="false", HALO_RENDERER=args.renderer, HALO_VOLUME="0", HALO_NET_ONLINE="0",
                        HALO_EXIT_AFTER=str(args.seconds), SDL_AUDIODRIVER="dummy")
             if xvfb:
                 env["DISPLAY"] = args.display
@@ -219,6 +233,9 @@ def main():
     recording.add_argument("--display", default=":7", help="the Xvfb display, on Linux without one")
     recording.add_argument("--scratch", help="where the scratch folder goes (default: the system's)")
     recording.add_argument("--keep", action="store_true", help="keep the scratch folder (its logs)")
+    recording.add_argument("--renderer", default="gl", choices=["gl", "bgfx"],
+                           help="gl (the default) lists the shader keys; bgfx also lists the pipelines its draws "
+                                "made (\"s\" lines), for its loading screens to make")
     merging = commands.add_parser("merge", help="merge maps' own lists (cache/shader_keys folders) into one")
     merging.add_argument("output")
     merging.add_argument("folders", nargs="+")

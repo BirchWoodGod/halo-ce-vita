@@ -57,6 +57,10 @@ static char const *stats_log_mode(void)
 
 	if (!game_in_progress())
 		return "menus";
+	/* (a campaign, solo or co-op, runs no game type: the variant left is the
+	last multiplayer game's, which it reported) */
+	if (!game_engine_running())
+		return "Campaign";
 	variant = game_engine_get_variant();
 	if (!variant)
 		return "game";

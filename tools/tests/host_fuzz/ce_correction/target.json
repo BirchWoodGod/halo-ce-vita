@@ -1,0 +1,8 @@
+{
+  "about": "our player's corrections: a server's local player updates (on foot and in a vehicle), whole or partial, any numbers, taken against records; the position kept stays in the world",
+  "harness": "port/linux/tests/ce_correction_fuzz.c",
+  "sources": ["port/linux/src/ce_correction.c", "port/linux/src/ce_input.c", "port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
+  "max_len": 2000
+}

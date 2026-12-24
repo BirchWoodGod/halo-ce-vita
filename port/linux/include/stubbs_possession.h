@@ -42,12 +42,6 @@ void stubbs_possession_player_input(short local_player_index, unsigned long unit
 possession seat, nobody drives him, he rides nothing */
 boolean stubbs_possession_unit_possessable(long unit_index);
 
-/* the nearest human the hand can reach from where it is (NONE for none) */
-long stubbs_possession_find_target(long hand_unit_index);
-
-/* the hand on the human's head and the player driving the human (TRUE when
-it happened) */
-boolean stubbs_possession_begin(short local_player_index, long hand_unit_index, long human_unit_index);
 
 #else
 /* (a console leaves Stubbs mode out: each hook is an empty one here) */

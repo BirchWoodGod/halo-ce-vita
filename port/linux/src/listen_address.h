@@ -5,8 +5,8 @@ alone (127.0.0.1) while the game hosted here takes no remote connection
 (split screen: nobody else can join it, so its ports stay off the
 network); else every interface, as asked. A socket that asked for one
 address keeps it: the telnet console's loopback, a client's connected
-socket. Chosen here, with no sockets, so that the choice is tested on its
-own (port/linux/tests/listen_address_test.c). */
+socket. Chosen here, with no sockets, so that the choice stands on its
+own. */
 #ifndef LISTEN_ADDRESS_H
 #define LISTEN_ADDRESS_H
 

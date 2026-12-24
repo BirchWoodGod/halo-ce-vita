@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 DELTA_LAYOUT_TEST.C
 
-delta_layout.c's tests: the built-in facts of 11 to 45 (layouts.json's),
+delta_layout.c's tests: the built-in facts of 11 to 45 (docs/delta/layouts.json's),
 the record converted between 32's, 41's and 44's layouts and Content
 Evolved's plain record at 44, a table's facts within their limits (32-bit values that wrap too),
 conversion never in place, and fuzz_layout.c's target on the review's

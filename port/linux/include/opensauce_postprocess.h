@@ -12,7 +12,7 @@ and drawn by the OpenGL renderer (port/linux/src/opensauce_postprocess_gl.inl).
 
 Only a map with an OpenSauce header (opensauce.h) and these tags has any of
 it: every other map draws as it did, and the render stages return at once.
-display.opensauce_post_processing turns it off.
+display.opensauce_effects turns it off (config_opensauce_effects).
 */
 
 #ifndef OPENSAUCE_POSTPROCESS_H
@@ -119,6 +119,16 @@ int halo_opensauce_pp_shader_draw(long effect, const struct opensauce_pp_pass *p
 natively): size, exposure, mix amount, minimum and maximum colors */
 int halo_opensauce_pp_bloom(float size, float exposure, float mix_amount, const float minimum[3],
 	const float maximum[3]);
+/* OpenSauce's motion blur (a player's option, opensauce_additive.c): the
+depth the objects leave, kept once they are drawn and before the level is
+(the first-person weapon among them), as linear depth with the view's near
+and far clip; FALSE if it could not be */
+int halo_opensauce_pp_object_depth(float near_clip, float far_clip);
+/* ... and the scene blurred along the camera's motion since the last frame
+by amount, its middle kept sharper by vignette (0 to 1), where an object
+kept above is not seen (OpenSauce blurs its level and sky, not its
+objects) */
+int halo_opensauce_pp_motion_blur(float amount, float vignette);
 /* the stage ended: the result put back in the back buffer if any drew */
 void halo_opensauce_pp_stage_end(void);
 
@@ -137,6 +147,9 @@ void opensauce_postprocess_map_unloaded(void);
 blended draws pre_blur, blur and pre_alpha_blended, as OpenSauce does */
 void opensauce_postprocess_render_stage(int stage, const struct render_frustum *frustum, short x0, short y0,
 	short x1, short y1);
+/* the objects drawn, the level not yet (source/render/render.c): with
+OpenSauce's motion blur on, the depth they leave kept for it */
+void opensauce_postprocess_objects_drawn(const struct render_frustum *frustum);
 
 /* the pp_* script functions (opensauce_scripts.c) */
 void opensauce_postprocess_set_instance_active(short instance, int active);
@@ -168,7 +181,7 @@ void opensauce_postprocess_set_loaded(int loaded);
 logging) */
 int opensauce_postprocess_active(void);
 /* whether the map carries post-processing and it is drawn here
-(display.opensauce_post_processing, and a renderer that draws it):
+(display.opensauce_effects, and a renderer that draws it):
 display.glow steps aside then (modern_lighting.c), so that the map's own
 bloom is not doubled */
 int opensauce_postprocess_drawn(void);
@@ -182,6 +195,7 @@ static __inline void opensauce_postprocess_tags_loaded(void *tag_instances, long
 }
 static __inline void opensauce_postprocess_map_unloaded(void) { }
 #define opensauce_postprocess_render_stage(stage, frustum, x0, y0, x1, y1) ((void)0)
+#define opensauce_postprocess_objects_drawn(frustum) ((void)0)
 static __inline int opensauce_postprocess_drawn(void) { return 0; }
 
 #endif

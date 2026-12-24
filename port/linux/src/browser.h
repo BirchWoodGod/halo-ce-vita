@@ -74,6 +74,9 @@ struct browser_game
 	short engine;
 	short players;
 	short maximum_players;
+	/* the bots among players, as its host's public listing says them
+	(p2p_listing's bot_count; 0 when it doesn't) */
+	short bots;
 	unsigned char open;
 	unsigned char teams;
 	unsigned short version;
@@ -130,6 +133,9 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
+	/* its game type's name as the list says it (field 18: a Shadowrun
+	game's "Assault"; empty when it does not say) */
+	char gametype[16];
 	/* the host takes no new players now (sv_lock: the list's field 25) */
 	unsigned char joins_locked;
 	/* a dedicated server's signed badge, as the list says it (fields 26 and
@@ -142,7 +148,27 @@ struct browser_game
 	the host's proof on joining; has_badge_key 0 from a list without it */
 	unsigned char has_badge_key;
 	unsigned char badge_key[32];
+	/* the files a Halo 2 or Halo 3 game plays, as its host announced them
+	(field 30: halo2_files.h's "mcc", "xbox", "xbox360"; empty when not said) */
+	char files[8];
 };
+
+/* the files this copy plays a title's games with (halo2_files.h's sets),
+NULL for a title that has none to say (Halo 1's) or none found */
+const char *browser_files_set(int title);
+/* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
+when not said */
+const char *browser_files_tag(const char *files);
+/* whether a listed game's files are said and not this copy's for its
+title: then the line the player reads ("This server uses MCC's Halo 2
+files. Yours are the Xbox files.") into text, and 1 */
+int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
+/* whether a listed game's files are not this copy's, but this copy has them
+too under their own Play pick (halo2_files.h): that pick's id, which the
+join starts again in (halo2_mode_switch_to_files), and the line the player
+reads ("Joins with your Xbox files.") into text; NULL when not so (then
+browser_files_differ says why it can't be joined, if it can't) */
+const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size);
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);
@@ -155,7 +181,7 @@ void browser_server_badge_proven(const char *invite, const struct server_badge *
 
 /* the note a screen of listed games shows while the list is down and its
 games are those found directly (browser_list_status: BROWSER_LIST_FAILED) */
-#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline; showing games found directly."
+#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline. Showing games found directly."
 
 /* one player's line of a finished game's carnage report */
 struct browser_report_player
@@ -333,6 +359,8 @@ enum
 	BROWSER_LIST_FAILED,
 	/* no list (network.browser_url empty) */
 	BROWSER_LIST_NONE,
+	/* internet play off (network.online): no list asked for */
+	BROWSER_LIST_OFF,
 };
 int browser_list_status(void);
 
@@ -368,12 +396,12 @@ the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (server/src/dedicated.c:
+/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (server/src/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -496,6 +524,9 @@ enum
 whether the Guide is open (opening it asks again soon); quiet longer, and
 no polling */
 void browser_social_where(int in_game, int guide_open);
+/* the friends state still wanted, where the player is left as it was said
+(the Delta services' reads: delta_social.c) */
+void browser_social_keep(void);
 /* the state into state when its serial is not *serial (then *serial is
 its serial); returns BROWSER_SOCIAL_* */
 int browser_social_get(struct social_state *state, int *serial);
@@ -585,6 +616,29 @@ if the text was one */
 int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
+/* a halo://find/<playlist> link (opened, handed over, or on the command
+line): kept for the menus, which open FIND GAME with that playlist chosen
+and search only on the player's A. 1 if the text was one (one that doesn't
+read too: the menus say so) */
+int browser_find_link(const char *text);
+/* the find link waiting, taken: 1 with its playlist's ID in key, -1 for one
+that didn't read (key ""), 0 for none */
+int browser_find_take_link(char *key, int size);
+
+/* matchmaking (social.h's /v1/match): the site's playlists and this copy's
+search as last heard into match, when its serial is not *serial; 1 when the
+site has matchmaking (FIND GAME shows), else 0 */
+struct social_match;
+int browser_match_get(struct social_match *match, int *serial);
+/* the playlists asked for again soon (the Guide opened) */
+void browser_match_list(void);
+/* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
+ID), with the local players and a copy with no profile's game name; one at a
+time (0 if one is waiting to go). Its result as browser_social_result's */
+int browser_match_act(const char *action, const char *value, int players, const char *name);
+/* the map sets this copy has ("xbox,ce"), sent with every POST from now */
+void browser_match_set_has(const char *has);
+void browser_match_result(struct browser_social_result *result);
 
 /* Delta Profile in the game (port/linux/game/profile_screen.c;
 delta_profile.h): this copy's own profile, as the site has it, kept in
@@ -639,7 +693,7 @@ privacy setting of the site's changed ("hide_stats", "hide_heatmaps",
 void browser_profile_unlink(void);
 void browser_profile_privacy(const char *field, int value);
 /* a friends' privacy rule changed (friend_requests, who_can_join,
-clan_presence: the site's values) */
+clan_presence, page_presence: the site's values) */
 void browser_profile_friends_privacy(const char *field, const char *value);
 void browser_profile_action_seen(void);
 /* a clan's invite answered ("accept" or "decline", clan its ID), or the

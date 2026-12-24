@@ -20,7 +20,11 @@ struct cabinet_import
 {
 	int descriptor;
 	unsigned long long file_size;
+	/* the folder its maps go in, and the data folder and the name the game's
+	paths give that folder (maps_ce: platform_assets_folder) */
 	char folder[1024];
+	char destination[1024];
+	char folder_name[64];
 	cabinet_progress_proc progress;
 	void *context;
 	unsigned long long done;

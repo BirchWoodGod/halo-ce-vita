@@ -17,6 +17,13 @@ symbols in this file:
 
 enum
 {
+	/* Packed Xbox fonts store printable ASCII first, then the glyphs
+	looked up by consecutive codes starting at 0x100. */
+	PACKED_FONT_ASCII_FIRST = 0x20,
+	PACKED_FONT_ASCII_END = 0x7F,
+	PACKED_FONT_ASCII_COUNT = PACKED_FONT_ASCII_END - PACKED_FONT_ASCII_FIRST,
+	PACKED_FONT_EXTENDED_FIRST = 0x100,
+
 	/* port: the verified mark's sizes kept at once (the fonts' capitals'
 	heights), and its largest bitmap's side */
 	MAXIMUM_DELTA_MARKS = 6,
@@ -63,12 +70,37 @@ static short delta_mark_next = 0;
 
 static struct font_character *delta_mark_character(struct font_header *font);
 
+boolean font_uses_packed_character_codes(
+	struct font_header const *font)
+{
+	return font->packed_character_codes == 1 &&
+		font->packed_character_code_end > PACKED_FONT_EXTENDED_FIRST &&
+		font->characters.count == PACKED_FONT_ASCII_COUNT +
+			(font->packed_character_code_end - PACKED_FONT_EXTENDED_FIRST);
+}
+
 struct font_character *font_get_character_by_ascii_code(
 	struct font_header *font,
 	word character_code)
 {
 	struct font_character_table *character_table;
 	struct font_character *character = NULL;
+
+	/* Japanese Xbox UI fonts have empty tables. Their strings use ASCII
+	and packed codes whose order is already the order of the glyph block. */
+	if (font_uses_packed_character_codes(font))
+	{
+		long index = NONE;
+
+		if (character_code >= PACKED_FONT_ASCII_FIRST && character_code < PACKED_FONT_ASCII_END)
+			index = character_code - PACKED_FONT_ASCII_FIRST;
+		else if (character_code >= PACKED_FONT_EXTENDED_FIRST && character_code < font->packed_character_code_end)
+			index = PACKED_FONT_ASCII_COUNT + (character_code - PACKED_FONT_EXTENDED_FIRST);
+
+		if (VALID_INDEX(index, font->characters.count) && font->characters.address)
+			return tag_block_get_element_with_size(&font->characters, index, FONT_CHARACTER_SIZE);
+		return NULL;
+	}
 
 	/* port: no glyph for a character past the font's tables, a table that
 	isn't a whole 256 entries, or an entry past the font's characters (the

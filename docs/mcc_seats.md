@@ -1,5 +1,10 @@
 # Authored MCC biped seats
 
+The network version numbers in this note are OpenCE's protocol numbers, which
+Chupathingy reads through its legacy table ([versioning](delta/versioning.md)).
+Chupathingy's own network version is `HALO_PORT_NETWORK_VERSION` in
+`port/linux/include/halo_port_limits.h`.
+
 FloodSlayer (`c10_flood.map`, Workshop 3629556661) gives several bipeds a
 `stand` seat and gives its playable infection form matching entry/exit
 animations. This is authored unit data, rather than a missing script function.

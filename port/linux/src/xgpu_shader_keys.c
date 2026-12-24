@@ -8,6 +8,7 @@ is played. The format, a line a record (port/assets/shaders/README.md):
 	p <number> <slot>:<value> ...
 	map <name>
 	k <vertex code> <flags> <packed mask> <pixel key number>
+	s <vertex code> <flags> <packed mask> <pixel key number> <state> <stencil> <target>
 
 "p" gives a pixel shader key a number for the "k" lines after it in that
 file: its slots that are not 0 (slot_get), in decimal, each value in
@@ -17,7 +18,9 @@ build does not know is left out, and a field the list does not give is 0.
 "k" is a key (xgpu_program_key): the vertex program's code hash, its flags
 and packed mask (hexadecimal), and its pixel key. "map" starts the keys of
 one map, in a list of several (the stock maps'); a map's own list has none.
-"#" starts a comment. Each value is a number written out, so a list is the
+"s" is a pipeline (xgpu_pipeline_key): a key as "k" has it, then the draw's
+state, stencil and kinds of target (hexadecimal); a build that doesn't know
+"s" skips it, as it skips any line it doesn't know. "#" starts a comment. Each value is a number written out, so a list is the
 same on every machine, whatever its byte order or word size.
 */
 
@@ -61,13 +64,15 @@ enum
 	_slot_mcc_bump_attenuation,
 	_slot_hdr,
 	_slot_text_fields,
-	_slot_last = _slot_text_fields
+	_slot_opensauce_model,
+	_slot_opensauce_lightmap,
+	_slot_last = _slot_opensauce_lightmap
 };
 
 /* (a field added to nv2a_pixel_shader_key needs a slot here: the key's last
-field is text_fields, with no more than padding after it) */
+field is opensauce_lightmap, with no more than padding after it) */
 typedef char pixel_key_slots_assert[sizeof(struct nv2a_pixel_shader_key) -
-	offsetof(struct nv2a_pixel_shader_key, text_fields) <= sizeof(unsigned long) ? 1 : -1];
+	offsetof(struct nv2a_pixel_shader_key, opensauce_lightmap) <= sizeof(unsigned long) ? 1 : -1];
 
 static unsigned char *slot_byte(struct nv2a_pixel_shader_key *key, unsigned long slot)
 {
@@ -90,6 +95,8 @@ static unsigned char *slot_byte(struct nv2a_pixel_shader_key *key, unsigned long
 	case _slot_mcc_bump_attenuation: return &key->mcc_bump_attenuation;
 	case _slot_hdr: return &key->hdr;
 	case _slot_text_fields: return &key->text_fields;
+	case _slot_opensauce_model: return &key->opensauce_model;
+	case _slot_opensauce_lightmap: return &key->opensauce_lightmap;
 	}
 	return NULL;
 }
@@ -186,6 +193,22 @@ static BOOL numbers_grow(struct pixel_numbers *numbers, unsigned long number)
 	return TRUE;
 }
 
+static BOOL pipeline_list_add(struct xgpu_pipeline_key_list *list, const struct xgpu_pipeline_key *key)
+{
+	if (list->count == list->capacity)
+	{
+		unsigned long capacity = list->capacity ? list->capacity * 2 : 256;
+		struct xgpu_pipeline_key *keys = realloc(list->keys, capacity * sizeof(*keys));
+
+		if (!keys)
+			return FALSE;
+		list->keys = keys;
+		list->capacity = capacity;
+	}
+	list->keys[list->count++] = *key;
+	return TRUE;
+}
+
 static BOOL list_add(struct xgpu_shader_key_list *list, const struct xgpu_program_key *key)
 {
 	if (list->count == list->capacity)
@@ -262,7 +285,28 @@ static BOOL name_matches(const char *at, const char *end, const char *map)
 	return TRUE;
 }
 
-BOOL xgpu_shader_keys_parse(const char *text, unsigned long size, const char *map, struct xgpu_shader_key_list *list)
+/* a "k" or "s" line's key, after its letter; FALSE if it isn't one */
+static BOOL read_program_key(const char **cursor, const char *line_end, const struct pixel_numbers *numbers,
+	struct xgpu_program_key *key)
+{
+	unsigned long long code, flags, packed, number;
+
+	if (!read_number(cursor, line_end, 16, &code) || !read_number(cursor, line_end, 16, &flags) ||
+		!read_number(cursor, line_end, 16, &packed) || !read_number(cursor, line_end, 10, &number) ||
+		flags > 0xffffffffULL || packed > 0xffffffffULL || code == ~0ULL ||
+		number >= PIXEL_NUMBER_LIMIT || number >= numbers->count || !numbers->given[number])
+		return FALSE;
+	memset(key, 0, sizeof(*key));
+	key->vertex_code = code;
+	key->flags = (unsigned long)flags;
+	key->packed_mask = (unsigned long)packed;
+	key->pixel = numbers->keys[number];
+	return TRUE;
+}
+
+/* the keys (list) or the pipelines (pipelines) of a list's text */
+static BOOL parse(const char *text, unsigned long size, const char *map, struct xgpu_shader_key_list *list,
+	struct xgpu_pipeline_key_list *pipelines)
 {
 	const char *at = text, *end = text + size;
 	struct pixel_numbers numbers = { NULL, NULL, 0 };
@@ -314,23 +358,29 @@ BOOL xgpu_shader_keys_parse(const char *text, unsigned long size, const char *ma
 				}
 			}
 		}
-		else if (ours && line_end - cursor > 2 && cursor[0] == 'k' && cursor[1] == ' ')
+		else if (ours && list && line_end - cursor > 2 && cursor[0] == 'k' && cursor[1] == ' ')
 		{
-			unsigned long long code, flags, packed, number;
 			struct xgpu_program_key key;
 
 			cursor++;
-			if (read_number(&cursor, line_end, 16, &code) && read_number(&cursor, line_end, 16, &flags) &&
-				read_number(&cursor, line_end, 16, &packed) && read_number(&cursor, line_end, 10, &number) &&
-				flags <= 0xffffffffULL && packed <= 0xffffffffULL && code != ~0ULL &&
-				number < PIXEL_NUMBER_LIMIT && number < numbers.count && numbers.given[number])
+			if (read_program_key(&cursor, line_end, &numbers, &key) && !list_add(list, &key))
+				break;
+		}
+		else if (ours && pipelines && line_end - cursor > 2 && cursor[0] == 's' && cursor[1] == ' ')
+		{
+			struct xgpu_pipeline_key key;
+			unsigned long long state, stencil, target;
+
+			cursor++;
+			memset(&key, 0, sizeof(key));
+			if (read_program_key(&cursor, line_end, &numbers, &key.program) &&
+				read_number(&cursor, line_end, 16, &state) && read_number(&cursor, line_end, 16, &stencil) &&
+				read_number(&cursor, line_end, 16, &target) && state != ~0ULL && target <= 0xffffffffULL)
 			{
-				memset(&key, 0, sizeof(key));
-				key.vertex_code = code;
-				key.flags = (unsigned long)flags;
-				key.packed_mask = (unsigned long)packed;
-				key.pixel = numbers.keys[number];
-				if (!list_add(list, &key))
+				key.state = state;
+				key.stencil = stencil;
+				key.target = (unsigned long)target;
+				if (!pipeline_list_add(pipelines, &key))
 					break;
 			}
 		}
@@ -339,6 +389,22 @@ BOOL xgpu_shader_keys_parse(const char *text, unsigned long size, const char *ma
 	free(numbers.keys);
 	free(numbers.given);
 	return TRUE;
+}
+
+BOOL xgpu_shader_keys_parse(const char *text, unsigned long size, const char *map, struct xgpu_shader_key_list *list)
+{
+	return parse(text, size, map, list, NULL);
+}
+
+BOOL xgpu_pipeline_keys_parse(const char *text, unsigned long size, const char *map, struct xgpu_pipeline_key_list *list)
+{
+	return parse(text, size, map, NULL, list);
+}
+
+void xgpu_pipeline_key_list_free(struct xgpu_pipeline_key_list *list)
+{
+	free(list->keys);
+	memset(list, 0, sizeof(*list));
 }
 
 void xgpu_shader_key_list_free(struct xgpu_shader_key_list *list)
@@ -356,12 +422,15 @@ struct writer_entry
 	/* a pixel key's number, or for a key -1 */
 	long number;
 	struct xgpu_program_key key;
+	/* a pipeline's (writer->pipelines) */
+	unsigned long long state, stencil;
+	unsigned long target;
 };
 
 struct xgpu_shader_key_writer
 {
 	FILE *file;
-	struct writer_entry *pixels[WRITER_BUCKETS], *keys[WRITER_BUCKETS];
+	struct writer_entry *pixels[WRITER_BUCKETS], *keys[WRITER_BUCKETS], *pipelines[WRITER_BUCKETS];
 	unsigned long next_number;
 	BOOL dirty;
 };
@@ -423,8 +492,10 @@ static void key_copy(struct xgpu_program_key *to, const struct xgpu_program_key 
 	}
 }
 
-/* the key's line, after its pixel key's if that is new to the file */
-static void write_key(struct xgpu_shader_key_writer *writer, const struct xgpu_program_key *key, BOOL to_file)
+/* the key's pixel key's number, its line written first if it is new to the
+file; NULL if there's no memory for it */
+static struct writer_entry *write_pixel(struct xgpu_shader_key_writer *writer, const struct xgpu_program_key *key,
+	BOOL to_file)
 {
 	unsigned long long pixel_hash = bytes_hash(&key->pixel, sizeof(key->pixel));
 	struct writer_entry *pixel = pixel_find(writer, &key->pixel, pixel_hash);
@@ -434,7 +505,7 @@ static void write_key(struct xgpu_shader_key_writer *writer, const struct xgpu_p
 	{
 		pixel = entry_add(writer->pixels, key, pixel_hash, (long)writer->next_number++);
 		if (!pixel)
-			return;
+			return NULL;
 		if (to_file)
 		{
 			fprintf(writer->file, "p %ld", pixel->number);
@@ -450,7 +521,15 @@ static void write_key(struct xgpu_shader_key_writer *writer, const struct xgpu_p
 			fputc('\n', writer->file);
 		}
 	}
-	if (to_file)
+	return pixel;
+}
+
+/* the key's line, after its pixel key's if that is new to the file */
+static void write_key(struct xgpu_shader_key_writer *writer, const struct xgpu_program_key *key, BOOL to_file)
+{
+	struct writer_entry *pixel = write_pixel(writer, key, to_file);
+
+	if (pixel && to_file)
 	{
 		fprintf(writer->file, "k %016llx %lx %lx %ld\n", key->vertex_code, key->flags, key->packed_mask,
 			pixel->number);
@@ -458,10 +537,49 @@ static void write_key(struct xgpu_shader_key_writer *writer, const struct xgpu_p
 	}
 }
 
+/* a pipeline's entry in the writer's set: the one it has, or a new one
+(*added); NULL if there's no memory */
+static struct writer_entry *pipeline_remember_added(struct xgpu_shader_key_writer *writer,
+	const struct xgpu_pipeline_key *key, BOOL *added)
+{
+	struct xgpu_program_key copy;
+	unsigned long long hash;
+	struct writer_entry *entry;
+
+	key_copy(&copy, &key->program);
+	hash = bytes_hash(&copy, sizeof(copy));
+	hash = (hash ^ key->state) * 1099511628211ULL;
+	hash = (hash ^ key->stencil) * 1099511628211ULL;
+	hash = (hash ^ key->target) * 1099511628211ULL;
+	*added = FALSE;
+	for (entry = writer->pipelines[hash % WRITER_BUCKETS]; entry; entry = entry->next)
+	{
+		if (entry->hash == hash && entry->state == key->state && entry->stencil == key->stencil &&
+			entry->target == key->target && !memcmp(&entry->key, &copy, sizeof(copy)))
+			return entry;
+	}
+	if ((entry = entry_add(writer->pipelines, &copy, hash, -1)) != NULL)
+	{
+		entry->state = key->state;
+		entry->stencil = key->stencil;
+		entry->target = key->target;
+		*added = TRUE;
+	}
+	return entry;
+}
+
+static void pipeline_remember(struct xgpu_shader_key_writer *writer, const struct xgpu_pipeline_key *key)
+{
+	BOOL added;
+
+	pipeline_remember_added(writer, key, &added);
+}
+
 struct xgpu_shader_key_writer *xgpu_shader_key_writer_open(const char *path)
 {
 	struct xgpu_shader_key_writer *writer = calloc(1, sizeof(*writer));
 	struct xgpu_shader_key_list list = { NULL, 0, 0 };
+	struct xgpu_pipeline_key_list pipelines = { NULL, 0, 0 };
 	BOOL fresh = TRUE, unfinished = FALSE;
 	FILE *file;
 	unsigned long index;
@@ -487,6 +605,8 @@ struct xgpu_shader_key_writer *xgpu_shader_key_writer_open(const char *path)
 				whole--;
 			unfinished = whole != (unsigned long)size;
 			fresh = !whole || !xgpu_shader_keys_parse(text, whole, NULL, &list);
+			if (!fresh)
+				xgpu_pipeline_keys_parse(text, whole, NULL, &pipelines);
 		}
 		free(text);
 		fclose(file);
@@ -495,6 +615,7 @@ struct xgpu_shader_key_writer *xgpu_shader_key_writer_open(const char *path)
 	if (!writer->file)
 	{
 		xgpu_shader_key_list_free(&list);
+		xgpu_pipeline_key_list_free(&pipelines);
 		free(writer);
 		return NULL;
 	}
@@ -519,6 +640,9 @@ struct xgpu_shader_key_writer *xgpu_shader_key_writer_open(const char *path)
 			entry_add(writer->keys, &key, hash, -1);
 	}
 	xgpu_shader_key_list_free(&list);
+	for (index = 0; index < pipelines.count; index++)
+		pipeline_remember(writer, &pipelines.keys[index]);
+	xgpu_pipeline_key_list_free(&pipelines);
 	return writer;
 }
 
@@ -536,6 +660,20 @@ void xgpu_shader_key_writer_add(struct xgpu_shader_key_writer *writer, const str
 	if (!entry_add(writer->keys, &copy, hash, -1))
 		return;
 	write_key(writer, &copy, TRUE);
+}
+
+void xgpu_shader_key_writer_add_pipeline(struct xgpu_shader_key_writer *writer, const struct xgpu_pipeline_key *key)
+{
+	struct writer_entry *entry, *pixel;
+	BOOL added;
+
+	if (!writer || !(entry = pipeline_remember_added(writer, key, &added)) || !added)
+		return;
+	if (!(pixel = write_pixel(writer, &entry->key, TRUE)))
+		return;
+	fprintf(writer->file, "s %016llx %lx %lx %ld %llx %llx %lx\n", entry->key.vertex_code, entry->key.flags,
+		entry->key.packed_mask, pixel->number, entry->state, entry->stencil, entry->target);
+	writer->dirty = TRUE;
 }
 
 void xgpu_shader_key_writer_flush(struct xgpu_shader_key_writer *writer)
@@ -556,10 +694,10 @@ void xgpu_shader_key_writer_close(struct xgpu_shader_key_writer *writer)
 	fclose(writer->file);
 	for (bucket = 0; bucket < WRITER_BUCKETS; bucket++)
 	{
-		struct writer_entry **lists[2] = { &writer->pixels[bucket], &writer->keys[bucket] };
+		struct writer_entry **lists[3] = { &writer->pixels[bucket], &writer->keys[bucket], &writer->pipelines[bucket] };
 		int which;
 
-		for (which = 0; which < 2; which++)
+		for (which = 0; which < 3; which++)
 		{
 			while (*lists[which])
 			{

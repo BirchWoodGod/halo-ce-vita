@@ -1,0 +1,10 @@
+name: Windows toolchain
+description: ninja, ccache and clang 22 (LLVM's own installer), each checked against the hash it had when pinned.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH\install.ps1"'
+    # (GNU make for FFmpeg's configure, from the runner's MSYS2)
+    - shell: bash
+      run: /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils

@@ -1,0 +1,8 @@
+{
+  "about": "how our client reads a Custom Edition server's word on the game (scores and game type states, statistics, the game's end, kills, action results, reloads) behind the payload reader: every number put in range or refused",
+  "harness": "port/linux/tests/ce_game_state_fuzz.c",
+  "sources": ["port/linux/src/ce_game_state.c", "port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
+  "max_len": 1400
+}

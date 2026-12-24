@@ -16,6 +16,11 @@ controller emulation (see sdl_platform.c).
 /* the window closed, or the game was told to quit: logs "window closed",
 lets go of the OpenGL context and the window, and exits (sdl_platform.c) */
 void platform_exit_window_closed(void);
+/* the OpenGL context let go of and the window destroyed before an exit that
+starts the game again (as platform_exit_window_closed does): an overlay
+hooked into OpenGL (MangoHud) crashed on a context still current as the
+process went down */
+void platform_release_window(void);
 
 struct platform_input_state
 {
@@ -98,6 +103,10 @@ enum
 	PLATFORM_IMPORT_HALO_PC_DISC,
 	PLATFORM_IMPORT_CE_INSTALLER,
 	PLATFORM_IMPORT_SPV3,
+	/* (Halo 2's Xbox disc, Halo 3's Xbox 360 disc: their maps folder whole
+	into maps_halo2_xbox, maps_halo3_xbox360; builds with Halo 2 mode) */
+	PLATFORM_IMPORT_HALO2_DISC,
+	PLATFORM_IMPORT_HALO3_DISC,
 };
 int platform_import_kind(const char *path);
 BOOL platform_import_start(int kind, const char *image, const char *destination, char *error, int error_size);
@@ -138,6 +147,8 @@ int platform_display_resolutions(long *widths, long *heights, int maximum);
 /* the size Native is: the window's display's own, in pixels; 0 if not
 known (Android) */
 int platform_display_native_size(long *width, long *height);
+/* whether fullscreen can set the refresh rate: Windows, and an X server's own display */
+int platform_refresh_rates_settable(void);
 /* Video Setup's window sizes: those of each shape (4:3, 16:10, 16:9, 21:9)
 that fit the desktop, and display.window_size's; how many. None on
 Android. */
@@ -184,14 +195,18 @@ float platform_display_refresh_rate(void);
 display.interpolation is false (port/linux/game/render_interpolation.c) */
 int halo_interpolation_enabled(void);
 void platform_mouse_capture(BOOL capture);
+/* the window lost the focus to another, and hasn't got it back */
+BOOL platform_window_unfocused(void);
 
 /* handles the window's and input devices' events; main thread only, a no-op
 elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
-/* after a Vulkan start that did not get going: asks whether to stay on OpenGL */
-void platform_offer_opengl(void);
+/* after a bgfx start that did not get going (failed_name, its backend's
+word), or while one is left out since an earlier start (earlier): asks
+whether to stay on the renderer drawing now, or try it again */
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
 /* a snapshot of the input state; consume_motion resets the mouse deltas */
 void platform_input_read(struct platform_input_state *state, BOOL consume_motion);
 /* a trigger past this (of SDL's 0 to 32767) is pulled */
@@ -237,6 +252,7 @@ BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer);
 /* debug.test_input's mouse: a move (button 0), a click of an SDL button, or
 wheel notches, at a point of the window (desktop builds) */
 void platform_test_pointer_event(float x, float y, int button, int wheel);
+void platform_test_pointer_button(float x, float y, int button, int down);
 
 /* returns the window's size in the units that pointer positions come in,
 which differ from the drawable's pixels on displays that scale */
@@ -246,6 +262,9 @@ BOOL platform_next_keystroke(struct platform_keystroke *keystroke);
 as the keyboard's would be, into the keystrokes the game reads (a text
 box's, the console's); modifiers are SDL's (SDL_KMOD_*) */
 void platform_test_keystroke(int scancode, int modifiers);
+/* the same, a key's press or its letting go alone (hold:'s, held between
+them) */
+void platform_test_key(int scancode, int modifiers, int down);
 /* nonzero when a key, mouse button or touch was pressed since the last call
 (which forgets them): a movie's skip (bink_playback.c) */
 int platform_movie_skip_pressed(void);

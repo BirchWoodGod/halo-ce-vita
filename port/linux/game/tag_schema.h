@@ -331,6 +331,9 @@ extern struct tag_schema_group const *const tag_schema_group_lists[];
 
 extern struct tag_schema_group const tag_schema_object_groups[];
 extern struct tag_schema_group const tag_schema_model_groups[];
+/* an animation graph's root (tag_schema_models.c), which OpenSauce's
+model_animations_yelo begins with (tag_schema_opensauce.c) */
+extern struct tag_schema_definition const animation_graph_schema;
 extern struct tag_schema_group const tag_schema_collision_groups[];
 extern struct tag_schema_group const tag_schema_render_groups[];
 extern struct tag_schema_group const tag_schema_effect_groups[];
@@ -340,6 +343,11 @@ extern struct tag_schema_group const tag_schema_scenario_groups[];
 extern struct tag_schema_layout const tag_schema_xbox_layout;
 /* Stubbs mode's maps, rewritten in the Xbox layout (tag_schema_groups.c) */
 extern struct tag_schema_layout const tag_schema_stubbs_layout;
+/* the Shadowrun prototype's maps: the Xbox layout with its three grenade types */
+extern struct tag_schema_layout const tag_schema_shadowrun_layout;
+/* its group lists: its own groups (tag_schema_shadowrun.c), then Halo's */
+extern struct tag_schema_group const *const tag_schema_shadowrun_group_lists[];
+extern struct tag_schema_field const *const tag_schema_actor_type_field;
 
 #ifdef HALO_CUSTOM_EDITION
 /* Halo PC's (Custom Edition's and HaloMD's maps), tag_schema_pc.c: its own
@@ -378,6 +386,17 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name);
 
+/* the same, for tags linked for a tag cache of tag_cache_size bytes (an
+Xbox map's build's: cache_files.c, cache_files_build_tag_cache_size), which
+their structure bsps are then checked against too; tag_validate_tags is
+this with the Xbox's */
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name);
+
 /* the same for tags of another layout than the Xbox's (tag_validate_tags
 is this with tag_schema_xbox_layout). tag_data_size is all of the tags'
 bytes: a Custom Edition map's own, then its resource maps' tags copied in
@@ -403,6 +422,15 @@ made (wanted) before the other tags are read, let go (not wanted) after:
 FALSE if it could not be made */
 boolean tag_validate_other_tags_room(
 	boolean wanted);
+/* the same for tags of another layout (Halo 2 mode's kit from a Custom
+Edition map: port/linux/game/halo2/h2_ce_check.c); the room is
+tag_validate_other_tags_room's when it was made, else this check's own */
+boolean tag_validate_other_tags_layout(
+	struct tag_schema_layout const *layout,
+	void *tag_header,
+	long tag_data_size,
+	long file_length,
+	char const *map_name);
 
 /* the layout of the tags being checked (for checks: what differs between
 them, tag_schema_layout_flags) */

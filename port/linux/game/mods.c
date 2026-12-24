@@ -2,7 +2,8 @@
 MODS.C
 
 Mods: tag files played over a map's tags on this machine, as a resource
-pack is: a map's sounds (mod_sounds.c) from Halo Editing Kit tag files, as
+pack is: a map's sounds (mod_sounds.c) from Halo Editing Kit tag files, and
+high-res pictures of its HUD's bitmaps (mod_hud_pictures.c), as
 the HEK and Invader write them, in the mods of the mods folder that are on,
 in their load order (port/linux/src/port_mods.c; the mod.toml files:
 docs/mods.md). Bitmaps, strings and models are the next groups to come.
@@ -79,6 +80,8 @@ static struct
 	boolean say;
 	/* how many of the map's sounds the mods play */
 	long sound_count;
+	/* how many of the map's HUD bitmaps they draw high-res pictures of */
+	long hud_picture_count;
 	/* why nothing is played on this map, or NULL (said once a map) */
 	char const *held;
 	/* the memory budget's refusal, said once a map */
@@ -95,6 +98,7 @@ static void mods_update(
 	boolean at_load)
 {
 	mods_globals.sound_count = mod_sounds_update(remove_all, at_load);
+	mods_globals.hud_picture_count = mod_hud_pictures_update(remove_all);
 
 	return;
 }
@@ -240,12 +244,6 @@ void mods_memory_give(
 	return;
 }
 
-char const *mods_map_name(
-	void)
-{
-	return mods_globals.map_name;
-}
-
 boolean mods_map_loaded(
 	void)
 {
@@ -306,6 +304,8 @@ static void mods_let_go(
 {
 	(void)give_back;
 	mod_sounds_tags_unloaded();
+	mod_hud_pictures_update(TRUE);
+	mods_globals.hud_picture_count = 0;
 	mods_globals.map_loaded = FALSE;
 	mods_globals.enabled = FALSE;
 	mods_globals.held = NULL;

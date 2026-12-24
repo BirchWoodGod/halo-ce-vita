@@ -25,7 +25,8 @@ Where tables come from, the newest serial winning (an equal or older one is
 never taken, so an old copy cannot roll a machine back):
 - the cache, delta_legacy.signed in the save root, read at start;
 - Delta List (network.browser_url's /v1/delta/legacy and .sig), fetched in
-the background at start and every few hours, and GitHub's copy
+the background at start and every few hours while internet play is on
+(network.online; off, the cache stands), and GitHub's copy
 (ChupathingyCE/chupathingyce's delta-table branch) when the site cannot be
 reached or gives no valid table;
 - another machine (delta_legacy_offer: Delta Peer).
@@ -96,6 +97,8 @@ test's build may give its own) */
 #ifndef DELTA_RETRY_INTERVAL
 #define DELTA_RETRY_INTERVAL (30 * 60 * 1000)
 #endif
+/* with internet play off: how soon it is looked at again (nothing fetched) */
+#define DELTA_OFFLINE_INTERVAL (60 * 1000)
 
 enum
 {
@@ -116,7 +119,7 @@ static const char *const delta_capability_names[] =
 	"console_slots", "moderation", "bomb", "ping", "bomb_movement", "bomb_traits", "team_change",
 	"server_badge", "object_sync", "host_cheats", "host_rules", "identity",
 	"party_teams", "voice", "reports", "mcc_maps", "game_modes", "lobby_ready",
-	"grenade_counts",
+	"grenade_counts", "biped_seats", "match_ticket", "script_rcon", "shadowrun",
 };
 _Static_assert(sizeof(delta_capability_names) / sizeof(*delta_capability_names) == NUMBER_OF_DELTA_CAPABILITIES,
 	"a name for each capability");
@@ -619,10 +622,30 @@ static int json_fact(struct json *json, struct delta_layout_fact *fact)
 	return json_take(json, '}');
 }
 
+/* a version as a JSON string's text ("44"): 0 if it is not one */
+static int json_version_text(const char *text, int length, long long *version)
+{
+	struct json number;
+
+	/* (its digits read as a number would be) */
+	number.at = text;
+	number.end = text + length;
+	number.depth = 0;
+	return length >= 1 && text[0] != ' ' && json_integer(&number, 1, MAXIMUM_VERSION, version) &&
+		number.at == number.end;
+}
+
 /* a row's "layouts": {"<version>": fact, ...}, at most DELTA_LAYOUT_FACTS,
-each version once, kept oldest first */
+each version once, kept oldest first. A version's fact may be another
+version's of the row, by its number as a string ("46": "44", an alias): it
+takes that version's fact, which must be one of its own (not another alias).
+Builds before this one refuse a row with an alias (tools/delta_table.py
+publishes one only in the rows of wires that read them) */
 static int json_layouts(struct json *json, struct delta_table *table)
 {
+	unsigned short aliases[DELTA_LAYOUT_FACTS];
+	int index;
+
 	if (!json_take(json, '{'))
 		return 0;
 	if (json_take(json, '}'))
@@ -631,35 +654,66 @@ static int json_layouts(struct json *json, struct delta_table *table)
 	do
 	{
 		struct delta_layout_fact fact;
-		struct json number;
-		const char *key;
-		int length, escaped, index;
-		long long version;
+		const char *key, *target;
+		int length, target_length, escaped;
+		long long version, alias = 0;
 
-		if (!json_string(json, &key, &length, &escaped) || escaped || !json_take(json, ':'))
-			return 0;
-		/* (the key a version: its digits read as a number would be) */
-		number.at = key;
-		number.end = key + length;
-		number.depth = 0;
-		if (length < 1 || key[0] == ' ' || !json_integer(&number, 1, MAXIMUM_VERSION, &version) ||
-			number.at != number.end)
+		if (!json_string(json, &key, &length, &escaped) || escaped || !json_take(json, ':') ||
+			!json_version_text(key, length, &version))
 		{
 			return 0;
 		}
 		memset(&fact, 0, sizeof(fact));
 		fact.version = (unsigned short)version;
-		if (table->layout_count >= DELTA_LAYOUT_FACTS || !json_fact(json, &fact))
+		if (table->layout_count >= DELTA_LAYOUT_FACTS)
+			return 0;
+		json_space(json);
+		if (json->at < json->end && *json->at == '"')
+		{
+			if (!json_string(json, &target, &target_length, &escaped) || escaped ||
+				!json_version_text(target, target_length, &alias) || alias == version)
+			{
+				return 0;
+			}
+		}
+		else if (!json_fact(json, &fact))
 			return 0;
 		for (index = table->layout_count; index > 0 && table->layouts[index - 1].version > fact.version; index--)
+		{
 			table->layouts[index] = table->layouts[index - 1];
+			aliases[index] = aliases[index - 1];
+		}
 		if (index > 0 && table->layouts[index - 1].version == fact.version)
 			return 0;
 		table->layouts[index] = fact;
+		aliases[index] = (unsigned short)alias;
 		table->layout_count++;
 	} while (json_take(json, ','));
 	json->depth--;
-	return json_take(json, '}');
+	if (!json_take(json, '}'))
+		return 0;
+	/* (each alias its version's copy of a fact of the row's own) */
+	for (index = 0; index < table->layout_count; index++)
+	{
+		int target;
+
+		if (!aliases[index])
+			continue;
+		for (target = 0; target < table->layout_count; target++)
+		{
+			if (table->layouts[target].version == aliases[index] && !aliases[target])
+				break;
+		}
+		if (target == table->layout_count)
+			return 0;
+		{
+			unsigned short own = table->layouts[index].version;
+
+			table->layouts[index] = table->layouts[target];
+			table->layouts[index].version = own;
+		}
+	}
+	return 1;
 }
 
 /* a row's "hosting": [V, ...], the versions the cross-play gate proved for
@@ -1617,13 +1671,16 @@ static void *delta_thread(void *unused)
 	for (;;)
 	{
 		struct timespec deadline;
-		int failed = 0, interval;
+		int failed = 0, interval, online = config_boolean("network.online");
 
-		if (!delta_legacy_override())
+		/* (internet play off: the cached table stands, nothing is fetched;
+		looked at again soon, as the player may turn it on) */
+		if (!delta_legacy_override() && online)
 			delta_refresh(&failed);
 		/* (a dedicated server sooner: its listing follows the table) */
-		interval = failed ? DELTA_RETRY_INTERVAL : getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0] ?
-			DELTA_SERVER_REFRESH_INTERVAL : DELTA_REFRESH_INTERVAL;
+		interval = !online ? DELTA_OFFLINE_INTERVAL : failed ? DELTA_RETRY_INTERVAL :
+			getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0] ? DELTA_SERVER_REFRESH_INTERVAL :
+			DELTA_REFRESH_INTERVAL;
 		clock_gettime(CLOCK_REALTIME, &deadline);
 		deadline.tv_sec += interval / 1000;
 		deadline.tv_nsec += (long)(interval % 1000) * 1000000L;
@@ -1647,9 +1704,10 @@ int delta_legacy_refresh(void)
 
 	pthread_once(&delta_once, delta_load);
 	/* (no key, nothing to check a table with; no list server, the player's
-	choice to talk to none; no HTTPS yet) */
+	choice to talk to none; internet play off, nothing fetched; no HTTPS
+	yet) */
 	if (delta_legacy_override() || !delta_has_key() || !config_string("network.browser_url")[0] ||
-		!console_https_available())
+		!config_boolean("network.online") || !console_https_available())
 		return 0;
 	delta_refresh(&failed);
 	return !failed;

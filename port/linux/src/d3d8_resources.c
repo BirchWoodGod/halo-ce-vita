@@ -113,6 +113,7 @@ void WINAPI D3DResource_Register(D3DResource *resource, void *base)
 #ifdef HALO_CONSOLE_GPU_RESOURCE_HOOKS
 static void vertex_buffer_rename_forget(const D3DVertexBuffer *buffer);
 #endif
+static void dynamic_vertex_buffer_forget(const D3DVertexBuffer *buffer);
 
 ULONG WINAPI D3DResource_Release(D3DResource *resource)
 {
@@ -131,6 +132,8 @@ ULONG WINAPI D3DResource_Release(D3DResource *resource)
 		if ((fields[0] & D3DCOMMON_TYPE_MASK) == D3DCOMMON_TYPE_VERTEXBUFFER)
 			vertex_buffer_rename_forget((const D3DVertexBuffer *)resource);
 #endif
+		if ((fields[0] & D3DCOMMON_TYPE_MASK) == D3DCOMMON_TYPE_VERTEXBUFFER)
+			dynamic_vertex_buffer_forget((const D3DVertexBuffer *)resource);
 		if ((fields[0] & D3DCOMMON_TYPE_MASK) == D3DCOMMON_TYPE_INDEXBUFFER)
 #ifdef HALO_64BIT
 			platform_contiguous_free(xbox_pointer(fields[1]));
@@ -547,6 +550,68 @@ void WINAPI D3DSurface_LockRect(D3DSurface *surface, D3DLOCKED_RECT *locked, CON
 
 /* ---------- vertex and index buffers */
 
+/* the vertex buffers the game made as dynamic (D3DUSAGE_DYNAMIC: the few it
+writes its moving geometry into, again each frame, as rings): their storage,
+so that a renderer streams their draws for the frame rather than keeping
+each on the GPU (d3d8_dynamic_vertex_data; game issue #2322) */
+#define DYNAMIC_VERTEX_BUFFERS 16
+
+static struct
+{
+	const D3DVertexBuffer *buffer;
+	unsigned long data, length;
+} dynamic_vertex_buffers[DYNAMIC_VERTEX_BUFFERS];
+
+/* whether this physical address is in a dynamic vertex buffer's storage */
+BOOL d3d8_dynamic_vertex_data(unsigned long address)
+{
+	int index;
+
+	for (index = 0; index < DYNAMIC_VERTEX_BUFFERS; index++)
+	{
+		if (dynamic_vertex_buffers[index].buffer && address >= dynamic_vertex_buffers[index].data &&
+			address - dynamic_vertex_buffers[index].data < dynamic_vertex_buffers[index].length)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void dynamic_vertex_buffer_note(const D3DVertexBuffer *buffer, unsigned long length)
+{
+	int index;
+
+	for (index = 0; index < DYNAMIC_VERTEX_BUFFERS; index++)
+	{
+		if (!dynamic_vertex_buffers[index].buffer)
+		{
+			dynamic_vertex_buffers[index].buffer = buffer;
+			dynamic_vertex_buffers[index].data = buffer->Data;
+			dynamic_vertex_buffers[index].length = length;
+			return;
+		}
+	}
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("Direct3D: more than %d dynamic vertex buffers; the rest are drawn as any other",
+				DYNAMIC_VERTEX_BUFFERS);
+		said = TRUE;
+	}
+}
+
+/* (D3DResource_Release) */
+static void dynamic_vertex_buffer_forget(const D3DVertexBuffer *buffer)
+{
+	int index;
+
+	for (index = 0; index < DYNAMIC_VERTEX_BUFFERS; index++)
+	{
+		if (dynamic_vertex_buffers[index].buffer == buffer)
+			memset(&dynamic_vertex_buffers[index], 0, sizeof(dynamic_vertex_buffers[index]));
+	}
+}
+
 HRESULT WINAPI D3DDevice_CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf, D3DPOOL pool, D3DVertexBuffer **result)
 {
 #ifdef HALO_64BIT
@@ -556,7 +621,6 @@ HRESULT WINAPI D3DDevice_CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf,
 #endif
 	void *memory;
 
-	(void)usage;
 	(void)fvf;
 	(void)pool;
 	if (!buffer)
@@ -573,6 +637,8 @@ HRESULT WINAPI D3DDevice_CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf,
 	}
 	buffer->Common = D3DCOMMON_TYPE_VERTEXBUFFER | D3DCOMMON_D3DCREATED | 1;
 	buffer->Data = PLATFORM_VIRTUAL_TO_PHYSICAL(memory);
+	if (usage & D3DUSAGE_DYNAMIC)
+		dynamic_vertex_buffer_note(buffer, length);
 	*result = buffer;
 	return S_OK;
 }

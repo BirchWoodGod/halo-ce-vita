@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "title_tool.h"
 
 #include "zlib_prefixed.h"
+#include "../game/content_map_header.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -129,6 +130,7 @@ static unsigned char *map_read(const char *path, unsigned long *size)
 	unsigned char *raw = NULL, *data = NULL;
 	long length;
 	unsigned long total;
+	struct content_map_info map;
 	z_stream stream;
 
 	if (!file)
@@ -148,7 +150,8 @@ static unsigned char *map_read(const char *path, unsigned long *size)
 	}
 	fclose(file);
 	total = u32(raw + 8);
-	if (memcmp(raw, "daeh", 4) || u32(raw + 4) != 5 || total <= 0x800 || total > MAXIMUM_MAP_SIZE)
+	if (!content_map_probe(raw, (size_t)length, &map) || map.compressed || map.family != CONTENT_MAP_FAMILY_XBOX ||
+		total <= 0x800 || total > MAXIMUM_MAP_SIZE)
 	{
 		free(raw);
 		return NULL;

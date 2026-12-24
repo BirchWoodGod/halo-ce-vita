@@ -1,0 +1,9 @@
+# Brutes (each weapon) and the sniper Jackal, one at a time (`watch NAME SECONDS`), firing at the standing player.
+# A level that carries Brutes: 08a_deltacliffs (`wait` until the player has landed, then `load`: `origin player`).
+# team=prophet: the Arbiter's enemies there (a Covenant actor is his friend). Names as in ai_accuracy.
+origin 288.0 149.9 75.11 158       # 08a_deltacliffs (scan 300 8)
+actor br5 brute brute_plasma_rifle 5 0 team=prophet
+actor bs8 brute brute_shot 8 4 team=prophet
+actor bc8 brute covenant_carbine 8 -4 team=prophet
+actor js10 jackal_sniper beam_rifle 10 2 team=prophet
+actor js20 jackal_sniper beam_rifle 20 -2 team=prophet

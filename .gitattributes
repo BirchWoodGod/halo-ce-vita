@@ -1,2 +1,3 @@
-# Preserve the pinned upstream decoder byte-for-byte, including its whitespace.
-port/third_party/bcdec/bcdec.h -text -whitespace
+# Two branches that each add a file add a line each here: a merge keeps both
+# (tools/modules.py check still holds the result against the tree).
+tools/modules.txt merge=union

@@ -1,5 +1,6 @@
 #include "mcc_local_package.h"
 #include "posix.h"
+#include "../game/game_assets.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -48,8 +49,11 @@ int mcc_local_package_path(const char *request, const char *data_root, char *pat
     if (!component(separator+1) || !component(leaf) || same(separator+1,"_shared")) return 0;
     extension=strrchr(leaf,'.');
     if (!extension || (!same(extension,".map") && !same(extension,".txt"))) return 0;
-    if (!child(data_root,"maps_mcc",root) && !child(data_root,"mcc_maps",root)) return 0;
-    if (!child(root,separator+1,package)) return 0;
+    /* (in assets_halo/mcc, game_assets.h, else in maps_mcc as before 0.9.3,
+     * else in GulchCE's mcc_maps: the first that has the package) */
+    if (!(child(data_root,GAME_ASSETS_HALO,folder) && child(folder,"mcc",root) && child(root,separator+1,package)) &&
+        !(child(data_root,"maps_mcc",root) && child(root,separator+1,package)) &&
+        !(child(data_root,"mcc_maps",root) && child(root,separator+1,package))) return 0;
     /* Even an invalid direct override stays authoritative. Never borrow a
      * nested replacement for it, or resources from a second installation. */
     if (child(package,leaf,candidate)) return 0;

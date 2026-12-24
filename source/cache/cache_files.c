@@ -137,11 +137,23 @@ symbols in this file:
 #include "cache_byte_swap.h"
 #include "tag_byte_swap.h"
 #endif
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+/* port: the console's swapped copies of a map's tags and BSPs */
+#include "map_swap_cache.h"
+#endif
 #include "scenario/scenario_definitions.h"
 #include "scenario/scenario.h"
 #include "sound/sound_manager.h"
 #include "tag_schema.h"
 #include "halo_map_families.h"
+/* port: what a map's header is (port/linux/game/content_map_header.h) */
+#include "../../port/linux/game/content_map_header.h"
+#include "../../port/linux/game/game_assets.h"
+/* port: the Shadowrun prototype's pack, on every build: its maps' folder
+(cache_files_map_directory) is chosen on the consoles too */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#define CACHE_FILE_VERSION_IS_XBOX(version) \
+	(content_map_family_of_version((uint32_t)(version)) == CONTENT_MAP_FAMILY_XBOX)
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
 #include "stubbs_mode.h"
@@ -149,6 +161,7 @@ symbols in this file:
 #endif
 #include "models/models.h"
 #include "mcc_cache.h" /* independent MCC dispatch */
+#include "map_kind.h"
 #include "mcc_pause_runtime.h"
 
 /* ---------- constants */
@@ -210,20 +223,25 @@ struct cache_file_structure_bsp_header
 /* port: Custom Edition maps (Halo PC's): their version, their tag cache
 (platform.h), and their tag header, which has the models' vertices and
 indices in one block of the file rather than Direct3D buffers */
-#define CACHE_FILE_CE_VERSION 609
 /* (and Halo PC retail's, version 7: HaloMD's maps, played as <name>@md and
 read as Custom Edition's are, their stock bitmaps' and sounds' data from
-Custom Edition's resource maps, port/linux/game/ce_resources.c) */
-#define CACHE_FILE_RETAIL_VERSION 7
-#define CACHE_FILE_VERSION_IS_PC(version) \
-	((version) == CACHE_FILE_CE_VERSION || (version) == CACHE_FILE_RETAIL_VERSION)
-#define CE_TAG_CACHE_BASE 0x40440000U
+Custom Edition's resource maps, port/linux/game/ce_resources.c). Which
+version is which family: port/linux/game/content_map_header.h */
+#define CACHE_FILE_VERSION_IS_PC(version) content_map_version_is_halo_pc((uint32_t)(version))
+#define CE_TAG_CACHE_BASE CONTENT_MAP_TAG_BASE_HALO_PC
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
+#if defined(HALO_ARK) || defined(HALO_HALO2)
+#include "ark_direct.h" /* port: Halo 2 mode's or Project Ark's levels made as they load */
+#endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
+#include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
@@ -258,8 +276,9 @@ struct cache_file_ce_tag_header
 	unsigned long signature;
 };
 
-/* (whether the map being loaded, or loaded, is one: tag_groups.c) */
-boolean cache_file_is_ce;
+/* port: the loaded Custom Edition map's own tags, before the game adds its
+menus' (cache_file_ce_own_tag_count) */
+static long cache_file_ce_own_tags;
 
 #endif
 
@@ -306,6 +325,10 @@ typedef char verify_cache_file_header_size[
 d3d8_gl.c, when it wants it) */
 void (*cache_file_map_loaded_hook)(char const *map_name);
 
+/* port: the maps' tags let go of so far, which starts tag_get's log of
+empty tag references afresh for each map */
+static unsigned long tag_get_empty_references_map;
+
 /* ---------- prototypes */
 
 static struct cache_file_tag_instance *cache_get_tag_instance(
@@ -340,6 +363,80 @@ long const *cache_file_loaded_tag_count = &cache_file_no_tags;
 #endif
 /* port: the name the map loaded last was loaded by (scenario_tags_load) */
 static char cache_file_loaded_name[64];
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+/* port: the loaded map's parts as the console keeps their swapped copies
+(map_swap_cache.h): set as an Xbox map's tags load, with the setting on, and
+kept for its structure BSPs; map_name is empty for a map whose parts are not
+kept (any other kind, or a map whose file could not be found) */
+static struct map_swap_cache_part cache_file_swap_part;
+
+static unsigned long cache_file_swap_hash(unsigned long hash, void const *data, unsigned long size)
+{
+	byte const *bytes = (byte const *)data;
+	unsigned long index;
+
+	for (index = 0; index < size; index++)
+		hash = ((hash ^ bytes[index]) * 16777619UL) & 0xFFFFFFFFUL;
+	return hash;
+}
+
+/* what the map's parts are of: its header, and its file's size and last
+write time (a map put in its place has another), for every part */
+static void cache_file_swap_part_begin(
+	char const *map_name)
+{
+	char path[256];
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	unsigned long hash = 2166136261UL;
+
+	csmemset(&cache_file_swap_part, 0, sizeof(cache_file_swap_part));
+	if (!map_swap_cache_enabled() ||
+		csstrlen(map_name) >= (long)sizeof(cache_file_swap_part.map_name) ||
+		!map_family_xbox_path(map_name, path, sizeof(path)) ||
+		!GetFileAttributesExA(path, GetFileExInfoStandard, &data))
+	{
+		return;
+	}
+	hash = cache_file_swap_hash(hash, &cache_file_globals.header, sizeof(cache_file_globals.header));
+	hash = cache_file_swap_hash(hash, &data.nFileSizeLow, sizeof(data.nFileSizeLow));
+	hash = cache_file_swap_hash(hash, &data.nFileSizeHigh, sizeof(data.nFileSizeHigh));
+	hash = cache_file_swap_hash(hash, &data.ftLastWriteTime, sizeof(data.ftLastWriteTime));
+	cache_file_swap_part.map_hash = hash;
+	cache_file_swap_part.map_size = data.nFileSizeLow;
+	cache_file_swap_part.swap_version = tag_byte_swap_version();
+	csstrcpy(cache_file_swap_part.map_name, map_name);
+}
+
+/* the part of the loaded map at offset (size bytes, read to address), or
+NULL when its parts are not kept. Its copy has as many bytes as the map's
+read writes, whole sectors (cache_file_read), so a load from the copy leaves
+the memory as the map's read and swap leave it */
+static struct map_swap_cache_part const *cache_file_swap_part_get(
+	unsigned long kind,
+	unsigned long file_offset,
+	unsigned long size,
+	unsigned long address)
+{
+	if (!cache_file_swap_part.map_name[0])
+		return NULL;
+	cache_file_swap_part.kind = kind;
+	cache_file_swap_part.file_offset = file_offset;
+	cache_file_swap_part.size = (size + 511UL) & ~511UL;
+	cache_file_swap_part.address = address;
+	return &cache_file_swap_part;
+}
+
+/* (a BSP's copy is read while the game plays on: the sound kept going, as
+the map's own read does) */
+static void cache_file_swap_read_idle(
+	void)
+{
+	if (system_milliseconds() - sound_render_time() > 33)
+	{
+		sound_idle();
+	}
+}
+#endif
 extern struct cache_file_tag_instance *global_tag_instances;
 #ifdef HALO_CONSOLE_TAG_LOOKUPS
 /* port: the tags tag_loaded's slots are of (below), forgotten wherever
@@ -398,7 +495,7 @@ static struct cache_file_tag_instance *cache_get_tag_instance(
 	renumbered them, do): Halo PC's engine took the index alone, as this
 	does for such maps only (tag_get still checks the group). An Xbox map's
 	are asserted as they always were */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 		return tag_instance;
 #endif
 	match_vassert(
@@ -451,6 +548,73 @@ static struct cache_file_tag_instance *cache_empty_tag_instance(
 #endif
 
 	return &empty_tag_instance;
+}
+
+/* port: the tag cache a released build's Xbox maps are linked for, at the
+Xbox's address (physical_memory_map.h): its 22 MB, or more for a build
+whose executable made it larger (its tags are where an NTSC map's are; its
+structure bsps load to the top of the larger cache). A map's header names
+its build (port/linux/game/content_map_header.h knows them), so it can claim
+only one of these sizes */
+enum
+{
+	/* the Japanese release's (its executable makes and protects 0x1648000
+	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
+	CACHE_FILE_JAPANESE_TAG_CACHE_SIZE = 0x1648000,
+	/* the Asia release's (its executable's, 0x167D000 bytes at the same
+	address: physical_memory_map.h) */
+	CACHE_FILE_ASIA_TAG_CACHE_SIZE = TAG_CACHE_ASIA_SIZE,
+	/* port: the Shadowrun prototype's (02.03.22.0274: tags at 0x803B0000,
+	structure bsps load to 0x81D2D000) */
+	CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE = 0x197D000,
+};
+
+/* the tag cache a build's Xbox maps are linked for (build is a cache file
+header's, which need not end it): TAG_CACHE_SIZE unless its build's is
+larger. It may be more than this build's tag cache (TAG_CACHE_MAXIMUM_SIZE,
+a console's): cache_file_header_verify refuses such a map */
+unsigned long cache_files_build_tag_cache_size(
+	char const *build)
+{
+	switch (content_map_build_of(build, sizeof(cache_file_globals.header.build)))
+	{
+	case CONTENT_MAP_BUILD_JAPANESE:
+		return CACHE_FILE_JAPANESE_TAG_CACHE_SIZE;
+	case CONTENT_MAP_BUILD_ASIA:
+		return CACHE_FILE_ASIA_TAG_CACHE_SIZE;
+	case CONTENT_MAP_BUILD_SHADOWRUN:
+	case CONTENT_MAP_BUILD_SHADOWRUN_2005:
+		return CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE;
+	default:
+		break;
+	}
+
+	return TAG_CACHE_SIZE;
+}
+
+/* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
+or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+less where the open map's cache starts in it */
+static unsigned long cache_files_tag_cache_maximum_size(
+	boolean open_map)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	return stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE) - (open_map ? stubbs_mode_tag_cache_offset() : 0);
+#else
+	(void)open_map;
+	return TAG_CACHE_MAXIMUM_SIZE;
+#endif
+}
+
+/* the tag cache the open Xbox map's tags and structure bsps are checked
+against: its build's, never more than this build's tag cache */
+static unsigned long cache_file_tag_cache_size(
+	void)
+{
+	unsigned long size = cache_files_build_tag_cache_size(cache_file_globals.header.build);
+	unsigned long maximum = cache_files_tag_cache_maximum_size(TRUE);
+
+	return size < maximum ? size : maximum;
 }
 
 /* port: whether count elements of element_size bytes at address all lie in
@@ -545,7 +709,7 @@ static boolean cache_file_tag_header_verify(
 				xbox_pointer(tag_instances[absolute_index].base_address) : NULL;
 
 			if (base_address &&
-				!cache_file_region_contains(tag_header, TAG_CACHE_SIZE, base_address, 1, 1))
+				!cache_file_region_contains(tag_header, cache_file_tag_cache_size(), base_address, 1, 1))
 			{
 				problem = "tag data address";
 			}
@@ -572,11 +736,12 @@ static boolean cache_file_structure_bsp_reference_verify(
 	byte *tag_cache_base_address = physical_memory_get_tag_cache_base_address();
 	long tag_data_size = cache_file_globals.header.tag_data_size;
 	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(reference->structure_bsp.index);
+	unsigned long tag_cache_size = cache_file_tag_cache_size();
 	long read_size;
 
 	if (reference->file_offset < 0 ||
 		reference->file_size < (long)sizeof(struct cache_file_structure_bsp_header) ||
-		reference->file_size > TAG_CACHE_SIZE ||
+		(unsigned long)reference->file_size > tag_cache_size ||
 		reference->file_offset > cache_file_globals.header.file_length - reference->file_size)
 	{
 		error(
@@ -592,7 +757,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 	read_size = (reference->file_size + CACHE_FILE_SECTOR_SIZE - 1) & ~(CACHE_FILE_SECTOR_SIZE - 1);
 	if (!cache_file_region_contains(
 		tag_cache_base_address + tag_data_size,
-		TAG_CACHE_SIZE - tag_data_size,
+		tag_cache_size - tag_data_size,
 		xbox_pointer(reference->base_address),
 		read_size,
 		1))
@@ -631,7 +796,13 @@ out as Halo PC's (xbox_texture_cache.c) */
 boolean cache_file_tags_are_ce(
 	void)
 {
-	return cache_file_globals.tags_loaded && cache_file_is_ce;
+	return cache_file_globals.tags_loaded && map_kind_is(MAP_KIND_HALO_PC);
+}
+
+long cache_file_ce_own_tag_count(
+	void)
+{
+	return cache_file_tags_are_ce() ? cache_file_ce_own_tags : 0;
 }
 #endif
 
@@ -642,16 +813,24 @@ void *cache_files_tag_cache(
 	unsigned long *size)
 {
 #ifdef HALO_CUSTOM_EDITION
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		*size = CE_TAG_CACHE_SIZE;
 
 		return xbox_pointer(CE_TAG_CACHE_BASE);
 	}
 #endif
-	*size = TAG_CACHE_SIZE;
+	*size = cache_file_tag_cache_size();
 
 	return physical_memory_get_tag_cache_base_address();
+}
+
+/* port: the open map's build (its header's, 0x20 bytes, not always ended),
+for the Shadowrun prototype's two builds' tag caches (shadowrun_mode.c) */
+char const *cache_files_open_build(
+	void)
+{
+	return cache_file_globals.header.build;
 }
 
 char const *cache_files_map_directory(
@@ -679,6 +858,10 @@ char const *cache_files_map_directory(
 		map_directory = "d:\\maps\\";
 		break;
 	}
+	/* port: the Shadowrun prototype's maps are its pack's (assets_shadowrun,
+	or maps_s: xbox_files.c), never Halo's of the same name */
+	if (shadowrun_mode_active())
+		map_directory = "d:\\maps_" SHADOWRUN_MODE_PACK_ID "\\";
 
 	if (!file_exists(file_reference_create_from_path(&reference, map_directory, TRUE)))
 	{
@@ -723,6 +906,9 @@ void scenario_tags_unload(
 		developer_flames_tags_unloaded();
 	}
 #endif
+#ifdef HALO_HALO2
+	halo2_mode_level_sounds_unloaded();
+#endif
 	sound_cache_close();
 	texture_cache_close();
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -733,6 +919,9 @@ void scenario_tags_unload(
 
 		forge_ai_tags_map_unloaded();
 	}
+#endif
+#ifdef HALO_HALO2
+	halo2_mode_level_unloaded();
 #endif
 #ifdef HALO_CONSOLE_MARKER_LOOKUPS
 	/* port: model_find_marker's remembered answers were this map's */
@@ -750,6 +939,7 @@ void scenario_tags_unload(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: what an OpenSauce map changed put back (port/linux/game/opensauce_map.c) */
 	opensauce_map_unloaded();
+	map_kind_opensauce_unloaded();
 #endif
 	/* MCC's appended pause table unwinds before the native menu table. */
 	{
@@ -768,6 +958,7 @@ void scenario_tags_unload(
 	{
 		mcc_cache_tags_unload();
 		cache_file_globals.tags_loaded = FALSE;
+		tag_get_empty_references_map++;
 		CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 		global_tag_instances = NULL;
 		TAG_LOOKUPS_FORGET();
@@ -775,7 +966,7 @@ void scenario_tags_unload(
 	}
 #ifdef HALO_CUSTOM_EDITION
 	/* (a Custom Edition map registered no Direct3D buffers) */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		extern void ce_resources_tags_unloaded(void);
 		extern void ce_models_tags_unloaded(void);
@@ -789,6 +980,7 @@ void scenario_tags_unload(
 #endif
 	tags_header_deregister_vertex_and_index_buffers(cache_file_globals.tag_header);
 	cache_file_globals.tags_loaded = FALSE;
+	tag_get_empty_references_map++;
 	CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 	global_tag_instances = NULL;
 	TAG_LOOKUPS_FORGET();
@@ -810,19 +1002,29 @@ void *cache_files_tag_room(
 	struct scenario *scenario;
 	byte *base = physical_memory_get_tag_cache_base_address();
 	unsigned long start = ((unsigned long)cache_file_globals.header.tag_data_size + 15) & ~15UL;
-	unsigned long end = 0x01600000;
+	unsigned long end = cache_file_tag_cache_size();
 	long index;
 
+	long scenario_index;
+
 	*size = 0;
-	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || global_scenario_index == NONE
+	/* (the scenario: the game's once it has one, else, while the map is
+	still loading - Shadowrun mode's 2005 content: shadowrun_content.c -,
+	the tag header's) */
+	scenario_index = global_scenario_index;
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (scenario_index == NONE && cache_file_globals.tags_loaded && shadowrun_mode_active())
+		scenario_index = cache_file_globals.tag_header->scenario_tag_index;
+#endif
+	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || scenario_index == NONE
 #ifdef HALO_CUSTOM_EDITION
-		|| cache_file_is_ce
+		|| map_kind_is(MAP_KIND_HALO_PC)
 #endif
 		)
 	{
 		return NULL;
 	}
-	scenario = global_scenario_get();
+	scenario = tag_get(SCENARIO_TAG, scenario_index);
 	for (index = 0; index < scenario->structure_bsp_references.count; index++)
 	{
 		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
@@ -981,14 +1183,45 @@ long tag_loaded(
 	return result;
 }
 
+/* port: tag_loaded for a reference that already holds an index: the tag at
+that index is the answer when its group and name are the reference's, and the
+walk over every tag (a string compare each) is only for one that is not.
+The HUD asks for every bitmap it draws, every frame */
+long tag_loaded_near(
+	long group_tag,
+	char const *name,
+	long hint_index)
+{
+	short absolute_index = (short)hint_index;
+
+	if (hint_index != NONE && cache_file_globals.tags_loaded && global_tag_instances &&
+		absolute_index >= 0 && absolute_index < cache_file_globals.tag_header->tag_count)
+	{
+		struct cache_file_tag_instance *tag_instance = &global_tag_instances[absolute_index];
+
+		char const *instance_name = xbox_pointer(tag_instance->name);
+
+		/* (a reference or a tag with no name falls through to tag_loaded) */
+		if (name && instance_name && tag_instance->tag_index == hint_index &&
+			tag_instance->group_tag == group_tag && !_stricmp(name, instance_name))
+		{
+			return hint_index;
+		}
+	}
+
+	return tag_loaded(group_tag, name);
+}
+
 void cache_files_enable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), 0x01600000, PAGE_READWRITE);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READWRITE);
+	/* port: (all of it: a map of a build with a larger one may load next) */
+	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
 #endif
 
 	return;
@@ -999,9 +1232,12 @@ void cache_files_disable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), 0x01600000, PAGE_READONLY);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READONLY);
+	/* port: (all of it: past the map's build's tag cache, nothing is
+	written either) */
+	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
 #endif
 	XPhysicalProtect(
 		xbox_pointer(cache_file_globals.tag_header->vertex_buffers),
@@ -1184,7 +1420,7 @@ boolean cache_file_header_verify(
 	if (header->header_signature != CACHE_FILE_HEADER_SIGNATURE ||
 		header->footer_signature != CACHE_FILE_FOOTER_SIGNATURE ||
 		header->file_length < 0 ||
-		(header->file_length > 0x11600000
+		(header->file_length > HALO2_ELSE(halo2_mode_file_length_limit(header), 0x11600000)
 #ifdef HALO_CUSTOM_EDITION
 			/* port: but a Halo PC map, which is read where it is, every
 			offset in it checked against its file (ce_map_checks.c): it may
@@ -1208,7 +1444,7 @@ boolean cache_file_header_verify(
 	}
 
 	/* port: a Custom Edition map (Halo PC's, version 609: cache_files_windows.c) */
-	if (header->version != 5
+	if (!CACHE_FILE_VERSION_IS_XBOX(header->version)
 #ifdef HALO_CUSTOM_EDITION
 		&& !CACHE_FILE_VERSION_IS_PC(header->version)
 #endif
@@ -1251,15 +1487,33 @@ boolean cache_file_header_verify(
 	to whole sectors still fits, the cache being whole sectors). Checked
 	without overflow: the offset and size are each checked first. A
 	Custom Edition map's goes in a larger tag cache of its own, and is
-	checked further against its file before it is opened: ce_map_checks.c */
+	checked further against its file before it is opened: ce_map_checks.c.
+	An Xbox map's tag cache is its build's (cache_files_build_tag_cache_size):
+	one of a build whose tag cache is larger than this build's (the
+	Japanese release's, on a console; the Asia release's, where the data
+	folder's own maps are another release's) cannot load, and says so */
+	if (CACHE_FILE_VERSION_IS_XBOX(header->version) &&
+		cache_files_build_tag_cache_size(header->build) > cache_files_tag_cache_maximum_size(FALSE))
+	{
+		error(
+			_error_silent,
+			"the map '%s' cannot load: its build (%.32s) needs a %lu KB tag cache, more than this one's %lu KB",
+			scenario_name,
+			header->build,
+			cache_files_build_tag_cache_size(header->build) / 1024,
+			cache_files_tag_cache_maximum_size(FALSE) / 1024);
+
+		return FALSE;
+	}
 	if (header->file_length < (long)sizeof(struct cache_file_header) ||
 		header->tag_data_offset < 0 ||
 		header->tag_data_size < 0 ||
 #ifdef HALO_CUSTOM_EDITION
 		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ?
-			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) : TAG_CACHE_SIZE) ||
+			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) :
+			(long)cache_files_build_tag_cache_size(header->build)) ||
 #else
-		header->tag_data_size > TAG_CACHE_SIZE ||
+		header->tag_data_size > (long)cache_files_build_tag_cache_size(header->build) ||
 #endif
 		header->tag_data_offset > header->file_length - header->tag_data_size)
 	{
@@ -1296,36 +1550,22 @@ boolean cache_file_header_verify(
 	return TRUE;
 }
 
-/* port: the builds of the released maps, by region. Any build here plays
-multiplayer with the others; a map of another build may differ in what
-machines send each other, so its players cannot open the multiplayer menu
-(ui_widget.c, ui_widget_launch_widget). A PAL build's maps are played as the
-NTSC maps are (port/linux/game/pal_tags.c) */
-static struct
-{
-	char const *build;
-	char const *region;
-} const cache_file_builds[] =
-{
-	{ "01.01.14.2342", "PAL" },
-	{ "01.10.12.2276", "NTSC" },
-	{ "01.08.15.1749", "NTSC" },
-};
+/* port: the builds of the released maps, by region (content_map_header.h's
+known builds). Any build of a region plays multiplayer with the others; a
+map of another build may differ in what machines send each other, so its
+players cannot open the multiplayer menu (ui_widget.c,
+ui_widget_launch_widget). A PAL build's maps are played as the NTSC maps are
+(port/linux/game/pal_tags.c) */
 
-/* the region of a build's maps ("PAL" or "NTSC") if it is listed above, else
-NULL; build is a cache file header's (which need not end it) */
+/* the region of a build's maps ("PAL" or "NTSC") if it is a released one's,
+else NULL; build is a cache file header's (which need not end it) */
 char const *cache_files_build_region(
 	char const *build)
 {
-	short index;
+	struct content_map_known_build const *known =
+		content_map_known_build_of(build, sizeof(cache_file_globals.header.build));
 
-	for (index = 0; index < NUMBEROF(cache_file_builds); index++)
-	{
-		if (!csstrncmp(build, cache_file_builds[index].build, sizeof(cache_file_globals.header.build)))
-			return cache_file_builds[index].region;
-	}
-
-	return NULL;
+	return known ? known->region : NULL;
 }
 
 /* the region of the loaded map's build if it plays multiplayer, else NULL;
@@ -1335,6 +1575,14 @@ char const *cache_files_multiplayer_region(
 {
 	csstrncpy(build, cache_file_globals.header.build, 0x20);
 	build[0x1F] = 0;
+	/* port: the Shadowrun prototype's ui.map (build 02.03.22.0274) opens its
+	System Link menus in its own mode, as its maps play there
+	(cache_files_map_plays_multiplayer) */
+	if (shadowrun_mode_active() &&
+		shadowrun_mode_build(cache_file_globals.header.build, sizeof(cache_file_globals.header.build)))
+	{
+		return "NTSC";
+	}
 
 	return cache_files_build_region(cache_file_globals.header.build);
 }
@@ -1372,7 +1620,7 @@ static boolean cache_files_map_xbox_header(
 		{
 			csstrncpy(build, header->build, 0x20);
 			build[0x1F] = 0;
-			result = header->version == 5;
+			result = CACHE_FILE_VERSION_IS_XBOX(header->version);
 		}
 		CloseHandle(file);
 	}
@@ -1408,6 +1656,13 @@ boolean cache_files_map_plays_multiplayer(
 		return TRUE;
 	if (!cache_files_map_xbox_header(map_name, &header, build, &pack))
 		return TRUE;
+	/* port: the Shadowrun prototype's maps (build 02.03.22.0274) in its own
+	mode, whose machines all play its pack's files (shadowrun_mode.c) */
+	if (shadowrun_mode_active() &&
+		shadowrun_mode_build(header.build, sizeof(header.build)))
+	{
+		return TRUE;
+	}
 
 	return cache_files_build_region(header.build) != NULL || pack;
 }
@@ -1466,7 +1721,18 @@ void cache_files_show_multiplayer_unavailable(
 			"Your maps (build %s) aren't supported for multiplayer yet.\n\nAsk in the Chupathingy Discord to get them added.",
 			build);
 	}
-	platform_show_message("Halo: multiplayer unavailable", message);
+	/* port: in Shadowrun mode, its name, and no word of ours on where to ask
+	(its own game has no such message) */
+	if (shadowrun_mode_active())
+	{
+		char *ask = strstr(message, "\n\n");
+
+		if (ask)
+			*ask = 0;
+		platform_show_message("Shadowrun: multiplayer unavailable", message);
+		return;
+	}
+	platform_show_message("Multiplayer unavailable", message);
 
 	return;
 }
@@ -1476,7 +1742,7 @@ map, a Custom Edition, HaloMD or Halo PC map whose file is on Chupathingy
 maps' blacklist (port/linux/src/map_repo_game.c, map_repo_host_refused):
 TRUE with what the host is told in message. The menus ask as a hosted game's
 map is chosen (not split screen's), the dedicated server for every map it
-would play (server/src/server_commands.c, server_map_playable). A map played
+would play (port/linux/host/server_commands.c, server_map_playable). A map played
 alone or in split screen isn't asked about: the player's copy is theirs */
 boolean cache_files_map_host_refused(
 	char const *map_name,
@@ -1516,6 +1782,16 @@ build: two versions of a pack have two. */
 unsigned long cache_files_map_version(
 	char const *map_name)
 {
+#ifdef HALO_HALO2
+	/* (a Halo 2 or Halo 3 mode map: which files it is, and their digest -
+	port/linux/game/halo2_mode.c; a client before it reads nothing of it) */
+	{
+		unsigned long identity = halo2_mode_map_identity(map_name);
+
+		if (identity)
+			return identity;
+	}
+#endif
 	if (mcc_level_name(map_name))
 		return mcc_cache_checksum(map_name);
 #ifdef HALO_MAP_LIST
@@ -1602,7 +1878,7 @@ the host's version (version, the host's fingerprint of it; 0 for any): when
 not, what the player is told, naming the map and its pack by the library of
 known Xbox mod maps (by the host's fingerprint), else by the pack's
 maplist.txt, else by its file's name, and where it goes: the pack's folder,
-maps_<pack> (halo_map_packs.h) */
+assets_halo/<pack> (halo_map_packs.h, game_assets.h) */
 static boolean cache_files_map_pack_present(
 	char const *map_name,
 	unsigned long version,
@@ -1611,10 +1887,12 @@ static boolean cache_files_map_pack_present(
 {
 	void platform_log(char const *format, ...);
 	char file[64], pack[MAP_PACK_ID_LENGTH + 1], name[96], title[96], path[256];
+	char folder[GAME_ASSETS_NAME_LENGTH + 1];
 	unsigned long mine;
 
 	map_family_parse(map_name, file, sizeof(file));
 	map_family_pack_id(map_name, pack, sizeof(pack));
+	game_assets_pack_shown(pack, folder, sizeof(folder));
 	mine = map_pack_fingerprint(pack, file);
 	if (mine && (!version || mine == version))
 	{
@@ -1629,7 +1907,7 @@ static boolean cache_files_map_pack_present(
 			(handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL)) != INVALID_HANDLE_VALUE)
 		{
 			verified = ReadFile(handle, &header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header) &&
-				cache_file_header_verify(&header, path, FALSE) && header.version == 5;
+				cache_file_header_verify(&header, path, FALSE) && CACHE_FILE_VERSION_IS_XBOX(header.version);
 			CloseHandle(handle);
 		}
 		if (verified)
@@ -1639,22 +1917,22 @@ static boolean cache_files_map_pack_present(
 			return TRUE;
 		}
 		platform_log("map damaged: %s's header does not verify", path);
-		snprintf(message, (size_t)size, "Can't load %.63s from maps_%s: the map file is damaged or not this game's",
-			file, pack);
+		snprintf(message, (size_t)size, "Can't load %.63s from %s: the map file is damaged or not this game's",
+			file, folder);
 		return FALSE;
 	}
 	map_pack_names(pack, file, version, name, sizeof(name), title, sizeof(title));
 	if (!mine)
 	{
 		platform_log("map missing: %s (maps_%s), the host's %08lx", map_name, pack, version);
-		snprintf(message, (size_t)size, "This game uses %.63s's %.63s (%.63s.map in maps_%s). Install it in maps_%s "
-			"and join again.", title, name, file, pack, pack);
+		snprintf(message, (size_t)size, "This game uses %.63s's %.63s (%.63s.map in %s). Install it in %s "
+			"and join again.", title, name, file, folder, folder);
 	}
 	else
 	{
 		platform_log("map version: %s is %08lx here, %08lx on the host", map_name, mine, version);
-		snprintf(message, (size_t)size, "This game uses %.63s's %.63s, and your maps_%s\\%.63s.map is another "
-			"version. Install the host's in maps_%s and join again.", title, name, pack, file, pack);
+		snprintf(message, (size_t)size, "This game uses %.63s's %.63s, and your %s/%.63s.map is another "
+			"version. Install the host's in %s and join again.", title, name, folder, file, folder);
 	}
 	return FALSE;
 }
@@ -1691,7 +1969,12 @@ boolean cache_files_map_present(
 		return TRUE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_require(map_name, version);
-	family = map_family_parse(map_name, file, sizeof(file));
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
+	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
 	/* (a pack's Xbox map: its maps_<pack> folder's file, of the host's
 	fingerprint when the host says which) */
 #ifdef HALO_MAP_LIST
@@ -1772,7 +2055,7 @@ boolean cache_files_map_present(
 			else
 				snprintf(message, sizeof(message),
 					"Your %s map %.63s is another version than the host's. Copy the host's %.63s.map into %s.",
-					map_family_badge(family), file, file, map_family_folder(family));
+					map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (the host's version may be downloaded beside it, named for its
 			hash: port/linux/src/map_download.c) */
@@ -1806,7 +2089,7 @@ boolean cache_files_map_present(
 		else
 		{
 			snprintf(message, sizeof(message), "You don't have the %s map %.63s. If you have it, copy %.63s.map into %s.",
-				map_family_badge(family), file, file, map_family_folder(family));
+				map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (a Custom Edition map the player may download: Online Games
 			offers it in place of this error once the main menu is back, and
@@ -1829,7 +2112,7 @@ boolean cache_files_map_present(
 		if (family != _map_family_xbox)
 		{
 			snprintf(message, sizeof(message), "The map %.63s is a %s map, which this build doesn't play.", file,
-				map_family_badge(family));
+				map_family_kind(family));
 		}
 		else
 		{
@@ -1914,7 +2197,12 @@ boolean cache_files_map_installed(
 		return FALSE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_available(map_name);
-	family = map_family_parse(map_name, file, sizeof(file));
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
+	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
 #ifdef HALO_MAP_LIST
 	if (family == _map_family_pack)
 	{
@@ -2021,9 +2309,20 @@ long scenario_tags_load(
 	char const *stripped_scenario_name;
 	void *tag_cache_base_address;
 	boolean read_complete;
+#ifdef HALO_CUSTOM_EDITION
+	boolean halo_pc_verified;
+#endif
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* (Shadowrun mode: Forge's hook and the import before the units' own tags) */
+	boolean shadowrun_tags_first = FALSE;
+#endif
 
 	stripped_scenario_name = tag_name_strip_path(scenario_name);
 	result = NONE;
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+	/* (none kept until an Xbox map's tags are read) */
+	cache_file_swap_part.map_name[0] = 0;
+#endif
 	/* port: the map being loaded, by its name (cache_file_loaded_map_name) */
 	csstrncpy(cache_file_loaded_name, stripped_scenario_name, sizeof(cache_file_loaded_name) - 1);
 	cache_file_loaded_name[sizeof(cache_file_loaded_name) - 1] = 0;
@@ -2056,6 +2355,10 @@ long scenario_tags_load(
 					return NONE;
 				}
 			}
+			/* port: the renderer's, as on the Xbox path below, so it makes
+			this map's shaders during its loading screen */
+			if (cache_file_map_loaded_hook)
+				cache_file_map_loaded_hook(cache_file_globals.header.name);
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
 		else
@@ -2069,12 +2372,17 @@ long scenario_tags_load(
 	{
 		tag_cache_base_address = physical_memory_get_tag_cache_base_address();
 #ifdef HALO_CUSTOM_EDITION
-		/* port: a Custom Edition map's tags, in their own tag cache */
-		cache_file_is_ce = CACHE_FILE_VERSION_IS_PC(cache_file_globals.header.version);
+		/* port: what kind of map it is, decided once here, for everything
+		that plays one kind its own way to read (port/linux/game/map_kind.c);
+		a Custom Edition map's tags, in their own tag cache */
+		halo_pc_verified = CACHE_FILE_VERSION_IS_PC(cache_file_globals.header.version) &&
+			cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE);
+		map_kind_open(&cache_file_globals.header, cache_file_globals.header.version, stripped_scenario_name,
+			halo_pc_verified);
 		/* port: on Chimera's list of maps made for Halo PC's look, or not
 		(port/linux/game/ce_gearbox_maps.c): found once its tags are read */
 		ce_gearbox_maps_clear();
-		if (cache_file_is_ce && cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
+		if (halo_pc_verified)
 		{
 			struct cache_file_ce_tag_header *ce_header;
 			unsigned long ce_tags_tail;
@@ -2268,7 +2576,7 @@ long scenario_tags_load(
 				if (!tags_valid)
 				{
 					error(_error_silent, "%s map %s: its tags are not %s layout; the map is not loaded",
-						cache_file_globals.header.version == CACHE_FILE_RETAIL_VERSION ? "HaloMD" : "Custom Edition", scenario_name,
+						map_kind_is(MAP_KIND_HALOMD) ? "HaloMD" : "Custom Edition", scenario_name,
 						opensauce_map_active() ? "OpenSauce's" : "Halo PC's");
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
 					if (platform_ce_alias)
@@ -2387,6 +2695,7 @@ long scenario_tags_load(
 					scenario_tags_unload();
 					return NONE;
 				}
+				cache_file_ce_own_tags = ce_header->tag_count;
 			}
 			/* port: the pause menu's rows, as a stock map's get them
 			(port/linux/game/menu_tags.c: Halo PC's CHANGE SETTINGS and GAME
@@ -2406,22 +2715,77 @@ long scenario_tags_load(
 #endif
 			return ce_header->scenario_tag_index;
 		}
+#else
+		/* port: what kind of map it is (port/linux/game/map_kind.c) */
+		map_kind_open(&cache_file_globals.header, cache_file_globals.header.version, stripped_scenario_name, FALSE);
 #endif
 		if (cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
-			csmemset(tag_cache_base_address, 0xCD, 0x01600000);
-			cache_file_read(
-				NONE,
-				cache_file_globals.header.tag_data_offset,
-				cache_file_globals.header.tag_data_size,
-				tag_cache_base_address,
-				&read_complete,
-				TRUE);
-			while (!read_complete)
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			struct map_swap_cache_part const *swap_part;
+			boolean swapped_copy = FALSE;
+			unsigned long swap_start = system_milliseconds();
+#endif
+
+#ifdef ARK_DIRECT_LEVELS
+			/* port: a Halo 2 mode or Project Ark level, made into the tag cache
+			from the player's own map as it loads - no level file, nothing
+			read from a cache file (port/linux/game/ark_mode.c) */
+			extern boolean cache_file_open_is_direct(void);
+			extern void cache_file_open_direct_header_set(struct cache_file_header const *header);
+
+			if (cache_file_open_is_direct())
 			{
-				SwitchToThread();
+				char why[192];
+
+				csmemset(tag_cache_base_address, 0xCD, TAG_CACHE_SIZE);
+				if (!ark_direct_make(stripped_scenario_name, tag_cache_base_address, (unsigned long)TAG_CACHE_SIZE,
+					&cache_file_globals.header, why, sizeof(why)))
+				{
+					error(_error_silent, "the level '%s' could not be made: %s", scenario_name, why);
+					cache_file_close();
+
+					return NONE;
+				}
+				cache_file_open_direct_header_set(&cache_file_globals.header);
+				read_complete = TRUE;
 			}
-			CACHE_FILE_READ_SEEN();
+			else
+#endif
+			{
+			/* port: (as much as the map's build's tag cache is) */
+			csmemset(tag_cache_base_address, 0xCD, cache_file_tag_cache_size());
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			/* port: the tags as an earlier load swapped them, when the console
+			kept them (map_swap_cache.h): read in place of the map's, and not
+			swapped again */
+			cache_file_swap_part_begin(stripped_scenario_name);
+			swap_part = cache_file_swap_part_get(MAP_SWAP_CACHE_TAGS,
+				(unsigned long)cache_file_globals.header.tag_data_offset,
+				(unsigned long)cache_file_globals.header.tag_data_size,
+				XBOX_ADDRESS(tag_cache_base_address));
+			swapped_copy = swap_part && map_swap_cache_read(swap_part, tag_cache_base_address, NULL);
+			if (swapped_copy)
+			{
+				read_complete = TRUE;
+			}
+			else
+#endif
+			{
+				cache_file_read(
+					NONE,
+					cache_file_globals.header.tag_data_offset,
+					cache_file_globals.header.tag_data_size,
+					tag_cache_base_address,
+					&read_complete,
+					TRUE);
+				while (!read_complete)
+				{
+					SwitchToThread();
+				}
+				CACHE_FILE_READ_SEEN();
+			}
+			}
 
 			/* port: tags that did not all read, or whose header cannot be
 			trusted, are not loaded: the map is refused, as one whose header
@@ -2433,8 +2797,28 @@ long scenario_tags_load(
 
 				return NONE;
 			}
+#ifdef HALO_HALO2
+			/* port: a Halo 2 mode level's tags made after the level's own
+			(its header says which), before any is checked */
+			{
+				unsigned long made_size = (unsigned long)cache_file_globals.header.tag_data_size;
+
+				if (!halo2_mode_tags_made(&cache_file_globals.header, tag_cache_base_address, &made_size,
+					(unsigned long)TAG_CACHE_SIZE, stripped_scenario_name))
+				{
+					error(_error_silent, "the Halo 2 level '%s': its tags made at load could not be made", scenario_name);
+					cache_file_close();
+
+					return NONE;
+				}
+				cache_file_globals.header.tag_data_size = (long)made_size;
+			}
+#endif
 #ifdef HALO_BIG_ENDIAN
 			/* port: the tag header and index in the console's byte order */
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			if (!swapped_copy)
+#endif
 			cache_file_tags_byte_swap(
 				tag_cache_base_address,
 				XBOX_ADDRESS(tag_cache_base_address),
@@ -2454,10 +2838,21 @@ long scenario_tags_load(
 			(port/console/game/tag_byte_swap.c, which checks every block it
 			follows against what was read), before the schema check reads
 			their counts */
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			if (!swapped_copy)
+#endif
 			tag_byte_swap_tags(
 				tag_cache_base_address,
 				XBOX_ADDRESS(tag_cache_base_address),
 				cache_file_globals.header.tag_data_size);
+#endif
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			/* (and kept for the next load, as swapped, before anything
+			else writes in them) */
+			if (!swapped_copy && swap_part && tag_byte_swap_last_complete())
+			{
+				map_swap_cache_write(swap_part, tag_cache_base_address, system_milliseconds() - swap_start);
+			}
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 			/* port: Stubbs the Zombie's tags in Halo's layouts, in Stubbs
@@ -2473,9 +2868,10 @@ long scenario_tags_load(
 			anything reads it (port/linux/game/tag_validate.c): a map whose
 			tags' pointers cannot be trusted is refused; what can be
 			corrected is */
-			if (!tag_validate_tags(
+			HALO2_HOOK_TOOL_MAXIMUMS(&cache_file_globals.header) if (!tag_validate_tags_in(
 				tag_cache_base_address,
-				cache_file_globals.header.tag_data_size,
+				HALO2_ELSE(halo2_mode_tags_check_size(cache_file_globals.header.tag_data_size), cache_file_globals.header.tag_data_size),
+				cache_file_tag_cache_size(),
 				cache_file_globals.header.file_length,
 				scenario_name))
 			{
@@ -2485,7 +2881,7 @@ long scenario_tags_load(
 			}
 #endif
 
-			cache_file_globals.tag_header = tag_cache_base_address;
+			cache_file_globals.tag_header = tag_cache_base_address; HALO2(halo2_mode_tags_checked(cache_file_globals.header.tag_data_size);)
 			match_vassert(
 				"c:\\halo\\SOURCE\\cache\\cache_files.c",
 				0x94,
@@ -2493,10 +2889,18 @@ long scenario_tags_load(
 				csprintf(
 					temporary,
 					"signature is '%c%c%c%c', should be '%c%c%c%c'",
+#ifdef HALO_BIG_ENDIAN
+					/* port: the letters by value, whatever the byte order */
+					(char)(cache_file_globals.tag_header->signature >> 24),
+					(char)(cache_file_globals.tag_header->signature >> 16),
+					(char)(cache_file_globals.tag_header->signature >> 8),
+					(char)cache_file_globals.tag_header->signature,
+#else
 					((char *)&cache_file_globals.tag_header->signature)[3],
 					((char *)&cache_file_globals.tag_header->signature)[2],
 					((char *)&cache_file_globals.tag_header->signature)[1],
 					((char *)&cache_file_globals.tag_header->signature)[0],
+#endif
 					't',
 					'a',
 					'g',
@@ -2515,6 +2919,23 @@ long scenario_tags_load(
 			/* The two powerups' authored render spheres can be smaller than
 			 * their rigid meshes. Derive their bounds while tags are writable. */
 			models_fix_powerup_render_bounds();
+#ifndef HALO_CONSOLE_NO_FORGE
+			/* port: in Shadowrun mode, Forge's load hook and then the Shadowrun
+			import come first, before any unit adds tags of its own (the menus',
+			the high-res HUD's, mods'): the tags brought in then have the same
+			indices on every machine (the Xbox's too), as a network game names
+			tags by index. Forge's hook lets the last map's brought-in tags go,
+			so it runs before the import. Outside the mode the order is as it
+			was: both last (below) */
+			shadowrun_tags_first = shadowrun_content_tags_first();
+			if (shadowrun_tags_first)
+			{
+				extern void forge_ai_tags_loaded(char const *scenario_name);
+
+				forge_ai_tags_loaded(scenario_name);
+				shadowrun_content_tags_loaded(scenario_name);
+			}
+#endif
 			/* port: the menus' tags, added to the map's (port/linux/game/menu_tags.c) */
 			{
 				extern void menu_tags_loaded(char const *map_name);
@@ -2560,13 +2981,27 @@ long scenario_tags_load(
 			}
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
-			/* port: Forge's AI characters on a multiplayer map, brought in from
-			the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+			if (!shadowrun_tags_first)
 			{
-				extern void forge_ai_tags_loaded(char const *scenario_name);
+				/* port: Forge's AI characters on a multiplayer map, brought in from
+				the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+				{
+					extern void forge_ai_tags_loaded(char const *scenario_name);
 
-				forge_ai_tags_loaded(scenario_name);
+					forge_ai_tags_loaded(scenario_name);
+				}
+				/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
+				brought in as Forge's are (port/linux/game/shadowrun_content.c) */
+				shadowrun_content_tags_loaded(scenario_name);
 			}
+			/* port: the check of the map as it is played (HALO_SHADOWRUN_DUMP;
+			nothing outside Shadowrun mode) */
+			shadowrun_content_tags_dump(scenario_name);
+#endif
+#ifdef HALO_HALO2
+			/* port: a Halo 2 mode level's sounds and bitmaps' sources
+			(port/linux/game/halo2_mode.c) */
+			halo2_mode_level_loaded(stripped_scenario_name, cache_file_globals.tag_header->scenario_tag_index);
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
@@ -2605,7 +3040,7 @@ boolean scenario_structure_bsp_load(
 #ifdef HALO_CUSTOM_EDITION
 		/* (a Custom Edition map's bsps are in its own tag cache, checked
 		against its file before it was opened: ce_map_checks.c) */
-		!cache_file_is_ce &&
+		!map_kind_is(MAP_KIND_HALO_PC) &&
 #endif
 		(cache_file_globals.header.tag_data_size < 0 ||
 		cache_file_globals.header.tag_data_size > TAG_CACHE_SIZE ||
@@ -2618,7 +3053,7 @@ boolean scenario_structure_bsp_load(
 	conversions of its tags as they loaded wrote in place, and one whose
 	block lay over the reference could have moved the BSP's read to bytes,
 	or memory, that nothing checked */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		extern boolean ce_map_bsp_reference_checked(void const *reference);
 
@@ -2635,36 +3070,77 @@ boolean scenario_structure_bsp_load(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: (not a Custom Edition map's: its tags are in a tag cache of their
 	own, and may be more than the Xbox's holds) */
-	if (!cache_file_is_ce)
+	if (!map_kind_is(MAP_KIND_HALO_PC))
+#endif
+#ifdef HALO_HALO2
+	/* port: (a Halo 2 mode level's tags may be more than the Xbox's 22 MB:
+	the rest of its tag cache, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_active())
+	{
+		/* (all but the BSP's own bytes, which its read fills: a Halo 3 mode
+		level made from an MCC map has its BSP made there already, in place,
+		and its read leaves it as it lies - cleared, it read as 0xCD and the
+		level was refused as a damaged structure BSP) */
+		byte *clear = tag_cache_base_address + cache_file_globals.header.tag_data_size;
+		byte *clear_end = tag_cache_base_address + TAG_CACHE_SIZE;
+		byte *bsp = xbox_pointer(reference->base_address);
+		byte *bsp_end = bsp + reference->file_size;
+
+		if (bsp >= clear && bsp_end <= clear_end && bsp_end > bsp)
+		{
+			csmemset(clear, 0xCD, (unsigned long)(bsp - clear));
+			csmemset(bsp_end, 0xCD, (unsigned long)(clear_end - bsp_end));
+		}
+		else
+			csmemset(clear, 0xCD, (unsigned long)(clear_end - clear));
+	}
+	else
 #endif
 	csmemset(
 		tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS,
 		0xCD,
-		0x01600000 - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
+		cache_file_tag_cache_size() - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
 	{
 		boolean read_complete;
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+		/* port: the BSP as an earlier load swapped it, when the console kept
+		it (map_swap_cache.h): read in place of the map's, and not swapped
+		again */
+		struct map_swap_cache_part const *swap_part = cache_file_swap_part_get(MAP_SWAP_CACHE_STRUCTURE_BSP,
+			(unsigned long)reference->file_offset, (unsigned long)reference->file_size, reference->base_address);
+		unsigned long swap_start = system_milliseconds();
+		boolean swapped_copy = swap_part &&
+			map_swap_cache_read(swap_part, xbox_pointer(reference->base_address), cache_file_swap_read_idle);
 
-		cache_file_read(
-			NONE,
-			reference->file_offset,
-			reference->file_size,
-			xbox_pointer(reference->base_address),
-			&read_complete,
-			TRUE);
-		while (!read_complete)
+		if (swapped_copy)
 		{
-			SwitchToThread();
-			if (system_milliseconds() - sound_render_time() > 33)
-			{
-				sound_idle();
-			}
+			read_complete = TRUE;
 		}
-		CACHE_FILE_READ_SEEN();
+		else
+#endif
+		{
+			cache_file_read(
+				NONE,
+				reference->file_offset,
+				reference->file_size,
+				xbox_pointer(reference->base_address),
+				&read_complete,
+				TRUE);
+			while (!read_complete)
+			{
+				SwitchToThread();
+				if (system_milliseconds() - sound_render_time() > 33)
+				{
+					sound_idle();
+				}
+			}
+			CACHE_FILE_READ_SEEN();
+		}
 
 #ifdef HALO_CUSTOM_EDITION
 		/* port: a Custom Edition map's, only the one checked (the file
 		changed since: port/linux/game/ce_map_checks.c) */
-		if (cache_file_is_ce && read_complete == TRUE &&
+		if (map_kind_is(MAP_KIND_HALO_PC) && read_complete == TRUE &&
 			!ce_map_loaded_bsp_unchanged(reference, xbox_pointer(reference->base_address),
 				(unsigned long)reference->file_size))
 		{
@@ -2678,7 +3154,11 @@ boolean scenario_structure_bsp_load(
 		structure_bsp_header = xbox_pointer(reference->base_address);
 #ifdef HALO_BIG_ENDIAN
 		/* port: its header and buffers in the console's byte order */
-		if (read_complete == TRUE)
+		if (read_complete == TRUE
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+			&& !swapped_copy
+#endif
+			)
 		{
 			if (cache_file_structure_bsp_byte_swap(
 				structure_bsp_header,
@@ -2690,12 +3170,19 @@ boolean scenario_structure_bsp_load(
 					structure_bsp_header->base_address,
 					reference->base_address,
 					reference->file_size);
+#ifdef HALO_CONSOLE_MAP_SWAP_CACHE
+				/* (and kept for the next load, as swapped) */
+				if (swap_part && tag_byte_swap_last_complete())
+				{
+					map_swap_cache_write(swap_part, structure_bsp_header, system_milliseconds() - swap_start);
+				}
+#endif
 			}
 		}
 #endif
 		if (read_complete != TRUE ||
 #ifdef HALO_CUSTOM_EDITION
-			(!cache_file_is_ce && (
+			(!map_kind_is(MAP_KIND_HALO_PC) && (
 #endif
 			structure_bsp_header->signature != CACHE_FILE_STRUCTURE_BSP_HEADER_SIGNATURE ||
 			!cache_file_region_contains(
@@ -2743,7 +3230,7 @@ boolean scenario_structure_bsp_load(
 	/* (a Custom Edition map's clusters' predicted resources repaired first,
 	as its tags' were before they were checked: port/linux/game/ce_repairs.c,
 	which reads only what was checked before the map was opened) */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		extern void ce_repairs_bsp_loaded(struct structure_bsp *structure);
 
@@ -2772,7 +3259,7 @@ boolean scenario_structure_bsp_load(
 	/* port: a Custom Edition or HaloMD map's BSP: its vertices compressed,
 	as the Xbox's are (port/linux/game/ce_bsp.c; its clusters' predicted
 	resources were repaired before it was checked, above) */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		extern void ce_bsp_loaded(struct structure_bsp *structure);
 
@@ -2808,7 +3295,7 @@ void scenario_structure_bsp_unload(
 
 	structure_bsp_header_deregister_vertex_buffers(cache_file_globals.structure_bsp_header);
 #ifdef HALO_CUSTOM_EDITION
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 	{
 		extern void ce_bsp_unloaded(void);
 
@@ -2831,15 +3318,52 @@ void scenario_structure_bsp_unload(
 }
 
 /* (the name in parentheses: on the consoles it is also the inline form's
-macro, tag_groups.h) */
+macro, tag_groups.h; port: never inlined, so that the caller it logs for an
+empty tag reference is the real one, with link-time optimization too) */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 void *(tag_get)(
 	long group_tag,
 	long tag_index)
 {
 	char expected_group[16];
-	char returned_group[16];
+	char returned_group[16]; HALO2({ boolean h2_rules_level(void); void *tag_empty_data(void); struct cache_file_tag_instance const *h2_instance; static int h2_logged; if (h2_rules_level() && cache_file_globals.tags_loaded && ((short)tag_index < 0 || (short)tag_index >= cache_file_globals.tag_header->tag_count || !(h2_instance = cache_get_tag_instance(tag_index))->base_address || (h2_instance->group_tag != group_tag && h2_instance->parent_group_tags[0] != group_tag && h2_instance->parent_group_tags[1] != group_tag))) { if (h2_logged++ < 8) error(_error_silent, "tag_get: %08lx is no %.4s tag on this Halo 2 level: the empty data", (unsigned long)tag_index, (char const *)&group_tag); return tag_empty_data(); } })
+	struct cache_file_tag_instance *tag_instance;
 
-	struct cache_file_tag_instance *tag_instance = cache_get_tag_instance(tag_index);
+	/* port: a reference that names no tag (NONE, an empty tag reference)
+	read as a tag: which group was asked for and where from, once for each
+	group and caller in a map, in a release build too (its asserts below say
+	neither), so a player's log says which reader it was (debug.txt's
+	reference address places the address in the build) */
+	if ((short)tag_index < 0 && cache_file_globals.tags_loaded)
+	{
+		static struct
+		{
+			long group_tag;
+			void *caller;
+		} logged[16];
+		static unsigned long logged_map;
+		void *caller = __builtin_return_address(0);
+		short index;
+
+		if (logged_map != tag_get_empty_references_map)
+		{
+			logged_map = tag_get_empty_references_map;
+			csmemset(logged, 0, sizeof(logged));
+		}
+		for (index = 0; index < NUMBEROF(logged) && logged[index].caller &&
+			(logged[index].group_tag != group_tag || logged[index].caller != caller); index++)
+			;
+		if (index < NUMBEROF(logged) && !logged[index].caller)
+		{
+			logged[index].group_tag = group_tag;
+			logged[index].caller = caller;
+			error(_error_silent, "tag_get: an empty '%s' tag reference (%08lx) asked from %p",
+				tag_to_string(group_tag, expected_group), (unsigned long)tag_index, caller);
+		}
+	}
+	tag_instance = cache_get_tag_instance(tag_index);
 	match_vassert(
 		"c:\\halo\\SOURCE\\cache\\cache_files.c",
 		298,
@@ -2935,3 +3459,17 @@ unsigned long tag_get_group_tag(
 {
 	return cache_get_tag_instance(tag_index)->group_tag;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode) the loaded tag header's vertex and index buffers from
+first, count of them, registered again: a Halo 3 mission's part's models'
+buffers, written over the part's before (Project Ark's h3_level_parts.inc) */
+void halo_tags_header_register_buffers_in(struct cache_file_tag_header *header, long first, long count);
+
+void halo_tags_header_register_buffers(
+	long first,
+	long count)
+{
+	halo_tags_header_register_buffers_in(cache_file_globals.tag_header, first, count);
+}
+#endif

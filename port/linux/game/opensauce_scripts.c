@@ -783,8 +783,10 @@ static boolean opensauce_unit_integer(
 		}
 		return TRUE;
 	}
-	/* (bytes read unsigned, as OpenSauce reads them) */
-	*value = byte_field ? (long)(unsigned char)*byte_field : (long)*short_field;
+	/* (bytes and shorts read unsigned, as OpenSauce reads them:
+	UpdateTypeHolderFromPtrToData; a unit on foot has seat 65535, not -1,
+	and SPV3's scripts test for that) */
+	*value = byte_field ? (long)(unsigned char)*byte_field : (long)(unsigned short)*short_field;
 	return TRUE;
 }
 
@@ -914,6 +916,9 @@ static boolean opensauce_script_data(
 		char const *data_name = opensauce_string_argument(arguments[1]);
 		real *field = NULL;
 
+		/* (OpenSauce's own three, its g_weapon_real_fields, and no more: a
+		name it doesn't know, such as "illumination", which some maps'
+		scripts ask for, gets -1 and sets nothing, as it does there. #2134) */
 		if (weapon)
 		{
 			if (!strcmp(data_name, "heat"))
@@ -996,15 +1001,6 @@ static boolean opensauce_script_data(
 			else if (field && opensauce_real_settable(arguments[2]) && opensauce_script_may_set(FALSE))
 				*field = opensauce_real_argument(arguments[2]);
 		}
-	}
-	else if (!strcmp(name, "player_data_get_object"))
-	{
-		struct player_datum *player = opensauce_player_at((short)arguments[0]);
-		char const *data_name = opensauce_string_argument(arguments[1]);
-
-		*value = NONE;
-		if (player && player->unit_index != NONE && !strcmp(data_name, "slave_unit"))
-			*value = player->unit_index;
 	}
 	else if (!strcmp(name, "player_data_set_real"))
 	{
@@ -1445,7 +1441,11 @@ static long opensauce_player_integer(
 	return NONE;
 }
 
-/* a player's object by OpenSauce's name (only while it has a unit) */
+/* a player's object by OpenSauce's name (its
+scripting_player_data_get_object_by_name; only while it has a unit). Halo
+PC's target_player is the player's slayer target, the Xbox's
+multiplayer_special in a slayer game (another game type keeps something else
+there: none); its answer is that player's unit */
 static long opensauce_player_object(
 	struct player_datum const *player,
 	char const *name)
@@ -1458,8 +1458,18 @@ static long opensauce_player_object(
 		return player->unit_index;
 	if (!strcmp(name, "last_slave_unit"))
 		return player->dead_unit_index;
-	/* (target_player is Halo PC's slayer target, which this game's players
-	don't keep: none) */
+	if (!strcmp(name, "target_player"))
+	{
+		struct player_datum *target;
+
+		if (!game_engine_running() || game_engine_get_variant()->game_engine_index != game_engine_slayer ||
+			player->multiplayer_special == NONE)
+		{
+			return NONE;
+		}
+		target = datum_try_and_get(player_data, player->multiplayer_special);
+		return target ? target->unit_index : NONE;
+	}
 	return NONE;
 }
 
@@ -1516,7 +1526,7 @@ static boolean opensauce_script_more(
 		*value = game_connection() == _game_connection_network_server;
 	else if (!strcmp(name, "machine_is_dedi"))
 	{
-		/* (the dedicated server: server/src/dedicated.c, in the builds with
+		/* (the dedicated server: port/linux/host/dedicated.c, in the builds with
 		the game list, as every server build is) */
 #ifdef HALO_GAME_BROWSER
 		boolean dedicated_server_active(void);
@@ -1600,6 +1610,12 @@ static boolean opensauce_script_more(
 
 		*value = player ? opensauce_player_integer(player, opensauce_player_index_at((short)arguments[0]),
 			opensauce_string_argument(arguments[1]), FALSE) : NONE;
+	}
+	else if (!strcmp(name, "player_data_get_object"))
+	{
+		struct player_datum *player = opensauce_player_at((short)arguments[0]);
+
+		*value = player ? opensauce_player_object(player, opensauce_string_argument(arguments[1])) : NONE;
 	}
 	else if (!strcmp(name, "player_team_data_get_integer"))
 	{
@@ -1783,7 +1799,7 @@ static boolean opensauce_script_more(
 			opensauce_string_argument(arguments[2]), opensauce_string_argument(arguments[3]), &readonly) : NULL;
 
 		if (!set)
-			*value = field ? *field : NONE;
+			*value = field ? (long)(unsigned short)*field : NONE;
 		else if (field && !readonly)
 			*field = (short)arguments[4];
 	}

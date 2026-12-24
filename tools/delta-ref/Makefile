@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The Delta reference client. `make` builds delta_ref.o and runs the tests;
-# a port compiles delta_ref.c into its own build instead. Build output goes in
+# The Delta reference client. `make` builds delta_ref.o and delta_layout.o and
+# runs the tests; a port compiles delta_ref.c (and delta_layout.c) into its own
+# build instead. Build output goes in
 # BUILD (a folder of your choosing; build/ here by default).
 
 CC ?= cc

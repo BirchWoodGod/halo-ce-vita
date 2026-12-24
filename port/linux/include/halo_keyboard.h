@@ -51,6 +51,23 @@ enum halo_keyboard_action
 	moves at half speed, as a stick pushed halfway does (with no key, the
 	keyboard runs, as retail) */
 	HALO_KEYBOARD_WALK,
+#ifdef HALO_HALO2
+	/* Halo 2 and Halo 3 modes' own actions, none of them Halo's: config.toml's
+	[controls_halo2] and [controls_halo3] name their keys, and the mode gives
+	them to the game's controls in one place (halo2_mode.c's
+	halo2_mode_controls_keyboard). The left hand's weapon: held over a weapon
+	it takes it, pressed it drops the one held (it never switches weapons, as
+	the switch weapon key held does); the left weapon's trigger, in place of
+	the grenade key's while two weapons are held (with no key, the grenade
+	key's, as before); Halo 3's equipment, with the flashlight key's; the left
+	weapon's reload, which when it has a key leaves the reload key the right
+	weapon's alone while two are held (with no key, the reload key reloads
+	both, as before) */
+	HALO_KEYBOARD_DUAL_WIELD,
+	HALO_KEYBOARD_FIRE_LEFT,
+	HALO_KEYBOARD_EQUIPMENT,
+	HALO_KEYBOARD_RELOAD_LEFT,
+#endif
 	NUMBER_OF_HALO_KEYBOARD_ACTIONS
 };
 
@@ -58,6 +75,19 @@ enum halo_keyboard_action
 (a bit for each halo_keyboard_action): theirs is the first's; none while a
 menu or the console is up */
 unsigned long halo_keyboard_actions(short controller_index);
+
+/* the number keys (1 to 9) down while the game has the keyboard, as the
+actions are, bit 0 for 1: whatever they are bound to (the Shadowrun
+mode's item slots read 1 and 2, shadowrun_buy_menu.c) */
+unsigned long halo_keyboard_number_keys(void);
+
+/* the keys an in-game menu of the port's reads while the game has the
+keyboard, whatever they are bound to (the Shadowrun mode's buy menu,
+shadowrun_buy_menu.c): B, its open and close key, and the menus' back keys,
+Escape and Backspace (Escape is also the pause key's) */
+#define HALO_KEYBOARD_GAME_MENU_B 0x1UL
+#define HALO_KEYBOARD_GAME_MENU_BACK 0x2UL
+unsigned long halo_keyboard_game_menu_keys(void);
 
 /* the letter keys (A to Z) down while the menus have the keyboard, bit 0
 for A to bit 25 for Z: none while the console, text chat, the Guide or a
@@ -72,6 +102,11 @@ controller's buttons (the keyboard or mouse used last, unless
 input.keyboard_prompts is false: platform_prompt_scheme), and the key of an action as the menus name it ("E", "Space", "Mouse
 Left"): 0 for one with none (xinput_sdl.c) */
 int halo_keyboard_prompts(void);
+#ifdef HALO_HALO2
+/* (Halo 2 and Halo 3 modes) the same for one player of a split screen game:
+the first player's by his own devices, the others' never the keys */
+int halo_keyboard_prompts_player(int local_player_index);
+#endif
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size);
 
 /* Forge's monitor's keys (port/linux/game/forge.c): config.toml's

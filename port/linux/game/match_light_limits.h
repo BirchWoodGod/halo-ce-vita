@@ -14,7 +14,7 @@ original Xbox's GPU). The retail game also stopped the flashlight itself
 (its toggle, its battery, its effect: unit_update), which is simulation; a
 console in a game with a PC, another console or an OpenCE player keeps the
 flashlight's simulation as every other machine runs it, and only its beam
-goes undrawn. Compiled alone by tools/test_console_light_limits.py.
+goes undrawn.
 */
 
 #ifndef __MATCH_LIGHT_LIMITS_H

@@ -241,7 +241,7 @@ void light_volume_render(
 			real brightness;
 			real parallel_factor;
 
-			object_get_marker_by_name(object_index, definition->attachment_marker, &marker, 1);
+			object_get_marker_by_name(object_index, definition->attachment_marker, &marker, 1); HALO2(extern boolean h2_scripts_level(void); if (h2_scripts_level_fast() && marker.matrix.scale > 0.f && marker.matrix.scale < 0.999f) { light_volume_globals.frame_storage = *frame; light_volume_globals.frame_storage.offset_from_marker *= marker.matrix.scale; light_volume_globals.frame_storage.length *= marker.matrix.scale; light_volume_globals.frame_storage.radius_hither *= marker.matrix.scale; light_volume_globals.frame_storage.radius_yon *= marker.matrix.scale; frame = &light_volume_globals.frame_storage; })
 			brightness = 1.f;
 			vector_from_points3d(&render.camera.position, &marker.matrix.position, &eye_to_marker_vector);
 			parallel_factor = ABS(dot_product3d(&render.camera.forward, &marker.matrix.forward));

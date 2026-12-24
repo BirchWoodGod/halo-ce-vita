@@ -5,10 +5,6 @@ union real_point3d;
 union real_vector3d;
 struct collision_model_instance;
 enum { PLASMA_COLLISION_RAYS = 1536, PLASMA_COLLISION_WORDS = PLASMA_COLLISION_RAYS / 32 };
-void plasma_collision_begin(unsigned long flags, union real_point3d const *point, long ignore);
-float plasma_collision_depth(unsigned long flags, union real_point3d const *point,
-	union real_vector3d const *vector, long ignore);
-void plasma_collision_end(void);
 void plasma_collision_depths(unsigned long flags, union real_point3d const *point,
 	union real_vector3d const *vectors, int count, long ignore, float *depths);
 /* Internal model-major phase; all state and borrowed pointers are synchronous. */

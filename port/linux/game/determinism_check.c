@@ -25,8 +25,8 @@ vitality (raw bits: the same build on the same machine must match exactly);
 scores: the game type's score of each player and whether it can score.
 
 With debug.determinism_positions, each player's unit also gets a line after
-each tick (for tools/test_tricks.py, which checks that movement tricks such
-as a grenade jump still work):
+each tick (for checking that movement tricks such as a grenade jump still
+work):
 
     <tick> <player> <unit> <x> <y> <z> <vx> <vy> <vz> <body> <shield> <frags> <plasmas>
 
@@ -284,7 +284,17 @@ void determinism_check_game_load(
 	determinism_fixed_step_seeds(random_seed);
 #endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -295,6 +305,15 @@ boolean determinism_check_actions(
 {
 	long tick;
 
+#if defined(HALO_HALO2) && !defined(HALO_RELEASE)
+	{
+		/* port (tests only): the Halo 3 probe's "gp act" buttons put in the
+		first local player's action by the game tick (h3_gameplay.c) */
+		void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions);
+
+		h3_gameplay_test_actions(dequeued, actions);
+	}
+#endif
 	if (!determinism_active() || main_menu_is_active())
 		return dequeued;
 	determinism_globals.started = TRUE;
@@ -378,6 +397,32 @@ static unsigned long long determinism_hash(
 #define DETERMINISM_HASH_START 0xCBF29CE484222325ULL
 #define HASH_FIELD(hash, field) ((hash) = determinism_hash((hash), &(field), sizeof(field)))
 
+/* every object's index, tag, parent, position, velocities, facing and
+vitality, into hash; count, how many there are (a statement block: the
+tick's check, and Project Ark's state trace, determinism_check_objects_hash) */
+#define HASH_OBJECTS(hash, count) \
+	{ \
+		struct object_iterator objects; \
+ \
+		object_iterator_new(&objects, _object_mask_all, 0); \
+		while (object_iterator_next(&objects)) \
+		{ \
+			struct object_datum *object = object_get(objects.index); \
+ \
+			HASH_FIELD(hash, objects.index); \
+			HASH_FIELD(hash, object->definition_index); \
+			HASH_FIELD(hash, object->object.parent_object_index); \
+			HASH_FIELD(hash, object->object.position); \
+			HASH_FIELD(hash, object->object.translational_velocity); \
+			HASH_FIELD(hash, object->object.angular_velocity); \
+			HASH_FIELD(hash, object->object.forward); \
+			HASH_FIELD(hash, object->object.up); \
+			HASH_FIELD(hash, object->object.body_vitality); \
+			HASH_FIELD(hash, object->object.shield_vitality); \
+			(count)++; \
+		} \
+	}
+
 /* the tick loop (game_time.c), after each tick */
 void determinism_check_tick_end(
 	void)
@@ -390,6 +435,16 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_ARK
+	/* (Project Ark's builds: the per-tick state trace, HALO_STATE_TRACE, with
+	or without the check - port/linux/game/ark/ark_state_trace.c) */
+	{ void ark_state_trace_tick(void); ark_state_trace_tick(); }
+#endif
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
+	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
+	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */
@@ -431,27 +486,7 @@ void determinism_check_tick_end(
 
 		HASH_FIELD(scores_hash, can_score);
 	}
-	{
-		struct object_iterator objects;
-
-		object_iterator_new(&objects, _object_mask_all, 0);
-		while (object_iterator_next(&objects))
-		{
-			struct object_datum *object = object_get(objects.index);
-
-			HASH_FIELD(objects_hash, objects.index);
-			HASH_FIELD(objects_hash, object->definition_index);
-			HASH_FIELD(objects_hash, object->object.parent_object_index);
-			HASH_FIELD(objects_hash, object->object.position);
-			HASH_FIELD(objects_hash, object->object.translational_velocity);
-			HASH_FIELD(objects_hash, object->object.angular_velocity);
-			HASH_FIELD(objects_hash, object->object.forward);
-			HASH_FIELD(objects_hash, object->object.up);
-			HASH_FIELD(objects_hash, object->object.body_vitality);
-			HASH_FIELD(objects_hash, object->object.shield_vitality);
-			object_count++;
-		}
-	}
+	HASH_OBJECTS(objects_hash, object_count)
 	all_hash = DETERMINISM_HASH_START;
 	HASH_FIELD(all_hash, seed);
 	HASH_FIELD(all_hash, players_hash);
@@ -478,6 +513,28 @@ long determinism_check_ticks_done(
 	return determinism_globals.ticks_done;
 }
 
+/* game_time.c (Halo 2 mode builds): whether the game runs one tick a frame -
+a check's game, recorded or replayed, so that what the main loop does
+between frames (a BSP switch, a cinematic's skip, a revert: main.c) comes
+after the same tick in every run, not after however many ticks a frame ran
+(01b's second BSP came a tick apart in a recording and its replay) */
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return determinism_active();
+}
+
+/* whether a check's game is on (player_control.c): a cutscene is not
+skipped then. The skip is the A button, read outside the player actions a
+recording holds, and its revert happens between frames: a recording whose
+scripted bot pressed A skipped the opening cutscene that its replays played
+through, so a campaign level differed from its first ticks */
+boolean determinism_check_active(
+	void)
+{
+	return determinism_active();
+}
+
 /* whether a replay is playing a recording now: render.c's render_tuning
 lets the drawing knobs go as far as in a local game only then (a setting
 naming no recording, or one that ran out, is no replay) */
@@ -487,7 +544,40 @@ boolean determinism_check_replaying(
 	return determinism_active() && determinism_globals.mode == _determinism_replay;
 }
 
+#ifdef HALO_ARK
+/* (Project Ark's state trace, port/linux/game/ark/ark_state_trace.c) the
+check's hash, and its hash of every object */
+unsigned long long determinism_check_hash(
+	unsigned long long hash,
+	void const *data,
+	size_t size)
+{
+	return determinism_hash(hash, data, size);
+}
+
+unsigned long long determinism_check_objects_hash(
+	long *count)
+{
+	unsigned long long objects_hash = DETERMINISM_HASH_START;
+
+	HASH_OBJECTS(objects_hash, *count)
+	return objects_hash;
+}
+#endif
+
 #else
+
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return FALSE;
+}
+
+boolean determinism_check_active(
+	void)
+{
+	return FALSE;
+}
 
 long determinism_check_ticks_done(
 	void)

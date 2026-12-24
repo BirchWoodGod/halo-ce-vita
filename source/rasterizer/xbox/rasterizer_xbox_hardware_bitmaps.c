@@ -79,15 +79,14 @@ symbols in this file:
 #include "cache/texture_cache.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_swizzle.h"
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
-#include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
 
 /* ---------- constants */
 
 enum
 {
-	NUMBER_OF_BITMAP_FORMATS = 18,
 	_bitmap_type_2d = 0,
 	_bitmap_type_3d,
 	_bitmap_type_cube_map,
@@ -110,53 +109,52 @@ static void rasterizer_bitmap_cm_changed(
 
 /* ---------- globals */
 
-static D3DFORMAT const rasterizer_bitmap_format_table[NUMBER_OF_BITMAP_FORMATS] =
-{
-	D3DFMT_A8,
-	D3DFMT_L8,
-	D3DFMT_AL8,
-	D3DFMT_A8L8,
-	D3DFMT_UNKNOWN,
-	D3DFMT_UNKNOWN,
-	D3DFMT_R5G6B5,
-	D3DFMT_UNKNOWN,
-	D3DFMT_A1R5G5B5,
-	D3DFMT_A4R4G4B4,
-	D3DFMT_X8R8G8B8,
-	D3DFMT_A8R8G8B8,
-	D3DFMT_UNKNOWN,
-	D3DFMT_UNKNOWN,
-	D3DFMT_DXT1,
-	D3DFMT_DXT3,
-	D3DFMT_DXT5,
-	D3DFMT_P8,
-};
-
 static short const face_mapping_table[NUMBER_OF_FACES_PER_CUBE] =
 {
-	D3DCUBEMAP_FACE_POSITIVE_X,
-	D3DCUBEMAP_FACE_POSITIVE_Y,
-	D3DCUBEMAP_FACE_NEGATIVE_X,
-	D3DCUBEMAP_FACE_NEGATIVE_Y,
-	D3DCUBEMAP_FACE_POSITIVE_Z,
-	D3DCUBEMAP_FACE_NEGATIVE_Z,
+	_rd_cube_face_positive_x,
+	_rd_cube_face_positive_y,
+	_rd_cube_face_negative_x,
+	_rd_cube_face_negative_y,
+	_rd_cube_face_positive_z,
+	_rd_cube_face_negative_z,
 };
+
+/* ---------- private code */
+
+/* A bitmap's texture is its hardware format, the Direct3D 8 texture the
+files not yet moved bind (rasterizer_xbox.c): the transitional backend's
+handle is the value the hardware format holds (render_device_d3d8.h) */
+static rd_texture bitmap_texture(
+	struct bitmap_data const *bitmap)
+{
+	rd_texture texture;
+
+#ifdef HALO_64BIT
+	texture.id = bitmap->hardware_format;
+#else
+	texture.id = (uint32_t)(uintptr_t)bitmap->hardware_format;
+#endif
+	return texture;
+}
+
+static void bitmap_set_texture(
+	struct bitmap_data *bitmap,
+	rd_texture texture)
+{
+#ifdef HALO_64BIT
+	bitmap->hardware_format = texture.id;
+#else
+	bitmap->hardware_format = (void *)(uintptr_t)texture.id;
+#endif
+}
 
 /* ---------- public code */
 
 boolean rasterizer_bitmap_new(
 	struct bitmap_data *bitmap)
 {
-#ifdef HALO_64BIT
-	/* hardware_format holds an Xbox address: the device creates the texture
-	into a pointer, which is then stored as one */
-	void *created_texture = NULL;
-#define HARDWARE_FORMAT_OUT(type) ((type **)&created_texture)
-#else
-#define HARDWARE_FORMAT_OUT(type) ((type **)&bitmap->hardware_format)
-#endif
+	struct rd_texture_source source;
 	boolean success = TRUE;
-	long result;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_hardware_bitmaps.c",
@@ -171,75 +169,33 @@ boolean rasterizer_bitmap_new(
 		rasterizer_xbox_bitmap_get_max_mipmap_count(bitmap);
 	if (global_d3d_device)
 	{
+		/* a texture the backend keeps the texels of (no texels here):
+		rasterizer_bitmap_changed writes them in, swizzled, or DXT blocks as
+		they are */
+		memset(&source, 0, sizeof(source));
+		source.size = RD_SIZE(struct rd_texture_source);
+		source.format = bitmap->format;
+		source.layout = TEST_FLAG(bitmap->flags, _bitmap_compressed_bit) ? 0 : _rd_texture_swizzled_bit;
+		source.width = bitmap->width;
+		source.height = bitmap->height;
+		source.depth = 1;
+		source.levels = bitmap->mipmap_count + 1;
 		switch (bitmap->type)
 		{
 		case _bitmap_type_2d:
-			result = IDirect3DDevice8_CreateTexture(
-				global_d3d_device,
-				bitmap->width,
-				bitmap->height,
-				bitmap->mipmap_count + 1,
-				0,
-				rasterizer_bitmap_format_table[bitmap->format],
-				D3DPOOL_MANAGED,
-				HARDWARE_FORMAT_OUT(IDirect3DTexture8));
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DDevice8_CreateTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DTexture8*)bitmap->hardware_format)");
-			}
+			source.kind = _rd_texture_2d;
+			bitmap_set_texture(bitmap, rd_texture_register(&source));
 			break;
 
 		case _bitmap_type_3d:
-			result = IDirect3DDevice8_CreateVolumeTexture(
-				global_d3d_device,
-				bitmap->width,
-				bitmap->height,
-				bitmap->depth,
-				bitmap->mipmap_count + 1,
-				0,
-				rasterizer_bitmap_format_table[bitmap->format],
-				D3DPOOL_MANAGED,
-				HARDWARE_FORMAT_OUT(IDirect3DVolumeTexture8));
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DDevice8_CreateVolumeTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->depth, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DVolumeTexture8*)bitmap->hardware_format)");
-			}
+			source.kind = _rd_texture_volume;
+			source.depth = bitmap->depth;
+			bitmap_set_texture(bitmap, rd_texture_register(&source));
 			break;
 
 		case _bitmap_type_cube_map:
-			result = IDirect3DDevice8_CreateCubeTexture(
-				global_d3d_device,
-				bitmap->width,
-				bitmap->mipmap_count + 1,
-				0,
-				rasterizer_bitmap_format_table[bitmap->format],
-				D3DPOOL_MANAGED,
-				HARDWARE_FORMAT_OUT(IDirect3DCubeTexture8));
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DDevice8_CreateCubeTexture(global_d3d_device, bitmap->width, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DCubeTexture8*)bitmap->hardware_format)");
-			}
+			source.kind = _rd_texture_cube;
+			bitmap_set_texture(bitmap, rd_texture_register(&source));
 			break;
 
 		default:
@@ -248,11 +204,11 @@ boolean rasterizer_bitmap_new(
 				91,
 				FALSE,
 				"### ERROR unsupported bitmap type");
+#ifdef HALO_64BIT
+			bitmap->hardware_format = XBOX_NULL;
+#endif
 			break;
 		}
-#ifdef HALO_64BIT
-		bitmap->hardware_format = XBOX_ADDRESS(created_texture);
-#endif
 
 		if (!bitmap->hardware_format)
 			success = FALSE;
@@ -271,15 +227,12 @@ boolean rasterizer_bitmap_new(
 			"### ERROR failed to create bitmap hardware format");
 	}
 	return success;
-#undef HARDWARE_FORMAT_OUT
 }
-
-/* ---------- private code */
 
 static void rasterizer_bitmap_2d_changed(
 	struct bitmap_data *bitmap)
 {
-	D3DLOCKED_RECT d3d_locked_rect;
+	struct rd_texture_mapping mapping;
 	short width;
 	short height;
 	short mipmap_index;
@@ -300,12 +253,12 @@ static void rasterizer_bitmap_2d_changed(
 			success && mipmap_index <= bitmap->mipmap_count;
 			mipmap_index++)
 		{
-			if (IDirect3DTexture8_LockRect(
-					(IDirect3DTexture8 *)xbox_pointer(bitmap->hardware_format),
+			if (rd_texture_map(
+					bitmap_texture(bitmap),
+					_rd_texture_2d,
+					0,
 					mipmap_index,
-					&d3d_locked_rect,
-					NULL,
-					D3DLOCK_NOOVERWRITE) >= 0 && success)
+					&mapping) && success)
 			{
 				success = TRUE;
 			}
@@ -317,10 +270,10 @@ static void rasterizer_bitmap_2d_changed(
 					"IDirect3DTexture8_LockRect((IDirect3DTexture8*)bitmap->hardware_format, mipmap_index, &d3d_locked_rect, NULL, D3DLOCK_NOOVERWRITE)");
 			}
 
-			if (success && d3d_locked_rect.pBits)
+			if (success && mapping.texels)
 			{
 				source = bitmap_mipmap_address(bitmap, mipmap_index);
-				destination = d3d_locked_rect.pBits;
+				destination = mapping.texels;
 				width = bitmap_mipmap_get_width(bitmap, mipmap_index);
 				height = bitmap_mipmap_get_height(bitmap, mipmap_index);
 				if (TEST_FLAG(bitmap->flags, _bitmap_compressed_bit))
@@ -371,9 +324,11 @@ static void rasterizer_bitmap_2d_changed(
 					}
 				}
 
-				if (IDirect3DTexture8_UnlockRect(
-						(IDirect3DTexture8 *)xbox_pointer(bitmap->hardware_format),
-						mipmap_index) >= 0 && success)
+				if (rd_texture_unmap(
+						bitmap_texture(bitmap),
+						_rd_texture_2d,
+						0,
+						mipmap_index) && success)
 				{
 					success = TRUE;
 				}
@@ -408,7 +363,7 @@ static void rasterizer_bitmap_2d_changed(
 static void rasterizer_bitmap_3d_changed(
 	struct bitmap_data *bitmap)
 {
-	D3DLOCKED_BOX d3d_locked_box;
+	struct rd_texture_mapping mapping;
 	short width;
 	short height;
 	short depth;
@@ -432,12 +387,12 @@ static void rasterizer_bitmap_3d_changed(
 			success && mipmap_index <= bitmap->mipmap_count;
 			mipmap_index++)
 		{
-			if (IDirect3DVolumeTexture8_LockBox(
-					(IDirect3DVolumeTexture8 *)xbox_pointer(bitmap->hardware_format),
+			if (rd_texture_map(
+					bitmap_texture(bitmap),
+					_rd_texture_volume,
+					0,
 					mipmap_index,
-					&d3d_locked_box,
-					NULL,
-					D3DLOCK_NOOVERWRITE) >= 0 && success)
+					&mapping) && success)
 			{
 				success = TRUE;
 			}
@@ -449,10 +404,10 @@ static void rasterizer_bitmap_3d_changed(
 					"IDirect3DVolumeTexture8_LockBox((IDirect3DVolumeTexture8*)bitmap->hardware_format, mipmap_index, &d3d_locked_box, NULL, D3DLOCK_NOOVERWRITE)");
 			}
 
-			if (success && d3d_locked_box.pBits)
+			if (success && mapping.texels)
 			{
 				source = bitmap_mipmap_address(bitmap, mipmap_index);
-				destination = d3d_locked_box.pBits;
+				destination = mapping.texels;
 				width = bitmap_mipmap_get_width(bitmap, mipmap_index);
 				height = bitmap_mipmap_get_height(bitmap, mipmap_index);
 				depth = bitmap_mipmap_get_depth(bitmap, mipmap_index);
@@ -473,7 +428,7 @@ static void rasterizer_bitmap_3d_changed(
 								source,
 								slice_size);
 							source += slice_size;
-							destination += d3d_locked_box.SlicePitch;
+							destination += mapping.slice_bytes;
 						}
 					}
 				}
@@ -519,9 +474,11 @@ static void rasterizer_bitmap_3d_changed(
 					}
 				}
 
-				if (IDirect3DVolumeTexture8_UnlockBox(
-						(IDirect3DVolumeTexture8 *)xbox_pointer(bitmap->hardware_format),
-						mipmap_index) >= 0 && success)
+				if (rd_texture_unmap(
+						bitmap_texture(bitmap),
+						_rd_texture_volume,
+						0,
+						mipmap_index) && success)
 				{
 					success = TRUE;
 				}
@@ -556,7 +513,7 @@ static void rasterizer_bitmap_3d_changed(
 static void rasterizer_bitmap_cm_changed(
 	struct bitmap_data *bitmap)
 {
-	D3DLOCKED_RECT d3d_locked_rect;
+	struct rd_texture_mapping mapping;
 	short face_index;
 	short width;
 	short height;
@@ -582,13 +539,12 @@ static void rasterizer_bitmap_cm_changed(
 				success && face_index < NUMBER_OF_FACES_PER_CUBE;
 				face_index++)
 			{
-				if (IDirect3DCubeTexture8_LockRect(
-						(IDirect3DCubeTexture8 *)xbox_pointer(bitmap->hardware_format),
+				if (rd_texture_map(
+						bitmap_texture(bitmap),
+						_rd_texture_cube,
 						face_mapping_table[face_index],
 						mipmap_index,
-						&d3d_locked_rect,
-						NULL,
-						D3DLOCK_NOOVERWRITE) >= 0 && success)
+						&mapping) && success)
 				{
 					success = TRUE;
 				}
@@ -600,7 +556,7 @@ static void rasterizer_bitmap_cm_changed(
 						"IDirect3DCubeTexture8_LockRect((IDirect3DCubeTexture8*)bitmap->hardware_format, face_mapping_table[face_index], mipmap_index, &d3d_locked_rect, NULL, D3DLOCK_NOOVERWRITE)");
 				}
 
-				if (success && d3d_locked_rect.pBits)
+				if (success && mapping.texels)
 				{
 					source = bitmap_cube_map_address(
 						bitmap,
@@ -608,7 +564,7 @@ static void rasterizer_bitmap_cm_changed(
 						0,
 						face_index,
 						mipmap_index);
-					destination = d3d_locked_rect.pBits;
+					destination = mapping.texels;
 					width = bitmap_mipmap_get_width(bitmap, mipmap_index);
 					height = bitmap_mipmap_get_height(bitmap, mipmap_index);
 					if (TEST_FLAG(bitmap->flags, _bitmap_compressed_bit))
@@ -660,10 +616,11 @@ static void rasterizer_bitmap_cm_changed(
 						}
 					}
 
-					if (IDirect3DCubeTexture8_UnlockRect(
-							(IDirect3DCubeTexture8 *)xbox_pointer(bitmap->hardware_format),
+					if (rd_texture_unmap(
+							bitmap_texture(bitmap),
+							_rd_texture_cube,
 							face_mapping_table[face_index],
-							mipmap_index) >= 0 && success)
+							mipmap_index) && success)
 					{
 						success = TRUE;
 					}
@@ -704,8 +661,7 @@ void rasterizer_bitmap_delete(
 	texture_cache_bitmap_delete(bitmap);
 	if (bitmap && bitmap->hardware_format)
 	{
-		IDirect3DBaseTexture8_Release(
-			(IDirect3DBaseTexture8 *)xbox_pointer(bitmap->hardware_format));
+		rd_texture_free(bitmap_texture(bitmap));
 		bitmap->hardware_format = XBOX_NULL;
 	}
 

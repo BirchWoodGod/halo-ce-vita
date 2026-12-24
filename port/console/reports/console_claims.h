@@ -38,8 +38,7 @@ short-lived thread's stack, given back when it ends. Nothing big is
 allocated, the main thread never waits, and a failure is one line in the
 log. Bytes and text only, so the same on big- and little-endian consoles.
 
-Plain C over the port's hooks; port/console/tests/console_claims_test.c
-builds it on the host (tools/test_console_claims.py).
+Plain C over the port's hooks; it builds on the host.
 */
 
 #ifndef __CONSOLE_CLAIMS_H
@@ -116,7 +115,7 @@ int console_claims_game_ended(int hosted, const char *invite, const char *map, c
 	int host_length, const unsigned short *player_name, int name_length, int team, int score, int kills, int deaths,
 	int duration_seconds);
 
-/* ---------- the pure parts (console_claims_test.c) */
+/* ---------- the pure parts */
 
 /* a name (UTF-16, up to length characters or a 0) as its UTF-8 in hex into
 text (size bytes): its length, or 0 for an empty name or one that does not fit */

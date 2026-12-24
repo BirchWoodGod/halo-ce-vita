@@ -1260,8 +1260,12 @@ static short h2vd_definition_from_level(long definition_index)
 	if ((list = tag_loaded('str#', name)) == NONE || !(strings = (struct string_list *)tag_get('str#', list)) || strings->strings.count < 2)
 		return NONE;
 	entry = TAG_BLOCK_GET_ELEMENT(&strings->strings, 1, struct string_list_entry);
-	if (!(d = calloc(1, sizeof(*d))))
+	/* (malloc, the game's, as free is: calloc is the C library's, which the
+	game's free refuses; h2_vehicle_damage_definitions_clear frees these
+	with h2_vehicle_damage_define's) */
+	if (!(d = malloc(sizeof(*d))))
 		return NONE;
+	memset(d, 0, sizeof(*d));
 	if (h2vd_unpack((unsigned char const *)entry->string.address, entry->string.size, d) && !strcmp(d->vehicle, tag_get_name(definition_index)) &&
 		h2vd_definition_count < H2VD_MAXIMUM_DEFINITIONS)
 	{

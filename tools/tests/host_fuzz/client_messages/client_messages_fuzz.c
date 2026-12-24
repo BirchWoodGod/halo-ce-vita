@@ -300,6 +300,14 @@ void network_connection_get_address(void *connection, struct transport_address *
 
 /* (the lobby's budget, Delta's join mark, map sharing and the distributed
 netcode: their own targets) */
+byte network_distributed_lobby_message(int machine_index, void const *message, word size, byte from_stream)
+{
+	(void)machine_index;
+	(void)message;
+	(void)size;
+	(void)from_stream;
+	return 0;
+}
 void network_distributed_handle_message(int machine_index, word const *message, word size)
 {
 	(void)machine_index;
@@ -307,6 +315,19 @@ void network_distributed_handle_message(int machine_index, word const *message, 
 	(void)size;
 }
 int delta_legacy_announce(void) { return 39; }
+/* (titles.c: Halo 1, whose host advertises its number as it is) */
+int title_current(void);
+int title_current(void) { return 1; }
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name)
+{
+	(void)capabilities;
+	(void)version;
+	(void)map_name;
+	return engine == 8 ? 5 : 1;
+}
+unsigned int title_advertised_version(unsigned int version);
+unsigned int title_advertised_version(unsigned int version) { return version; }
 
 /* ---------- the target */
 

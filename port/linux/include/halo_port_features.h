@@ -275,6 +275,20 @@ loaded tags) */
 #define HALO_CONSOLE_INLINE_ACCESSORS
 #endif
 
+/* a still object's node matrices kept from the last time they were
+computed (object_compute_node_matrices, source/objects/objects.c): an
+object of a type that never interpolates (scenery, machines, controls,
+light fixtures, sound scenery, placeholders, projectiles) with no animation
+graph, no parent and at most four nodes gets the same matrices from the
+same definition, position, forward, up, scale and mirroring, so when those
+are what they were the kept copy is used rather than computed again. The
+same bits as computing them. On b30 most of the 700 objects a tick are such
+scenery. Every build but the original Xbox's (512 KB for 2,048 objects,
+too much of its 64 MB) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_NO_NODE_MATRIX_MEMO)
+#define HALO_NODE_MATRIX_MEMO
+#endif
+
 /* a filtered HUD meter's darkening faded over its edge, in two more combiner
 stages (source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c): a console
 draws its meters with retail's four stages, scaled or not. Every console's
@@ -346,6 +360,20 @@ at 0 its source builds to nothing */
 #define HALO_AI_NAV 0
 #else
 #define HALO_AI_NAV 1
+#endif
+#endif
+
+/* the multiplayer bots (port/linux/game/mpbots*.c, port/linux/include/
+mpbots.h): the desktop builds' and Android's, on no console (any console's
+build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
+the bots' sources build to nothing and the shared code's hooks are left
+out */
+#ifndef HALO_MPBOTS
+#if defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)
+#define HALO_MPBOTS 0
+#else
+#define HALO_MPBOTS 1
 #endif
 #endif
 

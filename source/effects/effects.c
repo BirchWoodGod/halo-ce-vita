@@ -510,7 +510,7 @@ static void effect_generate_part(
 
 // effect_generate_parts: effect is passed in ebx
 static void effect_generate_parts(
-	struct effect_datum *effect);
+	struct effect_datum *effect); HALO2(boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);) HALO2(boolean h2_effect_emission(short shape, real_euler_angles2d const *angles, real radius, real cone_angle, real_vector3d *offset, real_vector3d *direction);)
 
 // effect_generate_particles: effect is passed in edi
 static void effect_generate_particles(
@@ -1315,6 +1315,68 @@ void effect_stop(
 	return;
 }
 
+/* port: whether one of the effect's places is inside its danger radius of the
+unit (dangerous_effects_near_player's test, for one unit) */
+static boolean effect_dangerous_near_unit(
+	struct effect_datum *effect,
+	struct effect_definition const *definition,
+	long unit_index)
+{
+	struct object_datum *unit = object_get(unit_index);
+	long location_datum_index = effect->location_datum_indices[0];
+	struct effect_location_datum *instance;
+
+	while ((instance = effect_location_get_next_instance(
+		effect,
+		&location_datum_index,
+		_effect_camera_mode_independent_of_camera_mode)) != NULL)
+	{
+		real_point3d position;
+
+		if (instance->node_designator != NONE)
+		{
+			real_matrix4x3 *node_matrix;
+
+			if (TEST_FLAG(
+				instance->node_designator,
+				_effect_location_first_person_bit))
+			{
+				node_matrix = first_person_weapon_get_node_matrix(
+					effect->local_player_index,
+					(short)(instance->node_designator &
+						(FLAG(_effect_location_first_person_bit) - 1)));
+			}
+			else
+			{
+				node_matrix = object_get_node_matrix(
+					effect->object_index,
+					(short)(instance->node_designator &
+						(FLAG(_effect_location_first_person_bit) - 1)));
+			}
+
+			matrix4x3_transform_point(
+				node_matrix,
+				&instance->matrix.position,
+				&position);
+		}
+		else
+		{
+			position = instance->matrix.position;
+		}
+
+		if (point_in_sphere(
+			&unit->object.bounding_sphere_center,
+			&position,
+			unit->object.bounding_sphere_radius +
+				definition->runtime_danger_radius))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 boolean dangerous_effects_near_player(
 	void)
 {
@@ -1337,61 +1399,38 @@ boolean dangerous_effects_near_player(
 			data_iterator_new(&iterator, player_data);
 			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 			{
-				if (player->unit_index != NONE)
+				if (player->unit_index != NONE &&
+					effect_dangerous_near_unit(effect, definition, player->unit_index))
 				{
-					struct object_datum *unit = object_get(player->unit_index);
-					long location_datum_index = effect->location_datum_indices[0];
-					struct effect_location_datum *instance;
-
-					while ((instance = effect_location_get_next_instance(
-						effect,
-						&location_datum_index,
-						_effect_camera_mode_independent_of_camera_mode)) != NULL)
-					{
-						real_point3d position;
-
-						if (instance->node_designator != NONE)
-						{
-							real_matrix4x3 *node_matrix;
-
-							if (TEST_FLAG(
-								instance->node_designator,
-								_effect_location_first_person_bit))
-							{
-								node_matrix = first_person_weapon_get_node_matrix(
-									effect->local_player_index,
-									(short)(instance->node_designator &
-										(FLAG(_effect_location_first_person_bit) - 1)));
-							}
-							else
-							{
-								node_matrix = object_get_node_matrix(
-									effect->object_index,
-									(short)(instance->node_designator &
-										(FLAG(_effect_location_first_person_bit) - 1)));
-							}
-
-							matrix4x3_transform_point(
-								node_matrix,
-								&instance->matrix.position,
-								&position);
-						}
-						else
-						{
-							position = instance->matrix.position;
-						}
-
-						if (point_in_sphere(
-							&unit->object.bounding_sphere_center,
-							&position,
-							unit->object.bounding_sphere_radius +
-								definition->runtime_danger_radius))
-						{
-							return TRUE;
-						}
-					}
+					return TRUE;
 				}
 			}
+		}
+	}
+
+	return FALSE;
+}
+
+/* port: dangerous_effects_near_player for one unit, for the network co-op
+checkpoint rule (players_coop_safe_to_save) */
+boolean dangerous_effects_near_unit(
+	long unit_index)
+{
+	long effect_index;
+
+	for (effect_index = data_next_index(effect_data, NONE);
+		effect_index != NONE;
+		effect_index = data_next_index(effect_data, effect_index))
+	{
+		struct effect_datum *effect = effect_get(effect_index);
+		struct effect_definition *definition =
+			effect_definition_get(effect->definition_index);
+
+		if (!TEST_FLAG(effect->header.flags, _effect_stopped_bit) &&
+			definition->runtime_danger_radius != 0.0f &&
+			effect_dangerous_near_unit(effect, definition, unit_index))
+		{
+			return TRUE;
 		}
 	}
 
@@ -1491,7 +1530,7 @@ static short effect_marker_list_get_markers_by_name(
 
 	if (marker_count == 0)
 	{
-		effect_marker_list_get_marker(markers, global_effect_marker_list, 0);
+		effect_marker_list_get_marker(markers, global_effect_marker_list, 0); HALO2({ /* port: a Halo 2 effect's own marker names, not the first marker's way */ boolean h2_effect_marker_forward(char const *name, short count, char const *const *names, real_vector3d const *forwards, real_vector3d *forward); struct effect_marker_list h2_list= *global_effect_marker_list; real_vector3d h2_forward; if (h2_effect_marker_forward(name, h2_list.count, h2_list.names, h2_list.forwards, &h2_forward)) { h2_list.forwards= &h2_forward; effect_marker_list_get_marker(markers, &h2_list, 0); } })
 		marker_count = 1;
 	}
 
@@ -1820,7 +1859,7 @@ static void effect_generate_part(
 	}
 
 	return;
-}
+} HALO2(static void effect_h2_acceleration( struct effect_datum *effect, struct effect_event_definition *event) { extern void h2_vehicle_effect_push(long object_index, real_point3d const *point, real_vector3d const *forward, real acceleration, real inner_cone, real outer_cone); short const *locations = (short const *)&event->unused018[4]; short i; if (*(unsigned long const *)&event->unused018[0] != H2_EFFECT_ACCELERATION_MARK || effect->object_index == NONE || effect->event_duration < 0.1f) { return; } for (i = 0; i < 2; i++) { long location_datum_index; struct effect_location_datum *instance; if (locations[i] < 0 || locations[i] >= (short)NUMBEROF(effect->location_datum_indices)) continue; location_datum_index = effect->location_datum_indices[locations[i]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; real_vector3d forward = instance->matrix.forward; if (instance->node_designator != NONE) { real_matrix4x3 *node_matrix = effect_get_node_matrix(effect, instance->node_designator); matrix4x3_transform_point(node_matrix, &instance->matrix.position, &point); matrix4x3_transform_vector(node_matrix, &instance->matrix.forward, &forward); } h2_vehicle_effect_push(effect->object_index, &point, &forward, event->unused018[1], event->unused018[2], event->unused018[3]); } } }) HALO2(static void effect_h3_screen_effect( struct effect_datum *effect, struct effect_event_definition *event) { extern void h3_screen_effect_start(long first, long count, long object_index, float const *point); short const *values = (short const *)&event->unused018[1]; long location_datum_index; struct effect_location_datum *instance; if (*(unsigned long const *)&event->unused018[0] != H3_EFFECT_SCREEN_MARK || values[2] < 0 || values[2] >= (short)NUMBEROF(effect->location_datum_indices)) { return; } location_datum_index = effect->location_datum_indices[values[2]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; if (instance->node_designator != NONE) matrix4x3_transform_point(effect_get_node_matrix(effect, instance->node_designator), &instance->matrix.position, &point); h3_screen_effect_start(values[0], values[1], effect->object_index, point.n); } })
 
 static void effect_generate_parts(
 	struct effect_datum *effect)
@@ -2045,7 +2084,7 @@ static void effect_generate_particles(
 					particles->velocity_upper_bound,
 					particles->velocity_cone_angle,
 					particles->scale_a_flags,
-					particles->scale_b_flags);
+					particles->scale_b_flags); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { /* port: a Halo 2 emitter's shape gives its particle's place and way together */ real h2_speed= dot_product3d(&data.velocity, &data.direction); real_vector3d h2_offset; if (h2_effect_emission(particles->unused06a, &particles->direction, emission_radius, particles->velocity_cone_angle, &h2_offset, &data.direction)) { matrix4x3_transform_vector(&instance->matrix, &h2_offset, &h2_offset); scale_vector3d(&data.direction, h2_speed, &data.velocity); data.position.x= instance->matrix.position.x + h2_offset.i + relative_offset.i; data.position.y= instance->matrix.position.y + h2_offset.j + relative_offset.j; data.position.z= instance->matrix.position.z + h2_offset.k + relative_offset.k; } })
 
 				matrix4x3_transform_normal(
 					&instance->matrix,
@@ -2085,7 +2124,7 @@ static void effect_generate_particles(
 				if (effect_allowed_by_environment(
 					particles->environment,
 					&effect->location,
-					&world_point))
+					&world_point) HALO2(&& h2_effect_particle_in_distance(particles->unused078, particles->unused0d0, &world_point)))
 				{
 					data.definition_index = particles->particle.index;
 
@@ -2229,7 +2268,7 @@ static void effect_generate_particles(
 }
 
 /* whether an effect that need not be deterministic is seen where it plays:
-by the local players' view; port: a dedicated server (server/src/dedicated.c)
+by the local players' view; port: a dedicated server (port/linux/host/dedicated.c)
 has no local player, so that view is empty and such effects would never run
 their parts there, their damage included (Custom Edition maps such as
 ugoboom's Coldsnap set up their game types by effect damage); it judges them
@@ -2480,7 +2519,7 @@ static void effect_update(
 
 			SET_FLAG(effect->header.flags, _effect_in_duration_bit, TRUE);
 			effect->event_time = 0.0f;
-			effect->last_event_fraction = -1.0f;
+			effect->last_event_fraction = -1.0f; HALO2(effect_h3_screen_effect(effect, event);)
 			effect->event_duration = real_seed_random_range(
 				effect_get_random_seed(effect->definition_index),
 				event->duration_lower_bound,
@@ -2514,7 +2553,7 @@ static void effect_update(
 					particles->count_upper_bound,
 					particles->scale_a_flags,
 					particles->scale_b_flags,
-					_effect_particle_count_bit);
+					_effect_particle_count_bit); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && particles->unused078[1]!=0 && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { real h2_chance; /* port: a Halo 2 emitter looped at under a particle a tick: this tick's one a chance of its rate */ csmemcpy(&h2_chance, &particles->unused078[1], sizeof(h2_chance)); if (real_local_random_range(0.0f, 1.0f)>=h2_chance) count= 0; })
 
 				effect->particle_counts[particle_index] = count;
 
@@ -2866,6 +2905,10 @@ static void effect_build_locations(
 			NUMBEROF(markers));
 		short marker_index;
 
+		/* port: on a Halo 3 level an object with no model has no markers, and an effect on it is made at its origin
+		whatever its locations are called: the flamethrower's stream, a projectile with no model, has its fire at
+		"up" and "root" */
+		HALO2(if (marker_count == 0 && get_markers_by_name == object_get_marker_by_name && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); }) && object_definition_get(object_get(effect->object_index)->definition_index)->object.model.index == NONE) marker_count = get_markers_by_name(effect->object_index, "", markers, NUMBEROF(markers));)
 		for (marker_index = 0; marker_index < marker_count; marker_index++)
 		{
 			if (effect_build_location(

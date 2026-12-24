@@ -98,6 +98,16 @@ enum
 	/* (the map's effects and decals, placed as markers: forge_effects.inc) */
 	_forge_category_effects,
 	_forge_category_decals,
+	/* (game.forge_full_list: the full object list. DEVICES: the map's
+	machines, controls and light fixtures, which SCENERY holds otherwise
+	(light fixtures not at all); BIPEDS: the map's bipeds, as units that
+	stand; OTHER MAPS: the maps in the maps folder, and on one chosen the
+	objects of its that Forge brings in: forge_ai_tags.c's import. The
+	menu shows them only with the setting on, at their places in its order:
+	forge_category_at) */
+	_forge_category_devices,
+	_forge_category_bipeds,
+	_forge_category_other_maps,
 	NUMBER_OF_FORGE_CATEGORIES
 };
 
@@ -224,6 +234,9 @@ struct forge_properties
 	game type object's index */
 	short channel;
 	boolean linked;
+	/* (a Halo 3 teleporter node, forge_halo3.inc: its TEAM row is Halo 3's
+	Channel - channel, 0 the first -; nodes on one channel are connected) */
+	boolean halo3_teleporter;
 	/* (an AI character's: forge_ai.inc) its AI team (FORGE_AI_TEAM_*) and
 	whether its AI is on; respawn_seconds is 0 when it never respawns */
 	boolean character;
@@ -271,6 +284,9 @@ struct forge_item
 	("Covenant", "The Silent Cartographer"), else "" */
 	char faction[32];
 	char from[FORGE_NAME_SIZE];
+	/* (a Halo 3 map's kind: forge_halo3.inc) its price and the most the map
+	allows ("$10 each, 1 of 4 placed"), else "" */
+	char cost[48];
 };
 
 struct game_variant;
@@ -281,6 +297,11 @@ struct player_starting_location;
 /* whether Forge is on (game.forge, HALO_FORGE): off, the console's forge
 commands say so and nothing else of Forge runs */
 boolean forge_enabled(
+	void);
+
+/* whether the Multiplayer menu offers FORGE: Forge on, and on 64-bit
+Android a controller in use (Forge has no touch controls yet) */
+boolean forge_offered(
 	void);
 
 /* a console command that starts with "forge" (hs.c): what follows the
@@ -329,6 +350,12 @@ level path, readable name and short name (bloodgulch: its layouts'
 folder); a map by its index, its short name or its level path (NONE) */
 short forge_map_count(
 	void);
+/* whether a map is offered (this mode's - Halo 3 mode's maps in that mode,
+the Xbox's outside it - and installed); whether it is a Halo 3 map */
+boolean forge_map_available(
+	short map_index);
+boolean forge_map_is_halo3(
+	short map_index);
 char const *forge_map_path(
 	short map_index);
 char const *forge_map_name(
@@ -410,9 +437,34 @@ boolean forge_variant_playing(
 /* (hud.c) the Spartan's action prompt left undrawn for the monitor */
 boolean forge_monitor_hides_prompt(
 	short local_player_index);
+/* (input_abstraction.c, chat.c) the d-pad's up of this controller is Forge's
+(its monitor and Spartan button): a Forge session's player's controller */
+boolean forge_takes_dpad_up(
+	short gamepad_index);
 /* (player_control.c) the mouse's look left for the monitor's camera */
 boolean forge_monitor_takes_mouse(
 	short local_player_index);
+
+/* the Forge menu's OBJECTS: how many categories it shows and the category
+of each of its rows (game.forge_full_list adds DEVICES, BIPEDS and OTHER
+MAPS) */
+short forge_category_count(
+	void);
+short forge_category_at(
+	short row);
+/* (OTHER MAPS) whether its items are a map's objects (else the maps); a
+map's row chosen: its objects listed instead (FALSE if it has none Forge
+can bring in); back to the maps (FALSE if they were listed already) */
+boolean forge_other_maps_in_map(
+	void);
+boolean forge_other_maps_open(
+	short item_index);
+boolean forge_other_maps_back(
+	void);
+/* (the Forge menu's OPTIONS) game.forge_full_list changed: the palette
+made again */
+void forge_full_list_changed(
+	void);
 
 /* the Forge menu's OBJECTS: a category's name, how many items it has, each
 item's name and placed count (FALSE past the end) */
@@ -493,6 +545,8 @@ enum
 	/* (forge_ai.inc) the layout's dead AI characters cleared (first 0), or
 	all of them (first 1) */
 	_forge_menu_ask_clear_ai,
+	/* (Halo 3's FORGE pane's END GAME) the game ended: the main menu */
+	_forge_menu_ask_end_game,
 	NUMBER_OF_FORGE_MENU_ASKS
 };
 
@@ -522,6 +576,8 @@ struct forge_menu_view
 	char file[FORGE_FILE_NAME_SIZE];
 	char save_title[FORGE_FILE_TITLE_SIZE];
 	char level[FORGE_NAME_SIZE];
+	/* (a Halo 3 map's) its budget's money, "$40 / $500", else "" */
+	char money[24];
 	/* what the last thing asked came to, and when (system_milliseconds) */
 	char status[160];
 	unsigned long status_time;

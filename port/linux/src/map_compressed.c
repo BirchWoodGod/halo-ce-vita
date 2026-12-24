@@ -31,22 +31,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include <stdlib.h>
 #include <string.h>
 #include "../game/content_bytes.h"
-
-/* ---------- constants */
-
-enum
-{
-	HEADER_SIGNATURE = 0x68656164,
-	FOOTER_SIGNATURE = 0x666F6F74,
-	HEADER_VERSION_OFFSET = 0x4,
-	HEADER_FILE_SIZE_OFFSET = 0x8,
-	FOOTER_OFFSET = 0x7FC,
-	CUSTOM_EDITION_VERSION = 609,
-	HALO_PC_VERSION = 7,
-};
-
-/* what chimera-compress adds to a compressed map's version */
-#define COMPRESSED_VERSION_MARK 0x861A0000u
+#include "../game/content_map_header.h"
 
 /* ---------- private code */
 
@@ -80,17 +65,16 @@ static int stopped(const struct map_compressed_io *io)
 
 unsigned int map_compressed_version(const unsigned char *header)
 {
-	unsigned int version;
+	struct content_map_info map;
 
-	if (!header || content_u32le(header) != HEADER_SIGNATURE)
-		return 0;
-	version = content_u32le(header + HEADER_VERSION_OFFSET);
-	if ((version & COMPRESSED_VERSION_MARK) != COMPRESSED_VERSION_MARK)
-		return 0;
-	version &= ~COMPRESSED_VERSION_MARK;
 	/* (Halo PC's demo, 6, has a header of its own, which this game does not
 	read; chimera-compress refuses Xbox maps, 5) */
-	return version == CUSTOM_EDITION_VERSION || version == HALO_PC_VERSION ? version : 0;
+	if (!content_map_probe(header, CONTENT_MAP_VERSION_OFFSET + 4, &map) || !map.compressed ||
+		!content_map_family_is_halo_pc(map.family))
+	{
+		return 0;
+	}
+	return map.cache_version;
 }
 
 int map_compressed_expand(const struct map_compressed_io *io, unsigned int maximum_size, unsigned int *expanded_size,
@@ -111,15 +95,15 @@ int map_compressed_expand(const struct map_compressed_io *io, unsigned int maxim
 	if (io->compressed_size < MAP_COMPRESSED_HEADER_SIZE || !io->read(io->context, 0, header, sizeof(header)))
 		return refuse(error, error_size, "it is too short to be a map");
 	version = map_compressed_version(header);
-	if (!version || content_u32le(header + FOOTER_OFFSET) != FOOTER_SIGNATURE)
+	if (!version || content_u32le(header + CONTENT_MAP_FOOTER_OFFSET) != CONTENT_MAP_FOOTER_SIGNATURE)
 		return refuse(error, error_size, "it is not a compressed Custom Edition or Halo PC map");
-	stated_size = content_u32le(header + HEADER_FILE_SIZE_OFFSET);
+	stated_size = content_u32le(header + CONTENT_MAP_FILE_LENGTH_OFFSET);
 	if (stated_size <= MAP_COMPRESSED_HEADER_SIZE)
 		stated_size = 0;
 	if (stated_size > maximum_size)
 		return refuse(error, error_size, "it expands to %u bytes, more than the %u a map may have", stated_size,
 			maximum_size);
-	set_little_long(header + HEADER_VERSION_OFFSET, version);
+	set_little_long(header + CONTENT_MAP_VERSION_OFFSET, version);
 	if (!io->write(io->context, header, sizeof(header)))
 		return refuse(error, error_size, "the expanded map could not be written");
 	total = MAP_COMPRESSED_HEADER_SIZE;

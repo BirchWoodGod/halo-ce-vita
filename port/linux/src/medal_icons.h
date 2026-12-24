@@ -6,8 +6,7 @@ The medals as the site has them, one set for the site and the game: each
 one's key, name, description and tier, and its tier's colors (0xRRGGBBAA,
 the middle and the light), in the site's order, which is their icons' order
 in the atlases (port/assets/medals: a cell each, MEDAL_ICON_COLUMNS to a
-row; ui_overlay_medal draws one). medal_rules.h's keys are all here
-(tools/test_medal_rules.py).
+row; ui_overlay_medal draws one). medal_rules.h's keys are all here.
 
 site digest a855c5b2b773545cb77eb0611d24b495fea40db99913bba7c7e6d02b91280c31
 */

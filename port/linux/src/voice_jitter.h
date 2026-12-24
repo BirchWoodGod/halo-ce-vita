@@ -15,7 +15,7 @@ frame at a time. Nothing here decodes; the caller does, as take says:
 Playing starts once VOICE_JITTER_START_FRAMES frames are in, or the first
 has waited VOICE_JITTER_START_TIME. A frame older than the one playing is
 late and dropped; one too far ahead starts the buffer over. No platform,
-no allocation: the tests drive it directly (port/linux/tests/voice_test.c).
+no allocation.
 */
 
 #ifndef HALO_VOICE_JITTER_H

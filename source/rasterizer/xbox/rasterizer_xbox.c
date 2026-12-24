@@ -421,6 +421,9 @@ symbols in this file:
 
 #include "plasma_model_shader.h" /* port: port/linux/game/plasma_lighting.c */
 #include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "scenario/scenario.h"
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -1312,7 +1315,7 @@ void rasterizer_set_model_lighting(
 				&lighting_constants);
 		lighting_constants.ambient_color = lighting->ambient_color;
 	}
-	D3DDevice_SetVertexShaderConstant(
+	HALO3_HOOK_MODEL_LIGHTING(lighting_constants) D3DDevice_SetVertexShaderConstant(
 		-79,
 		&lighting_constants,
 		NUMBER_OF_MODEL_LIGHTING_CONSTANTS);
@@ -1396,7 +1399,7 @@ void rasterizer_set_model_skinning(
 	D3DDevice_SetVertexShaderConstant(
 		-36,
 		vsh_constants__nodematrices,
-		skinning->node_matrix_count * 3);
+		skinning->node_matrix_count * 3); HALO2({ void h2_reflected_skinning(real_matrix4x3 const *, short); /* port: a left hand's reflected gun (h2_dual_fp.c) */ h2_reflected_skinning(skinning->node_matrices, skinning->node_matrix_count); })
 	if (rasterizer_debug_options.statistics_mode)
 		rasterizer_frame_statistics.vertex_shader_skinning_constant_bytes +=
 			skinning->node_matrix_count * sizeof(vsh_constants__nodematrices[0]);
@@ -1918,6 +1921,18 @@ void _rasterizer_window_begin(
 	return;
 }
 
+/* port: (render_window, Halo 3 mode's depth-tested sky - halo3_mode_sky_depth) the depth the sky
+wrote cleared to the far plane's, the window's clear value, before the scene is drawn */
+#ifdef HALO_HALO2
+void rasterizer_sky_depth_clear(
+	void)
+{
+	if (global_d3d_device)
+		IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+	return;
+}
+#endif
+
 void _rasterizer_window_end(
 	void)
 {
@@ -2105,6 +2120,7 @@ boolean rasterizer_set_texture_bitmap_data(
 		d3d_texture = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
 		profile_texture_end();
 		IDirect3DDevice8_SetTexture(global_d3d_device, stage, d3d_texture);
+		HALO3_HOOK_TEX4_STAGE(stage, bitmap, d3d_texture)
 	}
 	else
 	{
@@ -2347,6 +2363,30 @@ void rasterizer_set_framebuffer_blend_function(
 	return;
 }
 
+/* port: Stubbs mode's paletted bump maps are read through Stubbs's own
+vector palette (stubbs_looks.c), put in the stages' palette once, at the
+first frame with a map open in Stubbs mode (the renderers key a paletted
+texture by its palette, so one drawn before is drawn again); again for a
+palette made again with the device */
+static void rasterizer_stubbs_vector_palette(
+	void)
+{
+	static D3DPalette *installed = NULL;
+	unsigned long const *palette;
+	D3DCOLOR *palette_data = NULL;
+	short stage;
+
+	if (installed == d3d_palette || !d3d_palette || (palette = stubbs_looks_vector_palette()) == NULL)
+		return;
+	installed = d3d_palette;
+	if (IDirect3DPalette8_Lock(d3d_palette, &palette_data, 0) < 0 || !palette_data)
+		return;
+	csmemcpy(palette_data, palette, NUMBER_OF_ENTRIES_IN_PALETTE * sizeof(*palette));
+	IDirect3DPalette8_Unlock(d3d_palette);
+	for (stage = 0; stage < 4; stage++)
+		IDirect3DDevice8_SetPalette(global_d3d_device, stage, d3d_palette);
+}
+
 void _rasterizer_frame_begin(
 	struct rasterizer_frame_begin_parameters const *parameters)
 {
@@ -2354,6 +2394,10 @@ void _rasterizer_frame_begin(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 		1256,
 		global_d3d_device);
+	/* (once a map is open: the mode is settled by then, and stubbs_mode_active
+	keeps its first answer) */
+	if (global_scenario_index != NONE && stubbs_mode_active())
+		rasterizer_stubbs_vector_palette();
 	rasterizer_globals.near_clip_distance = rasterizer_get_near_clip_distance();
 	global_frame_parameters.game_time_sec = parameters->game_time_sec;
 	rasterizer_profile_frame_begin();
@@ -3931,6 +3975,12 @@ static void rasterizer_filthy_bitmap_defaults_initialize(
 	{
 		pixels[0] = DEFAULT_BITMAP_PIXEL0;
 		pixels[1] = DEFAULT_BITMAP_PIXEL1;
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+		/* (port: the textures' texels are the map's byte order, little-endian,
+		as its bitmaps' are: rasterizer_text.c) */
+		pixels[0] = (word)((pixels[0] << 8) | (pixels[0] >> 8));
+		pixels[1] = (word)((pixels[1] << 8) | (pixels[1] >> 8));
+#endif
 		result = IDirect3DTexture8_LockRect(
 			default_2d_hardware_format,
 			0,

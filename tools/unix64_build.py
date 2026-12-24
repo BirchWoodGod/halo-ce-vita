@@ -41,13 +41,15 @@ from .lp64_build import (
     lp64_excluded,
     lp64_game_flags,
 )
+from .modules import manifest
 from .ninja_syntax import Writer
 from .version import release_build
 
 UNIX_DIR = Path("port/unix")
 UNIX_PREFIX = UNIX_DIR / "include" / "halo_unix_prefix.h"
 UNIX_HOST_HEADER = UNIX_DIR / "include" / "halo_unix_host.h"
-UNIX_HOST_SOURCE = UNIX_DIR / "src" / "unix_host.c"
+# (the manifest's unix set: one unit)
+UNIX_HOST_SOURCE = manifest().units("unix")[0]
 
 
 @dataclass

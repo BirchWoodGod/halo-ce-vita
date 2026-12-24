@@ -75,6 +75,7 @@ symbols in this file:
 #include "objects/objects.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "render/render.h"
@@ -85,8 +86,10 @@ symbols in this file:
 #include "shaders/shaders.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_model_types.h"
+#include "rasterizer/rasterizer_vertex_byte_order.h" /* port: model_rigid_render_radius */
 #include "cache/cache_files.h"
 #include "items/equipment_definitions.h"
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
 #include <float.h>
 #include <xtl.h>
 /* port: model tags and static enclosure recognition at map initialization. */
@@ -707,7 +710,7 @@ static void render_model_parts(
 							&model->shaders,
 							part->shader_index,
 							struct model_shader_reference);
-						shader = shader_definition_get(shader_reference->shader.index);
+						shader = shader_definition_get(HALO2_ELSE(__extension__ ({ extern long h2_weapon_counter_shader(long, long); h2_weapon_counter_shader(object_index, shader_reference->shader.index); }), shader_reference->shader.index));
 
 						if (shader_type_is_valid_for_model(shader->base.type) &&
 							!TEST_FLAG(part->flags, _model_geometry_part_stripped_bit))
@@ -862,10 +865,12 @@ static boolean model_rigid_render_radius(
 			if (!vertices) valid = FALSE;
 			for (i = 0; valid && i < buffer->count; ++i)
 			{
-				real_point3d point;
+				real_point3d position, point;
 				real squared;
-				matrix4x3_transform_point(&root->runtime_default_inverse_matrix,
-					(real_point3d const *)(vertices + i * stride), &point);
+				/* (the map's little-endian floats on every machine:
+				rasterizer_vertex_byte_order.h) */
+				vertex_data_read_point(vertices + i * stride, position.n);
+				matrix4x3_transform_point(&root->runtime_default_inverse_matrix, &position, &point);
 				squared = distance_squared3d(&point, center);
 				if (!(squared >= 0.0f && squared < FLT_MAX)) valid = FALSE;
 				else maximum_squared = MAX(maximum_squared, squared);
@@ -1354,7 +1359,7 @@ short model_get_marker_by_name(
 			}
 
 			if (!region_permutations ||
-				region_permutations[instance->region_index]==instance->permutation_index)
+				region_permutations[instance->region_index]==instance->permutation_index HALO2(|| (instance->permutation_index==0xFF && __extension__ ({ boolean h2_model_marker_every_permutation(void); /* port: a made Halo 2 model's marker on every permutation of its region (h2_level.c) */ h2_model_marker_every_permutation(); }))))
 			{
 				struct object_marker *object_marker;
 				short marker_node_index;
@@ -1786,6 +1791,7 @@ void render_model(
 {
 	struct model *model = model_definition_get(model_index);
 
+	HALO2(HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0))
 	profile_enter(render_model_section);
 
 	match_assert("c:\\halo\\SOURCE\\models\\models.c", 82, lighting);
@@ -1832,6 +1838,7 @@ void render_model(
 		{
 			change_colors = default_render_model_change_colors;
 		}
+		HALO2({ extern void const *h3_obj8_draw_colours(long, int, void const *); change_colors = (real_rgb_color const *)h3_obj8_draw_colours(unique_identifier, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0, change_colors); })
 		if (!function_values)
 		{
 			function_values = default_function_values;
@@ -2134,6 +2141,10 @@ void render_model(
 				FLAG(_rasterizer_geometry_no_fog_bit) |
 				FLAG(_rasterizer_geometry_no_zbuffer_bit) |
 				FLAG(_rasterizer_geometry_sky_bit);
+			/* port: (Halo 3 mode) its sky depth-tested (halo3_mode_sky_depth; render_window clears the
+			depth after it) */
+			if (halo3_mode_sky_depth())
+				SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_no_zbuffer_bit, FALSE);
 		}
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_atmospheric_fog_but_no_planar_fog_bit, TEST_FLAG(flags, _render_model_no_planar_fog_bit));
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_first_person_bit, TEST_FLAG(flags, _render_model_first_person_bit));
@@ -2144,6 +2155,10 @@ void render_model(
 		}
 		else
 		{
+			/* port: Stubbs's model shaders' bump maps are drawn by the
+			detail level (stubbs_looks.c) */
+			if (stubbs_mode_active())
+				stubbs_looks_model_detail_level(geometry_detail_level_index);
 			rasterizer_model_begin(&model_parameters, FALSE);
 		}
 		render_model_parts(
@@ -2162,6 +2177,8 @@ void render_model(
 		else
 		{
 			rasterizer_model_end();
+			if (stubbs_mode_active())
+				stubbs_looks_model_detail_level(NONE);
 		}
 	}
 

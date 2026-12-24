@@ -7,6 +7,50 @@ Network co-op's extra enemies, for its players (coop_enemies.c).
 #ifndef __COOP_ENEMIES_H
 #define __COOP_ENEMIES_H
 
+#ifdef HALO_CONSOLE_NO_COOP_ENEMIES
+/* (a console whose co-op host has no extra enemies, as the original Xbox's,
+which has no network.coop_enemies_mode and plays the level's own: its build
+has no coop_enemies.c, and these answer as it does with none chosen) */
+#define COOP_ENEMIES_SPREAD_SPOTS 90
+static __inline__ void coop_enemies_new_game(void) {}
+static __inline__ void coop_enemies_reset(void) {}
+static __inline__ short coop_enemies_extra_count(long encounter_index, short count)
+{
+	(void)encounter_index;
+	(void)count;
+	return 0;
+}
+static __inline__ boolean coop_enemies_spread_position(real_point3d const *origin, short number, long *taken,
+	real_point3d *position)
+{
+	(void)origin;
+	(void)number;
+	(void)taken;
+	(void)position;
+	return FALSE;
+}
+static __inline__ boolean coop_enemies_fallback_position(real_point3d const *origin, short number,
+	real_point3d *position)
+{
+	(void)origin;
+	(void)number;
+	(void)position;
+	return FALSE;
+}
+static __inline__ void coop_enemies_rider_seated(long vehicle_index, long unit_index)
+{
+	(void)vehicle_index;
+	(void)unit_index;
+}
+static __inline__ boolean coop_enemies_rider_unseated(long vehicle_index, long unit_index)
+{
+	(void)vehicle_index;
+	(void)unit_index;
+	return FALSE;
+}
+static __inline__ void coop_enemies_update(void) {}
+#else
+
 /* network_coop.c: a game begins (its EXTRA ENEMIES read), or the host's
 game state went back (a cutscene skipped): the dropships' riders kept are
 forgotten */
@@ -61,5 +105,7 @@ boolean coop_enemies_rider_unseated(
 at their vehicle's seats once its own riders get out */
 void coop_enemies_update(
 	void);
+
+#endif
 
 #endif

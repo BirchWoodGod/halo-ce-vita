@@ -13,14 +13,12 @@ tag data is read into memory of exactly its size.
 #include <stdlib.h>
 #include <string.h>
 #include "../game/content_bytes.h"
+#include "../game/content_map_header.h"
 
 /* ---------- constants */
 
 enum
 {
-	HEADER_TAG_DATA_OFFSET = 0x10,
-	HEADER_TAG_DATA_SIZE_OFFSET = 0x14,
-
 	/* the tag data's header (ce_map_checks.c's struct ce_tag_header) */
 	TAG_HEADER_SIZE = 0x28,
 	TAG_HEADER_INSTANCES = 0x00,
@@ -170,6 +168,7 @@ int map_quick_check(map_archive_read_proc read, void *context, unsigned int file
 {
 	unsigned char header[MAP_ARCHIVE_HEADER_SIZE];
 	unsigned char *tags;
+	struct content_map_info map;
 	unsigned int tag_data_offset, tag_data_size;
 	int ok;
 
@@ -181,10 +180,13 @@ int map_quick_check(map_archive_read_proc read, void *context, unsigned int file
 		return refuse(error, error_size, "it is %u MB, more than the %u MB allowed", file_size >> 20, limit >> 20);
 	if (file_size < MAP_ARCHIVE_HEADER_SIZE || !read(context, 0, header, sizeof(header)))
 		return refuse(error, error_size, "it is too small to be a map");
-	if (!map_archive_check_header(header, file_size, name, 0, error, error_size))
+	if (!map_archive_check_header(header, file_size, name, 0, error, error_size) ||
+		!content_map_probe(header, sizeof(header), &map))
+	{
 		return 0;
-	tag_data_offset = content_u32le(header + HEADER_TAG_DATA_OFFSET);
-	tag_data_size = content_u32le(header + HEADER_TAG_DATA_SIZE_OFFSET);
+	}
+	tag_data_offset = map.tag_data_offset;
+	tag_data_size = map.tag_data_size;
 	if (tag_data_size < TAG_HEADER_SIZE)
 		return refuse(error, error_size, "its tag data is too small");
 	if (tag_data_size > MAP_QUICK_CHECK_TAG_CACHE_SIZE)

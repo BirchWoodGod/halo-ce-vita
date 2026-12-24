@@ -92,6 +92,7 @@ symbols in this file:
 #include "objects/objects.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
+#include "tag_files/tag_files.h"
 #include "saved games/game_state.h"
 
 /* ---------- constants */
@@ -540,6 +541,21 @@ void nonuniform_cubic_spline_vector3d(
 	return;
 }
 
+/* port: (glow_render) a glow tag whose particles have no position, said
+once for each in a row */
+static void glow_particle_left_out(
+	struct glow_datum const *glow)
+{
+	static long said_definition_index = NONE;
+
+	if (said_definition_index != glow->definition_index)
+	{
+		said_definition_index = glow->definition_index;
+		error(_error_silent, "glow %s: its markers make no path (two in one place), so particles that land nowhere are not drawn",
+			tag_get_name(glow->definition_index));
+	}
+}
+
 void glow_render(
 	long object_index,
 	long glow_index)
@@ -560,6 +576,18 @@ void glow_render(
 
 	for (particle = glow->head_particle; particle; particle = particle->next)
 	{
+		/* port: a particle at no point is left out. A glow whose markers'
+		path has two markers in one place (or all of them) has segments of
+		no length, and get_particle_world_position's spline divides by them:
+		its particles' positions are NaN. Drawn, the sprite's bounds stay
+		empty and render_frustum_cube_view_fraction's bounds->x0<=bounds->x1
+		assert fails each frame (c20's glow page lists it). Said once a glow
+		tag */
+		if (!valid_real_point3d(&particle->position) || !valid_real(particle->present_size))
+		{
+			glow_particle_left_out(glow);
+			continue;
+		}
 		build_sprite(
 			&sprite_data,
 			0,

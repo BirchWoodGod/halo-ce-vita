@@ -141,8 +141,6 @@ void console_claims_player_sign(const unsigned char *key, const void *message, i
 	wipe(signature, sizeof(signature));
 }
 
-#ifndef CONSOLE_CLAIMS_PURE
-
 /* ---------- on the console */
 
 /* the settings' (port/linux/src/port_config.c) */
@@ -292,5 +290,3 @@ int console_claims_game_ended(int hosted, const char *invite, const char *map, c
 	}
 	return 1;
 }
-
-#endif

@@ -52,6 +52,11 @@ as a tag too, only this machine's own (loopback, unspecified) whole. A
 peer's address is someone's whatever range it is in */
 const char *log_address_ipv4_peer(unsigned long network_address, unsigned short network_port, char *text, int size);
 
+/* the same for any address (4 or 16 bytes) as a peer's: every address a
+tag, but loopback and unspecified (what a mod's script prints:
+port/linux/game/lua_scripting.c) */
+const char *log_address_peer(const unsigned char *bytes, int length, int port, char *text, int size);
+
 /* a host name a player typed to join a game by (port/linux/game/
 direct_join.c), as the log may show it: "localhost" as it is, any other as
 a tag, "name#3f2a9c" (the same salted hash as an address's: the same name,

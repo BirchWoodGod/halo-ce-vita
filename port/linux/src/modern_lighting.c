@@ -69,20 +69,18 @@ void halo_ml_settings_summary_of(const char *ray_tracing, const char *glow, char
 		snprintf(text, (size_t)size, "%s", glowing ? "GLOW" : "OFF");
 }
 
-void halo_ml_settings_summary(char *text, int size)
-{
-	halo_ml_settings_summary_of(config_string("display.ray_tracing"), config_string("display.glow"), text, size);
-}
-
 int halo_ml_setting_is_lighting(const char *key)
 {
 	return !strcmp(key, "display.ray_tracing") || !strcmp(key, "display.ray_tracing_quality") ||
 		!strcmp(key, "display.glow") || !strcmp(key, "display.glow_intensity");
 }
 
-int halo_ml_unavailable(void)
+/* (bgfx draws the glow, d3d8_bgfx.inl's bg_glow; the ray tracing is
+OpenGL's alone) */
+int halo_ml_setting_unavailable(const char *key)
 {
-	return halo_ml_renderer_bgfx();
+	return (!strcmp(key, "display.ray_tracing") || !strcmp(key, "display.ray_tracing_quality")) &&
+		halo_ml_renderer_bgfx();
 }
 
 const char *halo_ml_setting_note(const char *key)
@@ -93,9 +91,9 @@ const char *halo_ml_setting_note(const char *key)
 
 	if (!halo_ml_setting_is_lighting(key))
 		return NULL;
-	/* (bgfx draws: none of them yet; OpenGL's from the next start, when
+	/* (bgfx draws: the ray tracing OpenGL's from the next start, when
 	Video Setup's RENDERER chooses it) */
-	if (halo_ml_unavailable())
+	if (halo_ml_setting_unavailable(key))
 		reason = "NEEDS THE OPENGL RENDERER";
 	else if (traced)
 		reason = halo_ml_ray_tracing_reason();
@@ -111,7 +109,10 @@ const char *halo_ml_setting_note(const char *key)
 	return note;
 }
 
-#if !defined(HALO_GL_ES) && !defined(__APPLE__)
+/* (the stubs below on the consoles whose OpenGL is the port's own layer,
+HALO_CONSOLE_GL_LAYER, too: no Vulkan for the rays, no glCopyImageSubData for
+the glow, and their settings are the desktop's alone) */
+#if !defined(HALO_GL_ES) && !defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER)
 
 #ifndef GL_DEVICE_UUID_EXT
 #define GL_DEVICE_UUID_EXT 0x9597
@@ -2245,7 +2246,10 @@ int halo_ml_glow_support(void)
 	static int logged;
 	int support;
 
-	if (!halo_ml_renderer_ready() || halo_ml_renderer_bgfx())
+	/* (bgfx's: its passes need nothing more than bgfx itself) */
+	if (halo_ml_renderer_bgfx())
+		return 1;
+	if (!halo_ml_renderer_ready())
 		return -1;
 	ext_load();
 	/* (halo_ml_bloom's own check) */
@@ -2968,6 +2972,14 @@ int halo_ml_glow_on(void)
 	return lab.glow >= 0 ? lab.glow > 0 : ml.glow;
 }
 
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity)
+{
+	(void)halo_ml_ray_tracing_mode();
+	*threshold = ml.glow_threshold > 0.05f ? ml.glow_threshold : 0.05f;
+	*knee = *threshold * 0.5f;
+	*intensity = lab.glow_intensity > 0.0f ? lab.glow_intensity : ml.glow_intensity;
+}
+
 #else
 
 int halo_ml_ray_tracing_mode(void)
@@ -2993,8 +3005,14 @@ int halo_ml_ray_tracing_shown(void)
 
 int halo_ml_glow_support(void)
 {
+#if defined(HALO_ANDROID)
+	/* (Android: bgfx's passes, d3d8_bgfx.inl's bg_glow; not the
+	OpenGL ES fallback's) */
+	return halo_ml_renderer_bgfx() ? 1 : 0;
+#else
 	/* (no MODERN LIGHTING pages here: halo_port_features.h) */
 	return -1;
+#endif
 }
 
 int halo_ml_rt_quality(void)
@@ -3061,10 +3079,61 @@ void halo_ml_glow_sdr(short x0, short y0, short x1, short y1)
 	(void)y1;
 }
 
+#if defined(HALO_ANDROID)
+/* display.glow on Android, where bgfx draws it (bg_glow) and nothing
+else of this file is: the setting, read again when config.toml changes, as
+halo_ml_ray_tracing_mode reads it on the desktop */
+static struct
+{
+	unsigned long read_at;
+	int read, on;
+	float intensity, threshold;
+} glow_settings;
+
+static void glow_settings_read(void)
+{
+	if (!glow_settings.read || glow_settings.read_at != config_changes())
+	{
+		const char *glow = config_string("display.glow");
+		double intensity = config_real("display.glow_intensity");
+		double threshold = config_real("display.glow_threshold");
+
+		glow_settings.read = 1;
+		glow_settings.read_at = config_changes();
+		glow_settings.on = !strcmp(glow, "on") || !strcmp(glow, "shafts");
+		/* (clamped: config.toml may say anything) */
+		glow_settings.intensity = (float)(intensity < 0.0 ? 0.0 : intensity > 4.0 ? 4.0 : intensity);
+		glow_settings.threshold = (float)(threshold < 0.05 ? 0.05 : threshold > 4.0 ? 4.0 : threshold);
+	}
+}
+
+int halo_ml_glow_on(void)
+{
+	glow_settings_read();
+	/* (a map with its own post-processing: its bloom, not the glow) */
+	return glow_settings.on && halo_ml_renderer_bgfx() && !opensauce_postprocess_drawn();
+}
+
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity)
+{
+	glow_settings_read();
+	*threshold = glow_settings.threshold;
+	*knee = *threshold * 0.5f;
+	*intensity = glow_settings.intensity;
+}
+#else
 int halo_ml_glow_on(void)
 {
 	return 0;
 }
+
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity)
+{
+	*threshold = 1.0f;
+	*knee = 0.5f;
+	*intensity = 0.0f;
+}
+#endif
 
 unsigned int halo_ml_lab_generation(void)
 {

@@ -194,7 +194,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate, 
         spinner.startAnimating()
         views.append(spinner)
       }
-      views.append(label("Keep the app open: iOS pauses it in the background.", size: 15, color: Colors.muted))
+      views.append(label("Keep the app open until it's done.", size: 15, color: Colors.muted))
       if let cancel { views.append(button("Cancel", primary: false, action: cancel)) }
       stack.addArrangedSubview(card(views))
 
@@ -204,10 +204,9 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate, 
         views = [
           label("The game's data is not here yet", size: 20, color: Colors.text, weight: .semibold),
           label(
-            "Pick an Xbox disc image of Halo: Combat Evolved (.xiso or .iso, any version) and the app copies its "
-              + "maps and movies, about \(gigabytes(GameData.spaceNeeded)) with room to spare. Or pick a .zip of the "
-              + "maps folder from your own disc, or give the address of one below. Bring your own copy: the app "
-              + "comes with none of the game's files.", size: 15, color: Colors.muted),
+            "Pick an Xbox disc image of Halo: Combat Evolved, .xiso or .iso. The app copies its maps and movies, "
+              + "about \(gigabytes(GameData.spaceNeeded)). Or pick a .zip of the maps folder from your own disc, or "
+              + "download one below. Bring your own copy. The app comes with none of the game's files.", size: 15, color: Colors.muted),
         ]
         if let error { views.append(label(error, size: 15, color: Colors.error)) }
         views.append(button("Pick the disc image", primary: true) { [weak self] in self?.pick(.disc) })
@@ -218,7 +217,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate, 
           label(
             Game.invite == nil
               ? "The game's data is in place."
-              : "An invite is waiting: the game joins it when it starts.",
+              : "An invite is waiting. Play to join it.",
             size: 15, color: Game.invite == nil ? Colors.muted : Colors.neon),
         ]
         if let error { views.append(label(error, size: 15, color: Colors.error)) }
@@ -234,8 +233,7 @@ final class LauncherViewController: UIViewController, UIDocumentPickerDelegate, 
       stack.addArrangedSubview(card([
         label("Download maps", size: 20, color: Colors.text, weight: .semibold),
         label(
-          "The address of a .zip of maps (a maps folder, or Halo PC maps), or of a .map. It is downloaded, its "
-            + "maps imported as a picked file's are, and the download deleted.", size: 15, color: Colors.muted),
+          "A link to a .zip of maps or a .map file.", size: 15, color: Colors.muted),
         addressField,
         downloadButton,
       ]))

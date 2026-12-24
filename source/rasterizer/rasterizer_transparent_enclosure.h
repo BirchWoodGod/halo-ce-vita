@@ -1,5 +1,6 @@
 /* port: recognize a closed convex shell once when model tags load. Positions
-   are the first three floats in both supported model vertex formats. */
+   are the first three floats in both supported model vertex formats, the
+   map's little-endian floats on every machine (rasterizer_vertex_byte_order.h). */
 #ifndef __RASTERIZER_TRANSPARENT_ENCLOSURE_H
 #define __RASTERIZER_TRANSPARENT_ENCLOSURE_H
 
@@ -8,6 +9,7 @@ static boolean rasterizer_transparent_encloses(
 	word const *indices, long triangle_count, boolean strip,
 	byte const *inner, long inner_count, long inner_stride)
 {
+	real outer_points[64][3], inner_point[3];
 	real points[64][3], center[3] = {0}, extent = 0, epsilon;
 	short welded[64], triangles[128][3];
 	long i, j, k, unique_count = 0, face_count = 0;
@@ -20,7 +22,8 @@ static boolean rasterizer_transparent_encloses(
 	}
 	for (i = 0; i < outer_count; ++i)
 	{
-		real const *p = (real const *)(outer + i * outer_stride);
+		real const *p = outer_points[i];
+		vertex_data_read_point(outer + i * outer_stride, outer_points[i]);
 		for (k = 0; k < 3; ++k)
 		{
 			if (!(p[k] > -1000000.0f && p[k] < 1000000.0f))
@@ -34,7 +37,7 @@ static boolean rasterizer_transparent_encloses(
 	{
 		for (k = 0; k < 3; ++k)
 		{
-			extent = MAX(extent, fabs(((real const *)(outer + i * outer_stride))[k] - center[k]));
+			extent = MAX(extent, fabs(outer_points[i][k] - center[k]));
 		}
 	}
 	if (!(extent > 0.000001f))
@@ -44,7 +47,7 @@ static boolean rasterizer_transparent_encloses(
 	epsilon = extent * 0.00001f;
 	for (i = 0; i < outer_count; ++i)
 	{
-		real const *p = (real const *)(outer + i * outer_stride);
+		real const *p = outer_points[i];
 		for (j = 0; j < unique_count; ++j)
 		{
 			if (fabs(p[0] - points[j][0]) < epsilon &&
@@ -110,7 +113,15 @@ static boolean rasterizer_transparent_encloses(
 		}
 		for (j = 0; j < unique_count + inner_count; ++j)
 		{
-			real const *p = j < unique_count ? points[j] : (real const *)(inner + (j - unique_count) * inner_stride);
+			real const *p = inner_point;
+			if (j < unique_count)
+			{
+				p = points[j];
+			}
+			else
+			{
+				vertex_data_read_point(inner + (j - unique_count) * inner_stride, inner_point);
+			}
 			distance = 0;
 			for (k = 0; k < 3; ++k)
 			{

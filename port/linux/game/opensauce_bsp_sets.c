@@ -28,8 +28,10 @@ is this game's:
     chosen when it was saved. A map starts with set 0 chosen for every BSP
     (OpenSauce's state starts zeroed), and a BSP with no set 0 keeps its
     own;
-  - OpenSauce's directional lightmaps (its own lighting shader) are not
-    drawn here: only the standard lightmap.
+  - a set's three directional lightmaps are handed to the bgfx renderer for
+    the surfaces whose shaders ask for them
+    (opensauce_bsp_sets_directional_lightmaps, through
+    opensauce_shader_extensions.c); everything else draws the standard one.
 The choices ride in the game state's unused tail (game_state_port_cpu_region,
 past every allocation, as the MCC checkpoint data does), claimed only while an
 OpenSauce map with sets is loaded and given back as it was when it unloads,
@@ -77,6 +79,9 @@ enum
 	MODIFIER_SKY_SETS_OFFSET = 0x10,
 	LIGHTMAP_SET_SIZE = 0x7C,
 	LIGHTMAP_SET_STANDARD_OFFSET = 0x24,
+	/* its three directional lightmaps, after the standard one */
+	LIGHTMAP_SET_DIRECTIONAL_OFFSET = 0x34,
+	TAG_REFERENCE_SIZE = 0x10,
 	SKY_SET_SIZE = 0x2C,
 	SKY_SET_SKIES_OFFSET = 0x20,
 	SKY_SET_SKY_SIZE = 0x14,
@@ -487,6 +492,32 @@ boolean opensauce_bsp_sets_set_lightmap_set(
 	bsp_sets_log("bsp %d: lightmap set '%.32s'", (int)structure_bsp_index, name);
 	if (structure_bsp_index == global_structure_bsp_index_get())
 		bsp_sets_apply_lightmap(modifier);
+	return TRUE;
+}
+
+boolean opensauce_bsp_sets_directional_lightmaps(
+	long bitmaps[3])
+{
+	struct bsp_modifier const *modifier;
+	short set;
+	int index;
+
+	if (!bsp_sets.modifier_count)
+		return FALSE;
+	modifier = bsp_sets_modifier(global_structure_bsp_index_get());
+	set = bsp_sets_chosen(modifier, FALSE);
+	if (set == NONE || !modifier->lightmap_sets)
+		return FALSE;
+	for (index = 0; index < 3; index++)
+	{
+		byte const *reference = modifier->lightmap_sets + set * LIGHTMAP_SET_SIZE + LIGHTMAP_SET_DIRECTIONAL_OFFSET +
+			index * TAG_REFERENCE_SIZE;
+		unsigned long bitmap_index = content_u32(reference + 0x0C);
+
+		if (!bsp_sets_tag_get(bitmap_index, 'bitm', sizeof(struct bitmap_group)))
+			return FALSE;
+		bitmaps[index] = (long)bitmap_index;
+	}
 	return TRUE;
 }
 

@@ -1,7 +1,7 @@
 diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
-@@ -2293,9 +2293,18 @@ VK_IMPORT_INSTANCE
+@@ -2426,9 +2426,18 @@ VK_IMPORT_INSTANCE
  					VkFormatProperties fp;
  					vkGetPhysicalDeviceFormatProperties(m_physicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &fp);
  

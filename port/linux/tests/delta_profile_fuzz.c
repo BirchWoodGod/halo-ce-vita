@@ -38,6 +38,39 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 	memset(&state, 0, sizeof(state));
 	delta_profile_parse_social(text, &state);
 	delta_profile_parse_party(text, &state);
+	{
+		static struct social_match match;
+		int index;
+
+		/* (what is read stays inside its fields) */
+		if (delta_profile_parse_match(text, &match))
+		{
+			if (match.playlist_count < 0 || match.playlist_count > SOCIAL_MATCH_PLAYLISTS ||
+				strlen(match.ticket) >= sizeof(match.ticket) || strlen(match.join) >= sizeof(match.join))
+				__builtin_trap();
+			for (index = 0; index < match.playlist_count; index++)
+			{
+				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 ||
+					match.playlists[index].need_count < 0 || match.playlists[index].need_count > SOCIAL_MATCH_SETS)
+					__builtin_trap();
+				/* (playable with no sets only when it needs none) */
+				if (social_match_playable(&match.playlists[index], "") != (match.playlists[index].need_count == 0))
+					__builtin_trap();
+			}
+		}
+	}
+	{
+		char fields[384];
+		int length;
+
+		/* (the input as this copy's map sets: only set names go out, and
+		the fields never quote anything else) */
+		length = social_match_fields(fields, (int)sizeof(fields), "", "", 1, "", "linux", text);
+		if (length < 0 || strlen(fields) != (size_t)length || !strstr(fields, "\"has\": ["))
+			__builtin_trap();
+		if (strstr(strstr(fields, "\"has\": [") + 9, "\\") != NULL)
+			__builtin_trap();
+	}
 	delta_profile_parse_text(text, "reason", small, (int)sizeof(small));
 	delta_profile_parse_join(text, small, (int)sizeof(small));
 	free(text);

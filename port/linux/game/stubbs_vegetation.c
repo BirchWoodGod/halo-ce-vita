@@ -33,6 +33,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "models/models.h"
 #include "objects/object_definitions.h"
 #include "objects/objects.h"
+#include "game/players.h"
+#include "units/units.h"
 #include "physics/collisions.h"
 #include "rasterizer/rasterizer_model_types.h"
 #include "render/render.h"
@@ -48,6 +50,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 boolean tag_index_is_group(long tag_index, long group_tag);
 
 #define VEGETATION_TAG 'vege'
+
+/* the stalks left out between the camera and the unit it follows: within
+this many world units of that line, seen from above, and from a little
+behind the camera to the unit */
+#define CLEAR_LINE_RADIUS 1.2f
+#define CLEAR_LINE_BEHIND 0.5f
 
 enum
 {
@@ -253,9 +261,38 @@ void stubbs_vegetation_render(
 	static real_rgb_color change_colors[4];
 	static real function_values[4];
 	real_matrix4x3 nodes[MAXIMUM_NODES];
+	boolean clear_line;
+	real_point2d clear_from;
+	real_vector2d clear_along;
+	real clear_length = 0.0f;
 
 	if (!stubbs_mode_active() || vegetated_definition_count == 0)
 		return;
+	/* (the view's unit: the corn between it and the camera is left out, so
+	the field never hides Stubbs or his hand) */
+	{
+		long player_index = render.local_player_index != NONE ?
+			local_player_get_player_index(render.local_player_index) : NONE;
+		struct unit_datum *viewed = player_index != NONE ?
+			unit_try_and_get(player_get(player_index)->unit_index) : NULL;
+
+		clear_line = viewed != NULL;
+		if (clear_line)
+		{
+			clear_from.x = render.camera.position.x;
+			clear_from.y = render.camera.position.y;
+			clear_along.i = viewed->object.position.x - clear_from.x;
+			clear_along.j = viewed->object.position.y - clear_from.y;
+			clear_length = (real)sqrt(clear_along.i * clear_along.i + clear_along.j * clear_along.j);
+			if (clear_length > 0.01f)
+			{
+				clear_along.i /= clear_length;
+				clear_along.j /= clear_length;
+			}
+			else
+				clear_line = FALSE;
+		}
+	}
 	object_iterator_new(&iterator, _object_mask_scenery, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
@@ -305,6 +342,19 @@ void stubbs_vegetation_render(
 				if (distance_squared > 4 * THINNED_DISTANCE * THINNED_DISTANCE ? instance % 3 :
 					distance_squared > THINNED_DISTANCE * THINNED_DISTANCE ? instance % 2 : 0)
 					continue;
+			}
+			if (clear_line)
+			{
+				real px = placed->position.x - clear_from.x;
+				real py = placed->position.y - clear_from.y;
+				real along = px * clear_along.i + py * clear_along.j;
+				real across = px * clear_along.j - py * clear_along.i;
+
+				if (along > -CLEAR_LINE_BEHIND && along < clear_length &&
+					across > -CLEAR_LINE_RADIUS && across < CLEAR_LINE_RADIUS)
+				{
+					continue;
+				}
 			}
 			if (!render_frustum_sphere_visible(&render.frustum, &centroid, model_radius))
 				continue;

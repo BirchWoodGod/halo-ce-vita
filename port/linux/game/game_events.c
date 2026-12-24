@@ -64,6 +64,11 @@ Called each frame from game_stats_update (main.c).
 #include "delta.h"
 #include "../src/map_report.h"
 #include "../src/posix.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
+
+#include "network_damage_checks.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +89,17 @@ int delta_peer_player_platform(int player_index);
 /* network_distributed.c's: a player's round trip (milliseconds), NONE */
 long distributed_player_ping(short player_index);
 long game_engine_report_lines(struct browser_report_player *players, long maximum);
+#ifdef HALO_SERVER
+/* the dedicated server's combat log (port/linux/host/server_combat.c): told
+every shot, hit and kill too, whether Delta Stats records or not */
+void server_combat_damage(long object_index, long definition_index, long owner_player_index, long owner_object_index,
+	short category, int area_of_effect, int headshot, float amount, int killing);
+void server_combat_shots(long owner_object_index, long weapon_definition_index, short count);
+void server_combat_player_killed(long killing_player_index, long dead_player_index, int friendly_fire);
+/* (port/linux/host/server_conduct.c) a hit counted against the team damage
+limit when it is a teammate's */
+void server_conduct_team_damage(long owner_player_index, long victim_object_index);
+#endif
 
 /* ---------- constants */
 
@@ -165,6 +181,10 @@ struct kill_context
 static struct
 {
 	boolean recording;
+#if HALO_MPBOTS
+	/* (the log told this game has bots, and is not recorded) */
+	boolean bots_said;
+#endif
 	long last_tick;
 	long started_tick;
 	unsigned long part_time;
@@ -692,7 +712,12 @@ static void track_player(struct tracked *tracked, struct player_datum *player, l
 		EVENT_LOG_CLIENT_OTHER;
 	snprintf(identity.platform, sizeof(identity.platform), "%s", stats_platform(platform));
 	identity.team = (int)player->team_index;
+#if HALO_MPBOTS
+	/* (never a bot: their games are not recorded; said all the same) */
+	identity.bot = mpbots_player_is_bot(player_index) ? TRUE : FALSE;
+#else
 	identity.bot = FALSE;
+#endif
 	identity.color = player->network_player_data.primary_color_index;
 	tracked->slot = event_log_player((int)tick, &identity);
 	tracked->present = TRUE;
@@ -1095,6 +1120,12 @@ void game_events_damage(
 	long victim_player_index;
 	int dealer, taker;
 
+#ifdef HALO_SERVER
+	server_combat_damage(object_index, definition_index, owner_player_index, owner_object_index, category,
+		area_of_effect, headshot, amount, killing);
+	if (amount > 0.0f)
+		server_conduct_team_damage(owner_player_index, object_index);
+#endif
 	if (!game_events.recording)
 		return;
 	if (killing)
@@ -1134,6 +1165,11 @@ void game_events_shots(
 {
 	int slot;
 
+	/* (the host's: each hit report paid for by a shot, hit_shot_check) */
+	network_damage_note_shots(owner_object_index, count);
+#ifdef HALO_SERVER
+	server_combat_shots(owner_object_index, weapon_definition_index, count);
+#endif
 	if (!game_events.recording || count <= 0)
 		return;
 	slot = slot_of(player_of_object(owner_object_index));
@@ -1155,6 +1191,9 @@ void game_events_player_killed(
 	struct kill_context *context = &game_events.kill;
 	boolean have_context;
 
+#ifdef HALO_SERVER
+	server_combat_player_killed(killing_player_index, dead_player_index, friendly_fire);
+#endif
 	if (!game_events.recording || dead_player_index == NONE)
 		return;
 	dead = player_get(dead_player_index);
@@ -1253,6 +1292,32 @@ void game_events_update(
 		return;
 	}
 	tick = game_time_get();
+#if HALO_MPBOTS
+	/* (a game with the multiplayer bots in it, or one they were in, is never
+	recorded: bots are no players of Delta Stats. One recording when a bot
+	joins is let go unsent: port/linux/game/mpbots.c) */
+	if (mpbots_game_has_bots())
+	{
+		if (game_events.recording)
+		{
+			struct event_log_end end;
+			size_t length;
+			char *json;
+
+			csmemset(&end, 0, sizeof(end));
+			json = event_log_finish(&end, "", TRUE, &length);
+			event_log_free(json);
+			game_events.recording = FALSE;
+		}
+		if (!game_events.bots_said)
+		{
+			game_events.bots_said = TRUE;
+			platform_log("Delta Stats: bots are in this game: not recorded");
+		}
+		return;
+	}
+	game_events.bots_said = FALSE;
+#endif
 	/* (a new game: the game's time went back) */
 	if (game_events.recording && tick < game_events.last_tick)
 		send_game(TRUE, EVENT_LOG_END_OTHER), game_events.recording = FALSE;

@@ -10,7 +10,7 @@ diff --git a/src/renderer_gl.cpp b/src/renderer_gl.cpp
  #if (BGFX_CONFIG_RENDERER_OPENGLES || BGFX_CONFIG_RENDERER_OPENGL)
  #	include "renderer_gl.h"
  #	include <bx/pixelformat.h>
-@@ -2360,6 +2362,7 @@ namespace bgfx { namespace gl
+@@ -2407,6 +2409,7 @@ namespace bgfx { namespace gl
  
  			m_vendor      = getGLString(GL_VENDOR);
  			m_renderer    = getGLString(GL_RENDERER);

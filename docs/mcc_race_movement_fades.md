@@ -1,5 +1,10 @@
 # MCC campaign fades, movement and repeatable races
 
+The network version numbers in this note are OpenCE's protocol numbers, which
+Chupathingy reads through its legacy table ([versioning](delta/versioning.md)).
+Chupathingy's own network version is `HALO_PORT_NETWORK_VERSION` in
+`port/linux/include/halo_port_limits.h`.
+
 This change addresses GulchCE issues #54, #56 and #57. It does not change
 the Xbox or Custom Edition script tables, weapon rules or loading paths.
 
@@ -74,4 +79,4 @@ MCC implementation, not a duplicate algorithm.
 Runtime checks and platform limitations are recorded in the commit message.
 Successful short tests do not establish full campaign or four-player
 compatibility; Rally's authored recovery logic specifically handles two
-players. Android, Linux and web still need their CI/platform coverage.
+players. Android and Linux still need their own platform coverage.

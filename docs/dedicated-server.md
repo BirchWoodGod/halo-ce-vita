@@ -14,5 +14,7 @@ The game itself (Windows, Mac or Linux) still turns into a dedicated server
 when `HALO_DEDICATED` names a playlist in its data folder, with no window:
 handy to try a playlist on the computer you play on. It takes the server's
 [settings](../server/docs/settings.md) and
-[playlists](../server/docs/playlists.md). For a server that stays up, use the
-server download.
+[playlists](../server/docs/playlists.md). The server download alone has the
+control panel and moderation, the combat log and hit checks, join history,
+shared bans, the GameSpy listing, Custom Edition joins and Lua scripts. For
+a server that stays up, use the server download.

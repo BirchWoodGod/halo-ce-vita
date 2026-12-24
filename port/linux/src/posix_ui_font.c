@@ -208,6 +208,29 @@ unsigned char *posix_ui_font_glyph(int font, float pixel_height, unsigned int co
 		width, height, x_offset, y_offset);
 }
 
+unsigned char *posix_ui_font_glyph_scaled(int font, float scale_x, float scale_y, float shift_x, float shift_y,
+	unsigned int codepoint, int *width, int *height, int *x_offset, int *y_offset)
+{
+	stbtt_fontinfo *info = face(font);
+
+	*width = *height = *x_offset = *y_offset = 0;
+	if (!info)
+		return NULL;
+	return stbtt_GetCodepointBitmapSubpixel(info, scale_x, scale_y, shift_x, shift_y, (int)codepoint, width, height,
+		x_offset, y_offset);
+}
+
+float posix_ui_font_advance_units(int font, unsigned int codepoint)
+{
+	stbtt_fontinfo *info = face(font);
+	int advance, bearing;
+
+	if (!info)
+		return 0.0f;
+	stbtt_GetCodepointHMetrics(info, (int)codepoint, &advance, &bearing);
+	return (float)advance;
+}
+
 void posix_ui_font_free(unsigned char *bitmap)
 {
 	stbtt_FreeBitmap(bitmap, NULL);
@@ -251,12 +274,17 @@ int posix_ui_font_use_file(int font, const char *path)
 
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height)
 {
+	return posix_ui_image_decode_up_to(data, size, POSIX_UI_IMAGE_LARGEST, width, height);
+}
+
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height)
+{
 	int channels = 0;
 	unsigned char *pixels;
 
 	*width = *height = 0;
 	if (!data || size <= 0 || !stbi_info_from_memory(data, size, width, height, &channels) ||
-		*width <= 0 || *height <= 0 || *width > POSIX_UI_IMAGE_LARGEST || *height > POSIX_UI_IMAGE_LARGEST)
+		*width <= 0 || *height <= 0 || *width > largest || *height > largest)
 	{
 		*width = *height = 0;
 		return NULL;

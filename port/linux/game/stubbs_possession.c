@@ -282,7 +282,8 @@ boolean stubbs_possession_unit_possessable(
 	return stubbs_possessable_definition_get(unit->definition_index) != NULL;
 }
 
-long stubbs_possession_find_target(
+/* the nearest human the hand can reach from where it is (NONE for none) */
+static long stubbs_possession_find_target(
 	long hand_unit_index)
 {
 	struct object_datum *hand = hand_unit_index != NONE ? object_try_and_get(hand_unit_index) : NULL;
@@ -322,7 +323,9 @@ long stubbs_possession_find_target(
 	return best_index;
 }
 
-boolean stubbs_possession_begin(
+/* the hand on the human's head and the player driving the human (TRUE when
+it happened) */
+static boolean stubbs_possession_begin(
 	short local_player_index,
 	long hand_unit_index,
 	long human_unit_index)

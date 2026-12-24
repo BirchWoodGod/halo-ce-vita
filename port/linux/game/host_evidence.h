@@ -12,8 +12,7 @@ or a new machine at an index, starts from zero). No address is kept.
 
 Every check that refuses something of a client calls host_evidence_note
 once, with the sender's machine index and the kind. Nothing here has a
-dependency but the C library; port/linux/tests/host_evidence_test.c tests
-it (tools/test_host_evidence.py).
+dependency but the C library.
 */
 
 #ifndef __HOST_EVIDENCE_H
@@ -40,6 +39,9 @@ enum host_evidence_kind
 	_host_evidence_line_of_sight,
 	/* a client message refused as malformed (size, count, values) */
 	_host_evidence_malformed,
+	/* a hit report taken though the shooter could not see the target
+	(network.hit_line_of_sight off, the default: logged, not refused) */
+	_host_evidence_line_of_sight_taken,
 	NUMBER_OF_HOST_EVIDENCE_KINDS
 };
 
@@ -67,7 +69,8 @@ unsigned long host_evidence_count(long machine_index, enum host_evidence_kind ki
 unsigned long host_evidence_total(long machine_index);
 
 /* a kind's name as the commands and the control API show it ("movement",
-"vehicle", "hit_report", "clock", "line_of_sight", "malformed"), NULL for
+"vehicle", "hit_report", "clock", "line_of_sight", "malformed",
+"line_of_sight_taken"), NULL for
 none */
 char const *host_evidence_kind_name(int kind);
 

@@ -5,11 +5,12 @@ files and .zip archives of them, as the Android launcher's MapImporter.java
 does, Xbox maps included, so that a zip of the maps folder of the player's
 own disc can stand in for the disc image.
 
-Each map goes in its family's folder (map_families.c in chupathingyce), by
-its header: an Xbox map (cache version 5) in maps; a Custom Edition map
-(609) in maps_ce; a Halo PC 1.0 map (7) in maps_md if it is named as
-HaloMD's are (<name>_<number>.map), else in maps_pc. Custom Edition's
-resource maps (bitmaps.map, sounds.map, loc.map) go in maps_ce. A map
+Each map goes in its family's folder in assets_halo (map_families.c and
+game_assets.h in chupathingyce), by its header: an Xbox map (cache version 5)
+in assets_halo/maps; a Custom Edition map (609) in assets_halo/ce; a Halo PC
+1.0 map (7) in assets_halo/md if it is named as HaloMD's are
+(<name>_<number>.map), else in assets_halo/pc. Custom Edition's resource maps
+(bitmaps.map, sounds.map, loc.map) go in assets_halo/ce. A map
 replaces a file of the same name in its folder; it is written as
 <name>.part first and renamed once whole, so the game never reads a
 half-copied map. From a zip, only the .map files are taken, by their names
@@ -61,7 +62,7 @@ enum MapImport {
   /* the folder a map belongs in, by its name and header; nil to leave it out */
   static func folder(for name: String, header: Data) -> String? {
     let lower = name.lowercased()
-    if lower == "bitmaps.map" || lower == "sounds.map" || lower == "loc.map" { return "maps_ce" }
+    if lower == "bitmaps.map" || lower == "sounds.map" || lower == "loc.map" { return "assets_halo/ce" }
     guard header.count >= 8 else { return nil }
     let bytes = [UInt8](header.prefix(8))
     func field(_ at: Int) -> UInt32 {
@@ -69,9 +70,10 @@ enum MapImport {
     }
     guard field(0) == cacheSignature else { return nil }
     switch field(4) {
-    case xboxVersion: return "maps"
-    case customEditionVersion: return "maps_ce"
-    case haloPCVersion: return lower.range(of: "_[0-9]+\\.map$", options: .regularExpression) != nil ? "maps_md" : "maps_pc"
+    case xboxVersion: return "assets_halo/maps"
+    case customEditionVersion: return "assets_halo/ce"
+    case haloPCVersion:
+      return lower.range(of: "_[0-9]+\\.map$", options: .regularExpression) != nil ? "assets_halo/md" : "assets_halo/pc"
     default: return nil
     }
   }

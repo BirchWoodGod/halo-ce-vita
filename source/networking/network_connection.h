@@ -44,6 +44,9 @@ void network_connection_get_address(
 	struct network_connection *connection,
 	struct transport_address *reliable_address,
 	struct transport_address *unreliable_address);
+/* port: the port on this computer its datagrams go out from (0: none) */
+word network_connection_get_datagram_port(
+	struct network_connection *connection);
 boolean network_connection_connect(
 	struct network_connection *connection,
 	struct transport_address const *remote_address,

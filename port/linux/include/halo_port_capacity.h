@@ -131,7 +131,14 @@ indices are the console's */
 #define HALO_PORT_MAXIMUM_GAME_LOOPING_SOUNDS 1024
 
 #else
+#ifdef HALO_HALO2
+/* (Halo 2 mode's game state above its larger tag cache, 0x803A6000 + 64 MB:
+port/linux/game/halo2_mode.c; elsewhere the address below) */
+unsigned long halo2_mode_game_state_base(unsigned long halo_base);
+#define HALO_PORT_GAME_STATE_BASE_ADDRESS (halo2_mode_game_state_base(0x81A00000UL))
+#else
 #define HALO_PORT_GAME_STATE_BASE_ADDRESS 0x81A00000 /* (0x80061000) */
+#endif
 #define HALO_PORT_GAME_STATE_CPU_SIZE 0x13C0000 /* (0x305000) */
 #define HALO_PORT_GAME_STATE_GPU_SIZE 0x40000 /* (0x40000) */
 #define HALO_PORT_GAME_STATE_SIZE (HALO_PORT_GAME_STATE_CPU_SIZE+HALO_PORT_GAME_STATE_GPU_SIZE)
@@ -209,8 +216,16 @@ pushed out those of the next, loaded again frame after frame. The 64-bit
 desktop clients' window (and the native 64-bit Android build's) is 1 GB
 and their cache 448 MB, twice that frame, with the rest the window holds
 there (the tag cache, the game state, the sound cache and Direct3D's
-resources: about 120 MB on that map) and room to spare; the cache's pages
-are counted in a short (data.c, lruv_cache.c), so it stays under 512 MB.
+resources: about 120 MB on that map) and room to spare. With OpenSauce's
+tag window mapped (SPV3, and the other OpenSauce maps) it is 704 MB: the
+OpenSauce shader extensions' normal and specular maps, 5.5 MB each for
+SPV3's models, came on top of a frame of The Silent Cartographer's or Truth
+and Reconciliation's own art, and a frame's bitmaps filled the 448 MB.
+Those touched in a frame cannot be let go in it, so a bitmap with no room
+left was drawn as its default (the vector normalization cube map behind the
+cliffs' bump mapping, a HUD meter), cliffs red and green and the shield
+meter gone at random. A cache has at most 32767 blocks (they are counted
+in a short: data.c, lruv_cache.c), more than its bitmaps ever are.
 A block's pages are taken only as the game writes them (xbox_memory.c), so
 a map that fills a fraction of the cache takes no more; on Windows the
 window is only reserved and each block is committed as it is allocated,
@@ -251,8 +266,20 @@ extern unsigned long platform_contiguous_size;
 	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS) && \
 	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
 /* (the 64-bit desktop clients and Android's, with platform.h's 1 GB window:
-the same test; tools/test_texture_cache_platforms.py) */
+the same test) */
+#ifdef HALO_CUSTOM_EDITION
+/* (704 MB with OpenSauce's tag window mapped, for SPV3 and the other
+OpenSauce maps: decided once, as the cache is made, xbox_heap.c) */
+unsigned long xbox_heap_texture_cache_size(unsigned long standard, unsigned long opensauce);
+int xbox_heap_texture_cache_size_standard(void);
+#define HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED xbox_heap_texture_cache_size_standard()
+#define HALO_PORT_TEXTURE_CACHE_SIZE \
+	xbox_heap_texture_cache_size(0x1C000000UL, 0x2C000000UL) /* (0x1600000) */
+#define HALO_PORT_TEXTURE_CACHE_MAXIMUM_SIZE 0x2C000000
+#define HALO_PORT_TEXTURE_CACHE_SIZE_VARIES
+#else
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x1C000000 /* (0x1600000) */
+#endif
 #elif !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_XBOX_RENDER_SIZES)
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x10000000 /* (0x1600000) */
 #else
@@ -278,7 +305,8 @@ held. The desktop builds (and 64-bit Android) take 32 MB (8192 pages) and
 Android's guest build, with less window (82 MB above the game state), 16 MB
 and 1024. Only which sounds stay loaded changes: nothing reaches the network
 or the game state. The dedicated server (no sound) and every console
-(the Xbox, the Xbox 360, the Wii U, the Switch's guest build and any
+(the Xbox, the Xbox 360, the Wii U, the Switch's guest build, the Vita
+(HALO_VITA), the PSP (HALO_PSP, which also defines HALO_ANDROID) and any
 HALO_CONSOLE port: their own repositories size theirs, or their memory class,
 physical_memory_map.h) keep the Xbox's 4 MB and 512 sounds. A permutation's
 most samples stay the Xbox's 4 MB (tag_schema_effects.c, ce_resources.c's
@@ -296,7 +324,7 @@ twice the Xbox's, 8 MB, holding twice the sounds (xbox_sound_cache.c) */
 #if !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE) && \
 	!defined(HALO_WIIU_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && !defined(HALO_CONSOLE_GL_LAYER) && \
 	!defined(HALO_CONSOLE_WINDOW_MAXIMUM) && !defined(HALO_CONSOLE_MEMORY_CLASS) && \
-	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) && !defined(HALO_SERVER)
+	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) && !defined(HALO_SERVER) && !defined(HALO_VITA) && !defined(HALO_PSP)
 #if defined(HALO_ANDROID) && !defined(HALO_64BIT)
 #define HALO_PORT_SOUND_CACHE_SIZE 0x1000000 /* (0x400000) */
 #define HALO_PORT_SOUND_CACHE_SOUNDS 1024 /* (512) */

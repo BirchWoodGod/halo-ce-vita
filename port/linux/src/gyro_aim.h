@@ -25,8 +25,7 @@ which gives xinput_sdl.c the turn already added up (it has a filter of its
 own, and keeps it). What the game does with the turn: player_control.c adds
 it to the view as it adds the mouse's.
 
-No SDL or game types, so that the build machine can test it
-(port/linux/tests/gyro_aim_test.c).
+No SDL or game types, so that the build machine can build it alone.
 */
 
 #ifndef GYRO_AIM_H

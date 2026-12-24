@@ -57,7 +57,13 @@ enum
 	NUMBER_OF_BIPED_FUNCTION_MODES = 2,
 	/* vehicles.c */
 	NUMBER_OF_VEHICLE_TYPES = 7,
+#if defined(HALO_HALO2)
+	/* (and Halo 2 mode's hatch, _vehicle_function_h2_hatch: a converted
+	vehicle's canopy or hatch) */
+	NUMBER_OF_VEHICLE_FUNCTIONS = 38,
+#else
 	NUMBER_OF_VEHICLE_FUNCTIONS = 37,
+#endif
 	/* units.c's unit datum's seat_power[2] */
 	MAXIMUM_POWERED_SEATS_PER_UNIT = 2,
 	/* unit_dialogue.c, unit_find_dialogue_variant's variant_indices[16] */
@@ -970,6 +976,10 @@ static struct tag_schema_field const actor_definition_fields[] =
 	TAG_SCHEMA_ENUM(struct actor_definition, type, NUMBER_OF_ACTOR_TYPES, 0),
 	TAG_SCHEMA_END
 };
+
+/* the actor type field, whose maximum a layout may raise (the Shadowrun
+prototype's: tag_schema_groups.c) */
+struct tag_schema_field const *const tag_schema_actor_type_field = &actor_definition_fields[0];
 
 /* actor variants */
 

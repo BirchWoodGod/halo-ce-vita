@@ -70,7 +70,10 @@ listed, with a cache block, a texture and channels of its own
 
 enum
 {
-	/* a model's geometries, a geometry's parts */
+	/* a model's nodes and geometries, a geometry's parts; the most nodes a
+	model has (model_definitions.h's) */
+	MODEL_NODES_OFFSET = 0xb8,
+	CE_MAXIMUM_MODEL_NODES = 64,
 	MODEL_GEOMETRIES_OFFSET = 0xd0,
 	GEOMETRY_SIZE = 0x30,
 	GEOMETRY_PARTS_OFFSET = 0x24,
@@ -230,13 +233,45 @@ static byte const *ce_model_data_vertices(
 		(unsigned long)batch * CE_VERTEX_SIZE);
 }
 
+/* a vertex's node (its first or its second) as the model's index, as
+ce_part_check checks it and ce_part_vertices converts it: none is its first's
+(the first none too, the model's first node), then looked up in the part's
+local nodes if it has them. One past the model's nodes (an old Halo PC mod's,
+which Halo PC's engine skinned to whatever it found there: DehCure's has a
+vertex of node 27520 of 38) is its first's again, or the first's the model's
+first node, and *repaired is set */
+static short ce_vertex_node(
+	short const node_indices[2],
+	short node,
+	byte const *local_nodes,
+	byte local_node_count,
+	long node_count,
+	boolean *repaired)
+{
+	short node_index = node_indices[node];
+
+	if (node_index < 0)
+		node_index = node_indices[0] < 0 ? 0 : node_indices[0];
+	if (local_nodes && node_index < local_node_count && node_index < CE_PART_MAXIMUM_LOCAL_NODES)
+		node_index = local_nodes[node_index];
+	if (node_index >= node_count)
+	{
+		*repaired = TRUE;
+		node_index = node ? ce_vertex_node(node_indices, 0, local_nodes, local_node_count, node_count, repaired) : 0;
+	}
+	return node_index;
+}
+
 /* a part's vertices compressed into contiguous memory behind a new vertex
-buffer: the buffer's address, or 0 */
+buffer: the buffer's address, or 0; each vertex with a node past the model's
+node_count (ce_vertex_node) counted in *repaired */
 static unsigned long ce_part_vertices(
 	struct ce_model_data *data,
 	unsigned long vertex_offset,
 	long count,
-	byte const *part)
+	byte const *part,
+	long node_count,
+	long *repaired)
 {
 	struct xbox_vertex *vertices;
 	unsigned long *buffer = NULL;
@@ -271,6 +306,7 @@ static unsigned long ce_part_vertices(
 		struct ce_vertex vertex;
 		struct ce_vertex const *in = &vertex;
 		struct xbox_vertex *out = &vertices[index];
+		boolean vertex_repaired = FALSE;
 		short node;
 
 		/* (a window's worth of them at a time: ce_map_checks.h) */
@@ -295,14 +331,13 @@ static unsigned long ce_part_vertices(
 		out->texture_coordinates[1] = compress_real_to_int16_clamp(in->texture_coordinates[1]);
 		for (node = 0; node < 2; node++)
 		{
-			short node_index = in->node_indices[node];
+			short node_index = ce_vertex_node(in->node_indices, node,
+				local_nodes ? part + CE_PART_LOCAL_NODES_OFFSET : NULL, local_node_count, node_count, &vertex_repaired);
 
-			if (node_index < 0)
-				node_index = in->node_indices[0] < 0 ? 0 : in->node_indices[0];
-			if (local_nodes && node_index < local_node_count && node_index < CE_PART_MAXIMUM_LOCAL_NODES)
-				node_index = part[CE_PART_LOCAL_NODES_OFFSET + node_index];
 			out->node_indices[node] = (char)(node_index * 3);
 		}
+		if (vertex_repaired)
+			(*repaired)++;
 		out->node_weight = compress_real_to_int16_clamp(in->node_weights[0]);
 	}
 	buffer = xbox_pointer(buffer_address);
@@ -314,12 +349,19 @@ static unsigned long ce_part_vertices(
 }
 
 /* a part's triangle strip (count + 2 indices) copied into the tag cache
-behind a new index buffer: the buffer's address, or 0 */
+behind a new index buffer: the buffer's address, or 0. An index past the
+part's vertex_count (an old Halo PC mod's, which Halo PC's engine drew with
+whatever it found past them: acrophobia's flamethrower has one of vertex 1416
+of 985) is made the index before it, or the first vertex at the strip's
+start, so that the triangles ending with it repeat a vertex and draw
+nothing; each counted in *repaired */
 static unsigned long ce_part_triangles(
 	struct ce_model_data *data,
 	unsigned long index_offset,
 	long count,
-	unsigned long *strip_address)
+	long vertex_count,
+	unsigned long *strip_address,
+	long *repaired)
 {
 	unsigned long size = (count + 2) * sizeof(word);
 	unsigned long indices = ce_resources_allocate(size);
@@ -338,6 +380,25 @@ static unsigned long ce_part_triangles(
 		if (!at)
 			return 0;
 		csmemcpy((byte *)xbox_pointer(indices) + copied, at, chunk);
+	}
+	{
+		byte *strip = (byte *)xbox_pointer(indices);
+		long index;
+
+		for (index = 0; index < count + 2; index++)
+		{
+			word vertex_index;
+
+			memcpy(&vertex_index, strip + index * sizeof(word), sizeof(vertex_index));
+			if (vertex_index < vertex_count)
+				continue;
+			if (index)
+				memcpy(&vertex_index, strip + (index - 1) * sizeof(word), sizeof(vertex_index));
+			else
+				vertex_index = 0;
+			memcpy(strip + index * sizeof(word), &vertex_index, sizeof(vertex_index));
+			(*repaired)++;
+		}
 	}
 	buffer = xbox_pointer(buffer_address);
 	buffer[0] = D3DCOMMON_TYPE_INDEXBUFFER | 1;
@@ -565,7 +626,7 @@ static boolean ce_models_convert(
 	long tag_count,
 	struct ce_model_data *data)
 {
-	long models = 0, parts_converted = 0;
+	long models = 0, parts_converted = 0, vertices_repaired = 0, indices_repaired = 0;
 	long index;
 	/* (the parts made here are all at or above it: a geometry whose parts
 	are there was converted already, through another tag of the same model
@@ -577,6 +638,7 @@ static boolean ce_models_convert(
 		struct ce_tag_instance *instance = (struct ce_tag_instance *)((byte *)tag_instances +
 			index * CE_TAG_INSTANCE_SIZE);
 		byte *model;
+		long node_count;
 		unsigned long geometry_count, geometries;
 		unsigned long geometry;
 		byte *geometries_data;
@@ -586,6 +648,10 @@ static boolean ce_models_convert(
 		model = ce_loaded_pointer(instance->base_address, MODEL_GEOMETRIES_OFFSET + 8);
 		geometry_count = model ? *(unsigned long *)(model + MODEL_GEOMETRIES_OFFSET) : 0;
 		geometries = model ? *(unsigned long *)(model + MODEL_GEOMETRIES_OFFSET + 4) : 0;
+		/* (its nodes, 1 to CE_MAXIMUM_MODEL_NODES as checked) */
+		node_count = model ? *(long *)(model + MODEL_NODES_OFFSET) : 0;
+		if (node_count <= 0 || node_count > CE_MAXIMUM_MODEL_NODES)
+			node_count = CE_MAXIMUM_MODEL_NODES;
 		/* (its geometries, each one's parts written: in the tag cache, and
 		none over its tag header or tag index, ce_map_checks.h) */
 		geometries_data = geometry_count <= CE_LOADED_MAXIMUM_ELEMENTS ?
@@ -642,13 +708,14 @@ static boolean ce_models_convert(
 				*(short *)(xbox_part + PART_TRIANGLE_BUFFER_OFFSET) = triangle_type;
 				*(long *)(xbox_part + PART_TRIANGLE_BUFFER_OFFSET + 4) = triangle_count;
 				*(unsigned long *)(xbox_part + PART_TRIANGLE_BUFFER_OFFSET + 12) =
-					ce_part_triangles(data, data->vertex_data_size + triangle_offset, triangle_count, &strip);
+					ce_part_triangles(data, data->vertex_data_size + triangle_offset, triangle_count, vertex_count, &strip,
+						&indices_repaired);
 				*(unsigned long *)(xbox_part + PART_TRIANGLE_BUFFER_OFFSET + 8) = strip;
 				/* the vertex buffer: type, count, its vertices */
 				*(short *)(xbox_part + PART_VERTEX_BUFFER_OFFSET) = XBOX_MODEL_VERTEX_TYPE;
 				*(long *)(xbox_part + PART_VERTEX_BUFFER_OFFSET + 4) = vertex_count;
 				*(unsigned long *)(xbox_part + PART_VERTEX_BUFFER_OFFSET + 16) =
-					ce_part_vertices(data, vertex_offset, vertex_count, ce_part);
+					ce_part_vertices(data, vertex_offset, vertex_count, ce_part, node_count, &vertices_repaired);
 				parts_converted++;
 			}
 			*(unsigned long *)(geometry_data + GEOMETRY_PARTS_OFFSET + 4) = xbox_parts_address;
@@ -656,7 +723,16 @@ static boolean ce_models_convert(
 		instance->group_tag = 'mode';
 		models++;
 	}
-	error(_error_silent, "Custom Edition maps: %ld gbxmodels made models (%ld parts)", models, parts_converted);
+	/* (an old Halo PC mod's repairs alone, so that other maps' line is as it
+	was) */
+	if (vertices_repaired | indices_repaired)
+	{
+		error(_error_silent, "Custom Edition maps: %ld gbxmodels made models (%ld parts); %ld vertices skinned past "
+			"their model's nodes given their first node, %ld strip indices past their part's vertices made the one "
+			"before", models, parts_converted, vertices_repaired, indices_repaired);
+	}
+	else
+		error(_error_silent, "Custom Edition maps: %ld gbxmodels made models (%ld parts)", models, parts_converted);
 	return TRUE;
 }
 
@@ -1047,7 +1123,6 @@ enum
 	/* a gbxmodel (model_definitions.h's model: the Xbox's, but for its parts) */
 	MODEL_HEADER_SIZE = 0xe8,
 	MODEL_MARKERS_OFFSET = 0xac,
-	MODEL_NODES_OFFSET = 0xb8,
 	MODEL_REGIONS_OFFSET = 0xc4,
 	MODEL_SHADERS_OFFSET = 0xdc,
 	MODEL_MARKER_SIZE = 0x40,
@@ -1062,7 +1137,6 @@ enum
 	MODEL_SHADER_SIZE = 0x20,
 	/* (model_definitions.h's maximums; the renderer skins a model's first
 	43 nodes: rasterizer.h's RASTERIZER_MAXIMUM_NODES_PER_MODEL, models.c) */
-	CE_MAXIMUM_MODEL_NODES = 64,
 	CE_MAXIMUM_SKINNED_NODES = 43,
 	CE_MAXIMUM_MODEL_MARKERS = 256,
 	CE_MAXIMUM_MARKER_INSTANCES = 32,
@@ -1227,7 +1301,11 @@ static boolean ce_part_check(
 				return ce_refuse("model %s: its model data could not be read", name);
 		}
 		memcpy(&vertex_index, span + (index % CE_WINDOW_INDICES) * sizeof(word), sizeof(vertex_index));
-		if (vertex_index >= vertex_count)
+		/* (one past the part's vertices is repaired as the strip is
+		converted, ce_part_triangles: a part of none, which has no vertex to
+		make it, is dropped before this, ce_repairs.c, unless it could not
+		be written) */
+		if (!vertex_count)
 			return ce_refuse("model %s: a part's strip names vertex %u of %ld", name, vertex_index, vertex_count);
 	}
 	/* (each vertex's nodes, as ce_part_vertices finds them) */
@@ -1245,14 +1323,12 @@ static boolean ce_part_check(
 		memcpy(&vertex, span + (index % CE_WINDOW_VERTICES) * CE_VERTEX_SIZE, sizeof(vertex));
 		for (node = 0; node < 2; node++)
 		{
-			short node_index = vertex.node_indices[node];
+			/* (one past the model's nodes is repaired, as ce_part_vertices
+			repairs it) */
+			boolean repaired = FALSE;
+			short node_index = ce_vertex_node(vertex.node_indices, node,
+				local_nodes ? part + CE_PART_LOCAL_NODES_OFFSET : NULL, local_node_count, node_count, &repaired);
 
-			if (node_index < 0)
-				node_index = vertex.node_indices[0] < 0 ? 0 : vertex.node_indices[0];
-			if (local_nodes && node_index < local_node_count)
-				node_index = part[CE_PART_LOCAL_NODES_OFFSET + node_index];
-			if (node_index >= node_count)
-				return ce_refuse("model %s: a vertex is skinned to node %d of %ld", name, node_index, node_count);
 			if (node_index >= CE_MAXIMUM_SKINNED_NODES)
 			{
 				return ce_refuse("model %s: a vertex is skinned to node %d, past the %d nodes the renderer skins "

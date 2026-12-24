@@ -36,7 +36,14 @@ void gametype_files_profile_deleted(long profile_index);
 
 /* the folder's files that no saved gametype has, or that were changed by
 hand, made saved gametypes (as the menus' map loads): every gametype list
-then has them */
+then has them; and a file written for each saved gametype that has none */
 void gametype_files_import(void);
+
+/* a game type file of the folder (name: its file's, without .toml) as the
+game it makes: its variant, PC options and further options (16 bytes), as
+hosting it does. FALSE (why logged) for a file that is not there or does
+not read */
+boolean gametype_files_read_game(char const *name, struct game_variant *variant, struct game_variant_options *options,
+	unsigned char *modes);
 
 #endif

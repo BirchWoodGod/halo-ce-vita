@@ -65,6 +65,46 @@ enum
 	/* every player's ping as the host measures it, every two seconds, for
 	the scoreboard (unreliable) */
 	_distributed_message_pings,
+	/* (Halo 2 mode) where the host's physics props are (a Halo 2 level's
+	crates: drums, tires, fusion coils), as they move and every two seconds
+	(ragdolls_props.c, unreliable; 50 as Project Ark's). Kept whatever the
+	build, as the ones below */
+	_distributed_message_props_states = 50,
+	/* (Halo 2 mode, port/linux/game/halo2) a Halo 2 level's medals and
+	post-game counts, the host's, to its joiners as they change and once a
+	second (h2_medals.c, unreliable; 52 as Project Ark's); each machine's
+	players' Halo 2 emblems, a joiner's to the host and the host's table to
+	every joiner, reliably (h2_emblem_net.c). Only Halo 2 mode's builds send
+	them; a build without them drops them as kinds it does not know. The
+	numbers are kept whatever the build, so no other kind takes them */
+	_distributed_message_h2_medals = 52,
+	_distributed_message_h2_emblems = 53,
+	/* (Halo 2 mode) dual wielding: a client's take of the weapon nearby in
+	its player's left hand, to the host in its next updates, and the host's table of
+	every unit's left weapon, to its clients when it changes and twice a
+	second (h2_dual_wield.c). Kept whatever the build, as the two above.
+	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
+	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
+	_distributed_message_h2_dual_wield = 55,
+	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
+	has loaded, reliably: a joiner of another build leaves and says why
+	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
+	build without it drops it as a kind it does not know */
+	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
+	armour, colours -, a joiner's to the host and the host's table to every
+	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	whatever the build, as the three above. (56 is left free: the Halo 2
+	lobby's server card uses it on the connection streams) */
+	_distributed_message_h3_appearance = 60,
+	/* (Halo 3 mode) a Halo 3 level's equipment as the host has it: what each
+	player carries, each pickup (there or taken) and each deployed object
+	(where, how old, at rest, ended), to its clients, reliably when one
+	changes and a dozen of them unreliably twice a second
+	(halo2/h3_equipment.c, "the network"). A client that hears it follows
+	it; a build without it drops it as a kind it does not know and plays its
+	own equipment, as before. Kept whatever the build, as the ones above */
+	_distributed_message_h3_equipment = 62,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
@@ -228,6 +268,15 @@ its host's notices there, its chat (_distributed_message_notice, as OpenCE's
 servers send their server messages): printable ASCII, cut to the notice's
 159 characters */
 void distributed_send_notice_to_machine(long machine_index, char const *text);
+/* (the host) a player's multi-kill as everyone's chat shows it, as the
+announcer names it (game_engine.c): two kills a Double Kill, three a Triple
+Kill, four or more a Killtacular; nothing on a client, or with the host's
+announcer setting off (chat.h's chat_host_announcer) */
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+/* (the host) a player's kills in a row among everyone's chat lines, as the
+announcer names them: five a Killing Spree, each five more Running Riot;
+nothing on a client, or with the announcer setting off */
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* the player at an absolute index, or NULL */
 struct player_datum *distributed_player(short player_index);
 /* a player's absolute index for a message, NO_PLAYER for none; and back */
@@ -248,6 +297,9 @@ short distributed_client_machines(long *machine_indices, short maximum);
 /* (the host) how long a message takes that client and its answer back, in
 ticks (and its jitter), as its players' input messages tell */
 real distributed_machine_round_trip_ticks(long machine_index);
+/* (the host) that client's round trip, in ticks, smoothed, and its jitter
+apart (the default's, and half of it, before it is measured) */
+void distributed_machine_round_trip(long machine_index, real *average, real *deviation);
 /* (a client) the host's latest tick it has had a message of, NONE for none */
 long distributed_latest_host_time(void);
 /* (a client) how long the host takes to have this machine's players and
@@ -260,6 +312,9 @@ long distributed_host_silent_milliseconds(void);
 back, as the host measures it) in milliseconds: 0 for the host's own
 players, NONE before it is known */
 long distributed_player_ping(short player_index);
+/* (the host) a client machine's round trip in milliseconds as it measures it,
+NONE before it is known */
+long distributed_machine_ping_milliseconds(long machine_index);
 /* (the host, in its tick) the client machine a player is on, NONE for none
 (the host's own players') */
 long distributed_player_machine(short player_index);
@@ -380,14 +435,22 @@ void network_objects_apply_vehicle_predictions(void);
 word network_objects_entry_size(byte type);
 /* whether this client has the host's object at this index */
 boolean network_objects_client_has(long object_index);
-/* moves the object where the host has it, drawn gliding from where it was */
-void network_objects_correct(long object_index, real_point3d const *position, real_vector3d const *forward,
-	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity);
 /* ... or, within blend_distance of it, half of the way there (drawn as it
 moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance);
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* a Custom Edition server's objects (port/linux/game/ce_objects.c): one
+made as the host's (NONE: it couldn't be), one deleted on its word, and each
+tick the others of the server's kinds removed */
+struct object_placement_data;
+long network_objects_foreign_new(struct object_placement_data *placement);
+void network_objects_foreign_delete(long object_index);
+void network_objects_foreign_tick(void);
+/* the unit's weapon slot holds this weapon (NONE: none), as the server says */
+void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long weapon_index);
+#endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
@@ -518,5 +581,19 @@ little-endian machine */
 #define distributed_put_parts(cursor, data, size, part) distributed_put(cursor, data, size)
 #define distributed_take_parts(cursor, end, data, size, part) distributed_take(cursor, end, data, size)
 #endif
+
+/* port: OpenCE's lobby kinds (network_rules.h's NETWORK_RULES_LOBBY_*):
+one entry (body_size bytes) sent reliably to the machine, or the host (NONE),
+under a header of no tick and no checkpoint, as the game's layout has it (the
+size sent, 0 for none); and a message heard (from the machine, or the host,
+NONE): TRUE when it is one of the lobby kinds, handled (the chat bridge's,
+opence_wire_lobby.c's) or dropped (in a round, or not over the sender's
+stream) */
+int network_distributed_lobby_send(long machine_index, byte type, void const *body, int body_size);
+/* ... whether this machine is between a network game's rounds, in its lobby
+(the main menu's scene runs behind it as a game) or loading the next: no
+round is played */
+boolean network_distributed_between_rounds(void);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 
 #endif // __NETWORK_DISTRIBUTED_H

@@ -38,6 +38,7 @@ is here.
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
+#include "game_assets.h"
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "opensauce.h"
@@ -45,6 +46,7 @@ is here.
 #include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
+#include "content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -100,8 +102,8 @@ boolean opensauce_maps_accepts_header(
 			if (!opensauce_maps_window_mapped())
 			{
 				opensauce_survey_log("%s: OpenSauce's memory upgrades need the larger tag window, which is not "
-					"mapped (a 64-bit desktop build, with maps_spv3, a mod's maps_<name> folder holding its "
-					"ui.yelo, or maps_os holding a map, in the data folder when the game started): refused",
+					"mapped (a 64-bit desktop build, with " GAME_ASSETS_SHOWN_SPV3 ", a mod's maps_<name> folder holding its "
+					"ui.yelo, or " GAME_ASSETS_SHOWN_OS " holding a map, in the data folder when the game started): refused",
 					map_name);
 				accepted = FALSE;
 			}
@@ -181,7 +183,10 @@ unsigned long opensauce_maps_header_tag_cache_size(
 	return custom_edition_size;
 }
 
-boolean opensauce_maps_session_is_online(
+/* whether a session is an online one: a game hosted for the internet
+(Online Games, online co-op, a dedicated server), or one joined from the
+internet. Offline play and system link are not */
+static boolean opensauce_maps_session_is_online(
 	struct opensauce_maps_session const *session)
 {
 	if (!session)
@@ -233,14 +238,6 @@ short opensauce_maps_online_rule(
 	return _opensauce_online_refused;
 }
 
-boolean opensauce_maps_online_allows(
-	char const *map_name,
-	unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	return opensauce_maps_online_rule(map_name, flags, FALSE, session) == _opensauce_online_allowed;
-}
-
 boolean opensauce_maps_header_online_allows(
 	char const *map_name,
 	void const *cache_header)
@@ -249,12 +246,12 @@ boolean opensauce_maps_header_online_allows(
 	unsigned char const *yelo = bytes + OPENSAUCE_HEADER_OFFSET;
 	struct opensauce_maps_session session;
 
-	if (!cache_header || memcmp(yelo, "oley", 4) || !(yelo[6] | yelo[7]))
+	if (!cache_header || !content_map_has_opensauce(cache_header) || !(yelo[6] | yelo[7]))
 		return TRUE;
 	opensauce_maps_session_now(&session);
 	return opensauce_maps_online_rule(map_name, (unsigned short)(yelo[6] | (yelo[7] << 8)),
-		(bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET] | (bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET + 1] << 8)) ==
-			OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER, &session) == _opensauce_online_allowed;
+		content_u16le(bytes + CONTENT_MAP_TYPE_OFFSET) == CONTENT_MAP_TYPE_MULTIPLAYER, &session) ==
+			_opensauce_online_allowed;
 }
 
 boolean opensauce_maps_header_local_only(
@@ -262,7 +259,7 @@ boolean opensauce_maps_header_local_only(
 {
 	unsigned char const *yelo = (unsigned char const *)cache_header + OPENSAUCE_HEADER_OFFSET;
 
-	return cache_header && !memcmp(yelo, "oley", 4) && (yelo[6] || yelo[7]);
+	return cache_header && content_map_has_opensauce(cache_header) && (yelo[6] || yelo[7]);
 }
 
 /* ---------- where its maps are */

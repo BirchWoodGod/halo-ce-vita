@@ -66,9 +66,11 @@ symbols in this file:
 #include "objects/objects.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h" /* port: cheats_refused_on_map */
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "map_kind.h" /* port: cheats_refused_on_map */
 #ifdef HALO_64BIT
 #include "cseries/errors.h"
 #endif
@@ -237,6 +239,27 @@ void cheats_map_set_rider_ejection(
 	return;
 }
 
+/* port: the same for player_autoaim and player_magnetism, which a map's
+scripts may turn off for its own games: a client kept forcing them back on */
+static boolean cheats_map_player_autoaim = TRUE;
+static boolean cheats_map_player_magnetism = TRUE;
+
+void cheats_map_set_player_autoaim(
+	boolean value)
+{
+	cheats_map_player_autoaim = value;
+
+	return;
+}
+
+void cheats_map_set_player_magnetism(
+	boolean value)
+{
+	cheats_map_player_magnetism = value;
+
+	return;
+}
+
 /* port: what the machine draws of the world put back as it draws it for
 everyone: nothing seen through walls (wireframe, a drawing mode, the
 environment or its parts left out), past fog, or under grass and water;
@@ -300,11 +323,11 @@ void cheats_network_client_enforce(
 		host = TRUE;
 	}
 	changed = csmemcmp(&cheat, &none, sizeof(cheat)) != 0 || rider_ejection != cheats_map_rider_ejection ||
-		!player_autoaim_flag || !player_magnetism_flag;
+		player_autoaim_flag != cheats_map_player_autoaim || player_magnetism_flag != cheats_map_player_magnetism;
 	csmemset(&cheat, 0, sizeof(cheat));
 	rider_ejection = cheats_map_rider_ejection;
-	player_autoaim_flag = TRUE;
-	player_magnetism_flag = TRUE;
+	player_autoaim_flag = cheats_map_player_autoaim;
+	player_magnetism_flag = cheats_map_player_magnetism;
 	changed |= game_time_reset_speed();
 	changed |= cheats_network_client_rasterizer_enforce();
 	if (changed && host)
@@ -322,11 +345,28 @@ void cheats_network_client_enforce(
 	return;
 }
 
+/* port: SPV3's maps take no cheats (Masterz1337, SPV3's lead: they break
+its scripts and the game's state). SPV3 mode, or an OpenSauce campaign level
+played outside it; never a stock map. The map's own scripts keep theirs:
+only what a player types, binds or set before is refused */
+boolean cheats_refused_on_map(
+	void)
+{
+	struct scenario *scenario;
+
+	if (spv3_mode_active() || map_kind_is(MAP_KIND_SPV3))
+		return TRUE;
+	if (!map_kind_is(MAP_KIND_OPENSAUCE))
+		return FALSE;
+	scenario = global_scenario_try_and_get();
+	return scenario && scenario->type == _scenario_type_solo;
+}
+
 void cheats_update(
 	void)
 {
 	cheats_network_client_enforce();
-	if (cheat.controller_enabled)
+	if (cheat.controller_enabled && !cheats_refused_on_map())
 	{
 		short local_player_index;
 
@@ -436,8 +476,20 @@ static long cheat_player_index(
 void cheats_initialize_for_new_map(
 	void)
 {
+	static struct cheat_globals const none = { 0 };
+
+	/* port: cheats set before (init.txt, another map) are off on SPV3's
+	maps, before its scripts run */
+	if (cheats_refused_on_map() && csmemcmp(&cheat, &none, sizeof(cheat)) != 0)
+	{
+		csmemset(&cheat, 0, sizeof(cheat));
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: set before this map, turned off (an SPV3 map)");
+	}
 	/* port: (the new map's scripts set their own) */
 	cheats_map_rider_ejection = TRUE;
+	cheats_map_player_autoaim = TRUE;
+	cheats_map_player_magnetism = TRUE;
 	/* port: (each game's console objects counted anew) */
 	cheats_console_objects_made = 0;
 	cheats_console_objects_refusal_logged = FALSE;
@@ -574,8 +626,9 @@ static void cheat_objects_from_block(
 /* port: SPV3's maps list no weapons in their globals, so the cheat takes their
 first weapon tags, and SPV3 puts a trap for it among them: a weapon that blows
 up as it is made, with an explosion 900 units across that kills the player and
-throws the body out of the world. It is handed out as on Halo PC (the dead
-camera copes: dead_camera.c); SPV3 mode says so in the log, once a use. */
+throws the body out of the world. The console refuses the cheat on SPV3's
+maps now (cheats_refused_on_map); should it run anyway, it is handed out as
+on Halo PC (the dead camera copes: dead_camera.c), and SPV3 mode logs it. */
 static boolean cheat_weapon_is_spv3_trap(
 	long tag_index)
 {

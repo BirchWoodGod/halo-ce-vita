@@ -1,0 +1,1 @@
+{"state": "idle", "playlists": [{"id": "big_team", "name": "Big Team", "teams": 2, "min_players": 8, "max_players": 16, "largest_party": 8, "searching": 3, "needs": ["ce", "pc", "md", "os", "xx"]}, {"id": "rumble", "name": "Rumble", "needs": "ce"}], "poll_seconds": 3}

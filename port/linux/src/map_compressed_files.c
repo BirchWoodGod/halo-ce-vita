@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include <stdio.h>
 #include <string.h>
 #include "../game/content_bytes.h"
+#include "../game/content_map_header.h"
 
 /* ---------- constants */
 
@@ -106,10 +107,11 @@ static int copy_whole(const char *path, unsigned int version, unsigned int state
 {
 	unsigned char header[MAP_COMPRESSED_HEADER_SIZE];
 	unsigned int size = 0;
+	struct content_map_info map;
 
 	if (!header_read(path, header, &size))
 		return 0;
-	return content_u32le(header) == 0x68656164 && content_u32le(header + 4) == version &&
+	return content_map_probe(header, sizeof(header), &map) && map.version == version &&
 		(stated_size <= MAP_COMPRESSED_HEADER_SIZE || size == stated_size);
 }
 

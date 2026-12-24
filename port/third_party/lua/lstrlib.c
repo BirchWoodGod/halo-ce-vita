@@ -152,7 +152,7 @@ static int str_rep (lua_State *L) {
   const char *s = luaL_checklstring(L, 1, &l);
   lua_Integer n = luaL_checkinteger(L, 2);
   const char *sep = luaL_optlstring(L, 3, "", &lsep);
-  if (n <= 0)
+  if (n <= 0 || l + lsep == 0)  /* Chupathingy: "" n times is "", at once */
     lua_pushliteral(L, "");
   else if (l_unlikely(l + lsep < l || l + lsep > MAXSIZE / n))
     return luaL_error(L, "resulting string too large");
@@ -361,6 +361,7 @@ typedef struct MatchState {
   const char *p_end;  /* end ('\0') of pattern */
   lua_State *L;
   int matchdepth;  /* control for recursive depth (to avoid C stack overflow) */
+  unsigned long steps;  /* Chupathingy: steps taken, against LUA_PATTERN_STEPS */
   unsigned char level;  /* total number of captures (finished or unfinished) */
   struct {
     const char *init;
@@ -372,6 +373,14 @@ typedef struct MatchState {
 /* recursive function */
 static const char *match (MatchState *ms, const char *s, const char *p);
 
+
+/* Chupathingy: the most steps one call of find, match, gmatch or gsub may
+take before it raises an error. A pattern like ".-.-.-.-b" backtracks for
+minutes on a long subject, in C, where no hook can stop it; a sane pattern
+takes a few steps a character of its subject */
+#if !defined(LUA_PATTERN_STEPS)
+#define LUA_PATTERN_STEPS	20000000UL
+#endif
 
 /* maximum recursion depth for 'match' */
 #if !defined(MAXCCALLS)
@@ -571,6 +580,8 @@ static const char *match (MatchState *ms, const char *s, const char *p) {
   if (l_unlikely(ms->matchdepth-- == 0))
     luaL_error(ms->L, "pattern too complex");
   init: /* using goto to optimize tail recursion */
+  if (l_unlikely(++ms->steps > LUA_PATTERN_STEPS))  /* Chupathingy */
+    luaL_error(ms->L, "pattern takes too long");
   if (p != ms->p_end) {  /* end of pattern? */
     switch (*p) {
       case '(': {  /* start capture */
@@ -758,6 +769,7 @@ static void prepstate (MatchState *ms, lua_State *L,
                        const char *s, size_t ls, const char *p, size_t lp) {
   ms->L = L;
   ms->matchdepth = MAXCCALLS;
+  ms->steps = 0;
   ms->src_init = s;
   ms->src_end = s + ls;
   ms->p_end = p + lp;
@@ -839,6 +851,7 @@ static int gmatch_aux (lua_State *L) {
   GMatchState *gm = (GMatchState *)lua_touserdata(L, lua_upvalueindex(3));
   const char *src;
   gm->ms.L = L;
+  gm->ms.steps = 0;  /* Chupathingy: each iteration its own budget */
   for (src = gm->src; src <= gm->ms.src_end; src++) {
     const char *e;
     reprepstate(&gm->ms);

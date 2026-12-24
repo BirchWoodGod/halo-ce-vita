@@ -8,8 +8,7 @@ next line printed that tick, and are kept with it by its time and number.
 Medals no line took (none was printed in their tick) are leftovers: the
 HUD prints them a line of their own, which takes them whatever its time.
 
-Header only, plain C, nothing of the game's: medal_hud.c and the unit tests
-(port/linux/tests/medal_lines_test.c) take the same code.
+Header only, plain C, nothing of the game's: medal_hud.c takes the same code.
 */
 
 #ifndef MEDAL_LINES_H

@@ -11,7 +11,7 @@ Linux build's, and [port/linux/README.md](../linux/README.md) describes them.
 
 - macOS 13 or later on Apple silicon.
 - The Xcode command line tools (`xcode-select --install`): clang and the SDK.
-- SDL3 and ninja from Homebrew: `brew install sdl3 ninja`. The movies' FFmpeg is
+- SDL3 and ninja from Homebrew (found in `/opt/homebrew`): `brew install sdl3 ninja`. `--portable` builds its own SDL3 instead, and needs CMake. The movies' FFmpeg is
   built by the build itself (`tools/ffmpeg_build.py`).
 - The game data in `assets/maps` (see [docs/install.md](../../docs/install.md)).
 
@@ -68,7 +68,7 @@ treats an Xbox address as a pointer, or the reverse, does not compile.
 - Apple silicon has 16 KB pages; page protection works in host pages
   (`xbox_memory.c`, `memory_watch.c`).
 - The first start's disc extraction copies the disc's `bink/` folder (the
-  `.bik` movies) beside `maps/`, only the files that are missing. The game
+  `.bik` movies) beside `assets_halo`, only the files that are missing. The game
   reads `d:\bink\<name>.bik` there, and falls back to `assets/bink/`.
 - Bink video (the intro, attract and credits movies) is decoded with FFmpeg
   behind the Bink calls the game makes (`port/linux/src/bink_ffmpeg.c`, the

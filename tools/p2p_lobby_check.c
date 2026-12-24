@@ -45,6 +45,8 @@ int config_boolean(const char *name) { (void)name; return 1; }
 void platform_log(const char *format, ...) { (void)format; }
 /* (delta.c's legacy number: the built-in one) */
 int delta_legacy_announce(void) { return HALO_PORT_NETWORK_VERSION; }
+int title_current(void) { return 1; }
+unsigned int title_advertised_version(unsigned int version) { return version; }
 int delta_legacy_minimum(void) { return HALO_PORT_NETWORK_VERSION_MINIMUM; }
 int delta_legacy_maximum(void) { return HALO_PORT_NETWORK_VERSION_MAXIMUM; }
 
@@ -381,6 +383,57 @@ static void lobby_checks(void)
 	p2p_set_hosting_public(0);
 	check(new_invite_count == count + 1 && !hosting_open(), "a private game makes a new invite and is not listed by it");
 	p2p_set_hosting_public(1);
+	/* OpenCE's network version 46's stamp: people and bots apart, and the
+	map's format */
+	{
+		unsigned char careless[512];
+		int stamp;
+
+		check(games(&listing) == 1 && listing.bot_count == -1 && listing.map_format == P2P_MAP_UNKNOWN,
+			"a listing that says nothing of bots counts everyone");
+		p2p_set_game_population(2, P2P_MAP_XBOX);
+		clock_now += 6000;
+		lobby_update(token, 5, 16);
+		stamp = published_size - P2P_SIGNATURE_SIZE - 8;
+		hear(published, published_size, 0, NULL);
+		check(published[stamp + 1] == 1 && published[stamp + 2] == 2 && published[stamp + 3] == P2P_MAP_XBOX &&
+			!published[stamp + 4] && !published[stamp + 7], "the stamp says the bots and the map's format");
+		check(games(&listing) == 1 && listing.player_count == 3 && listing.bot_count == 2 &&
+			listing.map_format == P2P_MAP_XBOX, "the people and bots are listed apart");
+		/* more bots than fit: everyone in the players byte, no bots said
+		(OpenCE's browsers of 46 would turn the listing away) */
+		p2p_set_game_population(20, P2P_MAP_CE);
+		clock_now += 6000;
+		lobby_update(token, 5, 16);
+		hear(published, published_size, 0, NULL);
+		check(published[stamp + 1] == 0 && published[stamp + 2] == 0 && published[stamp + 3] == P2P_MAP_CE,
+			"bots that do not fit are not said");
+		check(games(&listing) == 1 && listing.player_count == 5 && listing.bot_count == -1 &&
+			listing.map_format == P2P_MAP_CE, "a listing whose bots do not fit counts everyone");
+		/* not said again (the game ended): the stamp as before 46 */
+		p2p_set_game_population(-1, P2P_MAP_UNKNOWN);
+		clock_now += 6000;
+		lobby_update(token, 4, 16);
+		check(published[stamp + 1] == 0 && published[stamp + 2] == 0 && published[stamp + 3] == 0, "the stamp unsaid");
+		hear(published, published_size, 0, NULL);
+		check(games(&listing) == 1 && listing.player_count == 4 && listing.bot_count == -1,
+			"a listing with its bots unsaid counts everyone");
+		/* another host's careless listing, its bots more than fit: kept, its
+		bots not taken; a map format past MCC is none */
+		memcpy(careless, published, (size_t)published_size);
+		careless[stamp + 1] = 1;
+		careless[stamp + 2] = 200;
+		careless[stamp + 3] = 9;
+		careless[9] = (unsigned char)(careless[9] + 1);
+		{
+			unsigned char signed_again[512];
+
+			restamp(careless, published_size, 0, signed_again);
+			hear(signed_again, published_size, 0, NULL);
+		}
+		check(games(&listing) == 1 && listing.player_count == 4 && listing.bot_count == -1 &&
+			listing.map_format == P2P_MAP_UNKNOWN, "a careless count is kept, its bots not taken");
+	}
 	/* a listing of a network version this build cannot join: kept, its
 	version shown for the browser to mark, but a tampered one still not */
 	{

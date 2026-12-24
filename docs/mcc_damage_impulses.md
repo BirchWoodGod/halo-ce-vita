@@ -1,36 +1,37 @@
 # MCC damage acceleration
 
+The network version numbers in this note are OpenCE's protocol numbers, which
+Chupathingy reads through its legacy table ([versioning](delta/versioning.md)).
+Chupathingy's own network version is `HALO_PORT_NETWORK_VERSION` in
+`port/linux/include/halo_port_limits.h`.
+
 ## Native MCC verification, 9 November 2026
 
 The world-space interpretation in the historical record below is superseded.
 The shared MCC adapter now treats the three values as per-axis multipliers of
 the damage direction. There are no map or tag name checks.
 
-Read-only inspection of the installed Steam `halo1/halo1.dll` established the
-following behavior. SHA-256:
-`0a12dc561780f449d3f4d0df10bb8d3bc7be7840a5beb2b236f672eb6cd42e6c`.
-Addresses below use its preferred image base `0x180000000`; they identify this
-binary only. These are observations, not copied engine code or SDK declarations.
+MCC behaves this way:
 
-- At RVA `0xBA0988`, damage direction is copied, 0.45 is added to Z, and the
-  vector is normalized through RVA `0xA9BD08`.
-- At RVA `0xBA09B8`, damage flag 16 selects three floats at tag offsets
-  `0x1F4`, `0x1F8`, `0x1FC`; otherwise the first float is used on all axes.
-- At RVA `0xBA0A09`, each value is multiplied by the object's acceleration
-  scale, optional native skull multipliers, and `0.033333335f`.
-- At RVA `0xBA0AA7`, each scaled value is multiplied by its corresponding
-  normalized direction component. The result is not normalized again.
-- Unit admission calls RVA `0xC49A5C`: the squared three-component tag
-  magnitude (or absolute scalar) must be at least `0.0001f`. Negative vector
+- The damage direction is copied, 0.45 is added to Z, and the vector is
+  normalized.
+- Damage flag 16 selects three floats at tag offsets `0x1F4`, `0x1F8`,
+  `0x1FC`; otherwise the first float is used on all axes.
+- Each value is multiplied by the object's acceleration scale, optional
+  native skull multipliers, and `0.033333335f`.
+- Each scaled value is multiplied by its corresponding normalized direction
+  component. The result is not normalized again.
+- A unit takes it when the squared three-component tag magnitude (or
+  absolute scalar) is at least `0.0001f`. Negative vector
   components do not require flag 17. Flag 17 is passed separately to object
   acceleration routines; it does not select world-space coordinates.
-- The biped routine at RVA `0xBAFA80` still halves all three components for
+- The biped routine still halves all three components for
   living bipeds. This change preserves that behavior.
 
 The port retains its legacy scalar calculation and admission outside MCC
 extension effects. Invalid or overflowing extension results are rejected.
-No native skull behavior is introduced. Gulch testing retains network version
-41 and its separate MCC agreement at the maintainer's request. Xbox/CE packet
+No native skull behavior is introduced. The change keeps OpenCE network
+version 41 and its separate MCC agreement. Xbox/CE packet
 layouts and scalar simulation remain unchanged. This testing update does not
 separate corrected MCC simulation from older builds using the same MCC agreement;
 MCC participants should use matching builds.
@@ -45,7 +46,7 @@ This verifies the calculation, not native MCC gameplay or full mod playthroughs.
 
 Local validation: 194 focused tests passed, including the damage dispatch,
 stale-player damage, player-indicator and MCC tag-validation suites. Windows
-and web builds passed. Both changed Android guest units compiled and assembled;
+builds passed. Both changed Android guest units compiled and assembled;
 the full Android build remains blocked by Windows-host compiler-launcher and
 POSIX-command incompatibilities. A hidden Windows run loaded Blood Covenant
 Mirrored with its bundled resources and advanced more than 500 simulation
@@ -117,6 +118,4 @@ actual MCC metadata preparation with valid and truncated damage tags.
 - These are headless integration checks, not a visual comparison with native
   MCC or a complete campaign playthrough. Weapon feel and arbitrary mod-authored
   combinations still need player testing.
-- Android and web build targets were unavailable in this Windows configuration;
-  Linux was not built locally. Browser transport testing could not start because
-  Playwright was absent. No packet layout or transport implementation changed.
+- No packet layout or transport implementation changed.

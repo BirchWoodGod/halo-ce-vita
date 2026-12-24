@@ -30,7 +30,7 @@ docs/delta/ports.md. Python 3 alone, nothing to install.
         to feed a client's advertisement reader, and its WELCOME names no
         Chupathingy build.
     conformance.py layout N [--table legacy.json --wire W]
-        the layout facts of network version N (layouts.json, versioning.md
+        the layout facts of network version N (docs/delta/layouts.json, docs/delta/versioning.md
         "Layout facts by network version"), and with a signed table's
         document its "layouts" for a wire applied past 44
     conformance.py record N FILE [--options BYTES]
@@ -65,7 +65,7 @@ CLIENT_TYPES = {1, 5, 6, 8}
 NEVER_SAID = {5: "md_maps (retired)", 9: "console_slots (retired)", 12: "ping (the list's alone)",
               18: "host_cheats (the list's alone)"}
 KNOWN_CAPABILITIES = 26
-# the platform registry (docs/delta/registry.md, "Platforms"; registry.json)
+# the platform registry (docs/delta/registry.md, "Platforms"; docs/delta/registry.json)
 # the platform keys, by number, from the registry (docs/delta/registry.json):
 # the one list, so a new number never needs an edit here
 def _platform_keys():
@@ -196,11 +196,17 @@ def check_hello(report, where, payload):
     if serial not in (0, 0xFFFFFFFF):
         report.warn(where, f"legacy table serial {serial}: only if you check and keep signed tables; "
                     "0xFFFFFFFF says you take none")
-    if rest not in (0, 4):
-        report.warn(where, f"{rest} bytes after the build: HELLO has 4 (the game modes) there")
+    if rest not in (0, 4, 8):
+        report.warn(where, f"{rest} bytes after the build: HELLO has 8 (the game modes, the local players) there")
     modes = struct.unpack_from("<I", payload, 20 + length)[0] if rest >= 4 else 0
     if modes and not capabilities & (1 << 25):
         report.fail(where, f"game modes 0x{modes:x} without the game_modes capability (bit 25)")
+    if rest >= 8:
+        local_players = payload[24 + length]
+        if local_players > 4:
+            report.fail(where, f"local players {local_players}: 1 to 4 (0 says nothing)")
+    else:
+        report.warn(where, "no local players field: hosts then wait a few seconds for split-screen players")
     key_text = check_key(report, where, payload[12:20])
     (report.ok if report.failed == failed else report.seen)(where, f"HELLO: build {build.decode('ascii', 'replace')!r}, machine {machine}, network version "
               f"{legacy}, capabilities 0x{capabilities:08x}, table serial 0x{serial:08x}; {key_text}")
@@ -344,15 +350,19 @@ def check_host_datagram(report, where, data):
 
 def command_check(args):
     report = Report()
+    seen = 0
     for path in args.files:
         session = None
         for number, data in enumerate(read_datagrams(path), 1):
+            seen += 1
             if args.host:
                 check_host_datagram(report, f"{path}:{number}", data)
                 continue
             result = check_datagram(report, f"{path}:{number}", data, session)
             if result and result.get("type") == 1:
                 session = result["session"]
+    if not seen:
+        report.fail("check", "no datagrams in the files")
     return report
 
 
@@ -406,7 +416,15 @@ def command_advert(args):
                 report.fail(where, f"tag byte 7 (byte 24) is 0x{spare:02x}: reserved, write 0")
             said = (f"a port host's tag: project {project} ({PROJECTS.get(project, 'not in the registry')}), its "
                     f"version {project_version}; our clients say HELLO and join by your number")
-    if any(data[4:TAG_OFFSET]):
+    # (the old Delta layout, which released builds still read: the flag 0x04,
+    # a major at byte 3 and a wire ID after it. Any reader that sees that
+    # joins this host as a build of Chupathingy's code, tag or no tag)
+    slot = data[4:20].split(b"\0", 1)[0]
+    if flags & 0x04 and re.fullmatch(rb"chupa-[0-9]{1,3}[a-z]", slot):
+        report.fail(where, f"bytes 3 to {3 + len(slot)} are the old Delta layout (major {kind}, wire "
+                    f"{slot.decode('ascii')}): released builds join that as Chupathingy's own wire. Leave bytes 4 to "
+                    "16 zero")
+    elif any(data[4:TAG_OFFSET]):
         report.warn(where, "bytes 4 to 16 are not zero (nothing is defined there for a port)")
     (report.ok if not report.failed else report.seen)(where, f"network version {version}, flags 0x{flags:02x}, "
                                                         f"kind {kind}; {said}")
@@ -514,7 +532,7 @@ def command_listen(args):
     return report
 
 
-# ---------- layout facts by network version (layouts.json, delta_layout.c)
+# ---------- layout facts by network version (docs/delta/layouts.json, delta_layout.c)
 
 LAYOUT_HEAD = 0x3320
 LAYOUT_OPTIONS = 0x1C
@@ -545,7 +563,7 @@ def table_facts(document, wire):
 
 
 def layout_of(layouts, version, facts=()):
-    """a version's layout: layouts.json's (past its presumed, the newest's), then a table's facts past the
+    """a version's layout: docs/delta/layouts.json's (past its presumed, the newest's), then a table's facts past the
     newest within delta_layout.c's limits; None before the oldest"""
     newest_fact = max([v for v, _ in facts if v > layouts["newest"]] or [0])
     if version < layouts["oldest"] or version > max(layouts["presumed"], newest_fact + 1):
@@ -619,7 +637,10 @@ def sanitize_extended(extended):
                                           6: (0, 30, 10)}.items():
         out[index] = out[index] if least <= out[index] <= most else default
     out[8] = out[8] if out[8] <= 2 else 0
-    for index in range(10, LAYOUT_EXTENDED):
+    out[10] = 0
+    for index in (11, 12):
+        out[index] = out[index] if out[index] <= 5 else 0
+    for index in range(13, LAYOUT_EXTENDED):
         out[index] = 0
     return bytes(out)
 
@@ -778,7 +799,7 @@ def main():
         if name != "layout":
             command.add_argument("--options", type=lambda text: int(text, 0), help="the source's options' bytes, "
                                  "for another project's row (Content Evolved's 0x58 at 44)")
-        command.add_argument("--layouts", help="layouts.json (the spec's, by default)")
+        command.add_argument("--layouts", help="docs/delta/layouts.json (the spec's, by default)")
         command.add_argument("--table", help="a signed table's document (legacy.json), for its layouts")
         command.add_argument("--wire", default="chupa-44b", help="the table's wire whose layouts to apply")
     args = parser.parse_args()

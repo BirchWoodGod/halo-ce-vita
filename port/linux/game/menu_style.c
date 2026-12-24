@@ -13,6 +13,8 @@ adds to the Xbox's screens themselves:
 #include "cseries.h"
 #include "game/game_engine.h"
 #include "saved games/playlist_profile.h"
+#include "game/game_modes.h"
+#include "network_rules.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -57,6 +59,7 @@ void menu_style_gametype_rules(
 {
 	struct game_variant variant;
 	char lines[4][48];
+	byte modes[NETWORK_RULES_EXTENDED_OPTIONS_SIZE];
 	long used, room, index;
 
 	if (!pc_menus_chupathingy() || profile_index == NONE || !text)
@@ -64,6 +67,20 @@ void menu_style_gametype_rules(
 	memset(&variant, 0, sizeof(variant));
 	if (!playlist_profile_get(profile_index, &variant))
 		return;
+	/* (Headhunter's, King's mode byte 4: its score is skulls; Guven's
+	words) */
+#ifdef HALO_GAME_BROWSER
+	/* (the game modes layer, game_modes.c, is the game browser's) */
+	if (variant.game_engine_index == game_engine_king && playlist_profile_get_mode_options(profile_index, modes) &&
+		(game_mode_kind(&variant, modes) & 0x7F) == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		if (variant.universal_variant.score_to_win > 0)
+			snprintf(lines[0], sizeof(lines[0]), "Skulls to win: %ld", (long)variant.universal_variant.score_to_win);
+		else
+			snprintf(lines[0], sizeof(lines[0]), "No skull limit");
+	}
+	else
+#endif
 	if (variant.universal_variant.score_to_win > 0)
 		snprintf(lines[0], sizeof(lines[0]), "Score to win: %ld", (long)variant.universal_variant.score_to_win);
 	else

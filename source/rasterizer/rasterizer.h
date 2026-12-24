@@ -427,6 +427,8 @@ boolean rasterizer_initialize(void);
 void rasterizer_frame_begin(const struct rasterizer_frame_begin_parameters *parameters);
 void rasterizer_windows_begin(
 	void);
+/* port: (Halo 3 mode's depth-tested sky, render_window) the window's depth cleared again */
+void rasterizer_sky_depth_clear(void);
 void rasterizer_window_begin(
 	struct rasterizer_window_begin_parameters const *parameters);
 void rasterizer_window_end(
@@ -798,9 +800,6 @@ void rasterizer_memory_pool_dispose(void);
 /* ---------- prototypes/RASTERIZER_LIGHTS.C */
 
 void rasterizer_lights_reset_for_new_map(
-	void);
-/* port: (scenario_switch_structure_bsp) */
-void rasterizer_lights_reset_for_new_structure_bsp(
 	void);
 void rasterizer_lights_begin(
 	void);

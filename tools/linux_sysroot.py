@@ -281,15 +281,17 @@ PACKAGES_AMD64: List[Tuple[str, str, str]] = [
 # each architecture's packages (--arch)
 ARCHES: Dict[str, List[Tuple[str, str, str]]] = {"i386": PACKAGES, "amd64": PACKAGES_AMD64}
 
-# SDL3's source release (the version of the other ports' SDL), from GitHub
-# or libsdl.org
-# (as tools/windows_build.py's SDL_VERSION and tools/android_build.py's SDL_TAG)
-SDL_VERSION = "3.4.16"
+# SDL3's source release, from GitHub or libsdl.org. Ahead of the other ports'
+# SDL (tools/windows_build.py's SDL_VERSION, tools/android_build.py's SDL_TAG,
+# 3.4.16): 3.4.18 and later stop dividing a Wayland output's size by its
+# fractional scale truncated to 0 when the compositor reports a change to a
+# monitor (SIGFPE in handle_wl_output_done, #2610)
+SDL_VERSION = "3.4.22"
 SDL_URLS = [
     f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL_VERSION}/SDL3-{SDL_VERSION}.tar.gz",
     f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}.tar.gz",
 ]
-SDL_SHA256 = "7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68"
+SDL_SHA256 = "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
 
 
 # what SDL must have been built with (its SDL_build_config.h): the drivers a

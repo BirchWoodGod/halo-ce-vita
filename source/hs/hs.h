@@ -196,6 +196,12 @@ void hs_runtime_initialize_for_new_map(
 /* port: network co-op (port/linux/game/network_coop.c) */
 void hs_runtime_port_shift_sleep_times(
 	long ticks);
+/* port: a loaded game state's script stacks, saved at old_base, moved to
+new_base (game_state.c) */
+void hs_runtime_port_rebase_stacks(
+	void const *old_base,
+	void const *new_base,
+	long size);
 void hs_runtime_update(
 	void);
 long hs_runtime_evaluate(
@@ -290,7 +296,14 @@ is (hs_scenario_functions_check) */
 boolean hs_scenario_node_skipped(
 	long expression_index);
 
+/* port: whether the loaded map's scripts may not call or set this name */
+boolean hs_name_denied_to_map_scripts(
+	char const *name);
+
 /* ---------- prototypes/HS_GLOBALS_EXTERNAL.C */
+
+boolean hs_external_global_name_denied_to_maps(
+	char const *name);
 
 /* port: the external globals a map's scripts may set */
 boolean hs_external_global_settable_by_maps(

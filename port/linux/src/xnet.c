@@ -393,6 +393,21 @@ int WSAAPI WSAStartup(WORD version_requested, LPWSADATA data)
 	unsigned long local;
 
 	/* here, before the game's network threads start */
+#ifndef HALO_RELEASE
+	/* (tests: HALO_TEST_PORT_BASE=N, a test game's ports 5150 to 5189 at N
+	to N + 39 on this machine - its game port N, Delta Peer's N + 10 - so
+	that test games on other bases run side by side and never see each
+	other: posix_net.c) */
+	{
+		char const *base = getenv("HALO_TEST_PORT_BASE");
+
+		if (base && atoi(base) > 0)
+		{
+			posix_socket_set_port_base(atoi(base));
+			platform_log("network: test ports from %d (HALO_TEST_PORT_BASE)", atoi(base));
+		}
+	}
+#endif
 	net_settings_read();
 	delayed_enabled();
 	p2p_initialize(local_address_setting(&local) ? local : loopback_address());

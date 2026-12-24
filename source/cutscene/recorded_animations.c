@@ -107,6 +107,7 @@ symbols in this file:
 #include "units/units.h"
 #include "units/vehicles.h"
 #include "mcc_recordings.h" /* port: port/linux/game/mcc_recording_control.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 /* ---------- constants */
 
@@ -751,6 +752,22 @@ static boolean recorded_animation_play_internal(
 					/* port: MCC weapon-only recordings inherit the target's directions.
 					The private playback controller is only available here. */
 					mcc_recording_control_begin(unit_index, animation, &thread->controller);
+					/* port: the Shadowrun prototype's recordings (The Artifact's)
+					set no facing before their first move: the unit's own, as the
+					MCC ones above */
+					if (shadowrun_mode_active() && !valid_real_normal3d(&thread->controller.facing_vector))
+					{
+						struct unit_datum *unit = unit_try_and_get(unit_index);
+
+						if (unit && valid_real_normal3d(&unit->object.forward))
+						{
+							thread->controller.facing_vector = unit->object.forward;
+							if (!valid_real_normal3d(&thread->controller.aiming_vector))
+								thread->controller.aiming_vector = unit->object.forward;
+							if (!valid_real_normal3d(&thread->controller.looking_vector))
+								thread->controller.looking_vector = unit->object.forward;
+						}
+					}
 					SET_FLAG(
 						thread->flags,
 						_recording_thread_unit_was_controlled_bit,

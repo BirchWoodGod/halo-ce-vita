@@ -126,7 +126,11 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 	operand_fields(instruction, which, &fields);
 	index = fields.index;
 	mux = fields.mux;
-	xgpu_text_append(text, "%s", fields.negate ? "-" : "");
+	/* (a negated operand is written times -1.0, not with a leading "-":
+	Nvidia Shield TV's GL ES driver drops the minus of a negated swizzled
+	operand, so skinning's "1 - weight" came out "1 + weight", #2118. The
+	same value on every driver, -0.0 included) */
+	xgpu_text_append(text, "%s", fields.negate ? "(" : "");
 	switch (mux)
 	{
 	case _mux_temporary:
@@ -141,7 +145,8 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 		break;
 	case _mux_constant:
 		if (relative)
-			xgpu_text_append(text, "c[clamp(a0 + %lu, 0, %d)]", field(instruction, 1, 13, 8), XGPU_VERTEX_CONSTANT_COUNT - 1);
+			xgpu_text_append(text, "c[int(clamp(nv2a_a0 + %lu.0, 0.0, %d.0))]", field(instruction, 1, 13, 8),
+				XGPU_VERTEX_CONSTANT_COUNT - 1);
 		else
 			xgpu_text_append(text, "c[%lu]", field(instruction, 1, 13, 8));
 		break;
@@ -151,6 +156,7 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 	}
 	xgpu_text_append(text, ".%c%c%c%c",
 		swizzle_names[swizzle[0]], swizzle_names[swizzle[1]], swizzle_names[swizzle[2]], swizzle_names[swizzle[3]]);
+	xgpu_text_append(text, "%s", fields.negate ? " * -1.0)" : "");
 }
 
 /* ---------- model lighting
@@ -232,6 +238,8 @@ BOOL nv2a_vertex_shader_lighting(const DWORD *instructions, unsigned long instru
 			break;
 	}
 	diffuse = distant[0] = distant[1] = point[0] = point[1] = count;
+	lighting->world_found = lighting->world_wanted = FALSE;
+	lighting->world_instruction = lighting->world_register = 0;
 	for (index = 0; index < count; index++)
 	{
 		const DWORD *instruction = instructions + index * 4;
@@ -290,6 +298,16 @@ BOOL nv2a_vertex_shader_lighting(const DWORD *instructions, unsigned long instru
 			!field(instruction, 3, 1, 1) && constant == XGPU_VERTEX_CONSTANT_BIAS - 82 && b.swizzle[0] == 2)
 		{
 			translucency = TRUE;
+		}
+		/* the world position: the first row of the world-to-clip product
+		(a dph, or a dp4), from a temporary unswizzled */
+		if (!lighting->world_found && (mac == _mac_dph || mac == _mac_dp4) && b.mux == _mux_constant &&
+			!field(instruction, 3, 1, 1) && constant == (unsigned long)(XGPU_VERTEX_CONSTANT_BIAS - 96) &&
+			a.mux == _mux_temporary && a.index < 12 && !a.negate && xyz_unswizzled(&a))
+		{
+			lighting->world_found = TRUE;
+			lighting->world_instruction = index;
+			lighting->world_register = a.index;
 		}
 		if ((a.mux == _mux_constant || b.mux == _mux_constant || c.mux == _mux_constant) &&
 			!field(instruction, 3, 1, 1) && constant >= XGPU_VERTEX_CONSTANT_BIAS - 79 &&
@@ -386,6 +404,14 @@ static const char shader_prologue[] =
 	"	return vec4(1.0, max(s.x, 0.0), specular, 1.0);\n"
 	"}\n";
 
+/* Halo 3 mode's object program (h3_obj8.inc): set around one translation, the program hands on the lengths of its
+vertex attributes 3 and 2 (a model vertex's tangent and binormal, which no translated model program reads) as
+xVertexExtra: a Halo 3 model's per-vertex light transfer is stored there by its make. 0 everywhere else: the text is
+unchanged */
+#ifdef HALO_HALO2
+int nv2a_vertex_extra_output = 0;
+#endif
+
 char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instruction_count,
 	unsigned long packed_attribute_mask, const struct nv2a_vertex_lighting *lighting, BOOL plasma_model)
 {
@@ -418,8 +444,12 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 	/* (the pixel shader's model_lighting; the normal's length in w) */
 	if (lighting)
 		xgpu_text_append(&text, "out vec4 xWorldNormal;\n");
-	if (lighting && lighting->lights == 2)
+	if (lighting && (lighting->lights == 2 || (lighting->world_wanted && lighting->world_found)))
 		xgpu_text_append(&text, "out vec3 xWorldPosition;\n");
+#ifdef HALO_HALO2
+	if (nv2a_vertex_extra_output)
+		xgpu_text_append(&text, "out vec2 xVertexExtra;\n");
+#endif
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
 		if (packed[index])
@@ -446,9 +476,18 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		"\tvec4 oT0 = vec4(0.0, 0.0, 0.0, 1.0), oT1 = vec4(0.0, 0.0, 0.0, 1.0);\n"
 		"\tvec4 oT2 = vec4(0.0, 0.0, 0.0, 1.0), oT3 = vec4(0.0, 0.0, 0.0, 1.0);\n"
 		"\tvec4 oFog = vec4(1.0), oPts = vec4(point_size), oUnused = vec4(0.0);\n"
-		"\tint a0 = 0;\n"
+		/* the address register, a whole number kept as a float, and the
+		constants it picks clamped as floats: a stricter compiler (Wine's
+		"Gladio" OpenGL 3.3) had no integer clamp and took the name a0 for
+		a float it could not assign, and every skinned model's shader
+		failed there (#2827) */
+		"\tfloat nv2a_a0 = 0.0;\n"
 		"\tvec4 A, B, C, mac, ilu;\n");
 	xgpu_text_append(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
+#ifdef HALO_HALO2
+	if (nv2a_vertex_extra_output)
+		xgpu_text_append(&text, "\txVertexExtra = vec2(length(v3.xyz), length(v2.xyz));\n");
+#endif
 
 	for (index = 0; index < instruction_count; index++)
 	{
@@ -474,6 +513,11 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		}
 		if (lighting && lighting->lights == 2 && index == lighting->position_instruction)
 			xgpu_text_append(&text, "\txWorldPosition = r%lu.xyz;\n", lighting->position_register);
+		if (lighting && lighting->lights != 2 && lighting->world_wanted && lighting->world_found &&
+			index == lighting->world_instruction)
+		{
+			xgpu_text_append(&text, "\txWorldPosition = r%lu.xyz;\n", lighting->world_register);
+		}
 		xgpu_text_append(&text, "\tA = "); operand(&text, instruction, 'A', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tB = "); operand(&text, instruction, 'B', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tC = "); operand(&text, instruction, 'C', relative); xgpu_text_append(&text, ";\n");
@@ -521,7 +565,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		/* results are written only after both units have read their inputs */
 		if (mac == _mac_arl)
 		{
-			xgpu_text_append(&text, "\ta0 = int(floor(mac.x + 0.001));\n");
+			xgpu_text_append(&text, "\tnv2a_a0 = floor(mac.x + 0.001);\n");
 		}
 		else if (mac != _mac_nop && mac_mask)
 		{

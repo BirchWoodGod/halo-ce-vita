@@ -79,8 +79,12 @@ go of the p2p lock while it may wait for a program */
 void p2p_register_url_scheme(const char *scheme, const char *description);
 /* formats bytes as lower-case hexadecimal (text holds 2 * size + 1) */
 void p2p_hex(const unsigned char *bytes, int size, char *text);
-/* the addresses this machine can be reached at; returns their count */
-int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count);
+/* the addresses this machine can be reached at, for a peer that gave the
+addresses peer (peer_count of them; none if it gave none yet): its home
+network's only for a peer behind the same public address; returns their
+count */
+int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count, const struct p2p_candidate *peer,
+	int peer_count);
 /* this run's X25519 public key (P2P_KEY_SIZE bytes), whose hash the
 identifier is (p2p_identifier) */
 const unsigned char *p2p_public_key(void);
@@ -233,7 +237,6 @@ enum
 	P2P_SHA512_SIZE = 64,
 };
 
-void p2p_sha512(const void *data, int size, unsigned char *digest);
 /* Ed25519 (with SHA-512): a seed's public key (P2P_KEY_SIZE bytes) and,
 unless NULL, its X25519 secret key (the scalar it signs with, whose X25519
 public key is p2p_ed25519_to_x25519 of the Ed25519 one) */

@@ -70,6 +70,15 @@ void render_dynamic_quad(
 	real u_scale,
 	real v_scale);
 
+#ifdef HALO_GAME_BROWSER
+/* port: Headhunter's (port/linux/game/headhunter.c) */
+boolean game_engine_king_player_on_hill(
+	long player_index);
+long game_engine_king_add_score(
+	long player_index,
+	long score);
+#endif
+
 /* ---------- globals */
 
 extern struct game_engine king_engine;

@@ -31,7 +31,8 @@ int delta_chat_bridge_read_line(const unsigned char *entry, int size, struct del
 		return 0;
 	line->player = entry[0];
 	line->flags = entry[1];
-	return delta_chat_bridge_clean((const char *)entry + 4, DELTA_CHAT_BRIDGE_TEXT_SIZE, line->text) > 0;
+	/* (UTF-8, OpenCE's from version 45: ASCII is the same bytes) */
+	return delta_chat_bridge_clean_utf8((const char *)entry + 4, DELTA_CHAT_BRIDGE_TEXT_SIZE, line->text) > 0;
 }
 
 void delta_chat_bridge_write_config(unsigned char *entry, int flags)
@@ -43,6 +44,23 @@ void delta_chat_bridge_write_config(unsigned char *entry, int flags)
 int delta_chat_bridge_read_config(const unsigned char *entry, int size)
 {
 	return size < DELTA_CHAT_BRIDGE_CONFIG_SIZE ? -1 : entry[0];
+}
+
+void delta_chat_bridge_write_config_host(unsigned char *entry, int flags, int host_machine)
+{
+	delta_chat_bridge_write_config(entry, flags & ~DELTA_CHAT_BRIDGE_HOST_MACHINE);
+	if (host_machine >= 0 && host_machine <= 255)
+	{
+		entry[0] |= DELTA_CHAT_BRIDGE_HOST_MACHINE;
+		entry[1] = (unsigned char)host_machine;
+	}
+}
+
+int delta_chat_bridge_read_config_host(const unsigned char *entry, int size)
+{
+	if (size < DELTA_CHAT_BRIDGE_CONFIG_SIZE || !(entry[0] & DELTA_CHAT_BRIDGE_HOST_MACHINE))
+		return -1;
+	return entry[1];
 }
 
 /* ---------- the text */
@@ -140,10 +158,71 @@ int delta_chat_bridge_flags(int scope)
 
 int delta_chat_bridge_host_config(int mode, int legacy)
 {
-	/* (Delta chat has no rule against links: they are allowed here too) */
+	/* (Delta chat has no rule against links: they are allowed here too;
+	and it is UTF-8, so the host takes OpenCE's UTF-8 lines) */
 	if (mode == _delta_chat_mode_off || !legacy)
 		return 0;
-	return DELTA_CHAT_BRIDGE_ALLOWED | DELTA_CHAT_BRIDGE_LINKS;
+	return DELTA_CHAT_BRIDGE_ALLOWED | DELTA_CHAT_BRIDGE_LINKS | DELTA_CHAT_BRIDGE_UTF8;
+}
+
+int delta_chat_bridge_clean_utf8(const char *text, int size, char *out)
+{
+	const unsigned char *bytes = (const unsigned char *)text;
+	int length = 0;
+	int index = 0;
+
+	while (index < size && bytes[index])
+	{
+		delta_u32 code = bytes[index];
+		int more = code >= 0xF8 ? -1 : code >= 0xF0 ? 3 : code >= 0xE0 ? 2 : code >= 0xC0 ? 1 :
+			code >= 0x80 ? -1 : 0;
+		int step = 1;
+		int good = more >= 0;
+
+		if (more > 0)
+		{
+			code &= more == 1 ? 0x1F : more == 2 ? 0x0F : 0x07;
+			for (; step <= more && index + step < size && (bytes[index + step] & 0xC0) == 0x80; step++)
+				code = (code << 6) | (bytes[index + step] & 0x3F);
+			/* (cut short, overlong, a surrogate or past Unicode: not a character) */
+			if (step <= more || (more == 1 && code < 0x80) || (more == 2 && code < 0x800) ||
+				(more == 3 && code < 0x10000) || (code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF)
+			{
+				good = 0;
+			}
+		}
+		/* (controls, DEL, C1's controls and '|', which starts a drawing code,
+		are '?', as an invalid byte is) */
+		if (!good || code < 0x20 || code == 0x7F || (code >= 0x80 && code < 0xA0) || code == '|')
+		{
+			if (length + 1 > DELTA_CHAT_BRIDGE_TEXT_SIZE - 1)
+				break;
+			out[length++] = '?';
+			index += good ? step : 1;
+			continue;
+		}
+		/* (at most 63 bytes, cut where a character ends; the spaces it begins
+		with dropped) */
+		if (length + step > DELTA_CHAT_BRIDGE_TEXT_SIZE - 1)
+			break;
+		if (code == ' ' && !length)
+		{
+			index++;
+			continue;
+		}
+		memcpy(out + length, bytes + index, (size_t)step);
+		length += step;
+		index += step;
+	}
+	while (length > 0 && out[length - 1] == ' ')
+		length--;
+	out[length] = 0;
+	return length;
+}
+
+int delta_chat_bridge_text_for(const char *text, int length, int utf8, char *out)
+{
+	return utf8 ? delta_chat_bridge_clean_utf8(text, length, out) : delta_chat_bridge_to_ascii(text, length, out);
 }
 
 int delta_chat_bridge_take(struct delta_chat_bridge_budget *budget, delta_u32 now, delta_u32 cooldown,

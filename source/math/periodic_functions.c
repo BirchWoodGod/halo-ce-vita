@@ -96,6 +96,9 @@ symbols in this file:
 #include "periodic_functions.h"
 #include "cseries/errors.h"
 #include "tag_files/tag_groups.h"
+#ifdef HALO_CUSTOM_EDITION
+#include "map_kind.h" /* port: whether the map is the Xbox's */
+#endif
 
 /* ---------- constants */
 
@@ -261,6 +264,30 @@ real periodic_function_evaluate(
 		time *= 25.6f;
 		fraction = (real)fmod((double)time, 1.0);
 		index = fast_ftol(time-fraction);
+		/* port: before 0 (a negative period: Deathtrap's wet materials have
+		-0.4), fmod keeps the sign, so the fraction was negative and the
+		blend below went past the two samples it is between, a value outside
+		0 to 1 (an assert on the color in a debug build). There the sample is
+		the one below and the fraction what is left over to it, from 0 to 1,
+		as at any time after 0, where nothing changes.
+		Not on the Xbox's maps: they have negative periods too (b30's
+		sliding textures scroll backward), and the Xbox blends past the
+		samples there, so those keep its answers */
+#ifdef HALO_CUSTOM_EDITION
+		if (fraction < 0.0f && !map_kind_is(MAP_KIND_XBOX))
+		{
+			double below = floor((double)time);
+
+			index = (long)below;
+			fraction = (real)((double)time - below);
+			/* (a hair under a sample, a whole step in a float: the sample) */
+			if (fraction >= 1.0f)
+			{
+				index += 1;
+				fraction = 0.0f;
+			}
+		}
+#endif
 		table = periodic_function_tables[function_type];
 		index &= PERIODIC_FUNCTION_TABLE_MASK;
 		first_value = table[index] * (1.0f/255.0f);

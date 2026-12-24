@@ -484,7 +484,7 @@ void p2p_x25519(unsigned char *result, const unsigned char *scalar, const unsign
 (port/third_party/monocypher): a run's key, from which its X25519 key also
 comes, signs the listing of a public game (p2p_lobby.c) */
 
-void p2p_sha512(const void *data, int size, unsigned char *digest)
+static void p2p_sha512(const void *data, int size, unsigned char *digest)
 {
 	crypto_sha512(digest, data, (size_t)size);
 }

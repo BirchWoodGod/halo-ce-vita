@@ -101,6 +101,7 @@ symbols in this file:
 #include "console.h"
 #include "game_state.h"
 #include "game.h"
+#include "cutscene/cinematics.h"
 #include "tag_files.h"
 #include "cache_files.h"
 #include "scenario.h"
@@ -130,6 +131,7 @@ symbols in this file:
 #include "opensauce_scripts.h"
 #include "opensauce_transforms.h"
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "hs.h" /* port: hs_runtime_port_rebase_stacks (game_state_image_accept) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
 /* port: hs_runtime.c's and hs_globals_external.c's (game_state_image_accept) */
@@ -206,7 +208,7 @@ static game_state_before_load_proc before_load_procs[] =
 	being loaded does not hold */
 	cluster_partitions_port_forget,
 	/* port: (the objects are put back: object_bounds_cache.c) */
-	object_bounds_cache_invalidate,
+	object_bounds_cache_invalidate, HALO2(/* port: a Halo 2 level's physics props found again: their bodies are not these (ragdolls_props.c) */ ragdolls_props_reset,)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls let go: their bodies are not these
 	(port/linux/game/ragdolls.c) */
@@ -294,6 +296,8 @@ static void game_state_call_after_load_procs(
 	{
 		(*proc)();
 	}
+	HALO2({ void h3_spec_game_state_loaded(void); /* port: the Halo 3 spec rules' own tables forgotten at a load (h3_spec_rules.c) */ h3_spec_game_state_loaded(); })
+	HALO2({ void h2_vehicle_physics_game_state_loaded(void); /* port: the vehicle force model's state put back with its checkpoint (h2_vehicle_physics.c) */ h2_vehicle_physics_game_state_loaded(); })
 
 	return;
 }
@@ -326,6 +330,29 @@ static void game_state_note_event(
 }
 
 static void game_state_data_arrays_new_map(void);
+
+/* port: where the game state lay when it was saved, in the header's unused
+longs (0 in a saved game from before this: taken as where it lies now).
+Script stacks hold addresses in it (hs_runtime_port_rebase_stacks) */
+typedef char game_state_header_base_fits[
+	sizeof(void *) <= sizeof(((struct game_state_header *)0)->unused) ? 1 : -1];
+
+static void game_state_header_set_base(
+	struct game_state_header *header,
+	void const *base)
+{
+	csmemcpy(header->unused, &base, sizeof(base));
+}
+
+static void const *game_state_header_get_base(
+	struct game_state_header const *header)
+{
+	void const *base;
+
+	csmemcpy(&base, header->unused, sizeof(base));
+
+	return base;
+}
 
 void game_state_initialize_for_new_map(
 	void)
@@ -364,6 +391,7 @@ void game_state_initialize_for_new_map(
 	game_state_globals.header->difficulty = game_difficulty_level_get();
 	game_state_globals.header->cache_file_checksum = cache_files_get_checksum();
 	game_state_globals.header->allocation_size_checksum = game_state_globals.allocation_size_checksum;
+	game_state_header_set_base(game_state_globals.header, game_state_globals.base_address);
 
 	return;
 }
@@ -378,6 +406,7 @@ void game_state_save(
 	void)
 {
 	game_state_call_before_save_procs();
+	HALO2({ void h2_vehicle_physics_game_state_saved(void); /* port: the vehicle force model's state kept with the checkpoint (h2_vehicle_physics.c) */ h2_vehicle_physics_game_state_saved(); })
 	/* MCC extra slots occupy only proven-unused CPU bytes in this image. */
 	if (mcc_cache_tags_loaded() && !mcc_checkpoint_capture(game_state_globals.base_address,
 		GAME_STATE_SIZE, game_state_globals.cpu_allocation_size, GAME_STATE_CPU_SIZE))
@@ -390,7 +419,7 @@ void game_state_save(
 	game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 	main_start_time();
 	game_state_note_event("checkpoint saved");
-	game_state_checkpoints_saved++;
+	game_state_checkpoints_saved++; HALO2(if (halo2_checkpoint_to_profile(TRUE)) { game_state_write_to_persistent_storage(game_state_globals.base_address, &game_state_globals.header->checksum, sizeof(*game_state_globals.header), GAME_STATE_SIZE); halo2_checkpoint_to_profile(FALSE); })
 
 	return;
 }
@@ -450,6 +479,8 @@ void game_state_revert(
 		main_reset_map();
 	}
 	game_state_call_after_load_procs();
+	/* port: a skippable cutscene's checkpoint back (cinematics.c) */
+	cinematic_port_skip_note_loaded();
 
 	return;
 }
@@ -1005,6 +1036,78 @@ static boolean game_state_image_hs_globals_valid(
 	return image_count == external_count + scenario_count;
 }
 
+/* port: an address the image holds that was in the game state where it lay
+when it was saved, where it lies now (others as they are) */
+static void *game_state_image_rebase_pointer(
+	void *pointer,
+	byte const *old_base)
+{
+	__UINTPTR_TYPE__ address = POINTER_BITS(pointer);
+	__UINTPTR_TYPE__ old_first = POINTER_BITS(old_base);
+
+	if (!pointer || address < old_first || address - old_first >= (__UINTPTR_TYPE__)GAME_STATE_SIZE)
+		return pointer;
+
+	return (byte *)game_state_globals.base_address + (address - old_first);
+}
+
+/* port: a saved game's memory pools and caches, written where the game state
+lay then (the Xbox 360's window can lie elsewhere in a later boot, as iOS's
+and Android's): their real addresses (each pool's place and blocks, each
+block's neighbours and the element pointing at it, each cache's blocks) moved
+to where it lies now, before they are checked. The script stacks move once
+it is copied (hs_runtime_port_rebase_stacks) */
+static void game_state_image_rebase(
+	byte *image,
+	byte const *old_base)
+{
+	long index;
+
+	for (index = 0; index < game_state_allocation_count; index++)
+	{
+		struct game_state_allocation const *allocation = &game_state_allocations[index];
+
+		if (allocation->kind == _game_state_allocation_memory_pool)
+		{
+			struct memory_pool *pool = game_state_image_pointer(image, allocation->address);
+			struct memory_pool_block *block_live;
+			long count = 0;
+
+			pool->base_address = game_state_image_rebase_pointer(pool->base_address, old_base);
+			pool->first_block = game_state_image_rebase_pointer(pool->first_block, old_base);
+			pool->last_block = game_state_image_rebase_pointer(pool->last_block, old_base);
+			/* (a block outside the game state ends the walk: the check says so) */
+			for (block_live = pool->first_block;
+				block_live && game_state_image_contains(block_live, sizeof(*block_live)) &&
+					count < allocation->size / (long)sizeof(*block_live);
+				count++)
+			{
+				struct memory_pool_block *block = game_state_image_pointer(image, block_live);
+
+				block->reference = game_state_image_rebase_pointer(block->reference, old_base);
+				block->next_block = game_state_image_rebase_pointer(block->next_block, old_base);
+				block->previous_block = game_state_image_rebase_pointer(block->previous_block, old_base);
+				if (game_state_image_contains(block->reference, sizeof(*block->reference)))
+				{
+					void **element = game_state_image_pointer(image, block->reference);
+
+					*element = game_state_image_rebase_pointer(*element, old_base);
+				}
+				block_live = block->next_block;
+			}
+		}
+		else if (allocation->kind == _game_state_allocation_lruv_cache)
+		{
+			struct lruv_cache *cache = game_state_image_pointer(image, allocation->address);
+
+			cache->blocks = game_state_image_rebase_pointer(cache->blocks, old_base);
+		}
+	}
+	error(_error_silent, "the saved game was saved with the game state elsewhere (%ld KB away): "
+		"its memory pools and caches moved with it",
+		(long)(((byte const *)game_state_globals.base_address - old_base) / 1024));
+}
+
 boolean game_state_image_accept(
 	void *image,
 	long size)
@@ -1013,6 +1116,12 @@ boolean game_state_image_accept(
 
 	if (size != GAME_STATE_SIZE)
 		return game_state_image_refuse("the image", "is of another size");
+	void const *saved_base = game_state_header_get_base(game_state_image_pointer(image, game_state_globals.header));
+
+	if (size != GAME_STATE_SIZE)
+		return game_state_image_refuse("the image", "is of another size");
+	if (saved_base && saved_base != game_state_globals.base_address)
+		game_state_image_rebase(image, saved_base);
 	for (index = 0; index < game_state_allocation_count; index++)
 	{
 		struct game_state_allocation const *allocation = &game_state_allocations[index];
@@ -1042,7 +1151,7 @@ boolean game_state_image_accept(
 		struct data_array const *globals = game_state_image_pointer(image, hs_global_data);
 		/* (and OpenSauce's after the map's, on an OpenSauce map:
 		port/linux/game/opensauce_scripts.c) */
-		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count();
+		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count(); HALO2({ boolean halo2_hs_threads_on_demand(void); if (halo2_hs_threads_on_demand()) scenario_count = 0x400 - hs_external_global_count; })
 
 		if (!game_state_image_hs_globals_valid(globals->count, hs_external_global_count, scenario_count))
 		{
@@ -1060,6 +1169,16 @@ boolean game_state_image_accept(
 	/* (the console reads straight into the game state: nothing to copy) */
 	if (image != game_state_globals.base_address)
 		csmemcpy(game_state_globals.base_address, image, size);
+	/* port: a game state saved where it lies elsewhere now (the Xbox 360's
+	memory window can lie elsewhere in a later boot): the script stacks'
+	addresses move with it */
+	{
+		if (saved_base && saved_base != game_state_globals.base_address)
+			hs_runtime_port_rebase_stacks(saved_base, game_state_globals.base_address, size);
+		/* (and the next save says where it lies now, an older saved game's
+		too) */
+		game_state_header_set_base(game_state_globals.header, game_state_globals.base_address);
+	}
 	if (mcc_cache_tags_loaded() && !mcc_checkpoint_restore(game_state_globals.base_address, size,
 		game_state_globals.cpu_allocation_size, GAME_STATE_CPU_SIZE))
 		return FALSE;
@@ -1288,6 +1407,7 @@ void game_state_load_core(
 			GAME_STATE_SIZE);
 		console_printf(FALSE, "loaded '%s'", name);
 		game_state_call_after_load_procs();
+		cinematic_port_skip_note_loaded();
 	}
 	else
 	{
@@ -1304,7 +1424,17 @@ void game_state_initialize(
 #ifndef HALO_XBOX_CONSOLE
 	/* the native builds place their larger game state above the tag cache
 	(halo_port_capacity.h, cache/physical_memory_map.c) */
+#ifdef HALO_MAP_LIST
+	/* port: (the Shadowrun prototype's higher: stubbs_mode.c) */
+	{
+		extern unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
+
+		game_state_globals.base_address = game_state_allocate_buffer(
+			stubbs_mode_game_state_base(HALO_PORT_GAME_STATE_BASE_ADDRESS), GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
+	}
+#else
 	game_state_globals.base_address = game_state_allocate_buffer(HALO_PORT_GAME_STATE_BASE_ADDRESS, GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
+#endif
 #else
 	game_state_globals.base_address = game_state_allocate_buffer(HALO_PORT_GAME_STATE_BASE_ADDRESS, GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
 #endif

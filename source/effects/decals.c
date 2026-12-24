@@ -952,6 +952,33 @@ void decals_delete_permanent_from_cluster(
 	return;
 }
 
+/* port: one permanent decal taken away for good (Forge lifting a decal it
+laid): no longer permanent, then its block in the decal vertex cache let go,
+which deletes the decal with it. A bare decal_delete would leave the cache
+holding a block for a decal that is gone */
+void decal_delete_permanent(
+	long decal_index)
+{
+	struct decal_datum *decal= DECAL_GET(decal_index);
+
+	match_assert("c:\\halo\\SOURCE\\effects\\decals.c", 947, decal);
+
+	if (TEST_FLAG(decal->flags, _decal_permanent_bit))
+	{
+		SET_FLAG(decal->flags, _decal_permanent_bit, FALSE);
+		decal_globals->permanent_count -= 1;
+	}
+	if (TEST_FLAG(decal->flags, _decal_locked_bit))
+	{
+		SET_FLAG(decal->flags, _decal_locked_bit, FALSE);
+		decal_globals->locked_count -= 1;
+	}
+
+	rasterizer_decal_vertices_delete(decal_index);
+
+	return;
+}
+
 void decal_delete(
 	long decal_index)
 {

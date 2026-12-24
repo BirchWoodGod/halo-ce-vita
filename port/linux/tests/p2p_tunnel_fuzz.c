@@ -207,9 +207,12 @@ int posix_hardware_id_source(char *text, int size)
 	return 0;
 }
 
+/* (p2p_tunnel_check.c sets it: the machine's address on its network) */
+static posix_ulong local_ipv4 = 0x0100007F;
+
 posix_ulong posix_local_ipv4_address(void)
 {
-	return 0x0100007F;
+	return local_ipv4;
 }
 
 int posix_register_url_scheme(const char *scheme, const char *description)
@@ -241,11 +244,22 @@ int posix_socket_accept(int socket, void *address, int *address_length)
 	return -1;
 }
 
+/* (p2p_tunnel_check.c sets it: a bind to a chosen port, not 0, fails with
+it, as a port under 1024 or one in use does) */
+static int bind_error;
+static int last_error;
+
 int posix_socket_bind(int socket, const void *address, int address_length)
 {
+	const struct sockaddr_in *name = address;
+
 	(void)socket;
-	(void)address;
 	(void)address_length;
+	if (bind_error && name->sin_port)
+	{
+		last_error = bind_error;
+		return -1;
+	}
 	return 0;
 }
 
@@ -339,9 +353,13 @@ int posix_socket_send(int socket, const void *buffer, int length, int flags)
 	return length;
 }
 
+/* (p2p_tunnel_check.c's: the datagrams sent) */
+static unsigned long sent_datagrams;
+
 int posix_socket_sendto(int socket, const void *buffer, int length, int flags, const void *address,
 	int address_length)
 {
+	sent_datagrams++;
 	(void)socket;
 	(void)buffer;
 	(void)flags;

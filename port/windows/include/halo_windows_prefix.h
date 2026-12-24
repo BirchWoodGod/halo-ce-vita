@@ -97,4 +97,8 @@ also defines (see crt/string.h) */
 
 #include <stddef.h>
 
+/* port: the engine's calls into Halo 2 mode, nothing without it (as
+halo_linux_prefix.h has them) */
+#include "../../linux/include/halo2_hooks.h"
+
 #endif /* __HALO_WINDOWS_PREFIX_H */

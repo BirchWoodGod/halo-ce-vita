@@ -52,12 +52,32 @@ symbols in this file:
 #define GAME_STATE_SIZE HALO_PORT_GAME_STATE_SIZE
 #define GAME_STATE_VERIFY_SIZE HALO_PORT_GAME_STATE_CPU_SIZE
 #endif
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_HALO2)
+/* (the largest tag cache, the Japanese release's, ends below the native
+builds' game state; not checked so in Halo 2 mode, whose 64 MB tag cache
+is sized apart: physical_memory_map.h) */
+typedef char physical_memory_tag_cache_below_game_state[
+	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
+	0x803A6000UL + TAG_CACHE_MAXIMUM_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS ? 1 : -1];
+/* (and the Asia release's below the game state where it is with those maps) */
+typedef char physical_memory_asia_tag_cache_below_game_state[
+	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
+	0x803A6000UL + TAG_CACHE_ASIA_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS + TAG_CACHE_ASIA_GAME_STATE_SHIFT ? 1 : -1];
+#endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's Xbox maps' tags are linked lower (Stubbs mode:
 port/linux/game/stubbs_mode.c) */
 #include "stubbs_mode.h"
 #define TAG_CACHE_BASE_ADDRESS stubbs_mode_tag_cache_base(0x803A6000)
+/* port: (the Shadowrun prototype's: both builds' caches, its game state
+above them, and each map's cache at its build's address) */
+#define TAG_CACHE_REGION_SIZE stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE)
+#define TAG_CACHE_MAP_OFFSET stubbs_mode_tag_cache_offset()
+#undef GAME_STATE_BASE_ADDRESS
+#define GAME_STATE_BASE_ADDRESS stubbs_mode_game_state_base(HALO_PORT_GAME_STATE_BASE_ADDRESS)
 #else
+#define TAG_CACHE_REGION_SIZE TAG_CACHE_MAXIMUM_SIZE
+#define TAG_CACHE_MAP_OFFSET 0
 #define TAG_CACHE_BASE_ADDRESS 0x803A6000
 #endif
 #ifndef HALO_XBOX_CONSOLE
@@ -142,8 +162,10 @@ void physical_memory_allocate(
 	match_assert(__FILE__, __LINE__, (unsigned long)physical_memory_map_globals.game_state_base_address==GAME_STATE_BASE_ADDRESS);
 #endif
 
-	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_CACHE_SIZE, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
-	PHYSICAL_MEMORY_LOG("tag cache", TAG_CACHE_SIZE, physical_memory_map_globals.tag_cache_base_address);
+	/* port: (room for the largest a released build's maps use:
+	physical_memory_map.h) */
+	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_CACHE_REGION_SIZE, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
+	PHYSICAL_MEMORY_LOG("tag cache", TAG_CACHE_REGION_SIZE, physical_memory_map_globals.tag_cache_base_address);
 #ifdef HALO_64BIT
 #line 50 "c:\\halo\\SOURCE\\cache\\physical_memory_map.c"
 	match_assert(__FILE__, __LINE__, XBOX_ADDRESS(physical_memory_map_globals.tag_cache_base_address)==TAG_CACHE_BASE_ADDRESS);
@@ -156,6 +178,15 @@ void physical_memory_allocate(
 #endif
 
 	physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE, TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+#ifdef HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED
+	/* port: OpenSauce's larger cache refused (halo_port_capacity.h): the
+	standard one */
+	if (!physical_memory_map_globals.texture_cache_base_address && HALO_PORT_TEXTURE_CACHE_STANDARD_IF_REFUSED)
+	{
+		physical_memory_map_globals.texture_cache_base_address = XPhysicalAlloc(TEXTURE_CACHE_SIZE,
+			TEXTURE_CACHE_MAXIMUM_ADDRESS, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+	}
+#endif
 	PHYSICAL_MEMORY_LOG("texture cache", TEXTURE_CACHE_SIZE, physical_memory_map_globals.texture_cache_base_address);
 	/* (port: said plainly on the halt screen: a desktop build's cache is
 	448 MB, which Windows can refuse to commit) */
@@ -178,7 +209,7 @@ void physical_memory_verify(
 	unsigned long page_status;
 
 	for (address = physical_memory_map_globals.tag_cache_base_address;
-		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_SIZE;
+		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_REGION_SIZE;
 		address += 0x1000)
 	{
 		page_status = XQueryMemoryProtect(address);
@@ -222,7 +253,9 @@ void *physical_memory_get_game_state_base_address(
 void *physical_memory_get_tag_cache_base_address(
 	void)
 {
-	return physical_memory_map_globals.tag_cache_base_address;
+	if (!physical_memory_map_globals.tag_cache_base_address)
+		return NULL;
+	return (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_MAP_OFFSET;
 }
 
 void *physical_memory_get_texture_cache_base_address(

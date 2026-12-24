@@ -33,6 +33,9 @@ extern struct game_engine ctf_engine;
 /* port: game_engine_bomb.c */
 extern struct game_engine bomb_engine;
 #endif
+/* port: game_engine_shadowrun.c (Shadowrun mode only:
+game_engine_variant_cleanup lets no other variant have it) */
+extern struct game_engine shadowrun_engine;
 
 struct game_engine *game_engines[] =
 {
@@ -48,6 +51,7 @@ struct game_engine *game_engines[] =
 	&stub_engine,
 #endif
 	NULL,
+	&shadowrun_engine,
 };
 
 /* ---------- public code */

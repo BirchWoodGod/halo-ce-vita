@@ -173,6 +173,15 @@ boolean hs_not(
 void hs_print(
 	char const *message)
 {
+	/* (port: in Shadowrun mode, its campaign's prints logged too, so a
+	test can follow The Artifact) */
+	{
+		boolean shadowrun_mode_active(void);
+		void shadowrun_mode_log(char const *format, ...);
+
+		if (shadowrun_mode_active())
+			shadowrun_mode_log("script print: %s", message);
+	}
 	/* (port: a scenario script's print is the game's chatter, which the
 	Xbox never showed: on screen as config.toml's game.console_log says;
 	print typed at the console, always) */

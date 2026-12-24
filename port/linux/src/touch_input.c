@@ -16,6 +16,12 @@ finger down (host_gesture_insets).
 #include <stdlib.h>
 #include <string.h>
 
+/* (the phone's gyroscope is 64-bit Android's: Chupathingy32's host reads
+only the swipe, delta[0..1], in host_touch_look_read) */
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
+#include "gyro_aim.h"
+#endif
+
 #if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 /* port/android/guest/runtime/guest_host.h */
 void host_gesture_insets(int *insets);
@@ -209,7 +215,12 @@ enum
 	the device has a touchscreen and no controller) */
 	_touch_scene_on = 1 << 2,
 	_touch_scene_off = 1 << 3,
+	/* audio.voice_chat is "push_to_talk": the overlay shows Talk */
+	_touch_scene_talk = 1 << 4,
 };
+
+/* the overlay's Guide held, at the last read (touch_input_guide_held) */
+static int guide_held;
 
 /* input.touch_controls as _touch_scene_on, _touch_scene_off or 0 ("auto");
 none, or a value it does not know, is "on": a controller seen where there is
@@ -229,8 +240,17 @@ static int touch_controls_setting(void)
 			setting = 0;
 		else if (value && !strcmp(value, "off"))
 			setting = _touch_scene_off;
+		/* (Talk: held, as a controller's d-pad right, voice_game.c) */
+		value = config_string("audio.voice_chat");
+		if (value && !strcmp(value, "push_to_talk"))
+			setting |= _touch_scene_talk;
 	}
 	return setting;
+}
+
+int touch_input_guide_held(void)
+{
+	return guide_held;
 }
 
 void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
@@ -291,6 +311,9 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 		if (state[6] & (1 << index))
 			pad->wButtons |= digital[index];
 	}
+	/* (SDL's Guide button, 5: not the game's, the Delta Guide's,
+	xinput_sdl.c's guide_asks) */
+	guide_held = (state[6] & (1 << 5)) != 0;
 	/* the shoulders are white and black, as a DualSense's L1 and R1 */
 	if (state[6] & (1 << 9))
 		pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 0xff;
@@ -304,11 +327,38 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 
 void touch_input_look(float scale, float *yaw, float *pitch)
 {
-	float delta[2];
+	float delta[4] = { 0 };
 
 	host_touch_look_read(delta);
 	*yaw -= delta[0] * scale;
 	*pitch -= delta[1] * scale;
+#ifdef HALO_ANDROID
+	if (delta[2] != 0.0f || delta[3] != 0.0f)
+	{
+		float gyro_yaw = delta[2], gyro_pitch = delta[3];
+
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
+		/* the phone's gyroscope turns the view by input.gyro_sensitivity_*
+		and input.gyro_invert_*, as a controller's does (xinput_sdl.c);
+		not by the touch controls' Look sensitivity, which is the swipe's */
+		static struct gyro_aim_settings settings;
+		static unsigned long read_at = (unsigned long)-1;
+
+		if (read_at != config_changes())
+		{
+			read_at = config_changes();
+			/* (aim and axis are the controllers': the overlay's switch turns
+			the phone's on, and its axis is its own) */
+			gyro_aim_settings_parse(&settings, NULL, NULL, config_real("input.gyro_sensitivity_horizontal"),
+				config_real("input.gyro_sensitivity_vertical"), config_boolean("input.gyro_invert_horizontal"),
+				config_boolean("input.gyro_invert_vertical"), GYRO_AIM_DEADZONE_DEFAULT);
+		}
+		gyro_aim_turn(&settings, delta[2], delta[3], &gyro_yaw, &gyro_pitch);
+#endif
+		*yaw += gyro_yaw;
+		*pitch += gyro_pitch;
+	}
+#endif
 }
 
 void touch_input_rumble(unsigned int left, unsigned int right)

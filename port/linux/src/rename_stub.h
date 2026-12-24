@@ -26,8 +26,7 @@ install:
 Any other halo or halo.exe there (Halo PC's own, OpenCE's, a player's
 script) stays.
 
-No SDL, system or game dependency: port/linux/tests/rename_stub_test.c builds
-it on its own (tools/test_rename_stub.py).
+No SDL, system or game dependency.
 */
 
 #ifndef __HALO_RENAME_STUB_H

@@ -25,8 +25,7 @@ so that copy's debug.txt is never mixed into the player's; without one they
 stay beside maps/. A file that was in the root itself before (debug.txt, crashes/) is
 left where it is and still read: only new files go in the new folders.
 
-No SDL or game dependency: the tests (port/linux/tests/port_folders_test.c)
-build it on their own. platform_folder (platform.h) is the game's.
+No SDL or game dependency. platform_folder (platform.h) is the game's.
 */
 
 #ifndef __HALO_PORT_FOLDERS_H

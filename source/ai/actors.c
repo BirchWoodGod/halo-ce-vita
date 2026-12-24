@@ -321,9 +321,11 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "map_kind.h" /* port: whether the map is the Xbox's (actors_port_unit_dead_without_dying) */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
 #endif
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -1405,7 +1407,7 @@ static boolean actor_get_timeslice(
 		{
 			jumping = TRUE;
 		}
-	}
+	} HALO2(if (h2_ai_budget_active()) { actor->meta.service_timer += 1; h2_ai_budget_prop_slot(actor_index); } else)
 
 	actor->meta.service_timer += jumping ? 3 : 1;
 
@@ -1504,6 +1506,10 @@ real actor_destination_tolerance(
 	{
 		return 0.7f;
 	}
+
+	/* port: a Halo 2 level's actor on foot stops 0.2 wu from its destination, as in Halo 2
+	(port/linux/game/halo2/h2_ai_walk.inc, HALO_H2_WALK_ARRIVE) */
+	HALO2({ real h2_ai_destination_tolerance(long, real); if (HALO2_AI_ACTIVE()) tolerance = h2_ai_destination_tolerance(actor_index, tolerance); })
 
 	return MAX(tolerance, 0.2f);
 }
@@ -1796,7 +1802,10 @@ static void actor_input_update(
 						actor->meta.team_index,
 						threat->object.owner_team_index))
 				{
-					actor->input.melee_attacker_attached = TRUE;
+					/* port: unless it rides a seat of the unit's that
+					its own AI ignores, OpenSauce's (only on an OpenSauce
+					map: port/linux/game/opensauce_units.c) */
+					actor->input.melee_attacker_attached = opensauce_units_rider_alarms(threat_index);
 				}
 				else if (threat->object.type == _object_type_projectile)
 				{
@@ -2245,7 +2254,7 @@ long actor_new(
 			/* port: only an actor of a type the actor type tables have (a
 			map's type indexes their definitions and function pointers);
 			else no actor is made, as when the pool is full, said once */
-			if (!VALID_INDEX(actor_definition->type, NUMBER_OF_ACTOR_TYPES))
+			if (!VALID_INDEX(actor_definition->type, actor_type_count()))
 			{
 				static boolean reported = FALSE;
 
@@ -2254,7 +2263,7 @@ long actor_new(
 					error(_error_silent, "actor %s is of type %d (there are %d)",
 						tag_get_name(actor_definition_index),
 						actor_definition->type,
-						NUMBER_OF_ACTOR_TYPES);
+						actor_type_count());
 					reported = TRUE;
 				}
 				actor_index = NONE;
@@ -2413,7 +2422,7 @@ void actor_customize_unit(
 			unit_index,
 			&actor_variant_definition->unit.maximum_body_vitality,
 			&actor_variant_definition->unit.maximum_shield_vitality);
-	}
+	} HALO2({ extern void h2_ai_spec_legendary_vitality(long unit_index, struct actor_variant_definition const *variant); h2_ai_spec_legendary_vitality(unit_index, actor_variant_definition); })
 
 	if (actor_variant_definition->unit.forced_shader_permutation_index)
 	{
@@ -3243,7 +3252,7 @@ void actor_kill(
 	boolean delayed)
 {
 	struct actor_datum *actor = actor_get(actor_index);
-	long encounter_index = actor->meta.encounter_index;
+	long encounter_index = actor->meta.encounter_index; HALO2({ extern void h2_ai_unit_killed_by_script(long unit_index); h2_ai_unit_killed_by_script(actor->meta.swarm ? NONE : actor->meta.unit_index); })
 
 	if (actor->meta.swarm)
 	{
@@ -3383,7 +3392,7 @@ void actor_died(
 		real grenade_roll = real_seed_random(get_global_random_seed_address());
 		long weapon_index = unit_inventory_get_weapon(
 			actor->meta.unit_index,
-			unit_get(actor->meta.unit_index)->unit.current_weapon_index);
+			unit_get(actor->meta.unit_index)->unit.current_weapon_index); HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(9)) grenade_roll = 1.f; })
 
 		if (!ai_globals->grenades_enabled ||
 			grenade_roll < actor_variant_definition->items.dont_drop_grenades_chance)
@@ -3405,7 +3414,7 @@ void actor_died(
 				real amount = real_seed_random_range(
 					get_global_random_seed_address(),
 					weapon_loaded_lower_bound,
-					weapon_loaded_upper_bound);
+					weapon_loaded_upper_bound); HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(4)) amount *= 0.5f; })
 
 				weapon_set_current_amount(weapon_index, amount);
 			}
@@ -3426,7 +3435,7 @@ void actor_died(
 						get_global_random_seed_address(),
 						weapon_ammo_lower_bound,
 						weapon_ammo_upper_bound);
-				}
+				} HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(4)) rounds[0] /= 2; })
 				weapon_set_total_rounds(weapon_index, rounds);
 			}
 		}
@@ -3508,7 +3517,7 @@ void actor_handle_unit_effect(
 	if (game_connection() == _game_connection_local && ai_debug.deaf)
 	{
 		deaf = TRUE;
-	}
+	} HALO2({ extern boolean h2_ai_spec_deaf_to(long actor_index, long prop_index, short effect_type); if (h2_ai_spec_deaf_to(actor_index, prop_index, effect_type)) deaf = TRUE; })
 
 	if (prop->unit_effect == NONE || prop->unit_effect <= effect_type)
 	{
@@ -4219,7 +4228,7 @@ static void actor_unit_control(
 	}
 
 	return;
-}
+} HALO2(extern boolean h2_ai_command_scripts_run(long actor_index); static boolean actor_h2_command_scripts_run( long actor_index) { long updating_actor_index = global_updating_actor_index; boolean alive; global_updating_actor_index = NONE; alive = h2_ai_command_scripts_run(actor_index); global_updating_actor_index = alive ? updating_actor_index : NONE; return alive; })
 
 static void actor_update(
 	long actor_index)
@@ -4231,7 +4240,7 @@ static void actor_update(
 	{
 		actor_get_timeslice(actor_index);
 		actor_input_update(actor_index);
-		actor_perception_update(actor_index);
+		actor_perception_update(actor_index); HALO2_AI_PERCEIVED(actor_index)
 		actor_situation_update(actor_index);
 		actor_emotion_update(actor_index);
 		actor_clear_orders(actor_index);
@@ -4253,8 +4262,8 @@ static void actor_update(
 				AI navigation (port/linux/game/forge_ai_move.inc) */
 				forge_ai_move_actor_control(actor_index);
 #endif
-				actor_communication_update(actor_index);
-				actor_conversation_control(actor_index);
+				HALO2_AI_SPEAK_GATE(actor_index) actor_communication_update(actor_index);
+				actor_conversation_control(actor_index); HALO2_AI_ORDERS(actor_index)
 				actor_destination_update(actor_index);
 				actor_look_affect_movement(actor_index);
 				actor_move_update(actor_index);
@@ -4265,13 +4274,39 @@ static void actor_update(
 				drives (port/linux/game/forge_ai_move.inc) */
 				forge_ai_move_actor_output(actor_index);
 #endif
-				actor_unit_control(actor_index);
+				HALO2_AI_OUTPUT(actor_index) actor_unit_control(actor_index);
 			}
 		}
 	}
 	actor_update_end();
 
 	return;
+}
+
+/* port: whether an actor's unit is dead without having died. A unit can be
+given the dead flag without unit_died running: its body depleted by a damage
+region that kills it (object_deplete_body), or its vitality set to 0 by a
+script. Only unit_died takes its actor away, so the actor stayed, its
+encounter counted it living and its nav points stayed on the body: Mercury
+Rising's science complex in network co-op waited for good on two attackers
+that looked dead. Not a swarm's, a unit feigning death, or a player's; and
+only off the Xbox's own maps, which play as retail (the same path is in the
+Xbox game, which no retail level is known to reach) */
+static boolean actors_port_unit_dead_without_dying(
+	long actor_index,
+	struct actor_datum *actor)
+{
+	struct unit_datum *unit;
+
+	if (map_kind_is(MAP_KIND_XBOX) || actor->meta.swarm || actor->meta.unit_index == NONE)
+		return FALSE;
+	unit = unit_try_and_get(actor->meta.unit_index);
+
+	return unit &&
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) &&
+		unit->unit.feign_death_timer <= 0 &&
+		unit->unit.player_index == NONE &&
+		unit->unit.actor_index == actor_index;
 }
 
 void actors_update(
@@ -4290,6 +4325,12 @@ void actors_update(
 		if (actor->meta.erase_next_tick)
 		{
 			actor_erase(iterator.index, FALSE);
+		}
+		else if (actors_port_unit_dead_without_dying(iterator.index, actor))
+		{
+			/* port: (its unit's death, as unit_died gives it any other way:
+			the actor goes with it, and is not updated) */
+			unit_died(actor->meta.unit_index, FALSE);
 		}
 		else if (actor->state.mode > _actor_mode_braindead)
 		{

@@ -11,49 +11,46 @@ char const *mcc_status_explanation(enum mcc_cache_status status)
     switch (status) {
     case MCC_CACHE_OK: return "";
     case MCC_CACHE_WRONG_VERSION:
-        return "It is not a supported Halo 1 MCC map (version 13). Install the MCC version of this map.";
+        return "It isn't an MCC map of Halo: Combat Evolved.";
+    case MCC_CACHE_OTHER_GAME:
+        return "It is a map of another Halo game, not a Halo 1 MCC map.";
     case MCC_CACHE_NO_MEMORY:
-        return "There is not enough memory for its map data. Close other applications and try again.";
+        return "Not enough memory for this map.";
     case MCC_CACHE_READ_FAILED:
-        return "Its data could not be read. Check that the complete map is accessible.";
+        return "Its file can't be read.";
     case MCC_CACHE_BAD_FILE_SIZE:
-        return "Its file is incomplete or has an invalid length. Reinstall the complete map.";
-    case MCC_CACHE_BAD_SCRIPT:
-        return "Its script data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
-    case MCC_CACHE_BAD_BSP:
-    case MCC_CACHE_BAD_MODEL_RANGE:
-        return "Its level geometry is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
-    case MCC_CACHE_BAD_BITMAP:
-        return "Its texture data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
-    case MCC_CACHE_BAD_SOUND:
-        return "Its sound data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its file is incomplete. Install it again.";
     default:
-        return "Its map data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "It is damaged or unsupported.";
     }
 }
 
+/* What the dialog says: the map by its whole name (the dialog breaks lines
+ * at spaces), then the reason's sentences that fit. The log's lines have the
+ * failing check; a reason's pointer to the log is left out. */
 void mcc_error_message(char const *name, char const *reason, char *out, size_t size)
 {
     size_t i;
     size_t length;
-    char label[25];
-    char summary[81];
+    size_t end;
+    char const *tail;
+    char summary[161];
     if (!out || !size) return;
-    /* The stock dismissible dialog has five short lines. Keep both ends of
-     * long package/level names, and leave detailed checks in the load log. */
     if (name && !strncmp(name, "mcc_maps", 8) && (name[8] == '/' || name[8] == '\\')) name += 9;
-    if (!name) name="(unknown)";
-    if (!reason) reason="See debug.txt for details.";
-    length=strlen(name);
-    if (length>24) snprintf(label,sizeof(label),"%.10s...%s",name,name+length-11);
-    else snprintf(label,sizeof(label),"%s",name);
-    if (strlen(reason)>80) {
-        length=sizeof(summary)-sizeof("... See debug.txt.");
-        while (length && reason[length]!=' ') --length;
-        if (!length) length=sizeof(summary)-sizeof("... See debug.txt.");
-        snprintf(summary,sizeof(summary),"%.*s... See debug.txt.",(int)length,reason);
-    } else snprintf(summary,sizeof(summary),"%s",reason);
-    snprintf(out, size, "MCC %s: %s",label,summary);
+    if (!reason) reason="It is damaged or unsupported.";
+    length=strlen(reason);
+    tail=strstr(reason,"See debug.txt");
+    if (tail) length=(size_t)(tail-reason);
+    while (length && reason[length-1]==' ') --length;
+    if (length>=sizeof(summary)) length=sizeof(summary)-1;
+    /* (whole sentences only, past the first) */
+    for (end=0,i=0;i<length;i++)
+        if (reason[i]=='.' && (i+1==length || reason[i+1]==' ') && (!end || i<120)) end=i+1;
+    if (end) length=end;
+    snprintf(summary,sizeof(summary),"%.*s",(int)length,reason);
+    if (!summary[0]) snprintf(summary,sizeof(summary),"It is damaged or unsupported.");
+    if (name && name[0]) snprintf(out, size, "%s can't be played. %s",name,summary);
+    else snprintf(out, size, "%s",summary);
     for (i = 0; out[i]; i++)
         if ((unsigned char)out[i] < 32 || (unsigned char)out[i] >= 127) out[i] = '?';
 }

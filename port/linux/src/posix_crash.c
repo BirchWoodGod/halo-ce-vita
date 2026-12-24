@@ -19,8 +19,13 @@ crash_reports.upload says (sdl_platform.c asks the player first when it is
 keeps its size then (log_size). Reports from before the logs folder, in
 crashes/ in the data root, are sent too, with the log beside them.
 
-Built with the host's ABI, as the other posix_*.c. Android has none of this
-yet (its game runs in a guest, port/android), nor has the dedicated server.
+Built with the host's ABI, as the other posix_*.c. On Android (the native
+64-bit build) the handler comes after the Java runtime's: ART's own (its
+implicit null checks and stack overflows in Java code) run first, through
+Android's signal chain, which takes the game's sigaction for its own; and
+once the report is written, the action from before the game's (debuggerd's,
+which writes the tombstone and logcat's backtrace) is put back and the fault
+happens again. The dedicated server has none of this.
 */
 
 #ifndef _GNU_SOURCE
@@ -30,6 +35,7 @@ yet (its game runs in a guest, port/android), nor has the dedicated server.
 #include "build_identity.h"
 #include "crash_report.h"
 #include "port_config.h"
+#include "thread_stop.h" /* a signal stack for each thread: thread_stop_set_started */
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #endif
@@ -48,6 +54,9 @@ yet (its game runs in a guest, port/android), nor has the dedicated server.
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -77,6 +86,11 @@ enum
 };
 
 static const int crash_signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+#define NUMBER_OF_CRASH_SIGNALS ((int)(sizeof(crash_signals) / sizeof(crash_signals[0])))
+#ifdef __ANDROID__
+/* each signal's action before the game's (posix_crash_install) */
+static struct sigaction previous_actions[NUMBER_OF_CRASH_SIGNALS];
+#endif
 
 /* the folder new reports go in, and the log they keep the size of; and the
 folder reports went in before, with its log (posix_crash_install) */
@@ -88,6 +102,48 @@ static char old_crash_log_path[PATH_SIZE];
 static char crash_header[1024];
 static int probe_pipe[2] = { -1, -1 };
 static char alternate_stack[ALTERNATE_STACK_SIZE];
+/* each other thread's own signal stack (crash_thread_stack), freed as the
+thread ends */
+static pthread_key_t thread_stack_key;
+static int thread_stack_key_made;
+
+/* ---------- a signal stack for each thread */
+
+#ifndef HALO_TVOS
+static void crash_thread_stack_free(void *memory)
+{
+	stack_t none;
+
+	memset(&none, 0, sizeof(none));
+	none.ss_flags = SS_DISABLE;
+	sigaltstack(&none, NULL);
+	free(memory);
+}
+
+/* (thread_stop.h's hook: the first thing each of the game's threads does)
+room for the handler after a stack overflow on this thread. A signal stack
+belongs to the thread that set it: with only the first thread's, a worker
+that ran out of stack had nowhere to run the handler and left no report */
+static void crash_thread_stack(void)
+{
+	stack_t stack;
+	void *memory;
+
+	if (!thread_stack_key_made || pthread_getspecific(thread_stack_key))
+		return;
+	memory = malloc(ALTERNATE_STACK_SIZE);
+	if (!memory)
+		return;
+	memset(&stack, 0, sizeof(stack));
+	stack.ss_sp = memory;
+	stack.ss_size = ALTERNATE_STACK_SIZE;
+	if (sigaltstack(&stack, NULL) || pthread_setspecific(thread_stack_key, memory))
+	{
+		crash_thread_stack_free(memory);
+		return;
+	}
+}
+#endif
 
 /* ---------- the report, in the signal handler */
 
@@ -246,10 +302,22 @@ static void crash_handler(int signal_number, siginfo_t *information, void *conte
 {
 	static volatile sig_atomic_t entered;
 	struct sigaction action;
+#ifdef __ANDROID__
+	int index;
+#endif
 
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = SIG_DFL;
 	sigemptyset(&action.sa_mask);
+#ifdef __ANDROID__
+	/* (the action from before the game's: debuggerd's, which reports the
+	crash to the system as any app's) */
+	for (index = 0; index < NUMBER_OF_CRASH_SIGNALS; index++)
+	{
+		if (crash_signals[index] == signal_number)
+			action = previous_actions[index];
+	}
+#endif
 	sigaction(signal_number, &action, NULL);
 	/* (a crash in the report: the signal's own end) */
 	if (!entered)
@@ -258,6 +326,13 @@ static void crash_handler(int signal_number, siginfo_t *information, void *conte
 		alarm(HANDLER_SECONDS);
 		write_report(signal_number, context);
 	}
+#ifdef __ANDROID__
+	/* (a fault the processor made: it happens again as the handler returns,
+	so that debuggerd's report has its address and code; a signal sent, an
+	abort, sent again) */
+	if (information && information->si_code > 0 && signal_number != SIGABRT)
+		return;
+#endif
 	/* the signal again, to its default action (macOS gives a signal sent
 	with kill a fault's si_code: none can be told apart); a fault would
 	also happen again as the handler returns */
@@ -274,6 +349,22 @@ static void trim_reports(void);
 static void system_version(char *text, size_t size)
 {
 	struct utsname name;
+#ifdef __ANDROID__
+	/* ("Android 15 (API 35), Google Pixel 9"): the phone's model, not
+	whose it is */
+	char android_version[PROP_VALUE_MAX] = "", sdk[PROP_VALUE_MAX] = "", maker[PROP_VALUE_MAX] = "",
+		model[PROP_VALUE_MAX] = "";
+
+	__system_property_get("ro.build.version.release", android_version);
+	__system_property_get("ro.build.version.sdk", sdk);
+	__system_property_get("ro.product.manufacturer", maker);
+	__system_property_get("ro.product.model", model);
+	if (android_version[0])
+	{
+		snprintf(text, size, "Android %s (API %s), %s %s", android_version, sdk, maker, model);
+		return;
+	}
+#endif
 #ifdef __APPLE__
 	char version[64];
 	size_t length = sizeof(version);
@@ -450,6 +541,10 @@ int posix_crash_install(const char *folder, const char *log_path, const char *ol
 	stack.ss_size = sizeof(alternate_stack);
 	stack.ss_flags = 0;
 	sigaltstack(&stack, NULL);
+	/* (and for each thread started from now on, one of its own) */
+	if (!thread_stack_key_made && !pthread_key_create(&thread_stack_key, crash_thread_stack_free))
+		thread_stack_key_made = 1;
+	thread_stop_set_started(crash_thread_stack);
 #else
 	(void)stack;
 #endif
@@ -464,7 +559,13 @@ int posix_crash_install(const char *folder, const char *log_path, const char *ol
 	action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
 	sigemptyset(&action.sa_mask);
 	for (index = 0; index < sizeof(crash_signals) / sizeof(crash_signals[0]); index++)
+	{
+#ifdef __ANDROID__
+		sigaction(crash_signals[index], &action, &previous_actions[index]);
+#else
 		sigaction(crash_signals[index], &action, NULL);
+#endif
+	}
 	trim_reports();
 	return 1;
 }

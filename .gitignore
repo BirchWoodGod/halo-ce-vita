@@ -46,3 +46,6 @@ port/android/keystore.properties
 # User-supplied Halo 1 MCC maps and resources
 mcc_maps/
 maps_mcc/
+# each game's data folder (port/linux/game/game_assets.h), when a run makes
+# one at the top of the tree
+/assets_*/

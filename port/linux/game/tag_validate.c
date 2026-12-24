@@ -48,7 +48,7 @@ runs it alone on a map file.
 #include "cseries/errors.h"
 #include "cache/physical_memory_map.h"
 #include "tag_schema.h"
-#include "stubbs_mode.h"
+#include "map_kind.h"
 #include "mcc_tag_validate.h" /* MCC callbacks have an independent context. */
 
 #include <stdarg.h>
@@ -81,18 +81,25 @@ enum
 
 	/* how many corrections are logged one by one, for each map or bsp */
 	MAXIMUM_LOGGED_CORRECTIONS = 64,
+	/* ... in Stubbs mode, whose maps' layouts are still being converted
+	(stubbs_mode.c): the rest are counted (tag_validate_logged_corrections) */
+	MAXIMUM_LOGGED_STUBBS_CORRECTIONS = 8,
 	MAXIMUM_MESSAGE_LENGTH = 512,
 
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
-	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c) */
+	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_LARGEST_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x02280000 ? TAG_CACHE_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x02280000 ? TAG_CACHE_LARGEST_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x01700000 ? TAG_CACHE_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x01700000 ? TAG_CACHE_LARGEST_SIZE : 0x01700000,
+#elif defined(HALO_CONSOLE_XBOX_TAG_CACHE)
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE,
+	/* (the Asia release's, where the data folder's maps are its) */
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > TAG_CACHE_ASIA_SIZE ? TAG_CACHE_LARGEST_SIZE : TAG_CACHE_ASIA_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -290,7 +297,7 @@ static struct
 	/* some of them could not be remembered (overlap_walked): nothing more
 	is copied apart (overlap_copied) */
 	boolean overlaps_unremembered;
-} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_SIZE };
+} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_LARGEST_SIZE };
 
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
@@ -1331,12 +1338,92 @@ static struct tag_block const *block_index_target(
 
 /* a field's most elements or bytes in the layout being checked: the one
 given (the field's), or the layout's own (tag_schema_layout's field_maximum) */
+/* how many corrections are logged one by one, for each map or bsp: fewer
+in Stubbs mode, whose maps' layouts are still being converted, the rest
+counted in one line (tag_validate_corrections_counted) */
+static long tag_validate_logged_corrections(
+	void)
+{
+	return map_kind_mode_on(MAP_KIND_STUBBS) ? MAXIMUM_LOGGED_STUBBS_CORRECTIONS : MAXIMUM_LOGGED_CORRECTIONS;
+}
+
+/* (Stubbs mode) the corrections past those logged, counted in one line */
+static void tag_validate_corrections_counted(
+	char const *what,
+	long corrections)
+{
+	char message[MAXIMUM_MESSAGE_LENGTH];
+
+	if (!map_kind_mode_on(MAP_KIND_STUBBS) || corrections <= MAXIMUM_LOGGED_STUBBS_CORRECTIONS)
+		return;
+	snprintf(message, sizeof(message), "the map '%s' has %ld corrections%s, the first %d logged (Stubbs mode)",
+		tag_validate_globals.map_name, corrections, what, (int)MAXIMUM_LOGGED_STUBBS_CORRECTIONS);
+	tag_validate_report(message);
+}
+
+/* the layout of the mode's maps: Stubbs's, Shadowrun's, else the Xbox's */
+static struct tag_schema_layout const *tag_validate_mode_layout(
+	void)
+{
+	if (map_kind_mode_on(MAP_KIND_STUBBS))
+		return &tag_schema_stubbs_layout;
+	if (map_kind_mode_on(MAP_KIND_SHADOWRUN))
+		return &tag_schema_shadowrun_layout;
+	return &tag_schema_xbox_layout;
+}
+#ifdef HALO_HALO2
+/* (Halo 3 mode: a made Halo 3 level's tags being checked - tag_validate_
+allow_graph_animations, below) */
+static boolean tag_validate_halo3_graph_animations;
+#endif
+
 static long field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
 {
-	return tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
+	maximum = tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
 		tag_validate_globals.layout->field_maximum(field, maximum) : maximum;
+#ifdef HALO_HALO2
+	/* (port, Halo 3 mode only: a made Halo 3 level's grenade types are four -
+	its spike and firebomb grenades, h2_weapons.c's extra grenades: the
+	globals' grenades block and an equipment's or unit's grenade type -, as an
+	OpenSauce map's are, tag_schema_opensauce.c) */
+	if (tag_validate_halo3_graph_animations && maximum == 2 && field->name &&
+		((field->type == _tag_schema_enum && !strcmp(field->name, "grenade_type")) ||
+			(field->type == _tag_schema_block && !strcmp(field->name, "grenades"))))
+	{
+		return 4;
+	}
+	/* (port, Halo 3 mode only: a made Halo 3 level's
+	collision BSP may hold more 2D references than the Xbox's 131072 - Last
+	Resort's own has 142271 -: they are reached through each leaf's long
+	first reference, no array of the game's is sized by them, and the cut
+	took the last leaves' surfaces away) */
+	if (field->name && field->type == _tag_schema_block && maximum == 131072 && !strcmp(field->name, "bsp2d_references"))
+	{
+		/* (asked directly: a level's BSP is checked as it loads, after the
+		level's tags' check has put tag_validate_halo3_graph_animations
+		back) */
+		/* (weak: the map tools link this file without Halo 3 mode; on
+		Windows, which builds no map tools, plain: its linker took the weak
+		h3_level_direct_loaded for a second definition) */
+#ifdef _WIN32
+		extern boolean halo3_mode_active(void);
+		extern boolean h3_level_direct_loaded(void);
+
+		if (tag_validate_halo3_graph_animations || (halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+#else
+		extern boolean halo3_mode_active(void) __attribute__((weak));
+		extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+
+		if (tag_validate_halo3_graph_animations ||
+			(halo3_mode_active && h3_level_direct_loaded && halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+#endif
+	}
+#endif
+	return maximum;
 }
 
 static void validate_block_extent(
@@ -1361,7 +1448,7 @@ static void validate_block_extent(
 	too, but in a layout whose tools went past them: Halo PC's) */
 	if (maximum > 0 && block->count > maximum &&
 		!(TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
-			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)))
+			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)) HALO2_LEVEL_BLOCK_LIFTED(validation, field))
 	{
 		tag_validate_correct(validation, "has %ld elements, more than the game's %ld: cut to %ld",
 			block->count, maximum, maximum);
@@ -1451,9 +1538,9 @@ static void validate_data_extent(
 		}
 		return;
 	}
-	/* (Stubbs mode: animation frame data the port read from the map file
-	into a block of its own, stubbs_mode.c) */
-	if (data->size && stubbs_mode_owns_data(xbox_pointer(data->address), data->size))
+	/* (a mode's own block: Stubbs mode's animation frame data the port read
+	from the map file, stubbs_mode.c) */
+	if (data->size && map_kind_owns_data(xbox_pointer(data->address), data->size))
 		return;
 	/* (Halo PC retail's tools left some data pointing past the tags, which
 	its engine read whatever was there: none, _tag_schema_layout_overlaps_walked_bit) */
@@ -1476,6 +1563,21 @@ static void validate_data_extent(
 		{
 			if (copy)
 				data->address = XBOX_ADDRESS(copy);
+			return;
+		}
+		/* port: (Halo Classic Hub's RNA Yard R6, a 2005 Shadowrun map,
+		put new tags in the bytes of its scenario's script syntax, which
+		has no node in use (its data array's count, a short at +0x2E, is
+		0): none, as a map with no scripts has) */
+		if (!validation->refused && map_kind_mode_on(MAP_KIND_SHADOWRUN) && field->name &&
+			!strcmp(field->name, "hs_syntax_data") && data->size >= 0x38 &&
+			region_contains(validation, xbox_pointer(data->address), 0x38) &&
+			*(short const *)((byte const *)xbox_pointer(data->address) + 0x2E) == 0)
+		{
+			tag_validate_correct(validation, "has %ld bytes at %08lx, no node in use, overlapping another's: none",
+				data->size, (unsigned long)data->address);
+			data->size = 0;
+			data->address = XBOX_NULL;
 			return;
 		}
 		if (!validation->refused && !overlap_data_none(validation, data))
@@ -1544,6 +1646,16 @@ static void validate_value(
 	{
 		struct tag_reference *reference = (struct tag_reference *)address;
 
+		/* (the Shadowrun prototype's maps: a reference its 2004 build's tags
+		never set is all zeros, padding there - its 2005 build filled some,
+		tag_schema_shadowrun.c -: none, as it reads it, and no correction) */
+		if (tag_validate_globals.layout->group_lists == tag_schema_shadowrun_group_lists && !reference->group_tag &&
+			!reference->name && !reference->name_length && !reference->index)
+		{
+			reference->name = XBOX_ADDRESS(tag_validate_empty_name);
+			reference->index = NONE;
+			break;
+		}
 		/* (a reference to no tag often has a name pointer that is not one,
 		in the retail maps too: only one to a tag counts as a correction) */
 		if (!string_valid(validation, xbox_pointer(reference->name)))
@@ -1952,8 +2064,27 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name)
 {
-	return tag_validate_tags_layout(stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
-		tag_header, tag_data_size, file_length, map_name);
+	return tag_validate_tags_in(tag_header, tag_data_size, TAG_CACHE_SIZE, file_length, map_name);
+}
+
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the layout, with the map's tag cache: kept, as the checks of its
+	structure bsps read it after this returns) */
+	static struct tag_schema_layout sized_layout;
+	struct tag_schema_layout const *layout = tag_validate_mode_layout();
+
+	if (tag_cache_size == layout->tag_cache_size)
+		return tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
+	sized_layout = *layout;
+	sized_layout.tag_cache_size = tag_cache_size < (unsigned long)CLAIM_CACHE_SIZE ?
+		tag_cache_size : (unsigned long)CLAIM_CACHE_SIZE;
+	return tag_validate_tags_layout(&sized_layout, tag_header, tag_data_size, file_length, map_name);
 }
 
 static boolean validate_tags_once(
@@ -2001,6 +2132,7 @@ boolean tag_validate_tags_layout(
 		valid = FALSE;
 	}
 	tag_validate_globals.corrections = corrections;
+	tag_validate_corrections_counted("", corrections);
 	if (tag_validate_copies.count)
 	{
 		char message[MAXIMUM_MESSAGE_LENGTH];
@@ -2058,7 +2190,24 @@ boolean tag_validate_other_tags(
 	long file_length,
 	char const *map_name)
 {
-	struct tag_validate_kept_state *kept = tag_validate_kept;
+	if (!tag_validate_kept)
+	{
+		error(_error_silent, "the map '%s''s tags cannot be checked: no room for the loaded map's check (%lu KB)",
+			map_name, (unsigned long)(sizeof(*tag_validate_kept) >> 10));
+		return FALSE;
+	}
+	return tag_validate_other_tags_layout(tag_validate_mode_layout(), tag_header, tag_data_size, file_length, map_name);
+}
+
+boolean tag_validate_other_tags_layout(
+	struct tag_schema_layout const *layout,
+	void *tag_header,
+	long tag_data_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the room tag_validate_other_tags_room made, or this check's own) */
+	struct tag_validate_kept_state *kept = tag_validate_kept ? tag_validate_kept : malloc(sizeof(*kept));
 	boolean valid;
 
 	if (!kept)
@@ -2079,8 +2228,7 @@ boolean tag_validate_other_tags(
 	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
-	valid = tag_validate_tags_layout(stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
-		tag_header, tag_data_size, file_length, map_name);
+	valid = tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
 	tag_validate_globals = kept->globals;
 	memcpy(tag_validate_shared_tags, kept->shared_tags, sizeof(kept->shared_tags));
 	memcpy(tag_validate_shared_bsp, kept->shared_bsp, sizeof(kept->shared_bsp));
@@ -2093,6 +2241,8 @@ boolean tag_validate_other_tags(
 	memcpy(tag_validate_claims, kept->claims, sizeof(kept->claims));
 	memcpy(tag_validate_shared_roots, kept->shared_roots, sizeof(kept->shared_roots));
 	tag_validate_copies = kept->copies;
+	if (kept != tag_validate_kept)
+		free(kept);
 	return valid;
 }
 #endif
@@ -2113,6 +2263,12 @@ static boolean validate_tags_once(
 	tag_validate_globals.layout = layout;
 	/* (no more than the claims hold) */
 	tag_validate_globals.tag_cache_size = MIN(layout->tag_cache_size, (unsigned long)CLAIM_CACHE_SIZE);
+#ifdef HALO_HALO2
+	/* (the Xbox layout's is the largest a mode has, TAG_CACHE_LARGEST_SIZE:
+	this run's, physical_memory_map.h) */
+	if (layout == &tag_schema_xbox_layout)
+		tag_validate_globals.tag_cache_size = MIN(tag_validate_globals.tag_cache_size, (unsigned long)TAG_CACHE_SIZE);
+#endif
 #ifdef HALO_XBOX_CONSOLE
 	tag_validate_skipped = !claims_ready();
 	if (tag_validate_skipped)
@@ -2374,6 +2530,7 @@ boolean tag_validate_structure_bsp(
 			shared_overlaps_unchanged(&validation, tag_validate_tag_overlap_count);
 	}
 	tag_validate_globals.corrections += validation.corrections;
+	tag_validate_corrections_counted(" in a structure bsp", validation.corrections);
 
 	return !validation.refused;
 }
@@ -2491,13 +2648,14 @@ void tag_validate_correct(
 	}
 
 	validation->corrections++;
-	if (validation->corrections <= MAXIMUM_LOGGED_CORRECTIONS)
+	if (validation->corrections <= tag_validate_logged_corrections())
 	{
 		va_start(arguments, format);
 		validation_message(validation, "is corrected", format, arguments);
 		va_end(arguments);
 	}
-	else if (validation->corrections == MAXIMUM_LOGGED_CORRECTIONS + 1)
+	else if (validation->corrections == tag_validate_logged_corrections() + 1 &&
+		!map_kind_mode_on(MAP_KIND_STUBBS))
 	{
 		char message[MAXIMUM_MESSAGE_LENGTH];
 
@@ -2590,3 +2748,107 @@ void *tag_validate_index_buffer_data(
 		return mcc_validation_callbacks->buffer_data(validation, buffer, TRUE);
 	return buffer_data(validation->index_buffers, validation->index_buffer_count, buffer);
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's scenario may place more objects of
+more kinds than Halo CE's maximums - its scenery, bipeds, equipment,
+weapons, machines and controls and their palettes (Project Ark's
+_tag_schema_level_maximum_bit fields) - when the level is one the mode made
+(cache_files.c asks, as Ark's: h2_caps_level_lifted) */
+static boolean tag_validate_halo2_tool_maximums;
+
+void tag_validate_allow_graph_animations(
+	boolean allowed)
+{
+	tag_validate_halo3_graph_animations = allowed;
+}
+
+/* (tag_schema_models.c's graph check: a Halo 3 level's graph may hold up to
+the PC tools' 2048 animations) */
+boolean tag_validate_halo3_graph_animations_allowed(
+	void)
+{
+	/* (a Halo 2 level's with its tool maximums too: tag_validate_halo2_block_lifted) */
+	return tag_validate_halo3_graph_animations ||
+		(tag_validate_halo2_tool_maximums && !(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))));
+}
+
+/* (a Halo 3 mission made in parts: its tags checked with its first part's
+image after them, then the size the structure BSPs' checks take set back -
+Project Ark's h3_level_parts.inc) */
+void tag_validate_tag_data_size_set(
+	long tag_data_size)
+{
+	tag_validate_globals.tag_data_size = tag_data_size;
+}
+
+void tag_validate_allow_tool_maximums(
+	boolean allowed)
+{
+	tag_validate_halo2_tool_maximums = allowed;
+}
+
+boolean tag_validate_halo2_block_lifted(
+	struct tag_validation const *validation,
+	struct tag_schema_field const *field)
+{
+	static char const *const names[] = { "scenery", "scenery_palette", "bipeds", "biped_palette", "vehicle_palette",
+		"equipment", "equipment_palette", "weapons", "weapon_palette", "machines", "machine_palette", "controls",
+		"control_palette", "hs_scripts" };
+	struct tag_validate_instance const *instance;
+	int i;
+
+	/* (Halo 3 mode: a Halo 3 level's animation graphs may hold more than the
+	Xbox's 256 animations - its player graph has 591-599 - as Project Ark
+	lets them: tag_validate_allow_graph_animations) */
+	if (tag_validate_halo3_graph_animations && field->definition &&
+		((struct tag_schema_definition const *)field->definition)->name &&
+		!strcmp(((struct tag_schema_definition const *)field->definition)->name, "animation"))
+	{
+		return TRUE;
+	}
+	/* (Halo 3 mode: and its player graph's unit seats past
+	the Xbox's 32, as a Halo 2 level's below - the Spartan's graph has 45:
+	Halo 3's own seats, then the stock vehicles' labels the made Warthog and
+	Ghost seats carry (W-driver, G-driver...); cut to 32, those went and no
+	player could drive a Warthog or Ghost, nor ride a Prowler or Elephant.
+	HALO_H3_GRAPH_SEATS=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		!strcmp(field->name, "unit_seats") && !(getenv("HALO_H3_GRAPH_SEATS") && !atoi(getenv("HALO_H3_GRAPH_SEATS"))))
+	{
+		return TRUE;
+	}
+	/* (Halo 3 mode: a Halo 3 level's scenario may name more kinds of machine
+	than Halo CE's 100 a palette, and place more than its 400: the level's
+	pieces of instanced geometry with collision that found no other slot are
+	machines past the hundredth - cut, a player walked through them.
+	HALO_H3_MACHINE_PALETTE_MORE=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && validation->tag_index != NONE &&
+		(!strcmp(field->name, "machine_palette") || !strcmp(field->name, "machines")) &&
+		!(getenv("HALO_H3_MACHINE_PALETTE_MORE") && !atoi(getenv("HALO_H3_MACHINE_PALETTE_MORE"))))
+	{
+		instance = instance_get(validation->tag_index);
+		if (instance && instance->group_tag == 0x73636E72UL /* 'scnr' */)
+			return TRUE;
+	}
+	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
+		return FALSE;
+	/* (and, as Project Ark's tool maximums - h2_caps.h: a Halo 2 level made
+	at the PC tier has the tools' block maximums -, a graph's unit seats and
+	animations past the game's 32 and 256: a Halo 2 player's graph holds 338
+	animations, 05b's gravity throne's boarding among those past the 256th) */
+	if (TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		(!strcmp(field->name, "unit_seats") || !strcmp(field->name, "animations")) &&
+		!(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))))
+	{
+		return TRUE;
+	}
+	instance = instance_get(validation->tag_index);
+	if (!instance || instance->group_tag != 0x73636E72UL /* 'scnr' */)
+		return FALSE;
+	for (i = 0; i < (int)NUMBEROF(names); i++)
+		if (!strcmp(field->name, names[i]))
+			return TRUE;
+	return FALSE;
+}
+#endif

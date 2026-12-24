@@ -12,7 +12,8 @@ the renderer (xgpu_bgfx_launcher_frame).
 
 Screens: Welcome (the first start), and PLAY, MAPS, SETTINGS, LOGS & HELP
 and ABOUT (about.c's page) with QUIT, as a list of sections on the left and the open one in a panel on the
-right. Maps shows each family of maps (halo_map_families.h) by its folder,
+right (PLAY a list of the ways to play, or with launcher.game_list =
+"shelf" a shelf of banners: draw_shelf). Maps shows each family of maps (halo_map_families.h) by its folder,
 with its state read from the files' headers; a family's own screen opens
 its folder, checks its maps and adds them from a file (xiso.c, pc_disc.c,
 ce_installer.c, through sdl_platform.c's import thread). Logs & help sends
@@ -36,6 +37,11 @@ upload, which have threads of their own.
 #include "gl.h"
 #include "xgpu.h"
 #include "ui_overlay.h"
+#ifdef HALO_GAME_BROWSER
+/* (posix_ui_image_decode: a banner's picture; posix_browser_send: SteamGridDB's) */
+#include "ui_font.h"
+#include "browser_http.h"
+#endif
 #include "build_identity.h"
 #include "about.h"
 #include "settings_rows.h"
@@ -43,7 +49,11 @@ upload, which have threads of their own.
 #include "update.h"
 #include "log_send.h"
 #include "map_pack_folders.h"
+#include "spv3_updates.h"
+#include "spv3_installer.h"
 #include "../game/content_map_header.h"
+#include "../game/game_assets.h"
+#include "../game/content_sha256.h"
 
 #include <SDL3/SDL.h>
 #ifdef __APPLE__
@@ -153,6 +163,7 @@ enum
 	_tab_display,
 	_tab_sound,
 	_tab_game,
+	_tab_mods,
 	_tab_guide,
 	_tab_network,
 	_tab_paths,
@@ -161,8 +172,8 @@ enum
 	NUMBER_OF_TABS
 };
 
-static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "GUIDE", "NETWORK", "PATHS",
-	"UPDATES", "ALL" };
+static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "NETWORK",
+	"PATHS", "UPDATES", "ALL" };
 
 enum
 {
@@ -175,12 +186,15 @@ enum
 	_action_add_file,
 	_action_add_halo_pc,
 	_action_add_spv3,
+	_action_spv3_updates,
 	_action_make_folders,
 	_action_open_game_folder,
 	_action_open_family_folder,
 	_action_check_family,
-	_action_downloads,
 	_action_pick_folder,
+	_action_add_shadowrun,
+	/* a game's files from the player's own MCC (argument: STEAM_TITLE_*) */
+	_action_get_title,
 	_action_send_logs,
 	_action_open_logs,
 	_action_open_crashes,
@@ -198,7 +212,14 @@ enum
 	_action_send_without_settings,
 	_action_ask_each_time,
 	_action_always_play,
+	_action_spv3_keep_files,
+	_action_spv3_replace_files,
 	_action_close_dialog,
+	/* the shelf's art (argument: the mode) */
+	_action_get_art,
+	_action_open_banners,
+	/* Settings': the player's SteamGridDB key, from the clipboard */
+	_action_steamgriddb_key,
 };
 
 /* a family of maps, as its folder holds it */
@@ -214,7 +235,8 @@ enum
 struct family
 {
 	int kind;
-	/* its folder's name in the data root ("maps", "maps_ce", "maps_cex") */
+	/* its folder by the name the game's paths give it ("maps", "maps_ce",
+	"maps_cex": in assets_halo, game_assets.h) */
 	char folder[64];
 	char name[48];
 	char tag[8];
@@ -227,12 +249,20 @@ struct family
 	int unsupported;
 	/* Halo PC maps in the Xbox's folder */
 	int stray;
+	/* Halo 2's or Halo 3's maps in a Halo folder, which their own modes play
+	(other_kind the last one's kind: content_map_kind_of) */
+	int other_game;
+	int other_kind;
+	/* the folder of Halo 2's or Halo 3's own maps (maps_halo2, maps_halo3:
+	halo2_files.h), its maps of that game good: the kind's game, 2 or 3, 0
+	for a Halo folder */
+	int title_game;
 	/* a known pack's maps the folder doesn't have; Custom Edition's resource
 	maps it doesn't have */
 	int missing;
 	char missing_names[160];
-	/* the Xbox's ui.map's cache version (0: none) */
-	long ui_version;
+	/* the Xbox's ui.map's family (content_map_header.h; unknown: none) */
+	int ui_family;
 };
 
 struct row
@@ -245,7 +275,7 @@ struct row
 	char sub[96];
 	char value[72];
 	unsigned int value_color;
-	char help[200];
+	char help[320];
 	int disabled;
 	/* drawn dimmed, still picked (a mode not installed) */
 	int dim;
@@ -277,7 +307,7 @@ struct mode
 struct map_entry
 {
 	char name[96];
-	char state[32];
+	char state[48];
 	unsigned int color;
 };
 
@@ -289,6 +319,9 @@ enum
 	_target_dialog_row,
 	_target_button,
 	_target_tab,
+	/* (the shelf's: a title's banner, by its place; the banner's PLAY) */
+	_target_shelf_title,
+	_target_shelf_play,
 };
 
 struct target
@@ -324,6 +357,9 @@ enum
 	_dialog_sending,
 	_dialog_sent,
 	_dialog_mode_question,
+	_dialog_spv3_replace,
+	/* the shelf's Y with a SteamGridDB key: GET ART, or the banners folder */
+	_dialog_art,
 };
 
 /* the file chooser's answer (SDL's dialogs answer through a callback, on
@@ -342,7 +378,14 @@ static struct
 {
 	int shown;
 	int open_on_maps;
+	/* (what the Maps page says then, when not the Xbox maps': Halo 2 mode's
+	kit, data_check_maps) */
+	char open_on_maps_status[160];
 	int done;
+	/* the player did something here that changed what it shows: focus
+	moved, a screen or dialog opened, a setting changed (closing_from_setup;
+	a quit or a stray click is not that, used_check) */
+	int used;
 
 	/* the first start: the game folder, which may change ("I already have a
 	maps folder") */
@@ -372,6 +415,13 @@ static struct
 	int installed_modes;
 	/* the mode PLAY starts (the last one picked, else the default) */
 	int mode;
+	/* the shelf (launcher.game_list): whether the title picked was placed
+	since PLAY opened, and its first line shown */
+	int shelf_placed;
+	int shelf_scroll;
+	/* its banners folder was opened: its pictures are looked for again when
+	the window has the focus back */
+	int shelf_art_stale;
 
 	/* Settings: the tab, ALL's section (its name) and row, and whether a
 	setting that shows only after a restart was changed */
@@ -409,6 +459,8 @@ static struct
 	int chooser_purpose;
 
 	int import_kind;
+	/* (what was picked: SPV3's install runs again from it on a yes) */
+	char import_path[PATH_SIZE];
 	char import_file[256];
 	unsigned long long import_done, import_total;
 
@@ -501,15 +553,51 @@ static void make_directories(const char *path)
 		posix_make_directory(partial);
 }
 
-/* a folder in the data root by its name, in the case it has on disk (or as
-named, when there is none) */
+/* a folder in the data root by the name the game's paths give it (maps,
+maps_ce, maps_<pack>): in its game's folder (assets_halo/ce), else where it
+was when only that is there (platform_assets_folder, game_assets.h) */
 static void root_path(const char *name, char *path, size_t size)
 {
-	char on_disk[256];
+	platform_assets_folder(launcher.root, name, path, (unsigned long)size);
+}
 
-	if (!posix_find_entry_case_insensitive(launcher.root, name, on_disk, sizeof(on_disk)))
-		snprintf(on_disk, sizeof(on_disk), "%s", name);
-	snprintf(path, size, "%s/%s", launcher.root, on_disk);
+/* the data root's folders by the names the game's paths give them, each
+once: those in the root itself (maps_cex, as before 0.9.3), then those in
+each game's folder (assets_halo/cex is maps_cex): how many, into names */
+static int root_folder_names(char names[][64], int maximum)
+{
+	char name[256], game_path[PATH_SIZE + 64], old[GAME_ASSETS_NAME_LENGTH + 1];
+	int count = 0, game, index;
+	void *directory = posix_directory_open(launcher.root);
+
+	while (directory && count < maximum && posix_directory_next(directory, name, sizeof(name)))
+	{
+		if (strlen(name) < 64)
+			snprintf(names[count++], 64, "%s", name);
+	}
+	if (directory)
+		posix_directory_close(directory);
+	for (game = 0; game < GAME_ASSETS_GAME_COUNT; game++)
+	{
+		char on_disk[256];
+
+		if (!posix_find_entry_case_insensitive(launcher.root, game_assets_games[game], on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(game_path, sizeof(game_path), "%s/%s", launcher.root, on_disk);
+		directory = posix_directory_open(game_path);
+		while (directory && count < maximum && posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (!game_assets_old_name(game_assets_games[game], name, old))
+				continue;
+			for (index = 0; index < count && SDL_strcasecmp(names[index], old); index++)
+				;
+			if (index == count)
+				snprintf(names[count++], 64, "%s", old);
+		}
+		if (directory)
+			posix_directory_close(directory);
+	}
+	return count;
 }
 
 /* a path as the player's system writes it (Windows' separators) */
@@ -574,43 +662,73 @@ static void set_status(unsigned int color, const char *format, ...)
 
 /* ---------- the maps on disk */
 
-enum
-{
-	MAP_VERSION_XBOX = CONTENT_MAP_VERSION_XBOX,
-	MAP_VERSION_HALO_PC = CONTENT_MAP_VERSION_HALO_PC,
-	MAP_VERSION_MCC = CONTENT_MAP_VERSION_MCC,
-	MAP_VERSION_CUSTOM_EDITION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
-};
-
 /* where Halo MCC's maps go, said when they are in another family's folder:
-maps_mcc, in a build that plays them (HALO_MCC: docs/mcc_maps.md). A player
-who copies MCC's halo1/maps into maps is told so, not that the disc's maps
-are damaged */
+assets_halo/mcc, in a build that plays them (HALO_MCC: docs/mcc_maps.md). A
+player who copies MCC's halo1/maps into the Xbox maps' folder is told so, not
+that the disc's maps are damaged */
 #if HALO_MCC
-#define MCC_MAP_STATE "MCC map: goes in maps_mcc"
-#define MCC_FILES_PICKED "Those are Halo MCC maps. They go in maps_mcc. Chupathingy needs the Xbox maps here."
-#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. They go in maps_mcc. Chupathingy needs the Xbox maps there."
+#define MCC_MAP_STATE "MCC map: goes in " GAME_ASSETS_SHOWN_MCC
+#define MCC_FILES_PICKED "Those are Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
+	". Chupathingy needs the Xbox maps here."
+#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
+	". Chupathingy needs the Xbox maps there."
 #else
 #define MCC_MAP_STATE "MCC map, not played here"
 #define MCC_FILES_PICKED "Those are Halo MCC maps. Chupathingy needs the Xbox maps."
 #define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. Chupathingy needs the Xbox maps there."
 #endif
 
-/* a map file's cache version by its header (a compressed map's as its own);
-0 when it is not a cache file */
-static long map_version(const char *path)
+/* a map file's cache version by its header (a compressed map's as its own),
+0 when it is not a cache file; family its family (content_map_header.h) */
+static long map_version(const char *path, int *family)
 {
 	unsigned char header[8];
 	FILE *file = fopen(path, "rb");
 	struct content_map_info map;
 	long version = 0;
 
+	*family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (!file)
 		return 0;
 	if (fread(header, 1, sizeof(header), file) == sizeof(header) && content_map_probe(header, sizeof(header), &map))
+	{
 		version = (long)map.cache_version;
+		*family = map.family;
+	}
 	fclose(file);
 	return version;
+}
+
+/* which game's cache a map file is (content_map_kind_of: Halo 1's, Halo 2's
+from the Xbox or MCC, Halo 3's from the Xbox 360 or MCC), unknown when it is
+none of them */
+static int map_kind(const char *path)
+{
+	static unsigned char header[CONTENT_MAP_KIND_HEADER_SIZE];
+	FILE *file = fopen(path, "rb");
+	size_t got;
+
+	if (!file)
+		return CONTENT_MAP_KIND_UNKNOWN;
+	got = fread(header, 1, sizeof(header), file);
+	fclose(file);
+	return content_map_kind_of(header, got, NULL);
+}
+
+/* the other Halo game a kind's map is (2 or 3), 0 for Halo 1's or none */
+static int map_kind_title(int kind)
+{
+	switch (kind)
+	{
+	case CONTENT_MAP_KIND_HALO2_XBOX:
+	case CONTENT_MAP_KIND_HALO2_MCC:
+		return 2;
+	case CONTENT_MAP_KIND_HALO3_MCC:
+	case CONTENT_MAP_KIND_HALO3_X360:
+		return 3;
+	default:
+		return 0;
+	}
 }
 
 /* whether an Xbox map's data is still compressed, as the game reads it: a
@@ -657,6 +775,25 @@ struct xbox_mod_map
 #include "../game/xbox_mod_maps.h"
 #include "ark_files.h"
 #include "ark_names.h"
+#include "halo2_files.h"
+#ifdef HALO_HALO2
+#include "steam_client_bridge.h"
+#include "steam_workshop.h"
+#include "workshop_browser.h"
+#endif
+
+#ifdef _WIN32
+/* (Windows has no setenv or unsetenv: its _putenv_s, an empty value
+removing the variable) */
+static int launcher_setenv(const char *name, const char *value, int overwrite)
+{
+	if (!overwrite && getenv(name))
+		return 0;
+	return _putenv_s(name, value) ? -1 : 0;
+}
+#define setenv launcher_setenv
+#define unsetenv(name) _putenv_s((name), "")
+#endif
 
 /* the known pack whose folder (maps_<name>) this is, by its id or one of
 its aliases; NULL for none */
@@ -692,18 +829,19 @@ static int resource_map(const char *name)
 		!SDL_strcasecmp(name, "loc.map");
 }
 
-/* the version a family's maps have */
-static int family_version_good(const struct family *family, long version)
+/* whether a map's header family (content_map_header.h) is the one a
+folder's family's maps have */
+static int family_version_good(const struct family *family, int map_family)
 {
 	switch (family->kind)
 	{
 	case _family_custom_edition:
-		return version == MAP_VERSION_CUSTOM_EDITION;
+		return map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION;
 	case _family_halo_pc:
 	case _family_halomd:
-		return version == MAP_VERSION_HALO_PC;
+		return map_family == CONTENT_MAP_FAMILY_HALO_PC;
 	default:
-		return version == MAP_VERSION_XBOX;
+		return map_family == CONTENT_MAP_FAMILY_XBOX;
 	}
 }
 
@@ -718,6 +856,18 @@ static void map_entry_add(const char *name, const char *state, unsigned int colo
 	snprintf(entry->state, sizeof(entry->state), "%s", state);
 	entry->color = color;
 }
+
+/* Halo 2's and Halo 3's maps in a Halo folder: what their row says, and the
+log's where they go (the game, then its folder) */
+#ifdef HALO_HALO2
+#define OTHER_GAME_PLAYS "play it in %s (Beta)"
+#define OTHER_GAME_PLAYS_LOG "%s (Beta) plays them from %s, beside assets_halo or in it"
+#else
+#define OTHER_GAME_PLAYS "not played here%.0s"
+#define OTHER_GAME_PLAYS_LOG "%s isn't played by this build (its folder: %s)"
+#endif
+#define OTHER_GAME_FOLDER_2 HALO2_FILES_FOLDER
+#define OTHER_GAME_FOLDER_3 HALO3_FILES_FOLDER
 
 static void append_name(char *names, size_t size, const char *name)
 {
@@ -776,14 +926,15 @@ static int resource_map_is_custom_edition(const char *path, uint32_t type, const
 }
 
 /* Custom Edition's resource maps a family's maps need: each one missing from
-maps_ce (and its older places, maps/ce and custom_maps), or not Custom
-Edition's, counted, named in the family's missing_names and, with list,
-given an entry */
+assets_halo/ce (and its older places, maps_ce, maps/ce and custom_maps), or
+not Custom Edition's, counted, named in the family's missing_names and, with
+list, given an entry */
 static void family_check_resources(struct family *family, int list)
 {
 	static const char *const resources[] = { "bitmaps.map", "sounds.map", "loc.map" };
 	static const char *const endings[] = { "__pixels", "__permutations", NULL };
-	static const char *const places[] = { "maps_ce", "maps/ce", "custom_maps" };
+	static const char *const places[] = { GAME_ASSETS_HALO "/ce", "maps_ce", GAME_ASSETS_HALO "/maps/ce", "maps/ce",
+		"custom_maps" };
 	size_t index, place;
 	int first_entry = launcher.map_entry_count;
 
@@ -831,8 +982,10 @@ static void family_scan(struct family *family, int list)
 
 	family->exists = 0;
 	family->good = family->broken = family->unsupported = family->stray = family->missing = 0;
+	family->other_game = 0;
+	family->other_kind = CONTENT_MAP_KIND_UNKNOWN;
 	family->missing_names[0] = '\0';
-	family->ui_version = 0;
+	family->ui_family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (list)
 		launcher.map_entry_count = 0;
 	root_path(family->folder, folder, sizeof(folder));
@@ -844,6 +997,7 @@ static void family_scan(struct family *family, int list)
 	{
 		char path[PATH_SIZE + 256];
 		long version;
+		int map_family, kind, title;
 
 		if (!ends_with(name, ".map"))
 			continue;
@@ -853,10 +1007,40 @@ static void family_scan(struct family *family, int list)
 		copies HaloMD and Halo PC keep beside their maps are not used) */
 		if (family_needs_resources(family) && resource_map(name))
 			continue;
-		version = map_version(path);
+		version = map_version(path, &map_family);
 		if (family->kind == _family_xbox && !SDL_strcasecmp(name, "ui.map"))
-			family->ui_version = version;
-		if (version == MAP_VERSION_XBOX && family_version_good(family, version) && !xbox_map_compressed(path))
+			family->ui_family = map_family;
+		/* (Halo 2's and Halo 3's maps, which their own modes play: good in
+		their own folder, maps_halo2 or maps_halo3, and in a Halo folder
+		named for what they are, never broken) */
+		kind = map_kind(path);
+		title = map_kind_title(kind);
+		if (title && title == family->title_game)
+		{
+			family->good++;
+			if (list)
+				map_entry_add(name, "Good", COLOR_GREEN);
+			continue;
+		}
+		if (title)
+		{
+			family->other_game++;
+			family->other_kind = kind;
+			if (list)
+			{
+				char state[48];
+
+				snprintf(state, sizeof(state), "%s map: " OTHER_GAME_PLAYS, content_map_kind_game(kind),
+					content_map_kind_game(kind));
+				map_entry_add(name, state, COLOR_AMBER);
+				platform_log("maps: %s/%s is a %s map: " OTHER_GAME_PLAYS_LOG, family->folder, name,
+					content_map_kind_game(kind), title == 2 ? "Halo 2" : "Halo 3",
+					title == 2 ? OTHER_GAME_FOLDER_2 : OTHER_GAME_FOLDER_3);
+			}
+			continue;
+		}
+		if (map_family == CONTENT_MAP_FAMILY_XBOX && family_version_good(family, map_family) &&
+			!xbox_map_compressed(path))
 		{
 			/* (unpacked by a tool: the game can't load it) */
 			family->broken++;
@@ -867,21 +1051,20 @@ static void family_scan(struct family *family, int list)
 					family->folder, name);
 			}
 		}
-		else if (family_version_good(family, version))
+		else if (family_version_good(family, map_family))
 		{
 			family->good++;
 			if (list)
 				map_entry_add(name, "Good", COLOR_GREEN);
 		}
-		else if (family->kind == _family_xbox &&
-			(version == MAP_VERSION_HALO_PC || version == MAP_VERSION_CUSTOM_EDITION))
+		else if (family->kind == _family_xbox && content_map_family_is_halo_pc(map_family))
 		{
 			/* (Halo PC's maps, which play from their own folders) */
 			family->stray++;
 			if (list)
 				map_entry_add(name, "Halo PC map", COLOR_AMBER);
 		}
-		else if (version == MAP_VERSION_MCC)
+		else if (map_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			family->unsupported++;
 			if (list)
@@ -895,17 +1078,17 @@ static void family_scan(struct family *family, int list)
 		{
 			/* (why, as far as the header says: shown on the row, and in the
 			log with the version found) */
-			char state[32];
+			char state[48];
 
 			family->broken++;
 			if (version == 0)
 				snprintf(state, sizeof(state), "Not a Halo map");
-			else if (version == MAP_VERSION_XBOX)
-				snprintf(state, sizeof(state), "Xbox map: goes in maps");
-			else if (version == MAP_VERSION_CUSTOM_EDITION)
-				snprintf(state, sizeof(state), "CE map: goes in maps_ce");
-			else if (version == MAP_VERSION_HALO_PC)
-				snprintf(state, sizeof(state), "Halo PC map: goes in maps_pc");
+			else if (map_family == CONTENT_MAP_FAMILY_XBOX)
+				snprintf(state, sizeof(state), "Xbox map: goes in " GAME_ASSETS_SHOWN_XBOX);
+			else if (map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION)
+				snprintf(state, sizeof(state), "CE map: goes in " GAME_ASSETS_SHOWN_CE);
+			else if (map_family == CONTENT_MAP_FAMILY_HALO_PC)
+				snprintf(state, sizeof(state), "Halo PC map: goes in " GAME_ASSETS_SHOWN_PC);
 			else
 				snprintf(state, sizeof(state), "Unknown format (v%ld)", version);
 			if (list)
@@ -972,18 +1155,19 @@ static int opensauce_mod_folder(const char *path)
 
 static void scan(void)
 {
-	void *directory;
-	char name[256];
-	int index;
+	char names[128][64];
+	int index, count, entry;
 
 	launcher.family_count = 0;
 	family_add(_family_xbox, "maps", "XBOX MAPS", "XBX");
 	family_add(_family_custom_edition, "maps_ce", "CUSTOM EDITION", "HCE");
 	family_add(_family_halo_pc, "maps_pc", "HALO PC", "GBX");
 	family_add(_family_halomd, "maps_md", "HALOMD", "HMD");
-	directory = posix_directory_open(launcher.root);
-	while (directory && posix_directory_next(directory, name, sizeof(name)))
+	/* (by the names the game's paths give them: maps_cex for assets_halo/cex) */
+	count = root_folder_names(names, 128);
+	for (entry = 0; entry < count; entry++)
 	{
+		const char *name = names[entry];
 		char path[PATH_SIZE + 256];
 		const char *id = name + 5;
 		const struct xbox_mod_pack *pack;
@@ -1003,12 +1187,28 @@ static void scan(void)
 		files these checks don't count; Make the folders makes them) */
 		if (!SDL_strcasecmp(id, "mcc") || !SDL_strcasecmp(id, "spv3") || !SDL_strcasecmp(id, "os"))
 			continue;
-		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
+		root_path(name, path, sizeof(path));
 		if (!is_directory(path))
 			continue;
 		/* (nor an OpenSauce mod's, its menus a ui.yelo: a mode in Play) */
 		if (opensauce_mod_folder(path))
 			continue;
+		/* (Halo 2's and Halo 3's own folders, maps_halo2 and maps_halo3 by
+		the names the game's paths give them: their maps good. #3646's
+		folders per set, maps_halo3_xbox360 and the rest, are no pack's:
+		their names aren't a pack's id) */
+#ifdef HALO_HALO2
+		if (!SDL_strcasecmp(name, HALO2_FILES_FOLDER) || !SDL_strcasecmp(name, HALO3_FILES_FOLDER))
+		{
+			int game = !SDL_strcasecmp(name, HALO2_FILES_FOLDER) ? 2 : 3;
+
+			family = family_add(_family_pack, name, game == 2 ? "HALO 2 MAPS" : "HALO 3 MAPS",
+				game == 2 ? "H2" : "H3");
+			if (family)
+				family->title_game = game;
+			continue;
+		}
+#endif
 		pack = known_pack(id);
 		if (pack)
 		{
@@ -1031,8 +1231,6 @@ static void scan(void)
 			family_add(_family_pack, name, title, tag);
 		}
 	}
-	if (directory)
-		posix_directory_close(directory);
 	for (index = 0; index < launcher.family_count; index++)
 		family_scan(&launcher.families[index], 0);
 	/* (Custom Edition's folder says so too when only HaloMD's or Halo PC's
@@ -1046,28 +1244,121 @@ static void scan(void)
 
 static int xbox_maps_ready(void)
 {
-	return launcher.family_count && launcher.families[0].ui_version == MAP_VERSION_XBOX;
+	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
+}
+
+#ifdef HALO_HALO2
+static int launcher_title_ready(const char *id);
+static const char *launcher_title_needed(const char *id);
+#endif
+
+/* whether a mode can play here: Shadowrun mode ("s") with its own maps (a
+ui.map in assets_shadowrun, assets_shadowrun_2005 or assets_shadowrun_r6:
+it plays from its own, not Halo's), Halo 2's and Halo 3's with what each
+needs of Halo's (launcher_title_ready), every other with the Xbox maps */
+static int mode_maps_ready(int mode_index)
+{
+	static const char *const shadowrun_folders[] = { "assets_shadowrun", "assets_shadowrun_2005", "assets_shadowrun_r6" };
+	size_t index;
+
+#ifdef HALO_HALO2
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_ready(launcher.modes[mode_index].id) >= 0)
+		return launcher_title_ready(launcher.modes[mode_index].id);
+#endif
+	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
+		return xbox_maps_ready();
+	for (index = 0; index < sizeof(shadowrun_folders) / sizeof(shadowrun_folders[0]); index++)
+	{
+		char on_disk[256], folder[PATH_SIZE + 256], maps[PATH_SIZE + 512];
+
+		if (!posix_find_entry_case_insensitive(launcher.root, shadowrun_folders[index], on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(folder, sizeof(folder), "%s/%s", launcher.root, on_disk);
+		if (!posix_find_entry_case_insensitive(folder, "maps", on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(maps, sizeof(maps), "%s/%s", folder, on_disk);
+		if (posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
+			return 1;
+	}
+	return 0;
+}
+
+/* what a mode without its maps asks for (mode_maps_ready) */
+static const char *mode_maps_wanted(int mode_index)
+{
+#ifdef HALO_HALO2
+	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_needed(launcher.modes[mode_index].id))
+		return launcher_title_needed(launcher.modes[mode_index].id);
+#endif
+	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
+		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
 }
 
 /* a family's state, in words, and its color */
+/* a folder's Halo 2 or Halo 3 maps, in words: "Halo 3 maps: play them in
+Halo 3 (Beta)" (short: "25 Halo 3 maps") */
+static void family_other_game_words(const struct family *family, char *text, size_t size, int brief)
+{
+	const char *game = content_map_kind_game(family->other_kind);
+
+	if (!game)
+		game = "Other Halo";
+	if (brief)
+		snprintf(text, size, "%d %s map%s", family->other_game, game, family->other_game == 1 ? "" : "s");
+	else
+#ifdef HALO_HALO2
+		snprintf(text, size, "%s maps: play them in %s (Beta)", game, game);
+#else
+		snprintf(text, size, "%s maps: not played here", game);
+#endif
+}
+
+static void family_other_game_text(const struct family *family, char *text, size_t size)
+{
+	family_other_game_words(family, text, size, 1);
+}
+
+/* where they go, for the check's help line */
+static void family_other_game_help(const struct family *family, char *text, size_t size)
+{
+	int title = map_kind_title(family->other_kind);
+	const char *folder = title == 2 ? OTHER_GAME_FOLDER_2 : OTHER_GAME_FOLDER_3;
+
+	family_other_game_words(family, text, size, 0);
+#ifdef HALO_HALO2
+	{
+		size_t used = strlen(text);
+
+		snprintf(text + used, size - used, ". They go in %s, beside " GAME_ASSETS_HALO " or in it.", folder);
+	}
+#else
+	(void)folder;
+#endif
+}
+
 static void family_state(const struct family *family, char *text, size_t size, unsigned int *color)
 {
 	*color = COLOR_GREEN;
 	if (family->kind == _family_xbox)
 	{
-		if (family->ui_version == MAP_VERSION_XBOX)
+		if (family->ui_family == CONTENT_MAP_FAMILY_XBOX)
 			snprintf(text, size, "Ready");
-		else if (family->ui_version == MAP_VERSION_HALO_PC || family->ui_version == MAP_VERSION_CUSTOM_EDITION)
+		else if (content_map_family_is_halo_pc(family->ui_family))
 		{
 			snprintf(text, size, "Halo PC maps, not Xbox");
 			*color = COLOR_AMBER;
 		}
-		else if (family->ui_version == MAP_VERSION_MCC)
+		else if (family->ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(text, size, "Halo MCC maps, not Xbox");
 			*color = COLOR_AMBER;
 		}
-		else if (family->good || family->broken || family->stray || family->unsupported)
+		else if (family->other_game && !family->good && !family->broken)
+		{
+			family_other_game_text(family, text, size);
+			*color = COLOR_AMBER;
+		}
+		else if (family->good || family->broken || family->stray || family->unsupported || family->other_game)
 		{
 			snprintf(text, size, "No ui.map");
 			*color = COLOR_AMBER;
@@ -1079,7 +1370,7 @@ static void family_state(const struct family *family, char *text, size_t size, u
 		}
 		return;
 	}
-	if (!family->good && !family->broken && !family->unsupported)
+	if (!family->good && !family->broken && !family->unsupported && !family->other_game)
 	{
 		if (family_needs_resources(family) && family->missing)
 			snprintf(text, size, "Resource maps missing");
@@ -1108,6 +1399,12 @@ static void family_state(const struct family *family, char *text, size_t size, u
 		*color = COLOR_AMBER;
 		return;
 	}
+	if (family->other_game && !family->good)
+	{
+		family_other_game_text(family, text, size);
+		*color = COLOR_AMBER;
+		return;
+	}
 	snprintf(text, size, "%d map%s", family->good, family->good == 1 ? "" : "s");
 }
 
@@ -1115,7 +1412,7 @@ static void family_state(const struct family *family, char *text, size_t size, u
 static void family_check_text(const struct family *family, char *text, size_t size, unsigned int *color)
 {
 	*color = COLOR_GREEN;
-	if (!family->good && !family->broken && !family->unsupported && !family->stray)
+	if (!family->good && !family->broken && !family->unsupported && !family->stray && !family->other_game)
 	{
 		snprintf(text, size, "No maps yet");
 		*color = COLOR_GREY;
@@ -1128,6 +1425,11 @@ static void family_check_text(const struct family *family, char *text, size_t si
 	else if (family->broken)
 	{
 		snprintf(text, size, "%d good, %d broken", family->good, family->broken);
+		*color = COLOR_AMBER;
+	}
+	else if (family->other_game)
+	{
+		family_other_game_text(family, text, size);
 		*color = COLOR_AMBER;
 	}
 	else if (family->stray)
@@ -1144,6 +1446,122 @@ static void family_check_text(const struct family *family, char *text, size_t si
 Read without opening any map but the menus' (this runs at every start):
 vanilla, then each pack folder (maps_<pack>) with its own ui.map, then the
 packs the library knows that aren't here. */
+
+#ifdef HALO_HALO2
+/* the other Halo games the Halo 2 mode plays, each a Play pick of its own:
+one more row here is one more game (Delta's title number, its pick's name
+and tag, the game's name, its maps folder and how its files are found) */
+struct launcher_title
+{
+	int delta_title;
+	const char *id;
+	const char *title;
+	const char *tag;
+	const char *game;
+	/* the game's own id (Steam's title, the shelf's art: halo2, halo3) */
+	const char *game_id;
+	/* its set of files (halo2_files.h's HALO2_FILES_SET_*), and the
+	folder they go in, beside assets_halo or in it (the older single
+	folder, maps_halo2 or maps_halo3, still read when its files are this
+	set's) */
+	const char *set;
+	const char *set_folder;
+	/* the files, as said to the player ("Xbox maps") */
+	const char *files;
+	/* what it needs of Halo's own Xbox maps: bloodgulch.map for its kit
+	(halo2_files_kit_source), and ui.map too where the game needs it (none
+	now: Halo 3 mode's main menu's map is bloodgulch.map without it,
+	halo2_mode.c); said so by needed when missing */
+	int needs_ui;
+	const char *needed;
+};
+
+/* (one pick for each set of a game's files: each plays its own set alone,
+from its own folder. Delta's title number is the game's; the set rides the
+listing's files field) */
+static const struct launcher_title launcher_titles[] =
+{
+	{ 2, HALO2_FILES_MODE_ID_MCC, "Halo 2 (MCC)", "H2", "Halo 2", HALO2_FILES_MODE_ID, HALO2_FILES_SET_MCC,
+		HALO2_FILES_FOLDER_MCC, "MCC maps", 0, HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+	{ 2, HALO2_FILES_MODE_ID_XBOX, "Halo 2 (Xbox)", "H2X", "Halo 2", HALO2_FILES_MODE_ID, HALO2_FILES_SET_XBOX,
+		HALO2_FILES_FOLDER_XBOX, "Xbox maps", 0, HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+	{ 3, HALO3_FILES_MODE_ID_MCC, "Halo 3 (MCC)", "H3", "Halo 3", HALO3_FILES_MODE_ID, HALO2_FILES_SET_MCC,
+		HALO3_FILES_FOLDER_MCC, "MCC maps", 0, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+	{ 3, HALO3_FILES_MODE_ID_XBOX360, "Halo 3 (Xbox 360)", "H3X", "Halo 3", HALO3_FILES_MODE_ID, HALO2_FILES_SET_XBOX360,
+		HALO3_FILES_FOLDER_XBOX360, "Xbox 360 maps", 0, HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) },
+};
+
+static const struct launcher_title *launcher_title_find(const char *id)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+	{
+		if (!strcmp(launcher_titles[index].id, id))
+			return &launcher_titles[index];
+	}
+	return NULL;
+}
+
+/* whether a title's pick (launcher_titles) has what it needs of Halo's:
+1 or 0; -1 for a mode that is no title's */
+static int launcher_title_ready(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	/* (asked once a run: the kit's sources don't come and go here) */
+	static int kit = -1;
+
+	if (!title)
+		return -1;
+	if (title->needs_ui && !xbox_maps_ready())
+		return 0;
+	if (kit < 0)
+		kit = halo2_files_kit_source();
+	return kit;
+}
+
+/* what a title's pick still needs, in words; NULL for a mode that is no
+title's */
+static const char *launcher_title_needed(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+
+	return title ? title->needed : NULL;
+}
+
+/* what a pick's files lack that its game uses, in short sentences ("" for
+nothing): halo2_files.h's halo2_files_set_missing */
+static void title_missing_help(const char *id, char *help, size_t size)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	const char *missing;
+	size_t used;
+
+	help[0] = 0;
+	if (!title)
+		return;
+	missing = halo2_files_set_missing(title->delta_title, title->set);
+	if (strstr(missing, "mainmenu.map"))
+		snprintf(help, size, "Missing mainmenu.map: %s uses its basic menu.", title->game);
+	used = strlen(help);
+	if (strstr(missing, "textures.dat"))
+		snprintf(help + used, size - used, "%sMissing textures.dat: levels draw without their textures.", used ? " " : "");
+	used = strlen(help);
+	if (strstr(missing, "info"))
+		snprintf(help + used, size - used, "%sMissing info folder: the map list is read from the map files.",
+			used ? " " : "");
+}
+
+/* a mode's game's own id: halo2 or halo3 for a pick by its set, else its own */
+static const char *mode_game_id(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+
+	return title ? title->game_id : id;
+}
+#else
+#define mode_game_id(id) (id)
+#endif
 
 static struct mode *mode_add(const char *id, const char *name, const char *tag, const char *folder, int installed)
 {
@@ -1173,15 +1591,16 @@ static struct mode *mode_add(const char *id, const char *name, const char *tag, 
 
 static void modes_find(void)
 {
-	void *directory;
-	char name[256], on_disk[256];
+	char names[128][64], on_disk[256];
 	size_t index;
+	int count, entry;
 
 	launcher.mode_count = launcher.installed_modes = 0;
-	mode_add("vanilla", "Vanilla Halo", "XBX", "maps", 1);
-	directory = posix_directory_open(launcher.root);
-	while (directory && posix_directory_next(directory, name, sizeof(name)))
+	mode_add("vanilla", "Halo", "XBX", "maps", 1);
+	count = root_folder_names(names, 128);
+	for (entry = 0; entry < count; entry++)
 	{
+		const char *name = names[entry];
 		char path[PATH_SIZE + 256], id[16];
 		const char *suffix = name + 5;
 		const struct xbox_mod_pack *pack;
@@ -1195,19 +1614,25 @@ static void modes_find(void)
 		if (!valid || !SDL_strcasecmp(suffix, "ce") || !SDL_strcasecmp(suffix, "pc") || !SDL_strcasecmp(suffix, "md"))
 			continue;
 #ifdef HALO_ARK
-		/* (maps_ark is Project Ark's, below, never a pack) */
-		if (!SDL_strcasecmp(suffix, "ark"))
+		/* (maps_ark is Project Ark's, below, never a pack, and maps_halo3
+		its Halo 3's) */
+		if (!SDL_strcasecmp(suffix, "ark") || !SDL_strcasecmp(suffix, ARK_FILES_HALO3_MODE_ID))
 			continue;
 #endif
-		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
-		/* (SPV3, early: its menus are its ui.yelo, a Custom Edition map read
+		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
+		levels show in the menus as they are. A launcher.mode (or an older
+		launcher.default_mode) of mcc from before plays Vanilla: mode_default) */
+		if (!SDL_strcasecmp(suffix, "mcc"))
+			continue;
+		root_path(name, path, sizeof(path));
+		/* (SPV3: its menus are its ui.yelo, a Custom Edition map read
 		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
 		with the player's own install here, never a download) */
 		if (!SDL_strcasecmp(suffix, "spv3"))
 		{
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
 			if (posix_find_entry_case_insensitive(path, "ui.yelo", on_disk, sizeof(on_disk)))
-				mode_add("spv3", "SPV3 (early)", "SPV3", name, 1);
+				mode_add("spv3", "SPV3", "SPV3", name, 1);
 #else
 			/* (only the 64-bit desktop builds map the larger tag window its
 			maps need: port/linux/src/xbox_heap.c) */
@@ -1247,7 +1672,7 @@ static void modes_find(void)
 		else if (!SDL_strcasecmp(suffix, "stubbs"))
 		{
 #if !defined(HALO_CONSOLE_NO_STUBBS)
-			mode_add("stubbs", "Stubbs the Zombie (early)", "STUB", name, 1);
+			mode_add("stubbs", "Stubbs the Zombie (Beta)", "STUB", name, 1);
 #endif
 		}
 		else
@@ -1262,8 +1687,6 @@ static void modes_find(void)
 			mode_add(id, suffix, tag, name, 1);
 		}
 	}
-	if (directory)
-		posix_directory_close(directory);
 #ifdef HALO_ARK
 	/* (Project Ark, early: port/linux/game/ark_mode.c. No ui.map: the menus
 	stay the game's own. Listed only with the player's own files here, in
@@ -1271,6 +1694,34 @@ static void modes_find(void)
 	plays: ark_names.h) */
 	if (ARK_MODE_PLAYABLE && ark_files_folder(NULL, 1024))
 		mode_add(ARK_FILES_MODE_ID, ARK_MODE_DISPLAY_NAME, ARK_MODE_DISPLAY_TAG, ARK_FILES_FOLDER, 1);
+	/* (its Halo 3 the same way: maps_halo3 or MCC's halo3/maps, listed once
+	its levels play) */
+	if (ARK_HALO3_PLAYABLE && ark_files_halo3_folder(NULL, 1024))
+		mode_add(ARK_FILES_HALO3_MODE_ID, ARK_HALO3_DISPLAY_NAME, ARK_HALO3_DISPLAY_TAG, ARK_FILES_HALO3_FOLDER, 1);
+#endif
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* (the Shadowrun prototype: its maps in assets_shadowrun (or its 2005
+	and R6 folders), the s pack's, port/linux/game/shadowrun_mode.c. Only
+	with the player's own copy here: ADD SHADOWRUN MAPS) */
+	{
+		int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+		char game[64];
+
+		if (platform_game_assets_present("s", game, sizeof(game)))
+			mode_add("s", "Shadowrun", "SR", "assets_shadowrun", 1);
+	}
+#endif
+#ifdef HALO_HALO2
+	/* (the other Halo games the Halo 2 mode plays, launcher_titles above,
+	port/linux/game/halo2_mode.c. No ui.map: the menus stay each game's own. Only with
+	the player's own files here, in its maps folder or MCC's install, never
+	a download) */
+	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+	{
+		mode_add(launcher_titles[index].id, launcher_titles[index].title, launcher_titles[index].tag,
+			launcher_titles[index].set_folder, halo2_files_set_folder(launcher_titles[index].delta_title,
+			launcher_titles[index].set, NULL, 1024));
+	}
 #endif
 	for (index = 0; index < sizeof(xbox_mod_packs) / sizeof(*xbox_mod_packs); index++)
 	{
@@ -1299,14 +1750,55 @@ static int mode_find(const char *id)
 		if (!SDL_strcasecmp(launcher.modes[index].id, id))
 			return index;
 	}
+#ifdef HALO_HALO2
+	/* (a bare halo2 or halo3 from before the picks by set: the game's pick
+whose files the player put in the data folder, MCC's first; else the one
+whose files are here at all (MCC's install); else its first) */
+	{
+		const char *set = NULL;
+		int game = halo2_files_pick(id, &set), first = -1, pass;
+		size_t pick;
+
+		for (pass = 0; game && !set && pass < 2; pass++)
+		{
+			for (pick = 0; pick < sizeof(launcher_titles) / sizeof(*launcher_titles); pick++)
+			{
+				char found[PATH_SIZE];
+
+				if (launcher_titles[pick].delta_title != game)
+					continue;
+				for (index = 0; index < launcher.mode_count; index++)
+				{
+					if (SDL_strcasecmp(launcher.modes[index].id, launcher_titles[pick].id))
+						continue;
+					if (first < 0)
+						first = index;
+					if (!launcher.modes[index].installed ||
+						!halo2_files_set_folder(game, launcher_titles[pick].set, found, sizeof(found)))
+					{
+						continue;
+					}
+					if (!pass && !halo2_files_set_local(game, launcher_titles[pick].set))
+						continue;
+					platform_log("launcher: the bare %s id plays the %s pick (%s)", id, launcher.modes[index].id,
+						pass ? "its files are in MCC's install" : "its files are in the data folder");
+					return index;
+				}
+			}
+		}
+		if (first >= 0)
+			return first;
+	}
+#endif
 	return -1;
 }
 
-/* the mode the game starts in without asking: launcher.default_mode, else
-the pack whose menus game.pack_menus asks for, else vanilla */
+/* the mode the game starts in without asking: the one launcher.mode names
+(config_launcher_mode_named), else the pack whose menus game.pack_menus
+asks for, else vanilla */
 static int mode_default(void)
 {
-	int index = config_chosen("launcher.default_mode") ? mode_find(config_string("launcher.default_mode")) : -1;
+	int index = mode_find(config_launcher_mode_named());
 
 	if (index < 0 || !launcher.modes[index].installed)
 		index = mode_find(config_string("game.pack_menus"));
@@ -1318,7 +1810,7 @@ static int mode_default(void)
 /* whether the player chose to be asked each time (or hasn't chosen yet) */
 static int mode_asks(void)
 {
-	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
+	return config_launcher_mode_asks();
 }
 
 /* how to come back to this screen once a mode skips it (a pack's menus,
@@ -1332,25 +1824,738 @@ static const char *reopen_hint(void)
 
 /* the mode for this run: its menus (game.pack_menus, for this run only). A
 player who never picked one keeps what config.toml says */
+/* whether the game must start again for the mode mode_apply set: the
+Shadowrun prototype's is read as the game starts (its look, its tag
+cache's place: shadowrun_mode.c), so a run started without it starts again
+with HALO_PACK_MENUS, as the tests start it */
+static int mode_restart_needed;
+
 static void mode_apply(int index, int picked)
 {
 	if (index < 0 || index >= launcher.mode_count || !launcher.modes[index].installed)
 		return;
 	/* (nor one HALO_PACK_MENUS gives for this run) */
-	if (!picked && (!config_chosen("launcher.default_mode") || getenv("HALO_PACK_MENUS")))
+	if (!picked && (!*config_launcher_mode_named() || getenv("HALO_PACK_MENUS")))
 		return;
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	{
+		/* (the run's mode read from the setting as the game started, as
+		config_shadowrun_mode reads it: not shadowrun_mode_active, whose
+		first ask keeps the menus' pack, map_pack_menus, for the whole run,
+		before the line below sets the one picked) */
+		const char *wanted = index ? launcher.modes[index].id : "";
+		const char *started = config_string("game.pack_menus");
+		int shadowrun = !SDL_strcasecmp(wanted, "s");
+
+		if (shadowrun != (started && !SDL_strcasecmp(started, "s")))
+		{
+			SDL_setenv_unsafe("HALO_PACK_MENUS", wanted, 1);
+			mode_restart_needed = 1;
+		}
+	}
+#endif
 	config_set("game.pack_menus", index ? launcher.modes[index].id : "");
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
 
+#ifdef HALO_ARK
+/* Project Ark's Halo 3 while its Play list row isn't offered yet
+(ARK_HALO3_PLAYABLE 0): --mode halo3 or launcher.mode = "halo3" still pick
+it for the run, as HALO_PACK_MENUS=halo3 does, so its levels can be worked
+on. 1 when id names it and the list doesn't have it (ark_mode.c says whether
+its maps are here) */
+static int mode_unlisted(const char *id)
+{
+	if (!id || !*id || mode_find(id) >= 0)
+		return 0;
+	return !SDL_strcasecmp(id, ARK_FILES_HALO3_MODE_ID) || !SDL_strcasecmp(id, ARK_FILES_HALO3_FOLDER);
+}
+#endif
+
+/* the mode started in from now on, without asking: launcher.mode (the
+older two commented out, config_launcher_mode_choose) */
 static void mode_make_default(int index)
 {
-	config_write("launcher.mode_choice", "default");
-	config_write("launcher.default_mode", launcher.modes[index].id);
-	/* (chosen for this run too: config_write leaves config_chosen as the
-	file said at the start, and mode_default goes by it) */
-	config_set("launcher.default_mode", launcher.modes[index].id);
+	config_launcher_mode_choose(launcher.modes[index].id);
 }
+
+/* ---------- PLAY as a shelf (launcher.game_list = "shelf"): the title
+picked in a banner over its PLAY, and every way to play as a banner of its
+own below, the installed ones first, four to a line. The rows are Play's
+list's (one for each mode, in the shelf's order), so A, X and the prompts
+do what they do there; only the drawing and the moves differ. The logic
+just below is plain C (tools/test_launcher_shelf.py runs it) */
+
+enum
+{
+	SHELF_COLUMNS = 4,
+	/* (a line of the shelf: a heading, or a line of banners) */
+	SHELF_MAXIMUM_LINES = 2 + 2 * ((MAXIMUM_MODES + SHELF_COLUMNS - 1) / SHELF_COLUMNS),
+};
+
+/* the shelf's order of count modes: the installed ones, then the others,
+each in the list's order; how many are installed */
+static int shelf_order(const int *installed, int count, int *order)
+{
+	int index, placed = 0, ready;
+
+	for (index = 0; index < count; index++)
+	{
+		if (installed[index])
+			order[placed++] = index;
+	}
+	ready = placed;
+	for (index = 0; index < count; index++)
+	{
+		if (!installed[index])
+			order[placed++] = index;
+	}
+	return ready;
+}
+
+/* a move on the shelf (dx or dy, -1 or 1) from a place in its order, of
+count, the first ready installed: the place it lands on, the same where it
+can't go that way, or -1 left of the first column (out to the sections).
+Up and down keep the column, as near as the line below has one, and go
+from one shelf to the other */
+static int shelf_move(int place, int count, int ready, int dx, int dy)
+{
+	int start = place < ready ? 0 : ready;
+	int length = place < ready ? ready : count - ready;
+	int line = (place - start) / SHELF_COLUMNS, column = (place - start) % SHELF_COLUMNS;
+
+	if (place < 0 || place >= count)
+		return count ? 0 : -1;
+	if (dx < 0)
+		return column ? place - 1 : -1;
+	if (dx > 0)
+		return column + 1 < SHELF_COLUMNS && place + 1 < start + length ? place + 1 : place;
+	if (dy > 0)
+	{
+		if ((line + 1) * SHELF_COLUMNS < length)
+		{
+			int below = (line + 1) * SHELF_COLUMNS + column;
+
+			return start + (below < length ? below : length - 1);
+		}
+		if (start == 0 && count > ready)
+			return ready + (column < count - ready ? column : count - ready - 1);
+		return place;
+	}
+	if (dy < 0)
+	{
+		if (line > 0)
+			return place - SHELF_COLUMNS;
+		if (start == ready && ready > 0)
+		{
+			int last = (ready - 1) / SHELF_COLUMNS * SHELF_COLUMNS + column;
+
+			return last < ready ? last : ready - 1;
+		}
+		return place;
+	}
+	return place;
+}
+
+/* the shelf's lines, top to bottom: a heading (-1 INSTALLED, -2 NOT
+INSTALLED) before each shelf that has any, then its lines of banners (the
+place of each line's first); how many */
+static int shelf_lines(int count, int ready, int *lines)
+{
+	int line_count = 0, place;
+
+	if (ready > 0)
+		lines[line_count++] = -1;
+	for (place = 0; place < ready; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	if (count > ready)
+		lines[line_count++] = -2;
+	for (place = ready; place < count; place += SHELF_COLUMNS)
+		lines[line_count++] = place;
+	return line_count;
+}
+
+/* the first line shown (from scroll, the last one's), so that the picked
+place's line shows, with its heading when it is its shelf's first, in room
+(each line heights[] high) */
+static int shelf_scroll(const int *lines, const float *heights, int line_count, int ready, int place, int scroll,
+	float room)
+{
+	int picked = 0, top, index;
+	float used;
+
+	for (index = 0; index < line_count; index++)
+	{
+		if (lines[index] >= 0 && place >= lines[index] && place < lines[index] + SHELF_COLUMNS &&
+			(lines[index] < ready) == (place < ready))
+		{
+			picked = index;
+		}
+	}
+	top = picked > 0 && lines[picked - 1] < 0 ? picked - 1 : picked;
+	if (scroll > top)
+		scroll = top;
+	if (scroll < 0)
+		scroll = 0;
+	for (;;)
+	{
+		for (used = 0.0f, index = scroll; index <= picked; index++)
+			used += heights[index];
+		if (used <= room || scroll >= top)
+			break;
+		scroll++;
+	}
+	/* (and no room left empty below while lines above are hidden) */
+	while (scroll > 0)
+	{
+		for (used = heights[scroll - 1], index = scroll; index < line_count; index++)
+			used += heights[index];
+		if (used > room)
+			break;
+		scroll--;
+	}
+	return scroll;
+}
+
+/* the shelf's pictures: a title's wide one over its PLAY (_hero) and its
+banner's below (_banner) */
+enum
+{
+	SHELF_ART_HERO,
+	SHELF_ART_BANNER,
+	NUMBER_OF_SHELF_ARTS,
+};
+
+/* MCC's Steam app, whose library art Steam keeps in its own cache */
+#define SHELF_STEAM_APP "976730"
+#define SHELF_STEAM_PATH 512
+
+/* path is folder/name, as the folder has it (case-blind); whether it is there */
+static int shelf_art_entry(const char *folder, const char *name, char *path, size_t size)
+{
+	char on_disk[256];
+
+	if (!folder[0] || !posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)))
+		return 0;
+	return snprintf(path, size, "%s/%s", folder, on_disk) < (int)size;
+}
+
+/* where a title's picture of a kind is, in this order: the player's own in
+the game data folder's banners (<id>_hero for the wide one first, then
+<id>, each .png then .jpg); then, only for a title played from MCC's own
+files (from_mcc), the art Steam's library shows for MCC, read in place
+from a Steam folder's appcache/librarycache (steam, each folder once): its
+older flat names (976730_library_hero.jpg), then its newer folder of the
+app's (976730/library_hero.jpg, and in the folders inside that). 1 the
+player's, 2 Steam's flat, 3 Steam's folder, with path; 0 none (the banner
+is drawn) */
+static int shelf_art_find(int kind, const char *data_root, const char *id, int from_mcc,
+	const char (*steam)[SHELF_STEAM_PATH], int steam_count, char *path, size_t size)
+{
+	static const char *const endings[] = { ".png", ".jpg" };
+	static const char *const steam_names[NUMBER_OF_SHELF_ARTS][2] =
+	{
+		[SHELF_ART_HERO] = { "library_hero.jpg", "header.jpg" },
+		/* (its hero for a banner too: its header carries MCC's logo, and
+		the banner's name says which title it is) */
+		[SHELF_ART_BANNER] = { "library_hero.jpg", "header.jpg" },
+	};
+	char folder[SHELF_STEAM_PATH + 64], appcache[SHELF_STEAM_PATH + 32], name[64];
+	int pass, ending, root, which;
+
+	/* the player's */
+	if (data_root && data_root[0] && shelf_art_entry(data_root, "banners", folder, sizeof(folder)))
+	{
+		for (pass = kind == SHELF_ART_HERO ? 0 : 1; pass < 2; pass++)
+		{
+			for (ending = 0; ending < 2; ending++)
+			{
+				snprintf(name, sizeof(name), "%s%s%s", id, pass ? "" : "_hero", endings[ending]);
+				if (shelf_art_entry(folder, name, path, size))
+					return 1;
+			}
+		}
+	}
+	if (!from_mcc)
+		return 0;
+	/* Steam's, by its older names */
+	for (root = 0; root < steam_count; root++)
+	{
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)))
+		{
+			continue;
+		}
+		for (which = 0; which < 2; which++)
+		{
+			snprintf(name, sizeof(name), SHELF_STEAM_APP "_%s", steam_names[kind][which]);
+			if (shelf_art_entry(folder, name, path, size))
+				return 2;
+		}
+	}
+	/* and in its newer folder of the app's */
+	for (root = 0; root < steam_count; root++)
+	{
+		char app[SHELF_STEAM_PATH + 96], inner[SHELF_STEAM_PATH + 384], entry[256];
+		void *directory;
+
+		if (!shelf_art_entry(steam[root], "appcache", appcache, sizeof(appcache)) ||
+			!shelf_art_entry(appcache, "librarycache", folder, sizeof(folder)) ||
+			!shelf_art_entry(folder, SHELF_STEAM_APP, app, sizeof(app)))
+		{
+			continue;
+		}
+		for (which = 0; which < 2; which++)
+		{
+			if (shelf_art_entry(app, steam_names[kind][which], path, size))
+				return 3;
+			directory = posix_directory_open(app);
+			while (directory && posix_directory_next(directory, entry, sizeof(entry)))
+			{
+				if (snprintf(inner, sizeof(inner), "%s/%s", app, entry) < (int)sizeof(inner) &&
+					shelf_art_entry(inner, steam_names[kind][which], path, size))
+				{
+					posix_directory_close(directory);
+					return 3;
+				}
+			}
+			if (directory)
+				posix_directory_close(directory);
+		}
+	}
+	return 0;
+}
+
+static int shelf_shown(void);
+static void shelf_rows(void);
+static void shelf_played(int mode);
+static int shelf_can_fetch(const struct row *row);
+static void shelf_art_question(int mode);
+static void shelf_open_banners(int mode);
+#ifdef HALO_GAME_BROWSER
+static void shelf_key_row(void);
+static const char *shelf_key(void);
+static void shelf_key_paste(void);
+static void shelf_key_forget(void);
+static void shelf_fetch_start(int mode);
+static void shelf_fetch_poll(void);
+#endif
+
+/* ---------- SteamGridDB art
+
+A title's art from SteamGridDB, its community's banners and heroes, got
+with the player's own API key (made in their SteamGridDB preferences, kept
+in the save folder, readable by them alone): asked for only when they pick
+GET ART on the shelf, for a title of shelf_fetch_games, with nothing but
+its SteamGridDB game id and the key. The top picture of each kind (no adult,
+joke or flashing art) is downloaded, at most SHELF_FETCH_LARGEST bytes,
+checked to be a PNG or JPEG picture, and written to banners/ as <id> and
+<id>_hero, never over a file there: a title with both of the player's own
+is left as it is. Off the main thread (shelf_fetch_start). */
+#ifdef HALO_GAME_BROWSER
+
+#define SHELF_FETCH_API "https://www.steamgriddb.com/api/v2"
+#define SHELF_FETCH_FILTERS "mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false&epilepsy=false"
+/* (Steam's banner sizes, then any: a game of few pictures may have none) */
+#define SHELF_FETCH_SIZES "dimensions=460x215,920x430&"
+
+enum
+{
+	/* a picture's file, at most (a hero is about 3 MB) */
+	SHELF_FETCH_LARGEST = 8 * 1024 * 1024,
+	/* an answer's, at most (a page of 50 is about 40 KB) */
+	SHELF_FETCH_ANSWER = 512 * 1024,
+	SHELF_FETCH_FOLDER = 1024,
+};
+
+/* what a fetch came to */
+enum
+{
+	SHELF_FETCH_SAVED,
+	/* the player's own pictures of it, both: nothing asked for */
+	SHELF_FETCH_KEPT,
+	SHELF_FETCH_NONE,
+	SHELF_FETCH_KEY_REFUSED,
+	SHELF_FETCH_FAILED,
+	/* no key: nothing asked for */
+	SHELF_FETCH_NO_KEY,
+};
+
+/* the titles SteamGridDB has a game of, by mode id (CE+ Xbox is Halo's) */
+static const struct
+{
+	const char *mode;
+	unsigned long game;
+} shelf_fetch_games[] =
+{
+	{ "vanilla", 38383 },
+	{ "cex", 38383 },
+	{ "halo2", 35275 },
+	{ "halo3", 37017 },
+	{ "stubbs", 24676 },
+	{ "spv3", 5252528 },
+};
+
+static unsigned long shelf_fetch_game(const char *mode)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(shelf_fetch_games) / sizeof(*shelf_fetch_games); index++)
+	{
+		if (!strcmp(shelf_fetch_games[index].mode, mode))
+			return shelf_fetch_games[index].game;
+	}
+	return 0;
+}
+
+/* a key as SteamGridDB makes them (letters and digits), from text with
+spaces or a line's end around it: 1 with it in key */
+static int shelf_fetch_key_take(const char *text, char *key, size_t size)
+{
+	size_t length;
+
+	text += strspn(text, " \t\r\n");
+	length = strspn(text, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+	if (length < 16 || length >= size || length > 64 || text[length + strspn(text + length, " \t\r\n")])
+		return 0;
+	memcpy(key, text, length);
+	key[length] = '\0';
+	return 1;
+}
+
+/* past a JSON string at text (at its quote), its characters copied into out
+(\" \\ \/ undone; a \u.... is a ?); NULL if it doesn't end */
+static const char *shelf_json_string(const char *text, char *out, size_t size)
+{
+	size_t used = 0;
+
+	for (text++; *text && *text != '"'; )
+	{
+		char character = *text++;
+
+		if (character == '\\')
+		{
+			character = *text++;
+			if (!character)
+				return NULL;
+			if (character == 'u')
+			{
+				int digit;
+
+				for (digit = 0; digit < 4 && *text; digit++)
+					text++;
+				character = '?';
+			}
+			else if (character != '"' && character != '\\' && character != '/')
+				character = ' ';
+		}
+		if (out && used + 1 < size)
+			out[used++] = character;
+	}
+	if (out && size)
+		out[used] = '\0';
+	return *text == '"' ? text + 1 : NULL;
+}
+
+/* past the JSON value at text, or NULL */
+static const char *shelf_json_skip(const char *text)
+{
+	int depth = 0;
+
+	text += strspn(text, " \t\r\n");
+	do
+	{
+		if (!*text)
+			return NULL;
+		if (*text == '"')
+		{
+			if (!(text = shelf_json_string(text, NULL, 0)))
+				return NULL;
+		}
+		else if (*text == '{' || *text == '[')
+		{
+			depth++;
+			text++;
+		}
+		else if (*text == '}' || *text == ']')
+		{
+			if (!depth)
+				return NULL;
+			depth--;
+			text++;
+		}
+		else if (!depth)
+			text += strcspn(text, ",}] \t\r\n");
+		else
+			text++;
+	} while (depth);
+	return text;
+}
+
+/* the value of the object at text's member name (its own, not one of an
+object inside it), or NULL */
+static const char *shelf_json_member(const char *text, const char *name)
+{
+	char key[32];
+
+	text += strspn(text, " \t\r\n");
+	if (*text != '{')
+		return NULL;
+	for (text++; ; )
+	{
+		text += strspn(text, " \t\r\n,");
+		if (*text != '"' || !(text = shelf_json_string(text, key, sizeof(key))))
+			return NULL;
+		text += strspn(text, " \t\r\n");
+		if (*text++ != ':')
+			return NULL;
+		text += strspn(text, " \t\r\n");
+		if (!strcmp(key, name))
+			return text;
+		if (!(text = shelf_json_skip(text)))
+			return NULL;
+	}
+}
+
+/* the first picture's address in an answer of SteamGridDB's
+({"success":true,"data":[{...,"url":"..."},...]}): 1 with it in url, 0 if
+it has none, -1 for an answer not of that shape */
+static int shelf_fetch_first_url(const char *json, char *url, size_t size)
+{
+	const char *value = shelf_json_member(json, "success");
+
+	if (!value || strncmp(value, "true", 4))
+		return -1;
+	value = shelf_json_member(json, "data");
+	if (!value || *value != '[')
+		return -1;
+	value++;
+	value += strspn(value, " \t\r\n");
+	if (*value == ']')
+		return 0;
+	value = shelf_json_member(value, "url");
+	if (!value || *value != '"' || !shelf_json_string(value, url, size) || !url[0])
+		return -1;
+	return 1;
+}
+
+struct shelf_fetch
+{
+	/* (the API's address: SHELF_FETCH_API, or a test's) */
+	char api[256];
+	char key[72];
+	/* the banners folder, and the title's mode id */
+	char folder[SHELF_FETCH_FOLDER];
+	char id[32];
+	unsigned long game;
+	/* what it came to, which pictures were saved, and why it failed */
+	int result;
+	int saved[2];
+	char why[160];
+};
+
+/* the picture at folder/name, of either kind of file */
+static int shelf_fetch_have(const char *folder, const char *name)
+{
+	static const char *const kinds[] = { ".png", ".jpg" };
+	size_t index;
+
+	for (index = 0; index < 2; index++)
+	{
+		char path[SHELF_FETCH_FOLDER + 80];
+		FILE *file;
+
+		snprintf(path, sizeof(path), "%s/%s%s", folder, name, kinds[index]);
+		file = fopen(path, "rb");
+		if (file)
+		{
+			fclose(file);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* SteamGridDB's first picture of a kind of the game's (what: "grids" or
+"heroes"), of Steam's banner sizes when sized: 1 with its address in url,
+else SHELF_FETCH_NONE, _KEY_REFUSED or _FAILED */
+static int shelf_fetch_ask(struct shelf_fetch *fetch, const char *what, int sized, char *url, size_t url_size)
+{
+	char address[512], headers[160], error[160];
+	char *answer = malloc(SHELF_FETCH_ANSWER);
+	int status, found;
+
+	if (!answer)
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "out of memory");
+		return SHELF_FETCH_FAILED;
+	}
+	snprintf(address, sizeof(address), "%s/%s/game/%lu?%s%s", fetch->api, what, fetch->game,
+		sized ? SHELF_FETCH_SIZES : "", SHELF_FETCH_FILTERS);
+	snprintf(headers, sizeof(headers), "Authorization: Bearer %s\r\nAccept: application/json\r\n", fetch->key);
+	status = posix_browser_send(address, NULL, 0, NULL, headers, answer, SHELF_FETCH_ANSWER, error, sizeof(error));
+	memset(headers, 0, sizeof(headers));
+	if (status == 401 || status == 403)
+	{
+		free(answer);
+		return SHELF_FETCH_KEY_REFUSED;
+	}
+	if (status == 404)
+	{
+		free(answer);
+		return SHELF_FETCH_NONE;
+	}
+	if (status != 200)
+	{
+		if (status)
+			snprintf(fetch->why, sizeof(fetch->why), "SteamGridDB answered %d", status);
+		else
+			snprintf(fetch->why, sizeof(fetch->why), "no answer (%s)", error);
+		free(answer);
+		return SHELF_FETCH_FAILED;
+	}
+	found = shelf_fetch_first_url(answer, url, url_size);
+	free(answer);
+	if (found < 0)
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "an answer that isn't SteamGridDB's");
+		return SHELF_FETCH_FAILED;
+	}
+	return found ? 1 : SHELF_FETCH_NONE;
+}
+
+/* the picture at url downloaded and checked, and kept as folder/name and
+its kind's ending: 1, else 0 with why */
+static int shelf_fetch_download(struct shelf_fetch *fetch, const char *url, const char *name)
+{
+	char error[160], path[SHELF_FETCH_FOLDER + 80], part[SHELF_FETCH_FOLDER + 88];
+	unsigned char *data, *pixels;
+	const char *ending;
+	int status = 0, length = -1, used = 0, count = 0, width, height, download;
+	FILE *file;
+
+	/* (the pictures come from SteamGridDB's own servers, over HTTPS: a
+	test's API, at an http:// address of this computer's, may send its own) */
+	if (strncmp(url, "https://", 8) && strncmp(fetch->api, "http://", 7))
+	{
+		snprintf(fetch->why, sizeof(fetch->why), "a picture not at an https:// address");
+		return 0;
+	}
+	download = posix_browser_download_open(url, build_identity_user_agent(), &status, &length, error, sizeof(error));
+	if (!download)
+	{
+		if (status)
+			snprintf(fetch->why, sizeof(fetch->why), "the picture's server answered %d", status);
+		else
+			snprintf(fetch->why, sizeof(fetch->why), "no picture (%s)", error);
+		return 0;
+	}
+	/* (not the hours a map is given: other requests wait while it is open) */
+	posix_browser_download_deadline(download, 60 * 1000);
+	if (length > SHELF_FETCH_LARGEST)
+	{
+		posix_browser_download_close(download);
+		snprintf(fetch->why, sizeof(fetch->why), "a picture too large (%d bytes)", length);
+		return 0;
+	}
+	data = malloc(SHELF_FETCH_LARGEST + 1);
+	if (!data)
+	{
+		posix_browser_download_close(download);
+		snprintf(fetch->why, sizeof(fetch->why), "out of memory");
+		return 0;
+	}
+	/* (one byte past the most, so a body that goes on is seen) */
+	while (used <= SHELF_FETCH_LARGEST && (count = posix_browser_download_read(download, data + used,
+		SHELF_FETCH_LARGEST + 1 - used < 65536 ? SHELF_FETCH_LARGEST + 1 - used : 65536)) > 0)
+	{
+		used += count;
+	}
+	posix_browser_download_close(download);
+	if (used > SHELF_FETCH_LARGEST)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "a picture too large");
+		return 0;
+	}
+	if (count < 0 || !used)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "the picture's download broke off");
+		return 0;
+	}
+	ending = used > 8 && !memcmp(data, "\x89PNG\r\n\x1A\n", 8) ? ".png" :
+		used > 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF ? ".jpg" : NULL;
+	pixels = ending ? posix_ui_image_decode_up_to(data, used, 4096, &width, &height) : NULL;
+	if (!pixels)
+	{
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "not a PNG or JPEG picture");
+		return 0;
+	}
+	posix_ui_image_free(pixels);
+	snprintf(path, sizeof(path), "%s/%s%s", fetch->folder, name, ending);
+	snprintf(part, sizeof(part), "%s.part", path);
+	file = fopen(part, "wb");
+	if (!file || fwrite(data, 1, (size_t)used, file) != (size_t)used || fclose(file) != 0 ||
+		posix_replace_file(part, path) != 0)
+	{
+		if (file)
+			remove(part);
+		free(data);
+		snprintf(fetch->why, sizeof(fetch->why), "the picture couldn't be written");
+		return 0;
+	}
+	free(data);
+	return 1;
+}
+
+/* the fetch: the banner and the hero the player has none of, from
+SteamGridDB (fetch->result and fetch->saved say what it came to) */
+static void shelf_fetch_run(struct shelf_fetch *fetch)
+{
+	static const char *const kinds[2] = { "grids", "heroes" };
+	int kind, failed = 0, refused = 0, wanted = 0;
+
+	fetch->saved[0] = fetch->saved[1] = 0;
+	fetch->why[0] = '\0';
+	if (!fetch->key[0] || !fetch->game)
+	{
+		fetch->result = SHELF_FETCH_NO_KEY;
+		return;
+	}
+	for (kind = 0; kind < 2 && !refused; kind++)
+	{
+		char name[48], url[1024];
+		int found;
+
+		snprintf(name, sizeof(name), "%s%s", fetch->id, kind ? "_hero" : "");
+		if (shelf_fetch_have(fetch->folder, name))
+			continue;
+		wanted++;
+		found = shelf_fetch_ask(fetch, kinds[kind], !kind, url, sizeof(url));
+		/* (a banner of any size, cut to the shelf's as a picture of the
+		player's is) */
+		if (found == SHELF_FETCH_NONE && !kind)
+			found = shelf_fetch_ask(fetch, kinds[kind], 0, url, sizeof(url));
+		if (found == SHELF_FETCH_KEY_REFUSED)
+			refused = 1;
+		else if (found == SHELF_FETCH_FAILED)
+			failed = 1;
+		else if (found == 1)
+		{
+			if (shelf_fetch_download(fetch, url, name))
+				fetch->saved[kind] = 1;
+			else
+				failed = 1;
+		}
+	}
+	memset(fetch->key, 0, sizeof(fetch->key));
+	fetch->result = !wanted ? SHELF_FETCH_KEPT : refused ? SHELF_FETCH_KEY_REFUSED :
+		fetch->saved[0] || fetch->saved[1] ? SHELF_FETCH_SAVED : failed ? SHELF_FETCH_FAILED : SHELF_FETCH_NONE;
+}
+
+#endif
 
 /* ---------- the rows of each screen */
 
@@ -1367,17 +2572,6 @@ static struct row *row_add(int action, const char *label)
 	row->tag_color = COLOR_TAG_BLUE;
 	snprintf(row->label, sizeof(row->label), "%s", label);
 	return row;
-}
-
-static const char *downloads_word(void)
-{
-	const char *setting = config_string("network.map_downloads");
-
-	if (!strcmp(setting, "always"))
-		return "ALWAYS";
-	if (!strcmp(setting, "never"))
-		return "NEVER";
-	return "ASK FIRST";
 }
 
 /* the newest crash report waiting in the logs folder: its time, 0 for none */
@@ -1408,75 +2602,50 @@ static time_t last_crash(void)
 
 /* ---------- Settings' rows */
 
-/* whether ALL lists a section: debug's only when one of its keys is set,
-the console's never on the desktop */
-static int section_listed(const char *section)
-{
-	const char *name;
-	int index;
-
-	if (!strcmp(section, "console"))
-		return 0;
-	if (strcmp(section, "debug"))
-		return 1;
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
-	{
-		if (!strncmp(name, "debug.", 6) && config_chosen(name))
-			return 1;
-	}
-	return 0;
-}
-
-/* ALL: each section with its count, or one section's keys */
+/* ALL: each section of config.toml that has a setting no other tab shows,
+in the file's order, with their count; or one section's settings
+(settings_rows.h's settings_all_*: the settings table's, each with its
+label, values and help) */
 static void all_rows(void)
 {
-	char sections[24][32];
-	int counts[24], section_count = 0, index, section;
-	const char *name;
+	const char *section, *name;
+	int section_index, index;
 	struct row *row;
 
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
+	for (section_index = 0; (section = config_section_name(section_index)) != NULL; section_index++)
 	{
-		const char *dot = strchr(name, '.');
-		char section_name[32];
+		size_t length = strlen(section);
+		int count = 0;
 
-		if (!name[0] || !dot || (size_t)(dot - name) >= sizeof(section_name))
+		if (launcher.screen == _screen_setting_keys && strcmp(section, launcher.setting_section))
 			continue;
-		snprintf(section_name, sizeof(section_name), "%.*s", (int)(dot - name), name);
-		if (launcher.screen == _screen_setting_keys)
+		for (index = 0; (name = config_setting_name(index)) != NULL; index++)
 		{
-			if (strcmp(section_name, launcher.setting_section))
+			const char *help;
+
+			if (strncmp(name, section, length) || name[length] != '.' || !settings_all_listed(name))
 				continue;
-			row = row_add(_action_setting_key, dot + 1);
+			count++;
+			if (launcher.screen != _screen_setting_keys)
+				continue;
+			row = row_add(_action_setting_key, settings_all_label(name));
 			snprintf(row->key, sizeof(row->key), "%s", name);
-			settings_key_value(name, row->value, sizeof(row->value));
-			row->cycles = config_setting_kind(name) != CONFIG_KIND_STRING || config_setting_word(name, 0) != NULL;
-			continue;
+			settings_all_value(name, row->value, sizeof(row->value));
+			help = settings_all_help(name);
+			if (help)
+				snprintf(row->help, sizeof(row->help), "%s", help);
+			row->cycles = 1;
 		}
-		for (section = 0; section < section_count && strcmp(sections[section], section_name); section++)
-			;
-		if (section == section_count && section_count < 24)
+		if (launcher.screen != _screen_setting_keys && count)
 		{
-			snprintf(sections[section_count], sizeof(sections[0]), "%s", section_name);
-			counts[section_count++] = 0;
+			char label[32];
+
+			settings_all_section_name(section, label, sizeof(label));
+			row = row_add(_action_settings_section, label);
+			snprintf(row->key, sizeof(row->key), "%s", section);
+			snprintf(row->value, sizeof(row->value), "%d", count);
+			row->value_color = COLOR_GREY;
 		}
-		if (section < section_count)
-			counts[section]++;
-	}
-	for (section = 0; section < section_count; section++)
-	{
-		if (!section_listed(sections[section]))
-			continue;
-		row = row_add(_action_settings_section, sections[section]);
-		upper(row->label);
-		for (index = 0; row->label[index]; index++)
-		{
-			if (row->label[index] == '_')
-				row->label[index] = ' ';
-		}
-		snprintf(row->key, sizeof(row->key), "%s", sections[section]);
-		snprintf(row->value, sizeof(row->value), "%d", counts[section]);
-		row->value_color = COLOR_GREY;
 	}
 }
 
@@ -1599,12 +2768,20 @@ static void settings_rows_build(void)
 	{
 	case _tab_display:
 		page_rows(SETTINGS_PAGE_DISPLAY, SETTINGS_GROUP_DISPLAY);
+#ifdef HALO_GAME_BROWSER
+		/* (the shelf's: its art from SteamGridDB, with the player's key) */
+		if (shelf_shown())
+			shelf_key_row();
+#endif
 		break;
 	case _tab_sound:
 		page_rows(SETTINGS_PAGE_SOUND, SETTINGS_GROUP_AUDIO);
 		break;
 	case _tab_game:
 		page_rows(SETTINGS_PAGE_GAME, -1);
+		break;
+	case _tab_mods:
+		page_rows(SETTINGS_PAGE_MODS, -1);
 		break;
 	case _tab_guide:
 		page_rows(SETTINGS_PAGE_GUIDE, -1);
@@ -1660,7 +2837,10 @@ static void settings_rows_build(void)
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
 		}
-		group_rows(SETTINGS_GROUP_UPDATES, 1);
+		/* (a build that never looks for updates, a local one: no CHECK FOR
+		UPDATES, CHANNEL or CHECK NOW, which would only say so) */
+		if (updater_can_check())
+			group_rows(SETTINGS_GROUP_UPDATES, 1);
 		/* (update.channel's: what Testing and Nightly mean, and that going
 		back never installs an older build) */
 		{
@@ -1681,8 +2861,11 @@ static void settings_rows_build(void)
 			snprintf(launcher.status, sizeof(launcher.status), "%s", progress);
 			launcher.status_color = installing == UPDATER_INSTALL_FAILED ? COLOR_AMBER : COLOR_GREEN;
 		}
-		row = row_add(_action_check_updates, "CHECK NOW");
-		row->gap = 1;
+		if (updater_can_check())
+		{
+			row = row_add(_action_check_updates, "CHECK NOW");
+			row->gap = 1;
+		}
 		/* (in UPDATE's place while it installs, with no second check or
 		install: the selection stays where it was) */
 		if (installing == UPDATER_INSTALL_DOWNLOADING || installing == UPDATER_INSTALL_INSTALLING)
@@ -1708,6 +2891,82 @@ static void settings_rows_build(void)
 	}
 }
 
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+/* SPV3's folder, when it is installed (a mode in Play) */
+static int spv3_folder(char *path, size_t size)
+{
+	int index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+	{
+		if (!strcmp(launcher.modes[index].id, "spv3") && launcher.modes[index].installed)
+		{
+			root_path(launcher.modes[index].folder, path, size);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* SPV3's updates and news, as SPV3.4's launcher shows them
+(spv3_updates.c), once SPV3 is installed: its files from SPV3's own page */
+static void spv3_update_rows(void)
+{
+	char folder[PATH_SIZE], news[sizeof(launcher.rows[0].help)];
+	struct row *row;
+	int count, state;
+
+	if (!spv3_folder(folder, sizeof(folder)))
+		return;
+	spv3_updates_check(folder, 0);
+	state = spv3_updates_state(&count, news, sizeof(news), NULL, 0);
+	row = row_add(_action_spv3_updates, "SPV3 UPDATES");
+	switch (state)
+	{
+	case SPV3_UPDATES_DONE:
+		if (spv3_updates_newer_release())
+		{
+			/* (a 3.3.0 install held against the newer release's list: no
+			count of files, which are right for 3.3.0) */
+			snprintf(row->value, sizeof(row->value), "SPV3 %s is out", spv3_updates_newer_release());
+			row->value_color = COLOR_GREY;
+			snprintf(row->help, sizeof(row->help), "Yours is SPV3 %s, the version this game plays for now.",
+				spv3_installer_release_name());
+		}
+		else if (count)
+		{
+			snprintf(row->value, sizeof(row->value), "%d file%s", count, count == 1 ? "" : "s");
+			row->value_color = COLOR_AMBER;
+			snprintf(row->help, sizeof(row->help), count == 1 ? "1 SPV3 file has an update." :
+				"%d SPV3 files have updates.", count);
+		}
+		else
+		{
+			snprintf(row->value, sizeof(row->value), "Up to date");
+			row->value_color = COLOR_GREEN;
+		}
+		break;
+	case SPV3_UPDATES_OFF:
+		snprintf(row->value, sizeof(row->value), "Off");
+		row->value_color = COLOR_GREY;
+		break;
+	case SPV3_UPDATES_FAILED:
+		snprintf(row->value, sizeof(row->value), "Couldn't check");
+		row->value_color = COLOR_AMBER;
+		break;
+	default:
+		snprintf(row->value, sizeof(row->value), "Checking");
+		row->value_color = COLOR_GREY;
+		break;
+	}
+	if (news[0])
+	{
+		row = row_add(_action_none, "SPV3 NEWS");
+		snprintf(row->help, sizeof(row->help), "%s", news);
+	}
+}
+#endif
+
 static void build_rows(void)
 {
 	struct row *row;
@@ -1723,6 +2982,11 @@ static void build_rows(void)
 		row_add(_action_pick_folder, "I ALREADY HAVE A MAPS FOLDER");
 		break;
 	case _screen_play:
+		if (shelf_shown())
+		{
+			shelf_rows();
+			break;
+		}
 		for (index = 0; index < launcher.mode_count; index++)
 		{
 			const struct mode *mode = &launcher.modes[index];
@@ -1737,17 +3001,49 @@ static void build_rows(void)
 				row->value_color = COLOR_GREY;
 				row->tag_color = COLOR_GREY;
 				row->dim = 1;
+#ifdef HALO_HALO2
+				/* (a pick by its set: the folder its files go in) */
+				{
+					const struct launcher_title *title = launcher_title_find(mode->id);
+
+					if (title)
+						snprintf(row->help, sizeof(row->help), "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO
+							".%s", title->files, title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ?
+							" Or add your disc image in MAPS." : "");
+				}
+#endif
 			}
-			else if (!xbox_maps_ready())
+			else if (!mode_maps_ready((int)index))
 			{
-				snprintf(row->value, sizeof(row->value), "Xbox maps needed");
+				/* (Halo 2's and Halo 3's kit is made from Halo's
+				bloodgulch.map, the Xbox's, Custom Edition's or MCC's:
+				halo2_files_kit_source) */
+				snprintf(row->value, sizeof(row->value), "%s",
+					!strcmp(mode->id, "s") ? "Shadowrun maps needed" :
+					halo2_files_pick(mode->id, NULL) ? "bloodgulch.map needed" : "Xbox maps needed");
 				row->value_color = COLOR_AMBER;
-				snprintf(row->help, sizeof(row->help), "Add your Xbox maps first.");
+				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
+#ifdef HALO_HALO2
+				/* (and what the pick's own files lack, after it) */
+				{
+					char missing[sizeof(row->help)];
+					size_t used = strlen(row->help);
+
+					title_missing_help(mode->id, missing, sizeof(missing));
+					if (missing[0])
+						snprintf(row->help + used, sizeof(row->help) - used, "%s%s", used ? " " : "", missing);
+				}
+#endif
 			}
 			else
 			{
 				snprintf(row->value, sizeof(row->value), "Ready");
 				row->value_color = COLOR_GREEN;
+#ifdef HALO_HALO2
+				/* (a pick's files that lack what the game uses: what that
+				means, in short) */
+				title_missing_help(mode->id, row->help, sizeof(row->help));
+#endif
 			}
 		}
 		if (launcher.installed_modes > 1)
@@ -1756,7 +3052,7 @@ static void build_rows(void)
 			row->cycles = 1;
 			row->gap = 1;
 			if (mode_asks())
-				snprintf(row->value, sizeof(row->value), "ALWAYS ASK");
+				snprintf(row->value, sizeof(row->value), "ASK EACH TIME");
 			else
 				snprintf(row->value, sizeof(row->value), "%s", launcher.modes[mode_default()].name);
 		}
@@ -1765,8 +3061,8 @@ static void build_rows(void)
 		if (launcher.mode >= 0 && launcher.mode < launcher.mode_count && launcher.installed_modes > 1)
 			snprintf(row->value, sizeof(row->value), "%s", launcher.modes[launcher.mode].name);
 		row->value_color = COLOR_WHITE;
-		if (!xbox_maps_ready())
-			snprintf(row->help, sizeof(row->help), "Add your Xbox maps first.");
+		if (!mode_maps_ready(launcher.mode))
+			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(launcher.mode));
 		break;
 	case _screen_maps:
 		for (index = 0; index < launcher.family_count; index++)
@@ -1786,12 +3082,100 @@ static void build_rows(void)
 			row = row_add(_action_move_old_folders, "MOVE TO THE NEW FOLDERS");
 			row->gap = 1;
 		}
+#ifdef HALO_HALO2
+		/* (each game whose files MCC has: GET from the player's own MCC,
+		through the game's own Steam download; its state the row's value.
+		Only the games this build plays have a row: workshop_browser_title) */
+		for (index = 0; index < STEAM_TITLE_COUNT; index++)
+		{
+			const struct steam_bridge_title *known = steam_bridge_title(index);
+			char value[32], text[64];
+			int state, title = index, mode;
+
+			state = workshop_browser_title(title, value, sizeof(value));
+			if (state == WORKSHOP_TITLE_OFF)
+				continue;
+			if (state == WORKSHOP_TITLE_READY)
+			{
+				/* (just got: the mode is Ready now) */
+				for (mode = 0; mode < launcher.mode_count; mode++)
+				{
+					if (!strcmp(launcher.modes[mode].id, known->id) && !launcher.modes[mode].installed)
+						break;
+				}
+				if (mode < launcher.mode_count)
+				{
+					modes_find();
+					break;
+				}
+				snprintf(text, sizeof(text), "%s FROM YOUR MCC", known->name);
+				upper(text);
+				row = row_add(_action_get_title, text);
+				row->argument = title;
+				row->gap = index == 0;
+				row->value_color = COLOR_GREEN;
+				snprintf(row->value, sizeof(row->value), "Ready");
+				if (known->playable)
+					snprintf(row->help, sizeof(row->help), "%s's files are in. Play it from PLAY.", known->name);
+				else
+					snprintf(row->help, sizeof(row->help), "%s's files are in.", known->name);
+				continue;
+			}
+			snprintf(text, sizeof(text), "GET %s FROM YOUR MCC", known->name);
+			upper(text);
+			row = row_add(_action_get_title, text);
+			row->argument = title;
+			row->gap = index == 0;
+			row->value_color = COLOR_AMBER;
+			switch (state)
+			{
+			case WORKSHOP_TITLE_GET:
+				snprintf(row->value, sizeof(row->value), "%s", known->size);
+				snprintf(row->help, sizeof(row->help), "Downloads its maps from your MCC on Steam. We never host them.");
+				break;
+			case WORKSHOP_TITLE_LINK:
+				snprintf(row->value, sizeof(row->value), "Link Steam first");
+				snprintf(row->help, sizeof(row->help), "Play, open the Guide, then SETTINGS > STEAM ACCOUNT > LINK.");
+				break;
+			case WORKSHOP_TITLE_GETTING:
+				snprintf(row->value, sizeof(row->value), "%s", value);
+				row->value_color = COLOR_GREEN;
+				snprintf(row->help, sizeof(row->help), "Press again to stop. GET goes on from where it stopped.");
+				break;
+			case WORKSHOP_TITLE_STOPPED:
+				snprintf(row->value, sizeof(row->value), "Stopped");
+				snprintf(row->help, sizeof(row->help), "Press to go on from where it stopped. "
+					"The Guide's Workshop tab can delete it.");
+				break;
+			case WORKSHOP_TITLE_NOT_OWNED:
+				snprintf(row->value, sizeof(row->value), "Not owned");
+				snprintf(row->help, sizeof(row->help), "This Steam account doesn't own MCC. Press to open its store page.");
+				break;
+			case WORKSHOP_TITLE_STEAM:
+				snprintf(row->value, sizeof(row->value), "In Steam");
+				snprintf(row->help, sizeof(row->help), "In Steam: MCC > Properties > DLC. Tick %s's multiplayer.",
+					steam_bridge_title(title)->name);
+				break;
+			default:
+				snprintf(row->value, sizeof(row->value), "%s", value[0] ? value : "Failed");
+				snprintf(row->help, sizeof(row->help), "Press to try again.");
+				break;
+			}
+		}
+#endif
 		row = row_add(_action_add_file, "ADD MAPS FROM A FILE");
 		row->gap = !launcher.old_folders;
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
 		/* (SPV3 from the player's own copy of its release: spv3_installer.c) */
 		row = row_add(_action_add_spv3, "ADD SPV3");
 		snprintf(row->help, sizeof(row->help), "Pick SPV3's release zip. Bring your own copy.");
+		spv3_update_rows();
+#endif
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+		/* (the Shadowrun prototype's maps, from the player's own copy:
+		shadowrun_maps_picked) */
+		row = row_add(_action_add_shadowrun, "ADD SHADOWRUN MAPS");
+		snprintf(row->help, sizeof(row->help), "Pick a Shadowrun maps folder: 2004, 2005 or R6. Bring your own copy.");
 #endif
 		row_add(_action_make_folders, "MAKE THE FOLDERS");
 		row = row_add(_action_open_game_folder, "OPEN GAME FOLDER");
@@ -1811,12 +3195,16 @@ static void build_rows(void)
 			/* (the resource maps every Halo PC family reads are Custom
 			Edition's, in maps_ce, whichever family's page this is) */
 			if (family_needs_resources(family) && family->kind != _family_custom_edition)
-				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s (Custom Edition's)", family->missing_names);
+				snprintf(row->help, sizeof(row->help), "Missing in " GAME_ASSETS_SHOWN_CE ": %s",
+					family->missing_names);
 			else
 				snprintf(row->help, sizeof(row->help), "Missing: %s", family->missing_names);
 		}
+		else if (family->other_game)
+			family_other_game_help(family, row->help, sizeof(row->help));
 		else if (family->stray)
-			snprintf(row->help, sizeof(row->help), "CE maps go in maps_ce, Halo PC maps in maps_pc, HaloMD in maps_md.");
+			snprintf(row->help, sizeof(row->help), "CE maps go in " GAME_ASSETS_SHOWN_CE ", Halo PC maps in "
+				GAME_ASSETS_SHOWN_PC ", HaloMD in " GAME_ASSETS_SHOWN_MD ".");
 		switch (family->kind)
 		{
 		case _family_xbox:
@@ -1824,9 +3212,6 @@ static void build_rows(void)
 			break;
 		case _family_custom_edition:
 			row_add(_action_add_halo_pc, "ADD THE CE INSTALLER");
-			row = row_add(_action_downloads, "DOWNLOADS");
-			row->cycles = 1;
-			snprintf(row->value, sizeof(row->value), "%s", downloads_word());
 			break;
 		case _family_halo_pc:
 			row_add(_action_add_halo_pc, "ADD FROM MY CD IMAGE");
@@ -1858,9 +3243,12 @@ static void build_rows(void)
 	{
 		time_t crash = last_crash();
 
-		row = row_add(_action_send_logs, "SEND MY LOGS");
-		snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
-		row->value_color = COLOR_GREY;
+		if (log_send_available())
+		{
+			row = row_add(_action_send_logs, "SEND MY LOGS");
+			snprintf(row->value, sizeof(row->value), "%s", LOG_SEND_SITE);
+			row->value_color = COLOR_GREY;
+		}
 		row_add(_action_open_logs, "OPEN LOGS FOLDER");
 		if (crash)
 		{
@@ -2254,8 +3642,7 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 		{
 			char section[40];
 
-			snprintf(section, sizeof(section), "%s", launcher.setting_section);
-			upper(section);
+			settings_all_section_name(launcher.setting_section, section, sizeof(section));
 			ui_style_text(UI_TEXT_HEADING, x + 1.0f, y + 1.0f, UI_ALIGN_LEFT, section);
 			y += 18.0f;
 		}
@@ -2344,9 +3731,9 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 			line = launcher.rows[launcher.selected].help;
 		else if (launcher.screen == _screen_map_list && !launcher.row_count)
 			line = "No maps here yet.";
-		else if (!launcher.in_panel && launcher.screen == _screen_play && !xbox_maps_ready())
+		else if (!launcher.in_panel && launcher.screen == _screen_play && !mode_maps_ready(launcher.mode))
 		{
-			line = "Add your Xbox maps first.";
+			line = mode_maps_wanted(launcher.mode);
 			color = COLOR_AMBER;
 		}
 		if (line[0])
@@ -2361,6 +3748,704 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 
 		shown_path(launcher.root, shown, sizeof(shown));
 		text_wrapped(UI_FONT_MENU, 8.5f, x + 2.0f, y1 - 12.0f - 26.0f, inner, 13.0f, 2, COLOR_GREY, shown);
+	}
+}
+
+/* whether PLAY is the shelf (launcher.game_list) */
+static int shelf_shown(void)
+{
+	return !SDL_strcasecmp(config_string("launcher.game_list"), "shelf");
+}
+
+/* the shelf's order of the modes, and how many are installed */
+static int shelf_modes(int *order)
+{
+	int installed[MAXIMUM_MODES], index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+		installed[index] = launcher.modes[index].installed;
+	return shelf_order(installed, launcher.mode_count, order);
+}
+
+/* the title played last from the shelf (its id, in the save folder's
+launcher_last_played.txt), read once a run; "" for none */
+static const char *shelf_last_played(void)
+{
+	static int read;
+	static char id[16];
+
+	if (!read)
+	{
+		char path[PATH_SIZE];
+		FILE *file;
+
+		read = 1;
+		snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+		file = fopen(path, "rb");
+		if (file)
+		{
+			if (fgets(id, sizeof(id), file))
+				id[strcspn(id, "\r\n")] = '\0';
+			fclose(file);
+		}
+	}
+	return id;
+}
+
+static void shelf_played(int mode)
+{
+	char path[PATH_SIZE];
+	FILE *file;
+
+	if (mode < 0 || mode >= launcher.mode_count)
+		return;
+	shelf_last_played();
+	snprintf(path, sizeof(path), "%s/launcher_last_played.txt", platform_save_root());
+	file = fopen(path, "wb");
+	if (file)
+	{
+		fprintf(file, "%s\n", launcher.modes[mode].id);
+		fclose(file);
+	}
+}
+
+/* a title's colors for its banner without a picture: top and bottom */
+static void shelf_colors(const char *id, unsigned int *top, unsigned int *bottom)
+{
+	static const struct
+	{
+		const char *id;
+		unsigned int top, bottom;
+	} known[] =
+	{
+		{ "vanilla", 0x4FB3C9FF, 0x0D2E3AFF },
+		{ "halo2", 0xF0A24AFF, 0x2A1208FF },
+		{ "halo3", 0xF3CF72FF, 0x0C1A35FF },
+		{ "spv3", 0xD85A6AFF, 0x1A0614FF },
+		{ "cex", 0x7CC25AFF, 0x0C2209FF },
+		{ "stubbs", 0xB7D36AFF, 0x1A0F24FF },
+		{ "s", 0xB98AE0FF, 0x150A26FF },
+	};
+	unsigned int hash = 2166136261u;
+	size_t index;
+	float hue, red, green, blue;
+
+	for (index = 0; index < sizeof(known) / sizeof(*known); index++)
+	{
+		if (!SDL_strcasecmp(known[index].id, id))
+		{
+			*top = known[index].top;
+			*bottom = known[index].bottom;
+			return;
+		}
+	}
+	/* (any other: a hue of its own, from its id) */
+	for (; *id; id++)
+		hash = (hash ^ (unsigned char)tolower((unsigned char)*id)) * 16777619u;
+	hue = (float)(hash % 360u) / 60.0f;
+	red = fabsf(fmodf(hue, 6.0f) - 3.0f) - 1.0f;
+	green = 2.0f - fabsf(fmodf(hue, 6.0f) - 2.0f);
+	blue = 2.0f - fabsf(fmodf(hue, 6.0f) - 4.0f);
+	red = red < 0.0f ? 0.0f : red > 1.0f ? 1.0f : red;
+	green = green < 0.0f ? 0.0f : green > 1.0f ? 1.0f : green;
+	blue = blue < 0.0f ? 0.0f : blue > 1.0f ? 1.0f : blue;
+	*top = (unsigned int)(60.0f + red * 170.0f) << 24 | (unsigned int)(60.0f + green * 170.0f) << 16 |
+		(unsigned int)(60.0f + blue * 170.0f) << 8 | 0xFF;
+	*bottom = (unsigned int)(8.0f + red * 30.0f) << 24 | (unsigned int)(8.0f + green * 30.0f) << 16 |
+		(unsigned int)(8.0f + blue * 30.0f) << 8 | 0xFF;
+}
+
+/* a color made dim and grey (a title not installed) */
+static unsigned int shelf_dim(unsigned int color)
+{
+	unsigned int red = color >> 24, green = color >> 16 & 0xFF, blue = color >> 8 & 0xFF;
+	unsigned int grey = (red * 3 + green * 6 + blue) / 10;
+
+	red = (red + grey * 3) / 4 * 3 / 5;
+	green = (green + grey * 3) / 4 * 3 / 5;
+	blue = (blue + grey * 3) / 4 * 3 / 5;
+	return red << 24 | green << 16 | blue << 8 | (color & 0xFF);
+}
+
+/* a title's ways to play, in a line */
+static const char *shelf_ways(int mode_index)
+{
+	static char text[96];
+	const struct mode *mode = &launcher.modes[mode_index];
+	const struct xbox_mod_pack *pack;
+
+	if (!strcmp(mode->id, "vanilla"))
+		return "Campaign \xC2\xB7 Co-op \xC2\xB7 Multiplayer \xC2\xB7 Online";
+	if (!strcmp(mode->id, "spv3"))
+		return "Campaign \xC2\xB7 Firefight";
+	if (!strcmp(mode->id, "stubbs"))
+		return "Campaign";
+	if (!strcmp(mode->id, "s"))
+		return "Multiplayer \xC2\xB7 Campaign (early)";
+#ifdef HALO_HALO2
+	if (halo2_files_pick(mode->id, NULL) == 2)
+		return "Multiplayer \xC2\xB7 Online";
+	if (halo2_files_pick(mode->id, NULL) == 3)
+		return "Multiplayer \xC2\xB7 Campaign (early) \xC2\xB7 Online";
+#endif
+	pack = known_pack(mode->id);
+	if (pack && pack->team && pack->team[0])
+	{
+		snprintf(text, sizeof(text), "Xbox map pack by %s", pack->team);
+		return text;
+	}
+	return "Map pack with its own menus";
+}
+
+/* whether a title plays from MCC's own files in a Steam library (not a
+copy in the game data folder): Steam's library art for MCC may stand for it */
+static int shelf_from_mcc(int mode_index)
+{
+#ifdef HALO_HALO2
+	const struct mode *mode = &launcher.modes[mode_index];
+
+	if (!mode->installed)
+		return 0;
+	{
+		/* (a pick's own set's files, outside the data folder: MCC's install) */
+		const struct launcher_title *title = launcher_title_find(mode->id);
+		char found[PATH_SIZE];
+
+		if (title && halo2_files_set_folder(title->delta_title, title->set, found, sizeof(found)))
+			return !halo2_files_set_local(title->delta_title, title->set);
+	}
+#else
+	(void)mode_index;
+#endif
+	return 0;
+}
+
+/* a title's picture of a kind (shelf_art_find's), read in place once and
+kept in memory, made smaller (the overlay's art shares one texture: the
+wide one at most 720 pixels across, a banner's 480); NULL for none. Read
+again after shelf_art_again */
+#define SHELF_ART_KEY 0x5348454C
+
+#ifdef HALO_GAME_BROWSER
+static struct
+{
+	char id[16];
+	int tried;
+	unsigned char *pixels;
+	int width, height;
+	/* its mean color, under its corners */
+	unsigned int mean;
+} shelf_pictures[MAXIMUM_MODES][NUMBER_OF_SHELF_ARTS];
+#endif
+
+/* the pictures looked for again (the banners folder was opened: the
+player may have put some there) */
+static void shelf_art_again(void)
+{
+#ifdef HALO_GAME_BROWSER
+	int mode, kind;
+
+	for (mode = 0; mode < MAXIMUM_MODES; mode++)
+	{
+		for (kind = 0; kind < NUMBER_OF_SHELF_ARTS; kind++)
+		{
+			free(shelf_pictures[mode][kind].pixels);
+			memset(&shelf_pictures[mode][kind], 0, sizeof(shelf_pictures[mode][kind]));
+		}
+	}
+	ui_overlay_art_forget();
+#endif
+}
+
+#ifdef HALO_GAME_BROWSER
+/* pixels made at most kept_width wide, each pixel the mean of those it
+covers; NULL if there is no memory */
+static unsigned char *shelf_smaller(const unsigned char *pixels, int width, int height, int kept_width,
+	int *kept_height)
+{
+	unsigned char *kept;
+	int x, y;
+
+	*kept_height = (int)((long)height * kept_width / width);
+	if (*kept_height < 1)
+		*kept_height = 1;
+	kept = malloc((size_t)kept_width * (size_t)*kept_height * 4);
+	if (!kept)
+		return NULL;
+	for (y = 0; y < *kept_height; y++)
+	{
+		int y0 = (int)((long)y * height / *kept_height), y1 = (int)((long)(y + 1) * height / *kept_height);
+
+		if (y1 <= y0)
+			y1 = y0 + 1;
+		for (x = 0; x < kept_width; x++)
+		{
+			int x0 = (int)((long)x * width / kept_width), x1 = (int)((long)(x + 1) * width / kept_width);
+			unsigned long sums[4] = { 0, 0, 0, 0 }, count = 0;
+			int from_x, from_y, channel;
+
+			if (x1 <= x0)
+				x1 = x0 + 1;
+			for (from_y = y0; from_y < y1; from_y++)
+			{
+				const unsigned char *row = pixels + ((size_t)from_y * (size_t)width + (size_t)x0) * 4;
+
+				for (from_x = x0; from_x < x1; from_x++, row += 4, count++)
+				{
+					for (channel = 0; channel < 4; channel++)
+						sums[channel] += row[channel];
+				}
+			}
+			for (channel = 0; channel < 4; channel++)
+				kept[((size_t)y * (size_t)kept_width + (size_t)x) * 4 + channel] = (unsigned char)(sums[channel] / count);
+		}
+	}
+	return kept;
+}
+#endif
+
+static const unsigned char *shelf_picture(int mode_index, int kind, int *width, int *height, unsigned int *mean)
+{
+#ifdef HALO_GAME_BROWSER
+	struct mode *mode = &launcher.modes[mode_index];
+
+	if (strcmp(shelf_pictures[mode_index][kind].id, mode->id))
+	{
+		free(shelf_pictures[mode_index][kind].pixels);
+		memset(&shelf_pictures[mode_index][kind], 0, sizeof(shelf_pictures[mode_index][kind]));
+		snprintf(shelf_pictures[mode_index][kind].id, sizeof(shelf_pictures[mode_index][kind].id), "%s", mode->id);
+		/* (its key's art is another picture now) */
+		ui_overlay_art_forget();
+	}
+	if (!shelf_pictures[mode_index][kind].tried)
+	{
+		static char (*steam)[SHELF_STEAM_PATH];
+		static int steam_count = -1;
+		char path[PATH_SIZE + 600];
+		unsigned char *data = NULL, *pixels;
+		long size = 0;
+		int decoded_width = 0, decoded_height = 0, found, from_mcc = shelf_from_mcc(mode_index);
+		FILE *file = NULL;
+
+		shelf_pictures[mode_index][kind].tried = 1;
+		/* (Steam's folders, looked for once a run, and only for a title played from MCC's files) */
+		if (from_mcc && steam_count < 0)
+		{
+			steam_count = 0;
+#ifdef HALO_HALO2
+			steam = malloc(sizeof(*steam) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+			if (steam)
+				steam_count = steam_workshop_libraries(steam, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+#endif
+		}
+		found = shelf_art_find(kind, launcher.root, mode_game_id(mode->id), from_mcc, (const char (*)[SHELF_STEAM_PATH])steam,
+			steam_count > 0 ? steam_count : 0, path, sizeof(path));
+		if (found)
+			file = fopen(path, "rb");
+		if (file && !fseek(file, 0, SEEK_END) && (size = ftell(file)) > 0 && size <= 32L * 1024 * 1024 &&
+			!fseek(file, 0, SEEK_SET) && (data = malloc((size_t)size)) != NULL &&
+			fread(data, 1, (size_t)size, file) == (size_t)size)
+		{
+			pixels = posix_ui_image_decode_up_to(data, (int)size, 4096, &decoded_width, &decoded_height);
+			if (pixels)
+			{
+				int kept_height = 0, kept_width = kind == SHELF_ART_HERO ? 720 : 480;
+				unsigned char *kept;
+
+				if (decoded_width < kept_width)
+					kept_width = decoded_width;
+				kept = shelf_smaller(pixels, decoded_width, decoded_height, kept_width, &kept_height);
+				if (kept)
+				{
+					shelf_pictures[mode_index][kind].pixels = kept;
+					shelf_pictures[mode_index][kind].width = kept_width;
+					shelf_pictures[mode_index][kind].height = kept_height;
+					{
+						unsigned long sums[3] = { 0, 0, 0 }, count = (unsigned long)kept_width * (unsigned long)kept_height, at;
+
+						for (at = 0; at < count; at++)
+						{
+							sums[0] += kept[at * 4];
+							sums[1] += kept[at * 4 + 1];
+							sums[2] += kept[at * 4 + 2];
+						}
+						shelf_pictures[mode_index][kind].mean = (unsigned int)(sums[0] / count) << 24 |
+							(unsigned int)(sums[1] / count) << 16 | (unsigned int)(sums[2] / count) << 8 | 0xFF;
+					}
+					platform_log("launcher: %s picture for %s: %s, %dx%d", kind == SHELF_ART_HERO ? "wide" : "banner",
+						mode->id, found == 1 ? "the player's" : "Steam's library art", decoded_width, decoded_height);
+				}
+				posix_ui_image_free(pixels);
+			}
+			else
+				platform_log("launcher: a picture for %s isn't one this build reads (PNG or JPEG, at most 4096 "
+					"pixels either way)", mode->id);
+		}
+		free(data);
+		if (file)
+			fclose(file);
+	}
+	*width = shelf_pictures[mode_index][kind].width;
+	*height = shelf_pictures[mode_index][kind].height;
+	*mean = shelf_pictures[mode_index][kind].mean;
+	return shelf_pictures[mode_index][kind].pixels;
+#else
+	(void)mode_index;
+	(void)kind;
+	*width = *height = 0;
+	*mean = 0;
+	return NULL;
+#endif
+}
+
+/* a title's banner art in a box: its picture (filling the box, its middle
+kept), else its colors, with its tag's big faint letters at the right */
+static void shelf_art(int mode_index, int kind, float x, float y, float width, float height, float radius,
+	float tag_size, int dim)
+{
+	const struct mode *mode = &launcher.modes[mode_index];
+	const unsigned char *pixels;
+	int picture_width, picture_height;
+	unsigned int top, bottom, mean;
+
+	shelf_colors(mode->id, &top, &bottom);
+	if (dim)
+	{
+		top = shelf_dim(top);
+		bottom = shelf_dim(bottom);
+	}
+	pixels = shelf_picture(mode_index, kind, &picture_width, &picture_height, &mean);
+	if (pixels)
+	{
+		/* (cut to the box's shape) */
+		float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+		float box = width / height, picture = (float)picture_width / (float)picture_height;
+
+		if (picture > box)
+		{
+			u0 = (1.0f - box / picture) * 0.5f;
+			u1 = 1.0f - u0;
+		}
+		else
+		{
+			v0 = (1.0f - picture / box) * 0.5f;
+			v1 = 1.0f - v0;
+		}
+		ui_overlay_rect(x, y, width, height, radius, dim ? shelf_dim(mean) : mean);
+		{
+			/* (in three columns, so its corners stay round: the middle one
+			whole, the sides short of the corners, which the rounded box
+			under it fills) */
+			int key = SHELF_ART_KEY + mode_index * NUMBER_OF_SHELF_ARTS + kind;
+			unsigned int tint = dim ? 0x8C8C8CFF : 0xFFFFFFFF;
+			float side = radius * 0.7f, du = (u1 - u0) * side / width, dv = (v1 - v0) * side / height;
+
+			if (ui_overlay_art_part(key, pixels, picture_width, picture_height, u0 + du, v0, u1 - du, v1, x + side, y,
+				width - side * 2.0f, height, tint))
+			{
+				ui_overlay_art_part(key, pixels, picture_width, picture_height, u0, v0 + dv, u0 + du, v1 - dv, x,
+					y + side, side, height - side * 2.0f, tint);
+				ui_overlay_art_part(key, pixels, picture_width, picture_height, u1 - du, v0 + dv, u1, v1 - dv,
+					x + width - side, y + side, side, height - side * 2.0f, tint);
+				return;
+			}
+		}
+	}
+	ui_overlay_gradient(x, y, width, height, radius, top, bottom);
+	text_fit(UI_FONT_MENU, tag_size, x + width - tag_size * 0.18f, y + tag_size * 0.02f, UI_ALIGN_RIGHT,
+		dim ? 0xFFFFFF1C : 0xFFFFFF24, 0, width * 0.8f, mode->tag);
+}
+
+/* a name wrapped at its spaces to width at size: where its first maximum
+lines start and how long each is; how many lines it takes */
+static int shelf_wrap(float size, float width, const char *name, int maximum, size_t *starts, size_t *lengths)
+{
+	size_t at = 0;
+	int count = 0;
+	char line[96];
+
+	for (;;)
+	{
+		size_t taken = 0, end;
+
+		while (name[at] == ' ')
+			at++;
+		if (!name[at])
+			break;
+		for (;;)
+		{
+			end = taken;
+			while (name[at + end] == ' ')
+				end++;
+			while (name[at + end] && name[at + end] != ' ')
+				end++;
+			if (end == taken)
+				break;
+			snprintf(line, sizeof(line), "%.*s", (int)end, name + at);
+			if (taken && ui_overlay_text_width(UI_FONT_MENU, size, line) > width)
+				break;
+			taken = end;
+		}
+		if (count < maximum)
+		{
+			starts[count] = at;
+			lengths[count] = taken;
+		}
+		count++;
+		at += taken;
+	}
+	return count;
+}
+
+/* a title's name in up to lines lines of width at size, wrapped at its
+words (made smaller, to 70%, so it fits); the height it takes (draw 0:
+only that) */
+static float shelf_name(int draw, float size, float x, float y, float width, int lines, unsigned int color,
+	unsigned int glow, const char *name)
+{
+	size_t starts[4], lengths[4];
+	float fitted = size;
+	char line[96];
+	int count, index, fits;
+
+	if (lines > 4)
+		lines = 4;
+	for (;;)
+	{
+		count = shelf_wrap(fitted, width, name, lines, starts, lengths);
+		fits = count <= lines;
+		for (index = 0; fits && index < count; index++)
+		{
+			snprintf(line, sizeof(line), "%.*s", (int)lengths[index], name + starts[index]);
+			fits = ui_overlay_text_width(UI_FONT_MENU, fitted, line) <= width;
+		}
+		if (fits || fitted <= size * 0.71f)
+			break;
+		fitted -= size * 0.05f;
+	}
+	if (count > lines)
+		count = lines;
+	for (index = 0; draw && index < count; index++)
+	{
+		/* (the last line: the rest, cut if it must be) */
+		snprintf(line, sizeof(line), "%.*s", index == count - 1 ? (int)strlen(name + starts[index]) :
+			(int)lengths[index], name + starts[index]);
+		text_fit(UI_FONT_MENU, fitted, x, y + (float)index * fitted * 1.08f, UI_ALIGN_LEFT, color, glow, width, line);
+	}
+	return (float)count * fitted * 1.08f;
+}
+
+/* what the banner says over a title's name, and its color */
+static const char *shelf_kicker(int mode_index, unsigned int *color)
+{
+	static char text[48];
+	const struct mode *mode = &launcher.modes[mode_index];
+
+	if (!mode->installed)
+	{
+		*color = COLOR_GREY;
+		return "NOT INSTALLED";
+	}
+	if (!mode_maps_ready(mode_index))
+	{
+		*color = COLOR_AMBER;
+		snprintf(text, sizeof(text), "%s", !strcmp(mode->id, "s") ? "SHADOWRUN MAPS NEEDED" :
+			halo2_files_pick(mode->id, NULL) == 2 ? "HALO CE MAPS NEEDED" : "XBOX MAPS NEEDED");
+		return text;
+	}
+	*color = with_alpha(COLOR_WHITE, 0xD0);
+	return !SDL_strcasecmp(shelf_last_played(), mode->id) ? "LAST PLAYED" : "READY";
+}
+
+/* Play's rows as the shelf has them: a row for each mode, in the shelf's
+order; the first time, the one picked is the title played last (else the
+mode PLAY starts), and after that the mode PLAY starts */
+static void shelf_rows(void)
+{
+	static int first = 1;
+	int order[MAXIMUM_MODES], place;
+
+	shelf_modes(order);
+	for (place = 0; place < launcher.mode_count; place++)
+	{
+		const struct mode *mode = &launcher.modes[order[place]];
+		struct row *row = row_add(_action_play_mode, mode->name);
+
+		row->argument = order[place];
+		snprintf(row->tag, sizeof(row->tag), "%s", mode->tag);
+		row->dim = !mode->installed;
+		if (mode->installed && !mode_maps_ready(order[place]))
+			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(order[place]));
+	}
+	if (!launcher.shelf_placed && launcher.row_count)
+	{
+		int wanted = launcher.mode;
+
+		if (first)
+		{
+			int last = mode_find(shelf_last_played());
+
+			if (last >= 0 && launcher.modes[last].installed)
+				wanted = launcher.mode = last;
+			first = 0;
+		}
+		for (place = 0; place < launcher.row_count; place++)
+		{
+			if (launcher.rows[place].argument == wanted)
+				launcher.selected = place;
+		}
+		launcher.shelf_placed = 1;
+	}
+	if (launcher.selected >= launcher.row_count)
+		launcher.selected = launcher.row_count ? launcher.row_count - 1 : 0;
+}
+
+/* the strip under a banner's picture its name is on */
+#define SHELF_NAME_STRIP 16.0f
+
+/* the shelf, in Play's panel's place: the banner of the title picked, then
+INSTALLED's banners and NOT INSTALLED's, scrolled to the one picked, then
+the last action's result */
+static void draw_shelf(float x0, float y0, float x1, float y1)
+{
+	float width = x1 - x0;
+	float hero_height = 130.0f, pad = 14.0f, gap = 8.0f, radius = 7.0f;
+	float banner_width = (width - gap * (float)(SHELF_COLUMNS - 1)) / (float)SHELF_COLUMNS;
+	float banner_height = 52.0f, heading_height = 15.0f;
+	float text_width = width * 0.64f - pad * 2.0f;
+	float y, bottom = y1, button_y, button_width, name_height, ways_y;
+	int lines[SHELF_MAXIMUM_LINES], line_count, first, index;
+	float heights[SHELF_MAXIMUM_LINES], room;
+	int order[MAXIMUM_MODES], ready, lit = launcher.in_panel;
+	int picked = launcher.row_count ? launcher.rows[launcher.selected].argument : -1;
+	unsigned int kicker_color;
+	const char *kicker, *action, *ways;
+	unsigned int ways_color = with_alpha(COLOR_WHITE, 0xD8);
+
+	ready = shelf_modes(order);
+	(void)order;
+	if (picked < 0)
+		return;
+	/* ---- the banner */
+	shelf_art(picked, SHELF_ART_HERO, x0, y0, width, hero_height, radius + 3.0f, 80.0f,
+		!launcher.modes[picked].installed);
+	/* (dark under its words) */
+	ui_overlay_gradient(x0, y0, width, hero_height, radius + 3.0f, 0x02061060, 0x020610E8);
+	if (lit)
+		ui_overlay_outline(x0 - 3.0f, y0 - 3.0f, width + 6.0f, hero_height + 6.0f, radius + 6.0f, 3.0f,
+			COLOR_SELECTED_GLOW);
+	ui_overlay_outline(x0, y0, width, hero_height, radius + 3.0f, 1.5f, lit ? 0x9AD0FFFF : with_alpha(COLOR_NAV, 0xB0));
+	kicker = shelf_kicker(picked, &kicker_color);
+	action = launcher.modes[picked].installed ? "PLAY" : "INSTALL FROM MAPS";
+	ways = shelf_ways(picked);
+	if (launcher.modes[picked].installed && !mode_maps_ready(picked))
+	{
+		ways = mode_maps_wanted(picked);
+		ways_color = COLOR_AMBER;
+	}
+	button_width = ui_overlay_text_width(UI_FONT_MENU, 13.0f, action) + 40.0f;
+	if (button_width < 96.0f)
+		button_width = 96.0f;
+	button_y = y0 + hero_height - pad - 24.0f;
+	ui_style_row(x0 + pad, button_y, button_width, 24.0f, lit);
+	text_fit(UI_FONT_MENU, 13.0f, x0 + pad + button_width * 0.5f, button_y + 5.5f, UI_ALIGN_CENTER, COLOR_WHITE,
+		lit ? COLOR_ROW_GLOW : 0, button_width - 12.0f, action);
+	target_add(x0 + pad, button_y, x0 + pad + button_width, button_y + 24.0f, _target_shelf_play, 0);
+	ways_y = button_y - 8.0f - 10.0f;
+	text_fit(UI_FONT_MENU, 9.5f, x0 + pad, ways_y, UI_ALIGN_LEFT, ways_color, 0, width - pad * 2.0f, ways);
+	name_height = shelf_name(0, 19.0f, 0, 0, text_width, 2, 0, 0, launcher.modes[picked].name);
+	shelf_name(1, 19.0f, x0 + pad, ways_y - 5.0f - name_height, text_width, 2, COLOR_WHITE, 0,
+		launcher.modes[picked].name);
+	text_fit(UI_FONT_MENU, 9.0f, x0 + pad, ways_y - 5.0f - name_height - 13.0f, UI_ALIGN_LEFT, kicker_color, 0,
+		text_width, kicker);
+	/* ---- the shelves */
+	y = y0 + hero_height + 11.0f;
+	if (launcher.status[0])
+	{
+		float status_height = 14.5f * (float)(ui_overlay_text_width(UI_FONT_MENU, 11.5f, launcher.status) > width ?
+			2 : 1);
+
+		bottom -= status_height + 3.0f;
+		text_wrapped(UI_FONT_MENU, 11.5f, x0 + 2.0f, bottom + 4.0f, width - 4.0f, 14.5f, 2, launcher.status_color,
+			launcher.status);
+	}
+	line_count = shelf_lines(launcher.row_count, ready, lines);
+	for (index = 0; index < line_count; index++)
+		heights[index] = lines[index] < 0 ? heading_height : banner_height + gap;
+	room = bottom - y + gap;
+	first = launcher.shelf_scroll = shelf_scroll(lines, heights, line_count, ready, launcher.selected,
+		launcher.shelf_scroll, room);
+	if (first > 0)
+		draw_arrow_vertical(x1 - 4.0f, y - 6.0f, 1, COLOR_GREY);
+	for (index = first; index < line_count; index++)
+	{
+		int column;
+
+		/* (a heading only with its first line under it) */
+		if (y + heights[index] - (lines[index] < 0 ? 0.0f : gap) > bottom + 0.5f ||
+			(lines[index] < 0 && index + 1 < line_count && y + heights[index] + banner_height > bottom + 0.5f))
+		{
+			draw_arrow_vertical(x1 - 4.0f, bottom + 1.0f, 0, COLOR_GREY);
+			break;
+		}
+		if (lines[index] < 0)
+		{
+			ui_style_text(UI_TEXT_HEADING, x0 + 1.0f, y, UI_ALIGN_LEFT, lines[index] == -1 ? "INSTALLED" :
+				"NOT INSTALLED");
+			y += heights[index];
+			continue;
+		}
+		for (column = 0; column < SHELF_COLUMNS; column++)
+		{
+			int place = lines[index] + column;
+			const struct row *row;
+			const struct mode *mode;
+			float bx = x0 + (banner_width + gap) * (float)column, name_y;
+			int selected = place == launcher.selected, picture_width, picture_height;
+			unsigned int mean;
+
+			if (place >= launcher.row_count || (place < ready) != (lines[index] < ready))
+				break;
+			row = &launcher.rows[place];
+			mode = &launcher.modes[row->argument];
+			if (shelf_picture(row->argument, SHELF_ART_BANNER, &picture_width, &picture_height, &mean))
+			{
+				/* (a picture carries its own logo, and the name never goes
+				over it: the picture above, the name on a strip under it) */
+				ui_overlay_rect(bx, y, banner_width, banner_height, radius, 0x050B18FF);
+				shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height - SHELF_NAME_STRIP,
+					radius, 0.0f, !mode->installed);
+				name_y = y + banner_height - SHELF_NAME_STRIP * 0.5f -
+					shelf_name(0, 10.0f, 0, 0, banner_width - 14.0f, 1, 0, 0, mode->name) * 0.5f + 0.5f;
+				shelf_name(1, 10.0f, bx + 7.0f, name_y, banner_width - 14.0f, 1,
+					mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			}
+			else
+			{
+				shelf_art(row->argument, SHELF_ART_BANNER, bx, y, banner_width, banner_height, radius,
+					banner_height * 0.42f, !mode->installed);
+				ui_overlay_gradient(bx, y + banner_height * 0.3f, banner_width, banner_height * 0.7f, radius,
+					0x02061000, 0x020610E6);
+				name_y = y + banner_height - 6.0f - shelf_name(0, 10.5f, 0, 0, banner_width - 14.0f, 2, 0, 0,
+					mode->name);
+				shelf_name(1, 10.5f, bx + 7.0f, name_y, banner_width - 14.0f, 2,
+					mode->installed ? COLOR_WHITE : COLOR_GREY, 0, mode->name);
+			}
+			if (selected && lit)
+			{
+				ui_overlay_outline(bx - 3.0f, y - 3.0f, banner_width + 6.0f, banner_height + 6.0f, radius + 3.0f, 3.0f,
+					COLOR_SELECTED_GLOW);
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.8f,
+					0x9AD0FFFF);
+			}
+			else if (selected)
+				ui_overlay_outline(bx - 1.0f, y - 1.0f, banner_width + 2.0f, banner_height + 2.0f, radius + 1.0f, 1.4f,
+					with_alpha(COLOR_NAV, 0xC0));
+			else
+				ui_overlay_outline(bx, y, banner_width, banner_height, radius, 0.9f, COLOR_SEPARATOR);
+			target_add(bx, y, bx + banner_width, y + banner_height, _target_shelf_title, place);
+		}
+		y += heights[index];
 	}
 }
 
@@ -2433,6 +4518,18 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "LATER", 1, _button_b);
 		return;
 	}
+	if (launcher.dialog == _dialog_spv3_replace)
+	{
+		prompt_add(UI_BUTTON_A, "SELECT", 1, _button_a);
+		prompt_add(UI_BUTTON_B, "KEEP", 1, _button_b);
+		return;
+	}
+	if (launcher.dialog == _dialog_art)
+	{
+		prompt_add(UI_BUTTON_A, "SELECT", 1, _button_a);
+		prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
+		return;
+	}
 	if (launcher.dialog == _dialog_message)
 	{
 		prompt_add(UI_BUTTON_A, "OK", 1, _button_a);
@@ -2477,9 +4574,11 @@ static void draw_prompts(void)
 		prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
 		return;
 	}
-	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play ? "PLAY" :
+	prompt_add(UI_BUTTON_A, launcher.screen == _screen_play && shelf_shown() && row &&
+		!launcher.modes[row->argument].installed ? "INSTALL" : launcher.screen == _screen_play ? "PLAY" :
 		launcher.screen == _screen_logs && row && row->action == _action_send_logs ? "SEND" :
-		row && row->action == _action_open_path ? "OPEN" : row && row->cycles ? "CHANGE" : "SELECT",
+		row && row->action == _action_open_path ? "OPEN" : row && row->action == _action_steamgriddb_key ? "PASTE" :
+		row && row->cycles ? "CHANGE" : "SELECT",
 		row && row->action != _action_none, _button_a);
 	prompt_add(UI_BUTTON_B, "BACK", 1, _button_b);
 	if (launcher.screen == _screen_play && row && row->action == _action_play_mode &&
@@ -2487,6 +4586,12 @@ static void draw_prompts(void)
 	{
 		prompt_add(UI_BUTTON_X, "MAKE DEFAULT", 1, _button_x);
 	}
+	if (launcher.screen == _screen_play && shelf_shown())
+		prompt_add(UI_BUTTON_Y, shelf_can_fetch(row) ? "GET ART" : "BANNERS FOLDER", 1, _button_y);
+#ifdef HALO_GAME_BROWSER
+	if (launcher.screen == _screen_settings && row && row->action == _action_steamgriddb_key && shelf_key())
+		prompt_add(UI_BUTTON_Y, "FORGET", 1, _button_y);
+#endif
 	if ((launcher.screen == _screen_settings || launcher.screen == _screen_setting_keys) && row)
 	{
 		if (row->setting || (row->key[0] && row->action == _action_setting_key))
@@ -2603,6 +4708,9 @@ static void draw(void)
 	float width = layout_width();
 
 	launcher.target_count = 0;
+#ifdef HALO_GAME_BROWSER
+	shelf_fetch_poll();
+#endif
 	ui_style_clock((unsigned int)SDL_GetTicks());
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
 	build_rows();
@@ -2613,7 +4721,10 @@ static void draw(void)
 	else
 	{
 		draw_sections();
-		draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		if (launcher.screen == _screen_play && shelf_shown())
+			draw_shelf(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
+		else
+			draw_panel(launcher.left + width * 0.343f, 93.0f, launcher.right - width * 0.078f, 393.0f);
 	}
 	draw_prompts();
 	draw_dialog();
@@ -2665,6 +4776,246 @@ static void message(const char *title, unsigned int color, const char *text)
 	launcher.dialog_row_count = 0;
 }
 
+/* ---------- the shelf's art: the banners folder, and SteamGridDB's */
+
+static void shelf_open_banners(int mode)
+{
+	char path[PATH_SIZE + 16];
+
+	snprintf(path, sizeof(path), "%s/banners", launcher.root);
+	open_folder(path);
+	launcher.shelf_art_stale = 1;
+	if (!launcher.status[0] && mode >= 0 && mode < launcher.mode_count)
+		set_status(COLOR_WHITE, "Banners go in this folder as %s.png or .jpg, and %s_hero.png for the wide one.",
+			launcher.modes[mode].id, launcher.modes[mode].id);
+}
+
+#ifdef HALO_GAME_BROWSER
+
+/* the player's SteamGridDB key, in the save folder (readable by them
+alone), read once; NULL if they have none */
+static char shelf_key_text[72];
+static int shelf_key_read;
+static SDL_AtomicInt shelf_fetch_state;
+static struct shelf_fetch shelf_fetching;
+
+static void shelf_key_path(char *path, size_t size)
+{
+	snprintf(path, size, "%s/steamgriddb_key", platform_save_root());
+}
+
+static const char *shelf_key(void)
+{
+	if (!shelf_key_read)
+	{
+		char path[PATH_SIZE + 32], text[128];
+		FILE *file;
+		size_t length = 0;
+
+		shelf_key_read = 1;
+		shelf_key_path(path, sizeof(path));
+		file = fopen(path, "rb");
+		if (file)
+		{
+			length = fread(text, 1, sizeof(text) - 1, file);
+			fclose(file);
+		}
+		text[length] = '\0';
+		if (!shelf_fetch_key_take(text, shelf_key_text, sizeof(shelf_key_text)))
+			shelf_key_text[0] = '\0';
+		memset(text, 0, sizeof(text));
+	}
+	return shelf_key_text[0] ? shelf_key_text : NULL;
+}
+
+/* SETTINGS' row of it: shown by its last four letters alone */
+static void shelf_key_row(void)
+{
+	const char *key = shelf_key();
+	struct row *row = row_add(_action_steamgriddb_key, "STEAMGRIDDB KEY");
+
+	if (key)
+	{
+		snprintf(row->value, sizeof(row->value), "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2%s",
+			key + strlen(key) - 4);
+	}
+	else
+	{
+		snprintf(row->value, sizeof(row->value), "Not set");
+		row->value_color = COLOR_GREY;
+	}
+	snprintf(row->help, sizeof(row->help), "Your own key, for GET ART on the shelf: make one in your SteamGridDB "
+		"preferences, copy it, then paste it here. It stays on this computer and goes only to SteamGridDB.");
+}
+
+static void shelf_key_paste(void)
+{
+	char *clipboard = SDL_GetClipboardText();
+	char key[72], path[PATH_SIZE + 32];
+
+	if (!clipboard || !shelf_fetch_key_take(clipboard, key, sizeof(key)))
+	{
+		if (clipboard)
+		{
+			memset(clipboard, 0, strlen(clipboard));
+			SDL_free(clipboard);
+		}
+		set_status(COLOR_AMBER, "Copy your key from your SteamGridDB preferences first.");
+		return;
+	}
+	memset(clipboard, 0, strlen(clipboard));
+	SDL_free(clipboard);
+	shelf_key_path(path, sizeof(path));
+	if (!posix_browser_replace_key(path, (const unsigned char *)key, (int)strlen(key)))
+	{
+		memset(key, 0, sizeof(key));
+		platform_log("launcher: the SteamGridDB key couldn't be saved");
+		set_status(COLOR_AMBER, "We couldn't save your key.");
+		return;
+	}
+	snprintf(shelf_key_text, sizeof(shelf_key_text), "%s", key);
+	shelf_key_read = 1;
+	memset(key, 0, sizeof(key));
+	platform_log("launcher: a SteamGridDB key was saved");
+	set_status(COLOR_GREEN, "Your key is saved. GET ART is on the shelf.");
+}
+
+static void shelf_key_forget(void)
+{
+	char path[PATH_SIZE + 32];
+
+	shelf_key_path(path, sizeof(path));
+	remove(path);
+	memset(shelf_key_text, 0, sizeof(shelf_key_text));
+	shelf_key_read = 1;
+	platform_log("launcher: the SteamGridDB key was forgotten");
+	set_status(COLOR_GREEN, "Your key is gone from this computer.");
+}
+
+static int shelf_fetch_thread(void *argument)
+{
+	shelf_fetch_run(argument);
+	SDL_SetAtomicInt(&shelf_fetch_state, 2);
+	return 0;
+}
+
+static void shelf_fetch_start(int mode)
+{
+	const char *key = shelf_key(), *api = getenv("HALO_STEAMGRIDDB_API");
+	SDL_Thread *thread;
+
+	if (mode < 0 || mode >= launcher.mode_count || !key || !shelf_fetch_game(launcher.modes[mode].id))
+		return;
+	if (SDL_GetAtomicInt(&shelf_fetch_state))
+	{
+		set_status(COLOR_WHITE, "Getting art\xE2\x80\xA6");
+		return;
+	}
+	memset(&shelf_fetching, 0, sizeof(shelf_fetching));
+	/* (a test's stand-in for SteamGridDB, on this computer, or over HTTPS) */
+	if (api && (!strncmp(api, "https://", 8) || !strncmp(api, "http://127.0.0.1:", 17) ||
+		!strncmp(api, "http://localhost:", 17)))
+	{
+		snprintf(shelf_fetching.api, sizeof(shelf_fetching.api), "%s", api);
+	}
+	else
+		snprintf(shelf_fetching.api, sizeof(shelf_fetching.api), "%s", SHELF_FETCH_API);
+	snprintf(shelf_fetching.key, sizeof(shelf_fetching.key), "%s", key);
+	snprintf(shelf_fetching.folder, sizeof(shelf_fetching.folder), "%s/banners", launcher.root);
+	snprintf(shelf_fetching.id, sizeof(shelf_fetching.id), "%s", launcher.modes[mode].id);
+	shelf_fetching.game = shelf_fetch_game(launcher.modes[mode].id);
+	make_directories(shelf_fetching.folder);
+	SDL_SetAtomicInt(&shelf_fetch_state, 1);
+	thread = SDL_CreateThread(shelf_fetch_thread, "steamgriddb", &shelf_fetching);
+	if (!thread)
+	{
+		memset(shelf_fetching.key, 0, sizeof(shelf_fetching.key));
+		SDL_SetAtomicInt(&shelf_fetch_state, 0);
+		set_status(COLOR_AMBER, "We couldn't get the art.");
+		return;
+	}
+	SDL_DetachThread(thread);
+	platform_log("launcher: getting SteamGridDB art for %s", shelf_fetching.id);
+	set_status(COLOR_WHITE, "Getting art\xE2\x80\xA6");
+}
+
+/* a fetch done: what it came to, in the status line */
+static void shelf_fetch_poll(void)
+{
+	struct shelf_fetch *fetch = &shelf_fetching;
+
+	if (SDL_GetAtomicInt(&shelf_fetch_state) != 2)
+		return;
+	SDL_SetAtomicInt(&shelf_fetch_state, 0);
+	switch (fetch->result)
+	{
+	case SHELF_FETCH_SAVED:
+		platform_log("launcher: SteamGridDB art for %s: saved %s%s%s%s%s", fetch->id, fetch->saved[0] ? "the banner" : "",
+			fetch->saved[0] && fetch->saved[1] ? " and " : "", fetch->saved[1] ? "the hero" : "",
+			fetch->why[0] ? "; " : "", fetch->why);
+		shelf_art_again();
+		set_status(COLOR_GREEN, "Art saved.");
+		break;
+	case SHELF_FETCH_KEPT:
+		platform_log("launcher: SteamGridDB art for %s: the player's own pictures kept", fetch->id);
+		set_status(COLOR_WHITE, "You have banners of your own for this. They're kept.");
+		break;
+	case SHELF_FETCH_NONE:
+		platform_log("launcher: SteamGridDB art for %s: none found", fetch->id);
+		set_status(COLOR_AMBER, "No art found.");
+		break;
+	case SHELF_FETCH_KEY_REFUSED:
+		platform_log("launcher: SteamGridDB art for %s: the key was not accepted", fetch->id);
+		set_status(COLOR_AMBER, "Key not accepted.");
+		break;
+	default:
+		platform_log("launcher: SteamGridDB art for %s: failed: %s", fetch->id, fetch->why);
+		set_status(COLOR_AMBER, "We couldn't get the art.");
+		break;
+	}
+}
+
+static int shelf_can_fetch(const struct row *row)
+{
+	return row && row->argument >= 0 && row->argument < launcher.mode_count && shelf_key() &&
+		shelf_fetch_game(launcher.modes[row->argument].id);
+}
+
+/* the shelf's Y with a key: GET ART, or the banners folder */
+static void shelf_art_question(int mode)
+{
+	launcher.dialog = _dialog_art;
+	launcher.dialog_selected = 0;
+	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "ART FOR %s", launcher.modes[mode].title);
+	upper(launcher.dialog_title);
+	snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
+		"Banners made by SteamGridDB's community, saved on this computer. Your own pictures are kept.");
+	launcher.dialog_text_color = COLOR_WHITE;
+	launcher.dialog_row_count = 2;
+	memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
+	launcher.dialog_rows[0].action = _action_get_art;
+	launcher.dialog_rows[0].argument = mode;
+	snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "GET ART FROM STEAMGRIDDB");
+	launcher.dialog_rows[1].action = _action_open_banners;
+	launcher.dialog_rows[1].argument = mode;
+	snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "OPEN BANNERS FOLDER");
+}
+
+#else
+
+static int shelf_can_fetch(const struct row *row)
+{
+	(void)row;
+	return 0;
+}
+
+static void shelf_art_question(int mode)
+{
+	(void)mode;
+}
+
+#endif
+
 /* the welcome done: Home (PLAY), the maps ready */
 static void go_home(void)
 {
@@ -2673,6 +5024,7 @@ static void go_home(void)
 	launcher.in_panel = 1;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 }
 
 static void make_folders(void)
@@ -2685,8 +5037,8 @@ static void make_folders(void)
 	{
 		{ "maps", "Put the Xbox maps here: the files in the maps folder of your Halo disc, with ui.map.\n" },
 		{ "maps_ce", "Put Custom Edition maps here, with Custom Edition's bitmaps.map, sounds.map and loc.map.\n" },
-		{ "maps_pc", "Put the maps from your Halo PC disc here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce.\n" },
-		{ "maps_md", "Put HaloMD maps here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce.\n" },
+		{ "maps_pc", "Put the maps from your Halo PC disc here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE ".\n" },
+		{ "maps_md", "Put HaloMD maps here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE ".\n" },
 	};
 	size_t index;
 
@@ -2752,7 +5104,7 @@ static void choose(int purpose)
 	static const SDL_DialogFileFilter spv3_filters[] =
 	{
 		{ "SPV3's release", "zip" },
-		{ "SPV3's manifest (in its data folder)", "bin" },
+		{ "SPV3's manifest", "bin" },
 		{ "All files", "*" },
 	};
 
@@ -2760,7 +5112,7 @@ static void choose(int purpose)
 	never show, and the screen would wait for it) */
 	if (updater_gamescope())
 	{
-		set_status(COLOR_AMBER, "Do this in Desktop Mode. Game Mode can't show the file picker.");
+		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
 	}
 	launcher.chooser_generation++;
@@ -2768,6 +5120,15 @@ static void choose(int purpose)
 	launcher.chooser_purpose = purpose;
 	launcher.dialog = _dialog_picking;
 	launcher.status[0] = '\0';
+	if (purpose == _action_add_shadowrun)
+	{
+		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK YOUR FOLDER");
+		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
+			"Pick a Shadowrun maps folder (2004, 2005 or R6).");
+		if (!launcher.script[0])
+			SDL_ShowOpenFolderDialog(chosen, current_chooser(), platform_sdl_window(), launcher.root, false);
+		return;
+	}
 	if (purpose == _action_pick_folder)
 	{
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK YOUR FOLDER");
@@ -2791,12 +5152,27 @@ static void choose(int purpose)
 	}
 }
 
+/* a path's last part taken off (the folder above it), if it has one before
+it */
+static void path_up(char *path)
+{
+	char *slash = strrchr(path, '/');
+	char *backslash = strrchr(path, '\\');
+
+	if (backslash && (!slash || backslash > slash))
+		slash = backslash;
+	if (slash && slash != path)
+		*slash = '\0';
+}
+
 /* "I already have a maps folder": the folder picked, or the one above it
-when the player picked the maps folder itself */
+when the player picked the maps folder itself (assets_halo/maps, or maps as
+before 0.9.3), or assets_halo */
 static void folder_picked(const char *picked)
 {
-	char root[PATH_SIZE], maps[PATH_SIZE + 8], on_disk[256], ui[PATH_SIZE + 300];
-	long version;
+	char root[PATH_SIZE], maps[PATH_SIZE + 80], on_disk[256], ui[PATH_SIZE + 300];
+	int map_family;
+	size_t length;
 
 	snprintf(root, sizeof(root), "%s", picked);
 	while (strlen(root) > 1 && (root[strlen(root) - 1] == '/' || root[strlen(root) - 1] == '\\'))
@@ -2804,32 +5180,32 @@ static void folder_picked(const char *picked)
 	if (posix_find_entry_case_insensitive(root, "ui.map", on_disk, sizeof(on_disk)) &&
 		!posix_find_entry_case_insensitive(root, "maps", on_disk, sizeof(on_disk)))
 	{
-		char *slash = strrchr(root, '/');
-		char *backslash = strrchr(root, '\\');
-
-		if (backslash && (!slash || backslash > slash))
-			slash = backslash;
-		if (slash && slash != root)
-			*slash = '\0';
+		path_up(root);
 	}
-	if (!posix_find_entry_case_insensitive(root, "maps", on_disk, sizeof(on_disk)))
+	length = strlen(root);
+	if (length > strlen(GAME_ASSETS_HALO) && (root[length - strlen(GAME_ASSETS_HALO) - 1] == '/' ||
+		root[length - strlen(GAME_ASSETS_HALO) - 1] == '\\') &&
+		!SDL_strcasecmp(root + length - strlen(GAME_ASSETS_HALO), GAME_ASSETS_HALO))
+	{
+		path_up(root);
+	}
+	if (!platform_assets_folder(root, "maps", maps, sizeof(maps)))
 	{
 		message("NO MAPS THERE", COLOR_WHITE, "That folder has no maps folder. Pick the folder that holds maps.");
 		return;
 	}
-	snprintf(maps, sizeof(maps), "%s/%s", root, on_disk);
 	if (!posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
 	{
 		message("NO MAPS THERE", COLOR_WHITE, "That maps folder has no ui.map. Pick the one with your Xbox maps.");
 		return;
 	}
 	snprintf(ui, sizeof(ui), "%s/%s", maps, on_disk);
-	version = map_version(ui);
-	if (version != MAP_VERSION_XBOX)
+	map_version(ui, &map_family);
+	if (map_family != CONTENT_MAP_FAMILY_XBOX)
 	{
-		message("NOT THE XBOX MAPS", COLOR_WHITE, version == MAP_VERSION_HALO_PC ||
-			version == MAP_VERSION_CUSTOM_EDITION ? "Those are Halo PC maps. Chupathingy needs the Xbox maps." :
-			version == MAP_VERSION_MCC ? MCC_FILES_PICKED :
+		message("NOT THE XBOX MAPS", COLOR_WHITE, content_map_family_is_halo_pc(map_family) ?
+			"Those are Halo PC maps. Chupathingy needs the Xbox maps." :
+			map_family == CONTENT_MAP_FAMILY_MCC ? MCC_FILES_PICKED :
 			"That ui.map isn't one we can read. Pick the folder with your Xbox maps.");
 		return;
 	}
@@ -2884,20 +5260,53 @@ static void import_file(const char *path)
 	}
 	platform_log("launcher: importing maps (%s)", kind == PLATFORM_IMPORT_XBOX_DISC ? "Xbox disc image" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "Halo PC CD image" : kind == PLATFORM_IMPORT_SPV3 ? "SPV3's release" :
-		"Custom Edition installer");
+		kind == PLATFORM_IMPORT_HALO2_DISC ? "Halo 2 disc image" : kind == PLATFORM_IMPORT_HALO3_DISC ?
+		"Halo 3 disc image" : "Custom Edition installer");
 	launcher.import_kind = kind;
+	snprintf(launcher.import_path, sizeof(launcher.import_path), "%s", path);
 	launcher.import_file[0] = '\0';
 	launcher.import_done = launcher.import_total = 0;
 	launcher.dialog = _dialog_import;
 	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "%s",
 		kind == PLATFORM_IMPORT_XBOX_DISC ? "COPYING YOUR XBOX MAPS" :
 		kind == PLATFORM_IMPORT_HALO_PC_DISC ? "COPYING YOUR HALO PC MAPS" :
-		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : "COPYING THE CE MAPS");
+		kind == PLATFORM_IMPORT_SPV3 ? "INSTALLING SPV3" : kind == PLATFORM_IMPORT_HALO2_DISC ?
+		"COPYING YOUR HALO 2 MAPS" : kind == PLATFORM_IMPORT_HALO3_DISC ? "COPYING YOUR HALO 3 MAPS" :
+		"COPYING THE CE MAPS");
+}
+
+/* SPV3's install found files in its folder that aren't the release's own
+(another version's the player copied in, or changed ones) and kept them:
+the question before any is written over */
+static void spv3_replace_question(int kept, const char *names)
+{
+	launcher.dialog = _dialog_spv3_replace;
+	/* (KEEP first: nothing is lost by Enter) */
+	launcher.dialog_selected = 0;
+	snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), kept == 1 ? "REPLACE THIS FILE?" :
+		"REPLACE THESE FILES?");
+	snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), kept == 1 ?
+		"%s isn't SPV3 %s's. It was kept as it is." : "%s aren't SPV3 %s's. They were kept as they are.", names,
+		spv3_installer_release_name());
+	launcher.dialog_text_color = COLOR_WHITE;
+	launcher.dialog_row_count = 2;
+	memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
+	launcher.dialog_rows[0].action = _action_spv3_keep_files;
+	snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), kept == 1 ? "KEEP IT" : "KEEP THEM");
+	launcher.dialog_rows[1].action = _action_spv3_replace_files;
+	snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "REPLACE WITH SPV3 %s",
+		spv3_installer_release_name());
 }
 
 static void import_finished(int succeeded, const char *error)
 {
 	launcher.dialog = _dialog_none;
+	/* (Halo 2's and Halo 3's picks look for their files again) */
+	if (succeeded && (launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC ||
+		launcher.import_kind == PLATFORM_IMPORT_HALO3_DISC))
+	{
+		halo2_files_forget();
+	}
 	scan();
 	if (!succeeded)
 	{
@@ -2919,17 +5328,41 @@ static void import_finished(int succeeded, const char *error)
 		}
 		return;
 	}
+	if (launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC || launcher.import_kind == PLATFORM_IMPORT_HALO3_DISC)
+	{
+		set_status(COLOR_GREEN, launcher.import_kind == PLATFORM_IMPORT_HALO2_DISC ?
+			"The Halo 2 maps are in " HALO2_FILES_FOLDER_XBOX "." : "The Halo 3 maps are in " HALO3_FILES_FOLDER_XBOX360 ".");
+		/* (the game starts without Halo's maps for these: the pick says
+		what it needs of them, xbox_files.c's has_halo2_files) */
+		if (launcher.screen == _screen_welcome)
+		{
+			char status[sizeof(launcher.status)];
+
+			snprintf(status, sizeof(status), "%s", launcher.status);
+			go_home();
+			set_status(COLOR_GREEN, "%s", status);
+		}
+		return;
+	}
 	if (launcher.import_kind == PLATFORM_IMPORT_SPV3)
 	{
+		char names[200];
+		int kept = spv3_installer_kept(names, sizeof(names));
+
 		set_status(COLOR_GREEN, "SPV3 is in. Pick it in Play.");
+		if (kept)
+		{
+			platform_log("launcher: SPV3's install kept %d files that aren't its release's; asking", kept);
+			spv3_replace_question(kept, names);
+		}
 		return;
 	}
 	if (!launcher.import_done)
 		set_status(COLOR_GREEN, "You had these maps already.");
 	else if (launcher.import_kind == PLATFORM_IMPORT_HALO_PC_DISC)
-		set_status(COLOR_GREEN, "The Halo PC maps are in maps_pc.");
+		set_status(COLOR_GREEN, "The Halo PC maps are in " GAME_ASSETS_SHOWN_PC ".");
 	else
-		set_status(COLOR_GREEN, "The Custom Edition maps are in maps_ce.");
+		set_status(COLOR_GREEN, "The Custom Edition maps are in " GAME_ASSETS_SHOWN_CE ".");
 	if (launcher.screen == _screen_welcome && !xbox_maps_ready())
 	{
 		size_t length = strlen(launcher.status);
@@ -2971,14 +5404,17 @@ static void send_logs(int with_settings)
 static void upload_finished(int state)
 {
 	char error[256];
+	int stale;
 
 	log_send_poll(launcher.sent_code, (int)sizeof(launcher.sent_code), error, (int)sizeof(error));
+	stale = log_send_stale();
 	log_send_forget();
 	if (state == LOG_SEND_SENT)
 	{
 		launcher.dialog = _dialog_sent;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SENT");
-		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.");
+		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.%s",
+			stale ? " " LOG_SEND_STALE_TEXT : "");
 		return;
 	}
 	message("THAT DIDN'T SEND", COLOR_WHITE, error);
@@ -2993,6 +5429,7 @@ static void enter_screen(int screen)
 	launcher.screen = screen;
 	launcher.selected = 0;
 	launcher.scroll = 0;
+	launcher.shelf_placed = 0;
 	launcher.status[0] = '\0';
 }
 
@@ -3017,16 +5454,29 @@ static int executable_path(char *path, size_t size)
 }
 
 /* this screen starts the game again for a setting that needs it (#1665):
-a bgfx Vulkan start it closes that way isn't taken for one that didn't get
-going. Only these restarts clear it: Quit, Welcome's QUIT (B, Escape) and
-the window closed leave the note, since a Vulkan window that never shows a
-picture is left those ways too, and its next start must still go to OpenGL
-(#1046) */
+a bgfx start it closes that way isn't taken for one that didn't get going.
+Quit, Welcome's QUIT (B, Escape) and the window closed clear it only when
+the player used this screen (closing_from_setup), since a window that never
+shows a picture is left those ways too, and its next start must still go
+without that backend (#1046) */
 static void closing_on_purpose(void)
 {
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 		xgpu_bgfx_start_note_clear();
+#endif
+}
+
+/* this screen closes the game (Quit, Welcome's QUIT, the window closed): a
+bgfx start the player could see and move through is not one that didn't
+get going, so its note goes once the screen drew steadily (game issue
+#2323: a tester who sent their logs and quit here was moved off Vulkan at
+the next start). One the player never used still leaves it (#1046) */
+static void closing_from_setup(void)
+{
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_setup_closing(launcher.used);
 #endif
 }
 
@@ -3061,6 +5511,63 @@ static int restart_with(const char *mode)
 	platform_log("launcher: started again for the settings that need it");
 	return 1;
 }
+
+#if defined(HALO_BGFX_DEFAULT) && defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+#define SPV3_RENDERER_ENVIRONMENT "HALO_SPV3_RENDERER_PREFERRED"
+
+/* whether a run in a mode (game.pack_menus) starts again on the build's
+bgfx renderer: SPV3 mode, drawing with OpenGL, when the player never chose a
+renderer (chosen: config.toml or HALO_RENDERER names one) and it wasn't
+tried already this run (tried). OpenGL draws SPV3's post-processing but not
+OpenSauce's shader extensions (model normal and specular maps) or
+directional lightmaps, which the bgfx renderers alone draw (d3d8_gl.c) */
+static int spv3_renderer_preferred(const char *mode, const char *renderer, int chosen, int tried)
+{
+	return mode && renderer && !SDL_strcasecmp(mode, "spv3") && !strcmp(renderer, "gl") && !chosen && !tried;
+}
+
+/* SPV3 mode prefers bgfx, for this run alone: 1 when the game was started
+again for it (the caller exits). A config.toml from before 0.9.3 whose
+renderer follows the default still draws with OpenGL until the new defaults
+are answered (config_find_new_defaults), which a run that can't ask never
+is (Steam Deck's Game Mode). Such a run in SPV3 mode starts again with
+HALO_RENDERER at the build's default, as an environment variable sets any
+setting for a run: config.toml is not changed, and a renderer the player
+chose is kept (OpenGL then, with a line in the log saying what it leaves
+out). If bgfx can't start, the game draws with OpenGL as ever and doesn't
+try again */
+static int spv3_renderer_preference(void)
+{
+	const char *mode = config_string("game.pack_menus");
+	const char *renderer = config_string("display.renderer");
+	int chosen = config_chosen("display.renderer");
+	char preferred[32] = "";
+
+	if (!mode || SDL_strcasecmp(mode, "spv3") || strcmp(renderer, "gl"))
+		return 0;
+	config_default("display.renderer", preferred, sizeof(preferred));
+	if (spv3_renderer_preferred(mode, renderer, chosen, getenv(SPV3_RENDERER_ENVIRONMENT) != NULL) && preferred[0] &&
+		strcmp(preferred, "gl"))
+	{
+		platform_log("launcher: SPV3 mode prefers the %s renderer, and none was chosen: starting again with it for "
+			"this run (config.toml is not changed)", preferred);
+		SDL_setenv_unsafe("HALO_RENDERER", preferred, 1);
+		SDL_setenv_unsafe(SPV3_RENDERER_ENVIRONMENT, "1", 1);
+		if (restart_with("spv3"))
+			return 1;
+		SDL_unsetenv_unsafe("HALO_RENDERER");
+	}
+	platform_log("launcher: SPV3 mode on OpenGL%s: OpenSauce's shader extensions (model normal and specular maps) "
+		"and directional lightmaps are not drawn; the %s renderer draws them", chosen ? ", the renderer chosen" : "",
+		preferred[0] && strcmp(preferred, "gl") ? preferred : "bgfx");
+	return 0;
+}
+#else
+static int spv3_renderer_preference(void)
+{
+	return 0;
+}
+#endif
 
 static void command_line(int *setup, int *play, char *mode, size_t mode_size, int *joining);
 
@@ -3097,6 +5604,7 @@ int launcher_restart_to_setup(void)
 	if (update_start_in_place_with(path, "--setup"))
 	{
 		platform_log("launcher: SETUP: starting again on the setup screen in this same process");
+		platform_release_window();
 		exit(EXIT_SUCCESS);
 	}
 #endif
@@ -3106,26 +5614,122 @@ int launcher_restart_to_setup(void)
 		return 0;
 	}
 	platform_log("launcher: SETUP: starting again on the setup screen");
+	platform_release_window();
 	exit(EXIT_SUCCESS);
 	return 1;
 }
 
+/* ---------- another title's game picked in a game list
+
+A game of another title this copy can play (Project Ark's Halo 2, with the
+player's Halo 2 files here: titles.h) is joined by starting the game again
+in that title's mode, which joins it once its menus are up: by its invite
+(HALO_TITLE_JOIN, p2p.c) or its address (HALO_CONNECT, direct_join.c). The
+mode this copy played goes with it (HALO_TITLE_RETURN), and once the player
+is back at the menus from that game, the game starts again in it
+(launcher_title_return). Its mode can't change in a running copy: the
+memory it lays out at start is the mode's. */
+static void title_restart(const char *mode)
+{
+	char path[PATH_SIZE], argument[64];
+
+	if (!executable_path(path, sizeof(path)))
+	{
+		platform_log("launcher: could not find the game's executable to start it again");
+		return;
+	}
+	closing_on_purpose();
+	snprintf(argument, sizeof(argument), "--mode=%s", mode[0] ? mode : "vanilla");
+#ifdef __linux__
+	if (update_start_in_place_with(path, argument))
+	{
+		platform_release_window();
+		exit(EXIT_SUCCESS);
+	}
+#endif
+	if (!update_launch_with(path, argument))
+	{
+		platform_log("launcher: could not start again in %s", argument + 7);
+		return;
+	}
+	platform_release_window();
+	exit(EXIT_SUCCESS);
+}
+
+int launcher_switch_title(const char *mode, const char *link, const char *address)
+{
+	const char *current = config_string("game.pack_menus");
+
+	if (!mode || !mode[0] || (!(link && link[0]) && !(address && address[0])))
+		return 0;
+	/* (the mode to come back to, once; a copy already switched keeps its
+	own) */
+	if (!getenv("HALO_TITLE_RETURN"))
+		setenv("HALO_TITLE_RETURN", current && current[0] ? current : "vanilla", 1);
+	setenv("HALO_PACK_MENUS", mode, 1);
+	if (link && link[0])
+		setenv("HALO_TITLE_JOIN", link, 1);
+	else
+		unsetenv("HALO_TITLE_JOIN");
+	if (address && address[0])
+		setenv("HALO_CONNECT", address, 1);
+	else
+		unsetenv("HALO_CONNECT");
+	platform_log("launcher: a game of another title: starting again in %s to join it", mode);
+	title_restart(mode);
+	return 0;
+}
+
+int launcher_title_switched(void)
+{
+	const char *back = getenv("HALO_TITLE_RETURN");
+
+	return back && back[0];
+}
+
+void launcher_title_return(void)
+{
+	char mode[64];
+	const char *back = getenv("HALO_TITLE_RETURN");
+
+	if (!back || !back[0])
+		return;
+	snprintf(mode, sizeof(mode), "%s", back);
+	unsetenv("HALO_TITLE_RETURN");
+	/* (the copy started again knows it came back: an automated test's
+	browse:join picks no game again) */
+	setenv("HALO_TITLE_RETURNED", "1", 1);
+	unsetenv("HALO_TITLE_JOIN");
+	unsetenv("HALO_CONNECT");
+	if (!strcmp(mode, "vanilla"))
+		unsetenv("HALO_PACK_MENUS");
+	else
+		setenv("HALO_PACK_MENUS", mode, 1);
+	platform_log("launcher: the other title's game is over: starting again in %s", mode);
+	title_restart(!strcmp(mode, "vanilla") ? "" : mode);
+}
+
 static void play(void)
 {
-	if (!xbox_maps_ready())
+	if (!mode_maps_ready(launcher.mode))
 	{
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		launcher.in_panel = 1;
 		launcher.selected = 0;
-		set_status(COLOR_AMBER, "Add your Xbox maps first.");
+		set_status(COLOR_AMBER, "%s", mode_maps_wanted(launcher.mode));
 		return;
 	}
 	platform_log("launcher: play");
+	if (shelf_shown())
+		shelf_played(launcher.mode);
 	mode_apply(launcher.mode, 1);
-	if (launcher.restart_needed && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
-		launcher.modes[launcher.mode].id : "vanilla"))
+	/* (SPV3 mode on bgfx when no renderer was chosen: spv3_renderer_preference) */
+	if (spv3_renderer_preference() ||
+		((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
+		launcher.modes[launcher.mode].id : "vanilla")))
 	{
+		platform_release_window();
 		exit(EXIT_SUCCESS);
 	}
 	launcher.done = 1;
@@ -3146,15 +5750,42 @@ static void act(const struct row *row)
 	case _action_play_mode:
 		if (!launcher.modes[row->argument].installed)
 		{
+			char shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+
 			launcher.section = _section_maps;
 			enter_screen(_screen_maps);
+#ifdef HALO_HALO2
+			const struct launcher_title *title = launcher_title_find(launcher.modes[row->argument].id);
+
+			if (title && !strcmp(title->set, HALO2_FILES_SET_MCC) &&
+				workshop_browser_title(steam_bridge_title_find(title->game_id), NULL, 0) != WORKSHOP_TITLE_OFF)
+				set_status(COLOR_AMBER, "Get %s from your MCC below, or put its maps folder's files in %s, beside "
+					GAME_ASSETS_HALO ".", title->game, title->set_folder);
+			else if (title && !strcmp(title->set, HALO2_FILES_SET_MCC))
+				set_status(COLOR_AMBER, "Install %s in MCC on Steam, or put its maps folder's files in %s, beside "
+					GAME_ASSETS_HALO ", then check again.", title->game, title->set_folder);
+			else if (title)
+				set_status(COLOR_AMBER, "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO ", then check again.",
+					title->files, title->set_folder);
+			else
+#endif
 			set_status(COLOR_AMBER, "Put the %s maps in %s, with its ui.map, then check again.",
-				launcher.modes[row->argument].title, launcher.modes[row->argument].folder);
+				launcher.modes[row->argument].title,
+				game_assets_shown(launcher.modes[row->argument].folder, shown, sizeof(shown)));
 			break;
 		}
 		launcher.mode = row->argument;
 		play();
 		break;
+#ifdef HALO_HALO2
+	case _action_get_title:
+		if (workshop_browser_title(row->argument, NULL, 0) == WORKSHOP_TITLE_LINK)
+			set_status(COLOR_AMBER, "Link Steam first: play, open the Guide, then SETTINGS > STEAM ACCOUNT > LINK.");
+		else if (workshop_browser_title_press(row->argument) &&
+			workshop_browser_title(row->argument, NULL, 0) == WORKSHOP_TITLE_GETTING)
+			set_status(COLOR_GREEN, "Getting %s's files from your MCC.", steam_bridge_title(row->argument)->name);
+		break;
+#endif
 	case _action_family:
 		launcher.family = row->argument;
 		launcher.maps_row = launcher.selected;
@@ -3175,6 +5806,7 @@ static void act(const struct row *row)
 	case _action_add_halo_pc:
 	case _action_add_spv3:
 	case _action_pick_folder:
+	case _action_add_shadowrun:
 		choose(row->action);
 		break;
 	case _action_make_folders:
@@ -3194,30 +5826,47 @@ static void act(const struct row *row)
 
 		family_scan(&launcher.families[launcher.family], 0);
 		family_check_text(&launcher.families[launcher.family], text, sizeof(text), &color);
-		set_status(color, "Checked: %s.", text);
+		/* (Halo 2's or Halo 3's maps: which mode plays them) */
+		if (launcher.families[launcher.family].other_game && !launcher.families[launcher.family].broken)
+		{
+			char words[96];
+
+			family_other_game_words(&launcher.families[launcher.family], words, sizeof(words), 0);
+			set_status(color, "Checked: %s.", words);
+		}
+		else
+			set_status(color, "Checked: %s.", text);
 		break;
 	}
-	case _action_downloads:
-		break;
 	case _action_send_logs:
 		launcher.dialog = _dialog_send_ask;
 		launcher.dialog_selected = 1;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SEND MY LOGS");
 		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
-			"Send your logs to the Chupathingy team? Your computer's account name and network addresses are removed. "
-			"Send your settings too?");
+			"Send your logs to the Chupathingy team? Your account name and network addresses are removed.");
 		launcher.dialog_text_color = COLOR_WHITE;
 		launcher.dialog_row_count = 2;
 		memset(launcher.dialog_rows, 0, sizeof(launcher.dialog_rows));
 		launcher.dialog_rows[0].action = _action_send_with_settings;
-		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "YES, WITH CONFIG.TOML");
+		snprintf(launcher.dialog_rows[0].label, sizeof(launcher.dialog_rows[0].label), "LOGS AND SETTINGS");
 		launcher.dialog_rows[1].action = _action_send_without_settings;
-		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "NO, JUST THE LOGS");
+		snprintf(launcher.dialog_rows[1].label, sizeof(launcher.dialog_rows[1].label), "LOGS ONLY");
 		break;
 	case _action_open_logs:
 		logs_folder(path, sizeof(path));
 		open_folder(path);
 		break;
+	case _action_open_banners:
+		shelf_open_banners(row->argument);
+		break;
+#ifdef HALO_GAME_BROWSER
+	case _action_get_art:
+		shelf_fetch_start(row->argument);
+		break;
+	case _action_steamgriddb_key:
+		shelf_key_paste();
+		break;
+#endif
 	case _action_open_crashes:
 		logs_folder(path, sizeof(path));
 		strncat(path, "/crashes", sizeof(path) - strlen(path) - 1);
@@ -3269,6 +5918,23 @@ static void act(const struct row *row)
 		else
 			launcher.status[0] = '\0';
 		break;
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+	case _action_spv3_updates:
+	{
+		/* (SPV3's page when files have updates; else a look again) */
+		char page[512], folder[PATH_SIZE];
+		int count, state = spv3_updates_state(&count, NULL, 0, page, sizeof(page));
+
+		if (state == SPV3_UPDATES_DONE && count)
+		{
+			if (!SDL_OpenURL(page))
+				set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", page);
+		}
+		else if (spv3_folder(folder, sizeof(folder)))
+			spv3_updates_check(folder, 1);
+		break;
+	}
+#endif
 	case _action_discord:
 		if (!SDL_OpenURL(LAUNCHER_DISCORD_URL))
 			set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", LAUNCHER_DISCORD_URL);
@@ -3281,8 +5947,6 @@ static void act(const struct row *row)
 /* a row's value changed with left (-1) or right (+1) */
 static void cycle(const struct row *row, int step)
 {
-	static const char *const words[] = { "ask", "always", "never" };
-	const char *setting;
 	int index;
 
 	if (row->action == _action_start_mode)
@@ -3303,7 +5967,7 @@ static void cycle(const struct row *row, int step)
 		}
 		index = ((current + step) % count + count) % count;
 		if (choices[index] < 0)
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 		else
 		{
 			mode_make_default(choices[index]);
@@ -3319,28 +5983,21 @@ static void cycle(const struct row *row, int step)
 		settings_row_change(row->setting, step);
 		if (settings_row_restart(row->setting))
 			launcher.restart_needed = 1;
-		if (!strcmp(settings_row_key(row->setting), "display.particle_limit"))
+		/* (display.preset: port_config.c's config_presets_apply) */
+		if (!strcmp(settings_row_key(row->setting), "display.preset"))
 		{
 			char now[72];
 
 			settings_row_value(row->setting, now, sizeof(now));
-			if (!strcmp(now, "POTATO"))
+			if (!strcmp(now, "PERFORMANCE"))
 				set_status(COLOR_WHITE, "Lower shadows, particles and lights, no anti-aliasing, drawn at 640x480.");
+			else if (!strcmp(now, "XBOX"))
+				set_status(COLOR_WHITE, "The original Xbox's shadows, lighting, HUD and scoreboard.");
 		}
 		return;
 	}
 	if (row->action == _action_setting_key)
-	{
-		settings_key_change(row->key, step);
-		return;
-	}
-	if (row->action != _action_downloads)
-		return;
-	setting = config_string("network.map_downloads");
-	for (index = 0; index < 3 && strcmp(setting, words[index]); index++)
-		;
-	index = ((index % 3) + step + 3) % 3;
-	config_write("network.map_downloads", words[index]);
+		settings_all_change(row->key, step);
 }
 
 static void back(void)
@@ -3349,6 +6006,7 @@ static void back(void)
 	{
 	case _screen_welcome:
 		platform_log("launcher: quit from Welcome");
+		closing_from_setup();
 		exit(EXIT_SUCCESS);
 	case _screen_map_list:
 		launcher.screen = _screen_family;
@@ -3441,8 +6099,11 @@ static void dialog_input(int button)
 		}
 		return;
 	}
-	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question)
+	if (launcher.dialog != _dialog_send_ask && launcher.dialog != _dialog_mode_question &&
+		launcher.dialog != _dialog_spv3_replace && launcher.dialog != _dialog_art)
+	{
 		return;
+	}
 	switch (button)
 	{
 	case _button_up:
@@ -3463,9 +6124,21 @@ static void dialog_input(int button)
 		launcher.dialog = _dialog_none;
 		if (action == _action_ask_each_time)
 		{
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 			platform_log("launcher: the player picks a mode each time");
 		}
+		else if (action == _action_spv3_keep_files)
+			platform_log("launcher: the player keeps the files that aren't SPV3's release's");
+		else if (action == _action_spv3_replace_files)
+		{
+			/* (the install again from what was picked, this once writing
+			over them) */
+			platform_log("launcher: the player replaces the files that aren't SPV3's release's");
+			spv3_installer_replace_others(1);
+			import_file(launcher.import_path);
+		}
+		else if (action == _action_get_art || action == _action_open_banners)
+			act(&launcher.dialog_rows[launcher.dialog_selected]);
 		else if (action == _action_always_play)
 		{
 			mode_make_default(launcher.mode);
@@ -3481,12 +6154,53 @@ static void dialog_input(int button)
 	}
 }
 
+static void input_taken(int button);
+
+/* what the screen shows, before an input: used_check compares it after */
+struct used_state
+{
+	int screen, section, in_panel, selected, dialog;
+	unsigned long changes;
+};
+
+static void used_state_read(struct used_state *state)
+{
+	/* (padding included: used_check compares the whole struct) */
+	memset(state, 0, sizeof(*state));
+	state->screen = launcher.screen;
+	state->section = launcher.section;
+	state->in_panel = launcher.in_panel;
+	state->selected = launcher.selected;
+	state->dialog = launcher.dialog;
+	state->changes = config_changes();
+}
+
+static void used_check(const struct used_state *before)
+{
+	struct used_state after;
+
+	used_state_read(&after);
+	if (memcmp(before, &after, sizeof(after)) != 0)
+		launcher.used = 1;
+}
+
 static void input(int button)
 {
-	const struct row *row;
+	struct used_state before;
 
 	if (button == _button_none)
 		return;
+	used_state_read(&before);
+	input_taken(button);
+	/* (B, Escape and a right click only go back: what a player facing a
+	window with no picture presses to get out, #1046) */
+	if (button != _button_b)
+		used_check(&before);
+}
+
+static void input_taken(int button)
+{
+	const struct row *row;
 	if (launcher.dialog)
 	{
 		dialog_input(button);
@@ -3515,6 +6229,7 @@ static void input(int button)
 				if (button == _button_a)
 				{
 					platform_log("launcher: quit");
+					closing_from_setup();
 					exit(EXIT_SUCCESS);
 				}
 				break;
@@ -3555,6 +6270,27 @@ static void input(int button)
 		}
 		default:
 			break;
+		}
+		return;
+	}
+	/* (the shelf: its moves; A, B and X as Play's list has them) */
+	if (launcher.screen == _screen_play && shelf_shown() && launcher.row_count &&
+		(button == _button_up || button == _button_down || button == _button_left || button == _button_right))
+	{
+		int order[MAXIMUM_MODES];
+		int place = shelf_move(launcher.selected, launcher.row_count, shelf_modes(order),
+			button == _button_left ? -1 : button == _button_right ? 1 : 0,
+			button == _button_up ? -1 : button == _button_down ? 1 : 0);
+
+		if (place < 0)
+			launcher.in_panel = 0;
+		else if (place != launcher.selected)
+		{
+			launcher.selected = place;
+			launcher.status[0] = '\0';
+			/* (PLAY starts the title picked) */
+			if (launcher.modes[launcher.rows[place].argument].installed)
+				launcher.mode = launcher.rows[place].argument;
 		}
 		return;
 	}
@@ -3641,6 +6377,14 @@ static void input(int button)
 	case _button_y:
 		if (launcher.screen == _screen_welcome)
 			open_folder(launcher.root);
+		else if (launcher.screen == _screen_play && shelf_shown() && shelf_can_fetch(row))
+			shelf_art_question(row->argument);
+		else if (launcher.screen == _screen_play && shelf_shown())
+			shelf_open_banners(row ? row->argument : -1);
+#ifdef HALO_GAME_BROWSER
+		else if (launcher.screen == _screen_settings && row && row->action == _action_steamgriddb_key)
+			shelf_key_forget();
+#endif
 		else if (launcher.screen == _screen_maps && row && row->action == _action_family)
 		{
 			char path[PATH_SIZE];
@@ -3655,7 +6399,7 @@ static void input(int button)
 				launcher.restart_needed = 1;
 		}
 		else if (row && row->action == _action_setting_key)
-			config_reset(row->key);
+			settings_all_reset(row->key);
 		else if (row && row->action == _action_open_path && row->argument == _port_folder_data)
 			choose(_action_pick_folder);
 		break;
@@ -3699,21 +6443,33 @@ static const struct target *target_at(float x, float y)
 	return NULL;
 }
 
+static void point_at_layout(float layout_x, float layout_y, int click);
+
 static void point_at(float x, float y, int click)
 {
 	float layout_x, layout_y;
-	const struct target *target;
 
 	layout_point(x, y, &layout_x, &layout_y);
+	point_at_layout(layout_x, layout_y, click);
+}
+
+/* (a place of the layout, debug.launcher_test's click:<x>:<y> and point:<x>:<y>
+too) */
+static void point_at_layout(float layout_x, float layout_y, int click)
+{
+	const struct target *target;
+
 	target = target_at(layout_x, layout_y);
 	if (!target)
 		return;
 	switch (target->kind)
 	{
 	case _target_row:
-		if (launcher.screen != _screen_welcome && !launcher.in_panel)
-			launcher.in_panel = click;
-		if (target->index != launcher.selected && (launcher.in_panel || launcher.screen == _screen_welcome))
+		/* (the mouse over a row chooses it, as the menus' rows do, and goes
+		into the panel; a click is its A) */
+		if (launcher.screen != _screen_welcome)
+			launcher.in_panel = 1;
+		if (target->index != launcher.selected)
 		{
 			launcher.selected = target->index;
 			launcher.status[0] = '\0';
@@ -3746,6 +6502,37 @@ static void point_at(float x, float y, int click)
 	case _target_button:
 		if (click)
 			input(target->index);
+		break;
+	case _target_shelf_title:
+		/* (a click picks the title; on the one picked, plays it) */
+		if (!click)
+			break;
+		if (launcher.in_panel && target->index == launcher.selected)
+		{
+			input(_button_a);
+			break;
+		}
+		{
+			struct used_state before;
+
+			used_state_read(&before);
+			launcher.in_panel = 1;
+			launcher.selected = target->index;
+			launcher.status[0] = '\0';
+			if (target->index < launcher.row_count &&
+				launcher.modes[launcher.rows[target->index].argument].installed)
+			{
+				launcher.mode = launcher.rows[target->index].argument;
+			}
+			used_check(&before);
+		}
+		break;
+	case _target_shelf_play:
+		if (click)
+		{
+			launcher.in_panel = 1;
+			input(_button_a);
+		}
 		break;
 	}
 }
@@ -3803,7 +6590,15 @@ static void events(void)
 		{
 		case SDL_EVENT_QUIT:
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+			closing_from_setup();
 			platform_exit_window_closed();
+			break;
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+			if (launcher.shelf_art_stale)
+			{
+				launcher.shelf_art_stale = 0;
+				shelf_art_again();
+			}
 			break;
 		case SDL_EVENT_KEY_DOWN:
 		{
@@ -3863,7 +6658,13 @@ static void events(void)
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			platform_input_scheme_used(NULL);
 			if (event.button.button == SDL_BUTTON_LEFT)
+			{
+				struct used_state before;
+
+				used_state_read(&before);
 				point_at(event.button.x, event.button.y, 1);
+				used_check(&before);
+			}
 			else if (event.button.button == SDL_BUTTON_RIGHT)
 				input(_button_b);
 			break;
@@ -3891,6 +6692,155 @@ static void events(void)
 	}
 }
 
+/* ---------- the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c)
+
+Its three sets, each in a folder of its own in the data root's game folders:
+assets_shadowrun (the 2004 build), assets_shadowrun_2005 and
+assets_shadowrun_r6 (Halo Classic Hub's RNA Yard R6). The player picks a
+folder of their own copy; each .map in it (or in its maps folder) whose
+SHA-256 is one of the known files below is copied into its set's maps
+folder. Nothing else is read or changed, and no file of the game ships. */
+
+struct shadowrun_known_map
+{
+	const char *folder;
+	const char *file;
+	const char *sha256;
+};
+
+static const struct shadowrun_known_map shadowrun_known_maps[] =
+{
+	{ "assets_shadowrun", "ui.map", "d689ab699a887e2ca6f22f07c6cf26045b243ac03741543f6575dd9df01f4ab8" },
+	{ "assets_shadowrun", "beavercreek.map", "2508c2443e20acaa58e464552bd7d6c783455f46a9981dc700c8337aab68703c" },
+	{ "assets_shadowrun", "bloodgulch.map", "63e5e63ff77ad25bf0d35efeb6e88d0e34480b730f4f41cf4e213c16c605d574" },
+	{ "assets_shadowrun", "boardingaction.map", "da706466fab6caa7097f4403c9bc824bc83c5ac5ce5344f2dc9aed2ad3f2be1f" },
+	{ "assets_shadowrun", "carousel.map", "7f9da01964c7ddd0f77c1cc5d5db20ca30409bc60915ff0ffb805bbf21ef30bb" },
+	{ "assets_shadowrun", "chillout.map", "ef981768a3483a3e92e28800bf587ed05f70fa217c44d051e52ef5199235e050" },
+	{ "assets_shadowrun", "damnation.map", "08a986c5e50757c862c0a2530fd06d3e32f8358ecbcfbb44dfa14de70fdf6d88" },
+	{ "assets_shadowrun", "hangemhigh.map", "09a06b7232f6b1a4a1d29de8a64bfe251677547b8db8c85199703cac24a12396" },
+	{ "assets_shadowrun", "longest.map", "20159c6325a7081d83af2927930ccc8f4b41538b5a1a1c9cd1d667b5950382fb" },
+	{ "assets_shadowrun", "prisoner.map", "64e220975d8025c7b69ea601981c41521a5cf8718687c1359b337d09f48c9564" },
+	{ "assets_shadowrun", "putput.map", "1630515ea81cafad92594c857897827376706203a14ebb086fbda499c4f4b9d4" },
+	{ "assets_shadowrun", "ratrace.map", "9bb912b17821601254587802fb11379375ef1671b8ed69799a0ce11eef225a52" },
+	{ "assets_shadowrun", "sidewinder.map", "88f22bf0fa3ee1939d3644d1336563b23d2f57ceeac4507d4e4b14f95abed498" },
+	{ "assets_shadowrun", "sp2.map", "b7ada6ff6c1ee6bc3b968bad91f5dc5d07c632a6fb37fc40a41bf86536713544" },
+	{ "assets_shadowrun", "wizard.map", "ce111ae4aa7165c6fb98fae6bc4a54e9bc0d99033d109e5df1a0330281157e0c" },
+	{ "assets_shadowrun_2005", "ui.map", "5602023d0e50a8bc8e88ec22623d199584c2b813fd9f962cf096b282b98896a3" },
+	{ "assets_shadowrun_2005", "missionlet.map", "6a106a6cb7033d479862bbc2016a94866e45000c531b004bf1f0ac3ab93bff2a" },
+	{ "assets_shadowrun_r6", "ui.map", "1b24280add230ca9826fa1ba20489eb67cdf49cb2c563ab71a0c36872ced3deb" },
+	{ "assets_shadowrun_r6", "carousel.map", "0a3e1e032eae607dcd8339406ceab13dd79cc28c380fd63bbcb3f905acb56dfb" },
+	{ "assets_shadowrun_r6", "missionlet.map", "6a106a6cb7033d479862bbc2016a94866e45000c531b004bf1f0ac3ab93bff2a" },
+};
+
+/* a file's SHA-256 in hexadecimal; 0 when it can't be read */
+static int shadowrun_file_sha256(const char *path, char hex[CONTENT_SHA256_SIZE * 2 + 1])
+{
+	static unsigned char buffer[1 << 16];
+	struct content_sha256 context;
+	unsigned char digest[CONTENT_SHA256_SIZE];
+	SDL_IOStream *stream = SDL_IOFromFile(path, "rb");
+	size_t read, index;
+
+	if (!stream)
+		return 0;
+	content_sha256_begin(&context);
+	while ((read = SDL_ReadIO(stream, buffer, sizeof(buffer))) > 0)
+		content_sha256_add(&context, buffer, read);
+	SDL_CloseIO(stream);
+	content_sha256_end(&context, digest);
+	for (index = 0; index < CONTENT_SHA256_SIZE; index++)
+		snprintf(hex + index * 2, 3, "%02x", digest[index]);
+	return 1;
+}
+
+/* the maps of a picked folder (or of its maps folder) copied into their
+sets' folders: what was added, as the status says */
+static void shadowrun_maps_picked(const char *picked)
+{
+	char folder[PATH_SIZE], on_disk[256];
+	char **files;
+	int count = 0, index, added = 0, already = 0, unknown = 0, failed = 0;
+	int sets[3] = { 0, 0, 0 };
+	const char *set = NULL;
+
+	snprintf(folder, sizeof(folder), "%s", picked);
+	if (posix_find_entry_case_insensitive(picked, "maps", on_disk, sizeof(on_disk)))
+		snprintf(folder, sizeof(folder), "%s/%s", picked, on_disk);
+	files = SDL_GlobDirectory(folder, "*.map", SDL_GLOB_CASEINSENSITIVE, &count);
+	/* (the set is its ui.map's: a map two sets share, as 2005's
+	missionlet is R6's, goes only into the picked one's) */
+	if (posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		char source[PATH_SIZE + 256], hex[CONTENT_SHA256_SIZE * 2 + 1];
+		size_t known;
+
+		snprintf(source, sizeof(source), "%s/%s", folder, on_disk);
+		for (known = 0; shadowrun_file_sha256(source, hex) &&
+			known < sizeof(shadowrun_known_maps) / sizeof(shadowrun_known_maps[0]); known++)
+		{
+			if (!strcmp(shadowrun_known_maps[known].file, "ui.map") && !strcmp(shadowrun_known_maps[known].sha256, hex))
+			{
+				set = shadowrun_known_maps[known].folder;
+				break;
+			}
+		}
+	}
+	for (index = 0; files && index < count; index++)
+	{
+		char source[PATH_SIZE + 256], hex[CONTENT_SHA256_SIZE * 2 + 1];
+		size_t known;
+		int matched = 0;
+
+		snprintf(source, sizeof(source), "%s/%s", folder, files[index]);
+		if (!shadowrun_file_sha256(source, hex))
+		{
+			failed++;
+			continue;
+		}
+		for (known = 0; known < sizeof(shadowrun_known_maps) / sizeof(shadowrun_known_maps[0]); known++)
+		{
+			const struct shadowrun_known_map *map = &shadowrun_known_maps[known];
+			char maps[PATH_SIZE], target[PATH_SIZE + 64], existing[CONTENT_SHA256_SIZE * 2 + 1];
+
+			if (strcmp(map->sha256, hex) || SDL_strcasecmp(map->file, files[index]) || (set && strcmp(set, map->folder)))
+				continue;
+			matched = 1;
+			snprintf(maps, sizeof(maps), "%s/%s/maps", launcher.root, map->folder);
+			snprintf(target, sizeof(target), "%s/%s", maps, map->file);
+			if (shadowrun_file_sha256(target, existing) && !strcmp(existing, hex))
+			{
+				already++;
+				continue;
+			}
+			make_directories(maps);
+			if (SDL_CopyFile(source, target))
+			{
+				added++;
+				sets[!strcmp(map->folder, "assets_shadowrun") ? 0 : !strcmp(map->folder, "assets_shadowrun_2005") ? 1 : 2] = 1;
+			}
+			else
+				failed++;
+		}
+		if (!matched)
+			unknown++;
+	}
+	SDL_free(files);
+	platform_log("launcher: Shadowrun maps: %d added, %d already there, %d not known, %d failed", added, already,
+		unknown, failed);
+	if (failed)
+		message("SOME MAPS DIDN'T COPY", COLOR_WHITE, "Some maps couldn't be read or copied. Check the folder and try again.");
+	else if (!added && !already)
+		message("NO SHADOWRUN MAPS THERE", COLOR_WHITE,
+			"No map in that folder is one we know. Pick the maps folder of the 2004, 2005 or R6 build.");
+	else
+	{
+		scan();
+		set_status(COLOR_GREEN, "Added %d Shadowrun map%s%s%s%s.%s", added, added == 1 ? "" : "s",
+			sets[0] ? " (2004)" : "", sets[1] ? " (2005)" : "", sets[2] ? " (R6)" : "",
+			already ? " Some were there already." : "");
+	}
+}
+
 /* ---------- the dialogs' work */
 
 static void poll_work(void)
@@ -3904,6 +6854,8 @@ static void poll_work(void)
 			return;
 		if (launcher.chooser_purpose == _action_pick_folder)
 			folder_picked(chooser->path);
+		else if (launcher.chooser_purpose == _action_add_shadowrun)
+			shadowrun_maps_picked(chooser->path);
 		else
 			import_file(chooser->path);
 		return;
@@ -3936,7 +6888,9 @@ static void poll_work(void)
 showcase and for checking the layout at sizes (comma-separated steps: up,
 down, left, right, a, b, x, y, lb, rb; shot:<name> into
 debug.screenshot_directory; size:<width>x<height>; wait:<ms>; pick:<file>
-and folder:<folder>, the answer of the file dialog open; quit) */
+and folder:<folder>, the answer of the file dialog open; click:<x>:<y>
+and point:<x>:<y>, the mouse's click or move at a place of the layout;
+quit) */
 
 static void screenshot(const char *name)
 {
@@ -4024,6 +6978,10 @@ static void script_step(void)
 		snprintf(current_chooser()->path, sizeof(current_chooser()->path), "%s", strchr(step, ':') + 1);
 		SDL_SetAtomicInt(&current_chooser()->done, 1);
 	}
+	else if (!strncmp(step, "click:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 1);
+	else if (!strncmp(step, "point:", 6) && strchr(step + 6, ':'))
+		point_at_layout((float)atof(step + 6), (float)atof(strchr(step + 6, ':') + 1), 0);
 	else if (!strcmp(step, "quit"))
 	{
 		platform_log("launcher: debug.launcher_test is done");
@@ -4155,10 +7113,13 @@ static int drawable(int early)
 
 int launcher_welcome(char *destination, unsigned long size)
 {
-	/* (the window's own launcher_at_start: not again) */
-	launcher.shown = 1;
+	/* (with the bgfx renderer, not before the device: launcher_at_start
+	opens then, on Maps - marked shown here, it never did, and the game
+	started with no maps at all) */
 	if (!drawable(1) || !platform_video_initialize(640, 480))
 		return 0;
+	/* (the window's own launcher_at_start: not again) */
+	launcher.shown = 1;
 	platform_log("launcher: no Xbox maps yet: Welcome");
 	memset(&launcher.families, 0, sizeof(launcher.families));
 	launcher.welcome = 1;
@@ -4178,6 +7139,12 @@ int launcher_welcome(char *destination, unsigned long size)
 void launcher_open_on_maps(void)
 {
 	launcher.open_on_maps = 1;
+}
+
+void launcher_open_on_maps_saying(const char *status)
+{
+	launcher.open_on_maps = 1;
+	snprintf(launcher.open_on_maps_status, sizeof(launcher.open_on_maps_status), "%s", status ? status : "");
 }
 
 /* the command line: --setup, --play, --mode <id> (or --mode=<id>), and
@@ -4326,8 +7293,11 @@ static void mode_question(void)
 void launcher_at_start(void)
 {
 	int setup, play_now, joining, open = 0, question = 0;
-	char mode[64];
+	char mode[64], picked_why[512] = "";
 	const char *because = "";
+#ifdef HALO_ARK
+	int unlisted = 0;
+#endif
 
 	if (launcher.shown || platform_run_is_unwatched() || !drawable(0))
 		return;
@@ -4341,9 +7311,46 @@ void launcher_at_start(void)
 
 		if (index >= 0 && launcher.modes[index].installed)
 			launcher.mode = index;
+#ifdef HALO_ARK
+		else if (mode_unlisted(mode))
+			unlisted = 1;
+#endif
 		else
 			platform_log("launcher: --mode %s: no such mode here; playing the default", mode);
 	}
+#ifdef HALO_ARK
+	/* (a saved launcher.mode the same way, unless HALO_PACK_MENUS gives this
+	run's, as mode_apply leaves it) */
+	else if (mode_unlisted(config_launcher_mode_named()) && !getenv("HALO_PACK_MENUS"))
+		unlisted = 1;
+#endif
+#ifdef HALO_HALO2
+	/* (a Halo 2 or Halo 3 pick named - --mode, HALO_PACK_MENUS, launcher.mode
+	- whose files aren't here: the setup screen on Play, saying why, never
+	Halo: Combat Evolved in its place. A bare id plays whichever pick of
+	its game is here: mode_find) */
+	{
+		const char *named = mode[0] ? mode : getenv("HALO_PACK_MENUS") && getenv("HALO_PACK_MENUS")[0] ?
+			getenv("HALO_PACK_MENUS") : config_launcher_mode_named();
+		const char *set = NULL;
+		int game = halo2_files_pick(named, &set), index = game ? mode_find(named) : -1;
+
+		if (game && (index < 0 || !launcher.modes[index].installed))
+		{
+			snprintf(picked_why, sizeof(picked_why), "Halo %d's files aren't here. %s", game,
+				halo2_files_none_why(game, set ? set : HALO2_FILES_SET_MCC));
+			platform_log("launcher: the %s pick has no files here: %s", named, picked_why);
+			if (index >= 0)
+				launcher.mode = index;
+		}
+	}
+	if (picked_why[0])
+	{
+		open = 1;
+		because = "the pick's files aren't here";
+	}
+	else
+#endif
 	if (launcher.open_on_maps)
 	{
 		open = 2;
@@ -4361,7 +7368,7 @@ void launcher_at_start(void)
 		show_at_start and "ask each time" play the default there, as before
 		0.9.1: launcher_opens_by_itself) */
 		int always = !strcmp(config_string("launcher.show_at_start"), "always");
-		int asked = launcher.installed_modes > 1 && !config_chosen("launcher.mode_choice");
+		int asked = launcher.installed_modes > 1 && !config_launcher_mode_answered();
 		int asks = launcher.installed_modes > 1 && mode_asks();
 
 		if ((always || asked || asks) && !launcher_opens_by_itself())
@@ -4391,29 +7398,78 @@ void launcher_at_start(void)
 		else if (asks)
 		{
 			open = 1;
-			because = "launcher.mode_choice asks each time";
+			because = "launcher.mode asks each time";
 		}
 	}
 	if (!open)
 	{
+#ifdef HALO_ARK
+		if (unlisted)
+		{
+			config_set("game.pack_menus", ARK_FILES_HALO3_MODE_ID);
+			platform_log("launcher: playing %s (not in the Play list yet)", ARK_FILES_HALO3_MODE_ID);
+			return;
+		}
+#endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
+		/* (whatever mode the run is in, HALO_PACK_MENUS's too) */
+		if (spv3_renderer_preference() || (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id)))
+		{
+			platform_release_window();
+			exit(EXIT_SUCCESS);
+		}
 		return;
 	}
 	if (updater_gamescope())
 		platform_log("launcher: opened at start under gamescope because %s", because);
 	launcher.welcome = 0;
 	launcher.in_panel = 1;
+#ifdef HALO_HALO2
+	/* (no Xbox maps, but a title's pick can play: the Play list, on it; one
+	whose files are here but not what it needs of Halo's: the Maps screen
+	says what, below) */
+	if (open == 2 && !launcher.open_on_maps_status[0])
+	{
+		const char *needed = NULL;
+		size_t index;
+
+		for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+		{
+			int title = mode_find(launcher_titles[index].id);
+
+			if (title < 0 || !launcher.modes[title].installed)
+				continue;
+			if (!mode_maps_ready(title))
+			{
+				if (!needed)
+					needed = launcher_titles[index].needed;
+				continue;
+			}
+			platform_log("launcher: the maps folder isn't the Xbox maps, but %s can play: Play", launcher_titles[index].game);
+			launcher.mode = title;
+			launcher.section = _section_play;
+			enter_screen(_screen_play);
+			launcher.selected = launcher.mode;
+			set_status(COLOR_AMBER, "%s is ready. Halo CE needs your Xbox maps.", launcher_titles[index].game);
+			run();
+			return;
+		}
+		if (needed)
+			snprintf(launcher.open_on_maps_status, sizeof(launcher.open_on_maps_status), "%s", needed);
+	}
+#endif
 	if (open == 2)
 	{
 		platform_log("launcher: the maps folder isn't the Xbox maps: Maps");
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		scan();
-		if (launcher.families[0].ui_version == MAP_VERSION_HALO_PC ||
-			launcher.families[0].ui_version == MAP_VERSION_CUSTOM_EDITION)
+		if (launcher.open_on_maps_status[0])
+			set_status(COLOR_AMBER, "%s", launcher.open_on_maps_status);
+		else if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
 			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Chupathingy needs the Xbox maps there.");
-		else if (launcher.families[0].ui_version == MAP_VERSION_MCC || launcher.families[0].unsupported)
+		else if (launcher.families[0].ui_family == CONTENT_MAP_FAMILY_MCC || launcher.families[0].unsupported)
 			set_status(COLOR_AMBER, MCC_FILES_STATUS);
 		else
 			set_status(COLOR_AMBER, "Add your Xbox maps to play.");
@@ -4427,6 +7483,13 @@ void launcher_at_start(void)
 		if (question)
 			mode_question();
 	}
+	/* (why it opened, from a pick whose files aren't here: below, or a run
+	started again for it, halo2_mode.c) */
+	if (picked_why[0])
+		set_status(COLOR_AMBER, "%s", picked_why);
+	else if (getenv("HALO_SETUP_STATUS") && getenv("HALO_SETUP_STATUS")[0])
+		set_status(COLOR_AMBER, "%s", getenv("HALO_SETUP_STATUS"));
+	SDL_unsetenv_unsafe("HALO_SETUP_STATUS");
 	run();
 }
 

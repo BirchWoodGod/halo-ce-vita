@@ -8,14 +8,19 @@ import java.util.Properties;
 
 /** Display-relative positions, visibility and action types for touch controls. */
 final class TouchLayout {
-    static final int LEFT = 16, FIRE_LEFT = 17;
+    static final int LEFT = 16, FIRE_LEFT = 17, GUIDE = 18, TALK = 19;
+    /**
+     * Each type's place. The Guide sits in the top row with Back and Pause; Talk (push to talk,
+     * held) above the d-pad, under the left thumb.
+     */
     private static final float[][] DEFAULTS = {
         {856,447}, {913,377}, {794,377}, {850,312}, {915,239}, {802,239},
         {236,449}, {691,449}, {360,490}, {438,490}, {570,36}, {390,36},
-        {100,237}, {100,335}, {51,286}, {149,286}, {115,440}, {255,239}
+        {100,237}, {100,335}, {51,286}, {149,286}, {115,440}, {255,239},
+        {650,36}, {100,160}
     };
     private static final float[] RADII = {
-        36,32,34,32,39,35,32,32,27,29,28,28,25,25,25,25,64,39
+        36,32,34,32,39,35,32,32,27,29,28,28,25,25,25,25,64,39,28,28
     };
     /**
      * The layout for a small, wide screen (a 5.5 inch 960x480 Echo Show 5): the controls in
@@ -27,17 +32,22 @@ final class TouchLayout {
     private static final float[][] COMPACT_DEFAULTS = {
         {790,456}, {900,467}, {690,473}, {900,191}, {880,315}, {770,321},
         {255,338}, {245,456}, {380,495}, {580,495}, {560,38}, {400,38},
-        {100,237}, {100,335}, {51,286}, {149,286}, {110,411}, {255,239}
+        {100,237}, {100,335}, {51,286}, {149,286}, {110,411}, {255,239},
+        {640,38}, {100,250}
     };
     private static final float[] COMPACT_RADII = {
-        42,38,36,34,54,40,34,34,30,30,28,28,25,25,25,25,62,39
+        42,38,36,34,54,40,34,34,30,30,28,28,25,25,25,25,62,39,28,30
     };
     private static final boolean[] COMPACT_SHOWN = {
         true,true,true,true,true,true,true,true,true,true,true,true,
-        false,false,false,false,true,false
+        false,false,false,false,true,false,true,true
     };
     private final boolean compact;
-    static final int BASE_COUNT = 18, MAX_CONTROLS = 64;
+    /**
+     * BASE_COUNT types of control, one of each in a new layout, at its type's index. A layout saved
+     * before the Guide and Talk has the first OLD_COUNT there: they are added to it when it is read.
+     */
+    static final int BASE_COUNT = 20, OLD_COUNT = 18, MAX_CONTROLS = 64;
     private static final class Control {
         final int type;
         float x, y;
@@ -90,6 +100,13 @@ final class TouchLayout {
             controls.add(control);
         }
         for (int i = 0; i < size(); i++) move(i, x(i), y(i));
+    }
+
+    /** whether a control is a copy of one before it */
+    boolean isCopy(int control) {
+        for (int i = 0; i < control; i++)
+            if (type(i) == type(control)) return true;
+        return false;
     }
 
     int duplicate(int source) {
@@ -160,7 +177,7 @@ final class TouchLayout {
                 throw new IllegalArgumentException("Unsupported layout file");
             int count = Integer.parseInt(values.getProperty("count"));
             float sensitivity = Float.parseFloat(values.getProperty("sensitivity"));
-            if (count < BASE_COUNT || count > MAX_CONTROLS || !validSensitivity(sensitivity))
+            if (count < OLD_COUNT || count > MAX_CONTROLS || !validSensitivity(sensitivity))
                 throw new IllegalArgumentException("Invalid layout settings");
             TouchLayout layout = new TouchLayout(compact);
             layout.controls.clear();
@@ -175,7 +192,7 @@ final class TouchLayout {
                 float y = Float.parseFloat(values.getProperty(key+"y"));
                 String shown = values.getProperty(key+"visible");
                 float size = "2".equals(version) ? Float.parseFloat(values.getProperty(key+"size")) : 1f;
-                if (type < 0 || type >= BASE_COUNT || (i < BASE_COUNT && type != i) ||
+                if (type < 0 || type >= BASE_COUNT || (i < OLD_COUNT && type != i) ||
                         (i >= BASE_COUNT && type == LEFT) || !Float.isFinite(x) || !Float.isFinite(y) ||
                         x < 0 || x > 960 || y < 0 || y > 540 ||
                         !("true".equals(shown) || "false".equals(shown)) ||
@@ -186,9 +203,23 @@ final class TouchLayout {
                 control.size = size;
                 layout.controls.add(control);
             }
+            layout.addMissingTypes();
             return new Configuration(layout, sensitivity);
         } catch (IOException | NullPointerException e) {
             throw new IllegalArgumentException("Incomplete layout file", e);
+        }
+    }
+
+    /** a layout saved before a type of control was added: that control, where a new layout has it */
+    private void addMissingTypes() {
+        float[][] defaults = compact ? COMPACT_DEFAULTS : DEFAULTS;
+        for (int type = OLD_COUNT; type < BASE_COUNT && size() < MAX_CONTROLS; type++) {
+            boolean found = false;
+            for (int i = 0; i < size() && !found; i++) found = type(i) == type;
+            if (found) continue;
+            Control control = new Control(type, defaults[type][0]*width/960, defaults[type][1]*height/540);
+            if (compact) control.shown = COMPACT_SHOWN[type];
+            controls.add(control);
         }
     }
 

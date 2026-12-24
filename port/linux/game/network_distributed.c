@@ -54,6 +54,7 @@ machine (their datum identifiers need not be).
 
 #include "cseries.h"
 #include "mcc_cache.h"
+#include "lua_scripting.h"
 #include "cseries/errors.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
@@ -76,24 +77,34 @@ machine (their datum identifiers need not be).
 #include "network_coop.h"
 #include "host_evidence.h"
 #include "conduct_rules.h"
+#include "ce_session.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* (ce_replay.c) */
+void ce_replay_check_tick(void);
+#endif
 #include "network_distributed.h"
 #include "mcc_network_messages.h"
 #include "net_monitor.h"
 #include "network_rules.h"
+#include "../include/delta.h" /* (the platform numbers, _delta_platform_xbox) */
+#include "content_sha256.h"
 #include "../src/delta_chat_bridge.h"
+#include "networking/opence_wire.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/server_names.h"
 /* (delta_peer_game.c's: a machine's verified accounts, device and handles
 as a ban line's fields; 0 when it has none) */
 int delta_peer_game_machine_identity_text(int machine_index, char *text, int size);
 #endif
+/* (the platform a Delta machine told, delta.h's _delta_platform_*: 0 none) */
+int delta_peer_game_machine_platform(int machine_index);
 #ifdef HALO_PORT_CHAT
 #include "chat.h"
 #endif
 #include "mcc_network.h"
 #include "mcc_script_effects.h"
 #include "mcc_game_speed.h"
-#include "mcc_object_names_network.h"
+#include "mcc_object_names_network.h" /* port (Halo 2 mode, port/linux/game/halo2: h2_medals.c, h2_emblem_net.c - one line, so that the mode-off build's line numbers stay) */ HALO2(void h2_medals_network_send(boolean refresh); void h2_medals_network_send_all(long machine_index); void h2_medals_network_handle(void const *entries, short count, long machine_index); unsigned short h2_medals_network_entry_size(void); void h2_emblem_net_host_tick(void); void h2_emblem_net_client_tick(void); void h2_emblem_net_send_all(long machine_index); void h2_emblem_net_handle(void const *entries, short count, long machine_index); unsigned short h2_emblem_net_entry_size(void);)
 
 #include <limits.h>
 #include <stdio.h>
@@ -148,6 +159,11 @@ fast as time). Measured over each window this long (milliseconds)... */
 ahead of the host at its end: its players' predictions not taken (the
 host's copies go as its own ticks have them) ... */
 #define CLIENT_CLOCK_FAST_RATE 1.1f
+/* ... an original Xbox's ticks by its own frames: a PAL console (50 Hz)
+playing a 60 Hz game's tick timing runs exactly 60/50 as fast as time,
+which is no hack (the Warthog build, 0.9.2c), so its rate is held against
+the same margin over that: 1.2 times 1.1 */
+#define CLIENT_CLOCK_XBOX_RATE (60.0f / 50.0f)
 #define CLIENT_CLOCK_AHEAD_TICKS 15
 /* ... and so many windows in a row, dropped */
 #define CLIENT_CLOCK_FAST_WINDOWS 5
@@ -525,7 +541,7 @@ typedef char distributed_unit_bits_assert[_distributed_unit_alive_bit == 0 && _d
 	_distributed_unit_part_powerups_bit == 3 && _distributed_unit_part_camouflage_bit == 4 &&
 	_distributed_unit_part_killer_bit == 5 && NUMBER_OF_PLAYER_POWERUPS == 2 ? 1 : -1];
 static void distributed_send_boundary(long machine_index);
-static boolean distributed_held_back(byte type);
+static boolean distributed_held_back(byte type); HALO2(boolean h2_net_kind_held_back(int type); boolean h2_net_kind_known(int type); void h2_net_kind_sent(int type, int size); unsigned short h2_net_stamp_entry_size(void); void h2_net_stamp_send(long machine_index); void h2_net_stamp_handle(void const *entries, short count, long machine_index);) /* port (Halo 2 and Halo 3 modes' kinds: halo2/h2_net_kinds.c) */
 static void distributed_checkpoint_reset(boolean keep_receive_times);
 /* the checkpoint epoch: a host's own (counted up at each map and co-op
 revert), a client's as the host's boundary message last said (0: none yet,
@@ -1367,6 +1383,110 @@ int network_distributed_share_narrow(
 		layout.epoch_kind != 0, 0, 0, &epoch);
 }
 
+/* port: OpenCE's lobby kinds (108 to 112: network_rules.h's
+NETWORK_RULES_LOBBY_*), between a network game's rounds: the lobby's chat
+(chat.c, through the chat bridge) and version 46's lobby status
+(opence_wire_lobby.c). Each is one entry under a header of no tick and no
+checkpoint (the header's further bytes of the game's layout, the epoch 0),
+reliably over the sender's stream, as OpenCE's builds send them. A message
+of ours (its header's 8 bytes, then the entry) to the machine, or the host
+(NONE): the size sent, 0 for none */
+boolean network_distributed_between_rounds(
+	void)
+{
+	/* (the lobby shows over the main menu's scene, which runs as a game) */
+	return !game_in_progress() || main_menu_is_active();
+}
+
+/* (the host, at the round's carnage report: the server's postgame) a
+client's message it still takes: one line of the round's chat, which an
+OpenCE player says there (their builds from 2026-12-14), as wide as its
+layout's header makes it; nothing else of the round */
+boolean network_distributed_postgame_message(
+	void const *message,
+	word size)
+{
+	struct network_rules_layout const *layout = distributed_wire_layout();
+	byte const *bytes = (byte const *)message;
+
+	return message && size >= sizeof(struct distributed_message_header) && bytes[2] == _distributed_message_chat_up &&
+		bytes[3] == 1 && size <= sizeof(struct distributed_message_header) + layout->header_extra +
+		NETWORK_RULES_LOBBY_ENTRY_LIMIT;
+}
+
+int network_distributed_lobby_send(
+	long machine_index,
+	byte type,
+	void const *body,
+	int body_size)
+{
+	struct network_rules_layout layout;
+	byte message[sizeof(struct distributed_message_header) + NETWORK_RULES_LOBBY_ENTRY_LIMIT];
+	byte wide[sizeof(message) + NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	int size = (int)sizeof(struct distributed_message_header) + body_size, wide_size;
+	word header = 0;
+
+	if (body_size < 0 || body_size > NETWORK_RULES_LOBBY_ENTRY_LIMIT || type < NETWORK_RULES_LOBBY_FIRST_KIND ||
+		type > NETWORK_RULES_LOBBY_LAST_KIND)
+	{
+		return 0;
+	}
+	distributed_share_layout(machine_index != NONE, &layout);
+	build_message_header(&header, (word)size, 2, 0);
+	csmemset(message, 0, sizeof(message));
+	csmemcpy(message, &header, sizeof(header));
+	message[2] = type;
+	message[3] = 1;
+	csmemcpy(message + sizeof(struct distributed_message_header), body, (size_t)body_size);
+	wide_size = network_rules_header_expand(message, size, wide, (int)sizeof(wide), layout.header_extra,
+		layout.epoch_kind != 0, 0);
+	if (!wide_size)
+		return 0;
+	if (machine_index == NONE)
+		network_distributed_client_send_reliably(wide, (word)wide_size);
+	else
+		network_distributed_server_send_to_machine_reliably(machine_index, wide, (word)wide_size);
+	return wide_size;
+}
+
+boolean network_distributed_lobby_message(
+	long machine_index,
+	void const *message,
+	word size,
+	boolean from_stream)
+{
+	byte narrow[sizeof(struct distributed_message_header) + NETWORK_RULES_LOBBY_ENTRY_LIMIT +
+		NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	int narrow_size;
+	byte type;
+
+	if (size < sizeof(struct distributed_message_header))
+		return FALSE;
+	type = ((byte const *)message)[2];
+	if (type < NETWORK_RULES_LOBBY_FIRST_KIND || type > NETWORK_RULES_LOBBY_LAST_KIND)
+		return FALSE;
+	/* (a round's machine sends none: OpenCE's builds send them in the lobby
+	alone; a datagram could be anyone's, the streams alone) */
+	if (!network_distributed_between_rounds() || !from_stream)
+		return TRUE;
+	narrow_size = network_distributed_share_narrow(machine_index != NONE, message, size, narrow, (int)sizeof(narrow));
+	if (narrow_size < (int)sizeof(struct distributed_message_header) || narrow[2] != type || narrow[3] != 1)
+		return TRUE;
+	if (type <= NETWORK_RULES_LOBBY_CHAT_LAST_KIND)
+	{
+#ifdef HALO_PORT_CHAT
+		chat_bridge_lobby_message(machine_index, type, narrow + sizeof(struct distributed_message_header),
+			narrow_size - (int)sizeof(struct distributed_message_header));
+#endif
+	}
+	else
+	{
+		opence_wire_lobby_message(machine_index, type, narrow + sizeof(struct distributed_message_header),
+			narrow_size - (int)sizeof(struct distributed_message_header));
+	}
+	return TRUE;
+}
+
 /* where a message goes at the transport */
 enum
 {
@@ -1405,7 +1525,13 @@ static void distributed_wire_send(
 	void *message,
 	word size)
 {
-	static byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	/* (the buffers a message is widened or narrowed in, 4 KB each: held
+	for good, or on a console with HALO_CONSOLE_TRANSIENT_TABLES on the
+	call's stack) */
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+	static
+#endif
+	byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
 	struct network_rules_layout const *layout = distributed_wire_layout();
 	byte *bytes = (byte *)message;
 	int wide_size;
@@ -1419,7 +1545,10 @@ static void distributed_wire_send(
 	{
 		/* (in two on its entries' boundaries: a kind whose entries are all
 		one size, by the size its reader takes; any other is dropped) */
-		static byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+		static
+#endif
+		byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
 		boolean uniform = FALSE;
 		word entry_size = distributed_kind_entry_size(bytes[2], &uniform);
 		int split = network_rules_reliable_split(size, bytes[3], uniform ? entry_size : 0, layout->header_extra,
@@ -1609,7 +1738,7 @@ static void distributed_fill_header(
 	header->header = 0;
 	build_message_header(&header->header, size, 2, 0);
 	distributed_statistics.sent++;
-	net_monitor_message_out(type, size);
+	net_monitor_message_out(type, size); HALO2(h2_net_kind_sent(type, size);)
 }
 
 /* the size of each of a message's entries, when they are alike, else 0 */
@@ -1631,7 +1760,7 @@ void distributed_send(
 	word size,
 	short destination)
 {
-	if (distributed_held_back(type))
+	HALO2(if (type == _distributed_message_h2_dual_wield && (destination == _distributed_to_host_reliably || destination == _distributed_to_host) && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: to the host, %d bytes%s", (int)size, distributed_held_back(type) ? " (held back)" : "");) if (distributed_held_back(type) HALO2(|| h2_net_kind_held_back(type)))
 		return;
 	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
 	switch (destination)
@@ -1643,7 +1772,7 @@ void distributed_send(
 		short index;
 
 		for (index = 0; index < machine_count; index++)
-			distributed_batch_add((short)machine_indices[index], message, size, distributed_entry_size(count, size));
+			distributed_batch_add((short)machine_indices[index], message, size, HALO2_ELSE(type == _distributed_message_h2_dual_wield ? 0 : distributed_entry_size(count, size), distributed_entry_size(count, size))); /* port (Halo 2 mode): the dual wield table goes whole, never split across datagrams - a client takes each message as the whole table (h2_dual_wield.c) */
 		break;
 	}
 	case _distributed_to_clients_reliably: distributed_wire_send(_distributed_wire_to_all_reliably, NONE, message, size); break;
@@ -1661,7 +1790,7 @@ void distributed_send_to_machine(
 	short count,
 	word size)
 {
-	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES HALO2(|| h2_net_kind_held_back(type)))
 		return;
 	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
 	distributed_batch_add((short)machine_index, message, size, distributed_entry_size(count, size));
@@ -1674,7 +1803,7 @@ void distributed_send_to_machine_reliably(
 	short count,
 	word size)
 {
-	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
+	HALO2(if (h2_net_kind_held_back(type)) return;) distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
 	distributed_wire_send(_distributed_wire_to_machine_reliably, machine_index, message, size);
 }
 
@@ -1955,9 +2084,35 @@ long distributed_player_ping(
 	if (game_connection() != _game_connection_network_server)
 		return NONE;
 	/* (the host: its own players' none, a client's its machine's) */
+#ifdef HALO_SERVER
+	/* port: a dedicated server's Custom Edition player's: their client's
+	round trip, timed from its acknowledgements (port/linux/host/server_ce.c).
+	Its virtual machine has no connection, so it is none of the client
+	machines below, and was 0 as the host's own players are */
+	{
+		long server_ce_machine_ping(long machine_index);
+		long ce_ping = server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index);
+
+		if (ce_ping != NONE)
+			return ce_ping;
+	}
+#endif
 	machine_index = distributed_player_machines[player_index];
 	if (machine_index == NONE)
 		return 0;
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
+		!distributed_round_trips[machine_index].valid)
+	{
+		return NONE;
+	}
+	return (long)(distributed_round_trips[machine_index].average * 1000.0f / TICKS_PER_SECOND + 0.5f);
+}
+
+/* (the host) a client machine's round trip as it measures it, in
+milliseconds; NONE before it is known (OpenCE's roster preview: opence_wire_game.c) */
+long distributed_machine_ping_milliseconds(
+	long machine_index)
+{
 	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
 		!distributed_round_trips[machine_index].valid)
 	{
@@ -1975,6 +2130,22 @@ real distributed_machine_round_trip_ticks(
 		return (real)DEFAULT_ROUND_TRIP_TICKS;
 	}
 	return distributed_round_trips[machine_index].average + 2.0f * distributed_round_trips[machine_index].deviation;
+}
+
+void distributed_machine_round_trip(
+	long machine_index,
+	real *average,
+	real *deviation)
+{
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
+		!distributed_round_trips[machine_index].valid)
+	{
+		*average = (real)DEFAULT_ROUND_TRIP_TICKS;
+		*deviation = (real)DEFAULT_ROUND_TRIP_TICKS / 2.0f;
+		return;
+	}
+	*average = distributed_round_trips[machine_index].average;
+	*deviation = distributed_round_trips[machine_index].deviation;
 }
 
 /* ---------- units */
@@ -2328,7 +2499,7 @@ static long distributed_floor_elevator(
 		return NONE;
 	}
 	return network_rules_floor_contact(TEST_FLAG(biped->biped.flags, _biped_airborne_bit),
-		biped->biped.support_surface_index != NONE, biped->biped.elevator_ticks) ?
+		biped->biped.elevator_ticks) ?
 		biped->biped.elevator_object_index : NONE;
 }
 
@@ -3027,7 +3198,7 @@ static void distributed_handle_unit_state(
 
 		if (same)
 			*disagreement = 0;
-		else if (!local || ++*disagreement > MAX(SEAT_DISAGREEMENT_TICKS,
+		else if (!local HALO2(|| __extension__ ({ extern boolean h2_board_net_seat_now(long unit_index, long vehicle_index, short seat_index); h2_board_net_seat_now(unit_index, state->vehicle_index, state->seat_index); })) || ++*disagreement > MAX(SEAT_DISAGREEMENT_TICKS,
 			(short)ceil(distributed_own_round_trip) + SEAT_DISAGREEMENT_SLACK_TICKS))
 		{
 			network_objects_set_seat(unit_index, state->vehicle_index, state->seat_index);
@@ -3159,7 +3330,7 @@ static boolean distributed_coop_declined[MAXIMUM_TRACKED_PLAYERS];
 
 /* (the host) each client player's input as it last changed, and when
 (system_milliseconds), for a dedicated server's AFK limit
-(server/src/server_conduct.c): the same input again and again is none */
+(port/linux/host/server_conduct.c): the same input again and again is none */
 static struct
 {
 	boolean valid;
@@ -3726,7 +3897,7 @@ static void distributed_handle_actions(
 		action.desired_grenade_index = relayed.desired_grenade_index;
 		action.desired_zoom_level = relayed.desired_zoom_level;
 		update_client_handle_relayed_action(relayed.player_index, update_number, &action,
-			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY);
+			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY, TRUE);
 	}
 }
 
@@ -4060,7 +4231,7 @@ static void distributed_vote_dropped(
 	error(_error_log, "network: machine %ld sent an OpenCE vote (kind %d), dropped: this host has no votes",
 		machine_index, (int)type);
 #ifdef HALO_PORT_CHAT
-	chat_host_notice_to_machine((short)machine_index, "Voting isn't supported on this server; ask a moderator.");
+	chat_host_notice_to_machine((short)machine_index, "This server has no voting. Ask a moderator.");
 #endif
 }
 
@@ -4070,7 +4241,7 @@ static boolean distributed_kind_known(
 {
 	return (type >= _distributed_message_player_prediction && type <= _distributed_message_pings) ||
 		(type >= _distributed_message_actor_states && type <= _distributed_message_coop_device_states) ||
-		(type >= _distributed_message_chat_up && type < NUMBER_OF_DISTRIBUTED_MESSAGES);
+		(type >= _distributed_message_chat_up && type < NUMBER_OF_DISTRIBUTED_MESSAGES) HALO2(|| h2_net_kind_known(type)); /* port (Halo 2 and Halo 3 modes' kinds, known only in a game of those modes: halo2/h2_net_kinds.c) */
 }
 
 /* a message of a kind this build does not know, from the host (machine_index
@@ -4523,6 +4694,7 @@ void network_distributed_new_game(
 	distributed_shield_effects_sent = NONE;
 	distributed_shield_effects = 0;
 	distributed_shield_effects_heard = FALSE;
+	opence_wire_shield_look_new_game();
 	csmemset(distributed_unknown_kinds_seen, 0, sizeof(distributed_unknown_kinds_seen));
 	csmemset(distributed_vote_machines_told, 0, sizeof(distributed_vote_machines_told));
 	distributed_statistics_due = FALSE;
@@ -4592,6 +4764,17 @@ void network_distributed_tick(
 {
 	short connection = game_connection();
 
+	/* port: a Custom Edition server's game (ce_session.c): its host speaks
+	Custom Edition's wire, not ours; none of our own netcode's sends */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+	/* (debug.ce_replay_check's, in any game: off, nothing) */
+	ce_replay_check_tick();
+	if (ce_session_active())
+	{
+		ce_session_tick();
+		return;
+	}
+#endif
 	if (game_time_get() == distributed_last_sent_time)
 		return;
 	distributed_last_sent_time = game_time_get();
@@ -4625,8 +4808,8 @@ void network_distributed_tick(
 		distributed_host_plan_players();
 		network_damage_host_tick();
 		if (distributed_statistics_due || game_time_get() % STATISTICS_INTERVAL_TICKS == 0)
-			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0);
-		distributed_statistics_due = FALSE;
+			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0); HALO2(h2_medals_network_send(game_time_get() % STATISTICS_REFRESH_TICKS == 0); h2_emblem_net_host_tick(); h3_appearance_net_host_tick();)
+		distributed_statistics_due = FALSE; HALO2(h2_dual_wield_network_host_tick(); ragdolls_props_network_host_tick(); h3_equipment_net_host_tick();)
 		if (game_time_get() % PING_INTERVAL_TICKS == 0)
 			distributed_send_pings();
 		/* (before the players, so clients load a new BSP before they hear
@@ -4653,7 +4836,7 @@ void network_distributed_tick(
 		distributed_client_send_predictions();
 		network_objects_client_tick();
 		network_damage_client_tick();
-		network_coop_client_tick();
+		network_coop_client_tick(); HALO2(h2_emblem_net_client_tick(); h3_appearance_net_client_tick();)
 	}
 	distributed_batches_flush();
 	distributed_machines.in_tick = FALSE;
@@ -4738,7 +4921,7 @@ static boolean distributed_message_stale(
 	case _distributed_message_coop_object_looks:
 	case _distributed_message_damage_animations:
 	case _distributed_message_coop_screen_effect:
-	case _distributed_message_coop_device_states:
+	case _distributed_message_coop_device_states: HALO2(case _distributed_message_props_states: case _distributed_message_h2_medals: case _distributed_message_h2_dual_wield:)
 		break;
 	default:
 		return FALSE;
@@ -4792,6 +4975,84 @@ void distributed_send_notice_to_machine(
 	csmemcpy(message.text, text, length);
 	distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_notice, 0,
 		(word)(sizeof(message.header) + length + 1));
+}
+
+/* a run of kills' line, as the announcer names it (game_engine.c's
+messages), with the player's name for its "%s"; NULL for a single kill */
+static char const *distributed_multiple_kills_line(
+	short multiple_kills)
+{
+	if (multiple_kills >= 4)
+		return "%s got a Killtacular!";
+	if (multiple_kills == 3)
+		return "%s got a Triple Kill!";
+	if (multiple_kills == 2)
+		return "%s got a Double Kill!";
+	return NULL;
+}
+
+/* kills in a row's line, as the announcer names it: a Killing Spree at five,
+Running Riot at each five more; NULL between */
+static char const *distributed_kills_in_a_row_line(
+	short kills_in_a_row)
+{
+	if (kills_in_a_row == 5)
+		return "%s is on a Killing Spree!";
+	if (kills_in_a_row > 5 && kills_in_a_row % 5 == 0)
+		return "%s is Running Riot!";
+	return NULL;
+}
+
+/* a line about a player: the player's name as the chat writes it in ASCII
+(player_name_character_ascii: a Latin letter without its mark, '?' for what
+has none) in the line's "%s" */
+static void distributed_kills_text(
+	wchar_t const *name,
+	short length,
+	char const *line,
+	char *text,
+	long size)
+{
+	char plain[16];
+	long count = 0;
+	short index;
+
+	for (index = 0; index < length && name[index] && count + 1 < (long)sizeof(plain); index++)
+		plain[count++] = player_name_character_ascii(name[index]);
+	plain[count] = 0;
+	snprintf(text, size, line, plain);
+}
+
+/* (the host) a player's line among everyone's chat lines, while the host's
+announcer setting is on */
+static void distributed_announce_kills(
+	long player_index,
+	char const *line)
+{
+	struct player_datum *player;
+	char text[64];
+
+	if (!line || game_connection() != _game_connection_network_server || player_index == NONE)
+		return;
+	player = player_get(player_index);
+	distributed_kills_text(player->name, (short)NUMBEROF(player->name), line, text, sizeof(text));
+#ifdef HALO_PORT_CHAT
+	chat_host_announce(text);
+#endif
+}
+
+void distributed_announce_multiple_kills(
+	long player_index,
+	short multiple_kills)
+{
+	distributed_announce_kills(player_index, distributed_multiple_kills_line(multiple_kills));
+}
+
+void distributed_announce_kills_in_a_row(
+	long player_index,
+	short kills_in_a_row)
+{
+	distributed_announce_kills(player_index, distributed_kills_in_a_row_line(kills_in_a_row));
 }
 
 /* (the host) the names of a client machine's players, in ASCII, for a
@@ -4868,10 +5129,18 @@ static unsigned long distributed_real_address(
 		/* (32 bits, also where a long has 64) */
 		unsigned long network = ((address >> 24) & 0xFF) | ((address >> 8) & 0xFF00) | ((address << 8) & 0xFF0000) |
 			((address << 24) & 0xFF000000UL);
-		unsigned long real = p2p_peer_endpoint_address(network) & 0xFFFFFFFFUL;
+		unsigned long real;
 
+#ifdef HALO_BIG_ENDIAN
+		/* (network byte order is a big-endian machine's own: neither turned) */
+		network = address;
+		real = p2p_peer_endpoint_address(network) & 0xFFFFFFFFUL;
+		return real ? real : address;
+#else
+		real = p2p_peer_endpoint_address(network) & 0xFFFFFFFFUL;
 		if (real)
 			return (real >> 24) | ((real >> 8) & 0xFF00) | ((real << 8) & 0xFF0000) | ((real << 24) & 0xFF000000UL);
+#endif
 	}
 	return address;
 }
@@ -4948,6 +5217,107 @@ boolean network_distributed_address_full(
 		TRUE : FALSE;
 }
 
+/* (the computers' hosts and the dedicated server keep bans' addresses as a
+keyed hash; a console's own storage keeps them as they are) */
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
+/* (browser_http.h's, posix_browser.c: a key read from the file at path, or
+made there (random) the first time, readable by this user alone) */
+int posix_browser_ban_key(const char *path, unsigned char *key, int size);
+/* (the platform's: an Xbox path as this machine's, xbox_files.c) */
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+
+/* the key CHEATERS_FILE's and BANS_FILE's addresses are kept with, as a
+keyed hash (distributed_ban_address) */
+#define BAN_ADDRESSES_KEY_FILE "d:\\ban_addresses.key"
+
+enum
+{
+	BAN_ADDRESS_KEY_SIZE = 32,
+	/* the hash's bytes kept */
+	BAN_ADDRESS_TAG_SIZE = 16,
+};
+
+/* the key (BAN_ADDRESSES_KEY_FILE), read or made once a run: TRUE, else
+FALSE (addresses are kept as they are, as before) */
+static boolean distributed_ban_key(
+	unsigned char *key)
+{
+	static int state;
+	static unsigned char cached[BAN_ADDRESS_KEY_SIZE];
+
+	if (!state)
+	{
+		char path[1024];
+
+		platform_translate_path(BAN_ADDRESSES_KEY_FILE, path, sizeof(path));
+		state = posix_browser_ban_key(path, cached, BAN_ADDRESS_KEY_SIZE) ? 1 : -1;
+		if (state < 0)
+			error(_error_log, "could not read or make %s: bans keep addresses as they are", BAN_ADDRESSES_KEY_FILE);
+	}
+	if (state > 0)
+		csmemcpy(key, cached, BAN_ADDRESS_KEY_SIZE);
+	return state > 0;
+}
+
+/* HMAC-SHA-256 (RFC 2104) of text with the key */
+static void distributed_ban_hmac(
+	unsigned char const *key,
+	char const *text,
+	unsigned char *digest)
+{
+	struct content_sha256 context;
+	unsigned char pad[64];
+	unsigned char inner[CONTENT_SHA256_SIZE];
+	short index;
+
+	for (index = 0; index < 64; index++)
+		pad[index] = (unsigned char)((index < BAN_ADDRESS_KEY_SIZE ? key[index] : 0) ^ 0x36);
+	content_sha256_begin(&context);
+	content_sha256_add(&context, pad, sizeof(pad));
+	content_sha256_add(&context, text, strlen(text));
+	content_sha256_end(&context, inner);
+	for (index = 0; index < 64; index++)
+		pad[index] = (unsigned char)((index < BAN_ADDRESS_KEY_SIZE ? key[index] : 0) ^ 0x5C);
+	content_sha256_begin(&context);
+	content_sha256_add(&context, pad, sizeof(pad));
+	content_sha256_add(&context, inner, sizeof(inner));
+	content_sha256_end(&context, digest);
+}
+#endif
+
+/* (the host) an address as CHEATERS_FILE and BANS_FILE keep it: a keyed
+hash ("h1:" and hex), so that the files name no one's address, where the
+key can be had; else (and "unknown") as it is */
+static void distributed_ban_address(
+	char const *address,
+	char *text,
+	long size)
+{
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
+	unsigned char key[BAN_ADDRESS_KEY_SIZE];
+
+	if (address[0] >= '0' && address[0] <= '9' && distributed_ban_key(key))
+	{
+		static char const digits[] = "0123456789abcdef";
+		unsigned char digest[CONTENT_SHA256_SIZE];
+		long length = 0;
+		short index;
+
+		distributed_ban_hmac(key, address, digest);
+		length = snprintf(text, size, "h1:");
+		for (index = 0; index < BAN_ADDRESS_TAG_SIZE && length + 2 < size; index++)
+		{
+			text[length++] = digits[digest[index] >> 4];
+			text[length++] = digits[digest[index] & 15];
+		}
+		text[length] = 0;
+		csmemset(key, 0, sizeof(key));
+		return;
+	}
+#endif
+	snprintf(text, size, "%s", address);
+}
+
 /* (the host) a client machine's address as text (distributed_address_text) */
 static void distributed_machine_address_text(
 	long machine_index,
@@ -4991,7 +5361,8 @@ static void distributed_write_player_record(
 	char hardware_id[40] = "";
 	char kept_names[96];
 	char kept_reason[96];
-	char kept_address[32];
+	char hashed_address[48];
+	char kept_address[48];
 	char when[32] = "";
 	time_t now = time(NULL);
 	struct tm *local = localtime(&now);
@@ -5007,7 +5378,8 @@ static void distributed_write_player_record(
 		p2p_hardware_id_sanitize(hardware_id, 33, network_game_server_machine_hardware_id(machine_index));
 	distributed_printable(kept_names, sizeof(kept_names), names);
 	distributed_printable(kept_reason, sizeof(kept_reason), reason);
-	distributed_printable(kept_address, sizeof(kept_address), address);
+	distributed_ban_address(address, hashed_address, sizeof(hashed_address));
+	distributed_printable(kept_address, sizeof(kept_address), hashed_address);
 	if (local)
 		strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", local);
 	file = fopen(file_name, "a");
@@ -5039,6 +5411,39 @@ static void distributed_write_player_record(
 #endif
 	fprintf(file, "\n");
 	fclose(file);
+}
+
+/* (the host) a client machine's address as text, its real one (an internet
+play peer's), without its port, and an address as the server has it: for a
+dedicated server's private combat log alone (server_combat.c), never the
+log or anything shown */
+void network_distributed_machine_address(
+	long machine_index,
+	char *text,
+	long size)
+{
+	distributed_machine_address_text(machine_index, text, size);
+}
+
+void network_distributed_address_text(
+	unsigned long address,
+	char *text,
+	long size)
+{
+	distributed_address_text(address, text, size);
+}
+
+/* (the host) a player a dedicated server's combat flags suspect: a line in
+CHEATERS_FILE (the address as a keyed hash), neither dropped nor banned */
+void network_distributed_note_suspect(
+	long machine_index,
+	char const *names,
+	char const *reason)
+{
+	char address[32];
+
+	distributed_machine_address_text(machine_index, address, sizeof(address));
+	distributed_write_player_record(CHEATERS_FILE, address, machine_index, names, reason, 0);
 }
 
 /* (the host) a player dropped for cheating: in CHEATERS_FILE, and banned
@@ -5114,6 +5519,14 @@ static boolean distributed_ban_line(
 		strstr(line, "device=") || distributed_ban_field(line, "name=", name, sizeof(name)));
 }
 
+/* (the dedicated server's, server_shared_bans.c: the bans file several
+servers share, checked after BANS_FILE; NULL none) a machine's address as
+BANS_FILE matches it (dotted, or empty), its hardware id, and its proven
+accounts and device as a line of BANS_FILE has them (or empty). Set by
+network_distributed_set_more_bans, below; a build without the game browser
+has no dedicated server, and none */
+static boolean (*distributed_more_bans)(char const *address, char const *hardware_id, char const *identity);
+
 #ifdef HALO_GAME_BROWSER
 /* (the dedicated server: server_commands.c, as a player joins or changes
 their name) whether a player's name (count characters, as Unicode code
@@ -5176,6 +5589,12 @@ boolean network_distributed_name_banned(
 	return banned;
 }
 
+void network_distributed_set_more_bans(
+	boolean (*check)(char const *address, char const *hardware_id, char const *identity))
+{
+	distributed_more_bans = check;
+}
+
 /* (the dedicated server: server_commands.c) a comment line in BANS_FILE,
 "# " and the text (kept to printable ASCII): TRUE if written */
 boolean network_distributed_ban_comment(
@@ -5203,13 +5622,21 @@ static struct
 	boolean logged;
 } distributed_lobby_budgets[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 
+/* (the host's) each client machine's budget for saying it is ready
+(network_rules.h: each one has the host send it the game's state again),
+full again when the machine joins or comes back to the lobby */
+static struct network_rules_lobby_budget distributed_ready_budgets[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+
 /* (the host: network_server_manager.c) a machine joined the game, or came
 back to its lobby from the carnage report: its budget full again */
 void network_distributed_machine_gone(
 	long machine_index)
 {
 	if (machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+	{
 		distributed_machine_ready[machine_index] = FALSE;
+		network_rules_lobby_budget_reset(&distributed_ready_budgets[machine_index]);
+	}
 }
 
 void network_distributed_lobby_budget_reset(
@@ -5263,8 +5690,11 @@ boolean network_distributed_banned(
 	char const *hardware_id)
 {
 	char text[32];
+	char hashed[48];
 	char line[512];
 	char kept_hardware_id[40];
+	char const *matched = NULL;
+	long line_number = 0;
 	FILE *file;
 	boolean banned = FALSE;
 
@@ -5275,15 +5705,22 @@ boolean network_distributed_banned(
 		text[0] = 0;
 	file = fopen(BANS_FILE, "r");
 	if (!file)
-		return FALSE;
+		return distributed_more_bans && distributed_more_bans(strcmp(text, "unknown") ? text : "", kept_hardware_id, "");
+	/* (a line's address as kept, or as written by hand: either is taken) */
+	if (text[0] && strcmp(text, "unknown"))
+		distributed_ban_address(text, hashed, sizeof(hashed));
+	else
+		hashed[0] = 0;
 	while (!banned && fgets(line, sizeof(line), file))
 	{
 		unsigned long until = distributed_ban_until(line);
 		char const *ip = strstr(line, "ip=");
 		char const *hwid = strstr(line, "hwid=");
 		size_t length = csstrlen(text);
+		size_t hashed_length = csstrlen(hashed);
 		size_t hardware_id_length = csstrlen(kept_hardware_id);
 
+		line_number++;
 		/* (not a comment, nor a ban for a while that is over) */
 		if (!distributed_ban_line(line) || (until && (unsigned long)time(NULL) >= until))
 			continue;
@@ -5294,6 +5731,14 @@ boolean network_distributed_banned(
 				ip[3 + length] == ' ' || ip[3 + length] == 0))
 		{
 			banned = TRUE;
+			matched = "address";
+		}
+		if (hashed_length && ip && !strncmp(ip + 3, hashed, hashed_length) &&
+			(ip[3 + hashed_length] == '\t' || ip[3 + hashed_length] == '\n' || ip[3 + hashed_length] == '\r' ||
+				ip[3 + hashed_length] == ' ' || ip[3 + hashed_length] == 0))
+		{
+			banned = TRUE;
+			matched = "address";
 		}
 		/* (or the whole hardware id) */
 		if (hardware_id_length && hwid && !strncmp(hwid + 5, kept_hardware_id, hardware_id_length) &&
@@ -5302,9 +5747,23 @@ boolean network_distributed_banned(
 				hwid[5 + hardware_id_length] == 0))
 		{
 			banned = TRUE;
+			matched = matched ? "address and hardware id" : "hardware id";
+		}
+		/* (which ban it was, for the host's log: the line, its players and
+		its reason, never the address) */
+		if (banned)
+		{
+			char players[64], reason[96];
+
+			distributed_ban_field(line, "players=", players, sizeof(players));
+			distributed_ban_field(line, "reason=", reason, sizeof(reason));
+			error(_error_log, "bans.txt line %ld matches by %s (players %s, reason %s)", line_number, matched,
+				players[0] ? players : "-", reason[0] ? reason : "-");
 		}
 	}
 	fclose(file);
+	if (!banned && distributed_more_bans)
+		banned = distributed_more_bans(strcmp(text, "unknown") ? text : "", kept_hardware_id, "");
 	return banned;
 }
 
@@ -5345,7 +5804,7 @@ boolean network_distributed_identity_banned(
 	distributed_ban_field(identity, "device=", device, sizeof(device));
 	file = fopen(BANS_FILE, "r");
 	if (!file)
-		return FALSE;
+		return distributed_more_bans && distributed_more_bans("", "", identity);
 	while (!banned && fgets(line, sizeof(line), file))
 	{
 		unsigned long until = distributed_ban_until(line);
@@ -5375,6 +5834,8 @@ boolean network_distributed_identity_banned(
 		}
 	}
 	fclose(file);
+	if (!banned && distributed_more_bans)
+		banned = distributed_more_bans("", "", identity);
 	return banned;
 }
 #endif
@@ -5423,7 +5884,7 @@ boolean network_distributed_ban_account(
 }
 
 /* (the host: network_server_manager.c, its ban command; the dedicated
-server's sv_ban, server/src/server_commands.c) a machine banned: its line
+server's sv_ban, port/linux/host/server_commands.c) a machine banned: its line
 in BANS_FILE, for ever (until 0) or until then (seconds since 1970), and
 every machine told, "<names> <reason>" (the Discord user of the machine at
 the index, if it is one in the game; its address, host byte order) */
@@ -5660,6 +6121,20 @@ void network_distributed_kick_reason(
 	}
 }
 
+/* whether a client machine's clock ran fast over a window: its ticks going
+by faster than CLIENT_CLOCK_FAST_RATE times as fast as time (an original
+Xbox's, CLIENT_CLOCK_FAST_RATE times CLIENT_CLOCK_XBOX_RATE), and ahead of
+the host's */
+static boolean distributed_client_clock_fast(
+	real rate,
+	long ahead,
+	boolean original_xbox)
+{
+	real fastest = CLIENT_CLOCK_FAST_RATE * (original_xbox ? CLIENT_CLOCK_XBOX_RATE : 1.0f);
+
+	return rate > fastest && ahead > CLIENT_CLOCK_AHEAD_TICKS;
+}
+
 /* (the host) a client machine's tick, which one of its messages is
 stamped with: its clock measured, each window, against the host's; one
 whose game runs fast (distributed_client_clock) has its players'
@@ -5696,7 +6171,8 @@ static void distributed_note_client_clock(
 			((real)elapsed * (real)TICKS_PER_SECOND / 1000.0f);
 		long ahead = clock->latest_tick - game_time_get();
 
-		clock->fast = rate > CLIENT_CLOCK_FAST_RATE && ahead > CLIENT_CLOCK_AHEAD_TICKS;
+		clock->fast = distributed_client_clock_fast(rate, ahead,
+			delta_peer_game_machine_platform((int)machine_index) == _delta_platform_xbox);
 		/* (each window it ran fast, counted for the server's moderators) */
 		if (clock->fast)
 			host_evidence_note(machine_index, _host_evidence_clock);
@@ -5779,7 +6255,7 @@ static void distributed_note_client_clock(
 
 /* whether a client machine's game runs fast (distributed_note_client_clock):
 its players' predictions not taken */
-boolean distributed_machine_clock_fast(
+static boolean distributed_machine_clock_fast(
 	long machine_index)
 {
 	return machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
@@ -5821,7 +6297,7 @@ static word distributed_kind_entry_size(
 	case _distributed_message_coop_object_looks: size = network_coop_object_look_entry_size(); break;
 	case _distributed_message_damage_animations: size = network_objects_damage_animation_entry_size(); break;
 	case _distributed_message_coop_screen_effect: size = network_coop_screen_effect_entry_size(); break;
-	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break;
+	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break; HALO2(case _distributed_message_props_states: size = ragdolls_props_network_entry_size(); break; case _distributed_message_h2_medals: size = h2_medals_network_entry_size(); break; case _distributed_message_h2_emblems: size = h2_emblem_net_entry_size(); break; case _distributed_message_h2_dual_wield: size = h2_dual_wield_network_entry_size(); break; case _distributed_message_h2_build_stamp: size = h2_net_stamp_entry_size(); break; case _distributed_message_h3_appearance: size = h3_appearance_net_entry_size(); break; case _distributed_message_h3_equipment: size = h3_equipment_net_entry_size(); break;)
 	case _distributed_message_pickups: size = sizeof(struct distributed_pickup); break;
 	case _distributed_message_aim_assist_policy: size = NETWORK_RULES_AIM_ASSIST_SIZE - sizeof(struct distributed_message_header); break;
 	case _distributed_message_shield_effects: size = NETWORK_RULES_SHIELD_EFFECTS_SIZE - sizeof(struct distributed_message_header); break;
@@ -5926,6 +6402,32 @@ static void distributed_handle_message(
 			net_monitor_warning(_net_monitor_mcc, header.type, size);
 		return;
 	}
+	HALO2(if (header.type == _distributed_message_h2_dual_wield && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: a message of %d entries, %d bytes, from machine %ld", (int)header.count, (int)size, machine_index);)
+	/* (OpenCE's shield look permission, 113, past this build's own kinds:
+	the host's, reliably, of exactly the size, not at the main menu's scene;
+	any other is dropped unread and unlogged. A host takes none) */
+	if (header.type == NETWORK_RULES_SHIELD_LOOK_KIND)
+	{
+		int allowed;
+#ifdef HALO_BIG_ENDIAN
+		byte look[NETWORK_RULES_SHIELD_LOOK_SIZE];
+
+		if (size == sizeof(look))
+		{
+			csmemcpy(look, message, sizeof(look));
+			distributed_wire_swap(look, 1, sizeof(message_header));
+			message = (word const *)look;
+		}
+#endif
+
+		if (machine_index == NONE && game_connection() == _game_connection_network_client && !main_menu_is_active() &&
+			network_rules_shield_look_read((byte const *)message, size, network_connection_last_read_was_unreliable(),
+				&allowed))
+		{
+			opence_wire_shield_look_heard(allowed);
+		}
+		return;
+	}
 	/* (a kind this build does not know: dropped before anything reads it) */
 	if (!distributed_kind_known(header.type))
 	{
@@ -6000,7 +6502,7 @@ static void distributed_handle_message(
 			return;
 		}
 		break;
-	default:
+	HALO2(case _distributed_message_h2_emblems: case _distributed_message_h3_appearance: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break; case _distributed_message_h2_dual_wield: if (machine_index != NONE && !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break;) default:
 		if (game_connection() != _game_connection_network_client)
 		{
 			net_monitor_warning(_net_monitor_wrong_sender, header.type, size);
@@ -6103,7 +6605,7 @@ static void distributed_handle_message(
 		break;
 	case _distributed_message_coop_device_states:
 		network_coop_handle_device_states(entries, header.count);
-		break;
+		break; HALO2(case _distributed_message_props_states: ragdolls_props_network_handle_states(entries, header.count); break; case _distributed_message_h2_medals: h2_medals_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_emblems: h2_emblem_net_handle(entries, header.count, machine_index); break; case _distributed_message_h2_dual_wield: h2_dual_wield_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_build_stamp: h2_net_stamp_handle(entries, header.count, machine_index); break; case _distributed_message_h3_appearance: h3_appearance_net_handle(entries, header.count, machine_index); break; case _distributed_message_h3_equipment: h3_equipment_net_handle(entries, header.count, machine_index); break;)
 	/* OpenCE's chat (chat.c): a client's line over its machine's stream
 	alone, the host's over the host's connection's stream alone (a datagram
 	from either address could be anyone's); the first entry, the rest let go */
@@ -6206,6 +6708,11 @@ static void distributed_handle_message(
 			if (text[index] < 32 || text[index] > 126)
 				text[index] = '?';
 		}
+		/* (Chimera scripts' "rcon message", which Halo PC's rcon answers
+		printed on the console are: one may hide it, as a map's script
+		hides the lines its server sends it) */
+		if (!lua_scripting_rcon_message(text))
+			break;
 		console_warning("%s", text);
 #ifdef HALO_PORT_CHAT
 		/* (in the chat too, as an OpenCE host's own players see it) */
@@ -6251,7 +6758,16 @@ static void distributed_handle_message(
 	}
 	case _distributed_message_client_ready:
 	{
-		boolean loaded = distributed_machine_loaded(machine_index);
+		boolean loaded;
+
+		/* (over its budget: dropped, before anything is sent for it. A
+		client that still needs the objects asks again by itself) */
+		if (machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+			!network_rules_ready_budget_take(&distributed_ready_budgets[machine_index], (uint32_t)system_milliseconds()))
+		{
+			break;
+		}
+		loaded = distributed_machine_loaded(machine_index);
 
 		/* (a layout with a checkpoint epoch: the boundary first, before the
 		host's objects; a revert's goes to it from now on) */
@@ -6263,7 +6779,7 @@ static void distributed_handle_message(
 		network_objects_client_asked(machine_index, header.count != 0);
 		/* (and the host's policy on aiming assist, and its shield effects) */
 		distributed_tell_aim_assist(machine_index);
-		distributed_tell_shield_effects(machine_index);
+		distributed_tell_shield_effects(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
 		/* (a machine new at its index, which may have joined the game in
 		progress: every player's statistics and the game type's state, after
 		the objects it names) */
@@ -6271,7 +6787,7 @@ static void distributed_handle_message(
 		{
 			distributed_send_all_statistics(machine_index);
 			distributed_send_game_state(machine_index);
-		}
+		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index); h3_appearance_net_send_all(machine_index); h3_equipment_net_send_all(machine_index);)
 		break;
 	}
 	case _distributed_message_damage_events:
@@ -6497,9 +7013,10 @@ static void distributed_handle_boundary(
 	network_objects_checkpoint_reset(FALSE);
 	network_damage_new_game();
 	network_actors_new_game();
-#ifndef HALO_XBOX_CONSOLE
-	/* (the original Xbox plays no network co-op: its port has co-op's stubs
-	alone, port/xbox/game/xbox_coop.c, and nothing of co-op to let go) */
+#if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_NETWORK_COOP)
+	/* (an original Xbox build without network co-op has co-op's stubs
+	alone, warthog-xbox's port/xbox/game/xbox_coop.c, and nothing of co-op
+	to let go) */
 	network_coop_checkpoint_reset();
 #endif
 	distributed_identity_sent = FALSE;
@@ -6512,7 +7029,10 @@ void network_distributed_handle_message(
 {
 	/* (a message of the game's wire made this build's: one with the header's
 	further bytes without them, its epoch checked) */
-	static word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+	static
+#endif
+	word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
 		sizeof(word)];
 	struct network_rules_layout const *layout;
 	boolean has_epoch;
@@ -6594,7 +7114,7 @@ void network_distributed_handle_stream_message(
 	word const *message,
 	word size)
 {
-	distributed_handling_stream_message = TRUE;
+	HALO2(if (size > 2 && ((byte const *)message)[2] == _distributed_message_h2_dual_wield && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: machine %ld's stream message, %d bytes", machine_index, (int)size);) distributed_handling_stream_message = TRUE;
 	network_distributed_handle_message(machine_index, message, size);
 	distributed_handling_stream_message = FALSE;
 }

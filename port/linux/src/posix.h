@@ -58,10 +58,18 @@ int posix_set_file_times(const char *path,
 /* names the code at an address (a symbol, or module+offset) without
 allocating, for crash backtraces */
 void posix_describe_address(void *address, char *buffer, posix_ulong size);
+/* a code address's module and its offset in it; 0 if no module has it */
+int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset);
 
 int posix_seek(int descriptor, posix_long offset_low, posix_long offset_high, int whence,
 	posix_ulong *position_low, posix_ulong *position_high);
 int posix_truncate(int descriptor, posix_ulong size_low, posix_ulong size_high);
+
+/* the calling thread's processor time in microseconds (wrapping), apart
+from the time the machine gave anything else: 1, or 0 where the system has
+no clock for it fine enough to time a few milliseconds */
+int posix_thread_processor_microseconds(posix_ulong *microseconds);
 
 /* free and total bytes on the file system holding path */
 int posix_disk_space(const char *path,
@@ -81,9 +89,27 @@ int posix_is_link_at(int directory, const char *name);
 /* renames the directory (or link) from to to, which must not exist: one
 move, never a copy; 0 on success */
 int posix_rename_directory(const char *from, const char *to);
+/* a link (from) moved one folder down (to, which must not exist; levels
+1), or back up one (levels -1): a link to a relative target made again at
+to with its target one folder further up ("../<target>") or down, one to an
+absolute target renamed; either way kept only when to reaches what from
+reached, else nothing changed. 1 when it moved. 0 for a link that reaches
+nothing (never moved: moved, it would lead nowhere for good), and on
+Windows, where links and junctions stay where they are */
+int posix_move_link(const char *from, const char *to, int levels);
+/* a link to a folder made at path, to target (relative to path's folder,
+with / between its parts); 0 on success. On Windows a directory symbolic
+link, which needs Developer Mode or the right to make links */
+int posix_make_directory_link(const char *target, const char *path);
+/* a link taken away, not what it reaches; 0 on success */
+int posix_remove_link(const char *path);
 /* the file's data written through to the disk (fsync; F_FULLFSYNC on
 macOS, FlushFileBuffers on Windows); 0 on success */
 int posix_sync(int descriptor);
+/* an open stdio file (a FILE *) made its owner's alone to read and write
+(mode 0600); 0 on success. Nothing on Windows, where a file's access is its
+folder's */
+int posix_stream_owner_only(void *stream);
 /* renames the file from to to in one step, replacing a file there (rename;
 MoveFileExA with MOVEFILE_REPLACE_EXISTING on Windows, whose rename never
 replaces one); 0 on success */
@@ -113,6 +139,9 @@ Winsock error code available from posix_socket_last_error(). */
 int posix_socket_last_error(void);
 int posix_socket(int family, int type, int protocol);
 int posix_socket_close(int socket);
+/* (tests: HALO_TEST_PORT_BASE) the game's ports 5150 to 5189 moved to base
+on; 0, as asked (posix_net.c) */
+void posix_socket_set_port_base(int base);
 int posix_socket_bind(int socket, const void *address, int address_length);
 int posix_socket_connect(int socket, const void *address, int address_length);
 int posix_socket_listen(int socket, int backlog);

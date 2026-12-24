@@ -5,6 +5,7 @@ The rules of a map downloaded from a game's host (map_host_download.h).
 */
 
 #include "map_host_download.h"
+#include "../game/game_assets.h"
 #include "map_download.h"
 #include "map_quick_check.h"
 
@@ -188,7 +189,7 @@ int map_host_install(const struct map_host_files *files, const char *name, unsig
 	if (files->move(files->context, whole, target))
 		return 1;
 	installed[0] = 0;
-	refuse(error, error_size, "maps_ce/%s.map could not be put in place (is it there already?)", name);
+	refuse(error, error_size, GAME_ASSETS_SHOWN_CE "/%s.map could not be put in place (is it there already?)", name);
 	goto refused;
 mismatch:
 	if (mismatched)

@@ -91,6 +91,29 @@ static struct dead_camera_constants const dead_camera_constants =
 	3.f
 };
 
+/* port_config.c's (port) */
+const char *config_string(const char *name);
+unsigned long config_changes(void);
+
+/* ---------- private code */
+
+/* port: how long a multiplayer death camera watches before it moves on to
+another player: the original 15 seconds, or for ever with
+display.death_camera "body" (only this machine's view) */
+static real dead_camera_multiplayer_switch_timer(
+	void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean stays = FALSE;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		stays = !csstrcmp(config_string("display.death_camera"), "body");
+	}
+	return stays ? FLT_MAX : dead_camera_constants.multiplayer_switch_timer;
+}
+
 /* ---------- public code */
 
 void dead_camera_new(
@@ -117,7 +140,7 @@ void dead_camera_new(
 	else
 	{
 		switch_timer = game_engine_running()
-			? dead_camera_constants.multiplayer_switch_timer
+			? dead_camera_multiplayer_switch_timer()
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 	camera->switch_timer = switch_timer;
@@ -229,7 +252,7 @@ void dead_camera_update(
 		}
 
 		camera->switch_timer = game_engine_running()
-			? dead_camera_constants.multiplayer_switch_timer
+			? dead_camera_multiplayer_switch_timer()
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 

@@ -9,19 +9,9 @@ RASTERIZER_XBOX_DEBUG.C
 #include "bitmaps/bitmap_color_conversion.h"
 #include "interface/hud_draw.h"
 #include "real_math.h"
-/* The January object retains out-of-line copies of the D3D inline wrappers.
- * The stock XDK definition of D3DINLINE (static __forceinline) reproduces all
- * eight wrappers, including IDirect3DDevice8_SetRenderState's 0x220-byte body.
- * Do not replace them with handwritten Microsoft dispatchers or override the
- * XDK's inline policy: taking an address or weakening __forceinline changes
- * their emitted ABI and code shape.
- *
- * The emitted owners are D3DDevice_SetRenderState and the corresponding
- * IDirect3DDevice8 render-state, vertex-data, begin, and end wrappers.
- */
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_console_vars.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
@@ -32,7 +22,42 @@ RASTERIZER_XBOX_DEBUG.C
 
 /* ---------- structures */
 
+/* a debug vertex in frame memory: its color (where it isn't given, the
+one held from the vertex before, as immediate mode's registers hold: the
+given byte says which; render_device.h, 1.6), then its position */
+struct debug_vertex
+{
+	real color[4];
+	byte color_given;
+	byte pad[3];
+	real position[4];
+};
+
+struct debug_screenspace_vertex
+{
+	short position[2];
+	uint32_t color;
+	byte color_given;
+	byte pad[3];
+};
+
 /* ---------- prototypes */
+
+static void debug_vertex_set(
+	struct debug_vertex *vertex,
+	struct debug_vertex const *previous,
+	real_rgb_color const *color,
+	real_point3d const *point);
+static void debug_draw(
+	short primitive,
+	short vertex_count,
+	struct debug_vertex const *vertices);
+static void debug_draw_screenspace(
+	short primitive,
+	short vertex_count,
+	point2d const *points,
+	pixel32 const *colors,
+	short color_count);
 
 /* ---------- globals */
 
@@ -49,22 +74,10 @@ void rasterizer_debug_drawing_begin(
 	if (rasterizer_debug_options.draw_debug_geometry)
 	{
 		rasterizer_set_vertex_shader_permutation(0, 9, 0);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_NONE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZFUNC,
-			D3DCMP_LESSEQUAL);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			D3DZB_TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			rasterizer_debug_options.zbias);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+		rd_set_depth_parts(_rd_depth_compare_bit, 0, 0, _rd_compare_less_equal);
+		rd_set_depth_parts(_rd_depth_test_bit, TRUE, 0, 0);
+		rd_set_z_bias(rasterizer_debug_options.zbias);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = 0;
@@ -73,46 +86,18 @@ void rasterizer_debug_drawing_begin(
 
 		if (opaque)
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				TRUE);
+			rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+			rd_set_depth_parts(_rd_depth_write_bit, 0, TRUE, 0);
 			rasterizer_set_pixel_shader(&pixel_shader);
 		}
 		else
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_SRCBLEND,
-				D3DBLEND_SRCALPHA);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_DESTBLEND,
-				D3DBLEND_INVSRCALPHA);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_BLENDOP,
-				D3DBLENDOP_ADD);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				FALSE);
+			rd_set_blend_parts(_rd_blend_enable_bit, TRUE, 0, 0, 0);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+			rd_set_blend_parts(_rd_blend_source_bit | _rd_blend_destination_bit | _rd_blend_operation_bit, 0,
+				_rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
+			rd_set_depth_parts(_rd_depth_write_bit, 0, FALSE, 0);
 			pixel_shader.final_combiner_inputs_efg = 0x1400;
 			rasterizer_set_pixel_shader(&pixel_shader);
 		}
@@ -135,34 +120,12 @@ void _rasterizer_debug_immediate_begin(
 		81,
 		global_d3d_device);
 
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_CULLMODE,
-		D3DCULL_NONE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ALPHABLENDENABLE,
-		FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ALPHATESTENABLE,
-		FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZFUNC,
-		D3DCMP_LESSEQUAL);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZENABLE,
-		D3DZB_TRUE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZWRITEENABLE,
-		TRUE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZBIAS,
-		rasterizer_debug_options.zbias);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+	rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+	rd_set_depth_parts(_rd_depth_compare_bit, 0, 0, _rd_compare_less_equal);
+	rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit, TRUE, TRUE, 0);
+	rd_set_z_bias(rasterizer_debug_options.zbias);
 
 	rasterizer_set_vertex_shader_permutation(0, 9, 0);
 
@@ -187,6 +150,8 @@ void _rasterizer_debug_immediate_line(
 	real_rgb_color const *color0,
 	real_rgb_color const *color1)
 {
+	struct debug_vertex vertices[2];
+
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_debug.c",
 		116,
@@ -196,42 +161,9 @@ void _rasterizer_debug_immediate_line(
 		117,
 		global_d3d_device);
 
-	IDirect3DDevice8_Begin(
-		global_d3d_device,
-		D3DPT_LINELIST);
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		9,
-		color0->red,
-		color0->green,
-		color0->blue,
-		1.0f);
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		0,
-		p0->x,
-		p0->y,
-		p0->z,
-		1.0f);
-	if (color1)
-	{
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			9,
-			color1->red,
-			color1->green,
-			color1->blue,
-			1.0f);
-	}
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		0,
-		p1->x,
-		p1->y,
-		p1->z,
-		1.0f);
-	IDirect3DDevice8_End(
-		global_d3d_device);
+	debug_vertex_set(&vertices[0], NULL, color0, p0);
+	debug_vertex_set(&vertices[1], &vertices[0], color1, p1);
+	debug_draw(_rd_primitive_lines, 2, vertices);
 
 	return;
 }
@@ -244,6 +176,8 @@ void _rasterizer_debug_immediate_triangle(
 	real_rgb_color const *color1,
 	real_rgb_color const *color2)
 {
+	struct debug_vertex vertices[3];
+
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_debug.c",
 		139,
@@ -253,59 +187,10 @@ void _rasterizer_debug_immediate_triangle(
 		140,
 		global_d3d_device);
 
-	IDirect3DDevice8_Begin(
-		global_d3d_device,
-		D3DPT_TRIANGLELIST);
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		9,
-		color0->red,
-		color0->green,
-		color0->blue,
-		1.0f);
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		0,
-		p0->x,
-		p0->y,
-		p0->z,
-		1.0f);
-	if (color1)
-	{
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			9,
-			color1->red,
-			color1->green,
-			color1->blue,
-			1.0f);
-	}
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		0,
-		p1->x,
-		p1->y,
-		p1->z,
-		1.0f);
-	if (color2)
-	{
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			9,
-			color2->red,
-			color2->green,
-			color2->blue,
-			1.0f);
-	}
-	IDirect3DDevice8_SetVertexData4f(
-		global_d3d_device,
-		0,
-		p2->x,
-		p2->y,
-		p2->z,
-		1.0f);
-	IDirect3DDevice8_End(
-		global_d3d_device);
+	debug_vertex_set(&vertices[0], NULL, color0, p0);
+	debug_vertex_set(&vertices[1], &vertices[0], color1, p1);
+	debug_vertex_set(&vertices[2], &vertices[1], color2, p2);
+	debug_draw(_rd_primitive_triangles, 3, vertices);
 
 	return;
 }
@@ -322,26 +207,11 @@ void _rasterizer_debug_immediate_begin_screenspace(
 		167,
 		global_d3d_device);
 
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_CULLMODE,
-		D3DCULL_NONE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ALPHABLENDENABLE,
-		FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ALPHATESTENABLE,
-		FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZENABLE,
-		D3DZB_FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZBIAS,
-		0);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+	rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+	rd_set_depth_parts(_rd_depth_test_bit, FALSE, 0, 0);
+	rd_set_depth_bias_amounts(0.0f, 0.0f);
 
 	rasterizer_set_vertex_shader_permutation(4, 8, 0);
 
@@ -375,11 +245,7 @@ void _rasterizer_debug_immediate_begin_screenspace(
 	vertex_constants[4][2] = 0.0f;
 	vertex_constants[4][3] = 1.0f;
 
-	IDirect3DDevice8_SetVertexShaderConstant(
-		global_d3d_device,
-		-68,
-		vertex_constants,
-		5);
+	rd_set_constants(-68, &vertex_constants[0][0], 5);
 
 	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 	pixel_shader.texture_modes = 0;
@@ -403,7 +269,9 @@ void _rasterizer_debug_immediate_line_screenspace(
 	real_rgb_color const *color1)
 {
 	pixel32 pixel0;
-	pixel32 pixel1;
+	pixel32 pixel1 = 0;
+	pixel32 colors[2];
+	point2d points[2];
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_debug.c",
@@ -418,32 +286,11 @@ void _rasterizer_debug_immediate_line_screenspace(
 	if (color1)
 		pixel1 = real_rgb_color_to_pixel32(color1);
 
-	IDirect3DDevice8_Begin(
-		global_d3d_device,
-		D3DPT_LINESTRIP);
-	IDirect3DDevice8_SetVertexDataColor(
-		global_d3d_device,
-		9,
-		pixel0);
-	IDirect3DDevice8_SetVertexData2s(
-		global_d3d_device,
-		0,
-		p0->x,
-		p0->y);
-	if (color1)
-	{
-		IDirect3DDevice8_SetVertexDataColor(
-			global_d3d_device,
-			9,
-			pixel1);
-	}
-	IDirect3DDevice8_SetVertexData2s(
-		global_d3d_device,
-		0,
-		p1->x,
-		p1->y);
-	IDirect3DDevice8_End(
-		global_d3d_device);
+	points[0] = *p0;
+	points[1] = *p1;
+	colors[0] = pixel0;
+	colors[1] = pixel1;
+	debug_draw_screenspace(_rd_primitive_line_strip, 2, points, colors, color1 ? 2 : 1);
 
 	return;
 }
@@ -453,9 +300,7 @@ void _rasterizer_debug_immediate_linestrip_screenspace(
 	short point_count,
 	real_rgb_color const *color)
 {
-	boolean success;
 	pixel32 pixel;
-	short point_index;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_debug.c",
@@ -468,48 +313,125 @@ void _rasterizer_debug_immediate_linestrip_screenspace(
 
 	pixel = real_rgb_color_to_pixel32(color);
 
-	IDirect3DDevice8_Begin(
-		global_d3d_device,
-		D3DPT_LINESTRIP);
-	IDirect3DDevice8_SetVertexDataColor(
-		global_d3d_device,
-		9,
-		pixel);
-	success = TRUE;
-
-	for (point_index = 0; point_index < point_count; point_index++)
-	{
-		if (IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			0,
-			points[point_index].x,
-			points[point_index].y) >= 0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetVertexData2s(global_d3d_device, VSDE_VERTEX, points[point_index].x, points[point_index].y)");
-		}
-	}
-
-	if (IDirect3DDevice8_End(
-		global_d3d_device) >= 0 && success)
-	{
-		success = TRUE;
-	}
-	else
-	{
-		success = FALSE;
-		rasterizer_error(
-			0,
-			"IDirect3DDevice8_End(global_d3d_device)");
-	}
+	/* (a failed call no longer logs here: rd_draw's are the backend's) */
+	debug_draw_screenspace(_rd_primitive_line_strip, point_count, points, &pixel, 1);
 
 	return;
 }
 
 /* ---------- private code */
+
+/* a vertex: its color, if given, or the color held from the vertex before
+(the first vertex always gives one), and its position, each with w 1 */
+static void debug_vertex_set(
+	struct debug_vertex *vertex,
+	struct debug_vertex const *previous,
+	real_rgb_color const *color,
+	real_point3d const *point)
+{
+	csmemset(vertex, 0, sizeof(*vertex));
+	if (color)
+	{
+		vertex->color[0] = color->red;
+		vertex->color[1] = color->green;
+		vertex->color[2] = color->blue;
+		vertex->color[3] = 1.0f;
+		vertex->color_given = TRUE;
+	}
+	else if (previous)
+	{
+		csmemcpy(vertex->color, previous->color, sizeof(vertex->color));
+	}
+	vertex->position[0] = point->x;
+	vertex->position[1] = point->y;
+	vertex->position[2] = point->z;
+	vertex->position[3] = 1.0f;
+}
+
+/* the vertices from frame memory, as immediate mode: Begin, each given
+color (register 9) and position (register 0), End */
+static void debug_draw(
+	short primitive,
+	short vertex_count,
+	struct debug_vertex const *vertices)
+{
+	static struct rd_vertex_element const elements[2] =
+	{
+		{ 9, 0, _rd_vertex_float4, _rd_vertex_element_held_bit, offsetof(struct debug_vertex, color), 0 },
+		{ 0, 0, _rd_vertex_float4, 0, offsetof(struct debug_vertex, position), 0 },
+	};
+	static rd_layout layout;
+	struct rd_stream stream;
+	uint32_t offset;
+	void *memory;
+
+	if (!layout.id)
+		layout = rd_layout_make(elements, 2);
+	memory = rd_frame_alloc(vertex_count * sizeof(*vertices), &offset);
+	if (!memory)
+	{
+		error(_error_silent, "### ERROR debug draw has no frame memory");
+		return;
+	}
+	csmemcpy(memory, vertices, vertex_count * sizeof(*vertices));
+	stream.buffer.id = RD_FRAME_MEMORY;
+	stream.offset = offset;
+	stream.stride = sizeof(*vertices);
+	stream.byte_order = 0;
+	stream.pad = 0;
+	rd_set_layout(layout);
+	rd_set_streams(&stream, 1);
+	rd_draw(primitive, 0, vertex_count);
+}
+
+/* screen-space points, the first color_count of them (at least one) giving
+their colors and the rest holding the last, as immediate mode: Begin, the
+color (register 9) where given, each position (register 0), End */
+static void debug_draw_screenspace(
+	short primitive,
+	short vertex_count,
+	point2d const *points,
+	pixel32 const *colors,
+	short color_count)
+{
+	static struct rd_vertex_element const elements[2] =
+	{
+		{ 9, 0, _rd_vertex_color, _rd_vertex_element_held_bit,
+			offsetof(struct debug_screenspace_vertex, color), 0 },
+		{ 0, 0, _rd_vertex_short2, 0, offsetof(struct debug_screenspace_vertex, position), 0 },
+	};
+	static rd_layout layout;
+	struct debug_screenspace_vertex *vertices;
+	struct rd_stream stream;
+	uint32_t offset;
+	short index;
+
+	if (!layout.id)
+		layout = rd_layout_make(elements, 2);
+	vertices = rd_frame_alloc(vertex_count * sizeof(*vertices), &offset);
+	if (!vertices)
+	{
+		error(_error_silent, "### ERROR debug draw has no frame memory");
+		return;
+	}
+	csmemset(vertices, 0, vertex_count * sizeof(*vertices));
+	for (index = 0; index < vertex_count; index++)
+	{
+		vertices[index].position[0] = points[index].x;
+		vertices[index].position[1] = points[index].y;
+	}
+	for (index = 0; index < vertex_count; index++)
+	{
+		vertices[index].color = colors[index < color_count ? index : color_count - 1];
+		vertices[index].color_given = index < color_count;
+	}
+	stream.buffer.id = RD_FRAME_MEMORY;
+	stream.offset = offset;
+	stream.stride = sizeof(*vertices);
+	stream.byte_order = 0;
+	stream.pad = 0;
+	rd_set_layout(layout);
+	rd_set_streams(&stream, 1);
+	rd_draw(primitive, 0, vertex_count);
+}
+

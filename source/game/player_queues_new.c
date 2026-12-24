@@ -263,6 +263,10 @@ static struct
 	long update_number;
 	struct player_action action;
 	unsigned long pending_control_flags;
+	/* (this client's game time when the latest came, and whether a
+	silence lets go of it: update_client_handle_relayed_action) */
+	long received_time;
+	boolean let_go_when_silent;
 } update_client_relayed_actions[MAXIMUM_NUMBER_OF_PLAYERS];
 
 /* ... the host: the last tick of each client machine's player's it has
@@ -420,7 +424,7 @@ void update_server_next_update(
 #ifdef HALO_SERVER
 		/* port: a dedicated server's Custom Edition players' actions, each
 		from its client, taken as a client machine's player's are
-		(update_server_handle_distributed_input: server/src/server_ce.c) */
+		(update_server_handle_distributed_input: port/linux/host/server_ce.c) */
 		{
 			void server_ce_take_actions(long update_number);
 
@@ -465,7 +469,10 @@ void update_server_next_update(
 		(its network lost, until the host drops it) stands still, its
 		buttons and trigger let go, where it faces: its last input held
 		would walk it off a ledge, or empty its weapon. (A datagram or two
-		lost is not that: the last input is held a third of a second.) */
+		lost is not that: the last input is held a third of a second.) The
+		one-shot buttons it holds stay held: holding one does nothing, and
+		let go here, its input coming back still holding it was a new press,
+		the action a second time (the flashlight off again) */
 		if (update_server_distributed_inputs[queue_index].valid &&
 			game_time_initialized() &&
 			game_time_get() - update_server_distributed_inputs[queue_index].received_time >
@@ -476,7 +483,7 @@ void update_server_next_update(
 			action->throttle.i = 0.f;
 			action->throttle.j = 0.f;
 			action->primary_trigger = 0.f;
-			action->control_flags = 0;
+			action->control_flags &= LATCHED_CONTROL_FLAGS;
 		}
 		update->update.action_count += 1;
 	}
@@ -756,6 +763,22 @@ static boolean update_client_dequeue_distributed(
 			action = update_client_relayed_actions[queue_index].action;
 			action.control_flags |= update_client_relayed_actions[queue_index].pending_control_flags;
 			update_client_relayed_actions[queue_index].pending_control_flags = 0;
+			/* port: another player's action the host has stopped relaying
+			(its datagrams lost, or the player dead, as the host relays no
+			action for a player with no living unit) has its trigger and
+			buttons let go after the same third of a second the host holds
+			a silent client's input (update_server_next_update): held, the
+			last one kept firing the player's weapon here, shots the host
+			never fired, until the next relayed action came. Where they
+			face and move is kept: the host's unit states put them right */
+			if (update_client_relayed_actions[queue_index].let_go_when_silent &&
+				game_time_initialized() &&
+				game_time_get() - update_client_relayed_actions[queue_index].received_time >
+					DISTRIBUTED_INPUT_SILENCE_TICKS)
+			{
+				action.primary_trigger = 0.f;
+				action.control_flags &= LATCHED_CONTROL_FLAGS;
+			}
 		}
 		actions[queue_index].control_flags = action.control_flags & ~queue->latched_control_flags;
 		queue->latched_control_flags = action.control_flags & LATCHED_CONTROL_FLAGS;
@@ -1200,12 +1223,38 @@ struct player_action const *update_server_update_actions(
 	return update->update.actions;
 }
 
+/* port: a bot's action (port/linux/game/mpbots.c) is made in its tick, after
+the update was built from its queue (which nothing fills: its machine has no
+connection), so the update holds an idle action. Put in its place, the
+action reaches the clients as any other player's input does
+(network_distributed.c's distributed_host_plan_players reads this update)
+and they drive their copy of the bot as the host does */
+void update_server_set_ticked_action(
+	long player_index,
+	struct player_action const *action)
+{
+	long update_number = update_server_ticked_update_number();
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct update *update;
+
+	if (game_connection() != _game_connection_network_server || update_number == NONE || !action)
+		return;
+	update = update_server_get_update(update_number);
+	if (!update || update->update_number != update_number || absolute_index < 0 ||
+		absolute_index >= update->update.action_count || absolute_index >= MAXIMUM_NUMBER_OF_PLAYERS)
+	{
+		return;
+	}
+	update->update.actions[absolute_index] = *action;
+}
+
 void update_client_handle_relayed_action(
 	short player_index,
 	long update_number,
 	struct player_action const *action,
 	unsigned short const *control_flags,
-	short count)
+	short count,
+	boolean let_go_when_silent)
 {
 	if (player_index < 0 || player_index >= MAXIMUM_NUMBER_OF_PLAYERS || count <= 0 || !distributed_action_valid(action))
 		return;
@@ -1215,6 +1264,10 @@ void update_client_handle_relayed_action(
 	{
 		update_client_relayed_actions[player_index].action = *action;
 	}
+	/* (an update already had still says the host is relaying) */
+	update_client_relayed_actions[player_index].received_time =
+		game_time_initialized() ? game_time_get() : 0;
+	update_client_relayed_actions[player_index].let_go_when_silent = let_go_when_silent;
 }
 
 boolean update_client_distributed_input(

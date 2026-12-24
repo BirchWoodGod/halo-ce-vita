@@ -5,8 +5,7 @@ Delta Stats' event log (event_log.h, docs/delta/stats.md): one game's players an
 events, kept within fixed limits, and the game's batch made of them, as
 JSON (schema 1).
 
-Built with the platform layer's ABI, with nothing of the game's: the unit
-tests (server/tests/events_test.c) build it as it is.
+Built with the platform layer's ABI, with nothing of the game's.
 
 Limits (bounded memory, whatever the game): a game keeps at most
 network.events_limit's events (event_log_set_capacity), and its players' slots,

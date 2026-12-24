@@ -1879,8 +1879,7 @@ its engine and gears (0x260..0x26C, 0x44 each), its driving, its physics
 model's mass (its hlmt's 0x20, the phmo's 4), a rider's mass and its
 driver's seat's turnover time */
 /* a standing turret's aim limits: Halo 2's unit takes them from the aim screen
-of the animation it aims with (bounds_112070, halo2-decomp src/unknown_10f1e0.cpp:
-yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
+of the animation it aims with (yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
 the same way) - a turret's "combat:fixed:aim_still_up" in its model's (hlmt at
 obje 0x34) animation graph (0x10): blend screens at 0x24, 0x1C each, their
 bounds at 4; animations at 0x2C, 0x60 each, the name's string id at 0, the

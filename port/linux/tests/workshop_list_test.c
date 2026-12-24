@@ -77,6 +77,20 @@ int main(void)
 	CHECK(workshop_browser_steam_url("2962107814", url, sizeof(url)) &&
 		!strcmp(url, "steam://url/CommunityFilePage/2962107814"));
 	CHECK(!workshop_browser_steam_url("29621&x", url, sizeof(url)));
+	/* a picture asked for at the size it is shown (Steam's resize query) */
+	{
+		char picture[256];
+
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, sizeof(picture)) &&
+			!strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?a=1", picture,
+			sizeof(picture)) && !strcmp(picture,
+			"https://images.steamusercontent.com/ugc/1/AB/?a=1&imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?imw=100", picture,
+			sizeof(picture)) && !strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=100"));
+		CHECK(!workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, 40));
+		CHECK(!workshop_browser_picture_url("", picture, sizeof(picture)));
+	}
 	CHECK(!workshop_browser_id_valid("") && !workshop_browser_id_valid("123456789012345678901"));
 	CHECK(!strcmp(workshop_browser_kind_name("gametypes"), "Game types"));
 	CHECK(!strcmp(workshop_browser_kind_name("odd"), "Item"));
@@ -105,6 +119,25 @@ int main(void)
 			"\"tags\":[{\"tag\":\"Halo1\"}]},"
 			"{\"publishedfileid\":\"2\",\"result\":9}]}}";
 
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
+		CHECK(workshop_browser_read_details_result(details, (int)strlen(details)) == 1);
+		{
+			/* an item Steam doesn't show (private, friends-only or removed):
+			result 9 and no fields, told apart from one of another game */
+			static const char hidden[] = "{\"response\":{\"result\":1,\"resultcount\":1,\"publishedfiledetails\":["
+				"{\"publishedfileid\":\"3679496613\",\"result\":9}]}}";
+			static const char other[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"1\","
+				"\"result\":1,\"consumer_app_id\":440,\"title\":\"Other game\"}]}}";
+			static const char empty[] = "{\"response\":{\"publishedfiledetails\":[]}}";
+
+			CHECK(workshop_browser_read_details(hidden, (int)strlen(hidden), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(hidden, (int)strlen(hidden)) == 9);
+			CHECK(workshop_browser_read_details(other, (int)strlen(other), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(other, (int)strlen(other)) == 1);
+			CHECK(workshop_browser_read_details_result(empty, (int)strlen(empty)) == -1);
+			CHECK(workshop_browser_read_details_result("{\"response\":", 12) == -1);
+			CHECK(workshop_browser_read_details_result("<html>", 6) == -1);
+		}
 		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
 		CHECK(!strcmp(items[0].id, "2906110850") && !strcmp(items[0].title, "Aerial"));
 		CHECK(!strcmp(items[0].kind, "multiplayer") && items[0].tags == WORKSHOP_TAG_MULTIPLAYER && items[0].size == -1 && items[0].updated == 1700000000);

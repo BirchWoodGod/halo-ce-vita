@@ -1,21 +1,27 @@
 # Menus
 
-The game's menus are the PC version's (Halo Custom Edition's): its main menu
-and every screen it leads to. They are XML files in this folder, which the
-game builds into its own widget tags when the menus' map (`ui.map`) loads
-(`port/linux/game/menu_tags.c`). They then work like the Xbox's menus: with a
-controller, the keyboard and the mouse, on every port.
+The Chupathingy menus (`display.menus = "chupathingy"`) are XML files in this
+folder, which the game builds into its own widget tags when the menus' map
+(`ui.map`) loads (`port/linux/game/menu_tags.c`). They then work like the
+Xbox's menus: with a controller, the keyboard and the mouse, on every port.
+`chupathingy/` has their own screens; `ce/` has the PC version's (Halo Custom
+Edition's) widgets they are built from: its settings screens, profiles,
+DIRECT IP and the pictures and text those use. The PC version's other screens
+(its main menu, server browser, lobby, Server Setup, map lists and campaign
+screens) went with the Gearbox menus: the Chupathingy menus open the Xbox's,
+or draw their own on the overlay.
 
 | Path | Contents |
 | --- | --- |
-| `ce/*.xml` | The PC version's screens, one file for each folder of its tags, laid out as it has them; `ce/strings.xml` their text, `ce/bitmaps.xml` their pictures |
+| `chupathingy/*.xml` | The Chupathingy menus' own screens (their main menu, SETTINGS, PROFILES, DELTA PROFILE, GAME SETUP, QUIT) |
+| `ce/*.xml` | The PC version's widgets the Chupathingy menus use, one file for each folder of its tags, laid out as it has them; `ce/strings.xml` their text, `ce/bitmaps.xml` their pictures |
 | `ce/shell/...png` | The pictures, drawn from the high-res redraws in `svg/` (up to 4x), else a placeholder |
 | `NON_HANDDRAWN.md` | The pictures that are not redraws: those drawn from the Xbox's map (the player's own), and the placeholders, to be redrawn |
 | `UNWIRED.md` | The menus' functions that do nothing yet: the lists they fill are empty, and the settings they change do not change |
 | `menus.json` | The files the game embeds |
 
-`tools/ce_menus.py` writes all of them from the PC version's tags and the
-redraws, but the settings screens (Controls Setup, Audio, Video and
+`tools/ce_menus.py` writes the `ce/` files from the PC version's tags and the
+redraws (what its `ROOTS` reach), but the settings screens (Controls Setup, Audio, Video and
 Network Setup), which `tools/port_settings.py` writes in their
 style with what this port has to set: config.toml's settings (a window or
 the full screen, the frame rate, the volumes, internet play, the
@@ -32,8 +38,7 @@ one screen (by its name, `main_menu/settings_select/...`), for looking at it.
 
 ## Elements
 
-A file holds one `<menus>` element (`root` names the main menu's widget, in
-one file; `main_menu` if none does). It holds `<bitmap>`, `<strings>` and
+A file holds one `<menus>` element. It holds `<bitmap>`, `<strings>` and
 `<widget>` elements. All files share one set of names. Wherever a name is
 asked for, one with a backslash is a tag of the map instead
 (`ui\shell\bitmaps\white`).

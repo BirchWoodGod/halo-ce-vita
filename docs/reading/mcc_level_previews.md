@@ -160,8 +160,3 @@ The decoder was independently implemented against the
 
 Rendered menu inspection and Android device testing check this work; the
 port carries no automated preview tests yet.
-
-[test_mcc_progress.py](../../tools/test_mcc_progress.py) executes journal reads
-and writes, profile/mission isolation, duplicate awards, corruption, capacity
-and profile-rename copying. The existing MCC lifecycle test checks that awards
-are gated by MCC campaign activation and host/local authority.

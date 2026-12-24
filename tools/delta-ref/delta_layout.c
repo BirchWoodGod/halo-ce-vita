@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 DELTA_LAYOUT.C
 
 The layout facts and record converter of delta_layout.h. The facts are
-versioning.md's ("Layout facts by network version") and layouts.json's;
+docs/delta/versioning.md's ("Layout facts by network version") and docs/delta/layouts.json's;
 the tests (delta_layout_test.c) hold them to the file.
 */
 
@@ -259,7 +259,10 @@ void delta_layout_extended_sanitize(uint8_t *extended)
 	if (extended[DELTA_LAYOUT_OPTION_WEAPON_ORDER] > 2)
 		extended[DELTA_LAYOUT_OPTION_WEAPON_ORDER] = 0;
 	extended[DELTA_LAYOUT_OPTION_MELEE_DEMOTES] = extended[DELTA_LAYOUT_OPTION_MELEE_DEMOTES] != 0;
-	for (index = DELTA_LAYOUT_OPTION_MELEE_DEMOTES + 1; index < DELTA_LAYOUT_EXTENDED_SIZE; index++)
+	extended[DELTA_LAYOUT_OPTION_RESERVED_10] = 0;
+	extended[DELTA_LAYOUT_OPTION_FRAG_GRENADES] = ranged(extended[DELTA_LAYOUT_OPTION_FRAG_GRENADES], 0, 5, 0);
+	extended[DELTA_LAYOUT_OPTION_PLASMA_GRENADES] = ranged(extended[DELTA_LAYOUT_OPTION_PLASMA_GRENADES], 0, 5, 0);
+	for (index = DELTA_LAYOUT_OPTION_PLASMA_GRENADES + 1; index < DELTA_LAYOUT_EXTENDED_SIZE; index++)
 		extended[index] = 0;
 }
 

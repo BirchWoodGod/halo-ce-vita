@@ -476,8 +476,97 @@ static void test_secret_store(void)
 	CHECK(!sc_secret_get("test-account", token, sizeof(token)));
 }
 
+/* the desktop keyring through the stand-in library (steam_content/fake_libsecret.c):
+a store and lookup that work, then a keyring that aborts, which must read as
+"not in the store" and leave this process running (#2469) */
+static void test_secret_child(void)
+{
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(__ANDROID__)
+	const char *mode = getenv("STEAM_CONTENT_TEST_FAKE_SECRET");
+	char token[64];
+
+	if (!mode)
+		return;
+	CHECK(sc_secret_store_name() != NULL);
+	if (!strcmp(mode, "works"))
+	{
+		CHECK(sc_secret_put("test-account", "token-123.abc"));
+		memset(token, 0, sizeof(token));
+		CHECK(sc_secret_get("test-account", token, sizeof(token)) && !strcmp(token, "token-123.abc"));
+		/* (too long for the caller's buffer: not found, not cut short) */
+		CHECK(!sc_secret_get("test-account", token, 8));
+		sc_secret_delete("test-account");
+		CHECK(!sc_secret_get("test-account", token, sizeof(token)));
+		printf("fake keyring: works\n");
+	}
+	else if (!strcmp(mode, "aborts"))
+	{
+		token[0] = 0;
+		CHECK(!sc_secret_put("test-account", "token-123.abc"));
+		CHECK(!sc_secret_get("test-account", token, sizeof(token)) && !token[0]);
+		sc_secret_delete("test-account");
+		printf("fake keyring: aborts, still running\n");
+	}
+#endif
+}
+
+/* an app's info text (KeyValues, as Steam's app info gives it): a depot's
+public manifest id found, the depots' own place only, an older text's
+form, an encrypted one told apart; manifest names kept by parts */
+static void test_appinfo(void)
+{
+	static const char text[] =
+		"\"appinfo\"\n{\n\t\"appid\"\t\t\"976730\"\n\t\"config\"\n\t{\n\t\t\"depots\"\n\t\t{\n"
+		"\t\t\t\"976736\" { \"manifests\" { \"public\" { \"gid\" \"111\" } } }\n\t\t}\n\t}\n"
+		"\t\"depots\"\n\t{\n\t\t\"hasdepotsindlc\"\t\t\"1\"\n"
+		"\t\t\"976734\"\n\t\t{\n\t\t\t\"dlcappid\"\t\t\"1080080\"\n\t\t\t\"config\" { \"language\" \"\" }\n"
+		"\t\t\t\"manifests\"\n\t\t\t{\n\t\t\t\t\"public\"\n\t\t\t\t{\n\t\t\t\t\t\"gid\"\t\t\"7232036684651310417\"\n"
+		"\t\t\t\t\t\"size\"\t\t\"5374679120\"\n\t\t\t\t}\n\t\t\t}\n\t\t}\n"
+		"\t\t\"976736\"\n\t\t{\n\t\t\t\"manifests\"\n\t\t\t{\n\t\t\t\t\"public\"\n\t\t\t\t{\n"
+		"\t\t\t\t\t\"gid\"\t\t\"7615983289011416505\"\n\t\t\t\t}\n\t\t\t}\n\t\t}\n"
+		"\t\t\"976737\" { \"manifests\" { \"public\" \"2116658161440873010\" } }\n"
+		"\t\t\"976738\" { \"encryptedmanifests\" { \"public\" { \"gid\" \"abc\" } } }\n"
+		"\t\t\"976732\" { \"config\" { \"language\" \"\" } }\n\t}\n}\n";
+	uint64_t manifest = 0;
+	struct sc_manifest kept;
+	struct sc_file files[4];
+	const char parts[2][STEAM_CONTENT_PART_SIZE] = { "halo2/h2_maps_win64_dx11/", "halo2/H2_Fonts/" };
+
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976736, "public", &manifest) == 1 &&
+		manifest == 7615983289011416505ULL);
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976734, "public", &manifest) == 1 &&
+		manifest == 7232036684651310417ULL);
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976737, "public", &manifest) == 1 &&
+		manifest == 2116658161440873010ULL);
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976738, "public", &manifest) == 2 && !manifest);
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976732, "public", &manifest) == 0);
+	CHECK(sc_appinfo_manifest(text, sizeof(text) - 1, 976736, "beta", &manifest) == 0);
+	/* (no root key: the depots at the top) */
+	CHECK(sc_appinfo_manifest("\"depots\" { \"5\" { \"manifests\" { \"public\" { \"gid\" \"9\" } } } }", 56, 5,
+		"public", &manifest) == 1 && manifest == 9);
+	/* (cut short: nothing, never past the end) */
+	CHECK(sc_appinfo_manifest(text, 120, 976736, "public", &manifest) == 0);
+	memset(files, 0, sizeof(files));
+	snprintf(files[0].name, sizeof(files[0].name), "halo2/h2_maps_win64_dx11/shared.map");
+	files[0].size = 10;
+	snprintf(files[1].name, sizeof(files[1].name), "halo2/preload/paks/big.pak");
+	files[1].size = 1000;
+	snprintf(files[2].name, sizeof(files[2].name), "halo2/h2_fonts/conduit-13");
+	files[2].size = 5;
+	snprintf(files[3].name, sizeof(files[3].name), "halo2");
+	files[3].flags = SC_FILE_DIRECTORY;
+	memset(&kept, 0, sizeof(kept));
+	kept.files = files;
+	kept.file_count = 4;
+	kept.total = 1015;
+	sc_manifest_keep(&kept, parts, 2);
+	CHECK(kept.file_count == 3 && kept.total == 15 && !strcmp(kept.files[1].name, "halo2/h2_fonts/conduit-13") &&
+		!strcmp(kept.files[2].name, "halo2"));
+}
+
 int main(void)
 {
+	test_appinfo();
 	test_proto();
 	test_chunks();
 	test_manifest();
@@ -486,6 +575,7 @@ int main(void)
 	test_logon();
 	test_errors();
 	test_secret_store();
+	test_secret_child();
 	test_prune();
 	if (failures)
 	{

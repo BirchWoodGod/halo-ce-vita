@@ -9,8 +9,7 @@ from the lightmap under it, and the ground's color (objects/object_lights.c
 through bitmaps/bitmaps.c's bitmap_2d_get_pixel). Those reads go through
 here, so that a 16-bit or 32-bit texel, a DXT block's colors and indices,
 and the color a DXT block decodes to come out as the Xbox has them.
-Read byte by byte: the same on any host (port/console/tests/
-bitmap_byte_order_test.c).
+Read byte by byte: the same on any host.
 */
 
 #ifndef __BITMAP_BYTE_ORDER_H

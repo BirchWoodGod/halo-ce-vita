@@ -25,14 +25,14 @@ import java.util.Locale;
  * partition further in, at one of the offsets below.
  *
  * Every file in the maps folder, and in any folders inside it, is written to
- * maps.partial first and moved into maps once they all are, so an
- * interrupted extraction never leaves maps/ui.map behind.
+ * assets_halo/maps.partial first and moved into assets_halo/maps once they
+ * all are, so an interrupted extraction never leaves maps/ui.map behind.
  *
  * The .bik files in the disc's bink folder (the movies) that the
- * destination's bink folder lacks are copied after the maps, each as
- * <name>.partial first, and never over a file already there. A disc without
- * a bink folder, or a movie that cannot be copied, does not fail the
- * extraction.
+ * destination's bink folder (assets_halo/bink) lacks are copied after the
+ * maps, each as <name>.partial first, and never over a file already there.
+ * A disc without a bink folder, or a movie that cannot be copied, does not
+ * fail the extraction.
  */
 final class XisoExtractor {
     private static final int SECTOR_SIZE = 2048;
@@ -108,7 +108,7 @@ final class XisoExtractor {
         while (buffer.hasRemaining()) {
             int count = image.read(buffer, position);
             if (count <= 0)
-                throw new ExtractException("Could not read the disc image (is it complete?).");
+                throw new ExtractException("Could not read the disc image. Is it complete?");
             position += count;
         }
         buffer.flip();
@@ -318,13 +318,19 @@ final class XisoExtractor {
         if (!hasUi)
             throw new ExtractException("The disc image's maps folder has no ui.map: it is not a Halo disc.");
 
-        File bink = new File(destination, "bink");
+        /* (the movies' folder: assets_halo/bink, unless they are still where
+        they were before 0.9.3: port/linux/game/game_assets.h) */
+        File bink = new File(destination, "bink").isDirectory() && !new File(destination, "assets_halo/bink").isDirectory()
+            ? new File(destination, "bink") : new File(destination, "assets_halo/bink");
         List<Entry> movies = missingMovies(rootEntries, bink);
         for (Entry movie : movies)
             total += movie.size;
 
-        File partial = new File(destination, "maps.partial");
-        File finished = new File(destination, "maps");
+        /* (the Xbox maps' folder: assets_halo/maps, port/linux/game/game_assets.h,
+        unless the maps are still where they were before 0.9.3) */
+        File finished = new File(destination, "maps").isDirectory() && !new File(destination, "assets_halo/maps").isDirectory()
+            ? new File(destination, "maps") : new File(destination, "assets_halo/maps");
+        File partial = new File(finished.getParentFile(), "maps.partial");
         if (!partial.isDirectory() && !partial.mkdirs())
             throw new ExtractException("Could not create " + partial + ".");
         ByteBuffer buffer = ByteBuffer.allocateDirect(COPY_BUFFER_SIZE);

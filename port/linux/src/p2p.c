@@ -74,6 +74,7 @@ only look up and create stand-ins.
 #include <string.h>
 #ifdef HALO_GAME_BROWSER
 #include "browser.h"
+#include "social.h"
 #endif
 
 enum
@@ -125,6 +126,11 @@ enum
 	sending from ever new ports has a few a second, not one a datagram */
 	PROXY_REPLACE_TIME = 1000,
 	MAXIMUM_STUN_SERVERS = 4,
+	/* the rounds of pings to a peer's addresses before one answers: the
+	first PUNCH_FAST_ROUNDS each PUNCH_INTERVAL, then further apart (the
+	addresses are anyone's who has the invite to give) */
+	PUNCH_FAST_ROUNDS = 10,
+	MAXIMUM_PUNCH_ROUNDS = 20,
 #ifndef P2P_JOINER_ONLY
 	STREAM_BUFFER_SIZE = 16384,
 #else
@@ -224,6 +230,8 @@ struct peer
 	unsigned long heard_time;
 	unsigned long endpoint_heard_time;
 	unsigned long sent_time;
+	/* the rounds of pings sent to its addresses (MAXIMUM_PUNCH_ROUNDS) */
+	int punch_rounds;
 	unsigned long round_trip;
 	/* the port the game's client sends this peer's game from when it is not
 	GAME_CLIENT_PORT (network byte order; 0: that port): a host of before
@@ -401,6 +409,9 @@ static struct
 	addresses came), and the tunnel then could not reach it */
 	int join_host_answered;
 	int join_punch_failed;
+	/* hosting: players whose join this host answered, and whose tunnel
+	never got through (p2p_take_failed_joins) */
+	int failed_joins;
 	/* the invite joined is a public game's, without a password: a listing's
 	(the game list's, the server browser's open one) or Discord's Join. A
 	player in the game shares it on Discord too: the host makes a new one
@@ -600,8 +611,12 @@ static void make_address(struct sockaddr_in *address, unsigned long ip, unsigned
 	address->sin_addr.s_addr = ip;
 }
 
+/* (open_socket's last failure, as posix_socket_last_error had it before the
+socket was closed: why a port could not be had, for the log) */
+static int open_socket_error;
+
 /* a UDP or TCP socket bound to ip:port (0 for any), not blocking; its port
-through bound_port; -1 on failure */
+through bound_port; -1 on failure (why: open_socket_error) */
 static int open_socket(int type, unsigned long ip, unsigned short port, unsigned short *bound_port)
 {
 	struct sockaddr_in address;
@@ -609,12 +624,16 @@ static int open_socket(int type, unsigned long ip, unsigned short port, unsigned
 	int result = posix_socket(AF_INET, type, 0);
 
 	if (result < 0)
+	{
+		open_socket_error = posix_socket_last_error();
 		return -1;
+	}
 	make_address(&address, ip, port);
 	if (posix_socket_bind(result, &address, sizeof(address)) < 0 ||
 		posix_socket_getsockname(result, &address, &length) < 0 ||
 		posix_socket_set_nonblocking(result, 1) < 0)
 	{
+		open_socket_error = posix_socket_last_error();
 		posix_socket_close(result);
 		return -1;
 	}
@@ -624,6 +643,16 @@ static int open_socket(int type, unsigned long ip, unsigned short port, unsigned
 	if (bound_port)
 		*bound_port = address.sin_port;
 	return result;
+}
+
+/* why a chosen port could not be opened (open_socket_error), for the log */
+static const char *port_refused_reason(int error)
+{
+	if (error == WSAEACCES)
+		return "the system doesn't allow it; Linux keeps ports under 1024 for administrators";
+	if (error == WSAEADDRINUSE)
+		return "another program, or another copy of the game, uses it";
+	return "the system refused it";
 }
 
 static int would_block(void)
@@ -1031,8 +1060,53 @@ static int candidate_usable(const struct p2p_candidate *candidate)
 	return first != 0 && first < 224 && candidate->port != 0;
 }
 
+/* whether an address is one inside a network, not on the internet:
+loopback, private (RFC 1918), shared (RFC 6598) or link-local */
+static int address_inside(unsigned long address)
+{
+	unsigned long host = network_long(address);
+
+	return (host >> 24) == 127 || (host >> 24) == 10 || (host >> 20) == 0xAC1 || (host >> 16) == 0xC0A8 ||
+		(host >> 22) == (0x64400000UL >> 22) || (host >> 16) == 0xA9FE;
+}
+
+static int own_public_address(unsigned long address);
+static int public_address_known(void);
+
+/* whether a peer that gave these addresses (and those it gave before) is
+behind this machine's public address, or knows no public address of its
+own (it gave none outside a network, as p2p_local_candidates does then),
+or no public address is known here: then the addresses inside its network
+are worth reaching */
+static int peer_on_this_network(const struct peer *peer, const struct p2p_candidate *candidates, int count)
+{
+	int outside = 0;
+	int index;
+
+	if (!public_address_known())
+		return 1;
+	for (index = 0; index < count; index++)
+		outside |= candidate_usable(&candidates[index]) && !address_inside(candidates[index].address);
+	for (index = 0; index < peer->candidate_count; index++)
+		outside |= !address_inside(peer->candidates[index].address);
+	if (!outside)
+		return 1;
+	for (index = 0; index < count; index++)
+	{
+		if (own_public_address(candidates[index].address))
+			return 1;
+	}
+	for (index = 0; index < peer->candidate_count; index++)
+	{
+		if (own_public_address(peer->candidates[index].address))
+			return 1;
+	}
+	return 0;
+}
+
 static void add_candidates(struct peer *peer, const struct p2p_candidate *candidates, int count)
 {
+	int same_network = peer_on_this_network(peer, candidates, count);
 	int index;
 
 	for (index = 0; index < count; index++)
@@ -1040,6 +1114,10 @@ static void add_candidates(struct peer *peer, const struct p2p_candidate *candid
 		int known;
 
 		if (!candidate_usable(&candidates[index]))
+			continue;
+		/* (an address inside a network is another network's to anyone
+		else: it is not reached) */
+		if (!same_network && address_inside(candidates[index].address))
 			continue;
 		for (known = 0; known < peer->candidate_count; known++)
 		{
@@ -1053,6 +1131,9 @@ static void add_candidates(struct peer *peer, const struct p2p_candidate *candid
 			peer->candidates[peer->candidate_count++] = candidates[index];
 		else
 			peer->candidates[P2P_MAXIMUM_CANDIDATES - 1] = candidates[index];
+		/* (a new address, a late UPnP one say, gets the fast rounds too) */
+		peer->punch_rounds = 0;
+		peer->sent_time = 0;
 	}
 }
 
@@ -1184,6 +1265,19 @@ static void packet_received(struct peer *peer, unsigned long long counter)
 	peer->receive_window |= 1ULL << (peer->receive_highest - counter);
 }
 
+/* how long after the last round of pings to a peer's addresses the next
+goes: PUNCH_INTERVAL for the first rounds, while the other side starts
+its own (each side's pings open its router to the other's), then a
+second, two and four */
+static unsigned long punch_interval(const struct peer *peer)
+{
+	int slower = peer->punch_rounds - PUNCH_FAST_ROUNDS;
+
+	if (slower < 0)
+		return PUNCH_INTERVAL;
+	return 1000UL << (slower < 2 ? slower : 2);
+}
+
 /* newest: the packet is the highest numbered yet (a replayed or delayed one
 does not move the peer's endpoint) */
 static void peer_heard(struct peer *peer, unsigned long address, unsigned short port, int newest)
@@ -1247,26 +1341,29 @@ static void update_peers(void)
 		}
 		else if (elapsed(peer->offered_time, PUNCH_TIMEOUT))
 		{
-			drop_peer(peer, "could not connect (both networks' NATs may be too strict for a direct "
-				"connection; forwarding network.tunnel_port on one router helps, as UPnP does where the "
-				"router allows it: network.allow_upnp)");
+			/* (a player's: a join this host answered) */
+			if (!peer->is_host && p2p.hosting)
+				p2p.failed_joins++;
+			drop_peer(peer, "could not connect (a strict NAT on this side, the other or both; "
+				"network.allow_upnp, or network.tunnel_port forwarded on either router, can help)");
 		}
 		else if (public_active() && !peer->is_host)
 		{
 			/* (a player reaches this host at its public address; it is
 			answered where it is heard from) */
 		}
-		else if (elapsed(peer->sent_time, PUNCH_INTERVAL))
+		else if (peer->punch_rounds < MAXIMUM_PUNCH_ROUNDS && elapsed(peer->sent_time, punch_interval(peer)))
 		{
 			int candidate;
 
 			/* (every address it gave, until a packet sealed by it arrives
 			from one: then only that one, above. The addresses are anyone's
 			who has the invite to give, so they are sent to no longer than
-			this) */
+			this, and a few times in all) */
 			for (candidate = 0; candidate < peer->candidate_count; candidate++)
 				peer_ping(peer, &peer->candidates[candidate]);
 			peer->sent_time = p2p_now();
+			peer->punch_rounds++;
 		}
 	}
 }
@@ -1503,13 +1600,56 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 	}
 }
 
-int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count)
+/* whether an address is one this machine is reached at from outside its
+network: the public address set, the router's (UPnP) or STUN's */
+static int own_public_address(unsigned long address)
+{
+	int index;
+
+	if (!address)
+		return 0;
+	if (public_active() && p2p.public_address == address)
+		return 1;
+	if (p2p.upnp_forwarded && p2p.upnp_candidate.address == address)
+		return 1;
+	for (index = 0; index < p2p.stun_count; index++)
+	{
+		if (p2p.stun[index].has_mapped && p2p.stun[index].mapped.address == address)
+			return 1;
+	}
+	return 0;
+}
+
+/* whether this machine knows any address it is reached at from outside */
+static int public_address_known(void)
+{
+	int index;
+
+	if ((public_active() && p2p.public_address) || p2p.upnp_forwarded)
+		return 1;
+	for (index = 0; index < p2p.stun_count; index++)
+	{
+		if (p2p.stun[index].has_mapped)
+			return 1;
+	}
+	return 0;
+}
+
+int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count, const struct p2p_candidate *peer,
+	int peer_count)
 {
 	unsigned long lan = posix_local_ipv4_address();
 	int count = 0;
 	int index;
+	int same_network = !public_address_known();
 
-	if (lan && count < maximum_count)
+	/* (the address on the home network goes only to a machine behind the
+	same public address, which may need it where the router does not loop
+	back; or where no public address is known, as there is nothing else to
+	give. Anyone else gets the public ones alone) */
+	for (index = 0; index < peer_count && !same_network; index++)
+		same_network = own_public_address(peer[index].address);
+	if (lan && same_network && count < maximum_count)
 	{
 		candidates[count].address = lan;
 		candidates[count++].port = p2p.tunnel_port;
@@ -2499,8 +2639,8 @@ static void stream_update(struct stream *stream)
 	ikcp_update(stream->kcp, p2p_now());
 	/* what this pass wrote goes out now, not on KCP's next tick up to
 	LOOP_INTERVAL later. The same messages in the same format, only
-	sooner; one flush a pass however many writes the pass made
-	(port/linux/tests/kcp_flush_test.c). Reworked for our engine, based on
+	sooner; one flush a pass however many writes the pass made.
+	Reworked for our engine, based on
 	work by goatbutt and the OpenH1 team. */
 	if (stream->written)
 	{
@@ -2745,6 +2885,14 @@ static int join_invite(const char *text, int public)
 	peer = find_peer(host);
 	if (peer && peer->connected)
 	{
+		/* (joined again through the invite: it is the joined one, as for
+		any join. A game hosted in between forgot it (p2p_joining_host),
+		and without it the host's verified names and this machine's game
+		report have no invite to go by) */
+		p2p.join_public = public;
+		memcpy(p2p.join_host, host, sizeof(host));
+		memcpy(p2p.join_host_hash, hash, sizeof(hash));
+		memcpy(p2p.join_token, token, sizeof(token));
 		platform_log("Internet play: already connected to that invite's host");
 		return 1;
 	}
@@ -2777,6 +2925,17 @@ int p2p_join_failure(void)
 		failure = P2P_JOIN_NO_CONNECTION;
 	pthread_mutex_unlock(&p2p_lock);
 	return failure;
+}
+
+int p2p_take_failed_joins(void)
+{
+	int count;
+
+	pthread_mutex_lock(&p2p_lock);
+	count = p2p.failed_joins;
+	p2p.failed_joins = 0;
+	pthread_mutex_unlock(&p2p_lock);
+	return count;
 }
 
 #ifdef HALO_GAME_BROWSER
@@ -2981,6 +3140,9 @@ static int join_invite_text(const char *text, int public)
 	/* (a party's link: the Guide's party joins it, browser.c) */
 	if (browser_party_link(text))
 		return 1;
+	/* (FIND GAME's link: the menus open it, browser.c) */
+	if (browser_find_link(text))
+		return 1;
 #endif
 	if (browser_dedicated())
 	{
@@ -3091,6 +3253,9 @@ void p2p_invite_received(const char *text, int public)
 	browser.c; join_invite alone would drop it) */
 	if (browser_party_link(text))
 		return;
+	/* (FIND GAME's: the menus open it with the playlist chosen) */
+	if (browser_find_link(text))
+		return;
 #endif
 #ifdef HALO_GAME_BROWSER
 	if (hold_link_join(text, public))
@@ -3124,7 +3289,7 @@ static void update_joining(void)
 		p2p.joining = 0;
 		p2p_signal_stop_joining();
 		platform_log(p2p.join_host_answered ? "Internet play: could not connect to the invite's host (a strict NAT "
-			"on one side; the host can forward its UDP port or turn on UPnP)" :
+			"on this side, the host's or both; UPnP or a forwarded UDP port on either router can help)" :
 			"Internet play: no answer from the invite's host; it may have stopped hosting or quit");
 	}
 }
@@ -3185,6 +3350,25 @@ void p2p_new_invite_if_listed(void)
 		p2p.has_clipboard = 1;
 	}
 }
+
+#ifdef HALO_GAME_BROWSER
+void p2p_new_invite(void)
+{
+	pthread_mutex_lock(&p2p_lock);
+	if (p2p.has_token)
+	{
+		make_invite();
+		if (p2p.hosting)
+		{
+			p2p_signal_host(p2p.token);
+			memcpy(p2p.clipboard, p2p.invite, sizeof(p2p.clipboard));
+			p2p.has_clipboard = 1;
+		}
+		platform_log("Internet play: a new invite for the next match (the last one joins no more)");
+	}
+	pthread_mutex_unlock(&p2p_lock);
+}
+#endif
 
 void p2p_new_invite_for_password(const unsigned char *join_key)
 {
@@ -3563,7 +3747,7 @@ int p2p_hosting_status(char *text, int size)
 
 	if (upnp == _upnp_forwarded)
 	{
-		snprintf(text, (size_t)size, "Reachable: port forwarded by your router (UPnP).");
+		snprintf(text, (size_t)size, "Reachable. Your router forwards the port with UPnP.");
 		return 1;
 	}
 	if (strict)
@@ -3579,7 +3763,7 @@ int p2p_hosting_status(char *text, int size)
 		else
 		{
 			snprintf(text, (size_t)size, "Friends on strict networks may not reach you. Set a fixed PORT, "
-				"then forward it (UDP) on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
+				"then forward that UDP port on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
 				", or turn on UPnP there" : "");
 		}
 		if (upnp == _upnp_no_router || upnp == _upnp_refused)
@@ -3599,9 +3783,9 @@ int p2p_hosting_status(char *text, int size)
 			snprintf(text, (size_t)size, "%s If friends can't join, forward UDP %u on your router to this computer.",
 				reach, port);
 		else if (mapped >= 2)
-			snprintf(text, (size_t)size, "Reachable: most players can connect to you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Most players can reach you on UDP port %u.", port);
 		else
-			snprintf(text, (size_t)size, "Players can likely reach you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Players can likely reach you on UDP port %u.", port);
 		return 1;
 	}
 	if (!settled)
@@ -3614,7 +3798,7 @@ int p2p_hosting_status(char *text, int size)
 		snprintf(text, (size_t)size, "Can't check your network. If friends can't join, forward UDP %u on your "
 			"router to this computer.", port);
 	else
-		snprintf(text, (size_t)size, "Can't check your network: the STUN servers didn't answer.");
+		snprintf(text, (size_t)size, "Can't check your network right now.");
 	return 1;
 }
 
@@ -3679,7 +3863,8 @@ static int command_line_invite(char *text, int size)
 /* the first command line argument a copy of the game started for a link
 hands over to the one running: an invite (command_line_invite), or a
 party's link (halo://party/CODE, which the running copy's Guide asks about:
-p2p_invite_received) */
+p2p_invite_received), or FIND GAME's (halo://find/<playlist>, which its
+menus open) */
 static int command_line_link(char *text, int size)
 {
 	int index;
@@ -3689,12 +3874,7 @@ static int command_line_link(char *text, int size)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
 	for (index = 1; posix_command_line_argument(index, text, (posix_ulong)size); index++)
 	{
-		static const char prefix[] = "halo://party/";
-		int length;
-
-		for (length = 0; prefix[length] && (text[length] | 0x20) == prefix[length]; length++)
-			;
-		if (!prefix[length] && strlen(text) < 64)
+		if (social_link_handed_over(text))
 			return 1;
 	}
 #else
@@ -3887,6 +4067,7 @@ int p2p_probe_request_heard(const unsigned char *message, int size, unsigned cha
 {
 	struct p2p_probe_address addresses[P2P_PROBE_MAXIMUM_ADDRESSES];
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+	struct p2p_candidate prober[P2P_MAXIMUM_CANDIDATES];
 	unsigned char text[P2P_PROBE_MAXIMUM_MESSAGE + 32];
 	unsigned char id[P2P_PROBE_ID_SIZE];
 	int count, index, answer_size, text_size;
@@ -3908,7 +4089,13 @@ int p2p_probe_request_heard(const unsigned char *message, int size, unsigned cha
 	}
 	if (!p2p_probe_host_request(&probe.host, p2p_now(), id, addresses, count))
 		return 0;
-	count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+	/* (the prober's addresses say whether it is on this network) */
+	for (index = 0; index < count && index < P2P_MAXIMUM_CANDIDATES; index++)
+	{
+		prober[index].address = addresses[index].address;
+		prober[index].port = addresses[index].port;
+	}
+	count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, prober, index);
 	if (count > P2P_PROBE_MAXIMUM_ADDRESSES)
 		count = P2P_PROBE_MAXIMUM_ADDRESSES;
 	for (index = 0; index < count; index++)
@@ -4032,7 +4219,8 @@ static void update_probes(void)
 			struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
 			struct p2p_probe_address addresses[P2P_PROBE_MAXIMUM_ADDRESSES];
 			unsigned char message[P2P_PROBE_MAXIMUM_MESSAGE];
-			int candidate_count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+			/* (whether the host is on this network is not known yet) */
+			int candidate_count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, NULL, 0);
 			int size;
 
 			if (candidate_count > P2P_PROBE_MAXIMUM_ADDRESSES)
@@ -4171,7 +4359,8 @@ static void update_host_port(void)
 			platform_log("Internet play: UDP %u to %u are in use (another program, or another copy of the game); "
 				"hosting on UDP %u, a new port each run", ports[0], ports[count - 1], bound);
 		else
-			platform_log("Internet play: network.tunnel_port %u is in use; hosting on UDP %u", ports[0], bound);
+			platform_log("Internet play: cannot open network.tunnel_port %u (%s); hosting on UDP %u", ports[0],
+				port_refused_reason(open_socket_error), bound);
 		return;
 	}
 	{
@@ -4463,6 +4652,29 @@ static void *p2p_thread(void *unused)
 	return NULL;
 }
 
+/* the tunnel's socket, on port (0: one the system picks). A chosen port
+that can't be opened (a port under 1024, which Linux keeps for
+administrators, or one another program uses) is said in the log, and the
+tunnel takes a port the system picks, so internet play stays on; -1 only if
+that fails too */
+static int open_tunnel_socket(long port)
+{
+	int socket = open_socket(SOCK_DGRAM, 0, network_short((unsigned short)port), &p2p.tunnel_port);
+
+	if (socket >= 0 || !port)
+		return socket;
+	platform_log("Internet play: cannot open network.tunnel_port %ld (%s); using a port the system picks",
+		port, port_refused_reason(open_socket_error));
+	socket = open_socket(SOCK_DGRAM, 0, 0, &p2p.tunnel_port);
+	if (socket >= 0)
+	{
+		/* (a new port each run: not one to forward) */
+		p2p.port_fixed = 0;
+		platform_log("Internet play: on UDP %u for this run", network_short(p2p.tunnel_port));
+	}
+	return socket;
+}
+
 void p2p_initialize(unsigned long local_address)
 {
 	char invite[256];
@@ -4496,11 +4708,11 @@ void p2p_initialize(unsigned long local_address)
 	for (index = 0; index < MAXIMUM_STREAMS; index++)
 		p2p.streams[index].socket = -1;
 	p2p.local_address = local_address;
-	p2p.tunnel_socket = open_socket(SOCK_DGRAM, 0, network_short((unsigned short)tunnel_port), &p2p.tunnel_port);
+	p2p.tunnel_socket = open_tunnel_socket(tunnel_port);
 	if (p2p.tunnel_socket < 0)
 	{
-		platform_log("Internet play: cannot open its socket (network.tunnel_port %ld in use?); it is off",
-			tunnel_port);
+		platform_log("Internet play: cannot open its socket (%s); it is off",
+			port_refused_reason(open_socket_error));
 		return;
 	}
 	{
@@ -4547,4 +4759,27 @@ void p2p_initialize(unsigned long local_address)
 	}
 	else if (command_line_invite(invite, sizeof(invite)))
 		p2p_link_opened(invite, 0);
+	/* (a listed game of another title, this copy started in its mode to
+	join it: launcher.c's launcher_switch_title) */
+	else if (getenv("HALO_TITLE_JOIN") && getenv("HALO_TITLE_JOIN")[0] &&
+		strlen(getenv("HALO_TITLE_JOIN")) < sizeof(invite))
+	{
+		snprintf(invite, sizeof(invite), "%s", getenv("HALO_TITLE_JOIN"));
+#ifdef _WIN32
+		_putenv_s("HALO_TITLE_JOIN", "");
+#else
+		unsetenv("HALO_TITLE_JOIN");
+#endif
+		p2p_link_opened(invite, 1);
+#ifdef HALO_HALO2
+		/* (Halo 2 mode's menu: this join taken as its own, h2_menu.c) */
+		{
+			void h2_menu_join_from_outside(int system_link);
+			unsigned char halo3_mode_active(void);
+
+			if (!halo3_mode_active())
+				h2_menu_join_from_outside(0);
+		}
+#endif
+	}
 }

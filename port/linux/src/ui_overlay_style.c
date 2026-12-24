@@ -880,6 +880,10 @@ void ui_style_card(float left, float right, float y, const char *name, const cha
 	const char *title)
 {
 	char initial[2];
+	/* (the letter dark on a light color: white on a white player's square
+	was a blank square) */
+	unsigned int light = ((color >> 24) & 0xFF) * 299 + ((color >> 16) & 0xFF) * 587 + ((color >> 8) & 0xFF) * 114;
+	unsigned int letter = light > 160 * 1000 ? 0x10182AFF : 0xFFFFFFFF;
 
 	if (title && title[0])
 		ui_overlay_text_glow(UI_FONT_TITLE, 17.0f, right, y + 6, UI_ALIGN_RIGHT, PALETTE(TITLE), PALETTE(TITLE), title);
@@ -892,7 +896,7 @@ void ui_style_card(float left, float right, float y, const char *name, const cha
 	initial[0] = name[0] >= 'a' && name[0] <= 'z' ? (char)(name[0] - 32) : name[0];
 	initial[1] = 0;
 	if ((unsigned char)initial[0] < 0x80)
-		ui_overlay_text(UI_FONT_MENU, 15.0f, left + 16, y + 6, UI_ALIGN_CENTER, 0xFFFFFFFF, initial);
+		ui_overlay_text(UI_FONT_MENU, 15.0f, left + 16, y + 6, UI_ALIGN_CENTER, letter, initial);
 	ui_overlay_text(UI_FONT_MENU, 15.0f, left + 44, y + 1, UI_ALIGN_LEFT, PALETTE(NAME), name);
 	if (status && status[0])
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, left + 44, y + 20, UI_ALIGN_LEFT, PALETTE(STATUS), status);

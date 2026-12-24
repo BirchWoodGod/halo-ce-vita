@@ -89,6 +89,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/xbox/rasterizer_xbox_draw_primitives.h"
+HALO2(boolean h2_shadows_level(void);)
 #ifdef HALO_64BIT
 #include "rasterizer/rasterizer_model_types.h"
 #endif
@@ -442,6 +443,18 @@ void _rasterizer_environment_shadow_model_draw(
 				vertex_buffer->type,
 				0);
 
+			/* port: a Halo 2 level's object shaders are converted as model
+			shaders that are not alpha tested. Their draw here reads no
+			texture, so the pixel's alpha is 0 and the alpha test set in
+			_rasterizer_environment_shadow_begin (over 0x7F) dropped every
+			pixel: the shadow map stayed empty and no object cast a shadow.
+			On those levels the test follows the shader's own flag. Halo CE
+			maps keep the test as it was */
+			HALO2(if (h2_shadows_level())
+			{
+				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE,
+					!TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit));
+			})
 			if (TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit))
 			{
 				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_PSTEXTUREMODES, 0);
@@ -1098,6 +1111,7 @@ static void rasterizer_shadow_convolve(
 			rasterizer_shadow_convolve_pass(3, 2, (real)distance / (real)(128 * scale));
 			rasterizer_shadow_convolve_pass(2, 3, (real)distance / (real)(128 * scale));
 		}
+		HALO2({ /* port: a Halo 2 level's sun shadows (h2_shadows.h, HALO_H2_SUN_SHADOWS=1) softened more: two wider passes, to the other map and back */ extern float h2_shadows_sun_softness(void); real h2_softness = h2_shadows_sun_softness(); if (h2_softness > 0.0f) { rasterizer_shadow_convolve_pass(3, 2, 1.2f * 0.00390625f * h2_softness); rasterizer_shadow_convolve_pass(2, 3, 2.8f * 0.00390625f * h2_softness); } })
 	}
 
 	return;

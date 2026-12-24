@@ -16,8 +16,13 @@ which a frame of every clip cannot afford.)
 One thread encodes: the picture as H.264 with the system's encoder where
 FFmpeg can drive it (the hardware's through VideoToolbox on macOS, at up to
 1920x1080 and 60 frames a second; Windows's own through Media Foundation, at
-up to 1280x720 and 30), else FFmpeg's own MPEG-4 Part 2 at up to 1280x720
-and 30, which browsers and Discord don't play; the sound as AAC.
+up to 1280x720 and 30; the GPU's through VAAPI on Linux, at up to 1920x1080
+and 60, capture_clips_vaapi.c), else FFmpeg's own MPEG-4 Part 2 at up to
+1280x720 and 30, which browsers and Discord don't play; the sound as AAC.
+On Linux without a VAAPI encoder (no libva, or a driver without one, as
+NVIDIA's) clips are MPEG-4 Part 2 as before (clips_vaapi_pick); only with
+neither are they not on this system, and say so (capture_clips_unavailable,
+the CLIPS row).
 What it encodes goes to a list of packets, cut a picture group at a time
 from the front so that the oldest kept starts on a key frame. Saving copies
 the list and writes the file on a thread of its own, so the encoder never
@@ -34,6 +39,7 @@ without it clips stay off and controls.clip says so.
 #include "port_config.h"
 #include "port_folders.h"
 #include "capture.h"
+#include "capture_clips_vaapi.h"
 
 #ifdef HALO_CAPTURE
 
@@ -95,7 +101,8 @@ static pthread_cond_t clips_wake = PTHREAD_COND_INITIALIZER;
 
 static struct
 {
-	/* 0 not looked at yet, 1 off, 2 on, 3 failed to start, 4 starting */
+	/* 0 not looked at yet, 1 off, 2 on, 3 failed to start, 4 starting,
+	5 not on this system (no encoder at all) */
 	volatile int state;
 
 	/* the renderer's side */
@@ -166,6 +173,19 @@ static AVCodecContext *video_open(const char *name, long width, long height, int
 	context->color_primaries = AVCOL_PRI_BT709;
 	context->color_trc = AVCOL_TRC_BT709;
 	context->color_range = AVCOL_RANGE_MPEG;
+#ifdef HALO_CLIPS_VAAPI
+	if (!strcmp(name, "h264_vaapi"))
+	{
+		/* (the GPU's frames, made from NV12; the profile the driver's best
+		of High, Main and Constrained Baseline, FFmpeg's choice) */
+		if (!clips_vaapi_prepare(context, clips_vaapi_device()))
+		{
+			avcodec_free_context(&context);
+			return NULL;
+		}
+	}
+	else
+#endif
 	if (!strcmp(name, "h264_videotoolbox"))
 	{
 		av_opt_set_int(context->priv_data, "realtime", 1, 0);
@@ -194,6 +214,7 @@ static AVCodecContext *video_open(const char *name, long width, long height, int
 	return context;
 }
 
+/* 1 open, 0 failed, -1 not on this system */
 static int encoders_open(void)
 {
 	const AVCodec *aac;
@@ -225,6 +246,30 @@ static int encoders_open(void)
 		{
 			clips.h264 = "h264_mf";
 			platform_log("clips: H.264 (Media Foundation), up to 1280x720 at 30 a second");
+		}
+#elif defined(HALO_CLIPS_VAAPI)
+		{
+			/* (VAAPI's H.264, else MPEG-4 Part 2 below, else nothing) */
+			char line[160];
+			const char *picked = clips_vaapi_pick(clips_vaapi_device(), clips_vaapi_result(), clips_vaapi_device_name(),
+				line, sizeof(line));
+
+			if (!picked)
+			{
+				platform_log("%s", line);
+				return -1;
+			}
+			if (!strcmp(picked, "h264_vaapi"))
+				clips.video = video_open("h264_vaapi", 1920, 1080, 60, AV_PIX_FMT_NV12, 12000000);
+			if (clips.video)
+			{
+				clips.h264 = "h264_vaapi";
+				clips.max_width = 1920;
+				clips.max_height = 1080;
+				clips.fps = 60;
+			}
+			platform_log("%s", clips.video || strcmp(picked, "h264_vaapi") ? line :
+				"clips: MPEG-4 (software; the VAAPI H.264 encoder did not open)");
 		}
 #endif
 	}
@@ -300,7 +345,8 @@ static int video_ready(long width, long height)
 	clips.picture = av_frame_alloc();
 	if (!clips.picture)
 		return 0;
-	clips.picture->format = clips.video->pix_fmt;
+	/* (VAAPI's: NV12 here, copied to the GPU's frame as it is sent) */
+	clips.picture->format = clips.video->pix_fmt == AV_PIX_FMT_VAAPI ? AV_PIX_FMT_NV12 : clips.video->pix_fmt;
 	clips.picture->width = clips.video->width;
 	clips.picture->height = clips.video->height;
 	if (av_frame_get_buffer(clips.picture, 0) < 0)
@@ -648,7 +694,7 @@ static void encode_picture(struct clip_frame *frame)
 		sws_freeContext(clips.scale);
 		clips.scale = sws_getContext((int)frame->width, (int)frame->height,
 			frame->bgra ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA, clips.video->width, clips.video->height,
-			clips.video->pix_fmt, SWS_BILINEAR, NULL, NULL, NULL);
+			clips.picture->format, SWS_BILINEAR, NULL, NULL, NULL);
 		clips.scale_width = (int)frame->width;
 		clips.scale_height = (int)frame->height;
 		clips.scale_bgra = frame->bgra;
@@ -669,6 +715,14 @@ static void encode_picture(struct clip_frame *frame)
 	__atomic_store_n(frame->released, 1, __ATOMIC_RELEASE);
 	clips.picture->pts = pts;
 	clips.last_video_pts = pts;
+#ifdef HALO_CLIPS_VAAPI
+	if (clips.video->pix_fmt == AV_PIX_FMT_VAAPI)
+	{
+		if (clips_vaapi_send(clips.video, clips.picture) >= 0)
+			packets_take(clips.video, 0);
+		return;
+	}
+#endif
 	if (avcodec_send_frame(clips.video, clips.picture) >= 0)
 		packets_take(clips.video, 0);
 }
@@ -739,12 +793,15 @@ static void encode_sound(void)
 static void *encoder_main(void *unused)
 {
 	unsigned long logged = 0;
+	int opened;
 
 	(void)unused;
-	if (!encoders_open())
+	opened = encoders_open();
+	if (opened <= 0)
 	{
-		platform_log("clips: no encoder: clips are off");
-		__atomic_store_n(&clips.state, 3, __ATOMIC_RELEASE);
+		if (!opened)
+			platform_log("clips: no encoder: clips are off");
+		__atomic_store_n(&clips.state, opened < 0 ? 5 : 3, __ATOMIC_RELEASE);
 		return NULL;
 	}
 	clips.start = now_seconds();
@@ -831,6 +888,19 @@ static int clips_on(void)
 }
 
 /* ---------- public code */
+
+int capture_clips_unavailable(void)
+{
+#ifdef HALO_CLIPS_VAAPI
+	/* (FFmpeg's MPEG-4 Part 2, every build's: looked at first, so that the
+	GPU's drivers are opened only where it is missing) */
+	if (avcodec_find_encoder_by_name("mpeg4"))
+		return 0;
+	return config_boolean("debug.clips_software") || !clips_vaapi_device();
+#else
+	return 0;
+#endif
+}
 
 int capture_clip_frame_due(long source_width, long source_height, long *width, long *height, double *time)
 {
@@ -948,6 +1018,9 @@ void capture_request_clip(void)
 	case 4:
 		capture_notice("Clip not saved", "Clips are still starting");
 		return;
+	case 5:
+		capture_notice("Clips are off", "Not on this system");
+		return;
 	default:
 		/* (turned on in Settings since the game started: clips_on looks once) */
 		capture_notice("Clips are off", config_boolean("clips.enabled") ? "They start after a restart" :
@@ -968,6 +1041,11 @@ void capture_request_clip(void)
 #else
 
 /* (no FFmpeg in this build: clips stay off) */
+
+int capture_clips_unavailable(void)
+{
+	return 0;
+}
 
 void capture_request_clip(void)
 {

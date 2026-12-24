@@ -29,10 +29,6 @@ desktop's (spv3_mode_active, launcher.c and xbox_heap.c's list) */
 mapped: by the heap at its first allocation (port/linux/src/xbox_heap.c) */
 extern int opensauce_tag_window;
 
-/* a cache header's scenario type (16 bits at 0x60), a multiplayer map's
-(scenario_definitions.h's _scenario_type_multiplayer) */
-#define OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET 0x60
-#define OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER 1
 
 /* the folder of OpenSauce maps beside maps_ce: <name>.yelo (or .map) is
 <name>@ce, found after Custom Edition's own places */
@@ -114,11 +110,6 @@ struct opensauce_maps_session
 	short host_map;
 };
 
-/* whether a session is an online one: a game hosted for the internet
-(Online Games, online co-op, a dedicated server), or one joined from the
-internet. Offline play and system link are not */
-boolean opensauce_maps_session_is_online(struct opensauce_maps_session const *session);
-
 /* whether a Custom Edition map whose OpenSauce header asks for flags may
 load in a session (opensauce_maps_online_rule): anywhere offline and over
 system link; online, a multiplayer map alone, in a game played only between
@@ -140,11 +131,6 @@ enum
 	_opensauce_online_needs_host_file,
 };
 short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
-	struct opensauce_maps_session const *session);
-
-/* opensauce_maps_online_rule, TRUE for _opensauce_online_allowed alone, for a
-map whose scenario type is not known (taken for a campaign's) */
-boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
 	struct opensauce_maps_session const *session);
 
 /* the session played now (opensauce_session.c: the network game's) */
@@ -186,14 +172,6 @@ struct opensauce_maps_session
 	machine's file: _opensauce_host_map_* */
 	short host_map;
 };
-static __inline boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	(void)map_name;
-	(void)flags;
-	(void)session;
-	return TRUE;
-}
 static __inline short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
 	struct opensauce_maps_session const *session)
 {
@@ -290,7 +268,7 @@ enum
 maps are not read or there is no internet play) */
 
 /* whether this machine hosts OpenSauce's multiplayer maps online: a
-dedicated server's opensauce_maps setting (server/src/dedicated.c), off
+dedicated server's opensauce_maps setting (port/linux/host/dedicated.c), off
 unless set */
 void opensauce_maps_set_online_hosting(int on);
 int opensauce_maps_online_hosting(void);
@@ -308,6 +286,14 @@ OpenSauce map whose header asks for something (delta_peer_game.c: what a
 map that differs from the host's is told) */
 int opensauce_maps_named_flagged(char const *map_name);
 
+/* (the host) whether a level refused for co-op as no campaign level of the
+game's (a Halo PC map's) is let through: network.opensauce_coop on (off by
+default), and the map's file an OpenSauce campaign map's (OpenSauce's
+header, a solo scenario). Said in the log when it is. Only the level check:
+what co-op needs kept in step on such a map (its scripts' own state, actor
+transforms, the third and fourth grenade counts) is not all done yet */
+int opensauce_maps_cooperative_level(char const *map_name);
+
 /* (a client) what a game joined from the internet whose map can't be loaded
 tells the player, when the host is a Delta one and this machine's file of
 the map is an OpenSauce map whose header asks for something, not the
@@ -315,7 +301,8 @@ host's (Delta Peer's MAP): "You need <map> (this exact version)." into
 text, 1; else 0 (the game's own words, a missing map's among them) */
 int opensauce_maps_join_refusal(char const *map_name, char *text, int size);
 
-/* whose menus' scripts may call map_name (hs.c): a known map pack's own
+/* whose menus' scripts may call map_name (hs.c; opensauce_map.c, on every
+build that has the menus' map list): a known map pack's own
 ui.map (map_pack_menus_known), never an OpenSauce mod's ui.yelo whatever
 ui.map of a known pack sits in another of its folders; or SPV3's own
 ui.yelo (spv3_mode_own_ui_open), for its levels alone. Any other map's,

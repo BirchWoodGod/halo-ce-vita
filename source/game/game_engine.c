@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -573,6 +579,7 @@ symbols in this file:
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
+#include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 #include "match_light_limits.h" /* port: the original Xbox's match light rule */
 #endif
@@ -629,9 +636,18 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_player.h"
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
+#endif
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
 
 /* network_game_globals.c's */
@@ -639,6 +655,8 @@ boolean network_game_distributed_client(void);
 /* port/linux/game/network_distributed.c's */
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
 boolean network_damage_killer_score(long player_index, long *score);
 /* port/linux/game/team_change.c's */
@@ -736,6 +754,10 @@ enum goal_radar
 	_radar_motion_tracker = 0,
 	_radar_nav_point,
 	_radar_none,
+	/* port: nav points only while in view, with no arrow at the screen's
+	edge (Headhunter's hills; OpenCE's goal radar 3). A build without it
+	shows none, as for _radar_none */
+	_radar_nav_point_in_view,
 };
 
 enum game_engine_vehicles
@@ -1018,7 +1040,7 @@ long game_engine_get_team_score(
 
 #ifdef HALO_GAME_BROWSER
 /* every player's score added up: the dedicated server's sign that a game is
-being played (server/src/dedicated.c) */
+being played (port/linux/host/dedicated.c) */
 long game_engine_total_score(
 	void)
 {
@@ -1150,6 +1172,19 @@ static long game_engine_did_team_win(
 }
 
 
+/* port: the ticks left of the gametype's time limit (game_variant_options),
+none below zero. NONE without a time limit */
+static long game_engine_time_limit_ticks_left(
+	void)
+{
+	long left;
+
+	if (game_variant_options_get()->time_limit <= 0)
+		return NONE;
+	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+
+	return MAX(left, 0);
+}
 
 static void game_engine_generate_title_string(
 	wchar_t *title_string,
@@ -1815,6 +1850,9 @@ enum
 	logos' between place and name, when a row has one */
 	SCOREBOARD_PLACE_WIDTH = 55,
 	SCOREBOARD_PLATFORM_WIDTH = 20,
+	/* port: a Legacy player's tag in the logos' column, the Chupathingy
+	menus' alone (as wide as "Legacy" and a space) */
+	SCOREBOARD_LEGACY_WIDTH = 76,
 	/* port: the verified mark's, after the platform logo (or alone) */
 	SCOREBOARD_MARK_WIDTH = 22,
 	SCOREBOARD_NAME_WIDTH = 150,
@@ -1989,9 +2027,31 @@ static void scoreboard_draw_mark(
 	return;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/src/delta_peer_game.c's */
+int delta_peer_game_machine_is_bot(int machine_index);
+#endif
+
+/* port: whether a player is a computer player (the multiplayer bots, port/
+linux/game/mpbots.c): this machine's own, or in a game it joined, one its
+host's Delta roster marks (a host that says nothing, OpenCE's or an older
+build's, has none here) */
+static boolean scoreboard_player_bot(
+	struct player_datum const *player)
+{
+#ifdef HALO_GAME_BROWSER
+	return player && player->local_player_index == NONE &&
+		delta_peer_game_machine_is_bot(player->network_player_data.machine_index);
+#else
+	(void)player;
+	return FALSE;
+#endif
+}
+
 /* port: the name a scoreboard shows a player by: their Delta profile's when
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
-column), else their own */
+column), else their own; a bot's with BOT after it (its name cut short to
+fit) */
 static wchar_t const *scoreboard_player_name(
 	long player_index,
 	struct player_datum const *player,
@@ -2003,9 +2063,22 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 #else
 	(void)player_index;
-	(void)buffer;
-	(void)size;
 #endif
+	if (scoreboard_player_bot(player) && size > 5)
+	{
+		static wchar_t const mark[] = { ' ', 'B', 'O', 'T', 0 };
+		long length = 0;
+		long index;
+
+		while (length < size - 5 && length < (long)NUMBEROF(player->name) && player->name[length])
+			length++;
+		for (index = 0; index < length; index++)
+			buffer[index] = player->name[index];
+		for (index = 0; mark[index]; index++)
+			buffer[length + index] = mark[index];
+		buffer[length + index] = 0;
+		return buffer;
+	}
 	return player->name;
 }
 
@@ -2025,11 +2098,13 @@ short pc_menus_set(void);
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
+int delta_peer_game_machine_is_legacy(int machine_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
-Chupathingy menus only (the Xbox's and Gearbox's stay as the originals
-were), "on" with any, "off" never */
+Chupathingy menus only (the Xbox's stay as the original was), "on" with
+any, "off" never. Asked only while display.scoreboard_icons is on, which
+comes first: off, no logos whatever this says (game issue #1399) */
 static short scoreboard_platforms_style(
 	void)
 {
@@ -2063,6 +2138,40 @@ static int scoreboard_player_platform(
 	if (!delta_peer_game_on_delta())
 		return 0;
 	return delta_peer_player_platform((int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+}
+
+/* port: whether a player is a Legacy game's (OpenCE's: no Delta), as Delta
+Peer knows its machine (delta_peer_game_machine_is_legacy: the host's
+handshakes, or the host's roster on a client); never a player of this
+machine's own, a bot, or one of a game not on Delta */
+static boolean scoreboard_player_legacy(
+	long player_index)
+{
+	struct player_datum const *player = player_try_and_get(player_index);
+
+	return player && player->local_player_index == NONE && !scoreboard_player_bot(player) &&
+		delta_peer_game_machine_is_legacy(player->network_player_data.machine_index);
+}
+
+/* port: a Legacy player's tag, "Legacy", in the logos' column where a Delta
+player's platform logo is, in the row's colour dimmed (the Chupathingy
+menus') */
+static void scoreboard_draw_legacy(
+	boolean brighten,
+	real_argb_color const *row_color,
+	long row_index,
+	short top,
+	short left)
+{
+	static wchar_t const tag[] = { 'L', 'e', 'g', 'a', 'c', 'y', 0 };
+	real_argb_color color = *row_color;
+
+	color.red *= 0.6f;
+	color.green *= 0.6f;
+	color.blue *= 0.6f;
+	scoreboard_draw_row(tag, brighten, &color, row_index, top, (short)(left + SCOREBOARD_PLACE_WIDTH), FALSE);
+
+	return;
 }
 
 /* a row's platform logo, drawn by the overlay (ui_overlay.h) over the
@@ -2261,6 +2370,19 @@ static void game_engine_rasterize_scoreboard(
 			}
 		}
 	}
+	/* (a Legacy player's tag, with the Chupathingy menus' logos: the
+	column as wide as it when one shows) */
+	if (platforms_style == 2 && !campaign)
+	{
+		for (index = 0; index < ranked_count; index++)
+		{
+			if (scoreboard_player_legacy(ranked[index].player_index))
+			{
+				scoreboard_logos_width = SCOREBOARD_LEGACY_WIDTH;
+				break;
+			}
+		}
+	}
 #endif
 	/* (the verified mark's room only when a player has it; neither it nor
 	the logos with display.scoreboard_icons off: names and scores alone) */
@@ -2441,7 +2563,11 @@ static void game_engine_rasterize_scoreboard(
 				status_string = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x8B) : L"";
 		}
 		ping_string[0] = 0;
-		if (network)
+		/* port: a bot (it has no ping): BOT in the ping column, its name as
+		it is */
+		if (scoreboard_player_bot(player))
+			usprintf(ping_string, L"BOT");
+		else if (network)
 		{
 			long ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(entry->player_index));
 
@@ -2453,7 +2579,8 @@ static void game_engine_rasterize_scoreboard(
 			else
 				usprintf(ping_string, L"%ld", ping);
 		}
-		shown_name = scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
+		shown_name = scoreboard_player_bot(player) ? player->name :
+			scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
@@ -2482,7 +2609,16 @@ static void game_engine_rasterize_scoreboard(
 				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
 		}
 #ifdef HALO_GAME_BROWSER
-		if (scoreboard_logos_width)
+		if (scoreboard_logos_width == SCOREBOARD_LEGACY_WIDTH && scoreboard_player_legacy(entry->player_index))
+		{
+			scoreboard_draw_legacy(
+				player_index == entry->player_index,
+				row_color,
+				2 + row,
+				top,
+				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
+		}
+		else if (scoreboard_logos_width)
 		{
 			scoreboard_draw_platform(
 				scoreboard_player_platform(entry->player_index),
@@ -2530,6 +2666,8 @@ static void game_engine_rasterize_in_game_score(
 	wchar_t *column_name;
 	wchar_t *score_name;
 
+	HALO2({ /* port: a Halo 2 level's as Halo 2 lays it out (h2_hud.c) */ int h2_hud_draw_scores(long player_index, real alpha); if (h2_hud_draw_scores(player_index, alpha)) return; })
+	HALO2({ /* port: a Halo 3 level's is the map's own scoreboard screen (h3_hud_scoreboard.c) */ int h3_hud_scoreboard_draw(long player_index, float alpha); if (h3_hud_scoreboard_draw(player_index, alpha)) return; })
 	/* port: a full-screen view's its own, as is the campaign's
 	(game_engine_rasterize_scoreboard) */
 	if (local_player_count() <= 1 || !game_engine)
@@ -2679,9 +2817,10 @@ static void drawline(
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
-screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT starts
-that much further left (measured by drawing it unseen first); one that
-fits is where retail drew it */
+screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT, or
+past the window's safe area where that is narrower (a 4:3 window's ends at
+592), starts that much further left (measured by drawing it unseen first);
+one that fits is where retail drew it */
 enum
 {
 	POSTGAME_PROMPT_RIGHT = 610
@@ -2804,17 +2943,23 @@ static void postgame_draw_prompt(
 {
 	rectangle2d drawn = *bounds;
 	real_argb_color unseen = *color;
+	/* (the text is cut at the bounds' right, the window's safe area: at
+	4:3 that is short of POSTGAME_PROMPT_RIGHT) */
+	short right = (short)MIN(POSTGAME_PROMPT_RIGHT, bounds->x1);
 
 	/* (the keys that work here: the carnage report takes the buttons as the
 	menus do, Backspace to quit, not the game's controls on them) */
 	draw_string_and_hack_in_icons_for_menus(TRUE);
 	unseen.alpha = 0.0f;
 	draw_string_set_color(&unseen);
+	/* (measured on one line: within the bounds, a prompt past their right
+	wraps there, and its end would be the wrapped line's) */
+	drawn.x1 = SHORT_MAX;
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	drawn = *bounds;
-	if (draw_string_and_hack_in_icons_end_x > POSTGAME_PROMPT_RIGHT)
-		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - POSTGAME_PROMPT_RIGHT));
-	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, POSTGAME_PROMPT_RIGHT));
+	if (draw_string_and_hack_in_icons_end_x > right)
+		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - right));
+	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, right));
 	draw_string_set_color(color);
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	draw_string_and_hack_in_icons_for_menus(FALSE);
@@ -2844,6 +2989,10 @@ void game_engine_post_rasterize_post_game(
 	tab_stops[3] = 350;
 	tab_stops[4] = 410;
 	tab_stops[5] = 500;
+	/* port: the Shadowrun prototype's report (its 0x8F300) has its kills
+	column at 330, for its "kills/magic kills" */
+	if (game_engine_shadowrun_running())
+		tab_stops[3] = 330;
 
 	font_index = hud_globals->messaging.single_player_font.index;
 	get_postgame_hilite_colors(
@@ -3070,6 +3219,18 @@ void game_engine_post_rasterize_post_game(
 
 		if (!postgame_statistic_get_rating(player_index, _postgame_statistic_kills, FALSE))
 			draw_string_set_color(&hilite_color);
+		/* port: the Shadowrun prototype's, kills and its magic's kills
+		(its player's 0x98 and 0xA8: 0x8F300) */
+		if (game_engine_shadowrun_running())
+		{
+			usnprintf(
+				row_string,
+				NUMBEROF(row_string),
+				L" \t \t \t \t%d/%d",
+				(long)player->statistics.kills[0],
+				game_engine_shadowrun_magic_kills(player_index));
+		}
+		else
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
@@ -3246,6 +3407,7 @@ static long find_closest_player_index(
 	return best_object_index;
 }
 
+HALO2(extern boolean h2_rules_grenades_by_player_count(void); extern long h2_rules_test_player_count(long player_count);)
 long game_engine_remap_equipment(
 	long equipment_definition_index)
 {
@@ -3308,6 +3470,9 @@ long game_engine_remap_equipment(
 			}
 		}
 
+		/* port: a Halo 2 level's grenades are not thinned out by the
+		number of players (h2_rules.c) */
+		HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 		if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 		{
 			if (real_seed_random(get_global_random_seed_address()) > 0.3f)
@@ -3477,7 +3642,7 @@ static void game_show_score_one_player(
 {
 #ifdef HALO_SERVER
 	/* port: a Custom Edition player's client is told the message, as Custom
-	Edition's own server tells it (server/src/server_ce.c); the sounds the
+	Edition's own server tells it (port/linux/host/server_ce.c); the sounds the
 	message plays as it is shown here (a double kill's) are its client's
 	to play, not everyone's */
 	void server_ce_multiplayer_message(long player_index, long message, long message_data);
@@ -3651,6 +3816,31 @@ static boolean goal_matches_player(
 	return result;
 }
 
+#if HALO_MPBOTS
+/* port: the nav points a player is shown (goal_matches_player), up to
+maximum of them: where the multiplayer bots go (port/linux/game/mpbots.c): the
+flag to take or the base to bring it to, the hill, the ball, the race's
+next point. How many. */
+long game_engine_port_player_goals(
+	long player_index,
+	real_point3d *positions,
+	long maximum)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long goal_index;
+	long count = 0;
+
+	if (!player)
+		return 0; HALO2({ extern boolean territories_active(void); extern long territories_bot_goals(long, real_point3d *, long); if (territories_active()) return territories_bot_goals(player_index, positions, maximum); /* port: Territories (h2_territories.c): the territories the bot's side does not hold */ }) HALO2({ extern boolean assault_active(void); extern long assault_bot_goals(long, real_point3d *, long); if (assault_active()) return assault_bot_goals(player_index, positions, maximum); /* port: Assault (h2_assault.c): its bomb, the plates it arms at */ })
+	for (goal_index = 0; goal_index < (long)NUMBEROF(global_goal) && count < maximum; goal_index++)
+	{
+		if (goal_matches_player(player, player_index, goal_index))
+			positions[count++] = global_goal[goal_index].position;
+	}
+	return count;
+}
+#endif
+
 static boolean nearby_vehicle(
 	long player_index,
 	struct player_starting_location const *starting_location)
@@ -3751,7 +3941,7 @@ static real default_starting_location_rate_function(
 		game_engine_test_flag(0) &&
 		player->team_index != starting_location->team_index)
 	{
-		rating = 0.0f;
+		rating = 0.0f; HALO2({ real h3_gameplay_neutral_start_rating(struct player_starting_location const *, long); /* port: a Halo 3 level's neutral starts serve either team (h3_gameplay.c) */ rating = h3_gameplay_neutral_start_rating(starting_location, player->team_index); })
 	}
 
 	if (rating > 0.0f)
@@ -3799,6 +3989,10 @@ static boolean test_any_gamepad_button(
 	return result;
 }
 
+/* port: the Shadowrun prototype's game type a map's ShadowRun starts serve
+(it has none of its own), else NONE: shadowrun_starts_prepare */
+static long shadowrun_starts_borrowing = NONE;
+
 boolean match_game_type(
 	long game_type,
 	long count,
@@ -3815,12 +4009,23 @@ boolean match_game_type(
 #endif
 	if (game_engine)
 	{
+		/* port: the Shadowrun prototype's maps mark its game type 6 (its
+		slot there) and every game type but it 15 (game_engine_shadowrun.c) */
+		boolean shadowrun = shadowrun_mode_active();
+		long tag_game_type = shadowrun && game_type == game_engine_shadowrun ? SHADOWRUN_TAG_GAME_TYPE : game_type;
+
 		result = FALSE;
 		for (index = 0; index < count; index++)
 		{
 			short entry = game_types[index];
 
-			result = result | (entry == game_type);
+			result = result | (entry == tag_game_type);
+			/* (a map whose starts are all ShadowRun's, as RNA Yard R6's,
+			lends them to the game type with none: shadowrun_starts_prepare) */
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE && game_type == shadowrun_starts_borrowing)
+				result = TRUE;
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN)
+				result = result | (game_type != game_engine_shadowrun);
 			if (entry == _game_engine_all)
 			{
 				result = result | TRUE;
@@ -4213,6 +4418,37 @@ static void game_engine_rasterize_time_left(
 	return;
 }
 
+/* port: display.auto_scoreboard ("off", the default; "dead"; "always"):
+whether the scoreboard shows for this player without its button held. Only
+this machine's drawing: "dead" while the player waits to respawn (no unit,
+after a death) */
+static boolean game_engine_auto_scoreboard(
+	struct player_datum const *player)
+{
+	enum
+	{
+		_auto_scoreboard_off,
+		_auto_scoreboard_dead,
+		_auto_scoreboard_always,
+	};
+	static unsigned long read_at = (unsigned long)-1;
+	static short setting = _auto_scoreboard_off;
+
+	if (read_at != config_changes())
+	{
+		char const *value = config_string("display.auto_scoreboard");
+
+		read_at = config_changes();
+		setting = !csstrcmp(value, "always") ? _auto_scoreboard_always :
+			!csstrcmp(value, "dead") ? _auto_scoreboard_dead : _auto_scoreboard_off;
+	}
+	if (setting == _auto_scoreboard_off || !game_engine || !player)
+		return FALSE;
+	if (setting == _auto_scoreboard_always)
+		return TRUE;
+	return player->unit_index == NONE && player->statistics.deaths > 0;
+}
+
 static void game_engine_post_rasterize_in_game(
 	void)
 {
@@ -4243,12 +4479,18 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player)
 		game_engine_bomb_rasterize(player_index);
 #endif
+	/* port: the Shadowrun prototype's HUD and buy menu, its game type's
+	(port/linux/game/shadowrun_buy_menu.c) */
+	if (game_engine && player && shadowrun_mode_active())
+		shadowrun_buy_menu_rasterize((short)local_player_index);
 
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
+	/* (port: or shown without the button, display.auto_scoreboard) */
 	if ((!gamepad ||
 		!gamepad->buttons[_gamepad_binary_button_back]) &&
-		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay))
+		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay) &&
+		!game_engine_auto_scoreboard(player))
 	{
 		/* a frame is no longer a tick (render_interpolation.c): fade in half
 		a second, not in 15 frames */
@@ -4384,7 +4626,7 @@ boolean game_engine_showing_postgame(
 
 /* port: where the game is past its end (0 playing, 1 the delay before the
 scores, 2 and 3 the scores coming up and shown), for the server's Custom
-Edition players (server/src/server_ce.c) */
+Edition players (port/linux/host/server_ce.c) */
 long game_engine_postgame_mode(
 	void)
 {
@@ -4557,6 +4799,7 @@ static void game_engine_build_lighting(
 	game_engine_hide_flashlight_beams = limits.no_flashlights ? TRUE : FALSE;
 #endif
 
+	HALO2(player_count = (short)h2_rules_test_player_count(player_count);) /* port: (test builds) a bigger game's rules in a small one, h2_rules.c */
 	if (player_count >= 5)
 		SET_FLAG(game_engine_globals.flags, _game_engine_5_or_more_players_bit, TRUE);
 
@@ -4655,6 +4898,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
+			HALO2(boolean h2_menu_postgame_wanted(void); boolean h3_report_wanted(void); if (!h2_menu_postgame_wanted() && !h3_report_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4670,6 +4914,14 @@ void game_engine_post_rasterize(
 	else if (network_coop_active())
 	{
 		game_engine_post_rasterize_in_game();
+	}
+	/* port: the Shadowrun prototype's HUD in its campaign, where both its
+	builds draw the selected magic, the essence meter and the wheel without
+	a game type (2004 0x90230 from 0x9032A, 2005 0x98E20 from 0x98F36)
+	(port/linux/game/shadowrun_buy_menu.c) */
+	else if (shadowrun_mode_active())
+	{
+		shadowrun_buy_menu_rasterize((short)render.local_player_index);
 	}
 
 	return;
@@ -4693,6 +4945,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
+				HALO2(int h2_menu_postgame_draw(void); int h3_report_draw(void); if (!h2_menu_postgame_draw() && !h3_report_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5081,6 +5334,77 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition,
+Halo PC or MCC map alone, as their games show it (the Xbox game had no
+time limit: its maps, Stubbs' and CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+fifteen and ten minutes are left, at each whole minute from five down to
+one, and with thirty seconds left, then at each whole second from
+GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
+time string and multiplayer_game_text's " Remaining" (189), as Custom
+Edition and MCC show them. Every machine counts from the game time it has,
+so the host sends nothing for it. A game joined during the countdown starts
+at the next line due */
+enum
+{
+	GAME_ENGINE_TIME_REMAINING_SECONDS = 5
+};
+
+static boolean game_engine_time_remaining_shown_at(
+	long second)
+{
+	return (second >= 1 && second <= GAME_ENGINE_TIME_REMAINING_SECONDS) ||
+		second == 30 || (second >= 60 && second <= 5 * 60 && second % 60 == 0) ||
+		second == 10 * 60 || second == 15 * 60 || second == 20 * 60;
+}
+
+static long game_engine_time_remaining_second = NONE;
+
+static void game_engine_update_time_remaining(
+	void)
+{
+	long left = game_engine_time_limit_ticks_left();
+	long second;
+
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active ||
+		(!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded()))
+	{
+		game_engine_time_remaining_second = NONE;
+		return;
+	}
+
+	/* (the seconds left, rounded up: the line for five is due when five
+	seconds are left to the tick) */
+	second = (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+	/* (NONE, the first second seen, below every second: only noted) */
+	if (second < game_engine_time_remaining_second &&
+		game_engine_time_remaining_shown_at(second))
+	{
+		wchar_t time_string[32];
+		wchar_t message[64];
+		long string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
+		/* (Halo PC's words where a map's list has no string 189) */
+		wchar_t *remaining_string = string_list_index != NONE &&
+			unicode_string_list_definition_get(string_list_index)->strings.count > 189 ?
+			unicode_string_list_get_string(string_list_index, 189) : L" Remaining";
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		ticks_to_unicode_time_string(second * TICKS_PER_SECOND, NUMBEROF(time_string), time_string);
+		usnprintf(message, NUMBEROF(message), L"%s%s", time_string, remaining_string);
+		message[NUMBEROF(message) - 1] = 0;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->local_player_index != NONE)
+				hud_print_message(player->local_player_index, message);
+		}
+	}
+	game_engine_time_remaining_second = second;
+
+	return;
+}
+
 static void game_engine_update_vehicle_respawn(
 	void)
 {
@@ -5182,10 +5506,10 @@ void game_engine_update(
 		game_engine_update_purge();
 		game_engine_update_weapons();
 		game_engine_update_item_spawn();
-		game_engine_update_vehicle_respawn();
+		game_engine_update_vehicle_respawn(); HALO2({ extern void h3_hud_messages_update(void); h3_hud_messages_update(); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 
 		{
-			struct data_iterator player_iterator;
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update(); { extern void h3_gametypes_update(void); h3_gametypes_update(); /* port: Halo 3's Infection and VIP, the host's (h3_gametypes.c) */ })
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -5204,6 +5528,12 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+		/* port: the last seconds of a time limit */
+		game_engine_update_time_remaining();
+		/* port: (Shadowrun mode) Slayer with the shop: the mode's network
+		state and its spells' upkeep, as its own game type has them */
+		if (game_engine_shadowrun_slayer_shop())
+			game_engine_shadowrun_slayer_update();
 
 		switch (game_engine_globals.postgame_state)
 		{
@@ -5400,8 +5730,12 @@ void game_engine_player_killed(
 	/* the game list's statistics recorder (port/linux/game/game_stats.c):
 	who killed whom, as this machine's game has it; it changes nothing */
 	if (!team_change)
-		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire);
+		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire); HALO2({ extern void h3_gametypes_player_died(long dead_player_index); if (!team_change) h3_gametypes_player_died(dead_player_index); /* port: Halo 3's Infection (a human who dies comes back a zombie) and VIP (h3_gametypes.c) */ })
 #endif
+	/* port: the dedicated server's Lua scripts' EVENT_KILL and EVENT_DIE
+	(port/linux/game/lua_sapp.c); nothing in any other build */
+	if (!team_change)
+		lua_sapp_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire);
 	/* the host's kill of a player who quit, ahead of this client's clock
 	(game_update_quit_players has not come to its time yet) */
 	if (network_game_distributed_client() && dead_player->quit_out_of_game_time != NONE &&
@@ -5422,6 +5756,10 @@ void game_engine_player_killed(
 	/* port: Hardcore's restore of the killer (game_modes.c), the host's */
 	game_mode_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
+	/* port: (Shadowrun mode) the money of Slayer's shop, the host's
+	(game_engine_shadowrun.c) */
+	if (!team_change)
+		game_engine_shadowrun_slayer_killed(killing_player_index, dead_player_index, friendly_fire);
 
 	same_player = killing_player_index == dead_player_index;
 	if (killing_player_index != NONE && dead_player_index != NONE)
@@ -5459,7 +5797,8 @@ void game_engine_player_killed(
 	penalty is for suicides and deaths nobody caused. The betrayer takes it
 	instead, on their next respawn (below). The Xbox gave it to the betrayed
 	player too (owner's call, 2026-11-03: someone killed them) */
-	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player))
+	if (!player_kill && !team_change && !(friendly_fire && valid_players && !same_player)
+		HALO2(&& __extension__ ({ extern boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_index) __attribute__((weak)); extern boolean h3_level_direct_loaded(void) __attribute__((weak)); !(h3_level_direct_loaded && h3_level_direct_loaded()) || !h3_gameplay_death_penalized || h3_gameplay_death_penalized(killing_player_index, dead_player_index); /* port: on a Halo 3 level a blast nobody owns is not a suicide (h3_gameplay.c) */ })))
 		dead_player->respawn_timer += global_variant.universal_variant.suicide_penalty;
 
 	/* port: a team change waiting for the death (team_change.c): the player
@@ -5525,7 +5864,7 @@ void game_engine_player_killed(
 	dead_player = player_get(dead_player_index);
 
 	/* (a team change's death says nothing: team_change.c tells the player) */
-	if (!team_change && !dead_player->quit_out_of_game)
+	HALO2(extern boolean h2_hud_kill_told(long, long, long, boolean); if (!team_change && !dead_player->quit_out_of_game && h2_hud_kill_told(killing_player_index, killing_object_index, dead_player_index, friendly_fire)) return;) if (!team_change && !dead_player->quit_out_of_game)
 	{
 		if (killing_player_index == NONE)
 		{
@@ -5633,6 +5972,20 @@ void game_engine_player_killed(
 				? _game_engine_message_killed_enemy
 				: _game_engine_message_ten_kills_in_a_row;
 		}
+		/* port: the host tells everyone's chat a multi-kill or kills in a
+		row, as the announcer names them (network_distributed.c) */
+		if (message == _game_engine_message_double_kill || message == _game_engine_message_triple_kill ||
+			message == _game_engine_message_multi_kill)
+		{
+			distributed_announce_multiple_kills(killing_player_index,
+				killing_player->statistics.multiple_kills);
+		}
+		else if (message == _game_engine_message_five_kills_in_row ||
+			message == _game_engine_message_ten_kills_in_a_row)
+		{
+			distributed_announce_kills_in_a_row(killing_player_index,
+				killing_player->statistics.kills_in_a_row);
+		}
 
 		game_show_score_extended(
 			killing_player_index,
@@ -5666,6 +6019,9 @@ void game_engine_update_non_deterministic(
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
 
+			/* port: Halo 2's own report's choice when it is up (h2_menu.c:
+			1 the host's lobby, 2 leave), not the buttons */
+			HALO2({ boolean h2_menu_postgame_up(void); int h2_menu_postgame_take(void); if (h2_menu_postgame_up()) { int h2_action = h2_menu_postgame_take(); if (h2_action == 1 && global_network_game_server_get()) network_game_server_reset_to_pregame(global_network_game_server_get()); else if (h2_action == 2) network_game_abort(); postgame_prompt.pressed_button = NONE; break; } })
 			/* port: or a click or tap on the prompt's part
 			(postgame_prompt) */
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) ||
@@ -5777,6 +6133,17 @@ boolean game_engine_hud_draw_motion_sensor(
 	long player_index)
 {
 	boolean draw_motion_sensor = TRUE;
+
+	/* port: the Shadowrun prototype's motion sensor is its Hearing tech:
+	a player in a biped, in its game type or with none, has it only with
+	the tech (its 0x84A80: the biped's 0xAE1; shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && (!game_engine || game_engine_shadowrun_shop()) && player_index != NONE)
+	{
+		struct player_datum *player = player_try_and_get(player_index);
+
+		if (player && player->unit_index != NONE && object_get(player->unit_index)->object.type == _object_type_biped)
+			return shadowrun_abilities_tech_level(player_index, SHADOWRUN_TECH_HEARING) > 0;
+	}
 
 	if (game_engine)
 	{
@@ -6033,7 +6400,7 @@ boolean game_engine_should_end_game(
 {
 	boolean should_end_game = FALSE;
 
-	if (game_engine && !multiple_teams_alive()
+	if (game_engine && !multiple_teams_alive() HALO2(&& !__extension__ ({ extern boolean h3_gametypes_one_team_plays(void); h3_gametypes_one_team_plays(); /* port: Halo 3's Infection goes on with everyone on the zombies' team until its round ends (h3_gametypes.c) */ }))
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: a Forge game (the monitor editing a map, alone) does not end
 		because one team is left */
@@ -6308,6 +6675,17 @@ static void game_engine_report_game(
 	/* (a game everyone left, the dedicated server's to end: no report) */
 	if (count == 0)
 		return;
+#if HALO_MPBOTS
+	/* port: nor a game the multiplayer bots played in (port/linux/game/
+	mpbots.c): the game list keeps the scores of people */
+	if (mpbots_game_has_bots())
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game list: no report of the game (bots played in it)");
+		return;
+	}
+#endif
 	game_stats_game_extra(TRUE, extra, sizeof(extra));
 	browser_report_game(
 		teams,
@@ -6341,7 +6719,7 @@ void game_engine_end_game(
 		}
 #endif
 		game_engine_globals.postgame_state = game_engine_mode_postgame_delay;
-		game_engine_globals.postgame_timer = 7.0f;
+		game_engine_globals.postgame_timer = 7.0f; HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's game over is its own event's (h3_hud_messages.c) */)
 		game_engine_play_multiplayer_sound(_multiplayer_sound_game_over);
 		ui_widgets_close_all();
 	}
@@ -6449,8 +6827,10 @@ short game_engine_player_get_custom_motion_sensor_positions(
 void game_engine_render_nav_points(
 	short local_player_index)
 {
+	/* port: and nav points in view only (Headhunter's hills) */
 	if (game_engine &&
-		global_variant.universal_variant.goal_radar == _radar_nav_point &&
+		(global_variant.universal_variant.goal_radar == _radar_nav_point ||
+			global_variant.universal_variant.goal_radar == _radar_nav_point_in_view) &&
 		local_player_index != NONE)
 	{
 		long player_index = local_player_get_player_index(local_player_index);
@@ -6474,13 +6854,19 @@ void game_engine_render_nav_points(
 							local_player_index,
 							&head_position,
 							&global_goal[goal_index].position,
-							NONE);
+							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ h2_hud_nav_point_goal(player_index, global_goal[goal_index].ignore_player_index); /* port: Halo 2's arrow of its kind, red an enemy's (h2_hud.c) */ })
 
-						custom_render_nav_point(
+						/* port: nav points in view only have no arrow at the
+						screen's edge, and Headhunter's skull falls back to
+						King's crown in a view whose HUD has no skull */
+						HALO2(if (!__extension__ ({ extern int h3_hud_waypoints_goal(short, long, long, real_point3d const *, short, short, long, short); h3_hud_waypoints_goal(local_player_index, player_index, goal_index, &global_goal[goal_index].position, global_goal[goal_index].nav_index, global_goal[goal_index].team_index, global_goal[goal_index].player_index, render_type); /* port: a Halo 3 level's goals as its own waypoints (h3_hud_waypoints.c) */ })))
+						hud_render_nav_point(
 							local_player_index,
 							&global_goal[goal_index].position,
 							global_goal[goal_index].nav_index,
-							render_type);
+							render_type,
+							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
+							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE); h2_hud_nav_point_goal(NONE, NONE);)
 					}
 				}
 			}
@@ -6535,7 +6921,7 @@ boolean game_engine_allow_pick_up(
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
 
-	return allow_pick_up;
+	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index); if (game_engine && h3_gametypes_refuses_pick_up(unit_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon (h3_gametypes.c) */ }) return allow_pick_up;
 }
 
 boolean game_engine_picking_up(
@@ -6725,7 +7111,9 @@ struct game_variant *build_game_variant_slayer(
 	result.universal_variant.odd_man_out = FALSE;
 	result.universal_variant.respawn_time = 0;
 	result.universal_variant.respawn_time_growth = 0;
-	result.universal_variant.score_to_win = 15;
+	/* port: on the Shadowrun prototype's maps, Punny88's (HCH) Slayer
+	presets: 25 kills free for all (Team Slayer's 50 is Halo's own) */
+	result.universal_variant.score_to_win = shadowrun_mode_active() ? 25 : 15;
 	result.universal_variant.suicide_penalty = 300;
 	result.universal_variant.teams = FALSE;
 	result.universal_variant.weapon_set = _game_engine_weapons_normal;
@@ -7839,6 +8227,13 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_king(&temporary);
 	else if (csstrcmp(name, "team_king") == 0)
 		result = *build_game_variant_team_king(&temporary);
+	/* port: the Shadowrun prototype's, in Shadowrun mode */
+	else if (shadowrun_mode_active() && csstrcmp(name, "shadowrun") == 0)
+		result = *build_game_variant_shadowrun(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "assault") == 0)
+		result = *build_game_variant_shadowrun_assault(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "steal") == 0)
+		result = *build_game_variant_shadowrun_reversed(&temporary);
 #ifdef HALO_GAME_BROWSER
 	else if (csstrcmp(name, "bomb") == 0)
 		result = *build_game_variant_bomb(&temporary);
@@ -7857,9 +8252,14 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_hc_oddball(&temporary);
 	else if (csstrcmp(name, "hc_king") == 0)
 		result = *build_game_variant_hc_king(&temporary);
+	else if (csstrcmp(name, "headhunter") == 0)
+		result = *build_game_variant_headhunter(&temporary);
+	else if (csstrcmp(name, "team_headhunter") == 0)
+		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
-	*variant = result;
+	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) HALO2(if (HALO2_MODE()) { extern boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant); h3_gametypes_variant_by_name(name, &result); /* port: Halo 3's Infection and VIP, and its Juggernaut and Territories times (h3_gametypes.c) */ }) *variant = result;
+	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_assault(struct game_variant *); extern struct game_variant *build_game_variant_single_bomb(struct game_variant *); extern struct game_variant *build_game_variant_neutral_bomb(struct game_variant *); if (csstrcmp(name, "assault") == 0 || csstrcmp(name, "multi_bomb") == 0) { result = *build_game_variant_assault(&temporary); *variant = result; } else if (csstrcmp(name, "single_bomb") == 0) { result = *build_game_variant_single_bomb(&temporary); *variant = result; } else if (csstrcmp(name, "neutral_bomb") == 0) { result = *build_game_variant_neutral_bomb(&temporary); *variant = result; } /* port: Halo 2's Assault (h2_assault.c) */ })
 
 	return variant;
 }
@@ -8048,6 +8448,43 @@ struct game_variant *build_game_variant_hc_king(
 {
 	return build_game_variant_hardcore_of(variant, build_game_variant_team_king, L"HC King");
 }
+
+/* (Headhunter: King of the Hill whose dead drop skulls to bring to a hill,
+port/linux/game/headhunter.c; its mode is the further options', its
+loadout and time limit the PC options': game_mode_builtin_options. Skulls to
+win, a hill that moves each minute, its nav point only while in view, and a
+5-second respawn, as OpenCE's built-ins have them; theirs play two hills at
+once, ours one: docs/modes.md) */
+static struct game_variant *build_game_variant_headhunter_of(
+	struct game_variant *variant,
+	struct game_variant *(*build)(struct game_variant *variant),
+	wchar_t const *name,
+	long skulls_to_win)
+{
+	struct game_variant result;
+
+	build(&result);
+	csmemset(result.human_readable_game_description, 0, sizeof(result.human_readable_game_description));
+	ustrncpy(result.human_readable_game_description, name, NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.score_to_win = skulls_to_win;
+	result.universal_variant.goal_radar = _radar_nav_point_in_view;
+	result.universal_variant.respawn_time = 5 * TICKS_PER_SECOND;
+	result.game_engine_variant.king.moving_hill = TRUE;
+	*variant = result;
+	return variant;
+}
+
+struct game_variant *build_game_variant_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_king, L"Headhunter", 25);
+}
+
+struct game_variant *build_game_variant_team_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_team_king, L"Team Hunter", 50);
+}
 #endif
 
 void game_engine_variant_cleanup(
@@ -8063,6 +8500,13 @@ void game_engine_variant_cleanup(
 #else
 	variant->game_engine_index = PIN(variant->game_engine_index, 1, 5);
 #endif
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode
+	only, its only (Bomb's slot is its own there) */
+	if (shadowrun_mode_active())
+	{
+		if (original.game_engine_index == game_engine_shadowrun || variant->game_engine_index == game_engine_bomb)
+			variant->game_engine_index = game_engine_shadowrun;
+	}
 	variant->universal_variant.teams = !!variant->universal_variant.teams;
 	variant->universal_variant.odd_man_out = !!variant->universal_variant.odd_man_out;
 	variant->universal_variant.respawn_time_growth = MAX(variant->universal_variant.respawn_time_growth, 0);
@@ -8097,6 +8541,11 @@ void game_engine_variant_cleanup(
 		/* port: the balls' arrays and goals hold no more */
 		variant->game_engine_variant.oddball.ball_spawn_count =
 			PIN(variant->game_engine_variant.oddball.ball_spawn_count, 0, MAXIMUM_ODDBALLS);
+		break;
+
+	case game_engine_shadowrun:
+		/* (RNA against Lineage: a team game) */
+		variant->universal_variant.teams = TRUE;
 		break;
 
 #ifdef HALO_GAME_BROWSER
@@ -8190,8 +8639,8 @@ static void game_engine_predict_resources(
 	if (global_variant.game_engine_index == game_engine_oddball)
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #ifdef HALO_GAME_BROWSER
-	/* port: Bomb's bomb is the ball */
-	if (global_variant.game_engine_index == game_engine_bomb)
+	/* port: Bomb's bomb is the ball, and Headhunter's skulls are */
+	if (global_variant.game_engine_index == game_engine_bomb || headhunter_enabled())
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #endif
 
@@ -8229,20 +8678,118 @@ void game_engine_initialize(
 		global_variant = *variant;
 		game_engine_variant_cleanup(&global_variant);
 		/* port: the cleaned variant's (the one given may be any number) */
-		game_engine = game_engines[global_variant.game_engine_index];
+		game_engine = game_engines[global_variant.game_engine_index]; HALO2({ extern boolean territories_variant(struct game_variant const *); extern void territories_variant_clamp(struct game_variant *); extern struct game_engine *territories_engine_get(void); if (territories_variant(&global_variant)) { territories_variant_clamp(&global_variant); game_engine = territories_engine_get(); } /* port: a Territories game type plays King with Halo 2's Territories' rules over it (h2_territories.c) */ }) HALO2({ extern boolean assault_variant(struct game_variant const *); extern void assault_variant_clamp(struct game_variant *); extern struct game_engine *assault_engine_get(void); if (assault_variant(&global_variant)) { assault_variant_clamp(&global_variant); game_engine = assault_engine_get(); } /* port: an Assault game type plays CTF with Halo 2's Assault rules over it (h2_assault.c) */ })
 	}
 
 	return;
 }
 
+/* port: the Shadowrun prototype's maps, ready for every game type both
+builds have (the game-type audit's breakers): their 4-team maps' team 2
+and 3 starts join red and blue (both builds warn and skip them); a game
+type with no starts of its own spawns on the ShadowRun ones (RNA Yard R6's
+are all ShadowRun's, which 2005's 0x920C0 left the Halo types none of);
+its type 15 counts for Slayer, as 2004's does. Logged */
+static void shadowrun_starts_prepare(
+	void)
+{
+	short count = player_get_starting_location_count();
+	short index;
+	long folded = 0, own = 0, shadowrun = 0;
+	long game_type = game_engine_get_type();
+
+	shadowrun_starts_borrowing = NONE;
+	if (!shadowrun_mode_active())
+		return;
+	for (index = 0; index < count; index++)
+	{
+		struct player_starting_location *location = player_get_starting_location(index);
+		long entry;
+
+		if (location->team_index == 2 || location->team_index == 3)
+		{
+			location->team_index = location->team_index % 2;
+			folded++;
+		}
+		if (match_game_type(game_type, 4, location->game_types))
+			own++;
+		for (entry = 0; entry < 4; entry++)
+		{
+			if (location->game_types[entry] == SHADOWRUN_TAG_GAME_TYPE)
+			{
+				shadowrun++;
+				break;
+			}
+		}
+	}
+	/* (R6 carousel's starts for the Halo game types are 17 placeholders,
+	every one at the same point: the first player spawned there and nobody
+	after; they serve nothing, and the ShadowRun ones serve instead) */
+	if (own > 1 && game_type != game_engine_shadowrun)
+	{
+		struct player_starting_location *first_own = NULL;
+		boolean stacked = TRUE;
+
+		for (index = 0; index < count && stacked; index++)
+		{
+			struct player_starting_location *location = player_get_starting_location(index);
+
+			if (!match_game_type(game_type, 4, location->game_types))
+				continue;
+			if (!first_own)
+				first_own = location;
+			else if (distance_squared3d(&first_own->position, &location->position) > 0.25f)
+				stacked = FALSE;
+		}
+		if (stacked)
+		{
+			for (index = 0; index < count; index++)
+			{
+				struct player_starting_location *location = player_get_starting_location(index);
+
+				if (match_game_type(game_type, 4, location->game_types))
+				{
+					location->game_types[0] = NONE;
+					location->game_types[1] = NONE;
+					location->game_types[2] = NONE;
+					location->game_types[3] = NONE;
+				}
+			}
+			shadowrun_mode_log("starts: game type %ld's %ld all at one point (%.2f %.2f %.2f): placeholders, left out",
+				game_type, own, first_own->position.x, first_own->position.y, first_own->position.z);
+			own = 0;
+		}
+	}
+	if (own == 0 && shadowrun > 0 && game_type != game_engine_shadowrun)
+		shadowrun_starts_borrowing = game_type;
+	shadowrun_mode_log("starts: %ld for game type %ld%s, %ld ShadowRun, %ld from teams 2 and 3 joined red and blue",
+		own, game_type, shadowrun_starts_borrowing != NONE ? " (the ShadowRun ones serve it)" : "", shadowrun, folded);
+}
+
+/* port: (below, game_engine_update_item_spawn's) */
+static void shadowrun_item_spawns_reset(void);
+
 void game_engine_initialize_for_new_map(
 	void)
 {
 	if (game_engine)
-	{
+	{ HALO2({ extern boolean territories_variant(struct game_variant const *); extern struct game_engine *territories_engine_get(void); extern boolean h2_rules_level(void); extern boolean h3_gametypes_territories_level(void); if (territories_variant(&global_variant)) game_engine = h2_rules_level() || h3_gametypes_territories_level() ? territories_engine_get() : game_engines[game_engine_king]; /* port: Territories on a Halo 2 level, or a Halo 3 level that has territories (the map's own); on another map, King */ }) HALO2({ extern boolean assault_variant(struct game_variant const *); extern struct game_engine *assault_engine_get(void); extern boolean h2_rules_level(void); if (assault_variant(&global_variant)) game_engine = h2_rules_level() ? assault_engine_get() : game_engines[game_engine_ctf]; /* port: Assault on a Halo 2 level alone (its bombs and plates are the map's); on another map, CTF */ })
+		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
+		layout of Punny88's (shadowrun_layouts.c) */
+		if (shadowrun_mode_active())
+		{
+			shadowrun_item_spawns_reset();
+			shadowrun_layouts_apply();
+			shadowrun_mode_log("game: engine %ld, %s, to %ld", (long)global_variant.game_engine_index,
+				global_variant.universal_variant.teams ? "teams" : "free for all", (long)global_variant.universal_variant.score_to_win);
+		}
+		shadowrun_starts_prepare();
+		/* port: (Shadowrun mode) CTF's flags where the map has none
+		(shadowrun_layouts.c) */
+		shadowrun_layouts_ctf_flags();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
-		csmemset(global_goal, 0, sizeof(global_goal));
+		csmemset(global_goal, 0, sizeof(global_goal)); HALO2({ extern void h2_rules_variant_defaults(struct game_variant *variant); h2_rules_variant_defaults(&global_variant); /* port: a Halo 2 level's stock game types are Halo 2's default variants of them, on every machine alike (h2_rules.c) */ }) HALO2({ extern void h3_gameplay_variant_defaults(struct game_variant *variant); h3_gameplay_variant_defaults(&global_variant); /* port: and a Halo 3 level's, Halo 3's (h3_gameplay.c) */ })
 		game_engine_globals.next_team_index = 0;
 		csmemset(game_engine_betrayal_penalty, 0, sizeof(game_engine_betrayal_penalty));
 		game_engine_vehicle_home_count = NONE;
@@ -8255,6 +8802,10 @@ void game_engine_initialize_for_new_map(
 			error(
 				_error_silent,
 				"failed to initialize custome game engine for new map, reverting to default game engine");
+			/* port: (the Shadowrun prototype's maps: said, not silent, as
+			the game type stops) */
+			if (shadowrun_mode_active())
+				shadowrun_mode_map_cannot_hold(game_engine_get_type());
 
 			if (game_engine)
 			{
@@ -8264,6 +8815,10 @@ void game_engine_initialize_for_new_map(
 				game_engine = NULL;
 			}
 		}
+
+		/* port: (Shadowrun mode) Slayer's shop (game_engine_shadowrun.c) */
+		if (shadowrun_mode_active())
+			game_engine_shadowrun_slayer_new_map();
 
 		game_engine_predict_resources();
 	}
@@ -8286,7 +8841,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);
@@ -8327,6 +8884,9 @@ void game_engine_player_added(
 
 		if (game_engine->player_added)
 			game_engine->player_added(player_index);
+		/* port: (Shadowrun mode) a new player in Slayer's shop starts at $0 */
+		if (shadowrun_mode_active() && player_index != NONE)
+			game_engine_shadowrun_slayer_player_added(player_index);
 	}
 
 	return;
@@ -8393,6 +8953,26 @@ real game_engine_get_starting_location_rating(
 		return 0.0f;
 
 	return default_starting_location_rate_function(player_index, starting_location);
+}
+
+/* port: a round-based game type's next round (Bomb's, the Shadowrun
+prototype's): a living unit back at a starting location, standing still,
+its body and shields whole */
+void game_engine_unit_to_starting_location(
+	long unit_index,
+	struct player_starting_location const *location)
+{
+	struct object_datum *unit = object_get(unit_index);
+	real_point3d position = location->position;
+	real_vector3d forward;
+
+	vector3d_from_angle(&forward, location->facing);
+	position.z += 0.05f;
+	object_set_position(unit_index, &position, &forward, global_up3d);
+	unit->object.translational_velocity = *global_zero_vector3d;
+	unit->object.body_vitality = unit->object.maximum_body_vitality > 0.0f ? 1.0f : 0.0f;
+	if (unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 1.0f)
+		unit->object.shield_vitality = 1.0f;
 }
 
 /* port: the gametype's vehicles of each team (game_variant_options) */
@@ -8534,7 +9114,7 @@ boolean game_engine_vehicle_placement_allowed(
 	short side, type;
 	byte set;
 
-	if (!game_engine || placement->palette_entry_index == NONE)
+	HALO2_HOOK_VEHICLE_PLACEMENT(placement); if (!game_engine || placement->palette_entry_index == NONE)
 		return TRUE;
 	side = global_variant.universal_variant.teams ? game_engine_nearest_team(&placement->position) : 0;
 	set = options->vehicle_set[side];
@@ -8632,6 +9212,7 @@ real game_engine_get_damage_multiplier(
 		{
 			result *= 0.5f;
 		}
+		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ }) HALO2({ extern real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index); result *= h3_gametypes_damage_scale(damaging_player_index, damaged_player_index); /* port: Halo 3's juggernaut and VIP traits (h3_gametypes.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
 	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
@@ -8644,9 +9225,9 @@ real game_engine_get_damage_multiplier(
 long game_engine_remap_vehicle(
 	long vehicle_definition_index)
 {
-	long result = vehicle_definition_index;
+	long result = vehicle_definition_index; HALO2(extern long halo2_mode_rules_vehicle_set_remap(long, int, int, int); long h2_remapped = game_engine ? halo2_mode_rules_vehicle_set_remap(result, global_variant.universal_variant.vehicle_set, game_variant_options_get()->vehicle_set[0], game_variant_options_get()->vehicle_set[1]) : -2; if (h2_remapped != -2) return h2_remapped;)
 
-	if (mcc_vehicle_placement_rules())
+	HALO2(HALO2_HOOK_VEHICLE_REMAP(result)) if (mcc_vehicle_placement_rules())
 		return result;
 
 #ifdef HALO_CUSTOM_EDITION
@@ -8725,12 +9306,26 @@ long game_engine_remap_weapon(
 
 	/* (port: and the gravity rifle, a cut weapon, as the flamethrower,
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
-	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
-	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle) */
-	if (!CACHE_FILE_TAGS_ARE_CE() &&
-		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
+	Halo PC and HaloMD maps put weapons of their own in those slots, such as
+	Halo 2's battle rifle, and MCC maps too, such as the Aerial pack's
+	chaingun: the map's choice is kept unless the weapon set restricts it
+	(Normal, No Grenades and custom loadouts keep it; Classic, Covenant and
+	the other sets get the Xbox's replacement, then the set's own). The
+	Shadowrun prototype's maps keep theirs, as R6's flechette pistol, then
+	the set's) */
+	if ((weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle) &&
+		!shadowrun_mode_active())
+	{
+		long weapon_set = global_variant.universal_variant.weapon_set;
+
+		if ((CACHE_FILE_TAGS_ARE_CE() || mcc_cache_tags_loaded()) &&
+			(weapon_set == _game_engine_weapons_normal || weapon_set == _game_engine_weapons_no_grenades ||
+				game_variant_options_get()->loadout == _loadout_custom))
+		{
+			return weapon_definition_index;
+		}
 		weapon_list_index = _weapon_list_rocket_launcher;
+	}
 
 	/* port: a custom loadout (game_variant_options) has no weapon set */
 	if (game_variant_options_get()->loadout == _loadout_custom)
@@ -9171,6 +9766,7 @@ static void game_engine_verify_current_map(
 		_netgame_flag_oddball_ball_spawn,
 		1,
 		"NETGAME MAP FAILURE: missing oddball flag [team %d]");
+	HALO2(if (!__extension__ ({ extern boolean h3_level_direct_loaded(void) __attribute__((weak)); h3_level_direct_loaded && h3_level_direct_loaded(); })) /* port: Halo 3 has no Race game type, so its maps have no race track to miss (h3_level.c) */) {
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		0,
@@ -9178,7 +9774,7 @@ static void game_engine_verify_current_map(
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		1,
-		"NETGAME MAP FAILURE: missing race flag [team %d]");
+		"NETGAME MAP FAILURE: missing race flag [team %d]"); }
 
 	netgame_flag_verify_no_team_duplicates(
 		_netgame_flag_race_track,
@@ -9220,6 +9816,15 @@ static void game_engine_verify_current_map(
 		0,
 		4,
 		"NETGAME MAP FAILURE: failed to find enough spawn points for race %d/%d");
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode */
+	if (shadowrun_mode_active())
+	{
+		netgame_verify_spawn_points(
+			game_engine_shadowrun,
+			0,
+			4,
+			"NETGAME MAP FAILURE: failed to find enough spawn points for shadowrun %d/%d");
+	}
 
 	netgame_verify_equipment(
 		game_engine_ctf,
@@ -9312,6 +9917,7 @@ static void internal_rasterize_target_name(
 			NUMBEROF(shown)), NUMBEROF(target_name) - 1);
 		target_name[NUMBEROF(target_name) - 1] = 0;
 		alpha = linear_to_non_linear_alpha(hold_time * 0.1f) * 0.5f;
+		HALO2({ boolean hud_h2_draw_aimed_player_name(long player_index); if (hud_h2_draw_aimed_player_name(player->player_display_index)) return; })
 		game_engine_rasterize_message(target_name, alpha);
 	}
 
@@ -9668,6 +10274,7 @@ static boolean internal_rasterize_score(
 			buffer_size);
 		break;
 	case _game_engine_message_respawn_timer:
+		HALO2({ /* port: a Halo 2 level's "Respawn in 3", Halo 2's words (h2_hud.c) */ boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count); if (h2_hud_respawn_line(message_data, buffer, buffer_size)) break; })
 		string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
 		if (string_list_index != NONE)
 			format = unicode_string_list_get_string(string_list_index, 0x61);
@@ -9797,6 +10404,86 @@ static long random_item(
 	return NONE;
 }
 
+/* port: (Shadowrun mode) the item each netgame equipment spot made last,
+and the last owned time it was given. The prototype's maps give their tech
+and magic powerups a one second respawn: Halo's rule makes a new one every
+second and purges the old one a tick later (game_engine_update_purge), so
+41 items on ratrace were made and deleted each second, and every client was
+told of each. An item still where its spot made it, never owned since, and
+of the kind the spot picks this time, is kept instead: it is what the new
+one would be. */
+enum
+{
+	SHADOWRUN_ITEM_SPAWN_SPOTS = 1024,
+};
+/* (where it settled: within a tenth of a world unit of the spot across,
+and at most three below it, as it fell straight down; most of ratrace's
+fall a fifth of one, its high teleport powerup 1.66) */
+#define SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS 0.1f
+#define SHADOWRUN_ITEM_SPAWN_KEPT_FALL 3.f
+
+static struct
+{
+	boolean made;
+	long object_index;
+	long owned_time;
+} shadowrun_item_spawns[SHADOWRUN_ITEM_SPAWN_SPOTS];
+
+/* (a new map's spots have made nothing yet) */
+static void shadowrun_item_spawns_reset(
+	void)
+{
+	csmemset(shadowrun_item_spawns, 0, sizeof(shadowrun_item_spawns));
+}
+
+static boolean shadowrun_item_spawn_kept(
+	long equipment_index,
+	long definition_index,
+	real_point3d const *position,
+	long respawn_period)
+{
+	struct object_datum *object;
+	struct item_datum *item;
+	real across_i, across_j, fall;
+
+	if (!shadowrun_mode_active() || equipment_index < 0 || equipment_index >= SHADOWRUN_ITEM_SPAWN_SPOTS ||
+		definition_index == NONE || !shadowrun_item_spawns[equipment_index].made)
+	{
+		return FALSE;
+	}
+	object = object_try_and_get(shadowrun_item_spawns[equipment_index].object_index);
+	if (!object || !TEST_FLAG(_object_mask_item, object->object.type) || object->definition_index != definition_index)
+		return FALSE;
+	item = (struct item_datum *)object;
+	across_i = object->object.position.x - position->x;
+	across_j = object->object.position.y - position->y;
+	fall = position->z - object->object.position.z;
+	if (item->item.last_owned_time != shadowrun_item_spawns[equipment_index].owned_time ||
+		object->object.parent_object_index != NONE ||
+		TEST_FLAG(item->item.flags, _item_attached_to_unit_bit) ||
+		!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) ||
+		across_i * across_i + across_j * across_j > SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS * SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS ||
+		fall < -SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS || fall > SHADOWRUN_ITEM_SPAWN_KEPT_FALL)
+	{
+		return FALSE;
+	}
+	/* (as a new one's: game_engine_update_item_spawn) */
+	item->item.last_owned_time = game_time_get() + respawn_period - 30 * TICKS_PER_SECOND;
+	shadowrun_item_spawns[equipment_index].owned_time = item->item.last_owned_time;
+	return TRUE;
+}
+
+static void shadowrun_item_spawn_made(
+	long equipment_index,
+	long object_index)
+{
+	if (!shadowrun_mode_active() || equipment_index < 0 || equipment_index >= SHADOWRUN_ITEM_SPAWN_SPOTS)
+		return;
+	shadowrun_item_spawns[equipment_index].made = object_index != NONE;
+	shadowrun_item_spawns[equipment_index].object_index = object_index;
+	shadowrun_item_spawns[equipment_index].owned_time =
+		object_index != NONE ? item_get(object_index)->item.last_owned_time : NONE;
+}
 
 static void game_engine_update_item_spawn(
 	void)
@@ -9809,8 +10496,12 @@ static void game_engine_update_item_spawn(
 	(port/linux/game/network_distributed.c) */
 	if (network_game_distributed_client())
 		return;
+	/* port: (Shadowrun mode) Slayer's shop places nothing: its weapons,
+	grenades and powerups are bought (game_engine_shadowrun.c) */
+	if (game_engine_shadowrun_slayer_shop())
+		return;
 
-	for (equipment_index = 0;
+	HALO2_HOOK_ITEMS(); for (equipment_index = 0;
 		equipment_index < scenario->netgame_equipment.count;
 		equipment_index++)
 	{
@@ -9844,8 +10535,13 @@ static void game_engine_update_item_spawn(
 			{
 				respawn_period = respawn_time * TICKS_PER_SECOND;
 			}
+			/* port: the host's item respawn, for every weapon and powerup of
+			the map (network.item_respawn, host_rules.c; 0, the default,
+			keeps the map's) */
+			if (host_rules_item_respawn_ticks() > 0)
+				respawn_period = host_rules_item_respawn_ticks();
 
-			if (game_time_get() % respawn_period == 0
+			if (HALO2_ELSE(__extension__ ({ extern int h3_gameplay_powerup_spawn_due(long, long, long); /* port: a Halo 3 level's powerup comes back its time after it is taken (h3_gameplay.c) */ int h3_due = h3_gameplay_powerup_spawn_due(equipment_index, equipment->item_collection.index, respawn_period); h3_due >= 0 ? h3_due != 0 : game_time_get() % respawn_period == 0; }), game_time_get() % respawn_period == 0)
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: an item spawn a Forge layout takes away
 				(port/linux/game/forge_map_objects.inc) makes nothing */
@@ -9861,6 +10557,13 @@ static void game_engine_update_item_spawn(
 				/* port: the gametype's no weapons on the map */
 				if (definition_index != NONE && game_variant_options_get()->no_map_weapons &&
 					object_definition_get(definition_index)->object.type == _object_type_weapon)
+				{
+					continue;
+				}
+				/* port: (Shadowrun mode) the spot's last item, untouched, in
+				place of a new one */
+				if (shadowrun_item_spawn_kept(equipment_index, definition_index, &equipment->position,
+					respawn_period))
 				{
 					continue;
 				}
@@ -9891,6 +10594,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
+					shadowrun_item_spawn_made(equipment_index, object_index); HALO2({ void h3_gameplay_item_spawned(long); /* port: the map's own item, not a dropped one (h3_gameplay.c) */ h3_gameplay_item_spawned(object_index); void h3_gameplay_powerup_spawned(long, long); h3_gameplay_powerup_spawned(equipment_index, object_index); })
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);
@@ -9944,7 +10648,7 @@ static void handle_custom_starting_equipment(
 						&placement_data,
 						definition_index,
 						NONE);
-					weapon_index = object_new(&placement_data);
+					HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 					if (weapon_index != NONE)
 					{
 						struct object_datum *weapon = object_get_and_verify_type(
@@ -10041,7 +10745,7 @@ static void game_engine_give_loadout(
 		if (definition_index == NONE)
 			continue;
 		object_placement_data_new(&placement_data, definition_index, NONE);
-		weapon_index = object_new(&placement_data);
+		HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 		if (weapon_index == NONE)
 			continue;
 		if (!first && unit_has_weapon_definition_index(unit_index, definition_index))
@@ -10052,6 +10756,54 @@ static void game_engine_give_loadout(
 			object_delete(weapon_index);
 	}
 }
+
+/* port: (Shadowrun mode) Slayer's shop's start (game_engine_shadowrun.c):
+the globals' pistol alone, no grenades */
+static void game_engine_shadowrun_slayer_loadout(
+	long unit_index)
+{
+	long definition_index = list_index_to_weapon_definition_index(_weapon_list_pistol);
+	struct unit_datum *unit = unit_get(unit_index);
+	short grenade;
+
+	unit_delete_all_weapons(unit_index);
+	for (grenade = 0; grenade < NUMBER_OF_UNIT_GRENADE_TYPES; grenade++)
+		unit->unit.grenade_counts[grenade] = 0;
+	if (definition_index != NONE)
+	{
+		struct object_placement_data placement_data;
+		long weapon_index;
+
+		object_placement_data_new(&placement_data, definition_index, NONE);
+		weapon_index = object_new(&placement_data);
+		if (weapon_index != NONE && !unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
+			object_delete(weapon_index);
+	}
+	{
+		static long said = NONE;
+
+		if (said != definition_index)
+		{
+			said = definition_index;
+			shadowrun_mode_log("shop: a spawn's pistol: %s", definition_index != NONE ? tag_get_name(definition_index) : "none on this map");
+		}
+	}
+}
+
+#ifdef HALO_GAME_BROWSER
+/* port: the grenades of a kind a player spawns with: the gametype's own
+(its further options' starting grenades), up to what a player carries,
+else the count the game gave */
+static long game_engine_starting_grenade_count(
+	byte starting_grenades,
+	long count,
+	struct game_globals_grenade const *grenade)
+{
+	if (starting_grenades == _starting_grenades_game || starting_grenades >= NUMBER_OF_STARTING_GRENADES_VALUES)
+		return count;
+	return MIN(starting_grenades - 1, grenade->maximum_count);
+}
+#endif
 
 void game_engine_postspawn_player_update(
 	long player_index)
@@ -10085,6 +10837,8 @@ void game_engine_postspawn_player_update(
 	plasma_grenade_count = plasma_grenade->maximum_count;
 	fragmentation_grenade_count = fragmentation_grenade->maximum_count;
 
+	/* port: nor is what a Halo 2 level's player starts with and carries */
+	HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 	if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 	{
 		fragmentation_grenade_count = 1;
@@ -10115,7 +10869,7 @@ void game_engine_postspawn_player_update(
 #endif
 
 		/* port: a custom loadout's weapons (game_variant_options) */
-		if (game_variant_options_get()->loadout == _loadout_custom)
+		HALO2_HOOK_STARTING_GRENADES(TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit), &starting_fragmentation_grenade_count, &starting_plasma_grenade_count) if (game_variant_options_get()->loadout == _loadout_custom)
 		{
 			game_engine_give_loadout(unit_index);
 #ifdef HALO_GAME_BROWSER
@@ -10172,6 +10926,19 @@ void game_engine_postspawn_player_update(
 			starting_plasma_grenade_count = MIN(
 				starting_plasma_grenade_count,
 				plasma_grenade_count);
+#ifdef HALO_GAME_BROWSER
+			/* port: a gametype's FRAG GRENADES and PLASMA GRENADES, over the
+			player count's, the weapon set's and the map's (infinite grenades
+			then keep them from running out) */
+			starting_fragmentation_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_human_fragmentation),
+				starting_fragmentation_grenade_count,
+				fragmentation_grenade);
+			starting_plasma_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_covenant_plasma),
+				starting_plasma_grenade_count,
+				plasma_grenade);
+#endif
 			unit->unit.grenade_counts[
 				_unit_grenade_human_fragmentation] =
 				(char)starting_fragmentation_grenade_count;
@@ -10181,6 +10948,9 @@ void game_engine_postspawn_player_update(
 			mcc_player_postspawn_grenades(unit_index,
 				global_variant.universal_variant.weapon_set == _game_engine_weapons_no_grenades &&
 				!game_engine_infinite_grenades_internal());
+			/* port: (Shadowrun mode) Slayer's shop: a pistol and no grenades */
+			if (game_engine_shadowrun_slayer_shop())
+				game_engine_shadowrun_slayer_loadout(unit_index);
 		}
 	}
 
@@ -10241,7 +11011,9 @@ boolean game_engine_get_state_message(
 				message,
 				message_character_count);
 		}
-		else if (game_time_get() < 15 * TICKS_PER_SECOND)
+		/* port: (the Shadowrun prototype's 2005 HUD style draws it in its
+		own place, shadowrun_buy_menu.c) */
+		else if (game_time_get() < 15 * TICKS_PER_SECOND && !shadowrun_mode_hud_replaces_stock())
 		{
 			result = multiplayer_message_internal(
 				player_index,
@@ -10350,6 +11122,12 @@ boolean game_engine_should_spawn_player(
 		{
 			should_spawn = FALSE;
 		}
+		/* port: the host's own players watch, where it spectates
+		(network.host_spectates, host_rules.c; off by default) */
+		else if (host_rules_host_spectates(player_index))
+		{
+			should_spawn = FALSE;
+		}
 		else if (player->statistics.deaths == 0)
 		{
 			should_spawn = TRUE;
@@ -10415,6 +11193,9 @@ boolean game_engine_should_spawn_player(
 		{
 			should_spawn = FALSE;
 		}
+		/* port: a game type's own say (the Shadowrun prototype's lives) */
+		if (game_engine->player_may_spawn)
+			should_spawn = game_engine->player_may_spawn(player_index, should_spawn);
 	}
 
 	return should_spawn;
@@ -10600,10 +11381,10 @@ long game_engine_write_network_state(
 	size -= sizeof(postgame_state);
 	switch (game_engine_get_type())
 	{
-	case game_engine_ctf: written = game_engine_ctf_write_network_state(buffer, size); break;
+	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern long assault_write_network_state(byte *, long); if (assault_active()) { written = assault_write_network_state(buffer, size); break; } /* port: Assault's state in CTF's place (h2_assault.c) */ }) written = game_engine_ctf_write_network_state(buffer, size); break;
 	case game_engine_slayer: written = game_engine_slayer_write_network_state(buffer, size); break;
 	case game_engine_oddball: written = game_engine_oddball_write_network_state(buffer, size); break;
-	case game_engine_king: written = game_engine_king_write_network_state(buffer, size); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern long territories_write_network_state(byte *, long); if (territories_active()) { written = territories_write_network_state(buffer, size); break; } /* port: Territories' state in King's place (h2_territories.c) */ }) written = game_engine_king_write_network_state(buffer, size); break;
 	case game_engine_race: written = game_engine_race_write_network_state(buffer, size); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: written = game_engine_bomb_write_network_state(buffer, size); break;
@@ -10675,6 +11456,17 @@ long game_engine_network_state_fold(
 	return TRUE;
 }
 
+long game_engine_network_state_fields_size(
+	struct game_engine_network_state_field const *fields,
+	long field_count)
+{
+	struct network_game_layout_field layout[GAME_ENGINE_NETWORK_STATE_MAXIMUM_FIELDS];
+
+	if (!game_engine_network_state_layout(fields, field_count, layout))
+		return NONE;
+	return (long)network_game_layout_fields_size(layout, (int)field_count, HALO_PORT_WIRE_NETWORK_PLAYERS);
+}
+
 #ifdef HALO_BIG_ENDIAN
 boolean game_engine_network_state_fields_byte_swap(
 	byte *buffer,
@@ -10722,10 +11514,10 @@ void game_engine_read_network_state(
 	first = !game_engine_network_state_read;
 	switch (game_engine_get_type())
 	{
-	case game_engine_ctf: read = game_engine_ctf_read_network_state(buffer, size, first); break;
+	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern boolean assault_read_network_state(byte const *, long, boolean); if (assault_active()) { read = assault_read_network_state(buffer, size, first); break; } }) read = game_engine_ctf_read_network_state(buffer, size, first); break;
 	case game_engine_slayer: read = game_engine_slayer_read_network_state(buffer, size, first); break;
 	case game_engine_oddball: read = game_engine_oddball_read_network_state(buffer, size, first); break;
-	case game_engine_king: read = game_engine_king_read_network_state(buffer, size, first); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern boolean territories_read_network_state(byte const *, long, boolean); if (territories_active()) { read = territories_read_network_state(buffer, size, first); break; } }) read = game_engine_king_read_network_state(buffer, size, first); break;
 	case game_engine_race: read = game_engine_race_read_network_state(buffer, size, first); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: read = game_engine_bomb_read_network_state(buffer, size, first); break;
@@ -10775,14 +11567,25 @@ void game_engine_network_state_byte_swap(
 	size -= sizeof(long);
 	switch (game_engine_get_type())
 	{
-	case game_engine_ctf: game_engine_ctf_network_state_byte_swap(buffer, size); break;
+	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern void assault_network_state_byte_swap(byte *, long); if (assault_active()) { assault_network_state_byte_swap(buffer, size); break; } }) game_engine_ctf_network_state_byte_swap(buffer, size); break;
 	case game_engine_slayer: game_engine_slayer_network_state_byte_swap(buffer, size); break;
 	case game_engine_oddball: game_engine_oddball_network_state_byte_swap(buffer, size); break;
-	case game_engine_king: game_engine_king_network_state_byte_swap(buffer, size); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern void territories_network_state_byte_swap(byte *, long); if (territories_active()) { territories_network_state_byte_swap(buffer, size); break; } }) game_engine_king_network_state_byte_swap(buffer, size); break;
 	case game_engine_race: game_engine_race_network_state_byte_swap(buffer, size); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: game_engine_bomb_network_state_byte_swap(buffer, size); break;
 #endif
 	}
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: an item collection's random choice for the mode's
+rules (h2_rules.c: a netgame item's respawn - Coagulation's random
+powerup), as Project Ark's game_engine.c gives it */
+long game_engine_random_item(
+	long item_collection_index)
+{
+	return random_item(item_collection_index);
 }
 #endif

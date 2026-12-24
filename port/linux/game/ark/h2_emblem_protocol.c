@@ -1,8 +1,8 @@
 /*
 H2_EMBLEM_PROTOCOL.C
 
-See h2_emblem_protocol.h. From the Halo 2 decompilation (halo2-decomp,
-GPL-3.0-or-later): function_153750 (src/unknown_153750.cpp), the appearance's
+See h2_emblem_protocol.h. From the Halo 2 decompilation
+(kirklandsig/halo2-decompiled): function_153750 (src/unknown_153750.cpp), the appearance's
 checks, and player_profile_initialize's and player_profile_make's values
 (src/player_profile_storage.cpp).
 */

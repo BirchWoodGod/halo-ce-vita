@@ -22,6 +22,7 @@ before it is played.
 */
 
 #include "map_archive.h"
+#include "../game/game_assets.h"
 
 #include "monocypher.h"
 #include "zlib_prefixed.h"
@@ -31,6 +32,7 @@ before it is played.
 #include <stdlib.h>
 #include <string.h>
 #include "../game/content_bytes.h"
+#include "../game/content_map_header.h"
 
 /* ---------- constants */
 
@@ -56,21 +58,9 @@ enum
 	/* what is read and written at a time */
 	CHUNK_SIZE = 64 * 1024,
 
-	/* the cache file header's fields (cache_files.c's struct
-	cache_file_header) */
-	HEADER_SIGNATURE = 0x68656164, /* 'head' */
-	FOOTER_SIGNATURE = 0x666f6f74, /* 'foot' */
-	HEADER_VERSION_OFFSET = 0x4,
-	HEADER_FILE_LENGTH_OFFSET = 0x8,
-	HEADER_TAG_DATA_OFFSET = 0x10,
-	HEADER_TAG_DATA_SIZE_OFFSET = 0x14,
-	HEADER_NAME_OFFSET = 0x20,
-	HEADER_NAME_SIZE = 0x20,
-	HEADER_TYPE_OFFSET = 0x60,
+	/* the cache file header's checksum (cache_files.c's struct
+	cache_file_header; the rest, content_map_header.h) */
 	HEADER_CHECKSUM_OFFSET = 0x64,
-	HEADER_FOOTER_OFFSET = 0x7fc,
-	CUSTOM_EDITION_VERSION = 609,
-	MULTIPLAYER_TYPE = 1,
 };
 
 /* ---------- private code */
@@ -683,29 +673,31 @@ unsigned int map_archive_header_checksum(const unsigned char *header)
 int map_archive_check_header(const unsigned char *header, unsigned int file_size, const char *name,
 	unsigned int version, char *error, int error_size)
 {
-	unsigned int file_length = content_u32le(header + HEADER_FILE_LENGTH_OFFSET);
-	unsigned int tag_data_offset = content_u32le(header + HEADER_TAG_DATA_OFFSET);
-	unsigned int tag_data_size = content_u32le(header + HEADER_TAG_DATA_SIZE_OFFSET);
-	const char *map_name = (const char *)header + HEADER_NAME_OFFSET;
-	const char *terminator = (const char *)memchr(map_name, 0, HEADER_NAME_SIZE);
+	struct content_map_info map;
+	const char *map_name = (const char *)header + CONTENT_MAP_NAME_OFFSET;
+	const char *terminator = (const char *)memchr(map_name, 0, CONTENT_MAP_STRING_SIZE);
+	unsigned int file_length, tag_data_offset, tag_data_size;
 
 	if (error && error_size > 0)
 		error[0] = 0;
 	if (file_size < MAP_ARCHIVE_HEADER_SIZE || file_size > MAP_ARCHIVE_MAXIMUM_SIZE)
 		return refuse(error, error_size, "its size (%u bytes) is not a map's", file_size);
-	if (content_u32le(header) != HEADER_SIGNATURE || content_u32le(header + HEADER_FOOTER_OFFSET) != FOOTER_SIGNATURE)
+	if (!content_map_probe(header, MAP_ARCHIVE_HEADER_SIZE, &map) || map.footer != 1)
 		return refuse(error, error_size, "it is not a cache file");
-	if (content_u32le(header + HEADER_VERSION_OFFSET) != CUSTOM_EDITION_VERSION)
+	if (map.compressed || map.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION)
 	{
 		return refuse(error, error_size, "it is a cache file of version %u, not Custom Edition's %d",
-			content_u32le(header + HEADER_VERSION_OFFSET), CUSTOM_EDITION_VERSION);
+			(unsigned int)map.version, CONTENT_MAP_VERSION_CUSTOM_EDITION);
 	}
+	file_length = map.file_length;
+	tag_data_offset = map.tag_data_offset;
+	tag_data_size = map.tag_data_size;
 	/* (0 from some of Invader's maps: the loader takes the file's own) */
 	if (file_length && (file_length < MAP_ARCHIVE_HEADER_SIZE || file_length > file_size))
 		return refuse(error, error_size, "its header says %u bytes, the file has %u", file_length, file_size);
 	if (tag_data_offset < MAP_ARCHIVE_HEADER_SIZE || !within(tag_data_offset, tag_data_size, file_size))
 		return refuse(error, error_size, "its tag data lies outside the file");
-	if (content_u16le(header + HEADER_TYPE_OFFSET) != MULTIPLAYER_TYPE)
+	if (map.type != CONTENT_MAP_TYPE_MULTIPLAYER)
 		return refuse(error, error_size, "it is not a multiplayer map");
 	if (!terminator)
 		return refuse(error, error_size, "its name does not end within its header");
@@ -813,7 +805,7 @@ int map_archive_stock_message(const char *name, char *text, int size)
 	for (index = 0; base[index]; index++)
 		base[index] = (char)lower((unsigned char)base[index]);
 	snprintf(text, (size_t)size, "%s.map comes with Halo PC. "
-		"Copy it from Halo PC (maps_pc) or Custom Edition (maps_ce), then join again.", base);
+		"Copy it from Halo PC (" GAME_ASSETS_SHOWN_PC ") or Custom Edition (" GAME_ASSETS_SHOWN_CE "), then join again.", base);
 	return 1;
 }
 

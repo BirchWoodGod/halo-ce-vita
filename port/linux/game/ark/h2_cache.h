@@ -7,11 +7,10 @@ resources it keeps in itself or in the shared maps (shared.map,
 single_player_shared.map, mainmenu.map) beside it. Read only, every count,
 offset and address checked against what was read: the file is anyone's.
 
-Layouts: the halo2-decomp project (a local checkout,
-include/halo2/cache_layout.h, docs/CACHE-MAPS.md and docs/TAGS-OBJECTS.md:
-the header, the index, the tag entries, the structure descriptors and the
-resource selectors), and for the structure BSP's blocks the layouts checked
-against the owner's 01a_tutorial.map (h2_level.c says which).
+Layouts: read from the player's own MCC maps (the header, the index, the
+tag entries, the structure descriptors and the resource selectors), and for
+the structure BSP's blocks the layouts checked against the owner's
+01a_tutorial.map (h2_level.c says which).
 */
 
 #ifndef __H2_CACHE_H

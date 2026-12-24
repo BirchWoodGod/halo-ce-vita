@@ -61,7 +61,7 @@ runs on. A static musl program has none of that.
 
 The server is the game: the same sources, the same network code and
 version (`configure.py --game-browser`'s, with the dedicated server's
-director, `server/src`). The 32-bit server is `ninja linux`'s units, the
+director, `port/linux/host`). The 32-bit server is `ninja linux`'s units, the
 x64 and arm64 ones `ninja linux64`'s (64-bit, `tools/lp64_build.py`). What
 it leaves out is what a player sits in front of:
 
@@ -88,6 +88,19 @@ compute. On ARM Linux the Xbox's 4 GB are reserved at 256 GB rather than
 1 TB, below the top of the smallest address space an ARM Linux kernel gives
 a program (512 GB). Memory pages of 4, 16 or 64 KB are all handled (16 KB is
 Apple silicon's, which the macOS build runs on).
+
+## A server module
+
+A server can be built with a module from a repository of its own, which has
+the game as its submodule: `python3 configure.py --server-module ../module`
+from the game's folder, then `ninja server-x64`. Every C file under the
+module's folder is compiled as `port/linux/game`'s are, and every unit of
+that server gets the defines its `server_module.json` names
+(`{"defines": ["HALO_SERVER_BOTS=1"]}`). The game calls a module through
+hooks that are empty without its define: a dedicated server's bots, for one,
+through `port/linux/include/server_bots_hooks.h`
+(`tools/test_server_bots_hooks.py` checks them). Without `--server-module`
+every build is as it was.
 
 ## Testing a change
 

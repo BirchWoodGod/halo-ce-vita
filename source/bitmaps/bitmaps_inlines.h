@@ -41,16 +41,35 @@ file has inline function assertions.
 
 /* ---------- public code */
 
+/* port: a color past 0 to 1 or not a number (bitmaps.c): said once a run,
+with its values and the code that drew it. On a map that isn't the Xbox's
+(MCC's, Custom Edition's) it writes the color held to 0 to 1 into clamped
+and returns TRUE; on the Xbox's maps FALSE, and the color stays as it was */
+boolean real_argb_color_out_of_range(real_argb_color const *color, real_argb_color *clamped, void const *caller);
+
 __inline pixel32 real_argb_color_to_pixel32(
 	real_argb_color const *color)
 {
 	real scale = 255.0f;
 	pixel32 result;
+	boolean valid = valid_real_argb_color(color);
+	real_argb_color clamped;
+
+	/* port: a release build doesn't format the assert's message, which
+	left #2618's and #1380's reports without the color or its caller: said
+	first. On the Xbox's maps the assert and the color are as they were; on
+	other maps (MCC Workshop's, #2618) the color is drawn held to 0 to 1
+	instead of one channel spilling into the next */
+	if (!valid && real_argb_color_out_of_range(color, &clamped, __builtin_return_address(0)))
+	{
+		color = &clamped;
+		valid = TRUE;
+	}
 
 	match_vassert(
 		"..\\bitmaps\\bitmaps_inlines.h",
 		89,
-		valid_real_argb_color(color),
+		valid,
 		csprintf(
 			temporary,
 			"%s: assert_valid_real_argb_color(%f, %f, %f, %f)",

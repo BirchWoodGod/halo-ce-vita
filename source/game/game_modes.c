@@ -101,8 +101,17 @@ void game_mode_options_default(
 long game_mode_active(
 	void)
 {
+	struct game_variant const *variant = game_engine_get_variant();
 	int hardcore;
 
+	/* (Headhunter, King's, needs no mode of the machines: by the options
+	themselves) */
+	if (variant && variant->game_engine_index == game_engine_king &&
+		network_rules_extended_options_engine_mode(options_now(), NETWORK_RULES_ENGINE_KING,
+			variant->universal_variant.teams != 0, &hardcore) == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		return NETWORK_RULES_MODE_HEADHUNTER;
+	}
 	return network_rules_modes_mode(needed_now(), &hardcore);
 }
 
@@ -110,6 +119,19 @@ boolean game_mode_hardcore(
 	void)
 {
 	return (needed_now() & NETWORK_RULES_MODES_HARDCORE) != 0;
+}
+
+byte game_mode_starting_grenades(
+	long grenade_type)
+{
+	switch (grenade_type)
+	{
+	case _unit_grenade_human_fragmentation:
+		return options_now()[NETWORK_RULES_OPTION_FRAG_GRENADES];
+	case _unit_grenade_covenant_plasma:
+		return options_now()[NETWORK_RULES_OPTION_PLASMA_GRENADES];
+	}
+	return NETWORK_RULES_STARTING_GRENADES_GAME;
 }
 
 unsigned long game_mode_needed(
@@ -132,10 +154,16 @@ long game_mode_kind(
 	struct game_variant const *variant,
 	byte const *options)
 {
-	int hardcore;
-	int mode = network_rules_modes_mode((unsigned)game_mode_needed(variant, options), &hardcore);
+	byte sanitized[GAME_MODE_OPTIONS_SIZE];
 
-	return network_rules_kind_byte(mode, hardcore);
+	if (!variant || !variant->game_engine_index)
+		return 0;
+	if (options)
+		csmemcpy(sanitized, options, sizeof(sanitized));
+	else
+		network_rules_extended_options_default(sanitized);
+	network_rules_extended_options_sanitize(sanitized);
+	return network_rules_kind_of(sanitized, variant->game_engine_index, variant->universal_variant.teams != 0);
 }
 
 void game_mode_variant_overrides(
@@ -213,6 +241,8 @@ static struct game_mode_builtin const game_mode_builtins[NUMBER_OF_GAME_MODE_BUI
 	{ "hc_ctf", L"HC CTF", build_game_variant_hc_ctf, NETWORK_RULES_MODE_NONE, 1 },
 	{ "hc_oddball", L"HC Oddball", build_game_variant_hc_oddball, NETWORK_RULES_MODE_NONE, 1 },
 	{ "hc_king", L"HC King", build_game_variant_hc_king, NETWORK_RULES_MODE_NONE, 1 },
+	{ "headhunter", L"Headhunter", build_game_variant_headhunter, NETWORK_RULES_MODE_HEADHUNTER, 0 },
+	{ "team_headhunter", L"Team Hunter", build_game_variant_team_headhunter, NETWORK_RULES_MODE_HEADHUNTER, 0 },
 };
 
 struct game_mode_builtin const *game_mode_builtin(
@@ -260,6 +290,15 @@ void game_mode_builtin_options(
 		options->secondary_weapon = _loadout_weapon_assault_rifle;
 		options->no_map_weapons = TRUE;
 		options->radar_players = _radar_players_none;
+	}
+	/* Headhunter: everyone starts with an assault rifle and a pistol,
+	whatever the map gives in King of the Hill, in a 10-minute game */
+	if (builtin->mode == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		options->loadout = _loadout_custom;
+		options->primary_weapon = _loadout_weapon_assault_rifle;
+		options->secondary_weapon = _loadout_weapon_pistol;
+		options->time_limit = 10;
 	}
 	/* Hardcore: friendly fire on, nobody on the motion tracker (which is
 	not drawn) */

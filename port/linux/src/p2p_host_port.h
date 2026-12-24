@@ -12,7 +12,7 @@ dedicated server, on the same machine may hold it); with all of them taken,
 the random port stays. 0 is a random port, also when hosting.
 
 Header only, so that every build that has p2p.c has it (the consoles'
-source lists too); tested by port/linux/tests/p2p_host_port_test.c.
+source lists too).
 */
 
 #ifndef P2P_HOST_PORT_H

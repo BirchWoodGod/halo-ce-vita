@@ -70,6 +70,11 @@ symbols in this file:
 #include "units/vehicles.h"
 #include "halo_keyboard.h" /* port */
 
+#ifndef HALO_CONSOLE_NO_FORGE
+/* port: port/linux/game/forge.c's */
+extern boolean forge_takes_dpad_up(short gamepad_index);
+#endif
+
 /* ---------- constants */
 
 enum
@@ -317,6 +322,7 @@ static void keyboard_controls_update(
 	long control_index;
 	long x, y;
 
+	HALO2({ extern unsigned long halo2_mode_controls_keyboard(short, unsigned long, boolean); /* port: Halo 2 and Halo 3 modes' own actions' keys given to the game's controls (halo2_mode.c; the controller's own switch weapon button, keyboard_game_controls' fourth, told apart from them); Halo's own as they are */ held = halo2_mode_controls_keyboard((short)controller_index, held, state->buttons[3] != 0); })
 	/* (controls.vehicle_secondary_fire, when it has a key: in a vehicle's
 	seat the grenade control, a vehicle's secondary fire, is its key's and
 	not the grenade key's) */
@@ -485,8 +491,11 @@ boolean input_abstraction_port_icon_key(
 
 	if (local_player_index == NONE)
 		local_player_index = 0;
-	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts())
+	if (local_player_index != 0 || count < 4 ||
+		!HALO2_ELSE(/* port: Halo 2 and Halo 3 modes, split screen: the first player's own devices decide, not another player's controller (xinput_sdl.c) */ __extension__ ({ extern int halo2_mode_game(void); halo2_mode_game() ? halo_keyboard_prompts_player(0) : halo_keyboard_prompts(); }), halo_keyboard_prompts()))
+	{
 		return FALSE;
+	}
 	if (icon_type == _port_icon_accept)
 		icon_type = menus ? _port_icon_start_button : _port_icon_a_button;
 	else if (icon_type == _port_icon_back)
@@ -843,6 +852,7 @@ void input_abstraction_update(
 			real_point2d right_stick;
 			long control_index;
 			boolean invert_look;
+			byte dpad_up;
 
 			player_look_yaw_rate[controller_index] = input_abstraction_globals.player_control_preferences[controller_index].yaw_rate;
 			player_look_pitch_rate[controller_index] = input_abstraction_globals.player_control_preferences[controller_index].pitch_rate;
@@ -948,6 +958,14 @@ void input_abstraction_update(
 			{
 				invert_look = local_player_is_piloting_aircraft((short)controller_index);
 			}
+			/* port: in a Forge session its player's d-pad up is the monitor
+			and Spartan button (port/linux/game/forge.c): not a step forward
+			or a look up for its Spartan */
+			dpad_up = gamepad->buttons[_gamepad_binary_button_dpad_up];
+#ifndef HALO_CONSOLE_NO_FORGE
+			if (dpad_up && forge_takes_dpad_up((short)controller_index))
+				dpad_up = 0;
+#endif
 			switch (input_abstraction_globals.player_control_preferences[controller_index].joystick_controls)
 			{
 				case _joystick_controls_default:
@@ -963,7 +981,7 @@ void input_abstraction_update(
 					{
 						state->strafe = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->forward_movement = 1.f;
 					}
@@ -991,7 +1009,7 @@ void input_abstraction_update(
 					{
 						state->yaw = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->pitch = invert_look ? -1.f : 1.f;
 					}
@@ -1019,7 +1037,7 @@ void input_abstraction_update(
 					{
 						state->yaw = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->forward_movement = 1.f;
 					}
@@ -1047,7 +1065,7 @@ void input_abstraction_update(
 					{
 						state->strafe = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->pitch = invert_look ? -1.f : 1.f;
 					}
@@ -1237,7 +1255,10 @@ static void set_default_game_input_preferences(
 	preferences->game_control_to_xbox_buttons[_game_control_zoom] = _gamepad_binary_button_right_thumb;
 	preferences->joystick_controls = _joystick_controls_default;
 	preferences->invert_look = FALSE;
-	preferences->invert_look_aircraft_control = FALSE;
+	preferences->invert_look_aircraft_control = FALSE; HALO2_HOOK_GAME_BUTTONS(preferences->game_control_to_xbox_buttons)
 
 	return;
 }
+
+HALO2(boolean input_abstraction_default_stick_layout(short controller_index) { /* port: whether the left stick moves the player (the default layout: Halo 3's stick reading, h3_spec_physics.c) */ return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && input_abstraction_globals.player_control_preferences[controller_index].joystick_controls == _joystick_controls_default; })
+HALO2(void input_abstraction_test_stick_layout(short controller_index, short layout) { /* port, tests only: "@equip gp phys layout N" (h3_spec_physics.c) */ if (controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS) input_abstraction_globals.player_control_preferences[controller_index].joystick_controls = layout; })

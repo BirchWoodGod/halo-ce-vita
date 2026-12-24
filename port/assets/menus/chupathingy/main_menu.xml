@@ -16,17 +16,17 @@ tools/delta_menu_art.py). -->
 		<child widget="chupathingy/main_menu_list"/>
 		<child widget="main_menu/build_number" x="450" y="400"/>
 	</widget>
-	<!-- (the Halo logo, as ui.map has it, and duct tape over it: the Konami
-	code on this menu puts the tape on or takes it off, and
+	<!-- (the Halo logo, the redraw in ce/bitmaps.xml, and duct tape over it:
+	the Konami code on this menu puts the tape on or takes it off, and
 	display.duct_tape_logo keeps it; "port duct tape logo", menu_functions.c.
 	duct_tape__0.png is the tape of chupathingy.org's logo alone, cut out
-	where it covers the Halo logo: the logo under it is the player's own) -->
+	where it covers the Halo logo) -->
 	<bitmap name="chupathingy/main_menu/duct_tape" platform="desktop android switch">
 		<frame png="chupathingy/main_menu/duct_tape__0.png" width="640" height="256"/>
 	</bitmap>
 	<widget name="chupathingy/main_menu_logo" controller="1" width="640" height="256" platform="desktop android switch">
 		<data input="port duct tape logo"/>
-		<widget name="chupathingy/main_menu_logo_halo" width="640" height="256" bitmap="ui\shell\main_menu\halo_logo"/>
+		<widget name="chupathingy/main_menu_logo_halo" width="640" height="256" bitmap="main_menu/halo_logo"/>
 		<widget name="chupathingy/main_menu_logo_tape" width="640" height="256" bitmap="chupathingy/main_menu/duct_tape"/>
 	</widget>
 	<widget name="chupathingy/main_menu_list" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_items" description="main_menu/main_menu_list_ext_desc">

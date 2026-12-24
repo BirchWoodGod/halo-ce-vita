@@ -174,6 +174,7 @@ void spv3_mode_run_initc(
 
 	if (!spv3_mode_active())
 		return;
+	spv3_mode_log("its profiles and saved games are in the save root's %s folder", SPV3_MODE_SAVE_FOLDER);
 	snprintf(path, sizeof(path), "d:\\%s\\initc.txt", SPV3_MODE_FOLDER);
 	file = fopen(path, "r");
 	if (file)

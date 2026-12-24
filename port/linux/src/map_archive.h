@@ -6,7 +6,7 @@ is checked and unpacked by (map_archive.c, for map_download.c): the name it
 is asked for by, the zip archive it comes in, its cache file's header, the
 hashed names other builds give shared maps, and network.map_downloads's
 words. No file, network or game dependency (zlib, and Monocypher's
-BLAKE2b): the tests build it by itself (tools/test_map_download.py).
+BLAKE2b).
 
 Plain types only: the game's units (64-bit builds rewrite their long) and
 the tests both call it.

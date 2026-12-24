@@ -179,6 +179,10 @@ void biped_preprocess_node_orientations(
 
 /* ---------- globals */
 
+/* port: TRUE while a Custom Edition server's correction runs our biped's
+ticks again (port/linux/game/ce_replay.c) */
+extern boolean biped_replaying;
+
 /* ---------- public code */
 
 #endif // __BIPEDS_H

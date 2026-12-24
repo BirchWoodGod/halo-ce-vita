@@ -22,6 +22,25 @@ static unsigned long swap32(unsigned long value)
 		((value >> 24) & 0xFFUL);
 }
 
+#ifdef TAG_BYTE_SWAP_EMULATE_BIG_ENDIAN
+/* host-side test build (tools/test_console_byte_swap.py): a little-endian
+machine reading and writing words as the big-endian console does, as
+tag_byte_swap.c's are */
+static unsigned long read32(const unsigned char *at)
+{
+	return ((unsigned long)at[0] << 24) | ((unsigned long)at[1] << 16) | ((unsigned long)at[2] << 8) | at[3];
+}
+
+static void swap_at(unsigned char *base, unsigned long offset)
+{
+	unsigned long value = swap32(read32(base + offset));
+
+	base[offset] = (unsigned char)(value >> 24);
+	base[offset + 1] = (unsigned char)(value >> 16);
+	base[offset + 2] = (unsigned char)(value >> 8);
+	base[offset + 3] = (unsigned char)value;
+}
+#else
 static unsigned long read32(const unsigned char *at)
 {
 	unsigned long value;
@@ -36,6 +55,7 @@ static void swap_at(unsigned char *base, unsigned long offset)
 
 	memcpy(base + offset, &value, 4);
 }
+#endif
 
 static void swap_words(unsigned char *base, unsigned long count)
 {

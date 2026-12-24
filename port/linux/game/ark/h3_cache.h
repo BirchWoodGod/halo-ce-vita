@@ -10,9 +10,10 @@ deflate - in this map or in the shared maps beside it), read in one pass
 per page for everything a level wants from it. Read only; every count,
 offset and address checked against what was read: the file is anyone's.
 
-Layouts: the file read against the owner's zanzibar.map and guardian.map
-(tools/h3port's h3map.py on h3engine/guardian); the field names from
-Assembly's Halo3MCC plugins (XboxChaos, read as a reference, no code).
+Layouts: worked out on a player's own maps, every count and offset checked
+against the file; the field offsets after the public Assembly plugins'
+Halo3MCC layouts (XboxChaos/Assembly), used as a data-format map only: no
+code or text of them is here.
 
 An address here is an offset in the tag section: a tag's (its 32-bit
 pointer times four, less the section's virtual base), a block's elements'.
@@ -59,6 +60,7 @@ struct h3_resource
 	long page[2];               /* required, optional (NONE: none) */
 	unsigned long offset[2];    /* the data's offset in each page */
 	unsigned long size[2];      /* each page's bytes from there to its end */
+	unsigned long part_size[2]; /* the resource's own bytes in each page (0: not known) */
 };
 
 /* a range of a page wanted: size bytes at offset (of the page's
@@ -103,6 +105,16 @@ void h3_cache_close(
 
 char const *h3_cache_name(
 	struct h3_cache const *cache);
+/* whether it is an Xbox 360 map (h3_x360.h): its tags read as MCC's, its
+resources' page data big-endian (the makers swap it: h3x_swap_*) */
+boolean h3_cache_is_x360(
+	struct h3_cache const *cache);
+
+/* whether two caches of an Xbox 360 map read the one tag section
+translation (shared: none made again for the second) */
+boolean h3_cache_translation_shared(
+	struct h3_cache const *cache,
+	struct h3_cache const *other);
 char const *h3_cache_scenario_path(
 	struct h3_cache const *cache);
 
@@ -190,6 +202,14 @@ boolean h3_resource_pointer(
 unsigned long h3_resource_read32(
 	struct h3_resource const *resource,
 	unsigned long offset);
+/* size bytes at offset of a resource's data - its required part's, then
+its optional part's after it (part_size) - into out; FALSE if not there */
+boolean h3_resource_data_read(
+	struct h3_cache *cache,
+	struct h3_resource const *resource,
+	unsigned long offset,
+	unsigned long size,
+	void *out);
 /* a page's uncompressed size (0: no such page) */
 unsigned long h3_cache_page_size(
 	struct h3_cache *cache,
@@ -206,5 +226,33 @@ boolean h3_cache_pages_read(
 	char *why,
 	long why_size,
 	struct h3_cache_read_control const *control);
+
+/* (the point of use: the cache file thread's, after the make) size bytes at
+offset of a page's uncompressed data into out. A raw deflate page is begun
+at its last access point at or before offset - the places its inflating can
+begin again, kept every megabyte of its output as it is inflated here: the
+first read of a page inflates it from its start, the later ones a megabyte
+or less before what they want. FALSE if the bytes cannot be read */
+boolean h3_cache_page_range_read(
+	struct h3_cache *cache,
+	long page,
+	unsigned long offset,
+	unsigned long size,
+	void *out);
+/* (the log) the access points' windows' bytes held, and the bytes those
+reads inflated */
+unsigned long h3_cache_access_bytes(
+	struct h3_cache const *cache);
+unsigned long long h3_cache_access_inflated(
+	struct h3_cache const *cache);
+/* every page's access points let go but those of the pages named */
+void h3_cache_access_keep(
+	struct h3_cache *cache,
+	long const *pages,
+	long page_count);
+/* the tag section's blocks and scratch buffers let go (read again when
+wanted): a cache kept for its pages alone */
+void h3_cache_trim(
+	struct h3_cache *cache);
 
 #endif

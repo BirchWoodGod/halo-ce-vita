@@ -76,10 +76,17 @@ void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 char const *config_string(char const *name);
 int config_write(char const *name, char const *value);
+int config_boolean(char const *name);
 boolean main_menu_is_active(void);
 boolean cache_files_map_installed(char const *map_name);
 /* ui_widget.c's: the menus' sounds (its _ui_audio_feedback_*) */
 void ui_play_audio_feedback_sound(short audio_feedback);
+static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
+static boolean forge_menu_halo3_handle(unsigned int pressed);
+static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
+static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
+void platform_text_field(int typing);
+static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
 /* ---------- constants */
 
@@ -114,7 +121,7 @@ enum
 	/* the most of the pointer's targets */
 	MAXIMUM_TARGETS = 64,
 	/* the most maps in the lobby */
-	MAXIMUM_MAPS = 32,
+	MAXIMUM_MAPS = 40,
 	/* (the layer it draws on: the other screens' dialogs' 3, under the Guide's 4) */
 	FORGE_MENU_LAYER = 3,
 };
@@ -168,6 +175,7 @@ enum
 	_option_delete,
 	_option_grab_range,
 	_option_held_facing,
+	_option_full_list,
 	_option_undo,
 	_option_redo,
 	_option_round,
@@ -215,7 +223,7 @@ static struct
 
 static char const *const option_labels[NUMBER_OF_OPTIONS] =
 {
-	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
+	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
 	"CLEAR ALL AI", "PLAY AS SPARTAN", "CONTROLS",
 };
 
@@ -243,7 +251,7 @@ static struct
 	{ "SPEED / ROTATION SNAP", "LB", HALO_FORGE_KEY_SPEED, NULL },
 	{ "NUDGE MODE", "LT + RIGHT STICK CLICK", HALO_FORGE_KEY_NUDGE, NULL },
 	{ "FORGE MENU", "X", HALO_FORGE_KEY_MENU, NULL },
-	{ "MONITOR / SPARTAN", "BACK + RIGHT STICK CLICK", HALO_FORGE_KEY_MONITOR, NULL },
+	{ "MONITOR / SPARTAN", "D-PAD UP (OR BACK + RS)", HALO_FORGE_KEY_MONITOR, NULL },
 };
 
 /* ---------- globals */
@@ -430,6 +438,7 @@ static void close_screen(void)
 	platform_log("forge: the %s closed", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 	forge_menu.screen = _screen_none;
 	capture(FALSE);
+	forge_menu_halo3_closed();
 }
 
 static unsigned int presses(void)
@@ -645,7 +654,7 @@ static short game_list_rows(void)
 	switch (forge_menu.tab)
 	{
 	case _game_tab_objects:
-		return NUMBER_OF_FORGE_CATEGORIES;
+		return forge_category_count();
 	case _game_tab_properties:
 		return forge_property_count();
 	case _game_tab_layouts:
@@ -750,6 +759,13 @@ static void game_option_step(short row, short step)
 	case _option_held_facing:
 		config_write("game.forge_held_facing", held_facings[held_facing() ? 0 : 1]);
 		break;
+	case _option_full_list:
+		/* (game.forge_full_list: OBJECTS' rows change) */
+		config_write("game.forge_full_list", config_boolean("game.forge_full_list") ? "false" : "true");
+		forge_full_list_changed();
+		forge_menu.list_row[_game_tab_objects] = 0;
+		forge_menu.list_first = 0;
+		break;
 	default:
 		return;
 	}
@@ -766,6 +782,7 @@ static void game_option_choose(short row)
 	case _option_delete:
 	case _option_grab_range:
 	case _option_held_facing:
+	case _option_full_list:
 		game_option_step(row, 1);
 		return;
 	case _option_undo:
@@ -876,7 +893,14 @@ static void game_handle(unsigned int pressed)
 	{
 		sound(SOUND_BACK);
 		disarm();
-		if (forge_menu.pane)
+		/* (OTHER MAPS' objects of a map: back to the maps) */
+		if (forge_menu.pane && forge_menu.tab == _game_tab_objects &&
+			forge_category_at(*row) == _forge_category_other_maps && forge_other_maps_back())
+		{
+			forge_menu.pane_row = 0;
+			forge_menu.pane_first = 0;
+		}
+		else if (forge_menu.pane)
 			forge_menu.pane = FALSE;
 		else if (forge_menu.controls_shown)
 			forge_menu.controls_shown = FALSE;
@@ -888,7 +912,8 @@ static void game_handle(unsigned int pressed)
 	/* (OBJECTS' pane: the category's objects) */
 	if (forge_menu.tab == _game_tab_objects && forge_menu.pane)
 	{
-		short items = forge_category_item_count(*row);
+		short category = forge_category_at(*row);
+		short items = forge_category_item_count(category);
 
 		if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
 		{
@@ -897,16 +922,36 @@ static void game_handle(unsigned int pressed)
 		}
 		if (pressed & GUIDE_INPUT_LEFT)
 		{
-			forge_menu.pane = FALSE;
+			/* (OTHER MAPS' objects of a map: back to the maps) */
+			if (category == _forge_category_other_maps && forge_other_maps_back())
+			{
+				forge_menu.pane_row = 0;
+				forge_menu.pane_first = 0;
+			}
+			else
+				forge_menu.pane = FALSE;
 			sound(SOUND_BACK);
+		}
+		else if ((pressed & GUIDE_INPUT_A) && forge_menu.pane_row < items && category == _forge_category_other_maps &&
+			!forge_other_maps_in_map())
+		{
+			/* (OTHER MAPS: a map chosen, its objects listed) */
+			if (forge_other_maps_open(forge_menu.pane_row))
+			{
+				forge_menu.pane_row = 0;
+				forge_menu.pane_first = 0;
+				sound(SOUND_FORWARD);
+			}
+			else
+				sound(SOUND_ERROR);
 		}
 		else if ((pressed & GUIDE_INPUT_A) && forge_menu.pane_row < items)
 		{
 			struct forge_item item;
 
-			if (forge_category_item(*row, forge_menu.pane_row, &item))
-				platform_log("forge: the menu's OBJECTS: %s, %s", forge_category_name(*row), item.name);
-			forge_menu_ask(_forge_menu_ask_place, *row, forge_menu.pane_row, NULL);
+			if (forge_category_item(category, forge_menu.pane_row, &item))
+				platform_log("forge: the menu's OBJECTS: %s, %s", forge_category_name(category), item.name);
+			forge_menu_ask(_forge_menu_ask_place, category, forge_menu.pane_row, NULL);
 			sound(SOUND_FORWARD);
 			close_screen();
 		}
@@ -925,7 +970,7 @@ static void game_handle(unsigned int pressed)
 	switch (forge_menu.tab)
 	{
 	case _game_tab_objects:
-		if ((pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT)) && forge_category_item_count(*row) > 0)
+		if ((pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT)) && forge_category_item_count(forge_category_at(*row)) > 0)
 		{
 			forge_menu.pane = TRUE;
 			forge_menu.pane_row = 0;
@@ -974,8 +1019,31 @@ static void handle(unsigned int pressed)
 		return;
 	if (forge_menu.screen == _screen_lobby)
 		lobby_handle(pressed);
-	else if (forge_menu.screen == _screen_game)
+	/* (a Halo 3 map's: Halo 3's screens' controls first, forge_menu_halo3.inc) */
+	else if (forge_menu.screen == _screen_game && !forge_menu_halo3_handle(pressed))
 		game_handle(pressed);
+}
+
+boolean forge_menu_test_press(
+	char const *button)
+{
+	static struct { char const *name; unsigned int input; } const buttons[] =
+	{
+		{ "a", GUIDE_INPUT_A }, { "b", GUIDE_INPUT_B }, { "x", GUIDE_INPUT_X }, { "y", GUIDE_INPUT_Y },
+		{ "up", GUIDE_INPUT_UP }, { "down", GUIDE_INPUT_DOWN }, { "left", GUIDE_INPUT_LEFT }, { "right", GUIDE_INPUT_RIGHT },
+		{ "lb", GUIDE_INPUT_LEFT_BUMPER }, { "rb", GUIDE_INPUT_RIGHT_BUMPER },
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(buttons); index++)
+	{
+		if (!strcmp(button, buttons[index].name))
+		{
+			handle(buttons[index].input);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* ---- drawing */
@@ -1327,18 +1395,21 @@ static void ai_sources_text(short category, char *text, int size)
 
 static void render_objects(void)
 {
-	short chosen = forge_menu.list_row[_game_tab_objects], index, shown = side_rows_shown(), first;
+	short row = forge_menu.list_row[_game_tab_objects], index, shown = side_rows_shown(), first;
+	short rows = forge_category_count();
+	/* (the row's category: game.forge_full_list adds rows) */
+	short chosen = forge_category_at(row);
 	float y = SIDE_LIST_Y;
 	char tag[16], line[64], name[FORGE_NAME_SIZE];
 
 	if (!forge_menu.pane)
 	{
 		side_heading("OBJECTS");
-		first = forge_menu.list_first = scrolled(forge_menu.list_first, chosen, NUMBER_OF_FORGE_CATEGORIES, shown);
-		for (index = first; index < NUMBER_OF_FORGE_CATEGORIES && index < first + shown; index++)
+		first = forge_menu.list_first = scrolled(forge_menu.list_first, row, rows, shown);
+		for (index = first; index < rows && index < first + shown; index++)
 		{
-			snprintf(tag, sizeof(tag), "%d", forge_category_item_count(index));
-			side_row(y, index == chosen, forge_category_name(index), tag, FALSE, _target_list, index);
+			snprintf(tag, sizeof(tag), "%d", forge_category_item_count(forge_category_at(index)));
+			side_row(y, index == row, forge_category_name(forge_category_at(index)), tag, FALSE, _target_list, index);
 			y += SIDE_ROW_HEIGHT + SIDE_ROW_GAP;
 		}
 		snprintf(line, sizeof(line), "%d to place", forge_category_item_count(chosen));
@@ -1377,7 +1448,15 @@ static void render_objects(void)
 					notes++;
 			}
 		}
-		side_heading(forge_category_name(chosen));
+		/* (OTHER MAPS: the map's name over its objects) */
+		if (chosen == _forge_category_other_maps && forge_other_maps_in_map() && forge_category_item(chosen, 0, &item))
+		{
+			snprintf(name, sizeof(name), "%s", item.from);
+			upper(name);
+			side_heading(name);
+		}
+		else
+			side_heading(forge_category_name(chosen));
 		first = forge_menu.pane_first = scrolled(forge_menu.pane_first, forge_menu.pane_row, items, shown);
 		if (notes && forge_menu.pane_row >= items - 1)
 			first = forge_menu.pane_first = (short)MAX(0, items + notes - shown);
@@ -1424,7 +1503,7 @@ static void render_objects(void)
 			from[0] = 0;
 			if (item.from[0])
 				snprintf(from, sizeof(from), "From %s", item.from);
-			side_box(name, tag, item.faction, from);
+			side_box(name, tag, item.cost[0] ? item.cost : item.faction, from);
 		}
 	}
 }
@@ -1545,6 +1624,9 @@ static void option_row_text(short row, char *label, int label_size, char *value,
 	case _option_held_facing:
 		snprintf(value, (size_t)value_size, "%s", held_facing_names[held_facing()]);
 		break;
+	case _option_full_list:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_full_list") ? "ON" : "OFF");
+		break;
 	case _option_undo:
 		snprintf(label, (size_t)label_size, "UNDO (%d)", view->undo);
 		break;
@@ -1646,7 +1728,7 @@ static void render_sky(void)
 
 static void render_game(void)
 {
-	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECT BROWSER", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
+	static char const *const titles[NUMBER_OF_GAME_TABS] = { "OBJECTS", "PROPERTIES", "LAYOUTS", "SKY AND FOG", "OPTIONS" };
 	struct ui_style_prompt prompts[5];
 	float starts[5], ends[5], tab_starts[NUMBER_OF_GAME_TABS], tab_ends[NUMBER_OF_GAME_TABS];
 	short prompt_count = 0, index;
@@ -1656,6 +1738,9 @@ static void render_game(void)
 	ui_style_panel(SIDE_X, SIDE_Y, SIDE_WIDTH, SIDE_HEIGHT, 1.0f);
 	/* (the title, as the Guide's card's, and the budget) */
 	snprintf(budget, sizeof(budget), "%d / %d", forge_menu.view.objects, forge_objects_budget());
+	/* (a Halo 3 map's: its money, Halo 3's own budget) */
+	if (forge_menu.view.money[0])
+		snprintf(budget, sizeof(budget), "%s", forge_menu.view.money);
 	{
 		/* (as large as fits left of the budget) */
 		float room = SIDE_RIGHT - SIDE_LEFT - ui_overlay_text_width(UI_FONT_MENU, 10.0f, budget) - 10.0f, size = 12.0f;
@@ -1676,7 +1761,9 @@ static void render_game(void)
 	{
 	case _game_tab_objects:
 		render_objects();
-		prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", forge_menu.pane ? "PLACE" : "SELECT");
+		prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", !forge_menu.pane ? "SELECT" :
+			forge_category_at(forge_menu.list_row[_game_tab_objects]) == _forge_category_other_maps &&
+			!forge_other_maps_in_map() ? "OPEN" : "PLACE");
 		prompt_add(prompts, &prompt_count, UI_BUTTON_B, "ESC", forge_menu.pane ? "BACK" : "CLOSE");
 		break;
 	case _game_tab_properties:
@@ -1753,7 +1840,7 @@ static void lobby_maps_read(void)
 	forge_menu.map_count = 0;
 	for (map_index = 0; map_index < forge_map_count() && forge_menu.map_count < MAXIMUM_MAPS; map_index++)
 	{
-		if (cache_files_map_installed(forge_map_path(map_index)))
+		if (forge_map_available(map_index))
 			forge_menu.maps[forge_menu.map_count++] = map_index;
 	}
 }
@@ -1849,6 +1936,7 @@ void forge_menu_update(
 	{
 		platform_log("forge: the %s closed under DELTA", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 		forge_menu.screen = _screen_none;
+		forge_menu_halo3_closed();
 		return;
 	}
 	if (!forge_enabled())
@@ -1869,6 +1957,7 @@ void forge_menu_update(
 			close_screen();
 			return;
 		}
+		forge_menu_halo3_type();
 		/* (a save or a delete done: the layouts read again) */
 		if (forge_menu.view.status_time != forge_menu.entries_status_time)
 		{
@@ -2018,7 +2107,9 @@ void forge_menu_render(
 		ui_style_panel(PANEL_X, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT, 1.0f);
 		render_lobby();
 	}
-	else
+	/* (a Halo 3 map's OBJECTS and PROPERTIES: Halo 3's own screens, drawn
+	with the HUD - forge_menu_halo3_draw -, no panel) */
+	else if (!forge_menu_halo3_shown())
 	{
 		render_game();
 	}
@@ -2037,6 +2128,9 @@ void forge_menu_draw_prompts(
 
 	if (!ui_overlay_available() || count <= 0 || forge_menu.screen != _screen_none)
 		return;
+	/* (a Halo 3 map: Halo 3's own line of hints, forge_menu_halo3.inc) */
+	if (forge_menu_halo3_prompts_draw(prompts, count))
+		return;
 	count = (short)MIN(count, (short)NUMBEROF(caps));
 	keyboard = ui_overlay_keyboard() != 0;
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
@@ -2049,10 +2143,12 @@ void forge_menu_draw_prompts(
 		if (keyboard && prompts[index].key != NONE && halo_forge_key_shown(prompts[index].key, shown, sizeof(shown)))
 		{
 			key_cap(shown, caps[index], sizeof(caps[index]));
-			/* (a key of its own for the controller's combination, "+ RS:
-			MONITOR" or the stick's "RS: NUDGE": its word alone) */
+			/* (a key of its own for the controller's button or combination,
+			"D-PAD UP: MONITOR" or the stick's "RS: NUDGE": its word alone) */
 			if (!strncmp(words[index], "+ RS: ", 6))
 				words[index] += 6;
+			else if (!strncmp(words[index], "D-PAD UP: ", 10))
+				words[index] += 10;
 			else if (!strncmp(words[index], "RS: ", 4))
 				words[index] += 4;
 		}
@@ -2099,12 +2195,16 @@ void forge_menu_draw_hold(
 	ui_overlay_rect(x, y, width * fraction, height, 2.0f, 0xE8553DFF);
 }
 
+#include "forge_menu_halo3.inc"
+
 #else
 
+boolean forge_menu_halo3_draw(void) { return FALSE; }
 void forge_menu_open_lobby(void) { }
 void forge_menu_game_open_now(void) { }
 boolean forge_menu_game_open(void) { return FALSE; }
 void forge_menu_game_close(void) { }
+boolean forge_menu_test_press(char const *button) { (void)button; return FALSE; }
 boolean forge_menu_active(void) { return FALSE; }
 void forge_menu_update(void) { }
 void forge_menu_process(void) { }

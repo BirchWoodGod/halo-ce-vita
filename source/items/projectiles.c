@@ -143,6 +143,7 @@ symbols in this file:
 #include "units/units.h"
 
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
+#include "stubbs_mode.h" /* port: stubbs_mode_active */
 
 /* ---------- constants */
 
@@ -397,6 +398,19 @@ void projectile_delete(
 	return;
 }
 
+/* port: a projectile told to go off at its next update, wherever it is (in
+flight, attached or at rest), as its own timer running out would have it.
+Halo never asks: Stubbs mode's gut grenade, set off by its button again
+(port/linux/game/stubbs_engine.c) */
+void projectile_detonate_soon(
+	long projectile_index)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+
+	SET_FLAG(projectile->projectile.flags, _projectile_counting_down_bit, TRUE);
+	projectile->projectile.detonation_timer = 1.f;
+}
+
 void projectile_set_target_object_index(
 	long projectile_index,
 	long target_object_index)
@@ -535,7 +549,7 @@ boolean projectile_new(
 	boolean underwater;
 
 	projectile = projectile_get(projectile_index);
-	definition = projectile_definition_get(projectile->definition_index);
+	definition = projectile_definition_get(projectile->definition_index); HALO2_RANGE({ extern void h2_range_projectile_new(long projectile_index); h2_range_projectile_new(projectile_index); })
 
 	SET_FLAG(projectile->object.flags, _object_dynamic_lighting_recompute_bit, TRUE);
 	projectile->projectile.flags = FLAG(_projectile_tracer_bit);
@@ -595,6 +609,7 @@ boolean projectile_new(
 	projectile->object.translational_velocity.k =
 		projectile->object.forward.k * initial_velocity +
 		projectile->object.translational_velocity.k;
+	HALO2({ extern void h2_projectile_owner_speed(long, real); /* port: Halo 2's bolts at the difficulty's speed when not a player's (h2_projectiles.c) */ h2_projectile_owner_speed(projectile_index, initial_velocity); })
 
 	underwater = scenario_location_underwater(
 		&projectile->object.location,
@@ -682,7 +697,7 @@ boolean projectile_update(
 	collision_count = 0;
 	flyby_sound_played = FALSE;
 
-	profile_enter(projectile_update_section);
+	profile_enter(projectile_update_section); HALO2(h2_item_physics_trace_fast(projectile_index);)
 
 	if (!TEST_FLAG(projectile->projectile.flags, _projectile_tracer_bit) &&
 		projectile->projectile.tracer_attachment_index != NONE)
@@ -837,6 +852,7 @@ boolean projectile_update(
 			valid_real_vector3d(&new_velocity),
 			"projectile velocity is bad after steering.");
 
+		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: spec h3/physics.md P-21: speed by the distance flown (h3_spec_physics.c) */ boolean h2_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: Halo 2's speed over its acceleration range (h2_projectiles.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed) || h2_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
 		if (projectile->projectile.deceleration_timer >= 1.0f)
 		{
 			if (speed > definition->projectile.final_velocity &&
@@ -936,7 +952,7 @@ boolean projectile_update(
 		if (collision_count != MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE &&
 			projectile->projectile.action != _projectile_action_disappear &&
 			(moved = TRUE) &&
-			projectile_collision_test_line(projectile_index, &new_position, &collision))
+			HALO2_ELSE(__extension__ ({ boolean projectile_collision_test_line_halo3(long, real_point3d const *, struct collision_result *); projectile_collision_test_line_halo3(projectile_index, &new_position, &collision); }), projectile_collision_test_line(projectile_index, &new_position, &collision)))
 		{
 			time_remaining = 1.0f - collision.t;
 			new_velocity.k += gravity_acceleration * time_remaining;
@@ -946,12 +962,12 @@ boolean projectile_update(
 
 				restored_speed = MIN(restored_speed, speed);
 				scale_vector3d(&new_velocity, restored_speed / final_speed, &new_velocity);
-			}
+			} HALO2(if (definition->projectile.detonation_timer_starts == _projectile_detonation_timer_starts_after_first_bounce && projectile->projectile.arming_time_delta != 0.0f && h2_player_physics_level_fast()) { if (!__extension__ ({ extern boolean h2_grenade_arm_from_bounce_old(void); h2_grenade_arm_from_bounce_old(); })) SET_FLAG(projectile->projectile.flags, _projectile_counting_down_bit, TRUE); else if (collision.plane.n.k > 0.3f && !TEST_FLAG(projectile->projectile.flags, _projectile_collided_once_bit)) projectile->projectile.arming_time = 0.0f; })
 
 			if (collision.plane.n.k > 0.3f)
 				SET_FLAG(projectile->projectile.flags, _projectile_collided_once_bit, TRUE);
 
-			projectile->projectile.ignore_object_index = NONE;
+			projectile->projectile.ignore_object_index = NONE; HALO2_RANGE({ extern void h2_range_shot(long projectile_index, struct collision_result const *collision); h2_range_shot(projectile_index, &collision); })
 			projectile_collision(
 				projectile_index,
 				&collision,
@@ -971,7 +987,21 @@ boolean projectile_update(
 		}
 		else
 		{
-			if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE)
+			/* port: in Stubbs mode a projectile come to the ground at its
+			slowest (its final velocity), its collisions only the hops that
+			speed gives it, lies there for its timer; Halo sets it off
+			(Stubbs's gut grenade waits to be set off by its button) */
+			if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE &&
+				stubbs_mode_active() &&
+				TEST_FLAG(projectile->projectile.flags, _projectile_collided_once_bit) &&
+				magnitude3d(&new_velocity) <= definition->projectile.final_velocity &&
+				definition->projectile.timer_upper_bound > 0.0f)
+			{
+				SET_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit, TRUE);
+				SET_FLAG(projectile->object.flags, _object_at_rest_bit, TRUE);
+				new_velocity = *global_zero_vector3d;
+			}
+			else if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE)
 				projectile_set_action(projectile_index, _projectile_action_detonate);
 			time_remaining = 0.0f;
 		}
@@ -1361,17 +1391,17 @@ static void projectile_detonate(
 {
 	struct projectile_datum *projectile;
 	struct projectile_definition const *definition;
-	char const *marker_names[2];
-	real_point3d marker_points[2];
-	real_vector3d marker_forwards[2];
+	char const *marker_names[2 HALO2(+ 1)];
+	real_point3d marker_points[2 HALO2(+ 1)];
+	real_vector3d marker_forwards[2 HALO2(+ 1)];
 	real_vector3d up;
-	long effect_definition_index;
+	long effect_definition_index; HALO2(boolean h2_attached_first; void projectile_attached_detonation_damage(long, struct projectile_definition *);)
 
 	projectile = projectile_get(projectile_index);
 	definition = projectile_definition_get(projectile->definition_index);
 
 	marker_names[0] = "";
-	marker_names[1] = "gravity";
+	marker_names[1] = "gravity"; HALO2(marker_names[2] = "normal";)
 	effect_definition_index = definition->projectile.effect.index;
 
 	if (TEST_FLAG(definition->projectile.flags, _projectile_super_combining_explosion_bit) &&
@@ -1382,6 +1412,7 @@ static void projectile_detonate(
 		struct object_datum *child;
 		long child_index;
 		short combining_projectile_count = 0;
+		HALO2(short h2_tag_limit = __extension__ ({ short h2_projectile_super_combine_count(long, short); /* port: Halo 2's tag count on a Halo 2 level, NONE else (h2_projectiles.c) */ h2_projectile_super_combine_count(projectile->definition_index, NONE); }); short h2_combining_limit = h2_tag_limit != NONE ? h2_tag_limit : MAXIMUM_COMBINING_PROJECTILES; real_point3d h2_combined_sum = { 0.0f, 0.0f, 0.0f };)
 
 		for (child_index = parent->object.first_child_object_index;
 			child_index != NONE;
@@ -1397,7 +1428,7 @@ static void projectile_detonate(
 
 		if (parent->object.type == _object_type_biped &&
 			(biped_get(projectile->object.parent_object_index)->unit.player_index == NONE || game_engine_running()) &&
-			combining_projectile_count > MAXIMUM_COMBINING_PROJECTILES)
+			combining_projectile_count > HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 		{
 			real_point3d parent_origin;
 			real_point3d known_good_point;
@@ -1412,8 +1443,9 @@ static void projectile_detonate(
 				{
 					struct projectile_datum *child_projectile = projectile_get(child_index);
 
-					if (combining_projectile_count <= MAXIMUM_COMBINING_PROJECTILES)
+					if (combining_projectile_count <= HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 					{
+						HALO2(if (h2_tag_limit != NONE) { real_point3d h2_child_origin; object_get_origin(child_index, &h2_child_origin); h2_combined_sum.x += h2_child_origin.x; h2_combined_sum.y += h2_child_origin.y; h2_combined_sum.z += h2_child_origin.z; } /* port: a Halo 2 blast at the combined projectiles' average place */)
 						SET_FLAG(child_projectile->projectile.flags, _projectile_already_super_exploded_bit, TRUE);
 						child_projectile->projectile.detonation_timer *= real_random();
 						child_projectile->projectile.arming_time *= real_random();
@@ -1427,8 +1459,9 @@ static void projectile_detonate(
 				}
 			}
 
-			effect_definition_index = definition->projectile.super_detonation.index;
+			effect_definition_index = definition->projectile.super_detonation.index; HALO2({ extern void h2_projectile_super_combined(long, long); h2_projectile_super_combined(projectile_index, projectile->object.parent_object_index); })
 			object_get_origin(projectile->object.parent_object_index, &parent_origin);
+			HALO2(if (h2_tag_limit != NONE) { parent_origin.x = h2_combined_sum.x / h2_combining_limit; parent_origin.y = h2_combined_sum.y / h2_combining_limit; parent_origin.z = h2_combined_sum.z / h2_combining_limit; })
 			object_detach(projectile_index);
 			known_good_point = projectile->object.position;
 			object_translate(projectile_index, &parent_origin, NULL);
@@ -1450,8 +1483,8 @@ static void projectile_detonate(
 
 	object_get_origin(projectile_index, &marker_points[0]);
 	object_get_orientation(projectile_index, &marker_forwards[0], &up);
-	marker_points[1] = marker_points[0];
-	marker_forwards[1] = *global_down3d;
+	marker_points[1] = marker_points[0]; HALO2(marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0];)
+	marker_forwards[1] = *global_down3d; HALO2({ extern boolean h2_damage_rules(void); h2_attached_first = h2_damage_rules_fast(); } if (h2_attached_first) projectile_attached_detonation_damage(projectile_index, definition);)
 	effect_new_unattached_from_markers(
 		effect_definition_index,
 		projectile->object.owner_object_index,
@@ -1466,7 +1499,7 @@ static void projectile_detonate(
 		NULL,
 		TRUE);
 
-	if (projectile->object.parent_object_index != NONE &&
+	if (HALO2(!h2_attached_first &&) projectile->object.parent_object_index != NONE &&
 		definition->projectile.attached_detonation_damage.index != NONE)
 	{
 		struct damage_data damage;
@@ -1491,7 +1524,7 @@ static void projectile_detonate(
 				&definition->projectile.material_responses,
 				projectile->projectile.hit_material_type,
 				struct projectile_material_response_definition) :
-			&default_projectile_material_response;
+			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 
 		effect_new_unattached_from_markers(
 			material_response->detonation_effect.index,
@@ -1574,7 +1607,7 @@ static void projectile_collision(
 
 		damage_data_new(&damage, definition->projectile.impact_damage.index);
 		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
-		damage.scale = damage_scale;
+		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h2_spec_dual_projectile_scale(long projectile_index); /* port: fired while both hands fired (h2_spec_play.c) */ damage.scale *= h2_spec_dual_projectile_scale(projectile_index); }) HALO2({ extern real h2_projectile_distance_scale(long, real_point3d const *, real); /* port: Halo 2's damage by the distance flown (h2_projectiles.c) */ damage.scale = h2_projectile_distance_scale(projectile_index, &collision->point, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: spec h3/data-weapons.md DW-3/DW-4: a round's damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_team_index = projectile->object.owner_team_index;
@@ -1588,7 +1621,7 @@ static void projectile_collision(
 			collision->node_index,
 			collision->region_index,
 			collision->material_index,
-			&collision->plane.n);
+			&collision->plane.n); HALO2({ void h2_glass_object_hit(struct collision_result const *, struct damage_data const *); /* port: a placed instance's pane struck (h2_glass.c) */ h2_glass_object_hit(collision, &damage); })
 
 		if (damage.material_type != NONE)
 			material_type = damage.material_type;
@@ -1608,7 +1641,7 @@ static void projectile_collision(
 		material_response = &default_projectile_material_response;
 	}
 
-	impact_velocity = -dot_product3d(new_velocity, &collision->plane.n) + real_random_range(-material_response->velocity_noise, 0.0f);
+	impact_velocity = -dot_product3d(new_velocity, &collision->plane.n) + real_random_range(-material_response->velocity_noise, 0.0f); HALO2({ extern real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity); /* port: a Halo 3 response's speeds are the whole speed's (h3_spec_weapons.c) */ impact_velocity = h3_spec_impact_velocity(projectile_index, new_velocity, impact_velocity); })
 	impact_angle = angle_between_vectors3d(new_velocity, &collision->plane.n) - _pi / 2.f +
 		real_random_range(-material_response->angular_noise, material_response->angular_noise);
 
@@ -1738,10 +1771,11 @@ static void projectile_collision(
 
 	speed_squared = magnitude_squared3d(new_velocity);
 	if (response != _projectile_material_response_attach &&
-		magnitude_squared3d(new_velocity) < definition->projectile.minimum_velocity * definition->projectile.minimum_velocity)
+		magnitude_squared3d(new_velocity) < definition->projectile.minimum_velocity * definition->projectile.minimum_velocity
+		HALO2(&& __extension__ ({ extern boolean h3_spec_bounce_goes_on(long projectile_index, real_vector3d const *bounced_velocity, real minimum_velocity); /* port: a Halo 3 round's bounce goes on from a little under its minimum speed (h3_spec_weapons.c) */ !(response == _projectile_material_response_reflect && h3_spec_bounce_goes_on(projectile_index, new_velocity, definition->projectile.minimum_velocity)); })))
 	{
-		projectile_set_action(projectile_index, _projectile_action_detonate);
-	}
+		projectile_set_action(projectile_index, _projectile_action_detonate); HALO2({ extern boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes); /* port: a Halo 3 round too slow to bounce does as its surface's other response (h3_spec_weapons.c) */ if (h3_spec_slow_bounce_ends(response == _projectile_material_response_reflect, material_response->default_response == _projectile_material_response_disappear)) projectile_set_action(projectile_index, _projectile_action_disappear); })
+	} HALO2(if (h2_item_physics_level() && response == _projectile_material_response_reflect && h2_projectile_bounce_stops(speed_squared)) { SET_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit, TRUE); if (collision->plane.n.k > 0.3f && collision->type == _collision_result_structure) { *new_velocity = *global_zero_vector3d; speed_squared = 0.0f; } })
 
 	if (speed_squared < _real_epsilon)
 	{
@@ -1775,7 +1809,7 @@ static void projectile_collision(
 		scale_vector3d(&direction, -1.0f, &marker_forwards[_effect_vector_incident]);
 		marker_forwards[_effect_vector_negative_incident] = direction;
 		marker_forwards[_effect_vector_gravity] = *global_down3d;
-		marker_forwards[_effect_vector_normal] = collision->plane.n;
+		marker_forwards[_effect_vector_normal] = collision->plane.n; HALO2({ void h2_projectile_surface_hit(long projectile_index, real_vector3d const *normal); h2_projectile_surface_hit(projectile_index, &collision->plane.n); })
 		reflect_vector3d(&direction, &collision->plane.n, &marker_forwards[_effect_vector_reflected]);
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
@@ -2152,3 +2186,52 @@ boolean projectile_aim(
 
 	return result;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* the damage of a projectile detonating stuck to its parent */
+void projectile_attached_detonation_damage(
+	long projectile_index,
+	struct projectile_definition *definition)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+
+	if (projectile->object.parent_object_index != NONE &&
+		definition->projectile.attached_detonation_damage.index != NONE)
+	{
+		struct damage_data damage;
+
+		damage_data_new(&damage, definition->projectile.attached_detonation_damage.index);
+		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
+		object_get_orientation(projectile_index, &damage.direction, NULL);
+		object_get_origin(projectile_index, &damage.origin);
+		damage.epicenter = damage.origin;
+		damage.owner_object_index = projectile->object.owner_object_index;
+		damage.owner_player_index = projectile->object.owner_player_index;
+		damage.owner_team_index = projectile->object.owner_team_index;
+		{ extern boolean h2_spec_stuck_kills(long object_index); if (h2_spec_stuck_kills(projectile->object.parent_object_index)) SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE); }
+		object_cause_damage(&damage, projectile->object.parent_object_index, NONE, NONE, NONE, NULL);
+	}
+}
+
+/* (Halo 3 mode: Project Ark's projectiles.c) a Halo 3 level's deployed
+bubble shield is a surface to projectiles alone (h3_equipment.c: FALSE at
+once where none stands): met before whatever else the line meets, it is
+what the projectile hits */
+boolean projectile_collision_test_line_halo3(
+	long projectile_index,
+	real_point3d const *new_position,
+	struct collision_result *collision)
+{
+	extern boolean h3_equipment_projectile_line(real_point3d const *from, real_point3d const *to, boolean hit,
+		struct collision_result *collision);
+	boolean halo3_mode_active(void);
+	boolean hit = projectile_collision_test_line(projectile_index, new_position, collision);
+
+	if (!halo3_mode_active())
+		return hit;
+	return h3_equipment_projectile_line(&projectile_get(projectile_index)->object.position, new_position, hit, collision) ||
+		hit;
+}
+
+#endif

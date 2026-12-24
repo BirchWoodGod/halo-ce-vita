@@ -1,7 +1,7 @@
 # Stock map pairs (Halo PC and Custom Edition)
 
-Halo PC retail (cache version 7, `maps_pc`) and Custom Edition (609,
-`maps_ce`) both ship deathisland, gephyrophobia, icefields, infinity,
+Halo PC retail (cache version 7, `assets_halo/pc`) and Custom Edition (609,
+`assets_halo/ce`) both ship deathisland, gephyrophobia, icefields, infinity,
 timberland, dangercanyon, sidewinder, beavercreek and the rest of the stock
 multiplayer maps. The two editions' files are different files with different
 versions (the first 32 bits of the whole-file hash, which a host sends with
@@ -12,13 +12,13 @@ the bare file name on the game list.
 
 - The game list labels a bare name that is not an Xbox map (deathisland,
   hugeass) as a Halo PC map (HCE), not Xbox.
-- A stock map is found in `maps_ce` or `maps_pc` (and the older places). The
+- A stock map is found in `assets_halo/ce` or `assets_halo/pc` (and the older places). The
   file with the host's version is used; a file of the other edition is used
   only for a pair in `port/linux/game/map_stock_pairs.h`.
 - With no matching file, the player is told which edition the game needs when
   their files say so: they hold only the Halo PC file, so the game needs the
   Custom Edition one (copy it from the Custom Edition installer into
-  `maps_ce`), or the other way round (`maps_pc`). With neither, both folders
+  `assets_halo/ce`), or the other way round (`assets_halo/pc`). With neither, both folders
   are named.
 
 ## Verified pairs
@@ -43,5 +43,3 @@ the file only.
 The table is empty: only Custom Edition files were at hand when this was
 written, so no pair has been compared yet. To fill it, someone with both
 editions' `.map` files for the stock multiplayer maps runs the command above.
-`tools/test_compare_stock_maps.py` checks the tool on a Custom Edition file
-made to pass for a Halo PC one.

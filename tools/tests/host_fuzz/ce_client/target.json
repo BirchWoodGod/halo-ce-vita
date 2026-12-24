@@ -1,0 +1,7 @@
+{
+  "about": "our client's side of Halo Custom Edition's connection: what a server sends it (the handshake done as a real server does it, then sealed payloads reliably, out of sequence, unreliably and marked, acknowledgements) and our side's sends, closes and timeouts",
+  "harness": "port/linux/tests/ce_client_fuzz.c",
+  "sources": ["port/linux/src/ce_client.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "max_len": 3000
+}

@@ -83,17 +83,26 @@ long update_server_ticked_update_number(
 struct player_action const *update_server_update_actions(
 	long update_number,
 	short *count);
+/* (the host) a player of its own machine's (the multiplayer bots, port/
+linux/game/mpbots.c) action as its tick ran it, in place of its queue's in
+the update that tick ran, which the host relays to its clients */
+void update_server_set_ticked_action(
+	long player_index,
+	struct player_action const *action);
 /* each player's latest input forgotten, for a new game */
 void update_queues_distributed_reset(
 	void);
 /* (a client) the host's action for the player at that absolute index, of
-the host's update */
+the host's update; let_go_when_silent: a host that relays a player's action
+at least every third of a second while it has one (ours), so that a longer
+silence lets go of its trigger and buttons */
 void update_client_handle_relayed_action(
 	short player_index,
 	long update_number,
 	struct player_action const *action,
 	unsigned short const *control_flags,
-	short count);
+	short count,
+	boolean let_go_when_silent);
 /* (a client) a local player's last tick, its action and the buttons of the
 ticks up to it; FALSE before its first */
 boolean update_client_distributed_input(

@@ -13,8 +13,7 @@ double quote dropped: the scripts' text cannot hold one), so
 sv_say I'm back :( says "I'm back :(", and sv_say "hello there" stays as
 it is. The compiler then reads a line as
 retail's console did: a bare command wrapped in parentheses, a global and a
-value set. No game dependency: port/linux/tests/console_shell_test.c builds
-it on its own.
+value set. No game dependency.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

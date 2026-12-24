@@ -979,7 +979,7 @@ H2_ALIGN struct h2_ai *h2_ai_gather(
 		}
 	}
 	/* each variant's rank above it: its character's major character (0x24,
-	halo2-upstream-work function_1e0850 walks the chain as a squad places an
+	Halo 2 walks the chain as a squad places an
 	actor, by the chances of its major upgrade), with the same weapon. The
 	variants so added are walked in their turn: Grunt, major, ultra */
 	for (i = 0; i < ai->variant_count; i++)
@@ -2115,7 +2115,7 @@ enum
 	CE_REFERENCE_SQUAD = 2,
 
 	/* a command script's override of its actor's orders (all clear when it
-	begins: halo2-upstream-work's function_257d80 clears each of them, so an
+	begins: Halo 2 clears each of them, so an
 	actor running one does nothing by itself until the script enables it) */
 	CS_MOVE = 1,
 	CS_FACE = 2,
@@ -2489,8 +2489,7 @@ struct rt_command_script
 
 /* Halo 2's AI scenes (scenario 0x170, 0x18 each: name, flags, triggers 0x08,
 roles 0x10; a role 0x10: name, group 4 - which of ai_scene's ai it comes
-from): halo2-upstream-work unknown_290e20.cpp function_291b40 reads them, and
-MCC's maps have the same layout */
+from): read from the player's MCC maps */
 struct rt_scene
 {
 	char name[48];
@@ -6018,8 +6017,8 @@ H2_ALIGN static void ai_vehicle_enter_evaluate(short function_index, long thread
 /* (ai_combat_status <ai>): Halo 2's levels (0 asleep, 1 idle, 2 alert, 3
 active, ... 7 visible) from this engine's actors' state */
 /* whether a command script's blocking function has its actor now (Halo 2's
-state 0: halo2-upstream-work function_258660 keeps current_cs_index set only
-then, so the command script behaviour's priority 3 - actor_behavior_x87.cpp -
+state 0: Halo 2 keeps the actor's command script current only
+then, so the command script behaviour's priority 3
 replaces the actor's own; while its thread only sleeps, the actor's own
 behaviour runs, as far as the script enables it) */
 static boolean command_script_in_atom(struct rt_command_script const *c)
@@ -6161,8 +6160,7 @@ H2_ALIGN static short actor_combat_status(long actor_index)
 }
 
 /* whether an actor counts as fighting (ai_fighting_count): Halo 2's
-(halo2-upstream-work actors_sse.cpp 0x1e1de0, a squad's +0x16 counter of
-unknown_2003a0.cpp) - an active actor whose combat status is above alert,
+(a squad's +0x16 counter) - an active actor whose combat status is above alert,
 raised within the last 20 s, and not in behaviour 0x38 (not decompiled:
 not checked here). This engine's status falls as its target goes stale
 (orphans 4-5, none 1-3), which stands in for the 20 s. Before: actors in
@@ -7787,10 +7785,9 @@ H2_ALIGN static void accepted_evaluate(short function_index, long thread_index, 
 	(void)function_index;
 }
 
-/* (cs_deploy_turret <point>): Halo 2's behaviour 0x82 (halo2-upstream-work
-unknown_1c10a0.cpp): a unit carrying a deployable weapon - its tag's "deployed
+/* (cs_deploy_turret <point>): Halo 2's behaviour 0x82: a unit carrying a deployable weapon - its tag's "deployed
 vehicle": the heavy Grunts' c_turret_mp_item, the plasma cannon - turns to the
-point, unpacks it there and takes its gunner's seat (function_1c1160, the
+point, unpacks it there and takes its gunner's seat (the
 vehicle seat flagged bit 3). The scripts walk it to a go_p half a world unit
 behind each point first; the H2EK's tag build, 05a, w_path_turret_0: seated.
 Waits for all of that. The deploy animation (unit request 0x35) is not played */
@@ -8371,8 +8368,7 @@ A character's weapon has two firing patterns ("inaccurate" and "really
 accurate", the character's firing pattern properties for that weapon,
 0x40 each) and its weapons properties' accuracy ramp per difficulty (normal
 0x98, heroic 0xA4, legendary 0xB0: start, end, seconds). Each tick of an
-actor's combat (halo2-upstream-work unknown_1fc7e0.cpp, function_1fc7e0
-0x1fc7e0) its blend between the two goes back to the ramp's start when its
+actor's combat its blend between the two goes back to the ramp's start when its
 fire target changes or it is not firing (no fire, the first burst's delay,
 wild fire), else climbs toward the end over the ramp's seconds; the pattern
 used is the two blended (function_1fe1e0 0x1fe1e0): the rate of fire, the
@@ -8607,8 +8603,7 @@ H2_ALIGN void h2_ai_fire_update(
 }
 
 /* (actor_perception.c) the perception entry a Halo 2 actor sees with now
-(halo2-upstream-work character_tag_accessors.cpp function_1e51a0 0x1e51a0:
-the second when it has a target, the third at combat status 4 or more,
+(Halo 2's rule: the second when it has a target, the third at combat status 4 or more,
 the fourth at 1 or less, else the first; each only if the character has
 that many - generic's: 30 wu and no delay alert, 90 wu with a target, 30
 wu searching, 20 wu idle); NULL: the definition's own. Fields as
@@ -8748,7 +8743,7 @@ H2_ALIGN void h2_ai_fire_log_hit(
 }
 
 /* (actors.c) the vitality an actor of a Halo 2 level is placed with, by
-difficulty (halo2-upstream-work function_1e04a0): easy and normal the
+difficulty: easy and normal the
 character's normal values, legendary its legendary ones, heroic half way -
 each its normal values if it has no legendary ones */
 H2_ALIGN void h2_ai_actor_vitality(
@@ -8840,9 +8835,8 @@ H2_ALIGN static short clump_of_actor(long actor_index)
 	return absolute >= 0 && absolute < RT_MAXIMUM_ACTORS ? (short)(rt.clump_of[absolute] - 1) : NONE;
 }
 
-/* Halo 2's ai_magically_see / ai_magically_see_object (halo2-upstream-work
-unknown_272b70.cpp function_273ac0 / function_273d30; the H2EK's 0xa4f110 ->
-0xa71260 alike): no sight. Each of the squad's prop_refs of the object gets
+/* Halo 2's ai_magically_see / ai_magically_see_object (the function names
+below are the Halo 2 decompilation's): no sight. Each of the squad's prop_refs of the object gets
 +0x1c = 3 and +0x1e = 5 s of ticks (function_263670 counts it down, then
 +0x1c = NONE). While it is 3, function_25cca0 gives the prop_ref priority 3
 (function_264330: +0x26 = the larger of what the actor perceives and 3; +0x27,
@@ -8856,7 +8850,7 @@ what it perceives, stays 0), and the perception loop (function_262ba0) then:
 - state 3 (remembered): function_264330 brings the remembered place up to the
   object's (function_25ccd0) each tick the mark lasts.
 A remembered object is what ai_combat_status calls an uninspected orphan (4:
-the H2EK's status names 0xec5bac), and the real engine's 03a e8 Grunts read 4
+as the H2EK names the statuses), and the real engine's 03a e8 Grunts read 4
 within 2.6 s of the see, then search/uncover at once (behaviour stack at 3 s)
 and see the player - 8 - by 7 s (audit16 perceive_03a_see). Here: the
 remembered place is this engine's uninspected orphan of the unit, not
@@ -9058,7 +9052,7 @@ H2_ALIGN boolean h2_ai_presearch_hold(
 	/* (a place it only remembers from ai_magically_see, the unit never in its
 	sight: the real engine's 03a e8 Grunts search and uncover at once - stack
 	engage/search/uncover 1 s after the see -, no presearch. INFERENCE from
-	that run and 0x1b4680's H2EK twin 0xa18f80 - presearch only for a
+	that run and the H2EK's tag test - presearch only for a
 	remembered prop whose view +0x69 is clear -: which flag keeps it out is
 	not read) */
 	if (magic_sight_unseen(actor_index, prop->unit_index))
@@ -9622,8 +9616,8 @@ H2_ALIGN boolean h2_ai_firing_position_search_area(
 
 boolean h2_ai_vehicle_reserved(long vehicle_index);
 
-/* the local player's vehicle: an actor goes to it (halo2-upstream-work
-unknown_1b8c80.cpp, function_1b9640, slot test 0x4d, "enter_friendly_vehicle"):
+/* the local player's vehicle: an actor goes to it (Halo 2's
+"enter_friendly_vehicle"):
 an actor on foot with no command script, not an enemy of the player, boards the
 player's outermost vehicle if a seat is free for it and the vehicle is alive
 enough (function_1ba990: its health 0.5 at least), within 12 wu - twice that
@@ -9895,8 +9889,8 @@ H2_ALIGN static void stuck_report(void)
 	}
 }
 
-/* brute.style's last_man_berserk (retail 0x1a9bc0, halo2-upstream-work unknown_1a9b50.cpp): an actor of its
-squad with no other LIVING actor of its type left in that squad goes berserk (0x1e4650). The impulse tests nothing
+/* brute.style's last_man_berserk: an actor of its
+squad with no other LIVING actor of its type left in that squad goes berserk. The impulse tests nothing
 else; ours asks for an enemy known (Halo 2 combat status above 2), the impulse living under the engage
 behaviours. The Brute pair on 08a with one shot dead: the real survivor's "brsrk" line, ours none - the dead one
 still counted (a dead unit's actor stays in the squad's list a while) and a current target asked for. Brutes only:
@@ -10361,8 +10355,7 @@ H2_ALIGN static boolean deck_walk(long actor_index, struct actor_datum *actor, s
 vehicle ram timeout - the generic character's Ghost (3 s), Wraith (0.9 s)
 and Creep (3 s) - rams its target as Halo 2's vehicle_charge and
 vehicle_ram_behavior do. Halo 2's behaviour code is not in the
-decompilation; this follows what the H2EK's tag test shows (h2ekref
-behaviour/ghost_ramming.md, an Elite's Ghost against a mortal player on
+decompilation; this follows what the H2EK's tag test shows (an Elite's Ghost against a mortal player on
 Zanzibar's beach) and the character's fields (the vehicle properties block,
 0xE4, 0xB4 each: ai throttle maximum 0x50, ai ideal turning radius 0x28, ai
 charge repeat timeout 0x7C, ai charge look-ahead time 0x80, ai charge
@@ -10522,7 +10515,7 @@ H2_ALIGN static struct rt_ram_profile const *ram_profile(long variant, long vehi
 }
 
 /* whether the target can be hurt: Halo 2's Ghost does not charge a
-deathless player (h2ekref ghost_ramming.md) */
+deathless player (the H2EK's tag test) */
 static boolean ram_target_mortal(long unit_index)
 {
 	struct object_datum const *object = object_try_and_get(unit_index);
@@ -12730,7 +12723,7 @@ H2_ALIGN static void kills_update(void)
 }
 
 /* (ai_scene <name> <command script> <ai> [<ai>...]): Halo 2's scene
-(halo2-upstream-work unknown_290e20.cpp function_291b40, GPL-3.0-or-later):
+(as the Halo 2 decompilation shows):
 the scene named in the scenario, once a level unless its flag says again, when
 its trigger conditions hold; each role given a living actor of the ai its group
 names, none running a command script; one joint command script, led by the
