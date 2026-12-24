@@ -72,6 +72,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_forge_ui.h"
 #include "h3_hud_parts.h"
 #include "h3_hud_anims.h"
+#include "h3_campaign.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -217,6 +218,8 @@ enum
 	CHUD_ANCHOR_MIDDLE = 13,
 	/* (the carried equipment's icon: h3_equipment.c) */
 	CHUD_ANCHOR_EQUIPMENT = 15,
+	/* (the middle of the canvas's bottom edge: the mission's objective line hangs from it) */
+	CHUD_ANCHOR_BOTTOM_EDGE = 23,
 
 	/* the shaders (the globals' HUD shaders' order) */
 	CHUD_SHADER_SIMPLE = 0,
@@ -315,6 +318,8 @@ struct chud_item
 	short font;
 	/* (a text's) its string id (0x44) - a label's words: Forge's "BUDGET" - */
 	unsigned long string_id;
+	/* (a text's) its string is the mission's objective line (h3_campaign_text.c): "chud_campaign_objective_text" */
+	boolean objective_text;
 	/* (a bitmap's) its sprite's texels, RGBA, crop_width by crop_height (NULL: none) */
 	long bitmap_tag;
 	short sprite;
@@ -825,6 +830,7 @@ static long definition_read(struct h3_cache *cache, long tag)
 				{
 					item->font = h3_cache_read16(cache, ia + 0x40);
 					item->string_id = h3_cache_read32(cache, ia + 0x44);
+					item->objective_text = item->string_id && !strcmp(h3_cache_string(cache, item->string_id), "chud_campaign_objective_text");
 				}
 				else
 				{
@@ -865,6 +871,10 @@ static boolean item_wanted(struct chud_widget const *w, struct chud_item const *
 		return FALSE;
 	if (item->state[CHUD_STATE_SCREEN] && !(item->state[CHUD_STATE_SCREEN] & 1))
 		return FALSE;
+	/* (the bottom edge's middle: honoured for the mission's objective line alone - no other widget hung from it
+	has been looked at) */
+	if (anchor == CHUD_ANCHOR_PARENT && w->placement.present && w->placement.anchor == CHUD_ANCHOR_BOTTOM_EDGE)
+		return !strcmp(w->name, "campaign_objectives");
 	if (anchor == CHUD_ANCHOR_PARENT)
 		return w->placement.present && anchor_known(w->placement.anchor);
 	return anchor_known(anchor);
@@ -1351,9 +1361,22 @@ static void hud_corner_slerp(float const *a, float const *b, float t, float *out
 	out[2] = cosine * a[2] + dot * n[2] - sine * (a[0] * n[1] - a[1] * n[0]);
 }
 
+/* (the mission's objective line is being drawn: its bar and words are not where the helmet's curve would put them.
+Measured at 1280x720: flat, 0.925 of the canvas across and 0.8625 down about the view's middle - the bar 568 pixels
+wide for the canvas's 616, its middle 172.5 under the view's for the canvas's 200. Fitted to those frames; why this
+widget is laid so is not known) */
+static boolean h3_hud_objective_line;
+
 static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
+
+	if (h3_hud_objective_line && !h3_hud.odst)
+	{
+		*out_x = (0.5f * w + (x - 0.5f * w) * 0.925f) * h3_hud.view_scale;
+		*out_y = (0.5f * h + (y - 0.5f * h) * 0.8625f) * h3_hud.view_scale;
+		return;
+	}
 
 	if (!h3_hud_curve.made || h3_hud_curve.serial != h3_hud_load_serial || h3_hud_curve.pv1 != h3_pv1_enabled())
 	{
@@ -1505,6 +1528,7 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		break;
 	case CHUD_ANCHOR_MIDDLE: *x = 0.5f * w, *y = 0.5f * h; break;
 	case CHUD_ANCHOR_TOP_EDGE: *x = 0.5f * w, *y = 0.0f; break;
+	case CHUD_ANCHOR_BOTTOM_EDGE: *x = 0.5f * w, *y = h; break;
 	/* (the equipment's point: the grenades' row, its x not in the globals
 	read - fitted to the tag test's bubble shield icon at 1280x720: its left
 	edge 14 px right of the frag grenade's frame, its middle 60 px under
@@ -2497,20 +2521,36 @@ static boolean number_draw(char const *text, short font, float x, float baseline
 }
 
 /* (number_draw's, each pen step the glyph's advance and `step` units more) */
+static boolean wide_steps_draw(wchar_t const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step);
+
 static boolean text_steps_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
 	float step)
 {
+	wchar_t wide[64];
+	long n;
+
+	for (n = 0; text[n] && n < (long)NUMBEROF(wide) - 1; n++)
+		wide[n] = (wchar_t)(unsigned char)text[n];
+	wide[n] = 0;
+	return wide_steps_draw(wide, font, x, baseline, origin, scale, rgb, alpha, step);
+}
+
+/* (the same for any letters; this port's own face - H3_FONT_OURS - is drawn without Halo 3's fonts installed) */
+static boolean wide_steps_draw(wchar_t const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step)
+{
 	struct h3_font_glyph glyphs[64];
-	boolean gamma = h3_hud_gamma();
+	boolean gamma = h3_hud_gamma(), ready = h3_font_ready() || font == H3_FONT_OURS;
 	float width = 0.0f, pen;
 	pixel32 color;
 	long n, k;
 
-	if (!h3_font_ready() || alpha <= 0.0f)
-		return !h3_font_ready() ? FALSE : TRUE;
+	if (!ready || alpha <= 0.0f)
+		return !ready ? FALSE : TRUE;
 	for (n = 0; text[n] && n < (long)NUMBEROF(glyphs); n++)
 	{
-		if (!h3_font_glyph(font, (wchar_t)(unsigned char)text[n], &glyphs[n]))
+		if (!h3_font_glyph(font, text[n], &glyphs[n]))
 			return FALSE;
 		width += (float)glyphs[n].advance + step;
 	}
@@ -2823,7 +2863,8 @@ static void score_meter_draw(short local_player_index)
 	long player_index = local_player_get_player_index(local_player_index);
 	struct player_datum *me = player_index != NONE ? player_try_and_get(player_index) : NULL;
 	long goal = global_variant.universal_variant.score_to_win, scores[2], best_other = NONE, most;
-	boolean teams = global_variant.universal_variant.teams;
+	boolean teams = global_variant.universal_variant.teams &&
+		!__extension__ ({ boolean h3_gametypes_scored_by_player(void); h3_gametypes_scored_by_player(); });
 	float colors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 0.55f, 0.55f, 0.55f } };
 	float right = h3_hud.view_width - 30.0f, bottom = h3_hud.resolution[1] - 40.0f, bar = 150.0f, tall = 14.0f;
 	int row;
@@ -2953,7 +2994,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
 	{
 		struct chud_widget const *widget = &h3_hud.widgets[w];
-		boolean widget_shown;
+		boolean widget_shown, objective;
+		wchar_t const *objective_words = NULL;
 
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
 		if (!animated && !strncmp(widget->name, "init_wipe", 9))
@@ -2965,6 +3007,11 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		if (h3_hud.odst && (widget->base_flags & 1))
 			continue;
 		widget_shown = state_holds(widget->state, values->state);
+		/* (the mission's objective line - the collection "campaign_objectives", a bar and its words -: its state
+		is the line's being up, h3_campaign_text.c; its animations fade it in and out) */
+		objective = !strcmp(widget->name, "campaign_objectives");
+		if (objective)
+			widget_shown = h3_campaign_text_line(&objective_words);
 		if (!widget_shown && !animated)
 		{
 			if (log)
@@ -2982,7 +3029,10 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			struct h3_hud_anim_pose pose;
 			boolean posed = FALSE;
 
-			if (!item_wanted(widget, item) || (!animated && !state_holds(item->state, values->state)) || !item_point(widget, item, &x, &y, scale))
+			boolean item_holds = objective ? widget_shown : state_holds(item->state, values->state);
+
+			h3_hud_objective_line = objective;
+			if (!item_wanted(widget, item) || (!animated && !item_holds) || !item_point(widget, item, &x, &y, scale))
 				continue;
 			if (h3_hud1_pass && (h3_hud1_pass == 1) != h3_hud1_scope_item(widget, item))
 				continue;
@@ -3001,7 +3051,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 
 				externals[0] = input_fraction(item->render.input, values);
 				externals[1] = input_fraction(item->render.range_input, values);
-				if (!h3_hud_anims_widget(item->anim, widget_shown && state_holds(item->state, values->state), flashing, values->grenade, externals,
+				if (!h3_hud_anims_widget(item->anim, widget_shown && item_holds, flashing, values->grenade, externals,
 					(item->base_flags & 8) != 0, (widget->base_flags & 1) != 0, &pose))
 					continue;
 				posed = TRUE;
@@ -3013,7 +3063,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				alpha = pose.alpha;
 				values->flash = floorf(16.0f * PIN(pose.flash, 0.0f, 1.0f) + 0.5f) / 16.0f;
 			}
-			else if (!widget_shown || !state_holds(item->state, values->state))
+			else if (!widget_shown || !item_holds)
 				continue;
 			/* (a grenade kind the player has none of: dimmed - Halo 3's
 			"dim_lines" animation, here a plain third) */
@@ -3030,6 +3080,37 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
 				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
 				alpha *= item->rest_alpha;
+			/* (the objective line's words: the font's own steps at the text's scale, the line's box - the font's ascent and
+			descent - placed by the text's origin about its point, centred across as measured; white as its shader's colour.
+			Without Halo 3's fonts - MCC's files - this port's small-text face, sized to stand as tall: STAND-IN) */
+			if (item->kind == CHUD_ITEM_TEXT && item->objective_text)
+			{
+				/* (a HUD text names its font in the HUD's own order: the font package's ids in that order) */
+				static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
+				short font = item->font >= 0 && item->font < (short)NUMBEROF(hud_fonts) ? hud_fonts[item->font] : 4;
+				float size = fabsf(scale[1]) * grow[1], high, top;
+
+				if (!objective_words || !objective_words[0])
+					continue;
+				high = (float)(h3_font_ascent(font) + h3_font_descent(font)) * size;
+				top = y - 0.5f * (item->placement.origin[1] + 1.0f) * high;
+				if (!wide_steps_draw(objective_words, font, x, top + (float)h3_font_ascent(font) * size, 0.0f, size, output_color(&item->render, 0),
+					alpha, 0.0f) && h3_font_has(H3_FONT_OURS, L'A'))
+				{
+					/* (no font of Halo 3's: this port's face - capitals 11 of its pixels, the line's font's 20 -, one
+					straight line centred where the curve puts the point, as large as the curve makes the canvas there) */
+					float middle = top + 0.5f * high, cx, cy, lx, ly, pixels, measure;
+					long count = (long)wcslen(objective_words);
+
+					h3_hud_warp(x, middle, &cx, &cy);
+					h3_hud_warp(x, middle + 10.0f, &lx, &ly);
+					pixels = size * (20.0f / 11.0f) * (ly - cy) / 10.0f;
+					measure = h3_font_measure(H3_FONT_OURS, objective_words, count) * pixels;
+					h3_font_draw(H3_FONT_OURS, objective_words, count, cx - 0.5f * measure, cy + 5.5f * pixels, pixels,
+						h3_hud_parts_color(output_color(&item->render, 0), alpha, FALSE), 0);
+				}
+				continue;
+			}
 			if (item->kind == CHUD_ITEM_TEXT && (definition == h3_hud.scoreboard_definition || definition == h3_hud_intro_drawing))
 				continue;
 			if (item->kind == CHUD_ITEM_TEXT)
@@ -3237,6 +3318,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				}
 			}
 		}
+		h3_hud_objective_line = FALSE;
 	}
 }
 

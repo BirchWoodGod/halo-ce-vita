@@ -723,6 +723,13 @@ static void h3r_point_resolve(real_point3d const *point, short *cluster_index, l
 		}
 		down.k = -4.0f;
 	}
+	/* (no surface of the level's under it: the navigation's added floor there, an instanced floor's) */
+	{
+		long h3_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point);
+		real_point3d ground;
+
+		*surface_index = h3_nav_actor_ground_surface(point, &ground);
+	}
 }
 
 /* (for h3_ai_round1.c: a firing position written from a task's area) */
@@ -2071,3 +2078,96 @@ boolean h3_ai_unit_berserk_seat(long unit_index)
 }
 
 #endif
+
+/* The engine's own path searches on a Halo 3 level with added floors (ai_nav.h): path.c's and bipeds.c's
+calls, here so that a build without the navigation module still links. */
+#include "halo_port_features.h"
+#if HALO_AI_NAV
+#include "ai_nav.h"
+#endif
+struct path_state;
+
+/* (debug: HALO_H3_ACTOR_MOVES=1) how far the living actors' bipeds moved in the last five seconds, by team:
+tells a level whose actors stand still (no way found on its floors) from one whose actors walk */
+static void h3_nav_actor_moves(void)
+{
+	static signed char wanted = -1;
+	static long last_tick = -1;
+	static real_point3d last_place[256];
+	static long last_unit[256];
+	long now = (long)game_time_get();
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_ACTOR_MOVES") && atoi(getenv("HALO_H3_ACTOR_MOVES")) > 0;
+	if (!wanted || (last_tick >= 0 && now >= last_tick && now < last_tick + 150))
+		return;
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+		long count[4] = { 0, 0, 0, 0 }, moved[4] = { 0, 0, 0, 0 };
+		real total[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *object;
+			long slot = iterator.absolute_index % 256, team;
+
+			if (actor->meta.unit_index == NONE || !(object = object_try_and_get(actor->meta.unit_index)) ||
+				TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.type != _object_type_biped)
+			{
+				continue;
+			}
+			team = object->object.owner_team_index;
+			team = team < 0 ? 0 : team > 3 ? 3 : team;
+			count[team]++;
+			if (last_tick >= 0 && now >= last_tick && last_unit[slot] == actor->meta.unit_index)
+			{
+				real distance = (real)sqrt(distance_squared3d(&object->object.position, &last_place[slot]));
+
+				total[team] += distance;
+				moved[team] += distance > 0.5f;
+			}
+			last_unit[slot] = actor->meta.unit_index;
+			last_place[slot] = object->object.position;
+		}
+		platform_log("h3 ai: actors moved by tick %ld: team 0: %ld of %ld, %.1f units; team 1: %ld of %ld, %.1f; team 2: %ld of %ld, %.1f; "
+			"team 3 and over: %ld of %ld, %.1f", now, moved[0], count[0], total[0], moved[1], count[1], total[1], moved[2], count[2], total[2],
+			moved[3], count[3], total[3]);
+	}
+	last_tick = now;
+}
+
+void h3_nav_actor_path(struct path_state *state, boolean begin)
+{
+	h3_nav_actor_moves();
+#if HALO_AI_NAV
+	ai_nav_actor_path(state, begin);
+#else
+	(void)state;
+	(void)begin;
+#endif
+}
+
+long h3_nav_actor_path_end(struct path_state const *state, real_point3d const *point, long surface_index)
+{
+#if HALO_AI_NAV
+	return ai_nav_actor_path_end(state, point, surface_index);
+#else
+	(void)state;
+	(void)point;
+	return surface_index;
+#endif
+}
+
+long h3_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point)
+{
+	h3_nav_actor_moves();
+#if HALO_AI_NAV
+	return ai_nav_actor_ground_surface(origin, point);
+#else
+	(void)origin;
+	(void)point;
+	return NONE;
+#endif
+}

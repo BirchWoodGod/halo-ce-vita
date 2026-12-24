@@ -284,6 +284,15 @@ boolean structure_surfaces_are_equivalent(
 	return result;
 }
 
+/* port: structure_test_line2d calls itself to find the surface its start is on, and that call may call
+itself again: two surfaces that each send the walk back to the other (walkable surfaces that lie over one
+another across, which a level made from another game's can have) did so until the stack ran out. In a Halo 2
+or Halo 3 game the calls within calls are counted, and past a few the line is blocked, as when the start is
+on no surface. */
+HALO2(enum { MAXIMUM_STRUCTURE_TEST_LINE2D_DEPTH = 4 };)
+HALO2(static __thread short structure_test_line2d_depth;)
+HALO2(static boolean structure_test_line2d_nested(struct structure_bsp const *structure, boolean ignore_broken_surfaces, real_point2d const *p0, long p0_surface_index, real_point2d const *p1, long p1_surface_index, struct path_collision_result *result) { boolean collision; structure_test_line2d_depth++; collision = structure_test_line2d(structure, ignore_broken_surfaces, p0, p0_surface_index, p1, p1_surface_index, result); structure_test_line2d_depth--; return collision; })
+
 boolean structure_test_line2d(
 	struct structure_bsp const *structure,
 	boolean ignore_broken_surfaces,
@@ -485,8 +494,9 @@ boolean structure_test_line2d(
 					point_in_surface.y /= edge_count;
 
 					if (!recursed && HALO2((!HALO2_MODE() || point_in_surface.x != p0->x || point_in_surface.y != p0->y) &&)
+						HALO2((!HALO2_MODE() || structure_test_line2d_depth < MAXIMUM_STRUCTURE_TEST_LINE2D_DEPTH) &&)
 						path_pathfinding_surface(structure, surface_index) &&
-						!structure_test_line2d(
+						!HALO2_ELSE(structure_test_line2d_nested, structure_test_line2d)(
 							structure,
 							ignore_broken_surfaces,
 							(real_point2d const *)&point_in_surface,

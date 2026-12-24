@@ -88,6 +88,10 @@ struct h3t4_record
 	boolean one_layer;                 /* (plain) a terrain's one layer, its template a terrain's: other options than a material's */
 	float layer_add[4][3];             /* (terrain) each layer's environment and area share as light, linear; by its alpha */
 	float transition[3];               /* (terrain) the layer laid over the others past a threshold + 1 (0 none), sharpness, threshold */
+	/* (terrain) its static environment cube (h3t4_terrain_cube): the cube's bitmap tag (NONE none), the strongest layer's
+	environment strength and colour, and each layer's strength over that one (the texture pass's alpha, the reflection's mask) */
+	long env_cube;
+	float env_strength, env_tint[3], env_gloss[4];
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
 	/* (h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
@@ -706,6 +710,7 @@ H3_ALIGN static struct h3t4_record *h3t4_record_new(struct shader *s, int kind, 
 	r->tint[0] = r->tint[1] = r->tint[2] = 1.0f;
 	r->add_colour[0] = r->add_colour[1] = r->add_colour[2] = 1.0f;
 	r->base_scale[0] = r->base_scale[1] = 1.0f;
+	r->env_cube = NONE;
 	snprintf(r->name, sizeof(r->name), "%s", name);
 	(void)s;
 	return r;
@@ -717,7 +722,8 @@ material's: the template's options are its blending, its environment map, then a
 albedo itself (taken as the tint too: the blend's albedo half is not split off - INFERRED). The light a surface reflects is
 not all that falls on it: against the original's pictures Sandtrap's copper plate asks 0.54 of it, Isolation's metal wall
 0.20, and one number stands for both. HALO_H3_TERRAIN_SHARE: that scale (0: none, as before) */
-H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postprocess, long template_tag, int layer, float share[3])
+H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postprocess, long template_tag, int layer, float share[3],
+	boolean area_alone)
 {
 	float scale = env_float("HALO_H3_TERRAIN_SHARE", 0.4f), coefficient[4], environment[4] = { 0.0f }, area[4] = { 0.0f };
 	float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, env_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -736,7 +742,7 @@ H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postpro
 	snprintf(name, sizeof(name), "area_specular_contribution_m_%d", layer);
 	shader_constant(build, postprocess, template_tag, name, area);
 	snprintf(name, sizeof(name), "environment_specular_contribution_m_%d", layer);
-	if (template_option(build, template_tag, 1) > 0 && shader_constant(build, postprocess, template_tag, name, environment))
+	if (!area_alone && template_option(build, template_tag, 1) > 0 && shader_constant(build, postprocess, template_tag, name, environment))
 		shader_constant(build, postprocess, template_tag, "env_tint_color", env_tint);
 	for (k = 0; k < 3; k++)
 	{
@@ -744,6 +750,109 @@ H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postpro
 
 		share[k] = v > 0.0f ? v < 4.0f ? v : 4.0f : 0.0f;
 	}
+}
+
+/* a terrain's static environment cube. A terrain whose environment choice (its template's second option) is 1 reflects
+its own environment_map cube - Sandtrap's stone and copper, cube_icecave_a_cubemap: the original's terrain draws fetch a
+cube, and its reflection is the white glare on the stone. It was folded into the layers' light as a share
+(h3t4_layer_share), which gives no glare. Now the cube is drawn by this engine's reflection pass over the surface
+(shader_environment's reflection, part_tags_write_b; the lightmap over it, as the pass's mask takes it) and the share keeps
+the area specular alone. Not on the main menu. HALO_H3_TERRAIN_ENV_CUBE: a factor on the gain below (0: the share, as before) */
+/* (the gain on the cube's light. The material gives no second strength, no exposure term and no transform for the cube
+(its entry: clamped, no transform); the cube is Y8, stored linear (curve 3), 1 at most; its light x specular coefficient x
+environment contribution (0.08 on Sandtrap's stone) x the light at the surface still leaves the glare about three times
+under the original's. A STAND-IN, fitted to the original's Sandtrap frames: it needs a spec measurement of the original's
+environment term) */
+#define H3T4_TERRAIN_CUBE_GAIN 3.0f
+H3_ALIGN static void h3t4_terrain_cube_find(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag)
+{
+	float scale[2];
+	unsigned char image[0x30];
+	long cube;
+
+	if (build->menu_level || h3_odst || template_option(build, template_tag, 1) != 1 || env_float("HALO_H3_TERRAIN_ENV_CUBE", 1.0f) <= 0.0f)
+		return;
+	cube = shader_texture(build, postprocess, template_tag, "environment_map", scale);
+	if (cube != NONE && bitmap_image_header(build, cube, image) && read16(image + 0xA) == 2)
+		r->env_cube = cube;
+}
+
+/* each layer's environment strength - specular coefficient x environment contribution, its colour the layer's specular
+tint x env_tint_color - and the strongest's: the reflection's brightness and colour, the others its mask (each layer's
+strength over the strongest's, by its alpha) */
+H3_ALIGN static void h3t4_terrain_cube_strengths(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag)
+{
+	float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, most = 0.0f, env_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int i, k, best = -1;
+
+	if (r->env_cube == NONE)
+		return;
+	shader_constant(build, postprocess, template_tag, "env_tint_color", env_tint);
+	for (i = 0; i < 4; i++)
+	{
+		float coefficient[4] = { 0.0f }, environment[4] = { 0.0f };
+		char name[64];
+
+		if (!(r->layers & (1 << i)) || template_option(build, template_tag, 2 + i) != 1)
+			continue;
+		snprintf(name, sizeof(name), "specular_coefficient_m_%d", i);
+		shader_constant(build, postprocess, template_tag, name, coefficient);
+		snprintf(name, sizeof(name), "environment_specular_contribution_m_%d", i);
+		shader_constant(build, postprocess, template_tag, name, environment);
+		strength[i] = coefficient[0] * environment[0];
+		if (!(strength[i] > 0.0f))
+			strength[i] = 0.0f;
+		if (strength[i] > most)
+			most = strength[i], best = i;
+	}
+	if (best < 0 || most < 0.001f)
+	{
+		r->env_cube = NONE;
+		for (i = 0; i < 4; i++)
+			if (r->layers & (1 << i))
+				h3t4_layer_share(build, postprocess, template_tag, i, r->layer_add[i], FALSE);
+		return;
+	}
+	{
+		float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		char name[64];
+
+		snprintf(name, sizeof(name), "specular_tint_m_%d", best);
+		shader_constant(build, postprocess, template_tag, name, tint);
+		for (k = 0; k < 3; k++)
+			r->env_tint[k] = PIN(tint[k] * env_tint[k], 0.0f, 1.0f);
+	}
+	r->env_strength = most * H3T4_TERRAIN_CUBE_GAIN * env_float("HALO_H3_TERRAIN_ENV_CUBE", 1.0f);
+	for (i = 0; i < 4; i++)
+		r->env_gloss[i] = strength[i] / most;
+	platform_log("h3 tex4: terrain %s: its static cube %s reflected, strength %.3f (layer %d), colour %.2f %.2f %.2f; layers %.2f %.2f %.2f %.2f",
+		r->name, tag_short_name(h3_cache_tag_name(build->cache, r->env_cube)), r->env_strength, best, r->env_tint[0], r->env_tint[1],
+		r->env_tint[2], r->env_gloss[0], r->env_gloss[1], r->env_gloss[2], r->env_gloss[3]);
+}
+
+/* a terrain shader given its record's cube: a reflection cube of its own strength (generated kind 9, written with the
+level's light: bitmap_terrain_cube_write), drawn at brightness 1 in the record's colour (the frame holds the light's square
+root: the colour's root) */
+H3_ALIGN static void h3t4_terrain_cube_shader(struct build *build, struct shader *s, struct h3t4_record const *r)
+{
+	char path[192];
+	long cube;
+	int k;
+
+	if (r->env_cube == NONE || !(r->env_strength > 0.0f))
+		return;
+	snprintf(path, sizeof(path), "h3\\bitmaps\\%s reflection %.4f", tag_short_name(h3_cache_tag_name(build->cache, r->env_cube)),
+		r->env_strength);
+	cube = bitmap_generated(build, path, 9);
+	if (cube == NONE)
+		return;
+	build->bitmaps[cube].h3_tag = r->env_cube;
+	build->bitmaps[cube].product_tint[0] = r->env_strength;
+	s->env_cube_plus_one = cube + 1;
+	s->env_reflection[0] = 1.0f;
+	for (k = 0; k < 3; k++)
+		s->env_reflection[1 + k] = sqrtf(r->env_tint[k]);
+	s->env_terrain = TRUE;
 }
 
 /* (shader_index, a terrain made a composite) its record: the blend map and every layer's maps */
@@ -763,6 +872,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 		if (found != NONE)
 		{
 			s->t4_record_plus_one = (short)(found + 1);
+			h3t4_terrain_cube_shader(build, s, &h3t4.records[found]);
 			return;
 		}
 	}
@@ -774,6 +884,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 	r->texture[0] = (short)blend;
 	memcpy(r->transform[0], transform, sizeof(transform));
 	r->sampler[0] = sampler;
+	h3t4_terrain_cube_find(build, r, postprocess, template_tag);
 	for (i = 0; i < 4; i++)
 	{
 		static char const *const names[4][4] =
@@ -798,11 +909,12 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 		if (r->texture[1 + 4 * i] != NONE)
 		{
 			r->layers |= (unsigned char)(1 << i);
-			h3t4_layer_share(build, postprocess, template_tag, i, r->layer_add[i]);
+			h3t4_layer_share(build, postprocess, template_tag, i, r->layer_add[i], r->env_cube != NONE);
 			if (getenv("HALO_H3_TEX4_LOG"))
 				platform_log("h3 tex4: terrain %s layer %d: share %.3f %.3f %.3f", name, i, r->layer_add[i][0], r->layer_add[i][1], r->layer_add[i][2]);
 		}
 	}
+	h3t4_terrain_cube_strengths(build, r, postprocess, template_tag);
 	/* (the template's first option 1: one layer, named by dynamic_material, is not averaged with the others but laid over
 	them where its channel of the blend map passes transition_threshold, transition_sharpness the slope of its edge -
 	Isolation's rust on its metal walls, an even brown film when averaged. The ramp's shape INFERRED from the names and
@@ -827,6 +939,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 	}
 	if (!r->layers)
 		return;
+	h3t4_terrain_cube_shader(build, s, r);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
 	pthread_mutex_lock(&h3t4.lock);
 	h3t4.record_count++;
@@ -924,7 +1037,7 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 		float share[3];
 
 		r->one_layer = TRUE;
-		h3t4_layer_share(build, postprocess, template_tag, 0, share);
+		h3t4_layer_share(build, postprocess, template_tag, 0, share, FALSE);
 		r->add = (share[0] + share[1] + share[2]) / 3.0f;
 		for (k = 0; k < 3; k++)
 			r->add_colour[k] = r->add > 0.0f ? share[k] / r->add : 1.0f;
@@ -1618,7 +1731,8 @@ static char const h3t4_texture_source[] =
 	"		vec3 l2 = layer(tex9, tex10, 2, uv, a2), l3 = layer(tex11, tex12, 3, uv, a3);\n"
 	"		albedo = w.x * l0 + w.y * l1 + w.z * l2 + w.w * l3;\n"
 	"		layers_added = w.x * a0 * h2u[35].rgb + w.y * a1 * h2u[36].rgb + w.z * a2 * h2u[37].rgb + w.w * a3 * h2u[38].rgb;\n"
-	"		alpha = h2u[33].z > 0.5 ? w.x * a0 + w.y * a1 + w.z * a2 + w.w * a3 : 1.0;\n"
+	"		alpha = h2u[33].z > 1.5 ? w.x * a0 * h2u[35].w + w.y * a1 * h2u[36].w + w.z * a2 * h2u[37].w + w.w * a3 * h2u[38].w :\n"
+	"			h2u[33].z > 0.5 ? w.x * a0 + w.y * a1 + w.z * a2 + w.w * a3 : 1.0;\n"
 	"		if (h2u[1].z > 0.5 && h2u[1].z < 1.5) { fragment_color = vec4(w.rgb, 1.0); return; }\n"
 	"		if (h2u[1].z > 1.5 && h2u[1].z < 2.5) { fragment_color = vec4(sqrt(l0), 1.0); return; }\n"
 	"	}\n"
@@ -1741,7 +1855,7 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 		u[32][0] = alpha_one ? 1.0f : 0.0f;
 		u[32][1] = add_detail ? 1.0f : 0.0f;
 	}
-	u[32][2] = r->mask_from_diffuse ? 1.0f : 0.0f;
+	u[32][2] = r->kind == _h3t4_terrain && r->env_cube != NONE ? 2.0f : r->mask_from_diffuse ? 1.0f : 0.0f;
 	u[32][3] = r->albedo_alpha;
 	u[1][0] = r->base_scale[0];
 	u[1][1] = r->base_scale[1];
@@ -1753,7 +1867,10 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 	}
 	u[2][3] = r->add;
 	for (i = 0; i < 4; i++)
+	{
 		memcpy(u[34 + i], r->layer_add[i], sizeof(r->layer_add[i]));
+		u[34 + i][3] = r->env_gloss[i];
+	}
 	memcpy(u[33], r->transition, sizeof(r->transition));
 	u[3][3] = r->add_by_alpha ? 1.0f : 0.0f;
 	for (i = 0; i < H3T4_SLOTS; i++)

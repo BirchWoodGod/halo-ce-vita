@@ -952,12 +952,21 @@ boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short
 }
 
 /* (game_engine.c, a unit about to pick a weapon up) whether the player's role picks up none */
-boolean h3_gametypes_refuses_pick_up(long unit_index)
+boolean h3_gametypes_refuses_pick_up(long unit_index, long weapon_index)
 {
 	struct unit_datum *unit;
+	short k;
 
 	if (!h3_level_direct_loaded() || !game_engine_running() || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
 		return FALSE;
+	/* (the question is asked of a weapon the unit holds too, before it is brought to the hand: the sword a zombie
+	was given is his to use. Refused, a joined machine - which has the sword from the host, not from the giving -
+	never readied it: its zombie held nothing and saw no sword) */
+	for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+	{
+		if (weapon_index != NONE && unit->unit.weapon_object_indices[k] == weapon_index)
+			return FALSE;
+	}
 	return !h3gt.giving && h3gt_traits_of(unit->unit.player_index)->sword_only;
 }
 
@@ -1027,6 +1036,14 @@ void h3_gametypes_update(void)
 			h3gt_traits_update();
 	}
 	h3gt_waypoints_update(kind);
+}
+
+/* (h3_hud.c, h3_hud_scoreboard.c, the carnage report) Infection is played on two teams - the humans and the zombies,
+which a player changes as he is infected - but scored by the player, as Halo 3's is: its score displays and its report
+list the players and name the player with the most points, not a team */
+boolean h3_gametypes_scored_by_player(void)
+{
+	return h3gt_kind() == _h3gt_infection;
 }
 
 /* (game_engine_should_end_game) a team game ends when only one team has players left. Infection is such a game on

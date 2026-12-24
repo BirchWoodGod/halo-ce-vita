@@ -116,8 +116,11 @@ enum
 	secondary action, 0x1C charging time (plasma pistol 0.8 s, laser 2.5 s),
 	0x20 charged time, 0x24 overcharged action (laser 2: discharge - it fires
 	when charged; plasma pistol 0: held), 0x28 charged illumination 1, 0x2C
-	spew time: Halo 2's trigger's order) */
-	H3W_TRIGGER_SIZE = 0x30,
+	spew time: Halo 2's trigger's order; its charging and discharging
+	effects follow, 0x30 and 0x64, and a trigger is 0x90 long - read at
+	0x30, a second trigger was garbage: the Banshee's bomb trigger and the
+	Hornet's missile trigger, both primary barrel 1, read as barrel 0) */
+	H3W_TRIGGER_SIZE = 0x90,
 	H3W_TRIGGER_SECONDARY_BARREL = 0xA,
 	H3W_TRIGGER_CHARGING_TIME = 0x1C,
 	H3W_TRIGGER_CHARGED_TIME = 0x20,
@@ -959,6 +962,20 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 				o->node = node_map[node];
 				memcpy(o->translation, c + 4, 12);
 				memcpy(o->rotation, c + 0x10, 16);
+				/* (one marker each of a region's permutations at one place - the Warthog chaingun's "primary trigger" three
+				times, its gun's undamaged, damaged and destroyed -: one kept. Written on every permutation, all three were
+				found and a vehicle gun fired a round from each, three a shot. HALO_H3_MARKER_COPIES=1: all kept) */
+				{
+					long q;
+					boolean copy = FALSE;
+
+					for (q = 0; q < m->marker_count && !copy && !(getenv("HALO_H3_MARKER_COPIES") && atoi(getenv("HALO_H3_MARKER_COPIES"))); q++)
+						copy = m->markers[q].node == o->node && !strcmp(m->markers[q].name, o->name) &&
+							!memcmp(m->markers[q].translation, o->translation, sizeof(o->translation)) &&
+							!memcmp(m->markers[q].rotation, o->rotation, sizeof(o->rotation));
+					if (copy)
+						continue;
+				}
 				m->marker_count++;
 				/* (this engine's names for the hand a biped's left hand takes,
 				as h2w_model_add gives them) */

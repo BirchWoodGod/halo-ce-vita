@@ -62,6 +62,7 @@ HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
 #include "units/units.h"
 
 #include "h3_cache.h"
+#include "h3_campaign.h"
 #include "h3_font.h"
 #include "h3_hud_parts.h"
 #include "h3_level.h"
@@ -872,6 +873,8 @@ void h3_hud_messages_draw(short local_player_index)
 	boolean dead, curved;
 	float canvas_x = 0.0f, canvas_y = 0.0f;
 
+	/* (a mission's chapter title and objective line: h3_campaign_text.c) */
+	h3_campaign_text_draw(local_player_index);
 	if (local_player_index < 0 || local_player_index >= H3HM_LOCAL_PLAYERS || !h3hm_level() || height < 16.0f)
 		return;
 	player_index = local_player_get_player_index(local_player_index);

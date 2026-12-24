@@ -821,6 +821,50 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 	return TRUE;
 }
 
+/* (h3_campaign_text.c) a mission's navigation point: a place in the level
+marked for the player. As measured: on the view the chevron alone, in the
+navpoint normal colour, its tip on the point - no icon, no words, no
+distance -, sized by its distance as the other markers; off the view the
+same chevron on the clamp ellipse, turned to point outward along the ray to
+the point. FALSE: not drawn (no Halo 3 level, the waypoints off or their
+sheet not read) */
+boolean h3_hud_waypoints_point(short local_player_index, real_point3d const *position)
+{
+	float wide = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	float high = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	float const *rgb;
+	float nx, ny, radius, distance, scale;
+	boolean in_front;
+
+	if (!h3_hud_waypoints_setting() || !h3_level_direct_loaded() || !h3_hud_parts_ready() || !position)
+		return FALSE;
+	h3w_load();
+	if (!h3w.loaded)
+		return FALSE;
+	h3w.frame++;
+	rgb = h3w_color(_navpoint_color_normal);
+	distance = h3w_distance(local_player_index, position);
+	scale = h3w_distance_scale(distance);
+	in_front = h3w_view_place(position, &nx, &ny);
+	radius = sqrtf(nx * nx + ny * ny);
+	if (in_front && radius <= H3W_CLAMP_RADIUS)
+	{
+		float chevron = h3w_sprite_high(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, scale);
+		float x = 0.5f * wide * (1.0f + nx), y = 0.5f * high * (1.0f + ny);
+
+		h3w_sprite_draw(_marker_chevron, x, y - 0.5f * chevron, scale, rgb, 1.0f);
+	}
+	else if (radius > 0.0f)
+	{
+		float ex = nx * H3W_CLAMP_RADIUS / radius, ey = ny * H3W_CLAMP_RADIUS / radius;
+		float px = ex * 0.5f * wide, py = ey * 0.5f * high;
+
+		h3w_sprite_index_draw(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, 0.5f * wide + px, 0.5f * high + py,
+			scale, atan2f(py, px) - 1.5707964f, rgb, 0.83f);
+	}
+	return TRUE;
+}
+
 /* (hud.c) whether a Halo 3 level's waypoints draw the players' markers and
 names, in place of this engine's triangles and names over their heads */
 int h3_hud_waypoints_players_drawn(void)

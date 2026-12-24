@@ -448,6 +448,12 @@ many times white is white in its middle and coloured at its edge) and whether it
 light (h3fx_light_make's: an added one's texels to H3FX_ADDED_POWER, any other's as they are; h3fx_emitter_make and h3fx_system_parts set them around their sheets) */
 static float h3fx_sheet_gain[3] = { 1.0f, 1.0f, 1.0f };
 static boolean h3fx_sheet_light;
+int h3_frame_enabled(void);
+/* (h3_effects_gather: the level's frame is the float one, its light past white, and its pass shows the particles' light
+at the frame's exposure - h3_frame.c, h3fx_added_power) */
+static boolean h3fx_float_add;
+static boolean h3fx_linear;                  /* (h3_frame_particles_linear: added ones draw their light itself) */
+int h3_frame_particles_linear(void);
 
 H2_ALIGN static void h3fx_sheet_gain_set(float const gain[3], boolean light)
 {
@@ -775,8 +781,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			{
 				if (h3fx_sheet_gain[c] != 1.0f || added_light)
 				{
-					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light) */
-					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light ? root * sqrtf(root) : root) * h3fx_sheet_gain[c] + 0.5f;
+					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light; on the float frame, the
+					root itself - h3fx_added_power) */
+					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light && !h3fx_float_add ? root * sqrtf(root) : h3fx_linear ? root * root : root) *
+						h3fx_sheet_gain[c] + 0.5f;
 
 					p[c] = (unsigned char)(lit > 255.0f ? 255.0f : lit);
 				}
@@ -1337,13 +1345,35 @@ level (0.25) L to the 0.75 within a tenth. So an added particle is drawn with th
 its part of what is left (soft_add), several draws for one past white and the rest of it baked in the sheet (each texel
 held at white).
 HALO_H3_FX_LIGHT=0: colours held at white, additive particles at their size and colour of birth, as before.
-HALO_H3_FX_LIGHT_SCALE (1): the light times this (tests) */
+HALO_H3_FX_LIGHT_SCALE (1): the light times this (tests).
+On the frame pass's float frame (h3fx_float_add) it is simpler. That frame holds light past white - a sun-lit
+surface's root goes past 1 -, and "its part of what is left to white" took light away from every such pixel: the
+assault rifle's flash over Valhalla's sunlit grass drew as a lilac blot, the grass's colour turned over, and a
+flash could never be brighter than the bake's white. There an added particle is drawn with the square root of its
+light, plainly added (its root over a black place, near it over a dark one; more draws for more light:
+h3fx_most_layers), and at the frame's exposure, not the bake's: the pass adds what the effects drew as drawn, so
+each frame an added particle's colour is times the root of the frame's exposure over the bake's
+(h3_frame_particle_scale, h2_particle_styles.c). HALO_H3_FX_FLOAT_ADD=0: as on a frame without the pass.
+Roots added over a lit surface still gave too much: sqrt(D^2 + L) is less than D + sqrt(L), so a flash's faint halo
+reached white wherever its root passed what was left to white, and the whole sprite read white at its quad's size (the
+assault rifle's flash in first person over Sandtrap's sand: white to 90-100 px, the original's light halves by 45-50;
+a frag's flash a white wall). So (h3fx_linear, h3_frame_particles_linear) an added particle draws its light itself -
+its texel's light (the root squared) times its light, at the frame's exposure -, and only additive particles mark the
+frame's alpha: where they did, the pass adds what they drew to the level's light, sqrt(s^2 + L) (d3d8_gl.c,
+h3_frame_bgfx.inl). Its falloff survives and the flash halves at 42-58 px. Steady streams' lights then add as in
+Halo 3 (h3fx_crowd_share). HALO_H3_FX_LINEAR=0: roots, as before */
 #define H3FX_ADDED_POWER 0.75f
+
+/* the power of its light an added particle is drawn with */
+H2_ALIGN static float h3fx_added_power(void)
+{
+	return h3fx_linear ? 1.0f : h3fx_float_add ? 0.5f : H3FX_ADDED_POWER;
+}
 
 /* a share of a particle's light as this frame takes it (blend: this engine's) */
 H2_ALIGN static float h3fx_light_share(float light, short blend)
 {
-	return light > 0.0f ? powf(light, blend == 3 ? H3FX_ADDED_POWER : 0.5f) : 0.0f;
+	return light > 0.0f ? powf(light, blend == 3 ? h3fx_added_power() : 0.5f) : 0.0f;
 }
 
 struct h3fx_light
@@ -1381,6 +1411,12 @@ H2_ALIGN static void h3fx_bounds(struct h2fx_function const *f, float none, floa
 
 enum { H3FX_MOST_LAYERS = 4 };
 
+/* the most draws a particle's light is drawn in (each at most white): on the float frame, its light itself, more */
+H2_ALIGN static long h3fx_most_layers(void)
+{
+	return h3fx_float_add ? 2 * H3FX_MOST_LAYERS : H3FX_MOST_LAYERS;
+}
+
 /* the most light (red, green, blue: linear, 1 white) a particle of this blend adds, unlit when it is not lit by the level */
 H2_ALIGN static void h3fx_light_make(float const most[3], short blend, boolean unlit, struct h3fx_light *light)
 {
@@ -1402,7 +1438,7 @@ H2_ALIGN static void h3fx_light_make(float const most[3], short blend, boolean u
 			peak = root[i];
 	}
 	if (blend == 3 && peak > 1.0f)
-		light->layers = peak >= (float)H3FX_MOST_LAYERS ? H3FX_MOST_LAYERS : (long)ceilf(peak);
+		light->layers = peak >= (float)h3fx_most_layers() ? h3fx_most_layers() : (long)ceilf(peak);
 	for (i = 0; i < 3; i++)
 	{
 		root[i] /= (float)light->layers;
@@ -1437,7 +1473,7 @@ H2_ALIGN static float h3fx_function_middle(struct h3fxt_function const *read, fl
 at once, spread over where they are born and drift to. steady: a stream of them, a loop's or one longer than their lives -
 the grav lift's flame, the regenerator's haze -, there to be looked at: as much light as they add to in Halo 3 (the root of
 n lights, not n roots). A burst's keep more of theirs */
-H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean steady)
+H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean steady, float thin)
 {
 	float life = h3fx_function_middle(&e->life, 1.0f), size = h3fx_function_middle(&e->size, 1.0f), over;
 	float alive = h3fx_function_middle(&e->start, 0.0f) + h3fx_function_middle(&e->rate, 0.0f) * life;
@@ -1445,9 +1481,24 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean st
 
 	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
 		return 1.0f;
+	/* (thin, one drawn along its direction - a ray, a spark -: its width a share of its length. Rays fanned out from one
+	place lie over one another only where they start: what they cover over one another is their width against the
+	fan's spread at their middle, not their length. The spike grenade's 15 light spikes, 0.6 long and an eighth of that
+	wide in a 15 degree cone, were dimmed to 0.41 as if they lay one on another; the original's rays are each bright.
+	HALO_H3_FX_CROWD_THIN=0: by their length, as before) */
+	if (thin > 0.0f && thin < 1.0f && h3fx_knob("HALO_H3_FX_CROWD_THIN"))
+	{
+		float cone = h3fx_function_middle(&e->angle, 0.0f) * 3.14159265f / 180.0f;
+		float fan = size * sinf(cone < 3.14159265f ? cone : 3.14159265f) + h3fx_function_middle(&e->radius, 0.0f);
+
+		spread = size * thin + (fan > spread - size ? fan : spread - size);
+		size *= thin;
+	}
 	/* (a stream one way is a line of them, not a disc) */
 	over = alive * (size / spread) * (steady && h3fx_function_middle(&e->angle, 0.0f) < 20.0f ? 1.0f : size / spread);
-	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / H3FX_ADDED_POWER : -1.0f / 3.0f) : 1.0f;
+	if (h3fx_linear && steady)
+		return 1.0f;
+	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / h3fx_added_power() : -1.0f / 3.0f) : 1.0f;
 }
 
 /* whether a particle system's location (of its effect's) is the one named */
@@ -1693,21 +1744,48 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		/* (the bubble shield's two spheres: the hexagons drawn at an eighth of their light - Halo 3 dims both by their
 		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares.
+		On the float frame (h3fx_float_add: roots added at the frame's exposure) 0.35 and 0.04: inside the dome over the
+		dark ground the old blend's 2.7 and 0.12 - the fill at the original's strength - added 0.033 0.026 0.011 (linear);
+		the float frame's 2.7 and 0.12 added 0.110 0.126 0.060, 1.0 0.062 0.058 0.029, 1.0 with the hexagons at 0.04
+		0.054 0.051 0.025 (each about its share to the 0.58). With added particles drawn as their light (h3fx_linear) the
+		fill 1.0: 0.35 added 0.014 0.011 0.004, 2.7 (hexagons 0.12) 0.084 0.089 0.036, 1.1 0.035 0.030 0.012.
 		The fill at 2.7: at 1 the light it adds over a dark background, seen face on from outside, was 0.024 0.021 0.009
 		where the original adds 0.055 0.044 0.019 at the same exposure, and the dome read green; at 2.5 it measured
 		0.049 0.039 0.016) */
 		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 2.7f;
+			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : h3fx_linear ? 1.0f : h3fx_float_add ? 0.35f : 2.7f;
 		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.12f;
+			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : h3fx_float_add ? 0.04f : 0.12f;
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
 		over. n of them over a place want each its light over the cube root of n. HALO_H3_FX_CROWD=0: as before) */
 		else if (pmdf == NONE && m->blend == 3 && h3fx_knob("HALO_H3_FX_CROWD"))
 		{
 			boolean loops = e->loop_start != NONE && event_index >= e->loop_start;
 
+			float thin = 0.0f;
+
+			/* (one drawn along its direction: its base map's first image's width over its length - an upright one, authored
+			standing, is as long as it is high) */
+			if (read_particle.billboard == 2)
+			{
+				long bm = h3fx_parameter_bitmap(p.address, "base_map"), count = 0;
+				unsigned long images = 0;
+				struct h3_cache_tag bt;
+
+				if (bm != NONE && h3_cache_tag_get(cache, bm, &bt) && bt.address &&
+					h3_cache_block(cache, bt.address + H3FXT_BITM_IMAGES, H3FXT_BITM_IMAGE_SIZE, &count, &images) && count > 0)
+				{
+					float w = (float)h3_cache_read16(cache, images + 4), h = (float)h3_cache_read16(cache, images + 6);
+
+					if (w > 0.0f && h > 0.0f)
+						thin = (read_particle.appearance & (1UL << 5)) ? w / h : h / w;
+				}
+			}
 			crowd = h3fx_crowd_share(&read_emitter, h3fx_knob("HALO_H3_FX_STEADY") && !h3fx_contrails_ribbons &&
-				h3fx_function_middle(&read_emitter.start, 0.0f) < 1.0f && (loops || event_duration > 2.0f * h3fx_function_middle(&read_emitter.life, 1.0f)));
+				h3fx_function_middle(&read_emitter.start, 0.0f) < 1.0f && (loops || event_duration > 2.0f * h3fx_function_middle(&read_emitter.life, 1.0f)),
+				thin);
+			if (h3fx.debug && thin > 0.0f)
+				platform_log("h3 effects: crowd share of %s: %.2f (thin %.3f)", m->name, crowd, thin);
 		}
 		for (c = 0; c < 3; c++)
 			most[c] *= crowd;
@@ -2092,7 +2170,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		long s;
 
 		m->layers = light.layers;
-		m->soft_add = m->blend == 3;
+		m->soft_add = m->blend == 3 && !h3fx_float_add;
 		m->style.flags |= H2_PARTICLE_STYLE_GROWS;
 		for (i = 0; i < 3; i++)
 		{
@@ -2106,6 +2184,16 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 				m->style.alpha[s] = h3fx_light_share(m->style.alpha[s], 3);
 			m->tint[0][0] = m->tint[1][0] = 1.0f;
+			/* (its alpha over its life folded into its colour's: this engine's additive blend adds the colour alone,
+			the alpha is lost - as h3_gren1's flash fold says for a particle not made by its light. A muzzle flash, whose
+			alpha falls from 1 to 0 as it grows from half its size to all of it, stayed at its brightest all its life
+			and died at its largest: the assault rifle's round flash a white disc. HALO_H3_FX_ADDED_FADE=0: as before) */
+			if (h3fx_knob("HALO_H3_FX_ADDED_FADE") && !m->made_mesh)
+			{
+				for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+					for (i = 0; i < 3; i++)
+						m->style.color[s][i] *= m->style.alpha[s];
+			}
 		}
 	}
 
@@ -2163,10 +2251,26 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	m->flags = 1UL << 9;
 	if ((appearance & (1UL << 3)) || (lighting > 0 && !getenv("HALO_H3_FX_UNLIT")))
 		m->flags = 0;
-	if (appearance & (1UL << 0))
-		m->flags |= 1UL << 10;
-	if (appearance & (1UL << 1))
-		m->flags |= 1UL << 11;
+	/* (its random mirrorings, u and v - appearance bits 0 and 1. One drawn along its direction is never mirrored along
+	it: this engine mirrors a sprite's corners about its registration point, so a light spike - its bright end at its
+	place, its length out along its direction - mirrored along its length pointed the other way, half the spike
+	grenade's rays into the floor where the original's all rise. Its mirroring across its length is kept: an upright
+	one's (authored standing, turned a quarter here) u across it is this engine's v. HALO_H3_FX_MIRROR_ALONG=1: mirrored
+	along it too, as before) */
+	if (m->orientation == 1 && !(getenv("HALO_H3_FX_MIRROR_ALONG") && atoi(getenv("HALO_H3_FX_MIRROR_ALONG"))))
+	{
+		boolean upright = h3fx_knob("HALO_H3_FX_UPRIGHT") && (appearance & (1UL << 5)) != 0;
+
+		if (appearance & (1UL << (upright ? 0 : 1)))
+			m->flags |= 1UL << 11;
+	}
+	else
+	{
+		if (appearance & (1UL << 0))
+			m->flags |= 1UL << 10;
+		if (appearance & (1UL << 1))
+			m->flags |= 1UL << 11;
+	}
 	if (m->random_frame)
 		m->flags |= 1UL << 2;
 	/* its movement: debris falls and bounces (the kit's point physics),
@@ -2216,6 +2320,16 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		if (m->camera_mode < 0 || m->camera_mode > 3)
 			m->camera_mode = 0;
 		m->attached = coordinates == 1;
+	}
+	/* (its motion blur: one drawn along its direction - billboard 2, a spark - is drawn out by its flight in a frame times
+	its motion blur translation scale (prt3 0x30; 1 in every particle of the maps seen), as it is drawn
+	(h3_particle_motion_set): Halo 3's sparks are streaks - the frag grenade's long sparks rays round its flash. Drawn at
+	their size alone they were specks. HALO_H3_FX_MOTION_BLUR=0: not) */
+	if (m->orientation == 1 && pmdf == NONE && !m->made_mesh && h3fx_knob("HALO_H3_FX_MOTION_BLUR"))
+	{
+		float translation = h3_cache_readf(cache, p.address + 0x30);
+
+		m->style.motion_blur = translation > 0.0f && translation < 10.0f ? translation : 0.0f;
 	}
 	m->style.flags |= H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR;
 	if (h3fx_light_on())
@@ -2384,6 +2498,8 @@ bitmap index 4, rotation offset 0x18, axis offset 0x1C, radius bounds 0x28,
 brightness bounds 0x30, colour 0x88). The sheet its bitmap, drawn additive
 (Halo 3's flares add); its curves (radius, scale, brightness by an external
 input) are not read: each reflection at its bounds' upper. */
+H2_ALIGN static float h3fx_lens_function_upper(unsigned long property);
+
 H2_ALIGN static short h3fx_lens_for(long tag)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -2448,6 +2564,12 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 		o->rotation = h3_cache_readf(cache, q + 0x18);
 		o->radius[0] = o->radius[1] = h3_cache_readf(cache, q + 0x2C);
 		o->brightness[0] = o->brightness[1] = h2fx_clamp01(h3_cache_readf(cache, q + 0x34));
+		/* (MCC's maps: the two as functions - h3fx_lens_function_upper. HALO_H3_FX_LENS_MCC=0: none kept there, as before) */
+		if (!(o->radius[1] > 0.0f) && !(o->brightness[1] > 0.0f) && h3fx_knob("HALO_H3_FX_LENS_MCC"))
+		{
+			o->radius[0] = o->radius[1] = h3fx_lens_function_upper(q + 0x34);
+			o->brightness[0] = o->brightness[1] = h2fx_clamp01(h3fx_lens_function_upper(q + 0x70));
+		}
 		for (k = 0; k < 3; k++)
 			o->color[k] = h2fx_clamp01(h3_cache_readf(cache, q + 0x88 + 4 * (unsigned long)k));
 		if (!(o->radius[1] > 0.0f) || o->radius[1] > 100.0f || !(o->brightness[1] > 0.0f))
@@ -2464,6 +2586,34 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 		return NONE;
 	h3fx.lenses_made++;
 	return (short)h2fx.lens_count++;
+}
+
+/* a lens flare reflection's ranged value, in MCC's maps: there a reflection's radius and brightness are functions
+(properties at 0x34 and 0x70: an input and range byte, then the function's data - its type and flags, its two ends as
+floats at 4 and 8) where the 360's maps, as this cache translates them, hold the two ends themselves (0x28, 0x30).
+Their data is longer than the effects' function reader takes (872 bytes), so only its ends are read: the upper, as the
+360's is used. 0 when it has none */
+H2_ALIGN static float h3fx_lens_function_upper(unsigned long property)
+{
+	unsigned long size = 0, at = 0;
+	float ends[2];
+
+	if (!h3_cache_data(h3fx.cache, property + 4, &size, &at) || size < 12 || !h3_cache_read(h3fx.cache, at + 4, 8, ends))
+		return 0.0f;
+	if (h3_cache_is_x360(h3fx.cache))
+	{
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			unsigned char *b = (unsigned char *)&ends[k], t;
+
+			t = b[0], b[0] = b[3], b[3] = t;
+			t = b[1], b[1] = b[2], b[2] = t;
+		}
+	}
+	ends[0] = ends[0] > ends[1] ? ends[0] : ends[1];
+	return ends[0] > 0.0f && ends[0] < 1000.0f ? ends[0] : 0.0f;
 }
 
 /* a Halo 3 lens flare made a light of it alone (h2fx.lights', NONE): its
@@ -3087,7 +3237,7 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	m->sheet = sheet;
 	m->blend = h3fx_blend(blend);
 	m->layers = h3fx_light_on() ? light->layers : 1;
-	m->soft_add = h3fx_light_on() && m->blend == 3;
+	m->soft_add = h3fx_light_on() && m->blend == 3 && !h3fx_float_add;
 	m->first_sequence = 0;
 	m->sequence_count = 1;
 	m->flags = 1UL << 9;
@@ -3427,9 +3577,10 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				if (length > 0.0f && h3fx_light_on() && h3fx_blend(h3fx_system_blend(v + 4)) == 3 && h3fx_knob("HALO_H3_FX_VOLUME_PROFILES"))
 				{
 					enum { PROFILES = 8 };
-					float thick[PROFILES], shares[PROFILES][3], fill = length / thickness, offset;
+					float thick[PROFILES], shares[PROFILES][3], fill = length / thickness, offset, spacing, thickest = 0.0f;
 					struct h2fx_function f;
 					long profiles = (long)(2.0f * fill + 0.5f), p, s, i, drawn = 0;
+					boolean strung;
 
 					profiles = profiles < 3 ? 3 : profiles > PROFILES ? PROFILES : profiles;
 					/* (closer than a thickness: the light of that many) */
@@ -3437,9 +3588,26 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					h3fx_property_read(v + 0x6C, &f);
 					offset = f.present ? h2fx_scalar(&f, 0.5f, 0.5f, 0.0f) : 0.0f;
 					h3fx_volume_profiles(v, &light, profiles, thick, shares);
-					sheet = h3fx_system_sheet(build, v + 4, 0, 0.0f, &blend);
+					for (p = 0; p < profiles; p++)
+						thickest = thick[p] > thickest ? thick[p] : thickest;
+					/* (a volume many times longer than it is thick - the spike grenade's fragments' streaks, 0.5 long and
+					0.01 thick - has its profiles far further apart than their size: drawn as round glows they were a row of
+					dots. Halo 3 draws a volume's profiles close enough to make one streak, so each stretch of it is drawn
+					here as one strip along the volume, as a beam's piece is: as thick as its thickest profile and as bright
+					as its brightest, its ends fading as the glow's do. HALO_H3_FX_VOLUME_STRIPS=0: round glows, as before) */
+					spacing = length / (float)profiles;
+					strung = thickest > 0.0f && spacing > 2.0f * thickest && h3fx_knob("HALO_H3_FX_VOLUME_STRIPS");
+					sheet = h3fx_system_sheet(build, v + 4, 0, strung ? (thickest / length < 1.0f ? thickest / length : 1.0f) : 0.0f, &blend);
 					h3fx_sheet_gain_set(NULL, FALSE);
-					for (p = 0; p < profiles && sheet != NONE; p++)
+					/* (strung: one strip the whole length, in its brightest profile's light) */
+					if (strung)
+					{
+						for (p = 1; p < profiles; p++)
+							for (i = 0; i < 3; i++)
+								shares[0][i] = shares[p][i] > shares[0][i] ? shares[p][i] : shares[0][i];
+						thick[0] = thickest;
+					}
+					for (p = 0; p < (strung ? 1 : profiles) && sheet != NONE; p++)
 					{
 						if (!(thick[p] > 0.0f) || !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f))
 							continue;
@@ -3450,6 +3618,15 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						m->offset[0] = offset + ((float)p + 0.5f) * length / (float)profiles;
 						m->spins = TRUE;
 						m->attached = TRUE;
+						if (strung)
+						{
+							/* (the whole of it, along its location's forward) */
+							m->orientation = 1;
+							m->velocity[0] = m->velocity[1] = 0.001f;
+							m->radius[0] = m->radius[1] = 0.5f * length;
+							m->offset[0] = offset + 0.5f * length;
+							m->spins = FALSE;
+						}
 						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 							for (i = 0; i < 3; i++)
 								m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[p][i] * fill);
@@ -3457,9 +3634,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						drawn++;
 					}
 					if (h3fx.debug)
-						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles, %ld "
+						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles%s, %ld "
 							"layers, fill %.2f, life %.2f", h3_cache_tag_name(cache, tag), n, length, offset, thick[0], thick[profiles - 1], drawn,
-							profiles, light.layers, fill, held);
+							profiles, strung ? " as strips" : "", light.layers, fill, held);
 					if (drawn > 0)
 					{
 						h3fx.volumes_made++;
@@ -4737,7 +4914,7 @@ H2_ALIGN static void h3fx_vehicle_guns(struct build *build)
 		unsigned long barrels, effects;
 		char name[128];
 
-		if (!k->gun || h3v_made[g].weapon == NONE || !h3_cache_tag_get(cache, h3v_made[g].weapon, &t) ||
+		if ((!k->gun && !h3v_made[g].own_gun) || h3v_made[g].weapon == NONE || !h3_cache_tag_get(cache, h3v_made[g].weapon, &t) ||
 			!h3_cache_block(cache, t.address + H3W_WEAP_BARRELS_H3, H3W_BARREL_SIZE, &barrel_count, &barrels) || barrel_count < 1)
 			continue;
 		if (h3_cache_block(cache, barrels + H3W_FIRING_EFFECTS, H3W_FIRING_EFFECT_SIZE, &effect_count, &effects) && effect_count > 0)
@@ -5561,8 +5738,8 @@ H2_ALIGN static short h3fx_ball_sheet(struct build *build, long method, long *la
 	*layers = (long)ceilf(h3fx_light_share(most, 3));
 	if (*layers < 1)
 		*layers = 1;
-	if (*layers > H3FX_MOST_LAYERS)
-		*layers = H3FX_MOST_LAYERS;
+	if (*layers > h3fx_most_layers())
+		*layers = h3fx_most_layers();
 	for (i = 0; i < (long)(w * h); i++)
 	{
 		for (j = 0; j < 3; j++)
@@ -5666,7 +5843,7 @@ H2_ALIGN static short h3fx_ball_effect(struct build *build, long method)
 	m->environment = m->disposition = m->camera_mode = 0;
 	m->sequence_count = H3FX_BALL_FRAMES;
 	m->layers = layers;
-	m->soft_add = TRUE;
+	m->soft_add = !h3fx_float_add;
 	m->radius[0] = m->radius[1] = radius * 1.03f;
 	/* (two at a time, the one's rise the other's fall: their light steady) */
 	for (i = 0; i < H2_PARTICLE_STYLE_SAMPLES; i++)
@@ -6103,6 +6280,9 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;
 	h3fx.cache = cache;
+	h2fx_halo3 = TRUE;
+	h3fx_float_add = h3_frame_enabled() && h3fx_knob("HALO_H3_FX_FLOAT_ADD");
+	h3fx_linear = h3fx_float_add && h3_frame_particles_linear();
 	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));

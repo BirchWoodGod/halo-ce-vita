@@ -88,6 +88,8 @@ static const char bg_h3f_light_source[] =
 	"#define a_mie_theta(a) h3f[28 + a]\n"
 	"#define a_heights(a) h3f[30 + a]\n"   /* sea level, rayleigh height, mie height, g */
 	"#define a_distances(a) h3f[32 + a]\n" /* distance bias, maximum thickness */
+	"#define effects_bloom_all h3f[34].x\n" /* 1: everything drawn after the effects' mark blooms past white */
+	"#define particles_linear h3f[34].y\n" /* 1: a Halo 3 level's added particles drew their light, not its root */
 	"layout(location = 0) out vec4 fragment_color;\n"
 	"void scatter(int a, vec3 view, vec3 scene, out vec3 extinction, out vec3 inscatter)\n"
 	"{\n"
@@ -229,9 +231,17 @@ static const char bg_h3f_light_source[] =
 	light goes into the bloom's source: this target's alpha, the bloom
 	colour's multiplier) */
 	"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
-	"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
-	"		vec3 u = max(s + effects, vec3(0.0));\n"
+	/* (where particles were drawn, what they added is their light: added to the level's - d3d8_gl.c) */
+	"		float rise = texelFetch(tex0, pixel, 0).a - texelFetch(tex2, pixel, 0).a;\n"
+	"		vec3 lit = particles_linear > 0.5 && rise > 0.002 ? max(effects, vec3(0.0)) : vec3(0.0);\n"
+	"		vec3 sp = sqrt(s * s + lit);\n"
+	"		effects -= lit;\n"
+	"		vec3 t = clamp(sp + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+	"		vec3 u = max(sp + effects, vec3(0.0));\n"
 	"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
+	/* (only where a Halo 3 level's particles were drawn - the alpha they added -, not on a level's own added surface) */
+	"		if (effects_bloom_all < 0.5)\n"
+	"			extra *= clamp(rise, 0.0, 1.0);\n"
 	"		c = t * t;\n"
 	"		bloom_more = clamp(1.0 + effects_bloom * dot(extra, vec3(0.299, 0.587, 0.114)) / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.01), 1.0, 64.0);\n"
 	"	}\n"
@@ -819,6 +829,8 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 		values[32 + index][0] = atmosphere->distance_bias;
 		values[32 + index][1] = atmosphere->maximum_thickness > 0.0f ? atmosphere->maximum_thickness : 100000.0f;
 	}
+	values[34][0] = parameters->effects_bloom_all ? 1.0f : 0.0f;
+	values[34][1] = parameters->particles_linear ? 1.0f : 0.0f;
 	bg_h3f_view(bg_h3f.light_framebuffer, width, height);
 	bgfx_set_texture(0, bg.samplers[0], back_buffer->texture, nearest);
 	bgfx_set_texture(1, bg.samplers[1], depth->texture, nearest);

@@ -64,6 +64,8 @@ this file's SSE moves want 16: every function realigns its own) */
 enum
 {
 	H2_CACHE_MAXIMUM_BSPS = 32,
+	/* (MCC's: the tag words read as the Xbox map has them, h2_cache_value_set) */
+	H2_CACHE_MAXIMUM_VALUES = 64,
 	H2_HEADER_SIGNATURE = 0x68656164, /* 'head' */
 	H2_FOOTER_SIGNATURE = 0x666f6f74, /* 'foot' */
 	H2_TAGS_SIGNATURE = 0x74616773,   /* 'tags' */
@@ -159,6 +161,14 @@ struct h2_cache
 	long overlay_page_count, overlay_page_capacity;
 	unsigned long overlay_used;     /* (in the last page) */
 	unsigned long *overlay_tag_address, *overlay_tag_size;
+	/* (MCC's) words of its own tags read as the Xbox's map has them
+	(h2_xbox_values_apply, h2_xbox_tags.c): each one's address and bits,
+	written over the inflated bytes whenever h2_cache_at gives them, so a
+	piece inflated again has them too; set as the map is opened, before
+	any reader has it, and a view's copied from its base's */
+	struct h2_cache_value { unsigned long address, bits; } values[H2_CACHE_MAXIMUM_VALUES];
+	long value_count;
+	unsigned long value_low, value_high;
 	unsigned char *whole;
 	unsigned long whole_size;
 	struct h2_cache *shared[H2_RESOURCE_FILES];
@@ -1351,6 +1361,9 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 		(void)path;
 		cache->textures = textures_dat_open(cache->directory);
 	}
+	/* (HALO_H2_GAMEPLAY=disc: the Xbox disc's gameplay values where MCC's
+	tags have the title update's: h2_xbox_tags.c) */
+	h2_xbox_values_apply(cache);
 
 	return TRUE;
 }
@@ -1523,6 +1536,9 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 	makers read: h2_xbox_tags.c) */
 	if (!getenv("HALO_H2_XBOX_TRANSLATE") || atoi(getenv("HALO_H2_XBOX_TRANSLATE")) != 0)
 		h2_xbox_tags_translate(cache);
+	/* (a multiplayer map's tags as the Xbox's last title update set them:
+	h2_xbox_tags.c) */
+	h2_xbox_values_apply(cache);
 
 	return cache;
 
@@ -1658,6 +1674,10 @@ H2_ALIGN struct h2_cache *h2_cache_open_view(
 	view->index_offset = base->index_offset;
 	view->tag_data_size = base->tag_data_size;
 	view->tag_data_address = base->tag_data_address;
+	memcpy(view->values, base->values, sizeof(view->values));
+	view->value_count = base->value_count;
+	view->value_low = base->value_low;
+	view->value_high = base->value_high;
 	view->names = malloc(base->names_size + 1);
 	view->names_size = base->names_size;
 	view->name_offsets = malloc((base->tag_count ? base->tag_count : 1) * sizeof(unsigned long));
@@ -1936,6 +1956,66 @@ H2_ALIGN boolean h2_cache_tag_get(
 	return TRUE;
 }
 
+H2_ALIGN unsigned long h2_cache_tag_own_address(
+	struct h2_cache const *cache,
+	long index)
+{
+	unsigned char const *entry;
+
+	if (!cache || index < 0 || index >= cache->tag_count)
+		return 0;
+	/* (the Xbox's: every tag is the map's own; a translated one at its
+	overlay copy, where the makers read it - h2_cache_tag_get) */
+	if (!cache->mcc)
+	{
+		struct h2_cache_tag tag;
+
+		return h2_cache_tag_get(cache, index, &tag) ? tag.address : 0;
+	}
+	entry = mcc_bytes((struct h2_cache *)cache, cache->index_offset + (cache->tags_address - H2_CACHE_BASE_ADDRESS) + 16 * index, 16);
+	return entry ? read_le32(entry + 8) : 0;
+}
+
+H2_ALIGN boolean h2_cache_value_set(
+	struct h2_cache *cache,
+	unsigned long address,
+	unsigned long bits)
+{
+	long i;
+
+	/* (the Xbox's tag data is read whole into memory as the map is opened,
+	and never again: the word written into it) */
+	if (cache && !cache->mcc)
+	{
+		unsigned char *p = (unsigned char *)h2_cache_at(cache, address, 4);
+
+		if (!p)
+			return FALSE;
+		p[0] = (unsigned char)bits;
+		p[1] = (unsigned char)(bits >> 8);
+		p[2] = (unsigned char)(bits >> 16);
+		p[3] = (unsigned char)(bits >> 24);
+		return TRUE;
+	}
+	if (!cache || !h2_cache_at(cache, address, 4))
+		return FALSE;
+	for (i = 0; i < cache->value_count && cache->values[i].address != address; i++)
+		;
+	if (i == cache->value_count)
+	{
+		if (cache->value_count >= H2_CACHE_MAXIMUM_VALUES)
+			return FALSE;
+		cache->value_count++;
+	}
+	cache->values[i].address = address;
+	cache->values[i].bits = bits;
+	if (cache->value_count == 1 || address < cache->value_low)
+		cache->value_low = address;
+	if (cache->value_count == 1 || address + 4 > cache->value_high)
+		cache->value_high = address + 4;
+	return TRUE;
+}
+
 H2_ALIGN char const *h2_cache_tag_name(
 	struct h2_cache const *cache,
 	long index)
@@ -1963,6 +2043,32 @@ H2_ALIGN long h2_cache_scenario_tag(
 	struct h2_cache const *cache)
 {
 	return h2_cache_tag_from_handle(cache, cache->scenario_handle);
+}
+
+/* (MCC's) the Xbox's words (h2_cache_value_set) within address..+size
+written over p, the bytes h2_cache_at gives for them */
+H2_ALIGN static void cache_values_write(
+	struct h2_cache const *cache,
+	unsigned long address,
+	unsigned long size,
+	unsigned char *p)
+{
+	long i;
+
+	for (i = 0; i < cache->value_count; i++)
+	{
+		struct h2_cache_value const *v = &cache->values[i];
+
+		if (v->address >= address && v->address - address <= size && size - (v->address - address) >= 4)
+		{
+			unsigned char *at = p + (v->address - address);
+
+			at[0] = (unsigned char)v->bits;
+			at[1] = (unsigned char)(v->bits >> 8);
+			at[2] = (unsigned char)(v->bits >> 16);
+			at[3] = (unsigned char)(v->bits >> 24);
+		}
+	}
 }
 
 H2_ALIGN void const *h2_cache_at(
@@ -1996,6 +2102,8 @@ inflated as they are first wanted) */
 	{
 		void const *p = mcc_bytes((struct h2_cache *)cache, address - cache->tag_data_address, size);
 
+		if (p && cache->value_count && address < cache->value_high && address + size > cache->value_low)
+			cache_values_write(cache, address, size, (unsigned char *)p);
 		if (p)
 			return p;
 	}

@@ -4528,9 +4528,11 @@ variants carry Halo CE's (a Slayer player back at once, a Team Slayer player
 after 10 s, a King player after 5, King's hill never moved). The values are the defaults of Halo 3's
 built-in variants: Slayer 25 kills and 5 s, Team Slayer 50 and 5 s, Oddball 5 s
 (Team Oddball 10), Multi Flag and Assault 10 s, King of the Hill 3 s and a hill that moves; a
-suicide adds 10 s in all of them. A variant that is not one of the stock ones (a saved
-game type, a game mode's) is left as it is, and so is a score to win the lobby
-has set. King's and Oddball's scores to win are left alone: they count in
+suicide adds 10 s in all of them. A stock type is known by its game engine, teams and
+settings, not by its name: a dedicated server's game type file that starts from one and
+only names it or sets its score limit plays Halo 3's too, and a wait the file sets itself
+stays. A variant with other settings (a saved game type's weapons, say) or a game mode's is
+left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win are left alone: they count in
 seconds from Halo 3's lobby and in this engine's minutes otherwise. */
 void h3_gameplay_variant_defaults(struct game_variant *variant)
 {
@@ -4559,28 +4561,49 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 
 	if (!variant || !h3_level_direct_loaded())
 		return;
+	/* (a game mode's variant - Headhunter is King's under another name - is left as it is) */
+	if (__extension__ ({ long game_mode_active(void); game_mode_active(); }))
+		return;
 	for (k = 0; k < (long)NUMBEROF(stock); k++)
 	{
 		struct game_variant built;
-		long stock_score;
+		long stock_score, stock_respawn, stock_suicide;
+		boolean king = stock[k].build == build_game_variant_king;
 
 		stock[k].build(&built);
 		stock_score = built.universal_variant.score_to_win;
-		/* (whatever vehicles it places, and the score to win as the lobby set it) */
+		stock_respawn = built.universal_variant.respawn_time;
+		stock_suicide = built.universal_variant.suicide_penalty;
+		/* (the stock type is known by its type and settings: its game engine, teams and everything else it sets -
+		whatever it is called, whatever vehicles it places, and whatever it has for the values given here: the score
+		to win as the lobby or a game type file set it, the two waits, King's moving hill. A dedicated server's game
+		type file that starts from a stock type and gives it a name or a score limit is still that type; under
+		another name it used to be left with Halo CE's waits and a hill that never moves) */
+		csmemcpy(built.human_readable_game_description, variant->human_readable_game_description,
+			sizeof(built.human_readable_game_description));
 		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
 		built.universal_variant.score_to_win = variant->universal_variant.score_to_win;
+		built.universal_variant.respawn_time = variant->universal_variant.respawn_time;
+		built.universal_variant.suicide_penalty = variant->universal_variant.suicide_penalty;
+		if (king)
+			built.game_engine_variant.king.moving_hill = variant->game_engine_variant.king.moving_hill;
 		if (memcmp(variant, &built, sizeof(built)))
 			continue;
 		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
 		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
 			variant->universal_variant.score_to_win = stock[k].score_to_win;
-		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
-		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (a wait that is not the stock type's own was set on purpose - a game type file's - and stays) */
+		if (variant->universal_variant.respawn_time == stock_respawn)
+			variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
+		if (variant->universal_variant.suicide_penalty == stock_suicide)
+			variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
 		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
-		if (stock[k].build == build_game_variant_king)
+		if (king)
 			variant->game_engine_variant.king.moving_hill = TRUE;
 		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
-			stock[k].name, (long)variant->universal_variant.score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+			stock[k].name, (long)variant->universal_variant.score_to_win,
+			(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
+			(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND));
 		return;
 	}
 }

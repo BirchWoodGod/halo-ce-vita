@@ -37,6 +37,10 @@ halo_linux_fopen translation, port/linux/include/stdio.h) */
 #include <strings.h>
 #include <sys/stat.h>
 
+/* (the host's fopen: h2_port.h's keeps the units' files in memory, and the
+platform layer's writes only under the save root) */
+#undef fopen
+
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 

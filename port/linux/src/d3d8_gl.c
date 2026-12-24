@@ -10648,6 +10648,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform float effects_bloom;\n"     /* (the effects' bloom scale) */
 		"uniform sampler2D particles;\n"     /* (the frame after the particles and contrails) */
 		"uniform int has_particles;\n"
+		"uniform float effects_bloom_all;\n"
+		"uniform float particles_linear;\n" /* (1: a Halo 3 level's particles add their light, not its root - h3_frame.h) */ /* (1: everything drawn after the effects' mark blooms past white) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10778,15 +10780,27 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	if (has_before != 0)\n"
 		"	{\n"
 		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
-		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+		/* (where a Halo 3 level's particles were drawn - the alpha they added - what was added is their light, not a
+		root's: h3_effects.inc draws them so on this frame. Added to the level's light it keeps a flash's falloff -
+		as roots over a lit surface a faint halo came out many times its light, the whole sprite white) */
+		"		float rise = texelFetch(frame, ivec2(gl_FragCoord.xy), 0).a - texelFetch(before, ivec2(gl_FragCoord.xy), 0).a;\n"
+		"		vec3 lit = particles_linear > 0.5 && rise > 0.002 ? max(effects, vec3(0.0)) : vec3(0.0);\n"
+		"		vec3 sp = sqrt(s * s + lit);\n"
+		"		effects -= lit;\n"
+		"		vec3 t = clamp(sp + effects, vec3(0.0), max(s, vec3(1.0)));\n"
 		/* (as on the 360, effects reach the bloom with no gain - their UNCLIPPED colour goes into the
 		bloom source through the same threshold as everything else. The picture holds them at white (t); the bloom's
 		source takes (s + effects) squared: this target's alpha, the bloom colour's multiplier, held to 1..64 with a
 		floor under a dark pixel's light (without it, a flash later covered by dark smoke made an infinity).
 		effects_bloom (h3_frame.c, 1) scales the unclipped excess; has_particles (HALO_H3_EFFECTS_BLOOM_PARTICLES=1,
 		a test) the older rule: what the particles added, times effects_bloom more) */
-		"		vec3 u = max(s + effects, vec3(0.0));\n"
+		"		vec3 u = max(sp + effects, vec3(0.0));\n"
 		"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
+		/* (only where a Halo 3 level's particles were drawn - the alpha they added to the frame's -, not on a level's own
+		added surface among the effects: Construct's lift beam bloomed three times over, a white column.
+		effects_bloom_all (HALO_H3_EFFECTS_BLOOM_ALL=1): everywhere, as before) */
+		"		if (effects_bloom_all < 0.5)\n"
+		"			extra *= clamp(rise, 0.0, 1.0);\n"
 		"		if (has_particles != 0)\n"
 		"		{\n"
 		"			vec3 flash = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
@@ -11149,6 +11163,8 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 	glBindSampler(4, h3_frame_state.nearest);
 	glUniform1i(glGetUniformLocation(program, "has_particles"), h3_frame_state.before_valid && h3_frame_state.particles_valid);
+	glUniform1f(glGetUniformLocation(program, "effects_bloom_all"), parameters->effects_bloom_all ? 1.0f : 0.0f);
+	glUniform1f(glGetUniformLocation(program, "particles_linear"), parameters->particles_linear ? 1.0f : 0.0f);
 	h3_frame_state.particles_valid = FALSE;
 	h3_frame_state.before_valid = FALSE;
 	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */

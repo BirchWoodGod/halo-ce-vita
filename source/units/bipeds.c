@@ -1642,6 +1642,7 @@ long biped_find_pathfinding_surface_index(
 			if (biped->biped.pathfinding_surface_index==NONE)
 				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL); HALO2(if (biped->biped.pathfinding_surface_index==NONE && h2_player_physics_level_fast()) biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 4.f, &point, NULL);)
 
+			HALO2(if (biped->biped.pathfinding_surface_index==NONE && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); })) { long h3_nav_actor_ground_surface(real_point3d const *, real_point3d *); real_point3d biped_origin; /* port: a Halo 3 biped on an instanced floor, the added surface under it (ai_nav.h) */ object_get_origin(biped_index, &biped_origin); biped->biped.pathfinding_surface_index = h3_nav_actor_ground_surface(&biped_origin, &point); })
 			if (biped->biped.pathfinding_surface_index!=NONE)
 			{
 				biped->biped.pathfinding_point = point;

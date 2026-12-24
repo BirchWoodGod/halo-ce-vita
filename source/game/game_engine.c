@@ -6921,7 +6921,7 @@ boolean game_engine_allow_pick_up(
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
 
-	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index); if (game_engine && h3_gametypes_refuses_pick_up(unit_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon (h3_gametypes.c) */ }) return allow_pick_up;
+	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index, long weapon_index); if (game_engine && HALO2_MODE() && h3_gametypes_refuses_pick_up(unit_index, weapon_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon - the sword he holds is his to use (h3_gametypes.c) */ }) return allow_pick_up;
 }
 
 boolean game_engine_picking_up(

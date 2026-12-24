@@ -3688,6 +3688,10 @@ H2_ALIGN static short h2fx_effect_for(struct build *build, long tag, long other)
 
 /* ---------- private code: purposes */
 
+/* (h3_effects.inc: the effects made are a Halo 3 level's - their particles' shaders flagged, bit 10, for the frame
+pass's bloom: rasterizer_xbox_transparent_geometry.c) */
+static boolean h2fx_halo3;
+
 H2_ALIGN static void h2fx_target_add(short kind, short material, char const *name, unsigned long group, short effect)
 {
 	struct h2fx_target *t;
@@ -5566,7 +5570,8 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 	/* (and a particle_additive_tint's pass, white staying white: flag 14 -
 	rasterizer_xbox_transparent_geometry.c) */
 	write16(p + PART_SHADER_FLAGS, (m->blend == 3 ? (1 << 15) : 0) | (m->tint_white_pass ? (1 << 14) : 0) |
-		(m->soft_add ? (1 << 11) : 0) | (m->distortion ? (1 << 13) : 0) | (m->mesh != NONE && m->plasma_sheet != NONE ? (1 << 12) : 0));
+		(m->soft_add ? (1 << 11) : 0) | (m->distortion ? (1 << 13) : 0) | (m->mesh != NONE && m->plasma_sheet != NONE ? (1 << 12) : 0) |
+		(h2fx_halo3 && (m->blend == 3 || !h3_frame_particles_linear()) ? (1 << 10) : 0));
 	write16(p + PART_SHADER_BLEND, m->blend);
 	write16(p + PART_SHADER_FADE, 0);
 	write16(p + PART_SHADER_MAP_FLAGS, 0);
@@ -7370,6 +7375,7 @@ H2_ALIGN static void h2_effects_surfaces_write(struct build *build, struct regio
 
 H2_ALIGN static void h2_effects_dispose(void)
 {
+	h2fx_halo3 = FALSE;
 	free(h2fx.effects);
 	free(h2fx.emitters);
 	free(h2fx.sheets);
