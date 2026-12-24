@@ -41,7 +41,6 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#3421](https://github.com/ChupathingyCE/chupathingyce/issues/3421)).
 - In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are grayed out on
   the main menu. XBOX LIVE joins the Halo 2 games in the game list.
-- Between network games the screen stays black for about 12 seconds.
 
 ## Halo 3
 
@@ -50,8 +49,9 @@ Found something that isn't here? Post it in #bug-reports on the
 - The menus are stand-ins. With MCC's files they're our own basic screens;
   with the Xbox 360 game's files they're Halo 3's own, but in our font,
   with no animations or sounds.
-- With MCC's files, the loading screen shows no level name, and the
-  announcer is silent.
+- With MCC's files, the announcer is silent.
+- A turret torn off its stand is held without its carry pose.
+- A Mongoose's rider doesn't sit right on it.
 - Some round games play only one round, and saved game types aren't read
   yet.
 - Spike and firebomb grenade fragments can land differently on each
@@ -104,7 +104,8 @@ Found something that isn't here? Post it in #bug-reports on the
 - Windows may warn that the app isn't recognized, because the build isn't
   signed yet. Choose More info, then Run anyway.
 - Some players' Vulkan stopped starting after 0.9.2c. Direct3D 12 is the
-  default now
+  default now, and if Vulkan closes early once, the next start tries it
+  again
   ([#2989](https://github.com/ChupathingyCE/chupathingyce/issues/2989)).
 - Direct3D 12 can drop frames in big 16 player games
   ([#2806](https://github.com/ChupathingyCE/chupathingyce/issues/2806)).
