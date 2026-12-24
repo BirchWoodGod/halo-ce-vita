@@ -186,6 +186,17 @@ HALO_CONSOLE_WINDOW_LOW
 	says so and stops the game. The port sets it in its own build (its
 	compile lines, or its prefix header ahead of xbox_address.h, which
 	takes the value)
+HALO_CONSOLE_WINDOW_HIGH
+	the same console with less memory still: the Xbox address its window
+	ends at, in place of 0x88000000, a whole megabyte from 0x84000000 up.
+	The contiguous memory (port/linux/src/platform.h) is from 0x80000000
+	to there, so that much smaller: the tag cache, the game state and the
+	texture cache have to fit below it
+HALO_CONSOLE_HALO2_TAG_CACHE_SIZE
+	a console whose Halo 2 mode plays multiplayer maps only: the mode's
+	tag cache in bytes, in place of 64 MB (port/linux/include/halo2_mode.h;
+	the game state follows it). A map whose tags and structure BSP are
+	larger is refused as too big for the tag cache
 HALO_CONSOLE_WINDOW_MAXIMUM
 	a console that puts the Xbox's memory window where it finds room
 	(HALO_WINDOW_REBASE, source/cseries/xbox_address.h) and tells the

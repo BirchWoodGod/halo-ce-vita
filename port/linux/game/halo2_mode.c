@@ -850,7 +850,7 @@ unsigned long halo2_mode_tag_cache_size(
 	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h) */
 	if (halo3_mode_active())
 		return HALO3_MODE_TAG_CACHE_SIZE;
-	return halo2_mode_active() ? 0x4000000UL : halo_size;
+	return halo2_mode_active() ? HALO2_MODE_TAG_CACHE_SIZE : halo_size;
 #else
 	return halo_size;
 #endif
@@ -864,7 +864,7 @@ unsigned long halo2_mode_game_state_base(
 	mode's larger one ends at 0x863A6000: the game state just above it) */
 	if (halo3_mode_active())
 		return (0x803A6000UL + HALO3_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL;
-	return halo2_mode_active() ? 0x84400000UL : halo_base;
+	return halo2_mode_active() ? (0x803A6000UL + HALO2_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL : halo_base;
 #else
 	return halo_base;
 #endif

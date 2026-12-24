@@ -927,8 +927,10 @@ static int h2_heap_grow(void)
 	{
 		char const *setting = getenv("HALO_H2_HEAP_MB");
 		/* (96 MB of the Vita's 128 MB game heap: 5 MB of it is the game's at
-		start-up, and a level's own load after the make takes up to 20 MB) */
-		long megabytes = setting ? atol(setting) : 96;
+		start-up, and a level's own load after the make takes up to 20 MB;
+		of a smaller game heap, all but 16 MB) */
+		long heap_megabytes = (long)((0x80000000UL - XBOX_WINDOW_LOW) >> 20);
+		long megabytes = setting ? atol(setting) : heap_megabytes - 16 < 96 ? heap_megabytes - 16 : 96;
 
 		for (; megabytes > 8 && !chunk; megabytes -= 8)
 		{

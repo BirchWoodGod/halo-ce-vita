@@ -53,7 +53,18 @@ header; halo_console_features.h) */
 #else
 #define XBOX_WINDOW_LOW 0x78000000U
 #endif
+/* (a console that commits the whole window and has less memory still ends
+it lower, its contiguous memory the smaller: HALO_CONSOLE_WINDOW_HIGH, set
+as HALO_CONSOLE_WINDOW_LOW is; halo_console_features.h) */
+#ifdef HALO_CONSOLE_WINDOW_HIGH
+#if (HALO_CONSOLE_WINDOW_HIGH) < 0x84000000U || (HALO_CONSOLE_WINDOW_HIGH) > 0x88000000U || \
+	((HALO_CONSOLE_WINDOW_HIGH) & 0xFFFFFU)
+#error HALO_CONSOLE_WINDOW_HIGH is a whole megabyte from 0x84000000 up to 0x88000000
+#endif
+#define XBOX_WINDOW_HIGH HALO_CONSOLE_WINDOW_HIGH
+#else
 #define XBOX_WINDOW_HIGH 0x88000000U
+#endif
 #define XBOX_WINDOW_SIZE (XBOX_WINDOW_HIGH - XBOX_WINDOW_LOW)
 
 /* the host address of Xbox address 0, modulo 2^32 */

@@ -74,9 +74,21 @@ boolean halo2_mode_map_path(char const *map_name, char *path, long size);
 mode's HALO3_MODE_TAG_CACHE_SIZE, else halo_size - asked for before the
 first allocation, the same all run */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+/* (Halo 2 mode's: 64 MB, a mission's tags and a structure BSP's part; a
+console may have less - HALO_CONSOLE_HALO2_TAG_CACHE_SIZE,
+halo_console_features.h: Lockout's tags and BSP are 21 MB) */
+#ifdef HALO_CONSOLE_HALO2_TAG_CACHE_SIZE
+#define HALO2_MODE_TAG_CACHE_SIZE ((unsigned long)(HALO_CONSOLE_HALO2_TAG_CACHE_SIZE))
+#else
+#define HALO2_MODE_TAG_CACHE_SIZE 0x4000000UL
+#endif
 /* (Halo 3 mode only: its missions' tags and a structure BSP's part; no more
 than physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
-#ifdef HALO_VITA_CONSOLE
+#if defined(HALO_CONSOLE_HALO2_TAG_CACHE_SIZE)
+/* (a console with a smaller Halo 2 mode cache has no room for a larger one
+in Halo 3 mode: a Halo 3 map with more is refused as too big) */
+#define HALO3_MODE_TAG_CACHE_SIZE HALO2_MODE_TAG_CACHE_SIZE
+#elif defined(HALO_VITA_CONSOLE)
 /* (the Vita: its 128 MB of contiguous memory holds the game state and the
 texture cache too. 56 MB: a multiplayer map's tags and structure BSP -
 Guardian's are 47 MB -, no mission's) */
