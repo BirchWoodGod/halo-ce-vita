@@ -2634,6 +2634,7 @@ struct rt_nav
 	boolean walk_joins;
 	long *first_link;
 	unsigned short *sector_flags; /* (bit 0: a sector a route may enter) */
+	short *sector_hint;           /* (each sector's first pathfinding hint, its chain by the hints' next: word 2 of the sector) */
 	struct rt_nav_link *links;
 	real_point3d *vertices;
 	float *bounds;            /* each sector's x0 y0 x1 y1 z0 z1 */
@@ -14813,6 +14814,7 @@ static void nav_free(struct rt_nav *n)
 	if (!n)
 		return;
 	free(n->first_link);
+	free(n->sector_hint);
 	free(n->links);
 	free(n->first_hop);
 	free(n->hops);
@@ -14859,6 +14861,56 @@ static void nav_link_ends(struct rt_nav const *n, long sector, long link, real_p
 	*b = n->vertices[v1 < n->vertex_count ? v1 : 0];
 }
 
+#if !defined(HALO_RELEASE)
+/* (the play harness's probe, HALO_H2_PLAY_PROBE_SECTORS) a sector of the loaded BSP's mesh: its flags and
+bounds, each link of its ring (the sector across, that sector's flags, the link's flags and hint, its ends)
+and the hops that leave it */
+H2_ALIGN void h2_ai_play_sector_log(long sector)
+{
+	struct rt_nav *n;
+	long ring[64], h;
+	short count, q;
+
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!(n = rt.nav[global_structure_bsp_index]) || sector < 0 || sector >= n->sector_count)
+		return;
+	h2_run_log("play", "probe: sector %ld: flags 0x%x, x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f", sector, (unsigned)n->sector_flags[sector],
+		n->bounds[6 * sector], n->bounds[6 * sector + 2], n->bounds[6 * sector + 1], n->bounds[6 * sector + 3], n->bounds[6 * sector + 4],
+		n->bounds[6 * sector + 5]);
+	{
+		short hint = n->sector_hint[sector], guard = 0;
+
+		while (hint >= 0 && hint < n->hint_count && guard++ < 32)
+		{
+			long link = n->hint_link[hint];
+			struct rt_nav_link const *j = link >= 0 && link < n->link_count ? &n->links[link] : NULL;
+
+			h2_run_log("play", "probe: sector %ld hint %d: type %d, link %ld (sectors %d and %d)", sector, (int)hint, (int)n->hint_type[hint], link,
+				j ? (int)j->left : -1, j ? (int)j->right : -1);
+			hint = n->hint_next[hint];
+		}
+	}
+	count = nav_ring(n, sector, ring, 64);
+	for (q = 0; q < count; q++)
+	{
+		struct rt_nav_link const *l = &n->links[ring[q]];
+		long other = l->left == sector ? l->right : l->left;
+		real_point3d a, e;
+
+		nav_link_ends(n, sector, ring[q], &a, &e);
+		h2_run_log("play", "probe: sector %ld link %ld: to %ld (flags 0x%x), link flags 0x%x hint %d, %.2f %.2f %.2f to %.2f %.2f %.2f", sector,
+			ring[q], other, other < n->sector_count ? (unsigned)n->sector_flags[other] : 0u, (unsigned)l->flags, (int)l->hint, a.x, a.y, a.z, e.x, e.y, e.z);
+	}
+	for (h = n->first_hop ? n->first_hop[sector] : NONE; h != NONE; h = n->hops[h].next)
+	{
+		struct rt_nav_hop const *hop = &n->hops[h];
+
+		h2_run_log("play", "probe: sector %ld hop %ld: to %ld, type %d, flags 0x%x heights 0x%x, %.2f %.2f %.2f to %.2f %.2f %.2f", sector, h, hop->to,
+			(int)hop->hint_type, (unsigned)hop->flags, (unsigned)hop->heights, hop->a.x, hop->a.y, hop->a.z, hop->e.x, hop->e.y, hop->e.z);
+	}
+}
+#endif
+
 H2_ALIGN static void nav_read(struct h2_cache *cache)
 {
 	long b, bsp_count = h2_cache_structure_count(cache);
@@ -14893,7 +14945,8 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		n->heap = malloc(sizeof(long) * (size_t)sector_count);
 		n->state = malloc((size_t)sector_count);
 		n->sector_flags = malloc(sizeof(unsigned short) * (size_t)sector_count);
-		if (!n->sector_flags ||
+		n->sector_hint = malloc(sizeof(short) * (size_t)sector_count);
+		if (!n->sector_flags || !n->sector_hint ||
 			!n->first_link || !n->links || !n->vertices || !n->bounds || !n->cost || !n->parent || !n->heap || !n->state)
 		{
 			nav_free(n);
@@ -14905,6 +14958,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 
 			n->first_link[k] = p ? (long)get32(p + 4) : -1;
 			n->sector_flags[k] = p ? (unsigned short)get16(p) : 0;
+			n->sector_hint[k] = p ? (short)get16(p + 2) : -1;
 		}
 		for (k = 0; k < link_count; k++)
 		{
@@ -15433,6 +15487,45 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 					n->state[other] = 1;
 					n->heap[heap_count++] = other;
 				}
+			}
+		}
+		/* (the sector's own hints: a type-0 hint names a link joining it to a sector of another layer - the
+		structure's floor to an instance's stairs, 01b's security room -, crossed to that link's other sector: the
+		sector across from it, unless it is the link's right one, then its left. Halo 2's path search takes these
+		with the sector's links. The walk's own searches only; HALO_H2_WALK_SECTOR_HINTS_OLD=1: not taken) */
+		if (n->walk_joins && n->sector_hint && !HALO_ENV_ONCE("HALO_H2_WALK_SECTOR_HINTS_OLD"))
+		{
+			short h = n->sector_hint[current], guard = 0;
+
+			while (h >= 0 && h < n->hint_count && guard++ < 32)
+			{
+				long join = n->hint_link[h];
+
+				if (n->hint_type[h] == 0 && join >= 0 && join < n->link_count)
+				{
+					struct rt_nav_link const *j = &n->links[join];
+					long beyond = current != j->right ? j->right : j->left;
+					real_point3d there;
+					real cost;
+
+					if (beyond < n->sector_count && beyond != current && n->state[beyond] != 2 && (n->sector_flags[beyond] & 1) &&
+						!(n->use_hops && !n->foot_rules_old && (n->sector_flags[current] & 0x1000) && (n->sector_flags[beyond] & 0x1000)))
+					{
+						nav_center(n, beyond, &there);
+						cost = n->cost[current] + (real)sqrt((there.x - here.x) * (there.x - here.x) + (there.y - here.y) * (there.y - here.y));
+						if (!(n->state[beyond] == 1 && cost >= n->cost[beyond]))
+						{
+							n->cost[beyond] = cost;
+							n->parent[beyond] = join;
+							if (n->state[beyond] != 1 && heap_count < n->sector_count)
+							{
+								n->state[beyond] = 1;
+								n->heap[heap_count++] = beyond;
+							}
+						}
+					}
+				}
+				h = n->hint_next[h];
 			}
 		}
 		/* (a jump, a hoist: the parent, -2 - its index) */
