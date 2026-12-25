@@ -3415,8 +3415,9 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "dummy ", 6))
 	{
-		/* ("dummy D [YAW]": a biped of the player's kind D in
-		front of him, facing him (YAW degrees more), no player: a target) */
+		/* ("dummy D [YAW] [look]": a biped of the player's kind D in
+		front of him, facing him (YAW degrees more), no player: a target;
+		"look": wearing the player's armour and colours, as they are now) */
 		struct object_placement_data data;
 		real d = 4.0f, yaw = 0.0f, fi = unit->unit.aiming_vector.i, fj = unit->unit.aiming_vector.j, f;
 
@@ -3458,6 +3459,17 @@ static boolean gp_test_command(char const *command)
 			object_delete(gp.dummy);
 		gp.dummy = object_new(&data);
 		gp.dummy_shield = gp.dummy_body = 1.0f;
+		if (strstr(command + 6, "look") && gp.dummy != NONE)
+		{
+			struct object_datum *dummy = (struct object_datum *)object_try_and_get(gp.dummy);
+
+			if (dummy)
+			{
+				memcpy(dummy->object.region_permutations, unit->object.region_permutations, sizeof(dummy->object.region_permutations));
+				memcpy(dummy->object.base_change_colors, unit->object.base_change_colors, sizeof(dummy->object.base_change_colors));
+				memcpy(dummy->object.outgoing_change_colors, unit->object.outgoing_change_colors, sizeof(dummy->object.outgoing_change_colors));
+			}
+		}
 		platform_log("gp: dummy %lx %s %.2f in front (yaw %.0f)", (unsigned long)gp.dummy, tag_get_name(unit->definition_index), d, yaw);
 	}
 	else if (!strncmp(command, "dblast ", 7))
