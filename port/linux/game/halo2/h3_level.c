@@ -13481,7 +13481,8 @@ enum direct_range_kind
 	_direct_range_kept,             /* memory: the kept pieces' (kept_alloc), let go all at once */
 	_direct_range_in_place,         /* memory: the tag cache, where the loader reads it to (the BSP): nothing to copy, nothing freed */
 	_direct_range_native_bitmap,    /* a native bitmap's pixels, read from the map when asked (native_bitmap_read): its record at pack_offset */
-	_direct_range_spilled           /* the spill's (spill_write): its page there at pack_offset - none of the address space */
+	_direct_range_spilled,          /* the spill's (spill_write): its page there at pack_offset - none of the address space */
+	_direct_range_pixel_pack        /* a built level's pixels (pixel_pack): the pack file's bytes at pack_offset */
 };
 
 struct direct_range
@@ -13548,11 +13549,76 @@ static struct
 	boolean tried;
 	long long end;                  /* (the next range's place: page-aligned, never reused) */
 	unsigned long long bytes, peak; /* held now, the most held */
+#ifdef HALO_VITA
+	FILE *file;                     /* (the Vita's spill: a file on its card, below) */
+#endif
 } spill = { PTHREAD_MUTEX_INITIALIZER, -1 };
+
+#ifdef HALO_VITA
+/* The Vita's spill is a file on its card, in the modes' folder: the level's
+large ranges - 70 MB of Guardian's pixels, lightmaps and BSP - are written
+there as they are made and read from there as the loader asks, where they
+were memory blocks for as long as the level was loaded (more than the Vita
+has beside the make). Written over by each level's make and removed when
+the level goes; only what the player's own map gave, on the player's card.
+HALO_H3_SPILL=0: in memory, as before. The calls below stand in for the
+desktop's anonymous memory file's. */
+#define SPILL_FILE H2_LEVEL_FOLDER "\\h3level.spill"
+void h2_level_folder_create(void);
+void h2_file_unbuffered(FILE *file);
+
+H3_ALIGN static int spill_file_open(void)
+{
+	h2_level_folder_create();
+	spill.file = fopen(SPILL_FILE, "w+b");
+	h2_file_unbuffered(spill.file);
+	return spill.file ? 1 : -1;
+}
+
+H3_ALIGN static long spill_file_write(void const *data, unsigned long size, long long at)
+{
+	long written;
+
+	pthread_mutex_lock(&spill.lock);
+	written = spill.file && fseek(spill.file, (long)at, SEEK_SET) == 0 ? (long)fwrite(data, 1, size, spill.file) : -1;
+	pthread_mutex_unlock(&spill.lock);
+	return written;
+}
+
+H3_ALIGN static long spill_file_read(void *out, unsigned long size, long long at)
+{
+	long got;
+
+	pthread_mutex_lock(&spill.lock);
+	got = spill.file && fseek(spill.file, (long)at, SEEK_SET) == 0 ? (long)fread(out, 1, size, spill.file) : -1;
+	pthread_mutex_unlock(&spill.lock);
+	return got;
+}
+
+/* (every range let go: the file with them) */
+H3_ALIGN static void spill_file_close(void)
+{
+	pthread_mutex_lock(&spill.lock);
+	if (spill.file)
+	{
+		fclose(spill.file);
+		remove(SPILL_FILE);
+	}
+	spill.file = NULL;
+	spill.fd = -1;
+	spill.tried = FALSE;
+	spill.end = 0;
+	spill.bytes = 0;
+	pthread_mutex_unlock(&spill.lock);
+}
+#define memfd_create(name, flags) spill_file_open()
+#define pwrite64(fd, data, size, at) spill_file_write(data, size, at)
+#define fallocate64(fd, mode, offset, length) 0
+#endif
 
 H3_ALIGN static boolean spill_wanted(void)
 {
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL)
 	return FALSE;
 #else
 	char const *setting = getenv("HALO_H3_SPILL");
@@ -13612,6 +13678,10 @@ H3_ALIGN static boolean spill_read(unsigned long page, unsigned long offset, uns
 	static unsigned char bounce[0x10000];
 	unsigned long done = 0;
 
+#ifdef HALO_VITA
+	/* (the Vita protects no page: the card's read goes straight to out) */
+	return spill_file_read(out, size, (long long)page * SPILL_PAGE + (long long)offset) == (long)size;
+#endif
 	while (done < size)
 	{
 		unsigned long n = size - done < sizeof(bounce) ? size - done : sizeof(bounce);
@@ -13769,6 +13839,11 @@ H3_ALIGN static unsigned char *kept_alloc(unsigned long size)
 #endif
 	if (!size || kept.count >= KEPT_PIECES_MAXIMUM || make_part.active)
 		return NULL;
+#ifdef HALO_VITA
+	/* (a range the card's spill takes is not kept in memory) */
+	if (size >= SPILL_MINIMUM && spill_wanted() && (spill.fd >= 0 || !spill.tried))
+		return NULL;
+#endif
 	size = (size + KEPT_ALIGNMENT - 1) & ~(unsigned long)(KEPT_ALIGNMENT - 1);
 	if (size > KEPT_PIECE / 2)
 	{
@@ -13831,6 +13906,8 @@ H3_ALIGN static void native_workers_drain(void);
 H3_ALIGN static void native_kept_free(void);
 
 /* (under the lock, or before any read) every range let go, the pack closed */
+H3_ALIGN static void pixel_pack_close(void);
+
 H3_ALIGN static void direct_ranges_free(void)
 {
 	long i;
@@ -13843,6 +13920,10 @@ H3_ALIGN static void direct_ranges_free(void)
 			spill_release(direct.ranges[i].pack_offset, direct.ranges[i].size);
 	}
 	kept_free_all();
+	pixel_pack_close();
+#ifdef HALO_VITA
+	spill_file_close();
+#endif
 	native_workers_drain();
 	if (native.reads || native.failures)
 		platform_log("h3 level: native bitmaps: %ld reads where they were used in %.0f ms (the longest %.1f ms), %llu KB made; the map's "
@@ -14993,13 +15074,239 @@ static long h3o8_asking_object = NONE;
 #include "h3_obj8.inc"
 #include "h3_cube.inc"
 
+
+/* ---------- private code: a level's pixels built ahead (the pixel pack)
+
+A level's bitmaps are most of its make: Guardian's are 173 reads of 73 MB
+of its map, each decoded, resized and encoded - on a Vita more time and more
+memory than it has beside the rest of the make. A pixel pack is those made
+bitmaps kept in a file, built once where there is room (a PC: Setup's part)
+from the player's own map, and copied to the player's card beside the
+modes' other files: <level>.h3pixels in the modes' folder. Nothing of it is
+ever anywhere else.
+
+It is a memo of bitmap_got, no more. As the builder makes a plain bitmap
+(read, made and written: not a source kept for a product, a composite, a
+sky's held map) it notes the bitmap's record as it was before - every field
+the make planned it with -, as it was after, and the bytes written
+(HALO_H3_PIXEL_PACK_WRITE=1). A make that finds the pack takes a bitmap
+whose record is the noted one's, byte for byte, with the same scale: its
+record becomes the noted after, its range in the virtual file the pack's
+bytes, and its pixels are neither read from the map nor made. Any other
+bitmap is made as before, so a pack that is another build's, another
+tier's or another map's layout gives nothing rather than something wrong.
+(Not checked: a map of the same layout with other pixels.) The pack stays
+open while the level is loaded: the texture cache reads its ranges from it.
+HALO_H3_PIXEL_PACK=0: none read. */
+#define PIXEL_PACK_MAGIC 0x31787033UL /* "3px1" */
+
+struct pixel_pack_entry
+{
+	unsigned long data_offset, size;
+	float scale_mean;
+	unsigned long scaled;
+	struct bitmap before, after;
+};
+
+static struct
+{
+	FILE *read, *write;
+	struct pixel_pack_entry *entries;   /* the read pack's (let go at the make's end), or the ones written */
+	long count, capacity;
+	unsigned long write_end;
+	long taken, made;
+	unsigned long taken_bytes;
+	char path[160];
+} pixel_pack;
+
+void h2_file_unbuffered(FILE *file);
+void h2_level_folder_create(void);
+
+H3_ALIGN static boolean pixel_pack_plain(struct bitmap const *b)
+{
+	return !b->generated && !b->composite && !b->product && b->mode != 2 && b->mode != 6 && !b->hazed && !b->keep && !b->kept &&
+		!b->held_rgba && !b->haze_cells && !b->haze_grid && !b->native && !b->lit_blend && !b->sky_illum && !b->sky_lit &&
+		b->h3_tag != NONE && b->page != NONE && b->size > 0;
+}
+
+/* (a level's make begins) its pack opened to read, or begun to write */
+H3_ALIGN static void pixel_pack_begin(char const *name)
+{
+	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
+	unsigned long footer[4];
+
+	/* (a level made again to fit: the first try's pack) */
+	if (pixel_pack.read)
+		fclose(pixel_pack.read);
+	if (pixel_pack.write)
+		fclose(pixel_pack.write);
+	free(pixel_pack.entries);
+	memset(&pixel_pack, 0, sizeof(pixel_pack));
+	if (make_part.active || h3t4_wanted())
+		return;
+	snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s\\%s.h3pixels", H2_LEVEL_FOLDER, name);
+	if (writing && atoi(writing))
+	{
+		h2_level_folder_create();
+		pixel_pack.write = fopen(pixel_pack.path, "wb");
+		if (!pixel_pack.write)
+			platform_log("h3 level: %s: the pixel pack cannot be written", pixel_pack.path);
+		return;
+	}
+	if (setting && !atoi(setting))
+		return;
+	if ((pixel_pack.read = fopen(pixel_pack.path, "rb")) == NULL)
+		return;
+	h2_file_unbuffered(pixel_pack.read);
+	if (fseek(pixel_pack.read, -(long)sizeof(footer), SEEK_END) != 0 || fread(footer, 1, sizeof(footer), pixel_pack.read) != sizeof(footer) ||
+		footer[0] != PIXEL_PACK_MAGIC || footer[1] != sizeof(struct pixel_pack_entry) || !footer[2] || footer[2] > 65536 ||
+		(pixel_pack.entries = malloc(footer[2] * sizeof(struct pixel_pack_entry))) == NULL ||
+		fseek(pixel_pack.read, (long)footer[3], SEEK_SET) != 0 ||
+		fread(pixel_pack.entries, sizeof(struct pixel_pack_entry), footer[2], pixel_pack.read) != footer[2])
+	{
+		platform_log("h3 level: %s: not this build's pixel pack: the level's pixels are made", pixel_pack.path);
+		free(pixel_pack.entries);
+		fclose(pixel_pack.read);
+		memset(&pixel_pack, 0, sizeof(pixel_pack));
+		return;
+	}
+	pixel_pack.count = (long)footer[2];
+	platform_log("h3 level: %s: a pixel pack of %ld bitmaps", pixel_pack.path, pixel_pack.count);
+}
+
+/* (a level's make ends) the written pack's index and footer; the read
+pack's index let go (its file stays open for the ranges: pixel_pack_close) */
+H3_ALIGN static void pixel_pack_end(boolean made)
+{
+	if (pixel_pack.write)
+	{
+		unsigned long footer[4] = { PIXEL_PACK_MAGIC, sizeof(struct pixel_pack_entry), (unsigned long)pixel_pack.count, pixel_pack.write_end };
+		boolean ok = made && pixel_pack.count &&
+			fwrite(pixel_pack.entries, sizeof(struct pixel_pack_entry), (size_t)pixel_pack.count, pixel_pack.write) == (size_t)pixel_pack.count &&
+			fwrite(footer, 1, sizeof(footer), pixel_pack.write) == sizeof(footer);
+
+		fclose(pixel_pack.write);
+		pixel_pack.write = NULL;
+		if (!ok)
+			remove(pixel_pack.path);
+		platform_log("h3 level: %s: %s, %ld bitmaps, %lu KB", pixel_pack.path, ok ? "the pixel pack written" : "no pixel pack written",
+			pixel_pack.count, pixel_pack.write_end / 1024);
+	}
+	else if (pixel_pack.read)
+		platform_log("h3 level: the pixel pack gave %ld bitmaps (%lu KB), %ld were made here", pixel_pack.taken,
+			pixel_pack.taken_bytes / 1024, pixel_pack.made);
+	free(pixel_pack.entries);
+	pixel_pack.entries = NULL;
+	pixel_pack.count = pixel_pack.capacity = 0;
+	if (pixel_pack.read && !made)
+	{
+		fclose(pixel_pack.read);
+		pixel_pack.read = NULL;
+	}
+}
+
+/* (the level's ranges let go) */
+H3_ALIGN static void pixel_pack_close(void)
+{
+	if (pixel_pack.read)
+		fclose(pixel_pack.read);
+	pixel_pack.read = NULL;
+}
+
+H3_ALIGN static boolean pixel_pack_read(unsigned long offset, unsigned long size, unsigned char *out)
+{
+	return pixel_pack.read && fseek(pixel_pack.read, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, pixel_pack.read) == size;
+}
+
+/* (the builder) a bitmap made and written, noted */
+H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap const *after, unsigned char const *bytes, unsigned long size,
+	float const *scale_mean)
+{
+	struct pixel_pack_entry *e;
+
+	if (!pixel_pack.write || !size || !after->written || !pixel_pack_plain(before) || !pixel_pack_plain(after))
+		return;
+	if (pixel_pack.count >= pixel_pack.capacity)
+	{
+		long capacity = pixel_pack.capacity ? 2 * pixel_pack.capacity : 256;
+		struct pixel_pack_entry *grown = realloc(pixel_pack.entries, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+			return;
+		pixel_pack.entries = grown;
+		pixel_pack.capacity = capacity;
+	}
+	if (fwrite(bytes, 1, size, pixel_pack.write) != size)
+	{
+		platform_log("h3 level: the pixel pack's write failed: none written");
+		fclose(pixel_pack.write);
+		pixel_pack.write = NULL;
+		remove(pixel_pack.path);
+		return;
+	}
+	e = &pixel_pack.entries[pixel_pack.count++];
+	memset(e, 0, sizeof(*e));
+	e->data_offset = pixel_pack.write_end;
+	e->size = size;
+	e->scaled = scale_mean != NULL;
+	e->scale_mean = scale_mean ? *scale_mean : 0.0f;
+	e->before = *before;
+	e->after = *after;
+	e->after.file_offset = 0;
+	pixel_pack.write_end += size;
+}
+
+H3_ALIGN static void stream_put_pixel_pack(struct stream *s, unsigned long pack_offset, unsigned long size)
+{
+	if (!s->failed && !direct_range_add(stream_offset(s), size, _direct_range_pixel_pack, NULL, pack_offset))
+		s->failed = TRUE;
+	s->total += size;
+}
+
+/* a bitmap about to be read and made: TRUE when the pack has it, the bitmap
+then as the builder left it and its pixels the pack's */
+H3_ALIGN static boolean pixel_pack_take(struct build *build, struct bitmap *b)
+{
+	long k;
+
+	if (!pixel_pack.read || !pixel_pack.entries || b->written || !pixel_pack_plain(b))
+		return FALSE;
+	for (k = 0; k < pixel_pack.count; k++)
+	{
+		struct pixel_pack_entry const *e = &pixel_pack.entries[k];
+
+		if (e->before.h3_tag != b->h3_tag || e->before.offset != b->offset || memcmp(&e->before, b, sizeof(*b)))
+			continue;
+		if (e->scaled != (unsigned long)(b->scale_source != NONE) || (e->scaled && e->scale_mean != bitmap_scale_mean(build, b)))
+			continue;
+		*b = e->after;
+		stream_pad(build->stream, 0x80);
+		b->file_offset = stream_offset(build->stream);
+		b->file_size = e->size;
+		stream_put_pixel_pack(build->stream, e->data_offset, e->size);
+		b->written = TRUE;
+		build->result->bitmap_bytes += e->size;
+		pixel_pack.taken++;
+		pixel_pack.taken_bytes += e->size;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
 	float scale_mean = bitmap_scale_mean(build, b);
 	unsigned char *made = NULL, *bytes;
 	unsigned long got = 0;
+	struct bitmap before = *b;
 
+	/* (a bitmap the pack has after all - its record as noted only now: its
+	pixels were read, but are not made) */
+	if (pixel_pack_take(build, b))
+		return;
+	if (pixel_pack.read)
+		pixel_pack.made++;
 	bitmap_untile(b, p);
 
 	h3t4_substitute_keep(build, b, p, b->scale_source != NONE ? &scale_mean : NULL);
@@ -15011,8 +15318,9 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
 	stream_put(stream, bytes, got);
-	free(made);
 	b->written = TRUE;
+	pixel_pack_note(&before, b, bytes, got, b->scale_source != NONE ? &scale_mean : NULL);
+	free(made);
 	build->result->bitmap_bytes += got;
 	if (getenv("HALO_H3_DEBUG"))
 		fprintf(stderr, "h3 level: bitmap written %lu %ux%u %s (format %d mode %d convert %d)\n", got, b->width, b->height, b->path, (int)b->format, (int)b->mode, (int)b->convert);
@@ -22431,6 +22739,9 @@ H3_ALIGN static boolean level_read(struct build *build)
 			if (!build->bitmaps[i].native_stats)
 				continue;
 		}
+		/* (a built level's: its pixels the pack's, not read) */
+		if (pixel_pack_take(build, &build->bitmaps[i]))
+			continue;
 		q = request_add(&requests, &request_count, &request_capacity);
 		if (!q)
 			break;
@@ -22565,6 +22876,8 @@ H3_ALIGN static boolean level_read(struct build *build)
 				if (!build->bitmaps[i].native_stats)
 					continue;
 			}
+			if (pixel_pack_take(build, &build->bitmaps[i]))
+				continue;
 			second[n].page = build->bitmaps[i].page;
 			second[n].offset = build->bitmaps[i].offset;
 			second[n].size = build->bitmaps[i].size;
@@ -29611,7 +29924,34 @@ void h3_load_progress_end(char const *name)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
+H3_ALIGN static boolean level_make_made(
+	char const *maps_directory,
+	char const *name,
+	unsigned char *tags_base,
+	unsigned long room,
+	unsigned char *header,
+	struct h3_level_build_result *result);
+
+/* (the make, between its pixel pack's begin and end) */
 H3_ALIGN static boolean level_make(
+	char const *maps_directory,
+	char const *name,
+	unsigned char *tags_base,
+	unsigned long room,
+	unsigned char *header,
+	struct h3_level_build_result *result)
+{
+	boolean part = make_part.active, made;
+
+	if (!part)
+		pixel_pack_begin(name);
+	made = level_make_made(maps_directory, name, tags_base, room, header, result);
+	if (!part)
+		pixel_pack_end(made);
+	return made;
+}
+
+H3_ALIGN static boolean level_make_made(
 	char const *maps_directory,
 	char const *name,
 	unsigned char *tags_base,
@@ -32009,6 +32349,12 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 		}
 		else if (r->kind == _direct_range_memory || r->kind == _direct_range_kept || r->kind == _direct_range_in_place)
 			memcpy(out + (start - offset), r->memory + (start - r->offset), end - start);
+		else if (r->kind == _direct_range_pixel_pack)
+		{
+			ok = pixel_pack_read(r->pack_offset + (start - r->offset), end - start, out + (start - offset));
+			if (!ok)
+				platform_log("h3 level: the pixel pack's read of %lu bytes at %lu failed", end - start, start);
+		}
 		else if (r->kind == _direct_range_spilled)
 		{
 			ok = spill_read(r->pack_offset, start - r->offset, end - start, out + (start - offset));

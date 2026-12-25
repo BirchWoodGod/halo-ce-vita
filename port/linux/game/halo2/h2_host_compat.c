@@ -776,9 +776,13 @@ static void *h2_heap_outside_take(size_t size)
 	pthread_mutex_lock(&h2_heap_lock);
 	for (k = 0; k < H2_HEAP_OUTSIDE_MAXIMUM && h2_heap_outside[k].base; k++)
 		;
+	/* (the physically contiguous memory first: nothing else of a level's
+	uses its 26 MB, the CPU reads it cached, and a block that stays - an Xbox
+	360 map's translated tags, 20 MB - takes no video memory from the
+	level's textures; then video memory, then user RAM) */
 	if (k < H2_HEAP_OUTSIDE_MAXIMUM &&
-		((base = vita_host_cdram_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
-		(base = vita_host_phycont_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
+		((base = vita_host_phycont_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
+		(base = vita_host_cdram_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL ||
 		(base = vita_host_block_alloc("h2_heap", (unsigned long)size, &uid)) != NULL))
 	{
 		h2_heap_outside[k].base = base;
