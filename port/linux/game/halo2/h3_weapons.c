@@ -3157,7 +3157,10 @@ H2_ALIGN static void h3w_graph_key(unsigned char *key, struct h3_cache *cache, l
 /* (a pack read) the graph of key from the pack: TRUE if the pack has it and
 its notes read the same bytes now - *graph the graph, or NULL if it was not
 made */
-H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char const *key, struct h2w_graph **graph)
+/* (side, side_size: what the graph's maker set besides the graph - a
+vehicle's, h3v_graph_memo -, read back from the memo; NULL and 0 none) */
+H2_ALIGN static boolean h3w_graph_take_side(struct h3_cache *cache, unsigned char const *key, struct h2w_graph **graph, void *side,
+	unsigned long side_size)
 {
 	struct h3_pixel_memo memo;
 	unsigned int words[8];
@@ -3175,7 +3178,7 @@ H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char con
 	count = (long)words[1];
 	notes_bytes = (unsigned long)count * sizeof(*notes);
 	if (words[0] != H3W_GRAPH_MEMO_MAGIC || count < 0 || words[5] != (words[4] ? 0 : sizeof(struct h2w_graph)) ||
-		memo.size != notes_bytes + words[5] + words[6])
+		words[7] != side_size || memo.size != notes_bytes + words[5] + words[6] + words[7])
 	{
 		return FALSE;
 	}
@@ -3194,6 +3197,8 @@ H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char con
 		return FALSE;
 	}
 	h3w_memo.proven++;
+	if (side_size && !h3_level_pixel_memo_read(memo.pack_offset + memo.size - side_size, side_size, side))
+		return FALSE;
 	if (words[4])
 		return TRUE;
 	g = malloc(sizeof(*g));
@@ -3213,7 +3218,7 @@ H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char con
 		a->memo_offset = at;
 		at += a->default_size + a->frame_bytes;
 	}
-	if (at != memo.pack_offset + memo.size)
+	if (at + side_size != memo.pack_offset + memo.size)
 	{
 		free(g);
 		return FALSE;
@@ -3225,8 +3230,15 @@ H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char con
 	return TRUE;
 }
 
-/* (a pack written) a graph just made (NULL: none) under the recording, noted */
-H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const *key, char const *name, struct h2w_graph *graph)
+H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char const *key, struct h2w_graph **graph)
+{
+	return h3w_graph_take_side(cache, key, graph, NULL, 0);
+}
+
+/* (a pack written) a graph just made (NULL: none) under the recording, noted;
+side_size bytes at side after it (h3w_graph_take_side's) */
+H2_ALIGN static void h3w_graph_note_side(struct h3_cache *cache, unsigned char const *key, char const *name, struct h2w_graph *graph,
+	void const *side, unsigned long side_size)
 {
 	struct h3_cache_note *notes = NULL;
 	long count = 0, i;
@@ -3244,7 +3256,7 @@ H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const 
 	for (i = 0; graph && i < graph->animation_count; i++)
 		data += graph->animations[i].default_size + graph->animations[i].frame_bytes;
 	notes_bytes = (unsigned long)count * sizeof(*notes);
-	bytes = malloc(notes_bytes + (graph ? sizeof(*graph) : 0) + data + 4);
+	bytes = malloc(notes_bytes + (graph ? sizeof(*graph) : 0) + data + side_size + 4);
 	if (!bytes)
 	{
 		free(notes);
@@ -3279,6 +3291,9 @@ H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const 
 		}
 		memcpy(graph->memo_key, key, sizeof(graph->memo_key));
 	}
+	if (side_size)
+		memcpy(bytes + at, side, side_size);
+	at += side_size;
 	memset(&memo, 0, sizeof(memo));
 	snprintf(memo.name, sizeof(memo.name), "%s", name ? name : "");
 	memo.size = at;
@@ -3289,12 +3304,17 @@ H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const 
 	words[4] = graph == NULL;
 	words[5] = graph ? (unsigned int)sizeof(*graph) : 0;
 	words[6] = (unsigned int)data;
-	words[7] = 0;
+	words[7] = (unsigned int)side_size;
 	memo.aux_size = sizeof(words);
 	memcpy(memo.aux, words, sizeof(words));
 	h3_level_piece_memo_note(key, &memo, bytes);
 	free(bytes);
 	free(notes);
+}
+
+H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const *key, char const *name, struct h2w_graph *graph)
+{
+	h3w_graph_note_side(cache, key, name, graph, NULL, 0);
 }
 
 /* a first-person graph read and made on model (jmad: the graph with its

@@ -523,28 +523,56 @@ H2_ALIGN static void h3c_look(struct h3_cache *cache, unsigned long hlmt_address
 	}
 }
 
+/* (h3c_graph_make's, through h3_animation_graph_memo: the level's pixel pack's where it has it) */
+struct h3c_graph_context
+{
+	struct h3_cache *cache;
+	struct h3c_species *species;
+	long jmad;
+	char (*names)[32];
+	struct h2_animation_pose *defaults;
+	short *parents;
+	short node_count;
+	char *why;
+	long why_size;
+	boolean opened;
+};
+
+H2_ALIGN static struct h2_graph *h3c_graph_made(void *context)
+{
+	struct h3c_graph_context *c = context;
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
+	struct h2_graph *graph;
+
+	opened = c->species->inheriting ? h3_animation_source_open_inheriting(c->cache, c->jmad, &source, c->why, c->why_size) :
+		h3_animation_source_open(c->cache, c->jmad, &source, c->why, c->why_size);
+	if (!opened)
+		return NULL;
+	c->opened = TRUE;
+	graph = h2_graph_make_from(&source, c->jmad, (char const (*)[32])c->names, c->defaults, c->parents, c->node_count, FALSE, c->why,
+		c->why_size);
+	h3_animation_source_close(opened);
+	return graph;
+}
+
 /* a species' graph made on its first biped's nodes */
 H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_species *species, struct h2w_model const *model)
 {
-	struct h2_graph_source source;
-	struct h3_animation_source *opened;
 	char names[H2W_MAXIMUM_NODES][32];
 	struct h2_animation_pose defaults[H2W_MAXIMUM_NODES];
 	short parents[H2W_MAXIMUM_NODES];
 	char why[160];
 	long n;
 	int k;
+	struct h3c_graph_context c;
 
 	long jmad = h3_animation_graph_with_animations(cache, species->jmad);
 
 	why[0] = 0;
-	opened = species->inheriting ? h3_animation_source_open_inheriting(cache, jmad, &source, why, sizeof(why)) :
-		h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
-	if (!opened)
-	{
-		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not read");
-		return FALSE;
-	}
+	memset(names, 0, sizeof(names));
+	memset(defaults, 0, sizeof(defaults));
+	memset(parents, 0, sizeof(parents));
 	for (n = 0; n < model->node_count; n++)
 	{
 		struct h2w_node const *node = &model->nodes[n];
@@ -559,12 +587,21 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 		defaults[n].rotation[3] = node->rotation[3];
 		defaults[n].scale = 1.0f;
 	}
-	species->graph = h2_graph_make_from(&source, jmad, (char const (*)[32])names, defaults, parents, (short)model->node_count, FALSE,
-		why, sizeof(why));
-	h3_animation_source_close(opened);
+	c.cache = cache;
+	c.species = species;
+	c.jmad = jmad;
+	c.names = names;
+	c.defaults = defaults;
+	c.parents = parents;
+	c.node_count = (short)model->node_count;
+	c.why = why;
+	c.why_size = sizeof(why);
+	c.opened = FALSE;
+	species->graph = h3_animation_graph_memo(cache, "characters", jmad, species->inheriting ? 1 : 0, (char const (*)[32])names, defaults,
+		parents, (short)model->node_count, h3c_graph_made, &c);
 	if (!species->graph)
 	{
-		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not made");
+		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : c.opened ? "not made" : "not read");
 		return FALSE;
 	}
 	{
