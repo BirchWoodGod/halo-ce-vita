@@ -1268,7 +1268,8 @@ H2_ALIGN static void h3w_read_note(struct h3_cache *cache, unsigned char const *
 		w[4] = (unsigned int)sp->parts[p].triangle_count;
 		memcpy(bytes + 4 * H3W_READ_PART_WORDS * (unsigned long)p, w, sizeof(w));
 	}
-	memcpy(bytes + meta, notes, (size_t)count * sizeof(*notes));
+	if (count)
+		memcpy(bytes + meta, notes, (size_t)count * sizeof(*notes));
 	memset(&memo, 0, sizeof(memo));
 	snprintf(memo.name, sizeof(memo.name), "%s", name ? name : "");
 	memo.size = meta + (unsigned long)count * sizeof(*notes);
@@ -1444,8 +1445,10 @@ H2_ALIGN static void h3w_piece_add(struct h2w_model *m, struct h2w_section const
 			memcpy(&w[7], &largest, sizeof(float));
 			w[8] = (unsigned int)payload;
 			w[9] = 0;
-			memcpy(bytes + payload, part->vertices, made);
-			memcpy(bytes + payload + made, part->strip, part->strip_bytes);
+			if (made)
+				memcpy(bytes + payload, part->vertices, made);
+			if (part->strip_bytes)
+				memcpy(bytes + payload + made, part->strip, part->strip_bytes);
 			payload += (long)(made + part->strip_bytes);
 			part->memo = MODEL_PART_MEMO_NOTED;
 			memcpy(part->memo_key, key, sizeof(part->memo_key));
@@ -3133,106 +3136,71 @@ enum
 		2 * 2 * H2W_FIRST_PERSON_SLOTS + 2 * 4 * 4 + 1 + 4 + 2 * 32,
 };
 
-H2_ALIGN static void h3w_put(unsigned char **p, unsigned long long value, int bytes)
-{
-	int k;
+#include "pack_record.h"
 
-	for (k = 0; k < bytes; k++)
-		(*p)[k] = (unsigned char)(value >> (8 * k));
-	*p += bytes;
-}
-
-H2_ALIGN static unsigned long long h3w_get(unsigned char const **p, int bytes)
-{
-	unsigned long long value = 0;
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		value |= (unsigned long long)(*p)[k] << (8 * k);
-	*p += bytes;
-	return value;
-}
-
-H2_ALIGN static void h3w_put_float(unsigned char **p, float value)
-{
-	unsigned int bits;
-
-	memcpy(&bits, &value, 4);
-	h3w_put(p, bits, 4);
-}
-
-H2_ALIGN static float h3w_get_float(unsigned char const **p)
-{
-	unsigned int bits = (unsigned int)h3w_get(p, 4);
-	float value;
-
-	memcpy(&value, &bits, 4);
-	return value;
-}
-
-#define H3W_GET16(p) ((short)(unsigned short)h3w_get(p, 2))
-#define H3W_GET32(p) ((long)(int)(unsigned int)h3w_get(p, 4))
+#define H3W_GET16(p) ((short)(unsigned short)pack_get(p, 2))
+#define H3W_GET32(p) ((long)(int)(unsigned int)pack_get(p, 4))
 
 H2_ALIGN static void h3w_graph_put(struct h2w_graph const *g, unsigned char *out)
 {
 	unsigned char *p = out;
 	long i, k;
 
-	h3w_put(&p, (unsigned long)g->node_count & 0xFFFFFFFFUL, 4);
+	pack_put(&p, (unsigned long)g->node_count & 0xFFFFFFFFUL, 4);
 	for (i = 0; i < H2W_MAXIMUM_GRAPH_NODES; i++)
 	{
 		memcpy(p, g->nodes[i].name, 32), p += 32;
-		h3w_put(&p, (unsigned short)g->nodes[i].parent, 2);
-		h3w_put(&p, (unsigned short)g->nodes[i].child, 2);
-		h3w_put(&p, (unsigned short)g->nodes[i].sibling, 2);
-		h3w_put(&p, (unsigned short)g->nodes[i].source, 2);
+		pack_put(&p, (unsigned short)g->nodes[i].parent, 2);
+		pack_put(&p, (unsigned short)g->nodes[i].child, 2);
+		pack_put(&p, (unsigned short)g->nodes[i].sibling, 2);
+		pack_put(&p, (unsigned short)g->nodes[i].source, 2);
 	}
-	h3w_put(&p, (unsigned long)g->source_count & 0xFFFFFFFFUL, 4);
-	h3w_put(&p, (unsigned long)g->animation_count & 0xFFFFFFFFUL, 4);
+	pack_put(&p, (unsigned long)g->source_count & 0xFFFFFFFFUL, 4);
+	pack_put(&p, (unsigned long)g->animation_count & 0xFFFFFFFFUL, 4);
 	for (i = 0; i < H2W_MAXIMUM_ANIMATIONS; i++)
 	{
 		struct h2w_animation const *a = &g->animations[i];
 
 		memcpy(p, a->name, 32), p += 32;
-		h3w_put(&p, (unsigned short)a->type, 2);
-		h3w_put(&p, (unsigned short)a->frame_count, 2);
-		h3w_put(&p, (unsigned short)a->frame_size, 2);
-		h3w_put(&p, (unsigned short)a->node_count, 2);
+		pack_put(&p, (unsigned short)a->type, 2);
+		pack_put(&p, (unsigned short)a->frame_count, 2);
+		pack_put(&p, (unsigned short)a->frame_size, 2);
+		pack_put(&p, (unsigned short)a->node_count, 2);
 		for (k = 0; k < 2; k++)
-			h3w_put(&p, a->translation_flags[k] & 0xFFFFFFFFUL, 4);
+			pack_put(&p, a->translation_flags[k] & 0xFFFFFFFFUL, 4);
 		for (k = 0; k < 2; k++)
-			h3w_put(&p, a->rotation_flags[k] & 0xFFFFFFFFUL, 4);
+			pack_put(&p, a->rotation_flags[k] & 0xFFFFFFFFUL, 4);
 		for (k = 0; k < 2; k++)
-			h3w_put(&p, a->scale_flags[k] & 0xFFFFFFFFUL, 4);
-		h3w_put(&p, a->default_size & 0xFFFFFFFFUL, 4);
-		h3w_put(&p, a->frame_bytes & 0xFFFFFFFFUL, 4);
-		h3w_put(&p, (unsigned short)a->next, 2);
-		h3w_put_float(&p, a->weight);
-		h3w_put_float(&p, a->normalized_weight);
-		h3w_put(&p, (unsigned short)a->parent, 2);
-		h3w_put(&p, (unsigned short)a->key_frame, 2);
-		h3w_put(&p, (unsigned short)a->second_key_frame, 2);
-		h3w_put(&p, (unsigned short)a->interrupt_frame, 2);
-		h3w_put(&p, (unsigned short)a->slot, 2);
-		h3w_put(&p, (unsigned short)a->set, 2);
-		h3w_put(&p, (unsigned short)a->sound, 2);
-		h3w_put(&p, (unsigned short)a->sound_frame, 2);
-		h3w_put(&p, (unsigned short)a->graph_sound, 2);
+			pack_put(&p, a->scale_flags[k] & 0xFFFFFFFFUL, 4);
+		pack_put(&p, a->default_size & 0xFFFFFFFFUL, 4);
+		pack_put(&p, a->frame_bytes & 0xFFFFFFFFUL, 4);
+		pack_put(&p, (unsigned short)a->next, 2);
+		pack_put_float(&p, a->weight);
+		pack_put_float(&p, a->normalized_weight);
+		pack_put(&p, (unsigned short)a->parent, 2);
+		pack_put(&p, (unsigned short)a->key_frame, 2);
+		pack_put(&p, (unsigned short)a->second_key_frame, 2);
+		pack_put(&p, (unsigned short)a->interrupt_frame, 2);
+		pack_put(&p, (unsigned short)a->slot, 2);
+		pack_put(&p, (unsigned short)a->set, 2);
+		pack_put(&p, (unsigned short)a->sound, 2);
+		pack_put(&p, (unsigned short)a->sound_frame, 2);
+		pack_put(&p, (unsigned short)a->graph_sound, 2);
 	}
 	for (i = 0; i < 2; i++)
 	{
 		for (k = 0; k < H2W_FIRST_PERSON_SLOTS; k++)
-			h3w_put(&p, (unsigned short)g->slots[i][k], 2);
+			pack_put(&p, (unsigned short)g->slots[i][k], 2);
 	}
 	for (i = 0; i < 2; i++)
 	{
 		for (k = 0; k < 4; k++)
-			h3w_put_float(&p, g->pitch_and_turn_screen[i][k]);
+			pack_put_float(&p, g->pitch_and_turn_screen[i][k]);
 	}
-	h3w_put(&p, g->dual != 0, 1);
-	h3w_put(&p, (unsigned long)g->sound_count & 0xFFFFFFFFUL, 4);
+	pack_put(&p, g->dual != 0, 1);
+	pack_put(&p, (unsigned long)g->sound_count & 0xFFFFFFFFUL, 4);
 	for (k = 0; k < 32; k++)
-		h3w_put(&p, (unsigned short)g->sounds[k], 2);
+		pack_put(&p, (unsigned short)g->sounds[k], 2);
 }
 
 /* (its animations' defaults and frames NULL, their memos 0) */
@@ -3265,16 +3233,16 @@ H2_ALIGN static void h3w_graph_get(unsigned char const *in, struct h2w_graph *g)
 		a->frame_size = H3W_GET16(&p);
 		a->node_count = H3W_GET16(&p);
 		for (k = 0; k < 2; k++)
-			a->translation_flags[k] = (unsigned long)h3w_get(&p, 4);
+			a->translation_flags[k] = (unsigned long)pack_get(&p, 4);
 		for (k = 0; k < 2; k++)
-			a->rotation_flags[k] = (unsigned long)h3w_get(&p, 4);
+			a->rotation_flags[k] = (unsigned long)pack_get(&p, 4);
 		for (k = 0; k < 2; k++)
-			a->scale_flags[k] = (unsigned long)h3w_get(&p, 4);
-		a->default_size = (unsigned long)h3w_get(&p, 4);
-		a->frame_bytes = (unsigned long)h3w_get(&p, 4);
+			a->scale_flags[k] = (unsigned long)pack_get(&p, 4);
+		a->default_size = (unsigned long)pack_get(&p, 4);
+		a->frame_bytes = (unsigned long)pack_get(&p, 4);
 		a->next = H3W_GET16(&p);
-		a->weight = h3w_get_float(&p);
-		a->normalized_weight = h3w_get_float(&p);
+		a->weight = pack_get_float(&p);
+		a->normalized_weight = pack_get_float(&p);
 		a->parent = H3W_GET16(&p);
 		a->key_frame = H3W_GET16(&p);
 		a->second_key_frame = H3W_GET16(&p);
@@ -3293,9 +3261,9 @@ H2_ALIGN static void h3w_graph_get(unsigned char const *in, struct h2w_graph *g)
 	for (i = 0; i < 2; i++)
 	{
 		for (k = 0; k < 4; k++)
-			g->pitch_and_turn_screen[i][k] = h3w_get_float(&p);
+			g->pitch_and_turn_screen[i][k] = pack_get_float(&p);
 	}
-	g->dual = (boolean)h3w_get(&p, 1);
+	g->dual = (boolean)pack_get(&p, 1);
 	g->sound_count = H3W_GET32(&p);
 	for (k = 0; k < 32; k++)
 		g->sounds[k] = H3W_GET16(&p);
@@ -3447,7 +3415,8 @@ H2_ALIGN static void h3w_graph_note_side(struct h3_cache *cache, unsigned char c
 		free(notes);
 		return;
 	}
-	memcpy(bytes, notes, notes_bytes);
+	if (notes_bytes)
+		memcpy(bytes, notes, notes_bytes);
 	at = notes_bytes;
 	if (graph)
 	{
@@ -3457,9 +3426,11 @@ H2_ALIGN static void h3w_graph_note_side(struct h3_cache *cache, unsigned char c
 		{
 			struct h2w_animation *a = &graph->animations[i];
 
-			memcpy(bytes + at, a->defaults, a->default_size);
+			if (a->default_size)
+				memcpy(bytes + at, a->defaults, a->default_size);
 			at += a->default_size;
-			memcpy(bytes + at, a->frames, a->frame_bytes);
+			if (a->frame_bytes)
+				memcpy(bytes + at, a->frames, a->frame_bytes);
 			at += a->frame_bytes;
 			a->memo = MODEL_PART_MEMO_NOTED;
 			a->memo_sum = h2w_animation_sum(a);

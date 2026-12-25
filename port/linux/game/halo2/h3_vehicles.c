@@ -1752,13 +1752,13 @@ H2_ALIGN static void h3v_graph_side_put(struct h3v_graph_side const *side, unsig
 
 	memcpy(p, side->screens, sizeof(side->screens)), p += sizeof(side->screens);
 	for (i = 0; i < H2W_MAXIMUM_ANIMATIONS; i++)
-		h3w_put(&p, side->has_screen[i] != 0, 1);
+		pack_put(&p, side->has_screen[i] != 0, 1);
 	for (i = 0; i < 2; i++)
-		h3w_put(&p, (unsigned short)side->hatches[i], 2);
-	h3w_put(&p, (unsigned long)side->hatch_count & 0xFFFFFFFFUL, 4);
-	h3w_put(&p, (unsigned long)side->has_hatch & 0xFFFFFFFFUL, 4);
+		pack_put(&p, (unsigned short)side->hatches[i], 2);
+	pack_put(&p, (unsigned long)side->hatch_count & 0xFFFFFFFFUL, 4);
+	pack_put(&p, (unsigned long)side->has_hatch & 0xFFFFFFFFUL, 4);
 	for (i = 0; i < 2; i++)
-		h3w_put_float(&p, side->hatch_seconds[i]);
+		pack_put_float(&p, side->hatch_seconds[i]);
 }
 
 H2_ALIGN static void h3v_graph_side_from(unsigned char const *in, struct h3v_graph_side *side)
@@ -1769,13 +1769,13 @@ H2_ALIGN static void h3v_graph_side_from(unsigned char const *in, struct h3v_gra
 	memset(side, 0, sizeof(*side));
 	memcpy(side->screens, p, sizeof(side->screens)), p += sizeof(side->screens);
 	for (i = 0; i < H2W_MAXIMUM_ANIMATIONS; i++)
-		side->has_screen[i] = (boolean)h3w_get(&p, 1);
+		side->has_screen[i] = (boolean)pack_get(&p, 1);
 	for (i = 0; i < 2; i++)
 		side->hatches[i] = H3W_GET16(&p);
 	side->hatch_count = H3W_GET32(&p);
 	side->has_hatch = H3W_GET32(&p);
 	for (i = 0; i < 2; i++)
-		side->hatch_seconds[i] = h3w_get_float(&p);
+		side->hatch_seconds[i] = pack_get_float(&p);
 }
 
 H2_ALIGN static void h3v_graph_key(unsigned char *key, struct h3_cache *cache, struct h2v_vehicle const *v, struct h3v_vehicle const *h3)

@@ -695,7 +695,8 @@ H3_ALIGN struct h2_graph *h3_animation_graph_memo(
 			bytes = malloc(notes_bytes + frozen_size + 1);
 			if (bytes)
 			{
-				memcpy(bytes, notes, notes_bytes);
+				if (notes_bytes)
+					memcpy(bytes, notes, notes_bytes);
 				if (frozen_size)
 					memcpy(bytes + notes_bytes, frozen, frozen_size);
 				memset(&memo, 0, sizeof(memo));

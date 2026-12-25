@@ -86,6 +86,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cache/physical_memory_map.h"
 
 #include "tag_relocate.h"
+#include "pack_record.h"
 
 #include <unistd.h>
 #include <math.h>
@@ -15235,27 +15236,7 @@ records were the build's own structures) - is refused whole. */
 #define PIXEL_PACK_MAGIC 0x33787033UL /* "3px3" */
 enum { PIXEL_PACK_VERSION = 3 };
 
-/* ---------- the pack's records as written (fixed widths, little-endian) */
-
-H3_ALIGN static void pp_put(unsigned char **p, unsigned long long value, int bytes)
-{
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		(*p)[k] = (unsigned char)(value >> (8 * k));
-	*p += bytes;
-}
-
-H3_ALIGN static unsigned long long pp_get(unsigned char const **p, int bytes)
-{
-	unsigned long long value = 0;
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		value |= (unsigned long long)(*p)[k] << (8 * k);
-	*p += bytes;
-	return value;
-}
+/* ---------- the pack's records as written (fixed widths, little-endian: pack_record.h) */
 
 /* (a field of each kind: put and got; i32 / u32 hold a long / unsigned long - every one of struct bitmap's is 32
 bits' worth on a 64-bit build too) */
@@ -15274,33 +15255,33 @@ bits' worth on a 64-bit build too) */
 #define PP_TYPE_f32 float
 #define PP_TYPE_f64 double
 
-H3_ALIGN static void pp_put_u8(unsigned char **p, unsigned char v) { pp_put(p, v, 1); }
-H3_ALIGN static void pp_put_i16(unsigned char **p, short v) { pp_put(p, (unsigned short)v, 2); }
-H3_ALIGN static void pp_put_u16(unsigned char **p, unsigned short v) { pp_put(p, v, 2); }
-H3_ALIGN static void pp_put_i32(unsigned char **p, long v) { pp_put(p, (unsigned long)v & 0xFFFFFFFFUL, 4); }
-H3_ALIGN static void pp_put_u32(unsigned char **p, unsigned long v) { pp_put(p, v & 0xFFFFFFFFUL, 4); }
+H3_ALIGN static void pp_put_u8(unsigned char **p, unsigned char v) { pack_put(p, v, 1); }
+H3_ALIGN static void pp_put_i16(unsigned char **p, short v) { pack_put(p, (unsigned short)v, 2); }
+H3_ALIGN static void pp_put_u16(unsigned char **p, unsigned short v) { pack_put(p, v, 2); }
+H3_ALIGN static void pp_put_i32(unsigned char **p, long v) { pack_put(p, (unsigned long)v & 0xFFFFFFFFUL, 4); }
+H3_ALIGN static void pp_put_u32(unsigned char **p, unsigned long v) { pack_put(p, v & 0xFFFFFFFFUL, 4); }
 H3_ALIGN static void pp_put_f32(unsigned char **p, float v)
 {
 	unsigned int bits;
 
 	memcpy(&bits, &v, 4);
-	pp_put(p, bits, 4);
+	pack_put(p, bits, 4);
 }
 H3_ALIGN static void pp_put_f64(unsigned char **p, double v)
 {
 	unsigned long long bits;
 
 	memcpy(&bits, &v, 8);
-	pp_put(p, bits, 8);
+	pack_put(p, bits, 8);
 }
-H3_ALIGN static unsigned char pp_get_u8(unsigned char const **p) { return (unsigned char)pp_get(p, 1); }
-H3_ALIGN static short pp_get_i16(unsigned char const **p) { return (short)(unsigned short)pp_get(p, 2); }
-H3_ALIGN static unsigned short pp_get_u16(unsigned char const **p) { return (unsigned short)pp_get(p, 2); }
-H3_ALIGN static long pp_get_i32(unsigned char const **p) { return (long)(int)(unsigned int)pp_get(p, 4); }
-H3_ALIGN static unsigned long pp_get_u32(unsigned char const **p) { return (unsigned long)pp_get(p, 4); }
+H3_ALIGN static unsigned char pp_get_u8(unsigned char const **p) { return (unsigned char)pack_get(p, 1); }
+H3_ALIGN static short pp_get_i16(unsigned char const **p) { return (short)(unsigned short)pack_get(p, 2); }
+H3_ALIGN static unsigned short pp_get_u16(unsigned char const **p) { return (unsigned short)pack_get(p, 2); }
+H3_ALIGN static long pp_get_i32(unsigned char const **p) { return (long)(int)(unsigned int)pack_get(p, 4); }
+H3_ALIGN static unsigned long pp_get_u32(unsigned char const **p) { return (unsigned long)pack_get(p, 4); }
 H3_ALIGN static float pp_get_f32(unsigned char const **p)
 {
-	unsigned int bits = (unsigned int)pp_get(p, 4);
+	unsigned int bits = (unsigned int)pack_get(p, 4);
 	float v;
 
 	memcpy(&v, &bits, 4);
@@ -15308,7 +15289,7 @@ H3_ALIGN static float pp_get_f32(unsigned char const **p)
 }
 H3_ALIGN static double pp_get_f64(unsigned char const **p)
 {
-	unsigned long long bits = pp_get(p, 8);
+	unsigned long long bits = pack_get(p, 8);
 	double v;
 
 	memcpy(&v, &bits, 8);
@@ -15735,10 +15716,7 @@ H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *na
 		unsigned long n;
 
 		if (fseek(pixel_pack.read, -(long)sizeof(raw), SEEK_END) == 0 && fread(raw, 1, sizeof(raw), pixel_pack.read) == sizeof(raw))
-		{
-			for (n = 0; n < 8; n++)
-				footer[n] = pp_get_u32(&q);
-		}
+			pack_footer_get(q, footer);
 		magic = footer[0];
 		if (footer[0] != PIXEL_PACK_MAGIC || footer[1] != PIXEL_PACK_ENTRY_BYTES || footer[4] != PIXEL_PACK_MEMO_BYTES ||
 			footer[7] != PIXEL_PACK_VERSION || footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
@@ -15814,8 +15792,7 @@ H3_ALIGN static void pixel_pack_end(boolean made)
 			for (n = 0; n < (unsigned long)pixel_pack.memo_count; n++)
 				pixel_pack_memo_put(&pixel_pack.memos[n], q + n * PIXEL_PACK_MEMO_BYTES);
 			q += (unsigned long)pixel_pack.memo_count * PIXEL_PACK_MEMO_BYTES;
-			for (n = 0; n < 8; n++)
-				pp_put_u32(&q, footer[n]);
+			pack_footer_put(q, footer);
 		}
 		ok = ok && fwrite(records, 1, bytes, pixel_pack.write) == bytes;
 		free(records);

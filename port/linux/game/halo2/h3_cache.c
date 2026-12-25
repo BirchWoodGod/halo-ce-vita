@@ -2079,7 +2079,8 @@ H3_ALIGN boolean h3_cache_record_end(struct h3_cache *cache, struct h3_cache_not
 		*notes = malloc((size_t)kept * sizeof(**notes));
 		if (*notes)
 		{
-			memcpy(*notes, record.notes, (size_t)kept * sizeof(**notes));
+			if (kept)
+				memcpy(*notes, record.notes, (size_t)kept * sizeof(**notes));
 			*count = kept;
 		}
 		else

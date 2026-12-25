@@ -2988,10 +2988,10 @@ static void spv3_update_rows(void)
 #ifdef HALO_HALO2
 static int executable_path(char *path, size_t size);
 
-/* ---------- MAKE VITA MAPS (Maps): the Vita's level files made from the player's own Halo 3 maps
+/* ---------- MAKE VITA MAPS (Maps): the Vita's level files made from the player's own maps
 
-The Halo 3 multiplayer levels found in the maps folders (the Xbox 360 set's first, the one Warthog Vita plays), each
-ticked to make; MAKE VITA MAPS runs this program again as chupathingy --make-vita-maps FOLDER LEVEL... in the
+The Halo 3 and Halo 2 multiplayer levels found in the maps folders (Halo 3's Xbox 360 set first, the one Warthog Vita
+plays), Halo 3's each ticked to make (Halo 2's are listed, made on the Vita until its make writes them here); MAKE VITA MAPS runs this program again as chupathingy --make-vita-maps FOLDER LEVEL... in the
 background (h3_vita_maps.c, one level at a time) and shows each level's progress and, in plain words, why one
 failed. The folder it fills is laid out as the Vita's data folder: its contents go onto ux0:data/warthog-vita-dev/. */
 
@@ -3012,7 +3012,8 @@ static struct
 	struct
 	{
 		char name[64];
-		char set[32];           /* its maps folder's name (maps_halo3_xbox360, maps_halo3) */
+		char title[8];          /* halo3, halo2 */
+		char set[32];           /* its maps folder's name (maps_halo3_xbox360, maps_halo3, maps_halo2_xbox ...) */
 		unsigned long long bytes;
 		int ticked;
 		int state;
@@ -3027,7 +3028,8 @@ static struct
 	int stopped;
 } vita_maps;
 
-/* a map of Halo 3's that is a multiplayer level: not a mission (010_jungle), the main menu or a shared map */
+/* a map that is a multiplayer level: not a mission (Halo 3's 010_jungle, Halo 2's 01a_tutorial), the main menu or a
+shared map */
 static int vita_map_multiplayer(const char *name)
 {
 	return name[0] && !isdigit((unsigned char)name[0]) && SDL_strcasecmp(name, "mainmenu") && SDL_strcasecmp(name, "shared") &&
@@ -3036,7 +3038,8 @@ static int vita_map_multiplayer(const char *name)
 
 static void vita_maps_scan(void)
 {
-	static const char *const sets[] = { HALO3_FILES_FOLDER "_xbox360", HALO3_FILES_FOLDER };
+	static const char *const sets[] = { HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER,
+		HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER };
 	int set, index;
 
 	if (vita_maps.process)
@@ -3066,7 +3069,8 @@ static void vita_maps_scan(void)
 				continue;
 			/* (the 360 set's first: the same level of the other set not listed again) */
 			for (index = 0; index < vita_maps.count; index++)
-				known |= !SDL_strcasecmp(vita_maps.levels[index].name, name);
+				known |= !SDL_strcasecmp(vita_maps.levels[index].name, name) &&
+					!strcmp(vita_maps.levels[index].title, strstr(sets[set], "halo3") ? "halo3" : "halo2");
 			snprintf(file, sizeof(file), "%s/%s.map", path, name);
 			if (known || posix_stat(file, &information) != 0)
 				continue;
@@ -3074,9 +3078,12 @@ static void vita_maps_scan(void)
 			memset(&vita_maps.levels[index], 0, sizeof(vita_maps.levels[index]));
 			snprintf(vita_maps.levels[index].name, sizeof(vita_maps.levels[index].name), "%s", name);
 			snprintf(vita_maps.levels[index].set, sizeof(vita_maps.levels[index].set), "%s", sets[set]);
+			snprintf(vita_maps.levels[index].title, sizeof(vita_maps.levels[index].title), "%s", strstr(sets[set], "halo3") ?
+				"halo3" : "halo2");
 			vita_maps.levels[index].bytes = (unsigned long long)information.size_low |
 				((unsigned long long)information.size_high << 32);
-			vita_maps.levels[index].ticked = 1;
+			/* (Halo 2's: listed, not made here yet) */
+			vita_maps.levels[index].ticked = !strcmp(vita_maps.levels[index].title, "halo3");
 		}
 		if (directory)
 			posix_directory_close(directory);
@@ -3109,14 +3116,20 @@ static int vita_maps_start_set(void)
 	for (index = 0; index < vita_maps.count; index++)
 	{
 		if (vita_maps.levels[index].state == _vita_map_waiting && !strcmp(vita_maps.levels[index].set, vita_maps.set))
-			arguments[count++] = vita_maps.levels[index].name;
+		{
+			static char named[VITA_MAPS_MOST][80];
+
+			snprintf(named[count - 3], sizeof(named[0]), "%s:%s", vita_maps.levels[index].title, vita_maps.levels[index].name);
+			arguments[count] = named[count - 3];
+			count++;
+		}
 	}
 	arguments[count] = NULL;
 	environment = SDL_CreateEnvironment(true);
 	/* (the set the copy reads: the Xbox 360 one's own folder, or Halo 3's MCC folder) */
 	if (environment)
-		SDL_SetEnvironmentVariable(environment, "HALO_PACK_MENUS", !strcmp(vita_maps.set, HALO3_FILES_FOLDER) ? "halo3" :
-			"halo3_xbox360", true);
+		SDL_SetEnvironmentVariable(environment, "HALO_PACK_MENUS", !strcmp(vita_maps.set, HALO3_FILES_FOLDER_XBOX360) ?
+			"halo3_xbox360" : "halo3", true);
 	properties = SDL_CreateProperties();
 	SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)arguments);
 	if (environment)
@@ -3188,18 +3201,18 @@ static void vita_maps_make(void)
 /* a line of the maker's: "level 2/5 guardian: 40%", "...: done (71 MB, 50 s)", "...: failed: why" */
 static void vita_maps_line(const char *line)
 {
-	char name[64];
+	char title[16], name[64];
 	int at, of, percent, index;
 	const char *rest;
 
-	if (sscanf(line, "level %d/%d %63[^:]:", &at, &of, name) != 3 || !(rest = strchr(line, ':')))
+	if (sscanf(line, "level %d/%d %15[^/]/%63[^:]:", &at, &of, title, name) != 4 || !(rest = strchr(line, ':')))
 		return;
 	rest++;
 	while (*rest == ' ')
 		rest++;
 	for (index = 0; index < vita_maps.count; index++)
 	{
-		if (SDL_strcasecmp(vita_maps.levels[index].name, name))
+		if (SDL_strcasecmp(vita_maps.levels[index].name, name) || strcmp(vita_maps.levels[index].title, title))
 			continue;
 		if (!strncmp(rest, "done", 4))
 		{
@@ -3312,7 +3325,9 @@ static void vita_maps_rows(void)
 		row = row_add(_action_vita_map_toggle, label);
 		row->argument = index;
 		row->gap = index == 0;
-		snprintf(row->tag, sizeof(row->tag), "%s", strstr(vita_maps.levels[index].set, "xbox360") ? "360" : "MCC");
+		snprintf(row->tag, sizeof(row->tag), "%s %s", !strcmp(vita_maps.levels[index].title, "halo3") ? "H3" : "H2",
+			strstr(vita_maps.levels[index].set, "xbox360") ? "360" : strstr(vita_maps.levels[index].set, "xbox") ? "XBOX" :
+			strstr(vita_maps.levels[index].set, "mcc") ? "MCC" : "");
 		row->tag_color = COLOR_TAG_BLUE;
 		switch (vita_maps.levels[index].state)
 		{
@@ -3342,6 +3357,13 @@ static void vita_maps_rows(void)
 			row->value_color = COLOR_AMBER;
 			break;
 		default:
+			if (strcmp(vita_maps.levels[index].title, "halo3"))
+			{
+				snprintf(row->value, sizeof(row->value), "Later");
+				row->value_color = COLOR_GREY;
+				row->dim = 1;
+				break;
+			}
 			snprintf(row->value, sizeof(row->value), "%s %.0f MB", vita_maps.levels[index].ticked ? "[x]" : "[ ]",
 				(double)vita_maps.levels[index].bytes / (1024.0 * 1024.0));
 			row->value_color = vita_maps.levels[index].ticked ? COLOR_WHITE : COLOR_GREY;
@@ -3349,6 +3371,9 @@ static void vita_maps_rows(void)
 		}
 		if (vita_maps.levels[index].message[0])
 			snprintf(row->help, sizeof(row->help), "%s", vita_maps.levels[index].message);
+		else if (strcmp(vita_maps.levels[index].title, "halo3"))
+			snprintf(row->help, sizeof(row->help), "%s.map in %s. Halo 2's levels are made on the Vita for now; making them here "
+				"comes later.", vita_maps.levels[index].name, vita_maps.levels[index].set);
 		else
 			snprintf(row->help, sizeof(row->help), "%s.map in %s. Press to %s it.", vita_maps.levels[index].name,
 				vita_maps.levels[index].set, vita_maps.levels[index].ticked ? "untick" : "tick");
@@ -6280,7 +6305,8 @@ static void act(const struct row *row)
 		choose(_action_vita_maps_folder);
 		break;
 	case _action_vita_map_toggle:
-		if (!vita_maps.process && row->argument >= 0 && row->argument < vita_maps.count)
+		if (!vita_maps.process && row->argument >= 0 && row->argument < vita_maps.count &&
+			!strcmp(vita_maps.levels[row->argument].title, "halo3"))
 		{
 			vita_maps.levels[row->argument].ticked = !vita_maps.levels[row->argument].ticked;
 			if (vita_maps.levels[row->argument].state != _vita_map_making)

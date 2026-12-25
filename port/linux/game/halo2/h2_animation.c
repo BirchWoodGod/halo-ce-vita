@@ -38,6 +38,7 @@ Variants (Halo 2's next variant sibling) are this engine's permutations.
 #include "h2_cache.h"
 #include "h2_map_source.h"
 #include "h2_caps.h"
+#include "pack_record.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -3827,90 +3828,41 @@ enum
 	GRAPH_FROZEN_ANIMATION_BYTES = 32 + 2 * 8 + 4 + 2 + 1 + 2 + 4 + 4 + 4 * 6 + 4 + 4 + 2,
 };
 
-H2_ALIGN static void frozen_put(unsigned char **p, unsigned long long value, int bytes)
-{
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		(*p)[k] = (unsigned char)(value >> (8 * k));
-	*p += bytes;
-}
-
-H2_ALIGN static unsigned long long frozen_get(unsigned char const **p, int bytes)
-{
-	unsigned long long value = 0;
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		value |= (unsigned long long)(*p)[k] << (8 * k);
-	*p += bytes;
-	return value;
-}
-
-H2_ALIGN static void frozen_put_float(unsigned char **p, float value)
-{
-	unsigned int bits;
-
-	memcpy(&bits, &value, 4);
-	frozen_put(p, bits, 4);
-}
-
-H2_ALIGN static float frozen_get_float(unsigned char const **p)
-{
-	unsigned int bits = (unsigned int)frozen_get(p, 4);
-	float value;
-
-	memcpy(&value, &bits, 4);
-	return value;
-}
-
-#define FROZEN_I16(p) ((short)(unsigned short)frozen_get(p, 2))
-#define FROZEN_I32(p) ((long)(int)(unsigned int)frozen_get(p, 4))
-
-H2_ALIGN static void frozen_bytes_put(unsigned char **p, void const *bytes, unsigned long size)
-{
-	memcpy(*p, bytes, size);
-	*p += size;
-}
-
-H2_ALIGN static void frozen_bytes_get(unsigned char const **p, void *bytes, unsigned long size)
-{
-	memcpy(bytes, *p, size);
-	*p += size;
-}
+#define FROZEN_I16(p) ((short)(unsigned short)pack_get(p, 2))
+#define FROZEN_I32(p) ((long)(int)(unsigned int)pack_get(p, 4))
 
 H2_ALIGN static void frozen_graph_put(unsigned char **p, struct h2_graph const *graph)
 {
 	long k, i;
 	long const *report = &graph->report.animations;
 
-	frozen_put(p, (unsigned short)graph->graph_count, 2);
-	frozen_put(p, (unsigned short)graph->node_count, 2);
-	frozen_put(p, graph->node_list_checksum & 0xFFFFFFFFUL, 4);
-	frozen_put(p, (unsigned int)graph->flies, 4);
-	frozen_put(p, (unsigned long)graph->animation_count & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned short)graph->graph_count, 2);
+	pack_put(p, (unsigned short)graph->node_count, 2);
+	pack_put(p, graph->node_list_checksum & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned int)graph->flies, 4);
+	pack_put(p, (unsigned long)graph->animation_count & 0xFFFFFFFFUL, 4);
 	for (k = 0; k < MAXIMUM_SEATS; k++)
 	{
 		struct ce_seat const *seat = &graph->seats[k];
 
-		frozen_bytes_put(p, seat->label, 32);
-		frozen_bytes_put(p, seat->looking, 24);
+		pack_put_bytes(p, seat->label, 32);
+		pack_put_bytes(p, seat->looking, 24);
 		for (i = 0; i < CE_SEAT_ANIMATIONS; i++)
-			frozen_put(p, (unsigned short)seat->animations[i], 2);
-		frozen_put(p, (unsigned short)seat->class_count, 2);
-		frozen_put(p, seat->alias != 0, 1);
-		frozen_put(p, (unsigned short)seat->alias_of, 2);
-		frozen_put(p, seat->mode & 0xFFFFFFFFUL, 4);
-		frozen_put(p, (unsigned short)seat->mode_label, 2);
+			pack_put(p, (unsigned short)seat->animations[i], 2);
+		pack_put(p, (unsigned short)seat->class_count, 2);
+		pack_put(p, seat->alias != 0, 1);
+		pack_put(p, (unsigned short)seat->alias_of, 2);
+		pack_put(p, seat->mode & 0xFFFFFFFFUL, 4);
+		pack_put(p, (unsigned short)seat->mode_label, 2);
 	}
-	frozen_put(p, (unsigned short)graph->seat_count, 2);
+	pack_put(p, (unsigned short)graph->seat_count, 2);
 	for (i = 0; i < CE_DAMAGE_ANIMATIONS; i++)
-		frozen_put(p, (unsigned short)graph->damage[i], 2);
+		pack_put(p, (unsigned short)graph->damage[i], 2);
 	/* (the report: its longs in order, 16 of them) */
 	for (i = 0; i < 16; i++)
-		frozen_put(p, (unsigned long)report[i] & 0xFFFFFFFFUL, 4);
-	frozen_bytes_put(p, graph->why, 160);
-	frozen_bytes_put(p, graph->grip_marker, 32);
+		pack_put(p, (unsigned long)report[i] & 0xFFFFFFFFUL, 4);
+	pack_put_bytes(p, graph->why, 160);
+	pack_put_bytes(p, graph->grip_marker, 32);
 }
 
 H2_ALIGN static void frozen_graph_get(unsigned char const **p, struct h2_graph *graph)
@@ -3921,21 +3873,21 @@ H2_ALIGN static void frozen_graph_get(unsigned char const **p, struct h2_graph *
 	memset(graph, 0, sizeof(*graph));
 	graph->graph_count = FROZEN_I16(p);
 	graph->node_count = FROZEN_I16(p);
-	graph->node_list_checksum = (unsigned long)frozen_get(p, 4);
-	graph->flies = (int)(unsigned int)frozen_get(p, 4);
+	graph->node_list_checksum = (unsigned long)pack_get(p, 4);
+	graph->flies = (int)(unsigned int)pack_get(p, 4);
 	graph->animation_count = FROZEN_I32(p);
 	for (k = 0; k < MAXIMUM_SEATS; k++)
 	{
 		struct ce_seat *seat = &graph->seats[k];
 
-		frozen_bytes_get(p, seat->label, 32);
-		frozen_bytes_get(p, seat->looking, 24);
+		pack_get_bytes(p, seat->label, 32);
+		pack_get_bytes(p, seat->looking, 24);
 		for (i = 0; i < CE_SEAT_ANIMATIONS; i++)
 			seat->animations[i] = FROZEN_I16(p);
 		seat->class_count = FROZEN_I16(p);
-		seat->alias = (boolean)frozen_get(p, 1);
+		seat->alias = (boolean)pack_get(p, 1);
 		seat->alias_of = FROZEN_I16(p);
-		seat->mode = (unsigned long)frozen_get(p, 4);
+		seat->mode = (unsigned long)pack_get(p, 4);
 		seat->mode_label = FROZEN_I16(p);
 	}
 	graph->seat_count = FROZEN_I16(p);
@@ -3943,9 +3895,9 @@ H2_ALIGN static void frozen_graph_get(unsigned char const **p, struct h2_graph *
 		graph->damage[i] = FROZEN_I16(p);
 	for (i = 0; i < 16; i++)
 		report[i] = FROZEN_I32(p);
-	frozen_bytes_get(p, graph->why, 160);
+	pack_get_bytes(p, graph->why, 160);
 	graph->why[159] = 0;
-	frozen_bytes_get(p, graph->grip_marker, 32);
+	pack_get_bytes(p, graph->grip_marker, 32);
 	graph->grip_marker[31] = 0;
 }
 
@@ -3953,26 +3905,26 @@ H2_ALIGN static void frozen_animation_put(unsigned char **p, struct ce_animation
 {
 	int k;
 
-	frozen_bytes_put(p, a->name, 32);
-	frozen_put(p, (unsigned short)a->type, 2);
-	frozen_put(p, (unsigned short)a->frame_count, 2);
-	frozen_put(p, (unsigned short)a->frame_info_type, 2);
-	frozen_put(p, (unsigned short)a->loop_frame, 2);
-	frozen_put(p, (unsigned short)a->key_frame, 2);
-	frozen_put(p, (unsigned short)a->second_key_frame, 2);
-	frozen_put(p, (unsigned short)a->left_foot, 2);
-	frozen_put(p, (unsigned short)a->right_foot, 2);
-	frozen_put(p, (unsigned long)a->effect_tag & 0xFFFFFFFFUL, 4);
-	frozen_put(p, (unsigned short)a->effect_frame, 2);
-	frozen_put(p, a->disable_weapon_ik != 0, 1);
-	frozen_put(p, (unsigned short)a->next, 2);
-	frozen_put_float(p, a->weight);
-	frozen_put_float(p, a->normalized_weight);
+	pack_put_bytes(p, a->name, 32);
+	pack_put(p, (unsigned short)a->type, 2);
+	pack_put(p, (unsigned short)a->frame_count, 2);
+	pack_put(p, (unsigned short)a->frame_info_type, 2);
+	pack_put(p, (unsigned short)a->loop_frame, 2);
+	pack_put(p, (unsigned short)a->key_frame, 2);
+	pack_put(p, (unsigned short)a->second_key_frame, 2);
+	pack_put(p, (unsigned short)a->left_foot, 2);
+	pack_put(p, (unsigned short)a->right_foot, 2);
+	pack_put(p, (unsigned long)a->effect_tag & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned short)a->effect_frame, 2);
+	pack_put(p, a->disable_weapon_ik != 0, 1);
+	pack_put(p, (unsigned short)a->next, 2);
+	pack_put_float(p, a->weight);
+	pack_put_float(p, a->normalized_weight);
 	for (k = 0; k < 6; k++)
-		frozen_put(p, a->flags[k] & 0xFFFFFFFFUL, 4);
-	frozen_put(p, (unsigned long)a->data_size & 0xFFFFFFFFUL, 4);
-	frozen_put(p, (unsigned long)a->frame_info_size & 0xFFFFFFFFUL, 4);
-	frozen_put(p, (unsigned short)a->frame_size, 2);
+		pack_put(p, a->flags[k] & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned long)a->data_size & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned long)a->frame_info_size & 0xFFFFFFFFUL, 4);
+	pack_put(p, (unsigned short)a->frame_size, 2);
 }
 
 H2_ALIGN static void frozen_animation_get(unsigned char const **p, struct ce_animation *a)
@@ -3980,7 +3932,7 @@ H2_ALIGN static void frozen_animation_get(unsigned char const **p, struct ce_ani
 	int k;
 
 	memset(a, 0, sizeof(*a));
-	frozen_bytes_get(p, a->name, 32);
+	pack_get_bytes(p, a->name, 32);
 	a->name[31] = 0;
 	a->type = FROZEN_I16(p);
 	a->frame_count = FROZEN_I16(p);
@@ -3992,12 +3944,12 @@ H2_ALIGN static void frozen_animation_get(unsigned char const **p, struct ce_ani
 	a->right_foot = FROZEN_I16(p);
 	a->effect_tag = FROZEN_I32(p);
 	a->effect_frame = FROZEN_I16(p);
-	a->disable_weapon_ik = (boolean)frozen_get(p, 1);
+	a->disable_weapon_ik = (boolean)pack_get(p, 1);
 	a->next = FROZEN_I16(p);
-	a->weight = frozen_get_float(p);
-	a->normalized_weight = frozen_get_float(p);
+	a->weight = pack_get_float(p);
+	a->normalized_weight = pack_get_float(p);
 	for (k = 0; k < 6; k++)
-		a->flags[k] = (unsigned long)frozen_get(p, 4);
+		a->flags[k] = (unsigned long)pack_get(p, 4);
 	a->data_size = FROZEN_I32(p);
 	a->frame_info_size = FROZEN_I32(p);
 	a->frame_size = FROZEN_I16(p);
@@ -4066,18 +4018,18 @@ H2_ALIGN void *h2_graph_freeze(
 	}
 	p = bytes;
 	for (k = 0; k < GRAPH_FROZEN_HEAD_WORDS; k++)
-		frozen_put(&p, head[k] & 0xFFFFFFFFUL, 4);
+		pack_put(&p, head[k] & 0xFFFFFFFFUL, 4);
 	frozen_graph_put(&p, graph);
 	if (n)
 	{
-		frozen_bytes_put(&p, graph->node_names, 32 * n);
-		frozen_bytes_put(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
+		pack_put_bytes(&p, graph->node_names, 32 * n);
+		pack_put_bytes(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
 		for (k = 0; k < (long)n; k++)
-			frozen_put(&p, (unsigned short)graph->parents[k], 2);
+			pack_put(&p, (unsigned short)graph->parents[k], 2);
 		for (k = 0; k < (long)n; k++)
-			frozen_put(&p, (unsigned short)graph->first_children[k], 2);
+			pack_put(&p, (unsigned short)graph->first_children[k], 2);
 		for (k = 0; k < (long)n; k++)
-			frozen_put(&p, (unsigned short)graph->next_siblings[k], 2);
+			pack_put(&p, (unsigned short)graph->next_siblings[k], 2);
 	}
 	for (i = 0; i < graph->seat_count; i++)
 	{
@@ -4085,7 +4037,7 @@ H2_ALIGN void *h2_graph_freeze(
 
 		if (seat->alias || !seat->class_count)
 			continue;
-		frozen_bytes_put(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
+		pack_put_bytes(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
 	}
 	for (i = 0; i < graph->animation_count; i++)
 		frozen_animation_put(&p, &graph->animations[i]);
@@ -4094,9 +4046,9 @@ H2_ALIGN void *h2_graph_freeze(
 		struct ce_animation const *a = &graph->animations[i];
 
 		if (a->data_size)
-			frozen_bytes_put(&p, a->data, (unsigned long)a->data_size);
+			pack_put_bytes(&p, a->data, (unsigned long)a->data_size);
 		if (a->frame_info_size)
-			frozen_bytes_put(&p, a->frame_info, (unsigned long)a->frame_info_size);
+			pack_put_bytes(&p, a->frame_info, (unsigned long)a->frame_info_size);
 	}
 	if ((unsigned long)(p - bytes) != *size)
 	{
@@ -4121,7 +4073,7 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 	if (size < 4 * GRAPH_FROZEN_HEAD_WORDS)
 		return NULL;
 	for (k = 0; k < GRAPH_FROZEN_HEAD_WORDS; k++)
-		head[k] = (unsigned long)frozen_get(&p, 4);
+		head[k] = (unsigned long)pack_get(&p, 4);
 	if (head[0] != GRAPH_FROZEN_MAGIC || head[1] != GRAPH_FROZEN_VERSION || head[2] != GRAPH_FROZEN_GRAPH_BYTES ||
 		head[3] != GRAPH_FROZEN_SEAT_BYTES || head[4] != sizeof(struct ce_class) || head[5] != GRAPH_FROZEN_ANIMATION_BYTES ||
 		head[6] != sizeof(struct h2_animation_pose) || head[8] > MAXIMUM_SEATS || head[7] > 0x10000 || head[9] > 0x100000 ||
@@ -4151,8 +4103,8 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 		ok = FALSE;
 	if (ok && n)
 	{
-		frozen_bytes_get(&p, graph->node_names, 32 * n);
-		frozen_bytes_get(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
+		pack_get_bytes(&p, graph->node_names, 32 * n);
+		pack_get_bytes(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
 		for (k = 0; k < (long)n; k++)
 			graph->parents[k] = FROZEN_I16(&p);
 		for (k = 0; k < (long)n; k++)
@@ -4182,7 +4134,7 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 			ok = FALSE;
 			break;
 		}
-		frozen_bytes_get(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
+		pack_get_bytes(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
 	}
 	for (i = 0; ok && i < graph->animation_count; i++)
 	{
@@ -4203,9 +4155,9 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 			break;
 		}
 		if (a->data_size && (a->data = malloc((unsigned long)a->data_size)) != NULL)
-			frozen_bytes_get(&p, a->data, (unsigned long)a->data_size);
+			pack_get_bytes(&p, a->data, (unsigned long)a->data_size);
 		if (a->frame_info_size && (a->frame_info = malloc((unsigned long)a->frame_info_size)) != NULL)
-			frozen_bytes_get(&p, a->frame_info, (unsigned long)a->frame_info_size);
+			pack_get_bytes(&p, a->frame_info, (unsigned long)a->frame_info_size);
 		if ((a->data_size && !a->data) || (a->frame_info_size && !a->frame_info))
 			ok = FALSE;
 	}

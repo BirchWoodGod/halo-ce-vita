@@ -24813,12 +24813,14 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		w->next++;
 		if (!vertices_shared)
 		{
-			memcpy(region_at(r, vertices), part->vertices, part->vertex_bytes);
+			if (part->vertex_bytes)
+				memcpy(region_at(r, vertices), part->vertices, part->vertex_bytes);
 			model_buffer_remember(w, vertex_hash, part->vertex_bytes, vertices);
 		}
 		if (!strip_shared)
 		{
-			memcpy(region_at(r, strip), part->strip, part->strip_bytes);
+			if (part->strip_bytes)
+				memcpy(region_at(r, strip), part->strip, part->strip_bytes);
 			model_buffer_remember(w, strip_hash, part->strip_bytes, strip);
 		}
 		write32(region_at(r, w->vertex_table + 12 * vb + 4), r->link + vertices);

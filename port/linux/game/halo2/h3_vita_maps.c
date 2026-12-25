@@ -1,5 +1,5 @@
 /*
-H3_VITA_MAPS.C - the Vita's level files made on a PC: chupathingy --make-vita-maps OUTDIR LEVEL...
+H3_VITA_MAPS.C - the Vita's level files made on a PC: chupathingy --make-vita-maps OUTDIR [TITLE:]LEVEL...
 
 A Vita makes a Halo 3 level from the player's map at every load: on the device that is minutes and most of its
 memory. A PC makes the same pieces once, from the same map, as the Vita would (h3_level.c: "the Vita's make on a
@@ -7,15 +7,20 @@ PC"), and the player copies them to the card. For each level this runs a copy of
 with the Vita's settings and stops (h3_level.c's vita_make_result), and writes OUTDIR laid out as the Vita's data
 folder (ux0:data/warthog-vita-dev/):
 
-	OUTDIR/vitamaps/halo3/<level>/<level>.h3pixels   the level's pixel pack (h3_level.c)
-	OUTDIR/vitamaps/halo3/<level>/manifest.txt       what it was made from and with: the source map's name, size and
-	                                                  check, the format, the settings, the textures made smaller
-	                                                  than the map has them, the counts and the PC make's audit sums
-	OUTDIR/vitamaps/halo3/<level>/make.log           the copy's log
+	OUTDIR/vitamaps/<title>/<level>/<level>.h3pixels   the level's pixel pack (h3_level.c)
+	OUTDIR/vitamaps/<title>/<level>/manifest.txt       what it was made from and with: the title (halo2, halo3), the
+	                                                    source map's set, name, size and check, the title's format, the
+	                                                    settings, the textures made smaller than the map has them, the
+	                                                    counts and the PC make's audit sums
+	OUTDIR/vitamaps/<title>/<level>/make.log           the copy's log
+
+A level is TITLE:LEVEL (halo3:guardian, halo2:lockout) or a Halo 3 level's name alone. Halo 3's levels are made today;
+a Halo 2 level is refused with a plain line until Halo 2's make writes its files the same way (its made level file,
+<level>.map, and the files beside it: they would go in vitamaps/halo2/<level>/ with a manifest of the same keys).
 
 The Vita takes a level's folder only if its manifest names the map the Vita has (its size and check) and this
 format; else it says so in its log and makes the level as before. Progress goes to stdout in plain lines - "level
-2/5 guardian: 40%", "level 2/5 guardian: done (71 MB)", "level 3/5 narrows: failed: <why>" - which Setup reads
+2/5 halo3/guardian: 40%", "level 2/5 halo3/guardian: done (71 MB)", "level 3/5 halo3/chill: failed: <why>" - which Setup reads
 (launcher.c). The copies inherit this process's environment (the data folder, the Halo 3 file set) and are run
 with no window and no sound, offline. The exit status: 0 every level made, 1 some failed, 2 a bad command line.
 */
@@ -256,7 +261,8 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fprintf(file, "# its own map is the source_map below (size and check) and the format is its own; else it makes the level.\n");
 	vita_maps_result_value(result, "format", value, sizeof(value));
 	fprintf(file, "format %s\n", value);
-	fprintf(file, "game halo3\n");
+	fprintf(file, "title halo3\n");
+	fprintf(file, "files h3pixels\n");
 	fprintf(file, "level %s\n", level);
 	vita_maps_result_value(result, "source_map", value, sizeof(value));
 	fprintf(file, "source_map %s\n", value);
@@ -265,7 +271,7 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	vita_maps_result_value(result, "source_check", value, sizeof(value));
 	fprintf(file, "source_check %s\n", value);
 	vita_maps_result_value(result, "source_files", value, sizeof(value));
-	fprintf(file, "source_files %s\n", value);
+	fprintf(file, "set %s\n", value);
 	fprintf(file, "pack %s.h3pixels\n", level);
 	fprintf(file, "pack_size %llu\n", pack_size);
 	fprintf(file, "pack_sum %08lx\n", pack_sum);
@@ -304,7 +310,7 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 }
 
 /* one level made by a copy of this program; 1 made */
-static int vita_maps_level(char const *self, char const *out, char const *level, int index, int count, long timeout)
+static int vita_maps_level(char const *self, char const *out, char const *title, char const *level, int index, int count, long timeout)
 {
 	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], line[2048], why[600] = "", last_error[600] = "";
 	int channel[2], status = 0, percent = -1, made = 0;
@@ -313,10 +319,17 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 	FILE *from, *log;
 	char *result;
 
-	snprintf(folder, sizeof(folder), "%s/vitamaps/halo3/%s", out, level);
+	if (strcmp(title, "halo3"))
+	{
+		printf("level %d/%d %s/%s: failed: %s levels are not made on a PC yet (the Vita makes its multiplayer levels itself)\n", index,
+			count, title, level, !strcmp(title, "halo2") ? "Halo 2" : "this game's");
+		fflush(stdout);
+		return 0;
+	}
+	snprintf(folder, sizeof(folder), "%s/vitamaps/%s/%s", out, title, level);
 	if (!vita_maps_folder(folder))
 	{
-		printf("level %d/%d %s: failed: the folder %s cannot be made\n", index, count, level, folder);
+		printf("level %d/%d %s/%s: failed: the folder %s cannot be made\n", index, count, title, level, folder);
 		fflush(stdout);
 		return 0;
 	}
@@ -324,11 +337,11 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 	remove(path);
 	if (pipe(channel) != 0)
 	{
-		printf("level %d/%d %s: failed: no pipe for the copy (%s)\n", index, count, level, strerror(errno));
+		printf("level %d/%d %s/%s: failed: no pipe for the copy (%s)\n", index, count, title, level, strerror(errno));
 		fflush(stdout);
 		return 0;
 	}
-	printf("level %d/%d %s: 0%%\n", index, count, level);
+	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
 	fflush(stdout);
 	child = fork();
 	if (child == 0)
@@ -368,7 +381,7 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 	if (child < 0)
 	{
 		close(channel[0]);
-		printf("level %d/%d %s: failed: the copy could not start (%s)\n", index, count, level, strerror(errno));
+		printf("level %d/%d %s/%s: failed: the copy could not start (%s)\n", index, count, title, level, strerror(errno));
 		fflush(stdout);
 		return 0;
 	}
@@ -391,7 +404,7 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 			if (sscanf(line, "vita make progress: %d", &p) == 1 && p != percent)
 			{
 				percent = p;
-				printf("level %d/%d %s: %d%%\n", index, count, level, p > 99 ? 99 : p);
+				printf("level %d/%d %s/%s: %d%%\n", index, count, title, level, p > 99 ? 99 : p);
 				fflush(stdout);
 			}
 			/* (the copy's own words for a level it cannot make) */
@@ -452,10 +465,10 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 			snprintf(why, sizeof(why), "the level was made but no pixel pack was written (out of disk space?)");
 		}
 		else
-			printf("level %d/%d %s: done (%.0f MB, %.0f s)\n", index, count, level, (double)size / (1024.0 * 1024.0), vita_maps_now() - started);
+			printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)size / (1024.0 * 1024.0), vita_maps_now() - started);
 	}
 	if (!made)
-		printf("level %d/%d %s: failed: %s\n", index, count, level, why);
+		printf("level %d/%d %s/%s: failed: %s\n", index, count, title, level, why);
 	fflush(stdout);
 	free(result);
 	return made;
@@ -464,14 +477,14 @@ static int vita_maps_level(char const *self, char const *out, char const *level,
 int h3_vita_maps_main(void)
 {
 	static char arguments[2 + VITA_MAPS_LEVELS][VITA_MAPS_ARGUMENT];
-	char self[VITA_MAPS_ARGUMENT], levels[VITA_MAPS_LEVELS][256];
+	char self[VITA_MAPS_ARGUMENT], levels[VITA_MAPS_LEVELS][256], titles[VITA_MAPS_LEVELS][16];
 	int count = vita_maps_arguments(arguments, 2 + VITA_MAPS_LEVELS), level_count = 0, made = 0, k;
 	char const *timeout = getenv("HALO_VITA_MAPS_TIMEOUT");
 	ssize_t length;
 
 	if (count < 4)
 	{
-		printf("usage: chupathingy --make-vita-maps OUTDIR LEVEL...  (LEVEL: a Halo 3 map's name, as guardian or chill)\n");
+		printf("usage: chupathingy --make-vita-maps OUTDIR [TITLE:]LEVEL...  (halo3:guardian, or guardian; halo2:lockout)\n");
 		return 2;
 	}
 	length = readlink("/proc/self/exe", self, sizeof(self) - 1);
@@ -487,11 +500,26 @@ int h3_vita_maps_main(void)
 		return 2;
 	}
 	for (k = 3; k < count && level_count < VITA_MAPS_LEVELS; k++)
-		vita_maps_level_name(arguments[k], levels[level_count++], sizeof(levels[0]));
+	{
+		char const *colon = strchr(arguments[k], ':'), *name = arguments[k];
+
+		snprintf(titles[level_count], sizeof(titles[0]), "halo3");
+		if (colon && colon - arguments[k] < (long)sizeof(titles[0]))
+		{
+			snprintf(titles[level_count], sizeof(titles[0]), "%.*s", (int)(colon - arguments[k]), arguments[k]);
+			name = colon + 1;
+		}
+		/* (Halo 3's names of its levels, as Setup shows them, are Halo 3's alone) */
+		if (!strcmp(titles[level_count], "halo3"))
+			vita_maps_level_name(name, levels[level_count], sizeof(levels[0]));
+		else
+			snprintf(levels[level_count], sizeof(levels[0]), "%s", name);
+		level_count++;
+	}
 	printf("making %d level%s for the Vita into %s\n", level_count, level_count == 1 ? "" : "s", arguments[2]);
 	fflush(stdout);
 	for (k = 0; k < level_count; k++)
-		made += vita_maps_level(self, arguments[2], levels[k], k + 1, level_count, timeout ? atol(timeout) : 900);
+		made += vita_maps_level(self, arguments[2], titles[k], levels[k], k + 1, level_count, timeout ? atol(timeout) : 900);
 	printf("%d of %d level%s made\n", made, level_count, level_count == 1 ? "" : "s");
 	fflush(stdout);
 	return made == level_count ? 0 : 1;
