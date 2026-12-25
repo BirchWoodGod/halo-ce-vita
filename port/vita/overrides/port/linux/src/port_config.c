@@ -352,8 +352,16 @@ Performance as well) */
 /* What draws the Chupathingy menus' Video, Audio and Network Setup and
 Delta Privacy: the overlay where the build has it (the Guide's builds,
 menu_screens.c), the pages of widgets elsewhere (the consoles, which show
-the Xbox menus, and the dedicated server) */
-#ifdef HALO_GUIDE
+the Xbox menus, and the dedicated server). The Vita keeps the pages of
+widgets too: the overlay's main menu and pages draw pictures, whose atlas
+(ui_overlay.c's ART_SIZE, 2048 x 2048 RGBA) is 16 MB of the 34 MB C heap and
+16 MB more of user RAM as a texture; with it the C heap is full at the main
+menu and nothing of the overlay's menus is drawn. "overlay" can still be
+named in config.toml */
+#if defined(HALO_GUIDE) && !defined(VITA_MENUS_WIDGETS_DEFAULT)
+#define VITA_MENUS_WIDGETS_DEFAULT 1
+#endif
+#if defined(HALO_GUIDE) && !VITA_MENUS_WIDGETS_DEFAULT
 #define DEFAULT_MENUS_ENGINE "\"overlay\""
 #else
 #define DEFAULT_MENUS_ENGINE "\"widgets\""
@@ -4798,10 +4806,11 @@ static const struct
 	"xbox" or tuning.preset "potato", keeps it) */
 	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
 #endif
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) && !VITA_MENUS_WIDGETS_DEFAULT
 	/* the pages of widgets, the default until 0.9.3 drew Video, Audio and
 	Network Setup and Delta Privacy on the overlay (a file that names
-	"widgets" keeps them) */
+	"widgets" keeps them; not asked on the Vita, whose default they still
+	are) */
 	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
 #endif
 #if !defined(CONSOLE_DEFAULTS) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE_NO_FORGE)

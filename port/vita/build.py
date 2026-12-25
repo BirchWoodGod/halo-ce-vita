@@ -125,6 +125,18 @@ HALO2_DEVICE_WINDOW = {
     "high": "0x86000000U",
     "tag_cache": "0x2000000UL",
 }
+# --vita-halo3-device: the same for Halo 3 mode's multiplayer maps. A 40 MB
+# tag cache (Guardian's tags and structure BSP are 36 MB), so 104 MB of
+# contiguous memory, and a 96 MB game heap for the level's make, which peaks
+# at 78 MB of the modes' heap (a 72 MB heap sent a block the game points at
+# outside the window); what the made level keeps for the loader is a file on
+# the card (the game's h3_level.c spill). One build cannot be both yet: the
+# window is sized before the mode is known.
+HALO3_DEVICE_WINDOW = {
+    "low": "0x7A000000U",
+    "high": "0x86800000U",
+    "tag_cache": "0x2800000UL",
+}
 
 # what the Vita asks of the shared code (the game's
 # port/linux/include/halo_console_features.h lists each capability)
@@ -509,6 +521,9 @@ def add_arguments(parser: Any) -> None:
                         help="with --vita-halo2: the memory window sized for a real Vita and Halo 2's multiplayer "
                              "maps (HALO2_DEVICE_WINDOW: a smaller game heap, tag cache and contiguous memory); "
                              "without it the window is the 256 MB that only the emulator has room for")
+    parser.add_argument("--vita-halo3-device", action="store_true",
+                        help="with --vita-halo2: the memory window sized for a real Vita and Halo 3's multiplayer "
+                             "maps (HALO3_DEVICE_WINDOW); not with --vita-halo2-device")
     parser.add_argument("--vita-delta-standin", action="store_true",
                         help="a dev build whose HTTPS can be pointed at a stand-in for the site in env.txt "
                              "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release")
@@ -672,15 +687,19 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # (h2_host_compat.c): 128 MB of it in place of 48, a 256 MB window, and
     # a C heap of 24 MB in place of 40, host/vita_main.c)
     halo2_device = bool(getattr(sln.args, "vita_halo2_device", False))
-    if halo2_device and not halo2:
-        raise SystemExit("--vita-halo2-device: with --vita-halo2 only")
+    halo3_device = bool(getattr(sln.args, "vita_halo3_device", False))
+    if (halo2_device or halo3_device) and not halo2:
+        raise SystemExit("--vita-halo2-device, --vita-halo3-device: with --vita-halo2 only")
+    if halo2_device and halo3_device:
+        raise SystemExit("--vita-halo2-device or --vita-halo3-device, not both: the window is one size")
+    device_window = HALO2_DEVICE_WINDOW if halo2_device else HALO3_DEVICE_WINDOW if halo3_device else None
     if halo2:
-        low = HALO2_DEVICE_WINDOW["low"] if halo2_device else "0x78000000U"
+        low = device_window["low"] if device_window else "0x78000000U"
         defines = [f"-DHALO_CONSOLE_WINDOW_LOW={low}" if flag.startswith("-DHALO_CONSOLE_WINDOW_LOW=") else flag
                    for flag in defines]
-        if halo2_device:
-            defines += [f"-DHALO_CONSOLE_WINDOW_HIGH={HALO2_DEVICE_WINDOW['high']}",
-                        f"-DHALO_CONSOLE_HALO2_TAG_CACHE_SIZE={HALO2_DEVICE_WINDOW['tag_cache']}"]
+        if device_window:
+            defines += [f"-DHALO_CONSOLE_WINDOW_HIGH={device_window['high']}",
+                        f"-DHALO_CONSOLE_HALO2_TAG_CACHE_SIZE={device_window['tag_cache']}"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
@@ -915,7 +934,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
 
     # ---------- the Vita side, with the SDK's ABI
     host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
-                           (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) else []) + [
+                           (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) or
+                            getattr(sln.args, "vita_halo3_device", False) else []) + [
         version_define,
         f"'-DVITA_TITLE_ID=\"{title_id}\"'",
         f"'-DVITA_DATA_DIRECTORY=\"{data_directory}\"'",

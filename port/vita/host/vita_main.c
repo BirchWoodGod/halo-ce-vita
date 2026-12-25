@@ -49,7 +49,11 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 /* newlib's heap (malloc): the platform layer's and the libraries'. The game's
 own allocations are in the Xbox window's heap (the translated layout's
 xbox_heap.c), so this is smaller than Halo CE Vita's 48 MB, which held both */
-#ifdef HALO_HALO2
+#if defined(HALO_HALO2) && defined(HALO_VITA_SMALL_BUFFERS)
+/* (a device build of the modes, build.py: 28 MB, the network's pool being
+4 MB of it where it was 8 - vita_net.c) */
+unsigned int _newlib_heap_size_user = 28 * 1024 * 1024;
+#elif defined(HALO_HALO2)
 /* (the Halo 2 and Halo 3 modes' units allocate in the window, which is 80 MB
 larger for them: build.py; 24 MB left the texture decoder 1.4 MB on Lockout) */
 unsigned int _newlib_heap_size_user = 32 * 1024 * 1024;
@@ -63,7 +67,13 @@ unsigned int _newlib_heap_size_user = 34 * 1024 * 1024;
 
 /* the game's frames are large (the AI's firing position search overflowed
 the main thread's default stack on hardware; Linux gives 8 MB) */
+#ifdef HALO_VITA_SMALL_BUFFERS
+/* (a device build of the modes: 8 MB, Linux's own; the game's update, whose
+frames are the large ones, runs on the tick's thread and its 8 MB) */
+#define GAME_THREAD_STACK_SIZE (8 * 1024 * 1024)
+#else
 #define GAME_THREAD_STACK_SIZE (16 * 1024 * 1024)
+#endif
 
 int halo_main(int argc, char **argv);
 

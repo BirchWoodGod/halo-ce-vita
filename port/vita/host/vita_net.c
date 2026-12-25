@@ -57,7 +57,13 @@ endpoints ask for 256 KB each (transport_endpoint_winsock.c) - with 1 MB
 the request failed (WSAENOBUFS), the sockets kept their small default
 buffers, and in a match the host's connection to its own client filled
 up and timed out: the player could not move and the host went down */
+#ifdef HALO_VITA_SMALL_BUFFERS
+/* (a device build of the modes, build.py: the C heap is 4 MB smaller.
+Sixteen endpoints' 256 KB) */
+#define NET_MEMORY_SIZE (4 * 1024 * 1024)
+#else
 #define NET_MEMORY_SIZE (8 * 1024 * 1024)
+#endif
 /* the sockets one select waits on: the game's own few, or internet play's
 thread (p2p.c), which waits on its tunnel, a stand-in per peer port and
 stream and the signalling brokers' connections */
