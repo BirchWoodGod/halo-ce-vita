@@ -699,7 +699,7 @@ static boolean collision_vector_cluster_walk(
 		object->object.magic_number = global_object_marker;
 		if (object->object.next_object_index == NONE &&
 			(object_index == ignore_object_index ||
-				TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+				(object->object.flags HALO2(& HALO2_COLLIDES_INVISIBLE_MASK(object)) & FLAG(_object_invisible_bit)) ||
 				!TEST_FLAG(flags, object->object.type + _collision_test_objects_first_type_bit) ||
 				!fast_vector_intersects_sphere(
 					point,
@@ -1524,7 +1524,7 @@ boolean collision_get_features_in_sphere(
 								real reach;
 
 								if (object_index == ignore_object_index ||
-									TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+									(object->object.flags HALO2(& HALO2_COLLIDES_INVISIBLE_MASK(object)) & FLAG(_object_invisible_bit)) ||
 									TEST_FLAG(object->object.flags, _object_no_collisions_bit) ||
 									(TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
 										object->object.type == _object_type_biped))
