@@ -889,51 +889,57 @@ static BOOL power_of_two(unsigned long value)
 
 struct texture_entry
 {
+	/* (what every lookup of a texture already decoded reads comes first,
+	side by side: the key, the tests of vita_texture_get's first return,
+	then the texture and its description - 32-byte cache lines, and a
+	lookup a stage of every draw) */
 	struct texture_entry *next;
 	DWORD data, format_word, size_word;
 	unsigned long palette_hash;
-	struct vgxm_texture texture;
 	BOOL valid;
-	struct xgpu_texture_description description;
-	unsigned long address, size;
 	unsigned long generation;
-	unsigned long last_used_frame;
 	/* the pool generation the texels were decoded into */
 	unsigned long pool_serial;
 	/* the memory watch serial at the last page check: while it stands, no
 	page has been written and the check can be skipped */
 	unsigned long checked_serial;
+	unsigned long last_used_frame;
 	/* a texture outside the map's tag data (the game fills it at run time:
 	the text glyph cache, the loading screen...): the Vita sees no writes
 	by game code, so its texels are checksummed once a frame instead */
 	int dynamic;
-	unsigned long checksum, checksum_frame;
-	/* the pool memory the texels were decoded into, reused when a dynamic
-	texture changes (the movie's frame each frame would otherwise fill the
-	pool in seconds), and the pool segment it is in (-1: none) */
-	void *memory;
-	unsigned long memory_size;
+	/* the pool segment its texels are in (-1: none) */
 	int segment;
-	/* the frame its pool segment was filled again and it was forgotten,
-	plus one (0: not forgotten so); the pool's pressure, below */
-	unsigned long forgotten_frame;
 	/* (the decoder, below) its decode in the background, while a lower
 	level of it is drawn (texture holds that level meanwhile) */
 	struct decode_job *job;
-	/* (Warthog, HALO_CONSOLE_HOST_ART) the menu art serial its art was
-	looked up at, and whether it is a menu art's PNG */
-	unsigned long art_serial;
-	/* (an MCC map's texture: its texels the MCC loader's own, not in the
-	Xbox window: mcc_texture_bridge.c xgpu_mcc_texture_source) */
-	int mcc;
-	int art;
-	/* (Warthog) hud_hires_settings() when it was last built: the high-res
-	HUD's settings changed since, it is looked up again */
-	unsigned long hud_settings;
 	/* its texels could not be decoded whole (the C heap without the room
 	for a level's scratch - a 1024x1024 lightmap's 4 MB): drawn from its
 	stand-in meanwhile, decoded again at this frame (0: decoded whole) */
 	unsigned long retry_frame;
+	/* (Warthog, HALO_CONSOLE_HOST_ART) the menu art serial its art was
+	looked up at */
+	unsigned long art_serial;
+	/* (Warthog) hud_hires_settings() when it was last built: the high-res
+	HUD's settings changed since, it is looked up again */
+	unsigned long hud_settings;
+	struct vgxm_texture texture;
+	struct xgpu_texture_description description;
+	unsigned long address, size;
+	unsigned long checksum, checksum_frame;
+	/* the pool memory the texels were decoded into, reused when a dynamic
+	texture changes (the movie's frame each frame would otherwise fill the
+	pool in seconds) */
+	void *memory;
+	unsigned long memory_size;
+	/* the frame its pool segment was filled again and it was forgotten,
+	plus one (0: not forgotten so); the pool's pressure, below */
+	unsigned long forgotten_frame;
+	/* (an MCC map's texture: its texels the MCC loader's own, not in the
+	Xbox window: mcc_texture_bridge.c xgpu_mcc_texture_source) */
+	int mcc;
+	/* (HALO_CONSOLE_HOST_ART) whether it is a menu art's PNG */
+	int art;
 };
 
 #define TEXTURE_BUCKET_COUNT 4096
@@ -941,6 +947,10 @@ struct texture_entry
 
 static struct texture_entry *texture_buckets[TEXTURE_BUCKET_COUNT];
 static unsigned long texture_frame;
+/* (HALO_TEXTURE_QUICK, vita_texture_get) the generation the quick table's
+slots are of: moved on wherever an entry, the pool or the frame changes, which
+empties the table */
+static unsigned long texture_quick_generation = 1;
 /* each pool segment's last frame drawn from or decoded into: the pool,
 full, fills again the one drawn from longest ago (vgxm_memory.h
 pool_recycle) */
@@ -972,6 +982,52 @@ static unsigned long palette_hash(const D3DCOLOR *palette)
 	for (index = 0; index < 256; index++)
 		hash = (hash ^ palette[index]) * 16777619UL;
 	return hash ? hash : 1;
+}
+
+/* palette_hash of a palettized texture's palette, kept from the last one
+asked for while it can be told that the palette's colours are the same: the
+same palette, in the contiguous memory, with nothing written there through a
+lock since (D3DPalette_Lock marks its memory written, which moves
+memory_watch_serial - the textures' own texels are trusted the same way,
+vita_texture_get), in the same frame. Every level surface with a bump map
+samples one through the game's one palette: its 256 colours were hashed for
+each such stage of each draw, most of a texture lookup's time.
+HALO_PALETTE_HASH_KEPT=0 hashes each time, as before; =2 (a check) hashes
+each time as well and logs a kept hash that is not the colours'. */
+
+static unsigned long palette_hash_kept(const D3DCOLOR *palette)
+{
+	static const D3DCOLOR *kept_palette;
+	static unsigned long kept_hash, kept_serial, kept_frame;
+	static int kept_on = -1;
+	unsigned long serial;
+
+	if (kept_on < 0)
+		kept_on = getenv("HALO_PALETTE_HASH_KEPT") ? atoi(getenv("HALO_PALETTE_HASH_KEPT")) : 1;
+	if (!palette || !kept_on)
+		return palette_hash(palette);
+	serial = memory_watch_serial();
+	if (palette != kept_palette || serial != kept_serial || texture_frame != kept_frame)
+	{
+		/* (kept only for memory the watch covers; the serial read before
+		the colours, so a write during the hash leaves it behind) */
+		kept_palette = platform_is_contiguous((void *)palette) ? palette : NULL;
+		kept_serial = serial;
+		kept_frame = texture_frame;
+		kept_hash = palette_hash(palette);
+		return kept_hash;
+	}
+	if (kept_on == 2)
+	{
+		static unsigned long checked, different;
+
+		checked++;
+		if (palette_hash(palette) != kept_hash && different++ < 8)
+			platform_log("palette hash kept: not the colours' (palette %p)", (const void *)palette);
+		if (checked % 20000 == 0)
+			platform_log("palette hash kept: %lu checked, %lu differ", checked, different);
+	}
+	return kept_hash;
 }
 
 /* (texture_build's allocation: the entry's own memory again when it is
@@ -1059,6 +1115,7 @@ static void *pool_alloc(unsigned long size)
 		platform_log("texture pool full (%lu KB): emptied", vgxm_pool_used() / 1024);
 		vgxm_pool_reset();
 		pool_serial++;
+		texture_quick_generation++;
 		stats_pool_resets++;
 		memory = vgxm_pool_alloc(size, 128);
 	}
@@ -2393,6 +2450,7 @@ static void decode_job_finish(struct decode_job *job)
 
 	if (stand_in_only < 0)
 		stand_in_only = getenv("HALO_TEX_STAND_IN_ONLY") && atoi(getenv("HALO_TEX_STAND_IN_ONLY"));
+	texture_quick_generation++;
 	if (entry && entry->job == job)
 	{
 		entry->job = NULL;
@@ -2437,6 +2495,7 @@ static void decode_job_cancel(struct texture_entry *entry)
 	struct decode_job *job = entry->job;
 	int expected = _decode_queued;
 
+	texture_quick_generation++;
 	entry->job = NULL;
 	if (!job)
 		return;
@@ -2497,6 +2556,7 @@ void vita_texture_decodes_quiesce(void)
 {
 	int index, waited = 0;
 
+	texture_quick_generation++;
 	if (decoder_state <= 0)
 		return;
 	for (index = 0; index < DECODE_JOBS; index++)
@@ -2530,6 +2590,7 @@ static void decodes_quiesce_range(const void *base, unsigned long size)
 {
 	int index, waited = 0;
 
+	texture_quick_generation++;
 	if (decoder_state <= 0)
 		return;
 	for (index = 0; index < DECODE_JOBS; index++)
@@ -3141,7 +3202,119 @@ const struct vgxm_texture *vita_texture_memo_take(void *handle, unsigned long fr
 	return &entry->texture;
 }
 
+/* HALO_TEXTURE_QUICK=1 (off by default; a trial): the lookups of a frame's
+textures after each one's first, from a small table instead of the texture's
+entry. A slot is the answer vita_texture_get gave from its first return for
+a texture with nothing else to it (the per-stage memo's kind: no decode in
+the background, no palette, no checksum, not the text atlas), kept while
+nothing the answer depends on has changed: the table is emptied
+(texture_quick_generation) at each frame's end - so every texture's first
+lookup of a frame is the whole one, which marks it used - and wherever the
+whole lookup does more than answer, a decode is swapped in or given up, the
+pool or an entry is forgotten, and when the memory watch's serial, the menu
+art's, the high-res HUD's settings or the text atlas's texture moves. A hit
+reads the slot alone: the entry's own lines, most of what a lookup costs on
+the device, stay untouched.
+HALO_TEXTURE_QUICK_VERIFY=1 makes the whole lookup as well for every hit and
+counts the answers that differ (logged every 300 frames with the hits). */
+#define TEXTURE_QUICK_SLOTS 512
+static struct texture_quick
+{
+	DWORD data, format_word, size_word;
+	unsigned long generation;
+	const struct vgxm_texture *texture;
+	struct xgpu_texture_description description;
+} texture_quick[TEXTURE_QUICK_SLOTS];
+static int texture_quick_on = -1, texture_quick_verify;
+static unsigned long texture_quick_watch, texture_quick_art, texture_quick_hud, texture_quick_atlas;
+static unsigned long texture_quick_hits, texture_quick_lookups, texture_quick_mismatches;
+/* (the entry the whole lookup answered from, if a slot may keep it) */
+static struct texture_entry *texture_quick_candidate;
+
+static void texture_quick_report(void)
+{
+	if (texture_quick_on > 0 && texture_frame % 300 == 0 && texture_quick_lookups)
+	{
+		platform_log("texture quick: %lu of %lu lookups from the table (%.1f%%)%s%lu differ", texture_quick_hits,
+			texture_quick_lookups, 100.0 * texture_quick_hits / texture_quick_lookups,
+			texture_quick_verify ? ", each checked: " : "; not checked: ", texture_quick_mismatches);
+		texture_quick_hits = texture_quick_lookups = 0;
+	}
+}
+
+static const struct vgxm_texture *texture_get_full(const DWORD *resource, const D3DCOLOR *palette,
+	struct xgpu_texture_description *description, int streamed);
+
 const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLOR *palette,
+	struct xgpu_texture_description *description, int streamed)
+{
+	struct texture_quick *slot;
+	const struct vgxm_texture *texture;
+	unsigned long watch, art = 0, hud = 0, atlas = 0;
+
+	if (texture_quick_on < 0)
+	{
+		texture_quick_on = getenv("HALO_TEXTURE_QUICK") && atoi(getenv("HALO_TEXTURE_QUICK")) != 0;
+		texture_quick_verify = texture_quick_on && getenv("HALO_TEXTURE_QUICK_VERIFY") &&
+			atoi(getenv("HALO_TEXTURE_QUICK_VERIFY")) != 0;
+		if (texture_quick_on)
+			platform_log("texture quick: on%s (HALO_TEXTURE_QUICK)", texture_quick_verify ? ", each checked (VERIFY)" : "");
+	}
+	if (!texture_quick_on)
+		return texture_get_full(resource, palette, description, streamed);
+	watch = memory_watch_serial();
+#ifdef HALO_CONSOLE_HOST_ART
+	{
+		extern volatile unsigned long vita_text_atlas_data;
+
+		art = menu_art_serial();
+		hud = hud_hires_settings();
+		atlas = __atomic_load_n(&vita_text_atlas_data, __ATOMIC_ACQUIRE);
+	}
+#endif
+	if (watch != texture_quick_watch || art != texture_quick_art || hud != texture_quick_hud || atlas != texture_quick_atlas)
+	{
+		texture_quick_watch = watch;
+		texture_quick_art = art;
+		texture_quick_hud = hud;
+		texture_quick_atlas = atlas;
+		texture_quick_generation++;
+	}
+	slot = &texture_quick[((resource[1] >> 4) ^ (resource[1] >> 13) ^ resource[4]) % TEXTURE_QUICK_SLOTS];
+	texture_quick_lookups++;
+	if (slot->generation == texture_quick_generation && slot->data == resource[1] && slot->format_word == resource[3] &&
+		slot->size_word == resource[4])
+	{
+		texture_quick_hits++;
+		if (!texture_quick_verify)
+		{
+			memo_candidate = NULL;
+			*description = slot->description;
+			return slot->texture;
+		}
+		texture = texture_get_full(resource, palette, description, streamed);
+		if (texture != slot->texture || memcmp(description, &slot->description, sizeof(*description)))
+		{
+			if (texture_quick_mismatches++ < 16)
+				platform_log("texture quick verify: texture %08lx differs (table %p, lookup %p)", (unsigned long)resource[1],
+					(const void *)slot->texture, (const void *)texture);
+		}
+	}
+	else
+		texture = texture_get_full(resource, palette, description, streamed);
+	if (texture && texture_quick_candidate)
+	{
+		slot->data = resource[1];
+		slot->format_word = resource[3];
+		slot->size_word = resource[4];
+		slot->texture = texture;
+		slot->description = *description;
+		slot->generation = texture_quick_generation;
+	}
+	return texture;
+}
+
+static const struct vgxm_texture *texture_get_full(const DWORD *resource, const D3DCOLOR *palette,
 	struct xgpu_texture_description *description, int streamed)
 {
 	DWORD data = resource[1], format_word = resource[3], size_word = resource[4];
@@ -3149,9 +3322,10 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 	struct texture_entry *entry, *oldest_variant = NULL;
 	unsigned long generation, variant_count = 0, drop;
 	BOOL palettized = ((format_word & D3DFORMAT_FORMAT_MASK) >> D3DFORMAT_FORMAT_SHIFT) == 0x0b;
-	unsigned long hash = palettized ? palette_hash(palette) : 0;
+	unsigned long hash = palettized ? palette_hash_kept(palette) : 0;
 
 	memo_candidate = NULL;
+	texture_quick_candidate = NULL;
 #if defined(HALO_MCC) && HALO_MCC
 	/* (an MCC map's texture: its own description and texels, as the bgfx
 	renderer takes them; known by the texels' address, never the header's
@@ -3287,9 +3461,12 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 			)
 		{
 			memo_candidate = entry;
+			texture_quick_candidate = entry;
 		}
 		return &entry->texture;
 	}
+	/* (more than an answer from here on: the quick table starts over) */
+	texture_quick_generation++;
 	entry->checked_serial = memory_watch_serial();
 	generation = memory_watch_generation(entry->address, entry->size);
 #ifdef HALO_CONSOLE_HOST_ART
@@ -3537,6 +3714,8 @@ void vita_texture_cache_begin_frame(void)
 	frame_decode_us = 0;
 	frame_decode_loading = 0;
 	texture_frame++;
+	texture_quick_generation++;
+	texture_quick_report();
 	{
 		extern volatile unsigned long halo_settings_generation;
 		static unsigned long settings_seen;
@@ -3596,6 +3775,7 @@ static unsigned long texture_entries_free(void)
 {
 	unsigned long bucket, count = 0;
 
+	texture_quick_generation++;
 	for (bucket = 0; bucket < TEXTURE_BUCKET_COUNT; bucket++)
 	{
 		struct texture_entry **link = &texture_buckets[bucket];
@@ -3628,6 +3808,7 @@ unsigned long vita_texture_pool_release(void)
 	pool_last_size = 0;
 	freed = vgxm_pool_release();
 	pool_serial++;
+	texture_quick_generation++;
 	entries = texture_entries_free();
 	if (entries)
 		platform_log("textures: %lu entries (%lu KB) freed with the map", entries,
@@ -3654,6 +3835,7 @@ static unsigned long texture_cache_forget(const void *base, unsigned long size, 
 	unsigned long bucket, count = 0;
 	struct texture_entry *entry;
 
+	texture_quick_generation++;
 	if (!size)
 		return 0;
 	for (bucket = 0; bucket < TEXTURE_BUCKET_COUNT; bucket++)

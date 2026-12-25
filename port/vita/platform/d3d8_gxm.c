@@ -16,6 +16,7 @@ the game gave their surface, as in the OpenGL device.
 
 #include "vita_xgpu.h"
 #include "vita_gxm.h"
+#include "vita_compare.h"
 #include "dynamic_resolution.h"
 #include "blend_constant.h"
 #include "vita_render_pass.h"
@@ -4161,8 +4162,8 @@ memo_taken:
 			sampled_levels = state[2] == D3DTEXF_NONE ? 1 : description.levels;
 		}
 		if (sampled_key[stage].source != source ||
-			memcmp(sampled_key[stage].control, source->control, sizeof(source->control)) ||
-			memcmp(sampled_key[stage].state, state, sizeof(sampled_key[stage].state)) ||
+			vita_words_differ(sampled_key[stage].control, source->control, sizeof(source->control) / 4) ||
+			vita_words_differ(sampled_key[stage].state, state, sizeof(sampled_key[stage].state) / 4) ||
 			sampled_key[stage].levels != sampled_levels)
 		{
 			sampled[stage] = *source;
@@ -5612,9 +5613,8 @@ static void execute_draw(struct render_command *command)
 		linear one: any difference from the real scale needs the copy) */
 		const float (*snapshot)[4] = (const float (*)[4])draw->fragment_uniforms[1] + (VITA_FU_TEXTURE_SCALE - VITA_FU_A_COUNT);
 
-		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
-			if (memcmp(snapshot[stage], texture_scale[stage], sizeof(float) * 4))
-				break;
+		/* (the four stages' scales at once: any difference needs the copy) */
+		stage = vita_words_differ(snapshot, texture_scale, D3DTSS_MAXSTAGES * 4) ? 0 : D3DTSS_MAXSTAGES;
 	}
 	if (stage < D3DTSS_MAXSTAGES)
 	{

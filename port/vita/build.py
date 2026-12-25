@@ -223,6 +223,9 @@ CONSOLE_FEATURES = [
     "-DHALO_CONSOLE_RENDER_CACHES",
     # an ADPCM stream decoded by the mixer as it plays (#2138)
     "-DHALO_CONSOLE_DECODE_IN_MIXER",
+    # the mixer's steady blocks in passes of their own, the same output to
+    # the bit (dsound_sdl.c; HALO_AUDIO_STEADY_MIX=0 turns them off)
+    "-DHALO_CONSOLE_STEADY_MIX",
     # the saves' CRC by slices of 8, profiles written whole and held in
     # memory (#2140)
     "-DHALO_CONSOLE_SAFE_SAVES",

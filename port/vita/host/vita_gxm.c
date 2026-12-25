@@ -43,6 +43,7 @@ each frame's presentation.
 
 #include "vita_controls.h"
 #include "vita_gxm.h"
+#include "vita_compare.h"
 #include "vita_host.h"
 #include "vita_overlay_font.h"
 
@@ -3956,7 +3957,7 @@ void vgxm_draw(const struct vgxm_draw *draw)
 		if (slot < 0 || !draw->textures[index])
 			continue;
 		/* (the device declares a sampler only for a stage with a texture) */
-		if (!shadow.texture_set[slot] || memcmp(shadow.textures[slot], draw->textures[index]->control, 16))
+		if (!shadow.texture_set[slot] || vita_words_differ(shadow.textures[slot], draw->textures[index]->control, 4))
 		{
 			memcpy(shadow.textures[slot], draw->textures[index]->control, 16);
 			shadow.texture_set[slot] = 1;
@@ -4001,7 +4002,7 @@ void vgxm_draw(const struct vgxm_draw *draw)
 			stencil[1] = stencil[2] = stencil[3] = SCE_GXM_STENCIL_OP_KEEP;
 			stencil[4] = stencil[5] = stencil[6] = 0;
 		}
-		if (memcmp(shadow.stencil, stencil, sizeof(stencil)))
+		if (vita_words_differ(shadow.stencil, stencil, sizeof(stencil) / 4))
 		{
 			memcpy(shadow.stencil, stencil, sizeof(stencil));
 			sceGxmSetFrontStencilFunc(gxm.context, (SceGxmStencilFunc)stencil[0], (SceGxmStencilOp)stencil[1],
@@ -4059,12 +4060,12 @@ void vgxm_draw(const struct vgxm_draw *draw)
 			memcpy(clip, draw->clip, sizeof(clip));
 			if (gxm.scene_cell)
 				cell_place(viewport, clip);
-			if (memcmp(shadow.viewport, viewport, sizeof(viewport)))
+			if (vita_words_differ(shadow.viewport, viewport, sizeof(viewport) / 4))
 			{
 				memcpy(shadow.viewport, viewport, sizeof(viewport));
 				sceGxmSetViewport(gxm.context, viewport[0], viewport[3], viewport[1], viewport[4], viewport[2], viewport[5]);
 			}
-			if (memcmp(shadow.clip, clip, sizeof(shadow.clip)) || shadow.clip_scale[0] != scale_x ||
+			if (vita_words_differ(shadow.clip, clip, sizeof(shadow.clip) / 4) || shadow.clip_scale[0] != scale_x ||
 				shadow.clip_scale[1] != scale_y)
 			{
 				memcpy(shadow.clip, clip, sizeof(shadow.clip));
