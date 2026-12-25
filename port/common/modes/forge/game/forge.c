@@ -589,6 +589,26 @@ static struct
 	{ "levels\\multi\\shrine\\shrine", "Sandtrap", FALSE, TRUE },
 	{ "levels\\multi\\snowbound\\snowbound", "Snowbound", FALSE, TRUE },
 	{ "levels\\multi\\zanzibar\\zanzibar", "Last Resort", FALSE, TRUE },
+#ifdef HALO_HALO2
+	/* (the map packs' and MCC's later levels: offered where the map's file is in the folder, by the
+	level name Halo 3 mode's menus start them with) */
+	{ "levels\\multi\\armory\\armory", "Rat's Nest", FALSE, TRUE },
+	{ "levels\\multi\\bunkerworld\\bunkerworld", "Standoff", FALSE, TRUE },
+	{ "levels\\multi\\chillout\\chillout", "Cold Storage", FALSE, TRUE },
+	{ "levels\\multi\\descent\\descent", "Assembly", FALSE, TRUE },
+	{ "levels\\multi\\docks\\docks", "Longshore", FALSE, TRUE },
+	{ "levels\\multi\\fortress\\fortress", "Citadel", FALSE, TRUE },
+	{ "levels\\multi\\ghosttown\\ghosttown", "Ghost Town", FALSE, TRUE },
+	{ "levels\\multi\\lockout\\lockout", "Blackout", FALSE, TRUE },
+	{ "levels\\multi\\midship\\midship", "Heretic", FALSE, TRUE },
+	{ "levels\\multi\\sandbox\\sandbox", "Sandbox", FALSE, TRUE },
+	{ "levels\\multi\\sidewinder\\sidewinder", "Avalanche", FALSE, TRUE },
+	{ "levels\\multi\\spacecamp\\spacecamp", "Orbital", FALSE, TRUE },
+	{ "levels\\multi\\warehouse\\warehouse", "Foundry", FALSE, TRUE },
+	{ "levels\\multi\\s3d_edge\\s3d_edge", "Edge", FALSE, TRUE },
+	{ "levels\\multi\\s3d_turf\\s3d_turf", "Icebox", FALSE, TRUE },
+	{ "levels\\multi\\s3d_waterfall\\s3d_waterfall", "Waterfall", FALSE, TRUE },
+#endif
 };
 
 /* our own names for the multiplayer maps' objects, by the last part of
@@ -6743,6 +6763,27 @@ boolean forge_command(
 		}
 		return started;
 	}
+#ifdef HALO_HALO2
+	/* (Halo 3: "variant <name>" - the map variant of the player's own files the next games are played on, a file's
+	name or a variant's title -, "variant none", "variant": which. halo2/h3_map_variant.c) */
+	if (!strcmp(word, "variant"))
+	{
+		boolean halo3_mode_active(void);
+		void h3_map_variant_select(char const *name);
+		char const *h3_map_variant_selected(void);
+
+		if (!halo3_mode_active())
+		{
+			console_warning("forge variant: Halo 3's map variants are for Halo 3's maps");
+			return FALSE;
+		}
+		if (rest[0])
+			h3_map_variant_select(!strcmp(rest, "none") ? "" : rest);
+		console_printf(FALSE, "forge variant: %s", h3_map_variant_selected()[0] ? h3_map_variant_selected() : "none (the maps as they are)");
+		platform_log("forge: map variant: %s", h3_map_variant_selected()[0] ? h3_map_variant_selected() : "none");
+		return TRUE;
+	}
+#endif
 	if (!strcmp(word, "layouts"))
 	{
 		static struct forge_store_entry entries[FORGE_STORE_MAXIMUM_LISTED];
