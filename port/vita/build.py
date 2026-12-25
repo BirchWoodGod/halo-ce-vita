@@ -700,6 +700,14 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if device_window:
             defines += [f"-DHALO_CONSOLE_WINDOW_HIGH={device_window['high']}",
                         f"-DHALO_CONSOLE_HALO2_TAG_CACHE_SIZE={device_window['tag_cache']}"]
+            # a device build's stacks: 2 MB each for the tick's thread and a
+            # Halo 3 level's make, 8 MB each elsewhere. A thread's stack is
+            # user RAM for as long as the thread lives; on Guardian (HALO_STACK_LOG=1
+            # in env.txt) the game thread went 101 KB deep, the tick 99 KB, the
+            # make 196 KB. The game thread's 2 MB: host/vita_main.c
+            defines = ["-DHALO_CONSOLE_TICK_OVERLAP_STACK_SIZE=0x200000UL"
+                       if flag.startswith("-DHALO_CONSOLE_TICK_OVERLAP_STACK_SIZE=") else flag for flag in defines]
+            defines.append("-DHALO_CONSOLE_H3_MAKE_STACK_BYTES=0x200000")
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
@@ -1004,7 +1012,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     vpk = build_dir / "warthog.vpk"
     n.rule(name="vita_link",
            command=("$vita_sdk_bin/arm-vita-eabi-gcc -Wl,-q,--defsym=__sce_headroom=0x1000 "
-                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
+                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelAllocMemBlock,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
                     # (the counters' records name every function, so none
                     # is left out, those with parts the Vita has not too:
                     # nothing calls these)

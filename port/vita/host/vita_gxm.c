@@ -629,6 +629,13 @@ float halo_brightness_curve(void);
 /* the curve the next blit_texture applies (0: none) */
 static float blit_curve;
 
+/* (debug, HALO_MEMORY_LOW) the free memory after a step of the start-up */
+static void memory_stage(const char *when)
+{
+	if (getenv("HALO_MEMORY_LOW") && atoi(getenv("HALO_MEMORY_LOW")))
+		vita_host_log_memory(when);
+}
+
 int vgxm_initialize(void *arena, unsigned long arena_size)
 {
 	SceGxmInitializeParams initialize;
@@ -656,6 +663,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 			megabytes = 40;
 		initialize.parameterBufferSize = megabytes * 1024 * 1024;
 	}
+	memory_stage("before the renderer");
 	memory_figure_check();
 	memory_configure(initialize.parameterBufferSize);
 	result = sceGxmInitialize(&initialize);
@@ -664,6 +672,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 		log_line("gxm: sceGxmInitialize failed: 0x%08x", (unsigned)result);
 		return -1;
 	}
+	memory_stage("after sceGxmInitialize");
 	gxm.notification = sceGxmGetNotificationRegion();
 	*gxm.notification = 0;
 
@@ -739,6 +748,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 	gxm.back_buffer = 0;
 	gxm.front_buffer = DISPLAY_BUFFERS_AT_START - 1;
 
+	memory_stage("after the context and the display buffers");
 	buffer_sizes_configure();
 	/* the shader patcher */
 	if (!block_allocate(&gxm.patcher_buffer, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, PATCHER_BUFFER_SIZE, 1, "patcher") ||
@@ -766,12 +776,14 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 	}
 
 	/* the game's memory, the rings and the texture pool */
+	memory_stage("after the patcher");
 	result = sceGxmMapMemory(arena, arena_size, SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE);
 	if (result < 0)
 	{
 		log_line("gxm: cannot map the memory window: 0x%08x", (unsigned)result);
 		return -1;
 	}
+	memory_stage("after the window is mapped");
 	for (index = 0; index < RING_COUNT; index++)
 	{
 		if (!block_allocate(&gxm.rings[index], SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, RING_SIZE, 1, "frame ring"))
@@ -779,6 +791,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 		if (!block_allocate(&gxm.worker_rings[index], SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, WORKER_RING_SIZE, 1, "worker ring"))
 			return -1;
 	}
+	memory_stage("after the rings");
 	if (!pool_initialize())
 		return -1;
 	if (block_allocate(&gxm.visibility, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
@@ -786,6 +799,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 		memset(gxm.visibility.base, 0, gxm.visibility.size);
 	gxm.visibility_bound = -1;
 
+	memory_stage("after the texture pool and the visibility buffer");
 	shader_ids_make();
 	shader_cache_check();
 	gxm.clear_vertex = vgxm_shader_get(clear_vertex_source, 0);
@@ -808,6 +822,7 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 		log_line("gxm: the built-in programs do not compile");
 		return -1;
 	}
+	memory_stage("after the shipped shaders");
 	shader_precompile();
 	{
 		const char *setting = getenv("HALO_UPSCALE_FILTER");

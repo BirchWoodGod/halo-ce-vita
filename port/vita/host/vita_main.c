@@ -26,6 +26,7 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 #include <psp2/io/stat.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/apputil.h>
+#include <psp2/appmgr.h>
 #include <psp2/power.h>
 
 #include <pthread.h>
@@ -68,14 +69,19 @@ unsigned int _newlib_heap_size_user = 34 * 1024 * 1024;
 /* the game's frames are large (the AI's firing position search overflowed
 the main thread's default stack on hardware; Linux gives 8 MB) */
 #ifdef HALO_VITA_SMALL_BUFFERS
-/* (a device build of the modes: 8 MB, Linux's own; the game's update, whose
-frames are the large ones, runs on the tick's thread and its 8 MB) */
-#define GAME_THREAD_STACK_SIZE (8 * 1024 * 1024)
+/* (a device build of the modes: 2 MB; the game's update, whose frames are
+the large ones, runs on the tick's thread. On Guardian the game thread went
+101 KB deep - HALO_STACK_LOG=1 says how deep each thread has been. The
+watchdog's and the heartbeat's threads: 128 KB each, 1 MB elsewhere) */
+#define GAME_THREAD_STACK_SIZE (2 * 1024 * 1024)
+#define SMALL_THREAD_STACK_SIZE (128 * 1024)
 #else
 #define GAME_THREAD_STACK_SIZE (16 * 1024 * 1024)
+#define SMALL_THREAD_STACK_SIZE (1024 * 1024)
 #endif
 
 int halo_main(int argc, char **argv);
+void vita_host_memory_low_sample(void);
 
 const char *vita_host_data_directory(void)
 {
@@ -213,6 +219,7 @@ void *vita_host_block_alloc(const char *name, unsigned long size, int *uid)
 		return NULL;
 	sceKernelGetMemBlockBase(block, &base);
 	*uid = block;
+	vita_host_memory_low_sample();
 	return base;
 }
 
@@ -271,6 +278,7 @@ void *vita_host_phycont_block_alloc(const char *name, unsigned long size, int *u
 		return NULL;
 	sceKernelGetMemBlockBase(block, &base);
 	*uid = block;
+	vita_host_memory_low_sample();
 	return base;
 }
 
@@ -288,6 +296,7 @@ void *vita_host_cdram_block_alloc(const char *name, unsigned long size, int *uid
 		return NULL;
 	sceKernelGetMemBlockBase(block, &base);
 	*uid = block;
+	vita_host_memory_low_sample();
 	return base;
 }
 
@@ -301,6 +310,153 @@ void vita_host_log_memory(const char *when)
 	sceKernelGetFreeMemorySize(&info);
 	snprintf(message, sizeof(message), "vita: free memory %s: user %d KB, cdram %d KB, phycont %d KB", when,
 		info.size_user / 1024, info.size_cdram / 1024, info.size_phycont / 1024);
+	vita_host_log(message);
+}
+
+/* ---------- (debug) what a run's memory came to
+
+HALO_MEMORY_LOW=1: the least free memory of each kind between two heartbeats,
+sampled every 20 ms and at each block the modes take, in the heartbeat's
+line. HALO_STACK_LOG=1: each thread's stack of 256 KB or more and how deep it
+has been (each stack is painted as its thread is made: the first word that
+is not the paint), and each memory block the program asks of the kernel.
+HALO_MEMORY_HOLD_KB=user,cdram,phycont: blocks taken at start and never used,
+for an emulator's run with the free memory a real Vita has. */
+static volatile int memory_low_on;
+static volatile int memory_low[3] = { 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF };
+
+void vita_host_memory_low_sample(void)
+{
+	SceKernelFreeMemorySizeInfo info;
+	int values[3], index;
+
+	if (!memory_low_on)
+		return;
+	free_memory(&info);
+	values[0] = info.size_user / 1024;
+	values[1] = info.size_cdram / 1024;
+	values[2] = info.size_phycont / 1024;
+	for (index = 0; index < 3; index++)
+	{
+		int seen = __atomic_load_n(&memory_low[index], __ATOMIC_RELAXED);
+
+		while (values[index] < seen &&
+			!__atomic_compare_exchange_n(&memory_low[index], &seen, values[index], 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+			;
+	}
+}
+
+static void memory_low_thread(void *unused)
+{
+	(void)unused;
+	for (;;)
+	{
+		vita_host_memory_low_sample();
+		sceKernelDelayThread(20000);
+	}
+}
+
+static void memory_hold(void)
+{
+	static const SceKernelMemBlockType types[3] = { SCE_KERNEL_MEMBLOCK_TYPE_USER_RW,
+		SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW };
+	const char *setting = getenv("HALO_MEMORY_HOLD_KB");
+	int index;
+
+	for (index = 0; index < 3 && setting && *setting; index++)
+	{
+		char *end = NULL;
+		unsigned long left = strtoul(setting, &end, 10) * 1024UL, step = 16UL << 20, held = 0;
+
+		/* (in pieces: an emulator's pool may have no single piece that large) */
+		while (left >= (1UL << 20))
+		{
+			unsigned long size = left < step ? left & ~0xFFFFFUL : step;
+
+			if (sceKernelAllocMemBlock("held", types[index], size, NULL) >= 0)
+			{
+				left -= size;
+				held += size;
+			}
+			else if (step > (1UL << 20))
+				step >>= 1;
+			else
+				break;
+		}
+		{
+			char message[96];
+
+			snprintf(message, sizeof(message), "vita: HALO_MEMORY_HOLD_KB: %lu KB of kind %d held", held >> 10, index);
+			vita_host_log(message);
+		}
+		setting = *end == ',' ? end + 1 : "";
+	}
+}
+
+/* ---------- (debug) which of the program's static data a stretch of the run
+wrote: vita_host_statics_mark sums every 64 bytes of .data and .bss,
+vita_host_statics_diff writes the runs of 64 bytes whose sum changed since
+to a file the caller opened ("offset size" lines, the offset from __data_start: a link map
+names the tables). For finding what a level's make leaves in the program's
+own tables. The sums are a 2.7 MB block made at the first mark */
+extern char __data_start[], __bss_end__[];
+enum { STATICS_GRANULE = 64 };
+static unsigned int *statics_sums;
+
+static unsigned int statics_sum(const unsigned char *bytes)
+{
+	const unsigned int *words = (const unsigned int *)(const void *)bytes;
+	unsigned int sum = 2166136261U;
+	int index;
+
+	for (index = 0; index < STATICS_GRANULE / 4; index++)
+		sum = (sum ^ words[index]) * 16777619U;
+	return sum;
+}
+
+void vita_host_statics_mark(void)
+{
+	unsigned long count = (unsigned long)(__bss_end__ - __data_start) / STATICS_GRANULE, index;
+
+	if (!statics_sums)
+	{
+		int uid = -1;
+
+		statics_sums = vita_host_block_alloc("statics sums", count * sizeof(unsigned int), &uid);
+		if (!statics_sums)
+			statics_sums = vita_host_cdram_block_alloc("statics sums", count * sizeof(unsigned int), &uid);
+	}
+	for (index = 0; statics_sums && index < count; index++)
+		statics_sums[index] = statics_sum((const unsigned char *)__data_start + index * STATICS_GRANULE);
+}
+
+void vita_host_statics_diff(void *opened, const char *path)
+{
+	unsigned long count = (unsigned long)(__bss_end__ - __data_start) / STATICS_GRANULE, index, first = 0, runs = 0, bytes = 0;
+	FILE *file = statics_sums ? opened : NULL;
+	char message[200];
+	int open = 0;
+
+	if (!file)
+		return;
+	fprintf(file, "# data 0x%08lx to 0x%08lx, %d bytes a sum\n", (unsigned long)(uintptr_t)__data_start,
+		(unsigned long)(uintptr_t)__bss_end__, (int)STATICS_GRANULE);
+	for (index = 0; index <= count; index++)
+	{
+		int changed = index < count &&
+			statics_sums[index] != statics_sum((const unsigned char *)__data_start + index * STATICS_GRANULE);
+
+		if (changed && !open)
+			first = index;
+		else if (!changed && open)
+		{
+			fprintf(file, "%lu %lu\n", first * STATICS_GRANULE, (index - first) * STATICS_GRANULE);
+			runs++;
+			bytes += (index - first) * STATICS_GRANULE;
+		}
+		open = changed;
+	}
+	snprintf(message, sizeof(message), "vita: static data written since the mark: %lu KB in %lu runs (%s)", bytes >> 10, runs, path);
 	vita_host_log(message);
 }
 
@@ -715,10 +871,39 @@ SceUID __wrap_sceKernelCreateThread(const char *name, SceKernelThreadEntry entry
 			affinity = masks[core];
 	}
 	thread = __real_sceKernelCreateThread(name, entry, priority, stack, attributes, affinity, options);
+	/* (debug, HALO_STACK_LOG) the stack painted before the thread starts, but
+	for a page at each end: stacks_log reads how deep the thread has been */
+	if (thread >= 0 && stack >= 256 * 1024 && getenv("HALO_STACK_LOG") && atoi(getenv("HALO_STACK_LOG")))
+	{
+		SceKernelThreadInfo info;
+
+		memset(&info, 0, sizeof(info));
+		info.size = sizeof(info);
+		if (sceKernelGetThreadInfo(thread, &info) >= 0 && info.stack && info.stackSize >= 256 * 1024)
+			memset((char *)info.stack + 4096, 0xA5, info.stackSize - 8192);
+	}
 
 	if (thread >= 0 && (index = __atomic_fetch_add(&tracked_count, 1, __ATOMIC_RELAXED)) < TRACKED_THREADS)
 		tracked_threads[index] = thread;
 	return thread;
+}
+
+/* (debug, HALO_MEMORY_LOW=2) every memory block asked of the kernel: its
+name, kind and size (the libraries' too: the call is wrapped, build.py) */
+SceUID __real_sceKernelAllocMemBlock(const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOpt *options);
+SceUID __wrap_sceKernelAllocMemBlock(const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOpt *options)
+{
+	SceUID block = __real_sceKernelAllocMemBlock(name, type, size, options);
+
+	if (memory_low_on >= 2 && size >= 64 * 1024 && (!name || strcmp(name, "h2_scratch")))
+	{
+		char message[128];
+
+		snprintf(message, sizeof(message), "memory: block '%s' kind 0x%08x, %u KB: 0x%08x", name ? name : "", (unsigned)type,
+			(unsigned)size >> 10, (unsigned)block);
+		vita_host_log(message);
+	}
+	return block;
 }
 
 /* each thread's state, run time and priority, as UDP lines (HALO_UDP_LOG) */
@@ -845,6 +1030,39 @@ static void profile_write(void)
 }
 #endif
 
+/* (debug, HALO_STACK_LOG) the stacks of 256 KB and more: size and depth */
+static void stacks_log(void)
+{
+	char line[900];
+	int index, used = 0, count = tracked_count < TRACKED_THREADS ? tracked_count : TRACKED_THREADS;
+	unsigned long total = 0;
+
+	used = snprintf(line, sizeof(line), "stacks:");
+	for (index = 0; index < count; index++)
+	{
+		SceKernelThreadInfo info;
+		const unsigned int *word, *end;
+
+		memset(&info, 0, sizeof(info));
+		info.size = sizeof(info);
+		if (sceKernelGetThreadInfo(tracked_threads[index], &info) < 0 || !info.stack)
+			continue;
+		total += (unsigned long)info.stackSize;
+		if (info.stackSize < 256 * 1024)
+			continue;
+		word = (const unsigned int *)info.stack + 1024;
+		end = (const unsigned int *)info.stack + info.stackSize / 4;
+		/* (the deepest word written is the lowest: one word in 64 looked at) */
+		while (word < end && *word == 0xA5A5A5A5U)
+			word += 64;
+		if (used < (int)sizeof(line) - 64)
+			used += snprintf(line + used, sizeof(line) - used, " %s %lu/%lu KB", info.name,
+				(unsigned long)((const char *)end - (const char *)word) >> 10, (unsigned long)info.stackSize >> 10);
+	}
+	snprintf(line + used, sizeof(line) - used, "; all %d threads' stacks %lu KB", count, total >> 10);
+	vita_host_log(line);
+}
+
 static void heartbeat_thread(void *unused)
 {
 	(void)unused;
@@ -884,6 +1102,18 @@ static void heartbeat_thread(void *unused)
 		if (getenv("HALO_EVENTS"))
 			event_line(message);
 		vita_host_log(message);
+		if (memory_low_on)
+		{
+			char line[160];
+
+			snprintf(line, sizeof(line), "memory: the least free since the last line: user %d KB, cdram %d KB, phycont %d KB",
+				__atomic_exchange_n(&memory_low[0], 0x7FFFFFFF, __ATOMIC_RELAXED),
+				__atomic_exchange_n(&memory_low[1], 0x7FFFFFFF, __ATOMIC_RELAXED),
+				__atomic_exchange_n(&memory_low[2], 0x7FFFFFFF, __ATOMIC_RELAXED));
+			vita_host_log(line);
+		}
+		if (getenv("HALO_STACK_LOG") && atoi(getenv("HALO_STACK_LOG")))
+			stacks_log();
 	}
 }
 
@@ -897,9 +1127,9 @@ static void *game_pthread(void *unused)
 	(0-2, -1 any) places it elsewhere */
 	vita_host_pin_current_thread(getenv("HALO_GAME_CORE") ? atoi(getenv("HALO_GAME_CORE")) : 0);
 	vita_host_thread_start_stack("awake", awake_thread, NULL, -1, 64, 16 * 1024);
-	if (vita_host_thread_start_priority("watchdog", watchdog_thread, NULL, -1, 64) < 0)
+	if (vita_host_thread_start_stack("watchdog", watchdog_thread, NULL, -1, 64, SMALL_THREAD_STACK_SIZE) < 0)
 		vita_host_log("watchdog: could not start");
-	vita_host_thread_start_priority("heartbeat", heartbeat_thread, NULL, -1, 96);
+	vita_host_thread_start_stack("heartbeat", heartbeat_thread, NULL, -1, 96, SMALL_THREAD_STACK_SIZE);
 	if (getenv("HALO_THREAD_SAMPLE"))
 		vita_host_thread_start_priority("sampler", sampler_thread, NULL, -1, 64);
 	/* (debug) HALO_NO_GAME=1: the host alone, the game never started */
@@ -992,6 +1222,12 @@ int main(int argc, char **argv)
 	/* the Vita's 16:9 screen: 480 lines of 848 columns */
 	setenv("HALO_DISPLAY_WIDTH", "848", 0);
 	read_environment_file();
+	memory_hold();
+	if (getenv("HALO_MEMORY_LOW") && atoi(getenv("HALO_MEMORY_LOW")))
+	{
+		memory_low_on = atoi(getenv("HALO_MEMORY_LOW"));
+		vita_host_thread_start_stack("memory low", memory_low_thread, NULL, -1, 64, 16 * 1024);
+	}
 	vita_host_fourth_core_probe();
 #ifdef VITA_GAME_LIST
 	{
@@ -1017,6 +1253,18 @@ int main(int argc, char **argv)
 		getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") : VITA_DATA_DIRECTORY "/maps");
 	vita_host_log(message);
 	console_setup_after_data(VITA_DATA_DIRECTORY);
+	{
+		/* the card's free space, for whoever reads the log before putting a
+		large file there (a level's files, a test's) */
+		uint64_t maximum = 0, free_bytes = 0;
+
+		if (sceAppMgrGetDevInfo("ux0:", &maximum, &free_bytes) >= 0 && maximum)
+		{
+			snprintf(message, sizeof(message), "vita: the card (ux0:): %lu MB free of %lu MB",
+				(unsigned long)(free_bytes >> 20), (unsigned long)(maximum >> 20));
+			vita_host_log(message);
+		}
+	}
 	snprintf(message, sizeof(message), "vita: arm %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz",
 		scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
 		scePowerGetGpuXbarClockFrequency());
