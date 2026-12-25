@@ -435,14 +435,18 @@ H3_ALIGN static int request_compare(void const *a, void const *b)
 		return x->page < y->page ? -1 : 1;
 	if (x->offset != y->offset)
 		return x->offset < y->offset ? -1 : 1;
-	return 0;
+	/* (two at one place - a level's bitmaps of 8 and 16 bytes there - in the
+	order they were asked for: qsort's order of equal keys follows the rest of
+	the array, and a request more or less elsewhere in it changed which one's
+	done call came first - the order a level's made bitmaps went to its file) */
+	return x < y ? -1 : x > y ? 1 : 0;
 }
 
 /* the bytes [at, at + size) of a page's data given to the requests that
 want them (sorted by offset: first the first that may); a request's buffer
 made as its first byte comes (FALSE: no memory for one) */
 H3_ALIGN static boolean requests_feed(struct h3_page_request **requests, long count, long *first, unsigned long at,
-	unsigned char const *data, unsigned long size)
+	unsigned char const *data, unsigned long size, boolean scratch)
 {
 	long i;
 
@@ -461,7 +465,7 @@ H3_ALIGN static boolean requests_feed(struct h3_page_request **requests, long co
 		}
 		lo = r->offset > at ? r->offset : at;
 		hi = r->offset + r->size < at + size ? r->offset + r->size : at + size;
-		if (!r->out && !(r->out = malloc(r->size + 1)))
+		if (!r->out && !(r->out = scratch ? h2_heap_scratch_malloc(r->size + 1) : malloc(r->size + 1)))
 			return FALSE;
 		memcpy(r->out + (lo - r->offset), data + (lo - at), hi - lo);
 		if (hi == r->offset + r->size)
@@ -1549,8 +1553,23 @@ H3_ALIGN static boolean read_watch(struct h3_cache_read_control const *control, 
 	return TRUE;
 }
 
+H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
+	long why_size, struct h3_cache_read_control const *control, boolean scratch);
+
 H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
 	long why_size, struct h3_cache_read_control const *control)
+{
+	return pages_read(cache, requests, count, why, why_size, control, FALSE);
+}
+
+H3_ALIGN boolean h3_cache_pages_read_scratch(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
+	long why_size)
+{
+	return pages_read(cache, requests, count, why, why_size, NULL, TRUE);
+}
+
+H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
+	long why_size, struct h3_cache_read_control const *control, boolean scratch)
 {
 	struct h3_page_request **sorted = malloc((count + 1) * sizeof(*sorted));
 	unsigned char *in = malloc(H3_WINDOW), *out = malloc(H3_WINDOW);
@@ -1703,7 +1722,7 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 				{
 					unsigned long made = H3_WINDOW - stream.avail_out;
 
-					if (!requests_feed(sorted + 0, last, &next, at, out, made))
+					if (!requests_feed(sorted + 0, last, &next, at, out, made, scratch))
 					{
 						why_set(why, why_size, "out of memory");
 						ok = FALSE;

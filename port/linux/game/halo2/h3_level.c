@@ -832,6 +832,13 @@ struct build
 	struct collision_bsp collision;
 	long definition_count;
 	struct collision_bsp *definition_collision;
+	/* (h3vita) the instanced geometry's collision arrays' page requests: read
+	where they are used - the gather's placing, the writes' - into the make's
+	scratch, and let go between (definition_collisions_read, _let_go); not
+	held in the window from the level's read to its end */
+	struct h3_page_request *definition_requests;
+	long definition_request_count;
+	boolean definition_collisions_held;
 	float *definition_radius;
 	float *definition_centre;
 	struct object_key *keys;
@@ -1233,6 +1240,26 @@ H3_ALIGN static boolean geometry_open(struct build *build, struct geometry *g, u
 	return TRUE;
 }
 
+/* a geometry's buffers as read, and their per-vertex light, let go: its
+tables kept (geometry_close lets go the rest) */
+H3_ALIGN static void geometry_buffers_let_go(struct geometry *g)
+{
+	long i;
+
+	for (i = 0; i < g->vertex_buffer_count; i++)
+	{
+		free(g->vertex_buffers[i].data);
+		g->vertex_buffers[i].data = NULL;
+		free(g->vertex_buffers[i].sh);
+		g->vertex_buffers[i].sh = NULL;
+	}
+	for (i = 0; i < g->index_buffer_count; i++)
+	{
+		free(g->index_buffers[i].data);
+		g->index_buffers[i].data = NULL;
+	}
+}
+
 H3_ALIGN static void geometry_close(struct geometry *g)
 {
 	long i;
@@ -1530,6 +1557,14 @@ H3_ALIGN static void section_frame(struct section *s)
 enum { H3_WATER_LIGHT_SAMPLES = 4096 };
 static float h3_water_light_at[H3_WATER_LIGHT_SAMPLES][2];
 static long h3_water_light_count;
+/* (water_light_take) the lightprobe's light at those places, taken after the
+bake - before the lightprobe's slices are let go -, for the water's tags */
+static struct
+{
+	boolean taken;
+	float light[3];
+	long got;
+} h3_water_light;
 static long h3_water_vertex_count;   /* (the water vertices that hold their maps' own coordinates) */
 /* (the water triangles' corners: x y and their colour and shape map coordinates, four reals a corner - the map of a
 world place's coordinates is made from them, h3_water_coordinates_make) */
@@ -9095,6 +9130,33 @@ H3_ALIGN static boolean lightprobe_sample(struct build *build, float u, float v,
 	return TRUE;
 }
 
+/* the lightprobe's light on the level's water: its first coefficient,
+saturated, its mean over the places the water's vertices were sampled at
+(h3_water_light_at); 1 where none is lit. Taken once (h3_water_light): after
+the bake the lightprobe's slices are let go */
+H3_ALIGN static void water_light_take(struct build *build)
+{
+	double sum[3] = { 0.0, 0.0, 0.0 };
+	long n, got = 0;
+	int k;
+
+	for (n = 0; n < h3_water_light_count; n++)
+	{
+		float sh[4][3], intensity[3];
+
+		if (lightprobe_sample(build, h3_water_light_at[n][0], h3_water_light_at[n][1], sh, intensity))
+		{
+			for (k = 0; k < 3; k++)
+				sum[k] += sh[0][k] < 0.0f ? 0.0f : sh[0][k] > 1.0f ? 1.0f : sh[0][k];
+			got++;
+		}
+	}
+	for (k = 0; k < 3; k++)
+		h3_water_light.light[k] = got ? (float)(sum[k] / got) : 1.0f;
+	h3_water_light.got = got;
+	h3_water_light.taken = TRUE;
+}
+
 /* the exposure the light is drawn at (the texels' light times it).
 Halo 3 exposes each frame automatically (exposure_downsample.hlsl: the
 frame's mean log intensity) toward its camera fx's target, within the
@@ -12537,6 +12599,17 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 
 #include "h3_level_nav.inc"
 
+/* (debug, HALO_HEAP_STAGES=1: the modes' heap at a make's stage, h2_host_compat.c) */
+#ifdef HALO_WINDOW_TRANSLATED
+void h2_heap_stage(char const *what);
+#define HEAP_STAGE(what) h2_heap_stage(what)
+#else
+#define HEAP_STAGE(what) ((void)0)
+#endif
+/* (debug, HALO_H3_BSP_LAYOUT_LOG=1: where in the BSP's bytes each of bsp_write's parts begins) */
+#define BSP_MARK(what) do { if (getenv("HALO_H3_BSP_LAYOUT_LOG")) \
+	platform_log("h3 level: the BSP's layout: %s from %lu", (what), (unsigned long)r->b.size); HEAP_STAGE("BSP: " what); } while (0)
+
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)
 {
 	struct h3_cache *cache = build->cache;
@@ -12612,6 +12685,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			memcpy(region_at(r, root + 0xC8), bounds, 24);
 	}
 
+	BSP_MARK("collision materials");
 	/* collision materials: each one's render method's shader */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
 		return build_fail(build, "its collision materials are damaged"), FALSE;
@@ -12683,6 +12757,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
+	BSP_MARK("the collision BSP");
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
 	have_merged = collision_merge(build, &merged);
@@ -12741,10 +12816,12 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
+	BSP_MARK("the navigation");
 	navf_write(r, field);
 	memset(collision_nav_extra, 0, sizeof(collision_nav_extra));
 	if (h3_level_seam_surfaces_made || h3_level_seam_floors_kept)
 		platform_log("h3 level: seam sealers: %ld surfaces let through, %ld floors kept solid", h3_level_seam_surfaces_made, h3_level_seam_floors_kept);
+	BSP_MARK("pathfinding");
 	pathfinding_write(r, root, field);
 	pathfinding_close_objects(build, r, root, field);
 	navf_flags(r, root);
@@ -12767,6 +12844,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
+	BSP_MARK("leaves");
 	/* leaves: each one's cluster */
 	field = region_block(r, root + 0xE0, have_merged ? merged.bsp.counts[2] : build->collision.counts[2], 16);
 	if (r->b.failed)
@@ -12787,6 +12865,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	}
 	collision_merge_free(&merged);
 
+	BSP_MARK("surfaces and lightmaps");
 	/* surfaces and lightmaps: the materials in atlas order */
 	qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
 	material_first = calloc(build->ce_material_count + 1, sizeof(long));
@@ -12880,6 +12959,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
+	BSP_MARK("clusters");
 	/* clusters: their surfaces in subclusters of 128, their portals */
 	cluster_surfaces = calloc(build->cluster_count + 1, sizeof(*cluster_surfaces));
 	cluster_surface_counts = calloc(build->cluster_count + 1, sizeof(long));
@@ -12939,6 +13019,10 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			s = &cluster_surfaces[c][cluster_surface_counts[c]++];
 			s->surface = material_first[i] + t;
 			memcpy(s->bounds, bounds + 6 * t, sizeof(s->bounds));
+			/* (as its own cluster's: left unset, it was whatever the heap held there, and a surface drawn through a
+			second cluster went last or not by that - its subclusters' order changed from one make to the next) */
+			s->last = menu_decorators_last(build) && m->shader >= 0 &&
+				!strncmp(build->shaders[m->shader].path, "h3\\shaders\\decorator", 19);
 		}
 		bytes_free(&m->more_clusters);
 		bytes_free(&m->clusters);
@@ -13050,6 +13134,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	free(cluster_surface_counts);
 	free(material_first);
 
+	BSP_MARK("cluster visibility");
 	/* every cluster sees every other (the portals cull) */
 	{
 		long words = (build->cluster_count + 31) / 32;
@@ -13063,6 +13148,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			free(all);
 		}
 	}
+	BSP_MARK("cluster portals");
 	/* cluster portals */
 	if (h3_cache_block(cache, build->sbsp + H3_SBSP_CLUSTER_PORTALS, H3_PORTAL_SIZE, &count, &elements))
 	{
@@ -13154,6 +13240,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
+	BSP_MARK("the vertex buffers' table");
 	/* the header: the BSP, then each material's vertex and lightmap vertex buffers */
 	{
 		unsigned long vertex_buffers = region_alloc(r, 12UL * build->ce_material_count);
@@ -13188,6 +13275,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		write32(region_at(r, header + 16), r->link + lightmap_buffers);
 		write32(region_at(r, header + 20), 'sbsp');
 	}
+	BSP_MARK("the end");
 	build->result->surfaces = total_surfaces;
 	build->result->vertices = total_vertices;
 	build->result->materials = build->ce_material_count;
@@ -14133,6 +14221,8 @@ static struct make_times
 {
 	unsigned long long read, pages, bitmaps, products, gather, light, sky, sandbox, writes;
 	unsigned long long decode, resize;
+	unsigned long long collisions;     /* (the instanced geometry's collision read where it is used: definition_collisions_read) */
+	long collision_reads;
 	long bitmap_reads;
 	unsigned long long bitmap_read_bytes;
 } make_times;
@@ -19276,6 +19366,85 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 /* ---------- private code: gathering */
 
 /* a request added (grown as need be); NULL if out of memory */
+/* (h3vita) the instanced geometry's collision arrays read where they are
+used (build->definition_requests, level_read's) into the make's scratch:
+outside the window on the Vita, where nothing else of the make's stays.
+FALSE (the make failed, and why) if they cannot be read */
+H3_ALIGN static boolean definition_collisions_read(struct build *build)
+{
+	long n = build->definition_request_count, i;
+	struct h3_page_request *q;
+	struct request_context *c;
+	char why[H3_CACHE_WHY_SIZE];
+	unsigned long long at;
+	boolean read;
+
+	if (build->definition_collisions_held)
+		return TRUE;
+	if (!n)
+	{
+		build->definition_collisions_held = TRUE;
+		return TRUE;
+	}
+	q = malloc((size_t)n * sizeof(*q));
+	c = calloc((size_t)n, sizeof(*c));
+	if (!q || !c)
+	{
+		free(q);
+		free(c);
+		return build_fail(build, "out of memory"), FALSE;
+	}
+	for (i = 0; i < n; i++)
+	{
+		q[i] = build->definition_requests[i];
+		q[i].out = NULL;
+		q[i].got = FALSE;
+		c[i].build = build;
+		c[i].kind = REQUEST_DEFINITION_COLLISION;
+		c[i].index = -2L - (long)(intptr_t)build->definition_requests[i].context;
+		q[i].context = &c[i];
+		q[i].done = request_done;
+	}
+	at = vita_host_time_us();
+	why[0] = 0;
+	read = h3_cache_pages_read_scratch(build->cache, q, n, why, sizeof(why));
+	make_times.collisions += vita_host_time_us() - at;
+	make_times.collision_reads++;
+	for (i = 0; i < n; i++)
+	{
+		if (!q[i].got)
+			free(q[i].out);
+	}
+	free(q);
+	free(c);
+	/* (held - even if not all read: let go whole by definition_collisions_let_go) */
+	build->definition_collisions_held = TRUE;
+	if (!read)
+		return build_fail(build, why[0] ? why : "its instanced geometry's collision cannot be read"), FALSE;
+	return TRUE;
+}
+
+/* (h3vita) the instanced geometry's collision arrays let go - their counts
+kept (key_collision's) - until definition_collisions_read reads them again;
+nothing if they were read with the level (HALO_H3_COLLISION_LATER=0) */
+H3_ALIGN static void definition_collisions_let_go(struct build *build)
+{
+	long i;
+	int k;
+
+	if (!build->definition_request_count)
+		return;
+	for (i = 0; i < build->definition_count && build->definition_collision; i++)
+	{
+		for (k = 0; k < 8; k++)
+		{
+			free(build->definition_collision[i].arrays[k]);
+			build->definition_collision[i].arrays[k] = NULL;
+		}
+	}
+	build->definition_collisions_held = FALSE;
+}
+
 H3_ALIGN static struct h3_page_request *request_add(struct h3_page_request **requests, long *count, long *capacity)
 {
 	struct h3_page_request *r;
@@ -23038,8 +23207,9 @@ H3_ALIGN static boolean level_read(struct build *build)
 	{
 		unsigned long datum = h3_cache_read32(cache, build->sbsp + H3_SBSP_COLLISION_RESOURCE);
 		struct h3_resource *r = &build->collision_resource;
-		long first;
+		long first, first_collision, later_capacity = 0;
 		unsigned long kind, at, definitions;
+		boolean later;
 
 		boolean large = FALSE;
 
@@ -23058,7 +23228,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build_fail(build, "its collision is damaged");
 			goto done;
 		}
-		first = request_count;
+		first = first_collision = request_count;
 		if (!collision_request(build, at, &build->collision, &requests, &request_count, &request_capacity, large))
 		{
 			build_fail(build, "its collision BSP is damaged");
@@ -23084,6 +23254,12 @@ H3_ALIGN static boolean level_read(struct build *build)
 			for (o = 0; build->definition_count && o < 0x1A0 && definitions + o + 4 <= r->control_size; o += 4)
 				fprintf(stderr, " def+%03lX %08lX %g\n", o, read32(r->control + definitions + o), readf(r->control + definitions + o));
 		}
+		/* (h3vita: the instanced geometry's arrays not read here but where they are used, definition_collisions_read;
+		HALO_H3_COLLISION_LATER=0: read here and held to the make's end, as before) */
+		later = !(getenv("HALO_H3_COLLISION_LATER") && !atoi(getenv("HALO_H3_COLLISION_LATER")));
+		free(build->definition_requests);
+		build->definition_requests = NULL;
+		build->definition_request_count = 0;
 		build->definition_collision = calloc(build->definition_count + 1, sizeof(*build->definition_collision));
 		build->definition_radius = calloc(build->definition_count + 1, sizeof(float));
 		build->definition_centre = calloc(3 * (build->definition_count + 1), sizeof(float));
@@ -23096,19 +23272,35 @@ H3_ALIGN static boolean level_read(struct build *build)
 		{
 			long k;
 
-			first = request_count;
+			struct h3_page_request **list = later ? &build->definition_requests : &requests;
+			long *list_count = later ? &build->definition_request_count : &request_count;
+			long *list_capacity = later ? &later_capacity : &request_capacity;
+
+			first = *list_count;
 			build->definition_radius[i] = readf(r->control + definitions + H3_DEFINITION_SIZE * i + 0x10);
 			for (k = 0; k < 3; k++)
 				build->definition_centre[3 * i + k] = readf(r->control + definitions + H3_DEFINITION_SIZE * i + 4 + 4 * k);
 			if (!collision_request(build, definitions + H3_DEFINITION_SIZE * i + 0x14, &build->definition_collision[i],
-				&requests, &request_count, &request_capacity, FALSE))
+				list, list_count, list_capacity, FALSE))
 			{
-				request_count = first;
+				*list_count = first;
 				memset(&build->definition_collision[i], 0, sizeof(build->definition_collision[i]));
 				continue;
 			}
-			for (k = first; k < request_count; k++)
-				requests[k].context = (void *)(intptr_t)(-2L - i);
+			for (k = first; k < *list_count; k++)
+				(*list)[k].context = (void *)(intptr_t)(-2L - i);
+		}
+		build->definition_collisions_held = !later;
+		{
+			unsigned long level_bytes = 0, definition_bytes = 0;
+
+			for (i = first_collision; i < request_count; i++)
+				if (requests[i].tag >= 1000 && requests[i].tag < 1008)
+					*((intptr_t)requests[i].context == -1 ? &level_bytes : &definition_bytes) += requests[i].size;
+			for (i = 0; i < build->definition_request_count; i++)
+				definition_bytes += build->definition_requests[i].size;
+			platform_log("h3 level: collision: the level's %lu KB, the instanced geometry's %lu KB (%ld definitions)%s", level_bytes / 1024,
+				definition_bytes / 1024, build->definition_count, later ? ", read where they are used" : "");
 		}
 	}
 
@@ -23233,6 +23425,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		boolean read = h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL);
 
 		make_times.pages += vita_host_time_us() - at;
+		HEAP_STAGE("read: the level's pages read");
 		if (!read)
 		{
 			build_fail(build, why);
@@ -25663,6 +25856,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		}
 	}
 
+	HEAP_STAGE("gather: the clusters added");
 	/* the sky, in the largest cluster */
 	if (!getenv("HALO_H3_NO_SKY"))
 	{
@@ -26212,6 +26406,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		build->result->instances_lightmapped, build->result->instances, build->result->instances_vertex_lit,
 		build->result->instances_vertex_averaged);
 
+	/* (h3vita: the BSP's buffers as read and their per-vertex light - 10 MB on Guardian - are the clusters' and the
+	instances' alone, made sections now: let go here, not after the gather, under its models and keys.
+	HALO_H3_BSP_BUFFERS_EARLY=0: after the gather, as before) */
+	if (!(getenv("HALO_H3_BSP_BUFFERS_EARLY") && !atoi(getenv("HALO_H3_BSP_BUFFERS_EARLY"))))
+		geometry_buffers_let_go(&build->bsp_geometry);
+	HEAP_STAGE("gather: the instances added");
 	/* the decorators kept (geometry: decorators_add) */
 	decorators_add(build);
 	/* the neighbouring structure BSPs' clusters, with what the
@@ -26226,6 +26426,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	build->decorator_buffers_open = FALSE;
 	grass_gather(build);
 
+	HEAP_STAGE("gather: decorators, neighbours, grass");
 	/* the props' placements, instances of their own keys (a prop at a
 scale each): turned as the engine turns them (matrix4x3_rotation_from_angles
 of Halo 3's angles, which instance_angles gives back) */
@@ -26317,6 +26518,7 @@ of Halo 3's angles, which instance_angles gives back) */
 		}
 	}
 
+	HEAP_STAGE("gather: the props placed");
 	/* the models (a key each of a modelled definition), then the objects'
 	slots: the models' first (the most placed first), then the collision's
 	of the BSP's own (the largest first), as many as the palettes hold */
@@ -26503,6 +26705,7 @@ of Halo 3's angles, which instance_angles gives back) */
 	}
 	if (foliage_wanted(build))   /* (no instance left out for want of a slot, as Halo 3) */
 		foliage_keys_alias(build);
+	HEAP_STAGE("gather: the models made");
 	/* the keys a placement of which this engine would not place as scenery
 	or a light fixture (object_types_place_objects: its origin and centre
 	outside the level's leaves - a palm tree's foot in the ground, a brace's
@@ -26511,6 +26714,9 @@ of Halo 3's angles, which instance_angles gives back) */
 	{
 		long kinds = 0, brought = 0, still = 0;
 
+		/* (the instanced geometry's collision: read for this, let go after) */
+		if (!definition_collisions_read(build))
+			return FALSE;
 		for (i = 0; i < build->key_count; i++)
 		{
 			long left = 0, count = key_centre_into_level(build, i, &left);
@@ -26519,6 +26725,7 @@ of Halo 3's angles, which instance_angles gives back) */
 			brought += count;
 			still += left;
 		}
+		definition_collisions_let_go(build);
 		platform_log("h3 level: objects: %ld kinds with collision had their sphere's centre moved into the level's leaves: %ld placements' "
 			"centres that were in no leaf are in one now, %ld are still in none", kinds, brought, still);
 	}
@@ -26828,6 +27035,7 @@ of Halo 3's angles, which instance_angles gives back) */
 		else if (build->keys[i].model != NONE)
 			build->result->object_instances += build->keys[i].uses;
 	}
+	HEAP_STAGE("gather: the keys placed");
 	/* (the sky's model last) */
 	build->sky_model_index = NONE;
 	if (build->sky_model.part_count)
@@ -29823,22 +30031,13 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				confirmed - the lightprobe's first coefficient at each pixel, saturated;
 				here its mean over the water's vertices) */
 				{
-					double sum[3] = { 0.0, 0.0, 0.0 };
-					long n, got = 0;
+					long got;
 
-					for (n = 0; n < h3_water_light_count; n++)
-					{
-						float sh[4][3], intensity[3];
-
-						if (lightprobe_sample(build, h3_water_light_at[n][0], h3_water_light_at[n][1], sh, intensity))
-						{
-							for (k = 0; k < 3; k++)
-								sum[k] += sh[0][k] < 0.0f ? 0.0f : sh[0][k] > 1.0f ? 1.0f : sh[0][k];
-							got++;
-						}
-					}
+					if (!h3_water_light.taken)
+						water_light_take(build);
+					got = h3_water_light.got;
 					for (k = 0; k < 3; k++)
-						w->light[k] = got ? (float)(sum[k] / got) : 1.0f;
+						w->light[k] = h3_water_light.light[k];
 					platform_log("h3 level: water: the lightmap's light on it %.3f %.3f %.3f (%ld vertices); shadow mark %.2f", w->light[0],
 						w->light[1], w->light[2], got, w->shadow_intensity_mark);
 				}
@@ -30283,6 +30482,7 @@ void h3_load_step_part(float done, float ms)
 
 void h3_load_make_step(char const *what, float to, float ms)
 {
+	HEAP_STAGE(what);
 	h3_load_step(what, 0.0f, to * h3lp.make, ms);
 }
 
@@ -30429,6 +30629,7 @@ H3_ALIGN static boolean level_make_made(
 	build->lightprobe.atlas = NONE;
 	h3_water_count = 0;
 	h3_water_light_count = 0;
+	memset(&h3_water_light, 0, sizeof(h3_water_light));
 	h3_water_vertex_count = 0;
 	h3_water_corner_count = 0;
 	free(h3_water_coordinates);
@@ -30760,6 +30961,7 @@ part_things_done:
 	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
 	if (!level_gather(build))
 		goto done;
+	HEAP_STAGE("the gather's end");
 	make_times.gather = vita_host_time_us() - phase;
 	PARTS_CHECK("gather");
 	HEAP_SAMPLE();
@@ -30796,6 +30998,16 @@ part_things_done:
 	if (!part_only)
 		object_light_gather(build);
 #endif
+	/* (h3vita: the lightprobe's slices as read - 10 MB, held from the read - were the gather's and the bake's; the
+	water's light, their one use after, taken here: let go, not at the make's end, under the sandbox and the writes.
+	HALO_H3_LIGHTPROBE_EARLY=0: held, as before) */
+	if (!(getenv("HALO_H3_LIGHTPROBE_EARLY") && !atoi(getenv("HALO_H3_LIGHTPROBE_EARLY"))))
+	{
+		water_light_take(build);
+		free(build->lightprobe_slices);
+		free(build->intensity_slices);
+		build->lightprobe_slices = build->intensity_slices = NULL;
+	}
 	make_times.light = vita_host_time_us() - phase;
 	PARTS_CHECK("light");
 	phase = vita_host_time_us();
@@ -30984,6 +31196,7 @@ part_things_done:
 		/* (its lights as bright as the frame's light, h3_effects.inc) */
 		h3_sandbox_bake_exposure_set(build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
+		HEAP_STAGE("the sandbox gathered");
 		h3_load_make_step("records", H3LP_SANDBOX, 1500.0f);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
@@ -30999,6 +31212,10 @@ part_things_done:
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
 part_sandbox_done:
+	/* (the instanced geometry's collision for the writes: the objects' collision tags, the BSP's; let go after the
+	BSP) */
+	if (!definition_collisions_read(build))
+		goto done;
 	/* (the netgame items' collections) */
 	part_end = tag_count;
 	itmc_first = tag_count;
@@ -31471,6 +31688,7 @@ part_sandbox_done:
 			}
 		}
 
+		HEAP_STAGE("writes: the level's tags");
 		/* the multiplayer level's spawns, items and vehicles */
 		netgame_write(&tags, ng, scenario_root, instances, itmc_first, sandbox_first);
 
@@ -31500,6 +31718,7 @@ part_sandbox_done:
 			goto done;
 		if (result->why[0])
 			goto done;
+		HEAP_STAGE("writes: the objects");
 		/* the sandbox's tags: the Halo 3 weapons, grenades and vehicles on
 		their kit stand-ins, their models, shaders and bitmaps (h3_sandbox.c) */
 		if (sandbox && !h3_sandbox_write(sandbox, &tags, instances, tag_count, sandbox_first, scenario_root, build->vertex_table,
@@ -31516,6 +31735,7 @@ part_sandbox_done:
 			}
 			goto done;
 		}
+		HEAP_STAGE("writes: the sandbox's tags");
 		/* (h3_obj8.inc: the sandbox's model shaders name their records) */
 		if (sandbox)
 			h3o8_sandbox_mark(&tags, instances, sandbox_first, sandbox);
@@ -31538,6 +31758,7 @@ part_sandbox_done:
 		if (h3_sandbox_elite_biped(sandbox) != NONE)
 			player_rules_write(build, &tags, instances, sandbox_first + h3_sandbox_elite_biped(sandbox), TRUE);
 
+		HEAP_STAGE("writes: the players");
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))
 			goto done;
@@ -31561,9 +31782,11 @@ part_sandbox_done:
 		ids.lightmap_bitmap = tag_id(lightmap_index);
 		ids.first_shader = tag_id(shader_first);
 		HEAP_SAMPLE();
+		HEAP_STAGE("writes: the BSP begins");
 		if (!bsp_write(build, &bsp, &ids))
 			goto done;
 		HEAP_SAMPLE();
+		HEAP_STAGE("writes: the BSP written");
 		while (bsp.b.size & 0xFFF)
 			bytes_grow(&bsp.b, 1), bsp.b.data[bsp.b.size - 1] = 0;
 		/* (in parts: the part's tags after its BSP, linked there - one image
@@ -31658,6 +31881,8 @@ part_sandbox_done:
 		}
 		write32(region_at(&tags, sbsp_instance + 20), 0);
 	}
+	definition_collisions_let_go(build);
+	HEAP_STAGE("writes: the BSP's tags");
 	/* the BSP: (h3vita) its bytes copied to where the loader reads it to -
 	the tag cache, right after the tags (bsp.link: the room was checked above)
 	- and that range of the virtual file served from there: nothing of it
@@ -31857,6 +32082,7 @@ part_sandbox_done:
 done:
 	result->microseconds = vita_host_time_us() - started;
 	make_times.writes = vita_host_time_us() - phase;
+	HEAP_STAGE("the writes' end");
 	/* (the kit's pack kept open for its data's reads) */
 	if (ok && !part_only)
 		direct.pack = kit_file;
@@ -31899,6 +32125,7 @@ done:
 	for (i = 0; i < build->definition_count && build->definition_collision; i++)
 		collision_free(&build->definition_collision[i]);
 	free(build->definition_collision);
+	free(build->definition_requests);
 	free(build->definition_radius);
 	free(build->definition_centre);
 	for (i = 0; i < build->prop_count; i++)
@@ -32023,6 +32250,9 @@ done:
 		make_times.read / 1e3, make_times.pages / 1e3, make_times.bitmaps / 1e3, make_times.products / 1e3, make_times.bitmap_reads,
 		make_times.bitmap_read_bytes / 1024, make_times.decode / 1e3, make_times.resize / 1e3, make_times.gather / 1e3, make_times.light / 1e3, make_times.sky / 1e3,
 		make_times.sandbox / 1e3, make_times.writes / 1e3);
+	if (make_times.collision_reads)
+		platform_log("h3 level: %s: the instanced geometry's collision read where it is used: %ld reads, %.0f ms", name,
+			make_times.collision_reads, make_times.collisions / 1e3);
 	platform_log("h3 level: %s %s in %.1f s: %ld tags (%ld the globals' pack's), BSP %ld KB, tags %ld KB, "
 		"bitmaps %ld KB, lightmaps %ld KB, %ld surfaces, %ld vertices, %ld materials, %ld clusters, %ld instances "
 		"(%ld left out), %ld placed as objects of %ld models (%ld vertices), %ld object definitions%s%s",
@@ -32585,6 +32815,30 @@ H3_ALIGN static void make_audit_file(char const *name)
 				}
 			}
 			platform_log("h3 level: %s: audit: range %ld: %lu bytes at %lu, kind %d: sum %08lx", name, i, size, offset, kind, sum);
+		}
+	}
+	/* (HALO_H3_MAKE_DUMP_RANGE=n: range n's bytes as read to <level>.range<n> beside the pack, to find which bytes two makes
+	differ in) */
+	if (getenv("HALO_H3_MAKE_DUMP_RANGE"))
+	{
+		long i = atol(getenv("HALO_H3_MAKE_DUMP_RANGE"));
+		char path[300];
+		FILE *file;
+
+		snprintf(path, sizeof(path), "%s\\%s.range%ld", H2_LEVEL_FOLDER, name, i);
+		if (i >= 0 && i < direct.range_count && (file = fopen(path, "wb")) != NULL)
+		{
+			unsigned long offset = direct.ranges[i].offset, size = direct.ranges[i].size, done;
+
+			for (done = 0; done < size; done += chunk)
+			{
+				unsigned long n = size - done < chunk ? size - done : chunk;
+
+				h3_level_direct_read(offset + done, n, buffer);
+				fwrite(buffer, 1, n, file);
+			}
+			fclose(file);
+			platform_log("h3 level: %s: audit: range %ld's %lu bytes written to %s", name, i, size, path);
 		}
 	}
 	free(buffer);
