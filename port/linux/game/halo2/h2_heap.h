@@ -58,3 +58,17 @@ void *h2_heap_scratch_calloc(size_t count, size_t size);
 #define h2_heap_scratch_malloc(size) malloc(size)
 #define h2_heap_scratch_calloc(count, size) calloc(count, size)
 #endif
+
+/* a block a unit keeps from level to level and the game never points at
+with an Xbox address (Halo 2's menu file and its copies, 1.6 MB each): on
+the Vita a memory block of user RAM outside the window, whose game heap has
+no room to spare for five of them beside a level; elsewhere the unit's own
+malloc and free. Freed by h2_heap_kept_free alone. */
+#ifdef HALO_VITA
+#include <stddef.h>
+void *h2_heap_kept_malloc(size_t size);
+void h2_heap_kept_free(void *pointer);
+#else
+#define h2_heap_kept_malloc(size) malloc(size)
+#define h2_heap_kept_free(pointer) free(pointer)
+#endif
