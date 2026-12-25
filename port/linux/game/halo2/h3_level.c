@@ -15115,6 +15115,15 @@ pixels: the map's range of the virtual file is the pack's bytes, put where
 the made pixels would have been. A key not found is made as before.
 HALO_H3_PIXEL_PACK_SANDBOX=0: the sandbox's maps always made.
 
+Elsewhere than on the Vita a pack is read only when asked
+(HALO_H3_PIXEL_PACK=1: a builder's check of what it wrote), so a pack left
+behind changes nothing of a level's make there. The modes' folder is kept
+in memory there (h2_memory_files.c), so a builder names a folder of the
+computer's for its packs: HALO_H3_PIXEL_PACK_FOLDER, <level>.h3pixels
+written to it and read from it. A device that makes the material passes'
+store plans its bitmaps for that, and no pack is written or read with it:
+the builder's run sets HALO_H3_TEX_ROUND4=0, the plain make.
+
 The file: the bytes, the level's entries, the sandbox's memos, a footer of
 eight words (magic, an entry's size, their count, their offset, a memo's
 size, their count, their offset, 0). A file of another layout - the first
@@ -15153,7 +15162,7 @@ static struct
 	unsigned long taken_bytes;
 	long memo_taken, memo_missed, memo_withdrawn;
 	unsigned long memo_taken_bytes;
-	char path[160];
+	char path[512];
 } pixel_pack;
 
 /* (the memos, the written file: the sandbox's makers may note from a thread of their own) */
@@ -15174,8 +15183,16 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 {
 	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
 	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX");
-	unsigned long footer[8];
 	long k;
+#ifndef HALO_VITA
+	/* (xbox_files.c's: the computer's own path opened as it is - this unit's
+	fopen takes Xbox paths, and a path with no drive as one under the data
+	folder) */
+	FILE *platform_host_fopen(const char *path, const char *mode);
+	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
+	boolean host = folder && *folder;
+#endif
+	unsigned long footer[8];
 
 	/* (a level made again to fit: the first try's pack) */
 	pthread_mutex_lock(&pixel_pack_lock);
@@ -15188,20 +15205,47 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 	memset(&pixel_pack, 0, sizeof(pixel_pack));
 	pixel_pack.memo_off = sandbox && !atoi(sandbox);
 	pthread_mutex_unlock(&pixel_pack_lock);
-	if (make_part.active || h3t4_wanted())
+	if (make_part.active)
 		return;
+	if (h3t4_wanted())
+	{
+		if (writing && atoi(writing))
+			platform_log("h3 level: no pixel pack written: the material passes' store is on (HALO_H3_TEX_ROUND4=0 for a builder's run)");
+		return;
+	}
+#ifndef HALO_VITA
+	if (host)
+		snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s/%s.h3pixels", folder, name);
+	else
+#endif
 	snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s\\%s.h3pixels", H2_LEVEL_FOLDER, name);
 	if (writing && atoi(writing))
 	{
 		h2_level_folder_create();
+#ifndef HALO_VITA
+		if (host)
+			pixel_pack.write = platform_host_fopen(pixel_pack.path, "wb");
+		else
+#endif
 		pixel_pack.write = fopen(pixel_pack.path, "wb");
 		if (!pixel_pack.write)
 			platform_log("h3 level: %s: the pixel pack cannot be written", pixel_pack.path);
 		return;
 	}
+#ifdef HALO_VITA
 	if (setting && !atoi(setting))
 		return;
-	if ((pixel_pack.read = fopen(pixel_pack.path, "rb")) == NULL)
+#else
+	if (!setting || !atoi(setting))
+		return;
+#endif
+#ifndef HALO_VITA
+	if (host)
+		pixel_pack.read = platform_host_fopen(pixel_pack.path, "rb");
+	else
+#endif
+	pixel_pack.read = fopen(pixel_pack.path, "rb");
+	if (!pixel_pack.read)
 		return;
 	h2_file_unbuffered(pixel_pack.read);
 	memset(footer, 0, sizeof(footer));
