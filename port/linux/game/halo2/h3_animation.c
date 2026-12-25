@@ -19,6 +19,7 @@ and the compression are h2_animation.c's through its source.
 #include "h3_cache.h"
 #include "h3_x360.h"
 #include "h3_spartan.h"
+#include "h3_level.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -539,6 +540,186 @@ H3_ALIGN boolean h3_animation_wanted(
 	return setting && atoi(setting) > 0 && biped_name && graph_of(biped_name) != NULL;
 }
 
+/* ---------- public code: the level's pixel pack's graphs */
+
+enum
+{
+	GRAPH_MEMO_MAGIC = 0x6d673268,  /* 'h2gm' */
+	/* (raised when a graph's maker changes what it makes) */
+	GRAPH_MEMO_VERSION = 1,
+};
+
+/* (every setting the graph's makers read, h2_animation.c's and this file's) */
+static char const *const graph_memo_settings[] =
+{
+	"HALO_H2_AIM_UNSCREENED", "HALO_H2_DUAL_WIELD", "HALO_H2_UI_MODE", "HALO_H3_ANY_MODE", "HALO_H3_BERSERK",
+	"HALO_H3_DEATH_FILL", "HALO_H3_GRAPH_ALIAS_ROOM", "HALO_H3_SEAT_IDLE", "HALO_H3_SEATS_MORE", "HALO_H3_TYPE_IDLE",
+	"HALO_H3_ANIMATION", "HALO_H3_ANIMATION_MAP", "HALO_H3_GRAPH_INHERIT", "HALO_H2_DEBUG_ROOT", "HALO_H2_DEBUG_ROOT_FRAMES",
+};
+
+struct graph_memo_hash
+{
+	unsigned long long a, b;
+};
+
+H3_ALIGN static void graph_memo_bytes(struct graph_memo_hash *h, void const *bytes, unsigned long size)
+{
+	unsigned char const *b = bytes;
+	unsigned long i;
+
+	for (i = 0; i < size; i++)
+	{
+		h->a = (h->a ^ b[i]) * 1099511628211ULL;
+		h->b = (h->b ^ b[i]) * 1099511628211ULL + 0x9E3779B97F4A7C15ULL;
+	}
+}
+
+H3_ALIGN static void graph_memo_number(struct graph_memo_hash *h, long long n)
+{
+	unsigned char b[8];
+	int k;
+
+	for (k = 0; k < 8; k++)
+		b[k] = (unsigned char)(n >> (8 * k));
+	graph_memo_bytes(h, b, 8);
+}
+
+H3_ALIGN static void graph_memo_string(struct graph_memo_hash *h, char const *text)
+{
+	unsigned long length = text ? (unsigned long)strlen(text) : 0;
+
+	graph_memo_number(h, text ? (long long)length : -1);
+	graph_memo_bytes(h, text, length);
+}
+
+H3_ALIGN struct h2_graph *h3_animation_graph_memo(
+	struct h3_cache *cache,
+	char const *what,
+	long jmad_tag,
+	long variant,
+	char const (*node_names)[32],
+	struct h2_animation_pose const *node_defaults,
+	short const *node_parents,
+	short node_count,
+	struct h2_graph *(*make)(void *context),
+	void *context)
+{
+	int mode = cache && jmad_tag != NONE ? h3_level_piece_memo_mode() : 0;
+	struct graph_memo_hash h;
+	unsigned char key[16];
+	struct h3_pixel_memo memo;
+	struct h2_graph *graph;
+	boolean recording;
+	unsigned int words[8];
+	unsigned long k;
+
+	if (getenv("HALO_H3_GRAPH_MEMO") && !atoi(getenv("HALO_H3_GRAPH_MEMO")))
+		mode = 0;
+	if (!mode)
+		return make(context);
+	h.a = 14695981039346656037ULL;
+	h.b = 0x84222325CBF29CE4ULL;
+	graph_memo_string(&h, "h3 graph");
+	graph_memo_number(&h, GRAPH_MEMO_VERSION);
+	graph_memo_string(&h, what);
+	graph_memo_number(&h, variant);
+	graph_memo_string(&h, h3_cache_name(cache));
+	graph_memo_number(&h, h3_cache_is_x360(cache));
+	graph_memo_number(&h, jmad_tag);
+	graph_memo_string(&h, h3_cache_tag_name(cache, jmad_tag));
+	graph_memo_number(&h, node_count);
+	if (node_count > 0)
+	{
+		graph_memo_bytes(&h, node_names, 32UL * (unsigned long)node_count);
+		graph_memo_bytes(&h, node_defaults, sizeof(*node_defaults) * (unsigned long)node_count);
+		graph_memo_bytes(&h, node_parents, sizeof(*node_parents) * (unsigned long)node_count);
+	}
+	for (k = 0; k < sizeof(graph_memo_settings) / sizeof(graph_memo_settings[0]); k++)
+		graph_memo_string(&h, getenv(graph_memo_settings[k]));
+	memcpy(key, &h.a, 8);
+	memcpy(key + 8, &h.b, 8);
+	if (mode == 1 && h3_level_piece_memo_take(key, &memo) && memo.aux_size >= sizeof(words))
+	{
+		unsigned long notes_bytes;
+		struct h3_cache_note *notes;
+		long count;
+		unsigned char *frozen = NULL;
+		boolean good;
+
+		memcpy(words, memo.aux, sizeof(words));
+		count = (long)words[1];
+		notes_bytes = (unsigned long)count * sizeof(*notes);
+		good = words[0] == GRAPH_MEMO_MAGIC && count >= 0 && memo.size == notes_bytes + words[5];
+		notes = good ? malloc(notes_bytes + 1) : NULL;
+		good = notes && h3_level_pixel_memo_read(memo.pack_offset, notes_bytes, notes);
+		if (good)
+		{
+			unsigned long long sum = h3_cache_record_sum(cache, notes, count);
+
+			good = (unsigned long)(sum & 0xFFFFFFFFUL) == words[2] && (unsigned long)(sum >> 32) == words[3];
+			if (!good)
+				platform_log("h3 animation: %s: %s: the level's pixel pack's graph is not this map's: made", what, h3_cache_tag_name(cache, jmad_tag));
+		}
+		free(notes);
+		if (good && words[4])
+		{
+			platform_log("h3 animation: %s: %s: not made, as the level's pixel pack says", what, h3_cache_tag_name(cache, jmad_tag));
+			return NULL;
+		}
+		if (good)
+		{
+			frozen = malloc(words[5] + 1);
+			graph = frozen && h3_level_pixel_memo_read(memo.pack_offset + notes_bytes, words[5], frozen) ? h2_graph_thaw(frozen, words[5]) : NULL;
+			free(frozen);
+			if (graph)
+			{
+				platform_log("h3 animation: %s: %s's graph the level's pixel pack's (%lu KB)", what, h3_cache_tag_name(cache, jmad_tag),
+					(unsigned long)words[5] / 1024);
+				return graph;
+			}
+		}
+	}
+	recording = mode == 2 && h3_cache_record_begin(cache);
+	graph = make(context);
+	if (recording)
+	{
+		struct h3_cache_note *notes = NULL;
+		long count = 0;
+		unsigned long long sum = 0;
+		unsigned long frozen_size = 0, notes_bytes;
+		unsigned char *frozen = graph ? h2_graph_freeze(graph, &frozen_size) : NULL, *bytes;
+
+		if (h3_cache_record_end(cache, &notes, &count, &sum) && (!graph || frozen))
+		{
+			notes_bytes = (unsigned long)count * sizeof(*notes);
+			bytes = malloc(notes_bytes + frozen_size + 1);
+			if (bytes)
+			{
+				memcpy(bytes, notes, notes_bytes);
+				if (frozen_size)
+					memcpy(bytes + notes_bytes, frozen, frozen_size);
+				memset(&memo, 0, sizeof(memo));
+				snprintf(memo.name, sizeof(memo.name), "%s", h3_cache_tag_name(cache, jmad_tag));
+				memo.size = notes_bytes + frozen_size;
+				memset(words, 0, sizeof(words));
+				words[0] = GRAPH_MEMO_MAGIC;
+				words[1] = (unsigned int)count;
+				words[2] = (unsigned int)(sum & 0xFFFFFFFFUL);
+				words[3] = (unsigned int)(sum >> 32);
+				words[4] = graph == NULL;
+				words[5] = (unsigned int)frozen_size;
+				memo.aux_size = sizeof(words);
+				memcpy(memo.aux, words, sizeof(words));
+				h3_level_piece_memo_note(key, &memo, bytes);
+				free(bytes);
+			}
+		}
+		free(notes);
+		free(frozen);
+	}
+	return graph;
+}
+
 H3_ALIGN struct h2_graph *h3_animation_graph_make(
 	char const *biped_name,
 	char const (*node_names)[32],
@@ -551,6 +732,29 @@ H3_ALIGN struct h2_graph *h3_animation_graph_make(
 	return h3_animation_graph_make_from(NULL, biped_name, node_names, node_defaults, node_parents, node_count, why, why_size);
 }
 
+H3_ALIGN static struct h2_graph *graph_make_from(struct h3_cache *cache, char const *biped_name, char const (*node_names)[32],
+	struct h2_animation_pose const *node_defaults, short const *node_parents, short node_count, char *why, long why_size);
+
+/* (h3_animation_graph_make_from's, through h3_animation_graph_memo) */
+struct graph_make_from_context
+{
+	struct h3_cache *cache;
+	char const *biped_name;
+	char const (*node_names)[32];
+	struct h2_animation_pose const *node_defaults;
+	short const *node_parents;
+	short node_count;
+	char *why;
+	long why_size;
+};
+
+H3_ALIGN static struct h2_graph *graph_make_from_made(void *context)
+{
+	struct graph_make_from_context const *c = context;
+
+	return graph_make_from(c->cache, c->biped_name, c->node_names, c->node_defaults, c->node_parents, c->node_count, c->why, c->why_size);
+}
+
 H3_ALIGN struct h2_graph *h3_animation_graph_make_from(
 	struct h3_cache *cache,
 	char const *biped_name,
@@ -560,6 +764,29 @@ H3_ALIGN struct h2_graph *h3_animation_graph_make_from(
 	short node_count,
 	char *why,
 	long why_size)
+{
+	char const *graph_name = biped_name ? graph_of(biped_name) : NULL;
+	long tag = cache && graph_name ? h3_cache_find_tag(cache, 'jmad', graph_name) : NONE;
+	struct graph_make_from_context c;
+
+	/* (a graph of the level's own map: the level's pixel pack's, where it has it) */
+	if (tag == NONE)
+		return graph_make_from(cache, biped_name, node_names, node_defaults, node_parents, node_count, why, why_size);
+	c.cache = cache;
+	c.biped_name = biped_name;
+	c.node_names = node_names;
+	c.node_defaults = node_defaults;
+	c.node_parents = node_parents;
+	c.node_count = node_count;
+	c.why = why;
+	c.why_size = why_size;
+	if (why && why_size > 0)
+		why[0] = 0;
+	return h3_animation_graph_memo(cache, biped_name, tag, 0, node_names, node_defaults, node_parents, node_count, graph_make_from_made, &c);
+}
+
+H3_ALIGN static struct h2_graph *graph_make_from(struct h3_cache *cache, char const *biped_name, char const (*node_names)[32],
+	struct h2_animation_pose const *node_defaults, short const *node_parents, short node_count, char *why, long why_size)
 {
 	char const *graph_name = biped_name ? graph_of(biped_name) : NULL;
 	struct h3_graph *g;

@@ -87,6 +87,25 @@ struct h2_graph *h3_animation_graph_make(
 
 /* the same from an open Halo 3 map where it holds the graph (a Halo 3
 level's own, h3_level.c: borrowed, not closed), else as above */
+/* (the level's pixel pack, h3_level.h) a graph of the level's own map made
+(make(context)) or taken from the pack: the memo's key the graph, the nodes
+it is made on, what (a name of the kind: "players", "characters") and
+variant (the caller's other inputs, 0 none) and the settings the makers read;
+it holds what the make read of the map (h3_cache_record_begin's notes and
+their sum: taken only if they read the same bytes now) and the graph as made
+(h2_graph_freeze). Without a pack, or another map's graph: made */
+struct h2_graph *h3_animation_graph_memo(
+	struct h3_cache *cache,
+	char const *what,
+	long jmad_tag,
+	long variant,
+	char const (*node_names)[32],
+	struct h2_animation_pose const *node_defaults,
+	short const *node_parents,
+	short node_count,
+	struct h2_graph *(*make)(void *context),
+	void *context);
+
 struct h2_graph *h3_animation_graph_make_from(
 	struct h3_cache *cache,
 	char const *biped_name,

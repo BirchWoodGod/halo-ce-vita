@@ -85,6 +85,7 @@ enum
 	MAXIMUM_H3_NODES = 64,
 	MAXIMUM_MESHES = 64,
 	MAXIMUM_REQUESTS = 3 * MAXIMUM_MESHES + 2 * H3_SPARTAN_MAXIMUM_BITMAPS, /* (+ a PRT stream a mesh) */
+	MESH_REQUEST = 0x6D657368,     /* (a request's tag: a mesh's vertices, indices or PRT stream) */
 
 	/* a multipurpose map's and a bump map's side, and the largest base map kept */
 	MULTIPURPOSE_SIDE = 512,
@@ -1278,6 +1279,9 @@ blocks (or DXT-compress the made ones) and stream the top mips */
 vehicle's, the arms'), not the player's Spartan for the look pack
 (scene_pack_blocks.c reads A8R8G8B8 or DXT of the maps made here) */
 static boolean model_read_sandbox;
+/* (h3_spartan_geometry_deferred) a read of the materials and bitmaps alone:
+its meshes' pages not read, no part made */
+static boolean model_read_deferred;
 /* (h3_sandbox.c) a level's sandbox whose maps came to more than its budget
 is gathered again with its multipurpose maps DXT-encoded */
 int h3_spartan_multipurpose_compact;
@@ -3809,29 +3813,34 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 			why_set(why, why_size, "a mesh of the Spartan cannot be read%s", NULL);
 			goto done;
 		}
-		buffers[i].vertices = malloc(buffers[i].vertex_size);
-		buffers[i].indices = malloc(buffers[i].index_size);
+		/* (a deferred read: the meshes' requests counted, as they are among
+		the read's, and dropped before it - nothing held for them) */
+		buffers[i].vertices = model_read_deferred ? NULL : malloc(buffers[i].vertex_size);
+		buffers[i].indices = model_read_deferred ? NULL : malloc(buffers[i].index_size);
 		part_materials[i] = malloc(sizeof(short) * (unsigned long)(part_count + 1));
-		if (!buffers[i].vertices || !buffers[i].indices || !part_materials[i])
+		if ((!model_read_deferred && (!buffers[i].vertices || !buffers[i].indices)) || !part_materials[i])
 			goto done;
 		requests[request_count].page = geometry.page[0];
 		requests[request_count].offset = geometry.offset[0] + buffers[i].vertex_offset;
 		requests[request_count].size = buffers[i].vertex_size;
 		requests[request_count].out = buffers[i].vertices;
+		requests[request_count].tag = MESH_REQUEST;
 		request_count++;
 		requests[request_count].page = geometry.page[0];
 		requests[request_count].offset = geometry.offset[0] + buffers[i].index_offset;
 		requests[request_count].size = buffers[i].index_size;
 		requests[request_count].out = buffers[i].indices;
+		requests[request_count].tag = MESH_REQUEST;
 		request_count++;
 		prt_find(&geometry, mesh, &buffers[i], h3_cache_is_x360(cache));
 		if (buffers[i].prt_kind && request_count < MAXIMUM_REQUESTS &&
-			(buffers[i].prt = malloc(buffers[i].prt_size + 4)) != NULL)
+			(model_read_deferred || (buffers[i].prt = malloc(buffers[i].prt_size + 4)) != NULL))
 		{
 			requests[request_count].page = geometry.page[0];
 			requests[request_count].offset = geometry.offset[0] + buffers[i].prt_offset;
 			requests[request_count].size = buffers[i].prt_size;
 			requests[request_count].out = buffers[i].prt;
+			requests[request_count].tag = MESH_REQUEST;
 			request_count++;
 		}
 		else
@@ -3938,6 +3947,18 @@ reads it, for its fingers: fingers_held) */
 		}
 		request_count = kept;
 	}
+	if (model_read_deferred)
+	{
+		long kept = 0;
+
+		for (i = 0; i < request_count; i++)
+		{
+			if (requests[i].tag != MESH_REQUEST)
+				requests[kept++] = requests[i];
+		}
+		request_count = kept;
+		spartan->geometry_deferred = TRUE;
+	}
 	times[0] = vita_host_time_us();
 	if (read_stopped(control, why, why_size) || !h3_cache_pages_read(cache, requests, request_count, why, why_size, control))
 		goto done;
@@ -3971,7 +3992,7 @@ reads it, for its fingers: fingers_held) */
 		}
 	}
 	/* (each mesh's PRT stream's order, from its data - the indices little-endian by now) */
-	for (i = 0; i < wanted; i++)
+	for (i = 0; i < wanted && !model_read_deferred; i++)
 	{
 		prt_order_choose(&buffers[i], h3_cache_is_x360(cache));
 		prt_axes_choose(&buffers[i]);
@@ -3997,7 +4018,7 @@ reads it, for its fingers: fingers_held) */
 	/* (its own idle's hands: where the weapon goes in them) */
 	if (biped && (!skeleton->nodes || own))
 		hand_read(cache, spartan, mode.address, own, maps, node_count);
-	for (i = 0; i < wanted; i++)
+	for (i = 0; i < wanted && !model_read_deferred; i++)
 	{
 		long part_count;
 		unsigned long parts;
@@ -4137,7 +4158,7 @@ reads it, for its fingers: fingers_held) */
 	spartan->slot_count = slot_count;
 	slot_choices[0] = 1;
 	memcpy(spartan->slot_choices, slot_choices, sizeof(short) * (unsigned long)slot_count);
-	if (!spartan->part_count)
+	if (!spartan->part_count && !model_read_deferred)
 	{
 		why_set(why, why_size, "the look has no triangles%s", NULL);
 		goto done;
@@ -5174,4 +5195,9 @@ H3_ALIGN void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long i
 H3_ALIGN void h3_bitmap_free(unsigned char *pixels)
 {
 	free(pixels);
+}
+
+H3_ALIGN void h3_spartan_geometry_deferred(boolean deferred)
+{
+	model_read_deferred = deferred;
 }

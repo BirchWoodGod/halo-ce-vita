@@ -1001,6 +1001,549 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 	}
 }
 
+/* a section's arrays for vertices and indices made (h3w_section_allocated: all of them) */
+H2_ALIGN static void h3w_section_alloc(struct h2w_section *s, long vertices, long indices, long parts)
+{
+	s->positions = malloc(((unsigned long)vertices + 1) * 3 * sizeof(float));
+	s->coordinates = malloc(((unsigned long)vertices + 1) * 2 * sizeof(float));
+	s->packed = malloc(((unsigned long)vertices + 1) * 3 * sizeof(unsigned long));
+	s->nodes = malloc(((unsigned long)vertices + 1) * 4);
+	s->weights = malloc(((unsigned long)vertices + 1) * 4);
+	s->indices = malloc(((unsigned long)indices + 1) * sizeof(unsigned short));
+	s->parts = calloc((unsigned long)parts + 1, sizeof(*s->parts));
+}
+
+H2_ALIGN static boolean h3w_section_allocated(struct h2w_section const *s)
+{
+	return s->positions && s->coordinates && s->packed && s->nodes && s->weights && s->indices && s->parts;
+}
+
+/* ---------- the sandbox's models' pieces in the level's pixel pack
+
+A model's piece - one read model's parts added to an h2w_model
+(h3w_model_add_look; h3_players.inc's h3p_add, a slot's choice) - is made
+from the read model's meshes (their pages, h3_spartan.c's reader) by
+h2w_model_add_section, and held until the level's tags are written: on
+Guardian 12 MB of the make's heap at its most, and the meshes' pages read
+and inflated each time. A pack written by a run that writes it
+(HALO_H3_PIXEL_PACK_WRITE=1, h3_level.c) keeps, beside the made maps:
+
+- a read's memo (its key: the reader's kind, the model's tag name, the look,
+  the skeleton, the settings below): what the whole read read of the map -
+  h3_cache_record_begin's notes and their sum - whether it failed, and its
+  parts' materials, slots, choices and sizes;
+- a piece's memo (its key: the read's, and everything the piece's making
+  takes beside the model: its node map, which materials have a shader, the
+  offset, the slot and choice): its parts' bytes as made - each part's
+  vertices with their two nodes and weight (36 bytes each), then its strip -
+  and what the model takes of them (each part's material, centroid and
+  texture coordinates' largest; the piece's bounds and radius).
+
+A make that finds a read's memo reads its notes again: the same bytes, the
+read is the same, and the model is read without its meshes (its materials
+and bitmaps made or taken as before); a piece whose key is found is its
+parts with no vertices held, their bytes the pack's, read and finished as
+the model's tags are written (model_unspill). A key not found, or a read
+whose notes read other bytes, is made as before. The run that writes the
+pack checks its notes as the model is finished and written (h2w_model_finish,
+model_made_write): a part changed after it was noted takes its piece back.
+H3W_PIECE_MEMO_VERSION: raised when a maker of the pieces changes what it
+makes. HALO_H3_PIXEL_PACK_MODELS=0: every piece made. */
+enum
+{
+	H3W_PIECE_MEMO_VERSION = 1,
+	H3W_READ_MEMO_MAGIC = 0x64723368,      /* 'h3rd' */
+	H3W_PIECE_MEMO_MAGIC = 0x63703368,     /* 'h3pc' */
+	H3W_PIECE_HEADER_WORDS = 8,            /* parts, extent (6), radius */
+	H3W_PIECE_PART_WORDS = 10,             /* material, vertices, triangles, strip bytes, centroid (3), largest, offset, 0 */
+	H3W_READ_PART_WORDS = 5,               /* material, slot, choice, vertices, triangles */
+	H3W_READS_KNOWN = 64,
+};
+
+boolean h3_hud1_enabled(void);
+
+struct h3w_memo_hash
+{
+	unsigned long long a, b;
+};
+
+H2_ALIGN static void h3w_memo_bytes(struct h3w_memo_hash *h, void const *bytes, unsigned long size)
+{
+	unsigned char const *b = bytes;
+	unsigned long i;
+
+	for (i = 0; i < size; i++)
+	{
+		h->a = (h->a ^ b[i]) * 1099511628211ULL;
+		h->b = (h->b ^ b[i]) * 1099511628211ULL + 0x9E3779B97F4A7C15ULL;
+	}
+}
+
+H2_ALIGN static void h3w_memo_number(struct h3w_memo_hash *h, long long n)
+{
+	unsigned char b[8];
+	int k;
+
+	for (k = 0; k < 8; k++)
+		b[k] = (unsigned char)(n >> (8 * k));
+	h3w_memo_bytes(h, b, 8);
+}
+
+H2_ALIGN static void h3w_memo_string(struct h3w_memo_hash *h, char const *text)
+{
+	unsigned long length = text ? (unsigned long)strlen(text) : 0;
+
+	h3w_memo_number(h, text ? (long long)length : -1);
+	h3w_memo_bytes(h, text, length);
+}
+
+H2_ALIGN static void h3w_memo_key(struct h3w_memo_hash const *h, unsigned char *key)
+{
+	memcpy(key, &h->a, 8);
+	memcpy(key + 8, &h->b, 8);
+}
+
+/* a read's key: its kind ("look": h3_model_read's; "player": h3_spartan_read_from's,
+on skeleton), the model, the look, every setting its reader reads */
+H2_ALIGN static void h3w_read_key(unsigned char *key, char const *kind, struct h3_cache *cache, long mode_tag, char const *look,
+	struct h3_spartan_skeleton const *skeleton)
+{
+	static char const *const settings[] = { "HALO_H3_WEAPON_PLASMA", "HALO_H3_WEAPON_DISPLAYS", "HALO_H3X_TILED_SIZE",
+		"HALO_H3X_INTERLEAVE", "HALO_H3_MAXIMUM_TEXTURE", "HALO_H3_SPARTAN_P8_BUMP", "HALO_H3_SPARTAN_DXT", "HALO_H3_SPARTAN_MP_DXT",
+		"HALO_H3_SPARTAN_MASK_CURVE", "HALO_H3_PLAYER_ARMOURY", "HALO_H3_PLAYER_ELITE" };
+	struct h3w_memo_hash h;
+	long k;
+
+	h.a = 14695981039346656037ULL;
+	h.b = 0x84222325CBF29CE4ULL;
+	h3w_memo_string(&h, "h3 model read");
+	h3w_memo_number(&h, H3W_PIECE_MEMO_VERSION);
+	h3w_memo_string(&h, kind);
+	h3w_memo_string(&h, h3_cache_tag_name(cache, mode_tag));
+	h3w_memo_number(&h, mode_tag);
+	h3w_memo_number(&h, h3_cache_is_x360(cache));
+	h3w_memo_string(&h, look);
+	h3w_memo_number(&h, h3_hud1_enabled());
+	for (k = 0; k < (long)(sizeof(settings) / sizeof(settings[0])); k++)
+		h3w_memo_string(&h, getenv(settings[k]));
+	h3w_memo_number(&h, skeleton != NULL);
+	if (skeleton)
+	{
+		h3w_memo_number(&h, skeleton->node_count);
+		h3w_memo_bytes(&h, skeleton->names, sizeof(skeleton->names));
+		h3w_memo_bytes(&h, skeleton->parents, sizeof(skeleton->parents));
+		h3w_memo_bytes(&h, skeleton->inverse, sizeof(skeleton->inverse));
+		h3w_memo_number(&h, (long long)skeleton->node_size);
+		if (skeleton->nodes && skeleton->node_count > 0)
+			h3w_memo_bytes(&h, skeleton->nodes, skeleton->node_size * (unsigned long)skeleton->node_count);
+	}
+	h3w_memo_key(&h, key);
+}
+
+/* the reads proven this make (a read's memo's notes read again once) */
+static struct
+{
+	long count;
+	struct
+	{
+		unsigned char key[16];
+		boolean good, failed;
+		long part_count;
+		long triangles, vertices;
+		unsigned int *parts;            /* H3W_READ_PART_WORDS each */
+	} reads[H3W_READS_KNOWN];
+	long proven, refused, pieces_taken, pieces_made;
+	unsigned long taken_bytes;
+} h3w_memo;
+
+H2_ALIGN static void h3w_memo_reset(void)
+{
+	long k;
+
+	if (h3w_memo.proven || h3w_memo.pieces_taken || h3w_memo.pieces_made || h3w_memo.refused)
+		platform_log("h3 weapons: the level's pixel pack: %ld model reads proven (%ld not), %ld pieces taken (%lu KB), %ld made here",
+			h3w_memo.proven, h3w_memo.refused, h3w_memo.pieces_taken, h3w_memo.taken_bytes / 1024, h3w_memo.pieces_made);
+	for (k = 0; k < h3w_memo.count; k++)
+		free(h3w_memo.reads[k].parts);
+	memset(&h3w_memo, 0, sizeof(h3w_memo));
+}
+
+H2_ALIGN static long h3w_read_find(unsigned char const *key)
+{
+	long k;
+
+	for (k = 0; k < h3w_memo.count; k++)
+	{
+		if (!memcmp(h3w_memo.reads[k].key, key, 16))
+			return k;
+	}
+	return NONE;
+}
+
+/* (a pack read) the read of key proven: its index among the known, NONE if
+the pack does not have it or its notes read other bytes now */
+H2_ALIGN static long h3w_read_prove(struct h3_cache *cache, unsigned char const *key)
+{
+	struct h3_pixel_memo memo;
+	unsigned int words[8];
+	long k = h3w_read_find(key), count, part_count;
+	struct h3_cache_note *notes = NULL;
+	unsigned int *parts = NULL;
+	unsigned long long sum;
+	boolean good;
+
+	if (k != NONE)
+		return h3w_memo.reads[k].good ? k : NONE;
+	if (h3w_memo.count >= H3W_READS_KNOWN || !h3_level_piece_memo_take(key, &memo) || memo.aux_size < sizeof(words))
+		return NONE;
+	memcpy(words, memo.aux, sizeof(words));
+	count = (long)words[1];
+	part_count = (long)words[5];
+	good = words[0] == H3W_READ_MEMO_MAGIC && count >= 0 && part_count >= 0 && part_count <= H3_SPARTAN_MAXIMUM_PARTS &&
+		memo.size == (unsigned long)part_count * H3W_READ_PART_WORDS * 4 + (unsigned long)count * sizeof(struct h3_cache_note);
+	if (good)
+	{
+		notes = malloc((size_t)count * sizeof(*notes) + 1);
+		parts = malloc((size_t)part_count * H3W_READ_PART_WORDS * 4 + 4);
+		good = notes && parts && h3_level_pixel_memo_read(memo.pack_offset, (unsigned long)part_count * H3W_READ_PART_WORDS * 4, parts) &&
+			h3_level_pixel_memo_read(memo.pack_offset + (unsigned long)part_count * H3W_READ_PART_WORDS * 4,
+				(unsigned long)count * sizeof(*notes), notes);
+	}
+	if (good)
+	{
+		sum = h3_cache_record_sum(cache, notes, count);
+		good = (unsigned long)(sum & 0xFFFFFFFFUL) == words[2] && (unsigned long)(sum >> 32) == words[3];
+	}
+	free(notes);
+	k = h3w_memo.count++;
+	memset(&h3w_memo.reads[k], 0, sizeof(h3w_memo.reads[k]));
+	memcpy(h3w_memo.reads[k].key, key, 16);
+	h3w_memo.reads[k].good = good;
+	h3w_memo.reads[k].failed = words[4] != 0;
+	h3w_memo.reads[k].part_count = part_count;
+	h3w_memo.reads[k].triangles = (long)words[6];
+	h3w_memo.reads[k].vertices = (long)words[7];
+	h3w_memo.reads[k].parts = good ? parts : NULL;
+	if (!good)
+	{
+		free(parts);
+		h3w_memo.refused++;
+		platform_log("h3 weapons: %s: the level's pixel pack's read of it is not this map's: read whole", memo.name);
+		return NONE;
+	}
+	h3w_memo.proven++;
+	return k;
+}
+
+/* (a pack written) a whole read just done under the recording: noted */
+H2_ALIGN static void h3w_read_note(struct h3_cache *cache, unsigned char const *key, char const *name, struct h3_spartan const *sp)
+{
+	struct h3_cache_note *notes = NULL;
+	long count = 0, p, part_count = sp ? sp->part_count : 0;
+	unsigned long long sum = 0;
+	unsigned int words[8];
+	unsigned long meta = (unsigned long)part_count * H3W_READ_PART_WORDS * 4;
+	unsigned char *bytes;
+	struct h3_pixel_memo memo;
+
+	if (!h3_cache_record_end(cache, &notes, &count, &sum))
+	{
+		free(notes);
+		return;
+	}
+	bytes = malloc(meta + (unsigned long)count * sizeof(*notes) + 4);
+	if (!bytes)
+	{
+		free(notes);
+		return;
+	}
+	for (p = 0; p < part_count; p++)
+	{
+		unsigned int w[H3W_READ_PART_WORDS];
+
+		w[0] = (unsigned int)(unsigned short)sp->parts[p].material;
+		w[1] = (unsigned int)(unsigned short)sp->parts[p].slot;
+		w[2] = (unsigned int)(unsigned short)sp->parts[p].choice;
+		w[3] = (unsigned int)sp->parts[p].vertex_count;
+		w[4] = (unsigned int)sp->parts[p].triangle_count;
+		memcpy(bytes + 4 * H3W_READ_PART_WORDS * (unsigned long)p, w, sizeof(w));
+	}
+	memcpy(bytes + meta, notes, (size_t)count * sizeof(*notes));
+	memset(&memo, 0, sizeof(memo));
+	snprintf(memo.name, sizeof(memo.name), "%s", name ? name : "");
+	memo.size = meta + (unsigned long)count * sizeof(*notes);
+	words[0] = H3W_READ_MEMO_MAGIC;
+	words[1] = (unsigned int)count;
+	words[2] = (unsigned int)(sum & 0xFFFFFFFFUL);
+	words[3] = (unsigned int)(sum >> 32);
+	words[4] = sp == NULL;
+	words[5] = (unsigned int)part_count;
+	words[6] = sp ? (unsigned int)sp->triangles : 0;
+	words[7] = sp ? (unsigned int)sp->vertices : 0;
+	memo.aux_size = sizeof(words);
+	memcpy(memo.aux, words, sizeof(words));
+	h3_level_piece_memo_note(key, &memo, bytes);
+	free(bytes);
+	free(notes);
+}
+
+/* (a pack read) a model read without its meshes given the parts the proven
+read had (no vertices or triangles: their counts) */
+H2_ALIGN static void h3w_read_parts(struct h3_spartan *sp, long known)
+{
+	long p, count = h3w_memo.reads[known].part_count;
+
+	for (p = 0; p < count && p < H3_SPARTAN_MAXIMUM_PARTS; p++)
+	{
+		unsigned int const *w = h3w_memo.reads[known].parts + H3W_READ_PART_WORDS * p;
+
+		memset(&sp->parts[p], 0, sizeof(sp->parts[p]));
+		sp->parts[p].material = (short)w[0];
+		sp->parts[p].slot = (short)w[1];
+		sp->parts[p].choice = (short)w[2];
+		sp->parts[p].vertex_count = (long)w[3];
+		sp->parts[p].triangle_count = (long)w[4];
+	}
+	sp->part_count = (short)p;
+	sp->triangles = h3w_memo.reads[known].triangles;
+	sp->vertices = h3w_memo.reads[known].vertices;
+}
+
+/* a model read for the sandbox: from the pack, without its meshes, when the
+pack proves the read (*known its index, else NONE); else whole - noted by
+a run that writes the pack. NULL (and why) if it cannot be */
+H2_ALIGN static struct h3_spartan *h3w_memo_model_read(struct h3_cache *cache, long mode_tag, char const *look,
+	struct h3_spartan_skeleton const *skeleton, unsigned char const *key, long *known, char *why, long why_size)
+{
+	int mode = h3_level_piece_memo_mode();
+	struct h3_spartan *sp = NULL;
+	boolean recording;
+
+	*known = NONE;
+	if (mode == 1 && (*known = h3w_read_prove(cache, key)) != NONE)
+	{
+		if (h3w_memo.reads[*known].failed)
+		{
+			snprintf(why, (size_t)why_size, "as the level's pixel pack's whole read found");
+			return NULL;
+		}
+		h3_spartan_geometry_deferred(TRUE);
+		sp = skeleton ? h3_spartan_read_from(cache, skeleton, look, why, why_size) : h3_model_read(cache, mode_tag, look, NULL, why, why_size);
+		h3_spartan_geometry_deferred(FALSE);
+		if (sp && sp->geometry_deferred)
+		{
+			h3w_read_parts(sp, *known);
+			return sp;
+		}
+		if (sp)
+			h3_spartan_free(sp);
+		*known = NONE;
+		why[0] = 0;
+	}
+	recording = mode == 2 && h3_cache_record_begin(cache);
+	sp = skeleton ? h3_spartan_read_from(cache, skeleton, look, why, why_size) : h3_model_read(cache, mode_tag, look, NULL, why, why_size);
+	if (recording)
+		h3w_read_note(cache, key, h3_cache_tag_name(cache, mode_tag), sp);
+	return sp;
+}
+
+/* a piece's key: its read's, and what its making takes beside the model */
+H2_ALIGN static void h3w_piece_key(unsigned char *key, unsigned char const *read_key, char const *kind, short const *node_map,
+	long node_count, short const *shaders, long material_count, float const *offset, long slot, long choice)
+{
+	struct h3w_memo_hash h;
+	long k;
+
+	h.a = 14695981039346656037ULL;
+	h.b = 0x84222325CBF29CE4ULL;
+	h3w_memo_string(&h, "h3 model piece");
+	h3w_memo_number(&h, H3W_PIECE_MEMO_VERSION);
+	h3w_memo_bytes(&h, read_key, 16);
+	h3w_memo_string(&h, kind);
+	h3w_memo_number(&h, node_count);
+	for (k = 0; k < node_count; k++)
+		h3w_memo_number(&h, node_map[k]);
+	h3w_memo_number(&h, material_count);
+	for (k = 0; k < material_count; k++)
+		h3w_memo_number(&h, shaders[k] == NONE);
+	h3w_memo_number(&h, offset != NULL);
+	if (offset)
+		h3w_memo_bytes(&h, offset, 3 * sizeof(float));
+	h3w_memo_number(&h, slot);
+	h3w_memo_number(&h, choice);
+	h3w_memo_key(&h, key);
+}
+
+/* a section added to m (h2w_model_add_section) - and, for a pack being
+written (key not NULL), its parts noted as a piece */
+H2_ALIGN static void h3w_piece_add(struct h2w_model *m, struct h2w_section const *s, short const *shaders, long material_count,
+	short const *node_map, long node_map_count, unsigned char const *key, char const *name)
+{
+	struct model_made *model = &m->made;
+	long before = model->part_count, p, n, words, payload = 0, q = 0;
+	float extent[6], radius = model->radius;
+	unsigned int *header;
+	unsigned char *bytes;
+	struct h3_pixel_memo memo;
+	int k;
+
+	if (!key)
+	{
+		h2w_model_add_section(m, s, shaders, material_count, node_map, node_map_count);
+		return;
+	}
+	/* (its own bounds and radius made from nothing: the model's are those
+	and the piece's, as one add would leave them) */
+	memcpy(extent, model->extent, sizeof(extent));
+	model->extent[0] = model->extent[2] = model->extent[4] = 1e30f;
+	model->extent[1] = model->extent[3] = model->extent[5] = -1e30f;
+	model->radius = 0.0f;
+	h2w_model_add_section(m, s, shaders, material_count, node_map, node_map_count);
+	words = H3W_PIECE_HEADER_WORDS + H3W_PIECE_PART_WORDS * (model->part_count - before);
+	for (p = before; p < model->part_count; p++)
+		payload += (long)(36 * (unsigned long)model->parts[p].vertex_count + model->parts[p].strip_bytes);
+	header = malloc((unsigned long)words * 4 + (unsigned long)payload + 4);
+	if (header)
+	{
+		bytes = (unsigned char *)(header + words);
+		header[0] = (unsigned int)(model->part_count - before);
+		memcpy(&header[1], model->extent, sizeof(model->extent));
+		memcpy(&header[7], &model->radius, sizeof(float));
+		payload = 0;
+		for (p = before; p < model->part_count; p++)
+		{
+			struct model_part_made *part = &model->parts[p];
+			unsigned int *w = header + H3W_PIECE_HEADER_WORDS + H3W_PIECE_PART_WORDS * (p - before);
+			unsigned long made = 36 * (unsigned long)part->vertex_count;
+			float largest = 0.0f;
+
+			for (n = 0; n < part->vertex_count; n++)
+			{
+				float u = fabsf(readf(part->vertices + 32 * n + 24)), v = fabsf(readf(part->vertices + 32 * n + 28));
+
+				largest = u > largest ? u : largest;
+				largest = v > largest ? v : largest;
+			}
+			/* (its material: the section's next part that h2w_model_add_section
+			makes one of - one with a shader and a triangle -, in order) */
+			for (; q < s->part_count; q++)
+			{
+				short material = s->parts[q].material;
+
+				if (material >= 0 && material < material_count && shaders[material] != NONE && shaders[material] == part->shader &&
+					s->parts[q].count - s->parts[q].count % 3 >= 3)
+				{
+					break;
+				}
+			}
+			w[0] = q < s->part_count ? (unsigned int)(unsigned short)s->parts[q++].material : 0xFFFFUL;
+			w[1] = (unsigned int)part->vertex_count;
+			w[2] = (unsigned int)part->triangle_count;
+			w[3] = (unsigned int)part->strip_bytes;
+			memcpy(&w[4], part->centroid, sizeof(part->centroid));
+			memcpy(&w[7], &largest, sizeof(float));
+			w[8] = (unsigned int)payload;
+			w[9] = 0;
+			memcpy(bytes + payload, part->vertices, made);
+			memcpy(bytes + payload + made, part->strip, part->strip_bytes);
+			payload += (long)(made + part->strip_bytes);
+			part->memo = MODEL_PART_MEMO_NOTED;
+			memcpy(part->memo_key, key, sizeof(part->memo_key));
+			part->memo_sum = model_part_sum(part, made);
+		}
+		memset(&memo, 0, sizeof(memo));
+		snprintf(memo.name, sizeof(memo.name), "%s", name ? name : "");
+		memo.size = (unsigned long)words * 4 + (unsigned long)payload;
+		memo.aux_size = 12;
+		{
+			unsigned int aux[3] = { H3W_PIECE_MEMO_MAGIC, (unsigned int)words * 4, header[0] };
+
+			memcpy(memo.aux, aux, sizeof(aux));
+		}
+		h3_level_piece_memo_note(key, &memo, header);
+		free(header);
+	}
+	/* (the model's: its own and the piece's) */
+	for (k = 0; k < 3; k++)
+	{
+		model->extent[2 * k] = extent[2 * k] < model->extent[2 * k] ? extent[2 * k] : model->extent[2 * k];
+		model->extent[2 * k + 1] = extent[2 * k + 1] > model->extent[2 * k + 1] ? extent[2 * k + 1] : model->extent[2 * k + 1];
+	}
+	model->radius = radius > model->radius ? radius : model->radius;
+}
+
+/* (a pack read) the piece of key added to m from the pack, its parts' bytes
+left there: FALSE if the pack does not have it */
+H2_ALIGN static boolean h3w_piece_take(struct h2w_model *m, unsigned char const *key, short const *shaders, long material_count)
+{
+	struct model_made *model = &m->made;
+	struct h3_pixel_memo memo;
+	unsigned int aux[3], *header;
+	long count, p, words;
+	struct model_part_made *grown;
+	float extent[6], radius;
+	int k;
+
+	if (!h3_level_piece_memo_take(key, &memo) || memo.aux_size < sizeof(aux))
+		return FALSE;
+	memcpy(aux, memo.aux, sizeof(aux));
+	count = (long)aux[2];
+	words = H3W_PIECE_HEADER_WORDS + H3W_PIECE_PART_WORDS * count;
+	if (aux[0] != H3W_PIECE_MEMO_MAGIC || count < 0 || aux[1] != (unsigned long)words * 4 || memo.size < aux[1])
+		return FALSE;
+	header = malloc(aux[1] + 4);
+	grown = header ? realloc(model->parts, (size_t)(model->part_count + count + 1) * sizeof(*grown)) : NULL;
+	if (!header || !grown || !h3_level_pixel_memo_read(memo.pack_offset, aux[1], header) || header[0] != (unsigned long)count)
+	{
+		if (grown)
+			model->parts = grown;
+		free(header);
+		return FALSE;
+	}
+	model->parts = grown;
+	for (p = 0; p < count; p++)
+	{
+		unsigned int const *w = header + H3W_PIECE_HEADER_WORDS + H3W_PIECE_PART_WORDS * p;
+		long material = (long)(short)(unsigned short)w[0];
+
+		if (material < 0 || material >= material_count || shaders[material] == NONE)
+		{
+			free(header);
+			return FALSE;
+		}
+	}
+	for (p = 0; p < count; p++)
+	{
+		unsigned int const *w = header + H3W_PIECE_HEADER_WORDS + H3W_PIECE_PART_WORDS * p;
+		struct model_part_made *part = &model->parts[model->part_count + p];
+
+		memset(part, 0, sizeof(*part));
+		part->shader = shaders[(short)(unsigned short)w[0]];
+		part->vertex_count = (long)w[1];
+		part->triangle_count = (long)w[2];
+		part->strip_bytes = w[3];
+		part->vertex_bytes = 32 * w[1];
+		memcpy(part->centroid, &w[4], sizeof(part->centroid));
+		memcpy(&part->memo_largest, &w[7], sizeof(float));
+		part->memo = MODEL_PART_MEMO_TAKEN;
+		memcpy(part->memo_key, key, sizeof(part->memo_key));
+		part->memo_offset = memo.pack_offset + aux[1] + w[8];
+		h3w_memo.taken_bytes += 36 * w[1] + w[3];
+	}
+	memcpy(extent, &header[1], sizeof(extent));
+	memcpy(&radius, &header[7], sizeof(float));
+	for (k = 0; k < 3; k++)
+	{
+		model->extent[2 * k] = extent[2 * k] < model->extent[2 * k] ? extent[2 * k] : model->extent[2 * k];
+		model->extent[2 * k + 1] = extent[2 * k + 1] > model->extent[2 * k + 1] ? extent[2 * k + 1] : model->extent[2 * k + 1];
+	}
+	model->radius = radius > model->radius ? radius : model->radius;
+	model->part_count += count;
+	free(header);
+	h3w_memo.pieces_taken++;
+	return TRUE;
+}
+
 /* (h3_characters.c) look: the permutations wanted of its regions
 ("region=permutation,...", h3_model_read's; NULL: each region's base);
 node_limit: the most nodes m may hold after it (0: no limit) - a model of
@@ -1019,14 +1562,17 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 	float const *offset, char const *look, long node_limit)
 {
 	struct h3_cache_tag t;
-	struct h3_spartan *sp;
+	struct h3_spartan *sp, *whole = NULL, *meshes;
 	char why[H3_SPARTAN_WHY_SIZE];
-	long node_count = 0, i, p, vertices = 0, indices = 0, parts_before = m->made.part_count;
+	long node_count = 0, i, p, vertices = 0, indices = 0, parts_before = m->made.part_count, known = NONE;
 	unsigned long nodes = 0;
 	short node_map[H3_SPARTAN_MAXIMUM_NODES];
 	short *shaders;
 	struct h2w_section s;
+	unsigned char read_key[16], piece_key[16];
+	int memo = h3_level_piece_memo_mode();
 
+	(void)known;
 	if (mode_tag == NONE || !h3_cache_tag_get(cache, mode_tag, &t) || t.group_tag != 'mode' ||
 		!h3_cache_block(cache, t.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &node_count, &nodes) || node_count < 1 ||
 		node_count > H3_SPARTAN_MAXIMUM_NODES)
@@ -1034,9 +1580,14 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		return FALSE;
 	}
 	why[0] = 0;
+	/* (its read from the level's pixel pack when the pack proves it: the
+	meshes not read - its parts' bytes are the pack's pieces) */
+	if (memo)
+		h3w_read_key(read_key, "look", cache, mode_tag, look, NULL);
 	sp = look ? NULL : h3w_model_kept_find(cache, mode_tag);
 	if (!sp)
-		sp = h3_model_read(cache, mode_tag, look, NULL, why, sizeof(why));
+		sp = memo ? h3w_memo_model_read(cache, mode_tag, look, NULL, read_key, &known, why, sizeof(why)) :
+			h3_model_read(cache, mode_tag, look, NULL, why, sizeof(why));
 	if (!sp)
 	{
 		platform_log("h3 weapons: %s: not read: %s", h3_cache_tag_name(cache, mode_tag), why);
@@ -1052,14 +1603,11 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		vertices += sp->parts[p].vertex_count;
 		indices += sp->parts[p].triangle_count * 3;
 	}
-	s.positions = malloc(((unsigned long)vertices + 1) * 3 * sizeof(float));
-	s.coordinates = malloc(((unsigned long)vertices + 1) * 2 * sizeof(float));
-	s.packed = malloc(((unsigned long)vertices + 1) * 3 * sizeof(unsigned long));
-	s.nodes = malloc(((unsigned long)vertices + 1) * 4);
-	s.weights = malloc(((unsigned long)vertices + 1) * 4);
-	s.indices = malloc(((unsigned long)indices + 1) * sizeof(unsigned short));
-	s.parts = calloc((unsigned long)sp->part_count + 1, sizeof(*s.parts));
-	if (!shaders || !s.positions || !s.coordinates || !s.packed || !s.nodes || !s.weights || !s.indices || !s.parts || vertices > 0xFFFF)
+	/* (a model read without its meshes: the section made only if the pack
+	does not have its piece, below) */
+	if (!sp->geometry_deferred)
+		h3w_section_alloc(&s, vertices, indices, sp->part_count);
+	if (!shaders || (!sp->geometry_deferred && !h3w_section_allocated(&s)) || vertices > 0xFFFF)
 	{
 		free(shaders);
 		h2w_section_free(&s);
@@ -1082,9 +1630,39 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 				shaders[i] = first;
 		}
 	}
-	for (p = 0; p < sp->part_count; p++)
+	if (memo)
+		h3w_piece_key(piece_key, read_key, "look", node_map, node_count, shaders, sp->material_count, offset, 0, 0);
+	/* (a model read without its meshes: its piece the pack's, else the
+	model read whole for them) */
+	meshes = sp;
+	if (sp->geometry_deferred)
 	{
-		struct h3_spartan_part const *part = &sp->parts[p];
+		if (h3w_piece_take(m, piece_key, shaders, sp->material_count))
+		{
+			free(shaders);
+			h2w_section_free(&s);
+			h3w_model_done(cache, mode_tag, sp);
+			return m->made.part_count > parts_before;
+		}
+		h3w_memo.pieces_made++;
+		whole = h3_model_read(cache, mode_tag, look, NULL, why, sizeof(why));
+		if (whole)
+			h3w_section_alloc(&s, vertices, indices, sp->part_count);
+		if (!whole || whole->part_count != sp->part_count || !h3w_section_allocated(&s))
+		{
+			platform_log("h3 weapons: %s: not read whole after the level's pixel pack: %s", h3_cache_tag_name(cache, mode_tag), why);
+			if (whole)
+				h3_spartan_free(whole);
+			free(shaders);
+			h2w_section_free(&s);
+			h3w_model_done(cache, mode_tag, sp);
+			return FALSE;
+		}
+		meshes = whole;
+	}
+	for (p = 0; p < meshes->part_count; p++)
+	{
+		struct h3_spartan_part const *part = &meshes->parts[p];
 		long v, k;
 
 		s.parts[s.part_count].material = part->material;
@@ -1128,7 +1706,9 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		s.index_count += part->triangle_count * 3;
 		s.vertex_count += part->vertex_count;
 	}
-	h2w_model_add_section(m, &s, shaders, sp->material_count, node_map, node_count);
+	if (whole)
+		h3_spartan_free(whole);
+	h3w_piece_add(m, &s, shaders, sp->material_count, node_map, node_count, memo == 2 ? piece_key : NULL, h3_cache_tag_name(cache, mode_tag));
 	if (getenv("HALO_H2_DEBUG"))
 		platform_log("h3 weapons: %s: %ld nodes, %ld markers, %ld parts, %ld triangles, %d materials, %d bitmaps -> %ld parts made",
 			h3_cache_tag_name(cache, mode_tag), node_count, m->marker_count, (long)sp->part_count, sp->triangles, (int)sp->material_count,
@@ -2533,13 +3113,247 @@ H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 #endif
 }
 
+/* (the level's pixel pack) a first-person graph as made: the memo's key
+the graph tag, the model's nodes it is made on and the settings its maker
+reads; the memo holds what the graph's read and making read of the map
+(h3_cache_record_begin's notes and their sum), whether it was made, the
+graph as made and each animation's defaults and frames. A make that finds
+the key and reads the same bytes at the notes opens no animation data: the
+graph is the memo's, its animations' bytes left in the pack and read as it
+is written (h2w_graph_write) */
+enum { H3W_GRAPH_MEMO_MAGIC = 0x72673368 };    /* 'h3gr' */
+
+H2_ALIGN static void h3w_graph_key(unsigned char *key, struct h3_cache *cache, long jmad, struct h2w_model const *model)
+{
+	struct h3w_memo_hash h;
+	long n;
+
+	h.a = 14695981039346656037ULL;
+	h.b = 0x84222325CBF29CE4ULL;
+	h3w_memo_string(&h, "h3 first-person graph");
+	h3w_memo_number(&h, H3W_PIECE_MEMO_VERSION);
+	h3w_memo_number(&h, (long long)sizeof(struct h2w_graph));
+	h3w_memo_string(&h, h3_cache_tag_name(cache, jmad));
+	h3w_memo_number(&h, jmad);
+	h3w_memo_number(&h, h3_cache_is_x360(cache));
+	h3w_memo_string(&h, getenv("HALO_H3_AMMUNITION_STILL"));
+	h3w_memo_string(&h, getenv("HALO_H3_AMMUNITION_ANIMATION"));
+	h3w_memo_string(&h, getenv("HALO_H3_GRAPH_INHERIT"));
+	h3w_memo_number(&h, model->node_count);
+	for (n = 0; n < model->node_count; n++)
+	{
+		struct h2w_node const *o = &model->nodes[n];
+
+		h3w_memo_bytes(&h, o->name, sizeof(o->name));
+		h3w_memo_number(&h, o->parent);
+		h3w_memo_bytes(&h, o->translation, sizeof(o->translation));
+		h3w_memo_bytes(&h, o->rotation, sizeof(o->rotation));
+		h3w_memo_bytes(&h, &o->scale, sizeof(o->scale));
+		h3w_memo_bytes(&h, o->inverse, sizeof(o->inverse));
+	}
+	h3w_memo_key(&h, key);
+}
+
+/* (a pack read) the graph of key from the pack: TRUE if the pack has it and
+its notes read the same bytes now - *graph the graph, or NULL if it was not
+made */
+/* (side, side_size: what the graph's maker set besides the graph - a
+vehicle's, h3v_graph_memo -, read back from the memo; NULL and 0 none) */
+H2_ALIGN static boolean h3w_graph_take_side(struct h3_cache *cache, unsigned char const *key, struct h2w_graph **graph, void *side,
+	unsigned long side_size)
+{
+	struct h3_pixel_memo memo;
+	unsigned int words[8];
+	unsigned long notes_bytes, at;
+	struct h3_cache_note *notes;
+	unsigned long long sum;
+	struct h2w_graph *g;
+	long i, count;
+	boolean good;
+
+	*graph = NULL;
+	if (!h3_level_piece_memo_take(key, &memo) || memo.aux_size < sizeof(words))
+		return FALSE;
+	memcpy(words, memo.aux, sizeof(words));
+	count = (long)words[1];
+	notes_bytes = (unsigned long)count * sizeof(*notes);
+	if (words[0] != H3W_GRAPH_MEMO_MAGIC || count < 0 || words[5] != (words[4] ? 0 : sizeof(struct h2w_graph)) ||
+		words[7] != side_size || memo.size != notes_bytes + words[5] + words[6] + words[7])
+	{
+		return FALSE;
+	}
+	notes = malloc(notes_bytes + 1);
+	good = notes && h3_level_pixel_memo_read(memo.pack_offset, notes_bytes, notes);
+	if (good)
+	{
+		sum = h3_cache_record_sum(cache, notes, count);
+		good = (unsigned long)(sum & 0xFFFFFFFFUL) == words[2] && (unsigned long)(sum >> 32) == words[3];
+	}
+	free(notes);
+	if (!good)
+	{
+		h3w_memo.refused++;
+		platform_log("h3 weapons: %s: the level's pixel pack's graph is not this map's: made", memo.name);
+		return FALSE;
+	}
+	h3w_memo.proven++;
+	if (side_size && !h3_level_pixel_memo_read(memo.pack_offset + memo.size - side_size, side_size, side))
+		return FALSE;
+	if (words[4])
+		return TRUE;
+	g = malloc(sizeof(*g));
+	if (!g || !h3_level_pixel_memo_read(memo.pack_offset + notes_bytes, sizeof(*g), g))
+	{
+		free(g);
+		return FALSE;
+	}
+	at = memo.pack_offset + notes_bytes + sizeof(*g);
+	for (i = 0; i < g->animation_count && i < H2W_MAXIMUM_ANIMATIONS; i++)
+	{
+		struct h2w_animation *a = &g->animations[i];
+
+		a->defaults = NULL;
+		a->frames = NULL;
+		a->memo = MODEL_PART_MEMO_TAKEN;
+		a->memo_offset = at;
+		at += a->default_size + a->frame_bytes;
+	}
+	if (at + side_size != memo.pack_offset + memo.size)
+	{
+		free(g);
+		return FALSE;
+	}
+	memcpy(g->memo_key, key, sizeof(g->memo_key));
+	h3w_memo.pieces_taken++;
+	h3w_memo.taken_bytes += words[6];
+	*graph = g;
+	return TRUE;
+}
+
+H2_ALIGN static boolean h3w_graph_take(struct h3_cache *cache, unsigned char const *key, struct h2w_graph **graph)
+{
+	return h3w_graph_take_side(cache, key, graph, NULL, 0);
+}
+
+/* (a pack written) a graph just made (NULL: none) under the recording, noted;
+side_size bytes at side after it (h3w_graph_take_side's) */
+H2_ALIGN static void h3w_graph_note_side(struct h3_cache *cache, unsigned char const *key, char const *name, struct h2w_graph *graph,
+	void const *side, unsigned long side_size)
+{
+	struct h3_cache_note *notes = NULL;
+	long count = 0, i;
+	unsigned long long sum = 0;
+	unsigned int words[8];
+	unsigned long data = 0, notes_bytes, at;
+	unsigned char *bytes;
+	struct h3_pixel_memo memo;
+
+	if (!h3_cache_record_end(cache, &notes, &count, &sum))
+	{
+		free(notes);
+		return;
+	}
+	for (i = 0; graph && i < graph->animation_count; i++)
+		data += graph->animations[i].default_size + graph->animations[i].frame_bytes;
+	notes_bytes = (unsigned long)count * sizeof(*notes);
+	bytes = malloc(notes_bytes + (graph ? sizeof(*graph) : 0) + data + side_size + 4);
+	if (!bytes)
+	{
+		free(notes);
+		return;
+	}
+	memcpy(bytes, notes, notes_bytes);
+	at = notes_bytes;
+	if (graph)
+	{
+		struct h2w_graph *copy = (struct h2w_graph *)(bytes + at);
+
+		memcpy(copy, graph, sizeof(*graph));
+		for (i = 0; i < H2W_MAXIMUM_ANIMATIONS; i++)
+		{
+			copy->animations[i].defaults = NULL;
+			copy->animations[i].frames = NULL;
+			copy->animations[i].memo = 0;
+			copy->animations[i].memo_offset = copy->animations[i].memo_sum = 0;
+		}
+		memset(copy->memo_key, 0, sizeof(copy->memo_key));
+		at += sizeof(*graph);
+		for (i = 0; i < graph->animation_count; i++)
+		{
+			struct h2w_animation *a = &graph->animations[i];
+
+			memcpy(bytes + at, a->defaults, a->default_size);
+			at += a->default_size;
+			memcpy(bytes + at, a->frames, a->frame_bytes);
+			at += a->frame_bytes;
+			a->memo = MODEL_PART_MEMO_NOTED;
+			a->memo_sum = h2w_animation_sum(a);
+		}
+		memcpy(graph->memo_key, key, sizeof(graph->memo_key));
+	}
+	if (side_size)
+		memcpy(bytes + at, side, side_size);
+	at += side_size;
+	memset(&memo, 0, sizeof(memo));
+	snprintf(memo.name, sizeof(memo.name), "%s", name ? name : "");
+	memo.size = at;
+	words[0] = H3W_GRAPH_MEMO_MAGIC;
+	words[1] = (unsigned int)count;
+	words[2] = (unsigned int)(sum & 0xFFFFFFFFUL);
+	words[3] = (unsigned int)(sum >> 32);
+	words[4] = graph == NULL;
+	words[5] = graph ? (unsigned int)sizeof(*graph) : 0;
+	words[6] = (unsigned int)data;
+	words[7] = (unsigned int)side_size;
+	memo.aux_size = sizeof(words);
+	memcpy(memo.aux, words, sizeof(words));
+	h3_level_piece_memo_note(key, &memo, bytes);
+	free(bytes);
+	free(notes);
+}
+
+H2_ALIGN static void h3w_graph_note(struct h3_cache *cache, unsigned char const *key, char const *name, struct h2w_graph *graph)
+{
+	h3w_graph_note_side(cache, key, name, graph, NULL, 0);
+}
+
+/* a first-person graph read and made on model (jmad: the graph with its
+animations), or taken from the level's pack; NULL (and why) if it cannot be */
+H2_ALIGN static struct h2w_graph *h3w_first_person_graph(struct h3_cache *cache, long jmad, struct h2w_model const *model, char *why,
+	long why_size)
+{
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
+	struct h2w_graph *graph = NULL;
+	unsigned char key[16];
+	int memo = h3_level_piece_memo_mode();
+	boolean recording;
+
+	if (memo)
+		h3w_graph_key(key, cache, jmad, model);
+	if (memo == 1 && h3w_graph_take(cache, key, &graph))
+	{
+		if (!graph)
+			snprintf(why, (size_t)why_size, "as the level's pixel pack's graph found");
+		return graph;
+	}
+	recording = memo == 2 && h3_cache_record_begin(cache);
+	opened = h3_animation_source_open(cache, jmad, &source, why, why_size);
+	if (opened)
+	{
+		graph = h3w_graph_make(&source, jmad, model);
+		h3_animation_source_close(opened);
+	}
+	if (recording)
+		h3w_graph_note(cache, key, h3_cache_tag_name(cache, jmad), graph);
+	return graph;
+}
+
 /* a first-person set: a pair of arms and the weapon's own first-person model as one model, and the graph played on it;
 FALSE if the model could not be read */
 H2_ALIGN static boolean h3w_first_person_make(struct build *build, struct h3_cache *cache, char const *name, long arms, long fp_model, long jmad,
 	struct h2w_model *model, struct h2w_graph **graph)
 {
-	struct h2_graph_source source;
-	struct h3_animation_source *opened;
 	char why[160];
 
 	if (arms == NONE || fp_model == NONE || jmad == NONE ||
@@ -2550,13 +3364,8 @@ H2_ALIGN static boolean h3w_first_person_make(struct build *build, struct h3_cac
 	}
 	why[0] = 0;
 	jmad = h3_animation_graph_with_animations(cache, jmad);
-	opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
-	if (opened)
-	{
-		*graph = h3w_graph_make(&source, jmad, model);
-		h3_animation_source_close(opened);
-	}
-	else
+	*graph = h3w_first_person_graph(cache, jmad, model, why, sizeof(why));
+	if (!*graph && why[0])
 		platform_log("h3 weapons: %s: its first-person graph not opened: %s", name, why);
 	if (*graph)
 		h2w_model_finish(build, model);

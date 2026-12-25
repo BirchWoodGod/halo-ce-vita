@@ -85,6 +85,25 @@ struct h3_cache_read_control
 	void (*progress)(unsigned long bytes);
 };
 
+/* (a memo's proof) what one thread read of a cache between
+h3_cache_record_begin and h3_cache_record_end: the tag data's ranges (every
+read of it goes through h3_cache_read: the tags, the resources' controls,
+the pages' records with their checksums), the tag table's entries, the tags'
+names and the string ids looked up. A make that reads the same notes and
+finds the same bytes there read the same map for it */
+struct h3_cache_note
+{
+	unsigned int kind;          /* H3_CACHE_NOTE_* */
+	unsigned int a, b;          /* a range's address and size; a tag's index; a string id */
+};
+enum
+{
+	H3_CACHE_NOTE_RANGE = 1,
+	H3_CACHE_NOTE_TAG,          /* h3_cache_tag_get and h3_cache_tag_from_datum's: its group and address */
+	H3_CACHE_NOTE_NAME,         /* a tag's name */
+	H3_CACHE_NOTE_STRING,       /* a string id's text */
+};
+
 /* ---------- prototypes/H3_CACHE.C */
 
 /* whether the file at path is an MCC Halo 3 map */
@@ -252,6 +271,15 @@ boolean h3_cache_pages_read(
 	char *why,
 	long why_size,
 	struct h3_cache_read_control const *control);
+/* the same, each request's buffer the make's scratch (h2_heap_scratch_malloc:
+outside the window on a console whose Xbox addresses are a window of its
+memory) - for bytes the make reads and lets go and the game never points at */
+boolean h3_cache_pages_read_scratch(
+	struct h3_cache *cache,
+	struct h3_page_request *requests,
+	long count,
+	char *why,
+	long why_size);
 
 /* (the point of use: the cache file thread's, after the make) size bytes at
 offset of a page's uncompressed data into out. A raw deflate page is begun
@@ -288,5 +316,24 @@ char const *h3_cache_locale_text_at(
 	struct h3_cache *cache,
 	long index,
 	unsigned long *string_id);
+
+/* a thread's reads of the cache noted from now on (one recording at a
+time: FALSE if another is on) */
+boolean h3_cache_record_begin(
+	struct h3_cache *cache);
+/* the recording ended: its notes, sorted, a range met by another one range
+(malloc'd: the caller frees; NULL and 0 if none or out of memory), and their
+sum (h3_cache_record_sum). FALSE if the notes were not all kept */
+boolean h3_cache_record_end(
+	struct h3_cache *cache,
+	struct h3_cache_note **notes,
+	long *count,
+	unsigned long long *sum);
+/* what the notes read now: a 64-bit sum of the notes and of every byte,
+entry and text they name */
+unsigned long long h3_cache_record_sum(
+	struct h3_cache *cache,
+	struct h3_cache_note const *notes,
+	long count);
 
 #endif

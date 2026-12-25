@@ -1422,7 +1422,7 @@ H2_ALIGN static void h3v_poses_make(struct h2w_graph *graph, struct h2v_vehicle 
 /* the vehicle's graph: each piece's jmad through the Halo 3 source, every
 base and overlay animation decoded and turned into the unturned rig as
 h2v_graph_make turns Halo 2's (the same arithmetic over the source's reads) */
-H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_cache *cache, struct h2v_vehicle *v, struct h3v_vehicle *h3)
+H2_ALIGN static struct h2w_graph *h3v_graph_build(struct build *build, struct h3_cache *cache, struct h2v_vehicle *v, struct h3v_vehicle *h3)
 {
 	struct h2w_graph *graph = calloc(1, sizeof(*graph));
 	struct h3v_poses *poses = getenv("HALO_H3_VEHICLE_POSES") && !atoi(getenv("HALO_H3_VEHICLE_POSES")) ? NULL : calloc(1, sizeof(*poses));
@@ -1700,6 +1700,120 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 	{
 		h2w_graph_free(graph);
 		return NULL;
+	}
+	return graph;
+}
+
+/* (the level's pixel pack) a vehicle's graph as made, memoized as the
+first-person graphs are (h3w_graph_take_side, h3w_graph_note_side): the key
+its pieces' graphs, the model's nodes and their frames before they were
+unturned (native), the turn convention, the hatch state the make starts
+from and the settings it reads; the memo holds, besides the graph, what the
+make sets on the vehicle: its animations' blend screens, its hatches, their
+function and seconds */
+struct h3v_graph_side
+{
+	unsigned char screens[H2W_MAXIMUM_ANIMATIONS][0x18];
+	boolean has_screen[H2W_MAXIMUM_ANIMATIONS];
+	short hatches[2];
+	long hatch_count;
+	long has_hatch;
+	float hatch_seconds[2];
+};
+
+H2_ALIGN static void h3v_graph_side_get(struct h2v_vehicle const *v, struct h3v_graph_side *side)
+{
+	memset(side, 0, sizeof(*side));
+	memcpy(side->screens, v->screens, sizeof(side->screens));
+	memcpy(side->has_screen, v->has_screen, sizeof(side->has_screen));
+	memcpy(side->hatches, v->hatches, sizeof(side->hatches));
+	side->hatch_count = v->hatch_count;
+	side->has_hatch = v->physics.has_hatch;
+	memcpy(side->hatch_seconds, v->physics.hatch_seconds, sizeof(side->hatch_seconds));
+}
+
+H2_ALIGN static void h3v_graph_side_set(struct h2v_vehicle *v, struct h3v_graph_side const *side)
+{
+	memcpy(v->screens, side->screens, sizeof(v->screens));
+	memcpy(v->has_screen, side->has_screen, sizeof(v->has_screen));
+	memcpy(v->hatches, side->hatches, sizeof(v->hatches));
+	v->hatch_count = side->hatch_count;
+	v->physics.has_hatch = side->has_hatch;
+	memcpy(v->physics.hatch_seconds, side->hatch_seconds, sizeof(v->physics.hatch_seconds));
+}
+
+H2_ALIGN static void h3v_graph_key(unsigned char *key, struct h3_cache *cache, struct h2v_vehicle const *v, struct h3v_vehicle const *h3)
+{
+	struct h3w_memo_hash h;
+	struct h3v_graph_side before;
+	long n, p;
+
+	h.a = 14695981039346656037ULL;
+	h.b = 0x84222325CBF29CE4ULL;
+	h3w_memo_string(&h, "h3 vehicle graph");
+	h3w_memo_number(&h, H3W_PIECE_MEMO_VERSION);
+	h3w_memo_number(&h, (long long)sizeof(struct h2w_graph));
+	h3w_memo_number(&h, (long long)sizeof(struct h3v_graph_side));
+	h3w_memo_string(&h, h3_cache_name(cache));
+	h3w_memo_number(&h, h3_cache_is_x360(cache));
+	h3w_memo_string(&h, v->name);
+	h3w_memo_number(&h, h3->piece_count);
+	for (p = 0; p < h3->piece_count && p < H3V_MAXIMUM_PIECES; p++)
+	{
+		h3w_memo_number(&h, h3->jmad[p]);
+		h3w_memo_string(&h, h3->jmad[p] != NONE ? h3_cache_tag_name(cache, h3->jmad[p]) : NULL);
+	}
+	h3w_memo_string(&h, getenv("HALO_H3_VEHICLE_POSES"));
+	h3w_memo_string(&h, getenv("HALO_H2_NO_HATCH"));
+	h3w_memo_string(&h, getenv("HALO_H3_WHEEL_FRAMES"));
+	h3w_memo_string(&h, getenv("HALO_H3_AMMUNITION_STILL"));
+	h3w_memo_string(&h, getenv("HALO_H3_AMMUNITION_ANIMATION"));
+	h3w_memo_number(&h, v->convention);
+	h3v_graph_side_get(v, &before);
+	h3w_memo_bytes(&h, &before, sizeof(before));
+	h3w_memo_number(&h, v->model.node_count);
+	for (n = 0; n < v->model.node_count; n++)
+	{
+		struct h2w_node const *o = &v->model.nodes[n];
+
+		h3w_memo_bytes(&h, o->name, sizeof(o->name));
+		h3w_memo_number(&h, o->parent);
+		h3w_memo_bytes(&h, o->translation, sizeof(o->translation));
+		h3w_memo_bytes(&h, o->rotation, sizeof(o->rotation));
+		h3w_memo_bytes(&h, &o->scale, sizeof(o->scale));
+		h3w_memo_bytes(&h, o->inverse, sizeof(o->inverse));
+		h3w_memo_bytes(&h, &v->native[n], sizeof(v->native[n]));
+	}
+	h3w_memo_key(&h, key);
+}
+
+/* the vehicle's graph made (h3v_graph_build), or taken from the level's pack
+with what its make set on the vehicle */
+H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_cache *cache, struct h2v_vehicle *v, struct h3v_vehicle *h3)
+{
+	struct h2w_graph *graph = NULL;
+	struct h3v_graph_side side;
+	unsigned char key[16];
+	int memo = h3_level_piece_memo_mode();
+	boolean recording;
+
+	if (getenv("HALO_H3_VEHICLE_GRAPH_MEMO") && !atoi(getenv("HALO_H3_VEHICLE_GRAPH_MEMO")))
+		memo = 0;
+	if (memo)
+		h3v_graph_key(key, cache, v, h3);
+	if (memo == 1 && h3w_graph_take_side(cache, key, &graph, &side, sizeof(side)))
+	{
+		h3v_graph_side_set(v, &side);
+		platform_log("h3 vehicles: %s: its graph the level's pixel pack's, %ld nodes, %ld animations", v->name, graph ? graph->node_count : 0L,
+			graph ? graph->animation_count : 0L);
+		return graph;
+	}
+	recording = memo == 2 && h3_cache_record_begin(cache);
+	graph = h3v_graph_build(build, cache, v, h3);
+	if (recording)
+	{
+		h3v_graph_side_get(v, &side);
+		h3w_graph_note_side(cache, key, v->name, graph, &side, sizeof(side));
 	}
 	return graph;
 }

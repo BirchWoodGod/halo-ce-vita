@@ -142,6 +142,7 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 		}
 	}
 	h2_build_heap_unit("the Halo 3 level's weapons and vehicles");
+	h3w_memo_reset();
 	h3_weapons_level_begin(maps_directory, name, sb->paths, sb->path_count, cache);
 	h3_sandbox_begin_state();
 	h3_load_make_step("weapons", h3sb_end(H3LP_WEAPONS), 4000.0f);
@@ -160,6 +161,7 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	h3_load_make_step("effects", h3sb_end(H3LP_EFFECTS), 1500.0f);
 	sb->effects = h3_effects_gather(build, cache);
 	h3_weapons_level_end();
+	h3w_memo_reset();
 	sb->grenades = h3_weapons_grenades_h3();
 	if (!h2w.count && !h2v.count && !sb->grenades && !h3c_tag_count())
 	{

@@ -206,6 +206,18 @@ void h2_graph_grip_marker_set(
 	struct h2_graph *graph,
 	char const *marker_name);
 
+/* a made graph as bytes (h2_graph_thaw makes it again in the same build: every
+field h2_graph_write and h2_graph_report read, nothing of the source it was made
+from): a malloc'd block (*size its bytes), NULL if out of memory or the graph is
+not one that can be */
+void *h2_graph_freeze(
+	struct h2_graph const *graph,
+	unsigned long *size);
+/* NULL if the bytes are not a frozen graph of this build's */
+struct h2_graph *h2_graph_thaw(
+	void const *bytes,
+	unsigned long size);
+
 /* written as an antr tag's root (its offset; 0 if not) */
 unsigned long h2_graph_write(
 	struct h2_graph *graph,

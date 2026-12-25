@@ -265,6 +265,15 @@ unsigned long h3_level_pixel_memo_put(void *stream, unsigned long pack_offset, u
 /* a taken map's bytes read from the pack (a check that sums a made map's
 pixels - nothing keeps them); FALSE if they cannot be */
 boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out);
+/* (h3_weapons.c) the sandbox's models' pieces in the same pack, the same
+way: a piece's key its maker's, its bytes what it made (h3_weapons.c says
+what they hold), mode as above (0 also with HALO_H3_PIXEL_PACK_MODELS=0);
+h3_level_piece_memo_withdraw: a noted piece taken back (the build changed
+what was made after it was noted) */
+int h3_level_piece_memo_mode(void);
+boolean h3_level_piece_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
+void h3_level_piece_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, void const *bytes);
+void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why);
 
 /* (h3_memory.c) the process's address space logged: its mapped total, the
 Xbox window's part, the C heap's, the largest free range ("h3 memory: when:");
