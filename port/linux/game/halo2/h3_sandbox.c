@@ -254,6 +254,15 @@ long h3_sandbox_elite_biped(struct h3_sandbox const *sandbox)
 	return sandbox && h3p.made[H3_MODEL_ELITE] && h3p.elite.graph ? sandbox->characters_first + h3c_own_tag_count() + H3P_TAG_BIPED : NONE;
 }
 
+/* a co-op player's body (0 the Arbiter, 1 the Elite: h3_characters.c), from the sandbox's first tag, and the map's
+biped it is; NONE: none made */
+long h3_sandbox_coop_body(struct h3_sandbox const *sandbox, short k, long *bipd)
+{
+	long b = sandbox ? h3c_coop_body(k, bipd) : NONE;
+
+	return b != NONE ? sandbox->characters_first + b : NONE;
+}
+
 long h3_sandbox_tag_count(struct h3_sandbox const *sandbox)
 {
 	return sandbox ? sandbox->tag_count : 0;
