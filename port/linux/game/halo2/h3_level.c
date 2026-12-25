@@ -30396,6 +30396,11 @@ part_things_done:
 	phase = vita_host_time_us();
 	h3_load_make_step("light", H3LP_LIGHT, 300.0f);
 	lightprobe_bake(build);
+	/* (the texels' normals - 12 MB - were the bake's alone: let go here, not
+	at the make's end, they are not under the sandbox and the writes at the
+	make's most) */
+	free(build->lightprobe_normals);
+	build->lightprobe_normals = NULL;
 	lit_blend_write(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
