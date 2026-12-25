@@ -145,7 +145,7 @@ boolean h3_pv1_enabled(void)
 	return on;
 }
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL) || (defined(HALO_VITA) && defined(HALO_VITA_NO_H3_HUD))
 
 /* (the Vita and the null build: Halo 3 levels are the desktop's) */
 int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget) { (void)local_player_index; (void)sandbox_state; (void)spent; (void)budget; return FALSE; }
@@ -525,6 +525,10 @@ static struct bitmap_data *texture_new(long width, long height, unsigned char co
 		h2_heap_free(staged);
 	if (!made)
 	{
+		static int told;
+
+		if (told++ < 4)
+			platform_log("h3 hud: no texture of %ld x %ld could be made", width, height);
 		free(bitmap);
 		return NULL;
 	}
@@ -2267,6 +2271,15 @@ static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2
 	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
 	parameters.framebuffer_blend_function = blend;
 	parameters.map[0] = bitmap;
+	if (h3_hud_setting("HALO_H3_HUD_QUAD_LOG"))
+	{
+		static int told;
+
+		if (told++ < 40)
+			platform_log("h3 hud: quad %.0f %.0f .. %.0f %.0f, colour %08lx, blend %d, texture %p (%d x %d, hardware %p)", corners[0][0],
+				corners[0][1], corners[2][0], corners[2][1], (unsigned long)color, (int)blend, (void *)bitmap, bitmap ? bitmap->width : 0,
+				bitmap ? bitmap->height : 0, bitmap ? (void *)bitmap->hardware_format : NULL);
+	}
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
 

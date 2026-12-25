@@ -59,7 +59,7 @@ played - the HUD as before).
 #include <stdlib.h>
 #include <string.h>
 
-#if !(defined(HALO_VITA) || defined(HALO_GXM_NULL))
+#if !(defined(HALO_GXM_NULL) || (defined(HALO_VITA) && defined(HALO_VITA_NO_H3_HUD)))
 
 #undef malloc
 #undef free
