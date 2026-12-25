@@ -233,13 +233,27 @@ H2_ALIGN static boolean h3p_kit_skeleton(unsigned char *kit, struct h3_spartan_s
 	return TRUE;
 }
 
+/* (the level's pixel pack, h3_weapons.c) a player model's read: its key, the
+pack's mode, and what reads it whole if its pieces must be made after all */
+struct h3p_memo
+{
+	int mode;
+	unsigned char read_key[16];
+	struct h3_cache *cache;
+	struct h3_spartan_skeleton const *skeleton;
+	char const *look;
+	struct h3_spartan *whole;   /* (read once, when first needed) */
+};
+
 /* the parts of sp of one slot and choice added to m as region and permutation; FALSE: none, or it could not be */
 H2_ALIGN static boolean h3p_add(struct h2w_model *m, struct h3_spartan const *sp, short const *shaders, short slot, short choice,
-	long region, long permutation)
+	long region, long permutation, struct h3p_memo *memo)
 {
 	struct h2w_section s;
 	short node_map[H3_SPARTAN_MAXIMUM_NODES];
 	long vertices = 0, indices = 0, parts = 0, p, k, before = m->made.part_count;
+	unsigned char piece_key[16];
+	struct h3_spartan const *meshes = sp;
 
 	for (p = 0; p < sp->part_count; p++)
 	{
@@ -253,6 +267,35 @@ H2_ALIGN static boolean h3p_add(struct h2w_model *m, struct h3_spartan const *sp
 		return FALSE;
 	for (k = 0; k < H3_SPARTAN_MAXIMUM_NODES; k++)
 		node_map[k] = (short)(k < m->node_count ? k : 0);
+	if (memo->mode)
+		h3w_piece_key(piece_key, memo->read_key, "player", node_map, H3_SPARTAN_MAXIMUM_NODES, shaders, sp->material_count, NULL, slot, choice);
+	/* (read without its meshes: the pack's piece, else the model read whole) */
+	if (sp->geometry_deferred)
+	{
+		if (h3w_piece_take(m, piece_key, shaders, sp->material_count))
+		{
+			for (k = before; k < m->made.part_count; k++)
+			{
+				m->made.parts[k].region = (unsigned char)region;
+				m->made.parts[k].permutation = (unsigned char)permutation;
+			}
+			return m->made.part_count > before;
+		}
+		h3w_memo.pieces_made++;
+		if (!memo->whole)
+		{
+			char why[H3_SPARTAN_WHY_SIZE];
+
+			why[0] = 0;
+			memo->whole = h3_spartan_read_from(memo->cache, memo->skeleton, memo->look, why, sizeof(why));
+			if (!memo->whole || memo->whole->part_count != sp->part_count)
+			{
+				platform_log("h3 players: not read whole after the level's pixel pack: %s", why);
+				return FALSE;
+			}
+		}
+		meshes = memo->whole;
+	}
 	memset(&s, 0, sizeof(s));
 	s.positions = malloc(((unsigned long)vertices + 1) * 3 * sizeof(float));
 	s.coordinates = malloc(((unsigned long)vertices + 1) * 2 * sizeof(float));
@@ -266,9 +309,9 @@ H2_ALIGN static boolean h3p_add(struct h2w_model *m, struct h3_spartan const *sp
 		h2w_section_free(&s);
 		return FALSE;
 	}
-	for (p = 0; p < sp->part_count; p++)
+	for (p = 0; p < meshes->part_count; p++)
 	{
-		struct h3_spartan_part const *part = &sp->parts[p];
+		struct h3_spartan_part const *part = &meshes->parts[p];
 		long v;
 
 		if (part->slot != slot || part->choice != choice)
@@ -305,7 +348,7 @@ H2_ALIGN static boolean h3p_add(struct h2w_model *m, struct h3_spartan const *sp
 		s.index_count += part->triangle_count * 3;
 		s.vertex_count += part->vertex_count;
 	}
-	h2w_model_add_section(m, &s, shaders, sp->material_count, node_map, H3_SPARTAN_MAXIMUM_NODES);
+	h3w_piece_add(m, &s, shaders, sp->material_count, node_map, H3_SPARTAN_MAXIMUM_NODES, memo->mode == 2 ? piece_key : NULL, memo->look);
 	h2w_section_free(&s);
 	for (k = before; k < m->made.part_count; k++)
 	{
@@ -347,10 +390,15 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		short *shaders = NULL;
 		char why[H3_SPARTAN_WHY_SIZE];
 		short slot, choice, region_of_slot = 0;
-		long i, added = 0;
+		long i, added = 0, known = NONE;
 		boolean ok = FALSE, own = FALSE;
+		struct h3p_memo memo;
 
+		(void)known;
 		why[0] = 0;
+		memset(&memo, 0, sizeof(memo));
+		memo.mode = h3_level_piece_memo_mode();
+		memo.cache = cache;
 		h2w_model_begin(m);
 #if defined(HALO_VITA)
 		if (model == H3_MODEL_ELITE && !(elite && atoi(elite)))
@@ -372,10 +420,18 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		if (!h3_model_catalog_read_from(cache, model, catalog))
 			goto next;
 #if defined(HALO_VITA)
-		sp = h3_spartan_read_from(cache, skeleton, armoury && atoi(armoury) ? looks[model] : looks_base[model], why, sizeof(why));
+		memo.look = armoury && atoi(armoury) ? looks[model] : looks_base[model];
 #else
-		sp = h3_spartan_read_from(cache, skeleton, looks[model], why, sizeof(why));
+		memo.look = looks[model];
 #endif
+		memo.skeleton = skeleton;
+		if (memo.mode)
+		{
+			h3w_read_key(memo.read_key, "player", cache, NONE, memo.look, skeleton);
+			sp = h3w_memo_model_read(cache, NONE, memo.look, skeleton, memo.read_key, &known, why, sizeof(why));
+		}
+		else
+			sp = h3_spartan_read_from(cache, skeleton, memo.look, why, sizeof(why));
 		if (!sp)
 		{
 			platform_log("h3 players: the %s not read (%s)", names[model], why[0] ? why : "?");
@@ -417,7 +473,7 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 						continue;
 					}
 				}
-				if (h3p_add(m, sp, shaders, slot, choice, region, permutation))
+				if (h3p_add(m, sp, shaders, slot, choice, region, permutation, &memo))
 					added++;
 			}
 			if (slot > 0)
@@ -447,6 +503,8 @@ next:
 		free(shaders);
 		if (sp)
 			h3_spartan_free(sp);
+		if (memo.whole)
+			h3_spartan_free(memo.whole);
 		free(catalog);
 		free(skeleton);
 	}

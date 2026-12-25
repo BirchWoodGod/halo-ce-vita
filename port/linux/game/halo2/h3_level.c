@@ -15162,6 +15162,11 @@ static struct
 	unsigned long taken_bytes;
 	long memo_taken, memo_missed, memo_withdrawn;
 	unsigned long memo_taken_bytes;
+	/* (the sandbox's models' pieces, h3_level_piece_memo_*: memos of the same
+	table, counted apart) */
+	boolean piece_off;                  /* HALO_H3_PIXEL_PACK_MODELS=0 */
+	long piece_noted, piece_withdrawn, piece_taken, piece_missed;
+	unsigned long piece_noted_bytes, piece_taken_bytes;
 	char path[512];
 } pixel_pack;
 
@@ -15182,7 +15187,7 @@ H3_ALIGN static boolean pixel_pack_plain(struct bitmap const *b)
 H3_ALIGN static void pixel_pack_begin(char const *name)
 {
 	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
-	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX");
+	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX"), *pieces = getenv("HALO_H3_PIXEL_PACK_MODELS");
 	long k;
 #ifndef HALO_VITA
 	/* (xbox_files.c's: the computer's own path opened as it is - this unit's
@@ -15204,6 +15209,7 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 	free(pixel_pack.memos);
 	memset(&pixel_pack, 0, sizeof(pixel_pack));
 	pixel_pack.memo_off = sandbox && !atoi(sandbox);
+	pixel_pack.piece_off = pixel_pack.memo_off || (pieces && !atoi(pieces));
 	pthread_mutex_unlock(&pixel_pack_lock);
 	if (make_part.active)
 		return;
@@ -15276,15 +15282,17 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 		free(pixel_pack.entries);
 		free(pixel_pack.memos);
 		fclose(pixel_pack.read);
-		k = pixel_pack.memo_off;
+		k = pixel_pack.memo_off | (pixel_pack.piece_off << 1);
 		memset(&pixel_pack, 0, sizeof(pixel_pack));
-		pixel_pack.memo_off = (boolean)k;
+		pixel_pack.memo_off = (boolean)(k & 1);
+		pixel_pack.piece_off = (boolean)((k >> 1) & 1);
 		return;
 	}
 	pixel_pack.count = (long)footer[2];
 	pixel_pack.memo_count = (long)footer[5];
-	platform_log("h3 level: %s: a pixel pack of %ld bitmaps and %ld of the sandbox's made maps%s", pixel_pack.path, pixel_pack.count,
-		pixel_pack.memo_count, pixel_pack.memo_off ? " (not taken: HALO_H3_PIXEL_PACK_SANDBOX=0)" : "");
+	platform_log("h3 level: %s: a pixel pack of %ld bitmaps and %ld of the sandbox's made maps and models' pieces%s", pixel_pack.path,
+		pixel_pack.count, pixel_pack.memo_count, pixel_pack.memo_off ? " (not taken: HALO_H3_PIXEL_PACK_SANDBOX=0)" :
+		pixel_pack.piece_off ? " (the models' pieces not taken: HALO_H3_PIXEL_PACK_MODELS=0)" : "");
 }
 
 /* (a level's make ends) the written pack's index and footer; the read
@@ -15306,14 +15314,17 @@ H3_ALIGN static void pixel_pack_end(boolean made)
 		pixel_pack.write = NULL;
 		if (!ok)
 			remove(pixel_pack.path);
-		platform_log("h3 level: %s: %s, %ld bitmaps, %ld of the sandbox's made maps (%ld more taken back), %lu KB", pixel_pack.path,
-			ok ? "the pixel pack written" : "no pixel pack written", pixel_pack.count, pixel_pack.memo_count - pixel_pack.memo_withdrawn,
-			pixel_pack.memo_withdrawn, pixel_pack.write_end / 1024);
+		platform_log("h3 level: %s: %s, %ld bitmaps, %ld of the sandbox's made maps (%ld more taken back), %ld of its models' pieces "
+			"(%lu KB; %ld more taken back), %lu KB", pixel_pack.path, ok ? "the pixel pack written" : "no pixel pack written", pixel_pack.count,
+			pixel_pack.memo_count - pixel_pack.piece_noted - (pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn),
+			pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn, pixel_pack.piece_noted - pixel_pack.piece_withdrawn,
+			pixel_pack.piece_noted_bytes / 1024, pixel_pack.piece_withdrawn, pixel_pack.write_end / 1024);
 	}
 	else if (pixel_pack.read)
 		platform_log("h3 level: the pixel pack gave %ld bitmaps (%lu KB), %ld were made here; of the sandbox's made maps %ld (%lu KB), "
-			"%ld were made here", pixel_pack.taken, pixel_pack.taken_bytes / 1024, pixel_pack.made, pixel_pack.memo_taken,
-			pixel_pack.memo_taken_bytes / 1024, pixel_pack.memo_missed);
+			"%ld were made here; of its models' pieces %ld (%lu KB), %ld were made here", pixel_pack.taken, pixel_pack.taken_bytes / 1024,
+			pixel_pack.made, pixel_pack.memo_taken, pixel_pack.memo_taken_bytes / 1024, pixel_pack.memo_missed, pixel_pack.piece_taken,
+			pixel_pack.piece_taken_bytes / 1024, pixel_pack.piece_missed);
 	free(pixel_pack.entries);
 	pixel_pack.entries = NULL;
 	pixel_pack.count = pixel_pack.capacity = 0;
@@ -15461,13 +15472,14 @@ H3_ALIGN static struct pixel_pack_memo *pixel_pack_memo_find(unsigned char const
 	return NULL;
 }
 
-boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
+/* (under the lock) a memo of the read pack taken: TRUE and memo set if it
+has the key */
+H3_ALIGN static boolean pixel_pack_memo_take(unsigned char const *key, struct h3_pixel_memo *memo, boolean piece)
 {
 	struct pixel_pack_memo const *m;
 	boolean found = FALSE;
 
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (pixel_pack.read && pixel_pack.memos && !pixel_pack.memo_off)
+	if (pixel_pack.read && pixel_pack.memos && !pixel_pack.memo_off && !(piece && pixel_pack.piece_off))
 	{
 		m = pixel_pack_memo_find(key);
 		if (m && m->good && m->size)
@@ -15483,25 +15495,45 @@ boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo 
 			memo->pack_offset = m->data_offset;
 			memo->aux_size = m->aux_size <= sizeof(memo->aux) ? m->aux_size : 0;
 			memcpy(memo->aux, m->aux, sizeof(memo->aux));
-			pixel_pack.memo_taken++;
-			pixel_pack.memo_taken_bytes += m->size;
+			if (piece)
+				pixel_pack.piece_taken++, pixel_pack.piece_taken_bytes += m->size;
+			else
+				pixel_pack.memo_taken++, pixel_pack.memo_taken_bytes += m->size;
 			found = TRUE;
 		}
+		else if (piece)
+			pixel_pack.piece_missed++;
 		else
 			pixel_pack.memo_missed++;
 	}
+	return found;
+}
+
+boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
+{
+	boolean found;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	found = pixel_pack_memo_take(key, memo, FALSE);
 	pthread_mutex_unlock(&pixel_pack_lock);
 	return found;
 }
 
+H3_ALIGN static void pixel_pack_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels, boolean piece);
+
 void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels)
+{
+	pixel_pack_memo_note(key, memo, pixels, FALSE);
+}
+
+H3_ALIGN static void pixel_pack_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels, boolean piece)
 {
 	struct pixel_pack_memo *m;
 
 	memo->sum = h3_level_pixel_memo_sum(pixels, memo->size);
 	memo->pack_offset = 0;
 	pthread_mutex_lock(&pixel_pack_lock);
-	if (!pixel_pack.write || pixel_pack.memo_off || !memo->size)
+	if (!pixel_pack.write || pixel_pack.memo_off || (piece && pixel_pack.piece_off) || !memo->size)
 	{
 		pthread_mutex_unlock(&pixel_pack_lock);
 		return;
@@ -15514,10 +15546,12 @@ void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *me
 			m->format != memo->format || m->mipmaps != memo->mipmaps || strcmp(m->name, memo->name) || m->aux_size != memo->aux_size ||
 			memcmp(m->aux, memo->aux, sizeof(m->aux))))
 		{
-			platform_log("h3 level: the pixel pack: one key, two made maps (%ux%u format %u, %lu bytes and %ux%u format %u, %lu bytes): "
-				"not kept", m->width, m->height, m->format, m->size, memo->width, memo->height, memo->format, memo->size);
+			platform_log("h3 level: the pixel pack: one key, two made maps (%ux%u format %u, %lu bytes and %ux%u format %u, %lu bytes, %s): "
+				"not kept", m->width, m->height, m->format, m->size, memo->width, memo->height, memo->format, memo->size, memo->name);
 			m->good = 0;
 			pixel_pack.memo_withdrawn++;
+			if (piece)
+				pixel_pack.piece_withdrawn++;
 		}
 		pthread_mutex_unlock(&pixel_pack_lock);
 		return;
@@ -15559,6 +15593,51 @@ void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *me
 	m->mipmaps = memo->mipmaps;
 	m->good = 1;
 	pixel_pack.write_end += memo->size;
+	if (piece)
+		pixel_pack.piece_noted++, pixel_pack.piece_noted_bytes += memo->size;
+	pthread_mutex_unlock(&pixel_pack_lock);
+}
+
+/* ---------- the sandbox's models' pieces in the pixel pack (h3_level.h) */
+
+int h3_level_piece_memo_mode(void)
+{
+	int mode;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	mode = pixel_pack.memo_off || pixel_pack.piece_off ? 0 : pixel_pack.write ? 2 :
+		pixel_pack.read && pixel_pack.memos && pixel_pack.memo_count ? 1 : 0;
+	pthread_mutex_unlock(&pixel_pack_lock);
+	return mode;
+}
+
+boolean h3_level_piece_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
+{
+	boolean found;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	found = pixel_pack_memo_take(key, memo, TRUE);
+	pthread_mutex_unlock(&pixel_pack_lock);
+	return found;
+}
+
+void h3_level_piece_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, void const *bytes)
+{
+	pixel_pack_memo_note(key, memo, bytes, TRUE);
+}
+
+void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why)
+{
+	struct pixel_pack_memo *m;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	if (pixel_pack.write && (m = pixel_pack_memo_find(key)) != NULL && m->good)
+	{
+		platform_log("h3 level: the pixel pack: a model's piece (%s) %s: not kept", m->name, why);
+		m->good = 0;
+		pixel_pack.memo_withdrawn++;
+		pixel_pack.piece_withdrawn++;
+	}
 	pthread_mutex_unlock(&pixel_pack_lock);
 }
 

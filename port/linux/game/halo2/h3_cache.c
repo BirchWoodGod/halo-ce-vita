@@ -190,6 +190,55 @@ struct h3_cache
 	unsigned long long access_inflated; /* (the log) bytes inflated by the range reads */
 };
 
+/* ---------- the recorder (h3_cache_record_begin) */
+
+static struct
+{
+	struct h3_cache const *cache;
+	pthread_t thread;
+	struct h3_cache_note *notes;
+	long count, capacity;
+	boolean failed;
+} record;
+static int volatile recording;
+static pthread_mutex_t record_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* (a reader's call) one more note, if this thread's reads of cache are noted:
+a range that meets the last one's end is that one grown */
+H3_ALIGN static void record_note(struct h3_cache const *cache, unsigned int kind, unsigned long a, unsigned long b)
+{
+	struct h3_cache_note *last;
+
+	if (!recording || record.cache != cache || !pthread_equal(pthread_self(), record.thread) || record.failed)
+		return;
+	last = record.count ? &record.notes[record.count - 1] : NULL;
+	if (last && last->kind == kind && kind == H3_CACHE_NOTE_RANGE && a >= last->a && a <= (unsigned long)last->a + last->b)
+	{
+		if (a + b > (unsigned long)last->a + last->b)
+			last->b = (unsigned int)(a + b - last->a);
+		return;
+	}
+	if (last && last->kind == kind && last->a == a && last->b == b)
+		return;
+	if (record.count >= record.capacity)
+	{
+		long capacity = record.capacity ? 2 * record.capacity : 4096;
+		struct h3_cache_note *grown = realloc(record.notes, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+		{
+			record.failed = TRUE;
+			return;
+		}
+		record.notes = grown;
+		record.capacity = capacity;
+	}
+	record.notes[record.count].kind = kind;
+	record.notes[record.count].a = (unsigned int)a;
+	record.notes[record.count].b = (unsigned int)b;
+	record.count++;
+}
+
 /* ---------- private code */
 
 struct h3_access;
@@ -1009,6 +1058,7 @@ H3_ALIGN long h3_cache_tag_count(struct h3_cache const *cache)
 
 H3_ALIGN boolean h3_cache_tag_get(struct h3_cache const *cache, long index, struct h3_cache_tag *tag)
 {
+	record_note(cache, H3_CACHE_NOTE_TAG, (unsigned long)index, 0);
 	if (index < 0 || index >= cache->tag_count || !cache->tag_addresses[index])
 		return FALSE;
 	tag->group_tag = cache->tag_groups[index];
@@ -1018,6 +1068,7 @@ H3_ALIGN boolean h3_cache_tag_get(struct h3_cache const *cache, long index, stru
 
 H3_ALIGN char const *h3_cache_tag_name(struct h3_cache const *cache, long index)
 {
+	record_note(cache, H3_CACHE_NOTE_NAME, (unsigned long)index, 0);
 	if (index < 0 || index >= cache->tag_count || !cache->name_offsets || cache->name_offsets[index] < 0)
 		return "";
 	return cache->names + cache->name_offsets[index];
@@ -1030,8 +1081,11 @@ H3_ALIGN long h3_cache_find_tag(struct h3_cache const *cache, unsigned long grou
 	for (i = 0; i < cache->tag_count; i++)
 	{
 		if (cache->tag_groups[i] == group_tag && cache->tag_addresses[i] &&
-			(!name || !strcmp(h3_cache_tag_name(cache, i), name)))
+			(!name || (cache->name_offsets && cache->name_offsets[i] >= 0 && !strcmp(cache->names + cache->name_offsets[i], name))))
 		{
+			/* (a recording notes the tag found, not every name passed) */
+			record_note(cache, H3_CACHE_NOTE_NAME, (unsigned long)i, 0);
+			record_note(cache, H3_CACHE_NOTE_TAG, (unsigned long)i, 0);
 			return i;
 		}
 	}
@@ -1042,6 +1096,7 @@ H3_ALIGN long h3_cache_tag_from_datum(struct h3_cache const *cache, unsigned lon
 {
 	long index = (long)(datum & 0xFFFF);
 
+	record_note(cache, H3_CACHE_NOTE_TAG, (unsigned long)index, 0);
 	if (datum == 0xFFFFFFFFUL || index >= cache->tag_count || !cache->tag_addresses[index])
 		return NONE;
 	return index;
@@ -1051,6 +1106,7 @@ H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, un
 {
 	unsigned char *o = out;
 
+	record_note(cache, H3_CACHE_NOTE_RANGE, address, size);
 	if (address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
 		return FALSE;
 	if (cache->x360)
@@ -1293,6 +1349,7 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	unsigned long raw = string_id & 0x7FFFFUL, set = (string_id >> 19) & 0xFF, first = 0, all = 0;
 	long index, i;
 
+	record_note(cache, H3_CACHE_NOTE_STRING, string_id, 0);
 	if (cache->x360)
 	{
 		index = h3x_string_index(string_id);
@@ -1932,4 +1989,180 @@ H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index,
 	if (string_id)
 		*string_id = cache->locale_ids[index];
 	return cache->locale_data + cache->locale_offsets[index];
+}
+
+/* ---------- the recorder (h3_cache.h) */
+
+H3_ALIGN boolean h3_cache_record_begin(struct h3_cache *cache)
+{
+	pthread_mutex_lock(&record_lock);
+	if (recording)
+	{
+		pthread_mutex_unlock(&record_lock);
+		return FALSE;
+	}
+	record.cache = cache;
+	record.thread = pthread_self();
+	record.count = 0;
+	record.failed = FALSE;
+	recording = 1;
+	pthread_mutex_unlock(&record_lock);
+	return TRUE;
+}
+
+H3_ALIGN static int note_compare(void const *x, void const *y)
+{
+	struct h3_cache_note const *a = x, *b = y;
+
+	if (a->kind != b->kind)
+		return a->kind < b->kind ? -1 : 1;
+	if (a->a != b->a)
+		return a->a < b->a ? -1 : 1;
+	if (a->b != b->b)
+		return a->b < b->b ? -1 : 1;
+	return 0;
+}
+
+H3_ALIGN boolean h3_cache_record_end(struct h3_cache *cache, struct h3_cache_note **notes, long *count, unsigned long long *sum)
+{
+	long i, kept = 0;
+	boolean ok;
+
+	*notes = NULL;
+	*count = 0;
+	*sum = 0;
+	pthread_mutex_lock(&record_lock);
+	if (!recording || record.cache != cache || !pthread_equal(pthread_self(), record.thread))
+	{
+		pthread_mutex_unlock(&record_lock);
+		return FALSE;
+	}
+	recording = 0;
+	ok = !record.failed;
+	if (ok && record.count)
+	{
+		qsort(record.notes, (size_t)record.count, sizeof(*record.notes), note_compare);
+		for (i = 0; i < record.count; i++)
+		{
+			struct h3_cache_note const *n = &record.notes[i];
+			struct h3_cache_note *last = kept ? &record.notes[kept - 1] : NULL;
+
+			if (last && last->kind == n->kind && n->kind == H3_CACHE_NOTE_RANGE && n->a <= (unsigned long)last->a + last->b)
+			{
+				if ((unsigned long)n->a + n->b > (unsigned long)last->a + last->b)
+					last->b = n->a + n->b - last->a;
+				continue;
+			}
+			if (last && last->kind == n->kind && last->a == n->a && last->b == n->b)
+				continue;
+			record.notes[kept++] = *n;
+		}
+		*notes = malloc((size_t)kept * sizeof(**notes));
+		if (*notes)
+		{
+			memcpy(*notes, record.notes, (size_t)kept * sizeof(**notes));
+			*count = kept;
+		}
+		else
+			ok = FALSE;
+	}
+	free(record.notes);
+	record.notes = NULL;
+	record.count = record.capacity = 0;
+	record.cache = NULL;
+	pthread_mutex_unlock(&record_lock);
+	if (ok)
+		*sum = h3_cache_record_sum(cache, *notes, *count);
+	return ok;
+}
+
+H3_ALIGN static unsigned long long record_mix(unsigned long long h, void const *bytes, unsigned long size)
+{
+	unsigned char const *b = bytes;
+	unsigned long i;
+
+	for (i = 0; i < size; i++)
+		h = (h ^ b[i]) * 1099511628211ULL;
+	return h;
+}
+
+H3_ALIGN static unsigned long long record_mix_word(unsigned long long h, unsigned long word)
+{
+	unsigned char b[4];
+
+	b[0] = (unsigned char)word;
+	b[1] = (unsigned char)(word >> 8);
+	b[2] = (unsigned char)(word >> 16);
+	b[3] = (unsigned char)(word >> 24);
+	return record_mix(h, b, 4);
+}
+
+H3_ALIGN unsigned long long h3_cache_record_sum(struct h3_cache *cache, struct h3_cache_note const *notes, long count)
+{
+	unsigned long long h = 14695981039346656037ULL;
+	unsigned char buffer[4096];
+	long i;
+
+	h = record_mix_word(h, (unsigned long)count);
+	for (i = 0; i < count; i++)
+	{
+		struct h3_cache_note const *n = &notes[i];
+
+		h = record_mix_word(h, n->kind);
+		h = record_mix_word(h, n->a);
+		h = record_mix_word(h, n->b);
+		switch (n->kind)
+		{
+			case H3_CACHE_NOTE_RANGE:
+			{
+				unsigned long at = n->a, left = n->b;
+
+				while (left)
+				{
+					unsigned long size = left < sizeof(buffer) ? left : (unsigned long)sizeof(buffer);
+
+					if (!h3_cache_read(cache, at, size, buffer))
+					{
+						h = record_mix_word(h, 0xFFFFFFFFUL);
+						break;
+					}
+					h = record_mix(h, buffer, size);
+					at += size;
+					left -= size;
+				}
+				break;
+			}
+			case H3_CACHE_NOTE_TAG:
+			{
+				struct h3_cache_tag tag;
+
+				if (h3_cache_tag_get(cache, (long)n->a, &tag))
+				{
+					h = record_mix_word(h, tag.group_tag);
+					h = record_mix_word(h, tag.address);
+				}
+				else
+					h = record_mix_word(h, 0xFFFFFFFFUL);
+				break;
+			}
+			case H3_CACHE_NOTE_NAME:
+			{
+				char const *name = h3_cache_tag_name(cache, (long)n->a);
+
+				h = record_mix(h, name, (unsigned long)strlen(name) + 1);
+				break;
+			}
+			case H3_CACHE_NOTE_STRING:
+			{
+				char const *text = h3_cache_string(cache, n->a);
+
+				h = record_mix(h, text, (unsigned long)strlen(text) + 1);
+				break;
+			}
+			default:
+				h = record_mix_word(h, 0xFFFFFFFEUL);
+				break;
+		}
+	}
+	return h;
 }

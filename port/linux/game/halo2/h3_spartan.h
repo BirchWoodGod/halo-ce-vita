@@ -191,6 +191,9 @@ struct h3_spartan
 	/* (the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
 	NONE each when there is none) */
 	short compass_bitmaps[8];
+	/* (h3_spartan_geometry_deferred) read without its meshes: no parts, its
+	materials and bitmaps as a whole read makes them */
+	boolean geometry_deferred;
 };
 
 /* the armour a model offers (h3_spartan_catalog): each region's permutations
@@ -300,6 +303,14 @@ struct h3_spartan *h3_model_read(
 	struct h3_cache_read_control const *control,
 	char *why,
 	long why_size);
+
+/* (a sandbox's model taken from the level's pack, h3_weapons.c) the reads
+from now on, until it is called with FALSE, of the materials and bitmaps
+alone: the meshes' pages not read, no part made, the model's
+geometry_deferred set. Everything else as a whole read does it, so its
+materials and bitmaps are the same */
+void h3_spartan_geometry_deferred(
+	boolean deferred);
 
 /* a render method tag's value of a name (four numbers); FALSE if it has none */
 boolean h3_material_argument(

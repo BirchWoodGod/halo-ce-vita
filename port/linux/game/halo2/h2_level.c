@@ -99,6 +99,7 @@ const char *cache_files_map_directory(void);
 #include "tag_files/tag_files.h"
 #include "objects/damage_resistances.h"
 #include "h2_campaign.h"
+#include "h3_level.h"
 
 #include "tag_relocate.h"
 
@@ -658,7 +659,22 @@ struct model_part_made
 	in that order (h2_lighting.h) */
 	short h2_section_plus1;
 	unsigned short *h2_vertex;
+	/* (a Halo 3 level's sandbox and its pixel pack, h3_weapons.c) 0: nothing
+	of it. MODEL_PART_MEMO_NOTED: its bytes as made (its vertices and their
+	nodes and weights, then its strip) were noted in the pack being written
+	under memo_key; memo_sum their sum, then once the model is finished its
+	written bytes' - checked as it is finished and as it is written.
+	MODEL_PART_MEMO_TAKEN: the pack read has it - no vertices or strip held:
+	its bytes as made are the pack's at memo_offset, read as its tags are
+	written (model_unspill) and finished there at memo_scale; memo_largest
+	its texture coordinates' largest, for the model's scale */
+	unsigned char memo;
+	boolean memo_unfinished;
+	unsigned char memo_key[16];
+	unsigned long memo_offset, memo_sum;
+	float memo_largest, memo_scale;
 };
+enum { MODEL_PART_MEMO_NOTED = 1, MODEL_PART_MEMO_TAKEN = 2 };
 
 enum
 {
@@ -1602,7 +1618,52 @@ H2_ALIGN static void models_spill(struct model_made *models, long count)
 	}
 }
 
-/* and one read back */
+/* (h3_level.c: a taken piece's bytes from the level's pixel pack; a noted
+one taken back) */
+boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out);
+void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why);
+
+/* a made part's vertices finished at its model's scale (h2w_model_finish):
+their texture coordinates compressed, each one's two nodes and weight - kept
+after the vertices, 4 bytes each, as h2w_model_add_section made them - in
+place */
+H2_ALIGN static short compress_model_real(float value);
+H2_ALIGN static float readf(void const *p);
+H2_ALIGN static void write16(void *p, long v);
+
+H2_ALIGN static void model_part_coordinates_finish(struct model_part_made *part, float scale)
+{
+	unsigned char const *side = part->vertices + (unsigned long)part->vertex_count * 32;
+	long n;
+
+	for (n = 0; n < part->vertex_count; n++)
+	{
+		unsigned char *v = part->vertices + 32 * n;
+		float u = readf(v + 24), w = readf(v + 28);
+
+		write16(v + 24, compress_model_real(u / scale));
+		write16(v + 26, compress_model_real(w / scale));
+		v[28] = (unsigned char)(3 * side[4 * n]);
+		v[29] = (unsigned char)(3 * side[4 * n + 1]);
+		v[30] = side[4 * n + 2];
+		v[31] = side[4 * n + 3];
+	}
+}
+
+/* a part's bytes' sum: its vertices' first vertex_bytes, then its strip */
+H2_ALIGN static unsigned long model_part_sum(struct model_part_made const *part, unsigned long vertex_bytes)
+{
+	unsigned long sum = 2166136261UL, i;
+
+	for (i = 0; part->vertices && i < vertex_bytes; i++)
+		sum = ((sum ^ part->vertices[i]) * 16777619UL) & 0xFFFFFFFFUL;
+	for (i = 0; part->strip && i < part->strip_bytes; i++)
+		sum = ((sum ^ part->strip[i]) * 16777619UL) & 0xFFFFFFFFUL;
+	return sum;
+}
+
+/* and one read back (a taken piece's part: from the level's pixel pack, and
+finished) */
 H2_ALIGN static boolean model_unspill(struct model_made *model)
 {
 	long p;
@@ -1611,6 +1672,24 @@ H2_ALIGN static boolean model_unspill(struct model_made *model)
 	{
 		struct model_part_made *part = &model->parts[p];
 
+		if (part->memo == MODEL_PART_MEMO_TAKEN && !part->vertices)
+		{
+			unsigned long made = (unsigned long)part->vertex_count * 36;
+
+			part->vertices = malloc(made ? made : 1);
+			part->strip = malloc(part->strip_bytes + 8);
+			if (!part->vertices || !part->strip || !h3_level_pixel_memo_read(part->memo_offset, made, part->vertices) ||
+				!h3_level_pixel_memo_read(part->memo_offset + made, part->strip_bytes, part->strip))
+			{
+				return FALSE;
+			}
+			if (part->memo_unfinished)
+			{
+				model_part_coordinates_finish(part, part->memo_scale);
+				part->memo_unfinished = FALSE;
+			}
+			continue;
+		}
 		if (!part->spilled)
 			continue;
 		part->vertices = malloc(part->vertex_bytes ? part->vertex_bytes : 1);
@@ -12685,6 +12764,27 @@ H2_ALIGN static void region_data(struct region *r, unsigned long field, void con
 		return;
 	if (size)
 		memcpy(region_at(r, offset), data, size);
+	write32(region_at(r, field), size);
+	write32(region_at(r, field + 4), 0);
+	write32(region_at(r, field + 8), 0);
+	write32(region_at(r, field + 12), size ? r->link + offset : 0);
+	write32(region_at(r, field + 16), 0);
+}
+
+/* the same with size bytes of the level's pixel pack at pack_offset (a
+taken memo's, h3_level.h): the region failed if they cannot be read */
+H2_ALIGN static void region_data_from_pack(struct region *r, unsigned long field, unsigned long pack_offset, unsigned long size)
+{
+	unsigned long offset = size ? region_alloc(r, size) : 0;
+
+	if (r->b.failed)
+		return;
+	if (size && !h3_level_pixel_memo_read(pack_offset, size, region_at(r, offset)))
+	{
+		platform_log("h2 level: the level's pixel pack cannot be read (%lu bytes at %lu)", size, pack_offset);
+		r->b.failed = TRUE;
+		return;
+	}
 	write32(region_at(r, field), size);
 	write32(region_at(r, field + 4), 0);
 	write32(region_at(r, field + 8), 0);
@@ -24541,6 +24641,18 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 	{
 		build_fail(build, "the spill file cannot be read");
 		return 0;
+	}
+	/* (a part noted in the level's pixel pack: written as it was when its
+	model was finished, or the note taken back) */
+	for (k = 0; k < model->part_count; k++)
+	{
+		struct model_part_made *part = &model->parts[k];
+
+		if (part->memo == MODEL_PART_MEMO_NOTED && part->vertices && model_part_sum(part, part->vertex_bytes) != part->memo_sum)
+		{
+			h3_level_piece_memo_withdraw(part->memo_key, "was changed before it was written");
+			part->memo = 0;
+		}
 	}
 	/* (a model's vertices are let go once it is written: one written twice
 	has none - the level's writer and h2_models_load.inc's measure must not
