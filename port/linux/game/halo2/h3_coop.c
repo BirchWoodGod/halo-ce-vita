@@ -427,8 +427,11 @@ static void h3_coop_census(char const *who)
 
 void h3_coop_client_update(void)
 {
+	void h3_campaign_coop_client_update(void);
+
 	if (!h3_level_direct_loaded() || !network_coop_active())
 		return;
+	h3_campaign_coop_client_update();
 	h3_coop_census("a joiner");
 }
 

@@ -131,6 +131,10 @@ void h3_level_structure_bsp_entered(short index)
 	struct h3_part *p;
 	long bsp, k;
 
+	/* (the objects of a part not put in are not made: a network joiner that lost its host went to the main
+	menu's map with the level's part still marked to be made, and made it into that map - "i don't think ... is a
+	tag index") */
+	parts.objects_pending = FALSE;
 	if (!parts.on || !h3_level_direct_loaded() || index < 0 || index >= parts.bsp_count)
 		return;
 	bsp = parts.bsp_of_ce[index];

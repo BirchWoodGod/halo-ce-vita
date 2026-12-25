@@ -7956,6 +7956,112 @@ static boolean teleport_switch(long bsp)
 	return parts_switch_to(bsp);
 }
 
+/* ---------- a network co-op joiner's level parts
+
+A joiner runs none of the campaign's update (the scripts and the switches are
+the host's): the host's structure BSP and the BSPs of its zone set come in the
+engine's co-op structure BSP message (network_distributed.c), and here the
+joiner makes the parts of that zone set on its worker, switches to the host's
+part once it is made, and makes each part's objects (its instanced geometry,
+props and machines), which the campaign's update makes on the host */
+static struct
+{
+	void const *scenario;          /* (the level the host's word is for) */
+	short wanted;                  /* the host's structure BSP (the scenario's index) */
+	unsigned short zone_mask;      /* the BSPs of the host's zone set (0: not told) */
+	unsigned short trimmed_for;
+	unsigned long long waited_since;
+} h3cj = { NULL, NONE, 0, 0, 0 };
+
+boolean halo3_mode_active(void);
+
+/* (the host, network_distributed.c) the BSPs of its zone set, for its joiners: 0 when this is no level made in
+parts, or one of more BSPs than the message holds */
+unsigned short h3_campaign_coop_zone_mask(void)
+{
+	unsigned long mask;
+
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on() || h3s.zone_set < 0 || h3s.zone_set >= h3s.zone_set_count)
+		return 0;
+	mask = h3s.zone_set_bsps[h3s.zone_set];
+	return (mask & ~0xFFFFUL) ? 0 : (unsigned short)mask;
+}
+
+/* (a joiner, network_distributed.c) the host's structure BSP and zone set: TRUE when it is a Halo 3 level made in
+parts, whose switch is made here (h3_campaign_coop_client_update) and not by the engine's */
+boolean h3_campaign_coop_client_structure_bsp(short index, unsigned short zone_mask)
+{
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on())
+		return FALSE;
+	if (h3cj.scenario != global_scenario_get())
+	{
+		h3cj.scenario = global_scenario_get();
+		h3cj.trimmed_for = 0;
+		h3cj.waited_since = 0;
+	}
+	if (index != h3cj.wanted || zone_mask != h3cj.zone_mask)
+		platform_log("h3 coop: the host's structure BSP %d, its zone set's BSPs %x", (int)index, (unsigned)zone_mask);
+	h3cj.wanted = index;
+	if (zone_mask)
+		h3cj.zone_mask = zone_mask;
+	return TRUE;
+}
+
+/* (a joiner, every tick: h3_coop.c) */
+void h3_campaign_coop_client_update(void)
+{
+	enum { PART_READY_STATE = 2, PART_FAILED_STATE = 3 };
+	long bsp, k;
+	int state;
+
+	if (!h3_level_direct_loaded() || !h3_level_parts_on())
+		return;
+	/* (the first part's objects, made on the host at its first tick) */
+	parts_objects_make();
+	if (h3cj.scenario != global_scenario_get())
+		return;
+	for (k = 0; k < 16; k++)
+		if (h3cj.zone_mask & (1U << k))
+			h3_level_part_request(k);
+	if (h3cj.zone_mask && h3cj.trimmed_for != h3cj.zone_mask)
+	{
+		h3cj.trimmed_for = h3cj.zone_mask;
+		h3_level_parts_trim(h3cj.zone_mask);
+	}
+	if (h3cj.wanted < 0 || h3cj.wanted == global_structure_bsp_index)
+		return;
+	for (bsp = 0; bsp < 32 && h3_level_part_scenario_index(bsp) != h3cj.wanted; bsp++)
+		;
+	if (bsp == 32)
+		return;
+	/* (the part not made yet - the zone set's are asked for as it changes, so seldom -: waited for a few seconds at
+	most, the game stopped as the host's is; then again next tick, so that the connection is not silent for long) */
+	{
+		unsigned long long began = vita_host_time_us() / 1000ULL;
+
+		while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE &&
+			vita_host_time_us() / 1000ULL - began < 4000)
+			Sleep(5);
+		if (state != PART_READY_STATE && state != PART_FAILED_STATE)
+		{
+			if (!h3cj.waited_since)
+				h3cj.waited_since = began;
+			return;
+		}
+		if (state == PART_FAILED_STATE)
+		{
+			platform_log("h3 coop: the host's structure BSP %ld: its part cannot be made here", bsp);
+			h3cj.wanted = NONE;
+			return;
+		}
+		platform_log("h3 coop: structure BSP %ld switched to as the host did (its part waited for %lu ms)", bsp,
+			(unsigned long)(vita_host_time_us() / 1000ULL - (h3cj.waited_since ? h3cj.waited_since : began)));
+		h3cj.waited_since = 0;
+	}
+	if (!parts_switch_to(bsp))
+		platform_log("h3 coop: structure BSP %ld: the switch did not put its part in", bsp);
+}
+
 /* (010 at -62.6 36.0 - the switch refused, he was put back, then walked through the same opened
 sealer four times and fell to z -34) the sealer between where he last stood and where the switch was refused held shut
 - a wall, as Halo 3's sealer is with nothing loaded past it - while he stays within 10 units. HALO_H3_SEAM_HOLD=0: not */
