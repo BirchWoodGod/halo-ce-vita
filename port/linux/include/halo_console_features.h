@@ -324,6 +324,17 @@ HALO_CONSOLE_DECODE_IN_MIXER
 	original Xbox, whose DirectSound is its own. The desktop builds decode
 	each packet whole as it is queued until they opt in. From Lord
 	BirchWood's Vita port
+HALO_CONSOLE_STEADY_MIX
+	the mixer's default blocks (port/linux/src/dsound_sdl.c, mix_voice)
+	whose voice is at its gains, pitch and low pass, with linear
+	resampling and no reverb send, mixed in passes of their own: each
+	frame's arithmetic is the block mix's, in its order, so the output is
+	the same to the bit, without the work a steady block has no use for
+	(the low pass's table rows, the ramps' adds of nothing, a mono voice's
+	second low pass). HALO_AUDIO_STEADY_MIX=0 mixes as before, and
+	HALO_AUDIO_STEADY_MIX_CHECK=1 mixes every voice both ways and counts
+	any difference. For a console whose mixer takes a large share of a
+	slow core. From Lord BirchWood's Vita port
 HALO_CONSOLE_NO_STRUCTURE_CULLING
 	the level's surfaces walked as the original game walks them by default
 	(debug.structure_culling false, port/linux/game/structure_culling.c):

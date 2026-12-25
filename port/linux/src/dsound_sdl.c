@@ -1576,6 +1576,119 @@ static void history_fill(struct sdl_stream *stream, unsigned long count, unsigne
 	*history_count = taken;
 }
 
+#ifdef HALO_CONSOLE_STEADY_MIX
+/* (HALO_CONSOLE_STEADY_MIX) history_fill for a steady block's frames at
+once, as far as the packets have them: up to count frames into the voice's
+history, never silence; the frames taken. What it takes, finishes and
+decodes is what history_fill would, asked for the same frames a few at a
+time (a block's frames each asked for theirs: a call a frame, whose way to
+the packet cost more than the frames). The frames after the packets' end,
+if the block reaches them, are history_fill's to take, a frame's at a time
+as before, so the voice's silence is counted and stops it where it did. */
+static unsigned long history_take(struct sdl_stream *stream, unsigned long count, unsigned long *history_count,
+	unsigned long *silence)
+{
+	unsigned long taken = *history_count, wanted = count;
+	const unsigned long channels = stream->channels;
+	float (*history)[2 * RESAMPLER_HISTORY] = stream->history;
+
+	while (count)
+	{
+		struct voice_packet *packet = NULL;
+		unsigned long position, run;
+		const short *samples;
+
+		for (position = 0; position < stream->packet_count; position++)
+		{
+			struct voice_packet *candidate = &stream->packets[(stream->packet_head + position) % MAXIMUM_STREAM_PACKETS];
+
+			if (!candidate->finished)
+			{
+				packet = candidate;
+				break;
+			}
+		}
+		if (!packet)
+			break;
+		if (stream->cursor >= packet->frames)
+		{
+			stream->cursor = 0;
+			if (!(stream->looping && packet->frames))
+				packet->finished = TRUE;
+			continue;
+		}
+		run = packet->frames - stream->cursor;
+		if (run > count)
+			run = count;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+		if (stream->cursor + run > packet->decoded_frames)
+			voice_packet_decode(stream, packet, stream->cursor + run);
+		/* (a packet whose samples could not be had has no frames) */
+		if (stream->cursor >= packet->frames)
+			continue;
+		if (stream->cursor + run > packet->frames)
+			run = packet->frames - stream->cursor;
+#endif
+		samples = packet->samples + stream->cursor * channels;
+		stream->cursor += run;
+		count -= run;
+		*silence = 0;
+		while (run)
+		{
+			/* (as far as the ring goes before it wraps) */
+			unsigned long slot = taken % RESAMPLER_HISTORY, span = RESAMPLER_HISTORY - slot, index = 0;
+			float *left = history[0] + slot, *right = history[1] + slot;
+
+			if (span > run)
+				span = run;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+			/* (a 16-bit sample is a float exactly, and so is it over 32768:
+			four at a time are the same floats) */
+			if (channels == 1)
+			{
+				for (; index + 4 <= span; index += 4)
+				{
+					float32x4_t frames = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vld1_s16(samples + index))), 1.0f / 32768.0f);
+
+					vst1q_f32(left + index, frames);
+					vst1q_f32(left + index + RESAMPLER_HISTORY, frames);
+					vst1q_f32(right + index, frames);
+					vst1q_f32(right + index + RESAMPLER_HISTORY, frames);
+				}
+			}
+			else
+			{
+				for (; index + 4 <= span; index += 4)
+				{
+					int16x4x2_t pairs = vld2_s16(samples + index * 2);
+					float32x4_t lefts = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(pairs.val[0])), 1.0f / 32768.0f);
+					float32x4_t rights = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(pairs.val[1])), 1.0f / 32768.0f);
+
+					vst1q_f32(left + index, lefts);
+					vst1q_f32(left + index + RESAMPLER_HISTORY, lefts);
+					vst1q_f32(right + index, rights);
+					vst1q_f32(right + index + RESAMPLER_HISTORY, rights);
+				}
+			}
+#endif
+			for (; index < span; index++)
+			{
+				float first = samples[index * channels] * (1.0f / 32768.0f);
+				float last = samples[index * channels + channels - 1] * (1.0f / 32768.0f);
+
+				left[index] = left[index + RESAMPLER_HISTORY] = first;
+				right[index] = right[index + RESAMPLER_HISTORY] = last;
+			}
+			samples += span * channels;
+			taken += span;
+			run -= span;
+		}
+	}
+	*history_count = taken;
+	return wanted - count;
+}
+#endif
+
 /* whether the voice has a frame to take; the packets with none left are
 marked finished on the way, as take_frame marks them */
 static BOOL voice_has_frames(struct sdl_stream *stream)
@@ -1595,6 +1708,33 @@ static BOOL voice_has_frames(struct sdl_stream *stream)
 	}
 	return FALSE;
 }
+
+#ifdef HALO_CONSOLE_STEADY_MIX
+/* HALO_CONSOLE_STEADY_MIX: the default mix's blocks (mix_voice) whose voice
+is at its gains, pitch and low pass - no ramp going on - and sends nothing
+to the reverb, with linear resampling, mixed in passes of their own: the
+frames' places, then the frames between each two taken into a row, the
+direct path's low pass over the row, and the row added to the output four
+frames at a time. The arithmetic of each frame is the block mix's own, in
+its order, so the output is the same to the bit; what is left out is what
+a steady block has no use for (the low pass's table rows, the ramps' adds
+of nothing and tests, a mono voice's second low pass of the same frames).
+HALO_AUDIO_STEADY_MIX=0 mixes every block as before.
+HALO_AUDIO_STEADY_MIX_CHECK=1 (a check, never for play) mixes every voice
+both ways, from the same state, and counts the mixes whose frames or whose
+voice's state after differ: a line in the log every ten seconds. */
+static BOOL steady_mix = TRUE, steady_mix_check = FALSE;
+static unsigned long steady_mix_frames, steady_mix_voice_frames;
+
+/* (a value that adding nothing to leaves the same to the bit: any but -0) */
+static BOOL steady_value(float value)
+{
+	uint32_t bits;
+
+	memcpy(&bits, &value, sizeof(bits));
+	return bits != 0x80000000u;
+}
+#endif
 
 /* ---------- mixing */
 
@@ -1790,6 +1930,173 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 				count = MIX_BLOCK_FRAMES;
 			if (ramp_frames > frame && ramp_frames - frame < count)
 				count = ramp_frames - frame;
+#ifdef HALO_CONSOLE_STEADY_MIX
+			/* (a steady block: HALO_CONSOLE_STEADY_MIX. No ramp reaches it, so
+			the gains, the low pass and the step are the same for all of its
+			frames, and adding the ramps' zeros would leave them so) */
+			if (steady_mix && linear && ramp_frames <= frame && ramp_step == 0.0 && step > 0.0 && !room && !ramp_left &&
+				!ramp_right && !ramp_room && !ramp_direct_lowpass && !ramp_room_lowpass && steady_value(left) &&
+				steady_value(right) && steady_value(room) && steady_value(direct_lowpass) && steady_value(room_lowpass))
+			{
+				float lefts[MIX_BLOCK_FRAMES], rights[MIX_BLOCK_FRAMES];
+
+				for (planned = 0; planned < count && voice_center - block_center <= MIX_BLOCK_SPAN; planned++)
+				{
+					unsigned long whole;
+
+					centers[planned] = voice_center;
+					phases[planned] = voice_phase;
+					voice_phase += step;
+					whole = (unsigned long)voice_phase;
+					voice_phase -= (double)whole;
+					voice_center += whole;
+				}
+				centers[planned] = voice_center;
+				phases[planned] = voice_phase;
+				/* (the frames the block's last frame reaches, taken at once as
+				far as the packets go: history_take; then each frame's as
+				before, which takes only what is past the packets' end) */
+				if (planned)
+				{
+					long wanted = (long)(centers[planned - 1] + (unsigned long)width + 1 - voice_history_count);
+
+					if (wanted > 0)
+						history_take(stream, (unsigned long)wanted, &voice_history_count, &voice_silence);
+				}
+				if (planned && (long)(centers[planned - 1] + (unsigned long)width + 1 - voice_history_count) <= 0 &&
+					voice_silence <= (unsigned long)(2 * width))
+				{
+					/* (the last frame has its frames, so each before it has:
+					nothing more to take, and the silence stays as it is) */
+					mixed = planned;
+				}
+				else
+				{
+					for (mixed = 0; mixed < planned; mixed++)
+					{
+						long wanted = (long)(centers[mixed] + (unsigned long)width + 1 - voice_history_count);
+
+						if (wanted > 0)
+							history_fill(stream, (unsigned long)wanted, &voice_history_count, &voice_silence);
+						if (voice_silence > (unsigned long)(2 * width))
+							break;
+					}
+				}
+				if (mixed < planned)
+				{
+					voice_phase = phases[mixed];
+					voice_center = centers[mixed];
+				}
+				steady_mix_frames += mixed;
+				if (!left && !right)
+				{
+					/* (turned all the way down: only its low pass's state
+					moves on) */
+					if (direct_lowpass)
+					{
+						for (index = 0; index < mixed; index++)
+						{
+							float sample_left = 0.0f, sample_right = 0.0f;
+
+							sample_left = flush_denormal(sample_left + direct_lowpass * (direct_state[0] - sample_left));
+							sample_right = flush_denormal(sample_right + direct_lowpass * (direct_state[1] - sample_right));
+							direct_state[0] = sample_left;
+							direct_state[1] = sample_right;
+						}
+					}
+					else if (mixed)
+						direct_state[0] = direct_state[1] = 0.0f;
+				}
+				else if (mixed)
+				{
+					const float *history_left = stream->history[0], *history_right = stream->history[1];
+					const float *mixed_rights = rights;
+					float *out = output + frame * 2;
+					BOOL alike;
+
+					if (voice_channels == 1)
+					{
+						/* (a mono voice's two channels are the same frames:
+						take_frame, history_fill) */
+						for (index = 0; index < mixed; index++)
+						{
+							unsigned long a = centers[index] % RESAMPLER_HISTORY;
+							float fraction = (float)phases[index];
+							float left_first = history_left[a];
+
+							lefts[index] = left_first + (history_left[a + 1] - left_first) * fraction;
+						}
+						mixed_rights = lefts;
+					}
+					else
+					{
+						for (index = 0; index < mixed; index++)
+						{
+							unsigned long a = centers[index] % RESAMPLER_HISTORY;
+							float fraction = (float)phases[index];
+							float left_first = history_left[a], right_first = history_right[a];
+
+							lefts[index] = left_first + (history_left[a + 1] - left_first) * fraction;
+							rights[index] = right_first + (history_right[a + 1] - right_first) * fraction;
+						}
+					}
+					/* (and from the same state, one low pass is both) */
+					alike = voice_channels == 1 && !memcmp(&direct_state[0], &direct_state[1], sizeof(float));
+					if (direct_lowpass)
+					{
+						float state_left = direct_state[0], state_right = direct_state[1];
+
+						if (alike)
+						{
+							for (index = 0; index < mixed; index++)
+							{
+								state_left = flush_denormal(lefts[index] + direct_lowpass * (state_left - lefts[index]));
+								lefts[index] = state_left;
+							}
+						}
+						else
+						{
+							/* (a mono voice whose low passes are apart: its
+							second from a row of its own) */
+							if (mixed_rights == lefts)
+							{
+								memcpy(rights, lefts, mixed * sizeof(float));
+								mixed_rights = rights;
+							}
+							for (index = 0; index < mixed; index++)
+							{
+								state_left = flush_denormal(lefts[index] + direct_lowpass * (state_left - lefts[index]));
+								state_right = flush_denormal(rights[index] + direct_lowpass * (state_right - rights[index]));
+								lefts[index] = state_left;
+								rights[index] = state_right;
+							}
+						}
+					}
+					direct_state[0] = lefts[mixed - 1];
+					direct_state[1] = mixed_rights[mixed - 1];
+					index = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+					for (; index + 4 <= mixed; index += 4)
+					{
+						float32x4x2_t pairs = vld2q_f32(out + index * 2);
+
+						pairs.val[0] = vaddq_f32(pairs.val[0], vmulq_n_f32(vld1q_f32(lefts + index), left));
+						pairs.val[1] = vaddq_f32(pairs.val[1], vmulq_n_f32(vld1q_f32(mixed_rights + index), right));
+						vst2q_f32(out + index * 2, pairs);
+					}
+#endif
+					for (; index < mixed; index++)
+					{
+						out[index * 2] += lefts[index] * left;
+						out[index * 2 + 1] += mixed_rights[index] * right;
+					}
+				}
+				frame += mixed;
+				if (mixed < planned)
+					break;
+				continue;
+			}
+#endif
 			/* (a block's centers move on at most MIX_BLOCK_SPAN frames, so that
 			the frames its last takes leave the first's in the history) */
 			for (planned = 0; planned < count && voice_center - block_center <= MIX_BLOCK_SPAN; planned++)
@@ -2089,6 +2396,9 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->direct_lowpass[0] = direct_state[0];
 	stream->direct_lowpass[1] = direct_state[1];
 	stream->room_lowpass = room_state;
+#ifdef HALO_CONSOLE_STEADY_MIX
+	steady_mix_voice_frames += frame;
+#endif
 	/* (the frames mixed: all of them, or those before the voice ran dry) */
 	if (stream->has_3d)
 		mix_voices_now++;
@@ -2789,6 +3099,75 @@ static void mix_cost_say(void)
 		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
 }
 
+#ifdef HALO_CONSOLE_STEADY_MIX
+/* (HALO_AUDIO_STEADY_MIX_CHECK) the voice mixed as before and by the steady
+blocks, each from the state it is in, into buffers of their own: the frames
+and the state it is left in must be the same to the bit. The steady blocks'
+frames then go to the output (added after the voice's own sum, not frame by
+frame into the output's: the check's output is not the play's to the bit) */
+static void mix_voice_check(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
+{
+	static struct sdl_stream before, after;
+	static float plain[MIX_CHUNK_FRAMES * 2], plain_send[MIX_CHUNK_FRAMES];
+	static float steady[MIX_CHUNK_FRAMES * 2], steady_send[MIX_CHUNK_FRAMES];
+	static unsigned long mixes, different, logged, frames_since;
+	unsigned long index, voices = mix_voices_now, was_steady = steady_mix_frames, was_all = steady_mix_voice_frames;
+
+	if (frames > MIX_CHUNK_FRAMES || output_channels != 2)
+	{
+		mix_voice(stream, output, send, frames);
+		return;
+	}
+	memset(plain, 0, frames * 2 * sizeof(float));
+	memset(plain_send, 0, frames * sizeof(float));
+	memset(steady, 0, frames * 2 * sizeof(float));
+	memset(steady_send, 0, frames * sizeof(float));
+	before = *stream;
+	steady_mix = FALSE;
+	mix_voice(stream, plain, plain_send, frames);
+	after = *stream;
+	*stream = before;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	/* (a packet's samples made by the first mix are decoded into again) */
+	for (index = 0; index < MAXIMUM_STREAM_PACKETS; index++)
+		stream->packets[index].samples = after.packets[index].samples;
+#endif
+	mix_voices_now = voices;
+	steady_mix_frames = was_steady;
+	steady_mix_voice_frames = was_all;
+	steady_mix = TRUE;
+	mix_voice(stream, steady, steady_send, frames);
+	mixes++;
+	if (memcmp(plain, steady, frames * 2 * sizeof(float)) || memcmp(plain_send, steady_send, frames * sizeof(float)) ||
+		memcmp(&after, stream, sizeof(after)))
+	{
+		different++;
+		if (logged++ < 8)
+		{
+			platform_log("audio: steady mix check: a voice's mix differs (frames %d, send %d, state %d; %lu Hz, %lu channels, 3D %d)",
+				memcmp(plain, steady, frames * 2 * sizeof(float)) != 0, memcmp(plain_send, steady_send, frames * sizeof(float)) != 0,
+				memcmp(&after, stream, sizeof(after)) != 0, (unsigned long)stream->sample_rate, stream->channels, (int)stream->has_3d);
+		}
+	}
+	for (index = 0; index < frames * 2; index++)
+		output[index] += steady[index];
+	for (index = 0; index < frames; index++)
+		send[index] += steady_send[index];
+	frames_since += frames;
+	if (frames_since >= OUTPUT_RATE * 10ul * 8ul)
+	{
+		/* (about ten seconds of eight voices) */
+		frames_since = 0;
+		platform_log("audio: steady mix check: %lu voice mixes, %lu differ; %lu of %lu voice frames in steady blocks",
+			mixes, different, steady_mix_frames, steady_mix_voice_frames);
+	}
+}
+#define mix_voice_play(stream, output, send, frames) \
+	(steady_mix_check ? mix_voice_check(stream, output, send, frames) : mix_voice(stream, output, send, frames))
+#else
+#define mix_voice_play mix_voice
+#endif
+
 /* a stream's part of a mix: what it plays, and the fade of what Flush cut
 off. A stream being flushed plays nothing: Flush gives its packets back one
 at a time and lets the lock go around the game's callback for each, and a
@@ -2798,7 +3177,7 @@ was cut: music, the long sounds) */
 static void mix_stream(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
 {
 	if (!stream->flushing)
-		mix_voice(stream, output, send, frames);
+		mix_voice_play(stream, output, send, frames);
 	voice_cut_tail_mix(stream, output, send, frames);
 }
 
@@ -2831,7 +3210,7 @@ static void mix(float *output, unsigned long frames)
 	}
 	mix_cursor = NULL;
 	for (stream = buffers; stream; stream = stream->next)
-		mix_voice(stream, output, reverb.send, frames);
+		mix_voice_play(stream, output, reverb.send, frames);
 	level = output_level;
 	/* a new environment, once the fade to the last is over */
 	if (reverb.serial != environment_serial && !reverb.fade)
@@ -3183,6 +3562,13 @@ static void audio_start(void)
 	if (audio_started)
 		return;
 	audio_started = TRUE;
+#ifdef HALO_CONSOLE_STEADY_MIX
+	steady_mix = !getenv("HALO_AUDIO_STEADY_MIX") || atoi(getenv("HALO_AUDIO_STEADY_MIX")) != 0;
+	steady_mix_check = steady_mix && getenv("HALO_AUDIO_STEADY_MIX_CHECK") && atoi(getenv("HALO_AUDIO_STEADY_MIX_CHECK")) != 0;
+	if (!steady_mix || steady_mix_check)
+		platform_log("audio: steady blocks %s (HALO_AUDIO_STEADY_MIX%s)", steady_mix ? "checked against the block mix" : "off",
+			steady_mix_check ? "_CHECK" : "");
+#endif
 #ifdef HALO_CONSOLE_DECODE_IN_MIXER
 	ima_build_tables();
 #endif
