@@ -77,6 +77,14 @@ struct halo_h3_foliage_frame
 	float display_scale;               /* (1 with the frame pass, 0.5 without - split screen) */
 	int debug;
 	int front_clockwise;               /* (one-sided sets: which winding faces out) */
+	/* the frame's wind, for the "wind" sets (h3_foliage_make.inc's foliage_wind_frame; all 0: still) */
+	float wind_bend[2];                /* (world x, y: the tag's bend at the wind's speed, along the wind) */
+	float wind_oscillation;            /* (the tag's oscillation at the wind's speed) */
+	float wind_frequency;              /* (the tag's frequency at the wind's speed) */
+	float wind_phase;                  /* (game seconds) */
+	float wind_gust;                   /* (1 / the tag's gust size: the noise's repeats a world unit) */
+	float wind_scroll[2];              /* (the noise's offset: carried along the wind) */
+	int wind_texture_id;               /* (the gust noise - the texture store's id, the frame's generation; -1: none) */
 	int set_count;
 	struct halo_h3_foliage_set const *sets;
 	/* the slot's data (uploaded when generation is new) */
@@ -113,6 +121,7 @@ struct h3_foliage_view
 	float sun[3];
 	float sun_colour[3];
 	float bake_exposure, display_scale;
+	float seconds;                     /* (game time: the wind's) */
 	int debug;
 };
 void h3_foliage_level_frame(struct h3_foliage_view const *view);

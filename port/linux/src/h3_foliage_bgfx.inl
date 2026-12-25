@@ -179,7 +179,7 @@ static void bg_h3t4_install(void)
 
 enum
 {
-	BG_H3FO_UNIFORMS = 11,
+	BG_H3FO_UNIFORMS = 14,
 	BG_H3FO_NUMBERS = 65536,
 	BG_H3FO_MESH_ROW = 512,       /* vertices a row of the meshes' texture, two texels each */
 	BG_H3FO_PLACEMENT_ROW = 256   /* placements a row of theirs, four texels each, and of their light's */
@@ -190,7 +190,8 @@ static const char bg_h3fo_vertex_source[] =
 	"uniform sampler2D tex1;\n"          /* the meshes */
 	"uniform sampler2D tex2;\n"          /* the placements */
 	"uniform sampler2D tex3;\n"          /* their baked light */
-	"uniform vec4 h3fo[11];\n"
+	"uniform sampler2D tex4;\n"          /* the wind's gust noise */
+	"uniform vec4 h3fo[14];\n"
 	"#define to_clip(i) h3fo[i]\n"       /* the world to clip space, its rows */
 	"#define camera h3fo[4]\n"           /* xyz, the fade's distance factor */
 	"#define fade h3fo[5]\n"             /* start, end */
@@ -198,6 +199,7 @@ static const char bg_h3fo_vertex_source[] =
 	"#define sun h3fo[7]\n"              /* xyz toward the sun; w debug */
 	"#define sun_colour h3fo[8]\n"
 	"#define run h3fo[9]\n"              /* the variant's first vertex, its vertices, the run's first placement */
+	"#define wind(i) h3fo[11 + i]\n"    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency */
 	"out vec4 xD0;\n"
 	"out vec4 xT0;\n"
 	"vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n"
@@ -218,6 +220,13 @@ static const char bg_h3fo_vertex_source[] =
 	"	vec3 normal = mesh1.yzw;\n"
 	"	vec3 offset = turned(turn, mesh0.xyz * at.w);\n"
 	"	vec3 world = at.xyz + offset;\n"
+	/* (the "wind" sets: h3_foliage_gl.inc's sway, the same) */
+	"	if (params.y < 0.5 && wind(0).w > 0.5)\n"
+	"	{\n"
+	"		float gust = wind(1).w > 0.5 ? textureLod(tex4, at.xy * wind(1).x + wind(1).yz, 0.0).r : 1.0;\n"
+	"		float wave = sin(6.2831853 * (wind(2).x * wind(2).y + gust));\n"
+	"		world.xy += wind(0).xy * (gust * (1.0 + wind(0).z * wave) * colour.w * clamp(mesh0.z, 0.0, 1.0));\n"
+	"	}\n"
 	"	float d = distance(camera.xyz, at.xyz);\n"
 	"	float f = clamp(0.3 + 0.7 * (fade.y - d / camera.w) / max(fade.y - fade.x, 0.001), 0.0, 1.0);\n"
 	/* (shaded sets: light x (dark + bright x saturate(cos)), cos between
@@ -241,7 +250,7 @@ static const char bg_h3fo_fragment_source[] =
 	"in vec4 xD0;\n"
 	"in vec4 xT0;\n"
 	"uniform sampler2D tex0;\n"
-	"uniform vec4 h3fo[11];\n"
+	"uniform vec4 h3fo[14];\n"
 	"#define params h3fo[6]\n"
 	"#define sun h3fo[7]\n"
 	"#define bake h3fo[10]\n"            /* x the bake's exposure, y the display scale (0.5 split screen) */
@@ -438,7 +447,7 @@ static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame)
 	uint64_t point = BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 	float values[BG_H3FO_UNIFORMS][4];
 	unsigned short rect[4];
-	BOOL has_depth = FALSE;
+	BOOL has_depth = FALSE, wind_noise;
 	int index;
 
 	if (!bg.ready || !frame || !frame->draw_count || !bg_h3_foliage_capable())
@@ -468,6 +477,18 @@ static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame)
 	memcpy(values[7], frame->sun, 3 * sizeof(float));
 	values[7][3] = (float)(frame->debug > 0 ? frame->debug : 0);
 	memcpy(values[8], frame->sun_colour, 3 * sizeof(float));
+	wind_noise = frame->wind_texture_id >= 0 && frame->wind_texture_id < BG_H3T4_TEXTURES && bg_h3t4.made[frame->wind_texture_id] &&
+		bg_h3t4.generation[frame->wind_texture_id] == frame->texture_generation;
+	values[11][0] = frame->wind_bend[0];
+	values[11][1] = frame->wind_bend[1];
+	values[11][2] = frame->wind_oscillation;
+	values[11][3] = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f ? 1.0f : 0.0f;
+	values[12][0] = frame->wind_gust;
+	values[12][1] = frame->wind_scroll[0];
+	values[12][2] = frame->wind_scroll[1];
+	values[12][3] = wind_noise ? 1.0f : 0.0f;
+	values[13][0] = frame->wind_phase;
+	values[13][1] = frame->wind_frequency;
 	values[10][0] = frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f;
 	values[10][1] = frame->display_scale > 0.0f ? frame->display_scale : 1.0f;
 	for (index = 0; index < frame->draw_count; index++)
@@ -519,6 +540,8 @@ static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame)
 			bgfx_set_texture(1, bg.samplers[1], bg_h3fo.meshes, point);
 			bgfx_set_texture(2, bg.samplers[2], bg_h3fo.placements, point);
 			bgfx_set_texture(3, bg.samplers[3], bg_h3fo.light, point);
+			/* (the gust noise, repeating; none: the set's own texture bound and not read) */
+			bgfx_set_texture(4, bg.material_samplers[0], bg_h3t4.textures[wind_noise ? frame->wind_texture_id : set->texture_id], 0);
 			bgfx_set_state(state, 0);
 			bgfx_submit(bg.view, bg_h3fo.program, 0, BGFX_DISCARD_ALL);
 			bg.view_used = TRUE;

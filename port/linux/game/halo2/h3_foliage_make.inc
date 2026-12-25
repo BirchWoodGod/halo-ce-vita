@@ -19,7 +19,12 @@ their runs merged, handed to the GL side (h3_foliage_gl.inc), a draw a set's var
 Switches: HALO_H3_FOLIAGE_ROUND1=0 (the older baked decorators), HALO_H3_FOLIAGE_LOG=1 (the sets and groups read, each
 second's counts: groups, placements, draws), HALO_H3_FOLIAGE_DEBUG=n (1 light, 2 albedo, 3 fade),
 HALO_H3_FOLIAGE_DUMP=1 (the placements' bytes' statistics per set: the layout check), HALO_H3_FOLIAGE_FADE_FACTOR=x
-(1.274), HALO_H3_FOLIAGE_FRONT_CW=0|1 (one-sided sets' outward winding).
+(1.274), HALO_H3_FOLIAGE_FRONT_CW=0|1 (one-sided sets' outward winding), HALO_H3_FOLIAGE_WIND=0 (the "wind" sets
+still, as before).
+
+The wind (foliage_wind_find, foliage_wind_frame): the BSP's wind tag's direction and speed by game time, and its bend,
+oscillation and frequency at that speed, handed to the draw each frame for the sets whose render shader is "wind";
+the other sets never move. Drawing only: no game state.
 */
 
 #include "h3_foliage.h"
@@ -31,6 +36,17 @@ struct foliage_group
 	long first[H3_FOLIAGE_MAXIMUM_VARIANTS], count[H3_FOLIAGE_MAXIMUM_VARIANTS];
 	long placements;
 	float centre[3], radius;
+};
+
+/* a BSP's wind (the scenario's structure BSP's wind tag, else the globals' default): direction (degrees) and speed
+(miles an hour) by game time; bend, oscillation and frequency by the speed (0 at no wind, 1 at 200 miles an hour); the
+gust size (world units) and the gust noise (the texture store's, NONE none) */
+struct foliage_wind
+{
+	boolean read;
+	struct h3fxt_function direction, speed, bend, oscillation, frequency;
+	float gust_size;
+	long noise;
 };
 
 /* a BSP's decorators */
@@ -52,6 +68,10 @@ struct foliage_slot
 	unsigned long light_serial;
 	struct foliage_group *groups;
 	long group_count;
+	struct foliage_wind wind;
+	/* (the frame's: the gust noise carried along the wind so far, and the game time it was carried to) */
+	float wind_scroll[2], wind_seconds;
+	boolean wind_started;
 };
 
 static struct
@@ -78,6 +98,189 @@ struct foliage_set_make
 	boolean fields_read;
 };
 static struct foliage_set_make *foliage_make_sets;
+static struct foliage_wind foliage_make_wind;
+
+/* whether the "wind" sets sway (HALO_H3_FOLIAGE_WIND=0: every set still, as before) */
+H3_ALIGN static boolean foliage_wind_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = !getenv("HALO_H3_FOLIAGE_WIND") || atoi(getenv("HALO_H3_FOLIAGE_WIND")) != 0;
+	return wanted != 0;
+}
+
+/* the wind of the BSP being made: the scenario's structure BSP entry of it (0x6C each, the block at 0x18 in MCC's
+maps and 0x14 in the 360's, its BSP's reference first, its wind's at 0x58), else the globals' default wind - the layout as
+Assembly's plugins give it, the values checked against the maps (Valhalla: direction 270..180, speed 5..10, bend
+0..10, oscillation 0.1..9, frequency 0.05..12, gust size 30). A wind tag: five functions (data alone, 0x14 apart from
+0), the gust size 0x64, the gust noise bitmap 0x68 */
+H3_ALIGN static void foliage_wind_find(struct build *build)
+{
+	struct h3_cache *cache = build->cache;
+	struct foliage_wind *w = &foliage_make_wind;
+	struct h3_cache_tag scenario, t;
+	long count = 0, i, wind = NONE, noise;
+	unsigned long entries = 0;
+	boolean found = FALSE;
+
+	memset(w, 0, sizeof(*w));
+	w->noise = NONE;
+	if (!foliage_wind_wanted())
+		return;
+	if (h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario))
+	{
+		/* (the block's place differs between the file sets: the one whose first entry starts with a structure BSP's
+		reference) */
+		static const unsigned long places[] = { 0x18, 0x14 };
+		int k;
+
+		for (k = 0; k < 2 && !found; k++)
+		{
+			if (!h3_cache_block(cache, scenario.address + places[k], 0x6C, &count, &entries) || count < 1 || count > 64 ||
+				h3_cache_read32(cache, entries) != 'sbsp')
+			{
+				continue;
+			}
+			for (i = 0; i < count && !found; i++)
+			{
+				unsigned long entry = entries + 0x6C * (unsigned long)i;
+
+				if (h3_cache_tag_get(cache, h3_cache_reference(cache, entry), &t) && t.address == build->sbsp)
+				{
+					wind = h3_cache_reference(cache, entry + 0x58);
+					found = TRUE;
+				}
+			}
+		}
+	}
+	if (wind == NONE || !h3_cache_tag_get(cache, wind, &t) || t.group_tag != 'wind')
+		wind = h3_cache_find_tag(cache, 'wind', "globals\\default_wind");
+	if (wind == NONE)
+		wind = h3_cache_find_tag(cache, 'wind', NULL);
+	if (wind == NONE || !h3_cache_tag_get(cache, wind, &t) || t.group_tag != 'wind' || !t.address)
+		return;
+	h3fxt_function_data(cache, t.address + 0x0, &w->direction);
+	h3fxt_function_data(cache, t.address + 0x14, &w->speed);
+	h3fxt_function_data(cache, t.address + 0x28, &w->bend);
+	h3fxt_function_data(cache, t.address + 0x3C, &w->oscillation);
+	h3fxt_function_data(cache, t.address + 0x50, &w->frequency);
+	w->gust_size = h3_cache_readf(cache, t.address + 0x64);
+	if (!(w->gust_size > 0.01f) || w->gust_size > 10000.0f)
+		w->gust_size = 1.0f;
+	noise = h3_cache_reference(cache, t.address + 0x68);
+	if (noise != NONE)
+		w->noise = h3t4_texture(build, noise, FALSE);
+	w->read = w->speed.present && w->bend.present;
+	platform_log("h3 foliage: wind %s (%s): direction type %d %.1f..%.1f, speed type %d %.2f..%.2f, bend %.2f..%.2f, oscillation %.2f..%.2f, "
+		"frequency %.2f..%.2f, gust size %.1f, noise %s", h3_cache_tag_name(cache, wind), found ? "the structure BSP's" : "no structure BSP entry found",
+		(int)w->direction.type, w->direction.minimum,
+		w->direction.maximum, (int)w->speed.type, w->speed.minimum, w->speed.maximum, w->bend.minimum, w->bend.maximum, w->oscillation.minimum,
+		w->oscillation.maximum, w->frequency.minimum, w->frequency.maximum, w->gust_size,
+		noise != NONE ? h3_cache_tag_name(cache, noise) : "none");
+}
+
+/* a wind function's value at x (a tag's function, its data alone): from its least to its most by
+- 0: x itself (the frequency's);
+- 1: a constant (the default wind's direction and speed);
+- 8: its curve at x (the bend's, the oscillation's);
+- 3, periodic, x seconds: one, zero, or a wave of its frequency and phase between its two levels.
+STAND-IN: the maps' direction and speed are periodic "wander" (kind 10), a smooth random walk whose rule the files
+do not hold; a cosine of the function's own frequency stands in, so the wind turns and rises between the tag's two ends
+at the tag's pace but in a regular cycle. What would settle it: the wind program's bend constant logged over a minute
+on a 360 (Valhalla) */
+H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x)
+{
+	float v = 0.0f;
+
+	if (!f->present)
+		return 0.0f;
+	switch (f->type)
+	{
+		case 0:
+			v = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+			break;
+		case 8:
+		{
+			struct h3fxt_function g = *f;
+
+			g.input = 0, g.range = 0, g.ranged = FALSE;
+			v = h3fxt_fraction(&g, &x, 1, 0, 0);
+			break;
+		}
+		case 3:
+		{
+			unsigned int kind, word;
+
+			if (f->word_count < 5)
+				break;
+			memcpy(&word, &f->words[0], 4);
+			kind = f->little ? word & 0xFF : (word >> 24) & 0xFF;
+			v = kind == 0 ? 1.0f : kind == 1 ? 0.0f : 0.5f - 0.5f * cosf(6.2831853f * (x * f->words[1] + f->words[2]));
+			v = f->words[3] + (f->words[4] - f->words[3]) * v;
+			break;
+		}
+		default:
+			break;
+	}
+	return f->minimum + (f->maximum - f->minimum) * v;
+}
+
+/* the frame's wind for the slot's "wind" sets: the tag's direction and speed at the game's time, its bend,
+oscillation and frequency at that speed (the tag's own scale: 0 at no wind, 1 at 200 miles an hour), the bend laid
+along the wind; the gust noise carried along the wind at the wind's speed.
+STAND-INS (the files give the numbers, not how the program joins them):
+- the direction's sense: the tag counts degrees from north (+y) through east (+x); taken as the way the wind blows
+  to. Settle: which way Valhalla's grass leans on a 360;
+- the noise's travel: the wind's speed in world units a second (a mile an hour 0.1467 of them), over the gust size;
+- the phase: game seconds (the original's was seen to advance about 1 a second) */
+H3_ALIGN static void foliage_wind_frame(struct foliage_slot *s, struct h3_foliage_view const *view, struct halo_h3_foliage_frame *frame)
+{
+	struct foliage_wind const *w = &s->wind;
+	float degrees, speed, x, bend, radians, way[2], dt;
+
+	frame->wind_texture_id = -1;
+	if (!w->read || !foliage_wind_wanted())
+		return;
+	degrees = foliage_wind_value(&w->direction, view->seconds);
+	speed = foliage_wind_value(&w->speed, view->seconds);
+	x = speed / 200.0f;
+	bend = foliage_wind_value(&w->bend, x);
+	radians = degrees * 3.14159265f / 180.0f;
+	way[0] = sinf(radians), way[1] = cosf(radians);
+	frame->wind_bend[0] = bend * way[0];
+	frame->wind_bend[1] = bend * way[1];
+	frame->wind_oscillation = foliage_wind_value(&w->oscillation, x);
+	frame->wind_frequency = foliage_wind_value(&w->frequency, x);
+	frame->wind_phase = view->seconds;
+	frame->wind_gust = 1.0f / w->gust_size;
+	/* (the noise carried on by the time since the last frame: none over a pause, a load or a jump of the clock) */
+	dt = s->wind_started ? view->seconds - s->wind_seconds : 0.0f;
+	if (!(dt > 0.0f) || dt > 0.25f)
+		dt = 0.0f;
+	s->wind_started = TRUE;
+	s->wind_seconds = view->seconds;
+	s->wind_scroll[0] -= way[0] * speed * 0.1467f * dt * frame->wind_gust;
+	s->wind_scroll[1] -= way[1] * speed * 0.1467f * dt * frame->wind_gust;
+	s->wind_scroll[0] -= floorf(s->wind_scroll[0]);
+	s->wind_scroll[1] -= floorf(s->wind_scroll[1]);
+	frame->wind_scroll[0] = s->wind_scroll[0];
+	frame->wind_scroll[1] = s->wind_scroll[1];
+	if (w->noise != NONE && w->noise < h3t4.texture_count && (h3t4.textures[w->noise].resident || h3t4_bind(0, w->noise, 0)))
+		frame->wind_texture_id = (int)w->noise;
+	if (view->debug < 0)
+	{
+		static float logged = -100.0f;
+
+		if (fabsf(view->seconds - logged) >= 1.0f)
+		{
+			platform_log("h3 foliage: wind at %.1f s: direction %.1f deg, speed %.2f mph, bend %.4f (%.4f %.4f), oscillation %.3f, frequency %.3f, "
+				"noise %d at %.3f %.3f", view->seconds, degrees, speed, bend, frame->wind_bend[0], frame->wind_bend[1], frame->wind_oscillation,
+				frame->wind_frequency, frame->wind_texture_id, frame->wind_scroll[0], frame->wind_scroll[1]);
+			logged = view->seconds;
+		}
+	}
+}
 
 H3_ALIGN static void foliage_lock(void)
 {
@@ -172,6 +375,7 @@ H3_ALIGN static void foliage_find(struct build *build)
 	}
 	free(foliage_make_sets);
 	foliage_make_sets = NULL;
+	foliage_wind_find(build);
 	build->decorators = NULL;
 	build->decorator_count = 0;
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_DECORATOR_SETS, 0x10, &set_count, &sets))
@@ -736,6 +940,7 @@ H3_ALIGN static void foliage_collect(struct build *build)
 		slot, made.set_count, made.group_count, made.instance_count, made.vertex_count, item_count ? light_sum[0] / item_count : 0.0,
 		item_count ? light_sum[1] / item_count : 0.0, item_count ? light_sum[2] / item_count : 0.0, item_count ? size_sum / item_count : 0.0);
 	made.light_serial = 1;
+	made.wind = foliage_make_wind;
 	made.ready = TRUE;
 	foliage_lock();
 	foliage_slot_free(&foliage.slot[slot]);
@@ -866,6 +1071,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	frame.fade_factor = fade_factor;
 	frame.debug = view->debug;
 	frame.front_clockwise = front_cw;
+	foliage_wind_frame(s, view, &frame);
 	frame.set_count = s->set_count;
 	frame.sets = s->sets;
 	frame.vertices = s->vertices;
