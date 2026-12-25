@@ -122,14 +122,29 @@ void vita_texture_settling(int on)
 
 /* ---------- test input (the desktop's harness) */
 
+/* (vita_host.h's; this file keeps to the engine's headers) */
+struct vita_test_pad_hold
+{
+	float sticks[4];
+	int buttons;
+	int reads;
+};
+extern struct vita_test_pad_hold vita_test_pad_hold;
+
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads)
 {
-	(void)lx;
-	(void)ly;
-	(void)rx;
-	(void)ry;
-	(void)trigger;
-	(void)reads;
+	/* (the first player's pad, read by vita_input.c: the probes' "gp hold" and "@aim pad" press on the Vita too) */
+	vita_test_pad_hold.sticks[0] = lx;
+	vita_test_pad_hold.sticks[1] = ly;
+	vita_test_pad_hold.sticks[2] = rx;
+	vita_test_pad_hold.sticks[3] = ry;
+	vita_test_pad_hold.buttons = trigger;
+	vita_test_pad_hold.reads = reads;
+}
+
+/* (the Halo 3 probe's "gp shot": the desktop renderer's; a Vita test takes its shots through env.txt's HALO_SHOT_AT) */
+void halo_test_screenshot(void)
+{
 }
 
 /* ---------- Jolt's clock (no Jolt on the Vita) */
@@ -147,6 +162,12 @@ unsigned int physics_jolt_clock_us(void)
 int mpbots_machine_is_bot(long machine_index)
 {
 	(void)machine_index;
+	return 0;
+}
+
+int mpbots_player_is_bot(long player_index)
+{
+	(void)player_index;
 	return 0;
 }
 #endif
@@ -204,6 +225,16 @@ char const *mcc_cache_status_string(int status)
 	(void)status;
 	return "no MCC maps in this build";
 }
+
+/* (h3_grenades.c's live grenades in a checkpoint's spare room: none kept, a restored game has none in the air) */
+void *mcc_checkpoint_script_storage(void *image, unsigned long used, unsigned long capacity, unsigned long bytes)
+{
+	(void)image;
+	(void)used;
+	(void)capacity;
+	(void)bytes;
+	return NULL;
+}
 #endif
 
 struct tag_schema_layout;
@@ -249,36 +280,11 @@ int opus_decode(void *decoder, const unsigned char *data, int length, short *pcm
 	return -1;
 }
 
-/* ---------- the Halo 3 units' parts that are the desktop's alone
-(h3_gameplay.c, h3_spec_vehicles.c, h3_hud.c: built to nothing on the Vita) */
+/* ---------- the Halo 3 units' parts that are the desktop's alone */
 
-struct damage_data;
-
-void h3_gameplay_camo_ding(long unit_index, int kind)
-{
-	(void)unit_index;
-	(void)kind;
-}
-
-short h3_gameplay_reload_ticks(long weapon_index, short magazine_index, short ticks)
-{
-	(void)weapon_index;
-	(void)magazine_index;
-	return ticks;
-}
-
-void h3_gameplay_reload_update(long weapon_index, short magazine_index)
-{
-	(void)weapon_index;
-	(void)magazine_index;
-}
-
-boolean h3_spec_turret_rider_hit(struct damage_data *damage, long vehicle_index)
-{
-	(void)damage;
-	(void)vehicle_index;
-	return FALSE;
-}
+/* (h3_menu.c's: the desktop renderer's blur behind Halo 3's pause screen's panels; none here, the panels are drawn
+without it) */
+void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
 
 #ifdef HALO_VITA_NO_H3_HUD
 /* (h3_hud.c is the game's own on the Vita unless the build says otherwise) */
@@ -286,6 +292,12 @@ boolean h3_hud1_weapon_has_scope(long weapon_index)
 {
 	(void)weapon_index;
 	return FALSE;
+}
+
+/* (the scoreboard panel draws at the HUD's fade as it is) */
+float h3_hud_fade_set(float fade)
+{
+	return fade;
 }
 #endif
 

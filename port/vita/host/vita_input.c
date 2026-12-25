@@ -184,6 +184,47 @@ static float pad_script_gyro[3];
 /* the other players' pads, as the script has them */
 static struct vita_host_pad pad_script_players[4];
 
+/* (debug) the Halo 2/3 probes' held pad ("gp hold", "@aim pad": test_input_hold_pad in vita_halo2.c): the
+sticks (-1 to 1, up positive) and the buttons held for that many reads of the first player's pad - buttons 1 the
+right trigger, 2 the left, 8 A (cross), 16 B (circle), 64 Y (triangle), 128 X (square), 1024 Back (select); the
+sticks' clicks and the white and black buttons have no Vita button of their own and are not pressed */
+struct vita_test_pad_hold vita_test_pad_hold;
+
+static unsigned char test_hold_stick(float value, int up_positive)
+{
+	int byte = (int)(128.0f + (up_positive ? -value : value) * 127.0f);
+
+	return (unsigned char)(byte < 0 ? 0 : byte > 255 ? 255 : byte);
+}
+
+static void test_hold_apply(struct vita_host_pad *pad)
+{
+	static const struct
+	{
+		int bit;
+		unsigned int buttons;
+	} map[] = {
+		{ 1, SCE_CTRL_RTRIGGER }, { 2, SCE_CTRL_LTRIGGER }, { 8, SCE_CTRL_CROSS }, { 16, SCE_CTRL_CIRCLE },
+		{ 64, SCE_CTRL_TRIANGLE }, { 128, SCE_CTRL_SQUARE }, { 1024, SCE_CTRL_SELECT },
+	};
+	int index;
+
+	if (vita_test_pad_hold.reads <= 0)
+		return;
+	vita_test_pad_hold.reads--;
+	for (index = 0; index < (int)(sizeof(map) / sizeof(map[0])); index++)
+		if (vita_test_pad_hold.buttons & map[index].bit)
+			pad->buttons |= map[index].buttons;
+	if (vita_test_pad_hold.sticks[0] != 0.0f)
+		pad->lx = test_hold_stick(vita_test_pad_hold.sticks[0], 0);
+	if (vita_test_pad_hold.sticks[1] != 0.0f)
+		pad->ly = test_hold_stick(vita_test_pad_hold.sticks[1], 1);
+	if (vita_test_pad_hold.sticks[2] != 0.0f)
+		pad->rx = test_hold_stick(vita_test_pad_hold.sticks[2], 0);
+	if (vita_test_pad_hold.sticks[3] != 0.0f)
+		pad->ry = test_hold_stick(vita_test_pad_hold.sticks[3], 1);
+}
+
 static void pad_script_apply(struct vita_host_pad *pad, unsigned long long now)
 {
 	int player;
@@ -714,6 +755,7 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 
 	pad_script_poll(now);
 	pad_script_apply(pad, now);
+	test_hold_apply(pad);
 	pad->touch = touch_read(now, &touches_started);
 	gyro_read(now, pad->gyro);
 	/* (a finger coming down is input too; one left resting on the rear

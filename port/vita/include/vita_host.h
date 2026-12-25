@@ -202,6 +202,14 @@ struct vita_host_pad
 };
 
 void vita_host_pad_read(struct vita_host_pad *pad);
+/* (debug) a pad hold the tests ask for (vita_input.c): sticks -1..1, the probes' button bits, reads left */
+struct vita_test_pad_hold
+{
+	float sticks[4];
+	int buttons;
+	int reads;
+};
+extern struct vita_test_pad_hold vita_test_pad_hold;
 /* a paired controller with a player of its own (input.paired_controllers
 "own", for split screen): player 1 to 3, the second to the fourth, as the
 last vita_host_pad_read found it; 0 if that player has none */

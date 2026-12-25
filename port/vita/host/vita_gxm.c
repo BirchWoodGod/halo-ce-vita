@@ -1058,12 +1058,30 @@ extern unsigned int _newlib_heap_size_user;
 #define SHADER_HEAP_DEFAULT_MB 10
 #define SHADER_HEAP_C_RESERVE (8u * 1024 * 1024)
 #define SHADER_HEAP_HEADER 8
+#define SHADER_HEAP_POOLS 16
+
+/* A device build of the Halo 2/3 modes (HALO_VITA_SMALL_BUFFERS) grows the heap
+as the compiler asks, a block of user RAM of 1 MB or more at a time
+(HALO_SHADER_HEAP_STEP_MB), up to HALO_SHADER_HEAP_MB in all, rather than
+taking all 10 MB at the first compile: a level that compiles one new program
+in play has 20 MB of user RAM to spare on a Vita, and the compiler kept 1.5 MB
+after its first compile and 7 MB at most after 50 (an allocation of 6 MB at
+once gets a block of its own). Other builds take the whole heap at once, as
+before (a step of 0). */
+#if defined(HALO_VITA_SMALL_BUFFERS)
+#define SHADER_HEAP_DEFAULT_STEP_MB 1
+#else
+#define SHADER_HEAP_DEFAULT_STEP_MB 0
+#endif
 
 static struct
 {
-	SceUID block;
-	unsigned char *base;
-	unsigned long size;
+	/* the blocks the heap is made of; size = their sum, most = its limit, step = a new block's least size */
+	SceUID blocks[SHADER_HEAP_POOLS];
+	unsigned char *bases[SHADER_HEAP_POOLS];
+	unsigned long sizes[SHADER_HEAP_POOLS];
+	int block_count;
+	unsigned long size, most, step;
 	tlsf_t heap;
 	/* bytes given out (with their headers) now and at most */
 	unsigned long in_use, peak;
@@ -1072,12 +1090,52 @@ static struct
 	unsigned long compiles, exhausted, borrowed;
 	/* an allocation the heap refused since the last compile began */
 	volatile int refused;
-} shader_heap = { -1 };
+} shader_heap;
 
 static int shader_heap_owns(const void *pointer)
 {
-	return shader_heap.heap && (const unsigned char *)pointer >= shader_heap.base &&
-		(const unsigned char *)pointer < shader_heap.base + shader_heap.size;
+	int index;
+
+	if (!shader_heap.heap)
+		return 0;
+	for (index = 0; index < shader_heap.block_count; index++)
+		if ((const unsigned char *)pointer >= shader_heap.bases[index] &&
+			(const unsigned char *)pointer < shader_heap.bases[index] + shader_heap.sizes[index])
+		{
+			return 1;
+		}
+	return 0;
+}
+
+/* a block of user RAM of at least bytes (whole megabytes) added to the heap (the first one made it), if the limit
+allows; 0 if not */
+static int shader_heap_grow(unsigned long bytes)
+{
+	unsigned long size = (bytes + 0xFFFFFUL) & ~0xFFFFFUL;
+	void *base = NULL;
+	SceUID block;
+
+	if (size < shader_heap.step)
+		size = shader_heap.step;
+	if (shader_heap.size + size > shader_heap.most)
+		size = shader_heap.most - shader_heap.size;
+	if (size < bytes || shader_heap.block_count >= SHADER_HEAP_POOLS)
+		return 0;
+	block = sceKernelAllocMemBlock("shader compiler heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
+	if (block < 0)
+		return 0;
+	if (sceKernelGetMemBlockBase(block, &base) < 0 || !base ||
+		!(shader_heap.heap ? (void *)tlsf_add_pool(shader_heap.heap, base, size) :
+			(void *)(shader_heap.heap = tlsf_create_with_pool(base, size))))
+	{
+		sceKernelFreeMemBlock(block);
+		return 0;
+	}
+	shader_heap.blocks[shader_heap.block_count] = block;
+	shader_heap.bases[shader_heap.block_count] = base;
+	shader_heap.sizes[shader_heap.block_count++] = size;
+	shader_heap.size += size;
+	return 1;
 }
 
 static void *shader_heap_malloc(unsigned int size)
@@ -1087,6 +1145,12 @@ static void *shader_heap_malloc(unsigned int size)
 	if (!shader_heap.heap)
 		return malloc(size);
 	block = size <= 0x7fffffffU - SHADER_HEAP_HEADER ? tlsf_malloc(shader_heap.heap, size + SHADER_HEAP_HEADER) : NULL;
+	/* (a heap that grows: a block more, with room for this one and the pool's own words) */
+	if (!block && size <= 0x7fffffffU - SHADER_HEAP_HEADER - 4096 &&
+		shader_heap_grow(size + SHADER_HEAP_HEADER + tlsf_pool_overhead() + tlsf_alloc_overhead() + 64))
+	{
+		block = tlsf_malloc(shader_heap.heap, size + SHADER_HEAP_HEADER);
+	}
 	if (!block)
 	{
 		/* (the C heap's, while it keeps its reserve) */
@@ -1126,31 +1190,26 @@ static void shader_heap_free(void *pointer)
 	tlsf_free(shader_heap.heap, block);
 }
 
-/* the heap's block, if there is none yet */
+/* the heap's (first) block, if there is none yet */
 static void shader_heap_make(void)
 {
-	const char *setting = getenv("HALO_SHADER_HEAP_MB");
+	const char *setting = getenv("HALO_SHADER_HEAP_MB"), *step = getenv("HALO_SHADER_HEAP_STEP_MB");
 	long megabytes = setting ? atol(setting) : SHADER_HEAP_DEFAULT_MB;
-	void *base = NULL;
+	long step_megabytes = step ? atol(step) : SHADER_HEAP_DEFAULT_STEP_MB;
 
 	if (shader_heap.heap || megabytes <= 0)
 		return;
-	shader_heap.size = (unsigned long)megabytes * 1024 * 1024;
-	shader_heap.block = sceKernelAllocMemBlock("shader compiler heap", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW,
-		shader_heap.size, NULL);
-	if (shader_heap.block >= 0 && sceKernelGetMemBlockBase(shader_heap.block, &base) >= 0 && base)
-		shader_heap.heap = tlsf_create_with_pool(base, shader_heap.size);
-	if (!shader_heap.heap)
+	shader_heap.most = (unsigned long)megabytes * 1024 * 1024;
+	shader_heap.step = step_megabytes > 0 && step_megabytes < megabytes ? (unsigned long)step_megabytes * 1024 * 1024 :
+		shader_heap.most;
+	if (!shader_heap_grow(shader_heap.step))
 	{
-		log_line("gxm: no room for the shader compiler's %ld MB heap (0x%08x): it compiles in the C heap",
-			megabytes, (unsigned)shader_heap.block);
-		if (shader_heap.block >= 0)
-			sceKernelFreeMemBlock(shader_heap.block);
-		shader_heap.block = -1;
-		shader_heap.size = 0;
+		log_line("gxm: no room for the shader compiler's %lu MB heap: it compiles in the C heap",
+			shader_heap.step >> 20);
+		shader_heap.heap = NULL;
+		shader_heap.size = shader_heap.most = 0;
 		return;
 	}
-	shader_heap.base = base;
 	shader_heap.in_use = shader_heap.peak = 0;
 }
 
@@ -1158,9 +1217,9 @@ static void shader_heap_make(void)
 static void shader_heap_describe(char *text, size_t size)
 {
 	if (shader_heap.heap)
-		snprintf(text, size, "shader compiler heap %lu KB in use (peak %lu KB) of %lu KB after %lu compiles, %lu borrowed from the C heap, %lu found no room",
-			shader_heap.in_use / 1024, shader_heap.peak / 1024, shader_heap.size / 1024, shader_heap.compiles,
-			shader_heap.borrowed, shader_heap.exhausted);
+		snprintf(text, size, "shader compiler heap %lu KB in use (peak %lu) of %lu KB in %d blocks (%lu most), %lu compiles, %lu borrowed, %lu no room",
+			shader_heap.in_use / 1024, shader_heap.peak / 1024, shader_heap.size / 1024, shader_heap.block_count,
+			shader_heap.most / 1024, shader_heap.compiles, shader_heap.borrowed, shader_heap.exhausted);
 	else
 		snprintf(text, size, "shader compiler heap not made");
 }

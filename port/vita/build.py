@@ -711,6 +711,12 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
             defines = ["-DHALO_CONSOLE_TICK_OVERLAP_STACK_SIZE=0x200000UL"
                        if flag.startswith("-DHALO_CONSOLE_TICK_OVERLAP_STACK_SIZE=") else flag for flag in defines]
             defines.append("-DHALO_CONSOLE_H3_MAKE_STACK_BYTES=0x200000")
+            # and the two multi-core workers' 256 KB (1 MB elsewhere; 4 KB deep on
+            # Guardian): chupathingyce mt_pool.c
+            defines.append("-DHALO_CONSOLE_MT_POOL_STACK_BYTES=0x40000")
+            # and the game's own threads at least 256 KB, not 1 MB (three of
+            # them on Guardian, 4 KB deep each): chupathingyce xbox_kernel.c
+            defines.append("-DHALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK=0x40000")
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
@@ -821,6 +827,11 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         f"-idirafter {_quote(port_dir / 'include' / 'posix')}",
     ])
     platform_cflags += profile_flags
+    # a device build of the modes: the render worker's and the texture
+    # decoder's stacks 256 KB (1 MB elsewhere; 12 KB and 4 KB deep on
+    # Guardian): platform/d3d8_gxm.c, platform/vita_textures.c
+    if halo2 and device_window:
+        platform_cflags += " -DHALO_VITA_RENDER_WORKER_STACK_BYTES=0x40000 -DHALO_VITA_DECODER_STACK_BYTES=0x40000"
     platform_cflags += f" '-DVITA_DATA_DIRECTORY=\"{data_directory}\"'"
     https_defines = " ".join(["-DHALO_CONSOLE_HTTPS", *console_https_flags(game)])
     posix_cflags = " ".join(HOST_FLAGS + [

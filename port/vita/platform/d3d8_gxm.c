@@ -47,6 +47,11 @@ recorder's state itself) */
 static void a2_sync(void);
 
 /* (debug: the named display screenshots, below: write_display_screenshot) */
+/* the render worker's stack (a device build of the modes: 256 KB, port/vita/build.py) */
+#ifndef HALO_VITA_RENDER_WORKER_STACK_BYTES
+#define HALO_VITA_RENDER_WORKER_STACK_BYTES (1024 * 1024)
+#endif
+
 static char shot_names[4][64];
 static unsigned long shot_frames[4];
 
@@ -6241,7 +6246,7 @@ static void worker_start(void)
 		waiter_initialize(&worker_waiter, "halo render worker");
 		waiter_initialize(&game_waiter, "halo render game");
 		pthread_attr_init(&attributes);
-		pthread_attr_setstacksize(&attributes, 1024 * 1024);
+		pthread_attr_setstacksize(&attributes, HALO_VITA_RENDER_WORKER_STACK_BYTES);
 		if (pthread_create(&thread, &attributes, render_worker, NULL) != 0)
 		{
 			platform_log("cannot start the render worker: rendering on the game's thread");
@@ -11419,6 +11424,21 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 					}
 				}
 				shot_names[device.frame & 3][0] = 0;
+				/* (debug) HALO_SHOT_REQUESTS=<folder>: a named shot is an empty file of that name made there, and
+				no picture is read back - for an emulator whose display memory the game cannot read (Vita3K: the
+				folder a link to its own screenshot requests, so the shot is its picture of this frame) */
+				if (halo_screenshot_name[0] && getenv("HALO_SHOT_REQUESTS") && *getenv("HALO_SHOT_REQUESTS"))
+				{
+					char path[256];
+					FILE *request;
+
+					snprintf(path, sizeof(path), "%s/%s", getenv("HALO_SHOT_REQUESTS"), halo_screenshot_name);
+					request = fopen(path, "wb");
+					if (request)
+						fclose(request);
+					platform_log("shot asked for: %s (frame %lu)", halo_screenshot_name, (unsigned long)device.frame);
+					halo_screenshot_name[0] = 0;
+				}
 				if (halo_screenshot_name[0])
 				{
 					command->present.screenshot = TRUE;

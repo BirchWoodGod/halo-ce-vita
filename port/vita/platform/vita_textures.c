@@ -2044,6 +2044,8 @@ volatile unsigned long vita_texture_background_builds, vita_texture_background_b
 
 int vita_host_thread_start_priority(const char *name, void (*function)(void *), void *argument, int core,
 	int priority);
+int vita_host_thread_start_stack(const char *name, void (*function)(void *), void *argument, int core, int priority,
+	int stack_size);
 #ifdef HALO_VITA
 int vita_host_fourth_core_join(const char *role, int level);
 #endif
@@ -2148,13 +2150,19 @@ static void decoder_thread(void *unused)
 	}
 }
 
+/* the decoder's stack (a device build of the modes: 256 KB, port/vita/build.py; 4 KB deep on Guardian) */
+#ifndef HALO_VITA_DECODER_STACK_BYTES
+#define HALO_VITA_DECODER_STACK_BYTES (1024 * 1024)
+#endif
+
 static int decoder_start(void)
 {
 	if (!decoder_state)
 	{
 		/* (below the game's threads, which take its core whenever they
 		have work: it decodes in their idle time) */
-		int result = vita_host_thread_start_priority("texture decoder", decoder_thread, NULL, -1, 180);
+		int result = vita_host_thread_start_stack("texture decoder", decoder_thread, NULL, -1, 180,
+			HALO_VITA_DECODER_STACK_BYTES);
 
 		decoder_state = result == 0 ? 1 : -1;
 		platform_log("texture streaming: %s", decoder_state > 0 ?
