@@ -521,6 +521,29 @@ static boolean render_model_parts_cached(
 		console_fast_paths_checked(CONSOLE_FAST_PATHS_MODEL_PARTS, walked_count==list_count &&
 			!csmemcmp(walked, list, list_count * sizeof(walked[0])));
 	}
+#ifdef HALO_HALO2
+	/* port: a part whose shader its object picks (a Halo 2 or 3 weapon's
+	counter and compass, a hologram, an image the object picks) changes from
+	draw to draw, so the kept list's shader is the wrong one for it: such a
+	model is drawn by the walk, which asks h2_weapon_counter_shader for each
+	part (Halo 2 and 3 levels only) */
+	if (HALO2_MODE())
+	{
+		extern long h2_weapon_counter_shader(long, long);
+		short picked;
+
+		for (picked = 0; picked<list_count; picked++)
+		{
+			long shader_index = TAG_BLOCK_GET_ELEMENT(&model->shaders, list[picked].part->shader_index,
+				struct model_shader_reference)->shader.index;
+
+			if (h2_weapon_counter_shader(object_index, shader_index)!=shader_index)
+			{
+				return FALSE;
+			}
+		}
+	}
+#endif
 
 	for (pass = _render_model_pass_solid; pass<=last_pass; pass++)
 	{
