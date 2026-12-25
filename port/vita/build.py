@@ -119,10 +119,12 @@ ABI_FLAGS = [
 # the vertex and index buffers, sounds and decals - what the 128 MB layout
 # leaves them with its 64 MB tag cache. The host's files get
 # HALO_VITA_SMALL_BUFFERS: 16 MB of frame rings and shader patcher in place
-# of 46 (host/vita_gxm.c).
+# of 46 (host/vita_gxm.c). 8 MB more of contiguous memory (104 MB) is for
+# Halo 2's own menus: the caches leave 5.6 MB of the 96, and the lobby's
+# pictures (2 MB each) found no room in it.
 HALO2_DEVICE_WINDOW = {
     "low": "0x7B800000U",
-    "high": "0x86000000U",
+    "high": "0x86800000U",
     "tag_cache": "0x2000000UL",
 }
 # --vita-halo3-device: the same for Halo 3 mode's multiplayer maps. A 40 MB
