@@ -365,11 +365,16 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 	static char const *const looks[H3P_MODELS] = { "model=spartan,armoury=1", "model=elite,armoury=1" };
 	static char const *const names[H3P_MODELS] = { "Spartan", "Elite" };
 #if defined(HALO_VITA)
-	/* (the Vita: the Spartan's base set alone. A device build's tag cache has 4.5 MB to spare on Guardian; the Elite
-	with his own graph and collision model is 5 MB of tags or more, every armour permutation 1.3 MB: with either the
-	level was not made. HALO_H3_PLAYER_ELITE=1, HALO_H3_PLAYER_ARMOURY=1: each made, where a build has the room) */
+	/* (the Vita: both models and every armour permutation where the tag cache is 48 MB or more - a device build's.
+	Guardian's tags and structure BSP are 40604 KB with the Spartan's base set alone, 42848 KB with the Elite (his
+	graph 1717 KB, his collision model and model), 41440 KB with the Spartan's armour, 44096 KB with both. A smaller
+	tag cache - a Halo 2 device build's 32 MB - the Spartan's base set alone. HALO_H3_PLAYER_ELITE,
+	HALO_H3_PLAYER_ARMOURY: 0 not made, 1 made, whatever the tag cache) */
 	static char const *const looks_base[H3P_MODELS] = { "model=spartan", "model=elite" };
-	char const *armoury = getenv("HALO_H3_PLAYER_ARMOURY"), *elite = getenv("HALO_H3_PLAYER_ELITE");
+	char const *armoury_setting = getenv("HALO_H3_PLAYER_ARMOURY"), *elite_setting = getenv("HALO_H3_PLAYER_ELITE");
+	boolean const room = TAG_CACHE_LARGEST_SIZE >= 0x3000000UL;
+	boolean const armoury = armoury_setting ? atoi(armoury_setting) != 0 : room;
+	boolean const elite = elite_setting ? atoi(elite_setting) != 0 : room;
 #endif
 	short model;
 
@@ -401,7 +406,7 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		memo.cache = cache;
 		h2w_model_begin(m);
 #if defined(HALO_VITA)
-		if (model == H3_MODEL_ELITE && !(elite && atoi(elite)))
+		if (model == H3_MODEL_ELITE && !elite)
 			goto next;
 #endif
 		/* (the Elite on his own bones, his graph made on them; where it cannot be, on the kit's as the Spartan) */
@@ -420,7 +425,7 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		if (!h3_model_catalog_read_from(cache, model, catalog))
 			goto next;
 #if defined(HALO_VITA)
-		memo.look = armoury && atoi(armoury) ? looks[model] : looks_base[model];
+		memo.look = armoury ? looks[model] : looks_base[model];
 #else
 		memo.look = looks[model];
 #endif
