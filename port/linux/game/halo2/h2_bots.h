@@ -98,5 +98,8 @@ boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, bo
 	real_vector3d *place, real_vector3d *motion);
 /* a map loaded: nothing seen yet */
 void h2_bots_new_map(void);
+/* the collision flags of a bot's sight test: on a Halo 2 level, `flags`
+without the bit that lets the line through two-sided surfaces */
+unsigned long h2_bots_sight_flags(unsigned long flags);
 
 #endif

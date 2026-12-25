@@ -49,6 +49,12 @@ were written for Halo CE's levels; on these:
   damage than the game's. h2_bots_skill gives each skill its reaction, aim
   and memory here, and h2_bots_target_seen the target as the bot saw it a
   moment ago, which is what it aims by.
+- Sight: the sight test's line passes through two-sided surfaces, which in
+  Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
+  and the thin panels of its walkways, and a shot stops at them: now and then
+  a bot saw, turned to and fired at a player it could not hit, and one a
+  player behind such a panel could not have seen. h2_bots_sight_flags has
+  the line stop where a shot does.
 
 Every function here answers for a Halo 2 level alone (h2_rules_level).
 */
@@ -579,4 +585,13 @@ boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, bo
 	motion->j = sight->velocity.j - target->object.translational_velocity.j;
 	motion->k = sight->velocity.k - target->object.translational_velocity.k;
 	return TRUE;
+}
+
+/* ---------- sight */
+
+unsigned long h2_bots_sight_flags(unsigned long flags)
+{
+	if (!h2_rules_level())
+		return flags;
+	return flags & ~FLAG(_collision_test_ignore_two_sided_surfaces_bit);
 }

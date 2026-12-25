@@ -5338,14 +5338,20 @@ static boolean mpbots_line_of_sight(long unit_index, real_point3d const *eye, re
 	unsigned long long started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0;
 	boolean hit;
 	long vehicle_index = mpbots_unit_vehicle(unit_index);
+	unsigned long flags = _collision_test_for_line_of_sight_flags;
 
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's two-sided surfaces stop a shot and the sight with
+	it, h2_bots.c) */
+	flags = h2_bots_sight_flags(flags);
+#endif
 	vector.i = point->x - eye->x;
 	vector.j = point->y - eye->y;
 	vector.k = point->z - eye->z;
 	/* port: riding, its own vehicle (a Warthog's gun before its gunner's
 	eyes) and the riders in it are no wall: the ray ignores the vehicle, and
 	with it everything riding it (object_test_vector) */
-	hit = collision_test_vector(_collision_test_for_line_of_sight_flags, eye, &vector,
+	hit = collision_test_vector(flags, eye, &vector,
 		vehicle_index != NONE ? vehicle_index : unit_index, &collision);
 	if (started)
 	{
