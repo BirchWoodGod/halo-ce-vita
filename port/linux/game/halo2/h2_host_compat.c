@@ -565,6 +565,12 @@ static unsigned char *h2_heap_chunks[H2_HEAP_CHUNKS_MAXIMUM];
 static size_t h2_heap_chunk_sizes[H2_HEAP_CHUNKS_MAXIMUM];
 static int h2_heap_chunk_count;
 static size_t h2_heap_in_use, h2_heap_peak, h2_heap_large_in_use;
+/* (h2_heap_stage) the most in use since the last stage: the chunks', the blocks outside the window, the scratch */
+static size_t h2_heap_stage_peak, h2_heap_stage_outside_peak, h2_heap_stage_scratch_peak;
+/* (h2_heap_stage) the chunks' blocks under a megabyte - those that cannot go outside the window - in use, and at most;
+the chunks', the outside blocks' and the scratch's bytes together at most */
+static size_t h2_heap_small_in_use, h2_heap_stage_small_peak, h2_heap_small_peak, h2_heap_stage_all_peak, h2_heap_all_peak;
+static void h2_heap_all_note(void);
 
 /* ---------- (HALO_HEAP_LOG=n) who holds the heap's blocks of n KB or more:
 each one's size and the address that asked, listed when the heap first
@@ -789,6 +795,9 @@ static void *h2_heap_outside_take(size_t size)
 		h2_heap_outside[k].size = size;
 		h2_heap_outside[k].uid = uid;
 		h2_heap_outside_in_use += size;
+		if (h2_heap_outside_in_use > h2_heap_stage_outside_peak)
+			h2_heap_stage_outside_peak = h2_heap_outside_in_use;
+		h2_heap_all_note();
 		if (h2_heap_outside_in_use > h2_heap_outside_peak)
 		{
 			h2_heap_outside_peak = h2_heap_outside_in_use;
@@ -871,6 +880,9 @@ static void *h2_heap_scratch_take(size_t size)
 		h2_heap_scratch.blocks++;
 		if (h2_heap_scratch.in_use > h2_heap_scratch.peak)
 			h2_heap_scratch.peak = h2_heap_scratch.in_use;
+		if (h2_heap_scratch.in_use > h2_heap_stage_scratch_peak)
+			h2_heap_stage_scratch_peak = h2_heap_scratch.in_use;
+		h2_heap_all_note();
 	}
 	pthread_mutex_unlock(&h2_heap_lock);
 	return pointer;
@@ -895,6 +907,63 @@ static void h2_heap_scratch_give(void *pointer)
 	}
 }
 #endif
+
+/* (the lock held) the chunks', the outside blocks' and the scratch's bytes in use together: their most noted */
+static void h2_heap_all_note(void)
+{
+	size_t all = h2_heap_in_use + h2_heap_large_in_use;
+
+#ifdef HALO_VITA
+	all += h2_heap_outside_in_use + h2_heap_scratch.in_use;
+#endif
+	if (all > h2_heap_stage_all_peak)
+		h2_heap_stage_all_peak = all;
+	if (all > h2_heap_all_peak)
+		h2_heap_all_peak = all;
+}
+
+/* (debug, HALO_HEAP_STAGES=1) a make's stage reached: the chunks' bytes in
+use now and at most since the last stage, and the same of the blocks outside
+the window and of the scratch - where in a make its most falls */
+void h2_heap_stage(char const *what)
+{
+	static int on = -1;
+	size_t peak, outside_peak = 0, scratch_peak = 0, outside = 0, scratch = 0, in_use, small, small_peak, all_peak, small_most, all_most;
+
+	if (on < 0)
+		on = getenv("HALO_HEAP_STAGES") && atoi(getenv("HALO_HEAP_STAGES")) != 0;
+	if (!on)
+		return;
+	pthread_mutex_lock(&h2_heap_lock);
+	in_use = h2_heap_in_use + h2_heap_large_in_use;
+	peak = h2_heap_stage_peak;
+	h2_heap_stage_peak = in_use;
+#ifdef HALO_VITA
+	outside = h2_heap_outside_in_use;
+	scratch = h2_heap_scratch.in_use;
+	outside_peak = h2_heap_stage_outside_peak;
+	scratch_peak = h2_heap_stage_scratch_peak;
+	h2_heap_stage_outside_peak = outside;
+	h2_heap_stage_scratch_peak = scratch;
+#endif
+	small = h2_heap_small_in_use;
+	small_peak = h2_heap_stage_small_peak;
+	h2_heap_stage_small_peak = small;
+	all_peak = h2_heap_stage_all_peak;
+	h2_heap_stage_all_peak = in_use + outside + scratch;
+	small_most = h2_heap_small_peak;
+	all_most = h2_heap_all_peak;
+	pthread_mutex_unlock(&h2_heap_lock);
+	platform_log("halo2: heap stage %s: the chunks %lu KB in use, %lu KB at most since the last stage; outside the window "
+		"%lu KB (%lu KB at most), scratch %lu KB (%lu KB at most); the chunks' blocks under 1 MB %lu KB (%lu KB at most, "
+		"%lu KB ever); all three %lu KB at most (%lu KB ever)", what, (unsigned long)(in_use >> 10), (unsigned long)(peak >> 10),
+		(unsigned long)(outside >> 10), (unsigned long)(outside_peak >> 10), (unsigned long)(scratch >> 10),
+		(unsigned long)(scratch_peak >> 10), (unsigned long)(small >> 10), (unsigned long)(small_peak >> 10),
+		(unsigned long)(small_most >> 10), (unsigned long)(all_peak >> 10), (unsigned long)(all_most >> 10));
+	/* (HALO_HEAP_CENSUS_STAGE=text, with HALO_HEAP_LOG: the census at the stages whose names hold it) */
+	if (getenv("HALO_HEAP_CENSUS_STAGE") && strstr(what, getenv("HALO_HEAP_CENSUS_STAGE")))
+		h2_heap_census(what);
+}
 
 static int h2_heap_in_window(void const *pointer)
 {
@@ -995,7 +1064,17 @@ static void *h2_heap_take_from(size_t alignment, size_t size, int chunks_only)
 	}
 	while ((!h2_heap_chunk_count || (grows && size <= H2_HEAP_LARGEST_IN_CHUNK)) && h2_heap_grow());
 	if (pointer)
+	{
 		h2_heap_in_use += tlsf_block_size(pointer);
+		if (tlsf_block_size(pointer) < (1 << 20))
+		{
+			h2_heap_small_in_use += tlsf_block_size(pointer);
+			if (h2_heap_small_in_use > h2_heap_stage_small_peak)
+				h2_heap_stage_small_peak = h2_heap_small_in_use;
+			if (h2_heap_small_in_use > h2_heap_small_peak)
+				h2_heap_small_peak = h2_heap_small_in_use;
+		}
+	}
 	else if (chunks_only)
 	{
 		pthread_mutex_unlock(&h2_heap_lock);
@@ -1005,6 +1084,9 @@ static void *h2_heap_take_from(size_t alignment, size_t size, int chunks_only)
 		h2_heap_large_in_use += xbox_heap_capacity(pointer);
 	if (h2_heap_in_use + h2_heap_large_in_use > h2_heap_peak)
 		h2_heap_peak = h2_heap_in_use + h2_heap_large_in_use;
+	if (h2_heap_in_use + h2_heap_large_in_use > h2_heap_stage_peak)
+		h2_heap_stage_peak = h2_heap_in_use + h2_heap_large_in_use;
+	h2_heap_all_note();
 	if (!pointer)
 	{
 		static int told;
@@ -1187,6 +1269,8 @@ void h2_heap_free(void *pointer)
 	if (kind == 1)
 	{
 		h2_heap_in_use -= had;
+		if (had < (1 << 20))
+			h2_heap_small_in_use -= had;
 		tlsf_free(h2_heap_tlsf, pointer);
 	}
 	else if (kind == 2)

@@ -134,6 +134,9 @@ struct navf
 	struct navf_edge *edges;
 	long edge_count, edge_capacity;
 	long *edge_first;
+	/* (navf_compact) each finished face's plane - its poly's normal and distance - once the working sets
+	are let go; NULL: read from the polys */
+	float *face_planes;
 	/* counts for the log */
 	long object_faces, level_faces, closed_faces, cuts, cut_away, welded, split_edges, halved, shared_edges, open_edges;
 	long parts, small_parts, small_faces, wall_cuts, blocked_edges, tips, damaged;
@@ -162,7 +165,53 @@ H3_ALIGN static void navf_free(struct navf *m)
 	free(m->faces);
 	free(m->edges);
 	free(m->edge_first);
+	free(m->face_planes);
 	memset(m, 0, sizeof(*m));
+}
+
+/* (h3vita) a finished mesh's working sets - the polys and walls it was cut
+from and the cells and buckets that found them, 25 MB on Guardian - let go:
+its writing (navf_write) wants only the vertices, the faces, the edges and
+each face's plane, which is kept here. Nothing let go if there is no memory
+for the planes. HALO_H3_NAV_COMPACT=0: all held to the BSP's writing */
+H3_ALIGN static void navf_compact(struct navf *m)
+{
+	float *planes;
+	long i;
+
+	if (getenv("HALO_H3_NAV_COMPACT") && !atoi(getenv("HALO_H3_NAV_COMPACT")))
+		return;
+	if (m->face_planes || !m->polys || !(planes = malloc((size_t)(m->face_count + 1) * 4 * sizeof(float))))
+		return;
+	for (i = 0; i < m->face_count; i++)
+	{
+		struct navf_poly const *poly = &m->polys[m->faces[i].poly];
+
+		memcpy(planes + 4 * i, poly->n, sizeof(poly->n));
+		planes[4 * i + 3] = poly->d;
+	}
+	m->face_planes = planes;
+	free(m->polys);
+	free(m->cell_first);
+	free(m->entry_poly);
+	free(m->entry_next);
+	free(m->walls);
+	free(m->wall_cell_first);
+	free(m->wall_entry_wall);
+	free(m->wall_entry_next);
+	free(m->vertex_next);
+	free(m->vertex_first);
+	free(m->edge_first);
+	m->polys = NULL;
+	m->count = m->capacity = 0;
+	m->cell_first = m->entry_poly = m->entry_next = NULL;
+	m->entry_count = m->entry_capacity = 0;
+	m->walls = NULL;
+	m->wall_count = m->wall_capacity = 0;
+	m->wall_cell_first = m->wall_entry_wall = m->wall_entry_next = NULL;
+	m->wall_entry_count = m->wall_entry_capacity = 0;
+	m->vertex_next = m->vertex_first = NULL;
+	m->edge_first = NULL;
 }
 
 H3_ALIGN static unsigned long navf_bucket(long ix, long iy)

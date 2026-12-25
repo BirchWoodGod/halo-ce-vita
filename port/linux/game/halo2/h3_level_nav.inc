@@ -420,6 +420,8 @@ H3_ALIGN static void navf_prepare(struct build *build, struct collision_bsp cons
 		navf_level_made ? "" : m->object_faces ? ": NOT added (no room in the level's collision, or no memory)" : ": none to add");
 	if (!navf_level_made)
 		navf_forget();
+	else
+		navf_compact(m);
 }
 
 /* (bsp_write, after the level's collision_convert) the mesh written into the room left: the planes, the
@@ -489,13 +491,14 @@ H3_ALIGN static void navf_write(struct region *r, unsigned long field)
 	for (i = 0; i < m->face_count; i++)
 	{
 		struct navf_face const *face = &m->faces[i];
-		struct navf_poly const *poly = &m->polys[face->poly];
+		float const *n = m->face_planes ? m->face_planes + 4 * i : m->polys[face->poly].n;
+		float d = m->face_planes ? m->face_planes[4 * i + 3] : m->polys[face->poly].d;
 		unsigned char *o = region_at(r, planes + 16 * (unsigned long)(plane0 + i));
 
-		writef(o, poly->n[0]);
-		writef(o + 4, poly->n[1]);
-		writef(o + 8, poly->n[2]);
-		writef(o + 12, poly->d);
+		writef(o, n[0]);
+		writef(o + 4, n[1]);
+		writef(o + 8, n[2]);
+		writef(o + 12, d);
 		o = region_at(r, surfaces + 12 * (unsigned long)(surface0 + 2 + i));
 		write32(o, (unsigned long)(plane0 + i));
 		write32(o + 4, (unsigned long)(edge0 + face->e[0]));
@@ -507,13 +510,14 @@ H3_ALIGN static void navf_write(struct region *r, unsigned long field)
 	on its back, so every edge has a surface on each side as a level's has */
 	{
 		struct navf_face const *face = &m->faces[0];
-		struct navf_poly const *poly = &m->polys[face->poly];
+		float const *n = m->face_planes ? m->face_planes : m->polys[face->poly].n;
+		float d = m->face_planes ? m->face_planes[3] : m->polys[face->poly].d;
 		unsigned char *o = region_at(r, planes + 16 * (unsigned long)far_plane);
 
-		writef(o, poly->n[0]);
-		writef(o + 4, poly->n[1]);
-		writef(o + 8, poly->n[2]);
-		writef(o + 12, poly->d);
+		writef(o, n[0]);
+		writef(o + 4, n[1]);
+		writef(o + 8, n[2]);
+		writef(o + 12, d);
 		for (k = 0; k < 3; k++)
 		{
 			o = region_at(r, vertices + 16 * (unsigned long)(far_vertex + k));

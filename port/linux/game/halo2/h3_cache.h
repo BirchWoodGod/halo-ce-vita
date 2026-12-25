@@ -271,6 +271,15 @@ boolean h3_cache_pages_read(
 	char *why,
 	long why_size,
 	struct h3_cache_read_control const *control);
+/* the same, each request's buffer the make's scratch (h2_heap_scratch_malloc:
+outside the window on a console whose Xbox addresses are a window of its
+memory) - for bytes the make reads and lets go and the game never points at */
+boolean h3_cache_pages_read_scratch(
+	struct h3_cache *cache,
+	struct h3_page_request *requests,
+	long count,
+	char *why,
+	long why_size);
 
 /* (the point of use: the cache file thread's, after the make) size bytes at
 offset of a page's uncompressed data into out. A raw deflate page is begun
