@@ -127,6 +127,13 @@ first page of a block also records the block length. As many as the largest
 window has (platform.h); CONTIGUOUS_PAGE_COUNT is this one's */
 static DWORD page_protection[PLATFORM_CONTIGUOUS_MAXIMUM / PAGE_SIZE_BYTES];
 static unsigned long block_page_count[PLATFORM_CONTIGUOUS_MAXIMUM / PAGE_SIZE_BYTES];
+#if defined(HALO_VITA_CONSOLE)
+/* (the Vita's contiguous room, for its memory reports: the lowest page a
+block placed top-down has ever taken - what a larger tag cache and the game
+state above it may grow into -, the pages in use and the most in use) */
+static unsigned long contiguous_lowest_any = (unsigned long)-1;
+static unsigned long contiguous_pages_in_use, contiguous_pages_most;
+#endif
 static BOOL arena_reserved = FALSE;
 static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
 #ifdef HALO_CUSTOM_EDITION
@@ -696,6 +703,24 @@ void *platform_contiguous_alloc(unsigned long size, unsigned long alignment,
 	for (page = first; page < first + count; page++)
 		page_protection[page] = protect;
 	block_page_count[first] = count;
+#if defined(HALO_VITA_CONSOLE)
+	{
+		/* (HALO_CONTIGUOUS_LOG=1: each block of 256 KB or more) */
+		static int log_on = -1;
+
+		if (log_on < 0)
+			log_on = getenv("HALO_CONTIGUOUS_LOG") && atoi(getenv("HALO_CONTIGUOUS_LOG"));
+		if (log_on && count * PAGE_SIZE_BYTES >= 0x40000)
+			platform_log("contiguous: %lu KB at 0x%08lx (%s)", count * (PAGE_SIZE_BYTES / 1024),
+				(unsigned long)PLATFORM_CONTIGUOUS_BASE + first * PAGE_SIZE_BYTES,
+				physical_address == PLATFORM_ANY_PHYSICAL_ADDRESS ? "top-down" : "placed");
+	}
+	if (physical_address == PLATFORM_ANY_PHYSICAL_ADDRESS && first < contiguous_lowest_any)
+		contiguous_lowest_any = first;
+	contiguous_pages_in_use += count;
+	if (contiguous_pages_in_use > contiguous_pages_most)
+		contiguous_pages_most = contiguous_pages_in_use;
+#endif
 #ifdef HALO_64BIT
 	if (protection_to_host(protect) != (PROT_READ | PROT_WRITE))
 		reprotect_host_pages(address, count * PAGE_SIZE_BYTES);
@@ -724,6 +749,20 @@ unsigned long platform_contiguous_block_size(const void *address)
 }
 #endif
 
+#if defined(HALO_VITA_CONSOLE)
+/* the contiguous room's figures in KB: in use, the most in use, and the
+Xbox address of the lowest block placed top-down (the window's top if none) */
+void platform_contiguous_report(unsigned long *in_use_kb, unsigned long *most_kb, unsigned long *lowest_any)
+{
+	pthread_mutex_lock(&arena_lock);
+	*in_use_kb = contiguous_pages_in_use * (PAGE_SIZE_BYTES / 1024);
+	*most_kb = contiguous_pages_most * (PAGE_SIZE_BYTES / 1024);
+	*lowest_any = (unsigned long)PLATFORM_CONTIGUOUS_BASE + (contiguous_lowest_any == (unsigned long)-1 ?
+		CONTIGUOUS_PAGE_COUNT : contiguous_lowest_any) * PAGE_SIZE_BYTES;
+	pthread_mutex_unlock(&arena_lock);
+}
+#endif
+
 void platform_contiguous_free(void *address)
 {
 	unsigned long first, count, page;
@@ -747,6 +786,9 @@ void platform_contiguous_free(void *address)
 		for (page = first; page < first + count; page++)
 			page_protection[page] = 0;
 		block_page_count[first] = 0;
+#if defined(HALO_VITA_CONSOLE)
+		contiguous_pages_in_use -= count;
+#endif
 #ifdef HALO_64BIT
 		reprotect_host_pages(address, count * PAGE_SIZE_BYTES);
 	}
