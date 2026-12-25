@@ -509,6 +509,16 @@ H2_ALIGN static void h3fx_sprite_place(struct h2fx_sprite *sp, unsigned long w, 
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
+/* (the level's pixel pack) what h3fx_sheet_for's bake leaves beside the
+sheet's bytes: a memo's aux */
+struct h3fx_sheet_memo
+{
+	unsigned long image_w, image_h;
+	unsigned long strip_first, strip_rows, strip_side;
+	unsigned long rows_known;
+	float rows[16][3];
+};
+
 /* an RGBA image's texel at (u, v), 0..1 */
 H2_ALIGN static unsigned char const *h3fx_texel(unsigned char const *rgba, unsigned long w, unsigned long h, float u, float v)
 {
@@ -564,6 +574,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	float rects[64][4];
 	long rect_count;
 	unsigned long image_w, image_h;
+	int memo_mode = 0;
+	boolean memo_taken = FALSE;
+	unsigned char memo_key[H3_PIXEL_MEMO_KEY_SIZE];
+	unsigned long memo_offset = 0;
 
 	if (base == NONE)
 		return NONE;
@@ -591,7 +605,97 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		h3fx_sheet_refused(base);
 		return NONE;
 	}
+	/* (a billboard alpha map spans each sprite - the sprite's own 0..1 -,
+	not the sheet: the base map's sprites' rectangles) */
+	rect_count = 0;
+	memset(rects, 0, sizeof(rects));
+	if (albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA)
+	{
+		long sequence_count = h3fxt_sequence_count(cache, base);
+
+		for (i = 0; i < sequence_count; i++)
+		{
+			struct h3fxt_sprite sprites[256];
+			long sprite_count = h3fxt_sprites(cache, base, i, 0, sprites, (long)NUMBEROF(sprites)), k;
+
+			for (k = 0; k < sprite_count && rect_count < (long)NUMBEROF(rects); k++)
+			{
+				memcpy(rects[rect_count], sprites[k].bounds, sizeof(rects[0]));
+				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
+					rect_count++;
+			}
+		}
+	}
 	tags[0] = base, tags[1] = palette, tags[2] = alpha;
+	/* (the level's pixel pack, h3_level.h: the sheet as baked is a function
+	of its maps' bytes and of what is hashed here - where a pack is read and
+	has the key, the maps are not read and nothing is baked: the bitmap's
+	bytes are the pack's, and what the bake found on the way - the sizes, the
+	strip, the palette's rows - is the memo's) */
+	memo_mode = h3_level_pixel_memo_mode();
+	if (memo_mode)
+	{
+		struct h3fxt_hash hash[2];
+		struct
+		{
+			unsigned char identity[3][H3_PIXEL_MEMO_KEY_SIZE];
+			long knobs[16];
+			float values[8];
+			float rects[64][4];
+		} material;
+		int half;
+
+		memset(&material, 0, sizeof(material));
+		for (i = 0; i < 3 && memo_mode; i++)
+		{
+			material.knobs[12 + i] = tags[i] != NONE;
+			if (tags[i] != NONE && !h3_bitmap_identity(cache, tags[i], material.identity[i]))
+				memo_mode = 0;
+		}
+		material.knobs[0] = albedo, material.knobs[1] = blend, material.knobs[2] = h3fx_sheet_light;
+		material.knobs[3] = h3fx_sheet_placed, material.knobs[4] = h3fx_sheet_upright, material.knobs[5] = h3fx.sheet_side;
+		material.knobs[6] = h3fx_float_add, material.knobs[7] = h3fx_linear, material.knobs[8] = h3fx_knob("HALO_H3_FX_MAP_CURVE");
+		material.knobs[9] = rect_count, material.knobs[10] = palettized, material.knobs[11] = alpha_mapped;
+		material.values[0] = palette_v, material.values[1] = strip, material.values[2] = h3fx_black_cut;
+		material.values[3] = h3fx_sheet_gain[0], material.values[4] = h3fx_sheet_gain[1], material.values[5] = h3fx_sheet_gain[2];
+		memcpy(material.rects, rects, sizeof(rects));
+		/* (the key: the same bytes hashed from two starts) */
+		for (half = 0; half < 2; half++)
+		{
+			h3fxt_hash_begin(&hash[half]);
+			h3fxt_hash_string(&hash[half], half ? "effect sheet 1, the second half" : "effect sheet 1");
+			h3fxt_hash_bytes(&hash[half], &material, sizeof(material));
+			memcpy(memo_key + 8 * half, &hash[half].value, 8);
+		}
+	}
+	if (memo_mode == 1)
+	{
+		struct h3_pixel_memo memo;
+		struct h3fx_sheet_memo aux;
+
+		if (h3_level_pixel_memo_take(memo_key, &memo) && memo.aux_size == sizeof(aux))
+		{
+			memcpy(&aux, memo.aux, sizeof(aux));
+			w = memo.width, h = memo.height;
+			image_w = aux.image_w, image_h = aux.image_h;
+			if (strip > 0.0f)
+			{
+				h3fx_strip_first = aux.strip_first;
+				h3fx_strip_rows = aux.strip_rows;
+				h3fx_strip_side = aux.strip_side;
+			}
+			h3fx.keys[h2fx.sheet_count].rows_known = aux.rows_known != 0;
+			if (aux.rows_known)
+				memcpy(h3fx.keys[h2fx.sheet_count].rows, aux.rows, sizeof(aux.rows));
+			format = memo.format;
+			mipmaps = memo.mipmaps;
+			encoded = NULL;
+			encoded_size = memo.size;
+			memo_offset = memo.pack_offset;
+			memo_taken = TRUE;
+			goto sheet_bitmap;
+		}
+	}
 	h3_bitmaps_two_channel = albedo == H3FX_ALBEDO_DISTORTION;
 	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
 	h3_bitmaps_two_channel = FALSE;
@@ -654,26 +758,6 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			h3_bitmap_free(pixels[0]);
 			pixels[0] = grown;
 			w = nw, h = nh;
-		}
-	}
-	/* (a billboard alpha map spans each sprite - the sprite's own 0..1 -,
-	not the sheet: the base map's sprites' rectangles) */
-	rect_count = 0;
-	if (albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA)
-	{
-		long sequence_count = h3fxt_sequence_count(cache, base);
-
-		for (i = 0; i < sequence_count; i++)
-		{
-			struct h3fxt_sprite sprites[256];
-			long sprite_count = h3fxt_sprites(cache, base, i, 0, sprites, (long)NUMBEROF(sprites)), k;
-
-			for (k = 0; k < sprite_count && rect_count < (long)NUMBEROF(rects); k++)
-			{
-				memcpy(rects[rect_count], sprites[k].bounds, sizeof(rects[0]));
-				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
-					rect_count++;
-			}
 		}
 	}
 	/* (a map of light itself, not of its root: its colours made roots, as the rest of the sheet takes them) */
@@ -930,10 +1014,44 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		return NONE;
 	}
 	h3_bitmap_free(out);
+sheet_bitmap:
 	snprintf(path, sizeof(path), "h3\\fx\\%s %ld", tag_short_name(h3_cache_tag_name(cache, base)), h2fx.sheet_count);
 	made = bitmap_made(build, path, (unsigned short)w, (unsigned short)h, format, mipmaps, 0, encoded, encoded_size);
 	if (made == NONE)
 		return NONE;
+	if (memo_taken)
+	{
+		/* (no pixels: the pack's bytes - h3_sandbox_pixels_flush makes them its range of the level's file) */
+		build->bitmaps[made].memo = BITMAP_MEMO_TAKEN;
+		memcpy(build->bitmaps[made].memo_key, memo_key, sizeof(memo_key));
+		build->bitmaps[made].memo_pack_offset = memo_offset;
+	}
+	else if (memo_mode == 2)
+	{
+		struct h3_pixel_memo memo;
+		struct h3fx_sheet_memo aux;
+
+		memset(&memo, 0, sizeof(memo));
+		memset(&aux, 0, sizeof(aux));
+		aux.image_w = image_w, aux.image_h = image_h;
+		if (strip > 0.0f)
+		{
+			aux.strip_first = h3fx_strip_first;
+			aux.strip_rows = h3fx_strip_rows;
+			aux.strip_side = h3fx_strip_side;
+		}
+		aux.rows_known = h3fx.keys[h2fx.sheet_count].rows_known;
+		if (aux.rows_known)
+			memcpy(aux.rows, h3fx.keys[h2fx.sheet_count].rows, sizeof(aux.rows));
+		memo.width = (unsigned short)w, memo.height = (unsigned short)h;
+		memo.format = format, memo.mipmaps = mipmaps;
+		memo.size = encoded_size;
+		memo.aux_size = sizeof(aux);
+		memcpy(memo.aux, &aux, sizeof(aux));
+		h3_level_pixel_memo_note(memo_key, &memo, encoded);
+		build->bitmaps[made].memo = BITMAP_MEMO_NOTED;
+		memcpy(build->bitmaps[made].memo_key, memo_key, sizeof(memo_key));
+	}
 	s = &h2fx.sheets[h2fx.sheet_count];
 	memset(s, 0, sizeof(*s));
 	s->h2_tag = NONE;
@@ -6246,6 +6364,21 @@ H2_ALIGN static void h3fx_fingerprint(struct build *build, long first_bitmap)
 		h3fxt_hash_long(&piece, (long)build->bitmaps[i].pixels_size);
 		if (build->bitmaps[i].pixels)
 			h3fxt_hash_bytes(&piece, build->bitmaps[i].pixels, build->bitmaps[i].pixels_size);
+		else if (build->bitmaps[i].memo == BITMAP_MEMO_TAKEN && build->bitmaps[i].pixels_size)
+		{
+			/* (a sheet the level's pixel pack gave: its bytes read from there for the sum, a piece at a time - nothing kept) */
+			static unsigned char piece_bytes[4096];
+			unsigned long at, size = build->bitmaps[i].pixels_size;
+
+			for (at = 0; at < size; at += sizeof(piece_bytes))
+			{
+				unsigned long n = size - at < sizeof(piece_bytes) ? size - at : sizeof(piece_bytes);
+
+				if (!h3_level_pixel_memo_read(build->bitmaps[i].memo_pack_offset + at, n, piece_bytes))
+					break;
+				h3fxt_hash_bytes(&piece, piece_bytes, n);
+			}
+		}
 	}
 	if (h3fxt_fingerprint_level() > 1)
 		h3fxt_hash_log("campaign", "sheet bitmaps", &piece);

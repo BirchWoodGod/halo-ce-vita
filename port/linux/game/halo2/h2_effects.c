@@ -1387,7 +1387,7 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 		entry_bytes = b->recipe.args[1];
 		format = 15;
 	}
-	else if (b->pixels || !reference || reference == 0xFFFFFFFFUL)
+	else if (b->pixels || b->memo == BITMAP_MEMO_TAKEN || !reference || reference == 0xFFFFFFFFUL)
 		return NONE;
 	p = h2_cache_texture_read(build->cache, reference, entry_bytes, &got);
 	if (!p)
@@ -1417,6 +1417,7 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 	c->pixels = pixels;
 	c->pixels_size = got;
 	c->size = got;
+	c->memo = 0;
 	c->format = (unsigned short)made;
 	c->file_offset = 0;
 	c->pixels_put = FALSE;
@@ -1503,7 +1504,8 @@ H2_ALIGN static void h2fx_image_dxt3(struct build *build, long index)
 	unsigned long got = 0, i;
 	unsigned char *p;
 
-	if (b->format != 15 || b->pixels || b->width > 256 || b->height > 256 || getenv("HALO_H2_EFFECTS_DXT3"))
+	if (b->format != 15 || b->pixels || b->memo == BITMAP_MEMO_TAKEN || b->width > 256 || b->height > 256 ||
+		getenv("HALO_H2_EFFECTS_DXT3"))
 		return;
 	unsigned long entry_bytes = b->size;
 

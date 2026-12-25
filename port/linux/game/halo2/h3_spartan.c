@@ -36,6 +36,7 @@ Every count and offset is checked: the file is anyone's.
 boolean h3_hud1_enabled(void);
 #include "h3_cache.h"
 #include "h3_x360.h"
+#include "h3_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -182,6 +183,20 @@ struct image_wanted
 	unsigned long top_size;
 	unsigned char *chain;        /* the rest (or everything) from the required page */
 	unsigned long chain_size;
+	/* (the level's pixel pack) what says which bytes of the map it is
+	(image_identify), its page requests among the read's, and - a read that
+	takes made maps from the pack - those requests kept back, asked only when
+	a maker needs the image after all (image_need) */
+	unsigned char identity[H3_PIXEL_MEMO_KEY_SIZE];
+	struct h3_cache *cache;
+	short request_first, request_count;
+	boolean deferred, failed;
+	struct
+	{
+		long page;
+		unsigned long offset, size;
+		boolean top;
+	} wanted[2];
 };
 
 /* ---------- private code */
@@ -1318,6 +1333,249 @@ H3_ALIGN static unsigned long base_side_limit(void)
 	return limit < 4 ? 4 : limit > MAXIMUM_BASE_SIDE ? MAXIMUM_BASE_SIDE : limit;
 }
 
+/* ---------- private code: the sandbox's made maps and the level's pixel pack
+
+A map made here of a sandbox's model (base_bitmap_make, multipurpose_make,
+bump_make, illum_bitmap_make, plasma_bitmap_make) is a function of its
+source images' bytes and of a few values: its key (h3_level.h) is a hash of
+the maker, the name it is made under, each source image's identity and
+those values, with every setting a maker reads (memo_hash_settings). Where a
+level's pixel pack is written each made map's bytes are noted under its
+key; where one is read, a map whose key the pack has is not made: its
+source images' pages are not asked (model_read keeps an image's requests
+back until a maker needs it: image_need), nothing is decoded or encoded, and
+the Spartan's bitmap has no pixels - its record and its place in the pack
+(H3_SPARTAN_MEMO_TAKEN). Not the model's name: two models' maps of the same
+images are the same bytes, and are kept once. */
+
+enum { MEMO_MAKERS_VERSION = 1 };   /* (raised when a maker's result changes for the same key) */
+
+struct memo_hash
+{
+	unsigned long long a, b;
+};
+
+H3_ALIGN static void memo_hash_begin(struct memo_hash *h)
+{
+	h->a = 14695981039346656037ULL;
+	h->b = 0x9E3779B97F4A7C15ULL;
+}
+
+H3_ALIGN static void memo_hash_bytes(struct memo_hash *h, void const *data, unsigned long size)
+{
+	unsigned char const *bytes = data;
+	unsigned long i;
+
+	for (i = 0; i < size; i++)
+	{
+		h->a = (h->a ^ bytes[i]) * 1099511628211ULL;
+		h->b = (h->b + bytes[i] + 1) * 0xD6E8FEB86659FD93ULL;
+		h->b ^= h->b >> 32;
+	}
+}
+
+H3_ALIGN static void memo_hash_number(struct memo_hash *h, long long value)
+{
+	memo_hash_bytes(h, &value, sizeof(value));
+}
+
+H3_ALIGN static void memo_hash_string(struct memo_hash *h, char const *text)
+{
+	unsigned long length = text ? (unsigned long)strlen(text) : 0;
+
+	memo_hash_number(h, (long long)length);
+	memo_hash_bytes(h, text, length);
+}
+
+H3_ALIGN static void memo_hash_key(struct memo_hash const *h, unsigned char *key)
+{
+	memcpy(key, &h->a, 8);
+	memcpy(key + 8, &h->b, 8);
+}
+
+/* 0: no pack for this read; 1: made maps are taken from the level's pack;
+2: they are noted in the pack being written. A sandbox's reads alone */
+H3_ALIGN static int memo_mode(void)
+{
+	return model_read_sandbox ? h3_level_pixel_memo_mode() : 0;
+}
+
+/* every setting the makers read */
+H3_ALIGN static void memo_hash_settings(struct memo_hash *h)
+{
+	char const *compact = getenv("HALO_H3_SPARTAN_MP_DXT"), *curve = getenv("HALO_H3_SPARTAN_MASK_CURVE");
+
+	memo_hash_number(h, MEMO_MAKERS_VERSION);
+	memo_hash_number(h, model_read_sandbox);
+	memo_hash_number(h, (long long)base_side_limit());
+	memo_hash_number(h, MULTIPURPOSE_SIDE);
+	memo_hash_number(h, BUMP_SIDE);
+	memo_hash_number(h, MASK_GROWTH);
+	memo_hash_number(h, MASK_EMPTY);
+	memo_hash_number(h, BRIGHT_BASE);
+	memo_hash_number(h, format_plain_read());
+	memo_hash_number(h, sandbox_setting("HALO_H3_SPARTAN_P8_BUMP"));
+	memo_hash_number(h, sandbox_setting("HALO_H3_SPARTAN_DXT"));
+	memo_hash_number(h, (compact && atoi(compact)) || (h3_spartan_multipurpose_compact && model_read_sandbox && !compact));
+	memo_hash_number(h, !(curve && !atoi(curve)));
+	memo_hash_number(h, h3_hud1_enabled());
+	memo_hash_string(h, getenv("HALO_H3X_TILED_SIZE"));
+	memo_hash_string(h, getenv("HALO_H3X_INTERLEAVE"));
+}
+
+/* a made map's key begun: its maker, its name, the settings */
+H3_ALIGN static void memo_key_begin(struct memo_hash *h, char const *maker, char const *name)
+{
+	memo_hash_begin(h);
+	memo_hash_string(h, maker);
+	memo_hash_string(h, name);
+	memo_hash_settings(h);
+}
+
+/* a source image of it (NULL: none) */
+H3_ALIGN static void memo_key_image(struct memo_hash *h, struct image_wanted const *image)
+{
+	memo_hash_number(h, image != NULL);
+	if (image)
+		memo_hash_bytes(h, image->identity, sizeof(image->identity));
+}
+
+/* (image_plan_index, the image planned) which bytes of the map it is: its
+tag's name, which of its images, its record there, the level kept, and each
+range asked of a page - the page's own record (its file, place, sizes and
+checksums), the offset and size */
+H3_ALIGN static void image_identify(struct h3_cache *cache, struct image_wanted *image, unsigned char const *record,
+	struct h3_page_request const *requests, long first, long end)
+{
+	struct memo_hash h;
+	long k;
+
+	image->cache = cache;
+	image->request_first = (short)first;
+	image->request_count = (short)(end - first);
+	memo_hash_begin(&h);
+	memo_hash_string(&h, h3_cache_tag_name(cache, image->tag));
+	memo_hash_number(&h, image->index);
+	memo_hash_number(&h, h3_cache_is_x360(cache));
+	memo_hash_number(&h, image->width);
+	memo_hash_number(&h, image->height);
+	memo_hash_number(&h, image->format);
+	memo_hash_number(&h, image->levels);
+	memo_hash_number(&h, image->level);
+	memo_hash_number(&h, image->interleave_x);
+	memo_hash_number(&h, image->interleave_y);
+	memo_hash_bytes(&h, record, 0x30);
+	for (k = first; k < end; k++)
+	{
+		unsigned char page[H3_CACHE_PAGE_RECORD_SIZE];
+		unsigned long got = h3_cache_page_record(cache, requests[k].page, page, sizeof(page));
+
+		memo_hash_number(&h, (long long)got);
+		memo_hash_bytes(&h, page, got);
+		memo_hash_number(&h, (long long)requests[k].offset);
+		memo_hash_number(&h, (long long)requests[k].size);
+		memo_hash_number(&h, requests[k].out == image->top ? 1 : 2);
+	}
+	memo_hash_key(&h, image->identity);
+}
+
+/* (an Xbox 360 map's image, read: its top level's tiles made linear) */
+H3_ALIGN static void image_untile(struct image_wanted *image)
+{
+	unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
+	unsigned long block = mip_bytes(image->format, side, side), linear = mip_bytes(image->format, image->width, image->height);
+	unsigned char *untiled = image->top ? malloc(linear) : NULL;
+
+	if (untiled && h3x_untile_at(image->top, image->top_size, untiled, (image->width + side - 1) / side,
+		(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2, image->interleave_x, image->interleave_y))
+	{
+		free(image->top);
+		image->top = untiled;
+		image->top_size = linear;
+	}
+	else
+		free(untiled);
+}
+
+/* (model_read, a read that takes made maps from the pack; the image planned,
+nothing read yet) its requests taken out of the read's, its buffers let go */
+H3_ALIGN static void image_defer(struct image_wanted *image, struct h3_page_request *requests)
+{
+	long k;
+
+	if (image->request_count < 1 || image->request_count > 2)
+		return;
+	for (k = 0; k < image->request_count; k++)
+	{
+		struct h3_page_request *r = &requests[image->request_first + k];
+
+		image->wanted[k].page = r->page;
+		image->wanted[k].offset = r->offset;
+		image->wanted[k].size = r->size;
+		image->wanted[k].top = r->out == image->top;
+		r->out = NULL;
+		r->size = 0;        /* (dropped from the read: model_read) */
+	}
+	free(image->top);
+	free(image->chain);
+	image->top = image->chain = NULL;
+	image->deferred = TRUE;
+}
+
+/* (a maker, about to read the image's bytes) a deferred image read now, as
+the model's one read would have left it; FALSE if it cannot be */
+H3_ALIGN static boolean image_need(struct image_wanted *image)
+{
+	struct h3_page_request requests[2];
+	char why[H3_SPARTAN_WHY_SIZE];
+	long k;
+
+	if (!image || !image->deferred)
+		return image && !image->failed;
+	image->deferred = FALSE;
+	memset(requests, 0, sizeof(requests));
+	for (k = 0; k < image->request_count; k++)
+	{
+		unsigned char *out = malloc(image->wanted[k].size);
+
+		if (image->wanted[k].top)
+			image->top = out;
+		else
+			image->chain = out;
+		requests[k].page = image->wanted[k].page;
+		requests[k].offset = image->wanted[k].offset;
+		requests[k].size = image->wanted[k].size;
+		requests[k].out = out;
+		if (!out)
+			image->failed = TRUE;
+	}
+	why[0] = 0;
+	if (!image->failed && !h3_cache_pages_read(image->cache, requests, image->request_count, why, sizeof(why), NULL))
+	{
+		platform_log("h3 spartan: %s: an image kept back for the pixel pack cannot be read: %s", h3_cache_tag_name(image->cache, image->tag), why);
+		image->failed = TRUE;
+	}
+	if (image->failed)
+	{
+		free(image->top);
+		free(image->chain);
+		image->top = image->chain = NULL;
+		return FALSE;
+	}
+	if (h3_cache_is_x360(image->cache))
+		image_untile(image);
+	return TRUE;
+}
+
+struct h3_spartan;
+
+/* a made map asked of the pack by its key: TRUE when the pack has it - a
+bitmap of the Spartan as its maker would have left it, but for its pixels:
+none - or when there is no room for one more (the makers' own NONE) */
+H3_ALIGN static boolean memo_take(struct h3_spartan *spartan, struct memo_hash const *h, short *made);
+/* a map just made (NONE: nothing), noted under its key where a pack is written */
+H3_ALIGN static void memo_note(struct h3_spartan *spartan, short made, struct memo_hash const *h);
+
 H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long index, unsigned long limit, struct image_wanted *image,
 	struct h3_page_request *requests, long *request_count, long *resource_kept, struct h3_resource *resources, long maximum);
 
@@ -1456,6 +1714,7 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		requests[*request_count].size = tiled;
 		requests[*request_count].out = image->top;
 		(*request_count)++;
+		image_identify(cache, image, data, requests, first_request, *request_count);
 		return TRUE;
 	}
 	req_size = h3_resource_read32(r, 0);
@@ -1538,7 +1797,10 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		(*request_count)++;
 	}
 	if (image->top || image->chain)
+	{
+		image_identify(cache, image, data, requests, first_request, *request_count);
 		return TRUE;
+	}
 
 failed:
 	/* (nothing of it left behind: its buffers, and the requests that name them) */
@@ -1643,10 +1905,65 @@ H3_ALIGN static short argb_bitmap_make(struct h3_spartan *spartan, char const *n
 	return spartan->bitmap_count++;
 }
 
+H3_ALIGN static boolean memo_take(struct h3_spartan *spartan, struct memo_hash const *h, short *made)
+{
+	unsigned char key[H3_PIXEL_MEMO_KEY_SIZE];
+	struct h3_pixel_memo memo;
+	struct h3_spartan_bitmap *bitmap;
+
+	if (spartan->bitmap_count >= H3_SPARTAN_MAXIMUM_BITMAPS)
+	{
+		*made = NONE;
+		return TRUE;
+	}
+	memo_hash_key(h, key);
+	if (!h3_level_pixel_memo_take(key, &memo))
+	{
+		platform_log("h3 spartan: a map the level's pixel pack does not have (key %02x%02x%02x%02x): made here if it can be", key[0], key[1],
+			key[2], key[3]);
+		return FALSE;
+	}
+	bitmap = &spartan->bitmaps[spartan->bitmap_count];
+	memset(bitmap, 0, sizeof(*bitmap));
+	snprintf(bitmap->name, sizeof(bitmap->name), "%s", memo.name);
+	bitmap->width = memo.width;
+	bitmap->height = memo.height;
+	bitmap->format = memo.format;
+	bitmap->mipmaps = memo.mipmaps;
+	bitmap->size = memo.size;
+	bitmap->memo = H3_SPARTAN_MEMO_TAKEN;
+	memcpy(bitmap->memo_key, key, sizeof(bitmap->memo_key));
+	bitmap->pack_offset = memo.pack_offset;
+	*made = spartan->bitmap_count++;
+	return TRUE;
+}
+
+H3_ALIGN static void memo_note(struct h3_spartan *spartan, short made, struct memo_hash const *h)
+{
+	struct h3_spartan_bitmap *bitmap;
+	struct h3_pixel_memo memo;
+
+	if (made < 0 || made >= spartan->bitmap_count)
+		return;
+	bitmap = &spartan->bitmaps[made];
+	if (!bitmap->pixels || !bitmap->size)
+		return;
+	memset(&memo, 0, sizeof(memo));
+	snprintf(memo.name, sizeof(memo.name), "%s", bitmap->name);
+	memo.width = bitmap->width;
+	memo.height = bitmap->height;
+	memo.format = bitmap->format;
+	memo.mipmaps = bitmap->mipmaps;
+	memo.size = bitmap->size;
+	memo_hash_key(h, bitmap->memo_key);
+	h3_level_pixel_memo_note(bitmap->memo_key, &memo, bitmap->pixels);
+	bitmap->memo = H3_SPARTAN_MEMO_NOTED;
+}
+
 /* its multipurpose map: red the specular mask (the base map's alpha), green
 the self-illumination map's red, blue the change colour map's red (the primary
 colour), alpha its green (the secondary) */
-H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const *name, struct image_wanted const *base,
+H3_ALIGN static boolean multipurpose_made(struct h3_spartan *spartan, char const *name, struct image_wanted const *base,
 	struct image_wanted const *cc, struct image_wanted const *illum, short *made)
 {
 	unsigned long bw, bh, cw = 0, ch = 0, iw = 0, ih = 0, x, y, side = 4;
@@ -1783,7 +2100,7 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 }
 
 /* its bump map as this engine's: each texel a normal in red, green and blue */
-H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, struct image_wanted const *image)
+H3_ALIGN static short bump_made(struct h3_spartan *spartan, char const *name, struct image_wanted const *image)
 {
 	unsigned long w = (unsigned long)image->width >> image->level, h = (unsigned long)image->height >> image->level, x, y;
 	unsigned long side = 4, bw = (w + 3) / 4, bh = (h + 3) / 4;
@@ -1904,7 +2221,7 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 }
 
 /* the kept levels one after another, a bitmap of the Spartan: its index */
-H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_wanted const *image, char const *name)
+H3_ALIGN static short base_bitmap_made(struct h3_spartan *spartan, struct image_wanted const *image, char const *name)
 {
 	struct h3_spartan_bitmap *bitmap;
 	unsigned long size = image->top_size + image->chain_size;
@@ -1980,7 +2297,7 @@ H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_
 material's colour (its intensity in it), times their alpha where the material
 says so (specular_type, kept there by material_for), opaque; NONE if its sides
 are not one power of two */
-H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image_wanted const *image, struct h3_spartan_material const *m,
+H3_ALIGN static short illum_bitmap_made(struct h3_spartan *spartan, struct image_wanted const *image, struct h3_spartan_material const *m,
 	char const *name)
 {
 	unsigned long w = 0, h = 0, i;
@@ -2046,7 +2363,7 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 /* a plasma self-illumination made one map: its three colours, each times the intensity by how near the two noise maps are
 to each other there, the nearer the thinner the colour's band - a moment of it, still; its light in the frame's terms, as
 a weapon's screen's (illum_bitmap_make); NONE if it cannot be */
-H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted const *a, struct image_wanted const *b,
+H3_ALIGN static short plasma_bitmap_made(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted const *a, struct image_wanted const *b,
 	struct h3_spartan_material const *m)
 {
 	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
@@ -2108,6 +2425,144 @@ H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spart
 	}
 	free(other);
 	return argb_bitmap_make(spartan, m->name, "illumination", rgba, w);
+}
+
+/* the makers as model_read asks them: a made map taken from the level's
+pixel pack where it has it (memo_take: no image read, nothing made), else its
+images read if they were kept back (image_need), the map made, and noted
+where a pack is written */
+H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_wanted *image, char const *name)
+{
+	int mode = memo_mode();
+	struct memo_hash key;
+	short made = NONE;
+
+	if (mode)
+	{
+		memo_key_begin(&key, "base", name);
+		memo_key_image(&key, image);
+		if (mode == 1 && memo_take(spartan, &key, &made))
+			return made;
+	}
+	if (!image_need(image))
+		return NONE;
+	made = base_bitmap_made(spartan, image, name);
+	if (mode == 2)
+		memo_note(spartan, made, &key);
+	return made;
+}
+
+H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const *name, struct image_wanted *base, struct image_wanted *cc,
+	struct image_wanted *illum, short *made)
+{
+	int mode = memo_mode();
+	struct memo_hash key;
+	boolean ok;
+
+	if (mode)
+	{
+		short taken = NONE;
+
+		memo_key_begin(&key, "multipurpose", name);
+		memo_key_image(&key, base);
+		memo_key_image(&key, cc);
+		memo_key_image(&key, illum);
+		if (mode == 1 && memo_take(spartan, &key, &taken) && taken != NONE)
+		{
+			*made = taken;
+			return TRUE;
+		}
+	}
+	if (!image_need(base) || (cc && !image_need(cc)) || (illum && !image_need(illum)))
+		return FALSE;
+	ok = multipurpose_made(spartan, name, base, cc, illum, made);
+	if (ok && mode == 2)
+		memo_note(spartan, *made, &key);
+	return ok;
+}
+
+H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, struct image_wanted *image)
+{
+	int mode = memo_mode();
+	struct memo_hash key;
+	short made = NONE;
+
+	if (mode)
+	{
+		memo_key_begin(&key, "bump", name);
+		memo_key_image(&key, image);
+		if (mode == 1 && memo_take(spartan, &key, &made))
+			return made;
+	}
+	if (!image_need(image))
+		return NONE;
+	made = bump_made(spartan, name, image);
+	if (mode == 2)
+		memo_note(spartan, made, &key);
+	return made;
+}
+
+H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image_wanted *image, struct h3_spartan_material const *m,
+	char const *name)
+{
+	int mode = memo_mode();
+	struct memo_hash key;
+	short made = NONE;
+
+	if (mode)
+	{
+		memo_key_begin(&key, "illumination", name);
+		memo_key_image(&key, image);
+		memo_hash_string(&key, m->name);
+		memo_hash_number(&key, m->illum_only);
+		memo_hash_number(&key, m->digit);
+		memo_hash_number(&key, m->specular_type);
+		memo_hash_bytes(&key, m->illum_color, 3 * sizeof(float));
+		if (mode == 1 && memo_take(spartan, &key, &made))
+			return made;
+	}
+	if (!image_need(image))
+		return NONE;
+	made = illum_bitmap_made(spartan, image, m, name);
+	if (mode == 2)
+		memo_note(spartan, made, &key);
+	return made;
+}
+
+H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted *a, struct image_wanted *b,
+	struct h3_spartan_material const *m)
+{
+	static char const *const arguments[7] = { "self_illum_intensity", "color_medium", "color_wide", "color_sharp", "thinness_medium",
+		"thinness_wide", "thinness_sharp" };
+	int mode = memo_mode();
+	struct memo_hash key;
+	short made = NONE;
+
+	if (mode)
+	{
+		int j;
+
+		memo_key_begin(&key, "plasma", m->name);
+		memo_key_image(&key, a);
+		memo_key_image(&key, b);
+		/* (the material's values the maker reads of the map) */
+		for (j = 0; j < 7; j++)
+		{
+			float value[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			boolean got = h3_material_argument(cache, m->render_method, arguments[j], value);
+
+			memo_hash_number(&key, got);
+			memo_hash_bytes(&key, value, sizeof(value));
+		}
+		if (mode == 1 && memo_take(spartan, &key, &made))
+			return made;
+	}
+	if (!image_need(a) || !image_need(b))
+		return NONE;
+	made = plasma_bitmap_made(cache, spartan, a, b, m);
+	if (mode == 2)
+		memo_note(spartan, made, &key);
+	return made;
 }
 
 /* a material of the Spartan's by its render method; NONE: not drawn (a decal,
@@ -3468,6 +3923,21 @@ reads it, for its fingers: fingers_held) */
 		if (!skeleton->nodes || own)
 			idle_plan(cache, look_model(look), "combat:rifle:aim_still_up", &aim, requests, &request_count);
 	}
+	/* (made maps taken from the level's pixel pack: the images' pages are not
+	asked here - an image is read when a maker needs it after all) */
+	if (memo_mode() == 1)
+	{
+		long kept = 0;
+
+		for (i = 0; i < image_count; i++)
+			image_defer(&images[i], requests);
+		for (i = 0; i < request_count; i++)
+		{
+			if (requests[i].size)
+				requests[kept++] = requests[i];
+		}
+		request_count = kept;
+	}
 	times[0] = vita_host_time_us();
 	if (read_stopped(control, why, why_size) || !h3_cache_pages_read(cache, requests, request_count, why, why_size, control))
 		goto done;
@@ -3479,22 +3949,7 @@ reads it, for its fingers: fingers_held) */
 	if (h3_cache_is_x360(cache))
 	{
 		for (i = 0; i < image_count; i++)
-		{
-			struct image_wanted *image = &images[i];
-			unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
-			unsigned long block = mip_bytes(image->format, side, side), linear = mip_bytes(image->format, image->width, image->height);
-			unsigned char *untiled = image->top ? malloc(linear) : NULL;
-
-			if (untiled && h3x_untile_at(image->top, image->top_size, untiled, (image->width + side - 1) / side,
-				(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2, image->interleave_x, image->interleave_y))
-			{
-				free(image->top);
-				image->top = untiled;
-				image->top_size = linear;
-			}
-			else
-				free(untiled);
-		}
+			image_untile(&images[i]);
 		for (i = 0; i < wanted; i++)
 		{
 			if (buffers[i].indices)
@@ -3701,9 +4156,9 @@ reads it, for its fingers: fingers_held) */
 		{
 			struct h3_spartan_material *m = &spartan->materials[i];
 			short const *wanted_images = material_images[i];
-			struct image_wanted const *base = wanted_images[_material_base] != NONE ? &images[wanted_images[_material_base]] : NULL;
-			struct image_wanted const *cc = wanted_images[_material_change_colour] != NONE ? &images[wanted_images[_material_change_colour]] : NULL;
-			struct image_wanted const *illum = wanted_images[_material_illum] != NONE ? &images[wanted_images[_material_illum]] : NULL;
+			struct image_wanted *base = wanted_images[_material_base] != NONE ? &images[wanted_images[_material_base]] : NULL;
+			struct image_wanted *cc = wanted_images[_material_change_colour] != NONE ? &images[wanted_images[_material_change_colour]] : NULL;
+			struct image_wanted *illum = wanted_images[_material_illum] != NONE ? &images[wanted_images[_material_illum]] : NULL;
 			short image, illum_image = wanted_images[_material_illum];
 			boolean illum_borrowed = FALSE;
 
@@ -4354,6 +4809,55 @@ done:
 	*vertex_count_out = vertex_count;
 	*triangles_out = triangles;
 	*triangle_count_out = added;
+	return TRUE;
+}
+
+H3_ALIGN boolean h3_bitmap_identity(struct h3_cache *cache, long tag, unsigned char *identity)
+{
+	struct h3_cache_tag t;
+	struct h3_resource r;
+	struct memo_hash h;
+	unsigned char data[0x30];
+	unsigned long images, resource_list;
+	long count, resources_count;
+	char const *swap = getenv("HALO_H3_SWAP_AXES");
+	int k;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'bitm' ||
+		!h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) || count < 1 || !h3_cache_read(cache, images, 0x30, data) ||
+		!h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resource_list) || resources_count < 1 ||
+		!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
+	{
+		return FALSE;
+	}
+	memo_hash_begin(&h);
+	memo_hash_number(&h, MEMO_MAKERS_VERSION);
+	memo_hash_string(&h, h3_cache_tag_name(cache, tag));
+	memo_hash_number(&h, h3_cache_is_x360(cache));
+	memo_hash_number(&h, count);
+	memo_hash_bytes(&h, data, sizeof(data));
+	memo_hash_number(&h, format_plain_read());
+	memo_hash_number(&h, !(swap && !atoi(swap)));
+	memo_hash_number(&h, getenv("HALO_H3_BYTE_TEXELS_OLD") != NULL);
+	memo_hash_string(&h, getenv("HALO_H3X_TILED_SIZE"));
+	memo_hash_string(&h, getenv("HALO_H3X_INTERLEAVE"));
+	memo_hash_number(&h, (long long)r.control_size);
+	memo_hash_bytes(&h, r.control, r.control_size);
+	memo_hash_number(&h, (long long)r.root);
+	memo_hash_number(&h, r.type);
+	for (k = 0; k < 2; k++)
+	{
+		unsigned char page[H3_CACHE_PAGE_RECORD_SIZE];
+		unsigned long got = r.page[k] != NONE ? h3_cache_page_record(cache, r.page[k], page, sizeof(page)) : 0;
+
+		memo_hash_number(&h, (long long)got);
+		memo_hash_bytes(&h, page, got);
+		memo_hash_number(&h, (long long)r.offset[k]);
+		memo_hash_number(&h, (long long)r.size[k]);
+		memo_hash_number(&h, (long long)r.part_size[k]);
+	}
+	h3_resource_free(&r);
+	memo_hash_key(&h, identity);
 	return TRUE;
 }
 

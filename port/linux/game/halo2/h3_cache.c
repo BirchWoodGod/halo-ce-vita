@@ -1459,6 +1459,19 @@ H3_ALIGN unsigned long h3_cache_page_size(struct h3_cache *cache, long page)
 	return page_get(cache, page, &file, &offset, &compressed, &size) ? size : 0;
 }
 
+H3_ALIGN unsigned long h3_cache_page_record(struct h3_cache *cache, long page, unsigned char *out, unsigned long size)
+{
+	unsigned char const *p;
+
+	if (page < 0 || page >= cache->page_count || size < H3_PLAY_PAGE_SIZE ||
+		(p = h3_cache_at(cache, cache->pages + H3_PLAY_PAGE_SIZE * page, H3_PLAY_PAGE_SIZE)) == NULL)
+	{
+		return 0;
+	}
+	memcpy(out, p, H3_PLAY_PAGE_SIZE);
+	return H3_PLAY_PAGE_SIZE;
+}
+
 /* (read_watch: the bytes between control's progress calls) */
 #define H3_PROGRESS_BYTES (1024UL * 1024UL)
 

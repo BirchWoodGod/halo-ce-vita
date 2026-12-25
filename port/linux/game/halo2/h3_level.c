@@ -15097,8 +15097,29 @@ bitmap is made as before, so a pack that is another build's, another
 tier's or another map's layout gives nothing rather than something wrong.
 (Not checked: a map of the same layout with other pixels.) The pack stays
 open while the level is loaded: the texture cache reads its ranges from it.
-HALO_H3_PIXEL_PACK=0: none read. */
-#define PIXEL_PACK_MAGIC 0x31787033UL /* "3px1" */
+HALO_H3_PIXEL_PACK=0: none read.
+
+The sandbox's made maps (h3_spartan.c's, of the weapons', vehicles' and
+arms' models, and h3_effects.inc's baked sprite sheets: Guardian's are 482
+maps of 41 MB, made at every load and held until the gather's end) are in
+the same file, as a second memo. Each of their makers is a function of its
+source images and a few values, so each made map has a key: a hash of the
+maker, the map's name, each source image's identity in the level's map (its
+tag's name, its record, the kept level, its pages' records with their
+checksums, the bytes asked of them) and every setting the maker reads. The
+run that writes the pack notes a made map's bytes under its key as it is
+made, and takes the note back if the bytes are not the same when they go to
+the level's file (or if two makes under one key ever differ). A make that
+finds a key asks no page of the source images, makes nothing and holds no
+pixels: the map's range of the virtual file is the pack's bytes, put where
+the made pixels would have been. A key not found is made as before.
+HALO_H3_PIXEL_PACK_SANDBOX=0: the sandbox's maps always made.
+
+The file: the bytes, the level's entries, the sandbox's memos, a footer of
+eight words (magic, an entry's size, their count, their offset, a memo's
+size, their count, their offset, 0). A file of another layout - the first
+version's four-word footer - is refused whole and everything made. */
+#define PIXEL_PACK_MAGIC 0x32787033UL /* "3px2" */
 
 struct pixel_pack_entry
 {
@@ -15108,16 +15129,35 @@ struct pixel_pack_entry
 	struct bitmap before, after;
 };
 
+struct pixel_pack_memo
+{
+	unsigned char key[H3_PIXEL_MEMO_KEY_SIZE];
+	char name[64];
+	unsigned long data_offset, size, sum;
+	unsigned short width, height, format, mipmaps;
+	unsigned long good;                 /* 0: taken back (never taken) */
+	unsigned long aux_size;
+	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
+};
+
 static struct
 {
 	FILE *read, *write;
 	struct pixel_pack_entry *entries;   /* the read pack's (let go at the make's end), or the ones written */
 	long count, capacity;
+	struct pixel_pack_memo *memos;      /* the sandbox's, the same way */
+	long memo_count, memo_capacity;
+	boolean memo_off;                   /* HALO_H3_PIXEL_PACK_SANDBOX=0 */
 	unsigned long write_end;
 	long taken, made;
 	unsigned long taken_bytes;
+	long memo_taken, memo_missed, memo_withdrawn;
+	unsigned long memo_taken_bytes;
 	char path[160];
 } pixel_pack;
+
+/* (the memos, the written file: the sandbox's makers may note from a thread of their own) */
+static pthread_mutex_t pixel_pack_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void h2_file_unbuffered(FILE *file);
 void h2_level_folder_create(void);
@@ -15133,15 +15173,21 @@ H3_ALIGN static boolean pixel_pack_plain(struct bitmap const *b)
 H3_ALIGN static void pixel_pack_begin(char const *name)
 {
 	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
-	unsigned long footer[4];
+	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX");
+	unsigned long footer[8];
+	long k;
 
 	/* (a level made again to fit: the first try's pack) */
+	pthread_mutex_lock(&pixel_pack_lock);
 	if (pixel_pack.read)
 		fclose(pixel_pack.read);
 	if (pixel_pack.write)
 		fclose(pixel_pack.write);
 	free(pixel_pack.entries);
+	free(pixel_pack.memos);
 	memset(&pixel_pack, 0, sizeof(pixel_pack));
+	pixel_pack.memo_off = sandbox && !atoi(sandbox);
+	pthread_mutex_unlock(&pixel_pack_lock);
 	if (make_part.active || h3t4_wanted())
 		return;
 	snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s\\%s.h3pixels", H2_LEVEL_FOLDER, name);
@@ -15158,54 +15204,86 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 	if ((pixel_pack.read = fopen(pixel_pack.path, "rb")) == NULL)
 		return;
 	h2_file_unbuffered(pixel_pack.read);
+	memset(footer, 0, sizeof(footer));
 	if (fseek(pixel_pack.read, -(long)sizeof(footer), SEEK_END) != 0 || fread(footer, 1, sizeof(footer), pixel_pack.read) != sizeof(footer) ||
-		footer[0] != PIXEL_PACK_MAGIC || footer[1] != sizeof(struct pixel_pack_entry) || !footer[2] || footer[2] > 65536 ||
-		(pixel_pack.entries = malloc(footer[2] * sizeof(struct pixel_pack_entry))) == NULL ||
+		footer[0] != PIXEL_PACK_MAGIC || footer[1] != sizeof(struct pixel_pack_entry) || footer[4] != sizeof(struct pixel_pack_memo) ||
+		footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
+		(pixel_pack.entries = malloc((footer[2] + 1) * sizeof(struct pixel_pack_entry))) == NULL ||
+		(pixel_pack.memos = malloc((footer[5] + 1) * sizeof(struct pixel_pack_memo))) == NULL ||
 		fseek(pixel_pack.read, (long)footer[3], SEEK_SET) != 0 ||
-		fread(pixel_pack.entries, sizeof(struct pixel_pack_entry), footer[2], pixel_pack.read) != footer[2])
+		fread(pixel_pack.entries, sizeof(struct pixel_pack_entry), footer[2], pixel_pack.read) != footer[2] ||
+		fseek(pixel_pack.read, (long)footer[6], SEEK_SET) != 0 ||
+		fread(pixel_pack.memos, sizeof(struct pixel_pack_memo), footer[5], pixel_pack.read) != footer[5])
+	{
+		footer[5] = 0;
+		footer[0] = 0;
+	}
+	/* (a memo whose bytes are not in the file's data: not this file's) */
+	for (k = 0; k < (long)footer[5]; k++)
+	{
+		struct pixel_pack_memo const *m = &pixel_pack.memos[k];
+
+		if (m->data_offset > footer[3] || m->size > footer[3] - m->data_offset)
+			footer[0] = 0;
+	}
+	if (footer[0] != PIXEL_PACK_MAGIC)
 	{
 		platform_log("h3 level: %s: not this build's pixel pack: the level's pixels are made", pixel_pack.path);
 		free(pixel_pack.entries);
+		free(pixel_pack.memos);
 		fclose(pixel_pack.read);
+		k = pixel_pack.memo_off;
 		memset(&pixel_pack, 0, sizeof(pixel_pack));
+		pixel_pack.memo_off = (boolean)k;
 		return;
 	}
 	pixel_pack.count = (long)footer[2];
-	platform_log("h3 level: %s: a pixel pack of %ld bitmaps", pixel_pack.path, pixel_pack.count);
+	pixel_pack.memo_count = (long)footer[5];
+	platform_log("h3 level: %s: a pixel pack of %ld bitmaps and %ld of the sandbox's made maps%s", pixel_pack.path, pixel_pack.count,
+		pixel_pack.memo_count, pixel_pack.memo_off ? " (not taken: HALO_H3_PIXEL_PACK_SANDBOX=0)" : "");
 }
 
 /* (a level's make ends) the written pack's index and footer; the read
 pack's index let go (its file stays open for the ranges: pixel_pack_close) */
 H3_ALIGN static void pixel_pack_end(boolean made)
 {
+	pthread_mutex_lock(&pixel_pack_lock);
 	if (pixel_pack.write)
 	{
-		unsigned long footer[4] = { PIXEL_PACK_MAGIC, sizeof(struct pixel_pack_entry), (unsigned long)pixel_pack.count, pixel_pack.write_end };
-		boolean ok = made && pixel_pack.count &&
+		unsigned long footer[8] = { PIXEL_PACK_MAGIC, sizeof(struct pixel_pack_entry), (unsigned long)pixel_pack.count, pixel_pack.write_end,
+			sizeof(struct pixel_pack_memo), (unsigned long)pixel_pack.memo_count,
+			pixel_pack.write_end + (unsigned long)pixel_pack.count * sizeof(struct pixel_pack_entry), 0 };
+		boolean ok = made && (pixel_pack.count || pixel_pack.memo_count) &&
 			fwrite(pixel_pack.entries, sizeof(struct pixel_pack_entry), (size_t)pixel_pack.count, pixel_pack.write) == (size_t)pixel_pack.count &&
+			fwrite(pixel_pack.memos, sizeof(struct pixel_pack_memo), (size_t)pixel_pack.memo_count, pixel_pack.write) == (size_t)pixel_pack.memo_count &&
 			fwrite(footer, 1, sizeof(footer), pixel_pack.write) == sizeof(footer);
 
 		fclose(pixel_pack.write);
 		pixel_pack.write = NULL;
 		if (!ok)
 			remove(pixel_pack.path);
-		platform_log("h3 level: %s: %s, %ld bitmaps, %lu KB", pixel_pack.path, ok ? "the pixel pack written" : "no pixel pack written",
-			pixel_pack.count, pixel_pack.write_end / 1024);
+		platform_log("h3 level: %s: %s, %ld bitmaps, %ld of the sandbox's made maps (%ld more taken back), %lu KB", pixel_pack.path,
+			ok ? "the pixel pack written" : "no pixel pack written", pixel_pack.count, pixel_pack.memo_count - pixel_pack.memo_withdrawn,
+			pixel_pack.memo_withdrawn, pixel_pack.write_end / 1024);
 	}
 	else if (pixel_pack.read)
-		platform_log("h3 level: the pixel pack gave %ld bitmaps (%lu KB), %ld were made here", pixel_pack.taken,
-			pixel_pack.taken_bytes / 1024, pixel_pack.made);
+		platform_log("h3 level: the pixel pack gave %ld bitmaps (%lu KB), %ld were made here; of the sandbox's made maps %ld (%lu KB), "
+			"%ld were made here", pixel_pack.taken, pixel_pack.taken_bytes / 1024, pixel_pack.made, pixel_pack.memo_taken,
+			pixel_pack.memo_taken_bytes / 1024, pixel_pack.memo_missed);
 	free(pixel_pack.entries);
 	pixel_pack.entries = NULL;
 	pixel_pack.count = pixel_pack.capacity = 0;
+	free(pixel_pack.memos);
+	pixel_pack.memos = NULL;
+	pixel_pack.memo_count = pixel_pack.memo_capacity = 0;
 	if (pixel_pack.read && !made)
 	{
 		fclose(pixel_pack.read);
 		pixel_pack.read = NULL;
 	}
+	pthread_mutex_unlock(&pixel_pack_lock);
 }
 
-/* (the level's ranges let go) */
 H3_ALIGN static void pixel_pack_close(void)
 {
 	if (pixel_pack.read)
@@ -15226,13 +15304,22 @@ H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap 
 
 	if (!pixel_pack.write || !size || !after->written || !pixel_pack_plain(before) || !pixel_pack_plain(after))
 		return;
+	pthread_mutex_lock(&pixel_pack_lock);
+	if (!pixel_pack.write)
+	{
+		pthread_mutex_unlock(&pixel_pack_lock);
+		return;
+	}
 	if (pixel_pack.count >= pixel_pack.capacity)
 	{
 		long capacity = pixel_pack.capacity ? 2 * pixel_pack.capacity : 256;
 		struct pixel_pack_entry *grown = realloc(pixel_pack.entries, (size_t)capacity * sizeof(*grown));
 
 		if (!grown)
+		{
+			pthread_mutex_unlock(&pixel_pack_lock);
 			return;
+		}
 		pixel_pack.entries = grown;
 		pixel_pack.capacity = capacity;
 	}
@@ -15242,6 +15329,7 @@ H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap 
 		fclose(pixel_pack.write);
 		pixel_pack.write = NULL;
 		remove(pixel_pack.path);
+		pthread_mutex_unlock(&pixel_pack_lock);
 		return;
 	}
 	e = &pixel_pack.entries[pixel_pack.count++];
@@ -15254,6 +15342,7 @@ H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap 
 	e->after = *after;
 	e->after.file_offset = 0;
 	pixel_pack.write_end += size;
+	pthread_mutex_unlock(&pixel_pack_lock);
 }
 
 H3_ALIGN static void stream_put_pixel_pack(struct stream *s, unsigned long pack_offset, unsigned long size)
@@ -15291,6 +15380,182 @@ H3_ALIGN static boolean pixel_pack_take(struct build *build, struct bitmap *b)
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* ---------- the sandbox's made maps in the pixel pack (h3_level.h) */
+
+int h3_level_pixel_memo_mode(void)
+{
+	int mode;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	mode = pixel_pack.memo_off ? 0 : pixel_pack.write ? 2 : pixel_pack.read && pixel_pack.memos && pixel_pack.memo_count ? 1 : 0;
+	pthread_mutex_unlock(&pixel_pack_lock);
+	return mode;
+}
+
+unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size)
+{
+	unsigned char const *b = bytes;
+	unsigned long sum = 2166136261UL, i;
+
+	for (i = 0; i < size; i++)
+		sum = ((sum ^ b[i]) * 16777619UL) & 0xFFFFFFFFUL;
+	return sum;
+}
+
+/* (under the lock) the memo of a key; NULL none */
+H3_ALIGN static struct pixel_pack_memo *pixel_pack_memo_find(unsigned char const *key)
+{
+	long k;
+
+	for (k = 0; k < pixel_pack.memo_count; k++)
+	{
+		if (!memcmp(pixel_pack.memos[k].key, key, H3_PIXEL_MEMO_KEY_SIZE))
+			return &pixel_pack.memos[k];
+	}
+	return NULL;
+}
+
+boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
+{
+	struct pixel_pack_memo const *m;
+	boolean found = FALSE;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	if (pixel_pack.read && pixel_pack.memos && !pixel_pack.memo_off)
+	{
+		m = pixel_pack_memo_find(key);
+		if (m && m->good && m->size)
+		{
+			memcpy(memo->name, m->name, sizeof(memo->name));
+			memo->name[sizeof(memo->name) - 1] = 0;
+			memo->width = m->width;
+			memo->height = m->height;
+			memo->format = m->format;
+			memo->mipmaps = m->mipmaps;
+			memo->size = m->size;
+			memo->sum = m->sum;
+			memo->pack_offset = m->data_offset;
+			memo->aux_size = m->aux_size <= sizeof(memo->aux) ? m->aux_size : 0;
+			memcpy(memo->aux, m->aux, sizeof(memo->aux));
+			pixel_pack.memo_taken++;
+			pixel_pack.memo_taken_bytes += m->size;
+			found = TRUE;
+		}
+		else
+			pixel_pack.memo_missed++;
+	}
+	pthread_mutex_unlock(&pixel_pack_lock);
+	return found;
+}
+
+void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels)
+{
+	struct pixel_pack_memo *m;
+
+	memo->sum = h3_level_pixel_memo_sum(pixels, memo->size);
+	memo->pack_offset = 0;
+	pthread_mutex_lock(&pixel_pack_lock);
+	if (!pixel_pack.write || pixel_pack.memo_off || !memo->size)
+	{
+		pthread_mutex_unlock(&pixel_pack_lock);
+		return;
+	}
+	/* (made before under this key: the same bytes, or the key does not say
+	what they are - never taken) */
+	if ((m = pixel_pack_memo_find(key)) != NULL)
+	{
+		if (m->good && (m->size != memo->size || m->sum != memo->sum || m->width != memo->width || m->height != memo->height ||
+			m->format != memo->format || m->mipmaps != memo->mipmaps || strcmp(m->name, memo->name) || m->aux_size != memo->aux_size ||
+			memcmp(m->aux, memo->aux, sizeof(m->aux))))
+		{
+			platform_log("h3 level: the pixel pack: one key, two made maps (%ux%u format %u, %lu bytes and %ux%u format %u, %lu bytes): "
+				"not kept", m->width, m->height, m->format, m->size, memo->width, memo->height, memo->format, memo->size);
+			m->good = 0;
+			pixel_pack.memo_withdrawn++;
+		}
+		pthread_mutex_unlock(&pixel_pack_lock);
+		return;
+	}
+	if (pixel_pack.memo_count >= pixel_pack.memo_capacity)
+	{
+		long capacity = pixel_pack.memo_capacity ? 2 * pixel_pack.memo_capacity : 1024;
+		struct pixel_pack_memo *grown = realloc(pixel_pack.memos, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+		{
+			pthread_mutex_unlock(&pixel_pack_lock);
+			return;
+		}
+		pixel_pack.memos = grown;
+		pixel_pack.memo_capacity = capacity;
+	}
+	if (fwrite(pixels, 1, memo->size, pixel_pack.write) != memo->size)
+	{
+		platform_log("h3 level: the pixel pack's write failed: none written");
+		fclose(pixel_pack.write);
+		pixel_pack.write = NULL;
+		remove(pixel_pack.path);
+		pthread_mutex_unlock(&pixel_pack_lock);
+		return;
+	}
+	m = &pixel_pack.memos[pixel_pack.memo_count++];
+	memset(m, 0, sizeof(*m));
+	memcpy(m->key, key, H3_PIXEL_MEMO_KEY_SIZE);
+	snprintf(m->name, sizeof(m->name), "%s", memo->name);
+	m->aux_size = memo->aux_size <= sizeof(m->aux) ? memo->aux_size : 0;
+	memcpy(m->aux, memo->aux, sizeof(m->aux));
+	m->data_offset = pixel_pack.write_end;
+	m->size = memo->size;
+	m->sum = memo->sum;
+	m->width = memo->width;
+	m->height = memo->height;
+	m->format = memo->format;
+	m->mipmaps = memo->mipmaps;
+	m->good = 1;
+	pixel_pack.write_end += memo->size;
+	pthread_mutex_unlock(&pixel_pack_lock);
+}
+
+void h3_level_pixel_memo_check(unsigned char const *key, struct h3_pixel_memo const *now, unsigned char const *pixels)
+{
+	unsigned long sum = h3_level_pixel_memo_sum(pixels, now->size);
+	struct pixel_pack_memo *m;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	if (pixel_pack.write && (m = pixel_pack_memo_find(key)) != NULL && m->good &&
+		(m->size != now->size || m->sum != sum || m->width != now->width || m->height != now->height || m->format != now->format ||
+			m->mipmaps != now->mipmaps))
+	{
+		platform_log("h3 level: the pixel pack: a made map (%ux%u format %u, %lu bytes) was changed before it went to the level's file "
+			"(%ux%u format %u, %lu bytes): not kept", m->width, m->height, m->format, m->size, now->width, now->height, now->format,
+			now->size);
+		m->good = 0;
+		pixel_pack.memo_withdrawn++;
+	}
+	pthread_mutex_unlock(&pixel_pack_lock);
+}
+
+boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out)
+{
+	boolean ok;
+
+	pthread_mutex_lock(&pixel_pack_lock);
+	ok = pixel_pack_read(pack_offset, size, out);
+	pthread_mutex_unlock(&pixel_pack_lock);
+	return ok;
+}
+
+unsigned long h3_level_pixel_memo_put(void *stream, unsigned long pack_offset, unsigned long size)
+{
+	struct stream *s = stream;
+	unsigned long at;
+
+	stream_pad(s, 0x80);
+	at = stream_offset(s);
+	stream_put_pixel_pack(s, pack_offset, size);
+	return at;
 }
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
@@ -32095,7 +32360,7 @@ H3_ALIGN static boolean make_audit_on(void)
 /* (the lock held, the ranges sorted) */
 H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags, unsigned long room, unsigned char const *header)
 {
-	unsigned long megabyte, ranges = 2166136261UL, all = 2166136261UL, last_used = 0;
+	unsigned long megabyte, ranges = 2166136261UL, places = 2166136261UL, all = 2166136261UL, last_used = 0;
 	char line[512];
 	int used = 0;
 	long i;
@@ -32124,10 +32389,82 @@ H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags,
 		fields[1] = direct.ranges[i].size;
 		fields[2] = (unsigned long)direct.ranges[i].kind;
 		ranges = make_audit_sum(fields, sizeof(fields), ranges);
+		/* (where the bytes are held - memory, the spill, a pixel pack - is not what the file is) */
+		places = make_audit_sum(fields, 2 * sizeof(fields[0]), places);
 	}
 	platform_log("h3 level: %s: audit: the tag cache at %p, %lu MB room, written to %lu KB, sum %08lx; the header's sum %08lx; "
-		"%ld ranges' offsets, sizes and kinds %08lx", name, (void const *)tags, room >> 20, last_used >> 10, all,
-		make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), direct.range_count, ranges);
+		"%ld ranges' offsets, sizes and kinds %08lx, offsets and sizes alone %08lx", name, (void const *)tags, room >> 20, last_used >> 10,
+		all, make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), direct.range_count, ranges, places);
+}
+
+/* (the lock not held, the level made) the virtual file read whole as the
+loader reads it - every range from wherever it is held, the gaps zeros -
+and summed: two makes with this sum made the same file, whatever holds its
+bytes */
+H3_ALIGN static void make_audit_file(char const *name)
+{
+	unsigned long const chunk = 256UL * 1024UL, piece_size = 8UL << 20;
+	unsigned long at, end = direct.end, sum = 2166136261UL, piece = 2166136261UL, failed = 0;
+	unsigned char *buffer = malloc(chunk);
+	char line[512];
+	int used = 0;
+
+	if (!buffer)
+		return;
+	for (at = 0; at < end; at += chunk)
+	{
+		unsigned long size = end - at < chunk ? end - at : chunk;
+
+		if (!h3_level_direct_read(at, size, buffer))
+			failed++;
+		sum = make_audit_sum(buffer, size, sum);
+		piece = make_audit_sum(buffer, size, piece);
+		if (!((at + size) % piece_size) || at + size >= end)
+		{
+			used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", piece);
+			piece = 2166136261UL;
+			if (used > 400 || at + size >= end)
+			{
+				platform_log("h3 level: %s: audit: the virtual file's 8 MB pieces to %lu MB:%s", name, (at + size + piece_size - 1) / piece_size * 8,
+					line);
+				used = 0;
+			}
+		}
+	}
+	platform_log("h3 level: %s: audit: the virtual file's %lu bytes as read: sum %08lx (%lu reads failed)", name, end, sum, failed);
+	/* (HALO_H3_MAKE_AUDIT=2: each range's own sum, to find which one two makes differ in) */
+	if (atoi(getenv("HALO_H3_MAKE_AUDIT")) >= 2)
+	{
+		long i, count = direct.range_count;
+
+		for (i = 0; i < count; i++)
+		{
+			unsigned long offset = direct.ranges[i].offset, size = direct.ranges[i].size, done;
+			int kind = direct.ranges[i].kind;
+
+			sum = 2166136261UL;
+			used = 0;
+			for (done = 0; done < size; done += chunk)
+			{
+				unsigned long n = size - done < chunk ? size - done : chunk;
+
+				h3_level_direct_read(offset + done, n, buffer);
+				sum = make_audit_sum(buffer, n, sum);
+				/* (a range of megabytes: its 256 KB pieces' sums too) */
+				if (size >= (4UL << 20))
+				{
+					used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", make_audit_sum(buffer, n, 2166136261UL));
+					if (used > 400 || done + n >= size)
+					{
+						platform_log("h3 level: %s: audit: range %ld's 256 KB pieces to %lu KB:%s", name, i, (done + n) >> 10, line);
+						used = 0;
+					}
+				}
+			}
+			platform_log("h3 level: %s: audit: range %ld: %lu bytes at %lu, kind %d: sum %08lx", name, i, size, offset, kind, sum);
+		}
+	}
+	free(buffer);
 }
 
 H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
@@ -32220,6 +32557,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	if (make_audit_on())
 		make_audit_log(name, tags, room, made_header);
 	pthread_mutex_unlock(&direct.lock);
+	if (make_audit_on())
+		make_audit_file(name);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
 		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,

@@ -5545,7 +5545,9 @@ H2_ALIGN static void h2w_textures_compress(struct build *build, long first, unsi
 		unsigned char *p, *out;
 		long levels = 0;
 
-		if (b->pixels || !(b->format == 10 || b->format == 11) || b->type != 0 || (w & (w - 1)) || (h & (h - 1)) || w < 4 || h < 4)
+		/* (a made bitmap - one whose pixels are a level's pixel pack's too) */
+		if (b->pixels || b->memo == BITMAP_MEMO_TAKEN || !(b->format == 10 || b->format == 11) || b->type != 0 || (w & (w - 1)) ||
+			(h & (h - 1)) || w < 4 || h < 4)
 			continue;
 		p = h2_cache_texture_read(build->cache, b->reference, b->size, &got);
 		if (!p || got < w * h * 4)

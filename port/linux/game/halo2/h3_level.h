@@ -235,6 +235,37 @@ swizzled (format 17; the caller frees); NULL if the sides are not powers of two 
 unsigned char *h3_level_bump_p8_make(unsigned char const *rgba, unsigned long w, unsigned long h, unsigned long *size,
 	unsigned short *mipmaps);
 
+/* the sandbox's made maps in the level's pixel pack (h3_level.c: "a level's
+pixels built ahead"). A made map's key is its maker's (h3_spartan.c);
+mode: 0 no pack, 1 a pack is read (h3_level_pixel_memo_take: TRUE and the
+made map's record and place in the pack when it has the key - nothing is
+read, made or held for it), 2 a pack is written (h3_level_pixel_memo_note:
+a made map's bytes kept under its key, their sum set in memo;
+h3_level_pixel_memo_check: the same map as it goes to the level's file -
+changed since, its note is taken back). h3_level_pixel_memo_put: a taken
+map's bytes made a range of the level's virtual file at the stream's end, as
+the made pixels would have been put: their offset */
+enum { H3_PIXEL_MEMO_KEY_SIZE = 16, H3_PIXEL_MEMO_AUX_SIZE = 240 };
+struct h3_pixel_memo
+{
+	char name[64];              /* the made map's own (H3_SPARTAN_NAME_SIZE) */
+	unsigned short width, height, format, mipmaps;
+	unsigned long size, pack_offset, sum;
+	/* (what else its maker found on the way and the make needs: an effect
+	sheet's sizes and palette rows, h3_effects.inc) */
+	unsigned long aux_size;
+	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
+};
+int h3_level_pixel_memo_mode(void);
+unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size);
+boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
+void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels);
+void h3_level_pixel_memo_check(unsigned char const *key, struct h3_pixel_memo const *now, unsigned char const *pixels);
+unsigned long h3_level_pixel_memo_put(void *stream, unsigned long pack_offset, unsigned long size);
+/* a taken map's bytes read from the pack (a check that sums a made map's
+pixels - nothing keeps them); FALSE if they cannot be */
+boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out);
+
 /* (h3_memory.c) the process's address space logged: its mapped total, the
 Xbox window's part, the C heap's, the largest free range ("h3 memory: when:");
 HALO_H3_MEMORY_LOG=0 off, =2 with the largest mappings */

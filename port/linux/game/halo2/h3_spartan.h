@@ -109,7 +109,15 @@ struct h3_spartan_bitmap
 	unsigned short mipmaps;
 	unsigned char *pixels;
 	unsigned long size;
+	/* (a sandbox's read, the level's pixel pack - h3_level.h) 0: none of it.
+	H3_SPARTAN_MEMO_NOTED: its pixels were noted in the pack being written
+	under memo_key. H3_SPARTAN_MEMO_TAKEN: the pack read has it - it was not
+	made: no pixels, its size bytes are the pack's at pack_offset */
+	unsigned char memo;
+	unsigned char memo_key[16];
+	unsigned long pack_offset;
 };
+enum { H3_SPARTAN_MEMO_NOTED = 1, H3_SPARTAN_MEMO_TAKEN = 2 };
 
 /* a material as this engine's model shaders and Halo 2's per-pixel model pass
 (h2_materials.h) draw it: base map, detail map, bump map, multipurpose map
@@ -325,6 +333,16 @@ void h3_bitmaps_read_rgba(
 	unsigned char **pixels,
 	unsigned long *widths,
 	unsigned long *heights);
+/* (a level's pixel pack, h3_level.h) which bytes of the map a bitmap's first
+image is, as h3_bitmaps_read_rgba reads it - its tag's name, its image's
+record, its resource's control data and its pages' own records with their
+checksums, and the settings the read goes by - hashed to identity (16
+bytes); FALSE if it is not a bitmap with a resource of its own */
+boolean h3_bitmap_identity(
+	struct h3_cache *cache,
+	long tag,
+	unsigned char *identity);
+
 void h3_bitmap_free(
 	unsigned char *pixels);
 /* (h3_effects.inc: set while it reads a distortion particle's map - V8U8

@@ -519,14 +519,18 @@ H2_ALIGN static long h3w_bitmap(struct build *build, struct h3_spartan *sp, shor
 		if (!strcmp(h3w_bitmaps.made[i].name, b->name))
 			return h3w_bitmaps.made[i].bitmap;
 	}
-	if (!b->pixels || !b->size)
+	if ((!b->pixels && b->memo != H3_SPARTAN_MEMO_TAKEN) || !b->size)
 		return NONE;
 	/* (h3vita) the model's pixels handed over to the build's bitmap, not
 	copied - a Guardian sandbox at the Vita's 256 held 50 MB of them twice at
 	the make's peak - when the name is remembered (a second ask for the same
 	map finds the bitmap by its name; the model keeps none). The kept arms
 	model's maps go the same way: their names are remembered first */
-	if (h3w_bitmaps.count < H3W_MAXIMUM_BITMAPS)
+	/* (a map taken from the level's pixel pack has none to hand over or copy:
+	the build's bitmap is the pack's bytes too) */
+	if (b->memo == H3_SPARTAN_MEMO_TAKEN)
+		pixels = NULL;
+	else if (h3w_bitmaps.count < H3W_MAXIMUM_BITMAPS)
 	{
 		pixels = b->pixels;
 		b->pixels = NULL;
@@ -539,6 +543,12 @@ H2_ALIGN static long h3w_bitmap(struct build *build, struct h3_spartan *sp, shor
 	}
 	snprintf(path, sizeof(path), "h3\\bitmaps\\%s", b->name);
 	made = bitmap_made(build, path, b->width, b->height, b->format, b->mipmaps, 0, pixels, b->size);
+	if (made != NONE && b->memo)
+	{
+		build->bitmaps[made].memo = b->memo == H3_SPARTAN_MEMO_TAKEN ? BITMAP_MEMO_TAKEN : BITMAP_MEMO_NOTED;
+		memcpy(build->bitmaps[made].memo_key, b->memo_key, sizeof(b->memo_key));
+		build->bitmaps[made].memo_pack_offset = b->pack_offset;
+	}
 	if (made != NONE && h3w_bitmaps.count < H3W_MAXIMUM_BITMAPS)
 	{
 		snprintf(h3w_bitmaps.made[h3w_bitmaps.count].name, H3_SPARTAN_NAME_SIZE, "%s", b->name);

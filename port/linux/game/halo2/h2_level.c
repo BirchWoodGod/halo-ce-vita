@@ -506,6 +506,8 @@ struct derived_recipe
 	unsigned long args[DERIVED_ARGS];
 };
 
+enum { BITMAP_MEMO_NOTED = 1, BITMAP_MEMO_TAKEN = 2 };
+
 struct bitmap
 {
 	long h2_tag;
@@ -527,6 +529,15 @@ struct bitmap
 	unsigned long pixels_size;
 	boolean premultiplied;      /* (HALO_H2_BUGFIX1) an additive users' copy, its colour times its alpha: h2fx_image_premultiplied_copy */
 	boolean pixels_put;         /* (h3vita, h3_sandbox_pixels_flush) its pixels already in the level's file at file_offset, size */
+	/* (a Halo 3 level's sandbox and its pixel pack, h3_level.h) 0: nothing of
+	it. BITMAP_MEMO_NOTED: its pixels were noted in the pack being written
+	under memo_key - checked against it as they go to the level's file.
+	BITMAP_MEMO_TAKEN: the pack read has it - a made bitmap as any other
+	(pixels_size its bytes) but with no pixels: they are the pack's at
+	memo_pack_offset, a range of the level's file */
+	unsigned char memo;
+	unsigned char memo_key[16];
+	unsigned long memo_pack_offset;
 	unsigned char *sidecar_pixels;   /* (made ones) full-size pixels for the PC tier's sidecar, the same format */
 	struct derived_recipe sidecar_recipe;  /* (a direct level) how those are made again, when not by recipe's maker */
 	boolean described;          /* (a direct level made without its checks) its size alone: no pixels, made at load */

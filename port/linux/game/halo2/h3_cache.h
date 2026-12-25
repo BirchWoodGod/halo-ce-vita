@@ -230,6 +230,17 @@ unsigned long h3_cache_page_size(
 	struct h3_cache *cache,
 	long page);
 
+/* a page's own record in the map as it is there (the file it is in, where,
+its sizes and its data's checksums) copied to out: its bytes, 0 if there is
+no such page or size is under H3_CACHE_PAGE_RECORD_SIZE - what says two
+reads of a page give the same bytes (a memo's key) */
+enum { H3_CACHE_PAGE_RECORD_SIZE = 0x58 };
+unsigned long h3_cache_page_record(
+	struct h3_cache *cache,
+	long page,
+	unsigned char *out,
+	unsigned long size);
+
 /* the requests read, one pass over each page they name (its deflate
 stream inflated once, a window at a time); FALSE (and why) if a page cannot
 be read - the requests got before it are done - or control's word stopped

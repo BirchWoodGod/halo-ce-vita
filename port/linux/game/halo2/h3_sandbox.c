@@ -342,6 +342,24 @@ void h3_sandbox_tag_parents(unsigned long group, unsigned long *parent, unsigned
 	}
 }
 
+/* (a level's pixel pack being written) a made bitmap noted in it, as its
+pixels go to the level's file: changed since it was made, the note is taken
+back */
+H2_ALIGN static void sandbox_memo_check(struct bitmap const *b)
+{
+	struct h3_pixel_memo now;
+
+	if (b->memo != BITMAP_MEMO_NOTED || !b->pixels)
+		return;
+	memset(&now, 0, sizeof(now));
+	now.width = b->width;
+	now.height = b->height;
+	now.format = b->format;
+	now.mipmaps = b->mipmaps;
+	now.size = b->pixels_size;
+	h3_level_pixel_memo_check(b->memo_key, &now, b->pixels);
+}
+
 boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned long instances, long tag_count, long first,
 	unsigned long scenario_root, unsigned long vertex_table, unsigned long index_table, long buffer_first, h3_sandbox_pixels_put put,
 	void *context)
@@ -423,7 +441,14 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 			break;
 		if (b->pixels && b->pixels_size)
 		{
+			sandbox_memo_check(b);
 			b->file_offset = put(context, b->pixels, b->pixels_size);
+			b->size = b->pixels_size;
+		}
+		else if (b->memo == BITMAP_MEMO_TAKEN && !b->pixels_put && b->pixels_size)
+		{
+			/* (the level's pixel pack's bytes: put as a range of it; context the level's stream) */
+			b->file_offset = h3_level_pixel_memo_put(context, b->memo_pack_offset, b->pixels_size);
 			b->size = b->pixels_size;
 		}
 		else if (b->pixels_put && b->size)
@@ -468,15 +493,29 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 void h3_sandbox_pixels_flush(struct h3_sandbox *sandbox, h3_sandbox_pixels_put put, void *context)
 {
 	struct build *build = sandbox->build;
-	unsigned long bytes = 0;
-	long i, count = 0;
+	unsigned long bytes = 0, taken_bytes = 0;
+	long i, count = 0, taken = 0;
 
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		struct bitmap *b = &build->bitmaps[i];
 
+		/* (a made map the level's pixel pack has: its bytes there made a range
+		of the level's file, where its pixels would have been put - context is
+		the level's stream) */
+		if (b->memo == BITMAP_MEMO_TAKEN && !b->pixels && b->pixels_size && !b->pixels_put)
+		{
+			b->file_offset = h3_level_pixel_memo_put(context, b->memo_pack_offset, b->pixels_size);
+			b->size = b->pixels_size;
+			b->pixels_put = TRUE;
+			taken_bytes += b->pixels_size;
+			b->pixels_size = 0;
+			taken++;
+			continue;
+		}
 		if (!b->pixels || !b->pixels_size)
 			continue;
+		sandbox_memo_check(b);
 		b->file_offset = put(context, b->pixels, b->pixels_size);
 		b->size = b->pixels_size;
 		b->pixels_put = TRUE;
@@ -487,6 +526,8 @@ void h3_sandbox_pixels_flush(struct h3_sandbox *sandbox, h3_sandbox_pixels_put p
 		count++;
 	}
 	platform_log("h3 sandbox: %ld bitmaps' pixels (%lu KB) into the level's file before its tags", count, bytes / 1024);
+	if (taken)
+		platform_log("h3 sandbox: %ld more bitmaps (%lu KB) are the level's pixel pack's: not made, not held", taken, taken_bytes / 1024);
 }
 
 long h3_sandbox_weapon(struct h3_sandbox const *sandbox, char const *h3_path)
