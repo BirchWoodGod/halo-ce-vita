@@ -1063,6 +1063,9 @@ static void stacks_log(void)
 	vita_host_log(line);
 }
 
+/* (the game's xbox_memory.c) */
+void platform_contiguous_report(unsigned long *in_use_kb, unsigned long *most_kb, unsigned long *lowest_any);
+
 static void heartbeat_thread(void *unused)
 {
 	(void)unused;
@@ -1111,6 +1114,14 @@ static void heartbeat_thread(void *unused)
 				__atomic_exchange_n(&memory_low[1], 0x7FFFFFFF, __ATOMIC_RELAXED),
 				__atomic_exchange_n(&memory_low[2], 0x7FFFFFFF, __ATOMIC_RELAXED));
 			vita_host_log(line);
+			{
+				unsigned long in_use, most, lowest;
+
+				platform_contiguous_report(&in_use, &most, &lowest);
+				snprintf(line, sizeof(line), "memory: the window's contiguous memory: %lu KB in use, %lu KB at most, "
+					"the lowest block placed top-down at 0x%08lx", in_use, most, lowest);
+				vita_host_log(line);
+			}
 		}
 		if (getenv("HALO_STACK_LOG") && atoi(getenv("HALO_STACK_LOG")))
 			stacks_log();

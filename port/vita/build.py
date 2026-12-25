@@ -127,17 +127,20 @@ HALO2_DEVICE_WINDOW = {
     "high": "0x86800000U",
     "tag_cache": "0x2000000UL",
 }
-# --vita-halo3-device: the same for Halo 3 mode's multiplayer maps. A 40 MB
-# tag cache (Guardian's tags and structure BSP are 36 MB), so 104 MB of
-# contiguous memory, and a 96 MB game heap for the level's make, which peaks
-# at 78 MB of the modes' heap (a 72 MB heap sent a block the game points at
-# outside the window); what the made level keeps for the loader is a file on
-# the card (the game's h3_level.c spill). One build cannot be both yet: the
-# window is sized before the mode is known.
+# --vita-halo3-device: the same for Halo 3 mode's multiplayer maps. A 48 MB
+# tag cache (Guardian's tags and structure BSP are 40 MB with the Spartan's
+# base armour alone, 43 MB with every armour permutation and the Elite), so
+# 112 MB of contiguous memory, and an 88 MB game heap: the modes' chunk is
+# all of it but 16 MB, 72 MB, where the level's make peaks at 61 MB (a block
+# of 1 MB or more goes outside the window when the chunk is full). The window
+# is 200 MB, as it was with a 40 MB tag cache and a 96 MB heap: the same user
+# RAM, all of it committed at start. What the made level keeps for the loader
+# is a file on the card (the game's h3_level.c spill). One build cannot be
+# both yet: the window is sized before the mode is known.
 HALO3_DEVICE_WINDOW = {
-    "low": "0x7A000000U",
-    "high": "0x86800000U",
-    "tag_cache": "0x2800000UL",
+    "low": "0x7A800000U",
+    "high": "0x87000000U",
+    "tag_cache": "0x3000000UL",
 }
 
 # what the Vita asks of the shared code (the game's
