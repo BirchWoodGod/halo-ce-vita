@@ -630,7 +630,16 @@ H3_ALIGN struct h2_graph *h3_animation_graph_memo(
 	graph_memo_number(&h, node_count);
 	if (node_count > 0)
 	{
-		graph_memo_bytes(&h, node_names, 32UL * (unsigned long)node_count);
+		for (k = 0; k < (unsigned long)node_count; k++)
+		{
+			/* (a name's text alone: what lies past its end is not the name) */
+			unsigned long length = 0;
+
+			while (length < 32 && node_names[k][length])
+				length++;
+			graph_memo_number(&h, (long long)length);
+			graph_memo_bytes(&h, node_names[k], length);
+		}
 		graph_memo_bytes(&h, node_defaults, sizeof(*node_defaults) * (unsigned long)node_count);
 		graph_memo_bytes(&h, node_parents, sizeof(*node_parents) * (unsigned long)node_count);
 	}

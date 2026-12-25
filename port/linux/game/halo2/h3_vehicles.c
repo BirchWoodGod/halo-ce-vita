@@ -1814,7 +1814,7 @@ H2_ALIGN static void h3v_graph_key(unsigned char *key, struct h3_cache *cache, s
 	{
 		struct h2w_node const *o = &v->model.nodes[n];
 
-		h3w_memo_bytes(&h, o->name, sizeof(o->name));
+		h3w_memo_name(&h, o->name, sizeof(o->name));
 		h3w_memo_number(&h, o->parent);
 		h3w_memo_bytes(&h, o->translation, sizeof(o->translation));
 		h3w_memo_bytes(&h, o->rotation, sizeof(o->rotation));

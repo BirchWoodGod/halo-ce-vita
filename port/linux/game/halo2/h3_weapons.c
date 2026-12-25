@@ -1097,6 +1097,17 @@ H2_ALIGN static void h3w_memo_string(struct h3w_memo_hash *h, char const *text)
 	h3w_memo_bytes(h, text, length);
 }
 
+/* a name field of size bytes: its text alone (what lies past its end is not the name) */
+H2_ALIGN static void h3w_memo_name(struct h3w_memo_hash *h, char const *name, unsigned long size)
+{
+	unsigned long length = 0;
+
+	while (length < size && name[length])
+		length++;
+	h3w_memo_number(h, (long long)length);
+	h3w_memo_bytes(h, name, length);
+}
+
 H2_ALIGN static void h3w_memo_key(struct h3w_memo_hash const *h, unsigned char *key)
 {
 	memcpy(key, &h->a, 8);
@@ -1130,7 +1141,8 @@ H2_ALIGN static void h3w_read_key(unsigned char *key, char const *kind, struct h
 	if (skeleton)
 	{
 		h3w_memo_number(&h, skeleton->node_count);
-		h3w_memo_bytes(&h, skeleton->names, sizeof(skeleton->names));
+		for (k = 0; k < H3_SPARTAN_MAXIMUM_NODES; k++)
+			h3w_memo_name(&h, skeleton->names[k], k < skeleton->node_count ? sizeof(skeleton->names[k]) : 0);
 		h3w_memo_bytes(&h, skeleton->parents, sizeof(skeleton->parents));
 		h3w_memo_bytes(&h, skeleton->inverse, sizeof(skeleton->inverse));
 		h3w_memo_number(&h, (long long)skeleton->node_size);
@@ -3149,7 +3161,7 @@ H2_ALIGN static void h3w_graph_put(struct h2w_graph const *g, unsigned char *out
 	pack_put(&p, (unsigned long)g->node_count & 0xFFFFFFFFUL, 4);
 	for (i = 0; i < H2W_MAXIMUM_GRAPH_NODES; i++)
 	{
-		memcpy(p, g->nodes[i].name, 32), p += 32;
+		pack_put_string(&p, g->nodes[i].name, 32);
 		pack_put(&p, (unsigned short)g->nodes[i].parent, 2);
 		pack_put(&p, (unsigned short)g->nodes[i].child, 2);
 		pack_put(&p, (unsigned short)g->nodes[i].sibling, 2);
@@ -3161,7 +3173,7 @@ H2_ALIGN static void h3w_graph_put(struct h2w_graph const *g, unsigned char *out
 	{
 		struct h2w_animation const *a = &g->animations[i];
 
-		memcpy(p, a->name, 32), p += 32;
+		pack_put_string(&p, a->name, 32);
 		pack_put(&p, (unsigned short)a->type, 2);
 		pack_put(&p, (unsigned short)a->frame_count, 2);
 		pack_put(&p, (unsigned short)a->frame_size, 2);
@@ -3290,7 +3302,7 @@ H2_ALIGN static void h3w_graph_key(unsigned char *key, struct h3_cache *cache, l
 	{
 		struct h2w_node const *o = &model->nodes[n];
 
-		h3w_memo_bytes(&h, o->name, sizeof(o->name));
+		h3w_memo_name(&h, o->name, sizeof(o->name));
 		h3w_memo_number(&h, o->parent);
 		h3w_memo_bytes(&h, o->translation, sizeof(o->translation));
 		h3w_memo_bytes(&h, o->rotation, sizeof(o->rotation));

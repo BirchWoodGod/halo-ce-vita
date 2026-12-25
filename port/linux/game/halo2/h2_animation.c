@@ -3845,7 +3845,7 @@ H2_ALIGN static void frozen_graph_put(unsigned char **p, struct h2_graph const *
 	{
 		struct ce_seat const *seat = &graph->seats[k];
 
-		pack_put_bytes(p, seat->label, 32);
+		pack_put_string(p, seat->label, 32);
 		pack_put_bytes(p, seat->looking, 24);
 		for (i = 0; i < CE_SEAT_ANIMATIONS; i++)
 			pack_put(p, (unsigned short)seat->animations[i], 2);
@@ -3861,8 +3861,8 @@ H2_ALIGN static void frozen_graph_put(unsigned char **p, struct h2_graph const *
 	/* (the report: its longs in order, 16 of them) */
 	for (i = 0; i < 16; i++)
 		pack_put(p, (unsigned long)report[i] & 0xFFFFFFFFUL, 4);
-	pack_put_bytes(p, graph->why, 160);
-	pack_put_bytes(p, graph->grip_marker, 32);
+	pack_put_string(p, graph->why, 160);
+	pack_put_string(p, graph->grip_marker, 32);
 }
 
 H2_ALIGN static void frozen_graph_get(unsigned char const **p, struct h2_graph *graph)
@@ -3905,7 +3905,7 @@ H2_ALIGN static void frozen_animation_put(unsigned char **p, struct ce_animation
 {
 	int k;
 
-	pack_put_bytes(p, a->name, 32);
+	pack_put_string(p, a->name, 32);
 	pack_put(p, (unsigned short)a->type, 2);
 	pack_put(p, (unsigned short)a->frame_count, 2);
 	pack_put(p, (unsigned short)a->frame_info_type, 2);
@@ -4022,7 +4022,8 @@ H2_ALIGN void *h2_graph_freeze(
 	frozen_graph_put(&p, graph);
 	if (n)
 	{
-		pack_put_bytes(&p, graph->node_names, 32 * n);
+		for (k = 0; k < (long)n; k++)
+			pack_put_string(&p, graph->node_names[k], 32);
 		pack_put_bytes(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
 		for (k = 0; k < (long)n; k++)
 			pack_put(&p, (unsigned short)graph->parents[k], 2);
@@ -4037,7 +4038,29 @@ H2_ALIGN void *h2_graph_freeze(
 
 		if (seat->alias || !seat->class_count)
 			continue;
-		pack_put_bytes(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
+		for (k = 0; k < seat->class_count; k++)
+		{
+			/* (a class as it lies - chars and shorts, alike on every build -, its strings' tails zeros) */
+			struct ce_class clean = seat->classes[k];
+			int ik, end, type;
+
+			memset(clean.label, 0, sizeof(clean.label));
+			snprintf(clean.label, sizeof(clean.label), "%.31s", seat->classes[k].label);
+			for (ik = 0; ik < MAXIMUM_CLASS_IK; ik++)
+			{
+				for (end = 0; end < 2; end++)
+				{
+					memset(clean.ik[ik][end], 0, sizeof(clean.ik[ik][end]));
+					snprintf(clean.ik[ik][end], sizeof(clean.ik[ik][end]), "%.31s", seat->classes[k].ik[ik][end]);
+				}
+			}
+			for (type = 0; type < MAXIMUM_TYPES; type++)
+			{
+				memset(clean.types[type].label, 0, sizeof(clean.types[type].label));
+				snprintf(clean.types[type].label, sizeof(clean.types[type].label), "%.31s", seat->classes[k].types[type].label);
+			}
+			pack_put_bytes(&p, &clean, sizeof(clean));
+		}
 	}
 	for (i = 0; i < graph->animation_count; i++)
 		frozen_animation_put(&p, &graph->animations[i]);

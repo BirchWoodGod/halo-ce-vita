@@ -87,6 +87,19 @@ static void pack_get_bytes(unsigned char const **p, void *bytes, unsigned long s
 	*p += size;
 }
 
+/* a string field of size bytes: its text to its end, then zeros (what lies past a string's end in memory - another
+build's leftovers - is never written) */
+static void pack_put_string(unsigned char **p, char const *text, unsigned long size)
+{
+	unsigned long n;
+
+	for (n = 0; n + 1 < size && text[n]; n++)
+		(*p)[n] = (unsigned char)text[n];
+	for (; n < size; n++)
+		(*p)[n] = 0;
+	*p += size;
+}
+
 /* (a made file's last 32 bytes) */
 static void pack_footer_put(unsigned char *out, unsigned long const *words)
 {
