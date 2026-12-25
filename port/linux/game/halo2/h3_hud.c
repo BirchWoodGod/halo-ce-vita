@@ -2276,9 +2276,9 @@ static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2
 		static int told;
 
 		if (told++ < 40)
-			platform_log("h3 hud: quad %.0f %.0f .. %.0f %.0f, colour %08lx, blend %d, texture %p (%d x %d, hardware %p)", corners[0][0],
+			platform_log("h3 hud: quad %.0f %.0f .. %.0f %.0f, colour %08lx, blend %d, texture %p (%d x %d, hardware %lx)", corners[0][0],
 				corners[0][1], corners[2][0], corners[2][1], (unsigned long)color, (int)blend, (void *)bitmap, bitmap ? bitmap->width : 0,
-				bitmap ? bitmap->height : 0, bitmap ? (void *)bitmap->hardware_format : NULL);
+				bitmap ? bitmap->height : 0, bitmap ? (unsigned long)bitmap->hardware_format : 0UL);
 	}
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
