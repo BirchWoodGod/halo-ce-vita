@@ -16,6 +16,11 @@ worker's), whose spare time they take. */
 #include "mt_pool.h"
 #include "render_epoch.h"
 
+/* a worker's stack (a console's device build may make it smaller) */
+#ifndef HALO_CONSOLE_MT_POOL_STACK_BYTES
+#define HALO_CONSOLE_MT_POOL_STACK_BYTES (1024 * 1024)
+#endif
+
 /* (render_epoch.h; perf/parallel-tick-2: a count - this pool's batch and
 mt_spin.c's phase may be under way at once) */
 volatile int halo_mt_parallel;
@@ -136,7 +141,7 @@ int halo_mt_workers(void)
 			pthread_attr_t attributes;
 
 			pthread_attr_init(&attributes);
-			pthread_attr_setstacksize(&attributes, 1024 * 1024);
+			pthread_attr_setstacksize(&attributes, HALO_CONSOLE_MT_POOL_STACK_BYTES);
 			/* (the Vita: the fourth core, then the second) */
 			if (pthread_create(&pool.threads[k], &attributes, worker, (void *)(uintptr_t)(k == 0 ? 3 : 1)) != 0)
 			{

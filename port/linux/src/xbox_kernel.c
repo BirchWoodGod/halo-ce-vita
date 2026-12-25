@@ -22,6 +22,10 @@ threads, asynchronous procedure calls, time, memory and debug output.
 #include <time.h>
 #include <unistd.h>
 
+#ifndef HALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK
+#define HALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK 0x100000
+#endif
+
 #define PLATFORM_HANDLE_SIGNATURE 0x686e646cUL /* 'hndl' */
 
 /* ---------- logging */
@@ -761,8 +765,10 @@ HANDLE WINAPI CreateThread(LPSECURITY_ATTRIBUTES attributes, DWORD stack_size,
 
 	pthread_attr_init(&thread_attributes);
 	pthread_attr_setdetachstate(&thread_attributes, PTHREAD_CREATE_DETACHED);
-	/* Xbox stacks are small; give the host a comfortable minimum */
-	pthread_attr_setstacksize(&thread_attributes, stack_size > 0x100000 ? stack_size : 0x100000);
+	/* Xbox stacks are small; give the host a comfortable minimum (a console's
+	device build may set a smaller one: HALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK) */
+	pthread_attr_setstacksize(&thread_attributes, stack_size > HALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK ? stack_size :
+		HALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK);
 	if (pthread_create(&thread->thread, &thread_attributes, thread_main, thread) != 0)
 	{
 		pthread_attr_destroy(&thread_attributes);
