@@ -936,6 +936,17 @@ BOOL platform_sdl_initialize(void)
 	miniupnpc does not, nor does a write to a closed pipe's standard error) */
 	signal(SIGPIPE, SIG_IGN);
 #endif
+#ifdef HALO_HALO2
+	/* (--make-vita-maps OUTDIR LEVEL...: the Vita's level files made, no
+	window, and the copy goes - port/linux/game/halo2/h3_vita_maps.c) */
+	{
+		int h3_vita_maps_wanted(void);
+		int h3_vita_maps_main(void);
+
+		if (h3_vita_maps_wanted())
+			exit(h3_vita_maps_main());
+	}
+#endif
 	/* a copy of the game started to open an invite link hands it to the
 	one already running, and goes */
 	if (p2p_hand_off_invite())

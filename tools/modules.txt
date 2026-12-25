@@ -363,6 +363,7 @@ port/linux/game/halo2/h3_spec_weapons.c                             modes/halo2 
 port/linux/game/halo2/h3_vehicle_stall.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_survival.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_vehicles.c                                 modes/halo2       halo2
+port/linux/game/halo2/h3_vita_maps.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_water.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_weapon_camera.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_camo.c                                     modes/halo2       halo2
