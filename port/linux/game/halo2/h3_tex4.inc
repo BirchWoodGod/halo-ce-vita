@@ -207,6 +207,9 @@ H3_ALIGN static boolean h3t4_wanted(void)
 
 	if (on < 0)
 		on = h3t4_switch("HALO_H3_TEX_ROUND4", TRUE);
+	/* (the Vita's make on a PC: the Vita has no store) */
+	if (h3_level_vita_make())
+		return FALSE;
 	/* (M8: a device without the hooks - the Vita's, GL ES - makes nothing of the store) */
 	if (!on || !halo_h3t4_texture_make || !halo_h3t4_texture_bind || !halo_h3t4_stage_set)
 		return FALSE;

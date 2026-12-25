@@ -511,11 +511,12 @@ static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
 /* (the level's pixel pack) what h3fx_sheet_for's bake leaves beside the
 sheet's bytes: a memo's aux */
+/* (its words 32 bits on every build: the pack is the same file on a PC and the Vita) */
 struct h3fx_sheet_memo
 {
-	unsigned long image_w, image_h;
-	unsigned long strip_first, strip_rows, strip_side;
-	unsigned long rows_known;
+	unsigned int image_w, image_h;
+	unsigned int strip_first, strip_rows, strip_side;
+	unsigned int rows_known;
 	float rows[16][3];
 };
 
@@ -639,7 +640,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		struct
 		{
 			unsigned char identity[3][H3_PIXEL_MEMO_KEY_SIZE];
-			long knobs[16];
+			int knobs[16];          /* (int: the key the same on every build) */
 			float values[8];
 			float rects[64][4];
 		} material;

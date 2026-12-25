@@ -3809,38 +3809,210 @@ H2_ALIGN unsigned long h2_graph_write(
 	return host->failed(c) ? 0 : root;
 }
 
-/* ---------- public code: a made graph as bytes (h2_graph_freeze, h2_graph_thaw) */
+/* ---------- public code: a made graph as bytes (h2_graph_freeze, h2_graph_thaw)
 
-enum { GRAPH_FROZEN_MAGIC = 0x7a663268, GRAPH_FROZEN_VERSION = 1 };     /* 'h2fz' */
+The bytes are the same on every build (a 64-bit PC's and the Vita's): each
+field is written at a fixed width, little-endian, and no pointer is written.
+A weapon class (ce_class: chars and shorts) and a node's pose (floats) lie
+alike on every build and are written as they are. */
 
-struct graph_frozen_head
+enum { GRAPH_FROZEN_MAGIC = 0x7a663268, GRAPH_FROZEN_VERSION = 2 };     /* 'h2fz' */
+enum
 {
-	unsigned long magic, version;
-	unsigned long graph_size, seat_size, class_size, animation_size, pose_size;
-	unsigned long node_count, seat_count, animation_count, class_total, data_total;
+	GRAPH_FROZEN_HEAD_WORDS = 12,
+	GRAPH_FROZEN_REPORT_BYTES = 4 * (6 + 9 + 1),
+	GRAPH_FROZEN_SEAT_BYTES = 32 + 24 + 2 * CE_SEAT_ANIMATIONS + 2 + 1 + 2 + 4 + 2,
+	GRAPH_FROZEN_GRAPH_BYTES = 2 + 2 + 4 + 4 + 4 + GRAPH_FROZEN_SEAT_BYTES * MAXIMUM_SEATS + 2 + 2 * CE_DAMAGE_ANIMATIONS +
+		GRAPH_FROZEN_REPORT_BYTES + 160 + 32,
+	GRAPH_FROZEN_ANIMATION_BYTES = 32 + 2 * 8 + 4 + 2 + 1 + 2 + 4 + 4 + 4 * 6 + 4 + 4 + 2,
 };
+
+H2_ALIGN static void frozen_put(unsigned char **p, unsigned long long value, int bytes)
+{
+	int k;
+
+	for (k = 0; k < bytes; k++)
+		(*p)[k] = (unsigned char)(value >> (8 * k));
+	*p += bytes;
+}
+
+H2_ALIGN static unsigned long long frozen_get(unsigned char const **p, int bytes)
+{
+	unsigned long long value = 0;
+	int k;
+
+	for (k = 0; k < bytes; k++)
+		value |= (unsigned long long)(*p)[k] << (8 * k);
+	*p += bytes;
+	return value;
+}
+
+H2_ALIGN static void frozen_put_float(unsigned char **p, float value)
+{
+	unsigned int bits;
+
+	memcpy(&bits, &value, 4);
+	frozen_put(p, bits, 4);
+}
+
+H2_ALIGN static float frozen_get_float(unsigned char const **p)
+{
+	unsigned int bits = (unsigned int)frozen_get(p, 4);
+	float value;
+
+	memcpy(&value, &bits, 4);
+	return value;
+}
+
+#define FROZEN_I16(p) ((short)(unsigned short)frozen_get(p, 2))
+#define FROZEN_I32(p) ((long)(int)(unsigned int)frozen_get(p, 4))
+
+H2_ALIGN static void frozen_bytes_put(unsigned char **p, void const *bytes, unsigned long size)
+{
+	memcpy(*p, bytes, size);
+	*p += size;
+}
+
+H2_ALIGN static void frozen_bytes_get(unsigned char const **p, void *bytes, unsigned long size)
+{
+	memcpy(bytes, *p, size);
+	*p += size;
+}
+
+H2_ALIGN static void frozen_graph_put(unsigned char **p, struct h2_graph const *graph)
+{
+	long k, i;
+	long const *report = &graph->report.animations;
+
+	frozen_put(p, (unsigned short)graph->graph_count, 2);
+	frozen_put(p, (unsigned short)graph->node_count, 2);
+	frozen_put(p, graph->node_list_checksum & 0xFFFFFFFFUL, 4);
+	frozen_put(p, (unsigned int)graph->flies, 4);
+	frozen_put(p, (unsigned long)graph->animation_count & 0xFFFFFFFFUL, 4);
+	for (k = 0; k < MAXIMUM_SEATS; k++)
+	{
+		struct ce_seat const *seat = &graph->seats[k];
+
+		frozen_bytes_put(p, seat->label, 32);
+		frozen_bytes_put(p, seat->looking, 24);
+		for (i = 0; i < CE_SEAT_ANIMATIONS; i++)
+			frozen_put(p, (unsigned short)seat->animations[i], 2);
+		frozen_put(p, (unsigned short)seat->class_count, 2);
+		frozen_put(p, seat->alias != 0, 1);
+		frozen_put(p, (unsigned short)seat->alias_of, 2);
+		frozen_put(p, seat->mode & 0xFFFFFFFFUL, 4);
+		frozen_put(p, (unsigned short)seat->mode_label, 2);
+	}
+	frozen_put(p, (unsigned short)graph->seat_count, 2);
+	for (i = 0; i < CE_DAMAGE_ANIMATIONS; i++)
+		frozen_put(p, (unsigned short)graph->damage[i], 2);
+	/* (the report: its longs in order, 16 of them) */
+	for (i = 0; i < 16; i++)
+		frozen_put(p, (unsigned long)report[i] & 0xFFFFFFFFUL, 4);
+	frozen_bytes_put(p, graph->why, 160);
+	frozen_bytes_put(p, graph->grip_marker, 32);
+}
+
+H2_ALIGN static void frozen_graph_get(unsigned char const **p, struct h2_graph *graph)
+{
+	long k, i;
+	long *report = &graph->report.animations;
+
+	memset(graph, 0, sizeof(*graph));
+	graph->graph_count = FROZEN_I16(p);
+	graph->node_count = FROZEN_I16(p);
+	graph->node_list_checksum = (unsigned long)frozen_get(p, 4);
+	graph->flies = (int)(unsigned int)frozen_get(p, 4);
+	graph->animation_count = FROZEN_I32(p);
+	for (k = 0; k < MAXIMUM_SEATS; k++)
+	{
+		struct ce_seat *seat = &graph->seats[k];
+
+		frozen_bytes_get(p, seat->label, 32);
+		frozen_bytes_get(p, seat->looking, 24);
+		for (i = 0; i < CE_SEAT_ANIMATIONS; i++)
+			seat->animations[i] = FROZEN_I16(p);
+		seat->class_count = FROZEN_I16(p);
+		seat->alias = (boolean)frozen_get(p, 1);
+		seat->alias_of = FROZEN_I16(p);
+		seat->mode = (unsigned long)frozen_get(p, 4);
+		seat->mode_label = FROZEN_I16(p);
+	}
+	graph->seat_count = FROZEN_I16(p);
+	for (i = 0; i < CE_DAMAGE_ANIMATIONS; i++)
+		graph->damage[i] = FROZEN_I16(p);
+	for (i = 0; i < 16; i++)
+		report[i] = FROZEN_I32(p);
+	frozen_bytes_get(p, graph->why, 160);
+	graph->why[159] = 0;
+	frozen_bytes_get(p, graph->grip_marker, 32);
+	graph->grip_marker[31] = 0;
+}
+
+H2_ALIGN static void frozen_animation_put(unsigned char **p, struct ce_animation const *a)
+{
+	int k;
+
+	frozen_bytes_put(p, a->name, 32);
+	frozen_put(p, (unsigned short)a->type, 2);
+	frozen_put(p, (unsigned short)a->frame_count, 2);
+	frozen_put(p, (unsigned short)a->frame_info_type, 2);
+	frozen_put(p, (unsigned short)a->loop_frame, 2);
+	frozen_put(p, (unsigned short)a->key_frame, 2);
+	frozen_put(p, (unsigned short)a->second_key_frame, 2);
+	frozen_put(p, (unsigned short)a->left_foot, 2);
+	frozen_put(p, (unsigned short)a->right_foot, 2);
+	frozen_put(p, (unsigned long)a->effect_tag & 0xFFFFFFFFUL, 4);
+	frozen_put(p, (unsigned short)a->effect_frame, 2);
+	frozen_put(p, a->disable_weapon_ik != 0, 1);
+	frozen_put(p, (unsigned short)a->next, 2);
+	frozen_put_float(p, a->weight);
+	frozen_put_float(p, a->normalized_weight);
+	for (k = 0; k < 6; k++)
+		frozen_put(p, a->flags[k] & 0xFFFFFFFFUL, 4);
+	frozen_put(p, (unsigned long)a->data_size & 0xFFFFFFFFUL, 4);
+	frozen_put(p, (unsigned long)a->frame_info_size & 0xFFFFFFFFUL, 4);
+	frozen_put(p, (unsigned short)a->frame_size, 2);
+}
+
+H2_ALIGN static void frozen_animation_get(unsigned char const **p, struct ce_animation *a)
+{
+	int k;
+
+	memset(a, 0, sizeof(*a));
+	frozen_bytes_get(p, a->name, 32);
+	a->name[31] = 0;
+	a->type = FROZEN_I16(p);
+	a->frame_count = FROZEN_I16(p);
+	a->frame_info_type = FROZEN_I16(p);
+	a->loop_frame = FROZEN_I16(p);
+	a->key_frame = FROZEN_I16(p);
+	a->second_key_frame = FROZEN_I16(p);
+	a->left_foot = FROZEN_I16(p);
+	a->right_foot = FROZEN_I16(p);
+	a->effect_tag = FROZEN_I32(p);
+	a->effect_frame = FROZEN_I16(p);
+	a->disable_weapon_ik = (boolean)frozen_get(p, 1);
+	a->next = FROZEN_I16(p);
+	a->weight = frozen_get_float(p);
+	a->normalized_weight = frozen_get_float(p);
+	for (k = 0; k < 6; k++)
+		a->flags[k] = (unsigned long)frozen_get(p, 4);
+	a->data_size = FROZEN_I32(p);
+	a->frame_info_size = FROZEN_I32(p);
+	a->frame_size = FROZEN_I16(p);
+}
 
 H2_ALIGN void *h2_graph_freeze(
 	struct h2_graph const *graph,
 	unsigned long *size)
 {
-	struct graph_frozen_head head;
-	unsigned long n = (unsigned long)graph->node_count, at;
-	unsigned char *bytes;
-	long i;
+	unsigned long head[GRAPH_FROZEN_HEAD_WORDS];
+	unsigned long n = (unsigned long)graph->node_count, class_total = 0, data_total = 0;
+	unsigned char *bytes, *p;
+	long i, k;
 
 	*size = 0;
-	memset(&head, 0, sizeof(head));
-	head.magic = GRAPH_FROZEN_MAGIC;
-	head.version = GRAPH_FROZEN_VERSION;
-	head.graph_size = sizeof(struct h2_graph);
-	head.seat_size = sizeof(struct ce_seat);
-	head.class_size = sizeof(struct ce_class);
-	head.animation_size = sizeof(struct ce_animation);
-	head.pose_size = sizeof(struct h2_animation_pose);
-	head.node_count = n;
-	head.seat_count = (unsigned long)graph->seat_count;
-	head.animation_count = (unsigned long)graph->animation_count;
 	if (graph->node_count < 0 || graph->seat_count < 0 || graph->seat_count > MAXIMUM_SEATS || graph->animation_count < 0 ||
 		(n && (!graph->node_names || !graph->node_defaults || !graph->parents || !graph->first_children || !graph->next_siblings)))
 	{
@@ -3862,7 +4034,7 @@ H2_ALIGN void *h2_graph_freeze(
 		}
 		if (seat->class_count < 0 || (seat->class_count && !seat->classes))
 			return NULL;
-		head.class_total += (unsigned long)seat->class_count;
+		class_total += (unsigned long)seat->class_count;
 	}
 	for (i = 0; i < graph->animation_count; i++)
 	{
@@ -3870,44 +4042,42 @@ H2_ALIGN void *h2_graph_freeze(
 
 		if (a->data_size < 0 || a->frame_info_size < 0 || (a->data_size && !a->data) || (a->frame_info_size && !a->frame_info))
 			return NULL;
-		head.data_total += (unsigned long)a->data_size + (unsigned long)a->frame_info_size;
+		data_total += (unsigned long)a->data_size + (unsigned long)a->frame_info_size;
 	}
-	*size = sizeof(head) + sizeof(struct h2_graph) + n * (32 + sizeof(struct h2_animation_pose) + 3 * sizeof(short)) +
-		head.class_total * sizeof(struct ce_class) + head.animation_count * sizeof(struct ce_animation) + head.data_total;
+	head[0] = GRAPH_FROZEN_MAGIC;
+	head[1] = GRAPH_FROZEN_VERSION;
+	head[2] = GRAPH_FROZEN_GRAPH_BYTES;
+	head[3] = GRAPH_FROZEN_SEAT_BYTES;
+	head[4] = sizeof(struct ce_class);
+	head[5] = GRAPH_FROZEN_ANIMATION_BYTES;
+	head[6] = sizeof(struct h2_animation_pose);
+	head[7] = n;
+	head[8] = (unsigned long)graph->seat_count;
+	head[9] = (unsigned long)graph->animation_count;
+	head[10] = class_total;
+	head[11] = data_total;
+	*size = 4 * GRAPH_FROZEN_HEAD_WORDS + GRAPH_FROZEN_GRAPH_BYTES + n * (32 + sizeof(struct h2_animation_pose) + 3 * 2) +
+		class_total * sizeof(struct ce_class) + head[9] * GRAPH_FROZEN_ANIMATION_BYTES + data_total;
 	bytes = malloc(*size + 1);
 	if (!bytes)
 	{
 		*size = 0;
 		return NULL;
 	}
-	memcpy(bytes, &head, sizeof(head));
-	at = sizeof(head);
-	{
-		struct h2_graph *copy = (struct h2_graph *)(bytes + at);
-
-		memcpy(copy, graph, sizeof(*graph));
-		copy->cache = NULL;
-		memset(&copy->source, 0, sizeof(copy->source));
-		memset(copy->graphs, 0, sizeof(copy->graphs));
-		copy->node_names = NULL;
-		copy->node_defaults = NULL;
-		copy->parents = copy->first_children = copy->next_siblings = NULL;
-		copy->sources = NULL;
-		copy->source_count = copy->source_capacity = 0;
-		copy->source_hash = NULL;
-		copy->source_hash_mask = 0;
-		copy->animations = NULL;
-		for (i = 0; i < MAXIMUM_SEATS; i++)
-			copy->seats[i].classes = NULL;
-		at += sizeof(*graph);
-	}
+	p = bytes;
+	for (k = 0; k < GRAPH_FROZEN_HEAD_WORDS; k++)
+		frozen_put(&p, head[k] & 0xFFFFFFFFUL, 4);
+	frozen_graph_put(&p, graph);
 	if (n)
 	{
-		memcpy(bytes + at, graph->node_names, 32 * n), at += 32 * n;
-		memcpy(bytes + at, graph->node_defaults, sizeof(struct h2_animation_pose) * n), at += sizeof(struct h2_animation_pose) * n;
-		memcpy(bytes + at, graph->parents, sizeof(short) * n), at += sizeof(short) * n;
-		memcpy(bytes + at, graph->first_children, sizeof(short) * n), at += sizeof(short) * n;
-		memcpy(bytes + at, graph->next_siblings, sizeof(short) * n), at += sizeof(short) * n;
+		frozen_bytes_put(&p, graph->node_names, 32 * n);
+		frozen_bytes_put(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
+		for (k = 0; k < (long)n; k++)
+			frozen_put(&p, (unsigned short)graph->parents[k], 2);
+		for (k = 0; k < (long)n; k++)
+			frozen_put(&p, (unsigned short)graph->first_children[k], 2);
+		for (k = 0; k < (long)n; k++)
+			frozen_put(&p, (unsigned short)graph->next_siblings[k], 2);
 	}
 	for (i = 0; i < graph->seat_count; i++)
 	{
@@ -3915,26 +4085,24 @@ H2_ALIGN void *h2_graph_freeze(
 
 		if (seat->alias || !seat->class_count)
 			continue;
-		memcpy(bytes + at, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
-		at += sizeof(struct ce_class) * (unsigned long)seat->class_count;
+		frozen_bytes_put(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
 	}
 	for (i = 0; i < graph->animation_count; i++)
-	{
-		struct ce_animation *a = (struct ce_animation *)(bytes + at);
-
-		memcpy(a, &graph->animations[i], sizeof(*a));
-		a->data = NULL;
-		a->frame_info = NULL;
-		at += sizeof(*a);
-	}
+		frozen_animation_put(&p, &graph->animations[i]);
 	for (i = 0; i < graph->animation_count; i++)
 	{
 		struct ce_animation const *a = &graph->animations[i];
 
 		if (a->data_size)
-			memcpy(bytes + at, a->data, (unsigned long)a->data_size), at += (unsigned long)a->data_size;
+			frozen_bytes_put(&p, a->data, (unsigned long)a->data_size);
 		if (a->frame_info_size)
-			memcpy(bytes + at, a->frame_info, (unsigned long)a->frame_info_size), at += (unsigned long)a->frame_info_size;
+			frozen_bytes_put(&p, a->frame_info, (unsigned long)a->frame_info_size);
+	}
+	if ((unsigned long)(p - bytes) != *size)
+	{
+		free(bytes);
+		*size = 0;
+		return NULL;
 	}
 	return bytes;
 }
@@ -3943,33 +4111,32 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 	void const *bytes,
 	unsigned long size)
 {
-	unsigned char const *b = bytes;
-	struct graph_frozen_head head;
+	unsigned char const *b = bytes, *p = bytes;
+	unsigned long head[GRAPH_FROZEN_HEAD_WORDS];
 	struct h2_graph *graph;
-	unsigned long n, at, need;
-	long i;
+	unsigned long n, need;
+	long i, k;
 	boolean ok = TRUE;
 
-	if (size < sizeof(head))
+	if (size < 4 * GRAPH_FROZEN_HEAD_WORDS)
 		return NULL;
-	memcpy(&head, b, sizeof(head));
-	if (head.magic != GRAPH_FROZEN_MAGIC || head.version != GRAPH_FROZEN_VERSION || head.graph_size != sizeof(struct h2_graph) ||
-		head.seat_size != sizeof(struct ce_seat) || head.class_size != sizeof(struct ce_class) ||
-		head.animation_size != sizeof(struct ce_animation) || head.pose_size != sizeof(struct h2_animation_pose) ||
-		head.seat_count > MAXIMUM_SEATS || head.node_count > 0x10000 || head.animation_count > 0x100000)
+	for (k = 0; k < GRAPH_FROZEN_HEAD_WORDS; k++)
+		head[k] = (unsigned long)frozen_get(&p, 4);
+	if (head[0] != GRAPH_FROZEN_MAGIC || head[1] != GRAPH_FROZEN_VERSION || head[2] != GRAPH_FROZEN_GRAPH_BYTES ||
+		head[3] != GRAPH_FROZEN_SEAT_BYTES || head[4] != sizeof(struct ce_class) || head[5] != GRAPH_FROZEN_ANIMATION_BYTES ||
+		head[6] != sizeof(struct h2_animation_pose) || head[8] > MAXIMUM_SEATS || head[7] > 0x10000 || head[9] > 0x100000 ||
+		head[10] > 0x100000 || head[11] > 0x40000000UL)
 	{
 		return NULL;
 	}
-	n = head.node_count;
-	need = sizeof(head) + sizeof(struct h2_graph) + n * (32 + sizeof(struct h2_animation_pose) + 3 * sizeof(short)) +
-		head.class_total * sizeof(struct ce_class) + head.animation_count * sizeof(struct ce_animation) + head.data_total;
+	n = head[7];
+	need = 4 * GRAPH_FROZEN_HEAD_WORDS + GRAPH_FROZEN_GRAPH_BYTES + n * (32 + sizeof(struct h2_animation_pose) + 3 * 2) +
+		head[10] * sizeof(struct ce_class) + head[9] * GRAPH_FROZEN_ANIMATION_BYTES + head[11];
 	if (need != size || !(graph = malloc(sizeof(*graph))))
 		return NULL;
-	at = sizeof(head);
-	memcpy(graph, b + at, sizeof(*graph));
-	at += sizeof(*graph);
-	if ((unsigned long)graph->node_count != n || (unsigned long)graph->seat_count != head.seat_count ||
-		(unsigned long)graph->animation_count != head.animation_count)
+	frozen_graph_get(&p, graph);
+	if ((unsigned long)graph->node_count != n || (unsigned long)graph->seat_count != head[8] ||
+		(unsigned long)graph->animation_count != head[9])
 	{
 		free(graph);
 		return NULL;
@@ -3979,16 +4146,19 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 	graph->parents = malloc(sizeof(short) * n + 1);
 	graph->first_children = malloc(sizeof(short) * n + 1);
 	graph->next_siblings = malloc(sizeof(short) * n + 1);
-	graph->animations = calloc(head.animation_count + 1, sizeof(struct ce_animation));
+	graph->animations = calloc(head[9] + 1, sizeof(struct ce_animation));
 	if (!graph->node_names || !graph->node_defaults || !graph->parents || !graph->first_children || !graph->next_siblings || !graph->animations)
 		ok = FALSE;
 	if (ok && n)
 	{
-		memcpy(graph->node_names, b + at, 32 * n), at += 32 * n;
-		memcpy(graph->node_defaults, b + at, sizeof(struct h2_animation_pose) * n), at += sizeof(struct h2_animation_pose) * n;
-		memcpy(graph->parents, b + at, sizeof(short) * n), at += sizeof(short) * n;
-		memcpy(graph->first_children, b + at, sizeof(short) * n), at += sizeof(short) * n;
-		memcpy(graph->next_siblings, b + at, sizeof(short) * n), at += sizeof(short) * n;
+		frozen_bytes_get(&p, graph->node_names, 32 * n);
+		frozen_bytes_get(&p, graph->node_defaults, sizeof(struct h2_animation_pose) * n);
+		for (k = 0; k < (long)n; k++)
+			graph->parents[k] = FROZEN_I16(&p);
+		for (k = 0; k < (long)n; k++)
+			graph->first_children[k] = FROZEN_I16(&p);
+		for (k = 0; k < (long)n; k++)
+			graph->next_siblings[k] = FROZEN_I16(&p);
 	}
 	for (i = 0; ok && i < graph->seat_count; i++)
 	{
@@ -3996,36 +4166,50 @@ H2_ALIGN struct h2_graph *h2_graph_thaw(
 
 		if (seat->alias)
 		{
+			if (seat->alias_of < 0 || seat->alias_of >= i)
+			{
+				ok = FALSE;
+				break;
+			}
 			seat->classes = graph->seats[seat->alias_of].classes;
 			continue;
 		}
 		if (!seat->class_count)
 			continue;
-		if (!(seat->classes = malloc(sizeof(struct ce_class) * (unsigned long)seat->class_count)))
+		if (seat->class_count < 0 || (unsigned long)(p - b) + sizeof(struct ce_class) * (unsigned long)seat->class_count > size ||
+			!(seat->classes = malloc(sizeof(struct ce_class) * (unsigned long)seat->class_count)))
 		{
 			ok = FALSE;
 			break;
 		}
-		memcpy(seat->classes, b + at, sizeof(struct ce_class) * (unsigned long)seat->class_count);
-		at += sizeof(struct ce_class) * (unsigned long)seat->class_count;
+		frozen_bytes_get(&p, seat->classes, sizeof(struct ce_class) * (unsigned long)seat->class_count);
 	}
-	if (ok)
+	for (i = 0; ok && i < graph->animation_count; i++)
 	{
-		memcpy(graph->animations, b + at, sizeof(struct ce_animation) * head.animation_count);
-		at += sizeof(struct ce_animation) * head.animation_count;
+		if ((unsigned long)(p - b) + GRAPH_FROZEN_ANIMATION_BYTES > size)
+			ok = FALSE;
+		else
+			frozen_animation_get(&p, &graph->animations[i]);
 	}
 	for (i = 0; ok && i < graph->animation_count; i++)
 	{
 		struct ce_animation *a = &graph->animations[i];
 
+		if (a->data_size < 0 || a->frame_info_size < 0 ||
+			(unsigned long)(p - b) + (unsigned long)a->data_size + (unsigned long)a->frame_info_size > size)
+		{
+			a->data_size = a->frame_info_size = 0;
+			ok = FALSE;
+			break;
+		}
 		if (a->data_size && (a->data = malloc((unsigned long)a->data_size)) != NULL)
-			memcpy(a->data, b + at, (unsigned long)a->data_size), at += (unsigned long)a->data_size;
+			frozen_bytes_get(&p, a->data, (unsigned long)a->data_size);
 		if (a->frame_info_size && (a->frame_info = malloc((unsigned long)a->frame_info_size)) != NULL)
-			memcpy(a->frame_info, b + at, (unsigned long)a->frame_info_size), at += (unsigned long)a->frame_info_size;
+			frozen_bytes_get(&p, a->frame_info, (unsigned long)a->frame_info_size);
 		if ((a->data_size && !a->data) || (a->frame_info_size && !a->frame_info))
 			ok = FALSE;
 	}
-	if (!ok || at != size)
+	if (!ok || (unsigned long)(p - b) != size)
 	{
 		/* (h2_graph_free's walk: what was not made is NULL) */
 		if (!graph->animations)

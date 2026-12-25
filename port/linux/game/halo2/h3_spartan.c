@@ -1332,7 +1332,7 @@ H3_ALIGN static unsigned long base_side_limit(void)
 #ifdef HALO_VITA
 	limit = setting ? (unsigned long)atol(setting) : 256;
 #else
-	limit = setting ? (unsigned long)atol(setting) : MAXIMUM_BASE_SIDE;
+	limit = setting ? (unsigned long)atol(setting) : h3_level_vita_make() ? 256 : MAXIMUM_BASE_SIDE;
 #endif
 	return limit < 4 ? 4 : limit > MAXIMUM_BASE_SIDE ? MAXIMUM_BASE_SIDE : limit;
 }
@@ -3471,6 +3471,8 @@ H3_ALIGN boolean h3_spartan_offered(void)
 #else
 	static int offered = -1;
 
+	if (h3_level_vita_make())
+		return FALSE;
 	if (offered < 0)
 	{
 		char const *setting = getenv("HALO_H3_MODELS");

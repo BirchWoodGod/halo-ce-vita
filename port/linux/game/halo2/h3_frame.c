@@ -78,6 +78,9 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 
 #include "h3_frame.h"
 
+/* (h3_level.c) whether levels are made as the Vita makes them */
+boolean h3_level_vita_make(void);
+
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
 
@@ -249,6 +252,9 @@ int h3_frame_enabled(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return FALSE;
 #else
+	/* (the Vita's make on a PC: a level made for the Vita, which has no pass) */
+	if (h3_level_vita_make())
+		return FALSE;
 	/* (a renderer that cannot run the pass - bgfx where its programs were not made or it has no float back buffer -
 	draws the level as a build without the pass does: its atmosphere made into the level's fog and the sky's maps, the
 	sky's own setting on the sky. HALO_H3_FRAME_DEVICE=0: the level made for the pass whatever the device says) */

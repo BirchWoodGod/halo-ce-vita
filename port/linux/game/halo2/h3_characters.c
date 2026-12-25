@@ -298,7 +298,7 @@ H2_ALIGN static boolean h3c_odst(void)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_ODST_AI");
 
-	return h3_level_odst() && (!setting || atoi(setting) != 0);
+	return !h3_level_vita_make() && h3_level_odst() && (!setting || atoi(setting) != 0);
 #else
 	return FALSE;
 #endif
@@ -311,6 +311,9 @@ H2_ALIGN static boolean h3c_on(void)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_H3_AI");
 
+	/* (the Vita's make on a PC: none, as on the Vita) */
+	if (h3_level_vita_make())
+		return FALSE;
 	/* (an ODST map: HALO_ODST_AI=0 leaves it without characters) */
 	if (h3_level_odst() && !h3c_odst())
 		return FALSE;

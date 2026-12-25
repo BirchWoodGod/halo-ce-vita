@@ -257,6 +257,11 @@ struct h3_pixel_memo
 	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
 };
 int h3_level_pixel_memo_mode(void);
+/* whether a level is made as the Vita makes it: on the Vita always; elsewhere
+with HALO_H3_VITA_MAKE=1 (a PC making the Vita's level files from the
+player's maps: the Vita's texture tier, its caps, the passes and parts it
+does without - h3_level.c's list, "the Vita's make on a PC") */
+boolean h3_level_vita_make(void);
 unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size);
 boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
 void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels);

@@ -89,6 +89,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 
 #include <unistd.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -555,6 +556,7 @@ struct build;
 /* (h3_object_light.c: HALO_H3_OBJ_MATERIALS and a part's switch) */
 int h3_obj8_on(char const *name);
 H3_ALIGN static boolean h3t4_wanted(void);
+H3_ALIGN static void vita_reduction_note(char const *name, unsigned long w, unsigned long h, unsigned long limit);
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
 	unsigned long group_tag, int albedo);
@@ -2382,7 +2384,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 #ifdef HALO_VITA
 	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : 256;
 #else
-	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : 1024;
+	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : h3_level_vita_make() ? 256 : 1024;
 #endif
 	if (limit < 4)
 		limit = 4;
@@ -2407,6 +2409,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	/* (a bump map: this engine's P8 bump, a byte a texel, 512 a side at most) */
 	if (mode == 7 && limit > 512)
 		limit = 512;
+	/* (the Vita's make on a PC: the textures its side makes smaller, for the manifest) */
+	if (mode != 4 && mode != 6 && mode != 8)
+		vita_reduction_note(h3_cache_tag_name(cache, tag), top_w, top_h, limit);
 	convert = mode != 8 && (!(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0);
 	/* (an add by the texels' alpha is made on decoded texels) */
 	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
@@ -3371,7 +3376,7 @@ H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned cha
 	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (menu_rule(build, "HALO_H3_SKY_ARGB") && image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
+	if (!h3_level_vita_make() && menu_rule(build, "HALO_H3_SKY_ARGB") && image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
 		return TRUE;
 #endif
 	return image_encode(rgba, w, h, out, out_size, format, mipmaps);
@@ -6192,6 +6197,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			/* (the desktop: Halo 3's own water pass - its colour texture the
 			base map, where it has one) */
+			if (!h3_level_vita_make())
 			{
 				long before_ripple = s->ripple, before_reflection = s->reflection;
 
@@ -15217,15 +15223,211 @@ the builder's run sets HALO_H3_TEX_ROUND4=0, the plain make.
 The file: the bytes, the level's entries, the sandbox's memos, a footer of
 eight words (magic, an entry's size, their count, their offset, a memo's
 size, their count, their offset, 0). A file of another layout - the first
-version's four-word footer - is refused whole and everything made. */
-#define PIXEL_PACK_MAGIC 0x32787033UL /* "3px2" */
+version's four-word footer - is refused whole and everything made.
 
+The file is the same on every machine that makes it: each record is written
+field by field (pp_put: little-endian, fixed widths, a pointer only as
+whether it is set), never as the structure the build lays out, so a pack a
+64-bit PC wrote is the Vita's byte for byte, and a bitmap is matched to an
+entry by its record written so (pixel_pack_bitmap_put), not by its bytes in
+memory. A footer of another magic - the packs written before ("3px2", whose
+records were the build's own structures) - is refused whole. */
+#define PIXEL_PACK_MAGIC 0x33787033UL /* "3px3" */
+enum { PIXEL_PACK_VERSION = 3 };
+
+/* ---------- the pack's records as written (fixed widths, little-endian) */
+
+H3_ALIGN static void pp_put(unsigned char **p, unsigned long long value, int bytes)
+{
+	int k;
+
+	for (k = 0; k < bytes; k++)
+		(*p)[k] = (unsigned char)(value >> (8 * k));
+	*p += bytes;
+}
+
+H3_ALIGN static unsigned long long pp_get(unsigned char const **p, int bytes)
+{
+	unsigned long long value = 0;
+	int k;
+
+	for (k = 0; k < bytes; k++)
+		value |= (unsigned long long)(*p)[k] << (8 * k);
+	*p += bytes;
+	return value;
+}
+
+/* (a field of each kind: put and got; i32 / u32 hold a long / unsigned long - every one of struct bitmap's is 32
+bits' worth on a 64-bit build too) */
+#define PP_BYTES_u8 1
+#define PP_BYTES_i16 2
+#define PP_BYTES_u16 2
+#define PP_BYTES_i32 4
+#define PP_BYTES_u32 4
+#define PP_BYTES_f32 4
+#define PP_BYTES_f64 8
+#define PP_TYPE_u8 unsigned char
+#define PP_TYPE_i16 short
+#define PP_TYPE_u16 unsigned short
+#define PP_TYPE_i32 long
+#define PP_TYPE_u32 unsigned long
+#define PP_TYPE_f32 float
+#define PP_TYPE_f64 double
+
+H3_ALIGN static void pp_put_u8(unsigned char **p, unsigned char v) { pp_put(p, v, 1); }
+H3_ALIGN static void pp_put_i16(unsigned char **p, short v) { pp_put(p, (unsigned short)v, 2); }
+H3_ALIGN static void pp_put_u16(unsigned char **p, unsigned short v) { pp_put(p, v, 2); }
+H3_ALIGN static void pp_put_i32(unsigned char **p, long v) { pp_put(p, (unsigned long)v & 0xFFFFFFFFUL, 4); }
+H3_ALIGN static void pp_put_u32(unsigned char **p, unsigned long v) { pp_put(p, v & 0xFFFFFFFFUL, 4); }
+H3_ALIGN static void pp_put_f32(unsigned char **p, float v)
+{
+	unsigned int bits;
+
+	memcpy(&bits, &v, 4);
+	pp_put(p, bits, 4);
+}
+H3_ALIGN static void pp_put_f64(unsigned char **p, double v)
+{
+	unsigned long long bits;
+
+	memcpy(&bits, &v, 8);
+	pp_put(p, bits, 8);
+}
+H3_ALIGN static unsigned char pp_get_u8(unsigned char const **p) { return (unsigned char)pp_get(p, 1); }
+H3_ALIGN static short pp_get_i16(unsigned char const **p) { return (short)(unsigned short)pp_get(p, 2); }
+H3_ALIGN static unsigned short pp_get_u16(unsigned char const **p) { return (unsigned short)pp_get(p, 2); }
+H3_ALIGN static long pp_get_i32(unsigned char const **p) { return (long)(int)(unsigned int)pp_get(p, 4); }
+H3_ALIGN static unsigned long pp_get_u32(unsigned char const **p) { return (unsigned long)pp_get(p, 4); }
+H3_ALIGN static float pp_get_f32(unsigned char const **p)
+{
+	unsigned int bits = (unsigned int)pp_get(p, 4);
+	float v;
+
+	memcpy(&v, &bits, 4);
+	return v;
+}
+H3_ALIGN static double pp_get_f64(unsigned char const **p)
+{
+	unsigned long long bits = pp_get(p, 8);
+	double v;
+
+	memcpy(&v, &bits, 8);
+	return v;
+}
+
+/* struct bitmap's every field, in its order: S a scalar, A an array of
+scalars (any shape), C a string, P a pointer (written as set or not). A
+field added to struct bitmap is added here too: pixel_pack_layout_check
+refuses packs (written or read) when the list leaves a hole in the structure */
+#define PP_BITMAP_FIELDS(S, A, C, P) \
+	S(i32, h3_tag) C(path) S(u16, width) S(u16, height) S(u16, mipmaps) S(u16, format) S(i32, page) S(u32, offset) \
+	S(u32, size) S(u32, file_offset) S(u32, file_size) S(u16, tint) S(u8, alpha) S(u8, written) S(u8, convert) \
+	S(u8, x360_tiled) S(u8, x360_linear) A(u8, x360_packed) S(u8, generated) S(i16, mode) S(u32, tint_key) \
+	S(u8, premultiplied) S(u8, under_light) A(f32, material_tint) S(f32, material_add) A(f32, material_add_colour) \
+	S(u8, add_by_alpha) P(kept) A(f32, mean) S(u8, composite) A(i32, sources) S(i32, scale_source) \
+	S(i32, scale_source2_plus_one) S(i16, type) S(u8, swizzled) S(i16, generated_kind) A(f32, source_scales) \
+	A(i32, detail_sources) S(u8, needs_alpha) S(i16, force_alpha) S(u8, keep) S(u8, additive) S(u8, white) \
+	S(u8, sprite) S(i16, shader) S(u16, made_width) S(u16, made_height) S(f32, detail_levels) S(u8, curve) \
+	S(u8, not_colour) S(u8, product) S(i16, product_option) S(u8, sky_added) S(u8, sky_layer) A(f32, channel_tints) \
+	S(u8, character_own_colours) S(i16, armor) S(i16, flash) A(f32, product_tint) A(f32, plasma_colours) \
+	S(u8, product_plain) S(i16, layer_count) S(f32, layer_depth) S(f32, layer_darken) A(f32, product_light) \
+	S(u8, sky_illum) S(u8, sky_lit) S(u8, sky_illum_added) S(f32, illum_gain) S(u8, hazed) P(held_rgba) \
+	A(f64, haze_sum) A(f64, air_sum) S(u8, cloud) S(u8, haze_coloured) S(u8, haze_added) S(u8, haze_texel) \
+	S(i32, haze_detail) S(f32, haze_detail_scale) S(i16, haze_detail_shader) P(haze_cells) P(haze_grid) S(u8, native) \
+	S(u8, native_stats) S(u8, stats_known) S(u8, stats_alpha) S(i32, native_record) S(u8, lit_blend) \
+	S(i16, lit_blend_shader)
+
+#define PP_FIELD_COUNT(f) (sizeof(((struct bitmap *)0)->f))
+#define PPS_BYTES(k, f) + PP_BYTES_##k
+#define PPA_BYTES(k, f) + PP_BYTES_##k * (PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k))
+#define PPC_BYTES(f) + PP_FIELD_COUNT(f)
+#define PPP_BYTES(f) + 1
+enum { PIXEL_PACK_BITMAP_BYTES = 0 PP_BITMAP_FIELDS(PPS_BYTES, PPA_BYTES, PPC_BYTES, PPP_BYTES) };
+
+/* a bitmap's record as the pack writes it */
+H3_ALIGN static void pixel_pack_bitmap_put(struct bitmap const *b, unsigned char *out)
+{
+	unsigned char *p = out;
+	unsigned long n;
+
+#define PPS_PUT(k, f) pp_put_##k(&p, b->f);
+#define PPA_PUT(k, f) for (n = 0; n < PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k); n++) pp_put_##k(&p, ((PP_TYPE_##k const *)(void const *)&b->f)[n]);
+#define PPC_PUT(f) memset(p, 0, PP_FIELD_COUNT(f)); for (n = 0; n + 1 < PP_FIELD_COUNT(f) && b->f[n]; n++) p[n] = (unsigned char)b->f[n]; p += PP_FIELD_COUNT(f);
+#define PPP_PUT(f) pp_put_u8(&p, b->f != NULL);
+	PP_BITMAP_FIELDS(PPS_PUT, PPA_PUT, PPC_PUT, PPP_PUT)
+#undef PPS_PUT
+#undef PPA_PUT
+#undef PPC_PUT
+#undef PPP_PUT
+}
+
+/* a record as written made a bitmap again (every pointer NULL); FALSE if it
+says one was set */
+H3_ALIGN static boolean pixel_pack_bitmap_get(unsigned char const *in, struct bitmap *b)
+{
+	unsigned char const *p = in;
+	unsigned long n;
+	boolean pointers = FALSE;
+
+	memset(b, 0, sizeof(*b));
+#define PPS_GET(k, f) b->f = pp_get_##k(&p);
+#define PPA_GET(k, f) for (n = 0; n < PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k); n++) ((PP_TYPE_##k *)(void *)&b->f)[n] = pp_get_##k(&p);
+#define PPC_GET(f) memcpy(b->f, p, PP_FIELD_COUNT(f)); b->f[PP_FIELD_COUNT(f) - 1] = 0; p += PP_FIELD_COUNT(f);
+#define PPP_GET(f) if (pp_get_u8(&p)) pointers = TRUE;
+	PP_BITMAP_FIELDS(PPS_GET, PPA_GET, PPC_GET, PPP_GET)
+#undef PPS_GET
+#undef PPA_GET
+#undef PPC_GET
+#undef PPP_GET
+	return !pointers;
+}
+
+/* whether PP_BITMAP_FIELDS is struct bitmap whole: each field's place
+right after the one before it, but for the padding its alignment asks
+(less than its own scalar's size), and the structure's end after the last */
+H3_ALIGN static boolean pixel_pack_layout_check(void)
+{
+	static int checked = -1;
+	struct field { unsigned long at, size, scalar; };
+	static struct field const fields[] = {
+#define PPS_ROW(k, f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(PP_TYPE_##k) },
+#define PPA_ROW(k, f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(PP_TYPE_##k) },
+#define PPC_ROW(f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), 1 },
+#define PPP_ROW(f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(void *) },
+		PP_BITMAP_FIELDS(PPS_ROW, PPA_ROW, PPC_ROW, PPP_ROW)
+#undef PPS_ROW
+#undef PPA_ROW
+#undef PPC_ROW
+#undef PPP_ROW
+	};
+	unsigned long k, end = 0, bad = 0;
+
+	if (checked >= 0)
+		return checked != 0;
+	checked = 1;
+	for (k = 0; k < sizeof(fields) / sizeof(fields[0]); k++)
+	{
+		if (checked && (fields[k].at < end || fields[k].at - end >= fields[k].scalar || fields[k].size % fields[k].scalar))
+			checked = 0, bad = k;
+		end = fields[k].at + fields[k].size;
+	}
+	if (checked && (end > sizeof(struct bitmap) || sizeof(struct bitmap) - end >= 8))
+		checked = 0, bad = k;
+	if (!checked)
+		platform_log("h3 level: the pixel pack's list of a bitmap's fields is not struct bitmap's (at its field %lu): no pack written or "
+			"read", bad);
+	return checked != 0;
+}
+
+/* an entry as written: its bytes' place and size, the scale it was made
+at, its record before and after (pixel_pack_bitmap_put) */
+enum { PIXEL_PACK_ENTRY_BYTES = 4 + 4 + 4 + 1 + 2 * PIXEL_PACK_BITMAP_BYTES };
 struct pixel_pack_entry
 {
 	unsigned long data_offset, size;
 	float scale_mean;
 	unsigned long scaled;
-	struct bitmap before, after;
+	unsigned char before[PIXEL_PACK_BITMAP_BYTES], after[PIXEL_PACK_BITMAP_BYTES];
 };
 
 struct pixel_pack_memo
@@ -15238,6 +15440,73 @@ struct pixel_pack_memo
 	unsigned long aux_size;
 	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
 };
+enum { PIXEL_PACK_MEMO_BYTES = H3_PIXEL_MEMO_KEY_SIZE + 64 + 3 * 4 + 4 * 2 + 1 + 4 + H3_PIXEL_MEMO_AUX_SIZE };
+
+H3_ALIGN static void pixel_pack_entry_put(struct pixel_pack_entry const *e, unsigned char *out)
+{
+	unsigned char *p = out;
+
+	pp_put_u32(&p, e->data_offset);
+	pp_put_u32(&p, e->size);
+	pp_put_f32(&p, e->scale_mean);
+	pp_put_u8(&p, (unsigned char)(e->scaled != 0));
+	memcpy(p, e->before, PIXEL_PACK_BITMAP_BYTES), p += PIXEL_PACK_BITMAP_BYTES;
+	memcpy(p, e->after, PIXEL_PACK_BITMAP_BYTES);
+}
+
+H3_ALIGN static void pixel_pack_entry_get(unsigned char const *in, struct pixel_pack_entry *e)
+{
+	unsigned char const *p = in;
+
+	e->data_offset = pp_get_u32(&p);
+	e->size = pp_get_u32(&p);
+	e->scale_mean = pp_get_f32(&p);
+	e->scaled = pp_get_u8(&p);
+	memcpy(e->before, p, PIXEL_PACK_BITMAP_BYTES), p += PIXEL_PACK_BITMAP_BYTES;
+	memcpy(e->after, p, PIXEL_PACK_BITMAP_BYTES);
+}
+
+H3_ALIGN static void pixel_pack_memo_put(struct pixel_pack_memo const *m, unsigned char *out)
+{
+	unsigned char *p = out;
+	unsigned long n;
+
+	memcpy(p, m->key, H3_PIXEL_MEMO_KEY_SIZE), p += H3_PIXEL_MEMO_KEY_SIZE;
+	memset(p, 0, 64);
+	for (n = 0; n + 1 < 64 && m->name[n]; n++)
+		p[n] = (unsigned char)m->name[n];
+	p += 64;
+	pp_put_u32(&p, m->data_offset);
+	pp_put_u32(&p, m->size);
+	pp_put_u32(&p, m->sum);
+	pp_put_u16(&p, m->width);
+	pp_put_u16(&p, m->height);
+	pp_put_u16(&p, m->format);
+	pp_put_u16(&p, m->mipmaps);
+	pp_put_u8(&p, (unsigned char)(m->good != 0));
+	pp_put_u32(&p, m->aux_size);
+	memcpy(p, m->aux, H3_PIXEL_MEMO_AUX_SIZE);
+}
+
+H3_ALIGN static void pixel_pack_memo_get(unsigned char const *in, struct pixel_pack_memo *m)
+{
+	unsigned char const *p = in;
+
+	memset(m, 0, sizeof(*m));
+	memcpy(m->key, p, H3_PIXEL_MEMO_KEY_SIZE), p += H3_PIXEL_MEMO_KEY_SIZE;
+	memcpy(m->name, p, 64), p += 64;
+	m->name[63] = 0;
+	m->data_offset = pp_get_u32(&p);
+	m->size = pp_get_u32(&p);
+	m->sum = pp_get_u32(&p);
+	m->width = pp_get_u16(&p);
+	m->height = pp_get_u16(&p);
+	m->format = pp_get_u16(&p);
+	m->mipmaps = pp_get_u16(&p);
+	m->good = pp_get_u8(&p);
+	m->aux_size = pp_get_u32(&p);
+	memcpy(m->aux, p, H3_PIXEL_MEMO_AUX_SIZE);
+}
 
 static struct
 {
@@ -15260,6 +15529,59 @@ static struct
 	char path[512];
 } pixel_pack;
 
+/* (h3_level.h) The Vita's make on a PC: what a level's make does
+otherwise on a Vita than on a PC, each made the Vita's where
+h3_level_vita_make() (HALO_H3_VITA_MAKE=1) - the textures' largest side 256
+(HALO_H3_MAXIMUM_TEXTURE's default) and the sandbox's base maps' 256; no
+material passes' store (the Vita has none); no frame pass (h3_frame.c: the
+level made for a device without it - its atmosphere the level's fog and the
+sky's maps); the Halo 2 converters' Vita caps (h2_caps.c); no desktop water
+pass, no objects' light probes, no atmosphere fog of the desktop, no sky
+ARGB, no baked repeats, no ODST layouts, no characters' AI, Forge's kinds
+and the palette's kinds only where asked (HALO_H3_VITA_FORGE=1), as a Vita
+whose Forge is off; the native bitmaps' budget 0. Not changed: the Vita's
+memory (its spill, kept blocks, the window) - room, not what is made */
+boolean h3_level_vita_make(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return TRUE;
+#else
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_VITA_MAKE");
+
+		on = setting && atoi(setting) != 0;
+		if (on)
+			platform_log("h3 level: levels made as the Vita makes them (HALO_H3_VITA_MAKE=1)");
+	}
+	return on != 0;
+#endif
+}
+
+/* (the written pack's counts, for a Vita make's manifest: h3_vita_maps.c) */
+static struct
+{
+	long bitmaps, maps, pieces, withdrawn;
+} vita_pack_counts;
+
+/* (the make's last audit sums, for the manifest) */
+static struct
+{
+	boolean known, file_known;
+	unsigned long tags, header, ranges, places, file;
+} audit_last;
+
+/* the textures made smaller than the map has them, for the Vita (the
+Vita's largest side): their names and sides, once each */
+static struct
+{
+	long count, listed;
+	char text[16384];
+	unsigned long used;
+} vita_reductions;
+
 /* (the memos, the written file: the sandbox's makers may note from a thread of their own) */
 static pthread_mutex_t pixel_pack_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -15273,8 +15595,65 @@ H3_ALIGN static boolean pixel_pack_plain(struct bitmap const *b)
 		b->h3_tag != NONE && b->page != NONE && b->size > 0;
 }
 
+H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, unsigned long *check);
+
+/* (the Vita) a level compiled on a PC: d:\vitamaps\halo3\<level>\ (the
+data folder's vitamaps/halo3/<level>/, h3_vita_maps.c), its pack taken
+only if its manifest names this map - its size and check - and this
+format; else said why, and the pack in the modes' folder read as before
+(none: the level made here). TRUE and path set: that folder's pack */
+H3_ALIGN static boolean pixel_pack_compiled(char const *maps_directory, char const *name, char *path, unsigned long path_size)
+{
+	char manifest[400], line[512], map[700], source_map[256] = "", expected[300];
+	unsigned long source_size = 0, source_check = 0, size = 0, check = 0;
+	long format = -1;
+	boolean sized = FALSE, checked = FALSE;
+	FILE *file;
+
+	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo3\\%s\\manifest.txt", name);
+	file = fopen(manifest, "r");
+	if (!file)
+		return FALSE;
+	while (fgets(line, sizeof(line), file))
+	{
+		char *end = strpbrk(line, "\r\n");
+
+		if (end)
+			*end = 0;
+		if (!strncmp(line, "format ", 7))
+			format = atol(line + 7);
+		else if (!strncmp(line, "source_map ", 11))
+			snprintf(source_map, sizeof(source_map), "%s", line + 11);
+		else if (!strncmp(line, "source_size ", 12))
+			source_size = strtoul(line + 12, NULL, 10), sized = TRUE;
+		else if (!strncmp(line, "source_check ", 13))
+			source_check = strtoul(line + 13, NULL, 16), checked = TRUE;
+	}
+	fclose(file);
+	snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
+	if (format != PIXEL_PACK_VERSION)
+	{
+		platform_log("h3 level: %s: vitamaps/halo3/%s was made for another version of Warthog Vita (format %ld, this one reads %d): not "
+			"used, the level is made here (make it again in Setup)", name, name, format, (int)PIXEL_PACK_VERSION);
+		return FALSE;
+	}
+	snprintf(expected, sizeof(expected), "%s.map", name);
+	if (!vita_map_check(map, &size, &check) || !sized || !checked || size != source_size || check != source_check ||
+		strcasecmp(source_map, expected))
+	{
+		platform_log("h3 level: %s: vitamaps/halo3/%s was made from another map (%s, %lu bytes, check %08lx; this card's %s is %lu bytes, "
+			"check %08lx): not used, the level is made here (make it again in Setup from the same map)", name, name,
+			source_map[0] ? source_map : "?", source_size, source_check, expected, size, check);
+		return FALSE;
+	}
+	snprintf(path, path_size, "d:\\vitamaps\\halo3\\%s\\%s.h3pixels", name, name);
+	platform_log("h3 level: %s: the level compiled on a PC taken (vitamaps/halo3/%s: made from %s, %lu bytes, check %08lx)", name, name,
+		source_map, source_size, source_check);
+	return TRUE;
+}
+
 /* (a level's make begins) its pack opened to read, or begun to write */
-H3_ALIGN static void pixel_pack_begin(char const *name)
+H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *name)
 {
 	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
 	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX"), *pieces = getenv("HALO_H3_PIXEL_PACK_MODELS");
@@ -15287,7 +15666,7 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
 	boolean host = folder && *folder;
 #endif
-	unsigned long footer[8];
+	unsigned long footer[8], magic = 0;
 
 	/* (a level made again to fit: the first try's pack) */
 	pthread_mutex_lock(&pixel_pack_lock);
@@ -15309,6 +15688,8 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 			platform_log("h3 level: no pixel pack written: the material passes' store is on (HALO_H3_TEX_ROUND4=0 for a builder's run)");
 		return;
 	}
+	if (!pixel_pack_layout_check())
+		return;
 #ifndef HALO_VITA
 	if (host)
 		snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s/%s.h3pixels", folder, name);
@@ -15331,7 +15712,10 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 #ifdef HALO_VITA
 	if (setting && !atoi(setting))
 		return;
+	/* (a level compiled on a PC, in its own folder, first) */
+	pixel_pack_compiled(maps_directory, name, pixel_pack.path, sizeof(pixel_pack.path));
 #else
+	(void)maps_directory;
 	if (!setting || !atoi(setting))
 		return;
 #endif
@@ -15345,18 +15729,38 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 		return;
 	h2_file_unbuffered(pixel_pack.read);
 	memset(footer, 0, sizeof(footer));
-	if (fseek(pixel_pack.read, -(long)sizeof(footer), SEEK_END) != 0 || fread(footer, 1, sizeof(footer), pixel_pack.read) != sizeof(footer) ||
-		footer[0] != PIXEL_PACK_MAGIC || footer[1] != sizeof(struct pixel_pack_entry) || footer[4] != sizeof(struct pixel_pack_memo) ||
-		footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
-		(pixel_pack.entries = malloc((footer[2] + 1) * sizeof(struct pixel_pack_entry))) == NULL ||
-		(pixel_pack.memos = malloc((footer[5] + 1) * sizeof(struct pixel_pack_memo))) == NULL ||
-		fseek(pixel_pack.read, (long)footer[3], SEEK_SET) != 0 ||
-		fread(pixel_pack.entries, sizeof(struct pixel_pack_entry), footer[2], pixel_pack.read) != footer[2] ||
-		fseek(pixel_pack.read, (long)footer[6], SEEK_SET) != 0 ||
-		fread(pixel_pack.memos, sizeof(struct pixel_pack_memo), footer[5], pixel_pack.read) != footer[5])
 	{
-		footer[5] = 0;
-		footer[0] = 0;
+		unsigned char raw[32], *records = NULL;
+		unsigned char const *q = raw;
+		unsigned long n;
+
+		if (fseek(pixel_pack.read, -(long)sizeof(raw), SEEK_END) == 0 && fread(raw, 1, sizeof(raw), pixel_pack.read) == sizeof(raw))
+		{
+			for (n = 0; n < 8; n++)
+				footer[n] = pp_get_u32(&q);
+		}
+		magic = footer[0];
+		if (footer[0] != PIXEL_PACK_MAGIC || footer[1] != PIXEL_PACK_ENTRY_BYTES || footer[4] != PIXEL_PACK_MEMO_BYTES ||
+			footer[7] != PIXEL_PACK_VERSION || footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
+			(pixel_pack.entries = malloc((footer[2] + 1) * sizeof(struct pixel_pack_entry))) == NULL ||
+			(pixel_pack.memos = malloc((footer[5] + 1) * sizeof(struct pixel_pack_memo))) == NULL ||
+			(records = malloc(footer[2] * PIXEL_PACK_ENTRY_BYTES + footer[5] * PIXEL_PACK_MEMO_BYTES + 1)) == NULL ||
+			fseek(pixel_pack.read, (long)footer[3], SEEK_SET) != 0 ||
+			fread(records, PIXEL_PACK_ENTRY_BYTES, footer[2], pixel_pack.read) != footer[2] ||
+			fseek(pixel_pack.read, (long)footer[6], SEEK_SET) != 0 ||
+			fread(records + footer[2] * PIXEL_PACK_ENTRY_BYTES, PIXEL_PACK_MEMO_BYTES, footer[5], pixel_pack.read) != footer[5])
+		{
+			footer[5] = 0;
+			footer[0] = 0;
+		}
+		else
+		{
+			for (n = 0; n < footer[2]; n++)
+				pixel_pack_entry_get(records + n * PIXEL_PACK_ENTRY_BYTES, &pixel_pack.entries[n]);
+			for (n = 0; n < footer[5]; n++)
+				pixel_pack_memo_get(records + footer[2] * PIXEL_PACK_ENTRY_BYTES + n * PIXEL_PACK_MEMO_BYTES, &pixel_pack.memos[n]);
+		}
+		free(records);
 	}
 	/* (a memo whose bytes are not in the file's data: not this file's) */
 	for (k = 0; k < (long)footer[5]; k++)
@@ -15368,7 +15772,9 @@ H3_ALIGN static void pixel_pack_begin(char const *name)
 	}
 	if (footer[0] != PIXEL_PACK_MAGIC)
 	{
-		platform_log("h3 level: %s: not this build's pixel pack: the level's pixels are made", pixel_pack.path);
+		platform_log("h3 level: %s: not a pixel pack of this version (%s): the level's pixels are made", pixel_pack.path,
+			magic == 0x32787033UL ? "an older one, its records the build's own structures" : magic == PIXEL_PACK_MAGIC ?
+			"its records' sizes or version differ, or it is cut short" : "another file");
 		free(pixel_pack.entries);
 		free(pixel_pack.memos);
 		fclose(pixel_pack.read);
@@ -15392,18 +15798,36 @@ H3_ALIGN static void pixel_pack_end(boolean made)
 	pthread_mutex_lock(&pixel_pack_lock);
 	if (pixel_pack.write)
 	{
-		unsigned long footer[8] = { PIXEL_PACK_MAGIC, sizeof(struct pixel_pack_entry), (unsigned long)pixel_pack.count, pixel_pack.write_end,
-			sizeof(struct pixel_pack_memo), (unsigned long)pixel_pack.memo_count,
-			pixel_pack.write_end + (unsigned long)pixel_pack.count * sizeof(struct pixel_pack_entry), 0 };
-		boolean ok = made && (pixel_pack.count || pixel_pack.memo_count) &&
-			fwrite(pixel_pack.entries, sizeof(struct pixel_pack_entry), (size_t)pixel_pack.count, pixel_pack.write) == (size_t)pixel_pack.count &&
-			fwrite(pixel_pack.memos, sizeof(struct pixel_pack_memo), (size_t)pixel_pack.memo_count, pixel_pack.write) == (size_t)pixel_pack.memo_count &&
-			fwrite(footer, 1, sizeof(footer), pixel_pack.write) == sizeof(footer);
+		unsigned long footer[8] = { PIXEL_PACK_MAGIC, PIXEL_PACK_ENTRY_BYTES, (unsigned long)pixel_pack.count, pixel_pack.write_end,
+			PIXEL_PACK_MEMO_BYTES, (unsigned long)pixel_pack.memo_count,
+			pixel_pack.write_end + (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES, PIXEL_PACK_VERSION };
+		unsigned long n, bytes = (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES + (unsigned long)pixel_pack.memo_count *
+			PIXEL_PACK_MEMO_BYTES + 32;
+		unsigned char *records = malloc(bytes + 1), *q;
+		boolean ok = made && records && (pixel_pack.count || pixel_pack.memo_count);
+
+		if (records)
+		{
+			for (n = 0; n < (unsigned long)pixel_pack.count; n++)
+				pixel_pack_entry_put(&pixel_pack.entries[n], records + n * PIXEL_PACK_ENTRY_BYTES);
+			q = records + (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES;
+			for (n = 0; n < (unsigned long)pixel_pack.memo_count; n++)
+				pixel_pack_memo_put(&pixel_pack.memos[n], q + n * PIXEL_PACK_MEMO_BYTES);
+			q += (unsigned long)pixel_pack.memo_count * PIXEL_PACK_MEMO_BYTES;
+			for (n = 0; n < 8; n++)
+				pp_put_u32(&q, footer[n]);
+		}
+		ok = ok && fwrite(records, 1, bytes, pixel_pack.write) == bytes;
+		free(records);
 
 		fclose(pixel_pack.write);
 		pixel_pack.write = NULL;
 		if (!ok)
 			remove(pixel_pack.path);
+		vita_pack_counts.bitmaps = ok ? pixel_pack.count : 0;
+		vita_pack_counts.maps = ok ? pixel_pack.memo_count - pixel_pack.piece_noted - (pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn) : 0;
+		vita_pack_counts.pieces = ok ? pixel_pack.piece_noted - pixel_pack.piece_withdrawn : 0;
+		vita_pack_counts.withdrawn = pixel_pack.memo_withdrawn;
 		platform_log("h3 level: %s: %s, %ld bitmaps, %ld of the sandbox's made maps (%ld more taken back), %ld of its models' pieces "
 			"(%lu KB; %ld more taken back), %lu KB", pixel_pack.path, ok ? "the pixel pack written" : "no pixel pack written", pixel_pack.count,
 			pixel_pack.memo_count - pixel_pack.piece_noted - (pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn),
@@ -15483,9 +15907,13 @@ H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap 
 	e->size = size;
 	e->scaled = scale_mean != NULL;
 	e->scale_mean = scale_mean ? *scale_mean : 0.0f;
-	e->before = *before;
-	e->after = *after;
-	e->after.file_offset = 0;
+	pixel_pack_bitmap_put(before, e->before);
+	{
+		struct bitmap noted = *after;
+
+		noted.file_offset = 0;
+		pixel_pack_bitmap_put(&noted, e->after);
+	}
 	pixel_pack.write_end += size;
 	pthread_mutex_unlock(&pixel_pack_lock);
 }
@@ -15501,19 +15929,24 @@ H3_ALIGN static void stream_put_pixel_pack(struct stream *s, unsigned long pack_
 then as the builder left it and its pixels the pack's */
 H3_ALIGN static boolean pixel_pack_take(struct build *build, struct bitmap *b)
 {
+	unsigned char record[PIXEL_PACK_BITMAP_BYTES];
 	long k;
 
 	if (!pixel_pack.read || !pixel_pack.entries || b->written || !pixel_pack_plain(b))
 		return FALSE;
+	pixel_pack_bitmap_put(b, record);
 	for (k = 0; k < pixel_pack.count; k++)
 	{
 		struct pixel_pack_entry const *e = &pixel_pack.entries[k];
+		struct bitmap after;
 
-		if (e->before.h3_tag != b->h3_tag || e->before.offset != b->offset || memcmp(&e->before, b, sizeof(*b)))
+		if (memcmp(e->before, record, sizeof(record)))
 			continue;
 		if (e->scaled != (unsigned long)(b->scale_source != NONE) || (e->scaled && e->scale_mean != bitmap_scale_mean(build, b)))
 			continue;
-		*b = e->after;
+		if (!pixel_pack_bitmap_get(e->after, &after))
+			continue;
+		*b = after;
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = e->size;
@@ -16099,7 +16532,7 @@ H3_ALIGN static unsigned long native_kept_budget(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 		long mb = setting ? atol(setting) : 0;
 #else
-		long mb = setting ? atol(setting) : 192;
+		long mb = setting ? atol(setting) : h3_level_vita_make() ? 0 : 192;
 #endif
 
 		native_kept.budget = mb > 0 ? (unsigned long)mb << 20 : 0;
@@ -20075,6 +20508,10 @@ H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	if (!config_boolean("game.forge"))
 		return FALSE;
+#else
+	/* (the Vita's make on a PC: as a Vita whose Forge is off, unless asked) */
+	if (h3_level_vita_make() && !(getenv("HALO_H3_VITA_FORGE") && atoi(getenv("HALO_H3_VITA_FORGE"))))
+		return FALSE;
 #endif
 	return h3_cache_read16(build->cache, build->scenario) == 1;
 }
@@ -20091,6 +20528,9 @@ H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
 		return FALSE;
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	if (!setting)
+		return FALSE;
+#else
+	if (h3_level_vita_make() && !setting)
 		return FALSE;
 #endif
 	return h3_cache_read16(build->cache, build->scenario) == 1 && !(setting && !atoi(setting));
@@ -25447,7 +25887,7 @@ H3_ALIGN static void repeats_bake(struct build *build, struct instance_order con
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 0;
 #else
-	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 2;
+	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : h3_level_vita_make() ? 0 : 2;
 #endif
 	long mesh_count = build->bsp_geometry.mesh_count, vertices = build->result->vertices, surfaces = build->result->surfaces;
 	long candidates = 0, baked = 0, placed = 0, full = 0, i;
@@ -25985,7 +26425,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			instance by its own per-vertex lighting - the mean of its
 			vertices' intensity and coefficients kept, the light field they
 			average to) */
-			if (index < lbsp_instance_count && s->vertex_count)
+			if (!h3_level_vita_make() && index < lbsp_instance_count && s->vertex_count)
 			{
 				unsigned char const *l = h3_cache_at(cache, lbsp_instances + 8 * index, 8);
 				short block = l ? read16(l + 2) : NONE;
@@ -29671,7 +30111,7 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 		{
 			float fog[6];
 
-			if (!wr->pt->b.failed && atmosphere_fog(build, fog))
+			if (!h3_level_vita_make() && !wr->pt->b.failed && atmosphere_fog(build, fog))
 			{
 				unsigned char *o = region_at(wr->pt, root);
 				int c;
@@ -30532,7 +30972,11 @@ H3_ALIGN static boolean level_make(
 	boolean part = make_part.active, made;
 
 	if (!part)
-		pixel_pack_begin(name);
+	{
+		memset(&vita_reductions, 0, sizeof(vita_reductions));
+		memset(&vita_pack_counts, 0, sizeof(vita_pack_counts));
+		pixel_pack_begin(maps_directory, name);
+	}
 	made = level_make_made(maps_directory, name, tags_base, room, header, result);
 	if (!part)
 		pixel_pack_end(made);
@@ -30663,7 +31107,8 @@ H3_ALIGN static boolean level_make_made(
 	with |xy| 0.04..0.37, as the CTX1 maps beside them. HALO_H3_DXN_UNSIGNED=0: never, =1 always) */
 	dxn_unsigned = h3_x360 && (getenv("HALO_H3_DXN_UNSIGNED") ? atoi(getenv("HALO_H3_DXN_UNSIGNED")) != 0 : TRUE);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
+	h3_odst = !h3_level_vita_make() &&
+		(h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
@@ -30995,7 +31440,7 @@ part_things_done:
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
 	keeps it, h3_object_light.c is the game's) */
-	if (!part_only)
+	if (!part_only && !h3_level_vita_make())
 		object_light_gather(build);
 #endif
 	/* (h3vita: the lightprobe's slices as read - 10 MB, held from the read - were the gather's and the bake's; the
@@ -32635,6 +33080,8 @@ H3_ALIGN static void *direct_make_thread(void *argument)
 	return NULL;
 }
 
+H3_ALIGN static void vita_make_progress(float progress);
+
 H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *name, unsigned char *tags, unsigned long room,
 	unsigned char *header, struct h3_level_build_result *result)
 {
@@ -32671,7 +33118,10 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 		float progress = h3_load_progress();
 
 		if (progress >= 0.0f)
+		{
 			game_loading_screen_frame(progress);
+			vita_make_progress(progress);
+		}
 		now = vita_host_time_us();
 		if (now - last > longest)
 			longest = now - last;
@@ -32710,6 +33160,9 @@ H3_ALIGN static boolean make_audit_on(void)
 	return getenv("HALO_H3_MAKE_AUDIT") && atoi(getenv("HALO_H3_MAKE_AUDIT"));
 }
 
+H3_ALIGN static void audit_last_set(unsigned long tags, unsigned long header, unsigned long ranges, unsigned long places);
+H3_ALIGN static void audit_last_file_set(unsigned long file);
+
 /* (the lock held, the ranges sorted) */
 H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags, unsigned long room, unsigned char const *header)
 {
@@ -32745,6 +33198,7 @@ H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags,
 		/* (where the bytes are held - memory, the spill, a pixel pack - is not what the file is) */
 		places = make_audit_sum(fields, 2 * sizeof(fields[0]), places);
 	}
+	audit_last_set(all, make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), ranges, places);
 	platform_log("h3 level: %s: audit: the tag cache at %p, %lu MB room, written to %lu KB, sum %08lx; the header's sum %08lx; "
 		"%ld ranges' offsets, sizes and kinds %08lx, offsets and sizes alone %08lx", name, (void const *)tags, room >> 20, last_used >> 10,
 		all, make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), direct.range_count, ranges, places);
@@ -32785,6 +33239,7 @@ H3_ALIGN static void make_audit_file(char const *name)
 		}
 	}
 	platform_log("h3 level: %s: audit: the virtual file's %lu bytes as read: sum %08lx (%lu reads failed)", name, end, sum, failed);
+	audit_last_file_set(sum);
 	/* (HALO_H3_MAKE_AUDIT=2: each range's own sum, to find which one two makes differ in) */
 	if (atoi(getenv("HALO_H3_MAKE_AUDIT")) >= 2)
 	{
@@ -32842,6 +33297,158 @@ H3_ALIGN static void make_audit_file(char const *name)
 		}
 	}
 	free(buffer);
+}
+
+/* ---------- private code: a level made for the Vita on a PC (h3_vita_maps.c's child)
+
+A copy run by --make-vita-maps (h3_vita_maps.c) makes one level as the Vita
+makes it (h3_level_vita_make) and writes its pixel pack where it is told
+(HALO_H3_PIXEL_PACK_FOLDER); HALO_H3_VITA_MAKE_RESULT names a file where it
+then says what it made - the source map, its size and check, the pack's
+counts, the textures made smaller than the map's and the audit's sums - for
+the manifest, and HALO_H3_VITA_MAKE_EXIT=1 ends the copy there. It prints
+"vita make progress: N" as the make goes. The source map's check (also the
+Vita's, for a manifest it reads) is a sum of its first 64 KB, 4 KB at each
+megabyte and its last 4 KB: it tells two maps apart without reading 100 MB
+on a memory card. */
+
+/* the check of a map file: FALSE if it cannot be read */
+H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, unsigned long *check)
+{
+	FILE *file = fopen(path, "rb");
+	unsigned char *buffer;
+	unsigned long sum = 2166136261UL, end, at;
+	boolean ok = TRUE;
+
+	*size = *check = 0;
+	if (!file)
+		return FALSE;
+	buffer = malloc(0x10000);
+	if (!buffer || fseek(file, 0, SEEK_END) != 0 || (long)(end = (unsigned long)ftell(file)) < 0)
+		ok = FALSE;
+	for (at = 0; ok && at < end; at = at ? at + 0x100000UL : 0x100000UL)
+	{
+		unsigned long n = at ? 0x1000UL : 0x10000UL;
+
+		n = end - at < n ? end - at : n;
+		if (fseek(file, (long)at, SEEK_SET) != 0 || fread(buffer, 1, n, file) != n)
+			ok = FALSE;
+		else
+			sum = make_audit_sum(buffer, n, sum);
+	}
+	if (ok && end > 0x1000UL)
+	{
+		if (fseek(file, (long)(end - 0x1000UL), SEEK_SET) != 0 || fread(buffer, 1, 0x1000UL, file) != 0x1000UL)
+			ok = FALSE;
+		else
+			sum = make_audit_sum(buffer, 0x1000UL, sum);
+	}
+	free(buffer);
+	fclose(file);
+	*size = end;
+	*check = ok ? (sum ^ (end & 0xFFFFFFFFUL)) & 0xFFFFFFFFUL : 0;
+	return ok;
+}
+
+
+H3_ALIGN static void audit_last_set(unsigned long tags, unsigned long header, unsigned long ranges, unsigned long places)
+{
+	audit_last.known = TRUE;
+	audit_last.tags = tags, audit_last.header = header, audit_last.ranges = ranges, audit_last.places = places;
+}
+
+H3_ALIGN static void audit_last_file_set(unsigned long file)
+{
+	audit_last.file_known = TRUE;
+	audit_last.file = file;
+}
+
+
+H3_ALIGN static void vita_reduction_note(char const *name, unsigned long w, unsigned long h, unsigned long limit)
+{
+	char line[400];
+	int n;
+
+	if (!h3_level_vita_make() || (w <= limit && h <= limit))
+		return;
+	n = snprintf(line, sizeof(line), "texture %s %lux%lu -> %lu\n", name ? name : "?", w, h, limit);
+	if (n <= 0 || strstr(vita_reductions.text, line))
+		return;
+	vita_reductions.count++;
+	if (vita_reductions.used + (unsigned long)n < sizeof(vita_reductions.text))
+	{
+		memcpy(vita_reductions.text + vita_reductions.used, line, (size_t)n + 1);
+		vita_reductions.used += (unsigned long)n;
+		vita_reductions.listed++;
+	}
+}
+
+H3_ALIGN static void vita_make_progress(float progress)
+{
+#ifndef HALO_VITA
+	static int last = -1;
+	int percent = (int)(progress * 100.0f);
+
+	if (!getenv("HALO_H3_VITA_MAKE_RESULT") || percent == last || percent < 0 || percent > 100)
+		return;
+	last = percent;
+	printf("vita make progress: %d\n", percent);
+	fflush(stdout);
+#else
+	(void)progress;
+#endif
+}
+
+/* (h3_level_direct_make, the make done or failed) what was made, for the manifest */
+H3_ALIGN static void vita_make_result(char const *name, boolean ok, char const *why, struct h3_level_build_result const *result)
+{
+#ifndef HALO_VITA
+	FILE *platform_host_fopen(const char *path, const char *mode);
+	char const *path = getenv("HALO_H3_VITA_MAKE_RESULT");
+	char map[700];
+	unsigned long size = 0, check = 0;
+	FILE *file;
+
+	if (!path || !*path || !h3_level_vita_make())
+		return;
+	snprintf(map, sizeof(map), "%s%s.map", direct.maps_directory, name ? name : "");
+	file = platform_host_fopen(path, "w");
+	if (file)
+	{
+		fprintf(file, "made %d\n", ok ? 1 : 0);
+		fprintf(file, "why %s\n", ok ? "" : why ? why : "");
+		fprintf(file, "level %s\n", name ? name : "");
+		if (vita_map_check(map, &size, &check))
+			fprintf(file, "source_map %s.map\nsource_size %lu\nsource_check %08lx\n", name ? name : "", size, check);
+		fprintf(file, "source_files %s\n", h3_x360 ? "xbox360" : "mcc");
+		fprintf(file, "format %d\n", (int)PIXEL_PACK_VERSION);
+		fprintf(file, "pack_bitmaps %ld\npack_maps %ld\npack_pieces %ld\npack_withdrawn %ld\n", vita_pack_counts.bitmaps,
+			vita_pack_counts.maps, vita_pack_counts.pieces, vita_pack_counts.withdrawn);
+		if (ok && result)
+			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n", result->microseconds / 1e6,
+				result->tag_count, result->tag_bytes / 1024, result->bsp_bytes / 1024, result->bitmap_bytes / 1024,
+				result->lightmap_bytes / 1024);
+		if (audit_last.known)
+			fprintf(file, "audit_pc tag_cache %08lx header %08lx ranges %08lx places %08lx\n", audit_last.tags, audit_last.header,
+				audit_last.ranges, audit_last.places);
+		if (audit_last.file_known)
+			fprintf(file, "audit_pc file %08lx\n", audit_last.file);
+		fprintf(file, "textures_smaller %ld\n", vita_reductions.count);
+		fputs(vita_reductions.text, file);
+		fclose(file);
+	}
+	if (getenv("HALO_H3_VITA_MAKE_EXIT") && atoi(getenv("HALO_H3_VITA_MAKE_EXIT")))
+	{
+		platform_log("h3 level: %s: made for the Vita (%s): the copy ends", name ? name : "?", ok ? "made" : "not made");
+		fflush(NULL);
+		_exit(ok ? 0 : 3);
+	}
+#else
+	(void)name;
+	(void)ok;
+	(void)why;
+	(void)result;
+#endif
 }
 
 H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
@@ -32925,6 +33532,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		direct_ranges_free();
 		pthread_mutex_unlock(&direct.lock);
 		snprintf(why, (size_t)why_size, "%s", result.why[0] ? result.why : "the level could not be made");
+		vita_make_result(name, FALSE, why, &result);
 		return FALSE;
 	}
 	qsort(direct.ranges, (size_t)direct.range_count, sizeof(*direct.ranges), direct_range_compare);
@@ -32941,6 +33549,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
 		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
+	vita_make_result(name, TRUE, NULL, &result);
 	/* (the loading screen's next step: the tags loaded into the tag cache) */
 	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;
