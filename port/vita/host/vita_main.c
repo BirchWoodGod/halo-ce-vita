@@ -684,17 +684,24 @@ SceUID __wrap_sceKernelCreateThread(const char *name, SceKernelThreadEntry entry
 	SceUID thread;
 	int index;
 
-	/* SDL's audio device thread (the game's mixer, dsound_sdl.c) on the
-	second core, beside the render worker, off the game thread's (the first)
-	and the tick's (the third): unpinned, it took a share of the tick's core
-	and the b30 fight ran at 13-15 frames a second, pinned 15-19.
-	HALO_AUDIO_CORE (0-2, -1 any) places it elsewhere */
+	/* SDL's audio device thread (the game's mixer, dsound_sdl.c: 34-40% of a
+	core in b30) is left to the kernel's choice of the three cores. It was
+	pinned to the second core, beside the render worker, since the builds
+	whose tick was the slowest thread (unpinned it took a share of the tick's
+	core: 13-15 frames a second in the b30 fight, pinned 15-19). With the
+	render worker the slowest thread it cost that thread its share: on the
+	dev Vita b30's landing ran at 18-19 frames a second pinned there, 12 on
+	the game thread's core, 8 on the tick's, and 24 unpinned (two runs; 23-25
+	with two of the cores to choose from), the minutes after it 30-31 against
+	32. HALO_AUDIO_CORE places it: 0-2 a core, 4-6 two cores (the first and
+	second, the second and third, the first and third), -1 any (the default;
+	3, the fourth core, is not this build's) */
 	if (name && !strncmp(name, "SDLAudio", 8))
 	{
-		static const int masks[3] = { 0x10000, 0x20000, 0x40000 };
-		int core = getenv("HALO_AUDIO_CORE") ? atoi(getenv("HALO_AUDIO_CORE")) : 1;
+		static const int masks[7] = { 0x10000, 0x20000, 0x40000, 0, 0x30000, 0x60000, 0x50000 };
+		int core = getenv("HALO_AUDIO_CORE") ? atoi(getenv("HALO_AUDIO_CORE")) : -1;
 
-		if (core >= 0 && core < 3)
+		if (core >= 0 && core < 7 && masks[core])
 			affinity = masks[core];
 	}
 	thread = __real_sceKernelCreateThread(name, entry, priority, stack, attributes, affinity, options);
