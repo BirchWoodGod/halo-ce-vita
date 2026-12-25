@@ -11086,4 +11086,11 @@ boolean h3_campaign_encounter_commanded(short encounter)
 	return FALSE;
 }
 
+boolean h3_campaign_volume_middle(char const *name, union real_point3d *middle)
+{
+	(void)name;
+	(void)middle;
+	return FALSE;
+}
+
 #endif

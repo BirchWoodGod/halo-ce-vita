@@ -55,7 +55,7 @@ each stall logged.
 #include "cseries.h"
 #include "h3_vehicle_stall.h"
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "h3_cache.h"
 #include "h3_sound1.h"

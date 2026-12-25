@@ -51,7 +51,7 @@ screen shake), as h3_equipment.c's explosions do.
 #include "h3_grenades.h"
 #include "h3_gren1.h"
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "h3_cache.h"
 #include "game/game.h"

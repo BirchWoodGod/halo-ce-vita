@@ -64,7 +64,7 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 
 #include "cseries.h"
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "game/game.h"
 #include "objects/objects.h"

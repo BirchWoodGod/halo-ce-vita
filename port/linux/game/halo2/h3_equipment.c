@@ -123,7 +123,7 @@ nothing followed (as before).
 #include "h3_gameplay.h"
 #include "h3_anim.h"
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "h3_cache.h"
 #include "cache/cache_files.h"

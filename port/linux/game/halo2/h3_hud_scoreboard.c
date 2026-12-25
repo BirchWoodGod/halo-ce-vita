@@ -63,7 +63,7 @@ score bars, as before. HALO_H3_HUD_SCOREBOARD_LOG=1: the tags logged as read.
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL)
 
 boolean h3_hud_scoreboard_enabled(void) { return FALSE; }
 boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scoreboard_values *values) { (void)local_player_index; (void)values; return FALSE; }

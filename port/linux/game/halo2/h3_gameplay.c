@@ -426,7 +426,7 @@ void h3_gameplay_map_loaded(void)
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
 }
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "cache/cache_files.h"
 #include "game/game.h"
@@ -886,7 +886,7 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	return TRUE;
 }
 
-#if !defined(HALO_RELEASE)
+#if !defined(HALO_RELEASE) || defined(HALO_CONSOLE_TEST_RUNS)
 
 /* ---------- the probe */
 
@@ -4480,7 +4480,7 @@ first press and no other. The game's own
 zoom is not changed) */
 void h3_gameplay_h2_tick(void)
 {
-#if !defined(HALO_RELEASE)
+#if !defined(HALO_RELEASE) || defined(HALO_CONSOLE_TEST_RUNS)
 	/* (the test commands' holds: not in a release build, which has no harness) */
 	gp_hold_update((long)game_time_get());
 #endif

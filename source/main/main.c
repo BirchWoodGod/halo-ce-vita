@@ -5873,8 +5873,8 @@ static void main_test_inject(
 	}
 }
 
-#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
-/* (the test range's: a test command run a tick on) */
+#if (!defined(HALO_RELEASE) && !defined(HALO_VITA)) || defined(HALO_CONSOLE_TEST_RUNS)
+/* (the test range's: a test command run a tick on; a console's test build has the Halo 3 probe's scripts too) */
 void h2_range_inject(
 	char const *command,
 	long delay)

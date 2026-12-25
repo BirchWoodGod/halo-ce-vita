@@ -41,7 +41,7 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "cseries.h"
 #include "h3_auto_turret.h"
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "h3_campaign.h"
 #include "h3_cache.h"

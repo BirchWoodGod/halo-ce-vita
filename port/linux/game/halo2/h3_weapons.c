@@ -200,7 +200,7 @@ the level: a weapon may come from another map. HALO_ODST_WEAPONS=0: read
 as Halo 3's (no weapon of an ODST map is made, as before). */
 H2_ALIGN static unsigned long h3w_object_shift(struct h3_cache *cache)
 {
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if !defined(HALO_GXM_NULL)
 	static struct h3_cache *known;
 	static char known_name[64];
 	static unsigned long shift;
@@ -2521,7 +2521,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 are not made (h3_players.inc) */
 H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 {
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if !defined(HALO_GXM_NULL)
 	char const *models = getenv("HALO_H3_PLAYER_MODELS"), *setting = getenv("HALO_H3_ELITE_FIRST_PERSON");
 
 	if ((models && !atoi(models)) || (setting && !atoi(setting)))

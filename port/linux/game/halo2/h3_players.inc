@@ -64,7 +64,7 @@ static struct
 
 H2_ALIGN static boolean h3p_on(void)
 {
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#if !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_H3_PLAYER_MODELS");
 
 	return !setting || atoi(setting) != 0;
@@ -321,6 +321,13 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 {
 	static char const *const looks[H3P_MODELS] = { "model=spartan,armoury=1", "model=elite,armoury=1" };
 	static char const *const names[H3P_MODELS] = { "Spartan", "Elite" };
+#if defined(HALO_VITA)
+	/* (the Vita: the Spartan's base set alone. A device build's tag cache has 4.5 MB to spare on Guardian; the Elite
+	with his own graph and collision model is 5 MB of tags or more, every armour permutation 1.3 MB: with either the
+	level was not made. HALO_H3_PLAYER_ELITE=1, HALO_H3_PLAYER_ARMOURY=1: each made, where a build has the room) */
+	static char const *const looks_base[H3P_MODELS] = { "model=spartan", "model=elite" };
+	char const *armoury = getenv("HALO_H3_PLAYER_ARMOURY"), *elite = getenv("HALO_H3_PLAYER_ELITE");
+#endif
 	short model;
 
 	h3p_free();
@@ -345,6 +352,10 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 
 		why[0] = 0;
 		h2w_model_begin(m);
+#if defined(HALO_VITA)
+		if (model == H3_MODEL_ELITE && !(elite && atoi(elite)))
+			goto next;
+#endif
 		/* (the Elite on his own bones, his graph made on them; where it cannot be, on the kit's as the Spartan) */
 		if (skeleton && model == H3_MODEL_ELITE)
 		{
@@ -360,7 +371,11 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		/* (a map without the model - a mission's: nothing said) */
 		if (!h3_model_catalog_read_from(cache, model, catalog))
 			goto next;
+#if defined(HALO_VITA)
+		sp = h3_spartan_read_from(cache, skeleton, armoury && atoi(armoury) ? looks[model] : looks_base[model], why, sizeof(why));
+#else
 		sp = h3_spartan_read_from(cache, skeleton, looks[model], why, sizeof(why));
+#endif
 		if (!sp)
 		{
 			platform_log("h3 players: the %s not read (%s)", names[model], why[0] ? why : "?");

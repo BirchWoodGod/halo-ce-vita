@@ -32,7 +32,7 @@ Halo 3 mode alone (halo3_mode_active); none of it in the Vita / null builds.
 #include "cseries.h"
 #include "h3_net.h"
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL)
 
 short h3_net_mode(void) { return H3_NET_NONE; }
 boolean h3_net_host(short mode, struct h3_net_game const *game) { (void)mode; (void)game; return FALSE; }

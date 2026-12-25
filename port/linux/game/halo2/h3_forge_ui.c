@@ -57,7 +57,7 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include <string.h>
 #include <strings.h>
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL)
 
 boolean h3_forge_ui_available(void) { return FALSE; }
 boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; return FALSE; }
