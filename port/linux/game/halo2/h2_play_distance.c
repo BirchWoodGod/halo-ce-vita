@@ -75,6 +75,9 @@ boolean h2_effect_marker_forward(char const *name, short count, char const *cons
 void h2_projectile_surface_hit(long projectile_index, real_vector3d const *normal);
 void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal);
 int h2_particle_rules(void);   /* (h2_particle_draw.c) */
+boolean h3_level_direct_loaded(void);
+boolean h3_effect_emission_place(short shape, real_euler_angles2d const *angles, real radius, real_vector3d *offset);
+long h3_effect_gust_count(long const *wave, long count);
 
 /* ---------- globals */
 
@@ -418,6 +421,101 @@ boolean h2_effect_emission(
 	direction->j = forward.j * way.i + left.j * way.j + up.j * way.k;
 	direction->k = forward.k * way.i + left.k * way.j + up.k * way.k;
 	return TRUE;
+}
+
+/* (a test's, HALO_H3_FX_EMIT_LOG=1) a line for each particle placed by its Halo 3 emitter's shape and for each event
+counted from a gust's wave; at most 20000 lines */
+static boolean h3_effect_emission_logging(
+	void)
+{
+	static int wanted = -1;
+	static long lines;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_FX_EMIT_LOG") && atoi(getenv("HALO_H3_FX_EMIT_LOG")) != 0;
+	return wanted && lines++ < 20000;
+}
+
+/* where a Halo 3 emitter's shape makes a particle, in its marker's space (the emitter's frame as h2_effect_emission's:
+x its direction, y left, z up). Halo 3's emitters name Halo 2's shapes; on a Halo 3 level this engine placed every
+particle as Halo CE's are - any way out from the emitter by its radius, a ball -, so a disc of blowing paper over a
+street came out as a ball about its middle, half of it under the ground. A disc: across the direction, at the
+particle's own radius from the middle (a radius read between two ends fills the disc). The particle's way stays as it
+was made (within the emitter's angle about its direction).
+STAND-INS, until measured against the original: a tube (a ring across the direction) and a line (along y) are placed
+by their shapes only with HALO_H3_FX_SHAPES=2 - a tube is most of Halo 3's emitters with a radius, and how its
+particles lean out is not known; whether a disc's particles fly straight out from its middle as Halo 2's do (ours
+keep their way: the paper has no speed of its own). HALO_H3_FX_SHAPES=0: every shape a ball, as before.
+FALSE: placed as before */
+boolean h3_effect_emission_place(
+	short shape,
+	real_euler_angles2d const *angles,
+	real radius,
+	real_vector3d *offset)
+{
+	static int wanted = -1;
+	unsigned long *seed = get_global_local_random_seed_address();
+	real_vector3d place, forward, left, up;
+	real around;
+
+	if (wanted < 0)
+	{
+		char const *v = getenv("HALO_H3_FX_SHAPES");
+
+		wanted = v && *v ? atoi(v) : 1;
+	}
+	if (wanted <= 0 || !h3_level_direct_loaded())
+		return FALSE;
+	if (shape != H2_EMISSION_SHAPE_DISC && !(wanted >= 2 && (shape == H2_EMISSION_SHAPE_TUBE || shape == H2_EMISSION_SHAPE_LINE)))
+		return FALSE;
+	if (shape == H2_EMISSION_SHAPE_LINE)
+		set_real_vector3d(&place, 0.0f, real_seed_random_range(seed, -radius, radius), 0.0f);
+	else
+	{
+		around = real_seed_random_range(seed, 0.0f, 2.0f * _pi);
+		set_real_vector3d(&place, 0.0f, sine(around) * radius, cosine(around) * radius);
+	}
+	set_real_vector3d(&forward, cosine(angles->yaw) * cosine(angles->pitch), sine(angles->yaw) * cosine(angles->pitch), sine(angles->pitch));
+	set_real_vector3d(&left, -sine(angles->yaw), cosine(angles->yaw), 0.0f);
+	cross_product3d(&forward, &left, &up);
+	offset->i = forward.i * place.i + left.i * place.j + up.i * place.k;
+	offset->j = forward.j * place.i + left.j * place.j + up.j * place.k;
+	offset->k = forward.k * place.i + left.k * place.j + up.k * place.k;
+	if (h3_effect_emission_logging())
+		platform_log("h3 effects: placed: tick %ld shape %d radius %.3f at %.3f %.3f %.3f of its emitter (along, left, up %.3f %.3f %.3f)",
+			(long)game_time_get(), (int)shape, radius, offset->i, offset->j, offset->k, place.i, place.j, place.k);
+	return TRUE;
+}
+
+/* how many particles an event of a Halo 3 emitter makes when its rate is a wave of the game's time (the wave as
+h2_effects.c wrote it beside the emitter's count: its frequency a second, its phase, and its two ends as fractions of
+the count - a cosine from the first to the second and back). The count is the wave's peak's; under the wave's zero
+nothing is made: paper along a street in gusts, none between them. A part of a particle is a chance of one (the
+effects' own random numbers, no game state). On a Halo 3 level alone */
+long h3_effect_gust_count(
+	long const *wave,
+	long count)
+{
+	real values[4], at, pieces;
+	long whole;
+
+	memcpy(values, wave, sizeof(values));
+	if (!(values[0] > 0.0f) || count <= 0 || !h3_level_direct_loaded())
+		return count;
+	at = 0.5f - 0.5f * cosine(2.0f * _pi * (values[0] * (real)game_time_get() / (real)TICKS_PER_SECOND + values[1]));
+	pieces = (real)count * (values[2] + (values[3] - values[2]) * at);
+	if (!(pieces > 0.0f))
+	{
+		if (h3_effect_emission_logging())
+			platform_log("h3 effects: gust: tick %ld count 0 of %ld (the wave at %.3f)", (long)game_time_get(), count, at);
+		return 0;
+	}
+	whole = (long)pieces;
+	if (real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f) < pieces - (real)whole)
+		whole++;
+	if (h3_effect_emission_logging())
+		platform_log("h3 effects: gust: tick %ld count %ld of %ld (the wave at %.3f)", (long)game_time_get(), whole < count ? whole : count, count, at);
+	return whole < count ? whole : count;
 }
 
 /* the way of a marker a Halo 2 effect names and the effect's maker did not

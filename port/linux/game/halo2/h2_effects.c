@@ -559,6 +559,7 @@ struct h2fx_emitter
 	short count[2];
 	short repeat;               /* entries written of it (its count each) */
 	float chance;               /* (its rate under a particle a tick: that fraction, 0 none) */
+	float gust[4];              /* (a Halo 3 rate that is a wave of the game's time: its frequency a second - 0 none -, its phase, and the wave's two ends as fractions of its count; effects.c counts each event's by it, h3_effect_gust_count) */
 	boolean one_generation;     /* (made anew each tick it loops, one tick's alone alive: h2_effect_particle_in_distance) */
 	short distribution;
 	float distances[4];         /* (its rate times its system's distance fade: near, the range it fades in over, far, the range it fades out over; far 0 none) */
@@ -5969,6 +5970,13 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 			{
 				for (c = 0; c < 4; c++)
 					writef(o + 0xD0 + 4 * c, m->distances[c]);
+			}
+			/* (a Halo 3 emitter whose rate is a wave of the game's time: the wave, for effects.c's count of each
+			event - h3_effect_gust_count) */
+			if (m->gust[0] > 0.0f)
+			{
+				for (c = 0; c < 4; c++)
+					writef(o + 0x2C + 4 * c, m->gust[c]);
 			}
 			if (h2fx_scale_counts)
 				write32(o + 0xE0, 1UL << 5);   /* (count scaled by A: the attachment's scale) */

@@ -1623,6 +1623,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	long pmdf = NONE, distortion_map = NONE;
 	struct h3fxt_emitter read_emitter;
 	float moved_gravity = 0.0f, moved_drag = 0.0f;
+	float gust[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, gust_peak = 0.0f;
 	struct h3fxt_particle read_particle;
 	struct h3fx_light light;
 	float light_birth[2][3], light_birth_most[3], light_life[H2_PARTICLE_STYLE_SAMPLES][3], light_most[3] = { 0.0f, 0.0f, 0.0f };
@@ -1761,9 +1762,37 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			sum += at > 0.0f ? at : 0.0f;
 		}
 		sum /= 64.0f;
+		/* (the wave itself kept: the emitter's count is made its peak's, and each event's is counted from the wave
+		at the game's time as the event starts - h3_effect_gust_count -, so the pieces come in gusts with the same
+		number over a period. The wave's two ends are read where its cosine is at each; kept only where the made
+		function is that cosine between them at every sample. HALO_H3_FX_GUSTS=0: the steady mean, as before) */
+		if (sum > 0.0f && h3fx_knob("HALO_H3_FX_GUSTS"))
+		{
+			float low = h2fx_scalar(&rate, -rate.data[1] * period, 0.5f, 0.0f);
+			float high = h2fx_scalar(&rate, (0.5f - rate.data[1]) * period, 0.5f, 0.0f);
+			boolean cosine = high > 0.0f && high > low;
+
+			for (q = 0; q < 64 && cosine; q++)
+			{
+				float x = period * ((float)q + 0.5f) / 64.0f;
+				float wave = 0.5f - 0.5f * cosf(6.2831853f * (rate.data[0] * x + rate.data[1]));
+
+				if (fabsf(h2fx_scalar(&rate, x, 0.5f, 0.0f) - (low + (high - low) * wave)) > 0.001f * high)
+					cosine = FALSE;
+			}
+			if (cosine)
+			{
+				gust_peak = high;
+				gust[0] = rate.data[0], gust[1] = rate.data[1], gust[2] = low / high, gust[3] = 1.0f;
+				if (h3fx.debug)
+					platform_log("h3 effects: %s: a rate in gusts by the game's time (every %.1f s): %.2f..%.2f a second, its mean %.2f",
+						h3_cache_tag_name(cache, prt3), period, low, high, sum);
+				sum = high;
+			}
+		}
 		if (sum > 0.0f)
 		{
-			if (h3fx.debug)
+			if (h3fx.debug && gust_peak <= 0.0f)
 				platform_log("h3 effects: %s: a periodic rate by the game's time (every %.1f s): its mean %.2f a second",
 					h3_cache_tag_name(cache, prt3), period, sum);
 			memset(&rate, 0, sizeof(rate));
@@ -2078,6 +2107,9 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		if (m->count[1] == 0 && n[1] > 0.0f)
 			m->count[1] = 1;
 		m->chance = n[1] < 1.0f ? 0.5f * (n[0] + n[1]) : 0.0f;
+		/* (a rate in gusts: its count is its peak's, the wave written beside it) */
+		if (gust_peak > 0.0f)
+			memcpy(m->gust, gust, sizeof(m->gust));
 		/* (its starting count at once, a rate's over the event) */
 		m->distribution = bounds[1] > 0.0f && seconds > 0.05f && start_bounds[1] < 0.5f ? 2 : 0;
 	}
