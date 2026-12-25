@@ -2083,6 +2083,10 @@ boolean h3_ai_unit_berserk_seat(long unit_index)
 calls, here so that a build without the navigation module still links. */
 #include "halo_port_features.h"
 #if HALO_AI_NAV
+#if !(defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL))
+/* (a build this file's game headers are not read in: the point type first) */
+#include "math/real_math.h"
+#endif
 #include "ai_nav.h"
 #endif
 struct path_state;
