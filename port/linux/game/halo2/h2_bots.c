@@ -44,6 +44,11 @@ were written for Halo CE's levels; on these:
   was a blow. h2_bots_juggernaut_hold_fire holds a shot with one of them
   in the line of fire, h2_bots_juggernaut_hold_blow a blow with one within
   its reach.
+- Skill: a bot turned to its target's true place every tick and went on
+  aiming at it behind a wall, and the higher skills dealt players more
+  damage than the game's. h2_bots_skill gives each skill its reaction, aim
+  and memory here, and h2_bots_target_seen the target as the bot saw it a
+  moment ago, which is what it aims by.
 
 Every function here answers for a Halo 2 level alone (h2_rules_level).
 */
@@ -429,4 +434,149 @@ boolean h2_bots_juggernaut_hold_blow(long unit_index, long target_unit_index, re
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* ---------- skill, and the target as a bot sees it */
+
+/* The bots' skills were Normal's numbers scaled by the campaign's difficulty
+table, damage and vitality with them: at Heroic a bot's shots hurt a player
+1.4 times as much and a player's shots hurt it 1.2 times less, and at every
+skill a bot turned to its target's true place each tick, 330 degrees a
+second, so a strafing player was never led off its aim; it went on aiming
+at a player gone behind a wall for half a second, and took one back in
+sight within two seconds with no reaction and no aim error. On a Halo 2
+level the skills are these instead: no more than the game's own damage for
+anyone (mpbots.c keeps Easy's handicap alone), and the skill in what a
+player's skill is - how soon it reacts, how far off its
+aim starts and how fast it settles, how fast it turns, how old the sight it
+aims by is (H2_BOTS_SIGHT: a player follows a target a fraction of a second
+behind, and is led off by a strafe that turns), and how long out of sight a
+target stays in mind.
+
+These are this engine's stand-ins: nothing in a map's files says how a bot
+should aim, and the game has no multiplayer bots to measure. They were set
+by measuring the bots against each other on Lockout - the time from a new
+target's sight to the trigger, the share of the firing time the aim is on a
+target that strafes and on one that has just turned, the share of an SMG's
+rounds that hit. Normal as it was held a target that had just turned its
+strafe four ticks in five and hit with 56% of an SMG's rounds; with these,
+one tick in three and 39%, with as many kills. */
+static struct h2_bots_skill const h2_bots_skills[4] =
+{
+	/* reaction s, aim error deg, settle s, tremble x, turn deg/tick, fire cone, lead, head chance, sight delay, memory */
+	{ 0.90f, 13.0f, 1.6f, 1.2f, 7.0f, 2.6f, 0.4f, 0.15f, 9, 15 },
+	{ 0.65f, 10.0f, 1.3f, 1.0f, 8.5f, 2.0f, 0.5f, 0.30f, 7, 20 },
+	{ 0.45f, 7.5f, 1.0f, 0.8f, 10.0f, 1.6f, 0.7f, 0.45f, 6, 30 },
+	{ 0.30f, 5.0f, 0.8f, 0.6f, 12.0f, 1.2f, 0.9f, 0.65f, 4, 45 },
+};
+
+/* the sights of its target a bot keeps: one a tick, this many ticks back */
+#define H2_BOTS_SIGHTS 32
+#define H2_BOTS_TRACKS 16
+
+struct h2_bots_sight
+{
+	long tick;
+	real_point3d point;
+	real_vector3d velocity;
+};
+
+struct h2_bots_track
+{
+	long target_unit_index;
+	long tick;
+	struct h2_bots_sight sights[H2_BOTS_SIGHTS];
+};
+
+static struct h2_bots_track h2_bots_tracks[H2_BOTS_TRACKS];
+
+boolean h2_bots_skill(short skill, struct h2_bots_skill *values)
+{
+	if (!h2_rules_level() || skill < 0 || skill >= (short)NUMBEROF(h2_bots_skills))
+		return FALSE;
+	*values = h2_bots_skills[skill];
+	return TRUE;
+}
+
+static void h2_bots_track_clear(struct h2_bots_track *track)
+{
+	long k;
+
+	track->target_unit_index = NONE;
+	track->tick = NONE;
+	for (k = 0; k < H2_BOTS_SIGHTS; k++)
+		track->sights[k].tick = NONE;
+}
+
+void h2_bots_new_map(void)
+{
+	long k;
+
+	for (k = 0; k < H2_BOTS_TRACKS; k++)
+		h2_bots_track_clear(&h2_bots_tracks[k]);
+}
+
+boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, boolean in_sight, long delay_ticks,
+	real_vector3d *place, real_vector3d *motion)
+{
+	struct h2_bots_track *track;
+	struct h2_bots_sight const *sight = NULL;
+	struct object_datum *target;
+	long k, age;
+
+	if (!h2_rules_level() || bot_index < 0 || bot_index >= H2_BOTS_TRACKS || delay_ticks <= 0 || target_unit_index == NONE)
+		return FALSE;
+	target = object_get(target_unit_index);
+	track = &h2_bots_tracks[bot_index];
+	/* (another target, or the fight taken up again after a while: nothing
+	seen yet) */
+	if (track->target_unit_index != target_unit_index || track->tick == NONE || now < track->tick ||
+		now - track->tick > H2_BOTS_SIGHTS / 2)
+	{
+		h2_bots_track_clear(track);
+		track->target_unit_index = target_unit_index;
+	}
+	track->tick = now;
+	if (in_sight)
+	{
+		struct h2_bots_sight *seen = &track->sights[now % H2_BOTS_SIGHTS];
+
+		seen->tick = now;
+		seen->point = target->object.bounding_sphere_center;
+		seen->velocity = target->object.translational_velocity;
+	}
+	if (delay_ticks > H2_BOTS_SIGHTS / 2)
+		delay_ticks = H2_BOTS_SIGHTS / 2;
+	/* the newest sight as old as the delay; with none that old yet (a
+	target just taken), the oldest there is */
+	for (k = 0; k < H2_BOTS_SIGHTS; k++)
+	{
+		struct h2_bots_sight const *other = &track->sights[k];
+
+		if (other->tick == NONE || other->tick > now || now - other->tick >= H2_BOTS_SIGHTS)
+			continue;
+		if (!sight)
+			sight = other;
+		else if (now - sight->tick >= delay_ticks ?
+			(now - other->tick >= delay_ticks && other->tick > sight->tick) :
+			other->tick < sight->tick)
+		{
+			sight = other;
+		}
+	}
+	if (!sight)
+		return FALSE;
+	/* (as it moved then, for as long as the delay: in sight that is where it
+	is now unless it turned; out of sight it is where the bot last thought
+	it was going) */
+	age = now - sight->tick;
+	if (age > delay_ticks)
+		age = delay_ticks;
+	place->i = sight->point.x + sight->velocity.i * (real)age - target->object.bounding_sphere_center.x;
+	place->j = sight->point.y + sight->velocity.j * (real)age - target->object.bounding_sphere_center.y;
+	place->k = sight->point.z + sight->velocity.k * (real)age - target->object.bounding_sphere_center.z;
+	motion->i = sight->velocity.i - target->object.translational_velocity.i;
+	motion->j = sight->velocity.j - target->object.translational_velocity.j;
+	motion->k = sight->velocity.k - target->object.translational_velocity.k;
+	return TRUE;
 }

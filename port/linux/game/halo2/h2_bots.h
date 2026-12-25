@@ -67,4 +67,36 @@ juggernaut, or a player who is not is within the blow's reach in front of it
 (`yaw`: the way it faces) */
 boolean h2_bots_juggernaut_hold_blow(long unit_index, long target_unit_index, real_point3d const *eye, real yaw);
 
+/* the bots' skill on a Halo 2 level: how a bot reacts, aims and remembers,
+in mpbots.c's terms (its skill definition's fields of these names) */
+struct h2_bots_skill
+{
+	real reaction_seconds;
+	real aim_error_degrees;
+	real aim_settle_seconds;
+	real tremble_scale;
+	real turn_degrees_per_tick;
+	real fire_cone;
+	real lead;
+	real head_chance;
+	/* how many ticks old the sight of its target it aims by is */
+	short sight_delay_ticks;
+	/* how many ticks out of sight make a target a new one, turned to and
+	reacted to again */
+	short memory_ticks;
+};
+/* the values of a skill (0 easy to 3 legendary) on a Halo 2 level; FALSE on
+any other, *values left alone */
+boolean h2_bots_skill(short skill, struct h2_bots_skill *values);
+/* a bot fighting a target, this tick: the target as the bot saw it
+`delay_ticks` ago - *place from the target's centre now to where it would
+be had it kept moving as it did then, *motion from its velocity now to its
+velocity then. Out of sight (`in_sight` FALSE), the last sight of it is all
+there is: the place that motion left it. FALSE on a level that is not Halo
+2's, or with nothing seen yet */
+boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, boolean in_sight, long delay_ticks,
+	real_vector3d *place, real_vector3d *motion);
+/* a map loaded: nothing seen yet */
+void h2_bots_new_map(void);
+
 #endif
