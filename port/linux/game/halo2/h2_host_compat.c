@@ -1014,7 +1014,29 @@ static void *h2_heap_take_from(size_t alignment, size_t size, int chunks_only)
 				"heap's own, %lu KB at most", (unsigned long)(size >> 10), (unsigned long)(h2_heap_in_use >> 10),
 				(unsigned long)(h2_heap_large_in_use >> 10), (unsigned long)(h2_heap_peak >> 10));
 	}
-	pthread_mutex_unlock(&h2_heap_lock);
+	{
+		/* (debug) HALO_HEAP_CENSUS_PEAK_MB=n, with HALO_HEAP_LOG: the census
+		when the chunks' use first passes n MB, and at each 4 MB more - who
+		holds the heap at a make's most, where the census at its end finds
+		the scratch gone */
+		static long census_from = -1;
+		static size_t census_next;
+		int census = 0;
+
+		if (census_from < 0)
+		{
+			census_from = getenv("HALO_HEAP_CENSUS_PEAK_MB") ? atol(getenv("HALO_HEAP_CENSUS_PEAK_MB")) : 0;
+			census_next = (size_t)census_from << 20;
+		}
+		if (census_from > 0 && h2_heap_in_use >= census_next)
+		{
+			census_next = h2_heap_in_use + (4UL << 20);
+			census = 1;
+		}
+		pthread_mutex_unlock(&h2_heap_lock);
+		if (census)
+			h2_heap_census("the most so far");
+	}
 	return pointer;
 }
 

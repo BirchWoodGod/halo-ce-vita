@@ -31826,7 +31826,13 @@ game thread the screen stood still for the whole make, 3.6-6.5 s on PC);
 HALO_H3_DIRECT_THREAD=0, or no thread to be had: on the caller */
 enum
 {
+	/* (a console with little memory names its own: the stack is user RAM
+	for the whole make on the Vita, where Guardian's make went 196 KB deep) */
+#ifdef HALO_CONSOLE_H3_MAKE_STACK_BYTES
+	DIRECT_MAKE_STACK_BYTES = HALO_CONSOLE_H3_MAKE_STACK_BYTES
+#else
 	DIRECT_MAKE_STACK_BYTES = 8 * 1024 * 1024
+#endif
 };
 
 struct direct_make_job
@@ -32055,6 +32061,70 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 	return job.ok;
 }
 
+/* (debug) HALO_H3_MAKE_AUDIT=1: what a make leaves, for a level made ahead
+and loaded from a file: a sum of each megabyte of the tag cache's room, of
+the made header and of the virtual file's ranges in the log - two makes of
+one level with the same sums made the same bytes at the same addresses - and
+on the Vita the program's own static data the make wrote (its tables), as
+runs of bytes in <level>.statics in the modes' folder */
+#ifdef HALO_VITA
+void vita_host_statics_mark(void);
+void vita_host_statics_diff(void *opened, const char *path);
+#endif
+
+H3_ALIGN static unsigned long make_audit_sum(void const *data, unsigned long size, unsigned long sum)
+{
+	unsigned char const *bytes = data;
+	unsigned long i;
+
+	for (i = 0; i < size; i++)
+		sum = ((sum ^ bytes[i]) * 16777619UL) & 0xFFFFFFFFUL;
+	return sum;
+}
+
+H3_ALIGN static boolean make_audit_on(void)
+{
+	return getenv("HALO_H3_MAKE_AUDIT") && atoi(getenv("HALO_H3_MAKE_AUDIT"));
+}
+
+/* (the lock held, the ranges sorted) */
+H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags, unsigned long room, unsigned char const *header)
+{
+	unsigned long megabyte, ranges = 2166136261UL, all = 2166136261UL, last_used = 0;
+	char line[512];
+	int used = 0;
+	long i;
+
+	for (megabyte = 0; megabyte < room; megabyte += 1UL << 20)
+	{
+		unsigned long size = room - megabyte < (1UL << 20) ? room - megabyte : 1UL << 20;
+		unsigned long sum = make_audit_sum(tags + megabyte, size, 2166136261UL);
+
+		all = make_audit_sum(&sum, sizeof(sum), all);
+		/* (a megabyte of zeros: nothing made there) */
+		if (sum != make_audit_sum(NULL, 0, 2166136261UL) && memcmp(tags + megabyte, tags + megabyte + 1, size - 1))
+			last_used = megabyte + size;
+		used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", sum);
+		if (used > 400 || megabyte + size >= room)
+		{
+			platform_log("h3 level: %s: audit: the tag cache's megabytes to %lu:%s", name, (megabyte + size) >> 20, line);
+			used = 0;
+		}
+	}
+	for (i = 0; i < direct.range_count; i++)
+	{
+		unsigned long fields[3];
+
+		fields[0] = direct.ranges[i].offset;
+		fields[1] = direct.ranges[i].size;
+		fields[2] = (unsigned long)direct.ranges[i].kind;
+		ranges = make_audit_sum(fields, sizeof(fields), ranges);
+	}
+	platform_log("h3 level: %s: audit: the tag cache at %p, %lu MB room, written to %lu KB, sum %08lx; the header's sum %08lx; "
+		"%ld ranges' offsets, sizes and kinds %08lx", name, (void const *)tags, room >> 20, last_used >> 10, all,
+		make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), direct.range_count, ranges);
+}
+
 H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
 	long why_size)
 {
@@ -32100,7 +32170,28 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		snprintf(when, sizeof(when), "%s: before its make", name);
 		h3_memory_report(when);
 	}
+#ifdef HALO_VITA
+	if (make_audit_on())
+		vita_host_statics_mark();
+#endif
 	ok = direct_make_run(direct.maps_directory, name, tags, room, made_header, &result);
+#ifdef HALO_VITA
+	if (make_audit_on())
+	{
+		char path[300];
+
+		snprintf(path, sizeof(path), "%s\\%s.statics", H2_LEVEL_FOLDER, name);
+		{
+			FILE *file = fopen(path, "w");
+
+			if (file)
+			{
+				vita_host_statics_diff(file, path);
+				fclose(file);
+			}
+		}
+	}
+#endif
 	h2_build_heap_end();
 	h2_build_heap_video_memory(0);
 	{
@@ -32121,6 +32212,8 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	memcpy(direct.header, made_header, CACHE_HEADER_SIZE);
 	memcpy(header, made_header, CACHE_HEADER_SIZE);
 	direct.made = TRUE;
+	if (make_audit_on())
+		make_audit_log(name, tags, room, made_header);
 	pthread_mutex_unlock(&direct.lock);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
 		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
