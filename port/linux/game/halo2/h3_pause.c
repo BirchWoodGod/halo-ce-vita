@@ -28,6 +28,7 @@ l (LB), r (RB).
 #include "input/input.h"
 #include "interface/ui_widget.h"
 #include "main/main.h"
+#include "render/render.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_globals.h"
 #include "saved games/game_state.h"
@@ -78,6 +79,9 @@ static struct
 	unsigned long next_repeat[NUMBER_OF_H3_PAUSE_INPUTS];
 	/* what a settings row opens, from the main loop: a settings key, or this engine's pause */
 	char const *settings;
+	/* the controller that opened it and its local player (split screen: the menu in that player's view) */
+	short controller;
+	short local_player;
 } h3_pause;
 
 /* ---------- private code */
@@ -185,7 +189,23 @@ static void row_do(char const *id)
 
 static boolean input_down(short input)
 {
-	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+	short controller = h3_pause.controller;
+	struct gamepad_state const *pad = input_has_gamepad(controller) ? input_get_gamepad_state(controller) : NULL;
+
+	/* (the keyboard is the first controller's) */
+	if (controller != 0)
+	{
+		switch (input)
+		{
+		case _h3_pause_up: return pad && (pad->sticks[_gamepad_stick_left].y > H3_PAUSE_STICK || pad->buttons[_gamepad_binary_button_dpad_up]);
+		case _h3_pause_down: return pad && (pad->sticks[_gamepad_stick_left].y < -H3_PAUSE_STICK || pad->buttons[_gamepad_binary_button_dpad_down]);
+		case _h3_pause_accept: return pad && pad->buttons[_gamepad_analog_button_a];
+		case _h3_pause_back: return pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_start]);
+		case _h3_pause_tab_left: return pad && (pad->buttons[_gamepad_analog_button_white] || pad->buttons[_gamepad_binary_button_dpad_left]);
+		case _h3_pause_tab_right: return pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_binary_button_dpad_right]);
+		}
+		return FALSE;
+	}
 
 	switch (input)
 	{
@@ -313,7 +333,12 @@ static void test_update(unsigned long now)
 	if (!at && done_for != halo_map_generation && game_in_progress() && !h3_menu_scene() && game_time_get() >= atol(script))
 	{
 		done_for = halo_map_generation;
-		platform_log("h3 pause test: %s", h3_pause_open() ? "opened" : "NOT opened");
+		{
+			/* ("<ticks>:<presses>:<controller>": opened by that controller) */
+			char const *third = strchr(strchr(script, ':') + 1, ':');
+
+			platform_log("h3 pause test: %s", h3_pause_open_controller(third ? (short)atoi(third + 1) : 0) ? "opened" : "NOT opened");
+		}
 		at = strchr(script, ':') + 1;
 		next = now + H3_PAUSE_TEST_PRESS_MS;
 	}
@@ -338,9 +363,21 @@ static void test_update(unsigned long now)
 
 boolean h3_pause_open(void)
 {
+	return h3_pause_open_controller(0);
+}
+
+/* (START of that controller) Halo 3's menu. In split screen a mission's is
+opened by any of its players, in that player's view, and stops the game for
+all of them, as alone; a multiplayer game's split screen keeps this engine's
+(each player's in their own quarter). HALO_H3_PAUSE_SPLIT=0: this engine's in
+split screen, as before */
+boolean h3_pause_open_controller(short controller)
+{
 	char const *setting = getenv("HALO_H3_PAUSE");
+	char const *split = getenv("HALO_H3_PAUSE_SPLIT");
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
-	long player_index = local_player_get_player_index(0);
+	short local_player = controller;
+	long player_index = controller >= 0 && controller < MAXIMUM_LOCAL_PLAYERS ? local_player_get_player_index(controller) : NONE;
 	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 	struct h3_appearance appearance;
 	boolean campaign = !game_engine_running();
@@ -348,8 +385,10 @@ boolean h3_pause_open(void)
 
 	if (h3_pause.open)
 		return TRUE;
-	/* (split screen: this engine's, each player's in their own quarter) */
-	if ((setting && !atoi(setting)) || !scenario || strncmp(scenario, "h3\\", 3) || h3_menu_scene() || local_player_count() > 1 ||
+	/* (split screen: a mission's Halo 3's, a multiplayer game's this engine's, each player's in their own quarter) */
+	if ((setting && !atoi(setting)) || !scenario || strncmp(scenario, "h3\\", 3) || h3_menu_scene() ||
+		(local_player_count() > 1 && (!campaign || player_index == NONE || (split && !atoi(split)))) ||
+		(local_player_count() <= 1 && controller != 0) ||
 		(game_engine_running() && game_engine_force_single_screen()) ||
 		!h3_pause_ui_available(campaign))
 	{
@@ -357,6 +396,8 @@ boolean h3_pause_open(void)
 	}
 	memset(&h3_pause.view, 0, sizeof(h3_pause.view));
 	h3_pause.view.campaign = campaign;
+	h3_pause.controller = controller;
+	h3_pause.local_player = local_player;
 	for (k = 0; player && k < (short)NUMBEROF(h3_pause.view.player_name) - 1 && k < (short)NUMBEROF(player->name) && player->name[k]; k++)
 		h3_pause.view.player_name[k] = (wchar_t)player->name[k];
 	h3_pause.view.player_color = 0x5E6A73;
@@ -375,7 +416,8 @@ boolean h3_pause_open(void)
 	h3_pause.generation = halo_map_generation;
 	h3_pause.open = TRUE;
 	sound_play(H3_MENU_SOUND_START);
-	platform_log("h3 pause: opened (%s, %d rows)", campaign ? "a mission" : "a multiplayer game", (int)h3_pause.view.row_count);
+	platform_log("h3 pause: opened (%s, %d rows) by controller %d", campaign ? "a mission" : "a multiplayer game", (int)h3_pause.view.row_count,
+		(int)controller);
 	return TRUE;
 }
 
@@ -418,6 +460,9 @@ void h3_pause_update(void)
 
 int h3_pause_draw(void)
 {
+	/* (split screen: in the view of the player who opened it; the others' views keep their HUDs) */
+	if (h3_pause.open && local_player_count() > 1 && render.local_player_index != h3_pause.local_player)
+		return FALSE;
 	return h3_pause.open && h3_pause_ui_draw(&h3_pause.view);
 }
 
@@ -425,7 +470,7 @@ boolean h3_pause_has_controller(short gamepad_index)
 {
 	short k;
 
-	if (gamepad_index != 0)
+	if (gamepad_index != h3_pause.controller)
 		return FALSE;
 	if (h3_pause.open)
 		return TRUE;
