@@ -864,8 +864,37 @@ static void buffer_sizes_configure(void)
 			ring_size / 1024, worker_ring_size / 1024, patcher_buffer_size / 1024, patcher_usse_size / 1024);
 }
 
+/* (debug, HALO_RING_LOG=1) who asks the frame ring for how much: bytes and
+asks by caller since the last 300-frame line, the largest first */
+enum { RING_SITES = 12 };
+static struct { void *caller; unsigned int bytes, asks; } ring_sites[RING_SITES];
+static int ring_log = -1;
+
+static void ring_sites_log(void)
+{
+	int index;
+
+	for (index = 0; index < RING_SITES && ring_sites[index].caller; index++)
+		log_line("gxm: ring: %u KB in %u asks for %p", ring_sites[index].bytes / 1024, ring_sites[index].asks,
+			ring_sites[index].caller);
+	memset(ring_sites, 0, sizeof(ring_sites));
+}
+
 void *vgxm_ring_alloc(unsigned long size, unsigned long alignment)
 {
+	if (ring_log < 0)
+		ring_log = getenv("HALO_RING_LOG") && atoi(getenv("HALO_RING_LOG"));
+	if (ring_log)
+	{
+		void *caller = __builtin_return_address(0);
+		int index;
+
+		for (index = 0; index < RING_SITES - 1 && ring_sites[index].caller && ring_sites[index].caller != caller; index++)
+			;
+		ring_sites[index].caller = caller;
+		ring_sites[index].bytes += (unsigned int)size;
+		ring_sites[index].asks++;
+	}
 	/* (two threads allocate: the game's records and the worker's own) */
 	unsigned int reserved = __atomic_fetch_add(&gxm.ring_offset, (unsigned int)(size + alignment), __ATOMIC_RELAXED);
 	unsigned int offset = ALIGN(reserved, (unsigned int)alignment);
@@ -6985,6 +7014,8 @@ void vgxm_present(unsigned long color_target, unsigned long width, unsigned long
 		{
 			unsigned long long elapsed = sceKernelGetProcessTimeWide() - started;
 
+			if (ring_log > 0)
+				ring_sites_log();
 			log_line("gxm: %u frames in %llu ms: %.2f ms/frame waiting for the GPU, %.1f scenes/frame (%.1f splits), ring %u KB, worker ring %u KB; present: end-scene %.2f begin-display %.2f blit+end %.2f queue %.2f ms/frame",
 				frames, elapsed / 1000, waited / 1000.0 / frames, (double)gxm_scene_count / frames, (double)gxm_scene_splits / frames, gxm.ring_offset_peak / 1024, worker_ring_offset_peak / 1024,
 				present_step_us[0] / 1000.0 / frames, present_step_us[1] / 1000.0 / frames, present_step_us[2] / 1000.0 / frames, present_step_us[3] / 1000.0 / frames);

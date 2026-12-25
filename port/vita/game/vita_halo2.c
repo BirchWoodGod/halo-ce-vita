@@ -280,10 +280,13 @@ boolean h3_spec_turret_rider_hit(struct damage_data *damage, long vehicle_index)
 	return FALSE;
 }
 
+#ifdef HALO_VITA_NO_H3_HUD
+/* (h3_hud.c is the game's own on the Vita unless the build says otherwise) */
 boolean h3_hud1_weapon_has_scope(long weapon_index)
 {
 	(void)weapon_index;
 	return FALSE;
 }
+#endif
 
 #endif

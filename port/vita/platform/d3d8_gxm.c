@@ -1096,13 +1096,21 @@ void halo_d3d_static_indices(const void *base, unsigned long bytes)
 	static_indices_bytes = base ? bytes : 0;
 }
 
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+
 static BOOL memory_is_static(const void *address, unsigned long size)
 {
 	static unsigned long base;
 
 	if (!base)
 		base = (unsigned long)physical_memory_get_tag_cache_base_address();
-	if (base && (unsigned long)address >= base && (unsigned long)address + size <= base + TAG_CACHE_SIZE)
+	/* (the mode's own tag cache: a Halo 2 or Halo 3 level's is larger than
+	Halo's 22 MB, and what lay past that - Guardian's model and instance
+	vertices from 30 MB on - was copied into the frame's ring at every draw:
+	4.3 MB a frame into a 2 MB ring, so the frame's last draws, the HUD's,
+	were dropped) */
+	if (base && (unsigned long)address >= base &&
+		(unsigned long)address + size <= base + halo2_mode_tag_cache_size(TAG_CACHE_SIZE))
 		return TRUE;
 	return static_indices_bytes && (unsigned long)address >= static_indices_base &&
 		(unsigned long)address + size <= static_indices_base + static_indices_bytes;
@@ -9594,6 +9602,14 @@ static BOOL setup_streams(struct render_record *record, unsigned long first, uns
 				else
 				{
 					stats.copied_streams += bytes;
+					if (getenv("HALO_RING_LOG") && bytes >= 16384)
+					{
+						static int told;
+
+						if (told++ < 60)
+							platform_log("Direct3D: a stream of %lu bytes copied to the ring: at %p (Xbox %08lx), stride %lu, %lu vertices from %lu, phase %d",
+								bytes, (const void *)start, (unsigned long)device.streams[stream].data, stride, count, first, (int)halo_render_phase);
+					}
 					record->draw.streams[index] = ring_copy(start, bytes);
 					if (!record->draw.streams[index])
 						return FALSE;
