@@ -193,9 +193,11 @@ static void h3pu_load(boolean campaign)
 		h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
 	if (cache)
 	{
-		/* (no strings read: the raw reader left empty, it finds nothing) */
-		if (!raw_open(&raw, name))
-			memset(&raw, 0, sizeof(raw));
+		/* (the legends' string lists from the Xbox 360's map alone, as before: with MCC's the reader is left
+		empty and finds nothing) */
+		memset(&raw, 0, sizeof(raw));
+		if (h3_cache_is_x360(cache))
+			raw.cache = cache;
 		colors_read(cache);
 		for (s = 0; s < NUMBER_OF_H3PU_SCREENS; s++)
 		{

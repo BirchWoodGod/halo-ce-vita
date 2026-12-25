@@ -216,13 +216,13 @@ static void h3ru_load(void)
 		h3_cache_open(h3_maps_directory_of("mainmenu"), "mainmenu", why, sizeof(why));
 	if (cache)
 	{
-		if (raw_open(&raw, "mainmenu"))
+		memset(&raw, 0, sizeof(raw));
+		if (h3_cache_is_x360(cache))
 		{
+			raw.cache = cache;
 			if (!h3fs.strings)
 				strings_read(&raw);
 		}
-		else
-			memset(&raw, 0, sizeof(raw));
 		colors_read(cache);
 		tag = h3_cache_find_tag(cache, 'scn3', "ui\\halox\\carnage_report\\carnage_report");
 		if (tag != NONE)

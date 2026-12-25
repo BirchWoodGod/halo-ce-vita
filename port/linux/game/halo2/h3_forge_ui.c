@@ -108,7 +108,7 @@ enum
 	H3FU_MAXIMUM_ROWS = 24,
 	H3FU_MAXIMUM_TEXTURES = 64,
 	H3FU_MAXIMUM_SEQUENCES = 12,
-	H3FU_MAXIMUM_STRINGS = 6000,
+	H3FU_MAXIMUM_STRINGS = 0x10000,
 	H3FU_MAXIMUM_CATEGORIES = 24,
 	H3FU_TEXT = 160,
 	H3FU_NAME_BYTES = 96,
@@ -273,168 +273,90 @@ static boolean h3fu_log(void)
 	return on != 0;
 }
 
-/* ---------- private code: the map file itself (its strings) */
+/* ---------- private code: the map's strings (h3_cache.c's: the Xbox 360's maps and MCC's alike) */
 
 static unsigned long be32(unsigned char const *p)
 {
 	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | p[3];
 }
 
-static unsigned short be16(unsigned char const *p)
-{
-	return (unsigned short)((p[0] << 8) | p[1]);
-}
-
+/* the map whose strings are read: a cache of its own, or one the caller has open */
 struct h3fu_raw
 {
-	FILE *file;
-	unsigned long masks[4], section_address[4], section_size[4];
-	unsigned long virtual_base, tag_file;
-	long tag_count, group_count;
-	unsigned char *tags, *groups, *debug;
-	unsigned long debug_file, debug_size;
-	long name_count;
-	unsigned long names_data, names_index;
+	struct h3_cache *cache;
+	boolean owned;
 };
-
-static boolean raw_at(struct h3fu_raw *raw, unsigned long offset, unsigned long size, void *out)
-{
-	return fseek(raw->file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, raw->file) == size;
-}
-
-static unsigned long raw_v2f(struct h3fu_raw const *raw, unsigned long address)
-{
-	return address - raw->virtual_base + raw->tag_file;
-}
 
 static void raw_close(struct h3fu_raw *raw)
 {
-	if (raw->file)
-		fclose(raw->file);
-	free(raw->tags);
-	free(raw->groups);
-	free(raw->debug);
+	if (raw->cache && raw->owned)
+		h3_cache_close(raw->cache);
 	memset(raw, 0, sizeof(*raw));
 }
 
 static boolean raw_open(struct h3fu_raw *raw, char const *name)
 {
-	unsigned char header[0x500], index[16];
-	char path[512];
-	int k;
+	char why[H3_CACHE_WHY_SIZE];
 
 	memset(raw, 0, sizeof(*raw));
-	snprintf(path, sizeof(path), "%s%s.map", h3_maps_directory_of(name), name);
-	if (!(raw->file = fopen(path, "rb")) || !raw_at(raw, 0, sizeof(header), header) || memcmp(header, "head", 4) || be32(header + 4) != 11)
-	{
-		raw_close(raw);
-		return FALSE;
-	}
-	for (k = 0; k < 4; k++)
-	{
-		raw->masks[k] = be32(header + 0x46C + 4 * k);
-		raw->section_address[k] = be32(header + 0x47C + 8 * k);
-		raw->section_size[k] = be32(header + 0x480 + 8 * k);
-	}
-	raw->virtual_base = be32(header + 0x2E8);
-	raw->tag_file = raw->section_address[2] + raw->masks[2];
-	raw->debug_file = raw->section_address[0] + raw->masks[0];
-	raw->debug_size = raw->section_size[0];
-	raw->name_count = (long)be32(header + 0x2B4);
-	raw->names_data = be32(header + 0x2B8) + raw->masks[0] - raw->debug_file;
-	raw->names_index = be32(header + 0x2C0) + raw->masks[0] - raw->debug_file;
-	if (!raw_at(raw, raw_v2f(raw, be32(header + 0x10)), 16, index))
-	{
-		raw_close(raw);
-		return FALSE;
-	}
-	raw->group_count = (long)be32(index);
-	raw->tag_count = (long)be32(index + 8);
-	if (raw->group_count < 1 || raw->group_count > 1024 || raw->tag_count < 1 || raw->tag_count > 65536 || raw->debug_size > (64UL << 20) ||
-		!(raw->groups = malloc((size_t)raw->group_count * 16)) || !(raw->tags = malloc((size_t)raw->tag_count * 8)) ||
-		!(raw->debug = malloc(raw->debug_size)) ||
-		!raw_at(raw, raw_v2f(raw, be32(index + 4)), (unsigned long)raw->group_count * 16, raw->groups) ||
-		!raw_at(raw, raw_v2f(raw, be32(index + 12)), (unsigned long)raw->tag_count * 8, raw->tags) ||
-		!raw_at(raw, raw->debug_file, raw->debug_size, raw->debug))
-	{
-		raw_close(raw);
-		return FALSE;
-	}
-	return TRUE;
+	why[0] = 0;
+	raw->cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+	raw->owned = TRUE;
+	return raw->cache != NULL;
 }
 
-/* a tag of group (NULL name: the first) its file offset; 0 none */
-static unsigned long raw_find(struct h3fu_raw const *raw, unsigned long group, char const *name)
-{
-	long i;
-
-	for (i = 0; i < raw->tag_count; i++)
-	{
-		unsigned short g = be16(raw->tags + 8 * i);
-		unsigned long at;
-
-		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != group)
-			continue;
-		if (name)
-		{
-			if (i >= raw->name_count || raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
-				continue;
-			at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
-			if (at + strlen(name) + 1 > raw->debug_size || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
-				continue;
-		}
-		return raw_v2f(raw, be32(raw->tags + 8 * i + 4));
-	}
-	return 0;
-}
-
-/* the English strings: matg's locale (its index and data in the locale section) */
+/* the English strings: the map's locale, each with its string id, in the map's order (a string
+list's range counts in it) */
 static void strings_read(struct h3fu_raw *raw)
 {
-	unsigned long matg = raw_find(raw, 'matg', NULL);
-	unsigned char locale[16], *index = NULL;
-	unsigned long count, size;
-	long i;
+	long count = h3_cache_locale_count(raw->cache), i;
+	unsigned long size = 0, at = 0;
 
-	if (!matg || !raw_at(raw, matg + 0x1C4, 16, locale))
-		return;
-	count = be32(locale);
-	size = be32(locale + 4);
-	if (count < 1 || count > H3FU_MAXIMUM_STRINGS || size < 1 || size > (4UL << 20) || !(index = malloc(count * 8)) ||
-		!(h3fs.string_data = malloc(size + 1)) || !(h3fs.strings = calloc(count, sizeof(*h3fs.strings))) ||
-		!raw_at(raw, be32(locale + 8) + raw->masks[3], count * 8, index) ||
-		!raw_at(raw, be32(locale + 12) + raw->masks[3], size, h3fs.string_data))
+	if (count > H3FU_MAXIMUM_STRINGS)
+		count = H3FU_MAXIMUM_STRINGS;
+	for (i = 0; i < count; i++)
 	{
-		free(index);
+		char const *text = h3_cache_locale_text_at(raw->cache, i, NULL);
+
+		size += text ? (unsigned long)strlen(text) + 1 : 0;
+	}
+	if (count < 1 || size > (4UL << 20) || !(h3fs.string_data = malloc(size + 1)) || !(h3fs.strings = calloc((size_t)count, sizeof(*h3fs.strings))))
+	{
 		free(h3fs.string_data);
 		free(h3fs.strings);
 		h3fs.string_data = NULL;
 		h3fs.strings = NULL;
 		return;
 	}
+	for (i = 0; i < count; i++)
+	{
+		unsigned long id = 0;
+		char const *text = h3_cache_locale_text_at(raw->cache, i, &id);
+		unsigned long length = text ? (unsigned long)strlen(text) + 1 : 0;
+
+		h3fs.strings[i].id = id;
+		h3fs.strings[i].offset = at;
+		if (text && at + length <= size)
+		{
+			memcpy(h3fs.string_data + at, text, length);
+			at += length;
+		}
+		else
+			h3fs.strings[i].offset = size;
+	}
 	h3fs.string_data[size] = 0;
 	h3fs.string_data_size = size;
-	for (i = 0; i < (long)count; i++)
-	{
-		h3fs.strings[i].id = be32(index + 8 * i);
-		h3fs.strings[i].offset = be32(index + 8 * i + 4) < size ? be32(index + 8 * i + 4) : size;
-	}
-	h3fs.string_count = (long)count;
-	free(index);
+	h3fs.string_count = count;
 }
 
-/* a unic's English range */
+/* a string list's (unic) English range */
 static void unic_range(struct h3fu_raw *raw, char const *name, long *first, long *count)
 {
-	unsigned long at = name ? raw_find(raw, 'unic', name) : 0;
-	unsigned char range[4];
+	long tag = name && raw->cache ? h3_cache_find_tag(raw->cache, 'unic', name) : NONE;
 
 	*first = *count = 0;
-	if (at && raw_at(raw, at + 0x20, 4, range))
-	{
-		*first = be16(range);
-		*count = be16(range + 2);
-	}
+	if (tag != NONE && !h3_cache_unic_range(raw->cache, tag, first, count))
+		*first = *count = 0;
 }
 
 static void wide_from_utf8(wchar_t *out, long size, char const *in)
@@ -500,38 +422,38 @@ static char const *string_raw(struct h3fu_screen const *screen, unsigned long id
 	return NULL;
 }
 
-/* the weapons' "picked up" message string ids (weap 0x118, among its item
-messages; 0x10 on in an ODST map), by the last part of their tags' names */
+/* the weapons' "picked up" message string ids (among a weapon's item messages), by the last part
+of their tags' names. The message is found by what it says, not by its place in the tag: the first
+string id in the tag's first bytes whose English text begins "Picked up " */
 static void weapon_lines_read(struct h3fu_raw *raw)
 {
-	long i;
+	long i, tag_count = h3_cache_tag_count(raw->cache);
 
-	for (i = 0; i < raw->tag_count && i < raw->name_count && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
+	for (i = 0; i < tag_count && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
 	{
-		unsigned short g = be16(raw->tags + 8 * i);
-		unsigned char ids[0x14];
-		unsigned long at, k;
+		struct h3_cache_tag tag;
+		unsigned char ids[0x200];
+		unsigned long k;
 		char const *name, *slash;
 
-		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != 'weap' ||
-			raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+		if (!h3_cache_tag_get(raw->cache, i, &tag) || tag.group_tag != 'weap' || !tag.address ||
+			!h3_cache_read(raw->cache, tag.address, sizeof(ids), ids))
 			continue;
-		at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
-		if (at >= raw->debug_size || !memchr(raw->debug + at, 0, raw->debug_size - at) ||
-			!raw_at(raw, raw_v2f(raw, be32(raw->tags + 8 * i + 4)) + 0x118, sizeof(ids), ids))
+		name = h3_cache_tag_name(raw->cache, i);
+		if (!name || !name[0])
 			continue;
-		name = (char const *)raw->debug + at;
 		slash = strrchr(name, '\\');
-		for (k = 0; k <= 0x10; k += 0x10)
+		for (k = 0x80; k + 4 <= sizeof(ids); k += 4)
 		{
-			char const *text = string_raw(NULL, be32(ids + k));
+			unsigned long id = (unsigned long)ids[k] | ((unsigned long)ids[k + 1] << 8) | ((unsigned long)ids[k + 2] << 16) | ((unsigned long)ids[k + 3] << 24);
+			char const *text = id && id != 0xFFFFFFFFUL ? string_raw(NULL, id) : NULL;
 
 			if (text && !strncmp(text, "Picked up ", 10))
 			{
 				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
 
 				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : name);
-				w->picked_up = be32(ids + k);
+				w->picked_up = id;
 				break;
 			}
 		}
@@ -1288,12 +1210,8 @@ static void h3fu_load(void)
 		return;
 	}
 	(void)slash;
-	if (!raw_open(&raw, name))
-	{
-		platform_log("h3 forge ui: %s: not read: the port's Forge menu", name);
-		h3_cache_close(cache);
-		return;
-	}
+	raw.cache = cache;
+	raw.owned = FALSE;
 	h3fs_load();
 	colors_read(cache);
 	for (s = 0; s < NUMBER_OF_H3_FORGE_UI_SCREENS; s++)
@@ -1483,7 +1401,8 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
-	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	/* (justification here is text_draw's - 0 left, 1 centred, 2 right -; draw_string's order is left, right, centred) */
+	draw_string_set_draw_mode(font, NONE, justification == 2 ? 1 : justification == 1 ? 2 : 0, 0, &color);
 	if (!one_line)
 	{
 		engine_text_wrap(text, (short)(r.x1 - r.x0), wrapped);
@@ -1952,8 +1871,10 @@ boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_
 		one[0] = 0;
 	if (many_size > 0)
 		many[0] = 0;
-	if (!cache || !name || !name[0] || !raw_open(&raw, h3_cache_name(cache)))
+	if (!cache || !name || !name[0])
 		return FALSE;
+	raw.cache = cache;
+	raw.owned = FALSE;
 	h3fs.strings = NULL;
 	h3fs.string_data = NULL;
 	h3fs.string_count = 0;

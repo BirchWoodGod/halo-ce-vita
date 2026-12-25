@@ -33,6 +33,8 @@ enum
 	H3_CACHE_WHY_SIZE = 160,
 	/* the most bytes h3_cache_at gives at once */
 	H3_CACHE_AT_MAXIMUM = 0x10000,
+	/* the blocks h3_cache_overlay_block replaces at most */
+	H3_OVERLAY_MAXIMUM = 16,
 };
 
 /* ---------- structures */
@@ -166,8 +168,16 @@ boolean h3_cache_block(
 	unsigned long element_size,
 	long *count,
 	unsigned long *elements);
-/* a tag reference at address (group, then the datum at +0xC): the tag
-(NONE: none) */
+/* a tag block given other elements for this cache's readers (a map variant's objects over the
+scenario's): from now on h3_cache_block at address gives count elements whose bytes are a copy of
+data (count * element_size bytes), read as any tag data. The map's file is not touched. FALSE if
+there is no room: the block stays the map's */
+boolean h3_cache_overlay_block(
+	struct h3_cache *cache,
+	unsigned long address,
+	unsigned long element_size,
+	long count,
+	void const *data);
 /* a tag data reference at address: its size and its bytes' address */
 boolean h3_cache_data(
 	struct h3_cache *cache,
@@ -275,6 +285,9 @@ wanted): a cache kept for its pages alone */
 void h3_cache_trim(
 	struct h3_cache *cache);
 
+/* how many English strings the map has (0: none read) */
+long h3_cache_locale_count(
+	struct h3_cache *cache);
 /* the English text (UTF-8, as h3_cache_locale_text's) of the map's index-th
 string, its string id in *string_id (either may be NULL): a string list's
 strings in order, from the first of its range. NULL past the last */
