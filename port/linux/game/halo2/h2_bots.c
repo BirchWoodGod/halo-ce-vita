@@ -55,6 +55,11 @@ were written for Halo CE's levels; on these:
   a bot saw, turned to and fired at a player it could not hit, and one a
   player behind such a panel could not have seen. h2_bots_sight_flags has
   the line stop where a shot does.
+- Grenades: a Halo 2 frag goes off a set time after it is thrown (its
+  projectile tag's arming time, 1.3 seconds), wherever it has rolled to.
+  The bots led a moving target by the grenade's flight alone, a sixth of
+  a second at six units, so the target had walked on by the blast.
+  h2_bots_grenade_lead leads by the time to the blast.
 
 Every function here answers for a Halo 2 level alone (h2_rules_level).
 */
@@ -67,6 +72,9 @@ Every function here answers for a Halo 2 level alone (h2_rules_level).
 #include "objects/objects.h"
 #include "physics/collisions.h"
 #include "tag_files/tag_groups.h"
+
+#include "items/projectiles.h"
+#include "items/projectile_definitions.h"
 
 #include "h2_bots.h"
 #include "h2_rules.h"
@@ -594,4 +602,23 @@ unsigned long h2_bots_sight_flags(unsigned long flags)
 	if (!h2_rules_level())
 		return flags;
 	return flags & ~FLAG(_collision_test_ignore_two_sided_surfaces_bit);
+}
+
+/* ---------- grenades */
+
+/* the ticks from a bot's press of the throw to the grenade's making, in its
+hand, where its arming time starts (measured on this engine: 3), and those
+the bot aims for before it presses (mpbots.c: 3) */
+#define H2_BOTS_THROW_TICKS 6
+
+real h2_bots_grenade_lead(long projectile_definition_index, real ticks, real lead)
+{
+	struct projectile_definition const *definition;
+
+	if (!h2_rules_level() || projectile_definition_index == NONE)
+		return ticks;
+	definition = projectile_definition_get(projectile_definition_index);
+	if (definition->projectile.arming_time <= 0.0f)
+		return ticks;
+	return (definition->projectile.arming_time * TICKS_PER_SECOND + H2_BOTS_THROW_TICKS) * lead;
 }

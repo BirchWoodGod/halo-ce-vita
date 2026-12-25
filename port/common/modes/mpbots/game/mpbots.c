@@ -7703,6 +7703,20 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 		{
 			real flight = MIN(distance / 0.6f, 45.0f) * tick->skill->lead;
 
+#ifdef HALO_HALO2
+			/* (a Halo 2 level's grenade goes off a set time after the
+			throw, wherever it lands: led by that time - h2_bots.c) */
+			{
+				struct game_globals *globals = scenario_get_game_globals();
+
+				if (globals && type >= 0 && type < globals->grenades.count)
+				{
+					flight = h2_bots_grenade_lead(
+						TAG_BLOCK_GET_ELEMENT(&globals->grenades, type, struct game_globals_grenade)->projectile.index, flight,
+						tick->skill->lead);
+				}
+			}
+#endif
 			point.x += target_object->object.translational_velocity.i * flight;
 			point.y += target_object->object.translational_velocity.j * flight;
 		}

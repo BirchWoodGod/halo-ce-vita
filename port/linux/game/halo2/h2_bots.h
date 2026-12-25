@@ -101,5 +101,10 @@ void h2_bots_new_map(void);
 /* the collision flags of a bot's sight test: on a Halo 2 level, `flags`
 without the bit that lets the line through two-sided surfaces */
 unsigned long h2_bots_sight_flags(unsigned long flags);
+/* a grenade thrown at a target in sight: the ticks of the target's motion
+its aim is led by. On a Halo 2 level, the grenade's own time from the
+throw to its blast (its projectile tag's arming time and the throw's
+wind-up) scaled by the skill's `lead`; else `ticks` as given */
+real h2_bots_grenade_lead(long projectile_definition_index, real ticks, real lead);
 
 #endif
