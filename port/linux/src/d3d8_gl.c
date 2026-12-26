@@ -8164,19 +8164,36 @@ static void hdr_window_encoding(float encoding[4])
 	}
 }
 
+/* display.gamma (BRIGHTNESS): the power the picture is raised to on its way
+to the window, 1 / gamma for gamma 0.5 to 2; 1, the default, as drawn */
+static float present_gamma_power(void)
+{
+#if defined(HALO_GL_ES) || defined(HALO_CONSOLE_GL_LAYER)
+	return 1.0f;
+#else
+	double gamma = config_real("display.gamma");
+
+	if (!(gamma == gamma) || gamma == 1.0)
+		return 1.0f;
+	return (float)(1.0 / (gamma < 0.5 ? 0.5 : gamma > 2.0 ? 2.0 : gamma));
+#endif
+}
+
 /* the back buffer into the window's x, y, width, height by display.hdr's
-shader, where a blit would not do (the back buffer is half floats, or the
-window is floating point); FALSE for the blit */
+shader, where a blit would not do (the back buffer is half floats, the
+window is floating point, or display.gamma lifts or deepens the picture);
+FALSE for the blit */
 static BOOL hdr_present(const struct render_target_entry *back_buffer, GLuint read_framebuffer, int x, int y,
 	int width, int height)
 {
 	float encoding[4];
+	float power = present_gamma_power();
 
 	(void)read_framebuffer;
-	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window)
+	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window && power == 1.0f)
 		return FALSE;
 	hdr_window_encoding(encoding);
-	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding))
+	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding, power))
 		return FALSE;
 	glBindVertexArray(device.vertex_array);
 	return TRUE;

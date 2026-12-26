@@ -107,8 +107,8 @@ enum
 	display, the sound, the controls and the like, are left out of its file;
 	an older file's lines and the environment still set them, as before */
 	_platform_server = 32,
-	/* (of the GL-layer consoles, only the Xbox 360: its present blit is the
-	one that applies display.gamma for now) */
+	/* (of the GL-layer consoles, only the Xbox 360: of theirs, its present
+	blit is the one that applies display.gamma for now) */
 	_platform_xbox360 = 64,
 	/* a setting a newer one took the place of, read for older files: left
 	out of a new file and never added to an older one, while an older file's
@@ -3420,10 +3420,13 @@ static const struct config_setting config_settings[] =
 		"Your maps are never changed. A copy that no longer matches its map\n"
 		"or this build is not used. The cache folder is safe to delete. Read\n"
 		"as each map loads." },
-	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
-		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
-		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"
-		"lower ones deepen them. For matching the original Xbox on the same TV." },
+	{ "display.gamma", _config_real, "1.0", "HALO_GAMMA", _environment_value, _platform_desktop | _platform_xbox360,
+		"BRIGHTNESS: the picture on its way to the screen. 1.0 (the default)\n"
+		"shows it as drawn, as on the Xbox; higher values lift the dark areas\n"
+		"(the picture is raised to 1/gamma), up to 2.0, and lower ones deepen\n"
+		"them, down to 0.5. The HUD and the menus too. On a computer, the bgfx\n"
+		"and OpenGL renderers; on the Xbox 360, for matching the original Xbox\n"
+		"on the same TV. Changes at once." },
 	{ "console.picture_frame", _config_integer, "0", NULL, _environment_value, _platform_console_gl,
 		"For comparing the renderers: the picture of this frame, and of the\n"
 		"frame three times as late, written beside the game as pictureN.raw\n"
