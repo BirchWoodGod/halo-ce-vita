@@ -2511,16 +2511,19 @@ static short *option_of(short slot, short row)
 
 /* each armour part's pieces its player can't prove named LOCKED, with LOCKED's description (h3_armor.c: player 1's
 proofs, checked again every so often); the others their own */
+/* (when the locks were last looked at; 0: at the next ask - the parts just read) */
+static unsigned long h3m_armour_locks_at;
+
 static void armour_locks_refresh(void)
 {
-	static unsigned long at;
+	unsigned long at = h3m_armour_locks_at;
 	unsigned long now = system_milliseconds();
 	unsigned proofs;
 	short species, region, i;
 
 	if (at && now - at < 500)
 		return;
-	at = now ? now : 1;
+	h3m_armour_locks_at = now ? now : 1;
 	proofs = h3_armor_proofs_local(0);
 	for (species = 0; species < 2; species++)
 		for (region = 0; region < 4; region++)
@@ -3027,6 +3030,8 @@ static void appearance_apply(void)
 
 	if (!h3p.appearance_chosen)
 		return;
+	/* (the locks as they are now: the preview can come before the ARMOR pane is ever asked for) */
+	armour_locks_refresh();
 	memset(&a, 0, sizeof(a));
 	a.species = h3p.options[_h3m_slot_model][0] ? 1 : 0;
 	a.primary = profile_color(0);
@@ -3718,6 +3723,7 @@ static void spinners_read(struct h3_cache *cache)
 				option->own_description = option->description;
 				option->locked = FALSE;
 			}
+	h3m_armour_locks_at = 0;
 	h3m_locked_name = screen_string_raw(model, h3_cache_string_id(cache, "locked"));
 	h3m_locked_description = screen_string_raw(model, h3_cache_string_id(cache, "locked_description"));
 	if (!h3m_locked_name)
