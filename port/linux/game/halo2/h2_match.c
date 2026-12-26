@@ -154,7 +154,7 @@ int h2_match_open(int quick)
 	guide_match_refresh();
 	if (access == _guide_match_not_answering)
 	{
-		platform_log("h2 match: the site has no Halo 2 matchmaking");
+		platform_log("h2 match: no Halo 2 playlist to search (no matchmaking on the site, or none for these files)");
 		return 0;
 	}
 	h2_match.quick = quick != 0;

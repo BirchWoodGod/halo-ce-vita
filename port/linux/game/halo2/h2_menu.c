@@ -5414,7 +5414,6 @@ extern volatile unsigned long halo_settings_generation;
 /* (network_test.c: a local or system link game hosted from this engine's
 main menu, as debug.network_test's "local:" and "host:" do) */
 void network_test_request(char const *map, char const *variant, int local);
-void network_test_request_join_public(void);
 
 /* the first player's profile, whose controller settings the CONTROLLER
 screens show and change: the active one, or the first there is, or with none
