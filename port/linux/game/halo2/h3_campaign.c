@@ -8170,16 +8170,19 @@ static void parts_switch_check(real_point3d const *point)
 	/* (a cinematic playing switches to its scenes' BSPs itself: h3cin_update) */
 	if (h3cin.playing != NONE)
 		return;
-	/* (the zone set's parts asked for, and those made published: each tick;
-	as the zone set changes, the parts none of its BSPs is let go) */
-	for (k = 0; k < 32; k++)
-		if (mask & (1UL << k))
-			h3_level_part_request(k);
+	/* (as the zone set changes, the parts none of its BSPs is let go first, then the zone set's parts asked for, and
+	those made published: each tick. Asked for first, the new zone set's parts took the windows of the virtual file
+	the old zone set's still held: Sierra 117's set_path_b (BSPs 5 6 7 8 10) after set_substation (4 5 6 10 12) found
+	all six windows in use for BSP 8, its part failed, and the level was made again on BSP 8 when the player walked in
+	- then at every BSP after it, some 20 s each) */
 	if (h3s.parts_trimmed_for != h3s.zone_set + 1)
 	{
 		h3s.parts_trimmed_for = h3s.zone_set + 1;
 		h3_level_parts_trim(mask);
 	}
+	for (k = 0; k < 32; k++)
+		if (mask & (1UL << k))
+			h3_level_part_request(k);
 	p[0] = point->x;
 	p[1] = point->y;
 	p[2] = point->z + 0.3f;

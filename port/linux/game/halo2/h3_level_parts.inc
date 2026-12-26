@@ -651,6 +651,14 @@ int h3_level_part_request(long bsp)
 	}
 	p = &parts.part[bsp];
 	state = __atomic_load_n(&p->state, __ATOMIC_ACQUIRE);
+	/* (a part refused only because every window of the virtual file was in use is asked for again once one is free:
+	the zone set's own parts are never let go, so the refusal stood for as long as the zone set did) */
+	if (state == PART_FAILED && p->window_refused && parts.window_slots &&
+		(parts.window_used & ((1UL << parts.window_slots) - 1)) != ((1UL << parts.window_slots) - 1))
+	{
+		p->window_refused = FALSE;
+		p->state = state = PART_NONE;
+	}
 	if (state == PART_MADE)
 	{
 		if (!part_publish(p))
@@ -674,6 +682,7 @@ int h3_level_part_request(long bsp)
 		{
 			snprintf(p->why, sizeof(p->why), "no window of the virtual file free (%ld in use)", parts.window_slots);
 			platform_log("h3 parts: structure BSP %ld asked for: %s", bsp, p->why);
+			p->window_refused = TRUE;
 			p->state = PART_FAILED;
 			return p->state;
 		}
