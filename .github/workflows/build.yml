@@ -5,8 +5,9 @@ name: Build
 # macOS, Android (64-bit), FreeBSD (64-bit), and the
 # dedicated server (Linux x86, x64 and arm64, its container, and Windows
 # x64), uploaded as artifacts. The 32-bit desktop builds are not released
-# from 0.9.3a; the x86 server stays for the Xbox maps' servers. tools/ci_build.py does each build. Pull requests are not built
-# here: pr.yml has their quick checks (docs/ci.md).
+# from 0.9.3a; the x86 server stays for the Xbox maps' servers.
+# tools/ci_build.py does each build. Pull requests are not built here:
+# pr.yml has their quick checks (docs/ci.md).
 #
 # When it runs (pushes to main build nothing):
 # - ChupathingyCE/command's nightly, test builds and releases: started with

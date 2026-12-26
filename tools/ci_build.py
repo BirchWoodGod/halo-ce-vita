@@ -9,10 +9,10 @@
     python tools/ci_build.py steamdeck release      (the Steam Deck's own build)
 
 Builds are portable (any x86-64 processor; for the arm64 server, any
-64-bit ARM), so they run on other computers. Debug builds skip link-time and profile-guided optimisation,
-which only make the build slower; release builds use both, as a local
-release build does (profile-guided optimisation needs clang 22 or later,
-and is skipped with an older one). CI_COMPILER_LAUNCHER (ccache, say) is
+64-bit ARM), so they run on other computers. Debug builds skip link-time
+and profile-guided optimisation, which only make the build slower; release
+builds use both, as a local release build does (profile-guided
+optimisation needs clang 22 or later, and is skipped with an older one). CI_COMPILER_LAUNCHER (ccache, say) is
 passed on as --compiler-launcher.
 
 The version comes from the environment (tools/version.py), which
