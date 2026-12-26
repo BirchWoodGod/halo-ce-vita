@@ -601,6 +601,7 @@ static struct
 	unsigned long bind_size;
 	char bind_why[200];             /* (none) why */
 	boolean whole_taken;            /* the level taken whole (level_image_whole_take) */
+	long bitmaps_taken;             /* the read's made bitmaps taken (level_image_bitmaps_take) */
 } level_image;
 /* (the bind) the water splashes' first made bitmap the make mapped them from (NONE: none) */
 static long level_bind_water_first = NONE;
@@ -33906,10 +33907,8 @@ H3_ALIGN static void level_image_close(char const *name, boolean made)
 	if (level_image.on)
 	{
 		char what[160] = "";
-		long i, bitmaps = 0;
+		long bitmaps = level_image.bitmaps_taken;
 
-		for (i = 0; level_image_made.taken && i < level_image_made.taken_count; i++)
-			bitmaps += level_image_made.taken[i].taken != 0;
 		if (level_image.whole_taken)
 			snprintf(what, sizeof(what), "the whole level (its tags, ranges%s)", level_image.bind ? " and tables" : "; no tables: a test");
 		else
@@ -34709,6 +34708,7 @@ H3_ALIGN static void level_image_bitmaps_take(struct build *build)
 		s->detail2 = (long)(int)pack_get(&q, 4);
 		s->detail2_scale = pack_get_float(&q);
 	}
+	level_image.bitmaps_taken = pending_count;
 	platform_log("h3 level: the tag image's bitmaps taken: %ld the read made (%lu KB), their kept and held pixels (%lu KB, %lu KB); "
 		"%ld shaders' maps as they were: not read or made", pending_count, bitmap_bytes >> 10, kept_bytes >> 10, held_bytes >> 10,
 		shader_count);
