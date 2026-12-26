@@ -218,6 +218,34 @@ static void forget_peer(int socket)
 		connected_datagram[socket] = 0;
 }
 
+/* (tests: HALO_TEST_PORT_BASE=N in a dev build, set by the game's xnet.c)
+the game's ports 5150 to 5189 at N to N + 39 on the wire, as posix_net.c
+moves them, so that a test game on another base never meets this one; the
+game still sees 5150 and the rest. 0: as they are */
+enum
+{
+	GAME_PORT_FIRST = 5150,
+	GAME_PORT_COUNT = 40
+};
+static int port_base;
+
+void posix_socket_set_port_base(int base)
+{
+	port_base = base > 0 && base <= 65535 - GAME_PORT_COUNT ? base : 0;
+}
+
+/* a port in network order moved out (to the wire) or back in */
+static unsigned short port_moved(unsigned short port, int out)
+{
+	int value = ((port & 0xff) << 8) | (port >> 8);
+	int from = out ? GAME_PORT_FIRST : port_base, to = out ? port_base : GAME_PORT_FIRST;
+
+	if (!port_base || value < from || value >= from + GAME_PORT_COUNT)
+		return port;
+	value = to + (value - from);
+	return (unsigned short)(((value & 0xff) << 8) | (value >> 8));
+}
+
 static unsigned int address_to_vita(const void *address, int length, SceNetSockaddrIn *out)
 {
 	const unsigned char *bytes = address;
@@ -230,6 +258,7 @@ static unsigned int address_to_vita(const void *address, int length, SceNetSocka
 	out->sin_len = sizeof(*out);
 	out->sin_family = (unsigned char)family;
 	memcpy(&out->sin_port, bytes + 2, 2);
+	out->sin_port = port_moved(out->sin_port, 1);
 	memcpy(&out->sin_addr, bytes + 4, 4);
 	return sizeof(*out);
 }
@@ -243,7 +272,11 @@ static void address_from_vita(const SceNetSockaddrIn *in, void *address, int *le
 		return;
 	memset(bytes, 0, sizeof(bytes));
 	memcpy(bytes, &family, 2);
-	memcpy(bytes + 2, &in->sin_port, 2);
+	{
+		unsigned short port = port_moved(in->sin_port, 0);
+
+		memcpy(bytes + 2, &port, 2);
+	}
 	memcpy(bytes + 4, &in->sin_addr, 4);
 	memcpy(address, bytes, *length < (int)sizeof(bytes) ? (size_t)*length : sizeof(bytes));
 	if (*length > (int)sizeof(bytes))
