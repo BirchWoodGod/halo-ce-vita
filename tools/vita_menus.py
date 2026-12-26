@@ -27,7 +27,10 @@ replaces one, as on every platform.
   PC version's screen files define, so Video Setup's file
   (ce/...video_settings.xml) is written too, and Audio Setup's
   (ce/...audio_settings.xml) without HIT SOUNDS and MODS, which the Vita
-  has neither of (ROWS_LEFT_OUT).
+  has neither of (ROWS_LEFT_OUT), and Network Setup's
+  (ce/...network_setup.xml) with its CHAT and PRIVACY pages, whose text chat
+  and game reports the Vita has though the game marks them for the desktops
+  (ROWS_KEPT).
 - Controls Setup's controller gets a row of its own on its first page, whose
   the paired controllers are (input.paired_controllers), and two more pages
   under SHOW (port/vita/host/vita_input.c and vita_controls.c read their
@@ -256,6 +259,13 @@ ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "pro
                  "display.developer_flames", "display.vsync", "display.vrr", "display.mcc_hud_safe_zone"}
 
 
+# rows the game marks for the desktops alone that the Vita has: text chat (a
+# Delta Peer client's, port/linux/game/chat.c) and the reports of the games
+# it hosts and joins (game_stats.c), Network Setup's CHAT and PRIVACY pages
+ROWS_KEPT = {"chat.enabled", "chat.show", "chat.filter", "chat.streamer_mode", "network.report_hosted_games",
+             "network.report_events", "network.report_joined_games"}
+
+
 def vita_rows(rows: list) -> list:
     """the rows the Vita shows, with no platform: a row's platform names the
     platforms it is on, separated by spaces (port_settings.py). The Vita
@@ -266,7 +276,7 @@ def vita_rows(rows: list) -> list:
         if setting in ROWS_LEFT_OUT:
             continue
         names = platform.split() if platform else None
-        if names is not None and port_settings.CONSOLE not in names:
+        if names is not None and port_settings.CONSOLE not in names and setting not in ROWS_KEPT:
             continue
         if isinstance(row, port_settings.Action):
             kept.append(port_settings.Action(label, named[0], choices, help_text, None))
