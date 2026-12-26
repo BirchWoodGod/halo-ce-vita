@@ -9282,6 +9282,13 @@ H3_ALIGN static float exposure_auto(struct build *build, float median)
 		stops = build->exposure_range[0];
 	if (stops > build->exposure_range[1])
 		stops = build->exposure_range[1];
+	/* (the Vita's make - no frame pass, the level shown at this one exposure: the camera fx's least stops, where
+	Halo 3's own frames settle (h3_frame.c: every view measured near the range's bottom) and where the desktop's frame
+	pass aims for; this static meter took the darker levels over it - Guardian 2.5 stops where the original showed
+	1.13-1.21, The Pit 1.39 for 0.44-0.47, Narrows 0.15 for its least -0.5 - a washed-out picture.
+	HALO_H3_VITA_EXPOSURE_LEAST=0: the static meter's, as before) */
+	if (h3_level_vita_make() && env_float("HALO_H3_VITA_EXPOSURE_LEAST", 1.0f) != 0.0f)
+		stops = build->exposure_range[0];
 	return (float)exp2((double)stops);
 }
 
