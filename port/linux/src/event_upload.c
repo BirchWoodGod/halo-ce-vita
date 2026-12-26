@@ -63,7 +63,10 @@ enum
 
 struct waiting
 {
-	char game_id[40];
+	/* (a Halo 2 or Halo 3 game's full results: "results-" and its game) */
+	char game_id[48];
+	/* where it goes: /v1/events, or /v1/title_results */
+	char const *path;
 	unsigned char *data;
 	size_t length;
 	int attempts;
@@ -84,14 +87,14 @@ static struct
 
 /* ---------- private code */
 
-static void event_url(char *url, int size)
+static void event_url(char *url, int size, char const *path)
 {
 	const char *base = config_string("network.browser_url");
 	size_t length = strlen(base);
 
 	while (length && base[length - 1] == '/')
 		length--;
-	snprintf(url, (size_t)size, "%.*s/v1/events", (int)length, base);
+	snprintf(url, (size_t)size, "%.*s%s", (int)length, base, path ? path : "/v1/events");
 }
 
 /* the token goes to an HTTPS server, or one on this machine (a test) */
@@ -132,7 +135,7 @@ static void send_one(void)
 	upload.count--;
 	pthread_mutex_unlock(&upload_lock);
 
-	event_url(url, sizeof(url));
+	event_url(url, sizeof(url), item.path);
 	snprintf(headers, sizeof(headers), "Content-Encoding: gzip\r\n");
 	if (token[0])
 	{
@@ -323,15 +326,15 @@ int event_upload_position_seconds(void)
 	return seconds < 0 ? 0 : seconds > 60 ? 60 : (int)seconds;
 }
 
-void event_upload_submit(char *json, size_t length, char const *game_id)
+static void submit(char *json, size_t length, char const *game_id, char const *path)
 {
 	struct waiting item;
 	int index;
 
 	if (!json)
 		return;
-	keep_copy(json, length, game_id);
 	memset(&item, 0, sizeof(item));
+	item.path = path;
 	snprintf(item.game_id, sizeof(item.game_id), "%s", game_id);
 	item.data = event_gzip((const unsigned char *)json, length, &item.length);
 	free(json);
@@ -363,6 +366,37 @@ void event_upload_submit(char *json, size_t length, char const *game_id)
 	}
 	upload.waiting[upload.count++] = item;
 	pthread_mutex_unlock(&upload_lock);
+}
+
+void event_upload_submit(char *json, size_t length, char const *game_id)
+{
+	if (!json)
+		return;
+	keep_copy(json, length, game_id);
+	submit(json, length, game_id, "/v1/events");
+}
+
+/* (port/linux/game/halo2/title_results_game.c) whether a Halo 2 or Halo 3
+host sends its games' full results: as it sends its carnage reports
+(network.report_hosted_games), to a list it may send to */
+int title_results_upload_enabled(void)
+{
+	return config_boolean("network.report_hosted_games") && config_boolean("network.list_hosted_games") &&
+		upload_allowed();
+}
+
+/* a Halo 2 or Halo 3 game's full results (docs/delta/title-results.md):
+POST /v1/title_results, sent, kept and tried again as a batch is, under
+its own name in the queue (results-<game>) */
+void event_upload_submit_title_results(char *json, size_t length, char const *game_id)
+{
+	char name[48];
+
+	if (!json)
+		return;
+	snprintf(name, sizeof(name), "results-%s", game_id);
+	keep_copy(json, length, name);
+	submit(json, length, name, "/v1/title_results");
 }
 
 void event_upload_random(unsigned char *bytes, int count)

@@ -74,6 +74,7 @@ of a game.
 | [registry.md](registry.md) | every assigned number in one place: platforms, capability bits, wire IDs, network versions, ports (and [registry.json](registry.json)) |
 | [list.md](list.md) | the game list: a host's fields, pings before joining |
 | [stats.md](stats.md) | reports, the event batch, medals, map facts |
+| [title-results.md](title-results.md) | Halo 2's and Halo 3's full results of a game: what the originals sent, and the document that carries it |
 | [control.md](control.md) | server roles, accounts, the link to the site, shared ban lists |
 | [link.md](link.md) | profiles, device identity, devices, the doorbell, clans |
 | [clients.md](clients.md) | registering an app that signs players in on the site |

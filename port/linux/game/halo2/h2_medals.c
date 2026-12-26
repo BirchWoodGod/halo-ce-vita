@@ -630,6 +630,13 @@ void h2_medals_territory_changed(long previous_player_index, long holder_player_
 		h2_medals_type_count(holder_player_index, H2_MEDALS_TYPE_TERRITORIES_TAKEN);
 }
 
+boolean h2_medals_carrying(long player_index)
+{
+	long absolute = player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
+
+	return absolute >= 0 && absolute < H2_MEDALS_PLAYERS && h2_medals.carrying[absolute];
+}
+
 boolean h2_medals_active(void)
 {
 	return h2_medals_level() && (h2_medals.counting || h2_medals.any_taken);

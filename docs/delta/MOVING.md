@@ -11,7 +11,7 @@ other (`docs/delta/` and `tools/delta-ref/`):
 
 | Folder | Files |
 | --- | --- |
-| `docs/delta/` | `README.md`, `peer.md`, `versioning.md`, `registry.md`, `registry.json`, `layouts.json`, `list.md`, `stats.md`, `control.md`, `link.md`, `federation.md`, `clients.md`, `security.md`, `ports.md`, this note |
+| `docs/delta/` | `README.md`, `peer.md`, `versioning.md`, `registry.md`, `registry.json`, `layouts.json`, `list.md`, `stats.md`, `title-results.md`, `control.md`, `link.md`, `federation.md`, `clients.md`, `security.md`, `ports.md`, this note |
 | `tools/delta-ref/` | `delta_ref.h`, `delta_ref.c`, `delta_ref_test.c`, `golden.h`, `delta_layout.h`, `delta_layout.c`, `delta_layout_test.c`, `fuzz_layout.c`, `federation_vectors.json`, `Makefile`, `conformance.py`, `conformance_test.py`, `loopback_host.sh`, `README.md` |
 
 The two folders link to each other with relative paths

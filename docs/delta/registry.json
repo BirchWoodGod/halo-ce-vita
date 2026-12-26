@@ -611,6 +611,10 @@
       { "value": 7, "key": "reach", "meaning": "Halo: Reach: reserved, hidden (no mode plays it yet)" }
     ]
   },
+  "title_results": [
+    { "title": "halo2", "version": 1, "status": "in use", "meaning": "Halo 2's full results of a game, POST /v1/title_results (title-results.md): everything Halo 2 sent its stats services; the services keep it whole" },
+    { "title": "halo3", "version": 1, "status": "in use", "meaning": "Halo 3's, the same document: the shared fields now; Halo 3's own (its 51 statistics, 58 medals, 61 damage types, carry events) are added to it as Halo 3's collection lands" }
+  ],
   "xbox_title_id": {
     "value": "0x43480001",
     "where": "the original Xbox build (warthog-xbox), not this repository"
