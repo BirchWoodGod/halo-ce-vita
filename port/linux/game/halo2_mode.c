@@ -999,6 +999,7 @@ int halo2_mode_title_of_map(
 		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
 }
 
+#ifdef HALO_HALO2
 /* (tests, HALO_MADE_TAGS_LOG=1: a Halo 2 or Halo 3 level's tags as made
 and loaded, by number - their group and name -, for two machines' tags
 to be compared: a network game needs the same numbers on each; logged when
@@ -1006,7 +1007,6 @@ a map loads and again by the network test once its game is under way) */
 void halo2_mode_made_tags_log(
 	void)
 {
-#ifdef HALO_HALO2
 	if ((halo2_mode_active() || halo3_mode_active()) && getenv("HALO_MADE_TAGS_LOG") && atoi(getenv("HALO_MADE_TAGS_LOG")))
 	{
 		struct tag_iterator iterator;
@@ -1024,8 +1024,8 @@ void halo2_mode_made_tags_log(
 		}
 		platform_log("made tags: %ld", count);
 	}
-#endif
 }
+#endif
 
 void halo2_mode_map_loaded(
 	void)
