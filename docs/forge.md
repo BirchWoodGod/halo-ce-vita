@@ -2,7 +2,7 @@
 
 Forge is a layout editor for the multiplayer maps and the campaign missions. You fly the map as a monitor, place, move, turn and delete objects, put down your own spawn points, teleporters and game type objects (CTF flags, hill points, oddball spawns, race checkpoints), place AI characters (from your own campaign maps), and save the result as a layout. A saved layout can then be played as a normal game of any game type.
 
-It's on by default on the computers. Turn it off or on with FORGE in the Delta Guide's SETTINGS, or `game.forge` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows or hides FORGE at once. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+It's on by default on the computers. Turn it off or on with FORGE in the Delta Guide's SETTINGS, or `game.forge` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows or hides FORGE at once. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network. The exception is Halo 3 mode, where a hosted game can be edited together ([Halo 3 Forge with more than one machine](#halo-3-forge-with-more-than-one-machine)).
 
 Forge isn't in the console builds yet.
 
@@ -182,6 +182,16 @@ Halo 3's own map variants, the files Halo 3's Forge saved (`.mvar`: the Collecti
 - The budget is the variant's: its own budget (MLG Onslaught's $700 on Foundry, whose map gives $3000) and what it spends, each kind it holds at the most it reserves times its price, as Halo 3 counts it. Placing more of a kind counts against the same numbers.
 - **Saving a map variant:** SAVE on a Halo 3 map writes the layout twice: this build's `.hmv`, and beside it a `.mvar` of the same name in Halo 3's own format (`<save folder>/forge/<map>/<name>.mvar`). It is made from the variant the game was played on, or, with none, from the map's own default variant in the Collection's folders. The map's objects you deleted or moved are taken out of it, and the objects you placed are added, each at its place with its team and respawn time. The kinds of the map's palette are written; Forge's own markers, volumes, effects and AI aren't, so the `.hmv` stays the full layout. `forge variant <name>` then plays it like any of Halo 3's variants. `HALO_H3_FORGE_SAVE_MVAR=0` writes only the `.hmv`.
 - In a network game every machine must select the same variant: the variant isn't sent to the players who join.
+
+## Halo 3 Forge with more than one machine
+
+In Halo 3 mode, a multiplayer game you host for others can be a Forge game that everyone edits together. Turn on `game.forge_hosted` (`HALO_FORGE_HOSTED=1`, FORGE HOSTED GAMES in SETTINGS) on the machine that hosts, a player's copy or a dedicated server. Then every Halo 3 multiplayer map it hosts is a Forge game. Players who join get the monitor too, without changing anything on their side.
+
+- **The host keeps the layout.** What a joined player places, moves or deletes is asked of the host. The host does it within its own budget, then tells every machine. A placed object goes into the hands of the player who asked for it once the host has made it. A move is sent once, when the object is let go and has come to rest, not while it is carried. If the host refuses something, for example because the budget is spent, that player's screen says so.
+- **Everyone sees the same layout:** placed objects, moved ones, deleted ones, the map's own objects moved or deleted, and the budget meter. A player who joins in the middle is sent the layout as it stands.
+- **Saving is the host's.** SAVE on the host writes everything, including what the other players placed. A dedicated server, which has no monitor, saves from its console with `forge save <name>`. Undo, redo, NEW ROUND, DELETE ALL, PROPERTIES, markers, effects and saving stay with the host for now. On a joined machine they say so on the screen.
+- Every machine must play the same map variant, as for any network game (above).
+- With the setting off, hosted games play as before. Halo CE and Halo 2 games send none of this.
 
 ## From the console
 
