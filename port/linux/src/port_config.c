@@ -1032,8 +1032,9 @@ static const struct config_setting config_settings[] =
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
 		"lighting, as on the Xbox. \"auto\" is \"high\", or \"off\" on a software\n"
-		"renderer. It changes only what is drawn, and players are lit by it\n"
-		"only a little. Based on chester's dynamic lighting in GulchCE." },
+		"renderer. It changes only what is drawn. Players are lit by a shot's\n"
+		"own light as on the Xbox, and by the added glows at a third of\n"
+		"their strength. Based on chester's dynamic lighting in GulchCE." },
 	{ "display.camo_weapon_fix", _config_boolean, "false", "HALO_CAMO_WEAPON_FIX", _environment_value,
 		_platform_all,
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
