@@ -139,6 +139,10 @@ void h3_campaign_text_checkpoint(boolean restore);
 to 16) as 44 bytes (FALSE: none), and a joiner told one */
 boolean h3_campaign_text_net_entry(int which, unsigned char *entry);
 void h3_campaign_text_net_told(unsigned char const *entry);
+/* (the network, h3_equipment.c) a scripted sound call the host played, kept in slot 'which' (0 to 15) for its co-op
+joiners, as 44 bytes (FALSE: none), and a joiner told one (played once) */
+boolean h3_campaign_net_sound_entry(int which, unsigned char *entry);
+void h3_campaign_net_sound_told(unsigned char const *entry);
 void h3_campaign_text_draw(short local_player_index);
 
 /* what a multiplayer level's scripts ask for, read without running them: a
