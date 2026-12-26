@@ -51,6 +51,13 @@ them, and whether its buttons are kept from the game and the Guide (from
 the press until both are let go: a D-pad down after SELECT is no crouch, no
 Back and no step down) */
 int vita_guide_chord_presses, vita_guide_chord_held;
+#ifdef HALO_CONSOLE_CAPTURE
+/* the screenshot's chord, SELECT with D-pad up (the desktop controller's
+Back with the right stick pressed, capture.c): its buttons kept from the
+game and the Guide the same way, from the press until both are let go */
+static int screenshot_chord_held;
+void capture_request_screenshot(void);
+#endif
 
 /* (Warthog) Halo CE Vita's Command mode and Forge are not in the game:
 their menus' layout and the monitor's flight never hold */
@@ -273,6 +280,18 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 		vita_guide_chord_held = 0;
 	if (vita_guide_chord_held)
 		pad.buttons &= ~(VITA_BUTTON_SELECT | VITA_BUTTON_DOWN);
+#endif
+#ifdef HALO_CONSOLE_CAPTURE
+	if ((pad.buttons & VITA_BUTTON_SELECT) && (pad.buttons & VITA_BUTTON_UP))
+	{
+		if (!screenshot_chord_held)
+			capture_request_screenshot();
+		screenshot_chord_held = 1;
+	}
+	else if (!(pad.buttons & (VITA_BUTTON_SELECT | VITA_BUTTON_UP)))
+		screenshot_chord_held = 0;
+	if (screenshot_chord_held)
+		pad.buttons &= ~(VITA_BUTTON_SELECT | VITA_BUTTON_UP);
 #endif
 	vita_pad_raw_buttons = pad.buttons;
 	vita_pad_raw_touch = pad.touch;

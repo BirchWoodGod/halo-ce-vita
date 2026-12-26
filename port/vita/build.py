@@ -302,6 +302,13 @@ GUIDE_FEATURES = [
     # PlayStation font's, the medals the HUD's lines
     "-DHALO_CONSOLE_NO_MEDAL_ICONS",
     "-DHALO_CONSOLE_NO_HD_BUTTONS",
+    # screenshots as the desktop takes them (the game's capture.c: a PNG in
+    # the data folder's screenshots/, written on a thread of its own, and
+    # the Guide's toast): SELECT with D-pad up, the desktop controller's
+    # Back with the right stick pressed (platform/vita_pad.c); the frame is
+    # the display buffer as shown (platform/d3d8_gxm.c). No clips: no video
+    # encoder
+    "-DHALO_CONSOLE_CAPTURE",
 ]
 
 # the game's C89, as MSVC took it
@@ -1029,7 +1036,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     vpk = build_dir / "warthog.vpk"
     n.rule(name="vita_link",
            command=("$vita_sdk_bin/arm-vita-eabi-gcc -Wl,-q,--defsym=__sce_headroom=0x1000 "
-                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelAllocMemBlock,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
+                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelAllocMemBlock,--wrap=sceKernelExitProcess,--wrap=localtime,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
                     # (the counters' records name every function, so none
                     # is left out, those with parts the Vita has not too:
                     # nothing calls these)

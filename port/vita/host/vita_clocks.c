@@ -27,10 +27,12 @@ in a pre-release build (an insider's, a beta's), off in a release.
 
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "vita_host.h"
 #include "vita_version.h"
@@ -208,4 +210,47 @@ int vita_host_power_state(int *percent)
 
 	*percent = life >= 0 && life <= 100 ? life : -1;
 	return scePowerIsBatteryCharging() || scePowerIsPowerOnline() ? 2 : 1;
+}
+
+/* (linked as localtime, --wrap=localtime: the C library's gives a wrong
+date on the Vita - a screenshot's name read 1965) a moment's local time from
+the system's clock and its time zone, worked out here */
+struct tm *__wrap_localtime(const time_t *moment)
+{
+	static struct tm out;
+	long long seconds = (long long)*moment, days, era, day_of_era, year_of_era, day_of_year, month_index;
+	SceRtcTick utc, local;
+
+	/* (ticks are microseconds since 0001-01-01; 1970's is 62135596800 s on) */
+	if (seconds > -62135596800ll)
+	{
+		utc.tick = (unsigned long long)(seconds + 62135596800ll) * 1000000ull;
+		if (sceRtcConvertUtcToLocalTime(&utc, &local) >= 0)
+			seconds = (long long)(local.tick / 1000000ull) - 62135596800ll;
+	}
+	days = seconds >= 0 ? seconds / 86400 : -((-seconds + 86399) / 86400);
+	seconds -= days * 86400;
+	memset(&out, 0, sizeof(out));
+	out.tm_hour = (int)(seconds / 3600);
+	out.tm_min = (int)(seconds / 60 % 60);
+	out.tm_sec = (int)(seconds % 60);
+	out.tm_wday = (int)((days % 7 + 11) % 7); /* (1970-01-01 was a Thursday) */
+	/* (the civil date of a day count: 400-year eras from 0000-03-01) */
+	days += 719468;
+	era = (days >= 0 ? days : days - 146096) / 146097;
+	day_of_era = days - era * 146097;
+	year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+	day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+	month_index = (5 * day_of_year + 2) / 153;
+	out.tm_mday = (int)(day_of_year - (153 * month_index + 2) / 5 + 1);
+	out.tm_mon = (int)(month_index < 10 ? month_index + 2 : month_index - 10);
+	out.tm_year = (int)(year_of_era + era * 400 + (out.tm_mon < 2)) - 1900;
+	{
+		static const short before[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+		int year = out.tm_year + 1900;
+		int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+
+		out.tm_yday = before[out.tm_mon] + out.tm_mday - 1 + (leap && out.tm_mon > 1);
+	}
+	return &out;
 }

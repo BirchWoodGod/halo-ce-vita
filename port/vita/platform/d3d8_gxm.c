@@ -24,6 +24,8 @@ the game gave their surface, as in the OpenGL device.
 #include "halo_cond.h"
 #include "halo_ui_pointer.h"
 #include "port_config.h"
+#include "halo_console_features.h"
+#include "capture.h"
 #ifdef HALO_CONSOLE_HOST_ART
 #include "text_hires.h"
 #endif
@@ -3476,6 +3478,9 @@ struct render_record
 			/* (port) the back buffer read for the live background's still
 			(menu_still.c) */
 			BOOL still;
+			/* a player's screenshot (capture.c): the display as shown, read
+			after this frame is presented */
+			BOOL capture;
 			unsigned long frame;
 			/* the movie frame drawn over the picture (halo_d3d_movie_draw):
 			NULL for none */
@@ -5908,6 +5913,9 @@ static void execute_draw(struct render_command *command)
 
 static void write_screenshot(struct render_target_entry *target);
 static void write_display_screenshot(unsigned long frame);
+#ifdef HALO_CAPTURE
+static void capture_display(void);
+#endif
 int halo_trace_active(void);
 static void dynres_frame_end(void);
 static void census_frame_end(void);
@@ -6067,6 +6075,10 @@ static void execute_command(struct render_record *command)
 			halo_fill_stats_present(back_buffer->id, back_buffer->target.width, back_buffer->target.height);
 			if (command->present.screenshot)
 				write_display_screenshot(command->present.frame);
+#ifdef HALO_CAPTURE
+			if (command->present.capture)
+				capture_display();
+#endif
 		}
 		if (halo_trace_active())
 			platform_log("trace: worker presented %lu", command->present.frame);
@@ -11273,6 +11285,31 @@ static void write_display_screenshot(unsigned long frame)
 	free(copy);
 }
 
+#ifdef HALO_CAPTURE
+/* a player's screenshot (capture.c): the display buffer as shown (960x544,
+the scaled picture, any black bars and the overlay), copied for the writer,
+which makes the PNG on its own thread. The display's bytes are red, green,
+blue, then alpha, which the writer drops */
+static void capture_display(void)
+{
+	unsigned long pitch = 0, width = 0, height = 0, row;
+	const unsigned char *pixels = vgxm_display_pixels(&pitch, &width, &height);
+	unsigned char *copy;
+
+	if (!pixels || !width || !height)
+		return;
+	copy = malloc(width * height * 4);
+	if (!copy)
+	{
+		platform_log("screenshot: no memory for the copy");
+		return;
+	}
+	for (row = 0; row < height; row++)
+		memcpy(copy + row * width * 4, pixels + row * pitch, width * 4);
+	capture_screenshot_submit(copy, (long)width, (long)height, (long)(width * 4), 0, 0);
+}
+#endif
+
 static void write_screenshot(struct render_target_entry *target)
 {
 	struct render_target_entry *entry;
@@ -11453,6 +11490,12 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 
 				command->present.still = menu_still_present_wanted();
 			}
+#ifdef HALO_CAPTURE
+			/* (a player's screenshot asked for: this frame's, capture.c) */
+			command->present.capture = capture_screenshot_take() != 0;
+#else
+			command->present.capture = FALSE;
+#endif
 			command->present.frame = device.frame;
 			/* (the worker's draw hash names the frames the record thread
 			recorded passes of) */
