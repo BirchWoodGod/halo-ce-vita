@@ -28,10 +28,12 @@ them. Milenko's calls (12-26):
   and the Elite's Ascetic (mp_scythe) and Commando (mp_predator): locked
   until achievements are tracked (ARMOR_UNLOCK_ACHIEVEMENT), with no local
   progress;
-- the campaign and skull pieces - CQB (mp_cqb, the 360's mp_cobra), EVA
-  (mp_eva, mp_intruder), EOD (mp_eod, mp_regulator), Hayabusa (mp_hayabusa,
-  mp_ryu: the skull tiers), the Elite's Combat (mp_raptor) and Flight
-  (mp_blades) - and base: open.
+- Hayabusa (mp_hayabusa, the 360's mp_ryu): the original's skull tiers, but
+  Milenko's call (12-26) locks it with the achievement pieces until they are
+  tracked (ARMOR_UNLOCK_ACHIEVEMENT);
+- the campaign pieces - CQB (mp_cqb, the 360's mp_cobra), EVA (mp_eva,
+  mp_intruder), EOD (mp_eod, mp_regulator), the Elite's Combat (mp_raptor)
+  and Flight (mp_blades) - and base: open.
 
 Looks only: a piece a player can't prove is worn as base.
 */
@@ -84,6 +86,8 @@ static inline int armor_unlock_of(const char *permutation)
 		{ "scout", ARMOR_UNLOCK_ACHIEVEMENT },
 		{ "scythe", ARMOR_UNLOCK_ACHIEVEMENT },
 		{ "predator", ARMOR_UNLOCK_ACHIEVEMENT },
+		{ "hayabusa", ARMOR_UNLOCK_ACHIEVEMENT },
+		{ "ryu", ARMOR_UNLOCK_ACHIEVEMENT },
 	};
 	unsigned long i;
 
