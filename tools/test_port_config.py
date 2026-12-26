@@ -212,6 +212,9 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (the Steam Deck build's, a 64-bit Linux build with its own defaults and
+	# Guide page: configure.py --steam-deck)
+	"steamdeck": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA", "-DHALO_STEAM_DECK"],
 	# (a 64-bit Windows build's renderer default, Direct3D 12, without the rest
 	# of _WIN32: test_windows_renderer_default)
 	"windows64": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
@@ -2968,6 +2971,23 @@ def test_frame_rate(program, directory, defaults, kind):
 			f"{label}: reset")
 
 
+def test_steamdeck_rows(program, directory, kind):
+	"""The Steam Deck build's own rows (configure.py --steam-deck): FRAME
+	RATE has the Deck's slider rates (30 (XBOX), 40, 45, 60, 90 (OLED),
+	DISPLAY) with DISPLAY its default; MENU FRAME RATE (tuning.menu_fps) is
+	30 and FRAME WAIT (tuning.frame_wait) SLEEP; a pick of 40 writes
+	display.max_fps 40, and OFF tuning.menu_fps 0."""
+	case = Case(program, directory / "steamdeck_rows")
+	fresh_file(case, "desktop")
+	_, output = case.run("rows", "value", "display.max_fps", "tuning.menu_fps", "tuning.frame_wait")
+	rows = row_values(output)
+	check(rows["display.max_fps"] == ("DISPLAY", 5, 5, 6), f"steamdeck/frame: {rows}")
+	check(rows["tuning.menu_fps"] == ("30", 1, 1, 4), f"steamdeck/menus: {rows}")
+	check(rows["tuning.frame_wait"] and rows["tuning.frame_wait"][0] == "SLEEP", f"steamdeck/wait: {rows}")
+	_, output = case.run("rows", "choose", "display.max_fps", "1", "choose", "tuning.menu_fps", "0")
+	check("\nmax_fps = 40" in case.text() and "\nmenu_fps = 0" in case.text(), f"steamdeck/picks: {output}")
+
+
 def test_rows_frame_rate(program, directory, kind):
 	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
 	an older file's display.interpolation off while display.max_fps isn't
@@ -4086,13 +4106,19 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
+				test_steamdeck_rows):
+				# (the Steam Deck build: a desktop build's rows, but its own
+				# frame rates, which port_settings.py's lists don't have)
+				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
+						kind != "steamdeck" and test is test_steamdeck_rows):
+					continue
 				try:
-					test(program, directory / f"{kind}_rows" / "cases", kind)
+					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")
