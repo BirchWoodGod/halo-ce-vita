@@ -2390,6 +2390,7 @@ wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
 sees farthest */
 #ifdef HALO_HALO2
 static boolean forge_halo3_active(void);
+static void forge_halo3_variant_save(char const *map_name, char const *file_name, char const *title, char const *author);
 
 /* (a Halo 3 map's first view: a map variant's objects - Foundry's blocks and bridges, standing where the map has
 no structure - stop the view's raise and its look as the structure does; the player's own unit does not) */
@@ -4346,6 +4347,10 @@ static boolean forge_variant_save(
 			platform_log("forge: layout \"%s\" saved as %s/%s, %d records", title, forge_variant_layout.map_name, saved,
 				forge_variant_layout.record_count);
 			done = TRUE;
+#ifdef HALO_HALO2
+			/* (a Halo 3 map: the game's own map variant file beside it) */
+			forge_halo3_variant_save(forge_variant_layout.map_name, saved, title, forge_variant_layout.author);
+#endif
 		}
 		else
 		{

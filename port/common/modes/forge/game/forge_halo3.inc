@@ -15,6 +15,7 @@ without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 #ifdef HALO_HALO2
 #include "../../../../linux/game/halo2/h3_forge.h"
 #include "../../../../linux/game/halo2/h3_forge_ui.h"
+#include "../../../../linux/game/halo2/h3_map_variant.h"
 
 /* each palette entry's Halo 3 entry (h3_forge_get), while the palette is
 Halo 3's */
@@ -38,6 +39,11 @@ static struct
 	unsigned char reserved[MAXIMUM_FORGE_PALETTE_TAGS];
 	/* (each kind's in-play count logged as it changes, HALO_H3_FORGE_RUN_TIME_LOG=1) */
 	short logged[MAXIMUM_FORGE_PALETTE_TAGS];
+	/* (a map variant laid over the map: its title, and how many of each kind its own objects - the map's
+	objects now - hold, less those the editor took this session; they count as placed, as the variant's
+	spending does) */
+	char variant[64];
+	unsigned char variant_count[MAXIMUM_FORGE_PALETTE_TAGS];
 } forge_halo3_run;
 
 /* whether this Forge game's palette and budget are Halo 3's: a Forge game
@@ -123,15 +129,50 @@ static boolean forge_halo3_palette_build(
 		}
 	}
 	forge_halo3.built = TRUE;
-	/* (the run-time counts kept while the map is the same) */
-	if (_stricmp(forge_halo3_run.map, h3_forge_map()))
+	/* (the run-time counts kept while the map, and the map variant laid over it, are the same) */
 	{
-		short k;
+		/* (main thread only: one copy kept, not on the stack) */
+		static struct h3_map_variant_applied applied_copy;
+		struct h3_map_variant_applied *applied = &applied_copy;
+		boolean have = h3_map_variant_applied_get(h3_forge_map(), applied);
+		char const *title = have ? applied->title : "";
 
-		csmemset(&forge_halo3_run, 0, sizeof(forge_halo3_run));
-		snprintf(forge_halo3_run.map, sizeof(forge_halo3_run.map), "%s", h3_forge_map());
-		for (k = 0; k < MAXIMUM_FORGE_PALETTE_TAGS; k++)
-			forge_halo3_run.logged[k] = NONE;
+		if (_stricmp(forge_halo3_run.map, h3_forge_map()) || strcmp(forge_halo3_run.variant, title))
+		{
+			short k;
+			long v;
+			float spent = 0.0f;
+
+			csmemset(&forge_halo3_run, 0, sizeof(forge_halo3_run));
+			snprintf(forge_halo3_run.map, sizeof(forge_halo3_run.map), "%s", h3_forge_map());
+			snprintf(forge_halo3_run.variant, sizeof(forge_halo3_run.variant), "%s", title);
+			for (k = 0; k < MAXIMUM_FORGE_PALETTE_TAGS; k++)
+				forge_halo3_run.logged[k] = NONE;
+			/* (the variant's kinds: its minimum, the maximum it reserved and how many it holds, each the
+			palette's kind of the same tag) */
+			for (v = 0; have && v < applied->kind_count; v++)
+			{
+				struct h3_map_variant_kind const *kind = &applied->kinds[v];
+
+				for (k = 0; k < forge_globals.palette_count; k++)
+				{
+					struct h3_forge_entry const *h3 = h3_forge_get(forge_halo3.entry_of_palette[k]);
+
+					if (!h3 || _stricmp(h3->path, kind->path))
+						continue;
+					forge_halo3_run.minimum[k] = kind->minimum;
+					forge_halo3_run.reserved[k] = (unsigned char)MAX(kind->maximum, kind->count);
+					forge_halo3_run.variant_count[k] = kind->count;
+					spent += h3->price * (float)MAX(kind->maximum, kind->count);
+					break;
+				}
+			}
+			if (have)
+			{
+				platform_log("forge: Halo 3's map variant \"%s\" on %s: %ld priced kinds, $%.0f of its $%.0f spent", title,
+					h3_forge_map(), applied->kind_count, spent, applied->budget);
+			}
+		}
 	}
 	/* (tests: HALO_H3_FORGE_RUN_TIME="<name>:<minimum>:<maximum>;..." - a kind's run-time counts as its menu
 	would set them) */
@@ -207,11 +248,17 @@ static short forge_halo3_palette_of_tag(
 	return NONE;
 }
 
-/* how many of a tag the layout places */
+static short forge_halo3_palette_of_tag(long tag_index);
+
+/* how many of a tag the layout places, with a map variant's own of it */
 static short forge_halo3_placed_of(
 	long tag_index)
 {
 	short index, count = 0;
+	short palette = forge_halo3_palette_of_tag(tag_index);
+
+	if (palette != NONE)
+		count = forge_halo3_run.variant_count[palette];
 
 	for (index = 0; index < forge_globals.placed_count && index < FORGE_MAXIMUM_OBJECTS; index++)
 	{
@@ -293,6 +340,123 @@ static long forge_halo3_category_item_tag(
 		return NONE;
 	}
 	return forge_globals.palette[forge_globals.palette_first[category] + item_index].tag_index;
+}
+
+/* (forge_variant_save, a layout just saved on a Halo 3 map) the session as a Halo 3 map variant file beside it,
+<name>.mvar - the game's own format, read back as any of the game's variants is (forge variant <title>): each of
+the map's objects the session took away, by its placement's place, and each object of the layout of a kind of the
+map's palette, placed where the editor put it. HALO_H3_FORGE_SAVE_MVAR=0: not written */
+static void forge_halo3_variant_save(
+	char const *map_name,
+	char const *file_name,
+	char const *title,
+	char const *author)
+{
+	static struct h3_map_variant_edit edits[FORGE_MAXIMUM_OBJECTS + FORGE_FILE_MAXIMUM_CANVAS_ENTRIES];
+	struct scenario *scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
+	char folder[512], path[700], why[160];
+	long count = 0;
+	short at, whole = 0;
+
+	if (!forge_halo3.built || !forge_halo3_active() || !scenario ||
+		(getenv("HALO_H3_FORGE_SAVE_MVAR") && !atoi(getenv("HALO_H3_FORGE_SAVE_MVAR"))))
+	{
+		return;
+	}
+	if (!forge_store_folder(map_name, 1, folder, sizeof(folder)) ||
+		snprintf(path, sizeof(path), "%s/%s.mvar", folder, file_name) >= (int)sizeof(path))
+	{
+		return;
+	}
+	/* the map's objects taken away: each listed placement's place (a category taken away whole is not written) */
+	for (at = 0; at < forge_map_objects.canvas.entry_count && count < (long)NUMBEROF(edits); at++)
+	{
+		struct forge_file_canvas_entry const *entry = &forge_map_objects.canvas.entries[at];
+		struct h3_map_variant_edit *edit = &edits[count];
+		real_point3d const *where = NULL;
+
+		if (entry->category >= NUMBER_OF_FORGE_CANVAS_CATEGORIES)
+			continue;
+		if ((forge_map_objects.canvas.categories >> entry->category) & 1)
+		{
+			whole++;
+			continue;
+		}
+		if (entry->category == _forge_canvas_items)
+		{
+			if (entry->index < scenario->netgame_equipment.count)
+				where = &TAG_BLOCK_GET_ELEMENT(&scenario->netgame_equipment, entry->index, struct scenario_netgame_equipment)->position;
+		}
+		else if (forge_map_object_types[entry->category] != NONE)
+		{
+			long element_size;
+			struct tag_block *block = scenario_get_object_type_scenario_datums(scenario, forge_map_object_types[entry->category], &element_size);
+
+			if (block && entry->index < block->count && element_size > 0)
+				where = &((struct scenario_object_datum const *)tag_block_get_element_with_size(block, entry->index, element_size))->position;
+		}
+		if (!where)
+			continue;
+		csmemset(edit, 0, sizeof(*edit));
+		edit->kind = _h3_map_variant_edit_removed;
+		edit->position[0] = where->x;
+		edit->position[1] = where->y;
+		edit->position[2] = where->z;
+		count++;
+	}
+	/* the layout's objects of the map's palette's kinds */
+	for (at = 0; at < forge_globals.placed_count && at < FORGE_MAXIMUM_OBJECTS && count < (long)NUMBEROF(edits); at++)
+	{
+		struct forge_placed const *placed = &forge_globals.placed[at];
+		struct h3_forge_entry const *h3 = placed->ai ? NULL : forge_halo3_entry_of_tag(placed->tag_index);
+		struct h3_map_variant_edit *edit = &edits[count];
+		struct forge_transform transform;
+		struct object_datum *object;
+
+		if (!h3)
+			continue;
+		if (placed->has_home)
+			transform = placed->home;
+		else if (placed->object_index != NONE && (object = object_try_and_get(placed->object_index)) != NULL)
+		{
+			transform.position = object->object.position;
+			transform.forward = object->object.forward;
+			transform.up = object->object.up;
+		}
+		else
+			continue;
+		csmemset(edit, 0, sizeof(*edit));
+		edit->kind = _h3_map_variant_edit_added;
+		snprintf(edit->path, sizeof(edit->path), "%s", h3->path);
+		edit->position[0] = transform.position.x;
+		edit->position[1] = transform.position.y;
+		edit->position[2] = transform.position.z;
+		edit->forward[0] = transform.forward.i;
+		edit->forward[1] = transform.forward.j;
+		edit->forward[2] = transform.forward.k;
+		edit->up[0] = transform.up.i;
+		edit->up[1] = transform.up.j;
+		edit->up[2] = transform.up.k;
+		/* (Halo 3's teams: 8 none, else the team's number) */
+		edit->team = (unsigned char)(placed->team < 0 ? 8 : placed->team);
+		edit->spawn_seconds = (unsigned char)MIN(placed->respawn_seconds, 255);
+		count++;
+	}
+	if (whole)
+		platform_log("forge: Halo 3 map variant: %d categories of the map's objects taken away whole are not written", whole);
+	if (!h3_map_variant_save(h3_forge_map(), path, title, author, edits, count, why, (long)sizeof(why)))
+		platform_log("forge: Halo 3 map variant: \"%s\" not written as one: %s", title, why);
+}
+
+/* (forge_map_object_take) one of the map's objects of a tag taken by the editor: one fewer of a map variant's
+own of the kind (moved into the layout, it is the layout's placed one now) */
+static void forge_halo3_map_object_taken(
+	long tag_index)
+{
+	short palette = forge_halo3_palette_of_tag(tag_index);
+
+	if (palette != NONE && forge_halo3_run.variant_count[palette] > 0)
+		forge_halo3_run.variant_count[palette]--;
 }
 
 /* (forge_menu_halo3.inc's item budget) a kind's (a category's item's) run-time numbers: placed

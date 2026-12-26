@@ -68,6 +68,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_level.h"
 #include "h3_sandbox.h"
 #include "h3_forge.h"
+#include "h3_map_variant.h"
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
@@ -29859,7 +29860,17 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 		h3_forge_clear();
 		return;
 	}
-	h3_forge_begin(h3_cache_name(cache), h3_cache_readf(cache, build->scenario + H3_SCNR(0x14)));
+	/* (a map variant laid over the map: its own budget - Foundry's 3000, its Onslaught variant's 700 -, the
+	map's Sandbox Budget otherwise) */
+	{
+		struct h3_map_variant_applied *applied = malloc(sizeof(*applied));
+		float budget = h3_cache_readf(cache, build->scenario + H3_SCNR(0x14));
+
+		if (applied && h3_map_variant_applied_get(h3_cache_name(cache), applied) && applied->budget > 0.0f)
+			budget = applied->budget;
+		free(applied);
+		h3_forge_begin(h3_cache_name(cache), budget);
+	}
 	for (f = 0; f < NUMBER_OF_H3_FORGE_PALETTES; f++)
 	{
 		long count, i;

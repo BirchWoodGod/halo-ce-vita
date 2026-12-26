@@ -312,6 +312,10 @@ taken out of the map's: its placement taken away, and kept one of the
 layout's (keep) at once, the budget's then. TRUE when it is no map
 object's (nothing to do) or it was taken; FALSE, said on the screen, when it
 could not be (the budget full, too many of the map's taken) */
+#ifdef HALO_HALO2
+static void forge_halo3_map_object_taken(long tag_index);
+#endif
+
 static boolean forge_map_object_take(
 	long object_index,
 	boolean keep)
@@ -344,6 +348,10 @@ static boolean forge_map_object_take(
 		return FALSE;
 	}
 	forge_map_objects.made[made].object_index = NONE;
+#ifdef HALO_HALO2
+	/* (a Halo 3 map variant's own object: one fewer of the variant's in Halo 3's budget) */
+	forge_halo3_map_object_taken(object->definition_index);
+#endif
 	if (object->object.type == _object_type_vehicle)
 		game_engine_vehicle_home_forget(object_index);
 	if (keep)

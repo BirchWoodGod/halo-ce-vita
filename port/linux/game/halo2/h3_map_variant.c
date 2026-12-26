@@ -33,6 +33,12 @@ scenario objects' kinds, places and multiplayer settings):
 The scenario's own objects are the first of the file's, in the scenario's order: its vehicle,
 weapon, equipment, scenery and crate placements. A file whose count differs from the map's, or
 whose objects are not the map's kinds, was saved on another version of the map: refused.
+
+A variant is written back the same way (h3_map_variant_write): the header chunk ('_blf', its byte order mark and
+"map variant"), the author chunk ('athr', as the files' own read), the 'mvar' chunk and the end chunk ('_eof', its own
+place). Every field read is kept, so a file read and written again is the same bytes; the Collection's '_fsm' chunk
+after the end is not written. Forge's save (h3_map_variant_save) makes one from the variant the map was played on, or
+the map's default variant with its changes taken off, and the editor's changes.
 */
 
 #include <ctype.h>
@@ -45,9 +51,11 @@ whose objects are not the map's kinds, was saved on another version of the map: 
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include "h3_map_variant.h"
 #include "h3_cache.h"
+#include "../../src/port_folders.h"
 #ifdef _WIN32
 #include "cseries_windows.h"
 #endif
@@ -61,6 +69,7 @@ whose objects are not the map's kinds, was saved on another version of the map: 
 
 void platform_log(const char *format, ...);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+const char *platform_folder(enum port_folder folder);
 
 /* ---------- the file */
 
@@ -190,49 +199,68 @@ boolean h3_map_variant_read(
 		}
 		at += chunk_size;
 	}
-	bits_read(&b, 64);
-	for (i = 0, k = 0; i < 16; i++)
 	{
-		unsigned c = (unsigned)bits_read(&b, 16);
+		struct h3_map_variant_header *h = &variant->header;
 
-		if (!c)
-			break;
-		/* (the title as plain text: what a list shows and a name is matched to) */
-		variant->title[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
-	}
-	variant->title[k] = 0;
-	for (i = 0; i < 128; i++)
-	{
-		if (!bits_read(&b, 8))
-			break;
-	}
-	for (i = 0, k = 0; i < 16; i++)
-	{
-		unsigned c = (unsigned)bits_read(&b, 8);
+		h->id = bits_read(&b, 64);
+		for (i = 0, k = 0; i < 16; i++)
+		{
+			unsigned c = (unsigned)bits_read(&b, 16);
 
-		if (!c)
-			break;
-		variant->author[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
+			if (!c)
+				break;
+			h->title[i] = (unsigned short)c;
+			/* (the title as plain text: what a list shows and a name is matched to) */
+			variant->title[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
+		}
+		variant->title[k] = 0;
+		for (i = 0; i < 128; i++)
+		{
+			unsigned c = (unsigned)bits_read(&b, 8);
+
+			if (!c)
+				break;
+			h->description[i] = (char)c;
+		}
+		for (i = 0, k = 0; i < 16; i++)
+		{
+			unsigned c = (unsigned)bits_read(&b, 8);
+
+			if (!c)
+				break;
+			h->author[i] = (char)c;
+			variant->author[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
+		}
+		variant->author[k] = 0;
+		h->file_type = (unsigned char)bits_read(&b, 5);
+		h->flag = (unsigned char)bits_read(&b, 1);
+		h->owner = bits_read(&b, 64);
+		h->size = bits_read(&b, 64);
+		h->date = bits_read(&b, 64);
+		h->length = (unsigned long)bits_read(&b, 32);
+		h->campaign = (unsigned long)bits_read(&b, 32);
+		bits_read(&b, 32); /* (the map's id, again below) */
+		h->engine = (unsigned char)bits_read(&b, 4);
+		h->difficulty = (unsigned char)bits_read(&b, 3);
+		h->hopper = (unsigned short)bits_read(&b, 16);
+		h->game = bits_read(&b, 64);
 	}
-	variant->author[k] = 0;
-	bits_read(&b, 5); bits_read(&b, 1); bits_read(&b, 64); bits_read(&b, 64); bits_read(&b, 64);
-	bits_read(&b, 32); bits_read(&b, 32); bits_read(&b, 32); bits_read(&b, 4); bits_read(&b, 3);
-	bits_read(&b, 16); bits_read(&b, 64);
 	k = (int)bits_read(&b, 8);
 	if (b.overrun || k != H3_MAP_VARIANT_VERSION)
 	{
 		snprintf(why, (size_t)why_size, "its version is %d, not %d", k, H3_MAP_VARIANT_VERSION);
 		return FALSE;
 	}
-	bits_read(&b, 32);
+	variant->header.version = (unsigned char)k;
+	variant->header.checksum = (unsigned long)bits_read(&b, 32);
 	variant->scenario_count = (long)bits_read(&b, 10);
 	variant->object_count = (long)bits_read(&b, 10);
 	variant->quota_count = (long)bits_read(&b, 9);
 	variant->map_id = (unsigned long)bits_read(&b, 32);
-	bits_read(&b, 1);
+	variant->header.built_in = (unsigned char)bits_read(&b, 1);
 	for (k = 0; k < 6; k++)
 		variant->bounds[k] = bits_float(&b);
-	bits_read(&b, 4);
+	variant->header.kind = (unsigned char)bits_read(&b, 4);
 	variant->budget = bits_float(&b);
 	variant->spent = bits_float(&b);
 	if (b.overrun || variant->object_count > H3_MAP_VARIANT_MAXIMUM_OBJECTS || variant->scenario_count > variant->object_count ||
@@ -259,8 +287,9 @@ boolean h3_map_variant_read(
 		o->exists = TRUE;
 		o->flags = (unsigned short)bits_read(&b, 16);
 		o->quota = (long)(int)(unsigned int)bits_read(&b, 32);
-		if (bits_read(&b, 1))
-			bits_read(&b, 64);
+		o->has_parent = bits_read(&b, 1) != 0;
+		if (o->has_parent)
+			o->parent = bits_read(&b, 64);
 		if (bits_read(&b, 1))
 		{
 			boolean up_default;
@@ -271,7 +300,7 @@ boolean h3_map_variant_read(
 			o->placed = TRUE;
 			for (k = 0; k < 3; k++)
 			{
-				float part = (float)bits_read(&b, 16) / 65535.0f;
+				float part = (float)(o->cell[k] = (unsigned short)bits_read(&b, 16)) / 65535.0f;
 
 				o->position[k] = variant->bounds[2 * k] + (variant->bounds[2 * k + 1] - variant->bounds[2 * k]) * part;
 			}
@@ -284,6 +313,9 @@ boolean h3_map_variant_read(
 				snprintf(why, (size_t)why_size, "object %ld's up is none this reads", i);
 				return FALSE;
 			}
+			o->up_default = up_default;
+			o->up_code = up_code;
+			o->turn = (unsigned char)turn;
 			axes_read(up_default, up_code, turn, o->forward, o->up);
 			o->type = (unsigned char)bits_read(&b, 8);
 			o->mp_flags = (unsigned char)bits_read(&b, 8);
@@ -298,7 +330,7 @@ boolean h3_map_variant_read(
 				return FALSE;
 			}
 			for (k = 0; k < (o->shape == 1 ? 1 : o->shape == 2 ? 3 : o->shape == 3 ? 4 : 0); k++)
-				sizes[k] = (unsigned)bits_read(&b, 16);
+				o->sizes[k] = (unsigned short)(sizes[k] = (unsigned)bits_read(&b, 16));
 			o->width = (float)sizes[0] * 60.0f / 65535.0f;
 			if (o->shape == 2)
 			{
@@ -316,7 +348,7 @@ boolean h3_map_variant_read(
 			break;
 	}
 	for (k = 0; k < 14; k++)
-		bits_read(&b, 9);
+		variant->header.starts[k] = (unsigned short)bits_read(&b, 9);
 	for (i = 0; i < variant->quota_count; i++)
 	{
 		struct h3_map_variant_quota *q = &variant->quotas[i];
@@ -336,6 +368,275 @@ boolean h3_map_variant_read(
 	return TRUE;
 }
 
+/* ---------- writing one */
+
+struct bits_out
+{
+	unsigned char *data;
+	unsigned long long at, end;
+	boolean overrun;
+};
+
+static void bits_write(struct bits_out *b, unsigned long long value, int count)
+{
+	if (b->overrun || b->at + (unsigned)count > b->end)
+	{
+		b->overrun = TRUE;
+		return;
+	}
+	while (count-- > 0)
+	{
+		unsigned bit = (unsigned)((value >> count) & 1);
+		unsigned char *byte = &b->data[b->at >> 3];
+		unsigned shift = 7 - (unsigned)(b->at & 7);
+
+		*byte = (unsigned char)((*byte & ~(1u << shift)) | (bit << shift));
+		b->at++;
+	}
+}
+
+static void bits_write_float(struct bits_out *b, float value)
+{
+	unsigned int word;
+
+	memcpy(&word, &value, sizeof(word));
+	bits_write(b, word, 32);
+}
+
+static void file_put_be32(unsigned char *p, unsigned long value)
+{
+	p[0] = (unsigned char)(value >> 24); p[1] = (unsigned char)(value >> 16); p[2] = (unsigned char)(value >> 8); p[3] = (unsigned char)value;
+}
+
+/* (a chunk's name, size and version, as the files' are) */
+static void chunk_head(unsigned char *p, char const *name, unsigned long size, unsigned major, unsigned minor)
+{
+	memcpy(p, name, 4);
+	file_put_be32(p + 4, size);
+	p[8] = (unsigned char)(major >> 8); p[9] = (unsigned char)major;
+	p[10] = (unsigned char)(minor >> 8); p[11] = (unsigned char)minor;
+}
+
+enum
+{
+	/* (the files' header chunk - its byte order mark and "map variant" - and author chunk - zeros, two -1
+	words and "untracked version" -, written as every file of the game's has them) */
+	MVAR_BLF_SIZE = 0x30,
+	MVAR_ATHR_SIZE = 0x50,
+	MVAR_EOF_SIZE = 0x11,
+	MVAR_CHUNK_MAJOR = 12,
+	MVAR_CHUNK_MINOR = 1,
+};
+
+unsigned long h3_map_variant_write(
+	struct h3_map_variant const *variant,
+	unsigned char *out,
+	unsigned long room)
+{
+	struct h3_map_variant_header const *h = &variant->header;
+	struct bits_out b;
+	unsigned long body, mvar_size, eof_at, i;
+	int k;
+
+	if (room < MVAR_BLF_SIZE + MVAR_ATHR_SIZE + 12 + MVAR_EOF_SIZE || variant->object_count > H3_MAP_VARIANT_MAXIMUM_OBJECTS ||
+		variant->quota_count > H3_MAP_VARIANT_MAXIMUM_QUOTAS || variant->scenario_count > variant->object_count)
+	{
+		return 0;
+	}
+	memset(out, 0, room);
+	chunk_head(out, "_blf", MVAR_BLF_SIZE, 1, 2);
+	out[12] = 0xFF; out[13] = 0xFE;
+	memcpy(out + 14, "map variant", 11);
+	chunk_head(out + MVAR_BLF_SIZE, "athr", MVAR_ATHR_SIZE, 3, 1);
+	memset(out + MVAR_BLF_SIZE + 0x1C, 0xFF, 8);
+	memcpy(out + MVAR_BLF_SIZE + 0x24, "untracked version", 17);
+	body = MVAR_BLF_SIZE + MVAR_ATHR_SIZE;
+	b.data = out + body + 12;
+	b.at = 0;
+	b.end = (unsigned long long)(room - body - 12 - MVAR_EOF_SIZE) * 8;
+	b.overrun = FALSE;
+	bits_write(&b, h->id, 64);
+	for (k = 0; k < 16 && h->title[k]; k++)
+		bits_write(&b, h->title[k], 16);
+	if (k < 16)
+		bits_write(&b, 0, 16);
+	for (k = 0; k < 128 && h->description[k]; k++)
+		bits_write(&b, (unsigned char)h->description[k], 8);
+	if (k < 128)
+		bits_write(&b, 0, 8);
+	for (k = 0; k < 16 && h->author[k]; k++)
+		bits_write(&b, (unsigned char)h->author[k], 8);
+	if (k < 16)
+		bits_write(&b, 0, 8);
+	bits_write(&b, h->file_type, 5);
+	bits_write(&b, h->flag, 1);
+	bits_write(&b, h->owner, 64);
+	bits_write(&b, h->size, 64);
+	bits_write(&b, h->date, 64);
+	bits_write(&b, h->length, 32);
+	bits_write(&b, h->campaign, 32);
+	bits_write(&b, variant->map_id, 32);
+	bits_write(&b, h->engine, 4);
+	bits_write(&b, h->difficulty, 3);
+	bits_write(&b, h->hopper, 16);
+	bits_write(&b, h->game, 64);
+	bits_write(&b, h->version ? h->version : H3_MAP_VARIANT_VERSION, 8);
+	bits_write(&b, h->checksum, 32);
+	bits_write(&b, (unsigned long long)variant->scenario_count, 10);
+	bits_write(&b, (unsigned long long)variant->object_count, 10);
+	bits_write(&b, (unsigned long long)variant->quota_count, 9);
+	bits_write(&b, variant->map_id, 32);
+	bits_write(&b, h->built_in, 1);
+	for (k = 0; k < 6; k++)
+		bits_write_float(&b, variant->bounds[k]);
+	bits_write(&b, h->kind, 4);
+	bits_write_float(&b, variant->budget);
+	bits_write_float(&b, variant->spent);
+	for (i = 0; i < (unsigned long)variant->object_count; i++)
+	{
+		struct h3_map_variant_object const *o = &variant->objects[i];
+
+		bits_write(&b, o->exists ? 1 : 0, 1);
+		if (!o->exists)
+			continue;
+		bits_write(&b, o->flags, 16);
+		bits_write(&b, (unsigned long)o->quota & 0xFFFFFFFFUL, 32);
+		bits_write(&b, o->has_parent ? 1 : 0, 1);
+		if (o->has_parent)
+			bits_write(&b, o->parent, 64);
+		bits_write(&b, o->placed ? 1 : 0, 1);
+		if (!o->placed)
+			continue;
+		for (k = 0; k < 3; k++)
+			bits_write(&b, o->cell[k], 16);
+		bits_write(&b, o->up_default ? 1 : 0, 1);
+		if (!o->up_default)
+			bits_write(&b, o->up_code, 19);
+		bits_write(&b, o->turn, 8);
+		bits_write(&b, o->type, 8);
+		bits_write(&b, o->mp_flags, 8);
+		bits_write(&b, o->engines, 16);
+		bits_write(&b, o->shared, 8);
+		bits_write(&b, o->spawn_seconds, 8);
+		bits_write(&b, o->team, 8);
+		bits_write(&b, o->shape, 8);
+		for (k = 0; k < (o->shape == 1 ? 1 : o->shape == 2 ? 3 : o->shape == 3 ? 4 : 0); k++)
+			bits_write(&b, o->sizes[k], 16);
+	}
+	for (k = 0; k < 14; k++)
+		bits_write(&b, h->starts[k], 9);
+	for (i = 0; i < (unsigned long)variant->quota_count; i++)
+	{
+		struct h3_map_variant_quota const *q = &variant->quotas[i];
+
+		bits_write(&b, q->id, 32);
+		bits_write(&b, q->minimum, 8);
+		bits_write(&b, q->maximum, 8);
+		bits_write(&b, q->count, 8);
+		bits_write(&b, q->most, 8);
+		bits_write_float(&b, q->price);
+	}
+	if (b.overrun)
+		return 0;
+	mvar_size = 12 + (unsigned long)((b.at + 7) / 8);
+	chunk_head(out + body, "mvar", mvar_size, MVAR_CHUNK_MAJOR, MVAR_CHUNK_MINOR);
+	eof_at = body + mvar_size;
+	chunk_head(out + eof_at, "_eof", MVAR_EOF_SIZE, 1, 1);
+	file_put_be32(out + eof_at + 12, eof_at);
+	out[eof_at + 16] = 0;
+	return eof_at + MVAR_EOF_SIZE;
+}
+
+/* (the axes made a cube face's up and a turn: axes_read's numbers) */
+void h3_map_variant_object_place(
+	struct h3_map_variant const *variant,
+	struct h3_map_variant_object *object,
+	float const *position,
+	float const *forward,
+	float const *up)
+{
+	float u[3] = { up[0], up[1], up[2] }, reference[3], side[3], decoded_forward[3], decoded_up[3];
+	int k;
+
+	normalize3(u);
+	for (k = 0; k < 3; k++)
+	{
+		float low = variant->bounds[2 * k], range = variant->bounds[2 * k + 1] - low;
+		float part = range > 0.0f ? (position[k] - low) / range : 0.0f;
+		long cell = (long)floorf(part * 65535.0f + 0.5f);
+
+		object->cell[k] = (unsigned short)(cell < 0 ? 0 : cell > 65535 ? 65535 : cell);
+		object->position[k] = low + range * (float)object->cell[k] / 65535.0f;
+	}
+	object->placed = TRUE;
+	object->up_default = u[2] > 0.99999f;
+	object->up_code = 0;
+	if (!object->up_default)
+	{
+		int major = fabsf(u[0]) >= fabsf(u[1]) && fabsf(u[0]) >= fabsf(u[2]) ? 0 : fabsf(u[1]) >= fabsf(u[2]) ? 1 : 2;
+		int low = major == 0 ? 1 : 0, high = major == 2 ? 1 : 2;
+		float scale = fabsf(u[major]) > 0.000001f ? 1.0f / fabsf(u[major]) : 0.0f;
+		long a = (long)floorf((u[high] * scale + 1.0f) * 127.5f + 0.5f), c = (long)floorf((u[low] * scale + 1.0f) * 127.5f + 0.5f);
+		unsigned face = (unsigned)major + (u[major] < 0.0f ? 3u : 0u);
+
+		a = a < 0 ? 0 : a > 255 ? 255 : a;
+		c = c < 0 ? 0 : c > 255 ? 255 : c;
+		object->up_code = ((unsigned long)a << 11) | ((unsigned long)c << 3) | face;
+	}
+	/* (the turn about the up as it reads back: from the decoded up's reference axis) */
+	axes_read(object->up_default, object->up_code, 128, decoded_forward, decoded_up);
+	if (fabsf(decoded_up[0]) >= fabsf(decoded_up[1]))
+	{
+		reference[0] = decoded_up[2]; reference[1] = 0.0f; reference[2] = -decoded_up[0];
+	}
+	else
+	{
+		reference[0] = 0.0f; reference[1] = decoded_up[2]; reference[2] = -decoded_up[1];
+	}
+	normalize3(reference);
+	side[0] = decoded_up[1] * reference[2] - decoded_up[2] * reference[1];
+	side[1] = decoded_up[2] * reference[0] - decoded_up[0] * reference[2];
+	side[2] = decoded_up[0] * reference[1] - decoded_up[1] * reference[0];
+	{
+		float angle = atan2f(forward[0] * side[0] + forward[1] * side[1] + forward[2] * side[2],
+			forward[0] * reference[0] + forward[1] * reference[1] + forward[2] * reference[2]);
+		long turn = (long)floorf((angle + 3.14159265359f) / 6.28318530718f * 255.0f + 0.5f);
+
+		/* (-pi and pi are one way: the files write 0 for it, never 255) */
+		object->turn = (unsigned char)(turn <= 0 || turn >= 255 ? 0 : turn);
+	}
+	axes_read(object->up_default, object->up_code, object->turn, object->forward, object->up);
+}
+
+void h3_map_variant_object_shape(
+	struct h3_map_variant_object *object,
+	unsigned char shape,
+	float width,
+	float length,
+	float top,
+	float bottom)
+{
+	float sizes[4];
+	int k, count = shape == 1 ? 1 : shape == 2 ? 3 : shape == 3 ? 4 : 0;
+
+	object->shape = shape <= 3 ? shape : 0;
+	sizes[0] = width;
+	sizes[1] = shape == 2 ? top : length;
+	sizes[2] = shape == 2 ? bottom : top;
+	sizes[3] = bottom;
+	memset(object->sizes, 0, sizeof(object->sizes));
+	for (k = 0; k < count; k++)
+	{
+		long value = (long)floorf(sizes[k] * 65535.0f / 60.0f + 0.5f);
+
+		object->sizes[k] = (unsigned short)(value < 0 ? 0 : value > 65535 ? 65535 : value);
+	}
+	object->width = (float)object->sizes[0] * 60.0f / 65535.0f;
+	object->length = shape == 3 ? (float)object->sizes[1] * 60.0f / 65535.0f : 0.0f;
+	object->top = shape == 2 ? (float)object->sizes[1] * 60.0f / 65535.0f : shape == 3 ? (float)object->sizes[2] * 60.0f / 65535.0f : 0.0f;
+	object->bottom = shape == 2 ? (float)object->sizes[2] * 60.0f / 65535.0f : shape == 3 ? (float)object->sizes[3] * 60.0f / 65535.0f : 0.0f;
+}
+
 /* ---------- which variant */
 
 static struct
@@ -345,7 +646,24 @@ static struct
 	char name[256];
 	/* (what was last logged: once for each map and outcome, not for each of a level's readers) */
 	char logged[512];
+	/* (the variant last laid over a map: h3_map_variant_applied_get) */
+	struct h3_map_variant_applied applied;
+	/* (the map whose Forge folder is looked in too: the cache opened last) */
+	char folder_map[32];
 } h3mv = { PTHREAD_MUTEX_INITIALIZER, FALSE, "", "" };
+
+/* (Forge's save) what a saved variant is made from, kept as a multiplayer map opens: the variant laid over it, or
+one of the map's in the folders with its changes taken off; where each of its objects is on the map now; each
+quota's object's tag path */
+static struct
+{
+	char map[32];
+	boolean have;
+	struct h3_map_variant variant;
+	boolean positioned[H3_MAP_VARIANT_MAXIMUM_OBJECTS];
+	float position[H3_MAP_VARIANT_MAXIMUM_OBJECTS][3];
+	char quota_path[H3_MAP_VARIANT_MAXIMUM_QUOTAS][H3_MAP_VARIANT_PATH_SIZE];
+} h3mv_base;
 
 void h3_map_variant_select(
 	char const *name)
@@ -389,6 +707,29 @@ static void log_once(char const *line)
 	pthread_mutex_unlock(&h3mv.lock);
 	if (fresh)
 		platform_log("%s", line);
+}
+
+boolean h3_map_variant_applied_get(
+	char const *map_name,
+	struct h3_map_variant_applied *applied)
+{
+	boolean have;
+
+	pthread_mutex_lock(&h3mv.lock);
+	have = map_name && h3mv.applied.map[0] && !strcasecmp(h3mv.applied.map, map_name);
+	if (have && applied)
+		*applied = h3mv.applied;
+	pthread_mutex_unlock(&h3mv.lock);
+	return have;
+}
+
+/* (a map opened with no variant laid over it: what was kept of an earlier one of that map goes) */
+static void applied_forget(char const *map_name)
+{
+	pthread_mutex_lock(&h3mv.lock);
+	if (map_name && !strcasecmp(h3mv.applied.map, map_name))
+		h3mv.applied.map[0] = 0;
+	pthread_mutex_unlock(&h3mv.lock);
 }
 
 /* (a file by its path on this machine: the folders below are made host paths first, as a path a player gives is) */
@@ -454,7 +795,8 @@ static boolean name_is_variant_file(char const *name)
 /* (the folders map variants lie in, beside the maps folder - as the game's files have them - or in it) */
 enum
 {
-	NUMBER_OF_VARIANT_FOLDERS = 3,
+	/* (the game's two beside the maps folder, one in it, and Forge's own for the map: <save root>/forge/<map>) */
+	NUMBER_OF_VARIANT_FOLDERS = 4,
 	/* the most files a folder is looked through for */
 	VARIANT_FOLDER_MAXIMUM_FILES = 1024,
 	VARIANT_FILE_NAME_SIZE = 96,
@@ -463,14 +805,30 @@ enum
 /* the folder's path on this machine, with no separator at its end */
 static void folder_path(char const *maps_directory, unsigned folder, char *out, size_t size)
 {
+	if (folder == 3)
+	{
+		char const *forge = platform_folder(_port_folder_forge);
+		char map[32];
+
+		pthread_mutex_lock(&h3mv.lock);
+		snprintf(map, sizeof(map), "%s", h3mv.folder_map);
+		pthread_mutex_unlock(&h3mv.lock);
+#ifdef _WIN32
+		snprintf(out, size, "%s\\%s", forge && map[0] ? forge : "?", map[0] ? map : "?");
+#else
+		snprintf(out, size, "%s/%s", forge && map[0] ? forge : "/nonexistent", map[0] ? map : "-");
+#endif
+		return;
+	}
+	{
 #ifdef _WIN32
 	/* (the port's file calls take the game's path and find its folder themselves, xbox_files.c) */
-	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS] = { "..\\map_variants", "..\\hopper_map_variants", "map_variants" };
+	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS - 1] = { "..\\map_variants", "..\\hopper_map_variants", "map_variants" };
 	size_t length = strlen(maps_directory);
 
 	snprintf(out, size, "%s%s%s", maps_directory, length && maps_directory[length - 1] == '\\' ? "" : "\\", folders[folder]);
 #else
-	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS] = { "../map_variants", "../hopper_map_variants", "map_variants" };
+	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS - 1] = { "../map_variants", "../hopper_map_variants", "map_variants" };
 	char host[1024];
 	size_t length;
 
@@ -480,6 +838,7 @@ static void folder_path(char const *maps_directory, unsigned folder, char *out, 
 		host[--length] = 0;
 	snprintf(out, size, "%s/%s", host, folders[folder]);
 #endif
+	}
 }
 
 static void file_path(char const *folder, char const *name, char *out, size_t size)
@@ -772,6 +1131,163 @@ static void placement_write(unsigned char *element, unsigned long size, struct h
 	}
 }
 
+/* what Forge's budget needs of a variant laid over a map: its budget and each priced kind of its Map Variant
+palettes (1 to 7) - the most of it the variant reserves, its minimum, how many it holds. The variant's spending
+is each such kind's price times its maximum (as the files' own stored spending reads, where their quotas were not
+changed after) */
+static void applied_keep(struct h3_cache *cache, unsigned long scenario, struct h3_map_variant const *variant)
+{
+	struct h3_map_variant_applied *kept = malloc(sizeof(*kept));
+	long i;
+
+	if (!kept)
+		return;
+	memset(kept, 0, sizeof(*kept));
+	snprintf(kept->map, sizeof(kept->map), "%s", h3_cache_name(cache));
+	snprintf(kept->title, sizeof(kept->title), "%s", variant->title);
+	kept->budget = variant->budget;
+	for (i = 0; i < variant->quota_count && kept->kind_count < H3_MAP_VARIANT_MAXIMUM_KINDS; i++)
+	{
+		struct h3_map_variant_quota const *q = &variant->quotas[i];
+		unsigned palette = (unsigned)(q->id >> 16);
+		long tag;
+		char const *tag_path;
+		struct h3_map_variant_kind *kind;
+
+		if (palette < 1 || palette > 7 || !(q->price > 0.0f))
+			continue;
+		tag = quota_tag(cache, scenario, variant, i);
+		tag_path = tag != NONE ? h3_cache_tag_name(cache, tag) : NULL;
+		if (!tag_path || !tag_path[0])
+			continue;
+		kind = &kept->kinds[kept->kind_count++];
+		snprintf(kind->path, sizeof(kind->path), "%s", tag_path);
+		kind->minimum = q->minimum;
+		kind->maximum = q->maximum;
+		kind->count = q->count;
+		kind->price = q->price;
+	}
+	pthread_mutex_lock(&h3mv.lock);
+	h3mv.applied = *kept;
+	pthread_mutex_unlock(&h3mv.lock);
+	free(kept);
+}
+
+/* (what a saved variant is made from) kept, its objects' places and its quotas' tag paths with it */
+static void base_keep(struct h3_cache *cache, unsigned long scenario, struct h3_map_variant const *variant, float const (*position)[3],
+	boolean const *positioned, char const *key)
+{
+	static char paths[H3_MAP_VARIANT_MAXIMUM_QUOTAS][H3_MAP_VARIANT_PATH_SIZE];
+	long q;
+
+	for (q = 0; q < variant->quota_count; q++)
+	{
+		long tag = quota_tag(cache, scenario, variant, q);
+		char const *tag_path = tag != NONE ? h3_cache_tag_name(cache, tag) : NULL;
+
+		snprintf(paths[q], sizeof(paths[q]), "%s", tag_path ? tag_path : "");
+	}
+	pthread_mutex_lock(&h3mv.lock);
+	snprintf(h3mv_base.map, sizeof(h3mv_base.map), "%s", key);
+	h3mv_base.variant = *variant;
+	memcpy(h3mv_base.position, position, sizeof(h3mv_base.position));
+	memcpy(h3mv_base.positioned, positioned, sizeof(h3mv_base.positioned));
+	memcpy(h3mv_base.quota_path, paths, sizeof(paths[0]) * (size_t)variant->quota_count);
+	h3mv_base.have = TRUE;
+	pthread_mutex_unlock(&h3mv.lock);
+}
+
+/* (no variant laid over the map) a variant of the map in the folders - its default if there is one - with its
+changes taken off, so it is the map as it is: its scenario objects each unchanged where the scenario places it,
+none added, each quota's count what is left */
+static void base_keep_plain(struct h3_cache *cache, unsigned long scenario, unsigned long map_id, char const *maps_directory,
+	char const *key)
+{
+	struct h3_map_variant *variant = malloc(sizeof(*variant));
+	char (*files)[VARIANT_FILE_NAME_SIZE] = malloc(sizeof(*files) * VARIANT_FOLDER_MAXIMUM_FILES);
+	float (*position)[3] = calloc(H3_MAP_VARIANT_MAXIMUM_OBJECTS, sizeof(*position));
+	boolean *positioned = calloc(H3_MAP_VARIANT_MAXIMUM_OBJECTS, sizeof(*positioned));
+	long total = 0, i;
+	unsigned f, b;
+	boolean found = FALSE;
+
+	if (!variant || !files || !position || !positioned || !maps_directory)
+		goto done;
+	/* the scenario's objects' places, in the variant's order */
+	for (b = 0; b < NUMBER_OF_H3MV_BLOCKS; b++)
+	{
+		long count;
+		unsigned long elements;
+
+		if (!h3_cache_block(cache, scenario + h3mv_blocks[b].placements, h3mv_blocks[b].size, &count, &elements) || count > 0x4000)
+			goto done;
+		for (i = 0; i < count && total < H3_MAP_VARIANT_MAXIMUM_OBJECTS; i++, total++)
+		{
+			unsigned char place[12];
+
+			if (h3_cache_read(cache, elements + h3mv_blocks[b].size * (unsigned long)i + H3MV_PLACEMENT_POSITION, 12, place))
+			{
+				int k;
+
+				for (k = 0; k < 3; k++)
+				{
+					unsigned long word = get32(place + 4 * k);
+					unsigned int word32 = (unsigned int)word;
+
+					memcpy(&position[total][k], &word32, sizeof(float));
+				}
+				positioned[total] = TRUE;
+			}
+		}
+	}
+	/* the default variant ("default_..."), else the first of the map's by file name */
+	for (f = 0; f < 3 * 2 && !found; f++)
+	{
+		char folder[1100], path[1300], why[96];
+		long n = folder_names((folder_path(maps_directory, f % 3, folder, sizeof(folder)), folder), files, VARIANT_FOLDER_MAXIMUM_FILES);
+
+		for (i = 0; i < n && !found; i++)
+		{
+			if (f < 3 && strncasecmp(files[i], "default_", 8))
+				continue;
+			file_path(folder, files[i], path, sizeof(path));
+			found = variant_file_read(path, variant, why, sizeof(why)) && variant->map_id == map_id && variant->scenario_count == total;
+		}
+	}
+	if (!found)
+		goto done;
+	for (i = 0; i < variant->object_count; i++)
+	{
+		struct h3_map_variant_object *o = &variant->objects[i];
+
+		if (i >= variant->scenario_count)
+		{
+			memset(o, 0, sizeof(*o));
+			continue;
+		}
+		if (!o->exists)
+			continue;
+		o->flags = (unsigned short)(o->flags & ~0x22u);
+		o->placed = FALSE;
+	}
+	variant->object_count = variant->scenario_count;
+	for (i = 0; i < variant->quota_count; i++)
+		variant->quotas[i].count = 0;
+	for (i = 0; i < variant->object_count; i++)
+	{
+		struct h3_map_variant_object const *o = &variant->objects[i];
+
+		if (o->exists && o->quota >= 0 && o->quota < variant->quota_count && variant->quotas[o->quota].count < 255)
+			variant->quotas[o->quota].count++;
+	}
+	base_keep(cache, scenario, variant, (float const (*)[3])position, positioned, key);
+done:
+	free(positioned);
+	free(position);
+	free(files);
+	free(variant);
+}
+
 void h3_map_variant_cache_opened(
 	struct h3_cache *cache,
 	char const *maps_directory)
@@ -783,21 +1299,43 @@ void h3_map_variant_cache_opened(
 	struct h3_map_variant *variant = NULL;
 	struct block_copy blocks[NUMBER_OF_H3MV_BLOCKS];
 	long slot_block[H3_MAP_VARIANT_MAXIMUM_OBJECTS], slot_index[H3_MAP_VARIANT_MAXIMUM_OBJECTS];
+	/* (static: the level's loader opens one map at a time) */
+	static float base_position[H3_MAP_VARIANT_MAXIMUM_OBJECTS][3];
+	static boolean base_positioned[H3_MAP_VARIANT_MAXIMUM_OBJECTS];
 	long total = 0, moved = 0, removed = 0, added = 0, skipped = 0, i;
 	unsigned b;
-	boolean ok = TRUE;
+	boolean ok = TRUE, base_known;
+	char base_key[300];
 
-	selected_get(name, sizeof(name));
-	if (!name[0] || !cache)
+	if (!cache)
 		return;
+	selected_get(name, sizeof(name));
 	path = h3_cache_scenario_path(cache);
 	/* (multiplayer maps alone have variants) */
 	if (!path || (!strstr(path, "\\multi\\") && !strstr(path, "\\dlc\\")))
 		return;
+	/* (none laid over it unless one is below) */
+	applied_forget(h3_cache_name(cache));
+	pthread_mutex_lock(&h3mv.lock);
+	snprintf(h3mv.folder_map, sizeof(h3mv.folder_map), "%s", h3_cache_name(cache));
+	pthread_mutex_unlock(&h3mv.lock);
 	if (!h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', path), &scenario_tag) || !scenario_tag.address)
 		return;
 	scenario = scenario_tag.address;
 	map_id = h3_cache_read32(cache, scenario + H3MV_SCNR_MAP_ID);
+	/* (what Forge's save makes a variant from, once for each map and selection: a level opens its map more than once) */
+	snprintf(base_key, sizeof(base_key), "%s|%s", h3_cache_name(cache), name);
+	pthread_mutex_lock(&h3mv.lock);
+	base_known = h3mv_base.have && !strcmp(h3mv_base.map, base_key);
+	if (!base_known)
+		h3mv_base.have = FALSE;
+	pthread_mutex_unlock(&h3mv.lock);
+	if (!name[0])
+	{
+		if (!base_known)
+			base_keep_plain(cache, scenario, map_id, maps_directory, base_key);
+		return;
+	}
 	variant = malloc(sizeof(*variant));
 	if (!variant)
 		return;
@@ -816,9 +1354,12 @@ void h3_map_variant_cache_opened(
 			log_once(line);
 		}
 		free(variant);
+		if (!base_known)
+			base_keep_plain(cache, scenario, map_id, maps_directory, base_key);
 		return;
 	}
 	why[0] = 0;
+	memset(base_positioned, 0, sizeof(base_positioned));
 	/* the scenario's placements, with room for the variant's own objects */
 	for (b = 0; b < NUMBER_OF_H3MV_BLOCKS && ok; b++)
 	{
@@ -990,6 +1531,8 @@ void h3_map_variant_cache_opened(
 			copy->count++;
 			copy->changed = TRUE;
 			added++;
+			base_positioned[i] = TRUE;
+			memcpy(base_position[i], o->position, sizeof(base_position[i]));
 		}
 	}
 	for (b = 0; ok && b < NUMBER_OF_H3MV_BLOCKS; b++)
@@ -1014,6 +1557,25 @@ void h3_map_variant_cache_opened(
 
 		leaf = leaf ? leaf + 1 : file;
 		if (ok)
+			applied_keep(cache, scenario, variant);
+		if (ok && !base_known)
+		{
+			for (i = 0; i < variant->scenario_count; i++)
+			{
+				unsigned char const *element = blocks[slot_block[i]].elements + h3mv_blocks[slot_block[i]].size * (unsigned long)slot_index[i];
+				int k;
+
+				for (k = 0; k < 3; k++)
+				{
+					unsigned int word = (unsigned int)get32(element + H3MV_PLACEMENT_POSITION + 4 * k);
+
+					memcpy(&base_position[i][k], &word, sizeof(float));
+				}
+				base_positioned[i] = TRUE;
+			}
+			base_keep(cache, scenario, variant, (float const (*)[3])base_position, base_positioned, base_key);
+		}
+		if (ok)
 		{
 			snprintf(line, sizeof(line), "h3 map variant: %s: \"%s\" (%s) laid over the scenario: of its %ld objects, %ld of the map's "
 				"moved or changed, %ld removed, %ld added, %ld of kinds not placed", h3_cache_name(cache), variant->title, leaf,
@@ -1032,4 +1594,233 @@ void h3_map_variant_cache_opened(
 		free(blocks[b].palette);
 	}
 	free(variant);
+}
+
+/* ---------- Forge's save */
+
+/* (a new object's type and settings where no object of its kind says them: as the files' added objects mostly are,
+by the palette - 1 vehicles, 2 weapons, 3 equipment, 4 scenery, 5 teleporters, 6 goals, 7 spawners) */
+static unsigned char new_object_type(unsigned palette)
+{
+	switch (palette)
+	{
+	case 1: return 6;
+	case 2: return 1;
+	case 5: return 9;
+	case 7: return 12;
+	default: return 0;
+	}
+}
+
+boolean h3_map_variant_save(
+	char const *map_name,
+	char const *path,
+	char const *title,
+	char const *author,
+	struct h3_map_variant_edit const *edits,
+	long edit_count,
+	char *why,
+	long why_size)
+{
+	struct h3_map_variant *variant = malloc(sizeof(*variant));
+	static boolean positioned[H3_MAP_VARIANT_MAXIMUM_OBJECTS];
+	static float position[H3_MAP_VARIANT_MAXIMUM_OBJECTS][3];
+	static char quota_path[H3_MAP_VARIANT_MAXIMUM_QUOTAS][H3_MAP_VARIANT_PATH_SIZE];
+	unsigned char *bytes = NULL;
+	unsigned long size;
+	long e, i, removed = 0, added = 0, unmatched = 0, unknown = 0;
+	boolean have;
+	FILE *file;
+
+	why[0] = 0;
+	if (!variant)
+	{
+		snprintf(why, (size_t)why_size, "no memory");
+		return FALSE;
+	}
+	pthread_mutex_lock(&h3mv.lock);
+	have = h3mv_base.have && map_name && !strncasecmp(h3mv_base.map, map_name, strlen(map_name)) && h3mv_base.map[strlen(map_name)] == '|';
+	if (have)
+	{
+		*variant = h3mv_base.variant;
+		memcpy(positioned, h3mv_base.positioned, sizeof(positioned));
+		memcpy(position, h3mv_base.position, sizeof(position));
+		memcpy(quota_path, h3mv_base.quota_path, sizeof(quota_path));
+	}
+	pthread_mutex_unlock(&h3mv.lock);
+	if (!have)
+	{
+		snprintf(why, (size_t)why_size, "there is no map variant of %s in the map variant folders to make one from", map_name ? map_name : "the map");
+		free(variant);
+		return FALSE;
+	}
+	for (e = 0; e < edit_count; e++)
+	{
+		struct h3_map_variant_edit const *edit = &edits[e];
+
+		if (edit->kind == _h3_map_variant_edit_removed)
+		{
+			/* (the nearest of the variant's objects there, within a cell's rounding and a placement's settling) */
+			long nearest = NONE;
+			float best = 0.3f * 0.3f;
+
+			for (i = 0; i < variant->object_count; i++)
+			{
+				struct h3_map_variant_object const *o = &variant->objects[i];
+				float d = 0.0f;
+				int k;
+
+				if (!o->exists || (o->flags & 0x20) || !positioned[i])
+					continue;
+				for (k = 0; k < 3; k++)
+					d += (position[i][k] - edit->position[k]) * (position[i][k] - edit->position[k]);
+				if (d < best)
+				{
+					best = d;
+					nearest = i;
+				}
+			}
+			if (nearest == NONE)
+			{
+				unmatched++;
+				continue;
+			}
+			if (nearest < variant->scenario_count)
+			{
+				variant->objects[nearest].flags = (unsigned short)((variant->objects[nearest].flags | 0x20) & ~0x02u);
+				variant->objects[nearest].placed = FALSE;
+			}
+			else
+				memset(&variant->objects[nearest], 0, sizeof(variant->objects[nearest]));
+			positioned[nearest] = FALSE;
+			removed++;
+		}
+		else
+		{
+			long quota = NONE, slot, like = NONE;
+			struct h3_map_variant_object *o;
+
+			/* its kind: a quota of a Map Variant palette (1 to 7) for that tag first, else any */
+			for (i = 0; i < variant->quota_count && quota == NONE; i++)
+			{
+				if ((variant->quotas[i].id >> 16) >= 1 && (variant->quotas[i].id >> 16) <= 7 && !strcasecmp(quota_path[i], edit->path))
+					quota = i;
+			}
+			for (i = 0; i < variant->quota_count && quota == NONE; i++)
+			{
+				if (quota_path[i][0] && !strcasecmp(quota_path[i], edit->path))
+					quota = i;
+			}
+			if (quota == NONE)
+			{
+				unknown++;
+				continue;
+			}
+			for (slot = variant->scenario_count; slot < variant->object_count && variant->objects[slot].exists; slot++)
+				;
+			if (slot >= H3_MAP_VARIANT_MAXIMUM_OBJECTS)
+			{
+				snprintf(why, (size_t)why_size, "a map variant holds %d objects", H3_MAP_VARIANT_MAXIMUM_OBJECTS);
+				free(variant);
+				return FALSE;
+			}
+			if (slot >= variant->object_count)
+				variant->object_count = slot + 1;
+			/* (the settings of another placed object of its kind, where there is one) */
+			for (i = 0; i < variant->object_count && like == NONE; i++)
+			{
+				if (i != slot && variant->objects[i].exists && variant->objects[i].placed && variant->objects[i].quota == quota)
+					like = i;
+			}
+			o = &variant->objects[slot];
+			memset(o, 0, sizeof(*o));
+			if (like != NONE)
+			{
+				*o = variant->objects[like];
+				o->has_parent = FALSE;
+				o->parent = 0;
+			}
+			else
+			{
+				o->type = new_object_type((unsigned)(variant->quotas[quota].id >> 16));
+				o->mp_flags = 0x0C;
+				o->engines = 0x3FF;
+			}
+			o->exists = TRUE;
+			o->flags = 0x03;
+			o->quota = quota;
+			o->team = edit->team;
+			o->spawn_seconds = edit->spawn_seconds;
+			h3_map_variant_object_place(variant, o, edit->position, edit->forward, edit->up);
+			positioned[slot] = TRUE;
+			memcpy(position[slot], o->position, sizeof(position[slot]));
+			added++;
+		}
+	}
+	/* each quota's count what is there, its maximum at least that; the spending each priced kind's maximum */
+	for (i = 0; i < variant->quota_count; i++)
+		variant->quotas[i].count = 0;
+	for (i = 0; i < variant->object_count; i++)
+	{
+		struct h3_map_variant_object const *o = &variant->objects[i];
+
+		if (o->exists && !(o->flags & 0x20) && o->quota >= 0 && o->quota < variant->quota_count && variant->quotas[o->quota].count < 255)
+			variant->quotas[o->quota].count++;
+	}
+	variant->spent = 0.0f;
+	for (i = 0; i < variant->quota_count; i++)
+	{
+		struct h3_map_variant_quota *q = &variant->quotas[i];
+
+		if (q->maximum < q->count)
+			q->maximum = q->count;
+		if (q->price > 0.0f)
+			variant->spent += q->price * (float)q->maximum;
+	}
+	/* the header: its title and author, the time; the rest the variant's own */
+	memset(variant->header.title, 0, sizeof(variant->header.title));
+	for (i = 0; title && title[i] && i < 15; i++)
+		variant->header.title[i] = (unsigned char)title[i];
+	snprintf(variant->title, sizeof(variant->title), "%.15s", title ? title : "");
+	memset(variant->header.description, 0, sizeof(variant->header.description));
+	memset(variant->header.author, 0, sizeof(variant->header.author));
+	snprintf(variant->header.author, sizeof(variant->header.author), "%.15s", author && author[0] ? author : "Chupathingy");
+	variant->header.owner = 0;
+	variant->header.date = (unsigned long long)time(NULL);
+	bytes = malloc(0x10000);
+	size = bytes ? h3_map_variant_write(variant, bytes, 0x10000) : 0;
+	if (!size)
+	{
+		snprintf(why, (size_t)why_size, "it is too large to write");
+		free(bytes);
+		free(variant);
+		return FALSE;
+	}
+#ifdef _WIN32
+	file = fopen(path, "wb");
+#else
+#pragma push_macro("fopen")
+#undef fopen
+	file = fopen(path, "wb");
+#pragma pop_macro("fopen")
+#endif
+	if (!file || fwrite(bytes, 1, size, file) != size)
+	{
+		if (file)
+			fclose(file);
+		snprintf(why, (size_t)why_size, "the file could not be written");
+		free(bytes);
+		free(variant);
+		return FALSE;
+	}
+	fclose(file);
+	platform_log("h3 map variant: %s: \"%s\" saved as %s (%lu bytes): %ld of the map's objects removed, %ld added, $%.0f of $%.0f spent%s%s",
+		map_name, variant->title, path, size, removed, added, variant->spent, variant->budget,
+		unmatched ? "; a removed object matched none of the variant's" : "", unknown ? "; an added object's kind is none of the variant's" : "");
+	if (unmatched || unknown)
+		platform_log("h3 map variant: %s: %ld removed objects matched none of the variant's, %ld added objects' kinds are none of its quotas",
+			map_name, unmatched, unknown);
+	free(bytes);
+	free(variant);
+	return TRUE;
 }
