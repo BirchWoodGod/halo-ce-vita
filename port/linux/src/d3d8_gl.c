@@ -3062,6 +3062,10 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	/* (a platform's read that predates a field leaves it 0) */
 	memset(&state, 0, sizeof(state));
 	platform_menus_set_active(menus_active != 0);
+#ifdef HALO_STEAM_DECK
+	/* (the menus' frame cap, tuning.menu_fps: sdl_platform.c) */
+	platform_menus_drawn(menus_active != 0);
+#endif
 	platform_ui_pointer_set_active(menus_active != 0);
 #if defined(HALO_BGFX) && defined(HALO_VULKAN)
 	if (!menus_active || !(device.gl_ready || bg_active() || vk_active()) || !platform_ui_pointer_read(&state))
