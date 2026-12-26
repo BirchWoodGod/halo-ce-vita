@@ -460,6 +460,22 @@ void vita_host_statics_diff(void *opened, const char *path)
 	vita_host_log(message);
 }
 
+/* (debug) the whole of .data and .bss as they are now, to a file the caller opened: two runs' copies compared table
+by table (by a link map) */
+void vita_host_statics_dump(void *opened)
+{
+	FILE *file = opened;
+	char message[160];
+	size_t size = (size_t)(__bss_end__ - __data_start), done;
+
+	if (!file)
+		return;
+	done = fwrite(__data_start, 1, size, file);
+	snprintf(message, sizeof(message), "vita: static data dumped: %lu of %lu bytes from 0x%08lx", (unsigned long)done,
+		(unsigned long)size, (unsigned long)(uintptr_t)__data_start);
+	vita_host_log(message);
+}
+
 /* ---------- the log
 
 halo.log, written through a thread of its own: three sceIoWrite calls a
