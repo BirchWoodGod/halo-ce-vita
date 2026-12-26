@@ -665,17 +665,20 @@ void h2_particle_style_layers_write(void *definition, long layers, int soft, int
 	}
 }
 
-float h2_particle_style_nearer(void const *definition, float radius, float distance)
+float h2_particle_style_nearer(void const *definition, float radius, float const *at, float const *eye)
 {
 	unsigned char const *p = (unsigned char const *)definition;
 	unsigned long mark;
-	float share;
+	float share, distance;
 
 	memcpy(&mark, p + STYLE_MARK, 4);
-	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80) || !(distance > 0.0f))
+	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80))
+		return 0.0f;
+	distance = sqrtf((eye[0] - at[0]) * (eye[0] - at[0]) + (eye[1] - at[1]) * (eye[1] - at[1]) + (eye[2] - at[2]) * (eye[2] - at[2]));
+	if (!(distance > 0.0f))
 		return 0.0f;
 	share = radius / distance;
-	return share < 0.5f ? share : 0.5f;
+	return h2_particle_nearer_unblocked(share < 0.5f ? share : 0.5f, at, eye);
 }
 
 long h2_particle_style_layers(void const *definition)
