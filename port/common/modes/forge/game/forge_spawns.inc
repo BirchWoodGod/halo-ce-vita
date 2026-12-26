@@ -919,10 +919,6 @@ static void forge_spawn_choose(
 	struct forge_spawn *spawn;
 	real distance;
 
-#ifdef HALO_HALO2
-	if (forge_net_host_only("Markers"))
-		return;
-#endif
 	if (!forge_camera_get(&position, &forward))
 		return;
 	if (forge_objects_counted() >= forge_objects_budget() || forge_spawn_points() >= FORGE_MAXIMUM_SPAWNS ||
@@ -947,6 +943,14 @@ static void forge_spawn_choose(
 	if (normalize3d(&home.forward) < 0.0001f)
 		home.forward = *global_forward3d;
 	home.up = *global_up3d;
+#ifdef HALO_HALO2
+	/* (a network client: the host places it, and tells everyone - forge_network.inc) */
+	if (forge_net_client())
+	{
+		forge_net_client_ask_marker_place(kind, &home);
+		return;
+	}
+#endif
 	spawn = forge_spawn_add(0, kind, NONE, 0, forge_marker_new_index(kind), &home);
 	if (!spawn)
 		return;
@@ -976,6 +980,14 @@ static void forge_spawn_delete(
 		return;
 	if (forge_globals.held_marker_id == id)
 		forge_globals.held_marker_id = 0;
+#ifdef HALO_HALO2
+	/* (a network client: asked of the host, which deletes it everywhere) */
+	if (forge_net_client())
+	{
+		forge_net_client_ask_marker_delete(id);
+		return;
+	}
+#endif
 	forge_spawn_name(spawn, name, sizeof(name));
 	forge_spawn_log("deleted", spawn);
 	forge_notice(("Deleted %s"), name);

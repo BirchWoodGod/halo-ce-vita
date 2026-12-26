@@ -322,6 +322,10 @@ boolean ui_widgets_take_input(void);
 
 #ifdef HALO_HALO2
 /* (forge_network.inc) */
+struct forge_placed;
+struct forge_spawn;
+struct forge_file_layout;
+struct forge_transform;
 static boolean forge_net_host_allowed(void);
 static boolean forge_net_client(void);
 static boolean forge_net_host(void);
@@ -330,6 +334,16 @@ static boolean forge_net_client_ask_place(long tag_index, real_point3d const *po
 static boolean forge_net_client_ask_move(long object_index);
 static boolean forge_net_client_ask_delete(long object_index);
 static boolean forge_net_host_only(char const *what);
+static boolean forge_net_layout_canvas_later(void);
+static boolean forge_net_notice_relayed(char const *text);
+static void forge_net_client_ask_undo(boolean redo);
+static void forge_net_client_ask_property(struct forge_placed const *placed, struct forge_spawn const *spawn, short property,
+	short step);
+static void forge_net_client_ask_save(char const *title);
+static void forge_net_client_ask_marker_place(short kind, struct forge_transform const *home);
+static void forge_net_client_ask_marker_move(struct forge_spawn const *spawn);
+static void forge_net_client_ask_marker_delete(long id);
+static void forge_net_layout_taken(struct forge_file_layout const *layout);
 static void forge_net_map_taken(long object_index, short category, long index, boolean keep);
 static void forge_net_map_loaded(char const *scenario_name);
 static void forge_net_client_update(void);
@@ -1717,6 +1731,21 @@ static void forge_notice(
 {
 	va_list arguments;
 
+#ifdef HALO_HALO2
+	/* (a network host doing a client's asking: said on that machine's screen - forge_network.inc) */
+	{
+		char text[sizeof(forge_globals.notice)];
+
+		va_start(arguments, format);
+		vsnprintf(text, sizeof(text), format, arguments);
+		va_end(arguments);
+		if (forge_net_notice_relayed(text))
+		{
+			platform_log("forge: (to the machine that asked) %s", text);
+			return;
+		}
+	}
+#endif
 	va_start(arguments, format);
 	vsnprintf(forge_globals.notice, sizeof(forge_globals.notice), format, arguments);
 	va_end(arguments);
@@ -3900,8 +3929,12 @@ static void forge_undo_step(
 	short result;
 
 #ifdef HALO_HALO2
-	if (forge_net_host_only("Undo and redo"))
+	/* (a network client: asked of the host, whose history it is - forge_network.inc) */
+	if (forge_net_client())
+	{
+		forge_net_client_ask_undo(redo);
 		return;
+	}
 #endif
 	result = forge_undo_step_result(redo, &kind, &tag_index);
 	csmemset(&entry, 0, sizeof(entry));
@@ -4075,18 +4108,36 @@ static void forge_properties_facing(
 	}
 }
 
+static void forge_property_apply_to(struct forge_placed *placed, struct forge_spawn *spawn, short property, short step);
+
 static void forge_property_apply(
 	short property,
 	short step)
 {
 	struct forge_placed *placed = forge_properties_target();
 	struct forge_spawn *spawn = forge_properties_spawn();
-	short index;
 
 #ifdef HALO_HALO2
-	if (forge_net_host_only("Properties"))
+	/* (a network client: asked of the host, which changes it everywhere - forge_network.inc) */
+	if (forge_net_client())
+	{
+		if (spawn || placed)
+			forge_net_client_ask_property(spawn ? NULL : placed, spawn, property, step);
 		return;
+	}
 #endif
+	forge_property_apply_to(placed, spawn, property, step);
+}
+
+/* an object's (placed) or a marker's (spawn) property stepped */
+static void forge_property_apply_to(
+	struct forge_placed *placed,
+	struct forge_spawn *spawn,
+	short property,
+	short step)
+{
+	short index;
+
 	/* (a marker's: forge_spawns.inc) */
 	if (spawn)
 	{
@@ -4421,8 +4472,12 @@ static boolean forge_variant_save(
 	boolean done = FALSE;
 
 #ifdef HALO_HALO2
-	if (forge_net_host_only("Saving"))
-		return FALSE;
+	/* (a network client: the host saves the layout, in its own folder - forge_network.inc) */
+	if (forge_net_client())
+	{
+		forge_net_client_ask_save(title_text ? title_text : "");
+		return TRUE;
+	}
 #endif
 	snprintf(title, sizeof(title), "%s", title_text ? title_text : "");
 	why[0] = 0;
@@ -4498,6 +4553,10 @@ static void forge_variant_apply(
 	{
 		forge_effects_from_layout_brought_in(layout);
 		forge_variant_bring_in(layout);
+#ifdef HALO_HALO2
+		/* (a network host starting from a layout: the map's objects it takes away, now - forge_network.inc) */
+		forge_net_layout_taken(layout);
+#endif
 	}
 	for (index = 0; index < layout->path_count && index < FORGE_FILE_MAXIMUM_PATHS; index++)
 	{
@@ -5813,6 +5872,13 @@ void forge_map_loaded(
 		forge_environment_from_layout(&forge_variant_layout);
 	}
 	/* (the map's own objects it takes away, before the map makes them) */
+#ifdef HALO_HALO2
+	/* (a network host starting from a layout: the map's objects it takes away are taken once made, as the joiners
+	make them - forge_network.inc) */
+	if (forge_net_layout_canvas_later())
+		forge_map_objects_start(NULL);
+	else
+#endif
 	forge_map_objects_start(forge_globals.game_active && forge_globals.variant_pending ? &forge_variant_layout : NULL);
 	/* (its teleporters and flags the engine's netgame flags as its game
 	starts: forge_netgame.inc; any other game's the map's own) */
@@ -7268,12 +7334,13 @@ boolean forge_command(
 					forge_tag_leaf(object_get(unit->object.parent_object_index)->definition_index), unit->unit.parent_seat_index);
 			}
 		}
-		platform_log("forge: %s; camera at %.2f %.2f %.2f looking %.2f %.2f %.2f; holding %s at %.2f; aiming at %s; "
-			"%ld spawned, %ld deleted; budget %d/%d; snap %s; layout \"%s\"",
+		platform_log("forge: %s; camera at %.2f %.2f %.2f looking %.2f %.2f %.2f; holding %s at %.2f (there %.3f %.3f %.3f); "
+			"aiming at %s; %ld spawned, %ld deleted; budget %d/%d; snap %s; layout \"%s\"",
 			forge_globals.active ? "monitor" : forge_globals.game_active ? "Spartan" : "no Forge game",
 			position.x, position.y, position.z, forward.i, forward.j, forward.k,
 			held ? forge_tag_leaf(held->definition_index) : forge_globals.held_marker_id ? "a marker" : "nothing",
-			forge_globals.held_distance, aimed != NONE ? forge_tag_leaf(object_get(aimed)->definition_index) : "nothing",
+			forge_globals.held_distance, held ? held->object.position.x : 0.f, held ? held->object.position.y : 0.f,
+			held ? held->object.position.z : 0.f, aimed != NONE ? forge_tag_leaf(object_get(aimed)->definition_index) : "nothing",
 			forge_globals.spawned_count, forge_globals.deleted_count, forge_objects_counted(), forge_objects_budget(),
 			forge_globals.snap ? "on" : "off", forge_globals.variant_title);
 		return TRUE;

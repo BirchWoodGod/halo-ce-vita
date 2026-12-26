@@ -2656,6 +2656,11 @@ static const struct config_setting config_settings[] =
 		"and every machine that joins edits it with the host: what anyone\n"
 		"places, moves or deletes is the host's, and everyone's. Off: hosted\n"
 		"games play as ever. See docs/forge.md." },
+	{ "game.forge_hosted_layout", _config_string, "\"\"", "HALO_FORGE_HOSTED_LAYOUT", _environment_value, _platform_all,
+		"Halo 3 mode, with game.forge_hosted: the saved Forge layout (its file's\n"
+		"name in the map's Forge folder) a hosted Forge game starts from, on a\n"
+		"map it was saved on; every machine that joins gets it. Empty: the\n"
+		"map (and its map variant) as it is. See docs/forge.md." },
 #endif
 	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"

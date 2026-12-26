@@ -25,8 +25,14 @@ joined (_distributed_message_h3_forge_edits, network_distributed.c).
   deleting are asked of the host (forge_net_client_ask_*), which does them
   as its own editor's are done (within its budget) and tells everyone; the
   machine that asked for a placing is handed the object to hold once it is
-  there. A refusal is said on that machine's screen. Undo, saving, new rounds,
-  properties and markers stay the host's (forge_net_host_only).
+  there. A refusal is said on that machine's screen. Its undo and redo (the
+  host's history, whoever made the step), its properties' changes, its saving
+  (the layout saved in the host's folder) and its markers' placing, letting
+  go and deleting are asked the same way; what the host says doing one is said
+  on the asking machine's screen. Effects, NEW ROUND and DELETE ALL stay the
+  host's (forge_net_host_only).
+- The host's markers (spawn points, teleporters, game type objects, volumes,
+  AI markers; not effects or decals) are told as its objects are.
 - How a client finds an object: one of a kind every machine has at the same
   index (bipeds, vehicles, weapons, equipment: network_objects.c) by the
   host's index, waited for until it is there; one of the map's own by the
@@ -53,8 +59,19 @@ one of an operation not known is passed over):
 	59	(a palette kind) its run-time minimum; (a refusal) why
 	60	respawn seconds (16 bits)
 	62	(a palette kind) its run-time maximum reserved (16 bits)
+A marker's entry (FORGE_NET_MARKER, and a client's asking to place or move
+one) holds at 12 its id, at 16 its kind (16 bits), at 18 its channel (16
+bits), at 3 its team, at 20 its place, at 56 its option (16 bits), at 60
+its game types (16 bits) and at 4 a volume's shape, sizes, amount and
+target (6 bytes). A client's asking about a property holds the object as
+its other askings do (or bit 3 and a marker's id), at 59 the property and at
+60 the step (signed); its asking to undo at 59 whether it is a redo; its
+asking to save the layout's title at 20 (44 bytes); a notice to the machine
+that asked its words at 4 (60 bytes).
 The Forge game's entry (FORGE_NET_GAME) holds at 4 the map's short name's
-hash, at 20 the Halo 3 budget and at 12 the host's layout count.
+hash, at 20 the Halo 3 budget, at 12 the host's layout count and at 28 the
+hash of the map variant file the host plays (0 none: h3_map_variant_net.c,
+which tells it to the joiners before they load).
 */
 
 #ifdef HALO_HALO2
@@ -83,14 +100,29 @@ enum
 	/* (to the machine that asked) */
 	FORGE_NET_HOLD = 8,
 	FORGE_NET_REFUSED = 9,
+	/* (the host's word) a marker placed or changed; one deleted; (to the machine that asked) a notice */
+	FORGE_NET_MARKER = 0x0A,
+	FORGE_NET_MARKER_GONE = 0x0B,
+	FORGE_NET_NOTICE = 0x0C,
 	/* a client's asking */
 	FORGE_NET_ASK_PLACE = 0x21,
 	FORGE_NET_ASK_MOVE = 0x22,
 	FORGE_NET_ASK_DELETE = 0x23,
+	FORGE_NET_ASK_UNDO = 0x24,
+	FORGE_NET_ASK_PROPERTY = 0x25,
+	FORGE_NET_ASK_SAVE = 0x26,
+	FORGE_NET_ASK_MARKER_PLACE = 0x27,
+	FORGE_NET_ASK_MARKER_MOVE = 0x28,
+	FORGE_NET_ASK_MARKER_DELETE = 0x29,
+	/* (the map variant's entries, 0x30 to 0x32, ride the lobby: halo2/h3_map_variant_net.c) */
 
 	FORGE_NET_SHARED_INDEX = 1 << 0,
 	FORGE_NET_MAP_OBJECT = 1 << 1,
 	FORGE_NET_HOST_OBJECT = 1 << 2,
+	/* (an asking about a property) of a marker, its id at 12 */
+	FORGE_NET_MARKER_FLAG = 1 << 3,
+	FORGE_NET_TEXT_SIZE = 44,
+	FORGE_NET_NOTICE_SIZE = 60,
 
 	/* why a client's asking was refused */
 	FORGE_NET_WHY_BUDGET = 1,
@@ -111,6 +143,20 @@ struct forge_net_sent
 	signed char team;
 	unsigned char flags;
 	unsigned short respawn_seconds;
+	boolean seen;
+};
+
+/* what the host has told of one of the layout's markers */
+struct forge_net_marker_sent
+{
+	long id;
+	short kind;
+	signed char team;
+	unsigned short game_types;
+	short channel;
+	short option;
+	struct forge_transform home;
+	unsigned char volume[6];
 	boolean seen;
 };
 
@@ -170,7 +216,21 @@ static struct
 	long hold_id;
 	unsigned long hold_since;
 	long heard_entries, asks;
+	/* (the host) a saved layout started from (game.forge_hosted_layout): the map's objects it takes away are taken
+	once the map is up, not left unmade as it loads, so that every machine has made the same objects at the same
+	indices (forge_net_layout_taken) */
+	boolean layout_after_load;
+	/* (the host) the markers told; the machine whose asking is being done (its notices said there) */
+	struct forge_net_marker_sent markers[FORGE_SPAWN_TABLE];
+	short marker_count;
+	boolean asking;
+	long asker;
 } forge_net;
+
+static void forge_net_host_look_markers(struct forge_net_out *out);
+boolean h3_map_variant_net_heard(unsigned long *hash);
+unsigned long h3_map_variant_net_told_hash(void);
+char const *config_string(char const *name);
 
 /* ---------- private code */
 
@@ -584,6 +644,7 @@ static void forge_net_host_look(
 		forge_net.gone[index].told = TRUE;
 		forge_net_put_gone(&out, &forge_net.gone[index]);
 	}
+	forge_net_host_look_markers(&out);
 	/* (a palette kind's run-time minimum and maximum, from the palette's first numbers) */
 	if (forge_halo3.built && forge_globals.palette_built)
 	{
@@ -609,8 +670,119 @@ static void forge_net_host_look(
 	if (out.entries_sent)
 	{
 		forge_net.told_entries += out.entries_sent;
-		platform_log("forge: network: %ld edits told (%d layout objects, %d of the map's deleted; budget %s)",
-			out.entries_sent, forge_net.sent_count, forge_net.gone_count, forge_net_budget());
+		platform_log("forge: network: %ld edits told (%d layout objects, %d of the map's deleted, %d markers; budget %s)",
+			out.entries_sent, forge_net.sent_count, forge_net.gone_count, forge_net.marker_count, forge_net_budget());
+	}
+}
+
+/* (the host, forge_notice) a notice raised while a client's asking is done: said on that machine's screen alone */
+static boolean forge_net_notice_relayed(
+	char const *text)
+{
+	static struct forge_net_out out;
+
+	if (!forge_net.asking || !forge_net_host())
+		return FALSE;
+	forge_net_out_begin(&out, forge_net.asker, FALSE);
+	snprintf((char *)forge_net_out_entry(&out, FORGE_NET_NOTICE) + 4, FORGE_NET_NOTICE_SIZE, "%s", text ? text : "");
+	forge_net_out_flush(&out);
+	return TRUE;
+}
+
+static void forge_net_marker_keep(struct forge_net_marker_sent *sent, struct forge_spawn const *spawn)
+{
+	sent->id = spawn->id;
+	sent->kind = spawn->kind;
+	sent->team = spawn->team;
+	sent->game_types = spawn->game_types;
+	sent->channel = spawn->channel;
+	sent->option = spawn->option;
+	sent->home = spawn->home;
+	sent->volume[0] = spawn->volume_shape;
+	sent->volume[1] = spawn->volume_size[0];
+	sent->volume[2] = spawn->volume_size[1];
+	sent->volume[3] = spawn->volume_size[2];
+	sent->volume[4] = spawn->volume_amount;
+	sent->volume[5] = spawn->volume_target;
+}
+
+static boolean forge_net_marker_same(struct forge_net_marker_sent const *sent, struct forge_spawn const *spawn)
+{
+	struct forge_net_marker_sent now;
+
+	forge_net_marker_keep(&now, spawn);
+	return sent->kind == now.kind && sent->team == now.team && sent->game_types == now.game_types &&
+		sent->channel == now.channel && sent->option == now.option && forge_transforms_equal(&sent->home, &now.home) &&
+		!memcmp(sent->volume, now.volume, sizeof(now.volume));
+}
+
+static void forge_net_put_marker(struct forge_net_out *out, struct forge_net_marker_sent const *sent)
+{
+	unsigned char *entry = forge_net_out_entry(out, FORGE_NET_MARKER);
+
+	entry[3] = (unsigned char)sent->team;
+	csmemcpy(entry + 4, sent->volume, sizeof(sent->volume));
+	forge_net_put32(entry + 12, (unsigned long)sent->id);
+	forge_net_put16(entry + 16, (unsigned short)sent->kind);
+	forge_net_put16(entry + 18, (unsigned short)sent->channel);
+	forge_net_put_transform(entry, &sent->home);
+	forge_net_put16(entry + 56, (unsigned short)sent->option);
+	forge_net_put16(entry + 60, sent->game_types);
+}
+
+/* (the host's look) its markers' changes: an effect's or a decal's stay its own (their tags are of its campaign maps),
+one held by its editor is told once let go */
+static void forge_net_host_look_markers(
+	struct forge_net_out *out)
+{
+	short index;
+
+	for (index = 0; index < forge_net.marker_count; index++)
+		forge_net.markers[index].seen = FALSE;
+	for (index = 0; index < forge_globals.spawn_count && index < FORGE_SPAWN_TABLE; index++)
+	{
+		struct forge_spawn *spawn = &forge_globals.spawns[index];
+		struct forge_net_marker_sent *sent = NULL;
+		short at;
+
+		if (forge_spawn_is_effect(spawn))
+			continue;
+		for (at = 0; at < forge_net.marker_count; at++)
+		{
+			if (forge_net.markers[at].id == spawn->id)
+			{
+				sent = &forge_net.markers[at];
+				break;
+			}
+		}
+		if (sent)
+			sent->seen = TRUE;
+		if (spawn->id == forge_globals.held_marker_id)
+			continue;
+		if (!sent)
+		{
+			if (forge_net.marker_count >= FORGE_SPAWN_TABLE)
+				continue;
+			sent = &forge_net.markers[forge_net.marker_count++];
+			forge_net_marker_keep(sent, spawn);
+			sent->seen = TRUE;
+			forge_net_put_marker(out, sent);
+			continue;
+		}
+		if (!forge_net_marker_same(sent, spawn))
+		{
+			forge_net_marker_keep(sent, spawn);
+			sent->seen = TRUE;
+			forge_net_put_marker(out, sent);
+		}
+	}
+	for (index = 0; index < forge_net.marker_count; index++)
+	{
+		if (forge_net.markers[index].seen)
+			continue;
+		forge_net_put32(forge_net_out_entry(out, FORGE_NET_MARKER_GONE) + 12, (unsigned long)forge_net.markers[index].id);
+		forge_net.markers[index] = forge_net.markers[--forge_net.marker_count];
+		index--;
 	}
 }
 
@@ -702,6 +874,8 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 			return;
 		}
 		forge_globals.spawned_count++;
+		/* (in the host's history: anyone's undo takes it back) */
+		forge_undo_record(_forge_undo_place, object_index, NULL);
 		forge_object_name(object_index, name, sizeof(name));
 		platform_log("forge: network: machine %ld placed %s (%s) at %.2f %.2f %.2f, id %ld", machine_index, name,
 			forge_tag_leaf(tag_index), transform.position.x, transform.position.y, transform.position.z,
@@ -734,7 +908,13 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 			forge_net_refuse(machine_index, FORGE_NET_WHY_BUDGET, "the map's object can't be taken");
 			return;
 		}
-		forge_undo_set_transform(object_index, &transform);
+		{
+			struct forge_transform from;
+
+			forge_transform_get(object_index, &from);
+			forge_undo_set_transform(object_index, &transform);
+			forge_undo_record(_forge_undo_move, object_index, &from);
+		}
 		placed = forge_placed_of_object(object_index);
 		if (placed)
 		{
@@ -757,6 +937,107 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 		platform_log("forge: network: machine %ld deleted %s (object %ld)", machine_index, name,
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index));
 		forge_delete(object_index);
+		return;
+	case FORGE_NET_ASK_UNDO:
+		platform_log("forge: network: machine %ld asked to %s", machine_index, entry[59] ? "redo" : "undo");
+		forge_undo_step(entry[59] != 0);
+		return;
+	case FORGE_NET_ASK_PROPERTY:
+	{
+		short property = entry[59];
+		short step = (signed char)entry[60] < 0 ? -1 : 1;
+		struct forge_spawn *spawn = NULL;
+		struct forge_placed *placed = NULL;
+
+		if (property < 0 || property >= NUMBER_OF_FORGE_PROPERTIES)
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such property");
+			return;
+		}
+		if (entry[1] & FORGE_NET_MARKER_FLAG)
+			spawn = forge_spawn_of_id((long)forge_net_get32(entry + 12));
+		else
+		{
+			placed = forge_net_placed_of_id((long)forge_net_get32(entry + 12));
+			if (!placed && (object_index = forge_net_asked_object(entry)) != NONE)
+				placed = forge_placed_of_object(object_index);
+		}
+		if ((!spawn && !placed) || (spawn && spawn->id == forge_globals.held_marker_id) ||
+			(placed && placed->object_index != NONE && placed->object_index == forge_globals.held_object_index))
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such object or marker, or the host holds it");
+			return;
+		}
+		platform_log("forge: network: machine %ld changed %s #%ld's property %d (%+d)", machine_index, spawn ? "marker" : "object",
+			spawn ? spawn->id : placed->id, property, step);
+		forge_property_apply_to(placed, spawn, property, step);
+		return;
+	}
+	case FORGE_NET_ASK_SAVE:
+	{
+		char title[FORGE_NET_TEXT_SIZE + 1];
+
+		csmemcpy(title, entry + 20, FORGE_NET_TEXT_SIZE);
+		title[FORGE_NET_TEXT_SIZE] = 0;
+		platform_log("forge: network: machine %ld asked to save the layout as \"%s\"", machine_index, title);
+		forge_variant_save(title);
+		return;
+	}
+	case FORGE_NET_ASK_MARKER_PLACE:
+	{
+		short kind = (short)forge_net_get16(entry + 16);
+		struct forge_spawn *spawn;
+
+		if (kind < 0 || kind >= NUMBER_OF_FORGE_MARKER_KINDS || kind == _forge_spawn_effect || kind == _forge_spawn_decal ||
+			!forge_net_get_transform(entry, &transform))
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such marker");
+			return;
+		}
+		if (forge_objects_counted() >= forge_objects_budget() || forge_spawn_points() >= FORGE_MAXIMUM_SPAWNS ||
+			!forge_marker_kind_room(kind, NONE, TRUE))
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_BUDGET, "no room for the marker");
+			return;
+		}
+		spawn = forge_spawn_add(0, kind, NONE, 0, forge_marker_new_index(kind), &transform);
+		if (!spawn)
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_NOT_PLACED, "the marker not placed");
+			return;
+		}
+		forge_spawn_log("placed (asked by a client)", spawn);
+		return;
+	}
+	case FORGE_NET_ASK_MARKER_MOVE:
+	{
+		struct forge_spawn *spawn = forge_spawn_of_id((long)forge_net_get32(entry + 12));
+
+		if (!spawn || !forge_net_get_transform(entry, &transform))
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such marker to move");
+			return;
+		}
+		if (spawn->id == forge_globals.held_marker_id)
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_HELD, "the marker is held by the host");
+			return;
+		}
+		transform.forward.k = 0.f;
+		if (normalize3d(&transform.forward) < 0.0001f)
+			transform.forward = *global_forward3d;
+		transform.up = *global_up3d;
+		spawn->home = transform;
+		forge_spawn_log("moved (asked by a client)", spawn);
+		return;
+	}
+	case FORGE_NET_ASK_MARKER_DELETE:
+		if (!forge_spawn_of_id((long)forge_net_get32(entry + 12)))
+		{
+			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such marker to delete");
+			return;
+		}
+		forge_spawn_delete((long)forge_net_get32(entry + 12));
 		return;
 	}
 }
@@ -792,6 +1073,25 @@ static void forge_net_client_start(
 	forge_map_objects_active = 1;
 	platform_log("forge: network: the host's Forge game of %s heard (%ld layout objects, budget $%.0f): this machine "
 		"edits it with the host", forge_globals.game_map, (long)forge_net_get32(entry + 12), forge_net_get_real(entry + 20));
+	/* (the map variant: the host's, told before this machine loaded - else its objects are not the host's) */
+	{
+		unsigned long here = 0;
+		unsigned long host = forge_net_get32(entry + 28);
+
+		if (!h3_map_variant_net_heard(&here))
+		{
+			platform_log("forge: network: the host's map variant was not heard before the level loaded (the host's %08lx)", host);
+			if (host)
+				forge_notice("The host plays a map variant this machine did not get: rejoin");
+		}
+		else if (here != host)
+		{
+			platform_log("forge: network: this machine loaded map variant %08lx, the host plays %08lx", here, host);
+			forge_notice("The host's map variant changed: rejoin");
+		}
+		else
+			platform_log("forge: network: the map variant is the host's (%08lx)", host);
+	}
 }
 
 /* (a client) one of the map's own objects the host took (kept: the layout's object of that id; else deleted) */
@@ -951,6 +1251,15 @@ static void forge_net_client_heard(unsigned char const *entry)
 			entry[59] == FORGE_NET_WHY_HELD ? "The host refused: the host holds it" : "The host refused");
 		platform_log("forge: network: the host refused this machine's asking (%d)", entry[59]);
 		return;
+	case FORGE_NET_NOTICE:
+	{
+		char text[FORGE_NET_NOTICE_SIZE + 1];
+
+		csmemcpy(text, entry + 4, FORGE_NET_NOTICE_SIZE);
+		text[FORGE_NET_NOTICE_SIZE] = 0;
+		forge_notice("%s", text);
+		return;
+	}
 	}
 	if (!forge_net.client_active)
 		return;
@@ -1058,6 +1367,48 @@ static void forge_net_client_heard(unsigned char const *entry)
 				forge_map_category_log_names[PIN(category, 0, NUMBER_OF_FORGE_CANVAS_CATEGORIES - 1)], index,
 				forge_object_alive(here) ? forge_tag_leaf(object_get(here)->definition_index) : "nothing");
 		}
+		return;
+	}
+	case FORGE_NET_MARKER:
+	{
+		short kind = (short)forge_net_get16(entry + 16);
+		struct forge_spawn *spawn = forge_spawn_of_id(id);
+
+		if (kind < 0 || kind >= NUMBER_OF_FORGE_MARKER_KINDS || !forge_net_get_transform(entry, &transform))
+			return;
+		if (!spawn)
+		{
+			spawn = forge_spawn_add(id, kind, (signed char)entry[3], forge_net_get16(entry + 60),
+				(short)forge_net_get16(entry + 18), &transform);
+			if (!spawn)
+			{
+				platform_log("forge: network: the host's marker #%ld has no room here", id);
+				return;
+			}
+		}
+		/* (held here: where it is let go is this machine's asking) */
+		if (spawn->id == forge_globals.held_marker_id)
+			return;
+		spawn->kind = kind;
+		spawn->team = (signed char)entry[3];
+		spawn->game_types = forge_net_get16(entry + 60);
+		spawn->channel = (short)forge_net_get16(entry + 18);
+		spawn->option = (short)forge_net_get16(entry + 56);
+		spawn->home = transform;
+		spawn->volume_shape = entry[4];
+		spawn->volume_size[0] = entry[5];
+		spawn->volume_size[1] = entry[6];
+		spawn->volume_size[2] = entry[7];
+		spawn->volume_amount = entry[8];
+		spawn->volume_target = entry[9];
+		return;
+	}
+	case FORGE_NET_MARKER_GONE:
+	{
+		struct forge_spawn *spawn = forge_spawn_of_id(id);
+
+		if (spawn)
+			forge_spawn_remove(spawn);
 		return;
 	}
 	case FORGE_NET_KIND:
@@ -1188,6 +1539,103 @@ static boolean forge_net_client_ask_delete(
 	return TRUE;
 }
 
+static void forge_net_client_ask_undo(
+	boolean redo)
+{
+	struct forge_net_out out;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	forge_net_out_entry(&out, FORGE_NET_ASK_UNDO)[59] = (unsigned char)(redo ? 1 : 0);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host to %s", redo ? "redo" : "undo");
+}
+
+static void forge_net_client_ask_property(
+	struct forge_placed const *placed,
+	struct forge_spawn const *spawn,
+	short property,
+	short step)
+{
+	struct forge_net_out out;
+	unsigned char *entry;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	if (placed && forge_object_alive(placed->object_index))
+		entry = forge_net_ask_entry(&out, FORGE_NET_ASK_PROPERTY, placed->object_index);
+	else
+	{
+		entry = forge_net_out_entry(&out, FORGE_NET_ASK_PROPERTY);
+		if (spawn)
+			entry[1] |= FORGE_NET_MARKER_FLAG;
+		forge_net_put32(entry + 12, (unsigned long)(spawn ? spawn->id : placed ? placed->id : NONE));
+	}
+	entry[59] = (unsigned char)property;
+	entry[60] = (unsigned char)(signed char)(step < 0 ? -1 : 1);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host to change %s #%ld's property %d (%+d)", spawn ? "marker" : "object",
+		spawn ? spawn->id : placed ? placed->id : NONE, property, step < 0 ? -1 : 1);
+}
+
+static void forge_net_client_ask_save(
+	char const *title)
+{
+	struct forge_net_out out;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	snprintf((char *)forge_net_out_entry(&out, FORGE_NET_ASK_SAVE) + 20, FORGE_NET_TEXT_SIZE, "%s", title);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	forge_notice("Saving on the host: %s", title);
+	platform_log("forge: network: asked the host to save the layout as \"%s\"", title);
+}
+
+static void forge_net_client_ask_marker_place(
+	short kind,
+	struct forge_transform const *home)
+{
+	struct forge_net_out out;
+	unsigned char *entry;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	entry = forge_net_out_entry(&out, FORGE_NET_ASK_MARKER_PLACE);
+	forge_net_put16(entry + 16, (unsigned short)kind);
+	forge_net_put_transform(entry, home);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host to place a marker (%d) at %.2f %.2f %.2f", kind, home->position.x,
+		home->position.y, home->position.z);
+}
+
+static void forge_net_client_ask_marker_move(
+	struct forge_spawn const *spawn)
+{
+	struct forge_net_out out;
+	unsigned char *entry;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	entry = forge_net_out_entry(&out, FORGE_NET_ASK_MARKER_MOVE);
+	forge_net_put32(entry + 12, (unsigned long)spawn->id);
+	forge_net_put_transform(entry, &spawn->home);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host to move marker #%ld to %.2f %.2f %.2f", spawn->id, spawn->home.position.x,
+		spawn->home.position.y, spawn->home.position.z);
+}
+
+static void forge_net_client_ask_marker_delete(
+	long id)
+{
+	struct forge_net_out out;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	forge_net_put32(forge_net_out_entry(&out, FORGE_NET_ASK_MARKER_DELETE) + 12, (unsigned long)id);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host to delete marker #%ld", id);
+}
+
 /* (forge_map_loaded) the last map's network state let go; a Halo 3 multiplayer map hosted for others with
 game.forge_hosted on is a Forge game of it */
 static void forge_net_map_loaded(
@@ -1216,9 +1664,89 @@ static void forge_net_map_loaded(
 	forge_limits_read();
 	platform_log("forge: %s hosted for others (game.forge_hosted): a Forge game of it, edited with the machines that join",
 		scenario_name);
+	/* (game.forge_hosted_layout: a saved layout the game starts from) */
+	{
+		char const *setting = config_string("game.forge_hosted_layout");
+		char layout[FORGE_FILE_NAME_SIZE];
+		char why[FORGE_LINE_SIZE];
+
+		forge_globals.variant_title[0] = 0;
+		forge_globals.variant_file[0] = 0;
+		/* (its name, ".hmv" or not, as the console's "forge start" takes it) */
+		snprintf(layout, sizeof(layout), "%s", setting ? setting : "");
+		if (layout[0] && !strstr(layout, FORGE_FILE_EXTENSION) && strlen(layout) + strlen(FORGE_FILE_EXTENSION) < sizeof(layout))
+			strcat(layout, FORGE_FILE_EXTENSION);
+		if (layout[0])
+		{
+			if (forge_layout_read(map_index, layout, why, (int)sizeof(why)))
+			{
+				forge_net.layout_after_load = TRUE;
+				platform_log("forge: the hosted Forge game starts from the layout \"%s\" (%s)", forge_globals.variant_title,
+					layout);
+			}
+			else
+				platform_log("forge: the hosted layout %s is not read (%s): the map as it is", layout, why);
+		}
+	}
+}
+
+/* (forge_map_loaded) the map's objects the layout takes away: not before they are made, on a network host that starts
+from a layout */
+static boolean forge_net_layout_canvas_later(
+	void)
+{
+	return forge_net.layout_after_load;
+}
+
+/* (forge_variant_apply, a host starting from a layout) the map's objects the layout takes away, taken now: each
+deleted as the editor's delete does it, and told to the other machines as such */
+static void forge_net_layout_taken(
+	struct forge_file_layout const *layout)
+{
+	static struct forge_file_canvas wanted;
+	static long objects[FORGE_MAP_MADE_MOST];
+	short count = 0;
+	short at;
+
+	if (!forge_net.layout_after_load)
+		return;
+	forge_net.layout_after_load = FALSE;
+	if (!layout || !(layout->flags & FORGE_FILE_FLAG_CANVAS))
+		return;
+	wanted = layout->canvas;
+	wanted.entry_count = (short)PIN(wanted.entry_count, 0, FORGE_FILE_MAXIMUM_CANVAS_ENTRIES);
+	forge_map_objects.canvas = wanted;
+	for (at = 0; at < forge_map_objects.made_count; at++)
+	{
+		long object_index = forge_map_objects.made[at].object_index;
+
+		if (forge_object_alive(object_index) && !forge_placed_of_object(object_index) &&
+			forge_map_canvas_removed(forge_map_objects.made[at].category, forge_map_objects.made[at].index))
+		{
+			objects[count++] = object_index;
+		}
+	}
+	csmemset(&forge_map_objects.canvas, 0, sizeof(forge_map_objects.canvas));
+	for (at = 0; at < count; at++)
+	{
+		if (forge_object_alive(objects[at]) && forge_map_object_take(objects[at], FALSE))
+			object_delete(objects[at]);
+	}
+	/* (as the layout has it: whole categories and kept ones too, its items' spawns skipped from now on) */
+	forge_map_objects.canvas = wanted;
+	platform_log("forge: the layout's %d taken-away map objects taken now (of %d entries, categories %04x), told to the "
+		"machines that join", count, wanted.entry_count, wanted.categories);
 }
 
 /* ---------- public code (network_distributed.c's) */
+
+/* (network_objects.c) whether this machine, a network Forge game's client, holds the object in its editor: the host's
+updates of its place are not taken until it is let go */
+boolean forge_network_holds(
+	long object_index)
+{
+	return object_index != NONE && halo3_mode_active() && forge_net_client() && object_index == forge_globals.held_object_index;
+}
 
 unsigned short forge_network_entry_size(
 	void)
@@ -1241,6 +1769,11 @@ void forge_network_host_tick(
 			forge_globals.game_requested = FALSE;
 			forge_palette_ready();
 			platform_log("forge: the Forge game of %s starts (no player here: the clients edit it)", forge_globals.game_map);
+			if (forge_globals.variant_pending)
+			{
+				forge_globals.variant_pending = FALSE;
+				forge_variant_apply(&forge_variant_layout, FALSE);
+			}
 		}
 		forge_placed_update();
 		forge_homes_update();
@@ -1269,6 +1802,7 @@ void forge_network_send_all(
 	forge_net_put32(entry + 4, forge_net_hash_text(2166136261UL, forge_map_short(forge_map_of_level(forge_net.scenario))));
 	forge_net_put32(entry + 12, (unsigned long)forge_net.sent_count);
 	forge_net_put_real(entry + 20, h3_forge_budget());
+	forge_net_put32(entry + 28, h3_map_variant_net_told_hash());
 	for (index = 0; index < forge_net.gone_count; index++)
 		forge_net_put_gone(&out, &forge_net.gone[index]);
 	for (index = 0; index < forge_net.sent_count; index++)
@@ -1278,11 +1812,14 @@ void forge_network_send_all(
 		for (index = 0; index < forge_globals.palette_count; index++)
 			forge_net_put_kind(&out, index);
 	}
+	for (index = 0; index < forge_net.marker_count; index++)
+		forge_net_put_marker(&out, &forge_net.markers[index]);
 	entry = forge_net_out_entry(&out, FORGE_NET_END);
 	forge_net_put32(entry + 12, (unsigned long)forge_net.sent_count);
 	forge_net_out_flush(&out);
-	platform_log("forge: network: machine %ld told the Forge game and its layout: %d objects, %d of the map's deleted "
-		"(%ld entries)", machine_index, forge_net.sent_count, forge_net.gone_count, out.entries_sent);
+	platform_log("forge: network: machine %ld told the Forge game and its layout: %d objects, %d of the map's deleted, "
+		"%d markers (%ld entries)", machine_index, forge_net.sent_count, forge_net.gone_count, forge_net.marker_count,
+		out.entries_sent);
 }
 
 /* a message of the kind: the host's word on a client, a client's asking on the host */
@@ -1307,7 +1844,10 @@ void forge_network_handle(
 		}
 		else if (machine_index != NONE && forge_net_host() && entry[0] >= FORGE_NET_ASK_PLACE)
 		{
+			forge_net.asking = TRUE;
+			forge_net.asker = machine_index;
 			forge_net_host_asked(entry, machine_index);
+			forge_net.asking = FALSE;
 		}
 	}
 }

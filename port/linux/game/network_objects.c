@@ -1027,6 +1027,32 @@ static boolean distributed_object_follows_host(
 	return (network_coop_active() && cinematic_in_progress()) || distributed_vehicle_unsteered(object_index);
 }
 
+/* port: (Halo 3 mode) an object a network Forge game's client holds in its
+monitor's editor: its place is this machine's until it is let go, the host's
+updates of it not taken (they would fight the hold: forge_network.inc). It is
+kept at rest instead, as the host's updates kept it: Forge places it once a
+frame, and a frame that runs more than one tick would otherwise let it fall
+between them */
+#ifdef HALO_HALO2
+boolean forge_network_holds(long object_index);
+
+static boolean distributed_forge_held(
+	long object_index)
+{
+	struct object_datum *object;
+
+	if (!forge_network_holds(object_index) || (object = object_try_and_get(object_index)) == NULL)
+		return FALSE;
+	object->object.translational_velocity = *global_zero_vector3d;
+	object->object.angular_velocity = *global_zero_vector3d;
+	SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
+	return TRUE;
+}
+#define DISTRIBUTED_FORGE_HELD(object_index) distributed_forge_held(object_index)
+#else
+#define DISTRIBUTED_FORGE_HELD(object_index) FALSE
+#endif
+
 /* port: a netcode write of an object's place (a correction, a blend, a
 co-op transform) moves its own nodes only (object_set_position); its
 children's (a held weapon, the units seated in a vehicle, what is attached)
@@ -1057,6 +1083,8 @@ static void distributed_object_move(
 	struct object_datum *object = object_get(object_index);
 	real_vector3d offset;
 
+	if (DISTRIBUTED_FORGE_HELD(object_index))
+		return;
 	/* (drawn from where it was, the difference fading over a few ticks) */
 	offset.i = object->object.position.x - position->x;
 	offset.j = object->object.position.y - position->y;
@@ -1106,6 +1134,8 @@ boolean network_objects_reconcile(
 
 	/* (what cannot be, from a message: not taken) */
 	if (!distributed_transform_valid(position, forward, up, velocity, angular_velocity, &valid_forward, &valid_up))
+		return FALSE;
+	if (DISTRIBUTED_FORGE_HELD(object_index))
 		return FALSE;
 	dx = position->x - object->object.position.x;
 	dy = position->y - object->object.position.y;
@@ -3801,7 +3831,7 @@ static void distributed_client_note_unsteered_path(
 	long coast_ticks;
 	real_vector3d step;
 
-	if (absolute_index < 0 || absolute_index >= MAXIMUM_TRACKED_OBJECTS || !host_position)
+	if (absolute_index < 0 || absolute_index >= MAXIMUM_TRACKED_OBJECTS || !host_position || DISTRIBUTED_FORGE_HELD(object_index))
 		return;
 	object = object_get(object_index);
 	now = game_time_get();
@@ -4576,7 +4606,8 @@ static void distributed_client_carry_unsteered_vehicles(
 		real_point3d position;
 		real angle;
 
-		if (object->object.parent_object_index != NONE || !distributed_vehicle_unsteered(iterator.index))
+		if (object->object.parent_object_index != NONE || !distributed_vehicle_unsteered(iterator.index) ||
+			DISTRIBUTED_FORGE_HELD(iterator.index))
 		{
 			continue;
 		}

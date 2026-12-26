@@ -143,6 +143,26 @@ void h3_map_variant_select(
 	char const *name);
 char const *h3_map_variant_selected(void);
 
+/* (a machine that joined a network game) the host's map variant, which games are played on in place of this machine's
+own choice while it is set: a file's path, or "" for none; cleared, this machine's own choice is played again.
+h3_map_variant_host_get: whether one is set, and which */
+void h3_map_variant_host_set(
+	char const *path);
+void h3_map_variant_host_clear(
+	void);
+boolean h3_map_variant_host_get(
+	char *path,
+	size_t size);
+
+/* (a host) the file of the map variant its games of a map are played on: the one laid over the map, once it is
+loaded, else the selected one's file (by its path or its name in the folders; a title alone is found as the map
+loads; maps_directory: the maps folder, until a map has opened). FALSE: none, or not found */
+boolean h3_map_variant_file(
+	char const *map_name,
+	char const *maps_directory,
+	char *path,
+	size_t size);
+
 /* (h3_cache_open) a map just opened: if a map variant is selected and it is this map's, the
 scenario's placements are replaced by the variant's for this cache's readers */
 void h3_map_variant_cache_opened(

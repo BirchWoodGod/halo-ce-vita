@@ -650,6 +650,13 @@ static struct
 	struct h3_map_variant_applied applied;
 	/* (the map whose Forge folder is looked in too: the cache opened last) */
 	char folder_map[32];
+	/* (the file of the variant last laid over a map, and that map; the maps folder the cache opened last was in) */
+	char applied_file[900];
+	char applied_file_map[32];
+	char maps_directory[900];
+	/* (a machine that joined a network game: the host's variant, h3_map_variant_host_set) */
+	boolean host_chosen;
+	char host_name[900];
 } h3mv = { PTHREAD_MUTEX_INITIALIZER, FALSE, "", "" };
 
 /* (Forge's save) what a saved variant is made from, kept as a multiplayer map opens: the variant laid over it, or
@@ -674,10 +681,44 @@ void h3_map_variant_select(
 	pthread_mutex_unlock(&h3mv.lock);
 }
 
+void h3_map_variant_host_set(
+	char const *path)
+{
+	pthread_mutex_lock(&h3mv.lock);
+	h3mv.host_chosen = TRUE;
+	snprintf(h3mv.host_name, sizeof(h3mv.host_name), "%s", path ? path : "");
+	pthread_mutex_unlock(&h3mv.lock);
+}
+
+void h3_map_variant_host_clear(
+	void)
+{
+	pthread_mutex_lock(&h3mv.lock);
+	h3mv.host_chosen = FALSE;
+	h3mv.host_name[0] = 0;
+	pthread_mutex_unlock(&h3mv.lock);
+}
+
+boolean h3_map_variant_host_get(
+	char *path,
+	size_t size)
+{
+	boolean chosen;
+
+	pthread_mutex_lock(&h3mv.lock);
+	chosen = h3mv.host_chosen;
+	if (path && size)
+		snprintf(path, size, "%s", chosen ? h3mv.host_name : "");
+	pthread_mutex_unlock(&h3mv.lock);
+	return chosen;
+}
+
 static void selected_get(char *out, size_t size)
 {
 	pthread_mutex_lock(&h3mv.lock);
-	if (h3mv.chosen)
+	if (h3mv.host_chosen)
+		snprintf(out, size, "%s", h3mv.host_name);
+	else if (h3mv.chosen)
 		snprintf(out, size, "%s", h3mv.name);
 	else
 	{
@@ -729,6 +770,8 @@ static void applied_forget(char const *map_name)
 	pthread_mutex_lock(&h3mv.lock);
 	if (map_name && !strcasecmp(h3mv.applied.map, map_name))
 		h3mv.applied.map[0] = 0;
+	if (map_name && !strcasecmp(h3mv.applied_file_map, map_name))
+		h3mv.applied_file_map[0] = 0;
 	pthread_mutex_unlock(&h3mv.lock);
 }
 
@@ -991,6 +1034,63 @@ static boolean variant_find(char const *maps_directory, char const *name, unsign
 	}
 	free(files);
 	return FALSE;
+}
+
+boolean h3_map_variant_file(
+	char const *map_name,
+	char const *maps_directory_known,
+	char *path,
+	size_t size)
+{
+	char name[256], maps_directory[900];
+	char (*files)[VARIANT_FILE_NAME_SIZE];
+	unsigned f;
+	boolean found = FALSE;
+
+	path[0] = 0;
+	selected_get(name, sizeof(name));
+	if (!name[0])
+		return FALSE;
+	pthread_mutex_lock(&h3mv.lock);
+	if (map_name && h3mv.applied_file_map[0] && !strcasecmp(h3mv.applied_file_map, map_name) && h3mv.applied_file[0])
+	{
+		snprintf(path, size, "%s", h3mv.applied_file);
+		found = TRUE;
+	}
+	snprintf(maps_directory, sizeof(maps_directory), "%s", h3mv.maps_directory);
+	pthread_mutex_unlock(&h3mv.lock);
+	if (found)
+		return TRUE;
+	if (!maps_directory[0] && maps_directory_known)
+		snprintf(maps_directory, sizeof(maps_directory), "%s", maps_directory_known);
+	if (strchr(name, '/') || strchr(name, '\\'))
+	{
+		snprintf(path, size, "%s", name);
+		return TRUE;
+	}
+	if (!maps_directory[0])
+		return FALSE;
+	files = malloc(sizeof(*files) * VARIANT_FOLDER_MAXIMUM_FILES);
+	if (!files)
+		return FALSE;
+	for (f = 0; f < NUMBER_OF_VARIANT_FOLDERS && !found; f++)
+	{
+		char folder[1100], wanted[VARIANT_FILE_NAME_SIZE + 8];
+		long n = folder_names((folder_path(maps_directory, f, folder, sizeof(folder)), folder), files, VARIANT_FOLDER_MAXIMUM_FILES);
+		long i;
+
+		snprintf(wanted, sizeof(wanted), "%s%s", name, name_is_variant_file(name) ? "" : ".mvar");
+		for (i = 0; i < n; i++)
+		{
+			if (strcasecmp(files[i], wanted))
+				continue;
+			file_path(folder, files[i], path, size);
+			found = TRUE;
+			break;
+		}
+	}
+	free(files);
+	return found;
 }
 
 /* ---------- over the scenario */
@@ -1329,6 +1429,10 @@ void h3_map_variant_cache_opened(
 	if (!cache)
 		return;
 	selected_get(name, sizeof(name));
+	pthread_mutex_lock(&h3mv.lock);
+	if (maps_directory)
+		snprintf(h3mv.maps_directory, sizeof(h3mv.maps_directory), "%s", maps_directory);
+	pthread_mutex_unlock(&h3mv.lock);
 	path = h3_cache_scenario_path(cache);
 	/* (multiplayer maps alone have variants) */
 	if (!path || (!strstr(path, "\\multi\\") && !strstr(path, "\\dlc\\")))
@@ -1578,7 +1682,13 @@ void h3_map_variant_cache_opened(
 
 		leaf = leaf ? leaf + 1 : file;
 		if (ok)
+		{
 			applied_keep(cache, scenario, variant);
+			pthread_mutex_lock(&h3mv.lock);
+			snprintf(h3mv.applied_file, sizeof(h3mv.applied_file), "%s", file);
+			snprintf(h3mv.applied_file_map, sizeof(h3mv.applied_file_map), "%s", h3_cache_name(cache));
+			pthread_mutex_unlock(&h3mv.lock);
+		}
 		if (ok && !base_known)
 		{
 			for (i = 0; i < variant->scenario_count; i++)

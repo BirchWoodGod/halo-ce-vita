@@ -2545,6 +2545,12 @@ void halo2_mode_menu_update(void)
 		/* (network.host_migration: the lobby's roster, a lobby taken over) */
 		if (halo2_mode_game() == 3)
 			h3_host_migration_lobby_tick();
+		/* (the host's map variant told to the machines that join, before they load: halo2/h3_map_variant_net.c) */
+		{
+			void h3_map_variant_net_tick(void);
+
+			h3_map_variant_net_tick();
+		}
 	}
 	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
 	{
