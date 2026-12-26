@@ -15063,9 +15063,9 @@ H2_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 	0.6x the tag test's; ours fitted to the H2EK's moss over the wall's
 	coordinates: offset (1, 1) ours, (0, 0) Halo 2's. HALO_H2_TEXTURE_OFFSET_OLD=1
 	the offset of 1 as before; the desktop's alone (the Vita and its null build
-	as before) */
+	as before, and so a Vita level made on a PC) */
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD"))
+	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD") && !h3_level_vita_make())
 	{
 		write16(o + 0x150, 1);
 		write16(o + 0x15C, 1);
