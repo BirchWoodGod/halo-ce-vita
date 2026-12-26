@@ -135,6 +135,10 @@ wchar_t const *h3_campaign_text_objective(long index, boolean *shown, boolean *f
 char const *h3_campaign_text_objective_words(long index);
 void h3_campaign_text_nav_point(boolean on, long flag, float const *position, float offset);
 void h3_campaign_text_checkpoint(boolean restore);
+/* (the network, h3_equipment.c) the host's word on the text its scripts raised, for a co-op joiner: entry 'which' (0
+to 16) as 44 bytes (FALSE: none), and a joiner told one */
+boolean h3_campaign_text_net_entry(int which, unsigned char *entry);
+void h3_campaign_text_net_told(unsigned char const *entry);
 void h3_campaign_text_draw(short local_player_index);
 
 /* what a multiplayer level's scripts ask for, read without running them: a

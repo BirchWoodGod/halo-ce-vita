@@ -2130,7 +2130,8 @@ keeps the last of each and makes its own match (h3e_net_client_apply).
 The message also carries the device groups a multiplayer level's switches set (h3_campaign_devices.inc: Orbital's base
 doors), in messages of their own, whether or not the level has equipment: kind 4, byte 1 the group, byte 2's bit 0
 whether a switch has set it this game, its value a float at 8. Reliably when one changes, all of them unreliably once
-a second, and to a machine that has loaded. */
+a second, and to a machine that has loaded. A campaign level's text its scripts raised (titles, the objective line,
+objectives, navigation points: kinds 5 and 6, h3_campaign_text.c) goes the same way, in the same messages. */
 
 enum
 {
@@ -2138,7 +2139,11 @@ enum
 	H3E_NET_PICKUP = 2,
 	H3E_NET_DEPLOYED = 3,
 	H3E_NET_DEVICE_GROUP = 4,
+	H3E_NET_TEXT_STATE = 5,         /* (h3_campaign_text.c's) */
+	H3E_NET_TEXT_NAV_POINT = 6,
 	H3E_NET_DEVICE_GROUPS = 64,     /* (the groups looked at) */
+	H3E_NET_TEXT_ENTRIES = 17,      /* (then the campaign text's: its state and 16 navigation points) */
+	H3E_NET_LEVEL_ENTRIES = H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES,
 	H3E_NET_DEVICE_REFRESH_TICKS = 30,
 	H3E_NET_ENTRY_SIZE = 44,
 	H3E_NET_ENTRIES = 24,           /* (a message's most: a datagram's worth) */
@@ -2380,12 +2385,19 @@ unsigned short h3_equipment_net_entry_size(void)
 	return H3E_NET_ENTRY_SIZE;
 }
 
-/* (the host) a multiplayer level's device groups: machine_index NONE - those that changed to every client, reliably,
+/* (the host) entry 'which' of the level's own: a device group (0 to 63), else the campaign text's */
+static boolean h3e_net_level_entry(int which, unsigned char *entry)
+{
+	return which < H3E_NET_DEVICE_GROUPS ? h3_campaign_net_group_entry(which, entry) :
+		h3_campaign_text_net_entry(which - H3E_NET_DEVICE_GROUPS, entry);
+}
+
+/* (the host) a multiplayer level's device groups, and a campaign level's text: machine_index NONE - those that changed to every client, reliably,
 and all of them once a second; else all of them to that machine */
 static void h3e_net_device_groups(long machine_index)
 {
-	static unsigned char sent[H3E_NET_DEVICE_GROUPS][H3E_NET_ENTRY_SIZE];
-	static boolean sent_known[H3E_NET_DEVICE_GROUPS];
+	static unsigned char sent[H3E_NET_LEVEL_ENTRIES][H3E_NET_ENTRY_SIZE];
+	static boolean sent_known[H3E_NET_LEVEL_ENTRIES];
 	static long sent_tick, refresh_tick;
 	struct h3e_net_message message;
 	long now = game_time_get();
@@ -2400,9 +2412,9 @@ static void h3e_net_device_groups(long machine_index)
 		memset(sent_known, 0, sizeof(sent_known));
 	sent_tick = now;
 	refresh = machine_index == NONE && (now - refresh_tick >= H3E_NET_DEVICE_REFRESH_TICKS || now < refresh_tick);
-	for (which = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	for (which = 0; which < H3E_NET_LEVEL_ENTRIES && count < H3E_NET_ENTRIES; which++)
 	{
-		if (!h3_campaign_net_group_entry(which, message.entries[count]))
+		if (!h3e_net_level_entry(which, message.entries[count]))
 			continue;
 		all++;
 		if (machine_index == NONE && sent_known[which] && !memcmp(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE))
@@ -2411,7 +2423,7 @@ static void h3e_net_device_groups(long machine_index)
 		{
 			memcpy(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE);
 			sent_known[which] = TRUE;
-			if (h3e_log())
+			if (h3e_log() && which < H3E_NET_DEVICE_GROUPS)
 				platform_log("h3 equipment: network: tick %ld: device group %d %s at %d (to every client)", now, which,
 					(message.entries[count][2] & 1) ? "set" : "as the level starts it", (int)(message.entries[count][11] != 0));
 		}
@@ -2426,9 +2438,9 @@ static void h3e_net_device_groups(long machine_index)
 	if (!refresh || !all)
 		return;
 	refresh_tick = now;
-	for (which = 0, count = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	for (which = 0, count = 0; which < H3E_NET_LEVEL_ENTRIES && count < H3E_NET_ENTRIES; which++)
 	{
-		if (h3_campaign_net_group_entry(which, message.entries[count]))
+		if (h3e_net_level_entry(which, message.entries[count]))
 			count++;
 	}
 	if (count)
@@ -2518,13 +2530,17 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 
 	if (machine_index != NONE || !network_game_distributed_client() || !h3e_net_on() || !h3_level_direct_loaded())
 		return;
-	/* (a multiplayer level's device groups come in messages of their own) */
-	if (count > 0 && bytes[0] == H3E_NET_DEVICE_GROUP)
+	/* (a multiplayer level's device groups and a campaign level's text come in messages of their own) */
+	if (count > 0 && (bytes[0] == H3E_NET_DEVICE_GROUP || bytes[0] == H3E_NET_TEXT_STATE || bytes[0] == H3E_NET_TEXT_NAV_POINT))
 	{
 		for (index = 0; index < count; index++)
 		{
-			if (bytes[(size_t)index * H3E_NET_ENTRY_SIZE] == H3E_NET_DEVICE_GROUP)
-				h3_campaign_net_group_told(bytes + (size_t)index * H3E_NET_ENTRY_SIZE);
+			unsigned char const *entry = bytes + (size_t)index * H3E_NET_ENTRY_SIZE;
+
+			if (entry[0] == H3E_NET_DEVICE_GROUP)
+				h3_campaign_net_group_told(entry);
+			else if (entry[0] == H3E_NET_TEXT_STATE || entry[0] == H3E_NET_TEXT_NAV_POINT)
+				h3_campaign_text_net_told(entry);
 		}
 		return;
 	}
