@@ -11812,6 +11812,22 @@ void h3_campaign_gather_machines(struct h3_cache *cache)
 	(void)cache;
 }
 
+boolean h3_campaign_net_devices_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_devices_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+void h3_campaign_coop_client_devices(void)
+{
+}
+
 boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
 {
 	(void)which;

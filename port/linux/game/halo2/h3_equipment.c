@@ -2132,7 +2132,8 @@ doors), in messages of their own, whether or not the level has equipment: kind 4
 whether a switch has set it this game, its value a float at 8. Reliably when one changes, all of them unreliably once
 a second, and to a machine that has loaded. A campaign level's text its scripts raised (titles, the objective line,
 objectives, navigation points: kinds 5 and 6, h3_campaign_text.c) goes the same way, in the same messages, and so does
-each sound call its scripts play (kind 7, h3_campaign.c), reliably once as it plays. */
+each sound call its scripts play (kind 7, h3_campaign.c), reliably once as it plays, and a campaign level's machines'
+positions and named objects' states (kinds 8 and 9, h3_campaign_devices.inc). */
 
 enum
 {
@@ -2143,10 +2144,14 @@ enum
 	H3E_NET_TEXT_STATE = 5,         /* (h3_campaign_text.c's) */
 	H3E_NET_TEXT_NAV_POINT = 6,
 	H3E_NET_SOUND_CALL = 7,         /* (h3_campaign.c's) */
+	H3E_NET_MACHINES = 8,           /* (h3_campaign_devices.inc's) */
+	H3E_NET_OBJECT_STATES = 9,
 	H3E_NET_DEVICE_GROUPS = 64,     /* (the groups looked at) */
 	H3E_NET_TEXT_ENTRIES = 17,      /* (then the campaign text's: its state and 16 navigation points) */
-	H3E_NET_SOUND_ENTRIES = 16,     /* (then the scripts' sound calls, h3_campaign.c's) */
-	H3E_NET_LEVEL_ENTRIES = H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES + H3E_NET_SOUND_ENTRIES,
+	H3E_NET_DEVICES_ENTRIES = 32,   /* (then a campaign level's machines and named objects) */
+	H3E_NET_SOUND_ENTRIES = 16,     /* (then the scripts' sound calls, h3_campaign.c's: told once, never again) */
+	H3E_NET_SOUND_FIRST = H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES + H3E_NET_DEVICES_ENTRIES,
+	H3E_NET_LEVEL_ENTRIES = H3E_NET_SOUND_FIRST + H3E_NET_SOUND_ENTRIES,
 	H3E_NET_DEVICE_REFRESH_TICKS = 30,
 	H3E_NET_ENTRY_SIZE = 44,
 	H3E_NET_ENTRIES = 24,           /* (a message's most: a datagram's worth) */
@@ -2388,15 +2393,17 @@ unsigned short h3_equipment_net_entry_size(void)
 	return H3E_NET_ENTRY_SIZE;
 }
 
-/* (the host) entry 'which' of the level's own: a device group (0 to 63), the campaign text's, else a scripted sound
-call's */
+/* (the host) entry 'which' of the level's own: a device group (0 to 63), the campaign text's, a campaign level's
+machines' and named objects', else a scripted sound call's */
 static boolean h3e_net_level_entry(int which, unsigned char *entry)
 {
 	if (which < H3E_NET_DEVICE_GROUPS)
 		return h3_campaign_net_group_entry(which, entry);
 	if (which < H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES)
 		return h3_campaign_text_net_entry(which - H3E_NET_DEVICE_GROUPS, entry);
-	return h3_campaign_net_sound_entry(which - H3E_NET_DEVICE_GROUPS - H3E_NET_TEXT_ENTRIES, entry);
+	if (which < H3E_NET_SOUND_FIRST)
+		return h3_campaign_net_devices_entry(which - H3E_NET_DEVICE_GROUPS - H3E_NET_TEXT_ENTRIES, entry);
+	return h3_campaign_net_sound_entry(which - H3E_NET_SOUND_FIRST, entry);
 }
 
 /* (the host) a message of the level's own entries sent when full or done (count back to 0) */
@@ -2437,7 +2444,7 @@ static void h3e_net_device_groups(long machine_index)
 	refresh = machine_index == NONE && (now - refresh_tick >= H3E_NET_DEVICE_REFRESH_TICKS || now < refresh_tick);
 	for (which = 0; which < H3E_NET_LEVEL_ENTRIES; which++)
 	{
-		boolean sound = which >= H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES;
+		boolean sound = which >= H3E_NET_SOUND_FIRST;
 
 		if ((sound && machine_index != NONE) || !h3e_net_level_entry(which, message.entries[count]))
 			continue;
@@ -2460,7 +2467,7 @@ static void h3e_net_device_groups(long machine_index)
 	if (!refresh || !all)
 		return;
 	refresh_tick = now;
-	for (which = 0; which < H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES; which++)
+	for (which = 0; which < H3E_NET_SOUND_FIRST; which++)
 	{
 		if (h3e_net_level_entry(which, message.entries[count]) && ++count == H3E_NET_ENTRIES)
 			h3e_net_level_flush(&message, &count, NONE, FALSE);
@@ -2552,7 +2559,7 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 		return;
 	/* (a multiplayer level's device groups and a campaign level's text come in messages of their own) */
 	if (count > 0 && (bytes[0] == H3E_NET_DEVICE_GROUP || bytes[0] == H3E_NET_TEXT_STATE || bytes[0] == H3E_NET_TEXT_NAV_POINT ||
-		bytes[0] == H3E_NET_SOUND_CALL))
+		bytes[0] == H3E_NET_SOUND_CALL || bytes[0] == H3E_NET_MACHINES || bytes[0] == H3E_NET_OBJECT_STATES))
 	{
 		for (index = 0; index < count; index++)
 		{
@@ -2564,6 +2571,8 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 				h3_campaign_text_net_told(entry);
 			else if (entry[0] == H3E_NET_SOUND_CALL)
 				h3_campaign_net_sound_told(entry);
+			else if (entry[0] == H3E_NET_MACHINES || entry[0] == H3E_NET_OBJECT_STATES)
+				h3_campaign_net_devices_told(entry);
 		}
 		return;
 	}

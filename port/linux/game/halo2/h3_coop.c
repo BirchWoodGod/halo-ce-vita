@@ -27,6 +27,7 @@ player's number is the first local player's, and the count is one.
 
 #include "cseries.h"
 #include "h3_coop.h"
+#include "h3_campaign.h"
 #include "h3_level.h"
 #include "h3_survival.h"
 #include "game/game.h"
@@ -432,6 +433,7 @@ void h3_coop_client_update(void)
 	if (!h3_level_direct_loaded() || !network_coop_active())
 		return;
 	h3_campaign_coop_client_update();
+	h3_campaign_coop_client_devices();
 	h3_coop_census("a joiner");
 }
 

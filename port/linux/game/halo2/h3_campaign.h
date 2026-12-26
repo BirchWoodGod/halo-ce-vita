@@ -143,6 +143,12 @@ void h3_campaign_text_net_told(unsigned char const *entry);
 joiners, as 44 bytes (FALSE: none), and a joiner told one (played once) */
 boolean h3_campaign_net_sound_entry(int which, unsigned char *entry);
 void h3_campaign_net_sound_told(unsigned char const *entry);
+/* (the network, h3_equipment.c) the host's machines' positions and its scripts' named objects' states, for its co-op
+joiners: entry 'which' (0 to 31) as 44 bytes (FALSE: none), a joiner told one, and each tick of a joiner its machines
+and named objects made to match */
+boolean h3_campaign_net_devices_entry(int which, unsigned char *entry);
+void h3_campaign_net_devices_told(unsigned char const *entry);
+void h3_campaign_coop_client_devices(void);
 void h3_campaign_text_draw(short local_player_index);
 
 /* what a multiplayer level's scripts ask for, read without running them: a
