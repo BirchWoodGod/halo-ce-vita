@@ -2388,6 +2388,40 @@ above them (below a ceiling), looking a little down toward the map's
 middle (its structure's bounds'), or, if the structure is near that way (a
 wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
 sees farthest */
+#ifdef HALO_HALO2
+static boolean forge_halo3_active(void);
+
+/* (a Halo 3 map's first view: a map variant's objects - Foundry's blocks and bridges, standing where the map has
+no structure - stop the view's raise and its look as the structure does; the player's own unit does not) */
+static real forge_start_reach(
+	real_point3d const *position,
+	real_vector3d const *vector,
+	real length)
+{
+	struct collision_result collision;
+	real_vector3d along;
+	long player_index = local_player_get_player_index(forge_globals.local_player_index);
+	long ignored = player_index != NONE ? player_get(player_index)->unit_index : NONE;
+
+	along.i = vector->i * length;
+	along.j = vector->j * length;
+	along.k = vector->k * length;
+	if (collision_test_vector(
+			FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+			FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_machines_bit) |
+			FLAG(_collision_test_objects_controls_bit),
+			position,
+			&along,
+			ignored,
+			&collision))
+	{
+		return collision.t * length;
+	}
+	return length;
+}
+#endif
+
 static void forge_start_view(
 	real_point3d *position,
 	real_vector3d *forward)
@@ -2408,6 +2442,20 @@ static void forge_start_view(
 	up.i = 0.f;
 	up.j = 0.f;
 	up.k = FORGE_START_RAISE;
+#ifdef HALO_HALO2
+	if (forge_halo3_active())
+	{
+		real_vector3d straight_up;
+		real raise;
+
+		straight_up.i = 0.f;
+		straight_up.j = 0.f;
+		straight_up.k = 1.f;
+		raise = forge_start_reach(position, &straight_up, FORGE_START_RAISE);
+		position->z += raise < FORGE_START_RAISE ? MAX(0.f, raise - 0.25f) : FORGE_START_RAISE;
+	}
+	else
+#endif
 	position->z += collision_test_vector(FLAG(_collision_test_structure_bit) |
 		FLAG(_collision_test_front_facing_surfaces_bit), position, &up, NONE, &collision) ?
 		MAX(0.f, collision.t * FORGE_START_RAISE - 0.25f) : FORGE_START_RAISE;
@@ -2434,19 +2482,25 @@ static void forge_start_view(
 		best.j = 0.f;
 	}
 	fast_normalize3d(&best);
-	best_reach = forge_structure_distance(position, &best);
+#ifdef HALO_HALO2
+#define FORGE_START_DISTANCE(p, v) (forge_halo3_active() ? forge_start_reach((p), (v), FORGE_PICK_RANGE) : forge_structure_distance((p), (v)))
+#else
+#define FORGE_START_DISTANCE(p, v) forge_structure_distance((p), (v))
+#endif
+	best_reach = FORGE_START_DISTANCE(position, &best);
 	for (way = 0; best_reach < FORGE_START_CLEAR && way < (short)NUMBEROF(ways); way++)
 	{
 		level.i = ways[way][0];
 		level.j = ways[way][1];
 		level.k = 0.f;
-		reach = forge_structure_distance(position, &level);
+		reach = FORGE_START_DISTANCE(position, &level);
 		if (reach > best_reach)
 		{
 			best = level;
 			best_reach = reach;
 		}
 	}
+#undef FORGE_START_DISTANCE
 	/* (about 14 degrees down) */
 	forward->i = best.i * 0.97f;
 	forward->j = best.j * 0.97f;
