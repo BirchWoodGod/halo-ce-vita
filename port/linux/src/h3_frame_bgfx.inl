@@ -965,3 +965,77 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 		}
 	}
 }
+
+/* (d3d8_gl.c's screen_blur_pass on bgfx: Halo 3's widgets flagged "render as
+screen blur" - its menus' glass, the pause menu's and its question's backdrop)
+the frame's rectangle (x0 y0 x1 y1, fractions of the frame from its top left)
+blurred: the frame as it stands copied, a quarter of it made, blurred there
+passes times along and across with the bloom's blur (each pass's step a
+quarter longer, as OpenGL's), stretched back over the rectangle alone. Nothing where the
+frame pass's targets are not there (a frame drawn without the pass) */
+static void bg_screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
+{
+	static float values[BG_H3F_UNIFORMS][4];
+	struct bg_target *back_buffer = bg_h3f_back_buffer();
+	bgfx_frame_buffer_handle_t framebuffer;
+	uint64_t linear = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+	unsigned long width, height, quarter_width, quarter_height;
+	uint16_t rect[4];
+	float step = 1.0f;
+	int pass;
+
+	if (!back_buffer || passes <= 0 || x1 <= x0 || y1 <= y0)
+		return;
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || bg.view + 4 + 2 * passes >= BG_MAXIMUM_VIEWS)
+		return;
+	width = back_buffer->pixel_width;
+	height = back_buffer->pixel_height;
+	quarter_width = (width >> 2) > 0 ? width >> 2 : 1;
+	quarter_height = (height >> 2) > 0 ? height >> 2 : 1;
+	x0 = x0 < 0.0f ? 0.0f : x0, y0 = y0 < 0.0f ? 0.0f : y0;
+	x1 = x1 > 1.0f ? 1.0f : x1, y1 = y1 > 1.0f ? 1.0f : y1;
+	rect[0] = (uint16_t)(x0 * (float)width);
+	rect[1] = (uint16_t)(y0 * (float)height);
+	rect[2] = (uint16_t)(x1 * (float)width + 0.5f) - rect[0];
+	rect[3] = (uint16_t)(y1 * (float)height + 0.5f) - rect[1];
+	if (!rect[2] || !rect[3] || !bg_h3f_copy(bg_h3f.before))
+		return;
+	/* (the copy is not the frame pass's: that one is made again before its effects) */
+	bg_h3f.before_valid = FALSE;
+	memset(values, 0, sizeof(values));
+	values[1][0] = (float)quarter_width;
+	values[1][1] = (float)quarter_height;
+	bg_h3f_view(bg_h3f.bloom_framebuffers[0][0], quarter_width, quarter_height);
+	bgfx_set_texture(0, bg.samplers[0], bg_h3f.before, linear);
+	bg_h3f_submit(_bg_h3f_down, values, TRUE);
+	/* (the blur's taps lean half a texel along and across: every other pass the other way, so the picture is not
+	moved) */
+	for (pass = 0; pass < passes; pass++, step *= -1.25f)
+	{
+		values[0][0] = step / (float)quarter_width;
+		values[0][1] = 0.0f;
+		values[0][2] = 0.0f;
+		values[0][3] = (step < 0.0f ? -0.5f : 0.5f) / (float)quarter_height;
+		bg_h3f_view(bg_h3f.bloom_framebuffers[0][1], quarter_width, quarter_height);
+		bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][0], linear);
+		bg_h3f_submit(_bg_h3f_blur, values, TRUE);
+		values[0][0] = 0.0f;
+		values[0][1] = -step / (float)quarter_height;
+		values[0][2] = (step < 0.0f ? 0.5f : -0.5f) / (float)quarter_width;
+		values[0][3] = 0.0f;
+		bg_h3f_view(bg_h3f.bloom_framebuffers[0][0], quarter_width, quarter_height);
+		bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][1], linear);
+		bg_h3f_submit(_bg_h3f_blur, values, TRUE);
+	}
+	/* back over the rectangle, the frame's alpha kept */
+	memset(values, 0, sizeof(values));
+	values[1][0] = (float)width;
+	values[1][1] = (float)height;
+	bg_h3f_view(framebuffer, width, height);
+	bgfx_set_scissor(rect[0], rect[1], rect[2], rect[3]);
+	bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][0], linear);
+	bg_h3f_submit(_bg_h3f_down, values, FALSE);
+	/* (the game's next draw starts a view of its own: bg_view_set) */
+	bg.view_used = TRUE;
+}

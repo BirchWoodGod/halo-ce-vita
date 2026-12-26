@@ -423,13 +423,25 @@ static void strings_read(struct h3fu_raw *raw)
 	free(index);
 }
 
+/* (a map whose strings are read through its cache - MCC's, which the reader above does not take -: that cache, while
+its screens are read; NULL else) */
+static struct h3_cache *unic_cache;
+
 /* a unic's English range */
 static void unic_range(struct h3fu_raw *raw, char const *name, long *first, long *count)
 {
-	unsigned long at = name ? raw_find(raw, 'unic', name) : 0;
+	unsigned long at = name && raw->file ? raw_find(raw, 'unic', name) : 0;
 	unsigned char range[4];
 
 	*first = *count = 0;
+	if (!raw->file && unic_cache && name)
+	{
+		long tag = h3_cache_find_tag(unic_cache, 'unic', name);
+
+		if (tag == NONE || !h3_cache_unic_range(unic_cache, tag, first, count))
+			*first = *count = 0;
+		return;
+	}
 	if (at && raw_at(raw, at + 0x20, 4, range))
 	{
 		*first = be16(range);
@@ -1461,6 +1473,9 @@ static void engine_text_wrap(wchar_t const *text, short width, wchar_t *wrapped)
 	wrapped[i] = 0;
 }
 
+/* (a list's row being drawn: its bar's top and height in the view's pixels; no height outside a row with a bar) */
+static float engine_row_bar[2];
+
 /* a line in this engine's interface font (a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification, boolean one_line)
 {
@@ -1470,8 +1485,39 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	rectangle2d r;
 	wchar_t wrapped[H3FU_TEXT];
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short fitted = NONE;
 
-	if (system_font != NONE)
+	/* (a list's row without Halo 3's font package - MCC's files -: the system font's line is taller than the row's
+	bar, so the rows ran into each other and their words sat off their bars. Of this engine's interface fonts, the
+	tallest whose line fits the bar is used, the shortest if none does, its line in the middle of the bar, as the front
+	end's lists have it: h3_menu.c) */
+	if (engine_row_bar[1] > 0.0f)
+	{
+		long fonts[3], chosen = NONE;
+		short k, line, chosen_line = 0;
+
+		fonts[0] = system_font;
+		fonts[1] = font;
+		fonts[2] = tag_loaded(FONT_GROUP_TAG, "ui\\small_ui");
+		for (k = 0; k < 3; k++)
+		{
+			if (fonts[k] == NONE)
+				continue;
+			line = (short)(font_definition_get(fonts[k])->ascending_height + font_definition_get(fonts[k])->descending_height);
+			if (chosen == NONE || ((float)line <= engine_row_bar[1] * unit ? (float)chosen_line > engine_row_bar[1] * unit || line > chosen_line :
+				line < chosen_line))
+			{
+				chosen = fonts[k];
+				chosen_line = line;
+			}
+		}
+		if (chosen != NONE)
+		{
+			font = chosen;
+			fitted = chosen_line;
+		}
+	}
+	else if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
 		return;
@@ -1483,6 +1529,12 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
+	if (fitted != NONE)
+	{
+		r.y0 = (short)((engine_row_bar[0] + 0.5f * engine_row_bar[1]) * unit - 0.5f * (float)fitted);
+		r.y1 = (short)(r.y0 + 2 * fitted);
+		one_line = TRUE;
+	}
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
 	if (!one_line)
 	{
@@ -1532,8 +1584,9 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *a
 	font = text_font(font_id, text);
 	if (font == NONE)
 	{
+		/* (the engine's justifications: 0 left, 1 right, 2 centred - a centred text was drawn against its right edge) */
 		engine_text_draw(text, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
-			h3fu_top + h3fu_scale * bottom, argb, justification, (flags & FLAG(18)) != 0);
+			h3fu_top + h3fu_scale * bottom, argb, (short)(justification == 1 ? 2 : justification == 2 ? 1 : 0), (flags & FLAG(18)) != 0);
 		return;
 	}
 	for (start = 0; start < n; line++)
