@@ -16838,6 +16838,10 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 }
 
 void cache_file_request_finish(void *completion_flag, int ok);
+/* (platform.h: the memory a read wrote marked written, so that a texture
+decoded from those addresses before is decoded again - the Vita's memory
+watch, vita_memory_watch.c, sees no write but those it is told of) */
+void memory_watch_prepare_write(void *address, unsigned long size);
 
 H3_ALIGN static void *native_worker(void *unused)
 {
@@ -16862,6 +16866,8 @@ H3_ALIGN static void *native_worker(void *unused)
 		ok = native_bitmap_read(job->record, job->start, job->size, job->out);
 		if (job->zeros)
 			memset(job->out + job->size, 0, job->zeros);
+		/* (written: marked, as h3_level_direct_read's copies are) */
+		memory_watch_prepare_write(job->out, job->size + job->zeros);
 		cache_file_request_finish(job->completion, ok);
 		free(job);
 		pthread_mutex_lock(&native_workers.lock);
@@ -35544,6 +35550,16 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 	if (offset + size > zeroed)
 		memset(out + (zeroed - offset), 0, offset + size - zeroed);
 	pthread_mutex_unlock(&direct.lock);
+	/* (the bytes written marked so, after the copies - a texture cache
+	block refilled with another bitmap: the Vita has no page protection to
+	see a write by the program, and its renderer, which keeps a decoded copy
+	of each texture by its address, format and size until the memory watch
+	says those pages were written, drew the bitmap last held there when the
+	new one has the same size and format - another surface's map, another
+	digit on a weapon's counter. The desktop's protection has seen the
+	writes already) */
+	if (size)
+		memory_watch_prepare_write(buffer, size);
 	return ok;
 }
 
