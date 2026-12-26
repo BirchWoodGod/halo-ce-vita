@@ -21,6 +21,9 @@ use (h2_texture_sidecar.h); h2_level.c makes it.
 #include <zlib.h>
 
 void platform_log(const char *format, ...);
+/* (platform.h: the memory a read wrote marked written - the Vita's memory
+watch, vita_memory_watch.c, sees no write but those it is told of) */
+void memory_watch_prepare_write(void *address, unsigned long size);
 /* (xbox_kernel.c's on Linux and the Vita, the guest's under
 halo_windows_api_names.h's name on Windows: stdcall everywhere, as
 xdk_pdb.h has it. Declared cdecl, the i686 build's LTO took every call for
@@ -635,6 +638,14 @@ int h2_texture_sidecar_read(long tag_index, long offset, long size, void *buffer
 		}
 		if (scratch)
 			free(scratch);
+		/* (the bytes written marked so - a texture cache block refilled
+		with another bitmap: the Vita has no page protection to see a write
+		by the program, and its renderer keeps a decoded copy of each texture
+		by its address, format and size until the memory watch says those
+		pages were written; a new bitmap of the old one's size and format
+		would draw the old one's texels) */
+		if (done)
+			memory_watch_prepare_write(buffer, done < n ? done : n);
 		if (getenv("HALO_H2_SIDECAR_DEBUG"))
 			platform_log("h2 textures: read %s %lu of %lu bytes from %lu (asked %ld): %s", entry->name, n, entry->size, skip, size,
 				ok ? "ok" : "FAILED");

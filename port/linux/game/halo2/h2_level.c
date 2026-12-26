@@ -31503,6 +31503,10 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 	return TRUE;
 }
 
+/* (platform.h: the memory a read wrote marked written - the Vita's memory
+watch, vita_memory_watch.c, sees no write but those it is told of) */
+void memory_watch_prepare_write(void *address, unsigned long size);
+
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer)
 {
 	unsigned char *out = buffer;
@@ -31554,6 +31558,15 @@ boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buf
 		}
 	}
 	pthread_mutex_unlock(&direct.lock);
+	/* (the bytes written marked so, after the copies - a texture cache
+	block refilled with another bitmap: the Vita has no page protection to
+	see a write by the program, and its renderer keeps a decoded copy of each
+	texture by its address, format and size until the memory watch says
+	those pages were written; a new bitmap of the old one's size and format
+	would draw the old one's texels. The desktop's protection has seen the
+	writes already) */
+	if (size)
+		memory_watch_prepare_write(buffer, size);
 	return ok;
 }
 
