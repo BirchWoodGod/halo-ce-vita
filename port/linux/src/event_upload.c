@@ -23,6 +23,10 @@ At most MAXIMUM_WAITING batches wait; the oldest goes first.
 
 network.events_folder (empty for none) keeps a copy of each batch as it
 is sent, a file each (<game>-<part>.json), for the operator.
+
+A Halo 2 or Halo 3 host's full results of a game (POST /v1/title_results,
+docs/delta/title-results.md) go the same way, in the same queue, under
+their own name (results-<game>): sent, kept and tried again as a batch is.
 */
 
 #ifdef HALO_GAME_BROWSER
@@ -97,12 +101,6 @@ static void event_url(char *url, int size, char const *path)
 	snprintf(url, (size_t)size, "%.*s%s", (int)length, base, path ? path : "/v1/events");
 }
 
-/* the token goes to an HTTPS server, or one on this machine (a test) */
-static int safe_for_token(const char *url)
-{
-	return http_url_safe_for_secret(url);
-}
-
 static int due(unsigned long when)
 {
 	return (long)(p2p_now() - when) >= 0;
@@ -139,7 +137,8 @@ static void send_one(void)
 	snprintf(headers, sizeof(headers), "Content-Encoding: gzip\r\n");
 	if (token[0])
 	{
-		if (!safe_for_token(url) || strlen(token) > TOKEN_LENGTH)
+		/* (the token goes to an HTTPS server, or one on this machine: a test) */
+		if (!http_url_safe_for_secret(url) || strlen(token) > TOKEN_LENGTH)
 		{
 			platform_log("Delta Stats: network.events_token goes only to an https:// game list: game %s not sent",
 				item.game_id);
