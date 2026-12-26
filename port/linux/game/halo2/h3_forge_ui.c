@@ -257,9 +257,12 @@ static struct
 	unsigned long string_data_size;
 	struct h3fu_weapon weapons[H3FU_MAXIMUM_WEAPONS];
 	long weapon_count;
-} h3fs_sets[2], *h3fs_set = &h3fs_sets[0];
+} h3fs_sets[3], *h3fs_set = &h3fs_sets[0];
 
-/* (the level's; the second mainmenu.map's, for the carnage report) */
+/* (the level's; the second mainmenu.map's, for the carnage report; the
+third the level's read through its cache where the first could not be -
+MCC's maps -, for the weapons' pickup lines alone) */
+#define H3FS_PICKUP_SET (&h3fs_sets[2])
 #define h3fs (*h3fs_set)
 
 static float h3fu_scale, h3fu_left, h3fu_top;
@@ -536,6 +539,84 @@ static void weapon_lines_read(struct h3fu_raw *raw)
 			}
 		}
 	}
+}
+
+/* (h3fs_load) the English strings and the weapons' "picked up" lines of a
+map read through its cache (MCC's maps: the reader above takes the Xbox
+360's alone) - the globals' English table, and of each weapon's item
+messages (string ids from 0xFC in the cache's layout: pick up, swap, dual
+wield, dual swap, picked up at 0x10C, ...; 0x10 later in an ODST map's) the
+first whose English text begins "Picked up ". Without them each Halo 3
+weapon's pickup line was its stand-in's ("Picked up a rocket launcher" for
+the Brute Shot). HALO_H3_MCC_PICKUP_LINES=0: not read, as before */
+static void cache_lines_read(char const *name)
+{
+	struct h3_cache *cache;
+	char why[H3_CACHE_WHY_SIZE];
+	unsigned long id, size = 0;
+	char const *text;
+	long count, i;
+
+	if (getenv("HALO_H3_MCC_PICKUP_LINES") && !atoi(getenv("HALO_H3_MCC_PICKUP_LINES")))
+		return;
+	why[0] = 0;
+	if (!(cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why))))
+	{
+		platform_log("h3 forge ui: %s: %s: no strings", name, why);
+		return;
+	}
+	for (count = 0; count < 65536 && (text = h3_cache_locale_text_at(cache, count, NULL)) != NULL; count++)
+		size += (unsigned long)strlen(text) + 1;
+	if (count > 0 && (h3fs.strings = calloc((size_t)count, sizeof(*h3fs.strings))) != NULL &&
+		(h3fs.string_data = malloc(size + 1)) != NULL)
+	{
+		unsigned long at = 0;
+
+		for (i = 0; i < count && (text = h3_cache_locale_text_at(cache, i, &id)) != NULL; i++)
+		{
+			size_t length = strlen(text) + 1;
+
+			memcpy(h3fs.string_data + at, text, length);
+			h3fs.strings[i].id = id;
+			h3fs.strings[i].offset = at;
+			at += (unsigned long)length;
+		}
+		h3fs.string_data[at] = 0;
+		h3fs.string_data_size = at;
+		h3fs.string_count = i;
+	}
+	else
+	{
+		free(h3fs.strings);
+		h3fs.strings = NULL;
+	}
+	for (i = 0; h3fs.strings && i < h3_cache_tag_count(cache) && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
+	{
+		struct h3_cache_tag t;
+		char const *tag_name, *slash;
+		unsigned long k;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'weap' || !t.address)
+			continue;
+		tag_name = h3_cache_tag_name(cache, i);
+		slash = strrchr(tag_name, '\\');
+		for (k = 0xFC; k <= 0x12C; k += 4)
+		{
+			unsigned long line = h3_cache_read32(cache, t.address + k);
+
+			text = string_raw(NULL, line);
+			if (text && !strncmp(text, "Picked up ", 10))
+			{
+				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
+
+				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : tag_name);
+				w->picked_up = line;
+				break;
+			}
+		}
+	}
+	h3_cache_close(cache);
+	platform_log("h3 forge ui: %s (its cache): %ld English strings, %ld weapons' pickup lines", name, h3fs.string_count, h3fs.weapon_count);
 }
 
 /* (a string with a token this does not fill - <budget-spent/> -: FALSE) */
@@ -1251,8 +1332,26 @@ static void h3fs_load(void)
 	h3fs.tried = TRUE;
 	h3fs.scenario_index = global_scenario_index;
 	h3fs.generation = halo_map_generation;
-	if (!level_map_name(name, sizeof(name)) || !raw_open(&raw, name))
+	if (h3fs_set == &h3fs_sets[0])
+	{
+		free(H3FS_PICKUP_SET->strings);
+		free(H3FS_PICKUP_SET->string_data);
+		memset(H3FS_PICKUP_SET, 0, sizeof(*H3FS_PICKUP_SET));
+	}
+	if (!level_map_name(name, sizeof(name)))
 		return;
+	if (!raw_open(&raw, name))
+	{
+		/* (not an Xbox 360 map - MCC's: the same strings and lines read
+		through the map's cache, which reads either) */
+		if (h3fs_set == &h3fs_sets[0])
+		{
+			h3fs_set = H3FS_PICKUP_SET;
+			cache_lines_read(name);
+			h3fs_set = &h3fs_sets[0];
+		}
+		return;
+	}
 	strings_read(&raw);
 	weapon_lines_read(&raw);
 	raw_close(&raw);
@@ -2041,14 +2140,33 @@ static boolean weapon_line_wide(char const *raw, long count, wchar_t *out, int s
 	return n > 0;
 }
 
+static boolean weapon_line_of(char const *weapon, long count, boolean ammunition, wchar_t *out, int size);
+
 boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
 {
-	char const *line = NULL, *name, *found = NULL;
-	long i;
 
 	if (!weapon || size < 32)
 		return FALSE;
 	h3fs_load();
+	/* (none read from the map itself - MCC's -: those read through its cache) */
+	if (!h3fs.weapon_count && h3fs_set == &h3fs_sets[0] && H3FS_PICKUP_SET->weapon_count)
+	{
+		boolean done;
+
+		h3fs_set = H3FS_PICKUP_SET;
+		done = weapon_line_of(weapon, count, ammunition, out, size);
+		h3fs_set = &h3fs_sets[0];
+		return done;
+	}
+	return weapon_line_of(weapon, count, ammunition, out, size);
+}
+
+/* (h3_forge_ui_weapon_line) the line from h3fs' strings */
+static boolean weapon_line_of(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
+{
+	char const *line = NULL, *name, *found = NULL;
+	long i;
+
 	for (i = 0; i < h3fs.weapon_count && !line; i++)
 	{
 		if (!strcmp(h3fs.weapons[i].name, weapon))
