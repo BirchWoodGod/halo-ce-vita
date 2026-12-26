@@ -76,7 +76,7 @@ void h2_projectile_surface_hit(long projectile_index, real_vector3d const *norma
 void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal);
 int h2_particle_rules(void);   /* (h2_particle_draw.c) */
 boolean h3_level_direct_loaded(void);
-boolean h3_effect_emission_place(short shape, real_euler_angles2d const *angles, real radius, real_vector3d *offset);
+boolean h3_effect_emission_place(short shape, real_euler_angles2d const *angles, real radius, real_vector3d *offset, real_vector3d *direction);
 long h3_effect_gust_count(long const *wave, long count);
 
 /* ---------- globals */
@@ -436,54 +436,70 @@ static boolean h3_effect_emission_logging(
 	return wanted && lines++ < 20000;
 }
 
-/* where a Halo 3 emitter's shape makes a particle, in its marker's space (the emitter's frame as h2_effect_emission's:
-x its direction, y left, z up). Halo 3's emitters name Halo 2's shapes; on a Halo 3 level this engine placed every
-particle as Halo CE's are - any way out from the emitter by its radius, a ball -, so a disc of blowing paper over a
-street came out as a ball about its middle, half of it under the ground. A disc: across the direction, at the
-particle's own radius from the middle (a radius read between two ends fills the disc). The particle's way stays as it
-was made (within the emitter's angle about its direction).
-STAND-INS, until measured against the original: a tube (a ring across the direction) and a line (along y) are placed
-by their shapes only with HALO_H3_FX_SHAPES=2 - a tube is most of Halo 3's emitters with a radius, and how its
-particles lean out is not known; whether a disc's particles fly straight out from its middle as Halo 2's do (ours
-keep their way: the paper has no speed of its own). HALO_H3_FX_SHAPES=0: every shape a ball, as before.
-FALSE: placed as before */
+/* where a Halo 3 emitter's shape makes a particle and which way it flies, in its marker's space (the emitter's frame
+as h2_effect_emission's: x its direction, y left, z up). Halo 3's emitters name Halo 2's shapes; on a Halo 3 level this
+engine placed every particle as Halo CE's are - any way out from the emitter by its radius, a ball. By shape:
+- a disc: across the direction at the particle's own radius from the middle (a radius read between two ends fills the
+  disc), flying straight out from the middle in the disc's plane (a rocket's ring of fiery smoke spreads over the
+  ground; HALO_H3_FX_DISC_OUT=0: along the emitter's direction, as before);
+- a tube: on the ring across the direction at the particle's radius, leaning out from the middle by the angle its way
+  was drawn at within the emitter's angle (a hollow cone, as Halo 2's tube; the way's angle from the direction kept);
+- a line: along y, anywhere within its radius each side; its way as drawn.
+direction: in, the way drawn within the emitter's angle about its direction; out, the shape's.
+HALO_H3_FX_SHAPES=0: every shape a ball, as before; 1: discs alone. FALSE: placed as before */
 boolean h3_effect_emission_place(
 	short shape,
 	real_euler_angles2d const *angles,
 	real radius,
-	real_vector3d *offset)
+	real_vector3d *offset,
+	real_vector3d *direction)
 {
-	static int wanted = -1;
+	static int wanted = -1, outward = -1;
 	unsigned long *seed = get_global_local_random_seed_address();
-	real_vector3d place, forward, left, up;
-	real around;
+	real_vector3d place, way, forward, left, up;
+	real around, along, across;
 
 	if (wanted < 0)
 	{
 		char const *v = getenv("HALO_H3_FX_SHAPES");
+		char const *o = getenv("HALO_H3_FX_DISC_OUT");
 
-		wanted = v && *v ? atoi(v) : 1;
+		wanted = v && *v ? atoi(v) : 2;
+		outward = o && *o ? atoi(o) : 1;
 	}
 	if (wanted <= 0 || !h3_level_direct_loaded())
 		return FALSE;
 	if (shape != H2_EMISSION_SHAPE_DISC && !(wanted >= 2 && (shape == H2_EMISSION_SHAPE_TUBE || shape == H2_EMISSION_SHAPE_LINE)))
 		return FALSE;
+	set_real_vector3d(&forward, cosine(angles->yaw) * cosine(angles->pitch), sine(angles->yaw) * cosine(angles->pitch), sine(angles->pitch));
+	set_real_vector3d(&left, -sine(angles->yaw), cosine(angles->yaw), 0.0f);
+	cross_product3d(&forward, &left, &up);
+	/* (the way as drawn, in the emitter's frame) */
+	set_real_vector3d(&way, dot_product3d(direction, &forward), dot_product3d(direction, &left), dot_product3d(direction, &up));
 	if (shape == H2_EMISSION_SHAPE_LINE)
 		set_real_vector3d(&place, 0.0f, real_seed_random_range(seed, -radius, radius), 0.0f);
 	else
 	{
 		around = real_seed_random_range(seed, 0.0f, 2.0f * _pi);
 		set_real_vector3d(&place, 0.0f, sine(around) * radius, cosine(around) * radius);
+		if (shape == H2_EMISSION_SHAPE_DISC && outward)
+			set_real_vector3d(&way, 0.0f, sine(around), cosine(around));
+		else if (shape == H2_EMISSION_SHAPE_TUBE)
+		{
+			along = way.i > 1.0f ? 1.0f : way.i < -1.0f ? -1.0f : way.i;
+			across = square_root(1.0f - along * along);
+			set_real_vector3d(&way, along, sine(around) * across, cosine(around) * across);
+		}
 	}
-	set_real_vector3d(&forward, cosine(angles->yaw) * cosine(angles->pitch), sine(angles->yaw) * cosine(angles->pitch), sine(angles->pitch));
-	set_real_vector3d(&left, -sine(angles->yaw), cosine(angles->yaw), 0.0f);
-	cross_product3d(&forward, &left, &up);
 	offset->i = forward.i * place.i + left.i * place.j + up.i * place.k;
 	offset->j = forward.j * place.i + left.j * place.j + up.j * place.k;
 	offset->k = forward.k * place.i + left.k * place.j + up.k * place.k;
+	direction->i = forward.i * way.i + left.i * way.j + up.i * way.k;
+	direction->j = forward.j * way.i + left.j * way.j + up.j * way.k;
+	direction->k = forward.k * way.i + left.k * way.j + up.k * way.k;
 	if (h3_effect_emission_logging())
-		platform_log("h3 effects: placed: tick %ld shape %d radius %.3f at %.3f %.3f %.3f of its emitter (along, left, up %.3f %.3f %.3f)",
-			(long)game_time_get(), (int)shape, radius, offset->i, offset->j, offset->k, place.i, place.j, place.k);
+		platform_log("h3 effects: placed: tick %ld shape %d radius %.3f at %.3f %.3f %.3f of its emitter (along, left, up %.3f %.3f %.3f) way %.3f %.3f %.3f",
+			(long)game_time_get(), (int)shape, radius, offset->i, offset->j, offset->k, place.i, place.j, place.k, way.i, way.j, way.k);
 	return TRUE;
 }
 
