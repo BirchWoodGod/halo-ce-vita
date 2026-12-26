@@ -110,6 +110,10 @@ reaction, a few up to half as long again, none much sooner), and the
 skill's `notice_seconds` more the further outside its view the target
 was; else the reaction as it is */
 long h2_bots_reaction_ticks(real reaction_seconds, real notice_seconds, real bearing, real chance);
+/* on a Halo 2 level, whether the game's ball (or a flag) lies loose, held
+by no one, within `across` of `point` and `height` above or below it;
+*ball (if given) where */
+boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, real_point3d *ball);
 /* a map loaded: nothing seen yet */
 void h2_bots_new_map(void);
 /* the collision flags of a bot's sight test: on a Halo 2 level, `flags`

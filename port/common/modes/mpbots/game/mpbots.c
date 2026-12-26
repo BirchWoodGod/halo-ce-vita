@@ -318,6 +318,11 @@ unsigned long long platform_microseconds(void);
 #ifdef HALO_HALO2
 #include "../../../../linux/game/halo2/h3_ai.h"
 #include "../../../../linux/game/halo2/h2_bots.h"
+/* (Oddball on a Halo 2 level: how near a fighting bot a loose ball is walked
+onto) */
+#define MPBOTS_FIGHT_BALL_REACH 4.0f
+/* (... and how near it the bot is about to touch it) */
+#define MPBOTS_BALL_TAKE_REACH 1.0f
 boolean halo3_mode_active(void);
 boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
 	long *way_surface_index, long *way_hop_index);
@@ -1393,6 +1398,10 @@ static struct
 		long h2_hill_kept;
 		/* ... Juggernaut: ticks a shot or a blow was held for a player in its way */
 		long h2_shots_held;
+		/* ... ticks a fighting bot walked onto a loose ball, and held its fire
+		at one (Oddball) */
+		long h2_ball_steps;
+		long h2_ball_holds;
 #endif
 		/* port: seconds of aim at the head, and at the feet */
 		long aim_spots[3];
@@ -6582,6 +6591,16 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			metre across, and a bot a metre from its middle held nothing) */
 			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king ||
 				(bot->held_objective && mpbots_assault_game());
+#ifdef HALO_HALO2
+			/* (a Halo 2 level's ball lying loose is taken by touch, closer
+			than a bot stops short of its goal: on Lockout bots stood 0.9
+			units from one for ten seconds. Walked onto, as a hill is) */
+			if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
+				h2_bots_loose_ball(&goals[nearest], 1.5f, 1.5f, NULL))
+			{
+				bot->goal_exact = TRUE;
+			}
+#endif
 			return;
 		}
 	}
@@ -7519,6 +7538,31 @@ if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 			(real)cos(to_target) * forward + (real)cos(to_target + MPBOTS_PI * 0.5f) * side);
 		tick->moving = TRUE;
 		tick->throttle_scale = 1.0f;
+#ifdef HALO_HALO2
+		/* (Oddball on a Halo 2 level: a loose ball a few steps away on its
+		floor is walked onto in the fight, as a player takes it; bots
+		strafed beside one for seconds while they fought over it. The
+		ball's tag must be readied, and the game gives no such weapon to a
+		player holding a trigger: at the ball, the triggers let go) */
+		{
+			real_point3d ball;
+
+			if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
+				h2_bots_loose_ball(&tick->position, MPBOTS_FIGHT_BALL_REACH, 1.2f, &ball))
+			{
+				if (!h2_bots_walk_blocked(tick->player->unit_index, &tick->position, &ball))
+				{
+					tick->move_direction = (real)atan2(ball.y - tick->position.y, ball.x - tick->position.x);
+					mpbots_globals.play.h2_ball_steps++;
+				}
+				if (mpbots_distance2d(&ball, &tick->position) < MPBOTS_BALL_TAKE_REACH)
+				{
+					tick->flags &= ~(FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit));
+					mpbots_globals.play.h2_ball_holds++;
+				}
+			}
+		}
+#endif
 	}
 	if (mpbots_random_real(bot) < skill->jump_chance * (now - bot->hurt_tick < 10 ? 3.0f : 1.0f) / TICKS_PER_SECOND)
 		tick->flags |= FLAG(_unit_control_jump_bit);
@@ -10256,6 +10300,9 @@ static void mpbots_report(void)
 		platform_log("mpbots: hill at tick %ld: kept within the hill %ld ticks", now, mpbots_globals.play.h2_hill_kept);
 	if (mpbots_globals.play.h2_shots_held)
 		platform_log("mpbots: allies at tick %ld: shots and blows held for an ally %ld ticks", now, mpbots_globals.play.h2_shots_held);
+	if (mpbots_globals.play.h2_ball_steps)
+		platform_log("mpbots: oddball at tick %ld: a loose ball walked onto in a fight %ld ticks, fire held at one %ld ticks", now,
+			mpbots_globals.play.h2_ball_steps, mpbots_globals.play.h2_ball_holds);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
 		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],

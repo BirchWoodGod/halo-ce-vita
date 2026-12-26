@@ -57,6 +57,13 @@ were written for Halo CE's levels; on these:
   h2_bots_reaction_ticks draws a bot's reaction at each first sight and
   adds the skill's time to notice a target outside its view;
   h2_bots_target_seen judges the motion over the last few sights.
+- Oddball: the ball is taken by touch, and its tag must be readied, so the
+  game gives it to no player holding a trigger. A bot stopped short of a
+  loose ball as of any goal, and in a fight it only strafed and fired, so
+  bots stood or fought a step from a ball lying loose for seconds.
+  h2_bots_loose_ball finds a loose ball near a place: the bot walks onto
+  one that is its goal, in a fight onto one a few steps away, and lets go
+  of its triggers at it.
 - Sight: the sight test's line passes through two-sided surfaces, which in
   Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
   and the thin panels of its walkways, and a shot stops at them: now and then
@@ -82,6 +89,7 @@ Every function here answers for a Halo 2 level alone (h2_rules_level).
 #include "tag_files/tag_groups.h"
 
 #include "items/projectiles.h"
+#include "items/weapons.h"
 #include "items/projectile_definitions.h"
 
 #include "h2_bots.h"
@@ -646,6 +654,32 @@ boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, bo
 	motion->j = velocity.j - target->object.translational_velocity.j;
 	motion->k = velocity.k - target->object.translational_velocity.k;
 	return TRUE;
+}
+
+/* ---------- the game's own objects */
+
+boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, real_point3d *ball)
+{
+	struct object_iterator iterator;
+	struct object_datum *weapon;
+
+	if (!h2_rules_level())
+		return FALSE;
+	object_iterator_new(&iterator, _object_mask_weapon, 0);
+	while ((weapon = object_iterator_next(&iterator)) != NULL)
+	{
+		real dx = weapon->object.position.x - point->x, dy = weapon->object.position.y - point->y,
+			dz = weapon->object.position.z - point->z;
+
+		if (weapon->object.parent_object_index == NONE && weapon_is_flag(iterator.index) &&
+			dx * dx + dy * dy < across * across && (real)fabs(dz) < height)
+		{
+			if (ball)
+				*ball = weapon->object.position;
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* ---------- sight */
