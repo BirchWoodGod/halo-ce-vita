@@ -3684,6 +3684,65 @@ static int input_blocked(void)
 	return blocked;
 }
 
+#ifdef HALO_GUIDE
+/* one person here, in the menus (pc_menu_split_players false): every
+gamepad is theirs for the Delta Guide too, as every one drives the menus
+(widget_takes_any_controller). Before, only port 0's opened it or moved in
+it there, and a second controller (a PS5 controller beside the Steam
+Deck's own, Steam Input's pad listed after a real one) did nothing, #1241.
+Set at port 0's reading; the other pads' Back and Start that the Guide's
+asks took (a hold of Back, Back and Start held together) are kept from
+their own ports (guide_others_taken), and while the Guide is open, or a
+pad still holds what it pressed there, their ports read at rest */
+static BOOL guide_every_pad;
+static WORD guide_others_taken;
+static BOOL guide_port_rests[PORT_COUNT];
+#endif
+
+#if defined(__linux__) && !defined(HALO_ANDROID) && !defined(HALO_ANDROID32)
+/* under gamescope (the Steam Deck's Game Mode), while the game's window
+doesn't have the focus - Steam's menu or its Quick Access menu over the
+game, which take it -, the controllers read at rest, and once it is back,
+each until it is let go: with Steam Input off the game reads the Deck's
+controls itself, and Steam's menus got the presses meant for them too,
+#1819. The desktop's own window manager keeps the background presses as
+before. The log says when it starts and ends */
+static BOOL gamepads_held_by_steam(SDL_Gamepad *gamepads[], int count)
+{
+	static int gamescope = -1;
+	static BOOL resting, logged;
+	BOOL unfocused;
+	int index;
+
+	if (gamescope < 0)
+	{
+		const char *display = getenv("GAMESCOPE_WAYLAND_DISPLAY");
+
+		gamescope = display && display[0] ? 1 : 0;
+	}
+	if (!gamescope)
+		return FALSE;
+	unfocused = platform_window_unfocused();
+	if (unfocused)
+		resting = TRUE;
+	else if (resting)
+	{
+		resting = FALSE;
+		for (index = 0; index < count; index++)
+			resting = resting || (gamepads[index] && !gamepad_idle(gamepads[index]));
+	}
+	if (resting != logged)
+	{
+		logged = resting;
+		platform_log("input: %s", resting ? "the window lost the focus under gamescope (Steam's menu): the "
+			"controllers are held at rest" : "the controllers are the game's again");
+	}
+	return resting;
+}
+#else
+#define gamepads_held_by_steam(gamepads, count) FALSE
+#endif
+
 DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 {
 	int port = controller_port(device);
@@ -3802,16 +3861,31 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 #ifdef HALO_GUIDE
 		{
 			/* (the first player's own gamepads: port 0's, and those sharing
-			its player) */
+			its player; in the menus with one person here, every one:
+			guide_every_pad) */
 			SDL_Gamepad *own[PORT_COUNT];
 			int own_count = 0, other;
+			WORD others = 0;
 
+			guide_every_pad = input.menus && !pc_menu_split_players();
 			if (port_gamepad(gamepads, count, 0))
 				own[own_count++] = port_gamepad(gamepads, count, 0);
 			for (other = 1; other < PORT_COUNT; other++)
 			{
-				if (port_gamepad_shared[other] && port_gamepad(gamepads, count, other))
-					own[own_count++] = port_gamepad(gamepads, count, other);
+				SDL_Gamepad *gamepad = port_gamepad(gamepads, count, other);
+
+				if (!gamepad || !(port_gamepad_shared[other] || guide_every_pad))
+					continue;
+				own[own_count++] = gamepad;
+				/* (its Back and Start, read as they are: its taps stay its
+				port's own reading's) */
+				if (!port_gamepad_shared[other])
+				{
+					if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_BACK))
+						others |= XINPUT_GAMEPAD_BACK;
+					if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_START))
+						others |= XINPUT_GAMEPAD_START;
+				}
 			}
 #ifdef HALO_CAPTURE
 			/* (first: a capture's Back is not DELTA's hold, nor, cleared from
@@ -3819,7 +3893,40 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			hold while capture_combination is set) */
 			capture_asks(&input, own, own_count, &state->Gamepad);
 #endif
-			guide_asks(&input, own, own_count, &state->Gamepad);
+			if (others)
+			{
+				/* (the asks over port 0's buttons and the others' Back and
+				Start; port 0 keeps its own as the asks left them, and the
+				others' that the asks took stay off their ports) */
+				XINPUT_GAMEPAD asked = state->Gamepad;
+				WORD mine = state->Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START);
+
+				asked.wButtons |= others;
+				guide_asks(&input, own, own_count, &asked);
+				state->Gamepad.wButtons = (WORD)((state->Gamepad.wButtons & ~(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) |
+					(asked.wButtons & mine));
+				guide_others_taken = (WORD)(others & ~asked.wButtons);
+			}
+			else
+			{
+				guide_asks(&input, own, own_count, &state->Gamepad);
+				guide_others_taken = 0;
+			}
+			/* (the Guide open: the other pads move in it too, and their
+			ports rest until each is let go) */
+			if (guide_capture && guide_every_pad)
+			{
+				for (other = 1; other < PORT_COUNT; other++)
+				{
+					SDL_Gamepad *gamepad = port_gamepad(gamepads, count, other);
+
+					if (gamepad && !port_gamepad_shared[other])
+					{
+						sdl_gamepad_state(gamepad, &state->Gamepad);
+						guide_port_rests[other] = TRUE;
+					}
+				}
+			}
 		}
 		guide_take(&state->Gamepad);
 #endif
@@ -3837,6 +3944,19 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		gamepad_state_port = port;
 #endif
 		sdl_gamepad_state(port_gamepad(gamepads, count, port), &state->Gamepad);
+#ifdef HALO_GUIDE
+		/* (guide_every_pad: what the Guide's asks took, and the pad at rest
+		while the Guide is open and until it is let go after) */
+		if (guide_every_pad)
+			state->Gamepad.wButtons &= (WORD)~guide_others_taken;
+		if (guide_port_rests[port])
+		{
+			if (!guide_capture && gamepad_idle(port_gamepad(gamepads, count, port)))
+				guide_port_rests[port] = FALSE;
+			else
+				memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+		}
+#endif
 	}
 #ifdef HALO_HALO2
 	/* (tests: HALO_TEST_PROMPT_PAD=<port>, that port's controller used, at every reading of any port) */
@@ -3855,6 +3975,16 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	}
 #endif
 
+	/* (Steam's menus over the game under gamescope: gamepads_held_by_steam,
+	read once a frame, at port 0's) */
+	{
+		static BOOL held;
+
+		if (port == 0)
+			held = gamepads_held_by_steam(gamepads, count);
+		if (held)
+			memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+	}
 	if (memcmp(&state->Gamepad, &controllers[port].previous, sizeof(state->Gamepad)))
 	{
 		controllers[port].packet_number++;
