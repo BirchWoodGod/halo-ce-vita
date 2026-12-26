@@ -42,6 +42,8 @@ mode; the builds without it - Android - stay in the mode they started in) */
 #endif
 #ifdef HALO_HALO2
 #include "math/real_math.h"
+#include "tag_files/tag_files.h"
+#include "cache/cache_files.h"
 #include "game/players.h"
 #include "objects/objects.h"
 #include "interface/attract_mode.h"
@@ -1003,6 +1005,26 @@ void halo2_mode_map_loaded(
 #ifdef HALO_HALO2
 	halo_map_generation++;
 	halo_scenario_generation++;
+	/* (tests, HALO_MADE_TAGS_LOG=1: a Halo 2 or Halo 3 level's tags as made
+	and loaded, by number - their group and name -, for two machines' tags
+	to be compared: a network game needs the same numbers on each) */
+	if ((halo2_mode_active() || halo3_mode_active()) && getenv("HALO_MADE_TAGS_LOG") && atoi(getenv("HALO_MADE_TAGS_LOG")))
+	{
+		struct tag_iterator iterator;
+		long tag, count = 0;
+
+		tag_iterator_new(&iterator, NONE);
+		while ((tag = tag_iterator_next(&iterator)) != NONE)
+		{
+			unsigned long group = tag_get_group_tag(tag);
+			char const *name = tag_get_name(tag);
+
+			platform_log("made tag %ld %c%c%c%c %s", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(tag), (int)(group >> 24 & 0xFF),
+				(int)(group >> 16 & 0xFF), (int)(group >> 8 & 0xFF), (int)(group & 0xFF), name ? name : "");
+			count++;
+		}
+		platform_log("made tags: %ld", count);
+	}
 #endif
 }
 
