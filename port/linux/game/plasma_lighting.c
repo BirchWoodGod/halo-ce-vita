@@ -43,9 +43,11 @@ static unsigned int	plasma_model_mask;
 
 /* port: how much of a Light effects light reaches a biped (a player, an AI):
    the game's own lighting keeps them as readable as it made them. A light
-   is copied for the bipeds, at UNIT_LIGHT_SCALE of its color and no further
-   than its own radius was before the Light effects. Nor does one reach a
-   biped through the level's walls (plasma_lighting_unit_light). */
+   is copied for the bipeds no further than its own radius was before the
+   Light effects: a light the game has (a plasma bolt's, a rocket's) at its
+   own color, as the Xbox lit them by it, and a glow the Light effects add
+   (a muzzle flash, an emitter) at UNIT_LIGHT_SCALE of its color. Nor does
+   one reach a biped through the level's walls (plasma_lighting_unit_light). */
 #define UNIT_LIGHT_SCALE 0.35f
 enum { UNIT_LIGHTS = 32 };
 static struct
@@ -56,6 +58,7 @@ static int unit_light_count;
 
 static float plasma_lighting_radius_scale(long rasterizer_index);
 static void unit_light_submit(long rasterizer_index);
+static int plasma_lighting_game_light(long rasterizer_index);
 
 void plasma_model_lighting_reset(void)
 {
@@ -313,8 +316,19 @@ static float plasma_lighting_radius_scale(long rasterizer_index)
 	return 1.0f;
 }
 
-/* a Light effects light's copy for the bipeds (UNIT_LIGHT_SCALE), submitted
-   beside it */
+/* whether a rasterizer light is one of the game's own the Light effects
+   took for the frame (plasma_lighting_prepare), not a glow they added */
+static int plasma_lighting_game_light(long rasterizer_index)
+{
+	int index;
+	for (index = 0; index < plasma_lighting_count; index++)
+		if (plasma_lighting_attachments[index].rasterizer_index == rasterizer_index)
+			return TRUE;
+	return FALSE;
+}
+
+/* a Light effects light's copy for the bipeds (UNIT_LIGHT_SCALE for a glow
+   they added), submitted beside it */
 static void unit_light_submit(long rasterizer_index)
 {
 	struct rasterizer_light_submit_parameters copy;
@@ -322,9 +336,14 @@ static void unit_light_submit(long rasterizer_index)
 		unit_light_count >= UNIT_LIGHTS || !plasma_lighting_selected(rasterizer_index))
 		return;
 	copy = rasterizer_lights.lights[rasterizer_index];
-	copy.color.red *= UNIT_LIGHT_SCALE;
-	copy.color.green *= UNIT_LIGHT_SCALE;
-	copy.color.blue *= UNIT_LIGHT_SCALE;
+	/* (the game's own light at its own color: a biped by a plasma bolt was
+	lit as on the Xbox, not at a third of it) */
+	if (!plasma_lighting_game_light(rasterizer_index))
+	{
+		copy.color.red *= UNIT_LIGHT_SCALE;
+		copy.color.green *= UNIT_LIGHT_SCALE;
+		copy.color.blue *= UNIT_LIGHT_SCALE;
+	}
 	copy.radius /= plasma_lighting_radius_scale(rasterizer_index);
 	unit_lights[unit_light_count].rasterizer_index = rasterizer_index;
 	unit_lights[unit_light_count].copy_index = rasterizer_light_submit(&copy);
