@@ -1605,6 +1605,17 @@ static void network_test_log_items(
 				equipment->item_collection.index != NONE ? tag_get_name(equipment->item_collection.index) : "none");
 		}
 	}
+#ifdef HALO_HALO2
+	/* (the level's tags by number, once a game, HALO_MADE_TAGS_LOG=1:
+	where a joining machine's make differs from the host's) */
+	{
+		static long tags_logged_time = NONE;
+
+		if (tags_logged_time == NONE || time < tags_logged_time)
+			halo2_mode_made_tags_log();
+		tags_logged_time = time;
+	}
+#endif
 	object_iterator_new(&iterator, _object_mask_weapon | _object_mask_equipment | _object_mask_vehicle, 0);
 	while (object_iterator_next(&iterator))
 	{
