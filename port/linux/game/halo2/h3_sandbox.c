@@ -785,6 +785,8 @@ void h3_sandbox_bind(struct made_bind *bind)
 	MADE_BIND_PLAIN(bind, h2_particle_styles_written);
 	MADE_BIND_PLAIN(bind, h2fx_light_first);
 	MADE_BIND_PLAIN(bind, h2fx_decal_first);
+	MADE_BIND_PLAIN(bind, h2fx_write_instances);
+	MADE_BIND_PLAIN(bind, h2fx_write_tag_count);
 	/* (the sandbox's writes' tags' names: count + 1 of them) */
 	{
 		long *count;
