@@ -172,6 +172,10 @@ static int local_platform(void)
 	return _delta_platform_xbox360;
 #elif defined(HALO_WIIU_CONSOLE)
 	return _delta_platform_wiiu;
+#elif defined(HALO_STEAM_DECK)
+	/* (the Steam Deck's own build, configure.py --steam-deck: SteamOS, 5,
+	the number for the platform with a build of its own, in either mode) */
+	return _delta_platform_steam_deck;
 #elif defined(_WIN32)
 	/* (the Windows build under Proton on the Deck: Steam sets SteamDeck=1
 	there too) */
