@@ -49,6 +49,14 @@ were written for Halo CE's levels; on these:
   damage than the game's. h2_bots_skill gives each skill its reaction, aim
   and memory here, and h2_bots_target_seen the target as the bot saw it a
   moment ago, which is what it aims by.
+- Reactions: a bot fired the same time after first seeing a target every
+  time, and as soon at one behind it as at one before it; and it judged a
+  strafing target's motion by a single sight, so a turn of the strafe was
+  seen the moment it showed. People's reactions spread, longer now and
+  then, and a player behind must first be noticed and turned to.
+  h2_bots_reaction_ticks draws a bot's reaction at each first sight and
+  adds the skill's time to notice a target outside its view;
+  h2_bots_target_seen judges the motion over the last few sights.
 - Sight: the sight test's line passes through two-sided surfaces, which in
   Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
   and the thin panels of its walkways, and a shot stops at them: now and then
@@ -477,12 +485,21 @@ strafe four ticks in five and hit with 56% of an SMG's rounds; with these,
 one tick in three and 39%, with as many kills. */
 static struct h2_bots_skill const h2_bots_skills[4] =
 {
-	/* reaction s, aim error deg, settle s, tremble x, turn deg/tick, fire cone, lead, head chance, sight delay, memory */
-	{ 0.90f, 13.0f, 1.6f, 1.2f, 7.0f, 2.6f, 0.4f, 0.15f, 9, 15 },
-	{ 0.65f, 10.0f, 1.3f, 1.0f, 8.5f, 2.0f, 0.5f, 0.30f, 7, 20 },
-	{ 0.45f, 7.5f, 1.0f, 0.8f, 10.0f, 1.6f, 0.7f, 0.45f, 6, 30 },
-	{ 0.30f, 5.0f, 0.8f, 0.6f, 12.0f, 1.2f, 0.9f, 0.65f, 4, 45 },
+	/* reaction s, aim error deg, settle s, tremble x, turn deg/tick, fire cone, lead, head chance, sight delay, memory,
+	notice s, motion ticks */
+	{ 0.90f, 13.0f, 1.6f, 1.2f, 7.0f, 2.6f, 0.4f, 0.15f, 9, 15, 0.60f, 12 },
+	{ 0.65f, 10.0f, 1.3f, 1.0f, 8.5f, 2.0f, 0.5f, 0.30f, 7, 20, 0.50f, 10 },
+	{ 0.45f, 7.5f, 1.0f, 0.8f, 10.0f, 1.6f, 0.7f, 0.45f, 6, 30, 0.40f, 8 },
+	{ 0.30f, 5.0f, 0.8f, 0.6f, 12.0f, 1.2f, 0.9f, 0.65f, 4, 45, 0.30f, 6 },
 };
+
+/* a reaction's spread: the least share of the skill's reaction it takes and
+how much more at most (the draw squared: half of them within a fifth more
+than the least); and half the view across, within which a target is
+noticed at once */
+#define H2_BOTS_REACTION_LEAST 0.8f
+#define H2_BOTS_REACTION_SPREAD 0.8f
+#define H2_BOTS_VIEW_HALF (40.0f * H2_BOTS_PI / 180.0f)
 
 /* the sights of its target a bot keeps: one a tick, this many ticks back */
 #define H2_BOTS_SIGHTS 32
@@ -530,13 +547,29 @@ void h2_bots_new_map(void)
 		h2_bots_track_clear(&h2_bots_tracks[k]);
 }
 
+long h2_bots_reaction_ticks(real reaction_seconds, real notice_seconds, real bearing, real chance)
+{
+	real seconds = reaction_seconds;
+
+	if (h2_rules_level())
+	{
+		chance = chance < 0.0f ? 0.0f : chance > 1.0f ? 1.0f : chance;
+		seconds *= H2_BOTS_REACTION_LEAST + H2_BOTS_REACTION_SPREAD * chance * chance;
+		bearing = (real)fabs(bearing);
+		if (bearing > H2_BOTS_VIEW_HALF && notice_seconds > 0.0f)
+			seconds += notice_seconds * (MIN(bearing, H2_BOTS_PI) - H2_BOTS_VIEW_HALF) / (H2_BOTS_PI - H2_BOTS_VIEW_HALF);
+	}
+	return (long)(seconds * TICKS_PER_SECOND + 0.5f);
+}
+
 boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, boolean in_sight, long delay_ticks,
-	real_vector3d *place, real_vector3d *motion)
+	long motion_ticks, real_vector3d *place, real_vector3d *motion)
 {
 	struct h2_bots_track *track;
 	struct h2_bots_sight const *sight = NULL;
 	struct object_datum *target;
-	long k, age;
+	real_vector3d velocity;
+	long k, age, count;
 
 	if (!h2_rules_level() || bot_index < 0 || bot_index >= H2_BOTS_TRACKS || delay_ticks <= 0 || target_unit_index == NONE)
 		return FALSE;
@@ -580,18 +613,38 @@ boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, bo
 	}
 	if (!sight)
 		return FALSE;
+	/* (its motion as judged then: the mean of the sights of the last few
+	ticks up to that one, so a turn is seen over those ticks, not at once) */
+	velocity = sight->velocity;
+	count = 1;
+	if (motion_ticks > H2_BOTS_SIGHTS / 2)
+		motion_ticks = H2_BOTS_SIGHTS / 2;
+	for (k = 0; k < H2_BOTS_SIGHTS && motion_ticks > 1; k++)
+	{
+		struct h2_bots_sight const *other = &track->sights[k];
+
+		if (other == sight || other->tick == NONE || other->tick >= sight->tick || sight->tick - other->tick >= motion_ticks)
+			continue;
+		velocity.i += other->velocity.i;
+		velocity.j += other->velocity.j;
+		velocity.k += other->velocity.k;
+		count++;
+	}
+	velocity.i /= (real)count;
+	velocity.j /= (real)count;
+	velocity.k /= (real)count;
 	/* (as it moved then, for as long as the delay: in sight that is where it
 	is now unless it turned; out of sight it is where the bot last thought
 	it was going) */
 	age = now - sight->tick;
 	if (age > delay_ticks)
 		age = delay_ticks;
-	place->i = sight->point.x + sight->velocity.i * (real)age - target->object.bounding_sphere_center.x;
-	place->j = sight->point.y + sight->velocity.j * (real)age - target->object.bounding_sphere_center.y;
-	place->k = sight->point.z + sight->velocity.k * (real)age - target->object.bounding_sphere_center.z;
-	motion->i = sight->velocity.i - target->object.translational_velocity.i;
-	motion->j = sight->velocity.j - target->object.translational_velocity.j;
-	motion->k = sight->velocity.k - target->object.translational_velocity.k;
+	place->i = sight->point.x + velocity.i * (real)age - target->object.bounding_sphere_center.x;
+	place->j = sight->point.y + velocity.j * (real)age - target->object.bounding_sphere_center.y;
+	place->k = sight->point.z + velocity.k * (real)age - target->object.bounding_sphere_center.z;
+	motion->i = velocity.i - target->object.translational_velocity.i;
+	motion->j = velocity.j - target->object.translational_velocity.j;
+	motion->k = velocity.k - target->object.translational_velocity.k;
 	return TRUE;
 }
 

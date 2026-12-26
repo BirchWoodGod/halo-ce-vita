@@ -620,6 +620,10 @@ struct mpbots_skill_definition
 	sight make a target a new one, turned to and reacted to again */
 	short h2_sight_delay_ticks;
 	short h2_memory_ticks;
+	/* ... how long it takes to notice a target behind it, on top of its
+	reaction, and how many ticks of a target's motion it judges it by */
+	real h2_notice_seconds;
+	short h2_motion_ticks;
 #endif
 };
 
@@ -785,6 +789,8 @@ static void mpbots_skills_build(void)
 				definition->vitality = MIN(definition->vitality, 1.0f);
 				definition->h2_sight_delay_ticks = h2.sight_delay_ticks;
 				definition->h2_memory_ticks = h2.memory_ticks;
+				definition->h2_notice_seconds = h2.notice_seconds;
+				definition->h2_motion_ticks = h2.motion_ticks;
 			}
 		}
 #endif
@@ -987,6 +993,9 @@ struct mpbots_bot
 	real h2_led_direction;
 	/* ... King: the tick it last held the hill (mpbots_king_stays) */
 	long h2_hill_tick;
+	/* ... the ticks from its target's first sight to its first shot, drawn
+	at that sight (h2_bots_reaction_ticks; 0 none) */
+	long h2_reaction_ticks;
 	/* ... a jump or drop it took as a shortcut (mpbots_jump_shortcut; the
 	hop's index and one, 0 for none), the walk it had to that goal before,
 	and the hops whose landing left it no nearer, not taken again a while */
@@ -7156,6 +7165,18 @@ static void mpbots_bot_look(struct mpbots_bot *bot, struct mpbots_tick *tick)
 
 				bot->target_first_seen_tick = tick->now;
 #ifdef HALO_HALO2
+				/* (a Halo 2 level: a reaction of its own each time, longer for a
+				target outside its view, h2_bots.c) */
+				bot->h2_reaction_ticks = 0;
+				if (tick->skill->h2_memory_ticks > 0)
+				{
+					real_point3d const *eye = mpbots_tick_eye(tick);
+					real bearing = mpbots_angle_difference((real)atan2(target_object->object.position.y - eye->y,
+						target_object->object.position.x - eye->x), bot->yaw);
+
+					bot->h2_reaction_ticks = h2_bots_reaction_ticks(tick->skill->reaction_seconds, tick->skill->h2_notice_seconds,
+						bearing, mpbots_random_real(bot));
+				}
 				/* (the one it was fighting, back in sight: half the reaction) */
 				if (tick->skill->h2_memory_ticks > 0 && target == bot->target_player_index)
 					bot->target_first_seen_tick -= (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND) / 2;
@@ -7261,6 +7282,17 @@ static void mpbots_aim_spot(struct mpbots_bot *bot, struct mpbots_tick *tick, lo
 	}
 }
 
+/* the ticks from a target's first sight to a bot's first shot: its skill's
+reaction (a Halo 2 level: its own, drawn at that sight) */
+static long mpbots_reaction_ticks(struct mpbots_bot const *bot, struct mpbots_skill_definition const *skill)
+{
+#ifdef HALO_HALO2
+	if (skill->h2_memory_ticks > 0 && bot->h2_reaction_ticks > 0)
+		return bot->h2_reaction_ticks;
+#endif
+	return (long)(skill->reaction_seconds * TICKS_PER_SECOND);
+}
+
 /* fighting the target seen in the last half second: aim (turning at its
 speed, leading, an error that settles), fire, a grenade, a blow, strafing */
 static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
@@ -7269,7 +7301,7 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	struct player_datum *target_player = player_get(bot->target_player_index);
 	struct object_datum *target_object = object_get(target_player->unit_index);
 	real_point3d aim_point = target_object->object.bounding_sphere_center;
-	long reaction_ticks = (long)(skill->reaction_seconds * TICKS_PER_SECOND);
+	long reaction_ticks = mpbots_reaction_ticks(bot, skill);
 	long now = tick->now;
 	real desired_yaw, desired_pitch, dx, dy, dz, horizontal, turn, yaw_off, pitch_off, cone;
 	real settle = (real)exp(-1.0f / (skill->aim_settle_seconds * TICKS_PER_SECOND) * 1.1f);
@@ -7306,7 +7338,7 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		if (tick->weapon_index != NONE && skill->lead > 0.0f && mpbots_projectile_speed(tick->weapon_index) > 0.01f)
 			lead_ticks = MIN(tick->target_distance / mpbots_projectile_speed(tick->weapon_index), 30.0f) * skill->lead;
 		if (h2_bots_target_seen((long)(bot - mpbots_globals.bots), target_player->unit_index, now, now - bot->target_seen_tick <= 3,
-				skill->h2_sight_delay_ticks, &place, &motion))
+				skill->h2_sight_delay_ticks, skill->h2_motion_ticks, &place, &motion))
 		{
 			aim_point.x += place.i + motion.i * lead_ticks;
 			aim_point.y += place.j + motion.j * lead_ticks;
@@ -7657,7 +7689,7 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 		long target_weapon;
 
 		if (!target || target->unit_index == NONE || now - bot->target_seen_tick > TICKS_PER_SECOND * 5 / 2 ||
-			now - bot->target_first_seen_tick < (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND))
+			now - bot->target_first_seen_tick < mpbots_reaction_ticks(bot, tick->skill))
 		{
 			return;
 		}
@@ -9109,7 +9141,7 @@ static void mpbots_bot_drive(struct mpbots_bot *bot, struct mpbots_tick *tick, l
 	/* (the gun the driver's, an enemy in sight before it as it drives on:
 	fired) */
 	if (gunner && bot->target_player_index != NONE && now - bot->target_seen_tick <= TICKS_PER_SECOND / 2 &&
-		now - bot->target_first_seen_tick >= (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND))
+		now - bot->target_first_seen_tick >= mpbots_reaction_ticks(bot, tick->skill))
 	{
 		struct object_datum *target = object_get(player_get(bot->target_player_index)->unit_index);
 
