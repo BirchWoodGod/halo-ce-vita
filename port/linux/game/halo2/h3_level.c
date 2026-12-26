@@ -15598,9 +15598,9 @@ material passes' store (the Vita has none); no frame pass (h3_frame.c: the
 level made for a device without it - its atmosphere the level's fog and the
 sky's maps); the Halo 2 converters' Vita caps (h2_caps.c); no desktop water
 pass, no objects' light probes, no atmosphere fog of the desktop, no sky
-ARGB, no baked repeats, no ODST layouts, no characters' AI, Forge's kinds
-and the palette's kinds only where asked (HALO_H3_VITA_FORGE=1), as a Vita
-whose Forge is off; the native bitmaps' budget 0. Not changed: the Vita's
+ARGB, no baked repeats, no ODST layouts, no characters' AI (Forge's kinds
+and the Map Variant weapons made as on a PC, for a network game's same
+tags); the native bitmaps' budget 0. Not changed: the Vita's
 memory (its spill, kept blocks, the window) - room, not what is made */
 boolean h3_level_vita_make(void)
 {
@@ -20570,27 +20570,19 @@ whether Forge is on or not. They are tags of the made level, and a network
 game needs the same tags on every machine: with Forge's setting deciding, a
 dedicated server (Forge off by default) made fewer tags than a joining
 computer (Forge on), every weapon after them had another number there, and
-the joiner spawned with no weapon. Not on the Vita (its memory: Forge's
-rule, game.forge, stays). HALO_H3_FORGE_KINDS=0 never */
-int config_boolean(char const *name);
+the joiner spawned with no weapon. The Vita (and the Vita's make on a PC)
+makes them too: a Vita joining a PC's game, or hosting one, needs the PC's
+tags, and the Vita build has no Forge setting. HALO_H3_FORGE_KINDS=0 never */
 H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 {
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	if (!config_boolean("game.forge"))
-		return FALSE;
-#else
-	/* (the Vita's make on a PC: as a Vita whose Forge is off, unless asked) */
-	if (h3_level_vita_make() && !(getenv("HALO_H3_VITA_FORGE") && atoi(getenv("HALO_H3_VITA_FORGE"))))
-		return FALSE;
-#endif
 	return h3_cache_read16(build->cache, build->scenario) == 1;
 }
 
 /* (mp-gaps) whether a multiplayer map's Map Variant weapon palette's kinds are made whether Forge is on or not: the
 weapons the map holds for its game types and variants beside the ones its own placements name (the beam rifle on
-ten of the eleven disc maps). Not on the Vita (its memory: Forge's rule stays). HALO_H3_MAP_VARIANT_WEAPONS=0: as
+ten of the eleven disc maps). The Vita too, for a network game's same tags. HALO_H3_MAP_VARIANT_WEAPONS=0: as
 before (Forge's rule alone) */
 H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
 {
@@ -20598,13 +20590,6 @@ H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
 
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	if (!setting)
-		return FALSE;
-#else
-	if (h3_level_vita_make() && !setting)
-		return FALSE;
-#endif
 	return h3_cache_read16(build->cache, build->scenario) == 1 && !(setting && !atoi(setting));
 }
 
