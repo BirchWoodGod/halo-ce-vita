@@ -178,19 +178,49 @@ H3_ALIGN static void foliage_wind_find(struct build *build)
 		w->direction.maximum, (int)w->speed.type, w->speed.minimum, w->speed.maximum, w->bend.minimum, w->bend.maximum, w->oscillation.minimum,
 		w->oscillation.maximum, w->frequency.minimum, w->frequency.maximum, w->gust_size,
 		noise != NONE ? h3_cache_tag_name(cache, noise) : "none");
+	{
+		struct h3fxt_function const *f[2] = { &w->direction, &w->speed };
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			unsigned int word = 0;
+
+			if (f[k]->type != 3 || f[k]->word_count < 5)
+				continue;
+			memcpy(&word, &f[k]->words[0], 4);
+			platform_log("h3 foliage: wind %s periodic kind %u frequency %.4f phase %.4f levels %.3f..%.3f", k ? "speed" : "direction",
+				f[k]->little ? word & 0xFF : (word >> 24) & 0xFF, f[k]->words[1], f[k]->words[2], f[k]->words[3], f[k]->words[4]);
+		}
+	}
+}
+
+/* the engine's periodic tables take 25.6 entries a unit of time, their generator 28 units over the 1024 entries (Halo
+CE's time x 0.7); Halo 3's input is the generator's own: a time of x reaches the table's entry 1024 x / 28 */
+#define FOLIAGE_WIND_TABLE_TIME (40.0f / 28.0f)
+
+/* whether the wind's periodic functions take the engine's tables (HALO_H3_FOLIAGE_WIND_WANDER, default on) */
+H3_ALIGN static boolean foliage_wind_wander(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !getenv("HALO_H3_FOLIAGE_WIND_WANDER") || atoi(getenv("HALO_H3_FOLIAGE_WIND_WANDER")) != 0;
+	return on != 0;
 }
 
 /* a wind function's value at x (a tag's function, its data alone): from its least to its most by
 - 0: x itself (the frequency's);
 - 1: a constant (the default wind's direction and speed);
 - 8: its curve at x (the bend's, the oscillation's);
-- 3, periodic, x seconds: one, zero, or a wave of its frequency and phase between its two levels.
-STAND-IN: the maps' direction and speed are periodic "wander" (kind 10), a smooth random walk whose rule the files
-do not hold; a cosine of the function's own frequency stands in, so the wind turns and rises between the tag's two ends
-at the tag's pace but in a regular cycle. Measured on the referee (Valhalla's bend constant, 27 s): the direction
-wanders 192..255 degrees of the tag's 180..270, swinging 20-40 degrees over about 5 s (faster than its 0.05 a second);
-the speed 5.9..9.5 of 5..10 miles an hour, about its middle, changing over 1-3 s. Not one cycle: a random walk whose
-rule the files do not give. What would settle it: the original's wander rule */
+- 3, periodic, x seconds: the engine's periodic function of its kind (its first byte) at x times its frequency plus its
+  phase, between its two levels. The maps' direction and speed are "wander" (kind 10): the engine's fixed wander table
+  (math/periodic_functions.c: products and sums of cosines of its input, 28 units a turn), not a random walk.
+  Measured on the original (Valhalla, 46 frames over 27 s, the bend vector of the decorator wind program): with the
+  tag's own direction function (wander, 0.05 a second, phase 0, 270 to 180) the direction follows this table within
+  0.04 degrees on every frame, and the bend's length rises with the tag's speed function (wander, 0.25 a second, 5 to
+  10) on all 46. Table read at Halo CE's pace instead (40 units a turn): 14 degrees off.
+  HALO_H3_FOLIAGE_WIND_WANDER=0: a cosine of the function's own frequency, as before */
 H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x)
 {
 	float v = 0.0f;
@@ -218,7 +248,14 @@ H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x
 				break;
 			memcpy(&word, &f->words[0], 4);
 			kind = f->little ? word & 0xFF : (word >> 24) & 0xFF;
-			v = kind == 0 ? 1.0f : kind == 1 ? 0.0f : 0.5f - 0.5f * cosf(6.2831853f * (x * f->words[1] + f->words[2]));
+			if (kind == 0)
+				v = 1.0f;
+			else if (kind == 1)
+				v = 0.0f;
+			else if (foliage_wind_wander() && kind < 12)
+				v = (float)periodic_function_evaluate((short)kind, (x * f->words[1] + f->words[2]) * FOLIAGE_WIND_TABLE_TIME);
+			else
+				v = 0.5f - 0.5f * cosf(6.2831853f * (x * f->words[1] + f->words[2]));
 			v = f->words[3] + (f->words[4] - f->words[3]) * v;
 			break;
 		}
@@ -230,7 +267,9 @@ H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x
 
 /* the frame's wind for the slot's "wind" sets, as the original's decorator wind program takes it (two constants: the
 gust noise's offset and repeat, the bend vector and the noise's amount):
-- the direction counts degrees from world +x toward +y (Valhalla's 270..180 bends its grass toward -x, -y);
+- the direction counts degrees from world +y toward +x, as a compass from north (Valhalla's 270..180 bends its grass
+  toward -x, -y). Measured: the original's bend vector over 46 frames of Valhalla follows the tag's direction function
+  this way within 0.04 degrees (the other sense, from +x toward +y, keeps 180..270 within itself but misses by 14);
 - the speed (miles an hour) read as world units a second (a mile an hour 0.14667 of them), over 200, is the input of
   the bend and oscillation curves - both curves give the same input on every frame measured;
 - the bend vector is the bend curve's value along the direction; the oscillation curve's value is how far the gust
@@ -253,10 +292,7 @@ H3_ALIGN static void foliage_wind_frame(struct foliage_slot *s, struct h3_foliag
 	x = measured ? speed * 0.14667f / 200.0f : speed / 200.0f;
 	bend = foliage_wind_value(&w->bend, x);
 	radians = degrees * 3.14159265f / 180.0f;
-	if (measured)
-		way[0] = cosf(radians), way[1] = sinf(radians);
-	else
-		way[0] = sinf(radians), way[1] = cosf(radians);
+	way[0] = sinf(radians), way[1] = cosf(radians);
 	frame->wind_bend[0] = bend * way[0];
 	frame->wind_bend[1] = bend * way[1];
 	frame->wind_oscillation = foliage_wind_value(&w->oscillation, x);
