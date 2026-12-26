@@ -722,13 +722,14 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
             # and the game's own threads at least 256 KB, not 1 MB (three of
             # them on Guardian, 4 KB deep each): chupathingyce xbox_kernel.c
             defines.append("-DHALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK=0x40000")
-        if halo2_device:
+        if halo2_device or halo3_device:
             # the multiplayer bots and their map navigation, which every
             # console build leaves out for memory (halo_port_features.h): on
             # Halo 2's multiplayer maps they fit the device build's memory
             # (the same user RAM free, the game heap 0.4-1 MB more). At most
             # 4 join: on a Vita, Lockout and Coagulation play at a 31 and 36
             # fps median with 4, at 27 and 32 with 8 (the lowest 10 s 16-19).
+            # The Halo 3 device build has them too (the same bots' code).
             # mpbots.count is 0 unless set
             defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", "-DMPBOTS_WANTED_MOST=4"]
     # a release build is the release-style build too: the debug decomp's
