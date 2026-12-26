@@ -918,6 +918,24 @@ void scenario_tags_unload(
 #endif
 	sound_cache_close();
 	texture_cache_close();
+#ifdef HALO_VITA
+	/* port: the Vita's renderer lets go of this map's decoded textures (its
+	texture pool in video memory, the entries that point into it) and counts
+	a new map, so the next map starts with the video memory a fresh start
+	has. Without it every map a session loads keeps the pool its textures
+	filled, and a second level through the menus starts with a few MB of
+	video memory (port/vita/platform/d3d8_gxm.c renderer_map_unloaded) */
+	{
+		extern void (*platform_renderer_map_unloaded)(void);
+		extern unsigned long halo_map_generation;
+
+		if (platform_renderer_map_unloaded)
+		{
+			platform_renderer_map_unloaded();
+		}
+		halo_map_generation++;
+	}
+#endif
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters go first, the last tags added, after the
 	caches that read from them (port/linux/game/forge_ai_tags.c) */

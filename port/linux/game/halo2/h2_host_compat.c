@@ -808,6 +808,62 @@ static void *h2_heap_outside_take(size_t size)
 	pthread_mutex_unlock(&h2_heap_lock);
 	return base;
 }
+
+/* (h2_heap.h) a block kept from level to level that the game never points
+at: a memory block of user RAM of its own (the video and the contiguous
+memory are the levels' textures' and makes'), the C heap's when there is
+none or the table is full */
+enum { H2_HEAP_KEPT_MAXIMUM = 16 };
+static struct
+{
+	void *base;
+	int uid;
+} h2_heap_kept[H2_HEAP_KEPT_MAXIMUM];
+
+void *h2_heap_kept_malloc(size_t size)
+{
+	void *base = NULL;
+	int uid = -1, k;
+
+	size = (size + 0xFFFF) & ~(size_t)0xFFFF;
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; k < H2_HEAP_KEPT_MAXIMUM && h2_heap_kept[k].base; k++)
+		;
+	if (k < H2_HEAP_KEPT_MAXIMUM && (base = vita_host_block_alloc("h2_kept", (unsigned long)size, &uid)) != NULL)
+	{
+		h2_heap_kept[k].base = base;
+		h2_heap_kept[k].uid = uid;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	if (!base)
+	{
+		base = malloc(size);
+		platform_log("halo2: no memory block for a kept %lu KB: the C heap's (%s)", (unsigned long)(size >> 10),
+			base ? "taken" : "none either");
+	}
+	return base;
+}
+
+void h2_heap_kept_free(void *pointer)
+{
+	int k, uid = -1;
+
+	if (!pointer)
+		return;
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; k < H2_HEAP_KEPT_MAXIMUM && h2_heap_kept[k].base != pointer; k++)
+		;
+	if (k < H2_HEAP_KEPT_MAXIMUM)
+	{
+		uid = h2_heap_kept[k].uid;
+		h2_heap_kept[k].base = NULL;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	if (k < H2_HEAP_KEPT_MAXIMUM)
+		vita_host_block_free(uid);
+	else
+		free(pointer);
+}
 #endif
 
 #ifdef HALO_VITA

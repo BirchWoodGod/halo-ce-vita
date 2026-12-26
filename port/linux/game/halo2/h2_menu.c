@@ -1249,7 +1249,7 @@ static void h2_menu_slot_keep(int which)
 {
 	struct h2_menu_slot *slot = &h2_menu_slots[which];
 
-	if (!slot->file && !(slot->file = malloc(sizeof(*slot->file))))
+	if (!slot->file && !(slot->file = h2_heap_kept_malloc(sizeof(*slot->file))))
 		return;
 	memcpy(slot->file, h2_menu.file, sizeof(*slot->file));
 	memcpy(slot->bitmap_tags, h2_menu.bitmap_tags, sizeof(slot->bitmap_tags));
@@ -1309,7 +1309,7 @@ static void h2_menu_load(void)
 	the lobby's menu and the level's take turns being loaded, every frame,
 	and a button let go here was a new press each frame - the pages turned
 	as fast as the frames came) */
-	if (!h2_menu.file && !(h2_menu.file = malloc(sizeof(*h2_menu.file))))
+	if (!h2_menu.file && !(h2_menu.file = h2_heap_kept_malloc(sizeof(*h2_menu.file))))
 		return;
 	h2_menu_load_file = h2_menu.file;
 	f = h2_menu.file;
@@ -1318,10 +1318,10 @@ static void h2_menu_load(void)
 	{
 		if (h2_menu.lobby_loading)
 		{
-			if (!h2_menu_lobby_made && (h2_menu_lobby_made = malloc(sizeof(*h2_menu_lobby_made))) != NULL &&
+			if (!h2_menu_lobby_made && (h2_menu_lobby_made = h2_heap_kept_malloc(sizeof(*h2_menu_lobby_made))) != NULL &&
 				!h2_menu_make_at_load("mainmenu", H2_MENU_MADE_ART, h2_menu_lobby_made, &h2_menu_art))
 			{
-				free(h2_menu_lobby_made);
+				h2_heap_kept_free(h2_menu_lobby_made);
 				h2_menu_lobby_made = NULL;
 			}
 			if (h2_menu_lobby_made)
@@ -1342,7 +1342,7 @@ static void h2_menu_load(void)
 			made = h2_menu_make_at_load(tag_get_name(global_scenario_index) + 3, h2_menu_scene() ? H2_MENU_MADE_LAZY :
 				H2_MENU_MADE_TEXTURES, f, &h2_menu_level);
 			h2_menu_level_scenario = made ? global_scenario_index : NONE;
-			if (made && (h2_menu_level_made || (h2_menu_level_made = malloc(sizeof(*h2_menu_level_made))) != NULL))
+			if (made && (h2_menu_level_made || (h2_menu_level_made = h2_heap_kept_malloc(sizeof(*h2_menu_level_made))) != NULL))
 				memcpy(h2_menu_level_made, f, sizeof(*f));
 			/* (the lobby's menu and its art's textures let go while a game
 			level plays - 600 KB of the C heap, ~18 MB of user RAM: made again
@@ -1350,7 +1350,7 @@ static void h2_menu_load(void)
 			menu scene, which the lobby comes back to) */
 			if (h2_menu_lobby_made && !h2_menu_scene())
 			{
-				free(h2_menu_lobby_made);
+				h2_heap_kept_free(h2_menu_lobby_made);
 				h2_menu_lobby_made = NULL;
 				h2_menu_textures_discard(&h2_menu_art);
 				h2_menu_slot_forget(H2_MENU_SLOT_LOBBY);
@@ -3062,7 +3062,12 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 			return TRUE;
 	}
 	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && ((!strcmp(id, "campaign") && !h2_menu_campaign_asked()) || !strcmp(id, "splitscreen") ||
-		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
+#ifndef HALO_VITA
+		/* (the Vita keeps SYSTEM LINK: its Create New Game is the one way
+		to host a game there, which has no overlay menus to host from) */
+		!strcmp(id, "systemlink") ||
+#endif
+		!strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
 	{
 		return TRUE;
 	}

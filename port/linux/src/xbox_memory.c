@@ -666,6 +666,40 @@ void *platform_contiguous_alloc(unsigned long size, unsigned long alignment,
 	}
 	if (first == CONTIGUOUS_PAGE_COUNT)
 	{
+#ifdef HALO_CONSOLE_WINDOW_HIGH
+		/* (a console's smaller window: what was free when a block found no
+		room - the pages free in all, their longest run, the blocks held) */
+		static int told;
+
+		if (physical_address == PLATFORM_ANY_PHYSICAL_ADDRESS && told++ < 12)
+		{
+			unsigned long free_pages = 0, run = 0, longest = 0, blocks = 0;
+
+			for (page = 0; page < CONTIGUOUS_PAGE_COUNT; page++)
+			{
+				if (page_protection[page])
+					run = 0;
+				else if (free_pages++, ++run > longest)
+					longest = run;
+				if (block_page_count[page])
+					blocks++;
+			}
+			platform_log("contiguous memory: no room for %lu KB: %lu KB free of %lu KB, the longest free run %lu KB, %lu blocks",
+				(unsigned long)(count * PAGE_SIZE_BYTES >> 10), (unsigned long)(free_pages * PAGE_SIZE_BYTES >> 10),
+				(unsigned long)((unsigned long)CONTIGUOUS_PAGE_COUNT * PAGE_SIZE_BYTES >> 10),
+				(unsigned long)(longest * PAGE_SIZE_BYTES >> 10), blocks);
+			/* (the first times: each block of 1 MB or more, from the top) */
+			if (told <= 3)
+			{
+				for (page = CONTIGUOUS_PAGE_COUNT; page-- > 0;)
+				{
+					if ((unsigned long)block_page_count[page] * PAGE_SIZE_BYTES >= 1024UL * 1024UL)
+						platform_log("contiguous memory: %lu KB at 0x%08lx", (unsigned long)block_page_count[page] * PAGE_SIZE_BYTES >> 10,
+							(unsigned long)(PLATFORM_CONTIGUOUS_BASE + page * PAGE_SIZE_BYTES));
+				}
+			}
+		}
+#endif
 		pthread_mutex_unlock(&arena_lock);
 		return NULL;
 	}
