@@ -3984,8 +3984,12 @@ static void handoff_readable(void)
 
 /* (not on the Switch, which builds as Android too: there is no app to write
 the file, and the Switch host has no renameat, so the look every second
-fails and fills the log) */
-#if defined(HALO_ANDROID) && !defined(HALO_SWITCH_CONSOLE)
+fails and fills the log. A Vita's test build looks too: a test writes the
+link there, as nothing can be pasted on the Vita) */
+#if (defined(HALO_ANDROID) && !defined(HALO_SWITCH_CONSOLE)) || (defined(HALO_VITA_CONSOLE) && !defined(HALO_RELEASE))
+#define P2P_INVITE_FILE
+#endif
+#ifdef P2P_INVITE_FILE
 /* the app's activity writes a link it was opened with here */
 static void poll_invite_file(void)
 {
@@ -4653,7 +4657,7 @@ static void *p2p_thread(void *unused)
 				discord_share_joined();
 		}
 		p2p_discord_update();
-#if defined(HALO_ANDROID) && !defined(HALO_SWITCH_CONSOLE)
+#ifdef P2P_INVITE_FILE
 		poll_invite_file();
 #endif
 	}
