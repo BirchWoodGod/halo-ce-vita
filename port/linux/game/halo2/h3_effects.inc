@@ -5908,13 +5908,18 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 each: the reference first) run where it stands, along its up. The effect's loop alone, played again as it ends
 (h3_equipment.c). One a script makes waits for the script's object_create of its name or its folder
 (h3_level_effects_scripted). HALO_H3_FX_SCRIPTED_SCENERY=0: those left out, as before.
+Then the scenario's scenery (placements 0xB4, 0xB4 each, the same first words; palette 0xC0, 0x10 each - this
+engine's layout: a 360 file stores both blocks 8 later and its palette 0x30 each, which read here gave every
+scenery another's tag) whose tag attaches an effect at no marker - its origin: Valhalla's waterfall's foot, middle
+and top (their spray and mist, line emitters 0.75..2 wu), its man cannons' and tower's pulses - the same way; this
+engine made only effect scenery's, so those never played. HALO_H3_FX_SCENERY_EFFECTS=0: left out, as before. (Not on ODST's files.)
 Halo 3: ODST's scenario has both blocks 0x34 later, and its attachments are 0x24 each, a flags word before the
 reference (Assembly's ODSTMCC plugins, checked against the maps: the hub's 161 placements, all made by scripts,
 folder by folder) */
 H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
-	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0;
+	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0, pass;
 	unsigned long placements, palette, attachments;
 	unsigned long later = h3fxt_odst() ? 0x34 : 0, attachment_size = h3fxt_odst() ? 0x24 : 0x20;
 	unsigned long attachment_reference = h3fxt_odst() ? 4 : 0;
@@ -5922,69 +5927,85 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 	/* (a test's, HALO_H3_FX_SCRIPTED_SCENERY=2: those played from the level's start, whatever the scripts do) */
 	boolean scripted_at_once = getenv("HALO_H3_FX_SCRIPTED_SCENERY") && atoi(getenv("HALO_H3_FX_SCRIPTED_SCENERY")) == 2;
 	struct h3_cache_tag scenario;
+	/* (effect scenery, then scenery: their placements' block, its entry's size, the palette's block and entry, the group) */
+	static const struct { unsigned long placements, size, palette, entry, group; } kinds[2] =
+	{
+		{ 0x1B0, 0x54, 0x1BC, 0x10, 'efsc' },
+		{ 0xB4, 0xB4, 0xC0, 0x10, 'scen' },
+	};
 
 	h3_level_effects_clear();
-	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
-		!h3_cache_block(cache, scenario.address + 0x1B0 + later, 0x54, &placement_count, &placements) ||
-		!h3_cache_block(cache, scenario.address + 0x1BC + later, 0x10, &palette_count, &palette))
-	{
+	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario))
 		return;
-	}
-	for (i = 0; i < placement_count; i++)
+	for (pass = 0; pass < 2; pass++)
 	{
-		unsigned long at = placements + 0x54 * (unsigned long)i;
-		long kind = h3_cache_read16(cache, at), object;
-		unsigned long placement_flags = h3_cache_read32(cache, at + 4);
-		boolean scripted = (placement_flags & 9) == 1;
-		float point[3], angles[3], up[3];
-		struct h3_cache_tag t;
-
-		if (h3fx.debug)
-			platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
-				(unsigned long)h3_cache_read32(cache, at + 4));
-		if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted)))
-			continue;
-		object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
-		if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != 'efsc' ||
-			!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
+		if (pass == 1 && (h3fxt_odst() || !h3fx_knob("HALO_H3_FX_SCENERY_EFFECTS")))
+			break;
+		if (!h3_cache_block(cache, scenario.address + kinds[pass].placements + (pass == 0 ? later : 0), kinds[pass].size, &placement_count, &placements) ||
+			!h3_cache_block(cache, scenario.address + kinds[pass].palette + (pass == 0 ? later : 0), kinds[pass].entry, &palette_count, &palette))
 		{
 			continue;
 		}
-		for (k = 0; k < 3; k++)
+		for (i = 0; i < placement_count; i++)
 		{
-			point[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
-			angles[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
-		}
-		up[0] = -cosf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) + sinf(angles[0]) * sinf(angles[2]);
-		up[1] = -sinf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) - cosf(angles[0]) * sinf(angles[2]);
-		up[2] = cosf(angles[1]) * cosf(angles[2]);
-		for (k = 0; k < attachment_count; k++)
-		{
-			unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
-			long tag = h3_cache_reference(cache, a);
-			struct h3_cache_tag e;
-			short effect, loop;
+			unsigned long at = placements + kinds[pass].size * (unsigned long)i;
+			long kind = h3_cache_read16(cache, at), object;
+			unsigned long placement_flags = h3_cache_read32(cache, at + 4);
+			boolean scripted = (placement_flags & 9) == 1;
+			float point[3], angles[3], up[3];
+			struct h3_cache_tag t;
 
-			if (h3_cache_read32(cache, a) != 'effe' || tag == NONE || !h3_cache_tag_get(cache, tag, &e) || !e.address)
+			if (h3fx.debug && pass == 0)
+				platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
+					(unsigned long)h3_cache_read32(cache, at + 4));
+			/* (a scenery a script makes is left out: its folder's place in the larger entry is not known) */
+			if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted && pass == 0)))
 				continue;
-			loop = h3_cache_read16(cache, e.address + H3FXT_EFFE_LOOP_START);
-			h3fx.first_event = loop > 0 ? loop : 0;
-			effect = h3fx_effect_made(build, tag);
-			h3fx.first_event = 0;
-			if (h3fx.debug)
-				platform_log("h3 effects: effect scenery %ld at %.2f %.2f %.2f up %.2f %.2f %.2f: %s: %s", i, point[0], point[1], point[2], up[0], up[1],
-					up[2], h3_cache_tag_name(cache, tag), effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
-			if (effect == NONE)
-				continue;
-			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
-			if (scripted && !scripted_at_once)
+			object = h3_cache_reference(cache, palette + kinds[pass].entry * (unsigned long)kind);
+			if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != kinds[pass].group ||
+				!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
 			{
-				h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
-				waiting++;
+				continue;
 			}
-			else
-				h3_level_effect_add(h2fx.effects[effect].name, point, up);
-			placed++;
+			for (k = 0; k < 3; k++)
+			{
+				point[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
+				angles[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
+			}
+			up[0] = -cosf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) + sinf(angles[0]) * sinf(angles[2]);
+			up[1] = -sinf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) - cosf(angles[0]) * sinf(angles[2]);
+			up[2] = cosf(angles[1]) * cosf(angles[2]);
+			for (k = 0; k < attachment_count; k++)
+			{
+				unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
+				long tag = h3_cache_reference(cache, a);
+				struct h3_cache_tag e;
+				short effect, loop;
+
+				if (h3_cache_read32(cache, a) != 'effe' || tag == NONE || !h3_cache_tag_get(cache, tag, &e) || !e.address)
+					continue;
+				/* (a scenery's: only one at its origin - no marker named) */
+				if (pass == 1 && h3_cache_read32(cache, a + 0x10) != 0)
+					continue;
+				loop = h3_cache_read16(cache, e.address + H3FXT_EFFE_LOOP_START);
+				h3fx.first_event = loop > 0 ? loop : 0;
+				effect = h3fx_effect_made(build, tag);
+				h3fx.first_event = 0;
+				if (h3fx.debug)
+					platform_log("h3 effects: %s %ld at %.2f %.2f %.2f up %.2f %.2f %.2f: %s: %s", pass == 0 ? "effect scenery" : "scenery", i,
+						point[0], point[1], point[2], up[0], up[1], up[2], h3_cache_tag_name(cache, tag), effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+				if (effect == NONE)
+					continue;
+				h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+				if (scripted && !scripted_at_once)
+				{
+					h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
+					waiting++;
+				}
+				else
+					h3_level_effect_add(h2fx.effects[effect].name, point, up);
+				placed++;
+			}
 		}
 	}
 	if (placed)
@@ -7142,6 +7163,46 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 			}
 		}
 		platform_log("h3 effects: survey: %ld beam, %ld contrail, %ld light volume parts in the map's effects", found[0], found[1], found[2]);
+		/* (HALO_H3_FX_SURVEY=2, tests: every particle emitter shaped as a tube or a line, its radius and angle) */
+		for (i = 0; i < count && atoi(getenv("HALO_H3_FX_SURVEY")) >= 2; i++)
+		{
+			struct h3_cache_tag t;
+			long event_count, k, system_count, j, emitter_count, e;
+			unsigned long events, systems, emitters;
+
+			if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'effe' ||
+				!h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events))
+				continue;
+			for (k = 0; k < event_count; k++)
+			{
+				if (!h3_cache_block(cache, events + H3FXT_EVENT_SIZE * (unsigned long)k + H3FXT_EVENT_SYSTEMS, H3FXT_SYSTEM_SIZE, &system_count, &systems))
+					continue;
+				for (j = 0; j < system_count; j++)
+				{
+					unsigned long system = systems + H3FXT_SYSTEM_SIZE * (unsigned long)j;
+
+					if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitter_count, &emitters))
+						continue;
+					for (e = 0; e < emitter_count; e++)
+					{
+						struct h3fxt_emitter m;
+						struct h2fx_function f;
+						float r[2], a[2], v[2];
+
+						h3fxt_emitter_read(cache, emitters + h3fxt_emitter_size(cache) * (unsigned long)e, &m);
+						if (m.shape != 4 && m.shape != 9 && m.shape != 1)
+							continue;
+						h3fx_function_made(&m.radius, &f), h2fx_bounds(&f, 0.0f, r);
+						h3fx_function_made(&m.angle, &f), h2fx_bounds(&f, 0.0f, a);
+						h3fx_function_made(&m.velocity, &f), h2fx_bounds(&f, 0.0f, v);
+						platform_log("h3 effects: survey shape %d: %s event %ld system %ld (%s) emitter %ld: radius %.2f..%.2f angle %.1f..%.1f "
+							"speed %.2f..%.2f direction %.1f %.1f", (int)m.shape, h3_cache_tag_name(cache, i), k, j,
+							h3_cache_tag_name(cache, h3_cache_reference(cache, system + H3FXT_SYSTEM_PRT3)), e, r[0], r[1], a[0], a[1], v[0], v[1],
+							m.direction_angles[0], m.direction_angles[1]);
+					}
+				}
+			}
+		}
 	}
 	if (!getenv("HALO_H3_FX_NATIVE_OLD"))
 		h3fx_native_make();
