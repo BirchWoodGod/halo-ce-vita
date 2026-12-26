@@ -3548,8 +3548,9 @@ void network_test_request(char const *map, char const *variant, int local)
 	platform_log("network test: %s:%s:%s asked for (Halo 2's menu)", local ? "local" : "host", map, network_test.variant_name);
 }
 
-/* (Halo 2's Xbox Live and its game browser) no game joined: Halo 2 mode
-plays offline */
+/* (Halo 2's XBOX LIVE: Quickmatch while matchmaking is down, and a code
+typed) no game joined here; a listed game is joined by its invite instead
+(h2_menu.c, halo2_mode_join_invite) */
 void network_test_request_join_public(void)
 {
 	platform_log("network test: Halo 2's Xbox Live: Halo 2 mode plays offline");
@@ -3558,13 +3559,6 @@ void network_test_request_join_public(void)
 void network_test_request_join_code(char const *code)
 {
 	(void)code;
-	network_test_request_join_public();
-}
-
-void network_test_request_join_lobby(char const *id, char const *name)
-{
-	(void)id;
-	(void)name;
 	network_test_request_join_public();
 }
 
