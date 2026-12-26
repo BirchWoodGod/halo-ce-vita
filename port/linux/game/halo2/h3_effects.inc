@@ -3869,7 +3869,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					}
 					for (p = 0; p < (strung ? 1 : profiles) && sheet != NONE; p++)
 					{
-						if (!(thick[p] > 0.0f) || !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f))
+						/* (a profile too dim to see is still made, drawn black - added, nothing: how bright it is follows the
+						device's light (the frame pass, the bake exposure), and an emitter left out on one machine and not on
+						another moved every tag after the sandbox's particles. HALO_H3_FX_SHEETS_SAME=0: left out, as before) */
+						boolean dim = !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f);
+
+						if (!(thick[p] > 0.0f) || (dim && !h3fx_knob("HALO_H3_FX_SHEETS_SAME")))
 							continue;
 						m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, light.times, 1.0f, 1.0f, &light);
 						if (!m)
@@ -3889,9 +3894,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						}
 						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 							for (i = 0; i < 3; i++)
-								m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[p][i] * fill);
+								m->style.color[s][i] = dim ? 0.0f : h2fx_clamp01(light.times[i] * shares[p][i] * fill);
 						h2fx.emitter_count++;
-						drawn++;
+						drawn += !dim;
 					}
 					if (h3fx.debug)
 						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles%s, %ld "
@@ -6694,6 +6699,39 @@ H2_ALIGN static void h3fx_fingerprint(struct build *build, long first_bitmap)
 	h3fxt_hash_log("campaign", "all", &all);
 }
 
+/* the sheets' bitmaps made up to H2FX_MAXIMUM_SHEETS with small unused ones, so every machine has as many. How many
+sheets the effects take depends on the device: a sheet's light gain is part of its key, and it follows the frame pass
+(h3fx_float_add, h3fx_linear) and the level's bake exposure. A dedicated server or a null-renderer host made another
+number of them than a drawing client (Guardian 368 against 300, Sierra 117 347 against 287, Valhalla 324 against 388).
+The sandbox numbers its models, characters, effects and decals after its bitmaps, so all of those had other tag
+numbers there, and a co-op host's AI was not the joiner's. Padded, the tag numbers are the same on every machine and
+each sheet still looks as its device bakes it. The unused bitmaps are 4 x 4 and nothing refers to them.
+HALO_H3_FX_SHEETS_SAME=0: not padded, as before */
+H2_ALIGN static void h3fx_sheets_pad(struct build *build)
+{
+	long i, made = 0;
+
+	if (!h3fx_knob("HALO_H3_FX_SHEETS_SAME"))
+		return;
+	for (i = h2fx.sheet_count; i < H2FX_MAXIMUM_SHEETS; i++)
+	{
+		unsigned char rgba[4 * 4 * 4], *encoded = NULL;
+		unsigned long encoded_size = 0;
+		unsigned short format = 0, mipmaps = 0;
+		char path[64];
+
+		memset(rgba, 0, sizeof(rgba));
+		if (!h3_level_image_encode(rgba, 4, 4, &encoded, &encoded_size, &format, &mipmaps))
+			break;
+		snprintf(path, sizeof(path), "h3\\fx\\unused %ld", i);
+		if (bitmap_made(build, path, 4, 4, format, mipmaps, 0, encoded, encoded_size) == NONE)
+			break;
+		made++;
+	}
+	platform_log("h3 effects: %ld sprite sheets and %ld unused bitmaps: %d on every machine", h2fx.sheet_count, made,
+		(int)H2FX_MAXIMUM_SHEETS);
+}
+
 /* the effects gathered (after the weapons: into the sandbox's build - its
 sheets' bitmaps among its bitmaps); FALSE: none made (the stand-ins stay) */
 H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *cache)
@@ -6794,6 +6832,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		(int)H2FX_MAXIMUM_EMITTERS, h2fx.target_count, (int)h2fx_maximum_targets(), h2fx.light_count, h2fx.lens_count, h2fx.volume_count,
 		h2fx.contrail_count, h2fx.part_count, build->decal_count, h2fx.effect_decal_count);
 	h3fx_fingerprint(build, before);
+	h3fx_sheets_pad(build);
 	if (!h2fx.target_count)
 	{
 		h2_effects_dispose();
