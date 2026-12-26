@@ -618,6 +618,7 @@ struct material
 	long vertex_count;
 	long triangle_count;
 	double centroid[3];
+	long order;     /* (its place before the BSP's sort: material_compare) */
 };
 
 struct atlas
@@ -9217,12 +9218,14 @@ H3_ALIGN static float exposure_auto(struct build *build, float median)
 		albedo = 0.15f;
 	if (build->exposure_set || !build->exposure_known || median <= 0.0f)
 		return build->lightmap_scale;
-	stops = build->exposure_range[2] - log2f(albedo * median);
+	/* (in doubles, rounded once: the float functions of a PC's C library and the Vita's differ in their last bit, and
+	the exposure goes into the level's shaders - a level made on a PC had other bytes in its tags) */
+	stops = (float)((double)build->exposure_range[2] - log2((double)albedo * (double)median));
 	if (stops < build->exposure_range[0])
 		stops = build->exposure_range[0];
 	if (stops > build->exposure_range[1])
 		stops = build->exposure_range[1];
-	return exp2f(stops);
+	return (float)exp2((double)stops);
 }
 
 /* the level's albedo (linear, as Halo 3 lights it): its surfaces' base
@@ -11425,18 +11428,22 @@ static boolean menu_decorators_last(struct build const *build)
 	return build->menu_level && env_float("HALO_H3_MENU_DECORATORS_LAST", 1.0f) != 0.0f;
 }
 
+/* (both orders total - the surface's index, the material's place before the sort last -: qsort's order of equal keys is
+the C library's own, and a PC's and the Vita's differ, so a level made on a PC had other bytes in its BSP) */
 H3_ALIGN static int surface_ref_compare(void const *a, void const *b)
 {
-	float x = ((struct surface_ref const *)a)->center, y = ((struct surface_ref const *)b)->center;
+	struct surface_ref const *p = a, *q = b;
+	float x = p->center, y = q->center;
 
-	return x < y ? -1 : x > y ? 1 : 0;
+	return x < y ? -1 : x > y ? 1 : p->surface < q->surface ? -1 : p->surface > q->surface ? 1 : 0;
 }
 
 H3_ALIGN static int material_compare(void const *a, void const *b)
 {
 	struct material const *x = a, *y = b;
 
-	return x->atlas != y->atlas ? x->atlas - y->atlas : x->shader - y->shader;
+	return x->atlas != y->atlas ? x->atlas - y->atlas : x->shader != y->shader ? x->shader - y->shader :
+		x->order < y->order ? -1 : x->order > y->order ? 1 : 0;
 }
 
 struct tag_ids
@@ -12926,6 +12933,8 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 
 	BSP_MARK("surfaces and lightmaps");
 	/* surfaces and lightmaps: the materials in atlas order */
+	for (i = 0; i < build->ce_material_count; i++)
+		build->materials[i].order = i;
 	qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
 	material_first = calloc(build->ce_material_count + 1, sizeof(long));
 	if (!material_first)
