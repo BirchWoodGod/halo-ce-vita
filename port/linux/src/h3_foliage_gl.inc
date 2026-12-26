@@ -56,7 +56,7 @@ static const char h3_foliage_vertex_source[] =
 	"uniform vec4 params;\n"                     /* x the map linear; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
 	"uniform vec4 sun_colour;\n"                 /* the sun sets' sun colour */
-	"uniform vec4 wind[3];\n"                    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency */
+	"uniform vec4 wind[3];\n"                    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency, 1 the original's program */
 	"uniform sampler2D gust_noise;\n"
 	"out vec2 v_coordinate;\n"
 	"out vec3 v_light;\n"
@@ -66,14 +66,22 @@ static const char h3_foliage_vertex_source[] =
 	"{\n"
 	"	vec3 offset = turned(turn, position * at.w);\n"
 	"	vec3 world = at.xyz + offset;\n"
-	/* (the "wind" sets, shader 0: the vertex carried along the wind's bend by the placement's weight x the mesh
-	vertex's height held to 0..1 - so a set's foot stays planted -, the bend scaled by the gust noise at the placement
-	(world x, y over the gust size, carried along the wind: tufts within a gust move together) and waved about that
-	by the oscillation at the frequency. STAND-IN: the files give bend, oscillation, frequency and gust size and the
-	original's program was seen to take a bend vector, an oscillation amount and a phase; how it joins them is not
-	known - here bend x noise x (1 + oscillation x sin(2 pi (phase x frequency + noise))), the noise's first
-	channel. What would settle it: the wind program's vertex output for one tuft over a second on a 360) */
-	"	if (params.y < 0.5 && wind[0].w > 0.5)\n"
+	/* (the "wind" sets, shader 0, as the original's decorator wind program: the gust noise at the placement (world
+	x, y over the gust size plus its offset carried along the wind; two channels, each read -1..1) times the
+	oscillation, plus the bend vector, times the placement's weight and the mesh vertex's height held to 0..1 (the foot
+	stays planted) is how far the vertex goes across; the bent vertex's height and that push are both shortened by
+	sqrt(h / (h + push^2)), h = 0.01 + the vertex's height times the placement's size, so a blade leans rather than
+	stretches. wind[2].z 0: the earlier stand-in, bend x noise x (1 + oscillation x a wave)) */
+	"	if (params.y < 0.5 && wind[0].w > 0.5 && wind[2].z > 0.5)\n"
+	"	{\n"
+	"		vec2 n = wind[1].w > 0.5 ? textureLod(gust_noise, at.xy * wind[1].x + wind[1].yz, 0.0).rg * 2.0 - 1.0 : vec2(0.0);\n"
+	"		vec2 push = (wind[0].xy + wind[0].z * n) * (colour.w * clamp(position.z, 0.0, 1.0));\n"
+	"		float h = 0.01 + at.w * position.z;\n"
+	"		float k = sqrt(abs(h / (h + dot(push, push))));\n"
+	"		offset = turned(turn, vec3(position.xy, position.z * k) * at.w);\n"
+	"		world = at.xyz + offset + vec3(push * k, 0.0);\n"
+	"	}\n"
+	"	else if (params.y < 0.5 && wind[0].w > 0.5)\n"
 	"	{\n"
 	"		float gust = wind[1].w > 0.5 ? textureLod(gust_noise, at.xy * wind[1].x + wind[1].yz, 0.0).r : 1.0;\n"
 	"		float wave = sin(6.2831853 * (wind[2].x * wind[2].y + gust));\n"
@@ -383,10 +391,10 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	{
 		BOOL noise = frame->wind_texture_id >= 0 && frame->wind_texture_id < H3T4_GL_TEXTURES && h3t4_gl.names[frame->wind_texture_id] &&
 			h3t4_gl.generation[frame->wind_texture_id] == frame->texture_generation;
-		BOOL on = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f;
+		BOOL on = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f || (frame->wind_measured && frame->wind_oscillation != 0.0f);
 		float h3_w_[12] = { frame->wind_bend[0], frame->wind_bend[1], frame->wind_oscillation, on ? 1.0f : 0.0f,
 			frame->wind_gust, frame->wind_scroll[0], frame->wind_scroll[1], noise ? 1.0f : 0.0f,
-			frame->wind_phase, frame->wind_frequency, 0.0f, 0.0f };
+			frame->wind_phase, frame->wind_frequency, frame->wind_measured ? 1.0f : 0.0f, 0.0f };
 
 		glUniform4fv(h3_foliage_gl.wind, 3, h3_w_);
 		glUniform1i(h3_foliage_gl.gust_noise, 1);

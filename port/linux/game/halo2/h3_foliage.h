@@ -85,6 +85,8 @@ struct halo_h3_foliage_frame
 	float wind_gust;                   /* (1 / the tag's gust size: the noise's repeats a world unit) */
 	float wind_scroll[2];              /* (the noise's offset: carried along the wind) */
 	int wind_texture_id;               /* (the gust noise - the texture store's id, the frame's generation; -1: none) */
+	int wind_measured;                 /* (1: the original's program - bend plus the signed noise times the oscillation, the bent
+	                                      vertex's height shortened; 0: the earlier stand-in, HALO_H3_FOLIAGE_WIND_R2=1) */
 	int set_count;
 	struct halo_h3_foliage_set const *sets;
 	/* the slot's data (uploaded when generation is new) */

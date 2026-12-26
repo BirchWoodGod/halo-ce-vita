@@ -199,7 +199,7 @@ static const char bg_h3fo_vertex_source[] =
 	"#define sun h3fo[7]\n"              /* xyz toward the sun; w debug */
 	"#define sun_colour h3fo[8]\n"
 	"#define run h3fo[9]\n"              /* the variant's first vertex, its vertices, the run's first placement */
-	"#define wind(i) h3fo[11 + i]\n"    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency */
+	"#define wind(i) h3fo[11 + i]\n"    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency, 1 the original's program */
 	"out vec4 xD0;\n"
 	"out vec4 xT0;\n"
 	"vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n"
@@ -221,7 +221,16 @@ static const char bg_h3fo_vertex_source[] =
 	"	vec3 offset = turned(turn, mesh0.xyz * at.w);\n"
 	"	vec3 world = at.xyz + offset;\n"
 	/* (the "wind" sets: h3_foliage_gl.inc's sway, the same) */
-	"	if (params.y < 0.5 && wind(0).w > 0.5)\n"
+	"	if (params.y < 0.5 && wind(0).w > 0.5 && wind(2).z > 0.5)\n"
+	"	{\n"
+	"		vec2 n = wind(1).w > 0.5 ? textureLod(tex4, at.xy * wind(1).x + wind(1).yz, 0.0).rg * 2.0 - 1.0 : vec2(0.0, 0.0);\n"
+	"		vec2 push = (wind(0).xy + wind(0).z * n) * (colour.w * clamp(mesh0.z, 0.0, 1.0));\n"
+	"		float h = 0.01 + at.w * mesh0.z;\n"
+	"		float k = sqrt(abs(h / (h + dot(push, push))));\n"
+	"		offset = turned(turn, vec3(mesh0.xy, mesh0.z * k) * at.w);\n"
+	"		world = at.xyz + offset + vec3(push * k, 0.0);\n"
+	"	}\n"
+	"	else if (params.y < 0.5 && wind(0).w > 0.5)\n"
 	"	{\n"
 	"		float gust = wind(1).w > 0.5 ? textureLod(tex4, at.xy * wind(1).x + wind(1).yz, 0.0).r : 1.0;\n"
 	"		float wave = sin(6.2831853 * (wind(2).x * wind(2).y + gust));\n"
@@ -482,13 +491,15 @@ static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame)
 	values[11][0] = frame->wind_bend[0];
 	values[11][1] = frame->wind_bend[1];
 	values[11][2] = frame->wind_oscillation;
-	values[11][3] = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f ? 1.0f : 0.0f;
+	values[11][3] = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f || (frame->wind_measured && frame->wind_oscillation != 0.0f) ? 1.0f : 0.0f;
 	values[12][0] = frame->wind_gust;
 	values[12][1] = frame->wind_scroll[0];
 	values[12][2] = frame->wind_scroll[1];
 	values[12][3] = wind_noise ? 1.0f : 0.0f;
 	values[13][0] = frame->wind_phase;
 	values[13][1] = frame->wind_frequency;
+	values[13][2] = frame->wind_measured ? 1.0f : 0.0f;
+	values[13][3] = 0.0f;
 	values[10][0] = frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f;
 	values[10][1] = frame->display_scale > 0.0f ? frame->display_scale : 1.0f;
 	for (index = 0; index < frame->draw_count; index++)

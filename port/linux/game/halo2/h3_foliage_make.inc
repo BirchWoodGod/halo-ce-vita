@@ -187,8 +187,10 @@ H3_ALIGN static void foliage_wind_find(struct build *build)
 - 3, periodic, x seconds: one, zero, or a wave of its frequency and phase between its two levels.
 STAND-IN: the maps' direction and speed are periodic "wander" (kind 10), a smooth random walk whose rule the files
 do not hold; a cosine of the function's own frequency stands in, so the wind turns and rises between the tag's two ends
-at the tag's pace but in a regular cycle. What would settle it: the wind program's bend constant logged over a minute
-on a 360 (Valhalla) */
+at the tag's pace but in a regular cycle. Measured on the referee (Valhalla's bend constant, 27 s): the direction
+wanders 192..255 degrees of the tag's 180..270, swinging 20-40 degrees over about 5 s (faster than its 0.05 a second);
+the speed 5.9..9.5 of 5..10 miles an hour, about its middle, changing over 1-3 s. Not one cycle: a random walk whose
+rule the files do not give. What would settle it: the original's wander rule */
 H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x)
 {
 	float v = 0.0f;
@@ -226,42 +228,51 @@ H3_ALIGN static float foliage_wind_value(struct h3fxt_function const *f, float x
 	return f->minimum + (f->maximum - f->minimum) * v;
 }
 
-/* the frame's wind for the slot's "wind" sets: the tag's direction and speed at the game's time, its bend,
-oscillation and frequency at that speed (the tag's own scale: 0 at no wind, 1 at 200 miles an hour), the bend laid
-along the wind; the gust noise carried along the wind at the wind's speed.
-STAND-INS (the files give the numbers, not how the program joins them):
-- the direction's sense: the tag counts degrees from north (+y) through east (+x); taken as the way the wind blows
-  to. Settle: which way Valhalla's grass leans on a 360;
-- the noise's travel: the wind's speed in world units a second (a mile an hour 0.1467 of them), over the gust size;
-- the phase: game seconds (the original's was seen to advance about 1 a second) */
+/* the frame's wind for the slot's "wind" sets, as the original's decorator wind program takes it (two constants: the
+gust noise's offset and repeat, the bend vector and the noise's amount):
+- the direction counts degrees from world +x toward +y (Valhalla's 270..180 bends its grass toward -x, -y);
+- the speed (miles an hour) read as world units a second (a mile an hour 0.14667 of them), over 200, is the input of
+  the bend and oscillation curves - both curves give the same input on every frame measured;
+- the bend vector is the bend curve's value along the direction; the oscillation curve's value is how far the gust
+  noise moves a vertex (the program adds the noise times it to the bend);
+- the gust noise travels along the direction at 3.15 x the speed in world units (measured: 3.15 +- 0.03 over 38
+  frames of Valhalla, its speed 5.9..9.5 miles an hour), over the gust size.
+The frequency curve is not used by the decorator program; nor is the phase (it is kept for the shader's slot).
+Measured on the referee (Valhalla, 46 frames over 27 s). Drawing only: no game state */
 H3_ALIGN static void foliage_wind_frame(struct foliage_slot *s, struct h3_foliage_view const *view, struct halo_h3_foliage_frame *frame)
 {
 	struct foliage_wind const *w = &s->wind;
-	float degrees, speed, x, bend, radians, way[2], dt;
+	float degrees, speed, x, bend, radians, way[2], dt, travel;
+	boolean measured = !getenv("HALO_H3_FOLIAGE_WIND_R2") || atoi(getenv("HALO_H3_FOLIAGE_WIND_R2")) == 0;
 
 	frame->wind_texture_id = -1;
 	if (!w->read || !foliage_wind_wanted())
 		return;
 	degrees = foliage_wind_value(&w->direction, view->seconds);
 	speed = foliage_wind_value(&w->speed, view->seconds);
-	x = speed / 200.0f;
+	x = measured ? speed * 0.14667f / 200.0f : speed / 200.0f;
 	bend = foliage_wind_value(&w->bend, x);
 	radians = degrees * 3.14159265f / 180.0f;
-	way[0] = sinf(radians), way[1] = cosf(radians);
+	if (measured)
+		way[0] = cosf(radians), way[1] = sinf(radians);
+	else
+		way[0] = sinf(radians), way[1] = cosf(radians);
 	frame->wind_bend[0] = bend * way[0];
 	frame->wind_bend[1] = bend * way[1];
 	frame->wind_oscillation = foliage_wind_value(&w->oscillation, x);
 	frame->wind_frequency = foliage_wind_value(&w->frequency, x);
 	frame->wind_phase = view->seconds;
 	frame->wind_gust = 1.0f / w->gust_size;
+	frame->wind_measured = measured;
 	/* (the noise carried on by the time since the last frame: none over a pause, a load or a jump of the clock) */
 	dt = s->wind_started ? view->seconds - s->wind_seconds : 0.0f;
 	if (!(dt > 0.0f) || dt > 0.25f)
 		dt = 0.0f;
 	s->wind_started = TRUE;
 	s->wind_seconds = view->seconds;
-	s->wind_scroll[0] -= way[0] * speed * 0.1467f * dt * frame->wind_gust;
-	s->wind_scroll[1] -= way[1] * speed * 0.1467f * dt * frame->wind_gust;
+	travel = measured ? speed * 0.14667f * 3.15f * dt * frame->wind_gust : -speed * 0.1467f * dt * frame->wind_gust;
+	s->wind_scroll[0] += way[0] * travel;
+	s->wind_scroll[1] += way[1] * travel;
 	s->wind_scroll[0] -= floorf(s->wind_scroll[0]);
 	s->wind_scroll[1] -= floorf(s->wind_scroll[1]);
 	frame->wind_scroll[0] = s->wind_scroll[0];
