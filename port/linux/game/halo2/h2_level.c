@@ -25615,6 +25615,25 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 			}
 		}
 	}
+	/* (a Halo 3 model's change colour material - a player's armour: its multipurpose map's alpha is the secondary
+	colour's mask, its change colour map's green, h3_spartan.c -: the model extension's secondary bit, so the model
+	pass tints it by the object's change colour D as well as C (rasterizer_xbox_models.c). An extension of its own
+	where it has none, with no bump map: Halo 2's per-pixel pass is not wanted for it. Before, the secondary's
+	plates - a helmet's crest, the shoulders' rims - drew in the base map's white. HALO_H3_SECONDARY_COLOUR=0: the
+	primary alone, as before) */
+	if (sh->h3_change_colour && sh->multipurpose_bitmap != NONE &&
+		!(getenv("HALO_H3_SECONDARY_COLOUR") && !atoi(getenv("HALO_H3_SECONDARY_COLOUR"))))
+	{
+		unsigned char *extension = region_at(r, root) + H2_MODEL_MATERIAL_EXTENSION_OFFSET;
+
+		if (read32(extension) != H2_MODEL_MATERIAL_MAGIC)
+		{
+			memset(extension, 0, H2_MODEL_MATERIAL_EXTENSION_SIZE);
+			write32(extension, H2_MODEL_MATERIAL_MAGIC);
+			write32(extension + 4, 0xFFFFFFFFUL);
+		}
+		extension[offsetof(struct h2_model_material_extension, flags)] |= _h2_model_material_secondary_bit;
+	}
 }
 
 

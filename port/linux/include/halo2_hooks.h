@@ -308,6 +308,12 @@ int halo2_checkpoint_to_profile(int begin);
 /* (rasterizer_xbox_models.c, an opaque model part drawn) a Halo 2
 material's per-pixel pass over it (bump, specular; the end of that file) */
 /* (not over a part the per-pixel material program drew - h3_obj8.inc) */
+/* (rasterizer_xbox_models.c, a model part's combiners set) a Halo 3 two change colour material's secondary colour
+(rasterizer_model_h3_secondary: a Halo 3 level's alone) */
+#define HALO3_HOOK_MODEL_SECONDARY(shader_model, vertices, dynamic_vertices) \
+	{ void rasterizer_model_h3_secondary(struct shader_model_definition const *, boolean); \
+	rasterizer_model_h3_secondary((shader_model), (vertices) ? (vertices)->type == _rasterizer_vertex_type_model_compressed : \
+		rasterizer_dynamic_vertices_get_type(dynamic_vertices) == _rasterizer_vertex_type_model_compressed); }
 #define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, \
 	decal) { void rasterizer_model_h2_pass_after_part(struct shader_model_definition const *, short, \
 	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); extern int h3_obj8_drew(void); \
@@ -612,6 +618,7 @@ void platform_log(const char *format, ...);
 #define HALO2_CUSTOM_PROGRAM(program, immediate) NULL
 #define HALO2_CUSTOM_UNIFORMS(entry)
 #define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, decal)
+#define HALO3_HOOK_MODEL_SECONDARY(shader_model, vertices, dynamic_vertices)
 #define HALO2_ANISOTROPY_FLOOR(anisotropy) (anisotropy)
 
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)

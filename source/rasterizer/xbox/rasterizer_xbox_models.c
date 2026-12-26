@@ -2307,6 +2307,7 @@ void _rasterizer_model_draw(
 					(boolean)TEST_FLAG(
 						shader_model->model.flags,
 						_shader_model_true_atmospheric_fog_bit));
+				HALO3_HOOK_MODEL_SECONDARY(shader_model, vertex_buffer, dynamic_vertex_buffer_index)
 
 				/* port: the Assault Rifle screen's draw brighter (Light effects) */
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
@@ -2840,5 +2841,39 @@ void rasterizer_model_h2_pass_after_part(
 	}
 	h2_material_model_pass_program(extension, NULL, NULL, 0, NULL, NULL, 0, NULL);
 	rd_set_z_bias(0);
+}
+
+/* (port) Halo 3 mode: a two change colour material's secondary colour - a Halo 3 model's armour, whose shader has
+the model extension's secondary bit (h2_level.c): its multipurpose map's blue the primary colour's mask, its alpha
+the secondary's. This file's combiners tint the base map by the primary alone (the object's change colour C, stage
+2's r0 = lerp(1, C, blue)); Halo 2's per-pixel pass and the desktop's per-pixel program (h3_obj8.inc) draw the
+secondary on their own, so this is where neither runs. The detail stage - the identity t1 = t1 where the shader has
+no detail mask - instead takes r0 to lerp(r0, D, alpha), the object's change colour D: the two masks lie apart on
+the armour's maps, so each plate takes its own colour. The pixel shader is set whole again at the next part */
+void rasterizer_model_h3_secondary(struct shader_model_definition const *shader_model, boolean compressed_vertices)
+{
+	extern unsigned char h3_level_direct_loaded(void);
+	struct h2_model_material_extension const *extension;
+
+	if (!h3_level_direct_loaded() || !local_parameters || shader_model->model.multipurpose_map.index == NONE ||
+		shader_model->model.detail_mask != _shader_detail_mask_none ||
+		!(extension = h2_material_model_extension_get(shader_model)) || !(extension->flags & _h2_model_material_secondary_bit) ||
+		h2_material_model_pass_wanted(extension, compressed_vertices))
+	{
+		return;
+	}
+	pixel_shader.constant_0[3] = real_rgb_color_to_pixel32(&local_parameters->animation.colors[3]);
+	pixel_shader.rgb_inputs[3] = PS_COMBINERINPUTS(
+		PS_REGISTER_T2 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_UNSIGNED_INVERT,
+		PS_REGISTER_R0,
+		PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
+		PS_REGISTER_C0);
+	pixel_shader.rgb_outputs[3] = PS_COMBINEROUTPUTS(
+		PS_REGISTER_DISCARD,
+		PS_REGISTER_DISCARD,
+		PS_REGISTER_R0,
+		PS_COMBINEROUTPUT_IDENTITY);
+	rasterizer_set_pixel_shader(&pixel_shader);
+	local_pixel_shader_dirty_flag = TRUE;
 }
 #endif
