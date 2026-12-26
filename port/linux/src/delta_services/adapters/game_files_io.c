@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../posix.h"
 #include "../../port_config.h"
 #include "../../browser_http.h"
+#include "../../http_url_rules.h"
+#include "../../network_gate.h"
 #include "titles.h"
 
 #include <stdio.h>
@@ -39,9 +41,13 @@ static void live_language(char *text, int size)
 	snprintf(text, (size_t)size, "%s", language && language[0] ? language : "en");
 }
 
+/* (with internet play off, none: the cached set is used and nothing is
+fetched, network_gate.h; a test's site on this computer still is) */
 static const char *live_base(void)
 {
-	return config_string("network.browser_url");
+	const char *base = config_string("network.browser_url");
+
+	return network_online_allowed() || http_url_on_this_computer(base) ? base : "";
 }
 
 static int live_get(const char *url, char *response, int size, int *length, char *error, int error_size)

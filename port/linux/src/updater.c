@@ -89,6 +89,7 @@ update.h's: posix_update.c on Linux, win32_update.c on Windows.
 #include "platform.h"
 #include "port_config.h"
 #include "update.h"
+#include "network_gate.h"
 #include "update_manifest.h"
 #include "update_signature.h"
 
@@ -244,6 +245,28 @@ enum
 };
 
 static SDL_AtomicInt updater_state;
+/* whether the player started the check (Check Now): its downloads, and the
+update's it offers, are the player's own, made with internet play off too
+(network_gate.h) */
+static SDL_AtomicInt updater_player_started;
+
+static int updater_get(const char *url, const char *path, unsigned long long maximum, update_progress_proc progress,
+	void *context, char *error, int error_size)
+{
+	int succeeded;
+#ifdef HALO_GAME_BROWSER
+	int asked = SDL_GetAtomicInt(&updater_player_started);
+
+	if (asked)
+		network_player_asks_begin();
+#endif
+	succeeded = update_download(url, path, maximum, progress, context, error, error_size);
+#ifdef HALO_GAME_BROWSER
+	if (asked)
+		network_player_asks_end();
+#endif
+	return succeeded;
+}
 static char updater_latest_version[48];
 /* the latest release's made time (GitHub's created_at for it, its commit's
 date), when the newer version is that release: update_release_newer */
@@ -778,7 +801,7 @@ static int updater_latest_release(char *version, size_t size, char *made, size_t
 	made[0] = 0;
 	updater_path(path, sizeof(path), "update-check.json");
 	updater_url(url, sizeof(url), 1, "releases/latest");
-	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, error, sizeof(error)))
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, error, sizeof(error)))
 	{
 		platform_log("update: could not check for a new version: %s", error);
 		return 0;
@@ -867,7 +890,7 @@ static int updater_feed(int channel, char *version, size_t size, char **list, si
 	updater_path(signature_path, sizeof(signature_path), file);
 	snprintf(file, sizeof(file), "%s/" UPDATE_MANIFEST, name);
 	updater_url(url, sizeof(url), 0, file);
-	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		platform_log("update: could not read the %s channel's list (%s)", name, reason);
 		return 0;
@@ -876,7 +899,7 @@ static int updater_feed(int channel, char *version, size_t size, char **list, si
 	update_delete_file(path);
 	snprintf(file, sizeof(file), "%s/" UPDATE_MANIFEST ".sig", name);
 	updater_url(url, sizeof(url), 0, file);
-	if (!text || !update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!text || !updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		platform_log("update: the %s channel's list has no signature (%s): not used", name, reason);
 		goto done;
@@ -922,7 +945,7 @@ static char *updater_release_list(const char *version, size_t *list_size)
 	updater_path(signature_path, sizeof(signature_path), "update-release.json.sig");
 	snprintf(file, sizeof(file), "v%s/" UPDATE_MANIFEST, version);
 	updater_url(url, sizeof(url), 0, file);
-	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		platform_log("update: could not read version %s's list (%s)", version, reason);
 		return NULL;
@@ -935,7 +958,7 @@ static char *updater_release_list(const char *version, size_t *list_size)
 	{
 		snprintf(file, sizeof(file), "v%s/" UPDATE_MANIFEST ".sig", version);
 		updater_url(url, sizeof(url), 0, file);
-		if (!update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 		{
 			platform_log("update: version %s's list has no signature (%s): not used", version, reason);
 			SDL_free(text);
@@ -1173,7 +1196,7 @@ static int SDLCALL updater_download_thread(void *context)
 {
 	struct updater_download *download = context;
 	char error[512] = "";
-	int succeeded = update_download(download->url, download->zip_path,
+	int succeeded = updater_get(download->url, download->zip_path,
 		updater_file.listed ? updater_file.size : MAXIMUM_UPDATE_SIZE, updater_download_progress, download, error,
 		sizeof(error));
 
@@ -1246,7 +1269,7 @@ static int updater_download_zip(const char *zip_path, char *error, size_t error_
 	if (updater_in_background)
 	{
 		char reason[512] = "";
-		int succeeded = update_download(download.url, download.zip_path,
+		int succeeded = updater_get(download.url, download.zip_path,
 			updater_file.listed ? updater_file.size : MAXIMUM_UPDATE_SIZE, updater_background_progress, NULL, reason,
 			sizeof(reason));
 
@@ -1399,7 +1422,7 @@ static int updater_unpack(const char *zip_path, char names[][256], int *executab
 		updater_partial_path(signature_path, sizeof(signature_path), signature_name);
 		snprintf(path, sizeof(path), "v%s/%s", updater_install_version, signature_name);
 		updater_url(url, sizeof(url), 0, path);
-		if (!update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 		{
 			snprintf(error, error_size, "the new version's signature could not be downloaded (%s)", reason);
 			goto done;
@@ -1495,7 +1518,7 @@ static int updater_find_file(char *error, size_t error_size)
 	updater_partial_path(signature_path, sizeof(signature_path), UPDATE_MANIFEST ".sig");
 	snprintf(path, sizeof(path), "v%s/" UPDATE_MANIFEST, updater_install_version);
 	updater_url(url, sizeof(url), 0, path);
-	if (!update_download(url, manifest_path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!updater_get(url, manifest_path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		/* (an AppImage updates only from the list: the zip is not one) */
 		if (updater_appimage)
@@ -1519,7 +1542,7 @@ static int updater_find_file(char *error, size_t error_size)
 	{
 		snprintf(path, sizeof(path), "v%s/" UPDATE_MANIFEST ".sig", updater_install_version);
 		updater_url(url, sizeof(url), 0, path);
-		if (!update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 		{
 			snprintf(error, error_size, "the release's list of update files has no signature (%s)", reason);
 			goto done;
@@ -2573,6 +2596,7 @@ int updater_check_now(void)
 	if (!updater_directory[0])
 		snprintf(updater_directory, sizeof(updater_directory), "%s", platform_save_root());
 	updater_make_lock();
+	SDL_SetAtomicInt(&updater_player_started, 1);
 	SDL_SetAtomicInt(&updater_state, _updater_checking);
 	thread = SDL_CreateThread(updater_check_thread, "update check", NULL);
 	if (!thread)
