@@ -1798,6 +1798,17 @@ boolean h3_map_variant_save(
 		if (q->price > 0.0f)
 			variant->spent += q->price * (float)q->maximum;
 	}
+	/* (a variant whose maximums come to more than its budget - some official ones: what it holds, as Forge's meter
+	counts it then) */
+	if (variant->budget > 0.0f && variant->spent > variant->budget + 0.001f)
+	{
+		variant->spent = 0.0f;
+		for (i = 0; i < variant->quota_count; i++)
+		{
+			if (variant->quotas[i].price > 0.0f)
+				variant->spent += variant->quotas[i].price * (float)variant->quotas[i].count;
+		}
+	}
 	/* the header: its title and author, the time; the rest the variant's own */
 	memset(variant->header.title, 0, sizeof(variant->header.title));
 	for (i = 0; title && title[i] && i < 15; i++)
