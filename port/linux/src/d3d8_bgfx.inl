@@ -7058,6 +7058,8 @@ _B, _A: the fog screen clears only alpha, leaving the picture under the
 fog), which bgfx's view clear can't mask: a quad over the view that writes
 only those channels, the blit's program sampling white times the blend
 factor, the clear's color */
+static void bg_output_gamma_set(BOOL present);
+
 static void bg_clear_channels(DWORD channels, D3DCOLOR color)
 {
 	uint64_t state = BGFX_STATE_PT_TRISTRIP | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_FACTOR, BGFX_STATE_BLEND_ZERO);
