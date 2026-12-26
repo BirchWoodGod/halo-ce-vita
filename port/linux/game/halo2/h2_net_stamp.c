@@ -72,7 +72,9 @@ void platform_show_message(char const *title, char const *text);
 boolean h2_net_kinds_on(void);
 void h2_menu_join_refused(char const *text);
 
-extern unsigned long halo_map_generation;
+/* (the maps loaded: halo2_mode_map_loaded. Not halo_map_generation, which a Halo 3 mission made in parts also moves
+at each structure BSP put in - h3_level_parts.inc) */
+extern unsigned long halo_scenario_generation;
 
 static struct
 {
@@ -200,16 +202,18 @@ boolean h2_net_stamp_refused(boolean started)
 	tells the stamp again once this machine has loaded it. A pause on the
 	same map - a stall of this machine a few seconds long after the stamp
 	came - is no load: the stamp heard stays heard, or the game was left
-	H2_NET_STAMP_WAIT later as an older host's) */
+	H2_NET_STAMP_WAIT later as an older host's. Counted by the maps loaded: a Halo 3 co-op joiner that waited 3 s or
+	more for a structure BSP's part as it switched to it took that for a load, and left its host's game 20 s later
+	as "an older version") */
 	if (!h2_net_stamp.looked_at ||
-		(now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP && h2_net_stamp.looked_generation != halo_map_generation))
+		(now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP && h2_net_stamp.looked_generation != halo_scenario_generation))
 	{
 		h2_net_stamp.looks_since = h2_net_stamp.looked_at ? h2_net_stamp.looked_at : now;
 		h2_net_stamp.started_at = 0;
 		h2_net_stamp.gave_up = FALSE;
 	}
 	h2_net_stamp.looked_at = now;
-	h2_net_stamp.looked_generation = halo_map_generation;
+	h2_net_stamp.looked_generation = halo_scenario_generation;
 	if (refused || !h2_net_kinds_on() || global_network_game_server_get() || network_game_is_splitscreen_local())
 		return refused;
 	if (!started)
