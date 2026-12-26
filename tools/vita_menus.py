@@ -25,7 +25,9 @@ replaces one, as on every platform.
   is the desktop's and Android's alone already. SOFT SHADOWS stays: the
   game's own convolution draws it. The pages place rows whose widgets the
   PC version's screen files define, so Video Setup's file
-  (ce/...video_settings.xml) is written too.
+  (ce/...video_settings.xml) is written too, and Audio Setup's
+  (ce/...audio_settings.xml) without HIT SOUNDS and MODS, which the Vita
+  has neither of (ROWS_LEFT_OUT).
 - Controls Setup's controller gets a row of its own on its first page, whose
   the paired controllers are (input.paired_controllers), and two more pages
   under SHOW (port/vita/host/vita_input.c and vita_controls.c read their
@@ -72,6 +74,8 @@ CONTROLS = f"ce/{CONTROLS_NAME}"
 SETTINGS_PAGES = "chupathingy/settings_pages.xml"
 VIDEO_NAME = f"{port_settings.PE}/video_settings".replace("/", ".") + ".xml"
 VIDEO = f"ce/{VIDEO_NAME}"
+AUDIO_NAME = f"{port_settings.PE}/audio_settings".replace("/", ".") + ".xml"
+AUDIO = f"ce/{AUDIO_NAME}"
 NETWORK_NAME = f"{port_settings.PE}/network_setup".replace("/", ".") + ".xml"
 NETWORK = f"ce/{NETWORK_NAME}"
 MAIN_MENU = "chupathingy/main_menu.xml"
@@ -242,8 +246,14 @@ VITA_STICK_ROWS = [
 VITA_PAGES = ["SETTINGS", "TOUCH"]
 VITA_OWN_PAGES = ["BUTTONS", "STICKS"]
 # rows of every platform's or every console's the Vita leaves out: no shadow
-# map to size, no per-pixel lighting, no rumble (the module's text)
-ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "profile.vibration"}
+# map to size, no per-pixel lighting, no rumble (the module's text); no hit
+# sounds (no map the Vita reads has a hit tone, and the game's own sound file
+# is a desktop's: hit_sound.c), no mods folder (mods.c, HALO_MODS), and the
+# rows the Guide leaves out on the Vita for the same reason (settings_rows.c's
+# vita_row_inert: players' names over their heads, developer flames, v-sync)
+ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "profile.vibration",
+                 "audio.hit_sounds", "game.mods", "display.player_names", "display.player_name_scale",
+                 "display.developer_flames", "display.vsync", "display.vrr", "display.mcc_hud_safe_zone"}
 
 
 def vita_rows(rows: list) -> list:
@@ -357,6 +367,7 @@ def files() -> dict:
     return {
         SETTINGS_PAGES: port_settings.chupathingy_settings_pages(),
         VIDEO: port_settings.settings_files()[VIDEO_NAME],
+        AUDIO: port_settings.settings_files()[AUDIO_NAME],
         CONTROLS: port_settings.settings_files()[CONTROLS_NAME],
         NETWORK: port_settings.settings_files()[NETWORK_NAME],
         MAIN_MENU: main_menu_for_vita(),
