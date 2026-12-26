@@ -634,6 +634,8 @@ for the player's account. A local player's grant is the one that came with
 this copy's certificate, for the account its Halo profile proves as; the
 host takes a player's plate only when the grant checks against the home
 network's root keys and names the account the player proved, on Delta */
+
+/* (a player's checked card: defined below, with the machine queries) */
 int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 
 int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer)
@@ -648,7 +650,10 @@ int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *
 	choice = profile_names_local_account(local_player, account);
 	if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
 	{
-		if (getenv("HALO_NAMEPLATE_LOG") && getenv("HALO_NAMEPLATE_LOG")[0] == '2')
+		const char *log = getenv("HALO_NAMEPLATE_LOG");
+
+		/* (HALO_NAMEPLATE_LOG=2 alone: said every time a lobby asks) */
+		if (log && log[0] == '2')
 			platform_log("nameplate: local player %d: no certificate it proves with (profile %d)", local_player, choice);
 		return 0;
 	}
@@ -693,7 +698,6 @@ int delta_peer_game_nameplate_check(int machine_index, int local_player, int own
 	const unsigned char (*roots)[NETWORKS_KEY_SIZE];
 	time_t now = time(NULL);
 	int root_count;
-
 	int unbound = 0;
 
 	if (now <= 0 || !grant || !issuer_data || !delta_peer_game_on_delta())
