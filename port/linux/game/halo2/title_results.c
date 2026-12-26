@@ -211,6 +211,11 @@ struct title_results_event *title_results_event_add(struct title_results_game *g
 	return event;
 }
 
+void title_results_free(char *json)
+{
+	free(json);
+}
+
 char *title_results_json(struct title_results_game const *game, size_t *length)
 {
 	struct text text = { NULL, 0, 0, 0 };

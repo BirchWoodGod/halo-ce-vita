@@ -133,6 +133,10 @@ static void weapon_key(long definition_index, char *key, int size)
 	if (!name)
 		return;
 	snprintf(key, (size_t)size, "%s", name);
+	/* (a Halo 2 or Halo 3 level's tags are named flat, "h2\weapons\smg":
+	the whole name is the weapon) */
+	if ((name[0] == 'h' || name[0] == 'H') && (name[1] == '2' || name[1] == '3') && name[2] == '\\')
+		return;
 	for (pass = 0; pass < 2; pass++)
 	{
 		slash = strrchr(key, '\\');
@@ -555,8 +559,20 @@ static void finish(void)
 		statistic(entry, "suicides", entry->suicides);
 		statistic(entry, "most_kills_in_a_row", results.seen[slot].best_spree);
 		statistic(entry, "seconds_alive", results.seen[slot].alive_ticks / TICKS_PER_SECOND);
-		statistic(entry, "shots_fired", statistics->shots_fired);
-		statistic(entry, "shots_hit", statistics->shots_hit);
+		/* (the original's sums over its damage categories: the weapons'
+		counts here, or the engine's own if more) */
+		{
+			long fired = 0, hit = 0;
+			int weapon;
+
+			for (weapon = 0; weapon < entry->weapon_count; weapon++)
+			{
+				fired += (long)entry->weapons[weapon].shots_fired;
+				hit += (long)entry->weapons[weapon].shots_hit;
+			}
+			statistic(entry, "shots_fired", fired > statistics->shots_fired ? fired : statistics->shots_fired);
+			statistic(entry, "shots_hit", hit > statistics->shots_hit ? hit : statistics->shots_hit);
+		}
 		switch (engine)
 		{
 		case game_engine_ctf:
@@ -711,14 +727,25 @@ static void finish(void)
 		struct game_variant *variant = game_engine_get_variant();
 		long limit = variant->universal_variant.score_to_win;
 		int scored = FALSE;
+		struct game_variant_options const *options = game_variant_options_get();
+		boolean timed = limit <= 0 || (options && h2_rules_time_limit(options->time_limit) > 0);
 
 		for (slot = 0; slot < game->player_count && limit > 0; slot++)
 			scored |= game->players[slot].score >= limit;
 		for (slot = 0; slot < game->team_count && limit > 0; slot++)
 			scored |= game->team_rows[slot].score >= limit;
-		snprintf(game->end_reason, sizeof(game->end_reason), "%s", scored ? "score" : limit <= 0 ? "time" : "other");
+		snprintf(game->end_reason, sizeof(game->end_reason), "%s", scored ? "score" : timed ? "time" : "other");
 	}
-	json = title_results_json(game, &length);
+	{
+		/* (written with the C library's allocator, title_results.c; the
+		upload frees it with the game's: a copy in the game's) */
+		char *written = title_results_json(game, &length);
+
+		json = written ? (char *)malloc(length + 1) : NULL;
+		if (json)
+			csmemcpy(json, written, length + 1);
+		title_results_free(written);
+	}
 	if (!json)
 	{
 		platform_log("Title results: out of memory for game %s", game->id);
