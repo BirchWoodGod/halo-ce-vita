@@ -153,6 +153,13 @@ and named objects made to match */
 boolean h3_campaign_net_devices_entry(int which, unsigned char *entry);
 void h3_campaign_net_devices_told(unsigned char const *entry);
 void h3_campaign_coop_client_devices(void);
+/* (h3_level_parts.inc, a structure BSP loaded, before the objects are connected to it) the items at rest with no floor
+of it under them left out of the map, and those left out that have one put back */
+void h3_campaign_park_objects(long bsp);
+/* (the network, h3_equipment.c) the items the host has out of the map, for its co-op joiners: slot 'which' (0 to 63)
+as 44 bytes (FALSE: none), and a joiner told one (its copies made to match) */
+boolean h3_campaign_net_park_entry(int which, unsigned char *entry);
+void h3_campaign_net_park_told(unsigned char const *entry);
 void h3_campaign_text_draw(short local_player_index);
 
 /* what a multiplayer level's scripts ask for, read without running them: a

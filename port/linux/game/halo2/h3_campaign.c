@@ -10140,6 +10140,353 @@ void h3_level_structure_bsp_leaving(short to)
 	h3_level_part_left(deleted);
 }
 
+/* ---------- items lying in a structure BSP not put in
+
+A mission made in parts has one structure BSP in at a time. A weapon or equipment lying where the new one has no floor
+(on Crow's Nest's floor of BSP 0, the player gone into BSP 5; on a part's scenery, deleted with the part) woke there
+and fell out of the world, on every machine, and was gone when its BSP came back. Now, as a BSP is loaded and before
+the objects are connected to it (h3_level_parts_loaded), an item lying still (at rest, or woken as the part's object it
+lay on went with its part) that does not lie on a floor of the new BSP is left out of the map - kept as it lies, not
+drawn, not moved -, and marked with the BSP it lay in. A floor the test meets need not hold an item (Crow's Nest's SMG
+by the hangar fell through BSP 5's), so for 3 s after the load the host also watches the items it left in: one that
+falls 3 units is put back where it lay and left out as well. When its own BSP is in again and that part's objects are
+made, it is put back where it lay. HALO_H3_PARK_OBJECTS=0: as before. */
+enum { H3S_PARKED_MAXIMUM = 1024 };
+
+static struct
+{
+	void const *scenario;
+	long count;
+	long objects[H3S_PARKED_MAXIMUM];  /* (each item left out this level: its datum index, NONE a free place) */
+	long home[H3S_PARKED_MAXIMUM];     /* (and the BSP it lay in) */
+	long parked, returned, caught;
+	long last_bsp;                     /* (the BSP in before this one: NONE at the level's start) */
+	/* (the items left in at the last BSP's load, watched for a while: one found falling is put back and left out) */
+	long watch_count, watch_until, watch_home;
+	long watch[H3S_PARKED_MAXIMUM];
+	real_point3d watch_at[H3S_PARKED_MAXIMUM];
+} h3s_parked;
+
+static boolean park_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_PARK_OBJECTS") && !atoi(getenv("HALO_H3_PARK_OBJECTS")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void park_level(void)
+{
+	if (h3s_parked.scenario != global_scenario_get())
+	{
+		memset(&h3s_parked, 0, sizeof(h3s_parked));
+		h3s_parked.scenario = global_scenario_get();
+		h3s_parked.last_bsp = NONE;
+	}
+}
+
+/* whether the item lies on a floor of the structure within 0.4 units. Not invisible surfaces, which an item passes,
+nor breakable ones: a seam's sealer is a breakable surface kept broken (h3_campaign_update), and an item on a broken one
+falls */
+static boolean park_floor(struct object_datum *object, long object_index)
+{
+	struct collision_result hit;
+	real_point3d from = object->object.position;
+	real_vector3d down;
+
+	from.z += 0.25f;
+	down.i = 0.0f, down.j = 0.0f, down.k = -0.65f;
+	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_ignore_invisible_surfaces_bit) | FLAG(_collision_test_ignore_breakable_surfaces_bit), &from, &down,
+		object_index, &hit);
+}
+
+/* a parked item: still there, unheld and out of the map */
+static struct object_datum *park_get(long i)
+{
+	struct object_datum *object = h3s_parked.objects[i] != NONE ? object_try_and_get(h3s_parked.objects[i]) : NULL;
+
+	if (!object || TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE)
+		return NULL;
+	return object;
+}
+
+/* an item left out, with the BSP it lay in */
+static void park_note(long object_index, long home)
+{
+	long i, spare = NONE;
+
+	for (i = 0; i < h3s_parked.count; i++)
+	{
+		if (h3s_parked.objects[i] == object_index)
+			break;
+		if (spare == NONE && !park_get(i))
+			spare = i;
+	}
+	if (i == h3s_parked.count)
+	{
+		if (spare != NONE)
+			i = spare;
+		else if (h3s_parked.count < H3S_PARKED_MAXIMUM)
+			i = h3s_parked.count++;
+		else
+			return;
+	}
+	h3s_parked.objects[i] = object_index;
+	h3s_parked.home[i] = home;
+}
+
+static boolean park_still(struct object_datum *object)
+{
+	return TEST_FLAG(object->object.flags, _object_at_rest_bit) || magnitude_squared3d(&object->object.translational_velocity) <= 0.0001f;
+}
+
+void h3_campaign_park_objects(long bsp)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long left = 0, home;
+
+	/* (a network client follows its host's word on which items are left out: h3_campaign_net_park_told; nothing while
+	the level is loaded, before the game's time runs) */
+	if (!park_on() || bsp < 0)
+		return;
+	park_level();
+	home = h3s_parked.last_bsp;
+	h3s_parked.last_bsp = bsp;
+	h3s_parked.watch_count = 0;
+	if (home == NONE || home == bsp || game_connection() == _game_connection_network_client || !game_in_progress())
+		return;
+	/* (those lying still, with no floor of the new BSP under them: left out - objects_reconnect_to_structure_bsp passes
+	over them; the rest watched for 3 s) */
+	h3s_parked.watch_until = game_time_get() + 90;
+	h3s_parked.watch_home = home;
+	object_iterator_new(&iterator, _object_mask_weapon | _object_mask_equipment, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		if (!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			!park_still(object))
+		{
+			continue;
+		}
+		if (park_floor(object, iterator.index))
+		{
+			if (h3s_parked.watch_count < H3S_PARKED_MAXIMUM)
+			{
+				h3s_parked.watch[h3s_parked.watch_count] = iterator.index;
+				h3s_parked.watch_at[h3s_parked.watch_count++] = object->object.position;
+			}
+			continue;
+		}
+		park_note(iterator.index, home);
+		SET_FLAG(object->object.flags, _object_connected_to_map_bit, FALSE);
+		left++;
+	}
+	h3s_parked.parked += left;
+	if (left)
+		platform_log("h3 campaign: structure BSP %ld in: %ld items of BSP %ld with no floor of it under them left out of the map", bsp, left,
+			home);
+}
+
+/* (the host, each tick) a watched item that has fallen 3 units since its BSP's load: put back where it lay, and left
+out of the map */
+static void park_watch(void)
+{
+	long i, caught = 0;
+
+	if (!park_on() || !h3s_parked.watch_count || !game_in_progress())
+		return;
+	if (game_time_get() > h3s_parked.watch_until || game_time_get() < h3s_parked.watch_until - 120)
+	{
+		h3s_parked.watch_count = 0;
+		return;
+	}
+	for (i = 0; i < h3s_parked.watch_count; i++)
+	{
+		long object_index = h3s_parked.watch[i];
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+		real_vector3d forward, up;
+
+		if (!object || !TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			object->object.position.z > h3s_parked.watch_at[i].z - 3.0f)
+		{
+			continue;
+		}
+		h3s_parked.watch[i] = NONE;
+		forward = object->object.forward, up = object->object.up;
+		object_set_position(object_index, &h3s_parked.watch_at[i], &forward, &up);
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+		object_disconnect_from_map(object_index);
+		park_note(object_index, h3s_parked.watch_home);
+		caught++;
+	}
+	if (caught)
+	{
+		h3s_parked.caught += caught;
+		platform_log("h3 campaign: %ld items falling where they lay after the BSP's load put back and left out of the map", caught);
+	}
+}
+
+/* (the part's objects made) the items left out of this BSP put back where they lay */
+static void park_settle(void)
+{
+	struct object_datum *object;
+	long i, back = 0, bsp = h3_level_parts_installed();
+
+	if (!park_on() || game_connection() == _game_connection_network_client || bsp == NONE)
+		return;
+	park_level();
+	for (i = 0; i < h3s_parked.count; i++)
+	{
+		if (h3s_parked.home[i] == bsp && (object = park_get(i)) != NULL)
+		{
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object_reconnect_to_map(h3s_parked.objects[i], NULL);
+			/* (at rest again, as it lay: reconnecting wakes an object, and an item the level placed need not lie on
+			anything it collides with - it stays where it was placed until something moves it) */
+			SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
+			h3s_parked.objects[i] = NONE;
+			back++;
+		}
+	}
+	h3s_parked.returned += back;
+	if (back)
+		platform_log("h3 campaign: structure BSP %ld's objects made: %ld of its items left out put back", bsp, back);
+}
+
+/* the network: a co-op joiner leaves out the items its host left out. An item is the host's, at the same index on
+every machine, and the host stops telling where one is once it is out of the map, so a joiner that decided for itself
+kept some the host had left out (and the reverse), and its copy of one the host caught falling went on falling. The
+host tells the items it has out as entries of the Halo 3 equipment's message, 44 bytes each: kind 11, byte 1 the slot
+(of H3S_PARK_NET_SLOTS), then two items from 4, 20 bytes each - its datum index (-1 none) and where it lies (3 floats)
+- reliably when one changes, all of them once a second, and to a machine that has loaded. A joiner puts its copy of
+each there and takes it out of the map, and puts back (at rest) its copies of the ones no longer named. */
+enum { H3S_PARK_NET = 11, H3S_PARK_NET_SLOTS = 64, H3S_PARK_NET_PER = 2, H3S_PARK_NET_TOLD = H3S_PARK_NET_SLOTS * H3S_PARK_NET_PER };
+
+static struct
+{
+	void const *scenario;
+	long told[H3S_PARK_NET_TOLD];      /* (a joiner: the host's word, slot by slot) */
+	long out[H3S_PARK_NET_TOLD];       /* (a joiner: its copies it took out) */
+	long out_count;
+} h3s_park_net;
+
+static void park_net_level(void)
+{
+	if (h3s_park_net.scenario != global_scenario_get())
+	{
+		long i;
+
+		h3s_park_net.scenario = global_scenario_get();
+		h3s_park_net.out_count = 0;
+		for (i = 0; i < H3S_PARK_NET_TOLD; i++)
+			h3s_park_net.told[i] = NONE;
+	}
+}
+
+static void park_net_put_real(unsigned char *bytes, float value)
+{
+	unsigned long bits = 0;
+
+	memcpy(&bits, &value, 4);
+	sound_net_put32(bytes, bits);
+}
+
+static float park_net_get_real(unsigned char const *bytes)
+{
+	unsigned long bits = sound_net_get32(bytes);
+	unsigned int word = (unsigned int)bits;
+	float value;
+
+	memcpy(&value, &word, 4);
+	return value;
+}
+
+/* (the network, h3_equipment.c) the host's slot 'which' of the items it has out of the map (FALSE: none to tell) */
+boolean h3_campaign_net_park_entry(int which, unsigned char *entry)
+{
+	struct object_datum *object;
+	long i, n = 0, k;
+
+	if (!park_on() || which < 0 || which >= H3S_PARK_NET_SLOTS || game_connection() != _game_connection_network_server ||
+		!h3s.gathered || !h3_level_parts_on())
+	{
+		return FALSE;
+	}
+	park_level();
+	memset(entry, 0, 44);
+	entry[0] = H3S_PARK_NET;
+	entry[1] = (unsigned char)which;
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+		sound_net_put32(entry + 4 + 20 * i, (unsigned long)NONE);
+	for (i = 0, k = 0; i < h3s_parked.count && n < H3S_PARK_NET_PER; i++)
+	{
+		if (!(object = park_get(i)))
+			continue;
+		if (k++ / H3S_PARK_NET_PER != which)
+			continue;
+		sound_net_put32(entry + 4 + 20 * n, (unsigned long)h3s_parked.objects[i]);
+		park_net_put_real(entry + 8 + 20 * n, object->object.position.x);
+		park_net_put_real(entry + 12 + 20 * n, object->object.position.y);
+		park_net_put_real(entry + 16 + 20 * n, object->object.position.z);
+		n++;
+	}
+	return TRUE;
+}
+
+/* (a co-op joiner) the host's word on a slot of the items it has out: this machine's copies made to match */
+void h3_campaign_net_park_told(unsigned char const *entry)
+{
+	long i, k;
+	struct object_datum *object;
+
+	if (!park_on() || entry[0] != H3S_PARK_NET || entry[1] >= H3S_PARK_NET_SLOTS || game_connection() != _game_connection_network_client)
+		return;
+	park_net_level();
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+		h3s_park_net.told[entry[1] * H3S_PARK_NET_PER + i] = (long)sound_net_get32(entry + 4 + 20 * i);
+	/* (put back: those it took out that no slot names now) */
+	for (k = 0; k < h3s_park_net.out_count; k++)
+	{
+		long object_index = h3s_park_net.out[k];
+
+		for (i = 0; i < H3S_PARK_NET_TOLD && h3s_park_net.told[i] != object_index; i++)
+			;
+		if (i < H3S_PARK_NET_TOLD)
+			continue;
+		if ((object = object_try_and_get(object_index)) != NULL && !TEST_FLAG(object->object.flags, _object_connected_to_map_bit) &&
+			object->object.parent_object_index == NONE)
+		{
+			object_reconnect_to_map(object_index, NULL);
+			SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
+		}
+		h3s_park_net.out[k--] = h3s_park_net.out[--h3s_park_net.out_count];
+	}
+	/* (taken out where the host has it: those named that it has in the map) */
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+	{
+		long object_index = h3s_park_net.told[entry[1] * H3S_PARK_NET_PER + i];
+		real_point3d at;
+		real_vector3d forward, up;
+
+		if (object_index == NONE || !(object = object_try_and_get_and_verify_type(object_index, _object_mask_weapon | _object_mask_equipment)) ||
+			!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			h3s_park_net.out_count == H3S_PARK_NET_TOLD)
+		{
+			continue;
+		}
+		at.x = park_net_get_real(entry + 8 + 20 * i);
+		at.y = park_net_get_real(entry + 12 + 20 * i);
+		at.z = park_net_get_real(entry + 16 + 20 * i);
+		forward = object->object.forward, up = object->object.up;
+		object_set_position(object_index, &at, &forward, &up);
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+		object_disconnect_from_map(object_index);
+		h3s_park_net.out[h3s_park_net.out_count++] = object_index;
+	}
+}
+
 /* (each tick) the part put in: its objects made */
 static void parts_objects_make(void)
 {
@@ -10195,6 +10542,7 @@ static void parts_objects_make(void)
 	}
 	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused, %ld devices without groups) in %lu ms",
 		h3_level_parts_installed(), made, count, refused, ungrouped, (unsigned long)(vita_host_time_us() / 1000ULL - began));
+	park_settle();
 }
 
 /* (h3_net.c) the objects of a level just put in, made now and not at its next tick */
@@ -10519,6 +10867,8 @@ void h3_campaign_update(void)
 {
 	long tick, i;
 	real_point3d point;
+
+	park_watch();
 
 	/* (the seam sealers' surfaces - breakable surface 254, h3_level.c - kept broken: the player walks from one
 	structure BSP into the next as in Halo 3. HALO_H3_SEAMS_OPEN=0: walls, as before) */
@@ -12047,6 +12397,23 @@ boolean h3_campaign_net_loop_entry(int which, unsigned char *entry)
 void h3_campaign_net_loop_told(unsigned char const *entry)
 {
 	(void)entry;
+}
+
+boolean h3_campaign_net_park_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_park_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+void h3_campaign_park_objects(long bsp)
+{
+	(void)bsp;
 }
 
 boolean h3_campaign_net_group_entry(int which, unsigned char *entry)
