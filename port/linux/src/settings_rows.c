@@ -910,10 +910,39 @@ int settings_key_hdr_level(const char *key)
 
 /* whether a row shows in this build now: its key this build's, and the
 rows that depend on something only where it is */
+#ifdef HALO_VITA_CONSOLE
+/* (the Vita's: rows whose key its build keeps, read by code it leaves out
+or for hardware it has not, so a change would do nothing there: no mouse;
+no Custom Edition maps, so no OpenSauce looks and no hit sound files; no
+developer flames (no verified names on consoles), no players' names over
+their heads (HALO_CONSOLE_NO_PLAYER_NAMES), no MCC HUD; its display has no
+HDR, VRR or v-sync choice, no anti-aliasing pass and no clipboard) */
+static int vita_row_inert(const char *key)
+{
+	static const char *const keys[] = {
+		"input.mouse_sensitivity", "audio.hit_sounds", "display.developer_flames", "display.player_names",
+		"display.player_name_scale", "display.mcc_hud_safe_zone", "display.vrr", "display.vsync",
+		"display.anti_aliasing", "network.copy_to_clipboard", "network.join_from_clipboard", NULL
+	};
+	int index;
+
+	if (!strncmp(key, "display.opensauce_", 18) || !strncmp(key, "display.hdr", 11))
+		return 1;
+	for (index = 0; keys[index]; index++)
+		if (!strcmp(key, keys[index]))
+			return 1;
+	return 0;
+}
+#endif
+
 static int row_shown(int row)
 {
 	if (config_setting_kind(settings_rows[row].key) < 0)
 		return 0;
+#ifdef HALO_VITA_CONSOLE
+	if (vita_row_inert(settings_rows[row].key))
+		return 0;
+#endif
 	/* (Steam's link: where the built-in Steam download is, and something opens it) */
 	if ((settings_rows[row].kind == _kind_steam_link || settings_rows[row].kind == _kind_folder) &&
 		(!steam_link_available() || !steam_link_action))
@@ -1937,6 +1966,10 @@ const struct settings_row *settings_row_for_key_any_mode(const char *key)
 {
 	int row;
 
+#ifdef HALO_VITA_CONSOLE
+	if (vita_row_inert(key))
+		return NULL;
+#endif
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (strcmp(settings_rows[row].key, key))
