@@ -38,6 +38,8 @@ no player's), each file's checks and the result.
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #include "build_identity.h"
+#include "titles.h"
+#include "network_service.h"
 #endif
 
 #include <pthread.h>
@@ -173,14 +175,20 @@ static const char *pack_name(const struct playlist_manifest *manifest, const str
 static int fetch_manifest(const char *id, char *error, int error_size)
 {
 	static char document[PLAYLIST_MANIFEST_DOCUMENT_SIZE + 2];
-	char signature[SIGNATURE_RESPONSE_SIZE], url[512], why[160];
-	const char *base = config_string("network.browser_url");
-	size_t length = strlen(base), size;
+	char signature[SIGNATURE_RESPONSE_SIZE], url[512], path[160], why[160];
+	/* (Delta's title storage, "" where the chosen provider serves none:
+	network_service.h) */
+	const char *base = NETWORK_SERVICE_SITE(NETWORK_SERVICE_STORAGE);
+	size_t size;
 	int status;
 
-	while (length && base[length - 1] == '/')
-		length--;
-	snprintf(url, sizeof(url), "%.*s/v1/playlists/%s/maps.json", (int)length, base, id);
+	if (!base[0] && config_string("network.browser_url")[0])
+	{
+		snprintf(error, (size_t)error_size, "%s", NETWORK_SERVICE_UNAVAILABLE_LINE);
+		return 0;
+	}
+	snprintf(path, sizeof(path), "/v1/playlists/%s/maps.json", id);
+	network_service_join(url, (int)sizeof(url), base, path);
 	platform_log("playlist maps: GET %s", url);
 	status = posix_browser_request_as(url, NULL, NULL, build_identity_user_agent(), document, (int)sizeof(document), why,
 		(int)sizeof(why));
@@ -200,7 +208,8 @@ static int fetch_manifest(const char *id, char *error, int error_size)
 		snprintf(error, (size_t)error_size, "the map set is too large");
 		return 0;
 	}
-	snprintf(url, sizeof(url), "%.*s/v1/playlists/%s/maps.json.sig", (int)length, base, id);
+	snprintf(path, sizeof(path), "/v1/playlists/%s/maps.json.sig", id);
+	network_service_join(url, (int)sizeof(url), base, path);
 	status = posix_browser_request_as(url, NULL, NULL, build_identity_user_agent(), signature, (int)sizeof(signature), why,
 		(int)sizeof(why));
 	if (status != 200)
