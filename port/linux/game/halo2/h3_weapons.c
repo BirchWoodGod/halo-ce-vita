@@ -1150,6 +1150,9 @@ H2_ALIGN static void h3w_read_key(unsigned char *key, char const *kind, struct h
 			h3w_memo_bytes(&h, skeleton->nodes, skeleton->node_size * (unsigned long)skeleton->node_count);
 	}
 	h3w_memo_key(&h, key);
+	if (getenv("HALO_H3_MEMO_KEY_LOG") && atoi(getenv("HALO_H3_MEMO_KEY_LOG")))
+		platform_log("h3 weapons: read key: %s %s tag %ld look %s skeleton %d hud1 %d: %02x%02x%02x%02x", kind, h3_cache_tag_name(cache, mode_tag),
+			mode_tag, look ? look : "-", skeleton != NULL, (int)h3_hud1_enabled(), key[0], key[1], key[2], key[3]);
 }
 
 /* the reads proven this make (a read's memo's notes read again once) */
@@ -1385,6 +1388,25 @@ H2_ALIGN static void h3w_piece_key(unsigned char *key, unsigned char const *read
 	h3w_memo_number(&h, slot);
 	h3w_memo_number(&h, choice);
 	h3w_memo_key(&h, key);
+	/* (debug: HALO_H3_MEMO_KEY_LOG=1, what a piece's key is made of - to find why two builds' keys differ) */
+	if (getenv("HALO_H3_MEMO_KEY_LOG") && atoi(getenv("HALO_H3_MEMO_KEY_LOG")))
+	{
+		char line[1024];
+		int used = snprintf(line, sizeof(line), "%s read %02x%02x%02x%02x key %02x%02x%02x%02x nodes %ld:", kind, read_key[0], read_key[1],
+			read_key[2], read_key[3], key[0], key[1], key[2], key[3], node_count);
+
+		for (k = 0; k < node_count && used < 700; k++)
+			used += snprintf(line + used, sizeof(line) - (size_t)used, " %d", (int)node_map[k]);
+		used += snprintf(line + used, sizeof(line) - (size_t)used, " | materials %ld:", material_count);
+		for (k = 0; k < material_count && used < 900; k++)
+			used += snprintf(line + used, sizeof(line) - (size_t)used, "%c", shaders[k] == NONE ? 'N' : 's');
+		if (offset)
+			snprintf(line + used, sizeof(line) - (size_t)used, " | offset %08x %08x %08x slot %ld choice %ld", *(unsigned int const *)&offset[0],
+				*(unsigned int const *)&offset[1], *(unsigned int const *)&offset[2], slot, choice);
+		else
+			snprintf(line + used, sizeof(line) - (size_t)used, " | slot %ld choice %ld", slot, choice);
+		platform_log("h3 weapons: piece key: %s", line);
+	}
 }
 
 /* a section added to m (h2w_model_add_section) - and, for a pack being
@@ -3290,7 +3312,8 @@ H2_ALIGN static void h3w_graph_key(unsigned char *key, struct h3_cache *cache, l
 	h.b = 0x84222325CBF29CE4ULL;
 	h3w_memo_string(&h, "h3 first-person graph");
 	h3w_memo_number(&h, H3W_PIECE_MEMO_VERSION);
-	h3w_memo_number(&h, (long long)sizeof(struct h2w_graph));
+	/* (the graph's bytes as the pack holds them: the same on every build) */
+	h3w_memo_number(&h, H3W_GRAPH_BYTES);
 	h3w_memo_string(&h, h3_cache_tag_name(cache, jmad));
 	h3w_memo_number(&h, jmad);
 	h3w_memo_number(&h, h3_cache_is_x360(cache));
