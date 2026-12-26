@@ -2289,6 +2289,10 @@ static const struct
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
 	{ "game.forge_full_list", "FORGE FULL LIST", "Every object the map has, and other maps'.", NULL, NULL, NULL },
+#ifdef HALO_HALO2
+	{ "game.forge_hosted", "FORGE HOSTED GAMES", "Halo 3: a game hosted for others is Forge, edited together.", NULL,
+	  NULL, NULL },
+#endif
 	{ "game.forge_held_facing", "FORGE FACING", "Keep a held object's facing, or turn it with the view.",
 	  "keep|view", NULL, NULL },
 	{ "game.workshop_item_limit_mb", "WORKSHOP ITEM LIMIT", "The largest Workshop item the game downloads.",

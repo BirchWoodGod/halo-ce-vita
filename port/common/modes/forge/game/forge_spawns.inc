@@ -919,6 +919,10 @@ static void forge_spawn_choose(
 	struct forge_spawn *spawn;
 	real distance;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Markers"))
+		return;
+#endif
 	if (!forge_camera_get(&position, &forward))
 		return;
 	if (forge_objects_counted() >= forge_objects_budget() || forge_spawn_points() >= FORGE_MAXIMUM_SPAWNS ||
@@ -1017,7 +1021,7 @@ short forge_spawn_location(
 	unsigned long spawn_seed;
 
 	/* (a local game's only, as forge_netgame_wanted) */
-	if (!forge_globals.game_active || player_index == NONE || !forge_connection_local())
+	if (!forge_globals.game_active || player_index == NONE || !forge_decides())
 		return _forge_spawn_location_map;
 	player = player_get(player_index);
 	absolute = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);

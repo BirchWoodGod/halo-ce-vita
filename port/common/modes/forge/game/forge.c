@@ -16,7 +16,10 @@ Off unless game.forge is true (config.toml, HALO_FORGE): until then the
 console's "forge" commands say so and nothing else of this file runs, and
 nothing of a game, its objects or what is sent changes. Network games are
 never Forge's: a Forge game is a local game, and a layout played is placed
-by the machine that hosts a local game alone (forge_session_update).
+by the machine that hosts a local game alone (forge_session_update) - but in
+Halo 3 mode, with game.forge_hosted on, a game hosted for others is a Forge
+game its machines edit together, the host's layout everyone's
+(forge_network.inc).
 
 The session: FORGE in the Multiplayer menu (the Chupathingy menus, with
 game.forge on: forge_menu.c's lobby), or "forge start <map>" in the console,
@@ -317,6 +320,21 @@ unsigned long system_milliseconds(void);
 /* ui_widget.c's: a menu, or a screen of code over them, takes the input */
 boolean ui_widgets_take_input(void);
 
+#ifdef HALO_HALO2
+/* (forge_network.inc) */
+static boolean forge_net_host_allowed(void);
+static boolean forge_net_client(void);
+static boolean forge_net_host(void);
+static boolean forge_net_client_ask_place(long tag_index, real_point3d const *position, real_vector3d const *forward,
+	real_vector3d const *up);
+static boolean forge_net_client_ask_move(long object_index);
+static boolean forge_net_client_ask_delete(long object_index);
+static boolean forge_net_host_only(char const *what);
+static void forge_net_map_taken(long object_index, short category, long index, boolean keep);
+static void forge_net_map_loaded(char const *scenario_name);
+static void forge_net_client_update(void);
+#endif
+
 /* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
 here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
 static boolean forge_connection_local(
@@ -332,9 +350,27 @@ static boolean forge_connection_local(
 		if (halo3_mode_active() && game_connection() == _game_connection_network_server && network_game_is_splitscreen_local())
 			return TRUE;
 	}
+	/* (Halo 3 mode: a game hosted for others with game.forge_hosted on, and a machine that joined one and has heard
+	its host's Forge game: forge_network.inc) */
+	if (forge_net_host_allowed() || forge_net_client())
+		return TRUE;
 #endif
 	return FALSE;
 }
+#ifdef HALO_HALO2
+/* whether this machine decides the Forge game's own state: its markers' netgame flags and spawns, its items' respawns,
+its AI - a local game's, a hosted one's; not a network client's, which follows its host (forge_network.inc) */
+static boolean forge_decides(
+	void)
+{
+	if (forge_net_client())
+		return FALSE;
+	return forge_connection_local();
+}
+#else
+#define forge_decides forge_connection_local
+#endif
+
 /* game_engine.c's built-in game types */
 struct game_variant *build_game_variant_slayer(struct game_variant *variant);
 struct game_variant *build_game_variant_team_slayer(struct game_variant *variant);
@@ -822,6 +858,14 @@ struct forge_placed
 	boolean waiting;
 	/* (forge_physics.inc) its collision switch set by its PHASED physics */
 	boolean phased_applied;
+#ifdef HALO_HALO2
+	/* (forge_map_objects.inc) one of the map's own objects taken into the layout: its placement (category, index
+	in the scenario's block; category NONE: none) - (forge_network.inc) on a network client, the host's object of a
+	kind every machine has at the same index (NONE: one this machine made itself), waited for until it is there */
+	short map_category;
+	long map_index;
+	long net_object_index;
+#endif
 };
 
 /* a step of the undo history */
@@ -1906,6 +1950,11 @@ static void forge_placed_add(
 	placed->respawn_seconds = FORGE_DEFAULT_RESPAWN_SECONDS;
 	placed->ai_team = FORGE_AI_TEAM_DEFAULT;
 	placed->dead_tick = 0;
+#ifdef HALO_HALO2
+	placed->map_category = NONE;
+	placed->map_index = NONE;
+	placed->net_object_index = NONE;
+#endif
 	placed->id = ++forge_globals.next_id;
 	forge_globals.placed_count++;
 	if (placed->ai)
@@ -2014,6 +2063,10 @@ static short forge_group_delete(
 	short first = forge_marker_category_first(category);
 	long deleted_ids[FORGE_MAXIMUM_OBJECTS];
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Deleting all"))
+		return 0;
+#endif
 	if (category < 0 || category >= NUMBER_OF_FORGE_CATEGORIES)
 		return 0;
 	/* (the AI characters: CLEAR ALL AI, the dead with them) */
@@ -2752,6 +2805,14 @@ layout's from now on: forge_map_objects.inc) */
 static void forge_grab(
 	long object_index)
 {
+#ifdef HALO_HALO2
+	/* (a network client: held here, and asked of the host where it is let go - forge_network.inc) */
+	if (forge_net_client())
+	{
+		forge_grab_local(object_index);
+		return;
+	}
+#endif
 	if (!forge_map_object_take(object_index, TRUE))
 		return;
 	forge_grab_local(object_index);
@@ -2787,6 +2848,11 @@ static void forge_drop(
 		platform_log("forge: dropped %s (%s) at %.2f %.2f %.2f facing %.2f %.2f %.2f", name,
 			forge_tag_leaf(object->definition_index), object->object.position.x, object->object.position.y,
 			object->object.position.z, object->object.forward.i, object->object.forward.j, object->object.forward.k);
+#ifdef HALO_HALO2
+		/* (a network client: where it was let go asked of the host) */
+		if (forge_net_client())
+			forge_net_client_ask_move(forge_globals.held_object_index);
+#endif
 	}
 	forge_globals.held_object_index = NONE;
 	forge_globals.held_spawned = FALSE;
@@ -3043,6 +3109,16 @@ static void forge_delete(
 
 	if (!object || forge_object_is_players(object_index))
 		return;
+#ifdef HALO_HALO2
+	/* (a network client: the delete asked of the host, which deletes it everywhere) */
+	if (forge_net_client())
+	{
+		if (object_index == forge_globals.held_object_index)
+			forge_globals.held_object_index = NONE;
+		forge_net_client_ask_delete(object_index);
+		return;
+	}
+#endif
 	/* (one of the map's own: taken away from the map's, saved so) */
 	if (!forge_map_object_take(object_index, FALSE))
 		return;
@@ -3094,6 +3170,17 @@ static long forge_place(
 		snprintf(name, sizeof(name), "%s", forge_globals.palette[entry].name);
 	else
 		forge_tag_readable_name(tag_index, name, sizeof(name));
+#ifdef HALO_HALO2
+	/* (a network client: the placing asked of the host, which places it everywhere and hands it to this machine's
+	monitor to hold - forge_network.inc) */
+	if (forge_net_client())
+	{
+		*refusal = _forge_place_refused;
+		if (forge_net_client_ask_place(tag_index, position, forward, up) && !quiet)
+			forge_notice("Placing %s", name);
+		return NONE;
+	}
+#endif
 	forge_placed_update();
 	/* (a Halo 3 map's own budget: each kind's most and its money,
 	forge_halo3.inc) */
@@ -3812,6 +3899,10 @@ static void forge_undo_step(
 	long tag_index;
 	short result;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Undo and redo"))
+		return;
+#endif
 	result = forge_undo_step_result(redo, &kind, &tag_index);
 	csmemset(&entry, 0, sizeof(entry));
 	entry.kind = (short)PIN(kind, 0, NUMBER_OF_FORGE_UNDO_KINDS - 1);
@@ -3992,6 +4083,10 @@ static void forge_property_apply(
 	struct forge_spawn *spawn = forge_properties_spawn();
 	short index;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Properties"))
+		return;
+#endif
 	/* (a marker's: forge_spawns.inc) */
 	if (spawn)
 	{
@@ -4325,6 +4420,10 @@ static boolean forge_variant_save(
 	char const *warning;
 	boolean done = FALSE;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Saving"))
+		return FALSE;
+#endif
 	snprintf(title, sizeof(title), "%s", title_text ? title_text : "");
 	why[0] = 0;
 	if (!title[0] || !forge_file_text_valid(title, (int)sizeof(title)))
@@ -4696,6 +4795,10 @@ static void forge_new_round_start(
 	real_point3d position;
 	real_vector3d forward;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("A new round"))
+		return;
+#endif
 	if (object_try_and_get(forge_globals.held_object_index))
 		forge_drop();
 	forge_globals.round_monitor = forge_globals.active;
@@ -5680,6 +5783,11 @@ void forge_map_loaded(
 	/* (the budget and the AI's most, as set now) */
 	if (forge_globals.game_requested)
 		forge_limits_read();
+#ifdef HALO_HALO2
+	/* (Halo 3 mode, game.forge_hosted: a multiplayer map hosted for others is a Forge game of it - forge_network.inc;
+	the network's state of the last map let go) */
+	forge_net_map_loaded(scenario_name);
+#endif
 	/* (the map asked for is the one loaded, by its path; a local game only) */
 	forge_globals.reload_pending = FALSE;
 	forge_globals.game_active = forge_globals.game_requested && scenario_name &&
@@ -6222,8 +6330,16 @@ void forge_update(
 	}
 	if (!forge_globals.game_active)
 		return;
+#ifdef HALO_HALO2
+	/* (a network client's layout is its host's word: forge_network.inc) */
+	if (forge_net_client())
+		forge_net_client_update();
+	else
+#endif
+	{
 	forge_item_life_update();
 	forge_ai_life_update();
+	}
 	/* (the characters' movement, the craft's flights: forge_ai_move.inc) */
 	forge_ai_move_update();
 	/* (NEW ROUND: once the Forge menu has closed and the game runs - the engine
@@ -6292,6 +6408,10 @@ void forge_update(
 		return;
 	}
 	forge_placed_update();
+#ifdef HALO_HALO2
+	/* (a network client's placed spots are its host's: forge_network.inc) */
+	if (!forge_net_client())
+#endif
 	forge_homes_update();
 	forge_physics_update();
 	forge_ai_hold();
@@ -6751,6 +6871,35 @@ static long forge_command_target(
 		}
 		return NONE;
 	}
+#ifdef HALO_HALO2
+	/* ("@<index>": the object of that index, one of the map's say - every machine of a network game has the map's at
+	the same indices) */
+	if (rest[0] == '@')
+	{
+		short index;
+		long absolute = atol(rest + 1);
+
+		for (index = 0; index < forge_globals.placed_count && index < FORGE_MAXIMUM_OBJECTS; index++)
+		{
+			long object_index = forge_globals.placed[index].object_index;
+
+			if (object_index != NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index) == absolute)
+				return forge_object_alive(object_index) ? object_index : NONE;
+		}
+		{
+			struct object_iterator iterator;
+			struct object_datum *object;
+
+			object_iterator_new(&iterator, 0xFFFFFFFFUL, 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+			{
+				if (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index) == absolute)
+					return forge_object_alive(iterator.index) ? iterator.index : NONE;
+			}
+		}
+		return NONE;
+	}
+#endif
 	return forge_target_object();
 }
 
@@ -6974,8 +7123,15 @@ boolean forge_command(
 			char const *state = !object ? "gone" : TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? "destroyed" :
 				"there";
 
+#ifdef HALO_HALO2
+			platform_log("forge: object %d: %s (id %ld, object %ld) %s at %.2f %.2f %.2f, placed at %.2f %.2f %.2f facing %.3f %.3f %.3f, "
+				"team %d, respawn %d s, physics %s", index, name, placed->id,
+				placed->object_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(placed->object_index) : -1L, state,
+#else
 			platform_log("forge: object %d: %s (id %ld) %s at %.2f %.2f %.2f, placed at %.2f %.2f %.2f facing %.3f %.3f %.3f, "
-				"team %d, respawn %d s, physics %s", index, name, placed->id, state, object ? object->object.position.x : 0.f,
+				"team %d, respawn %d s, physics %s", index, name, placed->id, state,
+#endif
+				object ? object->object.position.x : 0.f,
 				object ? object->object.position.y : 0.f, object ? object->object.position.z : 0.f, placed->home.position.x,
 				placed->home.position.y, placed->home.position.z, placed->home.forward.i, placed->home.forward.j,
 				placed->home.forward.k, placed->team, placed->respawn_seconds,
@@ -7122,6 +7278,11 @@ boolean forge_command(
 			forge_globals.snap ? "on" : "off", forge_globals.variant_title);
 		return TRUE;
 	}
+#ifdef HALO_HALO2
+	/* (a network game's host with no monitor, a server: its console saves the layout the clients edit) */
+	if (!forge_globals.active && !strcmp(word, "save") && rest[0] && forge_net_host())
+		return forge_variant_save(rest);
+#endif
 	if (!forge_globals.active)
 	{
 		platform_log("forge: %s: not the monitor (a Forge game: forge start <map>, then forge on)", word);
@@ -7318,7 +7479,11 @@ boolean forge_command(
 			forge_marker_grab(spawn->id, distance);
 			return TRUE;
 		}
+#ifdef HALO_HALO2
+		object_index = rest[0] == '#' || rest[0] == '@' ? forge_command_target(rest) : forge_object_under_crosshair();
+#else
 		object_index = rest[0] == '#' ? forge_command_target(rest) : forge_object_under_crosshair();
+#endif
 		if (object_index == NONE)
 		{
 			platform_log("forge: nothing to grab");
@@ -7481,3 +7646,4 @@ with this file's) */
 #include "forge_menu_link.inc"
 #include "forge_map_objects.inc"
 #include "forge_halo3.inc"
+#include "forge_network.inc"

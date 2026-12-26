@@ -2649,6 +2649,14 @@ static const struct config_setting config_settings[] =
 		"(20 world units, about 60 m), \"medium\" (35 world units, about 105 m)\n"
 		"or \"far\" (60 world units, about 180 m: the default). GRAB RANGE in the\n"
 		"Forge menu's OPTIONS. See docs/forge.md." },
+#ifdef HALO_HALO2
+	{ "game.forge_hosted", _config_boolean, "false", "HALO_FORGE_HOSTED", _environment_value, _platform_all,
+		"Halo 3 mode: a multiplayer game this machine hosts for others (a\n"
+		"player hosting, or a dedicated server) is a Forge game of the map,\n"
+		"and every machine that joins edits it with the host: what anyone\n"
+		"places, moves or deletes is the host's, and everyone's. Off: hosted\n"
+		"games play as ever. See docs/forge.md." },
+#endif
 	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"
 		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"

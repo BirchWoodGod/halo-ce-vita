@@ -608,6 +608,10 @@ static void forge_marker_grab(
 {
 	struct forge_spawn *spawn = forge_spawn_of_id(id);
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Markers"))
+		return;
+#endif
 	if (!spawn)
 		return;
 	forge_globals.held_marker_id = id;

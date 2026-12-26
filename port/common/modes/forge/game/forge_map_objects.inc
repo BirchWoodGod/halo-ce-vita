@@ -362,7 +362,18 @@ static boolean forge_map_object_take(
 		placed = forge_placed_of_object(object_index);
 		if (placed && category == _forge_canvas_items)
 			placed->respawn_seconds = forge_map_item_spawn_seconds(index);
+#ifdef HALO_HALO2
+		if (placed)
+		{
+			placed->map_category = category;
+			placed->map_index = index;
+		}
+#endif
 	}
+#ifdef HALO_HALO2
+	/* (a network Forge game's host: told to the other machines, forge_network.inc) */
+	forge_net_map_taken(object_index, category, index, keep);
+#endif
 	platform_log("forge: the map's %s (%s %ld) %s", name, forge_map_category_log_names[category], index,
 		keep ? "is the layout's now" : "taken away");
 	return TRUE;
@@ -447,8 +458,14 @@ static void forge_map_objects_log(
 		}
 		object = object_get(made->object_index);
 		forge_object_name(made->object_index, name, sizeof(name));
+#ifdef HALO_HALO2
+		platform_log("forge: map object %s %d: %s (object %ld, %s) at %.2f %.2f %.2f", forge_map_category_log_names[made->category],
+			(int)made->index, name, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(made->object_index), forge_tag_leaf(object->definition_index),
+			object->object.position.x, object->object.position.y, object->object.position.z);
+#else
 		platform_log("forge: map object %s %d: %s at %.2f %.2f %.2f", forge_map_category_log_names[made->category],
 			(int)made->index, name, object->object.position.x, object->object.position.y, object->object.position.z);
+#endif
 		listed++;
 	}
 	line[0] = 0;
