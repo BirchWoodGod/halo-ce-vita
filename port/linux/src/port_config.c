@@ -3424,9 +3424,9 @@ static const struct config_setting config_settings[] =
 		"BRIGHTNESS: the picture on its way to the screen. 1.0 (the default)\n"
 		"shows it as drawn, as on the Xbox; higher values lift the dark areas\n"
 		"(the picture is raised to 1/gamma), up to 2.0, and lower ones deepen\n"
-		"them, down to 0.5. The HUD and the menus too. On a computer, the bgfx\n"
-		"and OpenGL renderers; on the Xbox 360, for matching the original Xbox\n"
-		"on the same TV. Changes at once." },
+		"them, down to 0.5. The HUD changes with it. On a computer, the bgfx and\n"
+		"OpenGL renderers; on the Xbox 360, for matching the original Xbox on\n"
+		"the same TV. Changes at once." },
 	{ "console.picture_frame", _config_integer, "0", NULL, _environment_value, _platform_console_gl,
 		"For comparing the renderers: the picture of this frame, and of the\n"
 		"frame three times as late, written beside the game as pictureN.raw\n"
