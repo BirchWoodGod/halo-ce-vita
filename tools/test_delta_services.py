@@ -164,9 +164,11 @@ int main(void)
 	{
 		const struct delta_service_row *row = delta_service_row(service);
 		CHECK(row && row->service == service && row->key[0] && row->name[0], "each service has its row");
-		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS)
+		/* (bans and messages promise nothing: no voice messages, ever) */
+		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS && service != DELTA_SERVICE_INBOX)
 			CHECK(delta_service_not_yet(service)[0], "a service not done says what's coming");
 	}
+	CHECK(!delta_service_not_yet(DELTA_SERVICE_INBOX)[0], "messages: no voice messages promised");
 	CHECK(!delta_service_row(0) && !delta_service_row(NUMBER_OF_DELTA_SERVICES), "no row past the ends");
 	CHECK(!strcmp(delta_service_result_text(DELTA_SERVICE_NOT_YET), "not yet"), "result words");
 
