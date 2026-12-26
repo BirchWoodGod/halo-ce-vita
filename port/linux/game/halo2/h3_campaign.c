@@ -5482,16 +5482,210 @@ void h3_campaign_net_sound_told(unsigned char const *entry)
 		platform_log("h3 campaign: tick %ld: the host's sound call %lu played here: %s (%ld ticks)", game_time_get(), number, function, length);
 }
 
+/* ---------- the network: the scripts' looping sounds (music, ambience) on a co-op joiner
+
+A loop is state, not an event: a joiner that came in after it began, or a revert on the host that stopped it, must
+see the host's loops as they are. The host keeps the loops its scripts started (each: the call that started it, by
+its sound tag's argument) - kept with a checkpoint, put back by a revert, all stopped as the scripts begin again - and
+tells them as entries of the Halo 3 equipment's message, 44 bytes each: kind 10, byte 1 the slot (of H3S_NET_LOOPS),
+byte 2 bit 0 a loop is there, 8 its sound tag's argument, 12 the call that started it, 16 the arguments' kinds, 20 the
+units they name (as kind 7's). Reliably when one changes, all of them once a second, and to a machine that has
+loaded. A joiner stops the loop it started in a slot that changed and starts the host's. Loop starts and stops are
+not told as kind 7's calls. */
+
+enum
+{
+	H3S_NET_LOOP = 10,
+	H3S_NET_LOOPS = 16
+};
+
+struct h3s_net_loop
+{
+	boolean on;
+	unsigned long key, datum, kinds;
+	long units[H3_SOUND1_ARGUMENTS];
+};
+
+static struct
+{
+	void const *scenario;
+	struct h3s_net_loop now[H3S_NET_LOOPS], kept[H3S_NET_LOOPS];  /* (the host's) */
+	struct h3s_net_loop here[H3S_NET_LOOPS];                      /* (a joiner's: what it started from each slot) */
+} h3s_net_loops;
+
+static void loop_net_level(void)
+{
+	if (h3s_net_loops.scenario != global_scenario_get())
+	{
+		memset(&h3s_net_loops, 0, sizeof(h3s_net_loops));
+		h3s_net_loops.scenario = global_scenario_get();
+	}
+}
+
+static boolean loop_function(char const *function, boolean *start)
+{
+	*start = !strcmp(function, "sound_looping_start");
+	return *start || !strcmp(function, "sound_looping_stop") || !strcmp(function, "sound_looping_stop_immediately");
+}
+
+/* (the host) a loop started or stopped by the scripts, kept for the joiners */
+static void loop_net_note(unsigned long datum, char const *function, struct h3_sound1_argument const *a, long n)
+{
+	boolean start;
+	long k, slot = NONE, i;
+
+	if (!sound_net_on() || n < 1 || a[0].kind != H3_SOUND1_ARGUMENT_TAG || !loop_function(function, &start))
+		return;
+	loop_net_level();
+	for (k = 0; k < H3S_NET_LOOPS; k++)
+	{
+		if (h3s_net_loops.now[k].on && h3s_net_loops.now[k].key == a[0].datum)
+			slot = k;
+	}
+	if (!start)
+	{
+		if (slot != NONE)
+			h3s_net_loops.now[slot].on = FALSE;
+		return;
+	}
+	for (k = 0; slot == NONE && k < H3S_NET_LOOPS; k++)
+	{
+		if (!h3s_net_loops.now[k].on)
+			slot = k;
+	}
+	if (slot == NONE)
+		return;
+	memset(&h3s_net_loops.now[slot], 0, sizeof(h3s_net_loops.now[slot]));
+	h3s_net_loops.now[slot].on = TRUE;
+	h3s_net_loops.now[slot].key = a[0].datum;
+	h3s_net_loops.now[slot].datum = datum;
+	for (i = 0; i < n && i < H3_SOUND1_ARGUMENTS; i++)
+	{
+		h3s_net_loops.now[slot].kinds |= (unsigned long)(a[i].kind & 7) << (3 * i);
+		h3s_net_loops.now[slot].units[i] = a[i].kind == H3_SOUND1_ARGUMENT_OBJECT ? a[i].object : NONE;
+	}
+}
+
+/* (the host's checkpoint_take / checkpoint_restore / campaign_start) its loops as h3_sound1_checkpoint keeps them */
+static void loop_net_checkpoint(int what)
+{
+	loop_net_level();
+	if (what == H3_SOUND1_CHECKPOINT_TAKE)
+		memcpy(h3s_net_loops.kept, h3s_net_loops.now, sizeof(h3s_net_loops.kept));
+	else if (what == H3_SOUND1_CHECKPOINT_RESTORE)
+		memcpy(h3s_net_loops.now, h3s_net_loops.kept, sizeof(h3s_net_loops.now));
+	else
+		memset(h3s_net_loops.now, 0, sizeof(h3s_net_loops.now));
+}
+
+/* (the network, h3_equipment.c) the host's loop in slot 'which', as an entry (FALSE: none to tell - not a campaign
+level's host) */
+boolean h3_campaign_net_loop_entry(int which, unsigned char *entry)
+{
+	struct h3s_net_loop const *l;
+	long i;
+
+	if (!sound_net_on() || which < 0 || which >= H3S_NET_LOOPS || game_connection() != _game_connection_network_server ||
+		!h3s.gathered || !h3s.script_count)
+	{
+		return FALSE;
+	}
+	loop_net_level();
+	l = &h3s_net_loops.now[which];
+	memset(entry, 0, 44);
+	entry[0] = H3S_NET_LOOP;
+	entry[1] = (unsigned char)which;
+	entry[2] = l->on ? 1 : 0;
+	if (l->on)
+	{
+		sound_net_put32(entry + 8, l->key);
+		sound_net_put32(entry + 12, l->datum);
+		sound_net_put32(entry + 16, l->kinds);
+		for (i = 0; i < H3_SOUND1_ARGUMENTS; i++)
+			sound_net_put32(entry + 20 + 4 * i, (unsigned long)l->units[i]);
+	}
+	return TRUE;
+}
+
+/* (a joiner) a call of the host's played here as the host played it: its kinds and units */
+static long sound_net_play(unsigned long datum, unsigned long kinds, long const *units, char const *as)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	char const *function;
+	long n = sound_arguments(datum, a, &function, FALSE), i;
+
+	if (n < 0)
+		return -1;
+	for (i = 0; i < n; i++)
+	{
+		short kind = (short)((kinds >> (3 * i)) & 7);
+
+		if (kind == H3_SOUND1_ARGUMENT_OBJECT)
+		{
+			a[i].object = units[i] != NONE && object_try_and_get(units[i]) ? units[i] : NONE;
+			kind = a[i].object != NONE ? H3_SOUND1_ARGUMENT_OBJECT : H3_SOUND1_ARGUMENT_NONE;
+		}
+		/* (a place the host worked out from the level's own placement: worked out here the same way) */
+		else if (kind == H3_SOUND1_ARGUMENT_POINT && a[i].kind != H3_SOUND1_ARGUMENT_POINT)
+			kind = H3_SOUND1_ARGUMENT_NONE;
+		a[i].kind = kind;
+	}
+	/* (a loop's stop: the call that started it, its sound tag alone) */
+	if (as)
+		return h3_sound1_script_call(as, a, 1);
+	return h3_sound1_script_call(function, a, n);
+}
+
+/* (a co-op joiner) the host's word on a loop slot: the loop this machine started from it stopped, the host's started */
+void h3_campaign_net_loop_told(unsigned char const *entry)
+{
+	struct h3s_net_loop told, *here;
+	long i;
+
+	if (!sound_net_on() || entry[0] != H3S_NET_LOOP || entry[1] >= H3S_NET_LOOPS ||
+		game_connection() != _game_connection_network_client || !h3s.gathered)
+	{
+		return;
+	}
+	loop_net_level();
+	memset(&told, 0, sizeof(told));
+	told.on = (entry[2] & 1) != 0;
+	if (told.on)
+	{
+		told.key = sound_net_get32(entry + 8);
+		told.datum = sound_net_get32(entry + 12);
+		told.kinds = sound_net_get32(entry + 16);
+		for (i = 0; i < H3_SOUND1_ARGUMENTS; i++)
+			told.units[i] = (long)sound_net_get32(entry + 20 + 4 * i);
+	}
+	here = &h3s_net_loops.here[entry[1]];
+	if (here->on == told.on && (!told.on || (here->datum == told.datum && here->key == told.key)))
+		return;
+	if (here->on)
+	{
+		sound_net_play(here->datum, here->kinds, here->units, "sound_looping_stop");
+		platform_log("h3 campaign: tick %ld: the host's loop %d stopped here", game_time_get(), (int)entry[1]);
+	}
+	if (told.on && sound_net_play(told.datum, told.kinds, told.units, NULL) >= 0)
+		platform_log("h3 campaign: tick %ld: the host's loop %d started here", game_time_get(), (int)entry[1]);
+	*here = told;
+}
+
 /* a sound call (a group naming one) played: its length in ticks, -1 none */
 static long sound_call(unsigned long datum)
 {
 	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
 	char const *function;
 	long n = sound_arguments(datum, a, &function, TRUE);
+	boolean start;
 
 	if (n < 0)
 		return -1;
-	sound_net_note(datum, a, n);
+	/* (a loop's start or stop: its slot's state told, not the call) */
+	if (loop_function(function, &start))
+		loop_net_note(datum, function, a, n);
+	else
+		sound_net_note(datum, a, n);
 	return h3_sound1_script_call(function, a, n);
 }
 
@@ -7177,6 +7371,7 @@ static void checkpoint_take(void)
 	giants_checkpoint(FALSE);
 	/* (the scripts' music, cues and class gains kept with it) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	{
 		void h3_ai1_checkpoint(boolean restore);
 
@@ -7279,6 +7474,7 @@ static boolean checkpoint_restore(void)
 	h3s.checkpoint.restored++;
 	/* (the scripts' sound as it was then, the lines asked for since dropped) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
 		h3s.checkpoint.tick, h3s.checkpoint.bsp, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp());
 	platform_log("h3 campaign: reverted to the checkpoint of tick %ld: the scripts as they were then (clock %ld)", h3s.checkpoint.tick, h3s.clock);
@@ -7293,6 +7489,7 @@ static void campaign_start(void)
 	arrival_free();
 	/* (the scripts begin again - their loops stopped, the classes' gains whole) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
 
 	for (i = 0; i < h3s.script_count; i++)
 	{
@@ -11836,6 +12033,18 @@ boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
 }
 
 void h3_campaign_net_sound_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+boolean h3_campaign_net_loop_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_loop_told(unsigned char const *entry)
 {
 	(void)entry;
 }
