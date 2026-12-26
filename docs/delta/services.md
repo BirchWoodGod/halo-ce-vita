@@ -189,7 +189,10 @@ Everything here is additive. No new Delta Peer messages and no new
 capability bits: the title rides in fields older readers already skip
 (`title` on presence, invites and party go in the site's requests; the
 closed bit on another title's advertised network version, which every
-Halo build already reads as "not joinable"). A Halo CE request is byte
+Halo build already reads as "not joinable"; and a Halo 2 or Halo 3 host's
+title's number in a byte its LAN advertisement and its internet listing
+left zero, which OpenCE's machines ignore). A list believes the title a
+game says, and a game that says none is Halo 1's. A Halo CE request is byte
 for byte what it was. The game doesn't send `activity` yet: the site takes
 it, and the presence service can make it, but presence without a game
 comes later.

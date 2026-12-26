@@ -27,8 +27,9 @@ Custom Edition client has). This machine alone runs the bots
 - In co-op (no game engine) the bots play nothing.
 - A dedicated server (the server program, HALO_SERVER, or a game browser
   build's director, HALO_DEDICATED: dedicated.c) takes them only with
-  mpbots.dedicated on, and never as a matchmaking server, whose games are
-  its matches' people, nor with a server module's bots of its own
+  mpbots.dedicated on, and as a matchmaking server only in a match the
+  site started short of its playlist's least (server_matchmaking.c says how
+  many: at most 3 for each person, whatever mpbots.count is), nor with a server module's bots of its own
   (HALO_SERVER_BOTS). It took none at all before: its games are the ones
   the game list, the statistics and the swap-when-empty tools count
   people in, and the director starts, ends and moves its playlist on by
@@ -77,6 +78,8 @@ int delta_peer_host_player_limit(void);
 matchmaking server) */
 boolean dedicated_server_active(void);
 boolean server_matchmaking_active(void);
+/* (server_matchmaking.c's) the bots a match started short takes now */
+long server_matchmaking_bots(void);
 #endif
 
 enum
@@ -214,12 +217,18 @@ char const *mpbots_lobby_refusal(void)
 		/* (the server module's bots play here: server_bots_hooks.h) */
 		return "the server's own bots";
 #endif
+#ifdef HALO_GAME_BROWSER
+		/* (a matchmaking server's games are its matches' people, but for a
+		match the site started short: server_matchmaking.c says how many) */
+		if (server_matchmaking_active())
+		{
+			if (server_matchmaking_bots() <= 0)
+				return "matchmaking server";
+		}
+		else
+#endif
 		if (!config_boolean("mpbots.dedicated"))
 			return "dedicated server";
-#ifdef HALO_GAME_BROWSER
-		if (server_matchmaking_active())
-			return "matchmaking server";
-#endif
 	}
 	if (!server)
 		return "no game hosted here";
@@ -281,6 +290,11 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 	(void)server;
 	if (!refused)
 		wanted = mpbots_wanted_count();
+#ifdef HALO_GAME_BROWSER
+	/* (a matchmaking server: the match's own count, whatever mpbots.count says) */
+	if (!refused && dedicated && server_matchmaking_active())
+		wanted = server_matchmaking_bots();
+#endif
 #ifdef HALO_HALO2
 	/* (a game taken over with its host's bots: as many as it had, until this machine's setting is changed) */
 	if (mpbots_lobby.kept != NONE && mpbots_lobby.kept_setting != mpbots_wanted_count())

@@ -110,6 +110,9 @@ enum
 	STAMP_POPULATION = 1,
 	STAMP_BOTS = 2,
 	STAMP_MAP_FORMAT = 3,
+	/* (ours: a Halo 2 or Halo 3 host's title, its number, its last byte;
+	0 from every other host, OpenCE's included: titles.h) */
+	STAMP_TITLE = TITLES_LISTING_STAMP_TITLE,
 	/* the population's formats: the players byte is everyone, or people
 	alone with the bots in their own byte */
 	STAMP_POPULATION_TOGETHER = 0,
@@ -174,6 +177,9 @@ struct listing
 	format (P2P_MAP_*: P2P_MAP_UNKNOWN for one not known) */
 	int bot_count;
 	int map_format;
+	/* the title its host says (TITLE_UNKNOWN: none, Halo 1 unless its
+	engine is the Shadowrun prototype's: titles_of_listing) */
+	int title;
 	/* the signed part's size */
 	int signed_size;
 };
@@ -390,6 +396,8 @@ static int listing_make(unsigned char *bytes, int flags)
 		}
 		bytes[size + STAMP_MAP_FORMAT] = (unsigned char)(lobby.map_format >= P2P_MAP_UNKNOWN &&
 			lobby.map_format <= P2P_MAP_MCC ? lobby.map_format : P2P_MAP_UNKNOWN);
+		/* (a Halo 2 or Halo 3 host says its title; Halo 1's 0, as ever) */
+		bytes[size + STAMP_TITLE] = (unsigned char)titles_said_number(title_current());
 	}
 	size += STAMP_SIZE;
 	memcpy(data, signature_label, sizeof(signature_label) - 1);
@@ -464,10 +472,6 @@ static int listing_read(const unsigned char *bytes, int size, struct listing *li
 	listing->player_count = bytes[offset++];
 	listing->maximum_player_count = bytes[offset++];
 	listing->engine_type = bytes[offset++];
-	/* (another title's game is closed to this copy, and its own title's
-	open, by the engine it says: titles.h) */
-	listing->version = (int)titles_version_for((unsigned int)listing->version,
-		titles_listed_title(listing->engine_type, 0), title_current());
 	/* (the name's bytes as sent, before get_text makes them ASCII) */
 	if (offset < size && bytes[offset] <= P2P_LISTING_NAME_SIZE && offset + 1 + bytes[offset] <= size)
 		copy_utf8(listing->name_utf8, P2P_LISTING_NAME_SIZE, (const char *)bytes + offset + 1, bytes[offset]);
@@ -489,6 +493,12 @@ static int listing_read(const unsigned char *bytes, int size, struct listing *li
 		bytes[offset + STAMP_BOTS] : -1;
 	listing->map_format = bytes[offset + STAMP_MAP_FORMAT] <= P2P_MAP_MCC ? bytes[offset + STAMP_MAP_FORMAT] :
 		P2P_MAP_UNKNOWN;
+	/* (the title its host says, else none; another title's game is closed
+	to this copy, and its own title's open, by that, else by the engine it
+	says, never by its map: titles.h) */
+	listing->title = titles_said_title(bytes[offset + STAMP_TITLE]);
+	listing->version = (int)titles_version_for((unsigned int)listing->version,
+		titles_of_listing(listing->title, listing->engine_type, 0), title_current());
 	offset += STAMP_SIZE;
 	if (offset + P2P_SIGNATURE_SIZE != size)
 		return 0;
@@ -844,6 +854,7 @@ static void listing_take(const struct queued *queued, const struct listing *list
 	shown->kind = listing->kind;
 	shown->bot_count = (short)listing->bot_count;
 	shown->map_format = (unsigned char)listing->map_format;
+	shown->title = (unsigned char)listing->title;
 	shown->open = (listing->flags & _listing_open) != 0;
 	shown->in_progress = (listing->flags & _listing_in_progress) != 0;
 	shown->has_teams = (listing->flags & _listing_has_teams) != 0;

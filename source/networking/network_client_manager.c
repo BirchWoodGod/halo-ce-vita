@@ -952,6 +952,24 @@ void network_game_client_note_host_network_version(
 /* port/linux/src/delta_peer_game.c's */
 int delta_peer_advertised_host_wire(unsigned char const *reserved, int size);
 #endif
+
+/* port: an advertised game's title (titles.c) by its reserved bytes: the
+title its host says, else what it says of itself; a closed game of a host
+of our own code that says none (0.9.3's Halo 2 and Halo 3 hosts) by its
+map, in the builds that play those titles alone */
+static int network_game_client_advertised_title(
+	long engine,
+	byte const *reserved,
+	char const *map_name)
+{
+	int ours = 0;
+
+#if defined(HALO_HALO2) && (defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_DELTA))
+	ours = delta_peer_advertised_host_wire(reserved, TITLES_ADVERTISED_RESERVED_SIZE) != 0;
+#endif
+	return title_of_advertised_game((int)engine, reserved, TITLES_ADVERTISED_RESERVED_SIZE, ours, map_name);
+}
+
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_DELTA)
 int delta_peer_advertised_speaks_delta(unsigned char const *reserved, int size);
 /* port: whether the joined game's advertisement says its host speaks Delta
@@ -3062,8 +3080,8 @@ static boolean add_advertised_game(
 			titles.h) */
 			network_game_client_advertised_versions[game_index].version = (word)titles_version_for(
 				network_game_client_advertised_versions[game_index].version,
-				title_of_listed_game((int)advertisement->engine_type, 0,
-					network_game_client_advertised_versions[game_index].version, advertisement->map.name),
+				network_game_client_advertised_title((long)advertisement->engine_type, advertisement->__unknown5A,
+					advertisement->map.name),
 				title_current());
 			network_game_client_advertised_versions[game_index].flags =
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET];
@@ -4027,11 +4045,12 @@ boolean network_game_client_advertised_game_compatible(
 	game type are another game's (port/linux/include/titles.h) */
 	{
 		long title_index = client ? game - client->available_games : NONE;
-		/* (by the version as it was advertised, closed bit and all) */
-		unsigned int advertised = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
-			(unsigned int)(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
-				(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8)) : 0;
-		int title = title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name);
+		/* (by its advertisement as it came: the title its host says, the
+		version with its closed bit) */
+		int title = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
+			network_game_client_advertised_title((long)game->engine_type,
+				network_game_client_advertised_versions[title_index].reserved, game->map.name) :
+			titles_of_listing(TITLE_UNKNOWN, (int)game->engine_type, 0);
 
 		if (title != title_current())
 		{
@@ -4174,21 +4193,19 @@ boolean network_game_client_advertised_game_in_progress(
 }
 
 /* port: whether the advertised game is of this copy's own title (titles.h:
-Halo 1's, Halo 2's, ...), by its engine, map and network version as it was
-advertised: each title's System Link list shows its own games alone, as
+Halo 1's, Halo 2's, ...), by the title its host says, else its engine
+(network_game_client_advertised_title): each title's System Link list shows its own games alone, as
 its game lists do */
 boolean network_game_client_advertised_game_own_title(
 	struct network_game_client *client,
 	struct network_advertised_game const *game)
 {
 	long game_index = client ? game - client->available_games : NONE;
-	unsigned int advertised;
 
 	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES)
 		return FALSE;
-	advertised = (unsigned int)(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
-		(network_game_client_advertised_versions[game_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8));
-	return title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name) == title_current();
+	return network_game_client_advertised_title((long)game->engine_type,
+		network_game_client_advertised_versions[game_index].reserved, game->map.name) == title_current();
 }
 
 boolean network_game_client_join_first_available_game(

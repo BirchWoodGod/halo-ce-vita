@@ -2302,12 +2302,18 @@ static const struct
 	  NULL },
 	{ "network.hit_line_of_sight", "REFUSE WALL HITS", "Refuse hits through walls in games you host.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.hit_line_of_sight_halo2", "REFUSE WALL HITS: HALO 2", "Refuse hits through walls in Halo 2 games you host.",
+	  NULL, NULL, NULL },
+#endif
 	{ "network.max_machines_per_address", "MACHINES PER ADDRESS", "The most machines from one internet address.",
 	  "0:16:1", "0=NO LIMIT", NULL },
 	{ "network.late_join_wait", "LATE JOIN WAIT", "Seconds a late machine waits for its other players.", "0:30:1",
 	  "0=NONE", " S" },
 	{ "network.pregame_load_timeout", "LOAD TIMEOUT", "Seconds a machine may take to load before it's dropped.",
 	  "0|30|60|90|120|180|300|600", "0=NONE", " S" },
+	{ "network.lobby_timeout", "LOBBY TIMEOUT", "Seconds a silent machine in the lobby has before it's dropped.",
+	  "0|15|30|60|120|300|600", "0=NONE", " S" },
 	{ "network.coop_friendly_fire", "CO-OP FRIENDLY FIRE", "Friendly fire in online co-op.", NULL,
 	  "shields_only=SHIELDS ONLY|explosives_only=EXPLOSIVES ONLY", NULL },
 	{ "network.coop_ally_friendly_fire", "HIT ALLIES", "Players' hits hurt AI allies in co-op you host.", NULL, NULL,

@@ -904,12 +904,21 @@
         {
           "bytes": [
             5,
-            16
+            15
           ],
           "name": null,
           "meaning": "zero, but for the old Delta layout (peer.md, The old layout)",
           "for": null,
           "status": "reserved"
+        },
+        {
+          "bytes": [
+            16
+          ],
+          "name": "title",
+          "meaning": "a Chupathingy host of Halo 2 or Halo 3 says its title's number (titles: 2 or 3), which a list believes before anything else; 0 from every other host, Halo 1's included (none said: Halo 1, or the Shadowrun prototype by its engine). Written only past the old Delta layout's wire text (byte 15 zero). OpenCE's machines leave and ignore it",
+          "for": "Chupathingy (titles)",
+          "status": "in use"
         },
         {
           "bytes": [
@@ -1084,9 +1093,10 @@
         },
         {
           "byte": 7,
-          "name": null,
-          "meaning": "none yet: a host sends 0",
-          "status": "reserved"
+          "name": "title",
+          "meaning": "a Chupathingy host of Halo 2 or Halo 3 says its title's number (titles: 2 or 3), which a browser believes before anything else; 0 from every other host, Halo 1's and OpenCE's included (none said: Halo 1, or the Shadowrun prototype by its engine). OpenCE's browsers keep it as it came and read nothing from it",
+          "for": "Chupathingy (titles)",
+          "status": "in use"
         }
       ]
     }

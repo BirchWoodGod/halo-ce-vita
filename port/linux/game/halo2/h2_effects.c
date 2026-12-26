@@ -4778,7 +4778,7 @@ H2_ALIGN static void h2fx_purposes_gather(struct build *build)
 			unsigned long info, sections, responses;
 			char object_name[96];
 
-			if (!build->objects[i].explosive || build->objects[i].collision == NONE ||
+			if (!(build->objects[i].explosive || build->objects[i].wreck) || build->objects[i].collision == NONE ||
 				!h2_cache_tag_get(cache, build->objects[i].h2_tag, &ot) || (model = h2_cache_reference(cache, ot.address + 0x34)) == NONE ||
 				!h2_cache_tag_get(cache, model, &mt) || !h2_cache_block(cache, mt.address + 0x60, 0xF8, &info_count, &info) || info_count < 1 ||
 				!h2_cache_block(cache, info + 0xBC, 0x38, &section_count, &sections))

@@ -64,11 +64,6 @@ title with or without Delta Peer's identity) */
 #include "delta_services/delta_presence.h"
 #include "delta_services/delta_content.h"
 #include "delta_services/adapters/delta_adapters.h"
-#ifdef HALO_HALO2
-/* (port/linux/game/halo2_mode.c) whether a title's multiplayer maps, in the
-player's files of it, include a map */
-int halo2_mode_title_has_map(int title, const char *map_name);
-#endif
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -3560,22 +3555,6 @@ static int badge_key_from_hex(const char *text, unsigned char *key)
 	return 1;
 }
 
-/* the title of a listed game that does not say it (an older host's or
-list's, a broker's listing), by what it says (title_of_listed_game). On a
-map both Halo 2 and Halo 3 have (zanzibar) it is Halo 2's in every title's
-copy, so that one game is in one title's lists alone: a Halo 3 game there
-is known by the title its listing says */
-static int listed_title_unsaid(int engine, unsigned long capabilities, unsigned int version, const char *map)
-{
-	int title = title_of_listed_game(engine, capabilities, version, map);
-
-#ifdef HALO_HALO2
-	if (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))
-		return TITLE_HALO2;
-#endif
-	return title;
-}
-
 /* one line of /v1/games.txt: invite name map engine players
 maximum_players open version age score_limit teams roster, and (as asked:
 ?fields=22) region, platform, hosting, protocol, machines, gametype,
@@ -3665,10 +3644,11 @@ static int parse_game(char *line, struct browser_game *game)
 	/* (each title its own list: another title's game is closed to this
 	copy, so never shown, and its own title's open, by what it says) */
 	{
-		/* (the title the host advertised, ?fields=29, when the list says it;
-		else told by what the game says, title_of_listed_game, as an older
-		host's or list's. A list that names no title for a host's game says
-		"halo1": a closed one is told by what it says too) */
+		/* (the title the host advertised, ?fields=29. A list that sends the
+		field names the title of every Halo 2 and Halo 3 host, ours since
+		0.9.3, so a game it names none for is Halo 1's, whatever its map or
+		closed bit: an OpenCE host's, a GOAT H1 host's. A game from a list
+		before the field is told by its engine alone, titles_of_listing) */
 		int title = TITLE_UNKNOWN;
 
 		if (count >= 29)
@@ -3685,8 +3665,7 @@ static int parse_game(char *line, struct browser_game *game)
 				snprintf(game->files, sizeof(game->files), "%s", fields[29]);
 			}
 		}
-		if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))
-			title = listed_title_unsaid(game->engine, game->capabilities, game->version, game->map);
+		title = titles_of_listing(title, game->engine, game->capabilities);
 		game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
@@ -5828,7 +5807,7 @@ static int add_direct(struct browser_game *games, int count, int maximum_count, 
 		/* (its version as this copy's title reads it: another title's
 		closed, so never shown; its own title's open, titles.h) */
 		version = titles_version_for(listing->version,
-			listed_title_unsaid(listing->engine_type, 0, listing->version, listing->map), title_current());
+			titles_of_listing(titles_said_title(listing->title), listing->engine_type, 0), title_current());
 		if (strlen(code) != BROWSER_INVITE_LENGTH || !browser_version_shown((int)version) ||
 			!SDL_strncasecmp(code, own, 2 * P2P_KEY_HASH_SIZE) || listing_on_list(listing, code, games, listed))
 		{

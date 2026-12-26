@@ -1172,12 +1172,20 @@ no emblems' pack (its colours and teams' table not made - a card without
 textures.dat, a make that failed): the player's own swatch still, the
 team's this engine's, the secondary the biped's - never the appearance's
 colour for one the player chose (insider.5: violet in CUSTOMIZATION, the
-appearance's green on Turf) */
+appearance's green on Turf). known: the emblem is the player's own Halo 2
+appearance (this machine's profile, a bot's, another machine's sent over
+emblem_net): its colors worn as the original wears them - in free for all
+the primary and secondary its first two, in a team game the team's and its
+primary (Halo 2's game_engine_get_player_colors and
+player_get_appearance_colors, kirklandsig/halo2-decompiled). The swatch
+(the Halo profile's color, else the one the host gave) only for a player
+whose appearance is not known: it had a profile left at random wear the
+host's random color, not the one chosen in APPEARANCE */
 /* (h2_emblem_local_players_ready) the unit each local player's colours
 were last given to */
 static long h2_emblem_coloured_units[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 
-static void h2_emblem_armour_colours(long player_index, struct player_datum *player, struct h2_emblem const *emblem)
+static void h2_emblem_armour_colours(long player_index, struct player_datum *player, struct h2_emblem const *emblem, boolean known)
 {
 	struct object_datum *object = object_try_and_get_and_verify_type(player->unit_index, _object_mask_unit);
 	real_rgb_color primary, secondary, own;
@@ -1219,8 +1227,9 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	clean = *emblem;
 	if (!h2_emblem_valid(&clean))
 		return;
-	/* (the player's own primary: its swatch, as chosen; else the appearance's) */
-	if (h2_emblem_player_swatch(player_index, player, &swatch))
+	/* (the player's own primary: the appearance's; for one whose appearance
+	is not known, its swatch if it has one) */
+	if (!known && h2_emblem_player_swatch(player_index, player, &swatch))
 		h2_emblem_rgb_to_real(swatch, &own);
 	else
 		h2_emblem_rgb_to_real(h2_emblem.header.colors[clean.colors[0]], &own);
@@ -1249,6 +1258,21 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 				primary.red, primary.green, primary.blue, secondary.red, secondary.green, secondary.blue);
 		}
 	}
+}
+
+boolean h2_emblem_player_primary_rgb(long player_index, unsigned long *rgb)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct h2_emblem emblem;
+
+	if (!player)
+		return FALSE;
+	if (h2_emblem_load() && h2_emblem_player(player_index, &emblem) && h2_emblem_valid(&emblem))
+	{
+		*rgb = h2_emblem.header.colors[emblem.colors[0]];
+		return TRUE;
+	}
+	return h2_emblem_player_swatch(player_index, player, rgb);
 }
 
 /* ---------- the frame */
@@ -1308,7 +1332,7 @@ void h2_emblem_update(void)
 		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 		{
 			if (player->unit_index != NONE)
-				h2_emblem_armour_colours(iterator.datum_index, player, NULL);
+				h2_emblem_armour_colours(iterator.datum_index, player, NULL, FALSE);
 		}
 		return;
 	}
@@ -1324,10 +1348,11 @@ void h2_emblem_update(void)
 				struct h2_emblem emblem;
 				struct h2_emblem_look look;
 
-				h2_emblem_player(iterator.datum_index, &emblem);
+				boolean known = h2_emblem_player(iterator.datum_index, &emblem);
+
 				h2_emblem_look_of(&emblem, H2_EMBLEM_ARMOUR, &look);
 				h2_emblem_object_bind(player->unit_index, &look);
-				h2_emblem_armour_colours(iterator.datum_index, player, &emblem);
+				h2_emblem_armour_colours(iterator.datum_index, player, &emblem, known);
 			}
 		}
 	}

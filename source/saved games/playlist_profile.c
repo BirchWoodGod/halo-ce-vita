@@ -862,6 +862,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's default variants are not there to list (Halo 2's are its own) */ if (!HALO2_MODE()))
 		error(
 			_error_silent,
 			"failed to load localized default variant names string list tag; no default game variants enumerated");

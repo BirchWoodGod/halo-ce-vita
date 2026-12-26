@@ -2610,6 +2610,7 @@ static short enumerate_default_playlist_profiles(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's defaults are not there to list, and Halo 2's profiles are its own (title_profile.c) */ if (!HALO2_MODE()))
 		error(_error_silent, "failed to enumerate default playlist files because their name string list tag was not loaded");
 	}
 
@@ -2688,6 +2689,7 @@ static short enumerate_default_player_profiles(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's defaults are not there to list, and Halo 2's profiles are its own (title_profile.c) */ if (!HALO2_MODE()))
 		error(_error_silent, "failed to enumerate default player profile files because their name string list tag was not loaded");
 	}
 

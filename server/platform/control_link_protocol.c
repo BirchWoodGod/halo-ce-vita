@@ -711,6 +711,15 @@ static const char *parse_match(const char *payload, int object, struct control_l
 		return "no minimum players";
 	}
 	match->minimum_players = (int)number;
+	/* (newer sites) the bots to add: a match started short of its
+	playlist's least (more than the server takes are cut down there) */
+	value = control_json_member(payload, json_tokens, object, "bots");
+	if (value >= 0 && (!control_json_number(payload, &json_tokens[value], &number) ||
+		number > CONTROL_LINK_MATCH_PLAYERS))
+	{
+		return "too many bots";
+	}
+	match->bots = value >= 0 ? (int)number : 0;
 	value = control_json_member(payload, json_tokens, object, "expires");
 	if (value < 0 || !control_json_number(payload, &json_tokens[value], &match->expires))
 		return "no expiry";

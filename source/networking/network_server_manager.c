@@ -5458,9 +5458,38 @@ boolean network_game_server_client_machine_is_local(
 		network_game_client_get_machine_index(client) == machine->machine_index;
 }
 
+/* port: the lobby timeout (#4039). The original host idles every client's
+connection with _connection_dont_timeout and times out none in its lobby, so
+a machine gone silent there (frozen, its network gone) held its slot, and a
+countdown waiting for a number of players, until its stream failed, about 15
+minutes later. A machine in the lobby that has the map sends its precache
+report every second (network_game_client_update_precache_status, as the
+original client does, and Legacy's), so one that has said it has the map and
+then is silent for network.lobby_timeout seconds (30 by default, twice the
+15 the client gives its host in the lobby; at most an hour, 0 for never) is
+dropped, as a machine that times out is. Not one still getting the map
+ready (it sends nothing until it has it), nor any once the countdown is
+over (the machines load the level then, silent; the load's own limits
+hold), nor the host's own machine. The host sends nothing new. */
+static unsigned long network_game_server_lobby_timeout_milliseconds(
+	void)
+{
+	static unsigned long milliseconds = 30UL * MILLISECONDS_PER_SECOND;
+	static unsigned long read_at = (unsigned long)-1;
+
+	if (read_at != config_changes())
+	{
+		long seconds = config_integer("network.lobby_timeout");
+
+		read_at = config_changes();
+		milliseconds = (unsigned long)(seconds < 0 ? 0 : seconds > 3600 ? 3600 : seconds) * MILLISECONDS_PER_SECOND;
+	}
+	return milliseconds;
+}
+
 /* port: a connection that has not joined in time, or a machine in the game
 gone silent (the lockstep netcode's stall timed it out; the distributed
-netcode waits for no machine) */
+netcode waits for no machine), or one in the lobby (above) */
 static boolean network_game_server_client_machine_timed_out(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *machine)
@@ -5469,6 +5498,17 @@ static boolean network_game_server_client_machine_timed_out(
 
 	if (!network_game_server_client_machine_is_joined_to_game(server, machine))
 		return silence > NETWORK_GAME_SERVER_JOIN_TIMEOUT;
+	if (server->state == _network_game_server_state_pregame &&
+		!server->sent_start_game_message &&
+		TEST_FLAG(machine->flags, _network_client_machine_precached_bit) &&
+		!network_game_server_client_machine_is_local(server, machine) &&
+		!network_game_server_client_machine_is_virtual(machine) &&
+		!NETWORK_GAME_SERVER_MACHINE_DOWNLOADING(machine->machine_index))
+	{
+		unsigned long timeout = network_game_server_lobby_timeout_milliseconds();
+
+		return timeout && silence > timeout;
+	}
 	if (server->state != _network_game_server_state_ingame ||
 		network_game_server_client_machine_is_local(server, machine) ||
 		/* (port: a virtual machine is never heard from; its client's own
@@ -6641,6 +6681,7 @@ static boolean network_game_server_handle_client_machines(
 				network_event("client machine %x timed out: nothing heard for %lu ms (%s)", machine_index,
 					system_milliseconds() - client_machine->last_heard_time,
 					!network_game_server_client_machine_is_joined_to_game(server, client_machine) ? "joining" :
+					server->state == _network_game_server_state_pregame ? "in the lobby, network.lobby_timeout" :
 					TEST_FLAG(client_machine->flags, _network_client_machine_level_loaded_bit) ? "in the game" :
 					"loading or joining the game in progress");
 				if (!network_game_server_drop_client_machine(server, client_machine))

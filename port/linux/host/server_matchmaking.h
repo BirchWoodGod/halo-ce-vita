@@ -27,6 +27,12 @@ char const *server_matchmaking_playlists(void);
 dropped, the match started or ended */
 void server_matchmaking_update(void);
 
+/* (mpbots_lobby.c) the bots the match takes now: one the site started short
+of its playlist's least, once it started, at most 3 for each of its people
+in the game and none in a reserved player's place (0: none, not in the
+mode, or HALO_DEDICATED_MATCHMAKING_BOTS=false) */
+long server_matchmaking_bots(void);
+
 /* (network_server_manager.c, the lobby's) each admitted machine's players on
 their ticket's team: TRUE if any moved (the lobby is sent again) */
 boolean server_matchmaking_pregame(struct network_game *game);

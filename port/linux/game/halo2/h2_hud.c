@@ -4868,6 +4868,18 @@ int h2_hud_draw(
 					continue;
 				if (teams && h2_hud_mp_team_rgb(p->team_index, out))
 					continue;
+				/* (the armor's own primary, as h2_emblem.c gives it) */
+				{
+					unsigned long worn;
+
+					if (h2_emblem_player_primary_rgb(index, &worn))
+					{
+						out[0] = (real)((worn >> 16) & 0xFF) / 255.0f;
+						out[1] = (real)((worn >> 8) & 0xFF) / 255.0f;
+						out[2] = (real)(worn & 0xFF) / 255.0f;
+						continue;
+					}
+				}
 				game_engine_player_get_change_color(&rgb, index);
 				out[0] = rgb.red, out[1] = rgb.green, out[2] = rgb.blue;
 			}
@@ -5325,9 +5337,19 @@ int h2_hud_draw_scores(long player_index, real alpha)
 		if (!teams || !h2_hud_mp_team_rgb(p->team_index, rgb))
 		{
 			real_rgb_color change;
+			unsigned long worn;
 
-			game_engine_player_get_change_color(&change, rows[i].player);
-			rgb[0] = change.red, rgb[1] = change.green, rgb[2] = change.blue;
+			if (h2_emblem_player_primary_rgb(rows[i].player, &worn))
+			{
+				rgb[0] = (real)((worn >> 16) & 0xFF) / 255.0f;
+				rgb[1] = (real)((worn >> 8) & 0xFF) / 255.0f;
+				rgb[2] = (real)(worn & 0xFF) / 255.0f;
+			}
+			else
+			{
+				game_engine_player_get_change_color(&change, rows[i].player);
+				rgb[0] = change.red, rgb[1] = change.green, rgb[2] = change.blue;
+			}
 		}
 		for (c = 0; c < 3; c++)
 			text_rgb[c] = (rgb[c] * 0.3f + 0.7f) * (rows[i].dim ? 0.4f : 1.0f);

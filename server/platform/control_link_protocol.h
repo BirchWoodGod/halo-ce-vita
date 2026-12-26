@@ -169,6 +169,9 @@ struct control_link_match
 	char game_type[CONTROL_LINK_MATCH_TEXT_SIZE];
 	int teams;
 	int minimum_players;
+	/* (newer sites) the bots the server adds to the match's people, a match
+	started short of its playlist's least: 0 none (an older site) */
+	int bots;
 	uint64_t expires;
 	/* the site's clock when it answered (Unix seconds; 0: it didn't say) */
 	uint64_t site_time;

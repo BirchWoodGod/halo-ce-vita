@@ -182,15 +182,16 @@ put itself in, and the site leaves alone a linked server in matchmaking mode
 that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
-- **The server's status** adds `"match": {"state", "playlists", "id"?,
-  "invite"?, "arrived"?, "refused"?, "result"?}`. `state` is `idle` (free),
+- **The server's status** adds `"match": {"state", "playlists", "bots"?,
+  "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `bots` is `true`
+  when the server adds bots to a match that asks for them (below). `state` is `idle` (free),
   `reserved` (took the match, setting up), `waiting` (its fresh invite made,
   players joining), `playing` or `done`. `invite` is the private invite the
   server made for this match (never listed). `arrived` is the accounts whose
   machines showed a good ticket. `refused` is `{"id", "reason"}` for a match
   it could not take (a map it doesn't have, a playlist it doesn't play).
 - **The site's answer** adds `"match": {"id", "playlist", "map",
-  "game_type", "teams", "min_players", "expires", "now", "ticket_key",
+  "game_type", "teams", "min_players", "bots"?, "expires", "now", "ticket_key",
   "players": [{"account", "slot", "team", "players", "kind"}]}` to an idle
   server, again each poll until the status shows that `id`. `now` is the
   site's clock (Unix seconds): the server checks the tickets' times by it.
@@ -212,6 +213,15 @@ older server never shows `status.match`, so it never gets one.
   machine in, whatever happened before. While
   the match is on, the site makes a player's ticket again on their polls,
   so one who drops can come back.
+- **Bots.** When too few search for a while (the playlist's wait, 25
+  seconds unless it says), the site starts the match with whoever is
+  searching and names `bots` (at most 16): the server adds that many
+  multiplayer bots once the match starts, never more than 3 for each of
+  the match's people in the game and never into a reserved player's place.
+  A player who leaves takes their bots with them. The site sends such a
+  match only to a server whose status says `"bots": true`, so an older
+  server never gets one. Bots need no ticket and are never in the result.
+  `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its
