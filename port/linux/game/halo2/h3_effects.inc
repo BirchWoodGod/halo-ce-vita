@@ -4376,8 +4376,8 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 /* ---------- private code: effects */
 
 /* an event's screen effects (sefc: 0x84 a layer - its greatest distance 8, that's function 0xC, its lifetime 0x20, that's
-function 0x24, exposure 0x4C (stops), desaturation 0x5C, gamma enhance 0x64 and reduce 0x68, filter 0x6C, floor 0x78)
-in h3_frame.c's table. (Its contrast, 0x60, is not made) */
+function 0x24, the function of the angle from the way its place faces 0x38, exposure 0x4C (stops), desaturation 0x5C,
+gamma enhance 0x64 and reduce 0x68, filter 0x6C, floor 0x78) in h3_frame.c's table. (Its contrast, 0x60, is not made) */
 H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned long parts, long part_count, short const *location_map, long location_count)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -4395,7 +4395,7 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 		for (k = 0; k < layers; k++, layer += 0x84)
 		{
 			struct h3_screen_effect e;
-			struct h3fxt_function by_distance, by_age;
+			struct h3fxt_function by_distance, by_age, by_angle;
 			int index;
 
 			memset(&e, 0, sizeof(e));
@@ -4405,13 +4405,15 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 			e.lifetime = h3_cache_readf(cache, layer + 0x20);
 			h3fxt_function_read(cache, layer + 0xC - 4, &by_distance);
 			h3fxt_function_read(cache, layer + 0x24 - 4, &by_age);
-			by_distance.input = by_distance.range = by_age.input = by_age.range = 0;
+			h3fxt_function_read(cache, layer + 0x38 - 4, &by_angle);
+			by_distance.input = by_distance.range = by_age.input = by_age.range = by_angle.input = by_angle.range = 0;
 			for (n = 0; n < H3_SCREEN_EFFECT_SAMPLES; n++)
 			{
 				float x = (float)n / (float)(H3_SCREEN_EFFECT_SAMPLES - 1);
 
 				e.by_distance[n] = by_distance.present ? h3fxt_value(&by_distance, &x, 1, 0, 0) : 1.0f;
 				e.by_age[n] = by_age.present ? h3fxt_value(&by_age, &x, 1, 0, 0) : 1.0f;
+				e.by_angle[n] = by_angle.present ? h3fxt_value(&by_angle, &x, 1, 0, 0) : 1.0f;
 			}
 			e.exposure = h3_cache_readf(cache, layer + 0x4C);
 			e.desaturation = h3_cache_readf(cache, layer + 0x5C);
@@ -4436,6 +4438,19 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 			if (h3fx.debug)
 				platform_log("h3 effects: screen effect %d: %s layer %ld: %.2f wu, %.2f s, %.2f stops, gamma +%.2f -%.2f, filter %.3f %.3f %.3f", index,
 					h3_cache_tag_name(cache, tag), k, e.distance, e.lifetime, e.exposure, e.gamma_enhance, e.gamma_reduce, e.filter[0], e.filter[1], e.filter[2]);
+			if (h3fx.debug)
+			{
+				char line[3][400];
+				int w[3] = { 0, 0, 0 };
+
+				for (n = 0; n < H3_SCREEN_EFFECT_SAMPLES; n += 2)
+				{
+					w[0] += snprintf(line[0] + w[0], sizeof(line[0]) - (size_t)w[0], " %.2f", e.by_age[n]);
+					w[1] += snprintf(line[1] + w[1], sizeof(line[1]) - (size_t)w[1], " %.2f", e.by_distance[n]);
+					w[2] += snprintf(line[2] + w[2], sizeof(line[2]) - (size_t)w[2], " %.2f", e.by_angle[n]);
+				}
+				platform_log("h3 effects: screen effect %d: by age:%s; by distance:%s; by angle:%s", index, line[0], line[1], line[2]);
+			}
 		}
 	}
 }
