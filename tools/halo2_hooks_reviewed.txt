@@ -97,6 +97,7 @@ source/cache/cache_files_windows.c f1dee2d9e1acbff7
 source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
 source/cache/xbox_sound_cache.c b54ecb5a60942f90
+source/cache/xbox_texture_cache.c f1dee2d9e1acbff7
 source/camera/camera_scripting.c 6e034e7b0682a6e1
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 891cbc7a022a3f97

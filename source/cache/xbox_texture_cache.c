@@ -392,6 +392,54 @@ below) changes when the cache is flushed, made valid or let go: every
 entry kept before is forgotten */
 static unsigned long texture_memo_generation = 1;
 #endif
+#ifdef HALO_HALO2
+/* port: a Halo 3 level's bitmaps loaded from a smaller level of their own
+mipmaps when the cache has no room (texture_cache_lowered_block_new, below):
+the level's counts, said every 300 frames; the tick of the last load that
+found no room; the pages the frame's loads with no room wanted (each bitmap
+once); the bitmaps lowered and by how many levels */
+enum
+{
+	TEXTURE_CACHE_LOWERED_SLOTS = 2048,
+	TEXTURE_CACHE_SHORT_SLOTS = 256,
+};
+
+static struct
+{
+	boolean any;
+	boolean log;
+	long lowered;
+	long lowered_by_room;
+	long raised;
+	long no_room;
+	long short_tick;
+	long short_count;
+	long raise_tick;
+	long run_tick;
+	long run_pages;
+	long idle_pages;
+	long logged_short;
+	struct bitmap_data *short_bitmaps[TEXTURE_CACHE_SHORT_SLOTS];
+	struct
+	{
+		long above_pages;
+		long wanted_pages;
+	} shorts[TEXTURE_CACHE_SHORT_SLOTS];
+	struct
+	{
+		struct bitmap_data *bitmap;
+		short levels;
+	} levels[TEXTURE_CACHE_LOWERED_SLOTS];
+} texture_cache_lowering;
+
+static boolean texture_cache_lowering_active(void);
+static short texture_cache_texture_lowered_levels(
+	struct bitmap_data *bitmap,
+	struct xbox_texture_cache_texture *texture);
+static boolean texture_cache_lowered_raise_ready(
+	struct bitmap_data *bitmap);
+static void texture_cache_lowering_frame(void);
+#endif
 
 /* ---------- public code */
 
@@ -414,6 +462,11 @@ void texture_cache_open(
 	texture_memo_generation++;
 #endif
 	data_make_valid(xbox_texture_cache_globals.textures);
+#ifdef HALO_HALO2
+	/* port: (a level's counts, from none; changes no game state) */
+	memset(&texture_cache_lowering, 0, sizeof(texture_cache_lowering));
+	texture_cache_lowering.log = getenv("HALO_TEXTURE_LOWER_LOG") != NULL;
+#endif
 
 	return;
 }
@@ -432,11 +485,19 @@ void texture_cache_idle(
 	{
 		texture_cache_overlap_lock();
 		lruv_idle(xbox_texture_cache_globals.cache);
+#ifdef HALO_HALO2
+		/* port: (below) */
+		texture_cache_lowering_frame();
+#endif
 		texture_cache_overlap_unlock();
 		return;
 	}
 #endif
 	lruv_idle(xbox_texture_cache_globals.cache);
+#ifdef HALO_HALO2
+	/* port: (a Halo 3 level's lowered bitmaps counted: the frame's line) */
+	texture_cache_lowering_frame();
+#endif
 
 	return;
 }
@@ -1040,6 +1101,515 @@ static boolean texture_cache_bitmap_valid(
 	return valid;
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 3 level's bitmaps when the cache has no room for all a frame
+draws (a level's weapons, armour, lightmaps and surfaces can want more than
+the Vita's 22 MB): a bitmap is loaded from a smaller level of its own
+mipmaps (a quarter of the bytes a level), no smaller than 64 texels on its
+long side, instead of the stand-in the cache draws for one it has no room
+for. A load that finds no room at its size is lowered as few levels as fit.
+When a frame's loads found no room, the largest bitmaps in the cache are let
+go before the next frame, to load again a level lower, until the pages
+wanted are free: for a bitmap drawn with the stand-in, by any; for a lowered
+one's next level up and a megabyte to spare, only by bitmaps larger than
+that level - the largest bitmaps are the ones softened, the fewest for the
+room. A Halo 3 map keeps
+a bitmap's top levels in a page of their own, apart from the page with its
+others, which the bitmap needs. The pixels are the bitmap's own, its levels
+from that one down, so the hardware format is the one a bitmap of that
+level's size would have; its kind and the port's marks are the bitmap's. A
+lowered bitmap goes a level up when the cache has room for it and a
+megabyte to spare, for the effects that come and go (blocks no draw has
+asked for in a second, or free pages; one a frame, none within two seconds
+of a load that found no room), and is loaded at its size when it is next
+loaded. Only a 2D swizzled or compressed bitmap with mipmaps, in a Halo 3
+level made by this engine: a Halo 1 game's are as before.
+HALO_TEXTURE_LOWER_LOG=1 says each one, and each bitmap that found no room
+at all */
+enum
+{
+	TEXTURE_CACHE_LOWERED_SMALLEST_SIDE = 64,
+	TEXTURE_CACHE_LOWERED_QUIET_TICKS = 60,
+	TEXTURE_CACHE_LOWERED_IDLE_TICKS = 30,
+	TEXTURE_CACHE_LOWERED_SPARE_PAGES = 64,
+	TEXTURE_CACHE_LOWERED_MOST_A_FRAME = 32,
+};
+
+static boolean texture_cache_lowering_active(
+	void)
+{
+	extern boolean halo3_mode_active(void);
+	extern boolean h3_level_direct_loaded(void);
+
+	return halo3_mode_active() && h3_level_direct_loaded() && !mcc_cache_tags_loaded();
+}
+
+/* (the bitmap's slot of the levels it is lowered by; NULL when the table
+is full) */
+static short *texture_cache_bitmap_lowered_slot(
+	struct bitmap_data *bitmap,
+	boolean add)
+{
+	unsigned long key = ((unsigned long)(__SIZE_TYPE__)bitmap >> 2) * 2654435761UL;
+	long slot = (long)((key >> 8) & (TEXTURE_CACHE_LOWERED_SLOTS - 1));
+	long tries;
+
+	for (tries = 0; tries < TEXTURE_CACHE_LOWERED_SLOTS; tries++, slot = (slot + 1) & (TEXTURE_CACHE_LOWERED_SLOTS - 1))
+	{
+		if (texture_cache_lowering.levels[slot].bitmap == bitmap)
+			return &texture_cache_lowering.levels[slot].levels;
+		if (!texture_cache_lowering.levels[slot].bitmap)
+		{
+			if (!add)
+				return NULL;
+			texture_cache_lowering.levels[slot].bitmap = bitmap;
+			texture_cache_lowering.levels[slot].levels = 0;
+			return &texture_cache_lowering.levels[slot].levels;
+		}
+	}
+
+	return NULL;
+}
+
+/* (how many levels down the bitmap's pixels in the cache start: its
+hardware format's width against its own) */
+static short texture_cache_texture_lowered_levels(
+	struct bitmap_data *bitmap,
+	struct xbox_texture_cache_texture *texture)
+{
+	short levels;
+
+	if (TEST_FLAG(bitmap->flags, _bitmap_linear_bit) || bitmap->type != _bitmap_type_2d)
+		return 0;
+	levels = floor_log2(bitmap->width) -
+		(short)((texture->hardware_format.Format & D3DFORMAT_USIZE_MASK) >> D3DFORMAT_USIZE_SHIFT);
+
+	return levels > 0 ? levels : 0;
+}
+
+/* (the bitmap as its level levels down would be: its sizes, its levels
+from there) */
+static void texture_cache_bitmap_lowered(
+	struct bitmap_data *bitmap,
+	short levels,
+	struct bitmap_data *lowered)
+{
+	*lowered = *bitmap;
+	lowered->width = bitmap->width >> levels;
+	lowered->height = bitmap->height >> levels;
+	lowered->mipmap_count = bitmap->mipmap_count - levels;
+}
+
+/* (the most levels down the bitmap may be loaded from: 0, none) */
+static short texture_cache_bitmap_lowest_level(
+	struct bitmap_data *bitmap)
+{
+	short levels = 0;
+	short top;
+
+	if (bitmap->type != _bitmap_type_2d || bitmap->depth != 1 ||
+		TEST_FLAG(bitmap->flags, _bitmap_linear_bit) ||
+		!TEST_FLAG(bitmap->flags, _bitmap_has_power_of_two_dimensions_bit))
+	{
+		return 0;
+	}
+	top = rasterizer_xbox_bitmap_get_max_mipmap_count(bitmap);
+	while (levels < top &&
+		MAX(bitmap->width, bitmap->height) >> (levels + 1) >= TEXTURE_CACHE_LOWERED_SMALLEST_SIDE &&
+		MIN(bitmap->width, bitmap->height) >> (levels + 1) >= 4)
+	{
+		levels++;
+	}
+
+	return levels;
+}
+
+/* (where the level levels down starts in the bitmap's pixels: the levels
+above it, each the whole of its blocks - at least 4 texels a side here) */
+static long texture_cache_bitmap_level_offset(
+	struct bitmap_data *bitmap,
+	short levels)
+{
+	long offset = 0;
+	short level;
+
+	for (level = 0; level < levels; level++)
+		offset += bitmap_mipmap_get_pixel_data_size(bitmap, level);
+
+	return offset;
+}
+
+/* (the bytes of the bitmap's block from levels down) */
+static long texture_cache_bitmap_lowered_size(
+	struct bitmap_data *bitmap,
+	short levels)
+{
+	struct bitmap_data lowered;
+
+	if (!levels)
+		return MAX(rasterizer_xbox_bitmap_get_pixel_data_size(bitmap), bitmap->pixels_size);
+	texture_cache_bitmap_lowered(bitmap, levels, &lowered);
+
+	return MAX(rasterizer_xbox_bitmap_get_pixel_data_size(&lowered),
+		bitmap->pixels_size - texture_cache_bitmap_level_offset(bitmap, levels));
+}
+
+/* (a block for the bitmap from the fewest levels down that fit, from
+first; NONE if none does; *levels its levels down) */
+static long texture_cache_lowered_block_new(
+	struct bitmap_data *bitmap,
+	short first,
+	short *levels)
+{
+	short lowest = texture_cache_bitmap_lowest_level(bitmap);
+	short level;
+
+	for (level = first; level <= lowest; level++)
+	{
+		long block_index;
+
+		if (texture_cache_bitmap_level_offset(bitmap, level) >= bitmap->pixels_size)
+			break;
+		block_index = lruv_block_new(xbox_texture_cache_globals.cache, texture_cache_bitmap_lowered_size(bitmap, level));
+		if (block_index != NONE)
+		{
+			*levels = level;
+			return block_index;
+		}
+	}
+
+	return NONE;
+}
+
+/* (the lowered bitmap's hardware format and read, in its new block) */
+static void texture_cache_lowered_load(
+	struct bitmap_data *bitmap,
+	struct xbox_texture_cache_texture *texture,
+	short levels,
+	byte *base_address,
+	boolean block)
+{
+	void platform_log(char const *format, ...);
+	struct bitmap_data lowered;
+	long offset = texture_cache_bitmap_level_offset(bitmap, levels);
+	unsigned long common;
+	unsigned long format;
+
+	/* (the bitmap's own kind and the port's marks on it, the sizes and
+	levels the lowered one's) */
+	texture_cache_initialize_hardware_format(bitmap, &texture->hardware_format);
+	common = texture->hardware_format.Common;
+	format = texture->hardware_format.Format & D3DFORMAT_FORMAT_MASK;
+	texture_cache_bitmap_lowered(bitmap, levels, &lowered);
+	texture_cache_initialize_hardware_format(&lowered, &texture->hardware_format);
+	texture->hardware_format.Common = common;
+	texture->hardware_format.Format = (texture->hardware_format.Format & ~D3DFORMAT_FORMAT_MASK) | format;
+	HALO_PERF_COUNT(_halo_perf_texture_loads, 1);
+	texture->read_request_handle = cache_file_read(
+		bitmap->tag_index,
+		bitmap->pixels_offset + offset,
+		bitmap->pixels_size - offset,
+		base_address,
+		&texture->loaded,
+		block);
+	texture_cache_lowering.any = TRUE;
+	texture_cache_lowering.lowered++;
+	if (texture_cache_lowering.log)
+	{
+		platform_log("texture cache: %s %dx%d loaded %d level%s down, %dx%d (%ld KB, not %ld) (frame %ld)",
+			tag_get_name(bitmap->tag_index), bitmap->width, bitmap->height, levels, levels == 1 ? "" : "s",
+			lowered.width, lowered.height, (bitmap->pixels_size - offset) / 1024, bitmap->pixels_size / 1024,
+			xbox_texture_cache_globals.cache->tick);
+	}
+}
+
+/* (a load that found no room at its size: what the frame wanted, each
+bitmap once - for one lowered, the pages of its next level up, room made
+for it only by letting go of a bitmap larger than that; for one that found
+no room at all, the stand-in drawn, the pages of its lowest level, room made
+by any) */
+static void texture_cache_lowering_short(
+	struct bitmap_data *bitmap,
+	short levels)
+{
+	void platform_log(char const *format, ...);
+	unsigned long key = ((unsigned long)(__SIZE_TYPE__)bitmap >> 2) * 2654435761UL;
+	long slot = (long)((key >> 8) & (TEXTURE_CACHE_SHORT_SLOTS - 1));
+	long tries;
+	short lowest = texture_cache_bitmap_lowest_level(bitmap);
+	long above;
+	long wanted;
+
+	texture_cache_lowering.any = TRUE;
+	if (levels == NONE)
+	{
+		texture_cache_lowering.no_room++;
+		above = 0;
+		wanted = texture_cache_bitmap_lowered_size(bitmap, lowest);
+	}
+	else
+	{
+		above = texture_cache_bitmap_lowered_size(bitmap, levels - 1);
+		wanted = above - texture_cache_bitmap_lowered_size(bitmap, levels);
+	}
+	for (tries = 0; tries < TEXTURE_CACHE_SHORT_SLOTS; tries++, slot = (slot + 1) & (TEXTURE_CACHE_SHORT_SLOTS - 1))
+	{
+		if (texture_cache_lowering.short_bitmaps[slot] == bitmap)
+			return;
+		if (!texture_cache_lowering.short_bitmaps[slot])
+			break;
+	}
+	if (tries == TEXTURE_CACHE_SHORT_SLOTS)
+		return;
+	texture_cache_lowering.short_bitmaps[slot] = bitmap;
+	texture_cache_lowering.shorts[texture_cache_lowering.short_count].above_pages =
+		(above + XBOX_TEXTURE_CACHE_PAGE_SIZE - 1) >> XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS;
+	texture_cache_lowering.shorts[texture_cache_lowering.short_count].wanted_pages =
+		(wanted + XBOX_TEXTURE_CACHE_PAGE_SIZE - 1) >> XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS;
+	texture_cache_lowering.short_count++;
+	if (levels == NONE && texture_cache_lowering.log && texture_cache_lowering.logged_short < 400)
+	{
+		texture_cache_lowering.logged_short++;
+		platform_log("texture cache: %s %dx%d (%ld KB, %d level%s down at most) found no room (frame %ld)", tag_get_name(bitmap->tag_index),
+			bitmap->width, bitmap->height, wanted / 1024, lowest, lowest == 1 ? "" : "s", xbox_texture_cache_globals.cache->tick);
+	}
+}
+
+/* (the frame's start, after a frame whose loads found no room: the largest
+bitmaps in the cache that may go a level lower let go, to load again from
+there, while the frame's wants that a bitmap that large may serve are not
+met - a lowered bitmap's next level only by a bitmap larger than it) */
+static void texture_cache_lowering_make_room(
+	void)
+{
+	void platform_log(char const *format, ...);
+	long count = 0;
+	long k;
+	long smallest_above = 0;
+
+	/* (with lowered bitmaps' wants, a megabyte to spare as well, served as
+	theirs are: the room a lowered bitmap goes up a level in, below) */
+	for (k = 0; k < texture_cache_lowering.short_count; k++)
+	{
+		long above = texture_cache_lowering.shorts[k].above_pages;
+
+		if (above && (!smallest_above || above < smallest_above))
+			smallest_above = above;
+	}
+	if (smallest_above && texture_cache_lowering.short_count < TEXTURE_CACHE_SHORT_SLOTS)
+	{
+		texture_cache_lowering.shorts[texture_cache_lowering.short_count].above_pages = smallest_above;
+		texture_cache_lowering.shorts[texture_cache_lowering.short_count].wanted_pages = TEXTURE_CACHE_LOWERED_SPARE_PAGES;
+		texture_cache_lowering.short_count++;
+	}
+	while (count < TEXTURE_CACHE_LOWERED_MOST_A_FRAME)
+	{
+		struct data_iterator iterator;
+		struct xbox_texture_cache_texture *texture;
+		long best_index = NONE;
+		long best_pages = 0;
+		short best_levels = 0;
+		long freed;
+		long wanted = 0;
+
+		data_iterator_new(&iterator, xbox_texture_cache_globals.textures);
+		while ((texture = data_iterator_next(&iterator)) != NULL)
+		{
+			struct lruv_cache_block *block;
+			short levels;
+
+			if (!texture->loaded || !texture->bitmap || texture_cache_locked_block_proc(iterator.datum_index))
+				continue;
+			levels = texture_cache_texture_lowered_levels(texture->bitmap, texture);
+			if (levels >= texture_cache_bitmap_lowest_level(texture->bitmap))
+				continue;
+			block = datum_get(xbox_texture_cache_globals.cache->blocks, iterator.datum_index);
+			if (block->page_count > best_pages)
+			{
+				best_index = iterator.datum_index;
+				best_pages = block->page_count;
+				best_levels = levels;
+			}
+		}
+		if (best_index == NONE)
+			break;
+		for (k = 0; k < texture_cache_lowering.short_count; k++)
+		{
+			if (texture_cache_lowering.shorts[k].above_pages < best_pages)
+				wanted += texture_cache_lowering.shorts[k].wanted_pages;
+		}
+		if (wanted <= 0)
+			break;
+		texture = datum_get(xbox_texture_cache_globals.textures, best_index);
+		{
+			struct bitmap_data *bitmap = texture->bitmap;
+			short *slot = texture_cache_bitmap_lowered_slot(bitmap, TRUE);
+
+			if (!slot)
+				break;
+			*slot = best_levels + 1;
+			if (texture_cache_lowering.log)
+			{
+				platform_log("texture cache: %s %dx%d let go to load %d level%s down: room for the frame's loads (frame %ld)",
+					tag_get_name(bitmap->tag_index), bitmap->width, bitmap->height, *slot, *slot == 1 ? "" : "s",
+					xbox_texture_cache_globals.cache->tick);
+			}
+			lruv_block_delete(xbox_texture_cache_globals.cache, best_index);
+		}
+		/* (a level down: a quarter of the pages, the rest to the wants it may
+		serve) */
+		freed = best_pages - best_pages / 4;
+		for (k = 0; k < texture_cache_lowering.short_count && freed > 0; k++)
+		{
+			if (texture_cache_lowering.shorts[k].above_pages < best_pages && texture_cache_lowering.shorts[k].wanted_pages > 0)
+			{
+				long served = MIN(freed, texture_cache_lowering.shorts[k].wanted_pages);
+
+				texture_cache_lowering.shorts[k].wanted_pages -= served;
+				freed -= served;
+			}
+		}
+		count++;
+		texture_cache_lowering.lowered_by_room++;
+	}
+}
+
+/* (the most pages in a row the cache could give without letting go of a
+block asked for in the last second, nor of one the GPU still reads; *total
+all such pages) */
+static long texture_cache_idle_run_pages(
+	long *total)
+{
+	struct lruv_cache *cache = xbox_texture_cache_globals.cache;
+	long block_index = cache->first_block_index;
+	long page_index = 0;
+	long run = 0;
+	long most = 0;
+
+	*total = 0;
+	while (page_index < cache->page_count)
+	{
+		struct lruv_cache_block *block = block_index != NONE ?
+			(struct lruv_cache_block *)datum_get(cache->blocks, block_index) : NULL;
+		long free_pages = (block ? block->first_page_index : cache->page_count) - page_index;
+
+		run += free_pages;
+		*total += free_pages;
+		most = MAX(most, run);
+		if (!block)
+			break;
+		if ((unsigned long)(block->last_used_tick + TEXTURE_CACHE_LOWERED_IDLE_TICKS) < (unsigned long)cache->tick &&
+			!texture_cache_locked_block_proc(block_index))
+		{
+			run += block->page_count;
+			*total += block->page_count;
+			most = MAX(most, run);
+		}
+		else
+			run = 0;
+		page_index = block->first_page_index + block->page_count;
+		block_index = block->next_block_index;
+	}
+
+	return most;
+}
+
+/* (whether the lowered bitmap goes a level up now: its block let go, the
+bitmap then loaded from there, or at its size, below) */
+static boolean texture_cache_lowered_raise_ready(
+	struct bitmap_data *bitmap)
+{
+	void platform_log(char const *format, ...);
+	struct lruv_cache *cache = xbox_texture_cache_globals.cache;
+	struct xbox_texture_cache_texture *texture = datum_get(
+		xbox_texture_cache_globals.textures,
+		bitmap->cache_block_index);
+	short *slot;
+	short levels;
+
+	if (!texture->loaded || cache->tick == texture_cache_lowering.raise_tick ||
+		cache->tick - texture_cache_lowering.short_tick <= TEXTURE_CACHE_LOWERED_QUIET_TICKS)
+	{
+		return FALSE;
+	}
+	levels = texture_cache_texture_lowered_levels(bitmap, texture);
+	if (!levels || texture_cache_locked_block_proc(bitmap->cache_block_index))
+		return FALSE;
+	if (texture_cache_lowering.run_tick != cache->tick)
+	{
+		texture_cache_lowering.run_tick = cache->tick;
+		texture_cache_lowering.run_pages = texture_cache_idle_run_pages(&texture_cache_lowering.idle_pages);
+	}
+	{
+		long pages = (texture_cache_bitmap_lowered_size(bitmap, levels - 1) + XBOX_TEXTURE_CACHE_PAGE_SIZE - 1) >>
+			XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS;
+
+		if (pages > texture_cache_lowering.run_pages ||
+			pages + TEXTURE_CACHE_LOWERED_SPARE_PAGES > texture_cache_lowering.idle_pages)
+		{
+			return FALSE;
+		}
+	}
+	slot = texture_cache_bitmap_lowered_slot(bitmap, levels > 1);
+	if (slot)
+		*slot = levels - 1;
+	else if (levels > 1)
+		return FALSE;
+	texture_cache_lowering.raise_tick = cache->tick;
+	texture_cache_lowering.run_tick = 0;
+	texture_cache_lowering.raised++;
+	if (texture_cache_lowering.log)
+	{
+		if (levels == 1)
+			platform_log("texture cache: %s back to %dx%d from 1 level down (frame %ld)", tag_get_name(bitmap->tag_index),
+				bitmap->width, bitmap->height, cache->tick);
+		else
+			platform_log("texture cache: %s %dx%d up to %d level%s down from %d (frame %ld)", tag_get_name(bitmap->tag_index),
+				bitmap->width, bitmap->height, levels - 1, levels - 1 == 1 ? "" : "s", levels, cache->tick);
+	}
+
+	return TRUE;
+}
+
+/* (each frame of a Halo 3 level: room made for the last frame's loads that
+found none; every 300 frames, how many bitmaps are lowered now, by how many
+levels in all, and the level's counts) */
+static void texture_cache_lowering_frame(
+	void)
+{
+	void platform_log(char const *format, ...);
+	struct data_iterator iterator;
+	struct xbox_texture_cache_texture *texture;
+	long now = 0;
+	long levels = 0;
+
+	if (!texture_cache_lowering.any || !texture_cache_lowering_active())
+		return;
+	if (texture_cache_lowering.short_count)
+	{
+		texture_cache_lowering_make_room();
+		texture_cache_lowering.short_count = 0;
+		memset(texture_cache_lowering.short_bitmaps, 0, sizeof(texture_cache_lowering.short_bitmaps));
+	}
+	if (xbox_texture_cache_globals.cache->tick % 300)
+		return;
+	data_iterator_new(&iterator, xbox_texture_cache_globals.textures);
+	while ((texture = data_iterator_next(&iterator)) != NULL)
+	{
+		short lowered = texture->bitmap ? texture_cache_texture_lowered_levels(texture->bitmap, texture) : 0;
+
+		if (lowered)
+		{
+			now++;
+			levels += lowered;
+		}
+	}
+	platform_log("texture cache: %ld bitmaps lowered now (%ld levels in all); this level: %ld loads lowered, %ld let go to be, "
+		"%ld raised a level, %ld draws with no room (the stand-in)", now, levels, texture_cache_lowering.lowered,
+		texture_cache_lowering.lowered_by_room, texture_cache_lowering.raised, texture_cache_lowering.no_room);
+}
+#endif
+
 static boolean texture_cache_start_loading_bitmap(
 	struct bitmap_data *bitmap,
 	boolean block)
@@ -1047,6 +1617,10 @@ static boolean texture_cache_start_loading_bitmap(
 	long cache_block_index;
 	byte *base_address;
 	long size;
+#ifdef HALO_HALO2
+	short lowered_levels;
+	short first_level;
+#endif
 
 	/* port: only a bitmap the hardware format and the cache can hold (a
 	map's fields) */
@@ -1057,9 +1631,41 @@ static boolean texture_cache_start_loading_bitmap(
 	size = rasterizer_xbox_bitmap_get_pixel_data_size(bitmap);
 
 	size = MAX(size, bitmap->pixels_size);
+#ifdef HALO_HALO2
+	/* port: a Halo 3 level's bitmap let go to make room loads from the level
+	it was let go for (texture_cache_lowering_make_room); one with no room at
+	its size, from a level of its mipmaps further down
+	(texture_cache_lowered_block_new) */
+	lowered_levels = 0;
+	first_level = 0;
+	if (texture_cache_lowering.any && texture_cache_lowering_active())
+	{
+		short *slot = texture_cache_bitmap_lowered_slot(bitmap, FALSE);
+
+		if (slot)
+		{
+			first_level = *slot;
+			*slot = 0;
+		}
+	}
+	cache_block_index = first_level ? NONE : lruv_block_new(
+		xbox_texture_cache_globals.cache,
+		size);
+	if (cache_block_index == NONE && texture_cache_lowering_active())
+	{
+		cache_block_index = texture_cache_lowered_block_new(bitmap, first_level ? first_level : 1, &lowered_levels);
+		if (!first_level || cache_block_index == NONE || lowered_levels != first_level)
+			texture_cache_lowering.short_tick = xbox_texture_cache_globals.cache->tick;
+		if (cache_block_index == NONE && block)
+			texture_cache_lowering_short(bitmap, NONE);
+		else if (cache_block_index != NONE && !first_level)
+			texture_cache_lowering_short(bitmap, lowered_levels);
+	}
+#else
 	cache_block_index = lruv_block_new(
 		xbox_texture_cache_globals.cache,
 		size);
+#endif
 	if (cache_block_index != NONE)
 	{
 		long new_texture_index;
@@ -1086,6 +1692,14 @@ static boolean texture_cache_start_loading_bitmap(
 		bitmap->cache_block_index = cache_block_index;
 		bitmap->base_address = xbox_address(base_address);
 		texture->bitmap = bitmap;
+#ifdef HALO_HALO2
+		/* port: (above; only a Halo 3 level's are lowered) */
+		if (lowered_levels)
+		{
+			texture_cache_lowered_load(bitmap, texture, lowered_levels, base_address, block);
+			return TRUE;
+		}
+#endif
 		texture_cache_initialize_hardware_format(bitmap, &texture->hardware_format);
 		HALO_PERF_COUNT(_halo_perf_texture_loads, 1);
 		texture->read_request_handle = cache_file_read(
@@ -1420,6 +2034,18 @@ void *_texture_cache_bitmap_get_hardware_format(
 				bitmap->cache_block_index = NONE;
 			}
 		}
+#ifdef HALO_HALO2
+		/* port: a Halo 3 level's lowered bitmap with room again for its size:
+		its block let go, the bitmap loaded at its size below
+		(texture_cache_lowered_raise_ready) */
+		if (texture_cache_lowering.any && load && bitmap->cache_block_index != NONE && texture_cache_lowering_active() &&
+			texture_cache_lowered_raise_ready(bitmap))
+		{
+			lruv_block_delete(
+				xbox_texture_cache_globals.cache,
+				bitmap->cache_block_index);
+		}
+#endif
 		if (bitmap->cache_block_index == NONE && load)
 		{
 			texture_cache_start_loading_bitmap(bitmap, block);
@@ -1666,7 +2292,14 @@ void *texture_cache_bitmap_hardware_format_kept(
 			bitmap->cache_block_index);
 
 		if (texture && block && texture->bitmap == bitmap && texture->loaded && texture->used &&
-			hardware_format == &texture->hardware_format)
+			hardware_format == &texture->hardware_format
+#ifdef HALO_HALO2
+			/* port: (a Halo 3 level's lowered bitmap is asked the long way,
+			which raises it when there is room) */
+			&& !(texture_cache_lowering.any && texture_cache_lowering_active() &&
+				texture_cache_texture_lowered_levels(bitmap, texture))
+#endif
+			)
 		{
 			entry->bitmap = bitmap;
 			entry->block_index = bitmap->cache_block_index;
