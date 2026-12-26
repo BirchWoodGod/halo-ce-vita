@@ -90,12 +90,7 @@ static void event_url(char *url, int size)
 {
 	/* (Delta's stats, or nothing where the chosen provider serves none:
 	network_service.h) */
-	const char *base = NETWORK_SERVICE_SITE(NETWORK_SERVICE_STATS);
-	size_t length = strlen(base);
-
-	while (length && base[length - 1] == '/')
-		length--;
-	snprintf(url, (size_t)size, "%.*s/v1/events", (int)length, base);
+	network_service_join(url, size, NETWORK_SERVICE_SITE(NETWORK_SERVICE_STATS), "/v1/events");
 }
 
 /* the token goes to an HTTPS server, or one on this machine (a test) */

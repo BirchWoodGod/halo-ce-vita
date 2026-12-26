@@ -130,6 +130,20 @@ int main(void)
 		}
 		CHECK(network_service_of_path(NULL) == NETWORK_SERVICE_NONE, "no path");
 	}
+	/* (a site and a path joined as snprintf("%.*s%s") did, the final slashes
+	dropped, cut to fit) */
+	{
+		char url[32];
+
+		network_service_join(url, sizeof(url), "https://list.example//", "/v1/events");
+		CHECK(!strcmp(url, "https://list.example/v1/events"), "joined without the final slashes");
+		network_service_join(url, sizeof(url), "", "/v1/games.txt");
+		CHECK(!strcmp(url, "/v1/games.txt"), "no site: the path alone, as before");
+		network_service_join(url, 12, "https://list.example", "/v1/events");
+		CHECK(!strcmp(url, "https://lis"), "cut to fit, ended");
+		network_service_join(url, sizeof(url), NULL, NULL);
+		CHECK(url[0] == 0, "nothing: empty");
+	}
 	if (!failures)
 		printf("ok\n");
 	return failures != 0;
@@ -184,8 +198,7 @@ def test_browser_requests_go_through_the_seam():
     body = browser[browser.index("static void server_url("):]
     body = body[:body.index("\n}\n")]
     assert "service_site(network_service_of_path(path))" in body
-    # (no other URL built from the setting in browser.c's requests)
-    assert browser.count('snprintf(url, (size_t)size, "%.*s%s"') == 1
+    assert "network_service_join(url, size, base, path)" in body
     for path, service in ((SRC / "event_upload.c", "STATS"), (SRC / "playlist_download.c", "STORAGE"),
                           (SRC / "delta_services" / "adapters" / "game_files_io.c", "STORAGE")):
         assert f"NETWORK_SERVICE_SITE(NETWORK_SERVICE_{service})" in path.read_text(encoding="utf-8"), path.name

@@ -522,21 +522,16 @@ where none is asked */
 static void server_url(const char *path, char *url, int size)
 {
 	const char *base = service_site(network_service_of_path(path));
-	size_t length = strlen(base);
 
 	/* (a service the chosen provider doesn't serve: no URL. With no site at
 	all, as before: the path alone, which no request takes) */
-	if (!length && config_string("network.browser_url")[0])
+	if (!base[0] && config_string("network.browser_url")[0])
 	{
 		if (size > 0)
 			url[0] = 0;
 		return;
 	}
-
-	/* (with or without the final slash) */
-	while (length && base[length - 1] == '/')
-		length--;
-	snprintf(url, (size_t)size, "%.*s%s", (int)length, base, path);
+	network_service_join(url, size, base, path);
 }
 
 /* ---------- the player's identity
@@ -2321,16 +2316,6 @@ setting changed (/v1/game/privacy). The site works out the player ID and
 keeps no key. The answer is kept in memory only; debug.txt says whether it
 loaded, never what it holds. */
 
-/* a request with the player key and fields (JSON members, or ""): its HTTP
-status (0: no answer); *no_key when the key can't go (no HTTPS game list,
-no player key) */
-static int game_request(const char *path, const char *fields, char *response, int size, char *error,
-	int error_size, int *no_key)
-{
-	/* (or this device's token in its place: site_request) */
-	return site_request(path, fields, response, size, error, error_size, no_key);
-}
-
 /* (under the lock) this copy is linked to no profile now: known, and the
 link kept in the save root forgotten */
 static void profile_unlinked(void)
@@ -2402,7 +2387,7 @@ static void update_game_profile(void)
 
 	if (unlink)
 	{
-		status = game_request("/v1/game/unlink", "", response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/unlink", "", response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2444,7 +2429,7 @@ static void update_game_profile(void)
 	if (revoke[0])
 	{
 		snprintf(fields, sizeof(fields), "\"device_id\": \"%s\"", revoke);
-		status = game_request("/v1/identity/device/revoke", fields, response, sizeof(response), error, sizeof(error),
+		status = site_request("/v1/identity/device/revoke", fields, response, sizeof(response), error, sizeof(error),
 			&no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (status == 200)
@@ -2467,7 +2452,7 @@ static void update_game_profile(void)
 #endif
 	if (privacy_count)
 	{
-		status = game_request("/v1/game/privacy", fields, response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/privacy", fields, response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2495,7 +2480,7 @@ static void update_game_profile(void)
 		}
 		else
 		{
-			status = game_request("/v1/game/friends", friends_fields, response, sizeof(response), error, sizeof(error),
+			status = site_request("/v1/game/friends", friends_fields, response, sizeof(response), error, sizeof(error),
 				&no_key);
 		}
 		pthread_mutex_lock(&browser_lock);
@@ -2544,7 +2529,7 @@ static void update_game_profile(void)
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"handle\": \"%s\"", clan_action, clan_handle);
 		else
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"clan\": %d", clan_action, clan_id);
-		status = game_request("/v1/game/clan", fields, response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/clan", fields, response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2582,7 +2567,7 @@ static void update_game_profile(void)
 	if (!wanted)
 		return;
 
-	status = game_request("/v1/game/profile", "", response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/game/profile", "", response, sizeof(response), error, sizeof(error), &no_key);
 	ok = status == 200 && delta_profile_parse(response, &read);
 #ifdef HALO_DELTA_IDENTITY
 	/* (signed out: as linked to none, until it signs in again) */
@@ -3975,7 +3960,7 @@ static void update_appearance(void)
 	}
 	pthread_mutex_unlock(&browser_lock);
 	response[0] = 0;
-	status = game_request("/v1/game/appearance", fields, response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/game/appearance", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	if (no_key)
 		status = 0;
 	pthread_mutex_lock(&browser_lock);
@@ -4074,7 +4059,7 @@ static void update_presence(void)
 			fields[0] = 0;
 	}
 	response[0] = 0;
-	status = game_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	pthread_mutex_lock(&browser_lock);
 	answer = social_presence_answer(&browser.presence, no_key ? 0 : status, response, p2p_now());
 	logged = browser.presence_logged;
@@ -4228,7 +4213,7 @@ static void social_action(int action, const char *handle, char *response, struct
 		return;
 	}
 	response[0] = 0;
-	status = game_request(path, fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request(path, fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	if (status == 200 && social_friends_action(action))
 		parsed = delta_profile_parse_social(response, read);
 	pthread_mutex_lock(&browser_lock);
@@ -4410,7 +4395,7 @@ static void update_social(void)
 	if (social_state_fields(fields, sizeof(fields), cursor, SOCIAL_MAXIMUM_FRIENDS) < 0)
 		social_state_fields(fields, sizeof(fields), "", SOCIAL_MAXIMUM_FRIENDS);
 	response[0] = 0;
-	status = game_request("/v1/social/state", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/social/state", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 ? delta_profile_parse_social(response, read) : 0;
 	pthread_mutex_lock(&browser_lock);
 	browser.social_http = no_key ? -1 : status;
@@ -4527,7 +4512,7 @@ static void update_party(void)
 		return;
 	}
 	response[0] = 0;
-	status = game_request("/v1/party", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/party", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 && delta_profile_parse_party(response, read);
 	text[0] = 0;
 	if (status != 200)
@@ -4753,7 +4738,7 @@ static void update_match(void)
 		platform_log("Matchmaking: %s not sent: the game can't send that", wanted ? action : "poll");
 		return;
 	}
-	status = game_request("/v1/match", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/match", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 && delta_profile_parse_match(response, &read);
 	reason[0] = 0;
 	if (status != 200)

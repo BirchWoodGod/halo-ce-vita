@@ -217,6 +217,29 @@ static inline const char *network_service_site_for(int service, const char *key,
 	return "";
 }
 
+/* a site and a path joined into url (size bytes, cut to fit), the site with
+or without its final slash: every URL the services ask is built so */
+static inline void network_service_join(char *url, int size, const char *site, const char *path)
+{
+	int length = 0, used = 0, index;
+
+	if (!url || size <= 0)
+		return;
+	if (!site)
+		site = "";
+	if (!path)
+		path = "";
+	while (site[length])
+		length++;
+	while (length && site[length - 1] == '/')
+		length--;
+	for (index = 0; index < length && used < size - 1; index++)
+		url[used++] = site[index];
+	for (index = 0; path[index] && used < size - 1; index++)
+		url[used++] = path[index];
+	url[used] = 0;
+}
+
 /* the same, for this copy: its title and its settings (port_config.h's
 config_string and titles.h's title_current, where both are) */
 #define NETWORK_SERVICE_SITE(service) \
