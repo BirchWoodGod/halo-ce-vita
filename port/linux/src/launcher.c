@@ -3012,6 +3012,7 @@ static struct
 	struct
 	{
 		char name[64];
+		char shown[64];         /* the name players know it by (vita_map_shown_name), "" none found */
 		char title[8];          /* halo3, halo2 */
 		char set[32];           /* its maps folder's name (maps_halo3_xbox360, maps_halo3, maps_halo2_xbox ...) */
 		unsigned long long bytes;
@@ -3034,6 +3035,95 @@ static int vita_map_multiplayer(const char *name)
 {
 	return name[0] && !isdigit((unsigned char)name[0]) && SDL_strcasecmp(name, "mainmenu") && SDL_strcasecmp(name, "shared") &&
 		SDL_strcasecmp(name, "campaign") && SDL_strcasecmp(name, "single_player_shared");
+}
+
+/* a 32-character UTF-16 name (big-endian or not) as plain text: the font's ASCII, '?' for the rest */
+static void vita_map_text16(const unsigned char *at, int big, char *out, size_t size)
+{
+	size_t used = 0;
+	int k;
+
+	for (k = 0; k < 32 && used + 1 < size; k++)
+	{
+		unsigned c = big ? (unsigned)at[2 * k] << 8 | at[2 * k + 1] : (unsigned)at[2 * k + 1] << 8 | at[2 * k];
+
+		if (!c)
+			break;
+		out[used++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
+	}
+	out[used] = '\0';
+}
+
+static unsigned long vita_map_le32(const unsigned char *at)
+{
+	return (unsigned long)at[0] | (unsigned long)at[1] << 8 | (unsigned long)at[2] << 16 | (unsigned long)at[3] << 24;
+}
+
+/* the name players know a level by, from the player's own files ("" none):
+- Halo 3 (the Xbox 360's disc and MCC alike): the maps folder's info/<level>.mapinfo, 'levl' at 0x30, its English name
+  at 0x44 (32 UTF-16 big-endian characters); a "$..." placeholder (MCC's three newer levels) is no name.
+- Halo 2's Xbox maps: the scenario's level data (scenario +0x398, a block of count and address), its multiplayer block
+  (+0x10), the element's English name at +0x0C (32 UTF-16 characters). The map's header gives the tag index (offset
+  0x10, size 0x14) and the tag data's size and the resident size (0x18, 0x1C): the tag data follows the index in the
+  file and lies at 0x80061000 + resident - its size in the map's addresses; the index's word 8 is the tag table's
+  address, word 12 the scenario's handle (its low half the entry, 16 bytes: group, handle, address, size). MCC's
+  Halo 2 maps (compressed) are not read here. */
+static void vita_map_shown_name(const char *path, const char *name, int halo3, char *out, size_t size)
+{
+	char file[PATH_SIZE + 300];
+	FILE *stream;
+
+	out[0] = '\0';
+	if (halo3)
+	{
+		unsigned char data[0x84];
+
+		snprintf(file, sizeof(file), "%s/info/%s.mapinfo", path, name);
+		if (!(stream = fopen(file, "rb")))
+			return;
+		if (fread(data, 1, sizeof(data), stream) == sizeof(data) && !memcmp(data + 0x30, "levl", 4) &&
+			!(data[0x44] == 0 && data[0x45] == '$'))
+			vita_map_text16(data + 0x44, 1, out, size);
+		fclose(stream);
+		return;
+	}
+	snprintf(file, sizeof(file), "%s/%s.map", path, name);
+	if (!(stream = fopen(file, "rb")))
+		return;
+	{
+		enum { BASE = 0x80061000UL };
+		unsigned char header[0x20], index[0x20], entry[16], block[8], element[0x4C];
+		unsigned long index_offset, index_size, data_size, resident, tags, handle, address, data_address, count;
+		int ok;
+
+		/* (an address of the tag data and n bytes there read into `into`) */
+#define VITA_MAP_AT(at, into) (at >= data_address && at - data_address < data_size && \
+			fseek(stream, (long)(index_offset + index_size + (at - data_address)), SEEK_SET) == 0 && \
+			fread(into, 1, sizeof(into), stream) == sizeof(into))
+		ok = fread(header, 1, sizeof(header), stream) == sizeof(header) && !memcmp(header, "daeh", 4);
+		index_offset = ok ? vita_map_le32(header + 0x10) : 0;
+		index_size = vita_map_le32(header + 0x14);
+		data_size = vita_map_le32(header + 0x18);
+		resident = vita_map_le32(header + 0x1C);
+		data_address = BASE + resident - data_size;
+		ok = ok && index_size >= sizeof(index) && resident >= data_size && fseek(stream, (long)index_offset, SEEK_SET) == 0 &&
+			fread(index, 1, sizeof(index), stream) == sizeof(index) && !memcmp(index + 0x1C, "sgat", 4);
+		tags = ok ? vita_map_le32(index + 8) : 0;
+		handle = vita_map_le32(index + 12);
+		ok = ok && tags >= BASE && tags - BASE + 16 * ((handle & 0xFFFF) + 1) <= index_size &&
+			fseek(stream, (long)(index_offset + tags - BASE + 16 * (handle & 0xFFFF)), SEEK_SET) == 0 &&
+			fread(entry, 1, sizeof(entry), stream) == sizeof(entry) && !memcmp(entry, "rncs", 4);
+		address = ok ? vita_map_le32(entry + 8) + 0x398 : 0;
+		ok = ok && VITA_MAP_AT(address, block) && vita_map_le32(block) >= 1;
+		address = ok ? vita_map_le32(block + 4) + 0x10 : 0;
+		ok = ok && VITA_MAP_AT(address, block) && (count = vita_map_le32(block)) >= 1;
+		address = ok ? vita_map_le32(block + 4) : 0;
+		if (ok && VITA_MAP_AT(address, element))
+			vita_map_text16(element + 0x0C, 0, out, size);
+#undef VITA_MAP_AT
+		(void)count;
+	}
+	fclose(stream);
 }
 
 static void vita_maps_scan(void)
@@ -3080,6 +3170,8 @@ static void vita_maps_scan(void)
 			snprintf(vita_maps.levels[index].set, sizeof(vita_maps.levels[index].set), "%s", sets[set]);
 			snprintf(vita_maps.levels[index].title, sizeof(vita_maps.levels[index].title), "%s", strstr(sets[set], "halo3") ?
 				"halo3" : "halo2");
+			vita_map_shown_name(path, name, !strcmp(vita_maps.levels[index].title, "halo3"), vita_maps.levels[index].shown,
+				sizeof(vita_maps.levels[index].shown));
 			vita_maps.levels[index].bytes = (unsigned long long)information.size_low |
 				((unsigned long long)information.size_high << 32);
 			/* (Halo 2's: listed, not made here yet) */
@@ -3320,7 +3412,8 @@ static void vita_maps_rows(void)
 		char label[80];
 		int k;
 
-		snprintf(label, sizeof(label), "%s", vita_maps.levels[index].name);
+		snprintf(label, sizeof(label), "%s", vita_maps.levels[index].shown[0] ? vita_maps.levels[index].shown :
+			vita_maps.levels[index].name);
 		upper(label);
 		row = row_add(_action_vita_map_toggle, label);
 		row->argument = index;
