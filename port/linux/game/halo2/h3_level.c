@@ -32337,8 +32337,12 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		return;
 	/* (a structure BSP switched to in play - a mission made in parts -: not
 	asked - the records of the parts before name tag indices the part in
-	has now -, its textures read as they are drawn) */
-	if (parts.on && parts.objects_made > 0)
+	has now -, its textures read as they are drawn. Known by a part put in,
+	not only by the first part's objects made: a network co-op joiner makes
+	none of them, so at its first switch every record was asked again and
+	one of the part before named a sound's tag now - "expected tag group
+	'bitm' but got 'soso'", the joiner halted, The Storm with MCC files) */
+	if (parts.on && (parts.objects_made > 0 || parts.put_ins > 0))
 		return;
 	for (i = 0; i < native.count; i++)
 	{

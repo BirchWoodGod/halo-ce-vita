@@ -144,6 +144,7 @@ static struct
 	boolean objects_pending;
 	boolean left_since;             /* (a part left since the last put in: a switch, not a revert) */
 	long objects_made;
+	long put_ins;                   /* (parts put in since the level's make: its first part's is not one) */
 	struct h3_part part[PARTS_MAXIMUM];
 } parts = { FALSE, 0 };
 
