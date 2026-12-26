@@ -646,7 +646,7 @@ static struct
 	char name[256];
 	/* (what was last logged: once for each map and outcome, not for each of a level's readers) */
 	char logged[512];
-	/* (the variant last laid over a map: h3_map_variant_applied_get) */
+	/* (the variant last laid over a map, or its plain one: h3_map_variant_applied_get) */
 	struct h3_map_variant_applied applied;
 	/* (the map whose Forge folder is looked in too: the cache opened last) */
 	char folder_map[32];
@@ -1288,6 +1288,25 @@ done:
 	free(variant);
 }
 
+/* (no variant laid over the map) what the map starts Forge with is its plain variant: its kinds' maximums
+spent as Halo 3's own default variants store their spending */
+static void applied_keep_plain(struct h3_cache *cache, unsigned long scenario, char const *key)
+{
+	struct h3_map_variant *variant = malloc(sizeof(*variant));
+	boolean have;
+
+	if (!variant)
+		return;
+	pthread_mutex_lock(&h3mv.lock);
+	have = h3mv_base.have && !strcmp(h3mv_base.map, key);
+	if (have)
+		*variant = h3mv_base.variant;
+	pthread_mutex_unlock(&h3mv.lock);
+	if (have)
+		applied_keep(cache, scenario, variant);
+	free(variant);
+}
+
 void h3_map_variant_cache_opened(
 	struct h3_cache *cache,
 	char const *maps_directory)
@@ -1334,6 +1353,7 @@ void h3_map_variant_cache_opened(
 	{
 		if (!base_known)
 			base_keep_plain(cache, scenario, map_id, maps_directory, base_key);
+		applied_keep_plain(cache, scenario, base_key);
 		return;
 	}
 	variant = malloc(sizeof(*variant));
@@ -1356,6 +1376,7 @@ void h3_map_variant_cache_opened(
 		free(variant);
 		if (!base_known)
 			base_keep_plain(cache, scenario, map_id, maps_directory, base_key);
+		applied_keep_plain(cache, scenario, base_key);
 		return;
 	}
 	why[0] = 0;

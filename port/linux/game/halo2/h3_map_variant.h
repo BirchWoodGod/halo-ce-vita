@@ -151,7 +151,8 @@ void h3_map_variant_cache_opened(
 
 /* the map variant last laid over a map (h3_map_variant_cache_opened): its title, its budget and, of
 each kind of its Map Variant palettes with a price, the tag's path, its minimum and maximum and
-how many the variant holds. FALSE: none laid over that map (map_name: h3_cache_name's) */
+how many the variant holds - with none chosen, the map's plain variant (its default with its changes taken off),
+what Forge starts from. FALSE: neither for that map (map_name: h3_cache_name's) */
 enum
 {
 	H3_MAP_VARIANT_MAXIMUM_KINDS = 160,
