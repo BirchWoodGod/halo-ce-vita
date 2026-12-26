@@ -119,10 +119,12 @@ ABI_FLAGS = [
 # the vertex and index buffers, sounds and decals - what the 128 MB layout
 # leaves them with its 64 MB tag cache. The host's files get
 # HALO_VITA_SMALL_BUFFERS: 16 MB of frame rings and shader patcher in place
-# of 46 (host/vita_gxm.c).
+# of 46 (host/vita_gxm.c). 8 MB more of contiguous memory (104 MB) is for
+# Halo 2's own menus: the caches leave 5.6 MB of the 96, and the lobby's
+# pictures (2 MB each) found no room in it.
 HALO2_DEVICE_WINDOW = {
     "low": "0x7B800000U",
-    "high": "0x86000000U",
+    "high": "0x86800000U",
     "tag_cache": "0x2000000UL",
 }
 # --vita-halo3-device: the same for Halo 3 mode's multiplayer maps. A 48 MB
@@ -720,6 +722,15 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
             # and the game's own threads at least 256 KB, not 1 MB (three of
             # them on Guardian, 4 KB deep each): chupathingyce xbox_kernel.c
             defines.append("-DHALO_CONSOLE_XBOX_THREAD_MINIMUM_STACK=0x40000")
+        if halo2_device:
+            # the multiplayer bots and their map navigation, which every
+            # console build leaves out for memory (halo_port_features.h): on
+            # Halo 2's multiplayer maps they fit the device build's memory
+            # (the same user RAM free, the game heap 0.4-1 MB more). At most
+            # 4 join: on a Vita, Lockout and Coagulation play at a 31 and 36
+            # fps median with 4, at 27 and 32 with 8 (the lowest 10 s 16-19).
+            # mpbots.count is 0 unless set
+            defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", "-DMPBOTS_WANTED_MOST=4"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
