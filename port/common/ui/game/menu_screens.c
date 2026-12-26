@@ -243,8 +243,8 @@ static struct screen_page const audio_pages[] =
 
 static char const *const network_main[] =
 {
-	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
-	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
+	"network.online", "network.service", "network.allow_upnp", "network.map_downloads",
+	"network.map_downloads_from_host", "network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
 	">updates", ">chat", ">privacy", NULL
 };
 static char const *const network_updates[] =

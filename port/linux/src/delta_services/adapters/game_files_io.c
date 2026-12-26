@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port_config.h"
 #include "../../browser_http.h"
 #include "titles.h"
+#include "network_service.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -41,7 +42,9 @@ static void live_language(char *text, int size)
 
 static const char *live_base(void)
 {
-	return config_string("network.browser_url");
+	/* (Delta's title storage, "" where the chosen provider serves none:
+	network_service.h) */
+	return NETWORK_SERVICE_SITE(NETWORK_SERVICE_STORAGE);
 }
 
 static int live_get(const char *url, char *response, int size, int *length, char *error, int error_size)

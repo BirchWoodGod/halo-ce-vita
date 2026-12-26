@@ -59,6 +59,7 @@ with it under the lock.
 /* (every build with the game list: the list's games are read by this copy's
 title with or without Delta Peer's identity) */
 #include "titles.h"
+#include "network_service.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/delta_presence.h"
@@ -507,10 +508,29 @@ static void form_add(char *form, int size, const char *name, const char *value)
 	form[used] = 0;
 }
 
+/* the site a service asks (network_service.h): network.browser_url while
+Delta serves this copy's title, "" where the chosen provider doesn't serve
+it (nothing is asked) */
+static const char *service_site(int service)
+{
+	return NETWORK_SERVICE_SITE(service);
+}
+
+/* a request's URL, at the site its service asks (its path says which); ""
+where none is asked */
 static void server_url(const char *path, char *url, int size)
 {
-	const char *base = config_string("network.browser_url");
+	const char *base = service_site(network_service_of_path(path));
 	size_t length = strlen(base);
+
+	/* (a service the chosen provider doesn't serve: no URL. With no site at
+	all, as before: the path alone, which no request takes) */
+	if (!length && config_string("network.browser_url")[0])
+	{
+		if (size > 0)
+			url[0] = 0;
+		return;
+	}
 
 	/* (with or without the final slash) */
 	while (length && base[length - 1] == '/')
@@ -3757,7 +3777,7 @@ static void update_list(void)
 		elapsed(browser.list_time, browser.list_failed ? RETRY_INTERVAL : LIST_INTERVAL);
 	browser.list_wanted = 0;
 	pthread_mutex_unlock(&browser_lock);
-	if (!wanted || !config_string("network.browser_url")[0])
+	if (!wanted || !service_site(NETWORK_SERVICE_LIST)[0])
 		return;
 
 	/* (no room: tried again after the failure's wait, not at once with
@@ -5105,51 +5125,72 @@ static void *browser_thread(void *unused)
 
 		if (config_string("network.browser_url")[0])
 		{
+			/* (each service while the chosen provider serves it: with Delta,
+			every one, network_service.h) */
+			int identity = NETWORK_SERVICE_SERVED(NETWORK_SERVICE_IDENTITY);
+			int stats = allowed && NETWORK_SERVICE_SERVED(NETWORK_SERVICE_STATS);
+			int list = allowed && NETWORK_SERVICE_SERVED(NETWORK_SERVICE_LIST);
+
 #ifdef HALO_DELTA_IDENTITY
-			if (allowed)
+			if (allowed && identity)
 				update_identity();
 #endif
 #ifdef HALO_DELTA_PEER_IDENTITY
-			if (allowed)
+			if (allowed && identity)
 				update_revoked();
 #endif
-			if (allowed)
-			{
+			if (list)
 				update_hosting();
+			if (stats)
+			{
 				send_report();
 				send_client_report();
 				send_claims();
 			}
-			open_profile();
-			update_connect();
-			if (allowed)
+			if (identity)
+			{
+				open_profile();
+				update_connect();
+			}
+			if (allowed && identity)
 			{
 				check_profile();
 				update_game_profile();
 			}
 #ifdef HALO_DELTA_IDENTITY
-			update_approve();
+			if (identity)
+				update_approve();
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
 			if (allowed)
 			{
-				update_presence();
-				update_social();
-				update_appearance();
-				update_party();
-				update_match();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_PRESENCE))
+					update_presence();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_SOCIAL))
+					update_social();
+				if (identity)
+					update_appearance();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_SOCIAL))
+					update_party();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_MATCHMAKING))
+					update_match();
 			}
 #endif
 			if (allowed)
 			{
-				update_cards();
+				if (identity)
+					update_cards();
 				update_names();
+			}
+			if (list)
+			{
 				update_list();
 				update_anchors();
 			}
 			update_clip_upload();
 			/* (Delta's game files: the message of the day, tips) */
-			delta_adapter_game_files_poll();
+			if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_STORAGE))
+				delta_adapter_game_files_poll();
 		}
 		Sleep(THREAD_INTERVAL);
 	}
@@ -5350,7 +5391,7 @@ int browser_client_report(int teams, int red_score, int blue_score, int duration
 	char *body, *report;
 	size_t size;
 
-	if (!config_string("network.browser_url")[0] || !config_boolean("network.report_joined_games") ||
+	if (!service_site(NETWORK_SERVICE_STATS)[0] || !config_boolean("network.report_joined_games") ||
 		!p2p_joined_invite(invite, sizeof(invite)))
 	{
 		return 0;
@@ -5384,7 +5425,7 @@ void browser_claim_game(const unsigned short (*names)[BROWSER_PLAYER_NAME_LENGTH
 
 	/* (a game it joined only with network.report_joined_games: a claim
 	tells the site this copy played in it, as a report of it would) */
-	if (count <= 0 || !config_string("network.browser_url")[0] ||
+	if (count <= 0 || !service_site(NETWORK_SERVICE_STATS)[0] ||
 		((!config_boolean("network.report_hosted_games") || !p2p_hosting_invite(invite, sizeof(invite))) &&
 			(!config_boolean("network.report_joined_games") || !p2p_joined_invite(invite, sizeof(invite)))))
 		return;
@@ -5424,7 +5465,7 @@ void browser_connect_start(const unsigned short *name)
 	browser.connect_qr_size = 0;
 	memset(browser.connect_token, 0, sizeof(browser.connect_token));
 	/* (the browser thread asks no server without one) */
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_IDENTITY)[0])
 	{
 		browser.connect_state = BROWSER_CONNECT_FAILED;
 		snprintf(browser.connect_message, sizeof(browser.connect_message), "No game list.");
@@ -6168,7 +6209,7 @@ int browser_host_listing(int *status)
 	int reported, listed, tried, answer;
 
 	*status = 0;
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_LIST)[0])
 		return BROWSER_HOST_NO_LIST;
 	if (!config_boolean("network.list_hosted_games"))
 		return BROWSER_HOST_OFF;
@@ -6220,6 +6261,9 @@ int browser_list_status(void)
 
 	if (!config_string("network.browser_url")[0])
 		return BROWSER_LIST_NONE;
+	/* (the chosen provider has no list for this title) */
+	if (!service_site(NETWORK_SERVICE_LIST)[0])
+		return BROWSER_LIST_UNAVAILABLE;
 	/* (internet play off: no list is asked for) */
 	if (!site_allowed())
 		return BROWSER_LIST_OFF;
@@ -6557,7 +6601,7 @@ void browser_profile_load(int force)
 {
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_IDENTITY)[0])
 		browser.game_profile_state = BROWSER_PROFILE_NO_LIST;
 	else if (force || !browser.game_profile_has || browser.game_profile_state == BROWSER_PROFILE_NO_LIST ||
 		elapsed(browser.game_profile_time, GAME_PROFILE_STALE))
@@ -6788,7 +6832,7 @@ int browser_player_card(const char *player_id, struct delta_profile_card *card)
 	struct player_card *slot = NULL;
 	int index, known = 0;
 
-	if (strlen(player_id) != DELTA_PROFILE_ID_LENGTH || !config_string("network.browser_url")[0])
+	if (strlen(player_id) != DELTA_PROFILE_ID_LENGTH || !service_site(NETWORK_SERVICE_IDENTITY)[0])
 		return 0;
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
