@@ -167,6 +167,24 @@ static boolean forge_halo3_palette_build(
 					break;
 				}
 			}
+			/* (some of the files' variants reserve more than their budget by this count - the official
+			tournament ones: then each kind holds only what it has placed, so the layout can still grow) */
+			if (have && applied->budget > 0.0f && spent > applied->budget + 0.001f)
+			{
+				float reserved = spent;
+
+				spent = 0.0f;
+				for (k = 0; k < forge_globals.palette_count; k++)
+				{
+					struct h3_forge_entry const *h3 = h3_forge_get(forge_halo3.entry_of_palette[k]);
+
+					forge_halo3_run.reserved[k] = forge_halo3_run.variant_count[k];
+					if (h3 && h3->price > 0.0f)
+						spent += h3->price * (float)forge_halo3_run.variant_count[k];
+				}
+				platform_log("forge: Halo 3's map variant \"%s\": its maximums come to $%.0f, over its $%.0f budget - its placed counts held instead",
+					title, reserved, applied->budget);
+			}
 			if (have)
 			{
 				platform_log("forge: Halo 3's map variant \"%s\" on %s: %ld priced kinds, $%.0f of its $%.0f spent", title,
@@ -346,6 +364,17 @@ static long forge_halo3_category_item_tag(
 <name>.mvar - the game's own format, read back as any of the game's variants is (forge variant <title>): each of
 the map's objects the session took away, by its placement's place, and each object of the layout of a kind of the
 map's palette, placed where the editor put it. HALO_H3_FORGE_SAVE_MVAR=0: not written */
+/* a saved layout's file name without its ".hmv" */
+static int forge_halo3_name_length(
+	char const *file_name)
+{
+	size_t length = strlen(file_name);
+
+	if (length > 4 && !_stricmp(file_name + length - 4, ".hmv"))
+		length -= 4;
+	return (int)length;
+}
+
 static void forge_halo3_variant_save(
 	char const *map_name,
 	char const *file_name,
@@ -364,7 +393,7 @@ static void forge_halo3_variant_save(
 		return;
 	}
 	if (!forge_store_folder(map_name, 1, folder, sizeof(folder)) ||
-		snprintf(path, sizeof(path), "%s/%s.mvar", folder, file_name) >= (int)sizeof(path))
+		snprintf(path, sizeof(path), "%s/%.*s.mvar", folder, forge_halo3_name_length(file_name), file_name) >= (int)sizeof(path))
 	{
 		return;
 	}
