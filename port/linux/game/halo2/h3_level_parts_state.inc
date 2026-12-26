@@ -109,6 +109,7 @@ struct h3_part
 	long water_count;
 	unsigned long long made_us;
 	int window_plus1;               /* (h3-camp10: its window slot + 1 of the virtual file, 0 none - parts_window_of) */
+	boolean window_refused;         /* (failed only for want of a free window: asked for again once one is free) */
 	char why[H3_LEVEL_WHY_SIZE];
 	/* (a part made in play: its virtual file's ranges and native bitmaps'
 	records until published - part_publish) */
