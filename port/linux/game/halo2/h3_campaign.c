@@ -5265,19 +5265,22 @@ static boolean sound_waits(void)
 	return wanted > 0;
 }
 
-/* a sound call (a group naming one) played: its length in ticks, -1 none */
-static long sound_call(unsigned long datum)
+/* a sound call's (a group naming one) function and arguments, as the host plays it (units: those of the mission's
+actors and players it names; a co-op joiner, which has no actors, takes the host's units instead - with_units FALSE);
+the argument count, -1 none */
+static long sound_arguments(unsigned long datum, struct h3_sound1_argument *a, char const **function_out, boolean with_units)
 {
 	unsigned char const *e = expression_at(datum), *name;
 	unsigned long argument;
-	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
 	char const *function;
 	long n = 0;
 	boolean line;
 
+	*function_out = NULL;
 	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
 		return -1;
 	function = expression_text(name);
+	*function_out = function;
 	if (!h3_sound1_script_function(function))
 		return -1;
 	line = strstr(function, "play_line") != NULL;
@@ -5307,12 +5310,13 @@ static long sound_call(unsigned long datum)
 		}
 		else if (text && !strcmp(text, "none"))
 			p->kind = H3_SOUND1_ARGUMENT_NONE;
-		else if ((unit = expression_object_unit(x)) != NONE)
+		else if (with_units && (unit = expression_object_unit(x)) != NONE)
 		{
 			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 			p->object = unit;
 		}
-		else if (line && n == 0 && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (unit = ai_value_unit(get32(x + 0x10))) != NONE)
+		else if (with_units && line && n == 0 && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE &&
+			(unit = ai_value_unit(get32(x + 0x10))) != NONE)
 		{
 			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 			p->object = unit;
@@ -5332,7 +5336,7 @@ static long sound_call(unsigned long datum)
 		else if (line && n == 0 && strcmp(function, "cs_play_line"))
 		{
 			/* (a vignette's role, an AI not placed: the nearest actor - inferred) */
-			if ((unit = speaker_nearest()) != NONE)
+			if (with_units && (unit = speaker_nearest()) != NONE)
 			{
 				p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 				p->object = unit;
@@ -5344,6 +5348,150 @@ static long sound_call(unsigned long datum)
 	/* (the line's name: the last argument, a text - a string id) */
 	if (line && n > 0 && a[n - 1].kind != H3_SOUND1_ARGUMENT_TEXT)
 		a[n - 1].kind = H3_SOUND1_ARGUMENT_TEXT;
+	return n;
+}
+
+/* ---------- the network: a co-op joiner hears the host's scripted sounds
+
+Only the host runs the scripts, so each sound call it plays (dialogue, music, a mission's cues) is told to its
+joiners, which play the same call: entries of the Halo 3 equipment's message (h3_equipment.c), 44 bytes each, kind 7,
+byte 1 the slot (of H3S_NET_SOUNDS, in turn), 4 the call's number (counting up from 1 each level), 8 the host's tick,
+12 the call's expression (the same in every machine's copy of the map), 16 the arguments' kinds (3 bits each), 20
+the units the arguments name (6 datum indices: a unit is at the same index on every machine). A joiner works the
+arguments out of the call as the host does and takes the kinds and units from the host. Sent reliably once, never
+again: a joiner plays a call newer than the last it played, at most H3S_NET_SOUND_LATE ticks late.
+HALO_H3_SOUND_NET=0: none told or played. */
+
+enum
+{
+	H3S_NET_SOUND = 7,
+	H3S_NET_SOUNDS = 16,
+	H3S_NET_SOUND_LATE = 3 * 30
+};
+
+static struct
+{
+	unsigned char entries[H3S_NET_SOUNDS][44];
+	unsigned long count;             /* (the host) the calls told this level */
+	unsigned long played;            /* (a joiner) the newest call played */
+	void const *scenario;
+} h3s_net_sounds;
+
+static boolean sound_net_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_SOUND_NET") && !atoi(getenv("HALO_H3_SOUND_NET")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void sound_net_level(void)
+{
+	if (h3s_net_sounds.scenario != global_scenario_get())
+	{
+		memset(&h3s_net_sounds, 0, sizeof(h3s_net_sounds));
+		h3s_net_sounds.scenario = global_scenario_get();
+	}
+}
+
+static void sound_net_put32(unsigned char *bytes, unsigned long value)
+{
+	bytes[0] = (unsigned char)value, bytes[1] = (unsigned char)(value >> 8);
+	bytes[2] = (unsigned char)(value >> 16), bytes[3] = (unsigned char)(value >> 24);
+}
+
+static unsigned long sound_net_get32(unsigned char const *bytes)
+{
+	return (unsigned long)bytes[0] | ((unsigned long)bytes[1] << 8) | ((unsigned long)bytes[2] << 16) | ((unsigned long)bytes[3] << 24);
+}
+
+/* (the host of a co-op game) a call played, kept for its joiners */
+static void sound_net_note(unsigned long datum, struct h3_sound1_argument const *a, long n)
+{
+	unsigned char *entry;
+	unsigned long kinds = 0;
+	long i;
+
+	if (!sound_net_on() || !network_coop_active() || game_connection() != _game_connection_network_server)
+		return;
+	sound_net_level();
+	entry = h3s_net_sounds.entries[h3s_net_sounds.count % H3S_NET_SOUNDS];
+	h3s_net_sounds.count++;
+	memset(entry, 0, 44);
+	entry[0] = H3S_NET_SOUND;
+	entry[1] = (unsigned char)((h3s_net_sounds.count - 1) % H3S_NET_SOUNDS);
+	sound_net_put32(entry + 4, h3s_net_sounds.count);
+	sound_net_put32(entry + 8, (unsigned long)game_time_get());
+	sound_net_put32(entry + 12, datum);
+	for (i = 0; i < n && i < H3_SOUND1_ARGUMENTS; i++)
+	{
+		kinds |= (unsigned long)(a[i].kind & 7) << (3 * i);
+		sound_net_put32(entry + 20 + 4 * i, a[i].kind == H3_SOUND1_ARGUMENT_OBJECT ? (unsigned long)a[i].object : (unsigned long)NONE);
+	}
+	sound_net_put32(entry + 16, kinds);
+}
+
+/* (the network, h3_equipment.c) the host's call kept in slot 'which', as an entry (FALSE: none) */
+boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
+{
+	if (!sound_net_on() || which < 0 || which >= H3S_NET_SOUNDS || game_connection() != _game_connection_network_server)
+		return FALSE;
+	sound_net_level();
+	if (h3s_net_sounds.entries[which][0] != H3S_NET_SOUND)
+		return FALSE;
+	memcpy(entry, h3s_net_sounds.entries[which], 44);
+	return TRUE;
+}
+
+/* (a co-op joiner) the host's word on a call: played here, once */
+void h3_campaign_net_sound_told(unsigned char const *entry)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	unsigned long number = sound_net_get32(entry + 4), kinds = sound_net_get32(entry + 16);
+	long tick = (long)sound_net_get32(entry + 8), n, i, length;
+	char const *function;
+
+	if (!sound_net_on() || entry[0] != H3S_NET_SOUND || game_connection() != _game_connection_network_client || !h3s.gathered)
+		return;
+	sound_net_level();
+	if (number <= h3s_net_sounds.played)
+		return;
+	h3s_net_sounds.played = number;
+	if (game_time_get() - tick > H3S_NET_SOUND_LATE || (n = sound_arguments(sound_net_get32(entry + 12), a, &function, FALSE)) < 0)
+		return;
+	for (i = 0; i < n; i++)
+	{
+		short kind = (short)((kinds >> (3 * i)) & 7);
+
+		if (kind == H3_SOUND1_ARGUMENT_OBJECT)
+		{
+			long unit = (long)sound_net_get32(entry + 20 + 4 * i);
+
+			a[i].object = unit != NONE && object_try_and_get(unit) ? unit : NONE;
+			kind = a[i].object != NONE ? H3_SOUND1_ARGUMENT_OBJECT : H3_SOUND1_ARGUMENT_NONE;
+		}
+		/* (a place the host worked out from the level's own placement: worked out here the same way) */
+		else if (kind == H3_SOUND1_ARGUMENT_POINT && a[i].kind != H3_SOUND1_ARGUMENT_POINT)
+			kind = H3_SOUND1_ARGUMENT_NONE;
+		a[i].kind = kind;
+	}
+	length = h3_sound1_script_call(function, a, n);
+	/* (the first of a level logged; each with HALO_H3_SOUND_NET_LOG=1) */
+	if (number == 1 || (HALO_ENV_TICK("HALO_H3_SOUND_NET_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SOUND_NET_LOG"))))
+		platform_log("h3 campaign: tick %ld: the host's sound call %lu played here: %s (%ld ticks)", game_time_get(), number, function, length);
+}
+
+/* a sound call (a group naming one) played: its length in ticks, -1 none */
+static long sound_call(unsigned long datum)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	char const *function;
+	long n = sound_arguments(datum, a, &function, TRUE);
+
+	if (n < 0)
+		return -1;
+	sound_net_note(datum, a, n);
 	return h3_sound1_script_call(function, a, n);
 }
 
@@ -7954,6 +8102,112 @@ static boolean teleport_switch(long bsp)
 		return FALSE;
 	h3s.outside_checks = 0;
 	return parts_switch_to(bsp);
+}
+
+/* ---------- a network co-op joiner's level parts
+
+A joiner runs none of the campaign's update (the scripts and the switches are
+the host's): the host's structure BSP and the BSPs of its zone set come in the
+engine's co-op structure BSP message (network_distributed.c), and here the
+joiner makes the parts of that zone set on its worker, switches to the host's
+part once it is made, and makes each part's objects (its instanced geometry,
+props and machines), which the campaign's update makes on the host */
+static struct
+{
+	void const *scenario;          /* (the level the host's word is for) */
+	short wanted;                  /* the host's structure BSP (the scenario's index) */
+	unsigned short zone_mask;      /* the BSPs of the host's zone set (0: not told) */
+	unsigned short trimmed_for;
+	unsigned long long waited_since;
+} h3cj = { NULL, NONE, 0, 0, 0 };
+
+boolean halo3_mode_active(void);
+
+/* (the host, network_distributed.c) the BSPs of its zone set, for its joiners: 0 when this is no level made in
+parts, or one of more BSPs than the message holds */
+unsigned short h3_campaign_coop_zone_mask(void)
+{
+	unsigned long mask;
+
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on() || h3s.zone_set < 0 || h3s.zone_set >= h3s.zone_set_count)
+		return 0;
+	mask = h3s.zone_set_bsps[h3s.zone_set];
+	return (mask & ~0xFFFFUL) ? 0 : (unsigned short)mask;
+}
+
+/* (a joiner, network_distributed.c) the host's structure BSP and zone set: TRUE when it is a Halo 3 level made in
+parts, whose switch is made here (h3_campaign_coop_client_update) and not by the engine's */
+boolean h3_campaign_coop_client_structure_bsp(short index, unsigned short zone_mask)
+{
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on())
+		return FALSE;
+	if (h3cj.scenario != global_scenario_get())
+	{
+		h3cj.scenario = global_scenario_get();
+		h3cj.trimmed_for = 0;
+		h3cj.waited_since = 0;
+	}
+	if (index != h3cj.wanted || zone_mask != h3cj.zone_mask)
+		platform_log("h3 coop: the host's structure BSP %d, its zone set's BSPs %x", (int)index, (unsigned)zone_mask);
+	h3cj.wanted = index;
+	if (zone_mask)
+		h3cj.zone_mask = zone_mask;
+	return TRUE;
+}
+
+/* (a joiner, every tick: h3_coop.c) */
+void h3_campaign_coop_client_update(void)
+{
+	enum { PART_READY_STATE = 2, PART_FAILED_STATE = 3 };
+	long bsp, k;
+	int state;
+
+	if (!h3_level_direct_loaded() || !h3_level_parts_on())
+		return;
+	/* (the first part's objects, made on the host at its first tick) */
+	parts_objects_make();
+	if (h3cj.scenario != global_scenario_get())
+		return;
+	for (k = 0; k < 16; k++)
+		if (h3cj.zone_mask & (1U << k))
+			h3_level_part_request(k);
+	if (h3cj.zone_mask && h3cj.trimmed_for != h3cj.zone_mask)
+	{
+		h3cj.trimmed_for = h3cj.zone_mask;
+		h3_level_parts_trim(h3cj.zone_mask);
+	}
+	if (h3cj.wanted < 0 || h3cj.wanted == global_structure_bsp_index)
+		return;
+	for (bsp = 0; bsp < 32 && h3_level_part_scenario_index(bsp) != h3cj.wanted; bsp++)
+		;
+	if (bsp == 32)
+		return;
+	/* (the part not made yet - the zone set's are asked for as it changes, so seldom -: waited for a few seconds at
+	most, the game stopped as the host's is; then again next tick, so that the connection is not silent for long) */
+	{
+		unsigned long long began = vita_host_time_us() / 1000ULL;
+
+		while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE &&
+			vita_host_time_us() / 1000ULL - began < 4000)
+			Sleep(5);
+		if (state != PART_READY_STATE && state != PART_FAILED_STATE)
+		{
+			if (!h3cj.waited_since)
+				h3cj.waited_since = began;
+			return;
+		}
+		if (state == PART_FAILED_STATE)
+		{
+			platform_log("h3 coop: the host's structure BSP %ld: its part cannot be made here", bsp);
+			h3cj.wanted = NONE;
+			return;
+		}
+		platform_log("h3 coop: structure BSP %ld switched to as the host did (its part waited for %lu ms)", bsp,
+			(unsigned long)(vita_host_time_us() / 1000ULL - (h3cj.waited_since ? h3cj.waited_since : began)));
+		h3cj.waited_since = 0;
+	}
+	if (!parts_switch_to(bsp))
+		platform_log("h3 coop: structure BSP %ld: the switch did not put its part in", bsp);
 }
 
 /* (010 at -62.6 36.0 - the switch refused, he was put back, then walked through the same opened
@@ -11559,6 +11813,34 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 void h3_campaign_gather_machines(struct h3_cache *cache)
 {
 	(void)cache;
+}
+
+boolean h3_campaign_net_devices_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_devices_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+void h3_campaign_coop_client_devices(void)
+{
+}
+
+boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_sound_told(unsigned char const *entry)
+{
+	(void)entry;
 }
 
 boolean h3_campaign_net_group_entry(int which, unsigned char *entry)

@@ -2889,6 +2889,16 @@ int halo2_mode_menu_lobby_holds_input(void)
 #endif
 }
 
+#ifdef HALO_HALO2
+/* (halo2_hooks.h HALO2_HOOK_PAUSE, any controller's START in a game) */
+int halo2_mode_menu_pause_open_controller(short controller)
+{
+	if (halo2_mode_game() == 3)
+		return h3_pause_open_controller(controller);
+	return controller == 0 && halo2_mode_game() == 2 && h2_menu_pause_open();
+}
+#endif
+
 int halo2_mode_menu_pause_open(void)
 {
 #ifdef HALO_HALO2

@@ -106,6 +106,8 @@ static struct
 	long line, line_start;
 	/* the primary objectives known and done: the last index of each (NONE: none) */
 	struct h3ct_kept now, checkpoint;
+	/* (a co-op joiner) the host's last title and line told, and their starts */
+	long told_title, told_title_start, told_line, told_line_start;
 } h3ct;
 
 void platform_log(char const *format, ...);
@@ -168,8 +170,8 @@ static void h3ct_plain(char *out, long size, wchar_t const *in)
 
 static void h3ct_forget(void)
 {
-	h3ct.title = h3ct.line = NONE;
-	h3ct.title_start = h3ct.line_start = 0;
+	h3ct.title = h3ct.line = h3ct.told_title = h3ct.told_line = NONE;
+	h3ct.title_start = h3ct.line_start = h3ct.told_title_start = h3ct.told_line_start = 0;
 	h3ct.now.shown_up_to = h3ct.now.finished_up_to = NONE;
 	{
 		int k;
@@ -389,6 +391,171 @@ void h3_campaign_text_checkpoint(boolean restore)
 	}
 	else
 		h3ct.checkpoint = h3ct.now;
+}
+
+/* ---------- the network: a co-op joiner shows what the host's scripts raised
+
+Only the host runs the mission's scripts, so a joiner's titles, objective
+line, objectives and navigation points are the host's word, carried as
+entries of the Halo 3 equipment's message (h3_equipment.c), 44 bytes each:
+- kind 5, which 0: the state. Byte 2: bit 0 a chapter title is up, bit 1
+  the objective line is up. 4: the title's entry, 8: the tick it began
+  (the host's game time, which a joiner's follows), 12: the line's entry,
+  16: the tick it began, 20: the objectives shown up to, 24: done up to
+  (32 bits each, little endian; NONE -1);
+- kind 6, which 1 to 16: navigation point which - 1. Byte 2's bit 0: raised.
+  4: its cutscene flag, 8: its place (3 floats), 20: how far over it.
+A machine with none of a level's text (a multiplayer level) tells none.
+HALO_H3_CAMPAIGN_TEXT_NET=0: nothing told or followed. */
+
+enum
+{
+	H3CT_NET_STATE = 5,
+	H3CT_NET_NAV_POINT = 6,
+	H3CT_NET_ENTRY_SIZE = 44
+};
+
+static boolean h3ct_net_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_CAMPAIGN_TEXT_NET") && !atoi(getenv("HALO_H3_CAMPAIGN_TEXT_NET")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void h3ct_net_put32(unsigned char *bytes, unsigned long value)
+{
+	bytes[0] = (unsigned char)value, bytes[1] = (unsigned char)(value >> 8);
+	bytes[2] = (unsigned char)(value >> 16), bytes[3] = (unsigned char)(value >> 24);
+}
+
+static long h3ct_net_get32(unsigned char const *bytes)
+{
+	return (long)(int)((unsigned long)bytes[0] | ((unsigned long)bytes[1] << 8) | ((unsigned long)bytes[2] << 16) |
+		((unsigned long)bytes[3] << 24));
+}
+
+static void h3ct_net_put_real(unsigned char *bytes, float value)
+{
+	unsigned long bits = 0;
+
+	memcpy(&bits, &value, 4);
+	h3ct_net_put32(bytes, bits);
+}
+
+static float h3ct_net_get_real(unsigned char const *bytes)
+{
+	unsigned long bits = (unsigned long)h3ct_net_get32(bytes) & 0xFFFFFFFFUL;
+	float value;
+
+	memcpy(&value, &bits, 4);
+	return value;
+}
+
+/* (the host) entry 'which' of the text the scripts raised (0 the state, 1
+to H3CT_MAXIMUM_NAV_POINTS a navigation point's place); FALSE: none to tell */
+boolean h3_campaign_text_net_entry(int which, unsigned char *entry)
+{
+	if (!h3ct_net_on() || !h3ct.loaded || (!h3ct.title_count && !h3ct.objective_count) || which < 0 ||
+		which > H3CT_MAXIMUM_NAV_POINTS)
+	{
+		return FALSE;
+	}
+	memset(entry, 0, H3CT_NET_ENTRY_SIZE);
+	entry[1] = (unsigned char)which;
+	if (which == 0)
+	{
+		entry[0] = H3CT_NET_STATE;
+		entry[2] = (unsigned char)((h3ct.title != NONE ? 1 : 0) | (h3ct.line != NONE ? 2 : 0));
+		h3ct_net_put32(entry + 4, (unsigned long)h3ct.title);
+		h3ct_net_put32(entry + 8, (unsigned long)(h3ct.title != NONE ? h3ct.title_start : 0));
+		h3ct_net_put32(entry + 12, (unsigned long)h3ct.line);
+		h3ct_net_put32(entry + 16, (unsigned long)(h3ct.line != NONE ? h3ct.line_start : 0));
+		h3ct_net_put32(entry + 20, (unsigned long)h3ct.now.shown_up_to);
+		h3ct_net_put32(entry + 24, (unsigned long)h3ct.now.finished_up_to);
+	}
+	else
+	{
+		int k = which - 1;
+
+		entry[0] = H3CT_NET_NAV_POINT;
+		entry[2] = h3ct.now.nav_points[k].flag != NONE ? 1 : 0;
+		h3ct_net_put32(entry + 4, (unsigned long)h3ct.now.nav_points[k].flag);
+		if (h3ct.now.nav_points[k].flag != NONE)
+		{
+			h3ct_net_put_real(entry + 8, h3ct.now.nav_points[k].position[0]);
+			h3ct_net_put_real(entry + 12, h3ct.now.nav_points[k].position[1]);
+			h3ct_net_put_real(entry + 16, h3ct.now.nav_points[k].position[2]);
+			h3ct_net_put_real(entry + 20, h3ct.now.nav_points[k].offset);
+		}
+	}
+	return TRUE;
+}
+
+/* (a joiner) the host's word on the text: this machine shows the same */
+void h3_campaign_text_net_told(unsigned char const *entry)
+{
+	if (!h3ct_net_on() || !h3ct.loaded)
+		return;
+	if (entry[0] == H3CT_NET_STATE && entry[1] == 0)
+	{
+		long title = h3ct_net_get32(entry + 4), line = h3ct_net_get32(entry + 12);
+		long shown = h3ct_net_get32(entry + 20), finished = h3ct_net_get32(entry + 24);
+
+		/* (a title or line told before, from the same start, goes on fading as it was here, and one over here stays
+		over until the host raises another) */
+		if ((entry[2] & 1) && title >= 0 && title < h3ct.title_count)
+		{
+			long start = h3ct_net_get32(entry + 8);
+
+			if (start != h3ct.told_title_start || title != h3ct.told_title)
+			{
+				h3ct.told_title = title;
+				h3ct.told_title_start = start;
+				platform_log("h3 text: the host's chapter title %s at tick %ld", h3ct.titles[title].name, start);
+				h3ct.title = title;
+				h3ct.title_start = start;
+			}
+		}
+		else if (!(entry[2] & 1))
+			h3ct.title = h3ct.told_title = NONE;
+		if ((entry[2] & 2) && line >= 0 && line < h3ct.title_count)
+		{
+			long start = h3ct_net_get32(entry + 16);
+
+			if (start != h3ct.told_line_start || line != h3ct.told_line)
+			{
+				h3ct.told_line = line;
+				h3ct.told_line_start = start;
+				platform_log("h3 text: the host's objective line %s at tick %ld", h3ct.titles[line].name, start);
+				h3ct.line = line;
+				h3ct.line_start = start;
+			}
+		}
+		else if (!(entry[2] & 2))
+			h3ct.line = h3ct.told_line = NONE;
+		if (shown != h3ct.now.shown_up_to || finished != h3ct.now.finished_up_to)
+			platform_log("h3 text: the host's objectives: shown up to %ld, done up to %ld", shown, finished);
+		h3ct.now.shown_up_to = shown >= NONE && shown < H3CT_MAXIMUM_OBJECTIVES ? shown : NONE;
+		h3ct.now.finished_up_to = finished >= NONE && finished < H3CT_MAXIMUM_OBJECTIVES ? finished : NONE;
+	}
+	else if (entry[0] == H3CT_NET_NAV_POINT && entry[1] >= 1 && entry[1] <= H3CT_MAXIMUM_NAV_POINTS)
+	{
+		int k = entry[1] - 1;
+		long flag = (entry[2] & 1) ? h3ct_net_get32(entry + 4) : NONE;
+
+		if (flag != h3ct.now.nav_points[k].flag)
+			platform_log("h3 text: the host's navigation point %d: %s (flag %ld)", k, flag != NONE ? "raised" : "taken down", flag);
+		h3ct.now.nav_points[k].flag = flag;
+		if (flag != NONE)
+		{
+			h3ct.now.nav_points[k].position[0] = h3ct_net_get_real(entry + 8);
+			h3ct.now.nav_points[k].position[1] = h3ct_net_get_real(entry + 12);
+			h3ct.now.nav_points[k].position[2] = h3ct_net_get_real(entry + 16);
+			h3ct.now.nav_points[k].offset = h3ct_net_get_real(entry + 20);
+		}
+	}
 }
 
 /* ---------- private code: a chapter title drawn

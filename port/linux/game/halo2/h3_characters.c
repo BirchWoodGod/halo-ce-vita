@@ -328,6 +328,9 @@ H2_ALIGN static boolean h3c_on(void)
 
 /* whether a unit's model is one made (HALO_H3_AI_UNITS: the names wanted,
 "grunt,jackal"; else the Covenant's infantry and the Marines) */
+/* (h3c_coop_bodies) a co-op player's body made whatever its model's name */
+static boolean h3c_any_unit;
+
 H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 {
 	static char const *const made[] = { "\\grunt\\grunt", "\\jackal\\jackal", "\\brute\\brute", "\\marine\\marine",
@@ -344,6 +347,8 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 
 	if (!path || !last)
 		return FALSE;
+	if (h3c_any_unit)
+		return TRUE;
 	if (setting && setting[0])
 		return strstr(setting, last + 1) != NULL;
 	if (!getenv("HALO_H3_AI_FLOOD") || atoi(getenv("HALO_H3_AI_FLOOD")))
@@ -1231,6 +1236,68 @@ failed:
 		h3c.species_count--;
 	}
 	return NONE;
+}
+
+/* ---------- the co-op players' bodies
+
+In Halo 3's campaign co-op the second player is the Arbiter and the third and
+fourth are Elites: every mission's map holds their player bipeds,
+objects\characters\dervish\dervish and objects\characters\elite\elite_sp,
+beside the Chief's. In a co-op game (local or network: every machine makes
+the same tags) they are made here as the mission's characters are - their
+own models, graphs, sizes and cameras -, named h3\characters\coop_dervish
+and coop_elite_sp, and a co-op player spawns as its own (h3_appearance.c).
+Which body each player takes (the second the Arbiter, the third and fourth
+the Elite) is a STAND-IN: the globals' player representations are not read
+here yet. HALO_H3_COOP_BODIES=0: every player the Chief, as before */
+#define H3C_COOP_BODIES 2
+static short h3c_coop_bipeds[H3C_COOP_BODIES] = { NONE, NONE };
+static long h3c_coop_bipds[H3C_COOP_BODIES] = { NONE, NONE };
+
+H2_ALIGN static void h3c_coop_bodies(struct build *build, struct h3_cache *cache)
+{
+	static char const *const paths[H3C_COOP_BODIES] = { "objects\\characters\\dervish\\dervish", "objects\\characters\\elite\\elite_sp" };
+	static char const *const names[H3C_COOP_BODIES] = { "coop_dervish", "coop_elite_sp" };
+	boolean h3_coop_level_wanted(void);
+	short k;
+
+	for (k = 0; k < H3C_COOP_BODIES; k++)
+		h3c_coop_bipeds[k] = NONE, h3c_coop_bipds[k] = NONE;
+	if (h3c_odst() || !h3c.squad_count || !h3_coop_level_wanted() || (getenv("HALO_H3_COOP_BODIES") && !atoi(getenv("HALO_H3_COOP_BODIES"))))
+		return;
+	for (k = 0; k < H3C_COOP_BODIES; k++)
+	{
+		long bipd = h3_cache_find_tag(cache, 'bipd', paths[k]);
+		short b;
+
+		if (bipd == NONE)
+		{
+			platform_log("h3 characters: co-op body %s: not in this map", paths[k]);
+			continue;
+		}
+		h3c_any_unit = TRUE;
+		b = h3c_biped_for(build, cache, bipd, NULL);
+		h3c_any_unit = FALSE;
+		if (b == NONE)
+		{
+			platform_log("h3 characters: co-op body %s: not made", paths[k]);
+			continue;
+		}
+		snprintf(h3c.bipeds[b]->name, sizeof(h3c.bipeds[b]->name), "%s", names[k]);
+		h3c_coop_bipeds[k] = b;
+		h3c_coop_bipds[k] = bipd;
+		platform_log("h3 characters: co-op body %s made: h3\\characters\\%s", paths[k], names[k]);
+	}
+}
+
+/* (h3_sandbox.c) a co-op body's biped among the characters' tags (NONE: none), and the map's biped it is */
+H2_ALIGN static long h3c_coop_body(short k, long *bipd)
+{
+	if (k < 0 || k >= H3C_COOP_BODIES || h3c_coop_bipeds[k] == NONE || !h3c.gathered)
+		return NONE;
+	if (bipd)
+		*bipd = h3c_coop_bipds[k];
+	return (long)h3c_coop_bipeds[k];
 }
 
 /* a character of the map gathered (its index, NONE) */
@@ -2132,6 +2199,7 @@ the ranks' shots) */
 			}
 		}
 	}
+	h3c_coop_bodies(build, cache);
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
 		"characters not made; %ld crews' cells made; %ld dropships' pilots' cells made; %ld spare squads, %ld at drop points, %ld spawn places given a template), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,

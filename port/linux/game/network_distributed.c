@@ -4537,7 +4537,7 @@ static void distributed_send_structure_bsp(
 	boolean switched = index != distributed_sent_structure_bsp_index;
 
 	message.structure_bsp.structure_bsp_index = index;
-	message.structure_bsp.pad = 0;
+	message.structure_bsp.pad = 0; HALO2(message.structure_bsp.pad = (short)__extension__ ({ unsigned short h3_campaign_coop_zone_mask(void); h3_campaign_coop_zone_mask(); });) /* port (Halo 3 mode): a level made in parts - the BSPs of the host's zone set, which its joiners make ahead (h3_campaign.c); 0 otherwise */
 	distributed_send(&message, _distributed_message_structure_bsp, 1, (word)sizeof(message),
 		switched ? _distributed_to_clients_reliably : _distributed_to_clients);
 	distributed_sent_structure_bsp_index = index;
@@ -4547,7 +4547,7 @@ static void distributed_handle_structure_bsp(
 	struct distributed_structure_bsp const *structure_bsp)
 {
 	short index = structure_bsp->structure_bsp_index;
-
+	HALO2(if (__extension__ ({ boolean h3_campaign_coop_client_structure_bsp(short, unsigned short); h3_campaign_coop_client_structure_bsp(index, (unsigned short)structure_bsp->pad); })) return;) /* port (Halo 3 mode): a level made in parts switches when the host's part is made here (h3_campaign.c) */
 	if (network_coop_active() && index >= 0 && index < global_scenario_get()->structure_bsp_references.count &&
 		index != global_structure_bsp_index_get())
 	{

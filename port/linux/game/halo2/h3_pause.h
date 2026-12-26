@@ -51,6 +51,7 @@ boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view);
 
 /* START on a Halo 3 level: TRUE when the menu is up (opened, or already) */
 boolean h3_pause_open(void);
+boolean h3_pause_open_controller(short controller);
 /* each pass of the main loop */
 void h3_pause_update(void);
 /* the menu drawn over the game, in the HUD's place; FALSE when not up */
