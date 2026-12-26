@@ -454,14 +454,52 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 	pthread_mutex_lock(&direct.lock);
 	pthread_mutex_lock(&native_workers.lock);
 	base = native.count;
+	p->publish_later = FALSE;
 	/* (the records' room is kept at the level's make: the workers read them
-	without a lock, the array never moves - parts_records_reserve) */
-	if (native.count + p->record_count > native.capacity)
+	without a lock, the array never moves - parts_records_reserve. Past it,
+	the room of a part let go: the records of every part made in play were
+	added after the last, and a mission whose parts were made again and again -
+	Crow's Nest with MCC files after some 40 makes - had none left: the part
+	failed and the level was made again at every BSP the player entered) */
+	if (p->record_count && native.count + p->record_count > native.capacity)
 	{
-		pthread_mutex_unlock(&native_workers.lock);
-		pthread_mutex_unlock(&direct.lock);
-		snprintf(p->why, sizeof(p->why), "no room for its %ld native bitmaps' records", p->record_count);
-		return FALSE;
+		long k;
+
+		for (k = 0; k < parts.record_span_count && parts.record_spans[k].count < p->record_count; k++)
+			;
+		if (k == parts.record_span_count)
+		{
+			pthread_mutex_unlock(&native_workers.lock);
+			pthread_mutex_unlock(&direct.lock);
+			snprintf(p->why, sizeof(p->why), "no room for its %ld native bitmaps' records", p->record_count);
+			return FALSE;
+		}
+		/* (only while no read of a record is queued or running: one begun for the part let go would keep its
+		bytes under the index now another's) */
+		if (native_workers.head || native_workers.running)
+		{
+			pthread_mutex_unlock(&native_workers.lock);
+			pthread_mutex_unlock(&direct.lock);
+			p->publish_later = TRUE;
+			return FALSE;
+		}
+		base = parts.record_spans[k].base;
+		parts.record_spans[k].base += p->record_count;
+		parts.record_spans[k].count -= p->record_count;
+		if (!parts.record_spans[k].count)
+			parts.record_spans[k] = parts.record_spans[--parts.record_span_count];
+		for (i = base; i < base + p->record_count; i++)
+		{
+			if (!native_kept_has(i))
+				continue;
+			free(native_kept.entries[i].bytes);
+			native_kept.bytes -= native_kept.entries[i].size;
+			native_kept.entries[i].bytes = NULL;
+			native_kept.entries[i].size = 0;
+			native_kept.kept_count--;
+		}
+		platform_log("h3 parts: structure BSP %ld's %ld native bitmaps' records put in a let-go part's room (from %ld)", p->bsp,
+			p->record_count, base);
 	}
 	if (direct.range_count + p->range_count > direct.range_capacity)
 	{
@@ -479,8 +517,11 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 		direct.range_capacity = capacity;
 	}
 	if (p->record_count)
-		memcpy(native.records + native.count, p->records, (size_t)p->record_count * sizeof(*p->records));
-	native.count += p->record_count;
+		memcpy(native.records + base, p->records, (size_t)p->record_count * sizeof(*p->records));
+	if (base == native.count)
+		native.count += p->record_count;
+	p->record_base = base;
+	p->record_span = p->record_count;
 	for (i = 0; i < p->range_count; i++)
 	{
 		struct direct_range r = p->ranges[i];
@@ -510,7 +551,7 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 	write32(tags + parts.bsps + 32 * ce + 8, parts.image_link);
 	p->state = PART_READY;
 	platform_log("h3 parts: structure BSP %ld published: %ld tags, %lu KB image, %ld native bitmaps; made in %.0f ms on the worker",
-		p->bsp, p->tag_count, p->size / 1024, base == native.count ? 0L : native.count - base, p->made_us / 1e3);
+		p->bsp, p->tag_count, p->size / 1024, p->record_span, p->made_us / 1e3);
 	{
 		char when[64];
 
@@ -653,7 +694,7 @@ int h3_level_part_request(long bsp)
 	state = __atomic_load_n(&p->state, __ATOMIC_ACQUIRE);
 	if (state == PART_MADE)
 	{
-		if (!part_publish(p))
+		if (!part_publish(p) && !p->publish_later)
 		{
 			platform_log("h3 parts: structure BSP %ld not published: %s", bsp, p->why);
 			p->state = PART_FAILED;
@@ -809,6 +850,13 @@ void h3_level_parts_trim(unsigned long keep_mask)
 		/* (its window given back) */
 		if (parts.window_slots && p->window_plus1 > 0)
 			parts.window_used &= ~(1UL << (p->window_plus1 - 1));
+		/* (and its native records' room, for a later part's) */
+		if (state == PART_READY && p->record_span > 0 && parts.record_span_count < (long)NUMBEROF(parts.record_spans))
+		{
+			parts.record_spans[parts.record_span_count].base = p->record_base;
+			parts.record_spans[parts.record_span_count].count = p->record_span;
+			parts.record_span_count++;
+		}
 		memset(p, 0, sizeof(*p));
 		freed++;
 	}

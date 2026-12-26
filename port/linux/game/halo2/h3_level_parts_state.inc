@@ -116,6 +116,9 @@ struct h3_part
 	long range_count;
 	struct native_bitmap *records;
 	long record_count;
+	/* (published: where its records are in the level's, given back to parts.record_spans when it is let go) */
+	long record_base, record_span;
+	boolean publish_later;          /* (its records' room is a let-go part's, not free yet: published on a later ask) */
 };
 
 static struct
@@ -145,6 +148,9 @@ static struct
 	boolean left_since;             /* (a part left since the last put in: a switch, not a revert) */
 	long objects_made;
 	struct h3_part part[PARTS_MAXIMUM];
+	/* (the native records of parts let go: room for the next parts' - the records' array never grows in play) */
+	struct { long base, count; } record_spans[64];
+	long record_span_count;
 } parts = { FALSE, 0 };
 
 
