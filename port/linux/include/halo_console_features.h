@@ -87,6 +87,11 @@ HALO_CONSOLE_NO_CAPTURE
 	no screenshots or clips (port/linux/src/capture.c and capture_clips.c,
 	controls.screenshot and controls.clip): every console; the desktop
 	builds have them
+HALO_CONSOLE_CAPTURE
+	a console with the Guide that keeps the screenshots (capture.c: the
+	PNG written on a thread of its own, the Guide's toast), its renderer
+	handing over the frame and its input asking for one; no clips, which
+	need a video encoder (capture_clips.c builds to its stubs without one)
 HALO_CONSOLE_NO_MEDAL_ICONS
 	no medal icons (port/assets/medals, ui_overlay_medal): the HUD's medals
 	are lines of its messages. The original Xbox sets it (its 64 MB); every
@@ -1080,7 +1085,8 @@ the prompts they have */
 alone, with DELTA's toasts; not the consoles, the phones or the
 dedicated server */
 #if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
-	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_NO_CAPTURE)
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_NO_CAPTURE) && \
+	!defined(HALO_CONSOLE_CAPTURE)
 #define HALO_CONSOLE_NO_CAPTURE 1
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CAPTURE) && !defined(HALO_ANDROID) && !defined(HALO_IOS)

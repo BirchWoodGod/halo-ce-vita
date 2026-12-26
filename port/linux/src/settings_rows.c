@@ -916,7 +916,8 @@ or for hardware it has not, so a change would do nothing there: no mouse;
 no Custom Edition maps, so no OpenSauce looks and no hit sound files; no
 developer flames (no verified names on consoles), no players' names over
 their heads (HALO_CONSOLE_NO_PLAYER_NAMES), no MCC HUD; its display has no
-HDR, VRR or v-sync choice, no anti-aliasing pass and no clipboard) */
+HDR, VRR or v-sync choice, no anti-aliasing pass and no clipboard; its
+screenshots have no clips beside them, which need a video encoder) */
 static int vita_row_inert(const char *key)
 {
 	static const char *const keys[] = {
@@ -926,7 +927,7 @@ static int vita_row_inert(const char *key)
 	};
 	int index;
 
-	if (!strncmp(key, "display.opensauce_", 18) || !strncmp(key, "display.hdr", 11))
+	if (!strncmp(key, "display.opensauce_", 18) || !strncmp(key, "display.hdr", 11) || !strncmp(key, "clips.", 6))
 		return 1;
 	for (index = 0; keys[index]; index++)
 		if (!strcmp(key, keys[index]))
