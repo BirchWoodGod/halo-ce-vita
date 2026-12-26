@@ -8,6 +8,8 @@ with the Vita's settings and stops (h3_level.c's vita_make_result), and writes O
 folder (ux0:data/warthog-vita-dev/):
 
 	OUTDIR/vitamaps/<title>/<level>/<level>.h3pixels   the level's pixel pack (h3_level.c)
+	OUTDIR/vitamaps/<title>/<level>/<level>.h3level    the level's tag image: the tags, the made header and the
+	                                                    virtual file's ranges as the make left them (h3_level.c)
 	OUTDIR/vitamaps/<title>/<level>/manifest.txt       what it was made from and with: the title (halo2, halo3), the
 	                                                    source map's set, name, size and check, the title's format, the
 	                                                    settings, the textures made smaller than the map has them, the
@@ -51,6 +53,7 @@ with no window and no sound, offline. The exit status: 0 every level made, 1 som
 /* (the build's strict ANSI mode hides these POSIX calls) */
 int kill(pid_t process, int signal_number);
 int usleep(unsigned int microseconds);
+int unsetenv(char const *name);
 ssize_t readlink(char const *path, char *buffer, size_t size);
 
 enum
@@ -241,11 +244,11 @@ static char const *const vita_maps_reductions[] = {
 	"Forge's objects and the map variant palette's: not made (as a Vita whose Forge is off; it makes them itself when on)",
 };
 
-static void vita_maps_manifest(char const *folder, char const *level, char const *result, double seconds)
+static void vita_maps_manifest(char const *folder, char const *level, char const *result, char const *image_result, double seconds)
 {
-	char path[VITA_MAPS_ARGUMENT + 64], pack[VITA_MAPS_ARGUMENT + 64], value[512];
-	unsigned long long pack_size = 0;
-	unsigned long pack_sum = 0;
+	char path[VITA_MAPS_ARGUMENT + 64], pack[VITA_MAPS_ARGUMENT + 64], image[VITA_MAPS_ARGUMENT + 64], value[512];
+	unsigned long long pack_size = 0, image_size = 0;
+	unsigned long pack_sum = 0, image_sum = 0;
 	FILE *file;
 	size_t i;
 	char const *at;
@@ -262,7 +265,8 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	vita_maps_result_value(result, "format", value, sizeof(value));
 	fprintf(file, "format %s\n", value);
 	fprintf(file, "title halo3\n");
-	fprintf(file, "files h3pixels\n");
+	snprintf(image, sizeof(image), "%s/%s.h3level", folder, level);
+	fprintf(file, "files h3pixels%s\n", vita_maps_file_sum(image, &image_size, &image_sum) ? " h3level" : "");
 	fprintf(file, "level %s\n", level);
 	vita_maps_result_value(result, "source_map", value, sizeof(value));
 	fprintf(file, "source_map %s\n", value);
@@ -275,6 +279,12 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fprintf(file, "pack %s.h3pixels\n", level);
 	fprintf(file, "pack_size %llu\n", pack_size);
 	fprintf(file, "pack_sum %08lx\n", pack_sum);
+	if (image_size)
+	{
+		fprintf(file, "image %s.h3level\n", level);
+		fprintf(file, "image_size %llu\n", image_size);
+		fprintf(file, "image_sum %08lx\n", image_sum);
+	}
 	vita_maps_result_value(result, "pack_bitmaps", value, sizeof(value));
 	fprintf(file, "pack_bitmaps %s\n", value);
 	vita_maps_result_value(result, "pack_maps", value, sizeof(value));
@@ -284,6 +294,8 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fprintf(file, "made_on_pc_seconds %.0f\n", seconds);
 	for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
 		fprintf(file, "setting %s=%s (%s)\n", vita_maps_settings[i][0], vita_maps_settings[i][1], vita_maps_settings[i][2]);
+	fprintf(file, "setting then HALO_H3_PIXEL_PACK=1 HALO_H3_LEVEL_IMAGE_WRITE=1 (a second make that reads the pack, as the Vita "
+		"does, and writes the tag image of what it leaves)\n");
 	for (i = 0; i < sizeof(vita_maps_reductions) / sizeof(vita_maps_reductions[0]); i++)
 		fprintf(file, "reduction %s\n", vita_maps_reductions[i]);
 	vita_maps_result_value(result, "textures_smaller", value, sizeof(value));
@@ -297,7 +309,8 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 			fprintf(file, "reduction %.*s\n", end ? (int)(end - at) : (int)strlen(at), at);
 		}
 	}
-	for (at = result; at && *at; at = strchr(at, '\n') ? strchr(at, '\n') + 1 : NULL)
+	/* (the audit's sums: the image's make's - what the Vita's make reading the pack leaves -, else the pack's make's) */
+	for (at = image_result ? image_result : result; at && *at; at = strchr(at, '\n') ? strchr(at, '\n') + 1 : NULL)
 	{
 		if (!strncmp(at, "audit_pc ", 9))
 		{
@@ -309,40 +322,26 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fclose(file);
 }
 
-/* one level made by a copy of this program; 1 made */
-static int vita_maps_level(char const *self, char const *out, char const *title, char const *level, int index, int count, long timeout)
+/* one pass of a level's make by a copy of this program (pass 0: the make that writes the pixel pack; pass 1: a make
+that reads it, as the Vita does, and writes the tag image of what that make leaves), its progress shown from `from`
+to `to` percent; the copy's result file's text returned (NULL none), why set if it failed */
+static char *vita_maps_copy(char const *self, char const *folder, char const *title, char const *level, int pass, int index,
+	int count, long timeout, int from_percent, int to_percent, char *why, size_t why_size)
 {
-	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], line[2048], why[600] = "", last_error[600] = "";
-	int channel[2], status = 0, percent = -1, made = 0;
+	char path[VITA_MAPS_ARGUMENT + 128], line[2048], last_error[600] = "";
+	int channel[2], status = 0, percent = -1;
 	double started = vita_maps_now();
 	pid_t child;
 	FILE *from, *log;
 	char *result;
 
-	if (strcmp(title, "halo3"))
-	{
-		printf("level %d/%d %s/%s: failed: %s levels are not made on a PC yet (the Vita makes its multiplayer levels itself)\n", index,
-			count, title, level, !strcmp(title, "halo2") ? "Halo 2" : "this game's");
-		fflush(stdout);
-		return 0;
-	}
-	snprintf(folder, sizeof(folder), "%s/vitamaps/%s/%s", out, title, level);
-	if (!vita_maps_folder(folder))
-	{
-		printf("level %d/%d %s/%s: failed: the folder %s cannot be made\n", index, count, title, level, folder);
-		fflush(stdout);
-		return 0;
-	}
 	snprintf(path, sizeof(path), "%s/make.result", folder);
 	remove(path);
 	if (pipe(channel) != 0)
 	{
-		printf("level %d/%d %s/%s: failed: no pipe for the copy (%s)\n", index, count, title, level, strerror(errno));
-		fflush(stdout);
-		return 0;
+		snprintf(why, why_size, "no pipe for the copy (%s)", strerror(errno));
+		return NULL;
 	}
-	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
-	fflush(stdout);
 	child = fork();
 	if (child == 0)
 	{
@@ -356,6 +355,12 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		snprintf(test, sizeof(test), "host:%s:slayer", level);
 		for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
 			setenv(vita_maps_settings[i][0], vita_maps_settings[i][1], 1);
+		if (pass == 1)
+		{
+			unsetenv("HALO_H3_PIXEL_PACK_WRITE");
+			setenv("HALO_H3_PIXEL_PACK", "1", 1);
+			setenv("HALO_H3_LEVEL_IMAGE_WRITE", "1", 1);
+		}
 		setenv("HALO_H3_PIXEL_PACK_FOLDER", folder, 1);
 		setenv("HALO_H3_VITA_MAKE_RESULT", path, 1);
 		setenv("HALO_H3_VITA_MAKE_EXIT", "1", 1);
@@ -381,12 +386,13 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	if (child < 0)
 	{
 		close(channel[0]);
-		printf("level %d/%d %s/%s: failed: the copy could not start (%s)\n", index, count, title, level, strerror(errno));
-		fflush(stdout);
-		return 0;
+		snprintf(why, why_size, "the copy could not start (%s)", strerror(errno));
+		return NULL;
 	}
 	snprintf(path, sizeof(path), "%s/make.log", folder);
-	log = fopen(path, "w");
+	log = fopen(path, pass ? "a" : "w");
+	if (log && pass)
+		fprintf(log, "\n---------- the make that reads the pixel pack and writes the tag image\n");
 	from = fdopen(channel[0], "r");
 	fcntl(channel[0], F_SETFL, fcntl(channel[0], F_GETFL) | O_NONBLOCK);
 	for (;;)
@@ -403,8 +409,10 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 				fputs(line, log);
 			if (sscanf(line, "vita make progress: %d", &p) == 1 && p != percent)
 			{
+				int shown = from_percent + (to_percent - from_percent) * (p > 100 ? 100 : p) / 100;
+
 				percent = p;
-				printf("level %d/%d %s/%s: %d%%\n", index, count, title, level, p > 99 ? 99 : p);
+				printf("level %d/%d %s/%s: %d%%\n", index, count, title, level, shown > 99 ? 99 : shown);
 				fflush(stdout);
 			}
 			/* (the copy's own words for a level it cannot make) */
@@ -425,7 +433,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		{
 			kill(child, SIGKILL);
 			waitpid(child, &status, 0);
-			snprintf(why, sizeof(why), "the make took more than %ld s and was stopped", timeout);
+			snprintf(why, why_size, "the make took more than %ld s and was stopped", timeout);
 			break;
 		}
 		if (!got)
@@ -442,35 +450,88 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		char value[600];
 
 		vita_maps_result_value(result, "made", value, sizeof(value));
-		made = !strcmp(value, "1");
-		if (!made && !why[0])
+		if (strcmp(value, "1") && !why[0])
 		{
 			vita_maps_result_value(result, "why", value, sizeof(value));
-			snprintf(why, sizeof(why), "%s", value[0] ? value : "the level could not be made");
+			snprintf(why, why_size, "%s", value[0] ? value : "the level could not be made");
+		}
+		if (strcmp(value, "1"))
+		{
+			free(result);
+			result = NULL;
 		}
 	}
 	else if (!why[0])
-		snprintf(why, sizeof(why), "the copy stopped before the level was made (%s%s%s)",
-			WIFEXITED(status) ? "it ended" : "it crashed", last_error[0] ? "; its last error: " : "", last_error);
-	if (made)
+		snprintf(why, why_size, "the copy stopped before the level was made (%s%s%s)", WIFEXITED(status) ? "it ended" : "it crashed",
+			last_error[0] ? "; its last error: " : "", last_error);
+	return result;
+}
+
+/* one level made by two copies of this program (the pack's make, then the image's); 1 made */
+static int vita_maps_level(char const *self, char const *out, char const *title, char const *level, int index, int count, long timeout)
+{
+	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], why[600] = "";
+	double started = vita_maps_now();
+	char *result, *image_result = NULL;
+	int made = 0;
+
+	if (strcmp(title, "halo3"))
+	{
+		printf("level %d/%d %s/%s: failed: %s levels are not made on a PC yet (the Vita makes its multiplayer levels itself)\n", index,
+			count, title, level, !strcmp(title, "halo2") ? "Halo 2" : "this game's");
+		fflush(stdout);
+		return 0;
+	}
+	snprintf(folder, sizeof(folder), "%s/vitamaps/%s/%s", out, title, level);
+	if (!vita_maps_folder(folder))
+	{
+		printf("level %d/%d %s/%s: failed: the folder %s cannot be made\n", index, count, title, level, folder);
+		fflush(stdout);
+		return 0;
+	}
+	/* (an image of an earlier make not left beside a new pack) */
+	snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
+	remove(path);
+	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
+	fflush(stdout);
+	result = vita_maps_copy(self, folder, title, level, 0, index, count, timeout, 0, 70, why, sizeof(why));
+	if (result)
 	{
 		unsigned long long size = 0;
 		unsigned long sum = 0;
 
-		vita_maps_manifest(folder, level, result, vita_maps_now() - started);
 		snprintf(path, sizeof(path), "%s/%s.h3pixels", folder, level);
 		if (!vita_maps_file_sum(path, &size, &sum) || !size)
-		{
-			made = 0;
 			snprintf(why, sizeof(why), "the level was made but no pixel pack was written (out of disk space?)");
-		}
+		else if (!(image_result = vita_maps_copy(self, folder, title, level, 1, index, count, timeout, 70, 100, why, sizeof(why))))
+			;
 		else
-			printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)size / (1024.0 * 1024.0), vita_maps_now() - started);
+		{
+			snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
+			if (!vita_maps_file_sum(path, &size, &sum) || !size)
+				snprintf(why, sizeof(why), "the level was made but no tag image was written (out of disk space?)");
+			else
+				made = 1;
+		}
 	}
-	if (!made)
+	if (made)
+	{
+		unsigned long long size = 0, image_size = 0;
+		unsigned long sum = 0;
+
+		vita_maps_manifest(folder, level, result, image_result, vita_maps_now() - started);
+		snprintf(path, sizeof(path), "%s/%s.h3pixels", folder, level);
+		vita_maps_file_sum(path, &size, &sum);
+		snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
+		vita_maps_file_sum(path, &image_size, &sum);
+		printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)(size + image_size) / (1024.0 * 1024.0),
+			vita_maps_now() - started);
+	}
+	else
 		printf("level %d/%d %s/%s: failed: %s\n", index, count, title, level, why);
 	fflush(stdout);
 	free(result);
+	free(image_result);
 	return made;
 }
 
