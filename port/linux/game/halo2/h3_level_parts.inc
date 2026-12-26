@@ -222,6 +222,7 @@ void h3_level_structure_bsp_entered(short index)
 
 		halo_map_generation++;
 	}
+	parts.put_ins++;
 	platform_log("h3 parts: structure BSP %ld put in: %ld tags, %ld placements", bsp, p->tag_count, p->placed.count);
 	if (getenv("HALO_H3_PARTS_DEBUG"))
 	{

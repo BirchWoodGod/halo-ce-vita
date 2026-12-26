@@ -148,6 +148,7 @@ static struct
 	boolean objects_pending;
 	boolean left_since;             /* (a part left since the last put in: a switch, not a revert) */
 	long objects_made;
+	long put_ins;                   /* (parts put in since the level's make: its first part's is not one) */
 	struct h3_part part[PARTS_MAXIMUM];
 	/* (the native records of parts let go: room for the next parts' - the records' array never grows in play) */
 	struct { long base, count; } record_spans[64];
