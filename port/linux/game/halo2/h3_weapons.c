@@ -301,6 +301,9 @@ static struct
 	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret" },
 	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
+	/* (the Collection's: named by its later maps' Forge palettes; made where the level's map holds them) */
+	{ "automag", "objects\\weapons\\pistol\\automag\\automag" },
+	{ "golf_club", "objects\\levels\\dlc\\shared\\golf_club\\golf_club" },
 	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
 	ai_only row: Halo 2's Hunter weapon of the same name): no world or
 	first-person model - the cannon is the Hunter's own arm, its bolts fired

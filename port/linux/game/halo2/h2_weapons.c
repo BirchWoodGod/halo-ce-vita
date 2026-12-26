@@ -672,6 +672,11 @@ static struct
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },
+	/* (the Collection's later weapons its Forge palettes name: the Automag, a pistol of its own model and values on
+	the kit's pistol with the Magnum's type; the Golf Club, a melee weapon - its melee lunges, its label its class's -
+	on the kit's plasma pistol as the gravity hammer is) */
+	{ "automag", "objects\\weapons\\pistol\\automag\\automag", "weapons\\pistol\\pistol", FALSE, FALSE, "hp" },
+	{ "golf_club", "objects\\levels\\dlc\\shared\\golf_club\\golf_club", "weapons\\plasma pistol\\plasma pistol", FALSE, TRUE, "hammer" },
 };
 
 /* the first-person animations' names (Halo 2's state, this engine's slot) */
