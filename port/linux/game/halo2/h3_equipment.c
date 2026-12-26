@@ -122,6 +122,7 @@ nothing followed (as before).
 #include "h3_grenades.h"
 #include "h3_gameplay.h"
 #include "h3_anim.h"
+#include "made_bind.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
@@ -3333,7 +3334,47 @@ boolean h3_equipment_test_command(
 	return TRUE;
 }
 
+/* (the bind, made_bind.h: a level loaded with no make) the equipment's kinds and pickups and the level's own effects
+as the make left them; the players' carried equipment (as many as the build has players: not kept) and the network's
+state begun again, its serial one on, as the make's clear (h3_equipment_clear) leaves them */
+typedef __typeof__(h3e) equipment_bind_h3e_type;
+static struct made_bind_field const equipment_bind_h3e_fields[] = {
+	MADE_BIND_RUN(equipment_bind_h3e_type, any, deployed),
+	MADE_BIND_SKIPPED(equipment_bind_h3e_type, carried, want_deploy),
+	MADE_BIND_RUN(equipment_bind_h3e_type, bubbles, base_damage_tag),
+};
+static struct made_bind_layout const equipment_bind_h3e = MADE_BIND_LAYOUT(equipment_bind_h3e_type, equipment_bind_h3e_fields);
+
+void h3_equipment_bind(struct made_bind *bind)
+{
+	equipment_bind_h3e_type *copy;
+	int i;
+
+	/* (the players' part - not kept, never put back - begun again here: runtime state, which a make after a refused
+	bind begins again too) */
+	if (!made_bind_writing(bind))
+	{
+		for (i = 0; i < H3E_MAXIMUM_PLAYERS; i++)
+		{
+			h3e.carried[i] = NONE;
+			h3e.carried_unit[i] = NONE;
+			h3e.buttons[i] = 0;
+			h3e.want_deploy[i] = FALSE;
+		}
+		h3e_net_reset(TRUE);
+	}
+	copy = made_bind_table(bind, "h3e", &h3e, &equipment_bind_h3e, 1);
+	if (copy && !made_bind_writing(bind))
+		copy->serial = h3e.serial + 1;
+	MADE_BIND_PLAIN(bind, h3e_level);
+}
+
 #else
+
+void h3_equipment_bind(struct made_bind *bind)
+{
+	(void)bind;
+}
 
 void h3_equipment_clear(void)
 {

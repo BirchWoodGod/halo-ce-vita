@@ -10,6 +10,9 @@ folder (ux0:data/warthog-vita-dev/):
 	OUTDIR/vitamaps/<title>/<level>/<level>.h3pixels   the level's pixel pack (h3_level.c)
 	OUTDIR/vitamaps/<title>/<level>/<level>.h3level    the level's tag image: the tags, the made header and the
 	                                                    virtual file's ranges as the make left them (h3_level.c)
+	OUTDIR/vitamaps/<title>/<level>/<level>.h3bind     the level's bind: the tables the make fills, as it left them
+	                                                    (h3_level.c, made_bind.h): with it the Vita loads the level with
+	                                                    no make at all
 	OUTDIR/vitamaps/<title>/<level>/manifest.txt       what it was made from and with: the title (halo2, halo3), the
 	                                                    source map's set, name, size and check, the title's format, the
 	                                                    settings, the textures made smaller than the map has them, the
@@ -246,9 +249,10 @@ static char const *const vita_maps_reductions[] = {
 
 static void vita_maps_manifest(char const *folder, char const *level, char const *result, char const *image_result, double seconds)
 {
-	char path[VITA_MAPS_ARGUMENT + 64], pack[VITA_MAPS_ARGUMENT + 64], image[VITA_MAPS_ARGUMENT + 64], value[512];
-	unsigned long long pack_size = 0, image_size = 0;
-	unsigned long pack_sum = 0, image_sum = 0;
+	char path[VITA_MAPS_ARGUMENT + 64], pack[VITA_MAPS_ARGUMENT + 64], image[VITA_MAPS_ARGUMENT + 64], bind[VITA_MAPS_ARGUMENT + 64];
+	char value[512];
+	unsigned long long pack_size = 0, image_size = 0, bind_size = 0;
+	unsigned long pack_sum = 0, image_sum = 0, bind_sum = 0;
 	FILE *file;
 	size_t i;
 	char const *at;
@@ -266,7 +270,9 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fprintf(file, "format %s\n", value);
 	fprintf(file, "title halo3\n");
 	snprintf(image, sizeof(image), "%s/%s.h3level", folder, level);
-	fprintf(file, "files h3pixels%s\n", vita_maps_file_sum(image, &image_size, &image_sum) ? " h3level" : "");
+	snprintf(bind, sizeof(bind), "%s/%s.h3bind", folder, level);
+	fprintf(file, "files h3pixels%s%s\n", vita_maps_file_sum(image, &image_size, &image_sum) ? " h3level" : "",
+		image_size && vita_maps_file_sum(bind, &bind_size, &bind_sum) ? " h3bind" : "");
 	fprintf(file, "level %s\n", level);
 	vita_maps_result_value(result, "source_map", value, sizeof(value));
 	fprintf(file, "source_map %s\n", value);
@@ -284,6 +290,12 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 		fprintf(file, "image %s.h3level\n", level);
 		fprintf(file, "image_size %llu\n", image_size);
 		fprintf(file, "image_sum %08lx\n", image_sum);
+	}
+	if (image_size && bind_size)
+	{
+		fprintf(file, "bind %s.h3bind\n", level);
+		fprintf(file, "bind_size %llu\n", bind_size);
+		fprintf(file, "bind_sum %08lx\n", bind_sum);
 	}
 	vita_maps_result_value(result, "pack_bitmaps", value, sizeof(value));
 	fprintf(file, "pack_bitmaps %s\n", value);
@@ -489,8 +501,10 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		fflush(stdout);
 		return 0;
 	}
-	/* (an image of an earlier make not left beside a new pack) */
+	/* (an image and bind of an earlier make not left beside a new pack) */
 	snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
+	remove(path);
+	snprintf(path, sizeof(path), "%s/%s.h3bind", folder, level);
 	remove(path);
 	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
 	fflush(stdout);
@@ -516,7 +530,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	}
 	if (made)
 	{
-		unsigned long long size = 0, image_size = 0;
+		unsigned long long size = 0, image_size = 0, bind_size = 0;
 		unsigned long sum = 0;
 
 		vita_maps_manifest(folder, level, result, image_result, vita_maps_now() - started);
@@ -524,7 +538,10 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		vita_maps_file_sum(path, &size, &sum);
 		snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
 		vita_maps_file_sum(path, &image_size, &sum);
-		printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)(size + image_size) / (1024.0 * 1024.0),
+		snprintf(path, sizeof(path), "%s/%s.h3bind", folder, level);
+		vita_maps_file_sum(path, &bind_size, &sum);
+		printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)(size + image_size + bind_size) /
+			(1024.0 * 1024.0),
 			vita_maps_now() - started);
 	}
 	else

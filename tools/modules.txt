@@ -371,6 +371,7 @@ port/linux/game/halo2/h3_weapons.c                                  modes/halo2 
 port/linux/game/halo2/h3_x360.c                                     modes/halo2       halo2
 port/linux/game/halo2/lang.c                                        modes/halo2       halo2
 port/linux/game/halo2/map_loaders.c                                 modes/halo2       halo2
+port/linux/game/halo2/made_bind.c                                   modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2
 port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2

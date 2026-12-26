@@ -10,6 +10,7 @@ tags are looked up by Forge (forge.c) by the made names kept here.
 #include <string.h>
 
 #include "h3_forge.h"
+#include "made_bind.h"
 
 void platform_log(const char *format, ...);
 
@@ -87,4 +88,10 @@ struct h3_forge_entry const *h3_forge_get(
 	long index)
 {
 	return index >= 0 && index < h3_forge.count ? &h3_forge.entries[index] : NULL;
+}
+
+/* (the bind, made_bind.h: a level loaded with no make) the Forge palette as the make left it */
+void h3_forge_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, h3_forge);
 }

@@ -15,6 +15,7 @@ the map and the scenario's palettes.
 #ifdef H2_LEVEL_INTERNAL
 
 #include "h3_sandbox.h"
+#include "made_bind.h"
 #include "h3_level.h"
 #include "h3_grenades.h"
 #include "h3_gren1.h"
@@ -645,6 +646,163 @@ void h3_sandbox_free(struct h3_sandbox *sandbox)
 	free(sandbox->shader_soso);
 	free(sandbox->soso_shader);
 	free(sandbox);
+}
+
+/* ---------- the bind (made_bind.h): what the sandbox's units leave at a level's make's end
+
+A level loaded with no make (its tag image and bind) is given the tables these units leave as the make leaves them:
+those play reads (the grenades' Spartan damage, the vehicles' seat entrances, Halo 3's water impacts and exposure,
+the characters' melee) and those only the make reads (the weapons', vehicles' and players' gathers, Halo 3's effects'
+sheets), so a load leaves the program as a make does. The heap the gathers made is the make's and let go at its end
+(h3_sandbox_free): its pointers are kept as not set */
+
+static struct made_bind_field const sandbox_bind_made_fields[] = {
+	MADE_BIND_FIELD(struct model_made, part_count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(struct model_made, parts, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, scale, extent),
+	MADE_BIND_FIELD(struct model_made, anim, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(struct model_made, regions, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, h2_render_model_plus1, prt_vertices),
+	MADE_BIND_FIELD(struct model_made, prt_basis, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, prt_basis_count, adding_section_plus1),
+};
+static struct made_bind_layout const sandbox_bind_made = MADE_BIND_LAYOUT(struct model_made, sandbox_bind_made_fields);
+
+static struct made_bind_field const sandbox_bind_model_fields[] = {
+	MADE_BIND_RUN(struct h2w_model, model, markers),
+	MADE_BIND_NESTED(struct h2w_model, made, sandbox_bind_made),
+	MADE_BIND_FIELD(struct h2w_model, regioned, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(struct h2w_model, merge, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(struct h2w_model, piece_region, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct h2w_model, levels, ground_on_first_permutation),
+};
+static struct made_bind_layout const sandbox_bind_model = MADE_BIND_LAYOUT(struct h2w_model, sandbox_bind_model_fields);
+
+static struct made_bind_field const sandbox_bind_extra_grenade_fields[] = {
+	MADE_BIND_RUN(struct h2w_extra_grenade, name, h3_detonation),
+	MADE_BIND_FIELD(struct h2w_extra_grenade, pickup, MADE_BIND_WCHAR),
+};
+static struct made_bind_layout const sandbox_bind_extra_grenade = MADE_BIND_LAYOUT(struct h2w_extra_grenade,
+	sandbox_bind_extra_grenade_fields);
+
+typedef __typeof__(h2w) sandbox_bind_h2w_type;
+static struct made_bind_field const sandbox_bind_h2w_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h2w_type, count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(sandbox_bind_h2w_type, weapons, MADE_BIND_POINTER),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, grenades, sandbox_bind_model),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, grenade_equipment, extra_grenades),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, extra_grenade, sandbox_bind_extra_grenade),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, sound_count, kit_pistol),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, powerups, sandbox_bind_model),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, custom_powerup, sandbox_bind_model),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, powerup_equipment, loops),
+};
+static struct made_bind_layout const sandbox_bind_h2w = MADE_BIND_LAYOUT(sandbox_bind_h2w_type, sandbox_bind_h2w_fields);
+
+typedef __typeof__(h2v) sandbox_bind_h2v_type;
+static struct made_bind_field const sandbox_bind_h2v_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, vehicles, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, kit_rocket, debris_count),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, debris, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, extra_debris_count, blast_count),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, cache_for_names, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, blasts, splatter),
+};
+static struct made_bind_layout const sandbox_bind_h2v = MADE_BIND_LAYOUT(sandbox_bind_h2v_type, sandbox_bind_h2v_fields);
+
+static struct made_bind_field const sandbox_bind_species_fields[] = {
+	MADE_BIND_RUN(struct h3c_species, hlmt, name),
+	MADE_BIND_FIELD(struct h3c_species, graph, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct h3c_species, inheriting, section_names),
+};
+static struct made_bind_layout const sandbox_bind_species = MADE_BIND_LAYOUT(struct h3c_species, sandbox_bind_species_fields);
+
+typedef __typeof__(h3p) sandbox_bind_h3p_type;
+static struct made_bind_field const sandbox_bind_h3p_fields[] = {
+	MADE_BIND_RUN(sandbox_bind_h3p_type, kit_biped, kit_collision),
+	MADE_BIND_FIELD(sandbox_bind_h3p_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(sandbox_bind_h3p_type, made, MADE_BIND_BYTES),
+	MADE_BIND_NESTED(sandbox_bind_h3p_type, models, sandbox_bind_model),
+	MADE_BIND_NESTED(sandbox_bind_h3p_type, elite, sandbox_bind_species),
+};
+static struct made_bind_layout const sandbox_bind_h3p = MADE_BIND_LAYOUT(sandbox_bind_h3p_type, sandbox_bind_h3p_fields);
+
+typedef __typeof__(h3fx) sandbox_bind_h3fx_type;
+static struct made_bind_field const sandbox_bind_h3fx_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h3fx_type, x360, lenses_made),
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, build, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, native, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const sandbox_bind_h3fx = MADE_BIND_LAYOUT(sandbox_bind_h3fx_type, sandbox_bind_h3fx_fields);
+
+typedef __typeof__(h3w_dt) sandbox_bind_h3w_dt_type;
+static struct made_bind_field const sandbox_bind_h3w_dt_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h3w_dt_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h3w_dt_type, read, slot_unlisted),
+};
+static struct made_bind_layout const sandbox_bind_h3w_dt = MADE_BIND_LAYOUT(sandbox_bind_h3w_dt_type, sandbox_bind_h3w_dt_fields);
+
+static void *sandbox_bind_alloc(size_t size)
+{
+	return malloc(size);
+}
+
+static void sandbox_bind_release(void *memory)
+{
+	free(memory);
+}
+
+typedef struct { unsigned long *pointer; } sandbox_bind_names_type;
+static struct made_bind_field const sandbox_bind_names_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_names_type, pointer, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const sandbox_bind_names = MADE_BIND_LAYOUT(sandbox_bind_names_type, sandbox_bind_names_fields);
+
+void h3_sandbox_bind(struct made_bind *bind)
+{
+	made_bind_table(bind, "h2w", &h2w, &sandbox_bind_h2w, 1);
+	MADE_BIND_PLAIN(bind, h2w_fields);
+	MADE_BIND_PLAIN(bind, h2w_fields_count);
+	made_bind_table(bind, "h2v", &h2v, &sandbox_bind_h2v, 1);
+	MADE_BIND_PLAIN(bind, h3_seat_entries);
+	MADE_BIND_PLAIN(bind, h3w_bitmaps);
+	made_bind_table(bind, "h3w_dt", &h3w_dt, &sandbox_bind_h3w_dt, 1);
+	MADE_BIND_PLAIN(bind, h3w_grenade_spartan);
+	MADE_BIND_PLAIN(bind, h3v_kind_paths);
+	MADE_BIND_PLAIN(bind, h3v_made);
+	MADE_BIND_PLAIN(bind, h3v_made_kind);
+	made_bind_table(bind, "h3p", &h3p, &sandbox_bind_h3p, 1);
+	MADE_BIND_PLAIN(bind, h3c_melee);
+	made_bind_table(bind, "h3fx", &h3fx, &sandbox_bind_h3fx, 1);
+	MADE_BIND_PLAIN(bind, h3fx1_bake_exposure);
+	MADE_BIND_PLAIN(bind, h3_seat_entry_count);
+	MADE_BIND_PLAIN(bind, h3v_made_count);
+	MADE_BIND_PLAIN(bind, h3c_melee_count);
+	MADE_BIND_PLAIN(bind, h3w_grenades_made);
+	MADE_BIND_PLAIN(bind, h3_effects_water_impacts);
+	MADE_BIND_PLAIN(bind, h2_particle_styles_written);
+	MADE_BIND_PLAIN(bind, h2fx_light_first);
+	MADE_BIND_PLAIN(bind, h2fx_decal_first);
+	/* (the sandbox's writes' tags' names: count + 1 of them) */
+	{
+		long *count;
+		sandbox_bind_names_type *names;
+
+		if (!made_bind_writing(bind))
+		{
+			free(reference_names);
+			reference_names = NULL;
+			reference_name_count = 0;
+		}
+		count = MADE_BIND_PLAIN(bind, reference_name_count);
+		names = made_bind_table(bind, "sandbox reference_names", &reference_names, &sandbox_bind_names, 1);
+		if (count && names)
+			made_bind_heap_bytes(bind, "sandbox reference_names.names", (void **)&names->pointer, reference_names || !made_bind_writing(bind) ?
+				(unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long) : 0, (unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long),
+				sandbox_bind_alloc, sandbox_bind_release);
+	}
 }
 
 #else

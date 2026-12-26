@@ -74,6 +74,7 @@ Tests only: "@equip gp op ..." (h3_objphys_test_command, below).
 #include "structures/structure_bsp_definitions.h"
 #include "mcc_skulls.h"
 #include "h3_objphys.h"
+#include "made_bind.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -2375,4 +2376,13 @@ void h3_objphys_tick_compact(void)
 			op.bodies[kept++] = op.bodies[k];
 	}
 	op.count = kept;
+}
+
+/* (the bind, made_bind.h: a level loaded with no make) the objects' physics kinds as the level's make added them -
+their numbers are in the level's scenery tags -, and the level they are of */
+void h3_objphys_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, op_kinds);
+	MADE_BIND_PLAIN(bind, op_kind_count);
+	MADE_BIND_PLAIN(bind, op_kinds_level);
 }

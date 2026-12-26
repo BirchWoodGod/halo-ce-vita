@@ -87,6 +87,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 
 #include "tag_relocate.h"
 #include "pack_record.h"
+#include "made_bind.h"
 
 #include <unistd.h>
 #include <math.h>
@@ -595,7 +596,14 @@ static struct
 	unsigned char *sums;            /* each range's bytes' sum (8 bytes each, the image's own ranges'; 0 others) */
 	long sums_taken;
 	unsigned long sums_taken_bytes;
+	unsigned long identity_size, identity_sum;  /* (the bind's tie to it) the image's size, its head's and header's sum */
+	unsigned char *bind;            /* its bind's records (the level's tables, made_bind.h), NULL none */
+	unsigned long bind_size;
+	char bind_why[200];             /* (none) why */
+	boolean whole_taken;            /* the level taken whole (level_image_whole_take) */
 } level_image;
+/* (the bind) the water splashes' first made bitmap the make mapped them from (NONE: none) */
+static long level_bind_water_first = NONE;
 struct stream;
 H3_ALIGN static unsigned long long level_image_range_sum(unsigned char const *bytes, unsigned long size, unsigned long long sum);
 H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data, unsigned long size);
@@ -628,6 +636,9 @@ H3_ALIGN static boolean level_image_bsp_take(struct bytes *b, unsigned long link
 H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigned long room, unsigned char *header,
 	struct h3_level_build_result *result);
 H3_ALIGN static void level_image_open(char const *maps_directory, char const *name);
+H3_ALIGN static void level_bind_open(char const *maps_directory, char const *name);
+H3_ALIGN static void level_bind_written(char const *name, char const *image_path, FILE *(*open)(char const *path, char const *mode));
+H3_ALIGN static void level_bind(struct made_bind *bind);
 H3_ALIGN static void level_image_close(char const *name, boolean made);
 struct build;
 H3_ALIGN static boolean level_image_light_take(struct build *build);
@@ -31175,6 +31186,7 @@ H3_ALIGN static boolean level_make(
 	{
 		memset(&vita_reductions, 0, sizeof(vita_reductions));
 		memset(&vita_pack_counts, 0, sizeof(vita_pack_counts));
+		level_bind_water_first = NONE;
 		pixel_pack_begin(maps_directory, name);
 		memset(&level_image_marks, 0, sizeof(level_image_marks));
 		level_image_made_clear();
@@ -31821,7 +31833,10 @@ part_things_done:
 	/* (the water splashes' sprites: their made bitmaps' tag datums - the
 	level's own make's alone: a part made on the worker has none of them) */
 	if (!make_part.active)
+	{
 		h3_water_splash_bitmaps_map(tag_id, bitmap_first);
+		level_bind_water_first = bitmap_first;
+	}
 	collision_count = 0;
 	for (i = 0; i < build->slot_count; i++)
 	{
@@ -33766,6 +33781,7 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 
 	free(level_image.table);
 	free(level_image.sums);
+	free(level_image.bind);
 	if (level_image.file)
 		fclose(level_image.file);
 	memset(&level_image, 0, sizeof(level_image));
@@ -33881,18 +33897,39 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 	h2_file_unbuffered(level_image.file);
 	platform_log("h3 level: %s: the tag image %s taken: %lu KB of tags, %lu ranges, the BSP %lu KB, %lu records", name, level_image.path,
 		level_image.tag_bytes >> 10, level_image.range_count, level_image.bsp_size >> 10, level_image.record_count);
+	level_bind_open(maps_directory, name);
 }
 
 /* (the make's end) */
 H3_ALIGN static void level_image_close(char const *name, boolean made)
 {
 	if (level_image.on)
-		platform_log("h3 level: %s: from the tag image: %s%s%s; %ld of the make's own puts the image's same bytes (%lu KB), not kept "
-			"or spilled", name, level_image.bsp_taken ? "the BSP" : "", level_image.bsp_taken && level_image.light_taken ? ", " : "",
-			level_image.light_taken ? "the light" : level_image.bsp_taken ? "" : "nothing", level_image.sums_taken,
-			level_image.sums_taken_bytes >> 10);
+	{
+		char what[160] = "";
+		long i, bitmaps = 0;
+
+		for (i = 0; level_image_made.taken && i < level_image_made.taken_count; i++)
+			bitmaps += level_image_made.taken[i].taken != 0;
+		if (level_image.whole_taken)
+			snprintf(what, sizeof(what), "the whole level (its tags, ranges%s)", level_image.bind ? " and tables" : "; no tables: a test");
+		else
+		{
+			size_t n;
+
+			snprintf(what, sizeof(what), "%s%s", level_image.bsp_taken ? ", the BSP" : "", level_image.light_taken ? ", the light" : "");
+			n = strlen(what);
+			if (bitmaps)
+				snprintf(what + n, sizeof(what) - n, ", %ld bitmaps the read made", bitmaps);
+			if (!what[0])
+				snprintf(what, sizeof(what), ", nothing");
+			memmove(what, what + 2, strlen(what + 2) + 1);
+		}
+		platform_log("h3 level: %s: from the tag image: %s; %ld of the make's own puts the image's same bytes (%lu KB), not kept "
+			"or spilled", name, what, level_image.sums_taken, level_image.sums_taken_bytes >> 10);
+	}
 	free(level_image.table);
 	free(level_image.sums);
+	free(level_image.bind);
 	free(level_image_made.taken);
 	free(level_image_made.before);
 	free(level_image_made.pack_taken);
@@ -34068,18 +34105,291 @@ H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data,
 	return FALSE;
 }
 
-/* (a test, HALO_H3_LEVEL_IMAGE_WHOLE=1: after the make's setup) the level as its image has it - the made header, the
-tag cache's bytes, every range of the virtual file - and nothing more made: what a load with no make at all takes and
-leaves. The tables the read, gather, light, sky, sandbox and writes fill are not filled (the level is not fit to play):
-for the load's time and the list of what a load must still be given. TRUE taken */
+/* ---------- the level's bind (made_bind.h): its tables as its make left them
+
+<level>.h3bind, beside the tag image (the writer's: a make that writes the image writes it too, at the make's end):
+  0  head (LEVEL_BIND_HEAD bytes, little-endian words): magic "3bnd", version, the title (3: Halo 3), the make's version,
+     the source map's size and check (vita_map_check), the image's size and its head's and made header's sum (the
+     bind is the image's own make's), the records' size and sum, the tables' and heap blocks' counts, the level's name
+     (16 bytes)
+  .. the records (made_bind.c: the units' tables in level_bind's order)
+  .. the footer (magic first, version last)
+A load that takes the image whole (no make) puts these tables back after the setup, all or none: what the make's read,
+gather, light, sky, sandbox and writes fill and the game reads after it (and what only the make reads, so a load
+leaves the program as a make does). A bind not of this image or build is not taken: the make runs as before, taking
+the image's BSP, light and bitmaps */
+enum { LEVEL_BIND_VERSION = 1, LEVEL_BIND_HEAD = 64, LEVEL_BIND_TITLE = 3 };
+#define LEVEL_BIND_MAGIC 0x646E6233UL  /* "3bnd" */
+
+H3_ALIGN static void *level_bind_alloc(size_t size)
+{
+	return malloc(size);
+}
+
+H3_ALIGN static void level_bind_release(void *memory)
+{
+	free(memory);
+}
+
+typedef __typeof__(h3o8_props) level_bind_h3o8_type;
+static struct made_bind_field const level_bind_h3o8_fields[] = {
+	MADE_BIND_FIELD(level_bind_h3o8_type, lock, MADE_BIND_SKIP),
+	MADE_BIND_FIELD(level_bind_h3o8_type, lock_made, MADE_BIND_SKIP),
+	MADE_BIND_FIELD(level_bind_h3o8_type, entries, MADE_BIND_POINTER),
+	MADE_BIND_RUN(level_bind_h3o8_type, count, none),
+};
+static struct made_bind_layout const level_bind_h3o8 = MADE_BIND_LAYOUT(level_bind_h3o8_type, level_bind_h3o8_fields);
+
+typedef __typeof__(h3cube) level_bind_h3cube_type;
+static struct made_bind_field const level_bind_h3cube_fields[] = {
+	MADE_BIND_FIELD(level_bind_h3cube_type, lock, MADE_BIND_SKIP),
+	MADE_BIND_RUN(level_bind_h3cube_type, count, cluster_bounds),
+};
+static struct made_bind_layout const level_bind_h3cube = MADE_BIND_LAYOUT(level_bind_h3cube_type, level_bind_h3cube_fields);
+
+typedef struct { unsigned long *pointer; } level_bind_names_type;
+static struct made_bind_field const level_bind_names_fields[] = {
+	MADE_BIND_FIELD(level_bind_names_type, pointer, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const level_bind_names = MADE_BIND_LAYOUT(level_bind_names_type, level_bind_names_fields);
+
+/* every unit's tables, in one order (the writer's is the reader's) */
+H3_ALIGN static void level_bind(struct made_bind *bind)
+{
+	boolean writing = made_bind_writing(bind) != 0;
+
+	h3_sandbox_bind(bind);
+	h3_frame_bind(bind);
+	h3_forge_bind(bind);
+	h3_equipment_bind(bind);
+	h3_grenades_bind(bind);
+	h3_spec_weapons_bind(bind);
+	h3_objphys_bind(bind);
+	/* (this unit's: the change colours' objects - a render hook's - and the reflection cubes, the tags' names for a part's
+	make, the water's light, the teams' colours, the water splashes' first bitmap) */
+	{
+		level_bind_h3o8_type *o;
+
+		if (!writing)
+		{
+			/* (the last level's let go: the bind's are the table's own from here, a make's after a failed bind made again) */
+			h3o8_props_lock();
+			free(h3o8_props.entries);
+			h3o8_props.entries = NULL;
+			h3o8_props.count = h3o8_props.capacity = 0;
+			pthread_mutex_unlock(&h3o8_props.lock);
+		}
+		o = made_bind_table(bind, "h3o8_props", &h3o8_props, &level_bind_h3o8, 1);
+		if (o)
+			made_bind_heap_bytes(bind, "h3o8_props.entries", (void **)&o->entries, (unsigned long)o->count * (unsigned long)sizeof(*o->entries),
+				(unsigned long)o->capacity * (unsigned long)sizeof(*o->entries), level_bind_alloc, level_bind_release);
+	}
+	made_bind_table(bind, "h3cube", &h3cube, &level_bind_h3cube, 1);
+	{
+		long *count;
+		level_bind_names_type *names;
+
+		if (!writing)
+		{
+			free(reference_names);
+			reference_names = NULL;
+			reference_name_count = 0;
+		}
+		count = MADE_BIND_PLAIN(bind, reference_name_count);
+		names = made_bind_table(bind, "reference_names", &reference_names, &level_bind_names, 1);
+		if (count && names)
+			made_bind_heap_bytes(bind, "reference_names.names", (void **)&names->pointer, reference_names || !writing ?
+				(unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long) : 0, (unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long),
+				level_bind_alloc, level_bind_release);
+	}
+	MADE_BIND_PLAIN(bind, h3_water_light);
+	MADE_BIND_PLAIN(bind, h3_water_light_at);
+	MADE_BIND_PLAIN(bind, h3_water_light_count);
+	MADE_BIND_PLAIN(bind, h3_level_team_colours);
+	MADE_BIND_PLAIN(bind, h3_level_team_colour_count);
+	MADE_BIND_PLAIN(bind, level_bind_water_first);
+}
+
+/* an image's tie for its bind: its size, and its head's and made header's sum; FALSE it cannot be read */
+H3_ALIGN static boolean level_image_identity(FILE *file, unsigned long *size, unsigned long *sum)
+{
+	unsigned char bytes[LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE];
+	long end;
+	unsigned long k, h = 2166136261UL;
+
+	if (fseek(file, 0, SEEK_END) || (end = ftell(file)) < 0 || fseek(file, 0, SEEK_SET) ||
+		fread(bytes, 1, sizeof(bytes), file) != sizeof(bytes))
+		return FALSE;
+	for (k = 0; k < sizeof(bytes); k++)
+		h = ((h ^ bytes[k]) * 16777619UL) & 0xFFFFFFFFUL;
+	*size = (unsigned long)end;
+	*sum = h;
+	return TRUE;
+}
+
+H3_ALIGN static unsigned long level_bind_sum(unsigned char const *bytes, unsigned long size)
+{
+	unsigned long k, h = 2166136261UL;
+
+	for (k = 0; k < size; k++)
+		h = ((h ^ bytes[k]) * 16777619UL) & 0xFFFFFFFFUL;
+	return h;
+}
+
+/* (the writer, after the image at image_path: its make's end) the bind beside it */
+H3_ALIGN static void level_bind_written(char const *name, char const *image_path, FILE *(*open)(char const *path, char const *mode))
+{
+	struct made_bind *bind = made_bind_begin_write();
+	unsigned char head[LEVEL_BIND_HEAD], raw[PACK_FOOTER_BYTES];
+	unsigned char *q = head;
+	unsigned char const *data = NULL;
+	unsigned long size = 0, image_size = 0, image_sum = 0, map_size = 0, map_check = 0, tables = 0, blocks = 0, bytes = 0;
+	char path[720], map[700];
+	size_t length = strlen(image_path);
+	FILE *file;
+
+	if (!bind)
+		return;
+	file = open(image_path, "rb");
+	if (!file || !level_image_identity(file, &image_size, &image_sum))
+	{
+		if (file)
+			fclose(file);
+		platform_log("h3 level: %s: no bind written: its tag image %s cannot be read back", name, image_path);
+		made_bind_end(bind);
+		return;
+	}
+	fclose(file);
+	level_bind(bind);
+	data = made_bind_data(bind, &size);
+	if (!data)
+	{
+		platform_log("h3 level: %s: no bind written: %s", name, made_bind_why(bind));
+		made_bind_end(bind);
+		return;
+	}
+	made_bind_figures(bind, &tables, &blocks, &bytes);
+	snprintf(map, sizeof(map), "%s%s.map", direct.maps_directory, name);
+	vita_map_check(map, &map_size, &map_check);
+	memset(head, 0, sizeof(head));
+	pack_put(&q, LEVEL_BIND_MAGIC, 4);
+	pack_put(&q, LEVEL_BIND_VERSION, 4);
+	pack_put(&q, LEVEL_BIND_TITLE, 4);
+	pack_put(&q, H3_LEVEL_MAKE_VERSION, 4);
+	pack_put(&q, map_size, 4);
+	pack_put(&q, map_check, 4);
+	pack_put(&q, image_size, 4);
+	pack_put(&q, image_sum, 4);
+	pack_put(&q, size, 4);
+	pack_put(&q, level_bind_sum(data, size), 4);
+	pack_put(&q, tables, 4);
+	pack_put(&q, blocks, 4);
+	pack_put_string(&q, name, 16);
+	{
+		unsigned long footer[PACK_FOOTER_WORDS] = { LEVEL_BIND_MAGIC, size, tables, blocks, 0, 0, 0, LEVEL_BIND_VERSION };
+
+		pack_footer_put(raw, footer);
+	}
+	snprintf(path, sizeof(path), "%.*s.h3bind", (int)(length > 8 && !strcmp(image_path + length - 8, ".h3level") ? length - 8 : length),
+		image_path);
+	file = open(path, "wb");
+	if (!file || fwrite(head, 1, sizeof(head), file) != sizeof(head) || fwrite(data, 1, (size_t)size, file) != (size_t)size ||
+		fwrite(raw, 1, sizeof(raw), file) != sizeof(raw))
+		platform_log("h3 level: %s: the bind %s cannot be written", name, path);
+	else
+		platform_log("h3 level: %s: the bind written to %s: %lu tables, %lu heap blocks, %lu KB", name, path, tables, blocks,
+			(size + LEVEL_BIND_HEAD + PACK_FOOTER_BYTES) >> 10);
+	if (file)
+		fclose(file);
+	made_bind_end(bind);
+}
+
+/* (the loader, the image taken) its bind read and checked, kept for the whole take (none: level_image.bind_why) */
+H3_ALIGN static void level_bind_open(char const *maps_directory, char const *name)
+{
+	unsigned char head[LEVEL_BIND_HEAD], raw[PACK_FOOTER_BYTES];
+	unsigned char const *q = head;
+	unsigned long v[12], footer[PACK_FOOTER_WORDS], map_size = 0, map_check = 0;
+	char path[420], map[700];
+	size_t length = strlen(level_image.path);
+	long end;
+	int k;
+	FILE *file;
+#ifndef HALO_VITA
+	FILE *platform_host_fopen(const char *path, const char *mode);
+	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
+#endif
+
+	level_image.bind = NULL;
+	level_image.bind_size = 0;
+	snprintf(level_image.bind_why, sizeof(level_image.bind_why), "none beside it");
+	if (!level_image.file || !level_image_identity(level_image.file, &level_image.identity_size, &level_image.identity_sum))
+		return;
+	snprintf(path, sizeof(path), "%.*s.h3bind", (int)(length > 8 ? length - 8 : length), level_image.path);
+#ifndef HALO_VITA
+	if (folder && *folder)
+		file = platform_host_fopen(path, "rb");
+	else
+#endif
+	file = fopen(path, "rb");
+	if (!file)
+		return;
+	snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
+	if (fread(head, 1, sizeof(head), file) != sizeof(head) || fseek(file, -(long)PACK_FOOTER_BYTES, SEEK_END) ||
+		(end = ftell(file)) < 0 || fread(raw, 1, sizeof(raw), file) != sizeof(raw))
+		snprintf(level_image.bind_why, sizeof(level_image.bind_why), "it cannot be read");
+	else
+	{
+		for (k = 0; k < 12; k++)
+			v[k] = (unsigned long)pack_get(&q, 4);
+		pack_footer_get(raw, footer);
+		vita_map_check(map, &map_size, &map_check);
+		if (v[0] != LEVEL_BIND_MAGIC || v[1] != LEVEL_BIND_VERSION || footer[0] != LEVEL_BIND_MAGIC ||
+			footer[PACK_FOOTER_WORDS - 1] != LEVEL_BIND_VERSION || v[2] != LEVEL_BIND_TITLE ||
+			(unsigned long)end != LEVEL_BIND_HEAD + v[8])
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "not a Halo 3 level's bind of this version");
+		else if (v[3] != H3_LEVEL_MAKE_VERSION)
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made by another version of the make (%lu)", v[3]);
+		else if (v[4] != map_size || v[5] != map_check)
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made from another map");
+		else if (v[6] != level_image.identity_size || v[7] != level_image.identity_sum)
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made with another tag image");
+		else if (!(level_image.bind = malloc((size_t)v[8] + 1)) || fseek(file, LEVEL_BIND_HEAD, SEEK_SET) ||
+			fread(level_image.bind, 1, (size_t)v[8], file) != (size_t)v[8])
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "its records cannot be read");
+		else if (level_bind_sum(level_image.bind, v[8]) != v[9])
+			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "its records are not whole (their sum)");
+		else
+		{
+			level_image.bind_size = v[8];
+			level_image.bind_why[0] = 0;
+			platform_log("h3 level: %s: the bind %s found: %lu tables, %lu heap blocks, %lu KB", name, path, v[10], v[11], v[8] >> 10);
+		}
+	}
+	fclose(file);
+	if (level_image.bind_why[0])
+	{
+		free(level_image.bind);
+		level_image.bind = NULL;
+		platform_log("h3 level: %s: the bind %s not taken: %s (the image's BSP, light and bitmaps taken, the rest made here)", name,
+			path, level_image.bind_why);
+	}
+}
+
+/* (after the make's setup) the level as its image and bind have it - the made header, the tag cache's bytes, every
+range of the virtual file, the tables the make fills (level_bind) - and nothing more made: a load with no make. Taken
+when the image has a bind of its own (HALO_H3_LEVEL_IMAGE_WHOLE=0: never - the make runs, taking the image's BSP,
+light and bitmaps; =1: also with no bind, a test: the tables the make fills not filled, the level not fit to play).
+TRUE taken; FALSE the make goes on (nothing of the bind put back) */
 H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigned long room, unsigned char *header,
 	struct h3_level_build_result *result)
 {
-	unsigned long k, own = 0;
+	char const *setting = getenv("HALO_H3_LEVEL_IMAGE_WHOLE");
+	unsigned long k, own = 0, tables = 0, blocks = 0, bytes = 0;
 	unsigned char *table = NULL;
+	boolean wanted = setting ? atoi(setting) != 0 : level_image.bind != NULL;
 
-	if (!level_image.on || !getenv("HALO_H3_LEVEL_IMAGE_WHOLE") || !atoi(getenv("HALO_H3_LEVEL_IMAGE_WHOLE")) ||
-		level_image.tag_bytes > room || !level_image.table)
+	if (!level_image.on || !wanted || level_image.tag_bytes > room || !level_image.table)
 		return FALSE;
 	table = level_image.table;
 	if (fseek(level_image.file, LEVEL_IMAGE_HEAD, SEEK_SET) || fread(header, 1, CACHE_HEADER_SIZE, level_image.file) != CACHE_HEADER_SIZE ||
@@ -34087,6 +34397,23 @@ H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigne
 	{
 		platform_log("h3 level: the tag image's tags cannot be read: made here");
 		return FALSE;
+	}
+	/* (the tables, all or none) */
+	if (level_image.bind)
+	{
+		struct made_bind *bind = made_bind_begin_read(level_image.bind, level_image.bind_size);
+		boolean bound;
+
+		if (!bind)
+			return FALSE;
+		level_bind(bind);
+		bound = made_bind_commit(bind) != 0;
+		made_bind_figures(bind, &tables, &blocks, &bytes);
+		if (!bound)
+			platform_log("h3 level: the bind cannot be put back: %s (made here)", made_bind_why(bind));
+		made_bind_end(bind);
+		if (!bound)
+			return FALSE;
 	}
 	for (k = 0; k < level_image.range_count; k++)
 	{
@@ -34110,10 +34437,20 @@ H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigne
 			return FALSE;
 		}
 	}
+	/* (the water splashes' sprites: their made bitmaps' tag datums, as the writes map them - the setup read them) */
+	if (level_image.bind && level_bind_water_first != NONE)
+		h3_water_splash_bitmaps_map(tag_id, level_bind_water_first);
 	level_image.ranges_added++;
+	level_image.whole_taken = TRUE;
 	result->tag_bytes = (long)level_image.tag_bytes;
-	platform_log("h3 level: the level taken whole from its tag image (a test): %lu KB of tags, %lu ranges (%lu the image's); nothing made "
-		"after the setup, the tables the make fills NOT filled", level_image.tag_bytes >> 10, level_image.range_count, own);
+	if (level_image.bind)
+		platform_log("h3 level: the level taken whole from its tag image and bind: %lu KB of tags, %lu ranges (%lu the image's), %lu "
+			"tables and %lu heap blocks (%lu KB) put back; nothing made after the setup", level_image.tag_bytes >> 10,
+			level_image.range_count, own, tables, blocks, bytes >> 10);
+	else
+		platform_log("h3 level: the level taken whole from its tag image (a test, no bind): %lu KB of tags, %lu ranges (%lu the "
+			"image's); nothing made after the setup, the tables the make fills NOT filled", level_image.tag_bytes >> 10,
+			level_image.range_count, own);
 	return TRUE;
 }
 
@@ -34504,6 +34841,11 @@ H3_ALIGN static boolean level_image_bitmaps_end(struct build *build)
 
 /* (h3_level_direct_make, the level made) HALO_H3_LEVEL_IMAGE_WRITE=1 (a Vita make on a PC sets it): the image beside
 the pixel pack - the PC's HALO_H3_PIXEL_PACK_FOLDER, the Vita's modes' folder */
+H3_ALIGN static FILE *level_bind_fopen(char const *path, char const *mode)
+{
+	return fopen(path, mode);
+}
+
 H3_ALIGN static void level_image_written(char const *name, unsigned char const *tags, unsigned char const *header)
 {
 	char const *setting = getenv("HALO_H3_LEVEL_IMAGE_WRITE");
@@ -34535,8 +34877,19 @@ H3_ALIGN static void level_image_written(char const *name, unsigned char const *
 		return;
 	}
 	if (!level_image_write(name, file, tags, header))
+	{
 		platform_log("h3 level: %s: the tag image %s is not whole", name, path);
+		fclose(file);
+		return;
+	}
 	fclose(file);
+	/* (and its bind: the tables as the make left them) */
+#ifndef HALO_VITA
+	if (folder && *folder)
+		level_bind_written(name, path, platform_host_fopen);
+	else
+#endif
+	level_bind_written(name, path, level_bind_fopen);
 }
 
 /* (the lock not held, the level made) the virtual file read whole as the
