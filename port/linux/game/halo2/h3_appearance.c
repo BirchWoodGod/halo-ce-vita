@@ -27,6 +27,7 @@ the lobby on, for the machines still in it.
 #include "bungie_net/common/message_header.h"
 
 #include "h3_appearance.h"
+#include "h3_armor.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
 #include "title_profile.h"
@@ -351,6 +352,15 @@ void h3_appearance_local(short local_player_index, struct h3_appearance *appeara
 	}
 	if (test)
 		h3_appearance_parse(test, appearance);
+	/* (a piece its player can't prove worn as base: h3_armor.c - offline and on system link too, where only a signed
+	proof of its own opens one) */
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_H3_ARMOR_TEST_UNGATED=1 sends the look as asked, a changed copy's, for its host to
+	put back) */
+	if (getenv("HALO_H3_ARMOR_TEST_UNGATED"))
+		return;
+#endif
+	h3_armor_gate(appearance, h3_armor_proofs_local(local_player_index), "a local player");
 }
 
 static struct h3_appearance const *h3_appearance_table_get(int machine, int controller)
@@ -844,6 +854,14 @@ void h3_appearance_net_handle(void const *entries, short count, long machine_ind
 				continue;
 			}
 			machine = (int)machine_index;
+			/* (the host's word: a piece its player can't prove is base, so a changed copy's reaches no one -
+			h3_armor.c) */
+			{
+				char who[48];
+
+				snprintf(who, sizeof(who), "machine %d player %d", machine, controller);
+				h3_armor_gate(&appearance, h3_armor_proofs_player(machine, (short)controller), who);
+			}
 		}
 		else if (host)
 			continue;
