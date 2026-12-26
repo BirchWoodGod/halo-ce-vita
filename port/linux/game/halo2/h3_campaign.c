@@ -9997,6 +9997,15 @@ static void parts_objects_make(void)
 		}
 		else if (device)
 			ungrouped++;
+		/* (a machine: it does not operate automatically, as the made static geometry's machine placements of a level made
+		whole say. A part's took the engine's door rule - its made kind is a door by its zeroes -, so on the host each went
+		to 1 and back whenever a biped came near, and a co-op joiner's copy, which nothing opens, stayed at 0. Halo 3's own
+		doors are moved by h3_campaign_devices.inc. HALO_H3_PART_MACHINES_STILL=0: as before) */
+		if (device && object_get(object)->object.type == _object_type_machine &&
+			!(HALO_ENV_TICK("HALO_H3_PART_MACHINES_STILL") && !atoi(HALO_ENV_TICK("HALO_H3_PART_MACHINES_STILL"))))
+		{
+			((struct machine_datum *)object_get(object))->machine.flags |= FLAG(_machine_does_not_operate_automatically_bit);
+		}
 		made++;
 	}
 	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused, %ld devices without groups) in %lu ms",
