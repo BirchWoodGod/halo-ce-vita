@@ -8754,6 +8754,12 @@ int config_loaded_yet(void)
 	return config_loaded;
 }
 
+/* internet play's switch for the requests to other computers (network_gate.h) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
+}
+
 void config_read_only(void)
 {
 	pthread_mutex_lock(&config_lock);

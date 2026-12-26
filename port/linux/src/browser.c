@@ -38,6 +38,7 @@ with it under the lock.
 #include "port_config.h"
 #include "browser_http.h"
 #include "http_url_rules.h"
+#include "network_gate.h"
 #include "p2p.h"
 #include "p2p_internal.h"
 #include "browser.h"
@@ -5147,10 +5148,14 @@ static void *browser_thread(void *unused)
 				send_client_report();
 				send_claims();
 			}
+			/* (what the player asked for there and then: sent with internet
+			play off too, network_gate.h) */
 			if (identity)
 			{
+				network_player_asks_begin();
 				open_profile();
 				update_connect();
+				network_player_asks_end();
 			}
 			if (allowed && identity)
 			{
@@ -5159,7 +5164,11 @@ static void *browser_thread(void *unused)
 			}
 #ifdef HALO_DELTA_IDENTITY
 			if (identity)
+			{
+				network_player_asks_begin();
 				update_approve();
+				network_player_asks_end();
+			}
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
 			if (allowed)
@@ -5187,10 +5196,13 @@ static void *browser_thread(void *unused)
 				update_list();
 				update_anchors();
 			}
+			network_player_asks_begin();
 			update_clip_upload();
-			/* (Delta's game files: the message of the day, tips) */
-			if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_STORAGE))
-				delta_adapter_game_files_poll();
+			network_player_asks_end();
+			/* (Delta's game files: the message of the day, tips; with
+			internet play off, or a provider that serves none, the cached
+			ones: game_files_io.c) */
+			delta_adapter_game_files_poll();
 		}
 		Sleep(THREAD_INTERVAL);
 	}
