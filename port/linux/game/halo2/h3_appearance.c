@@ -388,20 +388,14 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 			h3_appearance_parse(getenv("HALO_H3_BOT_APPEARANCE"), appearance);
 		return TRUE;
 	}
-	if (player->local_player_index != NONE)
+	known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index);
+	/* (a joiner's own players: as its host has them, once it has told them, so a piece the host put back is base on
+	this machine too; till then, and on the host or offline, its own look, checked by its own proofs) */
+	if (player->local_player_index != NONE && !(game_connection() == _game_connection_network_client && known))
 	{
-		/* (a joiner's own players: as its host has them, once it has told them, so a piece the host put back is base
-		on this machine too; till then its own look, checked by its own proofs) */
-		if (game_connection() == _game_connection_network_client &&
-			(known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index)) != NULL)
-		{
-			*appearance = *known;
-			return TRUE;
-		}
 		h3_appearance_local(player->local_player_index, appearance);
 		return TRUE;
 	}
-	known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index);
 	if (known)
 		*appearance = *known;
 	return known != NULL;
