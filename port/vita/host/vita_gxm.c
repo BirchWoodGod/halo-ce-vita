@@ -35,6 +35,7 @@ each frame's presentation.
 #include <psp2/shacccg.h>
 
 #include <malloc.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -635,12 +636,11 @@ static float blit_curve;
 
 A Halo 3 level's frame holds the square root of its light at the level's
 exposure, clamped at white (the engine's h3_frame.c). The desktop squares it
-back, clips it at the tone curve's white (1.4938), takes the tone curve
-(1.0041 c - 0.15 c^3) and leaves through the Xbox 360's output transfer (the
-toned value x 32 in a 10-bit float target, its bits read as 0..1023, the
-game's 32-step gamma ramp: d3d8_gl.c's composite). The Vita showed the stored
-value as it is: its darks lifted (a stored 0.1 shown at 0.10 where the
-desktop shows 0.04) and its brights not rolled off - a flatter picture. Here
+back, clips it at the tone curve's white (1.4938) and takes the tone curve
+(1.0041 c - 0.15 c^3); the Xbox 360 then shows the toned value through its
+display ramp, c^(1 / 1.95) (h3_screen_value). The Vita showed the stored
+value as it is: close to that ramp in the shade, but its brights not rolled
+off by the tone curve's shoulder. Here
 the 3D picture is scaled to the display through that curve, on Halo 3 levels
 only, in the blit that is made anyway (the interface is drawn after it, as
 the desktop draws it after its pass: the split is made at every scale on
@@ -666,7 +666,10 @@ static float blit_h3_brightness = -100.0f;
 /* the next blit_texture's program and values (0: the plain blit's) */
 static unsigned long blit_program_next;
 
-/* the desktop's picture for a stored value s (0..1): tone curve, then the 360's transfer */
+/* the picture for a stored value s (0..1): the tone curve, then the Xbox 360's display ramp - its toned value
+(read back from its 7e3 target, which decodes to the value itself) to the power 1 / 1.95 (the game's gamma ramp,
+_gamma_ramp_7e3 with gamma 1.95 at the default setting). HALO_H3_SCREEN_TRANSFER=1: the desktop's fitted 32-step
+table instead (d3d8_gl.c's composite, darker under 2% of white) */
 static float h3_screen_value(float s)
 {
 	static const float ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f,
@@ -680,6 +683,14 @@ static float h3_screen_value(float s)
 	c = ((c * -0.15f) * c + 1.0041494251232542f) * c;
 	if (c < 0.0f)
 		c = 0.0f;
+	{
+		static int table = -1;
+
+		if (table < 0)
+			table = getenv("HALO_H3_SCREEN_TRANSFER") && atoi(getenv("HALO_H3_SCREEN_TRANSFER")) == 1;
+		if (!table)
+			return powf(c > 1.0f ? 1.0f : c, 1.0f / 1.95f);
+	}
 	y = (c > 1.0f ? 1.0f : c) * 32.0f;
 	if (y <= 0.25f)
 		v = y * 512.0f;
