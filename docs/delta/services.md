@@ -43,7 +43,7 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Halo 2's and Halo 3's say their title and carry their own carnage report on each line (their medals; Halo 2's best spree, head shots and time alive); each title keeps its own service record | per playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
 | 11 | `bans` | Network-wide matchmaking bans, with reason texts | not yet (servers keep their own bans) | |
-| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | voice messages, mutes on the profile, Halo 3's clan screens, clan playlists |
+| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | mutes on the profile, Halo 3's clan screens, clan playlists (no voice messages) |
 | 13 | `file_share` | File share: slots and quota for films, clips, screenshots, variants, Forge layouts | not yet | |
 | 14 | `achievements` | Achievements as per-title badges | not yet | |
 
