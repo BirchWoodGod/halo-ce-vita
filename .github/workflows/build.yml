@@ -192,7 +192,7 @@ jobs:
             build/downloads
             build/linux/third_party
             build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/sdl-patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux debug
@@ -263,7 +263,7 @@ jobs:
             build/downloads
             build/linux64/third_party
             build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/sdl-patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux64 debug
