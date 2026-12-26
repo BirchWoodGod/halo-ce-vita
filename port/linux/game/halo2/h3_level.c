@@ -592,7 +592,13 @@ static struct
 	long lit_count;
 	struct { unsigned long bitmap, width, height, format, mipmaps, offset, size; } lit[LEVEL_IMAGE_MADE_BITMAPS];
 	unsigned long records_at, records_size, record_count;
+	unsigned char *sums;            /* each range's bytes' sum (8 bytes each, the image's own ranges'; 0 others) */
+	long sums_taken;
+	unsigned long sums_taken_bytes;
 } level_image;
+struct stream;
+H3_ALIGN static unsigned long long level_image_range_sum(unsigned char const *bytes, unsigned long size, unsigned long long sum);
+H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data, unsigned long size);
 /* (the level's tag image) the bitmaps the read made: the writer's marks - each bitmap's record as the read found it,
 which the pixel pack gave, the records written -, and the loader's take - each bitmap taken, its place in the virtual
 file */
@@ -14239,6 +14245,9 @@ kept nowhere) */
 H3_ALIGN static void stream_put(struct stream *s, void const *data, unsigned long size)
 {
 	if (s->failed)
+		return;
+	/* (a level made before: bytes its image holds at this place, the same: the image's range, nothing kept or spilled) */
+	if (data && size && level_image_put_same(s, data, size))
 		return;
 	if (data && size)
 	{
@@ -33474,6 +33483,8 @@ size and sum told), or the tag cache's (a BSP made in place). Every field little
 	              exposure, the maps it lit), for a make that takes its pieces from the image
 	       ...    the records (each its kind, index and size, then its bytes): the bitmaps the read made, as it made them
 	       ...    the image's own ranges' bytes, each at a 4 KB boundary
+	       ...    each range's bytes' sum (8 bytes; 0 for the pack's and the tag cache's): a make that takes the image
+	              puts the image's range where its own bytes there are the same (none: the head's word 0)
 	end-32 the footer (magic first, version last) */
 enum
 {
@@ -33533,7 +33544,8 @@ H3_ALIGN static void level_image_pack_identity(unsigned long *size, unsigned lon
 H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned char const *tags, unsigned char const *header)
 {
 	unsigned long tag_bytes = read32(header + 0x14), data_at, at, i, own = 0, own_bytes = 0, sum = 2166136261UL;
-	unsigned long map_size = 0, map_check = 0, pack_size = 0, pack_sum = 0, records_at, records_size, record_count;
+	unsigned long map_size = 0, map_check = 0, pack_size = 0, pack_sum = 0, records_at, records_size, record_count, sums_at;
+	unsigned char *sums = NULL;
 	unsigned char head[LEVEL_IMAGE_HEAD], *table = NULL, *q, *buffer = NULL, notes[LEVEL_IMAGE_NOTE * (LEVEL_IMAGE_MADE_BITMAPS + 1)];
 	long note_count;
 	unsigned long const chunk = 256UL * 1024UL;
@@ -33556,8 +33568,9 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	vita_map_check(map, &map_size, &map_check);
 	level_image_pack_identity(&pack_size, &pack_sum);
 	table = calloc((size_t)direct.range_count + 1, LEVEL_IMAGE_RANGE);
+	sums = calloc((size_t)direct.range_count + 1, 8);
 	buffer = malloc(chunk);
-	ok = table && buffer;
+	ok = table && buffer && sums;
 	/* (the notes: the exposure, then the lit maps - none if there were more than the notes hold) */
 	note_count = level_image_marks.exposure_known && level_image_marks.lit_count <= LEVEL_IMAGE_MADE_BITMAPS ?
 		1 + level_image_marks.lit_count : 0;
@@ -33631,8 +33644,9 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	pack_put(&q, LEVEL_IMAGE_HEAD, 4);                                  /* the header */
 	pack_put(&q, LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE, 4);              /* the tag bytes */
 	pack_put(&q, LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE + tag_bytes, 4);  /* the ranges */
+	sums_at = at;
 	pack_put(&q, data_at, 8);                                           /* the image's own ranges' bytes */
-	pack_put(&q, at, 8);                                                /* their end, the footer's place */
+	pack_put(&q, sums_at + 8UL * (unsigned long)direct.range_count, 8); /* the footer's place (after the ranges' sums) */
 	pack_put(&q, pack_size, 8);
 	pack_put(&q, pack_sum, 4);
 	pack_put(&q, map_size, 8);
@@ -33648,6 +33662,7 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	pack_put(&q, records_at, 8);
 	pack_put(&q, record_count, 4);
 	pack_put(&q, records_size, 8);
+	pack_put(&q, sums_at, 8);                                           /* each range's bytes' sum, 8 bytes each */
 	ok = ok && fwrite(head, 1, sizeof(head), file) == sizeof(head);
 	sum = make_audit_sum(head, sizeof(head), sum);
 	ok = ok && fwrite(header, 1, CACHE_HEADER_SIZE, file) == CACHE_HEADER_SIZE;
@@ -33669,6 +33684,7 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	{
 		struct direct_range const *r = &direct.ranges[k];
 		unsigned long done, padded = (r->size + 0xFFF) & ~0xFFFUL;
+		unsigned long long range_sum = 14695981039346656037ULL;
 
 		if (r->kind == _direct_range_pixel_pack || r->kind == _direct_range_in_place)
 			continue;
@@ -33686,8 +33702,15 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 			}
 			ok = ok && fwrite(buffer, 1, n, file) == n;
 			sum = make_audit_sum(buffer, n, sum);
+			range_sum = level_image_range_sum(buffer, real, range_sum);
 		}
+		q = sums + 8 * (size_t)k;
+		pack_put(&q, range_sum, 8);
 	}
+	/* (each range's sum: a make that takes the image puts the image's range where its own bytes are the same) */
+	ok = ok && fwrite(sums, 8, (size_t)direct.range_count, file) == (size_t)direct.range_count;
+	sum = make_audit_sum(sums, 8UL * (unsigned long)direct.range_count, sum);
+	at = sums_at + 8UL * (unsigned long)direct.range_count;
 	{
 		unsigned long footer[PACK_FOOTER_WORDS] = { LEVEL_IMAGE_MAGIC, tag_bytes, (unsigned long)direct.range_count, own, own_bytes,
 			sum, (unsigned long)(at - data_at), LEVEL_IMAGE_VERSION };
@@ -33717,6 +33740,7 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 			kinds[4][0], kinds[4][1] >> 10, kinds[5][0], kinds[5][1] >> 10, kinds[6][0], kinds[6][1] >> 10);
 	}
 	free(table);
+	free(sums);
 	free(buffer);
 	return ok;
 }
@@ -33741,6 +33765,7 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 #endif
 
 	free(level_image.table);
+	free(level_image.sums);
 	if (level_image.file)
 		fclose(level_image.file);
 	memset(&level_image, 0, sizeof(level_image));
@@ -33778,6 +33803,7 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 		for (k = 16; k < 22; k++)
 			v[k] = (unsigned long)pack_get(&q, 4);
 		v[22] = (unsigned long)pack_get(&q, 8), v[23] = (unsigned long)pack_get(&q, 4), v[24] = (unsigned long)pack_get(&q, 8);
+		v[25] = (unsigned long)pack_get(&q, 8);
 		snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
 		level_image_pack_identity(&pack_size, &pack_sum);
 		if (v[0] != LEVEL_IMAGE_MAGIC || v[1] != LEVEL_IMAGE_VERSION || footer[0] != LEVEL_IMAGE_MAGIC ||
@@ -33844,6 +33870,14 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 			}
 		}
 	}
+	/* (its ranges' sums, if it has them: 0 none) */
+	level_image.sums = v[25] ? malloc((size_t)level_image.range_count * 8 + 1) : NULL;
+	if (level_image.sums && (fseek(level_image.file, (long)v[25], SEEK_SET) ||
+		fread(level_image.sums, 8, (size_t)level_image.range_count, level_image.file) != (size_t)level_image.range_count))
+	{
+		free(level_image.sums);
+		level_image.sums = NULL;
+	}
 	h2_file_unbuffered(level_image.file);
 	platform_log("h3 level: %s: the tag image %s taken: %lu KB of tags, %lu ranges, the BSP %lu KB, %lu records", name, level_image.path,
 		level_image.tag_bytes >> 10, level_image.range_count, level_image.bsp_size >> 10, level_image.record_count);
@@ -33853,10 +33887,12 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 H3_ALIGN static void level_image_close(char const *name, boolean made)
 {
 	if (level_image.on)
-		platform_log("h3 level: %s: from the tag image: %s%s%s", name, level_image.bsp_taken ? "the BSP" : "",
-			level_image.bsp_taken && level_image.light_taken ? ", " : "", level_image.light_taken ? "the light" :
-			level_image.bsp_taken ? "" : "nothing");
+		platform_log("h3 level: %s: from the tag image: %s%s%s; %ld of the make's own puts the image's same bytes (%lu KB), not kept "
+			"or spilled", name, level_image.bsp_taken ? "the BSP" : "", level_image.bsp_taken && level_image.light_taken ? ", " : "",
+			level_image.light_taken ? "the light" : level_image.bsp_taken ? "" : "nothing", level_image.sums_taken,
+			level_image.sums_taken_bytes >> 10);
 	free(level_image.table);
+	free(level_image.sums);
 	free(level_image_made.taken);
 	free(level_image_made.before);
 	free(level_image_made.pack_taken);
@@ -33983,6 +34019,53 @@ H3_ALIGN static boolean level_image_bsp_take(struct bytes *b, unsigned long link
 	platform_log("h3 level: the BSP taken from the tag image (%lu KB at %08lx): its collision, navigation and clusters not made",
 		level_image.bsp_size >> 10, link);
 	return TRUE;
+}
+
+/* a range's bytes' sum (FNV-1a, 64 bits, a 32-bit word at a time; the bytes past the last whole word one at a time) */
+H3_ALIGN static unsigned long long level_image_range_sum(unsigned char const *bytes, unsigned long size, unsigned long long sum)
+{
+	unsigned long i = 0;
+
+	for (; i + 4 <= size; i += 4)
+		sum = (sum ^ ((unsigned long long)bytes[i] | (unsigned long long)bytes[i + 1] << 8 | (unsigned long long)bytes[i + 2] << 16 |
+			(unsigned long long)bytes[i + 3] << 24)) * 1099511628211ULL;
+	for (; i < size; i++)
+		sum = (sum ^ bytes[i]) * 1099511628211ULL;
+	return sum;
+}
+
+/* (a make that takes an image, the stream's put) bytes the make made that the image holds at the same place of the
+virtual file, the same bytes (its range's size and sum): put as the image's range - not copied into kept memory or
+written to the spill; FALSE: put as before. HALO_H3_LEVEL_IMAGE_SAME=0: never */
+H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data, unsigned long size)
+{
+	unsigned long offset = stream_offset(s), k;
+	static int on = -1;
+
+	if (!level_image.on || !level_image.sums || !level_image.table || make_part.active || s->failed)
+		return FALSE;
+	if (on < 0)
+		on = !(getenv("HALO_H3_LEVEL_IMAGE_SAME") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_SAME")));
+	if (!on)
+		return FALSE;
+	for (k = 0; k < level_image.range_count; k++)
+	{
+		unsigned char const *q = level_image.table + LEVEL_IMAGE_RANGE * k, *qs = level_image.sums + 8 * k;
+		unsigned long o = (unsigned long)pack_get(&q, 4), n = (unsigned long)pack_get(&q, 4), kind = (unsigned long)pack_get(&q, 4);
+		unsigned long where = (unsigned long)pack_get(&q, 8);
+
+		if (o != offset)
+			continue;
+		if (n != size || kind != _level_image_own ||
+			pack_get(&qs, 8) != level_image_range_sum(data, size, 14695981039346656037ULL))
+			return FALSE;
+		stream_put_image(s, where, size);
+		level_image.ranges_added++;
+		level_image.sums_taken++;
+		level_image.sums_taken_bytes += size;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /* (a test, HALO_H3_LEVEL_IMAGE_WHOLE=1: after the make's setup) the level as its image has it - the made header, the
