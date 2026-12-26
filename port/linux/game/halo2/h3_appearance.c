@@ -390,6 +390,14 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	}
 	if (player->local_player_index != NONE)
 	{
+		/* (a joiner's own players: as its host has them, once it has told them, so a piece the host put back is base
+		on this machine too; till then its own look, checked by its own proofs) */
+		if (game_connection() == _game_connection_network_client &&
+			(known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index)) != NULL)
+		{
+			*appearance = *known;
+			return TRUE;
+		}
 		h3_appearance_local(player->local_player_index, appearance);
 		return TRUE;
 	}
