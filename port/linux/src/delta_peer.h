@@ -1613,6 +1613,13 @@ it is no grant of that player's, on Delta, by the home network's keys */
 int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
 int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
 	const unsigned char *issuer_data);
+/* armor unlocks (port/linux/src/armor_unlock_rules.h): whether a player
+proves staff, an account mark on a certificate of the home network checked
+against its root keys (own: this machine's local_player, from its own
+certificate, offline too; else the machine's player by its checked card,
+bound to the host in an internet game, unbound counting on system link).
+1 staff, 0 not */
+int delta_peer_game_player_staff(int machine_index, int local_player, int own);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time
