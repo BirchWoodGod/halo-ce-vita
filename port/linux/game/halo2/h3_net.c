@@ -1254,7 +1254,7 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		if (!network_player_is_valid(player))
 			continue;
 		memset(row, 0, sizeof(*row));
-		for (c = 0; c < 12 && player->name[c]; c++)
+		for (c = 0; c < (long)NUMBEROF(player->name) && player->name[c]; c++)
 			row->name[c] = player->name[c];
 		row->name[c] = 0;
 		row->team = game->variant.universal_variant.teams ? player->team_index : (char)NONE;
