@@ -7961,11 +7961,15 @@ static boolean accept(void)
 			screen_open(_h3m_screen_searching, 0);
 			break;
 		}
-		/* (it can't search: the Guide where that is fixed - internet play's setting, PARTY) */
+		/* (it can't search: no playlist for these files, XBOX LIVE GAMES - the server list -; else the Guide where
+		that is fixed - internet play's setting, PARTY) */
 		if (view.state != _h3_match_ready)
 		{
 			platform_log("h3 menu: matchmaking: can't search: %s", view.status);
-			accepted = h3_match_help() != 0;
+			if (h3_match_server_list())
+				h3o_live_list_open();
+			else
+				accepted = h3_match_help() != 0;
 			break;
 		}
 		if (focus == 2)

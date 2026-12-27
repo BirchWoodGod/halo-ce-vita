@@ -1510,10 +1510,16 @@ static void basic_accept(void)
 				note("Your party leader stops the search.");
 			break;
 		}
-		/* (it can't search: the Guide where that is fixed - internet play's setting, PARTY) */
+		/* (it can't search: no playlist for these files, ONLINE GAMES - the server list -; else the Guide where that
+		is fixed - internet play's setting, PARTY) */
 		if (view.state != _h3_match_ready)
 		{
-			if (!h3_match_help())
+			if (h3_match_server_list())
+			{
+				basic.online_at = 0;
+				screen_open(_basic_screen_online);
+			}
+			else if (!h3_match_help())
 				note(view.status);
 			break;
 		}
@@ -2729,7 +2735,9 @@ int h3_menu_basic_draw(void const *bounds)
 		row_draw(x, y, 300.0f, focus == _basic_match_network, TRUE, "NETWORK", value);
 		snprintf(value, sizeof(value), "%s", view.chosen != NONE && view.state >= _h3_match_member ? view.playlist : "NOT AVAILABLE");
 		row_draw(x, y + 22.0f, 300.0f, focus == _basic_match_playlist, view.state == _h3_match_ready, "PLAYLIST", value);
-		row_draw(x, y + 44.0f, 300.0f, focus == _basic_match_start, view.state == _h3_match_ready || (on && view.can_cancel),
+		/* (no playlist for these files: START MATCHMAKING opens ONLINE GAMES, so it's offered) */
+		row_draw(x, y + 44.0f, 300.0f, focus == _basic_match_start,
+			view.state == _h3_match_ready || view.state == _h3_match_no_playlists || (on && view.can_cancel),
 			on ? "STOP SEARCHING" : "START MATCHMAKING", on && view.time[0] ? view.time : NULL);
 		wrapped_width_draw(x + 8.0f, y + 78.0f, 300.0f, 2, 10.0f, BASIC_DIM, view.playlist_line);
 		wrapped_width_draw(x + 8.0f, y + 112.0f, 300.0f, 3, 11.0f, view.state >= _h3_match_ready ? BASIC_WHITE : BASIC_DIM, view.status);

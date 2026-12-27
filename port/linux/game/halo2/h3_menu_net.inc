@@ -898,7 +898,8 @@ static boolean h3o_match_offered(short row)
 	if (row < 2)
 		return TRUE;
 	h3_match_view(&view);
-	return view.state == _h3_match_ready || h3o_match_searching(view.state);
+	/* (no playlist for these files: START MATCHMAKING opens the server list) */
+	return view.state == _h3_match_ready || h3o_match_searching(view.state) || (row == 3 && view.state == _h3_match_no_playlists);
 }
 
 static boolean h3o_playlist_offered(short row)
