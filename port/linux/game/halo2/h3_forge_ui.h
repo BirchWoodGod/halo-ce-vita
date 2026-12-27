@@ -152,10 +152,5 @@ colour and button glyphs: U+E100 A ...), centred along the bottom of the
 view, in place of the port's bar; FALSE when not drawn */
 boolean h3_forge_ui_hints_draw(
 	wchar_t const *line);
-/* Halo 3's Forge HUD (the monitor's: its prompts, the budget) drawn; FALSE
-when not (the port's lines then) */
-boolean h3_forge_ui_hud_draw(
-	char const *budget,
-	char const *held);
 
 #endif

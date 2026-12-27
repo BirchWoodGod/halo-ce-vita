@@ -63,7 +63,6 @@ boolean h3_forge_ui_available(void) { return FALSE; }
 boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; return FALSE; }
 short h3_forge_ui_category_count(void) { return 0; }
 boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size) { (void)index; (void)name; (void)name_size; (void)header; (void)header_size; return FALSE; }
-boolean h3_forge_ui_hud_draw(char const *budget, char const *held) { (void)budget; (void)held; return FALSE; }
 boolean h3_forge_ui_hints_draw(wchar_t const *line) { (void)line; return FALSE; }
 boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; return FALSE; }
 boolean h3_forge_ui_property(short index, char *name, int name_size, char *text, int text_size, char *help, int help_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; (void)help; (void)help_size; return FALSE; }
@@ -1322,7 +1321,6 @@ static void h3fu_load(void)
 	struct h3_cache *cache;
 	struct h3fu_raw raw;
 	char why[H3_CACHE_WHY_SIZE], name[64];
-	char const *slash;
 	short s;
 
 	if (h3fu.tried && h3fu.scenario_index == global_scenario_index && h3fu.generation == halo_map_generation)
@@ -1334,7 +1332,6 @@ static void h3fu_load(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	/* (the map's file: h3\<map>, its last part) */
-	slash = strrchr(scenario, '\\');
 	snprintf(name, sizeof(name), "%s", scenario + 3);
 	why[0] = 0;
 	cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
@@ -1343,7 +1340,6 @@ static void h3fu_load(void)
 		platform_log("h3 forge ui: %s: %s: the port's Forge menu", name, why);
 		return;
 	}
-	(void)slash;
 	raw.cache = cache;
 	raw.owned = FALSE;
 	h3fs_load();
@@ -2059,7 +2055,6 @@ boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view)
 	h3fu_left = 0.5f * (width - h3fu_scale * (float)H3FU_FRAME_WIDTH);
 	h3fu_top = 0.5f * (height - h3fu_scale * (float)H3FU_FRAME_HEIGHT);
 	screen_draw(view->screen, view);
-	(void)rectangle_draw;
 	return TRUE;
 }
 
@@ -2436,13 +2431,6 @@ boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, ch
 		text_draw(legend, screen->legend.bounds, argb, screen->legend.flags, screen->legend.font);
 	}
 	return TRUE;
-}
-
-boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
-{
-	(void)budget;
-	(void)held;
-	return FALSE;
 }
 
 #include "h3_pause_ui.inc"
