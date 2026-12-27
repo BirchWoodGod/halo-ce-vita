@@ -704,18 +704,13 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 	{
 		/* (Halo 3's: 10 points, respawn 5 s, a suicide 10 s more; its juggernaut runs at everyone's speed - this
 		engine's is slowed to three quarters) */
-		build_game_variant_juggernaut(variant);
-		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
-		if (h3gt_traits_on())
-			variant->game_engine_variant.oddball.speed_with_ball = H3GT_ODDBALL_SPEED_NORMAL;
+		h3gt_build_juggernaut(variant);
 	}
 	else if (!strcmp(name, "territories") && halo3_mode_active())
 	{
 		/* (Halo 3's: every territory of the map, 30 s to take one, respawn 10 s, a suicide 10 s more; the score is this
 		engine's - a second for each territory held each second, to 5 minutes) */
-		build_game_variant_territories(variant);
-		territories_variant_set(variant, MAXIMUM_TERRITORIES, 30, 30);
-		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
+		h3gt_build_territories(variant);
 	}
 	else
 	{
@@ -734,8 +729,6 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 /* (h3_net.c, the lobby's game) the name of a game type played on another's game engine; NULL: the engine's own */
 char const *h3_gametypes_variant_name(struct game_variant const *variant)
 {
-	boolean territories_variant(struct game_variant const *variant);
-	boolean assault_variant(struct game_variant const *variant);
 	enum
 	{
 		/* (this engine's Juggernaut: Oddball with its third ball type, game_engine_oddball.c) */
