@@ -641,6 +641,40 @@ char const *h3_gametypes_variant_name(struct game_variant const *variant)
 	return NULL;
 }
 
+/* (h3_online.c, presence) the game type now played, as Halo 3's rich presence named its game engines: slayer, ctf,
+oddball, koth, juggernaut, infection, vip, territories, assault; "" none */
+char const *h3_gametypes_presence_key(void)
+{
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	/* (this engine's Juggernaut: Oddball with its third ball type, as h3_gametypes_variant_name) */
+	enum { BALL_TYPE_JUGGERNAUT = 2 };
+
+	if (!variant)
+		return "";
+	if (territories_variant(variant))
+		return "territories";
+	if (assault_variant(variant))
+		return "assault";
+	switch (h3gt_kind_of(variant))
+	{
+	case _h3gt_infection: return "infection";
+	case _h3gt_vip: return "vip";
+	}
+	if (variant->game_engine_index == game_engine_oddball &&
+		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT)
+	{
+		return "juggernaut";
+	}
+	switch (variant->game_engine_index)
+	{
+	case game_engine_ctf: return "ctf";
+	case game_engine_slayer: return "slayer";
+	case game_engine_oddball: return "oddball";
+	case game_engine_king: return "koth";
+	}
+	return "";
+}
+
 /* ---------- the players */
 
 static boolean h3gt_host(void)
