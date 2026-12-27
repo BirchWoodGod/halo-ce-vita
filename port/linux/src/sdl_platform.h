@@ -53,6 +53,11 @@ void halo_input_shown_name(const char *binding, char *shown, size_t size);
 
 /* whether a menu is up (halo_ui_pointer_update, every frame) */
 void platform_menus_set_active(BOOL active);
+#ifdef HALO_STEAM_DECK
+/* the menus' own update, each frame: whether they are up (the Steam Deck
+build's menu frame cap, tuning.menu_fps) */
+void platform_menus_drawn(BOOL active);
+#endif
 /* rebinding a control (Settings > Controls Setup): from now the next key,
 mouse button or wheel turn is taken, and none reaches the game or the
 menus; nor does the keyboard after, until every key and button is up */

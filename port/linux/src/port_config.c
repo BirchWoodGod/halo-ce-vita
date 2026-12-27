@@ -156,6 +156,14 @@ struct config_setting
 	const char *comment;
 };
 
+/* the Steam Deck build (configure.py --steam-deck) draws the Deck's own
+1280x800, docked too: gamescope scales it to the TV */
+#ifdef HALO_STEAM_DECK
+#define DEFAULT_RESOLUTION "\"1280x800\""
+#else
+#define DEFAULT_RESOLUTION "\"native\""
+#endif
+
 /* macOS starts in a window, as its games do */
 #ifdef __APPLE__
 #define DEFAULT_FULLSCREEN "false"
@@ -465,9 +473,13 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_old,
 		"Used when display.mode is empty. true starts borderless.\n"
 		"false starts in a window. F11 switches." },
-	{ "display.resolution", _config_string, "\"native\"", "HALO_RESOLUTION", _environment_value, _platform_desktop,
+	{ "display.resolution", _config_string, DEFAULT_RESOLUTION, "HALO_RESOLUTION", _environment_value, _platform_desktop,
 		"The resolution in fullscreen and borderless. \"native\" uses the\n"
-		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480." },
+		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480."
+#ifdef HALO_STEAM_DECK
+		"\nThe Steam Deck build draws 1280x800, the Deck's screen, on a TV too."
+#endif
+		},
 	{ "display.refresh_rate", _config_real, "0.0", "HALO_REFRESH_RATE", _environment_value, _platform_desktop,
 		"Fullscreen's refresh rate in Hz (the nearest the display has at the\n"
 		"resolution). 0 keeps the display's own. Windows and X11 only: Wayland,\n"
@@ -1264,6 +1276,19 @@ static const struct config_setting config_settings[] =
 		"instead of waiting for the next. OpenGL and Vulkan on Windows, Linux\n"
 		"and Android, and the original Xbox. Direct3D 11 waits, as the log\n"
 		"says. Takes effect at the next start." },
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's: its battery, sdl_platform.c's frame_wait and
+	menus_frame_interval_ns) */
+	{ "tuning.menu_fps", _config_integer, "30", "HALO_MENU_FPS", _environment_value, _platform_desktop,
+		"The most frames a second in the menus, the pause menu and the\n"
+		"loading screens, to save the battery. 0 draws them at the game's\n"
+		"frame rate. Changes at once." },
+	{ "tuning.frame_wait", _config_string, "\"sleep\"", "HALO_FRAME_WAIT", _environment_value, _platform_desktop,
+		"How the game waits for its next frame under a frame rate limit.\n"
+		"\"sleep\" sleeps the whole wait, which saves the battery. \"precise\"\n"
+		"sleeps a millisecond at a time and spins the end, as other builds do.\n"
+		"Changes at once." },
+#endif
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
@@ -6314,6 +6339,9 @@ static const struct
 	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
+#ifdef HALO_STEAM_DECK
+	{ "tuning.frame_wait", { "sleep", "precise", NULL }, "\"sleep\"" },
+#endif
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },
 	{ "audio.spatial", { "headphones", "reverb", "auto", "off", "hrtf", NULL }, DEFAULT_AUDIO_SPATIAL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },

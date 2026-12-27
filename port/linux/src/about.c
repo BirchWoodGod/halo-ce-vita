@@ -17,6 +17,9 @@ where the Guide is (HALO_GUIDE). The consoles have no Guide yet
 
 #include "about.h"
 #include "build_identity.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "ui_overlay.h"
 
 #include <stdio.h>
@@ -233,8 +236,16 @@ void about_version(char *text, int size)
 
 void about_platform(char *text, int size)
 {
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build, and the Deck it runs on: steam_deck_model.h) */
+	const char *deck = steam_deck_model_name(steam_deck_model());
+
+	snprintf(text, (size_t)size, "%s %s, %d-bit, the Steam Deck build%s%s", build_identity_platform(),
+		build_identity_architecture(), (int)sizeof(void *) * 8, deck ? ", on a " : "", deck ? deck : "");
+#else
 	snprintf(text, (size_t)size, "%s %s, %d-bit", build_identity_platform(), build_identity_architecture(),
 		(int)sizeof(void *) * 8);
+#endif
 }
 
 static void version_text(char *text, int size)
