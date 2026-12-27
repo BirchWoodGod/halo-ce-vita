@@ -16,7 +16,7 @@ in plain lines - "send 1/3 halo3/guardian: guardian.h3level: patch 98 KB of 110 
 data folder (ux0:/data/warthog-vita-dev/). The exit status: 0 every level sent, 1 some failed, 2 a bad command line.
 */
 
-#include "cseries.h"
+/* (not cseries.h: its debug allocator is not the one made_delta.c's memory comes from) */
 #include "h3_vita_maps.h"
 #include "made_delta.h"
 
