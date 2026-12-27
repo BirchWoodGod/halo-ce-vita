@@ -15,6 +15,10 @@ lists each with the original's index):
   that round, else the player with the most, none on a tie. A game of one
   round counts its end. in_round_score: the points of the last round.
 - ctf_flag_carrier_kills: a kill of a player holding a flag.
+- Oddball: oddball_ball_carrier_kills, a kill of the ball's carrier;
+  oddball_kills_as_carrier, a kill made carrying it (the engine counts
+  these only where the ball passes by killing). Juggernaut:
+  juggernaut_total_control_time, the seconds as the juggernaut.
 - King: the kills of a player on the hill and from it (the original keeps
   them in its slots named for the hill's times; here they have Halo 2's
   names, king_kills_on_hill and king_kills_from_hill), and
@@ -33,6 +37,8 @@ lists each with the original's index):
 - the medal slots: Halo 3 counts a medal under the number of its event in
   the level's flavor event list; h3_medals.c tells each flavor event it
   raises, counted here for its cause player under that number.
+  h3_medals.c tells a kill of or by a ball's or bomb's carrier as the flag's;
+  those slots are Oddball's and Assault's own here.
 - the damage reporting type: the byte each weapon and projectile tag of the
   level's map keeps it in, by the tag's last name.
 
@@ -101,7 +107,12 @@ enum
 	H3R_DAMAGE_REPORTING_TYPES = 61,
 	H3R_TYPES = 512,
 	H3R_TYPE_NAME = 64,
-		/* the Slayer variants' kinds (h3_gametypes.c's) */
+		/* the medal slots told for another game type's carrier */
+	H3R_SLOT_ASSAULT_PLAYER_KILL_CARRIER = 47,
+	H3R_SLOT_ODDBALL_CARRIER_KILL_PLAYER = 50,
+	H3R_SLOT_FLAG_PLAYER_KILL_CARRIER = 52,
+	H3R_SLOT_FLAG_CARRIER_KILL_PLAYER = 53,
+	/* the Slayer variants' kinds (h3_gametypes.c's) */
 	H3R_KIND_INFECTION = 1,
 	H3R_KIND_VIP = 2,
 };
@@ -124,6 +135,9 @@ static struct
 	{ "rounds_won", FALSE, _h3_results_game_none },
 	{ "in_round_score", FALSE, _h3_results_game_none },
 	{ "ctf_flag_carrier_kills", FALSE, _h3_results_game_ctf },
+	{ "oddball_kills_as_carrier", FALSE, _h3_results_game_oddball },
+	{ "oddball_ball_carrier_kills", FALSE, _h3_results_game_oddball },
+	{ "juggernaut_total_control_time", TRUE, _h3_results_game_juggernaut },
 	{ "king_total_control_time", TRUE, _h3_results_game_king },
 	{ "king_kills_on_hill", FALSE, _h3_results_game_king },
 	{ "king_kills_from_hill", FALSE, _h3_results_game_king },
@@ -403,6 +417,25 @@ void h3_results_medal_slot_add(long player_index, long slot)
 {
 	long row;
 
+	/* (h3_medals.c tells a kill of or by any carrier of a weapon that is a flag as the flag's: Oddball's ball and
+	Assault's bomb are such weapons. Halo 3 counts the ball carrier's kill as Oddball's own medal, the bomb
+	carrier's death as Assault's, and the rest as no medal) */
+	switch (h3_results_game_type())
+	{
+	case _h3_results_game_oddball:
+	case _h3_results_game_juggernaut:
+		if (slot == H3R_SLOT_FLAG_PLAYER_KILL_CARRIER)
+			return;
+		if (slot == H3R_SLOT_FLAG_CARRIER_KILL_PLAYER)
+			slot = H3R_SLOT_ODDBALL_CARRIER_KILL_PLAYER;
+		break;
+	case _h3_results_game_assault:
+		if (slot == H3R_SLOT_FLAG_CARRIER_KILL_PLAYER)
+			return;
+		if (slot == H3R_SLOT_FLAG_PLAYER_KILL_CARRIER)
+			slot = H3R_SLOT_ASSAULT_PLAYER_KILL_CARRIER;
+		break;
+	}
 	if (!VALID_INDEX(slot, H3_RESULTS_MEDAL_SLOTS) || !h3r_medal_slots[slot][0])
 		return;
 	row = h3r_row(player_index, TRUE);
@@ -430,6 +463,12 @@ void h3_results_player_killed(long killing_player_index, long dead_player_index,
 	case _h3_results_game_ctf:
 		if (h3r_unit_carries_flag(dead->unit_index))
 			h3_results_add(killing_player_index, _h3_results_ctf_flag_carrier_kills, 1);
+		break;
+	case _h3_results_game_oddball:
+		if (player_has_ball(dead_player_index))
+			h3_results_add(killing_player_index, _h3_results_oddball_ball_carrier_kills, 1);
+		else if (player_has_ball(killing_player_index))
+			h3_results_add(killing_player_index, _h3_results_oddball_kills_as_carrier, 1);
 		break;
 	case _h3_results_game_king:
 		if (game_engine_king_player_on_hill(dead_player_index))
@@ -535,6 +574,10 @@ void h3_results_update(long elapsed)
 						h3r.counts[row][_h3_results_vip_guard_time] += elapsed;
 				}
 			}
+			break;
+		case _h3_results_game_juggernaut:
+			if (player_has_ball(player_index))
+				h3r.counts[row][_h3_results_juggernaut_total_control_time] += elapsed;
 			break;
 		case _h3_results_game_territories:
 			if (h2_territories_player_in(player_index) != NONE)

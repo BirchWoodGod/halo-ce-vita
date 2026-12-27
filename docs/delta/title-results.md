@@ -259,14 +259,16 @@ belongs to. Times are whole seconds.
 | `ctf_flag_scores`, `ctf_flag_grabs`, `ctf_flag_returns` | (15, 16, 18) | CTF's statistics |
 | `ctf_flag_carrier_kills` | (17) | a kill of a player holding a flag |
 | `assault_bomb_arms`, `assault_bomb_grabs`, `assault_bomb_detonations` | (19, 20, 22) | Assault's bomb planted, picked up, gone off |
-| `oddball_time_with_ball`, `oddball_kills_as_carrier`, `oddball_ball_carrier_kills` | (23, 25, 26) | Oddball's statistics |
+| `oddball_time_with_ball` | (23) | Oddball's statistic |
+| `oddball_kills_as_carrier`, `oddball_ball_carrier_kills` | (25, 26) | a kill made carrying the ball; a kill of its carrier |
 | `king_time_on_hill` | (29) | the seconds on the hill; the original keeps them in its slot 29, "king-unused" |
 | `king_total_control_time` | (30) | the seconds on a hill no other side is on; the original keeps them in its slot 30 |
 | `king_kills_on_hill`, `king_kills_from_hill` | (28, 27) | as Halo 2's: the original's slots 28 and 27 hold these kills, not times |
 | `vip_takedowns`, `vip_kills_as_vip` | (34, 35) | a kill of the other team's VIP; any kill made as the VIP |
 | `vip_guard_time`, `vip_time_as_vip` | (36, 37) | the seconds near a teammate's living VIP (a stand-in radius of 5 world units: the variant's influence radius is not read); the seconds alive as the VIP |
 | `vip_lives_as_vip` | (38) | a body spawned as the VIP |
-| `juggernaut_kills`, `juggernaut_kills_as_juggernaut`, `juggernaut_total_control_time` | (39-41) | as Halo 2's |
+| `juggernaut_kills`, `juggernaut_kills_as_juggernaut` | (39, 40) | as Halo 2's |
+| `juggernaut_total_control_time` | (41) | the seconds as the juggernaut |
 | `territories_owned` | (44) | the territories the player's side holds at the end (the original keeps it for teams only) |
 | `territories_captures`, `territories_ousts`, `territories_time_in_territory` | (45-47) | a territory taken; a kill of a player inside a territory the killer's side holds; the seconds inside a territory |
 | `infection_zombie_kills`, `infection_infections`, `infection_time_as_human` | (48-50) | a human's kill of a zombie; a zombie's kill of a human; the seconds a human while a round's sides are set |
@@ -276,7 +278,8 @@ These are not sent:
 - **Never written by the original:** `games_tied` (3; the Halo 2 key is
   still sent), and the unused slots (24, 31-33, 42-43).
 - **Not in this engine's Assault:** `assault_bomb_disarms` (21): it has no
-  disarming. On Halo 3's Assault the CTF keys are not sent.
+  disarming. On Halo 3's Assault the CTF keys are not sent, and on Halo 3's
+  Territories King's `king_time_on_hill` is not.
 
 #### Halo 3's medal slots
 
@@ -287,7 +290,11 @@ its `medeal-`): `extermination`, `perfection`, `multiple_kill_2` ...
 `infection_survive`. The original counts a medal under its time message's
 number (`game/game_engine_util.cpp` `game_engine_handle_time_messages`),
 which is the number of the flavor event in the map's event lists; each
-flavor event `h3_medals.c` raises is counted under it. Only slots above 0
+flavor event `h3_medals.c` raises is counted under it. A kill made by the
+ball's carrier counts as Oddball's medal (`oddball_carrier_kill_player`),
+and a kill of the bomb's carrier as Assault's (`assault_player_kill_carrier`),
+not as the flag's; a kill of the ball's carrier and one made by the bomb's
+carrier count no medal, as in the original. Only slots above 0
 are sent, and the member is left out when none is.
 
 #### Halo 3's damage reporting types

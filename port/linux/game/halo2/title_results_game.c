@@ -82,6 +82,8 @@ enum
 	HOLDER_TICKS = TICKS_PER_SECOND,
 	/* a ball or hill whose time stopped moving this long is let go */
 	HOLD_TICKS = TICKS_PER_SECOND + 5,
+	/* the seconds into the postgame a Halo 3 game's team scores are looked at again */
+	SCORES_CHECK_SECONDS = 3,
 };
 
 /* ---------- globals */
@@ -648,14 +650,26 @@ static void finish(void)
 		/* (the engine counts its times in ticks; the original's are seconds,
 		as seconds_alive, game_results_record_and_updates.cpp's table) */
 		case game_engine_oddball:
-			statistic(entry, juggernaut ? "juggernaut_total_control_time" : "oddball_time_with_ball",
-				statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball / TICKS_PER_SECOND);
+			/* (Halo 3's Oddball: its carriers' kills; its Juggernaut: the time as
+			the juggernaut, which the engine does not count: below) */
+			if (h3_type == _h3_results_game_oddball)
+			{
+				statistic(entry, "oddball_time_with_ball",
+					statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball / TICKS_PER_SECOND);
+				break;
+			}
+			if (h3_type != _h3_results_game_juggernaut)
+				statistic(entry, juggernaut ? "juggernaut_total_control_time" : "oddball_time_with_ball",
+					statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball / TICKS_PER_SECOND);
 			statistic(entry, juggernaut ? "juggernaut_kills" : "oddball_ball_carrier_kills",
 				statistics->multiplayer_statistics.oddball_statistics.ball_carrier_kills);
 			statistic(entry, juggernaut ? "juggernaut_kills_as_juggernaut" :
 				"oddball_kills_as_carrier", statistics->multiplayer_statistics.oddball_statistics.kills_as_ball_carrier);
 			break;
 		case game_engine_king:
+			/* (Halo 3's Territories: its own, below) */
+			if (h3_type == _h3_results_game_territories)
+				break;
 			statistic(entry, "king_time_on_hill",
 				statistics->multiplayer_statistics.king_statistics.time_on_hill / TICKS_PER_SECOND);
 			break;
@@ -1055,6 +1069,8 @@ void title_results_update(void)
 	boolean hosting = game_connection() == _game_connection_network_server;
 	long tick, elapsed;
 
+	if (results.scores_check_time && !results.recording)
+		scores_check(hosting && game_engine_running());
 	if (!hosting || !game_engine_running() || !titles_report_key(title_current()))
 	{
 		if (results.recording)
