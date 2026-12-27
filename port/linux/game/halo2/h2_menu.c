@@ -5188,6 +5188,25 @@ static void h2_menu_sound(short which)
 		scripted_sound_new(tag, NONE, 1.0f);
 }
 
+/* (ui_widget.c's ui_play_audio_feedback_sound) a screen of this engine's -
+the server list, a profile prompt, the Guide's - played over a Halo 2
+level: its cursor, forward, back and error are Halo 2's own list sounds,
+as Halo 2 plays its user interface globals' sounds for every screen of its
+own (ui_play_sound: move focus, choose, go back, error), never Halo 1's;
+none where the level does not carry them (TRUE: nothing else to play) */
+boolean h2_menu_feedback_sound(short audio_feedback)
+{
+	static short const which[] = { NONE, _h2_menu_sound_cursor, _h2_menu_sound_forward, _h2_menu_sound_back, _h2_menu_sound_error };
+	boolean halo2_mode_active(void);
+	boolean halo3_mode_active(void);
+
+	if (!halo2_mode_active() || halo3_mode_active())
+		return FALSE;
+	if (audio_feedback > 0 && audio_feedback < (short)NUMBEROF(which))
+		h2_menu_sound(which[audio_feedback]);
+	return TRUE;
+}
+
 boolean sound_try_and_get(long sound_index);
 
 /* whether a sound scripted_sound_new played is playing still (its impulse
