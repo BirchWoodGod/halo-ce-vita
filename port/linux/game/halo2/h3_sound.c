@@ -155,6 +155,19 @@ static struct
 	{ NULL, NULL }
 };
 
+/* the stand-ins' loops a projectile carries in flight (the engine's looping
+sounds, given Halo 3's samples also when Halo 3's sound plays natively): the
+rocket's (Halo 3's rocket_proj lsnd's loop) */
+static struct
+{
+	char const *stand_in;
+	char const *h3;
+} const h3_projectile_loop_rows[] =
+{
+	{ "sound\\sfx\\weapons\\rocket launcher\\rl_projectile", "weapons\\rocket_launcher\\rocket_proj\\projectile\\loop" },
+	{ NULL, NULL }
+};
+
 /* the main menu level's: the front end's cursor, accept and back (h3_menu.c plays the stand-ins) */
 static struct
 {
@@ -411,7 +424,13 @@ void h3_sounds_map_loaded(char const *map_name)
 			row_apply(stand_in, h3_sound_rows[row].h3);
 			sounds += h3_sound.count > before;
 		}
-		platform_log("h3 sound: %s: %ld engine loops and their parts given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
+		for (row = 0; h3_projectile_loop_rows[row].stand_in; row++)
+		{
+			before = h3_sound.count;
+			row_apply(h3_projectile_loop_rows[row].stand_in, h3_projectile_loop_rows[row].h3);
+			sounds += h3_sound.count > before;
+		}
+		platform_log("h3 sound: %s: %ld engine and projectile loops and their parts given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
 		h3_sound1_level_loaded(h3_sound.cache, map_name);
 		return;
 	}
