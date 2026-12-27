@@ -479,7 +479,9 @@ static void settings_render(
 				continue;
 			menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
 			if (lit)
-				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + 32.0f);
+				/* (on to the row's end, under the panel's edge: the row's
+				picture is drawn over the panel's plasma there) */
+				menu_screens_tab_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
 			/* (its widget's text, white with the focus) */
 			if (!pc_menu_widget_look(rows[row].widget, &look) ||
 				!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
