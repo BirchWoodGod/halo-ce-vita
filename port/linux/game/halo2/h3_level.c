@@ -23834,7 +23834,7 @@ out at beside the original). A cloud of one map has them in its map (sky_haze_wr
 nebula and the backdrop it lies over, Valhalla's wisps - were drawn as their maps alone, as bright as the frame goes:
 their vertices' mean colour goes with their draws (h3_sky_layer.h). A material that lights itself keeps its own.
 HALO_H3_SKY_LAYER_LIGHT: the factor; 0: their maps alone, as before.
-A mesh with no vertex colours (its flag bit 0 clear: Snowbound's aurora, Lockout's ice and cirrus) Halo 3 draws by the
+A mesh with no vertex colours (its flag bit 0 clear: Snowbound's aurora, Guardian's fog plane, Chill's distant snow) Halo 3 draws by the
 light probe of the sky's own render model (render_model 0xF4: 9 spherical harmonics coefficients each of red, green,
 blue - the sky object's lighting whatever cluster it is seen from): drawn as its maps alone it was as bright as the
 frame goes, Snowbound's night aurora a glare. Here by the probe's light at each vertex's normal (its constant and
@@ -23857,7 +23857,7 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 			short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
 			struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
 			struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
-			float halogram[3], light[3] = { 0.0f, 0.0f, 0.0f }, diffuse[1];
+			float halogram[3], light[3] = { 0.0f, 0.0f, 0.0f }, diffuse;
 			static float const zero[3] = { 0.0f, 0.0f, 0.0f };
 			long t;
 			int k;
@@ -23887,14 +23887,14 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 				for (k = 0; k < 3; k++)
 					light[k] += s->packed ? fmaxf(at[k], 0.0f) : 0.2820948f * probe[0][k];
 			}
-			diffuse[0] = material_diffuse_coefficient(build, sh->h3_tag);
+			diffuse = material_diffuse_coefficient(build, sh->h3_tag);
 			for (k = 0; k < 3; k++)
-				sh->sky_light_sum[k] += light[k] * diffuse[0];
+				sh->sky_light_sum[k] += light[k] * diffuse;
 			sh->sky_light_sum[3] += (float)s->parts[p].count;
 			sh->sky_light_probe = TRUE;
 			if (getenv("HALO_H3_SKY_DEBUG"))
 				platform_log("h3 sky light: %s: no vertex colours: the sky's light probe at its normals, %.3f %.3f %.3f (diffuse coefficient %.2f)", sh->path,
-					light[0] / s->parts[p].count, light[1] / s->parts[p].count, light[2] / s->parts[p].count, diffuse[0]);
+					light[0] / s->parts[p].count, light[1] / s->parts[p].count, light[2] / s->parts[p].count, diffuse);
 			if (!sh->sky_light_index && build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
 				sh->sky_light_index = ++build->sky_light_count;
 		}
