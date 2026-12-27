@@ -724,6 +724,7 @@ static struct
 	long refused_next, switches_refused, switches_back, last_switch_clock, last_switch_from, put_back, lifted;
 	real_point3d inside;            /* (where the player last stood on a floor inside a cluster of the BSP in) */
 	boolean inside_valid;
+	long inside_bsp;                /* (the structure BSP in when it was) */
 	/* a seam sealer held shut after a refused switch through it while the player stays near: its
 	breakable index (0 none), where, in which BSP */
 	short held_seam;
@@ -8305,8 +8306,12 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 	}
 	/* (the player outside both BSPs' clusters - 010's grunt camp: he walked through BSP 3's opened seam
 	sealer at -48.6 57.8 into a place no BSP holds, cluster -1 in BSP 3 and in BSP 4, no floor in either (on 010) -:
-	switched back and put back where he last stood inside the level, as the sealer, a wall there, would have held him) */
-	if (check && !floor_after && installed != NONE && h3s.inside_valid)
+	switched back and put back where he last stood inside the level, as the sealer, a wall there, would have held him.
+	Only when the BSP switched back to has no floor under him either, and only to a place he stood in that BSP: on
+	Floodgate's BSP 4/5 door (door_sm_ab07) he stood on the door's floor - an object of BSP 4's part, no cluster -,
+	BSP 5 had none, and he was put back where he had last stood in BSP 0, with BSP 4 in: no floor there, he fell 40
+	units and died, on both file sets. With BSP 4's floor under him he is switched back where he stands, below) */
+	if (check && !floor_after && !floor_before && installed != NONE && h3s.inside_valid && h3s.inside_bsp == installed)
 	{
 		struct location location;
 		real_point3d from = *point;
@@ -8549,7 +8554,7 @@ static void segment_check(real_point3d const *point)
 		from.z += 0.5f;
 		scenario_location_from_point(&location, &from);
 		if (location.cluster_index != NONE && floor_probe(point, 1.0f, TRUE, FALSE, &hit))
-			h3s.inside = *point, h3s.inside.z += 0.1f, h3s.inside_valid = TRUE;
+			h3s.inside = *point, h3s.inside.z += 0.1f, h3s.inside_valid = TRUE, h3s.inside_bsp = h3_level_parts_installed();
 	}
 	/* (a zone set's trigger volume entered - not stood in -: that set) */
 	for (k = 0; k < h3s.zone_set_volume_count; k++)
