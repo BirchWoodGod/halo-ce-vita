@@ -978,7 +978,7 @@ void (structure_culling_load_settings)(void)
 	{
 		enabled_tests = structure_culling_tests;
 	}
-	structure_culling_tests = config_boolean("debug.structure_culling") ? enabled_tests : 0;
+	structure_culling_tests = STRUCTURE_CULLING_TESTS(config_boolean("debug.structure_culling") ? enabled_tests : 0, enabled_tests);
 }
 
 boolean (structure_culling_traverse)(struct structure_bsp *structure)
@@ -1318,3 +1318,18 @@ void (structure_culling_structure_bsp_loaded)(void)
 		structure_culling.split_count, structure_culling.surface_count, structure_culling.bytes,
 		structure_culling.build_milliseconds, structure_culling.disagree_count, structure_culling.triangle_count);
 }
+
+#if defined(HALO_VITA) && defined(HALO_HALO2)
+/* (structure_culling_load_settings, structure_culling.h's STRUCTURE_CULLING_TESTS) the tests a level takes on the Vita's
+Halo 2/3 build. The Vita keeps the culling off for its Halo CE levels - their processor time is what holds the frame
+rate - but a Halo 3 level's clusters are many times larger: without it a view at Guardian walked 32767 surfaces, the most
+a frame draws, and what came after them in the clusters' order was not drawn (a wall and its lights); with it the same
+view takes 11300. On for a Halo 3 level. HALO_H3_STRUCTURE_CULLING=0: the build's setting there too */
+long structure_culling_h3_tests(long tests, long enabled)
+{
+	boolean h3_level_direct_loaded(void);
+	const char *setting = getenv("HALO_H3_STRUCTURE_CULLING");
+
+	return h3_level_direct_loaded() && !(setting && *setting && !atoi(setting)) ? enabled : tests;
+}
+#endif
