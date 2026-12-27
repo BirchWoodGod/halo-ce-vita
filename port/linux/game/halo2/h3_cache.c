@@ -1561,19 +1561,25 @@ requests made whole. Only for requests with no done call (a done call is
 made as its last byte comes, in the order the stream gives them). Let go
 when the cache is trimmed or closed, the oldest first past the budget:
 HALO_H3_PAGE_KEEP_MB (1024 on the desktop; 0 none, as before; never on
-the Vita) */
+the Vita). On Android it is 0 unless the setting names one: the pages kept
+add 60 to 320 MB to a load's peak, too much for a phone with little memory */
 H3_ALIGN static unsigned long long kept_budget(void)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return 0;
 #else
+#if defined(HALO_ANDROID)
+	enum { KEPT_DEFAULT_MB = 0 };
+#else
+	enum { KEPT_DEFAULT_MB = 1024 };
+#endif
 	static long long budget = -1;
 
 	if (budget < 0)
 	{
 		char const *setting = getenv("HALO_H3_PAGE_KEEP_MB");
 
-		budget = (setting ? atoll(setting) : 1024LL) * 1024LL * 1024LL;
+		budget = (setting ? atoll(setting) : (long long)KEPT_DEFAULT_MB) * 1024LL * 1024LL;
 		if (budget < 0)
 			budget = 0;
 	}
