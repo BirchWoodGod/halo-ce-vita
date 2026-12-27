@@ -26,6 +26,10 @@ reference only, nothing taken from it):
   cover; 10aaaccc one at level a, then by c: 1, 2, 3 = 4, 3, 2 full, 4..7 =
   5, 4, 3, 2 clear; 11aaabbb two pixels at levels a and b. A level L (0..7)
   is the 4-bit alpha 2L + (L & 1).
+- MCC's icon package (maps\fonts\font_package_icon.bin, version 0xC0000004)
+  has the same parts with 64 fonts in its tables, blocks of 0xC000, and a
+  character's packed size a long after the advance and a short of nothing
+  (a character header of 16 bytes).
 
 HALO_H3_FONT=0: this engine's interface font instead.
 */
@@ -436,7 +440,7 @@ static void h3f_load(void)
 		h3f.map[k] = (long)le32(file + 8 + 12 * H3F_MAXIMUM_FONTS + 4 * k);
 	table = le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 8);
 	blocks = (long)le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 12);
-	if (table + 8UL * (unsigned long)blocks > (unsigned long)size || blocks < 1 || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
+	if (table + 8UL * (unsigned long)blocks > (unsigned long)size || blocks < 1 || (unsigned long)(blocks + 1) * h3f_layout_360.block > (unsigned long)size)
 		blocks = 0;
 	for (k = 0; k < h3f.font_count; k++)
 	{
