@@ -252,6 +252,23 @@ int main(void)
 		"Halo 3's presence with its game");
 	CHECK(delta_social_invite_fields(b, sizeof(b), TITLE_HALO2, "church", INVITE) > 0 &&
 		!strcmp(b, "\"to\": \"church\", \"invite\": \"" INVITE "\", \"title\": \"halo2\""), "Halo 2's invite names it");
+	{
+		struct delta_presence_detail detail;
+
+		memset(&detail, 0, sizeof(detail));
+		detail.stage = "playing";
+		detail.difficulty = "legendary";
+		detail.coop = 1;
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) > 0 &&
+			!strcmp(b, ", \"stage\": \"playing\", \"difficulty\": \"legendary\", \"coop\": true"), "Halo 3's presence detail");
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO1, &detail) == 0 && !b[0], "Halo 1 says no detail");
+		detail.map = "Last Resort";
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) == -1 && !b[0], "a detail that is not a key: none");
+		detail.map = "zanzibar";
+		CHECK(delta_presence_detail_fields(b, 20, TITLE_HALO3, &detail) == -1 && !b[0], "no room: none");
+		CHECK(delta_presence_activity_of("forge") == DELTA_ACTIVITY_FORGE && delta_presence_activity_of("theater") == DELTA_ACTIVITY_THEATER &&
+			!strcmp(delta_presence_activity_words(DELTA_ACTIVITY_FORGE), "Forge"), "Halo 3's Forge and Theater activities");
+	}
 	delta_presence_line(TITLE_HALO2, DELTA_ACTIVITY_CAMPAIGN, text, sizeof(text));
 	CHECK(!strcmp(text, "Project Ark (Halo 2) \xC2\xB7 Campaign"), "a friend's presence line");
 	delta_presence_line(TITLE_HALO1, 0, text, 7);

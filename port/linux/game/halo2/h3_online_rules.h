@@ -7,7 +7,8 @@ test can run them (tools/test_h3_online_rules.py):
 - what a player is doing, from where the front end is and what the game
   plays, as Halo 3's rich presence said it: a mode's lobby, the search, a
   campaign at its difficulty (alone or co-op), a custom game of its game
-  type, Forge on its map, Theater;
+  type, Forge on its map, Theater - the activity, and the rest as Delta's
+  presence detail (delta_presence.h);
 - which tip shows: Halo 3's party host picked one of 32 at random every
   tip_cycle_time seconds (15 in the Xbox 360's mainmenu.map) and shared its
   number with the party, each machine showing that one of its own tips. Here
@@ -123,7 +124,7 @@ static void h3_online_presence_make(struct h3_online_inputs const *in, struct h3
 		else if (in->forge)
 		{
 			/* (Halo 3's said the map) */
-			out->activity = DELTA_ACTIVITY_CUSTOM;
+			out->activity = DELTA_ACTIVITY_FORGE;
 			h3_online_key(out->map, in->map);
 		}
 		else
@@ -147,16 +148,28 @@ static void h3_online_presence_make(struct h3_online_inputs const *in, struct h3
 		out->stage = _h3_online_stage_searching;
 		break;
 	case _h3_online_where_custom_lobby:
-	case _h3_online_where_forge_lobby:
 		out->activity = DELTA_ACTIVITY_CUSTOM;
 		out->lobby = in->listed ? DELTA_LOBBY_OPEN : DELTA_LOBBY_NONE;
 		break;
+	case _h3_online_where_forge_lobby: out->activity = DELTA_ACTIVITY_FORGE; break;
+	case _h3_online_where_theater_lobby: out->activity = DELTA_ACTIVITY_THEATER; break;
 	default:
-		/* (the main menu, Theater's lobby - no films here -, a front end not up) */
+		/* (the main menu, a front end not up) */
 		out->activity = DELTA_ACTIVITY_MENUS;
 		out->stage = _h3_online_stage_none;
 		break;
 	}
+}
+
+/* the presence's detail as Delta's presence takes it (delta_presence_detail_fields) */
+static void h3_online_presence_detail(struct h3_online_presence const *presence, struct delta_presence_detail *detail)
+{
+	memset(detail, 0, sizeof(*detail));
+	detail->stage = h3_online_stage_keys[presence->stage];
+	detail->difficulty = presence->difficulty >= 0 ? h3_online_difficulty_keys[presence->difficulty] : NULL;
+	detail->coop = presence->coop;
+	detail->game_type = presence->game_type;
+	detail->map = presence->map;
 }
 
 /* the tip number for a time (seconds since 1970) and the cycle's seconds: one of H3_ONLINE_TIP_PICKS, never the

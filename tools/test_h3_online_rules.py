@@ -18,7 +18,8 @@ PROGRAM = r"""
 /* (delta_presence.c's, as it names them) */
 const char *delta_presence_activity_key(int activity)
 {
-	static const char *const keys[] = { "", "menus", "campaign", "multiplayer", "splitscreen", "custom", "matchmaking" };
+	static const char *const keys[] = { "", "menus", "campaign", "multiplayer", "splitscreen", "custom", "matchmaking", "forge",
+		"theater" };
 
 	return activity > 0 && activity < NUMBER_OF_DELTA_ACTIVITIES ? keys[activity] : "";
 }
@@ -62,9 +63,9 @@ int main(void)
 	CHECK(made(in).lobby == DELTA_LOBBY_OPEN);
 	in.listed = 0;
 	in.where = _h3_online_where_forge_lobby;
-	CHECK(made(in).activity == DELTA_ACTIVITY_CUSTOM);
+	CHECK(made(in).activity == DELTA_ACTIVITY_FORGE && made(in).lobby == DELTA_LOBBY_NONE);
 	in.where = _h3_online_where_theater_lobby;
-	CHECK(made(in).activity == DELTA_ACTIVITY_MENUS);
+	CHECK(made(in).activity == DELTA_ACTIVITY_THEATER);
 
 	/* a campaign, alone and co-op, at its difficulty */
 	memset(&in, 0, sizeof(in));
@@ -108,7 +109,13 @@ int main(void)
 	in.game_type = "slayer";
 	in.map = "Shrine";
 	p = made(in);
-	CHECK(p.activity == DELTA_ACTIVITY_CUSTOM && !strcmp(p.map, "shrine") && !p.game_type[0]);
+	CHECK(p.activity == DELTA_ACTIVITY_FORGE && !strcmp(p.map, "shrine") && !p.game_type[0]);
+	{
+		struct delta_presence_detail detail;
+
+		h3_online_presence_detail(&p, &detail);
+		CHECK(!strcmp(detail.stage, "playing") && !detail.difficulty && !strcmp(detail.map, "shrine") && !detail.game_type[0]);
+	}
 	/* keys only: anything else is no key */
 	in.map = "Last Resort";
 	CHECK(!made(in).map[0]);

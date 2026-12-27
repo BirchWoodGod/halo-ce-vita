@@ -518,6 +518,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* the members a title adds after the activity (delta_presence_detail_fields'
+text, "" none), sent with the next activity of that title */
+void browser_presence_detail(int title, const char *members);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,

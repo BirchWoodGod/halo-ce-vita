@@ -8,10 +8,11 @@ Presence: once a second, what the player is doing goes to Delta's presence
 (browser_presence_activity, which sends it on a change at most once every
 10 s and once a minute, under the player's privacy switches) - Halo 3's
 title, the activity (the menus, a campaign, a custom game, matchmaking,
-split screen) and, for a custom game hosted here for the game list, that its
-lobby is open. HALO_H3_PRESENCE_LOG=1 logs each change with the rest Halo 3
-said: the stage (a lobby, the search, a game), the campaign's difficulty and
-co-op, the game type, Forge's map.
+split screen, Forge, Theater), for a custom game hosted here for the game
+list that its lobby is open, and the rest Halo 3 said as presence detail
+(browser_presence_detail): the stage (a lobby, the search, a game), the
+campaign's difficulty and co-op, the game type, Forge's map.
+HALO_H3_PRESENCE_LOG=1 logs each change.
 
 The message of the day and the tips are the Halo 3 set of Delta's game
 files (delta_config_motd, delta_config_tip): nothing when the site has
@@ -45,6 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 void browser_presence_activity(int title, int activity, int lobby);
+void browser_presence_detail(int title, const char *members);
 boolean main_menu_is_active(void);
 boolean game_in_progress(void);
 boolean h3_menu_scene(void);
@@ -114,7 +116,16 @@ void h3_online_update(void)
 	look(&in);
 	h3_online_presence_make(&in, &presence);
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
-	browser_presence_activity(TITLE_HALO3, presence.activity, presence.lobby);
+	{
+		struct delta_presence_detail detail;
+		char members[DELTA_PRESENCE_DETAIL_SIZE];
+
+		h3_online_presence_detail(&presence, &detail);
+		if (delta_presence_detail_fields(members, (int)sizeof(members), TITLE_HALO3, &detail) < 0)
+			members[0] = 0;
+		browser_presence_detail(TITLE_HALO3, members);
+		browser_presence_activity(TITLE_HALO3, presence.activity, presence.lobby);
+	}
 #endif
 	if ((!h3on.logged || memcmp(&presence, &h3on.said, sizeof(presence))) && getenv("HALO_H3_PRESENCE_LOG") &&
 		atoi(getenv("HALO_H3_PRESENCE_LOG")))
