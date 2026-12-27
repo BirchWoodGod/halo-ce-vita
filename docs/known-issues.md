@@ -1,6 +1,6 @@
 # Known issues
 
-Bugs we know about in Chupathingy 0.9.3, by game. What each game does is in
+Bugs we know about in Chupathingy 0.9.3a, by game. What each game does is in
 [What plays where](features.md).
 
 Found something that isn't here? Post it in #bug-reports on the
@@ -9,7 +9,7 @@ Found something that isn't here? Post it in #bug-reports on the
 
 ## Halo 2
 
-- The campaign is early and off by default. Its levels load and play, but
+- The campaign is early. Its levels load and play, co-op too, but
   scripts, enemies and checkpoints still have gaps
   ([#3388](https://github.com/ChupathingyCE/chupathingyce/issues/3388)).
 - Some effects don't look like the Xbox game yet: the first moments of a
@@ -39,8 +39,6 @@ Found something that isn't here? Post it in #bug-reports on the
   only ([#3409](https://github.com/ChupathingyCE/chupathingyce/issues/3409)).
 - On Windows, Halo 2 takes about 1 GB of memory the first time it starts
   ([#3421](https://github.com/ChupathingyCE/chupathingyce/issues/3421)).
-- In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are left off the
-  main menu. XBOX LIVE joins the Halo 2 games in the game list.
 - Brightness in Halo 2's settings is kept, but the picture doesn't change
   yet.
 - With MCC's Halo `bloodgulch.map` as the only Halo map, the Halo
@@ -54,6 +52,11 @@ Found something that isn't here? Post it in #bug-reports on the
   with the Xbox 360 game's files they're Halo 3's own, but in our font,
   with no animations or sounds.
 - With MCC's files, the announcer is silent.
+- Co-op: every player is the Chief for now, and after a won mission a
+  player who joined goes back to the lobby instead of the next mission
+  ([#3856](https://github.com/ChupathingyCE/chupathingyce/issues/3856)).
+- With the Xbox 360 files, a few sounds are still Halo CE's
+  ([#4258](https://github.com/ChupathingyCE/chupathingyce/issues/4258)).
 - A turret torn off its stand is held without its carry pose.
 - A Mongoose's rider doesn't sit right on it.
 - Round games: there's no round clock or round number on the HUD yet, and
@@ -72,8 +75,6 @@ Found something that isn't here? Post it in #bug-reports on the
   game, its lobby or its scores screen over, bots included; a host lost while
   a level loads still ends the game). Halo 2 has no host migration yet
   ([#3393](https://github.com/ChupathingyCE/chupathingyce/issues/3393)).
-- A joining player whose first frame takes more than 15 seconds is dropped
-  ([#3423](https://github.com/ChupathingyCE/chupathingyce/issues/3423)).
 - A game hosted on another version of Chupathingy can leave you at the
   sky without spawning. Play on the same version as the host.
 
