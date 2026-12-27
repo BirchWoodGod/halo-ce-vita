@@ -22394,6 +22394,7 @@ struct biped_host_context
 	long kit_count;
 	long bitmap_first;
 	unsigned long shader_first_id;  /* (the level's first shader's tag id) */
+	struct region *geometry;        /* (the models' geometry apart from the tags, geometry_apart_wanted; NULL none) */
 };
 
 H2_ALIGN static long biped_host_bitmap_for(void *context, long h2_tag)
@@ -22460,6 +22461,16 @@ H2_ALIGN static unsigned long biped_host_alloc(void *context, unsigned long size
 H2_ALIGN static unsigned char *biped_host_at(void *context, unsigned long offset)
 {
 	return region_at(((struct biped_host_context *)context)->tags, offset);
+}
+
+H2_ALIGN static unsigned long biped_host_geometry_alloc(void *context, unsigned long size)
+{
+	return region_alloc(((struct biped_host_context *)context)->geometry, size);
+}
+
+H2_ALIGN static unsigned char *biped_host_geometry_at(void *context, unsigned long offset)
+{
+	return region_at(((struct biped_host_context *)context)->geometry, offset);
 }
 
 H2_ALIGN static unsigned long biped_host_block(void *context, unsigned long field, long count, unsigned long size)
@@ -29490,6 +29501,16 @@ H2_ALIGN static boolean level_make(
 			written.first_buffer = biped_host.first_buffer;
 			written.first_index_buffer = biped_host.first_index_buffer;
 			written.scenario_root = scenario_root;
+			/* (a Vita mission's: their parts' buffers apart from the tags, with the models') */
+			if (geometry_apart && build->bsps)
+			{
+				if (!models_apart.b.size)
+					geometry_region_begin(&models_apart);
+				biped_context.geometry = &models_apart;
+				written.geometry_alloc = biped_host_geometry_alloc;
+				written.geometry_at = biped_host_geometry_at;
+				written.geometry_link = models_apart.link;
+			}
 			/* (HALO_H2_MODELS_AT_LOAD=1: their models, graphs and collision
 			models made as the level loads, not saved in it -
 			h2_models_load.inc; the room they take measured first) */
@@ -29509,11 +29530,12 @@ H2_ALIGN static boolean level_make(
 					goto done;
 				}
 			}
-			if (!h2_bipeds_write(bipeds, &written, biped_first))
+			if (!h2_bipeds_write(bipeds, &written, biped_first) || models_apart.b.failed || models_apart.b.size > H2_GEOMETRY_ROOM)
 			{
 				build_fail(build, "Halo 2's player models could not be written");
 				goto done;
 			}
+			biped_context.geometry = NULL;
 		}
 		h2p_mark("tags: the weapons and bipeds");
 		/* a campaign level's AI (h2_ai.c): its actors, actor variants and
