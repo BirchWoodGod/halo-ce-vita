@@ -53,8 +53,8 @@ INSTALL_UPDATE = Action("INSTALL UPDATE:", "install_update", "port update instal
 # "switch", and "console" for the Xbox 360 and the Wii U, which show the
 # Chupathingy menus without the desktop's extras. A row the consoles leave
 # out (a setting they do not have, or one the console decides) is on
-# NOT_CONSOLE. The consoles' rows are packed with no gaps where the others'
-# would be (_console_places).
+# NOT_CONSOLE. Each platform's rows are packed with no gaps where another's
+# would be (_packed_places).
 CONSOLE = "console"
 NOT_CONSOLE = "desktop android switch"
 
@@ -689,26 +689,30 @@ def _mark(base: str, view: str) -> list:
     return _widget(f"{base}/view_{view}", [("width", 1), ("height", 1)], [])
 
 
+# the platforms a row's platform names, each packed on its own
+# (_packed_places): in the order a widget's children for them are written
+PLATFORMS = ("desktop", "android", "switch", CONSOLE)
+
+
+def _platforms(platform) -> list:
+    """the platforms a row is on"""
+    return list(PLATFORMS) if platform is None else [name for name in PLATFORMS if name in platform.split()]
+
+
 def _on_console(platform) -> bool:
     return platform is None or CONSOLE in platform.split()
 
 
-def _off_console(platform) -> str:
-    """the platform's names but the consoles'"""
-    if platform is None:
-        return NOT_CONSOLE
-    return " ".join(name for name in platform.split() if name != CONSOLE)
-
-
-def _console_places(rows: list) -> list:
-    """a list's children ((widget, platform, place)) with the consoles'
+def _packed_places(rows: list) -> list:
+    """a list's children ((widget, platform, place)) with each platform's
     rows packed. A row is in the views its mark names (view_<name>[_<name>],
     the mark before it; before any mark, in every view: menu_functions.c's
     views_show). In the first view a row is in, the places its rows take
-    that the consoles show none in are empty there, and a row the consoles
-    show moves up by those above it, as a second child of the same widget
-    on "console" (the first, then, on the other platforms alone). With no
-    row left out on the consoles, the children are as they were."""
+    that a platform shows none in are empty there, and a row on that
+    platform moves up by those above it, as another child of the same widget
+    for the platforms it moves the same for (the first child, the places as
+    they were, for the platforms it does not move on). With no row left out
+    on any platform, the children are as they were."""
     marks = [row[0].rsplit("/", 1)[-1] for row in rows]
     # (a list without marks is one view)
     every = {view for mark in marks if mark.startswith("view_") for view in mark[5:].split("_")} or {"main"}
@@ -726,15 +730,15 @@ def _console_places(rows: list) -> list:
         part = [row for other, row in enumerate(rows)
                 if not marks[other].startswith("view_") and view in views[other]]
         taken = {other_place for _, _, other_place in part}
-        shown = {other_place for _, other_platform, other_place in part if _on_console(other_platform)}
-        higher = sum(1 for empty in taken - shown if empty < place)
-        if higher and _on_console(platform):
-            # (a row on the consoles alone has no other child)
-            if _off_console(platform):
-                packed.append((widget, _off_console(platform), place))
-            packed.append((widget, CONSOLE, place - higher))
-        else:
+        moves = {}
+        for name in _platforms(platform):
+            shown = {other_place for _, other_platform, other_place in part if name in _platforms(other_platform)}
+            moves.setdefault(sum(1 for empty in taken - shown if empty < place), []).append(name)
+        if list(moves) == [0]:
             packed.append((widget, platform, place))
+            continue
+        for higher, names in sorted(moves.items()):
+            packed.append((widget, " ".join(names), place - higher))
     return packed
 
 
@@ -779,7 +783,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
     # (the help of the row whose label is string n is n + 1: the buttons' is 0)
     strings = _strings(f"{base}/labels", labels)
     strings += _strings(f"{base}/help_strings", [""] + [text.replace("\n", "\\n") for text in helps])
-    return _console_places(rows) if spec.get("consoles", True) else rows, extra, strings
+    return _packed_places(rows) if spec.get("consoles", True) else rows, extra, strings
 
 
 def _setting_screen(folder: str, spec: dict) -> list:
@@ -938,7 +942,7 @@ def _controls_rows() -> tuple:
     # the other rows' helps are menu_functions.c's own)
     extra += _strings(f"{base}/labels", labels)
     extra += _strings(f"{base}/help_strings", [""] + helps)
-    return _console_places(rows), extra
+    return _packed_places(rows), extra
 
 
 # (the list's: its rows filled in and the help written each frame; on its
