@@ -86,6 +86,10 @@ enum
 	_guide_match_not_answering,
 	/* in a party, not its leader: the leader searches */
 	_guide_match_leader_searches,
+	/* the site answered, but none of its playlists is for this copy's
+	files (Halo 2 on the Xbox's, Halo 3 on the Xbox 360's, before their
+	playlists are on) */
+	_guide_match_no_playlists,
 };
 short guide_match_access(void);
 /* the screen opened: the map sets found again, the playlists asked for */

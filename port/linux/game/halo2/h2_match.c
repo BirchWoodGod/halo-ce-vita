@@ -27,6 +27,10 @@ stage (searching, then the game) and B leaves matchmaking. Here:
   and Halo 2's menu takes the game as its own.
 - The site's refusals are its words: Party too big, Missing maps, Only the
   party leader can search, Your party is in another game.
+- Two ways there is nothing to search, told apart: the site isn't
+  answering (MATCHMAKING IS DOWN), or it answers with no playlist for
+  this copy's set of files (NO PLAYLISTS, naming the set). Quick Match
+  and OptiMatch open ONLINE GAMES for both (h2_menu.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -40,6 +44,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* (halo2_files.c: "mcc" or "xbox", NULL for none) */
+const char *halo2_files_set(void);
 
 #ifndef HALO_GUIDE
 
@@ -72,9 +79,9 @@ int h2_match_available(void)
 	return 0;
 }
 
-int h2_match_busy(void)
+char const *h2_match_line(void)
 {
-	return 0;
+	return "";
 }
 
 #else
@@ -135,6 +142,21 @@ static short h2_match_find(char const *id)
 	return guide_match_playlist_find(id);
 }
 
+/* whether there is a playlist to search, or to see searched: the site
+answers, with a playlist for these files */
+static boolean h2_match_any(short access)
+{
+	return access != _guide_match_not_answering && access != _guide_match_no_playlists;
+}
+
+/* these files' set as players read it ("Xbox", "MCC") */
+static char const *h2_match_files_name(void)
+{
+	char const *set = halo2_files_set();
+
+	return set && !strcmp(set, "mcc") ? "MCC" : set && !strcmp(set, "xbox") ? "Xbox" : "Halo 2";
+}
+
 static boolean h2_match_search(short index, char const *id)
 {
 	if (!guide_match_search(index))
@@ -152,9 +174,10 @@ int h2_match_open(int quick)
 	short access = guide_match_access(), index;
 
 	guide_match_refresh();
-	if (access == _guide_match_not_answering)
+	if (!h2_match_any(access))
 	{
-		platform_log("h2 match: no Halo 2 playlist to search (no matchmaking on the site, or none for these files)");
+		platform_log("h2 match: no Halo 2 playlist to search (%s)", access == _guide_match_no_playlists ?
+			"none for these files" : "the site's matchmaking isn't answering");
 		return 0;
 	}
 	h2_match.quick = quick != 0;
@@ -171,9 +194,19 @@ int h2_match_available(void)
 	return guide_match_access() != _guide_match_not_answering;
 }
 
-int h2_match_busy(void)
+char const *h2_match_line(void)
 {
-	return guide_match_access() == _guide_match_busy;
+	static char line[H2_MENU_DESCRIPTION];
+	short access = guide_match_access();
+
+	if (access == _guide_match_busy)
+		return "Searching. Open it to see the search.";
+	if (access == _guide_match_no_playlists)
+	{
+		snprintf(line, sizeof(line), "No Halo 2 playlists for your %s files yet.", h2_match_files_name());
+		return line;
+	}
+	return "Pick a playlist, and play a game on our servers.";
 }
 
 void h2_match_fill(struct h2_menu_file_screen *shown)
@@ -242,6 +275,11 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 		}
 		if (!count)
 			count = h2_match_row(shown, count, "NO PLAYLISTS", "mnone", "No Halo 2 playlists are on now.");
+	}
+	else if (access == _guide_match_no_playlists)
+	{
+		snprintf(line, sizeof(line), "No Halo 2 playlists for your %s files yet. Try a custom game.", h2_match_files_name());
+		count = h2_match_row(shown, count, "NO PLAYLISTS", "mnone", line);
 	}
 	else
 		count = h2_match_row(shown, count, "MATCHMAKING IS DOWN", "mnone", "Try a custom game.");
