@@ -420,7 +420,9 @@ static void holder_event(int slot, int kind, int objective, struct player_datum 
 }
 
 /* each tick: the players, their time alive, and the objectives' holders */
-static void track(long tick)
+/* (once a frame; elapsed: the ticks since the last, 0 in a frame of no
+new tick) */
+static void track(long tick, long elapsed)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
@@ -453,7 +455,7 @@ static void track(long tick)
 		}
 		unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
 		if (unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
-			results.seen[slot].alive_ticks++;
+			results.seen[slot].alive_ticks += elapsed;
 		/* who holds what (Halo 2's objective holder samples) */
 		switch (engine)
 		{
@@ -526,6 +528,11 @@ static void finish(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 	long count, index, engine = game_engine_get_variant()->game_engine_index;
+	/* (Juggernaut is the oddball engine with a juggernaut, not a ball: its
+	ball type, game_engine_oddball.c's oddball_ball_type, not _oddball_normal,
+	0; Halo 2 named its counts for it) */
+	boolean juggernaut = engine == game_engine_oddball &&
+		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type != 0;
 	int first_places = 0, slot;
 	size_t length;
 	char *json;
@@ -593,11 +600,11 @@ static void finish(void)
 			statistic(entry, "ctf_flag_returns", statistics->multiplayer_statistics.ctf_statistics.flag_returns);
 			break;
 		case game_engine_oddball:
-			statistic(entry, h2_rules_juggernaut() ? "juggernaut_total_control_time" : "oddball_time_with_ball",
+			statistic(entry, juggernaut ? "juggernaut_total_control_time" : "oddball_time_with_ball",
 				statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball);
-			statistic(entry, h2_rules_juggernaut() ? "juggernaut_kills" : "oddball_ball_carrier_kills",
+			statistic(entry, juggernaut ? "juggernaut_kills" : "oddball_ball_carrier_kills",
 				statistics->multiplayer_statistics.oddball_statistics.ball_carrier_kills);
-			statistic(entry, h2_rules_juggernaut() ? "juggernaut_kills_as_juggernaut" :
+			statistic(entry, juggernaut ? "juggernaut_kills_as_juggernaut" :
 				"oddball_kills_as_carrier", statistics->multiplayer_statistics.oddball_statistics.kills_as_ball_carrier);
 			break;
 		case game_engine_king:
@@ -947,7 +954,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 void title_results_update(void)
 {
 	boolean hosting = game_connection() == _game_connection_network_server;
-	long tick;
+	long tick, elapsed;
 
 	if (!hosting || !game_engine_running() || !titles_report_key(title_current()))
 	{
@@ -967,17 +974,19 @@ void title_results_update(void)
 		if (!game_engine_can_score() || !title_results_upload_enabled())
 			return;
 		begin();
+		results.last_tick = tick;
 	}
+	elapsed = tick - results.last_tick;
 	results.last_tick = tick;
 	if (!game_engine_can_score())
 	{
-		track(tick);
+		track(tick, elapsed);
 		finish();
 		/* (not again until the next game starts: the postgame cannot score) */
 		results.recording = FALSE;
 		return;
 	}
-	track(tick);
+	track(tick, elapsed);
 }
 
 #endif
