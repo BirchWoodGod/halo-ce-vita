@@ -478,6 +478,7 @@ struct shader
 	boolean sky_card;           /* (h3_sky_cards.h) a sky card of its own light: sky_light_index's is sky_card_light, */
 	float sky_card_light[3];    /* plus its vertices' light times sky_card_albedo */
 	float sky_card_albedo[3];
+	boolean sky_light_probe;     /* (sky_light_sum) a light taken as it is (no 1.8): the sky model's light probe's, a halogram's own */
 };
 
 struct bitmap
@@ -16584,7 +16585,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 						sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, sh->h3_tag))))
 					{
 						sum *= (0.2126f * sh->sky_light_sum[0] + 0.7152f * sh->sky_light_sum[1] + 0.0722f * sh->sky_light_sum[2]) /
-							sh->sky_light_sum[3] * env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
+							sh->sky_light_sum[3] * (sh->sky_light_probe ? 1.0f : env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f));
 						break;
 					}
 				}
@@ -23762,29 +23763,161 @@ H3_ALIGN static int material_self_illumination(struct build *build, long tag)
 	return template_option(build, h3_cache_reference(build->cache, postprocess), 6);
 }
 
+/* (sky_layer_lights_add) a material's diffuse coefficient: 1 where it has none (diffuse_only) */
+H3_ALIGN static float material_diffuse_coefficient(struct build *build, long tag)
+{
+	struct h3_cache_tag t;
+	long count;
+	unsigned long postprocess;
+	float diffuse[4];
+
+	if (tag == NONE || !h3_cache_tag_get(build->cache, tag, &t) ||
+		!h3_cache_block(build->cache, t.address + 0x28, 0x8C, &count, &postprocess) || count < 1 ||
+		!shader_constant(build, postprocess, h3_cache_reference(build->cache, postprocess), "diffuse_coefficient", diffuse) ||
+		!(diffuse[0] >= 0.0f && diffuse[0] < 100.0f))
+	{
+		return 1.0f;
+	}
+	return diffuse[0];
+}
+
+/* a sky layer that is a halogram (rmhg): Halo 3 draws it unlit - its look is its self-illumination, "from diffuse" (4)
+its albedo x its self-illumination colour x intensity (s3d_waterfall's panoramas and planets, 1.3..2.4). Its template's
+categories are not a shader's (its self-illumination the second, its edge fade the seventh): read as a shader's it was
+taken as unlit by itself and lit by its vertices' colours - the panorama's rock arch dark against the bright sky.
+light: what its albedo is times. 0: not a halogram; 1: a halogram left as it was; 2: light set. A halogram with an edge fade - its snowstorm cards, x 0.3..14.7
+faded where they are seen edge on - keeps its map alone (light 1): the edge fade is not drawn here, and unfaded at its
+own light it would be a glare */
+H3_ALIGN static int sky_halogram_light(struct build *build, long tag, float light[3])
+{
+	struct h3_cache_tag t;
+	long count, template_tag;
+	unsigned long postprocess;
+	float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int k;
+
+	light[0] = light[1] = light[2] = 1.0f;
+	if (tag == NONE || !h3_cache_tag_get(build->cache, tag, &t) || t.group_tag != 'rmhg')
+		return 0;
+	if (!h3_cache_block(build->cache, t.address + 0x28, 0x8C, &count, &postprocess) || count < 1)
+		return 1;
+	template_tag = h3_cache_reference(build->cache, postprocess);
+	if (template_option(build, template_tag, 1) != 4 || template_option(build, template_tag, 6) != 0)
+		return 1;
+	shader_constant(build, postprocess, template_tag, "self_illum_color", colour);
+	shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+	for (k = 0; k < 3; k++)
+		light[k] = colour[k] * intensity[0];
+	return 2;
+}
+
+/* (sky_layer_lights_add) a halogram layer given its own light, taken as it is */
+H3_ALIGN static void sky_layer_halogram_add(struct build *build, struct shader *sh, float const light[3])
+{
+	int k;
+
+	if (sh->sky_light_index || env_float("HALO_H3_SKY_HALOGRAM_LIGHT", 1.0f) == 0.0f)
+		return;
+	for (k = 0; k < 3; k++)
+		sh->sky_light_sum[k] = light[k];
+	sh->sky_light_sum[3] = 1.0f;
+	sh->sky_light_probe = TRUE;
+	if (getenv("HALO_H3_SKY_DEBUG"))
+		platform_log("h3 sky light: %s: a halogram, unlit: %.3f %.3f %.3f", sh->path, light[0], light[1], light[2]);
+	if (build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
+		sh->sky_light_index = ++build->sky_light_count;
+}
+
 /* what lights a sky's blended layers. Halo 3 draws a sky's lit materials by the colours of their vertices, as its dome:
 albedo x vertex colour x 1.8 x exposure (sky_dome_draw's factor, and what Valhalla's clouds and Construct's backdrop come
 out at beside the original). A cloud of one map has them in its map (sky_haze_write); the others - Construct's far
 nebula and the backdrop it lies over, Valhalla's wisps - were drawn as their maps alone, as bright as the frame goes:
 their vertices' mean colour goes with their draws (h3_sky_layer.h). A material that lights itself keeps its own.
-HALO_H3_SKY_LAYER_LIGHT: the factor; 0: their maps alone, as before */
-H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section const *s, short const *shaders, long material_count)
+HALO_H3_SKY_LAYER_LIGHT: the factor; 0: their maps alone, as before.
+A mesh with no vertex colours (its flag bit 0 clear: Snowbound's aurora, Lockout's ice and cirrus) Halo 3 draws by the
+light probe of the sky's own render model (render_model 0xF4: 9 spherical harmonics coefficients each of red, green,
+blue - the sky object's lighting whatever cluster it is seen from): drawn as its maps alone it was as bright as the
+frame goes, Snowbound's night aurora a glare. Here by the probe's light at each vertex's normal (its constant and
+linear terms, as ravi_light reads a lightmap's), clamped at 0, the part's vertices' mean, times the material's
+diffuse coefficient (Chill's snow_sky 2): by the mean alone Chill's sunlit distant snow came out a dark grey. probe:
+sh[c][k], coefficient c 0..3, channel k; NULL none read. HALO_H3_SKY_PROBE_LIGHT=0: their maps alone, as before */
+H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section const *s, short const *shaders, long material_count,
+	float const (*probe)[3])
 {
 	long p, t;
 
-	if (!s->colours || !sky_layers_own(build) || !sky_pixel_haze(build) || env_float("HALO_H3_SKY_LAYER_LIGHT", 1.0f) == 0.0f)
+	if (!sky_layers_own(build) || !sky_pixel_haze(build) || env_float("HALO_H3_SKY_LAYER_LIGHT", 1.0f) == 0.0f)
 		return;
+	if (!s->colours)
+	{
+		if (!probe || env_float("HALO_H3_SKY_PROBE_LIGHT", 1.0f) == 0.0f)
+			return;
+		for (p = 0; p < s->part_count; p++)
+		{
+			short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
+			struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
+			struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
+			float halogram[3], light[3] = { 0.0f, 0.0f, 0.0f }, diffuse[1];
+			static float const zero[3] = { 0.0f, 0.0f, 0.0f };
+			long t;
+			int k;
+
+			int kind = sh && !sh->dome && s->parts[p].count ? sky_halogram_light(build, sh->h3_tag, halogram) : 0;
+
+			if (kind)
+			{
+				if (kind == 2)
+					sky_layer_halogram_add(build, sh, halogram);
+				continue;
+			}
+			if (!sh || sh->dome || !s->parts[p].count || sky_part_opaque(build, shader) || (b && b->cloud) ||
+				material_self_illumination(build, sh->h3_tag) != 0 || (sh->sky_light_sum[3] > 0.0f && !sh->sky_light_probe))
+			{
+				continue;
+			}
+			for (t = 0; t < s->parts[p].count; t++)
+			{
+				float normal[3], at[3];
+
+				if (s->packed)
+				{
+					unpack_vector(s->packed[3 * s->indices[s->parts[p].first + t]], normal);
+					ravi_light(probe, zero, normal, at);
+				}
+				for (k = 0; k < 3; k++)
+					light[k] += s->packed ? fmaxf(at[k], 0.0f) : 0.2820948f * probe[0][k];
+			}
+			diffuse[0] = material_diffuse_coefficient(build, sh->h3_tag);
+			for (k = 0; k < 3; k++)
+				sh->sky_light_sum[k] += light[k] * diffuse[0];
+			sh->sky_light_sum[3] += (float)s->parts[p].count;
+			sh->sky_light_probe = TRUE;
+			if (getenv("HALO_H3_SKY_DEBUG"))
+				platform_log("h3 sky light: %s: no vertex colours: the sky's light probe at its normals, %.3f %.3f %.3f (diffuse coefficient %.2f)", sh->path,
+					light[0] / s->parts[p].count, light[1] / s->parts[p].count, light[2] / s->parts[p].count, diffuse[0]);
+			if (!sh->sky_light_index && build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
+				sh->sky_light_index = ++build->sky_light_count;
+		}
+		return;
+	}
 	for (p = 0; p < s->part_count; p++)
 	{
 		short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
 		struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
 		struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
 		float least[3] = { 1e9f, 1e9f, 1e9f }, most[3] = { 0.0f, 0.0f, 0.0f };
-		int k, illumination;
+		float halogram[3];
+		int k, illumination, kind;
 		boolean dome_map;
 
 		if (!sh || sh->dome || !s->parts[p].count)
 			continue;
+		if ((kind = sky_halogram_light(build, sh->h3_tag, halogram)) != 0)
+		{
+			if (kind == 2)
+				sky_layer_halogram_add(build, sh, halogram);
+			continue;
+		}
 		for (t = 0; t < s->parts[p].count; t++)
 		{
 			float const *c = s->colours + 3 * s->indices[s->parts[p].first + t];
@@ -23908,7 +24041,8 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	unsigned long materials;
 	short *shaders, *saved_shaders, dome_material = NONE, illum_material = NONE;
 	long saved_count;
-	float matrix[13];
+	float matrix[13], probe[4][3];
+	boolean probe_read;
 	/* (tests: HALO_H3_SKY_MODEL_SCALE - the made sky model's size) */
 	float model_scale = env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
 
@@ -23920,6 +24054,13 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	shaders = malloc((material_count + 1) * sizeof(short));
 	if (!shaders)
 		return;
+	/* (the sky's light probe's constant and linear terms, red's, green's, blue's: sky_layer_lights_add) */
+	for (i = 0, probe_read = TRUE; i < 12; i++)
+	{
+		probe[i % 4][i / 4] = h3_cache_readf(cache, t.address + 0xF4 + 0x40 * (i / 4) + 4 * (i % 4));
+		if (!(probe[i % 4][i / 4] > -1000.0f && probe[i % 4][i / 4] < 1000.0f) || (i % 4 == 0 && probe[0][i / 4] < 0.0f))
+			probe_read = FALSE;
+	}
 	for (i = 0; i < material_count; i++)
 	{
 		shaders[i] = shader_for(build, h3_cache_reference(cache, materials + 0x24 * i));
@@ -24079,7 +24220,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			}
 		}
 		sky_card_lights_add(build, &s, shaders, material_count);
-		sky_layer_lights_add(build, &s, shaders, material_count);
+		sky_layer_lights_add(build, &s, shaders, material_count, probe_read ? (float const (*)[3])probe : NULL);
 		/* (each hazed map's sky vertices: their scattering from the level's
 		middle, summed - the sky model's own coordinates, Halo 3's sky object
 		at the origin) */
@@ -30868,7 +31009,7 @@ part_things_done:
 					for (k = 0; k < 3; k++)
 					{
 						if (sh->sky_light_sum[3] > 0.0f)
-							lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * lit_scale * sh->sky_card_albedo[k];
+							lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * (sh->sky_light_probe ? 1.0f : lit_scale) * sh->sky_card_albedo[k];
 						f->sky_layer_lights[sh->sky_light_index][k] = (sh->sky_card_light[k] + lit[k]) * sky_exposure;
 					}
 					f->sky_cards = TRUE;
@@ -30878,8 +31019,10 @@ part_things_done:
 					continue;
 				}
 				for (k = 0; k < 3; k++)
-					f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure * lit_scale;
-				platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
+					f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure *
+						(sh->sky_light_probe ? 1.0f : lit_scale);
+				platform_log("h3 level: sky layer %s: lit by its %s, %.3f %.3f %.3f", sh->path, sh->sky_light_probe ? "sky's light probe" : "vertices' colours",
+					f->sky_layer_lights[sh->sky_light_index][0],
 					f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
 			}
 		}
