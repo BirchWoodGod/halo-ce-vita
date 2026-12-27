@@ -53,17 +53,20 @@ You need your own copy of each game. Chupathingy never includes or downloads Mic
 
 ## What you can play
 
+- **Halo 2 (Beta)**, from your Xbox disc or MCC: the full main menu, multiplayer, split screen, online games, matchmaking, and an early campaign with co-op for up to four players.
+- **Halo 3 (Beta)**, from your Xbox 360 disc or MCC: multiplayer, matchmaking, dual wielding and an early campaign with co-op for 2 to 4 players.
+- **Halo 3: ODST (Alpha)**, Campaign and Firefight, offline, with two players on one screen.
 - **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the original, and every extra is a setting.
 - **Halo PC, Custom Edition and HaloMD maps**, beside the Xbox maps.
 - **MCC Workshop maps** and campaigns, from your Halo: The Master Chief Collection on Steam.
 - **Halo CE+ Xbox**, VKMT's map pack, with its own menus.
 - **SPV3**, the SPV3 team's campaign mod.
-- **Halo 2 (Beta)** and **Halo 3 (Beta)**: multiplayer, online games and matchmaking, and an early campaign. Both run through Project Ark, which started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work.
-- **Halo 3: ODST (Alpha)**, Campaign and Firefight, solo and offline.
 - **Stubbs the Zombie (Beta)**, all twelve levels, with two players on one screen if you like.
 - **Shadowrun**, FASA's unreleased prototype on Halo's engine. Early.
 
-See [What plays where](docs/features.md), [Known issues](docs/known-issues.md) and [Games and Modes](https://docs.chupathingy.org/games-and-modes/).
+Halo 2 and Halo 3 run through Project Ark, which started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work.
+
+See [Compatibility](docs/compatibility.md) for every platform, set of files and mod, [What plays where](docs/features.md), [Known issues](docs/known-issues.md) and [What's new](docs/whats-new.md).
 
 <p align="center">
 <img src="docs/screenshots/game-halo-xbox.jpg" width="32%" alt="The Silent Cartographer's beach, Marines fighting the Covenant">
@@ -98,7 +101,16 @@ The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM
 | **Consoles, in testing** | [Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme) and [Switch](https://github.com/ChupathingyCE/warthog-switch#readme), as homebrew. |
 | **Community ports** | [Xbox Series](https://github.com/ChupathingyCE/warthog-UWP#readme), [PS3](https://github.com/ChupathingyCE/warthog-ps3), PSP, Vita, PS4 and PS5. |
 
-Halo CE runs on all of them. Halo 2, Halo 3, Halo 3: ODST, Stubbs the Zombie and Shadowrun need Windows, Mac or Linux, and Halo 2 and Halo 3 are early on Android. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+Halo CE runs on all of them. Halo 2, Halo 3, Halo 3: ODST and Shadowrun need Windows, Mac or Linux. Halo 2 and Halo 3 are early on Android, and Stubbs the Zombie plays there too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+
+## Compatibility
+
+- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a test game against them.
+- For Halo 2 and Halo 3, play on the same version as the host, with the same set of files: MCC, Xbox or Xbox 360.
+- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3.
+- Your saves, profiles and settings carry over when you update.
+
+The tables are in [docs/compatibility.md](docs/compatibility.md).
 
 ## Online
 
@@ -139,7 +151,7 @@ python3 configure.py && ninja
 
 [docs/building.md](docs/building.md) has every platform and option, and [For developers](docs/developers.md) has the rest of the technical docs.
 
-Want to help? Read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on the [Discord](https://discord.gg/chupathingy). Most of our issues are plans, not bugs. The [board](https://github.com/orgs/ChupathingyCE/projects/1) is our roadmap, and the [milestones](https://github.com/ChupathingyCE/chupathingyce/milestones) show what's next.
+Want to help? Read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on the [Discord](https://discord.gg/chupathingy). Most of our issues are plans, not bugs. [What's coming](docs/roadmap.md) has the plan by milestone, and the [board](https://github.com/orgs/ChupathingyCE/projects/1) has every item.
 
 [Ko-fi](https://ko-fi.com/milenko) and [Patreon](https://www.patreon.com/c/chupathingy) pay for the site and the servers.
 
