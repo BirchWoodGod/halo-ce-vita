@@ -5663,6 +5663,16 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	return index;
 }
 
+/* (HALO_H3_PLASMA_BAND_SUM=1: a plasma's colours each over its whole reach, added - the old reading) */
+static boolean plasma_band_sum(void)
+{
+	static int sum = -1;
+
+	if (sum < 0)
+		sum = getenv("HALO_H3_PLASMA_BAND_SUM") && atoi(getenv("HALO_H3_PLASMA_BAND_SUM")) ? 1 : 0;
+	return sum != 0;
+}
+
 /* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
 how near the two noise maps are to each other there, the nearer the thinner the colour's band - a moment of it, still:
 the maps slide over each other in Halo 3. NONE when a map cannot be had. HALO_H3_PLASMA_BANDS=0: none made, each colour
@@ -17906,6 +17916,17 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					{
 						float band = powf(meet, b->plasma_colours[j][3]);
 
+						/* (each colour on its own band, as Halo 3 draws it: the wide colour where the noises meet to the
+						wide thinness but not to the medium, the medium to the medium but not to the sharp, the sharp
+						to the sharp - Construct's orange lift light: wide 4, medium 16, sharp 32. Each colour over
+						its whole reach, added, drew the wide colour over the whole sheet and the peak at their sum:
+						a near-white sheet up close. HALO_H3_PLASMA_BAND_SUM=1: so, as before) */
+						if (j < 2 && !plasma_band_sum())
+						{
+							float inner = powf(meet, b->plasma_colours[j == 0 ? 2 : 0][3]);
+
+							band = band > inner ? band - inner : 0.0f;
+						}
 						for (k = 0; k < 3; k++)
 							o[k] += (plasma_channels[2] ? c[3] : c[k]) * band * b->plasma_colours[j][k];
 					}
