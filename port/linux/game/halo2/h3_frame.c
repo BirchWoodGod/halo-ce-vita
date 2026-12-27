@@ -42,8 +42,8 @@ the screen; the interface is drawn after it, as Halo 3's is.
 The camera fx's values are each map's own (cfxs; h3_level.c reads them).
 What is not in any tag or shader text and was measured on halo3_tag_test
 (its exposure readout, frames with its bloom / tone curve / atmosphere off):
-the display's encode and how far the exposure follows the meter - see
-display_power and exposure_follow below.
+how far the exposure follows the meter - see exposure_follow below. The
+display's encode is the game's own ramp, h3_frame_display_ramp.
 
 HALO_H3_FRAME=0            the frame as before (this engine's fog, one exposure, no bloom, no tone curve)
 HALO_H3_FRAME_ATMOSPHERE=0 this engine's fog instead of the pass's atmosphere
@@ -214,11 +214,8 @@ static void frame_settings_read(void)
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
 	frame_state.stops_fixed = setting_float("HALO_H3_EXPOSURE_STOPS", 0.0f);
-	/* (the display's encode, measured: the tag test's frame one stop apart is
-	1.51 x at 0.05..0.15 of white, 1.43 at 0.15..0.3, 1.39 at 0.3..0.5, 1.37
-	at 0.5..0.7 - the sRGB curve's 1.56 1.44 1.39 1.37, not a power's one
-	ratio. 0: sRGB; a power otherwise - 0.5 the square root this engine's
-	frame holds) */
+	/* (HALO_H3_DISPLAY_POWER=p, a test: the encode a power p - 0.5 the square root this engine's frame holds - in
+	place of the 360's output (h3_frame_display_ramp); 0, the default: the 360's output, or sRGB without it) */
 	frame_state.display_power = setting_float("HALO_H3_DISPLAY_POWER", 0.0f);
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
@@ -236,9 +233,10 @@ struct h3_frame_level *h3_frame_level(void)
 }
 
 /* the main menu's picture: from the data (HALO_H3_MENU_FROM_DATA=1 - its camera fx's own 0 stops, the
-360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share, BT.709's encode; the bloom's alpha 1 now, as
-the 360's chain has it) or the fitted one (default: 1.9 stops over the tag's, the fitted gamma, the power 1.3 before sRGB,
-the self-illumination 0.3). With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, the fitted one's
+360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share; the bloom's alpha 1 now, as
+the 360's chain has it) or the fitted one (default: 1.9 stops over the tag's, the fitted gamma, the self-illumination
+0.3). Both leave through the display ramp, as a level's frame does (h3_frame_display_ramp); the stops against Xenia
+below were measured with the earlier encodes. With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, the fitted one's
 -0.6..+0.75 with a closer shape (the cells' spread 0.43..0.90 against 0.69..1.12): the fitted one stays the default until
 the menu's own scene light (its sky and plain, h3_level.c) is right. Each fitted-menu knob below still overrides */
 int h3_frame_menu_from_data(void)
@@ -1099,24 +1097,12 @@ void h3_frame_render(void)
 		parameters.screen_filter[3] = HALO_ENV_TICK("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
 			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", !h3_frame_menu_from_data()) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
 			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
-		/* (the fitted menu, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
-		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
-		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
-		that ratio is the filter's own (0.067 0.106 0.271 = 1 : 1.58 : 4.04) to the power 1.3 (1.58^1.3 = 1.81,
-		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. An earlier version
-		encoded it by the 360's four lines instead, which bend at 1/16 of white: on an sRGB screen the dark
-		parts came out more saturated than the captures (0.75 against 0.62) and the bright parts paler (0.50
-		against 0.57), grey-white at the top. Now the composite raises its colour to the power and encodes it
-		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
-		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
-		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: the earlier encode)) */
-		/* (from the data: the power is gone. The 360's final_composite desaturates by Rec. 709's weights (0.2126 0.7152 0.0722
-		in its c229..c231, the filter times them) where this build took 0.299 0.587 0.114, and its gamma is 0.9 (above);
-		what the power 1.3 stood for - the menu's colours, decoded by sRGB, hold the filter's ratio to that power - is the
-		front end's encode, BT.709's curve (below, display_power -2). HALO_H3_SCREEN_POWER=1.3 with HALO_H3_MENU_BT709=0:
-		the fitted menu's) */
-		/* (with the 360's output the power is gone: it stood for the ramp as sent to a BT.709 television - see the
-		encode below) */
+		/* (the screen's power under the front end's screen effect: the filtered colour to this power before an sRGB
+		encode. Fitted to two direct 360 captures, whose colours decoded by sRGB hold the filter's ratio to the power
+		1.3 at every brightness: that is the 360's display ramp as it is sent to a BT.709 television (BT.709's
+		encode of the ramp's value read as sRGB, about the power 1.28 over sRGB's), so with the 360's output - the
+		ramp itself, a PC screen's - there is no power. HALO_H3_SCREEN_POWER=p: that power (with HALO_H3_OUTPUT_360=0,
+		the fitted menu's 1.3)) */
 		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", h3_frame_menu_from_data() || frame_output_360() ? 0.0f : 1.3f);
 		/* (from the data: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 the fitted 0.299 0.587 0.114) */
 		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", h3_frame_menu_from_data()) ? 1.0f : 0.0f;
