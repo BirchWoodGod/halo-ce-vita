@@ -8164,6 +8164,7 @@ static boolean teleport_switch(long bsp)
 	unsigned long long began = vita_host_time_us() / 1000ULL;
 	int state;
 
+	h3_level_part_request_urgent(bsp);
 	while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE && vita_host_time_us() / 1000ULL - began < 120000)
 		Sleep(5);
 	if (state != PART_READY_STATE)
@@ -8497,7 +8498,9 @@ static void parts_switch_check(real_point3d const *point)
 	state = h3_level_part_request(bsp);
 	if (state != PART_READY_STATE && state != PART_FAILED_STATE)
 	{
-		/* (not made yet: the worker's finish waited for - the game stops for it) */
+		/* (not made yet: made next - before the zone set's others still queued -, the worker's finish waited for -
+		the game stops for it) */
+		state = h3_level_part_request_urgent(bsp);
 		unsigned long long began = vita_host_time_us() / 1000ULL;
 
 		platform_log("h3 parts: the player at %.2f %.2f %.2f is in structure BSP %ld, its part not made yet: waited for", point->x, point->y,
