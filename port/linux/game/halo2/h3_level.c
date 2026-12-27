@@ -34168,6 +34168,7 @@ H3_ALIGN static void level_bind(struct made_bind *bind)
 	h3_grenades_bind(bind);
 	h3_spec_weapons_bind(bind);
 	h3_objphys_bind(bind);
+	h3_vehicle_stall_bind(bind);
 	/* (this unit's: the change colours' objects - a render hook's - and the reflection cubes, the tags' names for a part's
 	make, the water's light, the teams' colours, the water splashes' first bitmap) */
 	{

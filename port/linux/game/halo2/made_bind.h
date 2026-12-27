@@ -121,5 +121,6 @@ void h3_equipment_bind(struct made_bind *bind);      /* h3_equipment.c: the equi
 void h3_grenades_bind(struct made_bind *bind);       /* h3_grenades.c: the spike's and firebomb's */
 void h3_spec_weapons_bind(struct made_bind *bind);   /* h3_spec_weapons.c: the aim's falloff */
 void h3_objphys_bind(struct made_bind *bind);        /* h3_objphys.c: the objects' physics kinds */
+void h3_vehicle_stall_bind(struct made_bind *bind);  /* h3_vehicle_stall.c: the stalled vehicles' effects */
 
 #endif
