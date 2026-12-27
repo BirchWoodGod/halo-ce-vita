@@ -33,6 +33,7 @@ with no window and no sound, offline. The exit status: 0 every level made, 1 som
 
 #include "cseries.h"
 #include "h3_vita_maps.h"
+#include "made_delta.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -575,6 +576,34 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 }
 
 /* one level made by two copies of this program (the pack's make, then the image's); 1 made */
+/* the folder's index of the files the Vita reads (made_delta.h: what a send to the card compares; the make's own log and
+result are the PC's, not in it) */
+static void vita_maps_delta_index(char const *folder, char const *title, char const *level)
+{
+	char names[4][300], here[VITA_MAPS_ARGUMENT + 80];
+	char const *list[5];
+	struct made_delta_index index;
+	int n = 0, k;
+
+	if (!strcmp(title, "halo2"))
+		snprintf(names[n++], sizeof(names[0]), "%s.map", level);
+	else
+	{
+		snprintf(names[n++], sizeof(names[0]), "%s.h3pixels", level);
+		snprintf(names[n++], sizeof(names[0]), "%s.h3level", level);
+		snprintf(names[n++], sizeof(names[0]), "%s.h3bind", level);
+	}
+	snprintf(names[n++], sizeof(names[0]), "manifest.txt");
+	for (k = 0; k < n; k++)
+		list[k] = names[k];
+	list[n] = NULL;
+	snprintf(here, sizeof(here), "%s/", folder);
+	made_delta_host_paths(1);
+	if (!made_delta_index_folder(here, list, &index))
+		printf("note: %s: the folder's index (delta.idx) could not be written: a send sends every file whole\n", folder);
+	made_delta_index_free(&index);
+}
+
 static int vita_maps_level(char const *self, char const *out, char const *title, char const *level, int index, int count, long timeout)
 {
 	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], why[600] = "";
@@ -595,7 +624,9 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		fflush(stdout);
 		return 0;
 	}
-	/* (an image and bind of an earlier make not left beside a new pack) */
+	/* (an image and bind of an earlier make not left beside a new pack; the index made again at the end) */
+	snprintf(path, sizeof(path), "%s/delta.idx", folder);
+	remove(path);
 	snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
 	remove(path);
 	snprintf(path, sizeof(path), "%s/%s.h3bind", folder, level);
@@ -618,6 +649,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 			char room[64];
 
 			vita_maps_halo2_manifest(folder, level, result, vita_maps_now() - started);
+			vita_maps_delta_index(folder, title, level);
 			vita_maps_result_value(result, "tag_cache_room", room, sizeof(room));
 			printf("level %d/%d %s/%s: done (%.0f MB, %.0f s; tag cache %.1f MB of the Vita's 32)\n", index, count, title, level,
 				(double)size / (1024.0 * 1024.0), vita_maps_now() - started, strtoul(room, NULL, 10) / (1024.0 * 1024.0));
@@ -656,6 +688,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		unsigned long sum = 0;
 
 		vita_maps_manifest(folder, level, result, image_result, vita_maps_now() - started);
+		vita_maps_delta_index(folder, title, level);
 		snprintf(path, sizeof(path), "%s/%s.h3pixels", folder, level);
 		vita_maps_file_sum(path, &size, &sum);
 		snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);

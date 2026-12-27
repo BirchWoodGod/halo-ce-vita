@@ -88,6 +88,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "tag_relocate.h"
 #include "pack_record.h"
 #include "made_bind.h"
+#include "made_delta.h"
 
 #include <unistd.h>
 #include <math.h>
@@ -15869,6 +15870,10 @@ H3_ALIGN static boolean pixel_pack_compiled(char const *maps_directory, char con
 	boolean sized = FALSE, checked = FALSE;
 	FILE *file;
 
+	/* (what a send to the card left - patches, new files - put in place first: made_delta.h) */
+	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo3\\%s\\", name);
+	if (!made_delta_settle(manifest, line, sizeof(line)))
+		platform_log("h3 level: %s: vitamaps/halo3/%s: a send to the card could not be put in place whole: %s", name, name, line);
 	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo3\\%s\\manifest.txt", name);
 	file = fopen(manifest, "r");
 	if (!file)

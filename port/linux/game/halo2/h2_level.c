@@ -91,6 +91,7 @@ const char *cache_files_map_directory(void);
 #include "cache/physical_memory_map.h"
 #include <zlib.h>
 #include <pthread.h>
+#include "made_delta.h"
 #include "h2_materials.h"
 #include "h2_plasma_shield.h"
 #include "h2_shadows.h"
@@ -31251,6 +31252,11 @@ boolean h2_level_compiled_path(char const *maps_directory, char const *name, cha
 
 	if (!h2_level_name_plain(name))
 		return FALSE;
+	/* (what a send to the card left - patches, new files - put in place first: made_delta.h) */
+	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\", name);
+	if (!made_delta_settle(manifest, why, sizeof(why)))
+		platform_log("h2 level: %s: vitamaps/halo2/%s: a send to the card could not be put in place whole: %s", name, name, why);
+	why[0] = 0;
 	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\manifest.txt", name);
 	if (!(file = fopen(manifest, "rb")))
 		return FALSE;
