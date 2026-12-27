@@ -83,6 +83,8 @@ enum
 
 /* ---------- globals */
 
+enum { BLOWS = 8 };
+
 static struct
 {
 	boolean recording;
@@ -92,15 +94,16 @@ static struct
 	/* the document's slot of each player (their absolute index), -1 none */
 	int slot_of[TRACKED];
 	long datum_of[TRACKED];
-	/* the blow that kills, this tick */
-	struct
+	/* the blows that kill, this tick: one a unit (two players may trade
+	kills in one tick) */
+	struct title_results_blow
 	{
-		boolean set;
 		long tick;
 		long definition_index;
 		long victim_unit;
 		boolean headshot;
-	} kill;
+	} blows[BLOWS];
+	int blow_count;
 	/* per slot: the counters an objective event is told by, and the
 	spree under way and its best */
 	struct
@@ -777,11 +780,26 @@ void title_results_damage(long object_index, long definition_index, long owner_p
 		return;
 	if (killing)
 	{
-		results.kill.set = TRUE;
-		results.kill.tick = game_time_get();
-		results.kill.definition_index = definition_index;
-		results.kill.victim_unit = object_index;
-		results.kill.headshot = headshot ? TRUE : FALSE;
+		long now = game_time_get();
+		int index, kept = 0;
+		struct title_results_blow *blow = NULL;
+
+		/* (last tick's are gone; this unit's earlier blow is replaced) */
+		for (index = 0; index < results.blow_count; index++)
+		{
+			if (results.blows[index].tick == now && results.blows[index].victim_unit != object_index)
+				results.blows[kept++] = results.blows[index];
+		}
+		results.blow_count = kept;
+		if (results.blow_count < BLOWS)
+			blow = &results.blows[results.blow_count++];
+		if (blow)
+		{
+			blow->tick = now;
+			blow->definition_index = definition_index;
+			blow->victim_unit = object_index;
+			blow->headshot = headshot ? TRUE : FALSE;
+		}
 	}
 	/* a hit: another player's unit hurt by this player's blow, not a melee */
 	{
@@ -826,19 +844,38 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	struct player_datum *killer_player, *dead_player;
 	struct title_results_event *event;
 	int killer_slot = -1, dead_slot = -1;
-	boolean blow = results.kill.set && results.kill.tick == game_time_get();
-	boolean suicide = killing_player_index == NONE || killing_player_index == dead_player_index;
+	struct title_results_blow const *blow = NULL;
+	/* (a suicide is the player's own kill; a death of no player's, a fall
+	or a kill volume, is a death only, as the engine's own counts say) */
+	boolean suicide = killing_player_index != NONE && killing_player_index == dead_player_index;
 	char key[TITLE_RESULTS_KEY];
 
 	if (!results.recording || dead_player_index == NONE || !game_engine_can_score())
 		return;
 	dead = slot_player(dead_player_index, &dead_slot);
-	killer = suicide ? NULL : slot_player(killing_player_index, &killer_slot);
+	killer = suicide || killing_player_index == NONE ? NULL : slot_player(killing_player_index, &killer_slot);
 	dead_player = player_try_and_get(dead_player_index);
 	killer_player = killer ? player_try_and_get(killing_player_index) : NULL;
+	/* the blow that killed this player's unit, this tick */
+	if (dead_player)
+	{
+		long now = game_time_get();
+		int index;
+
+		for (index = 0; index < results.blow_count && !blow; index++)
+		{
+			struct title_results_blow const *candidate = &results.blows[index];
+
+			if (candidate->tick == now && candidate->victim_unit != NONE &&
+				(candidate->victim_unit == dead_player->unit_index || candidate->victim_unit == dead_player->dead_unit_index))
+			{
+				blow = candidate;
+			}
+		}
+	}
 	key[0] = 0;
 	if (blow)
-		weapon_key(results.kill.definition_index, key, (int)sizeof(key));
+		weapon_key(blow->definition_index, key, (int)sizeof(key));
 	/* the weapon's counts (the original's damage categories) */
 	if (dead)
 	{
@@ -859,7 +896,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 			else
 			{
 				weapon->kills++;
-				if (blow && results.kill.headshot)
+				if (blow && blow->headshot)
 					weapon->headshots++;
 			}
 		}
@@ -871,7 +908,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 				killer->versus[dead_slot]++;
 		}
 	}
-	else if (dead)
+	else if (dead && suicide)
 	{
 		struct title_results_weapon *weapon = title_results_weapon_of(dead, key);
 
@@ -882,14 +919,14 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	event = title_results_event_add(&results.game);
 	if (event)
 	{
-		long victim_unit = blow ? results.kill.victim_unit : NONE;
+		long victim_unit = blow ? blow->victim_unit : NONE;
 
 		event->kind = TITLE_RESULTS_EVENT_KILL;
 		event->seconds = seconds_now();
 		event->player = killer_slot;
 		event->other = dead_slot;
 		event->weapon = title_results_weapon_key(&results.game, key);
-		if (blow && results.kill.headshot)
+		if (blow && blow->headshot)
 			event->marks |= TITLE_RESULTS_KILL_HEADSHOT;
 		if (suicide)
 			event->marks |= TITLE_RESULTS_KILL_SUICIDE;
@@ -905,7 +942,6 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 		if (killer_player && player_position(killer_player, event->position))
 			event->marks |= TITLE_RESULTS_KILL_KILLER_POSITION;
 	}
-	results.kill.set = FALSE;
 }
 
 void title_results_update(void)

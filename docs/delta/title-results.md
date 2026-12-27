@@ -149,6 +149,8 @@ carnage report when one came.
 
 `t` is seconds since the game started. Positions are world units
 `[x, y, z]`. Players are their slots in `players`, in the order they joined.
+A kill with `killer` -1 is a death no player caused (a fall, a kill volume);
+`suicide` is a player's own kill.
 Past 4000 events, the rest are dropped and counted. Unlike the originals'
 1000-entry ring, nothing is overwritten.
 
