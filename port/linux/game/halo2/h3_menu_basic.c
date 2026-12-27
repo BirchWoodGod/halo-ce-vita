@@ -113,7 +113,6 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_wanted(void);
-boolean halo3_mode_without_ui_map(void);
 /* (halo2_files.h) the set of Halo 3's files in use: "mcc", "xbox360"; NULL for none */
 const char *halo3_files_set(void);
 boolean halo2_mode_join_invite(char const *link, int open);
@@ -316,7 +315,6 @@ static struct
 	boolean looked, without_menu_map;
 	boolean maps_read;
 	boolean on;               /* shown this frame: this engine's main menu up, the front end wanted */
-	boolean declined;         /* B on the main screen: this engine's menus till the game is started again */
 	short screen;
 	short focus[NUMBER_OF_BASIC_SCREENS];
 	short game, map;
@@ -1630,14 +1628,8 @@ static void back(void)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
-		/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
-		if (halo3_mode_without_ui_map())
-		{
-			platform_log("h3 menu: basic: B: no ui.map, no other menus to go back to");
-			break;
-		}
-		basic.declined = TRUE;
-		platform_log("h3 menu: basic: B: this engine's menus");
+		/* (Halo 3 mode's main menu, with no other behind it: B keeps it up, as Halo 2 mode's main menu does) */
+		platform_log("h3 menu: basic: B on the main screen: it stays (it is the main menu)");
 		break;
 	case _basic_screen_lobby:
 		h3_net_leave("B in the lobby");
@@ -2259,7 +2251,7 @@ boolean h3_menu_basic_active(void)
 /* (halo2_mode.c's lobby hooks) drawn over this engine's main menu, which is neither drawn nor pressed under it */
 boolean h3_menu_basic_shown(void)
 {
-	return basic.on && !basic.declined && main_menu_is_active();
+	return basic.on && main_menu_is_active();
 }
 
 /* (halo2_mode.c, each frame, after h3_menu_update - which runs the lobby's network game, h3_net_update) */
@@ -2282,7 +2274,6 @@ void h3_menu_basic_update(void)
 	game's) */
 	if (h3_net_outside_join_take())
 	{
-		basic.declined = FALSE;
 		basic.note[0] = 0;
 		h3_net_password_close(&basic.password);
 		basic.online_join_asked = 0;
@@ -2307,8 +2298,6 @@ void h3_menu_basic_update(void)
 		basic.dialog_on = TRUE;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
-	if (basic.declined)
-		return;
 	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
 	h3_coop_lobby_update(halo3odst_mode_active() && basic.screen == _basic_screen_campaign);
 	if (!was_on)
@@ -2829,9 +2818,9 @@ int h3_menu_basic_draw(void const *bounds)
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
 			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ||
 				(basic.screen == _basic_screen_direct && (basic.address.on || focus > 0)) ? "Join Game" : basic.naming ? "Done" : "Select");
-		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
-		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
-			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" :
+		/* (the main screen is the main menu: no B there) */
+		if (basic.screen != _basic_screen_main)
+			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_lobby ? "Leave" :
 				basic.naming || basic.password.on || basic.address.on || (basic.screen == _basic_screen_direct && h3_net_address_looking()) ?
 				"Cancel" : basic.screen == _basic_screen_matchmaking && match_can_cancel() ? "Stop Searching" : "Back");
 	}

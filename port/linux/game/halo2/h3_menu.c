@@ -45,8 +45,8 @@ the map and level pictures (maps\images\*.blf) are not drawn; the custom game
 is started on this machine as a level with the variant (no lobby on the
 network).
 
-B on the main menu: this engine's main menu (its menus the fallback); the
-front end is not asked for again until the game is restarted.
+B on the main menu keeps it up: it is Halo 3 mode's main menu, as Halo 2
+mode's is (another game is picked from the Guide's SWITCH).
 HALO_H3_MENU=0: no front end (Halo 3 mode starts 005_intro as before).
 HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
 (HALO_TEST_H3_MENU_STEP_MS) from the menu's fourth second (tests: these go to
@@ -124,7 +124,6 @@ short h3_menu_camera_track(float *frame);
 int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
-void h3_menu_declined_reset(void);
 #include "h3_loading.h"
 #include "h3_armor.h"
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
@@ -156,7 +155,6 @@ short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
-void h3_menu_declined_reset(void) {}
 boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
 boolean h3_loading_active(void) { return FALSE; }
 void h3_loading_draw(float progress) { (void)progress; }
@@ -184,7 +182,6 @@ void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, uns
 void director_script_camera(boolean scripted);
 void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,
 	real field_of_view, word transition_time);
-void main_goto_main_menu(void);
 long halo_screen_width(void);
 
 /* ---------- constants */
@@ -757,7 +754,7 @@ struct h3m_camera
 
 static struct
 {
-	boolean tried, loaded, declined, asked;
+	boolean tried, loaded, asked;
 	long scenario_index;
 	unsigned long generation;
 	struct h3m_screen screens[NUMBER_OF_H3M_SCREENS];
@@ -8298,20 +8295,9 @@ static void back(void)
 		screen_close();
 		return;
 	}
-	/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
-	{
-		boolean halo3_mode_without_ui_map(void);
-
-		if (halo3_mode_without_ui_map())
-		{
-			platform_log("h3 menu: B on the main menu: no ui.map, no other menus to go back to");
-			return;
-		}
-	}
-	platform_log("h3 menu: back to this engine's main menu");
-	h3m.declined = TRUE;
-	director_script_camera(FALSE);
-	main_goto_main_menu();
+	/* (the main menu: Halo 3 mode's main menu, with no other behind it - B keeps it up, as Halo 2 mode's main
+	menu does; another game is picked from the Guide's SWITCH) */
+	platform_log("h3 menu: B on the main menu: it stays (it is the main menu)");
 }
 
 /* ---------- public code */
@@ -8418,12 +8404,7 @@ boolean h3_menu_wanted(void)
 {
 	char const *setting = HALO_ENV_TICK("HALO_H3_MENU");
 
-	return !h3m.declined && !(setting && !atoi(setting));
-}
-
-void h3_menu_declined_reset(void)
-{
-	h3m.declined = FALSE;
+	return !(setting && !atoi(setting));
 }
 
 void h3_menu_update(void)
