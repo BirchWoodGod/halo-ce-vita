@@ -216,6 +216,7 @@ More settings with a row in the menus. The row is named first.
 | TOUCH CONTROLS | `input.touch_controls` | Android only: `"auto"` (the default) shows them when no controller is connected, or `"on"` and `"off"`. |
 | SPEAKERS, BUFFER SIZE, RESAMPLING | `audio.channels`, `audio.buffer_frames`, `audio.resampling` | Audio Setup on the setup screen. The buffer is in sample frames (512 by default on computers); raise it if the sound cuts out. Resampling is `"xbox"` by default, or `"sinc"` or `"linear"`. |
 | INTERNET PLAY | `network.online` | Host and join games over the internet. On by default. Network Setup. |
+| ONLINE SERVICE | `network.service` | Where the online services come from: `"delta"` (the default) or `"ogh_live"`, for the games OGH.Live covers. OGH.Live isn't available yet, so the row shows only with `debug.service_choice` on. Halo always uses Delta. See [delta/services.md](delta/services.md#online-service-providers). Network Setup. |
 | UPNP PORT FORWARDING | `network.allow_upnp` | Ask your router to forward the internet play port. On by default. |
 | JOIN FROM CLIPBOARD | `network.join_from_clipboard` | An invite link on the clipboard when the game comes to the front: `"never"` (the default), `"ask"` or `"always"`. Network Setup. |
 | PROTOCOL | `network.protocol` | `"auto"` (the default) uses Delta where it can and OpenCE otherwise; `"opence"` uses OpenCE only. Setup screen. |

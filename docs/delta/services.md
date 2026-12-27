@@ -43,7 +43,7 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Halo 2's and Halo 3's say their title and carry their own carnage report on each line (their medals; Halo 2's best spree, head shots and time alive); each title keeps its own service record | per playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
 | 11 | `bans` | Network-wide matchmaking bans, with reason texts | not yet (servers keep their own bans) | |
-| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | voice messages, mutes on the profile, Halo 3's clan screens, clan playlists |
+| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | mutes on the profile, Halo 3's clan screens, clan playlists (no voice messages) |
 | 13 | `file_share` | File share: slots and quota for films, clips, screenshots, variants, Forge layouts | not yet | |
 | 14 | `achievements` | Achievements as per-title badges | not yet | |
 
@@ -81,6 +81,37 @@ digest of the map and of shared.map. A joining copy with other files is
 told before the game starts, in one line ("This server uses MCC's Halo 2
 files. Yours are the Xbox files."). A host that sends none is checked for
 nothing, and older copies ignore it.
+
+## Online service providers
+
+The services can come from another provider for the games it covers:
+`network.service` in config.toml, `"delta"` (the default) or `"ogh_live"`.
+`port/linux/include/network_service.h` holds the providers, the titles each
+covers and the services each serves.
+
+| Provider | `network.service` | Titles | Serves |
+| --- | --- | --- | --- |
+| Delta | `"delta"` | every title | every service |
+| OGH.Live | `"ogh_live"` | Halo 2, Halo 3, ODST | nothing yet: its adapter isn't written |
+
+- A title the chosen provider doesn't cover uses Delta. Halo 1 always does,
+  so Halo 1's play with older releases and with Legacy never depends on it.
+- A service the chosen provider doesn't serve is not available. Nothing is
+  asked of any site for it, and the menus show their empty or off state.
+  The game list says "OGH.Live isn't available yet."
+- Only the services change hands: sign-in and the profile, presence, friends
+  and invites, the game list, matchmaking, stats, title storage and
+  messages. The game's own traffic between players is its title's protocol
+  either way. Updates, crash reports, clips, the chat filter's names and
+  Delta's signed tables stay ours.
+- In the code, every request to Delta's site goes through one URL builder
+  that knows each path's service (`network_service_of_path`), and the game
+  list's thread runs each service only while it is served. Project Ark's
+  menus get an empty backend, whose sign-in reads "cannot access the
+  service".
+- Network Settings shows ONLINE SERVICE with `debug.service_choice` on, or
+  once something other than Delta is picked. It's hidden otherwise, because
+  only Delta serves anything yet.
 
 ## The services list
 

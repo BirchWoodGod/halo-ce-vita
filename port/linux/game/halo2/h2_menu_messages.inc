@@ -14,7 +14,10 @@ XOnlineMessage* calls - delta_services/adapters/halo2_core_stubs.c - read
 as a behavior map: a list of messages by kind and sender, each with its
 details and a read flag, and a selected message's answers), in this
 engine's dialog: the shared choice dialog (CAMPAIGN OPTIONS) the friends
-list and a player's options use. Text only; voice mail later.
+list and a player's options use. Text only: no voice mail. The original's
+send screen offers Record Voice only to a player who may use voice
+(xbox_live_message_send_screen.cpp's list); no row here records or plays
+one.
 
 Included by h2_menu.c, after the friends list's dialogs (h2_menu_social_*):
 it uses their statics, and keeps the messages in their own file.

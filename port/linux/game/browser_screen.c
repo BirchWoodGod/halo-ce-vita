@@ -107,6 +107,7 @@ presses that button, and the right button is B.
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "../src/browser.h"
+#include "network_service.h"
 #include "delta.h"
 #include "halo_port_limits.h"
 #include "halo_join_reasons.h"
@@ -5211,6 +5212,10 @@ static void draw_empty_list(
 	case BROWSER_LIST_OFF:
 		title = "Internet play is off.";
 		line = "Turn on Internet Play in Settings.";
+		break;
+	case BROWSER_LIST_UNAVAILABLE:
+		title = NETWORK_SERVICE_UNAVAILABLE_LINE;
+		line = "Pick Delta in Network Settings.";
 		break;
 	case BROWSER_LIST_FAILED:
 		title = "The game list is offline.";

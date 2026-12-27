@@ -2865,9 +2865,15 @@ void updater_poll(SDL_Window *window)
 	answers) */
 	if (platform_packaged())
 	{
+#ifdef HALO_STEAM_DECK
+		platform_log("update: %s is out (this is %s); the Steam Deck build: download its next one",
+			updater_latest_version, HALO_VERSION);
+		build_identity_watermark_update(updater_latest_version, "by downloading the Steam Deck build");
+#else
 		platform_log("update: %s is out (this is %s); a packaged install: update Chupathingy with your "
 			"package manager", updater_latest_version, HALO_VERSION);
 		build_identity_watermark_update(updater_latest_version, "Chupathingy with your package manager");
+#endif
 		return;
 	}
 	/* (a newer release with no file for this build, such as a 32-bit one

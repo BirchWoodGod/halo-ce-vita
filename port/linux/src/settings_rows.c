@@ -362,6 +362,9 @@ static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
 static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", NULL };
+/* (network.service: OGH.Live has no adapter yet, network_service.h) */
+static const char *const service_choices[] = { "delta", "ogh_live", NULL };
+static const char *const service_names[] = { "DELTA", "OGH.LIVE (NOT YET)", NULL };
 static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
 static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
 static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };
@@ -612,6 +615,7 @@ static const struct settings_row settings_rows[] =
 	{ 0, "MUSIC VOLUME", "audio.music_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
 	{ 0, "EFFECTS VOLUME", "audio.effects_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
 	{ 0, "INTERNET PLAY", "network.online", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "ONLINE SERVICE", "network.service", _kind_choices, service_choices, service_names, 0, 0 },
 	{ 0, "JOIN FROM CLIPBOARD", "network.join_from_clipboard", _kind_choices, join_clipboard_choices, NULL, 0, 0 },
 	{ 0, "COPY INVITE LINK", "network.copy_to_clipboard", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "CHAT", "chat.enabled", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1006,6 +1010,13 @@ static int row_shown(int row)
 		return 0;
 	}
 #endif
+	/* (ONLINE SERVICE: only Delta serves anything yet, so with
+	debug.service_choice, or once something else is picked) */
+	if (!strcmp(settings_rows[row].key, "network.service") && !config_boolean("debug.service_choice") &&
+		same(config_string("network.service"), "delta"))
+	{
+		return 0;
+	}
 	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
 	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
 		return 0;
@@ -1755,6 +1766,8 @@ static const struct
 	  "Host and join games over the internet." },
 	{ "network.allow_upnp",
 	  "Ask the router to forward the game's port." },
+	{ "network.service",
+	  "Friends, the game list and matchmaking. Halo always uses Delta." },
 	{ "network.map_downloads",
 	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
