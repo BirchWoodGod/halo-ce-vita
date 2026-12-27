@@ -207,6 +207,8 @@ and signatures in lowercase hex):
 - **Nameplates.** A certificate answer for a device that has `play` and a
   handle may also carry `"nameplates"`: the hex of up to 4 CPLT grants
   (below), one per title, for the account the certificate names.
+- **Grants.** It may also carry `"grants"`: the hex of up to 4 CGRT
+  account grants (below), one after another, for the same account.
 
 - **Refusals:** 400 a malformed request; 401 `{"error": "nonce"}` (get a
   new nonce) or `{"error": "signature"}`; 403 with `"revoked": true`,
@@ -357,6 +359,35 @@ bytes 0 to 39):
   names the grant's account, with the issuer chained to the home network's
   root keys; anything else is the plain plate. The host tells the lobby
   each player's plate.
+
+### Account grants
+
+**CGRT, an account grant** (format 1, 112 bytes; signed by the same issuer,
+over `"chupathingy grant v1\n"` + bytes 0 to 47): what staff gave an account
+in a title, or the account's own roles.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `CGRT` |
+| 4 | 1 | format, 1 |
+| 5 | 1 | title: 3 Halo 3; 0 the account's own roles |
+| 6 | 2 | reserved, 0 |
+| 8 | 4 | issued |
+| 12 | 4 | expires |
+| 16 | 8 | the issuer's key ID |
+| 24 | 16 | account |
+| 40 | 4 | unlocks |
+| 44 | 4 | roles |
+| 48 | 64 | signature |
+
+- Checked as CPLT is (the issuer's key ID and signature, issued inside the
+  issuer's validity, the clock's grace), against the issuer certificate and
+  the root keys alone, so offline and on system link too; the account must
+  be the one the player proves. It lasts no longer than the certificate.
+- Halo 3's unlock bits, never reused: `0x1` the staff chest, `0x2` Recon;
+  `0x100` to `0x8000` the pieces held for achievements (Security, Katana,
+  Mark V, ODST, Rogue, Scout, Ascetic, Commando), each opening its own
+  piece. Roles (title 0): `0x1` Pro.
 
 ## Devices
 

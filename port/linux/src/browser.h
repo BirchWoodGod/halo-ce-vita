@@ -822,6 +822,11 @@ int browser_identity_card(const unsigned char *account, unsigned char *certifica
 machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
 IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
 int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
+/* the account's grant (CGRT) for a title (3 Halo 3; 0 the account's own
+roles) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_GRANT_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_grant(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

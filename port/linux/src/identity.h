@@ -30,6 +30,10 @@ enum
 	IDENTITY_NAMEPLATE_SIZE = IDENTITY_NAMEPLATE_HEADER + 64,
 	/* the most grants a certificate answer carries (a title each) */
 	IDENTITY_NAMEPLATES_MOST = 4,
+	/* an account grant (CGRT): 48 bytes signed, and the signature; the most an answer carries */
+	IDENTITY_GRANT_HEADER = 48,
+	IDENTITY_GRANT_SIZE = IDENTITY_GRANT_HEADER + 64,
+	IDENTITY_GRANTS_MOST = 4,
 	IDENTITY_DEVICE_HEADER = 84,
 	IDENTITY_HANDLE_MOST = 20,
 	IDENTITY_DEVICE_MOST = IDENTITY_DEVICE_HEADER + IDENTITY_HANDLE_MOST + IDENTITY_SIGNATURE_SIZE,
@@ -151,6 +155,16 @@ struct identity_nameplate
 	unsigned char account[IDENTITY_ID_SIZE];
 };
 
+/* an account grant (CGRT): what staff gave an account in a title (its
+unlock bits), or the account's own roles (title 0) */
+struct identity_grant
+{
+	int title;
+	unsigned long issued, expires, unlocks, roles;
+	unsigned char issuer[IDENTITY_KEY_ID_SIZE];
+	unsigned char account[IDENTITY_ID_SIZE];
+};
+
 struct identity_revoked
 {
 	unsigned long serial, issued, next_update;
@@ -196,6 +210,11 @@ issued in its time and in date (IDENTITY_OK) */
 int identity_parse_nameplate(const unsigned char *data, int size, struct identity_nameplate *nameplate);
 int identity_check_nameplate(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	unsigned long now, struct identity_nameplate *nameplate);
+/* an account grant: well-formed (1), then signed by that (checked) issuer,
+issued in its time and in date (IDENTITY_OK) */
+int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant);
+int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_grant *grant);
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked);
 int identity_check_revoked(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	struct identity_revoked *revoked);
