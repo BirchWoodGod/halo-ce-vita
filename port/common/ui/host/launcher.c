@@ -333,6 +333,8 @@ struct target
 	float x0, y0, x1, y1;
 	int kind;
 	int index;
+	/* a row's arrows (ui_style_setting_arrows; 0: none) */
+	float arrow_left, arrow_middle;
 };
 
 /* the input, as the screens take it */
@@ -3524,7 +3526,19 @@ static void target_add(float x0, float y0, float x1, float y1, int kind, int ind
 	launcher.targets[launcher.target_count].y1 = y1;
 	launcher.targets[launcher.target_count].kind = kind;
 	launcher.targets[launcher.target_count].index = index;
+	launcher.targets[launcher.target_count].arrow_left = 0.0f;
+	launcher.targets[launcher.target_count].arrow_middle = 0.0f;
 	launcher.target_count++;
+}
+
+/* the target just added has arrows: a click from left on steps its value,
+back left of middle */
+static void target_arrows(float left, float middle)
+{
+	if (!launcher.target_count)
+		return;
+	launcher.targets[launcher.target_count - 1].arrow_left = left;
+	launcher.targets[launcher.target_count - 1].arrow_middle = middle;
 }
 
 /* the backdrop: dark space and stars (the plasma is the selection's: the
@@ -3680,8 +3694,12 @@ static float draw_row(const struct row *row, int index, float x, float y, float 
 	/* (a setting: the row the Guide's SETTINGS draws too) */
 	if ((row->setting || row->key[0]) && row->cycles)
 	{
+		float left, middle;
+
 		ui_style_setting(x, y, width, height, 1.3f, row->label, row->badge, row->value, picked && lit);
+		ui_style_setting_arrows(&left, &middle);
 		target_add(x, y, x + width, y + height, _target_row, index);
+		target_arrows(left, middle);
 		return height;
 	}
 	ui_style_row(x, y, width, height, picked && lit);
@@ -3729,6 +3747,9 @@ static float draw_row(const struct row *row, int index, float x, float y, float 
 			picked && lit ? COLOR_ROW_GLOW : 0, x + width - 11.0f - value_width - label_x, row->label);
 	}
 	target_add(x, y, x + width, y + height, _target_row, index);
+	/* (the arrows: right - 129 to right) */
+	if (row->cycles)
+		target_arrows(x + width - 11.0f - 135.0f, x + width - 11.0f - 62.0f);
 	return height;
 }
 
@@ -6687,8 +6708,14 @@ static void point_at_layout(float layout_x, float layout_y, int click)
 			launcher.selected = target->index;
 			launcher.status[0] = '\0';
 		}
+		/* (on a row's arrows: the left one's side of its value back, the
+		right one's on) */
 		if (click)
-			input(_button_a);
+		{
+			int step = ui_style_setting_arrow_step(target->arrow_left, target->arrow_middle, layout_x);
+
+			input(step < 0 ? _button_left : step > 0 ? _button_right : _button_a);
+		}
 		break;
 	case _target_section:
 		if (click)
