@@ -3737,8 +3737,6 @@ static void s1m_silence_kit(void)
 	{
 		/* (the kit plasma rifle's charge: Halo 3's plasma rifle has no charge; the plasma pistol's is its own, played here) */
 		"sound\\sfx\\weapons\\plasma rifle\\startcharge",
-		/* (the kit plasma grenade's flight loop: Halo 3's projectile carries no sound in flight) */
-		"sound\\sfx\\weapons\\plasma grenade\\plasma_projectile",
 		NULL
 	};
 	long k, silenced = 0;
@@ -3756,36 +3754,6 @@ static void s1m_silence_kit(void)
 		silenced++;
 	}
 	platform_log("h3 sound1: %ld kit sounds Halo 3 has none of made silent", silenced);
-	/* (a check: the Halo 3 plasma grenade's attachments, the object's 0xBC (0x20 each), logged) */
-	if (s1_log(1))
-	{
-		long i;
-
-		for (i = 0; i < s1.tag_count; i++)
-		{
-			struct h3_cache_tag t;
-			char const *name;
-			long count = 0, a;
-			unsigned long at = 0;
-
-			if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'proj' || !t.address || !(name = h3_cache_tag_name(s1.cache, i)) ||
-				!strstr(name, "plasma_grenade"))
-			{
-				continue;
-			}
-			h3_cache_block(s1.cache, t.address + 0xBC, 0x20, &count, &at);
-			platform_log("h3 sound1: %s: %ld attachments", name, count);
-			for (a = 0; a < count; a++)
-			{
-				long r = h3_cache_reference(s1.cache, at + 0x20 * (unsigned long)a);
-				struct h3_cache_tag rt;
-
-				if (r != NONE && h3_cache_tag_get(s1.cache, r, &rt))
-					platform_log("h3 sound1: %s attachment %ld: %c%c%c%c %s", name, a, (int)(rt.group_tag >> 24), (int)(rt.group_tag >> 16 & 0xFF),
-						(int)(rt.group_tag >> 8 & 0xFF), (int)(rt.group_tag & 0xFF), h3_cache_tag_name(s1.cache, r));
-			}
-		}
-	}
 }
 
 /* (a level's: read again on the next) */

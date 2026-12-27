@@ -157,7 +157,8 @@ static struct
 
 /* the stand-ins' loops a projectile carries in flight (the engine's looping
 sounds, given Halo 3's samples also when Halo 3's sound plays natively): the
-rocket's (Halo 3's rocket_proj lsnd's loop) */
+rocket's (Halo 3's rocket_proj lsnd's loop) and the plasma grenade's (its
+projectile's attached lsnd, plas_proj: its first track's loop) */
 static struct
 {
 	char const *stand_in;
@@ -165,6 +166,7 @@ static struct
 } const h3_projectile_loop_rows[] =
 {
 	{ "sound\\sfx\\weapons\\rocket launcher\\rl_projectile", "weapons\\rocket_launcher\\rocket_proj\\projectile\\loop" },
+	{ "sound\\sfx\\weapons\\plasma grenade\\plasma_projectile", "weapons\\plasma_grenade\\plas_proj" },
 	{ NULL, NULL }
 };
 
@@ -219,8 +221,24 @@ static unsigned long field32(struct h3_cache *cache, unsigned long address)
 	return h3_cache_read32(cache, address);
 }
 
+/* a looping sound's (lsnd) first track's loop sound (its tracks 0x28, 0x90
+each: the loop at 0x24, as h3_sound1.c's loops read them), NONE if none */
+static long lsnd_first_loop(struct h3_cache *cache, char const *path)
+{
+	long tag = h3_cache_find_tag(cache, 'lsnd', path), count = 0;
+	unsigned long at = 0;
+	struct h3_cache_tag t;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x28, 0x90, &count, &at) || count < 1)
+	{
+		return NONE;
+	}
+	return h3_cache_reference(cache, at + 0x24);
+}
+
 /* a Halo 3 sound's first pitch range's permutations added to out (at most
-room): FALSE if the sound is not in the map */
+room): FALSE if the sound (a snd!, else an lsnd's first loop) is not in the map */
 static long sound_permutations_read(struct h3_cache *cache, char const *name, long *out, long room)
 {
 	char path[256];
@@ -233,6 +251,8 @@ static long sound_permutations_read(struct h3_cache *cache, char const *name, lo
 
 	snprintf(path, sizeof(path), "sound\\%s", name);
 	tag = h3_cache_find_tag(cache, 'snd!', path);
+	if (tag == NONE)
+		tag = lsnd_first_loop(cache, path);
 	gestalt = h3_cache_find_tag(cache, 'ugh!', NULL);
 	if (tag == NONE || gestalt == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_tag_get(cache, gestalt, &g))
 		return 0;
