@@ -907,6 +907,10 @@ static boolean option_change(short row, short delta)
 	return TRUE;
 }
 
+#define BASIC_NO_NETWORK_ONLINE "Hosting an online game needs a network connection."
+#define BASIC_NO_NETWORK_LOCAL "No network: a local game, for this machine's players and bots."
+#define BASIC_NETWORK_LOST "The network connection was lost."
+
 static void note(char const *text)
 {
 	snprintf(basic.note, sizeof(basic.note), "%s", text);
@@ -1371,6 +1375,7 @@ static void basic_accept(void)
 {
 	short focus = basic.focus[basic.screen];
 	struct h3_net_game game;
+	boolean network;
 
 	switch (basic.screen)
 	{
@@ -1410,16 +1415,29 @@ static void basic_accept(void)
 				note("No Halo 3 multiplayer maps were found.");
 				break;
 			}
+			/* (no network but loopback: HOST ONLINE GAME needs one, said in the dialog; HOST GAME is a local lobby, as
+			Halo 3's custom games lobby is played offline, for this machine's players and bots. As a System Link lobby
+			its own client found the network down and the lobby ended at once, with nothing said) */
+			network = h3_net_network_available();
+			if (focus == _basic_main_host_online && !network)
+			{
+				note_stay(BASIC_NO_NETWORK_ONLINE);
+				h3_net_refused_say(BASIC_NO_NETWORK_ONLINE);
+				platform_log("h3 menu: basic: HOST ONLINE GAME: no network");
+				break;
+			}
 			lobby_game(&game);
 			/* (HOST ONLINE GAME: hosted for the internet and announced on the game list) */
-			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game))
+			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, &game))
 			{
 				note("The game could not be hosted.");
 				break;
 			}
-			platform_log("h3 menu: basic: %s: %s on %s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
-				game.variant, game.map);
+			platform_log("h3 menu: basic: %s: %s on %s%s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
+				game.variant, game.map, network ? "" : " (no network: a local game)");
 			screen_open(_basic_screen_lobby);
+			if (!network)
+				note(BASIC_NO_NETWORK_LOCAL);
 		}
 		else if (focus == _basic_main_direct)
 		{
@@ -2390,7 +2408,12 @@ void h3_menu_basic_update(void)
 		}
 		else
 		{
-			note("The game is no longer available.");
+			/* (a hosted lobby ended as the network went down - Wi-Fi off: said as that) */
+			char const *line = h3_net_network_available() ? "The game is no longer available." : BASIC_NETWORK_LOST;
+
+			note_stay(line);
+			if (line == BASIC_NETWORK_LOST)
+				h3_net_refused_say(line);
 			screen_open(_basic_screen_main);
 		}
 	}
