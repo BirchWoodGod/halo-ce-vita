@@ -39,6 +39,14 @@ A variant is written back the same way (h3_map_variant_write): the header chunk 
 place). Every field read is kept, so a file read and written again is the same bytes; the Collection's '_fsm' chunk
 after the end is not written. Forge's save (h3_map_variant_save) makes one from the variant the map was played on, or
 the map's default variant with its changes taken off, and the editor's changes.
+
+The Xbox 360's own map variant files (a player's Forge maps, h3_saved_files.h) are read as well: the variant object
+as the 360 keeps it in memory, its places as floats, its quotas' objects as the tags of the map file it was saved on.
+Those are made this map's palettes' as the variant is laid over a map: by the tags, when the variant's checksum is
+this map file's (the CRC-32 of the signature in its header: the same Xbox 360 map); otherwise - an MCC copy of the
+map, or another 360 one - by the order the original makes a variant's quotas in (the map's sandbox palettes, in
+turn: vehicles, weapons, equipment, scenery, teleporters, goals, spawners), each quota checked against the palette
+entry it falls on (its most allowed and its price), and logged. A variant whose quotas don't fit the map is not used.
 */
 
 #include <ctype.h>
@@ -55,6 +63,7 @@ the map's default variant with its changes taken off, and the editor's changes.
 
 #include "h3_map_variant.h"
 #include "h3_cache.h"
+#include "h3_saved_files.h"
 #include "../../src/port_folders.h"
 #ifdef _WIN32
 #include "cseries_windows.h"
@@ -70,6 +79,8 @@ the map's default variant with its changes taken off, and the editor's changes.
 void platform_log(const char *format, ...);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 const char *platform_folder(enum port_folder folder);
+static boolean h3_map_variant_read_x360(unsigned char const *data, unsigned long size, struct h3_map_variant *variant, char *why,
+	long why_size);
 
 /* ---------- the file */
 
@@ -173,6 +184,14 @@ boolean h3_map_variant_read(
 	memset(variant, 0, sizeof(*variant));
 	if (why && why_size > 0)
 		why[0] = 0;
+	/* (an Xbox 360 file: its own reader) */
+	if (size >= 0x30 && (!memcmp(data, "_blf", 4) || !memcmp(data, "flb_", 4)))
+	{
+		struct h3sf_blf blf;
+
+		if (h3sf_blf_read(data, size, &blf, NULL, 0) && h3sf_blf_chunk(&blf, "mapv", -1))
+			return h3_map_variant_read_x360(data, size, variant, why, why_size);
+	}
 	/* the variant's chunk */
 	for (;;)
 	{
@@ -637,6 +656,143 @@ void h3_map_variant_object_shape(
 	object->bottom = shape == 2 ? (float)object->sizes[2] * 60.0f / 65535.0f : shape == 3 ? (float)object->sizes[3] * 60.0f / 65535.0f : 0.0f;
 }
 
+/* ---------- an Xbox 360 file */
+
+/* (a 360 file's object made this reader's: the file's floats kept, the packed numbers a written file would have made
+from them) */
+static void x360_object(struct h3_map_variant const *variant, struct h3sf_map_variant_object const *in, long index,
+	struct h3_map_variant_object *o)
+{
+	struct h3_map_variant_object packed;
+	int k;
+
+	memset(o, 0, sizeof(*o));
+	if (!in->flags)
+		return;
+	o->exists = TRUE;
+	o->flags = in->flags;
+	o->quota = in->quota;
+	o->has_parent = (in->flags & 0x100) != 0;
+	if (o->has_parent)
+	{
+		o->parent = ((unsigned long long)in->parent_id << 32) | ((unsigned long long)(unsigned short)in->parent_bsp << 16) |
+			((unsigned long long)(unsigned char)in->parent_type << 8) | (unsigned char)in->parent_source;
+	}
+	/* (what the original packs a place for: an edited object, or one the variant added) */
+	if (!(in->flags & 0x02) && index < variant->scenario_count)
+		return;
+	packed = *o;
+	h3_map_variant_object_place(variant, &packed, in->position, in->forward, in->up);
+	o->placed = TRUE;
+	memcpy(o->cell, packed.cell, sizeof(o->cell));
+	o->up_default = packed.up_default;
+	o->up_code = packed.up_code;
+	o->turn = packed.turn;
+	for (k = 0; k < 3; k++)
+	{
+		o->position[k] = in->position[k];
+		o->forward[k] = in->forward[k];
+		o->up[k] = in->up[k];
+	}
+	o->type = in->type;
+	o->mp_flags = in->placement_flags;
+	o->engines = in->engine_flags;
+	o->shared = in->shared;
+	o->spawn_seconds = in->spawn_seconds;
+	o->team = in->team;
+	packed = *o;
+	h3_map_variant_object_shape(&packed, in->shape, in->width, in->length, in->top, in->bottom);
+	o->shape = packed.shape;
+	memcpy(o->sizes, packed.sizes, sizeof(o->sizes));
+	o->width = o->shape ? in->width : 0.0f;
+	o->length = o->shape == 3 ? in->length : 0.0f;
+	o->top = o->shape >= 2 ? in->top : 0.0f;
+	o->bottom = o->shape >= 2 ? in->bottom : 0.0f;
+}
+
+static void x360_from_file(struct h3sf_map_variant const *file, struct h3_map_variant *variant)
+{
+	struct h3_map_variant_header *h = &variant->header;
+	struct h3sf_metadata const *m = &file->metadata;
+	long i;
+	int k;
+
+	memset(variant, 0, sizeof(*variant));
+	variant->x360 = TRUE;
+	h->id = m->unique_id;
+	for (k = 0; k < 16 && m->name[k]; k++)
+		h->title[k] = m->name[k];
+	h3sf_name_text(m->name, variant->title, sizeof(variant->title));
+	memcpy(h->description, m->description, sizeof(m->description));
+	h->description[sizeof(h->description) - 1] = 0;
+	memcpy(h->author, m->author, sizeof(m->author));
+	h->author[sizeof(h->author) - 1] = 0;
+	for (k = 0; k < (int)sizeof(variant->author) - 1 && h->author[k]; k++)
+		variant->author[k] = h->author[k] >= 0x20 && h->author[k] < 0x7F ? h->author[k] : '?';
+	variant->author[k] = 0;
+	h->file_type = (unsigned char)(m->file_type & 0x1F);
+	h->flag = m->author_is_online ? 1 : 0;
+	h->owner = m->author_id;
+	h->size = m->size_in_bytes;
+	h->date = m->date;
+	h->length = (unsigned long)m->length_seconds;
+	h->campaign = (unsigned long)m->campaign_id;
+	h->engine = (unsigned char)(m->game_engine_type & 0xF);
+	h->difficulty = (unsigned char)(m->campaign_difficulty & 0x7);
+	h->hopper = m->campaign_insertion_point;
+	h->game = m->game_id;
+	/* (the version this reader's own form has: a variant written back is the Collection's form) */
+	h->version = H3_MAP_VARIANT_VERSION;
+	h->checksum = file->map_signature_hash;
+	h->built_in = file->built_in;
+	h->kind = (unsigned char)(file->engine_subtype & 0xF);
+	for (k = 0; k < 14; k++)
+		h->starts[k] = (unsigned short)((file->type_start[k] + 1) & 0x1FF);
+	variant->map_id = (unsigned long)file->map_id;
+	variant->scenario_count = file->scenario_objects;
+	variant->object_count = file->variant_objects;
+	variant->quota_count = file->quota_count;
+	memcpy(variant->bounds, file->bounds, sizeof(variant->bounds));
+	variant->budget = file->budget;
+	variant->spent = file->spent;
+	for (i = 0; i < variant->object_count; i++)
+		x360_object(variant, &file->objects[i], i, &variant->objects[i]);
+	for (i = 0; i < variant->quota_count; i++)
+	{
+		struct h3_map_variant_quota *q = &variant->quotas[i];
+
+		q->id = file->quotas[i].definition;
+		q->minimum = file->quotas[i].minimum;
+		q->maximum = file->quotas[i].maximum;
+		q->count = file->quotas[i].placed;
+		q->most = file->quotas[i].maximum_allowed;
+		q->price = file->quotas[i].price;
+	}
+}
+
+static boolean h3_map_variant_read_x360(unsigned char const *data, unsigned long size, struct h3_map_variant *variant, char *why,
+	long why_size)
+{
+	struct h3sf_map_variant *file = malloc(sizeof(*file));
+	struct h3sf_blf blf;
+	char reason[H3SF_WHY_SIZE];
+	boolean read;
+
+	memset(variant, 0, sizeof(*variant));
+	if (!file)
+	{
+		snprintf(why, (size_t)why_size, "out of memory");
+		return FALSE;
+	}
+	read = h3sf_blf_read(data, size, &blf, reason, sizeof(reason)) && h3sf_map_variant_read(data, &blf, file, reason, sizeof(reason));
+	if (read)
+		x360_from_file(file, variant);
+	else
+		snprintf(why, (size_t)why_size, "%s", reason);
+	free(file);
+	return read;
+}
+
 /* ---------- which variant */
 
 static struct
@@ -838,8 +994,9 @@ static boolean name_is_variant_file(char const *name)
 /* (the folders map variants lie in, beside the maps folder - as the game's files have them - or in it) */
 enum
 {
-	/* (the game's two beside the maps folder, one in it, and Forge's own for the map: <save root>/forge/<map>) */
-	NUMBER_OF_VARIANT_FOLDERS = 4,
+	/* (the game's two beside the maps folder, one in it, Forge's own for the map: <save root>/forge/<map>, and the
+	player's imported ones: <save root>/forge/imported) */
+	NUMBER_OF_VARIANT_FOLDERS = 5,
 	/* the most files a folder is looked through for */
 	VARIANT_FOLDER_MAXIMUM_FILES = 1024,
 	VARIANT_FILE_NAME_SIZE = 96,
@@ -848,6 +1005,11 @@ enum
 /* the folder's path on this machine, with no separator at its end */
 static void folder_path(char const *maps_directory, unsigned folder, char *out, size_t size)
 {
+	if (folder == 4)
+	{
+		h3_map_variant_import_folder(out, size);
+		return;
+	}
 	if (folder == 3)
 	{
 		char const *forge = platform_folder(_port_folder_forge);
@@ -866,12 +1028,12 @@ static void folder_path(char const *maps_directory, unsigned folder, char *out, 
 	{
 #ifdef _WIN32
 	/* (the port's file calls take the game's path and find its folder themselves, xbox_files.c) */
-	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS - 1] = { "..\\map_variants", "..\\hopper_map_variants", "map_variants" };
+	static char const *const folders[3] = { "..\\map_variants", "..\\hopper_map_variants", "map_variants" };
 	size_t length = strlen(maps_directory);
 
 	snprintf(out, size, "%s%s%s", maps_directory, length && maps_directory[length - 1] == '\\' ? "" : "\\", folders[folder]);
 #else
-	static char const *const folders[NUMBER_OF_VARIANT_FOLDERS - 1] = { "../map_variants", "../hopper_map_variants", "map_variants" };
+	static char const *const folders[3] = { "../map_variants", "../hopper_map_variants", "map_variants" };
 	char host[1024];
 	size_t length;
 
@@ -882,6 +1044,17 @@ static void folder_path(char const *maps_directory, unsigned folder, char *out, 
 	snprintf(out, size, "%s/%s", host, folders[folder]);
 #endif
 	}
+}
+
+void h3_map_variant_import_folder(char *out, size_t size)
+{
+	char const *forge = platform_folder(_port_folder_forge);
+
+#ifdef _WIN32
+	snprintf(out, size, "%s\\imported", forge ? forge : "?");
+#else
+	snprintf(out, size, "%s/imported", forge ? forge : "/nonexistent");
+#endif
 }
 
 static void file_path(char const *folder, char const *name, char *out, size_t size)
@@ -1191,6 +1364,367 @@ static long quota_tag(struct h3_cache *cache, unsigned long scenario, struct h3_
 	return NONE;
 }
 
+/* ---------- an Xbox 360 file's quotas made this map's */
+
+/* the map's sandbox palettes, in the order the original makes a variant's quotas of them: each entry's palette and
+index (this reader's quota id), its tag as the map file numbers it, its tag here, its most allowed and price */
+struct x360_entry
+{
+	unsigned palette, index;
+	unsigned long datum;
+	long tag;
+	unsigned char most;
+	float price;
+};
+
+static long x360_entries(struct h3_cache *cache, unsigned long scenario, struct x360_entry *entries, long maximum)
+{
+	long n = 0, count, i;
+	unsigned palette;
+
+	for (palette = 1; palette <= 7; palette++)
+	{
+		unsigned long block;
+
+		if (!h3_cache_block(cache, scenario + H3MV_VARIANT_PALETTE + 0xC * (palette - 1), H3MV_VARIANT_PALETTE_SIZE, &count, &block))
+			continue;
+		for (i = 0; i < count && n < maximum; i++)
+		{
+			unsigned long element = block + H3MV_VARIANT_PALETTE_SIZE * (unsigned long)i;
+			unsigned long most = h3_cache_read32(cache, element + 0x14);
+			struct x360_entry *e = &entries[n++];
+
+			e->palette = palette;
+			e->index = (unsigned)i;
+			e->datum = h3_cache_read32(cache, element + 0xC);
+			e->tag = h3_cache_reference(cache, element);
+			e->most = (unsigned char)(most == 0 || most > 255 ? 255 : most);
+			e->price = h3_cache_readf(cache, element + 0x18);
+		}
+	}
+	return n;
+}
+
+/* (the palettes an object of a multiplayer type can be from, a bit for each of palettes 1 to 7: vehicles, weapons,
+equipment, scenery, teleporters, goals, spawners; 0: any - an ordinary object, type 0, is of any palette in the files,
+equipment and scenery alike) */
+static unsigned x360_type_palettes(unsigned char type)
+{
+	switch (type)
+	{
+	case 1: return 1u << 2;
+	/* (the grenades are the equipment palette's first kinds) */
+	case 2: return (1u << 2) | (1u << 3);
+	case 4: return (1u << 2) | (1u << 3);
+	case 5: return 1u << 3;
+	case 6: case 7: case 8: return 1u << 1;
+	case 9: case 10: case 11: return 1u << 5;
+	case 0: return 0;
+	default: return (1u << 4) | (1u << 6) | (1u << 7);
+	}
+}
+
+/* (a quota the entry it falls on: its most allowed and price, and the palettes its placed objects' types allow) */
+static boolean x360_entry_fits(struct x360_entry const *e, struct h3_map_variant_quota const *q, unsigned palettes)
+{
+	return e->most == q->most && fabsf(e->price - q->price) < 0.01f && (!palettes || (palettes & (1u << e->palette)));
+}
+
+/* an Xbox 360 file's quotas made this map's palettes' (FALSE, why: they don't fit it); how says by what */
+static boolean x360_resolve(struct h3_cache *cache, unsigned long scenario, struct h3_map_variant *variant, char *why, size_t why_size,
+	char *how, size_t how_size)
+{
+	struct x360_entry *entries = malloc(sizeof(*entries) * H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	long map[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	unsigned palettes[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	long n, k, e, skipped = 0, found = 0, i;
+	unsigned long hash = 0;
+	boolean same_file, ok = FALSE;
+
+	if (!entries)
+	{
+		snprintf(why, why_size, "out of memory");
+		return FALSE;
+	}
+	n = x360_entries(cache, scenario, entries, H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	same_file = h3_cache_map_signature_hash(cache, &hash) && hash == variant->header.checksum;
+	/* (which palettes each quota can be from, by the types of the placed objects of it) */
+	memset(palettes, 0, sizeof(palettes));
+	for (i = 0; i < variant->object_count; i++)
+	{
+		struct h3_map_variant_object const *o = &variant->objects[i];
+
+		if (o->exists && o->placed && o->quota >= 0 && o->quota < variant->quota_count)
+			palettes[o->quota] |= x360_type_palettes(o->type);
+	}
+	/* the same map file: each quota's tag is one of its palettes' */
+	if (same_file)
+	{
+		for (k = 0; k < variant->quota_count; k++)
+		{
+			map[k] = NONE;
+			for (e = 0; e < n && map[k] == NONE; e++)
+			{
+				if (entries[e].datum == variant->quotas[k].id)
+					map[k] = e;
+			}
+			found += map[k] != NONE;
+		}
+		ok = found == variant->quota_count;
+		if (ok)
+			snprintf(how, how_size, "saved on this map file (its checksum %08lX): %ld quotas by their tags", hash, variant->quota_count);
+	}
+	/* another copy of the map: the quotas laid on the palettes' entries in order - the original makes a variant's quotas
+	of them so -, an entry this map has that the file's map didn't passed over (the Collection added kinds at palettes'
+	ends). Of the ways to lay them, the one where most quotas fit their entry: its most allowed and its price, as the
+	original copied them in; never an entry of a palette its placed objects' types rule out. Half must fit (the
+	Collection changed many kinds' prices and most allowed: of a Foundry variant's 155, 116 fit) */
+	if (!ok && variant->quota_count <= n)
+	{
+		long const K = variant->quota_count, N = n;
+		/* (score[k][e]: the best of the first k quotas laid within the first e entries; NONE: no way) */
+		long *score = malloc(sizeof(*score) * (size_t)(K + 1) * (size_t)(N + 1));
+		long fits = 0;
+
+		if (score)
+		{
+#define X360_SCORE(k, e) score[(k) * (N + 1) + (e)]
+			for (e = 0; e <= N; e++)
+				X360_SCORE(0, e) = 0;
+			for (k = 1; k <= K; k++)
+			{
+				X360_SCORE(k, 0) = NONE;
+				for (e = 1; e <= N; e++)
+				{
+					struct x360_entry const *entry = &entries[e - 1];
+					struct h3_map_variant_quota const *q = &variant->quotas[k - 1];
+					long best = X360_SCORE(k, e - 1), laid = NONE;
+
+					if (X360_SCORE(k - 1, e - 1) != NONE && (!palettes[k - 1] || (palettes[k - 1] & (1u << entry->palette))))
+						laid = X360_SCORE(k - 1, e - 1) + (entry->most == q->most) + (fabsf(entry->price - q->price) < 0.01f) * 2;
+					X360_SCORE(k, e) = laid != NONE && laid >= best ? laid : best;
+				}
+			}
+			ok = X360_SCORE(K, N) != NONE;
+			/* (back through it: each quota's entry, the earliest of equal ways - the kinds passed over the latest, as the
+			Collection added its own at palettes' ends) */
+			for (k = K, e = N; ok && k > 0 && e > 0; e--)
+			{
+				struct x360_entry const *entry = &entries[e - 1];
+				struct h3_map_variant_quota const *q = &variant->quotas[k - 1];
+
+				if (X360_SCORE(k, e - 1) == X360_SCORE(k, e))
+					continue;
+				map[k - 1] = e - 1;
+				fits += x360_entry_fits(entry, q, 0);
+				k--;
+			}
+			ok = ok && k == 0;
+#undef X360_SCORE
+			free(score);
+		}
+		skipped = N - K;
+		if (ok && fits * 2 < K)
+		{
+			snprintf(why, why_size, "its quotas don't fit this map's palettes (%ld of its %ld match an entry's most allowed and price; "
+				"this map's palettes have %ld kinds)", fits, K, N);
+			ok = FALSE;
+		}
+		else if (ok)
+		{
+			snprintf(how, how_size, "saved on another copy of the map (checksum %08lX, this map's %s): its %ld quotas laid on map %lu's "
+				"palettes in order, %ld of them fitting their entry's most allowed and price%s", variant->header.checksum,
+				h3_cache_is_x360(cache) ? "another" : "unknown: the Collection's", K, variant->map_id, fits,
+				skipped ? ", passing over kinds this map's palettes have that the file's didn't" : "");
+		}
+		else
+			snprintf(why, why_size, "its quotas don't fit this map's palettes (no way to lay them that its objects' types allow)");
+	}
+	else if (!ok)
+	{
+		snprintf(why, why_size, "it has %ld quotas, more than this map's palettes have kinds (%ld): another map's", variant->quota_count, n);
+	}
+	if (ok)
+	{
+		for (k = 0; k < variant->quota_count; k++)
+			variant->quotas[k].id = ((unsigned long)entries[map[k]].palette << 16) | entries[map[k]].index;
+		variant->x360 = FALSE;
+	}
+	free(entries);
+	return ok;
+}
+
+/* (HALO_H3_MAP_VARIANT_WRITE_X360=path: a test's, and a player's file for an Xbox 360) the variant laid over the map
+written as the Xbox 360 saves one: its quotas the map's sandbox palettes in order, each with its tag as this map file
+numbers it, and the map file's checksum (an MCC map has none: the variant's own is kept) */
+static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct h3_map_variant const *variant, char const *path,
+	char *why, size_t why_size)
+{
+	struct h3sf_map_variant *file = malloc(sizeof(*file));
+	struct x360_entry *entries = malloc(sizeof(*entries) * H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	unsigned char *bytes = malloc(H3SF_MAP_VARIANT_FILE_SIZE);
+	long remap[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	struct h3_map_variant_header const *h = &variant->header;
+	struct h3sf_metadata *m;
+	long n, i, q, e;
+	unsigned long hash;
+	boolean written = FALSE;
+	int k;
+
+	if (!file || !entries || !bytes)
+	{
+		snprintf(why, why_size, "out of memory");
+		goto done;
+	}
+	n = x360_entries(cache, scenario, entries, H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	if (n > H3SF_MAP_VARIANT_QUOTAS)
+	{
+		snprintf(why, why_size, "the map's palettes have %ld kinds, more than a 360 file holds", n);
+		goto done;
+	}
+	memset(file, 0, sizeof(*file));
+	file->header.build_number = 11855;
+	file->header.scenario_slot = 0xFFFF;
+	m = &file->metadata;
+	m->unique_id = h->id;
+	for (k = 0; k < 16; k++)
+		m->name[k] = h->title[k];
+	memcpy(m->description, h->description, sizeof(m->description) - 1);
+	memcpy(m->author, h->author, sizeof(m->author) - 1);
+	m->file_type = 10;
+	m->author_is_online = h->flag;
+	m->author_id = h->owner;
+	m->size_in_bytes = H3SF_MAP_VARIANT_FILE_SIZE;
+	m->date = h->date;
+	m->length_seconds = (int32_t)h->length;
+	m->campaign_id = (int32_t)h->campaign;
+	m->map_id = (int32_t)variant->map_id;
+	m->game_engine_type = h->engine;
+	m->campaign_difficulty = h->difficulty;
+	m->campaign_insertion_point = h->hopper;
+	m->game_id = h->game;
+	file->header.metadata = *m;
+	file->version = H3SF_MAP_VARIANT_VERSION;
+	file->scenario_objects = (int16_t)variant->scenario_count;
+	file->variant_objects = (int16_t)variant->object_count;
+	file->quota_count = (int16_t)n;
+	file->map_id = (int32_t)variant->map_id;
+	memcpy(file->bounds, variant->bounds, sizeof(file->bounds));
+	file->engine_subtype = h->kind;
+	file->budget = variant->budget;
+	file->spent = variant->spent;
+	file->built_in = h->built_in;
+	file->map_signature_hash = h3_cache_map_signature_hash(cache, &hash) ? (uint32_t)hash : (uint32_t)h->checksum;
+	for (k = 0; k < H3SF_OBJECT_TYPES; k++)
+		file->type_start[k] = (int16_t)((int)h->starts[k] - 1);
+	for (k = 0; k < H3SF_SIMULATION_INDICES; k++)
+		file->simulation[k] = -1;
+	/* the quotas: every palette entry, with what the variant's own quota of it says */
+	for (e = 0; e < n; e++)
+	{
+		struct h3sf_map_variant_quota *fq = &file->quotas[e];
+
+		fq->definition = (uint32_t)entries[e].datum;
+		fq->maximum_allowed = entries[e].most;
+		fq->price = entries[e].price;
+	}
+	for (q = 0; q < variant->quota_count; q++)
+	{
+		long tag = quota_tag(cache, scenario, variant, q);
+		unsigned long id = variant->quotas[q].id;
+
+		remap[q] = NONE;
+		for (e = 0; e < n && remap[q] == NONE; e++)
+		{
+			if (((unsigned long)entries[e].palette << 16 | entries[e].index) == id || (id >> 16 > 7 && tag != NONE && entries[e].tag == tag))
+				remap[q] = e;
+		}
+		if (remap[q] != NONE && (id >> 16) >= 1 && (id >> 16) <= 7)
+		{
+			struct h3sf_map_variant_quota *fq = &file->quotas[remap[q]];
+
+			fq->minimum = variant->quotas[q].minimum;
+			fq->maximum = variant->quotas[q].maximum;
+			fq->placed = variant->quotas[q].count;
+			fq->maximum_allowed = variant->quotas[q].most;
+			fq->price = variant->quotas[q].price;
+		}
+	}
+	for (i = 0; i < H3SF_MAP_VARIANT_OBJECTS; i++)
+	{
+		struct h3sf_map_variant_object *fo = &file->objects[i];
+		struct h3_map_variant_object const *o = &variant->objects[i];
+
+		fo->object_index = fo->helper_object_index = fo->quota = -1;
+		fo->parent_id = 0xFFFFFFFFu;
+		fo->parent_bsp = -1;
+		fo->parent_type = fo->parent_source = -1;
+		fo->placement_flags = 0x0C;
+		fo->team = 9;
+		if (i >= variant->object_count || !o->exists)
+			continue;
+		fo->flags = o->flags;
+		fo->quota = o->quota >= 0 && o->quota < variant->quota_count ? (int32_t)remap[o->quota] : -1;
+		if (o->has_parent)
+		{
+			fo->parent_id = (uint32_t)(o->parent >> 32);
+			fo->parent_bsp = (int16_t)(o->parent >> 16);
+			fo->parent_type = (int8_t)(o->parent >> 8);
+			fo->parent_source = (int8_t)o->parent;
+		}
+		if (!o->placed)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			fo->position[k] = o->position[k];
+			fo->forward[k] = o->forward[k];
+			fo->up[k] = o->up[k];
+		}
+		fo->type = o->type;
+		fo->placement_flags = o->mp_flags;
+		fo->engine_flags = o->engines;
+		fo->shared = o->shared;
+		fo->spawn_seconds = o->spawn_seconds;
+		fo->team = o->team;
+		fo->shape = o->shape;
+		fo->width = o->width;
+		fo->length = o->length;
+		fo->top = o->top;
+		fo->bottom = o->bottom;
+	}
+	if (h3sf_map_variant_write(file, bytes, H3SF_MAP_VARIANT_FILE_SIZE) != H3SF_MAP_VARIANT_FILE_SIZE)
+	{
+		snprintf(why, why_size, "it could not be made");
+		goto done;
+	}
+	{
+		FILE *out;
+
+#ifdef _WIN32
+		out = fopen(path, "wb");
+#else
+#pragma push_macro("fopen")
+#undef fopen
+		out = fopen(path, "wb");
+#pragma pop_macro("fopen")
+#endif
+		if (!out)
+		{
+			snprintf(why, why_size, "%s can't be written", path);
+			goto done;
+		}
+		written = fwrite(bytes, 1, H3SF_MAP_VARIANT_FILE_SIZE, out) == H3SF_MAP_VARIANT_FILE_SIZE;
+		written = fclose(out) == 0 && written;
+		if (!written)
+			snprintf(why, why_size, "%s was not written whole", path);
+	}
+done:
+	free(bytes);
+	free(entries);
+	free(file);
+	return written;
+}
+
 /* (an object's place and multiplayer settings written into a placement) */
 static void placement_write(unsigned char *element, unsigned long size, struct h3_map_variant_object const *o)
 {
@@ -1411,7 +1945,7 @@ void h3_map_variant_cache_opened(
 	struct h3_cache *cache,
 	char const *maps_directory)
 {
-	char name[256], file[900], why[160], line[512];
+	char name[256], file[900], why[160], line[900], how[320];
 	char const *path;
 	struct h3_cache_tag scenario_tag;
 	unsigned long scenario, map_id;
@@ -1484,6 +2018,10 @@ void h3_map_variant_cache_opened(
 		return;
 	}
 	why[0] = 0;
+	how[0] = 0;
+	/* (an Xbox 360 file: its quotas made this map's palettes', or it is not used) */
+	if (variant->x360 && !x360_resolve(cache, scenario, variant, why, sizeof(why), how, sizeof(how)))
+		ok = FALSE;
 	memset(base_positioned, 0, sizeof(base_positioned));
 	/* the scenario's placements, with room for the variant's own objects */
 	for (b = 0; b < NUMBER_OF_H3MV_BLOCKS && ok; b++)
@@ -1708,9 +2246,22 @@ void h3_map_variant_cache_opened(
 		}
 		if (ok)
 		{
+			/* (the placements made, as one number: two files that lay the same objects over a map give the same) */
+			unsigned long placements = 2166136261UL;
+
+			for (b = 0; b < NUMBER_OF_H3MV_BLOCKS; b++)
+			{
+				unsigned long bytes = (unsigned long)blocks[b].count * h3mv_blocks[b].size, n;
+
+				for (n = 0; n < bytes; n++)
+					placements = ((placements ^ blocks[b].elements[n]) * 16777619UL) & 0xFFFFFFFFUL;
+				for (n = 0; n < (unsigned long)blocks[b].palette_count * H3MV_PALETTE_SIZE; n++)
+					placements = ((placements ^ blocks[b].palette[n]) * 16777619UL) & 0xFFFFFFFFUL;
+			}
 			snprintf(line, sizeof(line), "h3 map variant: %s: \"%s\" (%s) laid over the scenario: of its %ld objects, %ld of the map's "
-				"moved or changed, %ld removed, %ld added, %ld of kinds not placed", h3_cache_name(cache), variant->title, leaf,
-				variant->object_count, moved, removed, added, skipped);
+				"moved or changed, %ld removed, %ld added, %ld of kinds not placed; placements %08lx%s%s%s", h3_cache_name(cache), variant->title,
+				leaf, variant->object_count, moved, removed, added, skipped, placements, how[0] ? " (an Xbox 360 file, " : "", how,
+				how[0] ? ")" : "");
 		}
 		else
 		{
@@ -1718,6 +2269,22 @@ void h3_map_variant_cache_opened(
 				variant->title, leaf, why);
 		}
 		log_once(line);
+	}
+	/* (HALO_H3_MAP_VARIANT_WRITE_X360: the variant written as an Xbox 360 file, once a map) */
+	{
+		char const *x360_path = getenv("HALO_H3_MAP_VARIANT_WRITE_X360");
+		static char written_for[300];
+
+		if (ok && x360_path && x360_path[0] && strcmp(written_for, base_key))
+		{
+			char why_not[200];
+
+			snprintf(written_for, sizeof(written_for), "%s", base_key);
+			if (x360_write(cache, scenario, variant, x360_path, why_not, sizeof(why_not)))
+				platform_log("h3 map variant: %s: \"%s\" written as an Xbox 360 file: %s", h3_cache_name(cache), variant->title, x360_path);
+			else
+				platform_log("h3 map variant: %s: \"%s\" not written as an Xbox 360 file: %s", h3_cache_name(cache), variant->title, why_not);
+		}
 	}
 	for (b = 0; b < NUMBER_OF_H3MV_BLOCKS; b++)
 	{

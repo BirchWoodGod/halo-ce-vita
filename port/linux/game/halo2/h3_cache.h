@@ -28,6 +28,9 @@ pointer times four, less the section's virtual base), a block's elements'.
 enum
 {
 	H3_CACHE_HEADER_SIZE = 0x4000,
+	/* (an Xbox 360 map's header: its signature, 256 bytes) */
+	H3_CACHE_X360_SIGNATURE = 0x36C,
+	H3_CACHE_X360_SIGNATURE_SIZE = 0x100,
 	H3_CACHE_VERSION = 13,
 	H3_CACHE_NAME_SIZE = 256,
 	H3_CACHE_WHY_SIZE = 160,
@@ -110,6 +113,12 @@ char const *h3_cache_name(
 resources' page data big-endian (the makers swap it: h3x_swap_*) */
 boolean h3_cache_is_x360(
 	struct h3_cache const *cache);
+
+/* (an Xbox 360 map) the CRC-32 of its header's signature: what a map variant saved on this map file keeps to say so.
+FALSE: none known (MCC's maps have no such header) */
+boolean h3_cache_map_signature_hash(
+	struct h3_cache const *cache,
+	unsigned long *hash);
 
 /* whether two caches of an Xbox 360 map read the one tag section
 translation (shared: none made again for the second) */

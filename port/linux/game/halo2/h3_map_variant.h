@@ -89,6 +89,10 @@ struct h3_map_variant_header
 struct h3_map_variant
 {
 	struct h3_map_variant_header header;
+	/* read from an Xbox 360 file (h3_saved_files.h): its quotas' ids are the tags as the map that saved it numbers
+	them, until the variant is laid over a map (they are made that map's palettes' then), and its objects' places
+	are the file's own floats */
+	boolean x360;
 	char title[64];
 	char author[20];
 	unsigned long map_id;
@@ -109,6 +113,11 @@ boolean h3_map_variant_read(
 	struct h3_map_variant *variant,
 	char *why,
 	long why_size);
+
+/* (the files a player imports, h3_import.c) the folder imported map variants are kept in: <save root>/forge/imported */
+void h3_map_variant_import_folder(
+	char *out,
+	size_t size);
 
 /* a map variant's file written (the 'mvar' chunk between the files' own header and end chunks): its size,
 0 when room is too small */

@@ -135,6 +135,8 @@ struct h3_cache
 	ODST's, build 13895, by ODST's tables into MCC ODST's: h3x_header_is_odst) */
 	boolean x360;
 	boolean x360_odst;
+	/* (an Xbox 360 map) the CRC-32 of its header's signature, which a map variant saved on it keeps */
+	unsigned long signature_hash;
 	struct h3x_section x;
 	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
@@ -291,6 +293,21 @@ H3_ALIGN static void why_set(char *why, long why_size, char const *text)
 		strncpy(why, text, why_size - 1);
 		why[why_size - 1] = 0;
 	}
+}
+
+/* (Halo 3's CRC-32: from all ones, not inverted at the end) */
+H3_ALIGN static unsigned long h3_cache_signature_crc(unsigned char const *bytes, unsigned long size)
+{
+	unsigned long crc = 0xFFFFFFFFUL, k;
+	int bit;
+
+	for (k = 0; k < size; k++)
+	{
+		crc ^= bytes[k];
+		for (bit = 0; bit < 8; bit++)
+			crc = crc & 1 ? (crc >> 1) ^ 0xEDB88320UL : crc >> 1;
+	}
+	return crc & 0xFFFFFFFFUL;
 }
 
 H3_ALIGN static boolean file_read_at(FILE *file, unsigned long offset, void *out, unsigned long size)
@@ -937,6 +954,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	}
 	if (cache->map.x360)
 	{
+		cache->signature_hash = h3_cache_signature_crc(header + H3_CACHE_X360_SIGNATURE, H3_CACHE_X360_SIGNATURE_SIZE);
 		if (!open_x360(cache, header, why, why_size))
 			goto failed;
 		goto resources;
@@ -1227,6 +1245,15 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
 {
 	return cache && cache->x360;
+}
+
+H3_ALIGN boolean h3_cache_map_signature_hash(struct h3_cache const *cache, unsigned long *hash)
+{
+	if (!cache || !cache->x360)
+		return FALSE;
+	if (hash)
+		*hash = cache->signature_hash;
+	return TRUE;
 }
 
 H3_ALIGN boolean h3_cache_translation_shared(struct h3_cache const *cache, struct h3_cache const *other)
