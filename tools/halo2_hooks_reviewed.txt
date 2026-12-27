@@ -301,6 +301,7 @@ source/game/players.c ddb2627d2e47a723
 source/game/players.c e4fc6fa708ac47dc
 source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f555df8f7b1e573f
+source/game/players.c fbcb7546e86af4c9
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
 source/hs/hs.c 8aae152f6af870e5
@@ -503,6 +504,7 @@ source/main/main.c af629a500cb53b54
 source/main/main.c b6e509a956ae34fb
 source/main/main.c b9cedcfe5e4bc297
 source/main/main.c d83bbd1b6beb17fb
+source/main/main.c e3c78faa9d01d2d5
 source/main/main.c e4cba2edf5e1bf15
 source/main/main.c edea363a9156cfce
 source/main/main.c f1dee2d9e1acbff7

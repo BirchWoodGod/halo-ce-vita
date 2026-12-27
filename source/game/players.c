@@ -4949,6 +4949,7 @@ void players_update_before_game(
 		mpbots_update_actions(actions);
 #endif
 		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
+		HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film records the tick's actions, or puts its own in their place (port/linux/game/halo2/h3_film.c) */ void h3_film_actions(struct player_action *); h3_film_actions(actions); })
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;

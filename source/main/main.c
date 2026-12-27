@@ -4903,6 +4903,7 @@ void main_loop(
 			MAIN_STAGE("mpbots_lobby_update");
 			mpbots_lobby_update();
 #endif
+			HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film ends with its game; one played back sets its lobby up (port/linux/game/halo2/h3_film.c) */ void h3_film_frame(void); h3_film_frame(); })
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
 			host_rules_update();

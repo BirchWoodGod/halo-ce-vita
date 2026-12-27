@@ -295,6 +295,14 @@ void determinism_check_game_load(
 		first random choice, about 5 s in on Guardian) */
 		network_game_set_random_seed((long)determinism_globals.seed);
 	}
+#ifdef HALO_HALO2
+	{
+		/* a Halo 3 film's seed: kept, or the film's put back (halo2/h3_film.c) */
+		void h3_film_game_load(unsigned long *random_seed);
+
+		h3_film_game_load(random_seed);
+	}
+#endif
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -312,6 +320,15 @@ boolean determinism_check_actions(
 		void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions);
 
 		h3_gameplay_test_actions(dequeued, actions);
+	}
+#endif
+#ifdef HALO_HALO2
+	{
+		/* a Halo 3 film's tick: recorded, or the film's in its place
+		(halo2/h3_film.c) */
+		boolean h3_film_dequeued(boolean dequeued);
+
+		dequeued = h3_film_dequeued(dequeued);
 	}
 #endif
 	if (!determinism_active() || main_menu_is_active())
@@ -423,6 +440,53 @@ tick's check's) */
 		} \
 	}
 
+#ifdef HALO_HALO2
+/* the hashes determinism_check_tick_end writes, for a Halo 3 film's checks
+(halo2/h3_film.c): the whole state's, the random seed and the objects
+counted. TRUE: hashed */
+boolean determinism_check_state_hash(
+	unsigned long long *all,
+	unsigned long *seed,
+	long *count)
+{
+	unsigned long long players_hash = DETERMINISM_HASH_START;
+	unsigned long long objects_hash = DETERMINISM_HASH_START;
+	unsigned long long scores_hash = DETERMINISM_HASH_START;
+	unsigned long long all_hash = DETERMINISM_HASH_START;
+	unsigned long random_seed = get_random_seed();
+	long object_count = 0;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	boolean can_score = game_engine_running() ? game_engine_can_score() : FALSE;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long score = game_engine_running() && game_engine && game_engine->get_player_score ?
+			game_engine->get_player_score(iterator.datum_index, _get_score_individual) : 0;
+
+		HASH_FIELD(players_hash, iterator.datum_index);
+		HASH_FIELD(players_hash, player->unit_index);
+		HASH_FIELD(players_hash, player->team_index);
+		HASH_FIELD(players_hash, player->respawn_timer);
+		HASH_FIELD(players_hash, player->statistics.kills[0]);
+		HASH_FIELD(players_hash, player->statistics.deaths);
+		HASH_FIELD(scores_hash, iterator.datum_index);
+		HASH_FIELD(scores_hash, score);
+	}
+	HASH_FIELD(scores_hash, can_score);
+	HASH_OBJECTS(objects_hash, object_count)
+	HASH_FIELD(all_hash, random_seed);
+	HASH_FIELD(all_hash, players_hash);
+	HASH_FIELD(all_hash, objects_hash);
+	HASH_FIELD(all_hash, scores_hash);
+	*all = all_hash;
+	*seed = random_seed;
+	*count = object_count;
+	return TRUE;
+}
+#endif
+
 /* the tick loop (game_time.c), after each tick */
 void determinism_check_tick_end(
 	void)
@@ -439,6 +503,8 @@ void determinism_check_tick_end(
 	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
 	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
 	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
+	/* (a Halo 3 film's check of the tick: halo2/h3_film.c) */
+	{ void h3_film_tick_end(void); h3_film_tick_end(); }
 #endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
@@ -586,5 +652,18 @@ void determinism_check_tick_end(
 	void)
 {
 }
+
+#ifdef HALO_HALO2
+boolean determinism_check_state_hash(
+	unsigned long long *all,
+	unsigned long *seed,
+	long *count)
+{
+	*all = 0;
+	*seed = 0;
+	*count = 0;
+	return FALSE;
+}
+#endif
 
 #endif

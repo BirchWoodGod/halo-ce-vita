@@ -1,0 +1,1227 @@
+/*
+H3_FILM.C
+
+Halo 3's saved films: a game recorded as it is played, in the save
+folder, to be played back later (h3_film.h).
+
+Halo 3 recorded every game it simulated: the game's options and then each
+tick's simulation update (saved_film.cpp's saved_film_new_recording and
+saved_film_update_storage), in a BLF file - _blf, chdr (the content
+header the film list shows: name, description, date, length, map and game
+type, file type 11), athr, flmh (the film's header: build, length in
+ticks, the game options), flmd (the updates, each a 4-byte size and its
+bits), _eof, padded to 4 KB - written as a temporary file and renamed to
+.film when the game ended (c_saved_film::close). Playback ran the same
+updates through the same simulation from the same options, which gave the
+same game.
+
+This engine has no Halo 3 simulation update; its game is the players'
+actions, tick by tick, from a seed. So a film here is the same BLF file
+with the same chunks (little-endian, as MCC writes its files), and:
+
+- flmh as Halo 3's (0xfe6c bytes, its offsets), with its network version
+  0, which no Xbox 360 film has, and its game options left empty;
+- cfst (ours), after flmh: the game as it began - the host's network game
+  (map, game variant, its options, machines, players and their teams), its
+  seeds, the host's rules that change the game (air turn aim), the tick it
+  began at;
+- flmd: one record a tick, of every player's action (after the bots'
+  controls are put in), each only as far as it changed from the player's
+  last: an index, a mask of which of its eight 32-bit words changed, and
+  those words, as they were (never rounded). Before a tick, the players
+  who came and went since the last; every 30 ticks a check, the state's
+  hash after the tick (determinism_check.c's: the random seed, the
+  players, every object, the scores).
+
+What a film records and plays back:
+
+- it is recorded by the machine that runs the game (a host, or a game of
+  this machine alone): a joined machine does not run the whole simulation
+  (the host's object updates move its objects), so it records nothing;
+- a game in progress past the menus, from its first tick until its
+  postgame, or until it is left;
+- at <save folder>/halo3/films/recent/<date>-<time>_<map>_<game type>.film
+  (ODST's under halo3odst/), as .film.part until it ends. The 25 newest
+  are kept, as Halo 3's recent films; the oldest goes;
+- halo3.films_record (on) records; never in a determinism check's game;
+- halo3.film_play plays one back: the game it names hosted again with the
+  film's game variant, seeds and players (every player of another machine
+  a virtual machine's, as the bots'), each tick's actions the film's, and
+  each check compared; halo3.film_verify quits at the film's end, 0 when
+  every check matched, 3 when one did not.
+
+Halo 1 and Halo 2 are not touched: every entry here returns at once
+outside Halo 3 and ODST.
+*/
+
+#include "cseries.h"
+#include "game/game.h"
+#include "game/game_engine.h"
+#include "game/players.h"
+#include "interface/ui_widget.h"
+#include "memory/data.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "networking/network_server_manager.h"
+#include "networking/network_server_manager_internal.h"
+#include "networking/network_server_message_handler.h"
+#include "../host_rules.h"
+
+#include "h3_film.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* the film is a file of the computer's, by its own path (port/linux/include/stdio.h
+sends these through xbox_files.c, which puts every path under the data root) */
+#ifdef fopen
+#undef fopen
+#endif
+#ifdef remove
+#undef remove
+#endif
+
+void platform_log(char const *format, ...);
+const char *platform_save_root(void);
+int config_boolean(char const *name);
+const char *config_string(char const *name);
+boolean halo3_mode_active(void);
+boolean halo3odst_mode_active(void);
+char const *cache_file_loaded_map_name(void);
+boolean determinism_check_active(void);
+boolean determinism_check_state_hash(unsigned long long *all, unsigned long *seed, long *count);
+/* (posix.h's) */
+int posix_make_directory(const char *path);
+int posix_replace_file(const char *from, const char *to);
+void *posix_directory_open(const char *path);
+int posix_directory_next(void *directory, char *name, unsigned long name_size);
+void posix_directory_close(void *directory);
+
+enum
+{
+	H3_FILM_VERSION = 1,
+	/* a check every this many ticks */
+	H3_FILM_CHECK_TICKS = 30,
+	/* the recent films kept */
+	H3_FILM_RECENT_KEPT = 25,
+	/* the largest film (Halo 3's: 100 MB) */
+	H3_FILM_MAXIMUM_SIZE = 0x6400000,
+	H3_FILM_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
+	H3_FILM_ACTION_WORDS = sizeof(struct player_action) / 4,
+	H3_FILM_PATH = 1024,
+};
+
+/* the stream's records */
+enum
+{
+	/* a tick: flags (bit 0, the update queue had one), then each player
+	whose action changed (index, mask, words), then 0xFF */
+	_h3_film_record_tick = 'T',
+	/* a player here from this tick: index, datum identifier (2), its network player */
+	_h3_film_record_player = 'P',
+	/* a player gone from this tick: index */
+	_h3_film_record_player_gone = 'G',
+	/* the state after a tick: tick (4), hash (8), seed (4), objects (4) */
+	_h3_film_record_check = 'C',
+	/* the end: why (1) */
+	_h3_film_record_end = 'E',
+};
+
+enum
+{
+	_h3_film_off,
+	_h3_film_recording,
+	_h3_film_playing,
+};
+
+/* the BLF chunks' sizes (Halo 3's) */
+enum
+{
+	H3_FILM_BLF_HEADER = 0xC,
+	H3_FILM_START_SIZE = 0x30,
+	H3_FILM_CONTENT_SIZE = 0x108,
+	H3_FILM_AUTHOR_SIZE = 0x50,
+	H3_FILM_HEADER_SIZE = 0xFE6C,
+	H3_FILM_END_SIZE = 0x11,
+};
+
+/* cfst: the game as it began */
+struct h3_film_setup
+{
+	long version;
+	long title;
+	long action_size;
+	long network_game_size;
+	long network_player_size;
+	long start_tick;
+	unsigned long options_seed;
+	unsigned long network_seed;
+	long rules;
+	long host_spectates;
+	long local_machine_index;
+	long check_ticks;
+	char map_name[256];
+	char files[16];
+	long has_network_game;
+	struct network_game game;
+};
+
+static struct
+{
+	boolean read;
+	boolean record;
+	boolean verify;
+	long mode;
+	char play_path[H3_FILM_PATH];
+	/* the game's seed, from its load */
+	unsigned long options_seed;
+	boolean loaded;
+	/* recording */
+	FILE *file;
+	char part_path[H3_FILM_PATH];
+	char final_path[H3_FILM_PATH];
+	char folder[H3_FILM_PATH];
+	long stream_start;
+	/* where the next write goes */
+	long position;
+	long ticks;
+	boolean failed;
+	boolean exit_hooked;
+	struct h3_film_setup setup;
+	/* (the recorded tick's queue flag, until its actions come) */
+	boolean tick_open;
+	/* each player's last action, and the datum identifier it is of (0: no player) */
+	struct player_action last[H3_FILM_PLAYERS];
+	short identifiers[H3_FILM_PLAYERS];
+	/* playback */
+	unsigned char *data;
+	long size;
+	long cursor;
+	long stream_end;
+	boolean lobby_done;
+	boolean started;
+	boolean ended;
+	long ticks_played;
+	long checks;
+	long checks_failed;
+	long first_bad_tick;
+	long expected_tick;
+	char why[128];
+} h3_film;
+
+/* ---------- settings */
+
+static boolean h3_film_title(void)
+{
+	return halo3_mode_active() || halo3odst_mode_active();
+}
+
+static boolean h3_film_load_file(char const *path);
+
+static void h3_film_read_settings(void)
+{
+	char const *play;
+
+	if (h3_film.read)
+		return;
+	h3_film.read = TRUE;
+	h3_film.record = config_boolean("halo3.films_record") ? TRUE : FALSE;
+	h3_film.verify = config_boolean("halo3.film_verify") ? TRUE : FALSE;
+	play = config_string("halo3.film_play");
+	if (play && play[0])
+	{
+		snprintf(h3_film.play_path, sizeof(h3_film.play_path), "%s", play);
+		if (h3_film_load_file(h3_film.play_path))
+		{
+			h3_film.mode = _h3_film_playing;
+			h3_film.record = FALSE;
+		}
+		else if (h3_film.verify)
+		{
+			platform_log("film: %s can't be played", h3_film.play_path);
+			exit(2);
+		}
+	}
+}
+
+/* ---------- writing */
+
+static void h3_film_put(void const *data, long size)
+{
+	if (!h3_film.file || h3_film.failed)
+		return;
+	if (h3_film.position + size > H3_FILM_MAXIMUM_SIZE || fwrite(data, 1, (size_t)size, h3_film.file) != (size_t)size)
+	{
+		platform_log("film: %s can't be written further (%s)", h3_film.part_path,
+			h3_film.position + size > H3_FILM_MAXIMUM_SIZE ? "the largest film" : "write failed");
+		h3_film.failed = TRUE;
+		return;
+	}
+	h3_film.position += size;
+}
+
+static void h3_film_put_byte(long value)
+{
+	unsigned char byte = (unsigned char)value;
+
+	h3_film_put(&byte, 1);
+}
+
+static void h3_film_put_long(unsigned long value)
+{
+	unsigned char bytes[4] = { (unsigned char)value, (unsigned char)(value >> 8), (unsigned char)(value >> 16),
+		(unsigned char)(value >> 24) };
+
+	h3_film_put(bytes, 4);
+}
+
+static void h3_film_store_long(unsigned char *at, unsigned long value)
+{
+	at[0] = (unsigned char)value;
+	at[1] = (unsigned char)(value >> 8);
+	at[2] = (unsigned char)(value >> 16);
+	at[3] = (unsigned char)(value >> 24);
+}
+
+static void h3_film_store_short(unsigned char *at, unsigned long value)
+{
+	at[0] = (unsigned char)value;
+	at[1] = (unsigned char)(value >> 8);
+}
+
+static void h3_film_store_quad(unsigned char *at, unsigned long long value)
+{
+	h3_film_store_long(at, (unsigned long)value);
+	h3_film_store_long(at + 4, (unsigned long)(value >> 32));
+}
+
+static void h3_film_chunk_header(unsigned char *at, char const *type, long size, long major, long minor)
+{
+	memcpy(at, type, 4);
+	h3_film_store_long(at + 4, (unsigned long)size);
+	h3_film_store_short(at + 8, (unsigned long)major);
+	h3_film_store_short(at + 10, (unsigned long)minor);
+}
+
+static char const *h3_film_map_base(char const *map)
+{
+	char const *base = map;
+	char const *at;
+
+	for (at = map; *at; at++)
+	{
+		if (*at == '\\' || *at == '/')
+			base = at + 1;
+	}
+	return base;
+}
+
+static void h3_film_variant_name(char *out, long size)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long index;
+
+	snprintf(out, (size_t)size, "game");
+	if (!game)
+		return;
+	for (index = 0; index < size - 1 && index < (long)NUMBEROF(game->variant.human_readable_game_description) &&
+		game->variant.human_readable_game_description[index]; index++)
+	{
+		wchar_t c = game->variant.human_readable_game_description[index];
+
+		out[index] = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ? (char)c : '-';
+	}
+	if (index > 0)
+		out[index] = 0;
+}
+
+/* the start of the file (_blf, chdr, athr, flmh): written empty at the
+start, again with the film's length at its end */
+static void h3_film_write_head(long ticks, long file_size)
+{
+	static unsigned char head[H3_FILM_START_SIZE + H3_FILM_CONTENT_SIZE + H3_FILM_AUTHOR_SIZE + H3_FILM_HEADER_SIZE];
+	unsigned char *start = head;
+	unsigned char *content = start + H3_FILM_START_SIZE;
+	unsigned char *author = content + H3_FILM_CONTENT_SIZE;
+	unsigned char *header = author + H3_FILM_AUTHOR_SIZE;
+	unsigned char *metadata = content + 0x10;
+	char const *map = h3_film_map_base(h3_film.setup.map_name);
+	char variant[32];
+	char description[128];
+	long index;
+	boolean odst = h3_film.setup.title == 4;
+
+	csmemset(head, 0, sizeof(head));
+	h3_film_variant_name(variant, sizeof(variant));
+	/* _blf: its byte order mark, -2 as this machine writes it, and the file's name */
+	h3_film_chunk_header(start, "_blf", H3_FILM_START_SIZE, 1, 2);
+	h3_film_store_short(start + 0xC, 0xFFFE);
+	snprintf((char *)start + 0xE, 32, "%s", odst ? "halo 3 odst saved film" : "halo 3 saved film");
+	/* chdr: the film list's (saved_game_item_metadata: name, description,
+	file type 11, size, date, length, game type) */
+	h3_film_chunk_header(content, "chdr", H3_FILM_CONTENT_SIZE, 9, 2);
+	{
+		char name[16];
+
+		snprintf(name, sizeof(name), "%s", map);
+		for (index = 0; index < 15 && name[index]; index++)
+			h3_film_store_short(metadata + 0x8 + index * 2, (unsigned char)name[index]);
+	}
+	snprintf(description, sizeof(description), "%s on %s", variant, map);
+	memcpy(metadata + 0x28, description, strlen(description));
+	h3_film_store_long(metadata + 0xB8, 11);
+	h3_film_store_quad(metadata + 0xC8, (unsigned long long)file_size);
+	h3_film_store_quad(metadata + 0xD0, (unsigned long long)time(NULL));
+	h3_film_store_long(metadata + 0xD8, (unsigned long)(ticks / 30));
+	h3_film_store_long(metadata + 0xDC, (unsigned long)NONE);
+	h3_film_store_long(metadata + 0xE0, (unsigned long)NONE);
+	h3_film_store_long(metadata + 0xE4, h3_film.setup.has_network_game ?
+		(unsigned long)h3_film.setup.game.variant.game_engine_index : (unsigned long)NONE);
+	h3_film_store_long(metadata + 0xE8, (unsigned long)NONE);
+	/* athr: the build */
+	h3_film_chunk_header(author, "athr", H3_FILM_AUTHOR_SIZE, 3, 1);
+	snprintf((char *)author + 0xC, 16, "chupathingy");
+	snprintf((char *)author + 0x24, 28, "chupathingy film %d", H3_FILM_VERSION);
+	/* flmh: Halo 3's film header, network version 0 (no Xbox 360 film's), no game options */
+	h3_film_chunk_header(header, "flmh", H3_FILM_HEADER_SIZE, 10, 1);
+	snprintf((char *)header + 0x10, 32, "chupathingy film %d", H3_FILM_VERSION);
+	h3_film_store_long(header + 0x30, 0);
+	h3_film_store_long(header + 0x34, H3_FILM_VERSION);
+	h3_film_store_long(header + 0x40, (unsigned long)NONE);
+	h3_film_store_long(header + 0x50, (unsigned long)MIN((long)strlen(map), 60));
+	memcpy(header + 0x54, map, (size_t)MIN((long)strlen(map), 60));
+	header[0x90] = 1;
+	snprintf((char *)header + 0x98, 128, "local");
+	h3_film_store_long(header + 0xF928, (unsigned long)time(NULL));
+	h3_film_store_long(header + 0xF92C, (unsigned long)ticks);
+	h3_film_store_long(header + 0xF930, (unsigned long)NONE);
+	h3_film_put(head, sizeof(head));
+}
+
+static void h3_film_write_setup(void)
+{
+	unsigned char header[H3_FILM_BLF_HEADER];
+
+	h3_film_chunk_header(header, "cfst", H3_FILM_BLF_HEADER + (long)sizeof(h3_film.setup), 1, 1);
+	h3_film_put(header, sizeof(header));
+	h3_film_put(&h3_film.setup, sizeof(h3_film.setup));
+	/* flmd: its size when the film ends */
+	h3_film_chunk_header(header, "flmd", 0, 1, 1);
+	h3_film_put(header, sizeof(header));
+	h3_film.stream_start = h3_film.position;
+}
+
+static void h3_film_folder(char *out, long size)
+{
+	char const *root = platform_save_root();
+
+	snprintf(out, (size_t)size, "%s/%s/films/recent", root ? root : ".", halo3odst_mode_active() ? "halo3odst" : "halo3");
+}
+
+static void h3_film_make_folders(char const *path)
+{
+	char partial[H3_FILM_PATH];
+	long index;
+
+	snprintf(partial, sizeof(partial), "%s", path);
+	for (index = 1; partial[index]; index++)
+	{
+		if (partial[index] == '/' || partial[index] == '\\')
+		{
+			char c = partial[index];
+
+			partial[index] = 0;
+			posix_make_directory(partial);
+			partial[index] = c;
+		}
+	}
+	posix_make_directory(partial);
+}
+
+/* the oldest recent films beyond the kept number removed (their names begin with their date) */
+static void h3_film_keep_recent(void)
+{
+	for (;;)
+	{
+		void *folder = posix_directory_open(h3_film.folder);
+		char name[256];
+		char oldest[256] = "";
+		long count = 0;
+
+		if (!folder)
+			return;
+		while (posix_directory_next(folder, name, sizeof(name)))
+		{
+			size_t length = strlen(name);
+
+			if (length < 6 || strcmp(name + length - 5, ".film"))
+				continue;
+			count++;
+			if (!oldest[0] || strcmp(name, oldest) < 0)
+				snprintf(oldest, sizeof(oldest), "%s", name);
+		}
+		posix_directory_close(folder);
+		if (count <= H3_FILM_RECENT_KEPT || !oldest[0])
+			return;
+		{
+			char path[H3_FILM_PATH];
+
+			snprintf(path, sizeof(path), "%s/%s", h3_film.folder, oldest);
+			if (remove(path) != 0)
+				return;
+			platform_log("film: the oldest recent film %s removed (%d kept)", oldest, H3_FILM_RECENT_KEPT);
+		}
+	}
+}
+
+static void h3_film_finish(char const *why)
+{
+	long end;
+	unsigned char footer[H3_FILM_END_SIZE];
+	unsigned char data_header[H3_FILM_BLF_HEADER];
+	long size;
+	long stream_size;
+	boolean ok;
+
+	if (h3_film.mode != _h3_film_recording || !h3_film.file)
+		return;
+	h3_film_put_byte(_h3_film_record_end);
+	h3_film_put_byte(0);
+	end = h3_film.position;
+	stream_size = end - h3_film.stream_start;
+	csmemset(footer, 0, sizeof(footer));
+	h3_film_chunk_header(footer, "_eof", H3_FILM_END_SIZE, 1, 1);
+	h3_film_store_long(footer + 0xC, (unsigned long)(end + H3_FILM_END_SIZE));
+	h3_film_put(footer, sizeof(footer));
+	/* (padded to 4 KB, as Halo 3's) */
+	size = h3_film.position;
+	while (!h3_film.failed && (size & 4095))
+	{
+		h3_film_put_byte(0);
+		size++;
+	}
+	ok = !h3_film.failed && h3_film.ticks > 0;
+	if (ok)
+	{
+		fseek(h3_film.file, 0, SEEK_SET);
+		h3_film.position = 0;
+		h3_film_write_head(h3_film.ticks, size);
+		fseek(h3_film.file, h3_film.stream_start - H3_FILM_BLF_HEADER, SEEK_SET);
+		h3_film.position = h3_film.stream_start - H3_FILM_BLF_HEADER;
+		h3_film_chunk_header(data_header, "flmd", H3_FILM_BLF_HEADER + stream_size, 1, 1);
+		h3_film_put(data_header, sizeof(data_header));
+		ok = !h3_film.failed;
+	}
+	if (fclose(h3_film.file) != 0)
+		ok = FALSE;
+	h3_film.file = NULL;
+	h3_film.mode = _h3_film_off;
+	if (ok && posix_replace_file(h3_film.part_path, h3_film.final_path) == 0)
+	{
+		platform_log("film: recorded %s (%s): %ld ticks, %ld bytes, %.1f KB a minute", h3_film.final_path, why,
+			h3_film.ticks, size, h3_film.ticks > 0 ? (double)stream_size / 1024.0 / ((double)h3_film.ticks / 1800.0) : 0.0);
+		h3_film_keep_recent();
+	}
+	else
+	{
+		platform_log("film: %s not kept (%s)", h3_film.part_path, ok ? "can't rename it" : h3_film.failed ? "write failed" : "no ticks");
+		remove(h3_film.part_path);
+	}
+}
+
+static void h3_film_at_exit(void)
+{
+	h3_film_finish("the game quit");
+}
+
+/* the machine this one is in the game: its first local player's, NONE when it has none */
+static long h3_film_local_machine(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->local_player_index != NONE)
+			return player->network_player_data.machine_index;
+	}
+	return NONE;
+}
+
+/* a game to record: a game in progress, past the menus, that this machine runs */
+static boolean h3_film_should_record(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (!h3_film.record || !h3_film_title() || main_menu_is_active() || !game_in_progress() || !game_engine_running())
+		return FALSE;
+	if (determinism_check_active())
+		return FALSE;
+	/* (a joined machine's game is the host's: it records nothing) */
+	if (!server && global_network_game_client_get())
+		return FALSE;
+	return TRUE;
+}
+
+static void h3_film_begin(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	char stamp[32];
+	char variant[32];
+	time_t now = time(NULL);
+	struct tm *local = localtime(&now);
+
+	csmemset(&h3_film.setup, 0, sizeof(h3_film.setup));
+	h3_film.setup.version = H3_FILM_VERSION;
+	h3_film.setup.title = halo3odst_mode_active() ? 4 : 3;
+	h3_film.setup.action_size = sizeof(struct player_action);
+	h3_film.setup.network_game_size = sizeof(struct network_game);
+	h3_film.setup.network_player_size = sizeof(struct network_player);
+	h3_film.setup.start_tick = game_time_get();
+	h3_film.setup.options_seed = h3_film.options_seed;
+	h3_film.setup.network_seed = game ? game->random_seed : 0;
+	h3_film.setup.rules = host_rules_host_air_turn_aim() ? 1 : 0;
+	h3_film.setup.host_spectates = config_boolean("network.host_spectates") ? 1 : 0;
+	h3_film.setup.local_machine_index = h3_film_local_machine();
+	h3_film.setup.check_ticks = H3_FILM_CHECK_TICKS;
+	snprintf(h3_film.setup.map_name, sizeof(h3_film.setup.map_name), "%s",
+		cache_file_loaded_map_name() ? cache_file_loaded_map_name() : "");
+	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", config_string("halo3.menus"));
+	if (game)
+	{
+		h3_film.setup.has_network_game = 1;
+		h3_film.setup.game = *game;
+	}
+	h3_film_folder(h3_film.folder, sizeof(h3_film.folder));
+	h3_film_make_folders(h3_film.folder);
+	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local ? local : gmtime(&now));
+	h3_film_variant_name(variant, sizeof(variant));
+	snprintf(h3_film.final_path, sizeof(h3_film.final_path), "%s/%s_%s_%s.film", h3_film.folder, stamp,
+		h3_film_map_base(h3_film.setup.map_name), variant);
+	snprintf(h3_film.part_path, sizeof(h3_film.part_path), "%s.part", h3_film.final_path);
+	h3_film.file = fopen(h3_film.part_path, "w+b");
+	h3_film.failed = FALSE;
+	h3_film.position = 0;
+	h3_film.ticks = 0;
+	h3_film.tick_open = FALSE;
+	csmemset(h3_film.last, 0, sizeof(h3_film.last));
+	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
+	if (!h3_film.file)
+	{
+		platform_log("film: can't write %s: not recorded", h3_film.part_path);
+		h3_film.record = FALSE;
+		return;
+	}
+	h3_film.mode = _h3_film_recording;
+	h3_film_write_head(0, 0);
+	h3_film_write_setup();
+	if (!h3_film.exit_hooked)
+	{
+		h3_film.exit_hooked = TRUE;
+		atexit(h3_film_at_exit);
+	}
+	platform_log("film: recording %s from tick %ld (seed %08lx, network seed %08lx, %s machine %ld)",
+		h3_film.part_path, h3_film.setup.start_tick, h3_film.setup.options_seed, h3_film.setup.network_seed,
+		h3_film.setup.host_spectates ? "watching" : "playing", h3_film.setup.local_machine_index);
+}
+
+/* the players who came and went since the last tick (both ways the same:
+a player's last action starts again from nothing) */
+static void h3_film_write_players(void)
+{
+	boolean present[H3_FILM_PLAYERS];
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long index;
+
+	csmemset(present, 0, sizeof(present));
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		short identifier = (short)(iterator.datum_index >> 16);
+
+		if (absolute_index < 0 || absolute_index >= H3_FILM_PLAYERS)
+			continue;
+		present[absolute_index] = TRUE;
+		if (h3_film.identifiers[absolute_index] != identifier)
+		{
+			h3_film.identifiers[absolute_index] = identifier;
+			csmemset(&h3_film.last[absolute_index], 0, sizeof(h3_film.last[absolute_index]));
+			h3_film_put_byte(_h3_film_record_player);
+			h3_film_put_byte(absolute_index);
+			h3_film_put_byte(identifier & 0xFF);
+			h3_film_put_byte((identifier >> 8) & 0xFF);
+			h3_film_put(&player->network_player_data, sizeof(player->network_player_data));
+		}
+	}
+	for (index = 0; index < H3_FILM_PLAYERS; index++)
+	{
+		if (!present[index] && h3_film.identifiers[index])
+		{
+			h3_film.identifiers[index] = 0;
+			h3_film_put_byte(_h3_film_record_player_gone);
+			h3_film_put_byte(index);
+		}
+	}
+}
+
+static void h3_film_write_tick(boolean dequeued, struct player_action const *actions)
+{
+	long index;
+
+	h3_film_write_players();
+	h3_film_put_byte(_h3_film_record_tick);
+	h3_film_put_byte(dequeued ? 1 : 0);
+	for (index = 0; dequeued && index < H3_FILM_PLAYERS; index++)
+	{
+		unsigned long const *now = (unsigned long const *)&actions[index];
+		unsigned long *last = (unsigned long *)&h3_film.last[index];
+		long word;
+		long mask = 0;
+
+		if (!h3_film.identifiers[index])
+			continue;
+		for (word = 0; word < H3_FILM_ACTION_WORDS; word++)
+		{
+			if (now[word] != last[word])
+				mask |= 1 << word;
+		}
+		if (!mask)
+			continue;
+		h3_film_put_byte(index);
+		h3_film_put_byte(mask);
+		for (word = 0; word < H3_FILM_ACTION_WORDS; word++)
+		{
+			if (TEST_FLAG(mask, word))
+			{
+				h3_film_put_long(now[word]);
+				last[word] = now[word];
+			}
+		}
+	}
+	h3_film_put_byte(0xFF);
+	h3_film.ticks++;
+}
+
+/* ---------- reading */
+
+static unsigned long h3_film_read_long(unsigned char const *at)
+{
+	return (unsigned long)at[0] | ((unsigned long)at[1] << 8) | ((unsigned long)at[2] << 16) | ((unsigned long)at[3] << 24);
+}
+
+static boolean h3_film_load_file(char const *path)
+{
+	FILE *file = fopen(path, "rb");
+	long size;
+	long at;
+	boolean have_setup = FALSE;
+
+	h3_film.stream_end = 0;
+	if (!file)
+	{
+		platform_log("film: can't open %s", path);
+		return FALSE;
+	}
+	fseek(file, 0, SEEK_END);
+	size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	if (size <= 0 || size > H3_FILM_MAXIMUM_SIZE)
+	{
+		fclose(file);
+		platform_log("film: %s is no film (its size)", path);
+		return FALSE;
+	}
+	h3_film.data = (unsigned char *)malloc((size_t)size);
+	if (!h3_film.data || fread(h3_film.data, 1, (size_t)size, file) != (size_t)size)
+	{
+		fclose(file);
+		platform_log("film: can't read %s", path);
+		return FALSE;
+	}
+	fclose(file);
+	h3_film.size = size;
+	if (size < H3_FILM_START_SIZE || memcmp(h3_film.data, "_blf", 4))
+	{
+		platform_log("film: %s is no BLF file", path);
+		return FALSE;
+	}
+	for (at = 0; at + H3_FILM_BLF_HEADER <= size;)
+	{
+		unsigned char const *chunk = h3_film.data + at;
+		long chunk_size = (long)h3_film_read_long(chunk + 4);
+
+		if (chunk_size < H3_FILM_BLF_HEADER || at + chunk_size > size)
+			break;
+		if (!memcmp(chunk, "flmh", 4) && h3_film_read_long(chunk + 0x30) != 0)
+		{
+			platform_log("film: %s is an Xbox 360 film (network version %lu): not played here", path,
+				h3_film_read_long(chunk + 0x30));
+			return FALSE;
+		}
+		if (!memcmp(chunk, "cfst", 4))
+		{
+			if (chunk_size - H3_FILM_BLF_HEADER != (long)sizeof(h3_film.setup))
+			{
+				platform_log("film: %s is of another build (its setup's size)", path);
+				return FALSE;
+			}
+			memcpy(&h3_film.setup, chunk + H3_FILM_BLF_HEADER, sizeof(h3_film.setup));
+			have_setup = TRUE;
+		}
+		if (!memcmp(chunk, "flmd", 4))
+		{
+			h3_film.cursor = at + H3_FILM_BLF_HEADER;
+			h3_film.stream_end = at + chunk_size;
+		}
+		if (!memcmp(chunk, "_eof", 4))
+			break;
+		at += chunk_size;
+	}
+	if (!have_setup || !h3_film.stream_end || h3_film.setup.version != H3_FILM_VERSION ||
+		h3_film.setup.action_size != (long)sizeof(struct player_action) ||
+		h3_film.setup.network_game_size != (long)sizeof(struct network_game) ||
+		h3_film.setup.network_player_size != (long)sizeof(struct network_player))
+	{
+		platform_log("film: %s is not a film of this build", path);
+		return FALSE;
+	}
+	csmemset(h3_film.last, 0, sizeof(h3_film.last));
+	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
+	h3_film.first_bad_tick = NONE;
+	h3_film.expected_tick = h3_film.setup.start_tick;
+	platform_log("film: playing %s: %s from tick %ld, %ld bytes of ticks, seed %08lx, network seed %08lx, machine %ld",
+		path, h3_film.setup.map_name, h3_film.setup.start_tick, h3_film.stream_end - h3_film.cursor,
+		h3_film.setup.options_seed, h3_film.setup.network_seed, h3_film.setup.local_machine_index);
+	return TRUE;
+}
+
+static boolean h3_film_get(void *data, long size)
+{
+	if (h3_film.cursor + size > h3_film.stream_end)
+		return FALSE;
+	memcpy(data, h3_film.data + h3_film.cursor, (size_t)size);
+	h3_film.cursor += size;
+	return TRUE;
+}
+
+static long h3_film_get_byte(void)
+{
+	unsigned char byte;
+
+	return h3_film_get(&byte, 1) ? byte : -1;
+}
+
+static long h3_film_peek(void)
+{
+	return h3_film.cursor < h3_film.stream_end ? h3_film.data[h3_film.cursor] : -1;
+}
+
+static void h3_film_mismatch(long tick, char const *what)
+{
+	h3_film.checks_failed++;
+	if (h3_film.first_bad_tick == NONE)
+	{
+		h3_film.first_bad_tick = tick;
+		snprintf(h3_film.why, sizeof(h3_film.why), "%s", what);
+		platform_log("film: out of sync at tick %ld: %s", tick, what);
+	}
+}
+
+static void h3_film_end_playback(char const *why)
+{
+	if (h3_film.ended)
+		return;
+	h3_film.ended = TRUE;
+	if (h3_film.checks_failed)
+	{
+		platform_log("film: OUT OF SYNC from tick %ld (%s); %ld of %ld checks matched, %ld ticks played (%s)",
+			h3_film.first_bad_tick, h3_film.why, h3_film.checks - h3_film.checks_failed, h3_film.checks,
+			h3_film.ticks_played, why);
+	}
+	else
+	{
+		platform_log("film: in sync to tick %ld: %ld of %ld checks matched, %ld ticks played (%s)",
+			h3_film.expected_tick - 1, h3_film.checks, h3_film.checks, h3_film.ticks_played, why);
+	}
+	if (h3_film.verify)
+		exit(h3_film.checks_failed || !h3_film.checks ? 3 : 0);
+	h3_film.mode = _h3_film_off;
+}
+
+/* the players' records before a tick, checked against this game's */
+static void h3_film_read_players(long tick)
+{
+	for (;;)
+	{
+		long type = h3_film_peek();
+
+		if (type == _h3_film_record_player)
+		{
+			unsigned char bytes[3];
+			struct network_player network_player;
+			long index;
+			short identifier;
+			struct player_datum *player;
+
+			h3_film_get_byte();
+			if (!h3_film_get(bytes, 3) || !h3_film_get(&network_player, sizeof(network_player)))
+				return;
+			index = bytes[0];
+			identifier = (short)(bytes[1] | (bytes[2] << 8));
+			if (index >= H3_FILM_PLAYERS)
+				continue;
+			h3_film.identifiers[index] = identifier;
+			csmemset(&h3_film.last[index], 0, sizeof(h3_film.last[index]));
+			player = (struct player_datum *)datum_try_and_get(player_data, ((long)(word)identifier << 16) | index);
+			if (!player)
+			{
+				char what[96];
+
+				snprintf(what, sizeof(what), "player %ld (identifier %d) is not in this game", index, identifier);
+				h3_film_mismatch(tick, what);
+			}
+		}
+		else if (type == _h3_film_record_player_gone)
+		{
+			long index;
+
+			h3_film_get_byte();
+			index = h3_film_get_byte();
+			if (index >= 0 && index < H3_FILM_PLAYERS)
+				h3_film.identifiers[index] = 0;
+		}
+		else
+			return;
+	}
+}
+
+/* ---------- playback's lobby: the film's game, hosted again */
+
+/* this machine's index in the hosted game (the server's own machine: the first) */
+static long h3_film_local_lobby_machine(struct network_game *game)
+{
+	(void)game;
+	return 0;
+}
+
+static void h3_film_playback_lobby(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game;
+	struct network_game const *film = &h3_film.setup.game;
+	long machine_of[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	long index;
+
+	if (h3_film.lobby_done || !server || !h3_film.setup.has_network_game || !network_game_server_lobby_is_open(server))
+		return;
+	game = network_game_server_get_game(server);
+	/* (the film's players of this machine in the lobby first, in their slots: the others after them) */
+	{
+		long film_local = 0;
+		long here_local = 0;
+		long local_machine = h3_film_local_lobby_machine(game);
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			if (network_player_is_valid((struct network_player *)&film->players[index]) &&
+				film->players[index].machine_index == h3_film.setup.local_machine_index)
+			{
+				film_local++;
+			}
+			if (network_player_is_valid(&game->players[index]) && game->players[index].machine_index == local_machine)
+				here_local++;
+		}
+		if (here_local < film_local)
+			return;
+	}
+	h3_film.lobby_done = TRUE;
+	game->variant = film->variant;
+	game->variant_options = film->variant_options;
+	game->cooperative_flags = film->cooperative_flags;
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; index++)
+		machine_of[index] = NONE;
+	/* every other machine's players a virtual machine's, machine by machine */
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *player = &film->players[index];
+		long machine = player->machine_index;
+
+		if (!network_player_is_valid((struct network_player *)player) || machine < 0 ||
+			machine >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+			continue;
+		if (machine == h3_film.setup.local_machine_index)
+		{
+			machine_of[machine] = h3_film_local_lobby_machine(game);
+			continue;
+		}
+		if (machine_of[machine] == NONE)
+		{
+			machine_of[machine] = network_game_server_port_add_virtual_machine(film->machines[machine].name, 0);
+			if (machine_of[machine] == NONE)
+			{
+				platform_log("film: no room for machine %ld", machine);
+				continue;
+			}
+		}
+		if (!network_game_server_port_add_virtual_player(machine_of[machine], player->name, player->primary_color_index))
+			platform_log("film: no room for player %ld", index);
+	}
+	/* the teams, colours and emblems as they were */
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *recorded = &film->players[index];
+		long slot;
+
+		if (!network_player_is_valid((struct network_player *)recorded) || recorded->machine_index < 0 ||
+			recorded->machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+			continue;
+		for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+		{
+			struct network_player *player = &game->players[slot];
+
+			if (network_player_is_valid(player) && player->machine_index == machine_of[recorded->machine_index] &&
+				player->controller_index == recorded->controller_index)
+			{
+				player->team_index = recorded->team_index;
+				player->primary_color_index = recorded->primary_color_index;
+				player->icon_index = recorded->icon_index;
+				if (slot != index)
+					platform_log("film: player %ld is in slot %ld here", index, slot);
+				break;
+			}
+		}
+	}
+	network_game_server_send_game_data_pregame(server);
+	platform_log("film: the lobby set up as the film's (%d players)", (int)game->player_count);
+}
+
+/* ---------- the hooks */
+
+void h3_film_game_load(unsigned long *random_seed)
+{
+	h3_film_read_settings();
+	if (!h3_film_title())
+		return;
+	if (h3_film.mode == _h3_film_recording)
+		h3_film_finish("another game");
+	if (h3_film.mode == _h3_film_playing)
+	{
+		void network_game_set_random_seed(long random_seed);
+
+		*random_seed = h3_film.setup.options_seed;
+		network_game_set_random_seed((long)h3_film.setup.network_seed);
+		host_rules_set_air_turn_aim(h3_film.setup.rules & 1 ? TRUE : FALSE);
+		return;
+	}
+	h3_film.options_seed = *random_seed;
+	h3_film.loaded = TRUE;
+}
+
+boolean h3_film_dequeued(boolean dequeued)
+{
+	long tick;
+
+	if (!h3_film.read || !h3_film_title())
+		return dequeued;
+	if (h3_film.mode == _h3_film_playing)
+	{
+		long type;
+
+		if (h3_film.ended || main_menu_is_active() || !game_in_progress() || !game_engine_running())
+			return dequeued;
+		tick = game_time_get();
+		if (!h3_film.started)
+		{
+			struct network_game_server *server = global_network_game_server_get();
+			struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+
+			h3_film.started = TRUE;
+			if (tick != h3_film.setup.start_tick)
+				platform_log("film: the game is at tick %ld, the film began at %ld", tick, h3_film.setup.start_tick);
+			if (game && memcmp(&game->variant, &h3_film.setup.game.variant, sizeof(game->variant)))
+				platform_log("film: the game's variant is not the film's");
+		}
+		if (tick != h3_film.expected_tick)
+		{
+			char what[64];
+
+			snprintf(what, sizeof(what), "the game's tick is %ld, the film's %ld", tick, h3_film.expected_tick);
+			h3_film_mismatch(tick, what);
+			h3_film.expected_tick = tick;
+		}
+		h3_film_read_players(tick);
+		type = h3_film_get_byte();
+		if (type != _h3_film_record_tick)
+		{
+			h3_film_end_playback(type == _h3_film_record_end ? "the film ended" : "the film ran out");
+			return dequeued;
+		}
+		dequeued = h3_film_get_byte() & 1 ? TRUE : FALSE;
+		if (!dequeued)
+		{
+			/* (no actions: the tick's end) */
+			h3_film_get_byte();
+		}
+		h3_film.tick_open = dequeued;
+		h3_film.expected_tick++;
+		h3_film.ticks_played++;
+		return dequeued;
+	}
+	if (h3_film.mode == _h3_film_off && h3_film.loaded && h3_film_should_record())
+	{
+		h3_film.loaded = FALSE;
+		h3_film_begin();
+	}
+	if (h3_film.mode != _h3_film_recording)
+		return dequeued;
+	if (dequeued)
+		h3_film.tick_open = TRUE;
+	else
+		h3_film_write_tick(FALSE, NULL);
+	return dequeued;
+}
+
+void h3_film_actions(struct player_action *actions)
+{
+	long index;
+
+	if (!h3_film.tick_open)
+		return;
+	h3_film.tick_open = FALSE;
+	if (h3_film.mode == _h3_film_recording)
+	{
+		h3_film_write_tick(TRUE, actions);
+		return;
+	}
+	if (h3_film.mode != _h3_film_playing)
+		return;
+	for (;;)
+	{
+		long player_index = h3_film_get_byte();
+		long mask;
+		long word;
+
+		if (player_index < 0 || player_index == 0xFF)
+			break;
+		mask = h3_film_get_byte();
+		if (player_index >= H3_FILM_PLAYERS || mask < 0)
+			break;
+		for (word = 0; word < H3_FILM_ACTION_WORDS; word++)
+		{
+			if (TEST_FLAG(mask, word))
+			{
+				unsigned char bytes[4];
+
+				if (!h3_film_get(bytes, 4))
+					break;
+				((unsigned long *)&h3_film.last[player_index])[word] = h3_film_read_long(bytes);
+			}
+		}
+	}
+	for (index = 0; index < H3_FILM_PLAYERS; index++)
+	{
+		if (h3_film.identifiers[index])
+			actions[index] = h3_film.last[index];
+	}
+}
+
+void h3_film_tick_end(void)
+{
+	long tick;
+
+	if (!h3_film.read || !h3_film_title())
+		return;
+	if (h3_film.mode == _h3_film_recording)
+	{
+		tick = game_time_get() - 1;
+		if (h3_film.ticks > 0 && (tick - h3_film.setup.start_tick + 1) % H3_FILM_CHECK_TICKS == 0)
+		{
+			unsigned long long hash;
+			unsigned long seed;
+			long count;
+
+			if (determinism_check_state_hash(&hash, &seed, &count))
+			{
+				unsigned char record[21];
+
+				record[0] = _h3_film_record_check;
+				h3_film_store_long(record + 1, (unsigned long)tick);
+				h3_film_store_quad(record + 5, hash);
+				h3_film_store_long(record + 13, seed);
+				h3_film_store_long(record + 17, (unsigned long)count);
+				h3_film_put(record, sizeof(record));
+			}
+		}
+		if (!game_engine_running() || game_engine_postgame_mode() != 0)
+			h3_film_finish("the game ended");
+		return;
+	}
+	if (h3_film.mode != _h3_film_playing || h3_film.ended || !h3_film.started)
+		return;
+	tick = game_time_get() - 1;
+	if (h3_film_peek() == _h3_film_record_check)
+	{
+		unsigned char record[20];
+		unsigned long long hash;
+		unsigned long seed;
+		long count;
+
+		h3_film_get_byte();
+		if (!h3_film_get(record, sizeof(record)))
+			return;
+		if ((long)h3_film_read_long(record) != tick)
+		{
+			char what[64];
+
+			snprintf(what, sizeof(what), "the film's check is of tick %ld", (long)h3_film_read_long(record));
+			h3_film_mismatch(tick, what);
+		}
+		else if (determinism_check_state_hash(&hash, &seed, &count))
+		{
+			unsigned long long recorded = (unsigned long long)h3_film_read_long(record + 4) |
+				((unsigned long long)h3_film_read_long(record + 8) << 32);
+
+			h3_film.checks++;
+			if (hash != recorded)
+			{
+				char what[128];
+
+				snprintf(what, sizeof(what), "hash %016llx, the film's %016llx (seed %08lx / %08lx, objects %ld / %ld)",
+					hash, recorded, seed, h3_film_read_long(record + 12), count, (long)h3_film_read_long(record + 16));
+				h3_film_mismatch(tick, what);
+			}
+		}
+	}
+	if (h3_film_peek() == _h3_film_record_end || h3_film_peek() < 0)
+		h3_film_end_playback(h3_film_peek() < 0 ? "the film ran out" : "the film ended");
+}
+
+void h3_film_frame(void)
+{
+	h3_film_read_settings();
+	if (!h3_film_title())
+		return;
+	if (h3_film.mode == _h3_film_recording && (main_menu_is_active() || !game_in_progress()))
+		h3_film_finish("the game was left");
+	/* (the game over: its scores may come up with no tick to end) */
+	if (h3_film.mode == _h3_film_recording && (!game_engine_running() || game_engine_postgame_mode() != 0))
+		h3_film_finish("the game ended");
+	if (h3_film.mode == _h3_film_playing)
+	{
+		h3_film_playback_lobby();
+		if (h3_film.started && !h3_film.ended && (main_menu_is_active() || !game_in_progress()))
+			h3_film_end_playback("the game was left");
+	}
+}
+
+boolean h3_film_playing(void)
+{
+	return h3_film.mode == _h3_film_playing && !h3_film.ended;
+}

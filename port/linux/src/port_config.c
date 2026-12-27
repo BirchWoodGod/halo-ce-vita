@@ -2578,6 +2578,21 @@ static const struct config_setting config_settings[] =
 		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
 		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
 		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+	/* (halo2/h3_film.c) */
+	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"
+		"local one) recorded as a film, as Halo 3 did: the save folder's\n"
+		"halo3/films/recent, the 25 newest kept. Never in a determinism check." },
+	{ "halo3.film_play", _config_string, "\"\"", "HALO_H3_FILM_PLAY", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3 and ODST: a film to play back (its path): the game it\n"
+		"recorded hosted again with its players, each tick the film's\n"
+		"actions, its checks compared. For tests; Theater is to come." },
+	{ "halo3.film_verify", _config_boolean, "false", "HALO_H3_FILM_VERIFY", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3 and ODST: with halo3.film_play, quits at the film's end: 0\n"
+		"when the game stayed in sync with it, 3 when it did not." },
 #endif
 #if defined(HALO_HALO2)
 	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
