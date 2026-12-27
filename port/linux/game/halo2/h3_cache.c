@@ -1579,7 +1579,7 @@ H3_ALIGN static unsigned long long kept_budget(void)
 	{
 		char const *setting = getenv("HALO_H3_PAGE_KEEP_MB");
 
-		budget = (setting ? atoll(setting) : (long long)KEPT_DEFAULT_MB) * 1024LL * 1024LL;
+		budget = (setting ? (long long)strtol(setting, NULL, 10) : (long long)KEPT_DEFAULT_MB) * 1024LL * 1024LL;
 		if (budget < 0)
 			budget = 0;
 	}
