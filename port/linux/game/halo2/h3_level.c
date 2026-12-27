@@ -32348,6 +32348,7 @@ the frame pass's exposure is set by frames that lack them.
 HALO_H3_NATIVE_WARM=0: not asked */
 H3_ALIGN void h3_level_native_bitmaps_warm(void)
 {
+	h3_level_parts_loaded();
 	char const *setting = getenv("HALO_H3_NATIVE_WARM");
 	long i, asked = 0;
 
