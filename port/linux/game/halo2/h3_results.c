@@ -93,6 +93,11 @@ enum
 	a projectile's (after its detonation sound), and the types there are */
 	H3R_WEAP_REPORTING_TYPE = 0x31C,
 	H3R_PROJ_REPORTING_TYPE = 0x1A8,
+	/* a weapon's barrels (0x134 each), a barrel's own reporting type and its projectile */
+	H3R_WEAP_BARRELS = 0x43C,
+	H3R_BARREL_SIZE = 0x134,
+	H3R_BARREL_REPORTING_TYPE = 0x94,
+	H3R_BARREL_PROJECTILE = 0x98,
 	H3R_DAMAGE_REPORTING_TYPES = 61,
 	H3R_TYPES = 512,
 	H3R_TYPE_NAME = 64,
@@ -636,7 +641,8 @@ static void h3r_types_read(void)
 	h3r_types.tried = TRUE;
 	h3r_types.scenario_index = global_scenario_index;
 	h3r_types.generation = halo_map_generation;
-	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
+	/* (ODST's object tags lie 0x10 further on: not read) */
+	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || h3_level_direct_odst())
 		return;
 	why[0] = 0;
 	cache = h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
@@ -663,6 +669,31 @@ static void h3r_types_read(void)
 			continue;
 		if (!h3_cache_read(cache, tag.address + offset, 1, &type) || type >= H3R_DAMAGE_REPORTING_TYPES)
 			continue;
+		/* (a weapon reports as Halo 3 names it: its first barrel's projectile's type, else the barrel's own - a
+		barrel that hits with no projectile -, else the weapon's: its melee's) */
+		if (tag.group_tag == 'weap')
+		{
+			long barrels, projectile;
+			unsigned long block;
+			struct h3_cache_tag shot;
+			unsigned char barrel_type = 0, projectile_type = 0;
+
+			if (h3_cache_block(cache, tag.address + H3R_WEAP_BARRELS, H3R_BARREL_SIZE, &barrels, &block) && barrels > 0)
+			{
+				projectile = h3_cache_reference(cache, block + H3R_BARREL_PROJECTILE);
+				if (projectile != NONE && h3_cache_tag_get(cache, projectile, &shot) && shot.group_tag == 'proj' && shot.address &&
+					h3_cache_read(cache, shot.address + H3R_PROJ_REPORTING_TYPE, 1, &projectile_type) &&
+					projectile_type < H3R_DAMAGE_REPORTING_TYPES && projectile_type)
+				{
+					type = projectile_type;
+				}
+				else if (h3_cache_read(cache, block + H3R_BARREL_REPORTING_TYPE, 1, &barrel_type) && barrel_type &&
+					barrel_type < H3R_DAMAGE_REPORTING_TYPES)
+				{
+					type = barrel_type;
+				}
+			}
+		}
 		name = h3_cache_tag_name(cache, index);
 		last = strrchr(name, '\\');
 		last = last ? last + 1 : name;
@@ -676,22 +707,11 @@ static void h3r_types_read(void)
 	h3_cache_close(cache);
 }
 
-long h3_results_damage_type(char const *weapon_key)
+/* the type of the level's tag named name (its weapon's first), NONE none */
+static long h3r_type_named(char const *name)
 {
-	char const *last;
-	char name[H3R_TYPE_NAME];
-	char *space;
 	long k, found = NONE;
 
-	if (!weapon_key || !weapon_key[0])
-		return NONE;
-	h3r_types_read();
-	/* (the key's last name, up to its first space: a level's damage is named after its weapon) */
-	last = strrchr(weapon_key, '\\');
-	snprintf(name, sizeof(name), "%s", last ? last + 1 : weapon_key);
-	if ((space = strchr(name, ' ')) != NULL)
-		*space = 0;
-	/* (a weapon's, else a projectile's of that name) */
 	for (k = 0; k < h3r_types.count; k++)
 	{
 		if (strcmp(h3r_types.tags[k].name, name))
@@ -701,4 +721,32 @@ long h3_results_damage_type(char const *weapon_key)
 			break;
 	}
 	return found;
+}
+
+long h3_results_damage_type(char const *weapon_key)
+{
+	char const *last;
+	char name[H3R_TYPE_NAME];
+	char *at;
+	long found;
+
+	if (!weapon_key || !weapon_key[0])
+		return NONE;
+	h3r_types_read();
+	/* (the key's last name: a Halo 3 weapon made here is "h3_" and its tag's
+	name, its damage named after it up to a space; a stand-in grenade has the
+	kit's name, "frag grenade" for the level's "frag_grenade") */
+	last = strrchr(weapon_key, '\\');
+	last = last ? last + 1 : weapon_key;
+	if (!strncmp(last, "h3_", 3))
+		last += 3;
+	snprintf(name, sizeof(name), "%s", last);
+	if ((found = h3r_type_named(name)) != NONE)
+		return found;
+	for (at = name; *at; at++)
+	{
+		if (*at == ' ')
+			*at = '_';
+	}
+	return h3r_type_named(name);
 }
