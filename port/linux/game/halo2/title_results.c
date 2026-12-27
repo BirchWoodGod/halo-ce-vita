@@ -332,6 +332,11 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 		text_string(&text, player->name);
 		text_append(&text, ", \"team\": %d, \"bot\": %s, \"quit\": %s, \"machine\": %d", player->team,
 			player->bot ? "true" : "false", player->quit ? "true" : "false", player->machine);
+		if (player->home[0])
+		{
+			text_append(&text, ", \"home\": ");
+			text_string(&text, player->home);
+		}
 		if (player->color >= 0)
 			text_append(&text, ", \"color\": %d", player->color);
 		text_append(&text, ", \"place\": %d, \"score\": %ld, \"kills\": %ld, \"deaths\": %ld, \"assists\": %ld, \"betrayals\": %ld, "

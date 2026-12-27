@@ -7,7 +7,8 @@ tools/test_title_results.py to read as JSON: a full game (every part of the
 document), a name that needs escaping, a position that is not a number, a
 game past its events' room, and a Halo 3 game's own members (its medal
 slots, a weapon's damage reporting type, the VIP and juggernaut holders,
-sampled positions, and positions past their room thinned).
+sampled positions, positions past their room thinned, and a verified
+player's home network beside a bot without one).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -138,6 +139,8 @@ int main(void)
 		"multiple_kill_2", 1);
 	title_results_count_add(game.players[0].medal_slots, &game.players[0].medal_slot_count, TITLE_RESULTS_MEDALS,
 		"sniper_kill", 2);
+	snprintf(game.players[0].home, sizeof(game.players[0].home), "%s", "chupathingy.org");
+	player(1, "Bot 1", 1, 1, 0, 2);
 	weapon = title_results_weapon_of(&game.players[0], "h3\\sniper_rifle");
 	weapon->kills = 2;
 	weapon->damage_type = 14;

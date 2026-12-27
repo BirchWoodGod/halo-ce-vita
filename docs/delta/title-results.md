@@ -128,7 +128,8 @@ carnage report when one came.
  "teams": [{"team", "place", "score", "kills", "deaths", "assists",
             "betrayals", "suicides"}],
  "machines": [{"machine", "host", "initial_host", "connected", "bot"}],
- "players": [{"slot", "name", "team", "bot", "quit", "machine", "color"?,
+ "players": [{"slot", "name", "team", "bot", "quit", "machine",
+              "home"? (Halo 3), "color"?,
               "place", "score", "kills", "deaths", "assists", "betrayals",
               "suicides", "joined", "left" (seconds since the start; -1
               still in),
@@ -312,6 +313,18 @@ map. It is left out when the tag has none.
 Halo 3's carriers are sampled as Halo 2's holders, about once a second:
 the flag's (`flag`), Assault's bomb's (`bomb`), the VIP (`vip`) and the
 juggernaut (`juggernaut`); the ball and the hill as before.
+
+#### Halo 3's home networks
+
+A Halo 3 player's `home` is the domain of the network that vouches for
+them (`"chupathingy.org"`): the one whose root key signed the issuer
+certificate (CISS) of the card the host checked for them at the join
+(Delta Peer's verified names, [peer.md](peer.md#verified-names);
+[federation.md](federation.md)). With their account it names them across
+networks, and a mixed game's results can go to each player's home network.
+A player with no checked card (a bot, a guest without a certificate, an
+older build, a game not played over Delta Peer) has no `home`: the host's
+word is never taken for it.
 
 #### Halo 3's positions
 

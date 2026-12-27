@@ -7,7 +7,8 @@ were), names escaped, positions always numbers, events past the room
 dropped and counted, and Halo 3's own members (medal slots, a weapon's
 damage reporting type, the VIP and juggernaut holders) written only when a
 game has them, and its sampled positions (rows as the events batch's,
-thinned evenly past their room) only when it has some.
+thinned evenly past their room) only when it has some, and a verified
+player's home network (none for a player without a card).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -129,10 +130,17 @@ def test_halo3_positions_past_room(cases):
         assert all(b[0] - a[0] == 4.0 for a, b in zip(own, own[1:]))
 
 
+def test_halo3_home(cases):
+    spartan, bot = cases["halo3"]["players"]
+    assert spartan["home"] == "chupathingy.org"
+    assert "home" not in bot
+
+
 def test_halo2_has_no_halo3_members(cases):
     doc = cases["full"]
     assert "positions" not in doc
     for player in doc["players"]:
+        assert "home" not in player
         assert "medal_slots" not in player
         assert all("damage_type" not in weapon for weapon in player["weapons"])
 

@@ -43,6 +43,8 @@ enum
 	TITLE_RESULTS_KEY = 64,
 	TITLE_RESULTS_NAME = 48,
 	TITLE_RESULTS_TEXT = 96,
+	/* a network's domain (networks.h's NETWORKS_DOMAIN_SIZE) */
+	TITLE_RESULTS_HOME = 254,
 };
 
 enum
@@ -100,6 +102,10 @@ struct title_results_player
 	int bot;
 	int quit;
 	int machine; /* -1 unknown */
+	/* (Halo 3's) the domain of the network that vouches for the player: the
+	one whose root key signed the issuer certificate of the card the host
+	checked ("": no card; not written) */
+	char home[TITLE_RESULTS_HOME];
 	int color; /* the armor's (0-17), -1 none */
 	int place; /* 0 first */
 	long score;

@@ -19,6 +19,9 @@ field and its source) is gathered here:
 - (Halo 3's and ODST's) each living player's position every
   network.events_positions seconds, for heatmaps, as Halo 1's events batch
   samples them.
+- (Halo 3's and ODST's) each player's home network: the network whose
+  root key signed the issuer certificate of the card the host checked for
+  them (Delta Peer's verified names). A player with no card has none.
 - At the end: the game's own statistics and scores (the engine's), the
   title's medals (Halo 2's own record, h2_medals.c; Halo 3's, h3_medals.c),
   the variant's settings, the teams and the machines.
@@ -49,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../src/browser.h"
 #include "../../src/game_report.h"
 #include "../../src/event_log.h"
+#include "../../src/delta_peer.h"
 #include "titles.h"
 #if HALO_MPBOTS
 #include "mpbots.h"
@@ -73,6 +77,8 @@ const char *build_identity_user_agent(void);
 int browser_dedicated(void);
 char *getenv(char const *name);
 struct network_game *network_game_server_get_game(struct network_game_server *server);
+/* delta_peer_game.c's */
+int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 long game_engine_report_lines(struct browser_report_player *players, long maximum);
 
 /* ---------- constants */
@@ -122,6 +128,8 @@ static struct
 		long alive_ticks;
 		/* the tick of the player's next position sample (0: not yet seen alive) */
 		long position_tick;
+		/* the tick the player's home network is looked for next */
+		long home_tick;
 	} seen[TITLE_RESULTS_PLAYERS];
 	struct title_results_game game;
 	/* (a Halo 3 game's: its teams' scores as the document has them, looked
@@ -220,6 +228,25 @@ static boolean positions_sampled(void)
 	int title = title_current();
 
 	return title == TITLE_HALO3 || title == TITLE_HALO3ODST;
+}
+
+/* (Halo 3's and ODST's; Halo 2's are its own to name) a player's home
+network, from the card the host checked for their machine and controller,
+once one is there: a card's network never changes while it stands */
+static void player_home(struct title_results_player *entry, struct player_datum const *player)
+{
+	struct delta_peer_identity identity;
+	int title = title_current();
+
+	/* (a bot plays on the host's machine: never the host's card) */
+	if (entry->home[0] || entry->bot || (title != TITLE_HALO3 && title != TITLE_HALO3ODST))
+		return;
+	if (!delta_peer_game_player_identity(player->network_player_data.machine_index,
+		player->network_player_data.controller_index, &identity) || !identity.network[0])
+	{
+		return;
+	}
+	snprintf(entry->home, sizeof(entry->home), "%s", identity.network);
 }
 
 static boolean player_is_bot(long player_index)
@@ -532,6 +559,12 @@ static void track(long tick, long elapsed)
 			continue;
 		}
 		unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+		/* (looked for once a second until there is one) */
+		if (tick >= results.seen[slot].home_tick)
+		{
+			results.seen[slot].home_tick = tick + TICKS_PER_SECOND;
+			player_home(entry, player);
+		}
 		if (unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		{
 			results.seen[slot].alive_ticks += elapsed;
