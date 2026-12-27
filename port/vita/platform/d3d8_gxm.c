@@ -1102,6 +1102,7 @@ void halo_d3d_static_indices(const void *base, unsigned long bytes)
 }
 
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+int halo_world_geometry_holds(const void *address, unsigned long size);
 
 static BOOL memory_is_static(const void *address, unsigned long size)
 {
@@ -1117,8 +1118,12 @@ static BOOL memory_is_static(const void *address, unsigned long size)
 	if (base && (unsigned long)address >= base &&
 		(unsigned long)address + size <= base + halo2_mode_tag_cache_size(TAG_CACHE_SIZE))
 		return TRUE;
-	return static_indices_bytes && (unsigned long)address >= static_indices_base &&
-		(unsigned long)address + size <= static_indices_base + static_indices_bytes;
+	if (static_indices_bytes && (unsigned long)address >= static_indices_base &&
+		(unsigned long)address + size <= static_indices_base + static_indices_bytes)
+		return TRUE;
+	/* (and a Halo 2 level's geometry apart from its tag cache, in blocks the
+	GPU maps: its models' and its BSP's vertices and strips, vita_gxm.c) */
+	return halo_world_geometry_holds(address, size);
 }
 
 /* bytes in this frame's ring; a full ring drops the draw */
