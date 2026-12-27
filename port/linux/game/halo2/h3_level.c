@@ -8996,6 +8996,19 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 	}
 }
 
+/* a section's vertex n placed by an instance's matrix (its rotation): its light from its per-vertex lighting
+(vertex_sh, 15 floats a vertex) at its normal turned into the world */
+H3_ALIGN static void instance_vertex_light(struct section const *s, float const *matrix, float const *vertex_sh, long n, float light[3])
+{
+	float normal[3], turned[3];
+	int k;
+
+	unpack_vector(s->packed[3 * n], normal);
+	for (k = 0; k < 3; k++)
+		turned[k] = normal[0] * matrix[k] + normal[1] * matrix[3 + k] + normal[2] * matrix[6 + k];
+	vertex_light(vertex_sh + 15 * n, turned, light);
+}
+
 /* an instance placed as an object takes one probe (h3_object_light.c lights it as order 2 with
 the dominant light: E(n) = A + B.n + C max(n.d, 0), ravi_light's form). Its vertices each have their own light at their
 own normal (as Halo 3: light at the normal x the vertex's visibility - the per-vertex bake holds both). The
@@ -26802,12 +26815,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 								for (n = 0; n < s->vertex_count; n++)
 								{
-									float normal[3], turned[3], one[3];
+									float one[3];
 
-									unpack_vector(s->packed[3 * n], normal);
-									for (k = 0; k < 3; k++)
-										turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
-									vertex_light(sh + 15 * n, turned, one);
+									instance_vertex_light(s, instance->matrix, sh, n, one);
 									lum[n] = sorted[n] = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
 								}
 								qsort(sorted, (size_t)s->vertex_count, sizeof(float), h3o8_float_compare);
@@ -26842,12 +26852,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 							for (n = 0; n < s->vertex_count; n++)
 							{
-								float normal[3], turned[3], one[3], luminance;
+								float one[3], luminance;
 
-								unpack_vector(s->packed[3 * n], normal);
-								for (k = 0; k < 3; k++)
-									turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
-								vertex_light(sh + 15 * n, turned, one);
+								instance_vertex_light(s, instance->matrix, sh, n, one);
 								luminance = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
 								if (luminance < 0.0f)
 									luminance = 0.0f;
@@ -26963,18 +26970,13 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					all fit; flagged) */
 					if (fit_shared_vertex_light)
 					{
-						float light[3] = { 0.0f, 0.0f, 0.0f }, one[3], normal[3];
+						float light[3] = { 0.0f, 0.0f, 0.0f }, one[3];
 						long px, py, count = 0;
 						short atlas;
 
 						for (v = 0; v < s->vertex_count; v++, count++)
 						{
-							float turned[3];
-
-							unpack_vector(s->packed[3 * v], normal);
-							for (k = 0; k < 3; k++)
-								turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
-							vertex_light(per_vertex_sh + 15 * v, turned, one);
+							instance_vertex_light(s, instance->matrix, per_vertex_sh, v, one);
 							for (k = 0; k < 3; k++)
 								light[k] += one[k] > 0.0f ? one[k] : 0.0f;
 						}
@@ -27102,12 +27104,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				{
 					for (v = 0; v < s->vertex_count; v++)
 					{
-						float normal[3], turned[3], one[3];
+						float one[3];
 
-						unpack_vector(s->packed[3 * v], normal);
-						for (k = 0; k < 3; k++)
-							turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
-						vertex_light(per_vertex_sh + 15 * v, turned, one);
+						instance_vertex_light(s, instance->matrix, per_vertex_sh, v, one);
 						for (k = 0; k < 3; k++)
 							mean[k] += (one[k] > 0.0f ? one[k] : 0.0f) / (float)s->vertex_count;
 					}
