@@ -1,11 +1,13 @@
 name: Build
 
 # Every platform's build: Linux (64-bit, and 32-bit for the tests only),
-# Windows (64-bit), macOS, Android (64-bit), FreeBSD (64-bit), and the
+# the Steam Deck's own (a test build, not released yet), Windows (64-bit),
+# macOS, Android (64-bit), FreeBSD (64-bit), and the
 # dedicated server (Linux x86, x64 and arm64, its container, and Windows
 # x64), uploaded as artifacts. The 32-bit desktop builds are not released
-# from 0.9.3a; the x86 server stays for the Xbox maps' servers. tools/ci_build.py does each build. Pull requests are not built
-# here: pr.yml has their quick checks (docs/ci.md).
+# from 0.9.3a; the x86 server stays for the Xbox maps' servers.
+# tools/ci_build.py does each build. Pull requests are not built here:
+# pr.yml has their quick checks (docs/ci.md).
 #
 # When it runs (pushes to main build nothing):
 # - ChupathingyCE/command's nightly, test builds and releases: started with
@@ -286,6 +288,52 @@ jobs:
       - uses: ./.ci/.github/actions/upload
         with:
           name: linux64
+
+  steamdeck:
+    # the Steam Deck's own build (tools/ci_build.py steamdeck: ninja linux64
+    # with --steam-deck, Zen 2 code and the Deck's defaults; docs/steamdeck.md),
+    # as linux64 is built, against Debian 11's glibc 2.31: the Steam Linux
+    # Runtime's (sniper's) own, so it starts in it and on SteamOS. A test
+    # build: ChupathingyCE/command takes its artifact only when its
+    # manifest says so, and a run started by hand goes on without it
+    # (continue-on-error) while it is one. Release only: no debug build
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/apt
+        with:
+          preset: linux64
+      - uses: ./.ci/.github/actions/caches
+        with:
+          name: steamdeck-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux64/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Release
+        run: python3 tools/ci_build.py steamdeck release
+      - name: glibc 2.31
+        run: python3 tools/linux_glibc_check.py dist/chupathingyce-steamdeck-release
+      - name: Player files
+        run: python3 tools/package_check.py dist/chupathingyce-steamdeck-release
+      # (the libraries the game and its SDL3 link to, found in the Steam Linux
+      # Runtime's container: Steam runs a game there when it is given the
+      # runtime as its compatibility tool)
+      - name: Steam Linux Runtime (sniper)
+        run: |
+          docker run --rm -v "$PWD/dist/chupathingyce-steamdeck-release:/deck:ro" \
+            registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest \
+            sh -c 'cat /etc/os-release | head -3; ldd /deck/chupathingy /deck/libSDL3.so.0 | tee /tmp/ldd.txt; ! grep -q "not found" /tmp/ldd.txt'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chupathingyce-steamdeck-release
+          path: dist/chupathingyce-steamdeck-release
+          retention-days: 3
 
   freebsd64:
     # in a FreeBSD virtual machine on GitHub's Linux runner (vmactions),
