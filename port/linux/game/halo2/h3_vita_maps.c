@@ -357,7 +357,7 @@ static void vita_maps_halo2_manifest(char const *folder, char const *level, char
 		"builder_version", "world_oldest", "world_oldest_xbox", "make_version", "build_switches", "caps_word", "lighting_tier",
 		"lighting_key", "texture_limit", "effects_signature", "materials_version", "model_lod", "world_stamp", "sound_files",
 		"part_world", "part_menu", "part_hud", "tag_cache_room", "campaign", "tags", "tag_kb", "bsp_kb", "bitmap_kb",
-		"lightmap_kb",
+		"lightmap_kb", "geometry_models_kb", "geometry_bsp_kb",
 	};
 	char path[VITA_MAPS_ARGUMENT + 64], map[VITA_MAPS_ARGUMENT + 64], value[512];
 	unsigned long long map_size = 0;
@@ -404,6 +404,12 @@ static void vita_maps_halo2_manifest(char const *folder, char const *level, char
 	for (i = 0; i < sizeof(vita_maps_halo2_settings) / sizeof(vita_maps_halo2_settings[0]); i++)
 		fprintf(file, "setting %s=%s (%s)\n", vita_maps_halo2_settings[i][0], vita_maps_halo2_settings[i][1],
 			vita_maps_halo2_settings[i][2]);
+	/* (a mission's render geometry apart from the tag cache: nothing left out, its place alone) */
+	vita_maps_result_value(result, "geometry_models_kb", value, sizeof(value));
+	if (strtoul(value, NULL, 10))
+		fprintf(file, "apart the models' vertices and strips (%s KB) and each BSP's materials' vertices (the biggest %s KB, read "
+			"at its switch) in video memory apart from the tag cache; nothing left out\n", value,
+			(vita_maps_result_value(result, "geometry_bsp_kb", path, sizeof(path)), path));
 	for (i = 0; i < sizeof(vita_maps_halo2_reductions) / sizeof(vita_maps_halo2_reductions[0]); i++)
 		fprintf(file, "reduction %s\n", vita_maps_halo2_reductions[i]);
 	fclose(file);

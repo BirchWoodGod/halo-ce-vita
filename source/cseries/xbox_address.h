@@ -73,8 +73,25 @@ extern unsigned int xbox_address_space_base;
 #define XPTR(type) unsigned int
 #define XBOX_NULL 0
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode) render geometry a made level keeps apart from the tag
+cache, in blocks of their own outside the window (its models' and its
+structure BSP's vertices and strips: port/linux/game/halo2/h2_level.c): the
+level links them to Xbox addresses past the window, XBOX_GEOMETRY_LOW up,
+which name those blocks wherever they are (port/linux/src/xbox_memory.c).
+Nothing else has an Xbox address there. */
+#define XBOX_GEOMETRY_LOW 0x90000000U
+#define XBOX_GEOMETRY_SIZE 0x20000000U
+void *xbox_geometry_pointer(unsigned int address);
+unsigned int xbox_geometry_address(void const *pointer);
+#endif
+
 static __inline__ __attribute__((always_inline)) void *xbox_pointer(unsigned int address)
 {
+#ifdef HALO_HALO2
+	if (address - XBOX_GEOMETRY_LOW < XBOX_GEOMETRY_SIZE)
+		return xbox_geometry_pointer(address);
+#endif
 	return address ? (void *)(__UINTPTR_TYPE__)(xbox_address_space_base + address) : (void *)0;
 }
 
@@ -87,7 +104,15 @@ static __inline__ __attribute__((always_inline)) unsigned int xbox_address(void 
 	if (!pointer)
 		return 0;
 	if (address - XBOX_WINDOW_LOW >= XBOX_WINDOW_SIZE)
+	{
+#ifdef HALO_HALO2
+		unsigned int geometry = xbox_geometry_address(pointer);
+
+		if (geometry)
+			return geometry;
+#endif
 		xbox_address_out_of_range(pointer);
+	}
 	return address;
 }
 

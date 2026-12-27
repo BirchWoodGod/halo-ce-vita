@@ -283,6 +283,7 @@ long main_test_vehicle;
 /* (source/main/main.c) */
 
 /* (port/linux/src/xbox_memory.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */
 int halo_world_geometry_holds(const void *address, unsigned long size)
 {
 	(void)address;
@@ -296,6 +297,7 @@ unsigned char* halo_world_geometry_acquire(unsigned long bytes)
 	(void)bytes;
 	return 0;
 }
+#endif
 
 /* (port/linux/src/frame_timing.c) */
 void halo_progress_heartbeat(void)
@@ -564,10 +566,12 @@ void hud_port_activate_nav_point_with_position(short nav_index, long position_in
 }
 
 /* (port/linux/src/xbox_memory.c) */
+#ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own: video memory for a level's geometry apart from its tag cache) */
 void halo_world_geometry_release(void *address)
 {
 	(void)address;
 }
+#endif
 
 /* (port/linux/src/d3d8_gl.c) */
 #ifndef HALO_VITA_CONSOLE /* (the Vita's port has its own) */

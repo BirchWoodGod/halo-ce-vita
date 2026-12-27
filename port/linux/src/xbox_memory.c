@@ -216,6 +216,58 @@ void xbox_address_out_of_range(void const *pointer)
 	abort();
 }
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: cseries/xbox_address.h) the blocks a made level's
+geometry apart from the tag cache is in: each one's Xbox addresses (from
+XBOX_GEOMETRY_LOW up), its host memory and its size; a slot with no size is
+none. Set by the level's load and cleared as it goes (h2_level.c) */
+enum { XBOX_GEOMETRY_RANGES = 2 };
+static struct
+{
+	unsigned int link;
+	uintptr_t host;
+	unsigned long size;
+} xbox_geometry_ranges[XBOX_GEOMETRY_RANGES];
+
+void xbox_geometry_range_set(int slot, unsigned int link, void *host, unsigned long size)
+{
+	if (slot < 0 || slot >= XBOX_GEOMETRY_RANGES)
+		return;
+	xbox_geometry_ranges[slot].size = 0;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	xbox_geometry_ranges[slot].link = link;
+	xbox_geometry_ranges[slot].host = (uintptr_t)host;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	xbox_geometry_ranges[slot].size = host && link - XBOX_GEOMETRY_LOW < XBOX_GEOMETRY_SIZE ? size : 0;
+}
+
+void *xbox_geometry_pointer(unsigned int address)
+{
+	int k;
+
+	for (k = 0; k < XBOX_GEOMETRY_RANGES; k++)
+	{
+		if (address - xbox_geometry_ranges[k].link < xbox_geometry_ranges[k].size)
+			return (void *)(xbox_geometry_ranges[k].host + (address - xbox_geometry_ranges[k].link));
+	}
+	/* (none there: as any other address past the window) */
+	return (void *)(uintptr_t)(xbox_address_space_base + address);
+}
+
+unsigned int xbox_geometry_address(void const *pointer)
+{
+	uintptr_t at = (uintptr_t)pointer;
+	int k;
+
+	for (k = 0; k < XBOX_GEOMETRY_RANGES; k++)
+	{
+		if (at - xbox_geometry_ranges[k].host < xbox_geometry_ranges[k].size)
+			return xbox_geometry_ranges[k].link + (unsigned int)(at - xbox_geometry_ranges[k].host);
+	}
+	return 0;
+}
+#endif
+
 #else
 __attribute__((constructor(101)))
 #ifdef HALO_64BIT

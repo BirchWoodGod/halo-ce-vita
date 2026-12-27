@@ -109,4 +109,14 @@ long structure_culling_h3_tests(long tests, long enabled);
 #define STRUCTURE_CULLING_TESTS(tests, enabled) (tests)
 #endif
 
+/* (structure_culling.c) whether a structure BSP's tables are built as it loads: always, but on the Vita's Halo 2/3
+build only while a test is on - a Halo 2 level's culling is off there, as Halo CE's, and the tables' build takes a
+scratch sized for the worst case from the game's heap: 7.4 MB at Outskirts' first BSP and 8.4 MB at its intro's,
+which found the heap full */
+#if defined(HALO_VITA) && defined(HALO_HALO2)
+#define STRUCTURE_CULLING_BUILT(tests) ((tests) != 0)
+#else
+#define STRUCTURE_CULLING_BUILT(tests) TRUE
+#endif
+
 #endif
