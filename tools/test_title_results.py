@@ -3,8 +3,10 @@
 through port/linux/tests/title_results_test.c: JSON that parses, with every
 part the services keep (the game, its variant, teams, machines, each
 player's statistics, medals, weapons and versus, the events with where they
-were), names escaped, positions always numbers, and events past the room
-dropped and counted.
+were), names escaped, positions always numbers, events past the room
+dropped and counted, and Halo 3's own members (medal slots, a weapon's
+damage reporting type, the VIP and juggernaut holders) written only when a
+game has them.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -89,6 +91,25 @@ def test_events_past_room(cases):
     doc = cases["full_events"]
     assert len(doc["events"]) == 4000
     assert doc["limits"]["dropped"] == 5
+
+
+def test_halo3_members(cases):
+    doc = cases["halo3"]
+    assert doc["title"] == "halo3"
+    spartan = doc["players"][0]
+    assert spartan["medal_slots"] == {"multiple_kill_2": 1, "sniper_kill": 2}
+    sniper, other = spartan["weapons"]
+    assert sniper["weapon"] == "h3\\sniper_rifle" and sniper["damage_type"] == 14
+    # (a weapon without a damage reporting type has no member)
+    assert other["weapon"] == "globals" and "damage_type" not in other
+    assert [event["objective"] for event in doc["events"]] == ["vip", "juggernaut"]
+
+
+def test_halo2_has_no_halo3_members(cases):
+    doc = cases["full"]
+    for player in doc["players"]:
+        assert "medal_slots" not in player
+        assert all("damage_type" not in weapon for weapon in player["weapons"])
 
 
 def test_registered():

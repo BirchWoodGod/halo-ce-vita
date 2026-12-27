@@ -4,8 +4,9 @@ TITLE_RESULTS_TEST.C
 A Halo 2 game's full results document (port/linux/game/halo2/
 title_results.c), written from records made here and printed whole for
 tools/test_title_results.py to read as JSON: a full game (every part of the
-document), a name that needs escaping, a position that is not a number, and
-a game past its events' room.
+document), a name that needs escaping, a position that is not a number, a
+game past its events' room, and a Halo 3 game's own members (its medal
+slots, a weapon's damage reporting type, the VIP and juggernaut holders).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -123,6 +124,33 @@ int main(void)
 			event->kind = TITLE_RESULTS_EVENT_FLAG_SCORE;
 	}
 	print("full_events");
+	printf("\n");
+	/* Halo 3's: the medal slots, a weapon's damage reporting type (one weapon
+	without), the VIP's and the juggernaut's holder events */
+	memset(&game, 0, sizeof(game));
+	game.title = "halo3";
+	snprintf(game.id, sizeof(game.id), "%s", "fedcba9876543210fedcba9876543210");
+	snprintf(game.map, sizeof(game.map), "%s", "guardian");
+	snprintf(game.gametype, sizeof(game.gametype), "%s", "VIP");
+	player(0, "Spartan", 0, 0, 2, 0);
+	title_results_count_add(game.players[0].medal_slots, &game.players[0].medal_slot_count, TITLE_RESULTS_MEDALS,
+		"multiple_kill_2", 1);
+	title_results_count_add(game.players[0].medal_slots, &game.players[0].medal_slot_count, TITLE_RESULTS_MEDALS,
+		"sniper_kill", 2);
+	weapon = title_results_weapon_of(&game.players[0], "h3\\sniper_rifle");
+	weapon->kills = 2;
+	weapon->damage_type = 14;
+	weapon = title_results_weapon_of(&game.players[0], "globals");
+	weapon->deaths = 1;
+	event = title_results_event_add(&game);
+	event->kind = TITLE_RESULTS_EVENT_HOLDER;
+	event->player = 0;
+	event->objective = TITLE_RESULTS_OBJECTIVE_VIP;
+	event = title_results_event_add(&game);
+	event->kind = TITLE_RESULTS_EVENT_HOLDER;
+	event->player = 0;
+	event->objective = TITLE_RESULTS_OBJECTIVE_JUGGERNAUT;
+	print("halo3");
 	printf("\n");
 	return 0;
 }

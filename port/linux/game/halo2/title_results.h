@@ -57,6 +57,9 @@ enum
 	TITLE_RESULTS_OBJECTIVE_BOMB,
 	TITLE_RESULTS_OBJECTIVE_BALL,
 	TITLE_RESULTS_OBJECTIVE_HILL,
+	/* (Halo 3's: its VIP and its juggernaut) */
+	TITLE_RESULTS_OBJECTIVE_VIP,
+	TITLE_RESULTS_OBJECTIVE_JUGGERNAUT,
 };
 
 /* a kill event's marks */
@@ -70,11 +73,13 @@ enum
 };
 
 /* a weapon's (the damage's tag folder, as Halo 1's events name it): the
-original's damage categories' seven counts */
+original's damage categories' seven counts, and Halo 3's damage reporting
+type of its tags (-1: none) */
 struct title_results_weapon
 {
 	char key[TITLE_RESULTS_KEY];
 	uint32_t kills, deaths, betrayals, suicides, headshots, shots_fired, shots_hit;
+	int damage_type;
 };
 
 /* a counted thing by its key ("kills", "multiple_kill_2") */
@@ -102,6 +107,9 @@ struct title_results_player
 	struct title_results_count statistics[TITLE_RESULTS_STATISTICS];
 	int medal_count;
 	struct title_results_count medals[TITLE_RESULTS_MEDALS];
+	/* (Halo 3's) the medals by the original's slots (none: not written) */
+	int medal_slot_count;
+	struct title_results_count medal_slots[TITLE_RESULTS_MEDALS];
 	int weapon_count;
 	struct title_results_weapon weapons[TITLE_RESULTS_WEAPONS];
 	/* versus[j]: kills of the player at index j (the document's slots);

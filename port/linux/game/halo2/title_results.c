@@ -132,6 +132,8 @@ static char const *objective_name(int objective)
 	case TITLE_RESULTS_OBJECTIVE_BOMB: return "bomb";
 	case TITLE_RESULTS_OBJECTIVE_BALL: return "ball";
 	case TITLE_RESULTS_OBJECTIVE_HILL: return "hill";
+	case TITLE_RESULTS_OBJECTIVE_VIP: return "vip";
+	case TITLE_RESULTS_OBJECTIVE_JUGGERNAUT: return "juggernaut";
 	default: return "";
 	}
 }
@@ -172,6 +174,7 @@ struct title_results_weapon *title_results_weapon_of(struct title_results_player
 		return NULL;
 	memset(&player->weapons[index], 0, sizeof(player->weapons[index]));
 	snprintf(player->weapons[index].key, sizeof(player->weapons[index].key), "%s", key);
+	player->weapons[index].damage_type = -1;
 	player->weapon_count++;
 	return &player->weapons[index];
 }
@@ -299,6 +302,8 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 			player->assists, player->betrayals, player->suicides, player->joined, player->left);
 		text_counts(&text, "statistics", player->statistics, player->statistic_count);
 		text_counts(&text, "medals", player->medals, player->medal_count);
+		if (player->medal_slot_count > 0)
+			text_counts(&text, "medal_slots", player->medal_slots, player->medal_slot_count);
 		text_append(&text, ", \"weapons\": [");
 		for (weapon = 0; weapon < player->weapon_count; weapon++)
 		{
@@ -307,9 +312,12 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 			text_append(&text, "%s{\"weapon\": ", weapon ? ", " : "");
 			text_string(&text, entry->key);
 			text_append(&text, ", \"kills\": %u, \"deaths\": %u, \"betrayals\": %u, \"suicides\": %u, \"headshots\": %u, "
-				"\"shots_fired\": %u, \"shots_hit\": %u}", (unsigned)entry->kills, (unsigned)entry->deaths,
+				"\"shots_fired\": %u, \"shots_hit\": %u", (unsigned)entry->kills, (unsigned)entry->deaths,
 				(unsigned)entry->betrayals, (unsigned)entry->suicides, (unsigned)entry->headshots,
 				(unsigned)entry->shots_fired, (unsigned)entry->shots_hit);
+			if (entry->damage_type >= 0)
+				text_append(&text, ", \"damage_type\": %d", entry->damage_type);
+			text_append(&text, "}");
 		}
 		/* who they killed and who killed them, by slot */
 		text_append(&text, "], \"versus\": {\"killed\": [");
