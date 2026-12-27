@@ -659,7 +659,7 @@ static boolean sky_model_now;
 void h3_sky_layer_begin(int sky)
 {
 	struct h3_frame_level const *f = &frame_level;
-	float corner[3][3];
+	float corner[3][3], sky_z_near;
 	int i, k;
 
 	halo_h3_sky_layer = 0;
@@ -690,7 +690,8 @@ void h3_sky_layer_begin(int sky)
 		halo_h3_sky_values[3][k] = corner[1][k] - corner[0][k];
 		halo_h3_sky_values[4][k] = corner[2][k] - corner[0][k];
 	}
-	halo_h3_sky_values[1][3] = halo3_mode_sky_z_near() > 0.0f ? halo3_mode_sky_z_near() : render.camera.z_near;
+	sky_z_near = halo3_mode_sky_z_near();
+	halo_h3_sky_values[1][3] = sky_z_near > 0.0f ? sky_z_near : render.camera.z_near;
 	halo_h3_sky_values[2][3] = render.camera.z_far;
 	/* (the pass shows a sky pixel at the frame's exposure over the one it takes it as made at: the haze is given that
 	one, so it is shown at the frame's) */

@@ -875,10 +875,12 @@ static void render_window(
 #endif
 		{
 			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near) */
-			if (halo3_mode_sky_z_near() > 0.0f)
-				rasterizer_set_frustum_z(halo3_mode_sky_z_near(), render.camera.z_far);
+			real sky_z_near = halo3_mode_sky_z_near();
+
+			if (sky_z_near > 0.0f)
+				rasterizer_set_frustum_z(sky_z_near, render.camera.z_far);
 			render_sky();
-			if (halo3_mode_sky_z_near() > 0.0f)
+			if (sky_z_near > 0.0f)
 				rasterizer_set_frustum_z(0.0f, 0.0f);
 			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
 			if (halo3_mode_sky_depth())
