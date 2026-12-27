@@ -1171,7 +1171,7 @@ void (structure_culling_structure_bsp_loaded)(void)
 	byte *cursor;
 	byte *allocation;
 
-	structure_culling_dispose();
+	structure_culling_dispose(); if (!STRUCTURE_CULLING_BUILT(structure_culling_tests)) return;
 	structure = global_structure_bsp_get();
 	if (!structure || !structure_bsp_port_verify(structure))
 	{
