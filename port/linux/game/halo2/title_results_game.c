@@ -449,7 +449,8 @@ static void track(long tick, long elapsed)
 	boolean sample = tick - results.last_holder_tick >= HOLDER_TICKS;
 	boolean sampled = FALSE;
 	boolean present[TITLE_RESULTS_PLAYERS];
-	boolean halo3 = h3_results_game_type() != _h3_results_game_none;
+	long h3_type = h3_results_game_type();
+	boolean halo3 = h3_type != _h3_results_game_none;
 	int slot;
 
 	csmemset(present, 0, sizeof(present));
@@ -527,7 +528,7 @@ static void track(long tick, long elapsed)
 			case _h3_results_carries_juggernaut: holding = TITLE_RESULTS_OBJECTIVE_JUGGERNAUT; break;
 			default:
 				/* (Halo 3's Juggernaut is the oddball engine's: no ball held) */
-				if (holding == TITLE_RESULTS_OBJECTIVE_BALL && h3_results_game_type() == _h3_results_game_juggernaut)
+				if (holding == TITLE_RESULTS_OBJECTIVE_BALL && h3_type == _h3_results_game_juggernaut)
 					holding = TITLE_RESULTS_OBJECTIVE_NONE;
 				break;
 			}
@@ -566,12 +567,12 @@ static void finish(void)
 	struct title_results_game *game = &results.game;
 	struct data_iterator iterator;
 	struct player_datum *player;
-	long count, index, engine = game_engine_get_variant()->game_engine_index;
+	struct game_variant *variant = game_engine_get_variant();
+	long count, index, engine = variant->game_engine_index;
 	/* (Juggernaut is the oddball engine with a juggernaut, not a ball: its
 	ball type, game_engine_oddball.c's oddball_ball_type, not _oddball_normal,
 	0; Halo 2 named its counts for it) */
-	boolean juggernaut = engine == game_engine_oddball &&
-		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type != 0;
+	boolean juggernaut = engine == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type != 0;
 	long h3_type = h3_results_game_type();
 	int first_places = 0, slot;
 	size_t length;
@@ -834,7 +835,6 @@ static void finish(void)
 		}
 	}
 	{
-		struct game_variant *variant = game_engine_get_variant();
 		long limit = variant->universal_variant.score_to_win;
 		int scored = FALSE;
 		struct game_variant_options const *options = game_variant_options_get();
