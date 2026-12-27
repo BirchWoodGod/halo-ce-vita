@@ -4890,25 +4890,8 @@ void network_distributed_tick(
 		decided first: the damage goes where the players it hurt do), and a
 		kill's statistics before the kill, so that a client announcing it
 		counts it (a double kill, a killing spree) */
-#ifdef HALO_HALO2
-		/* (a Halo 3 film: the clients' word on their players and vehicles
-		recorded as the host takes it, or the film's taken in its place:
-		halo2/h3_film.c) */
-		{
-			void h3_film_client_state_begin(void);
-
-			h3_film_client_state_begin();
-		}
-#endif
-		distributed_apply_predictions();
-		network_objects_apply_vehicle_predictions();
-#ifdef HALO_HALO2
-		{
-			void h3_film_client_state_end(void);
-
-			h3_film_client_state_end();
-		}
-#endif
+		HALO2({ void h3_film_client_state_begin(void); h3_film_client_state_begin(); /* (a Halo 3 film: the clients' word on their players and vehicles recorded as the host takes it, or the film's taken in its place: halo2/h3_film.c) */ }) distributed_apply_predictions();
+		network_objects_apply_vehicle_predictions(); HALO2({ void h3_film_client_state_end(void); h3_film_client_state_end(); })
 		network_objects_host_tick();
 		distributed_host_plan_players();
 		network_damage_host_tick();

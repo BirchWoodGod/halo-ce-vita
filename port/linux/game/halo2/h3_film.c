@@ -31,7 +31,17 @@ with the same chunks (little-endian, as MCC writes its files), and:
   those words, as they were (never rounded). Before a tick, the players
   who came and went since the last; every 30 ticks a check, the state's
   hash after the tick (determinism_check.c's: the random seed, the
-  players, every object, the scores).
+  players, every object, the scores);
+- what the game takes from outside the players' actions: a seat a bot
+  takes itself (bots seat themselves, as the AI does), and on a host with
+  players of other machines what it takes of their word (where their
+  players and vehicles are: network_objects_reconcile's arguments) and the
+  hits they report, each at the point of the tick it came at.
+
+Played back, the bots' machines are bots to the game (their damage, their
+vehicles' handling, the crates' rule of one machine) while the bots think
+nothing, and the other machines' players' own hits are not dealt by the
+host (they came as reports, which the film deals).
 
 What a film records and plays back:
 
