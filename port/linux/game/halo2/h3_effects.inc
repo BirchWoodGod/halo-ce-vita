@@ -104,6 +104,18 @@ target kind of h2_effects.c and a tag name of this level's puts it there
 (an effe tag by name made again: _h2fx_target_effect).
 */
 
+/* (the C library's float functions - a PC's and the Vita's - differ in their last bit, and what the effects' make
+computes with them goes into the level's made bitmaps and tags: each is worked in doubles and rounded once here, as
+h3_level.c's make does, so a level made on a PC has the Vita's bytes; undefined again at this file's end) */
+#define sinf(x) ((float)sin((double)(x)))
+#define cosf(x) ((float)cos((double)(x)))
+#define asinf(x) ((float)asin((double)(x)))
+#define atan2f(y, x) ((float)atan2((double)(y), (double)(x)))
+#define expf(x) ((float)exp((double)(x)))
+#define exp2f(x) ((float)exp2((double)(x)))
+#define log2f(x) ((float)log2((double)(x)))
+#define powf(x, y) ((float)pow((double)(x), (double)(y)))
+
 /* ---------- constants */
 
 /* (the layouts' offsets: h3_fx_tags.h's H3FXT_*, shared with the menu and the water) */
@@ -6603,3 +6615,13 @@ H2_ALIGN static void h3fx1_decals_write(struct build *build, struct region *r, u
 		writef(o + 0xFC, d->extent > 0.0f ? d->extent : (float)b->width);
 	}
 }
+
+
+#undef sinf
+#undef cosf
+#undef asinf
+#undef atan2f
+#undef expf
+#undef exp2f
+#undef log2f
+#undef powf
