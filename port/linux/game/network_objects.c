@@ -1104,6 +1104,16 @@ boolean network_objects_reconcile(
 	real_point3d blended;
 	real dx, dy, dz;
 
+#ifdef HALO_HALO2
+	/* (a Halo 3 film records what the host takes of a client's word: halo2/h3_film.c) */
+	{
+		void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
+			real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
+			real blend_distance);
+
+		h3_film_reconcile(object_index, position, forward, up, velocity, angular_velocity, blend_distance);
+	}
+#endif
 	/* (what cannot be, from a message: not taken) */
 	if (!distributed_transform_valid(position, forward, up, velocity, angular_velocity, &valid_forward, &valid_up))
 		return FALSE;

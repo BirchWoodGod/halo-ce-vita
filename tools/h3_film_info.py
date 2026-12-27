@@ -52,9 +52,13 @@ def stream(data, start, end):
                 at += 2 + 4 * n
             at += 1
         elif kind == "P":
-            at += 3 + 32
+            at += 3 + 32 + 80
         elif kind == "G":
             at += 1
+        elif kind == "S":
+            at += 12
+        elif kind in "RDd":
+            at += 2 + struct.unpack_from("<H", data, at)[0]
         elif kind == "C":
             last_check = struct.unpack_from("<iQ", data, at)
             at += 20

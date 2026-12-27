@@ -65,8 +65,12 @@ outside Halo 3 and ODST.
 #include "networking/network_server_manager.h"
 #include "networking/network_server_manager_internal.h"
 #include "networking/network_server_message_handler.h"
+#include "objects/damage.h"
+#include "units/units.h"
 #include "../host_rules.h"
+#include "../network_distributed.h"
 
+#include "h3_appearance.h"
 #include "h3_film.h"
 
 #include <stdio.h>
@@ -92,6 +96,10 @@ boolean halo3odst_mode_active(void);
 char const *cache_file_loaded_map_name(void);
 boolean determinism_check_active(void);
 boolean determinism_check_state_hash(unsigned long long *all, unsigned long *seed, long *count);
+/* (mpbots.c's) */
+int mpbots_machine_is_bot(long machine_index);
+short mpbots_skill(void);
+void mpbots_keep_skill(short skill);
 /* (posix.h's) */
 int posix_make_directory(const char *path);
 int posix_replace_file(const char *from, const char *to);
@@ -101,7 +109,7 @@ void posix_directory_close(void *directory);
 
 enum
 {
-	H3_FILM_VERSION = 1,
+	H3_FILM_VERSION = 2,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
 	/* the recent films kept */
@@ -129,6 +137,17 @@ enum
 	_h3_film_record_check = 'C',
 	/* the end: why (1) */
 	_h3_film_record_end = 'E',
+	/* (a host with players of other machines) what it took of a client's word on a player's unit or
+	vehicle, in its tick (this and the damage: the record's size (2) first): object (4), which given (1), position, forward, up, velocity, angular
+	velocity (12 each), blend distance (4) */
+	_h3_film_record_reconcile = 'R',
+	/* a client's reported hit dealt, in the host's tick ('D') or between ticks ('d'): object (4),
+	node, region, material (2 each), normal given (1), normal (12), damage_data */
+	_h3_film_record_damage = 'D',
+	_h3_film_record_damage_between = 'd',
+	/* a bot got into a vehicle's seat (the bots seat themselves, as the AI does, not with the action
+	button), in the tick's players' update, after the tick's record: unit, vehicle, seat (4 each) */
+	_h3_film_record_seat = 'S',
 };
 
 enum
@@ -168,6 +187,12 @@ struct h3_film_setup
 	char files[16];
 	long has_network_game;
 	struct network_game game;
+	/* the bots' skill, and which machines were the bots' (the game plays them as bots: their
+	damage, their vehicles' handling, the crates' rule of one machine) */
+	long bot_skill;
+	unsigned char bot_machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	/* each player's Halo 3 appearance (the Spartan or the Elite, the armour), by player index */
+	struct h3_appearance appearances[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 };
 
 static struct
@@ -194,6 +219,13 @@ static struct
 	struct h3_film_setup setup;
 	/* (the recorded tick's queue flag, until its actions come) */
 	boolean tick_open;
+	/* inside a tick (its actions taken, its end not yet) */
+	boolean in_tick;
+	/* the host taking its clients' word (what network_objects_reconcile is given is recorded) */
+	boolean client_state;
+	/* the bots' seats taken this tick, written after its record */
+	long seats[16][3];
+	long seat_count;
 	/* each player's last action, and the datum identifier it is of (0: no player) */
 	struct player_action last[H3_FILM_PLAYERS];
 	short identifiers[H3_FILM_PLAYERS];
@@ -203,6 +235,12 @@ static struct
 	long cursor;
 	long stream_end;
 	boolean lobby_done;
+	/* the machines here that play a bot of the film's */
+	unsigned char bots_here[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	/* the machines here that play one of the film's joined machines (which reported their own hits) */
+	unsigned char clients_here[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	/* each player's appearance, the film's */
+	struct h3_appearance appearances[H3_FILM_PLAYERS];
 	boolean started;
 	boolean ended;
 	long ticks_played;
@@ -599,6 +637,23 @@ static void h3_film_begin(void)
 		h3_film.setup.has_network_game = 1;
 		h3_film.setup.game = *game;
 	}
+	h3_film.setup.bot_skill = mpbots_skill();
+	{
+		long index;
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; index++)
+			h3_film.setup.bot_machines[index] = mpbots_machine_is_bot(index) ? 1 : 0;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+			if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+				h3_appearance_player(iterator.datum_index, &h3_film.setup.appearances[absolute_index]);
+		}
+	}
 	h3_film_folder(h3_film.folder, sizeof(h3_film.folder));
 	h3_film_make_folders(h3_film.folder);
 	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local ? local : gmtime(&now));
@@ -611,6 +666,7 @@ static void h3_film_begin(void)
 	h3_film.position = 0;
 	h3_film.ticks = 0;
 	h3_film.tick_open = FALSE;
+	h3_film.seat_count = 0;
 	csmemset(h3_film.last, 0, sizeof(h3_film.last));
 	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
 	if (!h3_film.file)
@@ -660,6 +716,12 @@ static void h3_film_write_players(void)
 			h3_film_put_byte(identifier & 0xFF);
 			h3_film_put_byte((identifier >> 8) & 0xFF);
 			h3_film_put(&player->network_player_data, sizeof(player->network_player_data));
+			{
+				struct h3_appearance appearance;
+
+				h3_appearance_player(iterator.datum_index, &appearance);
+				h3_film_put(&appearance, sizeof(appearance));
+			}
 		}
 	}
 	for (index = 0; index < H3_FILM_PLAYERS; index++)
@@ -708,6 +770,14 @@ static void h3_film_write_tick(boolean dequeued, struct player_action const *act
 		}
 	}
 	h3_film_put_byte(0xFF);
+	for (index = 0; index < h3_film.seat_count; index++)
+	{
+		h3_film_put_byte(_h3_film_record_seat);
+		h3_film_put_long((unsigned long)h3_film.seats[index][0]);
+		h3_film_put_long((unsigned long)h3_film.seats[index][1]);
+		h3_film_put_long((unsigned long)h3_film.seats[index][2]);
+	}
+	h3_film.seat_count = 0;
 	h3_film.ticks++;
 }
 
@@ -796,6 +866,7 @@ static boolean h3_film_load_file(char const *path)
 	}
 	csmemset(h3_film.last, 0, sizeof(h3_film.last));
 	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
+	memcpy(h3_film.appearances, h3_film.setup.appearances, sizeof(h3_film.appearances));
 	h3_film.first_bad_tick = NONE;
 	h3_film.expected_tick = h3_film.setup.start_tick;
 	platform_log("film: playing %s: %s from tick %ld, %ld bytes of ticks, seed %08lx, network seed %08lx, machine %ld",
@@ -825,6 +896,8 @@ static long h3_film_peek(void)
 	return h3_film.cursor < h3_film.stream_end ? h3_film.data[h3_film.cursor] : -1;
 }
 
+static void h3_film_end_playback(char const *why);
+
 static void h3_film_mismatch(long tick, char const *what)
 {
 	h3_film.checks_failed++;
@@ -833,6 +906,9 @@ static void h3_film_mismatch(long tick, char const *what)
 		h3_film.first_bad_tick = tick;
 		snprintf(h3_film.why, sizeof(h3_film.why), "%s", what);
 		platform_log("film: out of sync at tick %ld: %s", tick, what);
+		/* (a check stops at the first: nothing after it is the film's game) */
+		if (h3_film.verify)
+			h3_film_end_playback("out of sync");
 	}
 }
 
@@ -873,12 +949,18 @@ static void h3_film_read_players(long tick)
 			struct player_datum *player;
 
 			h3_film_get_byte();
-			if (!h3_film_get(bytes, 3) || !h3_film_get(&network_player, sizeof(network_player)))
+			struct h3_appearance appearance;
+
+			if (!h3_film_get(bytes, 3) || !h3_film_get(&network_player, sizeof(network_player)) ||
+				!h3_film_get(&appearance, sizeof(appearance)))
+			{
 				return;
+			}
 			index = bytes[0];
 			identifier = (short)(bytes[1] | (bytes[2] << 8));
 			if (index >= H3_FILM_PLAYERS)
 				continue;
+			h3_film.appearances[index] = appearance;
 			h3_film.identifiers[index] = identifier;
 			csmemset(&h3_film.last[index], 0, sizeof(h3_film.last[index]));
 			player = (struct player_datum *)datum_try_and_get(player_data, ((long)(word)identifier << 16) | index);
@@ -964,6 +1046,8 @@ static void h3_film_playback_lobby(void)
 				platform_log("film: no room for machine %ld", machine);
 				continue;
 			}
+			h3_film.bots_here[machine_of[machine]] = h3_film.setup.bot_machines[machine];
+			h3_film.clients_here[machine_of[machine]] = !h3_film.setup.bot_machines[machine];
 		}
 		if (!network_game_server_port_add_virtual_player(machine_of[machine], player->name, player->primary_color_index))
 			platform_log("film: no room for player %ld", index);
@@ -995,6 +1079,156 @@ static void h3_film_playback_lobby(void)
 	}
 	network_game_server_send_game_data_pregame(server);
 	platform_log("film: the lobby set up as the film's (%d players)", (int)game->player_count);
+}
+
+/* ---------- a host's clients' word */
+
+struct h3_film_reconcile_record
+{
+	long object_index;
+	unsigned char given;
+	real_point3d position;
+	real_vector3d forward;
+	real_vector3d up;
+	real_vector3d velocity;
+	real_vector3d angular_velocity;
+	real blend_distance;
+};
+
+struct h3_film_damage_record
+{
+	long object_index;
+	short node_index;
+	short region_index;
+	short material_index;
+	unsigned char has_normal;
+	real_vector3d normal;
+	struct damage_data damage;
+};
+
+/* a record that says its size, which must be this build's */
+static boolean h3_film_get_sized(void *data, long size)
+{
+	long low = h3_film_get_byte();
+	long high = h3_film_get_byte();
+
+	if (low < 0 || high < 0 || (low | (high << 8)) != size)
+	{
+		platform_log("film: a record of %ld bytes, this build's has %ld", low < 0 || high < 0 ? -1L : (low | (high << 8)), size);
+		h3_film.cursor = h3_film.stream_end;
+		return FALSE;
+	}
+	return h3_film_get(data, size);
+}
+
+/* the records of kind (and, at the tick's network step, the reconciles) up to the next of another kind, played */
+static void h3_film_apply_client_records(long kind)
+{
+	void network_damage_host_deal_report(struct damage_data *damage, long object_index, short node_index,
+		short region_index, short material_index, real_vector3d const *normal);
+
+	for (;;)
+	{
+		long type = h3_film_peek();
+
+		if (type == _h3_film_record_reconcile && kind == _h3_film_record_damage)
+		{
+			struct h3_film_reconcile_record record;
+
+			h3_film_get_byte();
+			if (!h3_film_get_sized(&record, sizeof(record)))
+				return;
+			if (object_try_and_get(record.object_index))
+			{
+				network_objects_reconcile(record.object_index, &record.position, &record.forward, &record.up,
+					TEST_FLAG(record.given, 0) ? &record.velocity : NULL,
+					TEST_FLAG(record.given, 1) ? &record.angular_velocity : NULL, record.blend_distance);
+			}
+		}
+		else if (type == kind)
+		{
+			struct h3_film_damage_record record;
+
+			h3_film_get_byte();
+			if (!h3_film_get_sized(&record, sizeof(record)))
+				return;
+			record.damage.material_response = NULL;
+			if (object_try_and_get(record.object_index))
+			{
+				network_damage_host_deal_report(&record.damage, record.object_index, record.node_index,
+					record.region_index, record.material_index, record.has_normal ? &record.normal : NULL);
+			}
+		}
+		else
+			return;
+	}
+}
+
+void h3_film_client_state_begin(void)
+{
+	if (!h3_film.read || !h3_film_title())
+		return;
+	if (h3_film.mode == _h3_film_recording)
+		h3_film.client_state = TRUE;
+	else if (h3_film.mode == _h3_film_playing && h3_film.started && !h3_film.ended)
+		h3_film_apply_client_records(_h3_film_record_damage);
+}
+
+void h3_film_client_state_end(void)
+{
+	h3_film.client_state = FALSE;
+}
+
+void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
+	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity, real blend_distance)
+{
+	struct h3_film_reconcile_record record;
+
+	if (h3_film.mode != _h3_film_recording || !h3_film.client_state || !h3_film.file)
+		return;
+	csmemset(&record, 0, sizeof(record));
+	record.object_index = object_index;
+	record.position = *position;
+	record.forward = *forward;
+	record.up = *up;
+	if (velocity)
+	{
+		record.given |= 1;
+		record.velocity = *velocity;
+	}
+	if (angular_velocity)
+	{
+		record.given |= 2;
+		record.angular_velocity = *angular_velocity;
+	}
+	record.blend_distance = blend_distance;
+	h3_film_put_byte(_h3_film_record_reconcile);
+	h3_film_put_byte(sizeof(record) & 0xFF);
+	h3_film_put_byte(sizeof(record) >> 8);
+	h3_film_put(&record, sizeof(record));
+}
+
+void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
+	short region_index, short material_index, real_vector3d const *normal)
+{
+	struct h3_film_damage_record record;
+
+	if (h3_film.mode != _h3_film_recording || !h3_film.file)
+		return;
+	csmemset(&record, 0, sizeof(record));
+	record.object_index = object_index;
+	record.node_index = node_index;
+	record.region_index = region_index;
+	record.material_index = material_index;
+	record.has_normal = normal ? 1 : 0;
+	if (normal)
+		record.normal = *normal;
+	record.damage = *damage;
+	record.damage.material_response = NULL;
+	h3_film_put_byte(h3_film.in_tick ? _h3_film_record_damage : _h3_film_record_damage_between);
+	h3_film_put_byte(sizeof(record) & 0xFF);
+	h3_film_put_byte(sizeof(record) >> 8);
+	h3_film_put(&record, sizeof(record));
 }
 
 /* ---------- the hooks */
@@ -1038,6 +1272,7 @@ boolean h3_film_dequeued(boolean dequeued)
 			struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 
 			h3_film.started = TRUE;
+			mpbots_keep_skill((short)h3_film.setup.bot_skill);
 			if (tick != h3_film.setup.start_tick)
 				platform_log("film: the game is at tick %ld, the film began at %ld", tick, h3_film.setup.start_tick);
 			if (game && memcmp(&game->variant, &h3_film.setup.game.variant, sizeof(game->variant)))
@@ -1076,6 +1311,7 @@ boolean h3_film_dequeued(boolean dequeued)
 	}
 	if (h3_film.mode != _h3_film_recording)
 		return dequeued;
+	h3_film.in_tick = TRUE;
 	if (dequeued)
 		h3_film.tick_open = TRUE;
 	else
@@ -1125,6 +1361,19 @@ void h3_film_actions(struct player_action *actions)
 		if (h3_film.identifiers[index])
 			actions[index] = h3_film.last[index];
 	}
+	while (h3_film_peek() == _h3_film_record_seat)
+	{
+		unsigned char bytes[12];
+		long unit_index, vehicle_index;
+
+		h3_film_get_byte();
+		if (!h3_film_get(bytes, sizeof(bytes)))
+			break;
+		unit_index = (long)h3_film_read_long(bytes);
+		vehicle_index = (long)h3_film_read_long(bytes + 4);
+		if (object_try_and_get(unit_index) && object_try_and_get(vehicle_index))
+			unit_enter_seat(unit_index, vehicle_index, (short)h3_film_read_long(bytes + 8));
+	}
 }
 
 void h3_film_tick_end(void)
@@ -1135,6 +1384,7 @@ void h3_film_tick_end(void)
 		return;
 	if (h3_film.mode == _h3_film_recording)
 	{
+		h3_film.in_tick = FALSE;
 		tick = game_time_get() - 1;
 		if (h3_film.ticks > 0 && (tick - h3_film.setup.start_tick + 1) % H3_FILM_CHECK_TICKS == 0)
 		{
@@ -1194,6 +1444,7 @@ void h3_film_tick_end(void)
 			}
 		}
 	}
+	h3_film_apply_client_records(_h3_film_record_damage_between);
 	if (h3_film_peek() == _h3_film_record_end || h3_film_peek() < 0)
 		h3_film_end_playback(h3_film_peek() < 0 ? "the film ran out" : "the film ended");
 }
@@ -1214,4 +1465,41 @@ void h3_film_frame(void)
 		if (h3_film.started && !h3_film.ended && (main_menu_is_active() || !game_in_progress()))
 			h3_film_end_playback("the game was left");
 	}
+}
+
+boolean h3_film_playing(void)
+{
+	return h3_film.mode == _h3_film_playing && !h3_film.ended;
+}
+
+boolean h3_film_machine_is_bot(long machine_index)
+{
+	return h3_film.mode == _h3_film_playing && machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+		h3_film.bots_here[machine_index];
+}
+
+boolean h3_film_appearance(long player_index, struct h3_appearance *appearance)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+
+	if (h3_film.mode != _h3_film_playing || player_index == NONE || absolute_index < 0 || absolute_index >= H3_FILM_PLAYERS)
+		return FALSE;
+	*appearance = h3_film.appearances[absolute_index];
+	return TRUE;
+}
+
+boolean h3_film_machine_is_client(long machine_index)
+{
+	return h3_film.mode == _h3_film_playing && machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+		h3_film.clients_here[machine_index];
+}
+
+void h3_film_bot_enters_seat(long unit_index, long vehicle_index, long seat_index)
+{
+	if (h3_film.mode != _h3_film_recording || !h3_film.file || h3_film.seat_count >= (long)NUMBEROF(h3_film.seats))
+		return;
+	h3_film.seats[h3_film.seat_count][0] = unit_index;
+	h3_film.seats[h3_film.seat_count][1] = vehicle_index;
+	h3_film.seats[h3_film.seat_count][2] = seat_index;
+	h3_film.seat_count++;
 }

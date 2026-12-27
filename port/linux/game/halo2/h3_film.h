@@ -27,5 +27,15 @@ void h3_film_tick_end(void);
 /* (main.c, each frame) a film ends when its game is left; a film played
 back sets its lobby up */
 void h3_film_frame(void);
+/* whether a film is being played back (the bots then think nothing: the film plays them) */
+boolean h3_film_playing(void);
+/* (mpbots.c) whether a machine plays one of the film's bots: the game plays it as a bot */
+boolean h3_film_machine_is_bot(long machine_index);
+/* (network_damage.c) whether a machine plays one of the film's joined machines: its players' hits
+were their reports, which the film deals (a virtual machine's are dealt by the host) */
+boolean h3_film_machine_is_client(long machine_index);
+/* (h3_appearance.c) a player's appearance in the film played back; FALSE when none is */
+struct h3_appearance;
+boolean h3_film_appearance(long player_index, struct h3_appearance *appearance);
 
 #endif

@@ -27,6 +27,7 @@ the lobby on, for the machines still in it.
 #include "bungie_net/common/message_header.h"
 
 #include "h3_appearance.h"
+#include "h3_film.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
 #include "title_profile.h"
@@ -371,6 +372,9 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	h3_appearance_default(appearance);
 	if (!player)
 		return FALSE;
+	/* (a film played back: the appearances it recorded, h3_film.c) */
+	if (h3_film_appearance(player_index, appearance))
+		return TRUE;
 	if (bots_player_is_bot(player_index))
 	{
 		/* (tests: every bot's) */

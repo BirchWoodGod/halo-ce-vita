@@ -1001,9 +1001,20 @@ version 34 the host deals itself, whoever placed it) */
 		Edition client's: no report comes from it, the host deals its hits as
 		its own players', network_server_manager.c) */
 		boolean network_game_server_port_machine_is_virtual(long machine_index);
+#ifdef HALO_HALO2
+		/* (a Halo 3 film played back: a machine that joined the game it
+		recorded reported its hits, which the film deals: halo2/h3_film.c) */
+		boolean h3_film_machine_is_client(long machine_index);
+
+		if (owner && !owner->quit_out_of_game &&
+			(h3_film_machine_is_client(owner->network_player_data.machine_index) ||
+				(owner_machine != NONE &&
+					!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index))) &&
+#else
 
 		if (owner && !owner->quit_out_of_game && owner_machine != NONE &&
 			!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index) &&
+#endif
 			!(network_rules_of_version(NETWORK_RULES_STATIC_SHIELDS_VERSION) &&
 				damage->owner_object_index != NONE && static_target(damage->owner_object_index) &&
 				!network_game_server_machine_reports_static_damage(owner_machine)))
@@ -1047,6 +1058,21 @@ void network_damage_host_deal_for_player(
 }
 
 #ifdef HALO_HALO2
+/* (the host) a client's reported hit dealt again, as its report dealt it:
+a Halo 3 film played back (halo2/h3_film.c) */
+void network_damage_host_deal_report(
+	struct damage_data *damage,
+	long object_index,
+	short node_index,
+	short region_index,
+	short material_index,
+	real_vector3d const *normal)
+{
+	damage_dealing_report = TRUE;
+	object_cause_damage(damage, object_index, node_index, region_index, material_index, normal);
+	damage_dealing_report = FALSE;
+}
+
 /* (the host) an explosion dealt now, whoever's it is: a Halo 3 level's
 equipment's (a trip mine, a power drainer: halo2/h3_equipment.c), which the
 host sets off and no machine's report brings */
@@ -3694,6 +3720,16 @@ static boolean distributed_handle_report(
 	if (judge)
 		return FALSE;
 	damage_dealt_reports++;
+#ifdef HALO_HALO2
+	/* (a Halo 3 film records the damage a client's report deals: halo2/h3_film.c) */
+	{
+		void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
+			short region_index, short material_index, real_vector3d const *normal);
+
+		h3_film_report_damage(&damage, report->object_index, node_index, region_index, material_index,
+			report->has_normal ? &report->object_normal : NULL);
+	}
+#endif
 	damage_dealing_report = TRUE;
 	object_cause_damage(&damage, report->object_index, node_index, region_index, material_index,
 		report->has_normal ? &report->object_normal : NULL);
