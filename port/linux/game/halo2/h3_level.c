@@ -8436,8 +8436,13 @@ H3_ALIGN static void atmosphere_scatter(struct atmosphere const *a, float const 
 	plus one", 1 + g, not the textbook's 1 + g squared - with it the far
 	haze of Guardian comes out the tag test's, 0.034 0.158 0.118 against
 	0.036 0.167 0.123 measured at 1.77 stops; with g squared it is 1.24 x
-	that. The old term with the frame pass off, the look before) */
-	hg = powf(1.0f + (h3_frame_enabled() ? a->g : a->g * a->g) - 2.0f * a->g * c, -1.5f);
+	that. Also with the frame pass off (bgfx without the pass, the
+	Vita): there the sky's maps take their haze from this alone, and the
+	textbook term's sun glow, eight times Halo 3's toward the sun, lifted
+	the one mean haze of a layer that wraps round the sky - Guardian's bark
+	and branches drew flat and brighter than the dome behind them, where
+	the original draws those trees darker than the haze round them) */
+	hg = powf(1.0f + a->g - 2.0f * a->g * c, -1.5f);
 	for (k = 0; k < 3; k++)
 	{
 		float total = a->rayleigh[k] + a->mie[k];
