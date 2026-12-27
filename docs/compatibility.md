@@ -116,7 +116,7 @@ More on each: [Maps](maps.md), [MCC Workshop](mcc.md), [SPV3](spv3.md),
   against each of those versions ([CI](ci.md#which-tests-run)).
 - **Custom Edition players** on Halo PC can join servers that allow them.
 - **Halo 2 and Halo 3** play on our own network. Play on the same version
-  as the host. Matchmaking needs 0.9.3a.
+  as the host. Matchmaking on the Xbox and Xbox 360 files needs 0.9.3a.
 - **The same files.** A Halo 2 or Halo 3 game is joined by players with the
   host's set of files: MCC, Xbox or Xbox 360. Maps for those games are
   never downloaded from a host.
