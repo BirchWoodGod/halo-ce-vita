@@ -1,0 +1,3 @@
+# The Steam Deck build: updated by downloading its next one, not by the game
+# (packaged_install.h). Its data and settings are in ~/.local/share/chupathingyce.
+manager = "steamdeck"

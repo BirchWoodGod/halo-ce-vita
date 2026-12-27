@@ -65,9 +65,7 @@ static inline int packaged_install_file_path(char *path, size_t size, const char
 there (file_present: a file, not a folder, at packaged_install_file_path) */
 static inline int packaged_install_marked(const char *environment, int file_present)
 {
-	/* (the Steam Deck's own build, configure.py --steam-deck, is updated by
-	downloading the next one, as a test build: its data in the same place) */
-#if defined(HALO_PACKAGED) || defined(HALO_STEAM_DECK)
+#ifdef HALO_PACKAGED
 	(void)environment;
 	(void)file_present;
 	return 1;
