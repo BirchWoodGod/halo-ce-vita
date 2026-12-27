@@ -33,7 +33,9 @@ def test_each_title_asks_for_its_own_playlists():
     start = browser.index("static void update_match(void)")
     body = browser[start:browser.index("int browser_match_get(", start)]
     # (the GET: ?title= only for a title that says one - Halo 1's is as it was)
-    assert '"/v1/match%s%s", title ? "?title=" : ""' in body
+    assert '"/v1/match%s%s%s%s", title ? "?title=" : ""' in body
+    # (a title's GET says the sets this copy has: the site leaves out what it can't play)
+    assert 'title && has[0] ? "&has=" : ""' in body
     assert "delta_title_field(title_current())" in body
     # (every POST: the title appended as the party's asks append it)
     assert "delta_title_append_field(fields, sizeof(fields), title_current())" in body

@@ -4691,10 +4691,13 @@ static void update_match(void)
 	if (listing)
 	{
 		const char *title = delta_title_field(title_current());
-		char path[64];
+		char path[64 + SOCIAL_MATCH_HAS_SIZE];
 
-		/* (Halo 1's: no title, as before) */
-		snprintf(path, sizeof(path), "/v1/match%s%s", title ? "?title=" : "", title ? title : "");
+		/* (Halo 1's: no title, as before; a title's carries the sets this
+		copy has - "xbox360" -, so the site leaves out playlists it can't
+		play: this copy keeps at most SOCIAL_MATCH_PLAYLISTS of them) */
+		snprintf(path, sizeof(path), "/v1/match%s%s%s%s", title ? "?title=" : "", title ? title : "",
+			title && has[0] ? "&has=" : "", title && has[0] ? has : "");
 		server_url(path, url, sizeof(url));
 		status = posix_browser_request(url, NULL, NULL, response, SOCIAL_RESPONSE, error, sizeof(error));
 		parsed = status == 200 && delta_profile_parse_match(response, &read);
