@@ -84,6 +84,11 @@ int h2_match_busy(void)
 	return 0;
 }
 
+char const *h2_match_line(void)
+{
+	return "";
+}
+
 #else
 
 void platform_log(char const *format, ...);
@@ -191,12 +196,27 @@ int h2_match_open(int quick)
 
 int h2_match_available(void)
 {
-	return h2_match_any(guide_match_access());
+	return guide_match_access() != _guide_match_not_answering;
 }
 
 int h2_match_busy(void)
 {
 	return guide_match_access() == _guide_match_busy;
+}
+
+char const *h2_match_line(void)
+{
+	static char line[H2_MENU_DESCRIPTION];
+	short access = guide_match_access();
+
+	if (access == _guide_match_busy)
+		return "Searching. Open it to see the search.";
+	if (access == _guide_match_no_playlists)
+	{
+		snprintf(line, sizeof(line), "No Halo 2 playlists for your %s files yet.", h2_match_files_name());
+		return line;
+	}
+	return "Pick a playlist, and play a game on our servers.";
 }
 
 void h2_match_fill(struct h2_menu_file_screen *shown)

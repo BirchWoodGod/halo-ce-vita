@@ -8592,8 +8592,7 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 	{
 		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", "QUICK MATCH");
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_quickmatch");
-		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s",
-			h2_match_busy() ? "Searching. Open it to see the search." : "Pick a playlist, and play a game on our servers.");
+		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", h2_match_line());
 		h2_menu_squad_row_clear(rows);
 		rows++;
 	}
