@@ -7,7 +7,9 @@ you need the symbols of the exact build that crashed.
 ## Where the symbols are
 
 From 0.9.3, every release has the symbols of its desktop builds and servers,
-one zip per build, next to the downloads:
+one zip per build. 0.9.3 has them next to the downloads. From 0.9.3a they
+are on the release's debug pre-release, `v<version>-debug`, with the debug
+builds:
 
 | Build | Zip | Symbols inside |
 | --- | --- | --- |
