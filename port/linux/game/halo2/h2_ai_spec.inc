@@ -604,7 +604,7 @@ angle with a clear line (the structure and scenery) on this tick: this engine's 
 for everything farther */
 H2_ALIGN static void spec_sight_at_once(long actor_index, struct actor_datum *actor)
 {
-	long players[16];
+	long players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	short count, i;
 
 	struct spec_actor const *s = spec_actor_get(actor_index);
@@ -615,7 +615,7 @@ H2_ALIGN static void spec_sight_at_once(long actor_index, struct actor_datum *ac
 	{
 		return;
 	}
-	count = player_units(players, 16);
+	count = player_units(players, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 	for (i = 0; i < count; i++)
 	{
 		struct object_datum *target = object_try_and_get(players[i]);

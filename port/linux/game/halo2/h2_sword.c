@@ -49,7 +49,7 @@ boolean network_game_distributed_client(void);
 
 enum
 {
-	SWORD_PLAYERS = 16,
+	SWORD_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	/* (a dash no longer than this: Halo 2's lunge gives up after 2 seconds) */
 	SWORD_MAXIMUM_DASH_TICKS = 60,
 	/* (the strike starts this many ticks before the dash would reach him:
