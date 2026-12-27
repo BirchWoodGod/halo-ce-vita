@@ -346,10 +346,16 @@ The desktop builds draw up to 32767 (the count is a short), with twice the
 dynamic triangles, so the BSP's do not leave the rest of a frame's draws
 none. Only what is drawn changes: nothing reaches the network or the game
 state. Android's guest build and the Xbox builds keep the Xbox's, as does a
-console with HALO_CONSOLE_XBOX_RENDER_SIZES. */
+console with HALO_CONSOLE_XBOX_RENDER_SIZES - but for the Vita's build with
+the Halo 2 and Halo 3 modes: a Halo 3 level's BSP (Valhalla's 47,000
+surfaces, Guardian's 54,000) passed the Xbox's 16384 in common views, and
+the surfaces past it - whole clusters, the ground ahead at Valhalla, a lit
+hall at Guardian - were not drawn. That build draws the desktop's 32767
+(about 260 KB more: the surfaces' list and a 384 KB index buffer for the
+dynamic triangles); the Vita's Halo CE build keeps the Xbox's. */
 
 #if !(defined(HALO_ANDROID) && !defined(HALO_64BIT)) && !defined(HALO_XBOX_CONSOLE) && \
-	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES)
+	(!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) || (defined(HALO_VITA) && defined(HALO_HALO2)))
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 32767 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 65536 /* (32768) */
 #else

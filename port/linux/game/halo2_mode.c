@@ -1797,6 +1797,25 @@ int halo2_mode_environment_overbright(void)
 		boolean h3_menu_scene(void);
 		int h3_frame_pass_drawing(void);
 
+#if defined(HALO_VITA)
+		/* (the Vita has no frame pass but bakes its levels for this pass too - the texel half the light's root, the
+		object light doubled to match (h2_lighting_object_lightmap_color): undoubled, a level's surfaces showed a
+		quarter of their static light, two stops under its objects and under the bake's own exposure. Doubled, the
+		light is clamped at white in the Vita's 8-bit frame, the screen curve (vita_gxm.c) taking it from there.
+		HALO_H3_VITA_DOUBLING=0: not doubled, as before) */
+		{
+			static int vita_doubling = -1;
+
+			if (vita_doubling < 0)
+			{
+				char const *setting = getenv("HALO_H3_VITA_DOUBLING");
+
+				vita_doubling = !(setting && *setting && !atoi(setting));
+			}
+			if (vita_doubling)
+				return round5 && !h3_menu_scene() && h2_lighting_overbright();
+		}
+#endif
 		return round5 && !h3_menu_scene() && h3_frame_pass_drawing() && h2_lighting_overbright();
 	}
 	return halo2_mode_lighting_overbright();

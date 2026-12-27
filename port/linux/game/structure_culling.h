@@ -100,4 +100,13 @@ void structure_culling_set_tests(long tests);
 void structure_culling_debug(boolean enable);
 void structure_culling_render_debug(void);
 
+/* (structure_culling.c) the culling's tests for the level loading: the build's setting, or on the Vita's Halo 2/3 build
+on for a Halo 3 level */
+#if defined(HALO_VITA) && defined(HALO_HALO2)
+long structure_culling_h3_tests(long tests, long enabled);
+#define STRUCTURE_CULLING_TESTS(tests, enabled) structure_culling_h3_tests((tests), (enabled))
+#else
+#define STRUCTURE_CULLING_TESTS(tests, enabled) (tests)
+#endif
+
 #endif

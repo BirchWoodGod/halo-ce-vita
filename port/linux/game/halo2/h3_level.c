@@ -9295,6 +9295,13 @@ H3_ALIGN static float exposure_auto(struct build *build, float median)
 		stops = build->exposure_range[0];
 	if (stops > build->exposure_range[1])
 		stops = build->exposure_range[1];
+	/* (the Vita's make - no frame pass, the level shown at this one exposure: the camera fx's least stops, where
+	Halo 3's own frames settle (h3_frame.c: every view measured near the range's bottom) and where the desktop's frame
+	pass aims for; this static meter took the darker levels over it - Guardian 2.5 stops where the original showed
+	1.13-1.21, The Pit 1.39 for 0.44-0.47, Narrows 0.15 for its least -0.5 - a washed-out picture.
+	HALO_H3_VITA_EXPOSURE_LEAST=0: the static meter's, as before) */
+	if (h3_level_vita_make() && env_float("HALO_H3_VITA_EXPOSURE_LEAST", 1.0f) != 0.0f)
+		stops = build->exposure_range[0];
 	return (float)exp2((double)stops);
 }
 
@@ -16978,8 +16985,7 @@ H3_ALIGN static void sky_atmosphere_color(struct build *build, float elevation, 
 	}
 }
 
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-/* (the desktop) the level's atmosphere (its first setting, the
+/* (a device with no frame pass: a desktop renderer without it, the Vita's make) the level's atmosphere (its first setting, the
 one Halo 3 draws the level's surfaces through - atmosphere.fx's
 compute_scattering, atmosphere_scatter) as this engine's sky's outdoor fog,
 the one a CE sky gives every cluster that shows it: a linear ramp of
@@ -17081,6 +17087,8 @@ H3_ALIGN static boolean atmosphere_fog(struct build *build, float fog[6])
 		a->name, fog[0], fog[1], fog[2], fog[3], fog[4], fog[5], half, a->sea_level, a->distance_bias, a->maximum_thickness, build->view_point[0], build->view_point[1], build->view_point[2]);
 	return TRUE;
 }
+
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 /* (the desktop) whether Halo 3 draws the level's sky as its
 atmosphere's inscatter alone: the sky setting's extinction to the sky
@@ -30362,6 +30370,26 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 			}
 		}
 #endif
+		/* (the Vita's make - a device with no frame pass, as the desktop renderer without one above: the level's
+		atmosphere as its outdoor fog, the per-vertex fog the Xbox renderer draws; the sky made as before, its model
+		kept. Before: no fog at all on a Halo 3 level on the Vita, its distance as clear as its foreground.
+		HALO_H3_FOG=0: none, as before) */
+		if (h3_level_vita_make() && !wr->pt->b.failed)
+		{
+			float fog[6];
+
+			if (atmosphere_fog(build, fog))
+			{
+				unsigned char *o = region_at(wr->pt, root);
+				int c;
+
+				for (c = 0; c < 3; c++)
+					writef(o + 0x58 + 4 * c, fog[c]);
+				writef(o + 0x6C, fog[3]);
+				writef(o + 0x70, fog[4]);
+				writef(o + 0x74, fog[5]);
+			}
+		}
 		region_reference(wr->pt, root, 'mode', sky_model ? tag_id(L->model_first + build->sky_model_index) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0x10, 'antr', 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0x98, 'fog ', 0xFFFFFFFFUL);
