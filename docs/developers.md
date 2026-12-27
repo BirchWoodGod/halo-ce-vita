@@ -24,6 +24,7 @@ The technical docs: how the game is built, how its parts work, and the formats o
 ## Mods and content
 
 - [mods.md](mods.md): the mods folder and sound tags.
+- [mod-assets.md](mod-assets.md): a mod's own medal icons, their keys and the SVG converter.
 - [chimera-lua.md](chimera-lua.md): Chimera Lua scripts.
 - [spv3.md](spv3.md): SPV3.
 - [mcc.md](mcc.md) and [mcc_maps.md](mcc_maps.md): MCC Workshop and MCC maps.

@@ -87,6 +87,7 @@ port/common/content/host/map_pack_folders.c                         content     
 port/common/content/host/map_quick_check.c                          content           platform
 port/common/content/host/map_report.c                               content           platform
 port/common/content/host/pc_disc.c                                  content           platform
+port/common/content/host/port_assets.c                              content           platform
 port/common/content/host/port_mods.c                                content           platform
 port/common/content/host/xiso.c                                     content           platform
 

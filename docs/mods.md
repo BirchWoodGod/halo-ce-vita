@@ -4,6 +4,7 @@ A mod is a folder of Halo Editing Kit tag files that the game plays over a
 map's own tags on your machine, as a resource pack does. Today that is
 sounds: a high-bitrate music pack, better weapon sounds, a dialogue pack,
 and high-res pictures of the HUD. Bitmaps, strings and models come next.
+A mod can also replace the game's own medal icons ([The game's own art](#the-games-own-art)).
 
 The game's code is `port/common/content/game/mods.c`, `mod_sounds.c` and
 `mod_hud_pictures.c`, and
@@ -109,6 +110,13 @@ looked for, so a world texture is never replaced. A picture that cannot be
 read, or isn't a multiple of its bitmap, is logged and the bitmap drawn as
 it is. The log names each bitmap drawn from a picture, with the bitmap's
 size. Pictures are not looked for on MCC maps.
+
+## The game's own art
+
+A mod can also carry an `assets` folder, laid out as the game's own art is,
+to replace it on your screen. Today that is the medal icons:
+`assets/medals/<key>.png`, one per medal. See
+[mod-assets.md](mod-assets.md) for the medals' keys and a converter from SVG.
 
 ## The load order
 
