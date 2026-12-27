@@ -3662,8 +3662,12 @@ short guide_match_access(void)
 	if (preview == _match_preview_down)
 		return _guide_match_not_answering;
 	/* (signed in or not: a guest's copy searches too) */
-	if (!guide.match_known || guide.match.playlist_count <= 0)
+	if (!guide.match_known)
 		return _guide_match_not_answering;
+	/* (the site has playlists for this title - browser.c's known -, none of
+	them for these files: match_names_shown left each one out) */
+	if (guide.match.playlist_count <= 0)
+		return _guide_match_no_playlists;
 	return _guide_match_open;
 }
 

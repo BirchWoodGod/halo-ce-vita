@@ -175,6 +175,7 @@ static char const *access_reason(
 	{
 	case _guide_match_not_answering: return "Matchmaking isn't answering right now.";
 	case _guide_match_leader_searches: return "Your party leader picks the game.";
+	case _guide_match_no_playlists: return "No playlists for your game files yet.";
 	default: return NULL;
 	}
 }
@@ -808,6 +809,7 @@ wchar_t const *menu_find_game_description(
 	case _guide_match_busy: return L"Searching for a game.";
 	case _guide_match_not_answering: return L"Matchmaking isn't \r\nanswering right now.";
 	case _guide_match_leader_searches: return L"Your party leader \r\nsearches for the party.";
+	case _guide_match_no_playlists: return L"No playlists for your \r\ngame files yet.";
 	default: return L"Pick a playlist and play \r\nwith people online.";
 	}
 }

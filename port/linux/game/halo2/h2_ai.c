@@ -2893,7 +2893,7 @@ static struct
 	long deaths, last_report_time;
 	/* (the log: who killed whom) each unit watched, its squad (Halo 2's;
 	NONE: a player's) */
-	struct { long unit_index; short squad; boolean dead; long encounter; short ce_squad; short type; short team; short clump; } watched[RT_MAXIMUM_ACTORS + 16];
+	struct { long unit_index; short squad; boolean dead; long encounter; short ce_squad; short type; short team; short clump; } watched[RT_MAXIMUM_ACTORS + HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	/* (clumps_update) Halo 2's clumps (0x502420): each actor's (its absolute index) clump + 1 (0: none), and the
 	clumps - a team's actors within 6 wu of the centroid of its members */
 	short clump_of[RT_MAXIMUM_ACTORS];
@@ -13218,8 +13218,8 @@ H2_ALIGN static boolean condition_test(struct rt_condition const *c, short self)
 	short squads[MAXIMUM_SQUADS], squad_count = condition_squads(c, self, squads, MAXIMUM_SQUADS), i;
 	short living = 0, fighting = 0, status = 0, arrived = 0, in_vehicle = 0, total = 0, members = 0;
 	real strength = 0.0f, nearest_player = 1.0e9f;
-	long players[16];
-	short player_count = player_units(players, 16), k;
+	long players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	short player_count = player_units(players, HALO_PORT_MAXIMUM_NETWORK_PLAYERS), k;
 	boolean result = FALSE;
 
 	for (i = 0; i < squad_count; i++)
@@ -13941,8 +13941,8 @@ H2_ALIGN static void kills_update(void)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
-	long players[16];
-	short player_count = player_units(players, 16), i, k;
+	long players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	short player_count = player_units(players, HALO_PORT_MAXIMUM_NETWORK_PLAYERS), i, k;
 
 	/* (new ones watched) */
 	data_iterator_new(&iterator, actor_data);
@@ -14224,8 +14224,8 @@ static boolean approach_point(long object_index, real_point3d const *origin, rea
 {
 	if (object_index == RT_APPROACH_PLAYER)
 	{
-		long players[16];
-		short player_count = player_units(players, 16), k;
+		long players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		short player_count = player_units(players, HALO_PORT_MAXIMUM_NETWORK_PLAYERS), k;
 		real best = 1.0e12f;
 
 		for (k = 0; k < player_count; k++)

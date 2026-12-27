@@ -29,9 +29,11 @@ int h2_match_choose(char const *id);
 /* B on the dialog: the leader's search cancelled (Halo 2's B left
 matchmaking); 1 if it was */
 int h2_match_back(void);
-/* whether the site has Halo 2 matchmaking (its playlists heard) */
+/* whether the site has Halo 2 matchmaking (its playlists heard, for these
+files or not) */
 int h2_match_available(void);
-/* whether a search or a found game is on */
-int h2_match_busy(void);
+/* AVAILABLE GAMES' QUICK MATCH row's line: the search on, no playlist for
+these files, or what it does */
+char const *h2_match_line(void);
 
 #endif

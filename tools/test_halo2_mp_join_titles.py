@@ -1,5 +1,5 @@
 """A Halo 2 multiplayer game joined from its advertisement
-(port/linux/game/titles.c's title_of_listed_game, map_families.c's names in
+(port/linux/game/titles.c's title_of_advertised_game, map_families.c's names in
 the game's protocol, halo2_mode.c's halo2_mode_file_name, network_rules.c's
 settings layouts).
 
@@ -10,6 +10,12 @@ whose map it is: taken as it is, the name is no Halo 2 file's, the game is
 taken for Halo 1's, its network version keeps the closed bit (41 | 0x8000)
 and the host's game settings (13,136 bytes) are "for a different game
 layout": the join drops at once.
+
+A host of this release says its title in the advertisement's byte 16, and
+that is believed first, whatever the map. The map is asked only of a host
+of 0.9.3 (a closed game with our own code's Delta tag, no title said); a
+closed game without that tag (an OpenCE host's, a GOAT H1 host's) is
+Halo 1's on any map.
 
 Halo 1's games stay as they were: an open game is Halo 1's whatever its map.
 
@@ -89,7 +95,7 @@ PROGRAM = r"""
 #define HALO3_MODE_PACK_ID "halo3"
 
 int title_current(void);
-int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
+int title_of_advertised_game(int engine, const unsigned char *reserved, int size, int ours, char const *map_name);
 
 static int game;
 
@@ -122,13 +128,19 @@ int halo2_mode_title_of_map(char const *map_name)
 int main(int count, char **arguments)
 {
 	char wire[128];
+	unsigned char reserved[0x1A] = { 0 };
 	unsigned int advertised, version;
 	int title;
 
 	game = count > 1 ? (arguments[1][0] - '0') : 0;
 	map_family_wire_name(count > 2 ? arguments[2] : "lockout@halo2", wire, sizeof(wire));
 	advertised = (count > 3 ? (unsigned)atoi(arguments[3]) : 41u) | (game ? 0x8000u : 0u);
-	title = title_of_listed_game(2, 0, advertised, wire);
+	/* (the title its host says, byte 16, and whether its Delta tag is our
+	code's: a 0.9.3 host by default, ours and none said) */
+	reserved[0] = (unsigned char)advertised;
+	reserved[1] = (unsigned char)(advertised >> 8);
+	reserved[16] = (unsigned char)(count > 4 ? atoi(arguments[4]) : 0);
+	title = title_of_advertised_game(2, reserved, (int)sizeof(reserved), count > 5 ? atoi(arguments[5]) : 1, wire);
 	version = titles_version_for(advertised, title, title_current());
 	printf("%s|%d|%u|%d|%d\n", wire, title, version,
 		network_rules_settings_size_taken(version, 13136), network_rules_settings_size_taken(advertised, 13136));
@@ -160,9 +172,9 @@ def binary(tmp_path_factory):
     return out
 
 
-def run(binary, game, map_name, version=41):
-    text = subprocess.run([str(binary), str(game), map_name, str(version)], capture_output=True, text=True,
-                          check=True).stdout.strip()
+def run(binary, game, map_name, version=41, said=0, ours=1):
+    text = subprocess.run([str(binary), str(game), map_name, str(version), str(said), str(ours)],
+                          capture_output=True, text=True, check=True).stdout.strip()
     wire, title, version, newer, closed = text.split("|")
     return wire, int(title), int(version), int(newer), int(closed)
 
@@ -217,3 +229,25 @@ def test_another_titles_game_is_closed(binary):
     _, title, version, _, _ = run(binary, 2, "bloodgulch")
     assert title == 1
     assert version & 0x8000
+
+
+def test_a_said_title_comes_before_the_map(binary):
+    # (this release's hosts say their title: a Halo 3 game on zanzibar,
+    # which both games have, is Halo 3's in Halo 2 mode too, so closed there)
+    _, title, version, _, _ = run(binary, 2, "zanzibar@halo3", said=3)
+    assert title == 3 and version & 0x8000
+    _, title, version, _, _ = run(binary, 3, "zanzibar@halo3", said=3)
+    assert title == 3 and version == 41
+    _, title, version, _, _ = run(binary, 2, "lockout@halo2", said=2, ours=0)
+    assert title == 2 and version == 41
+
+
+def test_a_closed_game_of_another_code_is_halo1s_on_any_map(binary):
+    # (no Delta tag of ours and no title said: an OpenCE or GOAT H1 host's
+    # closed game is Halo 1's, never guessed from the map's name)
+    for game in (0, 2, 3):
+        for name in ("lockout", "zanzibar", "guardian"):
+            _, title, version, _, _ = run(binary, game, name, said=0, ours=0)
+            assert title == 1, (game, name)
+            if game:
+                assert version & 0x8000

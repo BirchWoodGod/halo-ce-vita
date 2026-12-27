@@ -513,6 +513,7 @@ source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
 source/models/models.c 32683c3892fbf500
 source/models/models.c 8a96824f56349441
+source/networking/network_client_manager.c 298b48bf03b3e97a
 source/networking/network_client_manager.c 2a1f127e87b4d1ee
 source/networking/network_client_manager.c 2a51f370779a3e79
 source/networking/network_client_manager.c 9601722f9a2b0c4a
@@ -736,7 +737,9 @@ source/saved games/game_state.c cd4099de53dea21a
 source/saved games/game_state.c eb5edc8a2b51ad03
 source/saved games/game_state_xbox.c 1d9fa8f9dc8776a7
 source/saved games/game_state_xbox.c ddf4dcc8ca7385ae
+source/saved games/playlist_profile.c 34e2751ecee1c439
 source/saved games/saved_game_files.c 37511761b6bc951e
+source/saved games/saved_game_files.c 3bbb8c87ac4b8b5a
 source/saved games/saved_game_files.c c08386762385ff7b
 source/saved games/saved_game_files.c f641fd4af297b6fd
 source/saved games/saved_game_files.c f8330a5733326da8

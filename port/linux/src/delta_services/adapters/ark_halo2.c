@@ -32,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_adapters.h"
 #include "ark_menu.h"
 #include "../../../game/halo2/title_profile.h"
+#include "../../port_config.h"
+#include "network_service.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +45,13 @@ static char const *ark_lobby_playlist(void)
 	return h2_lobby_info_playlist_title();
 }
 
+/* (a provider that serves nothing yet: its title, and a sign-in that says
+so; every other service answers DELTA_SERVICE_OFFLINE) */
+static int unavailable_logon(void)
+{
+	return DELTA_LOGON_UNAVAILABLE;
+}
+
 void ark_halo2_services_start(void)
 {
 	static struct delta_services_backend backend;
@@ -51,6 +60,16 @@ void ark_halo2_services_start(void)
 	if (started)
 		return;
 	started = TRUE;
+	/* (the chosen online service, network_service.h: Delta's backend is
+	today's calls; OGH.Live has no adapter yet) */
+	if (network_provider_for(config_string("network.service"), title_current()) != NETWORK_PROVIDER_DELTA)
+	{
+		memset(&backend, 0, sizeof(backend));
+		backend.title = title_current;
+		backend.logon = unavailable_logon;
+		delta_services_use(&backend);
+		return;
+	}
 	delta_adapter_live_backend(&backend);
 	backend.lobby_playlist = ark_lobby_playlist;
 	delta_services_use(&backend);
@@ -181,6 +200,8 @@ int ark_halo2_logon_status(void)
 		return ARK_LOGON_UPDATE_REQUIRED;
 	case DELTA_LOGON_REVOKED:
 		return ARK_LOGON_INVALID_USER;
+	case DELTA_LOGON_UNAVAILABLE:
+		return ARK_LOGON_CANNOT_ACCESS_SERVICE;
 	}
 	return ARK_LOGON_PENDING;
 }

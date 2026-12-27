@@ -182,8 +182,10 @@ put itself in, and the site leaves alone a linked server in matchmaking mode
 that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
-- **The server's status** adds `"match": {"state", "playlists", "bots"?,
-  "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `bots` is `true`
+- **The server's status** adds `"match": {"state", "playlists", "files"?, "bots"?,
+  "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `files` is a Halo 2
+  or Halo 3 server's set of files (`mcc`, `xbox` or `xbox360`): the site
+  gives it no playlist that needs another set. `bots` is `true`
   when the server adds bots to a match that asks for them (below). `state` is `idle` (free),
   `reserved` (took the match, setting up), `waiting` (its fresh invite made,
   players joining), `playing` or `done`. `invite` is the private invite the

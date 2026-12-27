@@ -455,6 +455,8 @@ captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earl
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
+/* (MCC's files: APPEARANCE's rows apart, h2_menu_draw_screen) */
+#define H2_MENU_APPEARANCE_MCC_ROW 40.0f
 /* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
@@ -4323,6 +4325,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	long focus = h2_menu.focus[index];
 	real height = skin && skin->item_height > 0 ? (real)skin->item_height : 50.0f;
 
+	/* (APPEARANCE on MCC's files: its seven rows - playlist_listing's
+	skin, 43 units a row by its words' bounds - 40 apart, so the last,
+	Emblem Background, sits inside the list's frame, not across its edge) */
+	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_xbox() && height > H2_MENU_APPEARANCE_MCC_ROW)
+		height = H2_MENU_APPEARANCE_MCC_ROW;
+
 	/* (the co-op sign-in: no list - its items are its quarters' words,
 	h2_menu_signin_draw_text -; its header and button key in the default
 	list skin's font, as the other screens') */
@@ -5026,7 +5034,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	/* (APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);
-	its turning player model is not drawn) */
+	its turning player model is drawn after the frame, h2_menu_model_render) */
 	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_motion_out && h2_emblem_available())
 	{
 		struct h2_emblem emblem;
@@ -5406,7 +5414,6 @@ extern volatile unsigned long halo_settings_generation;
 /* (network_test.c: a local or system link game hosted from this engine's
 main menu, as debug.network_test's "local:" and "host:" do) */
 void network_test_request(char const *map, char const *variant, int local);
-void network_test_request_join_public(void);
 
 /* the first player's profile, whose controller settings the CONTROLLER
 screens show and change: the active one, or the first there is, or with none
@@ -7536,9 +7543,9 @@ static void h2_menu_choose(short screen, long item)
 				return;
 			}
 			/* (Quick Match and OptiMatch: Delta matchmaking's Halo 2
-			playlists - h2_match.c -; on a site without it, as before:
-			the first public game of internet play's server browser joined -
-			its lobby Halo 2's, as a hosted game's -, or the browser) */
+			playlists - h2_match.c -; where none can be searched - a site
+			without matchmaking, or no playlist for this copy's set of Halo 2's
+			files -: ONLINE GAMES, the server list, for both) */
 			if ((!strcmp(id, "quickmatch") || !strcmp(id, "optimatch")) && h2_match_open(!strcmp(id, "quickmatch")))
 			{
 				h2_menu_dialog = _h2_menu_dialog_match;
@@ -7547,20 +7554,11 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 				return;
 			}
-			if (!strcmp(id, "optimatch"))
+			if (!strcmp(id, "quickmatch") || !strcmp(id, "optimatch"))
 			{
+				platform_log("h2 menu: %s: no playlist to search here: the server list", id);
+				h2_menu_sound(_h2_menu_sound_forward);
 				h2_menu_online_games_open();
-				return;
-			}
-			if (!strcmp(id, "quickmatch"))
-			{
-				platform_log("h2 menu: joining the first public game (%s)", id);
-				h2_menu.game_kind = 2;
-				network_test_request_join_public();
-				h2_menu.leaving = TRUE;
-				h2_menu.returning = TRUE;
-				h2_menu.away = FALSE;
-				main_goto_main_menu();
 				return;
 			}
 			break;
@@ -8282,8 +8280,6 @@ static void h2_menu_code_watch(void)
 Halo 2 (p2p_lobby.c's listings, NETWORK_WIRE_STAMP_HALO2), its rows made
 from them each second; one chosen joined, as the server browser joins it */
 
-void network_test_request_join_lobby(char const *id, char const *name);
-
 static struct
 {
 	unsigned long refreshed;
@@ -8408,7 +8404,14 @@ static void h2_menu_browser_choose(long item)
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;
 	h2_menu_keyboard.looked_up_at = system_milliseconds();
-	network_test_request_join_lobby(entry->id, entry->name);
+	/* (joined by its invite, as AVAILABLE GAMES joins one: Halo 2 mode's
+	shell joins it from this main menu, halo2_mode.c) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (!halo2_mode_join_invite(entry->id, 0))
+			p2p_lobby_join(entry->id, NULL);
+	}
 	h2_menu.leaving = TRUE;
 	h2_menu.returning = TRUE;
 	h2_menu.away = FALSE;
@@ -8589,8 +8592,7 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 	{
 		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", "QUICK MATCH");
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_quickmatch");
-		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s",
-			h2_match_busy() ? "Searching. Open it to see the search." : "Pick a playlist, and play a game on our servers.");
+		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", h2_match_line());
 		h2_menu_squad_row_clear(rows);
 		rows++;
 	}
@@ -10421,7 +10423,8 @@ boolean h2_menu_takes_pad(void)
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
 /* ---- APPEARANCE's turning player model, as the retail
-Xbox game shows it (public captures of APPEARANCE): the
+Xbox game shows it (public captures of APPEARANCE), on the Xbox's files and
+MCC's (in the bracket at the screen's lower right there): the
 profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
 and alpha_elite (its scenario's palette; the Spartan's masterchief if the
 level has no such) - in the profile's armour colours, standing at the
@@ -10487,7 +10490,7 @@ static boolean h2_menu_model_wanted(void)
 	char const *setting = getenv("HALO_H2_MENU_MODEL");
 	short top;
 
-	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !h2_menu_xbox() || !game_in_progress() ||
+	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !game_in_progress() ||
 		h2_menu.depth < 1)
 	{
 		return FALSE;

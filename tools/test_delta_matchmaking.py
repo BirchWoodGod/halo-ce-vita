@@ -33,7 +33,9 @@ def test_each_title_asks_for_its_own_playlists():
     start = browser.index("static void update_match(void)")
     body = browser[start:browser.index("int browser_match_get(", start)]
     # (the GET: ?title= only for a title that says one - Halo 1's is as it was)
-    assert '"/v1/match%s%s", title ? "?title=" : ""' in body
+    assert '"/v1/match%s%s%s%s", title ? "?title=" : ""' in body
+    # (a title's GET says the sets this copy has: the site leaves out what it can't play)
+    assert 'title && has[0] ? "&has=" : ""' in body
     assert "delta_title_field(title_current())" in body
     # (every POST: the title appended as the party's asks append it)
     assert "delta_title_append_field(fields, sizeof(fields), title_current())" in body
@@ -64,8 +66,12 @@ def test_halo2_menus_use_matchmaking():
     match = read(HALO2 / "h2_match.c")
     assert "_h2_menu_dialog_match" in menu and "h2_match_fill(shown)" in menu
     assert 'h2_match_open(!strcmp(id, "quickmatch"))' in menu
-    # (without Halo 2 matchmaking on the site: the menu as before)
-    assert "network_test_request_join_public()" in menu and "h2_menu_browser_open()" in menu
+    # (no playlist to search - the site isn't answering, or none for these
+    # files -: Quick Match and OptiMatch open ONLINE GAMES, #4155)
+    assert "network_test_request_join_public" not in menu and "h2_menu_online_games_open();" in menu
+    # (the two told apart: the site down, or no playlist for these files)
+    assert "MATCHMAKING IS DOWN" in match and "NO PLAYLISTS" in match
+    assert "_guide_match_no_playlists" in match and "h2_match_line()" in menu
     # (B leaves matchmaking: the leader's search cancelled)
     assert "h2_match_back()" in menu
     for words in ("QUICK MATCH", "OPTIMATCH", "SEARCHING...", "CANCEL SEARCH", "MATCH FOUND", "PARTY LEADER SEARCHES"):

@@ -9,6 +9,14 @@
   game, even one from before titles that is not closed, and a Shadowrun
   copy shows its own title's closed games and hides Halo's;
 - a GOAT H1 host's closed bit still hides its game;
+- a listed or advertised game's title is the one its host says (the list's
+  field 29, the internet listing's stamp byte 7, the LAN advertisement's
+  reserved byte 16), never guessed from its map's name: a Halo 1 game on
+  coldstorage, avalanche, chillout, sidewinder, zanzibar or lockout, closed
+  or not, is Halo 1's in
+  every title's lists (#3406). The one guess left is for 0.9.3's Halo 2 and
+  Halo 3 hosts, which say no title: a closed advertisement with our own
+  code's Delta tag;
 - the keys read back to their titles.
 
 Needs a C compiler; no game assets.
@@ -85,6 +93,32 @@ int main(void)
 	CHECK(titles_listed_title(2, 0x7ffbfc1ful) != TITLE_HALO3ODST && titles_listed_title(8, 0) != TITLE_HALO3ODST,
 		"no listed game is ODST's");
 	CHECK(!shown(44 | 0x8000, 1, 2, 0x7ffbfc1ful, TITLE_HALO3ODST), "an ODST copy shows no Halo or Ark game");
+
+	/* (what a host says of its title: Halo 2's and Halo 3's number; 0 from
+	Halo 1's, so its advertisement and listing are what they were) */
+	CHECK(titles_said_number(TITLE_HALO2) == 2 && titles_said_number(TITLE_HALO3) == 3, "Ark hosts say their title");
+	CHECK(!titles_said_number(TITLE_HALO1) && !titles_said_number(TITLE_UNKNOWN) && !titles_said_number(TITLE_STUBBS) &&
+		!titles_said_number(TITLE_SHADOWRUN) && !titles_said_number(TITLE_HALO3ODST), "every other host says none");
+	CHECK(TITLES_ADVERTISED_TITLE_OFFSET == 16 && TITLES_ADVERTISED_RESERVED_SIZE == 26 && TITLES_LISTING_STAMP_TITLE == 7,
+		"the bytes the registry gives");
+	CHECK(titles_said_title(2) == TITLE_HALO2 && titles_said_title(3) == TITLE_HALO3 && titles_said_title(0) == TITLE_UNKNOWN &&
+		titles_said_title(1) == TITLE_UNKNOWN && titles_said_title(5) == TITLE_UNKNOWN && titles_said_title(255) == TITLE_UNKNOWN,
+		"only Ark's numbers are read");
+	CHECK(titles_of_listing(TITLE_UNKNOWN, 2, 0) == TITLE_HALO1 && titles_of_listing(TITLE_UNKNOWN, 8, 0) == TITLE_SHADOWRUN &&
+		titles_of_listing(TITLE_HALO3, 2, 0) == TITLE_HALO3 && titles_of_listing(TITLE_HALO1, 8, 0) == TITLE_HALO1,
+		"a said title first, else the engine");
+	{
+		unsigned char reserved[26] = { 0x2c, 0x80 };
+
+		CHECK(titles_advertised_said(reserved, 26) == TITLE_UNKNOWN, "no title said");
+		reserved[16] = 3;
+		CHECK(titles_advertised_said(reserved, 26) == TITLE_HALO3, "byte 16 says Halo 3");
+		CHECK(titles_advertised_said(reserved, 25) == TITLE_UNKNOWN && titles_advertised_said(0, 26) == TITLE_UNKNOWN,
+			"too short, none");
+		reserved[0] = 0x70;
+		reserved[1] = 0xff;
+		CHECK(titles_advertised_said(reserved, 26) == TITLE_UNKNOWN, "Content Evolved's bytes are its own");
+	}
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }
@@ -102,30 +136,60 @@ STAND_INS = {
     "halo_map_families.h": "short map_family_from_wire_name(char const *wire, char *map, long size);\n",
 }
 
+# the maps of #3406: Halo 3's and Halo 2's names, which Halo 1 maps have too
+# (Halo 3's Cold Storage and Avalanche are chillout and sidewinder, the
+# names of two of Halo 1's own maps)
+LIKE_NAMED = {"coldstorage": 3, "avalanche": 3, "chillout": 3, "sidewinder": 3, "zanzibar": 2, "lockout": 2}
+
 MODES_PROGRAM = r"""
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int title_current(void);
 unsigned int title_advertised_version(unsigned int version);
-int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
+int title_of_advertised_game(int engine, const unsigned char *reserved, int size, int ours, char const *map_name);
 
 static const char *mode;
 
 int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") || !strcmp(mode, "odst") ? 3 : 0; }
 int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
-int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
+/* (this copy's Halo 2 and Halo 3 files: zanzibar and lockout Halo 2's; coldstorage, avalanche, chillout and
+sidewinder Halo 3's) */
+int halo2_mode_title_of_map(char const *map_name)
+{
+	return !strcmp(map_name, "zanzibar") || !strcmp(map_name, "lockout") ? 2 :
+		!strcmp(map_name, "coldstorage") || !strcmp(map_name, "avalanche") || !strcmp(map_name, "chillout") ||
+		!strcmp(map_name, "sidewinder") ? 3 : 0;
+}
 int stubbs_mode_active(void) { return !strcmp(mode, "stubbs"); }
 int shadowrun_mode_active(void) { return !strcmp(mode, "s"); }
 /* (its maps' names as they are: tools/test_halo2_mp_join_titles.py reads the protocol's) */
 short map_family_from_wire_name(char const *wire, char *map, long size) { snprintf(map, (size_t)size, "%s", wire); return 0; }
 
+/* an advertisement's title: its version, the title said in byte 16, whether its Delta tag is our code's */
+static int advertised(unsigned int version, int said, int ours, char const *map_name)
+{
+	unsigned char reserved[0x1A] = { 0 };
+
+	reserved[0] = (unsigned char)version;
+	reserved[1] = (unsigned char)(version >> 8);
+	reserved[16] = (unsigned char)said;
+	return title_of_advertised_game(2, reserved, (int)sizeof(reserved), ours, map_name);
+}
+
 int main(int count, char **arguments)
 {
 	mode = count > 1 ? arguments[1] : "";
+	/* (run MODE VERSION SAID OURS MAP: one advertisement's title) */
+	if (count > 5)
+	{
+		printf("%d\n", advertised((unsigned)atoi(arguments[2]), atoi(arguments[3]), atoi(arguments[4]), arguments[5]));
+		return 0;
+	}
 	printf("%d %u %d %d %d\n", title_current(), title_advertised_version(44),
-		title_of_listed_game(2, 0, 44 | 0x8000, "zanzibar"), title_of_listed_game(2, 0, 44, "zanzibar"),
-		title_of_listed_game(2, 0, 44 | 0x8000, "bloodgulch"));
+		advertised(44 | 0x8000, 0, 1, "zanzibar"), advertised(44, 0, 1, "zanzibar"),
+		advertised(44 | 0x8000, 0, 1, "bloodgulch"));
 	return 0;
 }
 """
@@ -185,28 +249,161 @@ def test_halo2_mode_is_never_halo1(modes_binary):
         assert int(got) not in (0, 1)
 
 
-def test_listed_game_title_by_map(modes_binary):
-    # (a closed game on a map the player's Halo 2 files have is Halo 2's; an
-    # open one, or one on another map, stays Halo 1's)
+def advertised_title(binary, version, said, ours, map_name, mode=""):
+    return int(subprocess.run([str(binary), mode, str(version), str(said), str(ours), map_name], capture_output=True,
+                              text=True, check=True).stdout)
+
+
+@pytest.mark.parametrize("mode", ["", "h2", "h2h3"])
+@pytest.mark.parametrize("map_name", sorted(LIKE_NAMED))
+def test_a_halo1_game_on_a_like_named_map_is_halo1s(modes_binary, mode, map_name):
+    # (#3406: an OpenCE host's or a GOAT H1 host's game, with or without the
+    # closed bit, says no title and has no Delta tag of ours: Halo 1's on a
+    # map this copy has as Halo 2's or Halo 3's, in every title's copy)
+    for version in (44, 44 | 0x8000, 46, 41 | 0x8000):
+        assert advertised_title(modes_binary, version, 0, 0, map_name, mode) == 1, version
+    # (and one of our own Halo 1 hosts, which never sets the closed bit)
+    assert advertised_title(modes_binary, 44, 0, 1, map_name, mode) == 1
+
+
+@pytest.mark.parametrize("map_name", sorted(LIKE_NAMED) + ["bloodgulch", "guardian"])
+def test_a_said_title_is_believed_on_any_map(modes_binary, map_name):
+    # (a Halo 2 or Halo 3 host of this release says its title: that one,
+    # whatever its map, its tag or the maps this copy has; a Halo 3 game on
+    # zanzibar is Halo 3's)
+    for said in (2, 3):
+        for ours in (0, 1):
+            assert advertised_title(modes_binary, 44 | 0x8000, said, ours, map_name) == said
+    # (a number that is no listed title's says none)
+    assert advertised_title(modes_binary, 44 | 0x8000, 9, 0, map_name) == 1
+    # (and another project's layout, 0xFF00 on, says no title in byte 16)
+    assert advertised_title(modes_binary, 0xFF70, 3, 0, map_name) == 1
+
+
+def test_a_halo3_odst_or_stubbs_number_is_not_a_listed_title(modes_binary):
+    for said in (1, 4, 5, 6, 7):
+        assert advertised_title(modes_binary, 44 | 0x8000, said, 0, "coldstorage") == 1
+
+
+def test_an_older_ark_host_is_told_by_its_map(modes_binary):
+    # (0.9.3's Halo 2 and Halo 3 hosts say no title: a closed game with our
+    # own code's Delta tag is the title whose maps this copy has its map
+    # among, until they are gone; an open one, or one on another map, stays
+    # Halo 1's)
     words = subprocess.run([str(modes_binary), ""], capture_output=True, text=True, check=True).stdout.split()
     assert [int(word) for word in words[2:]] == [2, 1, 1]
+    for map_name, title in LIKE_NAMED.items():
+        assert advertised_title(modes_binary, 44 | 0x8000, 0, 1, map_name) == title
+        assert advertised_title(modes_binary, 44, 0, 1, map_name) == 1
 
 
-def test_list_prefers_the_advertised_title():
-    # (the list's field 29, the title the host advertised, before the map
-    # rule, which stays for an older host's or list's line)
+# (browser.c's parse_game, its title's part, as the game list reads a line of
+# /v1/games.txt?fields=30: the fields it reads, a game's own)
+LIST_PROGRAM = r"""
+#include "titles.h"
+#include "game_list_rules.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HALO2_FILES_SET_MCC "mcc"
+#define HALO2_FILES_SET_XBOX "xbox"
+#define HALO2_FILES_SET_XBOX360 "xbox360"
+
+struct browser_game { char map[64]; short engine; unsigned short version; unsigned long capabilities; char files[16]; };
+
+static int own;
+int title_current(void) { return own; }
+
+/* one line's fields 28 and 29 (the title and the files), and the game's map, engine, version and capabilities */
+static unsigned short listed(int own_title, int count, char *title_key, const char *map, unsigned int version, unsigned long capabilities)
+{
+	struct browser_game game_record, *game = &game_record;
+	char *fields[30];
+	char files[] = "mcc";
+	int index;
+
+	own = own_title;
+	for (index = 0; index < 30; index++)
+		fields[index] = "";
+	fields[28] = title_key;
+	fields[29] = files;
+	memset(game, 0, sizeof(*game));
+	snprintf(game->map, sizeof(game->map), "%s", map);
+	game->engine = 2;
+	game->version = (unsigned short)version;
+	game->capabilities = capabilities;
+	TITLE_BLOCK
+	return game->version;
+}
+
+int main(int count, char **arguments)
+{
+	/* (run OWN COUNT KEY MAP VERSION: the version the list keeps, closed bit and all) */
+	char key[32];
+
+	snprintf(key, sizeof(key), "%s", strcmp(arguments[3], "-") ? arguments[3] : "");
+	printf("%u\n", listed(atoi(arguments[1]), atoi(arguments[2]), key, arguments[4], (unsigned)atoi(arguments[5]), 0x7ffbfc1ful));
+	return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def list_binary(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("titles_list")
+    source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
+    parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
+    start = parse.index("\t/* (each title its own list:")
+    block = parse[start:parse.index("\t/* (then an Xbox map pack's map's name", start)]
+    shutil.copy(INCLUDE / "titles.h", folder / "titles.h")
+    shutil.copy(ROOT / "port" / "linux" / "src" / "game_list_rules.h", folder / "game_list_rules.h")
+    (folder / "list.c").write_text(LIST_PROGRAM.replace("TITLE_BLOCK", block))
+    binary = folder / "list"
+    subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-variable", f"-I{folder}", "-o",
+                    str(binary), str(folder / "list.c")], check=True)
+    return binary
+
+
+def list_version(binary, own, key, map_name, version, count=30):
+    return int(subprocess.run([str(binary), str(own), str(count), key or "-", map_name, str(version)],
+                              capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.parametrize("map_name", sorted(LIKE_NAMED))
+def test_the_list_keeps_a_halo1_game_in_halo1s_list(list_binary, map_name):
+    # (#3406: a list line that names no title, on a Halo 2 or Halo 3 map's
+    # name, closed or not: Halo 1's. Halo 3's and Halo 2's lists never show
+    # it (closed to them); Halo 1's shows the open one as it came, and a
+    # closed one, a GOAT H1 host's, stays closed)
+    for count in (29, 30, 22):
+        for key in ("", "halo1"):
+            assert list_version(list_binary, 1, key, map_name, 44, count) == 44
+            assert list_version(list_binary, 1, key, map_name, 44 | 0x8000, count) == 44 | 0x8000
+            for own in (2, 3):
+                assert list_version(list_binary, own, key, map_name, 44, count) & 0x8000
+                assert list_version(list_binary, own, key, map_name, 44 | 0x8000, count) & 0x8000
+
+
+@pytest.mark.parametrize("map_name", sorted(LIKE_NAMED) + ["bloodgulch"])
+def test_the_list_believes_a_halo2_or_halo3_title(list_binary, map_name):
+    # (a Halo 2 or Halo 3 server's line says its title: its own title's list
+    # takes the closed bit off, every other title's keeps it closed)
+    for key, title in (("halo2", 2), ("halo3", 3)):
+        for own in (1, 2, 3):
+            version = list_version(list_binary, own, key, map_name, 44 | 0x8000)
+            assert version == (44 if own == title else 44 | 0x8000), (key, own)
+
+
+def test_the_list_reads_no_title_from_a_map():
     source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
     assert 'games.txt?fields=30&coop=1&title=all' in source
     parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
     assert "char *fields[30];" in parse and "while (count < 30)" in parse
-    assert parse.index("titles_from_key(fields[28])") < parse.index("listed_title_unsaid(")
-    assert ("if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))\n"
-            "\t\t\ttitle = listed_title_unsaid(") in parse
-    # (one that says none, on a map of both Halo 2 and Halo 3, is Halo 2's
-    # in every title's copy: one game, one title's lists)
-    unsaid = source[source.index("static int listed_title_unsaid("):source.index("static int parse_game(")]
-    assert "title_of_listed_game(" in unsaid
-    assert "#ifdef HALO_HALO2\n\tif (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))\n\t\treturn TITLE_HALO2;" in unsaid
+    assert parse.index("titles_from_key(fields[28])") < parse.index("title = titles_of_listing(title, game->engine, game->capabilities);")
+    for gone in ("listed_title_unsaid", "title_of_listed_game", "halo2_mode_title_has_map", "title_of_advertised_game"):
+        assert gone not in source, gone
 
 
 def test_listing_says_the_files():
@@ -387,10 +584,37 @@ def test_each_title_lists_only_its_own_games():
     assert "game->version = (unsigned short)titles_version_for(game->version, title, title_current());" in parse
     assert "halo2_mode_title_playable" not in source and "game->title" not in source
     direct = source[source.index("static int add_direct("):source.index("static int add_direct(") + 4000]
-    assert "titles_version_for(listing->version" in direct and "listed_title_unsaid(listing->engine_type" in direct
+    assert "titles_version_for(listing->version" in direct
+    assert "titles_of_listing(titles_said_title(listing->title), listing->engine_type, 0)" in direct
     screen = (ROOT / "port/linux/game/browser_screen.c").read_text(encoding="utf-8")
     assert "halo2_mode_switch_to_title" not in screen and "game->title" not in screen
     # (and the System Link lists, each title's: network_client_manager.c)
     for path in ("source/interface/ui_widget_game_data_input_functions.c", "port/linux/game/halo2/h2_menu.c",
                  "port/linux/game/halo2/h3_net.c"):
         assert "network_game_client_advertised_game_own_title(" in (ROOT / path).read_text(encoding="utf-8"), path
+
+
+def test_an_ark_host_says_its_title_where_halo1_says_none():
+    # (the LAN advertisement's byte 16, after the Delta tag and the old
+    # layout are written, only past the old layout's wire text; the internet
+    # listing's stamp byte 7; Halo 1's hosts write neither)
+    server = (ROOT / "source/networking/network_server_message_handler.c").read_text(encoding="utf-8")
+    advertise = server[server.index("delta_peer_advertised_wire(advertisement.reserved"):]
+    advertise = advertise[:advertise.index("#endif")]
+    assert ("if (titles_said_number(title_current()) &&\n\t\t\t\t!advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET - 1])"
+            in advertise)
+    assert "advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET] = (byte)titles_said_number(title_current());" in advertise
+    delta = (ROOT / "port/linux/include/delta.h").read_text(encoding="utf-8")
+    assert "#define DELTA_ADVERTISED_TAG_OFFSET (DELTA_ADVERTISED_RESERVED_SIZE - DELTA_ADVERTISED_TAG_SIZE)" in delta
+    assert "#define DELTA_ADVERTISED_RESERVED_SIZE 0x1A" in delta and "#define DELTA_ADVERTISED_TAG_SIZE 9" in delta
+    lobby = (ROOT / "port/linux/src/p2p_lobby.c").read_text(encoding="utf-8")
+    assert "STAMP_TITLE = TITLES_LISTING_STAMP_TITLE," in lobby
+    assert "bytes[size + STAMP_TITLE] = (unsigned char)titles_said_number(title_current());" in lobby
+    read = lobby[lobby.index("static int listing_read("):lobby.index("static int listing_signed(")]
+    assert "listing->title = titles_said_title(bytes[offset + STAMP_TITLE]);" in read
+    assert "titles_of_listing(listing->title, listing->engine_type, 0), title_current());" in read
+    assert "titles_listed_title(" not in read
+    # (the join and the System Link lists read the advertisement's title the same way)
+    manager = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
+    assert manager.count("network_game_client_advertised_title(") == 4
+    assert "title_of_advertised_game((int)engine, reserved, TITLES_ADVERTISED_RESERVED_SIZE, ours, map_name)" in manager

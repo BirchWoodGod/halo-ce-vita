@@ -770,6 +770,8 @@ static struct
 	bgfx_texture_handle_t tone_copy;
 	unsigned long tone_copy_width, tone_copy_height;
 	bgfx_uniform_handle_t tone, output_encoding;
+	/* display.gamma's power on the present (bg_output_gamma_set) */
+	bgfx_uniform_handle_t output_gamma;
 	BOOL swap_hdr10;
 	/* display.hdr's check of the tone mapping (bg_hdr_probe): the middle of
 	the 3D view before and after it, read back, when the reads are ready,
@@ -7056,6 +7058,8 @@ _B, _A: the fog screen clears only alpha, leaving the picture under the
 fog), which bgfx's view clear can't mask: a quad over the view that writes
 only those channels, the blit's program sampling white times the blend
 factor, the clear's color */
+static void bg_output_gamma_set(BOOL present);
+
 static void bg_clear_channels(DWORD channels, D3DCOLOR color)
 {
 	uint64_t state = BGFX_STATE_PT_TRISTRIP | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_FACTOR, BGFX_STATE_BLEND_ZERO);
@@ -7069,6 +7073,7 @@ static void bg_clear_channels(DWORD channels, D3DCOLOR color)
 	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
 	bgfx_set_texture(0, bg.samplers[0], bg.white, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
 	bgfx_set_state(state, (uint32_t)((color << 8) | (color >> 24)));
+	bg_output_gamma_set(FALSE);
 	bgfx_submit(bg.view, bg.blit, 0, BGFX_DISCARD_ALL);
 }
 
@@ -7269,11 +7274,15 @@ static const char bg_blit_fragment_source[] =
 	"in vec4 xT0;\n"
 	"uniform sampler2D tex0;\n"
 	"uniform vec4 output_encoding;\n"
+	/* (display.gamma: x the power the picture is raised to, 1 as drawn) */
+	"uniform vec4 output_gamma;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	XGPU_PQ_ENCODE_GLSL
 	"void main()\n"
 	"{\n"
 	"\tvec3 color = texture(tex0, xT0.xy).rgb;\n"
+	"\tif (output_gamma.x != 1.0)\n"
+	"\t\tcolor = pow(max(color, vec3(0.0)), vec3(output_gamma.x));\n"
 	"\tif (output_encoding.x > 0.5)\n"
 	"\t\tcolor = pq_encode(color, output_encoding);\n"
 	"\tfragment_color = vec4(color, 1.0);\n"
@@ -7318,8 +7327,9 @@ static const char bg_crt_fragment_source[] =
 	"uniform vec4 crt_parameters2;\n"
 	/* x time, yz the picture's size in pixels */
 	"uniform vec4 crt_parameters3;\n"
-	/* (display.hdr's, as the blit's) */
+	/* (display.hdr's and display.gamma's, as the blit's) */
 	"uniform vec4 output_encoding;\n"
+	"uniform vec4 output_gamma;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	XGPU_PQ_ENCODE_GLSL
 	"vec2 distort(vec2 uv, float k)\n"
@@ -7377,6 +7387,8 @@ static const char bg_crt_fragment_source[] =
 	"\t\tcolor *= pow(vig.x * vig.y * 16.0, crt_parameters1.w * 0.3);\n"
 	"\t}\n"
 	"\tcolor *= crt_parameters2.w;\n"
+	"\tif (output_gamma.x != 1.0)\n"
+	"\t\tcolor = pow(max(color, vec3(0.0)), vec3(output_gamma.x));\n"
 	"\tif (output_encoding.x > 0.5)\n"
 	"\t\tcolor = pq_encode(color, output_encoding);\n"
 	"\tfragment_color = vec4(color, 1.0);\n"
@@ -7591,6 +7603,25 @@ static void bg_output_encoding_set(void)
 	xgpu_tone_map_encoding(encoding, bg.swap_hdr10 && hdr.output ? _xgpu_hdr_output_pq : _xgpu_hdr_output_sdr,
 		hdr.paper_white / 10000.0f, &hdr.tone_mapping);
 	bgfx_set_uniform(bg.output_encoding, encoding, 1);
+}
+
+/* display.gamma (BRIGHTNESS) on the blit's program: the picture raised to
+1 / gamma, gamma 0.5 to 2; 1 (the default, and every other use of the
+program: a clear, the copy a screenshot of an HDR10 window reads) draws it
+as it is, the shader's test skipping the power */
+static void bg_output_gamma_set(BOOL present)
+{
+	float power[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+	if (present)
+	{
+		double gamma = config_real("display.gamma");
+
+		if (gamma == gamma && gamma != 1.0)
+			power[0] = (float)(1.0 / (gamma < 0.5 ? 0.5 : gamma > 2.0 ? 2.0 : gamma));
+	}
+	if (BGFX_HANDLE_IS_VALID(bg.output_gamma))
+		bgfx_set_uniform(bg.output_gamma, power, 1);
 }
 
 static BOOL bg_hdr_targets(void)
@@ -8234,9 +8265,9 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 /* ---------- Halo 2's bloom (h2_bloom.c's halo_bloom_pass)
 
 The OpenGL path's bloom_pass (d3d8_gl.c), drawn by bgfx: a Halo 2 level's
-frame after the 3D and before the interface - its bright part (four taps
-past the threshold, times four) into a target 480 lines high at the
-frame's aspect, stretched to half and a quarter, blurred four times back and
+frame after the 3D and before the interface - the frame at 480 lines (at
+its aspect), its bright part at a quarter of that (the mean of each four by
+four, past the threshold, times four), blurred four times back and
 forth with taps that widen by a quarter each pass, and laid over the frame
 with Halo 2's screen blend (one minus the frame's color, plus one), twice
 the brightness. Without it a Halo 2 level on bgfx had no bloom at all. The
@@ -8374,7 +8405,7 @@ static void bg_h2_bloom(float threshold, float brightness)
 	static const float box_factor = 0.25f;
 	struct bg_target *back_buffer;
 	bgfx_frame_buffer_handle_t framebuffer;
-	unsigned long frame_width, frame_height, width, height, half_width, half_height, small_width, small_height;
+	unsigned long frame_width, frame_height, width, height, small_width, small_height;
 	int source, destination, pass, index;
 	float step = 1.0f;
 
@@ -8397,14 +8428,13 @@ static void bg_h2_bloom(float threshold, float brightness)
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
 	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, back_buffer->wide, width, height))
 		return;
-	/* (the copy's view, the threshold's, two stretches, four blurs and the
+	/* (the copy's view, the 480 lines', the threshold's, the blurs and the
 	composite; and the next draw's) */
-	if (bg.view + 7 + (int)blur_amount >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 6 + (int)blur_amount >= BG_MAXIMUM_VIEWS)
 	{
 		bg_log_once("more views than a frame has");
 		return;
 	}
-	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	if (bg.view_used)
 	{
@@ -8414,17 +8444,17 @@ static void bg_h2_bloom(float threshold, float brightness)
 	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
 	bg_blit_2d(bg.view, bg.h2_bloom_copy, 0, back_buffer->texture, (uint16_t)frame_width, (uint16_t)frame_height);
-	/* (the frame's bright part: the taps a quarter of a small target's
-	texel out, by Halo 2's whole ratio of the sizes) */
-	bg_h2_bloom_draw(0, bg.h2_bloom_framebuffers[0], (uint16_t)width, (uint16_t)height, bg.h2_bloom_copy,
-		0.25f * (float)(frame_width / small_width) / (float)frame_width,
-		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold,
-		BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
-	/* (the two stretches: one tap between four texels, their mean) */
-	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[1], (uint16_t)half_width, (uint16_t)half_height, bg.h2_bloom_textures[0],
-		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
-	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[2], (uint16_t)small_width, (uint16_t)small_height, bg.h2_bloom_textures[1],
-		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	/* (the frame at 480 lines, as the Xbox drew it: four taps' mean, a
+	quarter of a target's texel out) */
+	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[0], (uint16_t)width, (uint16_t)height, bg.h2_bloom_copy,
+		0.25f / (float)width, 0.25f / (float)height, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	/* (its bright part at a quarter of that: render_filter_bloom's 160 x 120
+	from 640 x 480 - four taps a texel of the 480 lines out, each between four
+	texels, so the mean of the four by four the small texel covers, and only
+	then past the threshold, times four. Past the threshold first, a sign's
+	lit letters bloomed each by itself where the Xbox's block mean was under it) */
+	bg_h2_bloom_draw(0, bg.h2_bloom_framebuffers[2], (uint16_t)small_width, (uint16_t)small_height, bg.h2_bloom_textures[0],
+		1.0f / (float)width, 1.0f / (float)height, threshold, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
 	/* (the blur, back and forth) */
 	source = 2, destination = 3;
 	for (pass = 0; (float)pass < blur_amount; pass++)
@@ -8942,6 +8972,7 @@ static bgfx_texture_handle_t bg_sdr_source(struct bg_target *back_buffer)
 	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
 	bgfx_set_texture(0, bg.samplers[0], back_buffer->texture, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
 	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
+	bg_output_gamma_set(FALSE);
 	bgfx_submit((bgfx_view_id_t)(bg.present_view - 1), bg.blit, 0, BGFX_DISCARD_ALL);
 	return bg.sdr_copy;
 }
@@ -8986,6 +9017,7 @@ static void bg_blit(unsigned short view, int letterbox[4])
 	bgfx_set_texture(0, bg.samplers[0], back_buffer->texture, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
 	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
 	bg_output_encoding_set();
+	bg_output_gamma_set(TRUE);
 	if (config_boolean("display.crt_filter") && BGFX_HANDLE_IS_VALID(bg.crt))
 	{
 		/* (Theseus's "Classic" preset) */
@@ -11718,6 +11750,7 @@ static BOOL bg_initialize(void)
 		them by) */
 		bg.tone = bgfx_create_uniform("tone", BGFX_UNIFORM_TYPE_VEC4, 1);
 		bg.output_encoding = bgfx_create_uniform("output_encoding", BGFX_UNIFORM_TYPE_VEC4, 1);
+		bg.output_gamma = bgfx_create_uniform("output_gamma", BGFX_UNIFORM_TYPE_VEC4, 1);
 		/* (and display.glow's, bg_glow) */
 		bg.glow = bgfx_create_uniform("glow", BGFX_UNIFORM_TYPE_VEC4, 1);
 		/* (and Halo 2's bloom's, bg_h2_bloom) */

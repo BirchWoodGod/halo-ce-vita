@@ -732,6 +732,11 @@ struct object_made
 	NONE: none) */
 	short shield_damaged_shader;
 	boolean explosive;
+	/* (a wreck: not explosive, its body used up it stays, burnt - its
+	regions' permutation of this name, Halo 2's destroyed state's -, its blast
+	stage_effect[0] at stage_marker: object_wreck_read) */
+	boolean wreck;
+	char wreck_permutation[16];
 	/* (an explosive's stages, h2_explosive_port: read in object_read) */
 	float stage_health[3], stage_fuse[3], death_delay;
 	long stage_effect[3];
@@ -13606,6 +13611,13 @@ H2_ALIGN static boolean object_collision_write(struct build *build, struct regio
 		/* (its stages: its body held at the last, the blast from h2_vehicle_wrecks.c) */
 		explosive_port_write(r, root, object);
 	}
+	/* (a wreck: Halo 2's body vitality, no destroyed threshold - used up it
+	dies and stays -, h2_vehicle_wrecks.c its blast and burnt permutation) */
+	else if (object->wreck)
+	{
+		writef(region_at(r, root + 0x08), object->vitality);
+		explosive_port_write(r, root, object);
+	}
 	/* (its materials Halo 2's - the collision model's at 0x14, a global
 	material's name each -, every surface keeping its own: a crate's
 	wood, a railing's metal; their types this engine's for the name, as
@@ -17223,7 +17235,7 @@ permutation (or the one an object's variant names) at its highest detail (region
 permutations at 8, 0x10 each, the section at 0xE), its sections at 0x24
 (0x5C each, the geometry 0x10 in), its materials' shaders (0x60, 0x20
 each, the shader at 8); NONE if nothing drawn */
-H2_ALIGN static long model_from_render_model(struct build *build, long tag, struct object_made const *variant)
+H2_ALIGN static long model_from_render_model(struct build *build, long tag, struct object_made const *variant, char const *wreck)
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_cache_tag t;
@@ -17334,6 +17346,73 @@ H2_ALIGN static long model_from_render_model(struct build *build, long tag, stru
 					model.parts[k].levels |= 0x10;
 			}
 		}
+		/* (a wreck's - Turf's panel trucks, object_wreck_find -: one region
+		of two permutations, all it draws its first and, its second, each
+		render region's permutation of the wreck's name - the burnt truck -,
+		at every level; h2_vehicle_wrecks.c draws the second once its body is
+		used up. Only when every region has one) */
+		if (wreck && wreck[0] && level_sections && begin && end && tried && region_count > 0 &&
+			(model.regions = calloc(1, sizeof(*model.regions))) != NULL)
+		{
+			long wreck_from = model.part_count, n;
+			boolean whole = TRUE;
+
+			for (i = 0; i < region_count && whole; i++)
+			{
+				long permutation_count;
+				unsigned long permutations;
+				char name[32];
+				short section;
+
+				whole = FALSE;
+				if (!h2_cache_block(cache, regions + 0x10 * i + 8, 0x10, &permutation_count, &permutations))
+					break;
+				for (n = 0; n < permutation_count; n++)
+				{
+					if (h2_cache_string(cache, h2_cache_read32(cache, permutations + 0x10 * (unsigned long)n), name, sizeof(name)) &&
+						!strcmp(name, wreck))
+					{
+						break;
+					}
+				}
+				section = n < permutation_count ? model_lod_section(cache, permutations + 0x10 * (unsigned long)n) : -1;
+				if (section < 0 || section >= section_count || done[section])
+					break;
+				done[section] = 1;
+				whole = model_section_add(&adder, section, FALSE);
+			}
+			if (whole && model.part_count > wreck_from)
+			{
+				h2_cache_string(cache, h2_cache_read32(cache, regions), model.regions->names[0], sizeof(model.regions->names[0]));
+				model.regions->count = 1;
+				model.regions->permutation_count[0] = 2;
+				snprintf(model.regions->permutation_names[0][0], sizeof(model.regions->permutation_names[0][0]), "base");
+				snprintf(model.regions->permutation_names[0][1], sizeof(model.regions->permutation_names[0][1]), "%s", wreck);
+				for (k = 0; k < model.part_count; k++)
+				{
+					model.parts[k].region = 0;
+					model.parts[k].permutation = k >= wreck_from ? 1 : 0;
+					if (k >= wreck_from)
+						model.parts[k].levels = 0x1F;
+				}
+				platform_log("h2 level: %s: a wreck: its '%s' permutation, %ld parts", h2_cache_tag_name(cache, tag), wreck,
+					model.part_count - wreck_from);
+			}
+			else
+			{
+				/* (not every region has one: as before, its parts dropped) */
+				for (k = wreck_from; k < model.part_count; k++)
+				{
+					free(model.parts[k].vertices);
+					free(model.parts[k].strip);
+					free(model.parts[k].nodes);
+					free(model.parts[k].h2_vertex);
+				}
+				model.part_count = wreck_from;
+				free(model.regions);
+				model.regions = NULL;
+			}
+		}
 		if (model.prt_vertices || !model_levels_wanted())
 		{
 			for (k = 0; k < model.part_count; k++)
@@ -17419,6 +17498,132 @@ body 1 - vitality x (1 - threshold); one killing or destroying the object (flags
 dies (flags 2) holds the last delay, the blast's. A fusion coil sparks at a
 quarter and blows 4 s on, at once if it is used up; Lockout's power module goes
 at a quarter; a battery has two stages and a 5 s fuse */
+H2_ALIGN static void object_stages_read(struct build *build, struct object_made *o, unsigned long model, unsigned long info);
+
+/* a wreck off its damage sections (the model's damage info: sections 0xBC,
+0x38 each; their instant responses 0xC, 0x50 each: transition effect 0xC,
+region 0x1C, its new state 0x20, effect marker 0x24): an object with a body
+(its maximum vitality) none of whose responses deals damage (not an
+explosive), one of which kills it whole and one of which takes a region to
+its destroyed state (4) - Turf's panel trucks: 100 points, their body
+section's response kills them, their section panel_truck's three responses at its
+end (it takes the whole damage as the object dies) take the region "truck"
+to "destroyed" with truck_tire_destroyed at the tires and
+uberchassis\trans_main_destroyed at the engine; the model's variant's
+region's permutation's state 4 names the render model's permutation drawn
+then, "destroyed", the burnt truck. Kept here: that name, and the last such
+response's transition effect and marker (the main blast). Its response; 0
+(name "") if it is no wreck. HALO_H2_NO_OBJECT_WRECKS=1: none, as before */
+H2_ALIGN static unsigned long object_wreck_find(struct h2_cache *cache, unsigned long model, char *name, unsigned long size)
+{
+	long info_count, section_count, s;
+	unsigned long info, sections, found = 0;
+	unsigned char const *vitality;
+	boolean kills = FALSE;
+
+	name[0] = 0;
+	if (getenv("HALO_H2_NO_OBJECT_WRECKS") || !h2_cache_block(cache, model + 0x60, 0xF8, &info_count, &info) || info_count < 1 ||
+		!(vitality = h2_cache_at(cache, info + 0x28, 4)) || !(readf(vitality) > 0.0f) ||
+		!h2_cache_block(cache, info + 0xBC, 0x38, &section_count, &sections))
+	{
+		return 0;
+	}
+	for (s = 0; s < section_count; s++)
+	{
+		unsigned long responses;
+		long response_count, r;
+
+		if (!h2_cache_block(cache, sections + 0x38 * (unsigned long)s + 0xC, 0x50, &response_count, &responses))
+			continue;
+		for (r = 0; r < response_count; r++)
+		{
+			unsigned long a = responses + 0x50 * (unsigned long)r;
+			unsigned long region_name = h2_cache_read32(cache, a + 0x1C);
+			unsigned char const *state_at = h2_cache_at(cache, a + 0x20, 2);
+			long variants, regions, permutations, states, g, q;
+			unsigned long variant, region, permutation, list;
+			char found_name[16];
+
+			/* (one that deals damage: an explosive's, not a wreck's) */
+			if (h2_cache_read32(cache, a + 0x18) != 0xFFFFFFFFUL)
+				return 0;
+			/* (one that kills the object - flags at 4, bit 0 - at the end of
+			its section's health, threshold 8: it dies whole, as the trucks'
+			body section's) */
+			{
+				unsigned char const *threshold = h2_cache_at(cache, a + 8, 4);
+
+				if ((h2_cache_read32(cache, a + 4) & 1) && threshold && readf(threshold) <= 0.0f)
+					kills = TRUE;
+			}
+			if (!state_at || (short)read16(state_at) != 4 || !region_name || region_name == 0xFFFFFFFFUL)
+				continue;
+			/* (the destroyed state's name: the first variant's region of the
+			response's name, its first permutation's state 4) */
+			found_name[0] = 0;
+			if (h2_cache_block(cache, model + 0x50, 0x38, &variants, &variant) && variants > 0 &&
+				h2_cache_block(cache, variant + 0x14, 0x14, &regions, &region))
+			{
+				for (g = 0; g < regions && !found_name[0]; g++)
+				{
+					unsigned long at = region + 0x14 * (unsigned long)g;
+
+					if (h2_cache_read32(cache, at) != region_name ||
+						!h2_cache_block(cache, at + 8, 0x20, &permutations, &permutation) || permutations < 1 ||
+						!h2_cache_block(cache, permutation + 0xC, 0x18, &states, &list))
+					{
+						continue;
+					}
+					for (q = 0; q < states && !found_name[0]; q++)
+					{
+						if ((short)(h2_cache_read32(cache, list + 0x18 * (unsigned long)q + 4) >> 16) == 4)
+							h2_cache_string(cache, h2_cache_read32(cache, list + 0x18 * (unsigned long)q), found_name, sizeof(found_name));
+					}
+				}
+			}
+			if (!found_name[0])
+				continue;
+			snprintf(name, size, "%s", found_name);
+			found = a;
+		}
+	}
+	if (!found || !kills)
+	{
+		name[0] = 0;
+		found = 0;
+	}
+	return found;
+}
+
+H2_ALIGN static void object_wreck_read(struct build *build, struct object_made *o, unsigned long model, unsigned long info)
+{
+	struct h2_cache *cache = build->cache;
+	unsigned long a;
+	short k;
+
+	(void)info;
+	o->wreck = FALSE;
+	o->stage_effect[0] = o->stage_effect[1] = o->stage_effect[2] = NONE;
+	if (!(a = object_wreck_find(cache, model, o->wreck_permutation, sizeof(o->wreck_permutation))))
+		return;
+	o->wreck = TRUE;
+	if (h2_cache_reference(cache, a + 0xC) != NONE)
+	{
+		o->stage_effect[0] = h2_cache_reference(cache, a + 0xC);
+		o->stage_marker[0] = 0;
+		h2_cache_string(cache, h2_cache_read32(cache, a + 0x24), o->stage_marker, sizeof(o->stage_marker));
+	}
+	for (k = 0; k < 3; k++)
+	{
+		o->stage_health[k] = -1.0f;
+		o->stage_fuse[k] = -1.0f;
+	}
+	o->death_delay = 0.0f;
+	if (getenv("HALO_H2_DEBUG") || getenv("HALO_H2_HIT_LOG"))
+		platform_log("h2 level: %s: a wreck (%.0f points): its permutation '%s' when used up, its blast at '%s'", o->name,
+			(double)o->vitality, o->wreck_permutation, o->stage_marker);
+}
+
 H2_ALIGN static void object_stages_read(struct build *build, struct object_made *o, unsigned long model, unsigned long info)
 {
 	struct h2_cache *cache = build->cache;
@@ -17690,7 +17895,16 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 			fprintf(stderr, "h2 level: object %s: no model tag\n", tag != NONE ? h2_cache_tag_name(cache, tag) : "(none)");
 		return NONE;
 	}
-	model = model_from_render_model(build, h2_cache_reference(cache, model_tag.address), variant ? &chosen : NULL);
+	{
+		char wreck[16];
+
+		/* (a scenery's or crate's alone: a machine's or control's device
+		runs its own) */
+		wreck[0] = 0;
+		if (!machine)
+			object_wreck_find(cache, model_tag.address, wreck, sizeof(wreck));
+		model = model_from_render_model(build, h2_cache_reference(cache, model_tag.address), variant ? &chosen : NULL, wreck);
+	}
 	if (model == NONE)
 	{
 		if (getenv("HALO_H2_DEBUG"))
@@ -17925,6 +18139,11 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 			}
 			if (o->explosive)
 				object_stages_read(build, o, model_tag.address, info);
+			else if (o->vitality > 0.0f && o->group == 'scen' && o->model != NONE && build->models[o->model].regions &&
+				!getenv("HALO_H2_NO_OBJECT_WRECKS"))
+			{
+				object_wreck_read(build, o, model_tag.address, info);
+			}
 		}
 	}
 	/* (a machine or control: Halo 2's own device, nodes, position
@@ -22489,6 +22708,8 @@ H2_ALIGN static void explosive_port_write(struct region *r, unsigned long root, 
 		region_reference(r, port + offsetof(struct h2_explosive_port, stage_effect) + 16 * k, 0, 0xFFFFFFFFUL);
 	}
 	memcpy(region_at(r, port + offsetof(struct h2_explosive_port, marker)), object->stage_marker, sizeof(object->stage_marker));
+	memcpy(region_at(r, port + offsetof(struct h2_explosive_port, wreck)), object->wreck ? object->wreck_permutation : "",
+		object->wreck ? sizeof(object->wreck_permutation) : 1);
 }
 /* Halo 2's main menu screen (h2_menu_make.c: the main menu's map only) */
 #include "h2_menu_make.c"

@@ -70,6 +70,11 @@ Called each frame from game_stats_update (main.c).
 #endif
 
 #include "network_damage_checks.h"
+#ifdef HALO_HALO2
+/* (a Halo 2 or Halo 3 game's full results: told every blow, shot and
+death too, whether Delta Stats records or not; Halo 1's games send none) */
+#include "halo2/title_results.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1131,6 +1136,11 @@ void game_events_damage(
 	if (amount > 0.0f)
 		server_conduct_team_damage(owner_player_index, object_index);
 #endif
+#ifdef HALO_HALO2
+	title_results_damage(object_index, definition_index,
+		owner_player_index != NONE ? owner_player_index : player_of_object(owner_object_index), owner_object_index, headshot,
+		killing);
+#endif
 	if (!game_events.recording)
 		return;
 	if (killing)
@@ -1175,6 +1185,9 @@ void game_events_shots(
 #ifdef HALO_SERVER
 	server_combat_shots(owner_object_index, weapon_definition_index, count);
 #endif
+#ifdef HALO_HALO2
+	title_results_shots(player_of_object(owner_object_index), weapon_definition_index, count);
+#endif
 	if (!game_events.recording || count <= 0)
 		return;
 	slot = slot_of(player_of_object(owner_object_index));
@@ -1198,6 +1211,9 @@ void game_events_player_killed(
 
 #ifdef HALO_SERVER
 	server_combat_player_killed(killing_player_index, dead_player_index, friendly_fire);
+#endif
+#ifdef HALO_HALO2
+	title_results_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
 	if (!game_events.recording || dead_player_index == NONE)
 		return;
@@ -1277,6 +1293,10 @@ void game_events_update(
 	long tick;
 	boolean hosting = game_connection() == _game_connection_network_server;
 	boolean running = game_engine_running() && hosting;
+
+#ifdef HALO_HALO2
+	title_results_update();
+#endif
 
 	if (!running)
 	{

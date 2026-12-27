@@ -122,6 +122,11 @@ enum
 	are none) */
 	SETTINGS_PAGE_ALL,
 #endif
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's settings for the Deck: frame rates, the
+	battery's, HDR) */
+	SETTINGS_PAGE_STEAM_DECK,
+#endif
 	SETTINGS_PAGE_ABOUT,
 	/* (the Shadowrun prototype's mode's: shown only with it loaded,
 	settings_page_count) */

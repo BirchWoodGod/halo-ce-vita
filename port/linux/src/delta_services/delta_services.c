@@ -38,7 +38,7 @@ static const struct delta_service_row rows[NUMBER_OF_DELTA_SERVICES] =
 	{ DELTA_SERVICE_BANS, "bans", "Matchmaking bans", DELTA_SERVICE_PLANNED, "after New Year",
 		"" },
 	{ DELTA_SERVICE_INBOX, "inbox", "Messages", DELTA_SERVICE_PARTIAL, "P1",
-		"Voice messages are coming." },
+		"" },
 	{ DELTA_SERVICE_FILE_SHARE, "file_share", "File share", DELTA_SERVICE_PLANNED, "after New Year",
 		"File share is coming." },
 	{ DELTA_SERVICE_ACHIEVEMENTS, "achievements", "Achievements", DELTA_SERVICE_PLANNED, "after New Year",
