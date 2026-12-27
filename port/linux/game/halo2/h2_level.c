@@ -6461,8 +6461,9 @@ read the default 2D texture (the lightmap pass's relief from it, no
 specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
-desktop's alone (the Vita and its null build as before);
-HALO_H2_FLAT_BUMP_OLD=1 none, as before */
+desktop's alone (the Vita and its null build as before, and a PC at the
+Vita's tier - HALO_H2_CAPS=vita -, whose level has a Vita's tags for a
+network game with one); HALO_H2_FLAT_BUMP_OLD=1 none, as before */
 H2_ALIGN static long shader_flat_bump(struct build *build, struct shader const *s)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
@@ -6474,7 +6475,8 @@ H2_ALIGN static long shader_flat_bump(struct build *build, struct shader const *
 	long made;
 	int texel;
 
-	if (s->alpha_tested || s->material.bump_tag != NONE || getenv("HALO_H2_FLAT_BUMP_OLD"))
+	if (s->alpha_tested || s->material.bump_tag != NONE || getenv("HALO_H2_FLAT_BUMP_OLD") ||
+		h2_caps_tier() == _h2_caps_tier_vita)
 		return NONE;
 	if (build->flat_bump_plus1)
 		return build->flat_bump_plus1 - 1;

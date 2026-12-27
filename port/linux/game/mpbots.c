@@ -1440,11 +1440,17 @@ static void mpbots_profile_part(int part, unsigned long long *started)
 
 /* ---------- settings */
 
+/* the most bots a build lets join (MPBOTS_MAXIMUM unless the build sets
+fewer: a handheld whose frame rate holds only so many) */
+#ifndef MPBOTS_WANTED_MOST
+#define MPBOTS_WANTED_MOST MPBOTS_MAXIMUM
+#endif
+
 long mpbots_wanted_count(void)
 {
 	long count = config_integer("mpbots.count");
 
-	return count < 0 ? 0 : count > MPBOTS_MAXIMUM ? MPBOTS_MAXIMUM : count;
+	return count < 0 ? 0 : count > MPBOTS_WANTED_MOST ? MPBOTS_WANTED_MOST : count;
 }
 
 static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum *other);

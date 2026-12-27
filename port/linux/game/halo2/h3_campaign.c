@@ -11070,10 +11070,29 @@ char const *h3_cinematic_subtitle(void)
 	return NULL;
 }
 
+#ifdef HALO_VITA
+#include "h3_level.h"
+#endif
+
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 {
+#ifdef HALO_VITA
+	/* (the Vita plays no kill volumes, but it gathers the stalled vehicles'
+	effects as a PC's gather does, so that its make makes the effects a PC's
+	makes: the machines of a network game number their tags alike, a Vita
+	joining a PC's game or hosting one. The automatic turrets' table is
+	cleared, not gathered: their gather reads the level's scripts, which the
+	Vita build does not have - a level with them, Sandtrap, still differs) */
+	(void)scenario;
+	h3_auto_turrets_clear();
+	h3_vehicle_stall_clear();
+	if (!cache || h3_level_odst())
+		return;
+	h3_vehicle_stall_gather(cache);
+#else
 	(void)cache;
 	(void)scenario;
+#endif
 }
 
 void h3_kill_volumes_update(void)

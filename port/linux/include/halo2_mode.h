@@ -190,6 +190,8 @@ boolean halo2_mode_pixels_range_contains(long offset, long size);
 
 /* (cache_files.c) a map was loaded: the mode's per-map answers asked again */
 void halo2_mode_map_loaded(void);
+/* tests: HALO_MADE_TAGS_LOG=1 logs the loaded level's tags by number */
+void halo2_mode_made_tags_log(void);
 
 /* (ui_map_list.c) the Halo 2 maps of the player's folder, multiplayer or
 campaign ones, each given to found with its title (its file's name for one

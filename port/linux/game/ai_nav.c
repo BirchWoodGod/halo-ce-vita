@@ -88,7 +88,7 @@ Kept with no caller yet: ai_nav_jump_height. The multiplayer bots
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include "ai_nav_vita.h"
 void platform_log(char const *format, ...);
 
 /* ---------- constants */
