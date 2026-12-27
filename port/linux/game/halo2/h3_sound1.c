@@ -84,6 +84,7 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "physics/collisions.h"
+#include "game/game_globals.h"
 #include "camera/observer.h"
 #include "game/players.h"
 #include "game/game.h"
@@ -3503,7 +3504,7 @@ static struct
 	/* (the players' bipeds: Spartan, Elite - their foot tags and sizes) */
 	long biped_foot[2];
 	unsigned char biped_size[2];
-	short biped_material[2];    /* (its model's first material's global material) */
+	short biped_material[2][2]; /* (its model's materials' global materials: its body's, its shield's) */
 	long biped_melee_sound[2];  /* (its own melee sound, obje 0x90: a melee hit on it) */
 	long biped_dialog[2][2];    /* (its violent and quiet deaths: dialog\combat\<name>\dth, dth_slnt) */
 	long ce_elite;              /* (the made Elite biped's definition) */
@@ -3696,16 +3697,27 @@ static void s1m_biped_read(int which, char const *a, char const *b)
 			struct h3_cache_tag mt;
 			unsigned long materials = 0;
 
-			s1m.biped_material[which] = NONE;
+			long k;
+
+			/* (the Spartan's: hard_metal_thin_hum_masterchief its body, energy_shield_thin_hum_masterchief its shield) */
+			s1m.biped_material[which][0] = s1m.biped_material[which][1] = NONE;
 			if (model != NONE && h3_cache_tag_get(s1.cache, model, &mt) && mt.address &&
-				h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &count, &materials) && count > 0)
+				h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &count, &materials))
 			{
-				s1m.biped_material[which] = (short)field16(materials + 0x10);
+				for (k = 0; k < count; k++)
+				{
+					short m = (short)field16(materials + 0x14 * (unsigned long)k + 0x10);
+					char const *global = s1m_material_valid(m) ? h3_cache_string(s1.cache, field32(s1m_material(m))) : NULL;
+					int shield = global && strstr(global, "shield") ? 1 : 0;
+
+					if (global && s1m.biped_material[which][shield] == NONE)
+						s1m.biped_material[which][shield] = m;
+				}
 			}
 		}
-		platform_log("h3 sound1: %s's footsteps: %s (size %d), its material %d, its melee sound %s", name,
+		platform_log("h3 sound1: %s's footsteps: %s (size %d), its materials %d and %d (shield), its melee sound %s", name,
 			s1m.biped_foot[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_foot[which]) : "no material effects", (int)s1m.biped_size[which],
-			(int)s1m.biped_material[which],
+			(int)s1m.biped_material[which][0], (int)s1m.biped_material[which][1],
 			s1m.biped_melee_sound[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_melee_sound[which]) : "none");
 		if (s1m.biped_foot[which] != NONE)
 			return;
@@ -3868,12 +3880,21 @@ static int s1m_player_biped(long object_index)
 	return o->definition_index == s1m.ce_elite ? 1 : o->definition_index == s1m.ce_spartan ? 0 : -1;
 }
 
-/* an object's surface: a player's, its Halo 3 biped model's material; NONE another's */
-static short s1m_object_material(long object_index)
+/* a player's material by this engine's type: its shield's (the cyborg's
+and the Elite's energy shield types) or its body's */
+static short s1m_player_material(int which, short material_type)
+{
+	int shield = material_type == _material_cyborg_energy_shield || material_type == _material_elite_energy_shield;
+
+	return s1m.biped_material[which][shield] != NONE ? s1m.biped_material[which][shield] : s1m.biped_material[which][!shield];
+}
+
+/* an object's surface: a player's, its Halo 3 biped model's material of that type; NONE another's */
+static short s1m_object_material(long object_index, short material_type)
 {
 	int which = s1m_player_biped(object_index);
 
-	return which >= 0 ? s1m.biped_material[which] : NONE;
+	return which >= 0 ? s1m_player_material(which, material_type) : NONE;
 }
 
 static short s1m_collision_material(struct collision_result const *c)
@@ -3883,7 +3904,7 @@ static short s1m_collision_material(struct collision_result const *c)
 	if (c->type == _collision_result_structure)
 		m = s1m_surface_material(c->material_index);
 	else if (c->type == _collision_result_object)
-		m = s1m_object_material(c->object_index);
+		m = s1m_object_material(c->object_index, c->material_type);
 	if (!s1m_material_valid(m))
 		m = s1m_material_of_type(c->material_type);
 	return m;
@@ -4707,12 +4728,15 @@ static void h3_sound1_melee_hit_locked(long unit_index, short material_type)
 		return;
 	striker = s1m_player_biped(unit_index);
 	size = striker >= 0 ? (short)s1m.biped_size[striker] : 1;
-	if ((material_type >= 11 && material_type <= 26) || material_type == 30 || material_type == 32)
-		struck = material_type == 14 || material_type == 30 ? 1 : 0;
+	if ((material_type >= _material_grunt && material_type <= _material_monitor) || material_type == _material_elite_energy_shield ||
+		material_type == _material_hunter_shield)
+	{
+		struck = material_type == _material_elite || material_type == _material_elite_energy_shield ? 1 : 0;
+	}
 	if (struck >= 0)
 	{
 		tag = s1m.biped_melee_sound[struck];
-		m = s1m.biped_material[struck];
+		m = s1m_player_material(struck, material_type);
 	}
 	else
 		m = s1m_material_of_type(material_type);
