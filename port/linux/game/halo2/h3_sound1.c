@@ -4129,6 +4129,36 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 			return TRUE;
 		}
 	}
+	/* (the flag readied: the kit's sound is Halo 3's Elite's own,
+	characters\elite\flag_ready, for an Elite holding it; a Spartan's map has
+	no flag sound of its own: silent. STAND-IN by name: this engine plays it
+	from the kit flag's animation, not the holder's) */
+	{
+		char const *name = tag_get_name(definition_index);
+
+		if (name && !strcmp(name, "sound\\sfx\\weapons\\weapon_anims\\flag_ready"))
+		{
+			struct object_datum const *holder = source_identifier != NONE ? object_try_and_get(source_identifier) : NULL;
+			long line = NONE;
+
+			if (holder && holder->object.type != _object_type_biped && holder->object.parent_object_index != NONE)
+				holder = object_try_and_get(holder->object.parent_object_index);
+			if (!s1m.read)
+				s1m_read();
+			if (holder && holder->definition_index == s1m.ce_elite)
+				line = sound_named("characters\\elite\\flag_ready");
+			s1.ce_silenced++;
+			if (line != NONE && sound_decodable(line))
+			{
+				play_defaults(&p, line);
+				p.three_d = TRUE;
+				p.object = source_identifier;
+				p.point = source->location.position;
+				play(&p);
+			}
+			return TRUE;
+		}
+	}
 	sound = route_of_ce(definition_index);
 	if (sound == S1_SILENT)
 	{
