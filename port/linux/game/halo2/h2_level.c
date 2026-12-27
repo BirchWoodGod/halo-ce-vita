@@ -2878,6 +2878,18 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	return build->bitmap_count++;
 }
 
+/* whether what this make writes is the Vita's: on the Vita and its null build; on a PC making the Vita's level files
+(HALO_H3_VITA_MAKE=1, h3_vita_maps.c), whose files must be the bytes the Vita's own make writes - each choice below
+that the desktop makes otherwise (a pass, a map, a size the Vita has not) is the Vita's there too */
+H2_ALIGN static boolean vita_output(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return TRUE;
+#else
+	return h3_level_vita_make();
+#endif
+}
+
 /* (MCC's monochrome cube maps made 32-bit: the
 desktop's alone - the Vita and its null build as before;
 HALO_H2_MONOCHROME_CUBES_OLD=1 none, as before) */
@@ -2889,7 +2901,7 @@ H2_ALIGN static boolean cube_monochrome_wanted(void)
 	static int wanted = -1;
 
 	if (wanted < 0)
-		wanted = getenv("HALO_H2_MONOCHROME_CUBES_OLD") == NULL;
+		wanted = getenv("HALO_H2_MONOCHROME_CUBES_OLD") == NULL && !vita_output();
 	return wanted != 0;
 #endif
 }
@@ -5372,7 +5384,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 		levels (a level's 2x2 average stays inside its cell): the pass
 		reads the frame of the moment (rasterizer_xbox_water.c, flag bit
 		7); the Vita and the pools keep the first frame's ripple above) */
-		if (ripple_tag != NONE && !build->water_atlas_bitmap && !getenv("HALO_H2_WATER_NO_FLIPBOOK"))
+		if (ripple_tag != NONE && !build->water_atlas_bitmap && !getenv("HALO_H2_WATER_NO_FLIPBOOK") && !vita_output())
 		{
 			struct h2_cache_tag rt;
 			long frame_count;
@@ -7367,7 +7379,7 @@ null build keep */
 H2_ALIGN static signed char illum_template_colour(long entry)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!strcmp(illum_templates[entry].name, "tex_illum_bloom") && !getenv("HALO_H2_ILLUM_BLOOM_OLD"))
+	if (!strcmp(illum_templates[entry].name, "tex_illum_bloom") && !getenv("HALO_H2_ILLUM_BLOOM_OLD") && !vita_output())
 		return 0;
 #endif
 	return illum_templates[entry].colour;
@@ -8869,7 +8881,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 				if (getenv("HALO_H2_POOL_PASS") && atoi(getenv("HALO_H2_POOL_PASS")) == 1 &&
 #else
-				if (!getenv("HALO_H2_POOL_PASS_OLD") &&
+				if (!getenv("HALO_H2_POOL_PASS_OLD") && !vita_output() &&
 #endif
 					!strstr(template_name, "water_pool_static") && bitmap_count > 3)
 				{
@@ -11011,7 +11023,7 @@ H2_ALIGN static void page_unused_texels_fill(unsigned char *bgra, long w, long h
 	if (!HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL") || atoi(HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL")) != 1)
 		return;
 #else
-	if (HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL_OLD"))
+	if (HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL_OLD") || vita_output())
 		return;
 #endif
 	for (v = 0; v < w * h; v++)
@@ -15067,7 +15079,7 @@ H2_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 	the offset of 1 as before; the desktop's alone (the Vita and its null build
 	as before, and so a Vita level made on a PC) */
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD") && !h3_level_vita_make())
+	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD") && !vita_output())
 	{
 		write16(o + 0x150, 1);
 		write16(o + 0x15C, 1);
@@ -17993,7 +18005,8 @@ H2_ALIGN static void decal_sprite_size(struct build *build, struct decal_made *d
 	struct bitmap const *b = &build->bitmaps[d->bitmap];
 	float factor;
 
-	if (getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") || !(sprite_extent > 0.0f) || !h2_cache_tag_get(cache, bitmap_tag, &t) ||
+	/* (a PC making the Vita's files: as the Vita) */
+	if (getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") || vita_output() || !(sprite_extent > 0.0f) || !h2_cache_tag_get(cache, bitmap_tag, &t) ||
 		!(head = h2_cache_at(cache, t.address, 2)) || read16(head) != 3 ||
 		!h2_cache_block(cache, t.address + 0x3C, 0x3C, &sequence_count, &sequences) || sequence_count != 1 ||
 		!h2_cache_block(cache, sequences + 0x34, 0x20, &sprite_count, &sprites) || sprite_count != 1 ||
@@ -18634,7 +18647,7 @@ H2_ALIGN static boolean decorator_placement_get(struct h2_cache *cache, struct d
 	/* (tens of thousands more triangles on Coagulation: the PC tier's) */
 	return FALSE;
 #else
-	return (*type == 3 || *type == 4 || *type == 5) && !getenv("HALO_H2_NO_DECORATOR_QUADS");
+	return (*type == 3 || *type == 4 || *type == 5) && !getenv("HALO_H2_NO_DECORATOR_QUADS") && !vita_output();
 #endif
 }
 
@@ -18773,7 +18786,7 @@ H2_ALIGN static void decorators_add(struct build *build)
 				surfaces: Halo 2's every decorator - the thinning was an accuracy
 				cut, 05a's and Coagulation's grass a fraction of Halo 2's.
 				HALO_H2_DECORATOR_QUADS_THIN=1: thinned as before) */
-				if (world_from_map() && !getenv("HALO_H2_DECORATOR_QUADS_THIN"))
+				if (world_from_map() && !getenv("HALO_H2_DECORATOR_QUADS_THIN") && !vita_output())
 					quad_stride = 1;
 #endif
 			}
@@ -19690,7 +19703,7 @@ H2_ALIGN static boolean level_gather(struct build *build)
 					glows = TRUE;
 			}
 		}
-		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD"))
+		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD") && !vita_output())
 		{
 			float baked[3];
 
@@ -24964,7 +24977,9 @@ enum direct_range_kind
 	_direct_range_zeros,
 	_direct_range_memory,           /* memory: the C heap's, freed with free */
 	_direct_range_window,           /* memory: the window's (window_free) */
-	_direct_range_pack              /* h2kit.pack's data at pack_offset */
+	_direct_range_pack,             /* h2kit.pack's data at pack_offset */
+	_direct_range_stored            /* a level file's bytes, read in place from its stream of stored blocks (a level
+	                                   compiled on a PC: direct_compiled_read) */
 };
 
 struct direct_range
@@ -24994,6 +25009,10 @@ static struct
 	each), their pixels texture-source records: h2_texture_sidecar.c */
 	unsigned char *sidecar;
 	long sidecar_count;
+	/* (a level compiled on a PC, h2_level_compiled_path: no make - its tags read from that file and its virtual file
+	that file, read in place as the kit's pack is) */
+	boolean compiled;
+	char compiled_path[400];
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
 /* a range of the virtual file at offset: its bytes memory's (taken: freed at
@@ -25120,7 +25139,6 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 	strncpy((char *)header + 0x20, f->name, 31);
 	strncpy((char *)header + 0x40, "01.10.12.2276", 31);
 	write16(header + 0x60, f->multiplayer ? 1 : 0);   /* multiplayer, campaign */
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	/* (the Vita tier: a checksum of its own. With none the slot copy of
 	the level in the memory card's cache files is copied again at each
 	start - cache_files_windows.c's copies with no checksum - and the
@@ -25147,9 +25165,8 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 			hash = (hash ^ (unsigned char)f->name[i]) * 16777619UL;
 		write32(header + 0x64, hash == 0 || hash == 0xFFFFFFFFUL ? 1 : hash);
 	}
-#else
-	write32(header + 0x64, 0xFFFFFFFFUL);
-#endif
+	if (!vita_output())
+		write32(header + 0x64, 0xFFFFFFFFUL);
 	/* (this builder's: whose file it is, h2_level_cache_path) */
 	write32(header + 0x700, 'h2lv');
 	write32(header + 0x704, H2_LEVEL_BUILDER_VERSION + 1000 * H2_WEAPONS_BUILDER_VERSION + 100000 * H2_OBJANIM_BUILDER_VERSION);
@@ -25449,7 +25466,7 @@ H2_ALIGN static void level_shader_write(struct build *build, struct region *r, u
 
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			material.glow_added = sh->glow_added && sh->illum_bitmap != NONE && sh->bitmap != sh->illum_bitmap &&
-				sh->plasma_illum_bitmap == NONE && sh->illum_three_tag == NONE;
+				sh->plasma_illum_bitmap == NONE && sh->illum_three_tag == NONE && !vita_output();
 #endif
 			h2_material_shader_write(region_at(r, root), &material, sh->bump_bitmap != NONE);
 		}
@@ -30776,6 +30793,433 @@ boolean h2_level_first_start(char const *maps_directory, char const *name)
 	return kit_first.ok;
 }
 
+/* whether a made level's header (its 0x800 bytes) is current here: this builder's world (from an Xbox map: its own
+oldest version), made from a map of source_size bytes, with this machine's sound files, lighting, effects, caps tier,
+models' detail, materials and build switches. why (when given) says what differs, in plain words */
+H2_ALIGN static boolean level_header_current(unsigned char const *header, boolean from_xbox, unsigned long source_size,
+	char const *maps_directory, char *why, size_t why_size)
+{
+	char text[160] = "";
+
+	if (read32(header + 0x700) != 'h2lv')
+		snprintf(text, sizeof(text), "it is not a made Halo 2 level");
+	else if (!(from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
+		h2_level_world_stamp_current(read32(header + 0x704))))
+		snprintf(text, sizeof(text), "its builder's version is %lu, this one takes %lu to %lu", read32(header + 0x704),
+			(unsigned long)(from_xbox ? H2_LEVEL_WORLD_OLDEST_XBOX : H2_LEVEL_WORLD_OLDEST) + 1000UL * H2_WEAPONS_BUILDER_VERSION +
+			100000UL * H2_OBJANIM_BUILDER_VERSION,
+			(unsigned long)H2_LEVEL_BUILDER_VERSION + 1000UL * H2_WEAPONS_BUILDER_VERSION + 100000UL * H2_OBJANIM_BUILDER_VERSION);
+	else if (read32(header + 0x708) != source_size)
+		snprintf(text, sizeof(text), "it was made from a map of %lu bytes, this one's is %lu", read32(header + 0x708), source_size);
+	else if (read32(header + 0x70C) != kit_sound_dats(maps_directory))
+		snprintf(text, sizeof(text), "its sound files differ (%lu, here %lu)", read32(header + 0x70C), kit_sound_dats(maps_directory));
+	else if (read32(header + 0x710) != h2_lighting_build_key())
+		snprintf(text, sizeof(text), "its lighting differs (%08lx, here %08lx)", read32(header + 0x710), h2_lighting_build_key());
+	else if (read32(header + 0x718) != h2_effects_signature())
+		snprintf(text, sizeof(text), "its effects differ (%08lx, here %08lx)", read32(header + 0x718), h2_effects_signature());
+	else if (read32(header + 0x71C) != h2_caps_level_word())
+		snprintf(text, sizeof(text), "it was made for another tier (%08lx, here %08lx)", read32(header + 0x71C), h2_caps_level_word());
+	else if ((read32(header + 0x734) ? read32(header + 0x734) : 6) != (unsigned long)model_lod())
+		snprintf(text, sizeof(text), "its models' detail differs (%lu, here %ld)", read32(header + 0x734), model_lod());
+	else if (read32(header + 0x714) != H2_MATERIALS_BUILDER_VERSION)
+		snprintf(text, sizeof(text), "its materials' version is %lu, this one's %lu", read32(header + 0x714),
+			(unsigned long)H2_MATERIALS_BUILDER_VERSION);
+	else if (h2_level_header_part_version(header, _h2_level_part_build_switches) != h2_level_build_switches())
+		snprintf(text, sizeof(text), "it was made with other test switches (%lu, here %lu)",
+			h2_level_header_part_version(header, _h2_level_part_build_switches), h2_level_build_switches());
+	if (why && why_size)
+		snprintf(why, why_size, "%s", text);
+	return !text[0];
+}
+
+/* (a level file found or made, h2_level_cache_path, h2_level_compiled_path) its lighting tier for the renderer and, on
+Halo 2's tier, its objects' light rules read from the map: the global lighting tag, the PRT objects' lighting
+environments, the placed sceneries' baked light */
+H2_ALIGN static void level_lighting_resolved(char const *maps_directory, char const *name)
+{
+	h2_lighting_level_resolved(name, h2_lighting_build_key());
+	if (h2_lighting_tier() == _h2_lighting_tier_h2)
+	{
+		char why[128];
+		struct h2_cache *lighting_cache = h2_cache_open(maps_directory, name, why, sizeof(why));
+
+		if (lighting_cache)
+		{
+			h2_lighting_global_lighting_read(lighting_cache);
+			h2_lighting_environments_read(lighting_cache);
+			h2_lighting_baked_read(lighting_cache);
+			h2_cache_close(lighting_cache);
+		}
+	}
+}
+
+/* ---------- a level compiled on a PC for the Vita (h3_vita_maps.c: chupathingy --make-vita-maps OUTDIR halo2:LEVEL)
+
+A PC makes a Halo 2 level's file as the Vita would (HALO_H3_VITA_MAKE=1: the Vita's caps tier, lighting, texture limit,
+and the parts the Vita's make leaves out) and the player copies it to the card, laid out as the Vita's data folder:
+vitamaps/halo2/<level>/<level>.map and its manifest.txt. The Vita takes that file in place of making the level (a
+mission it cannot make at all: Outskirts' make needs twice its memory) when the manifest names the very map the Vita
+has (its name, size and check) and the keys the Vita checks are its own; else it says why and makes the level as
+before. */
+
+void memory_watch_prepare_write(void *address, unsigned long size);
+
+/* the made level file's header keys a Vita reads, for the manifest (h3_vita_maps.c writes it) */
+H2_ALIGN static void vita_make_keys(FILE *file, unsigned char const *header)
+{
+	fprintf(file, "builder_version %lu\n", (unsigned long)H2_LEVEL_BUILDER_VERSION);
+	fprintf(file, "world_oldest %lu\nworld_oldest_xbox %lu\n", (unsigned long)H2_LEVEL_WORLD_OLDEST,
+		(unsigned long)H2_LEVEL_WORLD_OLDEST_XBOX);
+	fprintf(file, "make_version %lu\n", (unsigned long)H2_MAKE_VERSION);
+	fprintf(file, "build_switches %lu\n", h2_level_build_switches());
+	fprintf(file, "caps_word %08lx\n", h2_caps_level_word());
+	fprintf(file, "lighting_tier %d\nlighting_key %08lx\n", (int)h2_lighting_tier(), h2_lighting_build_key());
+	fprintf(file, "texture_limit %lu\n", h2_level_texture_limit(NULL));
+	fprintf(file, "effects_signature %08lx\nmaterials_version %lu\nmodel_lod %ld\n", h2_effects_signature(),
+		(unsigned long)H2_MATERIALS_BUILDER_VERSION, model_lod());
+	if (header)
+	{
+		fprintf(file, "world_stamp %lu\nsound_files %lu\n", read32(header + 0x704), read32(header + 0x70C));
+		fprintf(file, "tag_cache_room %lu\n", read32(header + 0x730));
+		fprintf(file, "part_world %lu\npart_menu %lu\npart_hud %lu\n", h2_level_header_part_version(header, _h2_level_part_world),
+			h2_level_header_part_version(header, _h2_level_part_menu), h2_level_header_part_version(header, _h2_level_part_hud));
+	}
+}
+
+/* (a PC's copy run by --make-vita-maps, h2_level_cache_path's make done or failed) the made file copied out of the
+levels folder (memory, h2_memory_files.c) into HALO_H2_VITA_MAKE_FOLDER as <level>.map, and what was made written to
+HALO_H3_VITA_MAKE_RESULT for the manifest; HALO_H3_VITA_MAKE_EXIT=1 ends the copy there */
+H2_ALIGN static void vita_make_result(char const *maps_directory, char const *name, char const *path, char const *source,
+	boolean ok, struct h2_level_build_result const *result)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	FILE *platform_host_fopen(const char *path, const char *mode);
+	char const *result_path = getenv("HALO_H3_VITA_MAKE_RESULT"), *folder = getenv("HALO_H2_VITA_MAKE_FOLDER");
+	unsigned char header[CACHE_HEADER_SIZE];
+	boolean header_read = FALSE;
+	unsigned long size = 0, check = 0, copied = 0;
+	char out_path[1024], why[H2_LEVEL_WHY_SIZE + 64];
+	FILE *file;
+
+	if (!result_path || !*result_path || !h3_level_vita_make())
+		return;
+	snprintf(why, sizeof(why), "%s", ok ? "" : result && result->why[0] ? result->why : "the level could not be made");
+	if (ok && folder && *folder)
+	{
+		FILE *from = fopen(path, "rb"), *to;
+
+		snprintf(out_path, sizeof(out_path), "%s/%s.map", folder, name);
+		to = from ? platform_host_fopen(out_path, "wb") : NULL;
+		if (from && to)
+		{
+			static unsigned char buffer[1 << 20];
+			size_t n;
+
+			while ((n = fread(buffer, 1, sizeof(buffer), from)) > 0)
+			{
+				if (copied == 0 && n >= sizeof(header))
+					memcpy(header, buffer, sizeof(header)), header_read = TRUE;
+				if (fwrite(buffer, 1, n, to) != n)
+				{
+					ok = FALSE;
+					snprintf(why, sizeof(why), "the level was made but %s could not be written (out of disk space?)", out_path);
+					break;
+				}
+				copied += (unsigned long)n;
+			}
+		}
+		else
+		{
+			ok = FALSE;
+			snprintf(why, sizeof(why), "the level was made but %s could not be %s", from ? out_path : path, from ? "written" : "read");
+		}
+		if (from)
+			fclose(from);
+		if (to && fclose(to) != 0 && ok)
+		{
+			ok = FALSE;
+			snprintf(why, sizeof(why), "the level was made but %s could not be written (out of disk space?)", out_path);
+		}
+	}
+	file = platform_host_fopen(result_path, "w");
+	if (file)
+	{
+		fprintf(file, "made %d\n", ok ? 1 : 0);
+		fprintf(file, "why %s\n", why);
+		fprintf(file, "level %s\n", name);
+		if (h3_level_vita_map_check(source, &size, &check))
+			fprintf(file, "source_map %s.map\nsource_size %lu\nsource_check %08lx\n", name, size, check);
+		fprintf(file, "source_files %s\n", h2_cache_file_is_mcc(source) ? "mcc" : "xbox");
+		fprintf(file, "format %d\n", (int)H2_VITA_MAPS_FORMAT);
+		fprintf(file, "campaign %d\n", h2_level_source_is_campaign(source) ? 1 : 0);
+		fprintf(file, "map_bytes %lu\n", copied);
+		if (result)
+			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n",
+				result->microseconds / 1e6, result->tag_count, result->tag_bytes / 1024, result->bsp_bytes / 1024,
+				result->bitmap_bytes / 1024, result->lightmap_bytes / 1024);
+		vita_make_keys(file, header_read ? header : NULL);
+		fclose(file);
+	}
+	(void)maps_directory;
+	if (getenv("HALO_H3_VITA_MAKE_EXIT") && atoi(getenv("HALO_H3_VITA_MAKE_EXIT")))
+	{
+		platform_log("h2 level: %s: made for the Vita (%s): the copy ends", name, ok ? "made" : "not made");
+		fflush(NULL);
+		_exit(ok ? 0 : 3);
+	}
+#else
+	(void)maps_directory;
+	(void)name;
+	(void)path;
+	(void)source;
+	(void)ok;
+	(void)result;
+#endif
+}
+
+/* a value of a manifest's lines ("key value"), "" none */
+H2_ALIGN static void compiled_value(char const *text, char const *key, char *value, size_t size)
+{
+	size_t length = strlen(key);
+	char const *at = text;
+
+	value[0] = 0;
+	while (at && *at)
+	{
+		if (!strncmp(at, key, length) && at[length] == ' ')
+		{
+			size_t n = strcspn(at + length + 1, "\r\n");
+
+			snprintf(value, size, "%.*s", (int)(n < size ? n : size - 1), at + length + 1);
+			return;
+		}
+		at = strchr(at, '\n');
+		if (at)
+			at++;
+	}
+}
+
+boolean h2_level_compiled_path(char const *maps_directory, char const *name, char *path, long path_size)
+{
+	char manifest[400], map[600], level[400], value[256], why[200] = "", text[4096];
+	unsigned char header[CACHE_HEADER_SIZE];
+	unsigned long size = 0, check = 0;
+	boolean from_xbox;
+	size_t n;
+	FILE *file;
+
+	if (!h2_level_name_plain(name))
+		return FALSE;
+	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\manifest.txt", name);
+	if (!(file = fopen(manifest, "rb")))
+		return FALSE;
+	n = fread(text, 1, sizeof(text) - 1, file);
+	text[n] = 0;
+	fclose(file);
+	snprintf(map, sizeof(map), "%s%s.map", maps_directory, name);
+	snprintf(level, sizeof(level), "d:\\vitamaps\\halo2\\%s\\%s.map", name, name);
+	from_xbox = !h2_cache_file_is_mcc(map) && h2_cache_file_is_halo2(map);
+	compiled_value(text, "format", value, sizeof(value));
+	if (atol(value) != H2_VITA_MAPS_FORMAT)
+		snprintf(why, sizeof(why), "it was made for another version of Warthog Vita (format %s, this one reads %d)", value[0] ? value : "?",
+			(int)H2_VITA_MAPS_FORMAT);
+	if (!why[0])
+	{
+		char source_map[128], source_size[32], source_check[32];
+
+		compiled_value(text, "source_map", source_map, sizeof(source_map));
+		compiled_value(text, "source_size", source_size, sizeof(source_size));
+		compiled_value(text, "source_check", source_check, sizeof(source_check));
+		snprintf(value, sizeof(value), "%s.map", name);
+		if (!h3_level_vita_map_check(map, &size, &check) || strcasecmp(source_map, value) || strtoul(source_size, NULL, 10) != size ||
+			strtoul(source_check, NULL, 16) != check)
+			snprintf(why, sizeof(why), "it was made from another map (%s, %s bytes, check %s; this card's %s is %lu bytes, check %08lx)",
+				source_map[0] ? source_map : "?", source_size, source_check, value, size, check);
+	}
+	if (!why[0])
+	{
+		compiled_value(text, "set", value, sizeof(value));
+		if (strcmp(value, from_xbox ? "xbox" : "mcc"))
+			snprintf(why, sizeof(why), "it was made from the %s maps, this card's are the %s ones", value, from_xbox ? "Xbox" : "MCC");
+	}
+	if (!why[0])
+	{
+		compiled_value(text, "make_version", value, sizeof(value));
+		if (strtoul(value, NULL, 10) != (unsigned long)H2_MAKE_VERSION)
+			snprintf(why, sizeof(why), "its make version is %s, this one's %d", value, (int)H2_MAKE_VERSION);
+	}
+	if (!why[0])
+	{
+		compiled_value(text, "texture_limit", value, sizeof(value));
+		if (strtoul(value, NULL, 10) != h2_level_texture_limit(NULL))
+			snprintf(why, sizeof(why), "its textures were made to %s texels, this one takes %lu", value, h2_level_texture_limit(NULL));
+	}
+	if (!why[0])
+	{
+		file = fopen(level, "rb");
+		if (!file || fread(header, 1, sizeof(header), file) != sizeof(header))
+			snprintf(why, sizeof(why), "its %s.map is missing or cut short", name);
+		else
+			level_header_current(header, from_xbox, size, maps_directory, why, sizeof(why));
+		if (file)
+			fclose(file);
+	}
+	if (why[0])
+	{
+		platform_log("h2 level: %s: vitamaps/halo2/%s not used: %s (make it again in Setup); the level is made here as before", name,
+			name, why);
+		return FALSE;
+	}
+	platform_log("h2 level: %s: the level compiled on a PC taken (vitamaps/halo2/%s: made from %s.map, %lu bytes, check %08lx; "
+		"it needs %lu KB of tag cache, this one has %lu KB)", name, name, name, size, check, read32(header + 0x730) / 1024,
+		halo2_mode_tag_cache_size(0x1600000UL) / 1024);
+	snprintf(h2_level_last_maps_directory, sizeof(h2_level_last_maps_directory), "%s", maps_directory);
+	level_lighting_resolved(maps_directory, name);
+	h2_shadows_level_resolved(maps_directory, name, NULL);
+	h2_world_level_resolved(maps_directory, name);
+	/* (played as a direct level whose virtual file is the compiled one, read in place: no copy into a cache file,
+	whose slots are the Xbox's sizes - a multiplayer level's 47 MB, past which Lockout's 62 MB file is refused) */
+	pthread_mutex_lock(&direct.lock);
+	direct_ranges_free();
+	direct.made = FALSE;
+	{
+		unsigned char *h = direct.header;
+
+		memset(h, 0, CACHE_HEADER_SIZE);
+		write32(h, 'head');
+		write32(h + 4, 5);
+		write32(h + 8, CACHE_HEADER_SIZE + XBOX_TAG_HEADER_SIZE);
+		write32(h + 0x10, CACHE_HEADER_SIZE);
+		write32(h + 0x14, XBOX_TAG_HEADER_SIZE);
+		strncpy((char *)h + 0x20, name, 31);
+		strncpy((char *)h + 0x40, "01.10.12.2276", 31);
+		write16(h + 0x60, read16(header + 0x60));
+		write32(h + 0x64, 1);
+		write32(h + 0x700, 'h2lv');
+		write32(h + 0x704, read32(header + 0x704));
+		write32(h + 0x71C, read32(header + 0x71C));
+		/* (the tag cache the file's tags and biggest BSP need) */
+		write32(h + 0x730, read32(header + 0x730));
+		write32(h + 0x7FC, 'foot');
+	}
+	snprintf(direct.name, sizeof(direct.name), "%s", name);
+	snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
+	snprintf(direct.compiled_path, sizeof(direct.compiled_path), "%s", level);
+	direct.compiled = TRUE;
+	direct.prepared = TRUE;
+	pthread_mutex_unlock(&direct.lock);
+	snprintf(path, (size_t)path_size, "%s", map);
+	return TRUE;
+}
+
+/* a level file's bytes at offset (the file as the loader sees it: its 0x800-byte header, then what the stream
+holds): read in place from the file, whose bytes after the header are a zlib stream of stored blocks of 0xFFFF
+bytes, each after its 5-byte head, the stream's own 2-byte head first (stream_flush) - a byte's place in the file
+follows from its offset alone */
+H2_ALIGN static boolean direct_compiled_read(FILE *file, unsigned long offset, unsigned long size, unsigned char *out)
+{
+	enum { BLOCK = 0xFFFF };
+
+	while (size)
+	{
+		unsigned long n, at;
+
+		if (offset < CACHE_HEADER_SIZE)
+		{
+			n = CACHE_HEADER_SIZE - offset;
+			at = offset;
+		}
+		else
+		{
+			unsigned long d = offset - CACHE_HEADER_SIZE, k = d / BLOCK, r = d % BLOCK;
+
+			n = BLOCK - r;
+			at = CACHE_HEADER_SIZE + 2 + 5 * (k + 1) + d;
+		}
+		if (n > size)
+			n = size;
+		if (fseek(file, (long)at, SEEK_SET) != 0 || fread(out, 1, n, file) != n)
+			return FALSE;
+		offset += n;
+		out += n;
+		size -= n;
+	}
+	return TRUE;
+}
+
+/* (h2_level_direct_make, a compiled level's) its tags read from its file into the tag cache, the file its virtual
+file; FALSE (why set) if it cannot be read or its tags have no room */
+H2_ALIGN static boolean direct_compiled_take(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
+	long why_size)
+{
+	unsigned char file_header[CACHE_HEADER_SIZE];
+	unsigned long long started = vita_host_time_us();
+	unsigned long length, tag_offset, tag_size;
+	FILE *file = fopen(direct.compiled_path, "rb");
+
+	if (!file || fread(file_header, 1, sizeof(file_header), file) != sizeof(file_header))
+	{
+		snprintf(why, (size_t)why_size, "its compiled file %s cannot be read", direct.compiled_path);
+		if (file)
+			fclose(file);
+		return FALSE;
+	}
+	length = read32(file_header + 8);
+	tag_offset = read32(file_header + 0x10);
+	tag_size = read32(file_header + 0x14);
+	/* (its stream as stream_flush writes it: the zlib head, then full stored blocks, the last one marked) */
+	{
+		unsigned char head[7];
+		unsigned long blocks = length > CACHE_HEADER_SIZE ? (length - CACHE_HEADER_SIZE + 0xFFFE) / 0xFFFF : 0, file_size;
+		long end;
+
+		fseek(file, 0, SEEK_END);
+		end = ftell(file);
+		file_size = end > 0 ? (unsigned long)end : 0;
+		if (length <= CACHE_HEADER_SIZE || fseek(file, CACHE_HEADER_SIZE, SEEK_SET) != 0 || fread(head, 1, 7, file) != 7 ||
+			head[0] != 0x78 || (head[2] & ~1) != 0 ||
+			(file_size != CACHE_HEADER_SIZE + 2 + 5 * blocks + (length - CACHE_HEADER_SIZE) + 4 &&
+				file_size != CACHE_HEADER_SIZE + 2 + 5 * (blocks + 1) + (length - CACHE_HEADER_SIZE) + 4))
+		{
+			snprintf(why, (size_t)why_size, "its compiled file %s is not a whole level file (%lu bytes for %lu)", direct.compiled_path,
+				file_size, length);
+			fclose(file);
+			return FALSE;
+		}
+	}
+	if (tag_size > room || tag_offset + tag_size > length)
+	{
+		snprintf(why, (size_t)why_size, "its compiled file's tags (%lu KB) have no room in the tag cache (%lu KB)", tag_size / 1024,
+			room / 1024);
+		fclose(file);
+		return FALSE;
+	}
+	if (!direct_compiled_read(file, tag_offset, tag_size, tags))
+	{
+		snprintf(why, (size_t)why_size, "its compiled file %s is cut short", direct.compiled_path);
+		fclose(file);
+		return FALSE;
+	}
+	memory_watch_prepare_write(tags, tag_size);
+	pthread_mutex_lock(&direct.lock);
+	direct_ranges_free();
+	direct.pack = file;
+	if (!direct_range_add(0, length, _direct_range_stored, NULL, 0))
+	{
+		direct_ranges_free();
+		pthread_mutex_unlock(&direct.lock);
+		snprintf(why, (size_t)why_size, "no memory for the compiled level's ranges");
+		return FALSE;
+	}
+	memcpy(direct.header, file_header, CACHE_HEADER_SIZE);
+	memcpy(header, file_header, CACHE_HEADER_SIZE);
+	direct.made = TRUE;
+	pthread_mutex_unlock(&direct.lock);
+	platform_log("h2 level: %s: taken from its compiled file in %.2f s, nothing made: tags %lu KB, the file %lu KB read in place",
+		name, (vita_host_time_us() - started) / 1e6, tag_size / 1024, length / 1024);
+	return TRUE;
+}
+
 H2_ALIGN boolean h2_level_cache_path(
 	char const *maps_directory,
 	char const *name,
@@ -30832,15 +31276,7 @@ H2_ALIGN boolean h2_level_cache_path(
 			if (!file)
 				continue;
 			current = fread(header, 1, sizeof(header), file) == sizeof(header) &&
-			read32(header + 0x700) == 'h2lv' && (from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
-				h2_level_world_stamp_current(read32(header + 0x704))) &&
-			read32(header + 0x708) == source_size && read32(header + 0x70C) == kit_sound_dats(maps_directory) &&
-			read32(header + 0x710) == h2_lighting_build_key() &&
-			read32(header + 0x718) == h2_effects_signature() &&
-			read32(header + 0x71C) == h2_caps_level_word() &&
-			(read32(header + 0x734) ? read32(header + 0x734) : 6) == (unsigned long)model_lod() &&
-			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION &&
-			h2_level_header_part_version(header, _h2_level_part_build_switches) == h2_level_build_switches();
+				level_header_current(header, from_xbox, source_size, maps_directory, NULL, 0);
 			fclose(file);
 			if (from_xbox && read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
 				!h2_level_world_stamp_current_xbox(read32(header + 0x704)))
@@ -30864,24 +31300,7 @@ H2_ALIGN boolean h2_level_cache_path(
 			}
 		}
 	}
-	/* (the level's lighting tier, for the renderer: h2_lighting.h) */
-	h2_lighting_level_resolved(name, h2_lighting_build_key());
-	/* (its objects' light rules: Halo 2's global lighting tag) */
-	if (h2_lighting_tier() == _h2_lighting_tier_h2)
-	{
-		char why[128];
-		struct h2_cache *lighting_cache = h2_cache_open(maps_directory, name, why, sizeof(why));
-
-		if (lighting_cache)
-		{
-			h2_lighting_global_lighting_read(lighting_cache);
-			/* (and its PRT objects' light by position: the lighting environments) */
-			h2_lighting_environments_read(lighting_cache);
-			/* (and its placed sceneries' baked light: the lightmaps' scenery object info) */
-			h2_lighting_baked_read(lighting_cache);
-			h2_cache_close(lighting_cache);
-		}
-	}
+	level_lighting_resolved(maps_directory, name);
 	/* (the PC tier: its sidecar beside it, made with it, or both made again) */
 	if (current && h2_texture_sidecar_enabled() && source_is_mcc(source) && !h2_texture_sidecar_matches(path))
 	{
@@ -30940,6 +31359,7 @@ H2_ALIGN boolean h2_level_cache_path(
 	if (!h2_level_build(maps_directory, name, path, result))
 	{
 		h2_loading_build_end();
+		vita_make_result(maps_directory, name, path, source, FALSE, result);
 		return FALSE;
 	}
 	h2_loading_build_end();
@@ -30957,7 +31377,7 @@ H2_ALIGN boolean h2_level_cache_path(
 		fwrite(word, 1, 4, file);
 		fclose(file);
 	}
-
+	vita_make_result(maps_directory, name, path, source, TRUE, result);
 	return TRUE;
 }
 
@@ -31296,6 +31716,7 @@ boolean h2_level_direct_prepare(char const *maps_directory, char const *name, ch
 	write32(h + 0x7FC, 'foot');
 	snprintf(direct.name, sizeof(direct.name), "%s", name);
 	snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
+	direct.compiled = FALSE;
 	direct.prepared = TRUE;
 	pthread_mutex_unlock(&direct.lock);
 	snprintf(path, (size_t)path_size, "%s", source);
@@ -31453,7 +31874,8 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		platform_log("h2 level: %s: its slot kept from an earlier load, prepared again (the direct level was %s)", name,
 			direct.prepared ? direct.name : "none");
 		why[0] = 0;
-		if (!h2_level_direct_prepare(h2_maps_directory_of(name), name, again, sizeof(again), why, why_size) && why[0])
+		if (!h2_level_compiled_path(h2_maps_directory_of(name), name, again, sizeof(again)) &&
+			!h2_level_direct_prepare(h2_maps_directory_of(name), name, again, sizeof(again), why, why_size) && why[0])
 			return FALSE;
 	}
 	if (!direct.prepared || !name || strcasecmp(direct.name, name))
@@ -31461,6 +31883,8 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		snprintf(why, (size_t)why_size, "no direct level was prepared for %s", name ? name : "?");
 		return FALSE;
 	}
+	if (direct.compiled)
+		return direct_compiled_take(name, tags, room, header, why, why_size);
 	pthread_mutex_lock(&direct.lock);
 	direct_ranges_free();
 	direct.made = FALSE;
@@ -31573,6 +31997,11 @@ boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buf
 				fread(out + (start - offset), 1, end - start, direct.pack) == end - start;
 			if (!ok)
 				platform_log("h2 level: the direct level's read of %lu bytes at %lu from the kit pack failed", end - start, start);
+			break;
+		case _direct_range_stored:
+			ok = direct.pack && direct_compiled_read(direct.pack, start, end - start, out + (start - offset));
+			if (!ok)
+				platform_log("h2 level: the compiled level's read of %lu bytes at %lu failed", end - start, start);
 			break;
 		default:
 			break;

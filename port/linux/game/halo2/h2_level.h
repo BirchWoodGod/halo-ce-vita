@@ -110,6 +110,9 @@ enum
 	level, multiplayer too: a 320 build and one before it made the same
 	level differently while naming it compatible) */
 	H2_MAKE_VERSION = 2,
+	/* the format of a Halo 2 level compiled on a PC for the Vita (vitamaps/halo2/<level>/: the made .map and its
+	manifest, h3_vita_maps.c): bump when the folder's files or the manifest's keys the Vita reads change */
+	H2_VITA_MAPS_FORMAT = 1,
 	H2_LEVEL_HEADER_LIBRARY_IDENTITY = 0x738,
 	H2_LEVEL_HEADER_PART_TABLE = 0x740,
 	H2_LEVEL_PART_TABLE_SIGNATURE = 0x74703268,   /* 'h2pt' */
@@ -129,6 +132,12 @@ enum h2_level_part
 
 /* the build-time test switches set, as bits (h2_level.c) */
 unsigned long h2_level_build_switches(void);
+
+/* (the Vita, map_loaders.c) a level compiled on a PC for it: d:\\vitamaps\\halo2\\<name>\\<name>.map (the data folder's
+vitamaps/halo2/<name>/, h3_vita_maps.c), taken when its manifest names this card's map (name, size, check) and this
+format, make version and texture limit, and its header's keys are this machine's (h2_level_cache_path's). TRUE: path
+set to it; FALSE: none, or not used (said why in the log) - the level is made as before */
+boolean h2_level_compiled_path(char const *maps_directory, char const *name, char *path, long path_size);
 
 /* a made level's header: what `part` was made at (its table's), 0 if not said */
 unsigned long h2_level_header_part_version(

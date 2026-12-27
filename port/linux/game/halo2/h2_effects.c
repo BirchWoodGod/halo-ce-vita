@@ -3206,7 +3206,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	HALO_H2_DECAL_SPRITE_SIZE_OLD=1 the largest sprite, as before, which the
 	Vita and its null build keep) */
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (readf(h + 0xA4) > 0.0f && !getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD"))
+	if (readf(h + 0xA4) > 0.0f && !getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") && !vita_output())
 		d->extent = readf(h + 0xA4);
 #endif
 	d->chain = NONE;

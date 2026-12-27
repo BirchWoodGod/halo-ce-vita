@@ -19,9 +19,10 @@ folder (ux0:data/warthog-vita-dev/):
 	                                                    counts and the PC make's audit sums
 	OUTDIR/vitamaps/<title>/<level>/make.log           the copy's log
 
-A level is TITLE:LEVEL (halo3:guardian, halo2:lockout) or a Halo 3 level's name alone. Halo 3's levels are made today;
-a Halo 2 level is refused with a plain line until Halo 2's make writes its files the same way (its made level file,
-<level>.map, and the files beside it: they would go in vitamaps/halo2/<level>/ with a manifest of the same keys).
+A level is TITLE:LEVEL (halo3:guardian, halo2:lockout) or a Halo 3 level's name alone. A Halo 2 level (a multiplayer
+level or a mission) is made by one copy, h2_level.c's make at the Vita's tier into a level file, which goes into
+vitamaps/halo2/<level>/ as <level>.map with a manifest of the keys the Vita checks (h2_level.c's
+h2_level_compiled_path) and the tag cache room the level needs against the Vita's 32 MB.
 
 The Vita takes a level's folder only if its manifest names the map the Vita has (its size and check) and this
 format; else it says so in its log and makes the level as before. Progress goes to stdout in plain lines - "level
@@ -237,6 +238,21 @@ static char const *const vita_maps_settings[][3] = {
 	{ "HALO_H3_MAKE_AUDIT", "1", "the make's audit sums logged" },
 };
 
+/* the settings a Halo 2 level is made with for the Vita (h2_level.c's make, at the Vita's tier), each told in the
+manifest */
+static char const *const vita_maps_halo2_settings[][3] = {
+	{ "HALO_H3_VITA_MAKE", "1", "the level made as the Vita makes it" },
+	{ "HALO_H2_CAPS", "vita", "the Halo 2 converters' Vita caps (graph animations 1024, variants 3)" },
+	{ "HALO_H2_DIRECT", "0", "the level made into a level file (the Vita reads it in place of its make)" },
+};
+
+/* what a Halo 2 level made for the Vita does without, as the PC's desktop make has it */
+static char const *const vita_maps_halo2_reductions[] = {
+	"lightmaps: the pages half size each way and 16-bit (the PC's whole, as Halo 2 samples them)",
+	"textures: no texture sidecar (the PC's full-size pixels from the map at play); the level's own up to the Vita tier's limit",
+	"the PC-only passes: the water flipbook, the pool pass, decorator quads, flat bump maps, the PC's decal sprite sizes",
+};
+
 /* what the Vita's make does without, as the PC's desktop make has it (the manifest's "reduction" lines) */
 static char const *const vita_maps_reductions[] = {
 	"textures: the largest side 256 texels (the PC's 1024), the sandbox's base maps 256: each texture made smaller is listed below",
@@ -334,6 +350,65 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fclose(file);
 }
 
+/* a Halo 2 level's manifest: what the Vita checks (h2_level.c's h2_level_compiled_path) and what it was made with */
+static void vita_maps_halo2_manifest(char const *folder, char const *level, char const *result, double seconds)
+{
+	static char const *const keys[] = {
+		"builder_version", "world_oldest", "world_oldest_xbox", "make_version", "build_switches", "caps_word", "lighting_tier",
+		"lighting_key", "texture_limit", "effects_signature", "materials_version", "model_lod", "world_stamp", "sound_files",
+		"part_world", "part_menu", "part_hud", "tag_cache_room", "campaign", "tags", "tag_kb", "bsp_kb", "bitmap_kb",
+		"lightmap_kb",
+	};
+	char path[VITA_MAPS_ARGUMENT + 64], map[VITA_MAPS_ARGUMENT + 64], value[512];
+	unsigned long long map_size = 0;
+	unsigned long map_sum = 0, room;
+	FILE *file;
+	size_t i;
+
+	snprintf(path, sizeof(path), "%s/manifest.txt", folder);
+	snprintf(map, sizeof(map), "%s/%s.map", folder, level);
+	vita_maps_file_sum(map, &map_size, &map_sum);
+	file = fopen(path, "w");
+	if (!file)
+		return;
+	fprintf(file, "# A Halo 2 level made for Warthog Vita on a PC from the player's own map (chupathingy --make-vita-maps).\n");
+	fprintf(file, "# Copy the folder above vitamaps/ onto ux0:data/warthog-vita-dev/. The Vita takes this folder only if\n");
+	fprintf(file, "# its own map is the source_map below (size and check) and the keys below are its own; else it makes the level.\n");
+	vita_maps_result_value(result, "format", value, sizeof(value));
+	fprintf(file, "format %s\n", value);
+	fprintf(file, "title halo2\n");
+	fprintf(file, "files map\n");
+	fprintf(file, "level %s\n", level);
+	vita_maps_result_value(result, "source_map", value, sizeof(value));
+	fprintf(file, "source_map %s\n", value);
+	vita_maps_result_value(result, "source_size", value, sizeof(value));
+	fprintf(file, "source_size %s\n", value);
+	vita_maps_result_value(result, "source_check", value, sizeof(value));
+	fprintf(file, "source_check %s\n", value);
+	vita_maps_result_value(result, "source_files", value, sizeof(value));
+	fprintf(file, "set %s\n", value);
+	fprintf(file, "map %s.map\n", level);
+	fprintf(file, "map_size %llu\n", map_size);
+	fprintf(file, "map_sum %08lx\n", map_sum);
+	for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+	{
+		vita_maps_result_value(result, keys[i], value, sizeof(value));
+		fprintf(file, "%s %s\n", keys[i], value);
+	}
+	/* (the Vita's Halo 2 tag cache: 32 MB on the device build) */
+	vita_maps_result_value(result, "tag_cache_room", value, sizeof(value));
+	room = strtoul(value, NULL, 10);
+	fprintf(file, "tag_cache_device %lu\n", 32UL << 20);
+	fprintf(file, "fits_device_tag_cache %s\n", room && room <= (32UL << 20) ? "yes" : "no");
+	fprintf(file, "made_on_pc_seconds %.0f\n", seconds);
+	for (i = 0; i < sizeof(vita_maps_halo2_settings) / sizeof(vita_maps_halo2_settings[0]); i++)
+		fprintf(file, "setting %s=%s (%s)\n", vita_maps_halo2_settings[i][0], vita_maps_halo2_settings[i][1],
+			vita_maps_halo2_settings[i][2]);
+	for (i = 0; i < sizeof(vita_maps_halo2_reductions) / sizeof(vita_maps_halo2_reductions[0]); i++)
+		fprintf(file, "reduction %s\n", vita_maps_halo2_reductions[i]);
+	fclose(file);
+}
+
 /* one pass of a level's make by a copy of this program (pass 0: the make that writes the pixel pack; pass 1: a make
 that reads it, as the Vita does, and writes the tag image of what that make leaves), its progress shown from `from`
 to `to` percent; the copy's result file's text returned (NULL none), why set if it failed */
@@ -365,15 +440,29 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 		dup2(channel[1], 2);
 		close(channel[1]);
 		snprintf(test, sizeof(test), "host:%s:slayer", level);
-		for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
-			setenv(vita_maps_settings[i][0], vita_maps_settings[i][1], 1);
-		if (pass == 1)
+		if (!strcmp(title, "halo2"))
 		{
-			unsetenv("HALO_H3_PIXEL_PACK_WRITE");
-			setenv("HALO_H3_PIXEL_PACK", "1", 1);
-			setenv("HALO_H3_LEVEL_IMAGE_WRITE", "1", 1);
+			char const *set = getenv("HALO_PACK_MENUS");
+
+			for (i = 0; i < sizeof(vita_maps_halo2_settings) / sizeof(vita_maps_halo2_settings[0]); i++)
+				setenv(vita_maps_halo2_settings[i][0], vita_maps_halo2_settings[i][1], 1);
+			setenv("HALO_H2_VITA_MAKE_FOLDER", folder, 1);
+			/* (Halo 2's files: the set asked for, else the Xbox's) */
+			if (!set || strncmp(set, "halo2", 5))
+				setenv("HALO_PACK_MENUS", "halo2_xbox", 1);
 		}
-		setenv("HALO_H3_PIXEL_PACK_FOLDER", folder, 1);
+		else
+		{
+			for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
+				setenv(vita_maps_settings[i][0], vita_maps_settings[i][1], 1);
+			if (pass == 1)
+			{
+				unsetenv("HALO_H3_PIXEL_PACK_WRITE");
+				setenv("HALO_H3_PIXEL_PACK", "1", 1);
+				setenv("HALO_H3_LEVEL_IMAGE_WRITE", "1", 1);
+			}
+			setenv("HALO_H3_PIXEL_PACK_FOLDER", folder, 1);
+		}
 		setenv("HALO_H3_VITA_MAKE_RESULT", path, 1);
 		setenv("HALO_H3_VITA_MAKE_EXIT", "1", 1);
 		setenv("HALO_NETWORK_TEST", test, 1);
@@ -487,10 +576,9 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	char *result, *image_result = NULL;
 	int made = 0;
 
-	if (strcmp(title, "halo3"))
+	if (strcmp(title, "halo3") && strcmp(title, "halo2"))
 	{
-		printf("level %d/%d %s/%s: failed: %s levels are not made on a PC yet (the Vita makes its multiplayer levels itself)\n", index,
-			count, title, level, !strcmp(title, "halo2") ? "Halo 2" : "this game's");
+		printf("level %d/%d %s/%s: failed: this game's levels are not made for the Vita\n", index, count, title, level);
 		fflush(stdout);
 		return 0;
 	}
@@ -508,6 +596,34 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	remove(path);
 	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
 	fflush(stdout);
+	/* (Halo 2: one make, which writes the level's file) */
+	if (!strcmp(title, "halo2"))
+	{
+		unsigned long long size = 0;
+		unsigned long sum = 0;
+
+		snprintf(path, sizeof(path), "%s/%s.map", folder, level);
+		remove(path);
+		result = vita_maps_copy(self, folder, title, level, 0, index, count, timeout, 0, 100, why, sizeof(why));
+		if (result && (!vita_maps_file_sum(path, &size, &sum) || !size))
+			snprintf(why, sizeof(why), "the level was made but no level file was written (out of disk space?)");
+		else if (result)
+		{
+			char room[64];
+
+			vita_maps_halo2_manifest(folder, level, result, vita_maps_now() - started);
+			vita_maps_result_value(result, "tag_cache_room", room, sizeof(room));
+			printf("level %d/%d %s/%s: done (%.0f MB, %.0f s; tag cache %.1f MB of the Vita's 32)\n", index, count, title, level,
+				(double)size / (1024.0 * 1024.0), vita_maps_now() - started, strtoul(room, NULL, 10) / (1024.0 * 1024.0));
+			fflush(stdout);
+			free(result);
+			return 1;
+		}
+		printf("level %d/%d %s/%s: failed: %s\n", index, count, title, level, why);
+		fflush(stdout);
+		free(result);
+		return 0;
+	}
 	result = vita_maps_copy(self, folder, title, level, 0, index, count, timeout, 0, 70, why, sizeof(why));
 	if (result)
 	{

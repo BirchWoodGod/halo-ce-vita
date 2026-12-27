@@ -35069,6 +35069,12 @@ H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, un
 	return ok;
 }
 
+/* (h3_level.h) the same check for another title's compiled levels (h2_level.c's Halo 2 folders) */
+boolean h3_level_vita_map_check(char const *path, unsigned long *size, unsigned long *check)
+{
+	return vita_map_check(path, size, check);
+}
+
 
 H3_ALIGN static void audit_last_set(unsigned long tags, unsigned long header, unsigned long ranges, unsigned long places)
 {
