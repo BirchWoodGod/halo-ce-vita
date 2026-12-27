@@ -108,6 +108,7 @@ int main(void)
 			{ "/v1/client_report", NETWORK_SERVICE_STATS },
 			{ "/v1/claim", NETWORK_SERVICE_STATS },
 			{ "/v1/events", NETWORK_SERVICE_STATS },
+			{ "/v1/title_results", NETWORK_SERVICE_STATS },
 			{ "/v1/files/halo2/en/manifest.json", NETWORK_SERVICE_STORAGE },
 			{ "/v1/playlists/7/maps.json", NETWORK_SERVICE_STORAGE },
 			{ "/v1/delta/legacy", NETWORK_SERVICE_NONE },

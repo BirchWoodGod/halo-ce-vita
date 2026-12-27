@@ -179,6 +179,7 @@ static inline int network_service_of_path(const char *path)
 		{ "/v1/client_report", NETWORK_SERVICE_STATS },
 		{ "/v1/claim", NETWORK_SERVICE_STATS },
 		{ "/v1/events", NETWORK_SERVICE_STATS },
+		{ "/v1/title_results", NETWORK_SERVICE_STATS },
 		{ "/v1/files/", NETWORK_SERVICE_STORAGE },
 		{ "/v1/playlists/", NETWORK_SERVICE_STORAGE },
 	};

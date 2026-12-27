@@ -539,6 +539,19 @@ advertisement (byte 16) and its internet listing (stamp byte 7). A list
 believes the title a game says; a game that says none is Halo 1's (or the
 Shadowrun prototype's, by its engine), never told by its map's name.
 
+## Title results
+
+Internal to Chupathingy for now: not in the spec. The versions of a Halo 2
+or Halo 3 game's full results document, `POST /v1/title_results`
+([title-results.md](title-results.md)). A version only adds fields; the
+services keep every field, known or not. Halo 1 sends none: its events
+batch ([stats.md](stats.md)) and the Legacy wire are unchanged.
+
+| Title | Version | Status | What |
+| --- | --- | --- | --- |
+| `halo2` | 1 | in use | everything Halo 2 sent its stats services; the services keep it whole |
+| `halo3` | 1 | in use | the same document: the shared fields now; Halo 3's own (its 51 statistics, 58 medals, 61 damage types, carry events) are added as Halo 3's collection lands |
+
 ## Other numbers
 
 | What | Number |
