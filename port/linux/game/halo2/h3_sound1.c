@@ -578,6 +578,7 @@ static char const *const s1_class_names[S1_CLASSES] =
 static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count);
 static long footstep_route(char const *name);
 static void s1m_forget(void);
+static void s1m_silence_kit(void);
 
 /* ---------- private code: small things */
 
@@ -3172,6 +3173,7 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 	}
 	s1.radio_static_tag = tag_index_of('lsnd', "sound\\dsp_effects\\radio_static\\radio_static");
 	weapons_read();
+	s1m_silence_kit();
 	/* (the bed's loops asked for now, so they are there by update 3) */
 	{
 		long entry = acoustics_most_used();
@@ -3498,7 +3500,11 @@ static struct
 	/* (the players' bipeds: Spartan, Elite - their foot tags and sizes) */
 	long biped_foot[2];
 	unsigned char biped_size[2];
+	short biped_material[2];    /* (its model's first material's global material) */
+	long biped_melee_sound[2];  /* (its own melee sound, obje 0x90: a melee hit on it) */
+	long biped_dialog[2][2];    /* (its violent and quiet deaths: dialog\combat\<name>\dth, dth_slnt) */
 	long ce_elite;              /* (the made Elite biped's definition) */
+	long ce_spartan;            /* (the kit's player biped, a Spartan's) */
 	unsigned long played, missed;
 } s1m;
 
@@ -3680,10 +3686,86 @@ static void s1m_biped_read(int which, char const *a, char const *b)
 			continue;
 		s1m.biped_foot[which] = h3_cache_reference(s1.cache, t.address + 0x80);
 		s1m.biped_size[which] = field8(t.address + 0x1A);
-		platform_log("h3 sound1: %s's footsteps: %s (size %d)", name,
-			s1m.biped_foot[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_foot[which]) : "no material effects", (int)s1m.biped_size[which]);
+		s1m.biped_melee_sound[which] = h3_cache_reference(s1.cache, t.address + 0x90);
+		/* (its model, the object's 0x34: the hlmt's materials, 0x7C (0x14 each, the global material at 0x10)) */
+		{
+			long model = h3_cache_reference(s1.cache, t.address + 0x34), count = 0;
+			struct h3_cache_tag mt;
+			unsigned long materials = 0;
+
+			s1m.biped_material[which] = NONE;
+			if (model != NONE && h3_cache_tag_get(s1.cache, model, &mt) && mt.address &&
+				h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &count, &materials) && count > 0)
+			{
+				s1m.biped_material[which] = (short)field16(materials + 0x10);
+			}
+		}
+		platform_log("h3 sound1: %s's footsteps: %s (size %d), its material %d, its melee sound %s", name,
+			s1m.biped_foot[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_foot[which]) : "no material effects", (int)s1m.biped_size[which],
+			(int)s1m.biped_material[which],
+			s1m.biped_melee_sound[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_melee_sound[which]) : "none");
 		if (s1m.biped_foot[which] != NONE)
 			return;
+	}
+}
+
+/* the kit's sounds that start outside h3_sound1_ce_impulse (looping
+sounds, a weapon's charging) and that Halo 3 has none of here: made silent
+for the level, their gains 0, as Halo 2's silent rows (h2_sound.c) */
+static void s1m_silence_kit(void)
+{
+	static char const *const silent[] =
+	{
+		/* (the kit plasma rifle's charge: Halo 3's plasma rifle has no charge; the plasma pistol's is its own, played here) */
+		"sound\\sfx\\weapons\\plasma rifle\\startcharge",
+		/* (the kit plasma grenade's flight loop: Halo 3's projectile carries no sound in flight) */
+		"sound\\sfx\\weapons\\plasma grenade\\plasma_projectile",
+		NULL
+	};
+	long k, silenced = 0;
+
+	for (k = 0; silent[k]; k++)
+	{
+		long tag_index = tag_loaded(SOUND_DEFINITION_TAG, silent[k]);
+		struct sound_definition *d = tag_index != NONE ? (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index) : NULL;
+
+		if (!d)
+			continue;
+		d->gain_modifier = 0.0f;
+		d->zero_gain_modifier = 0.0f;
+		d->one_gain_modifier = 0.0f;
+		silenced++;
+	}
+	platform_log("h3 sound1: %ld kit sounds Halo 3 has none of made silent", silenced);
+	/* (a check: the Halo 3 plasma grenade's attachments, the object's 0xBC (0x20 each), logged) */
+	if (s1_log(1))
+	{
+		long i;
+
+		for (i = 0; i < s1.tag_count; i++)
+		{
+			struct h3_cache_tag t;
+			char const *name;
+			long count = 0, a;
+			unsigned long at = 0;
+
+			if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'proj' || !t.address || !(name = h3_cache_tag_name(s1.cache, i)) ||
+				!strstr(name, "plasma_grenade"))
+			{
+				continue;
+			}
+			h3_cache_block(s1.cache, t.address + 0xBC, 0x20, &count, &at);
+			platform_log("h3 sound1: %s: %ld attachments", name, count);
+			for (a = 0; a < count; a++)
+			{
+				long r = h3_cache_reference(s1.cache, at + 0x20 * (unsigned long)a);
+				struct h3_cache_tag rt;
+
+				if (r != NONE && h3_cache_tag_get(s1.cache, r, &rt))
+					platform_log("h3 sound1: %s attachment %ld: %c%c%c%c %s", name, a, (int)(rt.group_tag >> 24), (int)(rt.group_tag >> 16 & 0xFF),
+						(int)(rt.group_tag >> 8 & 0xFF), (int)(rt.group_tag & 0xFF), h3_cache_tag_name(s1.cache, r));
+			}
+		}
 	}
 }
 
@@ -3712,7 +3794,12 @@ static void s1m_read(void)
 	}
 	s1m_biped_read(0, "masterchief", "mp");
 	s1m_biped_read(1, "elite", "mp");
+	s1m.biped_dialog[0][0] = sound_named("dialog\\combat\\masterchief\\dth");
+	s1m.biped_dialog[0][1] = sound_named("dialog\\combat\\masterchief\\dth_slnt");
+	s1m.biped_dialog[1][0] = sound_named("dialog\\combat\\elite_mp\\dth");
+	s1m.biped_dialog[1][1] = sound_named("dialog\\combat\\elite_mp\\dth_slnt");
 	s1m.ce_elite = tag_loaded('bipd', "h3\\characters\\mp_elite");
+	s1m.ce_spartan = tag_loaded('bipd', "characters\\cyborg_mp\\cyborg_mp");
 	platform_log("h3 sound1: %ld global materials; footsteps from the bipeds' material effects", s1m.material_count);
 }
 
@@ -3768,12 +3855,32 @@ static short s1m_material_of_type(short type)
 	return NONE;
 }
 
+/* a player's biped: its Halo 3 biped's (the Spartan's or the Elite's); NONE another object */
+static int s1m_player_biped(long object_index)
+{
+	struct object_datum const *o = object_try_and_get(object_index);
+
+	if (!o || o->object.type != _object_type_biped || o->definition_index == NONE)
+		return -1;
+	return o->definition_index == s1m.ce_elite ? 1 : o->definition_index == s1m.ce_spartan ? 0 : -1;
+}
+
+/* an object's surface: a player's, its Halo 3 biped model's material; NONE another's */
+static short s1m_object_material(long object_index)
+{
+	int which = s1m_player_biped(object_index);
+
+	return which >= 0 ? s1m.biped_material[which] : NONE;
+}
+
 static short s1m_collision_material(struct collision_result const *c)
 {
 	short m = NONE;
 
 	if (c->type == _collision_result_structure)
 		m = s1m_surface_material(c->material_index);
+	else if (c->type == _collision_result_object)
+		m = s1m_object_material(c->object_index);
 	if (!s1m_material_valid(m))
 		m = s1m_material_of_type(c->material_type);
 	return m;
@@ -3834,6 +3941,9 @@ static boolean kit_sound_silent(char const *name)
 		"sound\\sfx\\impulse\\weapon_drops\\",
 		"sound\\sfx\\impulse\\material_effects\\",
 		"sound\\sfx\\impulse\\impacts\\",
+		"sound\\sfx\\impulse\\melee\\",
+		/* (the kit's announcer: h3_hud_messages.c and h3_medals.c tell Halo 3's own lines) */
+		"sound\\dialog\\multiplayer1\\",
 		NULL
 	};
 	long k;
@@ -3965,6 +4075,35 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 	if (!s1.active || definition_index == NONE || !(definition = (struct sound_definition const *)tag_get(SOUND_DEFINITION_TAG, definition_index)))
 		return FALSE;
 	s1.ce_seen++;
+	/* (a player's death: the kit's Chief's lines - violent, quiet - are the
+	dying player's Halo 3 biped's own, dialog\combat\<masterchief|elite_mp>\dth
+	and dth_slnt; STAND-IN by name: this engine's death does not go through
+	Halo 3's dialogue) */
+	{
+		char const *name = tag_get_name(definition_index);
+		int quiet = name && !strcmp(name, "sound\\dialog\\chief\\deathquiet") ? 1 :
+			name && !strcmp(name, "sound\\dialog\\chief\\deathviolent") ? 0 : -1;
+
+		if (quiet >= 0)
+		{
+			int which = source_identifier != NONE ? s1m_player_biped(source_identifier) : 0;
+			long line;
+
+			if (!s1m.read)
+				s1m_read();
+			line = s1m.biped_dialog[which < 0 ? 0 : which][quiet];
+			s1.ce_silenced++;
+			if (line != NONE && sound_decodable(line))
+			{
+				play_defaults(&p, line);
+				p.three_d = source->spatialization_mode != 0;
+				p.object = source_identifier != NONE && object_alive(source_identifier) ? source_identifier : NONE;
+				p.point = source->location.position;
+				play(&p);
+			}
+			return TRUE;
+		}
+	}
 	sound = route_of_ce(definition_index);
 	if (sound == S1_SILENT)
 	{
@@ -4478,8 +4617,8 @@ static void h3_sound1_footstep_locked(long biped_index, short event_index, real_
 		s1m_read();
 	if (!o || event_index < 0 || event_index > 5)
 		return;
-	which = o->definition_index == s1m.ce_elite && s1m.biped_foot[1] != NONE ? 1 : 0;
-	if (s1m.biped_foot[which] == NONE)
+	which = s1m_player_biped(biped_index);
+	if (which < 0 || s1m.biped_foot[which] == NONE)
 		return;
 	from.z += 0.15f;
 	if (!collision_test_vector(_collision_test_objects_sight_blocking_flags | FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit),
@@ -4540,6 +4679,63 @@ static void h3_sound1_projectile_hit_locked(long projectile_index, struct collis
 			s1m_play(w->name, w->projectile_foot[barrel], NONE, s1m_collision_material(collision), types[response], 0, &collision->point, 1.0f);
 		return;
 	}
+}
+
+/* (units.c's unit_melee_sound) a melee strike landing on this engine's
+material type: Halo 3's unit_cause_melee_effects (units/units.cpp) plays the
+target's own melee sound (the object's 0x90), else the surface material's
+melee sweetener of the striker's size (the material's sounds 5-7). This
+engine knows the type only: a character's types are a player struck (an
+Elite's 14 and 30, else a Spartan), the others the first global material of
+that type (STAND-IN by name). Melee-only weapons keep their own sounds */
+static void h3_sound1_melee_hit_locked(long unit_index, short material_type)
+{
+	struct object_datum const *o = object_try_and_get(unit_index);
+	int striker, struck = -1;
+	short size, m = NONE;
+	long tag = NONE;
+	struct s1_play p;
+	long sound;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!o || !s1m.material_count || material_type == NONE)
+		return;
+	striker = s1m_player_biped(unit_index);
+	size = striker >= 0 ? (short)s1m.biped_size[striker] : 1;
+	if ((material_type >= 11 && material_type <= 26) || material_type == 30 || material_type == 32)
+		struck = material_type == 14 || material_type == 30 ? 1 : 0;
+	if (struck >= 0)
+	{
+		tag = s1m.biped_melee_sound[struck];
+		m = s1m.biped_material[struck];
+	}
+	else
+		m = s1m_material_of_type(material_type);
+	if (tag == NONE && s1m_material_valid(m) && size >= 0 && size < 3)
+		tag = h3_cache_reference(s1.cache, s1m_material(m) + 0x40 + 0x10 * (unsigned long)(5 + size));
+	sound = sound_get(tag);
+	if (s1_log(1))
+		platform_log("h3 sound1: melee on type %d (%s): %s", (int)material_type,
+			s1m_material_valid(m) ? h3_cache_string(s1.cache, field32(s1m_material(m))) : "?", sound != NONE ? h3_cache_tag_name(s1.cache, tag) : "none");
+	if (sound == NONE)
+		return;
+	play_defaults(&p, sound);
+	p.three_d = TRUE;
+	p.object = unit_index;
+	object_get_origin(unit_index, &p.point);
+	play(&p);
+}
+
+void h3_sound1_melee_hit(long unit_index, short material_type)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_melee_hit_locked(unit_index, material_type);
+	entry_unlock(t0, FALSE);
 }
 
 void h3_sound1_footstep(long biped_index, short event_index, real_point3d const *point)

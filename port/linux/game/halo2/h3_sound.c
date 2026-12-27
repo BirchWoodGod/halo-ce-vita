@@ -396,23 +396,22 @@ void h3_sounds_map_loaded(char const *map_name)
 	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: the stand-ins given Halo 3's samples) */
 	if (strcmp(map_name, "mainmenu") && h3_sound1_wanted())
 	{
-		/* (but the vehicles' engine loops: the engine's looping sounds keep
-		the stand-ins' Halo 3 samples until h3_sound1 plays the engines' left/right
-		pairs itself, as Halo 3 does - not done yet) */
+		/* (but the vehicles' engine loops, their in and out parts with them:
+		the engine's looping sounds keep the stand-ins' Halo 3 samples until
+		h3_sound1 plays the engines' left/right pairs itself, as Halo 3 does -
+		not done yet. An in or out started as an impulse is h3_sound1's route,
+		the engine's kept silent) */
 		for (row = 0; h3_sound_rows[row].stand_in; row++)
 		{
 			char const *stand_in = h3_sound_rows[row].stand_in;
 
-			if (!strstr(stand_in, "\\vehicles\\") || strstr(stand_in, "start") || strstr(stand_in, "stop") ||
-				strstr(stand_in, "_in") || strstr(stand_in, "_out"))
-			{
+			if (!strstr(stand_in, "\\vehicles\\"))
 				continue;
-			}
 			before = h3_sound.count;
 			row_apply(stand_in, h3_sound_rows[row].h3);
 			sounds += h3_sound.count > before;
 		}
-		platform_log("h3 sound: %s: %ld engine loops given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
+		platform_log("h3 sound: %s: %ld engine loops and their parts given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
 		h3_sound1_level_loaded(h3_sound.cache, map_name);
 		return;
 	}

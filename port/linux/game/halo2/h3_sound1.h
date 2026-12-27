@@ -63,6 +63,9 @@ void h3_sound1_item_landed(
 	long item_index,
 	struct collision_result const *collision,
 	float scale);
+void h3_sound1_melee_hit(
+	long unit_index,
+	short material_type);
 void h3_sound1_projectile_hit(
 	long projectile_index,
 	struct collision_result const *collision,
