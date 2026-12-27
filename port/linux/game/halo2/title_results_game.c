@@ -119,6 +119,10 @@ static struct
 		long alive_ticks;
 	} seen[TITLE_RESULTS_PLAYERS];
 	struct title_results_game game;
+	/* (a Halo 3 game's: its teams' scores as the document has them, looked
+	at again a few seconds into the postgame; 0: not to look) */
+	long scores_check_time;
+	long scores_sent[TITLE_RESULTS_TEAMS];
 } results;
 
 /* ---------- private code */
@@ -885,7 +889,46 @@ static void finish(void)
 	}
 	platform_log("Title results: game %s ended: %d players, %d events (%ld dropped), %s", game->id, game->player_count,
 		game->event_count, game->events_dropped, game->bots ? "with bots" : "no bots");
+	/* (Halo 3's team scores: whether they were the final ones, seen again in the postgame) */
+	if (h3_type != _h3_results_game_none && game->teams)
+	{
+		for (slot = 0; slot < game->team_count; slot++)
+			results.scores_sent[slot] = game->team_rows[slot].score;
+		results.scores_check_time = game->ended + SCORES_CHECK_SECONDS;
+	}
 	event_upload_submit_title_results(json, length, game->id);
+}
+
+/* (a Halo 3 game's postgame, a few seconds after its document was written)
+its teams' scores now against the document's, logged: the document is
+written as the game ends, and these show whether a game type still changed
+a team's score after that */
+static void scores_check(boolean running)
+{
+	struct title_results_game const *game = &results.game;
+	int slot, changed = 0;
+
+	if (!running)
+	{
+		results.scores_check_time = 0;
+		return;
+	}
+	if ((long)event_upload_time() < results.scores_check_time)
+		return;
+	results.scores_check_time = 0;
+	for (slot = 0; slot < game->team_count; slot++)
+	{
+		long now = game_engine_get_team_score((short)game->team_rows[slot].team);
+
+		if (now != results.scores_sent[slot])
+		{
+			platform_log("Title results: game %s: team %d's score was %ld in the document, %ld after", game->id,
+				game->team_rows[slot].team, results.scores_sent[slot], now);
+			changed++;
+		}
+	}
+	if (!changed)
+		platform_log("Title results: game %s: the teams' scores were final in the document", game->id);
 }
 
 /* ---------- public code */
