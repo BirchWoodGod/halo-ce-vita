@@ -841,7 +841,7 @@ boolean h2_dual_wield_lt_blocked(boolean dual, boolean down, boolean *held)
 while LT stays held from then (LT_HOLD; HALO_H2_SPEC_DUAL_LT_HOLD=0: a grenade as soon as the left weapon is gone) */
 boolean h2_dual_wield_holds_grenade(long unit_index)
 {
-	static struct { long unit; boolean held; } lt[16];
+	static struct { long unit; boolean held; } lt[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	static int on = -1;
 	struct unit_datum *unit;
 	boolean dual;
@@ -858,7 +858,7 @@ boolean h2_dual_wield_holds_grenade(long unit_index)
 	}
 	if (!on || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
 		return dual;
-	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) % 16;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) % HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 	if (lt[slot].unit != unit_index)
 		lt[slot].unit = unit_index, lt[slot].held = FALSE;
 	{

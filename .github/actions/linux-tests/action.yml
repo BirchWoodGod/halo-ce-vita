@@ -66,6 +66,7 @@ runs:
           tools/test_lens_flare_bsp_switch.py tools/test_lobby_teams.py tools/test_look_table.py \
           tools/test_loop_source_occlusion.py tools/test_mcc_encounter_limits.py tools/test_mcc_model_strip.py \
           tools/test_mcc_settings_leftover.py tools/test_mcc_weapon_slots.py tools/test_menu_closing_child.py \
+          tools/test_menu_screens_widgets.py \
           tools/test_mod_hud_pictures.py \
           tools/test_periodic_negative_time.py tools/test_scenery_permutations.py \
           tools/test_server_combat.py tools/test_server_line_repeats.py tools/test_server_load_times.py \
