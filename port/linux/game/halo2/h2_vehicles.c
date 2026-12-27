@@ -377,6 +377,15 @@ static struct h2v_seat_name const h3v_turret_seats[] = { { "W-gunner", "turret_g
 static struct h2v_seat_name const h3v_auto_turret_seats[] = { { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_shade_seats[] = { { "W-gunner", "shade_d", "shade d" }, { NULL, NULL, NULL } };
 
+/* (h2v_kinds' Halo 3 rows) whether a Halo 3 vehicle's hull points are kept inside its own shapes: on unless
+HALO_H3_HULL_FIT=0 */
+static int h3v_hull_fit_on(void)
+{
+	char const *e = getenv("HALO_H3_HULL_FIT");
+
+	return !(e && !atoi(e));
+}
+
 /* the vehicles converted: the netgame collection's name, the kit's
 vehicle it is made from, its skeleton and Halo 2's names for it, its
 pieces, and (a Gauss Warthog's) Halo 2's weapon its gun becomes */
@@ -6189,6 +6198,65 @@ physics did not - its weight tipped it over on the ground) */
 					memcpy(region_at(r, points), made, sizeof(struct mass_point_definition) * (unsigned long)total);
 					platform_log("h2 vehicles: %s: its hull %ld spheres of Halo 2's physics model's %ld shapes besides the stand-in's %ld points",
 						v->name, total - count, v->shape_count, count);
+				}
+				/* (a Halo 3 vehicle's hull against the world inside its own physics model's shapes: the stand-in's points
+				are the kit vehicle's - the kit Warthog's bumper spheres hung 0.08 wu over its wheels' bottoms, under the
+				Halo 3 Warthog's own underside, and struck the ground in every dip. Each point not a wheel is moved inside
+				the box of the model's shapes by its radius, a sphere wider than the box made as wide as it.
+				The wheeled ones (four friction points or more) for now, in their own copy of the points. HALO_H3_HULL_FIT=0: as
+				they were) */
+				if (h2v_kinds[v->kind].h3 && v->physics.hull_shape_count > 0 && v->physics.friction_count >= 4 && h3v_hull_fit_on() &&
+					!(getenv("HALO_H3_OWN_POINTS") && !atoi(getenv("HALO_H3_OWN_POINTS"))))
+				{
+					float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+					long sh, k, fit_count = (long)read32(region_at(r, body + offsetof(struct physics_definition, mass_points))), moved = 0;
+					unsigned long fit_points = read32(region_at(r, body + offsetof(struct physics_definition, mass_points) + 4));
+					int c;
+
+					for (sh = 0; sh < v->physics.hull_shape_count; sh++)
+						for (k = 0; k < v->physics.hull_shapes[sh].vertex_count; k++)
+							for (c = 0; c < 3; c++)
+							{
+								float x = v->physics.hull_vertices[v->physics.hull_shapes[sh].first_vertex + k][c];
+
+								lo[c] = x < lo[c] ? x : lo[c];
+								hi[c] = x > hi[c] ? x : hi[c];
+							}
+					for (m = 0; fit_points && m < fit_count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
+					{
+						struct mass_point_definition *mp = (struct mass_point_definition *)region_at(r, fit_points - r->link +
+							sizeof(struct mass_point_definition) * (unsigned long)m);
+						float was[3];
+
+						if (mp->powered_mass_point_index >= 0)
+							continue;
+						memcpy(was, &mp->position.x, sizeof(was));
+						for (c = 0; c < 3; c++)
+						{
+							if (hi[c] - lo[c] > 0.02f && hi[c] - lo[c] < 2.0f * mp->radius)
+								mp->radius = 0.5f * (hi[c] - lo[c]);
+						}
+						for (c = 0; c < 3; c++)
+						{
+							float *x = &mp->position.x + c;
+
+							if (hi[c] - lo[c] <= 2.0f * mp->radius)
+								*x = 0.5f * (lo[c] + hi[c]);
+							else if (*x < lo[c] + mp->radius)
+								*x = lo[c] + mp->radius;
+							else if (*x > hi[c] - mp->radius)
+								*x = hi[c] - mp->radius;
+						}
+						if (was[0] != mp->position.x || was[1] != mp->position.y || was[2] != mp->position.z)
+						{
+							moved++;
+							if (getenv("HALO_H2_DEBUG"))
+								platform_log("h2 vehicles: %s: hull point '%s' moved inside its own shapes: %.3f %.3f %.3f -> %.3f %.3f %.3f radius %.3f",
+									v->name, mp->name, was[0], was[1], was[2], mp->position.x, mp->position.y, mp->position.z, mp->radius);
+						}
+					}
+					platform_log("h2 vehicles: %s: its shapes span x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f; %ld hull points moved inside",
+						v->name, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], moved);
 				}
 				region_reference(r, root + offsetof(struct unit_definition, object.physics), 'phys', tag_id(body_index));
 				platform_log("h2 vehicles: %s: its body the stand-in's, centre of mass %.3f %.3f %.3f (Halo 2's %.3f %.3f %.3f), %ld mass points moved %.3f %.3f",
