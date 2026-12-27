@@ -8365,6 +8365,16 @@ H3_ALIGN static void frame_atmospheres_write(struct build *build, struct h3_fram
 	}
 }
 
+/* (the Vita's make, and a PC making a level for it: the sky's haze by Halo 3's own phase term - atmosphere_scatter) */
+H3_ALIGN static boolean sky_haze_halo3_phase(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = env_float("HALO_H3_VITA_SKY_HG", 1.0f) != 0.0f;
+	return h3_level_vita_make() && on;
+}
+
 /* Halo 3's scattering between a view point and a point of the scene
 (atmosphere.fx compute_scattering, read for its rule): the extinction
 (times the scene's light) and the inscatter (added), linear light */
@@ -8407,8 +8417,11 @@ H3_ALIGN static void atmosphere_scatter(struct atmosphere const *a, float const 
 	plus one", 1 + g, not the textbook's 1 + g squared - with it the far
 	haze of Guardian comes out the tag test's, 0.034 0.158 0.118 against
 	0.036 0.167 0.123 measured at 1.77 stops; with g squared it is 1.24 x
-	that. The old term with the frame pass off, the look before) */
-	hg = powf(1.0f + (h3_frame_enabled() ? a->g : a->g * a->g) - 2.0f * a->g * c, -1.5f);
+	that. The old term with the frame pass off, the look before - but not in the Vita's make: there the sky's maps take
+	their haze from this alone, and the old term's sun glow, eight times Halo 3's toward the sun, lifted the mean haze of a
+	layer that wraps round the sky (Guardian's bark and branches) over the dome behind it, where the original shows the
+	trees darker than the haze round them. HALO_H3_VITA_SKY_HG=0: the old term there too) */
+	hg = powf(1.0f + (h3_frame_enabled() || sky_haze_halo3_phase() ? a->g : a->g * a->g) - 2.0f * a->g * c, -1.5f);
 	for (k = 0; k < 3; k++)
 	{
 		float total = a->rayleigh[k] + a->mie[k];
