@@ -5414,7 +5414,6 @@ extern volatile unsigned long halo_settings_generation;
 /* (network_test.c: a local or system link game hosted from this engine's
 main menu, as debug.network_test's "local:" and "host:" do) */
 void network_test_request(char const *map, char const *variant, int local);
-void network_test_request_join_public(void);
 
 /* the first player's profile, whose controller settings the CONTROLLER
 screens show and change: the active one, or the first there is, or with none
@@ -7544,9 +7543,9 @@ static void h2_menu_choose(short screen, long item)
 				return;
 			}
 			/* (Quick Match and OptiMatch: Delta matchmaking's Halo 2
-			playlists - h2_match.c -; on a site without it, as before:
-			the first public game of internet play's server browser joined -
-			its lobby Halo 2's, as a hosted game's -, or the browser) */
+			playlists - h2_match.c -; where none can be searched - a site
+			without matchmaking, or no playlist for this copy's set of Halo 2's
+			files -: ONLINE GAMES, the server list, for both) */
 			if ((!strcmp(id, "quickmatch") || !strcmp(id, "optimatch")) && h2_match_open(!strcmp(id, "quickmatch")))
 			{
 				h2_menu_dialog = _h2_menu_dialog_match;
@@ -7555,20 +7554,11 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 				return;
 			}
-			if (!strcmp(id, "optimatch"))
+			if (!strcmp(id, "quickmatch") || !strcmp(id, "optimatch"))
 			{
+				platform_log("h2 menu: %s: no playlist to search here: the server list", id);
+				h2_menu_sound(_h2_menu_sound_forward);
 				h2_menu_online_games_open();
-				return;
-			}
-			if (!strcmp(id, "quickmatch"))
-			{
-				platform_log("h2 menu: joining the first public game (%s)", id);
-				h2_menu.game_kind = 2;
-				network_test_request_join_public();
-				h2_menu.leaving = TRUE;
-				h2_menu.returning = TRUE;
-				h2_menu.away = FALSE;
-				main_goto_main_menu();
 				return;
 			}
 			break;
@@ -8290,8 +8280,6 @@ static void h2_menu_code_watch(void)
 Halo 2 (p2p_lobby.c's listings, NETWORK_WIRE_STAMP_HALO2), its rows made
 from them each second; one chosen joined, as the server browser joins it */
 
-void network_test_request_join_lobby(char const *id, char const *name);
-
 static struct
 {
 	unsigned long refreshed;
@@ -8416,7 +8404,14 @@ static void h2_menu_browser_choose(long item)
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;
 	h2_menu_keyboard.looked_up_at = system_milliseconds();
-	network_test_request_join_lobby(entry->id, entry->name);
+	/* (joined by its invite, as AVAILABLE GAMES joins one: Halo 2 mode's
+	shell joins it from this main menu, halo2_mode.c) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (!halo2_mode_join_invite(entry->id, 0))
+			p2p_lobby_join(entry->id, NULL);
+	}
 	h2_menu.leaving = TRUE;
 	h2_menu.returning = TRUE;
 	h2_menu.away = FALSE;

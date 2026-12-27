@@ -187,6 +187,7 @@ static char const *const video_main[] =
 {
 	"display.mode", "display.resolution", "display.window_size", "display.resolution_limit", "display.vsync",
 	"display.vrr", "display.max_fps", "display.anti_aliasing", "display.preset", "display.lighting",
+	"display.gamma",
 	">view", ">advanced", ">interface", ">hdr", ">lighting", NULL
 };
 static char const *const video_view[] =
@@ -243,8 +244,8 @@ static struct screen_page const audio_pages[] =
 
 static char const *const network_main[] =
 {
-	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
-	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
+	"network.online", "network.service", "network.allow_upnp", "network.map_downloads",
+	"network.map_downloads_from_host", "network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
 	">updates", ">chat", ">privacy", NULL
 };
 static char const *const network_updates[] =

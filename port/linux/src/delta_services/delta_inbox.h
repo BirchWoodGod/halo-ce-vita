@@ -9,8 +9,8 @@ XBOX LIVE screen shows it. They come with the friends state (the site's
 for each (a request answered on the site is gone here too), with what the
 player has read kept on Delta, so the unread count is the same on every
 copy. Read, accepted and declined through delta_social_act
-(DELTA_SOCIAL_ACT_MESSAGE_*). Text only: voice mail, free text, mutes on
-the profile and a player's clan name and level for Halo 2's menu fields
+(DELTA_SOCIAL_ACT_MESSAGE_*). Text only, never voice mail. Free text, mutes
+on the profile and a player's clan name and level for Halo 2's menu fields
 come later.
 
 Privacy is the site's: a blocked player's request or invite never reaches

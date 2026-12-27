@@ -107,8 +107,8 @@ enum
 	display, the sound, the controls and the like, are left out of its file;
 	an older file's lines and the environment still set them, as before */
 	_platform_server = 32,
-	/* (of the GL-layer consoles, only the Xbox 360: its present blit is the
-	one that applies display.gamma for now) */
+	/* (of the GL-layer consoles, only the Xbox 360: of theirs, its present
+	blit is the one that applies display.gamma for now) */
 	_platform_xbox360 = 64,
 	/* a setting a newer one took the place of, read for older files: left
 	out of a new file and never added to an older one, while an older file's
@@ -1032,8 +1032,9 @@ static const struct config_setting config_settings[] =
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
 		"lighting, as on the Xbox. \"auto\" is \"high\", or \"off\" on a software\n"
-		"renderer. It changes only what is drawn, and players are lit by it\n"
-		"only a little. Based on chester's dynamic lighting in GulchCE." },
+		"renderer. It changes only what is drawn. Players are lit by a shot's\n"
+		"own light as on the Xbox, and by the added glows at a third of\n"
+		"their strength. Based on chester's dynamic lighting in GulchCE." },
 	{ "display.camo_weapon_fix", _config_boolean, "false", "HALO_CAMO_WEAPON_FIX", _environment_value,
 		_platform_all,
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
@@ -2284,6 +2285,11 @@ static const struct config_setting config_settings[] =
 		"How to talk to other Chupathingy machines. \"auto\" uses Delta where it\n"
 		"can and OpenCE otherwise. \"opence\" uses OpenCE only. \"delta\" is the\n"
 		"same as \"auto\" for now." },
+	{ "network.service", _config_string, "\"delta\"", "HALO_NET_SERVICE", _environment_value, _platform_all,
+		"Where the online services come from: sign-in, friends, the game list,\n"
+		"matchmaking, stats and game files. \"delta\" is ours. \"ogh_live\" is\n"
+		"OGH.Live, for the games it covers (Halo 2 and later); it isn't\n"
+		"available yet. Halo always uses Delta." },
 	{ "network.platform_limits", _config_string, "\"on\"", "HALO_NET_PLATFORM_LIMITS", _environment_value,
 		_platform_all,
 		"Delta hosts keep games to this platform's player limit: \"on\" or\n"
@@ -3134,6 +3140,9 @@ static const struct config_setting config_settings[] =
 		"The Delta Guide's Workshop marks an item subscribed without opening\n"
 		"Steam, for tests." },
 #endif
+	{ "debug.service_choice", _config_boolean, "false", "HALO_SERVICE_CHOICE", _environment_set_is_true, _platform_all,
+		"Show ONLINE SERVICE in Network Settings (network.service) while only\n"
+		"Delta is available." },
 	{ "debug.menu_open", _config_string, "\"\"", "HALO_MENU_OPEN", _environment_value, _platform_all,
 		"Start on this menu screen instead of the main menu. Leave it empty for\n"
 		"the main menu." },
@@ -3338,12 +3347,16 @@ static const struct config_setting config_settings[] =
 	/* ---- console: the original Xbox's own (port/xbox/src/xbox_config.c),
 	once empty files beside default.xbe (D:\memory_64.txt and the rest), and
 	the consoles' on the shared GL layer */
-	{ "console.bypass_security", _config_boolean, "false", NULL, _environment_value, _platform_xbox,
+	/* (true by default since 0.9.3a: the build runs on modded consoles only,
+	where the open mode costs nothing. A file that names false keeps it; one
+	that left it commented out follows. No config_old_defaults row, so a
+	"bypass_security = false" is never taken out as an old default) */
+	{ "console.bypass_security", _config_boolean, "true", NULL, _environment_value, _platform_xbox,
 		"Start the network in its open mode, XNet without its security.\n"
 		"Internet play, the game list and play with the PC builds need it.\n"
-		"false keeps System Link's security, with Xboxes only.\n"
-		"tools/xbox_package.py writes true unless you pass --secure. Read when\n"
-		"Chupathingy starts." },
+		"On by default: the game runs on modded consoles only. false keeps\n"
+		"System Link's security, with Xboxes only, and turns internet play\n"
+		"off. Read when Chupathingy starts." },
 	{ "console.xnet_pages", _config_integer, "40", NULL, _environment_value, _platform_xbox,
 		"The network's own memory with console.bypass_security on, in 4 KB\n"
 		"pages, 24 to 128. 40 is the default. The retail game's System Link\n"
@@ -3420,10 +3433,13 @@ static const struct config_setting config_settings[] =
 		"Your maps are never changed. A copy that no longer matches its map\n"
 		"or this build is not used. The cache folder is safe to delete. Read\n"
 		"as each map loads." },
-	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
-		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
-		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"
-		"lower ones deepen them. For matching the original Xbox on the same TV." },
+	{ "display.gamma", _config_real, "1.0", "HALO_GAMMA", _environment_value, _platform_desktop | _platform_xbox360,
+		"BRIGHTNESS: the picture on its way to the screen. 1.0 (the default)\n"
+		"shows it as drawn, as on the Xbox; higher values lift the dark areas\n"
+		"(the picture is raised to 1/gamma), up to 2.0, and lower ones deepen\n"
+		"them, down to 0.5. The HUD changes with it. On a computer, the bgfx and\n"
+		"OpenGL renderers; on the Xbox 360, for matching the original Xbox on\n"
+		"the same TV. Changes at once." },
 	{ "console.picture_frame", _config_integer, "0", NULL, _environment_value, _platform_console_gl,
 		"For comparing the renderers: the picture of this frame, and of the\n"
 		"frame three times as late, written beside the game as pictureN.raw\n"
@@ -6306,6 +6322,7 @@ static const struct
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
+	{ "network.service", { "delta", "ogh_live", NULL }, "\"delta\"" },
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS
@@ -8743,6 +8760,12 @@ int config_packaged_update_check(void)
 int config_loaded_yet(void)
 {
 	return config_loaded;
+}
+
+/* internet play's switch for the requests to other computers (network_gate.h) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
 }
 
 void config_read_only(void)

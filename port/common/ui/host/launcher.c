@@ -41,6 +41,7 @@ upload, which have threads of their own.
 /* (posix_ui_image_decode: a banner's picture; posix_browser_send: SteamGridDB's) */
 #include "../../../linux/src/ui_font.h"
 #include "../../../linux/src/browser_http.h"
+#include "../../../linux/src/network_gate.h"
 #endif
 #include "../../../linux/src/build_identity.h"
 #include "../../../linux/src/about.h"
@@ -5047,7 +5048,10 @@ static void shelf_key_forget(void)
 
 static int shelf_fetch_thread(void *argument)
 {
+	/* (the player's GET ART: fetched with internet play off too, network_gate.h) */
+	network_player_asks_begin();
 	shelf_fetch_run(argument);
+	network_player_asks_end();
 	SDL_SetAtomicInt(&shelf_fetch_state, 2);
 	return 0;
 }

@@ -554,7 +554,8 @@ BOOL xgpu_post_tone_map(GLuint source, GLuint destination, unsigned long width, 
 /* draws a GL_RGBA16F target's texture into the bound draw framebuffer's x,
 y, width, height (the window's, row 0 at the bottom), turned the right way
 up: as it is (SDR), or, for an HDR display's scRGB framebuffer, made linear
-and scaled to the paper white (encoding: xgpu_tone_map_encoding's) */
-BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4]);
+and scaled to the paper white (encoding: xgpu_tone_map_encoding's), raised
+to power first (display.gamma's; 1 as it is) */
+BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4], float power);
 
 #endif

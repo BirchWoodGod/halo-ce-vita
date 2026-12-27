@@ -59,6 +59,7 @@ only look up and create stand-ins.
 #include "platform.h"
 #include "posix.h"
 #include "port_config.h"
+#include "network_gate.h"
 #include "p2p_internal.h"
 #include "p2p_probe.h"
 #include "p2p_host_port.h"
@@ -3153,13 +3154,14 @@ static int join_invite_text(const char *text, int public)
 	if (!text || !*text)
 		return 0;
 	p2p_identifier();
+	/* (off since the start, or turned off in the menus since) */
+	if (!network_online_allowed())
+	{
+		platform_log("Internet play is off (network.online in config.toml): the invite is ignored");
+		return 0;
+	}
 	if (!p2p.running)
 	{
-		if (!config_boolean("network.online"))
-		{
-			platform_log("Internet play is off (network.online in config.toml): the invite is ignored");
-			return 0;
-		}
 		snprintf(pending_startup_invite, sizeof(pending_startup_invite), "%s", text);
 		pending_startup_public = public;
 		{
@@ -4442,6 +4444,7 @@ static void *p2p_thread(void *unused)
 	static int read[MAXIMUM_SOCKETS], write[MAXIMUM_SOCKETS];
 	static int asked_read[MAXIMUM_SOCKETS], asked_write[MAXIMUM_SOCKETS];
 	static int read_owners[MAXIMUM_SOCKETS], write_owners[MAXIMUM_SOCKETS];
+	int offline, was_offline = 0;
 
 	(void)unused;
 	pthread_mutex_lock(&p2p_lock);
@@ -4604,6 +4607,18 @@ static void *p2p_thread(void *unused)
 			if (stream->used && stream->state == _stream_connecting && elapsed(stream->created_time, 5000))
 				stream_local_closed(stream);
 		}
+		/* (internet play turned off since, network_gate.h: the brokers let
+		go, and no address looked up, no STUN, no probes and no UPnP from
+		here on; a game already joined or hosted keeps its players until it
+		ends) */
+		offline = !network_online_allowed();
+		if (offline != was_offline)
+		{
+			platform_log(offline ? "Internet play: turned off; no connections to the internet from now on" :
+				"Internet play: turned on again");
+			was_offline = offline;
+		}
+		p2p_signal_offline(offline);
 		p2p_signal_update(read, read_count, write, write_count);
 
 		for (index = 0; index < MAXIMUM_STREAMS; index++)
@@ -4615,10 +4630,13 @@ static void *p2p_thread(void *unused)
 		expire_proxies();
 		update_hosting();
 		update_host_port();
-		stun_update();
-		public_update();
+		if (!offline)
+		{
+			stun_update();
+			public_update();
+		}
 		/* the server browser (p2p_lobby.c): signalling while browsing too */
-		if (p2p_lobby_browsing())
+		if (p2p_lobby_browsing() && !offline)
 			p2p_signal_start();
 		{
 			int count, maximum;
@@ -4636,8 +4654,11 @@ static void *p2p_thread(void *unused)
 			}
 		}
 		update_joining();
-		update_probes();
-		update_upnp();
+		if (!offline)
+		{
+			update_probes();
+			update_upnp();
+		}
 		/* (a public game's invite is in everyone's server browser already:
 		its join secret on Discord; a password game's never) */
 		{

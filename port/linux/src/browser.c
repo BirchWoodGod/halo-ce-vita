@@ -38,6 +38,7 @@ with it under the lock.
 #include "port_config.h"
 #include "browser_http.h"
 #include "http_url_rules.h"
+#include "network_gate.h"
 #include "p2p.h"
 #include "p2p_internal.h"
 #include "browser.h"
@@ -59,6 +60,7 @@ with it under the lock.
 /* (every build with the game list: the list's games are read by this copy's
 title with or without Delta Peer's identity) */
 #include "titles.h"
+#include "network_service.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/delta_presence.h"
@@ -507,15 +509,29 @@ static void form_add(char *form, int size, const char *name, const char *value)
 	form[used] = 0;
 }
 
+/* the site a service asks (network_service.h): network.browser_url while
+Delta serves this copy's title, "" where the chosen provider doesn't serve
+it (nothing is asked) */
+static const char *service_site(int service)
+{
+	return NETWORK_SERVICE_SITE(service);
+}
+
+/* a request's URL, at the site its service asks (its path says which); ""
+where none is asked */
 static void server_url(const char *path, char *url, int size)
 {
-	const char *base = config_string("network.browser_url");
-	size_t length = strlen(base);
+	const char *base = service_site(network_service_of_path(path));
 
-	/* (with or without the final slash) */
-	while (length && base[length - 1] == '/')
-		length--;
-	snprintf(url, (size_t)size, "%.*s%s", (int)length, base, path);
+	/* (a service the chosen provider doesn't serve: no URL. With no site at
+	all, as before: the path alone, which no request takes) */
+	if (!base[0] && config_string("network.browser_url")[0])
+	{
+		if (size > 0)
+			url[0] = 0;
+		return;
+	}
+	network_service_join(url, size, base, path);
 }
 
 /* ---------- the player's identity
@@ -2300,16 +2316,6 @@ setting changed (/v1/game/privacy). The site works out the player ID and
 keeps no key. The answer is kept in memory only; debug.txt says whether it
 loaded, never what it holds. */
 
-/* a request with the player key and fields (JSON members, or ""): its HTTP
-status (0: no answer); *no_key when the key can't go (no HTTPS game list,
-no player key) */
-static int game_request(const char *path, const char *fields, char *response, int size, char *error,
-	int error_size, int *no_key)
-{
-	/* (or this device's token in its place: site_request) */
-	return site_request(path, fields, response, size, error, error_size, no_key);
-}
-
 /* (under the lock) this copy is linked to no profile now: known, and the
 link kept in the save root forgotten */
 static void profile_unlinked(void)
@@ -2381,7 +2387,7 @@ static void update_game_profile(void)
 
 	if (unlink)
 	{
-		status = game_request("/v1/game/unlink", "", response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/unlink", "", response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2423,7 +2429,7 @@ static void update_game_profile(void)
 	if (revoke[0])
 	{
 		snprintf(fields, sizeof(fields), "\"device_id\": \"%s\"", revoke);
-		status = game_request("/v1/identity/device/revoke", fields, response, sizeof(response), error, sizeof(error),
+		status = site_request("/v1/identity/device/revoke", fields, response, sizeof(response), error, sizeof(error),
 			&no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (status == 200)
@@ -2446,7 +2452,7 @@ static void update_game_profile(void)
 #endif
 	if (privacy_count)
 	{
-		status = game_request("/v1/game/privacy", fields, response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/privacy", fields, response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2474,7 +2480,7 @@ static void update_game_profile(void)
 		}
 		else
 		{
-			status = game_request("/v1/game/friends", friends_fields, response, sizeof(response), error, sizeof(error),
+			status = site_request("/v1/game/friends", friends_fields, response, sizeof(response), error, sizeof(error),
 				&no_key);
 		}
 		pthread_mutex_lock(&browser_lock);
@@ -2523,7 +2529,7 @@ static void update_game_profile(void)
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"handle\": \"%s\"", clan_action, clan_handle);
 		else
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"clan\": %d", clan_action, clan_id);
-		status = game_request("/v1/game/clan", fields, response, sizeof(response), error, sizeof(error), &no_key);
+		status = site_request("/v1/game/clan", fields, response, sizeof(response), error, sizeof(error), &no_key);
 		pthread_mutex_lock(&browser_lock);
 		if (no_key)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NO_KEY_MESSAGE);
@@ -2561,7 +2567,7 @@ static void update_game_profile(void)
 	if (!wanted)
 		return;
 
-	status = game_request("/v1/game/profile", "", response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/game/profile", "", response, sizeof(response), error, sizeof(error), &no_key);
 	ok = status == 200 && delta_profile_parse(response, &read);
 #ifdef HALO_DELTA_IDENTITY
 	/* (signed out: as linked to none, until it signs in again) */
@@ -3757,7 +3763,7 @@ static void update_list(void)
 		elapsed(browser.list_time, browser.list_failed ? RETRY_INTERVAL : LIST_INTERVAL);
 	browser.list_wanted = 0;
 	pthread_mutex_unlock(&browser_lock);
-	if (!wanted || !config_string("network.browser_url")[0])
+	if (!wanted || !service_site(NETWORK_SERVICE_LIST)[0])
 		return;
 
 	/* (no room: tried again after the failure's wait, not at once with
@@ -3954,7 +3960,7 @@ static void update_appearance(void)
 	}
 	pthread_mutex_unlock(&browser_lock);
 	response[0] = 0;
-	status = game_request("/v1/game/appearance", fields, response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/game/appearance", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	if (no_key)
 		status = 0;
 	pthread_mutex_lock(&browser_lock);
@@ -4053,7 +4059,7 @@ static void update_presence(void)
 			fields[0] = 0;
 	}
 	response[0] = 0;
-	status = game_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
+	status = site_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	pthread_mutex_lock(&browser_lock);
 	answer = social_presence_answer(&browser.presence, no_key ? 0 : status, response, p2p_now());
 	logged = browser.presence_logged;
@@ -4207,7 +4213,7 @@ static void social_action(int action, const char *handle, char *response, struct
 		return;
 	}
 	response[0] = 0;
-	status = game_request(path, fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request(path, fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	if (status == 200 && social_friends_action(action))
 		parsed = delta_profile_parse_social(response, read);
 	pthread_mutex_lock(&browser_lock);
@@ -4389,7 +4395,7 @@ static void update_social(void)
 	if (social_state_fields(fields, sizeof(fields), cursor, SOCIAL_MAXIMUM_FRIENDS) < 0)
 		social_state_fields(fields, sizeof(fields), "", SOCIAL_MAXIMUM_FRIENDS);
 	response[0] = 0;
-	status = game_request("/v1/social/state", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/social/state", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 ? delta_profile_parse_social(response, read) : 0;
 	pthread_mutex_lock(&browser_lock);
 	browser.social_http = no_key ? -1 : status;
@@ -4506,7 +4512,7 @@ static void update_party(void)
 		return;
 	}
 	response[0] = 0;
-	status = game_request("/v1/party", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/party", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 && delta_profile_parse_party(response, read);
 	text[0] = 0;
 	if (status != 200)
@@ -4732,7 +4738,7 @@ static void update_match(void)
 		platform_log("Matchmaking: %s not sent: the game can't send that", wanted ? action : "poll");
 		return;
 	}
-	status = game_request("/v1/match", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	status = site_request("/v1/match", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 && delta_profile_parse_match(response, &read);
 	reason[0] = 0;
 	if (status != 200)
@@ -5105,50 +5111,82 @@ static void *browser_thread(void *unused)
 
 		if (config_string("network.browser_url")[0])
 		{
+			/* (each service while the chosen provider serves it: with Delta,
+			every one, network_service.h) */
+			int identity = NETWORK_SERVICE_SERVED(NETWORK_SERVICE_IDENTITY);
+			int stats = allowed && NETWORK_SERVICE_SERVED(NETWORK_SERVICE_STATS);
+			int list = allowed && NETWORK_SERVICE_SERVED(NETWORK_SERVICE_LIST);
+
 #ifdef HALO_DELTA_IDENTITY
-			if (allowed)
+			if (allowed && identity)
 				update_identity();
 #endif
 #ifdef HALO_DELTA_PEER_IDENTITY
-			if (allowed)
+			if (allowed && identity)
 				update_revoked();
 #endif
-			if (allowed)
-			{
+			if (list)
 				update_hosting();
+			if (stats)
+			{
 				send_report();
 				send_client_report();
 				send_claims();
 			}
-			open_profile();
-			update_connect();
-			if (allowed)
+			/* (what the player asked for there and then: sent with internet
+			play off too, network_gate.h) */
+			if (identity)
+			{
+				network_player_asks_begin();
+				open_profile();
+				update_connect();
+				network_player_asks_end();
+			}
+			if (allowed && identity)
 			{
 				check_profile();
 				update_game_profile();
 			}
 #ifdef HALO_DELTA_IDENTITY
-			update_approve();
+			if (identity)
+			{
+				network_player_asks_begin();
+				update_approve();
+				network_player_asks_end();
+			}
 #endif
 #ifndef HALO_CONSOLE_NO_GUIDE
 			if (allowed)
 			{
-				update_presence();
-				update_social();
-				update_appearance();
-				update_party();
-				update_match();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_PRESENCE))
+					update_presence();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_SOCIAL))
+					update_social();
+				if (identity)
+					update_appearance();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_SOCIAL))
+					update_party();
+				if (NETWORK_SERVICE_SERVED(NETWORK_SERVICE_MATCHMAKING))
+					update_match();
 			}
 #endif
 			if (allowed)
 			{
-				update_cards();
+				if (identity)
+					update_cards();
 				update_names();
+			}
+			if (list)
+			{
 				update_list();
 				update_anchors();
 			}
+			network_player_asks_begin();
 			update_clip_upload();
-			/* (Delta's game files: the message of the day, tips) */
+			network_player_asks_end();
+			/* (Delta's game files: the message of the day, tips; with
+			internet play off, or a provider that serves none, the cached
+			ones: game_files_io.c) */
 			delta_adapter_game_files_poll();
 		}
 		Sleep(THREAD_INTERVAL);
@@ -5350,7 +5388,7 @@ int browser_client_report(int teams, int red_score, int blue_score, int duration
 	char *body, *report;
 	size_t size;
 
-	if (!config_string("network.browser_url")[0] || !config_boolean("network.report_joined_games") ||
+	if (!service_site(NETWORK_SERVICE_STATS)[0] || !config_boolean("network.report_joined_games") ||
 		!p2p_joined_invite(invite, sizeof(invite)))
 	{
 		return 0;
@@ -5384,7 +5422,7 @@ void browser_claim_game(const unsigned short (*names)[BROWSER_PLAYER_NAME_LENGTH
 
 	/* (a game it joined only with network.report_joined_games: a claim
 	tells the site this copy played in it, as a report of it would) */
-	if (count <= 0 || !config_string("network.browser_url")[0] ||
+	if (count <= 0 || !service_site(NETWORK_SERVICE_STATS)[0] ||
 		((!config_boolean("network.report_hosted_games") || !p2p_hosting_invite(invite, sizeof(invite))) &&
 			(!config_boolean("network.report_joined_games") || !p2p_joined_invite(invite, sizeof(invite)))))
 		return;
@@ -5424,7 +5462,7 @@ void browser_connect_start(const unsigned short *name)
 	browser.connect_qr_size = 0;
 	memset(browser.connect_token, 0, sizeof(browser.connect_token));
 	/* (the browser thread asks no server without one) */
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_IDENTITY)[0])
 	{
 		browser.connect_state = BROWSER_CONNECT_FAILED;
 		snprintf(browser.connect_message, sizeof(browser.connect_message), "No game list.");
@@ -6168,7 +6206,7 @@ int browser_host_listing(int *status)
 	int reported, listed, tried, answer;
 
 	*status = 0;
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_LIST)[0])
 		return BROWSER_HOST_NO_LIST;
 	if (!config_boolean("network.list_hosted_games"))
 		return BROWSER_HOST_OFF;
@@ -6220,6 +6258,9 @@ int browser_list_status(void)
 
 	if (!config_string("network.browser_url")[0])
 		return BROWSER_LIST_NONE;
+	/* (the chosen provider has no list for this title) */
+	if (!service_site(NETWORK_SERVICE_LIST)[0])
+		return BROWSER_LIST_UNAVAILABLE;
 	/* (internet play off: no list is asked for) */
 	if (!site_allowed())
 		return BROWSER_LIST_OFF;
@@ -6557,7 +6598,7 @@ void browser_profile_load(int force)
 {
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
-	if (!config_string("network.browser_url")[0])
+	if (!service_site(NETWORK_SERVICE_IDENTITY)[0])
 		browser.game_profile_state = BROWSER_PROFILE_NO_LIST;
 	else if (force || !browser.game_profile_has || browser.game_profile_state == BROWSER_PROFILE_NO_LIST ||
 		elapsed(browser.game_profile_time, GAME_PROFILE_STALE))
@@ -6788,7 +6829,7 @@ int browser_player_card(const char *player_id, struct delta_profile_card *card)
 	struct player_card *slot = NULL;
 	int index, known = 0;
 
-	if (strlen(player_id) != DELTA_PROFILE_ID_LENGTH || !config_string("network.browser_url")[0])
+	if (strlen(player_id) != DELTA_PROFILE_ID_LENGTH || !service_site(NETWORK_SERVICE_IDENTITY)[0])
 		return 0;
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
