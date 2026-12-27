@@ -108,6 +108,7 @@ void developer_flames_render(void);
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
+void rasterizer_set_frustum_z(real z_near, real z_far); /* port: rasterizer_xbox.c (Halo 3 mode's sky near plane) */
 #include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* ---------- constants */
@@ -873,7 +874,12 @@ static void render_window(
 		else
 #endif
 		{
+			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near) */
+			if (halo3_mode_sky_z_near() > 0.0f)
+				rasterizer_set_frustum_z(halo3_mode_sky_z_near(), render.camera.z_far);
 			render_sky();
+			if (halo3_mode_sky_z_near() > 0.0f)
+				rasterizer_set_frustum_z(0.0f, 0.0f);
 			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
 			if (halo3_mode_sky_depth())
 				rasterizer_sky_depth_clear();
