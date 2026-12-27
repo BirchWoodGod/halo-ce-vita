@@ -16,7 +16,7 @@
     {
       "name": "SDL3",
       "use": "The game's window, input, sound and files (beside the game on Linux and Windows, inside the app on macOS and Android).",
-      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux)",
+      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux, with our changes in tools/sdl-patches)",
       "copyright": [
         "Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>"
       ],
