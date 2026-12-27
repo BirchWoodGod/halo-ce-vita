@@ -107,7 +107,7 @@ def h3_modules(folder, level):
     pack = (folder / f"{level}.h3pixels").read_bytes()
     f = struct.unpack_from("<8I", pack, len(pack) - 32)
     _, eb, ecount, eat, mb, mcount, mat, _ = f
-    plain, made = [], []
+    plain, made, memo_keys = [], [], []
     for n in range(ecount):
         o = eat + n * eb
         off, size = struct.unpack_from("<II", pack, o)
@@ -116,6 +116,7 @@ def h3_modules(folder, level):
         o = mat + n * mb
         off, size = struct.unpack_from("<II", pack, o + 80)
         made.append(pack[o:o + mb] + pack[off:off + size])
+        memo_keys.append(pack[o:o + 16])
     parts["pack: plain bitmaps"] = plain
     parts["pack: made maps and pieces"] = made
     bind = folder / f"{level}.h3bind"
@@ -129,6 +130,8 @@ def h3_modules(folder, level):
         keys["image other"] = keys["tags"]
         keys["bind"] = keys["tags"]
         keys["pack: plain bitmaps"] = keys["bitmaps"]
+    # (the pack's made maps and pieces: each its own key, a hash of its maker, sources and settings)
+    keys["pack: made maps and pieces"] = h(b"".join(sorted(memo_keys)))
     return out, keys
 
 
