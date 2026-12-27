@@ -880,6 +880,26 @@ static int preset_choose(const char *key, const char *word)
 	return strcmp(key, "display.lighting") ? config_preset_choose(word) : config_lighting_choose(word);
 }
 
+/* whether PRESET or LIGHTING sets the setting (one that follows them takes
+their value, not its default) */
+static int preset_sets(const char *key)
+{
+	const char *name;
+	int index;
+
+	for (index = 0; index < MAXIMUM_VALUES && (name = config_preset_setting(index)) != NULL; index++)
+	{
+		if (!strcmp(name, key))
+			return 1;
+	}
+	for (index = 0; index < MAXIMUM_VALUES && (name = config_lighting_knob(index)) != NULL; index++)
+	{
+		if (!strcmp(name, key))
+			return 1;
+	}
+	return 0;
+}
+
 /* a step from the preset shown: from CUSTOM, the preset it was made from
 again (its settings back to following it), else the next */
 static void preset_step(const struct settings_row *row, int step)
@@ -1371,9 +1391,12 @@ int settings_row_accept(const struct settings_row *row, int index, int defaulted
 	/* (the default: back to following it, the way config.toml has it with
 	nothing chosen; a preset's level picked by hand is written, and HDR's
 	OFF and V-SYNC's ON as the setup screen's step writes them, the other
-	setting of the two kept) */
+	setting of the two kept. A setting PRESET or LIGHTING sets is written
+	too: following it would follow the preset's value, not the default, and
+	the next start had the preset's back) */
 	if (index == settings_row_choice_default(row) && (defaulted ||
-		(!settings_row_preset(row) && row->kind != _kind_hdr && row->kind != _kind_vsync)))
+		(!settings_row_preset(row) && row->kind != _kind_hdr && row->kind != _kind_vsync &&
+		!preset_sets(row->key))))
 	{
 		settings_row_reset(row);
 		return 2;

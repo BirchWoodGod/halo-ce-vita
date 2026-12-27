@@ -2433,6 +2433,25 @@ def test_rows_preset_accept(program, directory, kind):
 	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
 		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
 		f"accept/enhanced next start: {output}")
+	# (XBOX's file, a setting it sets put back at its default by hand: the
+	# default written, not reset to XBOX's value, and PRESET then CUSTOM)
+	case = case_with("xbox_hand", {"display.preset": '"xbox"'})
+	_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+	shadows = row_values(hand).get("display.shadow_resolution")
+	if shadows and row_values(hand)["display.preset"][0] == "XBOX" and shadows[1] != shadows[2]:
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:0")
+		check("display.shadow_resolution.accept=1" in hand and
+			file_values(case, "display.shadow_resolution")["display.shadow_resolution"] is not None,
+			f"accept/xbox by hand: {hand} {case.text()}")
+		# (and so at the next start)
+		_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+		check(row_values(hand)["display.shadow_resolution"][1] == shadows[2] and
+			row_values(hand)["display.preset"][0] == "CUSTOM", f"accept/xbox by hand, next start: {hand}")
+		# (and DEFAULTS' (defaulted): back to following XBOX)
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:1", "value",
+			"display.preset", "display.shadow_resolution")
+		check("display.shadow_resolution.accept=2" in hand and
+			row_values(hand)["display.preset"][0] == "XBOX", f"accept/xbox defaulted: {hand}")
 	# (CUSTOM: nothing written)
 	case = case_with("custom", None)
 	before = case.text()
