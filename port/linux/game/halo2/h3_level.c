@@ -2204,6 +2204,10 @@ static float bitmap_tint_wanted[3];
 static boolean shader_asked_by_prop;
 /* (and of those, a main menu lobby's character's: prop_pose) */
 static boolean shader_asked_by_character;
+/* (sky_add: the sky dome's material asked again for its self-illumination alone - the stars added over the dome -
+shader_index's variant SHADER_DOME_ILLUM) */
+static boolean shader_asked_for_dome_illum;
+enum { SHADER_DOME_ILLUM = 0x100 };
 static float character_armor_gain = 1.0f;
 static short character_light_set;
 static float character_colours[2][3];
@@ -5174,6 +5178,24 @@ H3_ALIGN static int template_option(struct build *build, long template_tag, int 
 
 H3_ALIGN static boolean bitmap_is_real(struct build *build, long tag);
 
+/* (Halo 3) a level's sky layer whose albedo gives nothing - its albedo colour black, whatever its maps - so its look is
+its self-illumination alone (shader_index). Not a dome (its stars are added over it: sky_dome_illum), not the main
+menu's sky (fitted to captures) */
+H3_ALIGN static boolean sky_albedo_black(struct build *build, long tag, long template_tag)
+{
+	struct h3_cache_tag t;
+	long count;
+	unsigned long postprocess;
+	float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int option = template_option(build, template_tag, 0);
+
+	return !h3_odst && !build->menu_level && (option == 0 || option == 2) && h3_cache_tag_get(build->cache, tag, &t) &&
+		!sky_dome_name(tag_short_name(h3_cache_tag_name(build->cache, tag))) &&
+		h3_cache_block(build->cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
+		shader_constant(build, postprocess, template_tag, "albedo_color", albedo) && albedo[0] <= 0.0f && albedo[1] <= 0.0f &&
+		albedo[2] <= 0.0f;
+}
+
 /* the light an opaque material's environment map gives back, as a
 share of the light that falls on it: this engine draws no environment map
 on its environment shader, so a reflective material - Epitaph's Forerunner
@@ -6112,7 +6134,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	/* (a main menu lobby character's material is made for its lobby: the campaign lobby's Chief
 	and the custom games lobby's Spartan share their materials' tags, and the first asked - the
 	Chief's - was drawn on both: one's colours and light on the other) */
-	short variant = (short)(build->menu_level && shader_asked_by_character ? character_light_set : 0);
+	short variant = (short)(shader_asked_for_dome_illum ? SHADER_DOME_ILLUM : build->menu_level && shader_asked_by_character ? character_light_set : 0);
 
 	for (i = 0; i < build->shader_count; i++)
 	{
@@ -6193,6 +6215,9 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 		blend_mode = (long)h3_cache_read32(cache, postprocess + 0x68);
+		/* (the dome's stars are added over it: sky_dome_illum) */
+		if (variant == SHADER_DOME_ILLUM)
+			blend_mode = 1;
 		if (t.group_tag == 'rmtr' && !getenv("HALO_H3_NO_TERRAIN"))
 		{
 			/* terrain: its materials (up to four, a blend map's channels each)
@@ -7058,11 +7083,17 @@ flash_done:
 	base map, so none was drawn. Drawn now as that product, by the render
 	method's blend mode, through the sky's atmosphere at the sky's exposure
 	(sky_haze_write). HALO_ODST_SKY_ILLUM=0: as before */
-	if (h3_odst && t.group_tag == 'rmsh' && strstr(h3_cache_tag_name(cache, tag), "\\sky\\") &&
+	/* (Halo 3) the same for a sky layer whose albedo is black - Isolation's galaxy, an added layer of albedo colour 0
+	over a grey stand-in base: its look is its self-illumination's galaxy and star clusters, and drawn by its base
+	it was a flat grey sheet added over the dark sky - and for the stars of a dome (sky_dome_illum: the dome's
+	material asked again, added over the dome - Snowbound's, black albedo and a star map's self-illumination).
+	HALO_H3_SKY_ILLUM=0: as before */
+	if (t.group_tag == 'rmsh' && strstr(h3_cache_tag_name(cache, tag), "\\sky\\") &&
+		(h3_odst || variant == SHADER_DOME_ILLUM || sky_albedo_black(build, tag, template_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
 		(template_option(build, template_tag, 6) == 5 || template_option(build, template_tag, 6) == 1) &&
-		(template_option(build, template_tag, 4) == 4 || base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
-		env_float("HALO_ODST_SKY_ILLUM", 1.0f) != 0.0f)
+		(!h3_odst || template_option(build, template_tag, 4) == 4 || base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		(h3_odst ? env_float("HALO_ODST_SKY_ILLUM", 1.0f) : env_float("HALO_H3_SKY_ILLUM", 1.0f)) != 0.0f)
 	{
 		float illum_scale[2] = { 1.0f, 1.0f }, illum_detail_scale[2] = { 1.0f, 1.0f }, colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -7847,7 +7878,7 @@ flash_done:
 		s->bitmap = bitmap_generated(build, "h3\\bitmaps\\flat colour", 2);
 		s->rendered = s->bitmap != NONE;
 	}
-	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && (base_tag == NONE || (blend_mode == 0 && !build->menu_level && !h3_odst &&
+	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && variant != SHADER_DOME_ILLUM && (base_tag == NONE || (blend_mode == 0 && !build->menu_level && !h3_odst &&
 		!shader_asked_by_prop && template_option(build, template_tag, 0) == 0 && bitmap_is_real(build, base_tag) &&
 		env_float("HALO_H3_SKY_DOME_MAP", 1.0f) != 0.0f)))
 	{
@@ -20321,6 +20352,7 @@ static int prop_marker_node;
 static float prop_marker_own[7];
 
 H3_ALIGN static long sky_model(struct build *build);
+H3_ALIGN static short sky_dome_illum(struct build *build, short dome);
 
 /* a marker of the level's sky model by its name (its string id): its place and turn (i j k w) in the
 sky's own space - the sky stands at the world's origin, its one node still. The main menu's far
@@ -22378,6 +22410,15 @@ H3_ALIGN static boolean level_read(struct build *build)
 
 				if (sh)
 					sh->on_sky = TRUE;
+				/* (the dome's stars, made with the sky's other maps: sky_dome_illum) */
+				if (sh && sh->dome && sh->rendered)
+				{
+					short illum = sky_dome_illum(build, index);
+
+					if (illum != NONE)
+						build->shaders[illum].on_sky = TRUE;
+					sh = &build->shaders[index];
+				}
 				/* (an opaque sky material's map, the sky's own: hazed by the
 				atmosphere once its geometry and the exposure are known -
 				Valhalla's far mountains, Last Resort's far islands, Guardian's
@@ -23804,14 +23845,68 @@ H3_ALIGN static void sky_card_lights_add(struct build *build, struct section con
 	}
 }
 
+/* the stars of a sky dome: Halo 3's dome is its albedo lit by its vertices' colours plus its self-illumination -
+Snowbound's a black albedo and a star map (illum_detail: the map x its detail, sliding, x 4.59), Isolation's a
+cloud pattern's. This engine draws the dome as one made map by direction (sky_dome_draw), which holds no
+self-illumination - the stars were left out, the sky overhead was the haze alone. The dome's material is asked
+again for its self-illumination alone (shader_index's SHADER_DOME_ILLUM), its triangles drawn a second time with
+it, added: their own texture coordinates, the self-illumination's maps at their own scales. NONE: the dome has no
+self-illumination (simple or illum_detail) or HALO_H3_SKY_ILLUM=0 */
+H3_ALIGN static short sky_dome_illum(struct build *build, short dome)
+{
+	struct h3_cache_tag t;
+	long count, template_tag;
+	unsigned long postprocess;
+	int illum;
+	short illum_shader;
+
+	if (dome == NONE || !build->shaders[dome].dome || h3_odst || build->menu_level || env_float("HALO_H3_SKY_ILLUM", 1.0f) == 0.0f ||
+		!h3_cache_tag_get(build->cache, build->shaders[dome].h3_tag, &t) ||
+		!h3_cache_block(build->cache, t.address + 0x28, 0x8C, &count, &postprocess) || count < 1)
+	{
+		return NONE;
+	}
+	template_tag = h3_cache_reference(build->cache, postprocess);
+	illum = template_option(build, template_tag, 6);
+	if (illum != 1 && illum != 5)
+		return NONE;
+	shader_asked_for_dome_illum = TRUE;
+	illum_shader = shader_for(build, build->shaders[dome].h3_tag);
+	shader_asked_for_dome_illum = FALSE;
+	if (illum_shader != NONE)
+	{
+		build->shaders[illum_shader].sky_layer = build->shaders[dome].sky_layer;
+		platform_log("h3 level: the sky dome's self-illumination added over it (%s)", build->shaders[illum_shader].path);
+	}
+	return illum_shader;
+}
+
+/* (sky_add) a section of the sky's model kept to its dome's parts, drawn with the dome's stars (material illum);
+FALSE: it has none */
+H3_ALIGN static boolean sky_dome_illum_parts(struct section *s, short dome, short illum)
+{
+	long p, kept = 0;
+
+	for (p = 0; p < s->part_count; p++)
+	{
+		if (s->parts[p].material != dome)
+			continue;
+		s->parts[kept] = s->parts[p];
+		s->parts[kept].material = illum;
+		kept++;
+	}
+	s->part_count = kept;
+	return kept > 0;
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
 	long sky_tag = sky_model(build);
 	struct h3_cache_tag t;
-	long material_count, i;
+	long material_count, i, step;
 	unsigned long materials;
-	short *shaders, *saved_shaders;
+	short *shaders, *saved_shaders, dome_material = NONE, illum_material = NONE;
 	long saved_count;
 	float matrix[13];
 	/* (tests: HALO_H3_SKY_MODEL_SCALE - the made sky model's size) */
@@ -23856,6 +23951,17 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			platform_log("h3 sky: material %ld %s: group %08lx blend %x bitmap %d", i, build->shaders[shaders[i]].path,
 				(unsigned long)build->shaders[shaders[i]].group, (unsigned)build->shaders[shaders[i]].blend, (int)build->shaders[shaders[i]].bitmap);
 	}
+	/* (the dome's stars: one more material, after the sky model's own - sky_dome_illum) */
+	for (i = 0; i < material_count && dome_material == NONE; i++)
+	{
+		short illum = shaders[i] != NONE && build->shaders[shaders[i]].dome ? sky_dome_illum(build, shaders[i]) : NONE;
+
+		if (illum == NONE)
+			continue;
+		dome_material = (short)i;
+		illum_material = (short)material_count;
+		shaders[material_count++] = illum;
+	}
 	memset(matrix, 0, sizeof(matrix));
 	matrix[0] = matrix[4] = matrix[8] = 1.0f;
 	matrix[9] = 0.5f * (bounds[0] + bounds[1]);
@@ -23871,18 +23977,26 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	saved_count = build->material_count;
 	build->material_shader = shaders;
 	build->material_count = material_count;
-	for (i = 0; i < build->sky_geometry.mesh_count; i++)
+	/* (each mesh, then again its dome's parts alone with the dome's stars: sky_dome_illum) */
+	for (step = 0; step < 2 * build->sky_geometry.mesh_count; step++)
 	{
 		struct section s;
+		boolean stars = (step & 1) != 0;
 
-		if (!section_read(build, &build->sky_geometry, i, &s))
+		i = step >> 1;
+		if ((stars && illum_material == NONE) || !section_read(build, &build->sky_geometry, i, &s))
 			continue;
+		if (stars && !sky_dome_illum_parts(&s, dome_material, illum_material))
+		{
+			section_free(&s);
+			continue;
+		}
 		/* (how much of the sky model Halo 3's sky atmosphere
 		lets through, its vertices' mean - atmosphere_sky_hidden) */
 		{
 			long v;
 
-			for (v = 0; v < s.vertex_count && build->atmosphere_sky.on; v++)
+			for (v = 0; v < s.vertex_count && build->atmosphere_sky.on && !stars; v++)
 			{
 				float extinction[3], inscatter[3];
 
