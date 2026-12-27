@@ -12,7 +12,11 @@ h3_menu_social.inc, h3_menu_basic.c's FRIENDS) on Delta's friends service.
   them; the actions reach the service as the existing acts;
 - the canned friends state outside release builds is read by the game's
   own parser and changed by the actions as the site would;
-- the 360's Y and the basic front end's FRIENDS row open it.
+- the 360's Y and the basic front end's FRIENDS row open it;
+- the clan: the friends list's first row, its roster (this player first,
+  then the recruits waiting) or the clans that recruited the player, and
+  each card's clan actions as the player's rank allows; Recruit to Clan on
+  a friend's card; the acts reach the clans service by its own words.
 
 Needs a C compiler; no game assets.
 """
@@ -51,6 +55,16 @@ STATE = r"""{"you": {"handle": "church", "display": "Church"},
  "recent": [{"handle": "lopez", "display": "Lopez", "time": 1766800000, "map": "guardian", "friend": false,
    "requested": false}],
  "cursor": "test-1"}
+"""
+
+CLAN = r"""{"clan": {"id": 4, "name": "Blood Gulch Blues", "tag": "BGB", "motto": "Defend the base.",
+  "rank": "leader", "count": 4, "hidden": 0, "more": 0,
+  "members": [
+   {"handle": "tucker", "display": "Tucker", "rank": "officer", "you": false, "online": true, "playing": true},
+   {"handle": "church", "display": "Church", "rank": "leader", "you": true, "online": true, "playing": false},
+   {"handle": "caboose", "display": "Caboose", "rank": "member", "you": false, "online": true, "playing": false},
+   {"handle": "grif", "display": "Grif", "rank": "member", "you": false, "online": false, "playing": false}]},
+ "clan_invites": [], "clan_invited": [{"handle": "sister"}]}
 """
 
 PROGRAM = r"""
@@ -124,12 +138,98 @@ static int act(char const *handle, short action)
 	return row && h3_social_card_open(row) && h3_social_act(action);
 }
 
+static struct h3_social_row clan_rows[H3_SOCIAL_ROWS];
+static int clan_count;
+
+static struct h3_social_row const *clan_row_of(char const *handle)
+{
+	int k;
+
+	clan_count = h3_social_clan_rows(clan_rows, H3_SOCIAL_ROWS);
+	for (k = 0; k < clan_count; k++)
+		if (!strcmp(clan_rows[k].handle, handle))
+			return &clan_rows[k];
+	return NULL;
+}
+
+static void clan_card(char const *handle, char *text, int size)
+{
+	short actions[H3_SOCIAL_ACTIONS];
+	struct h3_social_row const *row = clan_row_of(handle);
+	int n, k;
+
+	text[0] = 0;
+	if (!row || !h3_social_card_open(row))
+		return;
+	n = h3_social_actions(actions, H3_SOCIAL_ACTIONS);
+	for (k = 0; k < n; k++)
+		snprintf(text + strlen(text), (size_t)(size - (int)strlen(text)), "%s%s", k ? "," : "", h3_social_action_name(actions[k]));
+}
+
+static int clan_act(char const *handle, short action)
+{
+	struct h3_social_row const *row = clan_row_of(handle);
+
+	return row && h3_social_card_open(row) && h3_social_act(action);
+}
+
+static int clans(void)
+{
+	char text[512], title[64], line[200];
+
+	h3_social_screen(1);
+	count = h3_social_rows(rows, H3_SOCIAL_ROWS);
+	CHECK(count == 8 && (rows[0].flags & H3_SOCIAL_CLAN_ROW) && !strcmp(rows[0].column, "[BGB]"), "the clan first on FRIENDS");
+	CHECK(!h3_social_card_open(&rows[0]), "the clan's row opens its screen, not a card");
+	clan_count = h3_social_clan_rows(clan_rows, H3_SOCIAL_ROWS);
+	h3_social_clan_title(title, (int)sizeof(title));
+	CHECK(!strcmp(title, "[BGB] Blood Gulch Blues"), title);
+	CHECK(clan_count == 5 && !strcmp(clan_rows[0].handle, "church") && (clan_rows[0].flags & H3_SOCIAL_YOU) &&
+		!strcmp(clan_rows[0].column, "Leader"), "this player's own row first");
+	CHECK(!strcmp(clan_rows[1].handle, "tucker") && !strcmp(clan_rows[1].column, "Officer"), "then the roster");
+	CHECK(!strcmp(clan_rows[4].handle, "sister") && !strcmp(clan_rows[4].column, "Recruit Sent"), "then the recruits");
+	h3_social_clan_line(NULL, line, (int)sizeof(line));
+	CHECK(strstr(line, "You: Leader. 4 members.") != NULL, line);
+
+	clan_card("church", text, (int)sizeof(text));
+	CHECK(!strcmp(text, "Leave Clan,Service Record,File Share"), text);
+	clan_card("tucker", text, (int)sizeof(text));
+	CHECK(!strcmp(text, "Demote to Member,Make Leader,Kick From Clan,Service Record,File Share"), text);
+	clan_card("caboose", text, (int)sizeof(text));
+	CHECK(!strcmp(text, "Promote to Officer,Make Leader,Kick From Clan,Send Friend Request,Service Record,File Share"), text);
+	clan_card("sister", text, (int)sizeof(text));
+	CHECK(!strcmp(text, "Take Back Recruit"), text);
+	card("sarge", text, (int)sizeof(text));
+	CHECK(strstr(text, "Recruit to Clan,Service Record") != NULL, "a friend outside the clan: recruit");
+	card("tucker", text, (int)sizeof(text));
+	CHECK(!strstr(text, "Recruit to Clan"), "a member: no recruit");
+
+	CHECK(clan_act("caboose", _h3_social_promote), "a promotion asked");
+	h3_social_update();
+	CHECK(h3_social_done() && !strcmp(clan_row_of("caboose")->column, "Officer"), "Caboose an officer");
+	CHECK(act("sarge", _h3_social_recruit), "a recruit asked");
+	h3_social_update();
+	CHECK(h3_social_said(title, (int)sizeof(title), line, (int)sizeof(line)) && !strcmp(title, "CLAN") &&
+		!strcmp(line, "Recruited. They get a message."), line);
+	CHECK(clan_row_of("sarge") && (clan_row_of("sarge")->flags & H3_SOCIAL_RECRUITED), "Sarge's recruit waiting");
+	CHECK(clan_act("church", _h3_social_leave), "leaving asked");
+	h3_social_update();
+	clan_count = h3_social_clan_rows(clan_rows, H3_SOCIAL_ROWS);
+	CHECK(clan_count == 1 && !strcmp(clan_rows[0].name, "NO CLAN") && !clan_rows[0].handle[0], "no clan now");
+	printf("%s\n", failures ? "FAILED" : "PASS");
+	return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
 	char text[512], title[32], line[200], name[32], status[96];
 
-	(void)argc;
 	setenv("HALO_TEST_H3_SOCIAL", argv[1], 1);
+	if (argc > 2)
+	{
+		setenv("HALO_TEST_H3_CLAN", argv[2], 1);
+		return clans();
+	}
 	h3_social_screen(1);
 	count = h3_social_rows(rows, H3_SOCIAL_ROWS);
 
@@ -214,7 +314,7 @@ int main(int argc, char **argv)
 }
 """
 
-SOURCES = [HALO2 / "h3_social.c", SERVICES / "delta_services.c", SERVICES / "delta_social.c",
+SOURCES = [HALO2 / "h3_social.c", SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_clans.c",
            SERVICES / "delta_presence.c", SERVICES / "delta_titles.c", SERVICES / "delta_identity.c",
            SERVICES / "delta_planned.c", SRC / "social.c", SRC / "discord_activity.c", SRC / "delta_profile.c"]
 
@@ -233,10 +333,15 @@ def test_h3_social(tmp_path):
     state = tmp_path / "state.json"
     state.write_text(STATE)
     binary = tmp_path / "h3_social_check"
-    subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-enum-compare",
+    subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-enum-compare", "-Wno-format-truncation",
                     "-Werror", "-DH3_SOCIAL_TEST", "-DHALO_GAME_BROWSER", f"-I{tmp_path}", f"-I{HALO2}", f"-I{SERVICES}", f"-I{SRC}", "-o", str(binary),
                     str(source)] + [str(path) for path in SOURCES], check=True)
     result = subprocess.run([str(binary), str(state)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.strip().endswith("PASS")
+    clan = tmp_path / "clan.json"
+    clan.write_text(CLAN)
+    result = subprocess.run([str(binary), str(state), str(clan)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
     assert result.stdout.strip().endswith("PASS")
 

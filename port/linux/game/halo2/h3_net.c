@@ -1232,6 +1232,10 @@ static struct network_game *lobby_game(void)
 	return network_game_client_get_game(client);
 }
 
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+boolean profile_names_player(long player_index, wchar_t *name, long size);
+#endif
+
 long h3_net_players(struct h3_net_player *players, long maximum)
 {
 	struct network_game *game = lobby_game();
@@ -1259,6 +1263,17 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		row->host = player->machine_index == 0;
 		row->machine = (short)player->machine_index;
 		row->controller = (short)player->controller_index;
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+		/* (a verified Delta profile's row: the name it shows by, with its clan's tag where its card shows one -
+		"[BGB] Tucker" -, as Halo 1's and Halo 2's lobbies name it: profile_names.c) */
+		if (!row->bot)
+		{
+			wchar_t shown[NUMBEROF(row->name)];
+
+			if (profile_names_player(slot, shown, NUMBEROF(shown)))
+				memcpy(row->name, shown, sizeof(row->name));
+		}
+#endif
 		count++;
 	}
 	return count;
