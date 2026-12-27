@@ -734,6 +734,236 @@ done:
 	return ok;
 }
 
+/* ---------- a patch put in place where it changes nothing's place (a fog's bytes in the tags)
+
+When the target is the base's size and every copy of the patch is from its own place, the patch writes its literal
+chunks into the file where they go and leaves the rest: a few hundred kilobytes written on the card, not the whole
+file again. First a journal (<file>.dundo: each place's old bytes) is written whole; then the chunks; then each is read
+back and checked against the target's chunk. A step that fails puts the old bytes back; a journal found at the next
+settle (a run cut off mid-way) is put back first, so the file is always the base or the target. */
+
+#define DELTA_UNDO_SUFFIX ".dundo"
+#define DELTA_UNDO_MAGIC 0x6F646433UL /* "3ddo" */
+
+struct delta_place
+{
+	unsigned long long at;
+	unsigned long length, packed;   /* (packed: its deflated size, 0 as it is) */
+	long patch_at;                  /* its bytes' place in the patch */
+	long chunk;                     /* the target's chunk it is */
+};
+
+/* the journal's places put back into the file: TRUE done (or no journal) */
+static int delta_undo(char const *file_path, char const *undo_path)
+{
+	unsigned char head[16], raw[12], *buffer = malloc(MADE_DELTA_CHUNK_MAXIMUM);
+	unsigned char const *q;
+	unsigned long count, n, length;
+	unsigned long long at;
+	FILE *undo = fopen(undo_path, "rb"), *file = NULL;
+	int ok;
+
+	if (!undo)
+	{
+		free(buffer);
+		return 1;
+	}
+	ok = buffer && fread(head, 1, sizeof(head), undo) == sizeof(head) && (q = head, pack_get(&q, 4) == DELTA_UNDO_MAGIC) &&
+		(file = fopen(file_path, "r+b")) != NULL;
+	count = ok ? (unsigned long)pack_get(&q, 4) : 0;
+	for (n = 0; ok && n < count; n++)
+	{
+		ok = fread(raw, 1, sizeof(raw), undo) == sizeof(raw);
+		q = raw;
+		at = pack_get(&q, 8);
+		length = (unsigned long)pack_get(&q, 4);
+		ok = ok && length <= MADE_DELTA_CHUNK_MAXIMUM && fread(buffer, 1, length, undo) == length &&
+			!fseek(file, (long)at, SEEK_SET) && fwrite(buffer, 1, length, file) == length;
+	}
+	if (file && fclose(file))
+		ok = 0;
+	fclose(undo);
+	free(buffer);
+	if (ok)
+		remove(undo_path);
+	return ok;
+}
+
+/* 1 put in place, 0 not (the file as it was), -1 not a patch that keeps every place (written beside instead) */
+static int delta_apply_in_place(char const *file_path, char const *patch_path, struct made_delta_file const *had,
+	struct made_delta_file const *target, char *why, unsigned long why_size)
+{
+	unsigned char head[DELTA_PATCH_HEAD], raw[PACK_FOOTER_BYTES], op[DELTA_PATCH_OP], undo_head[16], *p;
+	unsigned char *plain = malloc(MADE_DELTA_CHUNK_MAXIMUM), *packed = malloc(2 * MADE_DELTA_CHUNK_MAXIMUM);
+	unsigned char const *q;
+	unsigned long footer[PACK_FOOTER_WORDS], sum = 2166136261UL, n, count = 0, capacity = 0;
+	unsigned long long at = 0, chunk_at = 0, base_size, base_hash;
+	struct delta_place *places = NULL;
+	char undo_path[600];
+	FILE *patch = fopen(patch_path, "rb"), *undo = NULL, *file = NULL;
+	long chunk = 0, patch_size = -1;
+	int result = -1, written = 0;
+
+	why[0] = 0;
+	snprintf(undo_path, sizeof(undo_path), "%s%s", file_path, DELTA_UNDO_SUFFIX);
+	if (!plain || !packed || !patch || !had || had->size != target->size)
+		goto done;
+	if (fseek(patch, 0, SEEK_END) || (patch_size = ftell(patch)) < DELTA_PATCH_HEAD + PACK_FOOTER_BYTES ||
+		fseek(patch, -(long)PACK_FOOTER_BYTES, SEEK_END) || fread(raw, 1, sizeof(raw), patch) != sizeof(raw) ||
+		fseek(patch, 0, SEEK_SET) || fread(head, 1, sizeof(head), patch) != sizeof(head))
+		goto done;
+	pack_footer_get(raw, footer);
+	q = head;
+	if (pack_get(&q, 4) != DELTA_PATCH_MAGIC || pack_get(&q, 4) != DELTA_VERSION || footer[0] != DELTA_PATCH_MAGIC)
+		goto done;
+	base_size = pack_get(&q, 8);
+	base_hash = pack_get(&q, 8);
+	if (base_size != had->size || base_hash != had->hash || pack_get(&q, 8) != target->size || pack_get(&q, 8) != target->hash)
+		goto done;
+	sum = delta_sum32(sum, head, sizeof(head));
+	/* (every op read and summed; each copy from its own place, each literal one of the target's chunks) */
+	for (n = 0; n < footer[1]; n++)
+	{
+		unsigned long long offset;
+		unsigned long length;
+		int kind;
+
+		if (fread(op, 1, sizeof(op), patch) != sizeof(op))
+			goto done;
+		sum = delta_sum32(sum, op, sizeof(op));
+		q = op;
+		kind = (int)pack_get(&q, 1);
+		offset = pack_get(&q, 8);
+		length = (unsigned long)pack_get(&q, 4);
+		if (kind == _delta_op_copy)
+		{
+			if (offset != at)
+				goto done;
+		}
+		else if (kind == _delta_op_literal && length <= MADE_DELTA_CHUNK_MAXIMUM && offset <= 2UL * MADE_DELTA_CHUNK_MAXIMUM)
+		{
+			unsigned long stored = offset ? (unsigned long)offset : length;
+
+			while (chunk < target->chunk_count && chunk_at < at)
+				chunk_at += target->chunks[chunk++].length;
+			if (chunk >= target->chunk_count || chunk_at != at || target->chunks[chunk].length != length)
+				goto done;
+			if (count == capacity)
+			{
+				struct delta_place *grown;
+
+				capacity = capacity ? 2 * capacity : 64;
+				if (!(grown = realloc(places, capacity * sizeof(*grown))))
+					goto done;
+				places = grown;
+			}
+			places[count].at = at;
+			places[count].length = length;
+			places[count].packed = (unsigned long)offset;
+			places[count].patch_at = ftell(patch);
+			places[count].chunk = chunk;
+			count++;
+			if (fread(packed, 1, stored, patch) != stored)
+				goto done;
+			sum = delta_sum32(sum, packed, stored);
+		}
+		else
+			goto done;
+		at += length;
+	}
+	if (at != target->size || ftell(patch) != patch_size - (long)PACK_FOOTER_BYTES || sum != footer[2])
+	{
+		result = 0;
+		snprintf(why, why_size, "the patch is not whole (its sum)");
+		goto done;
+	}
+	/* (the journal: each place's old bytes) */
+	result = 0;
+	if (!(file = fopen(file_path, "rb")) || !(undo = fopen(undo_path, "wb")))
+	{
+		snprintf(why, why_size, "the file or its journal cannot be opened");
+		goto done;
+	}
+	p = undo_head;
+	pack_put(&p, DELTA_UNDO_MAGIC, 4);
+	pack_put(&p, count, 4);
+	pack_put(&p, 0, 8);
+	written = fwrite(undo_head, 1, sizeof(undo_head), undo) == sizeof(undo_head);
+	for (n = 0; written && n < count; n++)
+	{
+		unsigned char place[12];
+
+		p = place;
+		pack_put(&p, places[n].at, 8);
+		pack_put(&p, places[n].length, 4);
+		written = fwrite(place, 1, sizeof(place), undo) == sizeof(place) && !fseek(file, (long)places[n].at, SEEK_SET) &&
+			fread(plain, 1, places[n].length, file) == places[n].length && fwrite(plain, 1, places[n].length, undo) == places[n].length;
+	}
+	fclose(file);
+	file = NULL;
+	if (fclose(undo))
+		written = 0;
+	undo = NULL;
+	if (!written)
+	{
+		snprintf(why, why_size, "its journal could not be written (no room on the card?)");
+		remove(undo_path);
+		goto done;
+	}
+	/* (the chunks written where they go, then each read back and checked) */
+	written = (file = fopen(file_path, "r+b")) != NULL;
+	for (n = 0; written && n < count; n++)
+	{
+		unsigned long stored = places[n].packed ? places[n].packed : places[n].length;
+
+		written = !fseek(patch, places[n].patch_at, SEEK_SET) && fread(packed, 1, stored, patch) == stored;
+		if (written && places[n].packed)
+		{
+			uLongf got = places[n].length;
+
+			written = uncompress(plain, &got, packed, (uLong)stored) == Z_OK && got == places[n].length;
+		}
+		else if (written)
+			memcpy(plain, packed, stored);
+		written = written && !fseek(file, (long)places[n].at, SEEK_SET) && fwrite(plain, 1, places[n].length, file) == places[n].length;
+	}
+	if (file && fclose(file))
+		written = 0;
+	file = NULL;
+	/* (tests: MADE_DELTA_TEST_CUT=1 - the run cut off here, the chunks written, the journal and the patch left) */
+	if (written && getenv("MADE_DELTA_TEST_CUT") && atoi(getenv("MADE_DELTA_TEST_CUT")))
+		exit(3);
+	if (written && (file = fopen(file_path, "rb")) != NULL)
+	{
+		for (n = 0; written && n < count; n++)
+			written = !fseek(file, (long)places[n].at, SEEK_SET) && fread(plain, 1, places[n].length, file) == places[n].length &&
+				delta_hash_bytes(DELTA_FNV_BASIS, plain, places[n].length) == target->chunks[places[n].chunk].hash;
+		fclose(file);
+		file = NULL;
+	}
+	else
+		written = 0;
+	if (!written)
+	{
+		snprintf(why, why_size, "the patch's chunks could not be written where they go (%s)", delta_undo(file_path, undo_path) ?
+			"the file put back as it was" : "the file NOT put back: its journal kept");
+		goto done;
+	}
+	remove(undo_path);
+	result = 1;
+done:
+	if (file)
+		fclose(file);
+	if (undo)
+		fclose(undo);
+	if (patch)
+		fclose(patch);
+	free(places);
+	free(plain);
+	free(packed);
+	return result;
+}
+
 /* ---------- the card's side: what a send left, put in place */
 
 static int delta_exists(char const *path)
@@ -749,7 +979,7 @@ int made_delta_settle(char const *folder, char *why, unsigned long why_size)
 {
 	struct made_delta_index now, next, settled;
 	char path[600], other[600], what[MADE_DELTA_WHY];
-	long f, done = 0, failed = 0;
+	long f, done = 0, failed = 0, in_place_count = 0;
 	int ok = 1;
 
 	why[0] = 0;
@@ -772,15 +1002,32 @@ int made_delta_settle(char const *folder, char *why, unsigned long why_size)
 		struct made_delta_file const *target = &next.files[f], *had = made_delta_index_find(&now, target->name);
 		struct made_delta_file *keep = &settled.files[settled.file_count];
 		char file[600], patch[600], made[600];
-		int put = 0;
+		int put = 0, placed = 0, stuck = 0;
 
 		what[0] = 0;
 		snprintf(file, sizeof(file), "%s%s", folder, target->name);
 		snprintf(patch, sizeof(patch), "%s%s%s", folder, target->name, MADE_DELTA_PATCH_SUFFIX);
 		snprintf(made, sizeof(made), "%s%s%s", folder, target->name, MADE_DELTA_NEW_SUFFIX);
-		if (delta_exists(patch))
+		/* (a run cut off while a patch was put in place: the file put back first, the patch put in again) */
 		{
-			if (made_delta_apply(file, patch, made, target, what, sizeof(what)))
+			char undo[600];
+
+			snprintf(undo, sizeof(undo), "%s%s", file, DELTA_UNDO_SUFFIX);
+			if (!delta_undo(file, undo))
+			{
+				snprintf(what, sizeof(what), "a patch cut off mid-way could not be taken back (its journal kept)");
+				stuck = 1;
+			}
+		}
+		if (stuck)
+			;
+		else if (delta_exists(patch))
+		{
+			int in_place = delta_apply_in_place(file, patch, had, target, what, sizeof(what));
+
+			if (in_place > 0)
+				placed = 1;
+			else if (in_place < 0 && made_delta_apply(file, patch, made, target, what, sizeof(what)))
 				put = 1;
 			remove(patch);
 		}
@@ -808,7 +1055,7 @@ int made_delta_settle(char const *folder, char *why, unsigned long why_size)
 				had = NULL;
 			}
 		}
-		if (put || (!what[0] && had && had->size == target->size && had->hash == target->hash))
+		if (put || placed || (!what[0] && had && had->size == target->size && had->hash == target->hash))
 		{
 			/* (put in place, or already the target) */
 			*keep = *target;
@@ -818,7 +1065,8 @@ int made_delta_settle(char const *folder, char *why, unsigned long why_size)
 			else
 				keep->chunk_count = 0;
 			settled.file_count++;
-			done += put;
+			done += put || placed;
+			in_place_count += placed;
 		}
 		else
 		{
@@ -846,8 +1094,8 @@ int made_delta_settle(char const *folder, char *why, unsigned long why_size)
 		remove(other);
 	else if (ok)
 		ok = 0, snprintf(why, why_size, "the folder's index could not be written");
-	platform_log("made delta: %s: %ld of %ld files put in place from a send, %ld not%s%s", folder, done, next.file_count, failed,
-		ok ? "" : ": ", ok ? "" : why);
+	platform_log("made delta: %s: %ld of %ld files put in place from a send (%ld of them patched where they lie), %ld not%s%s", folder,
+		done, next.file_count, in_place_count, failed, ok ? "" : ": ", ok ? "" : why);
 	made_delta_index_free(&settled);
 	made_delta_index_free(&now);
 	made_delta_index_free(&next);

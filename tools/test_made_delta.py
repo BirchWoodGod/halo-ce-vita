@@ -4,7 +4,8 @@ made_delta.c is compiled into a small harness as a 64-bit and (where the compile
 program - the PC's and the Vita's builds of the same unit -, which must cut the same chunks and write the same index,
 and each apply the other's patches. A send to a folder standing in for the card (patches and the target index) is put
 in place by made_delta_settle; a damaged patch, a send cut short and a patch for another base leave the card's files as
-they were."""
+they were; a patch that keeps every byte's place is put in where the file lies, behind a journal that a cut-off run
+puts back first."""
 import random
 import shutil
 import subprocess
@@ -355,10 +356,39 @@ def test_refusals_leave_the_card(tmp_path):
     assert (card3 / "level.h3level").read_bytes() == files["level.h3level"][0][:-10]
 
 
+def test_in_place_and_cut_off(tmp_path):
+    built = harnesses(tmp_path)
+    rng = random.Random(4)
+    base = bytearray(rng.randbytes(2 << 20))
+    target = bytearray(base)
+    target[700000:700024] = rng.randbytes(24)                   # (bytes changed where they lie: a fog's)
+    target[1500000:1500010] = rng.randbytes(10)
+    files = {"level.h3level": (bytes(base), bytes(target)), "manifest.txt": (b"a" * 900, b"b" * 900)}
+    new = folder(tmp_path / "new", files, 1)
+    run(built[64], "index", new)
+    card = folder(tmp_path / "card", files, 0)
+    run(built[64], "index", card)
+    run(built[64], "send", card, new, card)
+    out = run(built[64], "settle", card)
+    assert "2 of them patched where they lie" in out.stderr, out.stderr
+    assert (card / "level.h3level").read_bytes() == files["level.h3level"][1]
+    # (cut off after the chunks are written: the next settle puts the file back from its journal and patches it again)
+    card2 = folder(tmp_path / "card2", files, 0)
+    run(built[64], "index", card2)
+    run(built[64], "send", card2, new, card2)
+    cut = subprocess.run([str(built[64]), "settle", str(card2)], capture_output=True, text=True, env={"MADE_DELTA_TEST_CUT": "1"})
+    assert cut.returncode == 3
+    assert (card2 / "level.h3level.dundo").exists() and (card2 / "level.h3level.dpatch").exists()
+    assert (card2 / "level.h3level").read_bytes() != files["level.h3level"][0]
+    assert run(built[64], "settle", card2).returncode == 0
+    assert (card2 / "level.h3level").read_bytes() == files["level.h3level"][1]
+    assert not (card2 / "level.h3level.dundo").exists()
+
+
 if __name__ == "__main__":
     # (a fresh folder of the caller's for the harnesses and files; nothing is removed)
     work = Path(sys.argv[1])
-    for test in (test_same_chunks_both_builds, test_send_and_settle, test_refusals_leave_the_card):
+    for test in (test_same_chunks_both_builds, test_send_and_settle, test_refusals_leave_the_card, test_in_place_and_cut_off):
         place = work / test.__name__
         place.mkdir(parents=True)
         test(place)
