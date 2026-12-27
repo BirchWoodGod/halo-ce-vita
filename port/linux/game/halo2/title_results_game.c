@@ -751,13 +751,19 @@ static void finish(void)
 		long limit = variant->universal_variant.score_to_win;
 		int scored = FALSE;
 		struct game_variant_options const *options = game_variant_options_get();
-		boolean timed = limit <= 0 || (options && h2_rules_time_limit(options->time_limit) > 0);
+		long minutes = options ? h2_rules_time_limit(options->time_limit) : 0;
+		/* (the time limit reached, within a second or two: the engines keep
+		some scores in their own units, Oddball's and King's in ticks, so
+		the time is asked first) */
+		boolean out_of_time = minutes > 0 && game->ended - game->started >= minutes * 60 - 2;
+		boolean timed = limit <= 0 || minutes > 0;
 
 		for (slot = 0; slot < game->player_count && limit > 0; slot++)
 			scored |= game->players[slot].score >= limit;
 		for (slot = 0; slot < game->team_count && limit > 0; slot++)
 			scored |= game->team_rows[slot].score >= limit;
-		snprintf(game->end_reason, sizeof(game->end_reason), "%s", scored ? "score" : timed ? "time" : "other");
+		snprintf(game->end_reason, sizeof(game->end_reason), "%s",
+			out_of_time ? "time" : scored ? "score" : timed ? "time" : "other");
 	}
 	{
 		/* (written with the game's allocator, cseries.h's, which this
