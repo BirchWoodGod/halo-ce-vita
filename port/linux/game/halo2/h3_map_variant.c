@@ -1424,10 +1424,52 @@ static unsigned x360_type_palettes(unsigned char type)
 	}
 }
 
-/* (a quota the entry it falls on: its most allowed and price, and the palettes its placed objects' types allow) */
-static boolean x360_entry_fits(struct x360_entry const *e, struct h3_map_variant_quota const *q, unsigned palettes)
+/* K kinds (each its most allowed, price and the palettes it may be of: a bit each, 0 any) laid on N palette entries in
+order, an entry passed over where the kinds' side lacks it (the Collection added kinds at palettes' ends). Of the ways
+to lay them, the one where most kinds fit their entry - its most allowed and its price -, never an entry of a palette
+ruled out; of equal ways, each kind on the earliest entry (the entries passed over the latest). map[k]: kind k's entry;
+fits: how many fit. FALSE: no way */
+static boolean order_lay(long K, unsigned char const *most, float const *price, unsigned const *palettes, struct x360_entry const *entries,
+	long N, long *map, long *fits)
 {
-	return e->most == q->most && fabsf(e->price - q->price) < 0.01f && (!palettes || (palettes & (1u << e->palette)));
+	/* (score[k][e]: the best of the first k kinds laid within the first e entries; NONE: no way) */
+	long *score = malloc(sizeof(*score) * (size_t)(K + 1) * (size_t)(N + 1));
+	long k, e;
+	boolean ok;
+
+	*fits = 0;
+	if (!score)
+		return FALSE;
+#define ORDER_SCORE(k, e) score[(k) * (N + 1) + (e)]
+	for (e = 0; e <= N; e++)
+		ORDER_SCORE(0, e) = 0;
+	for (k = 1; k <= K; k++)
+	{
+		ORDER_SCORE(k, 0) = NONE;
+		for (e = 1; e <= N; e++)
+		{
+			struct x360_entry const *entry = &entries[e - 1];
+			long best = ORDER_SCORE(k, e - 1), laid = NONE;
+
+			if (ORDER_SCORE(k - 1, e - 1) != NONE && (!palettes[k - 1] || (palettes[k - 1] & (1u << entry->palette))))
+				laid = ORDER_SCORE(k - 1, e - 1) + (entry->most == most[k - 1]) + (fabsf(entry->price - price[k - 1]) < 0.01f) * 2;
+			ORDER_SCORE(k, e) = laid != NONE && laid >= best ? laid : best;
+		}
+	}
+	ok = ORDER_SCORE(K, N) != NONE;
+	for (k = K, e = N; ok && k > 0 && e > 0; e--)
+	{
+		struct x360_entry const *entry = &entries[e - 1];
+
+		if (ORDER_SCORE(k, e - 1) == ORDER_SCORE(k, e))
+			continue;
+		map[k - 1] = e - 1;
+		*fits += entry->most == most[k - 1] && fabsf(entry->price - price[k - 1]) < 0.01f;
+		k--;
+	}
+#undef ORDER_SCORE
+	free(score);
+	return ok && k == 0;
 }
 
 /* an Xbox 360 file's quotas made this map's palettes' (FALSE, why: they don't fit it); how says by what */
@@ -1482,47 +1524,16 @@ static boolean x360_resolve(struct h3_cache *cache, unsigned long scenario, stru
 	if (!ok && variant->quota_count <= n)
 	{
 		long const K = variant->quota_count, N = n;
-		/* (score[k][e]: the best of the first k quotas laid within the first e entries; NONE: no way) */
-		long *score = malloc(sizeof(*score) * (size_t)(K + 1) * (size_t)(N + 1));
+		unsigned char most[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+		float price[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
 		long fits = 0;
 
-		if (score)
+		for (k = 0; k < K; k++)
 		{
-#define X360_SCORE(k, e) score[(k) * (N + 1) + (e)]
-			for (e = 0; e <= N; e++)
-				X360_SCORE(0, e) = 0;
-			for (k = 1; k <= K; k++)
-			{
-				X360_SCORE(k, 0) = NONE;
-				for (e = 1; e <= N; e++)
-				{
-					struct x360_entry const *entry = &entries[e - 1];
-					struct h3_map_variant_quota const *q = &variant->quotas[k - 1];
-					long best = X360_SCORE(k, e - 1), laid = NONE;
-
-					if (X360_SCORE(k - 1, e - 1) != NONE && (!palettes[k - 1] || (palettes[k - 1] & (1u << entry->palette))))
-						laid = X360_SCORE(k - 1, e - 1) + (entry->most == q->most) + (fabsf(entry->price - q->price) < 0.01f) * 2;
-					X360_SCORE(k, e) = laid != NONE && laid >= best ? laid : best;
-				}
-			}
-			ok = X360_SCORE(K, N) != NONE;
-			/* (back through it: each quota's entry, the earliest of equal ways - the kinds passed over the latest, as the
-			Collection added its own at palettes' ends) */
-			for (k = K, e = N; ok && k > 0 && e > 0; e--)
-			{
-				struct x360_entry const *entry = &entries[e - 1];
-				struct h3_map_variant_quota const *q = &variant->quotas[k - 1];
-
-				if (X360_SCORE(k, e - 1) == X360_SCORE(k, e))
-					continue;
-				map[k - 1] = e - 1;
-				fits += x360_entry_fits(entry, q, 0);
-				k--;
-			}
-			ok = ok && k == 0;
-#undef X360_SCORE
-			free(score);
+			most[k] = variant->quotas[k].most;
+			price[k] = variant->quotas[k].price;
 		}
+		ok = order_lay(K, most, price, palettes, entries, N, map, &fits);
 		skipped = N - K;
 		if (ok && fits * 2 < K)
 		{

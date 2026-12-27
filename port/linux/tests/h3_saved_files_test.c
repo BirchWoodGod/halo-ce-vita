@@ -405,7 +405,6 @@ static void test_map_variants(char const *seeds)
 			strstr(why, "no Halo 3 file"), "foreign_bytes", why);
 		/* the Collection's form: a start chunk, an 'mvar' chunk, the end */
 		memset(other, 0, sizeof(other));
-		memcpy(bytes, bytes, 0);
 		memcpy(other, bytes, 0x30);
 		put32(other + 0x30, 0x6D766172); /* mvar */
 		put32(other + 0x34, 0x40);
