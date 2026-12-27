@@ -11128,6 +11128,25 @@ static boolean objective_item(long object_index, struct object_datum const *obje
 	return object->object.type == _object_type_weapon && weapon_is_flag(object_index);
 }
 
+/* a body still holding a weapon: not garbage yet. The weapon in a unit's
+hands drops some way into its death animation (units.c,
+weapon_drop_delay_ticks: a quarter to three quarters of its frames), the
+rest of its weapons as it dies. A flag carrier's body taken in that time
+took the flag with it, which the engine refuses (objects.c #829,
+object_delete_initial_recursive: a halt; Orbital's volume holds the whole
+level). Its weapon drops, and a later pass takes the body */
+static boolean recycling_body_holds_weapon(struct unit_datum const *unit)
+{
+	long slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		if (unit->unit.weapon_object_indices[slot] != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* what lies in the level's recycling volume past the number it keeps -
 loose weapons and equipment, bodies no player watches - taken, every ten
 seconds as the level's script asks. Vehicles are not: one past the edge
@@ -11151,7 +11170,8 @@ static void recycling_update(void)
 			long player_index = ((struct unit_datum *)object)->unit.player_index;
 
 			if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				(player_index != NONE && player_get(player_index)->unit_index == iterator.index))
+				(player_index != NONE && player_get(player_index)->unit_index == iterator.index) ||
+				recycling_body_holds_weapon((struct unit_datum *)object))
 			{
 				continue;
 			}
@@ -11168,6 +11188,62 @@ static void recycling_update(void)
 		object_delete(iterator.index);
 		h3k.recycled++;
 	}
+}
+
+/* (tests only) "@equip recycle flag": the first local player put where the
+first other team's CTF flag no one holds lies, which he picks up as he
+would walking over it; "@equip recycle now [KEEP]": the recycling volume's
+pass on this tick, keeping KEEP (else the level's number) of what it
+holds. A repro of a carrier's body taken with the flag: the flag, "@equip
+gp die", then a pass a few ticks on */
+boolean h3_recycling_test_command(char const *command)
+{
+	int keep = -1;
+
+	if (!command || strncmp(command, "@equip recycle ", 15))
+		return FALSE;
+	command += 15;
+	if (!strcmp(command, "flag"))
+	{
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long flag_index = NONE;
+
+		object_iterator_new(&iterator, _object_mask_weapon, 0);
+		while (player && flag_index == NONE && (object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			if (weapon_is_flag(iterator.index) && object->object.parent_object_index == NONE &&
+				object->object.owner_team_index != player->team_index)
+			{
+				flag_index = iterator.index;
+			}
+		}
+		if (flag_index != NONE && player->unit_index != NONE)
+		{
+			real_point3d at = object_get(flag_index)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(player->unit_index, &at, NULL, NULL);
+		}
+		platform_log("h3 level: recycle test: flag %08lx%s", (unsigned long)flag_index, flag_index != NONE ? ", the player put at it" : "");
+		return TRUE;
+	}
+	if (!strcmp(command, "now") || sscanf(command, "now %d", &keep) == 1)
+	{
+		short most = h3k.recycling_most;
+		long recycled = h3k.recycled;
+
+		if (keep >= 0)
+			h3k.recycling_most = (short)keep;
+		h3k.recycling_tick = (long)game_time_get() + 1;
+		recycling_update();
+		h3k.recycling_most = most;
+		platform_log("h3 level: recycle test: %s, %ld taken", h3k.recycling_set ? "a pass" : "no recycling volume", h3k.recycled - recycled);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 void h3_kill_volumes_update(void)
@@ -11618,6 +11694,12 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	(void)cache;
 	(void)scenario;
+}
+
+boolean h3_recycling_test_command(char const *command)
+{
+	(void)command;
+	return FALSE;
 }
 
 void h3_kill_volumes_update(void)
