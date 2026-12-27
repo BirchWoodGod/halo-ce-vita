@@ -28,6 +28,12 @@ into a table of its files by their tag path, lower case with backslashes
 that table by its name, so no name a map holds ever makes a path: a mod's
 files are only the ones its folder has.
 
+A mod may also have an assets folder, laid out as the game's own files are
+(port/assets: assets/medals/victory.png): listed into the same table, apart
+from its tags, by their path there ("medals\victory.png"), and looked up by
+port_mods_asset_find for every map (port_assets.c uses them). They are this
+machine's look alone, as the tags are.
+
 mod.toml (every key may be left out):
 
 	name = "High-res audio"       # what the menu shows (else its folder's name)
@@ -128,7 +134,9 @@ struct port_mod
 	long order;
 	/* why it is not played whatever the menu says, or NULL */
 	const char *refusal;
+	/* its files listed, tags and assets, and of them its assets */
 	long file_count;
+	long asset_count;
 	/* a zip archive (.pk3, .zip) in the mods folder, not a folder */
 	int archive;
 };
@@ -138,6 +146,8 @@ struct port_mod_file
 	long next;
 	unsigned long hash;
 	long mod;
+	/* of its assets folder (port_mods_asset_find), not its tags */
+	int asset;
 	/* lower case, backslashes */
 	char *key;
 	/* the file's path, or its archive's, with the entry's name in it */
@@ -976,7 +986,7 @@ static int text_file_write(const char *path, const char *text)
 	return written;
 }
 
-static long file_add(long mod, const char *key, const char *path, const char *entry, unsigned long size)
+static long file_add(long mod, int asset, const char *key, const char *path, const char *entry, unsigned long size)
 {
 	struct port_mod_file *file;
 
@@ -1014,15 +1024,18 @@ static long file_add(long mod, const char *key, const char *path, const char *en
 		return -1;
 	}
 	file->mod = mod;
+	file->asset = asset;
 	file->hash = key_hash(key);
 	file->next = port_mods.buckets[file->hash % FILE_BUCKET_COUNT];
 	port_mods.buckets[file->hash % FILE_BUCKET_COUNT] = port_mods.file_count;
 	port_mods.mods[mod].file_count++;
+	port_mods.mods[mod].asset_count += asset ? 1 : 0;
 	return port_mods.file_count++;
 }
 
-/* lists the files of the folder `path`, `key` their tag path's start */
-static void files_list(long mod, const char *path, const char *key, int depth)
+/* lists the files of the folder `path` (its tags folder, or its assets
+folder), `key` their path's start */
+static void files_list(long mod, int asset, const char *path, const char *key, int depth)
 {
 	void *directory;
 	char name[256];
@@ -1064,19 +1077,32 @@ static void files_list(long mod, const char *path, const char *key, int depth)
 		if (posix_is_link(child_path) || posix_stat(child_path, &information) != 0)
 			continue;
 		if (information.flags & _posix_file_is_directory)
-			files_list(mod, child_path, child_key, depth + 1);
+			files_list(mod, asset, child_path, child_key, depth + 1);
 		else
-			file_add(mod, child_key, child_path, NULL, 0);
+			file_add(mod, asset, child_key, child_path, NULL, 0);
 	}
 	posix_directory_close(directory);
 }
 
-/* the entries of an archive mod under tags/, listed as a folder's files are */
+/* the entries of an archive mod under tags/ and assets/, listed as a
+folder's files are */
 struct archive_listing
 {
 	long mod;
 	const char *path;
 };
+
+/* whether an archive's entry `name` is in its top folder `folder` (any
+case, then either slash) */
+static int archive_folder(const char *name, const char *folder)
+{
+	for (; *folder; name++, folder++)
+	{
+		if (lower(*name) != *folder)
+			return 0;
+	}
+	return *name == '/' || *name == '\\';
+}
 
 static int archive_entry_list(void *context, const char *name, unsigned int size)
 {
@@ -1084,20 +1110,20 @@ static int archive_entry_list(void *context, const char *name, unsigned int size
 	char key[MAXIMUM_PATH_LENGTH];
 	size_t length = strlen(name);
 
-	/* (tags/ or tags\, then a file's path: a folder entry ends in a slash) */
-	if (length < 6 || lower(name[0]) != 't' || lower(name[1]) != 'a' || lower(name[2]) != 'g' || lower(name[3]) != 's' ||
-		(name[4] != '/' && name[4] != '\\') || name[length - 1] == '/' || name[length - 1] == '\\')
-	{
+	size_t start = archive_folder(name, "tags") ? 5 : archive_folder(name, "assets") ? 7 : 0;
+
+	/* (tags/ or assets/, either slash, then a file's path: a folder entry
+	ends in a slash) */
+	if (!start || length <= start || name[length - 1] == '/' || name[length - 1] == '\\')
 		return 1;
-	}
 	if (port_mods.full_reported)
 		return 0;
-	if (!key_make(name + 5, key, sizeof(key)))
+	if (!key_make(name + start, key, sizeof(key)))
 	{
 		platform_log("mods: the path of %s: %s is too long: it is left out", listing->path, name);
 		return 1;
 	}
-	file_add(listing->mod, key, listing->path, name, size);
+	file_add(listing->mod, start == 7, key, listing->path, name, size);
 	return 1;
 }
 
@@ -1110,6 +1136,7 @@ static void files_truncate(long first)
 	for (index = first; index < port_mods.file_count; index++)
 	{
 		port_mods.mods[port_mods.files[index].mod].file_count--;
+		port_mods.mods[port_mods.files[index].mod].asset_count -= port_mods.files[index].asset ? 1 : 0;
 		free(port_mods.files[index].key);
 		free(port_mods.files[index].path);
 		free(port_mods.files[index].entry);
@@ -1205,10 +1232,14 @@ long port_mods_scan(void)
 		else
 		{
 			snprintf(path, sizeof(path), "%s/%s/tags", root, mod->folder);
-			files_list(mod_index, path, "", 0);
+			files_list(mod_index, 0, path, "", 0);
+			snprintf(path, sizeof(path), "%s/%s/assets", root, mod->folder);
+			files_list(mod_index, 1, path, "", 0);
 		}
 		platform_log("mods: %s (%s%s%s) plays %ld tag files%s", mod->folder, mod->name, mod->version[0] ? " " : "",
-			mod->version, mod->file_count, mod->maps ? " on the maps it names" : "");
+			mod->version, mod->file_count - mod->asset_count, mod->maps ? " on the maps it names" : "");
+		if (mod->asset_count)
+			platform_log("mods: %s replaces %ld of the game's own files (assets)", mod->folder, mod->asset_count);
 	}
 	if (port_mods.mod_count)
 	{
@@ -1242,13 +1273,52 @@ long port_mods_file_find(const char *tag_file, const char *map_name)
 		const struct port_mod_file *file = &port_mods.files[index];
 		const struct port_mod *mod = &port_mods.mods[file->mod];
 
-		if (file->hash == hash && !strcmp(file->key, key) && mod_for_map(mod, map_name) &&
+		if (file->hash == hash && !file->asset && !strcmp(file->key, key) && mod_for_map(mod, map_name) &&
 			(found < 0 || mod->order > port_mods.mods[port_mods.files[found].mod].order))
 		{
 			found = index;
 		}
 	}
 	return found;
+}
+
+long port_mods_asset_find(const char *asset_path)
+{
+	char key[MAXIMUM_PATH_LENGTH];
+	unsigned long hash;
+	long found = -1;
+	long index;
+
+	if (!port_mods.file_count || !asset_path || !key_make(asset_path, key, sizeof(key)))
+		return -1;
+	hash = key_hash(key);
+	for (index = port_mods.buckets[hash % FILE_BUCKET_COUNT]; index >= 0; index = port_mods.files[index].next)
+	{
+		const struct port_mod_file *file = &port_mods.files[index];
+
+		/* (every map's: the game's own files are not a map's) */
+		if (file->hash == hash && file->asset && !strcmp(file->key, key) &&
+			(found < 0 || port_mods.mods[file->mod].order > port_mods.mods[port_mods.files[found].mod].order))
+		{
+			found = index;
+		}
+	}
+	return found;
+}
+
+long port_mods_asset_next(long after, const char **asset_path)
+{
+	long index;
+
+	for (index = after < 0 ? 0 : after + 1; index < port_mods.file_count; index++)
+	{
+		if (port_mods.files[index].asset)
+		{
+			*asset_path = port_mods.files[index].key;
+			return index;
+		}
+	}
+	return -1;
 }
 
 int port_mods_file_stamp(long file, unsigned long *size, unsigned long stamp[2])
@@ -1392,7 +1462,7 @@ int port_mods_describe(long index, char *text, unsigned long size, const char *m
 		mod->refusal ? "not played: " : mod->disabled ? "off" : !mod_for_map(mod, map_name) ? "on, not for this map" :
 			"on",
 		mod->refusal ? mod->refusal : "",
-		mod->order < 0 || mod->file_count ? "" : " (no tags folder, or nothing in it)");
+		mod->order < 0 || mod->file_count ? "" : " (no tags or assets folder, or nothing in them)");
 	return 1;
 }
 

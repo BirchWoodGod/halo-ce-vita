@@ -882,6 +882,8 @@ static struct
 	bgfx_texture_handle_t overlay_atlas, overlay_icons, overlay_picture, overlay_plasma, overlay_medals;
 	bgfx_uniform_handle_t overlay_uniforms[5], overlay_samplers[5];
 	BOOL overlay_medals_ready;
+	/* (which of ui_overlay.c's atlases it is) */
+	int overlay_medals_serial;
 	int overlay_picture_serial, overlay_plasma_serial;
 	BOOL overlay_failed, overlay_uniforms_made;
 	/* the frame it is made again from after it failed (#2028) */
@@ -9369,7 +9371,7 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	int dirty_top, int dirty_bottom, const unsigned char *icons, int icon_size, int icon_count,
 	const unsigned char *picture, int picture_width, int picture_height, int picture_serial,
 	const unsigned char *plasma, int plasma_width, int plasma_height, int plasma_serial, const float plasma_shift[8],
-	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height,
+	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height, int medals_serial,
 	const float cutouts[4][4], int window_width, int window_height)
 {
 	bgfx_transient_vertex_buffer_t buffer;
@@ -9397,7 +9399,7 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	if (!bg.ready || !count || !atlas || !bg_overlay_prepare(atlas_size, icons, icon_size, icon_count) ||
 		vertex_bytes != (int)bg.overlay_layout.stride ||
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)count, &bg.overlay_layout) < (uint32_t)count)
-		return bg.overlay_medals_ready;
+		return bg.overlay_medals_ready && bg.overlay_medals_serial == medals_serial;
 	if (bg.overlay_dirty_bottom > bg.overlay_dirty_top)
 	{
 		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)bg.overlay_dirty_top, (uint16_t)atlas_size,
@@ -9422,15 +9424,17 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 			bgfx_copy(plasma, (uint32_t)(plasma_width * plasma_height * 4)), 0));
 		bg.overlay_plasma_serial = plasma_serial;
 	}
-	/* (the medals' atlas, once a medal is drawn: with smaller levels, as
-	the icons have) */
-	if (medals && !bg.overlay_medals_ready && medals_width > 0 && medals_height > 0)
+	/* (the medals' atlas, once a medal is drawn, and again when the mods'
+	icons in it change: with smaller levels, as the icons have) */
+	if (medals && (!bg.overlay_medals_ready || bg.overlay_medals_serial != medals_serial) && medals_width > 0 &&
+		medals_height > 0)
 	{
 		unsigned long width = (unsigned long)medals_width, height = (unsigned long)medals_height;
 		unsigned char *level = malloc(width * height * 4);
 		int mip = 0;
 
 		bg.overlay_medals_ready = TRUE;
+		bg.overlay_medals_serial = medals_serial;
 		/* (the stand-in stays bound if the atlas cannot be made: the medals
 		then draw blank, and nothing binds an invalid handle) */
 		if (!bg_overlay_replace(&bg.overlay_medals, bgfx_create_texture_2d((uint16_t)medals_width,
@@ -9481,7 +9485,7 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_FUNC_SEPARATE(BGFX_STATE_BLEND_SRC_ALPHA,
 		BGFX_STATE_BLEND_INV_SRC_ALPHA, BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA), 0);
 	bgfx_submit(bg.present_view, bg.overlay, 0, BGFX_DISCARD_ALL);
-	return bg.overlay_medals_ready;
+	return bg.overlay_medals_ready && bg.overlay_medals_serial == medals_serial;
 }
 
 static void bg_callback_screen_shot(bgfx_callback_interface_t *self, const char *path, uint32_t width,
