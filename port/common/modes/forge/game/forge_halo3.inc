@@ -788,10 +788,10 @@ static boolean forge_halo3_hud_draw(
 	short local_player_index)
 {
 	int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget);
-	boolean halo3_mode_active(void);
+	boolean forge_halo3_menus_wanted(void);
 	unsigned short state;
 
-	if (!halo3_mode_active() || !forge_halo3_active() || !forge_halo3.built)
+	if (!forge_halo3_menus_wanted() || !forge_halo3_active() || !forge_halo3.built)
 		return FALSE;
 	/* (its reticle: holding one, on one, else the default) */
 	state = forge_globals.hud_label_held ? 0x0004 : forge_globals.hud_label[0] ? 0x0002 : 0x0001;
@@ -912,6 +912,17 @@ boolean forge_halo3_new_round_as(
 		forge_globals.game_map, forge_variant_layout.record_count);
 	forge_game_ask(map_index, &variant, FALSE);
 	return TRUE;
+}
+
+/* (forge_menu_halo3.inc: Halo 3's FORGE pane's GO TO EDIT MODE, the Spartan's) the Spartan made the
+monitor, as the d-pad's up does; TRUE when it is */
+boolean forge_halo3_edit_mode(
+	void)
+{
+	if (forge_globals.active || !forge_globals.game_active || forge_globals.playing)
+		return FALSE;
+	forge_begin();
+	return forge_globals.active;
 }
 
 /* the local player's team (0 red, 1 blue), NONE in a game of no teams */

@@ -6787,12 +6787,13 @@ void forge_draw(
 	one's crosshair and budget lines then not drawn) */
 	halo3_hud = forge_halo3_hud_draw(local_player_index);
 
-	/* the map and the budget, top left */
+	/* the map and the budget, top left (Halo 3's HUD: neither - its budget meter is the HUD's, and it names no map) */
 	bounds = window;
 	bounds.x0 = (short)(window.x0 + 24);
 	bounds.y0 = (short)(window.y0 + 20);
 	bounds.y1 = (short)(bounds.y0 + height);
-	forge_draw_line(font_index, &bounds, 0, 0.93f, 0.95f, 0.97f, forge_globals.hud_title);
+	if (!halo3_hud)
+		forge_draw_line(font_index, &bounds, 0, 0.93f, 0.95f, 0.97f, forge_globals.hud_title);
 	bounds.y0 = bounds.y1;
 	bounds.y1 = (short)(bounds.y0 + height);
 	if (!halo3_hud)

@@ -130,6 +130,23 @@ boolean h3_forge_ui_editor_item(
 	int name_size,
 	char *text,
 	int text_size);
+/* the object properties screen's rows, Halo 3's order (its datasource's): the index-th one's name
+("respawn_rate"), its words ("Respawn Rate") and its help line ("" none); FALSE past the last */
+boolean h3_forge_ui_property(
+	short index,
+	char *name,
+	int name_size,
+	char *text,
+	int text_size,
+	char *help,
+	int help_size);
+/* the words the multiplayer globals give property name's value ("respawn_rate" 30: "30 Sec"); FALSE
+when they give none */
+boolean h3_forge_ui_property_value(
+	char const *name,
+	long value,
+	char *out,
+	int size);
 /* the monitor's button hints as one line of Halo 3's (its legends' font,
 colour and button glyphs: U+E100 A ...), centred along the bottom of the
 view, in place of the port's bar; FALSE when not drawn */

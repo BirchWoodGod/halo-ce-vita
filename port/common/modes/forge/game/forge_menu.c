@@ -85,6 +85,9 @@ static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
 static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
 static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
+#ifdef HALO_HALO2
+static boolean forge_menu_halo3_pause_pane(void);  /* (forge_menu_halo3.inc) */
+#endif
 void platform_text_field(int typing);
 static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
@@ -1952,7 +1955,12 @@ void forge_menu_update(
 	if (forge_menu.screen == _screen_game)
 	{
 		forge_menu_view_get(&forge_menu.view);
+		/* (Halo 3's FORGE pane opened by Start stays for the Spartan too) */
+#ifdef HALO_HALO2
+		if (!forge_menu.view.session || (!forge_menu.view.monitor && !forge_menu_halo3_pause_pane()))
+#else
 		if (!forge_menu.view.session || !forge_menu.view.monitor)
+#endif
 		{
 			close_screen();
 			return;
@@ -2212,5 +2220,10 @@ void forge_menu_pointer(struct halo_ui_pointer const *pointer) { (void)pointer; 
 void forge_menu_render(void) { }
 void forge_menu_draw_prompts(struct forge_hud_prompt const *prompts, short count) { (void)prompts; (void)count; }
 void forge_menu_draw_hold(float fraction) { (void)fraction; }
+#ifdef HALO_HALO2
+/* (no menus here - the dedicated server's build -: Halo 3's Forge screens neither) */
+boolean forge_halo3_menus_wanted(void) { return FALSE; }
+boolean forge_menu_halo3_pause_open(void) { return FALSE; }
+#endif
 
 #endif

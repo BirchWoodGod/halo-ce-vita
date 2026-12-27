@@ -78,7 +78,13 @@ static struct
 	unsigned long next_repeat[NUMBER_OF_H3_PAUSE_INPUTS];
 	/* what a settings row opens, from the main loop: a settings key, or this engine's pause */
 	char const *settings;
+	/* (opened on SETTINGS from a Forge game's FORGE pane: LB goes back to it) */
+	boolean forge_tabs;
 } h3_pause;
+
+/* (forge_menu_halo3.inc) Start in a Forge game on a Halo 3 map: Halo 3's FORGE pane in place of the GAME tab */
+boolean forge_menu_halo3_pause_open(void);
+static boolean h3_pause_settings_asked;
 
 /* ---------- private code */
 
@@ -137,6 +143,7 @@ static void pause_close(char const *why)
 	if (!h3_pause.open)
 		return;
 	h3_pause.open = FALSE;
+	h3_pause.forge_tabs = FALSE;
 	if (h3_pause.paused)
 		game_time_set_paused(FALSE);
 	h3_pause.paused = FALSE;
@@ -262,6 +269,13 @@ static void press(short input)
 		}
 		break;
 	case _h3_pause_tab_left: case _h3_pause_tab_right:
+		/* (opened from the FORGE pane: its tab to the left is the FORGE pane again) */
+		if (h3_pause.forge_tabs && input == _h3_pause_tab_left)
+		{
+			pause_close("the FORGE pane");
+			forge_menu_halo3_pause_open();
+			break;
+		}
 		if ((input == _h3_pause_tab_right) != (view->tab == H3_PAUSE_TAB_SETTINGS))
 		{
 			view->tab = input == _h3_pause_tab_right ? H3_PAUSE_TAB_SETTINGS : H3_PAUSE_TAB_GAME;
@@ -348,6 +362,9 @@ boolean h3_pause_open(void)
 
 	if (h3_pause.open)
 		return TRUE;
+	/* (a Forge game: Halo 3's start menu there opens on its FORGE pane; its SETTINGS tab is this menu's) */
+	if (!h3_pause_settings_asked && h3_level_direct_loaded() && local_player_count() <= 1 && forge_menu_halo3_pause_open())
+		return TRUE;
 	/* (split screen: this engine's, each player's in their own quarter) */
 	if ((setting && !atoi(setting)) || !scenario || strncmp(scenario, "h3\\", 3) || h3_menu_scene() || local_player_count() > 1 ||
 		(game_engine_running() && game_engine_force_single_screen()) ||
@@ -376,6 +393,22 @@ boolean h3_pause_open(void)
 	h3_pause.open = TRUE;
 	sound_play(H3_MENU_SOUND_START);
 	platform_log("h3 pause: opened (%s, %d rows)", campaign ? "a mission" : "a multiplayer game", (int)h3_pause.view.row_count);
+	return TRUE;
+}
+
+/* (forge_menu_halo3.inc: the FORGE pane's bumpers) the menu opened on its SETTINGS tab */
+boolean h3_pause_open_settings(void)
+{
+	boolean opened;
+
+	h3_pause_settings_asked = TRUE;
+	opened = h3_pause_open();
+	h3_pause_settings_asked = FALSE;
+	if (!opened)
+		return FALSE;
+	h3_pause.view.tab = H3_PAUSE_TAB_SETTINGS;
+	rows_make();
+	h3_pause.forge_tabs = TRUE;
 	return TRUE;
 }
 

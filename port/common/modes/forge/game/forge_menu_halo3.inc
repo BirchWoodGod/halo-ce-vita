@@ -60,7 +60,16 @@ static struct
 	boolean game_type_chosen;
 	/* Privacy's choice while this machine hosts an internet game: invite only (not listed) */
 	boolean invite_only, invite_only_read;
+	/* the FORGE pane opened by Start, as Halo 3's start menu (the monitor's or the Spartan's) */
+	boolean pause_pane;
 } forge_menu_halo3;
+
+/* (h3_pause.c) Halo 3's pause menu opened on its SETTINGS tab */
+boolean h3_pause_open_settings(void);
+/* (forge_halo3.inc) the Spartan made the monitor again */
+boolean forge_halo3_edit_mode(void);
+boolean forge_halo3_menus_wanted(void);
+static boolean forge_menu_halo3_pane_rows(void);
 
 /* (h3_menu.c) the front end opens on the Forge lobby when its level is loaded next (Halo 3's END
 GAME goes back to the lobby; LEAVE GAME to the main menu) */
@@ -371,6 +380,13 @@ static void forge_menu_halo3_closed(
 	if (forge_menu_halo3.naming)
 		platform_text_field(FALSE);
 	forge_menu_halo3.naming = FALSE;
+	forge_menu_halo3.pause_pane = FALSE;
+}
+
+static boolean forge_menu_halo3_pause_pane(
+	void)
+{
+	return forge_menu.screen == _screen_game && forge_menu_halo3.pause_pane;
 }
 
 /* the name screen closed: the name saved as a new layout (keep) or not */
@@ -503,6 +519,14 @@ static boolean forge_menu_halo3_editor_handle(
 			}
 			return TRUE;
 		case _h3_editor_player_mode:
+			/* (the Spartan's pane, opened by Start: GO TO EDIT MODE) */
+			if (!forge_menu.view.monitor)
+			{
+				platform_log("forge: Halo 3's GO TO EDIT MODE");
+				sound(forge_halo3_edit_mode() ? SOUND_FORWARD : SOUND_ERROR);
+				close_screen();
+				return TRUE;
+			}
 			platform_log("forge: Halo 3's GO TO PLAYER MODE");
 			forge_menu_ask(_forge_menu_ask_spartan, 0, 0, NULL);
 			sound(SOUND_FORWARD);
@@ -589,15 +613,66 @@ static boolean forge_menu_halo3_editor_handle(
 		game_layouts_choose(layouts_row, (pressed & GUIDE_INPUT_A) ? GUIDE_INPUT_A : GUIDE_INPUT_Y);
 		return TRUE;
 	}
+	/* (opened by Start, Halo 3's start menu: B and Start close it, the bumpers go to its SETTINGS tab -
+h3_pause.c's, whose LB comes back here) */
+	if (forge_menu_halo3.pause_pane && (pressed & (GUIDE_INPUT_B | GUIDE_INPUT_START)))
+	{
+		sound(SOUND_BACK);
+		close_screen();
+		return TRUE;
+	}
+	if (forge_menu_halo3.pause_pane && (pressed & (GUIDE_INPUT_LEFT_BUMPER | GUIDE_INPUT_RIGHT_BUMPER)))
+	{
+		close_screen();
+		if (!h3_pause_open_settings())
+			sound(SOUND_ERROR);
+		return TRUE;
+	}
 	/* (B, the bumpers: LAYOUTS', game_handle) */
 	return FALSE;
+}
+
+/* (h3_pause.c, Start in a Forge game on a Halo 3 map) Halo 3's start menu in Forge: its FORGE pane
+(start_menu_game_editor) - for the monitor and the Spartan alike, as Halo 3's (its row GO TO PLAYER MODE,
+for the Spartan GO TO EDIT MODE: summers-aaron/halo-3, interface/gui_screens/start_menu/panes/game_editor/
+start_menu_game_editor.cpp, c_start_menu_game_editor::initialize_datasource) -, its SETTINGS tab h3_pause.c's.
+TRUE when opened (FALSE: no Forge game, or game.forge_halo3_menus off: Halo 3's pause menu as in any game) */
+boolean forge_menu_halo3_pause_open(
+	void)
+{
+	if (!forge_halo3_menus_wanted() || !forge_menu_halo3_pane_rows() || !h3_forge_ui_available() || !ui_overlay_available() ||
+		guide_active() || forge_menu.screen != _screen_none)
+	{
+		return FALSE;
+	}
+	forge_menu_view_get(&forge_menu.view);
+	if (!forge_menu.view.session || forge_menu.view.map_index == NONE)
+		return FALSE;
+	opened(_screen_game);
+	game_tab_go(_game_tab_layouts);
+	entries_read(forge_menu.view.map_index);
+	forge_menu.entries_status_time = forge_menu.view.status_time;
+	forge_menu_halo3.pause_pane = TRUE;
+	forge_menu_halo3.naming = FALSE;
+	forge_menu_halo3.editor_row = forge_menu.view.monitor ? _h3_editor_save : _h3_editor_player_mode;
+	sound(SOUND_FORWARD);
+	platform_log("forge: Start: Halo 3's FORGE pane (%s)", forge_menu.view.monitor ? "the monitor" : "the Spartan");
+	return TRUE;
+}
+
+/* whether Halo 3's own Forge screens, hints and HUD are wanted (game.forge_halo3_menus; off: the port's
+panel, prompt bar and lines on Halo 3 maps too) */
+boolean forge_halo3_menus_wanted(
+	void)
+{
+	return halo3_mode_active() && config_boolean("game.forge_halo3_menus");
 }
 
 /* whether this frame's Forge menu is Halo 3's screens */
 static boolean forge_menu_halo3_shown(
 	void)
 {
-	if (forge_menu.screen != _screen_game || !halo3_mode_active())
+	if (forge_menu.screen != _screen_game || !forge_halo3_menus_wanted())
 		return FALSE;
 	if (forge_menu.tab != _game_tab_objects && forge_menu.tab != _game_tab_properties && forge_menu.tab != _game_tab_layouts)
 		return FALSE;
@@ -733,6 +808,135 @@ static void forge_menu_halo3_words(
 		snprintf(out, (size_t)size, "%s", words);
 }
 
+/* the object properties screen's rows: Halo 3's that this port's Forge keeps, in Halo 3's order (the
+screen's datasource's: Respawn Rate, Team, Teleporter Channel, On Map at Start ...), each the port's row it
+is, then the port's own rows that Halo 3 has no such row for (rotation, physics, AI: as the port names them,
+in Halo 3's capitals). Halo 3's rows the port keeps nothing for (Spare Clips, Symmetry, the shapes) are not
+shown. HALO_H3_FORGE_PROPERTY_ROWS=0: the port's rows in its order, its words */
+enum { H3_PROPERTY_ROWS = 24 };
+
+struct forge_menu_halo3_property_row
+{
+	short port_row;
+	/* (Halo 3's: its name, "" the port's own row) */
+	char name[32];
+	char words[48], help[128];
+};
+
+static char const *forge_menu_halo3_property_name(
+	struct forge_properties const *properties,
+	short port_row)
+{
+	short property = properties->spawn ? port_row : forge_property_of_row(port_row);
+
+	if (properties->effect || properties->volume)
+		return NULL;
+	if (properties->spawn)
+	{
+		boolean teleporter = properties->spawn_kind == _forge_spawn_teleporter_sender ||
+			properties->spawn_kind == _forge_spawn_teleporter_receiver;
+
+		if (port_row != _forge_property_team)
+			return NULL;
+		if (teleporter)
+			return "teleporter_channel";
+		return properties->spawn_kind >= _forge_spawn_flag && properties->spawn_kind <= FORGE_LAST_OBJECTIVE_KIND ? NULL : "team_affiliation";
+	}
+	switch (property)
+	{
+	case _forge_property_team:
+		return properties->halo3_teleporter ? "teleporter_channel" : properties->character ? NULL : "team_affiliation";
+	case _forge_property_respawn:
+		return "respawn_rate";
+	case _forge_property_place_at_start:
+		return "on_map_at_start";
+	}
+	return NULL;
+}
+
+static short forge_menu_halo3_property_rows(
+	struct forge_menu_halo3_property_row *rows)
+{
+	struct forge_properties properties;
+	short port_count = forge_property_count(), count = 0, h, r;
+	boolean taken[H3_PROPERTY_ROWS];
+	char const *setting = getenv("HALO_H3_FORGE_PROPERTY_ROWS");
+	boolean own = !(setting && !atoi(setting));
+
+	if (!forge_properties_get(&properties) || port_count <= 0)
+		return 0;
+	port_count = (short)MIN(port_count, H3_PROPERTY_ROWS);
+	memset(taken, 0, sizeof(taken));
+	/* (Halo 3's, its order) */
+	for (h = 0; own; h++)
+	{
+		char name[32], words[48], help[128];
+
+		if (!h3_forge_ui_property(h, name, sizeof(name), words, sizeof(words), help, sizeof(help)))
+			break;
+		for (r = 0; r < port_count; r++)
+		{
+			char const *mine = forge_menu_halo3_property_name(&properties, r);
+
+			if (!taken[r] && mine && !strcmp(mine, name) && words[0])
+			{
+				taken[r] = TRUE;
+				rows[count].port_row = r;
+				snprintf(rows[count].name, sizeof(rows[0].name), "%s", name);
+				snprintf(rows[count].words, sizeof(rows[0].words), "%s", words);
+				snprintf(rows[count].help, sizeof(rows[0].help), "%s", help);
+				count++;
+				break;
+			}
+		}
+	}
+	/* (the port's own) */
+	for (r = 0; r < port_count; r++)
+	{
+		char label[48], value[32];
+		short c;
+
+		if (taken[r])
+			continue;
+		rows[count].port_row = r;
+		rows[count].name[0] = 0;
+		rows[count].help[0] = 0;
+		forge_property_text(r, label, sizeof(label), value, sizeof(value));
+		/* ("PLACE AT START" "Place At Start": Halo 3's rows' capitals) */
+		for (c = 0; label[c]; c++)
+			if (own && c > 0 && label[c - 1] != ' ' && label[c] >= 'A' && label[c] <= 'Z')
+				label[c] = (char)(label[c] - 'A' + 'a');
+		snprintf(rows[count].words, sizeof(rows[0].words), "%s", label);
+		count++;
+	}
+	return count;
+}
+
+/* a Halo 3 row's value in the multiplayer globals' words (the port's value as Halo 3 counts it: the
+respawn in seconds, the team - its designator, 8 neutral -, the channel, whether placed at start - 1 yes,
+0 no, as Halo 3's c_gui_property_value_datasource::initialize gives !(placement flags & 2) -); FALSE: the
+port's words */
+static boolean forge_menu_halo3_property_value(
+	char const *name,
+	struct forge_properties const *properties,
+	char *out,
+	int size)
+{
+	long value;
+
+	if (!strcmp(name, "respawn_rate"))
+		value = properties->respawn_seconds;
+	else if (!strcmp(name, "on_map_at_start"))
+		value = properties->place_at_start ? 1 : 0;
+	else if (!strcmp(name, "teleporter_channel"))
+		value = properties->channel;
+	else if (!strcmp(name, "team_affiliation"))
+		value = properties->team == NONE ? 8 : properties->team;
+	else
+		return FALSE;
+	return h3_forge_ui_property_value(name, value, out, size);
+}
+
 /* (handle, the menu open on a Halo 3 map) Halo 3's controls on its screens:
 the creation menu's bumpers its categories, X the budget summary, Y the
 port's LAYOUTS (and its other tabs); TRUE when taken */
@@ -805,6 +1009,22 @@ static boolean forge_menu_halo3_handle(
 		forge_menu_halo3.item_row = forge_menu.pane_row;
 		sound(SOUND_FORWARD);
 		platform_log("forge: Halo 3's budget summary%s", forge_menu_halo3.item_summary ? " of an object" : "");
+		return TRUE;
+	}
+	if (forge_menu.tab == _game_tab_properties && (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN)))
+	{
+		/* (up and down through Halo 3's order of the rows; left, right and A stay the port's, on its row) */
+		struct forge_menu_halo3_property_row rows[H3_PROPERTY_ROWS];
+		short count = forge_menu_halo3_property_rows(rows), k, focus = 0;
+
+		if (count <= 0)
+			return FALSE;
+		for (k = 0; k < count; k++)
+			if (rows[k].port_row == forge_menu.list_row[_game_tab_properties])
+				focus = k;
+		if (step_row(&focus, count, (short)((pressed & GUIDE_INPUT_UP) ? -1 : 1)))
+			sound(SOUND_CURSOR);
+		forge_menu.list_row[_game_tab_properties] = rows[focus].port_row;
 		return TRUE;
 	}
 	if (forge_menu.tab != _game_tab_objects)
@@ -978,6 +1198,8 @@ boolean forge_menu_halo3_draw(
 		{
 			for (k = 0; k < NUMBER_OF_H3_EDITOR_ACTIONS; k++)
 				snprintf(view.rows[k], sizeof(view.rows[0]), "%s", own_rows[k].words);
+			if (!forge_menu.view.monitor)
+				snprintf(view.rows[_h3_editor_player_mode], sizeof(view.rows[0]), "GO TO EDIT MODE");
 		}
 		else
 		{
@@ -995,8 +1217,13 @@ boolean forge_menu_halo3_draw(
 			else if (!own && !strcmp(name, "save_map_as"))
 				snprintf(view.rows[1], sizeof(view.rows[1]), "%s", text);
 			for (j = 0; own && j < NUMBER_OF_H3_EDITOR_ACTIONS; j++)
-				if (!strcmp(name, own_rows[j].name))
+			{
+				/* (the Spartan's: GO TO EDIT MODE, the sidebar's enter_editor_mode) */
+				char const *wanted = j == _h3_editor_player_mode && !forge_menu.view.monitor ? "enter_editor_mode" : own_rows[j].name;
+
+				if (!strcmp(name, wanted))
 					snprintf(view.rows[j], sizeof(view.rows[0]), "%s", text);
+			}
 		}
 		/* (the spinners' values after their words - the game type the next round's, the team the
 		player's; between arrows while focused) */
@@ -1081,10 +1308,28 @@ boolean forge_menu_halo3_draw(
 				snprintf(view.description, sizeof(view.description), "%s, at %.1f %.1f %.1f", properties.name, properties.position[0],
 					properties.position[1], properties.position[2]);
 		}
-		for (row = 0; row < forge_property_count() && view.row_count < H3_FORGE_UI_ROWS; row++)
 		{
-			forge_property_text(row, view.rows[view.row_count], sizeof(view.rows[0]), view.values[view.row_count], sizeof(view.values[0]));
-			view.row_count++;
+			struct forge_menu_halo3_property_row rows[H3_PROPERTY_ROWS];
+			short count = forge_menu_halo3_property_rows(rows);
+
+			for (row = 0; row < count && view.row_count < H3_FORGE_UI_ROWS; row++)
+			{
+				char label[48], words[sizeof(view.values[0])];
+
+				forge_property_text(rows[row].port_row, label, sizeof(label), view.values[view.row_count], sizeof(view.values[0]));
+				snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "%s", rows[row].words);
+				/* (Halo 3's words for the value where the map has them - Never, Yes, Neutral -; else the port's: a number) */
+				if (rows[row].name[0] && forge_menu_halo3_property_value(rows[row].name, &properties, words, sizeof(words)))
+					snprintf(view.values[view.row_count], sizeof(view.values[0]), "%s", words);
+				if (rows[row].port_row == forge_menu.list_row[_game_tab_properties])
+				{
+					view.focus = view.row_count;
+					/* (the focused row's help in the screen's help text, Halo 3's) */
+					if (rows[row].help[0])
+						snprintf(view.description, sizeof(view.description), "%s", rows[row].help);
+				}
+				view.row_count++;
+			}
 		}
 		if (!view.row_count)
 			snprintf(view.description, sizeof(view.description), "Nothing held.");
@@ -1149,14 +1394,16 @@ static boolean forge_menu_halo3_prompts_draw(
 	{
 		{ "GRAB", "Pick Up" }, { "LET GO", "Drop" }, { "FORGE MENU", "Item Menu" }, { "+ RS: SPARTAN", "Player Mode" },
 		{ "+ RS: MONITOR", "Edit Mode" }, { "RS: NUDGE", "Nudge" }, { "RS: ROTATE", "Rotate" },
+		{ "D-PAD UP: SPARTAN", "Player Mode" }, { "D-PAD UP: MONITOR", "Edit Mode" },
 	};
 	char const *setting = getenv("HALO_H3_FORGE_HINTS");
+	char mapped[64];
 	wchar_t line[192];
 	long length = 0;
 	boolean keyboard;
 	short index;
 
-	if (!halo3_mode_active() || (setting && !atoi(setting)) || !h3_forge_ui_available())
+	if (!forge_halo3_menus_wanted() || (setting && !atoi(setting)) || !h3_forge_ui_available())
 		return FALSE;
 	keyboard = ui_overlay_keyboard() != 0;
 	for (index = 0; index < count && length < (long)NUMBEROF(line) - 48; index++)
@@ -1189,17 +1436,23 @@ static boolean forge_menu_halo3_prompts_draw(
 		{
 			if (prompts[index].button >= 0 && prompts[index].button < NUMBER_OF_UI_BUTTONS)
 				line[length++] = glyphs[prompts[index].button];
-			/* (the stick's: its click with Back, or the stick) */
+			/* (the stick's: its click with Back, or the stick; the d-pad's up, U+E108 - Halo 3's monitor and
+			Spartan switch) */
 			if (!strncmp(word, "+ RS: ", 6))
 				line[length++] = 0xE10F;
 			else if (!strncmp(word, "RS: ", 4))
 				line[length++] = 0xE111;
+			else if (!strncmp(word, "D-PAD UP: ", 10))
+				line[length++] = 0xE108;
 		}
 		line[length++] = ' ';
 		source = word;
 		for (w = 0; w < (short)NUMBEROF(words); w++)
 			if (!strcmp(word, words[w].port))
 				source = words[w].halo3;
+		/* (Halo 3's words as the map stores them, where it has them) */
+		if (source != word && h3_forge_ui_words(source, mapped, sizeof(mapped)) && mapped[0])
+			source = mapped;
 		if (source == word)
 		{
 			if (!strncmp(source, "+ RS: ", 6))
