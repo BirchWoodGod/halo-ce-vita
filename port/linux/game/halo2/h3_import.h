@@ -76,7 +76,34 @@ boolean h3_import_game_variant_find(
 	char *why,
 	size_t why_size);
 
-/* (the tests: "@equip import ...") TRUE: one of these */
+/* ---------- exporting for an Xbox 360 */
+
+/* a game type written as an Xbox 360 game variant file at path: an imported one by its "<name>.mpvr" (written back as
+it came), or a built-in variant of the level loaded, "<type> <name>" (slayer, oddball, ctf, assault, infection, king,
+territories, juggernaut, vip). FALSE, why said */
+boolean h3_export_game_variant(
+	char const *name,
+	char const *path,
+	char *why,
+	size_t why_size);
+
+/* a bare saved file (a game or map variant, checked whole) put in an Xbox 360 content package at out, under the name
+Halo 3 gives its type's file and with its title as the package's: the package's tables and hashes made, not signed (a
+360 takes it once the player's own tools have signed it with the console's key; this engine never signs). FALSE, why */
+boolean h3_export_package(
+	char const *in,
+	char const *out,
+	char *why,
+	size_t why_size);
+
+/* Forge's "export ..." (and the tests' "@equip export ..."): "map [<layout>] <file>" (h3_map_variant_export_x360),
+"gametype <type> <name> <file>" or "gametype <name>.mpvr <file>", "package <saved file> <package>". FALSE, why */
+boolean h3_export_command(
+	char const *rest,
+	char *why,
+	size_t why_size);
+
+/* (the tests: "@equip import ..." and "@equip export ...") TRUE: one of these */
 boolean h3_import_test_command(
 	char const *command);
 

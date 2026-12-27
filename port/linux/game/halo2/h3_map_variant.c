@@ -1565,32 +1565,329 @@ static boolean x360_resolve(struct h3_cache *cache, unsigned long scenario, stru
 	return ok;
 }
 
-/* (HALO_H3_MAP_VARIANT_WRITE_X360=path: a test's, and a player's file for an Xbox 360) the variant laid over the map
-written as the Xbox 360 saves one: its quotas the map's sandbox palettes in order, each with its tag as this map file
-numbers it, and the map file's checksum (an MCC map has none: the variant's own is kept) */
+/* ---------- a variant written as an Xbox 360 file */
+
+/* the folder of the player's Xbox 360 maps, beside the Collection's: a folder of the data folder, maps_halo3_x360
+(HALO_H3_X360_MAPS: another folder's name), as the game's files name it */
+static void x360_maps_folder(char *out, size_t size)
+{
+	char const *folder = getenv("HALO_H3_X360_MAPS");
+	char name[64];
+	size_t k;
+
+	snprintf(name, sizeof(name), "%s", folder && folder[0] ? folder : "maps_halo3_x360");
+	/* (a plain folder name: no drive, no parent, no separator) */
+	for (k = 0; name[k]; k++)
+	{
+		if (!(isalnum((unsigned char)name[k]) || name[k] == '_' || name[k] == '-'))
+		{
+			out[0] = 0;
+			return;
+		}
+	}
+	snprintf(out, size, "d:\\%s\\", name);
+}
+
+/* (a map's scenario's own objects: as many as its placements, which a variant's first objects are) */
+static long scenario_object_count(struct h3_cache *cache, unsigned long scenario)
+{
+	long total = 0, count;
+	unsigned b;
+
+	for (b = 0; b < NUMBER_OF_H3MV_BLOCKS; b++)
+	{
+		unsigned long elements;
+
+		if (!h3_cache_block(cache, scenario + h3mv_blocks[b].placements, h3mv_blocks[b].size, &count, &elements))
+			return NONE;
+		total += count;
+	}
+	return total;
+}
+
+/* (the scenario of a map opened, its address; 0 none) */
+static unsigned long scenario_of(struct h3_cache *cache)
+{
+	struct h3_cache_tag tag;
+	char const *path = h3_cache_scenario_path(cache);
+
+	if (!path || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', path), &tag))
+		return 0;
+	return tag.address;
+}
+
+/* the Collection's palette entries made the Xbox 360 map's: by their tags' names, else by the order the original makes
+a variant's quotas in - the 360 map's entries laid on the Collection's in turn, the kinds the Collection added at
+palettes' ends passed over (the reverse of a 360 file's quotas made the Collection's, x360_resolve). to[e]: the 360
+entry of Collection entry e, NONE: a kind the 360 map hasn't. how says how many each way */
+static boolean x360_entries_matched(struct h3_cache *cache, struct x360_entry const *ours, long n, struct h3_cache *target,
+	struct x360_entry const *theirs, long m, long *to, char *why, size_t why_size, char *how, size_t how_size)
+{
+	long *order = malloc(sizeof(*order) * (size_t)(m ? m : 1));
+	long *taken = malloc(sizeof(*taken) * (size_t)(m ? m : 1));
+	unsigned char *most = malloc((size_t)(m ? m : 1));
+	float *price = malloc(sizeof(*price) * (size_t)(m ? m : 1));
+	unsigned *palettes = malloc(sizeof(*palettes) * (size_t)(m ? m : 1));
+	long e, f, by_name = 0, by_order = 0, agree = 0, fits = 0, missing = 0;
+	boolean ordered = FALSE, ok = FALSE;
+
+	if (!order || !taken || !most || !price || !palettes)
+	{
+		snprintf(why, why_size, "out of memory");
+		goto done;
+	}
+	for (f = 0; f < m; f++)
+	{
+		order[f] = NONE;
+		taken[f] = NONE;
+		most[f] = theirs[f].most;
+		price[f] = theirs[f].price;
+		palettes[f] = 1u << theirs[f].palette;
+	}
+	ordered = m <= n && order_lay(m, most, price, palettes, ours, n, order, &fits);
+	/* by name: the same tag in the same palette */
+	for (e = 0; e < n; e++)
+	{
+		char const *name = ours[e].tag != NONE ? h3_cache_tag_name(cache, ours[e].tag) : "";
+
+		to[e] = NONE;
+		for (f = 0; name[0] && f < m && to[e] == NONE; f++)
+		{
+			if (taken[f] == NONE && theirs[f].palette == ours[e].palette && theirs[f].tag != NONE &&
+				!strcasecmp(h3_cache_tag_name(target, theirs[f].tag), name))
+			{
+				to[e] = f;
+				taken[f] = e;
+				by_name++;
+				agree += ordered && order[f] == e;
+			}
+		}
+	}
+	/* by order, for any the names left: a 360 entry no name took, laid on this one */
+	for (f = 0; ordered && f < m; f++)
+	{
+		if (taken[f] == NONE && to[order[f]] == NONE)
+		{
+			to[order[f]] = f;
+			taken[f] = order[f];
+			by_order++;
+		}
+	}
+	for (e = 0; e < n; e++)
+		missing += to[e] == NONE;
+	if (!by_name && !by_order)
+	{
+		snprintf(why, why_size, "none of this map's %ld kinds is the Xbox 360 map's (its %ld)", n, m);
+		goto done;
+	}
+	snprintf(how, how_size, "%ld of this map's %ld kinds matched by name, %ld by order%s; the order agrees on %ld of those by name",
+		by_name, n, by_order, ordered ? "" : " (no order fits)", agree);
+	if (missing)
+	{
+		size_t length = strlen(how);
+
+		snprintf(how + length, how_size - length, "; %ld are kinds the 360 map hasn't", missing);
+	}
+	ok = TRUE;
+done:
+	free(palettes);
+	free(price);
+	free(most);
+	free(taken);
+	free(order);
+	return ok;
+}
+
+/* the 360 map's numbers from an Xbox 360 file of the map the player imported, where the 360 map itself isn't here: such
+a file's quotas are every palette entry of the 360 map in order, each with its tag as that map file numbers it, most
+allowed and price, and the file keeps the map file's checksum. The Collection's entries are matched to them by order
+alone (x360_resolve's order, the other way: the file's quotas laid on this map's entries, which the palettes their
+objects' types allow). A file whose numbers are this map's own (written from this map before the 360's were known) is
+passed over. theirs/count: the 360 entries (palette 0: unknown); *checksum, *scenario_count the file's; FALSE: none */
+static boolean x360_reference(struct x360_entry const *ours, long n, unsigned long map_id, struct x360_entry *theirs, long *count, long *to,
+	unsigned long *checksum, long *scenario_count, char *how, size_t how_size)
+{
+	char folder[900], file[1100];
+	char (*names)[VARIANT_FILE_NAME_SIZE] = malloc(sizeof(*names) * VARIANT_FOLDER_MAXIMUM_FILES);
+	struct h3_map_variant *reference = malloc(sizeof(*reference));
+	unsigned char most[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	float price[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	unsigned palettes[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	long order[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
+	long files, f, k, e;
+	boolean found = FALSE;
+
+	if (!names || !reference)
+	{
+		free(names);
+		free(reference);
+		return FALSE;
+	}
+	h3_map_variant_import_folder(folder, sizeof(folder));
+	files = folder_names(folder, names, VARIANT_FOLDER_MAXIMUM_FILES);
+	for (f = 0; f < files && !found; f++)
+	{
+		char why_not[160];
+		long fits = 0, own = 0, i;
+
+		file_path(folder, names[f], file, sizeof(file));
+		if (!variant_file_read(file, reference, why_not, (long)sizeof(why_not)) || !reference->x360 || reference->map_id != map_id ||
+			reference->quota_count <= 0 || reference->quota_count > n)
+		{
+			continue;
+		}
+		memset(palettes, 0, sizeof(palettes));
+		for (i = 0; i < reference->object_count; i++)
+		{
+			struct h3_map_variant_object const *o = &reference->objects[i];
+
+			if (o->exists && o->placed && o->quota >= 0 && o->quota < reference->quota_count)
+				palettes[o->quota] |= x360_type_palettes(o->type);
+		}
+		for (k = 0; k < reference->quota_count; k++)
+		{
+			most[k] = reference->quotas[k].most;
+			price[k] = reference->quotas[k].price;
+		}
+		if (!order_lay(reference->quota_count, most, price, palettes, ours, n, order, &fits) || fits * 2 < reference->quota_count)
+			continue;
+		for (k = 0; k < reference->quota_count; k++)
+			own += reference->quotas[k].id == ours[order[k]].datum;
+		if (own == reference->quota_count)
+			continue;
+		for (e = 0; e < n; e++)
+			to[e] = NONE;
+		for (k = 0; k < reference->quota_count; k++)
+		{
+			memset(&theirs[k], 0, sizeof(theirs[k]));
+			theirs[k].palette = ours[order[k]].palette;
+			theirs[k].index = (unsigned)k;
+			theirs[k].datum = reference->quotas[k].id;
+			theirs[k].tag = NONE;
+			theirs[k].most = reference->quotas[k].most;
+			theirs[k].price = reference->quotas[k].price;
+			to[order[k]] = k;
+		}
+		*count = reference->quota_count;
+		*checksum = reference->header.checksum;
+		*scenario_count = reference->scenario_count;
+		snprintf(how, how_size, "the 360 map's numbers from the imported Xbox 360 file %s (checksum %08lX): this map's %ld kinds laid on its "
+			"%ld by order, %ld fitting their most allowed and price; %ld are kinds the 360 map hasn't", names[f], *checksum, n,
+			reference->quota_count, fits, n - reference->quota_count);
+		found = TRUE;
+	}
+	free(reference);
+	free(names);
+	return found;
+}
+
+/* the variant laid over the map written as the Xbox 360 saves one (HALO_H3_MAP_VARIANT_WRITE_X360, and Forge's export):
+its quotas the 360 map's sandbox palettes in order, each with its tag as the 360 map file numbers it, and that file's
+checksum. On an Xbox 360 map those are its own. On the Collection's they are the player's 360 copy's
+(the data folder's maps_halo3_x360): its kinds matched to this map's (x360_entries_matched); an object of a kind the 360 map hasn't is
+left out, and a 360 copy whose scenario has another count of objects is refused. A variant is never written with this
+map's numbers where they aren't the 360 map's. *dropped: the objects left out; how: how the kinds were matched */
 static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct h3_map_variant const *variant, char const *path,
-	char *why, size_t why_size)
+	char *why, size_t why_size, long *dropped, char *how, size_t how_size)
 {
 	struct h3sf_map_variant *file = malloc(sizeof(*file));
 	struct x360_entry *entries = malloc(sizeof(*entries) * H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	struct x360_entry *theirs = malloc(sizeof(*theirs) * H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+	long *to = malloc(sizeof(*to) * H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
 	unsigned char *bytes = malloc(H3SF_MAP_VARIANT_FILE_SIZE);
 	long remap[H3_MAP_VARIANT_MAXIMUM_QUOTAS];
 	struct h3_map_variant_header const *h = &variant->header;
 	struct h3sf_metadata *m;
-	long n, i, q, e;
-	unsigned long hash;
-	boolean written = FALSE;
+	struct h3_cache *target = NULL;
+	unsigned long target_scenario;
+	long n, count, i, q, e, left_out = 0;
+	unsigned long hash = 0;
+	boolean written = FALSE, own = h3_cache_is_x360(cache);
 	int k;
 
-	if (!file || !entries || !bytes)
+	if (dropped)
+		*dropped = 0;
+	if (how && how_size)
+		how[0] = 0;
+	if (!file || !entries || !theirs || !to || !bytes)
 	{
 		snprintf(why, why_size, "out of memory");
 		goto done;
 	}
 	n = x360_entries(cache, scenario, entries, H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
-	if (n > H3SF_MAP_VARIANT_QUOTAS)
+	/* the Xbox 360 map whose numbers the file has: this one, or the player's 360 copy of it */
+	if (own)
 	{
-		snprintf(why, why_size, "the map's palettes have %ld kinds, more than a 360 file holds", n);
+		target = cache;
+		target_scenario = scenario;
+		h3_cache_map_signature_hash(cache, &hash);
+		for (e = 0; e < n; e++)
+		{
+			theirs[e] = entries[e];
+			to[e] = e;
+		}
+		count = n;
+		if (how && how_size)
+			snprintf(how, how_size, "this Xbox 360 map's own numbers");
+	}
+	else
+	{
+		char folder[600], why_not[200];
+
+		why_not[0] = 0;
+		x360_maps_folder(folder, sizeof(folder));
+		if (folder[0] && (target = h3_cache_open(folder, h3_cache_name(cache), why_not, sizeof(why_not))) != NULL && !h3_cache_is_x360(target))
+		{
+			snprintf(why_not, sizeof(why_not), "%s/%s.map is not an Xbox 360 map", folder, h3_cache_name(cache));
+			h3_cache_close(target);
+			target = NULL;
+		}
+		/* (no 360 copy of the map: an Xbox 360 file of it the player imported gives its numbers) */
+		if (!target)
+		{
+			long reference_objects = NONE;
+
+			if (!x360_reference(entries, n, variant->map_id, theirs, &count, to, &hash, &reference_objects, how, how_size))
+			{
+				snprintf(why, why_size, "this is the Collection's map, which numbers its objects its own way, and neither the Xbox 360 "
+					"copy of %s.map (in the data folder's maps_halo3_x360, or HALO_H3_X360_MAPS's folder%s%s) nor an imported 360 file of it is here "
+					"to give the 360's numbers", h3_cache_name(cache), why_not[0] ? ": " : "", why_not);
+				goto done;
+			}
+			if (reference_objects != variant->scenario_count)
+			{
+				snprintf(why, why_size, "the imported 360 file's map has %ld objects of its own, this map's %ld: the variant's first "
+					"objects can't be the 360's", reference_objects, variant->scenario_count);
+				goto done;
+			}
+			goto numbered;
+		}
+		if (!(target_scenario = scenario_of(target)))
+		{
+			snprintf(why, why_size, "the Xbox 360 copy's scenario is not read");
+			goto done;
+		}
+		if (h3_cache_read32(target, target_scenario + H3MV_SCNR_MAP_ID) != variant->map_id)
+		{
+			snprintf(why, why_size, "the Xbox 360 copy of %s.map is map %lu, the variant's %lu", h3_cache_name(cache),
+				h3_cache_read32(target, target_scenario + H3MV_SCNR_MAP_ID), variant->map_id);
+			goto done;
+		}
+		if (scenario_object_count(target, target_scenario) != variant->scenario_count)
+		{
+			snprintf(why, why_size, "the Xbox 360 copy's scenario has %ld objects of its own, this map's %ld: the variant's first "
+				"objects can't be the 360's", scenario_object_count(target, target_scenario), variant->scenario_count);
+			goto done;
+		}
+		count = x360_entries(target, target_scenario, theirs, H3_MAP_VARIANT_MAXIMUM_QUOTAS * 2);
+		if (!x360_entries_matched(cache, entries, n, target, theirs, count, to, why, why_size, how, how_size))
+			goto done;
+		h3_cache_map_signature_hash(target, &hash);
+	}
+numbered:
+	if (count > H3SF_MAP_VARIANT_QUOTAS)
+	{
+		snprintf(why, why_size, "the map's palettes have %ld kinds, more than a 360 file holds", count);
 		goto done;
 	}
 	memset(file, 0, sizeof(*file));
@@ -1618,26 +1915,26 @@ static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct
 	file->version = H3SF_MAP_VARIANT_VERSION;
 	file->scenario_objects = (int16_t)variant->scenario_count;
 	file->variant_objects = (int16_t)variant->object_count;
-	file->quota_count = (int16_t)n;
+	file->quota_count = (int16_t)count;
 	file->map_id = (int32_t)variant->map_id;
 	memcpy(file->bounds, variant->bounds, sizeof(file->bounds));
 	file->engine_subtype = h->kind;
 	file->budget = variant->budget;
 	file->spent = variant->spent;
 	file->built_in = h->built_in;
-	file->map_signature_hash = h3_cache_map_signature_hash(cache, &hash) ? (uint32_t)hash : (uint32_t)h->checksum;
+	file->map_signature_hash = (uint32_t)hash;
 	for (k = 0; k < H3SF_OBJECT_TYPES; k++)
 		file->type_start[k] = (int16_t)((int)h->starts[k] - 1);
 	for (k = 0; k < H3SF_SIMULATION_INDICES; k++)
 		file->simulation[k] = -1;
-	/* the quotas: every palette entry, with what the variant's own quota of it says */
-	for (e = 0; e < n; e++)
+	/* the quotas: every palette entry of the 360 map, with what the variant's own quota of it says */
+	for (e = 0; e < count; e++)
 	{
 		struct h3sf_map_variant_quota *fq = &file->quotas[e];
 
-		fq->definition = (uint32_t)entries[e].datum;
-		fq->maximum_allowed = entries[e].most;
-		fq->price = entries[e].price;
+		fq->definition = (uint32_t)theirs[e].datum;
+		fq->maximum_allowed = theirs[e].most;
+		fq->price = theirs[e].price;
 	}
 	for (q = 0; q < variant->quota_count; q++)
 	{
@@ -1648,7 +1945,7 @@ static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct
 		for (e = 0; e < n && remap[q] == NONE; e++)
 		{
 			if (((unsigned long)entries[e].palette << 16 | entries[e].index) == id || (id >> 16 > 7 && tag != NONE && entries[e].tag == tag))
-				remap[q] = e;
+				remap[q] = to[e];
 		}
 		if (remap[q] != NONE && (id >> 16) >= 1 && (id >> 16) <= 7)
 		{
@@ -1657,8 +1954,12 @@ static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct
 			fq->minimum = variant->quotas[q].minimum;
 			fq->maximum = variant->quotas[q].maximum;
 			fq->placed = variant->quotas[q].count;
-			fq->maximum_allowed = variant->quotas[q].most;
-			fq->price = variant->quotas[q].price;
+			/* (the 360 map's own most allowed and price: the Collection changed many) */
+			if (own)
+			{
+				fq->maximum_allowed = variant->quotas[q].most;
+				fq->price = variant->quotas[q].price;
+			}
 		}
 	}
 	for (i = 0; i < H3SF_MAP_VARIANT_OBJECTS; i++)
@@ -1674,6 +1975,12 @@ static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct
 		fo->team = 9;
 		if (i >= variant->object_count || !o->exists)
 			continue;
+		/* (an object the variant added, of a kind the 360 map hasn't: left out) */
+		if (i >= variant->scenario_count && o->quota >= 0 && o->quota < variant->quota_count && remap[o->quota] == NONE)
+		{
+			left_out++;
+			continue;
+		}
 		fo->flags = o->flags;
 		fo->quota = o->quota >= 0 && o->quota < variant->quota_count ? (int32_t)remap[o->quota] : -1;
 		if (o->has_parent)
@@ -1729,8 +2036,14 @@ static boolean x360_write(struct h3_cache *cache, unsigned long scenario, struct
 		if (!written)
 			snprintf(why, why_size, "%s was not written whole", path);
 	}
+	if (dropped)
+		*dropped = left_out;
 done:
+	if (target && target != cache)
+		h3_cache_close(target);
 	free(bytes);
+	free(to);
+	free(theirs);
 	free(entries);
 	free(file);
 	return written;
@@ -2291,8 +2604,15 @@ void h3_map_variant_cache_opened(
 			char why_not[200];
 
 			snprintf(written_for, sizeof(written_for), "%s", base_key);
-			if (x360_write(cache, scenario, variant, x360_path, why_not, sizeof(why_not)))
-				platform_log("h3 map variant: %s: \"%s\" written as an Xbox 360 file: %s", h3_cache_name(cache), variant->title, x360_path);
+			char how_written[300], dropped_text[24];
+			long dropped;
+
+			if (x360_write(cache, scenario, variant, x360_path, why_not, sizeof(why_not), &dropped, how_written, sizeof(how_written)))
+			{
+				snprintf(dropped_text, sizeof(dropped_text), "%ld", dropped);
+				platform_log("h3 map variant: %s: \"%s\" written as an Xbox 360 file: %s (%s%s)", h3_cache_name(cache), variant->title,
+					x360_path, how_written, dropped ? "; objects of kinds the 360 map hasn't left out: " : "", dropped ? dropped_text : "");
+			}
 			else
 				platform_log("h3 map variant: %s: \"%s\" not written as an Xbox 360 file: %s", h3_cache_name(cache), variant->title, why_not);
 		}
@@ -2303,6 +2623,85 @@ void h3_map_variant_cache_opened(
 		free(blocks[b].palette);
 	}
 	free(variant);
+}
+
+/* ---------- a layout exported for an Xbox 360 */
+
+boolean h3_map_variant_export_x360(
+	char const *layout,
+	char const *path,
+	char *why,
+	size_t why_size,
+	char *how,
+	size_t how_size)
+{
+	char map[32], directory[900], name[256], file[900], reason[200];
+	struct h3_cache *cache;
+	struct h3_map_variant *variant;
+	unsigned long scenario, map_id;
+	long dropped = 0;
+	boolean ok = FALSE;
+
+	if (how && how_size)
+		how[0] = 0;
+	pthread_mutex_lock(&h3mv.lock);
+	snprintf(map, sizeof(map), "%s", h3mv.folder_map);
+	snprintf(directory, sizeof(directory), "%s", h3mv.maps_directory);
+	pthread_mutex_unlock(&h3mv.lock);
+	if (layout && layout[0])
+		snprintf(name, sizeof(name), "%s", layout);
+	else
+		selected_get(name, sizeof(name));
+	if (!map[0] || !directory[0])
+	{
+		snprintf(why, why_size, "no multiplayer map is loaded");
+		return FALSE;
+	}
+	if (!name[0])
+	{
+		snprintf(why, why_size, "no layout was named and none is chosen");
+		return FALSE;
+	}
+	if (!path || !path[0])
+	{
+		snprintf(why, why_size, "no file to write was named");
+		return FALSE;
+	}
+	if (!(cache = h3_cache_open(directory, map, reason, sizeof(reason))))
+	{
+		snprintf(why, why_size, "%s.map doesn't open: %s", map, reason);
+		return FALSE;
+	}
+	variant = malloc(sizeof(*variant));
+	if (!variant)
+		snprintf(why, why_size, "out of memory");
+	else if (!(scenario = scenario_of(cache)))
+		snprintf(why, why_size, "%s's scenario is not read", map);
+	else if (map_id = h3_cache_read32(cache, scenario + H3MV_SCNR_MAP_ID),
+		!variant_find(directory, name, map_id, variant, file, sizeof(file), reason, (long)sizeof(reason)))
+	{
+		snprintf(why, why_size, "\"%s\" %s", name, reason[0] ? reason : "is no layout of this map in the map variant folders");
+	}
+	else if (variant->x360 && !x360_resolve(cache, scenario, variant, reason, sizeof(reason), file, sizeof(file)))
+		snprintf(why, why_size, "\"%s\" doesn't fit this map: %s", name, reason);
+	else if (!x360_write(cache, scenario, variant, path, reason, sizeof(reason), &dropped, how, how_size))
+		snprintf(why, why_size, "\"%s\" is not written: %s", name, reason);
+	else
+	{
+		if (dropped && how && how_size)
+		{
+			size_t length = strlen(how);
+
+			snprintf(how + length, how_size - length, "; %ld objects of kinds the 360 map hasn't left out", dropped);
+		}
+		platform_log("h3 map variant: %s: \"%s\" exported as an Xbox 360 file: %s (%s)", map, variant->title, path, how ? how : "");
+		ok = TRUE;
+	}
+	if (!ok)
+		platform_log("h3 map variant: %s: not exported: %s", map, why);
+	free(variant);
+	h3_cache_close(cache);
+	return ok;
 }
 
 /* ---------- Forge's save */

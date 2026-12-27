@@ -21,6 +21,11 @@ The tests' commands ("@equip import ..."):
   infection, king, territories, juggernaut, vip) written as an Xbox 360 game variant file.
 - "@equip import roundtrip": every built-in game variant of the level written as a 360 file, read back and compared,
   setting by setting and trait by trait.
+
+Going the other way (h3_export_command, Forge's "export"): a layout written as a 360 map variant file with the 360 map's
+own numbers (h3_map_variant_export_x360), a game type as a 360 game variant file, and either put in a content package
+under the name Halo 3 gives its kind (the original's saved_game_files_get_saved_game_file_name), not signed. The tests'
+"@equip export ..." are the same commands, and "@equip export all DIR" writes every built-in game variant of the level.
 */
 
 #include "cseries.h"
@@ -681,10 +686,263 @@ static boolean h3i_round_trip(struct h3_variant_settings const *builtin, char *w
 	return same;
 }
 
+/* ---------- exporting for an Xbox 360 */
+
+/* the name Halo 3 gives a saved file of a type inside its package (the original's saved_game_files_get_saved_game_file_name) */
+static char const *h3i_package_file_name(int32_t file_type)
+{
+	static char const *const names[] =
+	{
+		"mmiof.bmf", "variant.ctf", "variant.slayer", "variant.oddball", "variant.koth", "variant.jugg", "variant.terries",
+		"variant.assault", "variant.zombiez", "variant.vip", "sandbox.map",
+	};
+
+	return file_type >= 1 && file_type < (int32_t)NUMBEROF(names) ? names[file_type] : NULL;
+}
+
+boolean h3_export_package(char const *in, char const *out, char *why, size_t why_size)
+{
+	char reason[H3SF_WHY_SIZE];
+	unsigned char *data = NULL, *package = NULL;
+	size_t size, package_size;
+	struct h3sf_blf blf;
+	struct h3sf_metadata metadata;
+	char const *name = NULL;
+	boolean ok = FALSE;
+	int kind;
+
+	if (!in || !in[0] || !out || !out[0])
+	{
+		snprintf(why, why_size, "a saved file and a package to write are both needed");
+		return FALSE;
+	}
+	if (!(data = h3i_read(in, &size, reason, sizeof(reason))))
+	{
+		snprintf(why, why_size, "%s: %s", in, reason);
+		return FALSE;
+	}
+	memset(&metadata, 0, sizeof(metadata));
+	if (h3pkg_is_package(data, size))
+		snprintf(why, why_size, "%s is a package already", in);
+	else if (!h3sf_blf_read(data, size, &blf, reason, sizeof(reason)))
+		snprintf(why, why_size, "%s is not a Halo 3 saved file: %s", in, reason);
+	else if ((kind = h3sf_kind(&blf, reason, sizeof(reason))) == _h3sf_kind_game_variant)
+	{
+		struct h3sf_game_variant *variant = malloc(sizeof(*variant));
+
+		if (variant && h3sf_game_variant_read(data, &blf, variant, reason, sizeof(reason)))
+			metadata = variant->metadata;
+		else
+			snprintf(why, why_size, "%s doesn't read: %s", in, variant ? reason : "out of memory");
+		free(variant);
+	}
+	else if (kind == _h3sf_kind_map_variant)
+	{
+		struct h3sf_map_variant *variant = malloc(sizeof(*variant));
+
+		if (variant && h3sf_map_variant_read(data, &blf, variant, reason, sizeof(reason)))
+			metadata = variant->metadata;
+		else
+			snprintf(why, why_size, "%s doesn't read: %s", in, variant ? reason : "out of memory");
+		free(variant);
+	}
+	else
+		snprintf(why, why_size, "%s: %s", in, reason);
+	if (metadata.file_type && !(name = h3i_package_file_name(metadata.file_type)))
+		snprintf(why, why_size, "%s's file type (%d) is no game or map variant's", in, (int)metadata.file_type);
+	if (name)
+	{
+		/* (the whole file, as the Xbox 360 keeps it: its padding after the end chunk too) */
+		package_size = h3pkg_write(data, size, name, metadata.name, NULL, NULL, 0);
+		if (!package_size || !(package = malloc(package_size)) ||
+			h3pkg_write(data, size, name, metadata.name, NULL, package, package_size) != package_size)
+		{
+			snprintf(why, why_size, "the package can't be made");
+		}
+		else if (!h3i_write(out, package, package_size))
+			snprintf(why, why_size, "%s can't be written", out);
+		else
+		{
+			char title[64];
+
+			h3sf_name_text(metadata.name, title, sizeof(title));
+			platform_log("h3 export: \"%s\" (%s) put in an Xbox 360 content package, %lu bytes, not signed: %s", title, name,
+				(unsigned long)package_size, out);
+			ok = TRUE;
+		}
+	}
+	if (!ok)
+		platform_log("h3 export: no package made: %s", why);
+	free(package);
+	free(data);
+	return ok;
+}
+
+boolean h3_export_game_variant(char const *name, char const *path, char *why, size_t why_size)
+{
+	struct h3sf_game_variant *file = malloc(sizeof(*file));
+	unsigned char *bytes = malloc(H3SF_GAME_VARIANT_FILE_SIZE);
+	char stem[64], reason[H3SF_WHY_SIZE], word[32];
+	boolean ok = FALSE;
+
+	if (!file || !bytes)
+		snprintf(why, why_size, "out of memory");
+	else if (!name || !name[0] || !path || !path[0])
+		snprintf(why, why_size, "a game type and a file to write are both needed");
+	/* an imported game variant, by its ".mpvr" name or path: written back as it came */
+	else if ((strlen(name) > 5 && !strcasecmp(name + strlen(name) - 5, ".mpvr")) || strchr(name, '/') || strchr(name, '\\'))
+	{
+		if (!h3_import_game_variant_find(name, file, stem, sizeof(stem), reason, sizeof(reason)))
+			snprintf(why, why_size, "%s %s", name, reason[0] ? reason : "is no imported game variant");
+		else
+			ok = TRUE;
+	}
+	/* a built-in variant of the level loaded: "<type> <name>" */
+	else
+	{
+		char const *space = strchr(name, ' ');
+		size_t length = space ? (size_t)(space - name) : 0;
+		short type;
+
+		if (!space || length >= sizeof(word))
+			snprintf(why, why_size, "%s: a built-in game type is \"<type> <name>\", an imported one \"<name>.mpvr\"", name);
+		else
+		{
+			memcpy(word, name, length);
+			word[length] = 0;
+			while (*space == ' ')
+				space++;
+			if ((type = h3i_type_by_word(word)) == NONE)
+				snprintf(why, why_size, "%s is no Halo 3 game type", word);
+			else if (!h3_variants_to_file(type, space, file))
+				snprintf(why, why_size, "the level has no %s variant %s", word, space);
+			else
+				ok = TRUE;
+		}
+	}
+	if (ok)
+	{
+		ok = FALSE;
+		if (h3sf_game_variant_write(file, bytes, H3SF_GAME_VARIANT_FILE_SIZE) != H3SF_GAME_VARIANT_FILE_SIZE)
+			snprintf(why, why_size, "it can't be made");
+		else if (!h3i_write(path, bytes, H3SF_GAME_VARIANT_FILE_SIZE))
+			snprintf(why, why_size, "%s can't be written", path);
+		else
+		{
+			char title[64];
+
+			h3sf_name_text(file->metadata.name, title, sizeof(title));
+			platform_log("h3 export: the %s game variant \"%s\" written as an Xbox 360 file: %s", h3i_engine_name(file->engine), title, path);
+			ok = TRUE;
+		}
+	}
+	if (!ok)
+		platform_log("h3 export: no game variant written: %s", why);
+	free(bytes);
+	free(file);
+	return ok;
+}
+
+/* "<words...> <last>": the last word cut off (FALSE: fewer than two) */
+static boolean h3i_last_word(char const *text, char *first, size_t first_size, char *last, size_t last_size)
+{
+	char const *end, *space;
+
+	while (*text == ' ')
+		text++;
+	end = text + strlen(text);
+	while (end > text && end[-1] == ' ')
+		end--;
+	for (space = end; space > text && space[-1] != ' '; space--)
+		;
+	if (space == end)
+		return FALSE;
+	snprintf(last, last_size, "%.*s", (int)(end - space), space);
+	while (space > text && space[-1] == ' ')
+		space--;
+	snprintf(first, first_size, "%.*s", (int)(space - text), text);
+	return TRUE;
+}
+
+boolean h3_export_command(char const *rest, char *why, size_t why_size)
+{
+	char what[H3_IMPORT_PATH_SIZE], path[H3_IMPORT_PATH_SIZE], how[400];
+
+	while (rest && *rest == ' ')
+		rest++;
+	if (!rest || !rest[0])
+	{
+		snprintf(why, why_size, "export map [<layout>] <file> | export gametype <type> <name> <file> | export gametype <name>.mpvr <file> | "
+			"export package <saved file> <package>");
+		return FALSE;
+	}
+	if (!strncmp(rest, "map ", 4) || !strcmp(rest, "map"))
+	{
+		if (!h3i_last_word(rest + 3, what, sizeof(what), path, sizeof(path)))
+		{
+			snprintf(why, why_size, "export map [<layout>] <file>");
+			return FALSE;
+		}
+		return h3_map_variant_export_x360(what, path, why, why_size, how, sizeof(how));
+	}
+	if (!strncmp(rest, "gametype ", 9))
+	{
+		if (!h3i_last_word(rest + 9, what, sizeof(what), path, sizeof(path)) || !what[0])
+		{
+			snprintf(why, why_size, "export gametype <type> <name> <file>, or <name>.mpvr <file>");
+			return FALSE;
+		}
+		return h3_export_game_variant(what, path, why, why_size);
+	}
+	if (!strncmp(rest, "package ", 8))
+	{
+		if (!h3i_last_word(rest + 8, what, sizeof(what), path, sizeof(path)) || !what[0])
+		{
+			snprintf(why, why_size, "export package <saved file> <package>");
+			return FALSE;
+		}
+		return h3_export_package(what, path, why, why_size);
+	}
+	snprintf(why, why_size, "export what? map, gametype or package");
+	return FALSE;
+}
+
 boolean h3_import_test_command(char const *command)
 {
 	char a[64], b[64], path[H3_IMPORT_PATH_SIZE];
 
+	/* ("@equip export all DIR": every built-in variant of the level written as an Xbox 360 file in DIR, <type>_<name>.mpvr) */
+	if (!strncmp(command, "@equip export all ", 18))
+	{
+		static char const *const words[NUMBER_OF_H3_VARIANT_TYPES] =
+		{
+			"slayer", "oddball", "ctf", "assault", "infection", "king", "territories", "juggernaut", "vip",
+		};
+		long k, written = 0, count = h3_variants_count();
+
+		for (k = 0; k < count; k++)
+		{
+			struct h3_variant_settings const *builtin = h3_variants_at(k);
+			char name[H3_VARIANT_NAME_SIZE + 16], why[H3_IMPORT_WHY_SIZE];
+
+			if (!builtin || builtin->type < 0 || builtin->type >= NUMBER_OF_H3_VARIANT_TYPES)
+				continue;
+			snprintf(name, sizeof(name), "%s %s", words[builtin->type], builtin->name);
+			snprintf(path, sizeof(path), "%s/%s_%s.mpvr", command + 18, words[builtin->type], builtin->name);
+			written += h3_export_game_variant(name, path, why, sizeof(why));
+		}
+		platform_log("h3 export: %ld of the level's %ld built-in game variants written as Xbox 360 files in %s", written, count, command + 18);
+		return TRUE;
+	}
+	/* ("@equip export ...": as Forge's "export", h3_export_command) */
+	if (!strncmp(command, "@equip export ", 14))
+	{
+		char why[H3_IMPORT_WHY_SIZE];
+
+		if (!h3_export_command(command + 14, why, sizeof(why)))
+			platform_log("h3 export: %s: %s", command + 14, why);
+		return TRUE;
+	}
 	if (strncmp(command, "@equip import", 13))
 		return FALSE;
 	if (sscanf(command, "@equip import write %63s %63s %899s", a, b, path) == 3)

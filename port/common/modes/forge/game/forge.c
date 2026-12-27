@@ -7345,6 +7345,26 @@ boolean forge_command(
 			"forge variant" : "play it as", result.name);
 		return TRUE;
 	}
+	/* (Halo 3: "export map|gametype|package ..." - a layout or game type written as an Xbox 360 file, or put in a
+	package; halo2/h3_import.c) */
+	if (!strcmp(word, "export"))
+	{
+		boolean halo3_mode_active(void);
+		char why[H3_IMPORT_WHY_SIZE];
+
+		if (!halo3_mode_active())
+		{
+			console_warning("forge export: Halo 3's files are for Halo 3 mode");
+			return FALSE;
+		}
+		if (!h3_export_command(rest, why, sizeof(why)))
+		{
+			console_warning("forge export: %s", why);
+			return FALSE;
+		}
+		console_printf(FALSE, "forge export: written (not signed: a 360 takes it once your own tools sign it)");
+		return TRUE;
+	}
 #endif
 	if (!strcmp(word, "layouts"))
 	{

@@ -205,6 +205,19 @@ boolean h3_map_variant_applied_get(
 	char const *map_name,
 	struct h3_map_variant_applied *applied);
 
+/* a layout of the map loaded (by its name or title, or a file's path; "" the chosen one) written as an Xbox 360
+map variant file at path: the 360 map's own object numbers and checksum (on the Collection's map, from the player's
+360 copy of it in the data folder's maps_halo3_x360, else an imported 360 file of it; refused without either),
+objects of kinds the 360 map hasn't left out. Not signed: a 360 takes it once the player's own tools have put it in a
+package and signed it. FALSE, why said; how says how the objects were numbered */
+boolean h3_map_variant_export_x360(
+	char const *layout,
+	char const *path,
+	char *why,
+	size_t why_size,
+	char *how,
+	size_t how_size);
+
 /* (Forge's save) the session's map saved as a map variant file: the variant laid over the map - or, with none,
 the map as it is, made from a variant of the map in the folders with its changes taken off -, the editor's changes
 on it: each removed object one of the map's at that place (the nearest within a step), each added one a kind by
