@@ -23,16 +23,16 @@ the Vita's port does not have yet").
 
 /* ---------- the renderer's hooks into the game */
 
-/* the renderer told a map's tags went (Halo CE Vita's cache_files.c,
-between maps): the game has no such call; never called on Warthog yet */
+/* the renderer told a map's tags went (the game's cache_files.c
+scenario_tags_unload, between maps, after the texture cache closes) */
 void (*platform_renderer_map_unloaded)(void);
 
 /* the settings' generation: bumped by Halo CE Vita's settings panel. The
 game's settings are config.toml's (config_changes); the pad's are read once */
 volatile unsigned long halo_settings_generation = 1;
 
-/* the map's generation (a new map's textures forgotten): Halo CE Vita's
-cache_files.c bumped it at each map load */
+/* the map's generation (a new map's textures forgotten): bumped by the
+game's cache_files.c scenario_tags_unload as each map goes */
 unsigned long halo_map_generation = 1;
 
 /* texture streaming's stand-ins (Halo CE Vita's rasterizer_xbox.c bound a
