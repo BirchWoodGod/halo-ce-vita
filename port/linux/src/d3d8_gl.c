@@ -10269,7 +10269,7 @@ static void bloom_pass(float threshold, float brightness)
 	static const float box_factor = 0.25f;
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
-	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height;
 	int source, destination, pass;
 	float step = 1.0f;
 	GLuint composite;
@@ -10304,7 +10304,6 @@ static void bloom_pass(float threshold, float brightness)
 	render_target_resolve(&back_buffer->target);
 	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
 		framebuffer_get(back_buffer->target.texture, 0);
-	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
 	glDisable(GL_SCISSOR_TEST);
@@ -10314,19 +10313,18 @@ static void bloom_pass(float threshold, float brightness)
 	glDisable(GL_BLEND);
 	glDepthMask(GL_FALSE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	/* (the frame into the first target: the taps a quarter of a small
-	target's texel out, by Halo 2's whole ratio of the sizes) */
-	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
+	/* (the frame at 480 lines, as the Xbox drew it: four taps' mean, a
+	quarter of a target's texel out) */
+	bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
 		back_buffer->target.texture,
-		0.25f * (float)(frame_width / small_width) / (float)frame_width,
-		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold);
-	/* (the two stretches) */
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
-	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		0.25f / (float)width, 0.25f / (float)height, 0.25f);
+	/* (its bright part at a quarter of that: render_filter_bloom's 160 x 120
+	from 640 x 480 - four taps a texel of the 480 lines out, each between four
+	texels, so the mean of the four by four the small texel covers, and only
+	then past the threshold, times four. Past the threshold first, a sign's
+	lit letters bloomed each by itself where the Xbox's block mean was under it) */
+	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_PRIMARY], 0), small_width, small_height,
+		targets[BLOOM_DOWNSAMPLED], 1.0f / (float)width, 1.0f / (float)height, threshold);
 	/* (the blur, back and forth) */
 	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
 	for (pass = 0; (float)pass < blur_amount; pass++)
