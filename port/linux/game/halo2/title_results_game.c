@@ -599,20 +599,24 @@ static void finish(void)
 			statistic(entry, "ctf_flag_grabs", statistics->multiplayer_statistics.ctf_statistics.flag_grabs);
 			statistic(entry, "ctf_flag_returns", statistics->multiplayer_statistics.ctf_statistics.flag_returns);
 			break;
+		/* (the engine counts its times in ticks; the original's are seconds,
+		as seconds_alive, game_results_record_and_updates.cpp's table) */
 		case game_engine_oddball:
 			statistic(entry, juggernaut ? "juggernaut_total_control_time" : "oddball_time_with_ball",
-				statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball);
+				statistics->multiplayer_statistics.oddball_statistics.time_with_the_ball / TICKS_PER_SECOND);
 			statistic(entry, juggernaut ? "juggernaut_kills" : "oddball_ball_carrier_kills",
 				statistics->multiplayer_statistics.oddball_statistics.ball_carrier_kills);
 			statistic(entry, juggernaut ? "juggernaut_kills_as_juggernaut" :
 				"oddball_kills_as_carrier", statistics->multiplayer_statistics.oddball_statistics.kills_as_ball_carrier);
 			break;
 		case game_engine_king:
-			statistic(entry, "king_time_on_hill", statistics->multiplayer_statistics.king_statistics.time_on_hill);
+			statistic(entry, "king_time_on_hill",
+				statistics->multiplayer_statistics.king_statistics.time_on_hill / TICKS_PER_SECOND);
 			break;
 		case game_engine_race:
 			statistic(entry, "race_laps", statistics->multiplayer_statistics.race_statistics.laps);
-			statistic(entry, "race_best_lap_time", statistics->multiplayer_statistics.race_statistics.best_lap_time);
+			statistic(entry, "race_best_lap_time",
+				statistics->multiplayer_statistics.race_statistics.best_lap_time / TICKS_PER_SECOND);
 			break;
 		}
 		/* the title's own record: Halo 2's 24 medals and its counts */

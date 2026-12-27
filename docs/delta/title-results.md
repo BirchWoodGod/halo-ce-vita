@@ -176,10 +176,12 @@ the statistic table).
 | `oddball_time_with_ball`, `oddball_ball_carrier_kills`, `oddball_kills_as_carrier` | (23, 26, 25) | Oddball's statistics |
 | `king_kills_on_hill`, `king_kills_from_hill` | (28, 27) | the original's King slots hold these kills, not times |
 | `king_time_on_hill` | (none) | this engine's time on the hill, added |
-| `juggernaut_kills`, `juggernaut_kills_as_juggernaut`, `juggernaut_total_control_time` | (38-40) | Juggernaut, played on Oddball's engine (`h2_rules_juggernaut`) |
+| `juggernaut_kills`, `juggernaut_kills_as_juggernaut`, `juggernaut_total_control_time` | (38-40) | Juggernaut: Oddball's engine with its juggernaut ball type |
 | `head_shots` | (damage category headshots, summed) | Halo 2's medal record |
 | `shots_fired`, `shots_hit` | (damage categories, summed) | the game's own counts |
 | `race_laps`, `race_best_lap_time` | (none) | this engine's Race, added |
+
+Times are whole seconds, as the original's were.
 
 These are not sent:
 
