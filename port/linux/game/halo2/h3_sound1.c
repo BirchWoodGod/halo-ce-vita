@@ -3518,6 +3518,7 @@ static struct
 boolean h3_level_parts_on(void);
 long h3_level_parts_installed(void);
 short h2_effects_surface_material(char const *name);
+char const *h2_effects_material_stand_in(short type, long k);
 
 static boolean s1m_material_valid(short m)
 {
@@ -3864,11 +3865,24 @@ that type by its name, h2_effects_surface_material's rule) */
 static short s1m_material_of_type(short type)
 {
 	short m;
+	long k;
+	char const *name;
 
 	for (m = 0; m < s1m.material_count && type != NONE; m++)
 	{
 		if (h2_effects_surface_material(h3_cache_string(s1.cache, field32(s1m_material(m)))) == type)
 			return m;
+	}
+	/* (a type no Halo 3 material's name stands for - the sentinel's and the
+	monitor's, the Halo 2 vehicles' armor -: the material h2_effects.c's
+	impacts give it) */
+	for (k = 0; type != NONE && (name = h2_effects_material_stand_in(type, k)) != NULL; k++)
+	{
+		for (m = 0; m < s1m.material_count; m++)
+		{
+			if (!strcmp(h3_cache_string(s1.cache, field32(s1m_material(m))), name))
+				return m;
+		}
 	}
 	return NONE;
 }
@@ -3926,6 +3940,21 @@ static short s1m_object_tag_material(long tag, short material_index)
 	return (short)field16(names + 0x10);
 }
 
+/* a vehicle's Halo 3 vehicle in this level's files: the one its tag's last
+part names (h2_vehicles.c makes h2\vehicles\banshee from
+objects\vehicles\banshee\banshee), NONE if this level has none */
+static long s1m_vehicle_tag(long definition_index)
+{
+	char const *name = tag_get_name(definition_index), *last;
+	char path[160];
+
+	if (!name || !(last = strrchr(name, '\\')) || !last[1])
+		return NONE;
+	last++;
+	snprintf(path, sizeof(path), "objects\\vehicles\\%s\\%s", last, last);
+	return h3_cache_find_tag(s1.cache, 'vehi', path);
+}
+
 /* an object's surface: a player's, its Halo 3 biped model's material of that type; a level object's, its Halo 3
 object's; NONE another's */
 static short s1m_object_material(long object_index, short material_type, short material_index)
@@ -3942,6 +3971,8 @@ static short s1m_object_material(long object_index, short material_type, short m
 		s1m.known = TRUE;
 		s1m.known_definition = o->definition_index;
 		s1m.known_tag = h3_level_object_h3_tag(o->definition_index);
+		if (s1m.known_tag == NONE && o->object.type == _object_type_vehicle)
+			s1m.known_tag = s1m_vehicle_tag(o->definition_index);
 	}
 	return s1m_object_tag_material(s1m.known_tag, material_index);
 }
