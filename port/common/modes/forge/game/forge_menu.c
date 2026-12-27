@@ -179,6 +179,10 @@ enum
 	_option_grab_range,
 	_option_held_facing,
 	_option_full_list,
+	/* (not Halo 3's: off by default - forge_select.inc, forge_magnets.inc) */
+	_option_multi_select,
+	_option_magnets,
+	_option_magnets_shown,
 	_option_undo,
 	_option_redo,
 	_option_round,
@@ -226,7 +230,8 @@ static struct
 
 static char const *const option_labels[NUMBER_OF_OPTIONS] =
 {
-	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
+	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "MULTI-SELECT", "MAGNETS",
+	"MAGNET MARKS", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
 	"CLEAR ALL AI", "PLAY AS SPARTAN", "CONTROLS",
 };
 
@@ -720,6 +725,25 @@ static short grab_range(void)
 	return (short)NUMBEROF(grab_ranges) - 1;
 }
 
+/* OPTIONS' MAGNETS: off, or game.forge_magnet_strength's values (game.forge_magnets on), in the row's order */
+static char const *const magnet_strengths[] = { "weak", "medium", "strong" };
+static char const *const magnet_names[] = { "OFF", "WEAK", "MEDIUM", "STRONG" };
+
+static short magnet_row_value(void)
+{
+	char const *strength = config_string("game.forge_magnet_strength");
+	short index;
+
+	if (!config_boolean("game.forge_magnets"))
+		return 0;
+	for (index = 0; index < (short)NUMBEROF(magnet_strengths); index++)
+	{
+		if (strength && !strcmp(strength, magnet_strengths[index]))
+			return (short)(index + 1);
+	}
+	return 2;
+}
+
 /* OPTIONS' HELD FACING: game.forge_held_facing's values, in the row's
 order, and the row's words for them */
 static char const *const held_facings[] = { "keep", "view" };
@@ -762,6 +786,22 @@ static void game_option_step(short row, short step)
 	case _option_held_facing:
 		config_write("game.forge_held_facing", held_facings[held_facing() ? 0 : 1]);
 		break;
+	case _option_multi_select:
+		config_write("game.forge_multi_select", config_boolean("game.forge_multi_select") ? "false" : "true");
+		break;
+	case _option_magnets:
+	{
+		short count = (short)NUMBEROF(magnet_names);
+		short next = (short)((magnet_row_value() + count + (step < 0 ? -1 : 1)) % count);
+
+		config_write("game.forge_magnets", next ? "true" : "false");
+		if (next)
+			config_write("game.forge_magnet_strength", magnet_strengths[next - 1]);
+		break;
+	}
+	case _option_magnets_shown:
+		config_write("game.forge_magnets_shown", config_boolean("game.forge_magnets_shown") ? "false" : "true");
+		break;
 	case _option_full_list:
 		/* (game.forge_full_list: OBJECTS' rows change) */
 		config_write("game.forge_full_list", config_boolean("game.forge_full_list") ? "false" : "true");
@@ -786,6 +826,9 @@ static void game_option_choose(short row)
 	case _option_grab_range:
 	case _option_held_facing:
 	case _option_full_list:
+	case _option_multi_select:
+	case _option_magnets:
+	case _option_magnets_shown:
 		game_option_step(row, 1);
 		return;
 	case _option_undo:
@@ -1629,6 +1672,15 @@ static void option_row_text(short row, char *label, int label_size, char *value,
 		break;
 	case _option_full_list:
 		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_full_list") ? "ON" : "OFF");
+		break;
+	case _option_multi_select:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_multi_select") ? "ON" : "OFF");
+		break;
+	case _option_magnets:
+		snprintf(value, (size_t)value_size, "%s", magnet_names[magnet_row_value()]);
+		break;
+	case _option_magnets_shown:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_magnets_shown") ? "SHOWN" : "HIDDEN");
 		break;
 	case _option_undo:
 		snprintf(label, (size_t)label_size, "UNDO (%d)", view->undo);

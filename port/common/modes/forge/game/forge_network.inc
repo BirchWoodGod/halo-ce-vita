@@ -58,16 +58,22 @@ one of an operation not known is passed over):
 	58	the layout's record flags (FORGE_RECORD_*)
 	59	(a palette kind) its run-time minimum; (a refusal) why
 	60	respawn seconds (16 bits)
-	62	(a palette kind) its run-time maximum reserved (16 bits)
+	62	(a palette kind) its run-time maximum reserved (16 bits); (an object
+		placed or moved) its Halo 3 symmetry at 62 and spare clips at 63
+		(0 the weapon's own, else the clips plus one: forge_halo3_properties.inc)
 A marker's entry (FORGE_NET_MARKER, and a client's asking to place or move
 one) holds at 12 its id, at 16 its kind (16 bits), at 18 its channel (16
 bits), at 3 its team, at 20 its place, at 56 its option (16 bits), at 60
 its game types (16 bits) and at 4 a volume's shape, sizes, amount and
-target (6 bytes). A client's asking about a property holds the object as
+target (6 bytes) - any other marker's Halo 3 boundary there: its shape and
+sizes (5 bytes) -, and at 62 its Halo 3 symmetry. A client's asking about a property holds the object as
 its other askings do (or bit 3 and a marker's id), at 59 the property and at
 60 the step (signed); its asking to undo at 59 whether it is a redo; its
 asking to save the layout's title at 20 (44 bytes); a notice to the machine
-that asked its words at 4 (60 bytes).
+that asked its words at 4 (60 bytes). A client's asking to place, move or delete
+holds at 59 its group (0 none; forge_select.inc: a selection's askings, kept as one
+step of the host's history) and, to place, at 60 whether the copy is to be selected
+rather than held (1), which the host's FORGE_NET_HOLD answers with at 59.
 The Forge game's entry (FORGE_NET_GAME) holds at 4 the map's short name's
 hash, at 20 the Halo 3 budget, at 12 the host's layout count and at 28 the
 hash of the map variant file the host plays (0 none: h3_map_variant_net.c,
@@ -143,6 +149,7 @@ struct forge_net_sent
 	signed char team;
 	unsigned char flags;
 	unsigned short respawn_seconds;
+	struct forge_halo3_object halo3;
 	boolean seen;
 };
 
@@ -157,6 +164,7 @@ struct forge_net_marker_sent
 	short option;
 	struct forge_transform home;
 	unsigned char volume[6];
+	unsigned char symmetry;
 	boolean seen;
 };
 
@@ -225,6 +233,13 @@ static struct
 	short marker_count;
 	boolean asking;
 	long asker;
+	/* (a client) the group its askings are marked with now (0 none), the last; (the host) the last group asked for,
+	by which machine, and the host's own undo group it is */
+	unsigned char client_group;
+	unsigned char client_group_last;
+	long group_machine;
+	unsigned char group_asked;
+	unsigned short group_undo;
 } forge_net;
 
 static void forge_net_host_look_markers(struct forge_net_out *out);
@@ -518,6 +533,8 @@ static void forge_net_put_sent(struct forge_net_out *out, unsigned char operatio
 	forge_net_put_transform(entry, &sent->home);
 	entry[58] = sent->flags;
 	forge_net_put16(entry + 60, sent->respawn_seconds);
+	entry[62] = sent->halo3.symmetry;
+	entry[63] = (unsigned char)(sent->halo3.spare_clips == FORGE_SPARE_CLIPS_OWN ? 0 : MIN(sent->halo3.spare_clips, 254) + 1);
 }
 
 static void forge_net_put_gone(struct forge_net_out *out, struct forge_net_gone const *gone)
@@ -598,6 +615,7 @@ static void forge_net_host_look(
 			sent->team = placed->team;
 			sent->flags = placed->flags;
 			sent->respawn_seconds = placed->respawn_seconds;
+			sent->halo3 = placed->halo3;
 			sent->seen = TRUE;
 			forge_net_put_sent(&out, FORGE_NET_PLACE, sent, placed);
 			continue;
@@ -613,12 +631,14 @@ static void forge_net_host_look(
 		if ((long)(placed->settle_until - now) > 0)
 			continue;
 		if (!forge_transforms_equal(&placed->home, &sent->home) || placed->team != sent->team ||
-			placed->flags != sent->flags || placed->respawn_seconds != sent->respawn_seconds)
+			placed->flags != sent->flags || placed->respawn_seconds != sent->respawn_seconds ||
+			placed->halo3.symmetry != sent->halo3.symmetry || placed->halo3.spare_clips != sent->halo3.spare_clips)
 		{
 			sent->home = placed->home;
 			sent->team = placed->team;
 			sent->flags = placed->flags;
 			sent->respawn_seconds = placed->respawn_seconds;
+			sent->halo3 = placed->halo3;
 			forge_net_put_sent(&out, FORGE_NET_MOVE, sent, placed);
 		}
 	}
@@ -698,6 +718,15 @@ static void forge_net_marker_keep(struct forge_net_marker_sent *sent, struct for
 	sent->channel = spawn->channel;
 	sent->option = spawn->option;
 	sent->home = spawn->home;
+	sent->symmetry = spawn->symmetry;
+	if (!forge_spawn_is_volume(spawn))
+	{
+		/* (a hill's Halo 3 boundary in a volume's place) */
+		sent->volume[0] = spawn->shape;
+		csmemcpy(sent->volume + 1, spawn->shape_size, sizeof(spawn->shape_size));
+		sent->volume[5] = 0;
+		return;
+	}
 	sent->volume[0] = spawn->volume_shape;
 	sent->volume[1] = spawn->volume_size[0];
 	sent->volume[2] = spawn->volume_size[1];
@@ -713,7 +742,7 @@ static boolean forge_net_marker_same(struct forge_net_marker_sent const *sent, s
 	forge_net_marker_keep(&now, spawn);
 	return sent->kind == now.kind && sent->team == now.team && sent->game_types == now.game_types &&
 		sent->channel == now.channel && sent->option == now.option && forge_transforms_equal(&sent->home, &now.home) &&
-		!memcmp(sent->volume, now.volume, sizeof(now.volume));
+		!memcmp(sent->volume, now.volume, sizeof(now.volume)) && sent->symmetry == now.symmetry;
 }
 
 static void forge_net_put_marker(struct forge_net_out *out, struct forge_net_marker_sent const *sent)
@@ -728,6 +757,7 @@ static void forge_net_put_marker(struct forge_net_out *out, struct forge_net_mar
 	forge_net_put_transform(entry, &sent->home);
 	forge_net_put16(entry + 56, (unsigned short)sent->option);
 	forge_net_put16(entry + 60, sent->game_types);
+	entry[62] = sent->symmetry;
 }
 
 /* (the host's look) its markers' changes: an effect's or a decal's stay its own (their tags are of its campaign maps),
@@ -845,7 +875,33 @@ static long forge_net_asked_object(unsigned char const *entry)
 	}
 }
 
+static void forge_net_host_asked_one(unsigned char const *entry, long machine_index);
+
+/* (the host) a client's asking done; one of a group (forge_select.inc: a selection's), in one undo group with the
+group's others */
 static void forge_net_host_asked(unsigned char const *entry, long machine_index)
+{
+	boolean grouped = entry[59] != 0 &&
+		(entry[0] == FORGE_NET_ASK_PLACE || entry[0] == FORGE_NET_ASK_MOVE || entry[0] == FORGE_NET_ASK_DELETE);
+
+	if (grouped)
+	{
+		if (forge_net.group_machine != machine_index || forge_net.group_asked != entry[59] || !forge_net.group_undo)
+		{
+			if (++forge_globals.undo_group_next == 0)
+				forge_globals.undo_group_next = 1;
+			forge_net.group_machine = machine_index;
+			forge_net.group_asked = entry[59];
+			forge_net.group_undo = forge_globals.undo_group_next;
+		}
+		forge_globals.undo_group = forge_net.group_undo;
+	}
+	forge_net_host_asked_one(entry, machine_index);
+	if (grouped)
+		forge_globals.undo_group = 0;
+}
+
+static void forge_net_host_asked_one(unsigned char const *entry, long machine_index)
 {
 	struct forge_transform transform;
 	long object_index;
@@ -882,8 +938,14 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 			forge_placed_of_object(object_index) ? forge_placed_of_object(object_index)->id : NONE);
 		/* (the machine that asked holds it, once it is there) */
 		forge_net_out_begin(&out, machine_index, FALSE);
-		forge_net_put32(forge_net_out_entry(&out, FORGE_NET_HOLD) + 12,
-			(unsigned long)(forge_placed_of_object(object_index) ? forge_placed_of_object(object_index)->id : NONE));
+		{
+			unsigned char *hold = forge_net_out_entry(&out, FORGE_NET_HOLD);
+
+			forge_net_put32(hold + 12,
+				(unsigned long)(forge_placed_of_object(object_index) ? forge_placed_of_object(object_index)->id : NONE));
+			/* (a selection's copy: selected there, not held) */
+			hold[59] = (unsigned char)(entry[60] == 1 ? 1 : 0);
+		}
 		forge_net_out_flush(&out);
 		return;
 	}
@@ -936,7 +998,8 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 		forge_object_name(object_index, name, sizeof(name));
 		platform_log("forge: network: machine %ld deleted %s (object %ld)", machine_index, name,
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index));
-		forge_delete(object_index);
+		/* (that one: the host's own selection is the host's) */
+		forge_delete_one(object_index);
 		return;
 	case FORGE_NET_ASK_UNDO:
 		platform_log("forge: network: machine %ld asked to %s", machine_index, entry[59] ? "redo" : "undo");
@@ -1243,8 +1306,18 @@ static void forge_net_client_heard(unsigned char const *entry)
 			forge_globals.placed_count, (long)forge_net_get32(entry + 12), forge_net_budget());
 		return;
 	case FORGE_NET_HOLD:
+		/* (a selection's copy: selected, forge_select.inc) */
+		if (entry[59] == 1)
+		{
+			forge_select_add_id(id);
+			forge_globals.select.asked_since = system_milliseconds();
+			return;
+		}
 		forge_net.hold_id = id;
 		forge_net.hold_since = system_milliseconds();
+		/* (the copy of a selection's target: one of the selection) */
+		if (forge_select_enabled() && system_milliseconds() - forge_globals.select.asked_since < 5000)
+			forge_select_add_id(id);
 		return;
 	case FORGE_NET_REFUSED:
 		forge_notice("%s", entry[59] == FORGE_NET_WHY_BUDGET ? "The host refused: over the budget" :
@@ -1323,6 +1396,8 @@ static void forge_net_client_heard(unsigned char const *entry)
 		placed->team = (signed char)entry[3];
 		placed->flags = entry[58];
 		placed->respawn_seconds = forge_net_get16(entry + 60);
+		placed->halo3.symmetry = (unsigned char)(entry[62] < NUMBER_OF_FORGE_SYMMETRIES ? entry[62] : _forge_symmetry_every_game);
+		placed->halo3.spare_clips = (unsigned char)(entry[63] ? entry[63] - 1 : FORGE_SPARE_CLIPS_OWN);
 		forge_net_client_put(placed, &transform, shared);
 		forge_physics_apply(placed);
 		return;
@@ -1395,6 +1470,17 @@ static void forge_net_client_heard(unsigned char const *entry)
 		spawn->channel = (short)forge_net_get16(entry + 18);
 		spawn->option = (short)forge_net_get16(entry + 56);
 		spawn->home = transform;
+		spawn->symmetry = (unsigned char)(entry[62] < NUMBER_OF_FORGE_SYMMETRIES ? entry[62] : _forge_symmetry_every_game);
+		if (!forge_spawn_is_volume(spawn))
+		{
+			short size;
+
+			spawn->shape = (unsigned char)(entry[4] == _forge_shape_cylinder || entry[4] == _forge_shape_box ? entry[4] :
+				_forge_shape_none);
+			for (size = 0; size < FORGE_SHAPE_SIZES; size++)
+				spawn->shape_size[size] = (unsigned char)(spawn->shape ? MIN(entry[5 + size], FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE) : 0);
+			return;
+		}
 		spawn->volume_shape = entry[4];
 		spawn->volume_size[0] = entry[5];
 		spawn->volume_size[1] = entry[6];
@@ -1480,7 +1566,47 @@ static unsigned char *forge_net_ask_entry(struct forge_net_out *out, unsigned ch
 	}
 	forge_transform_get(object_index, &transform);
 	forge_net_put_transform(entry, &transform);
+	entry[59] = forge_net.client_group;
 	return entry;
+}
+
+static void forge_net_client_group_begin(
+	void)
+{
+	if (!forge_net_client())
+		return;
+	if (++forge_net.client_group_last == 0)
+		forge_net.client_group_last = 1;
+	forge_net.client_group = forge_net.client_group_last;
+}
+
+static void forge_net_client_group_end(
+	void)
+{
+	forge_net.client_group = 0;
+}
+
+/* (forge_select.inc) a copy of one of the selection asked for: held once placed, or selected */
+static boolean forge_net_client_ask_copy(
+	long tag_index,
+	struct forge_transform const *transform,
+	boolean select_only)
+{
+	struct forge_net_out out;
+	unsigned char *entry;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	entry = forge_net_out_entry(&out, FORGE_NET_ASK_PLACE);
+	forge_net_put_tag(entry, tag_index);
+	forge_net_put_transform(entry, transform);
+	entry[59] = forge_net.client_group;
+	entry[60] = (unsigned char)(select_only ? 1 : 0);
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host for a copy of %s at %.2f %.2f %.2f (group %d, %s)", forge_tag_leaf(tag_index),
+		transform->position.x, transform->position.y, transform->position.z, (int)forge_net.client_group,
+		select_only ? "selected" : "held");
+	return TRUE;
 }
 
 static boolean forge_net_client_ask_place(
@@ -1500,6 +1626,7 @@ static boolean forge_net_client_ask_place(
 	transform.forward = *forward;
 	transform.up = *up;
 	forge_net_put_transform(entry, &transform);
+	entry[59] = forge_net.client_group;
 	forge_net_out_flush(&out);
 	forge_net.asks++;
 	platform_log("forge: network: asked the host to place %s at %.2f %.2f %.2f", forge_tag_leaf(tag_index), position->x,

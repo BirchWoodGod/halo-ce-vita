@@ -219,13 +219,57 @@ static short const forge_character_property_rows[] =
 	_forge_property_ai_vehicles, _forge_property_respawn, _forge_property_place_at_start, _forge_property_yaw,
 };
 
+/* (a Halo 3 map's) Halo 3's rows the engine's own have no field for, after
+the engine's rows, in Halo 3's order: a weapon's SPARE CLIPS, the SYMMETRY,
+a hill's SHAPE and the shape's sizes (forge_halo3_properties.inc) */
+static short forge_halo3_property_rows(
+	struct forge_properties const *properties,
+	short *rows)
+{
+	short count = 0;
+
+	if (!properties->halo3)
+		return 0;
+	if (properties->spare_clips != NONE)
+		rows[count++] = _forge_property_spare_clips;
+	if (properties->symmetry != NONE)
+		rows[count++] = _forge_property_symmetry;
+	if (properties->shape != NONE)
+	{
+		rows[count++] = _forge_property_shape;
+		if (properties->shape == _forge_shape_cylinder || properties->shape == _forge_shape_box)
+			rows[count++] = _forge_property_shape_width;
+		if (properties->shape == _forge_shape_box)
+			rows[count++] = _forge_property_shape_depth;
+		if (properties->shape == _forge_shape_cylinder || properties->shape == _forge_shape_box)
+		{
+			rows[count++] = _forge_property_shape_top;
+			rows[count++] = _forge_property_shape_bottom;
+		}
+	}
+	return count;
+}
+
+static short forge_property_base_count(
+	struct forge_properties const *properties);
+
 short forge_property_count(
 	void)
 {
 	struct forge_properties properties;
+	short rows[NUMBER_OF_FORGE_PROPERTIES];
 
 	if (!forge_properties_get(&properties))
 		return 0;
+	return (short)(forge_property_base_count(&properties) + forge_halo3_property_rows(&properties, rows));
+}
+
+/* the engine's own rows of what the properties are of */
+static short forge_property_base_count(
+	struct forge_properties const *properties0)
+{
+	struct forge_properties const properties = *properties0;
+
 	/* (an effect's or a decal's two: forge_effects.inc) */
 	if (properties.effect)
 		return forge_effect_property_count();
@@ -249,6 +293,14 @@ short forge_property_of_row(
 {
 	struct forge_properties properties;
 
+	/* (Halo 3's rows, after the engine's) */
+	if (forge_properties_get(&properties) && row >= forge_property_base_count(&properties))
+	{
+		short rows[NUMBER_OF_FORGE_PROPERTIES];
+		short extra = (short)(row - forge_property_base_count(&properties));
+
+		return extra < forge_halo3_property_rows(&properties, rows) ? rows[extra] : NONE;
+	}
 	if (row >= 0 && row < (short)NUMBEROF(forge_character_property_rows) && forge_properties_get(&properties) &&
 		properties.character && !properties.spawn)
 	{
@@ -273,6 +325,12 @@ boolean forge_property_text(
 	value[0] = 0;
 	if (!forge_properties_get(&properties) || row < 0 || row >= forge_property_count())
 		return FALSE;
+	/* (Halo 3's rows, after the engine's: forge_halo3_properties.inc) */
+	if (row >= forge_property_base_count(&properties))
+	{
+		forge_halo3_property_text(&properties, forge_property_of_row(row), label, label_size, value, value_size);
+		return TRUE;
+	}
 	if (properties.spawn)
 	{
 		boolean teleporter = properties.spawn_kind == _forge_spawn_teleporter_sender ||

@@ -213,6 +213,10 @@ struct h3_map_variant_edit
 	char path[H3_MAP_VARIANT_PATH_SIZE];
 	/* (an added one's: 8 none, 0 red, 1 blue...; its respawn seconds) */
 	unsigned char team, spawn_seconds;
+	/* (an added one's) the games it is placed in: 0 every game, 1 symmetric ones, 2 asymmetric ones; a weapon's spare
+	clips (NONE: not a weapon's, the shared number as the kind's other objects have it) */
+	unsigned char symmetry;
+	short spare_clips;
 };
 boolean h3_map_variant_save(
 	char const *map_name,

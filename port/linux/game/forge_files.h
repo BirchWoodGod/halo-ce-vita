@@ -12,7 +12,7 @@ A layout is <stem>.hmv in the Forge folder's folder of its map
 
 	header  64 bytes
 	  magic        char[4]  "HFRG"
-	  version      u16      1 to 7, or 11 to 16 (below)
+	  version      u16      1 to 7, or 11 to 17 (below)
 	  header size  u16      64
 	  flags        u32      bit 0: a record is not a plain object (a spawn
 	                        point, a teleporter, a game type object); bit
@@ -99,6 +99,17 @@ A decal (version 16, kind 24): one of the map's decals laid on the ground
 under its place. Its path a decal (group deca); its place, its yaw; nothing
 else of an object's. Its own bytes: its size u8 (tenths of the decal's own,
 1 to 40), then zeros.
+Halo 3's object properties (version 17): what a Halo 3 map variant keeps of
+an object that a record had no room for, in the own bytes of an object
+(kind 0), a player spawn point (2), a game type object (5) and a teleporter
+(7, 8). Its symmetry u8 first: 0 placed in every game, 1 in games with
+symmetric rules only, 2 in asymmetric ones only (a game type object's a CTF
+flag's alone). Then an object's spare clips u8 (0 the weapon's own clips,
+else the clips plus one, at most 255: a weapon's only); or a hill point's
+boundary: its shape u8 (0 none - the hill is its points, as before -, 2 a
+cylinder, 3 a box) and its sizes u8[4] (half world units, at most 120:
+width - a cylinder's radius -, depth - a box's only -, top and bottom),
+zeros with no shape. Zeros after them.
 
 Versions: each adds what a record may hold. A layout is written as the
 lowest version that holds it, so a layout without the newer things stays
@@ -136,13 +147,15 @@ that version (a file a writer would not make is refused).
 	14 volumes: kill, damage and gravity zones (above)
 	15 the layout's sky and fog (above)
 	16 effects and decals (above)
-Versions 8 to 10 (game mode markers, boundaries, a lobby camera) and 17 on
+	17 Halo 3's object properties (above): which games a record is for, a
+	   weapon's spare clips, a hill point's boundary
+Versions 8 to 10 (game mode markers, boundaries, a lobby camera) and 18 on
 are refused with _forge_file_newer_version: this build reads versions 1 to
-7 and 11 to 16. Version 11 is the Vita build's number for the same block
+7 and 11 to 17. Version 11 is the Vita build's number for the same block
 (its "blank canvas"), so those layouts' blocks are read the same; 8 to 10
 keep meaning what they mean there. Each version reads what the ones below
 it add: a version 12 layout may hold the map's own objects block too, and a
-version 13 one AI movement and the block, a version 14, 15 or 16 one all of them.
+version 13 one AI movement and the block, a version 14, 15, 16 or 17 one all of them.
 
 The validator (forge_file_decode), in order; a file is taken whole or not
 at all:
@@ -177,7 +190,9 @@ at all:
   14); the sky and fog's sky a sky's path, its fog's bytes in range,
   nothing else (version 15); an effect's path an effect's, a decal's a
   decal's, their own bytes in range, their yaw alone, nothing else
-  (version 16); the kind's own bytes zero for any other kind; every float finite,
+  (version 16); Halo 3's object properties of an object, a player spawn, a
+  game type object or a teleporter in range (version 17); the kind's own
+  bytes zero for any other kind; every float finite,
   positions within +-5000 world units, angles within +-pi, a marker's
   pitch and roll zero; the reserved bytes zero;
 - the layout: at most 32 teleporters, each sender's channel with a
@@ -208,7 +223,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #define FORGE_FILE_EXTENSION ".hmv"
 /* the newest version written and read, and the oldest read */
-#define FORGE_FILE_VERSION 16
+#define FORGE_FILE_VERSION 17
 #define FORGE_FILE_FIRST_VERSION 1
 /* (the versions this build does not read below FORGE_FILE_VERSION: the
 Vita build's game mode markers, boundaries and lobby camera) */
@@ -223,6 +238,20 @@ Vita build's game mode markers, boundaries and lobby camera) */
 #define FORGE_FILE_ENVIRONMENT_VERSION 15
 /* the version of effects and decals (kinds 23 and 24) */
 #define FORGE_FILE_EFFECTS_VERSION 16
+/* the version of Halo 3's object properties in an object's, a player
+spawn's, a game type object's and a teleporter's own bytes (below) */
+#define FORGE_FILE_HALO3_VERSION 17
+/* (version 17) those bytes: every such kind's symmetry first; an object's
+spare clips (0 the weapon's own, else the clips plus one); a hill point's
+shape and its sizes (half world units: width or radius, depth, top,
+bottom) */
+#define FORGE_FILE_HALO3_PARAM_SYMMETRY 0
+#define FORGE_FILE_HALO3_PARAM_SPARE_CLIPS 1
+#define FORGE_FILE_HALO3_PARAM_SHAPE 1
+#define FORGE_FILE_HALO3_PARAM_SHAPE_SIZE 2
+#define FORGE_FILE_HALO3_MAXIMUM_SPARE_CLIPS 254
+/* (a shape's sizes: Halo 3's own most, 60 world units across) */
+#define FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE 120
 #define FORGE_FILE_HEADER_SIZE 64
 #define FORGE_FILE_MAXIMUM_SIZE 65536
 #define FORGE_FILE_MAXIMUM_PATHS 256

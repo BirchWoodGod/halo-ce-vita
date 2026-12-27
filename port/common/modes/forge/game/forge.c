@@ -203,6 +203,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects.h"
 #include "objects/object_types.h"
 #include "physics/collisions.h"
+#include "physics/collision_bsp_definitions.h"
+#include "physics/collision_model_definitions.h"
 #include "physics/physics.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
@@ -332,6 +334,10 @@ static boolean forge_net_host(void);
 static boolean forge_net_client_ask_place(long tag_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up);
 static boolean forge_net_client_ask_move(long object_index);
+/* (forge_select.inc's group: the client's askings marked as one, a copy's asked for) */
+static void forge_net_client_group_begin(void);
+static void forge_net_client_group_end(void);
+static boolean forge_net_client_ask_copy(long tag_index, struct forge_transform const *transform, boolean select_only);
 static boolean forge_net_client_ask_delete(long object_index);
 static boolean forge_net_host_only(char const *what);
 static boolean forge_net_layout_canvas_later(void);
@@ -409,7 +415,9 @@ enum
 	FORGE_NOTICE_MILLISECONDS = 3000,
 	FORGE_WARNING_MILLISECONDS = 7000,
 	/* the undo history's steps */
-	FORGE_UNDO_DEPTH = 32,
+	FORGE_UNDO_DEPTH = 96,
+	/* (forge_select.inc) the most objects selected at once */
+	FORGE_SELECT_MOST = 48,
 	/* the HUD's lines (UTF-8) */
 	FORGE_LINE_SIZE = 128,
 	/* how long an object let go, moved or placed is followed to where it
@@ -798,6 +806,8 @@ struct forge_pad
 	boolean fast;
 	boolean nearer;
 	boolean farther;
+	/* (forge_select.inc) the buttons held with Back, multi-select's: taken from down */
+	boolean select[NUMBER_OF_GAMEPAD_BUTTONS];
 	/* the keyboard's delete key (controls.forge_delete), apart from the
 	controller's Y: game.forge_hold_to_delete may treat them apart */
 	boolean delete_key;
@@ -833,6 +843,18 @@ struct forge_ai_move_settings
 	unsigned char behavior;
 	unsigned char route;
 	unsigned char options;
+};
+
+/* (Halo 3 maps: forge_halo3.inc) an object's Halo 3 rows the engine's own
+have no field for, as Halo 3's map variants keep them: the games it is placed
+in (_forge_symmetry_*) and a weapon's spare clips (FORGE_SPARE_CLIPS_OWN:
+the weapon's own, as it comes). Saved in the layout (forge_files.h version
+17) and the map variant; every other map leaves them as they start */
+#define FORGE_SPARE_CLIPS_OWN 0xFF
+struct forge_halo3_object
+{
+	unsigned char symmetry;
+	unsigned char spare_clips;
 };
 
 struct forge_placed
@@ -872,6 +894,7 @@ struct forge_placed
 	boolean waiting;
 	/* (forge_physics.inc) its collision switch set by its PHASED physics */
 	boolean phased_applied;
+	struct forge_halo3_object halo3;
 #ifdef HALO_HALO2
 	/* (forge_map_objects.inc) one of the map's own objects taken into the layout: its placement (category, index
 	in the scenario's block; category NONE: none) - (forge_network.inc) on a network client, the host's object of a
@@ -904,9 +927,24 @@ struct forge_undo
 	unsigned short respawn_seconds;
 	unsigned char ai_team;
 	struct forge_ai_move_settings move;
+	struct forge_halo3_object halo3;
 	/* where it was before the step, and after */
 	struct forge_transform from;
 	struct forge_transform to;
+	/* (forge_select.inc) its group: the steps of a group, next to each other, undone and redone as one; 0 none */
+	unsigned short group;
+};
+
+/* (forge_select.inc) one of the selection carried with the object held: where it was, and where it is from the one
+held (in the held one's forward, left and up) */
+struct forge_select_carried
+{
+	long id;
+	long object_index;
+	struct forge_transform from;
+	real_vector3d offset;
+	real_vector3d forward;
+	real_vector3d up;
 };
 
 /* (forge_spawns.inc) a marker of the layout: a player spawn point, a
@@ -938,6 +976,13 @@ struct forge_spawn
 	unsigned char volume_size[3];
 	unsigned char volume_amount;
 	unsigned char volume_target;
+	/* (Halo 3 maps: forge_halo3.inc) the games it is placed in
+	(_forge_symmetry_*: a player spawn's, a CTF flag's, a teleporter's); a
+	hill's boundary, its shape (_forge_shape_*) and sizes (half world units:
+	width or radius, depth, top, bottom) */
+	unsigned char symmetry;
+	unsigned char shape;
+	unsigned char shape_size[FORGE_SHAPE_SIZES];
 	/* (an effect's or a decal's: forge_effects.inc) its tag, its repeat
 	(seconds; 0 again as soon as it ends) or size (tenths); what it shows
 	now: its effect, when it started, the decal datums it laid, whether it
@@ -1034,6 +1079,9 @@ static struct
 	step */
 	boolean rotating;
 	short rotate_snap;
+	/* (a Halo 3 map's monitor: Halo 3's keep-level button, as held last frame, and toggled on) */
+	boolean level_was_down;
+	boolean level_toggled;
 	boolean rotate_flicked[NUMBER_OF_FORGE_AXES];
 	real rotate_mouse[NUMBER_OF_FORGE_AXES];
 	/* what the monitor did since it started, for the log */
@@ -1134,6 +1182,24 @@ static struct
 	boolean following;
 	real follow_yaw;
 	real_vector3d follow_forward;
+	/* (forge_select.inc, game.forge_multi_select) the selection, the layout's ids; the others carried with the one
+	held (carried_for: the held object they are carried with, NONE none); Back's buttons held; when a network
+	client asked for copies (kept selected until they are heard of) */
+	struct
+	{
+		long ids[FORGE_SELECT_MOST];
+		short count;
+		struct forge_select_carried carried[FORGE_SELECT_MOST];
+		short carried_count;
+		long carried_for;
+		boolean was_down[NUMBER_OF_GAMEPAD_BUTTONS];
+		unsigned long asked_since;
+		/* (the hold of a group copy's: its drop the copies' placings) */
+		boolean copying;
+	} select;
+	/* the undo group being recorded (0 none), the last one begun */
+	unsigned short undo_group;
+	unsigned short undo_group_next;
 } forge_globals =
 {
 	/* (by name: a field added above must not move the others' values; the
@@ -1144,6 +1210,7 @@ static struct
 	.nudge_object = NONE,
 	.properties_object_index = NONE,
 	.follow_object_index = NONE,
+	.select = { .carried_for = NONE },
 };
 
 /* ---------- private code */
@@ -1239,6 +1306,46 @@ struct scenario_netgame_flag;
 static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
 static boolean forge_halo3_placed_teleporter(struct forge_placed const *placed);
 static unsigned long forge_halo3_teleporter_hash(void);
+static boolean forge_halo3_camera_settings(real *speed, real *thrust, boolean *toggle);
+/* (forge_halo3_properties.inc: Halo 3's object properties) */
+static void forge_halo3_object_log(short index, struct forge_placed const *placed);
+/* (forge_select.inc: multi-select) */
+static void forge_select_pad(struct forge_pad *pad);
+static void forge_select_update(struct forge_pad const *pad);
+static boolean forge_select_group_of(long object_index);
+static void forge_select_carry_begin(long held_object_index);
+static void forge_select_carry_update(void);
+static void forge_select_carry_end(boolean placing);
+static void forge_undo_group_begin(void);
+static void forge_undo_group_end(void);
+static void forge_select_delete(void);
+static void forge_select_copy(long target_index);
+static boolean forge_select_command(char const *rest);
+static void forge_select_clear(boolean quiet);
+static void forge_select_render(void);
+/* (forge_magnets.inc) */
+static void forge_magnets_update(void);
+static void forge_magnets_apply(void);
+static void forge_magnets_render(void);
+static void forge_magnets_reset(void);
+static boolean forge_magnets_command(char const *rest);
+static void forge_magnet_box(long definition_index, real_point3d *low, real_point3d *high);
+static void forge_delete_one(long object_index);
+static void forge_halo3_marker_log(struct forge_spawn const *spawn);
+static void forge_halo3_spare_clips_apply(struct forge_placed *placed);
+static void forge_halo3_object_capture(struct forge_halo3_object const *halo3, unsigned long group_tag,
+	struct forge_file_record *record);
+static void forge_halo3_object_from_record(struct forge_halo3_object *halo3, struct forge_file_record const *record);
+static boolean forge_halo3_symmetry_placed(unsigned char symmetry);
+static boolean forge_halo3_object_property_apply(struct forge_placed *placed, short property, short step);
+static void forge_halo3_object_properties_get(struct forge_placed const *placed, struct forge_properties *properties);
+static boolean forge_halo3_marker_record_has_symmetry(struct forge_file_record const *record);
+static boolean forge_halo3_marker_from_record(struct forge_spawn *spawn, struct forge_file_record const *record);
+static void forge_halo3_marker_capture(struct forge_spawn const *spawn, struct forge_file_record *record);
+static boolean forge_halo3_marker_property_apply(struct forge_spawn *spawn, short property, short step);
+static void forge_halo3_marker_properties_get(struct forge_spawn const *spawn, struct forge_properties *properties);
+static void forge_halo3_property_text(struct forge_properties const *properties, short property, char *label,
+	int label_size, char *value, int value_size);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
 static void forge_map_objects_start(struct forge_file_layout const *layout);
@@ -1979,6 +2086,7 @@ static void forge_placed_add(
 	placed->respawn_seconds = FORGE_DEFAULT_RESPAWN_SECONDS;
 	placed->ai_team = FORGE_AI_TEAM_DEFAULT;
 	placed->dead_tick = 0;
+	placed->halo3.spare_clips = FORGE_SPARE_CLIPS_OWN;
 #ifdef HALO_HALO2
 	placed->map_category = NONE;
 	placed->map_index = NONE;
@@ -2275,6 +2383,8 @@ static void forge_pad_get(
 			pad->down[button] |= forge_globals.test_down[button];
 		pad->toggle |= forge_globals.test_toggle;
 	}
+	/* (multi-select's: Back's buttons its own) */
+	forge_select_pad(pad);
 	if (forge_globals.test_sticks_frames > 0)
 	{
 		for (stick = 0; stick < NUMBER_OF_GAMEPAD_STICKS; stick++)
@@ -2770,6 +2880,9 @@ static void forge_held_object_place(
 	}
 	if (!forge_camera_get(&position, &forward))
 		return;
+	/* (one of a selection: the others carried with it, from where they are as it is first held - forge_select.inc) */
+	if (forge_select_group_of(forge_globals.held_object_index) && forge_globals.select.carried_for != forge_globals.held_object_index)
+		forge_select_carry_begin(forge_globals.held_object_index);
 	position.x += forward.i * forge_globals.held_distance;
 	position.y += forward.j * forge_globals.held_distance;
 	position.z += forward.k * forge_globals.held_distance;
@@ -2793,6 +2906,9 @@ static void forge_held_object_place(
 	goes) */
 	object->object.translational_velocity = *global_zero_vector3d;
 	object->object.angular_velocity = *global_zero_vector3d;
+	forge_select_carry_update();
+	/* (magnets: the pair that would meet - forge_magnets.inc) */
+	forge_magnets_update();
 
 	return;
 }
@@ -2851,11 +2967,18 @@ static void forge_drop(
 	void)
 {
 	struct object_datum *object = object_try_and_get(forge_globals.held_object_index);
+	/* (a selection carried with it: one step, all of it - forge_select.inc) */
+	boolean group = object && forge_globals.select.carried_for == forge_globals.held_object_index &&
+		forge_globals.select.carried_count > 0;
 
+	if (group)
+		forge_undo_group_begin();
 	if (object)
 	{
 		char name[FORGE_NAME_SIZE];
 
+		/* (magnets: the closest pair met - forge_magnets.inc) */
+		forge_magnets_apply();
 		/* (snapped, its facing is the one shown) */
 		if (forge_globals.snap)
 		{
@@ -2883,6 +3006,14 @@ static void forge_drop(
 			forge_net_client_ask_move(forge_globals.held_object_index);
 #endif
 	}
+	if (group)
+	{
+		forge_select_carry_end(forge_globals.select.copying);
+		forge_undo_group_end();
+	}
+	forge_globals.select.copying = FALSE;
+	forge_globals.select.carried_count = 0;
+	forge_globals.select.carried_for = NONE;
 	forge_globals.held_object_index = NONE;
 	forge_globals.held_spawned = FALSE;
 
@@ -3130,7 +3261,7 @@ static void forge_straighten(
 	return;
 }
 
-static void forge_delete(
+static void forge_delete_one(
 	long object_index)
 {
 	struct object_datum *object = object_try_and_get(object_index);
@@ -3164,6 +3295,16 @@ static void forge_delete(
 	forge_placed_update();
 
 	return;
+}
+
+/* the object deleted; one of a selection (forge_select.inc): all of it, one step */
+static void forge_delete(
+	long object_index)
+{
+	if (forge_select_group_of(object_index))
+		forge_select_delete();
+	else
+		forge_delete_one(object_index);
 }
 
 /* why forge_place placed nothing */
@@ -3336,6 +3477,12 @@ static void forge_duplicate(
 
 	if (!object)
 		return;
+	/* (one of a selection: a copy of all of it - forge_select.inc) */
+	if (forge_select_group_of(object_index))
+	{
+		forge_select_copy(object_index);
+		return;
+	}
 	for (index = 0; index < forge_globals.placed_count; index++)
 	{
 		if (forge_globals.placed[index].object_index == object_index)
@@ -3376,8 +3523,10 @@ static void forge_duplicate(
 			copy->respawn_seconds = original.respawn_seconds;
 			copy->ai_team = original.ai_team;
 			copy->move = original.move;
+			copy->halo3 = original.halo3;
 			forge_physics_apply(copy);
 			forge_ai_apply(copy);
+			forge_halo3_spare_clips_apply(copy);
 		}
 	}
 }
@@ -3729,6 +3878,8 @@ static boolean forge_undo_fill(
 	entry->flags = placed ? placed->flags : FORGE_RECORD_PLACE_AT_START;
 	entry->respawn_seconds = placed ? placed->respawn_seconds : FORGE_DEFAULT_RESPAWN_SECONDS;
 	entry->ai_team = placed ? placed->ai_team : FORGE_AI_TEAM_DEFAULT;
+	entry->halo3.symmetry = placed ? placed->halo3.symmetry : _forge_symmetry_every_game;
+	entry->halo3.spare_clips = placed ? placed->halo3.spare_clips : FORGE_SPARE_CLIPS_OWN;
 	if (placed)
 		entry->move = placed->move;
 	else
@@ -3748,7 +3899,8 @@ static void forge_undo_push(
 		csmemmove(&forge_globals.undo[0], &forge_globals.undo[1], sizeof(forge_globals.undo[0]) * (FORGE_UNDO_DEPTH - 1));
 		forge_globals.undo_count = FORGE_UNDO_DEPTH - 1;
 	}
-	forge_globals.undo[forge_globals.undo_count++] = *entry;
+	forge_globals.undo[forge_globals.undo_count] = *entry;
+	forge_globals.undo[forge_globals.undo_count++].group = forge_globals.undo_group;
 	forge_globals.undo_cursor = forge_globals.undo_count;
 }
 
@@ -3809,8 +3961,10 @@ static boolean forge_undo_bring_back(
 		placed->respawn_seconds = entry->respawn_seconds;
 		placed->ai_team = entry->ai_team;
 		placed->move = entry->move;
+		placed->halo3 = entry->halo3;
 		forge_physics_apply(placed);
 		forge_ai_apply(placed);
+		forge_halo3_spare_clips_apply(placed);
 		if (entry->id != NONE)
 		{
 			placed->id = entry->id;
@@ -3927,6 +4081,7 @@ static void forge_undo_step(
 	short kind;
 	long tag_index;
 	short result;
+	short grouped = 0;
 
 #ifdef HALO_HALO2
 	/* (a network client: asked of the host, whose history it is - forge_network.inc) */
@@ -3937,6 +4092,22 @@ static void forge_undo_step(
 	}
 #endif
 	result = forge_undo_step_result(redo, &kind, &tag_index);
+	/* (a group's steps - forge_select.inc's: a selection moved, copied or deleted - all of them) */
+	while (result == _forge_undo_result_done || result == _forge_undo_result_gone)
+	{
+		short done = redo ? forge_globals.undo_cursor - 1 : forge_globals.undo_cursor;
+		short next = redo ? forge_globals.undo_cursor : forge_globals.undo_cursor - 1;
+		unsigned short group = done >= 0 && done < forge_globals.undo_count ? forge_globals.undo[done].group : 0;
+		short more_kind;
+		long more_tag;
+
+		if (!group || next < 0 || next >= forge_globals.undo_count || forge_globals.undo[next].group != group)
+			break;
+		result = forge_undo_step_result(redo, &more_kind, &more_tag);
+		grouped++;
+	}
+	if (grouped)
+		platform_log("forge: %s a group of %d steps", redo ? "redid" : "undid", grouped + 1);
 	csmemset(&entry, 0, sizeof(entry));
 	entry.kind = (short)PIN(kind, 0, NUMBER_OF_FORGE_UNDO_KINDS - 1);
 	entry.tag_index = tag_index;
@@ -4145,6 +4316,9 @@ static void forge_property_apply_to(
 		return;
 	}
 	if (!placed)
+		return;
+	/* (Halo 3's rows: forge_halo3_properties.inc) */
+	if (forge_halo3_object_property_apply(placed, property, step))
 		return;
 	/* (an AI character's AI team, AI and respawn: forge_ai.inc; its
 	movement, or a vehicle's route: forge_ai_move.inc) */
@@ -4420,6 +4594,8 @@ static boolean forge_variant_capture(
 		/* (an object's physics: version 7, never both) */
 		if ((record->flags & FORGE_RECORD_PHYSICS_MASK) == FORGE_RECORD_PHYSICS_MASK)
 			record->flags &= (unsigned char)~FORGE_RECORD_PHYSICS_MASK;
+		/* (Halo 3's rows: version 17) */
+		forge_halo3_object_capture(&placed->halo3, (unsigned long)group_tag, record);
 		record->position[0] = home.position.x;
 		record->position[1] = home.position.y;
 		record->position[2] = home.position.z;
@@ -4541,6 +4717,7 @@ static void forge_variant_apply(
 	short over_budget = 0;
 	short refused = 0;
 	short other_kinds = 0;
+	short other_games = 0;
 	short waiting = 0;
 	short skipped;
 	short index;
@@ -4642,6 +4819,13 @@ static void forge_variant_apply(
 			missing++;
 			continue;
 		}
+		/* (a layout played: an object for symmetric or asymmetric games only is left out of the other's, as Halo 3's map
+		variants place theirs; a Forge game places every one) */
+		if (forge_globals.playing && !forge_halo3_symmetry_placed(record->params[FORGE_FILE_HALO3_PARAM_SYMMETRY]))
+		{
+			other_games++;
+			continue;
+		}
 		position.x = record->position[0];
 		position.y = record->position[1];
 		position.z = record->position[2];
@@ -4670,6 +4854,7 @@ static void forge_variant_apply(
 			entry->respawn_seconds = record->respawn_seconds;
 			entry->ai_team = (unsigned char)(record->ai_team % NUMBER_OF_FORGE_AI_TEAMS);
 			forge_ai_move_from_record(entry, record);
+			forge_halo3_object_from_record(&entry->halo3, record);
 			entry->home.position = position;
 			entry->home.forward = forward;
 			entry->home.up = up;
@@ -4694,6 +4879,8 @@ static void forge_variant_apply(
 			entry->flags = record->flags;
 			entry->respawn_seconds = record->respawn_seconds;
 			forge_ai_move_from_record(entry, record);
+			forge_halo3_object_from_record(&entry->halo3, record);
+			forge_halo3_spare_clips_apply(entry);
 			if (entry->ai)
 			{
 				entry->ai_team = (unsigned char)(record->ai_team % NUMBER_OF_FORGE_AI_TEAMS);
@@ -4712,8 +4899,8 @@ static void forge_variant_apply(
 	if (round)
 	{
 		platform_log("forge: new round %ld: %d placed again, %d skipped (%d missing tags, %d outside the map, %d past the "
-			"budget, %d refused), %d AI waiting for room", forge_globals.round_count, placed, skipped, missing, outside,
-			over_budget, refused, waiting);
+			"budget, %d refused), %d AI waiting for room, %d for the other kind of game", forge_globals.round_count, placed,
+			skipped, missing, outside, over_budget, refused, waiting, other_games);
 		forge_notice(("New round: %d objects placed"), placed);
 		return;
 	}
@@ -4721,8 +4908,8 @@ static void forge_variant_apply(
 		platform_log("forge: the layout was made with another copy of this map (%08x, this one %08lx)", layout->map_hash,
 			(unsigned long)cache_files_get_checksum());
 	platform_log("forge: layout \"%s\" applied: %d placed, %d skipped (%d missing tags, %d outside the map, %d past the "
-		"budget, %d refused, %d not objects), %d AI waiting for room", layout->title, placed, skipped, missing, outside,
-		over_budget, refused, other_kinds, waiting);
+		"budget, %d refused, %d not objects), %d AI waiting for room, %d for the other kind of game (symmetry)", layout->title,
+		placed, skipped, missing, outside, over_budget, refused, other_kinds, waiting, other_games);
 	if (over_budget)
 	{
 		char warning[FORGE_LINE_SIZE];
@@ -5733,6 +5920,7 @@ boolean forge_properties_get(
 	forge_ai_move_properties_get(placed, properties);
 	if (placed->ai && !(placed->flags & FORGE_RECORD_AI_RESPAWN))
 		properties->respawn_seconds = 0;
+	forge_halo3_object_properties_get(placed, properties);
 	return TRUE;
 }
 
@@ -5821,6 +6009,8 @@ void forge_map_loaded(
 	forge_globals.held_spawned = FALSE;
 	forge_globals.undo_count = 0;
 	forge_globals.undo_cursor = 0;
+	forge_select_clear(TRUE);
+	forge_magnets_reset();
 	forge_globals.menu_status[0] = 0;
 	forge_globals.palette_built = FALSE;
 	forge_effect_palette_reset();
@@ -6197,9 +6387,24 @@ boolean forge_camera_input(
 	forge_globals.test_look_yaw = 0.f;
 	forge_globals.test_look_pitch = 0.f;
 	turning_object = pad.down[_forge_button_alternate] && object_try_and_get(forge_globals.held_object_index);
-	speed = forge_speeds[PIN(forge_globals.speed, 0, NUMBER_OF_FORGE_SPEEDS - 1)] * seconds;
-	if ((pad.down[_forge_button_alternate] && !turning_object) || pad.fast)
-		speed *= FORGE_CAMERA_THRUST;
+	/* (a Halo 3 map's: Halo 3's camera settings - its speed's and thrust's scales, and its keep-level button, the
+	right stick's when nothing is turned, held or toggled: the monitor's flight level along the ground) */
+	{
+		real speed_scale;
+		real thrust_scale;
+		boolean toggle;
+		boolean level_down = pad.down[_gamepad_binary_button_right_thumb] && !forge_globals.rotating && !pad.toggle;
+		boolean level_button = forge_halo3_camera_settings(&speed_scale, &thrust_scale, &toggle);
+		speed = forge_speeds[PIN(forge_globals.speed, 0, NUMBER_OF_FORGE_SPEEDS - 1)] * seconds * speed_scale;
+		if ((pad.down[_forge_button_alternate] && !turning_object) || pad.fast)
+			speed *= MAX(FORGE_CAMERA_THRUST * thrust_scale, 1.f);
+		if (level_button && toggle && level_down && !forge_globals.level_was_down)
+			forge_globals.level_toggled = !forge_globals.level_toggled;
+		if (!level_button || !toggle)
+			forge_globals.level_toggled = FALSE;
+		forge_globals.level_was_down = level_down;
+		forge_monitor_flying = level_button && (toggle ? forge_globals.level_toggled : level_down) ? 0 : 1;
+	}
 	/* (rotate mode: the left stick pushes and pulls the object, the right
 	one turns it - forge_rotate_update -; the camera stays) */
 	if (!turning_object)
@@ -6333,9 +6538,11 @@ static void forge_item_life_update(
 			entry->team = kept.team;
 			entry->flags = kept.flags;
 			entry->respawn_seconds = kept.respawn_seconds;
+			entry->halo3 = kept.halo3;
 			entry->home = kept.home;
 			entry->has_home = TRUE;
 			entry->dead_tick = 0;
+			forge_halo3_spare_clips_apply(entry);
 		}
 		platform_log("forge: %s (#%ld) respawned after %d s at %.2f %.2f %.2f", forge_tag_leaf(kept.tag_index), kept.id,
 			(int)kept.respawn_seconds, kept.home.position.x, kept.home.position.y, kept.home.position.z);
@@ -6526,8 +6733,12 @@ void forge_update(
 	}
 	else
 	{
-		boolean delete_asked = forge_delete_asked(&pad);
+		boolean delete_asked;
 		boolean rotating = pad.down[_forge_button_alternate] && object_try_and_get(forge_globals.held_object_index);
+
+		/* (multi-select: Back's buttons - forge_select.inc) */
+		forge_select_update(&pad);
+		delete_asked = forge_delete_asked(&pad);
 
 		/* (LT + the right stick's click: rotate mode and nudge mode
 		flipped - forge_precision.inc) */
@@ -7203,6 +7414,7 @@ boolean forge_command(
 				placed->home.position.y, placed->home.position.z, placed->home.forward.i, placed->home.forward.j,
 				placed->home.forward.k, placed->team, placed->respawn_seconds,
 				forge_physics_log_names[forge_physics_mode(placed)]);
+			forge_halo3_object_log(index, placed);
 		}
 		platform_log("forge: objects listed: %d", forge_globals.placed_count);
 		return TRUE;
@@ -7224,7 +7436,10 @@ boolean forge_command(
 			forge_spawns_of_kind(_forge_spawn_teleporter_receiver), forge_objectives_count(NONE, NONE),
 			forge_globals.markers_drawn, forge_globals.map_markers_drawn, forge_objects_counted(), forge_objects_budget());
 		for (index = 0; index < forge_globals.spawn_count && index < FORGE_SPAWN_TABLE; index++)
+		{
 			forge_spawn_log("spawns:", &forge_globals.spawns[index]);
+			forge_halo3_marker_log(&forge_globals.spawns[index]);
+		}
 		return TRUE;
 	}
 #ifdef HALO_CAPTURE
@@ -7356,6 +7571,11 @@ boolean forge_command(
 		platform_log("forge: %s: not the monitor (a Forge game: forge start <map>, then forge on)", word);
 		return FALSE;
 	}
+	/* (multi-select's, forge_select.inc) */
+	if (!strcmp(word, "select"))
+		return forge_select_command(rest);
+	if (!strcmp(word, "magnets"))
+		return forge_magnets_command(rest);
 	if (!strcmp(word, "menu"))
 	{
 		/* (the Forge menu opened or closed, as X and B do) */
@@ -7618,7 +7838,7 @@ boolean forge_command(
 		static char const *const properties[NUMBER_OF_FORGE_PROPERTIES] =
 		{
 			"team", "respawn", "start", "yaw", "pitch", "roll", "resetrot", "physics", "aiteam", "ai", "behavior", "route",
-			"vehicles",
+			"vehicles", "spareclips", "symmetry", "shape", "shapewidth", "shapedepth", "shapetop", "shapebottom",
 		};
 		char name[32];
 		char const *cursor = rest;
@@ -7701,6 +7921,8 @@ boolean forge_command(
 with this file's) */
 
 #include "forge_markers.inc"
+#include "forge_select.inc"
+#include "forge_magnets.inc"
 #include "forge_spawns.inc"
 #include "forge_netgame.inc"
 #include "forge_physics.inc"
@@ -7714,4 +7936,5 @@ with this file's) */
 #include "forge_menu_link.inc"
 #include "forge_map_objects.inc"
 #include "forge_halo3.inc"
+#include "forge_halo3_properties.inc"
 #include "forge_network.inc"

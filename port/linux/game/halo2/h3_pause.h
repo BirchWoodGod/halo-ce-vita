@@ -28,6 +28,8 @@ struct h3_pause_ui_view
 	/* each row's id in the pane's list ("leave_game") and its words */
 	char ids[H3_PAUSE_ROWS][32];
 	char rows[H3_PAUSE_ROWS][H3_PAUSE_NAME];
+	/* a setting row's value, at the row's right ("NORMAL"); "" none */
+	char values[H3_PAUSE_ROWS][H3_PAUSE_NAME];
 	/* the player's name and colour (0xRRGGBB), on the frame's strip */
 	wchar_t player_name[32];
 	unsigned long player_color;

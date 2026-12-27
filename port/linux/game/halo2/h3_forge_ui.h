@@ -147,6 +147,19 @@ boolean h3_forge_ui_property_value(
 	long value,
 	char *out,
 	int size);
+/* a property's next value from value, step one way or the other round the multiplayer globals' list (a value not
+in it: the nearest of the list first); FALSE when the map has no such list (none, or a real range) */
+boolean h3_forge_ui_property_step(
+	char const *name,
+	long value,
+	short step,
+	long *next);
+/* a property whose values are a real range (the shapes' sizes): its least and most, stepped by a half as Halo 3's
+menu does; FALSE when it is not one */
+boolean h3_forge_ui_property_range(
+	char const *name,
+	float *minimum,
+	float *maximum);
 /* the monitor's button hints as one line of Halo 3's (its legends' font,
 colour and button glyphs: U+E100 A ...), centred along the bottom of the
 view, in place of the port's bar; FALSE when not drawn */

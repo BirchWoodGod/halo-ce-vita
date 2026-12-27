@@ -67,6 +67,8 @@ boolean h3_forge_ui_hints_draw(wchar_t const *line) { (void)line; return FALSE; 
 boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; return FALSE; }
 boolean h3_forge_ui_property(short index, char *name, int name_size, char *text, int text_size, char *help, int help_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; (void)help; (void)help_size; return FALSE; }
 boolean h3_forge_ui_property_value(char const *name, long value, char *out, int size) { (void)name; (void)value; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_forge_ui_property_step(char const *name, long value, short step, long *next) { (void)name; (void)value; (void)step; (void)next; return FALSE; }
+boolean h3_forge_ui_property_range(char const *name, float *minimum, float *maximum) { (void)name; (void)minimum; (void)maximum; return FALSE; }
 boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
@@ -232,6 +234,8 @@ struct h3fu_property
 	short value_count;
 	long values[H3FU_MAXIMUM_PROPERTY_VALUES];
 	char value_text[H3FU_MAXIMUM_PROPERTY_VALUES][24];
+	/* (its two values a real range's least and most, stepped by a half: the shapes' sizes) */
+	boolean real_range;
 };
 
 static struct
@@ -1035,6 +1039,13 @@ static void properties_read(struct h3_cache *cache)
 				unsigned long at = pairs + 20 * (unsigned long)j;
 				char const *text = string_raw(NULL, h3_cache_read32(cache, at + 12));
 
+				/* (the pair's type at 1: 2 a real parameter) */
+				if (j == 0 && value_count == 2)
+				{
+					unsigned char head[2];
+
+					property->real_range = h3_cache_read(cache, at, sizeof(head), head) && head[1] == 2;
+				}
 				property->values[property->value_count] = (long)h3_cache_read32(cache, at + 4);
 				snprintf(property->value_text[property->value_count], sizeof(property->value_text[0]), "%s",
 					text && !string_has_token(text) ? text : "");
@@ -1599,6 +1610,34 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	/* (justification here is text_draw's - 0 left, 1 centred, 2 right -; draw_string's order is left, right, centred) */
 	if (engine_text_pictures(text, font, &r, &color, argb, justification, unit))
 		return;
+	/* (one line wider than its room - this engine's font is wider than Halo 3's: MCC's FORGE pane's "CHANGE GAME TYPE:
+	FORGE" ran into the controls picture -: in the engine's narrower terminal font where that fits) */
+	if (one_line && system_font != NONE && interface_get_tag_index(_interface_font_terminal) != NONE)
+	{
+		rectangle2d open = { 0, 0, 480, 16000 }, bounds, cursor;
+
+		draw_string_set_draw_mode(font, NONE, 0, 0, &color);
+		draw_unicode_string_compute_bounds(&open, text, &bounds, &cursor);
+		if (cursor.x0 - open.x0 > r.x1 - r.x0)
+		{
+			long n;
+
+			font = interface_get_tag_index(_interface_font_terminal);
+			/* (still too wide: its end cut, "..." in its place) */
+			draw_string_set_draw_mode(font, NONE, 0, 0, &color);
+			for (n = 0; text[n] && n < H3FU_TEXT - 4; n++)
+				wrapped[n] = text[n];
+			wrapped[n] = 0;
+			draw_unicode_string_compute_bounds(&open, wrapped, &bounds, &cursor);
+			while (n > 1 && cursor.x0 - open.x0 > r.x1 - r.x0)
+			{
+				n--;
+				wrapped[n] = '.', wrapped[n + 1] = '.', wrapped[n + 2] = '.', wrapped[n + 3] = 0;
+				draw_unicode_string_compute_bounds(&open, wrapped, &bounds, &cursor);
+			}
+			text = wrapped;
+		}
+	}
 	draw_string_set_draw_mode(font, NONE, justification == 2 ? 1 : justification == 1 ? 2 : 0, 0, &color);
 	if (!one_line)
 	{
@@ -1758,6 +1797,31 @@ static void cell_draw(struct h3fu_text const *t, float top, float left, char con
 	text_draw_ascii(text, bounds, argb, flags, t->font);
 }
 
+/* a list's focus bar's right edge, from its row's left (its skin's bitmaps'); 0 none */
+static short list_bar_right(struct h3fu_list const *list)
+{
+	short right = 0, b;
+
+	for (b = 0; b < list->skin_bitmap_count; b++)
+		right = MAX(right, list->skin_bitmaps[b].bounds[3]);
+	return right;
+}
+
+/* a row's name, kept within its bar (right, from the row's left; 0 none): this engine's font, wider than Halo 3's
+(MCC's files have no Halo 3 font), ran past it into what is beside the list - the FORGE pane's controls picture */
+static void cell_draw_within(struct h3fu_text const *t, float top, float left, char const *text, boolean focused,
+	unsigned long extra, short right)
+{
+	struct h3fu_text within;
+
+	if (!t)
+		return;
+	within = *t;
+	if (right > within.bounds[1] + 8 && within.bounds[3] > right - 4)
+		within.bounds[3] = (short)(right - 4);
+	cell_draw(&within, top, left, text, focused, extra);
+}
+
 /* a list's rows, the view's: each cell in the skin's text of its kind - the name in "name", the
 count in "items_left" (the creation menu's #), the value in "item_cost" or "value" -, the focused
 row's bar the skin's bitmaps. The header list (the creation menu's "category": one row) the view's
@@ -1858,7 +1922,7 @@ static void list_draw(struct h3fu_list const *list, struct h3_forge_ui_view cons
 		{
 			unsigned long spent = !focused && !strcmp(view->counts[row], "0") ? FLAG(31) : 0;
 
-			cell_draw(name_text, top, left, view->rows[row], focused, spent);
+			cell_draw_within(name_text, top, left, view->rows[row], focused, spent, list_bar_right(list));
 			cell_draw(count_text, top, left, view->counts[row], focused, spent);
 			cell_draw(value_text, top, left, view->values[row], focused, spent | FLAG(30));
 		}
@@ -2038,6 +2102,45 @@ boolean h3_forge_ui_property_value(char const *name, long value, char *out, int 
 		}
 	}
 	return FALSE;
+}
+
+static struct h3fu_property const *property_named(char const *name)
+{
+	short p;
+
+	h3fu_load();
+	for (p = 0; h3fu.loaded && p < h3fu.property_count; p++)
+		if (!strcmp(h3fu.properties[p].name, name))
+			return &h3fu.properties[p];
+	return NULL;
+}
+
+boolean h3_forge_ui_property_step(char const *name, long value, short step, long *next)
+{
+	struct h3fu_property const *property = property_named(name);
+	short v, at = NONE;
+
+	if (!property || property->real_range || property->value_count <= 0)
+		return FALSE;
+	/* (a value not in the list: the nearest) */
+	for (v = 0; v < property->value_count; v++)
+		if (at == NONE || labs(property->values[v] - value) < labs(property->values[at] - value))
+			at = v;
+	if (property->values[at] == value)
+		at = (short)((at + (step < 0 ? property->value_count - 1 : 1)) % property->value_count);
+	*next = property->values[at];
+	return TRUE;
+}
+
+boolean h3_forge_ui_property_range(char const *name, float *minimum, float *maximum)
+{
+	struct h3fu_property const *property = property_named(name);
+
+	if (!property || !property->real_range)
+		return FALSE;
+	*minimum = (float)property->values[0];
+	*maximum = (float)property->values[1];
+	return TRUE;
 }
 
 boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view)

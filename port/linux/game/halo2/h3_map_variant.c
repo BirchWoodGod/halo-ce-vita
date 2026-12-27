@@ -1882,6 +1882,11 @@ boolean h3_map_variant_save(
 			o->quota = quota;
 			o->team = edit->team;
 			o->spawn_seconds = edit->spawn_seconds;
+			/* (its symmetry: placed in symmetric games 0x04, in asymmetric ones 0x08, both for every game; a weapon's
+			spare clips its shared number, as Halo 3's map variants keep them) */
+			o->mp_flags = (unsigned char)((o->mp_flags & ~0x0C) | (edit->symmetry == 1 ? 0x04 : edit->symmetry == 2 ? 0x08 : 0x0C));
+			if (edit->spare_clips >= 0 && edit->spare_clips <= 255)
+				o->shared = (unsigned char)edit->spare_clips;
 			h3_map_variant_object_place(variant, o, edit->position, edit->forward, edit->up);
 			positioned[slot] = TRUE;
 			memcpy(position[slot], o->position, sizeof(position[slot]));

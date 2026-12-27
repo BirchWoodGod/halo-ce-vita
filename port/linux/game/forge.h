@@ -186,7 +186,41 @@ enum
 	_forge_property_ai_move,
 	_forge_property_ai_route,
 	_forge_property_ai_vehicles,
+	/* (Halo 3 maps: forge_halo3.inc) Halo 3's own rows that the rows above
+	have no field for: a weapon's spare clips, which games an object or a
+	marker is placed in (symmetry), and a hill's boundary - its shape and
+	its sizes (radius or width, depth, top, bottom) */
+	_forge_property_spare_clips,
+	_forge_property_symmetry,
+	_forge_property_shape,
+	_forge_property_shape_width,
+	_forge_property_shape_depth,
+	_forge_property_shape_top,
+	_forge_property_shape_bottom,
 	NUMBER_OF_FORGE_PROPERTIES
+};
+
+/* (Halo 3) which games an object or a marker is placed in: Halo 3's own
+numbers (its sandbox property values' symmetry) */
+enum
+{
+	_forge_symmetry_every_game = 0,
+	_forge_symmetry_symmetric,
+	_forge_symmetry_asymmetric,
+	NUMBER_OF_FORGE_SYMMETRIES
+};
+
+/* (Halo 3) a hill's boundary: Halo 3's shapes (0 none: the hill is its
+points, as before), its sizes in half world units (width or radius, depth,
+top, bottom) */
+enum
+{
+	_forge_shape_none = 0,
+	_forge_shape_sphere,
+	_forge_shape_cylinder,
+	_forge_shape_box,
+	NUMBER_OF_FORGE_SHAPES,
+	FORGE_SHAPE_SIZES = 4
 };
 
 /* (forge_environment.inc) the sky and fog's options, SKY AND FOG's rows in
@@ -262,6 +296,15 @@ struct forge_properties
 	LOOP) or size (tenths) */
 	boolean effect;
 	short effect_value;
+	/* (Halo 3 maps) Halo 3's rows: whether they apply (halo3), the
+	symmetry (_forge_symmetry_*; NONE: no such row), a weapon's spare clips
+	(NONE: no such row - not a weapon, or one with no magazine), a hill's
+	shape (_forge_shape_*; NONE: no such row) and sizes in world units */
+	boolean halo3;
+	short symmetry;
+	short spare_clips;
+	short shape;
+	real shape_size[FORGE_SHAPE_SIZES];
 };
 
 /* what the monitor's controls ask of the flying camera this frame */

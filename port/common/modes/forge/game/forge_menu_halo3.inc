@@ -808,11 +808,12 @@ static void forge_menu_halo3_words(
 		snprintf(out, (size_t)size, "%s", words);
 }
 
-/* the object properties screen's rows: Halo 3's that this port's Forge keeps, in Halo 3's order (the
-screen's datasource's: Respawn Rate, Team, Teleporter Channel, On Map at Start ...), each the port's row it
-is, then the port's own rows that Halo 3 has no such row for (rotation, physics, AI: as the port names them,
-in Halo 3's capitals). Halo 3's rows the port keeps nothing for (Spare Clips, Symmetry, the shapes) are not
-shown. HALO_H3_FORGE_PROPERTY_ROWS=0: the port's rows in its order, its words */
+/* the object properties screen's rows: Halo 3's, in Halo 3's order (the screen's datasource's: Respawn Rate,
+Spare Clips, Team, Teleporter Channel, On Map at Start, Symmetry, the shape and its sizes, Spawn Order), each
+the port's row it is - those an object or a marker has (Halo 3's show_only_necessary_fields: a weapon's spare
+clips, a hill's shape and spawn order, no symmetry on a hill or a ball) -, then the port's own rows that Halo 3
+has no such row for (rotation, physics, AI: as the port names them, in Halo 3's capitals).
+HALO_H3_FORGE_PROPERTY_ROWS=0: the port's rows in its order, its words */
 enum { H3_PROPERTY_ROWS = 24 };
 
 struct forge_menu_halo3_property_row
@@ -827,19 +828,40 @@ static char const *forge_menu_halo3_property_name(
 	struct forge_properties const *properties,
 	short port_row)
 {
-	short property = properties->spawn ? port_row : forge_property_of_row(port_row);
+	short property = forge_property_of_row(port_row);
 
 	if (properties->effect || properties->volume)
 		return NULL;
+	/* (Halo 3's rows the engine's own have no field for: forge_halo3_properties.inc) */
+	switch (property)
+	{
+	case _forge_property_spare_clips:
+		return "spare_clips";
+	case _forge_property_symmetry:
+		return "symmetry";
+	case _forge_property_shape:
+		return "shape_type";
+	case _forge_property_shape_width:
+		return properties->shape == _forge_shape_box ? "shape_width" : "shape_radius";
+	case _forge_property_shape_depth:
+		return "shape_depth";
+	case _forge_property_shape_top:
+		return "shape_top";
+	case _forge_property_shape_bottom:
+		return "shape_bottom";
+	}
 	if (properties->spawn)
 	{
 		boolean teleporter = properties->spawn_kind == _forge_spawn_teleporter_sender ||
 			properties->spawn_kind == _forge_spawn_teleporter_receiver;
 
-		if (port_row != _forge_property_team)
+		if (property != _forge_property_team)
 			return NULL;
 		if (teleporter)
 			return "teleporter_channel";
+		/* (a hill's number: Halo 3's spawn order) */
+		if (properties->spawn_kind == _forge_spawn_hill)
+			return "spawn_order";
 		return properties->spawn_kind >= _forge_spawn_flag && properties->spawn_kind <= FORGE_LAST_OBJECTIVE_KIND ? NULL : "team_affiliation";
 	}
 	switch (property)
@@ -932,6 +954,23 @@ static boolean forge_menu_halo3_property_value(
 		value = properties->channel;
 	else if (!strcmp(name, "team_affiliation"))
 		value = properties->team == NONE ? 8 : properties->team;
+	else if (!strcmp(name, "symmetry"))
+		value = properties->symmetry;
+	else if (!strcmp(name, "shape_type"))
+		value = properties->shape;
+	/* (numbers, as Halo 3 shows them: the clips and orders whole, the sizes to two places) */
+	else if (!strcmp(name, "spare_clips") || !strcmp(name, "spawn_order"))
+	{
+		snprintf(out, (size_t)size, "%d", !strcmp(name, "spare_clips") ? properties->spare_clips : properties->channel);
+		return TRUE;
+	}
+	else if (!strncmp(name, "shape_", 6))
+	{
+		short index = !strcmp(name, "shape_depth") ? 1 : !strcmp(name, "shape_top") ? 2 : !strcmp(name, "shape_bottom") ? 3 : 0;
+
+		snprintf(out, (size_t)size, "%.2f", (double)properties->shape_size[index]);
+		return TRUE;
+	}
 	else
 		return FALSE;
 	return h3_forge_ui_property_value(name, value, out, size);

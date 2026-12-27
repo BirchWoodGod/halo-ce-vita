@@ -214,6 +214,49 @@ static boolean forge_netgame_replaced(
 	return FALSE;
 }
 
+/* (a Halo 3 map's hill) the first of a hill's points in the table: a
+point with a boundary is a hill of its own, the points with none and one
+number one hill together */
+static short forge_hill_first(
+	struct forge_spawn const *spawn)
+{
+	short index;
+
+	for (index = 0; index < forge_globals.spawn_count && index < FORGE_SPAWN_TABLE; index++)
+	{
+		struct forge_spawn const *other = &forge_globals.spawns[index];
+
+		if (other == spawn && spawn->shape)
+			return index;
+		if (other->kind == _forge_spawn_hill && !other->shape && !spawn->shape && other->channel == spawn->channel)
+			return index;
+	}
+	return NONE;
+}
+
+/* a hill's index as the engine counts them: the hills in their numbers'
+order, those of one number in the layout's order (Halo 3's spawn order, its
+area sets' sort) - with no boundaries, the numbers' order alone: hills 1, 4
+and 9 are the engine's 0, 1 and 2 */
+static short forge_hill_engine_index(
+	struct forge_spawn const *spawn)
+{
+	short first = forge_hill_first(spawn);
+	short index;
+	short below = 0;
+
+	for (index = 0; index < forge_globals.spawn_count && index < FORGE_SPAWN_TABLE; index++)
+	{
+		struct forge_spawn const *other = &forge_globals.spawns[index];
+
+		if (other->kind != _forge_spawn_hill || forge_hill_first(other) != index)
+			continue;
+		if (other->channel < spawn->channel || (other->channel == spawn->channel && index < first))
+			below++;
+	}
+	return below;
+}
+
 /* a layout's hill's or checkpoint's index as the engine counts them: its
 place among the indices the layout has, in order (hills 1, 4 and 9 are the
 engine's 0, 1 and 2) */
@@ -225,6 +268,8 @@ static short forge_objective_engine_index(
 
 	if (spawn->kind != _forge_spawn_hill && spawn->kind != _forge_spawn_race)
 		return spawn->channel;
+	if (spawn->kind == _forge_spawn_hill)
+		return forge_hill_engine_index(spawn);
 	for (index = 0; index < spawn->channel; index++)
 		below += forge_objectives_count(spawn->kind, index) > 0 ? 1 : 0;
 	return below;
@@ -377,6 +422,57 @@ static void forge_netgame_objective_position(
 		position->z += FORGE_NETGAME_GROUND_LIFT;
 }
 
+/* (a Halo 3 map's hill with a boundary) its hill's points: around its edge,
+eight for a cylinder (its radius), four for a box (its width across, its
+depth along its facing), at its bottom and top in turn - the points King's
+polygon is made of, as the map's own hills are made (halo2/h3_level.c).
+How many were added */
+static short forge_netgame_hill_boundary(
+	struct forge_spawn const *spawn)
+{
+	real_point3d middle;
+	real facing = arctangent(spawn->home.forward.j, spawn->home.forward.i);
+	real c = cosine(facing);
+	real s = sine(facing);
+	real width = (real)spawn->shape_size[0] * 0.5f;
+	real depth = (real)spawn->shape_size[1] * 0.5f;
+	real top = (real)spawn->shape_size[2] * 0.5f;
+	real bottom = (real)spawn->shape_size[3] * 0.5f;
+	short corners = (short)(spawn->shape == _forge_shape_box ? 4 : 8);
+	short index = forge_objective_engine_index(spawn);
+	short k;
+	short added = 0;
+
+	forge_netgame_objective_position(spawn, &middle);
+	for (k = 0; k < corners && forge_netgame.count < FORGE_NETGAME_MAXIMUM_FLAGS; k++)
+	{
+		struct scenario_netgame_flag *flag = &forge_netgame.flags[forge_netgame.count++];
+		real dx;
+		real dy;
+
+		if (spawn->shape == _forge_shape_box)
+		{
+			dx = (k == 0 || k == 3 ? 0.5f : -0.5f) * depth;
+			dy = (k < 2 ? 0.5f : -0.5f) * width;
+		}
+		else
+		{
+			dx = width * cosine(2.f * _pi * (real)k / (real)corners);
+			dy = width * sine(2.f * _pi * (real)k / (real)corners);
+		}
+		csmemset(flag, 0, sizeof(*flag));
+		flag->position.x = middle.x + dx * c - dy * s;
+		flag->position.y = middle.y + dx * s + dy * c;
+		flag->position.z = middle.z + (k & 1 ? top : -bottom);
+		flag->type = _netgame_flag_hill;
+		flag->team_index = index;
+		added++;
+	}
+	platform_log("forge: netgame flags: the hill #%ld as hill %d: %s, %.1f x %.1f, %.1f up, %.1f down", spawn->id, (int)index,
+		spawn->shape == _forge_shape_box ? "a box" : "a cylinder", width, depth, top, bottom);
+	return added;
+}
+
 /* the block built: the map's own flags, then the layout's teleporters, each
 on the ground under its marker */
 static void forge_netgame_flags_build(
@@ -434,6 +530,12 @@ static void forge_netgame_flags_build(
 
 		if (!forge_spawn_is_objective(spawn) || forge_netgame.count >= FORGE_NETGAME_MAXIMUM_FLAGS)
 			continue;
+		/* (a Halo 3 hill's boundary: its points around it) */
+		if (spawn->kind == _forge_spawn_hill && spawn->shape)
+		{
+			objectives = (short)(objectives + forge_netgame_hill_boundary(spawn));
+			continue;
+		}
 		flag = &forge_netgame.flags[forge_netgame.count++];
 		csmemset(flag, 0, sizeof(*flag));
 		forge_netgame_objective_position(spawn, &flag->position);
@@ -536,8 +638,8 @@ static void forge_netgame_teleports_watch(
 	}
 }
 
-/* the layout's teleporters' hash: their kinds, channels, places and
-facings, in order */
+/* the layout's teleporters' and game type objects' hash: their kinds,
+channels, places, facings and boundaries, in order */
 static unsigned long forge_netgame_hash(
 	void)
 {
@@ -560,6 +662,10 @@ static unsigned long forge_netgame_hash(
 		values[4] = arctangent(spawn->home.forward.j, spawn->home.forward.i);
 		for (at = 0; at < sizeof(values); at++)
 			hash = (hash ^ bytes[at]) * 16777619UL;
+		/* (a Halo 3 hill's boundary) */
+		hash = (hash ^ spawn->shape) * 16777619UL;
+		for (at = 0; at < FORGE_SHAPE_SIZES; at++)
+			hash = (hash ^ spawn->shape_size[at]) * 16777619UL;
 	}
 	return hash;
 }

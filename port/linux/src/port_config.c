@@ -2667,7 +2667,42 @@ static const struct config_setting config_settings[] =
 		"budget, the FORGE pane, the monitor's hints with button pictures).\n"
 		"Off: this engine's Forge panel, prompt bar and lines, as on other\n"
 		"maps. See docs/forge.md." },
+	{ "game.forge_camera_panning", _config_string, "\"hold\"", "HALO_FORGE_CAMERA_PANNING", _environment_value,
+		_platform_all,
+		"Halo 3 mode: Forge's monitor on a Halo 3 map flies level while the\n"
+		"right stick is clicked: \"hold\" while it is held (Halo 3's default),\n"
+		"\"toggle\" on and off at each click. CAMERA SETTINGS in the pause\n"
+		"menu's SETTINGS in a Forge game. See docs/forge.md." },
+	{ "game.forge_camera_speed", _config_string, "\"normal\"", "HALO_FORGE_CAMERA_SPEED", _environment_value,
+		_platform_all,
+		"Halo 3 mode: how fast Forge's monitor flies on a Halo 3 map, Halo 3's\n"
+		"camera speeds: \"slow\", \"normal\", \"fast\" or \"very_fast\". CAMERA\n"
+		"SETTINGS in the pause menu's SETTINGS in a Forge game." },
+	{ "game.forge_camera_thrust", _config_string, "\"normal\"", "HALO_FORGE_CAMERA_THRUST", _environment_value,
+		_platform_all,
+		"Halo 3 mode: how much the left trigger speeds Forge's monitor on a\n"
+		"Halo 3 map, Halo 3's camera thrusts: \"slow\", \"normal\" or \"fast\".\n"
+		"CAMERA SETTINGS in the pause menu's SETTINGS in a Forge game." },
 #endif
+	{ "game.forge_multi_select", _config_boolean, "false", "HALO_FORGE_MULTI_SELECT", _environment_value, _platform_all,
+		"Forge's multi-select (not in Halo 3: off keeps Forge as Halo 3's, one\n"
+		"object at a time). On, the monitor holds Back with A (the object under\n"
+		"the crosshair), X (its kind), Y (not its kind), RB (everything near\n"
+		"it), B (the others instead) or LB (none) to select objects; taking,\n"
+		"turning, copying or deleting one of them does all of them, one step\n"
+		"for undo. See docs/forge.md." },
+	{ "game.forge_magnets", _config_boolean, "false", "HALO_FORGE_MAGNETS", _environment_value, _platform_all,
+		"Forge's magnets (not in Halo 3: off keeps Forge as Halo 3's). On, an\n"
+		"object let go near another moves so that their closest snap points\n"
+		"(the corners, edges' and faces' middles of each one's own collision\n"
+		"box) meet, blocks edge to edge. See docs/forge.md." },
+	{ "game.forge_magnets_shown", _config_boolean, "true", "HALO_FORGE_MAGNETS_SHOWN", _environment_value, _platform_all,
+		"With game.forge_magnets on: the pair of points that would meet is\n"
+		"marked while an object is held." },
+	{ "game.forge_magnet_strength", _config_string, "\"medium\"", "HALO_FORGE_MAGNET_STRENGTH", _environment_value,
+		_platform_all,
+		"With game.forge_magnets on: how close two points must be to meet:\n"
+		"\"weak\" (0.2 world units), \"medium\" (0.4) or \"strong\" (0.8)." },
 	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"
 		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"

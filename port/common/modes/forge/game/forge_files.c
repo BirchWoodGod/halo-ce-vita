@@ -537,6 +537,79 @@ static int forge_file_params_zero(
 	return 1;
 }
 
+/* whether a record's kind may hold Halo 3's object properties (version 17):
+an object, a player spawn, a game type object, a teleporter */
+static int forge_file_kind_halo3(
+	int kind)
+{
+	return kind == _forge_record_object || kind == _forge_record_player_spawn || kind == _forge_record_flag ||
+		forge_file_kind_teleporter(kind);
+}
+
+/* whether a record holds Halo 3's object properties (some of its own bytes
+not zero, on a kind that may hold them) */
+static int forge_file_record_halo3(
+	struct forge_file_record const *record)
+{
+	return forge_file_kind_halo3(record->kind) && !forge_file_params_zero(record);
+}
+
+/* (version 17) Halo 3's object properties in range: the symmetry 0 to 2 (a
+game type object's a CTF flag's alone); an object's spare clips a weapon's
+alone; a hill point's shape none, a cylinder or a box, its sizes at most
+FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE, a depth a box's alone, none without a
+shape; every other byte zero. 1 when they are (or the bytes are all zero) */
+static int forge_file_halo3_check(
+	struct forge_file_layout const *layout,
+	int version,
+	struct forge_file_record const *record)
+{
+	unsigned char const *params = record->params;
+	int first_zero = FORGE_FILE_HALO3_PARAM_SYMMETRY + 1;
+	int index;
+
+	if (forge_file_params_zero(record))
+		return 1;
+	if (version < FORGE_FILE_HALO3_VERSION || !forge_file_kind_halo3(record->kind) ||
+		params[FORGE_FILE_HALO3_PARAM_SYMMETRY] > 2)
+	{
+		return 0;
+	}
+	if (record->kind == _forge_record_object)
+	{
+		if (params[FORGE_FILE_HALO3_PARAM_SPARE_CLIPS] && (record->path_index >= layout->path_count ||
+			layout->paths[record->path_index].group_tag != FORGE_GROUP_WEAPON))
+		{
+			return 0;
+		}
+		first_zero = FORGE_FILE_HALO3_PARAM_SPARE_CLIPS + 1;
+	}
+	else if (record->kind == _forge_record_flag && record->variant == FORGE_FILE_FLAG_TYPE_HILL)
+	{
+		int shape = params[FORGE_FILE_HALO3_PARAM_SHAPE];
+		unsigned char const *size = params + FORGE_FILE_HALO3_PARAM_SHAPE_SIZE;
+
+		if (params[FORGE_FILE_HALO3_PARAM_SYMMETRY] || (shape != 0 && shape != 2 && shape != 3))
+			return 0;
+		for (index = 0; index < 4; index++)
+		{
+			if (size[index] > FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE || (!shape && size[index]) || (index == 1 && shape != 3 && size[index]))
+				return 0;
+		}
+		first_zero = FORGE_FILE_HALO3_PARAM_SHAPE_SIZE + 4;
+	}
+	else if (record->kind == _forge_record_flag && record->variant != FORGE_FILE_FLAG_TYPE_CTF)
+	{
+		return 0;
+	}
+	for (index = first_zero; index < FORGE_FILE_RECORD_PARAMS_SIZE; index++)
+	{
+		if (params[index])
+			return 0;
+	}
+	return 1;
+}
+
 /* (version 16) an effect's or a decal's record: its path one of its group,
 its yaw alone, nothing else of an object's; its own bytes its repeat (an
 effect's, 0 to 60) or size (a decal's, 1 to 40), then zeros */
@@ -724,8 +797,9 @@ static int forge_file_record_check(
 	once its group is known; none before version 12) */
 	if (version < 12 && (record->ai_behavior || record->ai_route || record->ai_options))
 		return 0;
-	/* (no other kind has bytes of its own) */
-	if (!forge_file_params_zero(record))
+	/* (no other kind has bytes of its own but Halo 3's object properties,
+version 17) */
+	if (!forge_file_halo3_check(layout, version, record))
 		return 0;
 	/* (the kinds no build has written: a hill, a kill zone - refused in any
 	version, as unknown kinds are) */
@@ -875,7 +949,9 @@ int forge_file_layout_version(
 		struct forge_file_record const *record = &layout->records[index];
 		int needs = FORGE_FILE_FIRST_VERSION;
 
-		if (record->kind == _forge_record_effect || record->kind == _forge_record_decal)
+		if (forge_file_record_halo3(record))
+			needs = FORGE_FILE_HALO3_VERSION;
+		else if (record->kind == _forge_record_effect || record->kind == _forge_record_decal)
 			needs = FORGE_FILE_EFFECTS_VERSION;
 		else if (record->kind == _forge_record_environment)
 			needs = FORGE_FILE_ENVIRONMENT_VERSION;
@@ -923,6 +999,7 @@ int forge_file_layout_check(
 	int environments = 0;
 	int effects = 0;
 	int decals = 0;
+	int halo3 = 0;
 	unsigned char hill_points[FORGE_FILE_MAXIMUM_HILLS];
 	unsigned int sender_channels = 0;
 	unsigned int receiver_channels = 0;
@@ -1054,6 +1131,8 @@ int forge_file_layout_check(
 			effects++;
 		if (layout->records[index].kind == _forge_record_decal)
 			decals++;
+		if (forge_file_record_halo3(&layout->records[index]))
+			halo3++;
 		/* (version 6's game type objects: a hill's points counted, its
 		number checked in range with the record) */
 		if (layout->records[index].kind == _forge_record_flag)
@@ -1082,15 +1161,17 @@ int forge_file_layout_check(
 	respawning character, 4 for a player spawn, 5 for a teleporter, 6 for a
 	game type object, 7 for an object's physics, 11 for the map's own
 	objects, 12 for AI movement, 13 for more than 256 records, 14 for a
-	volume, 15 for a sky and fog, 16 for an effect or a decal: a file of
-	one without it is not one a writer made) */
+	volume, 15 for a sky and fog, 16 for an effect or a decal, 17 for Halo
+	3's object properties: a file of one without it is not one a writer
+	made) */
 	if ((version == 3 && !respawning) || (version == 4 && !player_spawns) || (version == 5 && !teleporters) ||
 		(version == 6 && !game_objects) || (version == 7 && !physics) ||
 		(version == 11 && !(layout->flags & FORGE_FILE_FLAG_CANVAS)) || (version == 12 && !ai_movement) ||
 		(version == FORGE_FILE_MORE_RECORDS_VERSION && layout->record_count <= FORGE_FILE_EARLIER_MAXIMUM_RECORDS) ||
 		(version == FORGE_FILE_VOLUMES_VERSION && !volumes) ||
 		(version == FORGE_FILE_ENVIRONMENT_VERSION && !environments) ||
-		(version == FORGE_FILE_EFFECTS_VERSION && !effects && !decals))
+		(version == FORGE_FILE_EFFECTS_VERSION && !effects && !decals) ||
+		(version == FORGE_FILE_HALO3_VERSION && !halo3))
 	{
 		return _forge_file_bad_version;
 	}

@@ -17,6 +17,9 @@ without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 #include "../../../../linux/game/halo2/h3_forge_ui.h"
 #include "../../../../linux/game/halo2/h3_map_variant.h"
 
+/* (forge_halo3_properties.inc) a placed weapon's spare clips (NONE: not a weapon with a magazine) */
+static short forge_halo3_spare_clips_now(struct forge_placed const *placed);
+
 /* each palette entry's Halo 3 entry (h3_forge_get), while the palette is
 Halo 3's */
 static struct
@@ -469,6 +472,9 @@ static void forge_halo3_variant_save(
 		/* (Halo 3's teams: 8 none, else the team's number) */
 		edit->team = (unsigned char)(placed->team < 0 ? 8 : placed->team);
 		edit->spawn_seconds = (unsigned char)MIN(placed->respawn_seconds, 255);
+		/* (Halo 3's symmetry and spare clips: forge_halo3_properties.inc) */
+		edit->symmetry = placed->halo3.symmetry;
+		edit->spare_clips = forge_halo3_spare_clips_now(placed);
 		count++;
 	}
 	if (whole)
@@ -955,8 +961,34 @@ boolean forge_halo3_team_set(
 	return TRUE;
 }
 
+/* (forge_camera_input, a Halo 3 map's monitor) Halo 3's camera settings, its SETTINGS tab's CAMERA SETTINGS
+(h3_pause.c; game.forge_camera_*): the speed's scale of the monitor's (Halo 3's 0.3, 0.8, 1.5 and 2 of its normal
+0.8), its thrust's scale of the boost (0.5, 1, 1.5), and whether the keep-level button toggles (else it is held).
+From summers-aaron/halo-3 fd0106503 interface/c_player_profile.cpp propagate_settings, camera/flying_camera.cpp.
+Every other map's monitor: 1, 1, held, and FALSE: no keep-level button */
+static boolean forge_halo3_camera_settings(
+	real *speed,
+	real *thrust,
+	boolean *toggle)
+{
+	char const *word;
+
+	*speed = 1.f;
+	*thrust = 1.f;
+	*toggle = FALSE;
+	if (!forge_halo3_active())
+		return FALSE;
+	word = config_string("game.forge_camera_speed");
+	*speed = (!strcmp(word, "slow") ? 0.3f : !strcmp(word, "fast") ? 1.5f : !strcmp(word, "very_fast") ? 2.f : 0.8f) / 0.8f;
+	word = config_string("game.forge_camera_thrust");
+	*thrust = !strcmp(word, "slow") ? 0.5f : !strcmp(word, "fast") ? 1.5f : 1.f;
+	*toggle = !strcmp(config_string("game.forge_camera_panning"), "toggle");
+	return TRUE;
+}
+
 #else
 
+static boolean forge_halo3_camera_settings(real *speed, real *thrust, boolean *toggle) { *speed = 1.f; *thrust = 1.f; *toggle = FALSE; return FALSE; }
 static boolean forge_halo3_hud_draw(short local_player_index) { (void)local_player_index; return FALSE; }
 static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room) { (void)flags; (void)room; return 0; }
 static boolean forge_halo3_placed_teleporter(struct forge_placed const *placed) { (void)placed; return FALSE; }

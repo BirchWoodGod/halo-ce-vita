@@ -6,7 +6,9 @@ controller's START in this engine's place as a Halo 2 level's is (h2_menu.c):
 the GAME tab's rows are Halo 3's - a multiplayer game's CHANGE TEAMS, LEAVE
 GAME, END GAME, a mission's REVERT TO LAST SAVE, RESTART MISSION, SAVE AND
 QUIT -, each there only where it does something here, and asked about first as
-Halo 3 asks; the SETTINGS tab's open this engine's settings at that subject.
+Halo 3 asks; the SETTINGS tab's open this engine's settings at that subject. In a Forge
+game the SETTINGS tab has Halo 3's CAMERA SETTINGS too: its PANNING, SPEED and
+THRUST, stepped there (game.forge_camera_*; forge_halo3.inc reads them).
 LB and RB (Q and E on a keyboard) go between the tabs, B goes back.
 
 HALO_H3_PAUSE=0: this engine's own pause menu.
@@ -36,6 +38,7 @@ l (LB), r (RB).
 #include "sound/sound_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "../guide.h"
+#include "../forge.h"
 #include "../team_change.h"
 
 #include <stdio.h>
@@ -43,6 +46,8 @@ l (LB), r (RB).
 #include <string.h>
 
 void platform_log(char const *format, ...);
+char const *config_string(char const *name);
+int config_write(const char *name, const char *value);
 boolean h3_menu_scene(void);
 boolean network_coop_active(void);
 extern unsigned long halo_map_generation;
@@ -80,7 +85,26 @@ static struct
 	char const *settings;
 	/* (opened on SETTINGS from a Forge game's FORGE pane: LB goes back to it) */
 	boolean forge_tabs;
+	/* (the SETTINGS tab's CAMERA SETTINGS list, a Forge game's) */
+	boolean camera;
 } h3_pause;
+
+/* Halo 3's camera settings (its settings_camera screen; c_player_profile.cpp of summers-aaron/halo-3 fd0106503): each
+row's setting and its values, the words' ids "<value id>" */
+static struct
+{
+	char const *id;
+	char const *key;
+	char const *values[4];
+	char const *words[4];
+} const camera_rows[] =
+{
+	{ "camera_panning", "game.forge_camera_panning", { "hold", "toggle" }, { "camera_panning_hold", "camera_panning_toggle" } },
+	{ "camera_speed", "game.forge_camera_speed", { "slow", "normal", "fast", "very_fast" },
+		{ "camera_speed_slow", "camera_speed_normal", "camera_speed_fast", "camera_speed_very_fast" } },
+	{ "camera_thrust", "game.forge_camera_thrust", { "slow", "normal", "fast" },
+		{ "camera_thrust_slow", "camera_thrust_normal", "camera_thrust_fast" } },
+};
 
 /* (forge_menu_halo3.inc) Start in a Forge game on a Halo 3 map: Halo 3's FORGE pane in place of the GAME tab */
 boolean forge_menu_halo3_pause_open(void);
@@ -107,6 +131,40 @@ static void row_add(char const *id)
 	view->row_count++;
 }
 
+/* a camera row's value now: its index in its values (the first, an unknown one) */
+static short camera_value(short row)
+{
+	char const *now = config_string(camera_rows[row].key);
+	short k;
+
+	for (k = 0; k < (short)NUMBEROF(camera_rows[row].values) && camera_rows[row].values[k]; k++)
+		if (now && !strcmp(now, camera_rows[row].values[k]))
+			return k;
+	return 0;
+}
+
+static void camera_values(void)
+{
+	struct h3_pause_ui_view *view = &h3_pause.view;
+	short k;
+
+	for (k = 0; k < (short)NUMBEROF(camera_rows) && k < view->row_count; k++)
+		h3_pause_ui_words(camera_rows[k].words[camera_value(k)], view->values[k], sizeof(view->values[0]));
+}
+
+/* a camera row's value stepped, wrapping, and kept in config.toml */
+static void camera_step(short row, short step)
+{
+	short count = 0, k;
+
+	while (count < (short)NUMBEROF(camera_rows[row].values) && camera_rows[row].values[count])
+		count++;
+	k = (short)((camera_value(row) + count + step) % count);
+	config_write(camera_rows[row].key, camera_rows[row].values[k]);
+	platform_log("h3 pause: %s %s", camera_rows[row].key, camera_rows[row].values[k]);
+	camera_values();
+}
+
 /* the tab's rows: those that do something in this game */
 static void rows_make(void)
 {
@@ -114,9 +172,21 @@ static void rows_make(void)
 
 	view->row_count = 0;
 	view->focus = 0;
-	if (view->tab == H3_PAUSE_TAB_SETTINGS)
+	memset(view->values, 0, sizeof(view->values));
+	if (h3_pause.camera)
+	{
+		short k;
+
+		for (k = 0; k < (short)NUMBEROF(camera_rows); k++)
+			row_add(camera_rows[k].id);
+		camera_values();
+	}
+	else if (view->tab == H3_PAUSE_TAB_SETTINGS)
 	{
 		row_add("controls_settings");
+		/* (Halo 3's, in a Forge game: CAMERA SETTINGS under CONTROLS) */
+		if (forge_game_active())
+			row_add("camera_settings");
 		row_add("voice_settings");
 		row_add("display_settings");
 	}
@@ -144,6 +214,7 @@ static void pause_close(char const *why)
 		return;
 	h3_pause.open = FALSE;
 	h3_pause.forge_tabs = FALSE;
+	h3_pause.camera = FALSE;
 	if (h3_pause.paused)
 		game_time_set_paused(FALSE);
 	h3_pause.paused = FALSE;
@@ -269,6 +340,16 @@ static void press(short input)
 		}
 		break;
 	case _h3_pause_tab_left: case _h3_pause_tab_right:
+		/* (CAMERA SETTINGS: left and right step the focused value, as Halo 3's spinners do) */
+		if (h3_pause.camera)
+		{
+			if (view->focus < (short)NUMBEROF(camera_rows))
+			{
+				camera_step(view->focus, input == _h3_pause_tab_right ? 1 : -1);
+				sound_play(H3_MENU_SOUND_CURSOR_HORIZONTAL);
+			}
+			break;
+		}
 		/* (opened from the FORGE pane: its tab to the left is the FORGE pane again) */
 		if (h3_pause.forge_tabs && input == _h3_pause_tab_left)
 		{
@@ -284,6 +365,22 @@ static void press(short input)
 		}
 		break;
 	case _h3_pause_accept:
+		if (h3_pause.camera)
+		{
+			if (view->focus < (short)NUMBEROF(camera_rows))
+			{
+				camera_step(view->focus, 1);
+				sound_play(H3_MENU_SOUND_ACCEPT);
+			}
+			break;
+		}
+		if (view->focus < view->row_count && !strcmp(view->ids[view->focus], "camera_settings"))
+		{
+			sound_play(H3_MENU_SOUND_ACCEPT);
+			h3_pause.camera = TRUE;
+			rows_make();
+			break;
+		}
 		if (view->focus < view->row_count)
 		{
 			char const *question = question_of(view->ids[view->focus]);
@@ -309,6 +406,18 @@ static void press(short input)
 		break;
 	case _h3_pause_back:
 		sound_play(H3_MENU_SOUND_BACK);
+		/* (CAMERA SETTINGS: back to the SETTINGS tab, at its row) */
+		if (h3_pause.camera)
+		{
+			short k;
+
+			h3_pause.camera = FALSE;
+			rows_make();
+			for (k = 0; k < view->row_count; k++)
+				if (!strcmp(view->ids[k], "camera_settings"))
+					view->focus = k;
+			break;
+		}
 		pause_close("back");
 		break;
 	}

@@ -112,6 +112,7 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 
 #include "h2_port.h"
 #include "h3_variants.h"
+#include "h3_forge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -465,6 +466,30 @@ static long h3gt_builtin(void)
 	long builtin = game_engine_running() && h3_level_direct_loaded() ? h3gt_builtin_of(game_engine_get_variant()) : _h3gt_builtin_none;
 
 	return builtin != _h3gt_builtin_none && builtin == h3gt.builtin ? builtin : _h3gt_builtin_none;
+}
+
+/* (forge_halo3.inc) whether the game played has symmetric rules, as Halo 3's game variants say: One Flag, One Bomb,
+Infection, Juggernaut and one-sided VIP games are asymmetric, every other game symmetric. A Halo 3 map variant's object
+for symmetric games only is left out of an asymmetric game, and one for asymmetric games only out of a symmetric one.
+From summers-aaron/halo-3 game/game_options.cpp c_game_variant::get_rules_are_symmetric */
+int h3_gametypes_rules_symmetric(void)
+{
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	long builtin = h3gt_builtin();
+
+	if (!variant || !h3_level_direct_loaded())
+		return TRUE;
+	if (builtin != _h3gt_builtin_none)
+	{
+		short type = h3gt_builtins[builtin].type;
+
+		if (type == _h3_variant_infection || type == _h3_variant_juggernaut || builtin == _h3gt_builtin_one_flag ||
+			builtin == _h3gt_builtin_one_bomb || builtin == _h3gt_builtin_one_sided_vip)
+		{
+			return FALSE;
+		}
+	}
+	return !(variant->game_engine_index == game_engine_ctf && variant->game_engine_variant.ctf.single_flag_time > 0);
 }
 
 static void h3gt_builtin_build(struct game_variant *variant, long builtin)

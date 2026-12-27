@@ -424,6 +424,13 @@ static void forge_spawns_from_layout(
 		struct forge_transform home;
 		float angles[3];
 
+		/* (a layout played: a player spawn, a CTF flag or a teleporter for symmetric or asymmetric games only is left
+		out of the other's, as Halo 3's map variants place theirs) */
+		if (forge_globals.playing && forge_halo3_marker_record_has_symmetry(record) &&
+			!forge_halo3_symmetry_placed(record->params[FORGE_FILE_HALO3_PARAM_SYMMETRY]))
+		{
+			continue;
+		}
 		/* (a game type object: its type one of the list and its index in
 		range, checked by the validator) */
 		if (record->kind == _forge_record_flag && forge_file_layout_version(layout) >= 6)
@@ -441,7 +448,7 @@ static void forge_spawns_from_layout(
 			angles[0] = record->angles[0];
 			angles[1] = angles[2] = 0.f;
 			forge_facing_from_angles(angles, &home.forward, &home.up);
-			if (forge_spawn_add(0, kind, NONE, 0, record->team, &home))
+			if (forge_halo3_marker_from_record(forge_spawn_add(0, kind, NONE, 0, record->team, &home), record))
 				objectives++;
 			continue;
 		}
@@ -506,8 +513,8 @@ static void forge_spawns_from_layout(
 			angles[0] = record->angles[0];
 			angles[1] = angles[2] = 0.f;
 			forge_facing_from_angles(angles, &home.forward, &home.up);
-			if (forge_spawn_add(0, record->kind == _forge_record_teleporter_in ? _forge_spawn_teleporter_sender :
-				_forge_spawn_teleporter_receiver, NONE, 0, record->team, &home))
+			if (forge_halo3_marker_from_record(forge_spawn_add(0, record->kind == _forge_record_teleporter_in ?
+				_forge_spawn_teleporter_sender : _forge_spawn_teleporter_receiver, NONE, 0, record->team, &home), record))
 			{
 				teleporters++;
 			}
@@ -521,8 +528,8 @@ static void forge_spawns_from_layout(
 		angles[0] = record->angles[0];
 		angles[1] = angles[2] = 0.f;
 		forge_facing_from_angles(angles, &home.forward, &home.up);
-		if (forge_spawn_add(0, (record->flags & FORGE_RECORD_SPAWN_INITIAL) ? _forge_spawn_initial : _forge_spawn_respawn,
-			record->team, record->game_types, 0, &home))
+		if (forge_halo3_marker_from_record(forge_spawn_add(0, (record->flags & FORGE_RECORD_SPAWN_INITIAL) ?
+			_forge_spawn_initial : _forge_spawn_respawn, record->team, record->game_types, 0, &home), record))
 		{
 			taken++;
 		}
@@ -632,6 +639,7 @@ static short forge_spawns_capture(
 				spawn->kind == _forge_spawn_hill ? FORGE_FILE_FLAG_TYPE_HILL : spawn->kind == _forge_spawn_oddball ?
 				FORGE_FILE_FLAG_TYPE_ODDBALL : FORGE_FILE_FLAG_TYPE_RACE);
 			record->team = (signed char)PIN(spawn->channel, 0, forge_file_flag_type_indices(record->variant) - 1);
+			forge_halo3_marker_capture(spawn, record);
 			record->position[0] = spawn->home.position.x;
 			record->position[1] = spawn->home.position.y;
 			record->position[2] = spawn->home.position.z;
@@ -662,6 +670,7 @@ static short forge_spawns_capture(
 			record->kind = spawn->kind == _forge_spawn_teleporter_sender ? _forge_record_teleporter_in :
 				_forge_record_teleporter_out;
 			record->team = (signed char)PIN(spawn->channel, 0, FORGE_FILE_MAXIMUM_TELEPORTER_CHANNELS - 1);
+			forge_halo3_marker_capture(spawn, record);
 			record->position[0] = spawn->home.position.x;
 			record->position[1] = spawn->home.position.y;
 			record->position[2] = spawn->home.position.z;
@@ -675,6 +684,7 @@ static short forge_spawns_capture(
 		record->team = spawn->team == 0 || spawn->team == 1 ? spawn->team : -1;
 		record->game_types = (unsigned short)(spawn->game_types & FORGE_FILE_SPAWN_GAME_TYPES_MASK);
 		record->flags = spawn->kind == _forge_spawn_initial ? FORGE_RECORD_SPAWN_INITIAL : 0;
+		forge_halo3_marker_capture(spawn, record);
 		record->position[0] = spawn->home.position.x;
 		record->position[1] = spawn->home.position.y;
 		record->position[2] = spawn->home.position.z;
@@ -703,6 +713,12 @@ static void forge_spawn_property_apply(
 	short step,
 	boolean held)
 {
+	/* (Halo 3's rows - a marker's symmetry, a hill's boundary: forge_halo3.inc) */
+	if (forge_halo3_marker_property_apply(spawn, property, step))
+	{
+		forge_spawn_log("properties of", spawn);
+		return;
+	}
 	/* (a volume's: its own rows, its yaw as a marker's) */
 	if (forge_spawn_is_volume(spawn) && property != _forge_property_yaw)
 	{
@@ -871,6 +887,7 @@ static void forge_spawn_properties_get(
 	properties->channel = spawn->channel;
 	properties->marker_option = spawn->option;
 	properties->yaw = (short)forge_round(RADIANS_TO_DEGREES(arctangent(forward->j, forward->i)));
+	forge_halo3_marker_properties_get(spawn, properties);
 	/* (a game type object's: whether the game type has it whole - CTF a
 	flag of each team, King a hill of three points or more, Race two
 	checkpoints or more; a ball's one) */
