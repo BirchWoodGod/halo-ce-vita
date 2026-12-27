@@ -52,14 +52,16 @@ What plays:
   charge, overheat, melee: the sounds its tag's effects and its first-person
   animations name, read from the weap tag -, the engine's kept silent. A fire
   round's sound is cut 7 updates after it starts when another follows.
-- Other Custom Edition sounds the stand-in table named (footsteps, shields,
-  grenades, the multiplayer game's, vehicles' in and out): the Halo 3 sound
-  of that row played natively (H3S1 routing below - STAND-IN routing, to be
-  derived from the tags later).
+- Footsteps, weapons landing, rounds hitting and melee hits: the sounds
+  the objects' material effects give for the surface's global material,
+  picked as the original does (material effects, below); the kit's own
+  sounds for them kept silent.
+- Other Custom Edition sounds the stand-in table named (shields, grenades,
+  the multiplayer game's, vehicles' in and out): the Halo 3 sound of that
+  row played natively (STAND-IN routing by name, below).
 
-Not yet: AI combat chatter (the characters' dialogue - next),
-footsteps and foley from the materials, the vehicle engines' scale
-crossfades, occlusion.
+Not yet: AI combat chatter (the characters' dialogue - next), the vehicle
+engines' scale crossfades and collisions, shell casings, occlusion.
 
 Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
@@ -503,8 +505,9 @@ static struct
 } s1_checkpoint;
 
 /* ---------- the routing of Custom Edition sounds with no Halo 3 source here
-(STAND-IN routing, until these are derived from the tags: footsteps, the
-interface, grenades/explosions, vehicles). Played natively. */
+(STAND-IN routing by name, until these are derived from the tags: the
+interface, grenades/explosions, vehicles; the footsteps' rows only where the
+players' bipeds' material effects are not read). Played natively. */
 static struct
 {
 	char const *ce;
@@ -4001,8 +4004,9 @@ sound\sfx\impulse\footsteps\cyborg\<material>\<gait> - not in the table:
 Chief's own of that material and gait where the map has them
 (characters\footsteps\chief\<material>\<gait>: the material's name, else
 its alias; the gait's name, else its alias). Played at the tag's own level
-(-8.5 .. -23.5 dB measured, with a random part). STAND-IN routing by name until
-the Halo 3 material under the foot is known here, inferred */
+(-8.5 .. -23.5 dB measured, with a random part). STAND-IN routing by name, used
+only where the players' bipeds' material effects are not read (the
+footsteps then come from h3_sound1_footstep), inferred */
 static long footstep_route(char const *name)
 {
 	static char const *const materials[][2] =
