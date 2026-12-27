@@ -239,6 +239,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_GUIDE
 #include "../../../../linux/game/guide.h"
 #endif
+#ifdef HALO_HALO2
+#include "../../../../linux/game/halo2/h3_import.h"
+#endif
 
 #include <math.h>
 #include <stdarg.h>
@@ -7318,6 +7321,28 @@ boolean forge_command(
 			h3_map_variant_select(!strcmp(rest, "none") ? "" : rest);
 		console_printf(FALSE, "forge variant: %s", h3_map_variant_selected()[0] ? h3_map_variant_selected() : "none (the maps as they are)");
 		platform_log("forge: map variant: %s", h3_map_variant_selected()[0] ? h3_map_variant_selected() : "none");
+		return TRUE;
+	}
+	/* (Halo 3: "import <file>" - a player's own game variant or map variant from an Xbox 360, a bare file or a save
+	package, read, checked and kept in the player's folders; halo2/h3_import.c) */
+	if (!strcmp(word, "import"))
+	{
+		boolean halo3_mode_active(void);
+		struct h3_import_result result;
+
+		if (!halo3_mode_active())
+		{
+			console_warning("forge import: Halo 3's files are for Halo 3 mode");
+			return FALSE;
+		}
+		if (!h3_import_file(rest, &result))
+		{
+			console_warning("forge import: refused: %s", result.why);
+			return FALSE;
+		}
+		console_printf(FALSE, "forge import: \"%s\" %s %s: %s %s", result.title, result.kind == _h3_import_map_variant ? "(a map variant)" :
+			"(a game variant)", result.already ? "was imported already" : "imported", result.kind == _h3_import_map_variant ?
+			"forge variant" : "play it as", result.name);
 		return TRUE;
 	}
 #endif

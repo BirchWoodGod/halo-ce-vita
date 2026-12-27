@@ -474,6 +474,7 @@ port/linux/game/halo2/h3_coop.c                                     modes/halo2 
 port/linux/game/halo2/h3_emblem.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_import.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_map_variant.c                              modes/halo2       halo2
