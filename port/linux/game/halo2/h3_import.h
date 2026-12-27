@@ -52,8 +52,8 @@ boolean h3_import_file(
 	char const *path,
 	struct h3_import_result *result);
 
-/* (the same, of bytes already read: a save package's reader gives the file it finds inside one here) path names the
-source in the log and the reason */
+/* the same, of bytes already read: a bare saved file, or an Xbox 360 content package whose saved file is taken out
+(h3_package.h). path names the source in the log and the reason */
 boolean h3_import_bytes(
 	char const *path,
 	unsigned char const *data,

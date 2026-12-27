@@ -4,11 +4,10 @@ H3_IMPORT.C
 A player's own Halo 3 files from an Xbox 360 brought in (h3_import.h).
 
 The file is read whole (16 MB at most). It is either a bare saved file - its first bytes a start-of-file chunk - or
-a save package with one inside, found as the first start-of-file chunk that reads whole (h3sf_blf_find; a package
-whose file is split by the package's own blocks is refused: reading packages themselves comes later). Then it must
-be a game variant or a map variant the Xbox 360 wrote, every value inside the original's range (h3_saved_files.c);
-a map variant must also be one this engine lays over a map (h3_map_variant_read). Anything else is refused whole and
-the reason logged and given back.
+an Xbox 360 content package, read through its own tables with every block checked (h3_package.c), its saved file taken
+out of its blocks. Then it must be a game variant or a map variant the Xbox 360 wrote, every value inside the
+original's range (h3_saved_files.c); a map variant must also be one this engine lays over a map (h3_map_variant_read).
+Anything else is refused whole and the reason logged and given back.
 
 An imported file is kept as it is, its own bytes from its start-of-file chunk to its end-of-file chunk, under a name
 made from its title (lower-case letters, digits and '_'; a number added when another file has it; never a name
@@ -28,6 +27,7 @@ The tests' commands ("@equip import ..."):
 
 #include "h3_import.h"
 #include "h3_map_variant.h"
+#include "h3_package.h"
 #include "h3_saved_files.h"
 #include "h3_variants.h"
 #include "../../src/port_folders.h"
@@ -227,36 +227,25 @@ boolean h3_import_file(char const *path, struct h3_import_result *result)
 	return imported;
 }
 
-boolean h3_import_bytes(char const *path, unsigned char const *data, size_t size, struct h3_import_result *result)
+/* a saved file read whole (a bare one, or the one a package held) checked, then kept */
+static boolean h3i_import_saved_file(char const *path, unsigned char const *data, size_t size, struct h3_import_result *result)
 {
-	struct h3_import_result scratch;
 	char why[H3SF_WHY_SIZE], folder[700], stem[H3I_NAME_SIZE], target[H3_IMPORT_PATH_SIZE];
 	struct h3sf_blf blf;
 	int kind, n;
 	boolean ok = FALSE;
 
-	if (!result)
-		result = &scratch;
-	memset(result, 0, sizeof(*result));
-	if (!path)
-		path = "(the file)";
-	if (!data || !size)
-		return h3i_refuse(result, path, "it is empty");
 	if (!h3sf_blf_read(data, size, &blf, why, sizeof(why)))
 	{
-		char inner[H3SF_WHY_SIZE];
+		char line[H3_IMPORT_WHY_SIZE];
 
-		/* (a file that begins as a saved file is one, refused for its own reason. Anything else may be a package) */
-		if (size >= 4 && (!memcmp(data, "_blf", 4) || !memcmp(data, "flb_", 4)))
-			return h3i_refuse(result, path, why);
-		if (!h3sf_blf_find(data, size, &blf, inner, sizeof(inner)))
+		/* (a file that begins as a saved file is one, refused for its own reason) */
+		if (result->from_package || (size >= 4 && (!memcmp(data, "_blf", 4) || !memcmp(data, "flb_", 4))))
 		{
-			char line[H3_IMPORT_WHY_SIZE];
-
-			snprintf(line, sizeof(line), "it is not a Halo 3 saved file or a save package holding one: %s", inner);
+			snprintf(line, sizeof(line), "%s%s", result->from_package ? "the Halo 3 file inside the package doesn't read: " : "", why);
 			return h3i_refuse(result, path, line);
 		}
-		result->from_package = TRUE;
+		return h3i_refuse(result, path, "it is neither a Halo 3 saved file nor an Xbox 360 content package holding one");
 	}
 	kind = h3sf_kind(&blf, why, sizeof(why));
 	if (kind == _h3sf_kind_game_variant)
@@ -360,6 +349,43 @@ boolean h3_import_bytes(char const *path, unsigned char const *data, size_t size
 			result->name);
 	}
 	return TRUE;
+}
+
+boolean h3_import_bytes(char const *path, unsigned char const *data, size_t size, struct h3_import_result *result)
+{
+	struct h3_import_result scratch;
+	struct h3pkg_info info;
+	unsigned char *inner = NULL;
+	size_t inner_size = 0;
+	char why[H3PKG_WHY_SIZE];
+	boolean imported;
+
+	if (!result)
+		result = &scratch;
+	memset(result, 0, sizeof(*result));
+	if (!path)
+		path = "(the file)";
+	if (!data || !size)
+		return h3i_refuse(result, path, "it is empty");
+	if (!h3pkg_is_package(data, size))
+		return h3i_import_saved_file(path, data, size, result);
+	/* a content package: its tables read and every block checked, its one saved file taken out */
+	if (!h3pkg_read(data, size, &info, &inner, &inner_size, why, sizeof(why)))
+	{
+		char line[H3_IMPORT_WHY_SIZE];
+
+		snprintf(line, sizeof(line), "it is an Xbox 360 content package that doesn't read: %s", why);
+		return h3i_refuse(result, path, line);
+	}
+	result->from_package = TRUE;
+	platform_log("h3 import: %s: an Xbox 360 content package (%s, %ld file%s, %s hash table%s a level, %s): its file %s, %lu bytes, "
+		"from block %lu%s", path, info.title_id == H3PKG_TITLE_ODST ? "Halo 3: ODST" : "Halo 3", info.file_count,
+		info.file_count == 1 ? "" : "s", info.one_table ? "one" : "two", info.one_table ? "" : "s",
+		info.top_level ? "two levels" : "one level", info.file_name, (unsigned long)info.file_size,
+		(unsigned long)info.file_first_block, info.file_consecutive ? "" : ", its blocks chained");
+	imported = h3i_import_saved_file(path, inner, inner_size, result);
+	free(inner);
+	return imported;
 }
 
 /* ---------- an imported game variant by its name */

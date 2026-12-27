@@ -10,6 +10,7 @@ h3_saved_files_test --seeds DIR: the game variant and map variant files written 
 seeds).
 */
 
+#include "../game/halo2/h3_package.h"
 #include "../game/halo2/h3_saved_files.h"
 
 #include <math.h>
@@ -432,6 +433,205 @@ static void test_map_variants(char const *seeds)
 	free(v);
 }
 
+/* ---------- content packages (h3_package.c): every package is this test's own, made by h3pkg_write */
+
+static void hex20(uint8_t const *digest, char *out)
+{
+	int k;
+
+	for (k = 0; k < 20; k++)
+		sprintf(out + 2 * k, "%02x", digest[k]);
+}
+
+/* (a test's change to a package's header, its hash made right again: what the reader refuses next is past it) */
+static void header_rehash(uint8_t *package)
+{
+	h3pkg_sha1(package + 0x344, 0xA000 - 0x344, package + 0x32C);
+}
+
+static void seed_write(char const *seeds, char const *name, uint8_t const *bytes, size_t size)
+{
+	char path[1024];
+	FILE *file;
+
+	if (!seeds)
+		return;
+	snprintf(path, sizeof(path), "%s/%s", seeds, name);
+	if ((file = fopen(path, "wb")) != NULL)
+	{
+		fwrite(bytes, 1, size, file);
+		fclose(file);
+	}
+}
+
+/* a package written in a layout and read back: the same bytes, a saved file that reads */
+static int package_round_trip(uint8_t const *file, size_t size, struct h3pkg_layout const *layout, uint8_t *package, size_t room,
+	size_t *written, struct h3pkg_info *info, char *why, size_t why_size)
+{
+	static uint16_t const name[] = { 'T', 'e', 's', 't', 0 };
+	uint8_t *back = NULL;
+	size_t back_size = 0;
+	struct h3sf_blf blf;
+	int same;
+
+	*written = h3pkg_write(file, size, "sandbox.map", name, layout, package, room);
+	if (!*written || *written != h3pkg_write(file, size, "sandbox.map", name, layout, NULL, 0))
+	{
+		snprintf(why, why_size, "not written");
+		return 0;
+	}
+	if (!h3pkg_read(package, *written, info, &back, &back_size, why, why_size))
+		return 0;
+	same = back_size == size && !memcmp(back, file, size) && h3sf_blf_read(back, back_size, &blf, why, why_size) && info->display_name[0] == 'T';
+	free(back);
+	if (!same && !why[0])
+		snprintf(why, why_size, "read back, the bytes differ");
+	return same;
+}
+
+static void test_packages(uint8_t const *map_file, size_t map_size, uint8_t const *game_file, size_t game_size, char const *seeds)
+{
+	static uint8_t package[0x100000];
+	struct h3pkg_layout layout;
+	struct h3pkg_info info;
+	uint8_t digest[20], *back = NULL;
+	char why[H3PKG_WHY_SIZE] = "", text[41];
+	size_t written, back_size;
+	int ok;
+
+	h3pkg_sha1("abc", 3, digest);
+	hex20(digest, text);
+	check(!strcmp(text, "a9993e364706816aba3e25717850c26c9cd0d89d"), "sha1_abc", text);
+	h3pkg_sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56, digest);
+	hex20(digest, text);
+	check(!strcmp(text, "84983e441c3bd26ebaae4aa1f95129e5e54670f1"), "sha1_two_blocks", text);
+
+	/* the layouts a console may leave a file in: each read back to the same bytes */
+	memset(&layout, 0, sizeof(layout));
+	ok = package_round_trip(game_file, game_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.file_count == 1 && info.top_level == 0 && !info.one_table && info.file_size == game_size, "package_game_variant", why);
+	seed_write(seeds, "package_game_variant.bin", package, written);
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.file_consecutive && info.file_first_block == 1, "package_map_variant", why);
+	layout.one_table = 1;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.one_table, "package_one_table", why);
+	memset(&layout, 0, sizeof(layout));
+	layout.second_live = 1;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok, "package_second_table_live", why);
+	/* split by the package's own blocks: the file starts just before the second group, across its hash tables */
+	memset(&layout, 0, sizeof(layout));
+	layout.first_block = 0xA5;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.top_level == 1 && info.allocated_blocks == 0xA5 + 15, "package_split_by_tables", why);
+	layout.second_live = 1;
+	layout.reversed = 1;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && !info.file_consecutive && info.top_level == 1, "package_split_reversed_second", why);
+	layout.one_table = 1;
+	layout.second_live = 0;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.one_table && info.top_level == 1, "package_split_one_table", why);
+	/* (the fuzz target's seed: a package small enough for it, its blocks chained last to first) */
+	memset(&layout, 0, sizeof(layout));
+	layout.reversed = 1;
+	ok = package_round_trip(map_file, map_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && !info.file_consecutive && info.top_level == 0, "package_reversed", why);
+	seed_write(seeds, "package_map_variant_reversed.bin", package, written);
+	memset(&layout, 0, sizeof(layout));
+	layout.title_id = H3PKG_TITLE_ODST;
+	ok = package_round_trip(game_file, game_size, &layout, package, sizeof(package), &written, &info, why, sizeof(why));
+	check(ok && info.title_id == H3PKG_TITLE_ODST, "package_odst", why);
+
+	/* damaged or foreign: refused, each with its reason */
+	memset(&layout, 0, sizeof(layout));
+	layout.first_block = 0xA5;
+	layout.reversed = 1;
+	written = h3pkg_write(map_file, map_size, "sandbox.map", NULL, &layout, package, sizeof(package));
+#define REFUSED(name, words) do { \
+		why[0] = 0; \
+		ok = !h3pkg_read(package, written, &info, &back, &back_size, why, sizeof(why)) && !back && strstr(why, words); \
+		check(ok, name, why); \
+		free(back); \
+		back = NULL; \
+	} while (0)
+	/* a byte of the file changed: its block's hash */
+	package[written - 0x2000 + 77] ^= 1;
+	REFUSED("package_block_damaged", "doesn't match its hash");
+	package[written - 0x2000 + 77] ^= 1;
+	/* a first-level table changed: the second level's hash of it */
+	{
+		size_t table = 0xA000 + (size_t)0xAE * 0x1000;
+
+		package[table + 5] ^= 1;
+		REFUSED("package_table_damaged", "hash table of blocks 170 to 339");
+		package[table + 5] ^= 1;
+	}
+	/* the top table changed: the header's hash of it */
+	package[0xA000 + 0xAC * 0x1000 + 3] ^= 1;
+	REFUSED("package_top_damaged", "top hash table");
+	package[0xA000 + 0xAC * 0x1000 + 3] ^= 1;
+	/* the header changed */
+	package[0x420] ^= 1;
+	REFUSED("package_header_damaged", "header doesn't match");
+	package[0x420] ^= 1;
+	/* cut short */
+	written -= 0x1000;
+	REFUSED("package_cut_short", "cut short");
+	written += 0x1000;
+	/* made by Xbox LIVE */
+	memcpy(package, "LIVE", 4);
+	REFUSED("package_live", "Xbox LIVE");
+	memcpy(package, "CON ", 4);
+	/* another game's, another content type, a disc's */
+	package[0x363] ^= 0x10;
+	header_rehash(package);
+	REFUSED("package_other_title", "another game's");
+	package[0x363] ^= 0x10;
+	package[0x347] = 2;
+	header_rehash(package);
+	REFUSED("package_not_saved_game", "not a saved game");
+	package[0x347] = 1;
+	package[0x3AC] = 1;
+	header_rehash(package);
+	REFUSED("package_disc_kind", "another kind");
+	package[0x3AC] = 0;
+	/* the live-table flag turned: the stale table is read, and its hash is wrong */
+	package[0x37B] ^= 2;
+	header_rehash(package);
+	REFUSED("package_stale_table", "top hash table");
+	package[0x37B] ^= 2;
+	/* more blocks allocated than are there */
+	package[0x397] = 0x10;
+	header_rehash(package);
+	REFUSED("package_blocks_past_end", "cut short");
+	package[0x397] = 0;
+	header_rehash(package);
+	/* none of it a saved file: a package whose one file is noise reads, and the saved file reader refuses it */
+	{
+		static uint8_t noise[5000];
+		struct h3sf_blf blf;
+		size_t k;
+
+		for (k = 0; k < sizeof(noise); k++)
+			noise[k] = (uint8_t)(k * 7 + 1);
+		written = h3pkg_write(noise, sizeof(noise), "data", NULL, NULL, package, sizeof(package));
+		ok = h3pkg_read(package, written, &info, &back, &back_size, why, sizeof(why)) && back_size == sizeof(noise) &&
+			!h3sf_blf_read(back, back_size, &blf, why, sizeof(why));
+		free(back);
+		back = NULL;
+		check(ok, "package_noise_file", why);
+	}
+	/* a package's start and noise */
+	memset(package, 0x33, 0x200);
+	memcpy(package, "CON ", 4);
+	written = 0x200;
+	REFUSED("package_header_short", "cut short");
+#undef REFUSED
+	check(h3pkg_read(package, 0x200, NULL, NULL, NULL, why, sizeof(why)) == 0 && !h3pkg_is_package(game_file, game_size), "package_kind", why);
+}
+
 int main(int argc, char **argv)
 {
 	char const *seeds = argc == 3 && !strcmp(argv[1], "--seeds") ? argv[2] : NULL;
@@ -439,6 +639,20 @@ int main(int argc, char **argv)
 	check(h3sf_crc32(0xFFFFFFFFu, "123456789", 9) == 0x340BC6D9u, "crc32", "Halo 3's CRC-32 of \"123456789\" (not inverted)");
 	test_game_variants(seeds);
 	test_map_variants(seeds);
+	{
+		static uint8_t map_file[H3SF_MAP_VARIANT_FILE_SIZE], game_file[H3SF_GAME_VARIANT_FILE_SIZE];
+		struct h3sf_map_variant *map = malloc(sizeof(*map));
+		struct h3sf_game_variant *game = malloc(sizeof(*game));
+		size_t map_size, game_size;
+
+		map_variant_make(map);
+		game_variant_make(game, _h3sf_engine_slayer);
+		map_size = h3sf_map_variant_write(map, map_file, sizeof(map_file));
+		game_size = h3sf_game_variant_write(game, game_file, sizeof(game_file));
+		test_packages(map_file, map_size, game_file, game_size, seeds);
+		free(game);
+		free(map);
+	}
 	printf("%s: %d failed\n", failures ? "FAIL" : "done", failures);
 	return failures != 0;
 }
