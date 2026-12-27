@@ -2079,31 +2079,6 @@ boolean h3_forge_ui_property(short index, char *name, int name_size, char *text,
 	return TRUE;
 }
 
-boolean h3_forge_ui_property_value(char const *name, long value, char *out, int size)
-{
-	short p, v;
-
-	if (size > 0)
-		out[0] = 0;
-	h3fu_load();
-	for (p = 0; h3fu.loaded && p < h3fu.property_count; p++)
-	{
-		struct h3fu_property const *property = &h3fu.properties[p];
-
-		if (strcmp(property->name, name))
-			continue;
-		for (v = 0; v < property->value_count; v++)
-		{
-			if (property->values[v] == value && property->value_text[v][0])
-			{
-				snprintf(out, (size_t)size, "%s", property->value_text[v]);
-				return TRUE;
-			}
-		}
-	}
-	return FALSE;
-}
-
 static struct h3fu_property const *property_named(char const *name)
 {
 	short p;
@@ -2113,6 +2088,24 @@ static struct h3fu_property const *property_named(char const *name)
 		if (!strcmp(h3fu.properties[p].name, name))
 			return &h3fu.properties[p];
 	return NULL;
+}
+
+boolean h3_forge_ui_property_value(char const *name, long value, char *out, int size)
+{
+	struct h3fu_property const *property = property_named(name);
+	short v;
+
+	if (size > 0)
+		out[0] = 0;
+	for (v = 0; property && v < property->value_count; v++)
+	{
+		if (property->values[v] == value && property->value_text[v][0])
+		{
+			snprintf(out, (size_t)size, "%s", property->value_text[v]);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 boolean h3_forge_ui_property_step(char const *name, long value, short step, long *next)
