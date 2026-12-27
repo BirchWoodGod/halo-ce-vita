@@ -26,8 +26,16 @@ on the Vita the calls below are stubs that say no.
 enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
-	/* the make's version (the header's 0x704: what made the level's tags) */
+	/* the make's version (the header's 0x704: what made the level's tags and tables - everything of a made level
+	but the modules below, which have versions of their own) */
 	H3_LEVEL_MAKE_VERSION = 32,
+	/* A made level's modules (h3_level.c's "the made level's modules"): each one's key is the source map's, the
+	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
+	version of that module alone and of the modules made from it - a level made before is taken but for those.
+	Raise the version of the module whose maker changed what it makes: */
+	H3_LEVEL_BSP_VERSION = 1,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters) */
+	H3_LEVEL_BITMAPS_VERSION = 1,   /* the bitmaps' maker: the pixel pack's plain bitmaps, the read's made ones */
+	H3_LEVEL_LIGHT_VERSION = 1,     /* the light: the bake, the exposure, the lit blends, the lightmaps */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
 	H3_SHIELD_LOOK_MARK = 0x68337368,
 };

@@ -602,6 +602,7 @@ static struct
 	char bind_why[200];             /* (none) why */
 	boolean whole_taken;            /* the level taken whole (level_image_whole_take) */
 	long bitmaps_taken;             /* the read's made bitmaps taken (level_image_bitmaps_take) */
+	boolean module_ok[4];           /* each module's key this build's (the BSP, the bitmaps, the light, the tags) */
 } level_image;
 /* (the bind) the water splashes' first made bitmap the make mapped them from (NONE: none) */
 static long level_bind_water_first = NONE;
@@ -15498,7 +15499,17 @@ entry by its record written so (pixel_pack_bitmap_put), not by its bytes in
 memory. A footer of another magic - the packs written before ("3px2", whose
 records were the build's own structures) - is refused whole. */
 #define PIXEL_PACK_MAGIC 0x33787033UL /* "3px3" */
-enum { PIXEL_PACK_VERSION = 3 };
+enum
+{
+	PIXEL_PACK_VERSION = 4,
+	/* (version 4: 16 bytes before the footer - "3pxk", the bitmaps' maker's version that made its plain bitmaps,
+	0, 0; version 3 had none: its bitmaps the first version's) */
+	PIXEL_PACK_TRAILER = 16
+};
+#define PIXEL_PACK_TRAILER_MAGIC 0x6B787033UL /* "3pxk" */
+/* (a compiled level's folder: its manifest's format - the folder's layout, not its files' versions, which each file
+and module says itself) */
+enum { H3_VITA_MAPS_FORMAT = 3 };
 
 /* ---------- the pack's records as written (fixed widths, little-endian: pack_record.h) */
 
@@ -15772,6 +15783,8 @@ static struct
 	long piece_noted, piece_withdrawn, piece_taken, piece_missed;
 	unsigned long piece_noted_bytes, piece_taken_bytes;
 	char path[512];
+	unsigned long bitmaps_version;      /* (the read pack's) the bitmaps' maker that made its plain bitmaps */
+	boolean bitmaps_refused;            /* its plain bitmaps another maker's: none taken (its made maps' and pieces' own keys) */
 } pixel_pack;
 
 /* (h3_level.h) The Vita's make on a PC: what a level's make does
@@ -15877,10 +15890,10 @@ H3_ALIGN static boolean pixel_pack_compiled(char const *maps_directory, char con
 	}
 	fclose(file);
 	snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
-	if (format != PIXEL_PACK_VERSION)
+	if (format != H3_VITA_MAPS_FORMAT)
 	{
 		platform_log("h3 level: %s: vitamaps/halo3/%s was made for another version of Warthog Vita (format %ld, this one reads %d): not "
-			"used, the level is made here (make it again in Setup)", name, name, format, (int)PIXEL_PACK_VERSION);
+			"used, the level is made here (make it again in Setup)", name, name, format, (int)H3_VITA_MAPS_FORMAT);
 		return FALSE;
 	}
 	snprintf(expected, sizeof(expected), "%s.map", name);
@@ -15984,7 +15997,7 @@ H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *na
 			pack_footer_get(q, footer);
 		magic = footer[0];
 		if (footer[0] != PIXEL_PACK_MAGIC || footer[1] != PIXEL_PACK_ENTRY_BYTES || footer[4] != PIXEL_PACK_MEMO_BYTES ||
-			footer[7] != PIXEL_PACK_VERSION || footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
+			(footer[7] != PIXEL_PACK_VERSION && footer[7] != 3) || footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
 			(pixel_pack.entries = malloc((footer[2] + 1) * sizeof(struct pixel_pack_entry))) == NULL ||
 			(pixel_pack.memos = malloc((footer[5] + 1) * sizeof(struct pixel_pack_memo))) == NULL ||
 			(records = malloc(footer[2] * PIXEL_PACK_ENTRY_BYTES + footer[5] * PIXEL_PACK_MEMO_BYTES + 1)) == NULL ||
@@ -15998,6 +16011,20 @@ H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *na
 		}
 		else
 		{
+			/* (the bitmaps' maker: version 4's trailer, version 3's the first) */
+			pixel_pack.bitmaps_version = 1;
+			if (footer[7] >= 4)
+			{
+				unsigned char trailer[PIXEL_PACK_TRAILER];
+				unsigned char const *t = trailer;
+
+				if (fseek(pixel_pack.read, -(long)(sizeof(raw) + PIXEL_PACK_TRAILER), SEEK_END) == 0 &&
+					fread(trailer, 1, sizeof(trailer), pixel_pack.read) == sizeof(trailer) && pack_get(&t, 4) == PIXEL_PACK_TRAILER_MAGIC)
+					pixel_pack.bitmaps_version = (unsigned long)pack_get(&t, 4);
+				else
+					pixel_pack.bitmaps_version = 0;
+			}
+			pixel_pack.bitmaps_refused = pixel_pack.bitmaps_version != H3_LEVEL_BITMAPS_VERSION;
 			for (n = 0; n < footer[2]; n++)
 				pixel_pack_entry_get(records + n * PIXEL_PACK_ENTRY_BYTES, &pixel_pack.entries[n]);
 			for (n = 0; n < footer[5]; n++)
@@ -16032,6 +16059,10 @@ H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *na
 	platform_log("h3 level: %s: a pixel pack of %ld bitmaps and %ld of the sandbox's made maps and models' pieces%s", pixel_pack.path,
 		pixel_pack.count, pixel_pack.memo_count, pixel_pack.memo_off ? " (not taken: HALO_H3_PIXEL_PACK_SANDBOX=0)" :
 		pixel_pack.piece_off ? " (the models' pieces not taken: HALO_H3_PIXEL_PACK_MODELS=0)" : "");
+	if (pixel_pack.bitmaps_refused)
+		platform_log("h3 level: %s: its %ld bitmaps were made by another version of the bitmaps' maker (%lu, this one %d): made "
+			"here; its made maps and pieces taken by their own keys", pixel_pack.path, pixel_pack.count, pixel_pack.bitmaps_version,
+			(int)H3_LEVEL_BITMAPS_VERSION);
 }
 
 /* (a level's make ends) the written pack's index and footer; the read
@@ -16045,7 +16076,7 @@ H3_ALIGN static void pixel_pack_end(boolean made)
 			PIXEL_PACK_MEMO_BYTES, (unsigned long)pixel_pack.memo_count,
 			pixel_pack.write_end + (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES, PIXEL_PACK_VERSION };
 		unsigned long n, bytes = (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES + (unsigned long)pixel_pack.memo_count *
-			PIXEL_PACK_MEMO_BYTES + 32;
+			PIXEL_PACK_MEMO_BYTES + PIXEL_PACK_TRAILER + 32;
 		unsigned char *records = malloc(bytes + 1), *q;
 		boolean ok = made && records && (pixel_pack.count || pixel_pack.memo_count);
 
@@ -16057,6 +16088,9 @@ H3_ALIGN static void pixel_pack_end(boolean made)
 			for (n = 0; n < (unsigned long)pixel_pack.memo_count; n++)
 				pixel_pack_memo_put(&pixel_pack.memos[n], q + n * PIXEL_PACK_MEMO_BYTES);
 			q += (unsigned long)pixel_pack.memo_count * PIXEL_PACK_MEMO_BYTES;
+			pack_put(&q, PIXEL_PACK_TRAILER_MAGIC, 4);
+			pack_put(&q, H3_LEVEL_BITMAPS_VERSION, 4);
+			pack_put(&q, 0, 8);
 			pack_footer_put(q, footer);
 		}
 		ok = ok && fwrite(records, 1, bytes, pixel_pack.write) == bytes;
@@ -16174,7 +16208,7 @@ H3_ALIGN static boolean pixel_pack_take(struct build *build, struct bitmap *b)
 	unsigned char record[PIXEL_PACK_BITMAP_BYTES];
 	long k;
 
-	if (!pixel_pack.read || !pixel_pack.entries || b->written || !pixel_pack_plain(b))
+	if (!pixel_pack.read || !pixel_pack.entries || pixel_pack.bitmaps_refused || b->written || !pixel_pack_plain(b))
 		return FALSE;
 	pixel_pack_bitmap_put(b, record);
 	for (k = 0; k < pixel_pack.count; k++)
@@ -33659,10 +33693,21 @@ size and sum told), or the tag cache's (a BSP made in place). Every field little
 	       ...    the image's own ranges' bytes, each at a 4 KB boundary
 	       ...    each range's bytes' sum (8 bytes; 0 for the pack's and the tag cache's): a make that takes the image
 	              puts the image's range where its own bytes there are the same (none: the head's word 0)
-	end-32 the footer (magic first, version last) */
+	end-32 the footer (magic first, version last)
+
+The made level's modules (version 4: the head's module table at LEVEL_IMAGE_MODULES): the image is several pieces of a
+make, each made by a maker of its own from the map and from pieces made before it - the BSP (from the map), the read's
+made bitmaps (from the map), the light (from the BSP and the bitmaps), the tags and tables (from all of them, the pixel
+pack too). Each one's key is a hash of the source map's size and check, the make's settings, the module's own version
+(h3_level.h) and the keys of the modules it is made from, so a change to one maker - its version raised - is a new key
+for that module and the ones made from it, and the same key for the rest. A make takes each module whose key is this
+build's (the BSP, the light, the bitmaps as before, each on its own) and makes the others; the level is taken whole only
+when the tags' key is this build's. A version 3 image (no table) is taken as before: all or nothing by the make's
+version. */
 enum
 {
-	LEVEL_IMAGE_VERSION = 3,
+	LEVEL_IMAGE_VERSION = 4,
+	LEVEL_IMAGE_MODULES = 168,      /* (the head) the module count, then each one's number, version and key (16 bytes) */
 	LEVEL_IMAGE_HEAD = 256,
 	LEVEL_IMAGE_RANGE = 24,
 	LEVEL_IMAGE_NOTE = 32,          /* a note: its kind, seven words */
@@ -33712,6 +33757,82 @@ H3_ALIGN static void level_image_pack_identity(unsigned long *size, unsigned lon
 	if (file)
 		fclose(file);
 	free(tail);
+}
+
+/* ---------- the made level's modules (the tag image's head; h3_level.h's versions) */
+
+enum
+{
+	_level_module_bsp,
+	_level_module_bitmaps,
+	_level_module_light,
+	_level_module_tags,
+	NUMBER_OF_LEVEL_MODULES
+};
+
+static char const *const level_module_names[NUMBER_OF_LEVEL_MODULES] = { "the BSP", "the bitmaps", "the light", "the tags" };
+
+H3_ALIGN static unsigned long level_module_version(int module)
+{
+	return module == _level_module_bsp ? H3_LEVEL_BSP_VERSION : module == _level_module_bitmaps ? H3_LEVEL_BITMAPS_VERSION :
+		module == _level_module_light ? H3_LEVEL_LIGHT_VERSION : H3_LEVEL_MAKE_VERSION;
+}
+
+/* the settings a made level's bytes hang on: the Vita's make and the textures' largest side */
+H3_ALIGN static unsigned long level_module_settings(void)
+{
+	char const *limit = getenv("HALO_H3_MAXIMUM_TEXTURE");
+	unsigned long side;
+
+#ifdef HALO_VITA
+	side = limit ? (unsigned long)atol(limit) : 256;
+#else
+	side = limit ? (unsigned long)atol(limit) : h3_level_vita_make() ? 256 : 1024;
+#endif
+	return (h3_level_vita_make() ? 1UL : 0UL) | (side << 8);
+}
+
+H3_ALIGN static unsigned long long level_module_hash(unsigned long long hash, unsigned long long value, int bytes)
+{
+	int k;
+
+	for (k = 0; k < bytes; k++)
+		hash = (hash ^ ((value >> (8 * k)) & 0xFF)) * 1099511628211ULL;
+	return hash;
+}
+
+/* each module's key for a make of this map with this pack (versions: each module's maker's, NULL this build's) */
+H3_ALIGN static void level_module_keys(unsigned long map_size, unsigned long map_check, unsigned long pack_size,
+	unsigned long pack_sum, unsigned long const *versions, unsigned long long *keys)
+{
+	static int const from[NUMBER_OF_LEVEL_MODULES][3] = {
+		{ -1, -1, -1 },                                                 /* the BSP: the map */
+		{ -1, -1, -1 },                                                 /* the bitmaps: the map */
+		{ _level_module_bsp, _level_module_bitmaps, -1 },               /* the light */
+		{ _level_module_bsp, _level_module_bitmaps, _level_module_light } /* the tags (and the pack) */
+	};
+	int m, k;
+
+	for (m = 0; m < NUMBER_OF_LEVEL_MODULES; m++)
+	{
+		unsigned long long h = 14695981039346656037ULL;
+
+		h = level_module_hash(h, 0x646F6D33UL, 4); /* "3mod" */
+		h = level_module_hash(h, (unsigned long long)m, 4);
+		h = level_module_hash(h, versions ? versions[m] : level_module_version(m), 4);
+		h = level_module_hash(h, map_size, 8);
+		h = level_module_hash(h, map_check, 4);
+		h = level_module_hash(h, level_module_settings(), 4);
+		for (k = 0; k < 3; k++)
+			if (from[m][k] >= 0)
+				h = level_module_hash(h, keys[from[m][k]], 8);
+		if (m == _level_module_tags)
+		{
+			h = level_module_hash(h, pack_size, 8);
+			h = level_module_hash(h, pack_sum, 4);
+		}
+		keys[m] = h;
+	}
 }
 
 /* (the lock not held, the level made: h3_level_direct_make) the image written to path; TRUE written */
@@ -33837,6 +33958,21 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	pack_put(&q, record_count, 4);
 	pack_put(&q, records_size, 8);
 	pack_put(&q, sums_at, 8);                                           /* each range's bytes' sum, 8 bytes each */
+	{
+		/* (the modules' table: each one's number, version and key) */
+		unsigned long long keys[NUMBER_OF_LEVEL_MODULES];
+		int m;
+
+		level_module_keys(map_size, map_check, pack_size, pack_sum, NULL, keys);
+		q = head + LEVEL_IMAGE_MODULES;
+		pack_put(&q, NUMBER_OF_LEVEL_MODULES, 4);
+		for (m = 0; m < NUMBER_OF_LEVEL_MODULES; m++)
+		{
+			pack_put(&q, (unsigned long long)m, 4);
+			pack_put(&q, level_module_version(m), 4);
+			pack_put(&q, keys[m], 8);
+		}
+	}
 	ok = ok && fwrite(head, 1, sizeof(head), file) == sizeof(head);
 	sum = make_audit_sum(head, sizeof(head), sum);
 	ok = ok && fwrite(header, 1, CACHE_HEADER_SIZE, file) == CACHE_HEADER_SIZE;
@@ -33919,6 +34055,53 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	return ok;
 }
 
+/* (level_image_open, a version 4 image) which of the image's modules are this build's: each one whose key is the
+key this make would give it (level_image.module_ok); FALSE (why) none */
+H3_ALIGN static boolean level_image_modules_taken(unsigned char const *head, unsigned long map_size, unsigned long map_check,
+	unsigned long pack_size, unsigned long pack_sum, char *why, unsigned long why_size)
+{
+	unsigned long long mine[NUMBER_OF_LEVEL_MODULES], theirs[NUMBER_OF_LEVEL_MODULES];
+	unsigned long versions[NUMBER_OF_LEVEL_MODULES], count, k;
+	unsigned char const *q = head + LEVEL_IMAGE_MODULES;
+	boolean any = FALSE;
+	size_t n = 0;
+
+	count = (unsigned long)pack_get(&q, 4);
+	if (count != NUMBER_OF_LEVEL_MODULES)
+	{
+		snprintf(why, why_size, "its modules are not this build's (%lu)", count);
+		return FALSE;
+	}
+	for (k = 0; k < count; k++)
+	{
+		unsigned long m = (unsigned long)pack_get(&q, 4);
+
+		versions[k] = (unsigned long)pack_get(&q, 4);
+		theirs[k] = pack_get(&q, 8);
+		if (m != k)
+		{
+			snprintf(why, why_size, "its modules' table is not whole");
+			return FALSE;
+		}
+	}
+	level_module_keys(map_size, map_check, pack_size, pack_sum, NULL, mine);
+	for (k = 0; k < count; k++)
+	{
+		level_image.module_ok[k] = mine[k] == theirs[k];
+		any = any || level_image.module_ok[k];
+		if (!level_image.module_ok[k])
+			n += (size_t)snprintf(why + n, why_size - n, "%s%s %s", n ? ", " : "", level_module_names[k], versions[k] !=
+				level_module_version((int)k) ? "by another version of its maker" : k == _level_module_tags ? "from other modules or pack" :
+				"from other modules");
+		if (n >= why_size)
+			n = why_size - 1;
+	}
+	if (!any)
+		return FALSE;
+	why[0] = 0;
+	return TRUE;
+}
+
 /* (the make's start, its pixel pack begun) the level's tag image opened if it is this level's, made from this card's
 map with this make's version and beside the very pack this make reads: a level compiled on a PC (vitamaps/, the
 folder its pack is taken from), or with HALO_H3_LEVEL_IMAGE=1 one the Vita wrote itself (HALO_H3_LEVEL_IMAGE_WRITE=1)
@@ -33981,16 +34164,18 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 		v[25] = (unsigned long)pack_get(&q, 8);
 		snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
 		level_image_pack_identity(&pack_size, &pack_sum);
-		if (v[0] != LEVEL_IMAGE_MAGIC || v[1] != LEVEL_IMAGE_VERSION || footer[0] != LEVEL_IMAGE_MAGIC ||
-			footer[PACK_FOOTER_WORDS - 1] != LEVEL_IMAGE_VERSION || v[2] != CACHE_HEADER_SIZE || v[10] != (unsigned long)end)
+		if (v[0] != LEVEL_IMAGE_MAGIC || (v[1] != LEVEL_IMAGE_VERSION && v[1] != 3) || footer[0] != LEVEL_IMAGE_MAGIC ||
+			footer[PACK_FOOTER_WORDS - 1] != v[1] || v[2] != CACHE_HEADER_SIZE || v[10] != (unsigned long)end)
 			snprintf(why, sizeof(why), "not a tag image of this version");
-		else if (v[15] != H3_LEVEL_MAKE_VERSION)
-			snprintf(why, sizeof(why), "made by another version of the make (%lu, this one %d)", v[15], (int)H3_LEVEL_MAKE_VERSION);
 		else if (!vita_map_check(map, &size, &check) || size != v[13] || check != v[14])
 			snprintf(why, sizeof(why), "made from another map (%lu bytes, check %08lx; this one's %lu, %08lx)", v[13], v[14], size, check);
-		else if (pack_size != v[11] || pack_sum != v[12])
+		else if (v[1] == 3 && v[15] != H3_LEVEL_MAKE_VERSION)
+			snprintf(why, sizeof(why), "made by another version of the make (%lu, this one %d)", v[15], (int)H3_LEVEL_MAKE_VERSION);
+		else if (v[1] == 3 && (pack_size != v[11] || pack_sum != v[12]))
 			snprintf(why, sizeof(why), "made with another pixel pack (%lu bytes, %08lx; this one %lu, %08lx)", v[11], v[12], pack_size,
 				pack_sum);
+		else if (v[1] != 3 && !level_image_modules_taken(head, size, check, pack_size, pack_sum, why, sizeof(why)))
+			;
 		else if (!(level_image.table = malloc((size_t)v[4] * LEVEL_IMAGE_RANGE + 1)) || fseek(level_image.file, (long)v[8], SEEK_SET) ||
 			fread(level_image.table, LEVEL_IMAGE_RANGE, (size_t)v[4], level_image.file) != (size_t)v[4])
 			snprintf(why, sizeof(why), "its ranges cannot be read");
@@ -34004,6 +34189,9 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 		return;
 	}
 	level_image.on = TRUE;
+	if (v[1] == 3)
+		for (k = 0; k < NUMBER_OF_LEVEL_MODULES; k++)
+			level_image.module_ok[k] = TRUE;
 	level_image.tag_bytes = v[3];
 	level_image.range_count = v[4];
 	level_image.end = v[5];
@@ -34054,9 +34242,19 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 		level_image.sums = NULL;
 	}
 	h2_file_unbuffered(level_image.file);
-	platform_log("h3 level: %s: the tag image %s taken: %lu KB of tags, %lu ranges, the BSP %lu KB, %lu records", name, level_image.path,
-		level_image.tag_bytes >> 10, level_image.range_count, level_image.bsp_size >> 10, level_image.record_count);
-	level_bind_open(maps_directory, name);
+	{
+		char modules[200] = "";
+		size_t n = 0;
+
+		for (k = 0; k < NUMBER_OF_LEVEL_MODULES; k++)
+			n += (size_t)snprintf(modules + n, sizeof(modules) - n, "%s%s %s", k ? ", " : "", level_module_names[k],
+				level_image.module_ok[k] ? "taken" : "made here");
+		platform_log("h3 level: %s: the tag image %s taken: %lu KB of tags, %lu ranges, the BSP %lu KB, %lu records; its modules: %s", name,
+			level_image.path, level_image.tag_bytes >> 10, level_image.range_count, level_image.bsp_size >> 10, level_image.record_count,
+			modules);
+	}
+	if (level_image.module_ok[_level_module_tags])
+		level_bind_open(maps_directory, name);
 }
 
 /* (the make's end) */
@@ -34122,7 +34320,7 @@ H3_ALIGN static boolean level_image_light_take(struct build *build)
 	unsigned long at = stream_offset(build->stream), size = (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2;
 	long i, lit = 0, k;
 
-	if (!level_image.on || !level_image.exposure_known || !build->stream ||
+	if (!level_image.on || !level_image.module_ok[_level_module_light] || !level_image.exposure_known || !build->stream ||
 		(getenv("HALO_H3_LEVEL_IMAGE_LIGHT") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_LIGHT"))))
 		return FALSE;
 	/* (every lit map's bitmap the image's next, where the image put it) */
@@ -34198,7 +34396,7 @@ H3_ALIGN static boolean level_image_bsp_take(struct bytes *b, unsigned long link
 	unsigned long where;
 	unsigned char *p;
 
-	if (!level_image.on || !level_image.bsp_size || level_image.bsp_link != link || b->size ||
+	if (!level_image.on || !level_image.module_ok[_level_module_bsp] || !level_image.bsp_size || level_image.bsp_link != link || b->size ||
 		getenv("HALO_H3_LEVEL_IMAGE_BSP") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_BSP")))
 		return FALSE;
 	where = level_image_own(level_image.bsp_offset, level_image.bsp_size);
@@ -34568,7 +34766,7 @@ H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigne
 	unsigned char *table = NULL;
 	boolean wanted = setting ? atoi(setting) != 0 : level_image.bind != NULL;
 
-	if (!level_image.on || !wanted || level_image.tag_bytes > room || !level_image.table)
+	if (!level_image.on || !level_image.module_ok[_level_module_tags] || !wanted || level_image.tag_bytes > room || !level_image.table)
 		return FALSE;
 	table = level_image.table;
 	if (fseek(level_image.file, LEVEL_IMAGE_HEAD, SEEK_SET) || fread(header, 1, CACHE_HEADER_SIZE, level_image.file) != CACHE_HEADER_SIZE ||
@@ -34769,8 +34967,8 @@ H3_ALIGN static void level_image_bitmaps_take(struct build *build)
 	char why[160] = "";
 	boolean counted = FALSE;
 
-	if (!level_image.on || !level_image.record_count || build->menu_level || !build->stream ||
-		(getenv("HALO_H3_LEVEL_IMAGE_BITMAPS") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_BITMAPS"))))
+	if (!level_image.on || !level_image.module_ok[_level_module_bitmaps] || !level_image.record_count || build->menu_level ||
+		!build->stream || (getenv("HALO_H3_LEVEL_IMAGE_BITMAPS") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_BITMAPS"))))
 		return;
 	pending = calloc(level_image.record_count + 1, sizeof(*pending));
 	shaders = calloc(level_image.record_count + 1, sizeof(*shaders));
@@ -35295,7 +35493,7 @@ H3_ALIGN static void vita_make_result(char const *name, boolean ok, char const *
 		if (vita_map_check(map, &size, &check))
 			fprintf(file, "source_map %s.map\nsource_size %lu\nsource_check %08lx\n", name ? name : "", size, check);
 		fprintf(file, "source_files %s\n", h3_x360 ? "xbox360" : "mcc");
-		fprintf(file, "format %d\n", (int)PIXEL_PACK_VERSION);
+		fprintf(file, "format %d\n", (int)H3_VITA_MAPS_FORMAT);
 		fprintf(file, "pack_bitmaps %ld\npack_maps %ld\npack_pieces %ld\npack_withdrawn %ld\n", vita_pack_counts.bitmaps,
 			vita_pack_counts.maps, vita_pack_counts.pieces, vita_pack_counts.withdrawn);
 		if (ok && result)
