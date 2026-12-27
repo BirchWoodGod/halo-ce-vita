@@ -298,6 +298,9 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #include "shadowrun_mode.h"
 #include "shadowrun_buy_menu.h"
 #include "ai_nav.h"
+#ifdef HALO_SERVER
+#include "../../../../linux/host/server_matchmaking.h"
+#endif
 
 #include <math.h>
 #include <pthread.h>
@@ -9774,12 +9777,15 @@ static void mpbots_report(void)
 
 /* where bots play: the games mpbots_lobby.c adds them to, a local (split
 screen) game and a game this machine hosts for others (system link; a
-dedicated server's with mpbots.dedicated on). A client's game has none, so
-it skips the walk over its players every tick */
+dedicated server's with mpbots.dedicated on, or a matchmaking server's: the
+bots of a match the site started short, which the lobby adds without
+mpbots.dedicated, stood still all game when only that setting let them
+play). A client's game has none, so it skips the walk over its players
+every tick */
 static boolean mpbots_play_here(void)
 {
 #ifdef HALO_SERVER
-	if (!config_boolean("mpbots.dedicated"))
+	if (!config_boolean("mpbots.dedicated") && !server_matchmaking_active())
 		return FALSE;
 #endif
 	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;

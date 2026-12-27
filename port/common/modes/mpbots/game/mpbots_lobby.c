@@ -74,12 +74,10 @@ unsigned long system_milliseconds(void);
 int p2p_hosting_public_game(void);
 /* (delta_peer_game.c's) the most players the hosted game's machines take */
 int delta_peer_host_player_limit(void);
-/* (port/linux/host's: the dedicated server's director runs here; it is a
-matchmaking server) */
+/* (port/linux/host's: the dedicated server's director runs here) */
 boolean dedicated_server_active(void);
-boolean server_matchmaking_active(void);
-/* (server_matchmaking.c's) the bots a match started short takes now */
-long server_matchmaking_bots(void);
+/* (whether it is a matchmaking server, and the bots a match started short takes now) */
+#include "../../../../linux/host/server_matchmaking.h"
 #endif
 
 enum

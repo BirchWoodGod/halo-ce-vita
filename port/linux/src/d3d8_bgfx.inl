@@ -8267,9 +8267,9 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 /* ---------- Halo 2's bloom (h2_bloom.c's halo_bloom_pass)
 
 The OpenGL path's bloom_pass (d3d8_gl.c), drawn by bgfx: a Halo 2 level's
-frame after the 3D and before the interface - its bright part (four taps
-past the threshold, times four) into a target 480 lines high at the
-frame's aspect, stretched to half and a quarter, blurred four times back and
+frame after the 3D and before the interface - the frame at 480 lines (at
+its aspect), its bright part at a quarter of that (the mean of each four by
+four, past the threshold, times four), blurred four times back and
 forth with taps that widen by a quarter each pass, and laid over the frame
 with Halo 2's screen blend (one minus the frame's color, plus one), twice
 the brightness. Without it a Halo 2 level on bgfx had no bloom at all. The
@@ -8407,7 +8407,7 @@ static void bg_h2_bloom(float threshold, float brightness)
 	static const float box_factor = 0.25f;
 	struct bg_target *back_buffer;
 	bgfx_frame_buffer_handle_t framebuffer;
-	unsigned long frame_width, frame_height, width, height, half_width, half_height, small_width, small_height;
+	unsigned long frame_width, frame_height, width, height, small_width, small_height;
 	int source, destination, pass, index;
 	float step = 1.0f;
 
@@ -8430,14 +8430,13 @@ static void bg_h2_bloom(float threshold, float brightness)
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
 	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, back_buffer->wide, width, height))
 		return;
-	/* (the copy's view, the threshold's, two stretches, four blurs and the
+	/* (the copy's view, the 480 lines', the threshold's, the blurs and the
 	composite; and the next draw's) */
-	if (bg.view + 7 + (int)blur_amount >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 6 + (int)blur_amount >= BG_MAXIMUM_VIEWS)
 	{
 		bg_log_once("more views than a frame has");
 		return;
 	}
-	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	if (bg.view_used)
 	{
@@ -8447,17 +8446,17 @@ static void bg_h2_bloom(float threshold, float brightness)
 	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
 	bg_blit_2d(bg.view, bg.h2_bloom_copy, 0, back_buffer->texture, (uint16_t)frame_width, (uint16_t)frame_height);
-	/* (the frame's bright part: the taps a quarter of a small target's
-	texel out, by Halo 2's whole ratio of the sizes) */
-	bg_h2_bloom_draw(0, bg.h2_bloom_framebuffers[0], (uint16_t)width, (uint16_t)height, bg.h2_bloom_copy,
-		0.25f * (float)(frame_width / small_width) / (float)frame_width,
-		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold,
-		BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
-	/* (the two stretches: one tap between four texels, their mean) */
-	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[1], (uint16_t)half_width, (uint16_t)half_height, bg.h2_bloom_textures[0],
-		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
-	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[2], (uint16_t)small_width, (uint16_t)small_height, bg.h2_bloom_textures[1],
-		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	/* (the frame at 480 lines, as the Xbox drew it: four taps' mean, a
+	quarter of a target's texel out) */
+	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[0], (uint16_t)width, (uint16_t)height, bg.h2_bloom_copy,
+		0.25f / (float)width, 0.25f / (float)height, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	/* (its bright part at a quarter of that: render_filter_bloom's 160 x 120
+	from 640 x 480 - four taps a texel of the 480 lines out, each between four
+	texels, so the mean of the four by four the small texel covers, and only
+	then past the threshold, times four. Past the threshold first, a sign's
+	lit letters bloomed each by itself where the Xbox's block mean was under it) */
+	bg_h2_bloom_draw(0, bg.h2_bloom_framebuffers[2], (uint16_t)small_width, (uint16_t)small_height, bg.h2_bloom_textures[0],
+		1.0f / (float)width, 1.0f / (float)height, threshold, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
 	/* (the blur, back and forth) */
 	source = 2, destination = 3;
 	for (pass = 0; (float)pass < blur_amount; pass++)

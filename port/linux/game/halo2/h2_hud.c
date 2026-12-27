@@ -3386,7 +3386,7 @@ void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long ef
 /* each player's kills in a row at the last tick (game_statistics.c has the
 dead player's at 0 by the time game_engine_player_killed runs; his broken
 spree is told from this): h2_hud_announcer_update keeps it */
-static short h2_hud_spree_last[16];
+static short h2_hud_spree_last[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
 static void h2_hud_spree_update(void)
 {
