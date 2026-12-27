@@ -874,11 +874,18 @@ static void render_window(
 		else
 #endif
 		{
-			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near) */
+			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near).
+			rasterizer_set_frustum_z writes a depth of -1..1 between its planes, but depth here is
+			clipped and kept 0..1, as the scene's own projection makes it and the sky's layers read it
+			back (h3_sky_layer.h): passed n f / (2f - n) for a near plane n, it makes exactly the 0..1
+			form with near n and far f. Passed n itself the near plane was 2n, and every sky distance
+			read from depth half its own */
 			real sky_z_near = halo3_mode_sky_z_near();
 
 			if (sky_z_near > 0.0f)
-				rasterizer_set_frustum_z(sky_z_near, render.camera.z_far);
+				rasterizer_set_frustum_z(
+					render.camera.z_far * sky_z_near / (2.0f * render.camera.z_far - sky_z_near),
+					render.camera.z_far);
 			render_sky();
 			if (sky_z_near > 0.0f)
 				rasterizer_set_frustum_z(0.0f, 0.0f);
