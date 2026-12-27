@@ -111,6 +111,8 @@ enum
 	H3_FILM_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	H3_FILM_ACTION_WORDS = sizeof(struct player_action) / 4,
 	H3_FILM_PATH = 1024,
+	/* a hosting machine's own index in its game (the first) */
+	H3_FILM_HOST_MACHINE = 0,
 };
 
 /* the stream's records */
@@ -904,12 +906,6 @@ static void h3_film_read_players(long tick)
 
 /* ---------- playback's lobby: the film's game, hosted again */
 
-/* this machine's index in the hosted game (the server's own machine: the first) */
-static long h3_film_local_lobby_machine(struct network_game *game)
-{
-	(void)game;
-	return 0;
-}
 
 static void h3_film_playback_lobby(void)
 {
@@ -926,7 +922,6 @@ static void h3_film_playback_lobby(void)
 	{
 		long film_local = 0;
 		long here_local = 0;
-		long local_machine = h3_film_local_lobby_machine(game);
 
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 		{
@@ -935,7 +930,7 @@ static void h3_film_playback_lobby(void)
 			{
 				film_local++;
 			}
-			if (network_player_is_valid(&game->players[index]) && game->players[index].machine_index == local_machine)
+			if (network_player_is_valid(&game->players[index]) && game->players[index].machine_index == H3_FILM_HOST_MACHINE)
 				here_local++;
 		}
 		if (here_local < film_local)
@@ -958,7 +953,7 @@ static void h3_film_playback_lobby(void)
 			continue;
 		if (machine == h3_film.setup.local_machine_index)
 		{
-			machine_of[machine] = h3_film_local_lobby_machine(game);
+			machine_of[machine] = H3_FILM_HOST_MACHINE;
 			continue;
 		}
 		if (machine_of[machine] == NONE)
@@ -1219,9 +1214,4 @@ void h3_film_frame(void)
 		if (h3_film.started && !h3_film.ended && (main_menu_is_active() || !game_in_progress()))
 			h3_film_end_playback("the game was left");
 	}
-}
-
-boolean h3_film_playing(void)
-{
-	return h3_film.mode == _h3_film_playing && !h3_film.ended;
 }

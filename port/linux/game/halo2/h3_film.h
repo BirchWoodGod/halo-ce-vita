@@ -27,7 +27,5 @@ void h3_film_tick_end(void);
 /* (main.c, each frame) a film ends when its game is left; a film played
 back sets its lobby up */
 void h3_film_frame(void);
-/* whether a film is being played back */
-boolean h3_film_playing(void);
 
 #endif
