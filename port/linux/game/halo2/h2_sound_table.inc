@@ -282,6 +282,26 @@ H2_SOUND_SILENT("sound\\sfx\\ui\\pickup_dbl_shield")
 /* (and the magnum's posing and the Warthog's suspension, which Halo 2 gives no sound) */
 H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\pistol_posing")
 H2_SOUND_SILENT("sound\\sfx\\impulse\\impacts\\warthog_suspension")
+/* (the Scorpion's suspension too; the flamethrower and its pickup sounds, the Halo 1 double speed pickup: Halo 2
+has no flamethrower and no such powerup) */
+H2_SOUND_SILENT("sound\\sfx\\impulse\\impacts\\scorpion_suspension")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\flamethrower\\fire")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\flamethrower\\idle")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\flamethrower\\light")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\flamethrower_melee")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\flamethrower_posing")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\flamethrower_ready")
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\flamethrower_reload")
+H2_SOUND_SILENT("sound\\sfx\\impulse\\weapon_drops\\flame_impact")
+H2_SOUND_SILENT("sound\\sfx\\ui\\pickup_dbl_time")
+/* (the Halo 1 announcer's lines Halo 2's has none for: Race's - its name, the team's, the vehicle it is run in - and
+"hill occupied": Halo 2's King of the Hill says only contested, controlled and moved) */
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\race")
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\team_race")
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\warthog")
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\ghost")
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\scorpion")
+H2_SOUND_SILENT("sound\\dialog\\multiplayer1\\hill_occupied")
 /* UI and game tones (Halo 2's game_sfx) */
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_for_respawn", "game_sfx\\multiplayer\\countdown_for_respawn", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_timer", "game_sfx\\multiplayer\\countdown_timer", 0.0f)
