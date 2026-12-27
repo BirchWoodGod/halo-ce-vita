@@ -4754,14 +4754,6 @@ static void h3_sound1_particle_collision_locked(long definition_index, long part
 
 	if (!s1m.read)
 		s1m_read();
-	if (s1_log(2))
-	{
-		static long logged;
-
-		if (logged++ < 40)
-			platform_log("h3 sound1: particle %s collided (type %d) at %.2f %.2f %.2f", tag_get_name(definition_index), (int)material_type,
-				point->x, point->y, point->z);
-	}
 	/* (its first collision only) */
 	for (k = 0; k < S1V_PARTICLE_SEEN; k++)
 	{
