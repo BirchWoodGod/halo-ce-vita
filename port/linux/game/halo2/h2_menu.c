@@ -8290,8 +8290,6 @@ static void h2_menu_code_watch(void)
 Halo 2 (p2p_lobby.c's listings, NETWORK_WIRE_STAMP_HALO2), its rows made
 from them each second; one chosen joined, as the server browser joins it */
 
-void network_test_request_join_lobby(char const *id, char const *name);
-
 static struct
 {
 	unsigned long refreshed;
@@ -8416,7 +8414,14 @@ static void h2_menu_browser_choose(long item)
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;
 	h2_menu_keyboard.looked_up_at = system_milliseconds();
-	network_test_request_join_lobby(entry->id, entry->name);
+	/* (joined by its invite, as AVAILABLE GAMES joins one: Halo 2 mode's
+	shell joins it from this main menu, halo2_mode.c) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (!halo2_mode_join_invite(entry->id, 0))
+			p2p_lobby_join(entry->id, NULL);
+	}
 	h2_menu.leaving = TRUE;
 	h2_menu.returning = TRUE;
 	h2_menu.away = FALSE;

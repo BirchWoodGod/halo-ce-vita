@@ -361,6 +361,9 @@ enum
 	BROWSER_LIST_NONE,
 	/* internet play off (network.online): no list asked for */
 	BROWSER_LIST_OFF,
+	/* the chosen online service (network.service) has no list for this
+	title yet: none asked for */
+	BROWSER_LIST_UNAVAILABLE,
 };
 int browser_list_status(void);
 

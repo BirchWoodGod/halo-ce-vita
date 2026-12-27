@@ -36,6 +36,8 @@ is sent, a file each (<game>-<part>.json), for the operator.
 #include "p2p.h"
 #include "p2p_internal.h"
 #include "event_log.h"
+#include "titles.h"
+#include "network_service.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,12 +88,9 @@ static struct
 
 static void event_url(char *url, int size)
 {
-	const char *base = config_string("network.browser_url");
-	size_t length = strlen(base);
-
-	while (length && base[length - 1] == '/')
-		length--;
-	snprintf(url, (size_t)size, "%.*s/v1/events", (int)length, base);
+	/* (Delta's stats, or nothing where the chosen provider serves none:
+	network_service.h) */
+	network_service_join(url, size, NETWORK_SERVICE_SITE(NETWORK_SERVICE_STATS), "/v1/events");
 }
 
 /* the token goes to an HTTPS server, or one on this machine (a test) */
@@ -191,7 +190,7 @@ static void send_one(void)
 (network.online) or the list on this computer (a test's); off, they wait */
 static int upload_allowed(void)
 {
-	const char *url = config_string("network.browser_url");
+	const char *url = NETWORK_SERVICE_SITE(NETWORK_SERVICE_STATS);
 
 	return url[0] && (config_boolean("network.online") || http_url_on_this_computer(url));
 }
