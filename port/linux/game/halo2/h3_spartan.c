@@ -1410,6 +1410,9 @@ H3_ALIGN static void memo_hash_settings(struct memo_hash *h)
 	char const *compact = getenv("HALO_H3_SPARTAN_MP_DXT"), *curve = getenv("HALO_H3_SPARTAN_MASK_CURVE");
 
 	memo_hash_number(h, MEMO_MAKERS_VERSION);
+	/* (the bitmaps' maker reads the source images: its version, past the first, h3_level.h) */
+	if (H3_LEVEL_BITMAPS_VERSION != 1)
+		memo_hash_number(h, H3_LEVEL_BITMAPS_VERSION);
 	memo_hash_number(h, model_read_sandbox);
 	memo_hash_number(h, (long long)base_side_limit());
 	memo_hash_number(h, MULTIPURPOSE_SIDE);

@@ -669,6 +669,8 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		material.knobs[3] = h3fx_sheet_placed, material.knobs[4] = h3fx_sheet_upright, material.knobs[5] = h3fx.sheet_side;
 		material.knobs[6] = h3fx_float_add, material.knobs[7] = h3fx_linear, material.knobs[8] = h3fx_knob("HALO_H3_FX_MAP_CURVE");
 		material.knobs[9] = rect_count, material.knobs[10] = palettized, material.knobs[11] = alpha_mapped;
+		/* (the bitmaps' maker reads the sheet's images: its version, past the first, h3_level.h) */
+		material.knobs[15] = H3_LEVEL_BITMAPS_VERSION != 1 ? H3_LEVEL_BITMAPS_VERSION : 0;
 		material.values[0] = palette_v, material.values[1] = strip, material.values[2] = h3fx_black_cut;
 		material.values[3] = h3fx_sheet_gain[0], material.values[4] = h3fx_sheet_gain[1], material.values[5] = h3fx_sheet_gain[2];
 		memcpy(material.rects, rects, sizeof(rects));
