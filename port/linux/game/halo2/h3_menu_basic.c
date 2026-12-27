@@ -1801,7 +1801,11 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	{
+		char const *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
+
+		step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
+	}
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
