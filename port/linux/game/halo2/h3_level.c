@@ -396,6 +396,8 @@ struct shader
 	boolean alpha_tested;
 	boolean water;
 	boolean scrolled;
+	boolean added_linear;        /* (an added render method drawn by its self-illumination's light alone) its light added to the
+	                                frame's in linear light, as Halo 3 blends it: shader_transparent_chicago's extra flag 13 */
 	float slide_period;          /* (a transparent shader's map sliding along u, a turn each this many seconds; 0 none) */
 	/* (a transparent shader's second map - the main menu's storm's rings: their detail map (detail, at
 	detail_scale) times the base twice over, sliding along u and v a repeat each this many seconds,
@@ -6931,6 +6933,7 @@ flash_done:
 				for (c = 0; c < 3 && build->bitmaps[product].product_option != 106; c++)
 					build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
 				s->bitmap = product;
+				s->added_linear = TRUE;
 				base_tag = map;
 				base_scale[0] = map_scale[0];
 				base_scale[1] = map_scale[1];
@@ -6948,7 +6951,8 @@ flash_done:
 	added plasma above: still, a beam in the plasma's colour. The albedo's own share is left out - this engine
 	does not light an added sheet, and any fixed share of it drew the beam white again (HALO_H3_ADDED_LIGHT=x:
 	that share of the albedo colour added, a test's). HALO_H3_ADDED_PLASMA_BASE=0: its base added whole, as
-	before */
+	before. Still added as roots (not added_linear): the base's core is past white in Halo 3 and held to white in
+	the made map, so added in linear light at the frame's exposure it bloomed white, not purple */
 	if (t.group_tag == 'rmsh' && blend_mode == 1 && base_tag != NONE && bitmap_is_real(build, base_tag) && s->bitmap == NONE && !s->water &&
 		!h3_odst && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
 		count > 0 && template_option(build, template_tag, 6) == 3 && env_float("HALO_H3_ADDED_PLASMA_BASE", 1.0f) != 0.0f)
@@ -29616,6 +29620,13 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				s->detail != NONE && (s->detail_added || s->detail_slide[0] != 0.0f || s->detail_slide[1] != 0.0f) ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL,
 				s->detail_scale, s->detail_slide, s->detail_added, build->menu_level ? 0 : sky_map_clamps(s));
 			h3sm_shader_write(wr->pt->b.failed ? NULL : region_at(wr->pt, root), s);
+			/* (its light added in linear light: Halo 3 adds an added render method's light to the frame's light - the
+			frame pass's float frame holds the light's square root, and roots added over a lit wall came out many times
+			the light, Construct's orange lift surface near white up close. Drawn as the map's square (its light) at
+			the frame's exposure, marking the frame's alpha as an added particle does: rasterizer_xbox_transparent_geometry.c,
+			h3_frame_added_light_scale. HALO_H3_ADDED_LINEAR=0: roots, as before) */
+			if (s->added_linear && (s->blend & 0xFF) == 3 && !wr->pt->b.failed && env_float("HALO_H3_ADDED_LINEAR", 1.0f) != 0.0f)
+				write16(region_at(wr->pt, root + 0x60), 1 << 13);
 			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
 			if (s->alpha_tested && !wr->pt->b.failed)
 				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);

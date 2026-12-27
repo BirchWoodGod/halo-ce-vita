@@ -102,6 +102,10 @@ void h3_frame_effects_begin(void);
 over the bake's while the pass adds the effects as drawn (its light made at the bake's: h3_effects.inc), else 1.
 HALO_H3_FX_PARTICLE_EXPOSURE=0: 1 */
 float h3_frame_particle_scale(void);
+/* a Halo 3 level's added surface (shader_transparent_chicago extra flag 13) drawn as its light at the frame's exposure,
+for the pass to add to the level's light: its combiners changed, TRUE when it is - the caller then writes the frame's alpha */
+struct pixel_shader_definition;
+boolean h3_frame_added_light(struct pixel_shader_definition *pixel);
 extern void (*halo_h3_frame_effects_mark)(void);
 /* whether the pass draws the level's atmosphere (h3_level.c: then the made
 level has no fog of this engine's) */

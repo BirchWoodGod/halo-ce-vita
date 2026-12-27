@@ -77,6 +77,7 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include <stdlib.h>
 #include <string.h>
 
+#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "h3_frame.h"
 
 void platform_log(char const *format, ...);
@@ -296,6 +297,8 @@ boolean h3_menu_scene(void);
 the frame's exposure over the bake's, for the next frame's added particles - h3_frame_particle_scale) */
 static boolean frame_effects_unexposed;
 static float frame_particle_scale = 1.0f;
+/* (h3_frame_render: the frame's exposure, for the next frame's added level surfaces - h3_frame_added_light; 0 none) */
+static float frame_added_exposure;
 
 void h3_frame_effects_begin(void)
 {
@@ -326,6 +329,50 @@ int h3_frame_particles_linear(void)
 float h3_frame_particle_scale(void)
 {
 	return h3_level_direct_loaded() ? frame_particle_scale : 1.0f;
+}
+
+/* a Halo 3 level's added surface of one map (shader_transparent_chicago's extra flag 13, h3_level.c), its map the root
+of its light: its combiners take the map's square - its light - times the frame's exposure, so its light adds to the
+level's as Halo 3 adds it (rasterizer_xbox_transparent_geometry.c then writes the frame's alpha, which the pass reads,
+as for an added particle, as where light was added). FALSE, the shader as it was: the pass not adding the effects
+linearly this frame, or no room for two more combiners. HALO_H3_ADDED_LINEAR=0: always FALSE */
+boolean h3_frame_added_light(struct pixel_shader_definition *pixel)
+{
+	static int on = -1;
+	unsigned long count, scale = 0, grey;
+	float exposure = frame_added_exposure;
+
+	if (on < 0)
+		on = setting_on("HALO_H3_ADDED_LINEAR", TRUE);
+	if (!on || !pixel || !frame_effects_unexposed || !h3_frame_particles_linear() || !h3_level_direct_loaded() || exposure <= 0.0f)
+		return FALSE;
+	count = pixel->combiner_count & 0xF;
+	if (count < 1 || count + 2 > 5)
+		return FALSE;
+	/* (r0 = r0 x t0: the map's root times itself, the combiners before it the map and its fade) */
+	pixel->rgb_inputs[count] = 0x0C080000UL;
+	pixel->rgb_outputs[count] = 0xC00UL;
+	pixel->alpha_inputs[count] = 0;
+	pixel->alpha_outputs[count] = 0;
+	/* (r0 = r0 x c0, the exposure: past 1 as a half or quarter, the output doubled or made four times) */
+	if (exposure > 1.0f)
+	{
+		exposure *= 0.5f;
+		scale = 0x10000UL;
+	}
+	if (exposure > 1.0f)
+	{
+		exposure *= 0.5f;
+		scale = 0x20000UL;
+	}
+	grey = (unsigned long)((exposure > 1.0f ? 1.0f : exposure) * 255.0f + 0.5f);
+	pixel->rgb_inputs[count + 1] = 0x0C010000UL;
+	pixel->rgb_outputs[count + 1] = 0xC00UL | scale;
+	pixel->alpha_inputs[count + 1] = 0;
+	pixel->alpha_outputs[count + 1] = 0;
+	pixel->constant_0[count + 1] = 0xFF000000UL | grey << 16 | grey << 8 | grey;
+	pixel->combiner_count = (pixel->combiner_count & ~0xFUL) | (count + 2) | (1UL << 12);
+	return TRUE;
 }
 
 /* after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
@@ -1257,6 +1304,7 @@ void h3_frame_render(void)
 		frame_particle_scale = scaled && frame_effects_unexposed && parameters.bake_exposure > 0.0f && parameters.exposure > 0.0f ?
 			(h3_frame_particles_linear() ? parameters.exposure / parameters.bake_exposure :
 			sqrtf(parameters.exposure / parameters.bake_exposure)) : 1.0f;
+		frame_added_exposure = frame_effects_unexposed && parameters.exposure > 0.0f ? parameters.exposure : 0.0f;
 	}
 	halo_h3_frame_pass(&parameters, measured);
 	if (level_stops != 0.0f)
