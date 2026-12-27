@@ -3510,6 +3510,9 @@ static struct
 	long ce_elite;              /* (the made Elite biped's definition) */
 	long ce_spartan;            /* (the kit's player biped, a Spartan's) */
 	unsigned long played, missed;
+	char last_surface[160];     /* (the last surface looked at, for the log) */
+	boolean known;              /* (the last object definition looked up: its Halo 3 tag) */
+	long known_definition, known_tag;
 } s1m;
 
 boolean h3_level_parts_on(void);
@@ -3889,22 +3892,72 @@ static short s1m_player_material(int which, short material_type)
 	return s1m.biped_material[which][shield] != NONE ? s1m.biped_material[which][shield] : s1m.biped_material[which][!shield];
 }
 
-/* an object's surface: a player's, its Halo 3 biped model's material of that type; NONE another's */
-static short s1m_object_material(long object_index, short material_type)
+long h3_level_object_h3_tag(long definition_index);
+
+/* a Halo 3 object's surface's global material: its collision model's
+material (the model's 0x10; materials 0x14, 4 each: the name) of that index
+named in the model's materials (hlmt 0x7C, 0x14 each: the name, its global
+material at 0x10) - h3_level.c's prop_collision_types' rule; its first
+material where the index is none of them */
+static short s1m_object_tag_material(long tag, short material_index)
 {
+	struct h3_cache_tag t, mt, ct;
+	long model, collision, named = 0, count = 0, k;
+	unsigned long names = 0, materials = 0;
+	unsigned long name = 0;
+
+	if (tag == NONE || !h3_cache_tag_get(s1.cache, tag, &t) || !t.address ||
+		(model = h3_cache_reference(s1.cache, t.address + 0x34)) == NONE || !h3_cache_tag_get(s1.cache, model, &mt) || !mt.address ||
+		!h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &named, &names) || named < 1)
+	{
+		return NONE;
+	}
+	collision = h3_cache_reference(s1.cache, mt.address + 0x10);
+	if (material_index >= 0 && collision != NONE && h3_cache_tag_get(s1.cache, collision, &ct) && ct.address &&
+		h3_cache_block(s1.cache, ct.address + 0x14, 4, &count, &materials) && material_index < count)
+	{
+		name = field32(materials + 4 * (unsigned long)material_index);
+	}
+	for (k = 0; k < named && name; k++)
+	{
+		if (field32(names + 0x14 * (unsigned long)k) == name)
+			return (short)field16(names + 0x14 * (unsigned long)k + 0x10);
+	}
+	return (short)field16(names + 0x10);
+}
+
+/* an object's surface: a player's, its Halo 3 biped model's material of that type; a level object's, its Halo 3
+object's; NONE another's */
+static short s1m_object_material(long object_index, short material_type, short material_index)
+{
+	struct object_datum const *o = object_try_and_get(object_index);
 	int which = s1m_player_biped(object_index);
 
-	return which >= 0 ? s1m_player_material(which, material_type) : NONE;
+	if (which >= 0)
+		return s1m_player_material(which, material_type);
+	if (!o)
+		return NONE;
+	if (!s1m.known || o->definition_index != s1m.known_definition)
+	{
+		s1m.known = TRUE;
+		s1m.known_definition = o->definition_index;
+		s1m.known_tag = h3_level_object_h3_tag(o->definition_index);
+	}
+	return s1m_object_tag_material(s1m.known_tag, material_index);
 }
 
 static short s1m_collision_material(struct collision_result const *c)
 {
 	short m = NONE;
+	struct object_datum const *o = c->type == _collision_result_object ? object_try_and_get(c->object_index) : NULL;
+
+	snprintf(s1m.last_surface, sizeof(s1m.last_surface), "collision %d, this engine's type %d, material %d%s%s", (int)c->type,
+		(int)c->material_type, (int)c->material_index, o ? ", object " : "", o ? tag_get_name(o->definition_index) : "");
 
 	if (c->type == _collision_result_structure)
 		m = s1m_surface_material(c->material_index);
 	else if (c->type == _collision_result_object)
-		m = s1m_object_material(c->object_index, c->material_type);
+		m = s1m_object_material(c->object_index, c->material_type, c->material_index);
 	if (!s1m_material_valid(m))
 		m = s1m_material_of_type(c->material_type);
 	return m;
@@ -3937,6 +3990,8 @@ static boolean s1m_play(char const *what, long foot, short own_material, short t
 			count ? ", the first " : "", count ? h3_cache_tag_name(s1.cache, s1.sounds[sounds[0]].tag) : "");
 	if (!count)
 		s1m.missed++;
+	if (!s1m_material_valid(target) && s1_log(1))
+		platform_log("h3 sound1: %s: no surface material (%s)", what, s1m.last_surface);
 	for (k = 0; k < count; k++)
 	{
 		struct s1_play p;
