@@ -93,20 +93,23 @@ static void text_string(struct text *text, char const *value)
 	text_append(text, "\"");
 }
 
-/* a world position (finite: a NaN would not be JSON) */
+/* a world coordinate, after separator (finite: a NaN or an infinity would
+not be JSON, and is sent as 0) */
+static void text_coordinate(struct text *text, char const *separator, float value)
+{
+	if (value - value != 0.0f)
+		value = 0.0f;
+	text_append(text, "%s%.3f", separator, (double)value);
+}
+
+/* a world position */
 static void text_position(struct text *text, float const *position)
 {
 	int axis;
 
 	text_append(text, "[");
 	for (axis = 0; axis < 3; axis++)
-	{
-		float value = position[axis];
-
-		if (value - value != 0.0f)
-			value = 0.0f;
-		text_append(text, "%s%.3f", axis ? ", " : "", (double)value);
-	}
+		text_coordinate(text, axis ? ", " : "", position[axis]);
 	text_append(text, "]");
 }
 
@@ -424,13 +427,7 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 			text_append(&text, "%s[%.1f, %d", index ? (index % 8 ? ", " : ",\n  ") : "\n  ", (double)row->seconds,
 				row->player);
 			for (axis = 0; axis < 3; axis++)
-			{
-				float value = row->position[axis];
-
-				if (value - value != 0.0f)
-					value = 0.0f;
-				text_append(&text, ", %.3f", (double)value);
-			}
+				text_coordinate(&text, ", ", row->position[axis]);
 			text_append(&text, "]");
 		}
 		text_append(&text, "]");
