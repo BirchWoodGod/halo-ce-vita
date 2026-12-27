@@ -905,6 +905,7 @@ struct build
 	long sky_radius_count[H3_SKY_RADIUS_BINS];
 	float *instance_probes;      /* (the objects' light) each instance placed as an object: its position, then its per-vertex lighting's mean (15 floats) */
 	long instance_probe_count;
+	long instance_probe_vertices;  /* (the log's) the vertices of the instances placed as objects, each place counted */
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
 	double air_light_sum[4][3];  /* (the air and scenery probes, summed: L0 and the three linear terms of each colour, as x y z - the dominant light's in -) and their number (h3t4 terrain cubes: the light along a ray) */
@@ -9914,8 +9915,10 @@ H3_ALIGN static void instance_light_keep(struct build *build)
 	memcpy(instance_light, build->instance_probes, (size_t)build->instance_probe_count * 18 * sizeof(float));
 	instance_light_count = build->instance_probe_count;
 	instance_light_exposure = build->exposure;
-	platform_log("h3 level: %ld instances placed as objects keep their per-vertex lighting's mean (%lu bytes, exposure %.2f)",
-		instance_light_count, (unsigned long)instance_light_count * 18 * (unsigned long)sizeof(float), instance_light_exposure);
+	/* (and what their light a vertex would take: a colour, 4 bytes, at each placed vertex) */
+	platform_log("h3 level: %ld instances placed as objects keep their per-vertex lighting's mean (%lu bytes, exposure %.2f); a colour a vertex would be %ld vertices, %lu KB",
+		instance_light_count, (unsigned long)instance_light_count * 18 * (unsigned long)sizeof(float), instance_light_exposure,
+		build->instance_probe_vertices, (unsigned long)build->instance_probe_vertices * 4UL / 1024UL);
 }
 
 boolean h3_level_instance_light_at(float const position[3], float sh[4][3], float intensity[3], float *exposure)
@@ -26713,6 +26716,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			vertices' intensity and coefficients kept, the light field they
 			average to. A Vita make keeps it too, for the Vita's object light:
 			instance_light_keep) */
+			build->instance_probe_vertices += s->vertex_count;
 			if ((!h3_level_vita_make() || instance_light_vita_on()) && index < lbsp_instance_count && s->vertex_count)
 			{
 				unsigned char const *l = h3_cache_at(cache, lbsp_instances + 8 * index, 8);
