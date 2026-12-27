@@ -421,6 +421,7 @@ source/items/items.c 352f8ae83f4bc99f
 source/items/items.c 7226a952c77d0594
 source/items/items.c 9abd46c670ed9386
 source/items/items.c bd6732dfdc56603f
+source/items/items.c d3fd2880db3d6311
 source/items/items.c f5008fb59409ec18
 source/items/projectiles.c 05be322bdf49d09b
 source/items/projectiles.c 0736cc41ec2f7762
@@ -447,6 +448,7 @@ source/items/projectiles.c d2cf725963d8aada
 source/items/projectiles.c d3bfddeb07eb412a
 source/items/projectiles.c df94fbdaec24c52d
 source/items/projectiles.c eb92f442040a7503
+source/items/projectiles.c efc3b22fa9d8da46
 source/items/projectiles.c f1dee2d9e1acbff7
 source/items/projectiles.c f4363694e692165e
 source/items/projectiles.c fdc2a147f9ddddc9
@@ -810,6 +812,7 @@ source/units/bipeds.c 8579490bbf2d4462
 source/units/bipeds.c 887c992d9869203f
 source/units/bipeds.c 8a2cb960e28ee311
 source/units/bipeds.c 90155f6a63effa72
+source/units/bipeds.c 949b334fba06218b
 source/units/bipeds.c 99d345046939164a
 source/units/bipeds.c 9bbc4c8b2badac0d
 source/units/bipeds.c 9bff98ed70aa1733

@@ -1825,6 +1825,7 @@ static void projectile_collision(
 				effect_scale,
 				material_effect_scale);
 		}
+		HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_projectile_hit(long, struct collision_result const *, short); /* port: a Halo 3 round's hit plays its own projectile's material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded() && impact_velocity > 1.0f / 120.0f) h3_sound1_projectile_hit(projectile_index, collision, response); })
 
 		if (!TEST_FLAG(projectile->projectile.flags, _projectile_counting_down_bit) &&
 			(TEST_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit) ||

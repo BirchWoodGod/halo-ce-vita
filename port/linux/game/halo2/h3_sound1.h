@@ -48,6 +48,26 @@ boolean h3_sound1_ce_impulse(
 	struct sound_source const *source,
 	long source_identifier);
 
+/* (bipeds.c, items.c, projectiles.c, HALO2 hooks) Halo 3's own sounds of a
+biped's step (this engine's footstep events 0-5), a weapon landing and a
+round hitting, from the objects' material effects and the surface's global
+material, as the original picks them; the engine's own stand-ins for these
+are kept silent by h3_sound1_ce_impulse */
+struct collision_result;
+union real_point3d;
+void h3_sound1_footstep(
+	long biped_index,
+	short event_index,
+	union real_point3d const *point);
+void h3_sound1_item_landed(
+	long item_index,
+	struct collision_result const *collision,
+	float scale);
+void h3_sound1_projectile_hit(
+	long projectile_index,
+	struct collision_result const *collision,
+	short response);
+
 /* (weapons.c, HALO2 hook) a weapon's round: kind 0 fired, 1 misfired, 2 empty */
 void h3_sound1_weapon_round(
 	long weapon_index,
