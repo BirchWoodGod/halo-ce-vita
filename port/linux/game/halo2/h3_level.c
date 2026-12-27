@@ -5665,14 +5665,16 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	return index;
 }
 
+/* (a plasma self-illumination's three colours and their thinnesses, by their parameters' names: medium, wide, sharp) */
+static char const *const plasma_colour_names[3] = { "color_medium", "color_wide", "color_sharp" };
+static char const *const plasma_thinness_names[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+
 /* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
 how near the two noise maps are to each other there, the nearer the thinner the colour's band - a moment of it, still:
 the maps slide over each other in Halo 3. NONE when a map cannot be had. HALO_H3_PLASMA_BANDS=0: none made, each colour
 over its thinness instead, the bands' mean guessed */
 H3_ALIGN static long bitmap_plasma(struct build *build, unsigned long postprocess, long template_tag, long shape, float const *shape_scale)
 {
-	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 	float scale_a[2] = { 1.0f, 1.0f }, scale_b[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	long a, b, product;
 	int j, c;
@@ -5691,8 +5693,8 @@ H3_ALIGN static long bitmap_plasma(struct build *build, unsigned long postproces
 	{
 		float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-		shader_constant(build, postprocess, template_tag, colours[j], colour);
-		shader_constant(build, postprocess, template_tag, thinness[j], thin);
+		shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+		shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 		for (c = 0; c < 3; c++)
 			build->bitmaps[product].plasma_colours[j][c] = colour[c] * intensity[0];
 		build->bitmaps[product].plasma_colours[j][3] = thin[0] > 0.0f ? thin[0] : 1.0f;
@@ -6564,7 +6566,6 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && template_option(build, template_tag, 1) == 3 &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_PLASMA", 1.0f) != 0.0f)
 	{
-		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
 		float mask_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, colour[3][4];
 		long mask = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
 		long product = NONE;
@@ -6577,9 +6578,9 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		driven = shader_object_function_at(build, postprocess, template_tag, "self_illum_intensity", 0, "shield_vitality", 1.0f, intensity);
 		for (j = 0; j < 3; j++)
 		{
-			if (shader_object_function_at(build, postprocess, template_tag, colours[j], 1, "shield_vitality", 1.0f, colour[j]))
+			if (shader_object_function_at(build, postprocess, template_tag, plasma_colour_names[j], 1, "shield_vitality", 1.0f, colour[j]))
 				driven = TRUE;
-			else if (!shader_constant(build, postprocess, template_tag, colours[j], colour[j]))
+			else if (!shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour[j]))
 				colour[j][0] = colour[j][1] = colour[j][2] = 0.0f;
 		}
 		if (mask == NONE || !bitmap_is_real(build, mask))
@@ -6903,8 +6904,6 @@ flash_done:
 		}
 		else if (illum == 3)
 		{
-			static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-			static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 			int j;
 
 			map = shader_texture(build, postprocess, template_tag, "alpha_mask_map", map_scale);
@@ -6914,8 +6913,8 @@ flash_done:
 			{
 				float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-				shader_constant(build, postprocess, template_tag, colours[j], colour);
-				shader_constant(build, postprocess, template_tag, thinness[j], thin);
+				shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+				shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 				for (c = 0; c < 3; c++)
 					tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 			}
@@ -6957,8 +6956,6 @@ flash_done:
 		!h3_odst && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
 		count > 0 && template_option(build, template_tag, 6) == 3 && env_float("HALO_H3_ADDED_PLASMA_BASE", 1.0f) != 0.0f)
 	{
-		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-		static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 		float map_scale[2] = { 1.0f, 1.0f }, tint[3], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		long map = shader_texture(build, postprocess, template_tag, "base_map", map_scale), product;
 		int j, c;
@@ -6971,8 +6968,8 @@ flash_done:
 		{
 			float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-			shader_constant(build, postprocess, template_tag, colours[j], colour);
-			shader_constant(build, postprocess, template_tag, thinness[j], thin);
+			shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+			shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 			for (c = 0; c < 3; c++)
 				tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 		}
@@ -7231,8 +7228,6 @@ flash_done:
 		still, its alpha mask times each colour x intensity over its thinness, the bands' mean. HALO_H3_GLOW_PLASMA=0: none) */
 		if (option == 3 && env_float("HALO_H3_GLOW_ADDED", 1.0f) != 0.0f && env_float("HALO_H3_GLOW_PLASMA", 1.0f) != 0.0f)
 		{
-			static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-			static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 			float map_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, tint[3] = { 0.0f, 0.0f, 0.0f };
 			long map = shader_texture(build, postprocess, template_tag, "alpha_mask_map", map_scale), illum;
 			int j, c;
@@ -7242,8 +7237,8 @@ flash_done:
 			{
 				float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-				shader_constant(build, postprocess, template_tag, colours[j], colour);
-				shader_constant(build, postprocess, template_tag, thinness[j], thin);
+				shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+				shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 				for (c = 0; c < 3; c++)
 					tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 			}
