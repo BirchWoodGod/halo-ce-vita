@@ -112,7 +112,13 @@ enum
 	H2_MAKE_VERSION = 2,
 	/* the format of a Halo 2 level compiled on a PC for the Vita (vitamaps/halo2/<level>/: the made .map and its
 	manifest, h3_vita_maps.c): bump when the folder's files or the manifest's keys the Vita reads change */
-	H2_VITA_MAPS_FORMAT = 1,
+	H2_VITA_MAPS_FORMAT = 2,
+	/* (2: a mission's models' and structure BSPs' render geometry kept apart from
+	the tag cache, the header's geometry table) */
+	/* the made level's header word naming the file offset of its geometry table (0
+	none): a Vita mission's models' and BSPs' render geometry apart from its tags,
+	h2_level.c geometry_apart_wanted */
+	H2_LEVEL_HEADER_GEOMETRY = 0x72C,
 	H2_LEVEL_HEADER_LIBRARY_IDENTITY = 0x738,
 	H2_LEVEL_HEADER_PART_TABLE = 0x740,
 	H2_LEVEL_PART_TABLE_SIGNATURE = 0x74703268,   /* 'h2pt' */
@@ -189,6 +195,9 @@ struct h2_level_build_result
 	long instance_surfaces;
 	unsigned long long microseconds;
 	char why[H2_LEVEL_WHY_SIZE];
+	/* (a Vita mission's level file: its models' render geometry apart from the
+	tags, and its biggest BSP's - h2_level.c geometry_apart_wanted; 0 none) */
+	unsigned long geometry_models_bytes, geometry_bsp_bytes;
 };
 
 /* ---------- prototypes/H2_LEVEL.C */

@@ -1090,6 +1090,10 @@ a maker that makes more than one may leave out what that one does not need */
 	/* (a build with room for fewer shaders than MAXIMUM_SHADERS - derived_make's:
 	that many; 0 MAXIMUM_SHADERS) */
 	long shader_room;
+	/* (a Vita mission's level file, geometry_apart_wanted: the BSP being
+	written's materials' vertices in a range of their own, apart from the tag
+	cache - NULL: in the BSP, as before) */
+	struct region *bsp_apart;
 	/* (last: the world read from the map at a level's load makes a build
 	with room for fewer - h2_world_load.inc's WORLD_MAXIMUM_SHADERS - and
 	nothing past them, the Vita's C heap being the read's limit) */
@@ -14430,7 +14434,7 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			{
 				struct material *m = &build->materials[n];
 				unsigned char *o = region_at(r, materials + 256 * (n - i));
-				unsigned long data;
+				unsigned long data, data_address;
 
 				region_reference(r, materials + 256 * (n - i), build->shaders[m->shader].group, tag_ids_shader(build, ids, m->shader));
 				o = region_at(r, materials + 256 * (n - i));
@@ -14473,12 +14477,19 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				write32(o + 0xB4, m->vertex_count);
 				write16(o + 0xC4, 3);   /* environment lightmap, compressed */
 				write32(o + 0xC8, m->vertex_count);
-				/* the compressed vertices, then the lightmap vertices */
-				data = region_alloc(r, m->vertices.size + m->lightmap_vertices.size);
-				if (r->b.failed)
-					break;
-				memcpy(region_at(r, data), m->vertices.data, m->vertices.size);
-				memcpy(region_at(r, data + m->vertices.size), m->lightmap_vertices.data, m->lightmap_vertices.size);
+				/* the compressed vertices, then the lightmap vertices (a Vita
+				mission's: in the BSP's geometry range apart from the tag
+				cache, geometry_apart_wanted) */
+				{
+					struct region *g = build->bsp_apart ? build->bsp_apart : r;
+
+					data = region_alloc(g, m->vertices.size + m->lightmap_vertices.size);
+					if (r->b.failed || g->b.failed)
+						break;
+					memcpy(region_at(g, data), m->vertices.data, m->vertices.size);
+					memcpy(region_at(g, data + m->vertices.size), m->lightmap_vertices.data, m->lightmap_vertices.size);
+					data_address = g->link + data;
+				}
 				/* (the material's own copies are not needed again) */
 				window_free(m->vertices.data, m->vertices.capacity);
 				window_free(m->lightmap_vertices.data, m->lightmap_vertices.capacity);
@@ -14487,7 +14498,7 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				o = region_at(r, materials + 256 * (n - i));
 				write32(o + 0xB8, m->vertices.size);
 				write32(o + 0xEC, m->vertices.size + m->lightmap_vertices.size);
-				write32(o + 0xEC + 12, r->link + data);
+				write32(o + 0xEC + 12, data_address);
 			}
 		}
 	}
@@ -24539,6 +24550,10 @@ struct model_made_writer
 	/* (what it saved, for the log) */
 	long shared_count;
 	unsigned long shared_bytes;
+	/* (a Vita mission's level file, geometry_apart_wanted: the parts' vertex
+	and strip buffers in a region of their own, apart from the tag cache -
+	NULL: in the tags, as before) */
+	struct region *apart;
 };
 
 struct model_buffer_written
@@ -24569,7 +24584,7 @@ H2_ALIGN static unsigned long model_buffer_shared(struct model_made_writer *w, u
 	{
 		struct model_buffer_written const *b = &w->written[i];
 
-		if (b->hash == h && b->bytes == size && !memcmp(region_at(w->tags, b->offset), bytes, size))
+		if (b->hash == h && b->bytes == size && !memcmp(region_at(w->apart ? w->apart : w->tags, b->offset), bytes, size))
 		{
 			w->shared_count++;
 			w->shared_bytes += size;
@@ -24838,11 +24853,14 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		unsigned char *o;
 		long vb = w->vertex_first + w->next, ib = w->index_first + w->next, c;
 
+		/* (the buffers' region: the tags', or the geometry's apart from them) */
+		struct region *buffers = w->apart ? w->apart : r;
+
 		if (!vertices_shared)
-			vertices = region_alloc(r, part->vertex_bytes);
+			vertices = region_alloc(buffers, part->vertex_bytes);
 		if (!strip_shared)
-			strip = region_alloc(r, part->strip_bytes);
-		if (r->b.failed)
+			strip = region_alloc(buffers, part->strip_bytes);
+		if (r->b.failed || buffers->b.failed)
 		{
 			model_level_plan_free(plan);
 			return 0;
@@ -24851,17 +24869,17 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		if (!vertices_shared)
 		{
 			if (part->vertex_bytes)
-				memcpy(region_at(r, vertices), part->vertices, part->vertex_bytes);
+				memcpy(region_at(buffers, vertices), part->vertices, part->vertex_bytes);
 			model_buffer_remember(w, vertex_hash, part->vertex_bytes, vertices);
 		}
 		if (!strip_shared)
 		{
 			if (part->strip_bytes)
-				memcpy(region_at(r, strip), part->strip, part->strip_bytes);
+				memcpy(region_at(buffers, strip), part->strip, part->strip_bytes);
 			model_buffer_remember(w, strip_hash, part->strip_bytes, strip);
 		}
-		write32(region_at(r, w->vertex_table + 12 * vb + 4), r->link + vertices);
-		write32(region_at(r, w->index_table + 12 * ib + 4), r->link + strip);
+		write32(region_at(r, w->vertex_table + 12 * vb + 4), buffers->link + vertices);
+		write32(region_at(r, w->index_table + 12 * ib + 4), buffers->link + strip);
 		if (getenv("HALO_H2_DEBUG"))
 			platform_log("h2 level: model %ld part %ld: region %s permutation %d levels %02x shader %d %s (%.4s)", i, k,
 				model->regions ? model->regions->names[part->region] : "-", part->permutation, part->levels, part->shader,
@@ -24904,11 +24922,11 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 			writef(o + 0x14 + 4 * c, part->centroid[c]);
 		write16(o + 0x44, 1);   /* a strip */
 		write32(o + 0x48, (unsigned long)part->triangle_count);
-		write32(o + 0x4C, r->link + strip);
+		write32(o + 0x4C, buffers->link + strip);
 		write32(o + 0x50, r->link + w->index_table + 12 * ib);
 		write16(o + 0x54, 5);   /* compressed model vertices */
 		write32(o + 0x58, (unsigned long)part->vertex_count);
-		write32(o + 0x60, r->link + vertices);
+		write32(o + 0x60, buffers->link + vertices);
 		write32(o + 0x64, r->link + w->vertex_table + 12 * vb);
 		/* (a part in every permutation of its region, or at several
 		levels: the same in each of their geometries) */
@@ -25035,7 +25053,41 @@ static struct
 	that file, read in place as the kit's pack is) */
 	boolean compiled;
 	char compiled_path[400];
+	/* (a compiled Vita mission's render geometry apart from its tag cache,
+	geometry_apart_wanted: the blocks its models' and its BSP's are read into,
+	and each BSP's range and geometry, as the file's geometry table has them) */
+	unsigned char *geometry_models, *geometry_bsp;
+	unsigned long geometry_models_bytes, geometry_bsp_bytes;
+	long geometry_bsp_count, geometry_bsp_loaded;
+	unsigned long geometry_bsp_entries[CAMPAIGN_MAXIMUM_BSPS][4];
 } direct = { PTHREAD_MUTEX_INITIALIZER };
+
+unsigned char *halo_world_geometry_acquire(unsigned long bytes);
+void halo_world_geometry_release(void *address);
+#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
+void xbox_geometry_range_set(int slot, unsigned int link, void *host, unsigned long size);
+#endif
+
+/* the blocks of a compiled level's geometry apart from its tag cache let go
+(the GPU done with them: halo_world_geometry_release), their addresses
+naming nothing again */
+H2_ALIGN static void direct_geometry_release(void)
+{
+	if (!direct.geometry_models && !direct.geometry_bsp)
+		return;
+#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
+	xbox_geometry_range_set(0, 0, NULL, 0);
+	xbox_geometry_range_set(1, 0, NULL, 0);
+#endif
+	halo_world_geometry_release(direct.geometry_models);
+	halo_world_geometry_release(direct.geometry_bsp);
+	platform_log("h2 level: %s: its geometry apart from the tag cache let go (%lu KB of models', %lu KB of BSP's)", direct.name,
+		direct.geometry_models_bytes / 1024, direct.geometry_bsp_bytes / 1024);
+	direct.geometry_models = direct.geometry_bsp = NULL;
+	direct.geometry_models_bytes = direct.geometry_bsp_bytes = 0;
+	direct.geometry_bsp_count = 0;
+	direct.geometry_bsp_loaded = NONE;
+}
 
 /* a range of the virtual file at offset: its bytes memory's (taken: freed at
 unload), the pack's, or zeros */
@@ -25115,6 +25167,7 @@ H2_ALIGN static void direct_ranges_free(void)
 	if (direct.pack)
 		fclose(direct.pack);
 	direct.pack = NULL;
+	direct_geometry_release();
 }
 
 /* the made level's header (h2_level.h: the engine reads these fields,
@@ -25148,6 +25201,8 @@ struct level_header_fields
 	/* (the bitmaps not in the level, h2_texture_source.h: their record's
 	table offset, entries and bytes; 0 entries none) */
 	unsigned long dat_table_offset, dat_count, dat_table_bytes;
+	/* (a Vita mission's geometry table, geometry_apart_wanted: its file offset; 0 none) */
+	unsigned long geometry_table_offset;
 };
 
 H2_ALIGN static void level_header_write(unsigned char *header, struct level_header_fields const *f)
@@ -25233,6 +25288,8 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 		memcpy(header + H2_SHADOWS_HEADER_PITCH, &pitch, 4);
 	}
 	write32(header + 0x714, H2_MATERIALS_BUILDER_VERSION);
+	if (f->geometry_table_offset)
+		write32(header + H2_LEVEL_HEADER_GEOMETRY, f->geometry_table_offset);
 	if (f->dat_count)
 	{
 		write32(header + H2_TEXTURE_SOURCE_HEADER, H2_TEXTURE_SOURCE_SIGNATURE);
@@ -25680,6 +25737,53 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 
 /* the level made into its sink: the builder's gathers, then its writers
 (the file sink: h2_level_build_made below) */
+/* ---------- a Vita mission's render geometry apart from its tag cache
+
+The Vita's Halo 2 tag cache is 32 MB, and a mission's tags and its biggest
+structure BSP are more (Outskirts: 32.8 MB of tags, 10.9 MB of BSP). Most of
+both is render geometry - its models' vertex and strip buffers, its BSPs'
+materials' vertices and lightmap vertices - which only the GPU reads and
+nothing in the tags names but by their pointers. A mission's level file made
+for the Vita keeps them out of the tags and BSPs: the models' in one range of
+the file, each BSP's in a range after it, all linked to Xbox addresses past
+the window (cseries/xbox_address.h XBOX_GEOMETRY_LOW: the models' from
+H2_GEOMETRY_MODELS_LINK, every BSP's from H2_GEOMETRY_BSP_LINK). The Vita
+reads the models' range into a block of video memory as the level loads and
+each BSP's into another as that BSP loads, and those addresses name the
+blocks (xbox_memory.c xbox_geometry_range_set): the tag cache holds the tags
+and the BSPs' tables alone, and nothing is read or drawn otherwise.
+The file's geometry table (its offset at the header's H2_LEVEL_HEADER_GEOMETRY):
+'h2ga', 1, the models' link, file offset and bytes, the BSPs' link and their
+biggest range's bytes, the BSPs' count, then per BSP its range's file offset
+and bytes (the read the loader knows it by), its geometry's file offset and
+bytes, and a word 0. HALO_H2_GEOMETRY_APART=0: none, as before */
+enum
+{
+	H2_GEOMETRY_MODELS_LINK = 0x90000000UL,
+	H2_GEOMETRY_BSP_LINK = 0xA0000000UL,
+	H2_GEOMETRY_ROOM = 0x10000000UL,        /* (each link's room) */
+	H2_GEOMETRY_TABLE_MAGIC = 0x68326761UL, /* 'h2ga' */
+	H2_GEOMETRY_TABLE_VERSION = 1,
+	H2_GEOMETRY_TABLE_HEAD = 32,
+	H2_GEOMETRY_TABLE_ENTRY = 20,
+};
+
+H2_ALIGN static boolean geometry_apart_wanted(boolean campaign, struct level_sink const *sink)
+{
+	char const *setting = getenv("HALO_H2_GEOMETRY_APART");
+
+	return campaign && sink->kind == _level_sink_file && vita_output() && !(setting && !atoi(setting));
+}
+
+/* a geometry region begun empty: its first 16 bytes unused (an offset of 0 is
+a writer's "none") */
+H2_ALIGN static void geometry_region_begin(struct region *g)
+{
+	bytes_free(&g->b);
+	memset(&g->b, 0, sizeof(g->b));
+	region_alloc(g, 16);
+}
+
 H2_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -25697,6 +25801,12 @@ H2_ALIGN static boolean level_make(
 	char temporary[600];
 	struct region tags = { { 0 }, XBOX_TAG_CACHE_ADDRESS };
 	struct region bsp = { { 0 }, 0 };
+	/* (a Vita mission's level file: its models' and BSPs' render geometry apart
+	from the tag cache, geometry_apart_wanted - each BSP's file range and bytes) */
+	struct region models_apart = { { 0 }, H2_GEOMETRY_MODELS_LINK }, bsp_apart = { { 0 }, H2_GEOMETRY_BSP_LINK };
+	boolean geometry_apart = FALSE;
+	unsigned long geometry_bsp_offset[CAMPAIGN_MAXIMUM_BSPS] = { 0 }, geometry_bsp_bytes[CAMPAIGN_MAXIMUM_BSPS] = { 0 };
+	unsigned long geometry_table_offset = 0;
 	unsigned long kit_data_offset, bsp_file_offset, tag_file_offset;
 	unsigned long bsp_collision_reserve = 0, bsp_room_biggest = 0, world_tables_bytes = 0;   /* (the biggest BSP with the room its world read from the map takes) */
 	/* (HALO_H2_KIT_AT_LOAD: where the kit's tags lie, and their record's) */
@@ -25863,6 +25973,7 @@ H2_ALIGN static boolean level_make(
 			h2_cache_block(build->cache, scenario.address + 0x120, 0x90, &netgame, &items) && netgame > 0);
 	}
 	build->bsp_selected = NONE;
+	geometry_apart = geometry_apart_wanted(campaign, sink);
 	build->scenery_limit = campaign ? CAMPAIGN_MAXIMUM_INSTANCE_SCENERIES : 200;
 	build->scenery_split = campaign ? build->scenery_limit : 100;
 	build->object_limit = campaign ? MAXIMUM_LEVEL_OBJECTS : 99;
@@ -28999,6 +29110,12 @@ H2_ALIGN static boolean level_make(
 				writer.shader_first = shader_first;
 				writer.soso_first = soso_first;
 				writer.shader_soso = shader_soso;
+				/* (a Vita mission's: the buffers apart from the tags) */
+				if (geometry_apart && build->bsps)
+				{
+					geometry_region_begin(&models_apart);
+					writer.apart = &models_apart;
+				}
 				for (i = 0; i < build->model_count && !tags.b.failed; i++)
 				{
 					unsigned long root;
@@ -29017,6 +29134,11 @@ H2_ALIGN static boolean level_make(
 					write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (model_first + i) + 20), tags.link + root);
 				}
 				next = writer.next;
+				if (writer.apart && (models_apart.b.failed || models_apart.b.size > H2_GEOMETRY_ROOM))
+				{
+					build_fail(build, "the models' geometry has no room apart from the tags");
+					goto done;
+				}
 			}
 			if (getenv("HALO_H2_DEBUG"))
 			{
@@ -29652,6 +29774,12 @@ for their entries) */
 				bytes_reserve(&bsp.b, sum + sum / 8 + 1024 * 1024);
 			}
 #endif
+			/* (a Vita mission's: its materials' vertices apart, geometry_apart_wanted) */
+			if (geometry_apart && b && !world_from_map())
+			{
+				geometry_region_begin(&bsp_apart);
+				build->bsp_apart = &bsp_apart;
+			}
 			/* (HALO_H2_WORLD_FROM_MAP: the BSP made whole to measure it, the
 			level given its header and root alone - the tables are made again
 			from the map as it loads, h2_world_load.inc, into the room after
@@ -29696,6 +29824,12 @@ for their entries) */
 			}
 			else
 				written = bsp_write(build, &bsp, &ids);
+			build->bsp_apart = NULL;
+			if (written && geometry_apart && b && (bsp_apart.b.failed || bsp_apart.b.size > H2_GEOMETRY_ROOM))
+			{
+				build_fail(build, "a BSP's geometry has no room apart from the tags");
+				written = FALSE;
+			}
 			HEAP_SAMPLE();
 			if (spill_enabled())
 			{
@@ -29785,6 +29919,19 @@ for their entries) */
 			}
 			stream_put(stream, bsp.b.data, bsp.b.size);
 			bytes_free(&bsp.b);
+			/* (a Vita mission's: its geometry apart after it, geometry_apart_wanted) */
+			if (geometry_apart && b && k < CAMPAIGN_MAXIMUM_BSPS && bsp_apart.b.size > 16)
+			{
+				stream_pad(stream, 16);
+				geometry_bsp_offset[k] = stream_offset(stream);
+				geometry_bsp_bytes[k] = bsp_apart.b.size;
+				stream_put(stream, bsp_apart.b.data, bsp_apart.b.size);
+				if (bsp_apart.b.size > result->geometry_bsp_bytes)
+					result->geometry_bsp_bytes = bsp_apart.b.size;
+				platform_log("h2 level: %s: %lu KB of BSP, its materials' vertices (%lu KB) apart from the tag cache", b->name,
+					b->size / 1024, bsp_apart.b.size / 1024);
+			}
+			bytes_free(&bsp_apart.b);
 			/* (and the chunks it read: the next BSP's room) */
 			if (!getenv("HALO_H2_NO_TRIM"))
 				h2_cache_trim(build->cache);
@@ -29948,6 +30095,51 @@ for their entries) */
 	else
 		stream_put(stream, tags.b.data, tags.b.size);
 	HEAP_SAMPLE();
+	/* (a Vita mission's: its models' geometry apart from the tags, then the
+	geometry table naming it and each BSP's - geometry_apart_wanted) */
+	if (geometry_apart && build->bsps && !stream->failed)
+	{
+		unsigned char head[H2_GEOMETRY_TABLE_HEAD], entry[H2_GEOMETRY_TABLE_ENTRY];
+		unsigned long models_offset = 0;
+		long k, bsp_total = build->bsp_count < CAMPAIGN_MAXIMUM_BSPS ? build->bsp_count : CAMPAIGN_MAXIMUM_BSPS;
+
+		if (models_apart.b.size > 16)
+		{
+			stream_pad(stream, 16);
+			models_offset = stream_offset(stream);
+			stream_put(stream, models_apart.b.data, models_apart.b.size);
+			result->geometry_models_bytes = models_apart.b.size;
+		}
+		stream_pad(stream, 16);
+		geometry_table_offset = stream_offset(stream);
+		memset(head, 0, sizeof(head));
+		write32(head, H2_GEOMETRY_TABLE_MAGIC);
+		write32(head + 4, H2_GEOMETRY_TABLE_VERSION);
+		write32(head + 8, H2_GEOMETRY_MODELS_LINK);
+		write32(head + 12, models_offset);
+		write32(head + 16, models_offset ? models_apart.b.size : 0);
+		write32(head + 20, H2_GEOMETRY_BSP_LINK);
+		write32(head + 24, result->geometry_bsp_bytes);
+		write32(head + 28, (unsigned long)bsp_total);
+		stream_put(stream, head, sizeof(head));
+		for (k = 0; k < bsp_total; k++)
+		{
+			struct bsp_made const *b = &build->bsps[k];
+
+			memset(entry, 0, sizeof(entry));
+			if (b->written)
+			{
+				write32(entry, b->file_offset);
+				write32(entry + 4, b->size);
+				write32(entry + 8, geometry_bsp_offset[k]);
+				write32(entry + 12, geometry_bsp_bytes[k]);
+			}
+			stream_put(stream, entry, sizeof(entry));
+		}
+		platform_log("h2 level: %s: its models' geometry (%lu KB) and its BSPs' (the biggest %lu KB) apart from the tag cache: "
+			"tags %lu KB", name, result->geometry_models_bytes / 1024, result->geometry_bsp_bytes / 1024, tags.b.size / 1024);
+	}
+	bytes_free(&models_apart.b);
 	/* (the textures.dat record: after the tags, named by the header) */
 	if (dl.count)
 	{
@@ -30050,6 +30242,7 @@ for their entries) */
 		fields.dat_table_offset = dat_table_offset;
 		fields.dat_count = (unsigned long)dl.count;
 		fields.dat_table_bytes = (unsigned long)dl.count * H2_TEXTURE_SOURCE_ENTRY_SIZE + dl.params_bytes;
+		fields.geometry_table_offset = geometry_table_offset;
 		level_header_write(header, &fields);
 		if (!build_memory_whole(build, "the writers"))
 			goto done;
@@ -30129,6 +30322,8 @@ done:
 	}
 	bytes_free(&tags.b);
 	bytes_free(&bsp.b);
+	bytes_free(&models_apart.b);
+	bytes_free(&bsp_apart.b);
 	if (build->cache)
 		h2_cache_close(build->cache);
 	/* (closed: bsp_select below no longer has a map to select a BSP in) */
@@ -30976,9 +31171,11 @@ H2_ALIGN static void vita_make_result(char const *maps_directory, char const *na
 		fprintf(file, "campaign %d\n", h2_level_source_is_campaign(source) ? 1 : 0);
 		fprintf(file, "map_bytes %lu\n", copied);
 		if (result)
-			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n",
+			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n"
+				"geometry_models_kb %lu\ngeometry_bsp_kb %lu\n",
 				result->microseconds / 1e6, result->tag_count, result->tag_bytes / 1024, result->bsp_bytes / 1024,
-				result->bitmap_bytes / 1024, result->lightmap_bytes / 1024);
+				result->bitmap_bytes / 1024, result->lightmap_bytes / 1024, result->geometry_models_bytes / 1024,
+				result->geometry_bsp_bytes / 1024);
 		vita_make_keys(file, header_read ? header : NULL);
 		fclose(file);
 	}
@@ -31169,6 +31366,111 @@ H2_ALIGN static boolean direct_compiled_read(FILE *file, unsigned long offset, u
 	return TRUE;
 }
 
+/* (direct_compiled_take, the lock held) a compiled level's geometry apart from its tag cache, as its geometry table at
+table_offset names it: its models' read into a block of video memory now, a block as big as its biggest BSP's for each
+BSP's as it loads (h2_level_direct_read), their addresses naming those blocks; FALSE (why set) if the table is not
+one this build reads or there is no memory for them */
+H2_ALIGN static boolean direct_geometry_take(FILE *file, unsigned long table_offset, unsigned long length, char *why, long why_size)
+{
+	unsigned char head[H2_GEOMETRY_TABLE_HEAD], entry[H2_GEOMETRY_TABLE_ENTRY];
+	unsigned long models_offset, models_bytes, bsp_bytes;
+	long count, k;
+
+	if (table_offset + H2_GEOMETRY_TABLE_HEAD > length || !direct_compiled_read(file, table_offset, sizeof(head), head) ||
+		read32(head) != H2_GEOMETRY_TABLE_MAGIC || read32(head + 4) != H2_GEOMETRY_TABLE_VERSION ||
+		read32(head + 8) != H2_GEOMETRY_MODELS_LINK || read32(head + 20) != H2_GEOMETRY_BSP_LINK ||
+		(count = (long)read32(head + 28)) < 0 || count > CAMPAIGN_MAXIMUM_BSPS ||
+		table_offset + H2_GEOMETRY_TABLE_HEAD + H2_GEOMETRY_TABLE_ENTRY * (unsigned long)count > length)
+	{
+		snprintf(why, (size_t)why_size, "its geometry table is not one this build reads");
+		return FALSE;
+	}
+	models_offset = read32(head + 12);
+	models_bytes = read32(head + 16);
+	bsp_bytes = read32(head + 24);
+	if (models_bytes > H2_GEOMETRY_ROOM || bsp_bytes > H2_GEOMETRY_ROOM || models_offset + models_bytes > length)
+	{
+		snprintf(why, (size_t)why_size, "its geometry table names %lu KB of models' and %lu KB of BSP's, past its file", models_bytes / 1024,
+			bsp_bytes / 1024);
+		return FALSE;
+	}
+	for (k = 0; k < count; k++)
+	{
+		int c;
+
+		if (!direct_compiled_read(file, table_offset + H2_GEOMETRY_TABLE_HEAD + H2_GEOMETRY_TABLE_ENTRY * (unsigned long)k,
+			sizeof(entry), entry))
+		{
+			snprintf(why, (size_t)why_size, "its geometry table is cut short");
+			return FALSE;
+		}
+		for (c = 0; c < 4; c++)
+			direct.geometry_bsp_entries[k][c] = read32(entry + 4 * c);
+		if (direct.geometry_bsp_entries[k][3] > bsp_bytes || direct.geometry_bsp_entries[k][2] + direct.geometry_bsp_entries[k][3] > length)
+		{
+			snprintf(why, (size_t)why_size, "its geometry table's BSP %ld is past its file", k);
+			return FALSE;
+		}
+	}
+#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
+	direct.geometry_models = models_bytes ? halo_world_geometry_acquire(models_bytes) : NULL;
+	direct.geometry_bsp = bsp_bytes ? halo_world_geometry_acquire(bsp_bytes) : NULL;
+	direct.geometry_models_bytes = models_bytes;
+	direct.geometry_bsp_bytes = bsp_bytes;
+	direct.geometry_bsp_count = count;
+	direct.geometry_bsp_loaded = NONE;
+	if ((models_bytes && !direct.geometry_models) || (bsp_bytes && !direct.geometry_bsp))
+	{
+		snprintf(why, (size_t)why_size, "no video memory for its geometry apart from the tag cache (%lu KB of models', %lu KB of BSP's)",
+			models_bytes / 1024, bsp_bytes / 1024);
+		direct_geometry_release();
+		return FALSE;
+	}
+	if (models_bytes && !direct_compiled_read(file, models_offset, models_bytes, direct.geometry_models))
+	{
+		snprintf(why, (size_t)why_size, "its models' geometry cannot be read");
+		direct_geometry_release();
+		return FALSE;
+	}
+	if (models_bytes)
+		xbox_geometry_range_set(0, H2_GEOMETRY_MODELS_LINK, direct.geometry_models, models_bytes);
+	if (bsp_bytes)
+		xbox_geometry_range_set(1, H2_GEOMETRY_BSP_LINK, direct.geometry_bsp, bsp_bytes);
+	platform_log("h2 level: %s: its models' geometry (%lu KB) read apart from the tag cache; %ld BSPs' geometry read at their "
+		"switch (the biggest %lu KB)", direct.name, models_bytes / 1024, count, bsp_bytes / 1024);
+	return TRUE;
+#else
+	/* (a build whose Xbox addresses past the window name nothing: xbox_address.h) */
+	(void)models_offset;
+	snprintf(why, (size_t)why_size, "its geometry apart from the tag cache is the Vita's (this build reads it nowhere)");
+	return FALSE;
+#endif
+}
+
+/* (h2_level_direct_read, the lock held) a read that was a compiled level's structure BSP: its geometry read apart */
+H2_ALIGN static boolean direct_geometry_bsp_read(unsigned long offset, unsigned long size)
+{
+	long k;
+
+	for (k = 0; k < direct.geometry_bsp_count; k++)
+	{
+		unsigned long const *e = direct.geometry_bsp_entries[k];
+
+		if (e[0] != offset || e[1] != size || !e[1])
+			continue;
+		if (e[3] && !(direct.geometry_bsp && direct.pack && direct_compiled_read(direct.pack, e[2], e[3], direct.geometry_bsp)))
+		{
+			platform_log("h2 level: %s: structure bsp %ld's geometry (%lu KB) could not be read", direct.name, k, e[3] / 1024);
+			return FALSE;
+		}
+		direct.geometry_bsp_loaded = k;
+		platform_log("h2 level: %s: structure bsp %ld: %lu KB in the tag cache, its geometry %lu KB apart from it", direct.name, k,
+			e[1] / 1024, e[3] / 1024);
+		return TRUE;
+	}
+	return TRUE;
+}
+
 /* (h2_level_direct_make, a compiled level's) its tags read from its file into the tag cache, the file its virtual
 file; FALSE (why set) if it cannot be read or its tags have no room */
 H2_ALIGN static boolean direct_compiled_take(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
@@ -31231,6 +31533,14 @@ H2_ALIGN static boolean direct_compiled_take(char const *name, unsigned char *ta
 		direct_ranges_free();
 		pthread_mutex_unlock(&direct.lock);
 		snprintf(why, (size_t)why_size, "no memory for the compiled level's ranges");
+		return FALSE;
+	}
+	/* (a Vita mission's render geometry apart from the tag cache: geometry_apart_wanted) */
+	if (read32(file_header + H2_LEVEL_HEADER_GEOMETRY) &&
+		!direct_geometry_take(file, read32(file_header + H2_LEVEL_HEADER_GEOMETRY), length, why, why_size))
+	{
+		direct_ranges_free();
+		pthread_mutex_unlock(&direct.lock);
 		return FALSE;
 	}
 	memcpy(direct.header, file_header, CACHE_HEADER_SIZE);
@@ -32029,6 +32339,9 @@ boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buf
 			break;
 		}
 	}
+	/* (a compiled Vita mission's structure BSP: its geometry apart from the tag cache read with it) */
+	if (ok && direct.geometry_bsp_count)
+		ok = direct_geometry_bsp_read(offset, size);
 	pthread_mutex_unlock(&direct.lock);
 	/* (the bytes written marked so, after the copies - a texture cache
 	block refilled with another bitmap: the Vita has no page protection to
