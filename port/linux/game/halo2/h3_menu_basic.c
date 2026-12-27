@@ -1814,7 +1814,7 @@ second the front end is shown; ";" parts, the next each time it is shown again a
 machine's player is in the lobby - on the games' list, until a game is listed */
 static short test_press(void)
 {
-	char const *script = getenv("HALO_TEST_H3_MENU");
+	char const *script = getenv("HALO_TEST_H3_MENU"), *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
 	static long done, segment = -1, held_ms;
 	static unsigned long shown;
 	long due, k, step;
@@ -1835,7 +1835,7 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;

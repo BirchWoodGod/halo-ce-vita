@@ -5311,9 +5311,8 @@ static void local_profile_name(wchar_t *out, long size)
 
 static void screen_texts_draw(short which, struct h3m_screen const *screen, short focus)
 {
-	long k;
-
 	static unsigned long logged_screens;
+	long k;
 
 	if (HALO_ENV_TICK("HALO_H3_MENU_LOG") && which < 32 && !(logged_screens & (1UL << which)))
 	{
@@ -7028,7 +7027,7 @@ static boolean attract_update(unsigned long now, short screen)
 
 static short test_press(void)
 {
-	char const *script = getenv("HALO_TEST_H3_MENU");
+	char const *script = getenv("HALO_TEST_H3_MENU"), *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
 	static long done;
 	static unsigned long shown;
 	static long segment = -1;
@@ -7053,7 +7052,7 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
 	if (h3m.shown_at != held_shown)
 		held_shown = h3m.shown_at, held_ms = 0;
 	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000 - held_ms) / step;
