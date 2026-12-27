@@ -2991,7 +2991,8 @@ static int executable_path(char *path, size_t size);
 /* ---------- MAKE VITA MAPS (Maps): the Vita's level files made from the player's own maps
 
 The Halo 3 and Halo 2 multiplayer levels found in the maps folders (Halo 3's Xbox 360 set first, the one Warthog Vita
-plays), Halo 3's each ticked to make (Halo 2's are listed, made on the Vita until its make writes them here); MAKE VITA MAPS runs this program again as chupathingy --make-vita-maps FOLDER LEVEL... in the
+plays), each ticked to make, and Halo 2's missions (the Vita cannot make them itself), listed unticked; MAKE VITA MAPS
+runs this program again as chupathingy --make-vita-maps FOLDER LEVEL... in the
 background (h3_vita_maps.c, one level at a time) and shows each level's progress and, in plain words, why one
 failed. The folder it fills is laid out as the Vita's data folder: its contents go onto ux0:data/warthog-vita-dev/. */
 
@@ -3155,7 +3156,8 @@ static void vita_maps_scan(void)
 			if (length < 5 || length >= 68 || SDL_strcasecmp(name + length - 4, ".map"))
 				continue;
 			name[length - 4] = '\0';
-			if (!vita_map_multiplayer(name))
+			/* (Halo 2's missions too: the Vita has no room to make one, so a PC makes it or nothing does) */
+			if (!vita_map_multiplayer(name) && !(strstr(sets[set], "halo2") && isdigit((unsigned char)name[0])))
 				continue;
 			/* (the 360 set's first: the same level of the other set not listed again) */
 			for (index = 0; index < vita_maps.count; index++)
@@ -3174,8 +3176,8 @@ static void vita_maps_scan(void)
 				sizeof(vita_maps.levels[index].shown));
 			vita_maps.levels[index].bytes = (unsigned long long)information.size_low |
 				((unsigned long long)information.size_high << 32);
-			/* (Halo 2's: listed, not made here yet) */
-			vita_maps.levels[index].ticked = !strcmp(vita_maps.levels[index].title, "halo3");
+			/* (a mission unticked: a big level, minutes to make) */
+			vita_maps.levels[index].ticked = vita_map_multiplayer(name);
 		}
 		if (directory)
 			posix_directory_close(directory);
@@ -3218,10 +3220,12 @@ static int vita_maps_start_set(void)
 	}
 	arguments[count] = NULL;
 	environment = SDL_CreateEnvironment(true);
-	/* (the set the copy reads: the Xbox 360 one's own folder, or Halo 3's MCC folder) */
+	/* (the set the copy reads: the Xbox 360 one's own folder, or Halo 3's MCC folder; Halo 2's Xbox or MCC folder) */
 	if (environment)
 		SDL_SetEnvironmentVariable(environment, "HALO_PACK_MENUS", !strcmp(vita_maps.set, HALO3_FILES_FOLDER_XBOX360) ?
-			"halo3_xbox360" : "halo3", true);
+			"halo3_xbox360" : !strcmp(vita_maps.set, HALO2_FILES_FOLDER_XBOX) ? "halo2_xbox" :
+			!strcmp(vita_maps.set, HALO2_FILES_FOLDER_MCC) ? "halo2_mcc" : !strcmp(vita_maps.set, HALO2_FILES_FOLDER) ? "halo2" :
+			"halo3", true);
 	properties = SDL_CreateProperties();
 	SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)arguments);
 	if (environment)
@@ -3400,7 +3404,8 @@ static void vita_maps_rows(void)
 	row->value_color = making ? COLOR_GREEN : COLOR_WHITE;
 	snprintf(row->help, sizeof(row->help), "%s", making ? "Making the levels, one at a time. Press to stop." :
 		vita_maps.count ? "Makes the ticked levels from your own maps, as the Vita would make them. Takes a minute or so each." :
-		"No Halo 3 multiplayer maps found. Add your Halo 3 maps first (" HALO3_FILES_FOLDER "_xbox360 or " HALO3_FILES_FOLDER ").");
+		"No Halo 2 or Halo 3 maps found. Add your maps first (" HALO3_FILES_FOLDER "_xbox360, " HALO3_FILES_FOLDER ", "
+		HALO2_FILES_FOLDER_XBOX " or " HALO2_FILES_FOLDER_MCC ").");
 	row->disabled = !vita_maps.count && !making;
 	row = row_add(_action_vita_maps_folder, "VITA MAPS FOLDER");
 	shown_path(vita_maps.folder, shown, sizeof(shown));
@@ -3450,13 +3455,6 @@ static void vita_maps_rows(void)
 			row->value_color = COLOR_AMBER;
 			break;
 		default:
-			if (strcmp(vita_maps.levels[index].title, "halo3"))
-			{
-				snprintf(row->value, sizeof(row->value), "Later");
-				row->value_color = COLOR_GREY;
-				row->dim = 1;
-				break;
-			}
 			snprintf(row->value, sizeof(row->value), "%s %.0f MB", vita_maps.levels[index].ticked ? "[x]" : "[ ]",
 				(double)vita_maps.levels[index].bytes / (1024.0 * 1024.0));
 			row->value_color = vita_maps.levels[index].ticked ? COLOR_WHITE : COLOR_GREY;
@@ -3464,9 +3462,10 @@ static void vita_maps_rows(void)
 		}
 		if (vita_maps.levels[index].message[0])
 			snprintf(row->help, sizeof(row->help), "%s", vita_maps.levels[index].message);
-		else if (strcmp(vita_maps.levels[index].title, "halo3"))
-			snprintf(row->help, sizeof(row->help), "%s.map in %s. Halo 2's levels are made on the Vita for now; making them here "
-				"comes later.", vita_maps.levels[index].name, vita_maps.levels[index].set);
+		else if (strcmp(vita_maps.levels[index].title, "halo3") && !vita_map_multiplayer(vita_maps.levels[index].name))
+			snprintf(row->help, sizeof(row->help), "%s.map in %s: a mission. The Vita can't make a mission itself; made here, "
+				"it plays from the copied folder. Press to %s it.", vita_maps.levels[index].name, vita_maps.levels[index].set,
+				vita_maps.levels[index].ticked ? "untick" : "tick");
 		else
 			snprintf(row->help, sizeof(row->help), "%s.map in %s. Press to %s it.", vita_maps.levels[index].name,
 				vita_maps.levels[index].set, vita_maps.levels[index].ticked ? "untick" : "tick");
@@ -6398,8 +6397,7 @@ static void act(const struct row *row)
 		choose(_action_vita_maps_folder);
 		break;
 	case _action_vita_map_toggle:
-		if (!vita_maps.process && row->argument >= 0 && row->argument < vita_maps.count &&
-			!strcmp(vita_maps.levels[row->argument].title, "halo3"))
+		if (!vita_maps.process && row->argument >= 0 && row->argument < vita_maps.count)
 		{
 			vita_maps.levels[row->argument].ticked = !vita_maps.levels[row->argument].ticked;
 			if (vita_maps.levels[row->argument].state != _vita_map_making)

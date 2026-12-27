@@ -262,6 +262,9 @@ with HALO_H3_VITA_MAKE=1 (a PC making the Vita's level files from the
 player's maps: the Vita's texture tier, its caps, the passes and parts it
 does without - h3_level.c's list, "the Vita's make on a PC") */
 boolean h3_level_vita_make(void);
+/* the check a compiled level's manifest gives of its source map (its size and a sum of parts of it: the first 64 KB,
+4 KB at each megabyte, the last 4 KB); FALSE if the map cannot be read */
+boolean h3_level_vita_map_check(char const *path, unsigned long *size, unsigned long *check);
 unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size);
 boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
 void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels);
