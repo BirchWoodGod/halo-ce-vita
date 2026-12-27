@@ -9855,6 +9855,93 @@ H3_ALIGN static void object_light_gather(struct build *build)
 }
 #endif
 
+/* ---------- private code: the instances' light kept for play
+
+A level made for the Vita (h3_level_vita_make) keeps each instance placed as an object - its place, then its per-vertex
+lighting's mean as the make found it (18 floats: build->instance_probes) - and the exposure it was baked at, for the
+Vita's object light (h3_object_light.c lights the instance by it as the desktop does). The bind carries them to a load
+with no make (level_bind). A desktop make keeps none here: object_light_gather gives its objects' light.
+HALO_H3_VITA_INSTANCE_LIGHT=0: none kept (the Vita lights them by the lightmap under them, as before) */
+static float *instance_light;           /* (18 floats an instance) */
+static long instance_light_count;
+static float instance_light_exposure;
+
+H3_ALIGN static boolean instance_light_vita_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_VITA_INSTANCE_LIGHT");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on != 0;
+}
+
+/* a choice of how an instance's mean is found: the desktop's setting (h3_obj8_on: its materials' switch and the choice's
+own), a Vita make's on unless the choice's own switch is 0 - the desktop's default - the same on the PC and the Vita */
+H3_ALIGN static int instance_light_choice(char const *name)
+{
+	char const *setting;
+
+	if (!h3_level_vita_make())
+		return h3_obj8_on(name);
+	setting = getenv(name);
+	return !(setting && *setting && !atoi(setting));
+}
+
+H3_ALIGN static void instance_light_forget(void)
+{
+	free(instance_light);
+	instance_light = NULL;
+	instance_light_count = 0;
+	instance_light_exposure = 0.0f;
+}
+
+/* (a level's make, its lighting's end) the instances' means kept */
+H3_ALIGN static void instance_light_keep(struct build *build)
+{
+	instance_light_forget();
+	if (!h3_level_vita_make() || !instance_light_vita_on() || build->instance_probe_count <= 0 || !build->instance_probes)
+		return;
+	instance_light = malloc((size_t)build->instance_probe_count * 18 * sizeof(float));
+	if (!instance_light)
+	{
+		platform_log("h3 level: the instances' per-vertex lighting not kept: out of memory");
+		return;
+	}
+	memcpy(instance_light, build->instance_probes, (size_t)build->instance_probe_count * 18 * sizeof(float));
+	instance_light_count = build->instance_probe_count;
+	instance_light_exposure = build->exposure;
+	platform_log("h3 level: %ld instances placed as objects keep their per-vertex lighting's mean (%lu bytes, exposure %.2f)",
+		instance_light_count, (unsigned long)instance_light_count * 18 * (unsigned long)sizeof(float), instance_light_exposure);
+}
+
+boolean h3_level_instance_light_at(float const position[3], float sh[4][3], float intensity[3], float *exposure)
+{
+	long i;
+	int c, k;
+
+	for (i = 0; i < instance_light_count; i++)
+	{
+		float const *o = instance_light + 18 * i;
+		float dx = o[0] - position[0], dy = o[1] - position[1], dz = o[2] - position[2];
+
+		if (dx * dx + dy * dy + dz * dz >= 0.05f * 0.05f)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			intensity[k] = o[3 + k];
+			for (c = 0; c < 4; c++)
+				sh[c][k] = o[6 + 3 * c + k];
+		}
+		*exposure = instance_light_exposure > 0.0f ? instance_light_exposure : 1.0f;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* ---------- private code: render geometry */
 
 H3_ALIGN static struct material *material_for(struct build *build, short shader, short atlas, long vertices, long triangles)
@@ -15678,7 +15765,8 @@ h3_level_vita_make() (HALO_H3_VITA_MAKE=1) - the textures' largest side 256
 material passes' store (the Vita has none); no frame pass (h3_frame.c: the
 level made for a device without it - its atmosphere the level's fog and the
 sky's maps); the Halo 2 converters' Vita caps (h2_caps.c); no desktop water
-pass, no objects' light probes, no atmosphere fog of the desktop, no sky
+pass, no objects' light probes but the instances' per-vertex means
+(instance_light_keep), no atmosphere fog of the desktop, no sky
 ARGB, no baked repeats, no ODST layouts, no characters' AI (Forge's kinds
 and the Map Variant weapons made as on a PC, for a network game's same
 tags); the native bitmaps' budget 0. Not changed: the Vita's
@@ -19866,6 +19954,7 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			struct vertex_buffer *v = &build->bsp_geometry.vertex_buffers[c->index];
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long n, count = (long)(r->size / 20);
+			boolean vita_make = h3_level_vita_make();
 
 			/* (an Xbox 360 map's are in this order already - four bytes a
 			word, the exponent last, not a big-endian word -, but their
@@ -19933,7 +20022,10 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 				for (w = 0; v->sh && w < 5; w++)
 				{
 					unsigned char const *word = r->out + 20 * n + 4 * w;
-					float scale = exp2f((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f);
+					/* (a Vita make keeps these, the instances' means (instance_light_keep): worked in doubles and
+					rounded once, as the C libraries' exp2f differ in their last bit between the PC and the Vita) */
+					float scale = vita_make ? (float)exp2((double)((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f)) :
+						exp2f((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f);
 
 					v->sh[15 * n + 3 * w] = (word[0] / 255.0f * 2.0f - 1.0f) * scale;
 					v->sh[15 * n + 3 * w + 1] = (word[1] / 255.0f * 2.0f - 1.0f) * scale;
@@ -26614,14 +26706,14 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		instance->placed = TRUE;
 		if (modelled[definition])
 		{
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			long probes_before = build->instance_probe_count;
 
 			/* (the object's light, h3_object_light.c: Halo 3 lights the
 			instance by its own per-vertex lighting - the mean of its
 			vertices' intensity and coefficients kept, the light field they
-			average to) */
-			if (!h3_level_vita_make() && index < lbsp_instance_count && s->vertex_count)
+			average to. A Vita make keeps it too, for the Vita's object light:
+			instance_light_keep) */
+			if ((!h3_level_vita_make() || instance_light_vita_on()) && index < lbsp_instance_count && s->vertex_count)
 			{
 				unsigned char const *l = h3_cache_at(cache, lbsp_instances + 8 * index, 8);
 				short block = l ? read16(l + 2) : NONE;
@@ -26650,8 +26742,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						storm, 30 views) it scored 0.615 st against the lit-half mean's 0.565 - one probe for a tree's crown and
 						trunk takes the crown's many lit vertices (con-s90 -0.12 -> +0.77, sie-p0-y140 +0.34 -> +0.75).
 						HALO_H3_INSTANCE_FIT=1: on) */
-						if (h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") && atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 &&
-							s->vertex_count >= 4)
+						if (!h3_level_vita_make() && h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") &&
+							atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 && s->vertex_count >= 4)
 						{
 							float *normals = malloc((size_t)s->vertex_count * 3 * sizeof(float));
 							float *lights = malloc((size_t)s->vertex_count * 3 * sizeof(float));
@@ -26693,7 +26785,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						an object's light) - used now only where the least-squares fit above is off or fails; do not build on it */
 						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
 						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
-						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
+						if (instance_light_choice("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
 							build->definition_radius[definition] * (instance->matrix[12] > 0.0f ? instance->matrix[12] : 1.0f) <
 							env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
 						{
@@ -26775,7 +26867,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			near black (in Halo 3 an object is lit by its own light, Halo 3's own data). Its light is
 			the lightprobe texels at its own coordinates, averaged over its vertices - order 2 with the dominant
 			light, as the per-vertex mean above. HALO_H3_INSTANCE_OWN_PROBE=0: as before */
-			if (build->instance_probe_count == probes_before && s->vertex_count && h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
+			if (build->instance_probe_count == probes_before && s->vertex_count && (!h3_level_vita_make() || instance_light_vita_on()) &&
+				instance_light_choice("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
 			{
 				short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
 				long list_count = 0;
@@ -26824,7 +26917,6 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					}
 				}
 			}
-#endif
 			continue;
 		}
 		if (!s->vertex_count)
@@ -31656,6 +31748,9 @@ part_things_done:
 	/* (a part's: its window of the virtual file, past the level's) */
 	if (part_only)
 		stream->base = parts.window_first + parts.window_size * (unsigned long)parts_window_of(make_part.bsp);
+	/* (the last level's instances' light let go: this one's comes from its bind or its make) */
+	if (!part_only)
+		instance_light_forget();
 	/* (a test: the level taken whole from its tag image, nothing more made) */
 	if (!part_only && !parts_mode && !build->menu_level && level_image_whole_take(tags_base, room, header, result))
 	{
@@ -31737,6 +31832,8 @@ part_things_done:
 	if (!part_only && !h3_level_vita_make())
 		object_light_gather(build);
 #endif
+	if (!part_only)
+		instance_light_keep(build);
 	/* (h3vita: the lightprobe's slices as read - 10 MB, held from the read - were the gather's and the bake's; the
 	water's light, their one use after, taken here: let go, not at the make's end, under the sandbox and the writes.
 	HALO_H3_LIGHTPROBE_EARLY=0: held, as before) */
@@ -34210,6 +34307,12 @@ static struct made_bind_field const level_bind_names_fields[] = {
 };
 static struct made_bind_layout const level_bind_names = MADE_BIND_LAYOUT(level_bind_names_type, level_bind_names_fields);
 
+typedef struct { float *pointer; } level_bind_floats_type;
+static struct made_bind_field const level_bind_floats_fields[] = {
+	MADE_BIND_FIELD(level_bind_floats_type, pointer, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const level_bind_floats = MADE_BIND_LAYOUT(level_bind_floats_type, level_bind_floats_fields);
+
 /* every unit's tables, in one order (the writer's is the reader's) */
 H3_ALIGN static void level_bind(struct made_bind *bind)
 {
@@ -34258,6 +34361,21 @@ H3_ALIGN static void level_bind(struct made_bind *bind)
 		if (count && names)
 			made_bind_heap_bytes(bind, "reference_names.names", (void **)&names->pointer, reference_names || !writing ?
 				(unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long) : 0, (unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long),
+				level_bind_alloc, level_bind_release);
+	}
+	/* (the instances' light, instance_light_keep) */
+	{
+		long *count;
+		level_bind_floats_type *probes;
+
+		if (!writing)
+			instance_light_forget();
+		count = MADE_BIND_PLAIN(bind, instance_light_count);
+		MADE_BIND_PLAIN(bind, instance_light_exposure);
+		probes = made_bind_table(bind, "instance_light", &instance_light, &level_bind_floats, 1);
+		if (count && probes)
+			made_bind_heap_bytes(bind, "instance_light.probes", (void **)&probes->pointer, instance_light || !writing ?
+				(unsigned long)*count * 18 * (unsigned long)sizeof(float) : 0, (unsigned long)*count * 18 * (unsigned long)sizeof(float),
 				level_bind_alloc, level_bind_release);
 	}
 	MADE_BIND_PLAIN(bind, h3_water_light);
