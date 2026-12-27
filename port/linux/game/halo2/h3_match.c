@@ -147,10 +147,10 @@ static short state_now(void)
 	}
 	if (access == _guide_match_busy)
 	{
-		h3_match.asked = FALSE;
 		char map[48], game_type[48];
 		boolean joined;
 
+		h3_match.asked = FALSE;
 		return guide_match_found(map, sizeof(map), game_type, sizeof(game_type), &joined) ? _h3_match_found : _h3_match_searching;
 	}
 	if (access == _guide_match_leader_searches)
