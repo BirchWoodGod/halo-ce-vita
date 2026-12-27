@@ -4776,6 +4776,80 @@ void *vgxm_movie_memory(unsigned long bytes, int cdram_first, const char **kind)
 	return NULL;
 }
 
+/* ---------- render geometry apart from the tag cache (the game's Halo 2 mode,
+port/linux/game/halo2/h2_level.c): a made level's models' and structure
+BSP's vertices and strips, which nothing in its tags but their pointers
+names, read into blocks of their own the GPU reads where they are (the
+renderer's static memory, d3d8_gxm.c memory_is_static) - user RAM, uncached
+as the rings, first: CDRAM is the textures'; CDRAM when user RAM has no
+room. Two at most (the level's models, its BSP's) */
+enum { GEOMETRY_BLOCKS = 4 };
+static struct block geometry_blocks[GEOMETRY_BLOCKS];
+static int geometry_cdram[GEOMETRY_BLOCKS];
+
+unsigned char *halo_world_geometry_acquire(unsigned long bytes)
+{
+	int slot, attempt;
+
+	if (!bytes)
+		return NULL;
+	for (slot = 0; slot < GEOMETRY_BLOCKS && geometry_blocks[slot].base; slot++)
+		;
+	if (slot == GEOMETRY_BLOCKS)
+		return NULL;
+	for (attempt = 0; attempt < 2; attempt++)
+	{
+		int cdram = attempt == 1;
+
+		if (block_allocate(&geometry_blocks[slot], cdram ? SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW :
+			SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, (unsigned int)bytes, 1, "level geometry"))
+		{
+			geometry_cdram[slot] = cdram;
+			if (cdram)
+				memory_bytes[_memory_other] += geometry_blocks[slot].size;
+			log_line("gxm: %lu KB of a level's geometry apart from its tag cache, in %s at %p", bytes / 1024,
+				cdram ? "CDRAM" : "user RAM (uncached)", geometry_blocks[slot].base);
+			return geometry_blocks[slot].base;
+		}
+		memset(&geometry_blocks[slot], 0, sizeof(geometry_blocks[slot]));
+	}
+	return NULL;
+}
+
+/* (the GPU done with it first: the frames already handed over) */
+void halo_world_geometry_release(void *address)
+{
+	int slot;
+
+	if (!address)
+		return;
+	for (slot = 0; slot < GEOMETRY_BLOCKS && geometry_blocks[slot].base != address; slot++)
+		;
+	if (slot == GEOMETRY_BLOCKS)
+		return;
+	vgxm_wait_gpu_idle();
+	if (geometry_cdram[slot])
+		memory_bytes[_memory_other] -= geometry_blocks[slot].size;
+	memory_os_free(&geometry_blocks[slot]);
+	memset(&geometry_blocks[slot], 0, sizeof(geometry_blocks[slot]));
+	geometry_cdram[slot] = 0;
+}
+
+int halo_world_geometry_holds(const void *address, unsigned long size)
+{
+	uintptr_t at = (uintptr_t)address;
+	int slot;
+
+	for (slot = 0; slot < GEOMETRY_BLOCKS; slot++)
+	{
+		uintptr_t base = (uintptr_t)geometry_blocks[slot].base;
+
+		if (base && at >= base && at + size <= base + geometry_blocks[slot].size)
+			return 1;
+	}
+	return 0;
+}
+
 void vgxm_movie_present(const void *pixels, unsigned long width, unsigned long height, unsigned long pitch,
 	const float rect[4])
 {
