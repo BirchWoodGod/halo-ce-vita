@@ -87,7 +87,9 @@ HALO_H2_SOUND=0 leaves the stand-ins; HALO_H2_SOUND_DUMP=1 logs every sound
 tag of the level (name, class, permutations, rate) and each row's outcome;
 HALO_H2_SOUND_DUMP=3 also each sound as it starts and each loop twice a
 second (its pitch range, the rate it plays at, gain, distances, placed or
-not, and how far from the camera).
+not, and how far from the camera). HALO_SOUND_SOURCE_LOG=1 logs, on a Halo 2
+or Halo 3 level, whether each sound that plays is the title's own or a Halo 1
+stand-in's (h2_sound_source_log).
 */
 
 /* ---------- headers */
@@ -7214,6 +7216,41 @@ boolean h2_sound_cache_load(
 			(double)took / 1000.0, (unsigned long)job.bytes);
 	}
 	return TRUE;
+}
+
+/* (HALO_SOUND_SOURCE_LOG=1: on a Halo 2 or Halo 3 level, where each sound
+that starts on a channel comes from - the title's own maps, or the Halo 1
+kit's stand-in, whose own Halo 1 samples then play: each tag the first time
+it plays and every 50th time after, with its count; a silenced one, gain 0,
+is not counted: sound_manager.c) */
+void h2_sound_source_log(
+	long definition_index,
+	struct sound_permutation const *permutation,
+	real gain)
+{
+	static int on = -1;
+	static unsigned short counts[0x10000];
+	boolean halo2_mode_active(void);
+	boolean halo3_mode_active(void);
+	struct sound_definition const *d;
+	unsigned short *count;
+	char const *source;
+
+	if (on < 0)
+		on = getenv("HALO_SOUND_SOURCE_LOG") && atoi(getenv("HALO_SOUND_SOURCE_LOG")) != 0;
+	if (!on || definition_index == NONE || !permutation || gain <= 0.f || !halo2_mode_active())
+		return;
+	d = sound_definition_get(definition_index);
+	if (h2_sound_permutation_is_h2(permutation))
+		source = halo3_mode_active() ? "halo 3" : "halo 2";
+	else
+		source = "HALO 1";
+	count = &counts[definition_index & 0xffff];
+	if (*count < 0xffff)
+		(*count)++;
+	if (*count == 1 || *count % 50 == 0)
+		platform_log("sound source: %s: %s (class %d, played %u)", source, tag_get_name(definition_index), d ? (int)d->sound_class : -1,
+			(unsigned)*count);
 }
 
 /* (HALO_H2_SOUND_DUMP=3: each sound as its channel starts - its pitch
