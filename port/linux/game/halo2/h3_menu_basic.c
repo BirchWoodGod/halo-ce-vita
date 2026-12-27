@@ -354,6 +354,8 @@ static struct
 	/* a refused join's reason, shown over the screen until A or B reads it */
 	boolean dialog_on;
 	char dialog[400];
+	/* (the dialog's title: NULL for a refused join's, JOIN_FAILED_TITLE) */
+	char const *dialog_title;
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -910,6 +912,16 @@ static boolean option_change(short row, short delta)
 #define BASIC_NO_NETWORK_ONLINE "Hosting an online game needs a network connection."
 #define BASIC_NO_NETWORK_LOCAL "No network: a local game, for this machine's players and bots."
 #define BASIC_NETWORK_LOST "The network connection was lost."
+#define BASIC_NO_NETWORK_TITLE "No network"
+
+/* this front end's own dialog (not a refused join's): over the screen until A or B reads it */
+static void dialog_show(char const *title, char const *text)
+{
+	snprintf(basic.dialog, sizeof(basic.dialog), "%s", text);
+	basic.dialog_title = title;
+	basic.dialog_on = TRUE;
+	platform_log("h3 menu: basic: dialog (%s): %s", title, text);
+}
 
 static void note(char const *text)
 {
@@ -1421,8 +1433,7 @@ static void basic_accept(void)
 			network = h3_net_network_available();
 			if (focus == _basic_main_host_online && !network)
 			{
-				note_stay(BASIC_NO_NETWORK_ONLINE);
-				h3_net_refused_say(BASIC_NO_NETWORK_ONLINE);
+				dialog_show(BASIC_NO_NETWORK_TITLE, BASIC_NO_NETWORK_ONLINE);
 				platform_log("h3 menu: basic: HOST ONLINE GAME: no network");
 				break;
 			}
@@ -1437,7 +1448,7 @@ static void basic_accept(void)
 				game.variant, game.map, network ? "" : " (no network: a local game)");
 			screen_open(_basic_screen_lobby);
 			if (!network)
-				note(BASIC_NO_NETWORK_LOCAL);
+				note_stay(BASIC_NO_NETWORK_LOCAL);
 		}
 		else if (focus == _basic_main_direct)
 		{
@@ -2327,6 +2338,7 @@ void h3_menu_basic_update(void)
 	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
 	{
 		basic.dialog_on = TRUE;
+		basic.dialog_title = NULL;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
 	if (basic.declined)
@@ -2417,7 +2429,7 @@ void h3_menu_basic_update(void)
 
 			note_stay(line);
 			if (line == BASIC_NETWORK_LOST)
-				h3_net_refused_say(line);
+				dialog_show(BASIC_NO_NETWORK_TITLE, line);
 			screen_open(_basic_screen_main);
 		}
 	}
@@ -2873,7 +2885,7 @@ int h3_menu_basic_draw(void const *bounds)
 		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
 		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
 		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
-		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, JOIN_FAILED_TITLE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.dialog_title ? basic.dialog_title : JOIN_FAILED_TITLE);
 		/* (each of the reason's lines, wrapped; an empty line between its parts) */
 		while (*at && lines < 7)
 		{
