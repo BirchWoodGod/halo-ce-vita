@@ -4109,6 +4109,7 @@ static void play_sound_tag(
 void ui_play_audio_feedback_sound(
 	short audio_feedback)
 {
+	HALO2({ extern boolean h2_menu_feedback_sound(short); /* port: Halo 2 mode's own interface sounds for this engine's screens (h2_menu.c) */ if (h2_menu_feedback_sound(audio_feedback)) return; })
 	switch (audio_feedback)
 	{
 	case _ui_audio_feedback_cursor:
