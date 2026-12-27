@@ -71,6 +71,36 @@ void h3_sound1_projectile_hit(
 	struct collision_result const *collision,
 	short response);
 
+/* (vehicles.c, HALO2 hook; h2_vehicle_physics.c) a vehicle's hull hitting
+something (its speed change in an update, world units an update), and one
+of its points touching this update - a wheel's speed over the ground and
+sideways slip past its threshold, or the hull's sliding (world units a
+second) -: Halo 3's collision, rolling and grinding sounds from the
+vehicle's material effects; (particles.c, HALO2 hook) a particle hitting
+the structure: its Halo 3 particle's collision attachments, the first time */
+union real_vector3d;
+void h3_sound1_vehicle_crash(
+	long vehicle_index,
+	union real_point3d const *point,
+	union real_vector3d const *normal,
+	float speed);
+void h3_sound1_vehicle_contact(
+	long vehicle_index,
+	union real_point3d const *point,
+	long object_index,
+	short material_index,
+	short material_type,
+	float speed,
+	float slip,
+	boolean wheel);
+void h3_sound1_particle_collision(
+	long definition_index,
+	long particle_index,
+	union real_point3d const *point,
+	union real_vector3d const *normal,
+	union real_vector3d const *velocity,
+	short material_type);
+
 /* (weapons.c, HALO2 hook) a weapon's round: kind 0 fired, 1 misfired, 2 empty */
 void h3_sound1_weapon_round(
 	long weapon_index,

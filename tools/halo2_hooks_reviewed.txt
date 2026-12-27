@@ -136,6 +136,7 @@ source/effects/effects.c f47086e572bf13c4
 source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
 source/effects/particles.c 50baaa7a62c16a73
+source/effects/particles.c 83eb45dd44b3c355
 source/effects/particles.c 8d03253579835363
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
@@ -921,6 +922,7 @@ source/units/vehicles.c 22407bf01d2a49ca
 source/units/vehicles.c 39ab7b5f1280ddb6
 source/units/vehicles.c 5b9a53a86ea3dd39
 source/units/vehicles.c 69d5aca9cc668bf5
+source/units/vehicles.c 6ee0b3ec051fe777
 source/units/vehicles.c 8bab88b5e6224301
 source/units/vehicles.c a20e9ad329647eb4
 source/units/vehicles.c cc114c16335afda1

@@ -794,6 +794,10 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 					step->sliding++;
 				else
 					step->gripping++;
+				/* (its rolling or grinding sound: its speed over the ground, its sideways slip past its threshold) */
+				if (h3_level_direct_loaded())
+					h3_sound1_vehicle_contact(vehicle_index, &ground.point, ground.object_index, ground.material_index, ground.material_type,
+						h2vp_length(&planar), MAX((real)fabs(across) - f->moving_velocity_difference, 0.0f), TRUE);
 				if (vp1_log_level() >= 2 && (game_time_get() % 5) == 0)
 				{
 					platform_log("vehphys1 wheel %lx t%ld %ld: c %.3f N %.2f along %.2f across %.2f F %.2f %.2f lim %.2f %s", (unsigned long)vehicle_index,

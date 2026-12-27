@@ -1839,6 +1839,7 @@ static void create_crashing_effects(
 						object_cause_damage(&damage_data, vehicle_index, NONE, NONE, NONE, NULL);
 					}
 
+					HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_vehicle_crash(long, real_point3d const *, real_vector3d const *, real); /* port: a Halo 3 vehicle's collision plays its own material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_vehicle_crash(vehicle_index, &mass_points[mass_point_index].position, &mass_points[mass_point_index].ground_plane.n, speed); })
 					if (definition->crash_sound.index!=NONE)
 					{
 						sound_scale = PIN(scale, 0.0f, 1.0f);
