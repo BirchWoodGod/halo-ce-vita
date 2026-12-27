@@ -3434,6 +3434,25 @@ H2_ALIGN static void h2lp_done(boolean step, char const *name)
 		break;
 	}
 	pthread_mutex_unlock(&h2lp.lock);
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	/* (a PC's copy making the Vita's level file, h3_vita_maps.c: the make's place for Setup's bar) */
+	if (!step && getenv("HALO_H3_VITA_MAKE_RESULT"))
+	{
+		double through = 0.0, total = 0.0;
+
+		for (j = 0; j < H2LP_MAKE_COUNT; j++)
+		{
+			total += h2lp_make[j].ms;
+			if (!strncmp(name, h2lp_make[j].name, strlen(h2lp_make[j].name)))
+				through = total;
+		}
+		if (through > 0.0)
+		{
+			printf("vita make progress: %d\n", (int)(100.0 * through / total));
+			fflush(stdout);
+		}
+	}
+#endif
 }
 
 /* (game.c, each frame of the screen while a Halo 2 level loads) the
@@ -5634,8 +5653,8 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 				for (a2 = 0; a2 < 256; a2++)
 				{
 					float angle = 6.2831853f * (float)a2 / 256.0f;
-					unsigned long px = (unsigned long)((0.5f + ring * cosf(angle)) * (w - 1));
-					unsigned long py = (unsigned long)((0.5f + ring * sinf(angle)) * (h - 1));
+					unsigned long px = (unsigned long)((0.5f + ring * (float)cos(angle)) * (w - 1));
+					unsigned long py = (unsigned long)((0.5f + ring * (float)sin(angle)) * (h - 1));
 					unsigned char const *texel = dome + 4 * (py * w + px);
 
 					sum[0] += texel[2];
@@ -5686,7 +5705,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 					for (k = 0; k < 3; k++)
 						d[k] /= length;
-					zenith = acosf(d[2] < -1.0f ? -1.0f : d[2] > 1.0f ? 1.0f : d[2]);
+					zenith = (float)acos(d[2] < -1.0f ? -1.0 : d[2] > 1.0f ? 1.0 : (double)d[2]);
 					/* (low reflections - most of what the sea shows - from the
 					dome's cloud band, not its hazy rim: the horizon at 0.4 of
 					the dome's radius, the zenith its middle; below the horizon
@@ -5696,7 +5715,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 
 						if (elevation < 0.0f)
 							elevation = 0.0f;
-						r = 0.4f * powf(1.0f - elevation / 1.5707963f, 0.7f);
+						r = 0.4f * (float)pow(1.0f - elevation / 1.5707963f, 0.7f);
 					}
 					if (reflection_map && d[2] > 0.05f)
 					{
@@ -5852,7 +5871,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					for (ax = 0; ax < AZ; ax++)
 					{
 						float angle = 6.2831853f * ((ax + 0.5f) / AZ - 0.5f);
-						float u = 0.5f + cosf(angle) * r, v = 0.5f + sinf(angle) * r;
+						float u = 0.5f + (float)cos(angle) * r, v = 0.5f + (float)sin(angle) * r;
 						unsigned char *out = sky + 4 * (ey * AZ + ax);
 						int k;
 
@@ -5868,7 +5887,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 							{
 								float el = elevation + 0.0087266f * (float)tries;
 
-								d[0] = cosf(angle) * cosf(el), d[1] = sinf(angle) * cosf(el), d[2] = sinf(el);
+								d[0] = (float)cos(angle) * (float)cos(el), d[1] = (float)sin(angle) * (float)cos(el), d[2] = (float)sin(el);
 								found = sky_dome_mesh_hit(&mesh, d, uv);
 							}
 							if (found)
@@ -5895,7 +5914,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 						{
 							float d[3], uv[2];
 
-							d[0] = cosf(angle) * cosf(elevation), d[1] = sinf(angle) * cosf(elevation), d[2] = sinf(elevation);
+							d[0] = (float)cos(angle) * (float)cos(elevation), d[1] = (float)sin(angle) * (float)cos(elevation), d[2] = (float)sin(elevation);
 							if (sky_dome_mesh_hit(&clouds_mesh, d, uv))
 							{
 								float cu = uv[0] * cloud_scale[0], cv = uv[1] * cloud_scale[1];
@@ -10595,7 +10614,7 @@ H2_ALIGN static void lightmap_texel_write(struct build *build, float *texel, uns
 	for (k = 0; k < 3; k++)
 	{
 		if (build->lightmap_gamma != 1.0f)
-			texel[k] = powf(texel[k], build->lightmap_gamma);
+			texel[k] = (float)pow(texel[k], build->lightmap_gamma);
 	}
 	grey = 0.299f * texel[0] + 0.587f * texel[1] + 0.114f * texel[2];
 	for (k = 0; k < 3; k++)
@@ -11272,7 +11291,7 @@ H2_ALIGN static struct page_tile *page_tile_take(struct build *build, long page,
 
 			texel += (float)i / 255.0f;
 			texel /= (float)(1 << 0);
-			build->page_gamma_table[i] = build->lightmap_gamma != 1.0f ? powf(texel, build->lightmap_gamma) : texel;
+			build->page_gamma_table[i] = build->lightmap_gamma != 1.0f ? (float)pow(texel, build->lightmap_gamma) : texel;
 		}
 		build->page_gamma_table_made = TRUE;
 	}
@@ -13329,17 +13348,20 @@ H2_ALIGN static void angles_from_vectors(float const forward[3], float const lef
 	/* (an arctangent, not an arcsine: a slab stood on end, pitch 90 degrees -
 	Zanzibar's wall tops -, in floats comes out of an arcsine 0.02 degrees
 	short, its yaw and roll then the noise of two near-zero numbers) */
+	/* (each in doubles and rounded to a float once: the C libraries' atan2f
+	differ by a unit in the last place - a PC's against the Vita's -, so a
+	level file a PC makes for the Vita had other bytes than the Vita's own) */
 	float cosine_pitch = sqrtf(forward[0] * forward[0] + left[0] * left[0]);
 
-	angles[1] = atan2f(-up[0], cosine_pitch);
+	angles[1] = (float)atan2(-(double)up[0], (double)cosine_pitch);
 	if (cosine_pitch > 0.001f)
 	{
-		angles[0] = atan2f(-left[0], forward[0]);
-		angles[2] = atan2f(-up[1], up[2]);
+		angles[0] = (float)atan2(-(double)left[0], (double)forward[0]);
+		angles[2] = (float)atan2(-(double)up[1], (double)up[2]);
 	}
 	else
 	{
-		angles[0] = atan2f(forward[1], left[1]);
+		angles[0] = (float)atan2((double)forward[1], (double)left[1]);
 		angles[2] = 0.0f;
 	}
 }
@@ -18300,9 +18322,9 @@ H2_ALIGN static void objects_gather(struct build *build)
 
 				if (c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f)
 				{
-					float cy = cosf(grown->rotation[0]), sy = sinf(grown->rotation[0]);
-					float cp = cosf(grown->rotation[1]), sp = sinf(grown->rotation[1]);
-					float cr = cosf(grown->rotation[2]), sr = sinf(grown->rotation[2]);
+					float cy = (float)cos(grown->rotation[0]), sy = (float)sin(grown->rotation[0]);
+					float cp = (float)cos(grown->rotation[1]), sp = (float)sin(grown->rotation[1]);
+					float cr = (float)cos(grown->rotation[2]), sr = (float)sin(grown->rotation[2]);
 					float f[3], l[3], u[3];
 					int a;
 
@@ -18920,8 +18942,8 @@ H2_ALIGN static void decorators_add(struct build *build)
 					if (!(size_high >= size_low && size_high < 10.0f))
 						size_high = size_low;
 					scale = size_low + (size_high - size_low) * (float)((data >> 16) & 255) / 255.0f;
-					cy = cosf(yaw);
-					sy = sinf(yaw);
+					cy = (float)cos(yaw);
+					sy = (float)sin(yaw);
 					/* (its light: Halo 2's lightmap colour there - 0.15 in the
 					rocks' shade to 0.5 in the open - its brightness; its tint - the
 					ground's colour under it - its hue: the texture's grey blades
@@ -24462,8 +24484,8 @@ H2_ALIGN static unsigned long gear_graph_write(struct region *r, struct object_m
 		int c;
 
 		for (c = 0; c < 3; c++)
-			q[c] = object->axis[c] * sinf(half);
-		q[3] = cosf(half);
+			q[c] = object->axis[c] * (float)sin(half);
+		q[3] = (float)cos(half);
 		for (c = 0; c < 4; c++)
 			write16(frames + 8 * k + 2 * c, (long)floorf(q[c] * 32767.0f + 0.5f));
 	}

@@ -5903,9 +5903,9 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 			writef(o + 0x14, m->offset[0]);
 			writef(o + 0x18, m->offset[1]);
 			writef(o + 0x1C, m->offset[2]);
-			writef(o + 0x20, cosf(yaw) * cosf(pitch));
-			writef(o + 0x24, sinf(yaw) * cosf(pitch));
-			writef(o + 0x28, sinf(pitch));
+			writef(o + 0x20, (float)cos(yaw) * (float)cos(pitch));
+			writef(o + 0x24, (float)sin(yaw) * (float)cos(pitch));
+			writef(o + 0x28, (float)sin(pitch));
 			/* (attached: it moves with its marker - a muzzle flash; random
 			orientation: a screen-facing sprite turned any way) */
 			write32(o + 0x64, (m->attached ? 1UL : 0) | (m->orientation == 0 && m->spins ? 2UL : 0));
