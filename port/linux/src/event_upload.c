@@ -376,12 +376,12 @@ void event_upload_submit(char *json, size_t length, char const *game_id)
 }
 
 /* (port/linux/game/halo2/title_results_game.c) whether a Halo 2 or Halo 3
-host sends its games' full results: as it sends its carnage reports
-(network.report_hosted_games), to a list it may send to */
+host sends its games' full results: with network.report_hosted_games on, to
+a list it may send to. A listed game or not: a matchmaking pool's server is
+unlisted and sends them with its network.events_token, as its batches */
 int title_results_upload_enabled(void)
 {
-	return config_boolean("network.report_hosted_games") && config_boolean("network.list_hosted_games") &&
-		upload_allowed();
+	return config_boolean("network.report_hosted_games") && upload_allowed();
 }
 
 /* a Halo 2 or Halo 3 game's full results (docs/delta/title-results.md):

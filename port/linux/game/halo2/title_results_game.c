@@ -133,10 +133,19 @@ static void weapon_key(long definition_index, char *key, int size)
 	if (!name)
 		return;
 	snprintf(key, (size_t)size, "%s", name);
-	/* (a Halo 2 or Halo 3 level's tags are named flat, "h2\weapons\smg":
-	the whole name is the weapon) */
+	/* (a Halo 2 or Halo 3 level's tags are named flat: the weapon
+	"h2\weapons\smg", its damage "h2\weapons\smg bullet damage" and
+	"h2\weapons\smg melee". The weapon is the last part up to its first
+	space) */
 	if ((name[0] == 'h' || name[0] == 'H') && (name[1] == '2' || name[1] == '3') && name[2] == '\\')
+	{
+		char *last = strrchr(key, '\\');
+		char *space = last ? strchr(last, ' ') : NULL;
+
+		if (space)
+			*space = 0;
 		return;
+	}
 	for (pass = 0; pass < 2; pass++)
 	{
 		slash = strrchr(key, '\\');
@@ -737,11 +746,13 @@ static void finish(void)
 		snprintf(game->end_reason, sizeof(game->end_reason), "%s", scored ? "score" : timed ? "time" : "other");
 	}
 	{
-		/* (written with the C library's allocator, title_results.c; the
-		upload frees it with the game's: a copy in the game's) */
+		/* (written with the game's allocator, cseries.h's, which this
+		folder's files get through h2_port.h; the upload frees it with the C
+		library's: a copy in the C library's, "(malloc)" being the function
+		and not cseries.h's macro) */
 		char *written = title_results_json(game, &length);
 
-		json = written ? (char *)malloc(length + 1) : NULL;
+		json = written ? (char *)(malloc)(length + 1) : NULL;
 		if (json)
 			csmemcpy(json, written, length + 1);
 		title_results_free(written);

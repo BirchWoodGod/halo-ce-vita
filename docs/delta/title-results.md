@@ -62,10 +62,10 @@ inventory below each table.
 
 ## Who sends, and when
 
-- **Who:** the host of a listed Halo 2 or Halo 3 game. That is our
-  dedicated servers, or a player who hosts, when
-  `network.report_hosted_games` and `network.list_hosted_games` are on (the
-  same settings as the carnage report).
+- **Who:** the host of a Halo 2 or Halo 3 game: our dedicated servers,
+  matchmaking pool servers, or a player who hosts. It needs
+  `network.report_hosted_games` on. The services take it from a server
+  with a token (`network.events_token`) or from a game they list.
 - **When:** once, a few seconds after the game ends. It is sent again
   later if there is no answer, like an events batch.
 - **Not sent:** a co-op game, or a game that stops before its end.
@@ -200,6 +200,11 @@ The original kept its 45 damage categories (`src/game_results_recording.cpp`
 `game_results_category_from_damage_type`). This document keys them by the
 weapon's tag folder instead, the way Halo 1's events name weapons. It
 gives the same seven counts.
+
+A Halo 2 or Halo 3 level names its tags flat, and its weapon's damage
+after the weapon: `h2\weapons\smg bullet damage` and `h2\weapons\smg
+melee` count for `h2\weapons\smg`. Damage of no weapon (a fall, a kill
+volume) is `globals`.
 
 ### What the originals sent that this does not
 

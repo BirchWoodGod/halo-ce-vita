@@ -182,8 +182,8 @@ struct title_results_game
 /* (title_results.c) the document as JSON, malloc'd and terminated, its
 length in *length; NULL out of memory */
 char *title_results_json(struct title_results_game const *game, size_t *length);
-/* the document let go (this file's own allocator: the C library's, which
-the game's cseries.h replaces in its own files) */
+/* the document let go, with the allocator title_results.c was built with
+(the game's, in the game; the C library's, in the host test) */
 void title_results_free(char *json);
 /* helpers for the collector: a count added to a list (a key seen again adds
 to it), a weapon found or made by key (NULL: the list full), an event's
