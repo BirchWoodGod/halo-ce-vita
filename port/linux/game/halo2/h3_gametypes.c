@@ -112,6 +112,7 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 #include "h2_make_state.h"
 
 #include "h2_port.h"
+#include "h3_results.h"
 #include "h3_variants.h"
 
 #include <stdio.h>
@@ -884,6 +885,7 @@ static void h3gt_infection_update(void)
 			}
 			else
 			{
+				h3_results_round_ended();
 				h3gt.assigned = FALSE;
 				/* (assigned at once: everyone goes back to the humans but the new zombies) */
 				h3gt.round_start_tick = now - H3GT_ROUND_START_TICKS;
@@ -1756,6 +1758,7 @@ static void h3gt_round_ended(char const *why, boolean pause)
 		game_engine_end_game();
 		return;
 	}
+	h3_results_round_ended();
 	h3gt.builtin_round_end_tick = pause ? now : now - H3GT_ROUND_PAUSE_TICKS;
 	h3gt_tell_all(L"Round over");
 }
@@ -2356,4 +2359,24 @@ boolean h3_gametypes_territories_level(void)
 	h2_territories_level_set(h3gt.territory_map, h3gt.territory_count, h3gt.territory_centers, h3gt.territory_radii, h3gt.territory_below,
 		h3gt.territory_above);
 	return TRUE;
+}
+
+/* ---------- the game results (h3_results.c) */
+
+/* the game type a Slayer variant plays here: Infection (1), VIP (2), else none (0) */
+long h3_gametypes_kind_played(void)
+{
+	return h3gt_kind();
+}
+
+/* a team's VIP now (NONE: none, or not a VIP game) */
+long h3_gametypes_vip_of_team(long team)
+{
+	return h3gt_kind() == _h3gt_vip && VALID_INDEX(team, 2) ? h3gt.vip[team] : NONE;
+}
+
+/* the zombies' team while an Infection round's sides are set (NONE: not now) */
+long h3_gametypes_infection_zombies(void)
+{
+	return h3gt_kind() == _h3gt_infection && h3gt.assigned && !h3gt.over ? H3GT_ZOMBIES : NONE;
 }

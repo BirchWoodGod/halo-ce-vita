@@ -56,6 +56,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "h2_medals.h"
 #include "h2_rules.h"
 #include "h3_medals.h"
+#include "h3_results.h"
+#include "h2_assault.h"
+#include "h2_territories.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +195,21 @@ static boolean player_is_bot(long player_index)
 	(void)player_index;
 	return FALSE;
 #endif
+}
+
+/* a player's weapon by key (made the first time, with a Halo 3 level's damage
+reporting type of its tags), NULL: the list full */
+static struct title_results_weapon *weapon_of(struct title_results_player *entry, char const *key)
+{
+	struct title_results_weapon *weapon = title_results_weapon_of(entry, key);
+
+	if (weapon && weapon->damage_type < 0 && h3_results_game_type() != _h3_results_game_none)
+	{
+		long type = h3_results_damage_type(key);
+
+		weapon->damage_type = type != NONE ? (int)type : -2;
+	}
+	return weapon;
 }
 
 /* the document's player of a game's player (made the first time), NULL */
@@ -339,6 +357,7 @@ static void begin(void)
 	int index;
 
 	csmemset(&results, 0, sizeof(results));
+	h3_results_clear();
 	for (index = 0; index < TRACKED; index++)
 	{
 		results.slot_of[index] = -1;
@@ -430,9 +449,13 @@ static void track(long tick, long elapsed)
 	boolean sample = tick - results.last_holder_tick >= HOLDER_TICKS;
 	boolean sampled = FALSE;
 	boolean present[TITLE_RESULTS_PLAYERS];
+	boolean halo3 = h3_results_game_type() != _h3_results_game_none;
 	int slot;
 
 	csmemset(present, 0, sizeof(present));
+	/* (a Halo 3 level's own counts, from its game types) */
+	if (halo3)
+		h3_results_update(elapsed);
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -493,6 +516,22 @@ static void track(long tick, long elapsed)
 				holding = TITLE_RESULTS_OBJECTIVE_HILL;
 			break;
 		}
+		/* (a Halo 3 level's carriers: its flag's, bomb's, VIP and juggernaut) */
+		if (halo3)
+		{
+			switch (h3_results_carrying(iterator.datum_index))
+			{
+			case _h3_results_carries_flag: holding = TITLE_RESULTS_OBJECTIVE_FLAG; break;
+			case _h3_results_carries_bomb: holding = TITLE_RESULTS_OBJECTIVE_BOMB; break;
+			case _h3_results_carries_vip: holding = TITLE_RESULTS_OBJECTIVE_VIP; break;
+			case _h3_results_carries_juggernaut: holding = TITLE_RESULTS_OBJECTIVE_JUGGERNAUT; break;
+			default:
+				/* (Halo 3's Juggernaut is the oddball engine's: no ball held) */
+				if (holding == TITLE_RESULTS_OBJECTIVE_BALL && h3_results_game_type() == _h3_results_game_juggernaut)
+					holding = TITLE_RESULTS_OBJECTIVE_NONE;
+				break;
+			}
+		}
 		if (holding != TITLE_RESULTS_OBJECTIVE_NONE && sample)
 		{
 			holder_event(slot, TITLE_RESULTS_EVENT_HOLDER, holding, player);
@@ -533,11 +572,14 @@ static void finish(void)
 	0; Halo 2 named its counts for it) */
 	boolean juggernaut = engine == game_engine_oddball &&
 		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type != 0;
+	long h3_type = h3_results_game_type();
 	int first_places = 0, slot;
 	size_t length;
 	char *json;
 
 	game->ended = (long)event_upload_time();
+	/* (a Halo 3 level's last round: its end counted) */
+	h3_results_game_ended();
 	game->bots = FALSE;
 	count = game_engine_report_lines(ranking, TRACKED);
 	for (index = 0; index < count; index++)
@@ -595,6 +637,9 @@ static void finish(void)
 		switch (engine)
 		{
 		case game_engine_ctf:
+			/* (Halo 3's Assault: its bomb's, below) */
+			if (h3_type == _h3_results_game_assault)
+				break;
 			statistic(entry, "ctf_flag_scores", statistics->multiplayer_statistics.ctf_statistics.flag_scores);
 			statistic(entry, "ctf_flag_grabs", statistics->multiplayer_statistics.ctf_statistics.flag_grabs);
 			statistic(entry, "ctf_flag_returns", statistics->multiplayer_statistics.ctf_statistics.flag_returns);
@@ -663,6 +708,48 @@ static void finish(void)
 
 				if (value > 0 && title_report_h3_key(h3_medals_name(medal), key))
 					title_results_count_add(entry->medals, &entry->medal_count, TITLE_RESULTS_MEDALS, key, value);
+			}
+		}
+		/* Halo 3's statistics by the original's names, and its medals by the
+		original's slots (h3_results.c, docs/delta/title-results.md) */
+		if (h3_type != _h3_results_game_none)
+		{
+			long which;
+
+			for (which = 0; which < NUMBER_OF_H3_RESULTS_STATISTICS; which++)
+			{
+				long value = h3_results_statistic(iterator.datum_index, which);
+
+				if (!h3_results_statistic_applies(which, h3_type))
+					continue;
+				/* (a game of one round: its round's score is the game's) */
+				if (which == _h3_results_in_round_score && !h3_results_rounds_ended())
+					value = entry->score;
+				statistic(entry, h3_results_statistic_key(which), value);
+			}
+			statistic(entry, "in_game_total_score", entry->score);
+			if (h3_type == _h3_results_game_assault)
+			{
+				long armed, carrier_kills;
+
+				h2_assault_player_counts(iterator.datum_index, &armed, &carrier_kills);
+				statistic(entry, "assault_bomb_grabs", statistics->multiplayer_statistics.ctf_statistics.flag_grabs);
+				statistic(entry, "assault_bomb_arms", armed);
+				statistic(entry, "assault_bomb_detonations", statistics->multiplayer_statistics.ctf_statistics.flag_scores);
+			}
+			if (h3_type == _h3_results_game_territories)
+			{
+				real_point3d centers[16];
+
+				statistic(entry, "territories_owned", h2_territories_held(iterator.datum_index, centers, NUMBEROF(centers)));
+			}
+			for (which = 0; which < H3_RESULTS_MEDAL_SLOTS; which++)
+			{
+				long value = h3_results_medal_slot(iterator.datum_index, which);
+
+				if (value > 0)
+					title_results_count_add(entry->medal_slots, &entry->medal_slot_count, TITLE_RESULTS_MEDALS,
+						h3_results_medal_slot_key(which), value);
 			}
 		}
 		if (entry->bot)
@@ -834,7 +921,7 @@ void title_results_damage(long object_index, long definition_index, long owner_p
 		if (!key[0] || strstr(key, "melee"))
 			return;
 		entry = slot_player(owner_player_index, NULL);
-		weapon = entry ? title_results_weapon_of(entry, key) : NULL;
+		weapon = entry ? weapon_of(entry, key) : NULL;
 		if (weapon)
 			weapon->shots_hit++;
 	}
@@ -850,7 +937,7 @@ void title_results_shots(long owner_player_index, long weapon_definition_index, 
 		return;
 	weapon_key(weapon_definition_index, key, (int)sizeof(key));
 	entry = slot_player(owner_player_index, NULL);
-	weapon = entry ? title_results_weapon_of(entry, key) : NULL;
+	weapon = entry ? weapon_of(entry, key) : NULL;
 	if (weapon)
 		weapon->shots_fired += (uint32_t)count;
 }
@@ -869,6 +956,8 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 
 	if (!results.recording || dead_player_index == NONE || !game_engine_can_score())
 		return;
+	/* (a Halo 3 level's game types' counts, before they take the death) */
+	h3_results_player_killed(killing_player_index, dead_player_index, friendly_fire);
 	dead = slot_player(dead_player_index, &dead_slot);
 	killer = suicide || killing_player_index == NONE ? NULL : slot_player(killing_player_index, &killer_slot);
 	dead_player = player_try_and_get(dead_player_index);
@@ -896,7 +985,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	/* the weapon's counts (the original's damage categories) */
 	if (dead)
 	{
-		struct title_results_weapon *weapon = title_results_weapon_of(dead, key);
+		struct title_results_weapon *weapon = weapon_of(dead, key);
 
 		if (weapon)
 			weapon->deaths++;
@@ -904,7 +993,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	}
 	if (killer)
 	{
-		struct title_results_weapon *weapon = title_results_weapon_of(killer, key);
+		struct title_results_weapon *weapon = weapon_of(killer, key);
 
 		if (weapon)
 		{
@@ -927,7 +1016,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	}
 	else if (dead && suicide)
 	{
-		struct title_results_weapon *weapon = title_results_weapon_of(dead, key);
+		struct title_results_weapon *weapon = weapon_of(dead, key);
 
 		if (weapon)
 			weapon->suicides++;

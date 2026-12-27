@@ -134,16 +134,18 @@ carnage report when one came.
               still in),
               "statistics": {name: count},
               "medals": {key: count},
+              "medal_slots"?: {name: count} (Halo 3),
               "weapons": [{"weapon" (tag folder), "kills", "deaths",
                            "betrayals", "suicides", "headshots",
-                           "shots_fired", "shots_hit"}],
+                           "shots_fired", "shots_hit",
+                           "damage_type"? (Halo 3)}],
               "versus": {"killed": [by slot], "killed_by": [by slot]}}],
  "weapons": [tag folder, ...],
  "events": [{"t", "kind": "kill", "killer", "victim" (slots, -1 none),
              "weapon" (index into weapons, -1 unknown), "killer_pos"?,
              "victim_pos"?, "headshot"?, "betrayal"?, "suicide"?}
           | {"t", "kind": "holder" | "flag_score", "player",
-             "objective": flag|bomb|ball|hill, "pos"}],
+             "objective": flag|bomb|ball|hill|vip|juggernaut, "pos"}],
  "limits": {"events" (4000), "dropped"}}
 ```
 
@@ -229,14 +231,74 @@ volume) is `globals`.
 
 ### Halo 3
 
-A Halo 3 game sends the same document. It already has:
+A Halo 3 game sends the same document, with:
 
 - the game, variant, teams and machines;
 - every player's counts, weapons and versus;
 - kill events with positions;
-- Halo 3's medals by the map's names (`h3_medals.c`).
+- Halo 3's medals by the map's names (`h3_medals.c`);
+- Halo 3's statistics by the original's names, its medals by the original's
+  slots, each weapon's damage reporting type, and its carriers as holder
+  events (`h3_results.c`, filled by the Halo 3 game types).
 
-Halo 3's own statistics (its 51), its medal slots by the original's
-indexes, its 61 damage reporting types, and its carry events from each
-game type are collected by the Halo 3 port. They are added to the same
-document under the same keys scheme, version 1.
+#### Halo 3's statistics, by the original's names
+
+Each player's `statistics` uses Halo 3's own names, in `snake_case`. The
+original's index is in parentheses (`game/game_results.cpp`, the statistic
+table; its writers are the game engines' calls to
+`game_results_statistic_increment`). Each is sent in the game types it
+belongs to. Times are whole seconds.
+
+| Key | Original | How it's known here |
+| --- | --- | --- |
+| `games_played`, `games_completed`, `games_won` | (0-2) | as Halo 2's |
+| `rounds_completed` | (4) | each round's end, for every player in the game; the game's end is its last round's |
+| `rounds_won` | (5) | the round's winners: a team game's side with the most points that round, else the player with the most; nobody on a tie |
+| `in_round_score`, `in_game_total_score` | (6, 7) | the last round's points; the game's |
+| `kills`, `assists`, `deaths`, `betrayals`, `suicides`, `most_kills_in_a_row`, `seconds_alive` | (8-14) | as Halo 2's |
+| `ctf_flag_scores`, `ctf_flag_grabs`, `ctf_flag_returns` | (15, 16, 18) | CTF's statistics |
+| `ctf_flag_carrier_kills` | (17) | a kill of a player holding a flag |
+| `assault_bomb_arms`, `assault_bomb_grabs`, `assault_bomb_detonations` | (19, 20, 22) | Assault's bomb planted, picked up, gone off |
+| `oddball_time_with_ball`, `oddball_kills_as_carrier`, `oddball_ball_carrier_kills` | (23, 25, 26) | Oddball's statistics |
+| `king_time_on_hill` | (29) | the seconds on the hill; the original keeps them in its slot 29, "king-unused" |
+| `king_total_control_time` | (30) | the seconds on a hill no other side is on; the original keeps them in its slot 30 |
+| `king_kills_on_hill`, `king_kills_from_hill` | (28, 27) | as Halo 2's: the original's slots 28 and 27 hold these kills, not times |
+| `vip_takedowns`, `vip_kills_as_vip` | (34, 35) | a kill of the other team's VIP; any kill made as the VIP |
+| `vip_guard_time`, `vip_time_as_vip` | (36, 37) | the seconds near a teammate's living VIP (a stand-in radius of 5 world units: the variant's influence radius is not read); the seconds alive as the VIP |
+| `vip_lives_as_vip` | (38) | a body spawned as the VIP |
+| `juggernaut_kills`, `juggernaut_kills_as_juggernaut`, `juggernaut_total_control_time` | (39-41) | as Halo 2's |
+| `territories_owned` | (44) | the territories the player's side holds at the end (the original keeps it for teams only) |
+| `territories_captures`, `territories_ousts`, `territories_time_in_territory` | (45-47) | a territory taken; a kill of a player inside a territory the killer's side holds; the seconds inside a territory |
+| `infection_zombie_kills`, `infection_infections`, `infection_time_as_human` | (48-50) | a human's kill of a zombie; a zombie's kill of a human; the seconds a human while a round's sides are set |
+
+These are not sent:
+
+- **Never written by the original:** `games_tied` (3; the Halo 2 key is
+  still sent), and the unused slots (24, 31-33, 42-43).
+- **Not in this engine's Assault:** `assault_bomb_disarms` (21): it has no
+  disarming. On Halo 3's Assault the CTF keys are not sent.
+
+#### Halo 3's medal slots
+
+Each player's `medal_slots` counts the original's 58 medal slots by their
+names (`game/game_results.cpp`, the medal table, in `snake_case` without
+its `medeal-`): `extermination`, `perfection`, `multiple_kill_2` ...
+`multiple_kill_10`, `5_kills_in_a_row` ... `30_kills_in_a_row`, and so on to
+`infection_survive`. The original counts a medal under its time message's
+number (`game/game_engine_util.cpp` `game_engine_handle_time_messages`),
+which is the number of the flavor event in the map's event lists; each
+flavor event `h3_medals.c` raises is counted under it. Only slots above 0
+are sent, and the member is left out when none is.
+
+#### Halo 3's damage reporting types
+
+A Halo 3 game's `weapons[]` entry has `"damage_type"`: the
+`e_damage_reporting_type` (0-60, `objects/damage_reporting_types.h`) of the
+weapon's tag, or of the projectile's of that name, read from the player's
+map. It is left out when the tag has none.
+
+#### Halo 3's holder events
+
+Halo 3's carriers are sampled as Halo 2's holders, about once a second:
+the flag's (`flag`), Assault's bomb's (`bomb`), the VIP (`vip`) and the
+juggernaut (`juggernaut`); the ball and the hill as before.
