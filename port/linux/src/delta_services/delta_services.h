@@ -87,6 +87,9 @@ enum
 	DELTA_LOGON_TOO_OLD,
 	/* this device was signed out of its profile (revoked) */
 	DELTA_LOGON_REVOKED,
+	/* the online service chosen for this title (network.service) isn't
+	available yet: network_service.h */
+	DELTA_LOGON_UNAVAILABLE,
 };
 
 /* how far along a service is */

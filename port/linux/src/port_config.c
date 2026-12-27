@@ -2285,6 +2285,11 @@ static const struct config_setting config_settings[] =
 		"How to talk to other Chupathingy machines. \"auto\" uses Delta where it\n"
 		"can and OpenCE otherwise. \"opence\" uses OpenCE only. \"delta\" is the\n"
 		"same as \"auto\" for now." },
+	{ "network.service", _config_string, "\"delta\"", "HALO_NET_SERVICE", _environment_value, _platform_all,
+		"Where the online services come from: sign-in, friends, the game list,\n"
+		"matchmaking, stats and game files. \"delta\" is ours. \"ogh_live\" is\n"
+		"OGH.Live, for the games it covers (Halo 2 and later); it isn't\n"
+		"available yet. Halo always uses Delta." },
 	{ "network.platform_limits", _config_string, "\"on\"", "HALO_NET_PLATFORM_LIMITS", _environment_value,
 		_platform_all,
 		"Delta hosts keep games to this platform's player limit: \"on\" or\n"
@@ -3135,6 +3140,9 @@ static const struct config_setting config_settings[] =
 		"The Delta Guide's Workshop marks an item subscribed without opening\n"
 		"Steam, for tests." },
 #endif
+	{ "debug.service_choice", _config_boolean, "false", "HALO_SERVICE_CHOICE", _environment_set_is_true, _platform_all,
+		"Show ONLINE SERVICE in Network Settings (network.service) while only\n"
+		"Delta is available." },
 	{ "debug.menu_open", _config_string, "\"\"", "HALO_MENU_OPEN", _environment_value, _platform_all,
 		"Start on this menu screen instead of the main menu. Leave it empty for\n"
 		"the main menu." },
@@ -3339,12 +3347,16 @@ static const struct config_setting config_settings[] =
 	/* ---- console: the original Xbox's own (port/xbox/src/xbox_config.c),
 	once empty files beside default.xbe (D:\memory_64.txt and the rest), and
 	the consoles' on the shared GL layer */
-	{ "console.bypass_security", _config_boolean, "false", NULL, _environment_value, _platform_xbox,
+	/* (true by default since 0.9.3a: the build runs on modded consoles only,
+	where the open mode costs nothing. A file that names false keeps it; one
+	that left it commented out follows. No config_old_defaults row, so a
+	"bypass_security = false" is never taken out as an old default) */
+	{ "console.bypass_security", _config_boolean, "true", NULL, _environment_value, _platform_xbox,
 		"Start the network in its open mode, XNet without its security.\n"
 		"Internet play, the game list and play with the PC builds need it.\n"
-		"false keeps System Link's security, with Xboxes only.\n"
-		"tools/xbox_package.py writes true unless you pass --secure. Read when\n"
-		"Chupathingy starts." },
+		"On by default: the game runs on modded consoles only. false keeps\n"
+		"System Link's security, with Xboxes only, and turns internet play\n"
+		"off. Read when Chupathingy starts." },
 	{ "console.xnet_pages", _config_integer, "40", NULL, _environment_value, _platform_xbox,
 		"The network's own memory with console.bypass_security on, in 4 KB\n"
 		"pages, 24 to 128. 40 is the default. The retail game's System Link\n"
@@ -6307,6 +6319,7 @@ static const struct
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
+	{ "network.service", { "delta", "ogh_live", NULL }, "\"delta\"" },
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS

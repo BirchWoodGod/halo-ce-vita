@@ -36,8 +36,8 @@ them?"), as this engine starts again in another title's mode
 
 Messages - friend requests, game invites, party invites and clan
 recruits in one list, with what was read - are the inbox's (delta_inbox.h),
-answered through delta_social_act. Voice mail and mutes on the profile come
-later.
+answered through delta_social_act. No voice mail; mutes on the profile
+come later.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
