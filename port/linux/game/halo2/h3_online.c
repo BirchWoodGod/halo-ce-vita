@@ -63,7 +63,9 @@ static struct
 	boolean matchmade;
 	struct h3_online_presence said;
 	boolean logged;
-} h3on;
+	/* HALO_H3_PRESENCE_LOG, read once (-1 not yet) */
+	int log;
+} h3on = { 0, 0, FALSE, { 0 }, FALSE, -1 };
 
 /* the level's file name: the scenario's ("h3\\guardian" as h3_level.c names it) after its last separator */
 static char const *level_name(void)
@@ -127,8 +129,9 @@ void h3_online_update(void)
 		browser_presence_activity(TITLE_HALO3, presence.activity, presence.lobby);
 	}
 #endif
-	if ((!h3on.logged || memcmp(&presence, &h3on.said, sizeof(presence))) && getenv("HALO_H3_PRESENCE_LOG") &&
-		atoi(getenv("HALO_H3_PRESENCE_LOG")))
+	if (h3on.log < 0)
+		h3on.log = getenv("HALO_H3_PRESENCE_LOG") && atoi(getenv("HALO_H3_PRESENCE_LOG"));
+	if (h3on.log && (!h3on.logged || memcmp(&presence, &h3on.said, sizeof(presence))))
 	{
 		char said[160];
 

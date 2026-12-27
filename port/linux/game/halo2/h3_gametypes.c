@@ -609,17 +609,18 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 	return TRUE;
 }
 
+/* whether a variant is this engine's Juggernaut: Oddball with its third ball type (game_engine_oddball.c) */
+static boolean h3gt_juggernaut(struct game_variant const *variant)
+{
+	enum { BALL_TYPE_JUGGERNAUT = 2 };
+
+	return variant->game_engine_index == game_engine_oddball &&
+		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT;
+}
+
 /* (h3_net.c, the lobby's game) the name of a game type played on another's game engine; NULL: the engine's own */
 char const *h3_gametypes_variant_name(struct game_variant const *variant)
 {
-	boolean territories_variant(struct game_variant const *variant);
-	boolean assault_variant(struct game_variant const *variant);
-	enum
-	{
-		/* (this engine's Juggernaut: Oddball with its third ball type, game_engine_oddball.c) */
-		BALL_TYPE_JUGGERNAUT = 2,
-	};
-
 	if (!variant)
 		return NULL;
 	if (h3gt_builtin_of(variant) != _h3gt_builtin_none)
@@ -633,11 +634,8 @@ char const *h3_gametypes_variant_name(struct game_variant const *variant)
 		return "territories";
 	if (assault_variant(variant))
 		return "bomb";
-	if (variant->game_engine_index == game_engine_oddball &&
-		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT)
-	{
+	if (h3gt_juggernaut(variant))
 		return "juggernaut";
-	}
 	return NULL;
 }
 
@@ -646,8 +644,6 @@ oddball, koth, juggernaut, infection, vip, territories, assault; "" none */
 char const *h3_gametypes_presence_key(void)
 {
 	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
-	/* (this engine's Juggernaut: Oddball with its third ball type, as h3_gametypes_variant_name) */
-	enum { BALL_TYPE_JUGGERNAUT = 2 };
 
 	if (!variant)
 		return "";
@@ -660,11 +656,8 @@ char const *h3_gametypes_presence_key(void)
 	case _h3gt_infection: return "infection";
 	case _h3gt_vip: return "vip";
 	}
-	if (variant->game_engine_index == game_engine_oddball &&
-		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT)
-	{
+	if (h3gt_juggernaut(variant))
 		return "juggernaut";
-	}
 	switch (variant->game_engine_index)
 	{
 	case game_engine_ctf: return "ctf";
