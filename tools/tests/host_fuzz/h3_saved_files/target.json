@@ -1,0 +1,14 @@
+{
+  "about": "a player's own Halo 3 game variant or map variant from an Xbox 360, bare or inside a save package: the container's checks, the kind, and its reader's range checks; a file that reads is written and read again",
+  "harness": "port/linux/tests/h3_saved_files_fuzz.c",
+  "sources": [
+    "port/linux/game/halo2/h3_saved_files.c"
+  ],
+  "includes": [
+    "port/linux/game/halo2"
+  ],
+  "flags": [
+    "-std=gnu11"
+  ],
+  "max_len": 65536
+}
