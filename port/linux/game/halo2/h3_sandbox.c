@@ -79,6 +79,7 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 	h2v.blast_count = 0;
 	h2v.cache_for_names = NULL;
 	h2_vehicle_damage_definitions_clear();
+	h3w_compact_saved = 0;
 }
 
 /* (the loading screen's bar, h3_level.c's h3_load_step: a gather's steps'
@@ -93,7 +94,55 @@ static float h3sb_end(float end)
 	return h3sb_again_from + (H3LP_GATHERED_AGAIN - h3sb_again_from) * (end - H3LP_SKY) / (H3LP_EFFECTS - H3LP_SKY);
 }
 
+/* (a multiplayer level's sandbox gathered DXT-encoded first, h3_sandbox_gather)
+this gathering is that first one: kept if its maps would have come to more
+than the budget without it, else let go (NULL) */
+static boolean h3sb_compact_first;
+
+/* the sandbox's budget for its maps, in bytes (0: none) */
+static unsigned long h3sb_budget(void)
+{
+	char const *setting = getenv("HALO_H3_SANDBOX_BUDGET_MB");
+
+	return (setting ? (unsigned long)atol(setting) : 84UL) * 1024UL * 1024UL;
+}
+
+static struct h3_sandbox *h3sb_gather(char const *maps_directory, char const *name, struct h3_cache *cache,
+	struct h3_sandbox_palettes const *palettes, unsigned char *kit);
+
+/* the level's sandbox. A sandbox whose maps come to more than its budget is
+gathered again with its multipurpose maps DXT-encoded (below); every one of
+Halo 3's multiplayer levels' came to two or three times it (165 to 264 MB),
+so each of their loads gathered twice and let the first go - 5 to 20 s. A
+multiplayer level's is now gathered encoded first, its maps counted as they
+would have come to without it (each encoded multipurpose map at its
+A8R8G8B8 bytes): over the budget, it is the sandbox the second gathering
+made; not, it is let go and gathered as before. A mission's (under its
+budget, The Covenant's 377 bitmaps among them) as before.
+HALO_H3_SANDBOX_COMPACT_FIRST=0: every level as before */
 struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *name, struct h3_cache *cache,
+	struct h3_sandbox_palettes const *palettes, unsigned char *kit)
+{
+	extern int h3_spartan_multipurpose_compact;
+	char const *setting = getenv("HALO_H3_SANDBOX_COMPACT_FIRST");
+
+	if (!palettes->scenario && h3sb_budget() && !h3_spartan_multipurpose_compact && !getenv("HALO_H3_SPARTAN_MP_DXT") &&
+		!(setting && !atoi(setting)))
+	{
+		struct h3_sandbox *sb;
+
+		h3sb_compact_first = TRUE;
+		h3_spartan_multipurpose_compact = 1;
+		sb = h3sb_gather(maps_directory, name, cache, palettes, kit);
+		h3_spartan_multipurpose_compact = 0;
+		h3sb_compact_first = FALSE;
+		if (sb)
+			return sb;
+	}
+	return h3sb_gather(maps_directory, name, cache, palettes, kit);
+}
+
+static struct h3_sandbox *h3sb_gather(char const *maps_directory, char const *name, struct h3_cache *cache,
 	struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
 	struct h3_sandbox *sb;
@@ -207,15 +256,29 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	the budget, 0 none: as before) */
 	{
 		extern int h3_spartan_multipurpose_compact;
-		char const *setting = getenv("HALO_H3_SANDBOX_BUDGET_MB");
-		unsigned long budget = (setting ? (unsigned long)atol(setting) : 84UL) * 1024UL * 1024UL, total = 0;
+		unsigned long budget = h3sb_budget(), total = 0;
 
 		/* (Halo 3's effects' sprite sheets not counted: 6 MB on Outskirts,
 		which put it over and gathered it twice) */
 		for (i = 0; i < build->bitmap_count; i++)
 			if (strncmp(build->bitmaps[i].path, "h3\\fx\\", 6))
 				total += build->bitmaps[i].pixels_size;
-		if (budget && total > budget && !h3_spartan_multipurpose_compact)
+		/* (gathered encoded first: what they would have come to without it) */
+		if (h3sb_compact_first)
+		{
+			unsigned long full = total + h3w_compact_saved;
+
+			if (full <= budget)
+			{
+				platform_log("h3 sandbox: %s: its maps would come to %lu KB, not more than its budget (%lu KB): gathered again as they are",
+					name, full / 1024, budget / 1024);
+				h3_sandbox_free(sb);
+				return NULL;
+			}
+			platform_log("h3 sandbox: %s: its maps come to %lu KB, more than its budget (%lu KB): gathered with the multipurpose maps "
+				"DXT-encoded (%lu KB)", name, full / 1024, budget / 1024, total / 1024);
+		}
+		else if (budget && total > budget && !h3_spartan_multipurpose_compact)
 		{
 			struct h3_sandbox *again;
 
