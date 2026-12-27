@@ -31252,11 +31252,13 @@ boolean h2_level_compiled_path(char const *maps_directory, char const *name, cha
 
 	if (!h2_level_name_plain(name))
 		return FALSE;
-	/* (what a send to the card left - patches, new files - put in place first: made_delta.h) */
+#ifdef HALO_VITA
+	/* (the card: what a send to it left - patches, new files - put in place first: made_delta.h) */
 	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\", name);
 	if (!made_delta_settle(manifest, why, sizeof(why)))
 		platform_log("h2 level: %s: vitamaps/halo2/%s: a send to the card could not be put in place whole: %s", name, name, why);
 	why[0] = 0;
+#endif
 	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\manifest.txt", name);
 	if (!(file = fopen(manifest, "rb")))
 		return FALSE;
