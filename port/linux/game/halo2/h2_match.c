@@ -79,11 +79,6 @@ int h2_match_available(void)
 	return 0;
 }
 
-int h2_match_busy(void)
-{
-	return 0;
-}
-
 char const *h2_match_line(void)
 {
 	return "";
@@ -197,11 +192,6 @@ int h2_match_open(int quick)
 int h2_match_available(void)
 {
 	return guide_match_access() != _guide_match_not_answering;
-}
-
-int h2_match_busy(void)
-{
-	return guide_match_access() == _guide_match_busy;
 }
 
 char const *h2_match_line(void)
