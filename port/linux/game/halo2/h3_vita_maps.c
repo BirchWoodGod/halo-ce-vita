@@ -94,7 +94,8 @@ int h3_vita_maps_wanted(void)
 {
 	static char arguments[2][VITA_MAPS_ARGUMENT];
 
-	return vita_maps_arguments(arguments, 2) >= 2 && !strcmp(arguments[1], "--make-vita-maps");
+	return vita_maps_arguments(arguments, 2) >= 2 && (!strcmp(arguments[1], "--make-vita-maps") ||
+		!strcmp(arguments[1], "--send-vita-maps"));
 }
 
 /* a folder and the ones above it made */
@@ -715,6 +716,14 @@ int h3_vita_maps_main(void)
 	char const *timeout = getenv("HALO_VITA_MAPS_TIMEOUT");
 	ssize_t length;
 
+	if (count >= 2 && !strcmp(arguments[1], "--send-vita-maps"))
+	{
+		char const *list[2 + VITA_MAPS_LEVELS];
+
+		for (k = 0; k < count; k++)
+			list[k] = arguments[k];
+		return vita_maps_send_main(count, list);
+	}
 	if (count < 4)
 	{
 		printf("usage: chupathingy --make-vita-maps OUTDIR [TITLE:]LEVEL...  (halo3:guardian, or guardian; halo2:lockout)\n");
