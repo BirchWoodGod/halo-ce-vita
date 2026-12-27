@@ -274,6 +274,10 @@ enum
 	START MATCHMAKING's search, the 360's own searching screen over the lobby) */
 	_h3m_screen_playlists,
 	_h3m_screen_searching,
+	/* (Y: the friends list - the selection screen -, A on a row the player's card - Halo 3's player select screen:
+	h3_menu_social.inc) */
+	_h3m_screen_friends,
+	_h3m_screen_player,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -307,6 +311,8 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\matchmaking\\matchmaking_searching",
+	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
+	"ui\\halox\\common\\player_select\\player_select",
 };
 
 /* this engine's controls page (menu_controls.c), where the build has it */
@@ -424,7 +430,7 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
 	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*", NULL,
 	/* (SELECT NETWORK MODE - the selection screen's network_mode group, its picture) */
-	"network_mode", NULL, "network_mode", NULL, "hopper_image", NULL };
+	"network_mode", NULL, "network_mode", NULL, "hopper_image", NULL, "network_mode", NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
@@ -432,7 +438,7 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
 	"a_confirm_b_cancel", "a_confirm_b_cancel", "a_select_b_done", "a_select_b_done", "a_select_b_done",
 	"a_select_b_cancel", "a_select_b_back", "a_select_b_cancel", "a_select_b_cancel", "a_select_b_back",
-	"a_select_b_cancel", "matchmaking_search_online",
+	"a_select_b_cancel", "matchmaking_search_online", "a_select_b_back", "a_select_b_cancel",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
@@ -441,7 +447,8 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem))
 #define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
 	(s) == _h3m_screen_level || (s) == _h3m_screen_switch_lobby || (s) == _h3m_screen_network || (s) == _h3m_screen_dialog || \
-	(s) == _h3m_screen_browser || (s) == _h3m_screen_options || (s) == _h3m_screen_playlists)
+	(s) == _h3m_screen_browser || (s) == _h3m_screen_options || (s) == _h3m_screen_playlists || (s) == _h3m_screen_friends || \
+	(s) == _h3m_screen_player)
 #define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
 	(s) == _h3m_screen_lobby_campaign || (s) == _h3m_screen_lobby_matchmaking)
 
@@ -457,6 +464,8 @@ enum
 	/* (X: the lobby's Edit Game Options; LB / RB: Change Teams) */
 	_h3m_x,
 	_h3m_change_teams,
+	/* (Y: Friends, as the legends of the main menu and the lobbies say) */
+	_h3m_y,
 	NUMBER_OF_H3M_INPUTS
 };
 
@@ -1768,6 +1777,7 @@ static boolean string_by_text(char const *prefix, wchar_t *out, long size)
 
 static void local_profile_name(wchar_t *out, long size);
 #include "h3_menu_net.inc"
+#include "h3_menu_social.inc"
 
 /* the disc's maps\info\<name>.mapinfo: its English name (0x44) and description (0x344), UTF-16 big-endian */
 static void mapinfo_read(char const *name, wchar_t *title, long title_size, wchar_t *description, long description_size)
@@ -4275,7 +4285,8 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
-	case _h3m_screen_dialog: return (short)(h3o.refusal_on ? 1 : 2);
+	case _h3m_screen_dialog: return (short)(h3o.refusal_on || h3s_said_shown() ? 1 : 2);
+	case _h3m_screen_friends: case _h3m_screen_player: return h3s_row_count(screen);
 	case _h3m_screen_browser: return (short)h3o.listed_count;
 	case _h3m_screen_options: return h3o.row_count;
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
@@ -4507,7 +4518,11 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		wide_from_ascii(out, size, h3m_networks[row]);
 		break;
 	case _h3m_screen_dialog:
-		wide_from_ascii(out, size, h3o.refusal_on ? "OK" : row ? "NO" : "YES");
+		wide_from_ascii(out, size, h3o.refusal_on || h3s_said_shown() ? "OK" : row ? "NO" : "YES");
+		break;
+	case _h3m_screen_friends:
+	case _h3m_screen_player:
+		h3s_row_text(screen, row, out, size);
 		break;
 	case _h3m_screen_browser:
 		if (row >= 0 && row < h3o.listed_count)
@@ -5320,6 +5335,26 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		text[0] = 0;
 		if (!group_shown(which, focus, t->group))
 			continue;
+		/* (the friends list's and the card's own: h3_menu_social.inc) */
+		if (which == _h3m_screen_friends || which == _h3m_screen_player)
+		{
+			if (h3s_text_skipped(which, t) ||
+				(!h3s_text(which, t, focus, text, H3M_TEXT) && (which == _h3m_screen_friends || !string_text(screen, t->value, text, H3M_TEXT))))
+				continue;
+			widget_state(t->animation, FALSE, animation, offset);
+			text_color(t, animation, argb);
+			text_draw(text, t->bounds, offset, argb, t->flags, t->font);
+			continue;
+		}
+		/* (a friends action's line, titled for it) */
+		if (which == _h3m_screen_dialog && h3s_said_shown() && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
+		{
+			wide_from_utf8(text, H3M_TEXT, !strcmp(t->name, "title") ? h3s.said_title : h3s.said);
+			widget_state(t->animation, FALSE, animation, offset);
+			text_color(t, animation, argb);
+			text_draw(text, t->bounds, offset, argb, t->flags, t->font);
+			continue;
+		}
 		/* (the dialog's title and message - SWITCH NETWORK?, the disc's texts) */
 		if (which == _h3m_screen_dialog && h3o.refusal_on && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
 		{
@@ -5924,7 +5959,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		if ((which == _h3m_screen_selection && type_of_row(focus) >= 0 && k < 5 && h3m_types[type_of_row(focus)].variants[k]) ||
 			(which == _h3m_screen_selection_map && focused && map_of_row(focus) >= 0) ||
 			(which == _h3m_screen_network && focus == 1 && (row == 1 || row == 2)) ||
-			(which == _h3m_screen_network && focus == 0 && h3o_live_offered()) || which == _h3m_screen_browser)
+			(which == _h3m_screen_network && focus == 0 && h3o_live_offered()) || which == _h3m_screen_browser ||
+			which == _h3m_screen_friends)
 		{
 			wchar_t variant[64];
 			short shifted[4];
@@ -5950,6 +5986,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 					snprintf(shown, sizeof(shown), "...");
 				wide_from_ascii(variant, NUMBEROF(variant), shown);
 			}
+			else if (which == _h3m_screen_friends)
+				h3s_column(row, variant, NUMBEROF(variant));
 			else if (which == _h3m_screen_browser)
 			{
 				char line[96];
@@ -6076,7 +6114,8 @@ static void screen_draw(short which, short focus)
 			order[count++] = &screen->bitmaps[k];
 			continue;
 		}
-		if (bitmap_skipped(&screen->bitmaps[k]) || !group_shown(which, focus, screen->bitmaps[k].group))
+		if (bitmap_skipped(&screen->bitmaps[k]) || !group_shown(which, focus, screen->bitmaps[k].group) ||
+			h3s_bitmap_skipped(which, &screen->bitmaps[k]))
 			continue;
 		/* (a widget listed twice, the same bitmap at the same bounds: drawn once - but a screen
 		blur's, flag 4, its darkening over the blur, this engine drawing it without the blur) */
@@ -7057,6 +7096,7 @@ static short test_press(void)
 	case 'r': return _h3m_right;
 	case 'x': return _h3m_x;
 	case 'c': return _h3m_change_teams;
+	case 'y': return _h3m_y;
 	}
 	return NONE;
 }
@@ -7111,6 +7151,8 @@ static boolean input_down(short input)
 		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x) || input_key_is_down(_key_e);
 	case _h3m_change_teams:
 		return (pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_analog_button_white])) || input_key_is_down(_key_q);
+	case _h3m_y:
+		return (pad && pad->buttons[_gamepad_analog_button_y]) || input_key_is_down(_key_y);
 	}
 	return FALSE;
 }
@@ -7924,6 +7966,14 @@ static boolean accept(void)
 		accepted = FALSE;
 		break;
 	case _h3m_screen_dialog:
+		/* (a friends action's line: read) */
+		if (h3s.said_on)
+		{
+			h3s.said_on = FALSE;
+			h3s.said_leaving = TRUE;
+			screen_close();
+			break;
+		}
 		/* (a refused join's reason: read) */
 		if (h3o.refusal_on)
 		{
@@ -7955,6 +8005,10 @@ static boolean accept(void)
 		break;
 	case _h3m_screen_browser:
 		accepted = h3o_browser_accept(focus);
+		break;
+	case _h3m_screen_friends:
+	case _h3m_screen_player:
+		accepted = h3s_accept(screen, focus);
 		break;
 	case _h3m_screen_options:
 		/* (a category's row opens its page; any other's value one on) */
@@ -8188,6 +8242,12 @@ static void back(void)
 	{
 		h3o.refusal_on = FALSE;
 		platform_log("h3 menu: dialog read");
+	}
+	/* (a friends action's line: read) */
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_dialog && h3s.said_on)
+	{
+		h3s.said_on = FALSE;
+		h3s.said_leaving = TRUE;
 	}
 	/* (DIRECT IP's B while its host is looked for: given up, the screen stays) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser && h3o.direct_list && h3_net_address_looking())
@@ -8454,6 +8514,8 @@ void h3_menu_update(void)
 		h3m.leaving = NONE;
 		platform_log("h3 menu: the custom games lobby for a game joined by its invite%s", h3o.matched ? " (a match's)" : "");
 	}
+	/* (friends and the player card: their answers, h3_menu_social.inc) */
+	h3s_update(h3m.stack[h3m.depth - 1]);
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	/* (the campaign lobby: controllers 2 to 4 join and leave, h3_coop.c) */
@@ -8711,6 +8773,14 @@ void h3_menu_update(void)
 				sound_play(H3_MENU_SOUND_ACCEPT);
 			}
 			break;
+		/* (Y: the friends list) */
+		case _h3m_y:
+			if (h3s_open_friends(screen))
+			{
+				sound_play(H3_MENU_SOUND_ACCEPT);
+				return;
+			}
+			break;
 		/* (LB / RB: Change Teams, a team game's) */
 		case _h3m_change_teams:
 			if (screen == _h3m_screen_lobby && h3o_lobby_teams())
@@ -8824,9 +8894,12 @@ int h3_menu_draw(void)
 		/* (a screen over a lobby: the lobby under it, as it stands) */
 		if (H3M_IS_OVERLAY(screen) && top > 0)
 		{
-			h3m_phase.at = h3m_phase.shown = h3m.at[top - 1];
-			h3m_phase.back = h3m.revealed[top - 1];
-			screen_draw(h3m.stack[top - 1], h3m.focus[top - 1]);
+			/* (the friends screens over FRIENDS: the one under it, h3_menu_social.inc) */
+			short under = h3s_under(top);
+
+			h3m_phase.at = h3m_phase.shown = h3m.at[under];
+			h3m_phase.back = h3m.revealed[under];
+			screen_draw(h3m.stack[under], h3m.focus[under]);
 		}
 		h3m_phase.at = h3m_phase.shown = h3m.at[top];
 		h3m_phase.back = h3m.revealed[top];
