@@ -2878,7 +2878,8 @@ int h3_menu_basic_draw(void const *bounds)
 	if (basic.dialog_on)
 	{
 		char const *at = basic.dialog;
-		float top = 180.0f;
+		/* (below the title, which is drawn taller than its 14 units: the first line was drawn under it) */
+		float top = 194.0f;
 		long lines = 0;
 
 		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
