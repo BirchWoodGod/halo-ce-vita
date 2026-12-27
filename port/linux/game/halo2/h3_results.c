@@ -464,10 +464,12 @@ void h3_results_player_killed(long killing_player_index, long dead_player_index,
 		if (h3r_unit_carries_flag(dead->unit_index))
 			h3_results_add(killing_player_index, _h3_results_ctf_flag_carrier_kills, 1);
 		break;
+	/* (the ball in the unit's hands, as Halo 3 asks for the carried weapon: the oddball engine's owner can
+	lag behind it) */
 	case _h3_results_game_oddball:
-		if (player_has_ball(dead_player_index))
+		if (h3r_unit_carries_flag(dead->unit_index))
 			h3_results_add(killing_player_index, _h3_results_oddball_ball_carrier_kills, 1);
-		else if (player_has_ball(killing_player_index))
+		else if (h3r_unit_carries_flag(killer->unit_index))
 			h3_results_add(killing_player_index, _h3_results_oddball_kills_as_carrier, 1);
 		break;
 	case _h3_results_game_king:
