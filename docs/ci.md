@@ -54,6 +54,7 @@ Only tests that have caught a real break run in CI, and the server start checks 
 - `tools/test_delta_docs.py`: the Delta docs against the code;
 - `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only;
 - `tools/test_ce_client.py`: the Custom Edition client's messages;
+- the Legacy wire, in its own step: `tools/test_legacy_wire.py` (every message's bytes against upstream's table, and a game with OpenCE's 44, 45 and 46 each way over the loopback address: join, play, chat, leave), with `tools/test_opence_wire.py`, `tools/test_opence_join_features.py`, `tools/test_opence_utf8_chat.py` and `tools/test_legacy_table_alias.py`. A real OpenCE build on the maps is the cross-play gate's (the command repository's `crossplay.yml`);
 - `tools/test_render_device.py`, `tools/test_rd_lower.py`, `tools/test_render_device_calltrace.py` and `tools/test_draw_hash_forms.py`: the renderer interface's contract, the lowering of the game's state to it, the call trace of the files moved onto it, and the draw hash's forms (no maps, no game);
 - `tools/test_assert_side_effects.py`: no assert hides a call the game needs;
 - `tools/test_clips_vaapi.py`: the clips' VAAPI encoder against a stand-in for libva;
