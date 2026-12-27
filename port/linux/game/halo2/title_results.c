@@ -214,6 +214,40 @@ struct title_results_event *title_results_event_add(struct title_results_game *g
 	return event;
 }
 
+/* (the room full) every other one of each player's positions dropped, so
+the whole game stays covered evenly, and the interval doubled */
+static void positions_thin(struct title_results_game *game)
+{
+	int seen[TITLE_RESULTS_PLAYERS];
+	int index, kept = 0;
+
+	memset(seen, 0, sizeof(seen));
+	for (index = 0; index < game->position_count; index++)
+	{
+		struct title_results_position const *row = &game->positions[index];
+		int slot = row->player >= 0 && row->player < TITLE_RESULTS_PLAYERS ? row->player : 0;
+
+		if (seen[slot]++ % 2)
+			continue;
+		game->positions[kept++] = *row;
+	}
+	game->positions_dropped += game->position_count - kept;
+	game->position_count = kept;
+	game->positions_seconds = game->positions_seconds > 0 ? game->positions_seconds * 2 : 1;
+}
+
+void title_results_position_add(struct title_results_game *game, float seconds, int player, float const *position)
+{
+	struct title_results_position *row;
+
+	if (game->position_count >= TITLE_RESULTS_POSITIONS)
+		positions_thin(game);
+	row = &game->positions[game->position_count++];
+	row->seconds = seconds;
+	row->player = player;
+	memcpy(row->position, position, sizeof(row->position));
+}
+
 void title_results_free(char *json)
 {
 	free(json);
@@ -376,7 +410,36 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 		}
 		text_append(&text, "}");
 	}
-	text_append(&text, "],\n \"limits\": {\"events\": %d, \"dropped\": %ld}}\n", TITLE_RESULTS_EVENTS, game->events_dropped);
+	text_append(&text, "]");
+	/* (Halo 3's) the sampled positions, as the events batch's rows: [t, slot,
+	x, y, z] */
+	if (game->position_count > 0)
+	{
+		text_append(&text, ",\n \"positions\": [");
+		for (index = 0; index < game->position_count; index++)
+		{
+			struct title_results_position const *row = &game->positions[index];
+			int axis;
+
+			text_append(&text, "%s[%.1f, %d", index ? (index % 8 ? ", " : ",\n  ") : "\n  ", (double)row->seconds,
+				row->player);
+			for (axis = 0; axis < 3; axis++)
+			{
+				float value = row->position[axis];
+
+				if (value - value != 0.0f)
+					value = 0.0f;
+				text_append(&text, ", %.3f", (double)value);
+			}
+			text_append(&text, "]");
+		}
+		text_append(&text, "]");
+	}
+	text_append(&text, ",\n \"limits\": {\"events\": %d, \"dropped\": %ld", TITLE_RESULTS_EVENTS, game->events_dropped);
+	if (game->position_count > 0)
+		text_append(&text, ", \"positions\": %d, \"positions_seconds\": %d, \"positions_dropped\": %ld",
+			TITLE_RESULTS_POSITIONS, game->positions_seconds, game->positions_dropped);
+	text_append(&text, "}}\n");
 	if (text.failed)
 	{
 		free(text.data);

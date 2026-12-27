@@ -37,6 +37,9 @@ enum
 	TITLE_RESULTS_STATISTICS = 64,
 	TITLE_RESULTS_MEDALS = 64,
 	TITLE_RESULTS_EVENTS = 4000,
+	/* (Halo 3's) sampled positions kept: past it, every other one of each
+	player's goes and the interval doubles */
+	TITLE_RESULTS_POSITIONS = 16000,
 	TITLE_RESULTS_KEY = 64,
 	TITLE_RESULTS_NAME = 48,
 	TITLE_RESULTS_TEXT = 96,
@@ -147,6 +150,14 @@ struct title_results_event
 	int weapon; /* a kill's: an index into title_results_game.weapon_keys, -1 none */
 };
 
+/* (Halo 3's) where a living player stood, sampled for heatmaps */
+struct title_results_position
+{
+	float seconds;
+	int player; /* the document's slot */
+	float position[3];
+};
+
 /* a variant's setting (its name, its value) */
 struct title_results_setting
 {
@@ -185,6 +196,13 @@ struct title_results_game
 	int event_count;
 	long events_dropped;
 	struct title_results_event events[TITLE_RESULTS_EVENTS];
+	/* (Halo 3's) each living player's position every positions_seconds (the
+	interval at the end: it doubles each time the room fills); none: no
+	"positions" member */
+	int positions_seconds;
+	int position_count;
+	long positions_dropped;
+	struct title_results_position positions[TITLE_RESULTS_POSITIONS];
 };
 
 /* (title_results.c) the document as JSON, malloc'd and terminated, its
@@ -201,6 +219,9 @@ struct title_results_weapon *title_results_weapon_of(struct title_results_player
 int title_results_weapon_key(struct title_results_game *game, char const *key);
 /* an event added (dropped and counted past TITLE_RESULTS_EVENTS) */
 struct title_results_event *title_results_event_add(struct title_results_game *game);
+/* a sampled position added; with the room full, every other one of each
+player's is dropped first (counted) and positions_seconds doubles */
+void title_results_position_add(struct title_results_game *game, float seconds, int player, float const *position);
 
 /* ---------- title_results_game.c: the game's side (a host's, Ark titles) */
 

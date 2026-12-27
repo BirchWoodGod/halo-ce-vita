@@ -6,7 +6,8 @@ title_results.c), written from records made here and printed whole for
 tools/test_title_results.py to read as JSON: a full game (every part of the
 document), a name that needs escaping, a position that is not a number, a
 game past its events' room, and a Halo 3 game's own members (its medal
-slots, a weapon's damage reporting type, the VIP and juggernaut holders).
+slots, a weapon's damage reporting type, the VIP and juggernaut holders,
+sampled positions, and positions past their room thinned).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -150,7 +151,32 @@ int main(void)
 	event->kind = TITLE_RESULTS_EVENT_HOLDER;
 	event->player = 0;
 	event->objective = TITLE_RESULTS_OBJECTIVE_JUGGERNAUT;
+	/* (sampled positions: one not a number sent as 0) */
+	game.positions_seconds = 2;
+	{
+		float where[3] = { 1.5f, -2.25f, 3.0f };
+		volatile float zero = 0.0f;
+
+		title_results_position_add(&game, 2.0f, 0, where);
+		where[1] = zero / zero;
+		title_results_position_add(&game, 4.0f, 0, where);
+	}
 	print("halo3");
+	printf("\n");
+	/* positions past the room: every other one of each player's dropped, the
+	interval doubled, and each player still there to the end */
+	memset(&game, 0, sizeof(game));
+	game.title = "halo3";
+	player(0, "Spartan", 0, 0, 0, 0);
+	player(1, "Elite", 1, 1, 0, 0);
+	game.positions_seconds = 2;
+	for (index = 0; index < TITLE_RESULTS_POSITIONS + 2; index++)
+	{
+		float where[3] = { (float)index, 0.0f, 0.0f };
+
+		title_results_position_add(&game, (float)(index / 2) * 2.0f, index % 2, where);
+	}
+	print("halo3_positions");
 	printf("\n");
 	return 0;
 }
