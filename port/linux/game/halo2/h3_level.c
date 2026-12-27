@@ -23432,7 +23432,12 @@ H3_ALIGN static boolean level_read(struct build *build)
 				Guardian's canopy came out a flat bright mint - its maps are a
 				flat grey, its colour Halo 3's lighting of the sky object, which
 				is not read yet) */
-				if (sh && sh->bitmap != NONE && (sh->group == 'senv' || (build->bitmaps[sh->bitmap].product && getenv("HALO_H3_HAZE_BLENDED"))) &&
+				/* (but in the Vita's make, and a PC making a level for it, they are: with no frame pass to haze them a
+				pixel, Guardian's canopy - 47..93 units up, through haze that keeps 0.18 of its light - was drawn as its
+				grey map alone, a pale sheet over the bright haze the original shows there. Still lit by 1, a stand-in for
+				the sky object's lighting. HALO_H3_VITA_SKY_HAZE_BLENDED=0: not hazed, as before) */
+				if (sh && sh->bitmap != NONE && (sh->group == 'senv' || (build->bitmaps[sh->bitmap].product && (getenv("HALO_H3_HAZE_BLENDED") ||
+					(h3_level_vita_make() && env_float("HALO_H3_VITA_SKY_HAZE_BLENDED", 1.0f) != 0.0f)))) &&
 					!sh->dome && !sh->water &&
 					build->atmosphere_sky.on && (!build->bitmaps[sh->bitmap].composite || build->bitmaps[sh->bitmap].product) &&
 					strstr(h3_cache_tag_name(cache, sh->h3_tag), "\\sky\\") &&
@@ -24491,6 +24496,22 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 	uv[1] = 0.5f + 0.48f * r * (flat > 1e-3f ? q[1] / flat : 0.0f);
 }
 
+/* whether a dome vertex lies under its map's rim (more than 15 degrees under the horizon, where sky_dome_coordinates clamps
+it to the rim circle). The map holds the dome above its rim alone: a vertex under it has no place on the map of its own -
+one straight under the middle, the centre of Guardian's floor disc 39 units under the level, is put at the map's middle,
+the zenith, and the floor's triangles were drawn from there out to the rim over the whole sky, their haze that of points
+under the level (0.04 where the dome over them takes 0.18 overhead and 0.9 toward the sun). In the Vita's make, and a PC
+making a level for it, a triangle with a corner under the rim is not drawn: its texels take their drawn neighbours'
+(sky_dome_write). HALO_H3_VITA_DOME_RIM=0: drawn, as before */
+H3_ALIGN static boolean sky_dome_under_rim(float const *q)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = env_float("HALO_H3_VITA_DOME_RIM", 1.0f) != 0.0f;
+	return on && h3_level_vita_make() && atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f) < -0.2617994f;
+}
+
 /* a dome texel's light from its triangle's corners (weights w): their lit
 colours mixed (texel_atmosphere off), or their albedo and positions mixed
 and that point put through the sky's atmosphere (sky_dome_draw) */
@@ -24587,6 +24608,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		long x0, x1, y0, y1, x, y;
 		int k;
 
+		if (sky_dome_under_rim(s->positions + 3 * corner[0]) || sky_dome_under_rim(s->positions + 3 * corner[1]) ||
+			sky_dome_under_rim(s->positions + 3 * corner[2]))
+		{
+			continue;
+		}
 		for (k = 0; k < 3; k++)
 		{
 			mesh_uv[k][0] = s->coordinates[2 * corner[k]];
