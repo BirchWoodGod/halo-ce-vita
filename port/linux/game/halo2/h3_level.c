@@ -12828,6 +12828,36 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 
 #include "h3_level_nav.inc"
 
+/* (debug, HALO_H3_MAKE_TIMES=1) the bitmaps' share of the read: the 360 tiles' untiling (bitmap_untile) and the
+making (bitmap_made: decoded, resized, encoded), all of them and the ones a level could take from the map as they are -
+a DXT1/3/5 kept in its own format (an original level at the size made), or a DXT5 made DXT1 (its colour blocks) */
+static struct
+{
+	long count, cheap;
+	unsigned long long untile_us, made_us, cheap_untile_us, cheap_made_us, bytes, cheap_bytes, source_bytes, cheap_source_bytes;
+} bitmap_times;
+
+H3_ALIGN static void bitmap_times_note(struct bitmap const *before, struct bitmap const *after, unsigned long long untile_us,
+	unsigned long long made_us, unsigned long made_bytes)
+{
+	boolean dxt = before->format >= 14 && before->format <= 16;
+	boolean cheap = dxt && (after->format == before->format || (before->format == 16 && after->format == 14));
+
+	bitmap_times.count++;
+	bitmap_times.untile_us += untile_us;
+	bitmap_times.made_us += made_us;
+	bitmap_times.bytes += made_bytes;
+	bitmap_times.source_bytes += before->size;
+	if (cheap)
+	{
+		bitmap_times.cheap++;
+		bitmap_times.cheap_untile_us += untile_us;
+		bitmap_times.cheap_made_us += made_us;
+		bitmap_times.cheap_bytes += made_bytes;
+		bitmap_times.cheap_source_bytes += before->size;
+	}
+}
+
 /* (debug, HALO_H3_MAKE_TIMES=1: the time of each of the make's stages below, from the make's setup and from the
 stage before) */
 H3_ALIGN static void make_time_stage(char const *what)
@@ -12845,6 +12875,17 @@ H3_ALIGN static void make_time_stage(char const *what)
 		began = last = now;
 	platform_log("h3 level: make time: %s at %.0f ms (%.0f ms after the last)", what, (double)(now - began) / 1e3,
 		(double)(now - last) / 1e3);
+	if (!strcmp(what, "setup"))
+		memset(&bitmap_times, 0, sizeof(bitmap_times));
+	else if (bitmap_times.count)
+	{
+		platform_log("h3 level: make time: bitmaps made so far %ld (%llu KB read, %llu KB made): untiled in %.1f ms, made in %.1f ms; "
+			"of them a DXT kept as it is (or DXT5 -> DXT1) %ld (%llu KB read, %llu KB made): untiled in %.1f ms, made in %.1f ms",
+			bitmap_times.count, bitmap_times.source_bytes >> 10, bitmap_times.bytes >> 10, bitmap_times.untile_us / 1e3,
+			bitmap_times.made_us / 1e3, bitmap_times.cheap, bitmap_times.cheap_source_bytes >> 10, bitmap_times.cheap_bytes >> 10,
+			bitmap_times.cheap_untile_us / 1e3, bitmap_times.cheap_made_us / 1e3);
+		memset(&bitmap_times, 0, sizeof(bitmap_times));
+	}
 	last = now;
 }
 
@@ -16495,6 +16536,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 	unsigned char *made = NULL, *bytes;
 	unsigned long got = 0;
 	struct bitmap before = *b;
+	unsigned long long untile_at, made_at;
 
 	/* (a bitmap the pack has after all - its record as noted only now: its
 	pixels were read, but are not made) */
@@ -16502,12 +16544,15 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 		return;
 	if (pixel_pack.read)
 		pixel_pack.made++;
+	untile_at = vita_host_time_us();
 	bitmap_untile(b, p);
+	made_at = vita_host_time_us();
 
 	h3t4_substitute_keep(build, b, p, b->scale_source != NONE ? &scale_mean : NULL);
 	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
 	if (!bytes)
 		return;
+	bitmap_times_note(&before, b, made_at - untile_at, vita_host_time_us() - made_at, got);
 	stream_pad(stream, 0x80);
 	b->file_offset = stream_offset(stream);
 	h3t4_substitute_offset(build, b, b->file_offset);
