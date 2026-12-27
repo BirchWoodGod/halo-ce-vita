@@ -1247,8 +1247,8 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	object->object.base_change_colors[3] = object->object.outgoing_change_colors[3] = secondary;
 	if (getenv("HALO_H2_DEBUG"))
 	{
-		static long said[16];
-		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 15;
+		static long said[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) % HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 
 		if (said[absolute] != player->unit_index)
 		{
