@@ -35,6 +35,7 @@ each frame's presentation.
 #include <psp2/shacccg.h>
 
 #include <malloc.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -629,6 +630,180 @@ static const char blit_fragment_source[] =
 float halo_brightness_curve(void);
 /* the curve the next blit_texture applies (0: none) */
 static float blit_curve;
+
+#ifdef HALO_HALO2
+/* ---------- a Halo 3 level's screen curve
+
+A Halo 3 level's frame holds the square root of its light at the level's
+exposure, clamped at white (the engine's h3_frame.c). The desktop squares it
+back, clips it at the tone curve's white (1.4938) and takes the tone curve
+(1.0041 c - 0.15 c^3); the Xbox 360 then shows the toned value through its
+display ramp, c^(1 / 1.95) (h3_screen_value). The Vita showed the stored
+value as it is: close to that ramp in the shade, but its brights not rolled
+off by the tone curve's shoulder. Here
+the 3D picture is scaled to the display through that curve, on Halo 3 levels
+only, in the blit that is made anyway (the interface is drawn after it, as
+the desktop draws it after its pass: the split is made at every scale on
+those levels). The curve is a degree-5 polynomial of the stored value
+fitted by least squares to the exact one (within one 8-bit step), the
+display's brightness setting folded in. No bloom and no auto-exposure (the
+level's own exposure, as the bake). HALO_H3_SCREEN_CURVE=0: none (as
+before) */
+static const char blit_h3_fragment_source[] =
+	"float4 main(float2 texcoord : TEXCOORD0, uniform sampler2D source, uniform float4 grade[2] : BUFFER[0]) : COLOR\n"
+	"{\n"
+	"	float3 s = tex2D(source, texcoord).rgb;\n"
+	"	float3 c = ((((grade[1].y * s + grade[1].x) * s + grade[0].w) * s + grade[0].z) * s + grade[0].y) * s + grade[0].x;\n"
+	"	return float4(saturate(c), 1.0);\n"
+	"}\n";
+
+/* (d3d8_gxm.c's present, on the game's thread: this frame is a Halo 3 level's, not its main menu's) */
+volatile int vgxm_h3_screen_level;
+/* (the program, made at its first use: 0 not tried, -1 failed) */
+static long blit_h3_fragment;
+static float blit_h3_coefficients[8];
+static float blit_h3_brightness = -100.0f;
+/* the next blit_texture's program and values (0: the plain blit's) */
+static unsigned long blit_program_next;
+
+/* the picture for a stored value s (0..1): the tone curve, then the Xbox 360's display ramp - its toned value
+(read back from its 7e3 target, which decodes to the value itself) to the power 1 / 1.95 (the game's gamma ramp,
+_gamma_ramp_7e3 with gamma 1.95 at the default setting). HALO_H3_SCREEN_TRANSFER=1: the desktop's fitted 32-step
+table instead (d3d8_gl.c's composite, darker under 2% of white) */
+static float h3_screen_value(float s)
+{
+	static const float ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f,
+		0.0841f, 0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f,
+		0.4057f, 0.4399f, 0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f, 1.0f, 1.0f };
+	float c = s * s, y, v, t, f;
+	int e, i;
+
+	if (c > 1.4938015821857215f)
+		c = 1.4938015821857215f;
+	c = ((c * -0.15f) * c + 1.0041494251232542f) * c;
+	if (c < 0.0f)
+		c = 0.0f;
+	{
+		static int table = -1;
+
+		if (table < 0)
+			table = getenv("HALO_H3_SCREEN_TRANSFER") && atoi(getenv("HALO_H3_SCREEN_TRANSFER")) == 1;
+		if (!table)
+			return powf(c > 1.0f ? 1.0f : c, 1.0f / 1.95f);
+	}
+	y = (c > 1.0f ? 1.0f : c) * 32.0f;
+	if (y <= 0.25f)
+		v = y * 512.0f;
+	else
+	{
+		for (e = -2; e < 4 && y >= (float)(2 << (e + 2)) / 4.0f; e++)
+			;
+		/* (e = floor(log2(y)), at most 4) */
+		v = 128.0f * (float)(e + 3) + (y / (e >= 0 ? (float)(1 << e) : 1.0f / (float)(1 << -e)) - 1.0f) * 128.0f;
+		if (v > 128.0f * (float)(e + 3) + 127.0f)
+			v = 128.0f * (float)(e + 3) + 127.0f;
+	}
+	t = (v > 1023.0f ? 1023.0f : v) / 32.0f;
+	i = (int)t;
+	if (i > 31)
+		i = 31;
+	f = t - (float)i;
+	return ramp[i] + (ramp[i + 1] - ramp[i]) * f;
+}
+
+/* the curve's polynomial (degree 5) fitted to h3_screen_value then the brightness curve, by least squares */
+static void h3_screen_fit(float brightness)
+{
+	double a[6][7];
+	int n, i, j, k;
+
+	memset(a, 0, sizeof(a));
+	for (n = 0; n <= 512; n++)
+	{
+		double s = n / 512.0, p[6], y = h3_screen_value((float)s);
+
+		y = y + brightness * y * (1.0 - y);
+		p[0] = 1.0;
+		for (i = 1; i < 6; i++)
+			p[i] = p[i - 1] * s;
+		for (i = 0; i < 6; i++)
+		{
+			for (j = 0; j < 6; j++)
+				a[i][j] += p[i] * p[j];
+			a[i][6] += p[i] * y;
+		}
+	}
+	for (i = 0; i < 6; i++)
+	{
+		int best = i;
+
+		for (k = i + 1; k < 6; k++)
+			if ((a[k][i] < 0 ? -a[k][i] : a[k][i]) > (a[best][i] < 0 ? -a[best][i] : a[best][i]))
+				best = k;
+		for (j = 0; j < 7; j++)
+		{
+			double t = a[i][j];
+
+			a[i][j] = a[best][j];
+			a[best][j] = t;
+		}
+		for (k = 0; k < 6; k++)
+		{
+			double m;
+
+			if (k == i || a[i][i] == 0.0)
+				continue;
+			m = a[k][i] / a[i][i];
+			for (j = i; j < 7; j++)
+				a[k][j] -= m * a[i][j];
+		}
+	}
+	memset(blit_h3_coefficients, 0, sizeof(blit_h3_coefficients));
+	for (i = 0; i < 6; i++)
+		blit_h3_coefficients[i] = a[i][i] != 0.0 ? (float)(a[i][6] / a[i][i]) : 0.0f;
+}
+
+/* whether this frame's 3D picture takes the Halo 3 screen curve */
+static int h3_screen_curve_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		const char *setting = getenv("HALO_H3_SCREEN_CURVE");
+
+		on = !setting || !*setting || atoi(setting) != 0;
+	}
+	return on && blit_h3_fragment >= 0 && vgxm_h3_screen_level;
+}
+
+/* (blit) the curve's program and values set for the next blit_texture; FALSE: none */
+static int h3_screen_curve_begin(void)
+{
+	float brightness;
+
+	if (!h3_screen_curve_on())
+		return 0;
+	if (!blit_h3_fragment)
+	{
+		blit_h3_fragment = (long)vgxm_shader_get(blit_h3_fragment_source, 1);
+		log_line("gxm: the Halo 3 screen curve's program %s", blit_h3_fragment ? "made" : "did not compile: the picture as stored");
+		if (!blit_h3_fragment)
+		{
+			blit_h3_fragment = -1;
+			return 0;
+		}
+	}
+	brightness = halo_brightness_curve();
+	if (brightness != blit_h3_brightness)
+	{
+		blit_h3_brightness = brightness;
+		h3_screen_fit(brightness);
+	}
+	blit_program_next = (unsigned long)blit_h3_fragment;
+	return 1;
+}
+#endif
 
 /* (debug, HALO_MEMORY_LOW) the free memory after a step of the start-up */
 static void memory_stage(const char *when)
@@ -4435,14 +4610,30 @@ static void blit_texture(const SceGxmTexture *texture, float left, float top, fl
 
 	if (!vertex_program)
 		return;
-	fragment_program = fragment_program_get(gxm.blit_fragment, gxm.blit_vertex, NULL);
+#ifdef HALO_HALO2
+	if (blit_program_next)
+	{
+		fragment_program = fragment_program_get(blit_program_next, gxm.blit_vertex, NULL);
+		uniforms = vgxm_worker_alloc(8 * sizeof(float), 16);
+		if (uniforms)
+			memcpy(uniforms, blit_h3_coefficients, 8 * sizeof(float));
+		blit_program_next = 0;
+	}
+	else
+#endif
+	{
+		fragment_program = fragment_program_get(gxm.blit_fragment, gxm.blit_vertex, NULL);
+		uniforms = vgxm_worker_alloc(4 * sizeof(float), 16);
+		if (uniforms)
+		{
+			uniforms[0] = blit_curve;
+			uniforms[1] = uniforms[2] = uniforms[3] = 0.0f;
+		}
+	}
 	vertices = vgxm_worker_alloc(4 * 4 * sizeof(float), 16);
 	indices = vgxm_worker_alloc(4 * sizeof(unsigned short), 16);
-	uniforms = vgxm_worker_alloc(4 * sizeof(float), 16);
 	if (!fragment_program || !vertices || !indices || !uniforms)
 		return;
-	uniforms[0] = blit_curve;
-	uniforms[1] = uniforms[2] = uniforms[3] = 0.0f;
 	x0 = 2.0f * left / DISPLAY_WIDTH - 1.0f;
 	x1 = 2.0f * (left + width) / DISPLAY_WIDTH - 1.0f;
 	y0 = 1.0f - 2.0f * top / DISPLAY_HEIGHT;
@@ -4521,6 +4712,10 @@ static void blit(struct target *source)
 	/* (the 3D picture, and the interface in it when it is not on its own
 	layer: the display's brightness setting) */
 	blit_curve = halo_brightness_curve();
+#ifdef HALO_HALO2
+	/* (a Halo 3 level's: its screen curve, the brightness in it) */
+	h3_screen_curve_begin();
+#endif
 	blit_texture(&texture, gxm.picture_left, gxm.picture_top, gxm.picture_width, gxm.picture_height);
 	blit_curve = 0.0f;
 }
@@ -6867,6 +7062,11 @@ static int interface_full_scale(const struct target *source)
 	up with the picture; in play as ever) */
 	if (halo_menu_style_online() && halo_main_menu_loaded())
 		return 0;
+#ifdef HALO_HALO2
+	/* (a Halo 3 level's screen curve: the picture alone takes it, the interface drawn after, at any scale) */
+	if (h3_screen_curve_on())
+		return 0;
+#endif
 	return !split_anyway && source->scale_x <= 0.0f && source->scale_y <= 0.0f;
 }
 
