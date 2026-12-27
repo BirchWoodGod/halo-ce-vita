@@ -572,6 +572,13 @@ int h3_obj8_on(char const *name);
 /* (the level's tag image: h3_level.c's "the level's tag image" below) where the make put the pieces an image keeps
 apart (the writer's), and the image a make takes them from (the loader's) */
 enum { LEVEL_IMAGE_MADE_BITMAPS = 64 };
+/* (the kit this make reads, h2kit.pack: its data's size, sum and builder - a tag image's kit ranges are that pack's
+bytes, taken only from a kit with the same) */
+static struct
+{
+	boolean known;
+	unsigned long size, crc, version;
+} level_kit_identity;
 static struct
 {
 	unsigned long bsp_offset, bsp_size, bsp_link, lightmap_offset;
@@ -604,6 +611,7 @@ static struct
 	boolean whole_taken;            /* the level taken whole (level_image_whole_take) */
 	long bitmaps_taken;             /* the read's made bitmaps taken (level_image_bitmaps_take) */
 	boolean module_ok[4];           /* each module's key this build's (the BSP, the bitmaps, the light, the tags) */
+	unsigned long kit_size, kit_crc, kit_version;   /* (its kit ranges') the kit's identity; 0 none */
 } level_image;
 /* (the bind) the water splashes' first made bitmap the make mapped them from (NONE: none) */
 static long level_bind_water_first = NONE;
@@ -28056,6 +28064,10 @@ H3_ALIGN static unsigned char *kit_load(struct build *build, struct scene_pack_i
 	tag_validate_pack_allow_globals(FALSE);
 	platform_log("h3 level: the kit from h2kit.pack: %ld tags, %lu KB of tags, %lu KB of data", info->tag_count,
 		info->tags_size / 1024, info->data_size / 1024);
+	level_kit_identity.known = TRUE;
+	level_kit_identity.size = info->data_size;
+	level_kit_identity.crc = info->data_crc;
+	level_kit_identity.version = info->builder_version;
 
 	return tags;
 }
@@ -33766,7 +33778,9 @@ enum
 	                                   format, mipmaps, place in the virtual file and size */
 	_level_image_own = 0,           /* the image's bytes at `where` */
 	_level_image_pixel_pack,        /* the pixel pack's bytes at `where` */
-	_level_image_tag_cache          /* the tag cache's bytes at `where` from its start */
+	_level_image_tag_cache,         /* the tag cache's bytes at `where` from its start */
+	_level_image_kit,               /* the kit's (h2kit.pack, on the card already) data at `where`: a kit of the head's identity */
+	LEVEL_IMAGE_KIT = 240           /* (the head) the kit's data size, sum and builder version (12 bytes; 0 0 0 no kit range) */
 };
 #define LEVEL_IMAGE_MAGIC 0x6C766C33UL  /* "3lvl" */
 
@@ -33896,7 +33910,7 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	unsigned long const chunk = 256UL * 1024UL;
 	boolean ok = file != NULL;
 	char map[700];
-	long k;
+	long k, kit_ranges = 0;
 
 	if (!ok)
 		return FALSE;
@@ -33961,9 +33975,9 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 	{
 		struct direct_range const *r = &direct.ranges[k];
 		int kind = r->kind == _direct_range_pixel_pack ? _level_image_pixel_pack : r->kind == _direct_range_in_place ?
-			_level_image_tag_cache : _level_image_own;
-		unsigned long where = kind == _level_image_pixel_pack ? r->pack_offset : kind == _level_image_tag_cache ?
-			(unsigned long)(r->memory - tags) : at;
+			_level_image_tag_cache : r->kind == _direct_range_pack && level_kit_identity.known ? _level_image_kit : _level_image_own;
+		unsigned long where = kind == _level_image_pixel_pack || kind == _level_image_kit ? r->pack_offset :
+			kind == _level_image_tag_cache ? (unsigned long)(r->memory - tags) : at;
 
 		pack_put(&q, r->offset, 4);
 		pack_put(&q, r->size, 4);
@@ -33976,6 +33990,7 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 			own++;
 			own_bytes += r->size;
 		}
+		kit_ranges += kind == _level_image_kit;
 	}
 	/* (the head) */
 	memset(head, 0, sizeof(head));
@@ -34022,6 +34037,11 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 			pack_put(&q, level_module_version(m), 4);
 			pack_put(&q, keys[m], 8);
 		}
+		/* (the kit its kit ranges are) */
+		q = head + LEVEL_IMAGE_KIT;
+		pack_put(&q, kit_ranges ? level_kit_identity.size : 0, 4);
+		pack_put(&q, kit_ranges ? level_kit_identity.crc : 0, 4);
+		pack_put(&q, kit_ranges ? level_kit_identity.version : 0, 4);
 	}
 	ok = ok && fwrite(head, 1, sizeof(head), file) == sizeof(head);
 	sum = make_audit_sum(head, sizeof(head), sum);
@@ -34046,7 +34066,8 @@ H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned
 		unsigned long done, padded = (r->size + 0xFFF) & ~0xFFFUL;
 		unsigned long long range_sum = 14695981039346656037ULL;
 
-		if (r->kind == _direct_range_pixel_pack || r->kind == _direct_range_in_place)
+		if (r->kind == _direct_range_pixel_pack || r->kind == _direct_range_in_place ||
+			(r->kind == _direct_range_pack && level_kit_identity.known))
 			continue;
 		for (done = 0; ok && done < padded; done += chunk)
 		{
@@ -34242,6 +34263,13 @@ H3_ALIGN static void level_image_open(char const *maps_directory, char const *na
 	if (v[1] == 3)
 		for (k = 0; k < NUMBER_OF_LEVEL_MODULES; k++)
 			level_image.module_ok[k] = TRUE;
+	else
+	{
+		q = head + LEVEL_IMAGE_KIT;
+		level_image.kit_size = (unsigned long)pack_get(&q, 4);
+		level_image.kit_crc = (unsigned long)pack_get(&q, 4);
+		level_image.kit_version = (unsigned long)pack_get(&q, 4);
+	}
 	level_image.tag_bytes = v[3];
 	level_image.range_count = v[4];
 	level_image.end = v[5];
@@ -34818,6 +34846,15 @@ H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigne
 
 	if (!level_image.on || !level_image.module_ok[_level_module_tags] || !wanted || level_image.tag_bytes > room || !level_image.table)
 		return FALSE;
+	/* (its kit ranges: this card's kit, the same one) */
+	if (level_image.kit_size && (!level_kit_identity.known || level_kit_identity.size != level_image.kit_size ||
+		level_kit_identity.crc != level_image.kit_crc || level_kit_identity.version != level_image.kit_version))
+	{
+		platform_log("h3 level: the tag image's kit ranges are another kit's (%lu KB, sum %08lx, builder %lu; this card's %lu KB, %08lx, %lu): "
+			"made here", level_image.kit_size >> 10, level_image.kit_crc, level_image.kit_version, level_kit_identity.size >> 10,
+			level_kit_identity.crc, level_kit_identity.version);
+		return FALSE;
+	}
 	table = level_image.table;
 	if (fseek(level_image.file, LEVEL_IMAGE_HEAD, SEEK_SET) || fread(header, 1, CACHE_HEADER_SIZE, level_image.file) != CACHE_HEADER_SIZE ||
 		fread(tags_base, 1, level_image.tag_bytes, level_image.file) != level_image.tag_bytes)
@@ -34851,6 +34888,8 @@ H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigne
 
 		if (kind == _level_image_pixel_pack)
 			added = direct_range_add(o, n, _direct_range_pixel_pack, NULL, where);
+		else if (kind == _level_image_kit)
+			added = direct_range_add(o, n, _direct_range_pack, NULL, where);
 		else if (kind == _level_image_tag_cache && where + n <= room)
 		{
 			added = direct_range_add(o, n, _direct_range_in_place, tags_base + where, 0);
