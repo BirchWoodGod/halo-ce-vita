@@ -6,7 +6,8 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
 
 - **Idle.** The server hosts its playlist's first game as usual, but on no
   list and with the countdown held, so nobody plays there. Its status tells
-  the site it is free, and which playlists it plays.
+  the site it is free, which playlists it plays, and (Halo 2, Halo 3) its
+  set of files: the site gives it only that set's playlists.
 - **Reserved.** The site's poll answer names a match: the server checks it
   can play the map and game type (else it refuses it, and the site tries
   another server), plays them next (dedicated_server_play), and makes a
@@ -76,6 +77,7 @@ at first: a good one lets its machine in however it was known before.
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_moderation.h"
 
@@ -1216,6 +1218,15 @@ long server_matchmaking_status_json(
 		at += strspn(at, ", ");
 	}
 	put(text, size, &length, "]");
+	/* (additive: Halo 2's and Halo 3's set of files, "mcc", "xbox" or
+	"xbox360", so the site gives this server only its set's playlists) */
+	{
+		char const *id, *name, *files, *files_name;
+
+		server_commands_title(&id, &name, &files, &files_name);
+		if (files)
+			put(text, size, &length, ", \"files\": \"%s\"", files);
+	}
 	if (matchmaking.bots)
 		put(text, size, &length, ", \"bots\": true");
 	if (matchmaking.state != _state_idle)
