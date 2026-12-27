@@ -13846,8 +13846,8 @@ static struct
 		unsigned long tag_datum;    /* its bitmap tag in the made level (h3_level_native_bitmaps_warm) */
 	} *records;
 	long count, capacity;
-	/* (the log) */
-	long reads, failures, mismatches;
+	/* (the log; copies: reads served from bytes kept from an earlier read) */
+	long reads, failures, mismatches, copies;
 	unsigned long long read_us, most_us, read_bytes;
 } native;
 
@@ -15616,6 +15616,7 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 	pthread_mutex_lock(&native_workers.lock);
 	if (native_kept_copy(record, start, size, out))
 	{
+		native.copies++;
 		pthread_mutex_unlock(&native_workers.lock);
 		return TRUE;
 	}
@@ -32388,9 +32389,11 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		long done = 0, target, first, counted = NONE;
 		float from = h3_load_make_done() + 0.02f;
 
+		/* (a read is served by being made, by failing, or by a copy of bytes kept from an earlier read - two
+		bitmaps of the level sharing a record's pixels: counted too, else the wait ran its whole 10 s for them) */
 		pthread_mutex_lock(&native_workers.lock);
-		target = native.reads + native.failures + asked;
-		first = native.reads + native.failures;
+		target = native.reads + native.failures + native.copies + asked;
+		first = native.reads + native.failures + native.copies;
 		pthread_mutex_unlock(&native_workers.lock);
 		/* (the loading screen still up over the wait - h2_loading.c -, its bar
 		on by the bitmaps made, a frame of it each 16 ms at most) */
@@ -32398,7 +32401,7 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		while (vita_host_time_us() - began < 10000000ULL)
 		{
 			pthread_mutex_lock(&native_workers.lock);
-			done = native.reads + native.failures;
+			done = native.reads + native.failures + native.copies;
 			pthread_mutex_unlock(&native_workers.lock);
 			if (done >= target)
 				break;
