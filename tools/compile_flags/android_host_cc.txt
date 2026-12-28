@@ -1,5 +1,5 @@
 # android_host_cc: $android_host_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 142 units, 5 sets of flags (tools/compile_flags.py)
+# 141 units, 5 sets of flags (tools/compile_flags.py)
 
 flags: -O2 -g -fPIC -Wall -Wno-unused-function -D_GNU_SOURCE -Iport/android/include -Iport/android/host -Ibuild/android/third_party/SDL3/include -Iport/linux/src -Iport/third_party/tomlc17
   build/android/host/host_import_table.c -> build/android/host/obj/host_import_table.c.o
@@ -17,7 +17,6 @@ flags: -O2 -g -fPIC -Wall -Wno-unused-function -D_GNU_SOURCE -Iport/android/incl
   port/linux/src/posix_files.c -> build/android/host/obj/posix_files.c.o
   port/linux/src/posix_mcc_preview.c -> build/android/host/obj/posix_mcc_preview.c.o
   port/linux/src/posix_net.c -> build/android/host/obj/posix_net.c.o
-  port/linux/src/posix_process.c -> build/android/host/obj/posix_process.c.o
   port/third_party/tomlc17/tomlc17.c -> build/android/host/obj/tomlc17.c.o
 
 flags: -O2 -g -fPIC -Wall -Wno-unused-function -D_GNU_SOURCE -Iport/android/include -Iport/android/host -Ibuild/android/third_party/SDL3/include -Iport/linux/src -Iport/third_party/tomlc17 -DHALO_GAME_BROWSER -Iport/third_party/mbedtls/include
