@@ -47,9 +47,14 @@ pages, not through copies.
   tag with the same group and name is keyed again with `#n`.
   `native_tag_find_key` turns a key back into this map's tag. Two machines
   that hold the same tags then agree by name, not by index (#4362, #4368).
-- **The make's output hash.** `HALO_H3_MAKE_HASH=1` logs one number over the
-  made level's header, its tags and the whole virtual file. Two builds, or
-  the two read paths, can be shown to make the same level.
+- **The make's output hash.** `HALO_H3_MAKE_HASH=1` logs a hash of the made
+  level's header, one of its tags and one of the whole virtual file. `2` adds
+  one line per range of the virtual file. `HALO_H3_MAKE_DUMP=<folder>` writes
+  the tags and the virtual file out, under the data folder. With these, two
+  builds or the two read paths can be compared byte for byte. The make
+  already differs a little from run to run (#4383): 69 of Guardian's 89,324
+  pages, the same ones each time. So a compare checks that two builds differ
+  only where two runs of one build do.
 
 ## Shared and per title
 
