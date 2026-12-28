@@ -253,7 +253,8 @@ playlists, the bans, the results. The site runs it only with
 beside `HALO_DEDICATED_MATCHMAKING`. Without them nothing below happens.
 
 - **The server's status** adds `"donate": {"network", "handle", "invite",
-  "maps": {name: sha256 or "missing"}, "hashing", "game"?}`. `maps` holds the
+  "build", "maps": {name: sha256 or "missing"}, "hashing", "game"?}`.
+  `build` is its version, as `--version` prints it. `maps` holds the
   maps the site asked about (`want`), hashed a few megabytes a frame while
   the server is idle. `game` is its idle game's invite while it is not yet
   approved, for the site's reachability check; never once it is approved.

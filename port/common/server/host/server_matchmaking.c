@@ -538,6 +538,8 @@ static void donate_hash_step(
 /* the "donate" member of the status: the network, the handle, the invite,
 the maps' digests as far as they are hashed; and, until the network approves
 the server, its game's invite, for the network's reachability check */
+const char *updater_version(void);
+
 static void donate_status_json(
 	char *text,
 	long size,
@@ -545,9 +547,20 @@ static void donate_status_json(
 {
 	int index;
 	boolean hashing = FALSE;
+	char build[32];
+	const char *version = updater_version();
 
+	/* (the build, as the network's build check reads it: its version, kept
+	only as plain characters) */
+	for (index = 0; version && version[index] && index < (int)sizeof(build) - 1; index++)
+	{
+		char character = version[index];
+
+		build[index] = character > ' ' && character < 127 && character != '"' && character != '\\' ? character : '?';
+	}
+	build[index] = 0;
 	put(text, size, length, ", \"donate\": {\"network\": \"%s\", \"handle\": \"%s\", \"invite\": \"%s\", "
-		"\"maps\": {", donate.network, donate.handle, donate.invite);
+		"\"build\": \"%s\", \"maps\": {", donate.network, donate.handle, donate.invite, build);
 	for (index = 0; index < donate.map_count; index++)
 	{
 		if (!donate.maps[index].digest[0])
