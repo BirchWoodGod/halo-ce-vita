@@ -65,6 +65,9 @@ enum
 	VW_VITA_PORT = 1337
 };
 
+/* the folder in the data folder that --make-vita-maps fills (MAPS' MAKE VITA MAPS and the Vita page's) */
+#define VW_MADE_FOLDER "warthog-vita-maps"
+
 /* the games (ODST is found and named, not offered: the Vita has no build of it) */
 enum
 {

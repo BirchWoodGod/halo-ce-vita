@@ -3144,7 +3144,7 @@ static void vita_maps_scan(void)
 	vita_maps.count = 0;
 	vita_maps.scanned = 1;
 	if (!vita_maps.folder[0])
-		snprintf(vita_maps.folder, sizeof(vita_maps.folder), "%s/warthog-vita-maps", launcher.root);
+		snprintf(vita_maps.folder, sizeof(vita_maps.folder), "%s/" VW_MADE_FOLDER, launcher.root);
 	for (set = 0; set < (int)(sizeof(sets) / sizeof(sets[0])); set++)
 	{
 		char path[PATH_SIZE], name[256];

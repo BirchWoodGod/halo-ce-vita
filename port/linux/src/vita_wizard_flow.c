@@ -361,7 +361,7 @@ static int level_current(const struct vw_flow *flow, const struct vw_level *leve
 	level_key(level, "made", key, sizeof(key));
 	vw_memory_get(&flow->memory, key, value, sizeof(value));
 	level_mark(flow, level, mark, sizeof(mark));
-	snprintf(path, sizeof(path), "%s/warthog-vita-maps/vitamaps/%s/%s/delta.idx", flow->data_root, vw_game_title(level->game),
+	snprintf(path, sizeof(path), "%s/" VW_MADE_FOLDER "/vitamaps/%s/%s/delta.idx", flow->data_root, vw_game_title(level->game),
 		level->name);
 	return value[0] && !strcmp(value, mark) && vw_is_file(path);
 }
@@ -429,7 +429,7 @@ static int make_next(struct vw_flow *flow)
 		environment[0] = files;
 		environment[1] = menus;
 		environment[2] = NULL;
-		snprintf(made, sizeof(made), "%s/warthog-vita-maps", flow->data_root);
+		snprintf(made, sizeof(made), "%s/" VW_MADE_FOLDER, flow->data_root);
 		flow->make_game = game;
 		if (!flow->jobs.make_start(flow->jobs.context, made, levels, count, environment))
 			return -1;
@@ -704,7 +704,7 @@ static void job_build(struct vw_flow *flow)
 	int game, index;
 
 	memset(job, 0, sizeof(*job));
-	snprintf(job->made, sizeof(job->made), "%s/warthog-vita-maps", flow->data_root);
+	snprintf(job->made, sizeof(job->made), "%s/" VW_MADE_FOLDER, flow->data_root);
 	flow->package = vw_app_package(job->package, sizeof(job->package));
 	job->vita_has_app = flow->way == _way_card ? flow->cards[flow->card].has_app || flow->cards[flow->card].has_dev_app :
 		flow->vita.has_app || flow->vita.has_dev_app;
