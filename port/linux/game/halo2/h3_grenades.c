@@ -121,8 +121,13 @@ enum
 	/* (the network: h3_equipment.c's message, its entries' size and this one's kind) */
 	H3G_NET_ENTRY_SIZE = 44,
 	H3G_NET_DETONATION = 5,
-	H3G_NET_TOLD = 16,               /* (a client: the host's detonations kept until its next tick) */
-	H3G_NET_CATCH_UP_TICKS = 30      /* (a client: how late one may be flown on) */
+	H3G_NET_TOLD = 64,               /* (a client: the host's entries kept until its next tick) */
+	H3G_NET_SENT = 24,               /* (the host: a message's entries, a datagram's worth) */
+	H3G_NET_END = 1 << 1,            /* (an entry's flags: one of a detonation's things ended, ...) */
+	H3G_NET_END_OBJECT = 1 << 2,     /* (... on an object) */
+	H3G_NET_END_FIRE = 1 << 3,       /* (... a fire, burning there from then) */
+	H3G_NET_CATCH_UP_TICKS = 30,     /* (a client: how late one may be flown on) */
+	H3G_NET_HOLD_TICKS = 10          /* (a client: how long a fragment that struck something waits for the host's word) */
 };
 
 /* ---------- structures */
@@ -183,6 +188,9 @@ struct h3g_thrown
 	/* (its detonation's number, and which of its things it is: the logs') */
 	unsigned short detonation;
 	short n;
+	/* (a client: a fragment that struck the level or its scenery - what - held there unseen until this tick for the
+	host's word: the host's may have struck one of the moving things this machine's passes, or another object first) */
+	long held_until, held_object;
 };
 
 /* a detonation as every machine throws it: what the host's entry says */
@@ -242,6 +250,9 @@ static struct
 	short told_count;
 	unsigned short number;
 	long heard, dropped;
+	/* (the host) this tick's entries, sent as the tick's update ends */
+	unsigned char sent[H3G_NET_SENT][H3G_NET_ENTRY_SIZE];
+	short sent_count;
 } h3g_net;
 
 static struct h3g_live *h3g_live(void)
@@ -820,7 +831,23 @@ A detonation, 44 bytes, little endian:
 	28	the axis its things leave about (3 x 16 bits signed: 32767 is 1)
 	34	the grenade's forward (the same)
 	40	its thrower's player (its index among the game's players, 16 bits; 0xFFFF none), 42 its team (0xFF none)
-The host sends it reliably to every client as the grenade goes off. */
+The host sends it reliably to every client as the grenade goes off.
+
+One of its things ended, as the host has it (flags bit 1), each as it ends: a fragment that struck something, a fire
+that came down and burns:
+	0	5
+	1	flags: bit 1 (2) a thing's end; bit 2 (4) it struck an object; bit 3 (8) a fire, burning there from then
+	2	the detonation's number (16 bits)
+	4	the thing: its kind times 100 and its place among the kind's (16 bits)
+	8	where it ended (3 floats)
+	20	the host's tick then
+	24	the grenade (the detonation's hash)
+	28	the object it struck (its datum index, which every machine's copy shares; -1 none)
+	32	a fire's surface normal (3 x 16 bits signed)
+A client's things strike the level and its scenery as the host's do, but not the units, vehicles and the
+rest that move, which no two machines have in quite the same place: what they strike, and where a fire comes
+down on one, is the host's word. So what a client sees a fragment strike is what the host dealt the damage
+to. */
 
 static unsigned long h3g_hash(char const *name)
 {
@@ -923,13 +950,77 @@ static boolean h3g_detonation_get(unsigned char const *entry, struct h3g_detonat
 	d->at.x = h3g_get_real(entry + 8);
 	d->at.y = h3g_get_real(entry + 12);
 	d->at.z = h3g_get_real(entry + 16);
-	d->host_tick = (long)h3g_get32(entry + 20);
+	d->host_tick = (long)(int)h3g_get32(entry + 20);
 	h3g_get_unit(entry + 28, &d->axis);
 	h3g_get_unit(entry + 34, &d->forward);
 	d->owner_object_index = NONE;
 	d->owner_player_index = NONE;
 	d->owner_team_index = entry[42] != 0xFF ? (short)entry[42] : NONE;
 	return TRUE;
+}
+
+/* (the host) an entry for this tick's message to every client */
+static void h3g_net_send(unsigned char const *entry)
+{
+	if (h3g_net.sent_count >= H3G_NET_SENT)
+	{
+		struct
+		{
+			struct distributed_message_header header;
+			unsigned char entries[H3G_NET_SENT][H3G_NET_ENTRY_SIZE];
+		} message;
+
+		memcpy(message.entries, h3g_net.sent, sizeof(message.entries));
+		distributed_send(&message, _distributed_message_h3_equipment, h3g_net.sent_count,
+			(word)(sizeof(message.header) + (size_t)h3g_net.sent_count * H3G_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+		h3g_net.sent_count = 0;
+	}
+	memcpy(h3g_net.sent[h3g_net.sent_count++], entry, H3G_NET_ENTRY_SIZE);
+}
+
+static void h3g_net_flush(void)
+{
+	struct
+	{
+		struct distributed_message_header header;
+		unsigned char entries[H3G_NET_SENT][H3G_NET_ENTRY_SIZE];
+	} message;
+
+	if (!h3g_net.sent_count)
+		return;
+	if (game_connection() == _game_connection_network_server)
+	{
+		memcpy(message.entries, h3g_net.sent, (size_t)h3g_net.sent_count * H3G_NET_ENTRY_SIZE);
+		distributed_send(&message, _distributed_message_h3_equipment, h3g_net.sent_count,
+			(word)(sizeof(message.header) + (size_t)h3g_net.sent_count * H3G_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+	}
+	h3g_net.sent_count = 0;
+}
+
+/* whether this machine tells its clients its things' ends */
+static boolean h3g_net_tells(void)
+{
+	return h3g_net_on() && game_connection() == _game_connection_network_server;
+}
+
+/* (the host) one of its things ended: where, on what (NONE the level), a fire burning there */
+static void h3g_net_end(struct h3g_thrown const *t, long object_index, boolean fire, long now)
+{
+	unsigned char entry[H3G_NET_ENTRY_SIZE];
+
+	memset(entry, 0, sizeof(entry));
+	entry[0] = H3G_NET_DETONATION;
+	entry[1] = (unsigned char)(H3G_NET_END | (object_index != NONE ? H3G_NET_END_OBJECT : 0) | (fire ? H3G_NET_END_FIRE : 0));
+	entry[2] = (unsigned char)t->detonation, entry[3] = (unsigned char)(t->detonation >> 8);
+	entry[4] = (unsigned char)t->n, entry[5] = (unsigned char)((unsigned short)t->n >> 8);
+	h3g_put_real(entry + 8, t->position.x);
+	h3g_put_real(entry + 12, t->position.y);
+	h3g_put_real(entry + 16, t->position.z);
+	h3g_put32(entry + 20, (unsigned long)now);
+	h3g_put32(entry + 24, h3g_hash(h3g.types[t->type].made));
+	h3g_put32(entry + 28, (unsigned long)object_index);
+	h3g_put_unit(entry + 32, &t->normal);
+	h3g_net_send(entry);
 }
 
 static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown);
@@ -1118,18 +1209,8 @@ static void h3g_detonated(struct h3g_watched const *w)
 		back.owner_object_index = d.owner_object_index;
 		back.owner_player_index = d.owner_player_index;
 		back.owner_team_index = d.owner_team_index;
-		if (game_connection() == _game_connection_network_server)
-		{
-			struct
-			{
-				struct distributed_message_header header;
-				unsigned char entries[1][H3G_NET_ENTRY_SIZE];
-			} message;
-
-			memcpy(message.entries[0], entry, H3G_NET_ENTRY_SIZE);
-			distributed_send(&message, _distributed_message_h3_equipment, 1, (word)(sizeof(message.header) + H3G_NET_ENTRY_SIZE),
-				_distributed_to_clients_reliably);
-		}
+		if (h3g_net_tells())
+			h3g_net_send(entry);
 		seed = back.seed;
 		h3g_throw(&back, &seed, 0);
 	}
@@ -1238,8 +1319,26 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 	struct collision_result hit;
 	real_vector3d step;
 	float length;
-	boolean deals = shown && !h3g_follows();
+	boolean follows = h3g_follows(), deals = shown && !follows;
+	/* (a client: the level and its scenery; what moves, the host's word) */
+	unsigned long what = follows ? FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit) : FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
+		FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_front_facing_surfaces_bit);
 
+	/* (a client's fragment that struck something: the host's word did not come, so its own end stands) */
+	if (t->held_until)
+	{
+		if (now >= t->held_until)
+		{
+			if (h3g_log())
+				platform_log("h3 grenades: detonation %u thing %d.%d: a fragment hit %s %08lx (player -1) at %.9g %.9g %.9g after %.2f wu (tick %ld), "
+					"its damage the host's", (unsigned)t->detonation, (int)(t->n / 100), (int)(t->n % 100), t->held_object != NONE ? "object" : "the level",
+					(unsigned long)t->held_object, t->position.x, t->position.y, t->position.z, t->travelled, t->held_until - H3G_NET_HOLD_TICKS - t->born_tick);
+			t->type = NONE;
+		}
+		return;
+	}
 	if (t->burning)
 	{
 		if (now >= t->burn_until)
@@ -1263,9 +1362,7 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 	t->velocity.k -= global_gravity * (kind->gravity > 0.0f ? kind->gravity : 0.0f);
 	step = t->velocity;
 	memset(&hit, 0, sizeof(hit));
-	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-		FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_machines_bit) |
-		FLAG(_collision_test_front_facing_surfaces_bit), &t->position, &step, NONE, &hit))
+	if (collision_test_vector(what, &t->position, &step, NONE, &hit))
 	{
 		t->position = hit.point;
 		t->position.x += hit.plane.n.i * 0.02f, t->position.y += hit.plane.n.j * 0.02f, t->position.z += hit.plane.n.k * 0.02f;
@@ -1279,6 +1376,8 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 				t->burn_until = now + (long)((kind->timer > 0.5f ? kind->timer : 0.5f) * (float)TICKS_PER_SECOND);
 				t->next_damage = now;
 				t->effect = NONE;
+				if (h3g_net_tells())
+					h3g_net_end(t, hit.type == _collision_result_object ? hit.object_index : NONE, TRUE, now);
 				if (h3g_log())
 					platform_log("h3 grenades: detonation %u thing %d.%d: a fire burns at %.9g %.9g %.9g for %.1f s (tick %ld)", (unsigned)t->detonation,
 						(int)(t->n / 100), (int)(t->n % 100), t->position.x, t->position.y, t->position.z, kind->timer, now - t->born_tick);
@@ -1289,6 +1388,12 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 
 				t->velocity.i -= into * hit.plane.n.i, t->velocity.j -= into * hit.plane.n.j, t->velocity.k -= into * hit.plane.n.k;
 			}
+		}
+		/* (a client's: held for the host's word) */
+		else if (follows)
+		{
+			t->held_until = now + H3G_NET_HOLD_TICKS;
+			t->held_object = hit.type == _collision_result_object ? hit.object_index : NONE;
 		}
 		else
 		{
@@ -1305,6 +1410,8 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 			}
 			if (deals)
 				h3g_damage(&kind->damage, &t->position, t, 0.25f, TRUE);
+			if (h3g_net_tells())
+				h3g_net_end(t, hit.type == _collision_result_object ? hit.object_index : NONE, FALSE, now);
 			t->type = NONE;
 		}
 		return;
@@ -1349,7 +1456,67 @@ static void h3g_thrown_update(void)
 	}
 }
 
-/* (a client) the host's detonations heard since the last tick, thrown: late by the ticks since they went off */
+/* (a client) the host's word that one of its things ended: this machine's copy ends there too - a fragment struck
+what the host's did, a fire burns where the host's came down */
+static void h3g_net_ended(unsigned char const *entry, long host_now)
+{
+	unsigned short number = (unsigned short)(entry[2] | entry[3] << 8);
+	short n = (short)(unsigned short)(entry[4] | entry[5] << 8);
+	unsigned long hash = h3g_get32(entry + 24);
+	long object_index = (long)(int)h3g_get32(entry + 28), now = game_time_get(), host_tick = (long)(int)h3g_get32(entry + 20);
+	struct h3g_thrown *t = NULL;
+	int i;
+
+	for (i = 0; i < H3G_MAXIMUM_THROWN && !t; i++)
+	{
+		struct h3g_thrown *c = &h3g_live()->thrown[i];
+
+		if (c->type != NONE && c->detonation == number && c->n == n && h3g_hash(h3g.types[c->type].made) == hash)
+			t = c;
+	}
+	/* (one that struck the level ends here as the host's did, on its own) */
+	if (!t)
+	{
+		if (h3g_log() && (entry[1] & (H3G_NET_END_OBJECT | H3G_NET_END_FIRE)))
+			platform_log("h3 grenades: detonation %u thing %d.%d: the host's end on %s, this machine's had ended", (unsigned)number, (int)(n / 100),
+				(int)(n % 100), (entry[1] & H3G_NET_END_OBJECT) ? "an object" : "the level");
+		return;
+	}
+	t->position.x = h3g_get_real(entry + 8);
+	t->position.y = h3g_get_real(entry + 12);
+	t->position.z = h3g_get_real(entry + 16);
+	if (entry[1] & H3G_NET_END_FIRE)
+	{
+		struct h3g_kind const *kind = &h3g.types[t->type].kinds[t->kind];
+		long late = host_now != NONE && host_now > host_tick ? host_now - host_tick : 0;
+
+		if (t->effect != NONE && datum_try_and_get(effect_data, t->effect))
+			effect_stop(t->effect, FALSE);
+		t->effect = NONE;
+		h3g_get_unit(entry + 32, &t->normal);
+		t->burning = TRUE;
+		t->velocity.i = t->velocity.j = t->velocity.k = 0.0f;
+		t->burn_until = now - late + (long)((kind->timer > 0.5f ? kind->timer : 0.5f) * (float)TICKS_PER_SECOND);
+		t->next_damage = now;
+		if (h3g_log())
+			platform_log("h3 grenades: detonation %u thing %d.%d: a fire burns at %.9g %.9g %.9g for %.1f s (tick %ld), the host's word", (unsigned)number,
+				(int)(n / 100), (int)(n % 100), t->position.x, t->position.y, t->position.z, kind->timer, now - t->born_tick);
+		return;
+	}
+	if (h3g_log())
+	{
+		struct unit_datum *unit = object_index != NONE ? (struct unit_datum *)object_try_and_get_and_verify_type(object_index, _object_mask_unit) : NULL;
+		long player = unit && unit->unit.player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) : NONE;
+
+		platform_log("h3 grenades: detonation %u thing %d.%d: a fragment hit %s %08lx (player %ld) at %.9g %.9g %.9g after %.2f wu (tick %ld), the host's word",
+			(unsigned)number, (int)(n / 100), (int)(n % 100), object_index != NONE ? "object" : "the level", (unsigned long)object_index, player,
+			t->position.x, t->position.y, t->position.z, t->travelled, host_now != NONE ? host_tick - host_now + now - t->born_tick : now - t->born_tick);
+	}
+	t->type = NONE;
+}
+
+/* (a client) the host's detonations heard since the last tick, thrown: late by the ticks since they went off; the ends
+of their things the host told */
 static void h3g_net_told_throw(void)
 {
 	long host_now = distributed_latest_host_time();
@@ -1360,6 +1527,11 @@ static void h3g_net_told_throw(void)
 		struct h3g_detonation d;
 		long elapsed;
 
+		if (h3g_net.told[i][1] & H3G_NET_END)
+		{
+			h3g_net_ended(h3g_net.told[i], host_now);
+			continue;
+		}
 		if (!h3g_detonation_get(h3g_net.told[i], &d))
 		{
 			if (h3g_log())
@@ -1405,7 +1577,7 @@ void h3_grenades_net_told(void const *entry)
 	if (h3g_net.told_count >= H3G_NET_TOLD)
 	{
 		h3g_net.dropped++;
-		platform_log("h3 grenades: network: more than %d of the host's detonations in a tick: one not thrown", (int)H3G_NET_TOLD);
+		platform_log("h3 grenades: network: more than %d of the host's entries in a tick: one passed over", (int)H3G_NET_TOLD);
 		return;
 	}
 	memcpy(h3g_net.told[h3g_net.told_count++], entry, H3G_NET_ENTRY_SIZE);
@@ -1541,6 +1713,7 @@ void h3_grenades_update(void)
 		h3g_net_told_throw();
 	h3g_net.told_count = 0;
 	h3g_thrown_update();
+	h3g_net_flush();
 }
 
 #else
