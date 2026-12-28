@@ -43,12 +43,13 @@ struct h3_theater_view
 	long tick, length, first_tick;
 	float speed;
 	boolean seeking, at_end, out_of_sync;
-	/* Halo 3's marks (every 300 ticks), and a clip being made: 0 none, 1 its start to be set, 2 its end (its start) */
+	/* Halo 3's marks (every 300 ticks), and a clip: 0 none, 2 being recorded from its start */
 	long mark_ticks;
 	short clip_state;
 	long clip_start;
-	/* the control pad: open, its rows (Halo 3's item names: play, pause, reset_speed, skip_back, skip_forward,
-	start_recording, set_start, set_end, take_screenshot, exit) and the focused one; the exit's question (answer 0 yes) */
+	/* the control pad: open, its rows (play, pause, replay, skip_back, skip_forward, start_recording, set_end,
+	take_screenshot, exit: Halo 3's pad's elements that are not disabled) and the focused one; the exit's question
+	(answer 0 yes) */
 	boolean pad_open;
 	short row_count, focus;
 	char rows[H3_THEATER_ROWS][24];
@@ -61,8 +62,9 @@ struct h3_theater_view
 	char note[96];
 };
 
-/* (h3_forge_ui.c) the film bar and the control pad drawn in Halo 3's manner, from the level's ui\chud\saved_film
-and ui\halox\director screens: FALSE when they can't be (the Theater draws its plain ones) */
+/* (h3_forge_ui.c) the film bar and the control pad drawn from the level's own tags, ui\chud\saved_film and
+ui\halox\director\saved_film_control_pad: FALSE when they can't be, or with HALO_H3_THEATER_MAP_UI=0 (the Theater draws
+its plain ones) */
 boolean h3_theater_ui_bar_draw(struct h3_theater_view const *view);
 boolean h3_theater_ui_pad_draw(struct h3_theater_view const *view);
 

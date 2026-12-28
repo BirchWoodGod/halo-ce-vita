@@ -13,9 +13,10 @@ playback and its seeking are h3_film.c's). The rules are Halo 3's own:
   film is on a mark, or within half a second of the last skip), forward to
   the next. (Halo 3 kept a game state at each mark it passed; this engine
   replays the film's ticks to the mark: h3_film_theater_seek.)
-- X (or START) opens the control pad: play, pause, reset speed, skip back,
-  skip forward, record a clip (set its start, set its end: the clip is
-  saved), take a screenshot, exit (asked first).
+- X (or START) opens the control pad, its six places Halo 3's: take a
+  screenshot; record a clip (it starts where the film is) or, while one is
+  recorded, stop recording (the clip is saved); skip back; play or pause,
+  or at the film's end restart the film; skip forward; exit (asked first).
 - B steps the HUD: the HUD and the film bar, the HUD alone, nothing (in the
   free camera: the film bar or nothing).
 - Cameras (switched as Halo 3's observer does): the watched player's own
@@ -45,9 +46,10 @@ HALO_TEST_H3_THEATER="<seconds>:<step>,...": scripted steps, each at that
 many seconds after the film's first tick, or "end" at its end (tests): a, b, x, y, lb, rb, ls,
 rs, left, right, up, down (presses), rt<amount>/<seconds> (RT held), fly<seconds>
 (the free camera flown ahead and turned), seek<tick>, pad:<row> (a control
-pad row chosen: play, pause, reset_speed, skip_back, skip_forward,
-start_recording, set_start, set_end, take_screenshot, exit), shot (the
-window's picture, tests), log (the Theater's state logged).
+pad row chosen: play, pause, replay, skip_back, skip_forward,
+start_recording, set_start - a clip's start moved to where the film is -,
+set_end, take_screenshot, exit), shot (the window's picture, tests), log
+(the Theater's state logged).
 */
 
 #include "cseries.h"
@@ -119,12 +121,13 @@ enum
 	NUMBER_OF_H3T_BUTTONS
 };
 
-/* the control pad's rows: Halo 3's (saved_film_control_buttons' items) */
+/* the control pad's rows: Halo 3's (saved_film_control_buttons' items: play_film, pause_film, replay_film, skip_back,
+skip_forward, record_clip, stop_recording - set_end here -, take_screenshot, eject; set_start is the tests' alone) */
 enum
 {
 	_h3t_row_play,
 	_h3t_row_pause,
-	_h3t_row_reset_speed,
+	_h3t_row_replay,
 	_h3t_row_skip_back,
 	_h3t_row_skip_forward,
 	_h3t_row_start_recording,
@@ -137,13 +140,13 @@ enum
 
 static char const *const h3t_row_ids[NUMBER_OF_H3T_ROWS] =
 {
-	"play", "pause", "reset_speed", "skip_back", "skip_forward", "start_recording", "set_start", "set_end",
+	"play", "pause", "replay", "skip_back", "skip_forward", "start_recording", "set_start", "set_end",
 	"take_screenshot", "exit",
 };
 static char const *const h3t_row_words[NUMBER_OF_H3T_ROWS] =
 {
-	"Play", "Pause", "Reset Speed", "Skip Back", "Skip Forward", "Record Clip", "Set Clip Start", "Set Clip End",
-	"Take Screenshot", "Exit Film",
+	"Play", "Pause", "Restart Film", "Skip Back", "Skip Forward", "Record Clip", "Set Clip Start", "Stop Recording",
+	"Take Screenshot", "End Film",
 };
 
 enum
@@ -204,8 +207,8 @@ static struct
 	short pad_count, pad_focus;
 	boolean pad_asking_exit;
 	short pad_answer;
-	/* a clip: 0 none, 1 its start to be set, 2 its end to be set; its start, and its end once set (saved when the
-	playback has stopped there; NONE none) */
+	/* a clip: 0 none, 2 being recorded - its end to be set; its start, and its end once set (saved when the playback
+	has stopped there; NONE none) */
 	short clip_state;
 	long clip_start;
 	long clip_pending_end;
@@ -734,16 +737,14 @@ static void h3t_pad_rows(void)
 {
 	real speed = h3_film_theater_speed();
 
-	/* (in the order of Halo 3's saved_film_control_buttons: the screenshot, the clip's, skip back, play or pause, the
-	speed, skip forward, exit) */
+	/* (the elements of Halo 3's saved_film_control_buttons its pad leaves enabled, in their order - six, the pad's
+	places: the screenshot; record a clip, or stop recording while one is recorded; skip back; restart at the film's
+	end, else pause a film that plays and play one that does not; skip forward; exit) */
 	h3t.pad_count = 0;
 	h3t.pad_rows[h3t.pad_count++] = _h3t_row_take_screenshot;
-	h3t.pad_rows[h3t.pad_count++] = h3t.clip_state == 0 ? _h3t_row_start_recording : h3t.clip_state == 1 ? _h3t_row_set_start :
-		_h3t_row_set_end;
+	h3t.pad_rows[h3t.pad_count++] = h3t.clip_state == 0 ? _h3t_row_start_recording : _h3t_row_set_end;
 	h3t.pad_rows[h3t.pad_count++] = _h3t_row_skip_back;
-	h3t.pad_rows[h3t.pad_count++] = speed > 0.0f ? _h3t_row_pause : _h3t_row_play;
-	if (speed != 1.0f && speed > 0.0f)
-		h3t.pad_rows[h3t.pad_count++] = _h3t_row_reset_speed;
+	h3t.pad_rows[h3t.pad_count++] = h3_film_theater_at_end() ? _h3t_row_replay : speed > 0.0f ? _h3t_row_pause : _h3t_row_play;
 	h3t.pad_rows[h3t.pad_count++] = _h3t_row_skip_forward;
 	h3t.pad_rows[h3t.pad_count++] = _h3t_row_exit;
 	h3t.pad_focus = PIN(h3t.pad_focus, 0, h3t.pad_count - 1);
@@ -773,8 +774,13 @@ static void h3t_row_do(short row)
 	case _h3t_row_pause:
 		h3_film_theater_set_speed(0.0f);
 		break;
-	case _h3t_row_reset_speed:
-		h3_film_theater_set_speed(1.0f);
+	case _h3t_row_replay:
+		/* (Halo 3's "Restart Film", its pad's row at the film's end) */
+		if (h3_film_theater_seek(h3_film_theater_first_tick()))
+		{
+			h3_film_theater_set_speed(1.0f);
+			h3t.adjusting = FALSE;
+		}
 		break;
 	case _h3t_row_skip_back:
 		h3t_skip(-1);
@@ -783,16 +789,14 @@ static void h3t_row_do(short row)
 		h3t_skip(1);
 		break;
 	case _h3t_row_start_recording:
-		h3t.clip_state = 1;
-		h3t_note("Clip: set its start");
-		break;
 	case _h3t_row_set_start:
+		/* (Halo 3's "Record Clip": the clip starts where the film is, and its row becomes "Stop Recording") */
 		h3t.clip_start = h3_film_theater_tick();
 		h3t.clip_state = 2;
 		{
 			char text[64];
 
-			snprintf(text, sizeof(text), "Clip starts at %ld:%02ld", h3t.clip_start / 1800, h3t.clip_start / 30 % 60);
+			snprintf(text, sizeof(text), "Recording a clip from %ld:%02ld", h3t.clip_start / 1800, h3t.clip_start / 30 % 60);
 			h3t_note(text);
 		}
 		break;
@@ -1255,9 +1259,24 @@ static void h3t_bar_draw(void)
 		snprintf(line, sizeof(line), "%s / %s   x%.2f", now, all, h3_film_theater_speed());
 	h3_hud_parts_text(line, left, y - 24.0f, 14.0f, white, 1.0f);
 	if (h3t.clip_state)
-		h3_hud_parts_text(h3t.clip_state == 1 ? "CLIP: SET START" : "CLIP: SET END", right - 140.0f, y - 24.0f, 14.0f, amber, 1.0f);
+		h3_hud_parts_text("RECORDING CLIP", right - 150.0f, y - 24.0f, 14.0f, amber, 1.0f);
 	if (!h3_film_theater_in_sync(&checks, &failed))
 		h3_hud_parts_text("OUT OF SYNC", (left + right) * 0.5f - 50.0f, y - 24.0f, 14.0f, red, 1.0f);
+}
+
+/* under the map's own film bar, which has no words: the film seeking, a clip being recorded, the film out of step
+(plain lines: Halo 3 has no words for these on its bar) */
+static void h3t_status_draw(struct h3_theater_view const *view)
+{
+	static float const white[3] = { 1.0f, 1.0f, 1.0f }, amber[3] = { 1.0f, 0.75f, 0.25f }, red[3] = { 1.0f, 0.3f, 0.25f };
+	float x = h3_hud_parts_width() * 0.2f, y = h3_hud_parts_height() - 94.0f;
+
+	if (view->seeking)
+		h3_hud_parts_text("SEEKING", x, y, 14.0f, white, 1.0f);
+	else if (view->clip_state)
+		h3_hud_parts_text("RECORDING CLIP", x, y, 14.0f, amber, 1.0f);
+	if (view->out_of_sync)
+		h3_hud_parts_text("OUT OF SYNC", x + 180.0f, y, 14.0f, red, 1.0f);
 }
 
 static void h3t_pad_draw(void)
@@ -1357,9 +1376,13 @@ int h3_theater_hud_draw(short local_player_index)
 		return TRUE;
 	h3t_view_make(&view);
 	/* (Halo 3's: the film bar with the HUD's first step) */
-	if ((h3t.hud == 0 || h3t.pad_open || h3_film_theater_at_end()) && !h3_theater_ui_bar_draw(&view))
+	if (h3t.hud == 0 || h3t.pad_open || h3_film_theater_at_end())
 	{
-		h3t_bar_draw();
+		if (!h3_theater_ui_bar_draw(&view))
+			h3t_bar_draw();
+		/* (the map's bar says none of these: a line said for a while, and what the film is doing besides playing) */
+		else
+			h3t_status_draw(&view);
 		if (view.note[0])
 			h3_hud_parts_text(view.note, h3_hud_parts_width() * 0.2f, h3_hud_parts_height() - 120.0f, 14.0f, white, 1.0f);
 	}
