@@ -30085,8 +30085,8 @@ void h3_load_progress_end(char const *name)
 {
 	pthread_mutex_lock(&h3lp.lock);
 	if (h3lp.on)
-		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame %.0f", name, h3lp.report,
-			(double)(vita_host_time_us() - h3lp.began) / 1000.0);
+		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame drawn, the screen gone, at %.0f",
+			name, h3lp.report, (double)(vita_host_time_us() - h3lp.began) / 1000.0);
 	h3lp.on = FALSE;
 	pthread_mutex_unlock(&h3lp.lock);
 }

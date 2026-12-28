@@ -509,6 +509,38 @@ boolean halo3_mode_tag_cache_fill(
 }
 #endif
 
+#ifdef HALO_HALO2
+/* (game.c) a map's blocking load under way: the game's start, not the
+lobby's precache before it */
+static boolean halo2_mode_level_loading;
+#endif
+
+void halo2_mode_level_load(
+	char const *map_name,
+	boolean on)
+{
+#ifdef HALO_HALO2
+	static unsigned char probe[0x800];
+	char const *name;
+	char file[64];
+
+	halo2_mode_level_loading = on;
+	/* (a level whose header the lobby's precache read: Halo 3's loading
+	screen up now, as its load begins - in the lobby it stood over the host's
+	countdown, 10 s of a bar at 0%, h2_loading.c) */
+	if (on && halo3_mode_active() && (name = halo2_mode_file_name(map_name, file, sizeof(file))) != NULL &&
+		h3_level_direct_header(name, probe))
+	{
+		void game_loading_screen_h3_begin(char const *name);
+
+		game_loading_screen_h3_begin(name);
+	}
+#else
+	(void)map_name;
+	(void)on;
+#endif
+}
+
 boolean halo2_mode_direct_header(
 	char const *map_name,
 	void *header)
@@ -525,8 +557,11 @@ boolean halo2_mode_direct_header(
 
 		if (!h3_level_direct_header(name, header))
 			return FALSE;
-		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc) */
-		game_loading_screen_h3_begin(name);
+		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc -
+		for a blocking load alone, halo2_mode_level_load: the lobby's precache
+		reads the header too, long before its load) */
+		if (halo2_mode_level_loading)
+			game_loading_screen_h3_begin(name);
 		return TRUE;
 	}
 	if (!h2_level_direct_header(name, header))
