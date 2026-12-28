@@ -504,6 +504,7 @@ config_version = 2
 [display]
 # The field of view.
 # field_of_view = 70.0
+# brightness of the 3D picture, 0 to 10
 # brightness = 5
 
 [audio]
@@ -569,7 +570,7 @@ def test_settings_converted(program, tmp_path):
     text = (data / "config.toml").read_text()
     assert live_settings(text) == wanted
     # nothing else of the file changed: its notes, its version line, the defaults left commented
-    assert "# The field of view.\nfield_of_view = 90.00\nbrightness = 7\n" in text and "config_version = 2\n" in text
+    assert "# The field of view.\nfield_of_view = 90.00\n# brightness of the 3D picture, 0 to 10\nbrightness = 7\n" in text and "config_version = 2\n" in text
     assert '# language = ""\n' in text and text.count("\n") == WARTHOG_CONFIG.count("\n") + 4
     assert (data / "config.toml.before-import").read_text() == WARTHOG_CONFIG
     assert (ark / "settings.txt").read_bytes() == settings_text(OLD_SETTINGS)

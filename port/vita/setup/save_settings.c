@@ -248,7 +248,8 @@ static const char *config_line(const char *text, const char *section, const char
 		{
 			if (at[0] == '#' && at[1] == ' ')
 				commented = 1, at += 2;
-			if (!strncmp(at, key, key_length) && (at[key_length] == ' ' || at[key_length] == '='))
+			/* ("key = ...": a note that starts with the key's word is no line of it) */
+			if (!strncmp(at, key, key_length) && at[key_length + strspn(at + key_length, " \t")] == '=')
 			{
 				/* (a live line counts over a commented one) */
 				if (!commented)
