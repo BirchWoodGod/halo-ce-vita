@@ -21,8 +21,10 @@ keys: include/halo_port_update_keys.h) and so is the SHA-256
 #define FEED_FORMAT "warthog-vita-update-feed 1"
 #define JOURNAL_MAXIMUM 6144
 #define FEED_MAXIMUM 2048
-/* the most of a feed's answer read (three releases with their notes) */
-#define RELEASES_MAXIMUM (128 * 1024)
+/* the most of a feed's answer read (the releases asked for, with their notes) */
+#define RELEASES_MAXIMUM (256 * 1024)
+/* how many releases a beta or nightly check asks for, newest first */
+#define RELEASES_ASKED 8
 #define SIGNATURE_MAXIMUM 512
 /* the most a list's file may be, and the room kept free beyond a download */
 #define FILE_MAXIMUM (256ull * 1024 * 1024)
@@ -41,6 +43,7 @@ struct journal_slot
 	int used;
 	unsigned long build;
 	char version[VITA_UPDATE_VERSION_SIZE];
+	int save_format;
 	int file_count;
 	struct
 	{
@@ -64,13 +67,18 @@ struct journal
 	char staged_list[VITA_UPDATE_SHA256_SIZE];
 	/* a build that failed its trial, and the build that last started well */
 	unsigned long bad_build, seen_build;
+	/* the newest copy of the saves made before a version that changed their
+	format: its folder's name */
+	char backup[VITA_UPDATE_NAME_SIZE];
 	struct journal_slot slots[SLOTS];
 };
 
 struct feed
 {
-	/* the request the tag was for, and its ETag */
+	/* the request the tag was for (its address, and the channel the answer
+	was read for: beta and nightly ask the same address), and its ETag */
 	char url[VITA_UPDATE_URL_SIZE];
+	int channel;
 	char etag[160];
 	long long wait_until;
 	/* the release last looked at, and whether offer.json holds its list */
@@ -128,16 +136,16 @@ int vita_update_name_valid(const char *name)
 	return length > 0 && length < VITA_UPDATE_NAME_SIZE - 8;
 }
 
-/* the one place a path is made: the update folder, then a slot's folder
-("a" or "b") or none, then a name that names no folder, then nothing or
-".part". 0 when it is not such a path */
+/* the one place a path is made: the update folder and a name that names no
+folder, or the slot folder, a slot's letter, and such a name with nothing or
+".part" after it. 0 when it is not such a path */
 static int update_path(const struct vita_update_port *port, char *path, int size, int slot, const char *name,
 	const char *suffix)
 {
 	int length;
 
 	path[0] = 0;
-	if (!port->root || !port->root[0] || slot < NO_SLOT || slot >= SLOTS)
+	if (!port->root || !port->root[0] || !port->slot_root || !port->slot_root[0] || slot < NO_SLOT || slot >= SLOTS)
 		return 0;
 	if (name && !vita_update_name_valid(name))
 		return 0;
@@ -147,8 +155,8 @@ static int update_path(const struct vita_update_port *port, char *path, int size
 		length = snprintf(path, (size_t)size, "%s%s%s", port->root, name ? "/" : "", name ? name : "");
 	else
 	{
-		length = snprintf(path, (size_t)size, "%s/%c%s%s%s", port->root, 'a' + slot, name ? "/" : "", name ? name : "",
-			suffix ? suffix : "");
+		length = snprintf(path, (size_t)size, "%s/%c%s%s%s", port->slot_root, 'a' + slot, name ? "/" : "",
+			name ? name : "", suffix ? suffix : "");
 	}
 	if (length <= 0 || length >= size)
 	{
@@ -309,6 +317,15 @@ static int journal_parse(char *text, long size, struct journal *journal)
 			journal->bad_build = strtoul(value, NULL, 10);
 		else if ((value = line_value(line, "seen_build")) != NULL)
 			journal->seen_build = strtoul(value, NULL, 10);
+		else if ((value = line_value(line, "backup")) != NULL)
+			snprintf(journal->backup, sizeof(journal->backup), "%s", vita_update_name_valid(value) ? value : "");
+		else if ((value = line_value(line, "saves")) != NULL)
+		{
+			/* saves <a|b> <format> */
+			if (slot_of(value) == NO_SLOT || value[1] != ' ')
+				return 0;
+			journal->slots[slot_of(value)].save_format = atoi(value + 2);
+		}
 		else if ((value = line_value(line, "slot")) != NULL)
 		{
 			/* slot <a|b> <build> <version> */
@@ -392,14 +409,16 @@ static int journal_write(const struct vita_update_port *port, struct journal *jo
 		journal->sequence, slot_letter(journal->active), journal->confirmed, journal->trial_starts,
 		slot_letter(journal->previous), slot_letter(journal->staged), journal->staged_ready,
 		journal->staged_list[0] ? journal->staged_list : "-", journal->bad_build, journal->seen_build);
+	if (journal->backup[0])
+		length += snprintf(text + length, sizeof(text) - (size_t)length, "backup %s\n", journal->backup);
 	for (slot = 0; slot < SLOTS; slot++)
 	{
 		const struct journal_slot *from = &journal->slots[slot];
 
 		if (!from->used)
 			continue;
-		length += snprintf(text + length, sizeof(text) - (size_t)length, "slot %c %lu %s\n", slot_letter(slot),
-			from->build, from->version);
+		length += snprintf(text + length, sizeof(text) - (size_t)length, "slot %c %lu %s\nsaves %c %d\n", slot_letter(slot),
+			from->build, from->version, slot_letter(slot), from->save_format);
 		for (index = 0; index < from->file_count && length < (int)sizeof(text) - 200; index++)
 		{
 			length += snprintf(text + length, sizeof(text) - (size_t)length, "file %c %llu %s %s\n", slot_letter(slot),
@@ -530,7 +549,69 @@ static void slot_empty(const struct vita_update_port *port, int slot)
 
 /* ---------- starting */
 
-void vita_update_boot(const struct vita_update_port *port, unsigned long build, struct vita_update_boot *boot)
+/* seconds since 1970 as a day, YYYYMMDD (00000000 when the clock is not set) */
+static void day_text(long long seconds, char text[12])
+{
+	long long days = seconds / 86400 + 719468, era, day_of_era, year_of_era, day_of_year, month_part;
+	int year, month, day;
+
+	if (seconds <= 0)
+	{
+		snprintf(text, 12, "00000000");
+		return;
+	}
+	era = days / 146097;
+	day_of_era = days - era * 146097;
+	year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+	day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+	month_part = (5 * day_of_year + 2) / 153;
+	day = (int)(day_of_year - (153 * month_part + 2) / 5 + 1);
+	month = (int)(month_part < 10 ? month_part + 3 : month_part - 9);
+	year = (int)(year_of_era + era * 400 + (month <= 2));
+	snprintf(text, 12, "%04d%02d%02d", year % 10000, month, day);
+}
+
+/* the saves copied before a version that changes their format takes over:
+into saves-backup-<day>-b<the build they were written by>, or that name
+with -2 to -9 when it exists. 1 and the folder's name in the journal and
+boot; 0 and why in boot */
+static int saves_backup(const struct vita_update_port *port, struct journal *journal, unsigned long old_build,
+	struct vita_update_boot *boot)
+{
+	char day[12], name[VITA_UPDATE_NAME_SIZE];
+	int attempt, made = 0;
+
+	snprintf(boot->backup_why, sizeof(boot->backup_why), "Your saves could not be copied.");
+	day_text(port->unix_seconds ? port->unix_seconds() : 0, day);
+	for (attempt = 1; port->saves_backup && attempt <= 9 && !made; attempt++)
+	{
+		if (attempt == 1)
+			snprintf(name, sizeof(name), "saves-backup-%s-b%lu", day, old_build);
+		else
+			snprintf(name, sizeof(name), "saves-backup-%s-b%lu-%d", day, old_build, attempt);
+		if (!vita_update_name_valid(name))
+			break;
+		made = port->saves_backup(name, boot->backup_why, sizeof(boot->backup_why));
+		if (made != 2)
+			break;
+		made = 0;
+	}
+	if (made != 1)
+	{
+		boot->backup_failed = 1;
+		say(port, "update: the saves could not be copied before the update: %s", boot->backup_why, 0);
+		return 0;
+	}
+	boot->backup_made = 1;
+	boot->backup_why[0] = 0;
+	snprintf(journal->backup, sizeof(journal->backup), "%s", name);
+	snprintf(boot->backup, sizeof(boot->backup), "%s", name);
+	say(port, "update: the saves copied to %s before a version that changes their format", name, 0);
+	return 1;
+}
+
+void vita_update_boot(const struct vita_update_port *port, unsigned long build, int save_format,
+	struct vita_update_boot *boot)
 {
 	struct journal journal;
 	int changed = 0;
@@ -559,6 +640,15 @@ void vita_update_boot(const struct vita_update_port *port, unsigned long build, 
 			say(port, "update: the downloaded build %s%llu is not newer than this one: dropped", "", journal.slots[slot].build);
 		else if (!slot_intact(port, &journal, slot, 1))
 			say(port, "update: the downloaded build %s%llu did not check: dropped", "", journal.slots[slot].build);
+		/* (a version that changes the save format: the saves copied first, as
+		the version that runs now wrote them; no copy, no update) */
+		else if (journal.slots[slot].save_format > (journal.active != NO_SLOT && journal.confirmed &&
+			journal.slots[journal.active].save_format ? journal.slots[journal.active].save_format : save_format) &&
+			!saves_backup(port, &journal, journal.active != NO_SLOT && journal.confirmed ?
+			journal.slots[journal.active].build : build, boot))
+		{
+			say(port, "update: build %s%llu is not installed", "", journal.slots[slot].build);
+		}
 		else
 		{
 			test_point(port, "boot-before-commit");
@@ -609,6 +699,7 @@ void vita_update_boot(const struct vita_update_port *port, unsigned long build, 
 			break;
 		boot->rolled_back = 1;
 		boot->rolled_back_build = slot->build;
+		snprintf(boot->backup, sizeof(boot->backup), "%s", journal.backup);
 		journal.bad_build = slot->build;
 		journal.active = journal.previous;
 		journal.previous = NO_SLOT;
@@ -854,8 +945,42 @@ static int feed_asset(struct json *json, struct vita_update_release *release)
 	return json_take(json, '}');
 }
 
+static const char *const channel_names[NUMBER_OF_VITA_UPDATE_CHANNELS] = { "stable", "beta", "nightly" };
+
+void vita_update_tag_read(struct vita_update_release *release)
+{
+	size_t length = strlen(release->tag), end, start;
+	int channel;
+
+	release->channel = _vita_update_channel_stable;
+	release->build = 0;
+	for (channel = _vita_update_channel_beta; channel < NUMBER_OF_VITA_UPDATE_CHANNELS; channel++)
+	{
+		size_t suffix = strlen(channel_names[channel]);
+
+		if (length > suffix + 1 && release->tag[length - suffix - 1] == '-' &&
+			!strcmp(release->tag + length - suffix, channel_names[channel]))
+		{
+			release->channel = channel;
+			length -= suffix + 1;
+		}
+	}
+	/* (the digits before that, after a 'b') */
+	end = start = length;
+	while (start > 0 && release->tag[start - 1] >= '0' && release->tag[start - 1] <= '9' && end - start < 9)
+		start--;
+	if (start < end && start > 0 && release->tag[start - 1] == 'b')
+	{
+		char digits[12];
+
+		memcpy(digits, release->tag + start, end - start);
+		digits[end - start] = 0;
+		release->build = strtoul(digits, NULL, 10);
+	}
+}
+
 /* one release: 1 when read, and *usable when it is one to take */
-static int feed_one(struct json *json, int testing, struct vita_update_release *release, int *usable)
+static int feed_one(struct json *json, int wanted, struct vita_update_release *release, int *usable)
 {
 	char key[24];
 	int draft = 0;
@@ -904,7 +1029,9 @@ static int feed_one(struct json *json, int testing, struct vita_update_release *
 	} while (json_take(json, ','));
 	if (!json_take(json, '}'))
 		return 0;
-	*usable = !draft && release->tag[0] && release->list_id[0] && (testing || !release->prerelease);
+	vita_update_tag_read(release);
+	*usable = !draft && release->tag[0] && release->list_id[0] && release->channel <= wanted &&
+		(release->channel != _vita_update_channel_stable || !release->prerelease);
 	return 1;
 }
 
@@ -926,11 +1053,11 @@ static int word_valid(const char *text, int most)
 	return length > 0 && length < most;
 }
 
-int vita_update_feed_release(const char *text, unsigned long size, int testing, struct vita_update_release *release)
+int vita_update_feed_release(const char *text, unsigned long size, int channel, struct vita_update_release *release)
 {
 	struct json json = { text, size, 0 };
 	struct vita_update_release one;
-	int usable = 0;
+	int usable = 0, found = 0;
 
 	memset(release, 0, sizeof(*release));
 	if (json_peek(&json) == '[')
@@ -940,17 +1067,18 @@ int vita_update_feed_release(const char *text, unsigned long size, int testing, 
 			return 0;
 		do
 		{
-			if (!feed_one(&json, testing, &one, &usable))
+			if (!feed_one(&json, channel, &one, &usable))
 				return 0;
-			if (usable && word_valid(one.tag, VITA_UPDATE_TAG_SIZE))
+			/* (the highest build; of two the same, the newer release, which is first) */
+			if (usable && word_valid(one.tag, VITA_UPDATE_TAG_SIZE) && (!found || one.build > release->build))
 			{
 				*release = one;
-				return 1;
+				found = 1;
 			}
 		} while (json_take(&json, ','));
-		return 0;
+		return found;
 	}
-	if (!feed_one(&json, testing, &one, &usable) || !usable || !word_valid(one.tag, VITA_UPDATE_TAG_SIZE))
+	if (!feed_one(&json, channel, &one, &usable) || !usable || !word_valid(one.tag, VITA_UPDATE_TAG_SIZE))
 		return 0;
 	*release = one;
 	return 1;
@@ -1078,6 +1206,12 @@ int vita_update_list_parse(const char *text, unsigned long size, struct vita_upd
 				return 0;
 			list->minimum_updater = (int)number;
 		}
+		else if (!strcmp(key, "save_format"))
+		{
+			if (!json_number(&json, &number) || number > 1000000)
+				return 0;
+			list->save_format = (int)number;
+		}
 		else if (!strcmp(key, "files") && json_peek(&json) == '[')
 		{
 			json.at++;
@@ -1106,10 +1240,11 @@ int vita_update_list_parse(const char *text, unsigned long size, struct vita_upd
 		snprintf(error, (size_t)error_size, "the list of files is of a kind this version does not know");
 		return 0;
 	}
-	if (!strcmp(channel, "testing"))
-		list->testing = 1;
-	else if (strcmp(channel, "release"))
+	for (index = 0; index < NUMBER_OF_VITA_UPDATE_CHANNELS && strcmp(channel, channel_names[index]); index++)
+		;
+	if (index == NUMBER_OF_VITA_UPDATE_CHANNELS)
 		return 0;
+	list->channel = index;
 	if (!version_valid(list->version) || !word_valid(list->tag, VITA_UPDATE_TAG_SIZE) || !list->build ||
 		!word_valid(list->title_id, sizeof(list->title_id)) || list->minimum_updater < 1 || !list->file_count)
 	{
@@ -1163,6 +1298,8 @@ static void feed_read(const struct vita_update_port *port, struct feed *feed)
 	{
 		if ((value = line_value(line, "url")) != NULL)
 			snprintf(feed->url, sizeof(feed->url), "%s", value);
+		else if ((value = line_value(line, "channel")) != NULL)
+			feed->channel = atoi(value);
 		else if ((value = line_value(line, "etag")) != NULL)
 			snprintf(feed->etag, sizeof(feed->etag), "%s", value);
 		else if ((value = line_value(line, "wait_until")) != NULL)
@@ -1187,6 +1324,7 @@ static void feed_write(const struct vita_update_port *port, const struct feed *f
 	if (set) \
 		length += snprintf(text + length, sizeof(text) - (size_t)length, key " " format "\n", value)
 	FEED_LINE("url", "%s", feed->url, feed->url[0]);
+	FEED_LINE("channel", "%d", feed->channel, feed->url[0]);
 	FEED_LINE("etag", "%s", feed->etag, feed->etag[0]);
 	FEED_LINE("wait_until", "%lld", feed->wait_until, feed->wait_until);
 	FEED_LINE("tag", "%s", feed->tag, feed->tag[0]);
@@ -1306,9 +1444,9 @@ static int list_accept(const struct vita_update_settings *settings, const char *
 		result_set(result, _vita_update_refused, "The update was refused: it is for another app.");
 		return 0;
 	}
-	if (list->testing && !settings->testing)
+	if (list->channel > settings->channel)
 	{
-		/* (a test build's list on a release: not this channel's) */
+		/* (a beta's or a nightly's list for a steadier channel: not taken) */
 		result_set(result, _vita_update_latest, "This is the newest version.");
 		return 0;
 	}
@@ -1342,7 +1480,8 @@ static int offer_load(const struct vita_update_port *port, const struct vita_upd
 	return list_accept(settings, text, (unsigned long)size, signature, (unsigned long)signature_size, list, result);
 }
 
-int vita_update_offer(const struct vita_update_port *port, const struct vita_update_settings *settings, int manual,
+/* the kept offer judged into result, whose count of requests is the caller's */
+static int offer_judge(const struct vita_update_port *port, const struct vita_update_settings *settings, int manual,
 	struct vita_update_result *result)
 {
 	struct vita_update_list list;
@@ -1365,10 +1504,10 @@ int vita_update_offer(const struct vita_update_port *port, const struct vita_upd
 	if (list.build <= settings->build)
 		result_set(result, _vita_update_latest, "This is the newest version.");
 	else if (journal.staged != NO_SLOT && journal.staged_ready && !strcmp(journal.staged_list, sum))
-		result_set(result, _vita_update_ready, "The update is ready. It starts the next time you open Warthog.");
+		result_set(result, _vita_update_ready, "Ready. It starts when you next open Warthog.");
 	else if (journal.active != NO_SLOT && journal.slots[journal.active].build == list.build)
 		/* (the installed program runs while the slot's has a failed start behind it) */
-		result_set(result, _vita_update_ready, "The update is ready. It starts the next time you open Warthog.");
+		result_set(result, _vita_update_ready, "Ready. It starts when you next open Warthog.");
 	else if (!manual && journal.bad_build == list.build)
 		result_set(result, _vita_update_latest, "The newest version did not start on this Vita. Warthog went back.");
 	else if (!manual && feed.declined == list.build)
@@ -1379,6 +1518,13 @@ int vita_update_offer(const struct vita_update_port *port, const struct vita_upd
 		result->result = _vita_update_newer;
 	}
 	return result->result;
+}
+
+int vita_update_offer(const struct vita_update_port *port, const struct vita_update_settings *settings, int manual,
+	struct vita_update_result *result)
+{
+	result->requests = 0;
+	return offer_judge(port, settings, manual, result);
 }
 
 void vita_update_decline(const struct vita_update_port *port, const struct vita_update_settings *settings)
@@ -1425,8 +1571,15 @@ int vita_update_check(const struct vita_update_port *port, const struct vita_upd
 		result_set(result, _vita_update_wait, "The update server asked to wait. Try again later.");
 		return result->result;
 	}
-	length = snprintf(url, sizeof(url), "%s/repos/%s/releases%s", settings->api, settings->repository,
-		settings->testing ? "?per_page=3" : "/latest");
+	/* (stable: GitHub's latest release, never a prerelease. Beta and nightly:
+	the newest releases of every kind, whose tags say which they are) */
+	if (settings->channel == _vita_update_channel_stable)
+		length = snprintf(url, sizeof(url), "%s/repos/%s/releases/latest", settings->api, settings->repository);
+	else
+	{
+		length = snprintf(url, sizeof(url), "%s/repos/%s/releases?per_page=%d", settings->api, settings->repository,
+			RELEASES_ASKED);
+	}
 	if (length <= 0 || length >= (int)sizeof(url) || !url_allowed(settings, url))
 	{
 		result_set(result, _vita_update_unreachable, "The update address in the settings is not one.");
@@ -1451,8 +1604,8 @@ int vita_update_check(const struct vita_update_port *port, const struct vita_upd
 		result_set(result, _vita_update_unreachable, "No memory to check for updates.");
 		return result->result;
 	}
-	if (!fetch_memory(port, settings, url, feed.etag[0] && !strcmp(feed.url, url) && (feed.offer || !feed.tag[0] || !manual) ?
-		feed.etag : NULL, text, RELEASES_MAXIMUM, &size, &reply, result))
+	if (!fetch_memory(port, settings, url, feed.etag[0] && !strcmp(feed.url, url) && feed.channel == settings->channel &&
+		(feed.offer || !feed.tag[0] || !manual) ? feed.etag : NULL, text, RELEASES_MAXIMUM, &size, &reply, result))
 	{
 		free(text);
 		result_set(result, _vita_update_unreachable, "No answer from the update server.");
@@ -1488,8 +1641,9 @@ int vita_update_check(const struct vita_update_port *port, const struct vita_upd
 	else if (reply.status == 200)
 	{
 		snprintf(feed.url, sizeof(feed.url), "%s", url);
+		feed.channel = settings->channel;
 		snprintf(feed.etag, sizeof(feed.etag), "%s", reply.etag);
-		if (!vita_update_feed_release(text, size, settings->testing, &release))
+		if (!vita_update_feed_release(text, size, settings->channel, &release))
 		{
 			feed.tag[0] = feed.list_id[0] = 0;
 			feed.offer = 0;
@@ -1557,7 +1711,7 @@ int vita_update_check(const struct vita_update_port *port, const struct vita_upd
 			result_set(result, _vita_update_latest, "This is the newest version.");
 		return result->result;
 	}
-	return vita_update_offer(port, settings, manual, result);
+	return offer_judge(port, settings, manual, result);
 }
 
 /* ---------- downloading */
@@ -1616,13 +1770,21 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 	journal_read(port, &journal, NULL);
 	if (journal.staged != NO_SLOT && journal.staged_ready && !strcmp(journal.staged_list, sum))
 	{
-		result_set(result, _vita_update_ready, "The update is ready. It starts the next time you open Warthog.");
+		result_set(result, _vita_update_ready, "Ready. It starts when you next open Warthog.");
 		return result->result;
 	}
 	/* the slot this app is not running from; one being filled from this same
 	list is gone on with, anything else in it is removed first, once the
 	journal says the slot is no longer one to go back to */
 	slot = journal.active == 0 ? 1 : 0;
+	/* (a copy of the app that may not write its own folder has no slots) */
+	if (!port->make_folder(port->slot_root) || !update_path(port, path, sizeof(path), slot, NULL, NULL) ||
+		!port->make_folder(path))
+	{
+		result_set(result, _vita_update_card,
+			"This copy of Warthog cannot update itself. Install the new VPK with VitaShell.");
+		return result->result;
+	}
 	if (journal.staged != slot || journal.staged_ready || strcmp(journal.staged_list, sum))
 	{
 		journal.staged = slot;
@@ -1638,9 +1800,6 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 		}
 		slot_empty(port, slot);
 	}
-	if (!update_path(port, path, sizeof(path), slot, NULL, NULL))
-		return result->result = _vita_update_card;
-	port->make_folder(path);
 	for (index = 0; index < list.file_count; index++)
 	{
 		long long have;
@@ -1776,6 +1935,7 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 	journal.slots[slot].used = 1;
 	journal.slots[slot].build = list.build;
 	snprintf(journal.slots[slot].version, sizeof(journal.slots[slot].version), "%s", list.version);
+	journal.slots[slot].save_format = list.save_format;
 	journal.slots[slot].file_count = list.file_count;
 	for (index = 0; index < list.file_count; index++)
 	{
@@ -1792,7 +1952,7 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 	}
 	snprintf(result->version, sizeof(result->version), "%s", list.version);
 	result->build = list.build;
-	result_set(result, _vita_update_ready, "The update is ready. It starts the next time you open Warthog.");
+	result_set(result, _vita_update_ready, "Ready. It starts when you next open Warthog.");
 	say(port, "update: %s is downloaded and checked", list.version, 0);
 	return result->result;
 }

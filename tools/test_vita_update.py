@@ -6,8 +6,8 @@ card and tools/vita_update_feed.py for the GitHub Releases API, on 127.0.0.1 onl
 
     python3 -m pytest tools/test_vita_update.py
 
-Each test hashes the card's map, made-level and save folders before and after, and reads the list of every path the
-core handed its port: none may lie outside the update folder."""
+Each test hashes the card's map, made-level and save folders and the installed app's files before and after, and reads
+the list of every path the core handed its port: none may lie outside the update folder and the slot folder."""
 import hashlib
 import json
 import os
@@ -83,7 +83,7 @@ def tree_hash(folder: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(folder.rglob("*")):
         relative = path.relative_to(folder)
-        if relative.parts[0] == "update":
+        if relative.parts[0] == "update" or relative.parts[0].startswith("saves-backup-"):
             continue
         digest.update(str(relative).encode())
         if path.is_file():
@@ -100,16 +100,21 @@ class World:
         self.key = built["key"]
         self.card = tmp_path / "card"
         self.update = self.card / "data" / "update"
+        self.slots = self.card / "app" / "update"
         self.feed = tmp_path / "feed"
         self.audit = tmp_path / "audit.txt"
         self.feed.mkdir(parents=True)
+        # (the installed app: never written)
+        (self.card / "app").mkdir(parents=True)
+        (self.card / "app" / "eboot.bin").write_bytes(b"the installed program")
+        (self.card / "app" / "shaders.pak").write_bytes(b"the installed shaders")
         for name, size in (("maps/bloodgulch.map", 70000), ("maps/ui.map", 9000), ("maps_halo2_xbox/lockout.map", 30000),
                            ("vitamaps/halo3/guardian/guardian.h3level", 50000), ("vitamaps/halo3/guardian/delta.idx", 700),
                            ("saves/z/profile.sav", 4000), ("config.toml", 300)):
             path = self.card / "data" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(hashlib.sha256(name.encode()).digest() * (size // 32))
-        self.before = tree_hash(self.card / "data")
+        self.before = tree_hash(self.card / "data") + tree_hash(self.card / "app")
         self.releases = []
         self.state = {}
         self.write()
@@ -130,12 +135,17 @@ class World:
         self.server.kill()
         self.server.wait()
         # the maps, made levels, saves and settings are as they were, and no path was outside the update folder
-        assert tree_hash(self.card / "data") == self.before
+        # and so is the installed app; no path was outside the update folder and the slot folder
+        assert tree_hash(self.card / "data") + tree_hash(self.card / "app") == self.before
         if self.audit.exists():
             for line in self.audit.read_text().splitlines():
-                path = line.split(" ", 1)[1]
-                assert path == str(self.update) or path.startswith(str(self.update) + "/"), line
+                call, path = line.split(" ", 1)
                 assert ".." not in path
+                if call == "backup":
+                    # (the saves' copy: only ever inside a saves-backup-... folder beside the saves)
+                    assert path.startswith(str(self.card / "data" / "saves-backup-")), line
+                    continue
+                assert any(path == str(root) or path.startswith(str(root) + "/") for root in (self.update, self.slots)), line
 
     def write(self):
         (self.feed / "releases.json").write_text(json.dumps(self.releases))
@@ -145,7 +155,8 @@ class World:
         self.state = state
         self.write()
 
-    def release(self, build, files=None, prerelease=False, app=APP, minimum_updater=1, key=None, text=None, draft=False):
+    def release(self, build, files=None, channel="stable", app=APP, minimum_updater=1, key=None, text=None, draft=False,
+                prerelease=None, save_format=0):
         """a release made as the maintainer makes one (tools/vita_update_sign.py make), newest first in the feed"""
         files = files or {"eboot.bin": payload(build, 300000), "shaders.pak": payload(build + 1000, 40000)}
         source = self.feed / f"src{build}"
@@ -154,8 +165,8 @@ class World:
             (source / name).write_bytes(data)
         folder = self.feed / f"b{build}"
         arguments = ["make", "--key", str(key or self.key), "--out", str(folder), "--app", app, "--build", str(build),
-                     "--version", f"0.9.3 (build {build})", "--tag", f"vita-b{build}", "--channel",
-                     "testing" if prerelease else "release", "--minimum-updater", str(minimum_updater),
+                     "--version", f"0.9.3 (build {build})", "--channel", channel, "--minimum-updater", str(minimum_updater),
+                     "--save-format", str(save_format),
                      *[f"{name}={source / name}" for name in files]]
         sys.argv = ["vita_update_sign.py", *arguments]
         assert vita_update_sign.main() == 0
@@ -164,7 +175,9 @@ class World:
             (folder / vita_update_sign.LIST_NAME).write_bytes(text)
             signature = vita_update_sign.sign_bytes(key or self.key, text, folder)
             (folder / (vita_update_sign.LIST_NAME + ".sig")).write_text(signature.hex() + "\n")
-        self.releases.insert(0, {"tag": f"vita-b{build}", "prerelease": prerelease, "draft": draft, "dir": f"b{build}"})
+        tag = f"vita-b{build}" + ("" if channel == "stable" else f"-{channel}")
+        self.releases.insert(0, {"tag": tag, "prerelease": channel != "stable" if prerelease is None else prerelease,
+                                 "draft": draft, "dir": f"b{build}"})
         self.write()
         return files
 
@@ -182,7 +195,7 @@ class World:
         self.log = done.stderr
         return done.stdout.strip()
 
-    def feed_run(self, command, build, channel="release", manual=False, **more):
+    def feed_run(self, command, build, channel="stable", manual=False, **more):
         out = self.run(command, build, channel, self.api, REPOSITORY, *(["manual"] if manual else []), **more)
         words = out.split()
         return {"result": words[0], "build": int(words[2]), "requests": int(words[words.index("requests") + 1]),
@@ -194,12 +207,17 @@ class World:
     def download(self, build, **more):
         return self.feed_run("download", build, **more)
 
-    def boot(self, build, **more):
-        words = self.run("boot", build, **more).split()
+    def boot(self, build, save_format=1, full=False, **more):
+        out = self.run("boot", build, save_format, **more)
+        words = out.split()
         if not words:
             return {}
-        return {"action": words[0], "path": words[2], "from_slot": int(words[4]), "rolled_back": int(words[6]),
+        boot = {"action": words[0], "path": words[2], "from_slot": int(words[4]), "rolled_back": int(words[6]),
                 "rolled_back_build": int(words[8]), "first_start": int(words[10])}
+        if full:
+            boot.update(backup_made=int(words[12]), backup_failed=int(words[14]), backup=words[16],
+                        why=out.split(" why ", 1)[1])
+        return boot
 
     def ok(self, build):
         return int(self.run("ok", build).split()[1])
@@ -252,7 +270,7 @@ def test_no_update_and_one_request_a_launch(world):
     lines = world.requests()[before:]
     assert len(lines) == 3 and all("releases/latest -> 304" in line and "inm=W/" in line for line in lines)
     assert world.boot(5)["action"] == "continue"
-    assert not (world.update / "a").exists() and not (world.update / "b").exists()
+    assert not world.slots.exists()
 
 
 def test_update_taken_started_and_kept(world):
@@ -264,10 +282,10 @@ def test_update_taken_started_and_kept(world):
     assert got["result"] == "ready" and got["requests"] == 2
     assert world.check(5)["result"] == "ready"
     for name, data in files.items():
-        assert (world.update / "a" / name).read_bytes() == data
+        assert (world.slots / "a" / name).read_bytes() == data
     # the next launch: the installed program checks the slot and starts its program; that one is on trial
     boot = world.boot(5)
-    assert boot["action"] == "chain" and boot["path"] == str(world.update / "a" / "eboot.bin")
+    assert boot["action"] == "chain" and boot["path"] == str(world.slots / "a" / "eboot.bin")
     assert "(trial)" in world.describe() and "trial_starts 1" in world.describe()
     new = world.boot(6)
     assert (new["action"], new["from_slot"], new["first_start"]) == ("continue", 1, 1)
@@ -283,7 +301,7 @@ def test_update_taken_started_and_kept(world):
     # the next update goes into the other slot, and the one before stays to go back to
     world.release(7)
     assert world.check(6)["result"] == "newer" and world.download(6)["result"] == "ready"
-    assert (world.update / "a" / "eboot.bin").exists() and (world.update / "b" / "eboot.bin").exists()
+    assert (world.slots / "a" / "eboot.bin").exists() and (world.slots / "b" / "eboot.bin").exists()
     assert world.boot(5)["path"].endswith("/b/eboot.bin")
     assert "previous a" in world.describe()
 
@@ -298,7 +316,7 @@ def test_declined(world):
     # asked for by hand, it is offered again; and a newer release is asked about again
     assert world.feed_run("offer", 5, manual=True)["result"] == "newer"
     assert world.check(5, manual=True)["result"] == "newer"
-    assert world.boot(5)["action"] == "continue" and not (world.update / "a").exists()
+    assert world.boot(5)["action"] == "continue" and not (world.slots / "a").exists()
     world.release(7)
     assert world.check(5)["result"] == "newer"
 
@@ -309,19 +327,19 @@ def test_cut_download_goes_on(world):
     world.switch(cut_after=100000)
     cut = world.download(5)
     assert cut["result"] == "interrupted"
-    assert (world.update / "a" / "eboot.bin.part").stat().st_size == 100000
+    assert (world.slots / "a" / "eboot.bin.part").stat().st_size == 100000
     assert world.boot(5)["action"] == "continue"
     # cut again, further on; then the rest
     world.switch(cut_after=50000)
     assert world.download(5)["result"] == "interrupted"
-    assert (world.update / "a" / "eboot.bin.part").stat().st_size == 150000
+    assert (world.slots / "a" / "eboot.bin.part").stat().st_size == 150000
     world.switch()
     before = len(world.requests())
     assert world.download(5)["result"] == "ready"
     asked = world.requests()[before:]
     assert "eboot.bin -> 206 range=bytes=150000-" in asked[0]
-    assert (world.update / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
-    assert not (world.update / "a" / "eboot.bin.part").exists()
+    assert (world.slots / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
+    assert not (world.slots / "a" / "eboot.bin.part").exists()
     assert world.boot(5)["action"] == "chain"
 
 
@@ -333,7 +351,7 @@ def test_cut_download_server_without_ranges(world):
     world.switch(no_range=True, redirect=True, chunked=True)
     assert world.check(5, manual=True)["result"] == "newer"
     assert world.download(5)["result"] == "ready"
-    assert (world.update / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
+    assert (world.slots / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
 
 
 def test_bad_hash_refused(world):
@@ -342,15 +360,15 @@ def test_bad_hash_refused(world):
     world.switch(bad_hash=True)
     bad = world.download(5)
     assert bad["result"] == "refused" and "does not match" in bad["line"]
-    assert not (world.update / "a" / "eboot.bin").exists() and not (world.update / "a" / "eboot.bin.part").exists()
+    assert not (world.slots / "a" / "eboot.bin").exists() and not (world.slots / "a" / "eboot.bin.part").exists()
     assert world.boot(5)["action"] == "continue"
     assert "(filling)" in world.describe()
     # a file changed on the card after its download is caught when the slot is to start
     world.switch()
     assert world.download(5)["result"] == "ready"
-    data = bytearray((world.update / "a" / "shaders.pak").read_bytes())
+    data = bytearray((world.slots / "a" / "shaders.pak").read_bytes())
     data[100] ^= 1
-    (world.update / "a" / "shaders.pak").write_bytes(data)
+    (world.slots / "a" / "shaders.pak").write_bytes(data)
     assert world.boot(5)["action"] == "continue"
     assert "active -" in world.describe() and "staged -" in world.describe()
 
@@ -406,9 +424,9 @@ def test_killed_at_the_swap(world, point):
 def test_killed_while_downloading_and_torn_journal(world):
     files = world.release(6)
     assert world.check(5)["result"] == "newer"
-    world.run("download", 5, "release", world.api, REPOSITORY, die="download-after-file:1", code=77)
+    world.run("download", 5, "stable", world.api, REPOSITORY, die="download-after-file:1", code=77)
     assert world.boot(5)["action"] == "continue"
-    world.run("download", 5, "release", world.api, REPOSITORY, die="download-before-ready", code=77)
+    world.run("download", 5, "stable", world.api, REPOSITORY, die="download-before-ready", code=77)
     assert world.boot(5)["action"] == "continue" and "(filling)" in world.describe()
     before = len(world.requests())
     assert world.download(5)["result"] == "ready"
@@ -427,7 +445,7 @@ def test_killed_while_downloading_and_torn_journal(world):
     # (both lost: the app is as installed, and the update can be taken again)
     assert world.describe() == "no journal" and world.boot(5)["action"] == "continue"
     assert world.download(5)["result"] == "ready" and world.boot(5)["action"] == "chain"
-    assert (world.update / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
+    assert (world.slots / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
 
 
 def test_a_version_that_never_starts_well_goes_back(world):
@@ -473,32 +491,61 @@ def test_program_that_cannot_be_started(world):
     world.release(7)
     assert world.check(5, manual=True)["result"] == "newer" and world.download(5)["result"] == "ready"
     assert world.boot(5)["action"] == "chain"
-    (world.update / "a" / "eboot.bin").unlink() if "active a" in world.describe() else (world.update / "b" / "eboot.bin").unlink()
+    (world.slots / "a" / "eboot.bin").unlink() if "active a" in world.describe() else (world.slots / "b" / "eboot.bin").unlink()
     assert world.boot(5)["action"] == "continue"
 
 
 def test_channels(world):
+    # newest first: a nightly, a beta, a stable, an older nightly
+    world.release(4, channel="nightly")
     world.release(6)
-    world.release(7, prerelease=True)
+    world.release(7, channel="beta")
+    world.release(8, channel="nightly")
     stable = world.check(5)
-    assert (stable["result"], stable["build"]) == ("newer", 6)
-    testing = world.check(5, channel="testing")
-    assert (testing["result"], testing["build"]) == ("newer", 7)
+    assert (stable["result"], stable["build"], stable["requests"]) == ("newer", 6, 3)
+    beta = world.check(5, channel="beta")
+    assert (beta["result"], beta["build"], beta["requests"]) == ("newer", 7, 3)
+    nightly = world.check(5, channel="nightly")
+    assert (nightly["result"], nightly["build"], nightly["requests"]) == ("newer", 8, 3)
+    assert "releases?per_page=8 -> 200" in world.requests()[-3]
+    # the kept list is the nightly's: back on a steadier channel it is not taken
+    assert world.feed_run("offer", 5)["result"] == "latest"
+    assert world.feed_run("offer", 5, channel="beta")["result"] == "latest"
+    assert world.feed_run("download", 5)["result"] == "latest"
+    # a stable release newer than the beta: the beta channel takes it, and nightly too
+    world.release(9)
+    assert world.check(5, channel="beta")["build"] == 9
+    assert world.check(8, channel="nightly")["build"] == 9
     # a feed that wrongly answers a prerelease as the latest release: passed over
     world.switch(latest_prerelease=True)
-    assert world.check(6, manual=True)["result"] == "latest"
+    world.release(10, channel="beta")
+    assert world.check(9, manual=True)["result"] == "latest"
+    # a list that says a steadier channel than its tag is taken by the tag's channel only; one that says a less
+    # steady channel than its tag is not taken on the tag's
+    world.switch()
+    world.release(11, prerelease=True)
+    assert world.check(9, manual=True)["result"] == "latest"
+    for tag, expected in (("vita-b13", (0, 13)), ("vita-b14-beta", (1, 14)), ("vita-b15-nightly", (2, 15)), ("v1.0", (0, 0)),
+                          ("b7-nightly-beta", (1, 0)), ("x-b12a", (0, 0))):
+        (world.feed / "one.json").write_text(json.dumps({"tag_name": tag, "prerelease": expected[0] > 0, "draft": False,
+                                                          "assets": [{"name": "warthog-vita-update.json", "id": 5}]}))
+        out = world.run("release", world.feed / "one.json", "nightly").split()
+        assert (int(out[out.index("channel") + 1]), int(out[out.index("build") + 1])) == expected, tag
 
 
 def test_prerelease_only(world):
-    world.release(7, prerelease=True)
+    world.release(7, channel="beta")
     assert world.check(5)["result"] == "latest"
     world.switch(latest_prerelease=True)
     assert world.check(5, manual=True)["result"] == "latest"
     assert not (world.update / "offer.json").exists()
-    assert world.check(5, channel="testing")["result"] == "newer"
-    # the testing channel's list is not taken once the player is back on releases
+    assert world.check(5, channel="beta")["result"] == "newer"
+    # the beta channel's list is not taken once the player is back on stable
     assert world.feed_run("offer", 5)["result"] == "latest"
     assert world.feed_run("download", 5)["result"] == "latest"
+    # and a nightly is not a beta's
+    world.release(8, channel="nightly")
+    assert world.check(5, channel="beta", manual=True)["build"] == 7
 
 
 def test_rate_limit_backs_off(world):
@@ -534,7 +581,7 @@ def test_offline_is_quiet(world):
 
 
 def test_lists_that_are_refused(world):
-    good = {"format": "warthog-vita-update 1", "app": APP, "channel": "release", "version": "0.9.3 (build 9)", "build": 9,
+    good = {"format": "warthog-vita-update 1", "app": APP, "channel": "stable", "version": "0.9.3 (build 9)", "build": 9,
             "tag": "vita-b9", "minimum_updater": 1,
             "files": [{"name": "eboot.bin", "asset": "warthog-vita-b9-eboot.bin", "size": 300000, "sha256": "0" * 64}]}
 
@@ -551,6 +598,7 @@ def test_lists_that_are_refused(world):
     assert with_list(31, format="warthog-vita-update 2")["result"] == "refused"
     assert with_list(32, files=good["files"][:0] + [dict(good["files"][0], name="other.bin")])["result"] == "refused"
     assert with_list(33, tag="../x")["result"] == "refused"
+    assert with_list(37, channel="release")["result"] == "refused"
     assert with_list(34, files=[dict(good["files"][0], asset="../../x")])["result"] == "refused"
     needs = with_list(35, minimum_updater=2)
     assert needs["result"] == "needs-install" and "VPK" in needs["line"]
@@ -567,8 +615,72 @@ def test_card_space_and_a_newer_install(world):
     assert world.check(5)["result"] == "newer"
     full = world.download(5, free=1 << 20)
     assert full["result"] == "no-space" and "needs 5 MB free" in full["line"]
-    assert not (world.update / "a" / "eboot.bin.part").exists()
+    assert not (world.slots / "a" / "eboot.bin.part").exists()
     assert world.download(5)["result"] == "ready"
     # a VPK of a build as new as the slot's is installed over the app: the slot is left alone
     assert world.boot(6)["action"] == "continue" and world.boot(9)["action"] == "continue"
     assert "active -" in world.describe()
+
+
+def folder_files(folder: Path) -> dict:
+    return {str(path.relative_to(folder)): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def test_saves_copied_before_a_new_save_format(world):
+    data = world.card / "data"
+    (data / "saves" / "z" / "halo2").mkdir(parents=True)
+    (data / "saves" / "z" / "halo2" / "progress.bin").write_bytes(payload(77, 200000))
+    world.before = tree_hash(data) + tree_hash(world.card / "app")
+    saves = folder_files(data / "saves")
+    # an update that says nothing of the saves, and one of the same format: no copy
+    world.install(5, 6)
+    world.install(5, 7, save_format=1)
+    assert not list(data.glob("saves-backup-*"))
+    # a higher format: the saves copied before the version starts, named by the day and the build that wrote them
+    world.release(8, save_format=2)
+    assert world.check(7)["result"] == "newer" and world.download(7)["result"] == "ready"
+    assert not list(data.glob("saves-backup-*"))
+    boot = world.boot(5, full=True, now=1798416000)
+    assert (boot["action"], boot["backup_made"], boot["backup"]) == ("chain", 1, "saves-backup-20261228-b7")
+    assert folder_files(data / "saves-backup-20261228-b7") == saves and folder_files(data / "saves") == saves
+    assert world.boot(8)["from_slot"] == 1 and world.ok(8) == 1
+    assert world.boot(5, full=True, now=1798416000)["backup_made"] == 0
+    assert len(list(data.glob("saves-backup-*"))) == 1
+    # the next change of format on the same day from the same build number: a folder of its own, the first as it was
+    world.release(9, save_format=3)
+    assert world.check(8)["result"] == "newer" and world.download(8)["result"] == "ready"
+    (data / "saves-backup-20261228-b8").mkdir()
+    (data / "saves-backup-20261228-b8" / "mine.txt").write_bytes(b"the player's own")
+    boot = world.boot(5, full=True, now=1798416000)
+    assert (boot["backup_made"], boot["backup"]) == (1, "saves-backup-20261228-b8-2")
+    assert folder_files(data / "saves-backup-20261228-b8") == {"mine.txt": b"the player's own"}
+    assert folder_files(data / "saves-backup-20261228-b8-2") == saves
+    # that version never starts well: it is put back, nothing is restored, and the copy's folder is said
+    assert world.boot(9)["from_slot"] == 1 and world.boot(5)["action"] == "chain"
+    back = world.boot(5, full=True)
+    assert (back["rolled_back"], back["rolled_back_build"], back["backup"]) == (1, 9, "saves-backup-20261228-b8-2")
+    assert folder_files(data / "saves") == saves
+
+
+def test_no_room_for_the_saves_copy_refuses_the_update(world):
+    data = world.card / "data"
+    saves = folder_files(data / "saves")
+    world.release(6, save_format=2)
+    assert world.check(5)["result"] == "newer" and world.download(5)["result"] == "ready"
+    boot = world.boot(5, full=True, free=1 << 20)
+    assert (boot["action"], boot["backup_made"], boot["backup_failed"]) == ("continue", 0, 1)
+    assert "memory card is full" in boot["why"] and "5 MB free" in boot["why"]
+    assert not list(data.glob("saves-backup-*")) and folder_files(data / "saves") == saves
+    assert "active -" in world.describe() and "staged -" in world.describe()
+    assert world.boot(5)["action"] == "continue"
+    # with room it can be taken again, and is
+    assert world.check(5, manual=True)["result"] == "newer" and world.download(5)["result"] == "ready"
+    assert world.boot(5, full=True)["backup_made"] == 1
+    # the installed program already writes that format: no copy
+    for folder in data.glob("saves-backup-*"):
+        for path in sorted(folder.rglob("*"), reverse=True):
+            path.unlink() if path.is_file() else path.rmdir()
+        folder.rmdir()
+    world.release(7, save_format=2)
+    assert world.check(6)["result"] == "newer" and world.download(6)["result"] == "ready"
+    assert world.boot(5, save_format=2, full=True)["backup_made"] == 0 and not list(data.glob("saves-backup-*"))

@@ -15,10 +15,15 @@ and the steps of a release.
     vita_update_sign.py public KEY.pem
         prints the key's public half, as the lines halo_port_update_keys.h has
     vita_update_sign.py make --key KEY.pem --out DIR --app WRTV00001 --build 13
-            --version "0.9.3 (build 13)" --tag vita-b13 [--channel release|testing]
-            [--minimum-updater 1] eboot.bin [shaders.pak ...]
+            --version "0.9.3 (build 13)" [--channel stable|beta|nightly] [--tag TAG]
+            [--minimum-updater 1] [--save-format N] eboot.bin [shaders.pak ...]
         writes into DIR what the release's assets are: each file under its
-        asset name, the list and the list's signature. A file is given as PATH,
+        asset name, the list and the list's signature. The release's tag is
+        vita-b<build> for stable, vita-b<build>-beta or vita-b<build>-nightly
+        (the app reads a release's channel and build from its tag).
+        --save-format N: the version writes saves of format N; the app copies
+        the saves folder before it starts a version whose N is higher than
+        the running one's. A file is given as PATH,
         or as NAME=PATH when the app's name for it is not the path's last part
     vita_update_sign.py verify --public HEX DIR
         checks DIR's list against the key and every file against the list
@@ -135,8 +140,12 @@ def make(arguments) -> int:
         raise SystemExit(f"not a title ID: {arguments.app!r}")
     if not VERSION.match(arguments.version):
         raise SystemExit(f"not a version the Vita shows: {arguments.version!r}")
-    if not WORD.match(arguments.tag):
-        raise SystemExit(f"not a tag: {arguments.tag!r}")
+    tag = arguments.tag or f"vita-b{arguments.build}" + ("" if arguments.channel == "stable" else f"-{arguments.channel}")
+    if not WORD.match(tag):
+        raise SystemExit(f"not a tag: {tag!r}")
+    if not re.match(rf"^.*b{arguments.build}{'' if arguments.channel == 'stable' else '-' + arguments.channel}$", tag) or \
+            (arguments.channel == "stable" and tag.endswith(("-beta", "-nightly"))):
+        raise SystemExit(f"the tag {tag!r} does not say build {arguments.build} on the {arguments.channel} channel")
     if arguments.build < 1 or arguments.minimum_updater < 1:
         raise SystemExit("the build and the minimum updater are 1 or more")
     files = []
@@ -162,13 +171,17 @@ def make(arguments) -> int:
         if (out / asset).resolve() != path.resolve():
             shutil.copyfile(path, out / asset)
         listed.append({"name": name, "asset": asset, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    text = (json.dumps({"format": LIST_FORMAT, "app": arguments.app, "channel": arguments.channel,
-                        "version": arguments.version, "build": arguments.build, "tag": arguments.tag,
-                        "minimum_updater": arguments.minimum_updater, "files": listed}, indent=2) + "\n").encode()
+    fields = {"format": LIST_FORMAT, "app": arguments.app, "channel": arguments.channel,
+              "version": arguments.version, "build": arguments.build, "tag": tag,
+              "minimum_updater": arguments.minimum_updater}
+    if arguments.save_format:
+        fields["save_format"] = arguments.save_format
+    text = (json.dumps({**fields, "files": listed}, indent=2) + "\n").encode()
     signature = sign_bytes(arguments.key, text, out)
     (out / LIST_NAME).write_bytes(text)
     (out / (LIST_NAME + ".sig")).write_text(signature.hex() + "\n")
-    print(f"{out}: {LIST_NAME}, {LIST_NAME}.sig and {len(listed)} file(s) for release {arguments.tag}:")
+    print(f"{out}: {LIST_NAME}, {LIST_NAME}.sig and {len(listed)} file(s) for release {tag}"
+          f"{'' if arguments.channel == 'stable' else ' (publish it as a prerelease)'}:")
     for entry in listed:
         print(f"  {entry['asset']}  {entry['size']} bytes  sha256 {entry['sha256']}")
     return 0
@@ -211,9 +224,10 @@ def main() -> int:
     making.add_argument("--app", required=True)
     making.add_argument("--build", type=int, required=True)
     making.add_argument("--version", required=True)
-    making.add_argument("--tag", required=True)
-    making.add_argument("--channel", choices=("release", "testing"), default="release")
+    making.add_argument("--tag")
+    making.add_argument("--channel", choices=("stable", "beta", "nightly"), default="stable")
     making.add_argument("--minimum-updater", type=int, default=1)
+    making.add_argument("--save-format", type=int, default=0)
     making.add_argument("files", nargs="+")
     checking = commands.add_parser("verify")
     checking.add_argument("--public", required=True)

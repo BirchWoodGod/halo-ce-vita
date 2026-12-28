@@ -9,15 +9,17 @@ builds it on a PC. docs/vita-updater.md has the formats and the recovery table.
 
 How an update is kept safe:
 
-- The installed app (the VPK's eboot.bin) is never written. An update's files
-  go into one of two slots, <update folder>/a or /b, whichever the app is not
-  running from. When the app starts, the installed eboot.bin reads the journal
-  and, when a slot holds a newer version, starts that slot's eboot.bin in its
-  place (vita_update_boot: _vita_update_boot_chain).
-- Every name this unit hands to the port lies in the update folder
-  (update_path builds them all, from a fixed list of names and a list's file
-  names of letters, digits, '.', '_' and '-'). It has no way to name the maps,
-  the made levels or the saves.
+- The installed app's files (the VPK's eboot.bin and the rest) are never
+  written. An update's files go into one of two slots, <slot folder>/a or /b,
+  whichever the app is not running from. When the app starts, the installed
+  eboot.bin reads the journal and, when a slot holds a newer version, starts
+  that slot's eboot.bin in its place (vita_update_boot:
+  _vita_update_boot_chain). The slot folder is in the app's own folder, the
+  only place the system starts a program from.
+- Every name this unit hands to the port lies in the update folder or the
+  slot folder (update_path builds them all, from a fixed list of names and a
+  list's file names of letters, digits, '.', '_' and '-'). It has no way to
+  name the maps, the made levels or the saves.
 - The journal is two files written in turn, each with a sequence number and a
   sum: a write cut off by a power loss leaves the other one, so the journal is
   always the state before or after a step, never between.
@@ -29,6 +31,14 @@ How an update is kept safe:
   (vita_update_boot_ok). After two starts that never said so, the installed
   eboot.bin goes back to the version before and never offers that build again
   by itself.
+
+- The saves are never written, moved or deleted. One step reads them: when
+  an update's list says the new version changes a save format ("save_format"
+  higher than the running version's), the saves folder is copied whole to a
+  dated folder beside it (saves-backup-YYYYMMDD-b<old build>, never one that
+  exists) and the copy checked, before the slot is made the one that starts.
+  A copy that cannot be made leaves the update not installed. The port makes
+  the copy (saves_backup); this unit only names it.
 
 Only integers and strings cross to the port.
 */
@@ -91,9 +101,11 @@ enum
 
 struct vita_update_port
 {
-	/* the update folder, without a closing slash: every path below starts
-	with it */
+	/* the update folder (the journal, the feed's notes, the offer) and the
+	slot folder (the slots a and b), without a closing slash: every path
+	below starts with one of them */
 	const char *root;
+	const char *slot_root;
 	void *(*open)(const char *path, int mode);
 	long (*read)(void *file, void *buffer, unsigned long size);
 	long (*write)(void *file, const void *data, unsigned long size);
@@ -114,6 +126,11 @@ struct vita_update_port
 	/* one request: 1 when an answer came (reply), 0 when none did */
 	int (*fetch)(const struct vita_update_request *request, struct vita_update_reply *reply);
 	void (*log)(const char *line);
+	/* the saves folder copied whole into a new folder of this name beside
+	it, and the copy checked against the saves: 1 when done; 2 when a folder
+	of that name exists (nothing is written); 0 when it could not be made
+	(why: a plain line), with nothing of the copy left. NULL: no saves here */
+	int (*saves_backup)(const char *folder, char *why, int why_size);
 	/* (tests) called at named steps: a test ends the run there */
 	void (*test_point)(const char *name);
 };
@@ -128,13 +145,25 @@ struct vita_update_settings
 	/* where a release's files are, NULL or empty for the usual place
 	(vita_update_downloads) */
 	const char *downloads;
-	/* 0: releases only; 1: prereleases too */
-	int testing;
+	/* which releases are taken (_vita_update_channel_*): a channel takes its
+	own and the steadier ones' */
+	int channel;
 	/* this app: its title ID and build number */
 	const char *title_id;
 	unsigned long build;
 	/* (tests) http:// addresses taken; else https:// only */
 	int plain_http;
+};
+
+/* the channels, steadiest first. A release's channel is its tag's ending:
+vita-b13 (stable), vita-b14-beta, vita-b15-nightly; the number after the
+last 'b' is its build. Beta and nightly releases are prereleases on GitHub */
+enum
+{
+	_vita_update_channel_stable,
+	_vita_update_channel_beta,
+	_vita_update_channel_nightly,
+	NUMBER_OF_VITA_UPDATE_CHANNELS
 };
 
 /* ---------- the list of an update's files */
@@ -154,8 +183,10 @@ struct vita_update_list
 	char title_id[16];
 	unsigned long build;
 	int minimum_updater;
-	/* 1: a testing (prerelease) list */
-	int testing;
+	/* the channel the list says it is (_vita_update_channel_*) */
+	int channel;
+	/* the save format the version writes, 0 when the list does not say */
+	int save_format;
 	int file_count;
 	struct vita_update_file files[VITA_UPDATE_MAXIMUM_FILES];
 };
@@ -180,12 +211,18 @@ struct vita_update_release
 	/* the list asset's id, which changes when it is uploaded again */
 	char list_id[24];
 	int prerelease;
+	/* by its tag: its channel, and its build (0 when the tag names none) */
+	int channel;
+	unsigned long build;
 };
 
-/* in the feed's answer (one release, or an array of them, newest first):
-the first release that is published, has the list among its assets and, when
-testing is 0, is not a prerelease; 1 when there is one */
-int vita_update_feed_release(const char *text, unsigned long size, int testing, struct vita_update_release *release);
+/* in the feed's answer (one release, or an array of them): of the releases
+that are published, have the list among their assets and are of channel or a
+steadier one (a stable one never a prerelease), the one of the highest build;
+1 when there is one. The one answer decides: no list is fetched to choose */
+int vita_update_feed_release(const char *text, unsigned long size, int channel, struct vita_update_release *release);
+/* a tag's channel and build into release */
+void vita_update_tag_read(struct vita_update_release *release);
 
 /* ---------- checking, downloading */
 
@@ -274,12 +311,23 @@ struct vita_update_boot
 	unsigned long rolled_back_build;
 	/* the first start of this build (after an update or an install) */
 	int first_start;
+	/* the saves were copied at this start, before a version that changes
+	their format (backup: the folder's name, beside the saves) */
+	int backup_made;
+	/* that copy could not be made, and the update was not installed
+	(backup_why: a plain line) */
+	int backup_failed;
+	/* the newest such copy's folder (also said when a version is put back) */
+	char backup[VITA_UPDATE_NAME_SIZE];
+	char backup_why[160];
 };
 
 /* at the app's start, before anything else: a downloaded slot checked and
-made the one that starts, a version on trial counted or put back, and what
-this program does next */
-void vita_update_boot(const struct vita_update_port *port, unsigned long build, struct vita_update_boot *boot);
+made the one that starts (the saves copied first when it changes their
+format from save_format, this program's, or the running slot's), a version
+on trial counted or put back, and what this program does next */
+void vita_update_boot(const struct vita_update_port *port, unsigned long build, int save_format,
+	struct vita_update_boot *boot);
 /* the program started well (it reached its menus): a version on trial is
 kept. 1 when this was a trial's end */
 int vita_update_boot_ok(const struct vita_update_port *port, unsigned long build);

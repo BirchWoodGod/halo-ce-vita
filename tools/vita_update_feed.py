@@ -15,6 +15,7 @@ DIR/state.json (read at every request; all optional):
   "no_range": true            Range is ignored (the whole file, 200)
   "chunked": true             API answers are sent chunked
   "redirect": true            a download first answers 302 to /blob/..., as GitHub does to its file host
+                              ("redirect": "https://host": to that address's /blob/..., for a TLS front before this)
   "down": true                every connection is closed without an answer
   "now": N                    the clock the rate limit's reset time is told by (seconds since 1970)
 DIR/requests.log: one line per request (time, method, path, status, Range, If-None-Match).
@@ -141,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             if not path or not path.is_file() or "/" in name or name.startswith("."):
                 return self.answer(404, b"Not Found")
             if state.get("redirect") and not blob:
-                return self.answer(302, b"", {"Location": f"http://127.0.0.1:{PORT}/blob/{tag}/{name}?sig=abc&se=2026"})
+                base = state["redirect"] if isinstance(state["redirect"], str) else f"http://127.0.0.1:{PORT}"
+                return self.answer(302, b"", {"Location": f"{base}/blob/{tag}/{name}?sig=abc&se=2026"})
             data = path.read_bytes()
             small = name.endswith(".json") or name.endswith(".sig")
             if state.get("bad_signature") and name.endswith(".sig"):

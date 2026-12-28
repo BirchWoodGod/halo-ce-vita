@@ -5,20 +5,22 @@ The Vita updater's core (update/vita_update_core.c, vita_update_http.c) on a
 PC, for tools/test_vita_update.py: a folder stands in for the memory card,
 and a local feed (tools/vita_update_feed.py) for the release server.
 
-	update_test CARD boot BUILD
+	update_test CARD boot BUILD [SAVE_FORMAT]
 	update_test CARD ok BUILD
 	update_test CARD chainfail
 	update_test CARD describe
-	update_test CARD check|offer|download|decline BUILD release|testing API REPOSITORY [manual]
+	update_test CARD check|offer|download|decline BUILD stable|beta|nightly API REPOSITORY [manual]
 	update_test - list FILE SIGNATURE
-	update_test - release FILE release|testing
+	update_test - release FILE stable|beta|nightly
 	update_test - name NAME
 
-The update folder is CARD/data/update. Every path the core hands the port is
-written to $UPDATE_TEST_AUDIT, and one outside the update folder ends the
-run with 99. $UPDATE_TEST_DIE=point[:n] ends the run with 77 at the n-th
+The update folder is CARD/data/update and the slot folder CARD/app/update.
+Every path the core hands the port is written to $UPDATE_TEST_AUDIT, and one
+outside those two folders ends the run with 99. $UPDATE_TEST_DIE=point[:n] ends the run with 77 at the n-th
 time the core reaches that point (a power cut), $UPDATE_TEST_FREE is the
-card's free bytes, $UPDATE_TEST_NOW the clock.
+card's free bytes, $UPDATE_TEST_NOW the clock. The saves are CARD/data/saves;
+a copy of them is made beside them, and what it writes is in the audit too
+("backup <path>").
 */
 
 #include "vita_update_core.h"
@@ -41,12 +43,12 @@ card's free bytes, $UPDATE_TEST_NOW the clock.
 #define TEST_TITLE_ID "WRTD00001"
 #endif
 
-static char root[512];
+static char root[512], slot_root[512];
 
 static void audit(const char *call, const char *path)
 {
 	const char *file = getenv("UPDATE_TEST_AUDIT");
-	size_t length = strlen(root);
+	size_t length = strlen(root), slot_length = strlen(slot_root);
 
 	if (file)
 	{
@@ -58,10 +60,24 @@ static void audit(const char *call, const char *path)
 			fclose(out);
 		}
 	}
-	if (strncmp(path, root, length) || (path[length] && path[length] != '/') || strstr(path, ".."))
+	if (((strncmp(path, root, length) || (path[length] && path[length] != '/')) &&
+		(strncmp(path, slot_root, slot_length) || (path[slot_length] && path[slot_length] != '/'))) || strstr(path, ".."))
 	{
-		fprintf(stderr, "OUTSIDE THE UPDATE FOLDER: %s %s\n", call, path);
+		fprintf(stderr, "OUTSIDE THE UPDATE AND SLOT FOLDERS: %s %s\n", call, path);
 		_exit(99);
+	}
+}
+
+/* (a path the saves' copy writes: only ever inside its own new folder) */
+static void note_backup(const char *path)
+{
+	const char *file = getenv("UPDATE_TEST_AUDIT");
+	FILE *out = file ? fopen(file, "a") : NULL;
+
+	if (out)
+	{
+		fprintf(out, "backup %s\n", path);
+		fclose(out);
 	}
 }
 
@@ -167,6 +183,135 @@ static void port_test_point(const char *name)
 	}
 }
 
+/* ---------- the saves' copy: CARD/data/saves into CARD/data/<folder> */
+
+static char data_root[512];
+
+static long long tree_size(const char *folder)
+{
+	DIR *directory = opendir(folder);
+	struct dirent *entry;
+	struct stat status;
+	long long size = 0;
+	char path[1024];
+
+	while (directory && (entry = readdir(directory)) != NULL)
+	{
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+		if (!stat(path, &status))
+			size += S_ISDIR(status.st_mode) ? tree_size(path) : (long long)status.st_size;
+	}
+	if (directory)
+		closedir(directory);
+	return size;
+}
+
+static int file_copy(const char *from, const char *to)
+{
+	static char one[65536], other[65536];
+	FILE *in = fopen(from, "rb"), *out;
+	size_t count;
+	int good = in != NULL;
+
+	note_backup(to);
+	out = good ? fopen(to, "wb") : NULL;
+	good = good && out;
+	while (good && (count = fread(one, 1, sizeof(one), in)) > 0)
+		good = fwrite(one, 1, count, out) == count;
+	if (out)
+		good = !fclose(out) && good;
+	/* (read back and compared) */
+	out = good ? fopen(to, "rb") : NULL;
+	good = good && out && !fseek(in, 0, SEEK_SET);
+	while (good && (count = fread(one, 1, sizeof(one), in)) > 0)
+		good = fread(other, 1, count, out) == count && !memcmp(one, other, count);
+	good = good && fread(other, 1, 1, out) == 0;
+	if (in)
+		fclose(in);
+	if (out)
+		fclose(out);
+	return good;
+}
+
+/* from's files and folders into to (made here); 0 at the first that fails */
+static int tree_copy(const char *from, const char *to)
+{
+	DIR *directory;
+	struct dirent *entry;
+	struct stat status;
+	char source[1024], target[1024];
+	int good = 1;
+
+	note_backup(to);
+	if (mkdir(to, 0777))
+		return 0;
+	directory = opendir(from);
+	while (good && directory && (entry = readdir(directory)) != NULL)
+	{
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+			continue;
+		snprintf(source, sizeof(source), "%s/%s", from, entry->d_name);
+		snprintf(target, sizeof(target), "%s/%s", to, entry->d_name);
+		good = !stat(source, &status) && (S_ISDIR(status.st_mode) ? tree_copy(source, target) : file_copy(source, target));
+	}
+	if (directory)
+		closedir(directory);
+	return good && directory;
+}
+
+static void tree_remove(const char *folder)
+{
+	DIR *directory = opendir(folder);
+	struct dirent *entry;
+	struct stat status;
+	char path[1024];
+
+	while (directory && (entry = readdir(directory)) != NULL)
+	{
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+		note_backup(path);
+		if (!lstat(path, &status) && S_ISDIR(status.st_mode))
+			tree_remove(path);
+		else
+			remove(path);
+	}
+	if (directory)
+		closedir(directory);
+	rmdir(folder);
+}
+
+static int port_saves_backup(const char *folder, char *why, int why_size)
+{
+	char saves[600], backup[600];
+	struct stat status;
+	long long needed;
+
+	snprintf(saves, sizeof(saves), "%s/saves", data_root);
+	snprintf(backup, sizeof(backup), "%s/%s", data_root, folder);
+	if (strncmp(folder, "saves-backup-", 13) || strchr(folder, '/'))
+		return 0;
+	if (!stat(backup, &status))
+		return 2;
+	needed = tree_size(saves) + (4 << 20);
+	if (port_free_space() < needed)
+	{
+		snprintf(why, (size_t)why_size, "The memory card is full: a copy of your saves needs %lld MB free, and there are %lld.",
+			(needed + 1048575) >> 20, port_free_space() >> 20);
+		return 0;
+	}
+	if (!tree_copy(saves, backup))
+	{
+		tree_remove(backup);
+		snprintf(why, (size_t)why_size, "Your saves could not be copied.");
+		return 0;
+	}
+	return 1;
+}
+
 /* ---------- sockets */
 
 static void *socket_connect(const char *host, int port, unsigned long timeout_ms)
@@ -219,8 +364,8 @@ static int port_fetch(const struct vita_update_request *request, struct vita_upd
 
 static const struct vita_update_port port =
 {
-	root, port_open, port_read, port_write, port_close, port_size, port_remove, port_rename, port_make_folder,
-	port_list, port_free_space, port_unix_seconds, port_fetch, port_log, port_test_point,
+	root, slot_root, port_open, port_read, port_write, port_close, port_size, port_remove, port_rename, port_make_folder,
+	port_list, port_free_space, port_unix_seconds, port_fetch, port_log, port_saves_backup, port_test_point,
 };
 
 static int progress(void *context, unsigned long long done, unsigned long long total)
@@ -233,6 +378,12 @@ static int progress(void *context, unsigned long long done, unsigned long long t
 		*last = done;
 	}
 	return 1;
+}
+
+static int channel_of(const char *name)
+{
+	return !strcmp(name, "nightly") ? _vita_update_channel_nightly : !strcmp(name, "beta") ? _vita_update_channel_beta :
+		_vita_update_channel_stable;
 }
 
 static char *file_whole(const char *path, unsigned long *size)
@@ -256,6 +407,8 @@ int main(int argc, char **argv)
 	if (argc < 3)
 		return 2;
 	snprintf(root, sizeof(root), "%s/data/update", argv[1]);
+	snprintf(slot_root, sizeof(slot_root), "%s/app/update", argv[1]);
+	snprintf(data_root, sizeof(data_root), "%s/data", argv[1]);
 	memset(&result, 0, sizeof(result));
 	if (!strcmp(command, "name") && argc > 3)
 	{
@@ -283,9 +436,10 @@ int main(int argc, char **argv)
 		struct vita_update_release release;
 		unsigned long size;
 		char *text = file_whole(argv[3], &size);
-		int found = vita_update_feed_release(text, size, !strcmp(argv[4], "testing"), &release);
+		int found = vita_update_feed_release(text, size, channel_of(argv[4]), &release);
 
-		printf("found %d tag %s list_id %s prerelease %d\n", found, release.tag, release.list_id, release.prerelease);
+		printf("found %d tag %s list_id %s prerelease %d channel %d build %lu\n", found, release.tag, release.list_id,
+			release.prerelease, release.channel, release.build);
 		return 0;
 	}
 	if (!strcmp(command, "describe"))
@@ -307,10 +461,12 @@ int main(int argc, char **argv)
 	{
 		struct vita_update_boot boot;
 
-		vita_update_boot(&port, strtoul(argv[3], NULL, 10), &boot);
-		printf("%s path %s from_slot %d rolled_back %d rolled_back_build %lu first_start %d\n",
+		vita_update_boot(&port, strtoul(argv[3], NULL, 10), argc > 4 ? atoi(argv[4]) : 1, &boot);
+		printf("%s path %s from_slot %d rolled_back %d rolled_back_build %lu first_start %d backup_made %d backup_failed %d "
+			"backup %s why %s\n",
 			boot.action == _vita_update_boot_chain ? "chain" : "continue", boot.path[0] ? boot.path : "-",
-			boot.from_slot, boot.rolled_back, boot.rolled_back_build, boot.first_start);
+			boot.from_slot, boot.rolled_back, boot.rolled_back_build, boot.first_start, boot.backup_made, boot.backup_failed,
+			boot.backup[0] ? boot.backup : "-", boot.backup_why[0] ? boot.backup_why : "-");
 		return 0;
 	}
 	if (!strcmp(command, "ok"))
@@ -322,7 +478,7 @@ int main(int argc, char **argv)
 		return 2;
 	memset(&settings, 0, sizeof(settings));
 	settings.build = strtoul(argv[3], NULL, 10);
-	settings.testing = !strcmp(argv[4], "testing");
+	settings.channel = channel_of(argv[4]);
 	settings.api = argv[5];
 	settings.repository = argv[6];
 	settings.title_id = TEST_TITLE_ID;
