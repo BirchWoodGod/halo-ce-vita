@@ -28,12 +28,10 @@ data folder (ux0:/data/warthog-vita-dev/). The exit status: 0 every level sent, 
 
 #include <arpa/inet.h>
 #include <dirent.h>
-#include <errno.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/types.h>
-#include <time.h>
 #include <unistd.h>
 
 /* (the computer's own paths: this unit's fopen and remove are not the modes' Xbox paths, h2_port.h) */
@@ -50,7 +48,6 @@ enum
 struct send_ftp
 {
 	int control;
-	char host[256];
 	char reply[SEND_LINE];
 	int code;
 };
@@ -397,7 +394,6 @@ int vita_maps_send_main(int argc, char const *const *argv)
 		return 2;
 	}
 	memset(&ftp, 0, sizeof(ftp));
-	snprintf(ftp.host, sizeof(ftp.host), "%s", host);
 	ftp.control = send_connect(host, port);
 	if (ftp.control < 0 || send_reply(&ftp) != 220)
 	{

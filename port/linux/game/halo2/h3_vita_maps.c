@@ -576,7 +576,6 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	return result;
 }
 
-/* one level made by two copies of this program (the pack's make, then the image's); 1 made */
 /* the folder's index of the files the Vita reads (made_delta.h: what a send to the card compares; the make's own log and
 result are the PC's, not in it) */
 static void vita_maps_delta_index(char const *folder, char const *title, char const *level)
@@ -605,6 +604,7 @@ static void vita_maps_delta_index(char const *folder, char const *title, char co
 	made_delta_index_free(&index);
 }
 
+/* one level made by two copies of this program (the pack's make, then the image's); 1 made */
 static int vita_maps_level(char const *self, char const *out, char const *title, char const *level, int index, int count, long timeout)
 {
 	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], why[600] = "";

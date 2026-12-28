@@ -800,6 +800,7 @@ static int delta_apply_in_place(char const *file_path, char const *patch_path, s
 	unsigned long long at = 0, chunk_at = 0, base_size, base_hash;
 	struct delta_place *places = NULL;
 	char undo_path[600];
+	char const *test_cut = getenv("MADE_DELTA_TEST_CUT");
 	FILE *patch = fopen(patch_path, "rb"), *undo = NULL, *file = NULL;
 	long chunk = 0, patch_size = -1;
 	int result = -1, written = 0;
@@ -931,7 +932,7 @@ static int delta_apply_in_place(char const *file_path, char const *patch_path, s
 		written = 0;
 	file = NULL;
 	/* (tests: MADE_DELTA_TEST_CUT=1 - the run cut off here, the chunks written, the journal and the patch left) */
-	if (written && getenv("MADE_DELTA_TEST_CUT") && atoi(getenv("MADE_DELTA_TEST_CUT")))
+	if (written && test_cut && atoi(test_cut))
 		exit(3);
 	if (written && (file = fopen(file_path, "rb")) != NULL)
 	{
