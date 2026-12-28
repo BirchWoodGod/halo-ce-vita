@@ -31836,7 +31836,8 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 	sink.kind = _level_sink_direct;
 	sink.tags_base = tags;
 	sink.tags_room = room;
-	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0"));
+	/* (a dedicated server draws none of them: h2_map_source_headless) */
+	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0")) && !h2_map_source_headless();
 	sink.header = direct.header;
 	memset(&result, 0, sizeof(result));
 	h2_build_heap_begin();

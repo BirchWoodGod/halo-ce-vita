@@ -82,6 +82,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_biped.h"
 #include "h2_lighting.h"
 #include "h2_materials.h"
+#include "h2_map_source.h"
 #include "scene_pack.h"
 #include "tag_schema.h"
 #include "cache/physical_memory_map.h"
@@ -14179,6 +14180,14 @@ H3_ALIGN static void stream_put(struct stream *s, void const *data, unsigned lon
 	s->total += size;
 }
 
+/* (stream_put) a bitmap's pixels: on a dedicated server, zeros kept nowhere -
+the virtual file's layout and every tag the same as a player's machine's,
+the pixels nobody draws not held (h2_map_source_headless) */
+H3_ALIGN static void stream_put_pixels(struct stream *s, void const *data, unsigned long size)
+{
+	stream_put(s, h2_map_source_headless() ? NULL : data, size);
+}
+
 /* size bytes of the kit pack's data (at pack_offset in h2kit.pack) at the
 stream's end, read from the pack when asked */
 H3_ALIGN static void stream_put_pack(struct stream *s, unsigned long pack_offset, unsigned long size)
@@ -15193,7 +15202,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 	b->file_offset = stream_offset(stream);
 	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
-	stream_put(stream, bytes, got);
+	stream_put_pixels(stream, bytes, got);
 	free(made);
 	b->written = TRUE;
 	build->result->bitmap_bytes += got;
@@ -16067,7 +16076,7 @@ H3_ALIGN static void lit_blend_write(struct build *build)
 			stream_pad(build->stream, 0x80);
 			b->file_offset = stream_offset(build->stream);
 			b->file_size = made_size;
-			stream_put(build->stream, made, made_size);
+			stream_put_pixels(build->stream, made, made_size);
 			b->written = TRUE;
 			build->result->bitmap_bytes += made_size;
 		}
@@ -16495,7 +16504,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			stream_pad(build->stream, 0x80);
 			b->file_offset = stream_offset(build->stream);
 			b->file_size = made_size;
-			stream_put(build->stream, made, made_size);
+			stream_put_pixels(build->stream, made, made_size);
 			b->written = TRUE;
 			build->result->bitmap_bytes += made_size;
 		}
@@ -16615,7 +16624,7 @@ H3_ALIGN static void bitmap_cube_write(struct build *build, struct bitmap *b)
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -16775,7 +16784,7 @@ H3_ALIGN static void bitmap_light_cube_write(struct build *build, struct bitmap 
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -16889,7 +16898,7 @@ H3_ALIGN static void bitmap_slope_sheet_write(struct build *build, struct bitmap
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = total;
-	stream_put(build->stream, made, total);
+	stream_put_pixels(build->stream, made, total);
 	b->written = TRUE;
 	build->result->bitmap_bytes += total;
 	free(bytes);
@@ -17104,7 +17113,7 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(bytes);
@@ -17213,7 +17222,7 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		ok = TRUE;
@@ -17349,7 +17358,7 @@ H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		platform_log("h3 level: the emblem on the lobby characters' armour: %lux%lu, %ld emblems kept", side, side, h3_menu_emblems.count);
@@ -17570,7 +17579,7 @@ H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitma
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = (unsigned long)texels * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -17703,7 +17712,7 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 	}
@@ -18268,7 +18277,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 	}
@@ -18494,7 +18503,7 @@ encode:
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		if (first == NONE)
@@ -29191,7 +29200,7 @@ H3_ALIGN static unsigned long sandbox_pixels_put(void *context, void const *pixe
 
 	stream_pad(s, 0x80);
 	at = stream_offset(s);
-	stream_put(s, pixels, size);
+	stream_put_pixels(s, pixels, size);
 	return at;
 }
 
@@ -30624,7 +30633,7 @@ part_things_done:
 					write16(p + 2 * morton(x, y), (long)v);
 				}
 			}
-			stream_put(stream, p, (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2);
+			stream_put_pixels(stream, p, (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2);
 			free(build->atlases[i].rgb);
 			build->atlases[i].rgb = NULL;
 			result->lightmap_bytes += LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2;
@@ -32359,8 +32368,12 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 	char const *setting = getenv("HALO_H3_NATIVE_WARM");
 	long i, asked = 0;
 
-	if ((setting && !atoi(setting)) || !h3_level_direct_loaded() || !native.count || !native_workers_start())
+	/* (a dedicated server draws none of them: h2_map_source_headless) */
+	if ((setting && !atoi(setting)) || h2_map_source_headless() || !h3_level_direct_loaded() || !native.count ||
+		!native_workers_start())
+	{
 		return;
+	}
 	/* (a structure BSP switched to in play - a mission made in parts -: not
 	asked - the records of the parts before name tag indices the part in
 	has now -, its textures read as they are drawn) */
@@ -32432,7 +32445,8 @@ H3_ALIGN boolean h3_level_direct_park(unsigned long offset, unsigned long size, 
 	long lo, hi;
 	boolean parked = FALSE;
 
-	if (!buffer || !completion || !size)
+	/* (a dedicated server: its native bitmaps' reads are zeros, none made - h3_level_direct_read) */
+	if (!buffer || !completion || !size || h2_map_source_headless())
 		return FALSE;
 	pthread_mutex_lock(&direct.lock);
 	if (direct.made && native.count && native_workers_start())
@@ -32567,6 +32581,11 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 			ok = spill_read(r->pack_offset, start - r->offset, end - start, out + (start - offset));
 			if (!ok)
 				platform_log("h3 level: the spill's read of %lu bytes at %lu failed", end - start, start);
+		}
+		else if (r->kind == _direct_range_native_bitmap && h2_map_source_headless())
+		{
+			/* (a dedicated server draws none: zeros, none made from the map) */
+			memset(out + (start - offset), 0, end - start);
 		}
 		else if (r->kind == _direct_range_native_bitmap)
 		{

@@ -19,6 +19,7 @@ the map and the scenario's palettes.
 #include "h3_grenades.h"
 #include "h3_gren1.h"
 #include "h3_fx_tags.h"
+#include "h2_map_source.h"
 
 /* Halo 3's effects (h3_effects.inc: on h2_effects.c's maker) */
 #include "h3_effects.inc"
@@ -104,6 +105,11 @@ static unsigned long h3sb_budget(void)
 {
 	char const *setting = getenv("HALO_H3_SANDBOX_BUDGET_MB");
 
+	/* (a dedicated server has no texture cache to fit: none - its maps
+	gathered once, none DXT-encoded; the same bitmaps and tags, their
+	pixels not kept: h2_map_source_headless) */
+	if (!setting && h2_map_source_headless())
+		return 0;
 	return (setting ? (unsigned long)atol(setting) : 84UL) * 1024UL * 1024UL;
 }
 
