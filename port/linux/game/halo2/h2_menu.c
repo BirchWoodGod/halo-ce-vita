@@ -468,11 +468,9 @@ captures) */
 #define H2_MENU_CHOOSER_SWATCH_TOP 66.0f
 #define H2_MENU_CHOOSER_SWATCH_WIDE 100.0f
 #define H2_MENU_CHOOSER_SWATCH_TALL 44.0f
-/* (the Xbox's campaign pause: the tint over the game) */
-#define H2_MENU_PAUSE_TINT_ALPHA 0.86f
-#define H2_MENU_PAUSE_TINT_RED 0.0f
-#define H2_MENU_PAUSE_TINT_GREEN 0.08f
-#define H2_MENU_PAUSE_TINT_BLUE 0.42f
+/* (a paused game under its pause: half black - window_manager_render's
+fill, 0x7F000000 - Kirk's Halo 2 decompilation, window_manager.cpp) */
+#define H2_MENU_PAUSE_FILL_ALPHA (127.0f / 255.0f)
 /* (the choice dialog - error_dialog_ok_cancel -: its title's line, in
 units, at the top of the screen's one words' box, its message under it) */
 #define H2_MENU_CONFIRM_TITLE_HEIGHT 60
@@ -9606,20 +9604,31 @@ int h2_menu_draw(void)
 			return FALSE;
 		h2_menu_frame_get(&frame);
 		h2_menu_pointer_begin(h2_menu_pointer_margin());
-		/* (the Xbox's pause: the game under it tinted blue, as
-		the retail game's campaign pause - its capture's mean about 0, 25,
-		120 with the level faint through it; the multiplayer GAME MENU's the
-		same, as Halo 2 Vista's capture shows it - no Xbox one was found) */
-		if (h2_menu.stack[0] == H2_MENU_SCREEN_SP_PAUSE || h2_menu.stack[0] == H2_MENU_SCREEN_MP_PAUSE)
+		/* (the game under its pause, as Halo 2 draws it (Kirk's Halo 2
+		decompilation): a game whose time is paused and that has a screen up
+		filled half black first (window_manager.cpp, window_manager_render:
+		window_fill_background(0x7F000000)) - the campaign's pause; then, in
+		campaign and multiplayer, the screen's window channel lays the UI
+		globals' tint over the view as strong as the screen has faded in
+		(window_channels.cpp, c_window_channel::render; the tint wigl 0x6C:
+		0.85 of 0, 0.078, 0.173, a dark navy, on both sets of files). This
+		was a brighter blue of its own (0.86 of 0, 0.08, 0.42) */
 		{
 			struct bitmap_data *white = h2_menu_white();
 			real half = h2_menu_half_width(&frame) + 2.0f;
+			real const *tint = h2_menu.file->tint;
 
-			if (white)
+			if (white && game_time_get_paused())
 			{
 				h2_menu_quad(white, frame.x - half * frame.scale, frame.y - 482.0f * frame.scale, frame.x + half * frame.scale,
-					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(H2_MENU_PAUSE_TINT_ALPHA, H2_MENU_PAUSE_TINT_RED,
-					H2_MENU_PAUSE_TINT_GREEN, H2_MENU_PAUSE_TINT_BLUE), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(H2_MENU_PAUSE_FILL_ALPHA, 0.0f, 0.0f, 0.0f),
+					H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			}
+			if (white && tint[0] > 0.0f)
+			{
+				h2_menu_quad(white, frame.x - half * frame.scale, frame.y - 482.0f * frame.scale, frame.x + half * frame.scale,
+					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(MIN(tint[0], 1.0f), tint[1], tint[2],
+					tint[3]), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 			}
 		}
 		h2_menu_motion_on = TRUE;
