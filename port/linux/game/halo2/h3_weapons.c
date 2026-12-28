@@ -122,6 +122,7 @@ enum
 	0x30, a second trigger was garbage: the Banshee's bomb trigger and the
 	Hornet's missile trigger, both primary barrel 1, read as barrel 0) */
 	H3W_TRIGGER_SIZE = 0x90,
+	H3W_TRIGGER_INPUT = 0x4,
 	H3W_TRIGGER_SECONDARY_BARREL = 0xA,
 	H3W_TRIGGER_CHARGING_TIME = 0x1C,
 	H3W_TRIGGER_CHARGED_TIME = 0x20,
