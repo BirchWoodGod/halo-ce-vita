@@ -1293,10 +1293,16 @@ static void h3g_thrown_step(struct h3g_thrown *t, long now, boolean shown)
 		else
 		{
 			if (h3g_log())
-				platform_log("h3 grenades: detonation %u thing %d.%d: a fragment hit %s %08lx at %.9g %.9g %.9g after %.2f wu (tick %ld)%s", (unsigned)t->detonation,
-					(int)(t->n / 100), (int)(t->n % 100), hit.type == _collision_result_object ? "object" : "the level",
-					(unsigned long)(hit.type == _collision_result_object ? hit.object_index : NONE), t->position.x, t->position.y, t->position.z,
+			{
+				struct unit_datum *unit = hit.type == _collision_result_object ?
+					(struct unit_datum *)object_try_and_get_and_verify_type(hit.object_index, _object_mask_unit) : NULL;
+				long player = unit && unit->unit.player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) : NONE;
+
+				platform_log("h3 grenades: detonation %u thing %d.%d: a fragment hit %s %08lx (player %ld) at %.9g %.9g %.9g after %.2f wu (tick %ld)%s",
+					(unsigned)t->detonation, (int)(t->n / 100), (int)(t->n % 100), hit.type == _collision_result_object ? "object" : "the level",
+					(unsigned long)(hit.type == _collision_result_object ? hit.object_index : NONE), player, t->position.x, t->position.y, t->position.z,
 					t->travelled, now - t->born_tick, deals ? ", its damage dealt here" : shown ? ", its damage the host's" : ", flown on unseen");
+			}
 			if (deals)
 				h3g_damage(&kind->damage, &t->position, t, 0.25f, TRUE);
 			t->type = NONE;
