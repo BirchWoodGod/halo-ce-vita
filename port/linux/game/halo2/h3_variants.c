@@ -54,6 +54,7 @@ HALO_H3_VARIANTS_LOG=1: everything read, a line a variant and a trait set.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "h2_make_state.h"
 
 #include "h3_cache.h"
 #include "h3_variants.h"
@@ -145,6 +146,8 @@ static struct
 	long vehicle_count;
 	struct { char name[H3_VARIANT_NAME_SIZE]; char path[H3V_PATH_SIZE]; } vehicles[H3V_MAXIMUM_WEAPONS];
 } h3v;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3v);
 
 /* ---------- private code */
 

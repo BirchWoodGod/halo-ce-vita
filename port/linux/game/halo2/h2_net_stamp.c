@@ -54,8 +54,10 @@ refusal with one build.
 /* raise with the level builders' output and the modes' message layouts
 (2: 0.9.3a, 12-28 - a 0.9.3 server and a 0.9.3a joiner disagreed on
 Halo 2's level objects and the joiner never spawned, with stamp 1 on both;
-3: 0.9.4 - the tags a message names go as their keys, h2_tag_map.c) */
-#define H2_NET_BUILD_STAMP 3
+3: 0.9.4 - the tags a message names go as their keys, h2_tag_map.c;
+4: 0.9.3a, 12-28 - a Halo 3 server, with no frame pass, made other effects'
+sheets than its joiner: 72 more tags on Guardian, h3_effects.inc) */
+#define H2_NET_BUILD_STAMP 4
 
 enum
 {

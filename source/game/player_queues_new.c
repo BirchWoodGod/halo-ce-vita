@@ -793,6 +793,33 @@ static boolean update_client_dequeue_distributed(
 	return TRUE;
 }
 
+/* port: whether an update is one to play. The game's: one with an action
+for each player (none: not yet received). A dedicated server's game with
+nobody in it has no players, and its updates no actions: they are played -
+its time runs, so an ended game's postgame counts down and the server goes
+back to its lobby with nobody on it, as Halo 2's and Halo 3's hosts run
+their ticks with nobody to wait for (Kirk's Halo 2 decomp,
+simulation_world_ticks_until_stall and game_finish_countdown_update; Aaron
+Summers' Halo 3 decomp, simulation_world_get_available_updates). A missing
+update's count stays NONE (update_client_handle_server_update) */
+#ifdef HALO_GAME_BROWSER
+boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
+#endif
+
+static boolean update_client_update_playable(
+	struct update const *update)
+{
+#ifdef HALO_GAME_BROWSER
+	long minimum = dedicated_server_active() && game_connection() == _game_connection_network_server ? 0 : 1;
+#else
+	long minimum = 1; /* (no dedicated server in this build) */
+#endif
+
+	return update &&
+		update->update.action_count>=minimum &&
+		update->update.action_count<=MAXIMUM_NUMBER_OF_PLAYERS;
+}
+
 boolean update_client_dequeue(
 	struct player_action *actions)
 {
@@ -807,10 +834,8 @@ boolean update_client_dequeue(
 	if (game_connection() == _game_connection_network_client)
 		return update_client_dequeue_distributed(actions);
 	update = update_client_get_update(update_client_globals.next_update_number_to_dequeue);
-	if (!update ||
-		update_client_globals.next_update_number_to_dequeue>update_client_globals.latest_update_number_received ||
-		update->update.action_count<=0 ||
-		update->update.action_count>MAXIMUM_NUMBER_OF_PLAYERS)
+	if (update_client_globals.next_update_number_to_dequeue>update_client_globals.latest_update_number_received ||
+		!update_client_update_playable(update))
 	{
 		return FALSE;
 	}
@@ -884,12 +909,8 @@ long update_client_get_maximum_possible_server_time(
 	{
 		struct update *update = update_client_get_update(update_number);
 
-		if (!update ||
-			update->update.action_count<=0 ||
-			update->update.action_count>MAXIMUM_NUMBER_OF_PLAYERS)
-		{
+		if (!update_client_update_playable(update))
 			break;
-		}
 		update_number += 1;
 	}
 

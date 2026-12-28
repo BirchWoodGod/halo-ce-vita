@@ -106,6 +106,7 @@ HALO_H2_EFFECTS_DEBUG=1 logs each one, and each emitter left out and why.
 #include "h3_equipment.h"
 #include "h2_lighting.h"
 #include <errno.h>
+#include "h2_make_state.h"
 
 #include <math.h>
 #ifdef HALO_LINUX
@@ -711,6 +712,11 @@ static long h2fx_light_first, h2fx_decal_first;
 /* (h2_effects_write, for the parts naming a tag by name) */
 static unsigned long h2fx_write_instances;
 static long h2fx_write_tag_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h2fx_bitmap_first);
+H2_MAKE_STATE(h2fx_light_first);
+H2_MAKE_STATE(h2fx_decal_first);
+H2_MAKE_STATE(h2fx_write_tag_count);
 /* (h2_effects_write, for bsp_write after h2fx is let go) the weather
 palette's tags (NONE: an entry not made) and how many */
 static long h2fx_weather_tags[16], h2fx_weather_tag_count;

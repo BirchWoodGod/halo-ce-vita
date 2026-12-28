@@ -1392,6 +1392,7 @@ thrown out; the hijacker takes nothing. Before, the rider left unhurt. Dealt as 
 damage with its amount set to those points, the hijacker its owner. HALO_H3_BOARDING_HIT=0: none */
 #define SB_BOARDING_HIT_POINTS 75.0f
 #include "scenario/scenario.h"
+#include "h2_make_state.h"
 /* (the game globals' falling damage block: no shared header declares it; physics.c, damage.c and bipeds.c keep the same copy) */
 struct sb_falling_damage
 {
@@ -1765,6 +1766,9 @@ struct sw_triangle
 
 static struct sw_triangle sw_staged[SW_MAXIMUM_TRIANGLES], sw_live[SW_MAXIMUM_TRIANGLES];
 static long sw_staged_count, sw_live_count;
+/* (a dedicated server's kept level brings the staged walls back; its load commits them - h2_make_state.h) */
+H2_MAKE_STATE(sw_staged);
+H2_MAKE_STATE(sw_staged_count);
 static int sw_off = -1;
 
 static boolean sw_on(void)

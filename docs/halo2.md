@@ -80,8 +80,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   crane, the hanging lights, the awnings) swing. Midship's platform floats
   in its phantom volume: struck, it dips and tilts, and comes back to where
   the level has it. The machine that runs the game moves them and tells its
-  clients where they are. A build without Jolt moves them with a small
-  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  clients where they are; dedicated servers run Jolt too, as players' games
+  do. A build without Jolt moves them with a small particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
 - Split screen, with each player's own profile.
 - Multiplayer plays the Xbox's last title update's numbers (weapon spread,

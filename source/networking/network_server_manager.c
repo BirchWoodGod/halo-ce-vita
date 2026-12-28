@@ -4680,6 +4680,14 @@ boolean server_has_enough_machines(
 		if (server_ce_players_present())
 			minimum_machine_count = 1;
 	}
+	{
+		/* port: a test's server, whose games start with nobody in them
+		(HALO_DEDICATED_TEST_EMPTY_GAMES, port/common/server/host/dedicated.c) */
+		boolean dedicated_test_empty_games(void);
+
+		if (dedicated_test_empty_games())
+			minimum_machine_count = 1;
+	}
 #endif
 	for (client_machine_index = 0;
 		client_machine_index < MAXIMUM_NETWORK_MACHINE_COUNT;

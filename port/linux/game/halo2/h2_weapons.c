@@ -104,6 +104,7 @@ Halo 2's quaternions turn the other way to this engine's
 #define tag_id h2w_engine_tag_id
 #include "h2_map_source.h"
 #include "h2_animation.h"
+#include "h2_make_state.h"
 
 /* (an animation graph's entry, either map source's: its size, and a field at
 MCC's offset where this source has it - h2_map_source.h) */
@@ -7873,6 +7874,9 @@ H2_ALIGN static float h2w_per_tick(float seconds)
 wielded error and damage scale, the recoil) by weapon tag, h2_weapons.h */
 static struct h2_weapon_fields h2w_fields[H2W_MAXIMUM_WEAPONS];
 static long h2w_fields_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h2w_fields);
+H2_MAKE_STATE(h2w_fields_count);
 H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weapon const *w, long definition_index);
 
 H2_ALIGN static void h2w_fields_add(struct h2w_weapon const *w, long definition_index)
