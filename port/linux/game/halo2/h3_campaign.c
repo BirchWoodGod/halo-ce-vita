@@ -1217,6 +1217,12 @@ boolean h3_campaign_object_pinned(long object_index)
 }
 
 static long damage_targets(unsigned long datum, long *objects, long maximum, unsigned long *ai_value);
+
+/* whether ai_cannot_die, object_cannot_die and object_can(not)_take_damage are walked (HALO_H3_CANNOT_DIE=0: not) */
+static boolean cannot_die_walked(void)
+{
+	return !(HALO_ENV_TICK("HALO_H3_CANNOT_DIE") && !atoi(HALO_ENV_TICK("HALO_H3_CANNOT_DIE")));
+}
 static void dropship_board_update(void);
 static void giants_checkpoint(boolean restore);
 static boolean giants_standing(void);
@@ -4515,11 +4521,11 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_enter, (long)argument, 0);
 		break;
 	case _h3s_cannot_die:
-		if (expression_at(argument) && !(HALO_ENV_TICK("HALO_H3_CANNOT_DIE") && !atoi(HALO_ENV_TICK("HALO_H3_CANNOT_DIE"))))
+		if (expression_at(argument) && cannot_die_walked())
 			step_add(_step_cannot_die, (long)argument, (long)expression_next(expression_at(argument)));
 		break;
 	case _h3s_take_damage:
-		if (expression_at(argument) && !(HALO_ENV_TICK("HALO_H3_CANNOT_DIE") && !atoi(HALO_ENV_TICK("HALO_H3_CANNOT_DIE"))))
+		if (expression_at(argument) && cannot_die_walked())
 			step_add(_step_take_damage, (long)argument, strcmp(expression_text(expression_at(get32(e + 0x10))), "object_can_take_damage") ? 0 : 1);
 		break;
 	case _h3s_cs_run:
