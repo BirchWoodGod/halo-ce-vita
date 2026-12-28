@@ -178,7 +178,11 @@ static void row_do(char const *id)
 	else if (!strcmp(id, "controls_settings"))
 		h3_pause.settings = "input.button_style";
 	else if (!strcmp(id, "voice_settings"))
-		h3_pause.settings = "audio.voice_chat";
+	{
+		/* (the Guide's SOUND page, where VOICE's rows are: opened at its own first row - the voice rows are the
+		page's lines, not rows the Guide can be opened at) */
+		h3_pause.settings = "audio.hit_sounds";
+	}
 	else if (!strcmp(id, "display_settings"))
 		h3_pause.settings = "display.field_of_view";
 }
