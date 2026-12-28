@@ -17,6 +17,7 @@ when h3_foliage_draw_possible says this draw cannot run.
 
 #include "cseries.h"
 #include "h3_foliage.h"
+#include "../halo3/h3_decorator_places.h"
 
 void (*halo_h3_foliage_draw)(struct halo_h3_foliage_frame const *frame) = NULL;
 void (*halo_h3_foliage_release)(void) = NULL;
@@ -67,6 +68,9 @@ void h3_foliage_render(int primary)
 	int column, row, k;
 	static int debug = -100;
 
+	/* (a count of the batched draw's frame, where a renderer has none: h3_decorator_places.h) */
+	if (h3_decorator_batch_enabled())
+		h3_decorator_batch_render(primary);
 	if (!primary || !h3_foliage_round1() || !halo3_mode_active() || !halo_h3_foliage_draw || !h3_frame_enabled() ||
 		!frustum->projection_valid)
 	{
@@ -172,9 +176,11 @@ int h3_foliage_draw_possible(void)
 	return 0;
 }
 
+/* (no instanced draw here: the batched one, when it is switched on - h3_decorator_places.h) */
 void h3_foliage_render(int primary)
 {
-	(void)primary;
+	if (h3_decorator_batch_enabled())
+		h3_decorator_batch_render(primary);
 }
 
 #endif
