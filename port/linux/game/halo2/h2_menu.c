@@ -8417,7 +8417,9 @@ static char const *h2_menu_browser_column(long item, long column)
 		case 0:
 			return entry->name;
 		case 1:
-			return entry->map;
+			/* (the map's name, as the map select says it: the list gives
+			its file's) */
+			return h2_menu_map_title(entry->map, FALSE);
 		case 2:
 			return !entry->compatible ? "can't join" : entry->locked ? "password" : entry->gametype;
 		case 4:
@@ -8484,15 +8486,34 @@ static void h2_menu_browser_choose(long item)
 }
 
 /* XBOX LIVE's ONLINE GAMES (and OptiMatch without Delta matchmaking): the
-game list's Halo 2 games, on the files' own screen for it - MCC's (Vista's)
-LIVE GAME BROWSER; the Xbox's files have none, and there the online search
-is retail's own: AVAILABLE GAMES, System Link's screen, which retail opens
-online too (Kirk's Halo 2 decompilation: the squad browser's online load) */
+game list's Halo 2 games on System Link's screen in its online mode, on
+both sets of files, as retail opens the squad browser online too (Kirk's
+Halo 2 decompilation, network_session_screens.cpp: the squad browser's
+online load). MCC's files have a LIVE GAME BROWSER screen of their own, but
+it is Halo 2 Vista's frame alone - no header bar, no button key, its
+columns' words, description and map card code Vista drew and the tags
+don't hold -, while their NETWORK GAME BROWSER (network_squad_browser) has
+Vista's whole frame: the header and button key bars, the column headers
+Host | Game Name, Map, Gametype, Variant, Players, Status, the help box and
+the map card, which h2_menu_squad_online_fill fills. Its header is the Live
+screen's own words there, LIVE GAME BROWSER. The files' Live screen is
+opened only when there is no squad browser */
+static char h2_menu_squad_header[H2_MENU_WORDS];
+
+static void h2_menu_squad_header_set(boolean online)
+{
+	struct h2_menu_file_screen *squad = &h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER];
+	char const *live = h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header;
+
+	if (!h2_menu_squad_header[0])
+		snprintf(h2_menu_squad_header, sizeof(h2_menu_squad_header), "%s", squad->header);
+	snprintf(squad->header, sizeof(squad->header), "%s", online && live[0] ? live : h2_menu_squad_header);
+}
+
 static void h2_menu_online_games_open(void)
 {
 	h2_menu.game_kind = 2;
-	if (!h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header[0] &&
-		h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
+	if (h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
 	{
 		h2_menu_squad_open_online();
 		return;
@@ -8629,9 +8650,15 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 				entry->teams ? "Teams" : "Free for all", entry->dedicated ? ", dedicated server" : "",
 				!entry->compatible ? "closed" : entry->locked ? "with a password" : entry->players >= entry->maximum &&
 				entry->maximum > 0 ? "full" : "open");
-			/* (the help box: why it can't be joined, when it can't) */
+			/* (the help box: why it can't be joined, when it can't; else
+			the game in a line - its game type and map, its players, its
+			host -, as System Link's says what its row does) */
 			if (!entry->compatible && entry->rules[0])
 				snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", entry->rules);
+			else
+				snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s on %s. %s, %s.", type,
+					h2_menu_map_title(entry->map, FALSE), entry->players_line,
+					entry->dedicated ? "on a dedicated server" : "hosted by a player");
 		}
 		else
 		{
@@ -8817,6 +8844,7 @@ filled:
 
 static void h2_menu_squad_open(void)
 {
+	h2_menu_squad_header_set(FALSE);
 	h2_menu_squad_online.on = FALSE;
 	h2_menu_squad_search(TRUE);
 	h2_menu_squad_fill();
@@ -8826,6 +8854,7 @@ static void h2_menu_squad_open(void)
 static void h2_menu_squad_open_online(void)
 {
 	h2_menu_squad_search(FALSE);
+	h2_menu_squad_header_set(TRUE);
 	h2_menu_squad_online.on = TRUE;
 	h2_menu_squad_online.refreshed = 0;
 	h2_menu_squad.said = NONE;
