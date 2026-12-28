@@ -107,8 +107,8 @@ enum
 	display, the sound, the controls and the like, are left out of its file;
 	an older file's lines and the environment still set them, as before */
 	_platform_server = 32,
-	/* (of the GL-layer consoles, only the Xbox 360: its present blit is the
-	one that applies display.gamma for now) */
+	/* (of the GL-layer consoles, only the Xbox 360: of theirs, its present
+	blit is the one that applies display.gamma for now) */
 	_platform_xbox360 = 64,
 	/* a setting a newer one took the place of, read for older files: left
 	out of a new file and never added to an older one, while an older file's
@@ -155,6 +155,14 @@ struct config_setting
 	unsigned platforms;
 	const char *comment;
 };
+
+/* the Steam Deck build (configure.py --steam-deck) draws the Deck's own
+1280x800, docked too: gamescope scales it to the TV */
+#ifdef HALO_STEAM_DECK
+#define DEFAULT_RESOLUTION "\"1280x800\""
+#else
+#define DEFAULT_RESOLUTION "\"native\""
+#endif
 
 /* macOS starts in a window, as its games do */
 #ifdef __APPLE__
@@ -465,9 +473,13 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_old,
 		"Used when display.mode is empty. true starts borderless.\n"
 		"false starts in a window. F11 switches." },
-	{ "display.resolution", _config_string, "\"native\"", "HALO_RESOLUTION", _environment_value, _platform_desktop,
+	{ "display.resolution", _config_string, DEFAULT_RESOLUTION, "HALO_RESOLUTION", _environment_value, _platform_desktop,
 		"The resolution in fullscreen and borderless. \"native\" uses the\n"
-		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480." },
+		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480."
+#ifdef HALO_STEAM_DECK
+		"\nThe Steam Deck build draws 1280x800, the Deck's screen, on a TV too."
+#endif
+		},
 	{ "display.refresh_rate", _config_real, "0.0", "HALO_REFRESH_RATE", _environment_value, _platform_desktop,
 		"Fullscreen's refresh rate in Hz (the nearest the display has at the\n"
 		"resolution). 0 keeps the display's own. Windows and X11 only: Wayland,\n"
@@ -1032,8 +1044,9 @@ static const struct config_setting config_settings[] =
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
 		"lighting, as on the Xbox. \"auto\" is \"high\", or \"off\" on a software\n"
-		"renderer. It changes only what is drawn, and players are lit by it\n"
-		"only a little. Based on chester's dynamic lighting in GulchCE." },
+		"renderer. It changes only what is drawn. Players are lit by a shot's\n"
+		"own light as on the Xbox, and by the added glows at a third of\n"
+		"their strength. Based on chester's dynamic lighting in GulchCE." },
 	{ "display.camo_weapon_fix", _config_boolean, "false", "HALO_CAMO_WEAPON_FIX", _environment_value,
 		_platform_all,
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
@@ -1263,6 +1276,19 @@ static const struct config_setting config_settings[] =
 		"instead of waiting for the next. OpenGL and Vulkan on Windows, Linux\n"
 		"and Android, and the original Xbox. Direct3D 11 waits, as the log\n"
 		"says. Takes effect at the next start." },
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's: its battery, sdl_platform.c's frame_wait and
+	menus_frame_interval_ns) */
+	{ "tuning.menu_fps", _config_integer, "30", "HALO_MENU_FPS", _environment_value, _platform_desktop,
+		"The most frames a second in the menus, the pause menu and the\n"
+		"loading screens, to save the battery. 0 draws them at the game's\n"
+		"frame rate. Changes at once." },
+	{ "tuning.frame_wait", _config_string, "\"sleep\"", "HALO_FRAME_WAIT", _environment_value, _platform_desktop,
+		"How the game waits for its next frame under a frame rate limit.\n"
+		"\"sleep\" sleeps the whole wait, which saves the battery. \"precise\"\n"
+		"sleeps a millisecond at a time and spins the end, as other builds do.\n"
+		"Changes at once." },
+#endif
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
@@ -2129,6 +2155,15 @@ static const struct config_setting config_settings[] =
 		"In games you host, hits through walls are checked and logged; on,\n"
 		"they are also refused: the shot (or the explosion) needs a clear\n"
 		"line to its target. Off (the default) while the check is reworked." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode, network_damage.c, #4042) */
+	{ "network.hit_line_of_sight_halo2", _config_boolean, "true", "HALO_NET_HIT_LINE_OF_SIGHT_HALO2",
+		_environment_value, _platform_all | _platform_server,
+		"In Halo 2 games you host, refuse hits through walls, as\n"
+		"network.hit_line_of_sight does, whatever it says (on by default).\n"
+		"Off: Halo 2 games follow network.hit_line_of_sight. Halo 1 and\n"
+		"Halo 3 games follow network.hit_line_of_sight alone." },
+#endif
 	{ "network.max_machines_per_address", _config_integer, "0", "HALO_NET_MAX_MACHINES_PER_ADDRESS",
 		_environment_value, _platform_all,
 		"In games you host, the most machines that may join from one internet\n"
@@ -2146,6 +2181,11 @@ static const struct config_setting config_settings[] =
 		"In games you host, how many seconds past the lobby's countdown a\n"
 		"machine may take to load the map before it is dropped and the game\n"
 		"starts without it, from 0 to 3600. 0 waits for ever." },
+	{ "network.lobby_timeout", _config_integer, "30", "HALO_NET_LOBBY_TIMEOUT", _environment_value,
+		_platform_all | _platform_server | _platform_xbox | _platform_console_gl,
+		"In games you host, how many seconds a machine in the lobby that has\n"
+		"the map may be silent before it is dropped (frozen, or its network\n"
+		"gone), from 0 to 3600. 0 never drops it." },
 	{ "network.coop_friendly_fire", _config_string, "\"on\"", "HALO_NET_COOP_FRIENDLY_FIRE", _environment_value,
 		_platform_all,
 		"Friendly fire in online co-op: \"off\", \"on\", \"shields_only\" or\n"
@@ -2271,6 +2311,11 @@ static const struct config_setting config_settings[] =
 		"How to talk to other Chupathingy machines. \"auto\" uses Delta where it\n"
 		"can and OpenCE otherwise. \"opence\" uses OpenCE only. \"delta\" is the\n"
 		"same as \"auto\" for now." },
+	{ "network.service", _config_string, "\"delta\"", "HALO_NET_SERVICE", _environment_value, _platform_all,
+		"Where the online services come from: sign-in, friends, the game list,\n"
+		"matchmaking, stats and game files. \"delta\" is ours. \"ogh_live\" is\n"
+		"OGH.Live, for the games it covers (Halo 2 and later); it isn't\n"
+		"available yet. Halo always uses Delta." },
 	{ "network.platform_limits", _config_string, "\"on\"", "HALO_NET_PLATFORM_LIMITS", _environment_value,
 		_platform_all,
 		"Delta hosts keep games to this platform's player limit: \"on\" or\n"
@@ -3121,6 +3166,9 @@ static const struct config_setting config_settings[] =
 		"The Delta Guide's Workshop marks an item subscribed without opening\n"
 		"Steam, for tests." },
 #endif
+	{ "debug.service_choice", _config_boolean, "false", "HALO_SERVICE_CHOICE", _environment_set_is_true, _platform_all,
+		"Show ONLINE SERVICE in Network Settings (network.service) while only\n"
+		"Delta is available." },
 	{ "debug.menu_open", _config_string, "\"\"", "HALO_MENU_OPEN", _environment_value, _platform_all,
 		"Start on this menu screen instead of the main menu. Leave it empty for\n"
 		"the main menu." },
@@ -3325,12 +3373,16 @@ static const struct config_setting config_settings[] =
 	/* ---- console: the original Xbox's own (port/xbox/src/xbox_config.c),
 	once empty files beside default.xbe (D:\memory_64.txt and the rest), and
 	the consoles' on the shared GL layer */
-	{ "console.bypass_security", _config_boolean, "false", NULL, _environment_value, _platform_xbox,
+	/* (true by default since 0.9.3a: the build runs on modded consoles only,
+	where the open mode costs nothing. A file that names false keeps it; one
+	that left it commented out follows. No config_old_defaults row, so a
+	"bypass_security = false" is never taken out as an old default) */
+	{ "console.bypass_security", _config_boolean, "true", NULL, _environment_value, _platform_xbox,
 		"Start the network in its open mode, XNet without its security.\n"
 		"Internet play, the game list and play with the PC builds need it.\n"
-		"false keeps System Link's security, with Xboxes only.\n"
-		"tools/xbox_package.py writes true unless you pass --secure. Read when\n"
-		"Chupathingy starts." },
+		"On by default: the game runs on modded consoles only. false keeps\n"
+		"System Link's security, with Xboxes only, and turns internet play\n"
+		"off. Read when Chupathingy starts." },
 	{ "console.xnet_pages", _config_integer, "40", NULL, _environment_value, _platform_xbox,
 		"The network's own memory with console.bypass_security on, in 4 KB\n"
 		"pages, 24 to 128. 40 is the default. The retail game's System Link\n"
@@ -3407,10 +3459,13 @@ static const struct config_setting config_settings[] =
 		"Your maps are never changed. A copy that no longer matches its map\n"
 		"or this build is not used. The cache folder is safe to delete. Read\n"
 		"as each map loads." },
-	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
-		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
-		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"
-		"lower ones deepen them. For matching the original Xbox on the same TV." },
+	{ "display.gamma", _config_real, "1.0", "HALO_GAMMA", _environment_value, _platform_desktop | _platform_xbox360,
+		"BRIGHTNESS: the picture on its way to the screen. 1.0 (the default)\n"
+		"shows it as drawn, as on the Xbox; higher values lift the dark areas\n"
+		"(the picture is raised to 1/gamma), up to 2.0, and lower ones deepen\n"
+		"them, down to 0.5. The HUD changes with it. On a computer, the bgfx and\n"
+		"OpenGL renderers; on the Xbox 360, for matching the original Xbox on\n"
+		"the same TV. Changes at once." },
 	{ "console.picture_frame", _config_integer, "0", NULL, _environment_value, _platform_console_gl,
 		"For comparing the renderers: the picture of this frame, and of the\n"
 		"frame three times as late, written beside the game as pictureN.raw\n"
@@ -4857,6 +4912,12 @@ static const struct
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
 	{ "network.hit_line_of_sight", "true", 0, NULL, 0 },
+#ifdef HALO_HALO2
+	/* Halo 2's hits with no line of sight only logged, the default until
+	0.9.3a refused them in Halo 2 games (#4042): a file that names false
+	keeps taking them; one that left it commented out follows */
+	{ "network.hit_line_of_sight_halo2", "false", 0, NULL, 0 },
+#endif
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
@@ -6285,6 +6346,9 @@ static const struct
 	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
+#ifdef HALO_STEAM_DECK
+	{ "tuning.frame_wait", { "sleep", "precise", NULL }, "\"sleep\"" },
+#endif
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },
 	{ "audio.spatial", { "headphones", "reverb", "auto", "off", "hrtf", NULL }, DEFAULT_AUDIO_SPATIAL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },
@@ -6293,6 +6357,7 @@ static const struct
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
+	{ "network.service", { "delta", "ogh_live", NULL }, "\"delta\"" },
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS
@@ -8730,6 +8795,12 @@ int config_packaged_update_check(void)
 int config_loaded_yet(void)
 {
 	return config_loaded;
+}
+
+/* internet play's switch for the requests to other computers (network_gate.h) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
 }
 
 void config_read_only(void)

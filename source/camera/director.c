@@ -125,7 +125,7 @@ symbols in this file:
 #include "camera_scripting.h"
 #include "dead_camera.h"
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #include "editor_flying_camera.h"
@@ -879,7 +879,7 @@ static void director_choose_camera_game(
 				(port/linux/game/coop_spectate.c), or its own body if nobody is
 				alive; in multiplayer, one with a long wait to respawn follows a
 				living player once the death camera is done
-				(port/linux/game/follow_camera.c) */
+				(port/common/ui/game/follow_camera.c) */
 				boolean coop = coop_spectating();
 				long watched_unit_index = coop ? coop_spectate_unit(local_player_index) :
 					follow_camera_unit(local_player_index);

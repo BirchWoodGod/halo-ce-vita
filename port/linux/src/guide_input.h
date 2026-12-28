@@ -1,7 +1,7 @@
 /*
 GUIDE_INPUT.H
 
-The first player's input while the Guide is open (port/linux/game/guide.c):
+The first player's input while the Guide is open (port/common/ui/game/guide.c):
 the platform layer (xinput_sdl.c) hands the Guide what the keyboard and the
 first player's controllers hold, and the game gets a controller at rest and
 no keys, so nothing reaches the game or the menus under the Guide. Buttons

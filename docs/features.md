@@ -1,7 +1,9 @@
 # What plays where
 
-What each game does in Chupathingy 0.9.3. You need your own copy of every
-game: Chupathingy doesn't include their files.
+What each game does in Chupathingy 0.9.3a. You need your own copy of every
+game: Chupathingy doesn't include their files. The tables for every
+platform, every set of files and every kind of mod are on
+[Compatibility](compatibility.md).
 
 - **Works:** plays start to end. Bugs we know about are in
   [Known issues](known-issues.md).
@@ -13,50 +15,37 @@ game: Chupathingy doesn't include their files.
 
 | | Menus | Campaign | Multiplayer | Split screen | Online | Dedicated server | Consoles |
 |---|---|---|---|---|---|---|---|
-| **Halo CE** | Works | Works | Works | Works | Works | Works | Early |
 | **Halo 2** | Works | Early | Works | Early | Works | Early | Not yet |
-| **Halo 3** | Stand-ins | Early | Early | Early | Early | Early | Not yet |
+| **Halo 3** | Early | Early | Early | Early | Early | Early | Not yet |
+| **Halo 3: ODST** | Early | Early | None | Early | Not yet | Not yet | Not yet |
+| **Halo CE** | Works | Works | Works | Works | Works | Works | Early |
 | **Stubbs the Zombie** | Works | Early | None | Early | Not yet | Not yet | Not yet |
 | **SPV3** | Works | Early | None | Not yet | Early | Not yet | Not yet |
 
-## Halo CE
-
-The Xbox game's campaign and multiplayer, Halo PC and Custom Edition maps,
-MCC Workshop maps, and Halo CE+ Xbox.
-
-- Campaign co-op works on one screen and online.
-- Online: the game list, System Link, Direct IP, friends and parties.
-  Custom Edition players can join too.
-- Dedicated servers for Linux and Windows: see the
-  [server guide](../server/README.md).
-- Consoles are test builds: the original Xbox, Xbox 360, Wii U and Switch.
-  The Xbox 360 joins and hosts online games with the computers.
-
 ## Halo 2
 
-Halo 2 (Beta) in **PLAY**. Bring Halo 2 from MCC on Steam, or the original
-Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
+Halo 2 (Beta) in **PLAY**. Bring the original Xbox game's maps, or Halo 2
+from MCC on Steam, and a `bloodgulch.map` from your Halo CE.
+[How](halo2.md).
 
+- The full main menu, on both sets of files: **CAMPAIGN**, **XBOX LIVE**,
+  **SPLIT SCREEN**, **SYSTEM LINK** and **SETTINGS** (MCC's files name two
+  of them **LIVE** and **NETWORK**).
 - Multiplayer: Halo 2's own menus, maps and HUD, dual wielding, vehicles,
   and seven game types (Slayer, Capture the Flag, Assault, Oddball, King of
   the Hill, Territories and Juggernaut).
-- Online: Halo 2 has its own game list. Host
-  from Halo 2's menu, or join one. You need the map in your own files; Halo
-  2 maps are never downloaded from a host.
-- Split screen works, with gaps (the kill feed's font, shadows).
+- Campaign co-op: up to four players in split screen, from Halo 2's own
+  sign-in screen, or over the network, with split screen on each computer.
+- Online: Halo 2 has its own game list, and matchmaking with Quick Match
+  and OptiMatch. Host from Halo 2's menu, or join one. You need the map in
+  your own files; Halo 2 maps are never downloaded from a host.
+- Delta in Halo 2's own screens: friends, invites, parties, messages,
+  clans and voice chat.
 - Dedicated server: our own servers run Halo 2. The server downloads don't
   have it yet; a server built with `configure.py --halo2` does.
-- The main menu is the full one: **CAMPAIGN**, **XBOX LIVE**, **SPLIT
-  SCREEN**, **SYSTEM LINK** and **SETTINGS** (MCC's files name two of them
-  **LIVE** and **NETWORK**). `HALO_H2_BETA_MENU=1` brings back the short
-  online-only menu.
-- Campaign: its levels load and play, with gaps.
-- The Xbox game's maps play too, not only MCC's. Halo 2 reads their own
-  textures and sounds, and MCC's files, if you have them, come second. In our
-  tests today, Cairo Station and Metropolis were played to the end on the
-  Xbox files.
-- Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app
-  ([how](halo2.md#on-android)). Not on the 32-bit builds or the consoles.
+- The campaign's levels load and play, with gaps.
+- Windows, Mac and Linux, and early on the Android app
+  ([how](halo2.md#on-android)). Not on the consoles.
 
 ### The glitches people love
 
@@ -76,21 +65,42 @@ clip becomes something we test against.
 
 ## Halo 3
 
-Halo 3 (Beta) in **PLAY**. Bring Halo 3 from MCC on Steam, or the Xbox 360
-game's maps. [How](halo2.md#halo-3-beta).
+Halo 3 (Beta) in **PLAY**. Bring the Xbox 360 game's maps, or Halo 3 from
+MCC on Steam. [How](halo2.md#halo-3-beta).
 
-- The menus are stand-ins for now. With MCC's files, the main menu and the
-  custom games lobby are our own basic front end, and the pause menu and
-  carnage report are our own panels in Halo 3's places. With the Xbox 360
-  game's files, the menus, lobbies, pause menu and carnage report are drawn
-  from Halo 3's own screens, but in our font, without their animations and
-  sounds, and without the roster's and maps' pictures.
-- Multiplayer and custom games, with equipment, powerups and turrets.
-  Matchmaking and Theater are left off.
-- Online: custom games host and join from Halo 3's own game list.
-- The campaign opens from Halo 3's own menu. It is early.
-- Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app
-  ([how](halo2.md#on-android)). Not on the 32-bit builds or the consoles.
+- With the Xbox 360 game's files, the menus, lobbies, pause menu and
+  carnage report are drawn from Halo 3's own screens, but in our font,
+  without their animations and sounds. With MCC's files, the main menu and
+  lobbies are our own basic front end.
+- Multiplayer and custom games, with equipment, powerups, turrets and dual
+  wielding. Theater isn't there yet.
+- Campaign co-op: 2 to 4 players in split screen, or hosted from the
+  campaign lobby.
+- Online: custom games host and join from Halo 3's own game list, with
+  Direct IP. Matchmaking is in the menus of both sets.
+- Host migration for LAN games, off by default (**HOST MIGRATION** in the
+  settings).
+- Windows, Mac and Linux, and early on the Android app
+  ([how](halo2.md#on-android)). Not on the consoles.
+
+## Halo 3: ODST
+
+Halo 3: ODST (Alpha) in **PLAY**, with MCC's ODST files. Campaign and
+Firefight, offline, with two players in split screen. ODST's Xbox 360 maps
+can be read and are being tried with real files.
+
+## Halo CE
+
+The Xbox game's campaign and multiplayer, Halo PC and Custom Edition maps,
+MCC Workshop maps, and Halo CE+ Xbox.
+
+- Campaign co-op works on one screen and online.
+- Online: the game list, System Link, Direct IP, friends and parties.
+  Custom Edition players can join too.
+- Dedicated servers for Linux and Windows: see the
+  [server guide](../server/README.md).
+- Consoles are test builds: the original Xbox, Xbox 360, Wii U and Switch.
+  The Xbox 360 joins and hosts online games with the computers.
 
 ## Stubbs the Zombie
 
@@ -100,7 +110,7 @@ Stubbs the Zombie (Beta) in **PLAY**. Bring Stubbs's Xbox maps.
 - All twelve levels, in order. Some scripted moments don't happen yet.
 - Two players on one screen: **TWO PLAYER** on the main menu.
 - No online play: a Stubbs game doesn't host or join.
-- Windows, Mac and Linux.
+- Windows, Mac, Linux and Android.
 
 ## SPV3
 
@@ -110,11 +120,11 @@ The SPV3 team's campaign mod, version 3.3.0. [How](spv3.md).
 - Online co-op is experimental and off by default
   (`network.opensauce_coop`).
 - SPV3 3.4 isn't supported yet.
-- Windows, Mac and Linux, 64-bit, and the 64-bit Android app.
+- Windows, Mac and Linux, and the Android app.
 
 ## Also
 
 - [Shadowrun](shadowrun.md): FASA's prototype, multiplayer and its
   campaign levels, early. Windows, Mac and Linux.
-- Android plays Halo CE, SPV3, and Halo 2 and Halo 3 early. FreeBSD plays
-  Halo CE.
+- Android plays Halo CE, SPV3, Stubbs, and Halo 2 and Halo 3 early.
+  FreeBSD plays Halo CE.

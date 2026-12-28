@@ -210,7 +210,7 @@ def test_halo2_menus_use_the_party():
     # (members follow through Halo 2's own invite join, and the Guide is told)
     assert "halo2_mode_join_invite(link, 0)" in party
     assert "delta_party_title_follows(1)" in party
-    guide = (ROOT / "port" / "linux" / "game" / "guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port" / "common" / "ui" / "game" / "guide.c").read_text(encoding="utf-8")
     assert "delta_party_title_following()" in guide
     # (lobby privacy's words map onto the party's rules)
     for words in ("Open to Public", "Friends Only", "Invite Only"):

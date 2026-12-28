@@ -232,6 +232,9 @@ const char *platform_game_assets_game(int index, const char **pack);
 /* whether the data root has assets_<game>/maps for a pack id (the game's
 name in game, its size game_size), else FALSE */
 int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+/* whether Stubbs the Zombie's maps folder holds its PC release's maps,
+which the game can't play, rather than the Xbox's (xbox_files.c) */
+int platform_stubbs_pc_maps(void);
 /* one of the game's own folders (port_folders.h: data/ and logs/ in the
 data root, cache/ and private/ in the save root, or paths.logs and
 paths.cache), made if need be */
@@ -440,6 +443,13 @@ void memory_watch_prepare_write(void *address, unsigned long size);
 void memory_watch_forget(void *address, unsigned long size);
 
 /* ---------- time */
+
+/* the platform layer's own, for the port's code (the Win32 calls the game
+makes, Sleep and QueryPerformanceCounter, are its imitation of the Xbox's):
+the calling thread waits milliseconds; a monotonic clock in microseconds,
+which debug.fixed_step doesn't hold (xbox_kernel.c) */
+void platform_sleep_ms(unsigned long milliseconds);
+unsigned long long platform_microseconds(void);
 
 /* sleep until a CLOCK_MONOTONIC deadline (clock_nanosleep with
 TIMER_ABSTIME, which macOS lacks) */

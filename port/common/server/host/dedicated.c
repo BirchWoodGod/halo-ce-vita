@@ -71,7 +71,6 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game_engine.h"
 #include "interface/player_ui.h"
@@ -99,6 +98,8 @@ types only) */
 #include "../../../linux/host/server_control.h"
 #endif
 #include "networking/opence_wire.h" /* OpenCE's optional rules */
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 #ifdef HALO_GAME_BROWSER
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
@@ -216,6 +217,8 @@ blacklist server_map_playable holds every map to) */
 void map_repo_game_refresh_wait(int milliseconds);
 /* (the port's log: standard error, which the server's console shows) */
 void platform_log(char const *format, ...);
+/* (the platform layer's, platform.h: the calling thread waits) */
+void platform_sleep_ms(unsigned long milliseconds);
 
 enum
 {
@@ -1479,7 +1482,7 @@ void dedicated_server_update(
 		unsigned long elapsed = now - dedicated.frame_time;
 
 		if (dedicated.frame_time && elapsed < FRAME_MILLISECONDS)
-			Sleep(FRAME_MILLISECONDS - elapsed);
+			platform_sleep_ms(FRAME_MILLISECONDS - elapsed);
 		dedicated.frame_time = system_milliseconds();
 	}
 	/* the commands that came in (the console's, the control API's), here on

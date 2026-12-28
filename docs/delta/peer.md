@@ -467,7 +467,8 @@ The stock layout:
 | 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)) |
 | 3 | the game's kind (version 37 and later: a game type in the low seven bits, 0 none, 1 SWAT, 2 Infection, 3 Gun Game; Hardcore in bit 7); 0 before 37 |
 | 4 | with the flag 0x08, the MCC network protocol's version; otherwise zero, but for the old layout below |
-| 5 to 16 | zero, but for the old layout below |
+| 5 to 15 | zero, but for the old layout below |
+| 16 | a Chupathingy host of Halo 2 or Halo 3: its title's number (2 or 3, [registry.md](registry.md#titles)), else zero |
 | 17 to 25 | the Delta tag, when the host speaks Delta |
 
 ### The tag

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the PC version's menus (Halo Custom Edition's) as the port's menu
-files (port/assets/menus/ce, read by port/linux/src/menu_files.c):
+files (port/assets/menus/ce, read by port/common/ui/host/menu_files.c):
 
     python tools/ce_menus.py --tags .../halopc-restored/tags \\
         --definitions .../invader/src/tag/hek/definition \\

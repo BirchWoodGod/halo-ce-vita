@@ -2429,6 +2429,15 @@ static void test_link_match(int rounds)
 	/* (newer sites: whose each slot is, and the site's clock) */
 	CHECK(poll.match.players[0].profile && !poll.match.players[1].profile && poll.match.site_time == 1791168600);
 	CHECK(!strcmp(poll.match_done, "ffeeddccbbaa99887766554433221100") && !poll.match_cancel[0]);
+	/* (an older site's: no bots) */
+	CHECK(poll.match.bots == 0);
+	/* (newer sites) a match started short: the bots the server adds */
+	snprintf(text, sizeof(text), "%.*s\"bots\": 6, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
+		strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.bots == 6);
+	snprintf(text, sizeof(text), "%.*s\"bots\": 99, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
+		strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused);
 	/* (a reservation that is not right is left out; the rest of the answer stands) */
 	snprintf(text, sizeof(text), "{\"commands\": [], \"match\": {\"id\": \"x\"}, \"match_cancel\": "
 		"\"00112233445566778899aabbccddeeff\"}");

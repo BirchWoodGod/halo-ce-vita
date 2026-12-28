@@ -23,7 +23,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_SERVER)
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -52,6 +51,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../../linux/host/combat_log.h"
 #include "../../../linux/host/combat_log_file.h"
 #include "../../../linux/host/server_combat.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <math.h>
 #include <stdio.h>

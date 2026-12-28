@@ -115,8 +115,8 @@ symbols in this file:
 #include "text/draw_string.h"
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
-#include "powerup_timers.h" /* port: port/linux/game/powerup_timers.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
+#include "powerup_timers.h" /* port: port/common/ui/game/powerup_timers.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #ifdef HALO_PORT_CHAT
 #include "chat.h" /* port: port/linux/game/chat.c */

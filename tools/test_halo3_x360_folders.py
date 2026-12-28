@@ -27,7 +27,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "port" / "linux" / "src" / "halo2_files.c"
-LAUNCHER = ROOT / "port" / "linux" / "src" / "launcher.c"
+LAUNCHER = ROOT / "port" / "common" / "ui" / "host" / "launcher.c"
 
 STANDINS = r"""
 #include <dirent.h>

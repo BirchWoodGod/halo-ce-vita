@@ -2845,13 +2845,14 @@ int halo2_mode_version_raised(void)
 	return 0;
 }
 
-/* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu
-is Halo 2's front end's stand-in, never heard; Halo 3 mode's basic front end
-stands over it likewise (halo2/h3_menu_basic.c) */
+/* (ui_widget.c, the main menu's music: Halo 1's title theme) never in Halo 2
+or Halo 3 mode: this engine's main menu is only their front ends' stand-in
+(Halo 2's h2_menu.c and Halo 3's menus play their own titles' music), and
+Halo 3's full menu once let Halo 1's theme start under its own */
 #ifdef HALO_HALO2
 int halo2_mode_menu_music_off(void)
 {
-	return halo2_mode_game() == 2 || (halo2_mode_game() == 3 && (h3_menu_basic_active() || h3_shell_standing_in()));
+	return halo2_mode_game() != 0;
 }
 #endif
 

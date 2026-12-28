@@ -28,7 +28,6 @@ is this machine's file (Delta Peer's MAP, delta_peer_game.c).
 
 #if defined(OPENSAUCE_MAPS) && defined(HALO_GAME_BROWSER)
 
-#include "cseries/cseries_windows.h"
 #include "bungie_net/network/transport.h"
 #include "memory/byte_swapping.h"
 #include "networking/network_game_globals.h"

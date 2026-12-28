@@ -383,6 +383,23 @@ first player's.
 
 ## Tests
 
+The Legacy wire's tests run on every pull request, in their own step
+(`.github/actions/linux-tests`, "Legacy wire"): a change that breaks Halo 1
+with OpenCE's 44, 45 or 46 fails its pull request.
+
+- `tools/test_legacy_wire.py`: a game with each Legacy number, both ways
+  (this build joining their host of 44, 45 and 46, with the built-in
+  maximum and the published table's, and their client of each joining this
+  build): the join request and its version word, the host's answer, 44's
+  settings record in its pieces, a game update each way, a chat line each
+  way (UTF-8 where the join offered it), the client's and the host's leave.
+  Each message is the game's codec's, sent over a UDP socket on 127.0.0.1
+  and read back at the other end (`tools/tests/legacy_wire_loopback.c`).
+  The Legacy side is written from this page, not from their code. It also
+  runs `tools/test_network_messages.py`: every message's bytes against
+  upstream's table. It doesn't play the connection layer, a map or a real
+  OpenCE build: the cross-play gate does that (the command repository's
+  `crossplay.yml` with `tools/crossplay_test.py`, on the Linux test box).
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
   admission, the seat rule, the rules table), the
   join request's bytes on the wire, and checks that the client and `units.c`

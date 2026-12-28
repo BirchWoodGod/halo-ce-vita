@@ -5426,8 +5426,7 @@ H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, u
 H3_ALIGN static boolean water_cube_readable(unsigned char const *image);
 
 /* a cube map's light toward the horizon: the mean of its four side faces' top levels (linear: its
-colours squared, as this engine draws a map), read as the water's cube is (bitmap_water_cube_write: six face
-chains). FALSE when it is not read. HALO_H3_MENU_CUBE_PPM=1: each face written, cube-NAME-N.ppm, in the data folder */
+colours squared, as this engine draws a map), read as the water's cube is (bitmap_water_cube_write). FALSE when it is not read. HALO_H3_MENU_CUBE_PPM=1: each face written, cube-NAME-N.ppm, in the data folder */
 H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3])
 {
 	unsigned char image[0x30];
@@ -5478,7 +5477,12 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 				continue;
 			}
 		}
-		else if (!image_decode(format, side, side, bytes + (unsigned long)face * chain, chain, rgba))
+		/* (an MCC map's cube: the six faces' top levels one after another, then the next level's six, the faces in
+		MCC's order +x, +y, -x, -y, +z, -z - as the water's and the level cubes' readers take them. Read as six face
+		chains in D3D's order, every face after the first of a cube with smaller levels came out as a mix of faces and
+		levels) */
+		else if (!image_decode(format, side, side, bytes + (unsigned long)(face == 1 ? 2 : face == 2 ? 1 : face) * mip_bytes(format, side, side),
+				chain, rgba))
 			continue;
 		for (n = 0; n < side * side; n++)
 			for (k = 0; k < 3; k++)
@@ -5661,6 +5665,16 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 		option >= 100 ? "illumination" : "albedo");
 
 	return index;
+}
+
+/* (HALO_H3_PLASMA_BAND_SUM=1: a plasma's colours each over its whole reach, added - the old reading) */
+static boolean plasma_band_sum(void)
+{
+	static int sum = -1;
+
+	if (sum < 0)
+		sum = getenv("HALO_H3_PLASMA_BAND_SUM") && atoi(getenv("HALO_H3_PLASMA_BAND_SUM")) ? 1 : 0;
+	return sum != 0;
 }
 
 /* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
@@ -13836,8 +13850,8 @@ static struct
 		unsigned long tag_datum;    /* its bitmap tag in the made level (h3_level_native_bitmaps_warm) */
 	} *records;
 	long count, capacity;
-	/* (the log) */
-	long reads, failures, mismatches;
+	/* (the log; copies: reads served from bytes kept from an earlier read) */
+	long reads, failures, mismatches, copies;
 	unsigned long long read_us, most_us, read_bytes;
 } native;
 
@@ -15606,6 +15620,7 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 	pthread_mutex_lock(&native_workers.lock);
 	if (native_kept_copy(record, start, size, out))
 	{
+		native.copies++;
 		pthread_mutex_unlock(&native_workers.lock);
 		return TRUE;
 	}
@@ -17906,6 +17921,17 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					{
 						float band = powf(meet, b->plasma_colours[j][3]);
 
+						/* (each colour on its own band, as Halo 3 draws it: the wide colour where the noises meet to the
+						wide thinness but not to the medium, the medium to the medium but not to the sharp, the sharp
+						to the sharp - Construct's orange lift light: wide 4, medium 16, sharp 32. Each colour over
+						its whole reach, added, drew the wide colour over the whole sheet and the peak at their sum:
+						a near-white sheet up close. HALO_H3_PLASMA_BAND_SUM=1: so, as before) */
+						if (j < 2 && !plasma_band_sum())
+						{
+							float inner = powf(meet, b->plasma_colours[j == 0 ? 2 : 0][3]);
+
+							band = band > inner ? band - inner : 0.0f;
+						}
 						for (k = 0; k < 3; k++)
 							o[k] += (plasma_channels[2] ? c[3] : c[k]) * band * b->plasma_colours[j][k];
 					}
@@ -32367,9 +32393,11 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		long done = 0, target, first, counted = NONE;
 		float from = h3_load_make_done() + 0.02f;
 
+		/* (a read is served by being made, by failing, or by a copy of bytes kept from an earlier read - two
+		bitmaps of the level sharing a record's pixels: counted too, else the wait ran its whole 10 s for them) */
 		pthread_mutex_lock(&native_workers.lock);
-		target = native.reads + native.failures + asked;
-		first = native.reads + native.failures;
+		target = native.reads + native.failures + native.copies + asked;
+		first = native.reads + native.failures + native.copies;
 		pthread_mutex_unlock(&native_workers.lock);
 		/* (the loading screen still up over the wait - h2_loading.c -, its bar
 		on by the bitmaps made, a frame of it each 16 ms at most) */
@@ -32377,7 +32405,7 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		while (vita_host_time_us() - began < 10000000ULL)
 		{
 			pthread_mutex_lock(&native_workers.lock);
-			done = native.reads + native.failures;
+			done = native.reads + native.failures + native.copies;
 			pthread_mutex_unlock(&native_workers.lock);
 			if (done >= target)
 				break;

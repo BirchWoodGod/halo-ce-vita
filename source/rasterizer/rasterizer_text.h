@@ -42,7 +42,7 @@ be drawn: its code, the left and width of its font tag's cell, its baseline
 font's glyph centred in the cell (port/linux/src/text_hires.c), at scale
 (units of the 480 lines a font unit) and width, the large role's font or
 the small's: so does the Chupathingy menus' overlay
-(port/linux/game/menu_screens.c). FALSE, and nothing handed, where the
+(port/common/ui/game/menu_screens.c). FALSE, and nothing handed, where the
 high-res text would not draw the string. */
 typedef void (*rasterizer_text_glyph_proc)(void *context, unsigned long code, real left, real width, real baseline,
 	unsigned long color);

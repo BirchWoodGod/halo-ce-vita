@@ -131,6 +131,6 @@ You can turn each report off. See [What your game shares](https://github.com/Chu
 
 ## Playing with other Halo players
 
-Custom Edition players on Halo PC can join Chupathingy servers that allow it. See [Hosting and Servers](hosting-and-servers.md). Chupathingy also plays with OpenCE players when the network versions match. Their games are in the **LEGACY** list.
+Custom Edition players on Halo PC can join Chupathingy servers that allow it. See [Hosting and Servers](hosting-and-servers.md). Players on Legacy builds can play with you when the network versions match. Their games are in the **LEGACY** list.
 
 More: [online.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/online.md) and [Playing online](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/playing-online.md).

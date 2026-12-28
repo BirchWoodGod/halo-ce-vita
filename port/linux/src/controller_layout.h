@@ -4,7 +4,7 @@ CONTROLLER_LAYOUT.H
 The controller's buttons for the game's actions (controller_layout.c): the
 profile's button layouts (its button_preset, player_ui.c), and the custom
 layout a player makes on the Controls screen
-(port/linux/game/controls_screen.c), kept in config.toml as
+(port/common/ui/game/controls_screen.c), kept in config.toml as
 controls.controller_layout:
 
 	"jump=A, melee=B, action=X, switch_weapon=Y, switch_grenade=RB, ..."

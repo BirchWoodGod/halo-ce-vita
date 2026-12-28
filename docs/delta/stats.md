@@ -61,7 +61,8 @@ ignored.
  "game": {"id" (32 hex, random), "part", "final", "invite"?, "playlist"? (a
           dedicated server's playlist file's name), "map", "map_info"?
           (the map's facts, below), "engine",
-          "gametype", "teams", "score_limit", "started", "ended" (unix),
+          "gametype", "title"? ("halo2" or "halo3": Project Ark's games;
+          Halo 1's say none), "teams", "score_limit", "started", "ended" (unix),
           "end_reason": score|time|admin|empty|error|other, "team_scores"?},
  "players": [{"name", "client", "platform"?, "team", "bot", "color"?
               (armor, 0-17),

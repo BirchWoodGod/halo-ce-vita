@@ -133,7 +133,7 @@ a console shakes once a tick, as retail */
 #define HALO_CONSOLE_NO_SMOOTH_SHAKE
 #endif
 
-/* the Controls screen (port/linux/game/controls_screen.c), the pause menu's
+/* the Controls screen (port/common/ui/game/controls_screen.c), the pause menu's
 CONTROLS and the controller's custom layout (port/common/input/host/controller_layout.c):
 a console keeps its profile's layouts; the switch also leaves out
 controls.controller_layout and display.pause_controls */

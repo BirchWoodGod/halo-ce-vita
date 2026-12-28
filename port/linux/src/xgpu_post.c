@@ -78,7 +78,7 @@ static struct
 	settings, and the presentation's rectangle and encoding */
 	GLint metrics[NUMBER_OF_POST_PROGRAMS];
 	GLint bounds;
-	GLint tone, rectangle, encoding;
+	GLint tone, rectangle, encoding, power;
 	/* each set's programs or textures could not be made */
 	BOOL failed[NUMBER_OF_POST_SETS];
 	/* the size of the textures below, and color's internal format */
@@ -239,6 +239,8 @@ static const char present_source[] =
 	"/* the output (xgpu.h), the paper white in its units, the UI's white and\n"
 	"the peak in whites (xgpu_tone_map_encoding) */\n"
 	"uniform vec4 encoding;\n"
+	"/* display.gamma's: the power the picture is raised to, 1 as drawn */\n"
+	"uniform float power;\n"
 	"out vec4 result;\n"
 	"\n"
 	"void main()\n"
@@ -246,6 +248,8 @@ static const char present_source[] =
 	"\tvec2 position = (gl_FragCoord.xy - rectangle.xy) * rectangle.zw;\n"
 	"\tvec3 color = max(textureLod(color_texture, vec2(position.x, 1.0 - position.y), 0.0).rgb, vec3(0.0));\n"
 	"\n"
+	"\tif (power != 1.0)\n"
+	"\t\tcolor = pow(color, vec3(power));\n"
 	"\tif (encoding.x > 1.5)\n"
 	"\t\tcolor = min(pow(color, vec3(2.2)) * encoding.z, vec3(encoding.w)) * encoding.y;\n"
 	"\telse\n"
@@ -431,6 +435,7 @@ static GLuint program_build(int which)
 	{
 		post.rectangle = glGetUniformLocation(program, "rectangle");
 		post.encoding = glGetUniformLocation(program, "encoding");
+		post.power = glGetUniformLocation(program, "power");
 	}
 	return program;
 }
@@ -718,7 +723,7 @@ BOOL xgpu_post_tone_map(GLuint source, GLuint destination, unsigned long width, 
 	return TRUE;
 }
 
-BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4])
+BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4], float power)
 {
 	float rectangle[4];
 
@@ -736,6 +741,7 @@ BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, cons
 	glUseProgram(post.programs[_post_program_present]);
 	glUniform4fv(post.rectangle, 1, rectangle);
 	glUniform4fv(post.encoding, 1, encoding);
+	glUniform1f(post.power, power);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	return TRUE;
 }

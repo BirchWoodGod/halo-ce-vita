@@ -51,19 +51,23 @@ unsigned int title_advertised_version(
 	return titles_advertised_version(version, title_current());
 }
 
-/* the title of a listed or advertised game (titles.h): what it says of
-itself (titles_listed_title), else, when its host set the closed bit, the
-title whose maps this copy has its map among (a Halo 2 host's game on
-zanzibar, with the player's Halo 2 files here); else Halo 1 */
-int title_of_listed_game(
+/* the title of an advertised game (titles.h): what its host says, else what
+it says of itself (titles_of_listing); and, for a closed game whose host is
+a build of our code that says no title (0.9.3's Project Ark hosts, until
+every one is on a build that says it), the title whose maps this copy has
+its map among */
+int title_of_advertised_game(
 	int engine,
-	unsigned long capabilities,
-	unsigned int version,
+	const unsigned char *reserved,
+	int size,
+	int ours,
 	char const *map_name)
 {
-	int title = titles_listed_title(engine, capabilities);
+	int title = titles_of_listing(titles_advertised_said(reserved, size), engine, 0);
+	unsigned int version = reserved && size >= 2 ? (unsigned int)(reserved[0] | reserved[1] << 8) : 0;
 
-	if (title == TITLE_HALO1 && (version & TITLES_CLOSED_VERSION) && map_name && map_name[0])
+	if (title == TITLE_HALO1 && ours && titles_advertised_said(reserved, size) == TITLE_UNKNOWN &&
+		(version & TITLES_CLOSED_VERSION) && version < TITLES_ADVERTISED_OTHER_LAYOUT && map_name && map_name[0])
 	{
 		/* (an advertisement names its map as the game's protocol does: a
 		Halo 2 menus' lockout@halo2 as maps_halo2\lockout.halo2,

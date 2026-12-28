@@ -155,6 +155,56 @@ static inline int titles_listed_title(int engine, unsigned long capabilities)
 	return TITLE_HALO1;
 }
 
+/* Where a host says its title (docs/delta/registry.md: LAN advertisement,
+Listing stamp): the number of a Project Ark title (2 or 3), 0 for none.
+Halo 1's hosts write 0 there, as every host always did, so their
+advertisements and listings are byte for byte what they were. OpenCE's
+machines leave and ignore both bytes.
+- the LAN advertisement's reserved byte 16, in the stock layout (a version
+  word below 0xFF00): the last of the zero bytes before the Delta tag, past
+  the old Delta layout's wire text (at most 12 bytes from byte 4);
+- the internet listing's stamp byte 7, its last. */
+#define TITLES_ADVERTISED_TITLE_OFFSET 16
+#define TITLES_ADVERTISED_RESERVED_SIZE 0x1A
+#define TITLES_ADVERTISED_OTHER_LAYOUT 0xFF00u
+#define TITLES_LISTING_STAMP_TITLE 7
+
+/* the number a host of title says in them: Project Ark's titles' (the ones
+whose listings and reports say a title, titles_report_key); 0 for any other */
+static inline int titles_said_number(int title)
+{
+	return titles_report_key(title) ? title : 0;
+}
+
+/* a title said in one of them (0 or a number not a listed title's: none,
+TITLE_UNKNOWN) */
+static inline int titles_said_title(int number)
+{
+	return number == TITLE_HALO2 || number == TITLE_HALO3 ? number : TITLE_UNKNOWN;
+}
+
+/* the title an advertisement's reserved bytes say (TITLE_UNKNOWN: none);
+another project's layout (0xFF00 on) says none */
+static inline int titles_advertised_said(const unsigned char *reserved, int size)
+{
+	if (!reserved || size < TITLES_ADVERTISED_RESERVED_SIZE ||
+		(unsigned int)(reserved[0] | reserved[1] << 8) >= TITLES_ADVERTISED_OTHER_LAYOUT)
+		return TITLE_UNKNOWN;
+	return titles_said_title(reserved[TITLES_ADVERTISED_TITLE_OFFSET]);
+}
+
+/* the title of a listed game: the one its host said (said: a title, or
+TITLE_UNKNOWN when its listing says none), else by what it says of itself
+(titles_listed_title). Never by its map's name: a listing that says no
+title is Halo 1's (every OpenCE host's, every older copy's), unless it is
+the Shadowrun prototype's */
+static inline int titles_of_listing(int said, int engine, unsigned long capabilities)
+{
+	if (said > TITLE_UNKNOWN && said < NUMBER_OF_TITLES)
+		return said;
+	return titles_listed_title(engine, capabilities);
+}
+
 /* a listed game's network version as a copy of own title reads it: another
 title's game is closed whatever it says, and its own title's has the closed
 bit its host set for the other titles taken off (a Halo 1 game's closed bit,
@@ -174,10 +224,15 @@ static inline unsigned int titles_version_for(unsigned int version, int game_tit
 a host by it */
 int title_current(void);
 unsigned int title_advertised_version(unsigned int version);
-/* ... and the title of a listed or advertised game by its engine, its
-host's Delta capabilities, the network version it advertises (closed bit
-and all) and its map: a closed game on a map this copy has as another
-title's (Project Ark's Halo 2 maps) is that title's */
-int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
+/* ... and the title of an advertised game (a LAN advertisement, or one
+through the internet tunnel) by its engine, its reserved bytes (the title
+its host says, titles_advertised_said; the network version, closed bit and
+all), whether they carry the Delta tag of a build of this code (ours: the
+caller's delta_peer_advertised_host_wire) and its map. What it says comes
+first, then titles_of_listing. The one guess left is for 0.9.3's Project
+Ark hosts, which say no title: a closed game with our own code's tag, on a
+map this copy has as Halo 2's or Halo 3's. OpenCE's hosts and its forks
+never write that tag, and our Halo 1 hosts never set the closed bit */
+int title_of_advertised_game(int engine, const unsigned char *reserved, int size, int ours, char const *map_name);
 
 #endif

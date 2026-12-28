@@ -1,6 +1,6 @@
 # Maps
 
-Chupathingy plays from your own copy of each game. It never includes or downloads those files, and they stay on your device. The first start copies Halo's maps from your disc image ([Getting Started](getting-started.md#the-first-start)).
+Chupathingy plays from your own copy of each game, and the files stay on your device. The first start copies Halo's maps from your disc image ([Getting Started](getting-started.md#the-first-start)).
 
 ## Halo's folders
 

@@ -2,7 +2,7 @@
   "about": "the overlay's picture decoder (stb_image, JPEG and PNG): Workshop previews, Steam pictures, map art (stb_image's IDCT and shifts wrap on purpose: those two checks are off)",
   "harness": "port/linux/tests/ui_image_fuzz.c",
   "sources": [
-    "port/linux/src/posix_ui_font.c"
+    "port/common/ui/host/posix_ui_font.c"
   ],
   "includes": [
     "port/linux/src",

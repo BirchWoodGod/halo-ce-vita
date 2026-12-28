@@ -56,7 +56,8 @@ enum
 	H2_NET_STAMP_ENTRY_SIZE = 8,
 	/* (a joiner: how long a started game may go without the host's stamp) */
 	H2_NET_STAMP_WAIT = 20000,
-	/* (a joiner: a pause this long between looks is a new map's load) */
+	/* (a joiner: a pause this long between looks is a stall of this machine,
+	or a new map's load when the map changed meanwhile) */
 	H2_NET_STAMP_LOAD_GAP = 3000,
 };
 
@@ -208,6 +209,12 @@ boolean h2_net_stamp_refused(boolean started)
 		h2_net_stamp.started_at = 0;
 		h2_net_stamp.gave_up = FALSE;
 	}
+	/* (a stall of this machine in the game - its first frames drawn on a slow
+	machine: nothing read meanwhile, so the stamp the host sent may still be
+	waiting to be read - is not counted in the wait: H2_NET_STAMP_WAIT is
+	the time this machine was looking) */
+	else if (h2_net_stamp.started_at && now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP)
+		h2_net_stamp.started_at += now - h2_net_stamp.looked_at;
 	h2_net_stamp.looked_at = now;
 	h2_net_stamp.looked_generation = halo_map_generation;
 	if (refused || !h2_net_kinds_on() || global_network_game_server_get() || network_game_is_splitscreen_local())

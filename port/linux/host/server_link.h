@@ -98,6 +98,8 @@ struct server_link_match
 	char game_type[SERVER_LINK_MATCH_TEXT_SIZE];
 	int teams;
 	int minimum_players;
+	/* the bots to add to the match's people (0: none) */
+	int bots;
 	/* (Unix seconds by this server's clock: the site's expiry, less how far
 	the site's clock is ahead) */
 	unsigned int expires;

@@ -730,7 +730,7 @@ void moderation_screen_update(boolean menu_open);
 void moderation_screen_process(void);
 void moderation_screen_render(void);
 /* port: the Chupathingy menus' game lobby over the Xbox's pregame screen
-(port/linux/game/lobby_screen.c, the game list's builds) */
+(port/common/ui/game/lobby_screen.c, the game list's builds) */
 boolean lobby_screen_active(void);
 void lobby_screen_update(boolean menu_open);
 void lobby_screen_process(void);
@@ -744,7 +744,7 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer);
 /* the menus' pointer, while it is up (its own taps and clicks) */
 void browser_screen_pointer(struct halo_ui_pointer const *pointer);
 #ifndef HALO_CONSOLE_NO_CONTROLS
-/* port: the Controls screen (port/linux/game/controls_screen.c) */
+/* port: the Controls screen (port/common/ui/game/controls_screen.c) */
 boolean controls_screen_active(void);
 void controls_screen_update(boolean menu_open);
 void controls_screen_process(void);
@@ -767,7 +767,7 @@ void invite_prompt_pointer(struct halo_ui_pointer const *pointer);
 void moderation_screen_pointer(struct halo_ui_pointer const *pointer);
 void invite_prompt_render(void);
 #ifdef HALO_GUIDE
-/* port: the Guide (port/linux/game/guide.c), over any screen */
+/* port: the Guide (port/common/ui/game/guide.c), over any screen */
 boolean guide_active(void);
 void guide_update(boolean menu_open);
 void guide_process(void);
@@ -777,7 +777,7 @@ void guide_render(void);
 its text's string list; NULL to leave it */
 wchar_t const *guide_pause_label(long string_list_tag);
 /* port: the Chupathingy menus' settings pages on the overlay
-(port/linux/game/menu_screens.c), in place of their widgets' */
+(port/common/ui/game/menu_screens.c), in place of their widgets' */
 #include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
@@ -2915,7 +2915,7 @@ boolean ui_widgets_take_input(
 
 #if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Guide over a game on this machine alone (port/common/ui/game/guide.c) and the
 Android touch controls' Options (port/common/input/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
@@ -4109,6 +4109,7 @@ static void play_sound_tag(
 void ui_play_audio_feedback_sound(
 	short audio_feedback)
 {
+	HALO2({ extern boolean h2_menu_feedback_sound(short); /* port: Halo 2 mode's own interface sounds for this engine's screens (h2_menu.c) */ if (h2_menu_feedback_sound(audio_feedback)) return; })
 	switch (audio_feedback)
 	{
 	case _ui_audio_feedback_cursor:
@@ -4425,7 +4426,7 @@ enum
 	ONLINE_GAMES_XBOX_MENU_ITEMS = 4,
 #ifdef HALO_GUIDE
 	/* FIND GAME, a copy right under ONLINE GAMES in every menu set:
-	matchmaking's search (port/linux/game/menu_find_game.c, the Guide's
+	matchmaking's search (port/common/ui/game/menu_find_game.c, the Guide's
 	PARTY's own); the builds with the Guide, which has it
 	(FIND_GAME_POSITION) */
 	ONLINE_GAMES_FIND_GAME_ADDED = 1,
@@ -4460,7 +4461,7 @@ enum
 	ONLINE_GAMES_FORGE_MOST = 0,
 #endif
 #ifdef HALO_GUIDE
-	/* DELTA (port/linux/game/guide.c), another copy, last, with
+	/* DELTA (port/common/ui/game/guide.c), another copy, last, with
 	delta.menu_item (as it is when the tags load: online_games.added) */
 	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_FIND_GAME_ADDED + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST +
 		ONLINE_GAMES_FORGE_MOST,
@@ -4816,7 +4817,7 @@ under SETTINGS on the desktop, as the Chupathingy menus' main menu has
 one: its last row, GAME DEMOS (which the Xbox hid with no demos on the
 disc, and the port never had), is shown with QUIT's picture (menu_tags.c's
 main_menu_quit_patch), and its A is this code's (the question box,
-port/linux/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
+port/common/ui/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
 nor under a map pack's own menus. */
 
 #define MAIN_QUIT_ROW "ui\\shell\\main_menu\\main_menu_item_game_demos"
@@ -4863,7 +4864,7 @@ static boolean ui_widget_main_quit_item(
 Rows of the Xbox's EDIT PROFILE SETTINGS, after CHANGE COLOR: MORE
 SETTINGS, the Guide's settings on MENU STYLE (the way back to the
 Chupathingy menus, and to the settings the Xbox's menus have no screen for:
-#1210), and SETUP, back to the setup screen (port/linux/src/launcher.c), as
+#1210), and SETUP, back to the setup screen (port/common/ui/host/launcher.c), as
 the Chupathingy menus have it (port/assets/menus/chupathingy/setup_entry.xml).
 When the menus' tags load, the list gets a copy of CHANGE COLOR's row for
 each, a row under it and under each other, and SAVE CHANGES and the line
@@ -7225,7 +7226,7 @@ void network_game_reset_to_pregame_ui(
 #ifdef HALO_GAME_BROWSER
 			/* port: the Chupathingy menus' host lands in its lobby (the
 			countdown held, CHANGE MAP there), as Halo 2's does
-			(port/linux/game/lobby_screen.c) */
+			(port/common/ui/game/lobby_screen.c) */
 			{
 				boolean lobby_screen_host_returns_to_lobby(void);
 				void lobby_screen_hosted_opened(void);
@@ -7779,7 +7780,7 @@ boolean ui_widget_port_text_box_room(
 
 #ifdef HALO_MAP_LIST
 /* port: the width of the first `length` characters of `text` in the font the
-draw mode has (menu_text_fit's measure: port/linux/src/menu_text_fit.c) */
+draw mode has (menu_text_fit's measure: port/common/ui/host/menu_text_fit.c) */
 static long ui_widget_port_text_measure(
 	void *context,
 	wchar_t const *text,
@@ -12525,6 +12526,9 @@ void process_ui_widgets(
 	/* port: the Chupathingy menus' settings pages on the overlay, over the
 	settings or Delta Profile's screen they were opened from */
 	menu_screens_update(widget_globals.active_widgets[0] != NULL);
+	/* port: attract mode's countdown held under the overlay's screens,
+	which take the frame before attract_mode_should_start runs */
+	attract_mode_hold_update();
 	if (menu_screens_active())
 	{
 #ifdef HALO_GAME_BROWSER

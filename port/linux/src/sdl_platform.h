@@ -53,6 +53,11 @@ void halo_input_shown_name(const char *binding, char *shown, size_t size);
 
 /* whether a menu is up (halo_ui_pointer_update, every frame) */
 void platform_menus_set_active(BOOL active);
+#ifdef HALO_STEAM_DECK
+/* the menus' own update, each frame: whether they are up (the Steam Deck
+build's menu frame cap, tuning.menu_fps) */
+void platform_menus_drawn(BOOL active);
+#endif
 /* rebinding a control (Settings > Controls Setup): from now the next key,
 mouse button or wheel turn is taken, and none reaches the game or the
 menus; nor does the keyboard after, until every key and button is up */
@@ -207,6 +212,8 @@ elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
+/* the game could not start: a box when someone watches (shell_xbox.c) */
+void platform_start_failed(void);
 /* after a bgfx start that did not get going (failed_name, its backend's
 word), or while one is left out since an earlier start (earlier): asks
 whether to stay on the renderer drawing now, or try it again */

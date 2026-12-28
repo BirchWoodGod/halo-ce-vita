@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODE = ROOT / "port" / "linux" / "game" / "halo2_mode.c"
 LEVEL_HEADER = ROOT / "port" / "linux" / "game" / "halo2" / "h2_level.h"
-LAUNCHER = ROOT / "port" / "linux" / "src" / "launcher.c"
+LAUNCHER = ROOT / "port" / "common" / "ui" / "host" / "launcher.c"
 SERVER = ROOT / "source" / "networking" / "network_server_manager.c"
 CLIENT = ROOT / "source" / "networking" / "network_client_manager.c"
 LINUX64 = ROOT / "tools" / "linux64_build.py"
@@ -46,8 +46,11 @@ def guarded_lines(text):
 def test_every_engine_call_into_the_mode_is_behind_the_define():
     calls = re.compile(r"\bhalo2_mode_\w+\s*\(")
     checked = 0
+    # (the platform layer's units, in port/linux/src and in port/common's
+    # host folders; the port's game units, in port/linux/game and port/common's
+    # game folders, may ask the mode, which answers in every build)
     for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")) + \
-            list((ROOT / "port" / "common").rglob("*.c")):
+            [unit for unit in (ROOT / "port" / "common").rglob("*.c") if unit.parent.name == "host"]:
         text = read(path)
         if not calls.search(text):
             continue
@@ -146,7 +149,7 @@ def test_a_level_has_no_file_in_its_cache_slot():
 
 
 def test_the_map_list_has_its_maps():
-    text = read(ROOT / "port" / "linux" / "game" / "ui_map_list.c")
+    text = read(ROOT / "port" / "common" / "ui" / "game" / "ui_map_list.c")
     guarded = guarded_lines(text)
     lines = text.splitlines()
     found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]

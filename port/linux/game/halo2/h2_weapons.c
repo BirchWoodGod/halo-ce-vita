@@ -6052,12 +6052,11 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		/* (a Halo 3 weapon's own row, h3pc7: never a Halo 2 level's) */
 		if (!strncmp(h2w_kinds[k].collection, "h3_", 3))
 			continue;
-		/* (the Xbox's main menu - its APPEARANCE screen's
+		/* (the main menu - its APPEARANCE screen's
 		model holds the battle rifle (Spartan) or the plasma rifle (Elite), as
 		the retail captures show; mainmenu.map holds both weapons' models,
-		first-person models and graphs. HALO_H2_MENU_MODEL=0: neither) */
+		first-person models and graphs, the Xbox's and MCC's. HALO_H2_MENU_MODEL=0: neither) */
 		boolean menu_model_weapon = h2_level_is_main_menu(build->cache) &&
-			h2_map_source_kind(build->cache) == _h2_map_source_xbox &&
 			!(getenv("HALO_H2_MENU_MODEL") && !strcmp(getenv("HALO_H2_MENU_MODEL"), "0")) &&
 			(!strcmp(h2w_kinds[k].collection, "battle_rifle") || !strcmp(h2w_kinds[k].collection, "plasma_rifle"));
 

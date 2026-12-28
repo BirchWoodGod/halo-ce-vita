@@ -8,7 +8,7 @@ is clipped there: a map list card showed "TRUTH AND RECONCILIATIO" and
 Edition file's). Here such a word is cut where it stops fitting, with "..."
 after it, and lines the box has no room for are left out, "..." after the
 last, measured in the box's own font (ui_widget.c measures; the names come
-from port/linux/game/ui_map_list.c and menu_functions.c).
+from port/common/ui/game/ui_map_list.c and menu_functions.c).
 
 No game types, so that the build machine can build it alone.
 

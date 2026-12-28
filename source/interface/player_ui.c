@@ -1411,7 +1411,7 @@ void player0_look_invert_pitch(
 }
 
 /* port: a local player's button and stick layouts (the Controls screen,
-port/linux/game/controls_screen.c): kept in their profile, saved at once (as
+port/common/ui/game/controls_screen.c): kept in their profile, saved at once (as
 player0_look_invert_pitch saves), and in the profile being edited if it is
 that one, so that Settings' SAVE CHANGES keeps them; in force at once */
 void player_ui_set_local_player_layouts(

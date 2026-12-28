@@ -20,6 +20,7 @@
 #include "../../../linux/game/mcc_cache.h"
 #include "../../../linux/game/mcc_hud_draw.h"
 #include "../../../linux/game/hud_button_layout.h"
+#include "../../../linux/game/hud_buttons.h"
 /* port: GulchCE's controller glyphs (controller_glyphs.c) are not ours yet:
 MCC prompts draw the stock style (2) and no controller glyphs */
 #define controller_glyph_style() 2
@@ -111,7 +112,8 @@ static real mcc_hud_capital_middle(rectangle2d const *cursor)
     return ((real)cursor->y0+(real)cursor->y1)*0.5f;
 }
 
-static short mcc_hud_button_index(struct icon_hud_element_definition const *icon)
+/* the HUD globals' button icon (0 A .. 17) the icon is, or NONE */
+static short mcc_hud_button_entry(struct icon_hud_element_definition const *icon)
 {
     short i;
     struct icon_hud_element_definition const *buttons;
@@ -119,10 +121,16 @@ static short mcc_hud_button_index(struct icon_hud_element_definition const *icon
     buttons=xbox_pointer(hud_globals->messaging.button_icons.address);
     if (!buttons) return NONE;
     for (i=0;i<18 && i<hud_globals->messaging.button_icons.count;i++)
-        if (icon==buttons+i) return i<6 ? i :
-            config_boolean("display.high_res_hud") ? hud_button_control_slot(i,
-                icon->frame_rate>0 ? game_time_get()/icon->frame_rate : 0) : NONE;
+        if (icon==buttons+i) return i;
     return NONE;
+}
+
+static short mcc_hud_button_index(struct icon_hud_element_definition const *icon)
+{
+    short i=mcc_hud_button_entry(icon);
+    if (i==NONE) return NONE;
+    return i<6 ? i : config_boolean("display.high_res_hud") ? hud_button_control_slot(i,
+        icon->frame_rate>0 ? game_time_get()/icon->frame_rate : 0) : NONE;
 }
 
 static struct bitmap_data const *mcc_hud_button_bitmap(short index)
@@ -197,6 +205,30 @@ real mcc_hud_bitmap_scale(long bitmap_group_index)
     return group->flags&(0x10|0x80) ? 0.25f : 0.5f;
 }
 
+/* A prompt's button in HD (input.hud_buttons "hd": hud_buttons.c) in the
+ * box the map's picture would take, as Xbox and Custom Edition maps have it;
+ * FALSE where it isn't (classic, or a button with no HD picture), and the
+ * map's picture is drawn. The words after it keep their places. */
+static boolean mcc_hud_hd_button(struct icon_hud_element_definition const *icon,
+    struct bitmap_data const *bitmap, real_rectangle2d const *clip, point2d const *point,
+    real pixel_scale, pixel32 color)
+{
+#ifdef HALO_HD_BUTTONS
+    short entry=mcc_hud_button_entry(icon);
+    real width, height, base_alpha, fade;
+    if (entry==NONE) return FALSE;
+    width=(clip ? clip->x1-clip->x0 : 1.0f)*bitmap->width*pixel_scale;
+    height=(clip ? clip->y1-clip->y0 : 1.0f)*bitmap->height*pixel_scale;
+    /* (the message's fade, as a share of the messages' own color's alpha) */
+    base_alpha=(real)((hud_globals->messaging.color.color>>24)&0xFF);
+    fade=base_alpha>0.0f ? (real)((color>>24)&0xFF)/base_alpha : 1.0f;
+    return hud_buttons_draw(entry,(real)point->x,(real)point->y-height,width,height,MIN(fade,1.0f));
+#else
+    (void)icon;(void)bitmap;(void)clip;(void)point;(void)pixel_scale;(void)color;
+    return FALSE;
+#endif
+}
+
 boolean mcc_hud_icon_draw(long bitmap_group_index, struct bitmap_data const *bitmap,
     real_rectangle2d const *clip, rectangle2d *cursor, pixel32 color,
     struct icon_hud_element_definition const *icon, boolean menu)
@@ -258,8 +290,9 @@ boolean mcc_hud_icon_draw(long bitmap_group_index, struct bitmap_data const *bit
         real height=(clip ? clip->y1-clip->y0 : 1.0f)*bitmap->height*pixel_scale;
         point.y=(short)(mcc_hud_capital_middle(cursor)+height*0.5f);
     }
-    hud_draw_bitmap_direct(bitmap,_hud_anchor_bottom_left,&point,clip,pixel_scale,0.0f,
-        icon->flags&2 ? icon->color : color,FALSE);
+    if (menu || !mcc_hud_hd_button(icon,bitmap,clip,&point,pixel_scale,color))
+        hud_draw_bitmap_direct(bitmap,_hud_anchor_bottom_left,&point,clip,pixel_scale,0.0f,
+            icon->flags&2 ? icon->color : color,FALSE);
     advance=icon->width_offset*offset_scale;
     if (!(icon->flags&4)) {
         real width=(clip ? clip->x1-clip->x0 : 1.0f)*bitmap->width;
@@ -395,5 +428,27 @@ wchar_t const *mcc_hud_title_text(wchar_t const *text)
     }
     collapsed[out] = 0;
     return collapsed;
+}
+/* An MCC title whose last line would fall past the bottom of the 480-line
+ * interface is moved up until it fits (never above the top): Crash Site
+ * places its opening text lower than the screen holds, and its last lines
+ * were cut off. Titles that fit stay where their map puts them. text is
+ * the title's as drawn (mcc_hud_title_text); the title's draw mode set
+ * first, as draw_string measures with it. Matching MCC's own placement is
+ * still open (#1309). */
+void mcc_hud_title_fit(rectangle2d *bounds, wchar_t const *text)
+{
+    rectangle2d layout, text_bounds, cursor_bounds;
+    long overflow;
+    if (!mcc_cache_tags_loaded() || !bounds || !text) return;
+    layout = *bounds;
+    layout.y1 = SHORT_MAX;
+    draw_unicode_string_compute_bounds(&layout, text, &text_bounds, &cursor_bounds);
+    overflow = (long)text_bounds.y1 - 480;
+    if (overflow <= 0) return;
+    if (overflow > bounds->y0) overflow = bounds->y0;
+    if (overflow <= 0) return;
+    bounds->y0 = (short)(bounds->y0 - overflow);
+    bounds->y1 = (short)(bounds->y1 - overflow);
 }
 #endif /* HALO_MCC */

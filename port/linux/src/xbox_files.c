@@ -944,6 +944,58 @@ int platform_game_assets_present(const char *pack, char *game, unsigned long gam
 	return 1;
 }
 
+/* whether Stubbs the Zombie's maps folder (assets_stubbs/maps, else
+maps_stubbs) holds its PC release's maps rather than the Xbox's. Both are
+cache version 5, but the PC's are stored whole (the header's length is the
+file's own; the Xbox's are compressed) and have no build string (the
+Xbox's is "400"). The game reads only the Xbox's (stubbs_mode.c): the
+PC's ui.map failed to decompress, and the game sat on a black screen with
+nothing said (#4084) */
+#define STUBBS_PACK "stubbs" /* (stubbs_mode.h's STUBBS_MODE_PACK_ID) */
+int platform_stubbs_pc_maps(void)
+{
+	char folder[1200], on_disk[256], path[1500];
+	unsigned char header[CONTENT_MAP_BUILD_OFFSET + 1];
+	unsigned long version, length;
+	long size = -1;
+	FILE *file;
+
+	if (!game_assets_maps_folder(STUBBS_PACK, (unsigned long)strlen(STUBBS_PACK), "ui.map", folder, sizeof(folder),
+			NULL, NULL) ||
+		!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		if (!posix_find_entry_case_insensitive(platform_data_root(), "maps_" STUBBS_PACK, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(folder, sizeof(folder), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+			return 0;
+	}
+	snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
+	file = fopen(path, "rb");
+	if (!file)
+		return 0;
+	if (fread(header, 1, sizeof(header), file) != sizeof(header) || fseek(file, 0, SEEK_END) != 0 ||
+		(size = ftell(file)) <= 0)
+	{
+		fclose(file);
+		return 0;
+	}
+	fclose(file);
+	version = (unsigned long)header[CONTENT_MAP_VERSION_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 3] << 24);
+	length = (unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 3] << 24);
+	if (version != CONTENT_MAP_VERSION_XBOX || length != (unsigned long)size || header[CONTENT_MAP_BUILD_OFFSET])
+		return 0;
+	platform_log("Stubbs: %s holds Stubbs the Zombie's PC maps (ui.map stored whole, %lu bytes, no build); "
+		"Stubbs plays from its Xbox maps", folder, length);
+	return 1;
+}
+
 /* the rest of the path of a file read by a name of its own (below), the
 calling thread's: in the block the port keeps for each thread on a console
 whose executables have no thread-local storage (the Wii U's) */

@@ -32,7 +32,6 @@ given both (dedicated.c). Nothing a client is sent is new.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game_engine.h"
 #include "../../../linux/host/command_line.h"

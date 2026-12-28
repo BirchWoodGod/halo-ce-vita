@@ -1,14 +1,14 @@
 # Games and Modes
 
-Chupathingy plays more than one game on the same engine. You pick one on the setup screen's **PLAY** page. You need your own copy of each game. Chupathingy doesn't include their files and never downloads them.
+Pick a game on the setup screen's **PLAY** page. Each one needs your own copy.
 
 The first time you have more than one game, the setup screen asks how you want to play. **ASK EACH TIME** shows the list at every start. **START WITH** picks the game it starts each time. To switch later, hold **Shift** (or **Back** on a controller) while Chupathingy starts and pick another game in **PLAY**.
 
 | Game | State | Where it runs |
 | --- | --- | --- |
 | Halo: Combat Evolved | Works | Every build, consoles too |
-| Halo 2 | Beta | Windows, Mac and Linux, 64-bit |
-| Halo 3 | Beta | Windows, Mac and Linux, 64-bit |
+| Halo 2 | Beta | Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app |
+| Halo 3 | Beta | Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app |
 | Stubbs the Zombie | Beta | Windows, Mac and Linux |
 | Shadowrun | Early | Windows, Mac and Linux |
 | SPV3 | Early | Windows, Mac and Linux, 64-bit, and the 64-bit Android app |
@@ -23,7 +23,7 @@ Custom Edition, Halo PC, HaloMD and MCC maps play beside the Xbox maps, in the s
 
 ## Halo 2 and Halo 3 (beta)
 
-Halo 2 and Halo 3 multiplayer, from your own MCC on Steam or your own Xbox and Xbox 360 maps. Both come from Project Ark, Lord BirchWood's work to play them on our engine. Setup, files, online play and what's still grayed out: [Halo 2 and Halo 3](halo2-and-halo3.md).
+Multiplayer, from MCC on Steam or your Xbox and Xbox 360 maps. Both run through Project Ark, our layer for them that started as Lord BirchWood's work. Setup, online play and what's still grayed out are on [Halo 2 and Halo 3](halo2-and-halo3.md).
 
 ## Halo CE+ Xbox
 
@@ -47,13 +47,13 @@ What you can play:
 - **Combo blows, knockouts and limbs.** Tear an arm or a head off a knocked-out human and keep it as a weapon.
 - **Two players** on one screen: **TWO PLAYER** on the main menu.
 
-What doesn't work yet: some script functions do nothing, so a few scripted moments may not happen. There's no online play: a Stubbs game doesn't host or join. Windows, Mac and Linux only.
+Some script functions do nothing yet, so a few scripted moments may not happen. There's no online play, and it's Windows, Mac and Linux only.
 
 More: [stubbs.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/stubbs.md).
 
 ## Shadowrun (early)
 
-FASA's unreleased Shadowrun prototype, which ran on Halo's engine. It plays the 2004, 2005 and RNA Yard R6 builds as one game. You bring your own copy of the build files. You don't need Halo's maps for it.
+FASA's unreleased Shadowrun prototype, which ran on Halo's engine. The 2004, 2005 and RNA Yard R6 builds play as one game. Bring your own copy of the build files; Halo's maps aren't needed.
 
 1. On the setup screen, open **MAPS** and pick **ADD SHADOWRUN MAPS**.
 2. Pick the maps folder of a 2004, 2005 or R6 build. The game copies the maps it knows. Do it once for each build you have.
@@ -75,7 +75,7 @@ Thanks to Halo Classic Hub (Punny88) for the 16 player lobby, the arena layouts 
 
 ## SPV3 (early)
 
-SPV3 is the SPV3 team's campaign mod for Custom Edition. You need your own copy of SPV3 **3.3.0**. SPV3 3.4 isn't supported yet, so stay on 3.3.0.
+The SPV3 team's campaign mod for Custom Edition. You need your own copy of SPV3 **3.3.0**. SPV3 3.4 isn't supported yet, so stay on 3.3.0.
 
 1. On the setup screen, open **MAPS** and pick **ADD SPV3**.
 2. Pick SPV3 3.3.0's release zip. You need about 12 GB free.
@@ -111,7 +111,7 @@ Besides Halo's own game types, both menu sets list extra built-in ones: **Bomb**
 - **Infection:** humans against zombies. A zombie carries a skull, runs faster and hits harder, and every human it kills comes back a zombie. The zombies win when no human is left. The humans win by lasting the time limit.
 - **Headhunter:** a player killed by an enemy drops skulls. Carry them into the hill to score. Ten at once is a Skullamanjaro. Team Hunter is the team version, and any King game type can turn it on in GAME SETUP. Based on work by GuvenHuso and chester.
 
-SWAT and Hardcore games play with OpenCE players too. More: [modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md) and [bomb.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/bomb.md).
+SWAT and Hardcore games play with Legacy players too. More: [modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md) and [bomb.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/bomb.md).
 
 ## Bots
 

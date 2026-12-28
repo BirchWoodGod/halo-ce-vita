@@ -2,7 +2,7 @@
 MAP_FACTS.H
 
 What a multiplayer map's own file says about it, for the menus' Select Map
-(port/linux/game/menu_map_select.c): its size, its spawn points, the
+(port/common/ui/game/menu_map_select.c): its size, its spawn points, the
 vehicles it places (how many of each kind, in each game type), and the game
 types its flags make room for. Read from the map's header, tag index and
 scenario only, never the whole map: a Halo PC or Custom Edition map's tag

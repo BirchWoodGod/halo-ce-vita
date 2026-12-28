@@ -26,7 +26,6 @@ gamespy_listing, whose port takes the joins): off by default.
 */
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -43,6 +42,9 @@ gamespy_listing, whose port takes the joins): off by default.
 #include "units/units.h"
 #include "../../../linux/host/dedicated.h"
 #include "../../../linux/host/server_admin.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 /* the dedicated server's welcome, and whether it reaches everyone
 (port/linux/game/chat.c) */

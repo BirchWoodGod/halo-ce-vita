@@ -1,4 +1,5 @@
-"""Halo 2 network co-op games and Halo 1's (port/linux/game/titles.c,
+"""Halo 2 network co-op games and Halo 1's (port/linux/game/titles.c's
+title_of_advertised_game,
 halo2_mode.c's halo2_mode_title_of_map, h2_campaign.c's level names).
 
 A Halo 2 campaign level's co-op game is named as Halo 2's, so a Halo 2 copy
@@ -49,9 +50,22 @@ PROGRAM = r"""
 
 int title_current(void);
 unsigned int title_advertised_version(unsigned int version);
+int title_of_advertised_game(int engine, const unsigned char *reserved, int size, int ours, char const *map_name);
+#define CAIRO "scenarios\\solo\\01b_spacestation\\01b_spacestation"
+
+/* (an advertisement's reserved bytes: its version, and the title said in
+byte 16 by this release's hosts; none from 0.9.3's) */
+static int advertised_title(unsigned int version, int said, int ours)
+{
+	unsigned char reserved[0x1A] = { 0 };
+
+	reserved[0] = (unsigned char)version;
+	reserved[1] = (unsigned char)(version >> 8);
+	reserved[16] = (unsigned char)said;
+	return title_of_advertised_game(2, reserved, (int)sizeof(reserved), ours, CAIRO);
+}
 
 static const char *mode;
-#define CAIRO "scenarios\\solo\\01b_spacestation\\01b_spacestation"
 
 int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : 0; }
 int halo3odst_mode_active(void) { return 0; }
@@ -68,9 +82,12 @@ int main(int count, char **arguments)
 
 	mode = count > 1 ? arguments[1] : "";
 	advertised = title_advertised_version(44);
-	title = title_of_listed_game(2, 0, advertised, CAIRO);
+	/* (this release's host says its title; 0.9.3's, with our tag, by its level) */
+	title = advertised_title(advertised, mode[0] ? 2 : 0, 0);
+	if (advertised_title(advertised, 0, 1) != title)
+		return 1;
 	printf("%d %u %d %d %d \"%s\"\n", title_current(), advertised, title,
-		title_of_listed_game(2, 0, 44, CAIRO),
+		advertised_title(44, 0, 1),
 		game_list_joinable(titles_version_for(advertised, title, TITLE_HALO1), 1, 29, 44),
 		titles_name(title));
 	return 0;

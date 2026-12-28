@@ -4135,7 +4135,7 @@ static void mutliplayer_settings_select_list_update_displayed_items(
 		}
 	}
 	/* port: the Chupathingy menus' cards add each gametype's rules
-	(port/linux/game/menu_style.c) */
+	(port/common/ui/game/menu_style.c) */
 	for (item_index = 0; item_index < 3; item_index++)
 	{
 		/* port: a slot with no item of its own (a list shorter than its three) is skipped, not the end */

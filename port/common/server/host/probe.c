@@ -34,11 +34,13 @@ does.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "mcc_workshop.h" /* an MCC map's Workshop item */
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +60,8 @@ enum
 
 /* ---------- prototypes */
 
+/* (the platform layer's, platform.h: the calling thread waits) */
+void platform_sleep_ms(unsigned long milliseconds);
 char const *browser_probe(void);
 int p2p_join_invite(char const *text);
 boolean create_global_network_game_client(void);
@@ -334,7 +338,7 @@ void probe_update(
 		unsigned long elapsed = now - probe.frame_time;
 
 		if (probe.frame_time && elapsed < PROBE_FRAME_MILLISECONDS)
-			Sleep(PROBE_FRAME_MILLISECONDS - elapsed);
+			platform_sleep_ms(PROBE_FRAME_MILLISECONDS - elapsed);
 		probe.frame_time = system_milliseconds();
 	}
 

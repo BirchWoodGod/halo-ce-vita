@@ -70,6 +70,7 @@ HALO_H2_WRECK_TRACE: a hurt or dead vehicle's motion logged.
 #include "objects/damage_resistances.h"
 #include "physics/collision_model_definitions.h"
 #include "objects/object_definitions.h"
+#include "models/model_definitions.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -999,6 +1000,48 @@ static struct h2_explosive_port const *h2_explosive_port_of(struct object_datum 
 	return port->mark == H2_EXPLOSIVE_MARK ? port : NULL;
 }
 
+/* a wreck's end: its blast, unattached at its marker (the game's tick on every
+machine, as an explosive's stage effects), and each region of its model that
+has a permutation of the wreck's name drawn in it */
+static void h2_scenery_wreck(long object_index, struct h2_explosive_port const *port)
+{
+	struct object_datum *object = object_get(object_index);
+	struct object_definition const *definition = object_definition_get(object->definition_index);
+	struct model const *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
+	short region, changed = 0;
+
+	if (port->stage_effect[0].index != NONE)
+	{
+		char const *names[1] = { "replace" };
+		real_point3d point = object->object.bounding_sphere_center;
+		real_vector3d forward = object->object.up;
+		struct object_marker marker;
+
+		if (port->marker[0] && object_get_marker_by_name(object_index, port->marker, &marker, 1) > 0)
+			point = marker.matrix.position;
+		effect_new_unattached_from_markers(port->stage_effect[0].index, object_index, NULL, 1, names, &point, &forward, 1.0f, 1.0f,
+			NULL, NULL, TRUE);
+	}
+	for (region = 0; model && region < MIN(model->regions.count, MAXIMUM_REGIONS_PER_OBJECT); region++)
+	{
+		struct model_region const *r = TAG_BLOCK_GET_ELEMENT(&model->regions, region, struct model_region);
+		short p;
+
+		for (p = 0; p < MIN(r->permutations.count, MAXIMUM_PERMUTATIONS_PER_MODEL_REGION); p++)
+		{
+			if (!strncmp(TAG_BLOCK_GET_ELEMENT(&r->permutations, p, struct model_region_permutation)->name, port->wreck,
+				sizeof(port->wreck)))
+			{
+				object->object.region_permutations[region] = (byte)p;
+				changed++;
+				break;
+			}
+		}
+	}
+	if (HALO_ENV_ONCE("HALO_H2_HIT_LOG"))
+		platform_log("h2 explosive: %08lx a wreck: %d regions '%s'", (unsigned long)object_index, (int)changed, port->wreck);
+}
+
 /* (damage.c's object_damage_body, a body just hurt, not a unit's): Halo 2's stages:
 held alive until its fuse is out, its blast its own - see object_stages_read */
 void h2_explosive_damaged(long object_index)
@@ -1017,6 +1060,16 @@ void h2_explosive_damaged(long object_index)
 		return;
 	if (HALO_ENV_ONCE("HALO_H2_HIT_LOG"))
 		platform_log("h2 explosive: %08lx body %.3f", (unsigned long)object_index, object->object.body_vitality);
+	/* (a wreck - Turf's panel trucks -: its body used up, Halo 2's response
+	at the end of it: its blast at its marker and its regions drawn in their
+	destroyed permutation; it stays, dead (damage.c's object_deplete_body),
+	where it was) */
+	if (port->wreck[0])
+	{
+		if (object->object.body_vitality <= 0.0f && !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			h2_scenery_wreck(object_index, port);
+		return;
+	}
 	/* (the map's generation too: consecutive maps' scenarios can have the
 	same tag index, and the slots kept name the map gone's objects) */
 	if (h2_explosives.scenario != global_scenario_index || h2_explosives_generation != halo_map_generation)

@@ -18,7 +18,6 @@ id, to know a second kick from a first.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -34,6 +33,9 @@ id, to know a second kick from a first.
 #include "../../../linux/host/dedicated.h"
 #include "../../../linux/host/server_conduct.h"
 #include "../../../linux/host/server_moderation.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <stdio.h>
 #include <string.h>
