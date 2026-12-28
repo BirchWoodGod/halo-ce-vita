@@ -5744,8 +5744,12 @@ static void choose(int purpose)
 
 	/* (no file dialog under gamescope, the Steam Deck's Game Mode: it would
 	never show, and the screen would wait for it; debug.launcher_test answers
-	a dialog itself) */
-	if (updater_gamescope() && !launcher.script[0])
+	the Vita guide's dialogs itself) */
+#ifdef HALO_HALO2
+	if (updater_gamescope() && !(launcher.script[0] && purpose == _action_vita_wizard_row))
+#else
+	if (updater_gamescope())
+#endif
 	{
 		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
