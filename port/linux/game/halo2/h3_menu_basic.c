@@ -2325,7 +2325,7 @@ static void film_row(short k, char *text, long size, char *value, long value_siz
 
 	film_name(film, text, size);
 	snprintf(value, (size_t)value_size, "%s  %s  %ld:%02ld%s", film_kind(film), film_map(film), seconds / 60, seconds % 60,
-		film->playable ? "" : film->other_files ? "  OTHER FILES" : "  CAN'T PLAY");
+		film->playable ? "" : film->other_files ? "  OTHER FILES" : film->campaign ? "  CAMPAIGN" : "  CAN'T PLAY");
 }
 
 static void odst_level_row(short k, char *text, long size, char *value, long value_size)

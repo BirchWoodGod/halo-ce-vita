@@ -1641,6 +1641,8 @@ char const *h3_film_unplayable_reason(struct h3_film_entry const *entry)
 		return "";
 	if (entry->xbox360)
 		return "Recorded on an Xbox 360: it can't be played here.";
+	if (entry->campaign)
+		return "A campaign or Firefight film: the Theater does not play those yet.";
 	if (entry->other_files)
 		return !strcmp(entry->files, "mcc") ? "Recorded with the MCC files: it plays only with them, not with the Xbox 360 files in use." :
 			!strcmp(entry->files, "xbox360") ? "Recorded with the Xbox 360 files: it plays only with them, not with the MCC files in use." :
@@ -1696,6 +1698,10 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 			entry->seconds = (long)h3_film_read_long(metadata + 0xD8);
 			entry->engine = (long)h3_film_read_long(metadata + 0xE4);
 		}
+		/* (a campaign or Firefight film's settings: its playback needs the main loop's own records played between
+		ticks, which this Theater does not play yet) */
+		else if (!memcmp(header, "cfcg", 4))
+			entry->campaign = TRUE;
 		else if (!memcmp(header, "flmh", 4) && chunk_size >= 0xF930)
 		{
 			unsigned char bytes[8];
@@ -1747,7 +1753,7 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 		/* (a film of the other set of files - MCC's, the Xbox 360's - plays another map's tags: not in step here) */
 		entry->other_files = !halo3odst_mode_active() && entry->files[0] && halo3_files_set() &&
 			strcmp(entry->files, halo3_files_set()) != 0;
-		entry->playable = !entry->xbox360 && !entry->other_files && setup.version == H3_FILM_VERSION &&
+		entry->playable = !entry->xbox360 && !entry->other_files && !entry->campaign && setup.version == H3_FILM_VERSION &&
 			setup.action_size == (long)sizeof(struct player_action) &&
 			setup.network_game_size == (long)sizeof(struct network_game) &&
 			setup.network_player_size == (long)sizeof(struct network_player) &&

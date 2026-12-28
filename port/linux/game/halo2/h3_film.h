@@ -57,6 +57,8 @@ struct h3_film_entry
 	boolean clip, playable, xbox360;
 	/* recorded on the other set of Halo 3's files than the one in use (files): not playable here */
 	boolean other_files;
+	/* a campaign or Firefight film (its cfcg chunk): not playable in the Theater yet */
+	boolean campaign;
 	/* its file's name in its folder */
 	char file[256];
 	/* its chdr's name and description */
