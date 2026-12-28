@@ -64,6 +64,9 @@ struct halo_h3_frame_parameters
 	/* (the most exposed light a sky pixel is shown at - the frame's one range, what a level surface
 	can be shown at; 0 none) */
 	float sky_most;
+	/* (a sky with cards of their own light - a sun's disc: what a sky pixel holds past this is a card's light, and
+	is shown as it is, over sky_most; 0 none) */
+	float sky_card_floor;
 	/* (Halo 3's own meter - its exposure_downsample's grid. Not NULL: the pass also writes here the frame's
 	intensity (as the meter's, before the bloom) averaged over each of H3_FRAME_CELLS_X x H3_FRAME_CELLS_Y equal
 	cells, rows from the top; h3_frame.c weighs and logs them) */
@@ -131,6 +134,8 @@ struct h3_frame_level
 	float sky_dome_light;
 	/* (3) what lights each lit layer whose map holds no light (a shader's word's high byte; 0: 1 1 1) */
 	float sky_layer_lights[H3_SKY_LAYER_LIGHTS][3];
+	/* (3) a layer is a card of its own light (h3_sky_cards.h): its light is not held to the frame's range */
+	int sky_cards;
 	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure, sky_bake_exposure;
 	/* the brightest broad sky layer's mean light at exposure 1 (0: not known) */

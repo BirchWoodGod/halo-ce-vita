@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_sandbox.h"
 #include "h3_forge.h"
 #include "h3_frame.h"
+#include "../halo3/h3_sky_cards.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
 #include "h3_objphys.h"
@@ -468,6 +469,9 @@ struct shader
 	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
 	short sky_light_index;      /* (a sky's lit layer whose map holds no light) its light in the frame's sky_layer_lights, 0 none */
 	float sky_light_sum[4];     /* its vertices' colours, summed, and their number */
+	boolean sky_card;           /* (h3_sky_cards.h) a sky card of its own light: sky_light_index's is sky_card_light, */
+	float sky_card_light[3];    /* plus its vertices' light times sky_card_albedo */
+	float sky_card_albedo[3];
 };
 
 struct bitmap
@@ -23688,6 +23692,34 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 	}
 }
 
+/* a sky card of its own light - a sun's disc (h3_sky_cards.h): its self-illumination's colour times its intensity goes
+with its draws, as a lit layer's vertices' light does, and its map keeps the card's shape. Drawn as its map alone it was
+held at white: Valhalla's sun, 50 times that in its tag, a flat hard-edged disc with nothing past white for the bloom to
+spread. The light that falls on it (its vertices' colours, as on the other lit layers, times its albedo colour) is added
+to its own. Not ODST's (its sky's lights are in its maps) or the main menu's. HALO_H3_SKY_CARDS=0: as before */
+H3_ALIGN static void sky_card_lights_add(struct build *build, struct section const *s, short const *shaders, long material_count)
+{
+	long p;
+
+	if (!sky_layers_own(build) || !sky_pixel_haze(build) || h3_odst || build->menu_level || env_float("HALO_H3_SKY_CARDS", 1.0f) == 0.0f)
+		return;
+	for (p = 0; p < s->part_count; p++)
+	{
+		short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
+		struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
+
+		/* (not a layer whose own light is already in its map - sky_illum) */
+		if (!sh || sh->dome || !s->parts[p].count || sh->sky_light_index || sky_part_opaque(build, shader) ||
+			(sh->bitmap != NONE && build->bitmaps[sh->bitmap].sky_illum) || build->sky_light_count + 1 >= H3_SKY_LAYER_LIGHTS ||
+			!h3_sky_card_light(build->cache, sh->h3_tag, sh->sky_card_light, sh->sky_card_albedo))
+		{
+			continue;
+		}
+		sh->sky_card = TRUE;
+		sh->sky_light_index = ++build->sky_light_count;
+	}
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -23846,6 +23878,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					plo[3], phi[3], (long)s.parts[p].count);
 			}
 		}
+		sky_card_lights_add(build, &s, shaders, material_count);
 		sky_layer_lights_add(build, &s, shaders, material_count);
 		/* (each hazed map's sky vertices: their scattering from the level's
 		middle, summed - the sky model's own coordinates, Halo 3's sky object
@@ -30609,6 +30642,7 @@ part_things_done:
 		f->sky_light = build->menu_level ? 0.0f : build->sky_light;
 		/* (before the dome's picture goes: what its added layers have behind them) */
 		f->sky_dome_light = build->sky_dome_image && sky_layers_own(build) ? sky_background_light(build) : 0.0f;
+		f->sky_cards = FALSE;
 		for (i = 0; i < build->shader_count; i++)
 		{
 			struct shader const *sh = &build->shaders[i];
@@ -30616,6 +30650,22 @@ part_things_done:
 
 			if (sh->sky_light_index <= 0)
 				continue;
+			if (sh->sky_card)
+			{
+				float lit[3] = { 0.0f, 0.0f, 0.0f };
+
+				for (k = 0; k < 3; k++)
+				{
+					if (sh->sky_light_sum[3] > 0.0f)
+						lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f) * sh->sky_card_albedo[k];
+					f->sky_layer_lights[sh->sky_light_index][k] = (sh->sky_card_light[k] + lit[k]) * sky_exposure_of(build);
+				}
+				f->sky_cards = TRUE;
+				platform_log("h3 level: sky layer %s: a card of its own light, %.3f %.3f %.3f, lit %.3f %.3f %.3f (at the sky's exposure %.3f %.3f %.3f)",
+					sh->path, sh->sky_card_light[0], sh->sky_card_light[1], sh->sky_card_light[2], lit[0], lit[1], lit[2],
+					f->sky_layer_lights[sh->sky_light_index][0], f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+				continue;
+			}
 			for (k = 0; k < 3; k++)
 				f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure_of(build) *
 					env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
