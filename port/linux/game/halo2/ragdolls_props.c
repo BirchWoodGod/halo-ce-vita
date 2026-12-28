@@ -6285,6 +6285,15 @@ void ragdolls_props_tick(
 
 			if (absolute_index >= 0 && absolute_index < MAXIMUM_OBJECTS_PER_MAP)
 				props.slot_by_object[absolute_index] = 0;
+			/* (its body back to the pool: one deleted awake - Elongation's
+			crates, falling into the eraser's volume - kept it, and once the
+			pool's 24 were gone none woke: crates piled up asleep at the
+			belts' ends, the script making each again while it was there) */
+			if (prop->body >= 0 && prop->body < PROPS_BODIES && props_bodies[prop->body].owner == index)
+				props_bodies[prop->body].owner = NONE;
+			prop->body = NONE;
+			prop->particles = NULL;
+			prop->rest = NULL;
 			prop->state = _prop_free;
 			continue;
 		}
