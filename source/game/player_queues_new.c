@@ -802,12 +802,18 @@ their ticks with nobody to wait for (Kirk's Halo 2 decomp,
 simulation_world_ticks_until_stall and game_finish_countdown_update; Aaron
 Summers' Halo 3 decomp, simulation_world_get_available_updates). A missing
 update's count stays NONE (update_client_handle_server_update) */
+#ifdef HALO_GAME_BROWSER
 boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
+#endif
 
 static boolean update_client_update_playable(
 	struct update const *update)
 {
+#ifdef HALO_GAME_BROWSER
 	long minimum = dedicated_server_active() && game_connection() == _game_connection_network_server ? 0 : 1;
+#else
+	long minimum = 1; /* (no dedicated server in this build) */
+#endif
 
 	return update &&
 		update->update.action_count>=minimum &&
