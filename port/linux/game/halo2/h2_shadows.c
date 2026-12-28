@@ -575,9 +575,10 @@ static float h2_shadows_view_alpha_kept(
 /* (display.lighting "max": an object the sun's shadow map covers casts
 none of these, h2_sun_shadows.h) */
 float h2_shadows_view_alpha(
-	long object_index)
+	long object_index,
+	struct render_lighting const *lighting)
 {
-	float share = h2_sun_shadows_projected_share(h2_shadows_root(object_index));
+	float share = h2_sun_shadows_projected_share(h2_shadows_root(object_index), lighting);
 
 	return share > 0.0f ? share * h2_shadows_view_alpha_kept(object_index) : 0.0f;
 }
