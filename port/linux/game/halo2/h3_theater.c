@@ -659,13 +659,14 @@ static void h3t_orbit_collision(long root, struct observer_command *command)
 block's least and most (a vehicle's scaled by its size), pitch between the block's two */
 static void h3t_orbit(long unit_index, struct h3t_input const *input, real seconds, struct observer_command *command)
 {
-	struct object_datum *object = object_get(unit_index);
+	struct object_datum *unit = object_get(unit_index), *root_object;
 	long root = unit_index;
 	real height_scale = 1.0f, low, high, minimum, maximum;
 	real scale = (real)pow((double)h3t.globals.boost_scale, (double)(input->boost_key ? 1.0f : input->left_trigger));
 
 	while (object_get(root)->object.parent_object_index != NONE)
 		root = object_get(root)->object.parent_object_index;
+	root_object = object_get(root);
 	h3t.orbit_angles.yaw += input->look.yaw * h3t.globals.yaw_scale;
 	h3t.orbit_angles.pitch += input->look.pitch * h3t.globals.pitch_scale;
 	if (h3t.orbit_distance > 0.0f)
@@ -682,9 +683,9 @@ static void h3t_orbit(long unit_index, struct h3t_input const *input, real secon
 	low = -h3t.globals.orbiting_camera_minimum_pitch;
 	high = -h3t.globals.orbiting_camera_maximum_pitch;
 	h3t.orbit_angles.pitch = PIN(h3t.orbit_angles.pitch, MIN(low, high), MAX(low, high));
-	if (object_get(root)->object.type == _object_type_vehicle)
-		height_scale = MAX(object_get(root)->object.bounding_sphere_radius * 1.5f, 1.0f);
-	minimum = MAX(h3t.globals.orbiting_camera_minimum_distance * height_scale, object_get(root)->object.bounding_sphere_radius * 1.1f);
+	if (root_object->object.type == _object_type_vehicle)
+		height_scale = MAX(root_object->object.bounding_sphere_radius * 1.5f, 1.0f);
+	minimum = MAX(h3t.globals.orbiting_camera_minimum_distance * height_scale, root_object->object.bounding_sphere_radius * 1.1f);
 	maximum = MAX(h3t.globals.orbiting_camera_maximum_distance * height_scale, minimum);
 	h3t.orbit_distance = PIN(h3t.orbit_distance, minimum, maximum);
 	while (h3t.orbit_angles.yaw < 0.0f)
@@ -693,8 +694,8 @@ static void h3t_orbit(long unit_index, struct h3t_input const *input, real secon
 		h3t.orbit_angles.yaw -= 6.2831855f;
 	h3t_command_common(command);
 	/* (Halo 3's: the unit's own first node - its pelvis, on foot or in a seat -, at the block's height) */
-	command->focus_position = object_get(unit_index)->object.node_matrices.size >= (short)sizeof(real_matrix4x3) ?
-		object_get_node_matrix(unit_index, 0)->position : object_get(unit_index)->object.position;
+	command->focus_position = unit->object.node_matrices.size >= (short)sizeof(real_matrix4x3) ?
+		object_get_node_matrix(unit_index, 0)->position : unit->object.position;
 	command->focus_position.z += h3t.globals.orbiting_camera_height;
 	object_get_velocities(unit_index, &command->focus_velocity, NULL);
 	set_real_vector3d(&command->focus_offset, 0.0f, 0.0f, 0.0f);
@@ -708,8 +709,6 @@ static void h3t_orbit(long unit_index, struct h3t_input const *input, real secon
 		h3t_orbit_collision(root, command);
 		if (h3t_camera_log() && system_milliseconds() - h3t.camera_logged >= 1000)
 		{
-			struct object_datum *unit = object_get(unit_index);
-
 			h3t.camera_logged = system_milliseconds();
 			platform_log("h3 theater: orbit of %08lx (at %.2f %.2f %.2f, sphere r %.2f at z %.2f): focus %.2f %.2f %.2f -> "
 				"%.2f %.2f %.2f, distance %.2f -> %.2f, pitch %.2f", (unsigned long)unit_index, unit->object.position.x,
