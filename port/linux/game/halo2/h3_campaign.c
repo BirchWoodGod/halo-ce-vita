@@ -5343,6 +5343,14 @@ static long speaker_nearest(void)
 	return best;
 }
 
+/* a call's function name's expression (a group's first), NULL none */
+static unsigned char const *call_name(unsigned long datum)
+{
+	unsigned char const *e = expression_at(datum);
+
+	return e && expression_is_group(e) ? expression_at(get32(e + 0x10)) : NULL;
+}
+
 /* (a line's length paces its script, as in Halo 3: a blocking vs_play_line or cs_play_line holds the
 thread for it, and (sleep (ai_play_line ..)) sleeps it. Without it 020's command centre ran its four
 conversations in 300 ticks, the original's in 1200, and Johnson's reminder came 420 ticks early.
@@ -5361,12 +5369,12 @@ second argument (blocking) is true - Halo 3's ai_scripting_play_sound_internal g
 script the line's ticks, and a blocking call waits for them */
 static boolean sound_call_blocking(unsigned long datum)
 {
-	unsigned char const *e = expression_at(datum), *name;
-	char const *function;
+	unsigned char const *name = call_name(datum);
+	char const *function = name ? expression_text(name) : NULL;
 	unsigned long argument;
 	float value;
 
-	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))) || !(function = expression_text(name)))
+	if (!function)
 		return FALSE;
 	if (!strcmp(function, "cs_play_line"))
 		return TRUE;
@@ -5382,14 +5390,14 @@ static boolean sound_call_blocking(unsigned long datum)
 /* a sound call (a group naming one) played: its length in ticks, -1 none */
 static long sound_call(unsigned long datum)
 {
-	unsigned char const *e = expression_at(datum), *name;
+	unsigned char const *name = call_name(datum);
 	unsigned long argument;
 	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
 	char const *function;
 	long n = 0;
 	boolean line;
 
-	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
+	if (!name)
 		return -1;
 	function = expression_text(name);
 	if (!h3_sound1_script_function(function))
