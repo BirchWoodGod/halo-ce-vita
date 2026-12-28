@@ -108,8 +108,9 @@ the switch also leaves out the discord.* settings and their help text */
 #endif
 
 /* the updater (port/linux/src/updater.c): a console's builds are installed
-by hand; the switch leaves out update.auto and debug.update_answer, so one
-define brings them back when a console gets an updater */
+by hand. The switch leaves out updater.c's update.auto, update.channel and
+debug.update_answer; a console whose port updates itself gives its own
+(halo_console_features.h's HALO_CONSOLE_PORT_UPDATER) */
 #ifndef HALO_CONSOLE_NO_UPDATER
 #define HALO_CONSOLE_NO_UPDATER
 #endif

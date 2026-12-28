@@ -1209,9 +1209,9 @@ static char const *spinner_value_now(struct widget_instance *list, char const *s
 	return setting->values[selected];
 }
 
-/* Video Setup's MODERN LIGHTING row: what
-its list has on (the ray tracing's mode, else GLOW, else OFF): the ray
-tracing as its spinner shows it now, the glow as config.toml has it */
+/* Video Setup's MODERN LIGHTING row: what its list has on (the ray
+tracing's mode, else GLOW, else OFF): the ray tracing as its spinner shows
+it now, the glow as config.toml has it */
 static void lighting_link_show(struct widget_instance *list)
 {
 	struct widget_instance *row = named(list, "op_link_lighting", 0);
