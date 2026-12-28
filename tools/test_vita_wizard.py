@@ -16,6 +16,7 @@ runs the file server stand-in alone (ROOT as the card), for trying the page by h
 import hashlib
 import os
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -1080,6 +1081,9 @@ def test_a_send_cut_off_breaks_nothing_and_the_next_one_finishes(tmp_path):
     for title, name in (("halo2", "lockout"), ("halo3", "guardian")):
         run(binary, "settle", data / "vitamaps" / title / name)
     whole = tree(vita)
+    # (the list of what is there, added to by the second send: one whole line a file)
+    lines = (data / "pc-setup-files.txt").read_bytes().decode("ascii").splitlines()
+    assert len(lines) == len(set(lines)) >= 5 and all(re.fullmatch(r"[\w./-]+ \d+ [0-9a-f]{8}", line) for line in lines), lines
     assert not [name for name in whole if name.endswith(".part")]
     changed = tmp_path / "made2"
     shutil.copytree(made, changed)

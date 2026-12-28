@@ -248,7 +248,7 @@ static void server_close(struct net_server *server)
 	server->control = -1;
 }
 
-/* a file read whole (malloc'd); NULL when it is not there (*lost: the connection was) */
+/* a file read whole (malloc'd, a 0 after it); NULL when it is not there (*lost: the connection was) */
 static unsigned char *server_get(struct net_server *server, const char *path, unsigned int most, unsigned int *size, int *lost)
 {
 	unsigned char *data = NULL, *buffer = malloc(NET_BUFFER);
@@ -296,8 +296,19 @@ static unsigned char *server_get(struct net_server *server, const char *path, un
 		free(data);
 		return NULL;
 	}
-	*size = used;
-	return data ? data : malloc(1);
+	/* (a 0 after it, as a file read from a folder has: the lists are read as text) */
+	{
+		unsigned char *whole = realloc(data, (size_t)used + 1);
+
+		if (!whole)
+		{
+			free(data);
+			return NULL;
+		}
+		whole[used] = 0;
+		*size = used;
+		return whole;
+	}
 }
 
 /* bytes (a file's, or memory's) stored under a name */

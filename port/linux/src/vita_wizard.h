@@ -180,7 +180,7 @@ struct vw_target
 	void *context;
 	/* the card's own folder is settled by this computer after a send (0: by the Vita, when it opens the level) */
 	int settles_here;
-	/* a file read whole (malloc'd); NULL when it is not there */
+	/* a file read whole (malloc'd, a 0 after its bytes); NULL when it is not there */
 	unsigned char *(*get)(struct vw_target *target, const char *path, unsigned int *size);
 	/* a local file put as path: whole, under another name first, so that a file is never there in part. progress is
 	told the bytes as they go and returns 0 to stop */
