@@ -52,6 +52,7 @@ an offline metrics script. HALO_H3_AI1_LOG=1: events logged.
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "h3_cache.h"
+#include "h3_survival.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2555,7 +2556,7 @@ H2_ALIGN boolean h3_ai1_grenades_allowed(long actor_index, boolean *started)
 	real_point3d target_at;
 	long tick, target;
 	short difficulty;
-	real distance, chance, per_update, collateral = 2.0f;
+	real distance, chance, per_update, collateral = 2.0f, delay;
 	struct data_iterator iterator;
 	struct actor_datum *other;
 
@@ -2601,8 +2602,15 @@ H2_ALIGN boolean h3_ai1_grenades_allowed(long actor_index, boolean *started)
 	difficulty = game_difficulty_level_get();
 	if (difficulty < 0 || difficulty > 3)
 		difficulty = 1;
-	if (g5.last_throw[absolute] != NONE && tick >= g5.last_throw[absolute] &&
-		(real)(tick - g5.last_throw[absolute]) < variant->grenade_combat.throw_grenade_delay * timer_scale[difficulty] * (real)TICKS_PER_SECOND)
+	/* (a Firefight game's Catch: no delay; its Tough Luck: 4 seconds - summers-aaron/halo-3-xbox-360 f0728e3 behavior.cpp,
+	actor_grenade_get_throw_delay) */
+	if (h3_survival_skull_on(_h3_skull_catch))
+		delay = 0.0f;
+	else if (h3_survival_skull_on(_h3_skull_tough_luck))
+		delay = 4.0f;
+	else
+		delay = variant->grenade_combat.throw_grenade_delay * timer_scale[difficulty];
+	if (g5.last_throw[absolute] != NONE && tick >= g5.last_throw[absolute] && (real)(tick - g5.last_throw[absolute]) < delay * (real)TICKS_PER_SECOND)
 	{
 		g5.refused_timer++;
 		return FALSE;
