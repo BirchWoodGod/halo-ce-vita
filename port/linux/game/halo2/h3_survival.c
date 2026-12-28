@@ -186,12 +186,12 @@ boolean h3_survival_mcc_skull(short skull)
 
 	switch (skull)
 	{
-	case MCC_SKULL_BLACK_EYE: return (on & (1 << 1)) != 0;
-	case MCC_SKULL_CATCH: return (on & (1 << 3)) != 0;
+	case MCC_SKULL_BLACK_EYE: return (on & (1 << _h3_skull_black_eye)) != 0;
+	case MCC_SKULL_CATCH: return (on & (1 << _h3_skull_catch)) != 0;
 	case MCC_SKULL_FOG: return (on & (1 << _h3_skull_fog)) != 0;
-	case MCC_SKULL_FAMINE: return (on & (1 << 5)) != 0;
-	case MCC_SKULL_THUNDERSTORM: return (on & (1 << 6)) != 0;
-	case MCC_SKULL_MYTHIC: return (on & (1 << 8)) != 0;
+	case MCC_SKULL_FAMINE: return (on & (1 << _h3_skull_famine)) != 0;
+	case MCC_SKULL_THUNDERSTORM: return (on & (1 << _h3_skull_thunderstorm)) != 0;
+	case MCC_SKULL_MYTHIC: return (on & (1 << _h3_skull_mythic)) != 0;
 	default: return FALSE;
 	}
 }
