@@ -3860,6 +3860,10 @@ int h3_hud_draw(
 		thresholds are all 1, and the bar is not drawn at full health) */
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
+		/* (Firefight's Fog skull: the motion sensor off - the unit word's bit 1 for bit 0, as Halo 3 gives its sensor's widgets
+		with the skull on, chud.cpp) */
+		if (h3_survival_skull_on(_h3_skull_fog))
+			values.state[CHUD_STATE_UNIT] = (unsigned short)((values.state[CHUD_STATE_UNIT] & ~0x0001) | 0x0002);
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
 		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
 		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.

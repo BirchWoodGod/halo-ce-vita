@@ -80,6 +80,7 @@ struct h3_survival_state
 	long bonus_timer_ticks, bonus_timer_since;
 	boolean bonus_timer_shown;
 	long bonus_score_start;      /* (the bonus round's points for its lives, as the scripts set it: chud_bonus_round_set_target_score) */
+	short wave_squad;            /* (the wave's squad type, the game variant's: the survival globals' list; NONE none) */
 };
 
 struct h3_survival_state const *h3_survival_state(void);
@@ -88,6 +89,26 @@ short h3_survival_wave_kind(void);
 /* Halo 3's primary skulls on now, bit n skull n (iron, black eye, tough luck, catch, fog, famine, thunderstorm, tilt,
 mythic): the game variant's for the set, the round and the bonus round, else the ones the scripts turned on */
 unsigned short h3_survival_skulls(void);
+
+/* Halo 3's primary skulls, by their bit */
+enum
+{
+	_h3_skull_iron,
+	_h3_skull_black_eye,
+	_h3_skull_tough_luck,
+	_h3_skull_catch,
+	_h3_skull_fog,
+	_h3_skull_famine,
+	_h3_skull_thunderstorm,
+	_h3_skull_tilt,
+	_h3_skull_mythic
+};
+
+/* whether a game of Firefight has Halo 3's primary skull `skull` on now */
+boolean h3_survival_skull_on(short skull);
+
+/* (actions.c, actor_perception.c) whether a game of Firefight has Tough Luck on */
+boolean h3_survival_tough_luck(void);
 
 /* (mcc_skulls.c) whether a game of Firefight has on the Halo 3 skull that is the engine's MCC skull `skull` (enum mcc_skull) */
 boolean h3_survival_mcc_skull(short skull);

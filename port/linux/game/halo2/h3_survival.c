@@ -53,6 +53,8 @@ enum
 #include "../halo3/h3_survival_variant.inc"
 
 static struct h3_survival_state h3v;
+static boolean log_on(void);
+#include "../halo3/h3_survival_waves.inc"
 static unsigned short h3v_script_skulls;  /* (the primary skulls the scripts turned on: skull_primary_enable) */
 static void h3v_profiles_log(void);
 static unsigned long h3v_players_dead(void);
@@ -130,6 +132,7 @@ void h3_survival_begin(void)
 	h3v.on = TRUE;
 	h3v.pregame = TRUE;
 	h3v.set = h3v.round = h3v.wave = NONE;
+	h3v.wave_squad = NONE;
 	h3v.waves_per_round = H3_SURVIVAL_STAND_IN_WAVES_PER_ROUND;
 	h3v.rounds_per_set = H3_SURVIVAL_STAND_IN_ROUNDS_PER_SET;
 	h3v.lives = h3v_starting_lives;
@@ -161,10 +164,22 @@ unsigned short h3_survival_skulls(void)
 	return skulls;
 }
 
+boolean h3_survival_skull_on(short skull)
+{
+	return skull >= 0 && skull < 9 && (h3_survival_skulls() & (1u << skull)) != 0;
+}
+
+/* (actions.c, actor_perception.c) Tough Luck in a Firefight game: Halo 3's actors under it throw a grenade 4 seconds after
+the last check (actor_grenade_get_throw_delay) and always evade a danger they could dive from (behavior.cpp) */
+boolean h3_survival_tough_luck(void)
+{
+	return h3_survival_skull_on(_h3_skull_tough_luck);
+}
+
 /* the engine's skull hooks (mcc_skulls.c) for a Firefight game's skulls: the Halo 3 skulls with an effect there that is
-Halo 3's too - Black Eye (shields back by melee alone), Catch (more grenades), Famine (dropped weapons half loaded),
-Thunderstorm (enemies of the higher rank), Mythic (enemies' vitality doubled). Not yet: Iron, Tough Luck, Fog, Tilt (the
-engine's Iron restarts the level; the others are not there) */
+Halo 3's too - Black Eye (shields back by melee alone), Catch (more grenades), Fog (no motion sensor), Famine (dropped
+weapons half loaded), Thunderstorm (enemies of the higher rank), Mythic (enemies' vitality doubled). Iron and Tough Luck
+are Halo 3's own here (h3_survival_death, h3_survival_tough_luck): the engine's Iron restarts the level. Not yet: Tilt */
 boolean h3_survival_mcc_skull(short skull)
 {
 	unsigned short on = h3_survival_skulls();
@@ -173,6 +188,7 @@ boolean h3_survival_mcc_skull(short skull)
 	{
 	case MCC_SKULL_BLACK_EYE: return (on & (1 << 1)) != 0;
 	case MCC_SKULL_CATCH: return (on & (1 << 3)) != 0;
+	case MCC_SKULL_FOG: return (on & (1 << _h3_skull_fog)) != 0;
 	case MCC_SKULL_FAMINE: return (on & (1 << 5)) != 0;
 	case MCC_SKULL_THUNDERSTORM: return (on & (1 << 6)) != 0;
 	case MCC_SKULL_MYTHIC: return (on & (1 << 8)) != 0;
@@ -199,9 +215,10 @@ static struct
 	long count_count, primary_count;
 } h3vm;
 
-/* the campaign metagame block of a globals tag at address: one element whose player count, primary and secondary skull
-multipliers' blocks hold 4, 9 and 7 reals. At ODST's 0x1E8 on the Xbox 360; MCC's globals are laid out otherwise, so it is
-looked for in the tag's first 0x1000 bytes where it is not there */
+/* the campaign metagame block of a globals tag at address: one element whose player count and primary skull multipliers'
+blocks hold 4 and 9 reals, and a secondary skulls' block after them (7 reals on the Xbox 360, 5 in MCC's files). At ODST's
+0x1E8 on the Xbox 360; MCC's globals are laid out otherwise (0x4A4 there), so it is looked for in the tag's first 0x1000
+bytes where it is not at 0x1E8 */
 static boolean h3vm_block(struct h3_cache *cache, unsigned long address, long *count, unsigned long *elements)
 {
 	unsigned long field;
@@ -213,7 +230,7 @@ static boolean h3vm_block(struct h3_cache *cache, unsigned long address, long *c
 
 		if (h3_cache_block(cache, address + field, 0x98, count, elements) && *count == 1 &&
 			h3_cache_block(cache, *elements + 0xC, 4, &n4, &b) && n4 == 4 && h3_cache_block(cache, *elements + 0x18, 4, &n9, &b) && n9 == 9 &&
-			h3_cache_block(cache, *elements + 0x24, 4, &n7, &b) && n7 == 7)
+			h3_cache_block(cache, *elements + 0x24, 4, &n7, &b) && n7 >= 1 && n7 <= 16)
 		{
 			if (field != 0x1E8)
 				platform_log("h3 survival: the globals' campaign metagame block at %lx", field);
@@ -230,6 +247,7 @@ void h3_survival_metagame_read(struct h3_cache *cache)
 	struct h3_cache_tag t;
 
 	memset(&h3vm, 0, sizeof(h3vm));
+	h3vw_read(cache);
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address || !h3vm_block(cache, t.address, &count, &elements))
 	{
 		platform_log("h3 survival: no campaign metagame scale in the map's globals (tag %ld): kills score their points times the set's "
@@ -304,6 +322,15 @@ boolean h3_survival_death(void)
 			platform_log("h3 survival: no lives left: the game is over (set %d, round %d, wave %d, score %ld)", (int)h3v.set + 1,
 				(int)h3v.round + 1, (int)h3v.wave + 1, h3v.score);
 		h3v.over = TRUE;
+		return TRUE;
+	}
+	/* (Iron: a dead player is not made again by the engine, and spends no life: the player stays dead until the scripts bring the dead
+back - survival_mode_respawn_dead_players, as a wave or the bonus round ends -, as ODST's Firefight respawn waits
+(the ODST decomp's campaign_metagame.cpp, survival_update_respawn)) */
+	if (h3_survival_skull_on(_h3_skull_iron))
+	{
+		h3v.deaths++;
+		platform_log("h3 survival: the player died under Iron: dead until the scripts bring the dead back (%ld lives)", h3v.lives);
 		return TRUE;
 	}
 	if (h3v.lives > 0)
@@ -602,6 +629,7 @@ enum
 	_value_score,
 	_value_set_count,
 	_value_time_limit,
+	_value_wave_squad,
 	_statement_waves_per_round,
 	_statement_rounds_per_set,
 	_statement_lives,
@@ -636,6 +664,7 @@ static struct
 	{ "survival_mode_get_shared_team_life_count", _value_team_lives },
 	{ "survival_mode_get_set_count", _value_set_count }, { "survival_mode_get_time_limit", _value_time_limit },
 	{ "survival_mode_get_current_wave_time_limit", _value_wave_time_limit },
+	{ "survival_mode_get_wave_squad", _value_wave_squad },
 	{ "survival_mode_get_debug_bonus_round", _value_zero }, { "survival_mode_scenario_extras_enable", _value_zero },
 	{ "survival_mode_scenario_boons_enable", _value_zero }, { "survival_mode_current_wave_is_flood", _value_zero },
 	/* (no dropship carries a wave here yet: it is placed where it stands) */
@@ -712,6 +741,8 @@ boolean h3_survival_value(char const *name, float const *arguments, long count, 
 		break;
 	/* (minutes, 0 none: the scripts end the game when their round timer's seconds reach it - the game variant's) */
 	case _value_time_limit: *value = h3vv.read ? (float)h3vv.time_limit_minutes : 0.0f; break;
+	/* (the wave's squad type, h3_survival_waves.inc; 0 with no variant) */
+	case _value_wave_squad: *value = h3v.wave_squad != NONE ? (float)h3v.wave_squad : 0.0f; break;
 	/* (one player's: the team's score is the first's here, the others' 0, so the scripts' sum of four is the team's) */
 	case _value_score: *value = count > 0 && arguments[0] == 0.0f ? (float)h3v.score : 0.0f; break;
 	default: *value = 0.0f; break;
@@ -768,6 +799,8 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 		else
 			platform_log("h3 survival: set %d, round %d, wave %d begins (%s; skulls %03x)", (int)h3v.set + 1, (int)h3v.round + 1, (int)h3v.wave + 1,
 				h3v.wave == 0 ? "initial" : h3v.wave == h3v.waves_per_round - 1 ? "boss" : "main", h3_survival_skulls());
+		h3v.wave_squad = h3vw_wave_type();
+		h3vw_wave_log(h3v.wave_squad);
 		break;
 	case _statement_end_wave:
 		platform_log("h3 survival: the wave is over (score %ld, lives %ld)", h3v.score, h3v.lives);
@@ -817,7 +850,8 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 		void players_respawn_at_checkpoint(void);
 		unsigned long present = h3v_players_present(), dead = h3v_players_dead() & present;
 
-		if (dead && (present & ~dead))
+		/* (and the solo player dead under Iron, the game not over) */
+		if (dead && ((present & ~dead) || (h3_survival_skull_on(_h3_skull_iron) && !h3v.over)))
 		{
 			players_respawn_at_checkpoint();
 			h3v_spawn_equipment(dead, TRUE);
@@ -853,6 +887,8 @@ struct h3_survival_state const *h3_survival_state(void) { static struct h3_survi
 short h3_survival_wave_kind(void) { return 0; }
 unsigned short h3_survival_skulls(void) { return 0; }
 boolean h3_survival_mcc_skull(short skull) { (void)skull; return FALSE; }
+boolean h3_survival_skull_on(short skull) { (void)skull; return FALSE; }
+boolean h3_survival_tough_luck(void) { return FALSE; }
 void h3_survival_metagame_read(struct h3_cache *cache) { (void)cache; }
 float h3_survival_score_scale(void) { return 1.0f; }
 float h3_survival_skull_bonus(void) { return 1.0f; }
