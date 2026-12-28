@@ -19,6 +19,11 @@ first.
 
 /* ---------- headers */
 
+/* (readlink and fsync are POSIX: strict C on Linux hides them without this) */
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+
 #include "h2_level_keep.h"
 #include "content_sha256.h"
 #include "h2_make_state.h"
