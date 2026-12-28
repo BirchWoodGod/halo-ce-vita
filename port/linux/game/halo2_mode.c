@@ -509,6 +509,13 @@ boolean halo3_mode_tag_cache_fill(
 }
 #endif
 
+#ifdef HALO_HALO2
+/* (the renderer's, NULL with none: a level's load begins - bgfx makes the
+pipelines of its passes it listed before while the loading screen is up,
+d3d8_bgfx.inl's bg_h2_pipelines_frame) */
+void (*halo_gpu_level_loading)(char const *name) = NULL;
+#endif
+
 boolean halo2_mode_direct_header(
 	char const *map_name,
 	void *header)
@@ -527,6 +534,8 @@ boolean halo2_mode_direct_header(
 			return FALSE;
 		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc) */
 		game_loading_screen_h3_begin(name);
+		if (halo_gpu_level_loading)
+			halo_gpu_level_loading(name);
 		return TRUE;
 	}
 	if (!h2_level_direct_header(name, header))
@@ -537,6 +546,8 @@ boolean halo2_mode_direct_header(
 
 		h2_loading_level_begin(name);
 	}
+	if (halo_gpu_level_loading)
+		halo_gpu_level_loading(name);
 	return TRUE;
 #else
 	(void)map_name;
