@@ -53,6 +53,7 @@ int halo_menu_style_halo3(void);
 int halo_menu_style_online(void);
 int halo_main_menu_loaded(void);
 #include "vita_shader_cache.h"
+#include "vita_update.h"
 #include "vita_shader_generator_id.h"
 #include "lang.h"
 #include "overlay_font.h"
@@ -1879,7 +1880,7 @@ compile id is not this build's (made with other compiler settings, or an
 older format: a pack from another build put beside this eboot) is not used,
 nor a program whose bytes fail its checksum. HALO_SHADER_PACK=0 leaves it
 unread. */
-#define SHADER_PACK_PATH "app0:shaders.pak"
+#define SHADER_PACK_NAME "shaders.pak"
 
 static struct
 {
@@ -1891,6 +1892,7 @@ static struct
 
 static void shader_pack_open(void)
 {
+	char shader_pack_path[256];
 	SceUID file;
 	SceIoStat stat;
 	const char *setting = getenv("HALO_SHADER_PACK");
@@ -1901,15 +1903,17 @@ static void shader_pack_open(void)
 	shader_pack.opened = 1;
 	if (setting && atoi(setting) == 0)
 		return;
-	if (sceIoGetstat(SHADER_PACK_PATH, &stat) < 0 || stat.st_size < 16)
+	/* (an updated version's own pack is in its slot: vita_update.h) */
+	vita_update_app_file(SHADER_PACK_NAME, shader_pack_path, sizeof(shader_pack_path));
+	if (sceIoGetstat(shader_pack_path, &stat) < 0 || stat.st_size < 16)
 	{
-		log_line("gxm: no shipped shaders (%s)", SHADER_PACK_PATH);
+		log_line("gxm: no shipped shaders (%s)", shader_pack_path);
 		return;
 	}
 	shader_pack.data = memalign(16, (size_t)stat.st_size);
 	if (!shader_pack.data)
 		return;
-	file = sceIoOpen(SHADER_PACK_PATH, SCE_O_RDONLY, 0);
+	file = sceIoOpen(shader_pack_path, SCE_O_RDONLY, 0);
 	if (file < 0 || sceIoRead(file, shader_pack.data, (SceSize)stat.st_size) != (int)stat.st_size)
 		result = VSHC_SHORT;
 	else
@@ -1918,7 +1922,7 @@ static void shader_pack_open(void)
 		sceIoClose(file);
 	if (result != VSHC_OK)
 	{
-		log_line("gxm: the shipped shaders (%s) are %s: not used (this build's compile id %016llx)", SHADER_PACK_PATH,
+		log_line("gxm: the shipped shaders (%s) are %s: not used (this build's compile id %016llx)", shader_pack_path,
 			vshc_result_name(result), (unsigned long long)shader_ids.compile_id);
 		free(shader_pack.data);
 		shader_pack.data = NULL;
@@ -7346,6 +7350,9 @@ void vgxm_present(unsigned long color_target, unsigned long width, unsigned long
 		if (++frames == 300)
 		{
 			unsigned long long elapsed = sceKernelGetProcessTimeWide() - started;
+
+			/* (the game has drawn for a while: host/vita_update.c) */
+			vita_update_frames();
 
 			if (ring_log > 0)
 				ring_sites_log();

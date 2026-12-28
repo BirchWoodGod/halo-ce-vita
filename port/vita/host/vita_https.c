@@ -48,8 +48,10 @@ static SceUID https_lock;
 /* (the site, and Steam's Workshop pages, API and pictures the Guide's
 WORKSHOP asks for: the stand-in answers for each, by its one key) */
 static const char *const standin_hosts[] = { CONSOLE_HTTPS_SITE, "steamcommunity.com", "api.steampowered.com",
-	"images.steamusercontent.com" };
-#define STANDIN_HOSTS 4
+	"images.steamusercontent.com",
+	/* (and GitHub's, which the updater asks: host/vita_update_https.c) */
+	CONSOLE_HTTPS_GITHUB_API, CONSOLE_HTTPS_GITHUB_SITE, CONSOLE_HTTPS_GITHUB_FILES, CONSOLE_HTTPS_GITHUB_OBJECTS };
+#define STANDIN_HOSTS 8
 static struct
 {
 	int on;

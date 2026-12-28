@@ -2388,6 +2388,27 @@ static const struct config_setting config_settings[] =
 		"one. Set to false when you say Keep 32-bit." },
 #endif
 #endif
+#ifdef HALO_CONSOLE_PORT_UPDATER
+	/* ---- update: a console port's own updater (the Vita's:
+	port/vita/host/vita_update.c in its port) */
+	{ "update.auto", _config_boolean, "true", "HALO_UPDATE_AUTO", _environment_value, _platform_all,
+		"Look for a new version when Warthog starts: one small request, and\n"
+		"nothing is downloaded until you say so." },
+	{ "update.channel", _config_string, "\"stable\"", "HALO_UPDATE_CHANNEL", _environment_value, _platform_all,
+		"Which versions to update to: \"stable\", \"beta\" (new versions first,\n"
+		"tested on a Vita; may have bugs) or \"nightly\" (every build that passes\n"
+		"the automatic checks). Beta also takes stable versions, nightly takes\n"
+		"any. Going back waits for the next version newer than the one you have." },
+	{ "update.repository", _config_string, "\"ChupathingyCE/halo-ce-vita\"", "HALO_UPDATE_REPOSITORY",
+		_environment_value, _platform_all,
+		"The GitHub repository whose releases are the updates, as owner/name." },
+	{ "update.api", _config_string, "\"https://api.github.com\"", "HALO_UPDATE_API", _environment_value,
+		_platform_all,
+		"Where the list of releases is asked for (GitHub's API)." },
+	{ "update.downloads", _config_string, "\"\"", "HALO_UPDATE_DOWNLOADS", _environment_value, _platform_all,
+		"Where a release's files are downloaded from. Leave it empty for the\n"
+		"repository's own releases on GitHub." },
+#endif
 
 #ifndef HALO_CONSOLE_NO_DISCORD
 	/* ---- discord (the project's Discord application, "Chupathingy") */
@@ -6235,6 +6256,9 @@ static const struct
 	{ "launcher.game_list", { "list", "shelf", NULL }, "\"list\"" },
 #ifndef HALO_CONSOLE_NO_UPDATER
 	{ "update.channel", { "release", "testing", "nightly", NULL }, "\"release\"" },
+#endif
+#ifdef HALO_CONSOLE_PORT_UPDATER
+	{ "update.channel", { "stable", "beta", "nightly", NULL }, "\"stable\"" },
 #endif
 };
 

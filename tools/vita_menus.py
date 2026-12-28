@@ -37,6 +37,13 @@ replaces one, as on every platform.
   (menu_functions.c's controls_page_view). VIBRATION is left out: the Vita has no
   motor. The pages place rows whose widgets the PC version's Controls Setup
   file defines, so that file (ce/...controls_setup.xml) is written too.
+- Network Setup's UPDATES list with the Vita's rows (port/vita/host/
+  vita_update.c, the app's own updater: docs/vita-updater.md): CHECK FOR
+  UPDATES (update.auto), CHANNEL (update.channel: STABLE, BETA or NIGHTLY), CHECK NOW
+  and INSTALL UPDATE, the last two rows that act (the game's
+  menu_functions.c, HALO_CONSOLE_PORT_UPDATER). The game's own rows there
+  are the desktop's. Network Setup's file (ce/...network_setup.xml) is
+  written for them.
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
   delta.menu_item is on, the Vita's default, as there is no Guide button,
@@ -59,6 +66,8 @@ CONTROLS = f"ce/{CONTROLS_NAME}"
 SETTINGS_PAGES = "chupathingy/settings_pages.xml"
 VIDEO_NAME = f"{port_settings.PE}/video_settings".replace("/", ".") + ".xml"
 VIDEO = f"ce/{VIDEO_NAME}"
+NETWORK_NAME = f"{port_settings.PE}/network_setup".replace("/", ".") + ".xml"
+NETWORK = f"ce/{NETWORK_NAME}"
 MAIN_MENU = "chupathingy/main_menu.xml"
 # the main menu's DELTA row and its picture (each an element's name)
 DELTA_ROW = ("chupathingy/main_menu/menu_delta", "chupathingy/main_menu_delta")
@@ -82,6 +91,20 @@ VITA_ADVANCED_ROWS = [
      "How many shots, flashes and explosions\nlight the level at once.", None),
     ("OBJECT SHADOWS:", "display.object_shadows", port_settings.ON_OFF,
      "The shadows of characters, vehicles and objects.\nOn looks like the Xbox. Off is faster.", None),
+]
+# Network Setup's UPDATES list: the app's own updater (the settings are the
+# game's for a console port with one, HALO_CONSOLE_PORT_UPDATER; the two rows
+# that act run menu_functions.c's "port update check" and "port update
+# install")
+VITA_UPDATE_ROWS = [
+    ("CHECK FOR UPDATES:", "update.auto", port_settings.ON_OFF,
+     "Look for a new version each time Warthog starts.", None),
+    ("CHANNEL:", "update.channel", [("STABLE", "stable"), ("BETA", "beta"), ("NIGHTLY", "nightly")],
+     "Beta and Nightly are newer and may have bugs.", None),
+    port_settings.Action("CHECK NOW:", "check_update", "port update check",
+                         "Look for a new version now.", None),
+    port_settings.Action("INSTALL UPDATE:", "install_update", "port update install",
+                         "Download it. It starts when you next open Warthog.", None),
 ]
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}
@@ -225,11 +248,13 @@ def files() -> dict:
     port_settings._controls_rows = controls_rows_for_vita(port_settings._controls_rows)
     for folder, spec in port_settings.SCREENS.items():
         port_settings.SCREENS[folder] = vita_spec(
-            spec, *((VITA_VIDEO_ROWS, {"advanced": VITA_ADVANCED_ROWS}) if folder == "video_settings" else ([], {})))
+            spec, *((VITA_VIDEO_ROWS, {"advanced": VITA_ADVANCED_ROWS}) if folder == "video_settings" else
+                    ([], {"updates": VITA_UPDATE_ROWS}) if folder == "network_setup" else ([], {})))
     return {
         SETTINGS_PAGES: port_settings.chupathingy_settings_pages(),
         VIDEO: port_settings.settings_files()[VIDEO_NAME],
         CONTROLS: port_settings.settings_files()[CONTROLS_NAME],
+        NETWORK: port_settings.settings_files()[NETWORK_NAME],
         MAIN_MENU: main_menu_for_vita(),
     }
 

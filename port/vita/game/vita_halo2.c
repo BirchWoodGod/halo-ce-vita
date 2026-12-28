@@ -14,9 +14,25 @@ two functions the modes' Vita code took from Halo CE Vita's renderer.
 #include "cseries.h"
 #include "rasterizer/rasterizer.h"
 #include "halo_port_features.h"
+#include "h2_level.h"
+#include "h3_level.h"
 
 #include <stddef.h>
 #include <stdint.h>
+
+/* ---------- this build's versions of a compiled level's makers, for the
+look ahead after an update (host/vita_made_levels.c): Halo 3's BSP, bitmaps,
+light and tags, then Halo 2's make and its folder's format */
+
+void vita_made_level_versions(unsigned long *versions)
+{
+	versions[0] = H3_LEVEL_BSP_VERSION;
+	versions[1] = H3_LEVEL_BITMAPS_VERSION;
+	versions[2] = H3_LEVEL_LIGHT_VERSION;
+	versions[3] = H3_LEVEL_MAKE_VERSION;
+	versions[4] = H2_MAKE_VERSION;
+	versions[5] = H2_VITA_MAPS_FORMAT;
+}
 
 /* ---------- the desktop's launcher: one title a run on the Vita */
 

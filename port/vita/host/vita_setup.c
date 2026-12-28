@@ -13,9 +13,10 @@ the game's renderer starts.
 	                             platform_import_start/poll are on the
 	                             desktop, whose sdl_platform.c the Vita
 	                             replaces
-	console_setup_after_data     once the maps are there: the update check
-	                             (vita_updater_console_check: no Vita
-	                             updater yet, the hook only)
+	console_setup_after_data     once the maps are there: the updater's
+	                             part before the game
+	                             (vita_updater_console_check:
+	                             host/vita_update.c)
 	console_setup_update_question, console_setup_screen_open, _progress,
 	_close, console_setup_notice  the updater's question, its progress and
 	                             a failure, as updater.c asks them
@@ -31,7 +32,8 @@ from sleeping (as Halo CE Vita's Steam download did).
 env.txt's test knobs: HALO_SETUP_ONLY_OWN=1 (no other app's maps folders
 looked at: the first start on a card that has Halo CE Vita's),
 HALO_SETUP_FREE_MB (the free space said), HALO_SETUP_UPDATE_TEST=1 (the
-update screens shown once with a made-up version, nothing fetched),
+update screens shown once with a made-up version, nothing fetched, in
+place of the updater's own part),
 HALO_SETUP_PAD (presses for a test: "x@5000 d@6200", a button - x o t s u d
 l r S - and when, in milliseconds from the first screen) and
 HALO_SETUP_SHOTS=1 (the screens' pictures written to the data folder's
@@ -57,13 +59,14 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 
 #include "setup.h"
 #include "vita_host.h"
+#include "vita_update.h"
 #include "vita_version.h"
 
 #ifndef VITA_DATA_DIRECTORY
 #define VITA_DATA_DIRECTORY "ux0:data/warthog-vita"
 #endif
 
-/* the release's folder (a dev build reads its maps and disc image too) */
+/* the release's data folder (a dev build reads its maps and disc image too) */
 #define RELEASE_DATA_DIRECTORY "ux0:data/warthog-vita"
 
 void console_setup_start(void);
@@ -498,11 +501,10 @@ void console_setup_start(void)
 	vita_host_log("setup: start");
 }
 
-/* the update check (HALO_CONSOLE_SETUP_SCREENS's updater_console_check): no
-Vita updater yet - a later item fills it like warthog-switch's
-host_update.c (GitHub releases' Vita asset, a newer build only). The
-screens it will use are the hooks below; HALO_SETUP_UPDATE_TEST=1 shows
-them once, with nothing fetched */
+/* the updater before the game (HALO_CONSOLE_SETUP_SCREENS's
+updater_console_check): host/vita_update.c asks about an update an earlier
+check found, and downloads it, on the screens the hooks below show.
+HALO_SETUP_UPDATE_TEST=1 shows them once instead, with nothing fetched */
 void vita_updater_console_check(void)
 {
 	const char *test = getenv("HALO_SETUP_UPDATE_TEST");
@@ -511,7 +513,10 @@ void vita_updater_console_check(void)
 
 	if (!test || *test != '1')
 	{
-		vita_host_log("update: no Vita updater in this build");
+		char program[256];
+
+		if (vita_update_before_game(program, sizeof(program)))
+			vita_update_chain(program);
 		return;
 	}
 	vita_host_log("update: the update screens shown as a test (nothing fetched)");
@@ -527,8 +532,8 @@ void vita_updater_console_check(void)
 			sceKernelDelayThread(50 * 1000);
 		}
 		console_setup_screen_close(screen);
-		console_setup_notice("The update failed, and the game goes on as it was:",
-			"There is no Vita updater in this build yet (a test of the screens).");
+		console_setup_notice("The update was not installed. Warthog is as it was before:",
+			"Nothing was downloaded (a test of the screens).");
 	}
 }
 

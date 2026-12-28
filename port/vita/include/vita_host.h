@@ -25,6 +25,8 @@ void vita_host_file_read_note(void);
 
 /* one line to halo.log in the data folder and the debug output */
 void vita_host_log(const char *line);
+/* the log's lines so far written to its file */
+void vita_host_log_flush(void);
 
 /* logs the free user, CDRAM and physically contiguous memory */
 void vita_host_log_memory(const char *when);
