@@ -481,6 +481,12 @@ static void donate_take(
 }
 
 /* (each frame, while idle) a little more of the maps' files hashed */
+/* (the host's own fopen: donate_map_path's paths are the host's already,
+and the port's fopen would translate them again as Xbox paths) */
+#ifdef fopen
+#undef fopen
+#endif
+
 static void donate_hash_step(
 	void)
 {
