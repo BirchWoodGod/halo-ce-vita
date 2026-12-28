@@ -61,8 +61,6 @@ jobs:
           # too few for a job to get one)
           - system: macos-intel
             runs-on: macos-15-intel
-          - system: macos-26
-            runs-on: macos-26
     name: maker (${{ matrix.system }})
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 20
