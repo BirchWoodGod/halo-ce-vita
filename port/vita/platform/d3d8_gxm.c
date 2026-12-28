@@ -11106,12 +11106,35 @@ int halo_d3d_backdrop_reuse_supported(void)
 /* (the frame the interface began in: once a frame) */
 static unsigned long interface_frame = (unsigned long)-1;
 
+/* (the titles whose interface is split from the picture: Halo 2 and Halo 3 games and their menus. A Halo 1 game's
+frame stays whole, as it has been drawn since the game's 0.9 - HALO_SHARP_UI_CE=1 splits it too) */
+static int interface_split_title(void)
+{
+	static int halo1 = -1;
+
+	if (halo1 < 0)
+	{
+		const char *setting = getenv("HALO_SHARP_UI_CE");
+
+		halo1 = setting && atoi(setting) != 0;
+	}
+#ifdef HALO_HALO2
+	{
+		unsigned char halo2_mode_active(void);
+
+		if (halo2_mode_active())
+			return 1;
+	}
+#endif
+	return halo1;
+}
+
 void halo_d3d_interface_begin(void)
 {
 	a2_sync();
 	struct render_record *command;
 
-	if (!device.gpu_ready || interface_frame == device.frame || !sharp_interface_enabled())
+	if (!device.gpu_ready || interface_frame == device.frame || !sharp_interface_enabled() || !interface_split_title())
 		return;
 	/* (only while the game draws into the back buffer: the record names it) */
 	if (!device.render_target || device.render_target->Data != device.back_buffer.Data)
