@@ -321,6 +321,14 @@ static struct
 
 /* ---------- private code */
 
+/* (network_server_manager.c) whether this is a test's server, whose games
+start with nobody in them (HALO_DEDICATED_TEST_EMPTY_GAMES) */
+boolean dedicated_test_empty_games(
+	void)
+{
+	return dedicated.test_empty_games;
+}
+
 /* the game's bots (mpbots.dedicated: mpbots_lobby.c), and its people: its
 players without them */
 static long game_bots(
