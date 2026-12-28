@@ -9,14 +9,22 @@ kinds, its soft ceiling walls. Each one is registered (H2_MAKE_STATE) and
 kept with the level. A static that is not registered keeps the last made
 level's values when a kept one is put back.
 
-This runs a server twice on this machine, levels A, B, A each time: once
-keeping levels (the second A is the kept one) and once making every level
-(HALO_LEVEL_KEEP=0). After each level load the server writes its own data
-and bss (HALO_LEVEL_KEEP_AUDIT). For each symbol (nm) it compares the second
-A with the first A in the same run. A symbol that changed in the keeping run
-and not in the making run is the make's state, left stale by the kept level:
-the check fails and names it. What changes in both runs (timers, the
-network, the bots' game) cancels out.
+This runs a server three times on this machine, levels A, B, A each time:
+once keeping levels (the second A is the kept one) and twice making every
+level (HALO_LEVEL_KEEP=0). The server writes its own data and bss
+(HALO_LEVEL_KEEP_AUDIT) before and after each make and after each level
+load. The statics the second A's make wrote (the making run, before and
+after its make) are the make's. For each of them (nm) the check compares
+the keeping run with a making one after the second A's load: one whose
+bytes differ is the make's state, left stale by the kept level, and the
+check fails and names it - unless it differs between the two making runs
+as well (a heap address, a clock, the network's or the bots' threads while
+the make ran). A static the game alone writes is not compared: the bots'
+games differ from run to run.
+
+A make that keeps a pointer to the heap in a static leaves another address
+in each run: such a static is not plain data and is not kept; it is listed
+apart (pointers) and allowed only in VOLATILE below, with why.
 
     python3 tools/level_keep_audit.py --server build/server-x64/chupathingyce-server \\
         --halo-maps ~/halo-maps/maps --maps ~/halo-maps/maps_halo3_mcc --set h3mcc --a guardian --b riverworld
@@ -98,13 +106,20 @@ def run_server(args, work, name, keep):
         while time.time() - started < args.seconds:
             if server.poll() is not None:
                 raise SystemExit(f"{name}: the server stopped (see {root / 'stdout.log'})")
-            dumps = [p for p in audit.glob("*.bin") if not p.name.endswith(("-ui.bin", "-mainmenu.bin"))]
+            dumps = [p for p in audit.iterdir() if not p.name.startswith(".") and
+                     not p.name.split(".bin")[0].endswith(("-ui", "-mainmenu")) and
+                     "-pre-" not in p.name and "-post-" not in p.name]
             if len(dumps) >= wanted:
                 time.sleep(2)
                 break
-            # (the menus' dumps are not compared: let go, the disk is spared)
-            for p in audit.glob("*-ui.bin"):
-                p.unlink()
+            # (the menus' dumps are not compared: let go; the rest packed, 134 MB to a few)
+            for p in sorted(audit.glob("*.bin"))[:-1]:
+                if p.name.endswith(("-ui.bin", "-mainmenu.bin")):
+                    p.unlink()
+                else:
+                    with open(p, "rb") as raw, gzip.open(str(p) + ".gz", "wb", compresslevel=1) as packed:
+                        shutil.copyfileobj(raw, packed)
+                    p.unlink()
             time.sleep(1)
         else:
             raise SystemExit(f"{name}: {wanted} level loads did not come in {args.seconds} s")
@@ -167,7 +182,7 @@ def changed(first, second, table):
 
 
 def dumps(audit, name):
-    found = sorted(p for p in audit.iterdir() if p.name.split("-", 1)[1].rsplit(".bin", 1)[0] == name)
+    found = sorted(p for p in audit.iterdir() if p.name.split("-", 1)[1].split(".bin", 1)[0] == name)
     if len(found) < 2:
         raise SystemExit(f"{audit}: two loads of {name} were not written ({[p.name for p in found]})")
     return found[0], found[1]
@@ -197,22 +212,30 @@ def main():
     made_audit, made_log = run_server(args, work, "making", False)
     if "level keep: off" not in made_log:
         raise SystemExit(f"the making run kept its levels (see {work / 'making' / 'logs'})")
+    again_audit, _ = run_server(args, work, "making-again", False)
 
     table = symbols(args.server)
-    first, second = dumps(kept_audit, args.a)
-    kept = changed(load(first), load(second), table)
-    first, second = dumps(made_audit, args.a)
-    made = changed(load(first), load(second), table)
-    stale = sorted(s for s in kept - made if not s.startswith(VOLATILE))
-    print(f"{args.set} {args.a} after {args.b}: {len(kept)} symbols changed keeping, {len(made)} making")
+    made_files = sorted(made_audit.iterdir())
+    pre = [p for p in made_files if p.name.split("-", 1)[1].startswith(f"pre-{args.a}.")]
+    post = [p for p in made_files if p.name.split("-", 1)[1].startswith(f"post-{args.a}.")]
+    if len(pre) < 2 or len(post) < 2:
+        raise SystemExit(f"{made_audit}: the second {args.a}'s make was not written before and after")
+    made_by_make = changed(load(pre[1]), load(post[1]), table)
+    kept_load = dumps(kept_audit, args.a)[1]
+    made_load = dumps(made_audit, args.a)[1]
+    different = changed(load(kept_load), load(made_load), table)
+    noise = changed(load(dumps(again_audit, args.a)[1]), load(made_load), table)
+    stale = sorted(s for s in (made_by_make & different) - noise if not s.startswith(VOLATILE))
+    print(f"{args.set} {args.a} after {args.b}: its make wrote {len(made_by_make)} statics; "
+          f"{len(made_by_make & noise)} of them differ from run to run; {len(stale)} differ after a kept load alone")
     if stale:
-        print("changed only where the level was kept - the make's state, not registered (H2_MAKE_STATE):")
+        print("the make's state a kept level did not bring back (register it: H2_MAKE_STATE, h2_make_state.h):")
         for name in stale:
             print("   ", name)
         return 1
-    print("a kept level leaves the program as a made one does")
-    shutil.rmtree(work / "keeping" / "audit", ignore_errors=True)
-    shutil.rmtree(work / "making" / "audit", ignore_errors=True)
+    print("a kept level leaves the make's statics as a made one does")
+    for name in ("keeping", "making", "making-again"):
+        shutil.rmtree(work / name / "audit", ignore_errors=True)
     return 0
 
 

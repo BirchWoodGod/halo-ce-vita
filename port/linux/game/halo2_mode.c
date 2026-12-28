@@ -654,9 +654,22 @@ boolean halo2_mode_direct_make(
 	}
 	/* (a dedicated server: the level it made before and kept, if it is
 	still what a make would make - h2_level_keep.h; else made, and kept) */
+	{
+		char before[80];
+
+		/* (a test's: the program's memory before and after, tools/level_keep_audit.py) */
+		snprintf(before, sizeof(before), "pre-%s", name);
+		h2_level_keep_audit(before);
+	}
 	kept = h2_level_keep_take(halo3_mode_active() ? 3 : 2, name, tags, room, header);
 	made = kept || (halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
 		h2_level_direct_make(name, tags, room, header, why, why_size));
+	{
+		char after[80];
+
+		snprintf(after, sizeof(after), "post-%s", name);
+		h2_level_keep_audit(after);
+	}
 	{
 		unsigned long written = halo3_mode_active() ? h3_level_direct_written_take() : 0;
 
