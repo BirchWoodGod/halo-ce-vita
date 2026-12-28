@@ -50,7 +50,7 @@ static float font_wide(void);
 #include "../../src/ui_font.h"
 #endif
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL) || (defined(HALO_VITA) && defined(HALO_VITA_NO_H3_HUD))
 
 boolean h3_font_ready(void) { return FALSE; }
 void h3_font_discard(void) {}
@@ -112,7 +112,15 @@ struct h3f_font
 	long atlas_width, atlas_height;
 	/* (font pixels a texel of the atlas: 1, but our own font's, drawn finer) */
 	float unit;
+	/* (H3F_LATE_ATLASES: its characters not unpacked yet) */
+	boolean late;
 };
+
+/* a console with little memory (the Vita): a font's atlas is made when the font is first asked for, from the file read
+again, not all seven at the load (5.6 MB of texels; a level's HUD draws with two or three of them) */
+#if defined(HALO_VITA)
+#define H3F_LATE_ATLASES 1
+#endif
 
 static struct
 {
@@ -380,11 +388,69 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 	free(bgra);
 }
 
-static void h3f_load(void)
+/* the package's bytes (the caller frees them); NULL: no file, or not one that can be read whole */
+static unsigned char *h3f_file_read(long *size, boolean log)
 {
 	char path[512];
 	FILE *stream;
 	unsigned char *file = NULL;
+
+	*size = 0;
+	snprintf(path, sizeof(path), "%sfonts\\font_package.bin", H3_MAPS_FOLDER);
+	if (!(stream = fopen(path, "rb")))
+	{
+		if (log)
+			platform_log("h3 font: %s: not found (this engine's font)", path);
+		return NULL;
+	}
+	if (fseek(stream, 0, SEEK_END) == 0 && (*size = ftell(stream)) > 0x1000 && *size < (16L << 20) && fseek(stream, 0, SEEK_SET) == 0 &&
+		(file = malloc((size_t)*size)) != NULL && fread(file, 1, (size_t)*size, stream) != (size_t)*size)
+	{
+		free(file);
+		file = NULL;
+	}
+	fclose(stream);
+	if (!file && log)
+		platform_log("h3 font: %s: not a Halo 3 font package", path);
+	return file;
+}
+
+/* the block table's place and count in the package (0 blocks: none that can be read) */
+static long h3f_file_blocks(unsigned char const *file, long size, unsigned long *table)
+{
+	long blocks = (long)le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 12);
+
+	*table = le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 8);
+	if (*table + 8UL * (unsigned long)blocks > (unsigned long)size || blocks < 1 || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
+		blocks = 0;
+	return blocks;
+}
+
+#ifdef H3F_LATE_ATLASES
+/* (font_of) a font's atlas made now, at its first use */
+static void h3f_font_build_late(long index)
+{
+	struct h3f_font *font = &h3f.fonts[index];
+	long size;
+	unsigned char *file = h3f_file_read(&size, FALSE);
+
+	font->late = FALSE;
+	if (file && le32(file) == 0xC0000003UL && (long)le32(file + 4) == h3f.font_count)
+	{
+		unsigned long table;
+		long blocks = h3f_file_blocks(file, size, &table);
+
+		font_build(file, (unsigned long)size, index, font, table, blocks);
+		platform_log("h3 font: %s: %ld characters, atlas %ldx%ld%s", font->name, font->glyph_count, font->atlas_width, font->atlas_height,
+			font->atlas ? "" : " (not made)");
+	}
+	free(file);
+}
+#endif
+
+static void h3f_load(void)
+{
+	unsigned char *file;
 	long size = 0, k;
 	unsigned long table;
 	long blocks;
@@ -393,32 +459,18 @@ static void h3f_load(void)
 	h3f.tried = TRUE;
 	if (setting && !atoi(setting))
 		return;
-	snprintf(path, sizeof(path), "%sfonts\\font_package.bin", H3_MAPS_FOLDER);
-	if (!(stream = fopen(path, "rb")))
-	{
-		platform_log("h3 font: %s: not found (this engine's font)", path);
+	if (!(file = h3f_file_read(&size, TRUE)))
 		return;
-	}
-	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) > 0x1000 && size < (16L << 20) && fseek(stream, 0, SEEK_SET) == 0 &&
-		(file = malloc((size_t)size)) != NULL && fread(file, 1, (size_t)size, stream) != (size_t)size)
+	if (le32(file) != 0xC0000003UL || (h3f.font_count = (long)le32(file + 4)) < 1 || h3f.font_count > H3F_MAXIMUM_FONTS)
 	{
-		free(file);
-		file = NULL;
-	}
-	fclose(stream);
-	if (!file || le32(file) != 0xC0000003UL || (h3f.font_count = (long)le32(file + 4)) < 1 || h3f.font_count > H3F_MAXIMUM_FONTS)
-	{
-		platform_log("h3 font: %s: not a Halo 3 font package", path);
+		platform_log("h3 font: %sfonts\\font_package.bin: not a Halo 3 font package", H3_MAPS_FOLDER);
 		free(file);
 		h3f.font_count = 0;
 		return;
 	}
 	for (k = 0; k < H3F_MAXIMUM_FONTS; k++)
 		h3f.map[k] = (long)le32(file + 8 + 12 * H3F_MAXIMUM_FONTS + 4 * k);
-	table = le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 8);
-	blocks = (long)le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 12);
-	if (table + 8UL * (unsigned long)blocks > (unsigned long)size || blocks < 1 || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
-		blocks = 0;
+	blocks = h3f_file_blocks(file, size, &table);
 	for (k = 0; k < h3f.font_count; k++)
 	{
 		struct h3f_font *font = &h3f.fonts[k];
@@ -442,9 +494,15 @@ static void h3f_load(void)
 		else
 			font->kerning_count = 0;
 		font->unit = 1.0f;
+#ifdef H3F_LATE_ATLASES
+		font->late = blocks > 0;
+		platform_log("h3 font: %s: ascend %d descend %d, %d kerning pairs, its atlas when first drawn", font->name, font->ascend,
+			font->descend, font->kerning_count);
+#else
 		font_build(file, (unsigned long)size, k, font, table, blocks);
 		platform_log("h3 font: %s: ascend %d descend %d, %ld characters, %d kerning pairs, atlas %ldx%ld", font->name, font->ascend,
 			font->descend, font->glyph_count, font->kerning_count, font->atlas_width, font->atlas_height);
+#endif
 	}
 	free(file);
 	h3f.ready = TRUE;
@@ -576,6 +634,10 @@ static struct h3f_font const *font_of(short font_id)
 	if (!h3f.ready || font_id < 0 || font_id >= H3F_MAXIMUM_FONTS)
 		return NULL;
 	index = h3f.map[font_id];
+#ifdef H3F_LATE_ATLASES
+	if (index >= 0 && index < h3f.font_count && h3f.fonts[index].late)
+		h3f_font_build_late(index);
+#endif
 	if (index < 0 || index >= h3f.font_count || !h3f.fonts[index].atlas)
 		return NULL;
 	return &h3f.fonts[index];
