@@ -584,6 +584,8 @@ static void props_jolt_sleep(struct props_prop *prop);
 static void props_jolt_middle(struct props_prop const *prop, real_point3d *middle, real_vector3d *velocity);
 static void props_jolt_push(struct props_prop *prop, real_point3d const *point, real_vector3d const *dv);
 static void props_jolt_build(void);
+static void props_jolt_add_made(struct props_prop *prop);
+static void props_jolt_remove_freed(struct props_prop *prop);
 static void props_jolt_release(void);
 static void props_jolt_tick(void);
 static void props_jolt_stats_log(char const *why);
@@ -2637,6 +2639,12 @@ static struct props_prop *props_add(
 	if (slot == PROPS_MAXIMUM || slot >= 255)
 		return NULL;
 	prop = &props.props[slot];
+#ifdef HALO_JOLT
+	/* (a freed slot's body still in the world - a client's, whose world is
+	never stepped, keeps it: out first) */
+	if (slot < props.count)
+		props_jolt_remove_freed(prop);
+#endif
 	memset(prop, 0, sizeof(*prop));
 	prop->object_index = object_index;
 	prop->definition_index = object->definition_index;
@@ -2667,6 +2675,9 @@ static struct props_prop *props_add(
 	}
 	if (slot == props.count)
 		props.count++;
+#ifdef HALO_JOLT
+	props_jolt_add_made(prop);
+#endif
 	return prop;
 }
 
@@ -5205,12 +5216,98 @@ static int props_jolt_add_tag_body(struct props_prop const *prop, struct props_k
 	return body;
 }
 
+/* a prop's body, asleep where it stands, in the built world: Halo 2's
+shapes (props_jolt_add_tag_body), else its round shape or its collision
+model's hull (the level's props as the world is built; one a script makes
+later - Elongation's crates, made on its belts all game - as it is added,
+props_add: without one it never wakes) */
+static void props_jolt_add_prop(
+	struct props_prop *prop)
+{
+	static float points[3 * PROPS_JOLT_HULL_POINTS];
+	struct props_kind const *kind = &props.kinds[prop->kind];
+	struct h2_physics_jolt_body_desc desc;
+	struct object_datum *prop_object = object_try_and_get(prop->object_index);
+
+	real scale;
+
+	prop->jolt_body = NONE;
+	if (!prop_object)
+		return;
+	/* (a scenery object's scale reads 0 before its first update: 1) */
+	scale = prop_object->object.scale > 0.f ? prop_object->object.scale : 1.f;
+	memset(&desc, 0, sizeof(desc));
+	desc.motion = H2_PHYSICS_JOLT_DYNAMIC;
+	desc.cylinder_axis = -1;
+	desc.convex_radius = 0.02f;
+	/* (Halo 2's own shapes, mass, centre of mass and inertia) */
+	if (kind->shape_count > 0 && kind->mass > 0.f)
+	{
+		prop->jolt_body = props_jolt_add_tag_body(prop, kind, prop_object, scale);
+		prop->jolt_position = prop_object->object.position;
+		prop->jolt_forward = prop_object->object.forward;
+		prop->jolt_up = prop_object->object.up;
+		if (prop->jolt_body != NONE)
+			return;
+	}
+	if (prop->round_axis >= 0 && !HALO_ENV_ONCE("HALO_JOLT_HULLS_ONLY"))
+	{
+		desc.cylinder_axis = prop->round_axis;
+		desc.radius = prop->round_radius * scale * PROPS_JOLT_METRES;
+		desc.half_height = MAX(0.02f, prop->round_half * scale * PROPS_JOLT_METRES);
+		props_jolt_metres(&prop->local_middle, desc.centre);
+	}
+	else
+	{
+		desc.points = points;
+		desc.point_count = props_jolt_model_points(prop->object_index, points, PROPS_JOLT_HULL_POINTS);
+		if (desc.point_count < 4)
+		{
+			/* (no collision model: its box) */
+			short corner;
+
+			for (corner = 0; corner < 8; corner++)
+			{
+				points[3 * corner + 0] = (corner & 1 ? prop->high[0] : prop->low[0]) * PROPS_JOLT_METRES;
+				points[3 * corner + 1] = (corner & 2 ? prop->high[1] : prop->low[1]) * PROPS_JOLT_METRES;
+				points[3 * corner + 2] = (corner & 4 ? prop->high[2] : prop->low[2]) * PROPS_JOLT_METRES;
+			}
+			desc.point_count = 8;
+		}
+		if (props_log_level() >= 2)
+		{
+			float extent = 0.f;
+			int k;
+
+			for (k = 0; k < 3 * desc.point_count; k++)
+				extent = MAX(extent, fabsf(points[k]));
+			platform_log("h2 physics: jolt: %s hull: %d points, reach %.2f m", kind->name, desc.point_count,
+				(double)extent);
+		}
+	}
+	props_jolt_metres(&prop_object->object.position, desc.position);
+	ragdolls_props_jolt_quaternion(&prop_object->object.forward, &prop_object->object.up, desc.rotation);
+	desc.mass = MAX(1.f, kind->mass);
+	props_jolt_material(kind, &desc.friction, &desc.restitution);
+	desc.linear_damping = MAX(0.02f, kind->linear_damping);
+	desc.angular_damping = MAX(0.05f, kind->angular_damping);
+	prop->jolt_body = h2_physics_jolt_add_body(&desc);
+	prop->jolt_position = prop_object->object.position;
+	prop->jolt_forward = prop_object->object.forward;
+	prop->jolt_up = prop_object->object.up;
+	if (prop->jolt_body == NONE || props_log_level() >= 2)
+		platform_log("h2 physics: jolt: %s %08lx: body %d, %s (axis %d radius %.3f half %.3f scale %.2f; %d points), "
+			"mass %.1f, friction %.2f, restitution %.2f", kind->name, (unsigned long)prop->object_index, prop->jolt_body,
+			desc.point_count ? "hull" : "cylinder", (int)prop->round_axis, (double)prop->round_radius,
+			(double)prop->round_half, (double)prop_object->object.scale, desc.point_count, (double)desc.mass,
+			(double)desc.friction, (double)desc.restitution);
+}
+
 static void props_jolt_build(
 	void)
 {
 	unsigned long long started = vita_host_time_us();
 	struct h2_physics_jolt_stats stats;
-	static float points[3 * PROPS_JOLT_HULL_POINTS];
 	short index;
 
 	props_jolt_world_build();
@@ -5218,91 +5315,32 @@ static void props_jolt_build(
 		return;
 	/* (the props, asleep where they stand) */
 	for (index = 0; index < props.count; index++)
-	{
-		struct props_prop *prop = &props.props[index];
-		struct props_kind const *kind = &props.kinds[prop->kind];
-		struct h2_physics_jolt_body_desc desc;
-		struct object_datum *prop_object = object_try_and_get(prop->object_index);
-
-		real scale;
-
-		prop->jolt_body = NONE;
-		if (!prop_object)
-			continue;
-		/* (a scenery object's scale reads 0 before its first update: 1) */
-		scale = prop_object->object.scale > 0.f ? prop_object->object.scale : 1.f;
-		memset(&desc, 0, sizeof(desc));
-		desc.motion = H2_PHYSICS_JOLT_DYNAMIC;
-		desc.cylinder_axis = -1;
-		desc.convex_radius = 0.02f;
-		/* (Halo 2's own shapes, mass, centre of mass and inertia) */
-		if (kind->shape_count > 0 && kind->mass > 0.f)
-		{
-			prop->jolt_body = props_jolt_add_tag_body(prop, kind, prop_object, scale);
-			prop->jolt_position = prop_object->object.position;
-			prop->jolt_forward = prop_object->object.forward;
-			prop->jolt_up = prop_object->object.up;
-			if (prop->jolt_body != NONE)
-				continue;
-		}
-		if (prop->round_axis >= 0 && !HALO_ENV_ONCE("HALO_JOLT_HULLS_ONLY"))
-		{
-			desc.cylinder_axis = prop->round_axis;
-			desc.radius = prop->round_radius * scale * PROPS_JOLT_METRES;
-			desc.half_height = MAX(0.02f, prop->round_half * scale * PROPS_JOLT_METRES);
-			props_jolt_metres(&prop->local_middle, desc.centre);
-		}
-		else
-		{
-			desc.points = points;
-			desc.point_count = props_jolt_model_points(prop->object_index, points, PROPS_JOLT_HULL_POINTS);
-			if (desc.point_count < 4)
-			{
-				/* (no collision model: its box) */
-				short corner;
-
-				for (corner = 0; corner < 8; corner++)
-				{
-					points[3 * corner + 0] = (corner & 1 ? prop->high[0] : prop->low[0]) * PROPS_JOLT_METRES;
-					points[3 * corner + 1] = (corner & 2 ? prop->high[1] : prop->low[1]) * PROPS_JOLT_METRES;
-					points[3 * corner + 2] = (corner & 4 ? prop->high[2] : prop->low[2]) * PROPS_JOLT_METRES;
-				}
-				desc.point_count = 8;
-			}
-			if (props_log_level() >= 2)
-			{
-				float extent = 0.f;
-				int k;
-
-				for (k = 0; k < 3 * desc.point_count; k++)
-					extent = MAX(extent, fabsf(points[k]));
-				platform_log("h2 physics: jolt: %s hull: %d points, reach %.2f m", kind->name, desc.point_count,
-					(double)extent);
-			}
-		}
-		props_jolt_metres(&prop_object->object.position, desc.position);
-		ragdolls_props_jolt_quaternion(&prop_object->object.forward, &prop_object->object.up, desc.rotation);
-		desc.mass = MAX(1.f, kind->mass);
-		props_jolt_material(kind, &desc.friction, &desc.restitution);
-		desc.linear_damping = MAX(0.02f, kind->linear_damping);
-		desc.angular_damping = MAX(0.05f, kind->angular_damping);
-		prop->jolt_body = h2_physics_jolt_add_body(&desc);
-		prop->jolt_position = prop_object->object.position;
-		prop->jolt_forward = prop_object->object.forward;
-		prop->jolt_up = prop_object->object.up;
-		if (prop->jolt_body == NONE || props_log_level() >= 2)
-			platform_log("h2 physics: jolt: %s %08lx: body %d, %s (axis %d radius %.3f half %.3f scale %.2f; %d points), "
-				"mass %.1f, friction %.2f, restitution %.2f", kind->name, (unsigned long)prop->object_index, prop->jolt_body,
-				desc.point_count ? "hull" : "cylinder", (int)prop->round_axis, (double)prop->round_radius,
-				(double)prop->round_half, (double)prop_object->object.scale, desc.point_count, (double)desc.mass,
-				(double)desc.friction, (double)desc.restitution);
-	}
+		props_jolt_add_prop(&props.props[index]);
 	h2_physics_jolt_optimize();
 	props_jolt.build_us = vita_host_time_us() - started;
 	h2_physics_jolt_get_stats(&stats);
 	platform_log("h2 physics: jolt: level %ld triangles (structure and %ld scenery), %d bodies, built in %.1f ms, "
 		"heap %.2f MB now, %.2f MB peak", props_jolt.level_triangles, props_jolt.level_scenery, stats.bodies,
 		(double)props_jolt.build_us / 1000.0, (double)stats.bytes_now / 1048576.0, (double)stats.bytes_peak / 1048576.0);
+}
+
+/* (props_add) a prop added once this map's world was built - one a script
+made: its body now */
+static void props_jolt_add_made(
+	struct props_prop *prop)
+{
+	if (props_jolt_on() && props_jolt.built && props_jolt.map_generation == halo_map_generation)
+		props_jolt_add_prop(prop);
+}
+
+/* (props_add) a freed slot's body out of the world, before the slot is
+used again */
+static void props_jolt_remove_freed(
+	struct props_prop *prop)
+{
+	if (props_jolt.built && prop->state == _prop_free && prop->jolt_body != NONE)
+		h2_physics_jolt_remove_body(prop->jolt_body);
+	prop->jolt_body = NONE;
 }
 
 static boolean props_jolt_wake(
