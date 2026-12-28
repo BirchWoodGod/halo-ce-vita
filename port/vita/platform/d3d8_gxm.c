@@ -11063,7 +11063,7 @@ HALO_SHARP_UI (the settings panel's Video row Sharp interface; on unless
 "0"): the frame's interface - the HUD, the menus, the text, the screen
 flashes, the letterbox - is drawn at the display's resolution, 960x544,
 whatever the render scale. The game marks where a window's 3D picture ends
-(rasterizer_xbox.c rasterizer_interface_begin); a record here tells the
+(render.c render_interface_begin); a record here tells the
 worker, which scales the 3D picture up to the display's size there
 instead of at the present, into the interface layer (a 960x544 target of
 its own, copied to the display at the present), and draws the back
