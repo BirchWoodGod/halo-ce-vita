@@ -36,6 +36,9 @@ enum
 	_h3_match_ready,
 	_h3_match_searching,
 	_h3_match_found,
+	/* the site answered, but none of its playlists is for this copy's files (the Xbox 360's before theirs are on,
+	ODST's): the server list instead */
+	_h3_match_no_playlists,
 	NUMBER_OF_H3_MATCH_STATES
 };
 
@@ -92,6 +95,10 @@ the Guide on that setting, a party member's or a site not answering the
 Guide's PARTY, a guest's the Guide's FRIENDS to sign in; nonzero if it
 opened */
 int h3_match_help(void);
+/* no playlist for this copy's set of files (_h3_match_no_playlists):
+nonzero, and the front end opens its server list instead (the 360's XBOX
+LIVE GAMES, the basic front end's ONLINE GAMES) */
+int h3_match_server_list(void);
 /* the party the lobby lists (its members' names, the leader's place in
 leader, -1 for none): how many, 0 when not in one */
 int h3_match_party(char names[][32], int most, int *leader);

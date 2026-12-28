@@ -5327,7 +5327,7 @@ boolean shadowrun_abilities_set_race(
 
 /* ---------- the prototype's unused content, from the menus
 
-The Guide's SHADOWRUN page's EXTRAS (port/linux/game/guide.c): each row a
+The Guide's SHADOWRUN page's EXTRAS (port/common/ui/game/guide.c): each row a
 pick (left and right) and a press (A) that does what its console command
 does, in a game on this machine (not a network game: a host would hand
 itself things the others can't): the 2005 campaign's loadouts

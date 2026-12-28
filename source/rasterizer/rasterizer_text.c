@@ -100,7 +100,14 @@ int text_hires_font_measures(long font, float *scale, float *width, int *large);
 
 enum
 {
+#if defined(HALO_64BIT) && !defined(HALO_CONSOLE_NO_HIRES)
+	/* The Japanese pause menu cycles through more padded glyphs than fit
+	in 128x128. Each miss rewrites the bitmap. One more 128x128 area
+	(32 KiB) keeps those glyphs across frames. */
+	HARDWARE_CHARACTER_CACHE_BITMAP_WIDTH = 256,
+#else
 	HARDWARE_CHARACTER_CACHE_BITMAP_WIDTH = 128,
+#endif
 	HARDWARE_CHARACTER_CACHE_BITMAP_HEIGHT = 128,
 	MAXIMUM_HARDWARE_CHARACTERS = 256,
 	/* port: the high-res text atlas's placeholder (its texels are the units

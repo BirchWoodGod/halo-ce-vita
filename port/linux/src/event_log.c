@@ -1032,6 +1032,7 @@ void event_log_begin(struct event_log_game const *game, unsigned char const rand
 	event_log.game.build[sizeof(event_log.game.build) - 1] = 0;
 	event_log.game.platform[sizeof(event_log.game.platform) - 1] = 0;
 	event_log.game.playlist[sizeof(event_log.game.playlist) - 1] = 0;
+	event_log.game.title[sizeof(event_log.game.title) - 1] = 0;
 	for (index = 0; index < 16; index++)
 	{
 		event_log.id[2 * index] = digits[random_id[index] >> 4];
@@ -1333,6 +1334,10 @@ char *event_log_finish(struct event_log_end const *end, char const *invite, int 
 		text_append(&text, ", \"map_info\": %s", event_log.map_info);
 	text_append(&text, ", \"engine\": %d, \"gametype\": ", event_log.game.engine);
 	text_string(&text, event_log.game.gametype);
+	/* (Project Ark's games say their title, as their listing and report do;
+	Halo 1's say none, as before) */
+	if (event_log.game.title[0])
+		text_append(&text, ", \"title\": \"%s\"", event_log.game.title);
 	text_append(&text, ", \"teams\": %d, \"score_limit\": %d, \"started\": %u, \"ended\": %u, \"end_reason\": \"%s\"",
 		event_log.game.teams ? 1 : 0, event_log.game.score_limit < 0 ? 0 : event_log.game.score_limit,
 		event_log.game.start_time, ended,

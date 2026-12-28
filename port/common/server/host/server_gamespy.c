@@ -24,7 +24,6 @@ server's own.
 */
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -35,6 +34,9 @@ server's own.
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_config.h"
 #include "titles.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -236,6 +236,10 @@ objects one stands on or against */
 #define PROPS_CONTACT_FLAGS \
 	(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | \
 	FLAG(_collision_test_objects_scenery_bit))
+/* (and a swing's: the swinging props are this engine's machines) */
+#define PROPS_SWING_CONTACT_FLAGS \
+	(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | \
+	FLAG(_collision_test_objects_machines_bit))
 /* moved less than this in a tick (1.5 mm): still */
 #define PROPS_STILL 0.0005f
 /* (a slow body's rest, as Halo 2's bodies come to it: a body
@@ -909,6 +913,35 @@ read, nothing solid) */
 #define H2_PHMO_MOPP_SIZE 0x28
 /* (the scenario's crates: placements 0x328, palette 0x330, 0x28 each) */
 #define H2_SCENARIO_CRATE_PALETTE 0x330
+#define H2_SCENARIO_CRATES 0x328
+#define H2_SCENARIO_CRATE_SIZE 0x4C
+/* (a physics model's phantom types at 0x28, 0x68 each: the alignment
+marker's name at 0x0C, the alignment's acceleration at 0x58 and its most
+at 0x5C - radians a second squared and a second) */
+#define H2_PHMO_PHANTOM_TYPES 0x28
+#define H2_PHMO_PHANTOM_TYPE_SIZE 0x68
+
+/* Halo 2's door springs: an unseen crate beside a door's hinge whose
+physics model is one phantom that turns what is in it back into line with
+its alignment marker (Turf's hinge_door_spring: its phantom type's
+alignment acceleration 0.785 radians a second squared, 45 degrees, to at
+most 1.309 a second, 75 degrees; "ignores players" - the door alone). Here a
+swing's joint with such a crate placed within PROPS_SPRING_REACH of its
+pivot is turned back to its angle at rest (the door shut) that way
+(props_swing_spring) */
+#define PROPS_MAXIMUM_SPRINGS 16
+#define PROPS_SPRING_REACH 1.0f
+static struct
+{
+	short count;
+	struct
+	{
+		real_point3d position;
+		real acceleration;      /* radians a tick, each tick */
+		real speed;             /* radians a tick */
+	} springs[PROPS_MAXIMUM_SPRINGS];
+} props_springs;
+
 
 static real props_read_real(struct h2_cache const *cache, unsigned long address)
 {
@@ -2058,6 +2091,62 @@ static void props_conveyors_read(
 		platform_log("h2 physics: %d conveyor materials", (int)props_conveyors.count);
 }
 
+/* the level's door springs: each crate placement whose physics model's
+phantom type turns what is in it into line with a marker (its alignment
+acceleration and most) */
+static void props_springs_read(
+	struct h2_cache *cache,
+	unsigned long scenario)
+{
+	unsigned long palette, placements;
+	long palette_count = 0, placement_count = 0, i;
+
+	props_springs.count = 0;
+	if (!h2_cache_block(cache, scenario + H2_SCENARIO_CRATE_PALETTE, 0x28, &palette_count, &palette) ||
+		!h2_cache_block(cache, scenario + H2_SCENARIO_CRATES, H2_SCENARIO_CRATE_SIZE, &placement_count, &placements))
+	{
+		return;
+	}
+	for (i = 0; i < placement_count && props_springs.count < PROPS_MAXIMUM_SPRINGS; i++)
+	{
+		unsigned long placement = placements + H2_SCENARIO_CRATE_SIZE * (unsigned long)i, types;
+		short entry = props_read_short(cache, placement);
+		struct h2_cache_tag t, model, physics;
+		long type_count = 0, k;
+		real v[3];
+
+		if (entry < 0 || entry >= palette_count ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, palette + 0x28 * (unsigned long)entry), &t) ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, t.address + H2_OBJECT_MODEL), &model) ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, model.address + H2_MODEL_PHYSICS_MODEL), &physics) ||
+			!h2_cache_block(cache, physics.address + H2_PHMO_PHANTOM_TYPES, H2_PHMO_PHANTOM_TYPE_SIZE, &type_count, &types))
+		{
+			continue;
+		}
+		for (k = 0; k < type_count; k++)
+		{
+			unsigned long type = types + H2_PHMO_PHANTOM_TYPE_SIZE * (unsigned long)k;
+			real acceleration = props_read_real(cache, type + 0x58), most = props_read_real(cache, type + 0x5C);
+
+			if (!h2_cache_read32(cache, type + 0x0C) || !(acceleration > 0.f && acceleration < 100.f) || !(most > 0.f && most < 100.f))
+				continue;
+			props_read_vector(cache, placement + 8, v);
+			props_springs.springs[props_springs.count].position.x = v[0];
+			props_springs.springs[props_springs.count].position.y = v[1];
+			props_springs.springs[props_springs.count].position.z = v[2];
+			props_springs.springs[props_springs.count].acceleration = acceleration / (TICKS_PER_SECOND * TICKS_PER_SECOND);
+			props_springs.springs[props_springs.count].speed = most / TICKS_PER_SECOND;
+			if (props_log_level() >= 2)
+			{
+				platform_log("h2 physics: a door spring at %.2f %.2f %.2f: %.3f rad/s^2 to %.3f rad/s", (double)v[0], (double)v[1], (double)v[2],
+					(double)acceleration, (double)most);
+			}
+			props_springs.count++;
+			break;
+		}
+	}
+}
+
 void ragdolls_props_map_loaded(
 	char const *map_name)
 {
@@ -2069,6 +2158,7 @@ void ragdolls_props_map_loaded(
 	char why[160];
 
 	props.kind_count = 0;
+	props_springs.count = 0;
 	props_shapes.count = 0;
 	props_shapes.point_count = 0;
 	memset(props_shapes.unread_types, 0, sizeof(props_shapes.unread_types));
@@ -2178,6 +2268,8 @@ void ragdolls_props_map_loaded(
 		}
 	}
 	props_conveyors_read(cache);
+	if (h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
+		props_springs_read(cache, scenario.address);
 	h2_cache_close(cache);
 	platform_log("h2 physics: %s: %d crate kinds with physics (tier %s)", map_name, (int)props.kind_count,
 		props_tier() == _props_tier_full ? "full" : props_tier() == _props_tier_reduced ? "reduced" : "off");
@@ -6481,6 +6573,9 @@ struct props_swing_joint
 	int body, joint;
 	boolean joint_holds;
 	boolean held;               /* fast until its holding section is destroyed */
+	/* (a door's spring: turned back to its angle at rest by this much a
+	tick, each tick, to at most spring_speed a tick; 0: none) */
+	real spring_acceleration, spring_speed;
 };
 
 struct props_swing
@@ -6754,6 +6849,25 @@ static void props_swings_find(
 					props_matrix_vector(parent_body, &k->parent_left, &joint->b_left);
 				}
 				joint->held = k->held;
+				/* (a hinge with a door spring beside its pivot) */
+				joint->spring_acceleration = joint->spring_speed = 0.f;
+				if (joint->axes == 1)
+				{
+					short sp;
+					real nearest = PROPS_SPRING_REACH;
+
+					for (sp = 0; sp < props_springs.count; sp++)
+					{
+						real distance = props_distance(&props_springs.springs[sp].position, &joint->pivot);
+
+						if (distance < nearest)
+						{
+							nearest = distance;
+							joint->spring_acceleration = props_springs.springs[sp].acceleration;
+							joint->spring_speed = props_springs.springs[sp].speed;
+						}
+					}
+				}
 				joint->inertia = MAX(k->inertia, k->mass * reach * reach + 0.05f * k->mass);
 				joint->damping = PIN(k->damping, 0.02f, 2.f);
 				/* (the nodes it carries: its node and every node below it) */
@@ -7401,7 +7515,80 @@ static void props_swing_step(
 	}
 }
 
-/* the units brushing the swinging parts (a hinge light walked into) */
+/* a swing's part turned at least as fast as a point on it, at point, moves
+along direction at speed (world units a tick) - a door pushed by a unit
+walking into it: the part keeps pace with the unit, no faster, however
+long the unit leans on it (props_swing_push adds a blow's turn on top
+of what the part has) */
+static void props_swing_push_along(
+	struct props_swing *swing,
+	real_point3d const *point,
+	real_vector3d const *direction,
+	real speed)
+{
+	short j, nearest = NONE;
+	real nearest_distance = 1e9f;
+
+	for (j = 0; j < swing->joint_count; j++)
+	{
+		real_point3d centre;
+		real distance;
+
+		if (swing->joints[j].held || swing->joints[j].axes != 1)
+			continue;
+		props_swing_centre(swing, j, &centre);
+		distance = props_distance(&centre, point);
+		if (distance < nearest_distance)
+		{
+			nearest_distance = distance;
+			nearest = j;
+		}
+	}
+	if (nearest == NONE)
+		return;
+	{
+		struct props_swing_joint *joint = &swing->joints[nearest];
+		real_vector3d r, r_cross_d;
+		real along, r2, wanted, change;
+
+		/* (the point's arm about the axis: square to it) */
+		props_between(&joint->pivot, point, &r);
+		along = props_dot(&r, &joint->axis[0]);
+		r.i -= along * joint->axis[0].i;
+		r.j -= along * joint->axis[0].j;
+		r.k -= along * joint->axis[0].k;
+		r2 = props_dot(&r, &r);
+		if (r2 < 0.01f)
+			return;
+		props_cross(&r, direction, &r_cross_d);
+		wanted = PIN(speed * props_dot(&joint->axis[0], &r_cross_d) / r2, -PROPS_SWING_MOST, PROPS_SWING_MOST);
+		/* (turning that way that fast already) */
+		if ((wanted >= 0.f && joint->velocity[0] >= wanted) || (wanted < 0.f && joint->velocity[0] <= wanted))
+			return;
+		change = wanted - joint->velocity[0];
+#ifdef HALO_JOLT
+		if (swing->bodies_made || props_swing_bodies_make(swing))
+			props_swing_body_turn(swing, nearest, &joint->axis[0], change);
+		else
+#endif
+			joint->velocity[0] = wanted;
+	}
+	if (!swing->awake)
+	{
+		swing->awake = TRUE;
+		props_swings.woken++;
+		if (props_log_level())
+		{
+			platform_log("h2 physics: swing %08lx %s pushed (%.2f m/s)", (unsigned long)swing->object_index,
+				props.kinds[swing->kind].name, (double)(speed * 3.048f * TICKS_PER_SECOND));
+		}
+	}
+	swing->still_ticks = 0;
+}
+
+/* the units brushing the swinging parts (a hinge light walked into) and
+walking or driving into them (a door: Halo 2's player pushes its Havok
+body, the door swings open ahead of him - Turf's hinge_door) */
 static void props_swing_unit_contacts(
 	struct props_swing *swing)
 {
@@ -7414,22 +7601,123 @@ static void props_swing_unit_contacts(
 	{
 		real speed = props_length(&object->object.translational_velocity);
 
-		if (object->object.parent_object_index != NONE || speed < 0.01f)
+		if (object->object.parent_object_index != NONE)
 			continue;
-		for (j = 0; j < swing->joint_count; j++)
+		if (speed >= 0.01f)
 		{
-			real_point3d centre;
-			real reach = 0.5f * object->object.bounding_sphere_radius + 0.25f;
-
-			props_swing_centre(swing, j, &centre);
-			if (props_distance(&centre, &object->object.bounding_sphere_center) < reach)
+			for (j = 0; j < swing->joint_count; j++)
 			{
-				real_vector3d direction = object->object.translational_velocity;
+				real_point3d centre;
+				real reach = 0.5f * object->object.bounding_sphere_radius + 0.25f;
 
-				props_normalize(&direction);
-				props_swing_push(swing, &centre, &direction, speed * 0.5f);
+				props_swing_centre(swing, j, &centre);
+				if (props_distance(&centre, &object->object.bounding_sphere_center) < reach)
+				{
+					real_vector3d direction = object->object.translational_velocity;
+
+					props_normalize(&direction);
+					props_swing_push(swing, &centre, &direction, speed * 0.5f);
+				}
 			}
 		}
+		/* (a living unit's motion - a biped stopped against it, where it means
+		to go: its throttle -, met with the game's own vectors, at its middle
+		and low: the part it finds turned to keep pace) */
+		if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		{
+			struct unit_datum const *unit = (struct unit_datum const *)object;
+			boolean vehicle = object->object.type == _object_type_vehicle;
+			real_vector3d motion = object->object.translational_velocity, direction;
+			real unit_radius, reach;
+			struct object_datum const *swing_object = object_try_and_get(swing->object_index);
+			real_vector3d to;
+			short ray;
+
+			if (!swing_object)
+				return;
+			unit_radius = vehicle ? object->object.bounding_sphere_radius :
+				MAX(0.1f, biped_definition_get(object->definition_index)->biped.collision_radius);
+			if (!vehicle && speed < 0.25f * PROPS_BIPED_PUSH_SPEED)
+			{
+				real_vector3d throttle = unit->unit.throttle;
+
+				throttle.k = 0.f;
+				if (props_length(&throttle) < 0.3f)
+					continue;
+				props_normalize(&throttle);
+				motion.i = throttle.i * PROPS_BIPED_PUSH_SPEED;
+				motion.j = throttle.j * PROPS_BIPED_PUSH_SPEED;
+				motion.k = 0.f;
+				speed = PROPS_BIPED_PUSH_SPEED;
+			}
+			if (speed < 0.003f)
+				continue;
+			direction = motion;
+			props_normalize(&direction);
+			reach = unit_radius + 2.f * speed + 0.1f;
+			props_between(&object->object.bounding_sphere_center, &swing_object->object.bounding_sphere_center, &to);
+			if (props_length(&to) > swing_object->object.bounding_sphere_radius + reach + unit_radius)
+				continue;
+			for (ray = 0; ray < 2; ray++)
+			{
+				struct collision_result collision;
+				real_point3d start = object->object.bounding_sphere_center;
+				real_vector3d vector;
+
+				if (ray == 1)
+				{
+					start.z -= vehicle ? 0.35f * unit_radius : 0.6f * MAX(0.1f, object->object.bounding_sphere_center.z -
+						object->object.position.z);
+				}
+				vector.i = direction.i * (reach + unit_radius);
+				vector.j = direction.j * (reach + unit_radius);
+				vector.k = direction.k * (reach + unit_radius);
+				if (collision_test_vector(PROPS_SWING_CONTACT_FLAGS, &start, &vector, iterator.index, &collision) &&
+					collision.object_index == swing->object_index)
+				{
+					props_swing_push_along(swing, &collision.point, &direction, speed);
+					break;
+				}
+			}
+		}
+	}
+}
+
+/* a tick of a sprung joint (a door): turned back toward its angle at rest
+at its spring's acceleration, to at most its speed, slowing to stop there */
+static void props_swing_spring(
+	struct props_swing *swing)
+{
+	short j;
+
+	for (j = 0; j < swing->joint_count; j++)
+	{
+		struct props_swing_joint *joint = &swing->joints[j];
+		real angle = joint->angle[0], velocity = joint->velocity[0], wanted, change;
+
+		if (joint->spring_acceleration <= 0.f || joint->axes != 1 || joint->held)
+			continue;
+		if (fabsf(angle) < 0.005f && fabsf(velocity) < joint->spring_acceleration)
+			continue;
+		/* (toward rest no faster than stops there at that acceleration) */
+		wanted = MIN(joint->spring_speed, sqrtf(2.f * joint->spring_acceleration * fabsf(angle)));
+		if (angle > 0.f)
+			wanted = -wanted;
+		change = PIN(wanted - velocity, -joint->spring_acceleration, joint->spring_acceleration);
+		if (change == 0.f)
+			continue;
+#ifdef HALO_JOLT
+		if (swing->bodies_made)
+			props_swing_body_turn(swing, j, &joint->axis[0], change);
+		else
+#endif
+			joint->velocity[0] += change;
+		if (!swing->awake)
+		{
+			swing->awake = TRUE;
+			props_swings.woken++;
+		}
+		swing->still_ticks = 0;
 	}
 }
 
@@ -7459,6 +7747,7 @@ static void props_swings_tick(
 		if (props_authority())
 		{
 			props_swing_unit_contacts(swing);
+			props_swing_spring(swing);
 #ifdef HALO_JOLT
 			if (swing->awake && props_swing_bodies_tick(swing))
 				continue;

@@ -214,7 +214,7 @@ public class LauncherActivity extends Activity {
 
     /**
      * The ways to play this data folder has, as the setup screen lists them on
-     * a computer (port/linux/src/launcher.c's modes_find): Halo, then each
+     * a computer (port/common/ui/host/launcher.c's modes_find): Halo, then each
      * pack folder in assets_halo (or maps_&lt;pack&gt; beside it, as before 0.9.3)
      * with its own menus: a ui.map (Halo CE+ Xbox and other Xbox map packs),
      * or a ui.yelo (SPV3 and other OpenSauce mods); then Stubbs the Zombie

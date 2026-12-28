@@ -52,6 +52,10 @@ struct h2_explosive_port
 	real stage_fuse[3];
 	struct tag_reference stage_effect[3];
 	char marker[16];
+	/* (a wreck - Turf's panel trucks -: not explosive, it stays when its body
+	is used up, its regions' permutation of this name drawn from then on, its
+	blast stage_effect[0] at marker; "": none) */
+	char wreck[16];
 };
 
 #define H2_EXPLOSIVE_MARK 0x68326578UL
@@ -107,6 +111,9 @@ struct damage_resistance
 	struct tag_block regions;
 	struct tag_block modifiers;
 };
+/* (port: the Halo 2 explosive's stages fit the resistance's unused bytes) */
+typedef char damage_resistance_h2_explosive_port_fits_assert[
+	sizeof(struct h2_explosive_port) <= sizeof(((struct damage_resistance *)0)->unused) ? 1 : -1];
 
 /* ---------- prototypes/EXAMPLE.C */
 

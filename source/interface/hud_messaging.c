@@ -731,7 +731,7 @@ static void hud_message_text_place(
 
 #ifdef HALO_MEDAL_ICONS
 /* port: a kill's medals at the end of its line (display.medals,
-port/linux/game/medal_hud.c): after the ink of its last line drawn, with a
+port/common/ui/game/medal_hud.c): after the ink of its last line drawn, with a
 button icon's gap to it (the ink, not the font tag's advance, as above), as
 tall as the text and a little more, centered on it; the icons alone at the
 line's start. A line is drawn in one line's bounds: a text of more lines

@@ -1584,6 +1584,7 @@ H3_ALIGN static short made_bitmap_add(struct h3_spartan *spartan, char const *na
 	bitmap->mipmaps = mipmaps;
 	bitmap->pixels = pixels;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	return spartan->bitmap_count++;
 }
 
@@ -1640,6 +1641,7 @@ H3_ALIGN static short argb_bitmap_make(struct h3_spartan *spartan, char const *n
 	bitmap->mipmaps = (unsigned short)(levels - 1);
 	bitmap->pixels = out;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	return spartan->bitmap_count++;
 }
 
@@ -1776,6 +1778,15 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 			encoded = NULL;
 		free(out);
 		*made = made_bitmap_add(spartan, name, "multipurpose", encoded, encoded_size, side, format, mipmaps);
+		/* (the bytes argb_bitmap_make would have made of it: h3_sandbox.c's budget) */
+		if (*made != NONE && h3_spartan_multipurpose_compact && !getenv("HALO_H3_SPARTAN_MP_DXT"))
+		{
+			unsigned long s, full = 0;
+
+			for (s = side; s >= 4; s /= 2)
+				full += s * s * 4;
+			spartan->bitmaps[*made].full_size = full;
+		}
 		return *made != NONE;
 	}
 	*made = argb_bitmap_make(spartan, name, "multipurpose", out, side);
@@ -1963,6 +1974,7 @@ H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_
 	bitmap->height = (unsigned short)(image->height >> image->level);
 	bitmap->format = image->format;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	bitmap->mipmaps = 0;
 	{
 		unsigned long used = mip_bytes(image->format, bitmap->width, bitmap->height);

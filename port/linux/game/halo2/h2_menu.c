@@ -455,6 +455,8 @@ captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earl
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
+/* (MCC's files: APPEARANCE's rows apart, h2_menu_draw_screen) */
+#define H2_MENU_APPEARANCE_MCC_ROW 40.0f
 /* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
@@ -1209,6 +1211,54 @@ static void h2_menu_hide_unavailable(struct h2_menu_file *f)
 
 static void h2_menu_messages_live_addition(struct h2_menu_file_screen *screen);
 
+/* (after MESSAGES' addition) XBOX LIVE's ONLINE GAMES row, right after
+CUSTOM GAME (CREATE PARTY on MCC's files): the server browser - public games
+and our servers -, which QUICK MATCH and OPTIMATCH open only where Delta
+matchmaking is down. Retail Halo 2 has the online search's screen (Kirk's
+Halo 2 decompilation, network_session_screens.cpp: the squad browser's
+online load) but no row that opens it: its XBOX LIVE list is Quick Match,
+OptiMatch, Custom Game and Downloads (menu_screens.cpp's
+c_xbox_live_menu_list). The name is Halo 1's and Halo 3's list's */
+static void h2_menu_online_games_live_addition(struct h2_menu_file_screen *screen)
+{
+	long at, k;
+
+	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS)
+		return;
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], "ark_online_games"))
+			return;
+	}
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "custom_game"); at++)
+		;
+	at = at < screen->item_count ? at + 1 : screen->item_count;
+	for (k = screen->item_count; k > at; k--)
+	{
+		memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+		memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+		memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+	}
+	/* (in the case of the row above it, as MESSAGES') */
+	{
+		char const *beside = screen->items[at > 0 ? at - 1 : 0];
+		boolean capitals = beside[0] != 0;
+
+		for (k = 0; beside[k]; k++)
+		{
+			if (beside[k] >= 'a' && beside[k] <= 'z')
+				capitals = FALSE;
+		}
+		snprintf(screen->items[at], H2_MENU_WORDS, "%s", h2_menu_words(capitals ? N_("ONLINE GAMES") : N_("Online Games")));
+	}
+	snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", "ark_online_games");
+	snprintf(screen->descriptions[at], sizeof(screen->descriptions[0]), "%s",
+		h2_menu_words(N_("Public games and our servers. Pick one to join.")));
+	screen->item_count++;
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
 	static char const *const rows[][2] = { { "ark_media", N_("MEDIA") }, { "ark_modes", N_("EXTRAS") } };
@@ -1219,6 +1269,13 @@ static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 	{
 		if (!strcmp(screen->item_ids[k], "campaign"))
 			h2_menu_words_english = !strcmp(screen->items[k], "CAMPAIGN");
+	}
+	/* (MCC's files call System Link's row NETWORK, read as the internet's
+	games: its own name, as the Xbox's files have it) */
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], "systemlink") && (!strcmp(screen->items[k], "NETWORK") || !strcmp(screen->items[k], "Network")))
+			snprintf(screen->items[k], H2_MENU_WORDS, "%s", screen->items[k][1] == 'E' ? h2_menu_words(N_("SYSTEM LINK")) : h2_menu_words(N_("System Link")));
 	}
 	for (quit = 0; quit < screen->item_count && strcmp(screen->item_ids[quit], "quit"); quit++)
 		;
@@ -1549,6 +1606,7 @@ static void h2_menu_load(void)
 		h2_menu_video_additions(&f->screens[H2_MENU_SCREEN_VIDEO]);
 		h2_menu_hide_unavailable(f);
 		h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
+		h2_menu_online_games_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
 		/* (the lobby's loads too: the lobby is shown over the main menu, and
 		its load clears the focus the main menu comes back with) */
 		if (h2_menu_main_chosen[0])
@@ -4267,6 +4325,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	long focus = h2_menu.focus[index];
 	real height = skin && skin->item_height > 0 ? (real)skin->item_height : 50.0f;
 
+	/* (APPEARANCE on MCC's files: its seven rows - playlist_listing's
+	skin, 43 units a row by its words' bounds - 40 apart, so the last,
+	Emblem Background, sits inside the list's frame, not across its edge) */
+	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_xbox() && height > H2_MENU_APPEARANCE_MCC_ROW)
+		height = H2_MENU_APPEARANCE_MCC_ROW;
+
 	/* (the co-op sign-in: no list - its items are its quarters' words,
 	h2_menu_signin_draw_text -; its header and button key in the default
 	list skin's font, as the other screens') */
@@ -4970,7 +5034,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	/* (APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);
-	its turning player model is not drawn) */
+	its turning player model is drawn after the frame, h2_menu_model_render) */
 	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_motion_out && h2_emblem_available())
 	{
 		struct h2_emblem emblem;
@@ -5122,6 +5186,25 @@ static void h2_menu_sound(short which)
 
 	if (tag != NONE)
 		scripted_sound_new(tag, NONE, 1.0f);
+}
+
+/* (ui_widget.c's ui_play_audio_feedback_sound) a screen of this engine's -
+the server list, a profile prompt, the Guide's - played over a Halo 2
+level: its cursor, forward, back and error are Halo 2's own list sounds,
+as Halo 2 plays its user interface globals' sounds for every screen of its
+own (ui_play_sound: move focus, choose, go back, error), never Halo 1's;
+none where the level does not carry them (TRUE: nothing else to play) */
+boolean h2_menu_feedback_sound(short audio_feedback)
+{
+	static short const which[] = { NONE, _h2_menu_sound_cursor, _h2_menu_sound_forward, _h2_menu_sound_back, _h2_menu_sound_error };
+	boolean halo2_mode_active(void);
+	boolean halo3_mode_active(void);
+
+	if (!halo2_mode_active() || halo3_mode_active())
+		return FALSE;
+	if (audio_feedback > 0 && audio_feedback < (short)NUMBEROF(which))
+		h2_menu_sound(which[audio_feedback]);
+	return TRUE;
 }
 
 boolean sound_try_and_get(long sound_index);
@@ -5350,7 +5433,6 @@ extern volatile unsigned long halo_settings_generation;
 /* (network_test.c: a local or system link game hosted from this engine's
 main menu, as debug.network_test's "local:" and "host:" do) */
 void network_test_request(char const *map, char const *variant, int local);
-void network_test_request_join_public(void);
 
 /* the first player's profile, whose controller settings the CONTROLLER
 screens show and change: the active one, or the first there is, or with none
@@ -6118,6 +6200,7 @@ static void h2_menu_pause_choose(short screen, char const *id)
 }
 
 static void h2_menu_browser_open(void);
+static void h2_menu_online_games_open(void);
 static void h2_menu_browser_choose(long item);
 static void h2_menu_keyboard_open(void);
 
@@ -7463,6 +7546,14 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_messages_open();
 				return;
 			}
+			/* (ONLINE GAMES: the server browser, at all times -
+			h2_menu_online_games_live_addition) */
+			if (!strcmp(id, "ark_online_games"))
+			{
+				h2_menu_sound(_h2_menu_sound_forward);
+				h2_menu_online_games_open();
+				return;
+			}
 			/* (CLAN: Halo 2's own row, Delta's clans - h2_menu_clans.inc) */
 			if (!strcmp(id, "clan"))
 			{
@@ -7471,9 +7562,9 @@ static void h2_menu_choose(short screen, long item)
 				return;
 			}
 			/* (Quick Match and OptiMatch: Delta matchmaking's Halo 2
-			playlists - h2_match.c -; on a site without it, as before:
-			the first public game of internet play's server browser joined -
-			its lobby Halo 2's, as a hosted game's -, or the browser) */
+			playlists - h2_match.c -; where none can be searched - a site
+			without matchmaking, or no playlist for this copy's set of Halo 2's
+			files -: ONLINE GAMES, the server list, for both) */
 			if ((!strcmp(id, "quickmatch") || !strcmp(id, "optimatch")) && h2_match_open(!strcmp(id, "quickmatch")))
 			{
 				h2_menu_dialog = _h2_menu_dialog_match;
@@ -7482,20 +7573,11 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 				return;
 			}
-			if (!strcmp(id, "optimatch"))
+			if (!strcmp(id, "quickmatch") || !strcmp(id, "optimatch"))
 			{
-				h2_menu_browser_open();
-				return;
-			}
-			if (!strcmp(id, "quickmatch"))
-			{
-				platform_log("h2 menu: joining the first public game (%s)", id);
-				h2_menu.game_kind = 2;
-				network_test_request_join_public();
-				h2_menu.leaving = TRUE;
-				h2_menu.returning = TRUE;
-				h2_menu.away = FALSE;
-				main_goto_main_menu();
+				platform_log("h2 menu: %s: no playlist to search here: the server list", id);
+				h2_menu_sound(_h2_menu_sound_forward);
+				h2_menu_online_games_open();
 				return;
 			}
 			break;
@@ -8217,8 +8299,6 @@ static void h2_menu_code_watch(void)
 Halo 2 (p2p_lobby.c's listings, NETWORK_WIRE_STAMP_HALO2), its rows made
 from them each second; one chosen joined, as the server browser joins it */
 
-void network_test_request_join_lobby(char const *id, char const *name);
-
 static struct
 {
 	unsigned long refreshed;
@@ -8343,11 +8423,35 @@ static void h2_menu_browser_choose(long item)
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;
 	h2_menu_keyboard.looked_up_at = system_milliseconds();
-	network_test_request_join_lobby(entry->id, entry->name);
+	/* (joined by its invite, as AVAILABLE GAMES joins one: Halo 2 mode's
+	shell joins it from this main menu, halo2_mode.c) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (!halo2_mode_join_invite(entry->id, 0))
+			p2p_lobby_join(entry->id, NULL);
+	}
 	h2_menu.leaving = TRUE;
 	h2_menu.returning = TRUE;
 	h2_menu.away = FALSE;
 	main_goto_main_menu();
+}
+
+/* XBOX LIVE's ONLINE GAMES (and OptiMatch without Delta matchmaking): the
+game list's Halo 2 games, on the files' own screen for it - MCC's (Vista's)
+LIVE GAME BROWSER; the Xbox's files have none, and there the online search
+is retail's own: AVAILABLE GAMES, System Link's screen, which retail opens
+online too (Kirk's Halo 2 decompilation: the squad browser's online load) */
+static void h2_menu_online_games_open(void)
+{
+	h2_menu.game_kind = 2;
+	if (!h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header[0] &&
+		h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
+	{
+		h2_menu_squad_open_online();
+		return;
+	}
+	h2_menu_browser_open();
 }
 
 /* ---- System Link's AVAILABLE GAMES: its search, its rows, its join */
@@ -8507,8 +8611,7 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 	{
 		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", "QUICK MATCH");
 		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_quickmatch");
-		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s",
-			h2_match_busy() ? "Searching. Open it to see the search." : "Pick a playlist, and play a game on our servers.");
+		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", h2_match_line());
 		h2_menu_squad_row_clear(rows);
 		rows++;
 	}
@@ -10339,7 +10442,8 @@ boolean h2_menu_takes_pad(void)
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
 /* ---- APPEARANCE's turning player model, as the retail
-Xbox game shows it (public captures of APPEARANCE): the
+Xbox game shows it (public captures of APPEARANCE), on the Xbox's files and
+MCC's (in the bracket at the screen's lower right there): the
 profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
 and alpha_elite (its scenario's palette; the Spartan's masterchief if the
 level has no such) - in the profile's armour colours, standing at the
@@ -10405,7 +10509,7 @@ static boolean h2_menu_model_wanted(void)
 	char const *setting = getenv("HALO_H2_MENU_MODEL");
 	short top;
 
-	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !h2_menu_xbox() || !game_in_progress() ||
+	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !game_in_progress() ||
 		h2_menu.depth < 1)
 	{
 		return FALSE;

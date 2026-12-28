@@ -1158,4 +1158,14 @@ pipelines, which can take a slow GPU, a software renderer or a copy with no
 pipeline cache more than the timeout */
 int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace);
 
+/* ... and the same for a machine whose first frames may not be over: until
+the host has heard it steadily for a while since it loaded
+(first_frames_over), and for at most window after it loaded, it may be
+silent up to limit. A first frame of a map with many shaders can take a
+software renderer or a slow GPU more than a minute, drawn in one go with
+nothing sent; a machine that plays on as it should is out of them seconds
+after it loaded, and has the rule above */
+int network_rules_first_frames_timed_out(uint32_t silence, uint32_t since_loaded, int first_frames_over,
+	uint32_t timeout, uint32_t grace, uint32_t limit, uint32_t window);
+
 #endif /* __NETWORK_RULES_H */

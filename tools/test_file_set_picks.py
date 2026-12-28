@@ -9,7 +9,7 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FILES = ROOT / "port/linux/src/halo2_files.c"
 HEADER = ROOT / "port/linux/src/halo2_files.h"
-LAUNCHER = ROOT / "port/linux/src/launcher.c"
+LAUNCHER = ROOT / "port/common/ui/host/launcher.c"
 MODE = ROOT / "port/linux/game/halo2_mode.c"
 BROWSER = ROOT / "port/linux/src/browser.c"
 ASSETS = ROOT / "port/linux/game/game_assets.h"

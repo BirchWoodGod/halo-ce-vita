@@ -53,6 +53,12 @@ int config_boolean(const char *name)
 	return 1;
 }
 
+/* (internet play's switch, network_gate.h: port_config.c's, on here) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
+}
+
 const char *config_string(const char *name)
 {
 	(void)name;
@@ -164,6 +170,11 @@ void p2p_signal_select_sets(int *read, int *read_count, int *write, int *write_c
 
 void p2p_signal_start(void)
 {
+}
+
+void p2p_signal_offline(int offline)
+{
+	(void)offline;
 }
 
 void p2p_signal_stop_hosting(void)

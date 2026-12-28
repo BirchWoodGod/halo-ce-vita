@@ -16,7 +16,7 @@ and the checksum of its pixels, from port/assets/hud/layout.json and
 port/assets/titles/titles.json), as port/linux/src/hud_hires.h declares
 them, and the text's fonts, as port/linux/src/text_hires.h does; with
 --fonts, the overlay's fonts (port/linux/ui/fonts, the game browser's), as
-port/linux/src/posix_ui_font.c declares them. Some of the controllers'
+port/common/ui/host/posix_ui_font.c declares them. Some of the controllers'
 prompt fonts are for a few devices (PROMPT_FONTS); --prompt-fonts names the
 ones a build embeds (none: "none"), and the rest are left empty, their
 buttons drawn as pills. Without it, a build embeds them all. The builds generate them

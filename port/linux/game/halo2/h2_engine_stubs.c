@@ -300,7 +300,7 @@ void halo_progress_heartbeat(void)
 {
 }
 
-/* (port/linux/src/menu_files.c) */
+/* (port/common/ui/host/menu_files.c) */
 void halo_menus_file_free(unsigned char *data)
 {
 	(void)data;
@@ -583,7 +583,7 @@ int halo_stall_trace_on(void)
 /* (port/linux/src/stall_trace.c) */
 int halo_stall_trace_enabled;
 
-/* (port/linux/src/menu_files.c) */
+/* (port/common/ui/host/menu_files.c) */
 unsigned char* halo_packs_file_read(char const *path, unsigned long *size)
 {
 	(void)path;

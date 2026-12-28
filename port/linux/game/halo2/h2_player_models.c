@@ -39,8 +39,9 @@ void platform_log(char const *format, ...);
 enum
 {
 	MAXIMUM_LOCAL_LOOKS = 4,
-	/* (players.h's MAXIMUM_PLAYERS_PER_GAME: 16) */
-	MAXIMUM_PLAYERS = 16,
+	/* (the game's players, every one: Halo 2's 16 on the Xbox, more on a PC
+	server, halo_port_limits.h) */
+	MAXIMUM_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 };
 
 /* ---------- globals */
@@ -309,10 +310,11 @@ film, the map's unit) */
 	{
 		model = h2_player_models.looks[player->local_player_index].model;
 	}
-	else if (h2_player_models.remote[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & (MAXIMUM_PLAYERS - 1)] != NONE)
+	else if (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) < MAXIMUM_PLAYERS &&
+		h2_player_models.remote[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)] != NONE)
 	{
 		/* (a remote player's, as its machine named it: checked) */
-		model = h2_player_models.remote[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & (MAXIMUM_PLAYERS - 1)];
+		model = h2_player_models.remote[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)];
 	}
 	else
 	{

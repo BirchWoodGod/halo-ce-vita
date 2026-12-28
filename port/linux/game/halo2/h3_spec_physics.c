@@ -35,7 +35,7 @@ Already true before these rules (measured, nothing changed): gravity
 22 updates), air control (0.035 wu/s per update toward the stick's
 target), crouch in the air (+0.225 over 6 updates, apex 1.31), the
 main cannons (the retail phantom: 5 updates to 11.0 at 48 deg).
-Tests only: "@equip gp phys place|ledge|keys|revertland|otrace|object|unitset".
+Tests only: "@equip gp phys place|ledge|keys|revertland|landreset|otrace|object|unitset".
 */
 
 #include "cseries.h"
@@ -305,7 +305,8 @@ static struct
 	long object;
 	long keys_ticks;
 	boolean revert_landing;
-} ph_probe = { FALSE, NONE, 0, FALSE };
+	boolean reset_landing;
+} ph_probe = { FALSE, NONE, 0, FALSE, FALSE };
 
 /* ---------- units: per biped state */
 
@@ -500,6 +501,13 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 		h2_range_inject("game_revert", 1);
 		platform_log("gp %ld phys: revertland: game_revert asked", (long)game_time_get());
 	}
+	if (lock > 0 && ph_probe.reset_landing)
+	{
+		/* (tests, "phys landreset": a new weapon on the touch-down update - the unit's state NONE, as units.c sets it) */
+		ph_probe.reset_landing = FALSE;
+		biped->unit.animation.state = NONE;
+		platform_log("gp %ld phys: landreset: the unit's state NONE at the touch-down", (long)game_time_get());
+	}
 #endif
 	if (ph_log() && v >= 1.0f)
 		platform_log("h3 phys %ld: %lx lands at %.2f wu/s: stick off %d updates%s", (long)game_time_get(), (unsigned long)biped_index, v,
@@ -533,7 +541,14 @@ boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 	/* (the touch-down update keeps the airborne animation; land_hard from +1 for N - 1 updates,
 	idle at +N, the move cycle at +N + 1; a crouch let go just before: land_hard at +1) */
 	if (age == 0)
+	{
+		/* (nothing playing: a new weapon or seat on this update set the unit's
+		state to NONE (units.c), which the animation update refuses - a halt;
+		the engine's own landing state then) */
+		if (biped->unit.animation.state < 0 || biped->unit.animation.state >= NUMBER_OF_UNIT_STATES)
+			return FALSE;
 		*state_desired = biped->unit.animation.state;
+	}
 	else if (age >= ph_units.lock[slot] && !ph_units.crouch_landing[slot])
 		*state_desired = _unit_state_idle;
 	else
@@ -1141,6 +1156,11 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 	{
 		ph_probe.revert_landing = TRUE;
 		platform_log("gp %ld phys: revertland armed", (long)game_time_get());
+	}
+	else if (!strcmp(command, "landreset"))
+	{
+		ph_probe.reset_landing = TRUE;
+		platform_log("gp %ld phys: landreset armed", (long)game_time_get());
 	}
 	else if (sscanf(command, "otrace %f", &a) == 1)
 	{

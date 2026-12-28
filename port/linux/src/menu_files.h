@@ -24,7 +24,7 @@ extern const unsigned int menu_files_embedded_count;
 decoded from its PNG on first use, and its mip levels; 0 if it is none */
 unsigned int menu_art_texture(unsigned long data, unsigned long *levels);
 
-/* for the overlay's art (port/linux/game/menu_pictures.c): the pixels of
+/* for the overlay's art (port/common/ui/game/menu_pictures.c): the pixels of
 the menu art registered for the bitmap whose pixels are at data (RGBA,
 malloc'd; display.title_font's set), NULL if none or it can't be read; and
 whether there is art for it */

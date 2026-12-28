@@ -83,7 +83,7 @@ only (`HALO_CONSOLE_NO_TITLE_CHOICE`).
 
 `display.title_font = "halo"` draws the screens' titles in Halo's own
 lettering, and nothing of it ships: the title tool
-(`port/linux/src/title_tool.c`) makes them on the player's machine from
+(`port/common/ui/host/title_tool.c`) makes them on the player's machine from
 the player's own `ui.map`. It reads the title pictures out of the map,
 rebuilds each letter at a higher resolution from every place it appears in
 them (the same letter at many sub-texel positions), and sets the titles

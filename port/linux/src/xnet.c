@@ -1454,14 +1454,33 @@ INT WSAAPI XNetXnAddrToInAddr(const XNADDR *address, const XNKID *key_identifier
 }
 
 /* this machine's system link address: network.address, else the first
-non-loopback IPv4 address */
+non-loopback IPv4 address. A dedicated server (HALO_DEDICATED) with no
+address but loopback, as in a container or a network namespace of its own,
+takes 127.0.0.1: without an address its link reads as down, and every
+lobby it opens closes at once (the game's "network connection went down")
+before its game starts. A player's copy keeps the link down there, as the
+menus show it. */
 static unsigned long title_address(void)
 {
+	static int said_loopback;
 	unsigned long override;
+	unsigned long address;
+	char const *dedicated;
 
 	if (local_address_setting(&override))
 		return override;
-	return posix_local_ipv4_address();
+	address = posix_local_ipv4_address();
+	dedicated = getenv("HALO_DEDICATED");
+	if (!address && dedicated && dedicated[0])
+	{
+		if (!said_loopback)
+		{
+			platform_log("network: no address but loopback; this dedicated server uses 127.0.0.1");
+			said_loopback = 1;
+		}
+		address = loopback_address();
+	}
+	return address;
 }
 
 DWORD WSAAPI XNetGetTitleXnAddr(XNADDR *address)

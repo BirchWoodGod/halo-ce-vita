@@ -905,6 +905,16 @@ static unsigned long long platform_clock_nanoseconds(void)
 	return value - __atomic_load_n(&start, __ATOMIC_RELAXED);
 }
 
+void platform_sleep_ms(unsigned long milliseconds)
+{
+	SleepEx(milliseconds, FALSE);
+}
+
+unsigned long long platform_microseconds(void)
+{
+	return platform_clock_nanoseconds() / 1000ULL;
+}
+
 DWORD WINAPI GetTickCount(void)
 {
 	return (DWORD)(platform_clock_nanoseconds() / 1000000ULL);

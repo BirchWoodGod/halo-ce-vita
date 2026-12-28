@@ -400,7 +400,7 @@ def musl_math_cflags(abi: str) -> str:
 # and 64-bit: windows_build.py) and Android (android_build.py). Only the
 # Xbox builds (Warthog) do not. With them the port's own menus' map list
 # and map packs' Xbox maps (maps_cex/<name>.map, <name>@cex:
-# port/linux/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
+# port/common/ui/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
 # original Xbox's build has too (port/xbox/build.py).
 CUSTOM_EDITION_DEFINES = ["-DHALO_CUSTOM_EDITION", "-DHALO_MAP_LIST"]
 # ... and the mods folder (port/common/content/game/mods.c, mod_sounds.c and
@@ -428,14 +428,28 @@ def game_browser_defines(sln: Any) -> List[str]:
     # updates itself (port/linux/src/packaged_install.h)
     if getattr(sln, "packaged", False):
         defines.append("-DHALO_PACKAGED")
+    # configure.py --steam-deck: the Steam Deck's own build (docs/steamdeck.md)
+    if getattr(sln, "steam_deck", False):
+        defines.append("-DHALO_STEAM_DECK")
     return defines
+
+
+# the Steam Deck's processor (its APU's Zen 2 cores, 4 cores and 8 threads):
+# configure.py --steam-deck. -march implies the same -mtune. The game's
+# arithmetic is the same as the x86-64 build's: -ffp-contract=off keeps FMA
+# out of its sums (LP64_ABI_FLAGS, LINUX_ABI_FLAGS), and nothing is built
+# with fast-math, so only how fast it runs changes
+STEAM_DECK_MARCH = "-march=znver2"
 
 
 def march_flag(sln: Any) -> str:
     """The instruction set of the native x86 builds: this machine's
     (-march=native, the default), or with configure.py --portable the
     baseline every x86-64 processor has (SSE2), for builds that run on other
-    computers. The game stays 32-bit code either way."""
+    computers; with --steam-deck the Steam Deck's (STEAM_DECK_MARCH). The
+    game stays 32-bit code either way."""
+    if getattr(sln, "steam_deck", False):
+        return STEAM_DECK_MARCH
     return "-march=x86-64" if getattr(sln, "port_portable", False) else "-march=native"
 
 

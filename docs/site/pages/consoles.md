@@ -2,7 +2,7 @@
 
 The consoles run Chupathingy as homebrew. These are test builds, so expect rough edges. Console players join the same online games as PCs, Macs and phones, from **Multiplayer > Online Games** or System Link.
 
-Every console needs the `maps` folder from your own Halo disc. Use the North American (NTSC) maps, version 01.10.12.2276. No build includes game files.
+Every console needs the `maps` folder from your own Halo disc. Use the North American (NTSC) maps, version 01.10.12.2276.
 
 | Console | You need | Install and builds |
 | --- | --- | --- |

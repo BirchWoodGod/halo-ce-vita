@@ -679,7 +679,7 @@ static boolean player_control_port_menu_has_controller(
 	gamepad_index = player->local_player_index;
 #ifdef HALO_GUIDE
 	/* (the Guide: the first player's controls are its own while it is
-	open, port/linux/game/guide.c) */
+	open, port/common/ui/game/guide.c) */
 	{
 		extern boolean guide_takes_player(void);
 

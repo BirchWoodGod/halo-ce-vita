@@ -1,10 +1,8 @@
 # Settings
 
-Chupathingy plays like the Xbox game out of the box. Everything extra is a setting you can turn on.
-
 ## Where they are
 
-There are three places. They change the same settings.
+Three places, all changing the same settings.
 
 - **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**. On a computer, **ADVANCED SETUP** restarts the game on the setup screen.
 - **In the Delta Guide:** press **F3** (backslash `\` on a Mac), then go to **SETTINGS**. It works over a game in progress.

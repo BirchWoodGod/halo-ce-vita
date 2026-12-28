@@ -300,7 +300,7 @@ def test_halo2_friends_join_through_the_invite_join():
 
 
 def test_halo1_guide_names_titles_and_joins_its_own():
-    guide = (GAME / "guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port" / "common" / "ui" / "game" / "guide.c").read_text(encoding="utf-8")
     assert "social_friend_status(" not in guide
     assert guide.count("social_friend_status_in(buddy, title_current()") == 2
     options = guide[guide.index("static short item_options("):guide.index("case _item_invite:", guide.index("static short item_options("))]

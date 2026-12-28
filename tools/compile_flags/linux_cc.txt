@@ -1,5 +1,5 @@
 # linux_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1412 units, 22 sets of flags (tools/compile_flags.py)
+# 1413 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -39,6 +39,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/content/host/map_quick_check.c -> build/linux/obj/port/common/content/host/map_quick_check.o
   port/common/content/host/map_report.c -> build/linux/obj/port/common/content/host/map_report.o
   port/common/content/host/pc_disc.c -> build/linux/obj/port/common/content/host/pc_disc.o
+  port/common/content/host/port_assets.c -> build/linux/obj/port/common/content/host/port_assets.o
   port/common/content/host/port_mods.c -> build/linux/obj/port/common/content/host/port_mods.o
   port/common/content/host/xiso.c -> build/linux/obj/port/common/content/host/xiso.o
   port/common/input/host/controller_layout.c -> build/linux/obj/port/common/input/host/controller_layout.o
@@ -54,6 +55,13 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/mcc/host/mcc_preview_image.c -> build/linux/obj/port/common/mcc/host/mcc_preview_image.o
   port/common/mcc/host/mcc_texture_bridge.c -> build/linux/obj/port/common/mcc/host/mcc_texture_bridge.o
   port/common/modes/forge/host/forge_store.c -> build/linux/obj/port/common/modes/forge/host/forge_store.o
+  port/common/ui/host/guide_layout.c -> build/linux/obj/port/common/ui/host/guide_layout.o
+  port/common/ui/host/launcher.c -> build/linux/obj/port/common/ui/host/launcher.o
+  port/common/ui/host/lobby_layout.c -> build/linux/obj/port/common/ui/host/lobby_layout.o
+  port/common/ui/host/menu_files.c -> build/linux/obj/port/common/ui/host/menu_files.o
+  port/common/ui/host/menu_text_fit.c -> build/linux/obj/port/common/ui/host/menu_text_fit.o
+  port/common/ui/host/title_tool.c -> build/linux/obj/port/common/ui/host/title_tool.o
+  port/common/ui/host/ui_overlay_style.c -> build/linux/obj/port/common/ui/host/ui_overlay_style.o
   port/linux/src/about.c -> build/linux/obj/port/linux/src/about.o
   port/linux/src/bink_ffmpeg.c -> build/linux/obj/port/linux/src/bink_ffmpeg.o
   port/linux/src/bink_null.c -> build/linux/obj/port/linux/src/bink_null.o
@@ -116,14 +124,11 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/game_files.c -> build/linux/obj/port/linux/src/game_files.o
   port/linux/src/game_report.c -> build/linux/obj/port/linux/src/game_report.o
   port/linux/src/gl_functions.c -> build/linux/obj/port/linux/src/gl_functions.o
-  port/linux/src/guide_layout.c -> build/linux/obj/port/linux/src/guide_layout.o
   port/linux/src/halo2_files.c -> build/linux/obj/port/linux/src/halo2_files.o
   port/linux/src/halo_linker_common.c -> build/linux/obj/port/linux/src/halo_linker_common.o
   port/linux/src/hud_hires.c -> build/linux/obj/port/linux/src/hud_hires.o
   port/linux/src/identity.c -> build/linux/obj/port/linux/src/identity.o
-  port/linux/src/launcher.c -> build/linux/obj/port/linux/src/launcher.o
   port/linux/src/link_register.c -> build/linux/obj/port/linux/src/link_register.o
-  port/linux/src/lobby_layout.c -> build/linux/obj/port/linux/src/lobby_layout.o
   port/linux/src/log_address.c -> build/linux/obj/port/linux/src/log_address.o
   port/linux/src/log_paths.c -> build/linux/obj/port/linux/src/log_paths.o
   port/linux/src/log_send.c -> build/linux/obj/port/linux/src/log_send.o
@@ -134,8 +139,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/map_repo_game.c -> build/linux/obj/port/linux/src/map_repo_game.o
   port/linux/src/map_share_files.c -> build/linux/obj/port/linux/src/map_share_files.o
   port/linux/src/memory_watch.c -> build/linux/obj/port/linux/src/memory_watch.o
-  port/linux/src/menu_files.c -> build/linux/obj/port/linux/src/menu_files.o
-  port/linux/src/menu_text_fit.c -> build/linux/obj/port/linux/src/menu_text_fit.o
   port/linux/src/modern_lighting.c -> build/linux/obj/port/linux/src/modern_lighting.o
   port/linux/src/msvc_crt.c -> build/linux/obj/port/linux/src/msvc_crt.o
   port/linux/src/msvc_wide.c -> build/linux/obj/port/linux/src/msvc_wide.o
@@ -178,9 +181,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/text_hires.c -> build/linux/obj/port/linux/src/text_hires.o
   port/linux/src/thread_stop.c -> build/linux/obj/port/linux/src/thread_stop.o
   port/linux/src/title_overrides.c -> build/linux/obj/port/linux/src/title_overrides.o
-  port/linux/src/title_tool.c -> build/linux/obj/port/linux/src/title_tool.o
   port/linux/src/ui_overlay.c -> build/linux/obj/port/linux/src/ui_overlay.o
-  port/linux/src/ui_overlay_style.c -> build/linux/obj/port/linux/src/ui_overlay_style.o
   port/linux/src/ui_point.c -> build/linux/obj/port/linux/src/ui_point.o
   port/linux/src/update_manifest.c -> build/linux/obj/port/linux/src/update_manifest.o
   port/linux/src/update_signature.c -> build/linux/obj/port/linux/src/update_signature.o
@@ -574,6 +575,33 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/server/host/server_moderation.c -> build/linux/obj/port/common/server/host/server_moderation.o
   port/common/server/host/server_reports.c -> build/linux/obj/port/common/server/host/server_reports.o
   port/common/server/host/server_shared_bans.c -> build/linux/obj/port/common/server/host/server_shared_bans.o
+  port/common/ui/game/console_shell.c -> build/linux/obj/port/common/ui/game/console_shell.o
+  port/common/ui/game/controls_screen.c -> build/linux/obj/port/common/ui/game/controls_screen.o
+  port/common/ui/game/duct_tape_logo.c -> build/linux/obj/port/common/ui/game/duct_tape_logo.o
+  port/common/ui/game/follow_camera.c -> build/linux/obj/port/common/ui/game/follow_camera.o
+  port/common/ui/game/guide.c -> build/linux/obj/port/common/ui/game/guide.o
+  port/common/ui/game/guide_logs.c -> build/linux/obj/port/common/ui/game/guide_logs.o
+  port/common/ui/game/guide_switch.c -> build/linux/obj/port/common/ui/game/guide_switch.o
+  port/common/ui/game/halt_screen.c -> build/linux/obj/port/common/ui/game/halt_screen.o
+  port/common/ui/game/hud_buttons.c -> build/linux/obj/port/common/ui/game/hud_buttons.o
+  port/common/ui/game/lobby_screen.c -> build/linux/obj/port/common/ui/game/lobby_screen.o
+  port/common/ui/game/medal_hud.c -> build/linux/obj/port/common/ui/game/medal_hud.o
+  port/common/ui/game/menu_controls.c -> build/linux/obj/port/common/ui/game/menu_controls.o
+  port/common/ui/game/menu_delta_profile.c -> build/linux/obj/port/common/ui/game/menu_delta_profile.o
+  port/common/ui/game/menu_direct_ip.c -> build/linux/obj/port/common/ui/game/menu_direct_ip.o
+  port/common/ui/game/menu_find_game.c -> build/linux/obj/port/common/ui/game/menu_find_game.o
+  port/common/ui/game/menu_game_setup.c -> build/linux/obj/port/common/ui/game/menu_game_setup.o
+  port/common/ui/game/menu_main.c -> build/linux/obj/port/common/ui/game/menu_main.o
+  port/common/ui/game/menu_map_select.c -> build/linux/obj/port/common/ui/game/menu_map_select.o
+  port/common/ui/game/menu_pictures.c -> build/linux/obj/port/common/ui/game/menu_pictures.o
+  port/common/ui/game/menu_profile_edit.c -> build/linux/obj/port/common/ui/game/menu_profile_edit.o
+  port/common/ui/game/menu_profiles.c -> build/linux/obj/port/common/ui/game/menu_profiles.o
+  port/common/ui/game/menu_quit.c -> build/linux/obj/port/common/ui/game/menu_quit.o
+  port/common/ui/game/menu_screens.c -> build/linux/obj/port/common/ui/game/menu_screens.o
+  port/common/ui/game/menu_settings.c -> build/linux/obj/port/common/ui/game/menu_settings.o
+  port/common/ui/game/menu_style.c -> build/linux/obj/port/common/ui/game/menu_style.o
+  port/common/ui/game/powerup_timers.c -> build/linux/obj/port/common/ui/game/powerup_timers.o
+  port/common/ui/game/ui_map_list.c -> build/linux/obj/port/common/ui/game/ui_map_list.o
   port/linux/game/ai_nav.c -> build/linux/obj/port/linux/game/ai_nav.o
   port/linux/game/ambient_emitter_lighting.c -> build/linux/obj/port/linux/game/ambient_emitter_lighting.o
   port/linux/game/ammo_counter_falloff.c -> build/linux/obj/port/linux/game/ammo_counter_falloff.o
@@ -587,8 +615,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/ce_session.c -> build/linux/obj/port/linux/game/ce_session.o
   port/linux/game/chat.c -> build/linux/obj/port/linux/game/chat.o
   port/linux/game/conduct_rules.c -> build/linux/obj/port/linux/game/conduct_rules.o
-  port/linux/game/console_shell.c -> build/linux/obj/port/linux/game/console_shell.o
-  port/linux/game/controls_screen.c -> build/linux/obj/port/linux/game/controls_screen.o
   port/linux/game/coop_enemies.c -> build/linux/obj/port/linux/game/coop_enemies.o
   port/linux/game/coop_progress.c -> build/linux/obj/port/linux/game/coop_progress.o
   port/linux/game/coop_scripts.c -> build/linux/obj/port/linux/game/coop_scripts.o
@@ -599,23 +625,16 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/developer_flames.c -> build/linux/obj/port/linux/game/developer_flames.o
   port/linux/game/direct_join.c -> build/linux/obj/port/linux/game/direct_join.o
   port/linux/game/discord_game.c -> build/linux/obj/port/linux/game/discord_game.o
-  port/linux/game/duct_tape_logo.c -> build/linux/obj/port/linux/game/duct_tape_logo.o
-  port/linux/game/follow_camera.c -> build/linux/obj/port/linux/game/follow_camera.o
   port/linux/game/game_events.c -> build/linux/obj/port/linux/game/game_events.o
   port/linux/game/game_list_claims.c -> build/linux/obj/port/linux/game/game_list_claims.o
   port/linux/game/game_stats.c -> build/linux/obj/port/linux/game/game_stats.o
-  port/linux/game/guide.c -> build/linux/obj/port/linux/game/guide.o
-  port/linux/game/guide_logs.c -> build/linux/obj/port/linux/game/guide_logs.o
   port/linux/game/guide_record.c -> build/linux/obj/port/linux/game/guide_record.o
-  port/linux/game/guide_switch.c -> build/linux/obj/port/linux/game/guide_switch.o
   port/linux/game/guide_workshop.c -> build/linux/obj/port/linux/game/guide_workshop.o
   port/linux/game/halo2_mode.c -> build/linux/obj/port/linux/game/halo2_mode.o
-  port/linux/game/halt_screen.c -> build/linux/obj/port/linux/game/halt_screen.o
   port/linux/game/headhunter.c -> build/linux/obj/port/linux/game/headhunter.o
   port/linux/game/hit_sound.c -> build/linux/obj/port/linux/game/hit_sound.o
   port/linux/game/host_evidence.c -> build/linux/obj/port/linux/game/host_evidence.o
   port/linux/game/host_rules.c -> build/linux/obj/port/linux/game/host_rules.o
-  port/linux/game/hud_buttons.c -> build/linux/obj/port/linux/game/hud_buttons.o
   port/linux/game/hud_hires_tags.c -> build/linux/obj/port/linux/game/hud_hires_tags.o
   port/linux/game/invite_prompt.c -> build/linux/obj/port/linux/game/invite_prompt.o
   port/linux/game/late_join.c -> build/linux/obj/port/linux/game/late_join.o
@@ -623,7 +642,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/lighting_config.c -> build/linux/obj/port/linux/game/lighting_config.o
   port/linux/game/line_of_sight.c -> build/linux/obj/port/linux/game/line_of_sight.o
   port/linux/game/loading_screen.c -> build/linux/obj/port/linux/game/loading_screen.o
-  port/linux/game/lobby_screen.c -> build/linux/obj/port/linux/game/lobby_screen.o
   port/linux/game/lua_chimera_api.c -> build/linux/obj/port/linux/game/lua_chimera_api.o
   port/linux/game/lua_chimera_text.c -> build/linux/obj/port/linux/game/lua_chimera_text.o
   port/linux/game/lua_sapp.c -> build/linux/obj/port/linux/game/lua_sapp.o
@@ -634,22 +652,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/map_share_host.c -> build/linux/obj/port/linux/game/map_share_host.o
   port/linux/game/map_share_wire.c -> build/linux/obj/port/linux/game/map_share_wire.o
   port/linux/game/mcc_workshop.c -> build/linux/obj/port/linux/game/mcc_workshop.o
-  port/linux/game/medal_hud.c -> build/linux/obj/port/linux/game/medal_hud.o
-  port/linux/game/menu_controls.c -> build/linux/obj/port/linux/game/menu_controls.o
-  port/linux/game/menu_delta_profile.c -> build/linux/obj/port/linux/game/menu_delta_profile.o
-  port/linux/game/menu_direct_ip.c -> build/linux/obj/port/linux/game/menu_direct_ip.o
-  port/linux/game/menu_find_game.c -> build/linux/obj/port/linux/game/menu_find_game.o
   port/linux/game/menu_functions.c -> build/linux/obj/port/linux/game/menu_functions.o
-  port/linux/game/menu_game_setup.c -> build/linux/obj/port/linux/game/menu_game_setup.o
-  port/linux/game/menu_main.c -> build/linux/obj/port/linux/game/menu_main.o
-  port/linux/game/menu_map_select.c -> build/linux/obj/port/linux/game/menu_map_select.o
-  port/linux/game/menu_pictures.c -> build/linux/obj/port/linux/game/menu_pictures.o
-  port/linux/game/menu_profile_edit.c -> build/linux/obj/port/linux/game/menu_profile_edit.o
-  port/linux/game/menu_profiles.c -> build/linux/obj/port/linux/game/menu_profiles.o
-  port/linux/game/menu_quit.c -> build/linux/obj/port/linux/game/menu_quit.o
-  port/linux/game/menu_screens.c -> build/linux/obj/port/linux/game/menu_screens.o
-  port/linux/game/menu_settings.c -> build/linux/obj/port/linux/game/menu_settings.o
-  port/linux/game/menu_style.c -> build/linux/obj/port/linux/game/menu_style.o
   port/linux/game/menu_tags.c -> build/linux/obj/port/linux/game/menu_tags.o
   port/linux/game/moderation_screen.c -> build/linux/obj/port/linux/game/moderation_screen.o
   port/linux/game/modern_lighting_scene.c -> build/linux/obj/port/linux/game/modern_lighting_scene.o
@@ -674,7 +677,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/plasma_falloff.c -> build/linux/obj/port/linux/game/plasma_falloff.o
   port/linux/game/plasma_lighting.c -> build/linux/obj/port/linux/game/plasma_lighting.o
   port/linux/game/plasma_occlusion.c -> build/linux/obj/port/linux/game/plasma_occlusion.o
-  port/linux/game/powerup_timers.c -> build/linux/obj/port/linux/game/powerup_timers.o
   port/linux/game/profile_names.c -> build/linux/obj/port/linux/game/profile_names.o
   port/linux/game/profile_screen.c -> build/linux/obj/port/linux/game/profile_screen.o
   port/linux/game/render_enumerate.c -> build/linux/obj/port/linux/game/render_enumerate.o
@@ -690,7 +692,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/structure_culling.c -> build/linux/obj/port/linux/game/structure_culling.o
   port/linux/game/team_change.c -> build/linux/obj/port/linux/game/team_change.o
   port/linux/game/titles.c -> build/linux/obj/port/linux/game/titles.o
-  port/linux/game/ui_map_list.c -> build/linux/obj/port/linux/game/ui_map_list.o
   port/linux/game/view_dark.c -> build/linux/obj/port/linux/game/view_dark.o
   port/linux/game/voice_game.c -> build/linux/obj/port/linux/game/voice_game.o
   source/ai/action_alert.c -> build/linux/obj/source/ai/action_alert.o
@@ -1336,7 +1337,7 @@ flags: --target=i686-linux-gnu -m32 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS
   port/linux/src/posix_upnp.c -> build/linux/obj/port/linux/src/posix_upnp.o
 
 flags: --target=i686-linux-gnu -m32 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -fno-pic -O2 -g -Wall -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -Iport/linux/src -DHALO_GAME_BROWSER -Iport/third_party/stb
-  port/linux/src/posix_ui_font.c -> build/linux/obj/port/linux/src/posix_ui_font.o
+  port/common/ui/host/posix_ui_font.c -> build/linux/obj/port/common/ui/host/posix_ui_font.o
 
 flags: --target=i686-linux-gnu -m32 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -fno-pic -O2 -g -Wall -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -Iport/linux/src -DHALO_GAME_BROWSER -Iport/third_party/vulkan-headers/include
   port/linux/src/posix_modern_lighting_rt.c -> build/linux/obj/port/linux/src/posix_modern_lighting_rt.o

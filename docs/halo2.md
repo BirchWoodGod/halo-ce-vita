@@ -92,9 +92,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 Expect rough edges in physics, effects and animation. What each game does and
 the bugs we know about: [What plays where](features.md) and
-[Known issues](known-issues.md). The campaign is not
-the mode's aim yet: its levels load, and the work so far has gone to
-multiplayer.
+[Known issues](known-issues.md). The campaign plays, in
+co-op too, with gaps in its scripts and enemies.
 
 ## Halo 3 (Beta)
 
@@ -111,9 +110,9 @@ Halo 3 is a mode the same way, from the same units:
    `--mode halo3_xbox360` for one run). The Xbox 360 files never read
    MCC's install.
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
-   the campaign, custom games and Forge lobbies and its settings.
-   Matchmaking and Theater are left off. Custom games host and join
-   online the way Halo 2's do, from Halo 3's own game list.
+   the campaign, custom games, matchmaking and Forge lobbies and its
+   settings. Theater isn't there yet. Custom games host and join online
+   the way Halo 2's do, from Halo 3's own game list.
    `HALO_H3_START_MISSION=010_jungle` opens a mission directly.
 4. Each mission is made in memory from your MCC map as it loads, in parts
    (one for each structure BSP, made on a worker thread as you near it):
@@ -189,3 +188,48 @@ the mode at the start. The OpenGL ES renderer has none of Halo 2's and Halo
   `halo2.physics_engine = "rukus"` (`HALO_H2_PHYSICS_ENGINE`, or the older
   `HALO_H2_JOLT_HULLS=1`); a joiner plays as its host does.
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.
+
+### Joining a game in progress, and how many players
+
+What the Xbox game does, read from the Halo 2 decompilation (file:line at
+its commit 4efae55fd), and what this mode does.
+
+- **Game types carry neither.** A game type (`s_game_variant`,
+  `include/game_variant_validation.h:173`) has no player count and no
+  join-in-progress rule. Its per-player limits are the living players per
+  side and the team count (`src/game_variant_fields.cpp:242` and `:724`).
+- **The player count is the session's.** A session holds 16 players at most
+  (`include/network_player_limits.h:5`), and starts at 16
+  (`src/network_session_host_and_peers.cpp:3296`,
+  `src/network_session_membership.cpp:139`). Only the host changes it
+  (`src/network_session_parameters_set.cpp:12`): matchmaking sets the
+  playlist's player limit (`src/session_states.cpp:1572`), and the campaign
+  sets 2 (`src/network_session_client.cpp:685`,
+  `include/network_player_limits.h:9`). Custom games stay at 16. The host
+  refuses a join when the session is full
+  (`src/network_session_host_and_peers.cpp:1078`, `:3161`).
+- **Joining while a custom game is played is allowed.** The host refuses a
+  join only when the session is private, full, or changing hosts
+  (`src/network_session_host_and_peers.cpp:3144`). The game being played
+  isn't one of those reasons. A friend's game shows as joinable while the
+  party is public and has room, except from the start of matchmaking to the
+  end of the match, and while a campaign difficulty is picked
+  (`src/session_local_users.cpp:772`, `src/player_slot_state.cpp:1477`).
+- **A machine that joins mid-game plays from the next game.** The game's
+  roster is cleared when a game starts and built once, from the players
+  there then (`src/session_states.cpp:974`, `:261`,
+  `src/network_session_client.cpp:640`). The simulation takes in every
+  machine in the session (`src/simulation_session_tracking.cpp:89`) and
+  catches a late machine up on the game's objects
+  (`src/simulation_world_and_updates.cpp:1835`), but its players aren't in
+  that roster until the next game builds one. This comes from reading the
+  code, not from playing it on an Xbox.
+
+This mode, on Halo 2 levels:
+
+- The most players is the host's setting (`network_game_server_port_set_settings`
+  in `network_server_manager.c`), never the game type's, as on the Xbox. A
+  PC host can go past 16.
+- A player who joins a game in progress spawns at once, as in Halo 1,
+  unless the host turns on `network.late_join_hold` (`late_join.c`). With
+  it on, they watch until the next game, which is what the Xbox game does.

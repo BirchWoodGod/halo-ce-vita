@@ -38,7 +38,6 @@ change.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -108,6 +107,8 @@ types only) */
 #endif
 
 void platform_log(const char *format, ...);
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 /* (the platform layer's, platform.h: a folder's files by Xbox path) */
 void *platform_find_open(const char *xbox_pattern);
 int platform_find_next(void *find, char *name, unsigned long size);

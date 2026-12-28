@@ -80,7 +80,8 @@ writes layout 2.
 ## Platform numbers in a build
 
 A build sends the platform it was built for: Windows, Mac, Linux (Steam
-Deck when Steam sets `SteamDeck=1`), Android, FreeBSD, iOS, Apple TV and the
+Deck when Steam sets `SteamDeck=1`), the Steam Deck's own build (always
+the Steam Deck, `configure.py --steam-deck`), Android, FreeBSD, iOS, Apple TV and the
 console builds pick their own, and anything else sends `unknown` (0). A
 port built from this repository names its own with
 `-DHALO_DELTA_PLATFORM=_delta_platform_<name>` (`_delta_platform_ps3`, say).

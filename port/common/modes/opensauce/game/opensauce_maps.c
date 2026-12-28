@@ -37,7 +37,6 @@ is here.
 */
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "../../../../linux/game/game_assets.h"
 #include "errors.h"
 #include "halo_map_packs.h"

@@ -3753,7 +3753,7 @@ void network_damage_handle_reports(
 
 	/* (network.hit_line_of_sight: on refuses hits with no line of sight;
 	off, the default, only logs them) */
-	damage_line_of_sight_enforced = config_boolean("network.hit_line_of_sight") != 0;
+	damage_line_of_sight_enforced = config_boolean("network.hit_line_of_sight") != 0; HALO2(if (!damage_line_of_sight_enforced) { boolean halo2_mode_active(void); boolean halo3_mode_active(void); damage_line_of_sight_enforced = halo2_mode_active() && !halo3_mode_active() && config_boolean("network.hit_line_of_sight_halo2") != 0; }) /* port (Halo 2 mode: network.hit_line_of_sight_halo2 refuses them in a Halo 2 game alone, #4042; one line, so that the mode-off build's line numbers stay) */
 	{
 		char const *network_test = config_string("debug.network_test");
 

@@ -1319,6 +1319,7 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
 		match->teams = heard->teams;
 		match->minimum_players = heard->minimum_players;
+		match->bots = heard->bots;
 		/* (the site's expiry by this server's clock: the site said its own
 		time with the reservation, "now") */
 		{

@@ -87,6 +87,8 @@ The Linux AppImage runs on the Steam Deck. Do the first start in Desktop Mode: G
 
 The Steam button opens Steam's menu, not the Delta Guide. Open the Guide from the pause menu's **DELTA** instead.
 
+There is also a test build made for the Deck, `Chupathingy-<version>-SteamDeck.zip`, with the Deck's own defaults and a STEAM DECK page in the Guide. To set it up, see [The Steam Deck build](../steamdeck.md).
+
 When a new version is out, the main menu says so. Install it in **SETTINGS > NETWORK SETUP > UPDATES**. It works in Game Mode.
 
 ## Android

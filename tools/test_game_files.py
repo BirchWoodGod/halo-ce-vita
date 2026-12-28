@@ -612,5 +612,5 @@ def test_the_game_list_thread_polls_it():
     browser = (SRC / "browser.c").read_text(encoding="utf-8")
     thread = browser[browser.index("static void *browser_thread("):browser.index("static void withdraw_at_exit(")]
     assert "delta_adapter_game_files_poll();" in thread
-    guide = (ROOT / "port" / "linux" / "game" / "guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port" / "common" / "ui" / "game" / "guide.c").read_text(encoding="utf-8")
     assert "delta_config_files_poll" not in guide and "delta_config_files_fetch" not in guide

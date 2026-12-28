@@ -577,7 +577,7 @@ symbols in this file:
 #include "networking/network_server_manager.h"
 #include "networking/network_game_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
@@ -620,7 +620,7 @@ void game_stats_game_extra(boolean host, char *text, long size);
 boolean game_stats_line_full(long player_index, boolean host);
 #endif
 #ifdef HALO_MEDAL_ICONS
-/* port: display.medals's kill feed (port/linux/game/medal_hud.c) */
+/* port: display.medals's kill feed (port/common/ui/game/medal_hud.c) */
 void medal_hud_hold(boolean hold);
 #endif
 
@@ -6128,7 +6128,7 @@ void game_engine_player_killed(
 		struct data_iterator iterator;
 
 		/* port: a player quitting's lines take no medals (display.medals:
-		port/linux/game/medal_hud.c) */
+		port/common/ui/game/medal_hud.c) */
 #ifdef HALO_MEDAL_ICONS
 		medal_hud_hold(TRUE);
 #endif

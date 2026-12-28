@@ -246,6 +246,8 @@ enum
 	_h3s_bink_on,           /* (play_credits_unskippable / play_bink_movie - a movie this port does not play) */
 	_h3s_zone_volume_enable, /* (zone_set_trigger_volume_enable) */
 	_h3s_bink_off,          /* (stop_bink_movie) */
+	_h3s_camera_set,        /* (camera_set: the camera to a cutscene camera point over some ticks) */
+	_h3s_camera_control,    /* (camera_control: the scripted camera on or off) */
 	_h3s_text_title,        /* (cinematic_set_title: a chapter title, h3_campaign_text.c) */
 	_h3s_text_line,         /* (cinematic_set_chud_objective: the HUD's objective line) */
 	_h3s_objectives_show,   /* (objectives_show_up_to) */
@@ -340,7 +342,7 @@ static struct
 	{ "ai_combat_status", _h3s_ai_combat_status }, { "vs_running_atom", _h3s_vignette_running },
 	{ "vs_running_atom_movement", _h3s_vignette_running }, { "vs_running_atom_action", _h3s_vignette_running },
 	{ "vs_running_atom_dialogue", _h3s_vignette_running },
-	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
+	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "camera_set", _h3s_camera_set }, { "camera_control", _h3s_camera_control }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
 	{ "cinematic_set_title", _h3s_text_title }, { "cinematic_set_chud_objective", _h3s_text_line }, { "objectives_show_up_to", _h3s_objectives_show },
 	{ "objectives_finish_up_to", _h3s_objectives_finish }, { "objectives_clear", _h3s_objectives_clear },
 	{ "hud_activate_team_nav_point_flag", _h3s_nav_point_on }, { "hud_deactivate_team_nav_point_flag", _h3s_nav_point_off },
@@ -467,6 +469,7 @@ enum
 	_step_wave,             /* (Firefight: ai_place_wave(_in_limbo): a: the call's expression) */
 	_step_objective_reset,  /* (Firefight: ai_reset_objective: a: the call's expression) */
 	_step_gp,               /* (ODST: gp_boolean_set / gp_integer_set: a: the progress value's slot, b: the expression of its value) */
+	_step_camera,           /* (camera_set: a: the camera point, b: the expression of its ticks; camera_control: a: NONE, b: its value's) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -721,6 +724,7 @@ static struct
 	long refused_next, switches_refused, switches_back, last_switch_clock, last_switch_from, put_back, lifted;
 	real_point3d inside;            /* (where the player last stood on a floor inside a cluster of the BSP in) */
 	boolean inside_valid;
+	long inside_bsp;                /* (the structure BSP in when it was) */
 	/* a seam sealer held shut after a refused switch through it while the player stays near: its
 	breakable index (0 none), where, in which BSP */
 	short held_seam;
@@ -1999,6 +2003,7 @@ unless HALO_H3_RUN_CINEMATICS=1 */
 enum
 {
 	H3CIN_SCNR_CUTSCENE_FLAGS = 0x428,
+	H3CIN_SCNR_CAMERA_POINTS = 0x434,
 	H3CIN_SCNR_CINEMATICS = 0x708,
 	H3CIN_MAXIMUM = 32,
 	H3CIN_SCENES = 24,
@@ -2055,6 +2060,22 @@ static struct
 	long played, skipped;
 } h3cin = { 0, { { { 0 } } }, NONE };
 
+/* the scripts' own camera - camera_control and camera_set to the scenario's cutscene camera points (130's credits:
+epilogue_camera moves among credits_background..4) -, and a skippable block of a script that is not one of the
+cinematics played here: (if (cinematic_skip_start) ...) - 130's credits are one. The player's skip ends the block as
+its revert to the skip's checkpoint would: (cinematic_skip_start) answers no, the thread goes on after it */
+enum { H3CAM_POINTS = 64 };
+static struct
+{
+	long point_count;
+	struct { char name[32]; float position[3], yaw, pitch; } points[H3CAM_POINTS];
+	boolean control, set;
+	long from_clock, ticks;
+	float from_position[3], from_yaw, from_pitch, position[3], yaw, pitch;
+	long block_thread, block_begin, block_end, block_depth;   /* (NONE: no block) */
+	boolean bink;                                             /* (a movie's black screen up) */
+} h3cam = { 0 };
+
 boolean h3_level_parts_on(void);
 int h3_level_part_request(long bsp);
 int h3_level_part_request_urgent(long bsp);
@@ -2101,6 +2122,8 @@ static void h3cin_clear(void)
 	}
 	memset(&h3cin, 0, sizeof(h3cin));
 	h3cin.playing = NONE;
+	memset(&h3cam, 0, sizeof(h3cam));
+	h3cam.block_thread = NONE;
 }
 
 /* (h3_campaign_gather) the scenario's cinematics read */
@@ -2110,6 +2133,29 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 	unsigned long elements = 0, flags = 0;
 
 	h3cin_clear();
+	/* (the cutscene camera points: name 0x4, position 0x24, yaw and pitch 0x30) */
+	{
+		long point_count = 0;
+		unsigned long points = 0;
+
+		if (h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CAMERA_POINTS), 0x3C, &point_count, &points))
+		{
+			for (i = 0; i < point_count && h3cam.point_count < H3CAM_POINTS; i++)
+			{
+				unsigned long at = points + 0x3C * (unsigned long)i;
+
+				memset(h3cam.points[h3cam.point_count].name, 0, 32);
+				if (!h3_cache_read(cache, at + 4, 31, h3cam.points[h3cam.point_count].name) ||
+					!h3_cache_read(cache, at + 0x24, 12, h3cam.points[h3cam.point_count].position))
+					break;
+				h3cam.points[h3cam.point_count].yaw = h3_cache_readf(cache, at + 0x30);
+				h3cam.points[h3cam.point_count].pitch = h3_cache_readf(cache, at + 0x34);
+				h3cam.point_count++;
+			}
+			if (h3cam.point_count)
+				platform_log("h3 cinematics: %ld cutscene camera points (camera_set)", h3cam.point_count);
+		}
+	}
 	/* (H3S_AT: in Halo 3: ODST's scenarios both 0x40 later) */
 	if (!h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CINEMATICS), 0x10, &count, &elements) || count < 1)
 		return;
@@ -2491,11 +2537,39 @@ boolean h3_cinematics_camera_frame(real_point3d *position, real_vector3d *forwar
 
 /* (main.c's cutscene skip: the accept button, START) the cinematic ended
 there, not the engine's revert to its checkpoint: TRUE if one played */
+static boolean skip_block_skip(void);
+
 boolean h3_cinematic_skip(void)
 {
 	if (h3cin.playing == NONE)
-		return FALSE;
+		return skip_block_skip();
 	h3cin_end(TRUE);
+	return TRUE;
+}
+
+/* (h2_cinematics.c's camera hook, Halo 3 mode) the scripts' camera_set camera, while they hold the camera and no
+cinematic of ours plays: from where it was to the point, eased over the ticks */
+boolean h3_campaign_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view)
+{
+	float f, yaw, pitch;
+
+	if (!h3cam.set || !h3cam.control || h3cin.playing != NONE)
+		return FALSE;
+	f = h3cam.ticks > 0 ? (float)(h3s.clock - h3cam.from_clock) / (float)h3cam.ticks : 1.0f;
+	f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+	f = f * f * (3.0f - 2.0f * f);
+	position->x = h3cam.from_position[0] + (h3cam.position[0] - h3cam.from_position[0]) * f;
+	position->y = h3cam.from_position[1] + (h3cam.position[1] - h3cam.from_position[1]) * f;
+	position->z = h3cam.from_position[2] + (h3cam.position[2] - h3cam.from_position[2]) * f;
+	yaw = h3cam.from_yaw + (h3cam.yaw - h3cam.from_yaw) * f;
+	pitch = h3cam.from_pitch + (h3cam.pitch - h3cam.from_pitch) * f;
+	forward->i = cosf(pitch) * cosf(yaw);
+	forward->j = cosf(pitch) * sinf(yaw);
+	forward->k = sinf(pitch);
+	up->i = -sinf(pitch) * cosf(yaw);
+	up->j = -sinf(pitch) * sinf(yaw);
+	up->k = cosf(pitch);
+	*field_of_view = 70.0f * 3.14159265f / 180.0f;
 	return TRUE;
 }
 
@@ -4030,6 +4104,19 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_bink_on:
 	case _h3s_bink_off:
 		step_add(_step_bink, function == _h3s_bink_on, 0);
+		break;
+	case _h3s_camera_set:
+	{
+		unsigned char const *point = expression_at(argument);
+		long index = expression_index(point);
+
+		if (point && index >= 0 && index < h3cam.point_count)
+			step_add(_step_camera, index, (long)expression_next(point));
+		break;
+	}
+	case _h3s_camera_control:
+		if (expression_at(argument))
+			step_add(_step_camera, NONE, (long)argument);
 		break;
 	case _h3s_text_title:
 	case _h3s_text_line:
@@ -5616,6 +5703,65 @@ static void script_run(long script, long tick)
 	h3s_frame_script = before;
 }
 
+/* (a (if (cinematic_skip_start) ...) taken, not one of the cinematics played here - those skip themselves) the
+block skippable: the engine's skip window open, the block's end kept for the player's skip */
+static void skip_block_begun(long script, struct h3s_script const *s, struct h3s_step const *step)
+{
+	unsigned char const *e = expression_at((unsigned long)step->b);
+	long called = e ? expression_script(e) : NONE;
+
+	if (called == NONE || strcmp(h3s.scripts[called].name, "cinematic_skip_start") || step->a <= s->pc || h3cin.playing != NONE)
+		return;
+	h3cam.block_thread = script;
+	h3cam.block_begin = s->pc;
+	h3cam.block_end = step->a;
+	h3cam.block_depth = s->depth;
+	cinematic_skip_start();
+	run_event("cinematic", "%s: a skippable block begins (steps %ld to %ld)", s->name, s->pc, step->a);
+}
+
+static void skip_block_over(char const *why)
+{
+	if (h3cam.block_thread == NONE)
+		return;
+	run_event("cinematic", "%s: the skippable block is over (%s)", h3s.scripts[h3cam.block_thread].name, why);
+	h3cam.block_thread = NONE;
+	if (h3cin.playing == NONE)
+		cinematic_skip_stop();
+}
+
+/* (h3_cinematic_skip, the player's skip with no cinematic of ours playing) a skippable block ended as the revert to
+its checkpoint would end it: its thread on after the block, a movie's screen and the scripts' camera let go */
+static boolean skip_block_skip(void)
+{
+	struct h3s_script *s;
+
+	if (h3cam.block_thread == NONE || h3cam.block_thread >= h3s.script_count)
+		return FALSE;
+	s = &h3s.scripts[h3cam.block_thread];
+	if (!s->running || s->depth < h3cam.block_depth)
+	{
+		skip_block_over("its thread gone");
+		return FALSE;
+	}
+	s->depth = h3cam.block_depth;
+	s->pc = h3cam.block_end;
+	s->wake_tick = h3s.clock;
+	s->wait_deadline = 0;
+	if (h3cam.bink)
+	{
+		h3cam.bink = FALSE;
+		hs_compile_and_evaluate("cinematic_stop");
+	}
+	h3cam.set = FALSE;
+	h3cam.control = FALSE;
+	hs_compile_and_evaluate("camera_control 0");
+	hs_compile_and_evaluate("fade_in 0 0 0 15");
+	run_event("cinematic", "%s: the skippable block skipped by the player (on at step %ld)", s->name, h3cam.block_end);
+	skip_block_over("skipped");
+	return TRUE;
+}
+
 static void script_run_steps(long script, long tick)
 {
 	struct h3s_script *s = &h3s.scripts[script];
@@ -5628,6 +5774,9 @@ static void script_run_steps(long script, long tick)
 		struct h3s_step const *step = &h3s.steps[s->pc];
 		float value;
 
+		/* (a skippable block's thread past its end, or out of it: the block over) */
+		if (script == h3cam.block_thread && s->depth == h3cam.block_depth && (s->pc >= h3cam.block_end || s->pc < h3cam.block_begin))
+			skip_block_over("its end");
 		switch (step->kind)
 		{
 		case _step_end:
@@ -5858,20 +6007,84 @@ static void script_run_steps(long script, long tick)
 			level with his HUD and gun for its length. Now the screen is black and the HUD hidden for it (cinematic_start, a fade
 			to black), as the movie's screen would be. A known gap: the credits themselves are not shown. HALO_H3_BINK_BLACK=0:
 			as before) */
+			/* (now the scenario's own view under it, not black: the scripts move the camera through its
+			credits_background points (epilogue_camera) with the credits' music, and only the movie's frames are
+			missing. HALO_H3_BINK_BLACK=1: the black screen, as before) */
 			if (!(HALO_ENV_TICK("HALO_H3_BINK_BLACK") && !atoi(HALO_ENV_TICK("HALO_H3_BINK_BLACK"))))
 			{
+				boolean black = HALO_ENV_TICK("HALO_H3_BINK_BLACK") && atoi(HALO_ENV_TICK("HALO_H3_BINK_BLACK"));
+
 				if (step->a)
 				{
 					hs_compile_and_evaluate("cinematic_start");
-					hs_compile_and_evaluate("fade_out 0 0 0 0");
+					if (black)
+						hs_compile_and_evaluate("fade_out 0 0 0 0");
 				}
 				else
 				{
 					hs_compile_and_evaluate("cinematic_stop");
-					hs_compile_and_evaluate("fade_in 0 0 0 15");
+					if (black)
+						hs_compile_and_evaluate("fade_in 0 0 0 15");
 				}
-				run_event("cinematic", "%s: a Bink movie %s (not played here: the screen black, the HUD hidden - a known gap)", s->name,
-					step->a ? "begins" : "ends");
+				h3cam.bink = step->a != 0;
+				run_event("cinematic", "%s: a Bink movie %s (not played here: the scenario's view under it, the HUD hidden - a known gap)",
+					s->name, step->a ? "begins" : "ends");
+			}
+			s->pc++;
+			break;
+		case _step_camera:
+			if (step->a == NONE)
+			{
+				/* (camera_control) */
+				if (evaluate((unsigned long)step->b, &value, 0))
+				{
+					h3cam.control = value != 0.0f;
+					if (!h3cam.control)
+						h3cam.set = FALSE;
+					hs_compile_and_evaluate(h3cam.control ? "camera_control 1" : "camera_control 0");
+				}
+			}
+			else
+			{
+				/* (camera_set point ticks: from where the camera is to the point, over the ticks) */
+				float ticks = 0.0f;
+
+				if (!evaluate((unsigned long)step->b, &ticks, 0))
+					ticks = 0.0f;
+				if (h3cam.set && ticks > 0.0f)
+				{
+					float f = h3cam.ticks > 0 ? (float)(h3s.clock - h3cam.from_clock) / (float)h3cam.ticks : 1.0f;
+
+					f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+					h3cam.from_position[0] += (h3cam.position[0] - h3cam.from_position[0]) * f;
+					h3cam.from_position[1] += (h3cam.position[1] - h3cam.from_position[1]) * f;
+					h3cam.from_position[2] += (h3cam.position[2] - h3cam.from_position[2]) * f;
+					h3cam.from_yaw += (h3cam.yaw - h3cam.from_yaw) * f;
+					h3cam.from_pitch += (h3cam.pitch - h3cam.from_pitch) * f;
+				}
+				memcpy(h3cam.position, h3cam.points[step->a].position, sizeof(h3cam.position));
+				h3cam.yaw = h3cam.points[step->a].yaw;
+				h3cam.pitch = h3cam.points[step->a].pitch;
+				if (!h3cam.set || ticks <= 0.0f)
+				{
+					memcpy(h3cam.from_position, h3cam.position, sizeof(h3cam.position));
+					h3cam.from_yaw = h3cam.yaw;
+					h3cam.from_pitch = h3cam.pitch;
+				}
+				/* (the shorter way round) */
+				while (h3cam.yaw - h3cam.from_yaw > 3.14159265f)
+					h3cam.from_yaw += 6.2831853f;
+				while (h3cam.from_yaw - h3cam.yaw > 3.14159265f)
+					h3cam.from_yaw -= 6.2831853f;
+				h3cam.from_clock = h3s.clock;
+				h3cam.ticks = (long)ticks;
+				h3cam.set = TRUE;
+				if (!h3cam.control)
+				{
+					h3cam.control = TRUE;
+					hs_compile_and_evaluate("camera_control 1");
+				}
+				run_event("camera", "%s: the camera to %s over %ld ticks", s->name, h3cam.points[step->a].name, h3cam.ticks);
 			}
 			s->pc++;
 			break;
@@ -6598,7 +6811,10 @@ static void script_run_steps(long script, long tick)
 				if (value == 0.0f)
 					s->pc = step->a;
 				else
+				{
+					skip_block_begun(script, s, step);
 					s->pc++;
+				}
 				break;
 			}
 			/* (Firefight's log: which conditions are not known, a few) */
@@ -7948,6 +8164,7 @@ static boolean teleport_switch(long bsp)
 	unsigned long long began = vita_host_time_us() / 1000ULL;
 	int state;
 
+	h3_level_part_request_urgent(bsp);
 	while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE && vita_host_time_us() / 1000ULL - began < 120000)
 		Sleep(5);
 	if (state != PART_READY_STATE)
@@ -8090,8 +8307,12 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 	}
 	/* (the player outside both BSPs' clusters - 010's grunt camp: he walked through BSP 3's opened seam
 	sealer at -48.6 57.8 into a place no BSP holds, cluster -1 in BSP 3 and in BSP 4, no floor in either (on 010) -:
-	switched back and put back where he last stood inside the level, as the sealer, a wall there, would have held him) */
-	if (check && !floor_after && installed != NONE && h3s.inside_valid)
+	switched back and put back where he last stood inside the level, as the sealer, a wall there, would have held him.
+	Only when the BSP switched back to has no floor under him either, and only to a place he stood in that BSP: on
+	Floodgate's BSP 4/5 door (door_sm_ab07) he stood on the door's floor - an object of BSP 4's part, no cluster -,
+	BSP 5 had none, and he was put back where he had last stood in BSP 0, with BSP 4 in: no floor there, he fell 40
+	units and died, on both file sets. With BSP 4's floor under him he is switched back where he stands, below) */
+	if (check && !floor_after && !floor_before && installed != NONE && h3s.inside_valid && h3s.inside_bsp == installed)
 	{
 		struct location location;
 		real_point3d from = *point;
@@ -8277,7 +8498,9 @@ static void parts_switch_check(real_point3d const *point)
 	state = h3_level_part_request(bsp);
 	if (state != PART_READY_STATE && state != PART_FAILED_STATE)
 	{
-		/* (not made yet: the worker's finish waited for - the game stops for it) */
+		/* (not made yet: made next - before the zone set's others still queued -, the worker's finish waited for -
+		the game stops for it) */
+		state = h3_level_part_request_urgent(bsp);
 		unsigned long long began = vita_host_time_us() / 1000ULL;
 
 		platform_log("h3 parts: the player at %.2f %.2f %.2f is in structure BSP %ld, its part not made yet: waited for", point->x, point->y,
@@ -8334,7 +8557,7 @@ static void segment_check(real_point3d const *point)
 		from.z += 0.5f;
 		scenario_location_from_point(&location, &from);
 		if (location.cluster_index != NONE && floor_probe(point, 1.0f, TRUE, FALSE, &hit))
-			h3s.inside = *point, h3s.inside.z += 0.1f, h3s.inside_valid = TRUE;
+			h3s.inside = *point, h3s.inside.z += 0.1f, h3s.inside_valid = TRUE, h3s.inside_bsp = h3_level_parts_installed();
 	}
 	/* (a zone set's trigger volume entered - not stood in -: that set) */
 	for (k = 0; k < h3s.zone_set_volume_count; k++)
@@ -10573,7 +10796,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "text", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset", "progress" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset", "progress", "camera" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
@@ -11128,6 +11351,25 @@ static boolean objective_item(long object_index, struct object_datum const *obje
 	return object->object.type == _object_type_weapon && weapon_is_flag(object_index);
 }
 
+/* a body still holding a weapon: not garbage yet. The weapon in a unit's
+hands drops some way into its death animation (units.c,
+weapon_drop_delay_ticks: a quarter to three quarters of its frames), the
+rest of its weapons as it dies. A flag carrier's body taken in that time
+took the flag with it, which the engine refuses (objects.c #829,
+object_delete_initial_recursive: a halt; Orbital's volume holds the whole
+level). Its weapon drops, and a later pass takes the body */
+static boolean recycling_body_holds_weapon(struct unit_datum const *unit)
+{
+	long slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		if (unit->unit.weapon_object_indices[slot] != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* what lies in the level's recycling volume past the number it keeps -
 loose weapons and equipment, bodies no player watches - taken, every ten
 seconds as the level's script asks. Vehicles are not: one past the edge
@@ -11151,7 +11393,8 @@ static void recycling_update(void)
 			long player_index = ((struct unit_datum *)object)->unit.player_index;
 
 			if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				(player_index != NONE && player_get(player_index)->unit_index == iterator.index))
+				(player_index != NONE && player_get(player_index)->unit_index == iterator.index) ||
+				recycling_body_holds_weapon((struct unit_datum *)object))
 			{
 				continue;
 			}
@@ -11168,6 +11411,62 @@ static void recycling_update(void)
 		object_delete(iterator.index);
 		h3k.recycled++;
 	}
+}
+
+/* (tests only) "@equip recycle flag": the first local player put where the
+first other team's CTF flag no one holds lies, which he picks up as he
+would walking over it; "@equip recycle now [KEEP]": the recycling volume's
+pass on this tick, keeping KEEP (else the level's number) of what it
+holds. A repro of a carrier's body taken with the flag: the flag, "@equip
+gp die", then a pass a few ticks on */
+boolean h3_recycling_test_command(char const *command)
+{
+	int keep = -1;
+
+	if (!command || strncmp(command, "@equip recycle ", 15))
+		return FALSE;
+	command += 15;
+	if (!strcmp(command, "flag"))
+	{
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long flag_index = NONE;
+
+		object_iterator_new(&iterator, _object_mask_weapon, 0);
+		while (player && flag_index == NONE && (object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			if (weapon_is_flag(iterator.index) && object->object.parent_object_index == NONE &&
+				object->object.owner_team_index != player->team_index)
+			{
+				flag_index = iterator.index;
+			}
+		}
+		if (flag_index != NONE && player->unit_index != NONE)
+		{
+			real_point3d at = object_get(flag_index)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(player->unit_index, &at, NULL, NULL);
+		}
+		platform_log("h3 level: recycle test: flag %08lx%s", (unsigned long)flag_index, flag_index != NONE ? ", the player put at it" : "");
+		return TRUE;
+	}
+	if (!strcmp(command, "now") || sscanf(command, "now %d", &keep) == 1)
+	{
+		short most = h3k.recycling_most;
+		long recycled = h3k.recycled;
+
+		if (keep >= 0)
+			h3k.recycling_most = (short)keep;
+		h3k.recycling_tick = (long)game_time_get() + 1;
+		recycling_update();
+		h3k.recycling_most = most;
+		platform_log("h3 level: recycle test: %s, %ld taken", h3k.recycling_set ? "a pass" : "no recycling volume", h3k.recycled - recycled);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 void h3_kill_volumes_update(void)
@@ -11604,6 +11903,15 @@ boolean h3_cinematics_camera_frame(void *position, void *forward, void *up, void
 	return FALSE;
 }
 
+boolean h3_campaign_camera_frame(void *position, void *forward, void *up, void *field_of_view)
+{
+	(void)position;
+	(void)forward;
+	(void)up;
+	(void)field_of_view;
+	return FALSE;
+}
+
 boolean h3_cinematic_skip(void)
 {
 	return FALSE;
@@ -11618,6 +11926,12 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	(void)cache;
 	(void)scenario;
+}
+
+boolean h3_recycling_test_command(char const *command)
+{
+	(void)command;
+	return FALSE;
 }
 
 void h3_kill_volumes_update(void)

@@ -1,4 +1,4 @@
-"""The shelf's GET ART (port/linux/src/launcher.c, launcher.game_list =
+"""The shelf's GET ART (port/common/ui/host/launcher.c, launcher.game_list =
 "shelf"): a title's banner and hero from SteamGridDB, with the player's own
 API key. The fetch's code, taken from the source, compiled with a plain HTTP
 stand-in for the game's client and the game's own picture check (stb_image),
@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "launcher.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 STB = ROOT / "port" / "third_party" / "stb"
 KEY = "0123456789abcdef0123456789abcdef"
 

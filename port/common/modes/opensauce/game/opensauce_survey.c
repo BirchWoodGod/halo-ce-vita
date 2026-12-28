@@ -25,7 +25,6 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 */
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "errors.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"

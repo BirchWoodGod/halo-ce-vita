@@ -6,7 +6,8 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
 
 - **Idle.** The server hosts its playlist's first game as usual, but on no
   list and with the countdown held, so nobody plays there. Its status tells
-  the site it is free, and which playlists it plays.
+  the site it is free, which playlists it plays, and (Halo 2, Halo 3) its
+  set of files: the site gives it only that set's playlists.
 - **Reserved.** The site's poll answer names a match: the server checks it
   can play the map and game type (else it refuses it, and the site tries
   another server), plays them next (dedicated_server_play), and makes a
@@ -27,6 +28,15 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   every reserved machine is in, or after START_WAIT with at least the
   match's minimum, the countdown runs; fewer than that, and the match ends
   unplayed, so its players go back to the queue.
+- **Bots.** A match the site started short of its playlist's least (no
+  one else searched in time) names the bots to add ("bots"). Once it
+  starts, the multiplayer bots (mpbots_lobby.c) fill it: at most
+  MATCH_BOTS_PER_PLAYER for each of its people in the game, never more than
+  the site said, and never into a reserved player's place. A player who
+  leaves takes their bots with them; all gone, the game ends as an empty
+  one does. The status says the server can add them ("bots": true; not
+  with HALO_DEDICATED_MATCHMAKING_BOTS=false, nor in a build without the
+  bots), and the site starts a short match only on such a server.
 - **Playing, done.** A player who leaves is marked as having quit; one who
   comes back shows a ticket again (the site makes a fresh one while the
   match is on), and a machine without one is dropped within
@@ -55,8 +65,8 @@ at first: a good one lets its machine in however it was known before.
 
 #ifdef HALO_GAME_BROWSER
 
+#include "halo_port_features.h"
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -67,8 +77,12 @@ at first: a good one lets its machine in however it was known before.
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_moderation.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +92,9 @@ at first: a good one lets its machine in however it was known before.
 #ifdef HALO_SERVER
 
 #include "../../../linux/host/server_link.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
 
 /* (network_server_manager_internal.h's) */
 word network_game_server_get_state(struct network_game_server *server, short *state_data);
@@ -138,6 +155,8 @@ enum
 	DROP_RETRY_MILLISECONDS = 1000,
 	MAXIMUM_MACHINES = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
 	MAXIMUM_SLOTS = SERVER_LINK_MATCH_PLAYERS,
+	/* a match started short: the most bots for each of its people */
+	MATCH_BOTS_PER_PLAYER = 3,
 	PLAYLISTS_SIZE = 256,
 	RESULT_SIZE = 8192,
 };
@@ -169,6 +188,8 @@ static struct
 {
 	boolean initialized;
 	boolean active;
+	/* the server adds bots to a match started short (the site's "bots") */
+	boolean bots;
 	char playlists[PLAYLISTS_SIZE];
 	int state;
 	unsigned long state_time;
@@ -241,6 +262,13 @@ static void initialize(
 		return;
 	snprintf(matchmaking.playlists, sizeof(matchmaking.playlists), "%s", playlists);
 	matchmaking.active = TRUE;
+#if HALO_MPBOTS
+	{
+		char const *bots = getenv("HALO_DEDICATED_MATCHMAKING_BOTS");
+
+		matchmaking.bots = !bots || !(!strcmp(bots, "false") || !strcmp(bots, "0") || !strcmp(bots, "no"));
+	}
+#endif
 	matchmaking.state = _state_idle;
 	matchmaking.changed = TRUE;
 	platform_log("matchmaking: this server plays the site's matches (%s); it is on no list", playlists);
@@ -439,8 +467,9 @@ static void take_match(
 	matchmaking.invite[0] = 0;
 	matchmaking.started = FALSE;
 	set_state(_state_reserved);
-	error(_error_silent, "matchmaking: took a match: %s on %s, %ld machines, at least %d players", match->game_type,
-		match->map, (long)match->player_count, match->minimum_players);
+	error(_error_silent, "matchmaking: took a match: %s on %s, %ld machines, at least %d players, %d bots",
+		match->game_type, match->map, (long)match->player_count, match->minimum_players,
+		matchmaking.bots ? match->bots : 0);
 }
 
 /* a machine dropped, told why once (FALSE: not yet, it is still joining);
@@ -508,6 +537,19 @@ static void machine_players(
 		if (network_player_is_valid(player) && player->machine_index >= 0 && player->machine_index < MAXIMUM_MACHINES)
 			counts[player->machine_index]++;
 	}
+}
+
+/* the machine is one of the server's own bots (mpbots_lobby.c's: a
+virtual machine that needs no ticket) */
+static boolean machine_is_bot(
+	long machine)
+{
+#if HALO_MPBOTS
+	return mpbots_machine_is_bot(machine) ? TRUE : FALSE;
+#else
+	(void)machine;
+	return FALSE;
+#endif
 }
 
 /* a machine let in to its ticket's slot (FALSE: the slot is another
@@ -582,8 +624,11 @@ static boolean crowded_by_unticketed(
 		return FALSE;
 	for (machine = 0; machine < MAXIMUM_MACHINES; machine++)
 	{
-		if (counts[machine] && !matchmaking.machines[machine].admitted && !matchmaking.machines[machine].pending)
+		if (counts[machine] && !matchmaking.machines[machine].admitted && !matchmaking.machines[machine].pending &&
+			!machine_is_bot(machine))
+		{
 			unticketed += counts[machine];
+		}
 	}
 	return control_link_match_crowded((int)game->maximum_players, (int)game->player_count, (int)unticketed,
 		(int)reserved_places_open()) != 0;
@@ -668,6 +713,9 @@ static void admit(
 			}
 			continue;
 		}
+		/* (the server's own bots: no ticket, no slot) */
+		if (machine_is_bot(machine))
+			continue;
 		if (!matchmaking.machines[machine].present)
 		{
 			matchmaking.machines[machine].present = TRUE;
@@ -974,6 +1022,27 @@ char const *server_matchmaking_playlists(
 	return server_matchmaking_active() ? matchmaking.playlists : "";
 }
 
+long server_matchmaking_bots(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long index, slots, people, reserved = 0, bots;
+
+	if (!server_matchmaking_active() || !matchmaking.bots || matchmaking.match.bots <= 0 || !game ||
+		!(matchmaking.state == _state_playing || (matchmaking.state == _state_waiting && matchmaking.started)))
+	{
+		return 0;
+	}
+	for (index = 0; index < matchmaking.match.player_count; index++)
+		reserved += matchmaking.match.players[index].players;
+	arrivals(&slots, &people);
+	bots = MIN((long)matchmaking.match.bots, MATCH_BOTS_PER_PLAYER * people);
+	/* (the reserved places stay free for their players) */
+	bots = MIN(bots, (long)game->maximum_players - reserved);
+	return MAX(bots, 0);
+}
+
 void server_matchmaking_update(
 	void)
 {
@@ -1149,6 +1218,17 @@ long server_matchmaking_status_json(
 		at += strspn(at, ", ");
 	}
 	put(text, size, &length, "]");
+	/* (additive: Halo 2's and Halo 3's set of files, "mcc", "xbox" or
+	"xbox360", so the site gives this server only its set's playlists) */
+	{
+		char const *id, *name, *files, *files_name;
+
+		server_commands_title(&id, &name, &files, &files_name);
+		if (files)
+			put(text, size, &length, ", \"files\": \"%s\"", files);
+	}
+	if (matchmaking.bots)
+		put(text, size, &length, ", \"bots\": true");
 	if (matchmaking.state != _state_idle)
 		put(text, size, &length, ", \"id\": \"%s\"", matchmaking.match.id);
 	if ((matchmaking.state == _state_waiting || matchmaking.state == _state_playing) && matchmaking.invite[0])
@@ -1214,6 +1294,12 @@ char const *server_matchmaking_playlists(
 void server_matchmaking_update(
 	void)
 {
+}
+
+long server_matchmaking_bots(
+	void)
+{
+	return 0;
 }
 
 boolean server_matchmaking_pregame(

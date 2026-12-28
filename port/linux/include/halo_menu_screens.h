@@ -2,7 +2,7 @@
 HALO_MENU_SCREENS.H
 
 The Chupathingy menus' screens drawn on the overlay, as the Delta Guide is
-(port/linux/game/menu_screens.c): Video Setup, Audio Setup, Network Setup
+(port/common/ui/game/menu_screens.c): Video Setup, Audio Setup, Network Setup
 and Delta Privacy, and the screens of the other files in its table, in
 place of their widgets while display.menus_engine is "overlay". Only with HALO_GUIDE (not on the
 consoles, which have the Xbox's menus).

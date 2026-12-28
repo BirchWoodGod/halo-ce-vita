@@ -23,7 +23,7 @@ def test_postgame_close_quiet_for_a_match():
 
 
 def test_in_game_is_the_joined_match():
-    guide = (ROOT / "port/linux/game/guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port/common/ui/game/guide.c").read_text(encoding="utf-8")
     assert "return guide.match_joined;" in function(guide, "boolean guide_match_in_game(void)")
     assert "boolean guide_match_in_game(void);" in (ROOT / "port/linux/game/guide.h").read_text(encoding="utf-8")
 

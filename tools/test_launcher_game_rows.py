@@ -1,4 +1,4 @@
-"""One PLAY row for each game, Halo 2 and Halo 3 (port/linux/src/launcher.c,
+"""One PLAY row for each game, Halo 2 and Halo 3 (port/common/ui/host/launcher.c,
 halo2_files.c, settings_rows.c, port_config.c).
 
 The row plays one set of the game's files: the one [halo2] menus or
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "port" / "linux" / "src"
 FILES = (SRC / "halo2_files.c").read_text(encoding="utf-8")
 HEADER = (SRC / "halo2_files.h").read_text(encoding="utf-8")
-LAUNCHER = (SRC / "launcher.c").read_text(encoding="utf-8")
+LAUNCHER = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 ROWS = (SRC / "settings_rows.c").read_text(encoding="utf-8")
 CONFIG = (SRC / "port_config.c").read_text(encoding="utf-8")
 

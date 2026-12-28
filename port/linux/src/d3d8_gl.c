@@ -852,6 +852,7 @@ struct vertex_shader_object
 	world the lit form that hands on the world position for OpenSauce's
 	shader extensions too */
 	void *bg_shader[16];
+	unsigned short bg_vertex_inputs;
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -3061,6 +3062,10 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	/* (a platform's read that predates a field leaves it 0) */
 	memset(&state, 0, sizeof(state));
 	platform_menus_set_active(menus_active != 0);
+#ifdef HALO_STEAM_DECK
+	/* (the menus' frame cap, tuning.menu_fps: sdl_platform.c) */
+	platform_menus_drawn(menus_active != 0);
+#endif
 	platform_ui_pointer_set_active(menus_active != 0);
 #if defined(HALO_BGFX) && defined(HALO_VULKAN)
 	if (!menus_active || !(device.gl_ready || bg_active() || vk_active()) || !platform_ui_pointer_read(&state))
@@ -3874,6 +3879,13 @@ HRESULT WINAPI D3DDevice_CreateVertexShader(CONST DWORD *declaration, CONST DWOR
 		object->instruction_count = function[0] >> 16;
 		object->instructions = malloc(object->instruction_count * 4 * sizeof(DWORD));
 		memcpy(object->instructions, function + 1, object->instruction_count * 4 * sizeof(DWORD));
+#ifdef HALO_BGFX
+		/* All input operands of an NV2A instruction share one selector
+		(nv2a_vsh.c, _mux_input). Include even unused selectors so this
+		is a conservative mask for every lighting variant. */
+		for (unsigned long i = 0; i < object->instruction_count; i++)
+			object->bg_vertex_inputs |= 1U << ((object->instructions[4 * i + 1] >> 9) & 15);
+#endif
 #ifdef HALO_SHADER_PREP
 		object->code_hash = xgpu_vertex_code_hash(object->instructions, object->instruction_count * 4);
 		prep_vertex_program_made(object);
@@ -8156,19 +8168,34 @@ static void hdr_window_encoding(float encoding[4])
 	}
 }
 
+/* display.gamma (BRIGHTNESS): the power the picture is raised to on its way
+to the window, 1 / gamma for gamma 0.5 to 2; 1, the default, as drawn */
+static float present_gamma_power(void)
+{
+#if defined(HALO_GL_ES) || defined(HALO_CONSOLE_GL_LAYER)
+	return 1.0f;
+#else
+	double gamma = config_real("display.gamma");
+
+	if (!(gamma == gamma) || gamma == 1.0)
+		return 1.0f;
+	return (float)(1.0 / (gamma < 0.5 ? 0.5 : gamma > 2.0 ? 2.0 : gamma));
+#endif
+}
+
 /* the back buffer into the window's x, y, width, height by display.hdr's
-shader, where a blit would not do (the back buffer is half floats, or the
-window is floating point); FALSE for the blit */
-static BOOL hdr_present(const struct render_target_entry *back_buffer, GLuint read_framebuffer, int x, int y,
-	int width, int height)
+shader, where a blit would not do (the back buffer is half floats, the
+window is floating point, or display.gamma lifts or deepens the picture);
+FALSE for the blit */
+static BOOL shader_present(const struct render_target_entry *back_buffer, int x, int y, int width, int height)
 {
 	float encoding[4];
+	float power = present_gamma_power();
 
-	(void)read_framebuffer;
-	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window)
+	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window && power == 1.0f)
 		return FALSE;
 	hdr_window_encoding(encoding);
-	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding))
+	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding, power))
 		return FALSE;
 	glBindVertexArray(device.vertex_array);
 	return TRUE;
@@ -8923,7 +8950,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		/* (display.hdr's back buffer, or display.hdr_output's window, by a
 		shader: a blit neither makes the pixels linear nor clamps them as the
 		tone mapping left them) */
-		if (!hdr_present(back_buffer, read_framebuffer, x, y, width, height))
+		if (!shader_present(back_buffer, x, y, width, height))
 		{
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
 			/* row 0 of the render target is the top of the picture */
@@ -10242,7 +10269,7 @@ static void bloom_pass(float threshold, float brightness)
 	static const float box_factor = 0.25f;
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
-	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height;
 	int source, destination, pass;
 	float step = 1.0f;
 	GLuint composite;
@@ -10277,7 +10304,6 @@ static void bloom_pass(float threshold, float brightness)
 	render_target_resolve(&back_buffer->target);
 	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
 		framebuffer_get(back_buffer->target.texture, 0);
-	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
 	glDisable(GL_SCISSOR_TEST);
@@ -10287,19 +10313,18 @@ static void bloom_pass(float threshold, float brightness)
 	glDisable(GL_BLEND);
 	glDepthMask(GL_FALSE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	/* (the frame into the first target: the taps a quarter of a small
-	target's texel out, by Halo 2's whole ratio of the sizes) */
-	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
+	/* (the frame at 480 lines, as the Xbox drew it: four taps' mean, a
+	quarter of a target's texel out) */
+	bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
 		back_buffer->target.texture,
-		0.25f * (float)(frame_width / small_width) / (float)frame_width,
-		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold);
-	/* (the two stretches) */
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
-	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		0.25f / (float)width, 0.25f / (float)height, 0.25f);
+	/* (its bright part at a quarter of that: render_filter_bloom's 160 x 120
+	from 640 x 480 - four taps a texel of the 480 lines out, each between four
+	texels, so the mean of the four by four the small texel covers, and only
+	then past the threshold, times four. Past the threshold first, a sign's
+	lit letters bloomed each by itself where the Xbox's block mean was under it) */
+	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_PRIMARY], 0), small_width, small_height,
+		targets[BLOOM_DOWNSAMPLED], 1.0f / (float)width, 1.0f / (float)height, threshold);
 	/* (the blur, back and forth) */
 	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
 	for (pass = 0; (float)pass < blur_amount; pass++)
@@ -11451,8 +11476,9 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 - Halo 3's widgets flagged "render as screen blur": the frame's rectangle
 (x0 y0 x1 y1, fractions of the frame from its top left) downsampled to a
 quarter of the bloom's 480 lines, blurred there passes times with the
-bloom's 4-tap blur, stretched back over the rectangle. Only h3_menu.c asks
-for it (nothing on a Halo CE or Halo 2 level) */
+bloom's 4-tap blur, stretched back over the rectangle (bgfx's:
+h3_frame_bgfx.inl's bg_screen_blur_pass). Only Halo 3's menus ask for it
+(nothing on a Halo CE or Halo 2 level) */
 extern void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
 
 static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
@@ -11465,6 +11491,13 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	float step = 1.0f;
 	GLuint frame, half, blurred[2];
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_screen_blur_pass(x0, y0, x1, y1, passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);

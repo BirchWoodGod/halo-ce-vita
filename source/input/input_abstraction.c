@@ -662,7 +662,7 @@ byte input_abstraction_port_back(
 }
 
 /* port: which way the controller's player cycles a dead player's follow
-camera (port/linux/game/follow_camera.c) on the keyboard: the flashlight key
+camera (port/common/ui/game/follow_camera.c) on the keyboard: the flashlight key
 (Q) back, the action key (E) or switch weapons (Tab) on, as held this tick */
 short input_abstraction_port_follow_cycle(
 	short controller_index)

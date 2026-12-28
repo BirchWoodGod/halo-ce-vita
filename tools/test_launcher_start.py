@@ -1,4 +1,4 @@
-"""When the setup screen opens at start by itself (port/linux/src/launcher.c,
+"""When the setup screen opens at start by itself (port/common/ui/host/launcher.c,
 start_open_reasons): anywhere but gamescope (the Steam Deck's Game Mode) for
 each reason - launcher.show_at_start "always", the mode question, "ask each
 time" -; under gamescope only for what the player set: "always", or "ask
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "launcher.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 
 
 def logic():

@@ -5,8 +5,6 @@ You need two things:
 - Chupathingy for your device, from the [Releases page](https://github.com/ChupathingyCE/chupathingyce/releases/latest).
 - Your own copy of Halo: Combat Evolved for the original Xbox, as a disc image (`.iso` or `.xiso`). Any region works.
 
-Chupathingy doesn't include any game files, and it never downloads Microsoft's files for you.
-
 ## Downloads
 
 | Device | Download | You need |
@@ -42,7 +40,7 @@ The Steam button opens Steam's menu, not the Delta Guide. Use **DELTA** in the p
 
 **FreeBSD.** Run `pkg install sdl3`, unzip the download and start `chupathingy`.
 
-Every step, in full: [Getting started](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/getting-started.md) and [install.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/install.md).
+Every step is in [Getting started](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/getting-started.md) and [install.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/install.md).
 
 ## The first start
 
