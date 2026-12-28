@@ -457,7 +457,7 @@ static void new_prefab_title(char *title, int size)
 Layout", then "<map> Layout 2"...), from the layouts read */
 static void new_title(char *title, int size)
 {
-	short count = forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0;
+	short count = layouts_layout_count();
 	int number;
 
 	for (number = 1; number < 1000; number++)
@@ -1711,7 +1711,7 @@ static void render_properties(void)
 static void render_layouts(void)
 {
 	short map_index = forge_menu.view.map_index;
-	short count = map_index != NONE ? map_entry_count(map_index) : 0;
+	short count = layouts_layout_count();
 	short rows = layouts_row_count(), chosen = forge_menu.list_row[_game_tab_layouts];
 	short shown = side_rows_shown(), first, row;
 	float y = SIDE_LIST_Y;
