@@ -18,7 +18,7 @@ the tags it shares. A message goes out with each index made its key
 made this machine's index (h2_tag_map_in, its handler): a key this machine
 has no tag of is NONE, which the kind's own checks refuse (an object the
 host made of a tag only its files have is not made here). Two tags of a
-group with one name are one key, the first of them (logged).
+group with one name are told apart by their order (logged).
 
 An animation a message names is an index in a graph, and the two sets'
 graphs of one tag differ too (the multiplayer Spartan's: 570 animations on
@@ -263,7 +263,7 @@ static void h2_tag_map_dump(void)
 static boolean h2_tag_map_make(void)
 {
 	struct tag_iterator iterator;
-	long tag_index, count, absolute, slot_count;
+	long tag_index, count, absolute, slot_count, occurrence;
 
 	{
 		long instances_count = 0;
@@ -300,24 +300,34 @@ static boolean h2_tag_map_make(void)
 		if (absolute < 0 || absolute >= count)
 			continue;
 		key = h2_tag_map_hash(tag_get_group_tag(tag_index), tag_get_name(tag_index));
+		/* (two tags of one key - one group's two of one name -: the second
+		is keyed by its name again with its count, and so on, so that each
+		tag has its own key and a game on one set gets back the tag it sent;
+		the other set, built in the same order, numbers them alike) */
+		for (occurrence = 0;; occurrence++)
+		{
+			for (slot = key & h2_tag_map.slot_mask; h2_tag_map.slots[slot];
+				slot = (slot + 1) & h2_tag_map.slot_mask)
+			{
+				if (h2_tag_map.keys[h2_tag_map.slots[slot] - 1] == key)
+					break;
+			}
+			if (!h2_tag_map.slots[slot])
+				break;
+			if (!occurrence && h2_tag_map.duplicates++ < 8)
+			{
+				platform_log("halo2: tags %ld and %ld share a name (%s): the second keyed by its count", (long)h2_tag_map.slots[slot] - 1,
+					absolute, tag_get_name(tag_index));
+			}
+			{
+				char number[12];
+
+				snprintf(number, sizeof(number), "#%ld", occurrence + 1);
+				key = h2_tag_map_hash(key, number);
+			}
+		}
 		h2_tag_map.keys[absolute] = key;
 		h2_tag_map.indices[absolute] = tag_index;
-		for (slot = key & h2_tag_map.slot_mask; h2_tag_map.slots[slot];
-			slot = (slot + 1) & h2_tag_map.slot_mask)
-		{
-			if (h2_tag_map.keys[h2_tag_map.slots[slot] - 1] == key)
-				break;
-		}
-		/* (two tags of one key: the first keeps it) */
-		if (h2_tag_map.slots[slot])
-		{
-			if (h2_tag_map.duplicates++ < 8)
-			{
-				platform_log("halo2: tags %ld and %ld share a key (%s; %s): the first is named", (long)h2_tag_map.slots[slot] - 1,
-					absolute, tag_get_name(h2_tag_map.indices[h2_tag_map.slots[slot] - 1]), tag_get_name(tag_index));
-			}
-			continue;
-		}
 		h2_tag_map.slots[slot] = absolute + 1;
 	}
 	h2_tag_map.generation = halo_map_generation;
