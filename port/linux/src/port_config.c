@@ -2999,6 +2999,8 @@ static const struct config_setting config_settings[] =
 		"lets the console's ragdolls tests run in a local game\n"
 		"(port/linux/game/ragdolls.c). 0 for none." },
 #endif
+	{ "debug.campaign_checkpoint", _config_boolean, "false", "HALO_CAMPAIGN_CHECKPOINT", _environment_value, _platform_all,
+		"With debug.determinism, start from u:\\bench\\savegame.bin. Record from real devices." },
 	{ "debug.determinism", _config_string, "\"\"", "HALO_DETERMINISM", _environment_value, _platform_all,
 		"The input replay check (tools/test_determinism.py). \"record:<file>\"\n"
 		"writes each tick's player actions to the file. \"replay:<file>\" plays\n"
