@@ -5343,13 +5343,40 @@ static long speaker_nearest(void)
 	return best;
 }
 
+/* (a line's length paces its script, as in Halo 3: a blocking vs_play_line or cs_play_line holds the
+thread for it, and (sleep (ai_play_line ..)) sleeps it. Without it 020's command centre ran its four
+conversations in 300 ticks, the original's in 1200, and Johnson's reminder came 420 ticks early.
+HALO_H3_SOUND1_WAITS=0: no line waited, as before) */
 static boolean sound_waits(void)
 {
 	static int wanted = -1;
 
 	if (wanted < 0)
-		wanted = getenv("HALO_H3_SOUND1_WAITS") && atoi(getenv("HALO_H3_SOUND1_WAITS"));
+		wanted = !(getenv("HALO_H3_SOUND1_WAITS") && !atoi(getenv("HALO_H3_SOUND1_WAITS")));
 	return wanted > 0;
+}
+
+/* whether a sound call holds its thread for the line: cs_play_line always, vs_play_line when its
+second argument (blocking) is true - Halo 3's ai_scripting_play_sound_internal gives the command
+script the line's ticks, and a blocking call waits for them */
+static boolean sound_call_blocking(unsigned long datum)
+{
+	unsigned char const *e = expression_at(datum), *name;
+	char const *function;
+	unsigned long argument;
+	float value;
+
+	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))) || !(function = expression_text(name)))
+		return FALSE;
+	if (!strcmp(function, "cs_play_line"))
+		return TRUE;
+	if (strcmp(function, "vs_play_line"))
+		return FALSE;
+	argument = expression_next(name);
+	if (argument == 0xFFFFFFFFUL || !expression_at(argument))
+		return FALSE;
+	argument = expression_next(expression_at(argument));
+	return argument != 0xFFFFFFFFUL && expression_at(argument) && evaluate(argument, &value, 0) && value != 0.0f;
 }
 
 /* a sound call (a group naming one) played: its length in ticks, -1 none */
@@ -5866,13 +5893,21 @@ static void script_run_steps(long script, long tick)
 			break;
 		}
 		case _step_sound:
-			sound_call((unsigned long)step->a);
+		{
+			long length = sound_call((unsigned long)step->a);
+
 			s->pc++;
+			if (length > 0 && sound_waits() && sound_call_blocking((unsigned long)step->a))
+			{
+				s->wake_tick = tick + length;
+				return;
+			}
 			break;
+		}
 		case _step_sleep:
 			s->pc++;
-			/* (a line or sound slept on - (sleep (ai_play_line ..)) - played; its length is waited only with
-			HALO_H3_SOUND1_WAITS=1: the walker's timing, and the game's state, stay as before) */
+			/* (a line or sound slept on - (sleep (ai_play_line ..)) - played, and its length waited;
+			HALO_H3_SOUND1_WAITS=0: not waited, as before) */
 			{
 				long length = sound_call((unsigned long)step->a);
 
