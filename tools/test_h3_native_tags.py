@@ -1,0 +1,407 @@
+"""Halo 3's tags read where they lie (port/common/native/game/native_tags.c,
+port/linux/game/halo3/h3_tags.c, port/linux/game/halo2/h3_cache.c;
+docs/halo3-native.md).
+
+h3_cache.c, h3_x360.c, h3_tags.c and native_tags.c are compiled as they are,
+with the port's zlib and small stand-ins for the game's headers, into a
+harness that opens maps the way a level's make does.
+
+Without maps: the name keys are checked against Halo 2's scheme (FNV-1a over
+the group's four bytes and the lower-cased name, as h2_tag_map.c keys them),
+and a small made-up tag table is checked (salts, groups and parents, blocks
+and references that point outside the section).
+
+With HALO_H3_MCC_MAPS (a folder of MCC's Halo 3 maps, version 13) and/or
+HALO_H3_X360_MAPS (the 360's, version 11), each test map is opened and:
+- the tag table agrees with the cache's own index, tag by tag (group,
+  definition, name), every weapon is an item and an object by its parents,
+  and every datum names its tag again (a wrong salt names none);
+- MCC's: the section read in place is the same bytes as through the old
+  block reader (HALO_H3_MAPPED_TAGS=0), all of it;
+- the scenario's weapon placements read through the pointer views are the
+  ones the make's reader gives (h3_cache_block and h3_cache_reference, the
+  calls netgame_gather makes);
+- with both folders, the 360's map and MCC's give the same weapon
+  placements (palette names and positions), which the files agree on.
+Nothing is written; the maps are read in place. Skipped without the folders:
+no map is fetched from anywhere."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+HALO2 = ROOT / "port/linux/game/halo2"
+HALO3 = ROOT / "port/linux/game/halo3"
+NATIVE = ROOT / "port/common/native/game"
+ZLIB = ROOT / "port/third_party/zlib"
+# (Halo 2 mode's folder's files the units include)
+REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
+             "h2_heap.h", "h2_build_heap.h"}
+UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
+MAPS = ["guardian", "riverworld", "sandbox", "cyberdyne", "chill"]
+
+CSERIES = r"""
+#ifndef STAND_IN_CSERIES
+#define STAND_IN_CSERIES
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+#endif
+"""
+
+HARNESS = r"""
+#include "cseries.h"
+#include "h3_cache.h"
+#include "h3_tags.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+void platform_log(char const *format, ...)
+{
+	(void)format;
+}
+
+static double now_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
+static int failures;
+#define CHECK(what, ok) do { if (!(ok)) { failures++; if (failures < 20) printf("FAIL %s\n", what); } } while (0)
+
+static struct h3_cache *open_map(char const *dir, char const *name, int in_place, double *ms)
+{
+	char why[256] = "";
+	double t0;
+	struct h3_cache *cache;
+
+	setenv("HALO_H3_MAPPED_TAGS", in_place ? "1" : "0", 1);
+	t0 = now_ms();
+	cache = h3_cache_open(dir, name, why, sizeof(why));
+	if (ms)
+		*ms = now_ms() - t0;
+	if (!cache)
+		printf("FAIL open %s: %s\n", name, why);
+	return cache;
+}
+
+/* the table against the cache's own index, tag by tag */
+static void table_check(struct h3_cache *cache)
+{
+	struct native_tags *tags = h3_cache_tags(cache);
+	long i, with_data = 0, named = 0, weapons = 0;
+
+	CHECK("a tag table", tags != NULL);
+	if (!tags)
+		return;
+	CHECK("its count", tags->count == h3_cache_tag_count(cache));
+	for (i = 0; i < tags->count; i++)
+	{
+		struct h3_cache_tag tag;
+		boolean has = h3_cache_tag_get(cache, i, &tag);
+		unsigned long datum = native_tag_datum(tags, i);
+
+		CHECK("its data", has == (native_tag_get(tags, i) != NULL));
+		if (has)
+		{
+			with_data++;
+			CHECK("its group", native_tag_group(tags, i) == tag.group_tag);
+			CHECK("its definition", (unsigned char const *)native_tag_get(tags, i) == tags->section + tag.address);
+			CHECK("its definition by the cache", h3_cache_at(cache, tag.address, 4) == native_tag_get(tags, i) || !h3_cache_in_place(cache));
+			CHECK("its datum", native_tag_index(tags, datum) == i);
+			CHECK("a wrong salt", native_tag_index(tags, datum ^ 0x10000UL) == NONE);
+			CHECK("try get", native_tag_try_get(tags, tag.group_tag, datum) == native_tag_get(tags, i));
+			if (tag.group_tag == 'weap')
+			{
+				weapons++;
+				CHECK("a weapon is an item", native_tag_is_group(tags, i, 'item'));
+				CHECK("a weapon is an object", native_tag_is_group(tags, i, 'obje'));
+				CHECK("a weapon is no vehicle", !native_tag_is_group(tags, i, 'vehi'));
+				CHECK("try get by its parent", native_tag_try_get(tags, 'obje', datum) == native_tag_get(tags, i));
+				CHECK("try get by another group", native_tag_try_get(tags, 'bipd', datum) == NULL);
+			}
+		}
+		CHECK("its name", !strcmp(native_tag_name(tags, i), h3_cache_tag_name(cache, i)));
+		if (native_tag_name(tags, i)[0])
+			named++;
+	}
+	CHECK("the scenario", native_tag_find(tags, 'scnr', NULL) == h3_cache_find_tag(cache, 'scnr', NULL));
+	CHECK("the globals", native_tag_find(tags, 'matg', NULL) == h3_cache_find_tag(cache, 'matg', NULL));
+	/* the keys: each tag's own, and back */
+	{
+		long keyed = 0;
+
+		for (i = 0; i < tags->count; i++)
+		{
+			unsigned long key = native_tag_index_key(tags, i);
+
+			if (key == NATIVE_TAG_NO_KEY)
+				continue;
+			keyed++;
+			CHECK("a key names its tag", native_tag_find_key(tags, key) == i);
+		}
+		printf("keys %ld duplicates %ld\n", keyed, tags->key_duplicates);
+	}
+	printf("tags %ld with_data %ld named %ld weapons %ld\n", tags->count, with_data, named, weapons);
+}
+
+/* the scenario's weapon placements: through the views, and through the
+make's reader; printed for the 360/MCC comparison */
+static void weapons_check(struct h3_cache *cache)
+{
+	struct native_tags *tags = h3_cache_tags(cache);
+	long scenario = h3_cache_find_tag(cache, 'scnr', NULL), count = 0, palette_count = 0, old_count = 0, old_palette_count = 0, i;
+	struct h3_cache_tag s;
+	unsigned long old_elements = 0, old_palette = 0;
+	unsigned char const *root, *elements, *palette;
+
+	if (!tags || scenario == NONE || !h3_cache_tag_get(cache, scenario, &s))
+	{
+		CHECK("a scenario", 0);
+		return;
+	}
+	root = native_tag_get(tags, scenario);
+	elements = h3_tag_block(tags, root + 0x114, 0xA8, &count);
+	palette = h3_tag_block(tags, root + 0x120, 0x10, &palette_count);
+	h3_cache_block(cache, s.address + 0x114, 0xA8, &old_count, &old_elements);
+	h3_cache_block(cache, s.address + 0x120, 0x10, &old_palette_count, &old_palette);
+	CHECK("the placements' count", count == old_count && palette_count == old_palette_count);
+	CHECK("the placements' place", !count || h3_tag_offset_of(tags, elements) == old_elements);
+	for (i = 0; i < count; i++)
+	{
+		unsigned char const *e = h3_tag_block_element(tags, root + 0x114, i, 0xA8);
+		short type = h3_tag_s16(e, 0);
+		unsigned char const *p = h3_tag_block_element(tags, root + 0x120, type, 0x10);
+		long tag = p ? h3_tag_reference(tags, p) : NONE;
+		long old_tag = type >= 0 && type < old_palette_count ? h3_cache_reference(cache, old_palette + 0x10 * (unsigned long)type) : NONE;
+		float x = h3_tag_real(e, 8), y = h3_tag_real(e, 12), z = h3_tag_real(e, 16);
+
+		CHECK("a placement", e == elements + 0xA8 * (unsigned long)i);
+		CHECK("its kind", tag == old_tag);
+		CHECK("its place", x == h3_cache_readf(cache, old_elements + 0xA8 * (unsigned long)i + 8) &&
+			y == h3_cache_readf(cache, old_elements + 0xA8 * (unsigned long)i + 12) &&
+			z == h3_cache_readf(cache, old_elements + 0xA8 * (unsigned long)i + 16));
+		printf("weapon %ld %s %.4f %.4f %.4f\n", i, tag == NONE ? "-" : h3_cache_tag_name(cache, tag), x, y, z);
+	}
+	/* (past the count, a block outside the section: none) */
+	CHECK("past the count", h3_tag_block_element(tags, root + 0x114, count, 0xA8) == NULL);
+	CHECK("outside the section", h3_tag_block(tags, tags->section + tags->section_size - 4, 4, NULL) == NULL);
+	printf("weapons %ld palette %ld\n", count, palette_count);
+}
+
+/* MCC's: every byte of the section the same in place and through the blocks */
+static void section_check(char const *dir, char const *name)
+{
+	struct h3_cache *a = open_map(dir, name, 1, NULL), *b = open_map(dir, name, 0, NULL);
+	struct native_tags *tags = a ? h3_cache_tags(a) : NULL;
+	static unsigned char x[0x10000], y[0x10000];
+	unsigned long at, size, compared = 0;
+
+	if (!a || !b || !tags)
+	{
+		CHECK("both opened", 0);
+		return;
+	}
+	CHECK("in place", h3_cache_in_place(a) && !h3_cache_in_place(b));
+	size = tags->section_size;
+	for (at = 0; at < size; at += sizeof(x))
+	{
+		unsigned long n = size - at < sizeof(x) ? size - at : sizeof(x);
+
+		CHECK("read in place", h3_cache_read(a, at, n, x));
+		CHECK("read by the blocks", h3_cache_read(b, at, n, y));
+		CHECK("the same bytes", !memcmp(x, y, n));
+		CHECK("the same at", !memcmp(h3_cache_at(a, at, n), h3_cache_at(b, at, n), n));
+		CHECK("the same word", h3_cache_read32(a, at) == h3_cache_read32(b, at));
+		compared += n;
+	}
+	CHECK("past the end", !h3_cache_at(a, size - 2, 4) && !h3_cache_at(b, size - 2, 4));
+	printf("section_equal %lu of %lu\n", compared, size);
+	h3_cache_close(a);
+	h3_cache_close(b);
+}
+
+/* a made-up table: salts, parents, blocks pointing outside */
+static void made_check(void)
+{
+	static unsigned char section[0x1000];
+	struct native_tags tags;
+	struct native_tag_pointer_rule rule = { 0x10000ULL, 2 };
+	unsigned char *root = section + 0x100;
+
+	CHECK("begun", native_tags_begin(&tags, section, sizeof(section), &rule, 3));
+	tags.instances[1].group_tags[0] = 'weap';
+	tags.instances[1].group_tags[1] = 'item';
+	tags.instances[1].group_tags[2] = 'obje';
+	tags.instances[1].salt = 0xE2A1;
+	tags.instances[1].offset = 0x100;
+	/* a block of 2 at 0x200: pointer (0x10000 + 0x200) / 4 */
+	root[0] = 2;
+	root[4] = (unsigned char)(((0x10000 + 0x200) >> 2) & 0xFF);
+	root[5] = (unsigned char)(((0x10000 + 0x200) >> 2) >> 8);
+	/* a block of 2 past the end */
+	root[0x10] = 2;
+	root[0x14] = 0xFF;
+	root[0x15] = (unsigned char)(((0x10000 + 0xFF8) >> 2) >> 8);
+	root[0x14] = (unsigned char)(((0x10000 + 0xFF8) >> 2) & 0xFF);
+	CHECK("tag_get", native_tag_get(&tags, 1) == root);
+	CHECK("tag_get none", native_tag_get(&tags, 0) == NULL && native_tag_get(&tags, 5) == NULL && native_tag_get(&tags, NONE) == NULL);
+	CHECK("try get", native_tag_try_get(&tags, 'item', 0xE2A10001UL) == root);
+	CHECK("try get, salt", native_tag_try_get(&tags, 'item', 0xE2A20001UL) == NULL);
+	CHECK("try get, group", native_tag_try_get(&tags, 'vehi', 0xE2A10001UL) == NULL);
+	CHECK("try get, any", native_tag_try_get(&tags, 0xFFFFFFFFUL, 0xE2A10001UL) == root);
+	CHECK("block", h3_tag_block_element(&tags, root, 1, 0x10) == section + 0x210);
+	CHECK("block past", h3_tag_block_element(&tags, root, 2, 0x10) == NULL);
+	CHECK("block outside", h3_tag_block(&tags, root + 0x10, 0x10, NULL) == NULL);
+	CHECK("a field outside", h3_tag_block(&tags, section + sizeof(section) - 8, 4, NULL) == NULL);
+	native_tags_end(&tags);
+	printf("made ok\n");
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 4 && !strcmp(argv[1], "key"))
+	{
+		unsigned long group = strtoul(argv[2], NULL, 0);
+
+		printf("%08lx %08lx\n", native_tag_key(group, argv[3]), native_tag_key_again(native_tag_key(group, argv[3]), 1));
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "made"))
+		made_check();
+	if (argc == 4 && !strcmp(argv[1], "map"))
+	{
+		double ms = 0;
+		struct h3_cache *cache = open_map(argv[2], argv[3], 1, &ms);
+
+		if (cache)
+		{
+			printf("open %.1f ms in_place %d x360 %d\n", ms, (int)h3_cache_in_place(cache), (int)h3_cache_is_x360(cache));
+			table_check(cache);
+			weapons_check(cache);
+			h3_cache_close(cache);
+		}
+	}
+	if (argc == 4 && !strcmp(argv[1], "section"))
+		section_check(argv[2], argv[3]);
+	printf("failures %d\n", failures);
+	return failures ? 1 : 0;
+}
+"""
+
+
+def h2_key(group: int, name: str) -> int:
+    """h2_tag_map.c's h2_tag_map_hash, as #4372 keys Halo 2's tags"""
+    value = 2166136261
+    for i in (3, 2, 1, 0):
+        value = ((value ^ ((group >> (8 * i)) & 0xFF)) * 16777619) & 0xFFFFFFFF
+    for c in name.encode():
+        if 65 <= c <= 90:
+            c += 32
+        value = ((value ^ c) * 16777619) & 0xFFFFFFFF
+    return 1 if value in (0, 0xFFFFFFFF) else value
+
+
+@pytest.fixture(scope="module")
+def binary(tmp_path_factory):
+    cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("no C compiler")
+    directory = tmp_path_factory.mktemp("h3_native_tags")
+    # (the units as the 64-bit builds compile them: rewritten so that `long`
+    # keeps its 32 bits, tools/lp64_rewrite.py, in their own folders' places)
+    copy = directory / "lp64"
+    for folder_path in (HALO2, HALO3, NATIVE):
+        for path in sorted(folder_path.iterdir()):
+            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path != HALO2):
+                out = copy / path.relative_to(ROOT)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(path)], check=True)
+    # (their includes of ../../../third_party: the port's own, as it is)
+    (copy / "port/third_party").symlink_to(ROOT / "port/third_party", target_is_directory=True)
+    (directory / "cseries.h").write_text(CSERIES)
+    subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(directory / "harness.c"), "/dev/stdin"],
+                   input=HARNESS, text=True, check=True)
+    units = [copy / unit.relative_to(ROOT) for unit in UNITS]
+    sources = [str(directory / "harness.c"), *(str(unit) for unit in units),
+               *(str(path) for path in sorted(ZLIB.glob("*.c")))]
+    out = directory / "harness"
+    # (the stand-in cseries.h first; the units' own headers from their
+    # rewritten folders; zlib's as it is)
+    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", "-I", str(directory),
+                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
+    return out
+
+
+def folder(variable):
+    value = os.environ.get(variable)
+    if not value:
+        pytest.skip(f"{variable} is not set (a folder of Halo 3 maps)")
+    path = Path(value)
+    assert path.is_dir(), value
+    return str(path) + "/"
+
+
+def run(binary, *args):
+    result = subprocess.run([str(binary), *args], capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+@pytest.mark.parametrize("group,name", [
+    (0x77656170, "objects\\weapons\\rifle\\assault_rifle\\assault_rifle"),
+    (0x76656869, "Objects\\Vehicles\\Warthog\\Warthog"),
+    (0x73636E72, "levels\\multi\\guardian\\guardian"),
+    (0x6D617467, "globals\\globals"),
+    (0x62697064, ""),
+])
+def test_keys_are_halo_2s(binary, group, name):
+    key, again = run(binary, "key", str(group), name).split()
+    assert int(key, 16) == h2_key(group, name)
+    # (a second tag of one group and name: keyed again with "#1", as h2_tag_map.c does)
+    assert int(again, 16) == h2_key(h2_key(group, name), "#1")
+
+
+def test_a_made_table(binary):
+    assert "made ok" in run(binary, "made")
+
+
+def placements(text):
+    return [line.split(" ", 2)[2] for line in text.splitlines() if line.startswith("weapon ")]
+
+
+@pytest.mark.parametrize("name", MAPS)
+def test_mcc_maps_in_place(binary, name):
+    maps = folder("HALO_H3_MCC_MAPS")
+    if not os.path.exists(maps + name + ".map"):
+        pytest.skip(f"no {name}.map")
+    text = run(binary, "map", maps, name)
+    assert "in_place 1" in text
+    counts = dict(line.split(" ", 1) for line in text.splitlines() if line.startswith(("tags ", "weapons ")))
+    assert int(counts["tags"].split()[0]) > 1000
+    assert int(counts["weapons"].split()[0]) > 0
+    assert "section_equal" in run(binary, "section", maps, name)
+
+
+@pytest.mark.parametrize("name", [m for m in MAPS if m != "sandbox"])
+def test_x360_maps_in_place(binary, name):
+    maps = folder("HALO_H3_X360_MAPS")
+    if not os.path.exists(maps + name + ".map"):
+        pytest.skip(f"no {name}.map")
+    text = run(binary, "map", maps, name)
+    assert "x360 1" in text
+    mcc = os.environ.get("HALO_H3_MCC_MAPS")
+    if mcc and os.path.exists(os.path.join(mcc, name + ".map")):
+        # (the files agree on the weapon placements: their palette's tags and places)
+        assert placements(text) == placements(run(binary, "map", str(Path(mcc)) + "/", name))

@@ -32374,6 +32374,75 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
 		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
+	/* (debug, HALO_H3_MAKE_HASH=1) the make's output as numbers: its header,
+	its tags and the whole virtual file, each on its own, so that two builds -
+	or the tag reads in place and through the blocks, HALO_H3_MAPPED_TAGS -
+	can be shown to make the same level byte for byte. 2: each range of the
+	virtual file's too, to find one that differs */
+	if (getenv("HALO_H3_MAKE_HASH") && atoi(getenv("HALO_H3_MAKE_HASH")))
+	{
+		int level = atoi(getenv("HALO_H3_MAKE_HASH"));
+		unsigned long long header_hash = 14695981039346656037ULL, tags_hash = header_hash, file_hash = header_hash;
+		unsigned long i;
+		long r;
+		unsigned char *chunk = malloc(1UL << 20);
+
+		for (i = 0; i < CACHE_HEADER_SIZE; i++)
+			header_hash = (header_hash ^ made_header[i]) * 1099511628211ULL;
+		for (i = 0; i < (unsigned long)result.tag_bytes && i < room; i++)
+			tags_hash = (tags_hash ^ tags[i]) * 1099511628211ULL;
+		/* (the virtual file range by range, in order, the gaps between them zeros not counted) */
+		for (r = 0; chunk && r < direct.range_count; r++)
+		{
+			unsigned long long range_hash = 14695981039346656037ULL;
+			unsigned long at, offset = direct.ranges[r].offset, size = direct.ranges[r].size;
+
+			for (at = 0; at < size; at += 1UL << 20)
+			{
+				unsigned long n = size - at < (1UL << 20) ? size - at : (1UL << 20);
+
+				h3_level_direct_read(offset + at, n, chunk);
+				for (i = 0; i < n; i++)
+				{
+					range_hash = (range_hash ^ chunk[i]) * 1099511628211ULL;
+					file_hash = (file_hash ^ chunk[i]) * 1099511628211ULL;
+				}
+			}
+			if (level > 1)
+				platform_log("h3 level: %s: range %ld at %lx, %lx bytes (kind %d): %016llx", name, r, offset, size, (int)direct.ranges[r].kind,
+					range_hash);
+		}
+		/* (HALO_H3_MAKE_DUMP=folder: the tags and the virtual file written there too, to compare byte by byte) */
+		if (chunk && getenv("HALO_H3_MAKE_DUMP") && getenv("HALO_H3_MAKE_DUMP")[0])
+		{
+			char path[600];
+			FILE *file;
+
+			snprintf(path, sizeof(path), "%s/%s.tags", getenv("HALO_H3_MAKE_DUMP"), name);
+			if ((file = fopen(path, "wb")))
+			{
+				fwrite(tags, 1, (size_t)(result.tag_bytes < (long)room ? result.tag_bytes : (long)room), file);
+				fclose(file);
+			}
+			snprintf(path, sizeof(path), "%s/%s.file", getenv("HALO_H3_MAKE_DUMP"), name);
+			if ((file = fopen(path, "wb")))
+			{
+				unsigned long at;
+
+				for (at = 0; at < direct.end; at += 1UL << 20)
+				{
+					unsigned long n = direct.end - at < (1UL << 20) ? direct.end - at : (1UL << 20);
+
+					h3_level_direct_read(at, n, chunk);
+					fwrite(chunk, 1, n, file);
+				}
+				fclose(file);
+			}
+		}
+		free(chunk);
+		platform_log("h3 level: %s: the make's output: header %016llx, tags %016llx (%ld KB), virtual file %016llx (%ld ranges, %lu KB)", name,
+			header_hash, tags_hash, result.tag_bytes / 1024, file_hash, direct.range_count, direct.end / 1024);
+	}
 	/* (the loading screen's next step: the tags loaded into the tag cache) */
 	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;
