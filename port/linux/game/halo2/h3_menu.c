@@ -5085,7 +5085,7 @@ static struct h3m_picture const *layout_picture(void)
 
 			if (data)
 				rgba = posix_ui_image_decode_up_to(data, (int)size, 8192, &w, &h);
-			free(data);
+			forge_store_picture_free(data);
 			/* (a large window's view: every second, third... pixel kept, in place - the lobby's picture is small) */
 			if (rgba && w > 1024)
 			{

@@ -698,3 +698,9 @@ unsigned char *forge_store_picture_read(
 	*size = (unsigned long)read;
 	return bytes;
 }
+
+void forge_store_picture_free(
+	unsigned char *bytes)
+{
+	free(bytes);
+}

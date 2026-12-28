@@ -107,8 +107,9 @@ int forge_store_picture_copy(
 	char const *map_name,
 	char const *from_file,
 	char const *to_file);
-/* a layout's picture: a number that changes when the file does (0 where it has none); the file's bytes (freed with
-free; NULL where it has none) */
+/* a layout's picture: a number that changes when the file does (0 where it has none); the file's bytes (NULL where
+it has none), freed with forge_store_picture_free - they are this unit's allocation, and a unit with a heap of its own
+(Halo 3's menu) must not free them with its free */
 int forge_store_picture_stamp(
 	char const *map_name,
 	char const *file_name,
@@ -117,6 +118,8 @@ unsigned char *forge_store_picture_read(
 	char const *map_name,
 	char const *file_name,
 	unsigned long *size);
+void forge_store_picture_free(
+	unsigned char *bytes);
 
 /* a layout deleted; 1 if it was */
 int forge_store_delete(
