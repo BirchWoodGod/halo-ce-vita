@@ -66,7 +66,7 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #define VITA_DATA_DIRECTORY "ux0:data/warthog-vita"
 #endif
 
-/* the release's folder (a dev build reads its maps and disc image too) */
+/* the release's data folder (a dev build reads its maps and disc image too) */
 #define RELEASE_DATA_DIRECTORY "ux0:data/warthog-vita"
 
 void console_setup_start(void);

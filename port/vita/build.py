@@ -540,7 +540,7 @@ def add_arguments(parser: Any) -> None:
                              "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release, "
                              "but for the updater's test build (--vita-update-test)")
     parser.add_argument("--vita-build-number", metavar="N", type=int, default=1,
-                        help="the Vita's build count after the game's version, \"0.9.2 (build N)\" (default 1); "
+                        help="the Vita's build count after the game's version, \"0.9.3 (build N)\" (default 1); "
                              "the updater's order of versions: an update is a release with a higher one")
     parser.add_argument("--vita-save-format", metavar="N", type=int, default=1,
                         help="the format of the saves this version writes (default 1). Raise it when a version "
