@@ -53,6 +53,10 @@ jobs:
             runs-on: windows-2025
           - system: macos
             runs-on: macos-15
+          # (an Intel Mac too: the same code, and GitHub's arm64 Macs are at times
+          # too few for a job to get one)
+          - system: macos-intel
+            runs-on: macos-15-intel
     name: maker (${{ matrix.system }})
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 20
