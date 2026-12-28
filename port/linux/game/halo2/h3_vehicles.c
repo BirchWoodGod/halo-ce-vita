@@ -533,6 +533,7 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 }
 
 #include "physics/collision_model_definitions.h"
+#include "h2_make_state.h"
 
 /* a Halo 3 vehicle's own collision model (h2_vehicles.c
 writes it in its own tag, has_h3_collision): the stand-in's copied - its
@@ -2123,6 +2124,10 @@ H2_ALIGN static boolean h3v_vehphys1_ghost(void)
 static struct h3v_vehicle h3v_made[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_kind[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3v_made);
+H2_MAKE_STATE(h3v_made_kind);
+H2_MAKE_STATE(h3v_made_count);
 
 /* the Halo 3 vehicles gathered into h2v.vehicles (h2_vehicles_gather, after
 its Halo 2 kinds, before the debris): those the level places (as a Halo 2

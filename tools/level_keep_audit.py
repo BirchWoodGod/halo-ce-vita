@@ -61,9 +61,52 @@ SETS = {
 
 # symbols that change with the time a run takes, whatever is kept: allowed
 # to differ (each a prefix of the symbol's name)
-VOLATILE = (
-    "halo_gl",  # (a server draws nothing; these are pointers looked up late)
+# what a kept level may leave as it stands, and why. A kept level is a
+# dedicated server's alone (h2_level_keep.c), and a server draws nothing:
+# the make's drawing state stays the last made level's, and is never read.
+# The rest are logs, counters and the C library's own.
+DRAWING = (
+    "halo_gl",                  # (pointers looked up late)
+    "accelerations",            # particles' self accelerations (h2_particle_styles.c)
+    "frame_level",              # the frame's look (h3_frame.c)
+    "screen_effects",           # (h3_frame.c)
+    "globals",                  # the objects' light probes (h3_object_light.c), the menus' characters (h3_menu_characters.c)
+    "h3fx",                     # the effects' make: sheets, cache, the make's build (h3_effects.inc)
+    "h3fx1_bake_exposure",      # (the effects' make)
+    "h3fx_emitter_refused",
+    "h3o8_props",               # the props' colours (h3_obj8.inc)
+    "h3w_bitmaps",              # (h3_weapons.c: the HUD's)
+    "native",                   # the bitmaps read as drawn (h3_level.c)
+    "object_lightprobe",        # (a kept load lets it go: h3_level.c)
+    "h3_water_coordinates",     # (as above)
+    "h3_water_coordinates_side",
+    "h3_water_coordinates_at",
+    "h3_water_corner_count",    # (the coordinate map's make)
+    "h3_water_corner_room",
+    "h3_water_corners",
+    "h3_water_vertex_count",
+    "h3_water_light_at",
+    "h3_water_light_count",
+    "h2fx_target_write",        # (the effects' make, a function's own)
+    "splash_function_text",
 )
+LOGS = (
+    "__malloc_context",         # the C library's heap
+    "direct",                   # the virtual file's own (the record holds it: its ranges, its header)
+    "h3m_buffer",               # the memory report's text
+    "log_lines",
+    "make_times",
+    "reference_name_count",     # (the make's: a log's count)
+    "repeats_baked_last",
+    "level_read",               # (a function's own: the level's view, the make's)
+)
+VOLATILE = DRAWING + LOGS
+
+
+def volatile(name):
+    """whether a symbol (nm's name: "globals.1.llvm.123", "level_read.level_view") is one of VOLATILE"""
+    base = name.split(".llvm.")[0]
+    return base in VOLATILE or base.split(".")[0] in VOLATILE
 
 
 def run_server(args, work, name, keep):
@@ -261,7 +304,7 @@ def main():
 
     kept_change = second_against_first(kept_audit)
     noise = second_against_first(made_audit) | second_against_first(again_audit)
-    stale = sorted(s for s in owners((made_by_make & kept_change) - noise, table) if not s.startswith(VOLATILE))
+    stale = sorted(s for s in owners((made_by_make & kept_change) - noise, table) if not volatile(s))
     print(f"{args.set} {args.a} after {args.b}: its make wrote {len(made_by_make)} bytes of statics; "
           f"{len(made_by_make & noise)} of them change in a making run too; {len(stale)} statics change after a kept load alone")
     if stale:

@@ -31,6 +31,13 @@ void h2_make_state_register(void *block, unsigned long size, char const *name);
 #define H2_MAKE_STATE_JOIN2(a, b) a##b
 #define H2_MAKE_STATE_JOIN(a, b) H2_MAKE_STATE_JOIN2(a, b)
 #define H2_MAKE_STATE(block) H2_MAKE_STATE_SIZE(block, sizeof(block))
+/* (a struct's fields first..last alone: the make's part of a module's state) */
+#define H2_MAKE_STATE_FIELDS(object, first, last) \
+	__attribute__((constructor)) static void H2_MAKE_STATE_JOIN(h2_make_state_at_, __COUNTER__)(void) \
+	{ \
+		h2_make_state_register((void *)&(object).first, \
+			(unsigned long)((char const *)(&(object).last + 1) - (char const *)&(object).first), #object "." #first ".." #last); \
+	}
 #define H2_MAKE_STATE_SIZE(block, size) \
 	__attribute__((constructor)) static void H2_MAKE_STATE_JOIN(h2_make_state_at_, __COUNTER__)(void) \
 	{ \

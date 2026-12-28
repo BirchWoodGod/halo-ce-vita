@@ -27936,6 +27936,8 @@ static struct { boolean known; float place[3]; } h3_ctf_stand_parents[2];
 Flag - ([1]): a flag placement says which games it is for (every game, symmetric games only, asymmetric games only).
 own: the asymmetric one is a placement for asymmetric games only */
 static struct { boolean known[2], own; float place[2][3]; } h3_ctf_stand_places[2];
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_ctf_stand_places);
 
 boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own)
 {
@@ -28489,6 +28491,9 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 forward and up as placed -, for h3_gameplay.c's parked hold */
 static float h3_level_tilted[32][9];
 static long h3_level_tilted_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_level_tilted);
+H2_MAKE_STATE(h3_level_tilted_count);
 
 long h3_level_tilted_placements(float const (**placements)[9])
 {
@@ -32732,6 +32737,87 @@ int h3_level_direct_keep_inputs(char const *name, unsigned char const *tags, cha
 	return n;
 }
 
+/* (a kept level's) the structure BSPs' clusters' bounds the make read -
+the game asks which BSP holds a point, h3_level_point_bsp: their count,
+the made one, its mask; then each BSP's address, order, count and bounds */
+#define KEEP_PART_CLUSTERS H2_LEVEL_KEEP_PART('l', 'c', 'l', 'u')
+
+static int level_clusters_keep_save(struct h2_level_keep_writer *writer)
+{
+	unsigned char words[16];
+	long i;
+	int ok;
+
+	write32(words, (unsigned long)level_clusters.count);
+	write32(words + 4, (unsigned long)level_clusters.made);
+	write32(words + 8, level_clusters.mask);
+	write32(words + 12, 0);
+	ok = h2_level_keep_part_open(writer, KEEP_PART_CLUSTERS) && h2_level_keep_part_add(writer, words, sizeof(words));
+	for (i = 0; ok && i < level_clusters.count; i++)
+	{
+		struct bsp_clusters const *b = &level_clusters.bsps[i];
+
+		write32(words, b->sbsp);
+		write32(words + 4, (unsigned long)b->order);
+		write32(words + 8, (unsigned long)b->count);
+		write32(words + 12, 0);
+		ok = h2_level_keep_part_add(writer, words, sizeof(words)) &&
+			(!b->count || h2_level_keep_part_add(writer, b->bounds, sizeof(float) * 6 * (unsigned long long)b->count));
+	}
+	return ok && h2_level_keep_part_close(writer);
+}
+
+/* (the part checked whole before the clusters change: FALSE, none kept -
+the level is made again) */
+static int level_clusters_keep_load(struct h2_level_keep_reader const *reader)
+{
+	unsigned long long size, at = 16;
+	unsigned char const *p = h2_level_keep_part_find(reader, KEEP_PART_CLUSTERS, &size);
+	long count, i;
+
+	if (!p || size < 16 || (count = (long)read32(p)) < 0 || count > 32)
+		return FALSE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long n;
+
+		if (size - at < 16)
+			return FALSE;
+		n = read32(p + at + 8);
+		at += 16;
+		if (n > (size - at) / (sizeof(float) * 6))
+			return FALSE;
+		at += sizeof(float) * 6 * (unsigned long long)n;
+	}
+	if (at != size)
+		return FALSE;
+	level_clusters_free();
+	for (i = 0, at = 16; i < count; i++)
+	{
+		struct bsp_clusters *b = &level_clusters.bsps[level_clusters.count];
+		unsigned long n = read32(p + at + 8);
+
+		b->sbsp = read32(p + at);
+		b->order = (long)read32(p + at + 4);
+		b->count = 0;
+		b->bounds = n ? malloc(sizeof(float) * 6 * (size_t)n) : NULL;
+		at += 16;
+		if (n && !b->bounds)
+		{
+			level_clusters_free();
+			return FALSE;
+		}
+		if (n)
+			memcpy(b->bounds, p + at, sizeof(float) * 6 * (size_t)n);
+		b->count = (long)n;
+		at += sizeof(float) * 6 * (unsigned long long)n;
+		level_clusters.count++;
+	}
+	level_clusters.made = (long)read32(p + 4);
+	level_clusters.mask = read32(p + 8);
+	return TRUE;
+}
+
 int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char const *tags, unsigned long written)
 {
 	unsigned char words[KEEP_RANGE_SIZE], *bounce = NULL;
@@ -32762,6 +32848,7 @@ int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char
 	ok = ok && h2_level_keep_part(writer, KEEP_PART_DIRECT, words, sizeof(words));
 	ok = ok && h2_level_keep_part(writer, H2_LEVEL_KEEP_PART('i', 'p', 'l', 'h'), direct.in_place_header,
 		sizeof(direct.in_place_header));
+	ok = ok && level_clusters_keep_save(writer);
 	ok = ok && h2_level_keep_part_open(writer, KEEP_PART_RANGES);
 	for (k = 0; ok && k < direct.range_count; k++)
 	{
@@ -32836,6 +32923,9 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	{
 		return FALSE;
 	}
+	/* (the BSPs' clusters first: a kept level without them is made again) */
+	if (!level_clusters_keep_load(reader))
+		return FALSE;
 	/* (prepared while another level was up: that one let go now, as its make would - h3_level_direct_make) */
 	pthread_mutex_lock(&direct.lock);
 	if (direct.next.prepared && !strcasecmp(direct.next.name, name) && (!direct.prepared || strcasecmp(direct.name, name)))
@@ -32941,6 +33031,16 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	{
 		void h3_soft_ceilings_commit(void);
 
+		/* (the light under objects and the water's coordinate map, for drawing alone, let go: a kept level's
+		server draws nothing) */
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+		free(object_lightprobe.lightprobe_slices);
+		free(object_lightprobe.intensity_slices);
+		object_lightprobe.lightprobe_slices = object_lightprobe.intensity_slices = NULL;
+#endif
+		free(h3_water_coordinates);
+		h3_water_coordinates = NULL;
+		h3_water_coordinates_side = 0;
 		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
 		h3_water_count_live = h3_water_count;
 		h3_water_commit();
