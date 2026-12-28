@@ -293,6 +293,8 @@ void const *h2_level_keep_part_find(struct h2_level_keep_reader const *reader, u
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+/* (unistd.h's, which _ANSI_SOURCE hides on macOS) */
+int fsync(int descriptor);
 #endif
 
 void platform_log(char const *format, ...);
@@ -955,6 +957,16 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 			memcpy(make_state[k].block, state[k], make_state[k].size);
 		ok = ok && (game == 3 ? h3_level_direct_keep_load(&reader, name, tags, room, header) :
 			h2_level_direct_keep_load(&reader, name, tags, room, header));
+		/* (the vehicles' damage sections the last make defined let go: each is
+		read from the level's tags as its vehicle is first seen - the second
+		string of its "<name> physics" list, as for a level read back from its
+		cached file: h2_vehicle_damage.c) */
+		if (ok)
+		{
+			void h2_vehicle_damage_definitions_clear(void);
+
+			h2_vehicle_damage_definitions_clear();
+		}
 	}
 	if (record)
 		record->used = ++keep.serial;

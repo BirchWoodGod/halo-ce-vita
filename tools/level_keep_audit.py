@@ -88,6 +88,9 @@ DRAWING = (
     "h3_water_light_count",
     "h2fx_target_write",        # (the effects' make, a function's own)
     "splash_function_text",
+    "h2_lighting_bucket_cache",  # (h2_lighting.c: a memo of the light's buckets)
+    "tails_pending",            # the textures' streaming (h2_texture_source.c)
+    "tails_held_bytes",
 )
 LOGS = (
     "__malloc_context",         # the C library's heap
@@ -99,8 +102,40 @@ LOGS = (
     "repeats_baked_last",
     "level_read",               # (a function's own: the level's view, the make's)
     "h3w_object_shift",         # (a function's own: a map's answer, asked again for any other map)
+    "debug_memory_globals",     # the memory's counters
+    "h2_heap_in_use",
+    "h2p_bytes",                # the make's own timings (h2_level.c)
+    "h2p_calls",
+    "h2p_phases",
+    "h2p_spent",
+    "h2p_io",
+    "h2p_first",
+    "h2p_last",
+    "h2fx_emitter_refused",     # (a log's: once a run)
 )
-VOLATILE = DRAWING + LOGS
+# the make's own work, let go or begun again by each make; the game reads
+# what it wrote to the tags
+MAKE_SCRATCH = (
+    "h2v",                      # Halo 2's vehicles as made (h2_vehicles_dispose lets them go at the make's end)
+    "h2w",                      # ... its weapons (h2_weapons_dispose)
+    "h2fx_weather_tag_count",   # (h2_effects_write's)
+    "level_gather",             # (a function's own: the make's gather)
+    "emblem_stand_in_bitmap",   # (h2_bipeds_gather begins it again)
+    "h2w_material_stand_ins",   # (a function's own, asked again for another map)
+    "sky_background_light",     # (a function's own: the make's sky)
+    "h2vd_definitions",         # the vehicles' damage: a kept load lets them go, read from the tags (h2_level_keep.c)
+)
+# the make's own open maps: pointers used within a make alone (each make
+# sets its own before it reads them)
+MAKE_HANDLES = (
+    "h3c_falling_cache",        # (h3_characters.c)
+    "h3v_level_cache",          # (h3_vehicles.c)
+)
+VOLATILE = DRAWING + LOGS + MAKE_HANDLES + MAKE_SCRATCH
+# ... and such a pointer inside a registered struct: (symbol, offset, size)
+VOLATILE_FIELDS = (
+    ("h3w_dt", 0, 8),           # its cache (the table is read again for another map's: h3_weapons.c)
+)
 
 
 def volatile(name):
@@ -304,7 +339,12 @@ def main():
 
     kept_change = second_against_first(kept_audit)
     noise = second_against_first(made_audit) | second_against_first(again_audit)
-    stale = sorted(s for s in owners((made_by_make & kept_change) - noise, table) if not volatile(s))
+    allowed = set()
+    for name, offset, size in VOLATILE_FIELDS:
+        for start, length, symbol in table:
+            if symbol.split(".llvm.")[0] == name:
+                allowed |= set(range(start + offset, start + offset + size))
+    stale = sorted(s for s in owners((made_by_make & kept_change) - noise - allowed, table) if not volatile(s))
     print(f"{args.set} {args.a} after {args.b}: its make wrote {len(made_by_make)} bytes of statics; "
           f"{len(made_by_make & noise)} of them change in a making run too; {len(stale)} statics change after a kept load alone")
     if stale:
