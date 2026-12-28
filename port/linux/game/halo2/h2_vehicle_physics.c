@@ -2183,12 +2183,19 @@ boolean h2_vehicle_physics_update(
 				hull = TRUE;
 				s->hull_points++;
 				s->hull_mask |= 1UL << i;
-				/* (the hull touching: its grinding sound by the vehicle's speed) */
+				/* (the hull touching: its rolling or grinding sound by the body's speed and
+				the point's own speed along the surface, as Halo 3's contacts tell them) */
 				if (h3_level_direct_loaded())
 				{
-					real speed = h2vp_length(&vehicle->object.translational_velocity) * TICKS_PER_SECOND;
+					real_vector3d radius, sliding;
 
-					h3_sound1_vehicle_contact(vehicle_index, &mass_points[i].position, NONE, NONE, mass_points[i].ground_material_type, speed, speed, FALSE);
+					radius.i = mass_points[i].position.x - step.center.x;
+					radius.j = mass_points[i].position.y - step.center.y;
+					radius.k = mass_points[i].position.z - step.center.z;
+					h2vp_point_velocity(&step, &radius, &sliding);
+					h2vp_add_scaled(&sliding, &mass_points[i].ground_plane.n, -h2vp_dot(&sliding, &mass_points[i].ground_plane.n));
+					h3_sound1_vehicle_contact(vehicle_index, &mass_points[i].position, NONE, NONE, mass_points[i].ground_material_type,
+						h2vp_length(&step.velocity), h2vp_length(&sliding), FALSE);
 				}
 			}
 		}
