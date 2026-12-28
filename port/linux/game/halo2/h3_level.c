@@ -23435,11 +23435,17 @@ H3_ALIGN static int instance_order_compare(void const *a, void const *b)
 	return x > y ? -1 : x < y ? 1 : 0;
 }
 
+/* a direction's elevation as the sky dome's map takes it, radians */
+H3_ALIGN static float sky_dome_elevation(float const *q)
+{
+	return atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f);
+}
+
 /* where a direction of the sky dome is on its map: the zenith the middle, the
 horizon a circle, 15 degrees under it the rim */
 H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 {
-	float flat = sqrtf(q[0] * q[0] + q[1] * q[1]), elevation = atan2f(q[2], flat + 1.0f);
+	float flat = sqrtf(q[0] * q[0] + q[1] * q[1]), elevation = sky_dome_elevation(q);
 	float r = (1.5707963f - elevation) / (1.5707963f + 0.2617994f);
 
 	r = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
@@ -23450,7 +23456,7 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 /* a direction under the dome map's rim, where sky_dome_coordinates holds it to the rim */
 H3_ALIGN static boolean sky_dome_under(float const *q)
 {
-	return atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f) < -0.2617994f;
+	return sky_dome_elevation(q) < -0.2617994f;
 }
 
 /* a dome texel's light from its triangle's corners (weights w): their lit
@@ -23563,7 +23569,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 			float const *q = s->positions + 3 * v;
 
 			platform_log("h3 sky dome: azimuth %.0f elevation %.1f colour %.3f %.3f %.3f extinction %.3f %.3f %.3f inscatter %.4f %.4f %.4f",
-				atan2f(q[1], q[0]) * 57.29578f, atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f) * 57.29578f, s->colours[3 * v],
+				atan2f(q[1], q[0]) * 57.29578f, sky_dome_elevation(q) * 57.29578f, s->colours[3 * v],
 				s->colours[3 * v + 1], s->colours[3 * v + 2], extinction[0], extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2]);
 		}
 	}
@@ -24218,7 +24224,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				{
 					long v = s.indices[s.parts[p].first + t];
 					float const *q = s.positions + 3 * v;
-					float elevation = atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f);
+					float elevation = sky_dome_elevation(q);
 
 					s.coordinates[2 * v] = 0.5f;
 					s.coordinates[2 * v + 1] = 0.8f - 0.8f * elevation / 1.5707963f;
