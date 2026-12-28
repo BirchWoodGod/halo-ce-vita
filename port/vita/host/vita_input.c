@@ -273,6 +273,13 @@ us): the heartbeat stops telling the system the Vita is in use a while after
 it, so an untouched Vita dims and sleeps as its settings say (an OLED screen
 left on the pause menu would otherwise show the HUD for hours) */
 volatile unsigned long long vita_host_last_input_us;
+/* when the game's thread last read the pad (it does every frame; not while
+it is inside a load), and whether a cutscene was playing then: what
+vita_main.c's awake thread goes by */
+volatile unsigned long long vita_host_last_pad_read_us;
+volatile int vita_host_cutscene_playing;
+unsigned char cinematic_in_progress(void);
+unsigned char game_time_initialized(void);
 
 static int stick_moved(unsigned char value)
 {
@@ -760,9 +767,11 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	gyro_read(now, pad->gyro);
 	/* (a finger coming down is input too; one left resting on the rear
 	pad is not, after its first frame; the gyroscope never is) */
-	if (data.buttons || stick_moved(data.lx) || stick_moved(data.ly) || stick_moved(data.rx) || stick_moved(data.ry) ||
-		touches_started || !vita_host_last_input_us)
+	if (data.buttons || pad->buttons || stick_moved(data.lx) || stick_moved(data.ly) || stick_moved(data.rx) ||
+		stick_moved(data.ry) || touches_started || !vita_host_last_input_us)
 		vita_host_last_input_us = now;
+	vita_host_cutscene_playing = game_time_initialized() && cinematic_in_progress();
+	vita_host_last_pad_read_us = now;
 	for (player = 1; player < 4; player++)
 	{
 		if (vita_ctrl_ports_player(&ctrl_ports, player, &data) && (data.buttons || stick_moved(data.lx) ||

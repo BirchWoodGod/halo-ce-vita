@@ -999,17 +999,86 @@ static void sampler_thread(void *unused)
 	}
 }
 
-/* The system's auto-suspend held off, once a second, for as long as the game
-runs: an application that does not tick is suspended with the screen after
-the system's standby time (on the dev Vita 14 s after it started, a map's
-load included, Nov 19). Halo CE Vita got this from SDL's gamepad subsystem;
-Warthog starts SDL for its sound only. */
+/* The system's auto-suspend held off only while it must be. An application
+that never ticks is suspended with the screen after the system's standby time
+(on the dev Vita 14 s after it started, a map's load included, Nov 19); one
+that ticks every second for as long as it runs never is, and a Vita left in a
+menu drains its battery with the screen and Wi-Fi on. So the tick is given
+only:
+- while there is input (buttons, sticks, a finger coming down, a paired
+  controller): the system's own standby time then runs from the last of it,
+  as it does for any application;
+- while a cutscene plays;
+- while the game's thread is not reading the pad: the start, a level's load
+  (at most AWAKE_STALL_MOST_US without a frame, so a hung program cannot keep
+  the Vita awake for good);
+- while some work has asked for it (vita_host_awake_hold: a copy, a send, a
+  download).
+Idle in a menu or paused with nobody at the buttons, nothing ticks and the
+system dims the screen and suspends when its setting says. HALO_KEEP_AWAKE=1
+is the old way (unattended test runs). */
+#define AWAKE_INPUT_US 2000000ull
+#define AWAKE_STALL_US 1500000ull
+#define AWAKE_STALL_MOST_US (20ull * 60ull * 1000000ull)
+
+extern volatile unsigned long long vita_host_last_input_us;
+extern volatile unsigned long long vita_host_last_pad_read_us;
+extern volatile int vita_host_cutscene_playing;
+static volatile int awake_holds;
+
+/* work that must not be suspended under: on at its start, off at its end */
+void vita_host_awake_hold(int on)
+{
+	if (on)
+		__atomic_add_fetch(&awake_holds, 1, __ATOMIC_SEQ_CST);
+	else if (awake_holds > 0)
+		__atomic_sub_fetch(&awake_holds, 1, __ATOMIC_SEQ_CST);
+}
+
+/* why the tick is given now (a word for the log), or NULL: it is not */
+static const char *awake_reason(unsigned long long now, unsigned long long started, int always)
+{
+	unsigned long long read = vita_host_last_pad_read_us;
+	unsigned long long input = vita_host_last_input_us;
+
+	if (always)
+		return "HALO_KEEP_AWAKE";
+	if (awake_holds > 0)
+		return "work in progress";
+	if (input && now - input < AWAKE_INPUT_US)
+		return "input";
+	if (now - (read ? read : started) >= AWAKE_STALL_US)
+		return now - (read ? read : started) < AWAKE_STALL_MOST_US ? "the game's thread in a load" : NULL;
+	return vita_host_cutscene_playing ? "a cutscene" : NULL;
+}
+
 static void awake_thread(void *unused)
 {
+	const char *setting = getenv("HALO_KEEP_AWAKE");
+	int always = setting && atoi(setting);
+	unsigned long long started = sceKernelGetProcessTimeWide();
+	const char *last = "";
+
 	(void)unused;
 	for (;;)
 	{
-		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		const char *reason = awake_reason(sceKernelGetProcessTimeWide(), started, always);
+
+		if (reason)
+			sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		/* (the log says each change but input's coming and going) */
+		if ((reason ? reason : "") != last && !(reason && !strcmp(reason, "input")))
+		{
+			char message[128];
+
+			snprintf(message, sizeof(message), reason ? "awake: the system's standby held off: %s" :
+				"awake: the system's standby left to its own setting", reason);
+			if (strcmp(last, "input") || reason)
+				vita_host_log(message);
+			last = reason ? reason : "";
+		}
+		else if (reason && !strcmp(reason, "input"))
+			last = "input";
 		sceKernelDelayThread(1000000);
 	}
 }

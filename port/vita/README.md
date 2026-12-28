@@ -105,9 +105,13 @@ the Vita's own memory (the program at 0x81000000, the C heap above it).
 Measured at the main menu: the game's heap 39 MB, the C heap 11 MB, 27 MB of
 user memory free; on b30, 44 MB of the heap and 21 MB free.
 
-The program keeps the system from suspending it (`sceKernelPowerTick`, once
-a second on a thread of its own): without it the system suspended any
-application on the dev Vita 14 s after it started.
+The program holds off the system's auto-suspend (`sceKernelPowerTick`, once
+a second on a thread of its own) only while it must: while there is input,
+while a cutscene plays, while a level loads and while a copy or a send runs.
+Idle in a menu it does not, and the Vita dims and suspends by its own standby
+setting (`HALO_KEEP_AWAKE=1`: never, for unattended test runs). Without any
+tick the system suspended the application on the dev Vita 14 s after it
+started.
 
 ## Known problems
 
