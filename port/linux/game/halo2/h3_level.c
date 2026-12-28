@@ -806,6 +806,7 @@ struct build
 	float vertex_light_scale;
 	boolean exposure_set;        /* HALO_H3_LIGHTMAP_SCALE given: no auto exposure */
 	float exposure;              /* the level's (lightprobe_bake) */
+	float effects_exposure;      /* (the sandbox's effects', h3_sandbox_bake_exposure_set) the bake's exposure as a machine with the frame pass makes it */
 	struct atmosphere atmosphere_level, atmosphere_sky;
 	struct atmosphere sky_settings[H3_FRAME_SETTINGS];   /* (every setting of the level's: the sky's layers name theirs) */
 	long sky_setting_count;
@@ -5581,7 +5582,10 @@ H3_ALIGN static boolean bitmap_product_base(struct build *build, long product, b
 		b->source_scales[i] = 1.0f;
 	b->needs_alpha = TRUE;
 	build->bitmaps[b->sources[0]].needs_alpha = TRUE;
-	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, b->sources[3])), record);
+	/* (its name kept: a tag's name is the same on every machine, those
+	that draw no sky maps too - it was renamed "<base> base <record>"
+	here, and Guardian's canopy mask was "albedo" on its server and "base
+	68" on its joiner) */
 	return TRUE;
 }
 
@@ -9396,6 +9400,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 	free(grown);
 	exposure = build->lightmap_scale;
 	build->exposure = exposure;
+	build->effects_exposure = exposure;
 	for (round = 0; baking && round < (two_pass ? 2 : 1); round++)
 	{
 		for (by = 0; by < blocks; by++)
@@ -9532,16 +9537,27 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 			light when the frame is shown darker than the bake and the shade's
 			steps are the smallest they can be. HALO_H3_LIGHTMAP_SCALE still
 			fixes it */
-			if (h3_frame_enabled() && !build->exposure_set && build->exposure_known)
+			/* (the sandbox's effects are lit at the frame pass's exposure on
+			every machine, h3_sandbox_bake_exposure_set: their sheets are
+			tags, and a dedicated server - no frame pass - lit them at the
+			auto exposure, Guardian's 5.66 for its joiners' 1.58, and made
+			other sheets than its joiners, h3_effects.inc) */
+			build->effects_exposure = exposure;
+			if (!build->exposure_set && build->exposure_known)
 			{
 				float bright = light_stats[(long)((double)stats_count * 0.995)];
+				float frame_exposure = env_float("HALO_H3_BAKE_HEADROOM", 3.6f) / (bright > 0.001f ? bright : 0.001f);
 
-				exposure = env_float("HALO_H3_BAKE_HEADROOM", 3.6f) / (bright > 0.001f ? bright : 0.001f);
-				if (exposure < 0.25f)
-					exposure = 0.25f;
-				if (exposure > 64.0f)
-					exposure = 64.0f;
-				platform_log("h3 level: lighting: the bake's exposure %.2f (the brightest texels' light %.3f); the frame pass sets the frame's", exposure, bright);
+				if (frame_exposure < 0.25f)
+					frame_exposure = 0.25f;
+				if (frame_exposure > 64.0f)
+					frame_exposure = 64.0f;
+				build->effects_exposure = frame_exposure;
+				if (h3_frame_enabled())
+				{
+					exposure = frame_exposure;
+					platform_log("h3 level: lighting: the bake's exposure %.2f (the brightest texels' light %.3f); the frame pass sets the frame's", exposure, bright);
+				}
 			}
 			build->exposure = exposure;
 			platform_log("h3 level: lighting: %ld lit texels, median light %.3f (p90 %.3f, p99 %.3f), albedo %.3f; exposure %.2f (stops %.2f..%.2f, target %.2f)%s%s",
@@ -30749,7 +30765,7 @@ part_things_done:
 		palettes.in_level = parts_mode ? NULL : level_holds_point;
 		palettes.context = build;
 		/* (its lights as bright as the frame's light, h3_effects.inc) */
-		h3_sandbox_bake_exposure_set(build->exposure);
+		h3_sandbox_bake_exposure_set(build->effects_exposure > 0.0f ? build->effects_exposure : build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
 		h3_load_make_step("records", H3LP_SANDBOX, 1500.0f);
 		if (sandbox)
