@@ -25,7 +25,7 @@ What the words in the tables mean:
 | Linux (AppImage and zip, x86-64) | Yes | Beta | Beta | Alpha | Yes | Beta | Vulkan; OpenGL as the fallback | Supported |
 | Steam Deck | Yes | Beta | Beta | Alpha | Yes | Beta | Vulkan | Testing |
 | FreeBSD (amd64) | Yes | No | No | No | Yes | Untested | Vulkan; OpenGL as the fallback | Supported |
-| Android (64-bit) | Yes | Untested on phones | Untested on phones | Untested | Yes | Beta | Vulkan; OpenGL ES as the fallback | Supported |
+| Android (64-bit) | Yes | Early | Early | Untested | Yes | Beta | Vulkan; OpenGL ES as the fallback | Supported |
 | Original Xbox | Yes | No | No | No | Yes | No | The Xbox's own | Testing |
 | Xbox 360 | Yes | No | No | No | Yes | No | OpenGL on Direct3D 9; a native renderer in testing | Testing |
 | Wii U | Yes | No | No | No | Yes | No | OpenGL on GX2 | Testing |

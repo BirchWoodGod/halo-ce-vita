@@ -101,7 +101,7 @@ The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM
 | **Consoles, in testing** | [Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme) and [Switch](https://github.com/ChupathingyCE/warthog-switch#readme), as homebrew. |
 | **Community ports** | [Xbox Series](https://github.com/ChupathingyCE/warthog-UWP#readme), [PS3](https://github.com/ChupathingyCE/warthog-ps3), PSP, Vita, PS4 and PS5. |
 
-Halo CE runs on all of them. Halo 2, Halo 3, Halo 3: ODST and Shadowrun play on Windows, Mac and Linux. Halo 2 and Halo 3 also start on Android, untested on phones so far, and Stubbs the Zombie plays there too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+Halo CE runs on all of them. Halo 2 and Halo 3 run on Windows, Mac, Linux and Android (early on Android). Halo 3: ODST and Shadowrun need Windows, Mac or Linux, and Stubbs the Zombie plays on Android too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
 
 ## Compatibility
 

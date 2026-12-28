@@ -126,7 +126,7 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#2472](https://github.com/ChupathingyCE/chupathingyce/issues/2472)),
   and some older Adreno 6xx phones crash at launch
   ([#2423](https://github.com/ChupathingyCE/chupathingyce/issues/2423)).
-- Android: Halo 2 and Halo 3 haven't been tested on a phone's GPU yet. The
+- Android: Halo 2 and Halo 3 are early there, so expect rough edges. The
   touch controls are Halo's, and Halo 3 uses more memory the longer a game
   goes. MCC's files are big on a phone: about 2 GB for Halo 2 and 5 GB for
   Halo 3.
